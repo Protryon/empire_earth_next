@@ -14,6 +14,7 @@
 
 use crate::ids::{ClassId, PlayerId, TechnologyId};
 use crate::tech::civ::{self, LevelEffect, PowerGrant};
+use crate::tech::effects::GatherSlot;
 use crate::unit_ids::EEUnitCategory;
 use ee_data::generated::rules_gen::*;
 
@@ -470,9 +471,10 @@ pub(super) fn stat_step(apply: &CivApply, mut s: EeTechCivStats, value: f32) -> 
         }
         K_CIV_STAT_GATHER_TIME => {
             // a slot outside the seven: the original wrote past the array; nothing here
-            let Some(slot) = usize::try_from(apply.slot).ok().filter(|&k| k < 7) else {
+            let Some(slot) = GatherSlot::new(apply.slot) else {
                 return StatStep::Skip;
             };
+            let slot = slot.index();
             let gather = long(s.up_gather_times[slot]);
             let gather = if !share {
                 mode_long(gather, mode, value)

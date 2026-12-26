@@ -75,7 +75,7 @@ impl PathAreaFill {
         obj.rec.kind = kind;
         create_area(&mut obj.base, AreaType::PathArea, &tiles, p);
         if kind == Some(TileKind::UnitObstacle) {
-            obj.rec.unit_id = st.path_area.owner_id as i32;
+            obj.rec.unit_id = crate::ids::SavedUnitId::to_record(st.path_area.blocker.and_then(|b| b.unit_id));
         }
         PathGeometry::Path(obj)
     }
@@ -83,13 +83,10 @@ impl PathAreaFill {
     fn forest_geometry(&self, p: &Pass) -> PathGeometry {
         let st = &self.fill.state_ref().path_area;
         let mut forest = Box::<objects::EeAStarForestObj>::default();
-        let resources = st.resources;
         forest.rec.id = st.next_forest_id;
         forest.rec.continent_id = st.continent_id;
         create_area(&mut forest.base, AreaType::Forest, self.fill.f.tiles(), p);
-        forest.rec.num_resources1 = resources[0] as i32;
-        forest.rec.num_resources3 = resources[2] as i32;
-        forest.rec.num_resources2 = resources[1] as i32;
+        forest.rec.resources = st.resources;
         forest.rec.update_resource_kind();
         PathGeometry::Forest(forest)
     }
@@ -310,32 +307,28 @@ impl RegionScan {
 // ---- the path sectors and sub sectors
 
 /// `ComputeCenterPoint(true)` of a sub sector's tiles (`U2DComputeCenterPoint`).
-pub(super) fn center_point(tiles: &crate::astar::ffi::SparsePoints) -> EeHullPoint {
+pub(super) fn center_point(tiles: &crate::astar::ffi::SparsePoints) -> TilePoint {
     let mut points: Vec<TilePoint> = Vec::new();
     tiles.set.points(crate::astar::sparse::PointList::All(1), &mut points);
     let n = points.len() as i32;
-    let mut center = EeHullPoint::default();
+    let mut center = TilePoint::default();
     if points.is_empty() {
         return center;
     }
     let (mut fx, mut fy) = (0.0f32, 0.0f32);
     for p in points.iter().rev() {
-        fx += p.x as i32 as f32 / n as f32;
-        fy += p.y as i32 as f32 / n as f32;
+        fx += p.x as f32 / n as f32;
+        fy += p.y as f32 / n as f32;
     }
-    center = EeHullPoint::new(fx as i32, fy as i32);
-    let hp = |p: &TilePoint| EeHullPoint::new(p.x as i32, p.y as i32);
-    let d2 = |a: EeHullPoint, b: EeHullPoint| {
-        let (dx, dy) = (a.x.wrapping_sub(b.x), a.y.wrapping_sub(b.y));
-        dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
-    };
-    if !points.iter().any(|p| hp(p) == center) {
-        let mut closest = hp(points.last().unwrap());
-        let mut best = d2(center, closest);
+    center = TilePoint::new(fx as i32, fy as i32);
+    use crate::astar::hull::distance_squared;
+    if !points.contains(&center) {
+        let mut closest = *points.last().unwrap();
+        let mut best = distance_squared(center, closest);
         for p in points[..points.len() - 1].iter().rev() {
-            let d = d2(center, hp(p));
+            let d = distance_squared(center, *p);
             if d <= best {
-                closest = hp(p);
+                closest = *p;
                 best = d;
             }
         }

@@ -11,6 +11,7 @@ mod selected;
 
 use crate::app::options_fields::{LobbyOption, SlotField};
 use crate::game_ids::ResourceType;
+use crate::ids::RecordedPlayer;
 use crate::ids::{
     ClassId, GroupId, LobbySeat, PlayerHandle, PlayerId, SavedUnitId, TechnologyId, UnitClassHandle, UnitHandle,
 };
@@ -19,6 +20,7 @@ use crate::netmsg::decisions::DecisionKind;
 use crate::netmsg::execute::ffi as decide;
 use crate::netmsg::records::record_member;
 use crate::netmsg::units;
+use crate::scenario::shared_messages::Voice;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::uu_body::Replacement;
 use ee_data::known;
@@ -80,11 +82,11 @@ pub enum UnitCommand {
     },
     Pack {
         class: Option<UnitClassHandle>,
-        player_id: i64,
+        player_id: RecordedPlayer,
     },
     Unpack {
         class: Option<UnitClassHandle>,
-        player_id: i64,
+        player_id: RecordedPlayer,
         owner: Option<PlayerHandle>,
     },
 }
@@ -270,6 +272,9 @@ pub struct LoadingReplies {
     main_slots: Vec<u8>,
     main_count: u8,
     loading_slots: Vec<u8>,
+    /// Local measurements for this load only. Even the host applies them
+    /// through its broadcast orders, in the same sequence as the clients.
+    pub voices: Vec<Voice>,
 }
 
 impl LoadingReplies {
@@ -503,7 +508,6 @@ fn is_granary(unit_type: ClassId) -> bool {
 /// Run callbacks on the caller's private copy of the record and list.
 /// A final simulation-only edit must complete before leaving the message frame.
 #[must_use = "commit the accepted edit before leaving the message frame"]
-#[allow(clippy::too_many_arguments)]
 pub fn execute<'r>(
     #[cfg(not(test))] owner: &dyn crate::world::game_hooks::GameWorld,
     h: &mut impl MsgHost,
@@ -555,6 +559,13 @@ fn accepted_edit<'r>(
     }
     if message_type == Kind::ModCommand {
         return Some(AcceptedEdit::Mod(AcceptedModCommand { slot, bytes: list.to_vec() }));
+    }
+    if message_type == Kind::VoiceLengths {
+        // (the server stamps its clients' orders with their own slots)
+        if slot != crate::ids::NetSlot::Host.raw() {
+            return None;
+        }
+        return Voice::read_all(list).map(AcceptedEdit::Voices);
     }
     if message_type == Kind::Resign {
         return Some(AcceptedEdit::Resign(AcceptedResignation { slot }));
@@ -806,14 +817,13 @@ impl PlacementMap {
                 Self::Active => tile,
             };
             map.tile(x, y).is_some()
-                && crate::units::uu_adapt::can_place_at(
+                && crate::units::uu_ffi::can_place_at(
                     world,
                     free_camera,
-                    (player, class.fields.unit_type),
+                    player,
+                    class.fields.unit_type,
                     [at[0] as f32, at[1] as f32, 0.0],
                     tile.map(|coord| coord as i32),
-                    false,
-                    0,
                 )
         })
     }
@@ -1185,7 +1195,7 @@ pub trait Simulation {
     fn chat_type(&mut self, player: Option<PlayerHandle>) -> u32;
     fn enemy(&mut self, player: Option<PlayerHandle>, index: usize) -> u32;
     fn sends_chat(&mut self, player: Option<PlayerHandle>, index: usize) -> bool;
-    fn player_id(&mut self, player: Option<PlayerHandle>) -> u32;
+    fn player_id(&mut self, player: Option<PlayerHandle>) -> PlayerId;
 }
 
 pub struct View<'a>(pub &'a crate::World);
@@ -1323,8 +1333,8 @@ impl Simulation for View<'_> {
     fn sends_chat(&mut self, player: Option<PlayerHandle>, index: usize) -> bool {
         self.0.player_by_handle(player).and_then(|p| p.saved.send_chat_message.get(index).copied()).unwrap_or_default()
     }
-    fn player_id(&mut self, player: Option<PlayerHandle>) -> u32 {
-        self.0.player_by_handle(player).map_or(0, |p| p.rts.player_id)
+    fn player_id(&mut self, player: Option<PlayerHandle>) -> PlayerId {
+        self.0.player_by_handle(player).map_or(PlayerId::GAIA, |p| p.player_id())
     }
 }
 

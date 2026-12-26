@@ -322,8 +322,7 @@ impl<'a> CreationView<'a> {
         let world = self.0;
         let Some(u) = world.units().get_by_handle(unit) else { return CreatedUnit::default() };
         let sound = u.unit.stats.and_then(|h| world.upgrade(h)).and_then(|up| up.links.creation_sound);
-        let owner =
-            u.rts.player.and_then(|id| world.player(id)).and_then(|p| PlayerId::from_index(p.rts.player_id as usize));
+        let owner = u.rts.player.and_then(|id| world.player(id)).map(|p| p.player_id());
         CreatedUnit { id: u.rts.unit_id, sound, owner }
     }
 }
@@ -930,7 +929,7 @@ mod live {
                             class,
                             None,
                             [point.x as i32, point.y as i32],
-                            request.player.raw().into(),
+                            request.player,
                             false,
                             sim_world,
                         )

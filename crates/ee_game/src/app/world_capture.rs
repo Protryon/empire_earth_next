@@ -5,14 +5,13 @@
 //! - MMPX: a redrawn rectangle of the mini map's pixels, row by row.
 //! - MMSN: every mini map cell's count and pixel, and the dots of a cell that has any.
 //! - CHLS: a cheat line's bytes.
-#![allow(clippy::unnecessary_cast)] // c_long is 32 bits on Windows, 64 on LP64
 
 use ee_sim::app::capture;
 
 use crate::app::map_capture::{tag, Payload};
 use crate::app::minimap::{EeAppMiniMap, EeAppMiniMapDot, EeAppMiniMapUnitDot};
 
-fn pixel_record(left: i32, right: i32, bottom: i32, top: i32, bits: &[u16], pitch: usize) -> Payload {
+fn pixel_record([left, right, bottom, top]: [i32; 4], bits: &[u16], pitch: usize) -> Payload {
     let mut r = Payload::default();
     r.i32(left).i32(right).i32(bottom).i32(top);
     if right > left {
@@ -27,14 +26,9 @@ fn pixel_record(left: i32, right: i32, bottom: i32, top: i32, bits: &[u16], pitc
 }
 
 /// MMPX: the rectangle and its pixels, rows bottom to top, excluding padding.
-pub fn capture_minimap_pixels(
-    recording: &capture::Recording,
-    [left, right, bottom, top]: [i32; 4],
-    bits: &[u16],
-    pitch: usize,
-) {
+pub fn capture_minimap_pixels(recording: &capture::Recording, bounds: [i32; 4], bits: &[u16], pitch: usize) {
     if recording.active() {
-        recording.commit(tag(b"MMPX"), &pixel_record(left, right, bottom, top, bits, pitch).0);
+        recording.commit(tag(b"MMPX"), &pixel_record(bounds, bits, pitch).0);
     }
 }
 
@@ -53,11 +47,11 @@ fn snapshot_cell(
     }
     r.u32(0x8000_0000 | i).u32(dots.len() as u32);
     for d in dots {
-        r.u32(d.player as u32 | (d.color as u32) << 16).i32(d.flag as i32);
+        r.u32(d.player as u32 | (d.color as u32) << 16).i32(d.flag);
     }
     r.u32(units.len() as u32);
     for d in units {
-        r.u32(d.player as u32 | (d.color as u32) << 16).i32(d.flag as i32).i32(d.x as i32).i32(d.y as i32);
+        r.u32(d.player as u32 | (d.color as u32) << 16).i32(d.flag).i32(d.x).i32(d.y);
     }
 }
 
@@ -104,9 +98,11 @@ mod tests {
     #[test]
     fn terrain_pixels_skip_padding_and_keep_empty_rectangles() {
         let bits = [9, 9, 9, 9, 0, 0x1234, 0x5678, 0, 0, 0x9abc, 0xdef0, 0];
-        let r = pixel_record(1, 3, 1, 3, &bits, 4);
+        let r = pixel_record([1, 3, 1, 3], &bits, 4);
         assert_eq!(&r.0[16..], &[0x34, 0x12, 0x78, 0x56, 0xbc, 0x9a, 0xf0, 0xde]);
-        assert_eq!(pixel_record(4, 4, 0, 3, &[], 4).0.len(), 16);
+        for bounds in [[4i32, 4, 0, 3], [0, 3, 8, 1], [5, 0, -1, 0]] {
+            assert_eq!(pixel_record(bounds, &[], 4).0, bounds.map(i32::to_le_bytes).as_flattened());
+        }
     }
 
     #[test]

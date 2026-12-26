@@ -224,8 +224,15 @@ impl std::ops::Deref for Locked {
 /// TEST ONLY: run with the World after each physics tick ([`WorldCell::set_tick_hook`]).
 pub(crate) type TickHook = dyn Fn(&WorldCell, &mut World) + Send + Sync;
 
-/// TEST ONLY: runs before (0) and after (1) each input of a tick ([`WorldCell::set_message_hook`]).
-pub(crate) type MessageHook = fn(&WorldCell, &crate::lle::nemsg::NetMessage, i32, &mut World);
+/// TEST ONLY. The fixture samples the selected group around each input.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MessagePhase {
+    Before,
+    After,
+}
+
+/// Runs around each input of a tick ([`WorldCell::set_message_hook`]).
+pub(crate) type MessageHook = fn(&WorldCell, &crate::lle::nemsg::NetMessage, MessagePhase, &mut World);
 
 /// Unified game-side [`World`] container and read-write lock (replacing `gWorld.mLock` + `SimWorldOwner`).
 pub struct WorldCell {
@@ -263,6 +270,7 @@ pub struct WorldCell {
     tick_hook: OnceLock<Box<TickHook>>,
     /// TEST ONLY: what the UI fixture does around every input. Empty in a normal game.
     message_hook: OnceLock<MessageHook>,
+    pub(crate) fixture: crate::fixture::Session,
     // Written once, by the network's start; the UI and network threads read it.
     build: OnceLock<crate::gamecpp::entry::BuildIdentity>,
     // Likewise.
@@ -363,6 +371,10 @@ impl WorldCell {
         *self.dialog.lock().unwrap() = key.map(|key| (key, id));
     }
 
+    pub(crate) fn retire_dialog(&self) -> bool {
+        self.dialog.lock().unwrap().take().is_some()
+    }
+
     pub(crate) fn dialog_for(&self, key: usize) -> Option<ee_sim::scenario::round::DialogId> {
         self.dialog.lock().unwrap().filter(|(current, _)| key == *current).map(|(_, id)| id)
     }
@@ -406,6 +418,7 @@ impl WorldCell {
             present: Default::default(),
             tick_hook: OnceLock::new(),
             message_hook: OnceLock::new(),
+            fixture: Default::default(),
             build: OnceLock::new(),
             network: OnceLock::new(),
             cheats: Default::default(),
@@ -448,6 +461,7 @@ impl WorldCell {
             present: Default::default(),
             tick_hook: OnceLock::new(),
             message_hook: OnceLock::new(),
+            fixture: Default::default(),
             build: OnceLock::new(),
             network: OnceLock::new(),
             cheats: Default::default(),
@@ -1568,7 +1582,7 @@ mod tests {
                     (unit.rts.unit_id, unit.rts.player) = (id, Some(owner));
                     let (_, handle) = world.units_mut().insert(unit, false);
                     let mut player = Box::new(ee_sim::world::Player::new());
-                    (player.rts.player_id, player.rts.slot) = (owner.raw().into(), seat);
+                    (player.rts.player_id, player.rts.slot) = (owner, seat);
                     player.buckets[1].first = Some(handle);
                     player.buckets[1].count = 1;
                     world.set_player(owner, player);
@@ -1636,7 +1650,8 @@ mod tests {
         assert_ne!(id, next);
         assert_eq!(first.dialog_for(41), None);
         assert_eq!(first.dialog_for(43), Some(next));
-        first.route_dialog(None, next);
+        assert!(first.retire_dialog());
+        assert!(!first.retire_dialog());
         assert_eq!(first.dialog_for(43), None);
     }
 

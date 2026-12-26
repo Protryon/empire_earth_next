@@ -62,7 +62,7 @@ fn player_name_change_updates_state_and_emits_set_edit_text() {
     assert_eq!(s.player_name, "Unknown");
     assert_eq!(
         s.update(Message::PlayerNameChanged("Caesar".into())),
-        Some(Action::SetEditText { control: PLAYER_NAME_CONTROL, text: "Caesar".into() })
+        Some(Action::SetEditText { control: SP_NAME_BOX, text: "Caesar".into() })
     );
     assert_eq!(s.player_name, "Caesar");
 }

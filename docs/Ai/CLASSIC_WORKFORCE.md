@@ -282,7 +282,7 @@ keep their own hiring rules.
   Doubling a large population cap leaves the hiring target
   unchanged in [the fixture](../../tools/classic_ai/workforce_tests.lua).
 * Count finished citizens and **both** kinds of paid training.
-  [Production](../../crates/ee_sim/src/units/cu_body.rs) can change
+  [Production](../../crates/ee_sim/src/units/unit/cu_body/mod.rs) can change
   the tech from 1074 to 1451. Earlier pilots counted only 1074
   when trimming the queue. On 517 at 29:54.063 the new rule saw
   six requests and two paid citizens and withdrew two requests.

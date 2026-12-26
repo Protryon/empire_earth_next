@@ -1,5 +1,4 @@
 //! Terrain palette discovery and the editor's game canvas.
-#![allow(clippy::unnecessary_cast)] // c_long is 32 bits on Windows, 64 on LP64
 
 use crate::editor::editor_groups::EditorPage;
 use crate::ui_runtime::world_form::FormKey;

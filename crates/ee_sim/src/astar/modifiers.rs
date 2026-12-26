@@ -9,10 +9,13 @@
 // the C++'s shape (its nested tests and late results) is kept line by line
 #![allow(clippy::collapsible_if, clippy::collapsible_match, clippy::needless_late_init)]
 
+use crate::astar::continent_grid::TilePoint;
 use crate::astar::goals::View;
+use crate::astar::machine::TileStep;
 use crate::astar::storage::AStarRect;
 use crate::game_ids::TerrainType;
 use crate::ids::UnitId;
+use crate::units::uu_tiles::tile_in_direction;
 use ee_data::era::Era;
 
 /// `EEAIAStarView::ArePassableExcept`'s skip (`kSkipNone`, `kSkipWalls`, `kSkipTrees`).
@@ -44,25 +47,8 @@ pub trait ModView: View {
     fn random_at_most(&mut self, chance: f32) -> bool;
 }
 
-/// 0x248e06 (`EEGetTileInDirection`): the tile `distance` steps from (x, y) in `direction` (0..7; others stay).
-pub fn tile_in_direction(x: i32, y: i32, direction: i32, distance: i32) -> (i32, i32) {
-    match direction {
-        0 => (x.wrapping_sub(distance), y.wrapping_add(distance)),
-        1 => (x.wrapping_sub(distance), y),
-        2 => (x.wrapping_sub(distance), y.wrapping_sub(distance)),
-        3 => (x, y.wrapping_sub(distance)),
-        4 => (x, y.wrapping_add(distance)),
-        5 => (x.wrapping_add(distance), y.wrapping_add(distance)),
-        6 => (x.wrapping_add(distance), y),
-        7 => (x.wrapping_add(distance), y.wrapping_sub(distance)),
-        _ => (x, y),
-    }
-}
-
-/// `U2DRectangle<long>::Contains`: edges included.
-pub(crate) fn contains(r: &AStarRect, x: i32, y: i32) -> bool {
-    x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
-}
+/// Probe formation clearance in the same order for a path and its modifier.
+pub(super) const CARDINAL_DIRECTIONS: [i32; 4] = [4, 3, 1, 6];
 
 /// The goal's state the step cost reads (`EEAIAStarPathfindingGoalBase`).
 #[derive(Clone, Copy, Debug)]
@@ -80,20 +66,10 @@ pub struct EeAStarStepGoal {
 /// 0x40f53b (`EEAIPathGoalModifierBase::GetStepCost`): a sea (`sea`) or space walker's step cost: 10/14, x5 onto a
 /// blocker, +6 for a turn, x2 per blocked tile within 1 (2 from the first atomic age when unbounded; x3 at far corners)
 /// when avoiding units, plus the slope or x2 in a narrow passage for a ranked walker.
-#[allow(clippy::too_many_arguments)]
-pub fn step_cost<V: ModView + ?Sized>(
-    view: &mut V,
-    goal: &EeAStarStepGoal,
-    sea: bool,
-    from_x: i32,
-    from_y: i32,
-    x: i32,
-    y: i32,
-    parent_x: i32,
-    parent_y: i32,
-) -> i32 {
+pub fn step_cost<V: ModView + ?Sized>(view: &mut V, goal: &EeAStarStepGoal, sea: bool, step: TileStep) -> i32 {
     let walker = goal.walker;
-    let mut cost: i32 = if from_x == x || from_y == y { 10 } else { 14 };
+    let TilePoint { x, y } = step.to;
+    let mut cost = step.base_cost();
     let slope = view.ai_value(x, y);
     let mut blocked = false;
     let range = view.formation_rank(walker);
@@ -102,9 +78,7 @@ pub fn step_cost<V: ModView + ?Sized>(
     if view.step_blocker(walker, sea, x, y) {
         cost = cost.wrapping_mul(5);
     }
-    if x.wrapping_sub(from_x) != from_x.wrapping_sub(parent_x)
-        || y.wrapping_sub(from_y) != from_y.wrapping_sub(parent_y)
-    {
+    if step.turns() {
         cost = cost.wrapping_add(6);
     }
 
@@ -122,7 +96,10 @@ pub fn step_cost<V: ModView + ?Sized>(
             while i <= x.wrapping_add(margin) {
                 let mut j = y.wrapping_sub(margin);
                 while j <= y.wrapping_add(margin) {
-                    if !(i == from_x && j == from_y) && view.has_tile(i, j) && view.step_blocker(walker, sea, i, j) {
+                    if !(i == step.from.x && j == step.from.y)
+                        && view.has_tile(i, j)
+                        && view.step_blocker(walker, sea, i, j)
+                    {
                         if !goal.is_bounded {
                             if x.wrapping_sub(i).wrapping_abs() > 1 && y.wrapping_sub(j).wrapping_abs() > 1 {
                                 cost = cost.wrapping_mul(3);
@@ -143,10 +120,9 @@ pub fn step_cost<V: ModView + ?Sized>(
             blocked = true;
             cost = cost.wrapping_add(slope.wrapping_abs());
         }
-        const DIRECTIONS: [i32; 4] = [4, 3, 1, 6];
         let mut k = 0;
-        while k < 4 && !blocked {
-            let (tx, ty) = tile_in_direction(x, y, DIRECTIONS[k], range);
+        while k < CARDINAL_DIRECTIONS.len() && !blocked {
+            let [tx, ty] = tile_in_direction([x, y], CARDINAL_DIRECTIONS[k], range);
             k += 1;
             if !view.has_tile(tx, ty) {
                 continue;
@@ -164,7 +140,7 @@ pub fn step_cost<V: ModView + ?Sized>(
         if blocked {
             cost = cost.wrapping_mul(2);
         }
-    } else if slope != 0 && view.is_alone(walker) && !contains(&goal.goal_bounds, x, y) {
+    } else if slope != 0 && view.is_alone(walker) && !goal.goal_bounds.contains(step.to) {
         cost = cost.wrapping_add(slope.wrapping_abs());
     }
     cost
@@ -245,16 +221,6 @@ pub fn wall_pather_can_enter<V: ModView + ?Sized>(view: &mut V, walker: Option<U
     view.are_passable(walker, x, y, Skip::Trees)
 }
 
-/// 0x40fdc3's and 0x410814's cost (`EEAIBPGModifierWallsDoNotBlock`, `EEAIGPGModifierComputerPlayerWallPather`):
-/// 10 straight, 14 diagonal.
-pub fn straight_or_diagonal(from_x: i32, from_y: i32, x: i32, y: i32) -> i32 {
-    if from_x == x || from_y == y {
-        10
-    } else {
-        14
-    }
-}
-
 /// `EEAIBPGModifierStormShaper`'s state.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeAStarStorm {
@@ -301,10 +267,10 @@ pub fn storm_can_enter<V: ModView + ?Sized>(view: &mut V, storm: &EeAStarStorm, 
     if !view.has_tile(x, y) {
         return false;
     }
-    if contains(&storm.inner, x, y) {
+    if storm.inner.contains(TilePoint::new(x, y)) {
         return true;
     }
-    if contains(&storm.outer, x, y) {
+    if storm.outer.contains(TilePoint::new(x, y)) {
         return view.random_at_most(STORM_OUTER_CHANCE);
     }
     let dx = x.wrapping_sub(storm.start_x);

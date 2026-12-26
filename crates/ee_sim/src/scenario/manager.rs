@@ -3,9 +3,6 @@
 //! types), its timed effects' queue ([`EeScenarioTimedQueue`]), `Reset`'s numbers, and the manager's `Load` and `Save`
 //! over the [`super::stream`] (the elements, media strings and dialog messages by operation).
 
-// `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
-
 use crate::scenario::stream::{SavedText, ScenarioElementKind, Seq, Stream};
 
 /// `EEScenarioManager`'s numbers, in the class's order.
@@ -33,6 +30,8 @@ pub struct EeScenarioManagerFields {
     pub show_debug_ids: bool,
     /// In-flight presentation, transient like the original showing flag.
     pub showing_dialog: Option<super::round::DialogId>,
+    /// How long it is still shown, in a game with several people (`shared_messages`).
+    pub playing: Option<super::shared_messages::Playing>,
     /// Transient request consumed after the round capture, cleared on reset.
     pub is_ending_cinematic: bool,
 }
@@ -97,7 +96,7 @@ impl EeScenarioTimedQueue {
 
     /// `RenumberEffects`' part: entries of `old` follow it to `new`, or go when `new` is "none" (`UIsNone32`).
     pub fn renumber(&mut self, old: u32, new: u32) {
-        if new as u32 == u32::MAX {
+        if new == u32::MAX {
             self.entries.retain(|e| e.effect_index != old);
         } else {
             for e in self.entries.iter_mut().filter(|e| e.effect_index == old) {
@@ -159,6 +158,7 @@ pub fn reset(f: &mut EeScenarioManagerFields, q: &mut EeScenarioTimedQueue) {
     q.entries.clear();
     f.show_debug_ids = false;
     f.showing_dialog = None;
+    f.playing = None;
     f.is_ending_cinematic = false;
     f.b234 = true;
 }
@@ -357,7 +357,7 @@ mod tests {
         q.add(4, 100, false);
         q.add(-1, 0, false);
         let order: Vec<u32> = q.entries.iter().map(|e| e.effect_index).collect();
-        assert_eq!(order, vec![(-1 as i32) as u32, 2, 4, 1, 3]);
+        assert_eq!(order, vec![-1_i32 as u32, 2, 4, 1, 3]);
         q.remove_effect(-1);
         q.remove_effect(4);
         let order: Vec<u32> = q.entries.iter().map(|e| e.effect_index).collect();
@@ -398,7 +398,7 @@ mod tests {
         // the unsigned long wraps
         let mut q = EeScenarioTimedQueue { entries: vec![entry(1, 100, false, false)] };
         q.end_cinematic(-200);
-        assert_eq!(q.entries[0].time, (100 as u32).wrapping_sub(200));
+        assert_eq!(q.entries[0].time, 100_u32.wrapping_sub(200));
         q.erase_run();
         assert_eq!(q.entries.len(), 1);
         q.entries[0].has_run = true;

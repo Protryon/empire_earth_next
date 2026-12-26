@@ -193,7 +193,7 @@ fn restored_graph_request_reaches_the_neighbor_across_a_straight_edge() {
                 pm::PathCall::RequestPath {
                     from: (0, 0),
                     to: (0, 1),
-                    player: 1,
+                    player: ee_sim::ids::PlayerId::new(1).unwrap().into(),
                     flags: EePathAsgFlags { player: 1, flags: [true; 17] },
                     kind: MachineType::LAND,
                     revs: 500,
@@ -215,7 +215,7 @@ fn restored_graph_request_reaches_the_neighbor_across_a_straight_edge() {
 fn path_map(diamond: bool) -> (World, EeAStarCmRecord) {
     let mut world = World::new();
     let mut map = Box::new(Map::new(1.));
-    map.configure_dimensions(2, 1, 2);
+    map.configure_dimensions(ee_sim::world::map::GridHeader { width: 2, height: 1, players: 2 });
     map.rts.b195620 = true;
     map.terrain.create_flat_mesh(2, 1);
     map.reserve_tiles(9);
@@ -272,7 +272,7 @@ fn released_lookup_grids_preserve_pending_path_hashes_and_sparse_queries() {
                     pm::PathCall::RequestPath {
                         from: (0, 1),
                         to: (2, 1),
-                        player: 1,
+                        player: ee_sim::ids::PlayerId::new(1).unwrap().into(),
                         flags: EePathAsgFlags { player: 1, flags: [true; 17] },
                         kind: MachineType::LAND,
                         revs: 500,
@@ -311,6 +311,7 @@ fn repaired_subsector_keeps_its_center_and_any_contained_land_patch() {
     for (kind, patch, mass, valid) in [
         (1, vec![edge], 1i32, true),
         (1, vec![edge], 2, true),
+        (1, vec![edge, inside], 1, true),
         (1, vec![edge, inside], 2, true),
         (1, vec![edge, outside], 2, false),
         (1, vec![edge], 0, false),
@@ -364,12 +365,50 @@ fn repaired_subsector_keeps_its_center_and_any_contained_land_patch() {
 }
 
 #[test]
+fn a_repair_can_center_the_subsector_in_the_smaller_land_area() {
+    use ee_sim::astar::cm_host;
+    let center = TilePoint { x: 1, y: 1 };
+    let edge = TilePoint { x: 1, y: 2 };
+    let across = TilePoint { x: 0, y: 2 };
+    for (patch, valid) in
+        [(vec![center, TilePoint { x: 2, y: 1 }], true), (vec![center, across], false), (vec![edge], false)]
+    {
+        let mut source = square(3);
+        let mut record = EeAStarCmRecord::new();
+        let left = Block { x: 0, y: 0, width: 1, height: 3, kind: 1 };
+        let original =
+            graph::regions(3, [left, Block { x: 1, width: 2, ..left }], &[1, 1, 1, 2, 2, 2, 2, 2, 2], false, None);
+        let loaded = record.restore_loaded_in(&mut source, &original).unwrap();
+        record.finish_region_restore(loaded);
+        record.next_land_mass = 2;
+        let other: Vec<_> = (0..9).map(|i| TilePoint { x: i / 3, y: i % 3 }).filter(|p| !patch.contains(p)).collect();
+        cm_host::area_create_in(&mut source, record.table_at(Table::PathAreas, 1), &other);
+        cm_host::area_create_in(&mut source, record.table_at(Table::PathAreas, 2), &patch);
+        pm::install_standalone(&mut source, record);
+        let bytes = TerrainArchive::save(&source);
+        if !valid {
+            assert!(bytes.is_err());
+            continue;
+        }
+        let mut target = World::new();
+        let bytes = bytes.unwrap();
+        let rec = TerrainArchive::decode(&bytes).unwrap().install(&mut target).unwrap();
+        assert_eq!(cm_query::path_area_at_in(&target, &rec, edge), rec.table_at(Table::PathAreas, 2));
+        assert_eq!(
+            cm_query::sector_path_area_at_in(&target, &rec, rec.sector_at(1, 1), edge),
+            rec.table_at(Table::PathAreas, 1)
+        );
+        assert_eq!(TerrainArchive::save(&target).unwrap(), bytes);
+    }
+}
+
+#[test]
 fn region_deadline_requires_the_matching_pending_tiles() {
-    use ee_sim::{astar::hull::EeHullPoint, world::game_hooks::WorldStore};
+    use ee_sim::{astar::continent_grid::TilePoint, world::game_hooks::WorldStore};
     let installed = |tile| {
         let (mut world, mut record) = path_map(true);
         if let Some((x, y)) = tile {
-            record.tables_mut().add_sector_tile(1, EeHullPoint::new(x, y));
+            record.tables_mut().add_sector_tile(1, TilePoint::new(x, y));
         }
         pm::install_standalone(&mut world, record);
         world.set_standalone_rate(1, 1.);
@@ -413,11 +452,11 @@ fn region_deadline_requires_the_matching_pending_tiles() {
 
 #[test]
 fn native_running_block_preserves_history_repair_and_allocator_through_replay() {
-    use ee_sim::astar::hull::EeHullPoint;
+    use ee_sim::astar::continent_grid::TilePoint;
     let make = |queued| {
         let (mut world, mut record) = path_map(false);
         if queued {
-            record.tables_mut().add_sector_tile(1, EeHullPoint::new(1, 1));
+            record.tables_mut().add_sector_tile(1, TilePoint::new(1, 1));
         }
         pm::install_standalone(&mut world, record);
         world.set_standalone_rate(16, 1.);
@@ -465,7 +504,7 @@ fn herd_serial_rejoins_the_installed_terrain_even_before_the_first_birth() {
         data.animals.push((Default::default(), 0));
         world.install_data(data.into());
         let mut player = Box::new(Player::new());
-        player.rts.player_id = 0;
+        player.rts.player_id = ee_sim::ids::PlayerId::new(0).unwrap();
         world.set_player(gaia, player);
     };
     let mut source = source_world();

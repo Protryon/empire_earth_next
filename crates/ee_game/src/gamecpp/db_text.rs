@@ -6,8 +6,6 @@
 //! C++ `FSFileSpec`s / `FSMemoryFile`s, called through ee_base's fs functions (game core round 27: EEDataTextFile.cpp,
 //! which held their cases, is gone).
 
-#![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
-
 use std::ffi::{CStr, CString};
 use std::io::Write;
 

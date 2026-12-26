@@ -53,7 +53,6 @@ pub trait Models {
     fn polygon_count(&self, m: Self::M, lod: u32) -> u32;
     /// The scaled walk's exact retry: a `GEPhysicalModel(model, location, scale)` at `frame` asked
     /// `Intersects(line, lod, distance, true)`.
-    #[allow(clippy::too_many_arguments)]
     fn retry_line(
         &self,
         location: &GeTransformation,

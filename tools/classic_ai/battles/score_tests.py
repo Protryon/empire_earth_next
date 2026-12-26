@@ -45,7 +45,79 @@ def example(extra=()):
     return case, rows
 
 
+def delayed(worker=False):
+    front = "citizen" if worker else s.HORSE
+    case = s.Battle("siege", 1, (s.GUN,), (s.TOWER, front, s.HORSE),
+                    response="hunt", arrivals=(0, 6), repair=worker)
+    token = case.settings()["token"]
+    rows = ["EE-AI 50 p0 sim hash units=2/ab"]
+    for p in (1, 2):
+        rows.extend((f"EE-AI 50 p{p} next next.script name=match0",
+                     f"EE-AI 50 p{p} cp start cheats=none cheating=0 cost100=100 engine=match0 "
+                     f"difficulty=1 personality=balanced",
+                     f"EE-AI 50 p{p} next next.print battle.site x=40 y=50 dx=1 dy=0 token={token}"))
+    roster, later = {1: [], 2: []}, []
+    for uid, (p, u, x, y, due) in enumerate(case.deployment(), 10):
+        cls = s.objects()[u]
+        hp, reach = int(cls["mHitPoints"]), round(100*float(cls["mRange"]))
+        records = later if due else rows
+        stamp = 7100 if due else 2000
+        records.append(f"EE-AI {stamp} p{p} next next.print battle.unit id={uid} type={u} x={40+x} y={50+y} "
+                       f"hp={hp} max={hp} range={reach} attack={cls['mAttack']}" + (" due=6000" if due else ""))
+        roster[p].append(f"{uid}:{hp}:{40+x}:{50+y}")
+
+    def pulse(stamp, p, ids):
+        return f"EE-AI {stamp} p{p} next next.print battle.live total={len(ids)} units={','.join(ids)}"
+
+    rows.extend(["EE-AI 3300 p1 next next.print battle.go policy=classic", pulse(3300,1,roster[1]),
+                 "EE-AI 3300 p2 next next.print battle.go policy=hunt", pulse(3300,2,roster[2][:2]),
+                 "EE-AI 4200 p1 combat hit source=10 victim=12 owner=2 hp=40",
+                 f"EE-AI 4200 p2 cp unit.death id=12 unit={s.HORSE} last=10", *later,
+                 "EE-AI 7200 p2 next next.cmd attack n=1 first=13 a=10 result=ok",
+                 "EE-AI 7200 p2 next next.print classic_lua siege.respond target=10 type=gun_siege04_catapult "
+                 "sent=1 cavalry=1 selected=1 continuing=0 eligible=1",
+                 pulse(8400,1,roster[1]), pulse(8400,2,roster[2][::2]), "EE-AI 10100 p0 sim hash units=3/ab"])
+    if worker:
+        index = next(i for i, row in enumerate(rows) if "4200 p1" in row)
+        rows[index:index+2] = [
+            "EE-AI 3400 p1 combat hit source=10 victim=11 owner=2 hp=100",
+            "EE-AI 4000 p2 next next.cmd repair n=1 first=12 a=11 result=ok",
+            "EE-AI 4000 p2 next next.print battle.repair tower=11 hp=1350 n=1",
+            "EE-AI 4200 p1 combat hit source=10 victim=12 owner=2 hp=65",
+            "EE-AI 4200 p2 next next.death id=12 unit=citizen killer=1:gun_siege04_catapult:s",
+        ]
+    return case, rows
+
+
 class Encounter(unittest.TestCase):
+    def test_repair_marker_requires_a_worker_order_and_civilian_losses_are_separate(self):
+        b, lines = delayed(worker=True)
+        result = score.trace(lines, b, "match0", 11000)
+        self.assertEqual((result["crew"], result["repair_orders"], result["crew_lost"]), (1, 1, 1))
+        self.assertEqual((result["guards"], result["guards_lost"], result["military_net"]), (1, 0, 0))
+        self.assertEqual((result["restored_min"], result["total_net"]), (0, s.cost(["citizen"])))
+        for old, new in (("first=12", "first=11"), ("a=11 result=ok", "a=11 result=fail"),
+                         ("tower=11", "tower=12"), ("hp=1350", "hp=0"),
+                         ("4200 p1", "4190 p1"), ("unit=citizen", "unit=rider")):
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                score.trace([row.replace(old, new) for row in lines], b, "match0", 11000)
+        with self.assertRaises(ValueError):
+            score.trace([line for line in lines if "battle.repair" not in line], b, "match0", 11000)
+
+    def test_reinforcement_after_initial_guard_dies(self):
+        b, lines = delayed()
+        result = score.trace(lines, b, "match0", 11000)
+        self.assertEqual((result["guards"], result["guards_lost"], result["counter_orders"]), (2, 1, 1))
+        fixture = "\n".join(lines)
+        for old, new in [("due=6000", "due=6100"), ("7100 p2", "9300 p2"), ("7100 p2","5000 p2"),
+                         (" due=6000", ""), ("n=1 first=13","n=2 first=13"),
+                         ("continuing=0","continuing=1"), ("next.cmd attack", "next.cmd move"),
+                         ("first=13 a=10", "first=13 a=11")]:
+            with self.subTest(old=old, new=new), self.assertRaises(ValueError):
+                score.trace(fixture.replace(old, new).splitlines(), b, "match0", 11000)
+        with self.assertRaises(ValueError):
+            score.trace([line for line in lines if "due=" not in line], b, "match0", 11000)
+
     def test_town_hp_includes_only_upgrades_before_starting_epoch(self):
         self.assertEqual([score.max_hp(s.BARRACKS, era) for era in range(3, 9)],
                          [1500, 2250, 2250, 2250, 2250, 3000])

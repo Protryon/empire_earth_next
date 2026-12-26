@@ -22,9 +22,7 @@ use iced_widget::{container, Space, Stack};
 use super::theme::{self, ControlSkins, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout, ToggleBox};
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::menu::settings::{
-    graphics_quality, quality_preset, EeScreensGraphics, EE_SCREENS_QUALITY_CUSTOM, EFFECT_RADIOS, MODEL_RADIOS,
-};
+use crate::menu::settings::{DetailLevel, EeScreensGraphics, Quality, EFFECT_RADIOS, MODEL_RADIOS};
 use crate::menu::settings_form::SettingsHost;
 use crate::menu::settings_ids::{SettingsId as Id, SettingsTab};
 use crate::menu::settings_model::SettingsAct;
@@ -47,40 +45,6 @@ pub enum Tab {
     Audio,
     Interface,
     Mods,
-}
-
-/// Which detail level radio is selected (2 = High, 1 = Medium, 0 = Low, matching `menu::settings`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DetailLevel {
-    High = 2,
-    Medium = 1,
-    Low = 0,
-}
-
-impl DetailLevel {
-    fn from_i32(v: i32) -> Self {
-        match v {
-            0 => DetailLevel::Low,
-            1 => DetailLevel::Medium,
-            _ => DetailLevel::High,
-        }
-    }
-
-    fn radio_index(self) -> usize {
-        match self {
-            DetailLevel::High => 0,
-            DetailLevel::Medium => 1,
-            DetailLevel::Low => 2,
-        }
-    }
-
-    fn as_flags(self) -> [bool; 3] {
-        match self {
-            DetailLevel::High => [true, false, false],
-            DetailLevel::Medium => [false, true, false],
-            DetailLevel::Low => [false, false, true],
-        }
-    }
 }
 
 /// Music quality radio selection on the Audio tab.
@@ -108,7 +72,7 @@ pub enum Message {
     TextureFiltering(usize),
     Brightness(usize),
     ShowBlood(bool),
-    QualityPreset(usize),
+    QualityPreset(Quality),
     ModelDetail(DetailLevel),
     EffectDetail(DetailLevel),
     Shadows(bool),
@@ -331,8 +295,7 @@ impl SettingsScreen {
             model: self.state.model_detail.as_flags(),
             effect: self.state.effect_detail.as_flags(),
         };
-        let q = graphics_quality(&g).min(EE_SCREENS_QUALITY_CUSTOM);
-        self.state.quality = q as usize;
+        self.state.quality = Quality::of(&g);
     }
 
     /// The screen's text laid out the toolkit's way at the window's `size` (the form is designed 1024 x 768).

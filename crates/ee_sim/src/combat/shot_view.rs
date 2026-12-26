@@ -628,7 +628,7 @@ mod tests {
             let stats_handle = Some(w.register_upgrade(stats));
 
             let mut player = Box::new(Player::new());
-            player.rts.player_id = 1;
+            player.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
             player.saved.population_count = 50 + seed_offset;
             w.set_player(PlayerId::new(1).unwrap(), player);
 
@@ -1033,9 +1033,9 @@ mod tests {
         assert_eq!(owner_a.update(|w| Shot::after_fire(&mut UnitStep::retained(w, a.shot_id))), 12.5);
         assert_eq!(owner_b.update(|w| Shot::after_fire(&mut UnitStep::retained(w, b.shot_id))), 32.5);
         let (p, _) = owner_a.inspect(|w| shot_a.remains().placement(w)).unwrap();
-        assert_eq!([p.x, p.y], [4, 5]);
+        assert_eq!(p.footprint.origin, [4, 5]);
         let (p, _) = owner_b.inspect(|w| shot_b.remains().placement(w)).unwrap();
-        assert_eq!([p.x, p.y], [24, 5]);
+        assert_eq!(p.footprint.origin, [24, 5]);
         assert_eq!(
             shot_a.owner.update(|sim_world| shot_a.settle_projectile(sim_world)),
             Some(EEUnitGoalKind::kGoalAttackUnit)

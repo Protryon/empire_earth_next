@@ -12,8 +12,6 @@
 //! RUST_PLAN 2.1: the C++'s loops (from the last tile, x outer), its maps by id (`BTreeMap`), its set of path areas
 //! (`BTreeSet` of the ids, in the order the areas were made), its f32 sums.
 
-#![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
-
 mod chains;
 mod chokes;
 mod jobs;
@@ -39,7 +37,6 @@ use crate::astar::continent::EeAStarContinentList;
 use crate::astar::continent_grid::{self, TilePoint};
 use crate::astar::flood::{self, ChainGraph, EeAStarFlood, EeAStarFloodKind, EeAStarFloodState};
 use crate::astar::graph::Obj;
-use crate::astar::hull::EeHullPoint;
 use crate::astar::manager::{self, EeScenarioArea, PruneHost};
 use crate::astar::objects::{self, AreaPayload};
 use crate::astar::path_area_kind::{EeMapEdges, EePathAreaIDs};
@@ -295,8 +292,7 @@ fn create_area(base: &mut objects::EeAStarAreaObj, area_type: AreaType, tiles: &
     base.tiles.set.create(tiles);
     area_ops::update_hull_captured(&p.recording, area, &base.tiles, p.region);
     area.update_bounds(p.region);
-    let b = area.hull_bounds;
-    AStarRect { bottom: b.bottom as i32, left: b.left as i32, right: b.right as i32, top: b.top as i32 }
+    area.hull_bounds
 }
 
 /// `EEAITileUnits`: the units of a map tile, in its list's order.
@@ -370,7 +366,7 @@ impl EeAStarCmRecord {
     }
 
     /// `AddSectorTiles(tiles)`: sorted and unique, then each (from the last) queued under its path sector's id.
-    pub fn add_sector_tiles_in(&mut self, areas: &objects::AreaTable, tiles: &[EeHullPoint]) {
+    pub fn add_sector_tiles_in(&mut self, areas: &objects::AreaTable, tiles: &[TilePoint]) {
         let mut list = tiles.to_vec();
         list.sort_by(crate::astar::cm::point_cmp);
         list.dedup();
@@ -385,7 +381,7 @@ impl EeAStarCmRecord {
 
 /// Queue the wall footprint using its own world's sector table before
 /// notifying the path manager outside the edit.
-pub(super) fn queue_wall_tiles(world: &mut crate::World, tiles: &[EeHullPoint]) {
+pub(super) fn queue_wall_tiles(world: &mut crate::World, tiles: &[TilePoint]) {
     Cm::edit_terrain(world, |world, cm| cm.rec_mut().add_sector_tiles_in(world.areas(), tiles))
         .expect("live continent manager");
 }
@@ -410,7 +406,7 @@ fn pass_in(owner: &crate::World, map: Option<MapHandle>) -> Option<Pass> {
         size: m.size() as i32,
         region,
         keep_continent_ids,
-        edges: EeMapEdges { sum_low: r.l195608 as i32, half: r.l195610 as i32, sum_high: r.l19560c as i32 },
+        edges: EeMapEdges { sum_low: r.l195608, half: r.l195610, sum_high: r.l19560c },
         step: r.f1955f4,
     })
 }

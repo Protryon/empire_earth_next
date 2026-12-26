@@ -46,12 +46,12 @@ struct Opened {
 }
 
 impl GameWindow {
-    /// The window at (`x`, `y`) as `style` asks ([`window_params`]). False (logged) when the platform refuses.
+    /// Log a refused window and leave the game unopened.
     #[cfg(not(test))]
-    pub fn open(&self, x: f32, y: f32, width: u32, height: u32, title: &str, style: u32) -> bool {
+    pub fn open(&self, title: &str, size: (u32, u32), style: WindowStyle) -> bool {
         let sim = ee_base::plat_core::sim::SIM_MODE.get();
         let calls = &mut PlatformCalls { title, last_error: String::new(), game: self };
-        create_window(calls, sim, x, y, width, height, style).is_some()
+        create_window(calls, sim, size, style).is_some()
     }
 
     fn opened(&self, platform: &'static dyn WindowPlatform, window: PlatformWindow, width: u32, height: u32) {
@@ -93,52 +93,46 @@ impl GameWindow {
     }
 }
 
-/// What `CreateAWindow` makes of its style, display and origin: which platform call, its size and options.
+/// Only a borderless window can have a specified origin. A request
+/// covering both display dimensions takes the whole screen instead.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum WindowStyle {
+    Borderless { origin: (f32, f32) },
+    Windowed,
+    Hidden,
+}
+
+/// The platform receives the chosen size. The game keeps the requested client size.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WindowParams {
-    pub create_at: bool,
-    pub x: i32,
-    pub y: i32,
-    pub width: i32,
-    pub height: i32,
+    pub position: Option<(i32, i32)>,
+    pub size: (i32, i32),
     pub options: WindowOptions,
 }
 
-/// `CreateAWindow`'s choice: `sim` the headless simulation; `style` as `GEScreen::CreateAWindow`.
-#[allow(clippy::too_many_arguments)]
-pub fn window_params(
-    sim: bool,
-    style: u32,
-    width: i32,
-    height: i32,
-    display_width: i32,
-    display_height: i32,
-    x: f32,
-    y: f32,
-) -> WindowParams {
-    let plain = |options| WindowParams { create_at: false, x: 0, y: 0, width, height, options };
-    if sim || style == 2 {
-        plain(WindowOptions { hidden: true, borderless: true, ..Default::default() })
-    } else if style == 1 {
-        plain(WindowOptions { resizable: true, ..Default::default() })
-    } else if width >= display_width && height >= display_height {
-        WindowParams {
-            create_at: false,
-            x: 0,
-            y: 0,
-            width: display_width,
-            height: display_height,
+/// A simulation always gets a hidden window, regardless of the player's settings.
+pub fn window_params(sim: bool, style: WindowStyle, size: (u32, u32), display: (i32, i32)) -> WindowParams {
+    let size = (size.0 as i32, size.1 as i32);
+    let style = if sim { WindowStyle::Hidden } else { style };
+    match style {
+        WindowStyle::Hidden => WindowParams {
+            position: None,
+            size,
+            options: WindowOptions { hidden: true, borderless: true, ..Default::default() },
+        },
+        WindowStyle::Windowed => {
+            WindowParams { position: None, size, options: WindowOptions { resizable: true, ..Default::default() } }
+        }
+        WindowStyle::Borderless { .. } if size.0 >= display.0 && size.1 >= display.1 => WindowParams {
+            position: None,
+            size: display,
             options: WindowOptions { fullscreen: true, ..Default::default() },
-        }
-    } else {
-        WindowParams {
-            create_at: true,
-            x: round_to_int(x),
-            y: round_to_int(y),
-            width,
-            height,
+        },
+        WindowStyle::Borderless { origin: (x, y) } => WindowParams {
+            position: Some((round_to_int(x), round_to_int(y))),
+            size,
             options: WindowOptions { borderless: true, topmost: true, ..Default::default() },
-        }
+        },
     }
 }
 
@@ -156,30 +150,19 @@ pub trait WindowCalls {
     fn failed(&mut self);
     /// `PlatCursorShow(0); TSThread::DispatchWindowEvents()`.
     fn shown(&mut self);
-    /// `new GEWindow(window, width, height, style, true)`.
-    fn new_window(&mut self, window: PlatformWindow, width: u32, height: u32, style: u32) -> Self::Window;
+    /// Publish the original client size when the platform window is ready.
+    fn new_window(&mut self, window: PlatformWindow, size: (u32, u32)) -> Self::Window;
 }
 
-/// `DX7Screen::CreateAWindow`: the platform window at the origin (or centred, or full screen: [`window_params`])
-/// and its `GEWindow`; none (kErrorNativeError) when the platform refuses.
-#[allow(clippy::too_many_arguments)]
-pub fn create_window<C: WindowCalls>(
-    c: &mut C,
-    sim: bool,
-    x: f32,
-    y: f32,
-    width: u32,
-    height: u32,
-    style: u32,
-) -> Option<C::Window> {
-    let (display_width, display_height) = c.display_size();
-    let params = window_params(sim, style, width as i32, height as i32, display_width, display_height, x, y);
+/// Create, show and record the window in that order. Report the native error on failure.
+pub fn create_window<C: WindowCalls>(c: &mut C, sim: bool, size: (u32, u32), style: WindowStyle) -> Option<C::Window> {
+    let params = window_params(sim, style, size, c.display_size());
     let Some(window) = c.create(&params) else {
         c.failed();
         return None;
     };
     c.shown();
-    Some(c.new_window(window, width, height, style))
+    Some(c.new_window(window, size))
 }
 
 /// The platform's calls.
@@ -197,8 +180,7 @@ impl WindowCalls for PlatformCalls<'_> {
         ee_base::plat_winit::primary_display_logical_size().unwrap_or_default()
     }
     fn create(&mut self, p: &WindowParams) -> Option<PlatformWindow> {
-        let position = p.create_at.then_some((p.x, p.y));
-        PlatformWindow::create(self.title, position, (p.width, p.height), p.options)
+        PlatformWindow::create(self.title, p.position, p.size, p.options)
             .inspect_err(|error| self.last_error = error.to_string())
             .ok()
     }
@@ -209,7 +191,7 @@ impl WindowCalls for PlatformCalls<'_> {
         ee_base::plat_winit::show_cursor(false);
         ee_base::ts::dispatch_window_events();
     }
-    fn new_window(&mut self, window: PlatformWindow, width: u32, height: u32, _style: u32) {
+    fn new_window(&mut self, window: PlatformWindow, (width, height): (u32, u32)) {
         self.game.opened(&Platform, window, width, height);
     }
 }
@@ -287,41 +269,49 @@ mod tests {
 
     #[test]
     fn create_window_style_mapping() {
-        let plain = |options| WindowParams { create_at: false, x: 0, y: 0, width: 800, height: 600, options };
-        let probe = WindowOptions { hidden: true, borderless: true, ..Default::default() };
-        assert_eq!(window_params(true, 0, 800, 600, 1920, 1080, 0.0, 0.0), plain(probe));
+        let size = (800, 600);
+        let screen = (1920, 1080);
+        let style = WindowStyle::Borderless { origin: (3.4, 4.6) };
+        let plain = |options| WindowParams { position: None, size: (800, 600), options };
+        let probe = plain(WindowOptions { hidden: true, borderless: true, ..Default::default() });
+        for style in [style, WindowStyle::Windowed, WindowStyle::Hidden] {
+            assert_eq!(window_params(true, style, size, screen), probe);
+        }
+        assert_eq!(window_params(false, WindowStyle::Hidden, size, screen), probe);
         assert_eq!(
-            window_params(false, 1, 800, 600, 1920, 1080, 0.0, 0.0),
+            window_params(false, WindowStyle::Windowed, size, screen),
             plain(WindowOptions { resizable: true, ..Default::default() })
         );
-        assert_eq!(window_params(false, 2, 800, 600, 1920, 1080, 0.0, 0.0), plain(probe));
         assert_eq!(
-            window_params(false, 0, 1920, 1080, 1920, 1080, 0.0, 0.0),
+            window_params(false, style, (1920, 1080), screen),
             WindowParams {
-                create_at: false,
-                x: 0,
-                y: 0,
-                width: 1920,
-                height: 1080,
+                position: None,
+                size: screen,
                 options: WindowOptions { fullscreen: true, ..Default::default() }
             }
         );
         assert_eq!(
-            window_params(false, 0, 800, 600, 1920, 1080, 3.4, 4.6),
+            window_params(false, style, size, screen),
             WindowParams {
-                create_at: true,
-                x: 3,
-                y: 5,
-                width: 800,
-                height: 600,
+                position: Some((3, 5)),
+                size: (800, 600),
                 options: WindowOptions { borderless: true, topmost: true, ..Default::default() }
             }
         );
-        // the display's size is the window's in the full screen branch (a larger one is clipped by the platform)
-        assert_eq!(window_params(false, 0, 2000, 2000, 1920, 1080, 0.0, 0.0).width, 1920);
+        for requested in [(1920, 1079), (1919, 1080), (2000, 600)] {
+            assert_eq!(window_params(false, style, requested, screen).position, Some((3, 5)));
+        }
+        assert_eq!(window_params(false, style, (2000, 2000), screen).size, screen);
     }
 
-    /// `CreateAWindow`'s calls, logged.
+    #[test]
+    fn fullscreen_publishes_the_requested_size_even_when_the_display_is_smaller() {
+        let mut calls = WindowLog::default();
+        let style = WindowStyle::Borderless { origin: (0.0, 0.0) };
+        assert_eq!(create_window(&mut calls, false, (1920, 1080), style), Some(9));
+        assert_eq!(calls.log, ["display", "create at=false 800x600 WindowOptions { resizable: false, fullscreen: true, hidden: false, borderless: false, topmost: false }", "shown", "new 7 1920x1080"]);
+    }
+
     #[derive(Default)]
     struct WindowLog {
         log: Vec<String>,
@@ -334,7 +324,7 @@ mod tests {
             (800, 600)
         }
         fn create(&mut self, p: &WindowParams) -> Option<PlatformWindow> {
-            self.log.push(format!("create at={} {}x{} {:?}", p.create_at, p.width, p.height, p.options));
+            self.log.push(format!("create at={} {}x{} {:?}", p.position.is_some(), p.size.0, p.size.1, p.options));
             if self.refuse {
                 None
             } else {
@@ -348,8 +338,8 @@ mod tests {
             self.log.push("shown".into());
         }
         type Window = u32;
-        fn new_window(&mut self, window: PlatformWindow, width: u32, height: u32, style: u32) -> u32 {
-            self.log.push(format!("new {} {width}x{height} {style}", window.to_raw()));
+        fn new_window(&mut self, window: PlatformWindow, (width, height): (u32, u32)) -> u32 {
+            self.log.push(format!("new {} {width}x{height}", window.to_raw()));
             9
         }
     }
@@ -357,11 +347,14 @@ mod tests {
     #[test]
     fn a_window_is_created_then_shown_and_wrapped() {
         let mut calls = WindowLog::default();
-        assert_eq!(create_window(&mut calls, false, 10.0, 20.0, 640, 480, 0), Some(9));
-        assert_eq!(calls.log, ["display", "create at=true 640x480 WindowOptions { resizable: false, fullscreen: false, hidden: false, borderless: true, topmost: true }", "shown", "new 7 640x480 0"]);
-        // the probe window (style 2) and a refused one
+        assert_eq!(
+            create_window(&mut calls, false, (640, 480), WindowStyle::Borderless { origin: (10.0, 20.0) }),
+            Some(9)
+        );
+        assert_eq!(calls.log, ["display", "create at=true 640x480 WindowOptions { resizable: false, fullscreen: false, hidden: false, borderless: true, topmost: true }", "shown", "new 7 640x480"]);
+        // a refused hidden window
         let mut calls = WindowLog { refuse: true, ..Default::default() };
-        assert_eq!(create_window(&mut calls, false, 0.0, 0.0, 16, 16, 2), None);
+        assert_eq!(create_window(&mut calls, false, (16, 16), WindowStyle::Hidden), None);
         assert_eq!(calls.log, ["display", "create at=false 16x16 WindowOptions { resizable: false, fullscreen: false, hidden: true, borderless: true, topmost: false }", "failed"]);
     }
 }

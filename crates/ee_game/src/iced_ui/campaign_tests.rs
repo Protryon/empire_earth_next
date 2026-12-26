@@ -89,10 +89,10 @@ fn texts_come_from_the_host_in_the_games_language() {
     let sim_world = &mut ee_sim::World::new();
     // the descriptions as the screen's open loaded them (the Pacific campaign's file does not load)
     let mut host = crate::menu::menus::fake::Rec::default();
-    let menus = std::cell::RefCell::default();
-    crate::menu::menus::execute(&mut host, &menus, MenuCommand::CampaignOpened, sim_world);
+    let mut menus = crate::menu::menus::CampaignCatalog::default();
+    crate::menu::menus::execute(&mut host, &mut menus, MenuCommand::CampaignOpened, sim_world);
     host.calls.clear();
-    let t = Texts::read(&mut host, &menus.borrow(), sim_world);
+    let t = Texts::read(&mut host, &menus, sim_world);
     assert_eq!(t.title, "S7056");
     assert_eq!(t.description_header, "S7088");
     assert_eq!(t.labels, ["S7177", "S7178", "S7179", "S7071", "S7059", "S7063"]);

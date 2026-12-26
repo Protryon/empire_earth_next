@@ -75,7 +75,7 @@ impl Opponent {
         }
         let player = store.update(|world| {
             let seat = world.player(slot()).ok_or_else(|| invalid("missing opponent"))?;
-            if WorldView::from_world(world).is_some() || seat.computer().is_none() || seat.rts.player_id != 2 {
+            if WorldView::from_world(world).is_some() || seat.computer().is_none() || seat.raw_id() != 2 {
                 return Err(invalid("expected an installed computer in slot two"));
             }
             let player = seat.handle();

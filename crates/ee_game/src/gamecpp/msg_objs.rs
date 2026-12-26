@@ -89,11 +89,8 @@ pub fn msg_select_units(
     // the local player's units of the type (only the low 32 (24) bits of an id count)
     let ids = super::picker::pick_ids(session, &rectangle, super::picker::PickScope::Owned(current), class, sim_world);
     let owner = super::records::player_id(crate::gamecpp::map::local(sim_world), sim_world);
-    let packets = selection_packets(&ids, owner, kind);
-    if crate::fixture::boxsel::LASSO_ON.load(std::sync::atomic::Ordering::SeqCst) {
-        let ids: Vec<i64> = packets.iter().flat_map(|(_, bytes)| select_ids(bytes)).map(i64::from).collect();
-        crate::fixture::boxsel::lasso(&ids);
-    }
+    let packets = selection_packets(&ids, owner.raw().into(), kind);
+    session.fixture.lasso(packets.iter().flat_map(|(_, bytes)| select_ids(bytes)).map(i64::from));
     // Editor actions re-pick from the rectangle and must run exactly once.
     let mut messages = packets.iter().map(|(mode, data)| {
         let mut msg = selection_record(*mode, data, class);
@@ -183,7 +180,7 @@ mod tests {
         let me = PlayerId::new(2).unwrap();
         let mut world = ee_sim::World::new();
         let mut player = Box::new(ee_sim::world::Player::new());
-        (player.rts.player_id, player.rts.slot) = (2, SLOT);
+        (player.rts.player_id, player.rts.slot) = (me, SLOT);
         world.set_player(me, player);
         world.initialize_player_groups(me);
         for &id in ids {

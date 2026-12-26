@@ -8,8 +8,6 @@
 //! textures, files and media are ee_base's and ee_render's functions on their parts. The use counts' lock is one Rust
 //! section (was that unit's `sDatabaseLock`).
 
-#![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
-
 use std::cell::Cell;
 use std::ffi::CString;
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -338,11 +336,6 @@ fn terrain_new(library: std::sync::Arc<ee_render::renderer::textures::TextureLib
     })
 }
 
-/// The terrain's texture of index `i` (`textures[i]`; none while unloaded).
-fn texture_at(t: TerrainIndex, i: i32) -> Option<AnimatedTextureId> {
-    with_terrain(t, |terrain| textures(terrain).get(i as u32 as usize).copied().flatten())
-}
-
 /// EETerrainTable::Load(FSFileSpec*): the terrains read (each after its texture file name), their textures numbered
 /// over the table, the first named one the default terrain.
 pub fn terrain_load(
@@ -350,7 +343,7 @@ pub fn terrain_load(
     library: &std::sync::Arc<ee_render::renderer::textures::TextureLibrary>,
 ) -> fs::Result<()> {
     database::edit_terrains(|tables| tables.default_terrain = -1);
-    let base = Cell::new(0 as i32);
+    let base = Cell::new(0_i32);
     // the terrain being read: owned by the load until its record is in, then published
     let terrain = Cell::new(None::<Box<EeGameTerrain>>);
     read_records(
@@ -387,7 +380,7 @@ pub fn terrain_load(
                 tables.terrains.get_mut(i as usize).and_then(|slot| slot.replace(row))
             });
             drop(old);
-            base.set(base.get().wrapping_add(fields.num_textures));
+            base.set(base.get().wrapping_add(fields.texture_count()));
         },
         false,
     )
@@ -428,17 +421,6 @@ pub fn terrain_dump(file: &mut FileSpec) {
     }
 }
 
-/// Sets the terrain's textures (columns mirrored) into a texture set.
-fn attach(t: TerrainIndex, set: &mut TerrainTextureSet) {
-    let f = terrain_record(t);
-    for y in 0..f.rows {
-        for x in 0..f.columns {
-            let texture = texture_at(t, f.columns.wrapping_mul(y).wrapping_add(x));
-            set.set((f.columns - x - 1) as u32, y as u32, texture);
-        }
-    }
-}
-
 /// EETerrainTable::Load(GETerrainMesh&) (`load`) and Unload(GETerrainMesh&): the first reference loads the textures
 /// and attaches them to the map's terrain's texture set (`render`'s); the last detaches and releases them.
 pub fn terrain_mesh(t: Option<TerrainIndex>, render: &mut TerrainRender, load: bool) {
@@ -455,19 +437,14 @@ pub fn terrain_mesh(t: Option<TerrainIndex>, render: &mut TerrainRender, load: b
             };
             let after = || {
                 if let Some(set) = render.texture_set_mut(id) {
-                    attach(t, set);
+                    set.attach_rows(&textures(terrain));
                 }
             };
             let Ok(()) = usage.acquire(load_step, after, false);
         } else {
             let unload = || {
-                let f = terrain.fields;
                 if let Some(set) = render.texture_set_mut(id) {
-                    for y in 0..f.rows {
-                        for x in 0..f.columns {
-                            set.set(x as u32, y as u32, None);
-                        }
-                    }
+                    set.clear();
                 }
                 let taken = std::mem::take(&mut *textures(terrain));
                 for texture in taken.into_iter().flatten() {
@@ -486,7 +463,7 @@ pub fn terrain_attach(t: TerrainIndex, texture_set: &mut TerrainTextureSet) {
         let usage = &terrain.usage;
         let attach_step = || {
             if use_count(usage) > 0 {
-                attach(t, texture_set);
+                texture_set.attach_rows(&textures(terrain));
             }
         };
         usage.locked(attach_step);
@@ -507,7 +484,7 @@ pub fn terrain_texture(terrain: TerrainIndex, name: &str) -> Option<AnimatedText
             pixel_depth: pixel_depth(),
             has_alpha: terrain_record(terrain).has_alpha,
             mip_maps: true,
-            drop_levels: super::records::with_settings(|s| s.terrain_mip_levels_to_drop) as i32,
+            drop_levels: super::records::with_settings(|s| s.terrain_mip_levels_to_drop),
             frame_format: 0,
             use_pack: true,
         },
@@ -550,10 +527,9 @@ fn load_texture(t: TerrainIndex, n: i32) -> Option<AnimatedTextureId> {
 
 /// EETerrainTable::LoadTextures: every texture of the grid (numbered _n, from the last down).
 pub fn terrain_textures(t: TerrainIndex) {
-    let f = terrain_record(t);
-    let count = f.rows.wrapping_mul(f.columns) as u32 as usize;
+    let count = terrain_record(t).texture_count();
     // (loaded outside the textures' lock: each load reads the terrain again)
-    let loaded = (1..=count).rev().map(|n| load_texture(t, n as i32)).collect();
+    let loaded = (1..=count).rev().map(|n| load_texture(t, n)).collect();
     with_terrain(t, |terrain| *textures(terrain) = loaded);
 }
 

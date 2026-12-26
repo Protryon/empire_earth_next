@@ -5,7 +5,7 @@
 use crate::app::capture_record::{Geometry, Record};
 use crate::astar::area_geom;
 use crate::astar::area_ops::{self, points};
-use crate::astar::hull::EeHullPoint;
+use crate::astar::continent_grid::TilePoint;
 use crate::astar::kinds::AreaType;
 use crate::astar::objects::{self, AreaKey};
 use crate::ids::AreaRef;
@@ -15,7 +15,7 @@ use crate::ids::AreaRef;
 struct Pair<'w> {
     first: &'w objects::EeAStarAreaObj,
     second: Option<&'w objects::EeAStarAreaObj>,
-    shore: &'w [EeHullPoint],
+    shore: &'w [TilePoint],
     other_has_shore: bool,
 }
 
@@ -32,9 +32,9 @@ impl<'w> Pair<'w> {
         Some(Self { first, second, shore: shore(a), other_has_shore: !shore(b).is_empty() })
     }
 
-    fn closest(&self, record: Option<&mut Record>) -> (bool, (EeHullPoint, EeHullPoint)) {
-        let mut out = (EeHullPoint::default(), EeHullPoint::default());
-        let ordinary = |out: &mut (EeHullPoint, EeHullPoint), record| {
+    fn closest(&self, record: Option<&mut Record>) -> (bool, (TilePoint, TilePoint)) {
+        let mut out = (TilePoint::default(), TilePoint::default());
+        let ordinary = |out: &mut (TilePoint, TilePoint), record| {
             self.second.is_some_and(|other| {
                 area_ops::closest_points(record, &self.first.tiles, &other.area, &other.tiles, &mut out.0, &mut out.1)
             })
@@ -106,7 +106,7 @@ impl Measurements {
         w: &crate::World,
         a: impl AreaKey,
         b: impl AreaKey,
-    ) -> (bool, (EeHullPoint, EeHullPoint)) {
+    ) -> (bool, (TilePoint, TilePoint)) {
         self.query(w, a, b, Geometry::ClosestPoints, |pair, record| pair.closest(record))
     }
 
@@ -152,12 +152,12 @@ mod tests {
             })
             .unwrap();
         }
-        let shore = EeHullPoint::new(0, 3);
+        let shore = TilePoint::new(0, 3);
         objects::with_continent_in(&mut world, a, |c| c.lists_mut().add_shore_tile(shore)).unwrap();
         let fallback = closest_points_of(&world, a, b);
         assert!(fallback.0);
         assert_ne!(fallback.1 .0, shore);
-        objects::with_continent_in(&mut world, b, |c| c.lists_mut().add_shore_tile(EeHullPoint::new(10, 1))).unwrap();
+        objects::with_continent_in(&mut world, b, |c| c.lists_mut().add_shore_tile(TilePoint::new(10, 1))).unwrap();
         assert_eq!(closest_points_of(&world, a, b).1 .0, shore);
         assert!(hull_distance_squared(&world, a, b) > 0.);
         assert!(world.areas_mut().free_by_handle(b));

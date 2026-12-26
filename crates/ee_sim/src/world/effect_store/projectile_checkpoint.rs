@@ -12,6 +12,8 @@ use std::collections::BTreeSet;
 const MAGIC: u32 = u32::from_le_bytes(*b"PRJ1");
 // PRJ2 adds the saved keep-unit flag and attachment-only lifetimes.
 const ATTACHED: u32 = u32::from_le_bytes(*b"PRJ2");
+// PRJ3 keeps the generated geometry and the last pose installed on the unit.
+const FIELDS: u32 = u32::from_le_bytes(*b"PRJ3");
 const NONE: u32 = u32::MAX;
 
 struct UnitKeys(BTreeMap<SavedUnitId, Option<UnitId>>);
@@ -102,7 +104,14 @@ impl crate::World {
         let table = &self.shared.graphic_effects;
         let mut file = MemoryBuffer::new(256, true, 1);
         let extended = session.holders.values().any(|h| h.binding.keeps_unit || h.binding.attachment.is_some());
-        file.write_u32(if extended { ATTACHED } else { MAGIC })?;
+        let fields = session.holders.values().any(|h| matches!(h.binding.attachment, Some(Attachment::Farm(Some(_)))));
+        file.write_u32(if fields {
+            FIELDS
+        } else if extended {
+            ATTACHED
+        } else {
+            MAGIC
+        })?;
         file.write_u32(last)?;
         file.write_u32(u32::try_from(store.count()).map_err(|_| Error::Failed)?)?;
         let mut walk = store.head();
@@ -135,7 +144,16 @@ impl crate::World {
             match (projectile, &held.binding.attachment, definition.fields.kind) {
                 (Some(flight), None, _) => flight.write_flight(&mut file, &definition.fields, definition.linked)?,
                 (None, None, kind) if GraphicKind(kind).is_area_icon() => (),
-                (None, Some(Attachment::Glow), 0xd) | (None, Some(Attachment::Farm), 0x29) => (),
+                (None, Some(Attachment::Glow), 0xd) => (),
+                (None, Some(Attachment::Farm(field)), 0x29) => {
+                    if fields {
+                        file.write_bool(field.is_some())?;
+                        if let Some(field) = field {
+                            file.write_bool(field.installed_on(self, held.attachment).is_some())?;
+                            field.write(&mut file)?;
+                        }
+                    }
+                }
                 (None, Some(Attachment::Emitter { time }), 0x3a) => {
                     file.write_f32(*time)?;
                     file.write_bool(definition.fields.flag2)?;
@@ -178,9 +196,10 @@ impl crate::World {
             return Err(Error::AlreadyExists);
         }
         let mut file = MemoryBuffer::over(bytes.into(), 256, true);
-        let extended = match file.read_u32()? {
+        let format = file.read_u32()?;
+        let extended = match format {
             MAGIC => false,
-            ATTACHED => true,
+            ATTACHED | FIELDS => true,
             _ => return Err(Error::Failed),
         };
         let last = file.read_u32()?;
@@ -193,6 +212,7 @@ impl crate::World {
         let table = self.shared.graphic_effects.clone();
         let mut pending = Vec::new();
         let mut handles = BTreeSet::new();
+        let mut farms = BTreeMap::new();
         let mut counts = BTreeMap::new();
         let mut resolve = |raw| {
             let key = ids.resolve(units, raw)?;
@@ -219,7 +239,21 @@ impl crate::World {
             let keeps_unit = extended && file.read_bool()?;
             let visual = match definition.fields.kind {
                 0xd if extended => Some(Attachment::Glow),
-                0x29 if extended => Some(Attachment::Farm),
+                0x29 if extended => {
+                    let field = if format == FIELDS && file.read_bool()? {
+                        if file.read_bool()? {
+                            let owner = units.get(attachment).and_then(|u| u.unit.complex_unit).ok_or(Error::Failed)?;
+                            let pm = &units.get(owner).ok_or(Error::Failed)?.physical_model;
+                            if pm.built.is_some() || pm.model.is_some() || farms.insert(owner, handle).is_some() {
+                                return Err(Error::Failed);
+                            }
+                        }
+                        Some(farm::Field::read(&mut file, self, attachment, definition.graphic)?)
+                    } else {
+                        None
+                    };
+                    Some(Attachment::Farm(field))
+                }
                 0x3a if extended => {
                     let time = file.read_f32()?;
                     if !time.is_finite()
@@ -278,6 +312,12 @@ impl crate::World {
             self.units_mut().add_holder(r.attachment).expect("validated attachment");
             if let Some(target) = r.target {
                 self.units_mut().add_holder(target).expect("validated target");
+            }
+            if let Some(Attachment::Farm(Some(field))) = &r.binding.attachment {
+                let owner = self.units().get(r.attachment).and_then(|u| u.unit.complex_unit);
+                if owner.and_then(|id| farms.get(&id)) == Some(&r.handle) {
+                    field.install(self, r.attachment);
+                }
             }
             session.admit(
                 Holders {

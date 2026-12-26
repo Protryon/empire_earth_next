@@ -1,0 +1,20 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -370,7 +370,7 @@
+
+ -- One surviving miner can make an advance look attainable while its
+ -- metal supply has effectively stopped. Under superior pressure, allow
+--- a single start at an idle training building. Count paid orders too.
++-- one start behind a single paid order. Count paid orders too.
+ local DEFENDER_LIMIT = 16
+ local function emergency_start(view, memory, lists, class, cost, reserved, share)
+     if view.era < ERA.bronze or not M.hire_for_jobs(memory) or view.army_count >= DEFENDER_LIMIT
+@@ -387,7 +387,7 @@
+     if c.category ~= "soldier" or c.domain ~= "land"
+         or not require("classic_lua.army").favorite_land_ok(class) then return false end
+     for _, building in ipairs(M.producers(view, class, true)) do
+-        if building.queue == 0 then
++        if building.queue < 2 then
+             if view.army_count + M.military_in_production_now(view) >= DEFENDER_LIMIT then return false end
+             -- Log the first allowance each step. Check next.cmd train for payment.
+             R.memo("metal_guard", function()

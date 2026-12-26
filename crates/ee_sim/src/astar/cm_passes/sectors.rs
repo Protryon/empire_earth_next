@@ -21,7 +21,7 @@ impl Cm {
         sr.id = id;
         sr.continent_id = st.continent_id;
         sr.path_area_id = st.path_area_id;
-        sr.num_tiles = st.tile_count as i32;
+        sr.num_tiles = st.tile_count;
         sub_tiles.set.create(&tiles);
         sr.kind = if !st.classify_tiles { st.path_area_kind } else { st.kind };
         let s = objects::publish_in(world, AreaPayload::SubSector(sub));
@@ -31,8 +31,7 @@ impl Cm {
 }
 
 pub(in crate::astar) fn sector_rect_in(world: &crate::World, s: Option<AreaHandle>) -> AStarRect {
-    let b = world.areas().sector(s).map(|sec| sec.bounds).unwrap_or_default();
-    AStarRect { bottom: b.bottom as i32, left: b.left as i32, right: b.right as i32, top: b.top as i32 }
+    world.areas().sector(s).map(|sec| sec.bounds).unwrap_or_default()
 }
 
 /// Initial construction covers the whole map. A repair starts with the
@@ -94,9 +93,9 @@ impl Cm {
         self.register_areas(world.areas_mut(), pf.forests, EeAStarCmTable::Forests, EeAStarContinentList::Forests);
         self.rec_mut().delete_path_sectors(world.areas_mut());
         let sizes = crate::astar::sectors::sector_sizes(p.edges.half);
-        self.rec_mut().set_archive_region_size(sizes.region_size as i32);
+        self.rec_mut().set_archive_region_size(sizes.region_size);
         fill.init(p.size, p.size);
-        self.rec_mut().init_sectors(p.size as i32, sizes.sector_size as i32);
+        self.rec_mut().init_sectors(p.size, sizes.sector_size);
         let (sx, sy, sector_size) = (self.rec().sectors_x, self.rec().sectors_y, self.rec().sector_size);
         self.resize(EeAStarCmTable::PathSectors, (sx * sy + 1) as usize);
         for x in 0..sx {
@@ -104,14 +103,10 @@ impl Cm {
                 let mut obj = Box::<objects::EeAStarSectorObj>::default();
                 let sid = id;
                 id = id.wrapping_add(1);
-                let rect = crate::astar::sectors::sector_rect(x as i32, y as i32, sector_size as i32, p.size);
                 let sr = &mut obj.rec;
                 sr.id = sid;
-                sr.center = EeHullPoint::new(rect.center_x as i32, rect.center_y as i32);
-                sr.bounds.top = rect.top as i32;
-                sr.bounds.left = rect.left as i32;
-                sr.bounds.bottom = rect.bottom as i32;
-                sr.bounds.right = rect.right as i32;
+                sr.center = TilePoint::new(x, y);
+                sr.bounds = crate::astar::sectors::sector_rect(sr.center, sector_size, p.size);
                 let s = objects::publish_in(world, AreaPayload::Sector(obj));
                 self.set(EeAStarCmTable::PathSectors, sid as usize, Some(s));
             }
@@ -181,15 +176,15 @@ struct GridView<'a> {
 }
 
 impl crate::astar::sub_sector_links::Grid for GridView<'_> {
-    fn id_at(&mut self, x: i32, y: i32) -> u16 {
+    fn id_at(&mut self, tile @ TilePoint { x, y }: TilePoint) -> u16 {
         if let Some(fill) = self.fill {
             return fill.id_at(x, y) as u16;
         }
         let r = self.r;
-        if (x as i32 as u32) >= r.width || (y as i32 as u32) >= r.height {
+        if (x as u32) >= r.width || (y as u32) >= r.height {
             return 0;
         }
-        r.sub_sector_id_at_in(self.world, TilePoint { x: x as i32, y: y as i32 })
+        r.sub_sector_id_at_in(self.world, tile)
     }
     fn present(&mut self, id: u16) -> bool {
         self.r.table_at(EeAStarCmTable::PathSubSectors, id as usize).is_some()
@@ -201,14 +196,12 @@ impl Cm {
         &mut self,
         world: &mut crate::World,
         fill: Option<&EeAStarFlood>,
-        x0: i32,
-        x1: i32,
-        y0: i32,
-        y1: i32,
+        columns: std::ops::Range<i32>,
+        rows: std::ops::Range<i32>,
     ) {
         let mut links = Vec::new();
         let mut view = GridView { world, r: self.rec(), fill };
-        crate::astar::sub_sector_links::link_walk(&mut view, x0, x1, y0, y1, &mut links);
+        crate::astar::sub_sector_links::link_walk(&mut view, columns, rows, &mut links);
         self.rec().apply_links(world.areas_mut(), &links);
     }
 }
@@ -226,6 +219,6 @@ impl Cm {
                 }
             }
         }
-        self.walk(world, Some(&fill.f), 0, sx, 0, sy);
+        self.walk(world, Some(&fill.f), 0..sx, 0..sy);
     }
 }

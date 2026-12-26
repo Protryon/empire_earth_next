@@ -1,6 +1,4 @@
 //! Right-drag projection, target picking and facing arrow rendering.
-// (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' numbers stay)
-#![allow(clippy::unnecessary_cast)]
 #![cfg_attr(test, allow(dead_code))]
 
 use crate::input::command_units_ops;
@@ -80,7 +78,7 @@ impl Arrow {
         graphics: std::sync::Arc<ee_render::renderer::system::Graphics>,
         camera: std::sync::Arc<GameCamera>,
     ) -> Self {
-        let model = crate::ui_host::ui15a_direct::arrow_mesh_model(&graphics);
+        let model = crate::ui_host::screen_actions::arrow_mesh_model(&graphics);
         obj_direct::reference_arrow(&graphics, model);
         let texture = obj_direct::arrow_texture(&graphics.media().textures);
         Self { graphics, camera, model, texture }

@@ -4,7 +4,6 @@
 
 use crate::iced_ui::ScreenId;
 use ee_base::string_ids;
-use std::cell::RefCell;
 
 use crate::menu::menu_event::{screen_events, MenuEvent};
 use crate::menu::save_load::{FileKind, SaveLoadEvent};
@@ -65,23 +64,6 @@ impl Button {
     }
 }
 
-/// The Play Scenario event's posted flag (`EEUIEMGOELoadScenario::mPosted`, cleared when an opening hooks the button up).
-pub struct MainGameOptions {
-    pub posted: bool,
-}
-
-impl MainGameOptions {
-    pub const fn new() -> Self {
-        MainGameOptions { posted: false }
-    }
-}
-
-impl Default for MainGameOptions {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 /// What the menu reads and does, on the event's form (none for a posted event or an answer).
 pub trait OptionsHost {
     fn pause(&mut self);
@@ -94,6 +76,8 @@ pub trait OptionsHost {
     /// The local player's resignation, sent.
     fn resign(&mut self);
     fn restart(&mut self);
+    /// Return the previous state of this pause menu's Play Scenario button.
+    fn replace_scenario_posted(&mut self, posted: bool) -> bool;
     fn post_event(&mut self, event: MenuEvent);
 
     fn open_screen(&mut self, screen: ScreenId, world: &mut ee_sim::World);
@@ -139,7 +123,7 @@ fn ask<H: OptionsHost + ?Sized>(h: &mut H, id: u32, yes: OptionsEvent, sim_world
 /// `EEUIEMGOEOpenOptionsScreen`: the game paused, the options button's blinking stopped, Pause or Unpause, every
 /// button's event; Save for the host only, restart and the loads in single player only, Exit or Return to Editor,
 /// Resign hidden for an observer or a scenario.
-fn open<H: OptionsHost + ?Sized>(h: &mut H, s: &RefCell<MainGameOptions>, sim_world: &mut ee_sim::World) {
+fn open<H: OptionsHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
     h.pause();
     h.stop_options_blinking();
     if h.user_paused(sim_world) {
@@ -167,7 +151,7 @@ fn open<H: OptionsHost + ?Sized>(h: &mut H, s: &RefCell<MainGameOptions>, sim_wo
     if single_player {
         h.set_button_event(Button::LoadGame, OptionsEvent::LoadSavedGame);
         h.set_button_event(Button::LoadScenario, OptionsEvent::LoadScenario);
-        s.borrow_mut().posted = false; // a new Play Scenario event on the button
+        h.replace_scenario_posted(false);
         h.set_button_event(Button::Restart, OptionsEvent::Restart);
     }
     if h.in_editor() {
@@ -197,12 +181,7 @@ fn load_scenario<H: OptionsHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::Wor
 }
 
 /// Runs one of the menu's events.
-pub fn dispatch<H: OptionsHost + ?Sized>(
-    h: &mut H,
-    s: &RefCell<MainGameOptions>,
-    event: OptionsEvent,
-    sim_world: &mut ee_sim::World,
-) {
+pub fn dispatch<H: OptionsHost + ?Sized>(h: &mut H, event: OptionsEvent, sim_world: &mut ee_sim::World) {
     match event {
         OptionsEvent::ReturnToGame => h.close_screen(sim_world),
         OptionsEvent::Resign => ask(h, string_ids::IDS_DO_YOU_WISH_TO_RESIGN, OptionsEvent::ResignYes, sim_world),
@@ -244,8 +223,7 @@ pub fn dispatch<H: OptionsHost + ?Sized>(
         }
         OptionsEvent::LoadScenario => {
             // the first press posts the event again; its later runs load (a single player host's)
-            let posted = std::mem::replace(&mut s.borrow_mut().posted, true);
-            if !posted {
+            if !h.replace_scenario_posted(true) {
                 h.post_event(OptionsEvent::LoadScenarioPosted.into());
             } else {
                 load_scenario(h, sim_world);
@@ -267,7 +245,7 @@ pub fn dispatch<H: OptionsHost + ?Sized>(
                 h.exit_game(sim_world);
             }
         }
-        OptionsEvent::Open => open(h, s, sim_world),
+        OptionsEvent::Open => open(h, sim_world),
         OptionsEvent::Close => {}
     }
 }

@@ -106,7 +106,7 @@ the play frame: the game view must be lit and varied, the mini map must show ter
 `EE-GAME <ms> p<n> order verb=<verb> units=<n> classes=<class>:<n>,... ids=<id>,... [target=<id>:<class>:p<owner>
 @<x>,<y>] [at=<x>,<y>] [class=|tech=<name>] [queued=1] [forced=1]` line per human order as it executes in the
 lockstep (the same in multiplayer and replays), and `EE-GAME <ms> p<n> select units=...` when a
-human's selection changes. The verbs and fields are in `crates/ee_sim/src/units/order_log.rs`. It only reads; the sim (no game
+human's selection changes. The verbs and fields are in `crates/ee_sim/src/units/orders/order_log.rs`. It only reads; the sim (no game
 log) is unchanged by it. Off in the headless simulation.
 
 **AI decision trace** (docs/Ai/AI_RESEARCH.md stage 0). `EE_AI_TRACE=1` in the environment makes the
@@ -164,10 +164,15 @@ python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/
   `--share-file saved`: after the play the host saves the game (`GateShare`), both leave through the summary, and the
   host hosts a second game that plays the save. The joiner, on a second stage and with another file of that name, gets
   the file from the host's pocket lobby; after the launch its file must equal the host's, its own must be there as
-  `GateShare (2).ees`, and both play again. `--joiner-orders`: the joiner's units gather and walk before the play, and
+  `GateShare (2).ees`, and both play again. With `--checksums` each game is compared separately. The second
+  game's byte offsets in each log and its results are in `summary.json` under `again`.
+  `--joiner-orders`: the joiner's units gather and walk before the play, and
   both ends' game logs must hold the same orders, all the joiner's.
   `--mod-map`: the host chooses a random map and a map size (240 tiles) of a mod that the run stages; both machines
   must have a map of that size.
+- `--check-citizens` adds two computers and sets the host, joiner and first computer to 12, 7 and 8 citizens.
+  The other computer keeps 5. Both logs must show those four counts in the first second of play.
+  This also enables `--checksums 1` by default.
 - `--ai-players N`: the host adds N computers through the staging room's slot lists. `--time-factor F` runs both ends
   F x real time, `--max-game-seconds S` plays to that game time.
 - `--checksums`: both ends write the simulation's checksums after every physics tick (`EE_TEST_CHECKSUMS=<file>`, taken
@@ -200,13 +205,28 @@ python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/
 - `--close-window room-joiner|room-host|play-joiner|play-host[-silent]`: the joiner or the host closes its window, in the
   room or after 15 s of play; with `-silent` the other one is stopped and answers nothing. The closed program must have
   ended by itself within 2 s, and in the room the other one must see it go. `leaves` above and below checks the time too.
-- `--scenario FILE`: both play this scenario (`.scn`, two open players). With `--skip-cinematic` it must open with a
-  cinematic of over 20 s: the joiner's Escape must leave it running at both ends, the host's must end it at both.
-- `--lost-host leaves|exits`: three players, whose host leaves the running game after 15 s, by its window's close or by
-  Exit game. Within 240 s one of the others must be the host and the other its client. They play `--play-seconds`
+- `--scenario FILE`: both play this scenario (`.scn`, two open players). With `--skip-cinematic [escape|f1]` it must open
+  with a cinematic lasting over 20 s. The joiner's key must leave it running at both ends and the host's key must
+  end it at both, even with an OK notice over the game. The default key is Escape.
+- `--dialogue host|joiner|everyone|voice|notice|resume` makes a two-seat scenario in the stage from the installed
+  Pacific campaign. It compares checksums at every tick by default. The first three exercise a cinematic waiting on
+  a line addressed to one or both players. The `voice` case puts a seven-second silent WAV on the host alone and
+  makes the last of 130 speech effects use it. Both players must wait for it. With `notice`, both see the OK box
+  before testing Escape (or `--skip-cinematic f1`). With `resume`, the host saves during a private message with a
+  broadcast still queued. Both players reload the shared save and must reach and finish the next cinematic. Use
+  normal speed for this test. The driver requests 13 seconds of play before the save and samples every five seconds.
+- `--dialogue migration` opens a third seat. The host closes its window while a cinematic waits for a line.
+  The two remaining players must see the former host become an observer and the cinematic end. In a second
+  cinematic the client's Escape must leave the scene running and the new host's Escape must end it for both.
+  Pass `--skip-cinematic f1` to use F1. The client then gives orders. Both games must execute the same orders
+  and agree on every common tick, including the change of host. Run on Linux with X11 at normal game speed.
+- `--lost-host leaves|exits|crash` starts three players. After 15 s the host closes its window, uses Exit game
+  or dies without warning. In the last case the driver kills its own host process and enables checksums.
+  Within 240 s one of the others must be the host and the other its client. They play `--play-seconds`
   without a pause of over 5 s, and then an order of the new client must run at both. With `--checksums` their ticks are
   compared, those after the change of host included. `summary.json` has what each saw (`seen`) and its longest
-  standstill (`stalls`), also when the run fails.
+  standstill (`stalls`), also when the run fails. If the new host makes a survivor an observer, the run
+  fails immediately and records the lost seats and any first checksum difference.
   `--lost-client` and `--lost-host` read the fixture's `seats server <0/1> state <n> <kind>:<connected>:<name>...`:
   the eight seats of the game's own network session as this end has them (kind 1 human, 2 observer; state 0 open),
   absent without a session.

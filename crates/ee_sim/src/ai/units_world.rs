@@ -4,8 +4,6 @@
 //! search. (The wall path
 //! and the wall routes are the Paths lane's: units_more.rs over ee_sim::astar pm_entry.rs, request.rs.)
 
-#![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
-
 use super::*;
 use crate::ai::CpHandle;
 use crate::game_ids::ResourceType;
@@ -16,7 +14,7 @@ use crate::world::UnitView;
 /// Preserve per-resource order through the lifetime totals and AI event.
 pub(super) struct GiveTribute {
     pub from: CpHandle,
-    pub sender: i32,
+    pub sender: crate::ids::PlayerId,
     pub to: crate::ids::PlayerHandle,
     pub receiver: Option<CpHandle>,
     pub amounts: [i32; 5],
@@ -103,13 +101,13 @@ pub(in crate::ai) fn enemy_near_all(world: &mut crate::World, g: &CommandSeat<'_
         right: right / size,
         bottom: bottom / size,
     };
-    let pid = g.me.id();
+    let pid = g.me.player_id();
     let count = match g.t.view_in(world) {
         Some(view) => crate::cp::ffi::influence_enemies(table, &view.in_arena(world), pid, regions, true, true),
         None => table.installed_enemy_sum(world, pid, regions),
     };
     let Some(units) = map.unit_regions_ref().filter(|_| count > 0) else { return false };
-    units.under([left, top, right, bottom]).any(|handle| {
+    units.under([left, top, right, bottom].into()).any(|handle| {
         UnitView::from_world_handle(world, handle).is_some_and(|v| {
             let theirs = v.player_in(world).is_none_or(|q| q.key() != g.me_handle.0);
             let attack = v.stats().map_or(0.0, |s| s.upgrade().fields.attack);

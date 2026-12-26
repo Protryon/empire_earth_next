@@ -1,0 +1,14 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -440,6 +440,11 @@
+                         and (reserved[kind] or 0) > view.stock[kind] + 3 * (view.income[kind] or 0)
+                         and draws_on(view.stock, cost, n, reserved, share)
+                         and view.army_count + M.military_in_production_now(view) + n <= 16 then
++                    local free = 0
++                    for _, building in ipairs(M.producers(view, class, true)) do
++                        if building.queue == 0 then free = free + 1 end
++                    end
++                    if free < n then break end
+                     R.memo("metal_guard", function()
+                         print(string.format("classic_lua defense.thin metal=%s army=%d class=%s n=%d",
+                             kind, view.army_count, class, n))

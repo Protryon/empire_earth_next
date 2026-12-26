@@ -5,11 +5,13 @@
 #![allow(clippy::collapsible_if, clippy::collapsible_match, clippy::needless_late_init)]
 
 use crate::astar::cm_query::PathRegion;
+use crate::astar::continent_grid::TilePoint;
 use crate::astar::flood::EeAStarFlood;
-use crate::astar::kinds::{ContinentCategory, TileKind};
-use crate::astar::modifiers::{contains, ModView};
+use crate::astar::kinds::{ContinentCategory, ForestKind, TileKind};
+use crate::astar::modifiers::ModView;
 use crate::astar::storage::AStarRect;
 use crate::game_ids::TerrainType;
+use crate::ids::{PlayerId, SavedUnitId};
 use std::sync::Arc;
 
 /// A continent at a tile (`EEAIAStarContinentInfo`).
@@ -29,13 +31,33 @@ pub struct EeAStarPathAreaInfo {
 }
 
 /// The first blocking unit of a tile (`EEAIAStarBlocker`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeAStarBlocker {
-    pub found: bool,
-    pub unit_id: i32,
-    pub player_id: i32,
+    /// A blocker can be present before it has a saved number.
+    pub unit_id: Option<SavedUnitId>,
+    pub player_id: PlayerId,
     pub is_gate: bool,
     pub is_wall: bool,
+}
+
+impl EeAStarBlocker {
+    fn kind(self) -> TileKind {
+        if self.is_gate {
+            TileKind::Gate
+        } else if self.is_wall {
+            TileKind::Wall
+        } else {
+            TileKind::UnitObstacle
+        }
+    }
+}
+
+fn blocking_unit(blocker: Option<EeAStarBlocker>) -> Option<SavedUnitId> {
+    blocker.and_then(|b| b.unit_id)
+}
+
+fn blocking_player(blocker: Option<EeAStarBlocker>) -> PlayerId {
+    blocker.map_or(PlayerId::GAIA, |b| b.player_id)
 }
 
 /// The area fills' view queries (`ee/EEAIAStarView.h`).
@@ -48,28 +70,21 @@ pub trait AreaView: ModView {
     /// the path area fill's id grid (`storage`: that fill's `EEAIAStarPathAreaStorage`)
     fn stored_path_area_id(&mut self, storage: Option<&EeAStarFlood>, x: i32, y: i32) -> u16;
     /// `EEAIHasResourceUnit`: 0, or the resource kind 1..3
-    fn resource_kind(&mut self, x: i32, y: i32) -> i32;
+    fn resource_kind(&mut self, x: i32, y: i32) -> Option<ForestKind>;
     fn has_blocker(&mut self, x: i32, y: i32) -> bool;
-    fn first_blocker_id(&mut self, x: i32, y: i32) -> i32;
-    fn first_blocker(&mut self, x: i32, y: i32) -> EeAStarBlocker;
-    fn first_obstacle_id(&mut self, x: i32, y: i32) -> i32;
-    fn own_wall_first(&mut self, x: i32, y: i32, player_id: i32) -> bool;
-    fn area_gate_owner(&mut self, x: i32, y: i32, player_id: i32) -> i32;
-    fn sector_gate_owner(&mut self, x: i32, y: i32, player_id: i32) -> i32;
+    fn first_blocker_id(&mut self, x: i32, y: i32) -> Option<SavedUnitId>;
+    fn first_blocker(&mut self, x: i32, y: i32) -> Option<EeAStarBlocker>;
+    fn first_obstacle_id(&mut self, x: i32, y: i32) -> Option<SavedUnitId>;
+    fn own_wall_first(&mut self, x: i32, y: i32, player_id: PlayerId) -> bool;
+    fn area_gate_owner(&mut self, x: i32, y: i32, player_id: PlayerId) -> Option<SavedUnitId>;
+    fn sector_gate_owner(&mut self, x: i32, y: i32, player_id: PlayerId) -> Option<SavedUnitId>;
     fn live_dock(&mut self, x: i32, y: i32) -> bool;
     fn live_space_dock(&mut self, x: i32, y: i32) -> bool;
 }
 
-fn point(x: i32, y: i32) -> AStarRect {
-    AStarRect { bottom: y, left: x, right: x, top: y }
-}
-
-/// Counts a resource tile of kind 1..3.
-fn count_resource(resources: &mut [i32; 3], kind: i32) {
-    if (1..=3).contains(&kind) {
-        let r = &mut resources[(kind - 1) as usize];
-        *r = r.wrapping_add(1);
-    }
+fn count_resource(resources: &mut [i32; 3], kind: ForestKind) {
+    let count = kind.count_mut(resources);
+    *count = count.wrapping_add(1);
 }
 
 /// The shore kinds of a tile value: below 0 `shore`, above 0 `near`, else `flat`.
@@ -93,9 +108,8 @@ pub struct EeAStarPathAreaFill {
     pub continent_kind: Option<ContinentCategory>,
     /// `kind`
     pub kind: Option<TileKind>,
-    /// `mOwnerID`, `player_id` (the first tile's blocking unit)
-    pub owner_id: i32,
-    pub player_id: i32,
+    /// The first tile's blocking unit and player.
+    pub blocker: Option<EeAStarBlocker>,
     /// `mTileCount`
     pub tile_count: i32,
     /// `mResources1..3`
@@ -152,7 +166,7 @@ pub fn path_area_classify<V: AreaView + ?Sized>(
                 && terrain != TerrainType::SPACE
                 && !view.is_edge(x, y)
             {
-                view.resource_kind(x, y) == 0
+                view.resource_kind(x, y).is_none()
             } else {
                 false
             }
@@ -216,7 +230,7 @@ pub fn path_area_accept<V: AreaView + ?Sized>(fill: &mut EeAStarPathAreaFill, vi
         if fill.continent_id != 0 {
             if fill.continent_kind == continent.category && fill.continent_id == continent.id {
                 // land and the shallows: no resource, then no blocker
-                let open = |view: &mut V| view.resource_kind(x, y) == 0 && !view.has_blocker(x, y);
+                let open = |view: &mut V| view.resource_kind(x, y).is_none() && !view.has_blocker(x, y);
                 match fill.kind {
                     Some(TileKind::Land) => {
                         if terrain != TerrainType::SHALLOW_WATER && terrain != TerrainType::SPACE {
@@ -227,15 +241,14 @@ pub fn path_area_accept<V: AreaView + ?Sized>(fill: &mut EeAStarPathAreaFill, vi
                     Some(TileKind::Space) => result = terrain == TerrainType::SPACE && view.tile_value(x, y) == 0,
                     Some(TileKind::Cliff) => result = terrain == TerrainType::CLIFF,
                     Some(TileKind::Forest) => {
-                        let resource = view.resource_kind(x, y);
-                        result = resource != 0;
-                        if result {
+                        if let Some(resource) = view.resource_kind(x, y) {
+                            result = true;
                             count_resource(&mut fill.resources, resource);
                         }
                     }
                     Some(TileKind::GaiaObstacle) => {
-                        if view.resource_kind(x, y) == 0 {
-                            result = view.first_blocker_id(x, y) == fill.owner_id;
+                        if view.resource_kind(x, y).is_none() {
+                            result = view.first_blocker_id(x, y) == blocking_unit(fill.blocker);
                         }
                     }
                     Some(TileKind::MapEdge) => result = true,
@@ -263,18 +276,19 @@ pub fn path_area_accept<V: AreaView + ?Sized>(fill: &mut EeAStarPathAreaFill, vi
                             && view.tile_value(x, y) > 0
                     }
                     Some(TileKind::UnitObstacle) => {
-                        if view.resource_kind(x, y) == 0 {
-                            result = view.first_obstacle_id(x, y) == fill.owner_id;
+                        if view.resource_kind(x, y).is_none() {
+                            result = view.first_obstacle_id(x, y) == blocking_unit(fill.blocker);
                         }
                     }
                     Some(TileKind::Wall) => {
-                        if view.resource_kind(x, y) == 0 {
-                            result = view.own_wall_first(x, y, fill.player_id);
+                        if view.resource_kind(x, y).is_none() {
+                            result = view.own_wall_first(x, y, blocking_player(fill.blocker));
                         }
                     }
                     Some(TileKind::Gate) => {
-                        if view.resource_kind(x, y) == 0 {
-                            result = view.area_gate_owner(x, y, fill.player_id) == fill.owner_id;
+                        if view.resource_kind(x, y).is_none() {
+                            result = view.area_gate_owner(x, y, blocking_player(fill.blocker))
+                                == blocking_unit(fill.blocker);
                         }
                     }
                     _ => {}
@@ -282,7 +296,7 @@ pub fn path_area_accept<V: AreaView + ?Sized>(fill: &mut EeAStarPathAreaFill, vi
             }
         } else {
             fill.check_corners = 1;
-            fill.tile_bounds = point(x, y);
+            fill.tile_bounds = AStarRect::at(TilePoint::new(x, y));
             fill.continent_id = continent.id;
             fill.continent_kind = continent.category;
             match fill.continent_kind {
@@ -297,24 +311,16 @@ pub fn path_area_accept<V: AreaView + ?Sized>(fill: &mut EeAStarPathAreaFill, vi
                     } else {
                         TileKind::Land
                     });
-                    let resource = view.resource_kind(x, y);
-                    if resource != 0 {
+                    if let Some(resource) = view.resource_kind(x, y) {
                         fill.forest_id = fill.next_forest_id;
                         fill.kind = Some(TileKind::Forest);
                         fill.check_corners = 0;
                         count_resource(&mut fill.resources, resource);
                     } else {
-                        let blocker = view.first_blocker(x, y);
-                        if blocker.found {
-                            fill.owner_id = blocker.unit_id;
-                            fill.kind = Some(TileKind::UnitObstacle);
-                            fill.player_id = blocker.player_id;
+                        if let Some(blocker) = view.first_blocker(x, y) {
+                            fill.blocker = Some(blocker);
+                            fill.kind = Some(blocker.kind());
                             fill.check_corners = 0;
-                            if blocker.is_gate {
-                                fill.kind = Some(TileKind::Gate);
-                            } else if blocker.is_wall {
-                                fill.kind = Some(TileKind::Wall);
-                            }
                         }
                     }
                 }
@@ -343,7 +349,7 @@ pub fn path_area_accept<V: AreaView + ?Sized>(fill: &mut EeAStarPathAreaFill, vi
         }
     } else {
         if fill.tile_count == 0 {
-            fill.tile_bounds = point(x, y);
+            fill.tile_bounds = AStarRect::at(TilePoint::new(x, y));
         }
         let mut kind = fill.continent_kind;
         result = path_area_classify(fill, view, x, y, &mut kind, true);
@@ -351,7 +357,7 @@ pub fn path_area_accept<V: AreaView + ?Sized>(fill: &mut EeAStarPathAreaFill, vi
     }
     if result {
         fill.tile_count = fill.tile_count.wrapping_add(1);
-        fill.tile_bounds.extend(x, y);
+        fill.tile_bounds.extend(TilePoint::new(x, y));
     }
     result
 }
@@ -373,9 +379,7 @@ pub struct EeAStarPathSectorFill {
     pub continent_id: u16,
     pub category: Option<ContinentCategory>,
     pub kind: Option<TileKind>,
-    /// `unit_id`, `player_id`, `mWA0`, `mWA2`
-    pub unit_id: i32,
-    pub player_id: i32,
+    pub blocker: Option<EeAStarBlocker>,
     pub wa0: u16,
     pub wa2: u16,
     /// out: the machine's `mCheckCorners` as the fill left it (-1: not written)
@@ -401,7 +405,7 @@ pub fn path_sector_classify<V: AreaView + ?Sized>(
         let matched;
         match fill.kind {
             Some(TileKind::Land) => {
-                if terrain == TerrainType::SHALLOW_WATER || view.resource_kind(x, y) != 0 {
+                if terrain == TerrainType::SHALLOW_WATER || view.resource_kind(x, y).is_some() {
                     return false;
                 }
                 matched = !view.has_blocker(x, y);
@@ -418,12 +422,12 @@ pub fn path_sector_classify<V: AreaView + ?Sized>(
                 }
                 matched = true;
             }
-            Some(TileKind::Forest) => matched = view.resource_kind(x, y) != 0,
+            Some(TileKind::Forest) => matched = view.resource_kind(x, y).is_some(),
             Some(TileKind::GaiaObstacle) => {
-                if view.resource_kind(x, y) != 0 {
+                if view.resource_kind(x, y).is_some() {
                     return false;
                 }
-                matched = view.first_blocker_id(x, y) == fill.unit_id;
+                matched = view.first_blocker_id(x, y) == blocking_unit(fill.blocker);
             }
             Some(TileKind::MapEdge) => matched = true,
             Some(TileKind::Shallows) | Some(TileKind::ShallowsShore) | Some(TileKind::ShallowsNearShore) => {
@@ -436,7 +440,7 @@ pub fn path_sector_classify<V: AreaView + ?Sized>(
                     Some(TileKind::ShallowsShore) => flag >= 0,
                     _ => flag <= 0,
                 };
-                if wrong || view.resource_kind(x, y) != 0 {
+                if wrong || view.resource_kind(x, y).is_some() {
                     return false;
                 }
                 matched = !view.has_blocker(x, y);
@@ -454,22 +458,22 @@ pub fn path_sector_classify<V: AreaView + ?Sized>(
                 matched = true;
             }
             Some(TileKind::UnitObstacle) => {
-                if view.resource_kind(x, y) != 0 {
+                if view.resource_kind(x, y).is_some() {
                     return false;
                 }
-                matched = view.first_obstacle_id(x, y) == fill.unit_id;
+                matched = view.first_obstacle_id(x, y) == blocking_unit(fill.blocker);
             }
             Some(TileKind::Wall) => {
-                if view.resource_kind(x, y) != 0 || !view.own_wall_first(x, y, fill.player_id) {
+                if view.resource_kind(x, y).is_some() || !view.own_wall_first(x, y, blocking_player(fill.blocker)) {
                     return false;
                 }
                 matched = true;
             }
             Some(TileKind::Gate) => {
-                if view.resource_kind(x, y) != 0 {
+                if view.resource_kind(x, y).is_some() {
                     return false;
                 }
-                matched = view.sector_gate_owner(x, y, fill.player_id) == fill.unit_id;
+                matched = view.sector_gate_owner(x, y, blocking_player(fill.blocker)) == blocking_unit(fill.blocker);
             }
             Some(TileKind::Space) => {
                 if terrain != TerrainType::SPACE || view.tile_flag(x, y) != 0 {
@@ -479,7 +483,7 @@ pub fn path_sector_classify<V: AreaView + ?Sized>(
             }
             _ => return false,
         }
-        if !matched || !contains(&fill.sector_bounds, x, y) {
+        if !matched || !fill.sector_bounds.contains(TilePoint::new(x, y)) {
             return false;
         }
     } else {
@@ -500,21 +504,14 @@ pub fn path_sector_classify<V: AreaView + ?Sized>(
                 } else {
                     TileKind::Land
                 });
-                if view.resource_kind(x, y) != 0 {
+                if view.resource_kind(x, y).is_some() {
                     fill.wa0 = fill.wa2;
                     fill.kind = Some(TileKind::Forest);
                 } else {
-                    let blocker = view.first_blocker(x, y);
-                    if blocker.found {
-                        fill.unit_id = blocker.unit_id;
-                        fill.kind = Some(TileKind::UnitObstacle);
-                        fill.player_id = blocker.player_id;
+                    if let Some(blocker) = view.first_blocker(x, y) {
+                        fill.blocker = Some(blocker);
+                        fill.kind = Some(blocker.kind());
                         fill.check_corners = 0;
-                        if blocker.is_gate {
-                            fill.kind = Some(TileKind::Gate);
-                        } else if blocker.is_wall {
-                            fill.kind = Some(TileKind::Wall);
-                        }
                     }
                 }
             }
@@ -559,14 +556,14 @@ pub fn path_sector_accept<V: AreaView + ?Sized>(
         return false;
     }
     if fill.tile_count == 0 {
-        fill.tile_bounds = point(x, y);
+        fill.tile_bounds = AStarRect::at(TilePoint::new(x, y));
     }
     if !fill.classify_tiles {
         if fill.path_area_id != 0 {
             if fill.path_area_id != view.stored_path_area_id(fill.path_area_storage.as_deref(), x, y) {
                 return false;
             }
-            if !contains(&fill.sector_bounds, x, y) {
+            if !fill.sector_bounds.contains(TilePoint::new(x, y)) {
                 return false;
             }
         } else {
@@ -591,6 +588,6 @@ pub fn path_sector_accept<V: AreaView + ?Sized>(
         return false;
     }
     fill.tile_count = fill.tile_count.wrapping_add(1);
-    fill.tile_bounds.extend(x, y);
+    fill.tile_bounds.extend(TilePoint::new(x, y));
     true
 }

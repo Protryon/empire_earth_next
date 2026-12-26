@@ -1,13 +1,11 @@
 //! Typed projections of an archived match for the post-game summary.
 
-use super::post_game::{EeScreensPgsHistory, EeScreensPgsRecord, StatsServer, EPOCHS};
+use super::post_game::{EeScreensPgsHistory, EeScreensPgsRecord, StatsServer};
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimText as Text};
 use crate::ui_host::texts_calls::decrypted;
 use ee_sim::app::statistics::StatsHistory;
+use ee_sim::units::player_stats::Statistic;
 use ee_sim::units::player_stats::{EeUnitsStatPoint, STATS_RECORD_CLEAR};
-
-const TERRITORY: usize = 24;
-const INCREASES: usize = 15;
 
 /// The stats server's report file in the install directory (0x563108), encrypted.
 const REPORT_FILE: &[u8] = b"B7B226CDB7B226CD2C112D1E2C99B50E9C2355F6C48226BEB7B2086D";
@@ -39,12 +37,8 @@ pub(crate) fn history(archive: &StatsHistory, levels: [u32; 5]) -> EeScreensPgsH
     }
 }
 
-pub(crate) fn series(archive: &StatsHistory, record: usize, index: usize) -> &[EeUnitsStatPoint] {
-    archive
-        .records
-        .get(record)
-        .and_then(|player| player.statistics.series.get(index))
-        .map_or(&[], |series| series.points.as_slice())
+pub(crate) fn series(archive: &StatsHistory, record: usize, stat: Statistic) -> &[EeUnitsStatPoint] {
+    archive.records.get(record).map_or(&[], |player| player.statistics.points(stat))
 }
 
 /// Read every field and both epoch values from the same archived player.
@@ -53,7 +47,7 @@ pub(crate) fn record(archive: &StatsHistory, index: usize) -> EeScreensPgsRecord
     let player = archive.records.get(index);
     let tail = player.map_or(STATS_RECORD_CLEAR, |player| player.tail);
     let stats = player.map(|player| &player.statistics);
-    let epochs = series(archive, index, EPOCHS as usize);
+    let epochs = series(archive, index, Statistic::Epoch);
     EeScreensPgsRecord {
         colour: tail.color,
         result: tail.result,
@@ -67,9 +61,9 @@ pub(crate) fn record(archive: &StatsHistory, index: usize) -> EeScreensPgsRecord
         tech_score: tail.tech_score,
         slot: tail.slot,
         human: tail.is_human,
-        values: std::array::from_fn(|i| stats.map_or(0, |s| s.max(i))),
-        territory: stats.map_or(0, |s| s.last(TERRITORY)),
-        increases: stats.map_or(0, |s| s.count_increases(INCREASES)),
+        values: Statistic::ALL.map(|i| stats.map_or(0, |s| s.max(i))),
+        territory: stats.map_or(0, |s| s.last(Statistic::TilesExplored)),
+        increases: stats.map_or(0, |s| s.count_increases(Statistic::Heroes)),
         epoch_points: epochs.len() as u32,
         epoch_second: epochs.get(1).map_or(0, |p| p.value),
     }
@@ -131,15 +125,16 @@ mod tests {
         let points = |values: &[u32]| {
             values.iter().enumerate().map(|(i, &value)| EeUnitsStatPoint { time: i as u32, value }).collect()
         };
-        player.statistics.series[EPOCHS as usize].points = points(&[2, 4, 7]);
-        player.statistics.series[TERRITORY].points = points(&[8, 6]);
-        player.statistics.series[INCREASES].points = points(&[2, 4, 3, 7]);
+        player.statistics.series[Statistic::Epoch.index()].points = points(&[2, 4, 7]);
+        player.statistics.series[Statistic::TilesExplored.index()].points = points(&[8, 6]);
+        player.statistics.series[Statistic::Heroes.index()].points = points(&[2, 4, 3, 7]);
         archive.records.push(player);
         let r = record(&archive, 0);
         assert_eq!(r.values, std::array::from_fn(|i| i as u32 + 9));
         assert_eq!((r.result, r.resources, r.epoch_points, r.epoch_second), (1, [7, 6, 5, 4, 3, 2, 1], 3, 4));
         assert_eq!((r.territory, r.increases), (6, 2));
-        assert!(series(&archive, 0, usize::MAX).is_empty());
+        archive.records[0].statistics.series.clear();
+        assert!(series(&archive, 0, Statistic::Epoch).is_empty());
     }
 
     #[test]

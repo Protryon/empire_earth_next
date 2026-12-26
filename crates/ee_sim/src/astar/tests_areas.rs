@@ -3,14 +3,14 @@
 use crate::astar::area_goals::*;
 use crate::astar::cm_query::PathRegion;
 use crate::astar::goals::View;
-use crate::astar::kinds::{ContinentCategory, TileKind};
+use crate::astar::kinds::{ContinentCategory, ForestKind, TileKind};
 use crate::astar::modifiers::{ModView, Skip};
 use crate::astar::storage::AStarRect;
 use crate::game_ids::TerrainType;
-use crate::ids::UnitId;
+use crate::ids::{PlayerId, SavedUnitId, UnitId};
 
 /// `rows` (x across, y down): '.' land, '~' deep water, 's' shallow water, '#' cliff, '*' space, 'f' a forest
-/// (resource 1), 'g' gold (resource 3), 'U' a unit obstacle (unit 7, player 2), 'G' a gate (unit 8, player 2), 'W'
+/// (resource 1), 'g' desert trees (resource 3), 'U' a unit obstacle (unit 7, player 2), 'G' a gate (unit 8, player 2), 'W'
 /// a wall (unit 9, player 2), 'd' shallow water with a live dock. Continent 1 (land) everywhere but water (2, water),
 /// space (3, space) and the edge, which is the map edge continent 4.
 struct World {
@@ -155,47 +155,53 @@ impl AreaView for World {
         self.q.push(format!("stored {x} {y}"));
         self.stored[y as usize][x as usize]
     }
-    fn resource_kind(&mut self, x: i32, y: i32) -> i32 {
+    fn resource_kind(&mut self, x: i32, y: i32) -> Option<ForestKind> {
         self.q.push(format!("resource {x} {y}"));
         match self.at(x, y) {
-            b'f' => 1,
-            b'g' => 3,
-            _ => 0,
+            b'f' => Some(ForestKind::NewEngland),
+            b'g' => Some(ForestKind::Desert),
+            _ => None,
         }
     }
     fn has_blocker(&mut self, x: i32, y: i32) -> bool {
         self.q.push(format!("blocker {x} {y}"));
         matches!(self.at(x, y), b'U' | b'G' | b'W')
     }
-    fn first_blocker_id(&mut self, x: i32, y: i32) -> i32 {
+    fn first_blocker_id(&mut self, x: i32, y: i32) -> Option<SavedUnitId> {
         self.q.push(format!("blocker# {x} {y}"));
-        self.first_blocker(x, y).unit_id
+        self.first_blocker(x, y)?.unit_id
     }
-    fn first_blocker(&mut self, x: i32, y: i32) -> EeAStarBlocker {
-        let b =
-            |id, gate, wall| EeAStarBlocker { found: true, unit_id: id, player_id: 2, is_gate: gate, is_wall: wall };
+    fn first_blocker(&mut self, x: i32, y: i32) -> Option<EeAStarBlocker> {
+        let b = |id, gate, wall| {
+            Some(EeAStarBlocker {
+                unit_id: Some(SavedUnitId::new(id)),
+                player_id: PlayerId::new(2).unwrap(),
+                is_gate: gate,
+                is_wall: wall,
+            })
+        };
         match self.at(x, y) {
             b'U' => b(7, false, false),
             b'G' => b(8, true, false),
             b'W' => b(9, false, true),
-            _ => EeAStarBlocker { unit_id: -1, ..Default::default() },
+            _ => None,
         }
     }
-    fn first_obstacle_id(&mut self, x: i32, y: i32) -> i32 {
+    fn first_obstacle_id(&mut self, x: i32, y: i32) -> Option<SavedUnitId> {
         self.q.push(format!("obstacle {x} {y}"));
-        self.first_blocker(x, y).unit_id
+        self.first_blocker(x, y)?.unit_id
     }
-    fn own_wall_first(&mut self, x: i32, y: i32, player_id: i32) -> bool {
-        self.q.push(format!("wall {x} {y} {player_id}"));
-        self.at(x, y) == b'W' && player_id == 2
+    fn own_wall_first(&mut self, x: i32, y: i32, player_id: PlayerId) -> bool {
+        self.q.push(format!("wall {x} {y} {}", player_id.raw()));
+        self.at(x, y) == b'W' && player_id.raw() == 2
     }
-    fn area_gate_owner(&mut self, x: i32, y: i32, player_id: i32) -> i32 {
-        self.q.push(format!("agate {x} {y} {player_id}"));
-        self.first_blocker(x, y).unit_id
+    fn area_gate_owner(&mut self, x: i32, y: i32, player_id: PlayerId) -> Option<SavedUnitId> {
+        self.q.push(format!("agate {x} {y} {}", player_id.raw()));
+        self.first_blocker(x, y)?.unit_id
     }
-    fn sector_gate_owner(&mut self, x: i32, y: i32, player_id: i32) -> i32 {
-        self.q.push(format!("sgate {x} {y} {player_id}"));
-        self.first_blocker(x, y).unit_id
+    fn sector_gate_owner(&mut self, x: i32, y: i32, player_id: PlayerId) -> Option<SavedUnitId> {
+        self.q.push(format!("sgate {x} {y} {}", player_id.raw()));
+        self.first_blocker(x, y)?.unit_id
     }
     fn live_dock(&mut self, x: i32, y: i32) -> bool {
         self.q.push(format!("dock {x} {y}"));
@@ -210,11 +216,7 @@ impl AreaView for World {
 const MAP: [&[u8]; 7] = [b".......", b".ff.~~.", b".gU.~~.", b"..GW.s.", b".#..sd.", b".**.##.", b"......."];
 
 fn area_fill(mode: Option<PathRegion>) -> EeAStarPathAreaFill {
-    EeAStarPathAreaFill { mode, owner_id: -1, next_forest_id: 5, ..Default::default() }
-}
-
-fn rect(left: i32, top: i32, right: i32, bottom: i32) -> AStarRect {
-    AStarRect { bottom, left, right, top }
+    EeAStarPathAreaFill { mode, next_forest_id: 5, ..Default::default() }
 }
 
 #[test]
@@ -226,13 +228,13 @@ fn area_first_land_tile_picks_land_then_matches_it() {
         (f.continent_id, f.continent_kind, f.kind, f.check_corners, f.tile_count),
         (1, Some(ContinentCategory::Land), Some(TileKind::Land), 1, 1)
     );
-    assert_eq!(f.tile_bounds, rect(3, 1, 3, 1));
+    assert_eq!(f.tile_bounds, AStarRect { left: 3, top: 1, right: 3, bottom: 1 });
     assert_eq!(v.q, ["has 3 1", "continent 3 1", "terrain 3 1", "resource 3 1", "edge 3 1"]);
     v.q.clear();
     assert!(path_area_accept(&mut f, &mut v, 3, 2));
     assert_eq!(v.q, ["has 3 2", "continent 3 2", "terrain 3 2", "resource 3 2", "blocker 3 2", "edge 3 2"]);
     assert_eq!(f.check_corners, -1);
-    assert_eq!(f.tile_bounds, rect(3, 1, 3, 2));
+    assert_eq!(f.tile_bounds, AStarRect { left: 3, top: 1, right: 3, bottom: 2 });
     assert!(!path_area_accept(&mut f, &mut v, 1, 1)); // a forest
     assert!(!path_area_accept(&mut f, &mut v, 2, 2)); // a unit
     assert!(!path_area_accept(&mut f, &mut v, 4, 1)); // water: another continent
@@ -258,7 +260,11 @@ fn area_first_tiles_of_the_other_kinds() {
     {
         let mut f = area_fill(None);
         assert!(path_area_accept(&mut f, &mut v, x, y));
-        assert_eq!((f.kind, f.owner_id, f.player_id, f.check_corners), (kind, owner, 2, 0));
+        let blocker = f.blocker.unwrap();
+        assert_eq!(
+            (f.kind, blocker.unit_id, blocker.player_id.raw(), f.check_corners),
+            (kind, Some(SavedUnitId::new(owner)), 2, 0)
+        );
         assert!(path_area_accept(&mut f, &mut v, x, y)); // the same unit again
     }
     // water by its tile value; shallows on land by theirs
@@ -325,14 +331,13 @@ fn sector_fill(classify: bool) -> EeAStarPathSectorFill {
         classify_tiles: classify,
         tile_count: 0,
         tile_bounds: AStarRect::default(),
-        sector_bounds: rect(1, 1, 4, 4),
+        sector_bounds: AStarRect { left: 1, top: 1, right: 4, bottom: 4 },
         path_area_id: 0,
         path_area_kind: None,
         continent_id: 0,
         category: None,
         kind: None,
-        unit_id: -1,
-        player_id: 0,
+        blocker: None,
         wa0: 0,
         wa2: 6,
         check_corners: -1,
@@ -354,7 +359,7 @@ fn sector_follows_its_first_path_area_inside_the_bounds() {
     assert!(path_sector_accept(&mut f, &mut v, 3, 2));
     assert!(!path_sector_accept(&mut f, &mut v, 4, 2)); // another area
     assert!(!path_sector_accept(&mut f, &mut v, 3, 5)); // outside the bounds
-    assert_eq!((f.tile_count, f.tile_bounds), (2, rect(3, 1, 3, 2)));
+    assert_eq!((f.tile_count, f.tile_bounds), (2, AStarRect { left: 3, top: 1, right: 3, bottom: 2 }));
     // a cliff area: no corners
     let mut f = sector_fill(false);
     assert!(path_sector_accept(&mut f, &mut v, 1, 1));
@@ -386,13 +391,17 @@ fn sector_classify_sets_then_matches_and_marks_stale_tiles() {
     assert_eq!((f.kind, f.wa0), (Some(TileKind::Forest), 6));
     let mut f = sector_fill(true);
     assert!(path_sector_accept(&mut f, &mut v, 2, 3));
-    assert_eq!((f.kind, f.unit_id, f.player_id, f.check_corners), (Some(TileKind::Gate), 8, 2, 0));
+    let blocker = f.blocker.unwrap();
+    assert_eq!(
+        (f.kind, blocker.unit_id, blocker.player_id.raw(), f.check_corners),
+        (Some(TileKind::Gate), Some(SavedUnitId::new(8)), 2, 0)
+    );
     assert!(path_sector_accept(&mut f, &mut v, 2, 3));
     // shallows by the tile flag; a wall of the fill's player
     v.values[3][5] = -3;
     v.values[4][4] = -1;
     let mut f = sector_fill(true);
-    f.sector_bounds = rect(0, 0, 6, 6);
+    f.sector_bounds = AStarRect { left: 0, top: 0, right: 6, bottom: 6 };
     assert!(path_sector_accept(&mut f, &mut v, 5, 3));
     assert_eq!(f.kind, Some(TileKind::ShallowsShore));
     assert!(path_sector_accept(&mut f, &mut v, 4, 4));

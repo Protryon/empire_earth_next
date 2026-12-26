@@ -2,11 +2,9 @@
 //! own members (the area's are `area`'s). The lists: a path area's sorted sector ids (`AddSectorID`: `binary_search`,
 //! then `push_back` and `std::sort`), a choke point's area serials (`AddAreaSerials` appends). The forest's resource
 //! kind (`UpdateResourceKind`) and its counts' upkeep when a tile goes (`RemoveTile`) are here.
-//!
-//! RUST_PLAN 2.1: `long` is `c_long`, the C++'s; the orders are the C++'s.
 
-use crate::astar::area_geom::EeHullRect;
-use crate::astar::kinds::TileKind;
+use crate::astar::kinds::{ForestKind, TileKind};
+use crate::astar::storage::AStarRect;
 
 /// A list of ids.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -53,9 +51,7 @@ pub struct EeAStarForestRecord {
     /// `mResourceKind`: the highest kind (1..3) with trees
     pub resource_kind: i32,
     /// the trees by kind 1, 2, 3
-    pub num_resources1: i32,
-    pub num_resources2: i32,
-    pub num_resources3: i32,
+    pub resources: [i32; 3],
     /// `mL78` (only zeroed)
     pub l78: i32,
     /// `mNextRenewal`: the game time of the next regrowth
@@ -76,7 +72,7 @@ pub struct EeAStarHillRecord {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeAStarRectRecord {
     /// `rect`: the scenario area's tiles
-    pub rect: EeHullRect,
+    pub rect: AStarRect,
     /// `mScenarioAreaID`
     pub scenario_area_id: i32,
     /// the tiles by continent category (`UpdateContinents`)
@@ -110,23 +106,26 @@ impl EeAStarChokeRecord {
 }
 
 impl EeAStarForestRecord {
-    /// `UpdateResourceKind`: the highest kind with a positive count; unchanged when none has any.
+    /// The last group with a positive count wins, even if another has more trees.
+    /// An empty forest retains the number from the record.
     pub fn update_resource_kind(&mut self) {
-        for (kind, count) in [(1, self.num_resources1), (2, self.num_resources2), (3, self.num_resources3)] {
-            if count > 0 {
-                self.resource_kind = kind;
-            }
+        if let Some(index) = self.resources.iter().rposition(|&count| count > 0) {
+            self.resource_kind = index as i32 + 1;
         }
     }
 
-    /// `RemoveTile`'s count: the removed tile's tree kind (1..3; else none) loses one.
-    pub fn remove_resource(&mut self, kind: i32) {
-        match kind {
-            1 => self.num_resources1 = self.num_resources1.wrapping_sub(1),
-            2 => self.num_resources2 = self.num_resources2.wrapping_sub(1),
-            3 => self.num_resources3 = self.num_resources3.wrapping_sub(1),
-            _ => {}
+    pub fn remove_resource(&mut self, kind: Option<ForestKind>) {
+        if let Some(kind) = kind {
+            let count = kind.count_mut(&mut self.resources);
+            *count = count.wrapping_sub(1);
         }
+    }
+
+    /// Zero lets the next visible forest choose the sound. Any unknown nonzero
+    /// number selects the first sound and stays intact in saves and captures.
+    pub(super) fn sound_kind(&self) -> Option<ForestKind> {
+        (self.resource_kind != 0)
+            .then(|| ForestKind::from_id(self.resource_kind as u32).unwrap_or(ForestKind::NewEngland))
     }
 }
 
@@ -217,14 +216,33 @@ mod tests {
     }
 
     #[test]
+    fn forest_sound_uses_the_saved_number_until_the_next_count() {
+        let mut f = EeAStarForestRecord::default();
+        assert_eq!(f.sound_kind(), None);
+        for word in [-1, 4, 258] {
+            f.resource_kind = word;
+            f.update_resource_kind();
+            assert_eq!(f.sound_kind(), Some(ForestKind::NewEngland));
+            assert_eq!(f.resource_kind, word);
+        }
+        f.resources = [5, 1, i32::MIN];
+        f.update_resource_kind();
+        assert_eq!(f.sound_kind(), Some(ForestKind::Jungle));
+        f.remove_resource(Some(ForestKind::Desert));
+        assert_eq!(f.resources, [5, 1, i32::MAX]);
+        assert_eq!(f.sound_kind(), Some(ForestKind::Jungle));
+        f.update_resource_kind();
+        assert_eq!(f.sound_kind(), Some(ForestKind::Desert));
+    }
+
+    #[test]
     fn forest_resource_kind() {
-        let mut f =
-            EeAStarForestRecord { num_resources1: 2, num_resources2: 0, num_resources3: 1, ..Default::default() };
+        let mut f = EeAStarForestRecord { resources: [2, 0, 1], ..Default::default() };
         f.update_resource_kind();
         assert_eq!(f.resource_kind, 3);
-        f.remove_resource(3);
-        f.remove_resource(7);
-        assert_eq!(f.num_resources3, 0);
+        f.remove_resource(ForestKind::from_id(3));
+        f.remove_resource(ForestKind::from_id(7));
+        assert_eq!(f.resources, [2, 0, 0]);
         f.update_resource_kind();
         assert_eq!(f.resource_kind, 1);
         let mut g = EeAStarForestRecord { resource_kind: 2, ..Default::default() };

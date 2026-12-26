@@ -10,6 +10,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from scenarios import Battle, BARRACKS, BUILDINGS, EARLY, GUNS, TOWERS, WALLS, WINGS, cost, matchup, objects, WEAPONS
+import counter_orders
 
 
 def csv_file(path, rows):
@@ -32,12 +33,14 @@ def fingerprint(values):
     return hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()
 
 
-def enlist(battle, sites, roster):
+def enlist(battle, sites, roster, arrivals=None):
     require(set(sites) == {1, 2} and sites[1] == sites[2], "different or missing staging sites")
     x, y, dx, dy = sites[1]
     require((dx, dy) in ((0, 1), (1, 0)), "unexpected direction")
-    expected = Counter((seat, name, x+i*dx-j*dy, y+i*dy+j*dx) for seat, name, i, j in battle.slots())
-    require(Counter(roster.values()) == expected, "wrong deployment, ownership or starting position")
+    expected = Counter((seat, name, x+i*dx-j*dy, y+i*dy+j*dx, due*1000)
+                       for seat, name, i, j, due in battle.deployment() if arrivals is not None or not due)
+    actual = Counter((*unit, (arrivals or {}).get(i, 0)) for i, unit in roster.items())
+    require(actual == expected, "wrong deployment, ownership, time or starting position")
 
 
 def max_hp(name, epoch):
@@ -49,11 +52,14 @@ def max_hp(name, epoch):
     return hp
 
 
-def heartbeat(total, parts, seat, roster, dead, epoch):
+def heartbeat(total, parts, seat, roster, dead, epoch, crew_hp=None):
     live = {i for i, u in roster.items() if u[0] == seat and i not in dead}
     units = [tuple(map(int, item.split(":"))) for part in parts for item in part.split(",") if item]
     require(len(units) == total == len(live) and {u[0] for u in units} == live, "death log and roster disagree")
-    require(all(len(u) == 4 and 0 < u[1] <= max_hp(roster[u[0]][1], epoch) for u in units),
+    def limit(i):
+        name = roster[i][1]
+        return crew_hp if name == "citizen" and crew_hp else max_hp(name, epoch)
+    require(all(len(u) == 4 and 0 < u[1] <= limit(u[0]) for u in units),
             "invalid survivor state")
     return units
 
@@ -83,10 +89,13 @@ def trace(lines, battle, engine, end):
     settings = battle.settings()
     scripts, starts, sites, orders, roster, deaths, pulses = {}, {}, {}, {}, {}, {}, {}
     chunks, live_before, releases = {}, {}, {}
+    opening, arrivals, present = {}, {}, {}
     hits, checks, events = [], [], []
     splash, lethal = [], {}
     costs = Counter()
-    riders, moves = {}, {}
+    riders, moves, receipt = {}, {}, None
+    repair_order = None
+    crew_stats = None
     first_order, contact, unrelated = None, None, []
     for raw in lines:
         line = raw.removeprefix("debugstring ").partition(" |")[0].rstrip()
@@ -121,17 +130,44 @@ def trace(lines, battle, engine, end):
                 sites[seat] = tuple(int(data[k]) for k in ("x", "y", "dx", "dy"))
             elif tag == "battle.unit":
                 i, name = int(data["id"]), data["type"]
-                require(not orders and i not in roster and i > 0, "late or duplicate unit")
+                require(i not in roster and i > 0, "duplicate unit")
+                if "due" in data:
+                    due = int(data["due"])
+                    require(len(orders) == 2 and seat != battle.seat and due > 0 and
+                            due <= t < due+2200 and battle.arrivals, "unexpected or mistimed reinforcement")
+                    arrivals[i] = due
+                else:
+                    require(not orders, "late unit")
                 base = objects()[name]
-                require(int(data["hp"]) == int(data["max"]) == max_hp(name, battle.epoch) and
-                        int(data["attack"]) == int(base["mAttack"]) and
+                stats = int(data["max"]), int(data["attack"])
+                expected = max_hp(name, battle.epoch), int(base["mAttack"])
+                if name == "citizen":
+                    # The civilization and starting age have already
+                    # upgraded these workers. Compare their exact stats
+                    # across the whole crew and every paired deployment.
+                    require(seat != battle.seat and stats[0] >= expected[0] and stats[1] >= expected[1],
+                            "invalid repair worker")
+                    crew_stats = crew_stats or stats
+                    expected = crew_stats
+                require(int(data["hp"]) == stats[0] and stats == expected and
                         int(data["range"]) == round(100*float(base["mRange"])), "unexpected health, attack or range")
                 roster[i] = (seat, name, int(data["x"]), int(data["y"]))
             elif tag == "battle.go":
                 require(seat not in orders and 3000 <= t < 4500, "invalid start")
                 enlist(battle, sites, roster)
+                if not orders:
+                    opening = roster.copy()
                 orders[seat] = data["policy"]
                 releases[seat] = t
+            elif tag == "battle.repair":
+                tower = int(data["tower"])
+                require(repair_order == (t, seat, data["tower"], data["n"])
+                        and roster[tower][0] == seat and roster[tower][1] in TOWERS and tower not in deaths
+                        and 0 < int(data["hp"]) < max_hp(roster[tower][1], battle.epoch),
+                        "missing or invalid tower repair order")
+                repair_order = None
+                costs["repairs"] += 1
+                events.append(line)
             elif tag == "battle.rider":
                 i, target, side = (int(data[k]) for k in ("id", "target", "side"))
                 require(seat != battle.seat and orders[seat] in WINGS and i not in riders and i not in deaths
@@ -149,13 +185,23 @@ def trace(lines, battle, engine, end):
                 pulses[seat] = t
                 key = t, seat
                 live_before.setdefault(key, set(deaths))
+                if battle.arrivals:
+                    present.setdefault(key, set(roster))
                 n, items = chunks.setdefault(key, (int(data["total"]), []))
                 require(int(data["total"]) == n, "inconsistent roster chunks")
                 items.append(data["units"])
             else:
                 raise ValueError(f"invalid deployment or unexpected marker {tag}")
+        elif code == "next.cmd" and words and words[0] == "repair":
+            require(battle.repair and seat != battle.seat and seat in orders and repair_order is None
+                    and roster[int(data["first"])][:2] == (seat, "citizen") and int(data["first"]) not in deaths
+                    and 0 < int(data["n"]) <= battle.defense.count("citizen"), "unexpected repair crew")
+            if data["result"] == "ok":
+                repair_order = t, seat, data["a"], data["n"]
         elif code == "next.cmd" and words and words[0] in ("attack", "move"):
             require(seat in orders, "order before deployment")
+            if seat != battle.seat:
+                receipt = t, words[0], data
             if (seat != battle.seat and words[0] == "move" and data["result"] == "ok" and
                     data.get("n") == "1"):
                 moves.setdefault(t, []).append(int(data["first"]))
@@ -170,7 +216,11 @@ def trace(lines, battle, engine, end):
             if words[1:2] in (["siege.respond"], ["siege.form"]):
                 require(seat != battle.seat and battle.response in ("hunt", "trial"), "unexpected militia activation")
             if words[1:2] == ["siege.respond"]:
-                require(0 <= int(data["cavalry"]) <= int(data["sent"]), "bad counter count")
+                if "selected" in data:
+                    counter_orders.check(t, data, receipt)
+                    receipt = None
+                else:
+                    require(0 <= int(data["cavalry"]) <= int(data["sent"]), "bad counter count")
                 costs["counter_orders"] += 1
                 costs["mounted_orders"] += int(data["cavalry"]) > 0
             elif words[1:2] == ["siege.form"]:
@@ -209,21 +259,33 @@ def trace(lines, battle, engine, end):
                 if contact is None:
                     contact = t
             events.append(line)
-        elif code in ("unit.death", "building.lost"):
+        elif code in ("unit.death", "building.lost", "next.death"):
             i = int(data["id"])
             if i not in roster:
                 continue
             require(len(orders) == 2 and i not in deaths and roster[i][:2] == (seat, data["unit"]),
                     "premature, duplicate or mismatched loss")
             require((code == "building.lost") == (roster[i][1] in BUILDINGS), "wrong loss category")
-            deaths[i] = (t, int(data["last"]))
+            if code == "next.death":
+                # Citizens have a killer class but no last attacker ID.
+                # Use the exact hit at death, never a nearby fighter.
+                source = next((src for ms, src, victim, _ in reversed(hits) if ms == t and victim == i), 0)
+                require(data["unit"] == "citizen" and (source or i in lethal), "missing lethal citizen hit")
+            else:
+                source = int(data["last"])
+            deaths[i] = (t, source)
             if data.get("killer", "").startswith("0:"):
                 unrelated.append(t)
             events.append(line)
     require(scripts == starts == {1: engine, 2: engine}, "wrong battle scripts")
     require(orders == dict(enumerate(settings["orders"], 1)), "wrong policy in battle")
+    if battle.arrivals:
+        enlist(battle, sites, roster, arrivals)
+        for key, existing in present.items():
+            live_before[key].update(roster.keys()-existing)
     require(len(pulses) == 2 and all(0 <= end-t < 6500 for t in pulses.values()), "missing final pulse")
-    sample = [(key[0], heartbeat(count, items, key[1], roster, live_before[key], battle.epoch))
+    sample = [(key[0], heartbeat(count, items, key[1], roster, live_before[key], battle.epoch,
+                                crew_stats[0] if crew_stats else None))
               for key, (count, items) in chunks.items()]
     require(checks and 0 <= checks[0][0] < 1000 and 0 <= end-checks[-1][0] < 11000, "incomplete hash trace")
     # The death record retains the last hostile attacker or zero. A
@@ -234,7 +296,11 @@ def trace(lines, battle, engine, end):
         require(last == 0 or (last in roster and roster[last][0] != roster[victim][0]),
                 "outside killer on friendly loss")
         deaths[victim] = (stamp, source)
+    require(repair_order is None, "missing repair marker")
     row = summarize(battle, roster, hits, deaths, unrelated, end)
+    if "citizen" in battle.defense:
+        row["repair_orders"] = costs["repairs"]
+        opening = opening, crew_stats
     for side, prefix in ((battle.seat, "own"), (3-battle.seat, "defense")):
         row[prefix+"_damage"] = sum(hp for _, a, _, hp in splash if roster[a][0] == side)
         row[prefix+"_lethal"] = sum(roster[i][0] == side for i in lethal)
@@ -245,7 +311,7 @@ def trace(lines, battle, engine, end):
                first_order=first_order, first_hit=contact, orders=costs["orders"], volleys=costs["fort.volley"],
                recalls=costs["fort.withdraw"], counter_orders=costs["counter_orders"],
                formations=costs["formations"], formation_orders=costs["sent"],
-               mounted_orders=costs["mounted_orders"], checks=len(checks), initial=fingerprint([sites[1], roster, checks[0]]),
+               mounted_orders=costs["mounted_orders"], checks=len(checks), initial=fingerprint([sites[1], opening, checks[0]]),
                replay=fingerprint([checks, events, chunks_as_rows(chunks)]))
     return row
 
@@ -288,7 +354,8 @@ def summarize(b, roster, hits, deaths, unrelated, end):
     towers = {i for i in enemy if by_type[i] in TOWERS}
     walls = {i for i in enemy if by_type[i] in WALLS}
     back = {i for i in enemy if by_type[i] == BARRACKS}
-    guards = enemy - towers - walls - back
+    crew = {i for i in enemy if by_type[i] == "citizen"}
+    guards = enemy - towers - walls - back - crew
     fallen = set(deaths)
 
     def last(ids):
@@ -320,7 +387,17 @@ def summarize(b, roster, hits, deaths, unrelated, end):
     def formation(side):
         return " ".join(f"{k}*{n}" for k,n in Counter(side).items())
 
-    return dict(label=b.label, seed=b.seed, epoch=b.epoch, seat=b.seat, facing=b.facing, gap=b.gap, width=b.width,
+    extra = {}
+    if crew:
+        # A tower that absorbs more than its initial health must have
+        # recovered at least the difference. Exclude any friendly fire.
+        damage = Counter()
+        for _, src, victim, hp in hits:
+            if src in own and victim in towers:
+                damage[victim] += hp
+        extra.update(crew=len(crew), crew_lost=len(crew & fallen),
+                     restored_min=sum(max(0, damage[i]-max_hp(by_type[i], b.epoch)) for i in towers))
+    return dict(**extra, label=b.label, seed=b.seed, epoch=b.epoch, seat=b.seat, facing=b.facing, gap=b.gap, width=b.width,
                 order=b.order, response=b.response, unit=b.attack[0], opposing=b.defense[0],
                 attacking=formation(b.attack), defending=formation(b.defense),
                 weight=vs["counter_weight"], percent=vs["family_pct"], start=cost(b.attack),
@@ -333,7 +410,7 @@ def summarize(b, roster, hits, deaths, unrelated, end):
                 towers_down=len(towers & fallen), walls_down=len(walls & fallen), lost=len(own & fallen),
                 guns_lost=len(guns & fallen), guards_lost=len(guards & fallen), own_cost=own_cost,
                 guards_cost=foe_cost, structures_cost=loss(built),
-                military_net=foe_cost-own_cost, total_net=foe_cost+loss(built)-own_cost,
+                military_net=foe_cost-own_cost, total_net=foe_cost+loss(built)+loss(crew)-own_cost,
                 tower_to_escort=sum(h for _, a, v, h in hits if a in towers and v in own-guns),
                 tower_to_gun=sum(h for _, a, v, h in hits if a in towers and v in guns),
                 guards_to_gun=sum(h for _, a, v, h in hits if a in guards and v in guns),
@@ -345,7 +422,7 @@ def summarize(b, roster, hits, deaths, unrelated, end):
                 received=sum(h for _, a, v, h in hits if a in enemy and v in own))
 
 
-def score_one(path, battle, seconds):
+def checked_report(path, battle, seconds):
     require(json.loads((path / "case.json").read_text()) == json.loads(json.dumps(battle.record())), "case mismatch")
     engine = json.loads((path / "run.json").read_text())["engine"]
     report = json.loads((path / "report.json").read_text())
@@ -358,8 +435,23 @@ def score_one(path, battle, seconds):
             setup["computers"] == 1 and setup["personality"] == "balanced" and
             {p["index"]: p["epoch"] for p in report["players"]} == {1: battle.epoch, 2: battle.epoch},
             "wrong battle settings")
+    return engine, report["game_ms"]
+
+
+def score_one(path, battle, seconds):
+    engine, end = checked_report(path, battle, seconds)
     with (path / "trace").open() as lines:
-        return trace(lines, battle, engine, report["game_ms"])
+        return trace(lines, battle, engine, end)
+
+
+def siege_panel(root, cases, seconds):
+    """Rescore a fixed schedule only with the recorded attacking script."""
+    setup = json.loads((root / "setup.json").read_text())
+    actual = [Battle.read(row) for row in json.loads((root / "cases.json").read_text())]
+    require(setup["seconds"] == seconds and actual == cases, "unexpected siege schedule or time limit")
+    digest = hashlib.sha256((root / "trial_siege.lua").read_bytes()).hexdigest()
+    require(digest == setup["harness"]["trial_siege.lua"], "siege script changed")
+    return score(root, quiet=True)
 
 
 def score(root, *, quiet=False):
@@ -376,12 +468,17 @@ def score(root, *, quiet=False):
             if battle.footprint:
                 key = battle.seed, battle.epoch, battle.gap, battle.footprint
                 require(sites.setdefault(key, row["site"]) == row["site"], "different staging sites in comparison")
-            start = (battle.seed, battle.epoch, battle.seat, tuple(battle.slots()))
+            start = (battle.seed, battle.epoch, battle.seat, tuple(battle.deployment()))
             require(starts.setdefault(start, row["initial"]) == row["initial"], "different initial states")
             require(repeats.setdefault(battle.encounter(), row["replay"]) == row["replay"], "non-repeatable engagement")
         except (ValueError, KeyError, OSError) as exc:
             raise ValueError(f"{folder}: {exc}") from exc
         rows.append(dict(index=i) | row)
+    if any("crew" in row for row in rows):
+        # A replay file can mix encounters with and without workers.
+        for row in rows:
+            if "crew" not in row:
+                row.update(crew=0, crew_lost=0, repair_orders=0, restored_min=0)
     csv_file(root / "engagements.csv", rows)
     csv_file(root / "matchups.csv", [matchup(a, b) for a in WEAPONS for b in WEAPONS])
     if not quiet:

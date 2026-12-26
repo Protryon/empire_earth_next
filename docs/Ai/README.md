@@ -29,14 +29,32 @@ to its own [result tables](results/).
 * [Follow infantry out of tower fire and measure what happens to the siege gun](CLASSIC_ESCORT_COVER.md).
 * [Track who takes the next shot when one soldier retreats](CLASSIC_ESCORT_REACH.md).
 * [Trace the requests behind an attack with twelve Catapults and no escort](CLASSIC_BATTERY_ESCORTS.md).
+* [Compare the playtest economies and trace repeated worker retreats](CLASSIC_GAME_5.md).
+* [Follow the university budget from Copper to Bronze in the player seat](CLASSIC_BRONZE_MATERIALS.md).
+* [Trace replacement spearmen and the citizens they defended in Stone](CLASSIC_STONE_DEFENDERS.md).
+* [Keep replacing land troops when a lone miner cannot fund the next age](CLASSIC_MINE_RESERVES.md).
+* [Choose a safer idle center for new citizens and follow their first deliveries](CLASSIC_HIRING_CENTERS.md).
+* [Replace a lost barracks and follow the first new spearmen into combat](CLASSIC_BARRACKS_RECOVERY.md).
+* [Test short mine dodges and measure the time a raider spends chasing one worker](CLASSIC_MINER_DEFENSE.md).
+* [Check whether a miner can buy time under a tower without stopping the crew](CLASSIC_TOWER_DODGE.md).
+* [Check how long workers wait for help and identify the nearest soldier](CLASSIC_RAID_SUPPORT.md).
+* [Follow a Stone militia chase and see which workers get back to work](CLASSIC_WORKER_PURSUIT.md).
+* [Compare immediate counterattacks with gathering riders under fire](CLASSIC_COUNTERATTACKS.md).
+* [Separate solo charges from reinforcements and replay a siege under heavy escort](CLASSIC_SCREENED_SIEGE.md).
 * [Buy two riders to protect a town when enemy artillery arrives](CLASSIC_SIEGE_RELIEF.md).
 * [Replay battles, compare counters and keep surviving Catapults firing on one wall](CLASSIC_BATTLES.md).
 * [Compare Bronze Age escorts and the number of riders needed for a flank](CLASSIC_BATTLE_COUNTERS.md).
 * [How many guns should leave with an attack on a town?](CLASSIC_TOWN_BATTERIES.md)
 * [Replay real attack groups with extra infantry or siege](CLASSIC_FIELD_COLUMNS.md).
+* [Compare extra archers, infantry and siege by age and escort size](CLASSIC_RANGED_ESCORTS.md).
+* [Trade infantry for archers at fixed cost and compare home guards against four assaults](CLASSIC_GUARD_MIX.md).
 * [Check live army membership when releasing an attack](CLASSIC_MUSTER.md).
 * [Check the home guard and the roster actually sent on a raid](CLASSIC_RAID_MUSTER.md).
 * [Refill infantry, cavalry and gun targets after losses](CLASSIC_STANDING_FORCE.md).
+* [Keep land recruitment moving when the preferred unit needs a siege factory](CLASSIC_LAND_RECRUITS.md).
+* [Collect the first two siege weapons and track the escort through upgrades](CLASSIC_SIEGE_MUSTER.md).
+* [Keep firing under overlapping tower fire and test active repairs](CLASSIC_CROSSFIRE.md)
+* [Move a column through a new wall opening and test the cost of bringing the escort](CLASSIC_CROSSINGS.md).
 * [Send home cavalry around an approaching escort](CLASSIC_CAVALRY_FLANK.md).
 * [Follow a requested battery from the factory to the first five minutes of fighting](CLASSIC_ARMY_MARCH.md).
 * [Compare the gun's orders and the infantry's waiting time in the same eight attacks](CLASSIC_ESCORT_DECISIONS.md).
@@ -132,6 +150,7 @@ to its own [result tables](results/).
 * [Check the first job a returning gatherer keeps after a raid](CLASSIC_RETURN_JOB.md).
 * [Test protection for a returning miner or a woodcutter sent back to the same tree](CLASSIC_RETURN_MINERS.md).
 * [Follow cutters from a dangerous tree to a repair job and check the late economy](CLASSIC_CUTTER_REPAIRS.md).
+* [Track replacement woodcutters sent into naval fire and test a longer walk inland](CLASSIC_SHORELINE.md).
 * [Repeat the miner test and play out the two apparent escapes](CLASSIC_MINER_REPEAT.md).
 * [Check live resources when paying for a mining upgrade or Hand Axe](CLASSIC_RESEARCH_PAYMENT.md).
 * [Keep a pending mining upgrade from changing the next shuffle](CLASSIC_MINING_QUEUE.md).

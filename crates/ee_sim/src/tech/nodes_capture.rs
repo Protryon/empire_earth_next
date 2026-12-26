@@ -8,8 +8,6 @@
 //! Both top-level tree mutations and nested research operations enter these
 //! capture routines, preserving the order of records.
 
-#![allow(clippy::unnecessary_cast)] // c_long is 32 bits on Windows, 64 elsewhere
-
 use crate::ids::TechNodeId;
 use crate::ids::TechnologyId;
 use crate::tech::store::TechStore;
@@ -279,21 +277,14 @@ fn walk_record(
     result: i32,
     steps: &[[i32; 2]],
 ) {
-    let mut r = Bytes(capture_rec::capture_walk(
-        kind as i32,
-        if tree.is_some() { player as i32 } else { -1 },
-        a as i32,
-        b as i32,
-        result as i32,
-        steps,
-    ));
+    let mut r = Bytes(capture_rec::capture_walk(kind, if tree.is_some() { player } else { -1 }, a, b, result, steps));
     if let Some((n, d, nt)) = node {
-        r.0.extend_from_slice(&node_bytes(n, d, nt, epoch_count as i32).0);
+        r.0.extend_from_slice(&node_bytes(n, d, nt, epoch_count).0);
     }
     if let Some(t) = tree {
-        r.0.extend_from_slice(&tree_bytes(t, player as i32).0);
+        r.0.extend_from_slice(&tree_bytes(t, player).0);
     }
-    owner.commit(capture_rec::capture_walk_tag(kind as i32), &r.0);
+    owner.commit(capture_rec::capture_walk_tag(kind), &r.0);
 }
 
 pub(super) struct Walk {

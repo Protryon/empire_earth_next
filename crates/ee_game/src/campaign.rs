@@ -252,12 +252,8 @@ impl CampaignProgress {
         let file = civilization_file(&previous.key);
         extract_civilization(archive_member(&archive, &file)?, &file)?;
         let player = crate::gamecpp::map::local(sim_world);
-        let applied = Error::check(crate::civilization::civ_whole_ffi::apply_civilization_file(
-            owner,
-            &previous.key,
-            player,
-            sim_world,
-        ));
+        let applied =
+            crate::civilization::civ_whole_ffi::apply_civilization_file(owner, &previous.key, player, sim_world);
         if applied.is_ok() && previous.civ_points != 0 {
             crate::civilization::civ_add_points(crate::gamecpp::map::local(sim_world), previous.civ_points, sim_world);
         }
@@ -698,14 +694,15 @@ fn header_media(
     prefix: Option<&[u8]>,
     find: &mut dyn FnMut(&str) -> bool,
 ) -> Result<Vec<Vec<u8>>, Vec<u8>> {
-    use ee_sim::scenario::entry::media_file;
+    use ee_sim::scenario::entry::{media_file, ScenarioMedia};
     let none = ee_base::util::strings::resource_string(string_ids::IDS_SE_MAP_NONE as u16).unwrap_or("");
     let prefix = prefix.map(String::from_utf8_lossy);
     let mut files = Vec::new();
     let mut missing = Vec::new();
-    for (index, name) in names.iter().enumerate() {
+    let [sound, picture] = &names;
+    for (media, name) in [(ScenarioMedia::Sound, sound), (ScenarioMedia::MapPicture, picture)] {
         let name = String::from_utf8_lossy(name);
-        match media_file(&name, none, index + 1, prefix.as_deref(), find) {
+        match media_file(&name, none, media, prefix.as_deref(), find) {
             Ok(Some(file)) => files.push(file.to_ascii_lowercase().into_bytes()),
             Ok(None) => {}
             Err(first) => {

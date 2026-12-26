@@ -1,8 +1,6 @@
 //! Storm presentation and legacy save chunks. The simulation owns each
 //! storm's live state, including route requests, bounds and movement.
 
-#![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
-
 use std::sync::Arc;
 
 use ee_sim::app::storm::archive::{load_storms, save_storms, StormRecord};

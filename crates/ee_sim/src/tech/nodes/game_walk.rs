@@ -1,6 +1,7 @@
 //! The walks over the game's own tree, and its transfer to and from a file.
 
 use super::*;
+use ee_base::fs::ResultCode as _;
 
 /// A tree operation borrows the installed generation. The walk retains
 /// only the tree ID when an event, interface or media callback can reenter.
@@ -41,7 +42,7 @@ impl<'a> TreeMutation<'a> {
 
     #[cfg(not(test))]
     fn record_research(&mut self, player: PlayerHandle) {
-        crate::units::player_stats::series(player, 0x13).raise_in(self.world, 1);
+        crate::units::player_stats::series(player, Statistic::Research).raise_in(self.world, 1);
     }
 
     pub(super) fn record_progress(self, change: EpochProgress) {
@@ -52,7 +53,7 @@ impl<'a> TreeMutation<'a> {
             let world = self.world;
             // A published roster slot alone cannot receive a staged tree's statistics.
             let player = crate::tech::tree_objects::attached_player_in(world, self.id);
-            let series = crate::units::player_stats::series(player, 0xc);
+            let series = crate::units::player_stats::series(player, Statistic::Epoch);
             match change {
                 EpochProgress::Researched => series.raise_in(world, 1),
                 EpochProgress::Set(0) => (),
@@ -310,16 +311,16 @@ impl TreeRecords for Archive<'_> {
 
 impl TechFile for Archive<'_> {
     fn read_long(&mut self, value: &mut i32, _sim_world: &crate::World) -> i32 {
-        crate::units::save_prim::SaveIo::read_long(self.file, value)
+        crate::units::save_prim::SaveIo::read_long(self.file, value).code()
     }
     fn read_bool(&mut self, value: &mut bool, _sim_world: &crate::World) -> i32 {
-        crate::units::save_prim::SaveIo::read_bool(self.file, value)
+        crate::units::save_prim::SaveIo::read_bool(self.file, value).code()
     }
     fn write_long(&mut self, value: i32, _sim_world: &crate::World) -> i32 {
-        crate::units::save_prim::SaveIo::write_long(self.file, value)
+        crate::units::save_prim::SaveIo::write_long(self.file, value).code()
     }
     fn write_bool(&mut self, value: bool, _sim_world: &crate::World) -> i32 {
-        crate::units::save_prim::SaveIo::write_bool(self.file, value)
+        crate::units::save_prim::SaveIo::write_bool(self.file, value).code()
     }
 }
 

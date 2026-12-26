@@ -5,11 +5,10 @@
 //!
 //! Simulation code (RUST_PLAN 2.1): the terrain type's comparisons are the C++'s.
 
-#![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
-
 use ee_base::fs::{FsFile as _, FsWrite as _, GameFile};
 use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::TileHandle;
+use ee_sim::save_versions::SaveVersion;
 
 use ee_sim::units::dm_body;
 use ee_sim::units::dop_calls;
@@ -42,7 +41,13 @@ fn image_unit_ids(_owner: &dyn GameWorld, tile: TileHandle, sim_world: &ee_sim::
 }
 
 /// EETile::Load: the tile and its building images from the saved game. A short file leaves the rest as it was.
-pub fn tile_load(t: TileHandle, version: (u32, u32), file: &mut GameFile, players: u32, sim_world: &mut ee_sim::World) {
+pub fn tile_load(
+    t: TileHandle,
+    version: SaveVersion,
+    file: &mut GameFile,
+    players: u32,
+    sim_world: &mut ee_sim::World,
+) {
     let _ = rts_tile::load(t, file, players, sim_world);
     if let Ok(count @ 1..) = file.read_u32() {
         dm_body::load_tile(sim_world, file, version, t, count);

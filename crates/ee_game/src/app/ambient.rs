@@ -11,6 +11,8 @@
 // the original's negated float tests are kept as written (a NaN takes the same branch)
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
+use ee_sim::astar::kinds::ForestKind;
+
 /// The day phases' limits (ee/EEAmbientSoundManager.h).
 const DAWN_TIME: f32 = 0.955;
 const DUSK_TIME: f32 = 0.452;
@@ -44,8 +46,8 @@ pub struct EeAppAmbientCounts {
     pub l20: i32,
     pub l24: i32,
     pub l28: i32,
-    /// the first visible forest's resource kind (0: none yet)
-    pub forest_type: i32,
+    /// The first visible forest with a sound.
+    pub forest_type: Option<ForestKind>,
 }
 
 /// `EEAmbientSoundManager`'s plain members (the analyzer, the generator and the sounds are behind [`AmbientHost`]).
@@ -541,9 +543,9 @@ fn update_forest<H: AmbientHost + ?Sized>(
 ) -> bool {
     if (m.state == 3 || m.state == 1) && (ratio >= 0.11 || c.num_trees >= 160) {
         let (sound, other1, other2) = match c.forest_type {
-            3 => (22, 21, 20),
-            2 => (21, 20, 22),
-            _ => (20, 21, 22),
+            Some(ForestKind::Desert) => (22, 21, 20),
+            Some(ForestKind::Jungle) => (21, 20, 22),
+            Some(ForestKind::NewEngland) | None => (20, 21, 22),
         };
         let s = get(h, sound);
         let mut volume = s.target_volume;

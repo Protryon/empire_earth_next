@@ -45,7 +45,7 @@ fn the_checksum_sums_bits_ids_and_flags() {
     // the wrap of a 32-bit long
     let big =
         EeCalamityFields { target_unit_id: 0xffff_fff0, originating_unit_id: 0x20, ..EeCalamityFields::default() };
-    assert_eq!(checksum(&big, [0.0; 3], [0, 0]) as i32, 0x10);
+    assert_eq!(checksum(&big, [0.0; 3], [0, 0]), 0x10);
 }
 
 #[test]
@@ -132,7 +132,7 @@ fn restored_infection_commits_helper_timers_without_overwriting_live_links() {
         head.fields.time_alive = 15.;
         head.fields.int_place_holder1 = 5;
         head.fields.bool_place_holder1 = true;
-        let saved = classes.stage_restore(head, (0, 30)).unwrap();
+        let saved = classes.stage_restore(head, SaveVersion::minor(30)).unwrap();
         let (handle, mut step) = owner.update(|w| {
             let (handle, _) = w.active_casts.activate_order(Box::new(saved), &class);
             (handle, db.unit_spell_in(w, owner, &class, 0))
@@ -167,7 +167,7 @@ fn restored_infection_commits_helper_timers_without_overwriting_live_links() {
 
 #[test]
 fn only_the_pre_030_contagion_classes_are_omitted_on_restore() {
-    for version in [(0, 29), (0, 30), (1, 0)] {
+    for version in [SaveVersion::minor(29), SaveVersion::minor(30), SaveVersion::new(1, 0)] {
         let mut classes = CalamityClasses::default();
         let mut active = ActiveCasts::default();
         let rows = [
@@ -198,8 +198,9 @@ fn only_the_pre_030_contagion_classes_are_omitted_on_restore() {
             active.activate_order(Box::new(saved), &class);
             restored
         });
-        assert_eq!(slots, if version == (0, 29) { [0, 2, 0, 0] } else { [1, 2, 3, 4] }.map(handle));
-        let expected = if version == (0, 29) { vec![handle(2)] } else { [1, 2, 3, 4].map(handle).to_vec() };
+        assert_eq!(slots, if version == SaveVersion::minor(29) { [0, 2, 0, 0] } else { [1, 2, 3, 4] }.map(handle));
+        let expected =
+            if version == SaveVersion::minor(29) { vec![handle(2)] } else { [1, 2, 3, 4].map(handle).to_vec() };
         let actual = (0..active.active_count()).map(|i| active.order(i).unwrap().3.class).collect::<Vec<_>>();
         assert_eq!(actual, expected);
     }
@@ -248,7 +249,7 @@ fn restored_cloak_keeps_its_age_and_media_when_earlier_orders_are_removed() {
     saved.links.class = class.handle;
     saved.links.target_location = Ge3DPoint::new(3., 4., 5.);
     saved.fields.time_alive = 700.;
-    let mut repaired = classes.stage_restore(saved, (0, 30)).unwrap();
+    let mut repaired = classes.stage_restore(saved, SaveVersion::minor(30)).unwrap();
     repaired.links.caster_unit = Some(UnitHandle::fixture(44));
     let mut active = ActiveCasts::default();
     activate_fixture(&mut active, Calamity::kCalamityVolcano, 17);
@@ -343,7 +344,7 @@ fn a_loaded_cast_keeps_its_dead_caster_from_the_saves_ghosts() {
     let mut world = crate::World::new();
     let seat = PlayerId::new(1).unwrap();
     let mut player = Box::new(Player::new());
-    player.rts.player_id = 1;
+    player.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
     let mut unit_class = UnitClass::new();
     unit_class.fields.unit_type = ClassId::new(3);
     unit_class.fields.is_complex = 1;

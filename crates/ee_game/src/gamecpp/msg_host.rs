@@ -123,11 +123,11 @@ impl Network<'_> {
                 SelectionStep::Decision(decision) => decision.record(&self.shared.recording),
                 SelectionStep::CurrentId => sequence.provide_id(with_selection_ids(|current, _| current)),
                 SelectionStep::LastId => {
-                    let index = super::records::player_id(sender, sim_world) as u8 as usize;
+                    let index = super::records::player_id(sender, sim_world).index();
                     sequence.provide_id(with_selection_ids(|_, ids| ids[index]));
                 }
                 SelectionStep::Remember(id) => {
-                    let index = super::records::player_id(sender, sim_world) as u8 as usize;
+                    let index = super::records::player_id(sender, sim_world).index();
                     with_selection_ids(|_, ids| ids[index] = id);
                 }
                 SelectionStep::Run { mark_local } => {
@@ -200,6 +200,7 @@ impl Network<'_> {
                 }
             }
             Some(AcceptedEdit::Mod(command)) => command.apply(sim_world),
+            Some(AcceptedEdit::Voices(voices)) => sim_world.set_voices(voices),
             Some(AcceptedEdit::EndCinematic) => super::world::direct::end_cinematic(owner, sim_world),
             Some(AcceptedEdit::Resign(input)) => {
                 if let Some(result) = {
@@ -238,7 +239,7 @@ mod tests {
         const THEIRS: u32 = 0x0400_0001;
         for (index, slot) in [(2, 3), (4, 5)] {
             let mut player = Box::new(ee_sim::world::Player::new());
-            (player.rts.player_id, player.rts.slot) = (index.into(), slot);
+            (player.rts.player_id, player.rts.slot) = (PlayerId::new(index).unwrap(), slot);
             if index == 4 {
                 let mut unit = Box::new(ee_sim::world::Unit::new(false));
                 (unit.rts.unit_id, unit.rts.player) = (THEIRS, ee_sim::ids::PlayerId::new(index));

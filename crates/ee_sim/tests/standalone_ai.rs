@@ -224,6 +224,9 @@ fn session_offline(
                 if memory.width == 16 then
                     local site, dist, x, y = ai.drop_site(2, 2, "food")
                     memory.storage = site == 0x01000002 and dist == 9 and x == 9 and y == 9 and ai.drop_site(2, 2) == nil
+                    -- The wrapped squared distance is just below the largest signed 32-bit word.
+                    local far, d = ai.drop_site(29104, 99462, "food")
+                    memory.far_storage = far == site and d == 46340
                     memory.gathering = ai.gatherers()[7] or 0
                 end
                 if memory.width == 14 then
@@ -318,7 +321,7 @@ fn session_offline(
     let player = world.name_player(&mut seat);
     seat.computer_mut().unwrap().fields.active = true;
     seat.lists = Some(Box::default());
-    seat.rts.player_id = 1;
+    seat.rts.player_id = PlayerId::new(1).unwrap();
     let published = header.is_some();
     if let Some(header) = header {
         seat.objects.computer_player = Some(player);
@@ -671,7 +674,7 @@ fn lua_chooses_a_human_tribute_recipient_from_the_active_roster() {
             world.player_mut(slots[0]).unwrap().saved.resource_caps[2] = 20;
             for id in &slots[1..] {
                 let mut p = Box::new(Player::new());
-                p.rts.player_id = u32::from(id.raw());
+                p.rts.player_id = *id;
                 p.lists = Some(Box::default());
                 p.saved.resource_caps[2] = 0;
                 // A staged controller may have only the typed kind or only
@@ -735,7 +738,7 @@ fn check_diplomacy(published: bool, ready: bool, wonder_with_rules: Option<bool>
         origin.saved.enemies[3] = 0;
         origin.rts.save_vis_map = true;
         let mut p = Box::new(Player::new_computer());
-        p.rts.player_id = 3;
+        p.rts.player_id = PlayerId::new(3).unwrap();
         p.rts.save_vis_map = true;
         p.lists = Some(Box::default());
         if wonder_with_rules.is_some() {
@@ -770,6 +773,7 @@ fn check_diplomacy(published: bool, ready: bool, wonder_with_rules: Option<bool>
     }
     let mut bytes = Vec::new();
     assert!(store.inspect(|sim_world| next_game::next_save(store.as_ref(), cp, &mut bytes, sim_world)));
+    use ee_sim::ai::names::StrategyEventKind;
     let events = next_save::decode(&bytes, 0).unwrap().events;
     let stock = store.inspect(|world| [sender, receiver].map(|id| world.player(id).unwrap().saved.resource_caps[2]));
     let enemy = store.inspect(|world| world.player(sender).unwrap().saved.enemies[3]);
@@ -777,7 +781,10 @@ fn check_diplomacy(published: bool, ready: bool, wonder_with_rules: Option<bool>
     retire(&store, target);
     assert_eq!(enemy, u32::from(ready && (published || wonder_with_rules != Some(false))));
     assert_eq!(stock, [9, 11]);
-    assert_eq!(events.iter().map(|e| (e.kind, e.unit_type, e.count)).collect::<Vec<_>>(), [(6, 1, 20), (5, 1, 11)]);
+    assert_eq!(
+        events.iter().map(|e| (e.kind(), e.subject(), e.count)).collect::<Vec<_>>(),
+        [(StrategyEventKind::HelpRequest, 1, 20), (StrategyEventKind::Tribute, 1, 11)]
+    );
 }
 
 #[test]
@@ -789,10 +796,10 @@ fn headerless_micro_rejects_a_mismatched_player_before_taking_the_reply() {
     let mut replies = answer(&store, request.id);
     let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
     let seat = PlayerId::new(1).unwrap();
-    store.update(|world| world.player_mut(seat).unwrap().rts.player_id = 2);
+    store.update(|world| world.player_mut(seat).unwrap().rts.player_id = PlayerId::new(2).unwrap());
     assert_eq!(ai.replay(&store, &catalog, &Default::default(), &mut replies), Err("AI replay computer slot mismatch"));
     assert!(replies.take(slot).unwrap().is_some());
-    store.update(|world| world.player_mut(seat).unwrap().rts.player_id = 1);
+    store.update(|world| world.player_mut(seat).unwrap().rts.player_id = seat);
     store.update(|sim_world| end.finish(2001, sim_world));
     retire(&store, player);
 }
@@ -1287,7 +1294,7 @@ fn portable_danger_grid_survives_between_scans_and_is_local_to_the_match() {
             upgrade.fields.attack = attack;
             let mut opponent = Box::new(Player::new());
             opponent.lists = Some(Box::default());
-            opponent.rts.player_id = 2;
+            opponent.rts.player_id = PlayerId::new(2).unwrap();
             opponent.objects.upgrades = vec![Some(world.register_upgrade(upgrade))];
             world.set_player(PlayerId::new(2).unwrap(), opponent);
             world.initialize_player_groups(PlayerId::new(2).unwrap());
@@ -1338,7 +1345,11 @@ fn portable_danger_grid_survives_between_scans_and_is_local_to_the_match() {
     let (staged, pending) = match_with_attack(8.);
     let seat = CpHandle::from(pending);
     staged.update(|world| {
-        world.map_mut().unwrap().configure_dimensions(3, 5, 3);
+        world.map_mut().unwrap().configure_dimensions(ee_sim::world::map::GridHeader {
+            width: 3,
+            height: 5,
+            players: 3,
+        });
         assert!(checkpoint::restore_player(world, seat, &game));
     });
     assert_eq!(staged.inspect(|w| checkpoint::save_player(staged.as_ref(), w, seat)).unwrap(), game);
@@ -1401,7 +1412,7 @@ fn installed_enemy_near_respects_permission_diplomacy_health_and_search_timer() 
         let key = store.update(|world| {
             let other = PlayerId::new(2).unwrap();
             let mut enemy = Box::new(Player::new());
-            enemy.rts.player_id = 2;
+            enemy.rts.player_id = PlayerId::new(2).unwrap();
             enemy.lists = Some(Box::default());
             world.set_player(other, enemy);
             world.initialize_player_groups(other);
@@ -1663,7 +1674,7 @@ fn wall_route_session(script: &str) -> (Rc<WorldStore>, PlayerHandle) {
     store.update(|world| {
         let slot = PlayerId::new(2).unwrap();
         let mut enemy = Box::new(Player::new());
-        enemy.rts.player_id = 2;
+        enemy.rts.player_id = PlayerId::new(2).unwrap();
         enemy.lists = Some(Box::default());
         world.set_player(slot, enemy);
         world.initialize_player_groups(slot);
@@ -2853,6 +2864,7 @@ fn installed_harvest_scan_counts_living_workers_and_only_uses_granaries_for_food
         let mut at = 13;
         let Value::Map(values) = lua_value::decode(&state.memory, &mut at).unwrap() else { panic!("missing memory") };
         assert!(values.contains(&(OwnedKey::Str(b"storage".to_vec()), Value::Bool(true))), "{values:?}");
+        assert!(values.contains(&(OwnedKey::Str(b"far_storage".to_vec()), Value::Bool(true))), "{values:?}");
         assert!(
             values.contains(&(OwnedKey::Str(b"gathering".to_vec()), Value::Int(i64::from(tick == 1)))),
             "{values:?}"
@@ -2869,7 +2881,7 @@ fn installed_citizen_hit_uses_current_diplomacy_and_the_script_danger_switch() {
     store.update(|world| {
         let mut foe = Box::new(Player::new());
         foe.kind.kind = EeUnitsPlayerKindTag::Human;
-        foe.rts.player_id = 5;
+        foe.rts.player_id = PlayerId::new(5).unwrap();
         world.set_player(enemy, foe);
         let defender = world.player_by_handle_mut(player).unwrap();
         defender.kind.kind = EeUnitsPlayerKindTag::Computer;
@@ -2920,7 +2932,7 @@ fn installed_warship_hit_orders_a_retreat_and_respects_the_match_clock() {
         .install(world)
         .unwrap();
         let mut foe = Box::new(Player::new());
-        foe.rts.player_id = 5;
+        foe.rts.player_id = PlayerId::new(5).unwrap();
         world.set_player(enemy, foe);
         let defender = world.player_by_handle_mut(player).unwrap();
         defender.kind.kind = EeUnitsPlayerKindTag::Computer;
@@ -3701,7 +3713,7 @@ fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
             let (key, handle) = world.units_mut().insert(unit, false);
             world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
             let mut owner = Box::new(Player::new());
-            owner.rts.player_id = 4;
+            owner.rts.player_id = PlayerId::new(4).unwrap();
             // An offline round ends the match when no active human remains.
             owner.kind.kind = ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human;
             owner.lists = Some(Box::default());
@@ -3803,7 +3815,7 @@ fn hidden_enemy_reports_require_the_manifest_permission_even_on_an_installed_ros
             let (key, handle) = world.units_mut().insert(unit, false);
             world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
             let mut enemy = Box::new(Player::new());
-            enemy.rts.player_id = 5;
+            enemy.rts.player_id = PlayerId::new(5).unwrap();
             enemy.lists = Some(Box::default());
             enemy.objects.first_unit = Some(handle);
             enemy.objects.last_unit = enemy.objects.first_unit;
@@ -3836,7 +3848,7 @@ fn loaded_selection_and_roster_repair_match_with_and_without_a_hud_notice() {
     for points in [0, 1] {
         let mut world = World::new();
         let mut player = Box::new(Player::new());
-        player.rts.player_id = 1;
+        player.rts.player_id = PlayerId::new(1).unwrap();
         player.civilization.available_points = points;
         player.civilization.no_points_added = false;
         player.saved.population_count = 8;
@@ -3855,7 +3867,9 @@ fn loaded_selection_and_roster_repair_match_with_and_without_a_hud_notice() {
         let saved = player.objects.groups[2];
         world.groups_mut().get_mut(active).unwrap().saved_group = HotKeyLink::Slot(2);
         let store = WorldStore::new(world);
-        let mut roster = store.inspect(|w| ee_sim::units::player_body::RosterRepair::new(w, (0, 260), &[handle]));
+        let mut roster = store.inspect(|w| {
+            ee_sim::units::player_body::RosterRepair::new(w, ee_sim::save_versions::SaveVersion::minor(260), &[handle])
+        });
         let mut load = LoadedPlayerRepair::new(&store, handle, &mut roster);
         let mut blinks = 0;
         loop {
@@ -3950,7 +3964,7 @@ fn scripted_move_crosses_restored_sub_sectors_with_identical_tick_history() {
     let (resumed, other, copy) = citizen_with_micro(12, false, Some(order));
     let (first, bytes) = live.update(|world| {
         let map = world.map_mut().unwrap();
-        map.configure_dimensions(6, 6, map.rts.u19561c);
+        map.configure_dimensions(ee_sim::world::map::GridHeader { width: 6, height: 6, players: map.rts.u19561c });
         let graph = graph::install(world, 12);
         (graph, TerrainArchive::save(world).unwrap())
     });

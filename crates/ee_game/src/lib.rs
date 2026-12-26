@@ -1,10 +1,6 @@
 #![recursion_limit = "256"]
 //! The game: it joins the other crates into the programs `ee-aoc` and `ee-sim`.
 
-// `c_long`/`c_ulong` are `i32`/`u32` on Windows and `i64`/`u64` on Linux and macOS: a cast or `from` that one data
-// model needs is to the same type on the other. The Windows gate keeps both lints; off Windows they would flag
-// only those.
-#![cfg_attr(not(windows), allow(clippy::unnecessary_cast, clippy::useless_conversion))]
 // The unit tests replace game paths with `#[cfg(test)]` stubs, so a parameter the game path passes on (most often
 // `sim_world`), or a helper only the game path calls, is unused in the test build only. The game build (`--lib`)
 // keeps both lints.

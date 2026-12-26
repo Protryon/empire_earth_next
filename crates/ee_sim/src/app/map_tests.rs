@@ -1,9 +1,11 @@
 //! map.rs over a small square map host: the bodies' calls and the values they leave.
 
-use crate::app::map::{self, EeAppMapDims, MapHost, Terrain};
+use crate::app::map::{self, CliffBounds, EeAppMapDims, MapHost, PaintRect, Terrain};
 use crate::game_ids::TerrainType;
+use crate::terrain::ColorSetId;
 use ee_base::math::types::GeVector;
 use ee_base::random::URandom;
+use ee_base::sparse::TilePoint;
 use std::collections::BTreeMap;
 
 const N: i32 = 6;
@@ -64,7 +66,7 @@ impl MapHost for Mock {
     fn set_terrain_type(&mut self, x: i32, y: i32, terrain_type: TerrainType) {
         self.terrain_type[Self::t(x, y)] = terrain_type;
     }
-    fn set_tile_terrain(&mut self, x: i32, y: i32, texture_set: i32, unload: bool) {
+    fn set_tile_terrain(&mut self, TilePoint { x, y }: TilePoint, texture_set: i32, unload: bool) {
         self.texture[Self::t(x, y)] = texture_set as u32;
         self.log.push(format!("tex {x} {y} {texture_set} {unload}"));
     }
@@ -72,8 +74,8 @@ impl MapHost for Mock {
         // terrain i: texture set 10 + i, type 20 + i, colour type 30 + i
         Terrain { texture_set: 10 + id, terrain_type: TerrainType::new(20 + id), color_type: 30 + id }
     }
-    fn color_set(&mut self, color_type: i32) -> u32 {
-        (color_type + 100) as u32
+    fn color_set(&mut self, color_type: i32) -> ColorSetId {
+        ColorSetId((color_type + 100) as u32)
     }
     fn cliff(&mut self, _id: i32) -> (i32, i32) {
         (2, 5)
@@ -96,8 +98,8 @@ impl MapHost for Mock {
     fn space_tile(&mut self, _x: u32, _y: u32) -> bool {
         false
     }
-    fn set_color_set(&mut self, x: u32, y: u32, set: u32) {
-        self.colors.insert((x, y), set);
+    fn set_color_set(&mut self, x: u32, y: u32, set: ColorSetId) {
+        self.colors.insert((x, y), set.0);
     }
     fn set_water_color_set(&mut self, x: u32, y: u32) {
         self.colors.insert((x, y), 999);
@@ -174,7 +176,7 @@ fn update_water_types_the_four_tiles_and_colours_the_vertex() {
 fn set_cliff_color_sets_skips_the_outer_corners_and_the_water() {
     let mut m = Mock::new();
     m.z[Mock::p(2, 3)] = -1.0; // below -f1955f4: kept
-    map::set_cliff_color_sets(&mut m, &dims(), 1, 2, 3, 2, 7);
+    map::set_cliff_color_sets(&mut m, &dims(), PaintRect { left: 1, right: 2, top: 3, bottom: 2 }, 7);
     let mut got: Vec<_> = m.colors.keys().copied().collect();
     got.sort();
     // the bottom row: its left tile only corner 1, the others corners 0 and 1; the top row's left tile corners 1, 3
@@ -185,22 +187,63 @@ fn set_cliff_color_sets_skips_the_outer_corners_and_the_water() {
 #[test]
 fn paint_terrain_types_the_tile_and_paints_its_lower_left_neighbours() {
     let mut m = Mock::new();
-    map::paint_terrain(&mut m, &dims(), 3, 3, 2);
+    map::paint_terrain(&mut m, &dims(), TilePoint { x: 3, y: 3 }, 2);
     assert_eq!(m.terrain_type[Mock::t(3, 3)], TerrainType::new(22));
     assert_eq!(m.log, vec!["tex 2 2 12 true", "tex 2 3 12 true", "tex 3 2 12 true", "tex 3 3 12 true"]);
     // off the map: nothing
     m.log.clear();
-    map::paint_terrain(&mut m, &dims(), -1, 3, 2);
+    map::paint_terrain(&mut m, &dims(), TilePoint { x: -1, y: 3 }, 2);
     assert!(m.log.is_empty());
 }
 
 #[test]
 fn paint_terrain_rect_paints_top_down_then_colours() {
     let mut m = Mock::new();
-    map::paint_terrain_rect(&mut m, &dims(), 0, 1, 1, 0, 3, 4, &Default::default());
+    map::paint_terrain_rect(
+        &mut m,
+        &dims(),
+        PaintRect { left: 0, right: 1, top: 1, bottom: 0 },
+        3,
+        4,
+        &Default::default(),
+    );
     assert_eq!(m.log, vec!["tex 0 1 13 true", "tex 1 1 13 true", "tex 0 0 13 true", "tex 1 0 13 true"]);
     assert!(m.terrain_type[..2].iter().all(|&t| t == TerrainType::new(23)));
     assert!(m.colors.values().all(|&s| s == 104));
+}
+
+#[test]
+fn painting_and_cliff_scans_agree_on_a_non_square_region() {
+    let area = PaintRect { left: 1, right: 3, top: 4, bottom: 3 };
+    assert_eq!(area.tiles().collect::<Vec<_>>(), [[1, 4], [2, 4], [3, 4], [1, 3], [2, 3], [3, 3]]);
+    let mut m = Mock::new();
+    map::paint_terrain_rect(&mut m, &dims(), area, 3, 4, &[[2, 4]].into());
+    assert_eq!(m.log, ["tex 1 4 13 true", "tex 3 4 13 true", "tex 1 3 13 true", "tex 2 3 13 true", "tex 3 3 13 true"]);
+    assert_eq!(m.colors.get(&(3, 5)), Some(&104));
+
+    let mut m = Mock::new();
+    m.terrain_type.fill(TerrainType::CLIFF);
+    map::remove_flat_cliffs(&mut m, &dims(), area.cliff_bounds(0));
+    for x in 0..N {
+        for y in 0..N {
+            let inside = (1..=3).contains(&x) && (3..=4).contains(&y);
+            assert_eq!(m.terrain_type[Mock::t(x, y)] != TerrainType::CLIFF, inside, "{x},{y}");
+        }
+    }
+}
+
+#[test]
+fn cliff_margins_keep_the_unsigned_start_and_wrapping_end() {
+    let area = PaintRect { left: 1, right: i32::MAX, top: 4, bottom: 3 };
+    let expanded = area.cliff_bounds(2);
+    assert_eq!(expanded, CliffBounds { left: -1, right: i32::MIN + 2, bottom: 1, top: 7 });
+    let mut m = Mock::new();
+    m.terrain_type.fill(TerrainType::CLIFF);
+    let at_edge = PaintRect { right: 2, ..area }.cliff_bounds(2);
+    map::remove_flat_cliffs(&mut m, &dims(), at_edge);
+    assert!(m.terrain_type.iter().all(|&kind| kind == TerrainType::CLIFF));
+    assert!(PaintRect { left: 2, right: 1, ..area }.tiles().next().is_none());
+    assert!(PaintRect { bottom: 3, top: 2, ..area }.tiles().next().is_none());
 }
 
 #[test]
@@ -208,7 +251,7 @@ fn update_cliffs_makes_steep_tiles_cliffs_with_the_random_table() {
     let mut m = Mock::new();
     // tile (2, 2) steep: its corner (3, 3) high
     m.z[Mock::p(3, 3)] = 3.0;
-    map::update_cliffs(&mut m, &dims(), 0, N, 0, N);
+    map::update_cliffs(&mut m, &dims(), CliffBounds::square(N));
     assert_eq!(m.terrain_type[Mock::t(2, 2)], TerrainType::CLIFF);
     // flat normals face neither slope: the table's entries, drawn from seed 0
     let mut r = URandom { seed: 0 };
@@ -228,7 +271,7 @@ fn update_cliffs_makes_steep_tiles_cliffs_with_the_random_table() {
     for p in m.normals.iter_mut() {
         *p = facing;
     }
-    map::update_cliffs(&mut m, &dims(), 0, N, 0, N);
+    map::update_cliffs(&mut m, &dims(), CliffBounds::square(N));
     assert_eq!(m.texture[Mock::t(1, 1)], 15);
 }
 
@@ -239,11 +282,11 @@ fn update_cliffs_counts_cliff_neighbours() {
     for (x, y) in [(0, 0), (1, 0), (0, 1)] {
         m.texture[Mock::t(x, y)] = 13;
     }
-    map::update_cliffs(&mut m, &dims(), 1, 2, 1, 2);
+    map::update_cliffs(&mut m, &dims(), CliffBounds { left: 1, right: 2, bottom: 1, top: 2 });
     assert_eq!(m.terrain_type[Mock::t(1, 1)], TerrainType::CLIFF);
     // an edge tile: its missing neighbours count (no space map)
     let mut m = Mock::new();
-    map::update_cliffs(&mut m, &dims(), 0, 1, 0, 1);
+    map::update_cliffs(&mut m, &dims(), CliffBounds::square(1));
     assert_eq!(m.terrain_type[Mock::t(0, 0)], TerrainType::CLIFF);
 }
 
@@ -253,7 +296,7 @@ fn remove_flat_cliffs_repaints_the_base_terrain() {
     m.terrain_type[Mock::t(2, 2)] = TerrainType::CLIFF;
     m.terrain_type[Mock::t(3, 3)] = TerrainType::CLIFF;
     m.z[Mock::p(4, 4)] = 5.0; // (3, 3) stays steep
-    map::remove_flat_cliffs(&mut m, &dims(), 0, N as u32, 0, N as u32);
+    map::remove_flat_cliffs(&mut m, &dims(), CliffBounds::square(N));
     assert_eq!(m.terrain_type[Mock::t(2, 2)], TerrainType::new(21));
     assert_eq!(m.terrain_type[Mock::t(3, 3)], TerrainType::CLIFF);
 }

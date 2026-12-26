@@ -7,6 +7,7 @@ use std::time::Instant;
 use super::driver;
 use super::host::{CppGame, Game};
 use super::options::{self, Command, Options, Process};
+use super::stdio::Output;
 
 /// EE-SIM's entry: the command line parsed, the driver made over the host, the output files opened, the switches
 /// and the environment set; then the game goes on with its own entry. Else the exit code (0 after --help, 64 a bad
@@ -16,13 +17,13 @@ fn start(owner: &crate::sim_world::WorldCell, args: &[String]) -> Result<(), i32
     let game = CppGame;
     let mut o = Options::default();
     let mut p = Process::default();
-    let error = |text: String| game.write(2, format!("EE-SIM: {text}\n").as_bytes(), true);
+    let error = |text: String| game.write(Output::Stderr, format!("EE-SIM: {text}\n").as_bytes());
     match options::parse_command_line(args, &mut o, &mut p, &mut |v| game.rules_add(v), &mut |d| {
         let _ = std::fs::create_dir(d);
     }) {
         Command::Run => {}
         Command::Help => {
-            game.write(1, options::USAGE.as_bytes(), true);
+            game.write(Output::Stdout { flush: true }, options::USAGE.as_bytes());
             return Err(0);
         }
         Command::Bad(e, code) => {
@@ -46,15 +47,7 @@ fn start(owner: &crate::sim_world::WorldCell, args: &[String]) -> Result<(), i32
     let d = match driver::install(Box::new(game), o, p, games, start) {
         Ok(d) => d,
         Err(e) => {
-            CppGame.write(
-                2,
-                format!(
-                    "EE-SIM: {e}
-"
-                )
-                .as_bytes(),
-                true,
-            );
+            CppGame.write(Output::Stderr, format!("EE-SIM: {e}\n").as_bytes());
             return Err(66);
         }
     };

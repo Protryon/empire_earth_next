@@ -2,8 +2,6 @@
 //! stances, the managers' Rust objects, the terrain mesh, the db lists. Each function is the C++ statement it
 //! replaced: a record read or write, or the Rust export the C++ member forwarded to.
 
-#![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
-
 use ee_sim::astar::cm_passes::{self, RegionJob};
 use ee_sim::ids::{NetSlot, PlayerHandle};
 
@@ -175,7 +173,7 @@ pub(crate) fn remove_player_action(slot: NetSlot, exiting: bool) -> GameAction {
 /// `new EEABootClientFromCanceledGame(string id)`.
 pub(crate) fn boot_client_action(string_id: i32) -> GameAction {
     GameAction::new_with(ActionKind::Boot, |f| {
-        f.string_id = string_id as i32;
+        f.string_id = string_id;
         f.no_pop = false;
     })
 }

@@ -1,4 +1,5 @@
 //! Player setup and replay with no published header, renderer or network session.
+use ee_sim::units::player_stats::Statistic;
 use ee_sim::{
     app::teams_ffi,
     ids::PlayerId,
@@ -99,7 +100,7 @@ fn restored_roster_rebinds_controllers_and_replays_stock_edits_independently() {
 fn staged_unit_loader_keeps_its_human_allocation_groups_and_tree() {
     let mut world = World::new();
     let mut player = Box::new(Player::new());
-    player.rts.player_id = 1;
+    player.rts.player_id = PlayerId::new(1).unwrap();
     let tree = world.tech_mut().new_tree();
     player.objects.technologies = Some(tree);
     let handle = world.name_player(&mut player);
@@ -173,7 +174,7 @@ fn player_startup_only_resets_epoch_and_statistics_for_a_fresh_scenario_tree() {
         fields.current_epoch = 5;
         fields.end_epoch = 8;
         let mut player = Box::new(Player::new());
-        player.rts.player_id = 1;
+        player.rts.player_id = PlayerId::new(1).unwrap();
         player.lists = Some(Box::default());
         player.objects.technologies = Some(tree);
         let handle = world.register_unplaced_player(player);
@@ -184,7 +185,7 @@ fn player_startup_only_resets_epoch_and_statistics_for_a_fresh_scenario_tree() {
         assert_eq!(startup.resume_in(&mut world, None, true), None);
         let fields = world.tech().tree_fields(tree);
         assert_eq!((fields.start_epoch, fields.current_epoch, fields.end_epoch), expected);
-        assert_eq!(world.player(id(1)).unwrap().stats_store.last(0xc), stat);
+        assert_eq!(world.player(id(1)).unwrap().stats_store.last(Statistic::Epoch), stat);
     }
 }
 
@@ -338,8 +339,8 @@ fn native_seat_identity_and_statistics_resume_without_recomputing_colors_or_hist
     human.statistics.name = WideText::from_bytes(b"First seat");
     human.statistics.end_time = 901;
     human.stats_store.series[3].keep = true;
-    human.stats_store.set(3, 12, 250, ee_sim::units::player_stats::Recording::On);
-    human.stats_store.set(3, 9, 800, ee_sim::units::player_stats::Recording::On);
+    human.stats_store.set(Statistic::UnitsKilled, 12, 250, ee_sim::units::player_stats::Recording::On);
+    human.stats_store.set(Statistic::UnitsKilled, 9, 800, ee_sim::units::player_stats::Recording::On);
     human.stats_store.series[30].points.clear();
     world.player_mut(id(2)).unwrap().names.civilization_file = CivilizationFile::allocated();
 
@@ -358,8 +359,8 @@ fn native_seat_identity_and_statistics_resume_without_recomputing_colors_or_hist
     assert_eq!(restored.statistics.name.bytes(), b"First seat");
     assert_eq!(restored.statistics.end_time, 901);
     assert!(restored.stats_store.series[30].points.is_empty());
-    restored.stats_store.set(3, 8, 902, ee_sim::units::player_stats::Recording::On);
-    assert_eq!(restored.stats_store.max(3), 12);
+    restored.stats_store.set(Statistic::UnitsKilled, 8, 902, ee_sim::units::player_stats::Recording::On);
+    assert_eq!(restored.stats_store.max(Statistic::UnitsKilled), 12);
     assert_eq!(restored.stats_store.series[3].points.len(), 4);
     assert_eq!(restored.stats_store.series[3].points[2].time, 800);
     restored.names.human_name.assign_bytes(b"new");
@@ -369,14 +370,14 @@ fn native_seat_identity_and_statistics_resume_without_recomputing_colors_or_hist
     assert!(computer.names.human_name.is_null());
     computer.names.civilization_file.assign_bytes(b"next.civ");
     assert_eq!(computer.names.civilization_file.bytes_vec(), b"next.civ");
-    assert_eq!(world.player(id(1)).unwrap().stats_store.last(3), 9);
+    assert_eq!(world.player(id(1)).unwrap().stats_store.last(Statistic::UnitsKilled), 9);
 }
 
 #[test]
 fn corrupt_identity_flags_names_colors_and_statistics_are_rejected() {
     let mut seat = Seat::human(id(1));
     seat.identity.name = ee_sim::wide_text::WideText::from_bytes(b"abc");
-    seat.identity.statistics.set(1, 18, 17, ee_sim::units::player_stats::Recording::On);
+    seat.identity.statistics.set(Statistic::BuildingsLost, 18, 17, ee_sim::units::player_stats::Recording::On);
     let mut roster = Roster { seats: vec![seat], teams: vec![] };
     let bytes = roster.encode().unwrap();
     // Visibility, two colors, four allocation flags, length-prefixed
@@ -397,4 +398,117 @@ fn corrupt_identity_flags_names_colors_and_statistics_are_rejected() {
     }
     roster.seats[0].identity.statistics.series.pop();
     assert!(roster.install(&mut World::new()).is_err());
+}
+
+#[test]
+fn alerts_resume_the_selected_row_and_a_live_ping_without_announcing_them() {
+    use ee_sim::units::player_events::{EeUnitsPlayerEvent, EeUnitsPlayerEvents};
+    let mut source = World::new();
+    scenario().install(&mut source).unwrap();
+    let mut list = EeUnitsPlayerEvents::default();
+    let flare = EeUnitsPlayerEvent { kind: 3, time: 11300., ..Default::default() };
+    let attack = EeUnitsPlayerEvent { kind: 1, time: 12440., active: true, x: 8, y: 2, ..Default::default() };
+    list.events.extend([(42, flare), (19, attack)]);
+    list.current = Some(19);
+    list.ping = 481.25;
+    list.next_index = 1;
+    let digest = list.digest();
+    source.player_mut(id(1)).unwrap().events.events = Some(Box::new(list));
+    let bytes = Roster::capture(&source).unwrap().encode().unwrap();
+    assert!(bytes.starts_with(b"EERS\x08"));
+    let mut dest = World::new();
+    Roster::decode(&bytes).unwrap().install(&mut dest).unwrap();
+    assert!(dest.take_outputs().is_none_or(|out| out.is_empty()));
+    assert_eq!(Roster::capture(&dest).unwrap().encode().unwrap(), bytes);
+    let player = dest.player_mut(id(1)).unwrap();
+    let list = player.events.events.as_mut().unwrap();
+    assert_eq!(list.digest(), digest);
+    assert_eq!(list.next_event(), Some(attack));
+    assert_eq!(list.next_event(), Some(flare));
+    list.current = Some(99);
+    assert!(Roster::capture(&dest).is_err());
+    source.player_mut(id(1)).unwrap().events.deferred = Some(Vec::new());
+    assert!(Roster::capture(&source).is_err());
+}
+
+#[test]
+fn invalid_alert_counts_flags_and_timers_cannot_enter_the_roster() {
+    use ee_sim::units::{player_events::EeUnitsPlayerEvent, tick_driver::offline::SeatAlerts};
+    let mut roster = Roster { seats: vec![Seat::human(id(1))], teams: vec![] };
+    let event = EeUnitsPlayerEvent { kind: 1, active: true, time: 10001., ..Default::default() };
+    roster.seats[0].alerts = Some(SeatAlerts { events: vec![event], current: Some(0), ..Default::default() });
+    let bytes = roster.encode().unwrap();
+    // The final alert ends just before the team count. There are seven
+    // words and one flag per event, after the cursor and event count.
+    let flag = bytes.len() - 2;
+    let mut invalid_flag = bytes.clone();
+    invalid_flag[flag] = 2;
+    assert!(Roster::decode(&invalid_flag).is_err());
+    for (back, value) in
+        [(32, u32::MAX), (36, 1), (40, 16), (44, f32::INFINITY.to_bits()), (12, 2), (4, f32::NAN.to_bits())]
+    {
+        let mut changed = bytes.clone();
+        changed[flag - back..flag - back + 4].copy_from_slice(&value.to_le_bytes());
+        assert!(Roster::decode(&changed).is_err());
+    }
+    for end in flag - 44..bytes.len() {
+        assert!(Roster::decode(&bytes[..end]).is_err());
+    }
+}
+
+#[test]
+fn a_checkpoint_keeps_each_shared_attack_until_its_own_sight_expires() {
+    use ee_sim::{
+        units::tick_driver::offline::{Roster, Seat, SeatAlerts},
+        units::{player_events::EeUnitsPlayerEvent, player_tick::UnitUpdates},
+        world::{game_hooks::WorldStore, Map},
+    };
+    let players = [1, 2, 3].map(|n| PlayerId::new(n).unwrap());
+    let mut seats = players.map(|id| {
+        let mut seat = Seat::human(id);
+        seat.saved.shared_los = id != players[2];
+        seat.saved.enemies.fill(0);
+        seat
+    });
+    let attack = EeUnitsPlayerEvent { kind: 1, time: 11250., x: 4, y: 3, active: true, ..Default::default() };
+    seats[0].alerts =
+        Some(SeatAlerts { events: vec![attack, EeUnitsPlayerEvent { time: 10750., ..attack }], ..Default::default() });
+    let bytes = Roster { seats: seats.into(), teams: Vec::new() }.encode().unwrap();
+    let mut world = World::new();
+    world.set_standalone_rate(2, 1.);
+    Roster::decode(&bytes).unwrap().install(&mut world).unwrap();
+    let owners = players.map(|id| {
+        world.player_mut(id).unwrap().lists = Some(Box::default());
+        world.player_key(id).unwrap()
+    });
+    ee_sim::units::player_diplomacy::restore_shared_sight(&mut world, &owners);
+    let mut map = Box::new(Map::new(1.));
+    map.configure_dimensions(ee_sim::world::map::GridHeader { width: 4, height: 4, players: 4 });
+    map.reserve_tiles(1);
+    map.reset_grid(64);
+    let (index, _) = map.take_next_tile(0.).unwrap();
+    map.set_grid_slot(4, 3, Some(index));
+    // Terrain includes two alerts for each ally, plus an independent viewer.
+    map.tile_mut(4, 3).unwrap().visibility_words_mut()[..2].copy_from_slice(&[3 << 16, 3 | (2 << 16)]);
+    world.install_map(map);
+    let store = WorldStore::new(world);
+    let advance = || {
+        store.update(|world| {
+            let recording = world.shared.recording.clone();
+            let mut sweep = UnitUpdates::new(None, &recording);
+            while let Some(phase) = sweep.run(&store, world) {
+                phase.prepare(world);
+            }
+        });
+        store.inspect(|w| {
+            let tile = w.map().unwrap().tile(4, 3).unwrap();
+            [1, 2, 3].map(|id| tile.visibility(id))
+        })
+    };
+    assert_eq!(advance(), [3, 3, 2]);
+    assert_eq!(advance(), [2, 2, 2]);
+    assert_eq!(advance(), [1, 1, 2]);
+    for _ in 0..24 {
+        assert_eq!(advance(), [1, 1, 2]);
+    }
 }

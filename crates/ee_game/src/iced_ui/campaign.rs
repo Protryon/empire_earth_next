@@ -11,7 +11,7 @@ use iced_core::{Color, Length, Rectangle, Size};
 use iced_widget::{container, text, Stack};
 
 use super::theme::{self, DESIGN};
-use crate::menu::menus::{campaign_description, BuiltInCampaign, MenuCommand, MenuHost, Menus};
+use crate::menu::menus::{BuiltInCampaign, CampaignCatalog, MenuCommand, MenuHost};
 
 /// One button on `play_campaign_form`: fixture probe key, label string id, screen command, and fractional rect.
 struct Button {
@@ -99,14 +99,13 @@ pub struct Texts {
 }
 
 impl Texts {
-    pub fn read(host: &mut impl MenuHost, menus: &Menus, sim_world: &mut ee_sim::World) -> Texts {
+    pub fn read(host: &mut impl MenuHost, menus: &CampaignCatalog, sim_world: &mut ee_sim::World) -> Texts {
         let mut string =
             |id: u32, sim_world: &mut ee_sim::World| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();
         let title = string(string_ids::IDS_MENU_PLAY_CAMPAIGN, sim_world);
         let description_header = string(string_ids::IDS_CAMPAIGN_DESCRIPTION, sim_world);
         let labels = BUTTONS.iter().map(|b| string(b.label, sim_world)).collect();
-        let descriptions =
-            std::array::from_fn(|n| String::from_utf8_lossy(&campaign_description(menus, n)).into_owned());
+        let descriptions = std::array::from_fn(|n| String::from_utf8_lossy(menus.description(n)).into_owned());
         Texts { title, description_header, labels, descriptions }
     }
 }

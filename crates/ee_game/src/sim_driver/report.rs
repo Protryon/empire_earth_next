@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 use ee_sim::ids::PlayerId;
 
 use super::options::Options;
+use crate::lobby::lobby_form::Control as LobbyControl;
 
 /// One player at a sample.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -58,7 +59,7 @@ pub struct Defeat {
 /// A lobby combo set by the driver.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Chosen {
-    pub control: i32,
+    pub control: LobbyControl,
     pub label: String,
     pub value: String,
     pub line: String,
@@ -177,7 +178,7 @@ pub fn report(r: &ReportInput) -> String {
             j,
             "{}{{\"control\": {}, \"value\": {}, \"index\": {}, \"line\": {}}}",
             if k > 0 { ", " } else { "" },
-            c.control,
+            c.control.number(),
             json_string(&c.value),
             c.index,
             json_string(&c.line)

@@ -102,6 +102,31 @@ impl PlayerId {
     }
 }
 
+/// A player number as kept in a saved order, path or replacement trace.
+/// Records can contain any 32-bit word. Validate the full word before looking up a slot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RecordedPlayer(u32);
+
+impl From<PlayerId> for RecordedPlayer {
+    fn from(player: PlayerId) -> Self {
+        Self(player.raw().into())
+    }
+}
+
+impl RecordedPlayer {
+    pub const fn from_record(number: u32) -> Self {
+        Self(number)
+    }
+
+    pub const fn number(self) -> u32 {
+        self.0
+    }
+
+    pub const fn slot(self) -> Option<PlayerId> {
+        PlayerId::from_index(self.0 as usize)
+    }
+}
+
 /// A line of the lobby, `0..16`: a place to play from before the players exist. The host sits in the first. It is
 /// neither a [`PlayerId`] (Gaia is player 0) nor a [`NetSlot`] (a computer's seat has no machine).
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
@@ -201,6 +226,14 @@ impl SavedUnitId {
     /// Returns the raw `u32` value.
     pub const fn raw(self) -> u32 {
         self.0
+    }
+
+    /// Writes the original 32 bits, including the all-ones value for an absent unit.
+    pub const fn to_record(id: Option<Self>) -> i32 {
+        match id {
+            Some(id) => id.raw() as i32,
+            None => -1,
+        }
     }
 
     /// Returns the raw high byte (owning player slot).
@@ -673,6 +706,21 @@ mod tests {
     }
 
     #[test]
+    fn player_records_keep_unknown_words_out_of_the_slot_table() {
+        for slot in 0..PlayerId::MAX_SLOTS {
+            let player = PlayerId::from_index(slot).unwrap();
+            let stored = RecordedPlayer::from(player);
+            assert_eq!(stored.number() as usize, slot);
+            assert_eq!(RecordedPlayer::from_record(stored.number()).slot(), Some(player));
+        }
+        for raw in [17, 256, 0x8000_0001, u32::MAX] {
+            let stored = RecordedPlayer::from_record(raw);
+            assert_eq!(stored.number(), raw);
+            assert_eq!(stored.slot(), None);
+        }
+    }
+
+    #[test]
     fn player_id_bounds_checked() {
         for slot in 0..PlayerId::MAX_SLOTS {
             let p = PlayerId::new(slot as u8).expect("valid player slot");
@@ -690,6 +738,17 @@ mod tests {
         let t = TilePos::new(3, 5);
         assert_eq!(t.linear_index(100), 503);
         assert!(TilePos::new(1, 2) < TilePos::new(1, 3));
+    }
+
+    #[test]
+    fn only_all_ones_means_an_absent_unit() {
+        assert_eq!(SavedUnitId::from_record(-1), None);
+        for word in [0, 1, -2, i32::MAX, i32::MIN] {
+            assert_eq!(SavedUnitId::from_record(word).unwrap().raw(), word as u32);
+        }
+        for word in [-1, 0, 1, -2, i32::MAX, i32::MIN] {
+            assert_eq!(SavedUnitId::to_record(SavedUnitId::from_record(word)), word);
+        }
     }
 
     #[test]

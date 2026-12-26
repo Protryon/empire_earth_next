@@ -184,7 +184,7 @@ fn final_repair_capture_can_queue_another_sector_before_the_completion_check() {
             let owner: &dyn GameWorld = fixture.as_ref();
             owner.update(|world| {
                 Grid::Live
-                    .edit(world, |_, cm| cm.rec_mut().tables_mut().add_sector_tile(2, EeHullPoint::new(3, 5)))
+                    .edit(world, |_, cm| cm.rec_mut().tables_mut().add_sector_tile(2, TilePoint::new(3, 5)))
                     .unwrap();
             });
             Ok(bytes.len())
@@ -311,7 +311,7 @@ fn exercise_wall_repair(release_grids: bool, live: bool) {
         } else {
             assert!(tile.remove_unit_raw(handle));
         }
-        queue_wall_tiles(&mut world, &[EeHullPoint::new(0, 0)]);
+        queue_wall_tiles(&mut world, &[TilePoint::new(0, 0)]);
         assert_eq!(search_terrain(&world).unwrap().tables().sector_tiles.len(), 1);
         let mut repair = Repair::default();
         loop {
@@ -368,9 +368,9 @@ fn rebuild_takes_only_the_first_pending_sector_and_recycles_its_subs() {
     let old = objects::publish_in(&mut world, AreaPayload::SubSector(sub));
     record.last_sub_sector_id = 1;
     record.tables_mut().tables[EeAStarCmTable::PathSubSectors as usize] = vec![None, Some(old)];
-    record.tables_mut().add_sector_tile(2, EeHullPoint::new(8, 3));
-    record.tables_mut().add_sector_tile(1, EeHullPoint::new(5, 2));
-    record.tables_mut().add_sector_tile(1, EeHullPoint::new(6, 2));
+    record.tables_mut().add_sector_tile(2, TilePoint::new(8, 3));
+    record.tables_mut().add_sector_tile(1, TilePoint::new(5, 2));
+    record.tables_mut().add_sector_tile(1, TilePoint::new(6, 2));
     let pending = record.take_pending_sector(&mut world).unwrap();
     assert_eq!(pending.id, 1);
     assert_eq!(pending.bounds, AStarRect { left: 3, top: 1, right: 7, bottom: 5 });
@@ -443,9 +443,9 @@ fn a_fill_publishes_into_its_supplied_session() {
 #[test]
 fn subsector_center_breaks_distance_ties_in_sparse_column_order() {
     let mut tiles = crate::astar::ffi::SparsePoints::default();
-    assert_eq!(center_point(&tiles), EeHullPoint::default());
+    assert_eq!(center_point(&tiles), TilePoint::default());
     tiles.set.create(&[TilePoint { x: 2, y: 1 }, TilePoint { x: 4, y: 1 }]);
-    assert_eq!(center_point(&tiles), EeHullPoint::new(4, 1));
+    assert_eq!(center_point(&tiles), TilePoint::new(4, 1));
 }
 
 #[test]
@@ -692,11 +692,11 @@ fn chain_projection_keeps_table_order_and_rejects_a_recycled_continent() {
 
 #[test]
 fn the_sector_tiles_are_sorted_and_unique_before_they_are_queued() {
-    let mut v = vec![EeHullPoint::new(2, 1), EeHullPoint::new(1, 1), EeHullPoint::new(2, 1), EeHullPoint::new(0, 0)];
+    let mut v = vec![TilePoint::new(2, 1), TilePoint::new(1, 1), TilePoint::new(2, 1), TilePoint::new(0, 0)];
     v.sort_by(crate::astar::cm::point_cmp);
     v.dedup();
     // lower y first, then the larger x (U2DPoint's operator<)
-    assert_eq!(v, vec![EeHullPoint::new(0, 0), EeHullPoint::new(2, 1), EeHullPoint::new(1, 1)]);
+    assert_eq!(v, vec![TilePoint::new(0, 0), TilePoint::new(2, 1), TilePoint::new(1, 1)]);
 }
 
 #[test]

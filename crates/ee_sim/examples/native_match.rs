@@ -25,18 +25,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Install,
         Resume,
     }
-    let (paths, mode) = match paths.as_slice() {
-        [args @ .., flag] if flag == "--check-portable" => (args, Mode::Check),
-        [args @ .., flag] if flag == "--check-install" => (args, Mode::Install),
-        [args @ .., flag] if flag == "--resume-portable" => (args, Mode::Resume),
-        args => (args, Mode::Replay),
-    };
-    let [root, archive, recording] = paths else {
-        return Err(
-            "usage: native_match DATA_DIRECTORY SAVE INPUT_TAPE [--check-portable|--check-install|--resume-portable]"
-                .into(),
-        );
-    };
+    const USAGE: &str = "usage: native_match DATA_DIRECTORY SAVE INPUT_TAPE [--calamities] [--check-portable|--check-install|--resume-portable]";
+    let [root, archive, recording, flags @ ..] = paths.as_slice() else { return Err(USAGE.into()) };
+    let mut mode = Mode::Replay;
+    let mut casts = None;
+    for flag in flags {
+        match flag.to_str() {
+            Some("--calamities") if casts.is_none() => {
+                casts = Some(ee_sim::tech::calamity_cast_world::CastSchedule::loaded_game());
+            }
+            Some("--check-portable") if mode == Mode::Replay => mode = Mode::Check,
+            Some("--check-install") if mode == Mode::Replay => mode = Mode::Install,
+            Some("--resume-portable") if mode == Mode::Replay => mode = Mode::Resume,
+            _ => return Err(USAGE.into()),
+        }
+    }
     let chunks = NativeChunks::read(&std::fs::read(archive)?)?;
     let bytes = std::fs::read(recording)?;
     #[cfg(target_os = "emscripten")]
@@ -108,6 +111,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             ct += 1;
             print_sample(&format!("CT {ct}"), &sample, session.processed_inputs());
+            if let Some(orders) = casts.as_mut().and_then(|clock| clock.after_tick(sample.ms)) {
+                session.cast_calamities(orders);
+            }
         }
     }
     if mode != Mode::Replay && ct == 0 {

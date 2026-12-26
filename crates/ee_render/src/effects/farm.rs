@@ -8,6 +8,8 @@ use crate::effects::host::{EffectHost, MeshHost};
 use ee_base::fs::{Error, FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
+use ee_sim::app::map::PaintRect;
+use ee_sim::save_versions::SaveFeature;
 
 use crate::effects::op::{EffectOp, EffectStart, GraphicFacts};
 use crate::effects::state::{identity, load_point, save_point, EffectOf, OpResult, SaveVersion, Stop};
@@ -20,12 +22,8 @@ use crate::scene::lighting::SceneLighting;
 use crate::scene::mesh::{Mesh, MeshTriangle, MeshVertex};
 use ee_sim::geom::farm::{self, FarmField};
 
-/// The crop variant of a tile by (x / 2 % 4, y / 2 % 4).
-const TILE_VARIANT: [[i32; 4]; 4] = [[0, 1, 2, 4], [4, 3, 0, 2], [1, 2, 4, 0], [2, 0, 3, 1]];
 /// The ground texture by variant.
 const CROP_KIND: [u32; 5] = [0, 10, 6, 3, 1];
-/// The crop texture by variant.
-const CROP_FRAME: [u32; 5] = [13, 7, 8, 11, 9];
 
 /// The two surfaces of a field as they are drawn.
 #[derive(Clone, Debug, PartialEq)]
@@ -185,10 +183,15 @@ fn f<'a>(r: &'a mut EffectOf<'_, EffectFarm>) -> &'a mut EffectFarm {
     r.own
 }
 
-/// The crop frame of the unit's variant (`GetCropFrame`; 0..4 as the farm sets it: the original read past its
-/// table for another value, the first entry here).
-fn crop_frame(u: &FarmUnit) -> u32 {
-    usize::try_from(u.variant).ok().and_then(|i| CROP_FRAME.get(i)).copied().unwrap_or(CROP_FRAME[0])
+impl EffectFarm {
+    /// Both rectangles include their edges. The editor's bottom and the
+    /// field's top are the low ends of their respective y ranges.
+    pub(super) fn overlaps(&self, region: PaintRect) -> bool {
+        region.left as f32 <= self.area.right
+            && region.right as f32 >= self.area.left
+            && region.bottom as f32 <= self.area.bottom
+            && region.top as f32 >= self.area.top
+    }
 }
 
 /// `PlaceArea`: the tile rectangle, centre and vertex row length from the unit's tile and size.
@@ -237,10 +240,9 @@ fn at(p: Ge3DPoint) -> GeTransformation {
 /// crop variant from its first drop site's tile.
 fn build_ground<H: FarmHost>(r: &mut EffectOf<'_, EffectFarm>, h: &mut H, saved_variant: Option<i32>) -> OpResult {
     let u = h.farm_unit();
-    let kind = saved_variant.filter(|&k| (k as usize) < CROP_KIND.len()).unwrap_or_else(|| match h.farm_drop_site() {
-        Some((tx, ty)) => TILE_VARIANT[((tx >> 1) & 3) as usize][((ty >> 1) & 3) as usize],
-        None => 0,
-    });
+    let kind = saved_variant
+        .filter(|&k| (k as usize) < CROP_KIND.len())
+        .unwrap_or_else(|| farm::crop_variant(h.farm_drop_site()));
     let a = f(r);
     let field = field(a, &u);
     a.preview = None;
@@ -275,7 +277,7 @@ fn build_crops<H: FarmHost>(r: &mut EffectOf<'_, EffectFarm>, g: &GraphicFacts, 
     let field = field(a, &u);
     let rows = rows as u32;
     let mut built = None;
-    let crops = Layer::new(field.crop_counts(rows), field.tile_size, crop_frame(&u), |mesh| {
+    let crops = Layer::new(field.crop_counts(rows), field.tile_size, farm::crop_frame(u.variant), |mesh| {
         let (mut surface, mut place) = farm::Surface::crops(&field, rows, g.size, h.farm_terrain(), Some(mesh));
         if let Some(heights) = a.pending_heights.as_ref().and_then(|h| h.crops.as_ref()) {
             surface.restore_heights(heights, &mut place, mesh);
@@ -522,7 +524,7 @@ pub fn farm_effect<H: FarmHost>(
             }
             let a = f(r);
             a.has_crops = u.built;
-            let animate = a.has_crops && !h.farm_loops(crop_frame(&u));
+            let animate = a.has_crops && !h.farm_loops(farm::crop_frame(u.variant));
             let a = f(r);
             let field = field(a, &u);
             let field_model = h.with_farm(|geometry, session| {
@@ -540,37 +542,6 @@ pub fn farm_effect<H: FarmHost>(
     }
 }
 
-// A zero count denotes an absent mesh. Each present surface has a
-// world-space origin followed by one local height per vertex.
-fn read_surface(f: &mut impl FileIo) -> Result<Option<farm::SurfaceHeights>> {
-    let count = f.read_u32()?;
-    if count == 0 {
-        return Ok(None);
-    }
-    if count > farm::MAX_SURFACE_VERTICES {
-        return Err(Error::Failed);
-    }
-    let mut read = || Some(f.read_f32()?).filter(|value| value.is_finite()).ok_or(Error::Failed);
-    let base_z = read()?;
-    let vertices = (0..count).map(|_| read()).collect::<Result<_>>()?;
-    Ok(Some(farm::SurfaceHeights { base_z, vertices }))
-}
-
-fn write_surface(f: &mut impl FileIo, surface: Option<&farm::SurfaceHeights>) -> Result<()> {
-    let Some(surface) = surface else { return f.write_u32(0) };
-    if surface.vertices.is_empty() || surface.vertices.len() > farm::MAX_SURFACE_VERTICES as usize {
-        return Err(Error::Failed);
-    }
-    f.write_u32(surface.vertices.len() as u32)?;
-    for z in std::iter::once(&surface.base_z).chain(&surface.vertices) {
-        if !z.is_finite() {
-            return Err(Error::Failed);
-        }
-        f.write_f32(*z)?;
-    }
-    Ok(())
-}
-
 /// The most tiles a side of a field whose vertices are numbered.
 const MAX_SIDE: u32 = farm::MAX_SURFACE_VERTICES.isqrt() - 1;
 
@@ -584,8 +555,8 @@ pub fn farm_file<H: FarmHost, F: FileIo>(
     h: &mut H,
 ) -> Result<()> {
     let a = &mut *r.own;
-    let has_sway = ee_sim::save_versions::EESaveHasFarmSway(version.major, version.minor);
-    let has_heights = ee_sim::save_versions::EESaveHasFarmHeights(version.major, version.minor);
+    let has_sway = version.has(SaveFeature::FarmSway);
+    let has_heights = version.has(SaveFeature::FarmHeights);
     if load {
         let _ = h.load_media();
         a.sway = farm::Sway::default();
@@ -600,10 +571,7 @@ pub fn farm_file<H: FarmHost, F: FileIo>(
             a.sway = farm::Sway::from_saved(f.read_f32()?, f.read_i32()?).ok_or(Error::Failed)?;
         }
         if has_heights {
-            if let Some(ground) = read_surface(f)? {
-                let crops = read_surface(f)?;
-                a.pending_heights = Some(Box::new(farm::FarmHeights { ground, crops }));
-            }
+            a.pending_heights = farm::FarmHeights::read(f)?.map(Box::new);
         }
     } else {
         save_area(f, &a.area)?;
@@ -617,10 +585,7 @@ pub fn farm_file<H: FarmHost, F: FileIo>(
         if has_heights {
             let heights = h.with_farm(|geometry, _| geometry.as_ref().map(|g| g.heights()));
             let heights = a.pending_heights.as_deref().or(heights.as_ref());
-            write_surface(f, heights.map(|h| &h.ground))?;
-            if let Some(h) = heights {
-                write_surface(f, h.crops.as_ref())?;
-            }
+            farm::FarmHeights::write(f, heights)?;
         }
     }
     Ok(())

@@ -4,9 +4,9 @@
 //!
 //! Simulation and save code (RUST_PLAN 2.1): the reads and writes are the C++'s overloads in its order; the points
 //! are `unsigned long` and wrap as the C++'s did; the countdown is the C++'s unsigned arithmetic.
-#![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use ee_sim::ids::{PlayerHandle, PlayerKey};
+use ee_sim::save_versions::SaveVersion;
 use ee_sim::tech::civ_session::{Replay, ReplayKind};
 #[cfg(test)]
 use ee_sim::tech::civilization::UpgradeBudget;
@@ -118,9 +118,9 @@ pub(crate) fn wonder_countdowns(sim_world: &ee_sim::World) -> Vec<(PlayerHandle,
 }
 
 /// `EEVCWonder::Load`: the wonder list of saves before 0.225, read and dropped; the first read error.
-pub fn wonder_load(major: u32, minor: u32, file: &mut ee_base::fs::GameFile) -> ee_base::fs::Result<()> {
+pub fn wonder_load(version: SaveVersion, file: &mut ee_base::fs::GameFile) -> ee_base::fs::Result<()> {
     use ee_base::fs::FsFile as _;
-    if major == 0 && minor < 0xe1 {
+    if version < SaveVersion::minor(225) {
         for _ in 0..file.read_u32()? {
             file.read_u32()?;
         }

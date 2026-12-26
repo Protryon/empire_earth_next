@@ -136,48 +136,37 @@ pub(crate) enum EditorKey {
     Control,
 }
 
-/// A key as the keyboard has it now.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct KeyState {
-    pub just_pressed: bool,
-    pub held: bool,
-}
+pub(crate) use ee_base::input::devices::KeyState;
 
-/// One editor tab (0x4c46d0): its page (and place along the bottom), its help string, the normal and pressed corners
+/// One editor tab (0x4c46d0): its page (and place along the bottom), its help string, the first sprite
 /// in the button texture, its control group, whether it is a full view and whether it paints with the brush.
 #[derive(Clone, Copy, Debug)]
 pub struct EditorTab {
     pub page: EditorPage,
     pub help: u32,
-    pub normal: [f32; 2],
-    pub pressed: [f32; 2],
+    pub icon: [u32; 2],
     pub flag: u32,
     pub full_view: bool,
     pub brush: bool,
 }
 
-const fn tab(
-    page: EditorPage,
-    help: u32,
-    normal: [f32; 2],
-    pressed: [f32; 2],
-    flag: u32,
-    full_view: bool,
-    brush: bool,
-) -> EditorTab {
-    EditorTab { page, help, normal, pressed, flag, full_view, brush }
+const fn tab(page: EditorPage, help: u32, icon: [u32; 2], flag: u32, full_view: bool, brush: bool) -> EditorTab {
+    EditorTab { page, help, icon, flag, full_view, brush }
 }
 
-/// `sEditorTabs` (0x4c46d0): map, elevation, terrain, units, triggers, players, instructions.
-pub const EDITOR_TABS: [EditorTab; 7] = [
-    tab(EditorPage::Map, 0x213a, [0.0, 50.0], [32.0, 50.0], 1, false, false),
-    tab(EditorPage::Elevation, 0x213b, [128.0, 50.0], [160.0, 50.0], 2, false, true),
-    tab(EditorPage::Terrain, 0x213c, [64.0, 50.0], [96.0, 50.0], 3, false, true),
-    tab(EditorPage::Units, 0x213d, [0.0, 82.0], [32.0, 82.0], 6, false, false),
-    tab(EditorPage::Triggers, 0x213e, [192.0, 50.0], [224.0, 50.0], 14, false, false),
-    tab(EditorPage::Players, 0x1b61, [64.0, 82.0], [96.0, 82.0], 4, true, false),
-    tab(EditorPage::Instructions, 0x2143, [128.0, 82.0], [160.0, 82.0], 7, true, false),
-];
+/// Each selected tab's image is next to the unselected one on the sheet.
+pub const EDITOR_TABS: [EditorTab; 7] = {
+    use ee_base::string_ids::*;
+    [
+        tab(EditorPage::Map, IDS_HELP_MAP, [0, 50], 1, false, false),
+        tab(EditorPage::Elevation, IDS_HELP_ELEVATION, [128, 50], 2, false, true),
+        tab(EditorPage::Terrain, IDS_HELP_TERRAIN, [64, 50], 3, false, true),
+        tab(EditorPage::Units, IDS_HELP_UNITS, [0, 82], 6, false, false),
+        tab(EditorPage::Triggers, IDS_TRIGGERS, [192, 50], 14, false, false),
+        tab(EditorPage::Players, IDS_MENU_PLAYERS, [64, 82], 4, true, false),
+        tab(EditorPage::Instructions, IDS_STORY_INSTRUCTIONS, [128, 82], 7, true, false),
+    ]
+};
 
 /// What a button of the editor's tool bar does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -191,31 +180,35 @@ pub enum ToolbarAction {
     MenuExit,
 }
 
-/// One tool bar button (0x4c47b0): what it does, its id in EE-SIM's editor scripts, its location, the normal and pressed corners, its help string.
+/// A toolbar button and its address in EE-SIM's editor scripts.
 #[derive(Clone, Copy, Debug)]
 pub struct ToolbarButton {
     pub action: ToolbarAction,
     pub id: u32,
-    pub x: u32,
-    pub y: u32,
-    pub normal: [u32; 2],
-    pub pressed: [u32; 2],
+    x: u32,
+    pub icon: [u32; 2],
     pub help: u32,
 }
 
-const fn tool(action: ToolbarAction, id: u32, x: u32, normal: [u32; 2], pressed: [u32; 2], help: u32) -> ToolbarButton {
-    ToolbarButton { action, id, x, y: 0x2e0, normal, pressed, help }
+impl ToolbarButton {
+    pub(crate) const fn origin(self) -> [u32; 2] {
+        [self.x, 736]
+    }
 }
 
-/// The tool bar's buttons from left to right.
-pub const TOOLBAR_BUTTONS: [ToolbarButton; 6] = [
-    tool(ToolbarAction::QuickLoad, 0xc, 0x287, [0x80, 0x72], [0xa0, 0x72], 0x2140),
-    tool(ToolbarAction::QuickSave, 0xd, 0x2aa, [0x00, 0xc4], [0x20, 0xc4], 0x2141),
-    tool(ToolbarAction::Save, 0xb, 0x2cd, [0x40, 0x72], [0x60, 0x72], 0x1b59),
-    tool(ToolbarAction::Load, 0xa, 0x2f0, [0x00, 0x72], [0x20, 0x72], 0x1b58),
-    tool(ToolbarAction::Test, 0xe, 0x313, [0x40, 0xc4], [0x60, 0xc4], 0x2142),
-    tool(ToolbarAction::MenuExit, 0xf, 0x336, [0x80, 0xc4], [0xa0, 0xc4], 0x213f),
-];
+/// The toolbar's buttons from left to right.
+pub const TOOLBAR_BUTTONS: [ToolbarButton; 6] = {
+    use ee_base::string_ids::*;
+    use ToolbarAction::*;
+    [
+        ToolbarButton { action: QuickLoad, id: 12, x: 647, icon: [128, 114], help: IDS_QUICK_LOAD },
+        ToolbarButton { action: QuickSave, id: 13, x: 682, icon: [0, 196], help: IDS_QUICK_SAVE },
+        ToolbarButton { action: Save, id: 11, x: 717, icon: [64, 114], help: IDS_SAVE },
+        ToolbarButton { action: Load, id: 10, x: 752, icon: [0, 114], help: IDS_MENU_LOAD },
+        ToolbarButton { action: Test, id: 14, x: 787, icon: [64, 196], help: IDS_TEST },
+        ToolbarButton { action: MenuExit, id: 15, x: 822, icon: [128, 196], help: IDS_EXIT },
+    ]
+};
 
 /// The left edge of the civilization builder's button.
 pub(crate) const CIV_LEFT: u32 = 307;

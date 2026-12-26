@@ -3,7 +3,6 @@
 //! the players, the terrain tab, the tech lists, the form's own state, the trigger-only save's report, the open trigger
 //! and object. Each reads the objects through the editor host ([`super::sed_host`]); the lines and their formats are
 //! those of the C++ game.
-#![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use crate::gamecpp as gc;
 use ee_base::string_ids;
@@ -81,10 +80,11 @@ fn selection_text(s: Option<u32>) -> String {
 /// The save's body: the game's save chunks (each written as WriteSaveGameChunks writes it) -> one line per chunk:
 /// its tag, length and hash. The header (the date, the time) is not written.
 pub fn save_digest(owner: &crate::sim_world::WorldCell, out: &mut Vec<String>, sim_world: &mut ee_sim::World) {
+    let version = gc::persist_save::game_version(sim_world);
     for persistent in gc::persist_save::build_chunks(owner, sim_world) {
         let mut chunk = gc::persist_save::Chunk::new();
         let mut file = gc::persistent::MemFile::new(0x400, 1000);
-        let result = chunk.write_persistent(&persistent, file.file(), sim_world);
+        let result = chunk.write_persistent(&persistent, version, file.file(), sim_world);
         let result = i64::from(ee_base::fs::status_code(&result));
         out.push(format!("  chunk {}", chunk_text(i64::from(persistent.tag()), result, &file.contents())));
         persistent.release(sim_world);
@@ -283,12 +283,12 @@ impl ScriptLists {
         for (j, &t) in triggers.iter().enumerate() {
             let j = j as u32;
             let mut entries = store.trigger_entries(t);
-            entries.set_condition(0, false, ((j + 1) % nc) as u32);
+            entries.set_condition(0, false, (j + 1) % nc);
             entries.set_operator(TriggerList::Conditions, 0, Join::And);
-            entries.set_condition(1, true, ((j + 2) % nc) as u32);
-            entries.set_effect(0, 0, ((j + 1) % ne) as u32);
+            entries.set_condition(1, true, (j + 2) % nc);
+            entries.set_effect(0, 0, (j + 1) % ne);
             entries.set_operator(TriggerList::Effects, 0, Join::And);
-            entries.set_effect(1, 5, ((j + 2) % ne) as u32);
+            entries.set_effect(1, 5, (j + 2) % ne);
         }
         for (j, &c) in conditions.iter().enumerate() {
             let j = j as u32;
@@ -596,9 +596,11 @@ pub fn scenario_text_step(
     }
     let mut result = -1;
     if spec.0.as_file_mut().fopen(c"r").is_ok() {
-        let kind = super::options::c_atol(&w[3]) as u32;
+        use ee_sim::scenario::text::TextFormat;
+        // This command skips the editor's header check. Every nonzero value selects tagged effects.
+        let format = if super::options::c_atol(&w[3]) as u32 == 0 { TextFormat::Legacy } else { TextFormat::Tagged };
         let validate = super::options::c_atol(&w[4]) != 0;
-        let action = ee_sim::scenario::text_file::Action::Import { kind, validate };
+        let action = ee_sim::scenario::text_file::Action::Import { format, validate };
         result = x::transfer_text(owner, &mut spec.0, action, sim_world);
     }
     let _ = spec.0.close();
@@ -674,12 +676,12 @@ pub fn area_digest(owner: &'static crate::sim_world::WorldCell, out: &mut Vec<St
         let area = fields(owner, a, sim_world).area().expect("an area");
         out.push(format!(
             "  area {i} mode={} rect={} {} anchor={} {},{} '{}' '{}'",
-            area.select_mode as u32,
+            area.select_mode,
             area.has_rectangle as i64,
             rect_text([area.rect.left, area.rect.top, area.rect.right, area.rect.bottom]),
             area.has_anchor as i64,
-            area.anchor.x as i32,
-            area.anchor.y as i32,
+            area.anchor.x,
+            area.anchor.y,
             x::text(owner, RecordText::AreaName, a, sim_world),
             x::text(owner, RecordText::AreaText, a, sim_world)
         ));
@@ -939,7 +941,8 @@ fn toolbar_control(
             } else {
                 "EEScreenEvent"
             };
-            ("UIButton", button.x, button.y, button.help, format!(" fg=none e8={event}"))
+            let [x, y] = button.origin();
+            ("UIButton", x, y, button.help, format!(" fg=none e8={event}"))
         }
         ToolbarRow::HideUi => {
             let checked = u8::from(!state.viewport.hide_requested);
@@ -947,7 +950,7 @@ fn toolbar_control(
                 "UICheckBox",
                 849,
                 718,
-                ee_base::string_ids::IDS_HIDE_UI as u32,
+                ee_base::string_ids::IDS_HIDE_UI,
                 format!(" k={checked} label=none e1=EESEERust e2=EESEERust"),
             )
         }
@@ -1034,7 +1037,7 @@ fn unit_control(i: u32, group: &str, model: &crate::editor::editor_form::EditorM
         return Some(line);
     }
     if i == first + 15 {
-        let caption = editor_string(ee_base::string_ids::IDS_SE_REMOVE as u32);
+        let caption = editor_string(ee_base::string_ids::IDS_SE_REMOVE);
         return Some(format!("  c{i} EEUIFSEBRemoveCargo id=0x3f4 ix={i} g={group} r=486,707,585,731 m={mode} bg=1,0,0,0 b=2 h=0 fg=1,1,1 tr=1 fh=16 '{caption}'"));
     }
     if i == first + 10 {
@@ -1368,12 +1371,13 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
         if let Some(pair) = snapshot.diplomacy.pair_at(i) {
             if group < 0 || group == 8 {
                 let [x, y] = pair.origin();
+                let last = crate::editor::editor_players::DiplomacyGrid::SIDE - 1;
                 out.push(format!(
                     "  c{i} EESEUIBDiplomacy id=0x{:x} ix={i} g={} r={x},{y},{},{} m={} bg=0,0,0,0 b=0 h={} fg=none",
                     pair.id(),
                     player_groups[2],
-                    x + 22,
-                    y + 22,
+                    x + last,
+                    y + last,
                     u8::from(pair.col() <= snapshot.player_counts.count()),
                     snapshot.diplomacy.stance(pair).help()
                 ));
@@ -1534,7 +1538,7 @@ pub fn players_digest(out: &mut Vec<String>, sim_world: &mut ee_sim::World) {
             |t| (t.current_epoch, t.start_epoch, t.end_epoch),
             sim_world,
         );
-        let caps: Vec<String> = saved.resource_caps[2..7].iter().map(|&cap| (cap as i32).to_string()).collect();
+        let caps: Vec<String> = saved.resource_caps[2..7].iter().map(|&cap| cap.to_string()).collect();
         let enemies: String =
             (0..n as usize).map(|j| (saved.enemies.get(j).map_or(0, |&enemy| enemy as i32)).to_string()).collect();
         let (upgrades, points, shared_los) = ({
@@ -1867,8 +1871,7 @@ pub fn object_digest(
         return;
     };
     let row = sim_world.scenario().element(o).and_then(|row| row.as_object());
-    let units: Vec<String> =
-        row.iter().flat_map(|object| &object.units.items).map(|&unit| (unit as u32).to_string()).collect();
+    let units: Vec<String> = row.iter().flat_map(|object| &object.units.items).map(|&unit| unit.to_string()).collect();
     let name = x::text(owner, RecordText::ObjectName, o, sim_world);
     {
         let f = fields(owner, o, sim_world).object().unwrap();

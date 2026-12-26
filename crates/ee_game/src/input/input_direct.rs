@@ -1,19 +1,12 @@
 //! Device polling and dispatch for the active world, under the game frame guard.
 
-// (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' numbers stay)
-#![allow(clippy::unnecessary_cast)]
-
 use crate::iced_ui::ScreenId;
 use ee_base::input::bindings::MouseButton;
-use ee_base::input::entity::Entity;
-use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
+use ee_base::input::hotkey::HotKeyEvent;
 use ee_base::input::system;
 use ee_base::lle_enums::KeyCode;
 
-/// The system keyboard's key (`None` for a code without one, or before initialization).
-pub(crate) fn key(code: u32) -> Option<Entity> {
-    Entity::key(ScanCode(code)).ok().flatten()
-}
+pub(crate) use ee_base::input::system::key_state;
 
 // ---- the mouse buttons and the keys
 
@@ -40,7 +33,7 @@ pub(crate) fn mouse_right_just_unpressed() -> bool {
     MouseButton::Right.test(HotKeyEvent::JustUnpressed)
 }
 pub(crate) fn key_shift_value() -> i32 {
-    key(KeyCode::Shift as u32).map_or(0, Entity::value)
+    i32::from(key_state(KeyCode::Shift).is_some_and(|state| state.held))
 }
 
 /// A fast click can outlive the Shift key even within a single input poll.
@@ -52,16 +45,7 @@ pub(crate) fn map_modifiers(button: MouseButton) -> u32 {
     system::keyboard_modifiers() | u32::from(button.shifted_click())
 }
 pub(crate) fn uh_control_value() -> i32 {
-    key(KeyCode::Control as u32).map_or(0, Entity::value)
-}
-pub(crate) fn key_exists(code: u32) -> bool {
-    key(code).is_some()
-}
-pub(crate) fn key_value(code: u32) -> bool {
-    key(code).is_some_and(|e| e.value() != 0)
-}
-pub(crate) fn key_just_pressed(code: u32) -> bool {
-    key(code).is_some_and(|e| e.test(HotKeyEvent::JustPressed))
+    i32::from(key_state(KeyCode::Control).is_some_and(|state| state.held))
 }
 /// `gISKeyboard->GetModifierState()`.
 pub(crate) fn mm_modifiers() -> u32 {

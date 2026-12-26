@@ -1,7 +1,7 @@
 //! Resource, herd and object placement around the players (`Unit12.cpp`).
 
 use super::map::{is_cell_set, Feature, LandId, Map, Object, ResourceKind};
-use crate::rmap::grid::{are_all_masked, is_any_masked_tile_clear, is_square_open, mark_line, mark_square};
+use crate::rmap::grid::{are_all_masked, is_any_masked_tile_clear, is_square_open, mark_line, mark_square, Cell};
 use crate::rmap::kinds::{MapCharacteristics, MapObject};
 use crate::rmap::math::{floor, floor_unsigned, lrintf, sqrt_u32, um_cos, Point, HALF_PI, PI, TWO_PI};
 
@@ -27,37 +27,8 @@ pub fn is_steep(map: &Map, x: u32, y: u32) -> bool {
 }
 
 /// `CountSteepCells`.
-pub fn count_steep_cells(map: &Map, x: u32, y: u32, radius: u32) -> u32 {
-    let size = map.valid_tiles.size;
-    let mut left = x.wrapping_sub(radius);
-    let mut right = x.wrapping_add(radius);
-    let mut top = y.wrapping_sub(radius);
-    let mut bottom = y.wrapping_add(radius);
-    if left >= size {
-        left = 0;
-    }
-    if top >= size {
-        top = 0;
-    }
-    if right >= size {
-        right = size.wrapping_sub(1);
-    }
-    if bottom >= size {
-        bottom = size.wrapping_sub(1);
-    }
-    let mut count = 0u32;
-    let mut i = left;
-    while i <= right {
-        let mut j = top;
-        while j <= bottom {
-            if is_steep(map, i, j) {
-                count = count.wrapping_add(1);
-            }
-            j = j.wrapping_add(1);
-        }
-        i = i.wrapping_add(1);
-    }
-    count
+pub fn count_steep_cells(map: &Map, center: Cell, radius: u32) -> u32 {
+    center.around(map.valid_tiles.size, radius).filter(|c| is_steep(map, c.x, c.y)).count() as u32
 }
 
 fn is_a_start_position(map: &Map, x: u32, y: u32) -> bool {
@@ -76,14 +47,15 @@ pub fn can_place_resource(map: &Map, kind: MapObject, x: u32, y: u32) -> bool {
     if is_a_start_position(map, x, y) {
         return false;
     }
+    let cell = Cell::new(x, y);
     let s = &map.s;
     if kind == MapObject::Tree {
         if map.claimed_tiles.get(x, y) == 0
             && map.heights.get(x, y) <= s.max_tree_elevation
             && map.heights.get(x, y) >= s.land_elevation_threshold
-            && !is_square_open(&map.valid_tiles, x, y, s.resource_to_edge_distance)
-            && !is_any_masked_tile_clear(&map.valid_tiles, &map.tiles, x, y, s.resource_to_water_distance)
-            && count_steep_cells(map, x, y, 1) == 0
+            && !is_square_open(&map.valid_tiles, cell, s.resource_to_edge_distance)
+            && !is_any_masked_tile_clear(&map.valid_tiles, &map.tiles, cell, s.resource_to_water_distance)
+            && count_steep_cells(map, cell, 1) == 0
             && map.tiles.get(x, y) < 0x8000
         {
             if !s.map_characteristics.has_any(MapCharacteristics::PLANETS) {
@@ -98,9 +70,9 @@ pub fn can_place_resource(map: &Map, kind: MapObject, x: u32, y: u32) -> bool {
     } else if map.claimed_tiles.get(x, y) == 0
         && map.heights.get(x, y) <= s.max_resource_elevation
         && map.heights.get(x, y) >= s.land_elevation_threshold
-        && !is_square_open(&map.valid_tiles, x, y, s.resource_to_edge_distance)
-        && !is_any_masked_tile_clear(&map.valid_tiles, &map.tiles, x, y, s.resource_to_water_distance)
-        && count_steep_cells(map, x, y, 1) == 0
+        && !is_square_open(&map.valid_tiles, cell, s.resource_to_edge_distance)
+        && !is_any_masked_tile_clear(&map.valid_tiles, &map.tiles, cell, s.resource_to_water_distance)
+        && count_steep_cells(map, cell, 1) == 0
     {
         return true;
     }
@@ -108,20 +80,21 @@ pub fn can_place_resource(map: &Map, kind: MapObject, x: u32, y: u32) -> bool {
 }
 
 /// `IsGoodResourceSite`.
-fn is_good_resource_site(map: &Map, kind: &ResourceKind, radius: u32, x: u32, y: u32) -> bool {
+fn is_good_resource_site(map: &Map, kind: &ResourceKind, center: Cell, radius: u32) -> bool {
+    let Cell { x, y } = center;
     if is_a_start_position(map, x, y) {
         return false;
     }
     let s = &map.s;
     let square = if s.resource_to_edge_distance > radius { s.resource_to_edge_distance } else { radius };
     let clear = if s.resource_to_water_distance > radius { s.resource_to_water_distance } else { radius };
-    if are_all_masked(&map.valid_tiles, &map.claimed_tiles, x, y, radius)
+    if are_all_masked(&map.valid_tiles, &map.claimed_tiles, center, radius)
         && map.heights.get(x, y) <= s.max_resource_elevation
         && map.heights.get(x, y) >= s.land_elevation_threshold
-        && !is_square_open(&map.valid_tiles, x, y, square)
-        && !is_any_masked_tile_clear(&map.valid_tiles, &map.tiles, x, y, clear)
+        && !is_square_open(&map.valid_tiles, center, square)
+        && !is_any_masked_tile_clear(&map.valid_tiles, &map.tiles, center, clear)
     {
-        radius.wrapping_mul(radius).wrapping_mul(4).wrapping_sub(count_steep_cells(map, x, y, radius)) >= kind.area
+        radius.wrapping_mul(radius).wrapping_mul(4).wrapping_sub(count_steep_cells(map, center, radius)) >= kind.area
     } else {
         false
     }
@@ -169,7 +142,7 @@ fn is_shore_site(map: &Map, x: u32, y: u32) -> bool {
         && y.wrapping_add(1) < size
         && v.get(x, y + 1) != 0
         && v.get(x + 1, y + 1) != 0
-        && !is_square_open(v, x, y, 1)
+        && !is_square_open(v, Cell::new(x, y), 1)
 }
 
 /// Claims a 4x4 square and a path to the land mass's nearest site, and records the point as a new site.
@@ -202,49 +175,24 @@ fn place_resource(map: &mut Map, sites: &mut [Vec<Point>], kind: &ResourceKind, 
         in_ring: 0,
         is_herd: 1,
     });
-    mark_square(&mut map.claimed_tiles, x, y, 4);
+    mark_square(&mut map.claimed_tiles, Cell::new(x, y), 4);
     claim_site(map, sites, position, land);
 }
 
 /// `PlaceResourcesNear`: a herd's animals on random valid, unclaimed, gentle tiles in the square around a point.
-#[allow(clippy::too_many_arguments)]
 fn place_resources_near(
     map: &mut Map,
     sites: &mut [Vec<Point>],
     kind: &ResourceKind,
-    x: u32,
-    y: u32,
+    center: Cell,
     radius: u32,
     land: LandId,
 ) {
-    let size = map.s.grid_size;
-    let mut left = x.wrapping_sub(radius);
-    let mut right = x.wrapping_add(radius);
-    let mut top = y.wrapping_sub(radius);
-    let mut bottom = y.wrapping_add(radius);
-    if left >= size {
-        left = 0;
-    }
-    if top >= size {
-        top = 0;
-    }
-    if right >= size {
-        right = size.wrapping_sub(1);
-    }
-    if bottom >= size {
-        bottom = size.wrapping_sub(1);
-    }
     let mut candidates = Vec::new();
-    let mut i = left;
-    while i <= right {
-        let mut j = top;
-        while j <= bottom {
-            if map.valid_tiles.get(i, j) != 0 && map.claimed_tiles.get(i, j) == 0 && !is_steep(map, i, j) {
-                candidates.push(Point::new(i as f32 + 0.5, j as f32 + 0.5));
-            }
-            j = j.wrapping_add(1);
+    for Cell { x, y } in center.around(map.s.grid_size, radius) {
+        if map.valid_tiles.get(x, y) != 0 && map.claimed_tiles.get(x, y) == 0 && !is_steep(map, x, y) {
+            candidates.push(Point::new(x as f32 + 0.5, y as f32 + 0.5));
         }
-        i = i.wrapping_add(1);
     }
     let count = if (candidates.len() as u64) < u64::from(kind.area) { candidates.len() as u32 } else { kind.area };
     for _ in 0..count {
@@ -274,10 +222,9 @@ fn place_resource_kind(map: &mut Map, sites: &mut [Vec<Point>], kind: &ResourceK
         let last = map.land(land).tile_count.wrapping_sub(1);
         let index = map.random_integers.generate_int(0, last) as usize;
         let point = map.land(land).tiles[index];
-        let x = floor_unsigned(point.x);
-        let y = floor_unsigned(point.y);
-        if is_good_resource_site(map, kind, size, x, y) {
-            place_resources_near(map, sites, kind, x, y, size, land);
+        let site = Cell::new(floor_unsigned(point.x), floor_unsigned(point.y));
+        if is_good_resource_site(map, kind, site, size) {
+            place_resources_near(map, sites, kind, site, size, land);
             break;
         }
     }
@@ -295,10 +242,9 @@ fn place_resource_around_player(map: &mut Map, sites: &mut [Vec<Point>], kind: &
         if !(x >= 0.0) || !(y >= 0.0) {
             continue;
         }
-        let cell_x = floor_unsigned(x);
-        let cell_y = floor_unsigned(y);
-        if is_good_resource_site(map, kind, size, cell_x, cell_y) {
-            place_resources_near(map, sites, kind, cell_x, cell_y, size, land);
+        let site = Cell::new(floor_unsigned(x), floor_unsigned(y));
+        if is_good_resource_site(map, kind, site, size) {
+            place_resources_near(map, sites, kind, site, size, land);
             break;
         }
     }
@@ -348,15 +294,15 @@ pub fn place_player_objects(map: &mut Map) {
             let point = map.land(land).tiles[index];
             let x = floor_unsigned(point.x);
             let y = floor_unsigned(point.y);
-            if is_square_open(&map.valid_tiles, x, y, 1)
-                || is_any_masked_tile_clear(&map.valid_tiles, &map.tiles, x, y, 1)
+            if is_square_open(&map.valid_tiles, Cell::new(x, y), 1)
+                || is_any_masked_tile_clear(&map.valid_tiles, &map.tiles, Cell::new(x, y), 1)
                 || map.claimed_tiles.get(x, y) == 1
             {
                 continue;
             }
             let kind = if map.random_integers.generate() >= 0.5 { MapObject::Iron } else { MapObject::Gold };
             map.objects.push(Object { location: point, kind, object_type: 0 });
-            mark_square(&mut map.claimed_tiles, x, y, 4);
+            mark_square(&mut map.claimed_tiles, Cell::new(x, y), 4);
             placed += 1;
         }
     }
@@ -387,7 +333,7 @@ fn place_object(map: &mut Map, sites: &mut [Vec<Point>], kind: MapObject, positi
         object.object_type = map.tree_types[tree as usize];
     }
     map.objects.push(object);
-    mark_square(&mut map.claimed_tiles, x, y, 4);
+    mark_square(&mut map.claimed_tiles, Cell::new(x, y), 4);
     if kind != MapObject::Fish {
         claim_site(map, sites, position, land);
     }

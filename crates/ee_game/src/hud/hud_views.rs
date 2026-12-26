@@ -8,13 +8,12 @@
 //! Threads: the HUD runs on the UI thread, under the world's read lock (`UpdateUI`, the forms' updates) or its write
 //! lock (an action); the token takes no lock, so it is right in both.
 
-// (the casts of the records' `long`s are no-ops on Windows and conversions on LP64)
-#![allow(clippy::unnecessary_cast)]
-
 use crate::hud::resource::Resource;
 use ee_data::known;
-use ee_sim::game_ids::EEImprovementKind;
-use ee_sim::ids::{ButtonHandle, ClassId, FamilyId, GroupId, PlayerHandle, PlayerId, TechnologyId, UnitHandle};
+use ee_sim::game_ids::{ArmorKind, EEImprovementKind};
+use ee_sim::ids::{
+    ButtonHandle, ClassId, FamilyId, GroupId, PlayerHandle, PlayerId, SavedUnitId, TechnologyId, UnitHandle,
+};
 #[cfg(test)]
 use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
 use ee_sim::unit_ids::EEUnitCategory;
@@ -24,9 +23,10 @@ use ee_sim::world::{GroupView, PlayerView, UnitView, WorldRead};
 use ee_base::math::types::Ge3DPoint;
 
 use crate::computer_menu::ComputerChoice;
-use crate::hud::attributes::EeScreensHudUnit;
+use crate::hud::attributes::{EeScreensHudUnit, ARMOR_KINDS};
 use crate::hud::icon_bar::{IconUnit, UNKNOWN_ICON};
 use crate::hud::main_group::{PanelUnit, UnitTraits};
+use crate::hud::status_box::ArmorValues;
 
 use crate::input::hot_keys::*;
 use crate::menu::diplomacy::EeScreensDiplomacyPlayer;
@@ -151,14 +151,14 @@ pub(crate) fn cursor_selection<'t>(
     let player = current(sim_world)?;
     let token = WorldRead::borrowed(sim_world);
     let selected = player.selected_group(&token)?;
-    let player = ee_sim::ids::PlayerId::from_index(player.id() as usize);
+    let player = Some(player.player_id());
     let group = Some(selected.id());
     let first = sim_world.units().id_of_handle(selected.first_unit_key());
     Some(crate::hud::hud_direct::EeScreensCursorRead { owner, player, group, first, target: None })
 }
 
 pub(crate) fn local_player_id(world: &ee_sim::World) -> Option<PlayerId> {
-    current(world)?.player_id()
+    current(world).map(|p| p.player_id())
 }
 
 pub(crate) fn hot_key_group(index: u32, sim_world: &ee_sim::World) -> Option<GroupId> {
@@ -247,7 +247,7 @@ impl PanelUnit {
     }
 
     pub(crate) fn id(self, world: &ee_sim::World) -> u32 {
-        self.view(world).map_or(0, |unit| unit.id() as u32)
+        self.view(world).map_or(0, |unit| unit.id())
     }
 
     pub(crate) fn traits(self, world: &ee_sim::World) -> UnitTraits {
@@ -270,7 +270,7 @@ impl PanelUnit {
     }
 
     pub(crate) fn class_value(self, world: &ee_sim::World) -> i32 {
-        self.view(world).and_then(|unit| unit.class()).map_or(0, |class| class.unit_class().fields.l294 as i32)
+        self.view(world).and_then(|unit| unit.class()).map_or(0, |class| class.unit_class().fields.l294)
     }
 
     pub(crate) fn on_map_and_local(self, world: &ee_sim::World) -> bool {
@@ -298,7 +298,7 @@ impl PanelUnit {
     pub(crate) fn class_command(self, index: usize, world: &ee_sim::World) -> u32 {
         self.complex_view(world)
             .and_then(|unit| unit.class())
-            .and_then(|class| class.unit_class().fields.commands.get(index).map(|&command| command as u32))
+            .and_then(|class| class.unit_class().fields.commands.get(index).copied())
             .unwrap_or(0)
     }
 
@@ -373,7 +373,7 @@ pub(crate) fn portrait_local(handle: UnitHandle, world: &ee_sim::World) -> bool 
 }
 
 pub(crate) fn portrait_production(handle: UnitHandle, world: &ee_sim::World) -> i32 {
-    UnitView::from_world_handle(world, handle).map_or(0, |u| u.complex_fields().production_time as i32)
+    UnitView::from_world_handle(world, handle).map_or(0, |u| u.complex_fields().production_time)
 }
 
 /// The technology the unit researches.
@@ -412,8 +412,14 @@ impl<'a> Targets<'a, '_> {
         u.class().map_or(0, |c| c.unit_class().fields.garrison_capacity)
     }
 
-    pub(crate) fn picked_id(&self) -> i32 {
-        self.picked().map_or(0, |u| u.id() as i32)
+    pub(crate) fn picked_id(&self) -> Option<SavedUnitId> {
+        SavedUnitId::from_record(self.picked()?.id() as i32)
+    }
+    pub(crate) fn picked_complex_id(&self) -> Option<SavedUnitId> {
+        Some(SavedUnitId::new(self.picked_complex()?.id()))
+    }
+    pub(crate) fn first_complex_id(&self) -> Option<SavedUnitId> {
+        Some(SavedUnitId::new(self.first()?.complex_unit()?.id()))
     }
     pub(crate) fn picked_family(&self) -> FamilyId {
         self.picked().and_then(|u| u.class()).map(|c| c.family()).unwrap_or_default()
@@ -421,8 +427,8 @@ impl<'a> Targets<'a, '_> {
     pub(crate) fn picked_is_wall(&self) -> bool {
         self.picked().and_then(|u| u.class()).is_some_and(|c| c.wall())
     }
-    pub(crate) fn picked_tile(&self) -> [i64; 2] {
-        self.picked().map_or([0, 0], |u| u.tile_or_far().into())
+    pub(crate) fn picked_tile(&self) -> [i32; 2] {
+        self.picked().map_or([0, 0], |u| u.rts_fields().tile_or_far())
     }
     pub(crate) fn picked_has_complex(&self) -> bool {
         self.picked_complex().is_some()
@@ -550,11 +556,8 @@ pub(crate) fn hot_key_units(
                     r.c_family = cc.map(|k| k.family()).unwrap_or_default();
                     r.c_ammo = cc.map_or(0, |k| k.unit_class().fields.ammo_type as u32);
                     r.c_type = cc.map(|k| k.unit_type()).unwrap_or_default();
-                    r.c_max_hit_points = c
-                        .unit_fields()
-                        .stats
-                        .and_then(|id| world.upgrade(id))
-                        .map_or(0, |s| s.fields.max_hit_points as i32);
+                    r.c_max_hit_points =
+                        c.unit_fields().stats.and_then(|id| world.upgrade(id)).map_or(0, |s| s.fields.max_hit_points);
                     if aircraft {
                         let at = c.container().unwrap_or(c).location();
                         r.distance = Ge3DPoint { x: at[0], y: at[1], z: 0.0 }.distance_to_squared(target);
@@ -594,7 +597,7 @@ pub(crate) fn diplomacy_player(
             }
         });
         Some(EeScreensDiplomacyPlayer {
-            player_id: PlayerId::from_index(p.id() as usize)?,
+            player_id: p.player_id(),
             game_result: saved.game_result,
             observer: p.observer(),
             human,
@@ -688,6 +691,21 @@ pub(crate) fn civilization_chosen(sim_world: &ee_sim::World) -> bool {
     current(sim_world).is_some_and(|p| p.player().saved.civilization_chosen)
 }
 
+/// The displayed class supplies the base. The upgrade and its own class
+/// supply the bonus independently of the displayed class.
+pub(crate) fn status_box_armor(id: ee_sim::ids::UnitId, kind: ArmorKind, world: &ee_sim::World) -> ArmorValues {
+    let unit = world.units().get(id).expect("live status box unit");
+    let class = unit.unit.unit_class.and_then(|id| world.class(id)).expect("live unit class");
+    let stats = unit.unit.stats.and_then(|handle| world.upgrade(handle));
+    let stats_class = stats.and_then(|s| world.class(s.class_id()?));
+    let i = kind.index();
+    ArmorValues {
+        class: class.fields.armor[i],
+        stat: stats.map_or(0., |s| s.fields.armor[i]),
+        stats_class: stats_class.map_or(0, |c| c.fields.armor[i]),
+    }
+}
+
 /// `EEStatusBoxView`: the unit `handle`'s values the status box shows (`two_bars`: the box has its third and fourth
 /// bars; `fill`: the owner's friendliness is read, only when the class carries or garrisons).
 pub(crate) fn status_box_view(
@@ -739,14 +757,7 @@ pub(crate) fn status_box_view(
                 v.upgrades_range = c.upgrades_range;
                 v.upgrades_area_effect = c.upgrades_area_effect;
                 v.upgrades_repair = c.upgrades_repair;
-                v.upgrades_armor = [
-                    c.upgrades_shock_armor,
-                    c.upgrades_pierce_armor,
-                    c.upgrades_arrow_armor,
-                    c.upgrades_gun_armor,
-                    c.upgrades_missile_armor,
-                    c.upgrades_laser_armor,
-                ];
+                v.upgrades_armor = ARMOR_KINDS.map(|kind| c.upgrades_armor(kind));
                 v.class_transport = c.transport_capacity;
                 v.class_flight_time = c.flight_time;
                 v.class_garrison = c.garrison_capacity;

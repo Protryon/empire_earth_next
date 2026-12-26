@@ -131,7 +131,7 @@ impl Resume {
             Self::AfterStranded(ids) => ids,
         };
         for id in remaining.by_ref() {
-            if let Some(unit) = super::super::pm_host::saved_unit(world, id as u32) {
+            if let Some(unit) = super::super::pm_host::saved_unit(world, SavedUnitId::new(id as u32)) {
                 return Some(Work::Stranded { unit, remaining });
             }
         }

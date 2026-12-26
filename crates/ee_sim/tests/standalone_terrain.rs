@@ -148,7 +148,7 @@ fn incomplete_or_occupied_terrain_never_replaces_a_destination() {
 fn add_seat(world: &mut World) -> PlayerId {
     let slot = PlayerId::new(2).unwrap();
     let mut seat = Box::new(ee_sim::world::Player::new());
-    seat.rts.player_id = 2;
+    seat.rts.player_id = PlayerId::new(2).unwrap();
     world.set_player(slot, seat);
     slot
 }
@@ -323,7 +323,7 @@ fn diamond() -> WorldStore {
     let mut world = World::new();
     let mut map = Box::new(ee_sim::world::Map::new(1.));
     // Non-square mesh, so transposing the tile grid changes its corners.
-    map.configure_dimensions(7, 5, 3);
+    map.configure_dimensions(ee_sim::world::map::GridHeader { width: 7, height: 5, players: 3 });
     map.rts.b195620 = true;
     map.terrain.create_flat_mesh(7, 5);
     map.reserve_tiles(144);
@@ -502,6 +502,89 @@ fn sparse_images_preserve_order_aliases_and_one_hold_per_distinct_image() {
 }
 
 #[test]
+fn a_terrain_image_can_be_the_last_holder_of_a_depleted_tree() {
+    use ee_sim::{
+        game_ids::ResourceType,
+        ids::{ClassId, SavedUnitId, TilePos},
+        unit_ids::EEUnitCategory,
+        units::{
+            ffi::UnitLookup,
+            kinds::ObjectKind,
+            obj_fields::{DoppelgangerObj, EeUnitsDopFields, ImageLink},
+            tick_driver::offline::UnitArchive,
+        },
+        world::{Unit, UnitClass},
+    };
+    const TREE: ClassId = ClassId::new(339);
+    fn install_tree_class(world: &mut World) {
+        let mut class = UnitClass::new();
+        class.fields.unit_type = TREE;
+        class.fields.category = EEUnitCategory::kUnitCategoryResource;
+        world.unit_classes_mut().insert(TREE, class);
+    }
+    let seat = PlayerId::new(2).unwrap();
+    let tree = SavedUnitId::from_parts(seat, 53);
+    let (grid, rows) = generated().update(|world| {
+        place_unit(world, 4);
+        install_tree_class(world);
+        let mut unit = Box::new(Unit::new(false));
+        unit.rts.object_kind = ObjectKind::Unit;
+        unit.rts.unit_id = tree.raw();
+        unit.rts.player = Some(seat);
+        unit.rts.tile_xy = Some([2, 1]);
+        unit.unit.unit_class = Some(TREE);
+        unit.unit.resource_type = ResourceType::WOOD;
+        let (key, handle) = world.units_mut().insert(unit, false);
+        let viewer = world.player(seat).unwrap().handle();
+        let image = world.register_doppelganger(DoppelgangerObj {
+            base: EeUnitsDopFields {
+                tile: Some(9),
+                unit: ImageLink::Live(handle),
+                player: ImageLink::Live(viewer),
+                is_complex: false,
+            },
+            ..Default::default()
+        });
+        world.map_mut().unwrap().tile_by_array_index_mut(9).unwrap().add_doppelganger(image);
+        world.units_mut().add_holder(key);
+        let (grid, units) = TerrainArchive::capture_with_units(world).unwrap();
+        // Only a load publishes a lookup-only ID. Mark the detached tree
+        // retired, so only the image can keep it alive on installation.
+        let mut rows = b"EEUX".to_vec();
+        rows.extend(units.encode().unwrap());
+        rows.extend(1u32.to_le_bytes());
+        rows.extend(tree.raw().to_le_bytes());
+        (grid, rows)
+    });
+    assert_eq!(UnitArchive::decode(&rows).err(), Some("unretained ghost"));
+    let (terrain, units) = TerrainArchive::decode_pair(&grid, &rows).unwrap();
+    let mut target = World::new();
+    add_seat(&mut target);
+    install_tree_class(&mut target);
+    assert_eq!(units.install(&mut target), Err("unretained ghost"));
+    assert!(target.units().is_empty());
+    terrain.install_with_units(&mut target, &units).unwrap();
+    let handle = UnitLookup::Live.resolve_in(&target, tree.raw()).unwrap();
+    let source = target.units().get_by_handle(handle).unwrap();
+    assert_eq!(source.rts.tile, Some(TilePos::new(2, 1)));
+    assert!(source.rts.is_queued_for_delete && !source.rts.is_valid);
+    assert_eq!(source.reference_count, 1);
+    let images = target.map().unwrap().tile_by_array_index(9).unwrap().doppelgangers();
+    assert_eq!(images.len(), 1);
+    assert_eq!(target.doppelganger(images[0]).unwrap().base.unit.live(), Some(handle));
+    let (saved, restored) = TerrainArchive::capture_with_units(&target).unwrap();
+    assert_eq!(saved, grid);
+    assert_eq!(restored.encode().unwrap(), rows);
+
+    // A valid image of a different unit cannot retain this tree.
+    let mut wrong = grid;
+    let offset = wrong.len() - 8;
+    assert_eq!(&wrong[offset..offset + 4], &tree.raw().to_le_bytes());
+    wrong[offset..offset + 4].copy_from_slice(&SavedUnitId::from_parts(seat, 1).raw().to_le_bytes());
+    assert_eq!(TerrainArchive::decode_pair(&wrong, &rows).err(), Some("unretained ghost"));
+}
+
+#[test]
 fn terrain_images_rebind_observed_graphics_by_slot_and_media_id() {
     use ee_sim::{
         geom::graphic_store::GraphicDefinition,
@@ -566,4 +649,63 @@ fn terrain_images_rebind_observed_graphics_by_slot_and_media_id() {
     let mut legacy = bytes;
     legacy[4] = 5;
     assert!(TerrainArchive::decode_with_units(&legacy, &units).is_err());
+}
+
+#[test]
+fn free_camera_placement_uses_editor_rules_but_still_requires_all_four_neighbours() {
+    use ee_sim::units::uu_ffi::can_place_at;
+    let source = diamond();
+    source.update(|w| {
+        w.set_standalone_rate(1, 1.);
+        w.map_mut().unwrap().tile_mut(6, 6).unwrap().set_terrain_type(TerrainType::LAND);
+        let camera = ee_data::known::unit::X_CAMERA_OBJECT;
+        let at = [6.5, 6.5, 0.];
+        assert!(can_place_at(w, true, None, camera, at, [6, 6]));
+        assert!(!can_place_at(w, false, None, camera, at, [6, 6]));
+        assert!(!can_place_at(w, true, None, camera, at, [-1, 6]));
+    });
+}
+
+#[test]
+fn the_recorded_ground_line_distinguishes_no_tile_from_a_tile_without_a_wall() {
+    use ee_sim::units::{
+        uu_ffi::line_blocked_in,
+        uu_line::{LineResult, WallProbe},
+    };
+    let source = diamond();
+    source.update(|w| {
+        w.set_standalone_rate(1, 1.);
+        assert_eq!(line_blocked_in(w, [-1, 6], [6, 6]), LineResult::default());
+        let adjacent = line_blocked_in(w, [7, 6], [6, 6]);
+        assert_eq!(adjacent.wall, WallProbe::Unchecked);
+        assert_eq!(adjacent.last, [7, 6]);
+        let across = line_blocked_in(w, [7, 6], [5, 6]);
+        assert_eq!(across.wall, WallProbe::Checked(None));
+        assert_eq!(across.last, [6, 6]);
+    });
+}
+
+#[test]
+fn a_restored_diamond_has_the_same_editor_sites_and_line_answers() {
+    use ee_sim::units::uu_ffi::{can_place_at, line_blocked_in};
+    let source = diamond();
+    let survey = |w: &mut World| {
+        w.set_standalone_rate(1, 1.);
+        let camera = ee_data::known::unit::X_CAMERA_OBJECT;
+        let mut results = Vec::new();
+        for y in 0..12 {
+            for x in 0..12 {
+                let site = can_place_at(w, true, None, camera, [x as f32 + 0.5, y as f32 + 0.5, 0.0], [x, y]);
+                results.push((site, line_blocked_in(w, [6, 6], [x, y])));
+            }
+        }
+        results
+    };
+    let expected = source.update(survey);
+    let bytes = source.inspect(TerrainArchive::save).unwrap();
+    let mut restored = World::new();
+    TerrainArchive::decode(&bytes).unwrap().install(&mut restored).unwrap();
+    assert!(expected.iter().any(|(allowed, _)| *allowed));
+    assert!(expected.iter().any(|(allowed, _)| !*allowed));
+    assert_eq!(survey(&mut restored), expected);
 }

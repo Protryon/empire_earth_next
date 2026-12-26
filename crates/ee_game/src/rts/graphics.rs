@@ -747,7 +747,7 @@ pub fn construct_direct(
         worker.fill = FillState::new(&ambient);
         graphics_main(Plat(queue), worker);
     };
-    ee_base::ts::MessageThread::spawn("graphics", 0, run).expect("a started graphics thread");
+    ee_base::ts::MessageThread::<()>::spawn("graphics", 0, run).expect("a started graphics thread");
     assert!(owner.graphics_thread.0.set(made).is_ok(), "the graphics thread is made once");
 }
 

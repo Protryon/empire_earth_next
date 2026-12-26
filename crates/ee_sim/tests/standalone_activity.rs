@@ -620,18 +620,21 @@ fn partially_expanded_group_paths_resume_in_manager_order_with_or_without_weathe
     }
     fn search(store: &WorldStore) -> Option<PathRequestId> {
         store.update(|sim_world| {
-            request::request_path(
+            ee_sim::astar::pm::call(
                 store,
-                1,
-                (0, 0),
-                (11, 11),
-                &EePathAsgFlags { player: 1, flags: [true; 17] },
-                MachineType::LAND,
-                500,
-                None,
-                false,
+                ee_sim::astar::pm::PathCall::RequestPath {
+                    player: ee_sim::ids::PlayerId::new(1).unwrap().into(),
+                    from: (0, 0),
+                    to: (11, 11),
+                    flags: EePathAsgFlags { player: 1, flags: [true; 17] },
+                    kind: MachineType::LAND,
+                    revs: 500,
+                    modifier: None,
+                    unlimited: false,
+                },
                 sim_world,
             )
+            .request()
         })
     }
     fn archive(store: &WorldStore, server: &Server) -> Vec<u8> {

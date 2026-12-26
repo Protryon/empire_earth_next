@@ -5,13 +5,13 @@ local A = require("classic_lua.army")
 local S = require("classic_lua.siege")
 local Militia = require("classic_lua.militia")
 local R = require("classic_lua.resource")
-local spec
+local spec, reserves
 local M = {}
 
 -- Each seat has its own Lua state. The batch manifest gives each case
 -- a separate entry point because loaded modules are cached by the host.
 function M.configure(settings)
-    spec = settings
+    spec, reserves = settings, nil
     return M
 end
 
@@ -70,12 +70,22 @@ local function deploy(m)
     end
     m.x,m.y,m.dx,m.dy = x,y,dx,dy
     print(string.format("battle.site x=%d y=%d dx=%d dy=%d token=%s", x,y,dx,dy,spec.token))
-    if m.me == 1 then
-        for _, p in ipairs(spec.units) do
-            local u, v = x+p[3]*dx-p[4]*dy, y+p[3]*dy+p[4]*dx
+    for _, p in ipairs(spec.units) do
+        local u, v = x+p[3]*dx-p[4]*dy, y+p[3]*dy+p[4]*dx
+        if (p[5] or 0) > 0 then
+            if m.me == p[1] then
+                reserves = reserves or {}
+                reserves[#reserves+1] = {kind=p[2], x=u, y=v, at=p[5]}
+            end
+        elseif m.me == 1 then
             assert(ai.test_spawn(p[2], u, v, p[1]), "failed to spawn " .. p[2])
         end
     end
+end
+
+local function announce(u, at)
+    print(string.format("battle.unit id=%d type=%s x=%d y=%d hp=%d max=%d range=%d attack=%d", u.id,u.type,
+        u.x,u.y,u.hp,u.hp_max,u.range,u.attack or 0) .. (at and (" due=" .. at) or ""))
 end
 
 local function enlist(m)
@@ -84,12 +94,17 @@ local function enlist(m)
     for _, id in ipairs(ai.units{type=spec.types}) do
         local u = assert(ai.unit(id))
         assert(u.player == m.me and u.built, "incomplete deployment")
-        print(string.format("battle.unit id=%d type=%s x=%d y=%d hp=%d max=%d range=%d attack=%d", id,u.type,
-            u.x,u.y,u.hp,u.hp_max,u.range,u.attack or 0))
+        announce(u)
         all[#all+1] = id
-        if u.category ~= "building" then army[#army+1] = id end
+        if u.type == "citizen" then
+            m.crew = m.crew or {}
+            m.crew[#m.crew+1] = id
+        elseif u.category ~= "building" then
+            army[#army+1] = id
+        end
     end
     if #army > 0 then ai.take(army) end
+    if m.crew then ai.take(m.crew) end
     m.ids, m.all = army, all
     m.sign = (m.me == spec.attacker and 1 or -1) * spec.facing
     m.along = m.sign * (spec.gap//2)
@@ -100,20 +115,93 @@ local function enlist(m)
     end
 end
 
+-- Keep the same citizens in the idle control. In a repair case,
+-- focus on one damaged tower until it falls or is restored. Orders
+-- use the defender's own resources and normal worker movement.
+local function mend(view, m)
+    local t = m.tower and ai.unit(m.tower)
+    if t and t.hp > 0 and t.hp < t.hp_max then
+        if view.time < m.check_crew then return end
+    else
+        m.tower, t = nil, nil
+        for _, id in ipairs(m.all) do
+            local u = ai.unit(id)
+            if u and u.type:find("^b_guard_tower_") and u.hp > 0 and u.hp < u.hp_max
+                    and (not t or u.hp < t.hp) then t = u end
+        end
+    end
+    if not t then return end
+    local workers = {}
+    for _, id in ipairs(m.crew) do
+        local u = ai.unit(id)
+        if u and u.hp > 0 and u.action ~= "build" then workers[#workers+1] = id end
+    end
+    m.tower, m.check_crew = t.id, view.time + 10000
+    if #workers > 0 and ai.repair(workers, t.id) == "ok" then
+        print(string.format("battle.repair tower=%d hp=%d n=%d", t.id, t.hp, #workers))
+    end
+end
+
+-- Create only the soldiers due now. The policy receives no information
+-- about the size or timing of future reinforcements.
+local function arrive(view, m)
+    if not reserves or reserves[1].at > view.time then return end
+    local seen, joined = {}, {}
+    for _, id in ipairs(m.all) do seen[id] = true end
+    for _, p in ipairs(reserves) do
+        if p.at > view.time then break end
+        if not p.sent then
+            assert(ai.test_spawn(p.kind, p.x, p.y, m.me), "failed reinforcement")
+            p.sent = true
+        end
+    end
+    for _, id in ipairs(ai.units{type=spec.types}) do
+        if not seen[id] then
+            local u = assert(ai.unit(id))
+            local found
+            for i, p in ipairs(reserves) do
+                if p.sent and u.type == p.kind and u.x == p.x and u.y == p.y then
+                    found = table.remove(reserves, i)
+                    break
+                end
+            end
+            assert(found and u.player == m.me and u.built,
+                string.format("unexpected reinforcement id=%d type=%s at=%d,%d", u.id, u.type, u.x, u.y))
+            announce(u, found.at)
+            m.all[#m.all+1] = id
+            joined[#joined+1] = id
+        end
+    end
+    if #reserves == 0 then reserves = nil end
+    if #joined == 0 then return end
+    local g = m.group and m.army.groups[m.group]
+    if g then
+        G.add(m.army, g, joined)
+    else
+        -- The previous guard group may already have been wiped out.
+        m.group, m.ids = nil, joined
+    end
+end
+
 local function group(view, m, policy)
+    local orders = policy == "groups" and require("trial_groups") or G
+    local attack = policy == "classic" or policy == "rush" or policy == "pilot" or policy == "groups"
     if not m.group then
-        local hold = policy ~= "classic" and policy ~= "rush" and policy ~= "pilot"
-        local g = G.create(m.army, {role="army", task=hold and "defend" or "attack",
+        local hold = not attack
+        local g = orders.create(m.army, {role="army", task=hold and "defend" or "attack",
             x=hold and m.hx or m.gx, y=hold and m.hy or m.gy, radius=10, target=3-m.me,
             home_x=m.hx, home_y=m.hy})
         g.mission, g.phase, g.state = hold and 1 or 2, "task", "moving"
-        G.add(m.army, g, m.ids)
+        orders.add(m.army, g, m.ids)
         m.group = g.id
     end
+    -- The stock siege helpers import lib.groups. Keep their reservations
+    -- visible to the attacking controller during the same command pass.
     G.committed = {}
+    orders.committed = G.committed
     if policy == "hunt" or policy == "trial" then
         -- Use Classic's real anti-siege orders at the outpost. This
-        -- fixture has no reinforcements, so offer no recruitment options.
+        -- fixture controls all reinforcements, so offer no recruitment options.
         R.begin_step(view)
         local guard = policy == "hunt" and Militia or require("trial_militia")
         guard.counter_siege({time=view.time, epoch=view.epoch, era=view.era, town_x=m.hx, town_y=m.hy, costs={}}, m)
@@ -121,12 +209,12 @@ local function group(view, m, policy)
         for _, id in ipairs(ai.keys(fighting)) do
             if view.time < fighting[id] then G.committed[id] = true end
         end
-    elseif policy ~= "classic" and policy ~= "rush" and policy ~= "pilot" and policy ~= "defend" then
+    elseif not attack and policy ~= "defend" then
         R.begin_step(view)
         require("wings").step(view, m, policy, G.committed)
     end
     local siege = policy == "pilot" and require("trial_siege") or S
-    G.step(view, m.army, 0, true, policy ~= "rush" and siege)
+    orders.step(view, m.army, 0, true, policy ~= "rush" and siege)
 end
 
 function M.step(view, m)
@@ -139,11 +227,13 @@ function M.step(view, m)
     if not m.ids then enlist(m) end
     A.on_events(view, m, ai.events())
     if view.time < 3000 then return {} end
+    arrive(view, m)
     local policy = spec.orders[m.me]
     if not m.active then
         print("battle.go policy=" .. policy)
         m.active = true
     end
+    if spec.repair and m.crew then mend(view, m) end
     if #m.ids > 0 then group(view, m, policy) end
     if not m.pulse or view.time >= m.pulse then
         local alive = {}

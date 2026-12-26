@@ -28,7 +28,7 @@ fn content_after(serial: u32, complex: bool) -> (World, Box<Player>, ClassId, Op
     let mut world = World::new();
     world.skip_handles(serial);
     let mut player = Box::new(Player::new());
-    player.rts.player_id = 2;
+    player.rts.player_id = PlayerId::new(2).unwrap();
     let class_id = ClassId::new(5);
     let mut class = UnitClass::new();
     class.fields.unit_type = ClassId::new(91);
@@ -220,6 +220,25 @@ fn idle_timers_and_registration_resume_on_new_complex_handles() {
     assert!(UnitArchive::decode(&damaged).is_err());
     damaged.pop();
     assert!(UnitArchive::decode(&damaged).is_err());
+}
+
+#[test]
+fn unit_color_survives_a_calamity_without_an_active_tint_flag() {
+    let (mut source, [_, old]) = roster(false, true);
+    let cx = &mut source.units_mut().get_mut(old).unwrap().complex;
+    [cx.color.red, cx.color.green, cx.color.blue] = [0.2, -0.0, 1.0];
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    let (mut target, [_, new]) = roster(true, true);
+    UnitArchive::decode(&bytes).unwrap().restore(&mut target).unwrap();
+    let restored = &target.units().get(new).unwrap().complex;
+    assert!(!restored.is_tinted);
+    assert_eq!(
+        [restored.color.red, restored.color.green, restored.color.blue].map(f32::to_bits),
+        [0.2, -0.0, 1.0].map(f32::to_bits)
+    );
+    assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+    source.units_mut().get_mut(old).unwrap().complex.color.blue = f32::INFINITY;
+    assert!(UnitArchive::capture(&source).is_err());
 }
 
 #[test]
@@ -688,19 +707,13 @@ fn unresolved_native_unit_links_still_block_a_portable_checkpoint() {
 
 #[test]
 fn portable_roster_keeps_a_retained_last_attacker_outside_the_live_population() {
-    retained_attacker(false);
-    retained_attacker(true);
-}
-
-fn retained_attacker(on_map: bool) {
-    use ee_sim::{ids::TilePos, units::ffi::UnitLookup};
+    use ee_sim::units::ffi::UnitLookup;
     let (mut source, [_, victim]) = roster(false, true);
     let attacker = SavedUnitId::from_parts(seat(), 8);
     // Form a dead, unindexed actor and mark its wire status as a
     // native ghost. Only installation can create its lookup-only ID.
     let mut unit = Box::new(Unit::new(true));
     unit.rts.unit_id = attacker.raw();
-    unit.rts.tile_xy = on_map.then_some([2, 1]);
     unit.rts.player = Some(seat());
     unit.rts.object_kind = ObjectKind::ComplexUnit;
     unit.unit.unit_class = Some(ClassId::new(5));
@@ -721,19 +734,12 @@ fn retained_attacker(on_map: bool) {
     owner.objects.upgrades.resize(92, None);
     owner.objects.upgrades[91] = Some(upgrade.unwrap());
     replay.set_player(seat(), owner);
-    if on_map {
-        terrain(&mut replay);
-    }
     archive.install(&mut replay).unwrap();
     archive.restore(&mut replay).unwrap();
     let victim = SavedUnitId::from_parts(seat(), 2);
     let key = replay.units().get_by_saved(victim).unwrap().complex.last_attacker.unwrap();
     let ghost = replay.units().get(key).unwrap();
     assert_eq!(ghost.rts.unit_id, attacker.raw());
-    assert_eq!(ghost.rts.tile, on_map.then_some(TilePos::new(2, 1)));
-    if on_map {
-        assert!(replay.map().unwrap().tile(2, 1).unwrap().is_units_empty());
-    }
     assert_eq!(ghost.reference_count, 1);
     assert!(!ghost.rts.is_valid && ghost.tile_node == Some(Default::default()));
     assert_eq!(UnitLookup::Live.resolve_in(&replay, attacker.raw()), ghost.key());
@@ -742,11 +748,37 @@ fn retained_attacker(on_map: bool) {
     assert_eq!(replay.player(seat()).unwrap().rts.unit_count, 2);
     UnitArchive::capture_roster(&replay).unwrap();
     assert_eq!(UnitArchive::capture(&replay).unwrap().encode().unwrap(), bytes);
-    if on_map {
-        replay.units_mut().get_mut(key).unwrap().rts.tile = None;
-        assert!(UnitArchive::capture(&replay).is_err());
-        replay.units_mut().get_mut(key).unwrap().rts.tile = Some(TilePos::new(2, 1));
-    }
+
+    // A native save may retain a detached node and the last tile together.
+    // It must resolve to real terrain without joining any spatial chain.
+    let tile = ee_sim::ids::TilePos::new(2, 1);
+    let ghost = replay.units_mut().get_mut(key).unwrap();
+    ghost.rts.tile_xy = Some([2, 1]);
+    ghost.rts.tile = Some(tile);
+    assert_eq!(UnitArchive::capture(&replay).err(), Some("missing retired unit tile"));
+    terrain(&mut replay);
+    let mut retained = UnitArchive::capture(&replay).unwrap().encode().unwrap();
+    assert_eq!(&retained[..4], b"EUGT");
+    let archive = UnitArchive::decode(&retained).unwrap();
+    let (mut target, mut player, _, upgrade) = content(true);
+    player.objects.upgrades.resize(92, None);
+    player.objects.upgrades[91] = Some(upgrade.unwrap());
+    target.set_player(seat(), player);
+    assert!(archive.install(&mut target).is_err());
+    assert!(target.units().get_by_saved(victim).is_none());
+    terrain(&mut target);
+    archive.install(&mut target).unwrap();
+    archive.restore(&mut target).unwrap();
+    let dead = target.units().get_by_saved(victim).unwrap().complex.last_attacker.unwrap();
+    assert_eq!(target.units().get(dead).unwrap().rts.tile, Some(tile));
+    assert!(target.units().first_placed().is_none());
+    assert_eq!(target.units().holders(dead), Some(1));
+    assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), retained);
+    let end = retained.len() - 4;
+    retained[end..].copy_from_slice(&victim.raw().to_le_bytes());
+    assert_eq!(UnitArchive::decode(&retained).err(), Some("invalid ghost tile ID"));
+    retained[end..].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert_eq!(UnitArchive::decode(&retained).err(), Some("unknown ghost tile ID"));
     replay.units_mut().add_holder(key);
     assert!(UnitArchive::capture(&replay).is_err());
 }
@@ -1329,5 +1361,106 @@ fn retired_projectile_and_tree_keep_only_activity_and_resource_references() {
     store.inspect(|world| {
         assert_eq!(UnitLookup::Live.resolve_in(world, shot.raw()), None);
         assert!(UnitLookup::Live.resolve_in(world, tree.raw()).is_some());
+    });
+}
+
+#[test]
+fn a_victim_can_retain_its_dead_attacker_after_removal() {
+    check_dead_attacker(false);
+    check_dead_attacker(true);
+}
+
+fn check_dead_attacker(dying: bool) {
+    use ee_sim::{
+        unit_ids::EEUnitActionID::kActionDead,
+        units::{ffi::UnitLookup, pm, script},
+    };
+
+    const SOLDIER: ClassId = ClassId::new(24);
+    fn soldier_class(world: &mut World) {
+        let mut class = UnitClass::new();
+        class.fields.category = EEUnitCategory::kUnitCategoryLand;
+        class.fields.unit_type = SOLDIER;
+        class.fields.domains = Domains::LAND;
+        class.fields.is_complex = 1;
+        let mut commands = Box::<script::Script>::default();
+        commands.actions.insert(kActionDead, Box::new(script::Action::new(kActionDead)));
+        class.links.ai_script = Some(commands.install(world, b"dead soldier"));
+        class.links.physics_model = Some(pm::Kind::Land);
+        world.unit_classes_mut().insert(SOLDIER, class);
+    }
+
+    let (mut source, [_, victim]) = roster(false, true);
+    soldier_class(&mut source);
+    let saved = SavedUnitId::from_parts(seat(), 8);
+    let mut unit = Box::new(Unit::new(true));
+    unit.rts.unit_id = saved.raw();
+    unit.rts.player = Some(seat());
+    unit.rts.object_kind = ObjectKind::ComplexUnit;
+    unit.rts.tile_xy = Some([2, 1]);
+    unit.unit.unit_class = Some(SOLDIER);
+    unit.complex.command = script::class_action(&source, source.class(SOLDIER).unwrap(), kActionDead);
+    unit.complex.is_detached_from_ai = true;
+    unit.complex.is_deletable = true;
+    let (soldier, _) = source.units_mut().insert(unit, false);
+    source.units_mut().get_mut(soldier).unwrap().unit.complex_unit = Some(soldier);
+
+    // A fresh arena cannot register a lookup-only ID. Mark the saved
+    // row retired as the native loader would after removing the unit.
+    let retired = |world: &World| {
+        let mut bytes = Vec::new();
+        if dying {
+            bytes.extend(b"EUDY");
+        }
+        bytes.extend(b"EEUX");
+        bytes.extend(UnitArchive::capture(world).unwrap().encode().unwrap());
+        if dying {
+            bytes.extend(1u32.to_le_bytes());
+            bytes.extend(saved.raw().to_le_bytes());
+        }
+        bytes.extend(1u32.to_le_bytes());
+        bytes.extend(saved.raw().to_le_bytes());
+        bytes
+    };
+    assert_eq!(UnitArchive::decode(&retired(&source)).err(), Some("unretained retired attacker"));
+    source.units_mut().get_mut(victim).unwrap().complex.last_attacker = Some(soldier);
+    source.units_mut().add_holder(soldier);
+    source.units_mut().get_mut(soldier).unwrap().complex.is_commandable = true;
+    assert_eq!(
+        UnitArchive::decode(&retired(&source)).err(),
+        Some(if dying { "invalid dying unit" } else { "invalid retired unit class" })
+    );
+    source.units_mut().get_mut(soldier).unwrap().complex.is_commandable = false;
+    let bytes = retired(&source);
+    let archive = UnitArchive::decode(&bytes).unwrap();
+
+    let (mut target, mut owner, _, upgrade) = content(true);
+    soldier_class(&mut target);
+    owner.objects.upgrades.resize(92, None);
+    owner.objects.upgrades[91] = Some(upgrade.unwrap());
+    target.set_player(seat(), owner);
+    terrain(&mut target);
+    archive.install(&mut target).unwrap();
+    archive.restore(&mut target).unwrap();
+    let victim = SavedUnitId::from_parts(seat(), 2);
+    let dead = target.units().get_by_saved(victim).unwrap().complex.last_attacker.unwrap();
+    let unit = target.units().get(dead).unwrap();
+    use ee_sim::world::UnitLife;
+    assert_eq!(target.units().life(dead), Some(if dying { UnitLife::Dying } else { UnitLife::Live }));
+    assert_eq!(unit.rts.unit_id, saved.raw());
+    assert!(unit.rts.is_queued_for_delete && !unit.rts.is_valid);
+    assert_eq!(script::registered_command(&target, unit.complex.command), Some(kActionDead));
+    assert_eq!(unit.reference_count, 1);
+    assert!(target.units().id_by_saved(saved).is_none());
+    assert!(target.map().unwrap().tile(2, 1).unwrap().is_units_empty());
+    assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+    let handle = UnitLookup::Live.resolve_in(&target, saved.raw()).unwrap();
+    let victim = target.units().id_by_saved(victim).unwrap();
+    target.units_mut().get_mut(victim).unwrap().complex.last_attacker = None;
+    let store = ee_sim::world::game_hooks::WorldStore::new(target);
+    store.update(|world| {
+        ee_sim::units::cu_fwd_view::release_unit_ref_in(&store, Some(handle), world);
+        assert!(UnitLookup::Live.resolve_in(world, saved.raw()).is_none());
+        assert!(world.units().get(dead).is_none());
     });
 }

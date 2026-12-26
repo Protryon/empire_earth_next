@@ -2,9 +2,6 @@
 //! [`ProtocolLobby`], and their dialogs and staging room too. WON's Internet stack is not reached from here; the LAN
 //! and Direct Connect pages stay the lobby's.
 
-use std::cell::RefCell;
-use std::mem::ManuallyDrop;
-
 use ee_lobby_api::GameMode;
 
 use crate::lobby::game_files::{self, FileSeats};
@@ -12,32 +9,34 @@ use crate::lobby::strings;
 
 use super::backend::{LobbyBackend, NoService};
 use super::protocol::{DialogCommand, ProtocolLobby, StagingCommand};
+use super::services::LOBBY;
 
 type Session = ProtocolLobby<Box<dyn LobbyBackend + Send>>;
 
 /// The lobby service behind the Internet page, and its launches of this run.
-struct Service {
+pub(super) struct Service {
     lobby: Session,
     launched: u32,
 }
 
 impl Service {
-    fn new(backend: Box<dyn LobbyBackend + Send>) -> ManuallyDrop<Self> {
+    fn new(backend: Box<dyn LobbyBackend + Send>) -> Self {
         let lookup = |r: &str, n: &str| strings::strings().get(r, n).map(str::to_owned);
-        ManuallyDrop::new(Self { lobby: ProtocolLobby::new(backend, lookup), launched: 0 })
+        Self { lobby: ProtocolLobby::new(backend, lookup), launched: 0 }
     }
-}
-
-// The UI thread's. Never dropped: the service lives as long as the program, so that nothing of it is torn down while
-// the thread ends.
-thread_local! {
-    static SERVICE: RefCell<Option<ManuallyDrop<Service>>> = const { RefCell::new(None) };
 }
 
 /// Makes the lobby service (`config.yaml`'s `lobby` block; an empty `server`: LAN only, the screens show no
 /// server) on the game's network runtime and puts it behind the screens. Once, after the network start-up summed
 /// the identity. Never blocks: the server info and a remembered sign-in load on the runtime.
 pub fn start_service(handle: &ee_net::runtime::NetHandle, build: &crate::gamecpp::entry::BuildIdentity) {
+    LOBBY.with(|lobby| lobby.pages.start(|| make_services(handle, build)));
+}
+
+fn make_services(
+    handle: &ee_net::runtime::NetHandle,
+    build: &crate::gamecpp::entry::BuildIdentity,
+) -> (Service, super::lan_protocol_live::Live) {
     // The game version ("v1.00.1234": the version and the lobby checksum's low bits) as dotted numbers, which the
     // server compares with its minimum client version
     let text = String::from_utf8_lossy(&build.version).into_owned();
@@ -49,9 +48,9 @@ pub fn start_service(handle: &ee_net::runtime::NetHandle, build: &crate::gamecpp
     let service = ee_net::lobby::LobbyService::from_config(&version, handle, remember);
     let identity = crate::gamecpp::entry::lobby_identity(build);
     let backend = Box::new(super::service_backend::ServiceBackend::new(service, Some(identity)));
-    SERVICE.set(Some(Service::new(backend)));
-    // the LAN page's service (`lan.protocol: lobby`)
-    super::lan_protocol_live::start(handle, &version, build);
+    let internet = Service::new(backend);
+    let lan = super::lan_protocol_live::make_lan(handle, &version, build);
+    (internet, lan)
 }
 
 /// The lobby shows its Internet page (the login or the rooms): the service's screens stand in for it.
@@ -62,7 +61,7 @@ pub(in super::super) fn active() -> bool {
 /// Runs `f` on the service (made on first use, without a server when none was started). `f` must not come back here.
 fn with_service<T>(f: impl FnOnce(&mut Service) -> T) -> T {
     crate::ui_runtime::ui_objects::check_ui_thread("the Internet lobby");
-    SERVICE.with_borrow_mut(|service| f(service.get_or_insert_with(|| Service::new(Box::new(NoService::default())))))
+    LOBBY.with(|lobby| lobby.pages.internet(|| Service::new(Box::new(NoService::default())), f))
 }
 
 /// Runs `f` on the Internet lobby. `f` must not come back here.

@@ -8,7 +8,6 @@
 
 // the C++'s own casts, kept as written
 #![allow(
-    clippy::unnecessary_cast,
     clippy::bool_comparison,
     clippy::nonminimal_bool,
     clippy::collapsible_else_if,
@@ -276,9 +275,7 @@ fn migration_slot_info(owner: &crate::sim_world::WorldCell, m: &NetMessage, sim_
         super::world::world_remove_player(owner, false, seat, sim_world);
         super::world::finish_result(owner, loss, sim_world);
     }
-    if u32::from(seat.raw()) == super::records::player_rts(current(sim_world), sim_world).player_id
-        && super::net::global().is_client()
-    {
+    if seat == super::records::player_id(current(sim_world), sim_world) && super::net::global().is_client() {
         wstr::add_chat_text(&wstr::text(IDS_NEW_HOST_ESTABLISHED));
     }
 }
@@ -532,7 +529,7 @@ pub fn msg_world_act(m: &NetMessage, command: WorldCommand, sim_world: &mut ee_s
             md::ui_set_lag_status(status as u16, detail as u8);
         }
         WorldCommand::LoadPercent { player, percent } => {
-            md::ui_set_load_percent(player as i32, percent as u32);
+            md::ui_set_load_percent(player as u32, percent as u32);
         }
         WorldCommand::OptionsChanged => md::ui_lobby_update_options(),
         WorldCommand::PlayerInfo { seat, field, raw, ping } => {
@@ -586,18 +583,31 @@ pub fn msg_world_act(m: &NetMessage, command: WorldCommand, sim_world: &mut ee_s
         WorldCommand::AllLoaded => {
             // every human has loaded: the slots sent, the main screen shown everywhere
             // EEServer::SendPlayerSlotInfo: the session's member on the host's server
-            super::session_objs::send_slot_info(super::session_objs::current().expect("the host's session"), sim_world);
+            let server = super::session_objs::current().expect("the host's session");
+            super::session_objs::send_slot_info(server, sim_world);
+            let Some(voices) = super::session_objs::with_replies(server, |replies| std::mem::take(&mut replies.voices))
+            else {
+                return;
+            };
+            // The main-screen reply starts play. Queue the entire table before
+            // that request, even if several communications ticks are needed.
+            let net = super::net::global();
+            for order in super::mrecord::voice_orders(&voices) {
+                if net.local_input(order, None).is_err() {
+                    return;
+                }
+            }
             with_host_tail(|t| t.load_state = 2);
             let message = super::mrecord::new_record(
                 ee_sim::message_ids::GameMessageKind::LoadMainScreen,
                 &[super::mrecord::EeGamecppMrValue::integer(0)],
             );
-            super::net::global().local_input(message, None).ok();
+            net.local_input(message, None).ok();
         }
         WorldCommand::ChatLog { sender } => {
             let text = super::mrecord::string(m);
-            let player = PlayerId::from_index(super::records::player_rts(sender, sim_world).player_id as usize);
-            crate::game_log::log_chat(sim_world, player.unwrap_or(PlayerId::GAIA), text);
+            let player = super::records::player_id(sender, sim_world);
+            crate::game_log::log_chat(sim_world, player, text);
         }
         WorldCommand::ShowChat { sender, local, text, observers } => {
             // the sender's chat target's text (an observer's: the observers'), the line
@@ -770,7 +780,7 @@ mod tests {
             ([0x4001, 5], false),
             ([5, -0x4001], false),
         ] {
-            let sent = crate::hud::hud_sends::flare(tile.map(i64::from));
+            let sent = crate::hud::hud_sends::flare(tile);
             let m = crate::gamecpp::mrecord::action_record(sent.kind, &sent.values);
             assert_eq!(flare_tile(&m), shown.then_some(tile.into()), "{tile:?}");
         }

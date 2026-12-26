@@ -209,7 +209,7 @@ pub(crate) fn dispatch_hud_action(action: hud::Action, sim_world: &mut ee_sim::W
         }
         hud::Action::OptionsEvent(event) => {
             let mut host = crate::menu::menus_ffi::Form::model();
-            crate::menu::main_game_options_ffi::dispatch(&mut host, event, sim_world);
+            crate::menu::main_game_options::dispatch(&mut host, event, sim_world);
         }
         hud::Action::Command { control, right_button, shift } => {
             super::super::hud_model::dispatch_command(control, right_button, shift, sim_world);
@@ -262,7 +262,7 @@ pub(crate) fn dispatch_hud_action(action: hud::Action, sim_world: &mut ee_sim::W
             match target {
                 HudTarget::Queued(action) => crate::commands::runtime::post_minimap(action),
                 HudTarget::Flare { x, y } => {
-                    crate::ui_host::ui14a_direct::mm_send_flare(x, y);
+                    crate::ui_host::hud_controls::mm_send_flare(x, y);
                     manager.owner.mouse.set_pointer(crate::rts::mouse::PointerShape::Normal);
                     crate::hud::main_form_ffi::set_ui_state_of(
                         crate::ui_runtime::ui_objects::main_game_form(),
@@ -306,7 +306,7 @@ pub(super) fn run_in_game_action(action: InGameAction, sim_world: &mut ee_sim::W
     match action {
         InGameAction::PauseMenuEvent(event) => {
             let mut host = crate::menu::menus_ffi::Form::model();
-            crate::menu::main_game_options_ffi::dispatch(&mut host, event, sim_world);
+            crate::menu::main_game_options::dispatch(&mut host, event, sim_world);
         }
         InGameAction::ChatLog(event) => {
             let mut host = crate::menu::menus_ffi::Form::model();

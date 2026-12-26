@@ -1,0 +1,23 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1796,6 +1796,20 @@
+             if not g.waited_for_gun then
+                 print(string.format("classic_lua army.wait_gun id=%d ready=%d guns=%d need=%s reason=%s",
+                     g.id, ready, guns, name, reason))
++                if reason == "paid" then
++                    local tech = U.class_tech(view, name)
++                    for _, shop in ipairs(U.producers(view, name, true)) do
++                        local pos = shop.producing == tech.id and 1
++                        for i, item in ipairs(shop.queued or {}) do
++                            if not pos and item == tech.id then pos = i+1 end
++                        end
++                        if pos then
++                            print(string.format("classic_lua army.wait_shop id=%d shop=%d pos=%d at=%d,%d post=%d,%d recent=%d",
++                                g.id, shop.id, pos, shop.x, shop.y, view.town_x, view.town_y,
++                                R.danger_at(memory, shop.x, shop.y) and 1 or 0))
++                        end
++                    end
++                end
+                 g.waited_for_gun = true
+             end
+             return true

@@ -19,7 +19,7 @@ pub(super) fn choke_tile_info(
         info.continent_serial = c.base.area.serial;
     }
     if matches!(info.category, Some(ContinentCategory::Land) | Some(ContinentCategory::Cliff)) {
-        info.resource = crate::astar::world_view::tile_resource_kind_in(world, Some(tl)) != 0;
+        info.resource = crate::astar::world_view::tile_resource_kind_in(world, Some(tl)).is_some();
     }
     info
 }
@@ -83,9 +83,9 @@ impl ChokeGeometry {
         let number = fill.state_ref().next_id;
         let tiles = fill.collect(number as u32);
         let mut object = Box::<objects::EeAStarChokeObj>::default();
-        object.rec.index = number as i32;
+        object.rec.index = number;
         let bounds = create_area(&mut object.base, AreaType::ChokePoint, &tiles, p);
-        let serials: Vec<u32> = fill.f.unique_serials().iter().map(|&v| v as u32).collect();
+        let serials: Vec<u32> = fill.f.unique_serials().to_vec();
         object.rec.add_area_serials(&serials, false);
         Self { object, first: tiles.first().copied(), bounds }
     }

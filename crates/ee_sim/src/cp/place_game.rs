@@ -2,9 +2,6 @@
 //! simulation's typed records and return owned values to the search.
 
 #![cfg(not(test))]
-// `c_long` is 32 bits on Windows and 64 elsewhere
-#![allow(clippy::unnecessary_cast)]
-#![allow(clippy::too_many_arguments)]
 
 use super::events::{self as ev, PlayerHost};
 use super::fields::EeCpFields;
@@ -17,9 +14,11 @@ use super::placement::{self as pl, EeCpPlaceResult, EeCpPlacement};
 use super::{player_game::Cp, Selection};
 use crate::astar::cm_query::PathRegion;
 use crate::astar::kinds::ContinentCategory;
-use crate::ids::{AreaHandle, CenterHandle, ClassId, PlayerHandle, UnitHandle};
+use crate::ids::{AreaHandle, CenterHandle, ClassId, PlayerHandle, PlayerId, UnitHandle};
 use crate::rmap::kinds::MapCharacteristics;
+use crate::save_versions::SaveVersion;
 use crate::units::player::PlayerMutation;
+use crate::units::uu_tiles::TileFootprint;
 use ee_data::known;
 use ee_data::unit_roles::Role;
 impl Selection for AreaSite {
@@ -48,7 +47,7 @@ pub struct EeCpPlaceCtx {
     /// the `EEComputerPlayer*` (its `EEPlayer*`: the first base)
     pub player: PlayerHandle,
     /// `player_id`
-    pub player_id: u32,
+    pub player_id: PlayerId,
     /// `EESimCaptureRecord::Active()`: the tile lists go through the noted entry points (their TEST ONLY notes)
     pub capture: bool,
 }
@@ -84,11 +83,10 @@ impl crate::units::player::PlayerMutation for RecountMorale {
     type Output = super::resource_center::Housing;
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
         let anchor = self.anchor.map(|unit| {
-            let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, unit);
+            let tile = crate::astar::cm_queries::unit_facts_in(world, unit).tile;
             let cm = search_terrain(world).expect("live continent manager");
-            let continent = cm.region_id_in(world, TilePoint { x, y }, PathRegion::LandMass);
-            let (tx, ty) = crate::world::UnitView::from_world_handle(world, unit).map_or((0, 0), |u| u.tile_or_far());
-            (continent, [tx as i32, ty as i32])
+            let continent = cm.region_id_in(world, tile, PathRegion::LandMass);
+            (continent, [tile.x, tile.y])
         });
         let unit = crate::world::UnitView::from_world_handle(world, self.main);
         let main = unit.map(|u| pw::unit_info_in(world, u)).unwrap_or_default();
@@ -107,8 +105,7 @@ impl crate::units::player::PlayerMutation for RecountMorale {
             morale,
             |rect, filter| {
                 let mut units = Vec::new();
-                let bounds = (rect.left, rect.top, rect.right, rect.bottom);
-                pw::houses_in_rect(world, bounds, self.player, filter == RectFilter::LiveHouse, &mut units);
+                pw::houses_in_rect(world, rect, self.player, filter == RectFilter::LiveHouse, &mut units);
                 units
             },
             |handle| {
@@ -185,7 +182,7 @@ impl Game<'_> {
 }
 
 impl PlaceHost for Game<'_> {
-    fn player_id(&mut self) -> u32 {
+    fn player_id(&mut self) -> PlayerId {
         self.ctx.player_id
     }
     fn player_handle(&mut self) -> PlayerHandle {
@@ -216,16 +213,17 @@ impl PlaceHost for Game<'_> {
         Owner::Player(self.ctx.player).read_in(self.world, players::wonders).unwrap_or_default()
     }
     fn claim_range_on(&mut self) -> bool {
-        self.ctx.session.switches_for(self.ctx.data.clone()).claim_range_on(self.ctx.player_id as u64)
+        self.ctx.session.switches_for(self.ctx.data.clone()).claim_range_on(self.ctx.player_id)
     }
     fn claim_range(&mut self) -> i32 {
-        crate::ai::personality::CLAIM_RANGE as i32
+        crate::ai::personality::CLAIM_RANGE
     }
     fn owned_placements(&mut self) -> Vec<super::place_host::OwnedPlacement> {
         Owner::Player(self.ctx.player).read_in(self.world, pw::owned_placements_in).unwrap_or_default()
     }
-    fn units_of_type(&mut self, unit_type: ClassId, player_id: u32, units: &mut Vec<UnitHandle>) {
-        crate::units::uu_ffi::PlayerUnits::collect(self.world, unit_type, player_id as i32, units).record(self.world);
+    fn units_of_type(&mut self, unit_type: ClassId, player: PlayerId, units: &mut Vec<UnitHandle>) {
+        crate::units::uu_ffi::PlayerUnits::collect(self.world, unit_type, player.raw().into(), units)
+            .record(self.world);
     }
     fn dock_inputs(&mut self, class: ClassId) -> Option<super::place_host::DockInputs> {
         use super::place_host::{existing_docks, DockInputs};
@@ -496,11 +494,15 @@ impl PlaceHost for Game<'_> {
     fn sort_order(&mut self, keys: &[i64]) -> Vec<usize> {
         super::place_world::sort_order(keys).into_iter().map(|i| i as usize).collect()
     }
-    fn has_area_effect(&mut self, kind: i32, site: AreaSite, player: u32) -> bool {
+    fn has_area_effect(&mut self, kind: i32, site: AreaSite, player: PlayerId) -> bool {
         let Some(kind) = crate::tech_consts::EEAreaEffectKind::from_id(kind as u32) else { return false };
         site.read_in(self.world, |world, (tile, size)| {
-            let areas =
-                world.area_effects.search_in(world, crate::tech::area_records::Search::Effect(kind), player, None);
+            let areas = world.area_effects.search_in(
+                world,
+                crate::tech::area_records::Search::Effect(kind),
+                player.raw().into(),
+                None,
+            );
             super::place_host::effect_in_square(tile, size, |x, y| {
                 areas.find_in(world, ee_base::math::types::Ge2DPoint { x: x as f32, y: y as f32 }).is_some()
             })
@@ -518,24 +520,24 @@ impl PlaceHost for Game<'_> {
     // the tile lists: the pure math, or the noted entry points (the same Rust) while the capture records
     fn square_ring_tiles(&mut self, t: Tile, radius: i32) -> Vec<Tile> {
         if self.capture() {
-            return crate::units::uu_ffi::square_ring_tiles(self.world, t[0], t[1], radius);
+            return crate::units::uu_ffi::square_ring_tiles(self.world, t, radius);
         }
-        crate::units::uu_tiles::square_ring_tiles(t[0], t[1], radius)
+        crate::units::uu_tiles::square_ring_tiles(t, radius)
     }
     fn square_block_ring(&mut self, t: Tile, size: i32, tiles: &mut Vec<Tile>) {
         super::resource_center::block_ring(self.capture().then_some(&*self.world), t, size, tiles);
     }
     fn square_ring(&mut self, t: Tile, w: i32, h: i32) -> Vec<Tile> {
         if self.capture() {
-            return crate::units::uu_ffi::square_ring(self.world, t[0], t[1], w, h, false);
+            return crate::units::uu_ffi::square_ring(self.world, TileFootprint::rectangle(t, [w, h]));
         }
-        crate::units::uu_tiles::square_ring(t[0], t[1], w, h)
+        crate::units::uu_tiles::square_ring(TileFootprint::rectangle(t, [w, h]))
     }
     fn side_tiles(&mut self, t: Tile, size: i32) -> Vec<Tile> {
         if self.capture() {
-            return crate::units::uu_ffi::square_ring(self.world, t[0], t[1], size, size, true);
+            return crate::units::uu_ffi::square_ring(self.world, TileFootprint::square(t, size));
         }
-        crate::units::uu_tiles::square_ring(t[0], t[1], size, size)
+        crate::units::uu_tiles::square_ring(TileFootprint::square(t, size))
     }
     fn corner_tiles(&mut self, t: Tile, size: i32) -> Vec<Tile> {
         let corners = super::place_host::corner_tiles_all(t[0], t[1], size);
@@ -600,7 +602,7 @@ impl PlayerHost for Game<'_> {
         let mut key = |c: CenterHandle| {
             let mut t = [0i32; 2];
             lists::get_center(self, c, &mut t);
-            let (dx, dy) = ((from[0] as i32).wrapping_sub(t[0] as i32), (from[1] as i32).wrapping_sub(t[1] as i32));
+            let (dx, dy) = (from[0].wrapping_sub(t[0]), from[1].wrapping_sub(t[1]));
             dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
         };
         crate::units::msvc_sort::sort_by(&mut order, |&a, &b| key(a) < key(b));
@@ -655,9 +657,9 @@ pub(super) fn restored_sites(world: &crate::World, ctx: &EeCpPlaceCtx, town: Opt
             shore,
             |[x, y]| {
                 if ctx.capture {
-                    crate::units::uu_ffi::square_ring_tiles(world, x, y, 1)
+                    crate::units::uu_ffi::square_ring_tiles(world, [x, y], 1)
                 } else {
-                    crate::units::uu_tiles::square_ring_tiles(x, y, 1)
+                    crate::units::uu_tiles::square_ring_tiles([x, y], 1)
                 }
             },
             |tile| grid.terrain(tile),
@@ -837,7 +839,7 @@ impl CenterReleases {
 pub(super) fn center_load_in(
     cp: &Cp<'_>,
     f: &mut SaveFile<'_>,
-    version: (u32, u32),
+    version: SaveVersion,
     sim_world: &mut crate::World,
 ) -> i32 {
     let mut scope = pc::scope_begin_in(
@@ -848,7 +850,7 @@ pub(super) fn center_load_in(
         None,
         sim_world,
     );
-    let (r, center) = lists::load(version.0, version.1, f, |word| {
+    let (r, center) = lists::load(version, f, |word| {
         if let Some(scope) = &mut scope {
             scope.word(word);
         }
@@ -866,7 +868,7 @@ pub(super) fn center_save_at_in(
     cp: &Cp<'_>,
     i: usize,
     f: &mut SaveFile<'_>,
-    version: (u32, u32),
+    version: SaveVersion,
     sim_world: &mut crate::World,
 ) -> i32 {
     let (scope, record) = cp.owner.update_in(sim_world, |world| {
@@ -874,8 +876,8 @@ pub(super) fn center_save_at_in(
         let c = h.with_fields(|r| r.lists().handle_at(i));
         let mut scope = pc::placement_in(h.world, &cp.session().recording, cp.me(), PlacementCall::CenterSave);
         if let Some(scope) = &mut scope {
-            scope.word(version.0);
-            scope.word(version.1);
+            scope.word(version.major);
+            scope.word(version.minor);
             h.with_center(c, |center| scope.center_state(center));
         }
         (scope, super::resource_center::save_record(&mut h, c))
@@ -947,9 +949,9 @@ pub(super) fn group_resources(
         // and its PathAreaAt captures. Only different regions need connectivity.
         let id = grid.path_region(&[town]);
         let tiles = if capture {
-            crate::units::uu_ffi::square_ring_tiles(world, x, y, 1)
+            crate::units::uu_ffi::square_ring_tiles(world, [x, y], 1)
         } else {
-            crate::units::uu_tiles::square_ring_tiles(x, y, 1)
+            crate::units::uu_tiles::square_ring_tiles([x, y], 1)
         };
         id == grid.path_region(&tiles)
             || pw::citizen_connected(

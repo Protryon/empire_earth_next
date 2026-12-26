@@ -3,7 +3,6 @@
 //! ([`Switch`]); the sounds' records are published with the database.
 //!
 //! The tour exercises them, no EE-SIM gate does.
-#![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use ee_data::known;
 use ee_sim::game_ids::ResourceType;
@@ -225,7 +224,7 @@ pub(super) fn count_unit(c: &mut EeAppAmbientCounts, u: impl UnitHandleKey, sim_
     }
     let local = crate::gamecpp::map::local(sim_world);
     let owner = crate::gamecpp::records::owner_of(u, sim_world);
-    let id = super::records::player_id(owner, sim_world) as usize;
+    let id = super::records::player_id(owner, sim_world).index();
     let enemies = super::records::player_saved(local, sim_world).enemies;
     if owner == local || enemies[id] == 0 {
         return;
@@ -239,7 +238,7 @@ pub(super) fn count_unit(c: &mut EeAppAmbientCounts, u: impl UnitHandleKey, sim_
         super::records::UnitKey::of(u),
         |world, unit| {
             let [x, y] = unit.rts.tile_or_far();
-            let point = ee_sim::astar::hull::EeHullPoint::new(x, y);
+            let point = ee_sim::astar::continent_grid::TilePoint::new(x, y);
             Some(ee_sim::units::player_lists::town_contains_in(world, local?, point))
         },
         sim_world,
@@ -258,11 +257,11 @@ pub(super) fn count_tree(c: &mut EeAppAmbientCounts, u: impl UnitHandleKey, sim_
             let class = world.class(unit.unit.unit_class?)?;
             if class.fields.resource_type == ResourceType::WOOD {
                 c.num_trees += 1;
-                if c.forest_type == 0 {
+                if c.forest_type.is_none() {
                     let [x, y] = unit.rts.tile_or_far();
                     let point = ee_sim::astar::continent_grid::TilePoint { x, y };
                     if let Some(forest) = ee_sim::astar::cm_queries::forest_at_in(world, point) {
-                        c.forest_type = ee_sim::astar::cm_io::forest_resource_kind_in(world, forest);
+                        c.forest_type = ee_sim::astar::cm_io::forest_sound_in(world, forest);
                     }
                 }
             }

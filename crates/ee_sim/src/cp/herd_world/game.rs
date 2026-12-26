@@ -1,7 +1,6 @@
 use super::super::{herd::*, EditUnit, UnitKey};
 use super::*;
 use crate::astar::continent_grid::TilePoint;
-use crate::astar::hull::EeHullPoint;
 use crate::astar::objects;
 use ee_base::math::types::Ge3DPoint;
 use ee_data::known;
@@ -36,7 +35,7 @@ fn within_range(w: &crate::World, herd: HerdHandle, [x, y]: [i32; 2], continent:
     if id != continent && continent != 0 {
         return false;
     }
-    let point = EeHullPoint::new(x, y);
+    let point = TilePoint::new(x, y);
     let inside = crate::astar::area_ops::hull_contains_in(w, herd, point);
     within_radius([x, y], radius_squared, inside, || {
         crate::astar::area_ops::closest_in(w, herd, point).map(|p| (p.x, p.y)).unwrap_or_default()

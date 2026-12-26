@@ -10,15 +10,16 @@ use super::place_capture::PlacementCall;
 use crate::game_ids::ResourceType;
 use crate::ids::FamilyId;
 use crate::ids::TechnologyId;
-use crate::ids::{AreaHandle, CenterHandle, ClassId, PlayerHandle, UnitHandle};
+use crate::ids::{AreaHandle, CenterHandle, ClassId, PlayerHandle, PlayerId, UnitHandle};
 use crate::rmap::kinds::MapCharacteristics;
 use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::uu_tiles;
+use crate::units::uu_tiles::TileFootprint;
 use ee_data::unit_roles::Role;
 
-/// A tile (x, y): the C++'s `U2DPoint<long>` / `EETileCoordinate`.
-pub type Tile = [i32; 2];
+/// Placement and combat use the same inclusive tile bounds.
+pub use crate::units::uu_tiles::{Tile, TileRect as Rect};
 
 #[test]
 fn coverage_walks_the_footprint_in_column_order_and_stops_at_the_first_match() {
@@ -163,48 +164,6 @@ pub enum RectFilter {
     LiveHouse = 1,
     /// `EECPRCBuildingInRectangle`: the player's living, unfinished houses
     UnfinishedHouse = 2,
-}
-
-/// A rectangle (`U2DRectangle<long>`): left, top, right, bottom, inclusive.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Rect {
-    pub left: i32,
-    pub top: i32,
-    pub right: i32,
-    pub bottom: i32,
-}
-
-impl Rect {
-    /// `Set(point)`
-    pub fn point(t: Tile) -> Rect {
-        Rect { left: t[0], top: t[1], right: t[0], bottom: t[1] }
-    }
-    /// `Contains(point)`: edges included
-    pub fn contains(&self, t: Tile) -> bool {
-        t[0] >= self.left && t[0] <= self.right && t[1] >= self.top && t[1] <= self.bottom
-    }
-    /// `Extend(point)`
-    pub fn extend(&mut self, t: Tile) {
-        self.left = self.left.min(t[0]);
-        self.right = self.right.max(t[0]);
-        self.top = self.top.min(t[1]);
-        self.bottom = self.bottom.max(t[1]);
-    }
-    /// `Grow(margin, clamp)`: the edges move out, the left and top clamped at 0
-    pub fn grow(&mut self, margin: i32, clamp: bool) {
-        self.left = self.left.wrapping_sub(margin);
-        self.top = self.top.wrapping_sub(margin);
-        self.right = self.right.wrapping_add(margin);
-        self.bottom = self.bottom.wrapping_add(margin);
-        if clamp {
-            self.left = self.left.max(0);
-            self.top = self.top.max(0);
-        }
-    }
-    /// `GetCenter`
-    pub fn center(&self) -> Tile {
-        [self.right.wrapping_sub(self.left) / 2 + self.left, self.bottom.wrapping_sub(self.top) / 2 + self.top]
-    }
 }
 
 /// `U2DPoint<long>::DistanceToSquared` (and `EETileDistanceLess::DistanceSquared`): the C++ `long` sum of squares.
@@ -389,8 +348,7 @@ fn placement_skips_closed_areas_and_resumes_at_the_first_unexamined_one() {
 /// handles (0: none).
 pub trait PlaceHost {
     // ---- the computer player
-    /// `player_id`
-    fn player_id(&mut self) -> u32;
+    fn player_id(&mut self) -> PlayerId;
     /// the player's `EEPlayer*`
     fn player_handle(&mut self) -> PlayerHandle;
     fn layout(&mut self) -> Layout;
@@ -406,7 +364,7 @@ pub trait PlaceHost {
     /// Player-list order for scans that never run callbacks between units.
     fn owned_placements(&mut self) -> Vec<OwnedPlacement>;
     /// `EEGetPlayerUnitsOfType(type, player id, units)` on `units` as it is
-    fn units_of_type(&mut self, unit_type: ClassId, player_id: u32, units: &mut Vec<UnitHandle>);
+    fn units_of_type(&mut self, unit_type: ClassId, player: PlayerId, units: &mut Vec<UnitHandle>);
     fn dock_inputs(&mut self, class: ClassId) -> Option<DockInputs>;
     fn runway_end(&mut self, airport: UnitHandle) -> (u32, Tile) {
         runway(airport, |handle| self.unit(handle))
@@ -477,7 +435,7 @@ pub trait PlaceHost {
 
     // ---- the area effects
     /// `gAEManager.HasAreaEffect(kind, x, y, player)`
-    fn has_area_effect(&mut self, kind: i32, site: AreaSite, player: u32) -> bool;
+    fn has_area_effect(&mut self, kind: i32, site: AreaSite, player: PlayerId) -> bool;
     /// Recount morale. With a resource anchor, also collect the house search inputs.
     fn housing(&mut self, main: UnitHandle, anchor: Option<Option<UnitHandle>>) -> super::resource_center::Housing;
     /// the class upgrade's `area_effect_templates[0..4]`, a template's `radius`
@@ -505,7 +463,7 @@ pub trait PlaceHost {
     fn scope_close(&mut self, _scope: u64) {}
 
     fn square_ring_tiles(&mut self, t: Tile, radius: i32) -> Vec<Tile> {
-        uu_tiles::square_ring_tiles(t[0], t[1], radius)
+        uu_tiles::square_ring_tiles(t, radius)
     }
     /// `EEGetSquareBlockRing(1, x, y, size, tiles, false)`: `tiles` replaced (its TEST ONLY note records what it held)
     fn square_block_ring(&mut self, t: Tile, size: i32, tiles: &mut Vec<Tile>) {
@@ -513,11 +471,11 @@ pub trait PlaceHost {
     }
     /// `EEGetSquareRing(x, y, w, h, tiles)`
     fn square_ring(&mut self, t: Tile, w: i32, h: i32) -> Vec<Tile> {
-        uu_tiles::square_ring(t[0], t[1], w, h)
+        uu_tiles::square_ring(TileFootprint::rectangle(t, [w, h]))
     }
     /// `EEGetSideTiles(x, y, size, tiles)`
     fn side_tiles(&mut self, t: Tile, size: i32) -> Vec<Tile> {
-        uu_tiles::square_ring(t[0], t[1], size, size)
+        uu_tiles::square_ring(TileFootprint::square(t, size))
     }
     /// `EEGetCornerTiles(1, x, y, size, tiles)`
     fn corner_tiles(&mut self, t: Tile, size: i32) -> Vec<Tile> {
@@ -525,7 +483,7 @@ pub trait PlaceHost {
     }
     /// `EEGetTilesInRadius(x, y, radius, inclusive, tiles)`: appended
     fn tiles_in_radius(&mut self, t: Tile, radius: u32, inclusive: bool, tiles: &mut Vec<Tile>) {
-        uu_tiles::tiles_in_radius(t[0], t[1], radius, inclusive, tiles)
+        uu_tiles::tiles_in_radius(t, radius, inclusive, tiles)
     }
 }
 

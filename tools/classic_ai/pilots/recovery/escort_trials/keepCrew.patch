@@ -1,0 +1,80 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -116,13 +116,17 @@
+     end
+ end
+
++local function adjusting(u, step, now)
++    return step and now < step.until_ms and u.action == "move" and u.tx and near(u.tx, u.ty, step.x, step.y, 1)
++end
++
+ -- A single arrow can be in flight when the gun stops. Reposition a
+ -- lone gun only under sustained fire at half health or less. Let the
+ -- next attack order bring it back to the edge of its own range.
+ local function pull_gun(line, u, t, hits, now)
+     local step = line.pull and line.pull[u.id]
+     if step then
+-        if now < step.until_ms and u.action == "move" and u.tx and near(u.tx, u.ty, step.x, step.y, 1) then
++        if adjusting(u, step, now) then
+             return true
+         end
+         if now < step.ready then return false end
+@@ -459,11 +463,58 @@
+     end
+ end
+
++local function second_tower(t)
++    for _, id in ipairs(ai.seen{enemy=true, armed=true, near={t.x, t.y, 12}}) do
++        if id ~= t.id then
++            local other = ai.unit(id)
++            if other and other.player == t.player and other.type:find("^b_guard_tower_") then return true end
++        end
++    end
++end
++
++-- A sortie can interrupt a volley. With a substantial escort, keep
++-- the lead gun on a damaged tower in a cluster while the rest fight.
++-- Release it after 14 seconds without progress against repairs.
++local function finish_tower(g, recs, view)
++    local line = g.line
++    if g.task ~= "attack" or not line or line.wall or not same_goal(g, line)
++            or view.time-line.last > 14000 or G.committed[line.gun] then return end
++    local t = ai.unit(line.id)
++    if not t or not t.armed or not t.type:find("^b_guard_tower_") or not t.hp_max
++            or t.hp >= t.hp_max or t.player ~= g.target then return end
++    local gun
++    for _, u in ipairs(recs) do
++        if u.id == line.gun then gun = u; break end
++    end
++    if not gun or not weapon[gun.type] then return end
++    local reach = (gun.range or 0) / 100
++    if reach <= (t.range or 0) / 100 + 0.5 or not near(gun.x, gun.y, t.x, t.y, reach+1) then return end
++    local guard = 0
++    for _, a in ipairs(recs) do
++        if not weapon[a.type] and not G.committed[a.id] and (a.attack or 0) > 0
++                and near(a.x, a.y, gun.x, gun.y, 9) then guard = guard + 1 end
++    end
++    if guard < 6 or (not line.cover and not second_tower(t)) then return end
++    if line.pull and adjusting(gun, line.pull[gun.id], view.time) then
++        G.committed[gun.id], g.aims[gun.id] = true, nil
++        return
++    end
++    if t.hp < line.hp then line.hp, line.last = t.hp, view.time end
++    if (gun.action ~= "attack" or gun.target ~= t.id) and ai.attack({gun.id}, t.id) ~= "ok" then return end
++    if not line.cover then
++        print(string.format("classic_lua fort.cover group=%d gun=%d tower=%d hp=%d guard=%d",
++            g.id, gun.id, t.id, t.hp, guard))
++        line.cover = true
++    end
++    G.committed[gun.id], g.aims[gun.id] = true, t.id
++end
++
+ -- A separate attack with the same approach can see the same
+ -- target before or after its battery receives this step's orders.
+ function M.escort(g, recs, mem, cands, view)
+     if not offensive(g) then return end
+     shelter(g, recs, view)
++    finish_tower(g, recs, view)
+     -- If the battery handed back a close fight, use the whole
+     -- escort. A separate rescue would split the response.
+     if not g.line then rescue(g, recs, view) end

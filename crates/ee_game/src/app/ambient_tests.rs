@@ -175,10 +175,30 @@ fn the_day_plays_farm_calls_with_their_chance() {
 }
 
 #[test]
+fn a_missing_forest_uses_the_new_england_sound() {
+    use ee_sim::astar::kinds::ForestKind;
+    for (kind, played) in
+        [(None, 20), (Some(ForestKind::NewEngland), 20), (Some(ForestKind::Jungle), 21), (Some(ForestKind::Desert), 22)]
+    {
+        let mut s = Sounds::new();
+        let mut m = EeAppAmbientFields::default();
+        let c = EeAppAmbientCounts { num_trees: 50, forest_type: kind, ..Default::default() };
+        update(&mut m, &c, &mut s);
+        for channel in 20..=22 {
+            assert_eq!(s.slots[channel].target_volume > 0.0, channel == played, "{kind:?}");
+        }
+    }
+}
+
+#[test]
 fn forests_pick_their_sound_by_kind() {
     let mut s = Sounds::new();
     let mut m = EeAppAmbientFields::default();
-    let c = EeAppAmbientCounts { num_trees: 50, forest_type: 3, ..Default::default() };
+    let c = EeAppAmbientCounts {
+        num_trees: 50,
+        forest_type: Some(ee_sim::astar::kinds::ForestKind::Desert),
+        ..Default::default()
+    };
     update(&mut m, &c, &mut s);
     assert!(s.slots[22].target_volume > 0.0);
     assert_eq!(s.slots[20].target_volume, 0.0);

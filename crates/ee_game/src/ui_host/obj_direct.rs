@@ -1,7 +1,5 @@
 //! UI input, game window and game object reads.
 
-// (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' numbers stay)
-#![allow(clippy::unnecessary_cast)]
 #![cfg_attr(test, allow(dead_code))]
 
 use crate::ui_runtime::world_form::FormKey;
@@ -33,16 +31,16 @@ pub(crate) fn dlg_window_height() -> f32 {
     window_size(true) as f32
 }
 pub(crate) fn mm_window_width() -> u32 {
-    window_size(false) as u32
+    window_size(false)
 }
 pub(crate) fn mm_window_height() -> u32 {
-    window_size(true) as u32
+    window_size(true)
 }
 pub(crate) fn game_window_width() -> u32 {
-    window_size(false) as u32
+    window_size(false)
 }
 pub(crate) fn game_window_height() -> u32 {
-    window_size(true) as u32
+    window_size(true)
 }
 /// The platform's window of the game window (`GetOSRepresentation()`), none while there is no game window.
 pub(crate) fn game_window() -> Option<GameWindow> {
@@ -220,7 +218,7 @@ mod round13 {
     }
     /// `menu_width_for(gGameWindowWidth, gGameWindowHeight)`.
     pub(crate) fn menu_width() -> u32 {
-        crate::gamecpp::posix_main::menu_width_for(game_size_width() as u32, game_size_height() as u32) as u32
+        crate::gamecpp::posix_main::menu_width_for(game_size_width(), game_size_height())
     }
     /// `gGamePreferences.settings.GetFullScreen()`.
     pub(crate) fn ui_full_screen() -> bool {

@@ -361,7 +361,7 @@ checks danger zones and the armed enemy search at each field.
 The two decisions can disagree before anyone starts construction.
 
 The `plotrisk` diagnostic checked the eight positions in a
-[Granary ring](../../crates/ee_sim/src/units/uc_create.rs) at the
+[Granary ring](../../crates/ee_sim/src/units/classes/uc_create/mod.rs) at the
 time of the decision. On seven selected saves it matched every
 control tick. Of 26 checks with a matching accepted order and
 planting, ten had enemies or recent warnings at **all eight

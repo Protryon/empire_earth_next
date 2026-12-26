@@ -12,6 +12,16 @@ use crate::ids::{HandleKey, KeyKind, MapHandle, TileHandle, TilePos, UnitHandle}
 pub struct EffectRegionsId(pub std::num::NonZeroU32);
 use crate::world::map_fields::{EeMapColoredRectangle, EeMapTileRun, EeUnitsMapFields, EeUnitsRtsMapFields};
 
+/// Dimensions of the diamond and the number of players covered by
+/// each tile's visibility words. The backing square has width + height
+/// slots on each side. New maps and saved maps use the same header.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct GridHeader {
+    pub width: i32,
+    pub height: i32,
+    pub players: u32,
+}
+
 /// Visibility words per tile for `players` (two players per 32-bit word).
 #[inline]
 pub const fn words_per_tile(players: u32) -> usize {
@@ -337,7 +347,7 @@ impl Map {
     /// Set the playable diamond and player count as in RTSMap::Create.
     /// Width and height are the mesh dimensions. Their sum determines the
     /// side of the tile grid. Reserve tiles after changing these fields.
-    pub fn configure_dimensions(&mut self, width: i32, height: i32, players: u32) {
+    pub fn configure_dimensions(&mut self, GridHeader { width, height, players }: GridHeader) {
         self.rts.l195608 = height - 1;
         self.rts.l195614 = width;
         self.rts.size = width + height;
@@ -360,9 +370,8 @@ impl Map {
 
     /// Visibility words per tile.
     #[inline]
-    #[allow(clippy::unnecessary_cast)] // c_ulong is u32 on Windows, u64 on LP64
     pub fn words_per_tile(&self) -> usize {
-        words_per_tile(self.rts.u19561c as u32)
+        words_per_tile(self.rts.u19561c)
     }
 
     /// Total reserved tile count (`tiles.len()`).
@@ -580,7 +589,7 @@ mod tests {
     fn playable_edges_follow_the_diamond() {
         use crate::terrain::ground::is_edge_tile;
         let mut map = Map::new(1.);
-        map.configure_dimensions(7, 5, 3);
+        map.configure_dimensions(GridHeader { width: 7, height: 5, players: 3 });
         map.terrain.create_flat_mesh(7, 5);
         assert_eq!(map.size(), 12);
         assert_eq!(map.player_count(), 3);
@@ -596,7 +605,7 @@ mod tests {
     #[test]
     fn map_dimensions_preserve_native_arithmetic_for_degenerate_inputs() {
         let mut map = Map::new(1.);
-        map.configure_dimensions(-1, 0, 0);
+        map.configure_dimensions(GridHeader { width: -1, height: 0, players: 0 });
         assert_eq!((map.rts.size, map.rts.l195608, map.rts.l19560c), (-1, -1, -3));
         assert_eq!((map.rts.l195614, map.rts.l195610), (-1, 0));
     }

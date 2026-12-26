@@ -12,16 +12,24 @@ the release check. Create a fresh collection or reuse an existing one.
 Keep the saves until the standalone check finishes.
 
 ```sh
-python3 -I tools/sim_oracle.py saveload native-probe --settings oracle,late,space,next --seeds 2 --at 1000,1900 --jobs 2 --input-tape --expect tools/saveload_expect.txt
+python3 -I tools/sim_oracle.py saveload native-probe --data build/data-root \
+  --settings oracle,late,space,next --seeds 2 --at 1000,1900 --jobs 2 --input-tape --expect tools/saveload_expect.txt
 ```
 
 Run the standalone test against all eight files. The command checks that
-the test actually visited every requested archive. Use `--root PATH` for
-saves from another checkout and `--data-root PATH` to select its matching
-Data directory explicitly. The Rust code always builds from this checkout.
+the test actually visited every requested archive. Pass the same
+`--data DIR` or `--data open` to both commands. Both stage the media with
+this checkout's scripts, tables and languages. The media tree can hold
+older scripts even when its compiled tables match.
+
+For older recordings use `--root PATH` to find the saves and
+`--data-root PATH` to use the exact staged Data directory unchanged.
+The Rust code always builds from this checkout. Without either data
+option, the native command reads `build/data-root/Data` under the
+selected root unchanged.
 
 ```sh
-python3 -I tools/sim_oracle.py native native-probe --require-tape --batches 11
+python3 -I tools/sim_oracle.py native native-probe --data build/data-root --require-tape --batches 11
 ```
 
 Keep each save with its own `ct-2.txt` and `inputs-2.eeib` from the same
@@ -44,12 +52,16 @@ fresh save and trace from the same release. Retain both results.
 
 The `native_match` example consumes a data directory, a native save and
 an EEIT tape. It requires neither the game nor a rendering device. Run
-it from the workspace root after capturing the eight saves above.
+it from the workspace root after capturing the eight saves above. It
+reads a prepared directory directly. Here we keep a matching stage
+from a short run. You can also use a stage saved during recording.
 
 ```sh
+python3 -I tools/sim.py --data build/data-root --slot native-example --keep-stage \
+  --exe "$PWD/build/game/ee-sim" -- --seed 2 --game-seconds 1
 dir=build/rust_oracle/native-probe-late
 cargo run --locked -p ee_sim --example native_match -- \
-  build/data-root/Data "$dir/save-2-1900.ees" "$dir/inputs-2.eeib" \
+  build/sim/stage/native-example/Data "$dir/save-2-1900.ees" "$dir/inputs-2.eeib" \
   > build/native-late.txt
 python3 -I tools/sim_oracle.py native-trace build/native-late.txt \
   "$dir/ct-2.txt" "$dir/ct-2-load-1900.txt"
@@ -89,8 +101,8 @@ Keep `report-2.json` alongside the trace and input recording. To isolate
 one save first and then check the full matrix, run
 
 ```sh
-python3 -I tools/sim_oracle.py native native-probe --setting late --at 1900 --through-end
-python3 -I tools/sim_oracle.py native native-probe --through-end
+python3 -I tools/sim_oracle.py native native-probe --data build/data-root --setting late --at 1900 --through-end
+python3 -I tools/sim_oracle.py native native-probe --data build/data-root --through-end
 ```
 
 Add `--check-portable` to the native command to capture and decode a
@@ -103,7 +115,7 @@ requires tapes and verifies a separate capture marker for each save.
 To check continuation from a fresh world, run
 
 ```sh
-python3 -I tools/sim_oracle.py native native-probe --resume-portable --batches 2
+python3 -I tools/sim_oracle.py native native-probe --data build/data-root --resume-portable --batches 2
 ```
 
 By default the test saves after the first advancing batch. Move that
@@ -139,6 +151,29 @@ when the message carries the host's slot, 254. For an AI decision with
 identical prior commands, compare tile visibility. Rebuild sight only
 after civilization upgrades and unit links have been installed.
 
+## Calamities and three computer players
+
+These two profiles extend the eight-save check to twelve. Select them
+individually for standalone replay. To repeat the comparison from each
+original save without another checkpoint, omit `--resume-portable` and
+`--checkpoint-at 16`.
+
+```sh
+python3 -I tools/sim_oracle.py saveload native-extra --data build/data-root \
+  --settings calamity,plains-medium-3ai --seeds 2 --at 1000,1900 --jobs 2 --input-tape
+for setting in calamity plains-medium-3ai; do
+  python3 -I tools/sim_oracle.py native native-extra --data build/data-root \
+    --setting "$setting" --through-end --resume-portable --checkpoint-at 16 || exit 1
+done
+```
+
+The calamity profile issues extra orders after taking the checksum at
+five-minute intervals. The input tape alone cannot supply these orders.
+The runner advances the schedule from the simulation clock and keeps
+it across a portable checkpoint. For a single calamity save use
+`native_match` with `--calamities` after the tape path. You can combine
+it with `--resume-portable`.
+
 ## Campaign reload and portable continuation
 
 The first Learning scenario exercises a chat log after the terrain, an
@@ -150,7 +185,7 @@ Run from the repository root with a staged Linux build and campaign data.
 set -eu
 d="$PWD/build/rust_oracle/learning-first"
 mkdir -p "$d"
-python3 -I tools/sim.py --data "$PWD/build/data-root" --slot learning-source \
+python3 -I tools/sim.py --data "$PWD/build/data-root" --slot learning-source --keep-stage \
   --exe "$PWD/build/game/ee-sim" -- --seed 2 --game-seconds 80 \
   --campaign learning --scenario-index 0 --save-at "20000=$d/learning.ees" \
   --input-tape "$d/source.eeib" --checksum-trace "$d/source.ct"
@@ -158,7 +193,7 @@ python3 -I tools/sim.py --data "$PWD/build/data-root" --slot learning-reload \
   --exe "$PWD/build/game/ee-sim" -- --seed 2 --game-seconds 80 \
   --load-save "$d/learning.ees" --checksum-trace "$d/reload.ct"
 cargo run --locked -p ee_sim --example native_match -- \
-  build/data-root/Data "$d/learning.ees" "$d/source.eeib" \
+  build/sim/stage/learning-source/Data "$d/learning.ees" "$d/source.eeib" \
   --resume-portable > "$d/native.ct"
 python3 -I tools/sim_oracle.py native-trace "$d/native.ct" "$d/source.ct" "$d/reload.ct"
 ```
@@ -186,3 +221,71 @@ before extending the comparison to a full match.
 For release evidence, retain the source revision, archive profile, seed,
 save time, data revision and the first mismatching tick. Never refresh a
 golden to accommodate a reconstruction error.
+
+## Restoring a running turn (batches 126 through 129, 133 through 135)
+
+For a moving unit, a valid saved order alone cannot reproduce the next
+turn. Restore the graph search frontier, its costs and the unit it retains.
+A path repair can move a sub-sector centre to a smaller patch of the same
+region. Check the saved membership across the path before rejecting it.
+An old image that has lost its tile must stay out of the influence scan.
+
+Two portable records now preserve information needed after the first tick.
+
+- [PRJ3](../../crates/ee_sim/src/world/effect_store/projectile_checkpoint.rs)
+  carries the generated farm fields. Recreate ground and crop geometry with
+  the original heights, construction state and sway after resolving the unit
+  links. A field affects collisions even with the renderer absent.
+- [EERS 8](../../crates/ee_sim/src/units/driver/offline_roster.rs) carries
+  pending player alerts, their remaining times, the selected row and the ping.
+  Restore these without announcing the alerts again. The terrain already
+  accounts for the sight they grant. Each alert still has to release its
+  share on expiry.
+
+Direct replay and a portable reload after 16 advancing batches at
+`f9ea022b1d` used batch 125 saves. Both matched seed 2 at 1,000 and 1,900 seconds
+in all six settings through PT 43,204. Each check covered 17,142
+communications ticks with the scripts from `147a6bf9e0`.
+
+Repeating the portable reload after 64 batches with batch 140 saves
+exposed three rejected checkpoints. Two were on the three-computer
+plains map and one was in the `next` setting.
+
+- At 1,000 seconds the last holder of a depleted tree was an image in
+  the fog. [Decode the grid with its unit rows](../../crates/ee_sim/src/units/driver/offline_terrain.rs)
+  so that a specific recorded image can justify a detached unit. An
+  unrelated image or the unit list alone still fails validation.
+- At 1,900 seconds a citizen was deciding whether to pursue its attack
+  target. Another was dying. The [worker checks](../../crates/ee_sim/src/units/saving/offline_units/worker.rs)
+  now admit these states with the correct class, citizen flag and order.
+  Pursuit still requires an attack on a unit.
+- In `next` at 1,900 seconds a victim still remembered its last attacker.
+  The attacker was dead, detached from the AI and no longer indexed.
+  Retain its identity only when that specific link exists. An empty tile,
+  a resource link or an unrelated image cannot replace the victim.
+
+At `ceab87d6f8` all 12 portable reloads after 64 batches matched the same
+17,142 ticks with the same scripts. These fixes kept the checkpoint encoding.
+These checkpoints sample two positions in the tape. An earlier portable
+reader can lack state needed for this test, even if it reads a native save.
+
+## Retained units at batch 160
+
+The tile image of a depleted fish can outlast its naval body. The fish
+keeps the dead command and bobbing phase. A victim can also retain a
+fighter after the live index drops its ID. Reinstalling the dying state
+looks up both by the keys assigned during allocation. A detached record
+must still have a matching reference. The tests reject a fish with food
+left in it and a dead attacker without a victim.
+
+At `c6fe02302c` the oracle, space and next saves at 1,900 seconds failed
+to take a portable checkpoint after 128 advancing batches. All three also
+failed on the earlier reader. At `52aa61cb8e` the twelve saved games
+from batch 140 matched to the end with a portable reload at 128.
+
+A local diagnostic also tried to capture and check the archive after
+every 32 advancing batches and on the last batch. All twelve original
+tapes matched in both builds. Across 540 attempts, 81 passed before
+the repair and 129 afterwards. The other 411 rejected the checkpoint.
+This sampling test kept the original session running after each check.
+Only the separate resume tests replace the running session.

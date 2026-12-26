@@ -1,9 +1,6 @@
 //! The entry points of the UI thread's members (`ui_calls.rs`): `EEUserInterface::ChangeRasterizer`,
 //! `ResizeGameScreen`, `PauseGraphics` and `UpdateInterface`.
 
-// (the casts of the C `long`s are no-ops on Windows and conversions on LP64)
-#![allow(clippy::unnecessary_cast)]
-
 use crate::ui_host::game_cpp::Ffi;
 use crate::ui_host::ui_calls;
 

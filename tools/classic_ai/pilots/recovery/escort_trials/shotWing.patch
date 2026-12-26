@@ -1,0 +1,38 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -648,6 +648,35 @@
+         return a.unit.id < b.unit.id
+     end)
+     local selected = math.min(#available, SIEGE_FORCE)
++    local guard = 0
++    if not ranged and view.era >= ERA.bronze then
++        for _, id in ipairs(visible) do
++            local u = R.unit(id)
++            if u and not u.inside and u.category == "soldier" and not siege_weapon(u)
++                    and near(u, target.x, target.y, 8) and R.class_of(u.type).domain == "land" then
++                guard = guard + 1
++            end
++        end
++    end
++    if guard >= 4 and guard > #troops then
++        -- Do not pull a fighter through the entire screen on their own.
++        -- Take a shot within one tile of range or send a pair of riders.
++        local line, wing = {}, {}
++        for _, a in ipairs(available) do
++            local u = a.unit
++            local reach = math.max(2, (u.range or 0) // 100 + 1)
++            if near(u, target.x, target.y, reach) then
++                line[#line+1] = a
++            elseif a.mounted and near(u, target.x, target.y, 10) then
++                wing[#wing+1] = a
++            end
++        end
++        if #wing >= 2 then
++            for _, a in ipairs(wing) do line[#line+1] = a end
++        end
++        if #line == 0 then return end
++        available, selected = line, math.min(#line, 6)
++    end
+     local orders, riders = {}, 0
+     for i = 1, selected do
+         local u = available[i].unit

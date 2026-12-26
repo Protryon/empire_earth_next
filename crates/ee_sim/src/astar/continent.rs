@@ -7,7 +7,7 @@
 //! RUST_PLAN 2.1: the sorts are the C++'s `std::sort` over `unsigned short`s and `long`s (a total order: any sort
 //! gives the same list), `binary_search`/`lower_bound` over the sorted lists, `std::find` from the front.
 
-use crate::astar::hull::EeHullPoint;
+use crate::astar::continent_grid::TilePoint;
 use crate::astar::kinds::ContinentCategory;
 use crate::ids::AreaHandle;
 
@@ -33,7 +33,7 @@ pub enum EeAStarContinentList {
 /// The lists.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EeAStarContinentLists {
-    shore: Vec<EeHullPoint>,
+    shore: Vec<TilePoint>,
     choke_points: Vec<i32>,
     ids: [Vec<u16>; EE_ASTAR_CONTINENT_LISTS],
     /// `mNeighbors`: the adjacent continents (the `EEAIContinent*`s, the chain machine's graph edges)
@@ -70,7 +70,7 @@ impl EeAStarContinentLists {
     }
 
     /// The shore tiles.
-    pub fn shore(&self) -> &[EeHullPoint] {
+    pub fn shore(&self) -> &[TilePoint] {
         &self.shore
     }
 
@@ -85,7 +85,7 @@ impl EeAStarContinentLists {
     }
 
     /// `push_back` of a shore tile (the continent grid's).
-    pub fn add_shore_tile(&mut self, tile: EeHullPoint) {
+    pub fn add_shore_tile(&mut self, tile: TilePoint) {
         self.shore.push(tile);
     }
 
@@ -128,7 +128,7 @@ impl EeAStarContinentLists {
     }
 
     /// A saved game's lists, as they were.
-    pub fn set(&mut self, shore: &[EeHullPoint], choke_points: &[i32], ids: [&[u16]; EE_ASTAR_CONTINENT_LISTS]) {
+    pub fn set(&mut self, shore: &[TilePoint], choke_points: &[i32], ids: [&[u16]; EE_ASTAR_CONTINENT_LISTS]) {
         self.shore = shore.to_vec();
         self.choke_points = choke_points.to_vec();
         for (list, values) in self.ids.iter_mut().zip(ids) {
@@ -222,14 +222,14 @@ mod tests {
     #[test]
     fn the_shore_and_a_saved_game_s_lists() {
         let mut r = EeAStarContinentRecord::new();
-        r.lists_mut().add_shore_tile(EeHullPoint::new(3, 4));
-        r.lists_mut().add_shore_tile(EeHullPoint::new(1, 2));
-        assert_eq!(r.lists().unwrap().shore(), &[EeHullPoint::new(3, 4), EeHullPoint::new(1, 2)]);
+        r.lists_mut().add_shore_tile(TilePoint::new(3, 4));
+        r.lists_mut().add_shore_tile(TilePoint::new(1, 2));
+        assert_eq!(r.lists().unwrap().shore(), &[TilePoint::new(3, 4), TilePoint::new(1, 2)]);
         r.lists_mut().clear_shore();
         assert!(r.lists().unwrap().shore().is_empty());
         let lists: [Vec<u16>; 7] = [vec![1], vec![2, 3], vec![], vec![4], vec![], vec![5, 6], vec![7]];
         let refs: [&[u16]; 7] = std::array::from_fn(|i| lists[i].as_slice());
-        let shore = [EeHullPoint::new(9, 9)];
+        let shore = [TilePoint::new(9, 9)];
         r.lists_mut().set(&shore, &[8_i32], refs);
         assert_eq!(r.lists().unwrap().shore(), &shore);
         assert_eq!(r.lists().unwrap().choke_points(), &[8]);

@@ -30,13 +30,9 @@ impl PathManager {
     }
 
     /// The units the loaded searches hold ask no path again (their unit's load put them in `mPending`).
-    fn drop_pending(&mut self, units: impl Iterator<Item = u32> + Clone) {
+    fn drop_pending(&mut self, units: impl Iterator<Item = SavedUnitId>) {
         for id in units {
-            for p in (0..self.pending.len()).rev() {
-                if self.pending[p].unit == id {
-                    self.pending.remove(p);
-                }
-            }
+            self.pending.retain(|p| p.unit != id);
         }
     }
 
@@ -164,15 +160,7 @@ impl PathManager {
                 let node = self.node_mut(n);
                 node.request = request;
                 node.graph_machine = machine;
-                let v = s.node;
-                node.l04 = v[0];
-                node.tile = (v[1], v[2]);
-                node.l20 = v[3];
-                node.l24 = v[4];
-                node.l28 = v[5];
-                node.l2c = v[6];
-                node.passes = v[7];
-                node.l34 = v[8];
+                s.restore_fields(node);
                 restored.push(n);
             } else if let Some(machine) = machine {
                 self.retire_machine(host, MachineEnd::Release, SearchId::Graph(machine), None, sim_world);
@@ -320,13 +308,21 @@ impl Installed {
                 return None;
             }
         }
-        m.auto_paths
-            .iter()
-            .map(|&n| {
-                let node = *m.node(n);
-                (node.unit == EE_PATH_NO_UNIT && node.unnamed.is_none() && node.request.is_some()).then_some(node)
-            })
-            .collect()
+        // The land block already contains the unit-owned graph frontiers
+        // and their positions. Only requests need to be reissued.
+        let mut requests = Vec::new();
+        for &n in &m.auto_paths {
+            let node = *m.node(n);
+            if node.unnamed.is_some() {
+                return None;
+            }
+            match (node.unit == EE_PATH_NO_UNIT, node.request) {
+                (true, Some(_)) => requests.push(node),
+                (false, None) if land_saved => {}
+                _ => return None,
+            }
+        }
+        Some(requests)
     }
 }
 
@@ -615,13 +611,12 @@ impl LoadedPaths {
                 queue.queue(WorldFixup::PathRunning);
             }
             Self::Searches(searches) => {
-                manager.drop_pending(searches.iter().map(|search| search.unit));
+                manager.drop_pending(searches.iter().map(|search| SavedUnitId::new(search.unit)));
                 manager.loaded_searches.extend(searches);
                 queue.queue(WorldFixup::PathSearches);
             }
             Self::Graphs(searches) => {
-                manager
-                    .drop_pending(searches.iter().filter(|search| search.unit != -1).map(|search| search.unit as u32));
+                manager.drop_pending(searches.iter().filter_map(|search| SavedUnitId::from_record(search.unit)));
                 manager.loaded_graphs = searches;
                 queue.queue_graphs();
             }

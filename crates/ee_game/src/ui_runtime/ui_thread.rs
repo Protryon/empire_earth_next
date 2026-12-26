@@ -9,6 +9,7 @@ use crate::iced_ui::ScreenId;
 use crate::input::mouse_modes::MouseMode;
 use crate::menu::chat_log::{ChatKind, ChatLogEntry};
 use crate::menu::dialog::request::Answer;
+use crate::menu::splash::Control;
 use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::ui_game::BuilderRequest;
 use crate::ui_runtime::ui_objects::{QueuedDialog, UiSignal};
@@ -82,8 +83,8 @@ pub(crate) trait MessageHost {
     fn resize_to_menu(&mut self, world: &mut World);
     /// `gGameScreenActive = true` (under the write lock).
     fn activate_game_screen(&mut self, world: &mut World);
-    /// The status bar `bar` of the form `id`'s screen.
-    fn set_bar(&mut self, screen: ScreenId, bar: u32, value: i32);
+    /// A status bar of the loading screen.
+    fn set_bar(&mut self, bar: Control, value: i32);
     /// The string `text` on the loading screen while it is the current one.
     fn show_loading_text(&mut self, text: u32);
     fn select_editor_tab(&mut self, tab: u8, page: i32, world: &mut World);
@@ -131,11 +132,6 @@ pub(crate) trait MessageHost {
     fn show_lag_status(&mut self, player: u32, lagging: bool, world: &mut World);
 }
 
-// the forms by id (`ee/EEUIManager.h`)
-/// The splash form's load status bar (`kSplashLoadStatus`), and the bar of the first loading player.
-const SPLASH_LOAD_STATUS: u32 = 2;
-const SPLASH_PLAYER_STATUS: i32 = 0x14;
-
 /// `gUIManager != NULL && gUIManager->mMainGameForm != NULL`.
 fn has_main(h: &mut impl MessageHost) -> bool {
     h.has_manager() && h.has_main_form()
@@ -158,9 +154,9 @@ fn paused<H: MessageHost>(h: &mut H, run: impl FnOnce(&mut H)) {
 }
 
 /// The bar of the loading player `player` set to `value` when the splash form is visible.
-fn splash_status(h: &mut impl MessageHost, player: i32, value: i32) {
+fn splash_status(h: &mut impl MessageHost, player: u32, value: i32) {
     if h.screen_visible(ScreenId::Splash) {
-        h.set_bar(ScreenId::Splash, player.wrapping_add(SPLASH_PLAYER_STATUS) as u32, value);
+        h.set_bar(Control::PlayerBar(player), value);
     }
 }
 
@@ -219,7 +215,7 @@ pub(crate) fn handle_signal(h: &mut impl MessageHost, signal: UiSignal, world: &
         UiSignal::LoadingText(text) => h.show_loading_text(text),
         UiSignal::LoadPercent(percent) => {
             if h.has_manager() && h.current_form_is(ScreenId::Splash) {
-                h.set_bar(ScreenId::Splash, SPLASH_LOAD_STATUS, percent as i32);
+                h.set_bar(Control::LoadStatus, percent as i32);
             }
         }
         UiSignal::SaveAndTest => h.save_and_test_scenario(world),
@@ -302,7 +298,7 @@ pub(crate) fn handle_signal(h: &mut impl MessageHost, signal: UiSignal, world: &
         // The lag did the percentage's work too.
         UiSignal::LagStatus { lag, active } => {
             h.show_lag_status(u32::from(lag), active, world);
-            splash_status(h, i32::from(lag), i32::from(active));
+            splash_status(h, u32::from(lag), i32::from(active));
         }
         UiSignal::PlayerLoadPercent { player, percent } => splash_status(h, player, percent as i32),
         // (a poster that no longer waits is no error)

@@ -325,7 +325,7 @@ impl StormRoute {
         pm::call(
             owner,
             pm::PathCall::RequestPath {
-                player: 0,
+                player: PlayerId::GAIA.into(),
                 from: (start[0], start[1]),
                 to: (goal[0], goal[1]),
                 flags: EePathAsgFlags { player: 0, flags: [true; 17] },
@@ -575,7 +575,7 @@ fn standalone_routes_use_installed_towns_and_borrowed_continents_without_registr
     }
     let slot = PlayerId::new(1).unwrap();
     let mut human = Box::<Player>::default();
-    human.rts.player_id = 1;
+    human.rts.player_id = PlayerId::new(1).unwrap();
     let owner_handle = world.name_player(&mut human);
     let (_, town) = world.towns_mut().alloc_town(owner_handle);
     world.towns_mut().get_mut(town).unwrap().area.tiles.set.create(&[TilePoint { x: 4, y: 6 }]);

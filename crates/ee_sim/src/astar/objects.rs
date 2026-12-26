@@ -632,7 +632,11 @@ pub(crate) fn rebuild_hull_in(
     crate::astar::area_ops::update_hull_captured(&recording, &mut base.area, &base.tiles, region);
 }
 
-pub(crate) fn set_hull_in(world: &mut crate::World, h: impl AreaKey, points: &[crate::astar::hull::EeHullPoint]) {
+pub(crate) fn set_hull_in(
+    world: &mut crate::World,
+    h: impl AreaKey,
+    points: &[crate::astar::continent_grid::TilePoint],
+) {
     let recording = world.shared.recording.clone();
     if let Some(base) = AreaMut::resolve(world, h).and_then(AreaMut::base) {
         super::area_ops::set_hull_points(&recording, &mut base.area, points);
@@ -643,7 +647,7 @@ pub(crate) fn set_hull_in(world: &mut crate::World, h: impl AreaKey, points: &[c
 pub(crate) fn remove_tile_in(
     world: &mut crate::World,
     h: impl AreaKey,
-    p: crate::astar::hull::EeHullPoint,
+    p: crate::astar::continent_grid::TilePoint,
 ) -> Option<Option<AreaType>> {
     let recording = world.shared.recording.clone();
     let base = AreaMut::resolve(world, h)?.base()?;

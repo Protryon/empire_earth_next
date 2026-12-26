@@ -8,7 +8,6 @@
 //! what the driver's fakes print for each host call. The driver relinked over `EEScreens.cpp` and this crate prints the
 //! same file, and the same on seeds 2-4 at ten times the size.
 
-use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
 
 use super::*;
@@ -69,6 +68,7 @@ struct World {
     string_id: u32,
     triggers: BTreeMap<(u32, u32), OptionsEvent>,
     hot_key: Option<OptionsEvent>,
+    scenario_posted: bool,
     posted: VecDeque<MenuEvent>,
     yes: Option<OptionsEvent>,
 }
@@ -107,6 +107,9 @@ impl OptionsHost for World {
     }
     fn exit_game(&mut self, _world: &mut ee_sim::World) {
         self.line("  exitgame".into());
+    }
+    fn replace_scenario_posted(&mut self, posted: bool) -> bool {
+        std::mem::replace(&mut self.scenario_posted, posted)
     }
     fn post_event(&mut self, event: MenuEvent) {
         self.line(format!("  postevent {} 999", event_name(event)));
@@ -214,8 +217,28 @@ fn words(line: &str) -> Vec<String> {
 }
 
 #[test]
+fn play_scenario_posts_once_per_open_and_the_posted_event_runs_without_a_menu() {
+    let mut state = ee_sim::World::new();
+    let mut host = World { server: true, cts: 1, intro: true, ..Default::default() };
+    for _ in 0..2 {
+        dispatch(&mut host, OptionsEvent::Open, &mut state);
+        host.out.clear();
+        dispatch(&mut host, OptionsEvent::LoadScenario, &mut state);
+        assert_eq!(host.posted.pop_front(), Some(OptionsEvent::LoadScenarioPosted.into()));
+        assert_eq!(host.out.len(), 1);
+        host.out.clear();
+        dispatch(&mut host, OptionsEvent::LoadScenario, &mut state);
+        assert!(host.posted.is_empty());
+        assert!(host.out.iter().any(|action| action == "  swap 20"));
+    }
+    let mut next = World { server: true, cts: 1, intro: true, ..Default::default() };
+    dispatch(&mut next, OptionsEvent::LoadScenarioPosted, &mut state);
+    assert!(next.out.iter().any(|action| action == "  swap 20"));
+    assert!(next.posted.is_empty());
+}
+
+#[test]
 fn golden_main_game_options() {
-    let state = RefCell::new(MainGameOptions::new());
     let sim_world = &mut ee_sim::World::new();
     let text = String::from_utf8(GOLDEN.to_vec()).unwrap().replace("\r\n", "\n");
     let mut cases: Vec<Vec<&str>> = Vec::new();
@@ -256,7 +279,7 @@ fn golden_main_game_options() {
             },
             "yes" => {
                 let yes = w.yes.take().unwrap();
-                dispatch(&mut w, &state, yes, sim_world);
+                dispatch(&mut w, yes, sim_world);
                 None
             }
             "fire" => {
@@ -270,7 +293,7 @@ fn golden_main_game_options() {
             if action[0] != "fire" {
                 assert_eq!(event_name(e), name, "case {n}");
             }
-            dispatch(&mut w, &state, e, sim_world);
+            dispatch(&mut w, e, sim_world);
         }
         let after = format!(
             "  after music '{}' flags {} {} saved {} stringid {}",

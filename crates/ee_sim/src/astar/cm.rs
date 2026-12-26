@@ -7,7 +7,7 @@
 //! short, std::vector<EETileCoordinate>>`'s, the free ids are stacks (`push_back`, `back`/`pop_back`), the shore list
 //! is sorted with `U2DPoint<long>::operator<` (`binary_search`).
 
-use crate::astar::hull::EeHullPoint;
+use crate::astar::continent_grid::TilePoint;
 use crate::ids::{AreaHandle, AreaRef};
 
 /// The tables by id (`EeAStarCmTable`'s numbers).
@@ -78,7 +78,7 @@ pub struct EeAStarCmArea {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SectorTiles {
     pub id: u16,
-    pub tiles: Vec<EeHullPoint>,
+    pub tiles: Vec<TilePoint>,
 }
 
 /// The tables.
@@ -91,7 +91,7 @@ pub struct EeAStarCmTables {
     pub areas: Vec<EeAStarCmArea>,
     pub tables: [Vec<Option<AreaHandle>>; EE_ASTAR_CM_TABLES],
     pub sector_tiles: Vec<SectorTiles>,
-    pub shore: [Vec<EeHullPoint>; 2],
+    pub shore: [Vec<TilePoint>; 2],
     pub free: [Vec<u16>; 2],
 }
 
@@ -175,7 +175,7 @@ impl EeAStarCmTables {
     }
 
     /// `AddSectorTiles`' insert: `tile` appended to sector `id`'s pending tiles (a new entry in id order).
-    pub fn add_sector_tile(&mut self, id: u16, tile: EeHullPoint) {
+    pub fn add_sector_tile(&mut self, id: u16, tile: TilePoint) {
         match crate::order::search_by(&self.sector_tiles, |s| s.id.cmp(&id)) {
             Ok(at) => self.sector_tiles[at].tiles.push(tile),
             Err(at) => self.sector_tiles.insert(at, SectorTiles { id, tiles: vec![tile] }),
@@ -195,13 +195,13 @@ impl EeAStarCmTables {
     }
 
     /// `std::binary_search` of `tile` in the sorted shore list.
-    pub fn is_shore(&self, tile: EeHullPoint) -> bool {
+    pub fn is_shore(&self, tile: TilePoint) -> bool {
         crate::order::search_by(&self.shore[EeAStarCmShore::Shore as usize], |p| point_cmp(p, &tile)).is_ok()
     }
 }
 
 /// `U2DPoint<long>::operator<`: the lower y first, then the larger x.
-pub fn point_cmp(a: &EeHullPoint, b: &EeHullPoint) -> std::cmp::Ordering {
+pub fn point_cmp(a: &TilePoint, b: &TilePoint) -> std::cmp::Ordering {
     a.y.cmp(&b.y).then(b.x.cmp(&a.x))
 }
 
@@ -286,11 +286,10 @@ impl EeAStarCmRecord {
 
     /// `EEAIPathSectorRegionInformation::Init`: the sector size, its square, and the sectors per side (the ceiling
     /// of the map's size over it).
-    #[allow(clippy::unnecessary_cast)] // `c_long` is `i64` on LP64
     pub fn init_sectors(&mut self, map_size: i32, sector_size: i32) {
         self.sector_size = sector_size;
         self.sector_area = sector_size.wrapping_mul(sector_size);
-        let per_side = crate::astar::sectors::sectors_per_side(map_size as i32, sector_size as i32) as i32;
+        let per_side = crate::astar::sectors::sectors_per_side(map_size, sector_size);
         self.sectors_x = per_side;
         self.sectors_y = per_side;
     }
@@ -438,9 +437,9 @@ mod tests {
     fn sector_tiles_by_id() {
         let mut r = record();
         let t = r.tables_mut();
-        t.add_sector_tile(7, EeHullPoint { x: 1, y: 2 });
-        t.add_sector_tile(3, EeHullPoint { x: 4, y: 5 });
-        t.add_sector_tile(7, EeHullPoint { x: 6, y: 7 });
+        t.add_sector_tile(7, TilePoint { x: 1, y: 2 });
+        t.add_sector_tile(3, TilePoint { x: 4, y: 5 });
+        t.add_sector_tile(7, TilePoint { x: 6, y: 7 });
         assert_eq!(t.sector_tiles.iter().map(|s| s.id).collect::<Vec<_>>(), vec![3, 7]);
         assert_eq!(t.sector_tiles[1].tiles.len(), 2);
         t.remove_sector_tiles(3);
@@ -504,17 +503,13 @@ mod tests {
     fn shore_and_adjacency() {
         let mut r = record();
         // sorted with `U2DPoint<long>::operator<`: by y, then the larger x first
-        let tiles = [
-            EeHullPoint { x: 2, y: 0 },
-            EeHullPoint { x: 2, y: 3 },
-            EeHullPoint { x: 1, y: 3 },
-            EeHullPoint { x: 1, y: 5 },
-        ];
+        let tiles =
+            [TilePoint { x: 2, y: 0 }, TilePoint { x: 2, y: 3 }, TilePoint { x: 1, y: 3 }, TilePoint { x: 1, y: 5 }];
         r.tables_mut().shore[EeAStarCmShore::Shore as usize].extend_from_slice(&tiles);
-        assert!(r.tables().is_shore(EeHullPoint { x: 2, y: 3 }));
-        assert!(r.tables().is_shore(EeHullPoint { x: 1, y: 3 }));
-        assert!(r.tables().is_shore(EeHullPoint { x: 1, y: 5 }));
-        assert!(!r.tables().is_shore(EeHullPoint { x: 2, y: 4 }));
+        assert!(r.tables().is_shore(TilePoint { x: 2, y: 3 }));
+        assert!(r.tables().is_shore(TilePoint { x: 1, y: 3 }));
+        assert!(r.tables().is_shore(TilePoint { x: 1, y: 5 }));
+        assert!(!r.tables().is_shore(TilePoint { x: 2, y: 4 }));
         r.flags_width = 3;
         r.set_grid(EeAStarCmGrid::TileFlags, Some(9));
         let flags = r.tile_flags.as_mut().unwrap();

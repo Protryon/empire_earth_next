@@ -5,6 +5,8 @@
 use ee_sim::ai::seat::ComputerEngine;
 use ee_sim::ids::PlayerId;
 
+use crate::lobby::lobby_form::Control as LobbyControl;
+
 /// The session's physics clock and worker state.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeSimDriverPhysics {
@@ -69,9 +71,9 @@ pub trait Game: Send + Sync {
     /// The control's trigger fired on the UI thread. None: the UI thread did not answer.
     fn click(&self, screen: ScreenId, control: u32, released: &mut ReleasedWorld<'_>) -> Option<Press>;
     /// A lobby combo's lines and the selected one.
-    fn combo_lines(&self, control: i32) -> Option<(Vec<String>, Option<usize>)>;
+    fn combo_lines(&self, control: LobbyControl) -> Option<(Vec<String>, Option<usize>)>;
     /// A lobby combo's line picked on the UI thread; false when the lobby is not on top. None as for `click`.
-    fn combo_select(&self, control: i32, index: u32, released: &mut ReleasedWorld<'_>) -> Option<bool>;
+    fn combo_select(&self, control: LobbyControl, index: u32, released: &mut ReleasedWorld<'_>) -> Option<bool>;
     /// The lobby is on top and set up: a pick holds as soon as it is made.
     fn lobby_ready(&self) -> bool;
     /// The interface has handled everything posted to it, and what that posted in turn (waits for it).
@@ -140,7 +142,7 @@ pub trait Game: Send + Sync {
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
         world: Option<ee_sim::world::Header>,
-        n: i32,
+        orders: ee_sim::tech::calamity_cast_world::CastSweep,
         sim_world: &mut ee_sim::World,
     );
     fn capture_minute(
@@ -184,7 +186,7 @@ pub trait Game: Send + Sync {
     fn engine_choice(&self, name: &str) -> Option<ComputerEngine>;
     fn engine_ids(&self) -> Vec<String>;
     fn dup_stderr(&self) -> Option<super::stdio::SavedStderr>;
-    fn write(&self, stream: i32, bytes: &[u8], flush: bool);
+    fn write(&self, output: super::stdio::Output, bytes: &[u8]);
     fn tick_hook(&self, owner: &crate::sim_world::WorldCell);
     fn quit(&self, code: i32) -> !;
     fn unit_value(
@@ -209,10 +211,10 @@ impl Game for CppGame {
     fn click(&self, screen: ScreenId, control: u32, released: &mut ReleasedWorld<'_>) -> Option<Press> {
         super::sed_run::on_ui(released, move |sim_world| super::sim_host::click(screen, control, sim_world))
     }
-    fn combo_lines(&self, control: i32) -> Option<(Vec<String>, Option<usize>)> {
+    fn combo_lines(&self, control: LobbyControl) -> Option<(Vec<String>, Option<usize>)> {
         super::sim_host::combo_lines(control)
     }
-    fn combo_select(&self, control: i32, index: u32, released: &mut ReleasedWorld<'_>) -> Option<bool> {
+    fn combo_select(&self, control: LobbyControl, index: u32, released: &mut ReleasedWorld<'_>) -> Option<bool> {
         super::sed_run::on_ui(released, move |sim_world| super::sim_host::combo_select(control, index, sim_world))
     }
     fn lobby_ready(&self) -> bool {
@@ -331,11 +333,11 @@ impl Game for CppGame {
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
         world: Option<ee_sim::world::Header>,
-        n: i32,
+        orders: ee_sim::tech::calamity_cast_world::CastSweep,
         sim_world: &mut ee_sim::World,
     ) {
         if let Some(env) = world.and_then(|_| crate::gamecpp::persist_parts::calamity_owner(sim_world)) {
-            crate::gamecpp::calamity_capture::capture_cast_calamities(owner, &env, n, sim_world);
+            crate::gamecpp::calamity_capture::capture_cast_calamities(owner, &env, orders, sim_world);
         }
     }
     fn capture_minute(
@@ -399,8 +401,8 @@ impl Game for CppGame {
             None
         }
     }
-    fn write(&self, stream: i32, bytes: &[u8], flush: bool) {
-        super::stdio::write(stream, bytes, flush)
+    fn write(&self, output: super::stdio::Output, bytes: &[u8]) {
+        super::stdio::write(output, bytes)
     }
     fn tick_hook(&self, owner: &crate::sim_world::WorldCell) {
         owner.set_tick_hook(Box::new(super::ffi::sim_driver_tick_dump));

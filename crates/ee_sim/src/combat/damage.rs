@@ -58,15 +58,14 @@ impl DamageSample {
         pair: [Option<UnitHandle>; 2],
         call: &EeCombatDamageCall,
     ) -> Self {
-        use super::store::{player_of_in, stats_of_in, unit_of_in, StoredComplex};
+        use super::store::{at_war_in, player_number_in, stats_of_in, unit_of_in, StoredComplex};
         let [unit, target] = pair;
         let source = unit_of_in(world, unit).unwrap_or_default();
         let victim = unit_of_in(world, target).unwrap_or_default();
         let data = &world.data;
         let rules = &data.rules.combat;
-        let target_id = player_of_in(world, victim.player).map_or(0, |p| p.id);
-        let enemy = player_of_in(world, source.player)
-            .is_some_and(|p| p.enemies.get(target_id as usize).is_some_and(|&v| v != 0));
+        let target_id = player_number_in(world, victim.player);
+        let enemy = at_war_in(world, source.player, target_id);
         let armor = stats_of_in(world, victim.stats)
             .and_then(|s| s.armor.get(call.weapon as usize).copied())
             .map_or(0., f32::from_bits);
@@ -121,7 +120,7 @@ impl DamageSample {
             }
         }
         let player =
-            world.units().get_by_handle(unit).and_then(|u| world.player(u.rts.player?)).map_or(0, |p| p.rts.player_id);
+            world.units().get_by_handle(unit).and_then(|u| world.player(u.rts.player?)).map_or(0, |p| p.raw_id());
         Self { factor, elevation, ..Self::evaluate(input, victim.hit_points, player) }
     }
 

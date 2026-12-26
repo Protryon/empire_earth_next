@@ -12,6 +12,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import exchange
 
+MAX_SIDE = 48
 GUN = "gun_siege04_catapult"
 RAM = "siege04_ram"
 TOWER = "b_guard_tower_bronze"
@@ -19,6 +20,7 @@ WALL = "b_wall_bronze"
 PIKE = "inf04_phalanx"
 SWORD = "inf04_short_sword"
 BOW = "arch03_simple_bowman"
+ELEPHANT = "arch04_elephant_archer"
 JAVELIN = "inf04_javelin"
 HORSE = "cav03_horseman"
 LANCER = "cav04_bronze_spear_cavalry"
@@ -48,9 +50,9 @@ ARQUEBUS = "inf07_arquebus"
 MUSKETEER = "inf08_musketeer"
 BUILDINGS = (*TOWERS, *WALLS, BARRACKS)
 # Additional units observed in the tracked Bronze to Renaissance columns.
-COLUMN_TROOPS = ("arch04_chariot_archer", "arch05_cross_bow", "arch06_cavalry_archer", "cav05_persian_cavalry",
+COLUMN_TROOPS = (ELEPHANT, "arch04_chariot_archer", "arch05_cross_bow", "arch06_cavalry_archer", "cav05_persian_cavalry",
                  "gun_spear04_stone_thrower", "gun_spear06_balistae", "inf05_viking", "inf06_longsword",
-                 "siege06_heavy_ram")
+                 "siege06_heavy_ram", "cav04_war_elephant")
 TROOPS = (*COLUMN_TROOPS, *FIELD, *DARK, *GUNS, RAM, PIKEMAN, HALBERDIER, GRENADIER, KNIGHT, ROYAL, IMPERIAL,
           LONGBOW, ARQUEBUS, MUSKETEER)
 WEAPONS = (*TROOPS, *BUILDINGS)
@@ -130,6 +132,9 @@ class Battle:
     facing: int = 1
     start_epoch: int | None = None
     footprint: tuple = ()
+    arrivals: tuple = ()
+    arrival_spacing: int = 1
+    repair: bool = False
 
     def __post_init__(self):
         if not isinstance(self.label, str) or not self.label or any(
@@ -138,21 +143,40 @@ class Battle:
         if (self.seat not in (1, 2) or self.facing not in (-1, 1) or self.gap not in range(12, 23, 2)
                 or not 4 <= self.width <= 12 or not 1 <= self.seed < 2**31):
             raise ValueError("unsupported map, separation or frontage")
-        if not self.attack or not self.defense or max(len(self.attack), len(self.defense)) > 48:
-            raise ValueError("expected 1 to 48 units on each side")
-        if set(self.attack) - set(TROOPS) or set(self.defense) - set(WEAPONS):
+        if not self.attack or not self.defense or max(len(self.attack), len(self.defense)) > MAX_SIDE:
+            raise ValueError(f"expected 1 to {MAX_SIDE} units on each side")
+        if set(self.attack) - set(TROOPS) or set(self.defense) - set(WEAPONS) - {"citizen"}:
             raise ValueError("unsupported land roster")
+        crew = self.defense.count("citizen")
+        if type(self.repair) is not bool or (self.repair and not crew):
+            raise ValueError("expected a repair crew")
+        if crew:
+            field = [u for u in self.defense if u not in BUILDINGS]
+            if (self.response != "hunt" or not set(self.defense).intersection(TOWERS)
+                    or not set(field).intersection(TROOPS)
+                    or any(u == "citizen" and t for u, t in zip(field, self.arrivals))):
+                raise ValueError("workers must start beside a guarded tower")
         if self.start_epoch is not None and (type(self.start_epoch) is not int
                                              or not self.minimum_epoch <= self.start_epoch < len(EPOCHS)):
             raise ValueError("starting epoch does not support these troops")
         if self.defense.count(BARRACKS) > 1 or not set(self.defense)-{*WALLS, BARRACKS}:
             raise ValueError("expected an armed defense and at most one rear objective")
-        if self.order not in ("classic", "rush", "pilot") or self.response not in ("classic", "defend", "hunt", "trial", *WINGS):
+        if self.order not in ("classic", "rush", "pilot", "groups") or self.response not in ("classic", "defend", "hunt", "trial", *WINGS):
             raise ValueError("unsupported orders")
-        if self.order == "pilot" and self.response == "trial":
+        if self.order in ("pilot", "groups") and self.response == "trial":
             raise ValueError("change only one controller per test")
         if sum(u in TOWERS for u in self.defense) > 3 or sum(u in WALLS for u in self.defense) > 11:
             raise ValueError("fort too large")
+        if type(self.arrival_spacing) is not int or self.arrival_spacing not in (1, 2, 3):
+            raise ValueError("invalid reinforcement spacing")
+        if self.arrivals:
+            guards = [u for u in self.defense if u not in BUILDINGS]
+            if (self.response not in ("hunt", "trial") or self.order not in ("classic", "pilot")
+                    or any(u in GUNS for u in guards) or not set(self.defense).intersection(TOWERS)
+                    or len(self.arrivals) != len(guards) or self.arrivals[0] != 0 or not self.arrivals[-1]
+                    or any(type(t) is not int or t != 0 and not 6 <= t <= 180 for t in self.arrivals)
+                    or tuple(sorted(self.arrivals)) != self.arrivals):
+                raise ValueError("expected ordered reinforcement times for a guarded tower")
         tiles = {(x, y) for _, _, x, y in self.slots()}
         if len(tiles) != len(self.attack)+len(self.defense):
             raise ValueError("overlapping deployment")
@@ -177,12 +201,22 @@ class Battle:
             if towers or walls:
                 line -= 1
             front = [u for u in troops if u not in GUNS and u not in BUILDINGS]
-            for name, row, y in ranks(front, self.width):
+            for i, (name, row, y) in enumerate(ranks(front, self.width)):
                 x = line - row - (row > 0 and bool(walls))
+                if self.arrivals and seat != self.seat and self.arrivals[i]:
+                    x = line - 9 - row
+                    y *= self.arrival_spacing
                 yield seat, name, sign*x, sign*y
             depth = max(3, (len(front)+self.width-1)//self.width + 1)
             for name, row, y in ranks([u for u in troops if u in GUNS], self.width):
                 yield seat, name, sign*(line-depth-row), sign*y
+
+    def deployment(self):
+        """Release new defenders in the rear lane at specified seconds on the game clock."""
+        arrivals = iter(self.arrivals)
+        for seat, name, x, y in self.slots():
+            time = next(arrivals) if self.arrivals and seat != self.seat and name not in BUILDINGS else 0
+            yield seat, name, x, y, time
 
     @property
     def minimum_epoch(self):
@@ -199,12 +233,18 @@ class Battle:
             row.pop("start_epoch")
         if not self.footprint:
             row.pop("footprint")
+        if not self.arrivals:
+            row.pop("arrivals")
+        if self.arrival_spacing == 1:
+            row.pop("arrival_spacing")
+        if not self.repair:
+            row.pop("repair")
         return row
 
     def encounter(self):
         """Labels and unused extra frontage do not give an identical fight another vote."""
         return (self.seed, self.epoch, self.seat, self.gap, self.facing, self.footprint,
-                tuple(self.slots()), self.order, self.response)
+                tuple(self.slots()), self.arrivals, self.order, self.response, self.repair)
 
     def settings(self):
         orders = [self.order, self.response]
@@ -213,6 +253,10 @@ class Battle:
                     behind=7 if BARRACKS in self.defense else 0)
         if self.footprint:
             spec["footprint"] = self.footprint
+        if self.repair:
+            spec["repair"] = 1
+        if self.arrivals:
+            spec["units"] = [(p, u, x, y, t * 1000) for p, u, x, y, t in self.deployment()]
         spec["token"] = hashlib.sha256(json.dumps(self.record(), sort_keys=True).encode()).hexdigest()[:16]
         return spec
 
@@ -221,6 +265,7 @@ class Battle:
         if not isinstance(row, dict) or not all(isinstance(row.get(side), (tuple, list)) for side in ("attack","defense")):
             raise ValueError("expected a roster for each of two players")
         return cls(**{**row, "attack": tuple(row["attack"]), "defense": tuple(row["defense"]),
+                      "arrivals": tuple(row.get("arrivals", ())),
                       "footprint": tuple(tuple(p) for p in row.get("footprint", ()))})
 
 
@@ -261,12 +306,82 @@ def escorts(seed):
             yield Battle("escorts", seed, (GUN,)*5 + team, (TOWER,)*2 + side, response="hunt")
 
 
+def spaced_reinforcements(cases, spacing):
+    """Fix the entrance lanes before running either policy, including shared staging checks."""
+    cases = list(cases)
+    if not any(b.arrivals for b in cases):
+        raise ValueError("expected timed reinforcements")
+    wider = [replace(b, arrival_spacing=spacing, footprint=()) for b in cases]
+    footprints = {}
+    for old, new in zip(cases, wider, strict=True):
+        if old.footprint:
+            footprints.setdefault(old.footprint, set()).update((x, y) for _, _, x, y in new.slots())
+    for old, new in zip(cases, wider, strict=True):
+        if old.footprint:
+            new = replace(new, footprint=tuple(sorted(footprints[old.footprint])))
+        yield new
+
+
+def relief_cases(seed, large):
+    """Stagger mounted reinforcements behind a mixed guard. Only the fixture knows their ETA."""
+    for gun, screen, tower, wall, rider, foot, shooter in (
+            (GUN, PIKE, TOWER, WALL, LANCER, SWORD, BOW),
+            (TREBUCHET, PIKEMAN, TOWERS[1], WALLS[1], KNIGHT, PIKEMAN, LONGBOW),
+            (BASILISK, HALBERDIER, TOWERS[1], WALLS[1], KNIGHT, HALBERDIER, ARQUEBUS)):
+        fort = (tower, tower, BARRACKS)
+        for times in ((39, 42, 50, 57, 62), (58, 65, 65, 76, 89)):
+            if large:
+                for walled in (False, True):
+                    for n, start in ((6, 1), (12, 2), (18, 4)):
+                        guard = fort + (wall,)*(9 if walled else 0) + (foot, foot, shooter)*(n//3)
+                        yield Battle("relief-wall" if walled else "relief-open", seed,
+                                     (gun,)*4 + (screen,)*30, guard + (rider,)*6,
+                                     response="hunt", gap=16, width=9,
+                                     arrivals=(0,)*(n+start) + times[:6-start])
+            else:
+                for n, guns in ((6, 2), (14, 4), (30, 4)):
+                    for total, start in ((4, 1), (6, 4)):
+                        guard = fort + (foot, foot, shooter) + (rider,)*total
+                        yield Battle("mixed" if times[0] == 39 else "mixed-late", seed,
+                                     (gun,)*guns + (screen,)*n, guard,
+                                     response="hunt", gap=16, width=9,
+                                     arrivals=(0,)*(3+start) + times[:total-start])
+
+
 def cases(suite, seed, draws=12):
     if suite == "smoke":
         base = Battle("smoke", seed, army(2, 6), (TOWER,)+(HORSE,)*4)
         yield base
         yield replace(base, order="rush")
         yield base
+    elif suite == "reinforcements":
+        # Keep the supply of defenders fixed across the paired orders.
+        # A lone defender with no future arrivals tests the cost of waiting.
+        for raiders in (army(2, 4), army(4, 12), army(4, 30)):
+            for unit in (LANCER, SWORD):
+                for label, times in (("alone", ()), ("ready", (0,)*8),
+                                     ("pairs", (0, 40, 40, 54, 54, 68, 68, 82)),
+                                     ("single", (0, 35, 42, 49, 56, 63, 70, 77)),
+                                     ("late", (0, 65, 65, 65, 90, 90, 90, 90))):
+                    guard = (TOWER, TOWER, BARRACKS) + (unit,)*max(1, len(times))
+                    yield Battle(label, seed, raiders, guard, gap=16, width=8, response="hunt",
+                                 arrivals=times if any(times) else ())
+    elif suite in ("mixed-relief", "town-relief"):
+        yield from relief_cases(seed, suite == "town-relief")
+    elif suite == "stable":
+        # Bronze spear cavalry take 43 seconds apiece. Keep the same roster
+        # and ground while varying the number available before contact.
+        for guns, escort in ((2, 6), (4, 14), (4, 30)):
+            for foot in (3, 9, 18):
+                guard = (TOWER, TOWER, BARRACKS) + (SWORD, SWORD, BOW)*(foot//3) + (LANCER,)*6
+                series = []
+                for now in (2, 4, 6):
+                    times = (0,)*(foot+now) + tuple(43*i for i in range(1, 7-now))
+                    series.append(Battle(f"stable-{now}", seed, army(guns, escort), guard, gap=16, width=9,
+                                         response="hunt", arrivals=times if any(times) else ()))
+                tiles = tuple(sorted({(x, y) for b in series for _, _, x, y in b.slots()}))
+                for b in series:
+                    yield replace(b, footprint=tiles)
     elif suite == "siege":
         for strong in (False, True):
             for b in lineup(seed, strong):

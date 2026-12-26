@@ -69,7 +69,20 @@ fn pump_one(sim_world: &mut ee_sim::World, world_cell: &'static crate::sim_world
         let line = log_line(&event, ui, u64::from(width), u64::from(height));
         ee_base::error::debug_out(line.as_bytes());
     }
-    let consumed = crate::iced_ui::offer(&event);
+    let consumed = crate::iced_ui::offer(&event, || {
+        let session = super::net::global();
+        if !sim_world.world_record.in_cinematic
+            || !session.is_multiplayer()
+            || !session.is_server()
+            || session.is_paused()
+        {
+            return false;
+        }
+        // The covered form does not update its keyboard. Send its usual
+        // order through the network and let the common tick end the scene.
+        crate::ui_host::hud_controls::ev_end_cinematic(sim_world);
+        true
+    });
     if let Some(input) = device_event(&event, consumed) {
         ee_base::input::system::handle_event(input);
     }

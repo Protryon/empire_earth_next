@@ -2,6 +2,7 @@
 //! original's order, the original's version tests and fix-ups, stopping at the first error as its
 //! `if (theResult == kErrorOK)` chains did.
 
+use crate::save_versions::SaveVersion;
 use crate::scenario::fields::*;
 use crate::scenario::ftol;
 use crate::scenario::kinds::{EffectAction, Join, MediaKind, PlayerAction};
@@ -9,14 +10,9 @@ use crate::scenario::stream::{EeScenarioEntry, SavedText, Seq, Stream};
 use crate::scenario::trigger_members::TriggerList;
 use ee_base::fs::ResultCode as _;
 
-/// `major > 0 || minor >= version` (the saves' tests; `major <= 0` is `major == 0` unsigned).
-fn from(major: u32, minor: u32, version: u32) -> bool {
-    major > 0 || minor >= version
-}
-
 /// `EESMEffect::Load`: a later player action moves down by 2 (then to Victory) whatever the read gave; files before
 /// 0.0xcd number the unit attributes after Construction Complete 3 lower; the object list is replaced.
-pub fn effect_load<S: Stream>(s: &mut S, f: &mut EeScenarioEffectFields, major: u32, minor: u32) -> i32 {
+pub fn effect_load<S: Stream>(s: &mut S, f: &mut EeScenarioEffectFields, version: SaveVersion) -> i32 {
     let mut q = Seq::new(s);
     q.string(SavedText::Name);
     q.string(SavedText::Text);
@@ -55,7 +51,7 @@ pub fn effect_load<S: Stream>(s: &mut S, f: &mut EeScenarioEffectFields, major: 
     q.ulong(&mut f.game_action);
     q.ulong(&mut f.text_object);
     q.ulong(&mut f.attribute);
-    if q.ok() && major == 0 && minor < 0xcd && f.attribute > ATTRIBUTE_CONSTRUCTION_COMPLETE {
+    if q.ok() && version < SaveVersion::minor(0xcd) && f.attribute > ATTRIBUTE_CONSTRUCTION_COMPLETE {
         f.attribute += 3;
     }
     q.long(&mut f.attribute_player);
@@ -101,7 +97,7 @@ pub fn effect_load<S: Stream>(s: &mut S, f: &mut EeScenarioEffectFields, major: 
 }
 
 /// `EESMEffect::Save`: the civ points from minor version 0x2a, the byte after Uses Place Area from 0x14.
-pub fn effect_save<S: Stream>(s: &mut S, f: &EeScenarioEffectFields, major: u32, minor: u32) -> i32 {
+pub fn effect_save<S: Stream>(s: &mut S, f: &EeScenarioEffectFields, version: SaveVersion) -> i32 {
     let mut q = Seq::new(s);
     q.put_string(SavedText::Name);
     q.put_string(SavedText::Text);
@@ -143,7 +139,7 @@ pub fn effect_save<S: Stream>(s: &mut S, f: &EeScenarioEffectFields, major: u32,
     q.put_ulong(f.task_action);
     q.put_ulong(f.task_area);
     q.put_ulong(f.task_object);
-    if from(major, minor, 0x2a) {
+    if version >= SaveVersion::minor(0x2a) {
         q.put_ulong(f.civ_points);
     }
     q.put_ulong(f.player_attribute_mode);
@@ -157,7 +153,7 @@ pub fn effect_save<S: Stream>(s: &mut S, f: &EeScenarioEffectFields, major: u32,
     q.put_bool(f.uses_percent);
     q.put_bool(f.is_add_technology);
     q.put_bool(f.uses_place_area);
-    if from(major, minor, 0x14) {
+    if version >= SaveVersion::minor(0x14) {
         q.put_bool(f.b193);
     }
     q.put_ulong(f.ai_action);
@@ -249,9 +245,12 @@ pub fn condition_save<S: Stream>(s: &mut S, f: &EeScenarioConditionFields) -> i3
     q.r
 }
 
+/// The parent and percent flag use only the minor word, even in a later major version.
+/// The attribute fix-up below uses the full version.
+///
 /// `EESMObject::Load`: the units are appended (the list is not cleared); the parent from minor version 0x2a, the
 /// percent flag from 0x15; files before 0.0xcd number the attributes after Construction Complete 3 lower.
-pub fn object_load<S: Stream>(s: &mut S, f: &mut EeScenarioObjectFields, major: u32, minor: u32) -> i32 {
+pub fn object_load<S: Stream>(s: &mut S, f: &mut EeScenarioObjectFields, version: SaveVersion) -> i32 {
     let mut q = Seq::new(s);
     q.string(SavedText::Name);
     let mut count: u32 = 0;
@@ -272,7 +271,7 @@ pub fn object_load<S: Stream>(s: &mut S, f: &mut EeScenarioObjectFields, major: 
     q.ulong(&mut f.owner);
     q.ulong(&mut f.family);
     q.ulong(&mut f.class);
-    if minor >= 0x2a {
+    if version.minor >= 0x2a {
         q.ulong(&mut f.parent);
     }
     q.ulong(&mut f.min_count);
@@ -288,7 +287,7 @@ pub fn object_load<S: Stream>(s: &mut S, f: &mut EeScenarioObjectFields, major: 
     q.ulong(&mut f.near_mode);
     q.ulong(&mut f.near_object);
     q.ulong(&mut f.attribute);
-    if q.ok() && major == 0 && minor < 0xcd && f.attribute > ATTRIBUTE_CONSTRUCTION_COMPLETE {
+    if q.ok() && version < SaveVersion::minor(0xcd) && f.attribute > ATTRIBUTE_CONSTRUCTION_COMPLETE {
         f.attribute += 3;
     }
     q.ulong(&mut f.attribute_min);
@@ -296,7 +295,7 @@ pub fn object_load<S: Stream>(s: &mut S, f: &mut EeScenarioObjectFields, major: 
     q.ulong(&mut f.visible_by_player);
     q.ulong(&mut f.state);
     q.ulong(&mut f.selected_by_player);
-    if minor >= 0x15 {
+    if version.minor >= 0x15 {
         q.bool(&mut f.is_attribute_percent);
     }
     q.ulong(&mut f.l64);
@@ -304,7 +303,7 @@ pub fn object_load<S: Stream>(s: &mut S, f: &mut EeScenarioObjectFields, major: 
 }
 
 /// `EESMObject::Save` (the parent from minor version 0x2a, the percent flag from 0x15).
-pub fn object_save<S: Stream>(s: &mut S, f: &EeScenarioObjectFields, minor: u32) -> i32 {
+pub fn object_save<S: Stream>(s: &mut S, f: &EeScenarioObjectFields, version: SaveVersion) -> i32 {
     let mut q = Seq::new(s);
     q.put_string(SavedText::Name);
     q.put_list();
@@ -312,7 +311,7 @@ pub fn object_save<S: Stream>(s: &mut S, f: &EeScenarioObjectFields, minor: u32)
     q.put_ulong(f.owner);
     q.put_ulong(f.family);
     q.put_ulong(f.class);
-    if minor >= 0x2a {
+    if version.minor >= 0x2a {
         q.put_ulong(f.parent);
     }
     q.put_ulong(f.min_count);
@@ -333,7 +332,7 @@ pub fn object_save<S: Stream>(s: &mut S, f: &EeScenarioObjectFields, minor: u32)
     q.put_ulong(f.visible_by_player);
     q.put_ulong(f.state);
     q.put_ulong(f.selected_by_player);
-    if minor >= 0x15 {
+    if version.minor >= 0x15 {
         q.put_bool(f.is_attribute_percent);
     }
     q.put_ulong(f.l64);
@@ -523,7 +522,7 @@ pub fn media_strings<S: Stream>(s: &mut S, save: bool) -> i32 {
 /// `EESMDialogMessage::Load` (`save` false: the text, the unit type, the sound, the duration,
 /// the unit, the scroll speed, and from version 0.200 on the cinematic flag) or `::Save` (all of them): the first
 /// error.
-pub fn message_io<S: Stream>(s: &mut S, n: &mut MessageNumbers, major: u32, minor: u32, save: bool) -> i32 {
+pub fn message_io<S: Stream>(s: &mut S, n: &mut MessageNumbers, version: SaveVersion, save: bool) -> i32 {
     let mut q = Seq::new(s);
     if save {
         q.put_string(SavedText::Text);
@@ -541,7 +540,7 @@ pub fn message_io<S: Stream>(s: &mut S, n: &mut MessageNumbers, major: u32, mino
     q.ulong(&mut n.duration);
     q.ulong(&mut n.unit_id);
     q.long(&mut n.scroll_speed);
-    if !(major == 0 && minor <= 199) {
+    if version >= SaveVersion::minor(200) {
         q.bool(&mut n.cinematic);
     }
     q.r
@@ -559,11 +558,10 @@ pub struct MessageNumbers {
 
 /// The sound file names of a saved `PS_TAG_SCENARIO` chunk's effects that play a sound or send a dialogue, in the
 /// file's order, without allocating or mutating [`crate::World`] or [`crate::scenario::store::ScenarioStore`].
-pub fn scan_effect_sounds(file: &mut dyn ee_base::fs::FsFile, major: u32, minor: u32) -> Result<Vec<Vec<u8>>, i32> {
+pub fn scan_effect_sounds(file: &mut dyn ee_base::fs::FsFile, version: SaveVersion) -> Result<Vec<Vec<u8>>, i32> {
     struct FileScan<'a> {
         file: &'a mut dyn ee_base::fs::FsFile,
-        major: u32,
-        minor: u32,
+        version: SaveVersion,
         reading_effect: bool,
         file_name: Vec<u8>,
         sounds: Vec<Vec<u8>>,
@@ -640,7 +638,7 @@ pub fn scan_effect_sounds(file: &mut dyn ee_base::fs::FsFile, major: u32, minor:
                     self.reading_effect = true;
                     self.file_name.clear();
                     let mut f = effect_defaults();
-                    let r = effect_load(self, &mut f, self.major, self.minor);
+                    let r = effect_load(self, &mut f, self.version);
                     self.reading_effect = false;
                     let sound =
                         matches!(f.action(), Some(EffectAction::Media(MediaKind::PlaySound | MediaKind::SendDialogue)));
@@ -649,11 +647,9 @@ pub fn scan_effect_sounds(file: &mut dyn ee_base::fs::FsFile, major: u32, minor:
                     }
                     r
                 }
-                ScenarioElementKind::Objects => {
-                    object_load(self, &mut EeScenarioObjectFields::default(), self.major, self.minor)
-                }
+                ScenarioElementKind::Objects => object_load(self, &mut EeScenarioObjectFields::default(), self.version),
                 ScenarioElementKind::Areas => area_load(self, &mut EeScenarioAreaSave::default()),
-                ScenarioElementKind::Pending => effect_load(self, &mut effect_defaults(), self.major, self.minor),
+                ScenarioElementKind::Pending => effect_load(self, &mut effect_defaults(), self.version),
             }
         }
         fn media(&mut self, save: bool) -> i32 {
@@ -664,16 +660,16 @@ pub fn scan_effect_sounds(file: &mut dyn ee_base::fs::FsFile, major: u32, minor:
             let mut r = self.read_ulong(&mut count);
             let mut i = 0u32;
             while i < count && r == 0 {
-                r = message_io(self, &mut MessageNumbers::default(), self.major, self.minor, save);
+                r = message_io(self, &mut MessageNumbers::default(), self.version, save);
                 i += 1;
             }
             r
         }
     }
 
-    let mut scan = FileScan { file, major, minor, reading_effect: false, file_name: Vec::new(), sounds: Vec::new() };
+    let mut scan = FileScan { file, version, reading_effect: false, file_name: Vec::new(), sounds: Vec::new() };
     let mut mgr_fields = crate::scenario::manager::EeScenarioManagerFields::default();
-    let r = crate::scenario::manager::load(&mut scan, &mut mgr_fields, minor, None);
+    let r = crate::scenario::manager::load(&mut scan, &mut mgr_fields, version.minor, None);
     if r == 0 {
         Ok(scan.sounds)
     } else {
@@ -692,22 +688,22 @@ mod tests {
         let n = MessageNumbers { scroll_speed: -3, unit_type: 17, duration: 4000, unit_id: 99, cinematic: true };
         let mut b = Bytes::default();
         b.set_strings([(SavedText::Text, b"hi"), (SavedText::Sound, b"snd")]);
-        assert_eq!(message_io(&mut b, &mut n.clone(), 0, 200, true), 0);
+        assert_eq!(message_io(&mut b, &mut n.clone(), SaveVersion::new(0, 200), true), 0);
         let data = b.data;
         assert_eq!(data, b"\x03\0\0\0hi\0\x11\0\0\0\x04\0\0\0snd\0\xa0\x0f\0\0\x63\0\0\0\xfd\xff\xff\xff\x01");
         let mut r = Bytes::over(data.clone());
         let mut got = MessageNumbers::default();
-        assert_eq!(message_io(&mut r, &mut got, 0, 200, false), 0);
+        assert_eq!(message_io(&mut r, &mut got, SaveVersion::new(0, 200), false), 0);
         assert_eq!(got, n);
         assert_eq!(r.strings, b.strings);
         // 0.199: the same reads without the flag (it stays as it was)
         let mut r = Bytes::over(data[..data.len() - 1].to_vec());
         let mut old = MessageNumbers::default();
-        assert_eq!(message_io(&mut r, &mut old, 0, 199, false), 0);
+        assert_eq!(message_io(&mut r, &mut old, SaveVersion::new(0, 199), false), 0);
         assert_eq!(old, MessageNumbers { cinematic: false, ..n });
         // a short file stops at the first error
         let mut r = Bytes::over(vec![]);
-        assert_ne!(message_io(&mut r, &mut MessageNumbers::default(), 1, 0, false), 0);
+        assert_ne!(message_io(&mut r, &mut MessageNumbers::default(), SaveVersion::new(1, 0), false), 0);
     }
 
     fn effect_sample() -> EeScenarioEffectFields {
@@ -732,13 +728,13 @@ mod tests {
         let texts = [Name, Text, Message, S64, S78, NewName, FileName, Description];
         b.strings = texts.into_iter().zip((0..8).map(|i| format!("s{i}").into_bytes())).collect();
         b.ids = vec![3, 1, 4];
-        assert_eq!(effect_save(&mut b, &f, 0, 0x100), 0);
+        assert_eq!(effect_save(&mut b, &f, SaveVersion::new(0, 0x100)), 0);
         // 8 strings of 3+4 bytes, 48 longs and floats, 12 bools, the list's count and 3 ids
         assert_eq!(b.data.len(), 8 * 7 + 48 * 4 + 12 + 4 * 4);
         let mut r = Bytes::over(b.data.clone());
         r.ids = vec![9, 9];
         let mut g = effect_defaults();
-        assert_eq!(effect_load(&mut r, &mut g, 0, 0x100), 0);
+        assert_eq!(effect_load(&mut r, &mut g, SaveVersion::new(0, 0x100)), 0);
         assert_eq!(g, f);
         assert_eq!(r.ids, vec![3, 1, 4]);
         assert_eq!(r.strings, b.strings);
@@ -750,22 +746,22 @@ mod tests {
         let f = effect_sample();
         let mut b = Bytes::default();
         // before 0x14 neither the civ points nor the byte after Uses Place Area are written
-        assert_eq!(effect_save(&mut b, &f, 0, 0x10), 0);
+        assert_eq!(effect_save(&mut b, &f, SaveVersion::new(0, 0x10)), 0);
         let mut full = Bytes::default();
-        effect_save(&mut full, &f, 0, 0x100);
+        effect_save(&mut full, &f, SaveVersion::new(0, 0x100));
         assert_eq!(full.data.len() - b.data.len(), 5);
         // an old file's attribute after Construction Complete moves up 3; the player action 13 down 2
         let mut g = f;
         g.player_action = 13;
         let mut c = Bytes::default();
-        effect_save(&mut c, &g, 1, 0);
+        effect_save(&mut c, &g, SaveVersion::new(1, 0));
         let mut r = Bytes::over(c.data.clone());
         let mut h = effect_defaults();
-        assert_eq!(effect_load(&mut r, &mut h, 0, 0xcc), 0);
+        assert_eq!(effect_load(&mut r, &mut h, SaveVersion::new(0, 0xcc)), 0);
         assert_eq!((h.attribute, h.player_action), (23, 11));
         let mut r = Bytes::over(c.data.clone());
         let mut h = effect_defaults();
-        effect_load(&mut r, &mut h, 1, 0);
+        effect_load(&mut r, &mut h, SaveVersion::new(1, 0));
         assert_eq!((h.attribute, h.player_action), (20, 11));
     }
 
@@ -774,12 +770,12 @@ mod tests {
         let mut g = effect_sample();
         g.player_action = 50;
         let mut c = Bytes::default();
-        effect_save(&mut c, &g, 0, 0x100);
+        effect_save(&mut c, &g, SaveVersion::new(0, 0x100));
         // cut inside the trigger state, after the player action
         let cut = 8 * 7 + 4 * 10;
         let mut r = Bytes::over(c.data[..cut + 2].to_vec());
         let mut h = effect_defaults();
-        assert_eq!(effect_load(&mut r, &mut h, 0, 0x100), 9);
+        assert_eq!(effect_load(&mut r, &mut h, SaveVersion::new(0, 0x100)), 9);
         assert_eq!(h.player_action, 0);
         assert_eq!(h.trigger_state, effect_defaults().trigger_state);
         assert_eq!(h.id, 0);
@@ -814,22 +810,28 @@ mod tests {
         let mut b = Bytes::default();
         b.set_strings([(SavedText::Name, b"obj")]);
         b.ids = vec![11, 12];
-        assert_eq!(object_save(&mut b, &f, 0x100), 0);
+        assert_eq!(object_save(&mut b, &f, SaveVersion::minor(0x100)), 0);
         let mut r = Bytes::over(b.data.clone());
         r.ids = vec![10];
         let mut g = object_defaults();
-        assert_eq!(object_load(&mut r, &mut g, 1, 0x100), 0);
+        assert_eq!(object_load(&mut r, &mut g, SaveVersion::new(1, 0x100)), 0);
         assert_eq!(g, f);
         assert_eq!(r.ids, vec![10, 11, 12]);
         // before 0x15: no parent, no percent flag, and the attribute moves up 3
         let mut old = Bytes::default();
         old.set_strings([(SavedText::Name, b"obj")]);
-        object_save(&mut old, &f, 0x14);
+        object_save(&mut old, &f, SaveVersion::minor(0x14));
         assert_eq!(b.data.len() - old.data.len(), 4 + 1 + 8);
         let mut r = Bytes::over(old.data.clone());
         let mut g = object_defaults();
-        assert_eq!(object_load(&mut r, &mut g, 0, 0x14), 0);
+        assert_eq!(object_load(&mut r, &mut g, SaveVersion::new(0, 0x14)), 0);
         assert_eq!((g.parent, g.attribute, g.is_attribute_percent), (0, 20, false));
+
+        // The same short record under a new major keeps the original attribute.
+        let mut r = Bytes::over(old.data);
+        let mut g = object_defaults();
+        assert_eq!(object_load(&mut r, &mut g, SaveVersion::new(1, 0x14)), 0);
+        assert_eq!((g.parent, g.attribute, g.is_attribute_percent), (0, 17, false));
     }
 
     #[test]
@@ -972,7 +974,7 @@ mod tests {
             let mut eff = effect_defaults();
             eff.set_action(action);
             let mut w = MemWriter { mem: &mut mem, sound };
-            assert_eq!(effect_save(&mut w, &eff, 1, 0x2a), 0);
+            assert_eq!(effect_save(&mut w, &eff, SaveVersion::new(1, 0x2a)), 0);
         }
         // 0 objects, 0 areas, 0 timed entries, 0 pending effects
         for _ in 0..4 {
@@ -1003,7 +1005,7 @@ mod tests {
         }
         assert_eq!(mem.set_position(0, 0), Ok(()));
 
-        let scanned = scan_effect_sounds(&mut mem, 1, 0x2a).expect("valid scenario chunk");
+        let scanned = scan_effect_sounds(&mut mem, SaveVersion::new(1, 0x2a)).expect("valid scenario chunk");
         assert_eq!(scanned, [b"horn.wav".to_vec(), b"speech.mp3".to_vec()]);
     }
 }

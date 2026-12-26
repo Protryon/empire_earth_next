@@ -38,8 +38,7 @@ pub(crate) fn read_opened(screen: ScreenId, sim_world: &mut ee_sim::World) -> Op
         ))),
         ScreenId::RandomMap => OpenedTexts::RandomMap(Box::new(read_random_map_snapshot(sim_world))),
         ScreenId::Campaign => {
-            // (its open loaded the campaigns' descriptions into the menus' state)
-            let menus = crate::menu::menus_ffi::MENUS.with_borrow(Clone::clone);
+            let menus = crate::iced_ui::with_built_in_campaigns(|catalog| catalog.clone());
             OpenedTexts::Campaign(campaign::Texts::read(&mut host, &menus, sim_world))
         }
         ScreenId::LoadSave => {
@@ -433,7 +432,7 @@ pub(in crate::iced_ui) fn nav_opened(screen: ScreenId, sim_world: &mut ee_sim::W
         // its activation (a save may be handed on again)
         ScreenId::SaveGame => {
             super::super::with_nav_model(ScreenId::SaveGame, |m| {
-                m.set_selection_event(save_game::CONTROL_FILE_LIST, SaveLoadEvent::ShowSelected)
+                m.set_selection_event(crate::menu::save_load::FileList::Files as u32, SaveLoadEvent::ShowSelected)
             });
             run_save_load_event(SaveLoadEvent::Activate, sim_world);
         }
@@ -445,14 +444,14 @@ pub(in crate::iced_ui) fn nav_opened(screen: ScreenId, sim_world: &mut ee_sim::W
 #[cfg(not(test))]
 fn run_save_load_event(event: SaveLoadEvent, sim_world: &mut ee_sim::World) {
     let mut host = crate::menu::menus_ffi::Form::model();
-    crate::menu::save_load_ffi::dispatch(&mut host, event, sim_world);
+    crate::menu::save_load::dispatch(&mut host, event, sim_world);
 }
 
 /// Execute an iced command on the UI thread without synthesizing a form event.
 #[cfg(not(test))]
 fn run_menu_command(command: crate::menu::menus::MenuCommand, sim_world: &mut ee_sim::World) {
     let mut host = crate::menu::menus_ffi::Form::model();
-    crate::menu::menus_ffi::MENUS.with(|state| crate::menu::menus::execute(&mut host, state, command, sim_world));
+    crate::menu::menus_ffi::run_command(&mut host, command, sim_world);
 }
 
 /// Front-end actions belong to model screens.

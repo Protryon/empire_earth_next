@@ -6,7 +6,7 @@
 //! Only the game's start (the tour, gates.sh) runs most of this; EE-SIM runs the same start-up without a window.
 
 // the C++'s own casts and tests, kept as written
-#![allow(clippy::unnecessary_cast, clippy::bool_comparison, clippy::nonminimal_bool)]
+#![allow(clippy::bool_comparison, clippy::nonminimal_bool)]
 
 use super::database;
 use super::db_text::DbText;
@@ -17,6 +17,7 @@ use ee_audio::sound::managerobj::{InstanceId, SampleId};
 use ee_base::fs::spec::{MemoryFile, TempSpec};
 use ee_base::fs::{self, GameFile};
 use ee_base::string_ids;
+use ee_render::window::WindowStyle;
 use ee_sim::game_ids::EESoundID;
 use ee_sim::ids::GraphicObjectHandle;
 use std::ffi::CStr;
@@ -230,7 +231,10 @@ pub(super) fn initialize_services(
         ee_base::input::system::initialize(cell.window.platform_window().is_some(), key_names, 250);
         fp::round_to_nearest();
         if !startup_sounds(cell, shutdown) {
-            super::window_os_op(cell, 0);
+            #[cfg(not(test))]
+            if let Some(window) = cell.window.platform_window() {
+                window.show(false);
+            }
             let message = super::wstr::text(string_ids::IDS_EMPIRE_EARTH_ART_OF_CONQUEST_REQUIRES_SOUND);
             let title = super::wstr::text(string_ids::IDS_ERROR_CANT_RUN_16EA);
             super::app_direct_ops::message_show_error(&title, &message);
@@ -510,7 +514,10 @@ pub fn initialize_runtime(
 /// EEStartMenuScreen: the menus' screen after start-up (the port plays no intro movies).
 pub fn show_menu(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     owner.graphics().access(|g| g.show()); // the start-up's black frame
-    super::window_os_op(owner, 1);
+    #[cfg(not(test))]
+    if let Some(window) = owner.window.platform_window() {
+        window.raise();
+    }
     if let Some(m) = ee_base::input::system::mouse() {
         m.resume();
     }
@@ -518,7 +525,7 @@ pub fn show_menu(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::Wo
         k.resume();
     }
     // the menus run at EEMenuWidth x EEMenuHeight (the original's 1024x768)
-    let size = [super::posix_main::menu_width() as u32, super::posix_main::menu_height() as u32];
+    let size = [super::posix_main::menu_width(), super::posix_main::menu_height()];
     change_screen(owner, size, false, sim_world);
     if let Some(m) = ee_base::input::system::mouse() {
         m.suspend();
@@ -539,9 +546,6 @@ pub fn shutdown_graphics(owner: &crate::sim_world::WorldCell) {
     // (was `delete gModelManager`: its destructor's `RemoveAllModels`; the model cache is the renderer's)
     let _ = graphics.media().models.remove_all();
 }
-
-/// `kThreadMessageQuit`: every thread's message loop stops on it.
-const THREAD_MESSAGE_QUIT: u32 = 0x401;
 
 /// Drain queued work while the originating session can still reach its worker.
 fn shut_down_physics(quit_thread: impl FnOnce(), detach: impl FnOnce(), delete: impl FnOnce()) {
@@ -569,7 +573,7 @@ pub(crate) fn shut_down_workers(
     let retiring = physics.clone();
     shut_down_physics(
         move || {
-            worker.rts.thread.get().expect("live physics thread").post(THREAD_MESSAGE_QUIT, 0, 0, true);
+            worker.rts.thread.get().expect("live physics thread").post(crate::physics::WorkerMessage::Quit);
             worker.rts.thread_done.wait();
         },
         || owner.detach_physics(&retiring),
@@ -674,19 +678,24 @@ pub fn initialize_display(owner: &crate::sim_world::WorldCell) -> bool {
     let opened = if !super::global_objects::with_settings(|p| p.full_screen) {
         let size =
             super::global_objects::with_settings(|s| crate::app::settings::window_client_size(s, display.logical));
-        let (ww, wh) = size.unwrap_or((800, 600));
-        let opened = owner.window.open(0.0, 0.0, ww, wh, TITLE, 1);
+        let opened = owner.window.open(TITLE, size.unwrap_or((800, 600)), WindowStyle::Windowed);
+        #[cfg(not(test))]
         if opened {
-            super::window_os_op(owner, 2);
+            if let Some(window) = owner.window.platform_window() {
+                window.set_fixed_size(true);
+            }
         }
         opened
     } else {
-        let (dw, dh) = ee_render::renderer::modes::desktop_size(&display);
-        owner.window.open(0.0, 0.0, dw, dh, TITLE, 0)
+        let size = ee_render::renderer::modes::desktop_size(&display);
+        owner.window.open(TITLE, size, WindowStyle::Borderless { origin: (0.0, 0.0) })
     };
     verify(opened, 3523);
     // typed text always arrives (WM_CHAR did): the window's text input is on from the start
-    super::window_os_op(owner, 3);
+    #[cfg(not(test))]
+    if owner.window.platform_window().is_some() {
+        ee_base::plat_winit::start_text_input();
+    }
     attach_window(owner);
     true
 }
@@ -851,7 +860,7 @@ fn load_family(
         f,
         ee_data::tables::DbDamageTable::SIZE,
         &mut |count| {
-            total_count = count as u32;
+            total_count = count;
             counted = true;
             percents.borrow_mut().resize(count as usize * COLS, 0);
             true
@@ -1296,6 +1305,12 @@ fn start_sample(
         return None;
     };
     Some((sample, instance))
+}
+
+/// How long a sound file plays, without playing it. None: no sound here, or no such file.
+pub(crate) fn sound_length_ms(name: &[u8]) -> Option<u32> {
+    let sm = ee_audio::sound::managerobj::current()?;
+    try_sound_names(name, |path| sm.file_duration_ms(path))
 }
 
 /// UI, session and scenario effects share one sound category. The sample and the playing instance

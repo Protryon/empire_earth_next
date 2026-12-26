@@ -1,7 +1,6 @@
 //! The continent manager's saved regions put back (AI Thread cluster round 7; was EEAIContinentSave.cpp's
 //! EERestoreContinentRegions and its TownOrHerd): the block read, the players' towns and herds given their saved
 //! serials and filed again, the serial counter; a damaged block rebuilds the regions as an older save's load does.
-#![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
 use std::collections::BTreeMap;
 

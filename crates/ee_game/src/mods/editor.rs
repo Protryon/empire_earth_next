@@ -205,7 +205,7 @@ pub(crate) fn action_of(whole: Option<&SewKind>, paint: Option<SePaintKind>) -> 
             SewKind::Exit => EditorAction::Exit,
             SewKind::QuickSave { .. } => EditorAction::QuickSave,
             SewKind::Rotate { .. } => EditorAction::RotateUnits,
-            SewKind::PaintArea { .. } => EditorAction::PaintArea,
+            SewKind::PaintArea(_) => EditorAction::PaintArea,
             SewKind::BlankMap { .. } => EditorAction::CreateBlankMap,
             SewKind::RandomMap { .. } => EditorAction::CreateRandomMap,
             SewKind::PlaceWall { .. } => EditorAction::PlaceWall,

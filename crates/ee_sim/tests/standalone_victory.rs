@@ -22,7 +22,7 @@ fn game() -> (World, OfflineVictory) {
     let mut world = World::new();
     for (team, slot) in [1_u8, 5].into_iter().enumerate() {
         let mut player = Box::new(Player::new());
-        player.rts.player_id = u32::from(slot);
+        player.rts.player_id = PlayerId::new(slot).unwrap();
         player.kind.kind = EeUnitsPlayerKindTag::Human;
         player.saved.end_of_game_count = 1;
         world.set_player(PlayerId::new(slot).unwrap(), player);

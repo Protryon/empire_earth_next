@@ -1,6 +1,7 @@
 use super::*;
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::kinds::MachineType;
+use crate::astar::machine::test_step;
 
 use std::sync::Mutex;
 
@@ -76,11 +77,11 @@ fn the_flat_costs() {
     let a = query(Kind::Attackable { unit: UnitHandle::fixture(1), range_squared: 0.0 });
     let w = query(Kind::WallsDoNotBlock);
     let p = query(Kind::WallPather);
-    assert_eq!(a.cost(0, 0, 1, 1, 0, 0), 10);
-    assert_eq!(w.cost(0, 0, 1, 0, 0, 0), 10);
-    assert_eq!(w.cost(0, 0, 1, 1, 0, 0), 14);
-    assert_eq!(p.cost(3, 3, 3, 4, 0, 0), 10);
-    assert_eq!(p.cost(3, 3, 4, 4, 0, 0), 14);
+    assert_eq!(a.cost(test_step((0, 0), (1, 1), Some((0, 0)))), 10);
+    assert_eq!(w.cost(test_step((0, 0), (1, 0), Some((0, 0)))), 10);
+    assert_eq!(w.cost(test_step((0, 0), (1, 1), Some((0, 0)))), 14);
+    assert_eq!(p.cost(test_step((3, 3), (3, 4), Some((0, 0)))), 10);
+    assert_eq!(p.cost(test_step((3, 3), (4, 4), Some((0, 0)))), 14);
     assert!(GraphPlanner::storm(true).graph_can_enter(
         &crate::World::new(),
         &crate::astar::graph_search::EeAStarGraphGoalRec::new(),
@@ -97,31 +98,34 @@ fn the_attackable_modifier_moves_only_the_goal_it_borrows() {
     let other = goal;
     let m = TilePlan(Kind::Attackable { unit: UnitHandle::fixture(1), range_squared: 9.0 });
     assert!(m.check_node(&mut goal, None));
-    assert!(!m.check_node(&mut goal, Some((14, 10))), "16 is out of range");
+    assert!(!m.check_node(&mut goal, Some(TilePoint { x: 14, y: 10 })), "16 is out of range");
     assert_eq!(goal.destination, TilePoint { x: 10, y: 10 });
-    assert!(m.check_node(&mut goal, Some((13, 10))), "9 is in range");
+    assert!(m.check_node(&mut goal, Some(TilePoint { x: 13, y: 10 })), "9 is in range");
     assert_eq!(goal.destination, TilePoint { x: 13, y: 10 });
     assert_eq!(goal.goal, TilePoint { x: 13, y: 10 });
     assert_eq!(other.goal, TilePoint { x: 10, y: 10 });
     let s = TilePlan(Kind::BoundedSea);
     assert!(s.check_node(&mut goal, None));
-    assert!(!s.check_node(&mut goal, Some((1, 1))));
+    assert!(!s.check_node(&mut goal, Some(TilePoint { x: 1, y: 1 })));
     let storm = TilePlan(Kind::Storm(StormShaper { max_steps: 0, ..Default::default() }));
-    assert!(storm.check_node(&mut goal, Some((1, 1))), "no steps left");
+    assert!(storm.check_node(&mut goal, Some(TilePoint { x: 1, y: 1 })), "no steps left");
 }
 
 #[test]
 fn the_squared_distance_is_two_float_terms() {
-    assert_eq!(distance_squared_f(0, 0, 3, 4), 25.0);
-    assert_eq!(distance_squared_f(-2, 5, 1, 1), 25.0);
+    assert_eq!(distance_squared_f(TilePoint::new(0, 0), TilePoint::new(3, 4)), 25.0);
+    assert_eq!(distance_squared_f(TilePoint::new(-2, 5), TilePoint::new(1, 1)), 25.0);
     // large terms each rounded to a float before the sum
-    assert_eq!(distance_squared_f(0, 0, 16_777_217, 0), 16_777_217i64.pow(2) as i32 as f32);
+    assert_eq!(
+        distance_squared_f(TilePoint::new(0, 0), TilePoint::new(16_777_217, 0)),
+        16_777_217i64.pow(2) as i32 as f32
+    );
 }
 
 #[test]
 fn the_saved_route_planners_come_back() {
     let mut out = EePathSavedGraph::default();
-    let mut i = Influence { player: 3, enemy: 2, ..Default::default() };
+    let mut i = Influence::new(PlayerId::new(3).unwrap(), PlayerId::new(2).unwrap());
     i.weights[4] = 1.5;
     let planner = GraphPlanner::EnemyAvoidance(i);
     assert_eq!(planner.save(&mut out), SAVED_ENEMY_AVOIDANCE);
@@ -129,9 +133,26 @@ fn the_saved_route_planners_come_back() {
     out.modifier = SAVED_ENEMY_AVOIDANCE as i32;
     assert_eq!(from_saved(&out), Some(planner));
     assert_eq!(GraphPlanner::storm(false).save(&mut out), SAVED_STORM_SNOW);
-    for (kind, want) in [(2, Some(GraphPlanner::wall(0, 0))), (9, Some(GraphPlanner::StormRain)), (5, None)] {
+    for (kind, want) in
+        [(2, Some(GraphPlanner::wall(PlayerId::GAIA, PlayerId::GAIA))), (9, Some(GraphPlanner::StormRain)), (5, None)]
+    {
         let s = EePathSavedGraph { modifier: kind, ..Default::default() };
         assert_eq!(from_saved(&s), want);
+    }
+}
+
+#[test]
+fn invalid_planner_players_keep_both_saved_words_and_match_no_live_slot() {
+    for modifier in [SAVED_ENEMY_AVOIDANCE as i32, 2] {
+        let input =
+            EePathSavedGraph { modifier, modifier_player: 0x8000_0001, modifier_enemy: u32::MAX, ..Default::default() };
+        let planner = from_saved(&input).unwrap();
+        let (GraphPlanner::EnemyAvoidance(info) | GraphPlanner::WallPlanner(info)) = planner else { panic!() };
+        assert_eq!(info.player.slot(), None);
+        assert_eq!(info.enemy.slot(), None);
+        let mut out = EePathSavedGraph::default();
+        assert_eq!(planner.save(&mut out) as i32, modifier);
+        assert_eq!((out.modifier_player, out.modifier_enemy), (input.modifier_player, input.modifier_enemy));
     }
 }
 
@@ -185,9 +206,9 @@ fn avoidance_penalizes_only_hostile_neighbors_and_only_once() {
     let mut world = FakeWorld::default();
     let mut player = Box::new(Player::new());
     let mut enemy = Box::new(Player::new());
-    player.rts.player_id = 1;
+    player.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
     player.saved.enemies[2] = 1;
-    enemy.rts.player_id = 2;
+    enemy.rts.player_id = crate::ids::PlayerId::new(2).unwrap();
     let mut arena = crate::World::new();
     world.rts.players[1] = Some(arena.name_player(&mut player));
     world.rts.players[2] = Some(arena.name_player(&mut enemy));
@@ -195,16 +216,17 @@ fn avoidance_penalizes_only_hostile_neighbors_and_only_once() {
     arena.set_player(crate::ids::PlayerId::new(2).unwrap(), enemy);
     let view = WorldView::fixture(&world).in_arena(&arena);
     let mut table = crate::cp::influence::EeCpInfluence::new(90, 9, 3);
-    let step =
-        SectorStep { location: crate::astar::hull::EeHullPoint::new(18, 18), kind: None, straight: false, other: true };
+    let step = SectorStep { location: TilePoint::new(18, 18), kind: None, straight: false, other: true };
     let cost = |table: &crate::cp::influence::EeCpInfluence, size, player| {
-        step.avoidance_cost(size, |rect| crate::cp::ffi::influence_enemies(table, &view, player, rect, true, true))
+        step.avoidance_cost(size, |rect| {
+            crate::cp::ffi::influence_enemies(table, &view, PlayerId::new(player).unwrap(), rect, true, true)
+        })
     };
-    table.add(1, 20, 19, 19);
-    table.add(2, 30, 36, 18);
+    table.add(PlayerId::new(1).unwrap(), 20, [19, 19]);
+    table.add(PlayerId::new(2).unwrap(), 30, [36, 18]);
     assert_eq!(cost(&table, 9, 1), 14);
-    table.add(2, 10, 9, 18);
-    table.add(2, 15, 27, 27);
+    table.add(PlayerId::new(2).unwrap(), 10, [9, 18]);
+    table.add(PlayerId::new(2).unwrap(), 15, [27, 27]);
     assert_eq!(cost(&table, 9, 1), 364);
     assert_eq!(cost(&table, 0, 1), 14);
     assert_eq!(cost(&table, 9, 2), 14);

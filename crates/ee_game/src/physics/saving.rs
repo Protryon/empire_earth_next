@@ -1,6 +1,7 @@
 //! The saves the simulation makes at a tick's end: the auto save, the asked ones, and the loaded clock and counters.
 
 use super::*;
+use ee_base::fs;
 
 /// The host's auto-save request to every client and itself (`SendToAllAndWait(new EEMRecord(LoadOrSaveGame,
 /// {0, 1, CTs processed, TMGetTime(), 1, 0, name}), 15000, 12)`; the record's string a UWideString of `name`, a C
@@ -28,7 +29,7 @@ fn send_auto_save(name: &[u8]) {
 struct SaveFile<'w> {
     world: &'w mut ee_sim::World,
     physics: &'w EePhysicsObject,
-    file: &'w mut ee_base::fs::GameFile,
+    file: &'w mut fs::GameFile,
 }
 
 impl ee_sim::units::save_prim::SaveIo for SaveFile<'_> {
@@ -36,16 +37,16 @@ impl ee_sim::units::save_prim::SaveIo for SaveFile<'_> {
         ee_sim::units::save_prim::SaveIo::remaining_bytes(&*self.file)
     }
 
-    fn transfer(&mut self, field: ee_sim::units::save_prim::Primitive<'_>) -> i32 {
+    fn transfer(&mut self, field: ee_sim::units::save_prim::Primitive<'_>) -> fs::Result<()> {
         self.file.transfer(field)
     }
 }
 
 impl ee_sim::units::physics_save::PhysicsSave for SaveFile<'_> {
-    fn load_rts(&mut self) -> i32 {
+    fn load_rts(&mut self) -> fs::Result<()> {
         sys::physics_load(self.physics, self.file, self.world)
     }
-    fn save_rts(&mut self) -> i32 {
+    fn save_rts(&mut self) -> fs::Result<()> {
         sys::physics_save(self.physics, self.file, self.world.gameplay_seed())
     }
 }
@@ -53,59 +54,51 @@ impl ee_sim::units::physics_save::PhysicsSave for SaveFile<'_> {
 pub(super) fn begin_load(
     physics: &EePhysicsObject,
     destination: &mut ee_sim::World,
-) -> Result<EeUnitsPhysicsSaved, i32> {
-    let saved = physics.timing_snapshot_in(destination)?;
+) -> fs::Result<EeUnitsPhysicsSaved> {
+    let saved = physics.timing_snapshot(destination)?;
     destination.set_loaded_seed(None);
     Ok(saved)
 }
 
 /// Read the trailing network counters before committing the pending seed.
 /// The clock and RTS fields retain their legacy partial-read behavior.
-pub(super) fn network_counters(file: &mut impl ee_sim::units::save_prim::SaveIo) -> Result<[u32; 8], i32> {
+pub(super) fn network_counters(file: &mut impl ee_sim::units::save_prim::SaveIo) -> fs::Result<[u32; 8]> {
     let mut counters = [0; 8];
     for counter in &mut counters {
-        let status = file.read_ulong(counter);
-        if status != 0 {
-            return Err(status);
-        }
+        file.read_ulong(counter)?;
     }
     Ok(counters)
 }
 
 pub(crate) fn load_multiplayer(
     p: &EePhysicsObject,
-    file: &mut ee_base::fs::GameFile,
-    version: (u32, u32),
+    file: &mut fs::GameFile,
+    version: ee_sim::save_versions::SaveVersion,
     destination: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     sim_world: &mut ee_sim::World,
-) -> Result<[u32; 8], i32> {
+) -> fs::Result<[u32; 8]> {
     let owner = p.owner;
     if !std::sync::Arc::ptr_eq(&owner.shared(), destination) {
-        return Err(ee_base::fs::Error::Failed.code());
+        return Err(fs::Error::Failed);
     }
     // Copy the physics fields before reading the RTS block into this world.
     let mut saved = begin_load(p, sim_world)?;
     let mut c = SaveFile { world: sim_world, physics: p, file };
     // the record loaded into a copy: no `&mut` into the physics object is held across the RTS part's host call
     // (it loads RTSPhysics' record, never these members)
-    let result = ee_sim::units::physics_save::load(&mut c, &mut saved, version.0, version.1);
+    let result = ee_sim::units::physics_save::load(&mut c, &mut saved, version);
     p.install_loaded_clock(c.world, saved)?;
 
-    if result != 0 {
-        return Err(result);
-    }
+    result?;
     let counters = network_counters(&mut c)?;
     sim_world.set_loaded_seed(Some(sim_world.gameplay_seed()));
     Ok(counters)
 }
 
 /// `EEPhysics::Save`: the physics record preceding the network counters.
-pub fn physics_save(p: &EePhysicsObject, file: &mut ee_base::fs::GameFile, sim_world: &mut ee_sim::World) -> i32 {
+pub fn physics_save(p: &EePhysicsObject, file: &mut fs::GameFile, sim_world: &mut ee_sim::World) -> fs::Result<()> {
     let mut c = SaveFile { world: sim_world, physics: p, file };
-    let saved = match p.timing_snapshot(c.world) {
-        Ok(saved) => saved,
-        Err(status) => return status,
-    };
+    let saved = p.timing_snapshot(c.world)?;
     ee_sim::units::physics_save::save(&mut c, &saved)
 }
 

@@ -1,9 +1,6 @@
 //! Live area queries and herd actions. Unit reads return owned facts so goals,
 //! formations and births can reenter the simulation after the borrow ends.
 
-// `c_long`/`c_ulong` are 32 bits on Windows and 64 elsewhere
-#![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
-
 use crate::astar::kinds::{AreaType, ContinentCategory};
 use crate::ids::{AreaRef, ClassId, HerdHandle, UnitClassHandle, UnitHandle};
 #[cfg(not(test))]
@@ -165,7 +162,7 @@ use super::herd::{EeHerdRect, GrazeTimers, ShipSearch, TargetQuery, Targets};
 fn bounds_in(w: &crate::World, area: impl crate::astar::objects::AreaKey) -> EeHerdRect {
     let b =
         crate::astar::objects::area_ref_in(w.areas(), w.towns(), area).map(|a| a.area.hull_bounds).unwrap_or_default();
-    EeHerdRect { bottom: b.bottom as i32, left: b.left as i32, right: b.right as i32, top: b.top as i32 }
+    EeHerdRect { bottom: b.bottom, left: b.left, right: b.right, top: b.top }
 }
 
 fn continent(w: &crate::World, id: u16) -> Option<(Option<ContinentCategory>, EeHerdRect)> {
@@ -191,7 +188,7 @@ fn units_in_rect(
         return Vec::new();
     };
     let mut units = Vec::new();
-    grid.visit_units((left, top, right, bottom), |w, v, x, y| {
+    grid.visit_units(crate::units::uu_tiles::TileRect { left, top, right, bottom }, |w, v, x, y| {
         let c = v.class_in(w);
         let facts = FilterUnit {
             on_map: (x as u32) < cm.width && (y as u32) < cm.height,
@@ -709,7 +706,7 @@ struct Birth {
 struct BirthPlan {
     class: Option<UnitClassHandle>,
     tile: [i32; 2],
-    player: i32,
+    player: crate::ids::PlayerId,
     growth: f32,
 }
 
@@ -721,7 +718,11 @@ impl Selection for Birth {
         Some(BirthPlan {
             class: w.unit_classes().handle_at(fields.unit_type as usize),
             tile: u.rts.tile_or_far(),
-            player: u.rts.player.and_then(|id| w.player(id)).map_or(0, |p| p.raw_id() as i32),
+            player: u
+                .rts
+                .player
+                .and_then(|id| w.player(id))
+                .map_or(crate::ids::PlayerId::GAIA, crate::world::Player::player_id),
             growth: fields.newborn_growth,
         })
     }
@@ -749,7 +750,7 @@ impl PlayerMutation for Newborn {
             .map_or(0, |c| c.unit_class().fields.target_search_interval);
         if let Some(u) = world.units_mut().get_mut(id) {
             u.complex.grow_time = self.now.wrapping_add(4000);
-            u.complex.target_search_timer = search as i32;
+            u.complex.target_search_timer = search;
         }
         self.created
     }

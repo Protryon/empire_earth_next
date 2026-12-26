@@ -115,6 +115,7 @@ impl FillState {
 
 /// What one filling of the render lists knows of its frame (`EERenderFrameInfo`).
 struct FrameInfo<'a> {
+    player: Option<PlayerHandle>,
     picked_unit: Option<UnitHandle>,
     yaw: f32,
     fighting: f32,
@@ -513,7 +514,7 @@ impl FillHost for GameFill<'_> {
         self.complex_rec(unit).physical_model.scale
     }
     fn physical_frame(&mut self, unit: UnitId) -> u32 {
-        self.complex_rec(unit).physical_model.frame as u32
+        self.complex_rec(unit).physical_model.frame
     }
     fn tint(&mut self, unit: UnitId) -> GeColor {
         let mc = self.complex_rec(unit).complex.color;
@@ -833,7 +834,7 @@ fn fill_doppelganger_object(
     let scale = class.scale;
     let id = super::unit_id(unit, sim_world) as i32;
     let size = class.tile_size;
-    let place = capture::object_place(id, size, x as i32, y as i32);
+    let place = capture::object_place(id, size, x, y);
     let z = terrain_in(sim_world).mesh_z(place.0, place.1);
     let t = placed(info.yaw, place.0, place.1, z);
     let Some(graphic) = Gobj::of(owner.shared().graphics.active(), image.model) else { return };
@@ -1027,7 +1028,7 @@ fn fill_ghost_records(
             class_scale: uc.scale,
             air: uc.domains.has(Domains::AIR),
             category: uc.category,
-            animation: g.animation as i32,
+            animation: g.animation,
             grid_size: uc.tile_size,
             current_frame: g.frame as u32,
             next_frame: g.frame as u32,
@@ -1137,8 +1138,7 @@ fn drawn_unit(
     part: Part,
     tile: Option<ee_sim::ids::TileHandle>,
     drawn: &mut FxHashSet<UnitHandle>,
-    player: Option<PlayerHandle>,
-    camera_yaw: f32,
+    info: &FrameInfo<'_>,
     sim_world: &ee_sim::World,
 ) -> Option<DrawnUnit> {
     let (units, objects) = lists.counts();
@@ -1148,7 +1148,7 @@ fn drawn_unit(
         |w, anchor| {
             let u = part.resolve(w, anchor)?;
             let t = ee_sim::world::TileView::from_world_handle(w, tile).expect("a tile");
-            let p = ee_sim::world::PlayerView::from_world_handle(w, player).expect("a player");
+            let p = ee_sim::world::PlayerView::from_world_handle(w, info.player).expect("a player");
             let facts = ee_render::frame::fill::unit_drawn_facts(w, u, t, p, free_camera, units, objects);
             let complex = u.complex_key_in(w);
             let physical = u.unit_fields().complex_unit.and_then(|id| w.units().get(id)).map(|c| {
@@ -1165,7 +1165,7 @@ fn drawn_unit(
         },
         sim_world,
     )?;
-    let mut ask = DrawnAsk { owner, unit, drawn, scale: facts.scale, camera_yaw, physical };
+    let mut ask = DrawnAsk { owner, unit, drawn, scale: facts.scale, camera_yaw: info.scene.camera_yaw, physical };
     let visible = ee_render::frame::walk::unit_drawn(&facts, &mut ask, sim_world)
         && !super::picker::contains(owner, facts.id as u32);
     Some(DrawnUnit { id, unit, scale: facts.scale, tree: facts.is_tree, complex, visible })
@@ -1192,6 +1192,7 @@ pub(crate) fn fill_render_lists(
     let camera = &owner.camera;
     terrain_setup(g, owner, camera, sim_world);
     let mut info = FrameInfo {
+        player,
         picked_unit: None,
         yaw: 0.0,
         fighting: 0.0,
@@ -1246,9 +1247,7 @@ pub(crate) fn fill_render_lists(
             }
             for &first in super::map::tile_units_in(tile, sim_world) {
                 let mut part = Part::Outer(first);
-                while let Some(candidate) =
-                    drawn_unit(lists, owner, part, tile, &mut drawn, player, info.scene.camera_yaw, sim_world)
-                {
+                while let Some(candidate) = drawn_unit(lists, owner, part, tile, &mut drawn, &info, sim_world) {
                     part = Part::After(candidate.id);
                     if candidate.visible {
                         if !candidate.tree && candidate.complex.is_some() {
@@ -1404,7 +1403,7 @@ mod tests {
             upgrade.links.model = graphics[player_id];
             let upgrade = world.register_upgrade(upgrade);
             let mut player = Box::new(Player::new());
-            player.rts.player_id = player_id as u32;
+            player.rts.player_id = PlayerId::from_index(player_id).unwrap();
             player.objects.upgrades = vec![None, Some(upgrade)];
             let id = PlayerId::from_index(player_id).unwrap();
             world.set_player(id, player);

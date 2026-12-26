@@ -5,13 +5,10 @@
 //! name and suffix, slot, result, end time, team, resources, flags, statistics), every player's resources and
 //! statistics after it (the top-ups of the computers' gathered totals) and the physics random seed. The history belongs
 //! to the simulation world; the statistics' series are ee_sim units player_stats.rs's.
-#![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use ee_sim::app::capture_record::Record;
+use ee_sim::units::player_stats::Statistic;
 use ee_sim::units::player_stats::{EeUnitsPlayerStats, EeUnitsStatsHistoryTail};
-
-/// The series of a player's statistics.
-const SERIES: usize = 31;
 
 /// The history's flags: teams locked, victory, scenario, campaign.
 pub fn history_flags(h: &EeUnitsStatsHistoryTail) -> u32 {
@@ -29,13 +26,13 @@ fn text(r: &mut Record, t: &[u8]) {
 
 /// A player's statistics: each series' largest and last value, its count of increases and of points, the end time.
 fn statistics(r: &mut Record, s: &EeUnitsPlayerStats, end_time: u32) {
-    for k in 0..SERIES {
-        r.u32(s.max(k) as u32);
-        r.u32(s.last(k) as u32);
-        r.u32(s.count_increases(k) as u32);
-        r.u32(s.series.get(k).map_or(0, |x| x.points.len()) as u32);
+    for k in Statistic::ALL {
+        r.u32(s.max(k));
+        r.u32(s.last(k));
+        r.u32(s.count_increases(k));
+        r.u32(s.points(k).len() as u32);
     }
-    r.u32(end_time as u32);
+    r.u32(end_time);
 }
 
 /// WSTA (`EEAppCaptureStatisticsSweep`).
@@ -48,9 +45,9 @@ pub(crate) fn capture_sweep(shared: &ee_sim::world::game_hooks::SharedWorld, sim
     let t = history.tail;
     let mut r = Record::for_recording(u32::from_le_bytes(*b"WSTA"), shared.recording.clone());
     // (not start_time: the wall clock at the game's start)
-    r.i32(t.current_record_index as i32);
-    r.i32(t.end_time as i32);
-    r.i32(t.tile_count as i32);
+    r.i32(t.current_record_index);
+    r.i32(t.end_time);
+    r.i32(t.tile_count);
     r.u32(history_flags(&t));
     text(&mut r, &history.campaign_name);
     r.u32(history.records.len() as u32);
@@ -65,17 +62,17 @@ pub(crate) fn capture_sweep(shared: &ee_sim::world::game_hooks::SharedWorld, sim
         text(&mut r, &e.name);
         text(&mut r, &e.name_suffix);
         r.u32(u32::from(m.slot));
-        r.i32(m.result as i32);
-        r.u32(m.end_time as u32);
-        r.u32(m.team as u32);
+        r.i32(m.result);
+        r.u32(m.end_time);
+        r.u32(m.team);
         for k in 2..7 {
-            r.u32(m.resources[k] as u32);
+            r.u32(m.resources[k]);
         }
         r.u32(u32::from(m.is_local) | u32::from(m.is_human) << 1);
         statistics(&mut r, &e.statistics, e.statistics_end_time);
     }
     let players = sim_world.rts_record.num_players;
-    r.u32(players as u32);
+    r.u32(players);
     let roster: Vec<_> = (0..players).map(|i| super::records::player_in(sim_world, i as usize)).collect();
     {
         let world = &*sim_world;

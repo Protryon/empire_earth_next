@@ -1,6 +1,7 @@
 //! Farm collision and terrain geometry. The same ordered vertex writes can
 //! populate a presentation mesh, but the simulation never reads it back.
 
+use ee_base::fs::{Error, FsFile, FsWrite, Result};
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeVector};
 use ee_base::math::um;
 
@@ -49,6 +50,19 @@ impl FarmTerrain for crate::terrain::TerrainField {
         }
         self.mesh_z(x, y)
     }
+}
+
+/// The first drop site's tile chooses a crop variant when a field is built.
+/// A saved field keeps its own variant even if the drop site has changed.
+pub fn crop_variant(site: Option<(i32, i32)>) -> i32 {
+    const VARIANTS: [[i32; 4]; 4] = [[0, 1, 2, 4], [4, 3, 0, 2], [1, 2, 4, 0], [2, 0, 3, 1]];
+    site.map_or(0, |(x, y)| VARIANTS[((x >> 1) & 3) as usize][((y >> 1) & 3) as usize])
+}
+
+/// The crop animation controls whether the collision mesh sways.
+pub fn crop_frame(variant: i32) -> u32 {
+    const FRAMES: [u32; 5] = [13, 7, 8, 11, 9];
+    usize::try_from(variant).ok().and_then(|i| FRAMES.get(i)).copied().unwrap_or(FRAMES[0])
 }
 
 /// A field: its tile area (`area`), vertex row length (`mRowLength`) and the farm's tile size (as a float).
@@ -313,6 +327,54 @@ pub struct FarmHeights {
     pub crops: Option<SurfaceHeights>,
 }
 
+impl FarmHeights {
+    /// Native and standalone saves keep the ground and optional crop
+    /// heights together. A field with no ground has no crop record.
+    pub fn read(f: &mut impl FsFile) -> Result<Option<Self>> {
+        let Some(ground) = read_surface(f)? else { return Ok(None) };
+        Ok(Some(Self { ground, crops: read_surface(f)? }))
+    }
+
+    pub fn write(f: &mut impl FsWrite, heights: Option<&Self>) -> Result<()> {
+        write_surface(f, heights.map(|h| &h.ground))?;
+        if let Some(h) = heights {
+            write_surface(f, h.crops.as_ref())?;
+        }
+        Ok(())
+    }
+}
+
+// A zero count denotes an absent mesh. Each present surface has a
+// world-space origin followed by one local height per vertex.
+fn read_surface(f: &mut impl FsFile) -> Result<Option<SurfaceHeights>> {
+    let count = f.read_u32()?;
+    if count == 0 {
+        return Ok(None);
+    }
+    if count > MAX_SURFACE_VERTICES {
+        return Err(Error::Failed);
+    }
+    let mut read = || Some(f.read_f32()?).filter(|value| value.is_finite()).ok_or(Error::Failed);
+    let base_z = read()?;
+    let vertices = (0..count).map(|_| read()).collect::<Result<_>>()?;
+    Ok(Some(SurfaceHeights { base_z, vertices }))
+}
+
+fn write_surface(f: &mut impl FsWrite, surface: Option<&SurfaceHeights>) -> Result<()> {
+    let Some(surface) = surface else { return f.write_u32(0) };
+    if surface.vertices.is_empty() || surface.vertices.len() > MAX_SURFACE_VERTICES as usize {
+        return Err(Error::Failed);
+    }
+    f.write_u32(surface.vertices.len() as u32)?;
+    for z in std::iter::once(&surface.base_z).chain(&surface.vertices) {
+        if !z.is_finite() {
+            return Err(Error::Failed);
+        }
+        f.write_f32(*z)?;
+    }
+    Ok(())
+}
+
 struct Builder<'a> {
     surface: Surface,
     output: Option<&'a mut dyn FarmMesh>,
@@ -395,12 +457,18 @@ impl Surface {
     /// Apply the saved local heights to both collision and presentation
     /// before computing bounds, attaching the child or restoring sway.
     pub fn restore_heights(&mut self, heights: &SurfaceHeights, place: &mut Ge3DPoint, mesh: &mut dyn FarmMesh) {
+        self.restore_collision_heights(heights);
+        place.z = heights.base_z;
+        for (i, &point) in self.points.iter().enumerate() {
+            mesh.point(i as i64, point);
+        }
+    }
+
+    pub(crate) fn restore_collision_heights(&mut self, heights: &SurfaceHeights) {
         assert_eq!(heights.vertices.len(), self.points.len());
         self.base_z = heights.base_z;
-        place.z = heights.base_z;
-        for (i, (point, &z)) in self.points.iter_mut().zip(&heights.vertices).enumerate() {
+        for (point, &z) in self.points.iter_mut().zip(&heights.vertices) {
             point.z = z;
-            mesh.point(i as i64, *point);
         }
     }
 
@@ -480,6 +548,7 @@ impl Sway {
 }
 
 /// Simulation geometry retained for the field's lifetime.
+#[derive(Debug)]
 pub struct FarmGeometry {
     ground: Surface,
     volumes: ModelVolumes,
@@ -519,13 +588,17 @@ impl FarmGeometry {
     pub fn model(&self) -> BuiltModel {
         BuiltModel { volumes: self.volumes, mesh: Some(Arc::clone(&self.mesh)) }
     }
+    pub(crate) fn owns(&self, model: &BuiltModel) -> bool {
+        model.mesh.as_ref().is_some_and(|held| Arc::ptr_eq(held, &self.mesh))
+    }
+
     /// The field ends: its unit has no triangles from here on, whoever else still holds the mesh. A field another farm
     /// placed on the unit since stays.
     pub fn end(self, unit: Option<UnitHandle>, world: &mut crate::World) {
         let units = world.units_mut();
         let Some(complex) = units.get_by_handle(unit).and_then(|u| u.unit.complex_unit) else { return };
         let Some(built) = units.get_mut(complex).and_then(|u| u.physical_model.built.as_mut()) else { return };
-        if built.mesh.as_ref().is_some_and(|held| Arc::ptr_eq(held, &self.mesh)) {
+        if self.owns(built) {
             built.mesh = None;
         }
     }

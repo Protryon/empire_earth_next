@@ -1,6 +1,7 @@
 //! The live host of the game actions (`game_actions.rs`), and the entry points of the game and the editor for them.
 //! Each call borrows the action record through dispatch.
 
+use crate::commands::game_actions::CastFeedback;
 use crate::gamecpp::persistent::MemFile;
 use ee_base::fs::spec::TempSpec;
 use ee_base::fs::GameFile;
@@ -209,7 +210,7 @@ impl OrderHost for CommandContext<'_> {
         Some(current_player(world)?.key())
     }
     fn player_id(&mut self, world: &World) -> Option<PlayerId> {
-        current_player(world)?.player_id()
+        current_player(world).map(|p| p.player_id())
     }
     fn is_enemy(&mut self, player: PlayerId, world: &World) -> bool {
         let enemies = current_player(world).map(|current| current.player().saved.enemies);
@@ -268,7 +269,7 @@ impl OrderHost for CommandContext<'_> {
         Some(unit_view(unit, world)?.player()?.key())
     }
     fn unit_player_id(&mut self, unit: UnitHandle, world: &World) -> PlayerId {
-        unit_view(unit, world).and_then(|unit| unit.player()?.player_id()).unwrap_or(PlayerId::GAIA)
+        unit_view(unit, world).and_then(|unit| unit.player()).map_or(PlayerId::GAIA, |owner| owner.player_id())
     }
     fn complex_unit(&mut self, unit: UnitHandle, world: &World) -> Option<UnitHandle> {
         unit_view(unit, world)?.complex_key()
@@ -404,8 +405,7 @@ impl OrderHost for CommandContext<'_> {
         }
         let pick =
             crate::gamecpp::utilities::point_tile_xy(&self.action_owner().camera, Ge2DPoint { x, y }, water, world);
-        let tile = pick.tile.and_then(|tile| tile.key());
-        PointedTile { hit: pick.hit, tile, at: pick.position }
+        pick.into()
     }
     fn tile_visible(&mut self, tile: TileHandle, world: &World) -> bool {
         let Some(player) = current_player(world) else { return false };
@@ -477,15 +477,15 @@ impl CalamityHost for CommandContext<'_> {
         };
         crate::gamecpp::utilities::order_at_cursor(owner, session, &Ge2DPoint { x, y }, unit, world);
     }
-    fn can_cast(&mut self, class: Option<CalamityClassHandle>, cast: &CastAt, world: &World) -> i32 {
+    fn can_cast(&mut self, class: Option<CalamityClassHandle>, cast: &CastAt, world: &World) -> CastFeedback {
         use ee_sim::tech::calamity_cast_world::Cast;
         let checked = || {
             self.owner?;
             world.units().get_by_handle(cast.caster)?;
             let check = Cast::prepare(world, class, [Some(cast.caster), cast.target])?;
-            Some(check.check(&cast.point, cast.tile.map(|v| v as u32), cast.on_unit))
+            Some(check.check(&cast.point, cast.tile, cast.on_unit))
         };
-        checked().unwrap_or(1)
+        CastFeedback::Checked(checked().unwrap_or(ee_sim::tech::calamity_cast::CastDecision::Refused))
     }
     fn active_group_size(&mut self, world: &World) -> usize {
         active_group(world).map_or(0, |group| group_obj::len(world, group))

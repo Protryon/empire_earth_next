@@ -3,6 +3,8 @@
 //! tile grid's diamond of tiles and the flat mesh). Simulation code (the oracle and the editor).
 
 use ee_sim::ids::{HandleKey, MapHandle};
+use ee_sim::terrain::mesh::tile_row_bounds;
+use ee_sim::world::map::GridHeader;
 use ee_sim::world::Map;
 
 pub(crate) fn read_terrain<R>(
@@ -13,12 +15,9 @@ pub(crate) fn read_terrain<R>(
     crate::gamecpp::global_objects::with_map(handle, |map| read(&map.terrain), sim_world)
 }
 /// Create the tile diamond and flat mesh under one exclusive map borrow.
-pub fn create(m: &mut Map, width: i32, height: i32, players: u32, create_tiles: bool) {
-    let mut right = height;
-    let mut left = height - 1;
-    let mut left_shrinking = true;
-    let mut right_growing = true;
-    m.configure_dimensions(width, height, players);
+pub fn create(m: &mut Map, grid: GridHeader, create_tiles: bool) {
+    let GridHeader { width, height, .. } = grid;
+    m.configure_dimensions(grid);
     m.rts.b195620 = true;
     m.rts.f1955f8 = 84.0;
     m.rts.f1955fc = 42.0;
@@ -26,31 +25,14 @@ pub fn create(m: &mut Map, width: i32, height: i32, players: u32, create_tiles: 
     let count = size.wrapping_mul(size);
     m.reserve_tiles(count as usize);
     m.reset_grid(count as usize);
-    for y in 0..size {
-        if create_tiles {
-            for x in 0..size {
-                let slot =
-                    if x >= left && x < right + 1 { m.take_next_tile(0.0).map(|(index, _)| index) } else { None };
-                m.set_grid_slot(x as usize, y as usize, slot);
+    if create_tiles {
+        // reset_grid cleared every corner. Only the diamond consumes
+        // tile IDs, in the same row order as a native load.
+        for (y, (left, right)) in tile_row_bounds(size, height).enumerate() {
+            for x in left.max(0)..=right.min(size - 1) {
+                let slot = m.take_next_tile(0.0).map(|(index, _)| index);
+                m.set_grid_slot(x as usize, y, slot);
             }
-        }
-        if left_shrinking {
-            if left != 0 {
-                left -= 1;
-            } else {
-                left_shrinking = false;
-            }
-        } else {
-            left += 1;
-        }
-        if right_growing {
-            right += 1;
-            if right == size {
-                right = size - 1;
-                right_growing = false;
-            }
-        } else {
-            right -= 1;
         }
     }
     m.terrain.create_flat_mesh(width, height);
@@ -64,7 +46,7 @@ mod tests {
     fn create_makes_the_diamond_of_tiles() {
         let mut m = Map::new(1.0);
         ee_sim::World::new().name_map(&mut m);
-        create(&mut m, 2, 3, 4, true);
+        create(&mut m, GridHeader { width: 2, height: 3, players: 4 }, true);
         assert_eq!(m.rts.size, 5);
         assert_eq!((m.rts.l195608, m.rts.l195614, m.rts.l195610, m.rts.u19561c, m.rts.l19560c), (2, 2, 3, 4, 6));
         assert!(m.rts.b195620);
@@ -86,12 +68,38 @@ mod tests {
             (0..5).map(|y| (0..5).map(|x| if m.tile(x, y).is_some() { '#' } else { '.' }).collect()).collect();
         assert_eq!(rows, ["..##.", ".####", "#####", "####.", ".##.."]);
         // A load replaces the grid but defers filling it until tile records arrive.
-        create(&mut m, 1, 1, 4, false);
+        create(&mut m, GridHeader { width: 1, height: 1, players: 4 }, false);
         assert_eq!(m.fields.next_tile, 0);
         assert_eq!(m.tile_array_len(), 4);
         assert!(m.tile(0, 0).is_none());
         assert_eq!(m.grid_len(), 4);
         m.clear_tiles();
         assert_eq!(m.grid_len(), 0);
+    }
+
+    #[test]
+    fn long_narrow_maps_use_the_same_tile_indices_as_the_saved_grid() {
+        let mut map = Map::new(1.0);
+        ee_sim::World::new().name_map(&mut map);
+        for (width, height) in [(1, 1), (1, 7), (9, 1), (7, 3), (4, 4)] {
+            let grid = GridHeader { width, height, players: 3 };
+            create(&mut map, grid, true);
+            let mut next = 0;
+            for y in 0..width + height {
+                // The two diagonals clip opposite pairs of corners.
+                let lo = (height - 1 - y).max(y - height);
+                let hi = (height + y).min(2 * width + height - 1 - y);
+                for x in 0..width + height {
+                    let actual = map.tile(x.into(), y.into()).and_then(|tile| map.array_index_of_handle(tile.key()));
+                    let expected = (lo..=hi).contains(&x).then(|| {
+                        let i = next;
+                        next += 1;
+                        i
+                    });
+                    assert_eq!(actual, expected, "{width} by {height} at {x}, {y}");
+                }
+            }
+            assert_eq!(map.fields.next_tile, next);
+        }
     }
 }

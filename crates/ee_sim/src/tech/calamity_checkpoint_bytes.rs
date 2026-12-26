@@ -5,6 +5,7 @@
 use super::{CalamityCheckpoint, Error, SavedCalamity, SavedContagion, SavedUnitId};
 use crate::game_ids::EECalamityEnum as Calamity;
 use crate::ids::CalamityId;
+use crate::save_versions::{SaveFeature, SaveVersion};
 use crate::tech::calamity_class::kind_number;
 use crate::tech::calamity_record::{self as record, CalamityFile, CalamityIo};
 use crate::tech::contagion_save::{self, ContagionFile, ContagionNumber};
@@ -230,7 +231,7 @@ impl CalamityCheckpoint {
             let order = stream.word(0)?;
             let mut fields = Default::default();
             let mut ids = Vec::new();
-            if contagion_save::helper_load(&mut stream, &mut ids, &mut fields, 0, 273) != 0 {
+            if contagion_save::helper_load(&mut stream, &mut ids, &mut fields, SaveVersion::minor(273)) != 0 {
                 return Err(Error::InvalidBytes);
             }
             if ids.contains(&u32::MAX) {
@@ -252,7 +253,7 @@ impl CalamityCheckpoint {
     /// Native chunk 11. Unlike ECAL, the file saves current unit IDs in
     /// the fields themselves. Resolve only installed player buckets here.
     /// No holder is acquired until the entire checkpoint has been checked.
-    pub(crate) fn from_native(world: &crate::World, bytes: &[u8], version: (u32, u32)) -> Result<Self, Error> {
+    pub(crate) fn from_native(world: &crate::World, bytes: &[u8], version: SaveVersion) -> Result<Self, Error> {
         use crate::tech::calamity_class::ClassKey;
         let mut stream = Stream::Read(bytes);
         let mut checkpoint = Self::default();
@@ -305,7 +306,7 @@ impl CalamityCheckpoint {
             let slot = stream.word(0)? as usize;
             let mut fields = Default::default();
             let mut ids = Vec::new();
-            if contagion_save::helper_load(&mut stream, &mut ids, &mut fields, version.0, version.1) != 0 {
+            if contagion_save::helper_load(&mut stream, &mut ids, &mut fields, version) != 0 {
                 return Err(Error::InvalidBytes);
             }
             let Some(&order) = slots.get(slot) else {
@@ -318,7 +319,7 @@ impl CalamityCheckpoint {
             checkpoint.next_helper_id = checkpoint.next_helper_id.max(fields.helper_id);
             checkpoint.helpers.push(SavedContagion { order, fields, units });
         }
-        if crate::save_versions::EESaveHasContagionCounter(version.0, version.1) {
+        if version.has(SaveFeature::ContagionCounter) {
             checkpoint.next_helper_id = checkpoint.next_helper_id.max(stream.word(0)? as i32);
         }
         if !matches!(stream, Stream::Read([])) {

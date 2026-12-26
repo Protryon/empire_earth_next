@@ -10,6 +10,7 @@
 use super::ScreenId;
 use ee_base::string_ids;
 use ee_iced::{Element, FlatButton, PanelSkin, SkinnedPanel, SkinnedToggle, UiRenderer};
+use ee_sim::units::player_stats::Statistic;
 use iced_core::layout::{self, Layout};
 use iced_core::widget::{tree, Widget};
 use iced_core::{mouse, renderer, Background, Border, Color, ContentFit, Length, Rectangle, Size};
@@ -162,28 +163,29 @@ pub struct PlayerStats {
     pub society: [u32; 6],
     /// Misc: `[map_explored_pct, hot_keys, mouse_clicks, speed_rating]`.
     pub misc: [u32; 4],
-    /// Raw series values `values[0..31]` for Time Line graph display.
-    pub series_values: [u32; 31],
 }
 
 impl PlayerStats {
     /// Computes all tab statistics from a raw `EeScreensPgsRecord` and `EeScreensPgsHistory`, matching
     /// `menu::post_game::build_graphs` and `open`.
     pub fn from_record(name: String, rec: &EeScreensPgsRecord, history: &EeScreensPgsHistory) -> Self {
-        let v = rec.values;
+        let value = |stat| rec.value(stat);
         let seconds = (rec.end_time as f32 * 0.001).max(0.001);
-        let resource_map: [(usize, usize, usize); 5] = [(7, 2, 0), (8, 3, 1), (9, 5, 3), (10, 4, 2), (11, 6, 4)];
         let mut gathered: u32 = 0;
         let mut spent: u32 = 0;
         let mut produced: u32 = 0;
-        for &(series, kind, level) in &resource_map {
-            gathered = gathered.wrapping_add(v[series]);
-            spent = spent.wrapping_add(rec.resources[kind]);
-            produced = produced.wrapping_add(history.levels[level]);
+        for series in Statistic::ALL {
+            if let Some(kind) = series.resource() {
+                gathered = gathered.wrapping_add(value(series));
+                spent = spent.wrapping_add(rec.resources[kind.index()]);
+                produced = produced.wrapping_add(history.levels[kind.stock_index() as usize]);
+            }
         }
-        gathered = gathered.wrapping_add(v[18]);
+        gathered = gathered.wrapping_add(value(Statistic::TributeReceived));
         let net_spent = (produced.wrapping_sub(spent).wrapping_add(gathered) as i32).max(0) as u32;
-        let speed = ((v[20] as f32 * 3.0 + v[21] as f32) * 1000.0 / seconds + 0.5).max(0.0) as u32;
+        let speed = ((value(Statistic::HotKeys) as f32 * 3.0 + value(Statistic::MouseClicks) as f32) * 1000.0 / seconds
+            + 0.5)
+            .max(0.0) as u32;
         let map_pct = if history.tile_count > 0 {
             ((rec.territory as f32 / history.tile_count as f32) * 100.0 + 0.5).clamp(0.0, 100.0) as u32
         } else {
@@ -196,13 +198,34 @@ impl PlayerStats {
             team: rec.team,
             result: rec.result,
             summary: [rec.military_score, rec.economy_score, rec.epoch_score, rec.tech_score],
-            military: [v[3], v[4], v[2], v[1], v[5], v[13]],
-            economy: [v[7], v[8], v[9], v[10], v[11], gathered, net_spent],
-            epoch_reached: v[12],
+            military: [
+                value(Statistic::UnitsKilled),
+                value(Statistic::UnitsLost),
+                value(Statistic::BuildingsRazed),
+                value(Statistic::BuildingsLost),
+                value(Statistic::Conversions),
+                value(Statistic::ArmySize),
+            ],
+            economy: [
+                value(Statistic::Food),
+                value(Statistic::Wood),
+                value(Statistic::Gold),
+                value(Statistic::Stone),
+                value(Statistic::Iron),
+                gathered,
+                net_spent,
+            ],
+            epoch_reached: value(Statistic::Epoch),
             epoch_times: Vec::new(),
-            society: [v[16], rec.increases, v[14], v[17], v[18], v[19]],
-            misc: [map_pct, v[20], v[21], speed],
-            series_values: v,
+            society: [
+                value(Statistic::Wonders),
+                rec.increases,
+                value(Statistic::Citizens),
+                value(Statistic::TributeSent),
+                value(Statistic::TributeReceived),
+                value(Statistic::Research),
+            ],
+            misc: [map_pct, value(Statistic::HotKeys), value(Statistic::MouseClicks), speed],
         }
     }
 }
@@ -343,7 +366,7 @@ impl Texts {
         let mut players = Vec::with_capacity(count as usize);
         for i in 1..=count {
             let rec = host.record(i);
-            let max_ep = rec.values[12];
+            let max_ep = rec.value(Statistic::Epoch);
             if max_ep > last_epoch {
                 last_epoch = max_ep;
             }
@@ -381,7 +404,7 @@ impl Texts {
             .into_iter()
             .zip(graphs.timeline)
             .map(|(gid, series)| {
-                let name = read_str(host, string_ids::IDS_STATISTIC_SERIES_FIRST + gid);
+                let name = read_str(host, string_ids::IDS_STATISTIC_SERIES_FIRST + gid as u32);
                 let title = if over_time.is_empty() { name } else { format!("{name} {over_time}") };
                 TimelineGraph { title, series }
             })
@@ -1326,17 +1349,19 @@ impl PostGameScreen {
                     .style(move |_| container::Style { background: Some(tint.into()), ..Default::default() });
                 layers.push(theme::place(bg, nr.x, nr.y, Length::Fixed(nr.width), Length::Fixed(nr.height)));
             }
-            let display_name =
-                if player.team > 0 { format!("{} (T{})", player.name, player.team) } else { player.name.clone() };
-            let name_el = placed(tk.label(
-                &display_name,
-                nr,
-                self.font(Control::PlayerName(i)),
-                0.0,
-                Align::Left,
-                false,
-                Color::WHITE,
-            ));
+            let font = self.font(Control::PlayerName(i));
+            // Keep the team visible even when a long name needs an ellipsis.
+            let mut name_rect = nr;
+            let mut team = String::new();
+            if player.team > 0 {
+                team = format!(" (T{})", player.team);
+                if let Some(face) = tk.font(font, nr, 0.0) {
+                    name_rect.width -= face.measure(&team) as f32;
+                }
+            }
+            let mut display_name = tk.ellipsized_name(&player.name, name_rect, font);
+            display_name.push_str(&team);
+            let name_el = placed(tk.label(&display_name, nr, font, 0.0, Align::Left, false, Color::WHITE));
             layers.push(theme::place(name_el, nr.x, nr.y, Length::Fixed(nr.width), Length::Fixed(nr.height)));
         }
 

@@ -1,8 +1,6 @@
 //! Each nested combat query keeps its own context. Temporary geometry and footprint
 //! data belong to the operation that consumes them.
 #![cfg(not(test))]
-// `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
 
 use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::units::rust_goal::GoalAction;

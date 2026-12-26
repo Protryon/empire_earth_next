@@ -2,7 +2,7 @@
 
 use crate::hud::upgrade::{self, Change, Unit, UpgradeHost};
 use crate::iced_ui::hud_model::Improvement;
-use crate::ui_host::{ui14a_direct, ui15a_direct};
+use crate::ui_host::{hud_controls, screen_actions};
 use crate::ui_runtime::uit_direct;
 use ee_base::ustring::ByteText;
 use ee_sim::game_ids::EEImprovementKind;
@@ -46,23 +46,23 @@ impl UpgradeHost for Call<'_> {
         crate::ui_runtime::uit_world::improvements_allowed(self.world)
     }
     fn can_buy(&mut self, unit: Unit) -> bool {
-        ui14a_direct::can_buy_improvement(unit.0, self.improvement.attribute, &mut self.reason, self.world)
+        hud_controls::can_buy_improvement(unit.0, self.improvement.attribute, &mut self.reason, self.world)
     }
     fn maxed(&mut self, unit: Unit) -> bool {
-        ui14a_direct::improvement_maxed(unit.0, self.improvement.attribute, self.world)
+        hud_controls::improvement_maxed(unit.0, self.improvement.attribute, self.world)
     }
     fn step(&mut self, unit: Unit) -> f32 {
         uit_direct::improvement_step(unit.0, self.improvement.attribute, self.world)
     }
     fn level(&mut self, unit: Unit) -> i32 {
-        ui14a_direct::improvement_level(unit.0, self.improvement.attribute, self.world)
+        hud_controls::improvement_level(unit.0, self.improvement.attribute, self.world)
     }
     fn name(&mut self, unit: Unit) {
-        let name = ui15a_direct::improvement_name(unit.0, self.improvement.attribute, self.world).unwrap_or_default();
+        let name = screen_actions::improvement_name(unit.0, self.improvement.attribute, self.world).unwrap_or_default();
         self.help.push_str(String::from_utf8_lossy(&name).trim_end_matches('\0'));
     }
     fn gain(&mut self, unit: Unit, level: i32) {
-        self.help.push_str(&ui15a_direct::improvement_gain(unit.0, level, self.improvement.attribute, self.world));
+        self.help.push_str(&screen_actions::improvement_gain(unit.0, level, self.improvement.attribute, self.world));
     }
     fn cost(&mut self, unit: Unit, level: i32) {
         self.help.push_str(": ");
@@ -71,7 +71,7 @@ impl UpgradeHost for Call<'_> {
             return;
         };
         let scale = uit_direct::improvement_cost_factor(unit.0, self.improvement.attribute, self.world) * level as f32;
-        ui14a_direct::improvement_cost(node, unit.0, scale, &mut self.reason, self.world);
+        hud_controls::improvement_cost(node, unit.0, scale, &mut self.reason, self.world);
         self.help.push_str(&String::from_utf8_lossy(self.reason.bytes()));
     }
     fn at_maximum(&mut self) {
@@ -87,7 +87,7 @@ impl UpgradeHost for Call<'_> {
         crate::ui_runtime::uit_sound::mf_play_sound(if accepted { kSoundButton1 } else { kSoundButton2 });
     }
     fn apply(&mut self, unit: Unit, change: Change) {
-        ui15a_direct::begin_improvement(
+        screen_actions::begin_improvement(
             self.owner.expect("improvement click session"),
             unit.0,
             self.improvement.attribute,

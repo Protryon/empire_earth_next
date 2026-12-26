@@ -1,0 +1,15 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -881,7 +881,11 @@
+     local moves, max = 0, memory.t.personality.moves_per_cycle or 0
+     for _, r in ipairs(RES) do
+         local keep_food = memory.spears and view.era == ERA.prehistoric and r == "food"
+-        while not keep_food and moves < max and #rm.lists[r] > rm.wanted[r] + 1 do
++        local keep = rm.wanted[r] + 1
++        if memory.spears and view.era == ERA.stone and r == "iron" then
++            keep = math.max(keep, T.b(memory, "mining_limit"))
++        end
++        while not keep_food and moves < max and #rm.lists[r] > keep do
+             local id = rm.lists[r][#rm.lists[r]]
+             local u = records[id]
+             if u == nil or u.category == "boat" or u.action == "build" then

@@ -18,15 +18,12 @@
 //! The record is read and written through its raw pointer field by field, never by a reference held across a host
 //! call.
 
-// `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts to and from the 32-bit file words are
-// needed there
-#![allow(clippy::unnecessary_cast)]
-
 use super::ffi::EE_CP_LEGACY_LAST_VERSION;
 use super::fields::EeCpFields;
 use super::file::{SaveFile, FAILED, OK};
 use super::legacy_load;
 use crate::ids::{ClassId, PlayerHandle};
+use crate::save_versions::{SaveFeature, SaveVersion};
 /// The file transfers x before y, stopping on error. Keep a partially
 /// loaded town, including the value returned by the failing transfer.
 pub(crate) fn town_section(file: &mut SaveFile, tile: &mut [i32; 2], load: bool) -> i32 {
@@ -111,8 +108,8 @@ impl crate::units::player::PlayerMutation for LoadedPlayer {
 }
 
 pub(crate) enum PlayerRestore {
-    Favorites { slot: Option<crate::ids::PlayerId>, player: PlayerHandle, saved: Favorites },
-    Running { slot: Option<crate::ids::PlayerId>, player: PlayerHandle, loaded: EeCpLoaded },
+    Favorites { slot: crate::ids::PlayerId, player: PlayerHandle, saved: Favorites },
+    Running { slot: crate::ids::PlayerId, player: PlayerHandle, loaded: EeCpLoaded },
 }
 
 impl PlayerRestore {
@@ -137,25 +134,32 @@ impl PlayerRestore {
 
 fn restored_fields(
     world: &mut crate::World,
-    slot: Option<crate::ids::PlayerId>,
+    slot: crate::ids::PlayerId,
     player: PlayerHandle,
 ) -> Option<&mut EeCpFields> {
-    let p = world.player_mut(slot?)?;
+    let p = world.player_mut(slot)?;
     if p.handle() != player {
         return None;
     }
     Some(&mut p.computer_mut()?.fields)
 }
 
-/// The save versions' predicates (ee/EESaveGameFiles.h).
-pub fn has_live_state(major: u32, minor: u32) -> bool {
-    major > 0 || minor >= 254
+/// Only the original computer blocks and the Lua-only layout have readers.
+/// Intermediate saves contain the retired managers with additional fields.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ComputerLayout {
+    Retail,
+    Lua,
 }
-pub fn has_running_state(major: u32, minor: u32) -> bool {
-    major > 0 || minor >= 256
-}
-pub fn has_lua_only_computers(major: u32, minor: u32) -> bool {
-    major > 0 || minor >= 281
+
+fn layout(version: SaveVersion) -> Option<ComputerLayout> {
+    if (SaveVersion::minor(229)..=SaveVersion::minor(EE_CP_LEGACY_LAST_VERSION)).contains(&version) {
+        Some(ComputerLayout::Retail)
+    } else if version >= SaveVersion::minor(281) {
+        Some(ComputerLayout::Lua)
+    } else {
+        None
+    }
 }
 
 /// A field's `FSFile` overload: 4-byte `long`/`unsigned long`, `float`, `bool`.
@@ -165,20 +169,20 @@ pub trait Prim: Copy {
 }
 impl Prim for i32 {
     fn load(f: &mut SaveFile, old: Self) -> (i32, Self) {
-        let (r, v) = f.read_long(old as i32);
-        (r, v as i32)
+        let (r, v) = f.read_long(old);
+        (r, v)
     }
     fn save(f: &mut SaveFile, v: Self) -> i32 {
-        f.write_long(v as i32)
+        f.write_long(v)
     }
 }
 impl Prim for u32 {
     fn load(f: &mut SaveFile, old: Self) -> (i32, Self) {
-        let (r, v) = f.read_ulong(old as u32);
-        (r, v as u32)
+        let (r, v) = f.read_ulong(old);
+        (r, v)
     }
     fn save(f: &mut SaveFile, v: Self) -> i32 {
-        f.write_ulong(v as u32)
+        f.write_ulong(v)
     }
 }
 impl Prim for ClassId {
@@ -361,42 +365,37 @@ pub(crate) fn overlay_current(snapshot: &mut EeCpFields, saved: &EeCpFields) {
 
 /// `EEComputerPlayer::Load` after `EEPlayer::Load` (whose result is `r`): the refusals, the managers' blocks (or a
 /// retail file's legacy blocks), the fields, the centres, the history; `out` gets the running state.
-#[allow(clippy::too_many_arguments)]
 pub fn load(
     sections: &mut impl Sections,
     f: &mut SaveFile<'_>,
     p: &mut EeCpFields,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     r: i32,
     out: &mut EeCpLoaded,
     sim_world: &mut crate::World,
 ) -> i32 {
-    let mut r = r;
     *out = EeCpLoaded::default();
-    // only the original's last two blocks load (from 0.229: the Learning Campaign's scenarios are 0.231 files)
-    if r == OK && major == 0 && minor < 0xe5 {
-        return FAILED;
+    if r != OK {
+        return r;
     }
-    let legacy = major == 0 && minor <= EE_CP_LEGACY_LAST_VERSION;
-    if r == OK && !legacy && !has_lua_only_computers(major, minor) {
-        return FAILED;
-    }
-    // the combat manager's block: a retail file's (skipped); none since stage 6 (the empty EECPCombatManager wrote
-    // nothing; deleted in the AI Thread cluster's round 2)
-    if r == OK && legacy {
-        r = legacy_load::skip_combat_manager(f, major, minor);
-    }
-    if r == OK && legacy {
-        let mut tile = sections.town_tile();
-        r = legacy_load::skip_civilization_manager(f, major, minor, &mut tile);
-        sections.set_town_tile(tile, sim_world);
-        if r == OK {
-            r = legacy_load::skip_exploration_manager(f, major, minor);
+    let mut r = match layout(version) {
+        None => return FAILED,
+        Some(ComputerLayout::Retail) => {
+            let r = legacy_load::skip_combat_manager(f, version);
+            if r != OK {
+                return r;
+            }
+            // A partial read still publishes the town tile before reporting the error.
+            let mut tile = sections.town_tile();
+            let r = legacy_load::skip_civilization_manager(f, version, &mut tile);
+            sections.set_town_tile(tile, sim_world);
+            if r != OK {
+                return r;
+            }
+            legacy_load::skip_exploration_manager(f, version)
         }
-    } else if r == OK {
-        r = sections.load_placement(f, sim_world); // (stage 6: the managers' block is the town centre tile)
-    }
+        Some(ComputerLayout::Lua) => sections.load_placement(f, sim_world),
+    };
     seg_a!(load_fields, f, r, p);
     load_fields!(f, r, p; is_enable_time_set);
     seg_b!(load_fields, f, r, p);
@@ -428,8 +427,8 @@ pub fn load(
             for entry in history.iter_mut() {
                 (r, entry.0) = Prim::load(f, entry.0);
                 if r == OK {
-                    let (rs, second) = f.read_long(entry.1 as i32);
-                    entry.1 = second as i32;
+                    let (rs, second) = f.read_long(entry.1);
+                    entry.1 = second;
                     r = rs;
                 }
             }
@@ -437,22 +436,22 @@ pub fn load(
     }
     seg_f!(load_fields, f, r, p);
     // (0.229-0.231, the original's seventh block: the same fields up to here, without these four)
-    if major > 0 || minor >= 0xe8 {
+    if version >= SaveVersion::minor(0xe8) {
         seg_g!(load_fields, f, r, p);
     }
-    if major > 0 || minor >= 0xec {
+    if version >= SaveVersion::minor(0xec) {
         seg_h!(load_fields, f, r, p);
     }
-    if major > 0 || minor >= 0xed {
+    if version >= SaveVersion::minor(0xed) {
         seg_i!(load_fields, f, r, p);
     }
     out.favorites_ok = r == OK;
     // port (0.256): the running values the original saved otherwise or not at all, put back at the first tick
-    if r == OK && has_running_state(major, minor) {
+    if r == OK && version.has(SaveFeature::RunningState) {
         let mut v = EeCpLoaded { favorites_ok: true, ..Default::default() };
         let mut word = 0i32;
         (r, word) = f.read_long(word);
-        v.population_cap = word as i32;
+        v.population_cap = word;
         if r == OK {
             (r, v.enable_time_set) = f.read_bool(false);
         }
@@ -461,11 +460,11 @@ pub fn load(
         }
         if r == OK {
             (r, word) = f.read_long(0);
-            v.next_population_time = word as i32;
+            v.next_population_time = word;
         }
         if r == OK {
             (r, word) = f.read_long(0);
-            v.last_damaged_time = word as i32;
+            v.last_damaged_time = word;
         }
         if r == OK {
             v.running = true;
@@ -478,13 +477,11 @@ pub fn load(
 /// `EEComputerPlayer::Save` after `EEPlayer::Save` (whose result is `r`): the managers' blocks, the fields (the
 /// enable-time flag as false, the next attack and expansion times relative to `game_time`), the centres, the
 /// history and the running state.
-#[allow(clippy::too_many_arguments)]
 pub fn save(
     sections: &mut impl Sections,
     f: &mut SaveFile<'_>,
     p: &EeCpFields,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     game_time: u32,
     r: i32,
     sim_world: &mut crate::World,
@@ -499,7 +496,7 @@ pub fn save(
     }
     seg_b!(save_fields, f, r, p);
     if r == OK {
-        r = f.write_ulong((p.next_attack_time as u32).wrapping_sub(game_time));
+        r = f.write_ulong(p.next_attack_time.wrapping_sub(game_time));
     }
     seg_c!(save_fields, f, r, p);
     if r == OK {
@@ -514,7 +511,7 @@ pub fn save(
     }
     seg_d!(save_fields, f, r, p);
     if r == OK {
-        r = f.write_ulong((p.next_expansion_time as u32).wrapping_sub(game_time));
+        r = f.write_ulong(p.next_expansion_time.wrapping_sub(game_time));
     }
     seg_e!(save_fields, f, r, p);
     if r == OK {
@@ -534,7 +531,7 @@ pub fn save(
     seg_h!(save_fields, f, r, p);
     seg_i!(save_fields, f, r, p);
     // port (0.256): the running values, without changing the running game
-    if r == OK && has_running_state(major, minor) {
+    if r == OK && version.has(SaveFeature::RunningState) {
         save_fields!(f, r, p; population_cap, is_enable_time_set, regroup_pending, next_population_time, last_damaged_time);
     }
     r

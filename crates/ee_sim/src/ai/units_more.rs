@@ -421,9 +421,9 @@ pub(super) fn lua_class(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         (c"is_transport", Scalar::Bool(transport)),
         (c"planet_spaceship", Scalar::Bool(f.has_role(Role::TravelsBetweenPlanets))),
         (c"mine", Scalar::Bool(f.family == known::family::MINES)),
-        (c"influence", int(f.influence as i32)),
-        (c"epoch", int(f.epoch as i32)),
-        (c"pop", int(f.weight as i32)),
+        (c"influence", int(f.influence)),
+        (c"epoch", int(f.epoch)),
+        (c"pop", int(f.weight)),
         (c"domain", text(domain)),
     ]);
     if let Some([hp, attack, range, sight, speed, reload, flight]) = s.read(|world, _| {
@@ -532,7 +532,7 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 let id = store.tree_get(tr, TechnologyId::new(st.ids[k]))?;
                 let data = store.node_data(id)?;
                 let fields = data.fields;
-                let citizen_upgrade = world_ops::citizen_upgrade(world, fields.researched_event as i32);
+                let citizen_upgrade = world_ops::citizen_upgrade(world, fields.researched_event);
                 let made = fields.unit_class.filter(|&made| fields.makes_unit && world.class(made).is_some());
                 let class = made.map(|made| TypeName::read(st, made.raw().into()));
                 let producers = data.unit_classes().len();
@@ -890,65 +890,65 @@ pub(super) fn lua_tuning(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// The behaviour record's values (EEComputerPlayer::Init's copies, `EeCpFields`), in the C++'s order
 fn tuning_behavior(g: &CommandSeat<'_>, cp: &crate::cp::fields::EeCpFields) -> [(&'static CStr, i32); 182] {
     [
-        (c"assist_allies_delay_easy", cp.assist_allies_delay_easy as i32),
-        (c"assist_allies_delay_medium", cp.assist_allies_delay_medium as i32),
-        (c"assist_allies_delay_hard", cp.assist_allies_delay_hard as i32),
+        (c"assist_allies_delay_easy", cp.assist_allies_delay_easy),
+        (c"assist_allies_delay_medium", cp.assist_allies_delay_medium),
+        (c"assist_allies_delay_hard", cp.assist_allies_delay_hard),
         (c"naval_unit_weight_k", milli(cp.naval_unit_weight)),
         (c"air_unit_weight_k", milli(cp.air_unit_weight)),
-        (c"max_flame_throwers", cp.max_flame_throwers as i32),
+        (c"max_flame_throwers", cp.max_flame_throwers),
         (c"unit_cost_medium_k", milli(cp.unit_cost_medium)),
-        (c"carrier_max_per_group", cp.carrier_max_per_group as i32),
+        (c"carrier_max_per_group", cp.carrier_max_per_group),
         (c"carrier_pop_percentage_k", milli(cp.carrier_pop_percentage)),
         (c"carrier_chance_k", milli(cp.carrier_chance)),
-        (c"num_air_explorers", cp.num_air_explorers as i32),
+        (c"num_air_explorers", cp.num_air_explorers),
         (c"computer_aggression_k", milli(cp.computer_aggression)),
-        (c"attack_enemy_chance", cp.attack_enemy_chance as i32),
-        (c"attack_to_claim_resource_chance", cp.attack_to_claim_resource_chance as i32),
-        (c"attack_for_revenge_chance", cp.attack_for_revenge_chance as i32),
-        (c"attack_group_size_min", cp.attack_group_size_min as i32),
-        (c"attack_group_size_max", cp.attack_group_size_max as i32),
+        (c"attack_enemy_chance", cp.attack_enemy_chance),
+        (c"attack_to_claim_resource_chance", cp.attack_to_claim_resource_chance),
+        (c"attack_for_revenge_chance", cp.attack_for_revenge_chance),
+        (c"attack_group_size_min", cp.attack_group_size_min),
+        (c"attack_group_size_max", cp.attack_group_size_max),
         (c"attack_frequency_per_epoch_k", milli(cp.attack_frequency_per_epoch)),
-        (c"attack_frequency_modifier_easy", cp.attack_frequency_modifier_easy as i32),
-        (c"attack_frequency_modifier_hard", cp.attack_frequency_modifier_hard as i32),
-        (c"attack_frequency_floor", cp.attack_frequency_floor as i32),
-        (c"attack_frequency_ceiling", cp.attack_frequency_ceiling as i32),
-        (c"attack_frequency_min", cp.attack_frequency_min as i32),
-        (c"attack_frequency_max", cp.attack_frequency_max as i32),
-        (c"initial_attack_delay_per_epoch", cp.initial_attack_delay_per_epoch as i32),
-        (c"attack_delay_modifier_easy", cp.attack_delay_modifier_easy as i32),
-        (c"attack_delay_modifier_hard", cp.attack_delay_modifier_hard as i32),
-        (c"attack_delay_floor", cp.attack_delay_floor as i32),
-        (c"attack_delay_ceiling", cp.attack_delay_ceiling as i32),
-        (c"initial_attack_delay_min", cp.initial_attack_delay_min as i32),
-        (c"initial_attack_delay_max", cp.initial_attack_delay_max as i32),
+        (c"attack_frequency_modifier_easy", cp.attack_frequency_modifier_easy),
+        (c"attack_frequency_modifier_hard", cp.attack_frequency_modifier_hard),
+        (c"attack_frequency_floor", cp.attack_frequency_floor),
+        (c"attack_frequency_ceiling", cp.attack_frequency_ceiling),
+        (c"attack_frequency_min", cp.attack_frequency_min),
+        (c"attack_frequency_max", cp.attack_frequency_max),
+        (c"initial_attack_delay_per_epoch", cp.initial_attack_delay_per_epoch),
+        (c"attack_delay_modifier_easy", cp.attack_delay_modifier_easy),
+        (c"attack_delay_modifier_hard", cp.attack_delay_modifier_hard),
+        (c"attack_delay_floor", cp.attack_delay_floor),
+        (c"attack_delay_ceiling", cp.attack_delay_ceiling),
+        (c"initial_attack_delay_min", cp.initial_attack_delay_min),
+        (c"initial_attack_delay_max", cp.initial_attack_delay_max),
         (c"specialized_unit_percentage_k", milli(cp.specialized_unit_percentage)),
-        (c"attack_group_modifier_easy", cp.attack_group_modifier_easy as i32),
-        (c"attack_group_modifier_medium", cp.attack_group_modifier_medium as i32),
-        (c"attack_group_modifier_hard", cp.attack_group_modifier_hard as i32),
+        (c"attack_group_modifier_easy", cp.attack_group_modifier_easy),
+        (c"attack_group_modifier_medium", cp.attack_group_modifier_medium),
+        (c"attack_group_modifier_hard", cp.attack_group_modifier_hard),
         (c"rps_selection_non_islands_k", milli(cp.rps_selection_non_islands)),
         (c"rps_selection_islands_k", milli(cp.rps_selection_islands)),
         (c"specialized_unit_chance_k", milli(cp.specialized_unit_chance)),
-        (c"bonzai_attack_level", cp.bonzai_attack_level as i32),
+        (c"bonzai_attack_level", cp.bonzai_attack_level),
         (c"dm_early_attack_time", cp.dm_early_attack_time as i32),
         (c"dm_early_attack_scale_k", milli(cp.dm_early_attack_scale)),
         (c"town_guard_percentage_k", milli(cp.town_guard_percentage)),
         (c"citizen_percentage_k", milli(cp.citizen_percentage)),
-        (c"unit_cost_reduction_easy", cp.unit_cost_reduction_easy as i32),
-        (c"unit_cost_reduction_hard", cp.unit_cost_reduction_hard as i32),
-        (c"defense_group_size_min", cp.defense_group_size_min as i32),
-        (c"defense_group_size_max", cp.defense_group_size_max as i32),
-        (c"epoch_frequency_min", cp.epoch_frequency_min as i32),
-        (c"epoch_frequency_max", cp.epoch_frequency_max as i32),
-        (c"epoch_catch_up_min", cp.epoch_catch_up_min as i32),
-        (c"epoch_catch_up_max", cp.epoch_catch_up_max as i32),
+        (c"unit_cost_reduction_easy", cp.unit_cost_reduction_easy),
+        (c"unit_cost_reduction_hard", cp.unit_cost_reduction_hard),
+        (c"defense_group_size_min", cp.defense_group_size_min),
+        (c"defense_group_size_max", cp.defense_group_size_max),
+        (c"epoch_frequency_min", cp.epoch_frequency_min),
+        (c"epoch_frequency_max", cp.epoch_frequency_max),
+        (c"epoch_catch_up_min", cp.epoch_catch_up_min),
+        (c"epoch_catch_up_max", cp.epoch_catch_up_max),
         (c"epoch_catch_up_easy_k", milli(cp.epoch_catch_up_easy)),
         (c"epoch_catch_up_hard_k", milli(cp.epoch_catch_up_hard)),
         (c"epoch_catch_up_deathmatch_k", milli(cp.epoch_catch_up_deathmatch)),
-        (c"epoch_frequency_modifier_easy", cp.epoch_frequency_modifier_easy as i32),
-        (c"epoch_frequency_modifier_hard", cp.epoch_frequency_modifier_hard as i32),
-        (c"expansion_timer_easy", cp.expansion_timer_easy as i32),
-        (c"expansion_timer_medium", cp.expansion_timer_medium as i32),
-        (c"expansion_timer_hard", cp.expansion_timer_hard as i32),
+        (c"epoch_frequency_modifier_easy", cp.epoch_frequency_modifier_easy),
+        (c"epoch_frequency_modifier_hard", cp.epoch_frequency_modifier_hard),
+        (c"expansion_timer_easy", cp.expansion_timer_easy),
+        (c"expansion_timer_medium", cp.expansion_timer_medium),
+        (c"expansion_timer_hard", cp.expansion_timer_hard),
         (c"guard_continent_percentage_k", milli(cp.guard_continent_percentage)),
         (c"guard_chokepoint_air_percentage_k", milli(cp.guard_chokepoint_air_percentage)),
         (c"guard_chokepoint_percentage_k", milli(cp.guard_chokepoint_percentage)),
@@ -956,115 +956,115 @@ fn tuning_behavior(g: &CommandSeat<'_>, cp: &crate::cp::fields::EeCpFields) -> [
         (c"guard_town_percentage_k", milli(cp.guard_town_percentage)),
         (c"guard_town_land_percentage_k", milli(cp.guard_town_land_percentage)),
         (c"guard_waterway_percentage_k", milli(cp.guard_waterway_percentage)),
-        (c"hero_max_per_group", cp.hero_max_per_group as i32),
+        (c"hero_max_per_group", cp.hero_max_per_group),
         (c"hero_pop_percentage_k", milli(cp.hero_pop_percentage)),
         (c"hero_chance_k", milli(cp.hero_chance)),
-        (c"num_improved_unit_types", cp.num_improved_unit_types as i32),
-        (c"num_improved_attributes", cp.num_improved_attributes as i32),
-        (c"replenish_delay_min", cp.replenish_delay_min as i32),
-        (c"replenish_delay_max", cp.replenish_delay_max as i32),
-        (c"num_land_explorers", cp.num_land_explorers as i32),
-        (c"num_sea_explorers", cp.num_sea_explorers as i32),
-        (c"num_choke_points_to_guard", cp.num_choke_points_to_guard as i32),
-        (c"anti_air_max", cp.anti_air_max as i32),
-        (c"airport_max", cp.airport_max as i32),
-        (c"archery_range_max", cp.archery_range_max as i32),
-        (c"barracks_max", cp.barracks_max as i32),
-        (c"dock_max", cp.dock_max as i32),
-        (c"granary_max", cp.granary_max as i32),
-        (c"hospital_max", cp.hospital_max as i32),
-        (c"cyber_factory_max", cp.cyber_factory_max as i32),
-        (c"cyber_lab_max", cp.cyber_lab_max as i32),
-        (c"naval_yard_max", cp.naval_yard_max as i32),
-        (c"university_max", cp.university_max as i32),
-        (c"siege_factory_max", cp.siege_factory_max as i32),
-        (c"space_dock_max", cp.space_dock_max as i32),
-        (c"stable_max", cp.stable_max as i32),
-        (c"tank_factory_max", cp.tank_factory_max as i32),
-        (c"temple_max", cp.temple_max as i32),
-        (c"tower_max", cp.tower_max as i32),
+        (c"num_improved_unit_types", cp.num_improved_unit_types),
+        (c"num_improved_attributes", cp.num_improved_attributes),
+        (c"replenish_delay_min", cp.replenish_delay_min),
+        (c"replenish_delay_max", cp.replenish_delay_max),
+        (c"num_land_explorers", cp.num_land_explorers),
+        (c"num_sea_explorers", cp.num_sea_explorers),
+        (c"num_choke_points_to_guard", cp.num_choke_points_to_guard),
+        (c"anti_air_max", cp.anti_air_max),
+        (c"airport_max", cp.airport_max),
+        (c"archery_range_max", cp.archery_range_max),
+        (c"barracks_max", cp.barracks_max),
+        (c"dock_max", cp.dock_max),
+        (c"granary_max", cp.granary_max),
+        (c"hospital_max", cp.hospital_max),
+        (c"cyber_factory_max", cp.cyber_factory_max),
+        (c"cyber_lab_max", cp.cyber_lab_max),
+        (c"naval_yard_max", cp.naval_yard_max),
+        (c"university_max", cp.university_max),
+        (c"siege_factory_max", cp.siege_factory_max),
+        (c"space_dock_max", cp.space_dock_max),
+        (c"stable_max", cp.stable_max),
+        (c"tank_factory_max", cp.tank_factory_max),
+        (c"temple_max", cp.temple_max),
+        (c"tower_max", cp.tower_max),
         (c"defensive_unit_cap_k", milli(cp.defensive_unit_cap)),
         (c"siege_weapon_percentage_k", milli(cp.siege_weapon_percentage)),
         (c"max_attack_response_range_k", milli(cp.max_attack_response_range)),
-        (c"min_military_buildings_easy", cp.min_military_buildings_easy as i32),
-        (c"min_military_buildings_easy_dm", cp.min_military_buildings_easy_dm as i32),
-        (c"min_military_buildings_medium", cp.min_military_buildings_medium as i32),
-        (c"min_military_buildings_medium_dm", cp.min_military_buildings_medium_dm as i32),
-        (c"min_military_buildings_hard", cp.min_military_buildings_hard as i32),
-        (c"min_military_buildings_hard_dm", cp.min_military_buildings_hard_dm as i32),
+        (c"min_military_buildings_easy", cp.min_military_buildings_easy),
+        (c"min_military_buildings_easy_dm", cp.min_military_buildings_easy_dm),
+        (c"min_military_buildings_medium", cp.min_military_buildings_medium),
+        (c"min_military_buildings_medium_dm", cp.min_military_buildings_medium_dm),
+        (c"min_military_buildings_hard", cp.min_military_buildings_hard),
+        (c"min_military_buildings_hard_dm", cp.min_military_buildings_hard_dm),
         (c"military_pop_percentage_k", milli(cp.military_pop_percentage)),
         (c"aid_threat_threshold_k", milli(cp.aid_threat_threshold)),
-        (c"pop_limit_adjustment_easy", cp.pop_limit_adjustment_easy as i32),
-        (c"pop_limit_adjustment_medium", cp.pop_limit_adjustment_medium as i32),
-        (c"pop_limit_adjustment_hard", cp.pop_limit_adjustment_hard as i32),
-        (c"priest_max_per_group", cp.priest_max_per_group as i32),
+        (c"pop_limit_adjustment_easy", cp.pop_limit_adjustment_easy),
+        (c"pop_limit_adjustment_medium", cp.pop_limit_adjustment_medium),
+        (c"pop_limit_adjustment_hard", cp.pop_limit_adjustment_hard),
+        (c"priest_max_per_group", cp.priest_max_per_group),
         (c"priest_pop_percentage_k", milli(cp.priest_pop_percentage)),
         (c"priest_chance_k", milli(cp.priest_chance)),
-        (c"prophet_max_per_group", cp.prophet_max_per_group as i32),
+        (c"prophet_max_per_group", cp.prophet_max_per_group),
         (c"prophet_pop_percentage_k", milli(cp.prophet_pop_percentage)),
         (c"prophet_chance_k", milli(cp.prophet_chance)),
-        (c"research_frequency", cp.research_frequency as i32),
-        (c"research_frequency_modifier_easy", cp.research_frequency_modifier_easy as i32),
-        (c"research_frequency_modifier_hard", cp.research_frequency_modifier_hard as i32),
-        (c"drop_off_distance", cp.drop_off_distance as i32),
-        (c"extra_resources", cp.extra_resources as i32),
-        (c"town_center_upgrade_timer", cp.town_center_upgrade_timer as i32),
-        (c"capitol_upgrade_timer", cp.capitol_upgrade_timer as i32),
-        (c"max_enabled_managers", cp.max_enabled_managers as i32),
-        (c"manager_attack_wait", cp.manager_attack_wait as i32),
-        (c"manager_epoch_advance_wait", cp.manager_epoch_advance_wait as i32),
-        (c"enable_stock_production", cp.enable_stock_production as i32),
-        (c"enable_stock_resource", cp.enable_stock_resource as i32),
-        (c"enable_stock_civilization", cp.enable_stock_civilization as i32),
-        (c"enable_stock_exploration", cp.enable_stock_exploration as i32),
-        (c"enable_stock_defense", cp.enable_stock_defense as i32),
-        (c"enable_stock_build", cp.enable_stock_build as i32),
-        (c"enable_stock_5", cp.le80 as i32),
-        (c"enable_stock_research", cp.enable_stock_research as i32),
-        (c"enable_stock_combat", cp.enable_stock_combat as i32),
+        (c"research_frequency", cp.research_frequency),
+        (c"research_frequency_modifier_easy", cp.research_frequency_modifier_easy),
+        (c"research_frequency_modifier_hard", cp.research_frequency_modifier_hard),
+        (c"drop_off_distance", cp.drop_off_distance),
+        (c"extra_resources", cp.extra_resources),
+        (c"town_center_upgrade_timer", cp.town_center_upgrade_timer),
+        (c"capitol_upgrade_timer", cp.capitol_upgrade_timer),
+        (c"max_enabled_managers", cp.max_enabled_managers),
+        (c"manager_attack_wait", cp.manager_attack_wait),
+        (c"manager_epoch_advance_wait", cp.manager_epoch_advance_wait),
+        (c"enable_stock_production", cp.enable_stock_production),
+        (c"enable_stock_resource", cp.enable_stock_resource),
+        (c"enable_stock_civilization", cp.enable_stock_civilization),
+        (c"enable_stock_exploration", cp.enable_stock_exploration),
+        (c"enable_stock_defense", cp.enable_stock_defense),
+        (c"enable_stock_build", cp.enable_stock_build),
+        (c"enable_stock_5", cp.le80),
+        (c"enable_stock_research", cp.enable_stock_research),
+        (c"enable_stock_combat", cp.enable_stock_combat),
         (c"enable_interval_k", milli(cp.enable_interval)),
         (c"military_count_weight_k", milli(cp.military_count_weight)),
         (c"worker_count_weight_k", milli(cp.worker_count_weight)),
-        (c"units_per_anti_air", cp.units_per_anti_air_building as i32),
-        (c"units_per_airport", cp.units_per_airport as i32),
-        (c"units_per_archery_range", cp.units_per_archery_range as i32),
-        (c"units_per_barracks", cp.units_per_barracks as i32),
-        (c"units_per_dock", cp.units_per_dock as i32),
-        (c"units_per_granary", cp.units_per_granary as i32),
-        (c"units_per_hospital", cp.units_per_hospital as i32),
-        (c"units_per_cyber_factory", cp.units_per_cyber_factory as i32),
-        (c"units_per_cyber_lab", cp.units_per_cyber_lab as i32),
-        (c"units_per_naval_yard", cp.units_per_naval_yard as i32),
-        (c"units_per_university", cp.units_per_university as i32),
-        (c"units_per_siege_factory", cp.units_per_siege_factory as i32),
-        (c"units_per_space_dock", cp.units_per_space_dock as i32),
-        (c"units_per_stable", cp.units_per_stable as i32),
-        (c"units_per_tank_factory", cp.units_per_tank_factory as i32),
-        (c"units_per_temple", cp.units_per_temple as i32),
-        (c"units_per_tower", cp.units_per_tower as i32),
+        (c"units_per_anti_air", cp.units_per_anti_air_building),
+        (c"units_per_airport", cp.units_per_airport),
+        (c"units_per_archery_range", cp.units_per_archery_range),
+        (c"units_per_barracks", cp.units_per_barracks),
+        (c"units_per_dock", cp.units_per_dock),
+        (c"units_per_granary", cp.units_per_granary),
+        (c"units_per_hospital", cp.units_per_hospital),
+        (c"units_per_cyber_factory", cp.units_per_cyber_factory),
+        (c"units_per_cyber_lab", cp.units_per_cyber_lab),
+        (c"units_per_naval_yard", cp.units_per_naval_yard),
+        (c"units_per_university", cp.units_per_university),
+        (c"units_per_siege_factory", cp.units_per_siege_factory),
+        (c"units_per_space_dock", cp.units_per_space_dock),
+        (c"units_per_stable", cp.units_per_stable),
+        (c"units_per_tank_factory", cp.units_per_tank_factory),
+        (c"units_per_temple", cp.units_per_temple),
+        (c"units_per_tower", cp.units_per_tower),
         (c"tower_spacing_k", milli(cp.tower_spacing)),
-        (c"ships_to_maintain_dm_easy", cp.ships_to_maintain_dm_easy as i32),
-        (c"ships_to_maintain_dm_medium", cp.ships_to_maintain_dm_medium as i32),
-        (c"ships_to_maintain_dm_hard", cp.ships_to_maintain_dm_hard as i32),
-        (c"ships_to_maintain_easy", cp.ships_to_maintain_easy as i32),
-        (c"ships_to_maintain_medium", cp.ships_to_maintain_medium as i32),
-        (c"ships_to_maintain_hard", cp.ships_to_maintain_hard as i32),
-        (c"ship_maintenance_timer", cp.ship_maintenance_timer as i32),
-        (c"defensive_unit_update_easy", cp.defensive_unit_update_easy as i32),
-        (c"defensive_unit_update_medium", cp.defensive_unit_update_medium as i32),
-        (c"defensive_unit_update_hard", cp.defensive_unit_update_hard as i32),
-        (c"dm_defensive_unit_update_easy", cp.dm_defensive_unit_update_easy as i32),
-        (c"dm_defensive_unit_update_medium", cp.dm_defensive_unit_update_medium as i32),
-        (c"dm_defensive_unit_update_hard", cp.dm_defensive_unit_update_hard as i32),
-        (c"town_guard_update_easy", cp.town_guard_update_easy as i32),
-        (c"town_guard_update_medium", cp.town_guard_update_medium as i32),
-        (c"town_guard_update_hard", cp.town_guard_update_hard as i32),
-        (c"dm_town_guard_update_easy", cp.dm_town_guard_update_easy as i32),
-        (c"dm_town_guard_update_medium", cp.dm_town_guard_update_medium as i32),
-        (c"dm_town_guard_update_hard", cp.dm_town_guard_update_hard as i32),
-        (c"island_expansion_timer_easy", cp.island_expansion_timer_easy as i32),
-        (c"island_expansion_timer_medium", cp.island_expansion_timer_medium as i32),
-        (c"island_expansion_timer_hard", cp.island_expansion_timer_hard as i32),
+        (c"ships_to_maintain_dm_easy", cp.ships_to_maintain_dm_easy),
+        (c"ships_to_maintain_dm_medium", cp.ships_to_maintain_dm_medium),
+        (c"ships_to_maintain_dm_hard", cp.ships_to_maintain_dm_hard),
+        (c"ships_to_maintain_easy", cp.ships_to_maintain_easy),
+        (c"ships_to_maintain_medium", cp.ships_to_maintain_medium),
+        (c"ships_to_maintain_hard", cp.ships_to_maintain_hard),
+        (c"ship_maintenance_timer", cp.ship_maintenance_timer),
+        (c"defensive_unit_update_easy", cp.defensive_unit_update_easy),
+        (c"defensive_unit_update_medium", cp.defensive_unit_update_medium),
+        (c"defensive_unit_update_hard", cp.defensive_unit_update_hard),
+        (c"dm_defensive_unit_update_easy", cp.dm_defensive_unit_update_easy),
+        (c"dm_defensive_unit_update_medium", cp.dm_defensive_unit_update_medium),
+        (c"dm_defensive_unit_update_hard", cp.dm_defensive_unit_update_hard),
+        (c"town_guard_update_easy", cp.town_guard_update_easy),
+        (c"town_guard_update_medium", cp.town_guard_update_medium),
+        (c"town_guard_update_hard", cp.town_guard_update_hard),
+        (c"dm_town_guard_update_easy", cp.dm_town_guard_update_easy),
+        (c"dm_town_guard_update_medium", cp.dm_town_guard_update_medium),
+        (c"dm_town_guard_update_hard", cp.dm_town_guard_update_hard),
+        (c"island_expansion_timer_easy", cp.island_expansion_timer_easy),
+        (c"island_expansion_timer_medium", cp.island_expansion_timer_medium),
+        (c"island_expansion_timer_hard", cp.island_expansion_timer_hard),
         (c"dm_attack_frequency_modifier_easy_k", milli(cp.dm_attack_frequency_modifier_easy)),
         (c"dm_attack_frequency_modifier_medium_k", milli(cp.dm_attack_frequency_modifier_medium)),
         (c"dm_attack_frequency_modifier_hard_k", milli(cp.dm_attack_frequency_modifier_hard)),
@@ -1122,7 +1122,7 @@ const LUA_TNONE: i32 = -1;
 pub(super) fn lua_llm(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_handle = input.player;
     let state = StateRef::charged(l, me_handle, COST_CALL);
-    let player = input.actor(l).map_or(0, |me| me.id() as i32);
+    let player = input.actor(l).map_or(0, |me| me.player_id().raw() as i32);
     let kind = l.type_of(1);
     let offline = state.read(|world, _| {
         let ai = LiveNext::existing_in(world, me_handle).map(|seat| seat.apply(|s| s.ai.clone()));
@@ -1202,14 +1202,14 @@ pub(super) fn lua_llm(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 pub(super) fn lua_improve(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_handle = input.player;
     let s = StateRef::charged(l, me_handle, COST_COMMAND);
-    let Some(g) = input.command_seat(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let Some(g) = input.command_seat(l) else { return refuse(l, Refusal::BadArgument) };
     let id = if is_int(l, 1) { int_at(l, 1) } else { 0 };
     let place = if is_int(l, 2) {
         u32::try_from(l.to_integer(2)).ok().and_then(case_ops::ImprovementPlace::from_number)
     } else {
         None
     };
-    let Some(place) = place else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let Some(place) = place else { return refuse(l, Refusal::BadArgument) };
     let unit = s.read(|world, state| {
         let unit = g.own_in(world, state, id)?;
         let unit_type = unit.class_in(world)?.unit_type();
@@ -1218,10 +1218,10 @@ pub(super) fn lua_improve(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         let order = crate::units::player::ImprovementOrder { unit_type, kind };
         Some((unit.id(), economy.can_buy(order, None, world).then_some(kind)))
     });
-    let Some((unit_id, affordable)) = unit else { return result(l, BAD_ARGUMENT, 0, 0) };
-    let Some(kind) = affordable else { return result(l, CANNOT_AFFORD, 0, 0) };
+    let Some((unit_id, affordable)) = unit else { return refuse(l, Refusal::BadArgument) };
+    let Some(kind) = affordable else { return refuse(l, Refusal::CannotAfford) };
     exec(&g, s, Execution::Borrowed, GameMessageKind::ImproveUnit, &[V::I(i64::from(unit_id)), V::I(kind as i64)]);
-    result(l, OK, 1, 0)
+    accept(l, 1)
 }
 
 /// `ai.gate(type, x, y)`: a gate of the class over the finished wall pieces at the tile, at once (EEBuildGate);
@@ -1229,7 +1229,7 @@ pub(super) fn lua_improve(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_handle = input.player;
     let s = StateRef::charged(l, me_handle, COST_COMMAND);
-    let Some(g) = input.command_seat(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let Some(g) = input.command_seat(l) else { return refuse(l, Refusal::BadArgument) };
     let named = l.type_of(1) == LUA_TNIL || (l.type_of(1) == LUA_TSTRING && l.str_eq(1, c"gate"));
     let explicit = (!named || tree(&g).is_none()).then(|| class_arg(l, s, 1));
     let tile = (is_int(l, 2) && is_int(l, 3)).then(|| (int_at(l, 2), int_at(l, 3)));
@@ -1247,17 +1247,17 @@ pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         Some((unit_type?.raw().into(), tech, (x, y), side))
     });
     let Some((unit_type, tech, (x, y), side)) = plan else {
-        return result(l, BAD_ARGUMENT, 0, 0);
+        return refuse(l, Refusal::BadArgument);
     };
     let Some(side) = side else {
-        trace_cmd(&g, s, "gate", NOT_IN_EPOCH, 0, unit_type, 0);
-        return result(l, NOT_IN_EPOCH, 0, 0);
+        trace_cmd(&g, s, CommandTrace::refused("gate", Refusal::NotInEpoch, [unit_type, 0]));
+        return refuse(l, Refusal::NotInEpoch);
     };
     if side == 0 {
-        trace_cmd(&g, s, "gate", CANNOT_PLACE, 0, unit_type, x * 10000 + y);
-        return result(l, CANNOT_PLACE, 0, 0);
+        trace_cmd(&g, s, CommandTrace::refused("gate", Refusal::CannotPlace, [unit_type, x * 10000 + y]));
+        return refuse(l, Refusal::CannotPlace);
     }
-    let me_id = g.me.id() as i64;
+    let me_id = g.me.player_id().raw() as i64;
     exec(
         &g,
         s,
@@ -1265,8 +1265,8 @@ pub(super) fn lua_gate(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         GameMessageKind::BuildGate,
         &[V::P(x as f32, y as f32), V::I(TechnologyId::to_record(tech).into()), V::I(side), V::I(me_id)],
     );
-    trace_cmd(&g, s, "gate", OK, 1, unit_type, x * 10000 + y);
-    result(l, OK, 1, 0)
+    trace_cmd(&g, s, CommandTrace::accepted("gate", 1, [unit_type, x * 10000 + y]));
+    accept(l, 1)
 }
 
 fn resource_of(g: &CommandSeat<'_>, resource: ResourceType) -> i32 {
@@ -1309,73 +1309,66 @@ fn recipient(input: BindingWorld<'_>, s: StateRef<'_>, slot: i32) -> Option<(Pla
 pub(super) fn lua_tribute(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_handle = input.player;
     let s = StateRef::direct_command(l, me_handle);
-    let Some(g) = input.command_seat(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let Some(g) = input.command_seat(l) else { return refuse(l, Refusal::BadArgument) };
     let other = if is_int(l, 1) { int_at(l, 1) } else { -1 };
     if recipient(input, s, other).is_none_or(|(p, _)| p == g.me.key()) || l.type_of(2) != LUA_TTABLE {
-        return result(l, BAD_ARGUMENT, 0, 0);
+        return refuse(l, Refusal::BadArgument);
     }
     let mut amount = [0i32; 5];
     let mut total: i32 = 0;
     for k in 0..5 {
         amount[k] = units_lua::opt_amount(l, 2, RESOURCE_NAMES[k]);
         if amount[k] > resource_of(&g, ResourceType::STOCKED[k]) {
-            trace_cmd(&g, s, "tribute", CANNOT_AFFORD, 0, other, amount[k]);
-            return result(l, CANNOT_AFFORD, 0, 0);
+            trace_cmd(&g, s, CommandTrace::refused("tribute", Refusal::CannotAfford, [other, amount[k]]));
+            return refuse(l, Refusal::CannotAfford);
         }
         total = total.wrapping_add(amount[k]);
     }
     if total <= 0 {
-        return result(l, BAD_ARGUMENT, 0, 0);
+        return refuse(l, Refusal::BadArgument);
     }
     // opt_amount can run Lua table accessors. Resolve the slot again.
     let Some((target, receiver)) = recipient(input, s, other).filter(|(p, _)| *p != g.me.key()) else {
-        return result(l, BAD_ARGUMENT, 0, 0);
+        return refuse(l, Refusal::BadArgument);
     };
     s.command().submit(world_ops::GiveTribute {
         from: me_handle,
-        sender: g.me.id() as i32,
+        sender: g.me.player_id(),
         to: target,
         receiver,
         amounts: amount,
     });
-    trace_cmd(&g, s, "tribute", OK, 1, other, total);
-    result(l, OK, 1, 0)
+    trace_cmd(&g, s, CommandTrace::accepted("tribute", 1, [other, total]));
+    accept(l, 1)
 }
 
 /// `ai.request_help(player, n)`: ask another AI for up to `n` soldiers (the event `help_request`)
 pub(super) fn lua_request_help(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_handle = input.player;
     let s = StateRef::charged(l, me_handle, COST_COMMAND);
-    let Some(g) = input.command_seat(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let Some(g) = input.command_seat(l) else { return refuse(l, Refusal::BadArgument) };
     let other = if is_int(l, 1) { int_at(l, 1) } else { -1 };
     let n = if is_int(l, 2) { int_at(l, 2).clamp(1, 20) } else { 3 };
-    let sender = g.me.id() as i32;
-    let Some((_, Some(cp))) = recipient(input, s, other) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let sender = g.me.player_id();
+    let Some((_, Some(cp))) = recipient(input, s, other) else { return refuse(l, Refusal::BadArgument) };
     if !s.read(|world, _| {
         let Some((receiver, objects)) = cp.select_in(world) else { return false };
         if !objects.has_strategy() {
             return false;
         }
-        crate::ai::next_game::next_event_add_in(
-            receiver,
-            crate::ai::next_value::ViewEvent {
-                kind: crate::ai::names::EVENT_HELP_REQUEST as i32,
-                unit_type: sender,
-                count: n,
-            },
-        );
+        crate::ai::next_game::next_event_add_in(receiver, crate::ai::next_save::StrategyEvent::help_request(sender, n));
         true
     }) {
-        return result(l, BAD_ARGUMENT, 0, 0);
+        return refuse(l, Refusal::BadArgument);
     }
-    result(l, OK, 1, 0)
+    accept(l, 1)
 }
 
 /// `ai.trade(resource, "buy" or "sell", n)`: n lots of 100 bought with gold or sold for it (1 or 5 a call)
 pub(super) fn lua_trade(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_handle = input.player;
     let s = StateRef::direct_command(l, me_handle);
-    let Some(g) = input.command_seat(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let Some(g) = input.command_seat(l) else { return refuse(l, Refusal::BadArgument) };
     let resource = match l.type_of(1) == LUA_TSTRING {
         true => match l.to_cstr(1).map_or(&b""[..], CStr::to_bytes) {
             b"food" => Some(ResourceType::FOOD),
@@ -1390,12 +1383,12 @@ pub(super) fn lua_trade(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let sell = way == b"sell";
     let n = if is_int(l, 3) { int_at(l, 3) } else { 1 };
     let Some(resource) = resource.filter(|_| (sell || way == b"buy") && (n == 1 || n == 5)) else {
-        return result(l, BAD_ARGUMENT, 0, 0);
+        return refuse(l, Refusal::BadArgument);
     };
     let stock = if sell { resource_of(&g, resource) } else { resource_of(&g, ResourceType::GOLD) };
     if stock <= 0 {
-        trace_cmd(&g, s, "trade", CANNOT_AFFORD, 0, resource.raw(), n);
-        return result(l, CANNOT_AFFORD, 0, 0);
+        trace_cmd(&g, s, CommandTrace::refused("trade", Refusal::CannotAfford, [resource.raw(), n]));
+        return refuse(l, Refusal::CannotAfford);
     }
     exec(
         &g,
@@ -1404,8 +1397,8 @@ pub(super) fn lua_trade(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         GameMessageKind::ExchangeResources,
         &[V::I(sell as i64), V::I(resource.raw() as i64), V::I((n == 5) as i64)],
     );
-    trace_cmd(&g, s, "trade", OK, n, resource.raw(), sell as i32);
-    result(l, OK, n, 0)
+    trace_cmd(&g, s, CommandTrace::accepted("trade", n, [resource.raw(), sell as i32]));
+    accept(l, n)
 }
 
 /// Resolve both participants and begin the stance while the roster is
@@ -1469,7 +1462,7 @@ pub(super) fn lua_resign(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         command.state().owner.flush_outputs_in(world);
         Some(pending)
     });
-    let Some(pending) = pending else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let Some(pending) = pending else { return refuse(l, Refusal::BadArgument) };
     let (_, mut change) = pending.result();
     loop {
         let next = command.execute(|world| {
@@ -1480,25 +1473,25 @@ pub(super) fn lua_resign(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         let Some(next) = next else { break };
         change = next;
     }
-    result(l, OK, 1, 0)
+    accept(l, 1)
 }
 
 /// `ai.diplomacy(player, "ally" or "enemy")`: the stance towards another player
 pub(super) fn lua_diplomacy(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let s = StateRef::direct_command(l, input.player);
-    let Some(g) = input.command_seat(l) else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let Some(g) = input.command_seat(l) else { return refuse(l, Refusal::BadArgument) };
     let other = if is_int(l, 1) { int_at(l, 1) } else { -1 };
     if other <= 0 {
-        return result(l, BAD_ARGUMENT, 0, 0);
+        return refuse(l, Refusal::BadArgument);
     }
     let stance: &[u8] = if l.type_of(2) == LUA_TSTRING { l.to_cstr(2).map_or(&b""[..], CStr::to_bytes) } else { b"" };
     let ally = stance == b"ally";
     if !ally && stance != b"enemy" {
-        return result(l, BAD_ARGUMENT, 0, 0);
+        return refuse(l, Refusal::BadArgument);
     }
-    let (Some(sender), Some(target)) = (PlayerId::from_index(g.me.id() as usize), PlayerId::from_index(other as usize))
-    else {
-        return result(l, BAD_ARGUMENT, 0, 0);
+    let sender = g.me.player_id();
+    let Some(target) = PlayerId::from_index(other as usize) else {
+        return refuse(l, Refusal::BadArgument);
     };
     let order = DiplomacyOrder { input, sender, other: target, ally };
     let changed = {
@@ -1512,10 +1505,10 @@ pub(super) fn lua_diplomacy(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         }
     };
     if !changed {
-        return result(l, BAD_ARGUMENT, 0, 0);
+        return refuse(l, Refusal::BadArgument);
     }
-    trace_cmd(&g, s, "diplomacy", OK, 1, other, i32::from(!ally));
-    result(l, OK, 1, 0)
+    trace_cmd(&g, s, CommandTrace::accepted("diplomacy", 1, [other, i32::from(!ally)]));
+    accept(l, 1)
 }
 
 /// `ai.garrison_fill(id, n)` -> ok: an own finished building's garrison raised by n with no citizen going in (only
@@ -1583,7 +1576,7 @@ pub(super) fn lua_test_spawn(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         l.push_boolean(false);
         return 1;
     };
-    let player = if is_int(l, 4) { int_at(l, 4) } else { g.me.id() as i32 };
+    let player = if is_int(l, 4) { int_at(l, 4) } else { g.me.player_id().raw() as i32 };
     if player < 0
         || !s.read(|world, _| {
             if !valid_order_point(world, &g, (x, y)) {
@@ -1813,7 +1806,7 @@ pub(super) fn lua_water_sites(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let Some(shore) = shore else { return 1 };
     l.charge(shore as i64 * 9 * COST_SCAN);
     let Some(g) = input.command_seat(l) else { return 1 };
-    let (player, sees_all) = (g.me.id() as usize, g.me.sees_all());
+    let (player, sees_all) = (g.me.player_id().index(), g.me.sees_all());
     // A bounded copy survives Lua allocation errors without owning heap
     // storage or retaining the world's scratch buffer across Lua calls.
     let mut sites = [(0, 0); 512];
@@ -1979,13 +1972,13 @@ pub(super) fn lua_unexplored(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let (w, h) = s.scan(|world, st| {
         st.used = true;
         if land == 0 {
-            land = Areas::in_world(world).map_or(0, |a| i32::from(a.area_near(x, y, sea)));
+            land = Areas::in_world(world).map_or(0, |a| i32::from(a.area_near([x, y], sea)));
         }
         host_ops::map_size(world, true)
     });
     l.charge(COST_CALL + ((w / grid + 1) * (h / grid + 1) * 3) as i64);
     let Some(g) = input.command_seat(l) else { return 0 };
-    let me_id = g.me.id() as usize;
+    let me_id = g.me.player_id().index();
     let best = s.read(|world, _| {
         let handle = order_map_in(world, input, standalone)?;
         let map = crate::world::MapView::from_world_handle(world, handle)?;
@@ -1997,10 +1990,11 @@ pub(super) fn lua_unexplored(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             while gx < w {
                 let fresh = map.tile(gx as i64, gy as i64).is_some_and(|tile| tile.visibility(me_id) == 0);
                 let skip = !fresh
-                    || i32::from(areas.region(gx, gy, sea)) != land
-                    || skip_points[..nskip].iter().any(|p| d2(gx, gy, p[0], p[1]) <= grid * grid);
+                    || i32::from(areas.region([gx, gy], sea)) != land
+                    || skip_points[..nskip].iter().any(|p| wrapping_distance_squared([gx, gy], *p) <= grid * grid);
                 if !skip {
-                    let score = isqrt_up(d2(gx, gy, x, y)) - isqrt_up(d2(gx, gy, ax, ay)) / 2;
+                    let score = whole_tiles(wrapping_distance_squared([gx, gy], [x, y]))
+                        - whole_tiles(wrapping_distance_squared([gx, gy], [ax, ay])) / 2;
                     if best.is_none_or(|b| score < b.0) {
                         best = Some((score, gx, gy));
                     }
@@ -2114,7 +2108,7 @@ pub(super) fn lua_wall_path(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         let map = order_map_in(world, input, standalone)?;
         let unit = g.own_in(world, state, id)?;
         if input.header.is_none()
-            && (world.path_manager.is_none() || world.unit_store.object_of(unit.id() as u32) != Some(unit.key()))
+            && (world.path_manager.is_none() || world.unit_store.object_of(unit.id()) != Some(unit.key()))
         {
             return None;
         }
@@ -2139,7 +2133,8 @@ pub(super) fn lua_wall_route(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         }
         let enemy = int_at(l, 1);
         input.command_seat(l)?;
-        (enemy > 0).then_some(PrepareRoute { input, enemy: enemy as usize })
+        let enemy = PlayerId::from_index(usize::try_from(enemy).ok()?)?;
+        (enemy != PlayerId::GAIA).then_some(PrepareRoute { input, enemy })
     });
     let Some((ctx, enemy, flags)) = prepared.flatten() else {
         l.push_nil();
@@ -2148,12 +2143,12 @@ pub(super) fn lua_wall_route(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     // Coordinates follow admission, after the old routes have been released.
     let s = StateRef { ctx, owner: l.owner(), token: l.token() };
     let (from, to) = ([int_at(l, 2), int_at(l, 3)], [int_at(l, 4), int_at(l, 5)]);
-    let handle = route_request(s, enemy as i64, flags, from, to);
+    let handle = route_request(s, enemy, flags, from, to);
     if handle == 0 {
         l.push_nil();
         return 1;
     }
-    l.push_integer(handle as i64);
+    l.push_integer(handle);
     1
 }
 
@@ -2189,7 +2184,7 @@ pub(super) fn lua_wall_route_result(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i
 #[cfg(not(test))]
 fn wall_path_tiles(s: StateRef, unit: UnitHandle, map: MapHandle, ends: [[i32; 2]; 2]) -> i64 {
     use crate::astar::modifier_obj::TilePlan;
-    let (from, to) = ((ends[0][0] as i32, ends[0][1] as i32), (ends[1][0] as i32, ends[1][1] as i32));
+    let (from, to) = ((ends[0][0], ends[0][1]), (ends[1][0], ends[1][1]));
     // `EEAIAStarBounds::Set(from)` then `Extend(to)`
     let window = crate::astar::pm_entry::EePathWindow {
         top: from.1.min(to.1),
@@ -2215,7 +2210,7 @@ fn wall_path_tiles(s: StateRef, unit: UnitHandle, map: MapHandle, ends: [[i32; 2
         st.used = true;
         let v = &mut st.tiles;
         v.clear();
-        v.extend(path.iter().map(|p| (p.x as i32, p.y as i32)));
+        v.extend(path.iter().map(|p| (p.x, p.y)));
         v.len() as i64
     })
 }
@@ -2233,10 +2228,10 @@ fn wall_path_tiles(s: StateRef, _unit: UnitHandle, _map: MapHandle, _ends: [[i32
 /// citizen's terrain mask after releasing it, before pathfinding reenters.
 struct PrepareRoute<'t> {
     input: BindingWorld<'t>,
-    enemy: usize,
+    enemy: PlayerId,
 }
 impl PlayerMutation for PrepareRoute<'_> {
-    type Output = Option<(UnitsStateId, usize, crate::astar::request::EePathAsgFlags)>;
+    type Output = Option<(UnitsStateId, PlayerId, crate::astar::request::EePathAsgFlags)>;
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
         if let Some(view) = self.input.view(world) {
             view.map_handle()?;
@@ -2244,7 +2239,7 @@ impl PlayerMutation for PrepareRoute<'_> {
             world.path_manager.as_ref()?;
             crate::units::rec::MapSource::Order.select(world)?;
         }
-        self.input.slot_in(world, self.enemy)?;
+        self.input.slot_in(world, self.enemy.index())?;
         let citizen = world.unit_classes().handle_at(known::unit::CITIZEN.index())?;
         let key = self.input.player.units_key(world).expect("admitted route binding");
         key.clear_routes(world);
@@ -2262,28 +2257,25 @@ impl PlayerMutation for PrepareRoute<'_> {
 /// Submit the wall planner request, returning zero when rejected.
 fn route_request(
     s: StateRef,
-    enemy: i64,
+    enemy: PlayerId,
     flags: crate::astar::request::EePathAsgFlags,
     from: [i32; 2],
     to: [i32; 2],
 ) -> i64 {
     use crate::astar::kinds::MachineType;
     use crate::astar::modifier_obj::GraphPlanner;
-    use crate::astar::request;
-    let r = s.command().execute(|sim_world| {
-        request::request_path(
-            s.command().state().owner,
-            enemy as i32 as i64,
-            (i64::from(from[0]), i64::from(from[1])),
-            (i64::from(to[0]), i64::from(to[1])),
-            &flags,
-            MachineType::WATER,
-            -1,
-            Some(GraphPlanner::wall(enemy as u32, 0)),
-            true,
-            sim_world,
-        )
-    });
+    use crate::astar::pm;
+    let route = pm::PathCall::RequestPath {
+        player: enemy.into(),
+        from: from.into(),
+        to: to.into(),
+        flags,
+        kind: MachineType::WATER,
+        revs: -1,
+        modifier: Some(GraphPlanner::wall(enemy, PlayerId::GAIA)),
+        unlimited: true,
+    };
+    let r = s.command().execute(|sim_world| pm::call(s.command().state().owner, route, sim_world).request());
     let Some(r) = r else { return 0 };
     s.with_mut(|st| {
         st.next_route = st.next_route.checked_add(1).unwrap_or(1);

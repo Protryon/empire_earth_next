@@ -400,11 +400,7 @@ pub(super) fn pop_top(activate_below: bool, sim_world: &mut ee_sim::World) -> bo
             }
             #[cfg(not(test))]
             if screen == ScreenId::ScenarioIntro {
-                // its close event: the briefing's blinking and sound stopped, the backdrop dropped
-                crate::menu::scenario_screens_ffi::run_intro_event(
-                    crate::menu::scenario_screens::IntroEvent::Close,
-                    sim_world,
-                );
+                crate::menu::scenario_screens_ffi::closed(entry.model, sim_world);
             }
             // the screen below activated as `UIManager::Pop` activated the form below: a model-backed one's music, or
             // the toolkit's top form (the main game form resumes the game its leaving paused)

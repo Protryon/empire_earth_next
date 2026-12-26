@@ -5,7 +5,6 @@
 //! The tables are recorded once per recording; the players' part at every sweep: each resource's market price both ways
 //! (`EEGetTradePrice` over the world table's rates, handed in), the exchange's steps and the take's test from what the
 //! player has, and every unit's disband refund (through the world views).
-#![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use crate::app::capture;
 use crate::game_ids::ResourceType;

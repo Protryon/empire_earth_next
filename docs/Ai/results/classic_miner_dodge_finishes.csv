@@ -1,0 +1,3 @@
+seed,seat,offset,policy,final_result,final_ms,verified_events,verified_ticks
+1961,1,0,turnMiner,loss,9996206,85121,10544
+1961,2,0,turnMiner,win,9008681,67108,10544

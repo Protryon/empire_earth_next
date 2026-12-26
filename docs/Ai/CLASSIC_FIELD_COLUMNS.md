@@ -3,6 +3,8 @@
 An attack with a small escort usually needed more infantry first. Once
 it had 15 other troops, adding one more gun and infantry together gave
 the best exchange and cleared the most positions in our trial.
+The [follow-up with ranged recruits](CLASSIC_RANGED_ESCORTS.md)
+compares seven options for groups that targeted a tower.
 
 ## Try the forces that actually marched
 
@@ -85,6 +87,29 @@ including the simulation checks, after ignoring the new records and
 normalizing generated script slot names. The scorer counted each of
 16 duplicate battles only once.
 
+## Following orders while the guns are occupied
+
+A soldier with a temporary assignment can have no ordinary target.
+The group still treats that as a reason to check whether anyone can
+advance. The [experiment](../../tools/classic_ai/pilots/recovery/escort_trials/checkBusy.patch)
+skipped that check for soldiers who already had orders for the step.
+The question was whether these checks delayed an attack.
+
+We kept the regular siege controller and gave the alternative group
+controller to the attacking side. The private copy of the regular
+controller reproduced all 72 pilot replays including actions and
+checks. We then tested each distinct attack with the original roster
+and the two-engine budget spent on infantry. The baseline was the
+same 300-second set used above.
+
+Across [256 pairs](results/classic_group_controller.csv), the change
+cleared 120 positions against 123, lost 355 guns against 350 and
+destroyed 78 rear barracks against 80. The mean change in total
+exchange was −33 per fight and the median was zero. Almost all the
+loss came from the [original rosters](results/classic_group_rosters.csv).
+Keep the current behavior. This test doesn't establish that issuing
+fewer movement orders would help.
+
 ## Reproduce
 
 Use a simulator with the friendly fire trace. The [roster reader](../../tools/classic_ai/battles/columns.py)
@@ -101,6 +126,30 @@ for kind in ordinary splash; do
     python3 -IB "$b/run.py" "$out/$kind" --exe "$exe" --jobs 2 --seconds 300 --replay "$out/$kind.json"
     python3 -IB "$b/columns.py" report "$rosters" "$out/$kind" --weapons "$kind"
 done
+
+# The two tested compositions, with one pair per distinct deployment.
+python3 -IB - "$b" "$out/ordinary.json" "$out/controllers.json" <<'PY'
+import json, sys
+from dataclasses import replace
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from scenarios import Battle
+seen, games = set(), []
+for row in json.loads(Path(sys.argv[2]).read_text()):
+    game = Battle.read(row)
+    if game.label in ("actual", "infantry") and game.encounter() not in seen:
+        seen.add(game.encounter())
+        games.extend([row, replace(game, order="groups").record()])
+assert len(seen) == 256
+Path(sys.argv[3]).write_text(json.dumps(games))
+PY
+trials=tools/classic_ai/pilots/recovery/escort_trials
+git show 27927bb664:data/ai/lib/groups.lua >"$out/groups.lua"
+patch -F0 "$out/groups.lua" <"$trials/checkBusy.patch"
+python3 -IB "$b/run.py" "$out/groups" --exe "$exe" --jobs 2 --seconds 300 \
+    --replay "$out/controllers.json" --trial-groups "$out/groups.lua"
+python3 -IB "$b/report.py" "$out/groups" --orders classic groups \
+    --metrics clear rear_kill guns_lost tower_to_escort guards_lost military_net total_net
 ```
 
 `by_screen.csv` contains the totals. `by_column.csv` has one row per

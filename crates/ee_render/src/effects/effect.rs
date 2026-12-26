@@ -19,6 +19,7 @@ use crate::effects::state;
 use crate::effects::state::{
     EffectBase, EffectLoaded, EffectOf, EffectPart, EffectParts, EffectRecord, EffectState, OpResult, SaveVersion, Stop,
 };
+use ee_sim::app::map::PaintRect;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
@@ -876,27 +877,11 @@ fn replace_unit(fx: &mut Effect, old: UnitHandle, new: UnitHandle, sim_world: &m
 
 impl EffectRef<'_> {
     /// The farm's `ElevationChanged`: rebuilt on its unit when the changed rectangle overlaps its field.
-    pub fn elevation_changed(
-        self,
-        token: EffectScope<'_>,
-        left: i64,
-        bottom: i64,
-        right: i64,
-        top: i64,
-        sim_world: &mut ee_sim::World,
-    ) {
-        let Some(a) = self.with(|fx| match &fx.record.own {
-            EffectState::Farm(farm) => Some(farm.area),
-            _ => None,
-        }) else {
-            return;
-        };
-        // GERectangle(inLeft, inTop, inRight, inBottom) from longs: floats
-        let (l, t, r, b) = (left as f32, top as f32, right as f32, bottom as f32);
-        if !(l <= a.right) || !(r >= a.left) || !(t <= a.bottom) || !(b >= a.top) {
-            return;
+    pub(super) fn elevation_changed(self, token: EffectScope<'_>, region: PaintRect, sim_world: &mut ee_sim::World) {
+        let rebuild = self.with(|fx| matches!(&fx.record.own, EffectState::Farm(farm) if farm.overlaps(region)));
+        if rebuild {
+            let _ = call_op(token, self, EffectOp::Rebuild, sim_world);
         }
-        let _ = call_op(token, self, EffectOp::Rebuild, sim_world);
     }
 }
 

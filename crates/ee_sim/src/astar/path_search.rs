@@ -12,6 +12,7 @@ use super::search_pool::{ArenaOrigin, Machine, Pool, TileSearchId};
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::ffi::{view, EeAStarNodeView};
 use crate::astar::kinds::MachineType;
+use crate::astar::machine::TileStep;
 use crate::astar::machine::{self, Host, MachineState};
 use crate::astar::modifier_obj;
 use crate::astar::path_goals::{self, EeAStarPathGoal};
@@ -164,8 +165,7 @@ impl PathHost<'_> {
         EeAStarPathGoal {
             bounded: self.bounded,
             bounds: if self.bounded { g.bounds } else { AStarRect::default() },
-            goal_x: g.goal.x,
-            goal_y: g.goal.y,
+            target: g.goal,
             walker: self.view.world.units().id_of_handle(g.unit),
             modifier: self.modifier,
             continent_id: g.continent,
@@ -180,26 +180,27 @@ impl PathHost<'_> {
 }
 
 impl Host for PathHost<'_> {
-    fn accept_tile(&mut self, x: i32, y: i32, flag: bool) -> bool {
+    fn accept_tile(&mut self, tile: TilePoint, at_goal: bool) -> bool {
         let s = self.goal_state();
-        let result = path_goals::accept_tile(&s, &mut self.view, x, y, flag);
-        self.view.notes.flag(NoteKind::Accept, [x, y, i32::from(flag), 0, 0], result)
+        let result = path_goals::accept_tile(&s, &mut self.view, tile, at_goal);
+        self.view.notes.flag(NoteKind::Accept, [tile.x, tile.y, i32::from(at_goal), 0, 0], result)
     }
-    fn get_cost(&mut self, from_x: i32, from_y: i32, x: i32, y: i32, parent: Option<(i32, i32)>) -> i32 {
-        let s = self.goal_state();
-        let cost = path_goals::get_cost(&s, &mut self.view, from_x, from_y, x, y, parent);
-        self.view.notes.answer(NoteKind::Cost, [from_x, from_y, x, y, 0], cost)
+    fn get_cost(&mut self, step: TileStep) -> i32 {
+        let goal = self.goal_state();
+        let cost = path_goals::get_cost(&goal, &mut self.view, step);
+        self.view.notes.answer(NoteKind::Cost, [step.from.x, step.from.y, step.to.x, step.to.y, 0], cost)
     }
-    fn estimate(&mut self, from_x: i32, from_y: i32, to_x: i32, to_y: i32) -> i32 {
-        // EEAIAStarPathfindingGoalBase::Estimate: the Manhattan distance times 10
-        let e = from_x
-            .wrapping_sub(to_x)
+    fn estimate(&mut self, from: TilePoint, to: TilePoint) -> i32 {
+        // EEAIAStarPathfindingGoalBase::Estimate uses ten times the Manhattan distance.
+        let estimate = from
+            .x
+            .wrapping_sub(to.x)
             .wrapping_abs()
-            .wrapping_add(from_y.wrapping_sub(to_y).wrapping_abs())
+            .wrapping_add(from.y.wrapping_sub(to.y).wrapping_abs())
             .wrapping_mul(10);
-        self.view.notes.answer(NoteKind::Estimate, [from_x, from_y, to_x, to_y, 0], e)
+        self.view.notes.answer(NoteKind::Estimate, [from.x, from.y, to.x, to.y, 0], estimate)
     }
-    fn is_goal_node(&mut self, node: Option<(i32, i32)>) -> bool {
+    fn is_goal_node(&mut self, node: Option<TilePoint>) -> bool {
         let s = self.goal_state();
         let result = path_goals::is_goal_node(&s, &mut self.view, node);
         if self.bounded {
@@ -207,10 +208,10 @@ impl Host for PathHost<'_> {
                 plan.check_node(self.goal, node);
             }
         }
-        let (x, y) = node.unwrap_or((0, 0));
+        let TilePoint { x, y } = node.unwrap_or_default();
         self.view.notes.flag(NoteKind::GoalNode, [i32::from(node.is_some()), x, y, 0, 0], result)
     }
-    fn search_done(&mut self, current: Option<(i32, i32)>, has_open: bool) {
+    fn search_done(&mut self, current: Option<TilePoint>, has_open: bool) {
         let mut s = self.goal_state();
         path_goals::search_done(&mut s, &mut self.view, current, has_open);
         self.goal.flags[FAILED] = s.search_failed;
@@ -239,13 +240,11 @@ impl Host for PathHost<'_> {
     fn is_cheaper(&mut self, cost: u32, old: u32) -> bool {
         old > cost
     }
-    fn start_tile(&mut self) -> (i32, i32) {
-        let g = &self.goal;
-        (g.start.x, g.start.y)
+    fn start_tile(&mut self) -> TilePoint {
+        self.goal.start
     }
-    fn goal_tile(&mut self) -> (i32, i32) {
-        let g = &self.goal;
-        (g.goal.x, g.goal.y)
+    fn goal_tile(&mut self) -> TilePoint {
+        self.goal.goal
     }
     fn state(&mut self) -> MachineState {
         *self.m
@@ -565,8 +564,8 @@ impl PathSearch {
             cap.i32(self.m.revs);
             cap.i32(self.m.steps);
             cap.i32(self.m.num_runs);
-            cap.i32(self.m.tile_x);
-            cap.i32(self.m.tile_y);
+            cap.i32(self.m.tile.x);
+            cap.i32(self.m.tile.y);
             cap.bool(g.flags[FAILED]);
             cap.bool(g.flags[TOOK_NEAREST]);
             cap.i32(g.start.x);
@@ -582,10 +581,10 @@ impl PathSearch {
     /// The found path's tiles in order (`GetPath`).
     pub fn path(&mut self) -> Vec<TilePoint> {
         let mut out = Vec::new();
-        if let Some((x, y)) = self.st.first_path_tile() {
-            out.push(TilePoint { x, y });
-            while let Some((x, y)) = self.st.next_path_tile() {
-                out.push(TilePoint { x, y });
+        if let Some(tile) = self.st.first_path_tile() {
+            out.push(tile);
+            while let Some(tile) = self.st.next_path_tile() {
+                out.push(tile);
             }
         }
         out
@@ -605,7 +604,7 @@ impl PathSearch {
         let mut out = Vec::new();
         for list in [List::FastClosed, List::FastOpen] {
             for n in self.st.list(list) {
-                out.push(TilePoint { x: self.st.node(n).x, y: self.st.node(n).y });
+                out.push(self.st.node(n).tile);
             }
         }
         out
@@ -617,7 +616,7 @@ impl PathSearch {
             return false;
         }
         let g = self.goal();
-        out.tile = [self.m.tile_x, self.m.tile_y];
+        out.tile = [self.m.tile.x, self.m.tile.y];
         out.fields = [
             self.machine_type.raw(),
             self.m.revs,
@@ -668,8 +667,8 @@ impl PathSearch {
         self.st = loaded;
         self.st.width = s.fields[6];
         self.st.height = s.fields[7];
-        self.m.tile_x = s.tile[0];
-        self.m.tile_y = s.tile[1];
+        let [x, y] = s.tile;
+        self.m.tile = TilePoint { x, y };
         self.m.revs = s.fields[1];
         self.m.num_runs = s.fields[2];
         self.m.steps = s.fields[3];
@@ -1079,8 +1078,7 @@ impl TileStart {
             g.goal = to;
             g.destination = to;
         }
-        s.m.tile_x = to.x;
-        s.m.tile_y = to.y;
+        s.m.tile = to;
     }
 
     /// Only the recording path needs to interleave footprint and ASRN
@@ -1130,7 +1128,7 @@ impl<'a> TileClaim<'a> {
         match self {
             Self::Fresh(spec) => Some((spec, None)),
             Self::Saved(s, _) => {
-                let unit = Some(super::pm_host::saved_unit(world, s.unit)?);
+                let unit = Some(super::pm_host::saved_unit(world, crate::ids::SavedUnitId::new(s.unit))?);
                 let spec = TileSpec { map: world.map()?.key(), kind: MachineType::new(s.m.fields[0]) };
                 Some((spec, Some(TileLoad { unit, saved: &s.m, lists: &s.lists })))
             }
@@ -1469,7 +1467,7 @@ impl PathSearch {
             g.goal = point(to);
             g.max_revs = limit;
         }
-        (self.m.tile_x, self.m.tile_y) = to;
+        self.m.tile = self.goal.goal;
     }
 }
 
@@ -1512,7 +1510,7 @@ impl ShortPath {
         let next = match TileResult::complete(world, TileWalker::Short(unit), search.delivery_points()) {
             Some(result) => Continue(ShortStep::Deliver(machine, result)),
             None => {
-                let answer = (search.goal().flags[TOOK_NEAREST], (search.m.tile_x, search.m.tile_y));
+                let answer = (search.goal().flags[TOOK_NEAREST], (search.m.tile.x, search.m.tile.y));
                 search.st.reset_nodes();
                 search.m.found = false;
                 search.reset_unbound();
@@ -1728,7 +1726,7 @@ impl<T: TileWorld> Bounded for T {
                 if let Some(unit) = unit {
                     super::pm_host::PathPosition::complete(world, unit);
                 }
-                (nearest, (current.m.tile_x, current.m.tile_y))
+                (nearest, (current.m.tile.x, current.m.tile.y))
             },
             sim_world,
         )
@@ -1763,7 +1761,7 @@ impl<T: TileWorld> Bounded for T {
                 } else {
                     world.tile_searches.machines.get_mut(machine).expect("live path search").points()
                 };
-                let tile = (current.m.tile_x, current.m.tile_y);
+                let tile = (current.m.tile.x, current.m.tile.y);
                 current.release_modifier();
                 (path, tile)
             },
@@ -2558,7 +2556,7 @@ mod tests {
         let mut s = PathSearch::new(false, MachineType::LAND, Some(MapHandle::fixture(0x5000)));
         fake.session().update(|world| s.bind_walker(&fake, world, Some(UnitHandle::fixture(0x900))));
         s.goal.start = TilePoint { x: 0, y: 0 };
-        s.goal.goal = TilePoint { x: 7, y: 7 };
+        s.goal.goal = TilePoint { x: 7, y: 5 };
         s.goal.max_revs = 3;
         let h = fake.session().update(|world| world.tile_searches.insert(s));
         (fake.owner.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
@@ -2567,6 +2565,10 @@ mod tests {
         let mut rec = EePathSavedMachine::default();
         let mut lists = EePathSavedLists::default();
         assert!(s.save(&mut rec, &mut lists));
+        // At the three-step limit the machine restarts on the nearest
+        // accepted tile. The request still points at the original goal.
+        assert_eq!(rec.goal, [7, 5]);
+        assert_eq!(rec.tile, [3, 3]);
         let spec = TileSpec { map: Some(MapHandle::fixture(0x5000)), kind: MachineType::LAND };
         let bad = TileLoad { unit: Some(UnitHandle::fixture(0x901)), saved: &rec, lists: &EePathSavedLists::default() };
         let ClaimedSearch { machine: failed, ready: loaded, .. } = (fake.owner.clone().as_ref()
@@ -2584,6 +2586,8 @@ mod tests {
         let (_, t, _) = fake.session().update(|sim_world| take_search(fake.session(), h, sim_world)).unwrap();
         let mut rec2 = EePathSavedMachine::default();
         let mut lists2 = EePathSavedLists::default();
+        assert_eq!(t.goal().goal, TilePoint { x: 7, y: 5 });
+        assert_eq!(t.m.tile, TilePoint { x: 3, y: 3 });
         assert!(t.save(&mut rec2, &mut lists2));
         assert_eq!(rec, rec2);
         assert_eq!(lists, lists2);

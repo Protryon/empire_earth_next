@@ -4,8 +4,7 @@
 //! The arithmetic is the C++'s in f32 (`long * 0.01f`), the roundings `UMFloatToLong` (`lrintf`), the times and the
 //! minutes wrapping 32-bit words.
 
-#![allow(clippy::unnecessary_cast)]
-
+use crate::save_versions::SaveVersion;
 use ee_base::random::float_to_long;
 
 use super::fields::EeCpFields;
@@ -148,17 +147,17 @@ impl EeCpFields {
     pub(crate) fn apply_attack_time(&mut self, time: u32, epochs: i32, deathmatch: bool, mut minutes: i32) {
         let (low, high);
         if !self.is_started {
-            minutes = minutes.wrapping_add((self.initial_attack_delay_per_epoch as i32).wrapping_mul(epochs as i32));
+            minutes = minutes.wrapping_add(self.initial_attack_delay_per_epoch.wrapping_mul(epochs));
             let scale = if deathmatch { self.dm_initial_attack_modifier() } else { self.attack_delay_modifier() };
             minutes = float_to_long(scale * minutes as f32);
-            low = self.attack_delay_floor as i32;
-            high = self.attack_delay_ceiling as i32;
+            low = self.attack_delay_floor;
+            high = self.attack_delay_ceiling;
         } else {
             minutes = minutes.wrapping_add(float_to_long(self.attack_frequency_per_epoch * epochs as f32));
             let scale = if deathmatch { self.dm_attack_frequency_modifier() } else { self.attack_frequency_modifier() };
             minutes = float_to_long(scale * minutes as f32);
-            low = self.attack_frequency_floor as i32;
-            high = self.attack_frequency_ceiling as i32;
+            low = self.attack_frequency_floor;
+            high = self.attack_frequency_ceiling;
         }
         if minutes < low {
             minutes = low;
@@ -166,7 +165,7 @@ impl EeCpFields {
         if minutes > high {
             minutes = high;
         }
-        self.next_attack_time = (minutes.wrapping_mul(60000) as u32).wrapping_add(time as u32) as u32;
+        self.next_attack_time = (minutes.wrapping_mul(60000) as u32).wrapping_add(time);
         if self.is_started {
             self.attack_started = true;
         }
@@ -175,10 +174,10 @@ impl EeCpFields {
     /// `RestoreManagers`' rebase of the saved relative times to the game clock (after the placement's restore,
     /// `rebase_expansion` once the centres' restores succeeded too).
     pub fn rebase_attack_time(&mut self, game_time: u32) {
-        self.next_attack_time = (self.next_attack_time as u32).wrapping_add(game_time as u32) as u32;
+        self.next_attack_time = self.next_attack_time.wrapping_add(game_time);
     }
     pub fn rebase_expansion_time(&mut self, game_time: u32) {
-        self.next_expansion_time = (self.next_expansion_time as u32).wrapping_add(game_time as u32) as u32;
+        self.next_expansion_time = self.next_expansion_time.wrapping_add(game_time);
     }
 
     /// `RestoreManagers`' fixes after the restores (`ok`: they succeeded): the attack bounds in order, an old
@@ -195,8 +194,8 @@ impl EeCpFields {
     }
 
     /// `RestoreManagers`' last step: a save before 0.229 had one expansion timer (never reached: `Load` refuses it).
-    pub fn old_expansion_timers(&mut self, major: u32, minor: u32) {
-        if major == 0 && minor < 0xe5 {
+    pub fn old_expansion_timers(&mut self, version: SaveVersion) {
+        if version < SaveVersion::minor(229) {
             self.expansion_timer_medium = self.expansion_timer_easy;
             self.expansion_timer_hard = self.expansion_timer_easy;
         }

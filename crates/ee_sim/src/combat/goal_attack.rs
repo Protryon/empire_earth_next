@@ -14,6 +14,7 @@ use super::leaves::FiringPoint;
 use crate::combat::goal_objects::goal_drop;
 use crate::combat::goal_objects::GoalHost;
 use crate::ids::{GoalId, UnitHandle};
+use crate::save_versions::{SaveFeature, SaveVersion};
 use crate::unit_ids::EEUnitCategory;
 use crate::unit_ids::EEUnitGoalKind;
 #[cfg(test)]
@@ -479,12 +480,12 @@ pub(super) fn checksum_in(record: GoalRecord<'_>) -> i32 {
     (sum as i32).wrapping_add(state.tile[0].wrapping_add(state.tile[1]))
 }
 
-/// `Save`'s own part after the base goal's: the target's id while the goal holds it (alive, or dying with the goal
-/// ghosts' format `ghosts`), else -1; the attacker's id or -1; the target's last tile; the convert flag; with the live
-/// state (`live`), the destination and the sidestep count. The first error is answered.
-pub(super) fn save_snapshot<H: GoalHost>(h: &mut H, snapshot: AttackSnapshot, live: bool, ghosts: bool) -> i32 {
+/// Keep the target's id while it is alive. Files with goal ghosts
+/// also retain a dying target. Live state adds the destination and
+/// sidestep count after the two ids, last tile and convert flag.
+pub(super) fn save_snapshot<H: GoalHost>(h: &mut H, snapshot: AttackSnapshot, version: SaveVersion) -> i32 {
     let AttackSnapshot { state: a, target, attacker, alive } = snapshot;
-    let id = if ghosts || alive { target.unwrap_or(NO_ID) } else { NO_ID };
+    let id = if version.has(SaveFeature::GoalGhosts) || alive { target.unwrap_or(NO_ID) } else { NO_ID };
     let mut r = h.file().write_u32(id);
     if r != 0 {
         return r;
@@ -501,7 +502,7 @@ pub(super) fn save_snapshot<H: GoalHost>(h: &mut H, snapshot: AttackSnapshot, li
         }
     }
     r = file.write_bool(a.convert != 0);
-    if r == 0 && live {
+    if r == 0 && version.has(SaveFeature::LiveState) {
         r = save_point(&mut file, a.location);
         if r == 0 {
             r = file.write_u32(a.sidestep);
@@ -517,8 +518,7 @@ pub(super) fn load_snapshot<H: GoalHost>(
     h: &mut H,
     goal: Option<GoalId>,
     mut a: EeCombatAttackGoal,
-    (major, minor): (u32, u32),
-    live: bool,
+    version: SaveVersion,
     sim_world: &mut crate::World,
 ) -> i32 {
     let result = 'read: {
@@ -541,14 +541,14 @@ pub(super) fn load_snapshot<H: GoalHost>(
             }
         }
         let mut r = 0;
-        if major == 0 && minor < 0xee {
+        if version < SaveVersion::minor(0xee) {
             a.convert = 0;
         } else {
             let mut convert = a.convert != 0;
             r = file.read_bool(&mut convert);
             a.convert = u8::from(convert);
         }
-        if r == 0 && live {
+        if r == 0 && version.has(SaveFeature::LiveState) {
             r = load_point(&mut file, &mut a.location);
             if r == 0 {
                 r = file.read_u32(&mut a.sidestep);

@@ -7,6 +7,7 @@ use super::*;
 use crate::editor::editor_groups::EditorPage;
 use crate::menu::settings_ids::{SettingsId, SettingsTab};
 use ee_base::string_ids;
+use ee_sim::units::player_stats::Statistic;
 
 #[test]
 fn the_first_game_sized_frame_has_the_splash_even_before_the_window_pump_runs() {
@@ -443,6 +444,22 @@ fn keys_go_to_the_game_unless_a_text_input_has_the_focus() {
     assert_eq!(key_route(true, false, true, &key(Named::Escape)), both);
     assert_eq!(key_route(true, false, true, &typed), both);
     assert_eq!(key_route(true, false, true, &focus), deliver_only);
+
+    use modal_dialog::DialogMode;
+    use routing::skip_in_notice;
+    let hud = [ScreenId::Hud, ScreenId::ModalDialog];
+    let notice = Some(DialogMode::Message { show_ok: true });
+    for skip in [key(Named::F1), key(Named::Escape)] {
+        assert!(skip_in_notice(&hud, notice, false, &skip));
+        assert!(!skip_in_notice(&hud, notice, true, &skip));
+        assert!(!skip_in_notice(&[ScreenId::MainMenu, ScreenId::ModalDialog], notice, false, &skip));
+        for mode in [DialogMode::Message { show_ok: false }, DialogMode::Question, DialogMode::Password] {
+            assert!(!skip_in_notice(&hud, Some(mode), false, &skip));
+        }
+    }
+    for other in [key(Named::F3), key(Named::Enter), typed, focus] {
+        assert!(!skip_in_notice(&hud, notice, false, &other));
+    }
 }
 
 #[test]
@@ -1067,7 +1084,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
                 levels: [0; 5],
             }
         }
-        fn series(&mut self, _: u32, _: u32) -> &[ee_sim::units::player_stats::EeUnitsStatPoint] {
+        fn series(&mut self, _: u32, _: Statistic) -> &[ee_sim::units::player_stats::EeUnitsStatPoint] {
             unreachable!("records == 0")
         }
         fn record(&mut self, _index: u32) -> crate::menu::post_game::EeScreensPgsRecord {
@@ -1261,6 +1278,9 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn open_scenario_load(&mut self, _: &mut ee_sim::World) {}
         fn show_briefing(&mut self, _: &mut ee_sim::World) {}
         fn exit_game(&mut self, _: &mut ee_sim::World) {}
+        fn replace_scenario_posted(&mut self, _: bool) -> bool {
+            false
+        }
         fn post_event(&mut self, _: crate::menu::menu_event::MenuEvent) {}
 
         // (paused in an editor test: the menu asks for its Unpause and Return to Editor strings)
@@ -1527,13 +1547,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     let _ = chat_log::Texts::localized(|id| host.resolve(id), b"", true);
     let _ = diplomacy::Snapshot::read(&mut host, sim_world);
     // (the menu's open resolves its renamed buttons' strings: Unpause, Return to Editor)
-    let state = std::cell::RefCell::new(crate::menu::main_game_options::MainGameOptions::new());
-    crate::menu::main_game_options::dispatch(
-        &mut host,
-        &state,
-        crate::menu::main_game_options::OptionsEvent::Open,
-        sim_world,
-    );
+    crate::menu::main_game_options::dispatch(&mut host, crate::menu::main_game_options::OptionsEvent::Open, sim_world);
     let _ = pause_menu::Texts::read(&mut host, &Default::default(), sim_world);
 
     // 17-25. Main Menu, Single Player, Game Tools, Random Map, Settings (menu + in-game),
@@ -2235,6 +2249,25 @@ fn order_fixture_only_targets_the_viewport_of_the_active_drawn_hud() {
     m.hud_mouse_captured = false;
     m.stack.push(ScreenId::ChatInput);
     assert_eq!(hud_mouseover(&m, world), None);
+}
+
+#[test]
+fn fixture_cancel_waits_for_the_ui_pump_and_does_not_follow_a_replaced_screen() {
+    let mut m = mailbox::Mailbox::default();
+    let screen = ScreenId::Hud;
+    let cancel = || fixture_world_action(screen, crate::hud::main_game::MainGameEvent::CancelMode.number()).unwrap();
+    assert!(!m.queue_fixture_action(screen, cancel()));
+    m.publish_stack(vec![screen], Some(ScreenId::ScenarioEditor), vec![], false);
+    assert!(!m.queue_fixture_action(screen, cancel()));
+    m.publish_stack(vec![screen, ScreenId::ChatInput], Some(screen), vec![], false);
+    assert!(!m.queue_fixture_action(screen, cancel()));
+
+    m.publish_stack(vec![screen], Some(screen), vec![], false);
+    assert!(m.queue_fixture_action(screen, cancel()));
+    m.publish_stack(vec![screen], Some(screen), vec![], false);
+    assert_eq!(m.outbox, [cancel()]);
+    m.publish_stack(vec![ScreenId::ScenarioEditor], Some(ScreenId::ScenarioEditor), vec![], false);
+    assert!(m.outbox.is_empty());
 }
 
 #[test]

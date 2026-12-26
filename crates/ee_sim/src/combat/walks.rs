@@ -6,6 +6,7 @@
 //! The next candidate's links and fields always come from the current World.
 
 use crate::combat::ceil;
+use crate::combat::regions::TileRect;
 use crate::ids::UnitHandle;
 
 // ---- EEIsLineToUnitBlocked
@@ -13,16 +14,14 @@ use crate::ids::UnitHandle;
 /// `EEIsLineToUnitBlocked`'s inputs (`inUnit` shooting at `inTarget`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatLineIn {
-    pub from_x: i32,
-    pub from_y: i32,
-    pub to_x: i32,
-    pub to_y: i32,
+    pub from: [i32; 2],
+    pub to: [i32; 2],
     /// the shooter's class `skips_line_of_fire_check`
-    pub skips_check: i32,
+    pub skips_check: bool,
     /// the target's hit points are positive
-    pub target_alive: i32,
+    pub target_alive: bool,
     /// the shooter's class `is_melee`: the walls' bare test, no shot height
-    pub bare: i32,
+    pub bare: bool,
 }
 
 /// The target's top, as the host reads it (`EeCombatLineHost::target_top`).
@@ -44,9 +43,8 @@ pub struct EeCombatTargetTop {
 /// The result: blocked, and the last tile reached.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatLineOut {
-    pub blocked: i32,
-    pub x: i32,
-    pub y: i32,
+    pub blocked: bool,
+    pub last: [i32; 2],
 }
 
 /// The world `line_blocked` asks.
@@ -54,7 +52,7 @@ pub trait LineHost {
     /// The shot's start height: the shooter's z, or (not bare) its weapon tag point's z.
     fn start_height(&mut self, bare: bool, sim_world: &crate::World) -> f32;
     /// `EEGetTileLine(from, to, inEnds 0, inThin 1)`.
-    fn tile_line(&mut self, from_x: i32, from_y: i32, to_x: i32, to_y: i32) -> Vec<(i32, i32)>;
+    fn tile_line(&mut self, from: [i32; 2], to: [i32; 2]) -> Vec<(i32, i32)>;
     fn target_top(&mut self, sim_world: &crate::World) -> EeCombatTargetTop;
     /// `EEIsTileTopAbove(x, y, height, &blocker, bare)` (the host keeps the blocker for the caller).
     fn tile_top_above(&mut self, x: i32, y: i32, height: f32, bare: bool) -> bool;
@@ -63,60 +61,70 @@ pub trait LineHost {
 /// `EEIsLineToUnitBlocked`: the walls on the tile line from the shooter to the target, at the shot's height rising
 /// from the weapon to the target's top (a diagonal step is blocked by two pieces at its corners).
 pub fn line_blocked(i: &EeCombatLineIn, host: &mut dyn LineHost, sim_world: &crate::World) -> EeCombatLineOut {
-    let bare = i.bare != 0;
-    let mut blocked = false;
-    let (mut x, mut y) = (0i32, 0i32);
-    let distance =
-        i.from_x.wrapping_sub(i.to_x).wrapping_abs().wrapping_add(i.from_y.wrapping_sub(i.to_y).wrapping_abs());
-    if i.skips_check == 0 && distance > 1 && i.target_alive != 0 {
-        let height = host.start_height(bare, sim_world);
-        let tiles = host.tile_line(i.from_x, i.from_y, i.to_x, i.to_y);
-        let mut step = 0.0f32;
-        if !bare {
-            let t = host.target_top(sim_world);
-            if t.present != 0 {
-                let mut top = t.box_top * t.scale;
-                if t.built == 0 {
-                    top *= t.hit_points as f32 / t.max_hit_points as f32;
-                }
-                top += t.z;
-                // `(theTop - theHeight) / (theTiles.size() + 1)`: the count converted to float
-                step = if !tiles.is_empty() { (top - height) / (tiles.len() + 1) as f32 } else { 0.0 };
+    let EeCombatLineIn { from: [from_x, from_y], to: [to_x, to_y], bare, .. } = *i;
+    let distance = from_x.wrapping_sub(to_x).wrapping_abs().wrapping_add(from_y.wrapping_sub(to_y).wrapping_abs());
+    if i.skips_check || distance <= 1 || !i.target_alive {
+        return EeCombatLineOut::default();
+    }
+    let height = host.start_height(bare, sim_world);
+    let tiles = host.tile_line(i.from, i.to);
+    let mut step = 0.0f32;
+    if !bare {
+        let t = host.target_top(sim_world);
+        if t.present != 0 {
+            let mut top = t.box_top * t.scale;
+            if t.built == 0 {
+                top *= t.hit_points as f32 / t.max_hit_points as f32;
             }
-        }
-        x = i.from_x;
-        y = i.from_y;
-        let mut z = height;
-        for (n, &(tile_x, tile_y)) in tiles.iter().enumerate() {
-            if blocked {
-                break;
-            }
-            if !bare {
-                z = (n + 1) as f32 * step + height;
-            }
-            if tile_x.wrapping_sub(x).wrapping_abs() == 1 && tile_y.wrapping_sub(y).wrapping_abs() == 1 {
-                let corner = z - step * 0.5;
-                if host.tile_top_above(tile_x, y, corner, bare) && host.tile_top_above(x, tile_y, corner, bare) {
-                    blocked = true;
-                    x = tile_x;
-                    continue;
-                }
-            }
-            blocked = host.tile_top_above(tile_x, tile_y, z, bare);
-            x = tile_x;
-            y = tile_y;
-        }
-        if !blocked
-            && i.to_x.wrapping_sub(x).wrapping_abs() == 1
-            && i.to_y.wrapping_sub(y).wrapping_abs() == 1
-            && host.tile_top_above(i.to_x, y, z, bare)
-            && host.tile_top_above(x, i.to_y, z, bare)
-        {
-            blocked = true;
-            x = i.to_x;
+            top += t.z;
+            // `(theTop - theHeight) / (theTiles.size() + 1)`: the count converted to float
+            step = if !tiles.is_empty() { (top - height) / (tiles.len() + 1) as f32 } else { 0.0 };
         }
     }
-    EeCombatLineOut { blocked: blocked as i32, x, y }
+    scan_obstructions(i.from, i.to, tiles.into_iter().map(Into::into), height, (!bare).then_some(step), |[x, y], z| {
+        host.tile_top_above(x, y, z, bare)
+    })
+}
+
+/// Walk a thin line without its endpoints. Ground searches and melee attacks
+/// stay level. A ranged shot rises by the supplied step for each interior tile.
+/// At a blocked corner the reported tile takes the new x and the previous y.
+/// The order of the two probes also decides which wall the caller remembers.
+pub(crate) fn scan_obstructions(
+    from: [i32; 2],
+    to: [i32; 2],
+    tiles: impl IntoIterator<Item = [i32; 2]>,
+    height: f32,
+    rise: Option<f32>,
+    mut above: impl FnMut([i32; 2], f32) -> bool,
+) -> EeCombatLineOut {
+    let diagonal = |[x, y]: [i32; 2], [tx, ty]: [i32; 2]| {
+        tx.wrapping_sub(x).unsigned_abs() == 1 && ty.wrapping_sub(y).unsigned_abs() == 1
+    };
+    let mut last = from;
+    let mut z = height;
+    for (index, tile) in tiles.into_iter().enumerate() {
+        if let Some(step) = rise {
+            z = (index + 1) as f32 * step + height;
+        }
+        if diagonal(last, tile) {
+            let corner = rise.map_or(z, |step| z - step * 0.5);
+            let first = [tile[0], last[1]];
+            if above(first, corner) && above([last[0], tile[1]], corner) {
+                return EeCombatLineOut { blocked: true, last: first };
+            }
+        }
+        if above(tile, z) {
+            return EeCombatLineOut { blocked: true, last: tile };
+        }
+        last = tile;
+    }
+    // The final corner is tested at the last interior height, without another rise.
+    let first = [to[0], last[1]];
+    if diagonal(last, to) && above(first, z) && above([last[0], to[1]], z) {
+        return EeCombatLineOut { blocked: true, last: first };
+    }
+    EeCombatLineOut { blocked: false, last }
 }
 
 // ---- EEUnitClass::ApplyAreaDamage
@@ -203,16 +211,6 @@ impl AreaScan {
 
 // ---- EEFindNewTarget
 
-/// `EEFindNewTarget`'s inputs.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeCombatFindTargetIn {
-    /// the area's tiles, inclusive (the tile less and plus the radius)
-    pub left: i32,
-    pub top: i32,
-    pub right: i32,
-    pub bottom: i32,
-}
-
 /// Pure eligibility checks before any attack query or targeting callback.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct TargetCheck {
@@ -226,12 +224,6 @@ impl TargetCheck {
     }
 }
 
-impl EeCombatFindTargetIn {
-    pub(crate) fn contains(&self, (x, y): (i32, i32)) -> bool {
-        x >= self.left && x <= self.right && y >= self.top && y <= self.bottom
-    }
-}
-
 /// Only the sorting key and footprint flag need to outlive screening.
 pub struct RegionCandidate {
     pub id: u32,
@@ -242,7 +234,7 @@ pub trait TargetHost {
     fn screen(
         &mut self,
         unit: Option<UnitHandle>,
-        area: &EeCombatFindTargetIn,
+        area: &TileRect,
         sim_world: &mut crate::World,
     ) -> Option<RegionCandidate>;
     /// Recheck eligibility after the region walk, including the ignored list
@@ -254,13 +246,13 @@ pub trait TargetHost {
 /// tile is in the area and that pass the screen; sorted by id and made unique when one of a class bigger than a tile
 /// was among them.
 pub fn units_in_area(
-    i: &EeCombatFindTargetIn,
+    i: &TileRect,
     regions: &super::regions::EeCombatUnitRegions,
     host: &mut impl TargetHost,
     sim_world: &mut crate::World,
 ) -> Vec<Option<UnitHandle>> {
     let mut out = Vec::new();
-    let (left, top, right, bottom) = regions.rect(i.left, i.top, i.right, i.bottom);
+    let (left, top, right, bottom) = regions.rect(*i);
     let mut multiple = false;
     for x in left..=right {
         for y in top..=bottom {

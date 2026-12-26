@@ -40,11 +40,11 @@ pub(crate) fn unload_media(owner: &WorldCell) {
 }
 pub(crate) fn edit_civilization(world: &mut World, owner: &'static WorldCell) {
     let host = &mut crate::civilization::civ_whole_ffi::Host::for_owner(owner);
-    crate::civilization::civ_whole::edit_civilization(host, &owner.camera, world);
+    let _ = crate::civilization::civ_whole::edit_civilization(host, &owner.camera, world);
 }
 pub(crate) fn create_civilization(civ: CivSource, world: &mut World, owner: &'static WorldCell) {
     let host = &mut crate::civilization::civ_whole_ffi::Host::for_owner(owner);
-    crate::civilization::civ_whole::create_civilization(host, &owner.camera, civ, world);
+    let _ = crate::civilization::civ_whole::create_civilization(host, &owner.camera, civ, world);
 }
 
 impl LoopHost for GameHost<'_, Ffi> {

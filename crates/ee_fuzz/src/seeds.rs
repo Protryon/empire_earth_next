@@ -10,6 +10,7 @@ use ee_data::spec::{Table, Type};
 use ee_sim::ai::lua_value::{self, OwnedKey, Value};
 use ee_sim::ai::next_save;
 use ee_sim::ai::units_save::{self, EeAiUnitsMark, EeAiUnitsRemembered, UnitEventKind, UnitsEvent, UnitsSave};
+use ee_sim::astar::continent_grid::TilePoint;
 use ee_sim::astar::graph::{GraphKind, GraphStorage};
 use ee_sim::astar::pm::{FileOut, Item, RunningState};
 use ee_sim::astar::storage::{Storage, StorageKind};
@@ -20,6 +21,7 @@ use ee_sim::netmsg::ffi::{self, Member, Outgoing};
 use ee_sim::netmsg::records::EE_NETMSG_RECORD_BYTES;
 use ee_sim::netmsg::schema::Kind;
 use ee_sim::netmsg::session::players_send;
+use ee_sim::save_versions::{SaveFeature, SaveVersion};
 use ee_sim::units::kinds::ObjectKind;
 use ee_sim::units::tick_driver::offline::{MatchArchive, MatchSections, MatchUnits, Roster, Seat, Server};
 use ee_sim::world::game_hooks::WorldStore;
@@ -334,7 +336,7 @@ fn header(minor: u32) -> Vec<u8> {
     text(&mut out, b"");
     out.extend([0; 5]);
     text(&mut out, b"map");
-    if ee_sim::save_versions::EESaveHasLockDifficulty(0, minor) {
+    if SaveVersion::minor(minor).has(SaveFeature::LockDifficulty) {
         out.push(1);
     }
     // two players at most, then the sections
@@ -343,11 +345,14 @@ fn header(minor: u32) -> Vec<u8> {
         text(&mut out, b"sound");
     }
     words(&mut out, &[77]);
+    if SaveVersion::minor(minor).has(SaveFeature::Rows) {
+        text(&mut out, b"dbobjects\n 32 citizen\n");
+    }
     out
 }
 
 pub fn save_header() -> Vec<Vec<u8>> {
-    vec![header(283), header(293)]
+    vec![header(283), header(293), header(294), header(SaveVersion::CURRENT.minor)]
 }
 
 struct Bytes(Vec<u8>);
@@ -372,7 +377,7 @@ fn start(minor: u32) -> Vec<u8> {
     let mut settings = [0u8; 32];
     settings[17..21].copy_from_slice(&1f32.to_le_bytes());
     out.extend(settings);
-    if ee_sim::save_versions::EESaveHasPendingReplants(0, minor) {
+    if SaveVersion::minor(minor).has(SaveFeature::PendingReplants) {
         words(&mut out, &[1, 0x0100_0009]);
     }
     // the unit order and the stepped lists, one forest of one tile, the computer players' schedule
@@ -403,7 +408,7 @@ fn roster(minor: u32) -> Vec<u8> {
     out.push(1);
     words(&mut out, &[0; 18]);
     out.push(1);
-    if ee_sim::save_versions::EESaveHasGhostScale(0, minor) {
+    if SaveVersion::minor(minor).has(SaveFeature::GhostScale) {
         words(&mut out, &[2f32.to_bits()]);
     }
     words(&mut out, &[5]);
@@ -443,7 +448,7 @@ fn terrain(width: i32, height: i32) -> (Vec<u8>, Vec<u8>) {
     let rows = ee_sim::units::map_save::diamond_rows(side, height);
     let mut map = Vec::new();
     words(&mut map, &[width as u32, height as u32, 2]);
-    for &(left, right) in &rows {
+    for (left, right) in rows.clone() {
         for _ in left..=right {
             // the height, one word of visibility, no images
             words(&mut map, &[1f32.to_bits(), 3, 0]);
@@ -458,9 +463,8 @@ fn terrain(width: i32, height: i32) -> (Vec<u8>, Vec<u8>) {
 
     let mut types = Vec::new();
     words(&mut types, &[side as u32]);
-    for y in 0..side {
+    for (left, right) in rows {
         for x in 0..side {
-            let (left, right) = rows[y as usize];
             words(&mut types, &[1, if (left..=right).contains(&x) { 4 } else { u32::MAX }]);
         }
     }
@@ -484,7 +488,7 @@ pub fn save_terrain() -> Vec<Vec<u8>> {
 }
 
 pub fn save_file() -> Vec<Vec<u8>> {
-    [283, 293]
+    [283, 293, 294]
         .map(|minor| {
             let (map, types) = terrain(2, 2);
             let mut checksum = vec![0];
@@ -527,7 +531,7 @@ pub fn path_storage() -> Vec<Vec<u8>> {
         .map(|kind| {
             let mut storage = Storage::new(kind);
             for i in 0..5 {
-                storage.new_node(i, i + 1);
+                storage.new_node(TilePoint { x: i, y: i + 1 });
             }
             storage.to_bytes()
         })
@@ -539,7 +543,7 @@ pub fn graph_storage() -> Vec<Vec<u8>> {
         .map(|kind| {
             let mut storage = GraphStorage::new(kind);
             for i in 0..5 {
-                storage.new_node(i, i + 1, AreaHandle::from_raw(9), i + 2);
+                storage.new_node(TilePoint { x: i, y: i + 1 }, AreaHandle::from_raw(9), i + 2);
             }
             storage.to_bytes()
         })
@@ -561,7 +565,7 @@ pub fn ai_blocks() -> Vec<Vec<u8>> {
     lua_value::encode(&Value::Map(pairs), &mut memory);
     let next = next_save::NextSave {
         epoch: 3,
-        events: vec![next_save::EeAiNextEvent { kind: 1, unit_type: 7, count: 2 }],
+        events: vec![next_save::StrategyEvent::from_record(ee_sim::ai::names::StrategyEventKind::ProductionLost, 7, 2)],
         results: vec![next_save::OrderResult { verb: b"train".to_vec(), code: 1, reason: -1, count: 4 }],
         memory: memory.clone(),
         spots: vec![next_save::EeAiNextSpot { player: 2, x: 3, y: 4, time: 5, unit: 0 }],

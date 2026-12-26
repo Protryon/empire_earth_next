@@ -33,5 +33,26 @@ pub mod poll;
 pub mod scene;
 pub mod text;
 
+/// The input workers and the hooks that observe their results share
+/// state only with the game in which they run.
+#[derive(Default)]
+pub(crate) struct Session {
+    orders: orders::Orders,
+    boxes: std::sync::OnceLock<Box<boxsel::Drags>>,
+}
+
+impl Session {
+    fn boxes(&self) -> &boxsel::Drags {
+        self.boxes.get_or_init(Box::default)
+    }
+
+    /// Ordinary games never allocate the drag state or decode the packets again.
+    pub(crate) fn lasso(&self, ids: impl Iterator<Item = i64>) {
+        if let Some(boxes) = self.boxes.get() {
+            boxes.lasso(ids);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;

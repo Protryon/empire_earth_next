@@ -7,8 +7,8 @@ See [../PORTING.md](../PORTING.md) for how rounds work.
 
 | File | What |
 |---|---|
-| [../handoff/2026-12-25/HANDOFF.md](../handoff/2026-12-25/HANDOFF.md) | The modernization's state at the pause of 25 December 2026: decisions, parked work, known faults (start here) |
-| [modernization-passes.md](modernization-passes.md) | Modernization passes, December 2026: the waves and their lanes |
+| [../handoff/2026-12-25/HANDOFF.md](../handoff/2026-12-25/HANDOFF.md) | State at the pause on 25 December, including decisions and issues at that point |
+| [modernization-passes.md](modernization-passes.md) | Modernization passes, December 2026, including checks since the handoff |
 | [units.md](units.md) | Units lane |
 | [player.md](player.md) | Player/tech lane |
 | [scenario-rts.md](scenario-rts.md) | Scenario/RTS lane |
@@ -99,6 +99,7 @@ History: what moved and why. Search here when a symbol's past matters.
 | [scenario-editor.md](scenario-editor.md) | The scenario editor lane |
 | [strings.md](strings.md) | The ported string classes `UString` and `UWideString`, removed |
 | [ui-thread.md](ui-thread.md) | The UI thread lane (`User Interface Thread/`, `UI Events/`) |
+| [shared-messages.md](shared-messages.md) | Multiplayer dialogue timing, voice lengths, cinematic controls and saved queues |
 | [unit-classes.md](unit-classes.md) | The unit classes, data and calamities cluster (`src/Empire Earth/Units/EEUnitClass*.cpp`, Database, Tech Tree, Calamities, Scenario Manager, Map, Random Map) |
 | [vendor-audio.md](vendor-audio.md) | Lane: the vendored audio libraries replaced by Rust crates (branch rust-vendor-audio) |
 | [vendor-gfx.md](vendor-gfx.md) | Lane: vendored graphics code out (branch rust-vendor-gfx) |

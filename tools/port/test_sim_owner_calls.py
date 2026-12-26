@@ -13,6 +13,23 @@ class OwnerCalls(unittest.TestCase):
     def instrument(self, path):
         return scan["instrument"](path.parent, (("lib.rs", *scan["DIRECT"][1:]),))
 
+    def test_unit_sources_across_folder_moves(self):
+        locate = scan["unit_source"]
+        with tempfile.TemporaryDirectory(dir=".") as folder:
+            root = Path(folder)
+            paths = ("units/step.rs", "units/players/player/mod.rs", "units/players/player/queries.rs",
+                     "units/goals/goal_spec.rs", "world/game_hooks.rs")
+            for path in paths:
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).touch()
+            old = ("units/step.rs", "units/player.rs", "units/player/queries.rs", "units/goal_spec.rs",
+                   "world/game_hooks.rs")
+            self.assertEqual(tuple(locate(root, path) for path in old), paths)
+            self.assertEqual(locate(root, "units/absent.rs"), "units/absent.rs")
+            (root / "units/goals/player.rs").touch()
+            with self.assertRaisesRegex(ValueError, "ambiguous unit probe"):
+                locate(root, "units/player.rs")
+
     def test_step_modes_are_distinct(self):
         methods = scan["step_methods"]
         owner = "pub(crate) fn for_owner<R>("
@@ -69,6 +86,40 @@ fn fixture(a: &dyn GameWorld) { a.update(3); }
         self.assertEqual(sites, [("lib.rs", 13, 11, "inspect"), ("lib.rs", 13, 25, "inspect"),
                                  ("lib.rs", 15, 10, "update"), ("lib.rs", 16, 11, "prepare_update"),
                                  ("lib.rs", 17, 7, "draw_phase")])
+
+    def test_split_owner_impl_skips_the_borrowed_world_method_between_blocks(self):
+        source = """#[cfg(test)]
+impl dyn GameWorld + '_ {
+    pub fn inspect() {}
+    pub fn update() {}
+}
+impl crate::World {
+    pub(crate) fn prepare_update() {}
+}
+impl dyn GameWorld + '_ {
+    pub(crate) fn draw_phase() {}
+}
+"""
+        with tempfile.TemporaryDirectory(dir=".") as folder:
+            path = Path(folder) / "lib.rs"
+            path.write_text(source)
+            self.assertEqual(self.instrument(path), ["inspect", "update", "draw_phase"])
+            marked = path.read_text().splitlines()
+            self.assertEqual(len(marked), len(source.splitlines()))
+            self.assertEqual(marked[6], "    pub(crate) fn prepare_update() {}")
+            self.assertIn("ee-owner-draw_phase!", marked[9])
+            path.write_text(source + source)
+            with self.assertRaisesRegex(ValueError, "expected 1 declarations of inspect"):
+                self.instrument(path)
+
+    def test_direct_only_probe_needs_no_helper_sources(self):
+        with tempfile.TemporaryDirectory(dir=".") as folder:
+            root = Path(folder)
+            hooks = root / scan["HOOKS"]
+            hooks.parent.mkdir()
+            hooks.write_text("impl dyn GameWorld + '_ {\n    pub fn inspect() {}\n    pub fn update() {}\n}\n")
+            probes = scan["probes_for"](root, True, False)
+            self.assertEqual(scan["instrument"](root, probes), ["inspect", "update"])
 
     def test_physics_write_macro_counts_invocations(self):
         def diagnostic(line):

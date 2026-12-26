@@ -111,7 +111,8 @@ fn apply_change(upgrade: &mut Upgrade, class: Option<&Class>, projectile: Option
     // An unknown attribute still queues a pending effect.
     let Some(UnitAttribute::Bonus(attribute)) = UnitAttribute::from_number(change.attribute) else { return };
     match attribute {
-        ClassAttribute::Armor(i) => {
+        ClassAttribute::Armor(kind) => {
+            let i = kind.index();
             upgrade.armor[i] = a.armor(class.map_or(0., |c| c.armor[i] as f32), upgrade.armor[i]);
         }
         ClassAttribute::ReloadTime => {
@@ -236,10 +237,10 @@ struct ClassTarget {
 }
 
 impl ClassTarget {
-    fn resolve(world: &crate::World, player: Option<(PlayerHandle, Option<PlayerId>)>, ty: Option<ClassId>) -> Self {
+    fn resolve(world: &crate::World, player: Option<(PlayerHandle, PlayerId)>, ty: Option<ClassId>) -> Self {
         let Some((player, id)) = player else { return Self::default() };
         let upgrade = ty.and_then(|ty| *world.player_by_handle(player)?.objects.upgrades.get(ty.index())?);
-        Self { player: Some(player), id, upgrade }
+        Self { player: Some(player), id: Some(id), upgrade }
     }
 
     fn start(&self, world: &mut crate::World, change: AttributeChange) -> Option<SightChange> {
@@ -314,7 +315,7 @@ impl Phase {
     pub(super) fn advance(
         self,
         world: &mut crate::World,
-        player: Option<(PlayerHandle, Option<PlayerId>)>,
+        player: Option<(PlayerHandle, PlayerId)>,
         manager: Option<crate::ids::ScenarioManagerId>,
         ty: Option<ClassId>,
         change: AttributeChange,
@@ -386,6 +387,7 @@ impl ClassEffects for crate::scenario::host::EeScenarioHost<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game_ids::ArmorKind;
     use crate::scenario::lists::ScenarioElementKind::Pending;
     fn change(attribute: ClassAttribute, percent: bool, amount: i32) -> AttributeChange {
         let bonus = Some(UnitAttribute::Bonus(attribute));
@@ -401,12 +403,12 @@ mod tests {
         for c in [
             change(ClassAttribute::Power, false, 11),
             change(ClassAttribute::Attack, false, 2),
-            change(ClassAttribute::Armor(2), true, 100),
+            change(ClassAttribute::Armor(ArmorKind::Pierce), true, 100),
             change(ClassAttribute::ReloadTime, true, 100),
             change(ClassAttribute::CameraFocus, false, 150),
             change(ClassAttribute::HitPoints, false, 450),
-            change(ClassAttribute::Armor(0), false, 2),
-            change(ClassAttribute::Armor(5), true, 50),
+            change(ClassAttribute::Armor(ArmorKind::Shock), false, 2),
+            change(ClassAttribute::Armor(ArmorKind::Missile), true, 50),
         ] {
             apply_change(&mut u, Some(&class), None, c);
         }
@@ -458,7 +460,7 @@ mod tests {
         while let Some(action) = arena.update(|world| {
             phase.advance(
                 world,
-                Some((player, PlayerId::new(1))),
+                Some((player, PlayerId::new(1).unwrap())),
                 Some(manager),
                 Some(ClassId::new(0)),
                 change(ClassAttribute::LineOfSight, false, 9),
@@ -511,7 +513,7 @@ mod tests {
         owner.update(|world| {
             let action = Phase::Start.advance(
                 world,
-                Some((player, PlayerId::new(1))),
+                Some((player, PlayerId::new(1).unwrap())),
                 Some(manager),
                 Some(ClassId::new(0)),
                 change(ClassAttribute::Power, false, 17),

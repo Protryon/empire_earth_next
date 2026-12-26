@@ -3,87 +3,74 @@
 //! volume's), read whole, parsed by `ee_sim::tech::civ_file`, its name set and its upgrades appended, a parse error
 //! shown; then the capture's CVLD record.
 
+use ee_base::fs::{self, ResultCode as _};
 use ee_base::plat_core::utf8;
 use ee_base::ustring::until_nul;
 use ee_sim::ids::CivUpgrade;
+use ee_sim::tech::capture_rec::CivilizationFiles;
+use ee_sim::tech::civ_file::{self, Civilization};
 
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut, EeScreensShimText};
 
 /// `kCivKey`: a civilization file's extension.
 const CIV_KEY: &[u8] = b".civ";
 
-/// `EELoadCivilization(name, EEGetCivilizationDirectory(user), out name, out upgrades)` -> the read's result.
-/// `name` is the file's name (cut at its first 0, as the callers' `UString(const char*)`), `civ_name` becomes the name
-/// in the file, `upgrades` the list the file's upgrades are appended to.
-pub(crate) fn load_civilization<C: Cpp + ?Sized>(
-    c: &mut C,
-    files: &ee_sim::tech::capture_rec::CivilizationFiles,
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Directory {
+    Game,
+    User,
+}
+
+/// A partial read can replace the name and append upgrades even when it fails.
+/// Capture every attempt, including an open error, with the fields as the caller sees them.
+pub(super) fn load_civilization(
+    io: &mut (impl Cpp + ?Sized),
+    files: &CivilizationFiles,
     name: &[u8],
-    user: bool,
-    civ_name: &mut Vec<u8>,
-    upgrades: &mut Vec<CivUpgrade>,
-) -> i32 {
-    let n = &name[..name.iter().position(|b| *b == 0).unwrap_or(name.len())];
-    let mut d = Vec::new();
-    c.civl_directory(user, EeScreensShimOut::of(&mut d));
-    let mut file_name = n.to_vec();
-    file_name.extend_from_slice(CIV_KEY);
-    let added = files.mods().file(n).filter(|_| !user);
-    if let Some(bytes) = added {
-        let read = ee_sim::tech::civ_file::read_file(files.tables(), files.rules(), bytes, &file_name);
-        let result = finish(c, read, civ_name, upgrades);
-        c.civl_capture(
-            EeScreensShimText::of(n),
-            user,
-            result,
-            EeScreensShimText::of(civ_name),
-            upgrades,
-            files.recording(),
-        );
-        return result;
-    }
-    let mut bytes = Vec::new();
-    let opened =
-        c.civl_file(EeScreensShimText::of(&d), EeScreensShimText::of(&file_name), EeScreensShimOut::of(&mut bytes));
-    let result = match opened {
-        // (what could not be read parses as an empty file)
-        Ok(()) => {
-            let read = ee_sim::tech::civ_file::read_file(files.tables(), files.rules(), &bytes, &file_name);
-            finish(c, read, civ_name, upgrades)
-        }
-        Err(error) => error.code(),
+    directory: Directory,
+    choice: &mut Civilization,
+) -> fs::Result<()> {
+    let name = until_nul(name);
+    let user = directory == Directory::User;
+    let mut path = Vec::new();
+    io.civl_directory(user, EeScreensShimOut::of(&mut path));
+    let filename = [name, CIV_KEY].concat();
+    let mut buffer = Vec::new();
+    let source = match files.mods().file(name).filter(|_| !user) {
+        Some(bytes) => Ok(bytes),
+        None => io
+            .civl_file(
+                EeScreensShimText::of(&path),
+                EeScreensShimText::of(&filename),
+                EeScreensShimOut::of(&mut buffer),
+            )
+            .map(|()| buffer.as_slice()),
     };
-    c.civl_capture(
-        EeScreensShimText::of(n),
+    let result = source.and_then(|bytes| {
+        let read = civ_file::read_file(files.tables(), files.rules(), bytes, &filename);
+        if let Some(text) = read.name {
+            choice.name = until_nul(&text).to_vec();
+        }
+        choice.upgrades.extend(read.upgrades);
+        if let Some(error) = read.error.filter(|e| !e.is_empty()) {
+            io.civl_message(EeScreensShimText::of(&error));
+        }
+        read.failure.map_or(Ok(()), Err)
+    });
+    io.civl_capture(
+        EeScreensShimText::of(name),
         user,
-        result,
-        EeScreensShimText::of(civ_name),
-        upgrades,
+        result.code(),
+        EeScreensShimText::of(&choice.name),
+        &choice.upgrades,
         files.recording(),
     );
     result
 }
 
-/// What was read given to the caller, a parse error shown -> the read's result.
-fn finish<C: Cpp + ?Sized>(
-    c: &mut C,
-    read: ee_sim::tech::civ_file::CivFile,
-    civ_name: &mut Vec<u8>,
-    upgrades: &mut Vec<CivUpgrade>,
-) -> i32 {
-    if let Some(text) = &read.name {
-        *civ_name = until_nul(text).to_vec();
-    }
-    upgrades.extend_from_slice(&read.upgrades);
-    if let Some(error) = read.error.as_ref().filter(|e| !e.is_empty()) {
-        c.civl_message(EeScreensShimText::of(error));
-    }
-    read.failure.map_or(0, ee_base::fs::Error::code)
-}
-
 /// Each premade civilization's file name and its upgrades, sorted, for `CivilizationMods::premades`. One whose file
 /// cannot be read is not there.
-pub(crate) fn premades(files: &ee_sim::tech::capture_rec::CivilizationFiles) -> Vec<(String, Vec<CivUpgrade>)> {
+pub(crate) fn premades(files: &CivilizationFiles) -> Vec<(String, Vec<CivUpgrade>)> {
     let read = |entry: &ee_sim::tech::civ::EeTechCivEntry| {
         let name = ee_sim::tech::civ::c_bytes(&entry.file_name);
         let file = [name.as_slice(), CIV_KEY].concat();
@@ -91,44 +78,43 @@ pub(crate) fn premades(files: &ee_sim::tech::capture_rec::CivilizationFiles) -> 
             Some(bytes) => bytes.to_vec(),
             None => crate::gamecpp::db_text::read_data_file(&[b"Civilizations\\", file.as_slice()].concat())?,
         };
-        let mut read = ee_sim::tech::civ_file::read_file(files.tables(), files.rules(), &bytes, &file);
+        let mut read = civ_file::read_file(files.tables(), files.rules(), &bytes, &file);
         read.upgrades.sort_unstable();
         read.failure.is_none().then(|| (String::from_utf8_lossy(&name).into_owned(), read.upgrades))
     };
     files.tables().premade_civilizations().iter().filter_map(read).collect()
 }
 
-/// A premade civilization's file of the game's own directory.
-pub(crate) fn load_premade(
+/// The civilization picker has only the game's files, including mod additions.
+pub(super) fn load_premade(
     io: &mut (impl Cpp + ?Sized),
-    files: &ee_sim::tech::capture_rec::CivilizationFiles,
+    files: &CivilizationFiles,
     file: &[u8],
-) -> Result<ee_sim::tech::civ_file::Civilization, i32> {
-    let (mut name, mut upgrades) = (Vec::new(), Vec::new());
-    match load_civilization(io, files, file, false, &mut name, &mut upgrades) {
-        0 => Ok(ee_sim::tech::civ_file::Civilization { name, upgrades }),
-        error => Err(error),
-    }
+) -> fs::Result<Civilization> {
+    let mut choice = Civilization::default();
+    load_civilization(io, files, file, Directory::Game, &mut choice)?;
+    Ok(choice)
 }
 
-/// Try the game directory first. Both loads share their outputs because a
-/// failed parse can already have appended valid upgrades before the error.
-pub(crate) fn resolve(
-    io: &mut impl Cpp,
-    files: &ee_sim::tech::capture_rec::CivilizationFiles,
+/// The builder and campaign both try the user folder on failure, keeping the first attempt's
+/// partial fields. Only a game file can have its name localized after the load.
+pub(super) fn load_with_fallback(
+    io: &mut (impl Cpp + ?Sized),
+    files: &CivilizationFiles,
     file: &[u8],
-) -> Result<ee_sim::tech::civ_file::Civilization, i32> {
-    let (mut name, mut upgrades) = (Vec::new(), Vec::new());
-    let game_file = load_civilization(io, files, file, false, &mut name, &mut upgrades) == 0;
-    if !game_file {
-        let result = load_civilization(io, files, file, true, &mut name, &mut upgrades);
-        if result != 0 {
-            return Err(result);
-        }
+) -> fs::Result<(Civilization, Directory)> {
+    let mut choice = Civilization::default();
+    if load_civilization(io, files, file, Directory::Game, &mut choice).is_ok() {
+        return Ok((choice, Directory::Game));
     }
-    let characters = utf8::char_len(&name) as u32;
-    let mut choice = ee_sim::tech::civ_file::Civilization { name, upgrades };
-    if game_file {
+    load_civilization(io, files, file, Directory::User, &mut choice)?;
+    Ok((choice, Directory::User))
+}
+
+pub(super) fn resolve(io: &mut impl Cpp, files: &CivilizationFiles, file: &[u8]) -> fs::Result<Civilization> {
+    let (mut choice, directory) = load_with_fallback(io, files, file)?;
+    if directory == Directory::Game {
+        let characters = utf8::char_len(&choice.name) as u32;
         let premade = choice.premade_name(files.tables(), file, characters);
         if let Some(name) = premade.and_then(|id| crate::gamecpp::wstr::resource_text(i64::from(id))) {
             choice.name = name;
@@ -161,7 +147,7 @@ mod tests {
         let files = ee_sim::tech::capture_rec::CivilizationFiles::from_world(&ee_sim::World::new());
         let mut fake = Fake::default();
         fake.answer("civl_file", &[5, 6]);
-        assert_eq!(resolve(&mut fake, &files, b"None"), Err(6));
+        assert_eq!(resolve(&mut fake, &files, b"None"), Err(fs::Error::Other(6)));
     }
 
     #[test]
@@ -170,10 +156,13 @@ mod tests {
         fake.text("civl_directory", b"Civilizations\\");
         fake.answer("civl_file", &[5]);
         let files = ee_sim::tech::capture_rec::CivilizationFiles::from_world(&ee_sim::World::new());
-        let mut upgrades = vec![CivUpgrade::new(0, 7)];
-        let mut name = b"before".to_vec();
-        assert_eq!(load_civilization(&mut fake, &files, b"cbgate1\0x", false, &mut name, &mut upgrades), 5);
-        assert_eq!(name, b"before");
+        let before = Civilization { name: b"before".to_vec(), upgrades: vec![CivUpgrade::new(0, 7)] };
+        let mut choice = before.clone();
+        assert_eq!(
+            load_civilization(&mut fake, &files, b"cbgate1\0x", Directory::Game, &mut choice),
+            Err(fs::Error::AlreadyOpen)
+        );
+        assert_eq!(choice, before);
         let calls = fake.calls();
         assert!(
             calls.ends_with(
@@ -198,14 +187,12 @@ mod tests {
             ..Default::default()
         }));
         let files = ee_sim::tech::capture_rec::CivilizationFiles::from_world(&world);
-        let mut upgrades = Vec::new();
         let mut fake = Fake::default();
-        let mut name = Vec::new();
-        assert_eq!(load_civilization(&mut fake, &files, b"napaj", false, &mut name, &mut upgrades), 0);
-        assert_eq!(upgrades, [CivUpgrade::new(0, 9)]);
+        let mut choice = load_premade(&mut fake, &files, b"napaj").unwrap();
+        assert_eq!(choice.upgrades, [CivUpgrade::new(0, 9)]);
         assert!(!fake.calls().contains("civl_file"));
         // the player's own folder has only what is in it
-        load_civilization(&mut fake, &files, b"napaj", true, &mut name, &mut upgrades);
+        let _ = load_civilization(&mut fake, &files, b"napaj", Directory::User, &mut choice);
         assert!(fake.calls().contains("civl_file"));
     }
 
@@ -214,8 +201,9 @@ mod tests {
         let mut fake = Fake::default();
         fake.text("civl_directory", b"d/");
         let files = ee_sim::tech::capture_rec::CivilizationFiles::from_world(&ee_sim::World::new());
-        let mut upgrades = Vec::new();
-        let r = load_civilization(&mut fake, &files, b"x", true, &mut Vec::new(), &mut upgrades);
+        let mut choice = Civilization::default();
+        let r = load_civilization(&mut fake, &files, b"x", Directory::User, &mut choice).code();
+        assert_eq!(choice, Civilization::default());
         let calls = fake.calls();
         assert!(calls.starts_with("civl_directory(true, out)\ncivl_file(\"d/\", \"x.civ\", out)\n"), "{calls}");
         assert!(calls.ends_with(&format!("civl_capture(\"x\", true, {r}, \"\", [], Recording {{ opened: false }})")));

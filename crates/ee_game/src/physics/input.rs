@@ -1,6 +1,7 @@
 //! The players' messages carried out at a tick, and the statistics sent to the others.
 
 use super::*;
+use ee_sim::units::player_stats::Statistic;
 
 /// `DrainInput`: runs the queued physics tick messages (one while the timer runs): the world checksummed or dumped
 /// when asked, the owed ticks and the speed taken, the tick's player inputs executed.
@@ -27,13 +28,13 @@ pub(super) fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_worl
                     // new NEMRecord(MSG_WORLD_DATABASE_CHECKSUM_RESPONSE, {tick, checksum})
                     let mut response = nemsg::make_fixed(
                         ee_sim::message_ids::EngineMessageKind::WorldDatabaseChecksumResponse,
-                        &[tick as u32, checksum as u32],
+                        &[tick as u32, checksum],
                     );
                     nemsg::set_originating_slot(&mut response, slot);
                     gc::net::global().local_input(response, None).ok();
                 } else if let (Some(s), Some(slot)) = (gc::net::global().server, slot) {
                     // SERVER->LogChecksumResponse(response): its tick, its checksum, its slot
-                    s.log_checksum_response(tick as u32, checksum as u32, slot).ok();
+                    s.log_checksum_response(tick as u32, checksum, slot).ok();
                 }
             }
         }
@@ -68,7 +69,7 @@ pub(super) fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_worl
                 sys::check_store(frame.owner, u64::from(nemsg::message_type(&input).byte()), None, sim_world);
             }
             if let Some(hook) = frame.owner.message_hook() {
-                hook(frame.owner, &input, 0, sim_world);
+                hook(frame.owner, &input, crate::sim_world::MessagePhase::Before, sim_world);
             }
             let kind = nemsg::message_type(&input);
             if let Some(capture) = &mut capture {
@@ -90,14 +91,7 @@ pub(super) fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_worl
                         }
                     }
                     Step::Log(framing) => {
-                        physics_log(
-                            &shared.log,
-                            frame,
-                            &input,
-                            game_time,
-                            u8::from(framing == Framing::Selection),
-                            sim_world,
-                        );
+                        physics_log(&shared.log, frame, &input, game_time, framing, sim_world);
                     }
                     Step::Execute(Framing::Command) if !nemsg::is_game(&input) => {
                         nemsg::execute(frame.owner, &input, &shared, sim_world);
@@ -108,7 +102,7 @@ pub(super) fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_worl
                 }
             }
             if let Some(hook) = frame.owner.message_hook() {
-                hook(frame.owner, &input, 1, sim_world);
+                hook(frame.owner, &input, crate::sim_world::MessagePhase::After, sim_world);
             }
         }
         if let Some(capture) = capture {
@@ -156,14 +150,12 @@ pub(super) fn report_statistics(p: &EePhysicsObject, frame: PhysicsFrame<'_>, si
         return;
     }
     let player = frame.view(sim_world).current_player_key();
-    let values = gc::world_stats::player_last(frame.owner, player, [0x14, 0x15], sim_world);
+    let values =
+        gc::world_stats::player_last(frame.owner, player, [Statistic::HotKeys, Statistic::MouseClicks], sim_world);
     if !with_report(&mut |report| report.changed(values)) {
         return;
     }
     let [first, second] = values;
-    let message = int_record(
-        ee_sim::message_ids::GameMessageKind::ReportStatistics,
-        &[first as u32 as i64, second as u32 as i64],
-    );
+    let message = int_record(ee_sim::message_ids::GameMessageKind::ReportStatistics, &[first as i64, second as i64]);
     gc::net::global().local_input(message, None).ok();
 }

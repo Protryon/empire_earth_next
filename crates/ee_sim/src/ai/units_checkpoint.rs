@@ -8,8 +8,7 @@ use super::{installed_danger_size, CpHandle, DANGER_CELL};
 use crate::astar::{pm, request};
 use crate::{ids::PlayerId, World};
 
-const MAGIC: &[u8] = b"EADG\x01";
-const WITH_WALL: &[u8] = b"EADG\x02";
+use crate::ai::units_save::checkpoint::{words, Checkpoint, MAGIC, WITH_WALL};
 
 fn dimensions((w, h): (i32, i32)) -> (i32, i32) {
     ((w + DANGER_CELL - 1) / DANGER_CELL, (h + DANGER_CELL - 1) / DANGER_CELL)
@@ -25,7 +24,7 @@ fn game_dimensions(world: &World) -> (i32, i32) {
 
 /// Seats without layers or a wall planner counter retain the ordinary EENU encoding.
 pub fn save(world: &World, slot: PlayerId) -> Option<Vec<u8>> {
-    let player = world.player(slot).filter(|p| p.raw_id() == u32::from(slot.raw()))?;
+    let player = world.player(slot).filter(|p| p.player_id() == slot)?;
     let state = player.computer()?.objects.units_state(world)?;
     with_layers(world, dimensions(installed_danger_size(world)), state, state.save())
 }
@@ -85,8 +84,7 @@ fn with_layers(world: &World, size: (i32, i32), state: &super::UnitsState, units
 /// Validate the entire terrain-dependent prefix and legacy block before
 /// changing the seat. Never import handles from the original arena.
 pub fn restore(world: &mut World, slot: PlayerId, bytes: &[u8]) -> bool {
-    let Some(player) = world.player(slot).filter(|p| p.raw_id() == u32::from(slot.raw()) && p.computer().is_some())
-    else {
+    let Some(player) = world.player(slot).filter(|p| p.player_id() == slot && p.computer().is_some()) else {
         return false;
     };
     restore_layers(world, CpHandle(player.handle()), bytes, dimensions(installed_danger_size(world)))
@@ -101,64 +99,21 @@ pub fn restore_player(world: &mut World, me: CpHandle, bytes: &[u8]) -> bool {
     restore_layers(world, me, bytes, game_dimensions(world))
 }
 
-fn restore_layers(world: &mut World, me: CpHandle, bytes: &[u8], (w, h): (i32, i32)) -> bool {
-    let (payload, next, route) = if let Some(mut payload) = bytes.strip_prefix(WITH_WALL) {
-        let Ok((next, route)) = pm::land::read_native(&mut payload, |file| {
-            Ok((file.i32()?, file.bool()?.then(|| pm::RequestRecord::read(file)).transpose()?))
-        }) else {
-            return false;
-        };
-        if next <= 0
-            || route
-                .as_ref()
-                .is_some_and(|r| r.r.id < 0 || (!r.r.done && request::has_waiter(world, i64::from(r.r.id))))
-        {
-            return false;
-        }
-        (payload, next, route)
-    } else if let Some(payload) = bytes.strip_prefix(MAGIC) {
-        (payload, 0, None)
-    } else {
-        if bytes.is_empty() || !super::units_load(world, me, bytes) {
-            return false;
-        }
-        install_route(world, me, 0, None);
-        return true;
-    };
-    // A planner can issue a request before the first danger scan.
-    let (w, h) = if next > 0 && payload.starts_with(&[0; 8]) {
-        (0, 0)
-    } else if w <= 0 || h <= 0 {
-        return false;
-    } else {
-        (w, h)
-    };
-    let Some(payload) = payload.strip_prefix(&w.to_le_bytes()).and_then(|p| p.strip_prefix(&h.to_le_bytes())) else {
-        return false;
-    };
-    let Some(length) = (w as usize).checked_mul(h as usize).and_then(|n| n.checked_mul(4)) else { return false };
-    let Some((threat, payload)) = payload.split_at_checked(length) else { return false };
-    let Some((lost, payload)) = payload.split_at_checked(length) else { return false };
-    let Some((influence, units)) = payload.split_at_checked(length) else { return false };
-    fn words(layer: &[u8]) -> impl Iterator<Item = i32> + '_ {
-        layer.as_chunks::<4>().0.iter().copied().map(i32::from_le_bytes)
-    }
-    if !words(threat).all(|v| (0..=30000).contains(&v))
-        || !words(lost).all(|v| (0..=30000).contains(&v))
-        || !words(influence).all(|v| (-1_000_000_000..=1_000_000_000).contains(&v))
-        || units.is_empty()
-        || !super::units_load(world, me, units)
+fn restore_layers(world: &mut World, me: CpHandle, bytes: &[u8], size: (i32, i32)) -> bool {
+    let Some(saved) = Checkpoint::read(bytes) else { return false };
+    if (saved.size != (0, 0) && saved.size != size)
+        || saved.route.as_ref().is_some_and(|r| !r.r.done && request::has_waiter(world, i64::from(r.r.id)))
+        || !super::units_load(world, me, saved.units)
     {
         return false;
     }
     let key = me.units_key(world).expect("loaded units");
     let state = world.ai_units_states_mut().get_mut(key).expect("loaded state");
-    state.danger_w = w;
-    state.danger_h = h;
-    state.threat.extend(words(threat));
-    state.lost.extend(words(lost));
-    state.influence.extend(words(influence));
-    install_route(world, me, next, route);
+    (state.danger_w, state.danger_h) = saved.size;
+    state.threat.extend(words(saved.threat));
+    state.lost.extend(words(saved.lost));
+    state.influence.extend(words(saved.influence));
+    install_route(world, me, saved.next, saved.route);
     true
 }
 

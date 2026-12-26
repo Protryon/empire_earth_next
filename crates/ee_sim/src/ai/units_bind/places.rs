@@ -2,8 +2,6 @@
 
 use super::*;
 
-pub(super) const NOT_IN_EPOCH: i32 = 10;
-
 /// `ai.wall(ids, type, x1, y1, x2, y2)`: the citizens lay a straight wall of the class between the two tiles, as a
 /// human's drag does (EEPlanWall); n = the citizens sent
 pub(super) fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
@@ -41,17 +39,17 @@ pub(super) fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         Some((unit_type?.raw().into(), tech, tiles, affordable))
     });
     let Some((unit_type, tech, [(x1, y1), (x2, y2)], affordable)) = plan else {
-        return result(l, BAD_ARGUMENT, 0, 0);
+        return refuse(l, Refusal::BadArgument);
     };
     let Some(affordable) = affordable else {
-        trace_cmd(&g, s, "wall", NOT_IN_EPOCH, 0, unit_type, 0);
-        return result(l, NOT_IN_EPOCH, 0, 0);
+        trace_cmd(&g, s, CommandTrace::refused("wall", Refusal::NotInEpoch, [unit_type, 0]));
+        return refuse(l, Refusal::NotInEpoch);
     };
     if !affordable {
-        trace_cmd(&g, s, "wall", CANNOT_AFFORD, 0, unit_type, x1);
-        return result(l, CANNOT_AFFORD, 0, 0);
+        trace_cmd(&g, s, CommandTrace::refused("wall", Refusal::CannotAfford, [unit_type, x1]));
+        return refuse(l, Refusal::CannotAfford);
     }
-    let me_id = g.me.id() as i64;
+    let me_id = g.me.player_id().raw() as i64;
     let m = message(
         GameMessageKind::BuildWall,
         Execution::Selection,
@@ -63,7 +61,7 @@ pub(super) fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         ],
     );
     run(&g, s, &m, true);
-    done(l, &g, s, "wall", unit_type, x1 * 10000 + y1)
+    done(l, &g, s, "wall", [unit_type, x1 * 10000 + y1])
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -104,7 +102,7 @@ pub(super) fn lua_drop_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             }
             let half = tile_size(&class) / 2;
             let Some([ux, uy]) = u.rts_fields().tile_xy else { continue };
-            let d = d2(ux + half, uy + half, x, y);
+            let d = wrapping_distance_squared([ux + half, uy + half], [x, y]);
             let better = match &best {
                 None => true,
                 Some((id, bd, _, _, _)) => d < *bd || (d == *bd && u.id() < *id),
@@ -116,9 +114,9 @@ pub(super) fn lua_drop_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     });
     let Some((id, d, half, bx, by)) = best else { return 0 };
     l.push_integer(id as i64);
-    l.push_integer(isqrt_up(d) as i64);
-    l.push_integer((bx as i32 + half) as i64);
-    l.push_integer((by as i32 + half) as i64);
+    l.push_integer(whole_tiles(d) as i64);
+    l.push_integer((bx + half) as i64);
+    l.push_integer((by + half) as i64);
     4
 }
 
@@ -181,8 +179,8 @@ pub(super) fn lua_player_file(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     }
     let Ok(slot) = usize::try_from(l.to_integer(1)) else { return 0 };
     let (mut gatherers, mut scanned): (i32, i64) = (0, 0);
-    let mut count = [0 as i32; 4];
-    let mut strength = [0 as i32; 4]; // land, sea, air, space
+    let mut count = [0_i32; 4];
+    let mut strength = [0_i32; 4]; // land, sea, air, space
     let Some(n_types) = s.scan(|world, st| {
         let other = input.slot_in(world, slot)?;
         let mut types = std::collections::BTreeMap::<i32, i32>::new();
@@ -235,7 +233,7 @@ pub(super) fn lua_player_file(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             (e.key, TypeName::read(st, e.id))
         });
         let name = name.resolve(l, s);
-        l.push_integer(key as i64);
+        l.push_integer(key);
         l.set_field(-2, name.as_cstr());
     }
     l.set_field(-2, c"types");
@@ -321,7 +319,8 @@ pub(super) fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     };
     charge(l, s, COST_CALL + ((2 * max + 1) * (2 * max + 1)) as i64 * cost);
     let found = s.read(|world, state| {
-        use crate::units::uu_ffi::{block_takes_at, can_place_unit_on_tile_in, PlaceTileCheck};
+        use crate::units::uu_ffi::{block_takes_at, can_place_unit_on_tile_in};
+        use crate::units::uu_place::PlacementRules;
         let map = crate::world::MapView::from_world_handle(world, handle)?;
         let explored = |x, y| map.tile(i64::from(x), i64::from(y)).is_some_and(|t| g.tile_explored(&t));
         // Reject disconnected islands during ranking. Otherwise a single
@@ -331,7 +330,7 @@ pub(super) fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 return None;
             }
             let areas = Areas::in_world(world)?;
-            let start = areas.area_near(x, y, false);
+            let start = areas.area_near([x, y], false);
             if start == 0 {
                 return None;
             }
@@ -349,26 +348,19 @@ pub(super) fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                         continue;
                     }
                     let (tx, ty) = (x.wrapping_add(dx), y.wrapping_add(dy));
-                    if tx < 0 || ty < 0 || !explored(tx, ty) || (safe && state.layer_at(Layer::Threat, tx, ty) > 0) {
+                    if tx < 0 || ty < 0 || !explored(tx, ty) || (safe && state.layer_at(Layer::Threat, [tx, ty]) > 0) {
                         continue;
                     }
                     if let Some((areas, start)) = &land {
                         let pad = i32::from(margin);
                         let extent = -pad..size + pad;
-                        if areas.area_near(tx, ty, false) != *start
+                        if areas.area_near([tx, ty], false) != *start
                             || !extent.clone().all(|dy| extent.clone().all(|dx| explored(tx + dx, ty + dy)))
                         {
                             continue;
                         }
                     }
-                    let req = PlaceTileCheck {
-                        player: Some(me_handle.0),
-                        unit: None,
-                        unit_type: class,
-                        tile: [tx, ty],
-                        skip_player_checks: false,
-                        ignore_owner: true,
-                    };
+                    let rules = PlacementRules { player: Some(me_handle.0), ignore_owner: true, ..Default::default() };
                     // Generic placement permits inland docks whose production
                     // can never launch. The dock check takes the center of the
                     // 2x2 footprint, while Lua build orders take its origin.
@@ -382,7 +374,7 @@ pub(super) fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                     {
                         continue;
                     }
-                    if !can_place_unit_on_tile_in(world, req).0 {
+                    if !can_place_unit_on_tile_in(world, class, [tx, ty], rules).allowed() {
                         continue;
                     }
                     if margin || farms {
@@ -435,7 +427,7 @@ pub(super) fn lua_shore(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     opt_int(l, 3, c"max", &mut max);
     let max = max.clamp(0, 40);
     charge(l, s, COST_CALL + ((2 * max + 1) * (2 * max + 1)) as i64 * 6);
-    let visibility = (me.id() as usize, me.sees_all());
+    let visibility = (me.player_id().index(), me.sees_all());
     let Some(found) = s.read(|world, _| Areas::in_world(world)?.shore(map, visibility, [x, y], [sea, land], max))
     else {
         return 0;

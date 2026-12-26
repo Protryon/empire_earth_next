@@ -631,7 +631,7 @@ mod tests {
         let [source, target] = [1, 2].map(|seat| {
             let id = PlayerId::new(seat).unwrap();
             let mut player = Box::new(Player::new());
-            player.rts.player_id = u32::from(seat);
+            player.rts.player_id = crate::ids::PlayerId::new(seat).unwrap();
             world.set_player(id, player);
             let mut unit = Box::new(Unit::new(true));
             unit.rts.player = Some(id);
@@ -657,7 +657,7 @@ mod tests {
         let mut world = crate::World::new();
         let slot = PlayerId::new(2).unwrap();
         let mut p = Box::new(Player::new());
-        p.rts.player_id = 5;
+        p.rts.player_id = crate::ids::PlayerId::new(5).unwrap();
         world.set_player(slot, p);
         let id = ClassId::new(6);
         let mut class = UnitClass::new();

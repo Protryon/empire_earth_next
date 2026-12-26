@@ -1,5 +1,83 @@
 # Classic AI campaign
 
+The [overlapping tower tests](CLASSIC_CROSSFIRE.md) separate
+two orders. The lead siege weapon keeps firing at a damaged tower
+while the guards fight riders. A second tower firing no longer
+cancels another soldier's retreat. In 136 staged attacks the
+combination saved 100 troops and destroyed six extra towers.
+Against active repairs it saved 39 attackers over 24 fights.
+These are staged results. The field test follows the first
+changed command in a real match.
+
+The [wall opening tests](CLASSIC_CROSSINGS.md) keep the current
+gun move. Advancing the escort with it saved 45 engines against
+scheduled relief. In actual attacks the same move cost one extra
+engine and 19 more attackers in the next five minutes. The
+strongest reason to keep testing is the difference in small
+escorts when defenders arrive after the wall opens.
+
+In the [army composition tests](CLASSIC_GUARD_MIX.md), giving part
+of the infantry budget to ranged escorts raised clears from 34 to
+63 in 108 settings. On defense against a mounted attack, replacing
+seven Phalanxes with six archers cost five towers over 16 fights. Bringing the
+defenders up to the attackers' age made a larger difference than
+changing the proportions of older troops.
+
+In the [siege response study](CLASSIC_SCREENED_SIEGE.md), 48 of
+68 one-unit orders reinforced a teammate. The reports now count
+one-fighter selections separately. In the AI replay on the fifth
+playtest map a rush killed the Trebuchet in 31 seconds but cost the
+Capitol. Holding the line and allowing shots from close by lost
+one building and kept the Capitol.
+
+In the [ranged escort study](CLASSIC_RANGED_ESCORTS.md), Classic
+marched with a median of two engines and 14 escorts. In the
+10–14 escort band, adding shooters cleared 63 of 88 positions.
+Extra melee cleared 56 and extra siege cleared 40. With at least
+15 escorts, extra siege cleared the most positions. The advantage
+of ranged recruits was largest in the Middle Ages.
+
+The [siege muster study](CLASSIC_SIEGE_MUSTER.md) found a free
+Basilisk left behind when an army asked for Trebuchets. Classic
+now takes available replacements and gives the first two siege
+weapons up to one extra minute to finish production. In 24 repeats
+of six affected decisions the median net resource lead improved
+by 2,037. The study also tracks soldiers who change ID on upgrade.
+
+In the [land recruitment study](CLASSIC_LAND_RECRUITS.md), a preference
+for a field weapon could send much of the land army's work to the siege
+factory. Classic now tries a trainable escort in that case. In 15 of
+16 repeats it had more troops about 15 minutes later. The median
+military exchange fell by 508 resources, with many losses to towers
+during and after raids.
+
+The [shoreline study](CLASSIC_SHORELINE.md) tracks a town that kept
+replacing woodcutters within range of a ship. When nearby trees run
+out and wood is plentiful, Classic now looks farther inland or skips
+that assignment. In the two games where it mattered, both towns lost
+fewer citizens and delivered more across four variations of each fight.
+
+The [barracks study](CLASSIC_BARRACKS_RECOVERY.md) follows a
+spearman request through the loss of the last training site.
+From Copper onward Classic puts a missing barracks back in the
+building queue if a waiting unit needs it. The town under pressure
+in the game five replay paid for a spearman within a minute of
+starting the foundation, compared with more than 23 minutes after
+the same point previously.
+
+The [hiring comparison](CLASSIC_HIRING_CENTERS.md) follows workers
+from payment to their first delivery. From Bronze onward, when
+Classic has more idle centers than hires, it prefers exits away
+from visible armed enemies. Nine of twenty test games changed.
+More workers made a delivery, although two late battles left
+substantially smaller armies.
+
+The [emergency reserve study](CLASSIC_MINE_RESERVES.md) follows
+one surviving miner through the next training decision. From
+Bronze, a weaker army can now pay for a single replacement while
+the last miner keeps working. The study measures when the soldier
+appeared and how many new workers made a delivery under pressure.
+
 ## Rechecking earlier choices
 
 The [strategy review](CLASSIC_STRATEGY_REVIEW.md) follows the
@@ -17,8 +95,10 @@ the cost of abandoning a barracks to demolish a settlement.
 On [128 fresh pairs](CLASSIC_WEAPON_TARGETS.md#fresh-maps-and-both-sides),
 the targeting and movement changes together saved some workers and
 buildings but lost military value even after dropping any one map.
-The [Canine Scout tests](CLASSIC_DOG_DRAFT.md) separate army
-orders from the route the dog follows when it can explore.
+The [Canine Scout](CLASSIC_DOG_DRAFT.md#both-seats-and-fresh-starts)
+now leaves the army pool when assigned to explore. In 32 new
+openings the AI saw 36 more metal patches by minute 30 and had
+staffed three more by minute 45.
 
 In [game four](CLASSIC_GAME_4_WALLS.md), Blue's towers killed 118
 Yellow units near the first wall. Yellow built a siege factory
@@ -74,6 +154,32 @@ at least 30 members, only two took a ranged engine. The reserve
 never offered more than one.
 
 ### Rebuilding and protecting the town
+
+In [game five](CLASSIC_GAME_5.md), Classic reached Bronze before the
+human despite an early metal deficit. Repeated withdrawals disrupted
+work during sustained attacks. A replay in the human seat also found
+that the [university reserve](CLASSIC_BRONZE_MATERIALS.md) could
+expire seconds before the materials arrived. It now lasts up to
+five minutes and still yields to threats.
+
+The [Stone defense trials](CLASSIC_STONE_DEFENDERS.md) found
+two orders for the same lone recruit. Suppressing the militia
+call still let the army dispatch him 56 milliseconds later.
+Regrouping helped in one repeated crisis and hurt on another map.
+
+Classic now keeps workers on their
+jobs. A miner taking a close hit can [dodge near a defender](CLASSIC_MINER_DEFENSE.md)
+while the rest of the crew keeps working.
+Against up to four visible raiders, [a completed tower](CLASSIC_TOWER_DODGE.md)
+can cover the dodge when it reaches both the deposit and the pursuer.
+The [raid log](CLASSIC_RAID_SUPPORT.md) now records the nearest
+soldier and when troops first reach the site.
+In Prehistoric and Stone a worker who joins a local fight now
+[stops pursuing](CLASSIC_WORKER_PURSUIT.md) if either side of the
+chase leaves the 15-tile radius around the original hit.
+[Gathering riders behind the post](CLASSIC_COUNTERATTACKS.md) got
+more of them into contact together in staged defenses. In a full
+game four riders left together and dealt no damage in a minute.
 
 From Bronze through Industrial, Classic [replaces missing field troops](CLASSIC_STANDING_FORCE.md)
 even while saving for the next age. [Home cavalry](CLASSIC_CAVALRY_FLANK.md)
@@ -602,8 +708,8 @@ sample will measure how often the rule applies.
 
 The [local scout route](CLASSIC_SCOUT_ROUTE.md) found no
 additional iron or gold sites close to town across ten selected
-starts. Fewer sites got workers. Retain ordinary exploration
-for the test of handing off the Canine Scout.
+starts. Fewer sites got workers. Classic retains ordinary exploration
+after handing off the Canine Scout.
 
 In the [Stone tests](CLASSIC_STONE_RESCUES.md), two emergency
 defenders turned one early loss into four games still contested

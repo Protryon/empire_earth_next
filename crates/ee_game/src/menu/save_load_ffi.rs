@@ -2,7 +2,6 @@
 //! save to the network or local action queue and forwards control events.
 
 use crate::iced_ui::ScreenId;
-use std::cell::RefCell;
 
 use ee_sim::World;
 
@@ -17,16 +16,6 @@ use crate::ui_host::{
     game_texts, game_view,
 };
 use crate::ui_runtime::ui_objects_ffi;
-
-thread_local! {
-    /// The screens' state (the UI thread's; borrowed only around its own reads and writes).
-    static SAVE_LOAD: RefCell<SaveLoad> = const { RefCell::new(SaveLoad { saved: false }) };
-}
-
-/// One of the load and save screens' events.
-pub(crate) fn dispatch(host: &mut Form, event: SaveLoadEvent, sim_world: &mut ee_sim::World) {
-    SAVE_LOAD.with(|state| crate::menu::save_load::dispatch(host, state, event, sim_world));
-}
 
 /// The lines of a file list filled from `source` (`UIFileListBox::CreateEntries(1)`): the files of its folder (below
 /// the startup directory) whose last four bytes are its extension, without it, sorted case-folded.
@@ -118,8 +107,11 @@ impl SaveLoadHost for Form {
         Ffi.tp_message(EeScreensShimText::of(text), true);
     }
 
-    fn typed(&mut self) -> Vec<u8> {
-        crate::iced_ui::nav_edit_text(NAME_BOX)
+    fn pending_save_name(&mut self) -> Option<Vec<u8>> {
+        on_model(ScreenId::SaveGame, |model| model.pending_save_name())
+    }
+    fn set_save_submitted(&mut self, submitted: bool) {
+        on_model(ScreenId::SaveGame, |model| model.set_save_submitted(submitted));
     }
     fn show_name(&mut self, name: &[u8]) {
         on_model(ScreenId::SaveGame, |m| m.set_edit_text(NAME_BOX, name));

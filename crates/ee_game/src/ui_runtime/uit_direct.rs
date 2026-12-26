@@ -1,7 +1,5 @@
 //! Reads and actions on the game UI records.
 
-// (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' numbers stay)
-#![allow(clippy::unnecessary_cast)]
 #![cfg_attr(test, allow(dead_code))]
 
 use crate::gamecpp::records::{self, read_unit_in, UnitKey};
@@ -124,7 +122,7 @@ pub(crate) fn mg_unit_class_type(unit: UnitHandle, sim_world: &ee_sim::World) ->
 pub(crate) fn mg_class_command(unit: UnitHandle, index: u32, sim_world: &ee_sim::World) -> u32 {
     records::try_with_unit_class_in(unit, |c| c.fields.commands.get(index as usize).copied(), sim_world)
         .flatten()
-        .map_or(0, |command| command as u32)
+        .unwrap_or(0)
 }
 pub(crate) fn sh_unit_name_id(unit: impl UnitHandleKey, sim_world: &ee_sim::World) -> i64 {
     records::try_with_unit_class_in(unit, |c| c.fields.name_string_id as i64, sim_world).unwrap_or(0)
@@ -137,17 +135,11 @@ pub(crate) fn mf_picked_is_wall(rec: &FormCallHead, sim_world: &ee_sim::World) -
         })
         .unwrap_or(false)
 }
-pub(crate) fn mf_picked_tile_x(rec: &FormCallHead, sim_world: &ee_sim::World) -> i64 {
+pub(crate) fn mf_picked_tile(rec: &FormCallHead, sim_world: &ee_sim::World) -> [i32; 2] {
     rec.o
         .picked
-        .and_then(|id| read_unit_in(UnitKey::Id(id), |_, u| Some(u.rts.tile_or_far()[0] as i64), sim_world))
-        .unwrap_or(0)
-}
-pub(crate) fn mf_picked_tile_y(rec: &FormCallHead, sim_world: &ee_sim::World) -> i64 {
-    rec.o
-        .picked
-        .and_then(|id| read_unit_in(UnitKey::Id(id), |_, u| Some(u.rts.tile_or_far()[1] as i64), sim_world))
-        .unwrap_or(0)
+        .and_then(|id| read_unit_in(UnitKey::Id(id), |_, u| Some(u.rts.tile_or_far()), sim_world))
+        .unwrap_or_default()
 }
 pub(crate) fn mg_complex_built(complex: UnitHandle, sim_world: &ee_sim::World) -> bool {
     records::try_with_unit_in(complex, |u| u.complex.is_built, sim_world).unwrap_or(false)
@@ -170,33 +162,6 @@ pub(crate) fn sb_gate_locked(call: &BoxCallHead, sim_world: &ee_sim::World) -> b
             )
         })
         .unwrap_or(false)
-}
-/// `mStats->mUnitClass->mArmor[index]` of the status box call's unit (0 past the six).
-pub(crate) fn sb_stats_class_armor(call: &BoxCallHead, index: i64, sim_world: &ee_sim::World) -> i64 {
-    let Some(id) = call.o.unit else { return 0 };
-    read_unit_in(
-        UnitKey::Id(id),
-        |world, unit| {
-            let stats = world.upgrade(unit.unit.stats?)?;
-            let class = world.class(stats.class_id()?)?;
-            class.fields.armor.get(usize::try_from(index).ok()?).copied().map(i64::from)
-        },
-        sim_world,
-    )
-    .unwrap_or(0)
-}
-/// The upgrade's own armor, independent of the base class.
-pub(crate) fn sb_stats_armor(call: &BoxCallHead, index: i64, sim_world: &ee_sim::World) -> f32 {
-    let Some(id) = call.o.unit else { return 0.0 };
-    read_unit_in(
-        UnitKey::Id(id),
-        |world, unit| {
-            let stats = world.upgrade(unit.unit.stats?)?;
-            stats.fields.armor.get(usize::try_from(index).ok()?).copied()
-        },
-        sim_world,
-    )
-    .unwrap_or(0.)
 }
 /// The portrait queries the technology and its owner's upgrade in one world snapshot.
 /// A zero build scale is distinct from missing data or a non-production technology.
@@ -356,21 +321,10 @@ pub(crate) fn ghost_can_place(rec: &FormCallHead, ghost: u32, sim_world: &ee_sim
         })
         .is_some_and(|g| g.fields.can_place)
 }
-pub(crate) fn ghost_tile_x(rec: &FormCallHead, ghost: u32, sim_world: &ee_sim::World) -> i64 {
+pub(crate) fn ghost_tile(rec: &FormCallHead, ghost: u32, sim_world: &ee_sim::World) -> [i32; 2] {
     rec.owner
-        .and_then(|_owner| {
-            let world = &*sim_world;
-            GhostKey::Index(ghost as usize).snapshot_in(world)
-        })
-        .map_or(0, |g| i64::from(g.fields.tile_x))
-}
-pub(crate) fn ghost_tile_y(rec: &FormCallHead, ghost: u32, sim_world: &ee_sim::World) -> i64 {
-    rec.owner
-        .and_then(|_owner| {
-            let world = &*sim_world;
-            GhostKey::Index(ghost as usize).snapshot_in(world)
-        })
-        .map_or(0, |g| i64::from(g.fields.tile_y))
+        .and_then(|_| GhostKey::Index(ghost as usize).snapshot_in(sim_world))
+        .map_or([0, 0], |g| [g.fields.tile_x, g.fields.tile_y])
 }
 pub(crate) fn ghost_is_farm(rec: &FormCallHead, ghost: u32, sim_world: &ee_sim::World) -> bool {
     rec.owner
@@ -625,14 +579,16 @@ pub(crate) fn mf_gate_class_from_node(rec: &FormCallHead, sim_world: &ee_sim::Wo
 }
 #[cfg(not(test))]
 pub(crate) fn mf_wall_initialize(rec: &FormCallHead, sim_world: &mut ee_sim::World) {
-    let player = ee_sim::world::WorldView::from_world(sim_world).and_then(|w| w.current_player()?.player_id());
+    let player =
+        ee_sim::world::WorldView::from_world(sim_world).and_then(|w| w.current_player()).map(|p| p.player_id());
     if rec.owner.or(rec.scope.owner).is_some() {
         placement::wall_initialize(&form_wall(call_form(rec)), player)
     }
 }
 #[cfg(not(test))]
 pub(crate) fn mf_gate_initialize(rec: &FormCallHead, sim_world: &mut ee_sim::World) {
-    let player = ee_sim::world::WorldView::from_world(sim_world).and_then(|w| w.current_player()?.player_id());
+    let player =
+        ee_sim::world::WorldView::from_world(sim_world).and_then(|w| w.current_player()).map(|p| p.player_id());
     if let Some(owner) = rec.owner.or(rec.scope.owner) {
         placement::gate_initialize(owner, &form_gate(call_form(rec)), player, sim_world)
     }
@@ -640,7 +596,7 @@ pub(crate) fn mf_gate_initialize(rec: &FormCallHead, sim_world: &mut ee_sim::Wor
 #[cfg(not(test))]
 pub(crate) fn mf_wall_terminate(rec: &FormCallHead, _: &mut ee_sim::World) {
     if rec.owner.or(rec.scope.owner).is_some() {
-        crate::ui_host::ui14a_direct::pl_unlock_cursor()
+        crate::ui_host::hud_controls::pl_unlock_cursor()
     }
 }
 #[cfg(not(test))]

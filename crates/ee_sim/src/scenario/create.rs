@@ -7,7 +7,7 @@
 use crate::game_ids::ResourceType;
 use crate::ids::ClassId;
 use crate::ids::PlayerId;
-use crate::scenario::condition::choose_player_recorded;
+use crate::scenario::condition::PlayerReference;
 use crate::scenario::fields::EeScenarioObjectFields;
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
@@ -559,7 +559,7 @@ pub(crate) fn installed_roster(
     count: u32,
 ) -> bool {
     let Some(pending) = player.lists.as_deref() else { return false };
-    if player.rts.player_id != id.index() as u32 || player.group_lists.is_none() || !pending.pending.is_empty() {
+    if player.player_id() != id || player.group_lists.is_none() || !pending.pending.is_empty() {
         return false;
     }
     // Registering a pending unit checks capitol permissions even when
@@ -774,7 +774,7 @@ pub(super) fn create_new<H: Host + super::object_effects::ObjectEffects>(
 ) {
     let count = h.read(ScenarioRead::Random(f.min_count as i32, f.max_count as i32), sim_world) as u32;
     for _ in 0..count {
-        for player in choose_player_recorded(h, f.owner as i32, true, true, sim_world).1 {
+        for player in PlayerReference(f.owner).targets(h, sim_world) {
             if h.read(ScenarioRead::PlayerExists(player), sim_world) == 0 {
                 continue;
             }

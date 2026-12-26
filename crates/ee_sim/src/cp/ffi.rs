@@ -1,8 +1,5 @@
 //! The computer player's entry points.
 
-// `c_ulong` is 32 bits on Windows and 64 elsewhere: the casts to the 32-bit words are needed there
-#![allow(clippy::unnecessary_cast)]
-
 use super::influence::{self, EeCpInfluence, EeCpRect};
 
 /// The last save version whose computer players hold the deleted C++ managers' blocks in the original's layout.
@@ -16,7 +13,7 @@ pub const EE_CP_LEGACY_LAST_VERSION: u32 = 250;
 pub fn influence_enemies(
     t: &EeCpInfluence,
     world: &crate::world::ArenaView<'_>,
-    player: u32,
+    player: crate::ids::PlayerId,
     r: EeCpRect,
     with_first: bool,
     sum: bool,
@@ -24,5 +21,9 @@ pub fn influence_enemies(
     let Some(enemies) = influence::world_enemies(world, player, t.players(), with_first) else {
         return 0;
     };
-    (if sum { t.sum_enemy_value(&enemies, r) } else { t.enemy_value(&enemies, r.left, r.top) }) as i32
+    if sum {
+        t.sum_enemy_value(&enemies, r)
+    } else {
+        t.enemy_value(&enemies, r.left, r.top)
+    }
 }

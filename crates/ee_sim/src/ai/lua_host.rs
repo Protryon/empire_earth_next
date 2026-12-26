@@ -1750,6 +1750,8 @@ mod tests {
     /// A script may walk the view with pairs: it must come out as the tree pushed value by value would.
     #[test]
     fn a_view_written_into_the_script_iterates_like_its_tree() {
+        use crate::ai::names::StrategyEventKind;
+        use crate::ai::next_save::StrategyEvent;
         use crate::ai::next_value::*;
         use crate::ids::ClassId;
         let row = |n: i32| [n, n + 1, n + 2, n + 3, n + 4];
@@ -1775,7 +1777,7 @@ mod tests {
             view.enemies.push(Enemy { player: n, ..Default::default() });
             view.threats.push(Threat { player: n, ..Default::default() });
             view.soldiers.push(Soldiers { unit_type: ClassId::new(5), count: n, strength: 1 });
-            view.events.push(ViewEvent { kind: n, unit_type: n, count: 2 });
+            view.events.push(StrategyEvent::from_record(StrategyEventKind::from_number(n), n, 2));
         }
         view.site_units = (0..7).map(|n| (0..n).collect()).collect();
         let results = vec![crate::ai::next_save::OrderResult { verb: b"a\0b".to_vec(), code: 2, reason: 6, count: 1 }];
@@ -1946,8 +1948,12 @@ mod tests {
         use crate::ai::next_state::{NextState, ScriptPlan};
         fn script(world: &crate::World, player: u32) -> LuaHost {
             let mut state = NextState { script: b"seeded".to_vec(), ..Default::default() };
-            let ScriptPlan::Open { seed, .. } = state.plan_script(world.ai_session(), player, world.ai_game_seed, &[])
-            else {
+            let ScriptPlan::Open { seed, .. } = state.plan_script(
+                world.ai_session(),
+                crate::ids::PlayerId::from_index(player as usize).unwrap(),
+                world.ai_game_seed,
+                &[],
+            ) else {
                 panic!("fresh script")
             };
             let mut settings = config(seed);

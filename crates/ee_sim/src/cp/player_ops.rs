@@ -4,8 +4,6 @@
 //! kind of a payment (`Pay`'s TEST ONLY spending trace), the stranded unit test (`RestoreManagers`), the civilization
 //! note's hash (`ChooseCivilization`'s CPEV word) and the CPEV method ids. The game glue is [`super::player_game`].
 
-// `c_long` is 32 bits on Windows and 64 elsewhere
-#![allow(clippy::unnecessary_cast)]
 // the constants the game glue (player_game.rs, absent from a test binary) reads
 #![cfg_attr(test, allow(dead_code))]
 
@@ -18,6 +16,7 @@ use crate::ids::FamilyId;
 use crate::ids::TechnologyId;
 use crate::ids::{CenterHandle, ClassId, PlayerHandle, UnitHandle};
 use crate::rmap::kinds::MapCharacteristics;
+use crate::save_versions::{SaveFeature, SaveVersion};
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{AiKind, Domains, EEUnitCategory};
 use ee_data::known;
@@ -246,7 +245,7 @@ pub(super) fn damage_steps(category: Option<EEUnitCategory>, attacker: i32) -> D
 
 /// Grant the lobby bonus exactly once before the first activity check.
 pub(super) fn start_player(player: &mut crate::world::Player, extra: bool) {
-    let bonus = if extra { player.computer().expect("computer player").fields.extra_resources as i32 } else { 0 };
+    let bonus = if extra { player.computer().expect("computer player").fields.extra_resources } else { 0 };
     let caps = &mut player.saved.resource_caps;
     for resource in [ResourceType::GOLD, ResourceType::IRON] {
         caps[resource.index()] = caps[resource.index()].wrapping_add(bonus);
@@ -533,7 +532,6 @@ pub(crate) fn detach_unit(unit: &mut crate::world::unit_fields::EeUnitsComplexUn
 }
 
 // the unit classes' values the rules test (ee/EEUnitClassIDs.h, ee/EEUnit.h)
-pub(crate) const NEXT_EVENT_UNIT_LOST: i32 = 0;
 /// The unit sets the favourites leave out (gUnitSetManager's): air, sea, land, space.
 pub(crate) const SET_AIR: i64 = 0x75;
 pub(crate) const SET_SEA: i64 = 0x74;
@@ -691,7 +689,7 @@ pub(crate) fn purchase(epoch: bool, class: Option<(EEUnitCategory, bool, bool)>)
 /// stood on it in the saved game.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn stranded(
-    version: (u32, u32),
+    version: SaveVersion,
     on_map: bool,
     complex: bool,
     terrain: Option<TerrainType>,
@@ -700,7 +698,7 @@ pub(crate) fn stranded(
     projectile: bool,
     can_move: impl FnOnce() -> bool,
 ) -> bool {
-    !crate::save_versions::EESaveHasTileTypes(version.0, version.1)
+    !version.has(SaveFeature::TileTypes)
         && on_map
         && complex
         && terrain == Some(TerrainType::CLIFF)
@@ -721,7 +719,7 @@ pub(super) fn commit_civilization(player: &mut crate::world::Player, file: Optio
 
 /// `ChooseCivilization`'s CPEV note: the civilization file's name hashed `h * 31 + c` in an `unsigned long`.
 pub(crate) fn civ_hash(name: &[u8]) -> u32 {
-    name.iter().fold(0 as u32, |h, &c| h.wrapping_mul(31).wrapping_add(c as u32))
+    name.iter().fold(0_u32, |h, &c| h.wrapping_mul(31).wrapping_add(c as u32))
 }
 
 /// `EECPUnitTileDistanceLess`: the squared tile distance from `from` (`long` arithmetic).
@@ -1166,7 +1164,7 @@ mod tests {
     #[test]
     fn the_stranded_test_asks_the_terrain_last() {
         let mut asked = false;
-        let old = (0, 282);
+        let old = SaveVersion::minor(282);
         assert!(stranded(old, true, true, Some(TerrainType::CLIFF), ClassId::new(1), Domains::NONE, false, || {
             asked = true;
             false
@@ -1208,7 +1206,7 @@ mod tests {
     #[test]
     fn a_unit_on_a_saved_cliff_tile_is_not_stranded() {
         assert!(!stranded(
-            (0, 283),
+            SaveVersion::minor(283),
             true,
             true,
             Some(TerrainType::CLIFF),

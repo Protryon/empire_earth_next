@@ -15,6 +15,7 @@
 //!
 //! `update_open`, the nearest-node removals and `insert_sorted` are the base's in every variant.
 
+use crate::astar::continent_grid::TilePoint;
 /// The C++ NULL of a node link.
 pub(crate) const NIL: i32 = -1;
 
@@ -36,8 +37,7 @@ pub struct Node {
     pub cost: u32,
     pub path_cost: i32,
     pub estimate: i32,
-    pub x: i32,
-    pub y: i32,
+    pub tile: TilePoint,
 }
 
 /// `U2DRectangle<long>` (`EEAIAStarBounds`): the member order of the C++ (bottom, left, right, top).
@@ -53,7 +53,16 @@ impl AStarRect {
     pub fn clear(&mut self) {
         *self = AStarRect::default();
     }
-    pub fn extend(&mut self, x: i32, y: i32) {
+    pub const fn at(TilePoint { x, y }: TilePoint) -> Self {
+        Self { bottom: y, left: x, right: x, top: y }
+    }
+
+    /// Both edges are included. An inverted range contains no tile.
+    pub const fn contains(&self, p: TilePoint) -> bool {
+        p.x >= self.left && p.x <= self.right && p.y >= self.top && p.y <= self.bottom
+    }
+
+    pub fn extend(&mut self, TilePoint { x, y }: TilePoint) {
         self.left = self.left.min(x);
         self.right = self.right.max(x);
         self.top = self.top.min(y);
@@ -153,25 +162,29 @@ impl Storage {
     pub fn node(&self, i: i32) -> &Node {
         &self.nodes[i as usize]
     }
+    /// The search can run out of open nodes or stop at the step limit.
+    pub(super) fn node_tile(&self, index: i32) -> Option<TilePoint> {
+        (index != NIL).then(|| self.node(index).tile)
+    }
     fn n(&mut self, i: i32) -> &mut Node {
         &mut self.nodes[i as usize]
     }
-    fn index(&self, x: i32, y: i32) -> usize {
+    fn index(&self, TilePoint { x, y }: TilePoint) -> usize {
         (self.width.wrapping_mul(x).wrapping_add(y)) as usize
     }
-    fn flag(&mut self, x: i32, y: i32) -> &mut u8 {
-        let i = self.index(x, y);
+    fn flag(&mut self, tile: TilePoint) -> &mut u8 {
+        let i = self.index(tile);
         &mut self.flags.as_mut().expect("the tile flags")[i]
     }
-    pub fn tile_flags(&self, x: i32, y: i32) -> u8 {
-        self.flags.as_ref().expect("the tile flags")[self.index(x, y)]
+    pub fn tile_flags(&self, tile: TilePoint) -> u8 {
+        self.flags.as_ref().expect("the tile flags")[self.index(tile)]
     }
-    fn set_map(&mut self, x: i32, y: i32, node: i32) {
-        let i = self.index(x, y);
+    fn set_map(&mut self, tile: TilePoint, node: i32) {
+        let i = self.index(tile);
         self.node_map.as_mut().expect("the node map")[i] = node;
     }
-    fn map(&self, x: i32, y: i32) -> i32 {
-        self.node_map.as_ref().expect("the node map")[self.index(x, y)]
+    fn map(&self, tile: TilePoint) -> i32 {
+        self.node_map.as_ref().expect("the node map")[self.index(tile)]
     }
     fn table(&self, closed: bool) -> &[i32] {
         if closed { self.closed_table.as_deref() } else { self.open_table.as_deref() }.expect("the hash tables")
@@ -185,7 +198,7 @@ impl Storage {
     }
 
     /// The inline hash of a tile (`GetBucket`; PJW-like, the high nibble's fold replaces the hash, as in the C++).
-    pub fn bucket(&self, x: i32, y: i32) -> i32 {
+    pub fn bucket(&self, TilePoint { x, y }: TilePoint) -> i32 {
         let mut h = x.wrapping_shl(4).wrapping_add(y);
         let high = h & (0xf000_0000u32 as i32);
         if high != 0 {
@@ -204,7 +217,7 @@ impl Storage {
     }
 
     /// `NewNode`: a cleared node for the tile, from the free list or new.
-    pub fn new_node(&mut self, x: i32, y: i32) -> i32 {
+    pub fn new_node(&mut self, tile: TilePoint) -> i32 {
         let node = if self.free != NIL {
             let node = self.free;
             self.free = self.node(node).next;
@@ -213,7 +226,7 @@ impl Storage {
             self.nodes.push(Node::default());
             (self.nodes.len() - 1) as i32
         };
-        *self.n(node) = Node { parent: NIL, next: NIL, prev: NIL, cost: 0, path_cost: 0, estimate: 0, x, y };
+        *self.n(node) = Node { parent: NIL, next: NIL, prev: NIL, cost: 0, path_cost: 0, estimate: 0, tile };
         node
     }
 
@@ -243,15 +256,15 @@ impl Storage {
 
     /// 0x1ba43
     fn hashed_add_closed(&mut self, node: i32) {
-        let (x, y) = (self.node(node).x, self.node(node).y);
-        let b = self.bucket(x, y);
+        let tile = self.node(node).tile;
+        let b = self.bucket(tile);
         let head = self.bucket_head(true, b);
         if head != NIL {
             self.n(head).prev = node;
         }
         self.n(node).next = head;
         self.set_bucket_head(true, b, node);
-        *self.flag(x, y) |= TILE_CLOSED;
+        *self.flag(tile) |= TILE_CLOSED;
     }
 
     /// `AddOpen` of the variant.
@@ -260,8 +273,8 @@ impl Storage {
             StorageKind::Hashed => self.hashed_add_open(node),
             StorageKind::Bounded => {
                 self.hashed_add_open(node);
-                let (x, y) = (self.node(node).x, self.node(node).y);
-                self.set_map(x, y, node);
+                let tile = self.node(node).tile;
+                self.set_map(tile, node);
             }
             StorageKind::Terrain => self.terrain_add_open(node),
         }
@@ -296,9 +309,9 @@ impl Storage {
                 break;
             }
         }
-        let (x, y) = (self.node(node).x, self.node(node).y);
+        let tile = self.node(node).tile;
         if !inserted {
-            let b = self.bucket(x, y);
+            let b = self.bucket(tile);
             let head = self.bucket_head(false, b);
             if head != NIL {
                 self.n(head).prev = node;
@@ -306,7 +319,7 @@ impl Storage {
             self.n(node).next = head;
             self.set_bucket_head(false, b, node);
         }
-        *self.flag(x, y) |= TILE_OPEN;
+        *self.flag(tile) |= TILE_OPEN;
     }
 
     /// 0x1bb52 `ResetNodes`
@@ -317,16 +330,16 @@ impl Storage {
     }
 
     /// `FindClosed` of the variant.
-    pub fn find_closed(&self, x: i32, y: i32) -> i32 {
+    pub fn find_closed(&self, tile: TilePoint) -> i32 {
         if self.kind != StorageKind::Hashed {
-            return if self.tile_flags(x, y) & TILE_CLOSED != 0 { self.map(x, y) } else { NIL };
+            return if self.tile_flags(tile) & TILE_CLOSED != 0 { self.map(tile) } else { NIL };
         }
         // 0x1bb64
         let mut node = NIL;
-        if self.tile_flags(x, y) & TILE_CLOSED != 0 {
-            node = self.bucket_head(true, self.bucket(x, y));
+        if self.tile_flags(tile) & TILE_CLOSED != 0 {
+            node = self.bucket_head(true, self.bucket(tile));
             while node != NIL {
-                if self.node(node).x == x && self.node(node).y == y {
+                if self.node(node).tile == tile {
                     break;
                 }
                 node = self.node(node).next;
@@ -336,24 +349,24 @@ impl Storage {
     }
 
     /// `FindOpen` of the variant.
-    pub fn find_open(&self, x: i32, y: i32) -> i32 {
+    pub fn find_open(&self, tile: TilePoint) -> i32 {
         if self.kind != StorageKind::Hashed {
-            return if self.tile_flags(x, y) & TILE_OPEN != 0 { self.map(x, y) } else { NIL };
+            return if self.tile_flags(tile) & TILE_OPEN != 0 { self.map(tile) } else { NIL };
         }
         // 0x1bbb9
         let mut node = NIL;
-        if self.tile_flags(x, y) & TILE_OPEN != 0 {
+        if self.tile_flags(tile) & TILE_OPEN != 0 {
             node = self.sorted_open;
             while node != NIL {
-                if self.node(node).x == x && self.node(node).y == y {
+                if self.node(node).tile == tile {
                     break;
                 }
                 node = self.node(node).next;
             }
             if node == NIL {
-                node = self.bucket_head(false, self.bucket(x, y));
+                node = self.bucket_head(false, self.bucket(tile));
                 while node != NIL {
-                    if self.node(node).x == x && self.node(node).y == y {
+                    if self.node(node).tile == tile {
                         break;
                     }
                     node = self.node(node).next;
@@ -364,7 +377,7 @@ impl Storage {
     }
 
     /// 0x1bc2a `GetFirstPathTile`
-    pub fn first_path_tile(&mut self) -> Option<(i32, i32)> {
+    pub fn first_path_tile(&mut self) -> Option<TilePoint> {
         if self.path == NIL {
             return None;
         }
@@ -374,16 +387,16 @@ impl Storage {
         } else {
             let p = *self.node(self.path);
             self.path_cursor = NIL;
-            Some((p.x, p.y))
+            Some(p.tile)
         }
     }
 
     /// 0x1bcc3 `GetNextPathTile` (`None` stands for false and (0, 0))
-    pub fn next_path_tile(&mut self) -> Option<(i32, i32)> {
+    pub fn next_path_tile(&mut self) -> Option<TilePoint> {
         if self.path_cursor != NIL {
             let p = *self.node(self.path_cursor);
             self.path_cursor = p.parent;
-            return Some((p.x, p.y));
+            return Some(p.tile);
         }
         None
     }
@@ -460,8 +473,8 @@ impl Storage {
 
     /// 0x1be86 `UpdateOpen`
     pub fn update_open(&mut self, node: i32) {
-        let (x, y, cost) = (self.node(node).x, self.node(node).y, self.node(node).cost);
-        let b = self.bucket(x, y);
+        let Node { tile, cost, .. } = *self.node(node);
+        let b = self.bucket(tile);
         let (prev, next) = (self.node(node).prev, self.node(node).next);
         if prev != NIL {
             self.n(prev).next = next;
@@ -521,18 +534,18 @@ impl Storage {
         self.set_bucket_head(false, b, node);
     }
 
-    fn manhattan(&self, node: i32, x: i32, y: i32) -> i32 {
+    fn manhattan(&self, node: i32, TilePoint { x, y }: TilePoint) -> i32 {
         let n = self.node(node);
-        n.x.wrapping_sub(x).wrapping_abs().wrapping_add(n.y.wrapping_sub(y).wrapping_abs())
+        n.tile.x.wrapping_sub(x).wrapping_abs().wrapping_add(n.tile.y.wrapping_sub(y).wrapping_abs())
     }
 
     /// 0x1bf8b `RemoveNearestClosed`
-    pub fn remove_nearest_closed(&mut self, x: i32, y: i32) -> i32 {
+    pub fn remove_nearest_closed(&mut self, tile: TilePoint) -> i32 {
         let mut best = -1;
         let mut result = NIL;
         let mut node = self.fast_closed;
         while node != NIL {
-            let d = self.manhattan(node, x, y);
+            let d = self.manhattan(node, tile);
             if best == -1 || d < best {
                 result = node;
                 best = d;
@@ -542,7 +555,7 @@ impl Storage {
         for i in (0..self.bucket_count).rev() {
             let mut node = self.bucket_head(true, i);
             while node != NIL {
-                let d = self.manhattan(node, x, y);
+                let d = self.manhattan(node, tile);
                 if best == -1 || d < best {
                     result = node;
                     best = d;
@@ -558,7 +571,7 @@ impl Storage {
                     self.n(next).prev = prev;
                 }
             } else {
-                let b = self.bucket(self.node(result).x, self.node(result).y);
+                let b = self.bucket(self.node(result).tile);
                 if result == self.bucket_head(true, b) {
                     self.set_bucket_head(true, b, next);
                 } else {
@@ -570,20 +583,20 @@ impl Storage {
             }
             self.n(result).next = NIL;
             self.n(result).prev = NIL;
-            let (rx, ry) = (self.node(result).x, self.node(result).y);
-            *self.flag(rx, ry) &= !TILE_CLOSED;
+            let tile = self.node(result).tile;
+            *self.flag(tile) &= !TILE_CLOSED;
         }
         result
     }
 
     /// 0x1c0b6 `RemoveNearestOpen`
-    pub fn remove_nearest_open(&mut self, x: i32, y: i32) -> i32 {
+    pub fn remove_nearest_open(&mut self, tile: TilePoint) -> i32 {
         let mut best = -1;
         let mut result = NIL;
         for head in [self.sorted_open, self.fast_open] {
             let mut node = head;
             while node != NIL {
-                let d = self.manhattan(node, x, y);
+                let d = self.manhattan(node, tile);
                 if best == -1 || d < best {
                     result = node;
                     best = d;
@@ -594,7 +607,7 @@ impl Storage {
         for i in (0..self.bucket_count).rev() {
             let mut node = self.bucket_head(false, i);
             while node != NIL {
-                let d = self.manhattan(node, x, y);
+                let d = self.manhattan(node, tile);
                 if best == -1 || d < best {
                     result = node;
                     best = d;
@@ -610,7 +623,7 @@ impl Storage {
                     self.n(next).prev = prev;
                 }
             } else {
-                let b = self.bucket(self.node(result).x, self.node(result).y);
+                let b = self.bucket(self.node(result).tile);
                 if self.bucket_head(false, b) == result {
                     if next != NIL {
                         self.n(next).prev = NIL;
@@ -637,8 +650,8 @@ impl Storage {
             }
             self.n(result).next = NIL;
             self.n(result).prev = NIL;
-            let (rx, ry) = (self.node(result).x, self.node(result).y);
-            *self.flag(rx, ry) &= !TILE_OPEN;
+            let tile = self.node(result).tile;
+            *self.flag(tile) &= !TILE_OPEN;
         }
         result
     }
@@ -650,8 +663,8 @@ impl Storage {
             StorageKind::Bounded => {
                 let node = self.hashed_remove_best_open();
                 if node != NIL {
-                    let (x, y) = (self.node(node).x, self.node(node).y);
-                    self.set_map(x, y, NIL);
+                    let tile = self.node(node).tile;
+                    self.set_map(tile, NIL);
                 }
                 node
             }
@@ -715,7 +728,7 @@ impl Storage {
                         self.n(node).prev = NIL;
                         self.n(node).next = NIL;
                     } else {
-                        let b = self.bucket(self.node(node).x, self.node(node).y);
+                        let b = self.bucket(self.node(node).tile);
                         self.set_bucket_head(false, b, next);
                         if next != NIL {
                             self.n(next).prev = NIL;
@@ -738,8 +751,8 @@ impl Storage {
             }
             self.n(result).next = NIL;
             self.n(result).prev = NIL;
-            let (x, y) = (self.node(result).x, self.node(result).y);
-            *self.flag(x, y) &= !TILE_OPEN;
+            let tile = self.node(result).tile;
+            *self.flag(tile) &= !TILE_OPEN;
         }
         result
     }
@@ -754,8 +767,8 @@ impl Storage {
 
     /// 0x1c420
     fn hashed_remove_closed(&mut self, node: i32) {
-        let (x, y) = (self.node(node).x, self.node(node).y);
-        let b = self.bucket(x, y);
+        let tile = self.node(node).tile;
+        let b = self.bucket(tile);
         let (prev, next) = (self.node(node).prev, self.node(node).next);
         if prev != NIL {
             self.n(prev).next = next;
@@ -770,7 +783,7 @@ impl Storage {
         }
         self.n(node).next = NIL;
         self.n(node).prev = NIL;
-        *self.flag(x, y) &= !TILE_CLOSED;
+        *self.flag(tile) &= !TILE_CLOSED;
     }
 
     /// `PrepareGrid` of the given slot, for the storage's own arrays (the flags, the node map). `resized` is the
@@ -878,9 +891,14 @@ impl Storage {
         if !(x < self.width as u32) || !(y < self.height as u32) {
             return;
         }
-        let f = self.flag(x as i32, y as i32);
-        *f |= if accept { TILE_ACCEPTED } else { TILE_REJECTED };
-        self.extend_bounds(x as i32, y as i32);
+        let tile = TilePoint { x: x as i32, y: y as i32 };
+        self.cache_verdict(tile, accept);
+        self.extend_bounds(tile);
+    }
+
+    /// Both the machine and the explicit marker have already checked the tile.
+    pub(super) fn cache_verdict(&mut self, tile: TilePoint, accept: bool) {
+        *self.flag(tile) |= if accept { TILE_ACCEPTED } else { TILE_REJECTED };
     }
 
     /// 0x1c5bd `InsertSorted`
@@ -920,16 +938,13 @@ impl Storage {
     }
 
     /// 0x1c617 `ExtendBounds`: started at the tile while all four edges are 0
-    pub fn extend_bounds(&mut self, x: i32, y: i32) {
+    pub fn extend_bounds(&mut self, tile: TilePoint) {
         let b = &mut self.bounds;
         if b.top == 0 && b.left == 0 && b.right == 0 && b.bottom == 0 {
-            b.top = y;
-            b.left = x;
-            b.bottom = y;
-            b.right = x;
+            *b = AStarRect::at(tile);
             self.has_bounds = true;
         } else {
-            b.extend(x, y);
+            b.extend(tile);
         }
     }
 
@@ -943,9 +958,9 @@ impl Storage {
         }
         self.n(node).next = head;
         self.fast_closed = node;
-        let (x, y) = (self.node(node).x, self.node(node).y);
-        *self.flag(x, y) |= TILE_CLOSED;
-        self.set_map(x, y, node);
+        let tile = self.node(node).tile;
+        *self.flag(tile) |= TILE_CLOSED;
+        self.set_map(tile, node);
     }
 
     /// 0x15cbd
@@ -964,24 +979,24 @@ impl Storage {
         }
         self.n(node).next = NIL;
         self.n(node).prev = NIL;
-        let (x, y) = (self.node(node).x, self.node(node).y);
-        *self.flag(x, y) &= !TILE_CLOSED;
-        self.set_map(x, y, NIL);
+        let tile = self.node(node).tile;
+        *self.flag(tile) &= !TILE_CLOSED;
+        self.set_map(tile, NIL);
     }
 
     // ---- EEAIAStarTerrainStorage ----
 
     /// 0x1c6b4
     fn terrain_add_open(&mut self, node: i32) {
-        let (x, y) = (self.node(node).x, self.node(node).y);
-        *self.flag(x, y) |= TILE_OPEN;
+        let tile = self.node(node).tile;
+        *self.flag(tile) |= TILE_OPEN;
         let head = self.fast_open;
         if head != NIL {
             self.n(head).prev = node;
         }
         self.n(node).next = head;
         self.fast_open = node;
-        self.set_map(x, y, node);
+        self.set_map(tile, node);
     }
 
     /// 0x1c705: the most recently opened node
@@ -992,9 +1007,9 @@ impl Storage {
             self.fast_open = self.node(node).next;
             self.n(node).next = NIL;
             self.n(node).prev = NIL;
-            let (x, y) = (self.node(node).x, self.node(node).y);
-            *self.flag(x, y) &= !TILE_OPEN;
-            self.set_map(x, y, NIL);
+            let tile = self.node(node).tile;
+            *self.flag(tile) &= !TILE_OPEN;
+            self.set_map(tile, NIL);
         }
         node
     }

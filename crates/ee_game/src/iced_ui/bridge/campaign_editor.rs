@@ -53,7 +53,7 @@ impl campaign_editor::CampaignEditorUiHost for ModelHost {
     }
 
     fn is_unlocked(&mut self, _sim_world: &mut ee_sim::World) -> bool {
-        crate::menu::campaign_model_ffi::unlocked()
+        crate::menu::campaign_editor_ffi::unlocked()
     }
     fn description_top(&mut self) -> Option<u32> {
         Some(self.0.edit_top(Control::Description.number()))

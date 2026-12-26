@@ -3,7 +3,8 @@
 //! Copy facts out before callbacks can replace an object or switch sessions.
 
 use ee_sim::ids::{
-    CalamityClassHandle, HandleKey, PlayerHandle, PlayerKey, StatsHandle, UnitClassHandle, UnitHandle, UnitHandleKey,
+    CalamityClassHandle, HandleKey, PlayerHandle, PlayerId, PlayerKey, StatsHandle, UnitClassHandle, UnitHandle,
+    UnitHandleKey,
 };
 use ee_sim::tech::calamity_class::EeCalamityClassFields;
 use ee_sim::world::player::Player;
@@ -69,7 +70,7 @@ pub(crate) fn player_saved(pl: impl PlayerKey, sim_world: &ee_sim::World) -> EeU
 
 /// `player->GetPlayerID()`.
 #[track_caller]
-pub(crate) fn player_id(pl: impl PlayerKey, sim_world: &ee_sim::World) -> u32 {
+pub(crate) fn player_id(pl: impl PlayerKey, sim_world: &ee_sim::World) -> PlayerId {
     with_player(pl, |p| p.rts.player_id, sim_world)
 }
 
@@ -519,16 +520,16 @@ mod tests {
             with_player_mut(
                 pl,
                 |p| {
-                    p.rts.player_id = 3;
+                    p.rts.player_id = ee_sim::ids::PlayerId::new(3).unwrap();
                     p.saved.enemies[2] = 1;
                     p.fields.share_bonus = 7;
                 },
                 sim_world,
             );
-            assert_eq!(player_id(pl, sim_world), 3);
+            assert_eq!(player_id(pl, sim_world).raw(), 3);
             assert_eq!(player_saved(pl, sim_world).enemies[2], 1);
             assert_eq!(with_player(pl, |p| p.fields.share_bonus, sim_world), 7);
-            assert_eq!(player_rts(pl, sim_world).player_id, 3);
+            assert_eq!(player_rts(pl, sim_world).player_id.raw(), 3);
             // no player: None, not a dangling record
             assert_eq!(try_with_player(None, |p| p.rts.player_id, sim_world), None);
             assert_eq!(try_with_player_mut(unknown, |p| p.rts.player_id, sim_world), None);

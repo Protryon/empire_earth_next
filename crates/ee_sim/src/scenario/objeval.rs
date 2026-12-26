@@ -3,10 +3,8 @@
 //! then kept or dropped by the state, attribute, selected-by, visible-by, area and nearness filters, shuffled and
 //! capped. Release the borrowed phase before recursive evaluations, draws and capture delivery.
 
-#![allow(clippy::unnecessary_cast)]
-
 use crate::ids::PlayerId;
-use crate::scenario::condition::choose_player_recorded;
+use crate::scenario::condition::PlayerReference;
 use crate::scenario::fields::EeScenarioObjectFields;
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
@@ -380,7 +378,7 @@ impl Boundary {
         sim_world: &mut crate::World,
     ) -> std::ops::ControlFlow<bool, Resume> {
         use std::ops::ControlFlow::{Break, Continue};
-        let mut players = |h: &mut H, choice: u32| choose_player_recorded(h, choice as i32, false, true, sim_world).1;
+        let mut players = |h: &mut H, choice: u32| PlayerReference(choice).candidates(h, sim_world).1;
         Continue(match self {
             Boundary::Complete(result) => return Break(result),
             Boundary::Parent(index) => {

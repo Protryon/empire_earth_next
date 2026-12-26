@@ -3,9 +3,6 @@
 //! `ProcessEvent` and the two host calls that take more than one statement. `group` is a command panel key, buttons are
 //! controls of the HUD.
 
-// `c_ulong` is `u32` on Windows and `u64` on LP64: the casts to the shims' `u32` stay
-#![allow(clippy::unnecessary_cast)]
-
 use crate::hud::command_panel::*;
 use crate::hud::main_form_fields::PanelKey;
 use crate::hud::main_game::RallyTimer;

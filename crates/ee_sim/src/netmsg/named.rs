@@ -96,7 +96,7 @@ fn owner(world: &World, id: u32) -> Option<PlayerHandle> {
 /// Whether the player that has the unit counts the sender a friend. A player is its own friend.
 fn is_friends_unit(world: &World, slot: u8, id: u32) -> Claim {
     let (Some(owner), Some(sender)) = (owner(world, id), sender(world, slot)) else { return Claim::Late };
-    let index = sender.rts.player_id as usize;
+    let index = sender.rts.player_id.index();
     Claim::of(world.player_by_handle(owner).is_some_and(|owner| owner.saved.enemies.get(index) == Some(&0)))
 }
 
@@ -123,7 +123,7 @@ mod tests {
         let id = |index| PlayerId::new(index).unwrap();
         for (index, slot) in [(1, 0xfe), (2, SLOT), (4, 5)] {
             let mut player = Box::new(Player::new());
-            (player.rts.player_id, player.rts.slot) = (index.into(), slot);
+            (player.rts.player_id, player.rts.slot) = (PlayerId::new(index).unwrap(), slot);
             world.set_player(id(index), player);
         }
         for (one, other) in [(2, 4_usize), (4, 2)] {

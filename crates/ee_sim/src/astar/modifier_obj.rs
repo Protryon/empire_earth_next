@@ -7,12 +7,13 @@
 //! The snow planner's hill is the
 //! continent manager's `GetHillAt` (its CNTQ record).
 
-#![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
-
+use crate::astar::continent_grid::TilePoint;
 use crate::astar::graph::Obj;
 use crate::astar::graph_search::EeAStarGraphGoalRec;
+use crate::astar::hull::distance_squared_f;
 use crate::astar::kinds::MachineType;
 use crate::astar::kinds::{mask_index, TileKind};
+use crate::astar::machine::TileStep;
 use crate::astar::modifiers::{self, EeAStarStepGoal, EeAStarStorm};
 use crate::astar::path_search::EeAStarPathGoalRec;
 use crate::astar::pm::EePathSavedGraph;
@@ -20,17 +21,23 @@ use crate::astar::storage::AStarRect;
 use crate::astar::sub_sector_pass::GateCheck;
 use crate::astar::world_view::view_hill_at;
 use crate::astar::world_view::{EeAStarWorldView, SearchView};
-use crate::ids::UnitHandle;
+use crate::ids::{PlayerId, RecordedPlayer, UnitHandle};
 use crate::world::game_hooks::GameWorld;
 use crate::world::WorldView;
 
 /// `EECPASGWeights` and the player and enemy of an influence-cost route planner
 /// (`EEAIGPGModiferUseInfluenceCostsBase`).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Influence {
     pub weights: [f32; 15],
-    pub player: u32,
-    pub enemy: u32,
+    pub player: RecordedPlayer,
+    pub enemy: RecordedPlayer,
+}
+
+impl Influence {
+    pub(super) fn new(player: PlayerId, enemy: PlayerId) -> Self {
+        Self { weights: [0.0; 15], player: player.into(), enemy: enemy.into() }
+    }
 }
 
 /// `EEAIBPGModifierStormShaper`'s members.
@@ -145,8 +152,7 @@ impl TileQuery<'_> {
 }
 
 /// `GetStepCost(sea, ..)` over `goal`.
-#[allow(clippy::too_many_arguments)]
-fn step_cost(r: &TileQuery, sea: bool, fx: i32, fy: i32, x: i32, y: i32, px: i32, py: i32) -> i32 {
+fn step_cost(r: &TileQuery, sea: bool, step: TileStep) -> i32 {
     let g = &r.modifier;
     let goal = EeAStarStepGoal {
         walker: r.walker(),
@@ -154,7 +160,7 @@ fn step_cost(r: &TileQuery, sea: bool, fx: i32, fy: i32, x: i32, y: i32, px: i32
         is_bounded: g.is_bounded,
         goal_bounds: g.goal_bounds,
     };
-    r.with_view(|v| modifiers::step_cost(v, &goal, sea, fx, fy, x, y, px, py))
+    r.with_view(|v| modifiers::step_cost(v, &goal, sea, step))
 }
 
 fn storm_state(s: &StormShaper, start: crate::astar::continent_grid::TilePoint) -> EeAStarStorm {
@@ -169,26 +175,18 @@ fn storm_state(s: &StormShaper, start: crate::astar::continent_grid::TilePoint) 
     }
 }
 
-/// `U2DPoint<long>::DistanceToSquaredF`: the x term squared as a float plus the y term's.
-pub(crate) fn distance_squared_f(ax: i32, ay: i32, bx: i32, by: i32) -> f32 {
-    let dx = ax.wrapping_sub(bx);
-    let dy = ay.wrapping_sub(by);
-    dx.wrapping_mul(dx) as f32 + dy.wrapping_mul(dy) as f32
-}
-
 impl TileQuery<'_> {
-    /// The tile modifier's `GetCost` (slot +0x04).
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn cost(&self, fx: i32, fy: i32, x: i32, y: i32, px: i32, py: i32) -> i32 {
+    /// The tile modifier’s `GetCost` (slot +0x04).
+    pub(crate) fn cost(&self, step: TileStep) -> i32 {
         match self.modifier.kind {
-            Kind::PlainSea => step_cost(self, true, fx, fy, x, y, px, py),
+            Kind::PlainSea => step_cost(self, true, step),
             // the bounded ones share the space slot (ICF): GetStepCost(false, ..) at sea too
-            Kind::PlainSpace | Kind::BoundedSea | Kind::BoundedSpace => step_cost(self, false, fx, fy, x, y, px, py),
+            Kind::PlainSpace | Kind::BoundedSea | Kind::BoundedSpace => step_cost(self, false, step),
             Kind::Attackable { .. } => 10,
-            Kind::WallsDoNotBlock | Kind::WallPather => modifiers::straight_or_diagonal(fx, fy, x, y),
+            Kind::WallsDoNotBlock | Kind::WallPather => step.base_cost(),
             Kind::Storm(s) => {
                 let st = storm_state(&s, self.modifier.start);
-                self.with_view(|v| modifiers::storm_cost(v, &st, x, y))
+                self.with_view(|v| modifiers::storm_cost(v, &st, step.to.x, step.to.y))
             }
         }
     }
@@ -227,14 +225,13 @@ impl TileQuery<'_> {
 impl TilePlan {
     /// The bounded modifier's `CheckNode` (slot +0x0c; its result unused): the attackable modifier moves the
     /// destination and the goal tile onto a node within range of the destination.
-    pub(crate) fn check_node(&self, g: &mut EeAStarPathGoalRec, node: Option<(i32, i32)>) -> bool {
+    pub(crate) fn check_node(&self, g: &mut EeAStarPathGoalRec, node: Option<TilePoint>) -> bool {
         match self.0 {
             Kind::Attackable { range_squared, .. } => {
-                let Some((x, y)) = node else { return true };
-                if distance_squared_f(x, y, g.destination.x, g.destination.y) <= range_squared {
-                    g.destination.x = x;
-                    g.destination.y = y;
-                    g.goal = g.destination;
+                let Some(tile) = node else { return true };
+                if distance_squared_f(tile, g.destination) <= range_squared {
+                    g.destination = tile;
+                    g.goal = tile;
                     return true;
                 }
                 false
@@ -252,7 +249,7 @@ struct SectorStep {
     other: bool,
     straight: bool,
     kind: Option<TileKind>,
-    location: crate::astar::hull::EeHullPoint,
+    location: TilePoint,
 }
 
 impl SectorStep {
@@ -327,7 +324,7 @@ fn planner_can_enter(
     sector: Obj,
     from: Obj,
     check: GateCheck,
-    player: Option<crate::ids::PlayerId>,
+    player: Option<PlayerId>,
 ) -> bool {
     let areas = world.areas();
     let Some(dest) = areas.sub_object(sector) else { return false };
@@ -349,22 +346,12 @@ impl GraphPlanner {
         from: Obj,
     ) -> bool {
         match *self {
-            GraphPlanner::EnemyAvoidance(i) => planner_can_enter(
-                world,
-                goal,
-                sector,
-                from,
-                GateCheck::Path,
-                crate::ids::PlayerId::from_index(i.player as usize),
-            ),
-            GraphPlanner::WallPlanner(i) => planner_can_enter(
-                world,
-                goal,
-                sector,
-                from,
-                GateCheck::Wall,
-                crate::ids::PlayerId::from_index(i.player as usize),
-            ),
+            GraphPlanner::EnemyAvoidance(i) => {
+                planner_can_enter(world, goal, sector, from, GateCheck::Path, i.player.slot())
+            }
+            GraphPlanner::WallPlanner(i) => {
+                planner_can_enter(world, goal, sector, from, GateCheck::Wall, i.player.slot())
+            }
             GraphPlanner::StormRain | GraphPlanner::StormSnow => true,
         }
     }
@@ -376,16 +363,18 @@ impl GraphPlanner {
             GraphPlanner::EnemyAvoidance(i) => {
                 // Evaluate this world's influence against the step's own sector snapshot.
                 let route = step();
+                // No matching slot means an empty enemy set, so there is no influence penalty.
+                let Some(player) = i.player.slot() else { return route.cost() };
                 if let Some(view) = WorldView::from_world(world) {
                     let Some(table) = world.live_influence.as_ref() else { return route.cost() };
                     route.avoidance_cost(table.region_size(), |rect| {
-                        crate::cp::ffi::influence_enemies(table, &view, i.player, rect, true, true)
+                        crate::cp::ffi::influence_enemies(table, &view, player, rect, true, true)
                     })
                 } else if world.standalone_match() {
                     let Some(table) = world.map().and_then(|map| map.standalone_influence.as_deref()) else {
                         return route.cost();
                     };
-                    route.avoidance_cost(table.region_size(), |rect| table.installed_enemy_sum(world, i.player, rect))
+                    route.avoidance_cost(table.region_size(), |rect| table.installed_enemy_sum(world, player, rect))
                 } else {
                     route.cost()
                 }
@@ -396,13 +385,13 @@ impl GraphPlanner {
                 let SectorStep { other, straight, kind, location: loc } = step();
                 let hill = snow
                     && matches!(kind, Some(TileKind::Land | TileKind::Wall | TileKind::Gate))
-                    && view_hill_at(world, loc.x as i32, loc.y as i32).is_some();
-                let cost = if snow {
+                    && view_hill_at(world, loc.x, loc.y).is_some();
+
+                if snow {
                     crate::app::storm::snow_cost(other, straight, kind, &mut || hill)
                 } else {
                     crate::app::storm::rain_cost(other, straight, kind)
-                };
-                cost as i32
+                }
             }
         }
     }
@@ -416,15 +405,19 @@ impl GraphPlanner {
             GraphPlanner::StormSnow => return SAVED_STORM_SNOW,
         };
         out.weights = i.weights;
-        out.modifier_player = i.player;
-        out.modifier_enemy = i.enemy;
+        out.modifier_player = i.player.number();
+        out.modifier_enemy = i.enemy.number();
         kind
     }
 }
 
 /// A saved route planner back, none for a kind that cannot be made.
 pub(crate) fn from_saved(s: &EePathSavedGraph) -> Option<GraphPlanner> {
-    let i = Influence { weights: s.weights, player: s.modifier_player, enemy: s.modifier_enemy };
+    let i = Influence {
+        weights: s.weights,
+        player: RecordedPlayer::from_record(s.modifier_player),
+        enemy: RecordedPlayer::from_record(s.modifier_enemy),
+    };
     match i64::from(s.modifier) {
         SAVED_ENEMY_AVOIDANCE => Some(GraphPlanner::EnemyAvoidance(i)),
         SAVED_WALL_PLANNER => Some(GraphPlanner::WallPlanner(i)),
@@ -515,12 +508,12 @@ impl TilePlan {
 }
 
 impl GraphPlanner {
-    pub fn enemy_avoidance(player: u32) -> Self {
-        Self::EnemyAvoidance(Influence { player, ..Default::default() })
+    pub fn enemy_avoidance(player: PlayerId) -> Self {
+        Self::EnemyAvoidance(Influence::new(player, PlayerId::GAIA))
     }
 
-    pub fn wall(player: u32, enemy: u32) -> Self {
-        Self::WallPlanner(Influence { player, enemy, ..Default::default() })
+    pub fn wall(player: PlayerId, enemy: PlayerId) -> Self {
+        Self::WallPlanner(Influence::new(player, enemy))
     }
 
     pub fn storm(rain: bool) -> Self {

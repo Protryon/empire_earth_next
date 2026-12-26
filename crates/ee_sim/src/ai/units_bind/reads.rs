@@ -4,7 +4,7 @@ use super::*;
 
 /// `ai.me()`
 pub(super) fn lua_me(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    l.push_integer(input.actor(l).map_or(0, |me| i64::from(me.id())));
+    l.push_integer(input.actor(l).map_or(0, |me| i64::from(me.player_id().raw())));
     1
 }
 
@@ -30,7 +30,7 @@ pub(super) fn lua_players(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         let players = input.players_in(world);
         let present = players.map(|p| p.is_some());
         let allies =
-            players.map(|p| Some(Allies::read(&world.teams, p.filter(|p| !p.observer())?.player_id()?, &present, 0)));
+            players.map(|p| Some(Allies::read(&world.teams, p.filter(|p| !p.observer())?.player_id(), &present, 0)));
         let alive = players.map(|p| p.is_some_and(|p| p.first_unit_in(world).is_some()));
         let teams = allies.iter().flatten().any(|page| page.more).then(|| world.teams.clone());
         let seat = g.read_in(world).expect("registered player");
@@ -40,7 +40,7 @@ pub(super) fn lua_players(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                     other.player_id(),
                     other.key() == me.key(),
                     me.allied(&other),
-                    other.enemy(me.id() as usize) != 0,
+                    other.enemy(me.player_id().index()) != 0,
                     seat.human_controller(&other),
                     l.copy_bytes(other.player().names.name.bytes()),
                     other.color(),
@@ -57,7 +57,7 @@ pub(super) fn lua_players(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         let (Some(other), Some(mut page)) = (player, list) else { continue };
         let (seat, mine, ally, hostile, human, name, color) = other;
         l.new_table();
-        set_int(l, c"id", seat.map_or(0, |seat| seat.raw().into()));
+        set_int(l, c"id", seat.raw().into());
         set_bool(l, c"me", mine);
         set_bool(l, c"ally", !mine && ally);
         set_bool(l, c"enemy", !ally);
@@ -73,7 +73,7 @@ pub(super) fn lua_players(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             if !page.more {
                 break;
             }
-            let Some(seat) = seat else { break };
+
             page = crate::ai::lua_host::player_allies(l, seat, &present, na as usize);
         }
         l.set_field(-2, c"allies");
@@ -743,7 +743,7 @@ pub(super) fn lua_memory(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             }
             let mut key: i64 = 0;
             if f.has_near {
-                let d = d2(r.x, r.y, f.x, f.y);
+                let d = wrapping_distance_squared([r.x, r.y], [f.x, f.y]);
                 if d > f.r.wrapping_mul(f.r) {
                     continue;
                 }
@@ -808,10 +808,10 @@ fn tile_info(l: LuaCtx<'_>, input: BindingWorld<'_>, test: bool) -> i32 {
             None => crate::world::MapView::from_world(world)?,
         };
         let tile = map.tile(i64::from(x), i64::from(y))?;
-        let explored = test || tile.visibility(me.id() as usize) > 0 || me.sees_all();
+        let explored = test || tile.visibility(me.player_id().index()) > 0 || me.sees_all();
         let details = explored.then(|| {
             let regions =
-                Areas::in_world(world).map_or([0, 0], |a| [false, true].map(|sea| i32::from(a.region(x, y, sea))));
+                Areas::in_world(world).map_or([0, 0], |a| [false, true].map(|sea| i32::from(a.region([x, y], sea))));
             (regions, tile.terrain_type().raw())
         });
         Some((me.tile_seen(&tile), details))
@@ -901,8 +901,8 @@ pub(super) fn lua_reach(l: LuaCtx<'_>) -> i32 {
             return 1;
         }
     }
-    let args = [1, 2, 3, 4].map(|i| int_at(l, i));
-    let ok = s.read(|world, _| Areas::in_world(world).is_some_and(|a| a.connected(args, false).is_some()));
+    let [x, y, tx, ty] = [1, 2, 3, 4].map(|i| int_at(l, i));
+    let ok = s.read(|world, _| Areas::in_world(world).is_some_and(|a| a.connected([x, y], [tx, ty], false).is_some()));
     l.push_boolean(ok);
     1
 }
@@ -919,6 +919,6 @@ pub(super) fn lua_strength(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let sum: i64 = s.read(|world, st| {
         st.ids[..n].iter().filter_map(|&id| g.known_in(world, st, id)).map(|u| i64::from(strength(&u.unit))).sum()
     });
-    l.push_integer(sum as i64);
+    l.push_integer(sum);
     1
 }

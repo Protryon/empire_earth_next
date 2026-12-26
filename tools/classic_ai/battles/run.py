@@ -143,6 +143,34 @@ def run_worker(args, shard):
                     dump(path / "run.json", dict(engine=name, wall=result["wall"], restarted=result["restarted"]))
 
 
+def policy_games(args, games, harness, scorer):
+    """Use the same private map and process pool for alternative militia controllers."""
+    labels = [label for label, _ in args.policy]
+    args.out = args.out.resolve()
+    args.out.mkdir(parents=True)
+    args.controller = {"engagement.lua": harness.read_bytes()}
+    for i, (_, path) in enumerate(args.policy):
+        script = f"mode{i}.lua"
+        args.controller[script] = Path(path).read_bytes()
+        (args.out / script).write_bytes(args.controller[script])
+    dump(args.out / "cases.json", [g.record() for g in games])
+    args.arena = arena_digest(ground_scripts(sim.data_tree(args.data)))
+    digest = duel.copper.digest
+
+    def setup():
+        return dict(exe=digest(args.exe), overlay=sim.overlay_hash(sim.data_tree(args.data)),
+                    arena=args.arena, policies=labels, seconds=args.seconds, jobs=args.jobs,
+                    inputs={p.name: digest(p) for p in [scorer, harness, HERE / "score.py",
+                            HERE / "run.py", HERE / "economy.civ", *args.out.glob("mode*.lua")]})
+
+    record = setup()
+    dump(args.out / "setup.json", record)
+    indexed = list(enumerate(games))
+    with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+        list(pool.map(lambda shard: run_worker(args, shard), [indexed[i::args.jobs] for i in range(args.jobs)]))
+    score.require(record == setup(), "inputs changed during the run")
+
+
 def schedule(args):
     if args.replay:
         record = json.loads(args.replay.read_text())
@@ -155,10 +183,10 @@ def schedule(args):
                 if case.response != "hunt":
                     continue
                 pair.append(replace(case, response="trial"))
-            elif args.trial_siege:
+            elif args.trial_siege or args.trial_groups:
                 if case.order != "classic":
                     continue
-                pair.append(replace(case, order="pilot"))
+                pair.append(replace(case, order="pilot" if args.trial_siege else "groups"))
             for b in pair:
                 games.append(b)
                 if args.both_seats:
@@ -168,23 +196,33 @@ def schedule(args):
 
 def play(args):
     games = schedule(args)
+    if args.arrival_spacing is not None:
+        if args.replay:
+            raise ValueError("the replay already specifies each reinforcement tile")
+        games = list(spec.spaced_reinforcements(games, args.arrival_spacing))
     if not games:
-        raise ValueError("empty schedule, expected a hunt response for militia or a classic order for siege")
+        raise ValueError("empty schedule, expected a hunt response for militia or a classic order for siege or groups")
+    if any(b.arrivals and b.arrivals[-1] + 3 >= args.seconds for b in games):
+        raise ValueError("allow time for the last reinforcement")
     if any(b.response == "trial" for b in games) != bool(args.trial_militia):
         raise ValueError("a trial case requires its private militia module")
     if any(b.order == "pilot" for b in games) != bool(args.trial_siege):
         raise ValueError("a pilot order requires its private siege module")
+    if any(b.order == "groups" for b in games) != bool(args.trial_groups):
+        raise ValueError("a groups order requires its private groups module")
     args.out = args.out.resolve()
     args.out.mkdir(parents=True)
     dump(args.out / "cases.json", [b.record() for b in games])
     jobs = min(args.jobs, len(games))
     # Freeze the controller for the entire suite, including later batches.
     args.controller = {name: (HERE / name).read_bytes() for name in ("engagement.lua", "wings.lua")}
-    for name, path in (("trial_militia.lua", args.trial_militia), ("trial_siege.lua", args.trial_siege)):
+    for name, path in (("trial_militia.lua", args.trial_militia), ("trial_siege.lua", args.trial_siege),
+                       ("trial_groups.lua", args.trial_groups)):
         if path:
             args.controller[name] = path.read_bytes()
             (args.out / name).write_bytes(args.controller[name])
-    files = [HERE / "economy.civ", HERE / "scenarios.py", HERE / "score.py", Path(__file__)]
+    files = [HERE / "economy.civ", HERE / "scenarios.py", HERE / "score.py",
+             HERE.parent / "counter_orders.py", Path(__file__)]
     args.arena = arena_digest(ground_scripts(sim.data_tree(args.data)))
     record = dict(seconds=args.seconds, exe=duel.copper.digest(args.exe), jobs=jobs, arena=args.arena,
                   overlay=sim.overlay_hash(sim.data_tree(args.data)),
@@ -211,12 +249,16 @@ def main():
     p.add_argument("--suite", choices=("smoke", "siege", "breach", "battery", "field", "frontage",
                                        "escorts", "flank", "relief", "few", "columns", "patrol", "muster",
                                        "escort-size", "town", "town-ages", "town-varied", "town-budget",
-                                       "feint", "mixed", "fuzz"),
+                                       "feint", "mixed", "fuzz", "reinforcements", "mixed-relief", "town-relief",
+                                       "stable"),
                    default="smoke")
+    p.add_argument("--arrival-spacing", choices=(1, 2, 3), type=int,
+                   help="space reinforcement lanes this many tiles apart on both sides of every comparison")
     p.add_argument("--replay", type=Path, help="play case.json or cases.json verbatim")
     custom = p.add_mutually_exclusive_group()
     custom.add_argument("--trial-militia", type=Path, help="compare a trusted local militia.lua with Classic's hunt response")
     custom.add_argument("--trial-siege", type=Path, help="compare a trusted local siege.lua with Classic's attack orders")
+    custom.add_argument("--trial-groups", type=Path, help="use a trusted local groups.lua for the attacking group only")
     p.add_argument("--exe", type=Path, default=sim.DEFAULT_EXE)
     p.add_argument("--data", default="build/data-root")
     p.add_argument("--jobs", type=int, default=1)

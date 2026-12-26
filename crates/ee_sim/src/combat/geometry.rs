@@ -10,8 +10,7 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 /// `EEGetTileLine(x1, y1, x2, y2, &tiles, ends, thin)`: a symmetric double-step rasteriser that walks in from both
 /// ends at once (four steps a pass), in order from (x1, y1). `ends`: the two end tiles too; `!thin`: the extra tiles
 /// that make the line 4-connected. The arithmetic is the C++'s `long` (32-bit on the original), wrapping.
-pub fn tile_line(x1: i32, y1: i32, x2: i32, y2: i32, ends: bool, thin: bool) -> Vec<(i32, i32)> {
-    let (mut x1, mut y1, mut x2, mut y2) = (x1, y1, x2, y2);
+pub fn tile_line([mut x1, mut y1]: [i32; 2], [mut x2, mut y2]: [i32; 2], ends: bool, thin: bool) -> Vec<(i32, i32)> {
     let sign_x: i32 = if x2.wrapping_sub(x1) >= 0 { 1 } else { -1 };
     let mut length_x = x2.wrapping_sub(x1).wrapping_mul(sign_x);
     let sign_y: i32 = if y2.wrapping_sub(y1) >= 0 { 1 } else { -1 };
@@ -398,20 +397,20 @@ mod tests {
 
     #[test]
     fn tile_line_straight_and_diagonal() {
-        assert_eq!(tile_line(0, 0, 5, 0, false, true), vec![(1, 0), (2, 0), (3, 0), (4, 0)]);
-        assert_eq!(tile_line(0, 0, 5, 0, true, true), vec![(0, 0), (1, 0), (2, 0), (3, 0), (4, 0), (5, 0)]);
+        assert_eq!(tile_line([0, 0], [5, 0], false, true), vec![(1, 0), (2, 0), (3, 0), (4, 0)]);
+        assert_eq!(tile_line([0, 0], [5, 0], true, true), vec![(0, 0), (1, 0), (2, 0), (3, 0), (4, 0), (5, 0)]);
         // from the far end: the same tiles in the other order
-        assert_eq!(tile_line(5, 0, 0, 0, false, true), vec![(4, 0), (3, 0), (2, 0), (1, 0)]);
+        assert_eq!(tile_line([5, 0], [0, 0], false, true), vec![(4, 0), (3, 0), (2, 0), (1, 0)]);
         // steep: the axes swapped
-        assert_eq!(tile_line(0, 0, 0, 5, false, true), vec![(0, 1), (0, 2), (0, 3), (0, 4)]);
-        assert_eq!(tile_line(2, 2, 2, 2, false, true), Vec::<(i32, i32)>::new());
-        assert_eq!(tile_line(2, 2, 2, 2, true, true), vec![(2, 2), (2, 2)]);
+        assert_eq!(tile_line([0, 0], [0, 5], false, true), vec![(0, 1), (0, 2), (0, 3), (0, 4)]);
+        assert_eq!(tile_line([2, 2], [2, 2], false, true), Vec::<(i32, i32)>::new());
+        assert_eq!(tile_line([2, 2], [2, 2], true, true), vec![(2, 2), (2, 2)]);
     }
 
     #[test]
     fn tile_line_repeats_the_meeting_tile_as_the_original() {
         // (0, 0) to (-9, -8), 4-connected: two passes from each end, the front's closing tile is the back's last
-        let line = tile_line(0, 0, -9, -8, true, false);
+        let line = tile_line([0, 0], [-9, -8], true, false);
         assert_eq!(line[8], (-4, -4));
         assert_eq!(line[9], (-4, -4));
     }
@@ -429,7 +428,7 @@ mod tests {
                         for ends in [false, true] {
                             for thin in [false, true] {
                                 text += &format!("{x1} {y1} {x2} {y2} {} {}:", ends as i32, thin as i32);
-                                for (x, y) in tile_line(x1, y1, x2, y2, ends, thin) {
+                                for (x, y) in tile_line([x1, y1], [x2, y2], ends, thin) {
                                     text += &format!(" {x},{y}");
                                 }
                                 text.push('\n');

@@ -6,15 +6,13 @@
 //! Everything here is plain data and arithmetic: the game's reads come in as arguments (`units_game.rs` reads them
 //! through the world views). Values keep the C++'s `long` (`c_long`: 32 bits on Windows), and the containers keep the
 //! C++'s orders: `std::set`/`std::map` are `BTreeSet`/`BTreeMap` (the same key order), the vectors stay vectors.
-//! The route's open list pops its distinct (cost, cell) pairs in ascending order whatever the heap, so a
-//! `MinQueue` (crate::order) pops them as `std::pop_heap` with `std::greater` did.
 
-// c_long is i32 on Windows and i64 on LP64: the casts to i32 are the save's, needed on the one
-#![allow(clippy::unnecessary_cast)]
+mod danger;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{CStr, CString};
 
+use crate::ai::units_events::{Happened, Report};
 use crate::ai::units_lua::EeAiUnitsSortEntry;
 use crate::ai::units_save::{
     self, EeAiUnitsLimits, EeAiUnitsMark, EeAiUnitsRemembered, UnitEventKind, UnitsEvent, UnitsSave,
@@ -23,6 +21,7 @@ use crate::cp::Selection;
 use crate::ids::{ClassId, MapHandle, PathRequestId, UnitHandle};
 use crate::unit_ids::EEUnitGoalKind;
 use crate::units::player::PlayerMutation;
+use crate::units::uu_tiles::Tile;
 
 /// The danger layers' and the route's cell (tiles).
 pub const DANGER_CELL: i32 = 4;
@@ -91,18 +90,46 @@ pub struct Remembered {
     pub building: i32,
 }
 
+/// The remembered unit's class upgrade, in the units the threat map uses.
+#[derive(Clone, Copy)]
+pub(super) struct EnemyAttack {
+    pub attack: i32,
+    pub range: i32,
+}
+
 // A carcass can remain in the combat grid for gathering. Its attack stat survives
 // and its search timer can be zero, just like an active attacker.
 pub(super) fn active_threat(hp: i64, attack: f32, search_timer: i32) -> bool {
     hp > 0 && attack != 0.0 && search_timer <= 60_000
 }
 
+/// What the receiving player knows about a single hit. Off-map hits
+/// still count towards the pending attack report.
+#[derive(Clone, Copy)]
+pub(super) struct Hit {
+    pub unit: i32,
+    pub attacker_player: i32,
+    pub amount: i32,
+    /// Own loss for the danger layer, zero for a hit from an animal or ally.
+    pub lost: i32,
+    /// The attacker's unit ID, if visible.
+    pub attacker: Option<i32>,
+    pub citizen: bool,
+    pub tile: Option<Tile>,
+}
+
+/// Hit points exchanged in one danger cell during one game minute.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Trade {
+    pub lost: i32,
+    pub dealt: i32,
+}
+
 /// `ai.mark`: the script's own danger.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DangerMark {
-    pub x: i32,
-    pub y: i32,
-    pub r: i32,
+    pub tile: Tile,
+    pub radius: i32,
     pub value: i32,
     pub until: i32,
 }
@@ -454,7 +481,8 @@ impl PlayerMutation for BindingEntry<'_> {
                 0
             }
             BindingInput::Events(out) => {
-                out.clone_from(&state.events);
+                out.clear();
+                out.extend(state.events.iter().copied().map(UnitsEvent::from));
                 out.len()
             }
             BindingInput::Ids(ids) => {
@@ -634,10 +662,10 @@ impl crate::ids::ArenaKey for UnitsStateId {
 #[derive(Debug)]
 pub struct UnitsState {
     pub held: BTreeSet<i32>,
-    pub events: Vec<UnitsEvent>,
+    pub(super) events: Vec<Report>,
     pub dropped: i32,
     /// unit -> its index in `events` (one attacked event per delivery)
-    pub attacked_at: BTreeMap<i32, i32>,
+    pub(super) attacked_at: BTreeMap<i32, usize>,
     /// old id -> (new id, game ms)
     pub forward: BTreeMap<i32, (i32, i32)>,
     pub memory: BTreeMap<i32, Remembered>,
@@ -665,14 +693,14 @@ pub struct UnitsState {
     pub hurt: Vec<(i32, i32)>,
     pub marks: Vec<DangerMark>,
     /// the lost layer (§4.4): (minute, cell) -> (lost, dealt), 20 minutes
-    pub trades: BTreeMap<(i32, i32), (i32, i32)>,
+    pub(super) trades: BTreeMap<(i32, i32), Trade>,
     pub lost: Vec<i32>,
     /// own strength less the remembered enemies', spread over INFLUENCE_SPREAD cells
     pub influence: Vec<i32>,
     // the route's scratch
-    pub g: Vec<i32>,
-    pub from: Vec<i32>,
-    pub open: Vec<u8>,
+    g: Vec<i32>,
+    from: Vec<i32>,
+    open: Vec<u8>,
     // the bindings' scratch (members: a Lua error never skips a destructor)
     pub ids: Vec<i32>,
     pub ids2: Vec<i32>,
@@ -730,20 +758,19 @@ impl Default for UnitsState {
     }
 }
 
-/// The squared distance (`EECPUnitsD2`).
-pub fn d2(x1: i32, y1: i32, x2: i32, y2: i32) -> i32 {
-    let dx = x1.wrapping_sub(x2);
-    let dy = y1.wrapping_sub(y2);
-    dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
+/// Whole tiles from a signed, 32-bit squared distance. A negative
+/// wrapped square gave zero in the original search. Counting up to the
+/// next square can overflow for large coordinates supplied by Lua.
+pub(super) fn whole_tiles(distance_squared: i32) -> i32 {
+    distance_squared.max(0).isqrt()
 }
 
-/// The integer square root as the C++ counted it up (`while ((d + 1) * (d + 1) <= q) d++`).
-pub fn isqrt_up(q: i32) -> i32 {
-    let mut d: i32 = 0;
-    while (d + 1) * (d + 1) <= q {
-        d += 1;
-    }
-    d
+/// Extra movement cost per point of danger in the cell being entered.
+/// A length query ignores both layers.
+#[derive(Clone, Copy, Default)]
+pub(super) struct RouteCosts {
+    pub threat: i32,
+    pub lost: i32,
 }
 
 /// A layer as an optional string argument names it.
@@ -807,82 +834,43 @@ impl UnitsState {
     }
 
     /// `EECPUnitsEventAdd`.
-    pub fn event_add(&mut self, kind: UnitEventKind, unit: i32, other: i32, unit_type: i32, amount: i32, now: i32) {
+    pub(super) fn event_add(&mut self, unit: i32, what: Happened, time: i32) {
         if self.events.len() >= MAX_EVENTS {
             self.dropped += 1;
             return;
         }
-        self.events.push(UnitsEvent { kind, unit, other, unit_type, amount, time: now });
+        self.events.push(Report { unit, what, time });
     }
 
-    /// `EECPUnitsTrade` with the unit's tile (`on_map`: `EECPUnitsOnMap`).
-    pub fn trade(&mut self, on_map: bool, x: i32, y: i32, lost: i32, dealt: i32, now: i32) {
-        if self.danger_w <= 0 || !on_map || (lost <= 0 && dealt <= 0) {
+    /// `EECPUnitsOnDamage` coalesces reports per unit but counts each loss
+    /// in the cell and minute of the hit.
+    pub(super) fn on_damage(&mut self, hit: Hit, now: i32) {
+        let Hit { unit: id, attacker_player, amount, lost, attacker, citizen, tile } = hit;
+        self.trade(tile, Trade { lost, dealt: 0 }, now);
+        let pending = self.attacked_at.get(&id).and_then(|&at| self.events.get_mut(at)).filter(|e| e.unit == id);
+        if let Some(Report { what: Happened::Attacked { attacker: seen, player, damage }, time, .. }) = pending {
+            *damage = damage.wrapping_add(amount);
+            *seen = attacker.or(*seen);
+            *player = attacker_player;
+            *time = now;
             return;
         }
-        let cx = x / DANGER_CELL;
-        let cy = y / DANGER_CELL;
-        if cx < 0 || cy < 0 || cx >= self.danger_w || cy >= self.danger_h {
-            return;
-        }
-        let key = (now / 60000, cy * self.danger_w + cx);
-        if !self.trades.contains_key(&key) && self.trades.len() >= MAX_TRADES {
-            self.trades.pop_first(); // the oldest minute goes first
-        }
-        let e = self.trades.entry(key).or_insert((0, 0));
-        e.0 = e.0.wrapping_add(lost);
-        e.1 = e.1.wrapping_add(dealt);
-    }
-
-    /// `EECPUnitsOnDamage`'s bookkeeping once its reads are made: `lost` the trade's own loss (0 for an animal's or
-    /// an ally's hit), `attacker` the seen attacker's id (0 none), `citizen` whether the unit is a citizen or a
-    /// fishing boat, `(x, y)` its tile when `on_map`.
-    #[allow(clippy::too_many_arguments)]
-    pub fn on_damage(
-        &mut self,
-        id: i32,
-        attacker_player: i32,
-        amount: i32,
-        lost: i32,
-        attacker: i32,
-        citizen: bool,
-        on_map: bool,
-        x: i32,
-        y: i32,
-        now: i32,
-    ) {
-        if let Some(&at) = self.attacked_at.get(&id) {
-            if at < self.events.len() as i32
-                && self.events[at as usize].unit == id
-                && self.events[at as usize].kind == UnitEventKind::Attacked
-            {
-                let e = &mut self.events[at as usize];
-                e.amount = e.amount.wrapping_add(amount);
-                if attacker != 0 {
-                    e.other = attacker;
-                }
-                e.unit_type = attacker_player;
-                e.time = now;
-                self.trade(on_map, x, y, lost, 0, now);
-                return;
-            }
-        }
-        self.attacked_at.insert(id, self.events.len() as i32);
-        self.event_add(UnitEventKind::Attacked, id, attacker, attacker_player, amount, now);
-        self.trade(on_map, x, y, lost, 0, now);
-        if citizen && attacker_player > 0 && on_map && self.hurt.len() < 256 {
+        self.attacked_at.insert(id, self.events.len());
+        self.event_add(id, Happened::Attacked { attacker, player: attacker_player, damage: amount }, now);
+        let Some([x, y]) = tile else { return };
+        if citizen && attacker_player > 0 && self.hurt.len() < 256 {
             self.hurt.push((x + y * 65536, now));
         }
     }
 
     /// Apply swaps that involve this seat in notification order, then expire stale forwards.
-    pub(crate) fn on_swaps(&mut self, swaps: Vec<(i32, i32, bool, i32)>, now: i32) {
+    pub(crate) fn on_swaps(&mut self, swaps: Vec<(i32, i32, bool, ClassId)>, now: i32) {
         for (old, new, new_mine, new_type) in swaps {
             self.forward.insert(old, (new, now));
             if self.held.remove(&old) && new_mine {
                 self.held.insert(new);
             }
-            self.event_add(UnitEventKind::Swapped, old, new, new_type, 0, now);
+            self.event_add(old, Happened::Swapped { new, unit_type: new_type }, now);
         }
         self.forward.retain(|_, v| now.wrapping_sub(v.1) <= FORWARD_MS);
     }
@@ -902,394 +890,39 @@ impl UnitsState {
         true
     }
 
-    /// The layer's vector.
-    pub fn layer(&self, layer: Layer) -> &Vec<i32> {
-        match layer {
-            Layer::Threat => &self.threat,
-            Layer::Lost => &self.lost,
-            Layer::Influence => &self.influence,
-        }
-    }
-
-    /// `EECPUnitsLayerAt`.
-    pub fn layer_at(&self, layer: Layer, x: i32, y: i32) -> i32 {
-        let v = self.layer(layer);
-        if x < 0 || y < 0 || v.is_empty() {
-            return 0;
-        }
-        let cx = x / DANGER_CELL;
-        let cy = y / DANGER_CELL;
-        if cx >= self.danger_w || cy >= self.danger_h {
-            return 0;
-        }
-        v[(cy * self.danger_w + cx) as usize]
-    }
-
-    /// `EECPUnitsDangerAdd`: `value` added to every cell whose centre is within `range` tiles of (x, y).
-    pub fn danger_add(&mut self, x: i32, y: i32, range: i32, value: i32) {
-        let c = DANGER_CELL;
-        let (x0, x1, y0, y1) = ((x - range) / c, (x + range) / c, (y - range) / c, (y + range) / c);
-        let mut cy = if y0 < 0 { 0 } else { y0 };
-        while cy <= y1 && cy < self.danger_h {
-            let mut cx = if x0 < 0 { 0 } else { x0 };
-            while cx <= x1 && cx < self.danger_w {
-                let dx = cx * c + c / 2 - x;
-                let dy = cy * c + c / 2 - y;
-                let r = range + c / 2;
-                if dx * dx + dy * dy <= r * r {
-                    let v = &mut self.threat[(cy * self.danger_w + cx) as usize];
-                    *v = if *v + value > 30000 { 30000 } else { *v + value };
-                }
-                cx += 1;
-            }
-            cy += 1;
-        }
-    }
-
-    /// `EECPUnitsInfluenceAdd`.
-    pub fn influence_add(&mut self, x: i32, y: i32, value: i32) {
-        let cx0 = x / DANGER_CELL;
-        let cy0 = y / DANGER_CELL;
-        let r = INFLUENCE_SPREAD;
-        for cy in cy0 - r..=cy0 + r {
-            for cx in cx0 - r..=cx0 + r {
-                if cx < 0 || cy < 0 || cx >= self.danger_w || cy >= self.danger_h {
-                    continue;
-                }
-                let dx = if cx > cx0 { cx - cx0 } else { cx0 - cx };
-                let dy = if cy > cy0 { cy - cy0 } else { cy0 - cy };
-                let d = if dx > dy { dx } else { dy };
-                let v = value as i64 * (r + 1 - d) as i64 / (r + 1) as i64;
-                let at = (cy * self.danger_w + cx) as usize;
-                let sum = self.influence[at] as i64 + v;
-                self.influence[at] = if sum > 1_000_000_000 {
-                    1_000_000_000
-                } else if sum < -1_000_000_000 {
-                    -1_000_000_000
-                } else {
-                    sum as i32
-                };
-            }
-        }
-    }
-
-    /// `EECPUnitsDangerBuild`'s start: the layers sized for the map and the threat cleared.
-    pub fn danger_begin(&mut self, map_w: i32, map_h: i32) {
-        self.danger_w = (map_w + DANGER_CELL - 1) / DANGER_CELL;
-        self.danger_h = (map_h + DANGER_CELL - 1) / DANGER_CELL;
-        self.threat.clear();
-        self.threat.resize((self.danger_w * self.danger_h) as usize, 0);
-    }
-
-    /// A remembered enemy's threat (`attack`: its owner's class upgrade's attack, `range` its floored range).
-    pub fn danger_remembered(&mut self, r: &Remembered, attack: i32, range: i32, now: i32) {
-        if attack <= 0 {
-            return;
-        }
-        let range = range + if r.building != 0 { 2 } else { 1 };
-        let age = now - r.seen;
-        let mut value = attack;
-        if r.building == 0 && age > 0 {
-            // a soldier seen a while ago counts less (none after memory_ms)
-            let ms = self.memory_ms;
-            value = attack * (ms - if age < ms { age } else { ms }) / if ms > 0 { ms } else { 1 };
-        }
-        if value > 0 {
-            self.danger_add(r.x, r.y, if range < 2 { 2 } else { range }, value);
-        }
-    }
-
-    /// The hurt spots and the marks into the threat layer (the old ones go), then the lost layer.
-    pub fn danger_spots_and_lost(&mut self, now: i32) {
-        let mut k = 0;
-        while k < self.hurt.len() {
-            if now - self.hurt[k].1 > 120_000 {
-                self.hurt.remove(k);
-                continue;
-            }
-            let (place, _) = self.hurt[k];
-            self.danger_add(place % 65536, place / 65536, 6, 5);
-            k += 1;
-        }
-        let mut k = 0;
-        while k < self.marks.len() {
-            if now >= self.marks[k].until {
-                self.marks.remove(k);
-                continue;
-            }
-            let m = self.marks[k];
-            self.danger_add(m.x, m.y, m.r, m.value);
-            k += 1;
-        }
-        // the lost layer: where own units lost more hit points than they dealt in the last LOST_MS, the difference
-        // over 10 on the cell and half of it on the cells round it (Age of AI's DANGER_LOST, cover.c)
-        let n = (self.danger_w * self.danger_h) as usize;
-        self.lost.clear();
-        self.lost.resize(n, 0);
-        let minute = now / 60000 - LOST_MS / 60000;
-        while let Some((&(m, _), _)) = self.trades.first_key_value() {
-            if m >= minute {
-                break;
-            }
-            self.trades.pop_first();
-        }
-        for (&(_, c), &(lost, dealt)) in &self.trades {
-            let net = lost - dealt;
-            if net <= 0 || c < 0 || c >= self.danger_w * self.danger_h {
-                continue;
-            }
-            let v = net / 10;
-            let v = if v > 30000 { 30000 } else { v };
-            let cx = c % self.danger_w;
-            let cy = c / self.danger_w;
-            for dy in -1..=1 {
-                for dx in -1..=1 {
-                    let nx = cx + dx;
-                    let ny = cy + dy;
-                    if nx < 0 || ny < 0 || nx >= self.danger_w || ny >= self.danger_h {
-                        continue;
-                    }
-                    let cell = &mut self.lost[(ny * self.danger_w + nx) as usize];
-                    let add = if dx == 0 && dy == 0 { v } else { v / 2 };
-                    *cell = if *cell + add > 30000 { 30000 } else { *cell + add };
-                }
-            }
-        }
-        self.influence.clear();
-        self.influence.resize(n, 0);
-    }
-
-    /// A remembered enemy's weight on the influence layer (`attack` as in `danger_remembered`).
-    pub fn influence_remembered(&mut self, r: &Remembered, attack: i32, now: i32) {
-        if attack <= 0 {
-            return;
-        }
-        let age = now - r.seen;
-        let mut v = r.hp.wrapping_mul(attack);
-        if r.building == 0 && age > 0 {
-            let ms = self.memory_ms;
-            v = (v as i64 * (ms - if age < ms { age } else { ms }) as i64 / if ms > 0 { ms } else { 1 } as i64) as i32;
-        }
-        if v > 0 {
-            self.influence_add(r.x, r.y, -v);
-        }
-    }
-
-    /// `ai.mark`'s add (the mark is kept; at once in the threat layer when there is one).
-    pub fn mark(&mut self, m: DangerMark) {
-        self.marks.push(m);
-        if self.danger_w > 0 {
-            self.danger_add(m.x, m.y, m.r, m.value);
-        }
-    }
-
-    /// A missing layer has no budget cost. Valid scans mark usage even
-    /// when the subsequent Lua charge fails.
-    pub(super) fn scan_danger(&mut self, layer: Layer, [x1, y1, x2, y2]: [i32; 4]) -> Option<(i32, i32, i32)> {
-        if self.danger_w <= 0 || self.layer(layer).is_empty() {
-            return None;
-        }
-        self.used = true;
-        Some(self.danger_box(layer, x1, y1, x2, y2))
-    }
-
-    /// `ai.danger_box`: the highest and the summed value of the cells over the box (in tiles) and the cells read.
-    pub fn danger_box(&self, layer: Layer, x1: i32, y1: i32, x2: i32, y2: i32) -> (i32, i32, i32) {
-        let v = self.layer(layer);
-        let (mut x1, mut y1, mut x2, mut y2) = (x1 / DANGER_CELL, y1 / DANGER_CELL, x2 / DANGER_CELL, y2 / DANGER_CELL);
-        if x1 > x2 {
-            std::mem::swap(&mut x1, &mut x2);
-        }
-        if y1 > y2 {
-            std::mem::swap(&mut y1, &mut y2);
-        }
-        x1 = x1.max(0);
-        y1 = y1.max(0);
-        if x2 >= self.danger_w {
-            x2 = self.danger_w - 1;
-        }
-        if y2 >= self.danger_h {
-            y2 = self.danger_h - 1;
-        }
-        let (mut max, mut sum, mut cells) = (0 as i32, 0 as i32, 0 as i32);
-        for cy in y1..=y2 {
-            for cx in x1..=x2 {
-                let c = v[(cy * self.danger_w + cx) as usize];
-                if c > max {
-                    max = c;
-                }
-                sum = sum.wrapping_add(c);
-                cells += 1;
-            }
-        }
-        (max, sum, cells)
-    }
-
-    /// `EECPUnitsCellRoute`'s A* over the cells, from (x1, y1) to (x2, y2): 10 a straight step, 14 a diagonal, plus
-    /// `avoid` x the threat and `avoid_lost` x the lost layer of the cell entered; `open(cx, cy)` whether a cell is
-    /// on the start's area (the goal cell always is). The cells of the way end in `ids` (start to goal) -> the cells
-    /// closed, or None: no way.
-    #[allow(clippy::too_many_arguments)]
-    pub fn cell_route(
-        &mut self,
-        x1: i32,
-        y1: i32,
-        x2: i32,
-        y2: i32,
-        avoid: i32,
-        avoid_lost: i32,
-        mut cell_open: impl FnMut(i32, i32) -> bool,
-    ) -> (bool, i32) {
-        let mut expanded: i32 = 0;
-        let w = self.danger_w;
-        let h = self.danger_h;
-        let n = w * h;
-        let start = (y1 / DANGER_CELL) * w + x1 / DANGER_CELL;
-        let goal = (y2 / DANGER_CELL) * w + x2 / DANGER_CELL;
-        if start < 0 || start >= n || goal < 0 || goal >= n {
-            return (false, 0);
-        }
-        if self.lost.len() as i32 != n {
-            self.lost.clear();
-            self.lost.resize(n as usize, 0);
-        }
-        self.g.clear();
-        self.g.resize(n as usize, -1);
-        self.from.clear();
-        self.from.resize(n as usize, -1);
-        self.open.clear();
-        self.open.resize(n as usize, 0); // 2 closed, 3 blocked
-        let mut heap: crate::order::MinQueue<(i32, i32)> = crate::order::MinQueue::new();
-        self.g[start as usize] = 0;
-        let gx = goal % w;
-        let gy = goal / w;
-        heap.push((0, start));
-        const STEP: [[i32; 3]; 8] =
-            [[1, 0, 10], [-1, 0, 10], [0, 1, 10], [0, -1, 10], [1, 1, 14], [1, -1, 14], [-1, 1, 14], [-1, -1, 14]];
-        let mut found = false;
-        while let Some((_, c)) = heap.pop() {
-            if self.open[c as usize] == 2 {
-                continue;
-            }
-            self.open[c as usize] = 2;
-            expanded += 1;
-            if c == goal {
-                found = true;
-                break;
-            }
-            let cx = c % w;
-            let cy = c / w;
-            for s in &STEP {
-                let nx = cx + s[0];
-                let ny = cy + s[1];
-                if nx < 0 || ny < 0 || nx >= w || ny >= h {
-                    continue;
-                }
-                let d = ny * w + nx;
-                if self.open[d as usize] >= 2 {
-                    continue;
-                }
-                if d != goal && !cell_open(nx, ny) {
-                    self.open[d as usize] = 3;
-                    continue;
-                }
-                let g = self.g[c as usize]
-                    .wrapping_add(s[2])
-                    .wrapping_add(avoid.wrapping_mul(self.threat_or_zero(d)))
-                    .wrapping_add(avoid_lost.wrapping_mul(self.lost[d as usize]));
-                if self.g[d as usize] >= 0 && self.g[d as usize] <= g {
-                    continue;
-                }
-                self.g[d as usize] = g;
-                self.from[d as usize] = c;
-                let dx = if nx > gx { nx - gx } else { gx - nx };
-                let dy = if ny > gy { ny - gy } else { gy - ny };
-                let hh = 10 * if dx > dy { dx } else { dy } + 4 * if dx < dy { dx } else { dy };
-                heap.push((g + hh, d));
-            }
-        }
-        if !found {
-            return (false, expanded);
-        }
-        self.ids.clear();
-        let mut c = goal;
-        while c >= 0 {
-            self.ids.push(c);
-            c = self.from[c as usize];
-        }
-        self.ids.reverse();
-        (true, expanded)
-    }
-
-    // the C++ indexed mThreat[d] directly: the layer always has the cells when the route runs (DangerBuild before)
-    fn threat_or_zero(&self, d: i32) -> i32 {
-        self.threat.get(d as usize).copied().unwrap_or(0)
-    }
-
-    /// `ai.route`'s waypoints from `ids` (the cells of the way): where the direction changes, at most 15 (every
-    /// second corner goes), into `ids2`.
-    pub fn route_corners(&mut self) -> (i32, [i32; 15], usize) {
-        self.ids2.clear();
-        let mut k = 1;
-        while k + 1 < self.ids.len() {
-            let (a, b, c) = (self.ids[k - 1], self.ids[k], self.ids[k + 1]);
-            if b - a != c - b {
-                self.ids2.push(b);
-            }
-            k += 1;
-        }
-        let mut cells = [0; 15];
-        while self.ids2.len() > cells.len() {
-            let mut k = 1;
-            while k < self.ids2.len() {
-                self.ids2.remove(k);
-                k += 1;
-            }
-        }
-        let count = self.ids2.len();
-        cells[..count].copy_from_slice(&self.ids2);
-        (self.danger_w, cells, count)
-    }
-
     /// The block's state (`EECPUnitsSaveState`).
     pub fn to_save(&self) -> UnitsSave {
         UnitsSave {
             version: 0,
-            held: self.held.iter().map(|&v| v as i32).collect(),
-            events: self.events.clone(),
-            forward: self.forward.iter().map(|(&k, &(a, b))| [k as i32, a as i32, b as i32]).collect(),
+            held: self.held.iter().copied().collect(),
+            events: self.events.iter().copied().map(UnitsEvent::from).collect(),
+            forward: self.forward.iter().map(|(&k, &(a, b))| [k, a, b]).collect(),
             memory: self
                 .memory
                 .iter()
                 .map(|(&id, r)| EeAiUnitsRemembered {
-                    id: id as i32,
-                    player: r.player as i32,
+                    id,
+                    player: r.player,
                     unit_type: r.unit_type.raw().into(),
-                    x: r.x as i32,
-                    y: r.y as i32,
-                    hit_points: r.hp as i32,
-                    seen: r.seen as i32,
-                    building: r.building as i32,
+                    x: r.x,
+                    y: r.y,
+                    hit_points: r.hp,
+                    seen: r.seen,
+                    building: r.building,
                 })
                 .collect(),
-            memory_ms: self.memory_ms as i32,
-            memory_next: self.memory_next as i32,
+            memory_ms: self.memory_ms,
+            memory_next: self.memory_next,
             reflex_naval_flee: self.reflex_naval_flee,
             reflex_danger: self.reflex_danger,
-            micro_next: self.micro_next as i32,
-            hurt: self.hurt.iter().map(|&(a, b)| [a as i32, b as i32]).collect(),
+            micro_next: self.micro_next,
+            hurt: self.hurt.iter().map(|&(a, b)| [a, b]).collect(),
             marks: self
                 .marks
                 .iter()
-                .map(|m| EeAiUnitsMark {
-                    x: m.x as i32,
-                    y: m.y as i32,
-                    r: m.r as i32,
-                    value: m.value as i32,
-                    until: m.until as i32,
-                })
+                .map(|m| EeAiUnitsMark { x: m.tile[0], y: m.tile[1], r: m.radius, value: m.value, until: m.until })
                 .collect(),
-            trades: self.trades.iter().map(|(&(m, c), &(l, d))| [m as i32, c as i32, l as i32, d as i32]).collect(),
+            trades: self.trades.iter().map(|(&(m, c), t)| [m, c, t.lost, t.dealt]).collect(),
             reflex_militia: self.reflex_militia,
             reflex_held: self.reflex_held,
         }
@@ -1311,54 +944,48 @@ impl UnitsState {
         let Some(v) = units_save::decode(bytes, &limits) else {
             return false;
         };
-        self.held = v.held.iter().map(|&h| h as i32).collect();
+        self.held = v.held.iter().copied().collect();
         self.events.clear();
         self.attacked_at.clear();
         for e in v.events {
             if e.kind == UnitEventKind::Attacked {
-                self.attacked_at.insert(e.unit, self.events.len() as i32); // a later hit adds to it
+                self.attacked_at.insert(e.unit, self.events.len()); // a later hit adds to it
             }
-            self.events.push(e);
+            self.events.push(e.into());
         }
-        self.forward = v.forward.iter().map(|f| (f[0] as i32, (f[1] as i32, f[2] as i32))).collect();
+        self.forward = v.forward.iter().map(|f| (f[0], (f[1], f[2]))).collect();
         self.memory = v
             .memory
             .iter()
             .map(|m| {
                 (
-                    m.id as i32,
+                    m.id,
                     Remembered {
-                        player: m.player as i32,
+                        player: m.player,
                         unit_type: ClassId::from_saved(m.unit_type),
-                        x: m.x as i32,
-                        y: m.y as i32,
-                        hp: m.hit_points as i32,
-                        seen: m.seen as i32,
-                        building: m.building as i32,
+                        x: m.x,
+                        y: m.y,
+                        hp: m.hit_points,
+                        seen: m.seen,
+                        building: m.building,
                     },
                 )
             })
             .collect();
-        self.memory_ms = v.memory_ms as i32;
-        self.memory_next = v.memory_next as i32;
+        self.memory_ms = v.memory_ms;
+        self.memory_next = v.memory_next;
         self.reflex_naval_flee = v.reflex_naval_flee;
         self.reflex_danger = v.reflex_danger;
         self.reflex_militia = v.reflex_militia; // (a version 1-3 block: the defaults, militia on and held off)
         self.reflex_held = v.reflex_held;
-        self.micro_next = v.micro_next as i32;
-        self.hurt = v.hurt.iter().map(|h| (h[0] as i32, h[1] as i32)).collect();
+        self.micro_next = v.micro_next;
+        self.hurt = v.hurt.iter().map(|h| (h[0], h[1])).collect();
         self.marks = v
             .marks
             .iter()
-            .map(|m| DangerMark {
-                x: m.x as i32,
-                y: m.y as i32,
-                r: m.r as i32,
-                value: m.value as i32,
-                until: m.until as i32,
-            })
+            .map(|m| DangerMark { tile: [m.x, m.y], radius: m.r, value: m.value, until: m.until })
             .collect();
-        self.trades = v.trades.iter().map(|t| ((t[0] as i32, t[1] as i32), (t[2] as i32, t[3] as i32))).collect();
+        self.trades = v.trades.iter().map(|&[m, c, lost, dealt]| ((m, c), Trade { lost, dealt })).collect();
         self.lost.clear();
         self.influence.clear();
         self.threat.clear();
@@ -1390,655 +1017,4 @@ pub(crate) fn goal_word(goal: Option<Option<EEUnitGoalKind>>) -> &'static CStr {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_unit_whose_goal_is_gone_is_not_idle() {
-        assert_eq!(goal_word(None), c"idle");
-        assert_eq!(goal_word(Some(Some(EEUnitGoalKind::kGoalPatrol))), c"patrol");
-        assert_eq!(goal_word(Some(None)), c"other");
-    }
-
-    #[test]
-    fn nearby_carcasses_do_not_block_resource_sites() {
-        // Two dead elephants at (42,51) blocked both gold mines on 507.
-        assert!(!active_threat(0, 12.0, 0));
-        assert!(!active_threat(-1, 12.0, 0));
-        assert!(active_threat(1, 12.0, 0));
-        assert!(active_threat(1, 5.0, 60_000));
-        assert!(!active_threat(40, 12.0, 60_001));
-        assert!(!active_threat(40, 0.0, 0));
-    }
-
-    #[test]
-    fn units_state_follows_player_placement_and_rejects_freed_keys() {
-        let mut world = crate::World::new();
-        let cp = crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
-        assert!(cp.units_key(&world).is_none());
-        let key = cp.ensure_units(&mut world);
-        let old = crate::cp::objects::EeCpObjects { units_state: Some(key), ..Default::default() };
-        assert!(old.units_state(&world).is_some());
-        world.ai_units_states_mut().get_mut(key).unwrap().held.insert(42);
-        assert!(!cp.held_for_reflex(&world, 42));
-        world.ai_units_states_mut().get_mut(key).unwrap().reflex_held = true;
-        world.install_player_from_handle(crate::ids::PlayerId::new(1).unwrap(), cp.0);
-        assert!(cp.held_for_reflex(&world, 42));
-        assert!(!cp.held_for_reflex(&world, 41));
-        assert_eq!(cp.ensure_units(&mut world), key);
-        assert!(cp.remove_units(&mut world).unwrap().held.contains(&42));
-        assert!(cp.units_key(&world).is_none());
-        assert!(cp.remove_units(&mut world).is_none());
-        assert_ne!(cp.ensure_units(&mut world), key);
-        assert!(world.ai_units_states().get(key).is_none());
-        assert!(old.units_state(&world).is_none());
-        assert!(!cp.held_for_reflex(&world, 42));
-    }
-
-    #[test]
-    fn scanning_keeps_the_same_script_generation_and_reuses_its_sort_buffer() {
-        let mut world = crate::World::new();
-        let cp = crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
-        let key = cp.ensure_units(&mut world);
-        EditState(key, |st: &mut UnitsState| st.held.insert(42)).apply_in(&mut world);
-        let count = ScanState(key, |w: &crate::World, st: &mut UnitsState| {
-            assert!(w.player_by_handle(cp.0).is_some());
-            st.sorted.extend(st.held.iter().map(|&id| EeAiUnitsSortEntry { key: 0, id }));
-            st.sorted.len()
-        })
-        .apply_in(&mut world);
-        assert_eq!(count, 1);
-        assert_eq!(key.select_in(&world).unwrap().sorted[0].id, 42);
-        cp.remove_units(&mut world);
-        assert!(key.select_in(&world).is_none());
-    }
-
-    #[test]
-    fn command_selection_holds_after_add_and_refreshes_ids_without_extending_the_walk() {
-        let mut world = crate::World::new();
-        let player =
-            crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
-        let key = player.ensure_units(&mut world);
-        let mut first = Box::new(crate::world::Unit::new(true));
-        first.rts.unit_id = 41;
-        let (a, first) = world.units_mut().insert(first, false);
-        let mut second = Box::new(crate::world::Unit::new(true));
-        second.rts.unit_id = 42;
-        let (b, second) = world.units_mut().insert(second, false);
-        world.ai_units_states_mut().get_mut(key).unwrap().ids2 = vec![-1, 41, -1];
-        let mut selection = CommandSelection::new(key, true);
-        let resolve = |_: &crate::World, _: &UnitsState, id: i32| match id {
-            41 => Some(a),
-            42 => Some(b),
-            _ => None,
-        };
-        assert_eq!(selection.next_in(&mut world, resolve), Some(first));
-        assert!(player.units_in(&world).unwrap().held.is_empty());
-        world.ai_units_states_mut().get_mut(key).unwrap().ids2 = vec![-1, 41, 42, 41];
-        assert_eq!(selection.next_in(&mut world, resolve), Some(second));
-        assert!(player.units_in(&world).unwrap().held.contains(&41));
-        assert!(!player.units_in(&world).unwrap().held.contains(&42));
-        assert_eq!(selection.next_in(&mut world, resolve), None);
-        assert!(player.units_in(&world).unwrap().held.contains(&42));
-    }
-
-    #[test]
-    fn opening_installed_order_map_tracks_the_current_grid_without_marking_usage() {
-        let mut world = crate::World::new();
-        let player =
-            crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
-        let mut map = Some(MapHandle::fixture(1));
-        let (key, _) = BindingEntry { player, input: BindingInput::InstalledOrderMap(&mut map) }.apply_in(&mut world);
-        assert_eq!(map, None);
-        world.set_standalone_rate(1, 1.);
-        for _ in 0..2 {
-            let handle = world.install_map(Box::new(crate::world::Map::new(1.)));
-            let (same, n) =
-                BindingEntry { player, input: BindingInput::InstalledOrderMap(&mut map) }.apply_in(&mut world);
-            assert_eq!((same, n), (key, 0));
-            assert_eq!(map, Some(handle));
-            assert!(!player.units_in(&world).unwrap().used);
-        }
-    }
-
-    #[test]
-    fn only_admitted_direct_commands_replace_the_active_selection() {
-        let mut world = crate::World::new();
-        let player =
-            crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
-        let key = player.ensure_units(&mut world);
-        world.ai_units_states_mut().get_mut(key).unwrap().ids2.extend([21, 22]);
-        for admitted in [false, true] {
-            let input = BindingInput::DirectCommand { admitted };
-            assert_eq!(BindingEntry { player, input }.apply_in(&mut world), (key, 0));
-            let state = player.units_in(&world).unwrap();
-            assert!(state.used);
-            assert_eq!(state.ids2.as_slice(), if admitted { &[][..] } else { &[21, 22][..] });
-        }
-    }
-
-    #[test]
-    fn refused_binding_marks_usage_without_consuming_the_next_chat_line() {
-        use crate::ai::chat::{push, Poll};
-        let mut world = crate::World::new();
-        let player =
-            crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
-        push(&mut world, 4, b"hold");
-        let refused = BindingQuery::<Poll> { player, query: None };
-        assert_eq!(refused.apply_in(&mut world), None);
-        let state = player.units_in(&world).unwrap();
-        assert!(state.used);
-        assert_eq!(state.orders_this_step, 0);
-        let admitted = BindingQuery { player, query: Some(Poll) };
-        assert_eq!(admitted.apply_in(&mut world), Some(Some((4, b"hold".to_vec()))));
-        assert_eq!(Poll.apply_in(&mut world), None);
-    }
-
-    #[test]
-    fn binding_inputs_mark_usage_before_a_budget_error_without_admitting_an_order() {
-        let mut world = crate::World::new();
-        let player =
-            crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
-        let (key, n) = BindingEntry { player, input: BindingInput::Call }.apply_in(&mut world);
-        assert_eq!(n, 0);
-        let (same, n) = BindingEntry { player, input: BindingInput::Ids(&[2, 2, 1]) }.apply_in(&mut world);
-        assert_eq!((same, n), (key, 3));
-        let st = player.units_in(&world).unwrap();
-        assert!(st.used);
-        assert_eq!(st.ids, [2, 2, 1]);
-        assert_eq!(st.orders_this_step, 0);
-        assert!(st.ids2.is_empty());
-    }
-
-    #[test]
-    fn reflex_entry_samples_defaults_before_a_failed_charge() {
-        let mut world = crate::World::new();
-        let player =
-            crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
-        let key = player.ensure_units(&mut world);
-        let state = world.ai_units_states_mut().get_mut(key).unwrap();
-        state.reflex_naval_flee = true;
-        state.reflex_danger = false;
-        state.reflex_militia = false;
-        state.reflex_held = true;
-        let mut defaults = [false; 4];
-        let (same, _) = BindingEntry { player, input: BindingInput::Reflex(&mut defaults) }.apply_in(&mut world);
-        assert_eq!(same, key);
-        assert!(player.units_in(&world).unwrap().used);
-        assert_eq!(defaults, [true, false, false, true]);
-    }
-
-    #[test]
-    fn empty_id_query_replaces_input_but_preserves_admitted_selection() {
-        let mut world = crate::World::new();
-        let player =
-            crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
-        let (key, _) = BindingEntry { player, input: BindingInput::Open }.apply_in(&mut world);
-        let state = world.ai_units_states_mut().get_mut(key).unwrap();
-        state.ids.push(41);
-        state.ids2.push(42);
-        state.used = false;
-        let (same, count) = BindingEntry { player, input: BindingInput::Ids(&[]) }.apply_in(&mut world);
-        assert_eq!((same, count), (key, 0));
-        let state = player.units_in(&world).unwrap();
-        assert!(state.used && state.ids.is_empty());
-        assert_eq!(state.ids2, [42]);
-    }
-
-    #[test]
-    fn entering_events_keeps_the_live_queue_until_lua_succeeds() {
-        let mut world = crate::World::new();
-        let player =
-            crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
-        let (key, n) = BindingEntry { player, input: BindingInput::Open }.apply_in(&mut world);
-        assert_eq!(n, 0);
-        let state = world.ai_units_states_mut().get_mut(key).unwrap();
-        state.event_add(UnitEventKind::Idle, 123, 0, 0, 0, 100);
-        let mut events = Vec::new();
-        let (same, n) = BindingEntry { player, input: BindingInput::Events(&mut events) }.apply_in(&mut world);
-        assert_eq!((same, n), (key, 1));
-        let state = player.units_in(&world).unwrap();
-        assert!(state.used);
-        assert_eq!(state.events, events);
-        assert_eq!(events[0].unit, 123);
-    }
-
-    #[test]
-    fn retiring_without_an_interpreter_finishes_immediately() {
-        let mut world = crate::World::new();
-        let player =
-            crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
-        let key = player.ensure_units(&mut world);
-        let reset = RetirePlayer::Detach(Retirement::Reset).advance(&mut world, player).unwrap().break_value().unwrap();
-        assert!(reset.units.is_some() && reset.computer.is_none());
-        assert!(world.ai_units_states().get(key).is_none());
-        world.player_by_handle_mut(player.0).unwrap().kind.kind =
-            crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
-        world.player_by_handle_mut(player.0).unwrap().computer_mut().unwrap().fields.lists = Some(Box::default());
-        let mut delete = RetirePlayer::Delete;
-        let destroy = delete.advance(&mut world, player).unwrap().break_value().unwrap();
-        assert!(destroy.units.is_none() && destroy.computer.is_some());
-        assert!(world.player_by_handle(player.0).unwrap().computer().is_none());
-        assert!(!world.player_by_handle(player.0).unwrap().is_computer());
-    }
-
-    #[test]
-    fn deleting_drains_kills_backwards_then_centers_forward_after_callbacks() {
-        let mut world = crate::World::new();
-        let mut p = Box::new(crate::world::Player::new_computer());
-        p.kind.kind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
-        let f = &mut p.computer_mut().unwrap().fields;
-        f.lists = Some(Box::default());
-        f.lists_mut().kill.extend([1, 2, u32::MAX]);
-        let player = crate::ai::CpHandle(world.register_unplaced_player(p));
-        world.unit_ids.register(1, Some(UnitHandle::fixture(101)));
-        world.unit_ids.register(2, Some(UnitHandle::fixture(202)));
-        let mut cursor = RetirePlayer::Delete;
-        let mut release = |world: &mut crate::World| match cursor.advance(world, player)?.continue_value()? {
-            Pause::ReleaseUnit(unit) => Some(unit),
-            Pause::Close(_) => panic!("no interpreter"),
-        };
-        assert_eq!(release(&mut world), Some(Some(UnitHandle::fixture(202))));
-        world.unit_ids.unregister(1, Some(UnitHandle::fixture(101)));
-        world.unit_ids.register(1, Some(UnitHandle::fixture(111)));
-        let f = &mut world.player_by_handle_mut(player.0).unwrap().computer_mut().unwrap().fields;
-        let mut center = crate::cp::lists::new_center();
-        center.units.extend([2, 1]);
-        f.lists_mut().centers.push(center);
-        assert_eq!(release(&mut world), Some(Some(UnitHandle::fixture(111))));
-        assert_eq!(release(&mut world), Some(Some(UnitHandle::fixture(202))));
-        world.unit_ids.unregister(1, Some(UnitHandle::fixture(111)));
-        world.unit_ids.register(1, Some(UnitHandle::fixture(121)));
-        assert_eq!(release(&mut world), Some(Some(UnitHandle::fixture(121))));
-        assert_eq!(release(&mut world), None);
-        assert!(!world.player_by_handle(player.0).unwrap().is_computer());
-    }
-
-    #[test]
-    fn deleting_keeps_computer_identity_during_finalizers() {
-        let mut world = crate::World::new();
-        let player =
-            crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
-        let vm = crate::ai::next_state::LiveNext::default();
-        vm.apply(|state| state.epoch = 7);
-        world.player_by_handle_mut(player.0).unwrap().computer_mut().unwrap().objects.strategy = Some(vm);
-        let key = player.ensure_units(&mut world);
-        world.player_by_handle_mut(player.0).unwrap().kind.kind =
-            crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
-        world.player_by_handle_mut(player.0).unwrap().computer_mut().unwrap().fields.lists = Some(Box::default());
-        let mut delete = RetirePlayer::Delete;
-        assert!(world.ai_units_states().get(key).is_some());
-        assert!(
-            matches!(delete.advance(&mut world,player).unwrap().continue_value(),Some(Pause::Close(DetachedVm(state))) if state.apply(|s| s.epoch) == 7)
-        );
-        let live = world.player_by_handle(player.0).unwrap();
-        assert!(live.is_computer());
-        assert!(!live.computer().unwrap().objects.has_strategy());
-        assert!(world.ai_units_states().get(key).is_none());
-        assert!(delete.advance(&mut world, player).unwrap().break_value().unwrap().computer.is_some());
-        assert!(!world.player_by_handle(player.0).unwrap().is_computer());
-        assert!(RetirePlayer::Delete
-            .advance(&mut world, crate::ai::CpHandle(crate::ids::PlayerHandle::fixture(0xdead_beef)))
-            .is_none());
-    }
-
-    #[test]
-    fn a_replacement_strategy_starts_fresh_for_the_same_seat() {
-        use crate::ai::next_state::LiveNext;
-        let mut world = crate::World::new();
-        let me = crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
-        LiveNext::for_player(&mut world, me).1.apply(|s| s.epoch = 7);
-        let detached = Retirement::Reset.detach(me, &mut world).unwrap();
-        assert!(Retirement::Reset.detach(me, &mut world).is_none());
-        LiveNext::for_player(&mut world, me).1.apply(|s| {
-            assert_ne!(s.epoch, 7);
-            s.epoch = 2;
-        });
-        assert_eq!(detached.0.apply(|s| s.epoch), 7);
-        detached.close();
-        assert_eq!(LiveNext::for_player(&mut world, me).1.apply(|s| s.epoch), 2);
-    }
-
-    #[test]
-    fn reset_preserves_units_until_lua_closes_but_destruction_drops_them_first() {
-        let mut world = crate::World::new();
-        let me = crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
-        let key = me.ensure_units(&mut world);
-        let cp = world.player_by_handle_mut(me.0).unwrap().computer_mut().unwrap();
-        cp.fields.lists = Some(Box::default());
-        assert!(Retirement::Reset.detach(me, &mut world).is_none());
-        assert_eq!(me.units_key(&world), Some(key));
-        let cp = world.player_by_handle(me.0).unwrap().computer().unwrap();
-        assert!(cp.fields.lists.is_some());
-        assert!(Retirement::Destroy.detach(me, &mut world).is_none());
-        assert!(me.units_key(&world).is_none());
-        assert!(world.ai_units_states().get(key).is_none());
-        assert!(world.player_by_handle(me.0).unwrap().computer().unwrap().fields.lists.is_none());
-    }
-
-    #[test]
-    fn wall_batches_keep_order_at_exact_and_partial_boundaries() {
-        let mut st = UnitsState::default();
-        let mut batch = [(0, 0); 64];
-        assert_eq!(st.copy_tiles(0, &mut batch), (0, false));
-        st.tiles.extend((0..64).map(|i| (i, -i)));
-        assert_eq!(st.copy_tiles(0, &mut batch), (64, false));
-        st.tiles.push((64, -64));
-        assert_eq!(st.copy_tiles(0, &mut batch), (64, true));
-        assert_eq!(batch, st.tiles[..64]);
-        assert_eq!(st.copy_tiles(64, &mut batch), (1, false));
-        assert_eq!(batch[0], (64, -64));
-    }
-
-    #[test]
-    fn missing_and_stale_route_requests_clear_old_tiles_without_losing_other_state() {
-        let mut world = crate::World::new();
-        let me = crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
-        let key = me.ensure_units(&mut world);
-        let state = world.ai_units_states_mut().get_mut(key).unwrap();
-        state.tiles.push((5, 6));
-        state.routes.insert(10, PathRequestId::from_parts(0, 1));
-        state.routes.insert(11, PathRequestId::from_parts(1, 1));
-        state.held.insert(57);
-        assert_eq!(me.units_in(&world).unwrap().route_length(&world, 12), -2);
-        assert_eq!(me.units_in(&world).unwrap().route_length(&world, 10), -1);
-        TakeRoute(key, 10).apply_in(&mut world);
-        assert!(me.units_in(&world).unwrap().tiles.is_empty());
-        assert_eq!(me.units_in(&world).unwrap().route_length(&world, 10), -2);
-        key.clear_routes(&mut world);
-        assert!(me.units_in(&world).unwrap().routes.is_empty());
-        assert!(me.units_in(&world).unwrap().held.contains(&57));
-    }
-
-    #[test]
-    fn citizen_response_respects_held_militia_and_danger_switches() {
-        let mut world = crate::World::new();
-        let cp = crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
-        assert_eq!(cp.danger_response(&world, Some(42)), Some(true));
-        let key = cp.ensure_units(&mut world);
-        let s = world.ai_units_states_mut().get_mut(key).unwrap();
-        s.held.insert(42);
-        s.reflex_militia = false;
-        assert_eq!(cp.danger_response(&world, Some(42)), None);
-        assert_eq!(cp.danger_response(&world, None), Some(false));
-        world.ai_units_states_mut().get_mut(key).unwrap().reflex_held = true;
-        assert_eq!(cp.danger_response(&world, Some(42)), Some(false));
-        world.ai_units_states_mut().get_mut(key).unwrap().reflex_danger = false;
-        assert_eq!(cp.danger_response(&world, Some(43)), None);
-    }
-
-    #[test]
-    fn holding_detaches_once_and_release_preserves_the_current_ai_state() {
-        let mut world = crate::World::new();
-        let cp = crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
-        let key = cp.ensure_units(&mut world);
-        let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.unit_id = 42;
-        unit.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
-        let (id, _) = world.units_mut().insert(unit, false);
-        let update = UpdateHeld {
-            key,
-            count: 3,
-            take: true,
-            select: |_: &crate::World, _: &UnitsState, index: usize| (index != 1).then_some(id),
-        };
-        assert_eq!(update.apply_in(&mut world), 2);
-        assert!(cp.units_in(&world).unwrap().held.contains(&42));
-        let unit = world.units_mut().get_mut(id).unwrap();
-        assert!(unit.complex.is_detached_from_ai);
-        assert_eq!(unit.complex.ai_state, 290008);
-        unit.complex.ai_state = 17;
-        key.set_held(&mut world, id, true);
-        key.set_held(&mut world, id, false);
-        assert!(!cp.units_in(&world).unwrap().held.contains(&42));
-        let unit = world.units().get(id).unwrap();
-        assert!(!unit.complex.is_detached_from_ai);
-        assert_eq!(unit.complex.ai_state, 17);
-        world.units_mut().remove(id);
-        key.set_held(&mut world, id, true);
-        assert!(cp.units_in(&world).unwrap().held.is_empty());
-    }
-
-    #[test]
-    fn micro_walk_checks_active_players_again_after_each_script() {
-        use crate::ai::CpHandle;
-        use crate::ids::PlayerId;
-        let mut world = crate::World::new();
-        let mut handles = Vec::new();
-        for i in 1..=4 {
-            let mut player = Box::new(crate::world::Player::new_computer());
-            let cp = player.computer_mut().unwrap();
-            cp.fields.active = i != 2;
-            cp.objects.strategy = Some(Default::default());
-            let handle = CpHandle(world.name_player(&mut player));
-            world.set_player(PlayerId::new(i).unwrap(), player);
-            handles.push((handle, handle.ensure_units(&mut world)));
-        }
-        let mut slots = 1..5;
-        assert_eq!(next_seat(&world, &mut slots), Some(handles[0]));
-        world.player_mut(PlayerId::new(2).unwrap()).unwrap().computer_mut().unwrap().fields.active = true;
-        assert_eq!(next_seat(&world, &mut slots), Some(handles[1]));
-        world.ai_units_states_mut().remove(handles[2].1);
-        assert_eq!(next_seat(&world, &mut slots), Some(handles[3]));
-        assert!(next_seat(&world, &mut slots).is_none());
-    }
-
-    #[test]
-    fn memory_refresh_distinguishes_expired_hidden_and_fresh_contacts() {
-        let world = crate::World::new();
-        let mut state = UnitsState { memory_ms: 100, ..Default::default() };
-        for (id, x, seen, building) in
-            [(1, 1, 0, 1), (2, 2, 0, 1), (3, 1, 100, 0), (4, 1, 99, 0), (5, 2, 200, 0), (6, 2, 199, 0)]
-        {
-            state.memory.insert(id, Remembered { x, seen, building, ..Default::default() });
-        }
-        state.forget(&world, 200, |x, _| x == 2);
-        assert_eq!(state.memory.keys().copied().collect::<Vec<_>>(), [1, 3, 5]);
-    }
-
-    #[test]
-    fn sorted_ids_keep_ties_and_limits_across_lua_batches() {
-        let mut state = UnitsState {
-            sorted: (1..=140).rev().map(|id| EeAiUnitsSortEntry { key: i64::from(id % 2), id }).collect(),
-            ..Default::default()
-        };
-        let expected: Vec<i32> = (2..=140).step_by(2).chain((1..=140).step_by(2)).collect();
-        for (limit, count) in [(-1, 140), (0, 0), (63, 63), (64, 64), (65, 65), (131, 131), (200, 140)] {
-            assert_eq!(state.sort_results(limit), count);
-            let mut ids = vec![0; count];
-            for (k, chunk) in ids.chunks_mut(64).enumerate() {
-                state.copy_result_ids(k * 64, chunk);
-            }
-            assert_eq!(ids, expected[..count]);
-        }
-    }
-
-    #[test]
-    fn micro_deadline_targets_the_state_after_restore_and_skips_an_absent_entry() {
-        let mut world = crate::World::new();
-        let player =
-            crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
-        let key = player.ensure_units(&mut world);
-        let deadline = MicroDeadline { player, time: 1200, due: true };
-        player.remove_units(&mut world);
-        assert_ne!(key, player.ensure_units(&mut world));
-        assert_eq!(deadline.apply(&mut world), Some(player));
-        assert_eq!(player.units_in(&world).unwrap().micro_next, 1200);
-        let disabled = MicroDeadline { player, time: MICRO_NONE, due: false };
-        assert_eq!(disabled.apply(&mut world), None);
-        assert_eq!(player.units_in(&world).unwrap().micro_next, MICRO_NONE);
-    }
-
-    #[test]
-    fn micro_clock_waits_for_first_deadline_and_keeps_the_original_phase() {
-        assert_eq!(micro_step(-1, 17), Some((267, false)));
-        assert_eq!(micro_step(267, 266), None);
-        assert_eq!(micro_step(267, 267), Some((517, true)));
-        assert_eq!(micro_step(517, 1031), Some((1267, true)));
-        assert_eq!(micro_step(MICRO_NONE, 1031), None);
-    }
-
-    #[test]
-    fn micro_clock_resumes_on_the_saved_deadline() {
-        let state = UnitsState { micro_next: 911, ..UnitsState::default() };
-        let mut resumed = UnitsState::default();
-        assert!(resumed.load(&state.save()));
-        assert_eq!(micro_step(resumed.micro_next, 910), None);
-        assert_eq!(micro_step(resumed.micro_next, 911), Some((1161, true)));
-    }
-
-    #[test]
-    fn swaps_transfer_held_ids_in_order_and_expire_even_without_notifications() {
-        let mut s = UnitsState::default();
-        s.held.insert(7);
-        s.on_swaps(vec![(7, 8, true, 12), (8, 9, true, 13)], 1);
-        assert!(s.held.contains(&9));
-        assert_eq!(s.forward_id(7), 9);
-        assert_eq!(s.events.iter().map(|e| (e.unit, e.other)).collect::<Vec<_>>(), [(7, 8), (8, 9)]);
-        s.on_swaps(vec![(9, 10, false, 14)], 2);
-        assert!(s.held.is_empty());
-        s.on_swaps(Vec::new(), FORWARD_MS + 2);
-        assert_eq!(s.forward_id(7), 7);
-        assert_eq!(s.forward_id(9), 10);
-    }
-
-    #[test]
-    fn forward_follows_eight_steps() {
-        let mut s = UnitsState::default();
-        for k in 1..20 {
-            s.forward.insert(k, (k + 1, 0));
-        }
-        assert_eq!(s.forward_id(1), 9);
-        assert_eq!(s.forward_id(100), 100);
-    }
-
-    #[test]
-    fn events_stop_at_the_cap_and_count_the_dropped() {
-        let mut s = UnitsState::default();
-        for k in 0..(MAX_EVENTS + 3) {
-            s.event_add(UnitEventKind::Created, k as i32, 0, 5, 0, 7);
-        }
-        assert_eq!(s.events.len(), MAX_EVENTS);
-        assert_eq!(s.dropped, 3);
-    }
-
-    #[test]
-    fn a_second_hit_adds_to_the_pending_attacked_event() {
-        let mut s = UnitsState::default();
-        s.danger_begin(40, 40);
-        s.on_damage(5, 2, 10, 10, 77, true, true, 9, 9, 1000);
-        s.on_damage(5, 3, 4, 4, 0, true, true, 9, 9, 1500);
-        assert_eq!(s.events.len(), 1);
-        let e = s.events[0];
-        assert_eq!(
-            (e.kind, e.unit, e.other, e.unit_type, e.amount, e.time),
-            (UnitEventKind::Attacked, 5, 77, 3, 14, 1500)
-        );
-        assert_eq!(s.hurt, vec![(9 + 9 * 65536, 1000)]);
-        assert_eq!(s.trades.get(&(0, 2 * 10 + 2)), Some(&(14, 0)));
-    }
-
-    #[test]
-    fn trades_drop_the_oldest_minute_at_the_cap() {
-        let mut s = UnitsState::default();
-        s.danger_begin(40, 40);
-        for k in 0..(MAX_TRADES as i32 + 1) {
-            s.trade(true, 0, 0, 1, 0, k * 60000);
-        }
-        assert_eq!(s.trades.len(), MAX_TRADES);
-        assert!(!s.trades.contains_key(&(0, 0)));
-    }
-
-    #[test]
-    fn danger_scan_only_marks_a_populated_layer_used() {
-        let mut s = UnitsState::default();
-        let bounds = [0, 0, 39, 39];
-        assert_eq!(s.scan_danger(Layer::Threat, bounds), None);
-        assert!(!s.used);
-        s.danger_begin(40, 40);
-        assert_eq!(s.scan_danger(Layer::Threat, bounds), Some((0, 0, 100)));
-        assert!(s.used);
-    }
-
-    #[test]
-    fn danger_adds_saturate_and_cover_a_disc() {
-        let mut s = UnitsState::default();
-        s.danger_begin(40, 40);
-        s.danger_add(20, 20, 4, 20000);
-        s.danger_add(20, 20, 4, 20000);
-        assert_eq!(s.layer_at(Layer::Threat, 20, 20), 30000);
-        assert_eq!(s.layer_at(Layer::Threat, 0, 0), 0);
-        let (max, _, cells) = s.danger_box(Layer::Threat, 0, 0, 39, 39);
-        assert_eq!((max, cells), (30000, 100));
-    }
-
-    #[test]
-    fn the_route_goes_round_a_closed_wall() {
-        let mut s = UnitsState::default();
-        s.danger_begin(40, 40);
-        // a wall of closed cells at cx = 5 for cy 0..8
-        let (found, expanded) = s.cell_route(2, 20, 38, 20, 0, 0, |cx, cy| !(cx == 5 && cy < 9));
-        assert!(found);
-        assert!(expanded > 0);
-        assert_eq!(*s.ids.first().unwrap(), 5 * 10);
-        assert_eq!(*s.ids.last().unwrap(), 5 * 10 + 9);
-        assert!(s.ids.contains(&(9 * 10 + 5)));
-        let (width, cells, n) = s.route_corners();
-        assert_eq!(width, 10);
-        assert!(n > 0);
-        assert_eq!(s.ids2, cells[..n]);
-    }
-
-    #[test]
-    fn route_snapshot_stays_bounded_after_multiple_corner_reductions() {
-        let mut s = UnitsState::default();
-        s.danger_begin(160, 160);
-        // Alternate east and south. All 32 interior cells change direction.
-        s.ids = (0..34).map(|i| i / 2 * 41 + i % 2).collect();
-        let (width, cells, n) = s.route_corners();
-        assert_eq!(width, 40);
-        assert_eq!(n, 8);
-        assert_eq!(s.ids2, cells[..n]);
-        s.ids2.clear();
-        assert_eq!(cells[..n], [1, 83, 165, 247, 329, 411, 493, 575]);
-        s.ids = vec![1, 2, 3];
-        assert_eq!(s.route_corners().2, 0);
-    }
-
-    /// An ally's request or flare can wait for the script when the game is saved: the save must load again.
-    #[test]
-    fn every_kind_of_pending_event_loads_again() {
-        for kind in (0..32).filter_map(UnitEventKind::from_id) {
-            let mut s = UnitsState::default();
-            s.event_add(kind, 3, 4, 2, 10, 500);
-            let mut t = UnitsState::default();
-            assert!(t.load(&s.save()), "event {kind:?}");
-            assert_eq!(t.events, s.events);
-        }
-    }
-
-    #[test]
-    fn save_and_load_round_trip() {
-        let mut s = UnitsState::default();
-        s.held.insert(3);
-        s.held.insert(9);
-        s.event_add(UnitEventKind::Attacked, 3, 4, 2, 10, 500);
-        s.event_add(UnitEventKind::Died, 9, 0, 7, 0, 600);
-        s.forward.insert(1, (2, 300));
-        s.memory.insert(
-            40,
-            Remembered { player: 2, unit_type: ClassId::new(12), x: 5, y: 6, hp: 80, seen: 700, building: 1 },
-        );
-        s.hurt.push((7, 800));
-        s.marks.push(DangerMark { x: 1, y: 2, r: 3, value: 4, until: 5000 });
-        s.trades.insert((1, 2), (30, 4));
-        s.reflex_militia = false;
-        let bytes = s.save();
-        let mut t = UnitsState::default();
-        assert!(t.load(&bytes));
-        assert_eq!(t.save(), bytes);
-        assert_eq!(t.attacked_at.get(&3), Some(&0));
-        assert!(!t.reflex_militia);
-        assert!(!UnitsState::default().load(b"nope"));
-    }
-}
+mod tests;

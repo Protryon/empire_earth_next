@@ -1,0 +1,20 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -359,7 +359,7 @@
+
+ -- Catapults are soldiers in the engine. Check the data's siege and
+ -- artillery lines to distinguish them from the escort in front.
+-local SIEGE_RANGE, SIEGE_FORCE = 22, 4
++local SIEGE_RANGE, SIEGE_FORCE = 22, 3
+ local function siege_weapon(u)
+     if u.category == "siege" then return true end
+     if u.category ~= "soldier" then return false end
+@@ -628,7 +628,7 @@
+             if u.action ~= "move" or u.tx ~= ax or u.ty ~= ay then move[#move+1] = u.id end
+         end
+     end
+-    if formed >= SIEGE_FORCE or time - last.start >= 15000 then
++    if formed >= SIEGE_FORCE or time - last.start >= 9000 then
+         last.released = time
+         print(string.format("classic_lua siege.wave target=%d pool=%d elapsed=%d", target.id, #available, time-last.start))
+         return

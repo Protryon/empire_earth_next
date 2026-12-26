@@ -15,6 +15,154 @@ def order(ms, verb, ids="feed", who=1, result="ok"):
 
 
 class Combat(unittest.TestCase):
+    def test_field_weapons_leave_the_count_but_cannot_change_the_battery(self):
+        line = ("EE-AI 700 p1 next next.print classic_lua fort.mix crew=135 had=0 held=0 rams=12 "
+                "want=6 changes=12 gun=gun_siege04_catapult foot=inf04_phalanx | f=20")
+        reduced = line.replace("crew=135", "crew=134")
+        self.assertTrue(cf.same_battery([line], [reduced], 1))
+        self.assertFalse(cf.same_battery([reduced], [line], 1))
+        self.assertFalse(cf.same_battery([line], [reduced], 2))
+        self.assertFalse(cf.same_battery([line], [line, reduced], 1))
+        for original, changed in (("134", "32"), ("134", "3"), ("rams=12", "rams=10"),
+                                  ("f=20", "f=15"), ("700", "701"), ("want=6", "want=5")):
+            self.assertFalse(cf.same_battery([line], [reduced.replace(original, changed)], 1))
+
+    def test_only_one_terminal_need_may_change_on_identical_ticks(self):
+        old = ("EE-AI 9000017 p2 next next.print classic_lua t=9000 e=6 cit=135/143 stock=12797/5859/1809/28/9 "
+               "centres=17 need=-10007/-18413/-3997/-28/2969 adv=false | f=12797")
+        new = old.replace("-10007/-18413/-3997/-28/2969", "-9927/-18813/-3997/-28/2699")
+        self.assertTrue(cf.same_battery([old], [new], 2, 9000))
+        self.assertFalse(cf.same_battery([old], [new], 2))
+        self.assertFalse(cf.same_battery([old], [new], 1, 9000))
+        self.assertFalse(cf.same_battery([old], [new], 2, 18000))
+        self.assertFalse(cf.same_battery([old, old], [new, new], 2, 9000))
+        for a, b in (("f=12797", "f=12798"), ("cit=135", "cit=136"), ("false", "true"),
+                     ("-9927/", ""), ("5859", "5860"), ("9000017", "9000018")):
+            self.assertFalse(cf.same_battery([old], [new.replace(a, b)], 2, 9000))
+
+    def test_queued_stable_accounts_for_exactly_its_wood_demand(self):
+        prefix = "EE-AI 41 p1 next next.print classic_lua "
+        queue = prefix+"build.queue b_stable e=2 | f=40 w=49"
+        need = prefix+"t=41 e=3 need=100/-4630/20/0/0 adv=true | f=40 w=49"
+        demand = prefix+"demand t1=750/175/225/0/0 wanted=1/1/0/0/0 | f=40 w=49"
+        ref = [need, demand, "attack"]
+        after = [queue, need.replace("-4630", "-4405"), demand.replace("/175/", "/400/"), "attack"]
+        self.assertTrue(cf.pending_trainer(ref, ref, 1))
+        self.assertTrue(cf.pending_trainer(ref, after, 1))
+        self.assertFalse(cf.pending_trainer(ref, after, 1, barracks_only=True))
+        barracks = [line.replace("b_stable", "b_barracks") for line in after]
+        self.assertTrue(cf.pending_trainer(ref, barracks, 1, barracks_only=True))
+        self.assertFalse(cf.pending_trainer(ref, after, 2))
+        for old, new in (("400/", "401/"), ("-4405", "-4630"), ("750/", "755/"), ("attack", "move"),
+                         ("b_stable", "b_granary"), ("w=49", "w=9")):
+            self.assertFalse(cf.pending_trainer(ref, [line.replace(old, new) for line in after], 1))
+        self.assertFalse(cf.pending_trainer(ref, after[:-1], 1))
+        self.assertFalse(cf.pending_trainer(ref, after+[queue], 1))
+        paid = prefix+"build.start b_stable | f=40 w=1"
+        self.assertFalse(cf.pending_trainer(ref+[paid], after+[paid], 1))
+        civ = "EE-GAME 21 p1 civ name=Rome upgrades=civ_bldgs_walls_towers.cost"
+        original = [civ, need, demand, queue, demand, paid]
+        earlier = [civ, queue, need.replace("-4630", "-4405"), demand.replace("/175/", "/366/"), demand, paid]
+        self.assertTrue(cf.pending_trainer(original, earlier, 1))
+        self.assertFalse(cf.pending_trainer(original, [line.replace("-4405", "-4439") for line in earlier], 1))
+        self.assertFalse(cf.pending_trainer(original[1:], earlier[1:], 1))
+        self.assertFalse(cf.pending_trainer(original, earlier[:-1]+["move"], 1))
+        self.assertFalse(cf.pending_trainer(original, earlier[:4]+[earlier[3], paid], 1))
+        self.assertTrue(cf.pending_trainer(original+original[1:], earlier+earlier[1:], 1))
+        self.assertFalse(cf.pending_trainer(original[:-1]+original[1:], earlier[:-1]+earlier[1:], 1))
+        both = [queue, barracks[0], need.replace("-4630", "-4180"), demand.replace("/175/", "/625/"), "attack"]
+        self.assertTrue(cf.pending_trainer(ref, both, 1))
+        self.assertFalse(cf.pending_trainer(ref, both, 1, barracks_only=True))
+        self.assertFalse(cf.pending_trainer(ref, [queue]+both[1:2]+after[1:], 1))
+        self.assertFalse(cf.pending_trainer(ref, [queue, queue]+both[2:], 1))
+
+    def test_only_known_checks_can_print_without_changing_an_order(self):
+        marker = cf.passive_marker
+        self.assertEqual(marker("lightTower", "oreIdle", ("units.lua",)), "defense.thin")
+        self.assertEqual(marker("home", "oreSlot", ["units.lua"]), "defense.thin")
+        self.assertEqual(marker("home", "oreStand", ["units.lua"]), "defense.thin")
+        self.assertEqual(marker("lightTower", "oreHead", ["units.lua"]), "defense.thin")
+        self.assertEqual(marker("home", "oreSingle", ["units.lua"]), "defense.thin")
+        self.assertEqual(marker("oreSingle", "copperSync", ["units.lua"]), "defense.copper")
+        self.assertEqual(marker("oreSingle", "copperForce", ["units.lua"]), "defense.copper")
+        self.assertIsNone(marker("home", "copperSync", ["units.lua"]))
+        self.assertEqual(marker("lightTower", "workerPace", ["units.lua"]), ("budget.target", "budget.offer"))
+        self.assertIsNone(marker("home", "workerPace", ["units.lua"]))
+        self.assertIsNone(marker("lightTower", "workerPace", ["militia.lua"]))
+        self.assertEqual(marker("freeFoot", "wageMines", ["units.lua"]), ("budget.target", "budget.offer"))
+        self.assertIsNone(marker("freeFoot", "sixGuards", ["militia.lua"]))
+        self.assertIsNone(marker("home", "oreHead", ["units.lua"]))
+        self.assertEqual(marker("pikeLine", "bankWood", ["units.lua"]), "fort.lumber")
+        self.assertIsNone(marker("lightTower", "oreIdle", ("militia.lua",)))
+        self.assertIsNone(marker("lightTower", "other", ("units.lua",)))
+        self.assertIsNone(marker("other", "oreStand", ("units.lua",)))
+
+    def test_stone_treatment_keeps_the_parent_worker_policy(self):
+        files = ("units.lua",)
+        for base, tag, original in (("home", "stockField", ()), ("steadyIron", "stoneGuard", ("econ.lua",))):
+            self.assertEqual(cf.policies(base, tag, files, 0, True, False), (original, original+files))
+            self.assertEqual(cf.passive_marker(base, tag, files), "defense.stone")
+            with self.assertRaises(ValueError):
+                cf.policies(base, tag, files, 1, True, False)
+        for base, tag in (("home", "stoneGuard"), ("steadyIron", "stockField"), ("home", "oreSlot")):
+            self.assertFalse(cf.stone_receipt(base, tag, files))
+            with self.assertRaises(ValueError):
+                cf.policies(base, tag, files, 0, True, False)
+
+    def test_stone_assembly_keeps_paid_orders_and_staffing(self):
+        modules = ("militia.lua",)
+        for base, anchor in (("home", ()), ("stockWave", ("units.lua",)), ("stoneField", ("econ.lua", "units.lua"))):
+            for tag in (base+"Pause", base+"Meet", base+"Post", base+"Shield"):
+                self.assertEqual(cf.policies(base, tag, modules, 0, True, False), (anchor, anchor+modules))
+                self.assertEqual(cf.passive_marker(base, tag, modules), "militia.assemble")
+                with self.assertRaises(ValueError):
+                    cf.policies(base, tag, modules, 1, True, False)
+        with self.assertRaises(ValueError):
+            cf.policies("stockField", "stockWaveMeet", modules, 0, True, False)
+        order = ("units.lua", "militia.lua")
+        for name in ("skipCrew", "waitCrew"):
+            self.assertEqual(cf.policies("stockWaveMeet", name, modules, 0, True, False,
+                                         replace_after="militia.lua"), (order, order))
+
+    def test_woodcutter_pilots_start_before_copper_and_keep_the_original_crew(self):
+        for base, arm, old in (("home", "stoneTrees", ()), ("stockWave", "waveTrees", ("units.lua",)),
+                               ("stockWaveMeet", "meetTrees", ("units.lua", "militia.lua"))):
+            module = ("resource.lua",)
+            self.assertEqual(cf.policies(base, arm, module, 0, True, False), (old, old+module))
+            with self.assertRaises(ValueError):
+                cf.policies(base, arm, module, 1, True, False)
+        with self.assertRaises(ValueError):
+            cf.policies("stockWave", "meetTrees", ("resource.lua",), 0, True, False)
+
+    def test_factory_queue_and_relief_replacements_are_independent(self):
+        unit = ("units.lua",)
+        for arm in ("clearIdle", "clearSingle"):
+            self.assertEqual(cf.policies("clearHire", arm, unit, 0, False, False, replace_after="units.lua"),
+                             (unit, unit))
+            self.assertEqual(cf.passive_marker("clearHire", arm, unit), "defense.thin")
+            self.assertIsNone(cf.passive_marker("clearHire", arm, ("militia.lua",)))
+        for arm in ("clearSingle", "visibleSingle", "visibleFree"):
+            self.assertEqual(cf.policies("oreSingle", arm, unit, 0, False, False, replace_after="units.lua"),
+                             (unit, unit))
+            self.assertIsNone(cf.passive_marker("oreSingle", arm, unit))
+        self.assertEqual(cf.policies("visibleSingle", "lineTwo", unit, 0, False, False,
+                                     replace_after="units.lua"), (unit, unit))
+        for arm in ("freeFoot", "freeTrainers"):
+            self.assertEqual(cf.policies("visibleFree", arm, unit, 0, False, False,
+                                         replace_after="units.lua"), (unit, unit))
+        self.assertEqual(cf.policies("freeFoot", "sixGuards", ("militia.lua",), 0, False, False),
+                         (unit, unit+("militia.lua",)))
+        self.assertEqual(cf.policies("oreSlot", "guardHire", unit, 0, False, False, replace_after="units.lua"),
+                         (unit, unit))
+        with self.assertRaises(ValueError):
+            cf.policies("oreSlot", "guardHire", ("militia.lua",), 0, False, False, replace_after="militia.lua")
+        pair = ("militia.lua", "units.lua")
+        for base, arm, file in (("oreSlot", "queueSlot", "units.lua"),
+                                ("queueSlot", "coverSlot", "militia.lua")):
+            self.assertEqual(cf.policies(base, arm, (file,), 0, False, False, replace_after=file), (pair, pair))
+            with self.assertRaises(ValueError):
+                cf.policies(base, arm, pair, 0, False, False, replace_after=file)
+
     def test_factory_placement_keeps_recruitment_fixed(self):
         self.assertEqual(cf.policies("pikeLine", "compact", ("build.lua",), 0, False, False),
                          (("army.lua",), ("army.lua", "build.lua")))
@@ -96,6 +244,32 @@ class Combat(unittest.TestCase):
             with self.assertRaises(ValueError):
                 cf.policies("livegun", "stockCount", names, offset, True, False)
 
+    def test_raid_response_can_change_before_copper_without_extra_draws(self):
+        module = ("militia.lua",)
+        self.assertEqual(cf.policies("home", "stay", module, 0, True, False), ((), module))
+        for base, names, offset in (("home", module, 1), ("home", module + ("army.lua",), 0),
+                                    ("livegun", module, 0)):
+            with self.assertRaises(ValueError):
+                cf.policies(base, "stay", names, offset, True, False)
+
+    def test_mine_jobs_use_an_unmodified_reference_from_pre(self):
+        modules = ("resource.lua", "econ.lua", "militia.lua")
+        self.assertEqual(cf.policies("home", "walkMine", modules, 0, True, False), ((), modules))
+        for base, names, offset in (("home", modules, 1), ("livegun", modules, 0),
+                                    ("home", modules + ("army.lua",), 0), ("home", modules[:-1], 0)):
+            with self.assertRaises(ValueError):
+                cf.policies(base, "walkMine", names, offset, True, False)
+
+    def test_miner_and_counterattack_policies_require_matched_openings(self):
+        module = ("militia.lua",)
+        def trial(names=module, offset=0, start=True, base="steadyLabor"):
+            return cf.policies(base, "dodge", names, offset, start, False, replace_after="militia.lua")
+        for base in ("steadyLabor", "turnMiner", "logRiders", "earlyChase", "lightTower"):
+            self.assertEqual(trial(base=base), (module, module))
+            for kwargs in (dict(names=("army.lua",)), dict(offset=1), dict(start=False)):
+                with self.subTest(base=base, **kwargs), self.assertRaises(ValueError):
+                    trial(base=base, **kwargs)
+
     def test_replace_army_changes_one_private_planner_only(self):
         names = ("army.lua",)
         self.assertEqual(cf.policies("stockCount", "new", names, 0, True, False, True),
@@ -133,6 +307,15 @@ class Combat(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "before the first"):
                 cf.opening_rows([game, game], logs)
 
+    def test_change_a_crossing_with_upgrade_reports_on_both_sides(self):
+        army = ("army.lua", "units.lua")
+        whole = army+("siege.lua",)
+        for name in ("swapEarly", "swapCover"):
+            self.assertEqual(cf.policies(name, "passLine", ("siege.lua",), 0, False, True),
+                             (whole, whole))
+        self.assertEqual(cf.policies("swapCrew", "passForm", ("siege.lua",), 0, False, False),
+                         (army, whole))
+
     def test_replace_only_militia_against_an_existing_copper_control(self):
         files = ("militia.lua",)
         self.assertEqual(cf.policies("saveTown", "flank", files, 5, False, False, False, "militia.lua"),
@@ -148,8 +331,9 @@ class Combat(unittest.TestCase):
                 cf.policies(base, trial, changed, 0, start, siege, army, "militia.lua")
 
     def test_orders_after_copper_share_production_and_builders(self):
-        files = ("army.lua", "build.lua", "units.lua")
-        for name in ("receipt", "crewGuns", "crewLate"):
+        for name in ("receipt", "crewGuns", "crewLate", "fieldLine", "escortRatio", "shipPair"):
+            files = (("army.lua", "units.lua") if name in ("fieldLine", "escortRatio", "shipPair")
+                     else ("army.lua", "build.lua", "units.lua"))
             self.assertEqual(cf.policies(name, "escort", ("army.lua",), 0, False, False,
                                          replace_after="army.lua"), (files, files))
             for changed, start in ((("army.lua",), True), (("army.lua","units.lua"), False), ((), False)):

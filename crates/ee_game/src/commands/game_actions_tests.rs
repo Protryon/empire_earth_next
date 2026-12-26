@@ -83,7 +83,8 @@ fn the_constructors_defaults() {
         fields
     };
     let calamity = made(ActionKind::Calamity);
-    assert_eq!((calamity.technology, calamity.valid), (None, 1));
+    assert_eq!(calamity.technology, None);
+    assert_eq!(calamity.cast_feedback, CastFeedback::Checked(ee_sim::tech::calamity_cast::CastDecision::Refused));
     assert_eq!(made(ActionKind::Build).technology, None);
     assert!(made(ActionKind::Scroll).accelerate);
     // a queued action is made with them
@@ -530,4 +531,13 @@ fn the_load_text_the_paint_and_the_whole_action_run_their_parts() {
     Ga::new(&mut r, &mut h).free(sim_world);
     assert_eq!(h.calls, vec![EditorCall::WholeRun(action)]);
     assert!(h.log.is_empty());
+}
+
+#[test]
+fn the_pointer_can_ignore_an_unknown_reply_without_losing_its_record() {
+    for raw in [-1, 0, 1, 2, 3, i32::MAX] {
+        let value = CastFeedback::from_record(raw);
+        assert_eq!(value.number(), raw);
+        assert_eq!(matches!(value, CastFeedback::Recorded(_)), !(0..=2).contains(&raw));
+    }
 }

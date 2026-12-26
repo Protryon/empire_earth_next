@@ -1,11 +1,8 @@
 //! The scenario elements' numbers as records, with their defaults, saves and index upkeep. The strings and id lists are
 //! not in them.
 
-// `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts to the 32-bit records are needed there
-#![allow(clippy::unnecessary_cast)]
-
 use crate::ids::{ClassId, TechnologyId};
-use crate::scenario::condition::EeScenarioCondition;
+use crate::scenario::condition::{EeScenarioCondition, PlayerOperand};
 use crate::scenario::kinds::{Comparison, ConditionKind, EffectKind, Join};
 use crate::scenario::lists::ScenarioElementKind;
 use crate::scenario::object::EeScenarioObjectFilter;
@@ -16,19 +13,17 @@ impl From<&EeScenarioConditionFields> for EeScenarioCondition {
         EeScenarioCondition {
             kind: ConditionKind::from_code(c.kind),
             op: Comparison::from_code(c.operator),
-            difficulty: c.difficulty as u32,
-            diplomacy: c.diplomacy as u32,
-            attribute: c.attribute as u32,
-            other_attribute: c.other_attribute as u32,
-            technology: TechnologyId::new(c.technology as i32),
-            amount: c.amount as u32,
-            object_index: c.object_index as u32,
-            player: c.player as u32,
-            other_player: c.other_player as u32,
-            min_time: c.min_time as u32,
-            max_time: c.max_time as u32,
-            hour: c.hour as u32,
-            trigger: c.trigger as u32,
+            difficulty: c.difficulty,
+            diplomacy: c.diplomacy,
+            technology: TechnologyId::new(c.technology),
+            amount: c.amount,
+            object_index: c.object_index,
+            subject: PlayerOperand::from_fields(c.player, c.attribute),
+            other: PlayerOperand::from_fields(c.other_player, c.other_attribute),
+            min_time: c.min_time,
+            max_time: c.max_time,
+            hour: c.hour,
+            trigger: c.trigger,
             is_trigger_on: c.is_trigger_on,
             has_trigger_fired: c.has_trigger_fired,
             uses_difficulty: c.uses_difficulty,
@@ -305,7 +300,7 @@ pub fn object_defaults() -> EeScenarioObjectFields {
 /// `UIsNone32`: all 32 low bits set.
 #[inline]
 pub fn is_none32(value: u32) -> bool {
-    value as u32 == u32::MAX
+    value == u32::MAX
 }
 
 /// One index's upkeep after entries `old` and `new` swap, or after `old` is deleted (`new` none): the reference to
@@ -399,7 +394,7 @@ mod tests {
         assert_eq!(j, 6);
         // a none read from a file (32 bits) is none too
         let mut k: u32 = 4;
-        renumber(&mut k, 2, 0xffff_ffff as u32);
+        renumber(&mut k, 2, 0xffff_ffff_u32);
         assert_eq!(k, 3);
         // a swap leaves an unrelated index
         renumber(&mut k, 1, 2);

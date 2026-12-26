@@ -62,7 +62,7 @@ impl Session {
         let mut world = World::new();
         world.skip_handles(serial);
         let mut player = Box::new(Player::new());
-        player.rts.player_id = 1;
+        player.rts.player_id = PlayerId::new(1).unwrap();
         player.rts.slot = 1;
         player.saved.resource_caps[ResourceType::WOOD.index()] = 5;
         player.lists = Some(Box::default());
@@ -72,7 +72,7 @@ impl Session {
         world.set_player(PlayerId::new(1).unwrap(), player);
         world.initialize_player_groups(PlayerId::new(1).unwrap());
         let mut peer = Box::new(Player::new());
-        peer.rts.player_id = 2;
+        peer.rts.player_id = PlayerId::new(2).unwrap();
         peer.rts.slot = 2;
         peer.rts.observer_mode = false;
         peer.lists = Some(Box::default());
@@ -314,7 +314,7 @@ fn saved_recall_restores_members_and_formation_before_the_next_command() {
     let mut world = World::new();
     let slot = PlayerId::new(1).unwrap();
     let mut player = Box::new(Player::new());
-    player.rts.player_id = 1;
+    player.rts.player_id = PlayerId::new(1).unwrap();
     player.rts.slot = 1;
     player.lists = Some(Box::default());
     world.set_player(slot, player);
@@ -852,6 +852,10 @@ fn land_session() -> (Session, UnitHandle) {
 }
 
 fn land_session_after(serial: u32) -> (Session, UnitHandle) {
+    land_session_at(serial, (8, 32))
+}
+
+fn land_session_at(serial: u32, from: (i32, i32)) -> (Session, UnitHandle) {
     use ee_sim::app::storm::{StormContinent, StormSector, StormTerrain};
     use ee_sim::app::{active::StepList, active_ffi::active_set_list_in};
     use ee_sim::astar::continent_grid::TilePoint;
@@ -901,7 +905,6 @@ fn land_session_after(serial: u32) -> (Session, UnitHandle) {
         .unwrap();
     });
     let unit = register_citizen(store);
-    let from = (8, 32);
     store.update(|world| {
         // Keep the unit out of the class/AI sweep so only path delivery
         // can change its waypoint deque during this test.
@@ -920,9 +923,12 @@ fn land_session_after(serial: u32) -> (Session, UnitHandle) {
 }
 
 fn queue_land(store: &WorldStore, unit: UnitHandle) {
+    queue_route(store, unit, false);
+}
+
+fn queue_route(store: &WorldStore, unit: UnitHandle, graph: bool) {
     use ee_sim::astar::pm::{call, PathCall, PathReply};
-    let from = (8, 32);
-    let to = (54, 32);
+    let (from, to) = if graph { ((0, 0), (1, 63)) } else { ((8, 32), (54, 32)) };
     store.update(|sim_world| {
         call(
             store,
@@ -932,7 +938,7 @@ fn queue_land(store: &WorldStore, unit: UnitHandle) {
                 to,
                 unlimited: false,
                 revs: 1024,
-                graph: false,
+                graph,
                 modifier: None,
                 arg8: false,
             },
@@ -941,7 +947,7 @@ fn queue_land(store: &WorldStore, unit: UnitHandle) {
     });
     assert_eq!(
         store.update(|sim_world| call(store, PathCall::PathGoal { unit: Some(unit) }, sim_world)),
-        PathReply::Goal(Some(to))
+        PathReply::Goal((!graph).then_some(to))
     );
 }
 
@@ -954,6 +960,7 @@ fn advance_land(store: &WorldStore, unit: UnitHandle) {
             ..world.saved_physics()
         })
     });
+    let pending_graph = || store.update(|w| call(store, PathCall::HasAutoPath { unit: Some(unit) }, w).flag());
     for n in 0..8 {
         let tick = TickDriver::begin(store, n).unwrap();
         let (resources, _) = store.update(|sim_world| tick.civilization(CivilizationInputs::default(), sim_world));
@@ -968,10 +975,13 @@ fn advance_land(store: &WorldStore, unit: UnitHandle) {
             units.after_effects(sim_world).after_calamities(sim_world).after_log(false, &0, sim_world)
         });
         store.update(|sim_world| completion.finish(n + 1, sim_world));
-        if store.update(|sim_world| call(store, PathCall::IsPathDone { unit: Some(unit) }, sim_world).flag()) {
+        if !pending_graph()
+            && store.update(|sim_world| call(store, PathCall::IsPathDone { unit: Some(unit) }, sim_world).flag())
+        {
             break;
         }
     }
+    assert!(!pending_graph());
     assert!(store.update(|sim_world| call(store, PathCall::IsPathDone { unit: Some(unit) }, sim_world).flag()));
 }
 
@@ -1164,7 +1174,7 @@ fn mixed_graph_and_land_routes_resume_under_separate_budgets() {
             PathCall::RequestPath {
                 from: (0, 0),
                 to: (1, 63),
-                player: 1,
+                player: ee_sim::ids::PlayerId::new(1).unwrap().into(),
                 flags: EePathAsgFlags { player: 1, flags: [true; 17] },
                 kind: MachineType::LAND,
                 revs: 500,
@@ -1216,6 +1226,15 @@ fn mixed_graph_and_land_routes_resume_under_separate_budgets() {
 
 #[test]
 fn full_match_restores_pending_tile_search_holders_only_with_the_turn() {
+    match_with_pending_route(false);
+}
+
+#[test]
+fn full_match_restores_pending_unit_graph_without_reissuing_the_route() {
+    match_with_pending_route(true);
+}
+
+fn match_with_pending_route(graph: bool) {
     use ee_sim::{
         astar::pm::land,
         units::{
@@ -1224,8 +1243,8 @@ fn full_match_restores_pending_tile_search_holders_only_with_the_turn() {
         },
     };
 
-    fn setup() -> (Session, UnitHandle, UnitId) {
-        let (session, handle) = land_session();
+    let setup = |serial| -> (Session, UnitHandle, UnitId) {
+        let (session, handle) = land_session_at(serial, if graph { (0, 0) } else { (8, 32) });
         let key = session.store.update(|world| {
             let key = world.units().id_of_handle(handle).unwrap();
             // land_session keeps a fixture reference and clears the activation
@@ -1242,7 +1261,7 @@ fn full_match_restores_pending_tile_search_holders_only_with_the_turn() {
             key
         });
         (session, handle, key)
-    }
+    };
 
     let save = |session: &Session, server: &Server| {
         MatchArchive::save(
@@ -1251,14 +1270,16 @@ fn full_match_restores_pending_tile_search_holders_only_with_the_turn() {
             MatchSections { units: MatchUnits::All, ai: false, round: None, terrain: false },
         )
     };
-    let (source, first, a) = setup();
-    let (target, second, b) = setup();
+    let (source, first, a) = setup(0);
+    let (target, second, b) = setup(9);
     let server = Server::default();
     source.store.update(World::start_offline_projectiles);
-    queue_land(&source.store, first);
+    assert_ne!(first, second);
+    queue_route(&source.store, first, graph);
+    let holds = 3;
     source.store.update(|world| {
         drop(world.take_outputs());
-        assert_eq!(world.units().holders(a), Some(3));
+        assert_eq!(world.units().holders(a), Some(holds));
         assert!(UnitArchive::capture(world).is_err());
         world.units_mut().release_holder(a);
     });
@@ -1277,8 +1298,19 @@ fn full_match_restores_pending_tile_search_holders_only_with_the_turn() {
         units.restore(world).unwrap();
         assert_eq!(world.units().holders(b), Some(1));
     });
+    if graph {
+        let offset = bytes.windows(4).position(|b| b == b"LR04").expect("unit graph queued");
+        let mut truncated = bytes.clone();
+        // Suppress the graph section. Reject the leftover frontier before
+        // reserving either the tile machine or the graph's references.
+        truncated[offset + 3] = b'3';
+        if let Ok(invalid) = MatchArchive::decode(&truncated) {
+            assert!(invalid.restore_turn(&target.store, None).is_err());
+        }
+        assert_eq!(target.store.inspect(|world| world.units().holders(b)), Some(1));
+    }
     let resumed = saved.restore_turn(&target.store, None).unwrap();
-    assert_eq!(target.store.inspect(|world| world.units().holders(b)), Some(3));
+    assert_eq!(target.store.inspect(|world| world.units().holders(b)), Some(holds));
     assert_eq!(save(&target, &resumed).unwrap(), bytes);
     for (session, unit, key) in [(&source, first, a), (&target, second, b)] {
         advance_land(&session.store, unit);

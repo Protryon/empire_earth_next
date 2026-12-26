@@ -14,7 +14,7 @@
 // the C longs' widths differ by platform (a cast to the same type on Windows)
 
 use crate::effects::reads::{self, EffectScope, Gobj, GraphicEffectId};
-use crate::effects::state::{OpResult, Stop};
+use crate::effects::state::{OpResult, SaveVersion, Stop};
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_sim::ids::UnitHandle;
 use ee_sim::world::view::{PlayerSlots, PlayerUnitScan};
@@ -313,7 +313,7 @@ fn sweep_case(
     let mut bytes = Vec::new();
     if let Some(made) = made {
         let mut first = mgr::memory_file();
-        let _ = made.save(token, &mut first, mgr::SAVED_NOW, sim_world);
+        let _ = made.save(token, &mut first, SaveVersion::CURRENT, sim_world);
         let copy = obj::EffectRef::new_loaded(
             world::regions(sim_world),
             made.with(|fx| obj::units_of(fx)),
@@ -323,9 +323,9 @@ fn sweep_case(
         let mut second = mgr::memory_file();
         if let Some(copy) = copy {
             first.rewind();
-            load = code(copy.load(token, &mut first, mgr::SAVED_NOW, sim_world).map_err(Stop::from));
+            load = code(copy.load(token, &mut first, SaveVersion::CURRENT, sim_world).map_err(Stop::from));
             repair = code(copy.repair(token, sim_world));
-            let _ = copy.save(token, &mut second, mgr::SAVED_NOW, sim_world);
+            let _ = copy.save(token, &mut second, SaveVersion::CURRENT, sim_world);
             copy.release_resources(sim_world);
         }
         for (i, f) in [&first, &second].into_iter().enumerate() {

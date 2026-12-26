@@ -1141,7 +1141,7 @@ fn independent_graph(store: &WorldStore, goal: (i32, i32)) -> PathRequestId {
             pm::PathCall::RequestPath {
                 from: (0, 0),
                 to: goal,
-                player: 1,
+                player: ee_sim::ids::PlayerId::new(1).unwrap().into(),
                 flags: EePathAsgFlags { player: 1, flags: [true; 17] },
                 kind: MachineType::LAND,
                 revs: 500,

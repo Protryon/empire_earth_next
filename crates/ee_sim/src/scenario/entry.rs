@@ -7,9 +7,6 @@
 //!
 //! Each composition keeps the C++'s order of calls (the capture's seed before the run, the record after it).
 
-// `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
-
 /// Frequency and input count remain fixed during a scenario round. The
 /// processed count contributes to the SMEW diagnostic checksum.
 #[derive(Clone, Copy, Debug, Default)]
@@ -18,9 +15,23 @@ pub struct ScenarioPhysics {
     pub processed: u32,
 }
 
-/// A media kind's folder and its two extensions (`GetMediaFile`: 0 movie, 1 sound, 2 map picture).
-pub fn media_folder(kind: usize) -> (&'static str, [&'static str; 2]) {
-    [("Movies\\", [".bik", ".bik"]), ("Sounds\\", [".wav", ".mp3"]), ("Scenarios\\", [".jpg", ".jpg"])][kind]
+/// The scenario stores media by name. The field that names a file
+/// determines its folder and the order in which extensions are tried.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScenarioMedia {
+    Movie,
+    Sound,
+    MapPicture,
+}
+
+impl ScenarioMedia {
+    fn search(self) -> (&'static str, [&'static str; 2]) {
+        match self {
+            Self::Movie => ("Movies\\", [".bik", ".bik"]),
+            Self::Sound => ("Sounds\\", [".wav", ".mp3"]),
+            Self::MapPicture => ("Scenarios\\", [".jpg", ".jpg"]),
+        }
+    }
 }
 
 /// `GetMediaFile`'s search: no file for a name of `none` or empty; else the first of the two names found in the
@@ -29,14 +40,14 @@ pub fn media_folder(kind: usize) -> (&'static str, [&'static str; 2]) {
 pub fn media_file(
     name: &str,
     none: &str,
-    kind: usize,
+    media: ScenarioMedia,
     prefix: Option<&str>,
     find: &mut dyn FnMut(&str) -> bool,
 ) -> Result<Option<String>, String> {
     if name == none || name.is_empty() {
         return Ok(None);
     }
-    let (folder, extensions) = media_folder(kind);
+    let (folder, extensions) = media.search();
     let files = [format!("{name}{}", extensions[0]), format!("{name}{}", extensions[1])];
     for f in &files {
         let path = format!("{folder}{f}");
@@ -101,6 +112,7 @@ pub mod game {
 
     use super::*;
     use crate::app::capture_record::Record;
+    use crate::save_versions::SaveVersion;
     use crate::scenario::area;
     use crate::scenario::host::EeScenarioHost;
     use crate::scenario::lists;
@@ -435,7 +447,7 @@ pub mod game {
                 crate::scenario::sm_capture::ChangeTarget::Unit(after),
                 &args,
                 s,
-                crate::save_versions::CURRENT,
+                SaveVersion::CURRENT,
                 sim_world,
             );
         }
@@ -478,13 +490,7 @@ pub mod game {
             self.before.get_or_insert_with(|| BeforeScenario::read(world, self.host.manager, scene.cinematic(world)));
             let (work, trigger) = self.host.resume(world, &mut self.schedule);
             let mut capture = if matches!(work, round::Work::CompletedRound) && scene.capturing() {
-                sm_capture::round_in(
-                    world,
-                    &mut cap::Files,
-                    self.host.manager,
-                    scene.header,
-                    crate::save_versions::CURRENT,
-                )
+                sm_capture::round_in(world, &mut cap::Files, self.host.manager, scene.header, SaveVersion::CURRENT)
             } else {
                 sm_capture::RoundRecords::default()
             };
@@ -590,16 +596,7 @@ pub mod game {
         };
         run();
         if let Some(s) = seed {
-            cap::capture_player_attribute(
-                scene,
-                player,
-                attribute,
-                mode,
-                amount,
-                s,
-                crate::save_versions::CURRENT,
-                sim_world,
-            )
+            cap::capture_player_attribute(scene, player, attribute, mode, amount, s, SaveVersion::CURRENT, sim_world)
         }
     }
 
@@ -614,7 +611,7 @@ pub mod game {
         let seed = scene.capturing().then(|| scene.seed(sim_world));
         with_run(effect.id, scene, |h| crate::scenario::effect::execute(h, &effect.action, cinematic, sim_world));
         if let Some(s) = seed {
-            cap::capture_effect(scene, effect.id, cinematic, s, crate::save_versions::CURRENT, sim_world)
+            cap::capture_effect(scene, effect.id, cinematic, s, SaveVersion::CURRENT, sim_world)
         }
     }
 
@@ -676,18 +673,18 @@ pub mod game {
         world: &mut crate::World,
         manager: crate::ids::ScenarioManagerId,
         file: &mut ee_base::fs::GameFile,
-        (major, minor): (u32, u32),
+        version: SaveVersion,
         source: crate::save_versions::LoadSource,
     ) -> ManagerLoad {
         let current = current_manager_in(world);
         let store = world.scenario_mut();
         lists::reset(store, manager, current);
-        let result = manager_load_in(store, manager, file, (major, minor), source);
+        let result = manager_load_in(store, manager, file, version, source);
         let record = world
             .shared
             .recording
             .active()
-            .then(|| sm_capture::loaded_in(world, &mut cap::Files, manager, result, (major, minor)));
+            .then(|| sm_capture::loaded_in(world, &mut cap::Files, manager, result, version));
         ManagerLoad { record, result }
     }
 
@@ -696,7 +693,7 @@ pub mod game {
         world: &mut crate::World,
         mid: crate::ids::ScenarioManagerId,
         file: &mut ee_base::fs::GameFile,
-        version: (u32, u32),
+        version: SaveVersion,
     ) -> i32 {
         manager_save_in(world.scenario_mut(), mid, file, version)
     }
@@ -714,7 +711,7 @@ pub mod game {
             crate::scenario::sm_capture::ChangeTarget::Class { player, upgrade },
             args,
             seed,
-            crate::save_versions::CURRENT,
+            SaveVersion::CURRENT,
             sim_world,
         );
     }
@@ -955,18 +952,31 @@ mod tests {
 
     #[test]
     fn media_files_are_searched_in_order() {
+        let mut tried = Vec::new();
+        assert_eq!(
+            media_file("opening", "<NONE>", ScenarioMedia::Movie, None, &mut |path| {
+                tried.push(path.to_owned());
+                false
+            }),
+            Err("opening.bik".to_owned())
+        );
+        assert_eq!(tried, ["Movies\\opening.bik"; 2]);
+        // The sound's second extension exists. Apply the campaign prefix
+        // after looking up the unprefixed path.
         let mut asked = Vec::new();
-        // the second extension found, with the campaign prefix
-        let r = media_file("intro", "<NONE>", 1, Some("pre_"), &mut |p| {
+        let r = media_file("intro", "<NONE>", ScenarioMedia::Sound, Some("pre_"), &mut |p| {
             asked.push(p.to_string());
             p.ends_with(".mp3")
         });
         assert_eq!(r, Ok(Some("Sounds\\pre_intro.mp3".to_string())));
         assert_eq!(asked, vec!["Sounds\\intro.wav", "Sounds\\intro.mp3"]);
-        assert_eq!(media_file("map", "<NONE>", 2, None, &mut |_| true), Ok(Some("Scenarios\\map.jpg".into())));
-        assert_eq!(media_file("<NONE>", "<NONE>", 2, None, &mut |_| true), Ok(None));
-        assert_eq!(media_file("", "<NONE>", 1, None, &mut |_| true), Ok(None));
-        assert_eq!(media_file("x", "<NONE>", 1, None, &mut |_| false), Err("x.wav".to_string()));
+        assert_eq!(
+            media_file("map", "<NONE>", ScenarioMedia::MapPicture, None, &mut |_| true),
+            Ok(Some("Scenarios\\map.jpg".into()))
+        );
+        assert_eq!(media_file("<NONE>", "<NONE>", ScenarioMedia::MapPicture, None, &mut |_| true), Ok(None));
+        assert_eq!(media_file("", "<NONE>", ScenarioMedia::Sound, None, &mut |_| true), Ok(None));
+        assert_eq!(media_file("x", "<NONE>", ScenarioMedia::Sound, None, &mut |_| false), Err("x.wav".to_string()));
     }
 
     #[test]

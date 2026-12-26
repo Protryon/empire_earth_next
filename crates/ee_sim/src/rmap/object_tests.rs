@@ -4,7 +4,7 @@ use super::*;
 fn point_placement_and_explicit_tiles_preserve_their_distinct_conversions() {
     assert_eq!(Site::Point(1.9, 0.5).coordinates(), ([1.9, 0.5, 0.0], [1, 0]));
     assert_eq!(Site::Point(-0.6, 3.0).coordinates(), ([-0.6, 3.0, 0.0], [-1, 3]));
-    assert_eq!(Site::Tile(-1, 3).coordinates(), ([u32::MAX as f32, 3.5, 0.0], [-1, 3]));
+    assert_eq!(Site::Tile([-1, 3]).coordinates(), ([u32::MAX as f32, 3.5, 0.0], [-1, 3]));
 }
 
 struct TestGame {
@@ -98,7 +98,9 @@ fn editor_generation_reads_its_installed_map_but_edits_only_the_active_map() {
     generator.terrain_names.push((b"Space".to_vec(), 17));
     let layout = owner.update(|w| generator.bind(w, installed));
     assert_eq!(layout.height(), 7);
-    generator.initialize_values(&layout, 71, 4, 2, 5);
+    let settings = ScriptSettings { seed: 71, slots: 4, start_epoch: 2, script_size: 5 };
+    generator.initialize_values(&layout, settings);
+    assert_eq!((generator.sc.seed, generator.random.0.seed, generator.random_integers.0.seed), (71, 71, 71));
     assert_eq!((generator.sc.maximum_x, generator.sc.maximum_y), (16, 14));
     assert_eq!((generator.sc.player_count, generator.sc.start_epoch, generator.sc.map_size), (3, 2, 5));
     let grid = layout.dimensions;
@@ -238,4 +240,20 @@ fn settings_carry_the_scalars_and_the_rings() {
     assert_eq!(s.is_space_map, 1);
     assert_eq!(s.kind_spacing[3], [4, 5]);
     assert_eq!(s.ring.min_radius, 2.0);
+}
+
+#[test]
+fn each_map_attempt_reseeds_both_generators_with_the_same_script_seed() {
+    let mut generator = RandomMap::default();
+    let grid = GridLayout::default();
+    let settings = ScriptSettings { seed: 1, slots: 1, start_epoch: 15, script_size: 3 };
+    generator.initialize_values(&grid, settings);
+    generator.random.generate();
+    generator.random_integers.generate_int(0, 7);
+    generator.initialize_values(&grid, ScriptSettings { seed: u32::MAX, ..settings });
+    assert_eq!(
+        (generator.sc.seed, generator.random.0.seed, generator.random_integers.0.seed),
+        (u32::MAX, u32::MAX, u32::MAX)
+    );
+    assert_eq!((generator.sc.player_count, generator.sc.start_epoch, generator.sc.map_size), (0, 15, 3));
 }

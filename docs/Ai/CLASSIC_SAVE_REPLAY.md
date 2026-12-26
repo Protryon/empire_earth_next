@@ -23,7 +23,7 @@ through this fight because it preceded the relevant changes.
 
 ## What changed in the save
 
-[Save 0.300](../../crates/ee_sim/src/units/world_save.rs) adds
+[Save 0.300](../../crates/ee_sim/src/units/saving/world_save/mod.rs) adds
 a count to each player's existing rules record and 52 bytes
 for each class with a purchased improvement. The fields are
 the class number, area effect, attack, leadership, range, sight,
@@ -234,7 +234,24 @@ EE_AI_EXP=deposits,spending python3 -I tools/classic_ai/local_duel.py "$job/orig
     --verify-save-at-ms 12130000 16650000 17200000
 ```
 
-The [regression test](../../crates/ee_sim/src/units/world_save_tests.rs)
+The [regression test](../../crates/ee_sim/src/units/saving/world_save/world_save_tests.rs)
 exercises both the adjacent speeds and a class that should be omitted.
 It checks acceleration, angular acceleration and inverse speed after
 the deferred rules are applied.
+
+## Checking the recordings before scoring
+
+The [local Classic duel runner](../../tools/classic_ai/local_duel.py)
+checks both players' ordered `EE-AI` records against the independent
+simulation trace before scoring a new or reused match. It strips the
+trace prefix and line endings. Both players must appear. Profiling
+timings and simulation hashes have separate formats. Keep comparing
+ticks when checking a replay.
+
+This caught a write failure in a 150-minute match on seed 1956.
+The process completed and the final sample was present, but the game
+log diverged at player event 61,361. Rerunning with room for both
+files reproduced all 10,544 ticks and every trace line apart from
+profiling timings. Discard incomplete recordings and repeat the same
+inputs before comparing AI policies. Agreement only checks the events
+recorded in both streams.

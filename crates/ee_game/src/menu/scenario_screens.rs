@@ -1,13 +1,10 @@
 //! The campaign scenario select form (form 33) and the scenario intro form (form 19) whole: the original
 //! `EEUIECampaignSelectScreenEvents.cpp` and the events of `EEUIEScenarioIntroEvents.cpp` (and the intro buttons' empty
 //! mouse over and out events of `EEUIManager.cpp`) over a host for each form ([`CampaignHost`], [`IntroHost`]). The campaign and its progress, the scenario files and the intro form's
-//! manager (`EEUISCIFormManager`: the media strings and files) stay the game's, behind the host; the one state here is
-//! the intro's briefing sound.
-//!
-//! Intro events are posted without a form.
+//! manager stay behind the host. The playing briefing belongs to the scenario intro that opened it.
+//! Posted events arrive without a form, so the host resolves the open screen at dispatch.
 
 use ee_base::string_ids;
-use std::cell::RefCell;
 
 use ee_audio::sound::managerobj::InstanceId;
 use ee_base::plat_core::utf8;
@@ -89,24 +86,6 @@ pub(crate) enum IntroBackground {
 }
 
 const DIFFICULTIES: [u32; 3] = [string_ids::IDS_LOBBY_EASY, string_ids::IDS_LOBBY_MEDIUM, string_ids::IDS_LOBBY_HARD];
-/// The intro's briefing sound (`sSoundID`: its close and sound-over stop it, its open resets it to none).
-pub struct ScenarioScreens {
-    /// The playing instance.
-    pub sound: Option<InstanceId>,
-}
-
-impl ScenarioScreens {
-    pub const fn new() -> Self {
-        ScenarioScreens { sound: None }
-    }
-}
-
-impl Default for ScenarioScreens {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 /// The intro manager's flags.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct IntroFlags {
@@ -251,6 +230,8 @@ pub(crate) trait IntroHost: IntroView {
 
     // ---- the sound
 
+    fn briefing_sound(&mut self) -> Option<InstanceId>;
+    fn set_briefing_sound(&mut self, sound: Option<InstanceId>);
     fn stop_sound(&mut self, sound: InstanceId, world: &World);
     /// The briefing sound played once: its instance.
     fn play_sound(&mut self) -> Option<InstanceId>;
@@ -488,13 +469,26 @@ pub(crate) fn campaign_event(host: &mut impl CampaignHost, event: CampaignEvent,
     }
 }
 
-/// An event of the scenario intro form. No lock is held across a host call.
-pub(crate) fn intro_event(
-    host: &mut impl IntroHost,
-    state: &RefCell<ScenarioScreens>,
-    event: IntroEvent,
-    world: &mut World,
+/// Closing a popped screen uses its own model. A direct close event still acts on the live form.
+pub(super) fn close_intro<H: IntroHost>(
+    host: &mut H,
+    sound: Option<InstanceId>,
+    world: &World,
+    remove_map: impl FnOnce(&mut H),
 ) {
+    host.stop_blinking();
+    host.clear_in_game();
+    host.clear_loading();
+    if let Some(sound) = sound {
+        host.stop_sound(sound, world);
+        host.set_sound_latency(200, world);
+    }
+    remove_map(host);
+    host.sleep(500);
+}
+
+/// Dispatch without holding the UI lock over a call to the game or sound manager.
+pub(crate) fn intro_event(host: &mut impl IntroHost, event: IntroEvent, world: &mut World) {
     match event {
         IntroEvent::Mouse => {}
         IntroEvent::Back => {
@@ -529,17 +523,8 @@ pub(crate) fn intro_event(
             host.show_background(IntroBackground::Upper, false);
         }
         IntroEvent::Close => {
-            // the briefing's blinking and sound stopped, the map backdrop dropped
-            host.stop_blinking();
-            host.clear_in_game();
-            host.clear_loading();
-            let sound = state.borrow().sound;
-            if let Some(sound) = sound {
-                host.stop_sound(sound, world);
-                host.set_sound_latency(200, world);
-            }
-            host.remove_map();
-            host.sleep(500);
+            let sound = host.briefing_sound();
+            close_intro(host, sound, world, IntroHost::remove_map);
         }
         IntroEvent::Movie => {
             // the sound at once (the original played the scenario's movie first when it had one)
@@ -547,21 +532,20 @@ pub(crate) fn intro_event(
         }
         IntroEvent::SoundOver => {
             // the briefing sound once, then the briefing page
-            let last = state.borrow().sound;
-            if let Some(sound) = last {
+            if let Some(sound) = host.briefing_sound() {
                 host.stop_sound(sound, world);
             }
             host.enable_buttons();
             if host.open_sound() {
                 let sound = host.play_sound();
-                state.borrow_mut().sound = sound;
+                host.set_briefing_sound(sound);
             }
             host.post_event(IntroEvent::Briefing, world);
         }
         IntroEvent::Open => {
             // the map backdrop, the buttons that apply (the movie button for the sound alone: no movie plays), then the
             // sound or the briefing; no media: start at once
-            state.borrow_mut().sound = None;
+            host.set_briefing_sound(None);
             host.show_map();
             host.show_background(IntroBackground::HelpText, false);
             let map = host.open_map();
@@ -634,6 +618,7 @@ mod tests {
 
     /// A briefing sound that opens; every other question gets a no.
     struct Sounds {
+        playing: Option<InstanceId>,
         play: Option<InstanceId>,
         log: Vec<String>,
     }
@@ -657,6 +642,12 @@ mod tests {
     }
 
     impl IntroHost for Sounds {
+        fn briefing_sound(&mut self) -> Option<InstanceId> {
+            self.playing
+        }
+        fn set_briefing_sound(&mut self, sound: Option<InstanceId>) {
+            self.playing = sound;
+        }
         fn show_title(&mut self, _: Option<&[u8]>) {}
         fn show_button(&mut self, _: IntroControl, _: bool) {}
         fn enable_buttons(&mut self) {}
@@ -696,24 +687,31 @@ mod tests {
         fn start_game(&mut self, _: bool, _: &mut World) {}
     }
 
+    #[test]
+    fn closing_a_popped_intro_stops_only_its_own_sound() {
+        let mut host = Sounds { playing: InstanceId::from_raw(7), play: None, log: Vec::new() };
+        close_intro(&mut host, InstanceId::from_raw(23), &World::new(), |h| h.log.push("drop map".into()));
+        assert_eq!(host.log, ["stop 23", "drop map"]);
+        assert_eq!(host.playing, InstanceId::from_raw(7));
+    }
+
     /// The briefing sound: a played instance is stopped before the next, and a play that finds no instance leaves
     /// nothing to stop.
     #[test]
     fn the_briefing_sound_is_stopped_only_when_one_plays() {
         let world = &mut World::new();
-        let state = RefCell::new(ScenarioScreens::new());
-        let mut h = Sounds { play: InstanceId::from_raw(7), log: Vec::new() };
-        intro_event(&mut h, &state, IntroEvent::SoundOver, world);
+        let mut h = Sounds { playing: None, play: InstanceId::from_raw(7), log: Vec::new() };
+        intro_event(&mut h, IntroEvent::SoundOver, world);
         assert_eq!(h.log, ["play"]);
-        assert_eq!(state.borrow().sound, InstanceId::from_raw(7));
+        assert_eq!(h.playing, InstanceId::from_raw(7));
         h.log.clear();
         h.play = None;
-        intro_event(&mut h, &state, IntroEvent::SoundOver, world);
+        intro_event(&mut h, IntroEvent::SoundOver, world);
         assert_eq!(h.log, ["stop 7", "play"]);
-        assert_eq!(state.borrow().sound, None);
+        assert_eq!(h.playing, None);
         h.log.clear();
-        intro_event(&mut h, &state, IntroEvent::SoundOver, world);
-        intro_event(&mut h, &state, IntroEvent::Close, world);
+        intro_event(&mut h, IntroEvent::SoundOver, world);
+        intro_event(&mut h, IntroEvent::Close, world);
         assert_eq!(h.log, ["play"]);
     }
 }

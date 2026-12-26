@@ -1,5 +1,7 @@
 //! `RecordStatistics`' unit tests over a fake world (the C++'s golden is the capture's WSTA, the app profile).
 
+use crate::game_ids::ResourceType;
+use crate::units::player_stats::Statistic;
 use std::collections::HashMap;
 
 use super::statistics::*;
@@ -23,32 +25,32 @@ impl StatsHost for Fake {
         let t = if self.draws.is_empty() { 0.5 } else { self.draws.remove(0) };
         lo + (hi - lo) * t
     }
-    fn max(&self, slot: usize, series: u32) -> u32 {
-        self.values.get(&(slot, series)).map_or(0, |v| v.0)
+    fn max(&self, slot: usize, series: Statistic) -> u32 {
+        self.values.get(&(slot, series as u32)).map_or(0, |v| v.0)
     }
-    fn last(&self, slot: usize, series: u32) -> u32 {
-        self.values.get(&(slot, series)).map_or(0, |v| v.1)
+    fn last(&self, slot: usize, series: Statistic) -> u32 {
+        self.values.get(&(slot, series as u32)).map_or(0, |v| v.1)
     }
-    fn count_increases(&self, slot: usize, series: u32) -> u32 {
-        self.values.get(&(slot, series)).map_or(0, |v| v.2)
+    fn count_increases(&self, slot: usize, series: Statistic) -> u32 {
+        self.values.get(&(slot, series as u32)).map_or(0, |v| v.2)
     }
-    fn points(&self, slot: usize, series: u32) -> Vec<(u32, u32)> {
-        self.points.get(&(slot, series)).cloned().unwrap_or_else(|| vec![(0, 0)])
+    fn points(&self, slot: usize, series: Statistic) -> Vec<(u32, u32)> {
+        self.points.get(&(slot, series as u32)).cloned().unwrap_or_else(|| vec![(0, 0)])
     }
     fn compact(&mut self, slot: usize) {
         self.compacted.push(slot);
     }
-    fn set(&mut self, slot: usize, series: i32, value: i32) {
-        self.sets.push((slot, series, value));
+    fn set(&mut self, slot: usize, series: Statistic, value: i32) {
+        self.sets.push((slot, series as i32, value));
         let e = self.values.entry((slot, series as u32)).or_default();
         e.0 = e.0.max(value as u32);
         e.1 = value as u32;
     }
-    fn cap(&self, slot: usize, r: usize) -> i32 {
-        self.caps.get(&(slot, r)).copied().unwrap_or_default()
+    fn cap(&self, slot: usize, r: ResourceType) -> i32 {
+        self.caps.get(&(slot, r.index())).copied().unwrap_or_default()
     }
-    fn set_cap(&mut self, slot: usize, r: usize, value: i32) {
-        self.caps.insert((slot, r), value);
+    fn set_cap(&mut self, slot: usize, r: ResourceType, value: i32) {
+        self.caps.insert((slot, r.index()), value);
     }
 }
 
@@ -174,17 +176,17 @@ fn owned_scoring_tracks_top_ups_and_respects_recording_gates() {
     arena.restore_gameplay_seed(27);
     let mut scoring =
         Scoring { slots: vec![ScoreData::default(); 3], time: 57, recording: Recording::On, world: &mut arena };
-    scoring.set(1, 7, 1000);
-    scoring.set_cap(1, 2, 300);
-    scoring.set(2, 7, 100);
+    scoring.set(1, Statistic::Food, 1000);
+    scoring.set_cap(1, ResourceType::FOOD, 300);
+    scoring.set(2, Statistic::Food, 100);
     scoring.time = 108;
     record_statistics(&mut scoring, &w);
-    assert_eq!(scoring.max(2, 7), 557);
-    assert_eq!(scoring.cap(2, 2), 284);
-    assert_eq!(scoring.points(2, 7).last(), Some(&(108, 557)));
+    assert_eq!(scoring.max(2, Statistic::Food), 557);
+    assert_eq!(scoring.cap(2, ResourceType::FOOD), 284);
+    assert_eq!(scoring.points(2, Statistic::Food).last(), Some(&(108, 557)));
     scoring.recording = Recording::Loading;
-    scoring.set(2, 7, 2500);
-    assert_eq!(scoring.last(2, 7), 557);
+    scoring.set(2, Statistic::Food, 2500);
+    assert_eq!(scoring.last(2, Statistic::Food), 557);
     assert_eq!(scoring.world.gameplay_seed(), 1_565_832_209);
 }
 
@@ -200,19 +202,19 @@ fn session_scoring_preserves_draw_order_and_confines_computer_time_to_the_archiv
     });
     let players = [0, 1, 2].map(|id| {
         let mut player = Box::new(crate::world::Player::new());
-        player.rts.player_id = id;
+        player.rts.player_id = crate::ids::PlayerId::from_index(id as usize).unwrap();
         player.rts.slot = id as u8;
         player.rts.observer_mode = false;
         player.saved.game_result = 0;
         player.kind.kind = if id == 1 { Human } else { Computer };
         if id == 1 {
-            player.stats_store.set(7, 1000, 57, Recording::On);
-            player.stats_store.set(0x18, 1000, 58, Recording::On);
+            player.stats_store.set(Statistic::Food, 1000, 57, Recording::On);
+            player.stats_store.set(Statistic::TilesExplored, 1000, 58, Recording::On);
             player.saved.resource_caps[2] = 300;
             player.statistics.end_time = 9_000;
         } else if id == 2 {
             player.names.name = crate::wide_text::WideText::from_bytes(b"Computer");
-            player.stats_store.set(7, 100, 57, Recording::On);
+            player.stats_store.set(Statistic::Food, 100, 57, Recording::On);
         }
         Some(arena.register_unplaced_player(player))
     });
@@ -228,7 +230,7 @@ fn session_scoring_preserves_draw_order_and_confines_computer_time_to_the_archiv
     let draws = Arc::new(Mutex::new(Vec::new()));
     let trace = draws.clone();
     arena.observe_draws(move |seed, world| {
-        assert_eq!(world.player_by_handle(players[2]).unwrap().stats_store.last(7), 100);
+        assert_eq!(world.player_by_handle(players[2]).unwrap().stats_store.last(Statistic::Food), 100);
         trace.lock().unwrap().push(seed);
     });
     let scores = sheet.calculate(&mut arena);
@@ -246,10 +248,10 @@ fn session_scoring_preserves_draw_order_and_confines_computer_time_to_the_archiv
     assert_eq!(ai.name, b"Computer");
     assert_eq!(ai.tail.team, 3);
     assert_eq!(ai.tail.end_time, 10_000);
-    assert_eq!(ai.statistics.last(0x18), 819);
+    assert_eq!(ai.statistics.last(Statistic::TilesExplored), 819);
     let live = arena.player_by_handle(players[2]).unwrap();
-    assert_eq!(live.stats_store.last(0x18), 0);
-    assert_eq!(live.stats_store.last(7), 557);
+    assert_eq!(live.stats_store.last(Statistic::TilesExplored), 0);
+    assert_eq!(live.stats_store.last(Statistic::Food), 557);
     assert_eq!(live.saved.resource_caps[2], 284);
     assert_eq!(ai.tail.resources[2], 284);
     assert_eq!(arena.gameplay_seed(), reference.seed);

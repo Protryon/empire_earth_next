@@ -7,7 +7,6 @@ use crate::iced_ui::ScreenId;
 #[cfg(test)]
 use crate::ui_host::screen_numbers::{EE_SCREENS_TEXT_CAMPAIGN, EE_SCREENS_TEXT_PLAYER, EE_SCREENS_TEXT_VERSION};
 use ee_base::string_ids;
-use std::cell::RefCell;
 
 use crate::menu::menu_event::MenuEvent;
 use crate::menu::scenario_screens::CampaignEvent;
@@ -180,7 +179,7 @@ pub enum CampaignField {
 }
 
 /// The control of the single player menu's name box.
-pub(super) const SP_NAME_BOX: u32 = 8;
+pub(crate) const SP_NAME_BOX: u32 = 8;
 
 /// The toolkit's and the game's calls the menus make. Texts are the game's UTF-8 bytes.
 pub trait MenuHost {
@@ -219,12 +218,38 @@ pub trait MenuHost {
     fn start_local_server(&mut self, human: &[u8], sim_world: &mut ee_sim::World);
 }
 
-/// The menus' state: the campaigns' descriptions and first scenarios (Roman, Pacific, Asian, learning), as the play
-/// campaign screen loaded them (the original's file statics; its unused demo campaign's are gone).
+/// The preload data for one of the campaigns supplied with the game.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Menus {
-    pub descriptions: [Vec<u8>; 4],
-    pub first_scenarios: [Vec<u8>; 4],
+pub struct CampaignInfo {
+    pub description: Vec<u8>,
+    pub first_scenario: Vec<u8>,
+}
+
+/// The picker loads the ordinary campaigns on open. The tutorial loads only when selected.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CampaignCatalog([CampaignInfo; 4]);
+
+impl CampaignCatalog {
+    pub fn entry(&mut self, campaign: BuiltInCampaign) -> &mut CampaignInfo {
+        &mut self.0[campaign.index()]
+    }
+
+    /// A hover outside the three regular buttons clears the description.
+    pub fn description(&self, button: usize) -> &[u8] {
+        self.0[..3].get(button).map_or(&[], |info| info.description.as_slice())
+    }
+}
+
+/// Operate on a single campaign between calls to the host. Neither file access nor
+/// the opening of another screen holds the UI mailbox.
+pub trait CampaignStore {
+    fn with_campaign<R>(&mut self, campaign: BuiltInCampaign, edit: impl FnOnce(&mut CampaignInfo) -> R) -> R;
+}
+
+impl CampaignStore for CampaignCatalog {
+    fn with_campaign<R>(&mut self, campaign: BuiltInCampaign, edit: impl FnOnce(&mut CampaignInfo) -> R) -> R {
+        edit(self.entry(campaign))
+    }
 }
 
 /// Each character's first byte, as `EEIsValidName` reads a `UWideString` (`operator[]` over `PlatMbsNInc`).
@@ -273,35 +298,22 @@ fn random_map<H: MenuHost>(host: &mut H, sim_world: &mut ee_sim::World) {
     }
 }
 
-/// The description the play campaign screen shows while the pointer is over campaign `campaign`'s button (0..3, as
-/// its open loaded it; none for another), as the mouse over put it into the form's label.
-pub fn campaign_description(state: &Menus, campaign: usize) -> Vec<u8> {
-    if campaign < 3 {
-        state.descriptions[campaign].clone()
-    } else {
-        Vec::new()
-    }
-}
-
 /// A campaign's description and first scenario from its file (`LoadCampaignInfo`); a campaign that does not load
 /// gets the no-description text and keeps its first scenario.
 fn load_campaign_info<H: MenuHost>(
     host: &mut H,
-    state: &RefCell<Menus>,
+    state: &mut impl CampaignStore,
     campaign: BuiltInCampaign,
     sim_world: &mut ee_sim::World,
 ) {
     let name = host.text(MenuText::Campaign(campaign), sim_world);
-    let index = campaign.index();
     match host.campaign_info(&name, sim_world) {
         Some((description, first)) => {
-            let mut s = state.borrow_mut();
-            s.descriptions[index] = description;
-            s.first_scenarios[index] = first;
+            state.with_campaign(campaign, |info| *info = CampaignInfo { description, first_scenario: first });
         }
         None => {
             let text = host.string(string_ids::IDS_NO_DESCRIPTION_PROVIDED, sim_world);
-            state.borrow_mut().descriptions[index] = text;
+            state.with_campaign(campaign, |info| info.description = text);
         }
     }
 }
@@ -310,16 +322,12 @@ fn load_campaign_info<H: MenuHost>(
 /// the learning campaign), with Please wait while it opens (`StartCampaign`).
 fn start_campaign<H: MenuHost>(
     host: &mut H,
-    state: &RefCell<Menus>,
+    state: &mut impl CampaignStore,
     campaign: BuiltInCampaign,
     sim_world: &mut ee_sim::World,
 ) {
     let name = host.text(MenuText::Campaign(campaign), sim_world);
-    let index = campaign.index();
-    let (description, first) = {
-        let s = state.borrow();
-        (s.descriptions[index].clone(), s.first_scenarios[index].clone())
-    };
+    let CampaignInfo { description, first_scenario: first } = state.with_campaign(campaign, |info| info.clone());
     host.set_campaign(CampaignField::Name, &name, sim_world);
     host.set_campaign(CampaignField::Description, &description, sim_world);
     host.apply(MenuEffect::UnlockScenarios(campaign == BuiltInCampaign::Tutorial), sim_world);
@@ -335,7 +343,12 @@ fn start_campaign<H: MenuHost>(
     }
 }
 
-pub fn execute<H: MenuHost>(host: &mut H, state: &RefCell<Menus>, command: MenuCommand, sim_world: &mut ee_sim::World) {
+pub fn execute<H: MenuHost>(
+    host: &mut H,
+    state: &mut impl CampaignStore,
+    command: MenuCommand,
+    sim_world: &mut ee_sim::World,
+) {
     match command {
         MenuCommand::MainOpened => {
             // (the copyright label shown, the build label's version and the media dump's two hot keys are the main
@@ -408,7 +421,6 @@ pub fn execute<H: MenuHost>(host: &mut H, state: &RefCell<Menus>, command: MenuC
             start_campaign(host, state, campaign, sim_world)
         }
         MenuCommand::CampaignOpened => {
-            // (the campaign buttons' mouse-over descriptions are the screen's: campaign_description)
             for campaign in [BuiltInCampaign::Roman, BuiltInCampaign::Pacific, BuiltInCampaign::Asian] {
                 load_campaign_info(host, state, campaign, sim_world);
             }
@@ -518,7 +530,7 @@ mod tests {
 
     fn run(command: MenuCommand, typed: &str, sim_world: &mut ee_sim::World) -> Vec<String> {
         let mut h = Rec { box_text: typed.as_bytes().to_vec(), ..Default::default() };
-        execute(&mut h, &RefCell::default(), command, sim_world);
+        execute(&mut h, &mut CampaignCatalog::default(), command, sim_world);
         h.calls
     }
 
@@ -580,16 +592,33 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_reload_changes_the_description_but_keeps_the_first_scenario() {
+        let mut state = CampaignCatalog::default();
+        let mut host = Rec::default();
+        let mut world = ee_sim::World::new();
+        state.entry(BuiltInCampaign::Pacific).first_scenario = b"earlier".to_vec();
+        state.entry(BuiltInCampaign::Tutorial).description = b"learning".to_vec();
+        execute(&mut host, &mut state, MenuCommand::CampaignOpened, &mut world);
+        assert_eq!(state.description(1), b"S7124");
+        assert_eq!(state.entry(BuiltInCampaign::Pacific).first_scenario, b"earlier");
+        assert_eq!(state.entry(BuiltInCampaign::Tutorial).description, b"learning");
+        assert_eq!(state.description(3), b"");
+        assert_eq!(state.description(usize::MAX), b"");
+        let mut next = CampaignCatalog::default();
+        assert!(next.entry(BuiltInCampaign::Pacific).first_scenario.is_empty());
+    }
+
+    #[test]
     fn the_play_campaign_screen() {
         let sim_world = &mut ee_sim::World::new();
-        let state = RefCell::default();
+        let mut state = CampaignCatalog::default();
         let mut h = Rec::default();
         // the descriptions are loaded on open (the Pacific campaign's file does not load), then shown and used
-        execute(&mut h, &state, MenuCommand::CampaignOpened, sim_world);
-        assert_eq!(campaign_description(&state.borrow(), 1), b"S7124");
-        assert_eq!(campaign_description(&state.borrow(), 0), b"DT8.0");
-        assert_eq!(campaign_description(&state.borrow(), 3), b"");
-        execute(&mut h, &state, MenuCommand::Play(BuiltInCampaign::Roman), sim_world);
+        execute(&mut h, &mut state, MenuCommand::CampaignOpened, sim_world);
+        assert_eq!(state.description(1), b"S7124");
+        assert_eq!(state.description(0), b"DT8.0");
+        assert_eq!(state.description(3), b"");
+        execute(&mut h, &mut state, MenuCommand::Play(BuiltInCampaign::Roman), sim_world);
         assert_eq!(
             h.calls,
             [
@@ -605,9 +634,9 @@ mod tests {
         );
         h.calls.clear();
         h.missing = true;
-        execute(&mut h, &state, MenuCommand::Play(BuiltInCampaign::Tutorial), sim_world);
-        execute(&mut h, &state, MenuCommand::CustomCampaign, sim_world);
-        execute(&mut h, &state, MenuCommand::LeaveCampaign, sim_world);
+        execute(&mut h, &mut state, MenuCommand::Play(BuiltInCampaign::Tutorial), sim_world);
+        execute(&mut h, &mut state, MenuCommand::CustomCampaign, sim_world);
+        execute(&mut h, &mut state, MenuCommand::LeaveCampaign, sim_world);
         assert_eq!(
             h.calls,
             [
@@ -625,7 +654,7 @@ mod tests {
                 "ShowSinglePlayer"
             ]
         );
-        assert_eq!(state.borrow().first_scenarios[1], b"");
+        assert_eq!(state.entry(BuiltInCampaign::Pacific).first_scenario, b"");
     }
 
     #[test]

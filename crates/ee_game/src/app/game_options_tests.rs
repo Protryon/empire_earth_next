@@ -2,7 +2,9 @@
 
 use crate::app::game_options::*;
 use crate::app::save_io::*;
+use ee_base::fs;
 use ee_sim::ai::seat::ComputerEngine;
+use ee_sim::save_versions::SaveVersion;
 
 #[test]
 fn stock_population_limits_match_the_pre_game_defaults() {
@@ -45,39 +47,39 @@ impl File {
     }
 }
 
-const EOF: i32 = 9;
+const EOF: fs::Error = fs::Error::Failed;
 
 impl ee_sim::units::save_prim::SaveIo for File {
-    fn transfer(&mut self, field: ee_sim::units::save_prim::Primitive<'_>) -> i32 {
+    fn transfer(&mut self, field: ee_sim::units::save_prim::Primitive<'_>) -> fs::Result<()> {
         use ee_sim::units::save_prim::Primitive::*;
         match field {
             ReadU32(v) => {
                 self.reads += 1;
-                let Some(bytes) = self.take(4) else { return EOF };
+                let Some(bytes) = self.take(4) else { return Err(EOF) };
                 *v = u32::from_le_bytes(bytes.try_into().unwrap());
             }
             WriteU32(v) => self.bytes.extend_from_slice(&v.to_le_bytes()),
             ReadI32(v) => {
                 self.reads += 1;
-                let Some(bytes) = self.take(4) else { return EOF };
+                let Some(bytes) = self.take(4) else { return Err(EOF) };
                 *v = i32::from_le_bytes(bytes.try_into().unwrap());
             }
             WriteI32(v) => self.bytes.extend_from_slice(&v.to_le_bytes()),
             ReadF32(v) => {
                 self.reads += 1;
-                let Some(bytes) = self.take(4) else { return EOF };
+                let Some(bytes) = self.take(4) else { return Err(EOF) };
                 *v = f32::from_le_bytes(bytes.try_into().unwrap());
             }
             WriteF32(v) => self.bytes.extend_from_slice(&v.to_le_bytes()),
             ReadBool(v) => {
                 self.reads += 1;
-                let Some(bytes) = self.take(1) else { return EOF };
+                let Some(bytes) = self.take(1) else { return Err(EOF) };
                 *v = bytes[0] != 0;
             }
             WriteBool(v) => self.bytes.push(u8::from(v)),
             _ => panic!("unexpected options field"),
         }
-        0
+        Ok(())
     }
 }
 impl File {
@@ -91,19 +93,18 @@ impl File {
     }
 }
 impl SaveHost for File {
-    fn save_text(&mut self, text: Text) -> i32 {
+    fn save_text(&mut self, text: Text) -> fs::Result<()> {
         let s = self.text(text).clone();
         self.put_string(&s);
-        0
+        Ok(())
     }
 }
 impl LoadHost for File {
-    fn load_text(&mut self, text: Text) -> i32 {
+    fn load_text(&mut self, text: Text) -> fs::Result<()> {
         self.reads += 1;
         self.loaded.push(text);
-        let Some(s) = self.get_string() else { return EOF };
-        *self.text(text) = s;
-        0
+        *self.text(text) = self.get_string().ok_or(EOF)?;
+        Ok(())
     }
     fn variant_known(&mut self, index: u32) -> bool {
         self.checked_variant = true;
@@ -181,7 +182,7 @@ fn defaults_are_the_constructors() {
 #[test]
 fn save_then_load_is_the_same_and_in_file_order() {
     let (o, players, mut f) = sample();
-    assert_eq!(save(&mut f, &o, &players), 0);
+    save(&mut f, &o, &players).unwrap();
     // 16 slots of (4 + name + 4*6 + 3 + 4) bytes, the options' 10 longs, 8 bools, 2 strings, a long, a bool, a
     // string; port: Lock Difficulty's bool
     let names: usize = (0..16).map(|i| 4 + format!("slot {i}").len()).sum();
@@ -191,8 +192,7 @@ fn save_then_load_is_the_same_and_in_file_order() {
     let mut g = File { bytes, names: vec![String::new(); 16], ..Default::default() };
     let mut o2 = options_default(&limits());
     let mut p2 = vec![EeAppOptionsPlayerFields::open(); 16];
-    let (major, minor) = ee_sim::save_versions::CURRENT;
-    assert_eq!(load(&mut g, &mut o2, &mut p2, major, minor, &limits()), 0);
+    load(&mut g, &mut o2, &mut p2, SaveVersion::CURRENT, &limits()).unwrap();
     assert_eq!(g.at, g.bytes.len());
     let mut want = players.clone();
     for p in &mut want {
@@ -209,25 +209,24 @@ fn save_then_load_is_the_same_and_in_file_order() {
 #[test]
 fn loading_a_slot_discards_the_previous_lobby_computers_difficulty() {
     let (_, players, mut file) = sample();
-    assert_eq!(save_player(&mut file, &players[0], 0), 0);
+    save_player(&mut file, &players[0], 0).unwrap();
     let mut reused = EeAppOptionsPlayerFields::open();
     reused.computer_difficulty = Some(2);
-    let (major, minor) = ee_sim::save_versions::CURRENT;
-    assert_eq!(load_player(&mut file, &mut reused, 0, major, minor, &limits()), 0);
+    load_player(&mut file, &mut reused, 0, SaveVersion::CURRENT, &limits()).unwrap();
     assert_eq!(reused.computer_difficulty, None);
 }
 
 #[test]
 fn a_save_before_0_287_has_no_lock_difficulty() {
     let (o, players, mut f) = sample();
-    save(&mut f, &o, &players);
+    save(&mut f, &o, &players).unwrap();
     // 0.286: the options end at the map name; the lock reads off
     let mut g =
         File { bytes: f.bytes[..f.bytes.len() - 1].to_vec(), names: vec![String::new(); 16], ..Default::default() };
     let mut o2 = options_default(&limits());
     o2.lock_difficulty = true;
     let mut p2 = vec![EeAppOptionsPlayerFields::open(); 16];
-    assert_eq!(load(&mut g, &mut o2, &mut p2, 0, 286, &limits()), 0);
+    load(&mut g, &mut o2, &mut p2, SaveVersion::minor(286), &limits()).unwrap();
     assert_eq!(g.at, g.bytes.len());
     assert!(!o2.lock_difficulty);
 }
@@ -235,12 +234,24 @@ fn a_save_before_0_287_has_no_lock_difficulty() {
 #[test]
 fn old_saves_renumber_the_engine_and_lack_the_map_name() {
     let (o, players, mut f) = sample();
-    save(&mut f, &o, &players);
+    save(&mut f, &o, &players).unwrap();
+    for (version, numbers) in [
+        (SaveVersion::minor(251), [0, 2, 1]),
+        (SaveVersion::minor(253), [0, 1, 2]),
+        (SaveVersion::new(1, 0), [0, 1, 2]),
+    ] {
+        let mut file = File { bytes: f.bytes.clone(), names: vec![String::new(); 16], ..Default::default() };
+        for (slot, expected) in numbers.into_iter().enumerate() {
+            let mut seat = EeAppOptionsPlayerFields::open();
+            load_player(&mut file, &mut seat, slot, version, &limits()).unwrap();
+            assert_eq!(seat.engine.number(), expected, "{version:?}, slot {slot}");
+        }
+    }
     // 0.252: 1 was the first AI, 2 random
     let mut g = File { bytes: f.bytes.clone(), names: vec![String::new(); 16], ..Default::default() };
     let mut p2 = vec![EeAppOptionsPlayerFields::open(); 16];
     let mut o2 = options_default(&limits());
-    load(&mut g, &mut o2, &mut p2, 0, 252, &limits());
+    load(&mut g, &mut o2, &mut p2, SaveVersion::minor(252), &limits()).unwrap();
     let engines: Vec<_> = p2.iter().map(|p| p.engine.number()).collect();
     assert_eq!(&engines[..6], &[0, 2, 1, 0, 0, 0]);
     // before 0.200 the map name is not read (nor, before 0.251, the engine): the save without each slot's engine
@@ -254,7 +265,7 @@ fn old_saves_renumber_the_engine_and_lack_the_map_name() {
     }
     old.extend_from_slice(&f.bytes[at..f.bytes.len() - (4 + 5 + 1)]);
     let mut g = File { bytes: old, names: vec![String::new(); 16], ..Default::default() };
-    assert_eq!(load(&mut g, &mut o2, &mut p2, 0, 199, &limits()), 0);
+    load(&mut g, &mut o2, &mut p2, SaveVersion::minor(199), &limits()).unwrap();
     assert_eq!(g.at, g.bytes.len());
     assert!(!g.loaded.contains(&Text::MapName));
     assert_eq!((o2.campaign_checksum, p2[5].engine, p2[15].color), (0xdead_beef, ComputerEngine::Classic, 0));
@@ -266,19 +277,19 @@ fn load_falls_back_for_unknown_resources_and_variants() {
     let (mut o, players, mut f) = sample();
     o.resources = 9;
     o.variant = 2;
-    save(&mut f, &o, &players);
+    save(&mut f, &o, &players).unwrap();
     let mut g =
         File { bytes: f.bytes.clone(), names: vec![String::new(); 16], unknown_variant: Some(2), ..Default::default() };
     let mut o2 = options_default(&limits());
     let mut p2 = vec![EeAppOptionsPlayerFields::open(); 16];
-    load(&mut g, &mut o2, &mut p2, 0, 280, &limits());
+    load(&mut g, &mut o2, &mut p2, SaveVersion::minor(280), &limits()).unwrap();
     assert_eq!((o2.resources, o2.variant), (0, 0));
     // a variant out of range is not asked about
     o.variant = 7;
     let mut f = File { names: f.names.clone(), strings: f.strings.clone(), ..Default::default() };
-    save(&mut f, &o, &players);
+    save(&mut f, &o, &players).unwrap();
     let mut g = File { bytes: f.bytes.clone(), names: vec![String::new(); 16], ..Default::default() };
-    load(&mut g, &mut o2, &mut p2, 0, 280, &limits());
+    load(&mut g, &mut o2, &mut p2, SaveVersion::minor(280), &limits()).unwrap();
     assert_eq!(o2.variant, 0);
     assert!(!g.checked_variant);
 }
@@ -286,12 +297,23 @@ fn load_falls_back_for_unknown_resources_and_variants() {
 #[test]
 fn a_read_error_stops_the_load() {
     let (o, players, mut f) = sample();
-    save(&mut f, &o, &players);
+    save(&mut f, &o, &players).unwrap();
     f.bytes.truncate(10);
     let mut g = File { bytes: f.bytes.clone(), names: vec![String::new(); 16], ..Default::default() };
     let mut o2 = options_default(&limits());
     let mut p2 = vec![EeAppOptionsPlayerFields::open(); 16];
-    assert_eq!(load(&mut g, &mut o2, &mut p2, 0, 280, &limits()), EOF);
+    p2[0].engine = ComputerEngine::Random;
+    p2[0].computer_difficulty = Some(2);
+    o2.lock_difficulty = true;
+    o2.variant = 1;
+    g.unknown_variant = Some(1);
+    assert_eq!(load(&mut g, &mut o2, &mut p2, SaveVersion::minor(280), &limits()), Err(EOF));
+    assert_eq!(p2[0].loaded_type, players[0].kind as i32);
+    assert_eq!(p2[0].engine, ComputerEngine::Classic);
+    assert_eq!(p2[0].computer_difficulty, None);
+    assert!(!o2.lock_difficulty);
+    assert!(g.checked_variant);
+    assert_eq!(o2.variant, 0);
     // the first slot's type read, its name failed; nothing after the failure
     let reads = g.reads;
     assert_eq!(reads, 2);

@@ -59,7 +59,7 @@ impl Driver {
             Some(f) => {
                 let _ = f.write_all(&head);
             }
-            None => self.game.write(1, &head, false),
+            None => self.game.write(Output::Stdout { flush: false }, &head),
         }
         let head = out.preamble_log.clone();
         if let Some(f) = out.log.as_mut() {
@@ -76,7 +76,7 @@ impl Driver {
         {
             let mut out = lock(&self.out);
             out.state = OutState::Between;
-            self.game.write(1, b"", true);
+            self.game.write(Output::Stdout { flush: true }, b"");
             for mut f in [out.trace.take(), out.log.take()].into_iter().flatten() {
                 code = trace_status(code, "batch trace", f.flush());
             }
@@ -99,13 +99,11 @@ impl Driver {
         code
     }
 
-    // (c_long and c_ulong are 64-bit off Windows)
-    #[allow(clippy::unnecessary_cast)]
     pub(super) fn switches(&self) -> EeSimDriverSwitches {
         let o = self.opt();
         EeSimDriverSwitches {
-            seed: o.load_save.is_empty().then_some(o.seed as u32),
-            port_offset: if o.port_offset >= 0 { o.port_offset as i32 } else { -1 },
+            seed: o.load_save.is_empty().then_some(o.seed),
+            port_offset: if o.port_offset >= 0 { o.port_offset } else { -1 },
             scenario_dialogs: o.answers_dialogs(),
         }
     }
@@ -153,7 +151,7 @@ impl Driver {
             self.note("UI lobby");
             self.phase("menus");
             self.set_up_lobby(session_cell);
-            self.click(ScreenId::RandomMap, 10, session_cell);
+            self.click(ScreenId::RandomMap, LobbyControl::Start.number(), session_cell);
             self.note("UI start");
             self.phase("lobby");
         }

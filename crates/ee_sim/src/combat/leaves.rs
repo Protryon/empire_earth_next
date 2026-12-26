@@ -550,7 +550,7 @@ pub(super) fn sight_in(
     viewer: Option<Option<PlayerHandle>>,
     explored: bool,
 ) -> Sight {
-    use super::store::{player_of_in, unit_of_in, StoredComplex};
+    use super::store::{at_war_in, player_number_in, unit_of_in, StoredComplex};
     let tracked = || {
         world.map()?;
         let viewer = match viewer {
@@ -566,8 +566,8 @@ pub(super) fn sight_in(
         && record.cloaked != 0
         && record.player != Some(player)
     {
-        let id = player_of_in(world, record.player).map_or(0, |p| p.id) as usize;
-        if player_of_in(world, Some(player)).is_some_and(|p| p.enemies.get(id).is_some_and(|&v| v != 0)) {
+        let id = player_number_in(world, record.player);
+        if at_war_in(world, Some(player), id) {
             return Sight::Visible(false);
         }
     }

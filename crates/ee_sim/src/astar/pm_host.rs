@@ -12,9 +12,10 @@ use crate::astar::kinds::MachineType;
 use crate::astar::path_search::TileWorld;
 use crate::astar::path_splice::{path_revs, EePathPoint};
 use crate::astar::pm::*;
+use crate::astar::pm_record::RequestStamp;
 use crate::astar::world_view::search_terrain;
 use crate::game_ids::TerrainType;
-use crate::ids::{GroupId, MapHandle, UnitHandle};
+use crate::ids::{GroupId, MapHandle, SavedUnitId, UnitHandle};
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::units::step::{StepUnit, UnitStep};
@@ -383,7 +384,7 @@ impl TileRequest {
         });
         let history = unit.and_then(|id| Self::count_request(w, id)).map(|id| {
             let time = PathClock::read(w).time;
-            (id, time)
+            RequestStamp::from_record(id, time)
         });
         Some(Self { to, kind, history, walker, waypoint_count })
     }
@@ -398,7 +399,7 @@ impl TileRequest {
         let id = u.rts.unit_id;
         let owner = u.rts.player;
         let player = owner.and_then(|id| w.player_by_handle(w.player_key(id)));
-        player.is_none_or(|p| !p.is_human() || p.raw_id() == 0).then_some(id)
+        player.is_none_or(|p| !p.is_human() || p.player_id() == crate::ids::PlayerId::GAIA).then_some(id)
     }
 }
 
@@ -447,7 +448,7 @@ fn complex_unit(world: &crate::World, unit: Option<UnitHandle>) -> Option<UnitHa
 
 /// Region pruning must follow the current owner bucket, not an older
 /// generation still retained by the path it is about to cancel.
-pub(super) fn saved_unit(world: &crate::World, id: u32) -> Option<UnitHandle> {
+pub(super) fn saved_unit(world: &crate::World, id: SavedUnitId) -> Option<UnitHandle> {
     complex_unit(world, crate::units::uu_cases::saved_order_unit(world, id))
 }
 
@@ -456,7 +457,7 @@ impl TileRequest {
         let request = Self::prepare(step.world, step.key, to, graph)?;
         let missing = MissingUnit::record(
             step.world,
-            matches!(request.history, Some((EE_PATH_NO_UNIT, _))).then(|| step.handle).flatten(),
+            matches!(request.history, Some(RequestStamp { unit: None, .. })).then(|| step.handle).flatten(),
         );
         Some((request, missing))
     }
@@ -505,7 +506,7 @@ impl UnitStart {
                 .key
                 .and_then(|id| UnitView::from_world_id(step.world, id))
                 .and_then(|u| u.player_in(step.world))
-                .map_or(0, |p| p.id() as i32);
+                .map_or(crate::ids::PlayerId::GAIA, |p| p.player_id());
             let count = (sub_sectors_in(step.world).len() + 1) as i32;
             (UnitSearch::Graph { player, count }, MissingUnit::default())
         } else {
@@ -701,7 +702,7 @@ mod tests {
         assert_eq!(world.units().get(id).unwrap().complex.num_path_requests, 0);
         let next = TileRequest::prepare(&mut world, Some(id), (8, 9), GraphAttempt::Skipped).unwrap();
         assert_eq!(next.to, (8, 9));
-        assert_eq!(next.history, Some((310, 0)));
+        assert_eq!(next.history, Some(RequestStamp::from_record(310, 0)));
         assert_eq!((next.walker, next.waypoint_count), (Some(310), 1));
         assert_eq!(world.units().get(id).unwrap().complex.num_path_requests, 1);
         world.units_mut().remove(id).unwrap();
@@ -830,7 +831,7 @@ mod tests {
         let other = Some(crate::ids::AreaHandle::fixture(99));
         let (_, sector) = world.areas_mut().alloc(EeAStarCmTable::PathSectors);
         let (_, sub) = world.areas_mut().alloc(EeAStarCmTable::PathSubSectors);
-        world.areas_mut().sector_mut(sector).unwrap().center = crate::astar::hull::EeHullPoint { x: 14, y: 23 };
+        world.areas_mut().sector_mut(sector).unwrap().center = TilePoint { x: 14, y: 23 };
         let rec = &mut world.areas_mut().sub_mut(sub).unwrap().rec;
         rec.sector = Some(sector);
         rec.id = 19;
@@ -852,7 +853,7 @@ mod tests {
         assert_eq!(resolve(&a, 7), tag(0x1100));
         assert_eq!(resolve(&b, 7), tag(0x2200));
         assert!(a.unit_ids.unregister(7, Some(UnitHandle::fixture(0x1100))));
-        assert_eq!(saved_unit(&a, 7), None);
+        assert_eq!(saved_unit(&a, SavedUnitId::new(7)), None);
         assert_eq!(resolve(&a, 7), tag(0x1100));
         assert_eq!(resolve(&b, 7), tag(0x2200));
         assert!(!a.unit_ids.unregister(7, Some(UnitHandle::fixture(0x1100))));

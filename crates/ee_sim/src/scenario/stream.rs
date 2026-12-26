@@ -3,14 +3,11 @@
 //! A manager and all its children reborrow one scenario store and one file.
 //! Capture delivery belongs to the caller after the stream has finished.
 
-// `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
-
 pub use super::lists::ScenarioElementKind;
 use super::save;
 use super::store::ScenarioStore;
 use crate::ids::{ClassId, ScenarioElementId, ScenarioManagerId};
-use crate::save_versions::LoadSource;
+use crate::save_versions::{LoadSource, SaveVersion};
 use ee_base::fs::{Error, FsFile, FsWrite, GameFile, MemoryBuffer};
 
 use super::trigger_members::TriggerList;
@@ -123,7 +120,7 @@ struct EeScenarioStream<'a, F = GameFile> {
     store: &'a mut ScenarioStore,
     file: &'a mut F,
     target: StreamTarget,
-    version: (u32, u32),
+    version: SaveVersion,
 }
 
 impl<F: ScenarioFile> EeScenarioStream<'_, F> {
@@ -174,14 +171,13 @@ impl<F: ScenarioFile> EeScenarioStream<'_, F> {
             unit_id: fields.unit_id,
             cinematic: fields.is_cinematic,
         };
-        let (major, minor) = self.version;
         let mut child = EeScenarioStream {
             store: self.store,
             file: self.file,
             target: StreamTarget::Message(id, index),
             version: self.version,
         };
-        let result = save::message_io(&mut child, &mut n, major, minor, save);
+        let result = save::message_io(&mut child, &mut n, self.version, save);
         if !save {
             let fields = &mut self.store.manager_mut(id).expect("live manager").messages.items[index].fields;
             fields.scroll_speed = n.scroll_speed;
@@ -213,7 +209,7 @@ pub fn manager_save_bytes(store: &mut ScenarioStore, id: ScenarioManagerId) -> e
         return Err(Error::Failed);
     }
     let mut file = MemoryBuffer::new(1024, true, 1);
-    Error::check(manager_save_in(store, id, &mut file, crate::save_versions::CURRENT))?;
+    Error::check(manager_save_in(store, id, &mut file, SaveVersion::CURRENT))?;
     Ok(file.contents().to_vec())
 }
 
@@ -224,14 +220,14 @@ pub fn manager_load_bytes(
     bytes: &[u8],
     source: LoadSource,
 ) -> ee_base::fs::Result<ScenarioManagerId> {
-    manager_load_version(store, bytes, crate::save_versions::CURRENT, source)
+    manager_load_version(store, bytes, SaveVersion::CURRENT, source)
 }
 
 /// A native save supplies its original manager version in the directory.
 pub(crate) fn manager_load_version(
     store: &mut ScenarioStore,
     bytes: &[u8],
-    version: (u32, u32),
+    version: SaveVersion,
     source: LoadSource,
 ) -> ee_base::fs::Result<ScenarioManagerId> {
     let mut file = MemoryBuffer::over(bytes.into(), 1024, true);
@@ -250,14 +246,14 @@ pub(super) fn manager_save_in(
     store: &mut ScenarioStore,
     id: ScenarioManagerId,
     file: &mut impl ScenarioFile,
-    version: (u32, u32),
+    version: SaveVersion,
 ) -> i32 {
     let manager = store.manager(id).expect("live manager");
     let fields = manager.fields;
     let entries = manager.timed.entries.clone();
     let target = StreamTarget::Manager(id, LoadSource::SavedGame);
     let mut stream = EeScenarioStream { store, file, target, version };
-    super::manager::save(&mut stream, &fields, &entries, version.1)
+    super::manager::save(&mut stream, &fields, &entries, version.minor)
 }
 
 /// A scenario starts without the saved game's pending effects. Keep all
@@ -266,11 +262,11 @@ pub(super) fn manager_load_in(
     store: &mut ScenarioStore,
     id: ScenarioManagerId,
     file: &mut impl ScenarioFile,
-    version: (u32, u32),
+    version: SaveVersion,
     source: LoadSource,
 ) -> i32 {
     let mut fields = store.manager(id).expect("live manager").fields;
-    let minor = version.1;
+    let minor = version.minor;
     let mut entries = Vec::new();
     let target = StreamTarget::Manager(id, source);
     let mut stream = EeScenarioStream { store, file, target, version };
@@ -287,10 +283,9 @@ pub(super) fn record_io_in(
     kind: ScenarioElementKind,
     id: ScenarioElementId,
     file: &mut impl ScenarioFile,
-    version: (u32, u32),
+    version: SaveVersion,
     save: bool,
 ) -> i32 {
-    let (major, minor) = version;
     let mut stream = EeScenarioStream { store, file, target: StreamTarget::Element(id), version };
     let element = stream.store.element(id).expect("live scenario element");
     match kind {
@@ -306,18 +301,18 @@ pub(super) fn record_io_in(
         ScenarioElementKind::Effects | ScenarioElementKind::Pending => {
             let mut fields = element.as_effect().expect("live effect").fields;
             if save {
-                return save::effect_save(&mut stream, &fields, major, minor);
+                return save::effect_save(&mut stream, &fields, version);
             }
-            let result = save::effect_load(&mut stream, &mut fields, major, minor);
+            let result = save::effect_load(&mut stream, &mut fields, version);
             stream.store.element_mut(id).unwrap().as_effect_mut().unwrap().fields = fields;
             result
         }
         ScenarioElementKind::Objects => {
             let mut fields = element.as_object().expect("live object").fields;
             if save {
-                return save::object_save(&mut stream, &fields, minor);
+                return save::object_save(&mut stream, &fields, version);
             }
-            let result = save::object_load(&mut stream, &mut fields, major, minor);
+            let result = save::object_load(&mut stream, &mut fields, version);
             stream.store.element_mut(id).unwrap().as_object_mut().unwrap().fields = fields;
             result
         }
@@ -614,7 +609,7 @@ impl Stream for Bytes {
     fn read_ulong(&mut self, value: &mut u32) -> i32 {
         match self.u32() {
             Some(v) => {
-                *value = v as u32;
+                *value = v;
                 0
             }
             None => 9,
@@ -623,7 +618,7 @@ impl Stream for Bytes {
     fn read_long(&mut self, value: &mut i32) -> i32 {
         match self.u32() {
             Some(v) => {
-                *value = v as i32 as i32;
+                *value = v as i32;
                 0
             }
             None => 9,
@@ -648,11 +643,11 @@ impl Stream for Bytes {
         }
     }
     fn write_ulong(&mut self, value: u32) -> i32 {
-        self.data.extend_from_slice(&(value as u32).to_le_bytes());
+        self.data.extend_from_slice(&value.to_le_bytes());
         0
     }
     fn write_long(&mut self, value: i32) -> i32 {
-        self.data.extend_from_slice(&(value as i32).to_le_bytes());
+        self.data.extend_from_slice(&value.to_le_bytes());
         0
     }
     fn write_float(&mut self, value: f32) -> i32 {
@@ -807,7 +802,7 @@ mod tests {
                         store,
                         file,
                         target: StreamTarget::Manager(mid, source),
-                        version: (1, 300),
+                        version: SaveVersion::new(1, 300),
                     },
                     mid,
                 );
@@ -1052,7 +1047,7 @@ mod tests {
             manager.messages.items[0].sound.assign_str("voice");
             manager.data.last_chat_text.assign_str("done");
             manager.media_strings.instructions.assign_str("sail");
-            s.version = crate::save_versions::CURRENT;
+            s.version = SaveVersion::CURRENT;
             let bytes = manager_save_bytes(s.store, mid).unwrap();
             assert_eq!(manager_save_in(s.store, mid, s.file, s.version), 0);
             assert_eq!(s.file.as_file().length().unwrap() as usize, bytes.len());
@@ -1122,7 +1117,7 @@ mod tests {
     fn a_seq_stops_at_the_first_error_and_keeps_it() {
         let mut b = Bytes::over(vec![1, 0, 0, 0, 2, 0]);
         let mut s = Seq::new(&mut b);
-        let (mut x, mut y, mut z) = (7 as u32, 8 as u32, 9 as u32);
+        let (mut x, mut y, mut z) = (7_u32, 8_u32, 9_u32);
         s.ulong(&mut x);
         s.ulong(&mut y);
         s.ulong(&mut z);

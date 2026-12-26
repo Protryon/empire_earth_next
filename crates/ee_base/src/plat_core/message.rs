@@ -1,5 +1,5 @@
 //! A modal message to the user, a line for a developer, and the system facts the engine asks about. Windows calls
-//! the Win32 functions (`MessageBoxA`, `OutputDebugStringA`...); POSIX has the installed handler, else
+//! the Win32 functions (`MessageBoxW`, `OutputDebugStringA`...); POSIX has the installed handler, else
 //! stderr, and the locale table below.
 
 use std::ffi::CStr;
@@ -71,6 +71,13 @@ fn single_instance_path(directory: Option<&[u8]>, name: &[u8], uid: u32) -> Vec<
     path
 }
 
+/// The game supplies UTF-8, including file names. Keep the same replacement
+/// characters as the desktop dialog on POSIX for malformed input.
+#[cfg(any(windows, test))]
+fn dialog_text(text: &CStr) -> Vec<u16> {
+    text.to_string_lossy().encode_utf16().chain([0]).collect()
+}
+
 #[cfg(windows)]
 mod imp {
     use super::*;
@@ -78,7 +85,7 @@ mod imp {
     use std::io::Write;
     use windows_sys::Win32::Globalization::GetUserDefaultLangID;
     use windows_sys::Win32::System::Diagnostics::Debug::OutputDebugStringA;
-    use windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxA;
+    use windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW;
 
     pub fn language() -> u16 {
         // SAFETY: no arguments.
@@ -108,9 +115,11 @@ mod imp {
             // the headless simulation: no modal box (it would wait for ever)
             return;
         }
-        // SAFETY: two NUL-terminated strings, borrowed for the call
+        let title = dialog_text(title);
+        let text = dialog_text(text);
+        // SAFETY: the two NUL-terminated UTF-16 buffers live throughout the call.
         unsafe {
-            MessageBoxA(std::ptr::null_mut(), text.as_ptr().cast(), title.as_ptr().cast(), flags);
+            MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), flags);
         }
     }
 
@@ -226,6 +235,19 @@ fn debug_output_with(handler: Option<DebugHandler>, text: &CStr) {
     }
 }
 
+/// The process keeps this handle until exit. Until Windows accepts it, the
+/// file still owns the handle and closes it on any error.
+#[cfg(windows)]
+fn install_stderr(
+    file: std::fs::File,
+    install: impl FnOnce(std::os::windows::io::BorrowedHandle<'_>) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    use std::os::windows::io::{AsHandle, IntoRawHandle};
+    install(file.as_handle())?;
+    let _ = file.into_raw_handle();
+    Ok(())
+}
+
 /// Sends the process's standard error to a new file at `path` (replacing any file there): the stream's later writes,
 /// Rust's and the native libraries', go to it.
 pub fn redirect_stderr(path: &std::path::Path) -> std::io::Result<()> {
@@ -233,14 +255,15 @@ pub fn redirect_stderr(path: &std::path::Path) -> std::io::Result<()> {
     #[cfg(unix)]
     rustix::stdio::dup2_stderr(&file)?;
     #[cfg(windows)]
-    {
-        use std::os::windows::io::IntoRawHandle;
+    install_stderr(file, |handle| {
+        use std::os::windows::io::AsRawHandle;
         use windows_sys::Win32::System::Console::{SetStdHandle, STD_ERROR_HANDLE};
-        // SAFETY: the open file's handle, given up by the `File`: standard error's from now on, and never closed
-        if unsafe { SetStdHandle(STD_ERROR_HANDLE, file.into_raw_handle()) } == 0 {
+        // SAFETY: the file stays open throughout the call and on success.
+        if unsafe { SetStdHandle(STD_ERROR_HANDLE, handle.as_raw_handle()) } == 0 {
             return Err(std::io::Error::last_os_error());
         }
-    }
+        Ok(())
+    })?;
     Ok(())
 }
 
@@ -254,11 +277,57 @@ mod tests {
     use super::*;
     use std::sync::Mutex;
 
+    #[cfg(windows)]
+    #[test]
+    fn a_rejected_stderr_handle_releases_the_file() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = crate::plat_core::test_dir("stderr-rejected");
+        let path = dir.join("output.log");
+        let file = std::fs::File::options().create_new(true).write(true).share_mode(0).open(&path).unwrap();
+        let result = install_stderr(file, |_| Err(std::io::ErrorKind::PermissionDenied.into()));
+        assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::PermissionDenied);
+        // The exclusive handle would prevent the next open if we gave it up on failure.
+        drop(std::fs::File::open(&path).unwrap());
+        crate::plat_core::test_remove_dir(dir);
+    }
+
+    #[test]
+    fn stderr_redirect_keeps_the_new_file_open_in_a_child() {
+        use std::io::Write;
+        const CHILD: &str = "EE_BASE_REDIRECT_STDERR_CHILD";
+        if let Some(path) = std::env::var_os(CHILD) {
+            redirect_stderr(std::path::Path::new(&path)).unwrap();
+            std::io::stderr().write_all(b"after redirect").unwrap();
+            return;
+        }
+        // A process-wide redirect must not affect the other tests.
+        let dir = crate::plat_core::test_dir("stderr");
+        let path = dir.join("résumé-試合.log");
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["stderr_redirect_keeps_the_new_file_open_in_a_child", "--nocapture"])
+            .env(CHILD, &path)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(std::fs::read(path).unwrap(), b"after redirect");
+        crate::plat_core::test_remove_dir(dir);
+    }
+
     #[test]
     fn message_lines() {
         assert_eq!(message_line(b"T", b"body", 0), b"T: body\n");
         assert_eq!(message_line(b"T", b"body", 0x10), b"error: T: body\n");
         assert_eq!(message_line(b"", b"", 0x1000), b": \n");
+    }
+
+    #[test]
+    fn a_windows_dialog_keeps_file_names_across_code_pages() {
+        let path = c"C:\\Łódź\\바다\\城🏰.ees";
+        let wide = dialog_text(path);
+        assert_eq!(wide.last(), Some(&0));
+        assert_eq!(String::from_utf16(&wide[..wide.len() - 1]).unwrap(), path.to_str().unwrap());
+        assert_eq!(dialog_text(c""), [0]);
+        assert_eq!(dialog_text(c"\xff!"), [0xfffd, 0x21, 0]);
     }
 
     #[test]
@@ -319,7 +388,7 @@ mod tests {
         fn simulation_mode_writes_no_message_box() {
             let _guard = crate::plat_core::test_globals();
             SIM_MODE.set(true);
-            // a real MessageBoxA would block the test run for ever; the simulation branch writes one line to stderr
+            // a real MessageBoxW would block the test run for ever; the simulation branch writes one line to stderr
             imp::show(c"title", c"text", 0x10);
             SIM_MODE.set(false);
         }

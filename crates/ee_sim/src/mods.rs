@@ -12,9 +12,10 @@ mod tests;
 use crate::ids::TechnologyId;
 use crate::ids::{PlayerId, TechNodeId, TechTreeId, UnitHandle, UnitHandleKey};
 use crate::tech::traits::ReplacedUnit;
-use crate::units::save_prim::SaveIo;
+use crate::units::save_prim::{SaveIo, INVALID_RECORD};
 use crate::world::Player;
 use crate::World;
+use ee_base::fs;
 use ee_data::mod_events::{EventSet, Property, PropertyOf, ScriptValue, SimEvent};
 use ee_data::traits::{layers_of, ChosenLayer, LayerMode, TextureLayer};
 use std::collections::BTreeMap;
@@ -256,21 +257,21 @@ fn layer_words(chosen: &ChosenLayer) -> Vec<u32> {
     words
 }
 
-fn read_layer<F: SaveIo + ?Sized>(file: &mut F) -> Result<ChosenLayer, i32> {
+fn read_layer<F: SaveIo + ?Sized>(file: &mut F) -> fs::Result<ChosenLayer> {
     let name = read_text(file)?;
-    let mode = read_word(file)?;
+    let mode = file.read_word()?;
     if mode == NO_LAYER {
         return Ok(ChosenLayer { name, laid: None });
     }
-    let mode = LayerMode::ALL.get(mode as usize).copied().ok_or(BAD)?;
-    let color = Some(read_word(file)?).filter(|&word| word != NO_COLOR).map(|word| {
+    let mode = LayerMode::ALL.get(mode as usize).copied().ok_or(INVALID_RECORD)?;
+    let color = Some(file.read_word()?).filter(|&word| word != NO_COLOR).map(|word| {
         let [_, red, green, blue] = word.to_be_bytes();
         [red, green, blue]
     });
     let mut lists = [Vec::new(), Vec::new()];
     for list in &mut lists {
-        for _ in 0..read_word(file)? {
-            list.push(read_word(file)? as i32);
+        for _ in 0..file.read_word()? {
+            list.push(file.read_word()? as i32);
         }
     }
     let [units, epochs] = lists;
@@ -488,72 +489,68 @@ impl SavedMods {
         }
     }
 
-    pub(crate) fn save<F: SaveIo + ?Sized>(&self, file: &mut F) -> i32 {
-        self.write(file).err().unwrap_or(0)
-    }
-
-    fn write<F: SaveIo + ?Sized>(&self, file: &mut F) -> Result<(), i32> {
+    pub(crate) fn save<F: SaveIo + ?Sized>(&self, file: &mut F) -> fs::Result<()> {
         write_count(file, self.values.len())?;
         for p in &self.values {
             write_text(file, &p.owner)?;
             write_text(file, &p.name)?;
-            done(file.write_ulong(p.of as u32))?;
+            file.write_ulong(p.of as u32)?;
             write_count(file, p.values.len())?;
             for &(owner, value) in &p.values {
                 let (kind, bits) = saved(value);
                 for word in [owner as u32, kind, bits as u32, (bits >> 32) as u32] {
-                    done(file.write_ulong(word))?;
+                    file.write_ulong(word)?;
                 }
             }
         }
         write_count(file, self.given.len())?;
         for (player, given) in &self.given {
-            done(file.write_ulong(player.raw().into()))?;
+            file.write_ulong(player.raw().into())?;
             for texts in [&given.tags, &given.traits] {
                 write_count(file, texts.len())?;
                 texts.iter().try_for_each(|text| write_text(file, text))?;
             }
             write_count(file, given.replacements.len())?;
             for r in &given.replacements {
-                done(file.write_long(r.old.raw().into()))?;
-                done(file.write_long(r.new.raw().into()))?;
+                file.write_long(r.old.raw().into())?;
+                file.write_long(r.new.raw().into())?;
             }
             write_count(file, given.layers.len())?;
             for layer in &given.layers {
                 write_text(file, &layer.name)?;
-                layer_words(layer).into_iter().try_for_each(|word| done(file.write_ulong(word)))?;
+                layer_words(layer).into_iter().try_for_each(|word| file.write_ulong(word))?;
             }
         }
         Ok(())
     }
 
     /// `has_layers`: the save's version has the texture layers ([`crate::save_versions::EESaveHasTextureLayers`]).
-    pub(crate) fn load<F: SaveIo + ?Sized>(file: &mut F, has_layers: bool) -> Result<Self, i32> {
+    pub(crate) fn load<F: SaveIo + ?Sized>(file: &mut F, has_layers: bool) -> fs::Result<Self> {
         let mut state = Self::default();
-        for _ in 0..read_word(file)? {
+        for _ in 0..file.read_word()? {
             let (owner, name) = (read_text(file)?, read_text(file)?);
-            let of = PropertyOf::ALL.get(read_word(file)? as usize).copied().ok_or(BAD)?;
+            let of = PropertyOf::ALL.get(file.read_word()? as usize).copied().ok_or(INVALID_RECORD)?;
             let mut values = Vec::new();
-            for _ in 0..read_word(file)? {
-                let (owner, kind) = (read_word(file)? as i32, read_word(file)?);
-                let bits = u64::from(read_word(file)?) | u64::from(read_word(file)?) << 32;
+            for _ in 0..file.read_word()? {
+                let (owner, kind) = (file.read_word()? as i32, file.read_word()?);
+                let bits = u64::from(file.read_word()?) | u64::from(file.read_word()?) << 32;
                 values.push((owner.into(), read_value((kind, bits))));
             }
             state.values.push(SavedProperty { owner, of, name, values });
         }
-        for _ in 0..read_word(file)? {
-            let player = u8::try_from(read_word(file)?).ok().and_then(PlayerId::new).ok_or(BAD)?;
+        for _ in 0..file.read_word()? {
+            let player = u8::try_from(file.read_word()?).ok().and_then(PlayerId::new).ok_or(INVALID_RECORD)?;
             let mut given = Given::default();
             for texts in [&mut given.tags, &mut given.traits] {
-                for _ in 0..read_word(file)? {
+                for _ in 0..file.read_word()? {
                     texts.push(read_text(file)?);
                 }
             }
-            for _ in 0..read_word(file)? {
-                let (old, new) = (read_word(file)? as i32, read_word(file)? as i32);
+            for _ in 0..file.read_word()? {
+                let (old, new) = (file.read_word()? as i32, file.read_word()? as i32);
                 given.replacements.extend(ReplacedUnit::from_numbers(old, new));
             }
-            for _ in 0..if has_layers { read_word(file)? } else { 0 } {
+            for _ in 0..if has_layers { file.read_word()? } else { 0 } {
                 given.layers.push(read_layer(file)?);
             }
             state.given.push((player, given));
@@ -562,48 +559,32 @@ impl SavedMods {
     }
 }
 
-/// A block that no game wrote.
-const BAD: i32 = -1;
 /// The longest name a save may hold.
 const LONGEST: usize = 4096;
 
-fn done(status: i32) -> Result<(), i32> {
-    if status == 0 {
-        Ok(())
-    } else {
-        Err(status)
-    }
-}
-
-fn write_count<F: SaveIo + ?Sized>(file: &mut F, count: usize) -> Result<(), i32> {
-    done(file.write_ulong(count as u32))
-}
-
-fn read_word<F: SaveIo + ?Sized>(file: &mut F) -> Result<u32, i32> {
-    let mut word = 0;
-    done(file.read_ulong(&mut word))?;
-    Ok(word)
+fn write_count<F: SaveIo + ?Sized>(file: &mut F, count: usize) -> fs::Result<()> {
+    file.write_ulong(count as u32)
 }
 
 /// The text's length and its bytes, four to a word.
-fn write_text<F: SaveIo + ?Sized>(file: &mut F, text: &str) -> Result<(), i32> {
+fn write_text<F: SaveIo + ?Sized>(file: &mut F, text: &str) -> fs::Result<()> {
     let text = &text.as_bytes()[..text.len().min(LONGEST)];
     write_count(file, text.len())?;
     text.chunks(4).try_for_each(|chunk| {
         let mut word = [0; 4];
         word[..chunk.len()].copy_from_slice(chunk);
-        done(file.write_ulong(u32::from_le_bytes(word)))
+        file.write_ulong(u32::from_le_bytes(word))
     })
 }
 
-fn read_text<F: SaveIo + ?Sized>(file: &mut F) -> Result<String, i32> {
-    let length = read_word(file)? as usize;
+fn read_text<F: SaveIo + ?Sized>(file: &mut F) -> fs::Result<String> {
+    let length = file.read_word()? as usize;
     if length > LONGEST {
-        return Err(BAD);
+        return Err(INVALID_RECORD);
     }
     let mut bytes = Vec::new();
     while bytes.len() < length {
-        bytes.extend(read_word(file)?.to_le_bytes());
+        bytes.extend(file.read_word()?.to_le_bytes());
     }
     bytes.truncate(length);
     Ok(String::from_utf8_lossy(&bytes).into_owned())

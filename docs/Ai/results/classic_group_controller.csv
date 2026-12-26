@@ -1,0 +1,8 @@
+control,trial,metric,pairs,control_total,trial_total,mean_delta,median_delta,lower,same,higher
+classic,groups,clear,256,123,120,-0.012,0.0,11,237,8
+classic,groups,rear_kill,256,80,78,-0.008,0.0,6,246,4
+classic,groups,guns_lost,256,350,355,0.02,0.0,12,228,16
+classic,groups,tower_to_escort,256,239858,238742,-4.359,0.0,86,80,90
+classic,groups,guards_lost,256,2447,2423,-0.094,0.0,23,218,15
+classic,groups,military_net,256,-91785,-98830,-27.52,0.0,69,128,59
+classic,groups,total_net,256,-28965,-37415,-33.008,0.0,73,122,61

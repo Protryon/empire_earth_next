@@ -1,12 +1,12 @@
 # Former screen modules by owner
 
-The left column is relative to `ee_game::screens` at `fdd72fbdd4`. The right column is relative to `ee_game`. This list covers internal modules as well as public ones. The public Rust paths changed. No forwarding module remains. See [the migration notes](screens.md) for behavioral changes and verification.
+The left column is relative to `ee_game::screens` at `fdd72fbdd4`. The right column names the owner under `ee_game` or the commit that retired the module. This list covers internal modules as well as public ones. The public Rust paths changed. No forwarding module remains. See [the migration notes](screens.md) for behavioral changes and verification.
 
-| Former module | Current module |
+| Former module | Current owner or removal |
 | --- | --- |
 | `actions` | [`commands::queue`](../../crates/ee_game/src/commands/queue.rs) |
 | `actions_ffi` | [`commands::runtime`](../../crates/ee_game/src/commands/runtime.rs) |
-| `ae_direct` | [`commands::ae_direct`](../../crates/ee_game/src/commands/ae_direct.rs) |
+| `ae_direct` | [`commands::area_effect_capture`](../../crates/ee_game/src/commands/area_effect_capture.rs) |
 | `area_effect_capture` | [`commands::area_effect_capture`](../../crates/ee_game/src/commands/area_effect_capture.rs) |
 | `area_effect_ffi` | [`commands::area_effect_ffi`](../../crates/ee_game/src/commands/area_effect_ffi.rs) |
 | `area_effect_store` | [`commands::area_effect_store`](../../crates/ee_game/src/commands/area_effect_store.rs) |
@@ -16,7 +16,7 @@ The left column is relative to `ee_game::screens` at `fdd72fbdd4`. The right col
 | `campaign_editor_ffi` | [`menu::campaign_editor_ffi`](../../crates/ee_game/src/menu/campaign_editor_ffi.rs) |
 | `campaign_model` | [`menu::campaign_model`](../../crates/ee_game/src/menu/campaign_model.rs) |
 | `campaign_model_calls` | [`menu::campaign_model_calls`](../../crates/ee_game/src/menu/campaign_model_calls.rs) |
-| `campaign_model_ffi` | [`menu::campaign_model_ffi`](../../crates/ee_game/src/menu/campaign_model_ffi.rs) |
+| `campaign_model_ffi` | [`iced_ui::with_campaign_editor`](../../crates/ee_game/src/iced_ui/models.rs) |
 | `chat` | [`menu::chat`](../../crates/ee_game/src/menu/chat.rs) |
 | `chat_ffi` | [`menu::chat_ffi`](../../crates/ee_game/src/menu/chat_ffi.rs) |
 | `chat_log` | [`menu::chat_log`](../../crates/ee_game/src/menu/chat_log.rs) |
@@ -53,7 +53,7 @@ The left column is relative to `ee_game::screens` at `fdd72fbdd4`. The right col
 | `debug_sound` | [`menu::debug_sound`](../../crates/ee_game/src/menu/debug_sound.rs) |
 | `debug_sound_ffi` | [`menu::debug_sound_ffi`](../../crates/ee_game/src/menu/debug_sound_ffi.rs) |
 | `dialog` | [`menu::dialog`](../../crates/ee_game/src/menu/dialog.rs) |
-| `dialog_calls` | [`menu::dialog_calls`](../../crates/ee_game/src/menu/dialog_calls.rs) |
+| `dialog_calls` | Legacy message box test host removed in `de26ad99a1` |
 | `dialog_inputs_ffi` | [`menu::dialog_inputs_ffi`](../../crates/ee_game/src/menu/dialog_inputs_ffi.rs) |
 | `diplomacy` | [`menu::diplomacy`](../../crates/ee_game/src/menu/diplomacy.rs) |
 | `diplomacy_ffi` | [`menu::diplomacy_ffi`](../../crates/ee_game/src/menu/diplomacy_ffi.rs) |
@@ -65,7 +65,7 @@ The left column is relative to `ee_game::screens` at `fdd72fbdd4`. The right col
 | `editor_brush` | [`editor::editor_brush`](../../crates/ee_game/src/editor/editor_brush.rs) |
 | `editor_calls` | [`editor::editor_calls`](../../crates/ee_game/src/editor/editor_calls.rs) |
 | `editor_conditions` | [`editor::editor_conditions`](../../crates/ee_game/src/editor/editor_conditions.rs) |
-| `editor_direct` | [`editor::editor_direct`](../../crates/ee_game/src/editor/editor_direct.rs) |
+| `editor_direct` | [`editor::editor_players_ffi`](../../crates/ee_game/src/editor/editor_players_ffi.rs) and [`editor::editor_object_ffi`](../../crates/ee_game/src/editor/editor_object_ffi.rs) |
 | `editor_effects` | [`editor::editor_effects`](../../crates/ee_game/src/editor/editor_effects.rs) |
 | `editor_effects_more` | [`editor::editor_effects_more`](../../crates/ee_game/src/editor/editor_effects_more.rs) |
 | `editor_effects_object` | [`editor::editor_effects_object`](../../crates/ee_game/src/editor/editor_effects_object.rs) |
@@ -91,20 +91,20 @@ The left column is relative to `ee_game::screens` at `fdd72fbdd4`. The right col
 | `editor_players` | [`editor::editor_players`](../../crates/ee_game/src/editor/editor_players.rs) |
 | `editor_players_ffi` | [`editor::editor_players_ffi`](../../crates/ee_game/src/editor/editor_players_ffi.rs) |
 | `editor_records` | [`editor::editor_records`](../../crates/ee_game/src/editor/editor_records.rs) |
-| `editor_seax` | [`editor::editor_seax`](../../crates/ee_game/src/editor/editor_seax.rs) |
-| `editor_seax_ffi` | [`editor::editor_seax_ffi`](../../crates/ee_game/src/editor/editor_seax_ffi.rs) |
-| `editor_seax_more` | [`editor::editor_seax_more`](../../crates/ee_game/src/editor/editor_seax_more.rs) |
-| `editor_seax_native` | [`editor::editor_seax_native`](../../crates/ee_game/src/editor/editor_seax_native.rs) |
-| `editor_sefmx` | [`editor::editor_sefmx`](../../crates/ee_game/src/editor/editor_sefmx.rs) |
-| `editor_sefmx_direct` | [`editor::editor_sefmx_direct`](../../crates/ee_game/src/editor/editor_sefmx_direct.rs) |
+| `editor_seax` | [`editor::editor_whole`](../../crates/ee_game/src/editor/editor_whole.rs) |
+| `editor_seax_ffi` | [`editor::editor_whole_ffi`](../../crates/ee_game/src/editor/editor_whole_ffi.rs) |
+| `editor_seax_more` | [`editor::editor_whole`](../../crates/ee_game/src/editor/editor_whole.rs) and [`editor::editor_whole_ffi`](../../crates/ee_game/src/editor/editor_whole_ffi.rs) |
+| `editor_seax_native` | [`editor::editor_whole_ffi`](../../crates/ee_game/src/editor/editor_whole_ffi.rs) |
+| `editor_sefmx` | [`editor::editor_form_host`](../../crates/ee_game/src/editor/editor_form_host.rs) |
+| `editor_sefmx_direct` | [`editor::editor_unit_ffi`](../../crates/ee_game/src/editor/editor_unit_ffi.rs) and [`editor::editor_form_host`](../../crates/ee_game/src/editor/editor_form_host.rs) |
 | `editor_selt` | [`editor::editor_selt`](../../crates/ee_game/src/editor/editor_selt.rs) |
 | `editor_selt_direct` | [`editor::editor_selt_direct`](../../crates/ee_game/src/editor/editor_selt_direct.rs) |
 | `editor_selt_ffi` | [`editor::editor_selt_ffi`](../../crates/ee_game/src/editor/editor_selt_ffi.rs) |
-| `editor_sepl` | [`editor::editor_sepl`](../../crates/ee_game/src/editor/editor_sepl.rs) |
+| `editor_sepl` | [`editor::editor_players`](../../crates/ee_game/src/editor/editor_players.rs) |
 | `editor_seplx` | [`editor::editor_seplx`](../../crates/ee_game/src/editor/editor_seplx.rs) |
 | `editor_setnx` | [`editor::editor_setnx`](../../crates/ee_game/src/editor/editor_setnx.rs) |
-| `editor_seunx` | [`editor::editor_seunx`](../../crates/ee_game/src/editor/editor_seunx.rs) |
-| `editor_seunx_direct` | [`editor::editor_seunx_direct`](../../crates/ee_game/src/editor/editor_seunx_direct.rs) |
+| `editor_seunx` | [`editor::editor_unit`](../../crates/ee_game/src/editor/editor_unit.rs) |
+| `editor_seunx_direct` | [`editor::editor_unit_ffi`](../../crates/ee_game/src/editor/editor_unit_ffi.rs) |
 | `editor_sorted` | [`editor::editor_sorted`](../../crates/ee_game/src/editor/editor_sorted.rs) |
 | `editor_subscreens` | [`editor::editor_subscreens`](../../crates/ee_game/src/editor/editor_subscreens.rs) |
 | `editor_subscreens_ffi` | [`editor::editor_subscreens_ffi`](../../crates/ee_game/src/editor/editor_subscreens_ffi.rs) |
@@ -114,8 +114,8 @@ The left column is relative to `ee_game::screens` at `fdd72fbdd4`. The right col
 | `editor_terrain_ffi` | [`editor::editor_terrain_ffi`](../../crates/ee_game/src/editor/editor_terrain_ffi.rs) |
 | `editor_trigger` | [`editor::editor_trigger`](../../crates/ee_game/src/editor/editor_trigger.rs) |
 | `editor_trigger_ffi` | [`editor::editor_trigger_ffi`](../../crates/ee_game/src/editor/editor_trigger_ffi.rs) |
-| `editor_trigx` | [`editor::editor_trigx`](../../crates/ee_game/src/editor/editor_trigx.rs) |
-| `editor_trigx_ffi` | [`editor::editor_trigx_ffi`](../../crates/ee_game/src/editor/editor_trigx_ffi.rs) |
+| `editor_trigx` | [`editor::editor_object`](../../crates/ee_game/src/editor/editor_object.rs) |
+| `editor_trigx_ffi` | [`editor::editor_object_ffi`](../../crates/ee_game/src/editor/editor_object_ffi.rs) |
 | `editor_tscreen` | [`editor::editor_tscreen`](../../crates/ee_game/src/editor/editor_tscreen.rs) |
 | `editor_tscreen_ffi` | [`editor::editor_tscreen_ffi`](../../crates/ee_game/src/editor/editor_tscreen_ffi.rs) |
 | `editor_tsubs` | [`editor::editor_tsubs`](../../crates/ee_game/src/editor/editor_tsubs.rs) |
@@ -126,12 +126,12 @@ The left column is relative to `ee_game::screens` at `fdd72fbdd4`. The right col
 | `editor_world` | [`editor::editor_world`](../../crates/ee_game/src/editor/editor_world.rs) |
 | `es_direct` | [`editor::es_direct`](../../crates/ee_game/src/editor/es_direct.rs) |
 | `factories` | [`ui_runtime::factories`](../../crates/ee_game/src/ui_runtime/factories.rs) |
-| `file_archive` | [`menu::file_archive`](../../crates/ee_game/src/menu/file_archive.rs) |
+| `file_archive` | [`ui_host::data_file`](../../crates/ee_game/src/ui_host/data_file.rs) |
 | `form_managers` | [`menu::form_managers`](../../crates/ee_game/src/menu/form_managers.rs) |
 | `frame` | removed: only the original's recordings used it |
 | `fs_direct` | [`ui_host::fs_direct`](../../crates/ee_game/src/ui_host/fs_direct.rs) |
 | `game_actions` | [`commands::game_actions`](../../crates/ee_game/src/commands/game_actions.rs) |
-| `game_actions_cpp_consts_tests` | [`commands::game_actions_cpp_consts_tests`](../../crates/ee_game/src/commands/game_actions_cpp_consts_tests.rs) |
+| `game_actions_cpp_consts_tests` | Numbered action constant tests removed in `c240bd6fb3` |
 | `game_actions_ffi` | [`commands::game_actions_ffi`](../../crates/ee_game/src/commands/game_actions_ffi.rs) |
 | `game_actions_golden` | [`commands::game_actions_golden`](../../crates/ee_game/src/commands/game_actions_golden.rs) |
 | `game_actions_host` | [`commands::game_actions_host`](../../crates/ee_game/src/commands/game_actions_host.rs) |
@@ -142,8 +142,8 @@ The left column is relative to `ee_game::screens` at `fdd72fbdd4`. The right col
 | `game_event` | [`ui_runtime::game_event`](../../crates/ee_game/src/ui_runtime/game_event.rs) |
 | `game_texts` | [`ui_host::game_texts`](../../crates/ee_game/src/ui_host/game_texts.rs) |
 | `game_view` | [`ui_host::game_view`](../../crates/ee_game/src/ui_host/game_view.rs) |
-| `game_view_calls` | [`ui_host::game_view_calls`](../../crates/ee_game/src/ui_host/game_view_calls.rs) |
-| `game_view_ffi` | [`ui_host::game_view_ffi`](../../crates/ee_game/src/ui_host/game_view_ffi.rs) |
+| `game_view_calls` | [`ui_host::game_view`](../../crates/ee_game/src/ui_host/game_view.rs) |
+| `game_view_ffi` | [`ui_host::game_view`](../../crates/ee_game/src/ui_host/game_view.rs) |
 | `gfx_direct` | [`ui_host::gfx_direct`](../../crates/ee_game/src/ui_host/gfx_direct.rs) |
 | `golden_record` | [`ui_host::golden_record`](../../crates/ee_game/src/ui_host/golden_record.rs) |
 | `hot_keys` | [`input::hot_keys`](../../crates/ee_game/src/input/hot_keys.rs) |
@@ -152,12 +152,12 @@ The left column is relative to `ee_game::screens` at `fdd72fbdd4`. The right col
 | `hud` | [`hud::attributes`](../../crates/ee_game/src/hud/attributes.rs) |
 | `hud_bodies` | [`hud::hud_bodies`](../../crates/ee_game/src/hud/hud_bodies.rs) |
 | `hud_bodies_ffi` | [`hud::hud_bodies_ffi`](../../crates/ee_game/src/hud/hud_bodies_ffi.rs) |
-| `hud_cpp_consts_tests` | [`hud::hud_cpp_consts_tests`](../../crates/ee_game/src/hud/hud_cpp_consts_tests.rs) |
+| `hud_cpp_consts_tests` | Duplicate control type tests removed in `9191f431dd` |
 | `hud_ctl` | removed: only the original's recordings used it |
 | `hud_direct` | [`hud::hud_direct`](../../crates/ee_game/src/hud/hud_direct.rs) |
 | `hud_fields` | [`hud::hud_fields`](../../crates/ee_game/src/hud/hud_fields.rs) |
 | `hud_more` | [`hud::hud_more`](../../crates/ee_game/src/hud/hud_more.rs) |
-| `hud_more_ffi` | [`hud::hud_more_ffi`](../../crates/ee_game/src/hud/hud_more_ffi.rs) |
+| `hud_more_ffi` | [`hud::hud_more`](../../crates/ee_game/src/hud/hud_more.rs) |
 | `hud_sends` | [`hud::hud_sends`](../../crates/ee_game/src/hud/hud_sends.rs) |
 | `hud_shortcuts` | [`input::hud_shortcuts`](../../crates/ee_game/src/input/hud_shortcuts.rs) |
 | `hud_views` | [`hud::hud_views`](../../crates/ee_game/src/hud/hud_views.rs) |
@@ -191,7 +191,7 @@ The left column is relative to `ee_game::screens` at `fdd72fbdd4`. The right col
 | `obj_direct` | [`ui_host::obj_direct`](../../crates/ee_game/src/ui_host/obj_direct.rs) |
 | `panel_groups` | [`hud::statistics`](../../crates/ee_game/src/hud/statistics.rs) |
 | `panel_groups_ffi` | [`hud::statistics`](../../crates/ee_game/src/hud/statistics.rs) |
-| `ping` | [`lobby::ping`](../../crates/ee_game/src/lobby/ping.rs) |
+| `ping` | Lobby ping meter removed in `48b3bb1333` |
 | `placement_ffi` | [`input::placement_ffi`](../../crates/ee_game/src/input/placement_ffi.rs) |
 | `player_direct` | [`ui_host::player_direct`](../../crates/ee_game/src/ui_host/player_direct.rs) |
 | `portrait` | [`hud::portrait`](../../crates/ee_game/src/hud/portrait.rs) |
@@ -206,22 +206,22 @@ The left column is relative to `ee_game::screens` at `fdd72fbdd4`. The right col
 | `scenario_editor_ffi` | [`editor::scenario_editor_ffi`](../../crates/ee_game/src/editor/scenario_editor_ffi.rs) |
 | `scenario_screens` | [`menu::scenario_screens`](../../crates/ee_game/src/menu/scenario_screens.rs) |
 | `scenario_screens_ffi` | [`menu::scenario_screens_ffi`](../../crates/ee_game/src/menu/scenario_screens_ffi.rs) |
-| `sci_calls` | [`menu::sci_calls`](../../crates/ee_game/src/menu/sci_calls.rs) |
+| `sci_calls` | [`menu::scenario_intro`](../../crates/ee_game/src/menu/scenario_intro.rs) |
 | `scr_direct` | [`ui_host::scr_direct`](../../crates/ee_game/src/ui_host/scr_direct.rs) |
 | `scr_rec` | [`ui_host::scr_rec`](../../crates/ee_game/src/ui_host/scr_rec.rs) |
 | `scratch` | gone: what it kept are arguments and results |
 | `screens_calls` | [`ui_host::game_calls`](../../crates/ee_game/src/ui_host/game_calls.rs) and [test replay](../../crates/ee_game/src/ui_host/screen_replay.rs) |
 | `screens_more_calls` | [`ui_host::screens_more_calls`](../../crates/ee_game/src/ui_host/screens_more_calls.rs) |
 | `select_units` | removed: only the original's recordings used it |
-| `select_units_ops` | [`input::select_units_ops`](../../crates/ee_game/src/input/select_units_ops.rs) |
+| `select_units_ops` | Selection replay adapter removed in `32b88b0a03` |
 | `settings` | [`menu::settings`](../../crates/ee_game/src/menu/settings.rs) |
 | `settings_form` | [`menu::settings_form`](../../crates/ee_game/src/menu/settings_form.rs) |
 | `settings_form_ffi` | [`menu::settings_form_ffi`](../../crates/ee_game/src/menu/settings_form_ffi.rs) |
 | `settings_model` | [`menu::settings_model`](../../crates/ee_game/src/menu/settings_model.rs) |
 | `sgvw` | [`ui_host::sgvw`](../../crates/ee_game/src/ui_host/sgvw.rs) |
 | `shell_calls` | [`menu::shell_calls`](../../crates/ee_game/src/menu/shell_calls.rs) |
-| `shells` | [`menu::shells`](../../crates/ee_game/src/menu/shells.rs) |
-| `shells_dialog` | [`menu::shells_dialog`](../../crates/ee_game/src/menu/shells_dialog.rs) |
+| `shells` | Legacy dialog test host removed in `de26ad99a1` |
+| `shells_dialog` | Legacy dialog layout tests removed in `de26ad99a1` |
 | `shells_saved` | [`menu::shells_saved`](../../crates/ee_game/src/menu/shells_saved.rs) |
 | `shortcut_table` | [`input::shortcut_table`](../../crates/ee_game/src/input/shortcut_table.rs) |
 | `single_player` | [`menu::single_player`](../../crates/ee_game/src/menu/single_player.rs) |
@@ -239,10 +239,10 @@ The left column is relative to `ee_game::screens` at `fdd72fbdd4`. The right col
 | `tech_direct` | [`ui_host::tech_direct`](../../crates/ee_game/src/ui_host/tech_direct.rs) |
 | `texts_calls` | [`ui_host::texts_calls`](../../crates/ee_game/src/ui_host/texts_calls.rs) |
 | `tk_direct` | [`ui_host::tk_direct`](../../crates/ee_game/src/ui_host/tk_direct.rs) |
-| `toolkit` | [`menu::toolkit`](../../crates/ee_game/src/menu/toolkit.rs) |
-| `ui14a_direct` | [`ui_host::ui14a_direct`](../../crates/ee_game/src/ui_host/ui14a_direct.rs) |
-| `ui15a_direct` | [`ui_host::ui15a_direct`](../../crates/ee_game/src/ui_host/ui15a_direct.rs) |
-| `ui15a_values` | [`ui_host::ui15a_values`](../../crates/ee_game/src/ui_host/ui15a_values.rs) |
+| `toolkit` | Shared form dispatcher removed in `e841bbca60` |
+| `ui14a_direct` | [`ui_host::hud_controls`](../../crates/ee_game/src/ui_host/hud_controls.rs) |
+| `ui15a_direct` | [`ui_host::screen_actions`](../../crates/ee_game/src/ui_host/screen_actions.rs) |
+| `ui15a_values` | [`ui_host::server_file`](../../crates/ee_game/src/ui_host/server_file.rs) |
 | `ui_calls` | [`ui_host::ui_calls`](../../crates/ee_game/src/ui_host/ui_calls.rs) |
 | `ui_calls_ffi` | [`ui_host::ui_calls_ffi`](../../crates/ee_game/src/ui_host/ui_calls_ffi.rs) |
 | `ui_direct` | [`ui_host::ui_direct`](../../crates/ee_game/src/ui_host/ui_direct.rs) |

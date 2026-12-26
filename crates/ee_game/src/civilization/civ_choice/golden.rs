@@ -174,15 +174,12 @@ impl CivChoiceHost for World {
     fn civilization_file(&mut self, index: u32) -> Option<Vec<u8>> {
         Some(self.civs[index as usize].1.clone().into_bytes())
     }
-    fn load(&mut self, file: &[u8], _: &mut ee_sim::World) -> Result<Civilization, u32> {
+    fn load(&mut self, file: &[u8], _: &mut ee_sim::World) -> ee_base::fs::Result<Civilization> {
         self.out.push("  civdir 0".into());
         self.out.push(format!("  loadciv '{}' 'Civilizations\\' -> {}", s(file), self.load));
-        if self.load == 0 {
-            let name = format!("Civ of {}", s(file)).into_bytes();
-            Ok(Civilization { name, upgrades: self.upgrades.clone() })
-        } else {
-            Err(self.load as u32)
-        }
+        ee_base::fs::Error::check(self.load as i32)?;
+        let name = format!("Civ of {}", s(file)).into_bytes();
+        Ok(Civilization { name, upgrades: self.upgrades.clone() })
     }
     fn request(&mut self, civilization: &Civilization, _: &mut ee_sim::World) {
         let name = s(&civilization.name);

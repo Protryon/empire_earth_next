@@ -24,6 +24,20 @@ use std::sync::Arc;
 /// The area effect of a cloaked capitol.
 const CLOAK_TEMPLATE: AreaEffectId = ee_data::known::area_effect::CLOAKING_FROM_CAPITOL;
 
+/// A restored order may already have its area from the unit archive.
+/// Match the same list and kind that expiration will release.
+pub(super) fn generated<'a>(
+    world: &'a crate::World,
+    unit: &'a crate::world::Unit,
+) -> impl Iterator<Item = AreaEffectHandle> + 'a {
+    unit.complex
+        .area_effects
+        .items
+        .iter()
+        .copied()
+        .filter(|&e| world.area_effects.fields(e).kind == Some(EEAreaEffectKind::kAreaEffectCloaking))
+}
+
 pub(super) struct Cloak {
     caster: UnitId,
     records: Arc<AreaRecords>,
@@ -37,6 +51,19 @@ impl Cloak {
             return None;
         }
         Some(Self { caster, records: world.shared.areas.clone(), variant: AreaVariant::capture(world, CLOAK_TEMPLATE) })
+    }
+
+    /// A cloak cast keeps its area even when an action has cleared the unit's
+    /// cloak timer. Never restart that timer or spread the cast again.
+    pub(super) fn saved(world: &crate::World, caster: Option<UnitHandle>) -> Option<Self> {
+        let cloak = Self::prepare(world, caster)?;
+        world.units().get_live(cloak.caster)?;
+        Some(cloak)
+    }
+
+    pub(super) fn stage(self, world: &mut crate::World) -> Result<(), &'static str> {
+        let unit = world.units().key_of(self.caster).ok_or("missing native cloak caster")?;
+        AreaRecords::stage_generated(world, unit, self.variant)
     }
 
     pub(super) fn install(
@@ -100,10 +127,7 @@ impl Stop {
         let link = match self.phase {
             Phase::Find => {
                 let link = rec::UnitKey::from(self.caster).resolve(world).and_then(|(key, unit)| {
-                    let effect =
-                        unit.complex.area_effects.items.iter().copied().find(|&e| {
-                            world.area_effects.fields(e).kind == Some(EEAreaEffectKind::kAreaEffectCloaking)
-                        })?;
+                    let effect = generated(world, unit).next()?;
                     Some((key, effect))
                 });
                 if let Some((key, effect)) = link {
@@ -160,6 +184,38 @@ mod tests {
         let mut slots = vec![None; CLOAK_TEMPLATE.raw() as usize + 1];
         slots[CLOAK_TEMPLATE.raw() as usize] = Some(template);
         world.area_templates = slots;
+    }
+
+    #[test]
+    fn saved_cloak_adds_only_the_area_and_expires_normally() {
+        let owner: &dyn GameWorld = &TestOwner::default();
+        owner.update(|world| {
+            let mut unit = Box::new(Unit::new(true));
+            unit.rts.object_kind = ObjectKind::ComplexUnit;
+            let (key, caster) = world.units_mut().insert(unit, false);
+            add_template(world);
+            assert!(Cloak::saved(world, None).is_none());
+            for (native, timer) in [(true, 1), (false, 0)] {
+                world.units_mut().get_mut(key).unwrap().complex.cloaked = timer;
+                let cloak = Cloak::saved(world, Some(caster)).unwrap();
+                if native {
+                    cloak.stage(world).unwrap();
+                } else {
+                    cloak.install(owner, world).unwrap();
+                }
+                let unit = &world.units().get(key).unwrap().complex;
+                assert_eq!(unit.cloaked, timer);
+                assert_eq!(unit.area_effects.items.len(), 1);
+                assert_eq!(world.units().holders(key), Some(2));
+                assert!(world.take_outputs().unwrap_or_default().is_empty());
+                stop(owner, caster, CastHandle::fixture(7), world);
+                let unit = &world.units().get(key).unwrap().complex;
+                assert_eq!(unit.cloaked, 0);
+                assert!(unit.area_effects.items.is_empty());
+                assert_eq!(world.units().holders(key), Some(1));
+                let _ = world.take_outputs();
+            }
+        });
     }
 
     #[test]
@@ -263,7 +319,7 @@ mod tests {
             world.unit_classes_mut().insert(id, capitol);
             let slot = crate::ids::PlayerId::new(1).unwrap();
             let mut player = Box::new(crate::world::Player::new());
-            player.rts.player_id = 1;
+            player.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
             world.set_player(slot, player);
             let unit = world.units_mut().get_mut(key).unwrap();
             unit.rts.player = Some(slot);

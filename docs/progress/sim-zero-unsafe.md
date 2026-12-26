@@ -36,7 +36,7 @@ For the simulation safety work alone, compare to the merged baseline `2682e029c3
 
 The four crates went from 57 to 49 unsafe blocks. Simulation and Lua together went from 97 to 90 raw pointer signatures. The six overlapping C-style metrics across the four crates fell from 2,933 to 2,916. Treat the move of the native interface separately from reductions in code. The original per-crate ratchet flags the new Lua crate because there is no previous entry. Keep the five blocks and one explicit VM transfer implementation visible in the report.
 
-Excluding the accepted Lua boundary leaves 2,795 matches and 44 unsafe blocks. The count includes the test-only `fixture_command` parameter in `units/script.rs`. The census scans inline test helpers in production files, so this adds one integer signature without adding a runtime dispatch path.
+Excluding the accepted Lua boundary leaves 2,795 matches and 44 unsafe blocks. The count includes the test-only `fixture_command` parameter in `units/classes/script.rs`. The census scans inline test helpers in production files, so this adds one integer signature without adding a runtime dispatch path.
 
 ### Next work
 

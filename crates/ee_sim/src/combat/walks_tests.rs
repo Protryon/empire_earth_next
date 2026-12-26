@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use crate::combat::decide::*;
+use crate::combat::regions::TileRect;
 use crate::combat::walks::*;
 use crate::ids::UnitHandle;
 
@@ -123,7 +124,7 @@ fn drop_point_scales_lowers_and_places() {
     assert_eq!(drop_point(&EeCombatDropIn { kind: DropKind::None, ..model }), EeCombatDropOut::default());
 }
 
-/// A world of walls: per tile, the height its top reaches (bare: 1 above the ground for any wall).
+/// A world of walls: per tile, the height its top reaches (bare: true above the ground for any wall).
 struct Walls {
     tops: BTreeMap<(i32, i32), f32>,
     line: Vec<(i32, i32)>,
@@ -136,7 +137,7 @@ impl LineHost for Walls {
         self.log.push(format!("start {bare}"));
         1.0
     }
-    fn tile_line(&mut self, from_x: i32, from_y: i32, to_x: i32, to_y: i32) -> Vec<(i32, i32)> {
+    fn tile_line(&mut self, [from_x, from_y]: [i32; 2], [to_x, to_y]: [i32; 2]) -> Vec<(i32, i32)> {
         self.log.push(format!("line {from_x},{from_y} {to_x},{to_y}"));
         self.line.clone()
     }
@@ -171,49 +172,57 @@ fn walls(line: &[(i32, i32)], tops: &[((i32, i32), f32)]) -> Walls {
 fn line_of_fire_rises_from_the_weapon_to_the_top() {
     let sim_world = &mut crate::World::new();
     // from (0,0) to (4,0): three tiles between, the shot from z 1 to 2 * 0.5 + 3 = 4 in four steps
-    let input = EeCombatLineIn { from_x: 0, from_y: 0, to_x: 4, to_y: 0, target_alive: 1, ..Default::default() };
+    let input = EeCombatLineIn { from: [0, 0], to: [4, 0], target_alive: true, ..Default::default() };
     let mut w = walls(&[(1, 0), (2, 0), (3, 0)], &[]);
-    assert_eq!(line_blocked(&input, &mut w, sim_world), EeCombatLineOut { blocked: 0, x: 3, y: 0 });
+    assert_eq!(line_blocked(&input, &mut w, sim_world), EeCombatLineOut { blocked: false, last: [3, 0] });
     assert_eq!(
         w.log,
         ["start false", "line 0,0 4,0", "top", "above 1,0 1.75 false", "above 2,0 2.5 false", "above 3,0 3.25 false"]
     );
     // a wall at (2,0) reaching 2.6 stops the shot there
     let mut w = walls(&[(1, 0), (2, 0), (3, 0)], &[((2, 0), 2.6)]);
-    assert_eq!(line_blocked(&input, &mut w, sim_world), EeCombatLineOut { blocked: 1, x: 2, y: 0 });
+    assert_eq!(line_blocked(&input, &mut w, sim_world), EeCombatLineOut { blocked: true, last: [2, 0] });
     assert_eq!(w.log.len(), 5);
     // bare (melee): no top, the height stays the start's
     let mut w = walls(&[(1, 0), (2, 0), (3, 0)], &[((3, 0), 1.5)]);
-    let bare = EeCombatLineIn { bare: 1, ..input };
-    assert_eq!(line_blocked(&bare, &mut w, sim_world), EeCombatLineOut { blocked: 1, x: 3, y: 0 });
+    let bare = EeCombatLineIn { bare: true, ..input };
+    assert_eq!(line_blocked(&bare, &mut w, sim_world), EeCombatLineOut { blocked: true, last: [3, 0] });
     assert_eq!(w.log[..3], ["start true", "line 0,0 4,0", "above 1,0 1 true"]);
+}
+
+#[test]
+fn a_reversed_shot_keeps_the_axes_and_the_first_of_two_blockers() {
+    let world = &mut crate::World::new();
+    let input = EeCombatLineIn { from: [2, -4], to: [-2, -4], target_alive: true, bare: true, ..Default::default() };
+    let mut host = walls(&[(1, -4), (0, -4), (-1, -4)], &[((0, -4), 3.0), ((-1, -4), 4.0)]);
+    assert_eq!(line_blocked(&input, &mut host, world), EeCombatLineOut { blocked: true, last: [0, -4] });
+    assert_eq!(host.log, ["start true", "line 2,-4 -2,-4", "above 1,-4 1 true", "above 0,-4 1 true"]);
 }
 
 #[test]
 fn line_of_fire_diagonal_corners_and_skips() {
     let sim_world = &mut crate::World::new();
     // a diagonal step blocked by both corner tiles at the corner height
-    let input =
-        EeCombatLineIn { from_x: 0, from_y: 0, to_x: 2, to_y: 2, target_alive: 1, bare: 1, ..Default::default() };
+    let input = EeCombatLineIn { from: [0, 0], to: [2, 2], target_alive: true, bare: true, ..Default::default() };
     let mut w = walls(&[(1, 1)], &[((1, 0), 5.0), ((0, 1), 5.0)]);
-    assert_eq!(line_blocked(&input, &mut w, sim_world), EeCombatLineOut { blocked: 1, x: 1, y: 0 });
+    assert_eq!(line_blocked(&input, &mut w, sim_world), EeCombatLineOut { blocked: true, last: [1, 0] });
     // the end: a diagonal last step into the target, both corners walled
     let mut w = walls(&[(1, 1)], &[((2, 1), 5.0), ((1, 2), 5.0)]);
-    assert_eq!(line_blocked(&input, &mut w, sim_world), EeCombatLineOut { blocked: 1, x: 2, y: 1 });
+    assert_eq!(line_blocked(&input, &mut w, sim_world), EeCombatLineOut { blocked: true, last: [2, 1] });
     // adjacent, dead or skipping: no walk, (0, 0)
     for i in [
-        EeCombatLineIn { to_x: 1, to_y: 0, ..input },
-        EeCombatLineIn { target_alive: 0, ..input },
-        EeCombatLineIn { skips_check: 1, ..input },
+        EeCombatLineIn { to: [1, 0], ..input },
+        EeCombatLineIn { target_alive: false, ..input },
+        EeCombatLineIn { skips_check: true, ..input },
     ] {
         let mut w = walls(&[(1, 1)], &[]);
-        assert_eq!(line_blocked(&i, &mut w, sim_world), EeCombatLineOut { blocked: 0, x: 0, y: 0 });
+        assert_eq!(line_blocked(&i, &mut w, sim_world), EeCombatLineOut { blocked: false, last: [0, 0] });
         assert!(w.log.is_empty());
     }
     // no tiles: step 0, the end test only
     let mut w = walls(&[], &[]);
-    let far = EeCombatLineIn { bare: 0, ..input };
-    assert_eq!(line_blocked(&far, &mut w, sim_world), EeCombatLineOut { blocked: 0, x: 0, y: 0 });
+    let far = EeCombatLineIn { bare: false, ..input };
+    assert_eq!(line_blocked(&far, &mut w, sim_world), EeCombatLineOut { blocked: false, last: [0, 0] });
     assert_eq!(w.log, ["start false", "line 0,0 2,2", "top"]);
 }
 
@@ -333,10 +342,10 @@ impl TargetHost for Regions {
     fn screen(
         &mut self,
         unit: Option<UnitHandle>,
-        area: &EeCombatFindTargetIn,
+        area: &TileRect,
         _sim_world: &mut crate::World,
     ) -> Option<RegionCandidate> {
-        (area.contains(self.tiles[&unit]) && !self.screened.contains(&unit)).then_some(RegionCandidate {
+        (area.contains(self.tiles[&unit].into()) && !self.screened.contains(&unit)).then_some(RegionCandidate {
             id: 1000 - UnitHandle::opt_raw(unit) as u32,
             multiple: self.big.contains(&unit),
         })
@@ -370,7 +379,7 @@ fn regions() -> Regions {
 #[test]
 fn units_in_area_walks_regions_from_their_backs() {
     let sim_world = &mut crate::World::new();
-    let area = EeCombatFindTargetIn { left: 0, top: 0, right: 3, bottom: 3 };
+    let area = TileRect { left: 0, top: 0, right: 3, bottom: 3 };
     let mut r = regions();
     let mut grid = crate::combat::regions::EeCombatUnitRegions::new(2, 2);
     for (x, y, raw) in [(0, 0, 1), (0, 0, 2), (1, 0, 3), (0, 1, 4), (0, 1, 5)] {
@@ -434,4 +443,26 @@ impl Regions {
             _ => listed,
         }
     }
+}
+
+#[test]
+fn ranged_corners_use_half_a_step_then_the_last_height_and_stop_on_the_first_low_side() {
+    let mut probes = Vec::new();
+    let out = scan_obstructions([1, 1], [3, 3], [[2, 2]], 2.0, Some(4.0), |tile, z| {
+        probes.push((tile, z));
+        matches!(tile, [3, 2] | [2, 3])
+    });
+    assert_eq!(probes, [([2, 1], 4.0), ([2, 2], 6.0), ([3, 2], 6.0), ([2, 3], 6.0)]);
+    assert_eq!(out, EeCombatLineOut { blocked: true, last: [3, 2] });
+}
+
+#[test]
+fn a_level_walk_remembers_the_first_corner_tile_but_checks_both_sides_in_order() {
+    let mut probes = Vec::new();
+    let out = scan_obstructions([3, 3], [1, 1], [[2, 2]], 1.25, None, |tile, z| {
+        probes.push((tile, z));
+        true
+    });
+    assert_eq!(probes, [([2, 3], 1.25), ([3, 2], 1.25)]);
+    assert_eq!(out, EeCombatLineOut { blocked: true, last: [2, 3] });
 }

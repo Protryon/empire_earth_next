@@ -3,13 +3,8 @@
 //! The request queue is unlocked before calling back into the game.
 //! Preserve the order of trace writes and random draws during replay.
 
-// the C++'s own casts (`long` and `unsigned long` are 32-bit here, 64-bit on LP64)
-#![allow(
-    clippy::unnecessary_cast,
-    clippy::excessive_precision,
-    clippy::collapsible_if,
-    clippy::neg_cmp_op_on_partial_ord
-)]
+// Keep the exact timing constants and the comparison results for NaN.
+#![allow(clippy::excessive_precision, clippy::collapsible_if, clippy::neg_cmp_op_on_partial_ord)]
 
 mod input;
 mod messages;
@@ -46,8 +41,7 @@ use crate::sim_world::WorldScope;
 use ee_sim::world::view::{Header, WorldView};
 
 use input::{drain_input, report_statistics, Report};
-pub(crate) use messages::PhysicsTimer;
-use messages::WorkerMessage;
+pub(crate) use messages::{PhysicsTimer, WorkerMessage};
 use out_of_synch::out_of_synch_checksum;
 use outcome::present_outcome;
 pub(crate) use saving::load_multiplayer;
@@ -146,12 +140,6 @@ impl EePhysicsObject {
         with_requests(self, |requests| requests.taking)
     }
 
-    /// A save and a tick both serialize the input take with the snapshot.
-    /// A load already owns the destination and calls timing_snapshot_in.
-    fn timing_snapshot(&self, sim_world: &mut ee_sim::World) -> Result<EeUnitsPhysicsSaved, i32> {
-        self.timing_snapshot_in(sim_world)
-    }
-
     /// The clock of this worker's session, all zero once another World has taken its place.
     pub(crate) fn saved(&self, world: &ee_sim::World) -> EeUnitsPhysicsSaved {
         if std::sync::Arc::ptr_eq(&self.shared, &world.shared) {
@@ -166,16 +154,17 @@ impl EePhysicsObject {
         self.owner.inspect(std::panic::Location::caller(), |world| self.saved(world).ticks_to_process)
     }
 
-    fn timing_snapshot_in(&self, world: &mut ee_sim::World) -> Result<EeUnitsPhysicsSaved, i32> {
+    /// Take the pending restart together with the clock, under the session's world lock.
+    fn timing_snapshot(&self, world: &mut ee_sim::World) -> ee_base::fs::Result<EeUnitsPhysicsSaved> {
         if !std::sync::Arc::ptr_eq(&self.shared, &world.shared) {
-            return Err(ee_base::fs::Error::Failed.code());
+            return Err(ee_base::fs::Error::Failed);
         }
         Ok(world.physics_snapshot(self.members.restart.take()))
     }
 
-    fn install_loaded_clock(&self, world: &mut ee_sim::World, loaded: EeUnitsPhysicsSaved) -> Result<(), i32> {
+    fn install_loaded_clock(&self, world: &mut ee_sim::World, loaded: EeUnitsPhysicsSaved) -> ee_base::fs::Result<()> {
         if !std::sync::Arc::ptr_eq(&self.shared, &world.shared) {
-            return Err(ee_base::fs::Error::Failed.code());
+            return Err(ee_base::fs::Error::Failed);
         }
         // Commit even on a short read. A start during RTS I/O is
         // superseded by this commit. A later start remains pending.
@@ -244,7 +233,7 @@ mod sys {
     }
     pub use crate::civilization::civ_whole_ffi::civ_builder_set_blinking;
     pub(super) use crate::commands::area_effect_ffi::record_area_tick;
-    pub use crate::rts::physics::{physics_handle_message, physics_load, physics_save, physics_set_speed};
+    pub(super) use crate::rts::physics::{physics_load, physics_save, physics_set_speed, physics_timer};
     pub(super) fn check_store(
         owner: &crate::sim_world::WorldCell,
         at: u64,
@@ -264,13 +253,21 @@ mod sys {
     pub(super) fn blink_game_options() {
         panic!("no UI in the tests")
     }
-    pub fn physics_handle_message(_: &super::EePhysicsObject, _: u32) {
+    pub fn physics_timer(_: &super::EePhysicsObject, _: super::PhysicsTimer) {
         panic!("no engine in the tests")
     }
-    pub fn physics_load(_: &super::EePhysicsObject, _: &mut ee_base::fs::GameFile, _: &mut ee_sim::World) -> i32 {
+    pub fn physics_load(
+        _: &super::EePhysicsObject,
+        _: &mut ee_base::fs::GameFile,
+        _: &mut ee_sim::World,
+    ) -> ee_base::fs::Result<()> {
         panic!("no engine in the tests")
     }
-    pub fn physics_save(_: &super::EePhysicsObject, _: &mut ee_base::fs::GameFile, _seed: u32) -> i32 {
+    pub fn physics_save(
+        _: &super::EePhysicsObject,
+        _: &mut ee_base::fs::GameFile,
+        _seed: u32,
+    ) -> ee_base::fs::Result<()> {
         panic!("no engine in the tests")
     }
     pub(super) fn check_store(_: &crate::sim_world::WorldCell, _: u64, _: Option<u32>, _sim_world: &mut ee_sim::World) {
@@ -322,11 +319,6 @@ pub(crate) fn set_frame_rate(
 ) {
     let (frequency, speed) = program_rate(p, interval, sim_world);
     sim_world.admit_timer_rate(receiver, frequency, speed);
-}
-
-/// Dispatch the base timer and quit messages.
-fn rts_handle_message(p: &EePhysicsObject, message: u32) {
-    sys::physics_handle_message(p, message as u32)
 }
 
 /// `new EEMRecord(kind, {values})` (a Rust record: gamecpp mrecord.rs), its members integers.
@@ -425,9 +417,8 @@ impl Physics {
 
 impl EePhysicsObject {
     fn post(&self, request: WorkerMessage) {
-        let (message, payload) = request.encode();
         if let Some(thread) = self.rts.thread.get() {
-            thread.post(message, payload, 0, true);
+            thread.post(request);
         }
     }
 }
@@ -477,11 +468,25 @@ fn format_game_clock(time: f32, speed: f32) -> String {
 }
 
 #[test]
-fn worker_messages_keep_only_their_own_payloads() {
-    for id in [0x401, 0x402, 0x404, 0x502, 0x503, 0x508, 0x509, 0x50a, u32::MAX] {
-        let expected = if id == 0x508 { usize::MAX } else { 0 };
-        assert_eq!(WorkerMessage::decode(id, usize::MAX).encode(), (id, expected));
+fn the_worker_reads_its_posts_including_the_full_dialog_key_before_quitting() {
+    let worker = EePhysicsObject::default();
+    let thread = worker.rts.thread.get_or_init(|| Arc::new(ee_base::ts::MessageThread::new("test")));
+    let requests = [
+        WorkerMessage::Timer(PhysicsTimer::Stop),
+        WorkerMessage::Timer(PhysicsTimer::Start),
+        WorkerMessage::Daylight(DaylightCommand::Toggle),
+        WorkerMessage::Daylight(DaylightCommand::Snap),
+        WorkerMessage::Dialog(usize::MAX),
+        WorkerMessage::AutoSave,
+        WorkerMessage::Quit,
+    ];
+    for request in requests {
+        worker.post(request);
     }
+    for request in requests {
+        assert_eq!(thread.receive(), Some(request));
+    }
+    assert_eq!(thread.receive(), None);
 }
 
 impl Physics {
@@ -791,7 +796,7 @@ mod tests {
         });
         assert_eq!(store.inspect(|world| world.saved_physics()).tick_start_time, 17);
         assert_eq!(other.owner.inspect(std::panic::Location::caller(), |world| other.saved(world)).tick_start_time, 0);
-        let sample = || store.update(|world| physics.timing_snapshot_in(world)).unwrap();
+        let sample = || store.update(|world| physics.timing_snapshot(world)).unwrap();
         let snapshot = sample();
         assert_eq!((snapshot.tick_start_time, snapshot.previous_tick_start_time), (-1, -1));
         assert!(!input.pending());
@@ -810,7 +815,7 @@ mod tests {
         let physics = EePhysicsObject { shared: world.shared.clone(), ..Default::default() };
         let input = &physics.members.restart;
         input.submit(41);
-        let save = physics.timing_snapshot_in(&mut world).unwrap();
+        let save = physics.timing_snapshot(&mut world).unwrap();
         assert_eq!((save.tick_start_time, save.previous_tick_start_time, save.ticks_to_process), (41, 41, 0));
         input.submit(73);
         assert!(begin_load(&physics, &mut ee_sim::World::new()).is_err());
@@ -822,10 +827,10 @@ mod tests {
         assert!(physics.install_loaded_clock(&mut ee_sim::World::new(), loaded).is_err());
         assert!(input.pending());
         physics.install_loaded_clock(&mut world, loaded).unwrap();
-        let after = physics.timing_snapshot_in(&mut world).unwrap();
+        let after = physics.timing_snapshot(&mut world).unwrap();
         assert_eq!((after.tick_start_time, after.previous_tick_start_time), (100, 73));
         input.submit(93);
-        assert_eq!(physics.timing_snapshot_in(&mut world).unwrap().tick_start_time, 93);
+        assert_eq!(physics.timing_snapshot(&mut world).unwrap().tick_start_time, 93);
         input.submit(94);
         let mut other = ee_sim::World::new();
         other.set_loaded_seed(Some(17));
@@ -835,7 +840,7 @@ mod tests {
         other.restore_loaded_seed();
         assert_eq!(other.gameplay_seed(), 17);
         assert!(physics.reset_clock(&mut world, 111, 112));
-        let reset = physics.timing_snapshot_in(&mut world).unwrap();
+        let reset = physics.timing_snapshot(&mut world).unwrap();
         assert_eq!((reset.tick_start_time, reset.previous_tick_start_time), (111, 112));
     }
 
@@ -844,14 +849,14 @@ mod tests {
         use ee_sim::units::save_prim::{Primitive, SaveIo};
         struct Counters(u32);
         impl SaveIo for Counters {
-            fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+            fn transfer(&mut self, field: Primitive<'_>) -> ee_base::fs::Result<()> {
                 let Primitive::ReadU32(out) = field else { panic!("expected a counter") };
                 if self.0 == 0 {
-                    return 17;
+                    return ee_base::fs::Error::check(17);
                 }
                 *out = self.0;
                 self.0 -= 1;
-                0
+                Ok(())
             }
         }
         let mut destination = ee_sim::World::new();
@@ -863,7 +868,7 @@ mod tests {
         destination.set_loaded_seed(Some(88));
         begin_load(&physics, &mut destination).unwrap();
         for len in 0..8 {
-            assert_eq!(network_counters(&mut Counters(len)), Err(17));
+            assert_eq!(network_counters(&mut Counters(len)), Err(ee_base::fs::Error::Other(17)));
         }
         destination.restore_loaded_seed();
         assert_eq!(destination.gameplay_seed(), 77);

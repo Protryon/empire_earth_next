@@ -100,7 +100,7 @@ fn frame_words(frame: &Frame, mut emit: impl FnMut(u32)) {
             Event::Preload(post) => {
                 emit(5);
                 emit(0x40a);
-                emit(post.player as u32);
+                emit(u32::from(post.player.raw()));
                 emit(post.technology.raw() as u32);
             }
             Event::SavedGroup(index) => {

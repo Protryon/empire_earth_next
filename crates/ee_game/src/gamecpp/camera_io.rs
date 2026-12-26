@@ -3,7 +3,6 @@
 //!
 //! The camera runs on the UI thread and the physics thread's update (the tour draws it; the app capture profile
 //! compares CAMU).
-#![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use ee_render::camera::GameCamera;
 
@@ -186,7 +185,7 @@ pub fn set_offset_turn(
 
 /// The unit's id.
 #[cfg(not(test))]
-fn handle_id(unit: Option<UnitHandle>, sim_world: &ee_sim::World) -> Option<SavedUnitId> {
+pub(super) fn handle_id(unit: Option<UnitHandle>, sim_world: &ee_sim::World) -> Option<SavedUnitId> {
     let id = super::records::with_unit(unit?, |unit| unit.rts.unit_id, sim_world);
     SavedUnitId::from_record(id as i32)
 }
@@ -719,7 +718,7 @@ mod reading_tests {
                     tree
                 };
                 let mut pl = Box::new(ee_sim::world::Player::new());
-                pl.rts.player_id = 1;
+                pl.rts.player_id = ee_sim::ids::PlayerId::new(1).unwrap();
                 pl.objects.technologies = Some(tree);
                 pl.lists = Some(Box::default());
                 let player = w.register_unplaced_player(pl);

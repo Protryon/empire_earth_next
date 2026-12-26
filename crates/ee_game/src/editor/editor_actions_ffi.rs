@@ -1,6 +1,7 @@
 //! Apply queued editor paint and selection actions to the live world.
 
 use ee_base::math::types::GeRectangle;
+use ee_sim::app::map::{CliffBounds, PaintRect};
 use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, UnitHandle, UnitId};
 use ee_sim::message_ids::GameMessageKind;
 use ee_sim::units::cu_body::game::Game;
@@ -9,7 +10,7 @@ use ee_sim::World;
 
 use crate::editor::editor_actions::{
     apply_click, apply_lasso, click_execute, first_part, is_path_point, lasso_select, AmbientUnits, Click,
-    ElevationChange, Lasso, LassoMode, PaintRef, SeaHost, SeaRect, SelectionHost,
+    ElevationChange, Lasso, LassoMode, PaintRef, SeaHost, SelectionHost,
 };
 use crate::editor::editor_calls::run_form_command;
 use crate::editor::editor_form::FormCommand;
@@ -81,28 +82,26 @@ impl SeaHost for Host<'_> {
     fn elevation_tool(&self) -> crate::editor::editor_elevation::ElevationTool {
         editor_form_ffi::editor_snapshot().elevation.tool
     }
-    fn raise(&mut self, r: SeaRect, c: ElevationChange, world: &mut World) -> SeaRect {
+    fn raise(&mut self, r: PaintRect, c: ElevationChange, world: &mut World) -> PaintRect {
         let mut bounds = [r.left, r.right, r.top, r.bottom];
         let change = [c.height, c.plateau, c.slope, c.roughness];
         crate::gamecpp::map_more::raise(self.owner(), map(world), &mut bounds, change, c.raise, world);
         let [left, right, top, bottom] = bounds;
-        SeaRect { left, right, top, bottom }
+        PaintRect { left, right, top, bottom }
     }
     fn stop_follow(&mut self, world: &mut World) {
         world.shared.camera.set_scene_current(false);
         self.camera.expect("queued paint camera").set_following(false);
         world.shared.camera.set_lists_current(false);
     }
-    fn paint(&mut self, r: SeaRect, t: i32, x: i32, world: &mut World) {
-        let area = [r.left, r.right, r.top, r.bottom];
+    fn paint(&mut self, r: PaintRect, t: i32, x: i32, world: &mut World) {
         let mut left_out = std::collections::BTreeSet::new();
         if crate::mods::editor::asks_paint_tile(world) {
-            let tiles = (r.bottom..=r.top).rev().flat_map(|y| (r.left..=r.right).map(move |x| [x, y]));
             let refused =
                 |tile: &[i32; 2]| self.has_tile(*tile, world) && !crate::mods::editor::paints_tile(world, *tile);
-            left_out.extend(tiles.filter(refused));
+            left_out.extend(r.tiles().filter(refused));
         }
-        crate::gamecpp::map_more::paint_rect(self.owner(), map(world), area, t, x, &left_out, world);
+        crate::gamecpp::map_more::paint_rect(self.owner(), map(world), r, t, x, &left_out, world);
     }
     fn plant(&mut self, class: ClassId, tile: [i32; 2], world: &mut World) {
         if crate::mods::editor::asks_paint_tile(world) && !crate::mods::editor::paints_tile(world, tile) {
@@ -110,30 +109,26 @@ impl SeaHost for Host<'_> {
         }
         let player = player_in(world, 0);
         if ee_sim::units::uu_ffi::can_build_at(self.owner(), player, class, tile, false, world) {
-            let player = crate::gamecpp::player_id(player, world) as i32;
+            let player = crate::gamecpp::records::player_id(player, world);
             let class = world.unit_classes().handle_at(class.index());
             ee_sim::units::uck_dispatch::game::create_unit(self.owner(), class, None, tile, player, false, world);
         }
     }
-    fn cliffs(&mut self, r: SeaRect, world: &mut World) {
-        let area = [r.left, r.right, r.bottom, r.top];
+    fn cliffs(&mut self, area: CliffBounds, world: &mut World) {
         crate::gamecpp::map_more::update_cliffs(self.owner(), map(world), area, world);
     }
-    fn remove_flat(&mut self, r: SeaRect, world: &mut World) {
-        let area = [r.left, r.right, r.bottom, r.top].map(|v| v as u32);
+    fn remove_flat(&mut self, area: CliffBounds, world: &mut World) {
         crate::gamecpp::map_more::remove_flat_cliffs(self.owner(), map(world), area, world);
     }
-    fn redraw(&mut self, r: SeaRect, world: &mut World) {
+    fn redraw(&mut self, r: PaintRect, world: &mut World) {
         crate::gamecpp::minimap::minimap_redraw_rect([r.left, r.right, r.top, r.bottom], world);
     }
     fn store_tile(&mut self, world: &mut World) {
         crate::editor::editor_groups_ffi::store_mouse_tile(self.owner(), world);
     }
-    fn elevation_changed(&mut self, r: SeaRect, world: &mut World) {
+    fn elevation_changed(&mut self, r: PaintRect, world: &mut World) {
         if let Some(fx) = crate::gamecpp::fx_world::current(self.owner(), world) {
-            crate::sim_world::WorldScope::outputs(world).apply(|scope| {
-                fx.elevation_changed(scope.token(), r.left.into(), r.top.into(), r.right.into(), r.bottom.into(), world)
-            });
+            crate::sim_world::WorldScope::outputs(world).apply(|scope| fx.elevation_changed(scope.token(), r, world));
         }
     }
     fn tile_units(&mut self, x: i32, y: i32, world: &mut World) -> Vec<(UnitId, bool)> {
@@ -162,7 +157,7 @@ impl SeaHost for Host<'_> {
 impl PaintRef {
     pub(crate) fn queue_area(&self, [left, top, right, bottom]: [i32; 4], world: &mut World) -> bool {
         self.with(|paint| {
-            paint.set_area(&mut Host { owner: None, camera: None }, SeaRect { left, top, right, bottom }, world)
+            paint.set_area(&mut Host { owner: None, camera: None }, PaintRect { left, top, right, bottom }, world)
         })
         .unwrap_or(false)
     }

@@ -4,8 +4,8 @@
 //!
 //! The state is the World's [`StagedGame`](ee_sim::world::state::StagedGame).
 
-// the C++'s own casts and loops, kept as written
-#![allow(clippy::unnecessary_cast, clippy::needless_range_loop, clippy::bool_comparison)]
+// Preserve the order of the original loops and comparisons.
+#![allow(clippy::needless_range_loop, clippy::bool_comparison)]
 
 use ee_base::fs::spec::TempSpec;
 use ee_base::math::types::Ge3DPoint;
@@ -81,8 +81,7 @@ pub(crate) fn initialize(sim_world: &mut ee_sim::World) {
     staged.calamity_helper = None;
     staged.local_player = 0;
     staged.random_seed = 0;
-    staged.major_version = 0;
-    staged.minor_version = 0;
+    staged.set_save_version(ee_sim::save_versions::SaveVersion::default());
     staged.time_of_day = 0.35;
     staged.num_players_made = 3;
     staged.c4fa = 0;
@@ -323,19 +322,25 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, options: &GameOptions
     sim_world.staged_game.fields.num_players_made = 1;
     player_set(
         0,
-        super::player_alloc::new(owner, super::player_alloc::NewKind::Human, Some((b"World", 0)), sim_world),
+        super::player_alloc::new(
+            owner,
+            super::player_alloc::NewKind::Human,
+            Some((b"World", PlayerId::GAIA)),
+            sim_world,
+        ),
         None,
         sim_world,
     );
-    let mut player_id: u32 = 1;
     let mut color: u32 = 0;
     let mut engines = [None; LobbySeat::COUNT];
     // (a changed colour or team is this copy's only)
-    for (place, mut slot) in LobbySeat::all().zip(options.players.iter().cloned()) {
+    let occupied = LobbySeat::all().zip(&options.players).filter(|(_, slot)| {
+        matches!(slot.fields.kind(), PlayerKind::Human | PlayerKind::Computer | PlayerKind::Observer)
+    });
+    // Closed and empty seats don't consume a player number.
+    for ((place, slot), player_id) in occupied.zip(LobbySeat::all().map(LobbySeat::player)) {
+        let mut slot = slot.clone();
         let kind = slot.fields.kind();
-        if !matches!(kind, PlayerKind::Human | PlayerKind::Computer | PlayerKind::Observer) {
-            continue;
-        }
         let pl;
         let local_engine = if kind == PlayerKind::Human && slot.fields.is_local {
             crate::sim_driver::driver::driver().and_then(|driver| driver.local_engine())
@@ -346,7 +351,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, options: &GameOptions
             // EE-SIM may run the local seat with an AI. Its name, color,
             // map-generation slot and local player index stay the same.
             let name = if local_engine.is_some() {
-                sim_world.staged_game.fields.local_player = player_id as i32;
+                sim_world.staged_game.fields.local_player = player_id.raw().into();
                 slot.name.bytes_vec()
             } else {
                 while used.get(color as usize).copied().unwrap_or(false) {
@@ -366,8 +371,8 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, options: &GameOptions
             // (the C++'s `unsigned long` arguments and result)
             let seat = slot.fields;
             let engine = local_engine.unwrap_or(seat.engine);
-            let [seed, slot, id] = [seed, place.raw().into(), player_id as i64].map(|v| v as u32 as u64);
-            let choice = crate::cp_engine::cp_engine_resolve(&sim_world.shared.log, engine, seed, slot, id);
+            let [seed, slot] = [seed, place.raw().into()].map(|v| v as u32 as u64);
+            let choice = crate::cp_engine::cp_engine_resolve(&sim_world.shared.log, engine, seed, slot, player_id);
             let cp = ee_sim::ai::CpHandle::resolve(sim_world, computer).expect("new computer player");
             crate::ai_host::engine_set(owner, cp, choice, sim_world);
             engines[place.index()] = Some(choice);
@@ -394,7 +399,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, options: &GameOptions
                 sim_world,
             );
             if slot.fields.is_local {
-                sim_world.staged_game.fields.local_player = player_id as i32;
+                sim_world.staged_game.fields.local_player = player_id.raw().into();
             }
             if kind == PlayerKind::Observer {
                 super::records::with_player_mut(pl, |p| p.rts.observer_mode = true, sim_world);
@@ -410,10 +415,9 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, options: &GameOptions
             civ_points,
             caps: std::array::from_fn(|index| super::app_direct::resource_level_amount(level, index) as i32),
         };
-        sim_world.staged_game.players.resize(player_id as usize + 1, None);
-        sim_world.staged_game.fields.num_players_made = (player_id + 1) as i32;
-        player_set(player_id as usize, pl, Some(initial), sim_world);
-        player_id += 1;
+        sim_world.staged_game.players.resize(player_id.index() + 1, None);
+        sim_world.staged_game.fields.num_players_made = player_id.index() as i32 + 1;
+        player_set(player_id.index(), pl, Some(initial), sim_world);
     }
     // the players' seats, by player id
     let seats: Vec<_> = options
@@ -514,20 +518,19 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, options: &GameOptions
         }
         let interface = super::records::user_interface();
         sim_world.staged_game.fields.random_seed = interface.seed() as i64 as i32;
-        let mut place = [0.0f32; 3];
         let seed = sim_world.staged_game.fields.random_seed;
         let catalog = interface.generators.clone();
-        super::rmap_host::create_random_map(
+        let [x, y, z] = super::rmap_host::create_random_map(
             owner,
             options.fields.epoch_start,
             &rmap_players,
             local_player,
             catalog.script(options.map_type.bytes()),
             (seed as u32, map),
-            &mut place,
             sim_world,
-        );
-        sim_world.staged_game.fields.map_center = Ge3DPoint { x: place[0], y: place[1], z: place[2] };
+        )
+        .unwrap_or_default();
+        sim_world.staged_game.fields.map_center = Ge3DPoint { x, y, z };
     }
     if options.fields.load_type == 3 {
         sim_world.staged_game.fields.num_players_made = 3;

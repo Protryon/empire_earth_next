@@ -83,7 +83,7 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
     let mut header = Box::<Header>::default();
     let mut world = World::new();
     let mut human = Box::<Player>::default();
-    human.rts.player_id = 1;
+    human.rts.player_id = PlayerId::new(1).unwrap();
     human.rts.observer_mode = false;
     human.kind.kind = EeUnitsPlayerKindTag::Human;
     header.rts.num_players = 2;
@@ -195,7 +195,7 @@ fn a_scripted_win_and_a_last_team_win_finish_the_same_offline_seats() {
         world.publish_clock();
         for slot in 1..=2 {
             let mut player = Box::<Player>::default();
-            player.rts.player_id = slot;
+            player.rts.player_id = PlayerId::from_index(slot as usize).unwrap();
             player.rts.observer_mode = false;
             player.kind.kind = EeUnitsPlayerKindTag::Human;
             player.saved.end_of_game_count = 1;
@@ -269,7 +269,7 @@ fn explicit_area_uses_the_installed_roster_map_and_tick_without_publication() {
     unit.rts.tile_xy = Some([2, 1]);
     let (key, handle) = world.units_mut().insert(unit, false);
     let mut player = Box::new(Player::new());
-    player.rts.player_id = 2;
+    player.rts.player_id = PlayerId::new(2).unwrap();
     player.buckets[5].first = Some(handle);
     player.buckets[5].count = 1;
     world.set_player(seat, player);
@@ -451,11 +451,11 @@ fn headerless_trigger_compares_roster_resources_and_filters_live_saved_units() {
     let (key, handle) = world.units_mut().insert(unit, false);
     world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
     let mut buyer = Box::new(Player::new());
-    buyer.rts.player_id = 1;
+    buyer.rts.player_id = PlayerId::new(1).unwrap();
     buyer.saved.resource_caps[5] = 20;
     world.set_player(first, buyer);
     let mut seller = Box::new(Player::new());
-    seller.rts.player_id = 2;
+    seller.rts.player_id = PlayerId::new(2).unwrap();
     seller.saved.resource_caps[5] = 21;
     seller.buckets[5].first = Some(handle);
     seller.buckets[5].count = 1;
@@ -529,7 +529,7 @@ fn headerless_object_requires_visibility_same_continent_and_a_nearby_unit() {
     world.install_map(map);
     let seat = PlayerId::new(1).unwrap();
     let mut player = Box::new(Player::new());
-    player.rts.player_id = 1;
+    player.rts.player_id = PlayerId::new(1).unwrap();
     player.rts.save_vis_map = true;
     player.kind.kind = EeUnitsPlayerKindTag::Human;
     let mut insert = |number: u32, x| {
@@ -690,14 +690,14 @@ fn installed_population_uses_slot_bonuses_and_recounts_only_an_inactive_computer
     let rival = PlayerId::new(5).unwrap();
     let mut human = Box::new(Player::new());
     human.kind.kind = EeUnitsPlayerKindTag::Human;
-    human.rts.player_id = 1;
+    human.rts.player_id = PlayerId::new(1).unwrap();
     human.fields.population_limit_bonus = 6;
     human.fields.share_bonus = 2;
     human.saved.population_count = 40;
     world.set_player(first, human);
     let mut computer = Box::new(Player::new_computer());
     computer.kind.kind = EeUnitsPlayerKindTag::Computer;
-    computer.rts.player_id = 5;
+    computer.rts.player_id = PlayerId::new(5).unwrap();
     computer.fields.share_bonus = 4;
     let cp = &mut computer.computer_mut().unwrap().fields;
     cp.active = false;
@@ -786,7 +786,7 @@ fn a_group_draw_can_replace_the_trigger_without_committing_to_its_successor() {
         let mut world = World::new();
         let slot = PlayerId::new(1).unwrap();
         let mut human = Box::new(Player::new());
-        human.rts.player_id = 1;
+        human.rts.player_id = PlayerId::new(1).unwrap();
         human.rts.observer_mode = false;
         human.kind.kind = EeUnitsPlayerKindTag::Human;
         world.set_player(slot, human);
@@ -859,12 +859,12 @@ fn timed_ai_effects_use_the_session_clock_and_release_each_attack_draw() {
     let local = PlayerId::new(1).unwrap();
     let mut human = Box::new(Player::new());
     human.kind.kind = EeUnitsPlayerKindTag::Human;
-    human.rts.player_id = 1;
+    human.rts.player_id = PlayerId::new(1).unwrap();
     world.set_player(local, human);
     for slot in [2u8, 5] {
         let mut player = Box::new(Player::new_computer());
         player.kind.kind = EeUnitsPlayerKindTag::Computer;
-        player.rts.player_id = u32::from(slot);
+        player.rts.player_id = PlayerId::new(slot).unwrap();
         let f = &mut player.computer_mut().unwrap().fields;
         f.difficulty = 1;
         f.is_started = true;
@@ -978,7 +978,7 @@ fn scenario_diplomacy_resolves_seats_and_reconciles_reciprocal_teams_without_a_h
     let mut world = World::new();
     for (slot, id, other) in [(7, 1, 2), (5, 2, 1)] {
         let mut p = Box::new(Player::new());
-        p.rts.player_id = id;
+        p.rts.player_id = PlayerId::from_index(id as usize).unwrap();
         p.rts.slot = slot;
         p.rts.save_vis_map = false;
         p.saved.enemies[other] = 1;
@@ -1050,7 +1050,7 @@ fn campaign_dialogue_rearms_the_cinematic_exit_until_the_local_message_is_comple
     let (key, handle) = world.units_mut().insert(unit, false);
     world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
     let mut player = Box::new(Player::new());
-    player.rts.player_id = 1;
+    player.rts.player_id = PlayerId::new(1).unwrap();
     player.rts.observer_mode = false;
     player.kind.kind = EeUnitsPlayerKindTag::Human;
     player.buckets[5].first = Some(handle);
@@ -1277,7 +1277,7 @@ fn a_weather_projection_can_replace_the_next_timed_cycle_change() {
     let mut header = Box::<Header>::default();
     let mut world = World::new();
     let mut human = Box::<Player>::default();
-    human.rts.player_id = 1;
+    human.rts.player_id = PlayerId::new(1).unwrap();
     human.rts.observer_mode = false;
     human.kind.kind = EeUnitsPlayerKindTag::Human;
     header.rts.num_players = 2;

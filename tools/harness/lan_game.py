@@ -30,8 +30,10 @@ others must go on; summary.json has how long it stood still (`stalls`). There it
 staging room instead, before the launch.
 With --close-window the joiner or the host of two closes its window, in the room or in play, and its program must end
 within 2 s, also when the other one answers nothing; --lost-client leaves and --lost-host leaves check that too.
-With --lost-host a third player joins, and the host leaves the running game: its window is closed (`leaves`) or it uses
-Exit game (`exits`). One of the two others must become the host, and an order of the other must run at both.
+With --lost-host a third player joins. The host closes its window (`leaves`), uses Exit game (`exits`) or dies
+without warning (`crash`). One of the two others must become the host, and an order of the other must run at both.
+With --dialogue migration the host closes its window during a cinematic. Check that it ends on departure and
+that the new host alone can skip the next one. Compare both remaining players' checksums throughout.
 With --return-via-summary, the joiner exits through the pause menu and the post-game summary.
 Both the summary and the resumed LAN lobby must draw before the run passes (the joiner back on the LAN page, out of
 the game).
@@ -64,6 +66,7 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 import fixture_driver
 import fixture_game
+import lan_dialogue
 from ai_game import GAME
 from fixture_driver import MAIN
 
@@ -115,10 +118,12 @@ def parse_lobby(text):
     return out
 
 
-def read_checksums(path):
+def read_checksums(path, offset=0):
     """EE_TEST_CHECKSUMS' file -> [{field: text}] in order, without a last line the game was stopped in. A tick that
     waited for the other end's orders wrote the line before it again: once is enough."""
-    text = pathlib.Path(path).read_text(encoding='ascii')
+    with pathlib.Path(path).open('rb') as file:
+        file.seek(offset)
+        text = file.read().decode('ascii')
     lines = text[:text.rfind('\n') + 1].splitlines()
     return [dict(word.split('=', 1) for word in line.split())
             for before, line in zip([None] + lines, lines) if line != before]
@@ -624,7 +629,7 @@ def net_add_direct(g, name, address):
 # Launch settings from the original two-player exercise. Only unit limit and variant
 # are reported in the game's units instead of the staging list's zero-based index.
 MP_SETTINGS = dict(map_size=1, resources=0, unit_limit=500, epoch_end=14, variant=2, wonders=3)
-MP_ROWS = dict(map_size=6, resources=5, unit_limit=24, epoch_end=16, variant=2, wonders=7)
+MP_ROWS = dict(map_size=6, resources=5, unit_limit=100, epoch_end=16, variant=2, wonders=7)
 
 
 def wait_mp_settings(g):
@@ -640,19 +645,24 @@ def mp_row(key, value):
     return value
 
 
-def mp_row_center(rect, height, count, current, target):
+def mp_list(rect, height, count, current):
     """LobbyCombo puts the list below when it fits, else above or on the roomier side."""
     left, top, width, h = rect
     line = max(h, 12)
     below = height - top - h
     full = line * count + 2
     down = full <= below or (full > top and below >= top)
-    visible = min(count, max(1, ((below if down else top) - 2) // line))
+    visible = min(count, max(1, int(((below if down else top) - 2) // line)))
     first = min(current - visible // 2, count - visible) if current >= visible else 0
-    if not first <= target < first + visible:
-        raise RuntimeError(f'staging row {target} outside visible rows {first}..{first + visible - 1}')
     y = top + h if down else max(0, top - visible * line - 2)
-    return left + width // 2, y + 1 + (target - first) * line + line // 2
+    return range(first, first + visible), (left + width // 2, y + 1 + line // 2, line)
+
+
+def mp_row_center(rect, height, count, current, target):
+    rows, (x, y, line) = mp_list(rect, height, count, current)
+    if target not in rows:
+        raise RuntimeError(f'staging row {target} outside visible rows {rows.start}..{rows.stop - 1}')
+    return x, y + (target - rows.start) * line
 
 
 def choose_mp_row(g, key, count, current, target):
@@ -665,19 +675,25 @@ def choose_mp_row(g, key, count, current, target):
     window = fixture_driver.window_state(g)['window']
     if not rect or not window:
         raise RuntimeError(f'cannot locate {widget} in the staging window')
-    x, y = mp_row_center(rect, window[1], count, current, target)
-    fixture_game.lclick(g, st['form'], x, y, f'select {key}: entry {target}')
+    # The unit limit now runs to 5,000 in steps of 50. If the requested row is
+    # outside the popup, choose its nearest visible edge and reopen around it.
+    rows, _ = mp_list(rect, window[1], count, current)
+    row = min(max(target, rows.start), rows.stop - 1)
+    if abs(row - target) >= abs(current - target):
+        raise RuntimeError(f'cannot reach {key} row {target} from row {current}')
+    x, y = mp_row_center(rect, window[1], count, current, row)
+    fixture_game.lclick(g, st['form'], x, y, f'select {key}: entry {row}')
+    return row
 
 
 def configure_mp_capture(g):
     """Choose the same match on any initial defaults, using the host's actual staging controls."""
     state = g.wait_net(lambda s: MP_SETTINGS.keys() <= s.keys(), 'the LAN launch settings', 30)
     for key, target in MP_SETTINGS.items():
-        if state[key] == target:
-            continue
-        choose_mp_row(g, key, MP_ROWS[key], mp_row(key, state[key]), mp_row(key, target))
-        state = g.wait_net(lambda s: s.get(key) == target, f'{key} set to {target}', 30)
-        fixture_game.wait_iced_synced(g, f'{key} drawn')
+        while state[key] != target:
+            row = choose_mp_row(g, key, MP_ROWS[key], mp_row(key, state[key]), mp_row(key, target))
+            state = g.wait_net(lambda s: key in s and mp_row(key, s[key]) == row, f'{key} row {row}', 30)
+            fixture_game.wait_iced_synced(g, f'{key} drawn')
     wait_mp_settings(g)
 
 
@@ -1295,20 +1311,50 @@ def lost_client(a, host, joiner, third, late, summary):
 LOST_HOST_WAIT = 240    # the others may take this long to find a new host: 80 s of silence, 7 s, 20 s for the players
 
 
+def check_survivors(a, ends, survivors, view, summary):
+    """Once the new host has made a survivor an observer, waiting longer cannot restore their seat."""
+    if view['role'] != 'host':
+        return
+    lost = sorted(survivors.intersection(view['observers']))
+    if not lost:
+        return
+    summary['dropped_survivors'] = lost
+    if a.checksums:
+        # A partial final turn can look like a timeout. Report the first mismatch while both logs are available.
+        check_checksums(a, ends, summary, None)
+    raise RuntimeError(f'the new host made surviving players {lost} observers')
+
+
 def lost_host(a, host, joiner, third, summary):
-    """The host leaves the running game: its window is closed, or it leaves by the pause menu. One of the other two must
+    """The host leaves the running game, with or without warning. One of the other two must
     become the host and the other its client, in a game that both play on: an order of the new client must run at both.
     summary.json has what each saw, second by second (`seen`), whatever the outcome."""
     fg, ends = fixture_game, (joiner, third)
     host.iclick('ws_launch', 'Start Game')
     wait_launched((host, *ends), 1)
-    for g in (host, *ends):
-        fixture_driver.wait_running(g, players=4 + a.ai_players, timeout=240)
-    time.sleep(15)
+    live = {g.label: fixture_driver.wait_running(g, players=4 + a.ai_players, timeout=240)
+            for g in (host, *ends)}
+    survivors = {live[g.label]['local'] for g in ends}
+    if a.dialogue == 'migration':
+        for g in (host, *ends):
+            g.wait(lambda s: s['telemetry'].get('cinematic') == 1 and s['telemetry']['game_ms'] >= 8000,
+                   'the cinematic waiting for speech', 90)
+    else:
+        time.sleep(15)
     if a.lost_host == 'exits':
         fg.press(host, None, GAME, 'hud_options', (PAUSE,), 'the pause menu to leave')
         fg.press(host, None, PAUSE, 'exit_game', (fg.MESSAGE_BOX,), 'the question of Exit game')
         fg.click_widget(host, None, fg.MESSAGE_BOX, 'ok', 'leaves the running game')
+    elif a.lost_host == 'crash':
+        # Kill only this fixture's own host. It cannot send a goodbye
+        # or finish a part-way broadcast to the other two processes.
+        host.check_alive()
+        host.proc.kill()
+        code = host.proc.wait(10)
+        if code != -signal.SIGKILL:
+            raise RuntimeError(f'the host exited unexpectedly with code {code}')
+        summary['killed_host'] = host.proc.pid
+        host.note('KILLED in the running game')
     else:
         closed = Closed(host)
         host.note('CLOSED in the running game')
@@ -1324,6 +1370,7 @@ def lost_host(a, host, joiner, third, summary):
             tel = state['telemetry']
             view = dict(form=state['form'], role=seats and ('host' if seats['server'] else 'client'),
                         session=seats and seats['state'], multiplayer=tel.get('multiplayer'),
+                        cinematic=tel.get('cinematic'),
                         observers=[p['index'] for p in tel.get('players', []) if p['observer']])
             rows = seen[g.label]
             if not rows or rows[-1]['view'] != view:
@@ -1331,6 +1378,7 @@ def lost_host(a, host, joiner, third, summary):
                 g.note(f'HOST LOST {now:.1f} s PT {tel.get("ticks")}: {view}')
             if tel.get('ticks') != moved[g.label][-1][1]:
                 moved[g.label].append((now, tel.get('ticks')))
+            check_survivors(a, ends, survivors, view, summary)
         return now
 
     try:
@@ -1362,6 +1410,27 @@ def lost_host(a, host, joiner, third, summary):
     if a.lost_host == 'leaves':
         closed.check(summary)
     client = next(g for g in ends if seen[g.label][-1]['view']['role'] == 'client')
+    if a.dialogue == 'migration':
+        new_host = next(g for g in ends if g is not client)
+        summary['new_host'] = new_host.label
+        for g in ends:
+            tel = g.state()['telemetry']
+            if tel.get('cinematic') != 0 or tel['game_ms'] >= lan_dialogue.SECOND_SCENE * 1000:
+                raise RuntimeError(f'[{g.label}] missed the end of the first cinematic on host departure')
+            if not any(p['index'] == 1 and p['observer'] for p in tel['players']):
+                raise RuntimeError(f'[{g.label}] the former host is still playing')
+            g.note(f'CINEMATIC ended on departure by {tel["game_ms"]} ms')
+        skip_cinematic(new_host, client, summary, a.skip_cinematic)
+        # The skip key focused the other window. Give the client its
+        # mouse back and let the three-second letterbox transition end.
+        fixture_driver.focus_game(client, take=True)
+        until = client.state()['telemetry']['game_ms'] + 3000
+        client.wait(lambda s: s['telemetry']['game_ms'] >= until, 'controls after the cinematic', 30)
+        # Peers can still have the map centre in view. Look at the camp
+        # where the trigger placed the reinforcements, then give the order.
+        x, y = lan_dialogue.CAMP
+        fixture_cmd(client, f'camera {GAME} {round(x * 100)} {round(y * 100)}', 'camera-moved', 'the camp')
+        client.capture('client-camp')
     joiner_orders(client, summary)
     time.sleep(5)       # the order runs at both ends
     summary['final'] = {g.label: g.state()['telemetry'] for g in ends}
@@ -1369,36 +1438,42 @@ def lost_host(a, host, joiner, third, summary):
         check_checksums(a, ends, summary, None)
 
 
-def skip_cinematic(host, joiner, summary):
-    """--skip-cinematic: the scenario opens with a cinematic. The joiner's Escape must leave it running at both ends, the
-    host's must end it at both."""
+def cinematic_key(g, key):
+    """Send a real key through the window queue, including when an OK notice covers the HUD."""
+    fixture_driver.focus_game(g, take=True)
+    form = g.state()['form']
+    if form != GAME and fixture_game.modal_dialog_view(g.raw()) != 'modal_dialog:message':
+        raise RuntimeError(f'cinematic: expected the HUD or an OK notice, got form {form}')
+    g.note(f'CINEMATIC {key} on form {form}')
+    fixture_driver.hold_key(g, form, key, 150)
+
+
+def skip_cinematic(host, joiner, summary, key):
+    """In a scenario with a long opening cinematic, only the host can skip it for everyone."""
     def cinematic(g):
         return g.state()['telemetry'].get('cinematic') == 1
 
-    def escape(g):
-        fixture_driver.focus_game(g, take=True)
-        fixture_driver.hold_key(g, GAME, 'escape', 80)
-
+    summary['cinematic_key'] = key
     for g in (host, joiner):
         g.wait(lambda s: s['telemetry'].get('cinematic') == 1, 'the cinematic', 60)
     time.sleep(3)
     host.capture('cinematic')
-    escape(joiner)
+    cinematic_key(joiner, key)
     end = time.monotonic() + 8
     while time.monotonic() < end:
         if not (cinematic(host) and cinematic(joiner)):
-            raise RuntimeError('the joiner\'s Escape ended the cinematic')
+            raise RuntimeError(f"the joiner's {key} ended the cinematic")
         time.sleep(0.2)
-    joiner.note('CINEMATIC goes on after the joiner\'s Escape')
+    joiner.note(f"CINEMATIC goes on after the joiner's {key}")
     began = time.monotonic()
-    escape(host)
+    cinematic_key(host, key)
     seconds = summary['cinematic_skipped'] = {}
     while len(seconds) < 2:
         for g in (host, joiner):
             if g.label not in seconds and not cinematic(g):
                 seconds[g.label] = round(time.monotonic() - began, 1)
         if time.monotonic() - began > 20:
-            raise RuntimeError(f'20 s after the host\'s Escape the cinematic ended only at {list(seconds)}')
+            raise RuntimeError(f"20 s after the host's {key} the cinematic ended only at {list(seconds)}")
         time.sleep(0.1)
     host.note(f'CINEMATIC skipped by the host, gone after {seconds} s')
     host.capture('cinematic-skipped')
@@ -1514,6 +1589,11 @@ def share_saved_game(a, host, joiner, ends, out, summary, saves):
         g.wait_net(lambda s: s['file'] == 1, 'the saved game held', 120)
     host.note(f'SHARED {shared.name}: held at both ends')
     shared.unlink()   # the launch writes it again, at both ends, from the room's bytes
+    again = summary['again'] = dict(saved=size, rows=rows)
+    if a.checksums:
+        # At rest in the lobby. The same files receive both games, and the
+        # ticks between the save and leaving can repeat after restoring.
+        again['checksum_offsets'] = {g.label: (g.out / 'checksums.txt').stat().st_size for g in ends}
     ready_and_launch(a, host, joiner, 2)
     for path in saves:
         if not path.is_file():
@@ -1523,7 +1603,8 @@ def share_saved_game(a, host, joiner, ends, out, summary, saves):
     if not kept.is_file() or kept.read_bytes() != own:
         raise RuntimeError(f'the joiner\'s own {shared.name} is not kept as {kept.name}')
     joiner.note(f'KEPT the joiner\'s own {shared.name} as {kept.name} ({len(own)} bytes)')
-    again = summary['again'] = dict(saved=size, rows=rows)
+    if a.dialogue == 'resume':
+        again['dialogue_ms'] = lan_dialogue.check_wait(ends, a.dialogue)
     play(a, ends, out, again, 'again')
 
 
@@ -1546,6 +1627,36 @@ def add_computers(host, joiner, count):
     host.capture('staging-computers')
 
 
+# Edit both human slots and the first computer. The second computer keeps the default.
+STARTING_CITIZENS = (12, 7, 8, 5)
+
+
+def choose_starting_citizens(host):
+    for slot, count in enumerate(STARTING_CITIZENS[:-1]):
+        key = f'slot_citizens_{slot}'
+        if choose_mp_row(host, key, 20, 4, count - 1) != count - 1:
+            raise RuntimeError(f'cannot select {count} citizens in slot {slot + 1}')
+        fixture_game.wait_iced_synced(host, f'citizens for slot {slot + 1} drawn')
+
+
+def check_starting_citizens(out, summary):
+    """Check the units actually spawned on both machines, before training can change the counts."""
+    starts = summary['starting_citizens'] = {}
+    for path in sorted(out.rglob('game-*.log')):
+        lines = path.read_text(errors='replace').splitlines()
+        local = next((m[1] for line in lines if (m := re.match(r'EE-GAME \d+ p0 start .*\blocal=(\d+)\b', line))), None)
+        if local not in ('1', '2') or local in starts:
+            raise RuntimeError(f'{path.name} has unexpected local player {local}')
+        samples = {}
+        for line in lines:
+            m = re.match(r'EE-GAME (\d+) p(\d+) sample .*\bcitizens=(\d+)\b', line)
+            if m and int(m[1]) < 1000:
+                samples.setdefault(int(m[2]), int(m[3]))
+        starts[local] = tuple(samples.get(i + 1) for i in range(len(STARTING_CITIZENS)))
+    if starts != {'1': STARTING_CITIZENS, '2': STARTING_CITIZENS}:
+        raise RuntimeError(f'expected {STARTING_CITIZENS} starting citizens at both ends, got {starts}')
+
+
 def wound_joiner(joiner):
     """--desync-check and --lost-client desync: the joiner alone changes a unit of the host -> the ticks between which it did."""
     before = joiner.state()['telemetry']['ticks']
@@ -1560,7 +1671,9 @@ WOUNDED_TO = 7
 
 def check_checksums(a, ends, summary, wounded):
     """The checksums both ends wrote, compared tick by tick; with --desync-check they must differ from the wound on."""
-    result = summary['checksums'] = compare_checksums(*(read_checksums(g.out / 'checksums.txt') for g in ends))
+    offsets = summary.get('checksum_offsets', {})
+    rows = (read_checksums(g.out / 'checksums.txt', offsets.get(g.label, 0)) for g in ends)
+    result = summary['checksums'] = compare_checksums(*rows)
     found = result['difference']
     if wounded is not None:
         result['wounded'] = wounded
@@ -1573,7 +1686,8 @@ def check_checksums(a, ends, summary, wounded):
         return
     if found is not None:
         raise RuntimeError(f'the ends differ from PT {found["pt"]} on: '
-                           + ', '.join(f'{k} host {v[0]} joiner {v[1]}' for k, v in found['fields'].items()))
+                           + ', '.join(f'{k} {ends[0].label} {v[0]} {ends[1].label} {v[1]}'
+                                       for k, v in found['fields'].items()))
     ends[0].note(f'CHECKSUMS equal at {result["ticks"]} ticks, PT {result["first"]} to {result["last"]}')
 
 
@@ -1877,6 +1991,8 @@ def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
         summary['chat_smoke'] = True
     if a.ai_players:
         add_computers(host, joiner, a.ai_players)
+    if a.check_citizens:
+        choose_starting_citizens(host)
     if a.mod_map:
         choose_mod_map(host)
         st = host.wait_net(lambda s: s['staging'] >= 2, 'the joiner still there', 30)
@@ -1884,7 +2000,7 @@ def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
         add_computer(a, host, summary)
     if a.scenario:
         choose_scenario(host, fixture_game.STAGE / 'Data' / 'Scenarios' / a.scenario.name)
-        for g in ends:
+        for g in (host, joiner):
             st = g.wait_net(lambda s: s['file'] == 1, 'the scenario held', 120)
         summary['scenario'] = str(a.scenario)
         st = host.wait_net(lambda s: s['staging'] >= 2, 'the joiner still there', 30)
@@ -1893,6 +2009,9 @@ def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
     host.wait_net(lambda s: s['ready'] > before, 'the joiner ready', 30)
     if a.launch_holds:
         wait_mp_settings(host)
+    if a.check_citizens:
+        fixture_game.wait_iced_synced(joiner, 'starting citizens drawn')
+        joiner.capture('staging-citizens')
     host.capture('staging-ready')
     capture_staging_team_chat(host, joiner)
     if a.lobby_only:
@@ -1904,6 +2023,8 @@ def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
         for count, g in enumerate(ends[2:], 3):
             net_join_game(g, a.discovery_timeout)
             host.wait_net(lambda s, count=count: s['staging'] >= count, f'the {g.label} player in the host\'s game', 60)
+            if a.scenario:
+                g.wait_net(lambda s: s['file'] == 1, 'the scenario held', 120)
             g.iclick('ws_ready', 'Ready')
             host.wait_net(lambda s, count=count: s['ready'] >= before + count - 1, f'the {g.label} player ready', 30)
         if a.lost_host:
@@ -1949,7 +2070,13 @@ def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
     if a.skip_cinematic:
         for g in ends:
             fixture_driver.wait_running(g, timeout=240)
-        skip_cinematic(host, joiner, summary)
+        if a.dialogue == 'notice':
+            for g in ends:
+                g.wait(lambda s, g=g: fixture_game.modal_dialog_view(g.raw()) == 'modal_dialog:message',
+                       'the OK notice over the game')
+        skip_cinematic(host, joiner, summary, a.skip_cinematic)
+    elif a.dialogue and a.dialogue != 'resume':
+        summary['dialogue_ms'] = lan_dialogue.check_wait(ends, a.dialogue)
     if a.joiner_orders:
         for g in ends:
             fixture_driver.wait_running(g, timeout=240)
@@ -2023,6 +2150,11 @@ def exercise_lan(a, info=None):
     if a.scenario:
         (fixture_game.STAGE / 'Data' / 'Scenarios').mkdir(exist_ok=True)
         shutil.copy(a.scenario, fixture_game.STAGE / 'Data' / 'Scenarios' / a.scenario.name)
+    if a.dialogue:
+        a.scenario = lan_dialogue.stage(fixture_game.STAGE, a.dialogue)
+        if a.dialogue == 'voice':
+            joiner_stage = fixture_game.second_stage('joiner')
+            lan_dialogue.stage_voice(fixture_game.STAGE, joiner_stage)
     if a.share_file:
         # the joiner on its own install: every player writes a multiplayer save, and it must fetch the host's
         joiner_stage = fixture_game.second_stage('joiner')
@@ -2063,7 +2195,7 @@ def exercise_lan(a, info=None):
     finally:
         for g in ends:
             g.stop()
-        fixture_driver.fail_on_exit(summary, ends)
+        fixture_driver.fail_on_exit(summary, [g for g in ends if g.proc.pid != summary.get('killed_host')])
         try:
             summary['game_logs'] = [str(p) for p in (fixture_game.STAGE / 'Logs').glob('game-*.log')]
             fixture_driver.copy_game_logs(fixture_game.STAGE, out)
@@ -2071,6 +2203,8 @@ def exercise_lan(a, info=None):
                 fixture_driver.copy_game_logs(joiner_stage, out / 'joiner')   # (both name a log by the second)
             if summary['result'] == 'PASS':
                 check_refusals(out)
+                if a.check_citizens:
+                    check_starting_citizens(out, summary)
             if (a.joiner_orders or a.lost_host) and summary['result'] == 'PASS':
                 check_joiner_orders(out, summary)
             if a.computer and summary['result'] == 'PASS':
@@ -2078,9 +2212,9 @@ def exercise_lan(a, info=None):
         except RuntimeError as error:
             summary.update(result='FAIL', error=str(error))
         except OSError as error:
+            if a.check_citizens and summary['result'] == 'PASS':
+                summary.update(result='FAIL', error=str(error))
             summary['game_log_error'] = str(error)
-        except RuntimeError as error:
-            summary.update(result='FAIL', error=str(error))
         summary['log'] = sum((g.log_lines for g in ends), [])
         summary['milestones'] = sum((g.rows for g in ends), [])
         summary['gx_errors'] = {g.label: fixture_game.gx_errors(g) for g in ends}
@@ -2128,9 +2262,13 @@ def main():
                          'gets from the host\'s lobby')
     ap.add_argument('--scenario', type=pathlib.Path, metavar='FILE',
                     help='play this scenario (.scn, with two open players) instead of a random map')
-    ap.add_argument('--skip-cinematic', action='store_true',
-                    help='with --scenario, which opens with a cinematic of over 20 s: only the host\'s Escape may end it, '
-                         'at both ends')
+    ap.add_argument('--dialogue', choices=lan_dialogue.CASES,
+                    help='build a LAN scenario from the Pacific campaign and compare ticks. With notice test the skip '
+                         'key. With resume save during a conversation and play the save. With migration close the '
+                         'host during a cinematic and test the skip key after another player takes over')
+    ap.add_argument('--skip-cinematic', nargs='?', choices=('escape', 'f1'), const='escape', type=str.lower,
+                    help="with --scenario and a cinematic of over 20 s, test the joiner's and host's skip key "
+                         "(default Escape). Only the host may end it, at both ends")
     ap.add_argument('--mods', type=pathlib.Path, help='a folder of mods for both ends (each on by its DefaultOn=1)')
     ap.add_argument('--mod-command', action='store_true',
                     help='a small mod for both ends, whose command each player sends once the game runs')
@@ -2162,9 +2300,9 @@ def main():
                     help='with --lost-client: the joiner is lost from the running game; it stops answering (silent), its '
                          'window is closed (leaves), it leaves by the pause menu, resigned before or not, or it alone '
                          'changes a unit and is removed as out of sync (desync)')
-    ap.add_argument('--lost-host', choices=('leaves', 'exits'),
-                    help='a third player joins, and the host leaves the running game: its window is closed, or it uses '
-                         'Exit game; one of the others must become the host of the game they play on (POSIX)')
+    ap.add_argument('--lost-host', choices=('leaves', 'exits', 'crash'),
+                    help='a third player joins. The host closes its window, uses Exit game or dies without warning. '
+                         'The other players must continue with a new host (POSIX)')
     ap.add_argument('--close-window', metavar='WHERE-WHO[-silent]',
                     choices=[f'{where}-{who}{silent}' for where in ('room', 'play') for who in ('joiner', 'host')
                              for silent in ('', '-silent')],
@@ -2176,6 +2314,8 @@ def main():
     ap.add_argument('--game-name', help='the hosted game (default lantest, lantest<K> in slot K: a game of another '
                     'slot fails the name check at the join)')
     ap.add_argument('--pt-rate', type=int, help='pin the PT rate (network.pt_rate.min = max = N)')
+    ap.add_argument('--check-citizens', action='store_true',
+                    help='set starting citizens for each human and one of two computers and check both game logs')
     ap.add_argument('--ai-players', type=int, default=0, choices=range(7), metavar='N',
                     help='the host adds N computers in the staging room')
     ap.add_argument('--time-factor', help='the harness clock at both ends: the game runs F x real time')
@@ -2187,10 +2327,32 @@ def main():
     ap.add_argument('--desync-check', action='store_true',
                     help='with --checksums: after the play one end alone changes a unit, and the comparison must find it')
     a = ap.parse_args()
+    if a.dialogue:
+        if (a.scenario or a.ai_players or a.computer or a.mod_map or a.lobby_only or a.lost_client or a.lost_host
+                or a.joiner_without_mods or a.host_only_mods or a.desync_check):
+            ap.error('--dialogue sets up its own scenario and players')
+        a.checksums = a.checksums or 1
+        if a.dialogue == 'migration':
+            a.lost_host = 'leaves'
+            a.play_seconds = min(a.play_seconds, 8)   # check the gap before the second cinematic
+        if a.dialogue in ('notice', 'migration'):
+            a.skip_cinematic = a.skip_cinematic or 'escape'
+        if a.dialogue == 'resume':
+            a.share_file = 'saved'
+            # Keep the save inside the first line at normal game speed.
+            a.play_seconds = min(a.play_seconds, 13)
+        elif a.share_file:
+            ap.error('use --dialogue resume to save the game and continue it')
     a.seed = MP_SEED if a.launch_holds else None
     a.no_render = False
     a.render_key_ms = 1000
     a.exe = a.exe.resolve()
+    if a.check_citizens:
+        if (a.ai_players not in (0, 2) or a.lobby_only or a.leave_launch or a.leave_room or a.lost_client
+                or a.lost_host or a.dialogue or a.close_window or a.share_file or a.scenario or a.mod_map or a.computer or a.joiner_without_mods):
+            ap.error('--check-citizens needs a played random map with two humans and two computers')
+        a.ai_players = 2
+        a.checksums = a.checksums or 1
     if a.return_via_summary and a.lobby_only:
         ap.error('--return-via-summary requires a played LAN match')
     if a.leave_launch and (a.lobby_only or a.share_file or a.return_via_summary):
@@ -2201,6 +2363,8 @@ def main():
         ap.error('--lost-client is a run of its own')
     if a.lost_in_play and a.lost_client in (None, 'kicked') or a.lost_client in ('exits', 'resigns', 'desync') and not a.lost_in_play:
         ap.error('--lost-in-play goes with --lost-client silent, leaves, exits, resigns or desync, the last three only with it')
+    if a.lost_host == 'crash':
+        a.checksums = a.checksums or 1
     if a.lost_host and (a.lobby_only or a.leave_launch or a.lost_client or a.share_file or a.return_via_summary
                         or a.joiner_orders or a.desync_check):
         ap.error('--lost-host is a run of its own')
@@ -2213,12 +2377,12 @@ def main():
         ap.error('--share-file needs a played LAN match')
     if (a.joiner_without_mods or a.host_only_mods) and (not a.mods or a.share_file):
         ap.error('--joiner-without-mods and --host-only-mods need --mods, and no --share-file')
-    if a.skip_cinematic and not a.scenario:
-        ap.error('--skip-cinematic needs --scenario')
+    if a.skip_cinematic and not a.scenario and a.dialogue not in ('notice', 'migration'):
+        ap.error('--skip-cinematic needs --scenario, --dialogue notice or --dialogue migration')
     if a.scenario and (a.mod_map or a.ai_players or a.computer or not a.scenario.is_file()):
         ap.error('--scenario needs a file, and no --mod-map, --ai-players or --computer')
-    if a.checksums and a.share_file:
-        ap.error('--checksums compares one game: not with --share-file')
+    if a.desync_check and a.share_file:
+        ap.error('--desync-check deliberately breaks the first game and cannot be used with --share-file')
     if a.desync_check and not a.checksums:
         ap.error('--desync-check needs --checksums')
     if a.computer and (a.lobby_only or a.share_file):

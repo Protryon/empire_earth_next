@@ -6,9 +6,6 @@
 //! RUST_PLAN 2.1: the C++'s orders (the walk's calls in order, the neighbours from the last, `std::find` from the
 //! front, the multimap's inserts after the equal keys).
 
-// `c_long`/`c_ulong` are 32 bits on Windows, 64 on LP64: their casts are needed on one or the other
-#![allow(clippy::unnecessary_cast)]
-
 use crate::astar::cm::{EeAStarCmFree, EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::objects;
 use crate::astar::sector_rec::EeAStarSubSectorLink;

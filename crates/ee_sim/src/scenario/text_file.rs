@@ -26,7 +26,7 @@ pub struct Transfer<'a> {
 
 pub enum Action {
     Export,
-    Import { kind: u32, validate: bool },
+    Import { format: TextFormat, validate: bool },
 }
 
 struct Document<'a> {
@@ -53,11 +53,11 @@ impl<'a> Transfer<'a> {
 
     /// Run to completion or the next localization request. Publish the last
     /// localized message before looking up the next line in the live scenario.
-    pub fn resume(&mut self, world: &mut crate::World, message: Option<Vec<u8>>) -> Result<i32, ValidationError> {
+    pub fn resume(&mut self, world: &mut crate::World, message: Option<Vec<u8>>) -> TransferStep {
         let mut doc = Document::resume(world, self.header, self.manager, self.file, message);
         match self.action {
-            Action::Export => Ok(export(&mut doc)),
-            Action::Import { kind, validate } => self.import.resume(&mut doc, kind, validate),
+            Action::Export => TransferStep::Finished(export(&mut doc)),
+            Action::Import { format, validate } => self.import.resume(&mut doc, format, validate),
         }
     }
 }
@@ -264,21 +264,33 @@ mod tests {
         assert_eq!(file.0.write_stream(data.as_bytes()), data.len());
         assert_eq!(file.0.close(), Ok(()));
         assert_eq!(file.0.fopen(c"rb"), Ok(()));
-        let mut transfer =
-            Transfer::new(&world, None, Some(id), &mut file.0, Action::Import { kind: 1, validate: true });
-        let first = transfer.resume(&mut world, None).unwrap_err();
+        let mut transfer = Transfer::new(
+            &world,
+            None,
+            Some(id),
+            &mut file.0,
+            Action::Import { format: TextFormat::Tagged, validate: true },
+        );
+        let TransferStep::Localize(first) = transfer.resume(&mut world, None) else {
+            panic!("expected first localization")
+        };
         assert_eq!(first.details(), (10027, ErrorArgs::Name(b"first", b"")));
         let store = world.scenario_mut();
         let mgr = store.manager(id).unwrap();
         assert!(mgr.data.import_errors.as_slice().is_empty());
         let effect = mgr.lists.list(ScenarioElementKind::Effects)[0];
         store.element_mut(effect).unwrap().name_mut().assign_bytes(b"renamed");
-        let last = transfer.resume(&mut world, Some(b"first".to_vec())).unwrap_err();
+        let TransferStep::Localize(last) = transfer.resume(&mut world, Some(b"first".to_vec())) else {
+            panic!("expected last localization")
+        };
         assert_eq!(last.details(), (10027, ErrorArgs::Name(b"last", b"")));
         let errors = world.scenario().manager(id).unwrap().data.import_errors.as_slice();
         assert_eq!(errors.len(), 1);
         assert_eq!(errors[0].bytes(), b"first");
-        assert_eq!(transfer.resume(&mut world, Some(vec![b'!'; 2048])).unwrap(), 9);
+        assert!(matches!(
+            transfer.resume(&mut world, Some(vec![b'!'; 2048])),
+            TransferStep::Finished(Err(TransferError::Validation))
+        ));
         assert_eq!(file.0.close(), Ok(()));
         std::fs::remove_file(path).unwrap();
         {

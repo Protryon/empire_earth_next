@@ -362,7 +362,7 @@ fn generated_effect_binds_the_current_owner_and_transfers_one_reference() {
     let mut world = crate::World::new();
     let player = crate::ids::PlayerId::new(2).unwrap();
     let mut owner = Box::new(crate::world::Player::new());
-    owner.rts.player_id = 5;
+    owner.rts.player_id = crate::ids::PlayerId::new(5).unwrap();
     world.set_player(player, owner);
     let effect = world.area_effects.effects.insert(AreaEffectHead {
         template: None,
@@ -636,7 +636,7 @@ fn morale_recount_uses_the_borrowed_owners_scale_and_caps_the_level() {
     effect.unit = source.owner;
     let at = Ge2DPoint { x: 10., y: 10. };
     ae::recount(&mut source, &mut effect, &template, at, |area| {
-        assert_eq!(area.rect, (4, 4, 15, 15));
+        assert_eq!(area.rect, crate::units::uu_tiles::TileRect::from([4, 4, 15, 15]));
         12
     });
     assert_eq!(ae::level(&mut source, &effect, &template), 8);

@@ -69,7 +69,7 @@ fn create_at(
     at: [[f32; 4]; 4],
     world: &mut World,
 ) -> Option<UnitHandle> {
-    ee_sim::units::uck_dispatch::game::create_unit_at(owner, class, None, Some(at), player.raw().into(), 0, world)
+    ee_sim::units::uck_dispatch::game::create_unit_at(owner, class, None, Some(at), player, false, world)
 }
 
 impl PlacementHost for Host<'_> {

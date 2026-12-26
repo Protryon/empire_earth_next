@@ -17,9 +17,9 @@ pub(super) fn tiles(world: &World, step: &UnitSpell<'_>) -> Vec<[i32; 2]> {
     let radius = step.class.radius_tiles;
     let mut tiles = Vec::new();
     #[cfg(not(test))]
-    crate::units::uu_ffi::tiles_in_radius(world, floor(at.x), floor(at.y), radius, true, &mut tiles);
+    crate::units::uu_ffi::tiles_in_radius(world, [floor(at.x), floor(at.y)], radius, true, &mut tiles);
     #[cfg(test)]
-    crate::units::uu_tiles::tiles_in_radius(floor(at.x), floor(at.y), radius, true, &mut tiles);
+    crate::units::uu_tiles::tiles_in_radius([floor(at.x), floor(at.y)], radius, true, &mut tiles);
     let Some(map) = MapSource::Order.select(world) else { return Vec::new() };
     tiles.retain(|&[x, y]| map.tile(i64::from(x as u32), i64::from(y as u32)).is_some());
     if step.class.kind != Some(Calamity::kCalamityLeprosy) && step.class.cast.blocked_by_immunity {
@@ -73,7 +73,7 @@ fn next(
             continue;
         }
         let Some((source, target)) = world.player_by_handle(from).zip(world.player_by_handle(to)) else { continue };
-        if source.saved.enemies[target.raw_id() as usize] != 0 {
+        if source.saved.enemies[target.player_id().index()] != 0 {
             return Some(Action::Infect(unit));
         }
     }
@@ -138,7 +138,7 @@ mod tests {
         ReplaceSets(&[DbUnitSet { id: 1, ..Default::default() }]).apply_in(&mut world);
         for slot in 0..=2 {
             let mut player = Box::new(Player::new());
-            player.rts.player_id = u32::from(slot);
+            player.rts.player_id = crate::ids::PlayerId::new(slot).unwrap();
             player.saved.enemies[if slot == 0 { 1 } else { 2 }] = 1;
             world.set_player(PlayerId::new(slot).unwrap(), player);
         }

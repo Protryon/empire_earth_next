@@ -1,61 +1,103 @@
 # Idiomatic Rust across the workspace
 
-The state of the code, measured on 2026-12-24 at `251231af5f`: 21 crates, 2,470 Rust files, 1,077,818 lines (tests
-and generated code included). The first review was made on 2026-12-16; its findings and what became of each are in this
-file's history (`git log -p -- docs/idiomatic.md`) and in [progress/](progress/README.md).
+On 2026-12-25 at `50d05ff978`, the 21 crates contain 2,796 Rust files and 1,080,973 lines,
+including tests and generated code. See [the progress index](progress/README.md) and
+[the record of the passes](progress/modernization-passes.md) for what changed.
 
-**The ownership is settled, the interfaces are not.** The simulation is an owned `World` of typed arenas, without
-process globals, locks or unsafe code. The game crate has no unsafe block and no raw pointer type left. What still reads like C
-is the shape of many functions: plain integers side by side and dispatch by number.
+The simulation owns a `World` of typed arenas. The game, simulation, rendering, networking,
+audio and data crates have no explicit unsafe blocks. Many interfaces still pass coordinates,
+recorded IDs and commands as plain integers.
 
 ## The counts
 
-| Source pattern | Dec 6, `4444de19ab` | Dec 16, `57eba22f6a` | Dec 24, `251231af5f` |
+| Source pattern | Dec 6, 4444de19ab | Dec 16, 57eba22f6a | Dec 24, 251231af5f | 2026-12-25, 50d05ff978 |
+| --- | ---: | ---: | ---: | ---: |
+| Explicit `unsafe {}` blocks | 15,275 | 2,392 | 50 | 40 |
+| Raw pointer type matches | 26,796 | 7,001 | 140 | 138 |
+| Unconstrained mutable return candidates | 210 | 137 | 0 | 0 |
+| Function signatures mentioning `u64` | 7,720 | 12,843 | 707 | 565 |
+| `fn ee_*` names | 4,611 | 1,885 | 241 | 0 |
+| `repr(C` matches | 1,299 | 442 | 150 | 140 |
+| `thread_local!` | 264 | 101 | 47 | 28 |
+| `static mut` | 6 | 3 | 0 | 0 |
+
+These text searches include tests and generated code. A signature can mention `u64` for
+a clock or counter. The [script below](#reproducing-the-counts) defines each pattern.
+
+The interface counts below use `python3 -I tools/port/unsafe_census.py`. They omit separate
+test files. A function can appear in both of the first two columns.
+
+| Crate | At least 3 integer parameters | Dispatch by number | C type mentions |
 | --- | ---: | ---: | ---: |
-| Explicit `unsafe {}` blocks | 15,275 | 2,392 | 50 |
-| Raw pointer type matches | 26,796 | 7,001 | 140 |
-| Potentially unconstrained mutable return lifetimes | 210 | 137 | 0 |
-| Function signatures mentioning `u64` | 7,720 | 12,843 | 707 |
-| `fn ee_*` names | | 1,885 | 241, now 0 |
-| `repr(C` matches | | 442 | 150 |
-| `thread_local!` | | 101 | 47 |
-| `static mut` | | 3 | 0 |
-
-A count can fall because code went, moved or changed its form, and ordinary counters and timestamps match `u64` too. Use
-the counts to find places, not as a grade.
-
-`python -I tools/port/unsafe_census.py` counts what is left of C's shape. Its rows with anything in them:
-
-| Crate | Functions with 3 or more plain integers | Dispatch by number | C type mentions |
-| --- | ---: | ---: | ---: |
-| `ee_sim` | 297 | 150 | 236 |
-| `ee_game` | 88 | 130 | 81 |
-| `ee_render` | 28 | 5 | 14 |
-| `ee_base` | 11 | 5 | 11 |
-| `ee_audio` | 5 | 1 | 2 |
-| `ee_net` | 3 | 11 | 2 |
+| `ee_sim` | 62 | 54 | 41 |
+| `ee_game` | 33 | 59 | 11 |
+| `ee_base` | 10 | 5 | 6 |
+| `ee_render` | 8 | 4 | 0 |
 | `ee_lua` | 5 | 1 | 36 |
-| `ee_game_platform`, `ee_data`, `ee_net_tcp` | 2 | 5 | 13 |
+| `ee_audio` | 4 | 1 | 0 |
+| `ee_net` | 2 | 2 | 0 |
+| `ee_data` | 1 | 2 | 0 |
+| `ee_game_platform` | 1 | 3 | 9 |
+| **Total** | 126 | 131 | 103 |
 
-The other crates have none. Pull requests run `--ratchet`: no count of a crate may rise.
+The remaining crates had no matches in these columns. The pull request check with `--ratchet`
+compares each crate to the base branch.
+
+## Comparing modernization passes
+
+To compare the first survey, the handoff at batch 33 and batch 180, run the following from
+the repository root. Any local commits, including `HEAD`, can be compared without switching branches.
+
+```sh
+python3 -I tools/port/modernization_counts.py --interfaces 5ddfb5eebf 138db18df0 50d05ff978
+```
+
+| Measure | First survey | Batch 33 | Batch 180 |
+| --- | ---: | ---: | ---: |
+| Numeric constants | 10,713 | 1,701 | 1,666 |
+| Global locks | 221 | 65 | 65 |
+| Global atomics | 82 | 31 | 30 |
+| Thread locals | 41 | 31 | 23 |
+| Unsafe mentions | 83 | 59 | 59 |
+| Raw conversions | 297 | 127 | 127 |
+| `mFoo` fields | 4,683 | 0 | 0 |
+| Files over 1,500 lines | 97 | 25 | 24 |
+| Unsafe blocks | 62 | 40 | 40 |
+| Functions with at least three integer parameters | 982 | 357 | 126 |
+| Numeric dispatch | 755 | 175 | 131 |
+| C type mentions | 578 | 366 | 103 |
+| Signatures with u64 (including tests) | 10,458 | 581 | 565 |
+
+The first eight rows use the original survey. It excludes test files, fixtures, examples, benchmarks and generated files by name.
+It counts large files in full. For the other rows it stops at the first ordinary inline test module.
+Locks include `OnceLock`, `LazyLock` and condition variables. Unsafe mentions include comments and
+declarations. Raw conversions count calls to `from_raw`, `from_u64` and `to_u64` across all types.
+For specific handle constructors use `tools/port/handle_numbers.py`.
+
+The last five rows use `--interfaces` for the counts from `unsafe_census.py` and the signature survey below.
+The census skips separate test files. It counts a signature for numeric dispatch when a plain integer
+parameter is called `op`, `call`, `kind`, `which` or `code`. The `u64` pattern covers parameters and
+return types in all Rust files, including tests, and counts each matching signature once.
 
 ## Crate map
 
 | Crate | Lines | State |
 | --- | ---: | --- |
-| `ee_sim` | 569,912 | Typed arenas and handles, a borrowed `World` passed down. Field names are the C++'s in many records |
-| `ee_game` | 289,114 | Typed hosts for the screens. Numbers are left in the HUD, the menus and the test drivers |
-| `ee_render` | 76,416 | One renderer that owns its state (`renderer/`), the draws of the 3D scene (`scene/`), and the effects (`effects/`), which still have the old structure |
-| `ee_base` | 38,169 | Mostly idiomatic. Half of the workspace's unsafe blocks: calls of the operating system |
-| `ee_data` | 17,902 | Records with a fixed layout beside Rust conversion code |
-| `ee_net` | 15,915 | Typed handles and hosts, `Result` for every status |
-| `ee_mods` | 15,358 | Written in Rust from the start |
-| `ee_audio` | 13,988 | Typed handles with `Option` and `Result` calls |
-| `ee_iced` | 9,939 | Written in Rust from the start |
-| `ee_lobby_*` (six crates) | 18,650 | Written in Rust from the start: typed events and errors |
-| `ee_models`, `ee_fuzz`, `ee_lua`, `ee_net_tcp`, `ee_game_platform`, `xtask` | 12,455 | Small. `ee_lua` and `ee_game_platform` hold the C interfaces of Lua and the systems |
+| `ee_sim` | 579,115 | Typed arenas, saved identities and live handles. A tick borrows its world. |
+| `ee_game` | 281,199 | Screen models, UI hosts, editor, simulation driver and lobby. |
+| `ee_render` | 78,431 | The renderer owns the scene, draw state and effects. |
+| `ee_base` | 37,644 | OS calls and shared utilities. 16 explicit unsafe blocks. |
+| `ee_data` | 18,428 | Record layouts and conversion to Rust values. |
+| `ee_net` | 15,146 | Typed connections, events and errors. |
+| `ee_mods` | 15,439 | The mod loader and its data model. |
+| `ee_audio` | 14,018 | Mixer, music, sound effects and the playback engine. |
+| `ee_iced` | 10,042 | Widgets, text layout and drawing. |
+| `ee_lobby_*` (six crates) | 18,716 | Lobby API, server, clients and room management. |
+| `ee_models`, `ee_fuzz`, `ee_lua`, `ee_net_tcp`, `ee_game_platform`, `xtask` | 12,795 | Models, test tools, transport, platform and Lua interfaces. |
 
-Unsafe code is allowed in `ee_base`, `ee_game_platform` and `ee_lua` only.
+The full scan finds 40 explicit unsafe blocks. Of these, 16 are in
+`ee_base`, 19 in `ee_game_platform` and 5 in `ee_lua`. See [workspace
+lint policy](progress/rust-base1.md#workspace-lints-batch-42) for how the rules cover each target.
 
 ## What to reuse
 
@@ -78,22 +120,19 @@ Unsafe code is allowed in `ee_base`, `ee_game_platform` and `ee_lua` only.
 
 ## What is left
 
-1. **Forwards.** The fields and functions have Rust's names in every crate; a branch from before takes them over as
-   [PORTING.md](PORTING.md) says ("The fields' new names", "The functions' new names"). The renamed
-   functions that only called another one are gone, or have a reason to stay:
-   [progress/modernization-passes.md](progress/modernization-passes.md).
-2. **Plain integers side by side**, first in `ee_sim` (`units` 107 functions, `astar` 54, `rmap` 31, `ai` 26) and the
-   HUD. Tile positions, sizes and player numbers have types already; a function that takes three numbers mostly wants
-   one of them. What remains of numbers for objects is in [progress/typed-handles.md](progress/typed-handles.md).
-3. **Dispatch by number**, first in `units`, `scenario` and `astar` of `ee_sim`, and in the HUD, the menus and the
-   test drivers of `ee_game`.
-4. **Locks and statics of `ee_game`**: 21 locks, 40 atomics, 32 values set once and 30 thread locals
-   (`python3 -I tools/port/game_statics.py`). Each one's owner and way out is in
-   [progress/rust-game1.md](progress/rust-game1.md).
-5. **Fixed layouts** (`repr(C)`), half of them in `ee_data`. Keep the ones that a file or the data tools read
-   ([progress/sim-layouts.md](progress/sim-layouts.md)).
-6. **Comments** that describe the C++ instead of the code beside them. Keep where a thing came from when it explains
-   the behaviour.
+1. **Integer arguments.** The simulation still has matches in `units` (28), `astar` (0), `rmap` (0), `ai` (0).
+   Start with calls that mix different coordinate systems, signed records and live slots.
+   See [typed handles](progress/typed-handles.md) and [typed interfaces](progress/typed-interfaces.md).
+2. **Dispatch by number.** Inspect the HUD, scenario commands, menus and replay drivers.
+   The survey also matches ordinary parameters named `kind` or `code`.
+3. **Shared game state.** `python3 -I tools/port/game_statics.py` found 9 locks,
+   25 atomics, 26 values set once and 13 thread locals in `ee_game`.
+   This scan follows fields inside wrappers, which can include atomics hidden from the
+   workspace text search. See [who owns each value](progress/rust-game1.md).
+4. **Fixed layouts.** Of 140 `repr(C` matches, 81 are in `ee_data`.
+   Keep the layouts read by files and data tools. See [the layout notes](progress/sim-layouts.md).
+5. **Comments and names.** Explain the behavior a legacy name preserves. The [forwarding
+   functions](progress/modernization-passes.md#one-line-forwards) have already been reviewed.
 
 When a number becomes a type, keep raw conversions at the edges (saves, messages, Lua, the database), use `Option` for
 absence, and keep a saved id and a live handle apart. Check deleted and reused slots, old saves, the order of iteration
@@ -124,7 +163,7 @@ patterns = {
     "tls": rb"thread_local!",
     "static_mut": rb"\bstatic mut\b",
 }
-for rev in ("4444de19ab", "251231af5f"):
+for rev in ("4444de19ab", "57eba22f6a", "251231af5f", "50d05ff978"):
     counts = collections.defaultdict(collections.Counter)
     with subprocess.Popen(["git", "archive", rev, "crates"], stdout=subprocess.PIPE) as git:
         with tarfile.open(fileobj=git.stdout, mode="r|") as archive:

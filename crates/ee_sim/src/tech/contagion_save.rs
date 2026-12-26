@@ -3,8 +3,9 @@
 //!
 //! Unit ids are read into the helper's pending list and saved from a snapshot
 //! taken before writing. The game provides the file via [ContagionFile].
-// the record keeps the C++ member names; c_long/c_ulong are 32 bits on Windows: the casts are needed elsewhere
-#![allow(non_snake_case, clippy::unnecessary_cast)]
+#![allow(non_snake_case)]
+
+use crate::save_versions::{SaveFeature, SaveVersion};
 
 /// A contagion helper's numbers (`EEContagionHelper` derives from it).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -57,8 +58,8 @@ fn write_ulong<H: ContagionFile + ?Sized>(h: &mut H, value: u32) -> i32 {
 }
 
 /// Whether a save of this version has no update timer (major 0, minor below 0xe7 = 0.231).
-pub fn without_update_timer(major: u32, minor: u32) -> bool {
-    major == 0 && minor < 0xe7
+pub fn without_update_timer(version: SaveVersion) -> bool {
+    version < SaveVersion::minor(231)
 }
 
 /// `EEContagionHelper::Load`: the unit count and ids (each read pushed, the loop left at the first error), the
@@ -67,8 +68,7 @@ pub fn helper_load<H: ContagionFile>(
     h: &mut H,
     ids: &mut Vec<u32>,
     f: &mut EeContagionHelperFields,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
 ) -> i32 {
     let mut count: u32 = 0;
     let mut id: u32 = 0;
@@ -90,7 +90,7 @@ pub fn helper_load<H: ContagionFile>(
         return result;
     }
     result = h.number(ContagionNumber::ReadFloat(&mut f.time_since_last_spread));
-    if result == 0 && !without_update_timer(major, minor) {
+    if result == 0 && !without_update_timer(version) {
         result = h.number(ContagionNumber::ReadFloat(&mut f.time_since_last_update));
     }
     result
@@ -123,12 +123,17 @@ pub fn helper_save<H: ContagionFile>(h: &mut H, ids: &[u32], f: &EeContagionHelp
 /// calamity's checksum, its id and its spread timer's bits.
 pub fn helper_checksum(f: &EeContagionHelperFields, unit_ids: i32, calamity: i32) -> i32 {
     let theChecksum = unit_ids.wrapping_add(calamity);
-    f.helper_id.wrapping_add(f.time_since_last_spread.to_bits() as i32 as i32).wrapping_add(theChecksum)
+    f.helper_id.wrapping_add(f.time_since_last_spread.to_bits() as i32).wrapping_add(theChecksum)
 }
 
 /// `EEContagionManager::Load`: the helpers deleted, then each helper's calamity index and the helper (read while
-/// every read succeeded), then the last helper id when `counter` (0.273 on; `next_id` 0 otherwise); the first error.
-pub fn manager_load<H: ManagerLoad>(h: &mut H, next_id: &mut i32, counter: bool, sim_world: &mut crate::World) -> i32 {
+/// every read succeeded), then the last helper id from 0.273 (zero before); the first error.
+pub fn manager_load<H: ManagerLoad>(
+    h: &mut H,
+    next_id: &mut i32,
+    version: SaveVersion,
+    sim_world: &mut crate::World,
+) -> i32 {
     let mut count: u32 = 0;
     h.clear(sim_world);
     let mut result = read_ulong(h, &mut count);
@@ -144,15 +149,15 @@ pub fn manager_load<H: ManagerLoad>(h: &mut H, next_id: &mut i32, counter: bool,
         }
     }
     *next_id = 0;
-    if result == 0 && counter {
+    if result == 0 && version.has(SaveFeature::ContagionCounter) {
         result = h.number(ContagionNumber::ReadLong(next_id));
     }
     result
 }
 
 /// `EEContagionManager::Save`: the helper count, each helper's calamity index and the helper (9 for a helper whose
-/// calamity is not active; stopping at the first error), the last helper id when `counter`; the first error.
-pub fn manager_save<H: ManagerSave>(h: &mut H, next_id: i32, counter: bool) -> i32 {
+/// calamity is not active; stopping at the first error), the last helper id from 0.273; the first error.
+pub fn manager_save<H: ManagerSave>(h: &mut H, next_id: i32, version: SaveVersion) -> i32 {
     let count = h.helper_count();
     let mut result = write_ulong(h, count);
     if result == 0 {
@@ -168,7 +173,7 @@ pub fn manager_save<H: ManagerSave>(h: &mut H, next_id: i32, counter: bool) -> i
             i += 1;
         }
     }
-    if result == 0 && counter {
+    if result == 0 && version.has(SaveFeature::ContagionCounter) {
         result = h.number(ContagionNumber::WriteLong(next_id));
     }
     result

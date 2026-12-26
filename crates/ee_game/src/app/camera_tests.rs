@@ -135,6 +135,31 @@ impl CameraHost for World {
 }
 
 #[test]
+fn message_camera_turns_only_when_asked_to_face_the_subject() {
+    let no_location = Ge3DPoint::new(-10000.0, 0.0, 0.0);
+    for subject in [unit(0), unit(37), None] {
+        let follow = EeAppCameraMove::for_message(subject, 13, false);
+        assert_eq!(
+            follow,
+            EeAppCameraMove {
+                unit_a: subject,
+                location_a: no_location,
+                flag_a: true,
+                duration: 13.0,
+                unit_b: None,
+                location_b: no_location,
+                flag_b: false,
+                zoom: 0.1,
+                turn_yaw: 0.0,
+                turn_pitch: 0.0,
+            }
+        );
+        let face = EeAppCameraMove::for_message(subject, 13, true);
+        assert_eq!(face, EeAppCameraMove { unit_b: subject, turn_yaw: f32::from_bits(0x4049_0fdb), ..follow });
+    }
+}
+
+#[test]
 fn the_constructor_is_the_originals() {
     let c = EeAppCameraFields::default();
     assert_eq!((c.zoom, c.path_index, c.mode, c.target_point.x), (0.5, -1, 0, -10000.0));

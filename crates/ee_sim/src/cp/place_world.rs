@@ -2,9 +2,6 @@
 //! coordinates in the source arena before performing operations that can
 //! change the map or re-enter the simulation.
 
-// `c_long` is 32 bits on Windows and 64 elsewhere
-#![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
-
 use super::place_host::{distance_squared, Layout, Rect, SiteShore, Tile};
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_query::PathRegion;
@@ -34,10 +31,7 @@ pub(super) fn citizen_connected(
             return cm.region_id_in(world, TilePoint { x, y }, PathRegion::LandMass) == land_mass
         }
         CitizenTarget::Site { tile: [x, y], .. } | CitizenTarget::Tile([x, y]) => TilePoint { x, y },
-        CitizenTarget::Unit(unit) => {
-            let (_, x, y) = cm_queries::unit_facts_in(world, Some(unit));
-            TilePoint { x, y }
-        }
+        CitizenTarget::Unit(unit) => cm_queries::unit_facts_in(world, Some(unit)).tile,
     };
     let to = cm.continent_at_in(world, end);
     let flags = crate::units::player_body::citizen_passability_in(world, player);
@@ -64,7 +58,7 @@ pub(super) fn site_shore_in(
     }
     let mut tiles = Vec::new();
     append_shore(&mut tiles, Terrain::from_world(world).shore_tiles(coast), id, |[x, y], neighbor| {
-        cm_queries::is_next_to_area(world, cm, x, y, neighbor)
+        cm_queries::is_next_to_area(world, cm, TilePoint::new(x, y), neighbor)
     });
     SiteShore::Adjacent(tiles)
 }
@@ -140,8 +134,7 @@ pub(super) fn open_choke_tiles_in(
         player.objects.upgrades.get(class.index()).and_then(|&id| world.upgrade(id)).map_or(0.0, |u| u.fields.range);
     area.grow(ee_base::random::float_to_long(range * 2.0), true);
     if let Some(regions) = crate::units::rec::MapSource::Order.select(world).and_then(|map| map.unit_regions_ref()) {
-        let bounds = (area.left, area.top, area.right, area.bottom);
-        crate::units::uu_reads::units_in_rectangle(regions, bounds, |unit| footprint(world, unit), |_| true, units);
+        crate::units::uu_reads::units_in_rectangle(regions, area, |unit| footprint(world, unit), |_| true, units);
     }
     if units.iter().any(|&handle| {
         crate::world::UnitView::from_world_handle(world, handle)
@@ -271,7 +264,7 @@ pub(super) fn unit_info_in(w: &crate::World, u: crate::world::UnitView<'_>) -> s
 /// duplicate removal must all observe the same map and unit arena.
 pub(super) fn houses_in_rect(
     world: &crate::World,
-    rect: crate::units::uu_reads::TileRect,
+    rect: Rect,
     player: PlayerHandle,
     include_built: bool,
     units: &mut Vec<UnitHandle>,
@@ -309,7 +302,7 @@ pub(super) fn layout_in(world: &crate::World, player: &crate::world::Player) -> 
         era: world
             .tech()
             .era(player.objects.technologies.and_then(|id| world.tech().tree(id)).map_or(0, |t| t.current_epoch)),
-        drop_off_distance: cp.fields.drop_off_distance as i32,
+        drop_off_distance: cp.fields.drop_off_distance,
         tower_spacing: cp.fields.tower_spacing,
         town: cp.objects.placement.as_ref().and_then(|p| p.town),
         map_flags: grid.map.map(|m| m.fields.map_characteristics),
@@ -381,11 +374,12 @@ impl<'w> Terrain<'w> {
     /// occupants, unlike placement searches which deduplicate large buildings.
     pub fn visit_units(
         &self,
-        (left, top, right, bottom): crate::units::uu_reads::TileRect,
+        rect: Rect,
         mut visit: impl FnMut(&'w crate::World, crate::world::UnitView<'w>, i32, i32),
     ) {
         let Some(regions) = self.map.and_then(|m| m.unit_regions_ref()) else { return };
-        let (l, t, r, b) = regions.rect(left, top, right, bottom);
+        let (l, t, r, b) = regions.rect(rect);
+        let Rect { left, top, right, bottom } = rect;
         for rx in l..=r {
             for ry in t..=b {
                 let Some(region) = regions.region(rx as u32, ry as u32) else { continue };
@@ -494,7 +488,7 @@ mod tests {
         sea.rec.id = 2;
         sea.rec.category = Some(ContinentCategory::Water);
         for y in 0..2 {
-            sea.rec.lists_mut().add_shore_tile(crate::astar::hull::EeHullPoint { x: 1, y });
+            sea.rec.lists_mut().add_shore_tile(TilePoint { x: 1, y });
         }
         w.areas_mut().insert_continent_for_test(AreaHandle::fixture(22), sea);
         assert_eq!(site_shore_in(&w, &cm, [-1, 0], ContinentCategory::Water), SiteShore::MissingTown);
@@ -629,7 +623,11 @@ mod tests {
             u.unit.hit_points = health;
             u.complex.is_built = built;
             let h = w.units_mut().insert(u, false).1;
-            map.unit_regions_mut().unwrap().footprint(x, 2, 2, Some(h), true);
+            map.unit_regions_mut().unwrap().footprint(
+                crate::units::uu_tiles::TileSquare::new([x, 2], 2),
+                Some(h),
+                true,
+            );
             h
         };
         let unfinished = house(2, 3, false, 1);
@@ -637,7 +635,7 @@ mod tests {
         house(3, 3, false, 0);
         house(4, 5, false, 2);
         w.install_map(map);
-        let rect = (3, 2, 4, 2);
+        let rect = Rect::from([3, 2, 4, 2]);
         let grid = Terrain::from_world(&w);
         assert_eq!(grid.classes.get(class_id).unwrap().fields.tile_size, 2);
         let mut all = Vec::new();

@@ -11,7 +11,7 @@ trait PlacementHost {
     fn create_unit(
         &mut self,
         class: UnitClassHandle,
-        player_id: i32,
+        player_id: ee_sim::ids::PlayerId,
         tile: (i64, i64),
         sim_world: &mut ee_sim::World,
     ) -> Option<UnitHandle>;
@@ -25,7 +25,7 @@ impl PlacementHost for UnitSweepHost<'_> {
     fn create_unit(
         &mut self,
         class: UnitClassHandle,
-        player_id: i32,
+        player_id: ee_sim::ids::PlayerId,
         (x, y): (i64, i64),
         sim_world: &mut ee_sim::World,
     ) -> Option<UnitHandle> {
@@ -66,7 +66,10 @@ fn create(
 ) -> i64 {
     let player_id = {
         let world = &*sim_world;
-        world.player_id_of_addr(player).and_then(|slot| world.player(slot)).map_or(0, |pl| pl.rts.player_id as i32)
+        world
+            .player_id_of_addr(player)
+            .and_then(|slot| world.player(slot))
+            .map_or(ee_sim::ids::PlayerId::GAIA, ee_sim::world::Player::player_id)
     };
     let Some(unit) = h.create_unit(class, player_id, (x, y), sim_world) else { return 0 };
     h.add_pending(player, sim_world);
@@ -276,11 +279,11 @@ fn completion_runs_after_placement_and_before_grounding() {
         fn create_unit(
             &mut self,
             class: UnitClassHandle,
-            player_id: i32,
+            player_id: ee_sim::ids::PlayerId,
             tile: (i64, i64),
             _sim_world: &mut ee_sim::World,
         ) -> Option<UnitHandle> {
-            assert_eq!((class.raw_u64(), player_id, tile), (1, 2, (3, 4)));
+            assert_eq!((class.raw_u64(), player_id.raw(), tile), (1, 2, (3, 4)));
             Some(self.unit)
         }
         fn add_pending(&mut self, player: PlayerHandle, _sim_world: &mut ee_sim::World) {
@@ -309,7 +312,7 @@ fn completion_runs_after_placement_and_before_grounding() {
     }
     let mut world = ee_sim::World::new();
     let mut p = Box::new(ee_sim::world::Player::new());
-    p.rts.player_id = 2;
+    p.rts.player_id = ee_sim::ids::PlayerId::new(2).unwrap();
     let slot = ee_sim::ids::PlayerId::new(2).unwrap();
     world.set_player(slot, p);
     let player = world.player_key(slot).unwrap();

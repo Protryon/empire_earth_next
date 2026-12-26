@@ -1,8 +1,6 @@
 //! Simulation operations used by the next AI engine, including resource centres,
 //! population, reflex orders, and synchronization checksums.
 
-#![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
-
 use crate::ids::{PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::units::goals::CombatOrder;
@@ -18,7 +16,7 @@ pub(super) fn area_hull(world: &crate::World, player: PlayerHandle, tile: [i32; 
         tile[1],
         true,
     )?;
-    let p = crate::astar::hull::EeHullPoint { x: tile[0], y: tile[1] };
+    let p = crate::astar::continent_grid::TilePoint { x: tile[0], y: tile[1] };
     crate::astar::area_ops::closest_in(world, area, p).map(|q| (q.x, q.y))
 }
 
@@ -55,7 +53,7 @@ impl<'w> Forests<'w> {
             let q = crate::astar::area_ops::closest_hull_point(
                 &self.world.shared.recording,
                 &area.area,
-                crate::astar::hull::EeHullPoint { x, y },
+                crate::astar::continent_grid::TilePoint { x, y },
             );
             (q.x, q.y)
         } else {
@@ -112,7 +110,7 @@ pub(super) fn areas_line(w: &crate::World) -> Vec<u8> {
     let mut l = format!(
         "AREAS digest={:08x} last={} continents={} hills={} pathareas={} sectors={} subsectors={} chokepoints={} forests={} areas={}:",
         crate::astar::cm_io::regions_digest_in(w, r),
-        r.last_serial as u32,
+        r.last_serial,
         n(EeAStarCmTable::Continents),
         n(EeAStarCmTable::Hills),
         n(EeAStarCmTable::PathAreas),
@@ -125,7 +123,7 @@ pub(super) fn areas_line(w: &crate::World) -> Vec<u8> {
     for a in areas.iter() {
         let kind = crate::astar::objects::inspect_area_in(w, a.area, |r, _| r.area_type.map_or(0, |kind| kind as i64))
             .unwrap_or(-1);
-        l.push_str(&format!(" {}/{}", a.serial as u32, kind));
+        l.push_str(&format!(" {}/{}", a.serial, kind));
     }
     l.push('\n');
     l.into_bytes()

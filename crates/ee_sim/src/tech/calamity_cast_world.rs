@@ -1,9 +1,9 @@
 //! A cast reads the map, participants, nearby units and continents from one
 //! world. Region searches and placement checks share that same borrow.
-use super::calamity_cast::EeCalamityOp as Op;
 use super::calamity_cast::*;
 use super::calamity_class::{self as cc, ClassKey, ClassSnapshot};
 use crate::astar::cm_query::PathRegion;
+use crate::game_ids::TerrainType;
 use crate::ids::CalamityId;
 use crate::ids::{CalamityClassHandle, ClassId, UnitHandle};
 use crate::tech_consts::EEAreaEffectKind;
@@ -13,7 +13,8 @@ use crate::World;
 use ee_data::known;
 use std::sync::atomic::Ordering;
 
-fn area_on_map(map: &Map, x: u32, y: u32, radius: u32) -> bool {
+fn area_on_map(map: &Map, tile: [i32; 2], radius: u32) -> bool {
+    let [x, y] = tile.map(|v| v as u32);
     let diagonal = (f64::from(radius.wrapping_mul(radius)) * 2.0).sqrt() as f32;
     let r = ee_base::math::um::floor_unsigned(diagonal + 0.5) as u32;
     let has = |x: u32, y: u32| map.tile(x.into(), y.into()).is_some();
@@ -35,7 +36,7 @@ fn target_facts(w: &World, caster: Option<&Unit>, target: &Unit, set: u32) -> Ta
         enemy: caster
             .and_then(player)
             .zip(player(target))
-            .is_some_and(|(from, to)| from.saved.enemies[to.raw_id() as usize] != 0),
+            .is_some_and(|(from, to)| from.saved.enemies[to.player_id().index()] != 0),
         in_set: crate::app::unit_sets::contains_in(w, set as usize, ty),
         foundation: cx.is_some_and(|cx| cx.is_foundation),
         built: cx.is_some_and(|cx| cx.is_built),
@@ -58,12 +59,11 @@ pub struct Cast<'a> {
     radio_man: bool,
     hit_points: i32,
     power: i32,
-    target_found: bool,
-    target: TargetFacts,
+    target: Option<TargetFacts>,
+    #[cfg(not(test))]
     sphere: f32,
     tile_size: i32,
     ids: [u32; 2],
-    near: Vec<UnitHandle>,
 }
 
 impl<'a> Cast<'a> {
@@ -109,7 +109,7 @@ impl<'a> Cast<'a> {
                 player
             },
             player_index,
-            player_id: owner.map_or(0, |p| p.raw_id() as usize),
+            player_id: owner.map_or(0, |p| p.player_id().index()),
             sees_all: owner.is_some_and(|p| p.rts.sees_all),
             radio_man: unit.is_some_and(|u| unit_type(w, u) == known::unit::INF10_RADIO_MAN),
             hit_points: unit.map_or(0, |u| u.unit.hit_points),
@@ -117,118 +117,151 @@ impl<'a> Cast<'a> {
                 .and_then(|u| u.unit.complex_unit)
                 .and_then(|id| w.units().get(id))
                 .map_or(0, |cx| cx.complex.power),
-            target_found: resolved.is_some(),
-            target: resolved.map_or(TargetFacts::default(), |t| target_facts(w, unit, t, class.unit_set)),
+            target: resolved.map(|t| target_facts(w, unit, t, class.unit_set)),
+            #[cfg(not(test))]
             sphere: placed.map_or(0.0, |c| c.fields.inner_collision_sphere),
             tile_size: placed.map_or(0, |c| c.fields.tile_size),
             ids,
-            near: Vec::new(),
         }
     }
 
-    pub(crate) fn valid_target(&mut self) -> bool {
+    pub(crate) fn valid_target(&self) -> bool {
+        let Some(target) = self.target else { return false };
         // Fire and plague use the contagion functor's unit set.
         if self.class.kind.is_some_and(cc::targets_by_functor) {
-            return self.target.in_set;
+            return target.in_set;
         }
-        let cast = self.class.cast;
-        valid_target(self, &cast)
+        valid_target(self.class.cast.class_enum, target)
     }
 
-    pub(crate) fn location(&mut self, x: u32, y: u32) -> bool {
-        let cast = EeCalamityCast { x, y, has_caster: self.caster.is_some(), ..self.class.cast };
+    pub(crate) fn location(&mut self, tile: [i32; 2]) -> bool {
+        let cast = EeCalamityCast { tile, has_caster: self.caster.is_some(), ..self.class.cast };
         valid_location(self, &cast)
+    }
+
+    fn tile(&self, [x, y]: [i32; 2]) -> Option<&crate::world::Tile> {
+        self.world.map()?.tile(i64::from(x as u32), i64::from(y as u32))
     }
 }
 
 impl CastQueries for Cast<'_> {
-    fn query(&mut self, c: &EeCalamityCall) -> EeCalamityReply {
-        let mut out = EeCalamityReply::default();
-        let (x, y) = (c.index as u32, c.index2 as u32);
-        match c.op {
-            Op::CasterPlayerIndex => out.value = self.player_index,
-            Op::CasterHitPoints => out.value = self.hit_points,
-            Op::CasterPower => out.value = self.power,
-            Op::TileExists | Op::TileVisible | Op::TerrainType | Op::TileBlocked => {
-                if let Some(tile) = self.world.map().and_then(|map| map.tile(x.into(), y.into())) {
-                    out.ok = match c.op {
-                        Op::TileVisible => self.sees_all || tile.visibility(self.player_id) > 0,
-                        Op::TileBlocked => tile.height() < 0.0,
-                        Op::TerrainType => {
-                            out.value = tile.terrain_type().raw();
-                            true
-                        }
-                        _ => true,
-                    };
-                }
-            }
-            Op::AreaEffect => {
-                out.ok = self
-                    .immunity
-                    .find_in(self.world, ee_base::math::types::Ge2DPoint { x: c.index as f32, y: c.index2 as f32 })
-                    .is_some();
-            }
-            Op::TargetLookup => out.ok = self.target_found,
-            Op::ValidLocation => out.ok = self.location(x, y),
-            Op::ValidTarget => out.ok = self.valid_target(),
-            Op::TargetView => out.target = self.target,
-            Op::AreaOnMap => out.ok = self.world.map().is_some_and(|m| area_on_map(m, x, y, c.value as u32)),
-            Op::ValidTile => out.ok = self.world.map().is_some_and(|m| m.terrain.is_valid_tile(x, y)),
-            Op::SpaceMap => out.ok = self.world.map().is_some_and(|m| m.terrain.is_space_map()),
-            Op::CasterContinent | Op::TileContinent => {
-                let world = self.world;
-                use crate::astar::{cm_queries::unit_facts_in, continent_grid::TilePoint};
-                let manager = world.continent_record.as_deref().expect("the continent manager's record is registered");
-                let tile = if c.op == Op::CasterContinent {
-                    let (_, x, y) = unit_facts_in(world, self.caster);
-                    TilePoint { x, y }
-                } else {
-                    TilePoint { x: c.index, y: c.index2 }
-                };
-                out.value = manager.region_id_in(world, tile, PathRegion::Surface).into();
-            }
-            Op::InnerSphere => out.x = self.sphere,
-            #[cfg(not(test))]
-            Op::UnitsNear => {
-                use crate::units::uu_ffi::{collect_matching, RegionFilter};
-                let center = [c.x, c.y, c.z];
-                let mut near = Vec::new();
-                collect_matching(
-                    self.world,
-                    crate::units::uu_reads::near_rect(center, c.w),
-                    RegionFilter::Near(center, c.w),
-                    &mut near,
-                );
-                self.near = near;
-                out.id = self.near.len() as u32;
-                out.value = out.id as i32;
-            }
-            Op::NearStorm => {
-                out.ok = rec::unit_in(self.world, self.near[c.index as usize]).is_some_and(|u| {
-                    u.unit.hit_points > 0
-                        && [known::unit::HURRICANE, known::unit::ANTI_MATTER_STORM].contains(&unit_type(self.world, u))
-                });
-            }
-            Op::TileSize => out.value = self.tile_size,
-            Op::EdgeTile => {
-                out.ok =
-                    self.world.map().is_some_and(|m| crate::terrain::ground::is_edge_tile(&m.rts, c.index, c.index2))
-            }
-            #[cfg(not(test))]
-            Op::TileUnblocked => {
-                let tile = self.world.map().and_then(|m| m.tile(x.into(), y.into())?.key());
-                out.ok = crate::units::uu_ffi::is_tile_unblocked_in_world(
-                    self.world,
-                    (self.player, tile),
-                    self.class.unit_class.unwrap_or_default(),
-                );
-            }
-            Op::CasterIsRadioMan => out.ok = self.radio_man,
-            Op::TileFree => out.ok = crate::units::uc_rest::tile_free_in_world(self.world, [c.index, c.index2]),
-            #[cfg(test)]
-            Op::UnitsNear | Op::TileUnblocked => unreachable!("unexpected cast operation {:?}", c.op),
-        }
-        out
+    fn player_index(&mut self) -> i32 {
+        self.player_index
+    }
+
+    fn hit_points(&mut self) -> i32 {
+        self.hit_points
+    }
+
+    fn power(&mut self) -> i32 {
+        self.power
+    }
+
+    fn exists(&mut self, at: [i32; 2]) -> bool {
+        self.tile(at).is_some()
+    }
+
+    fn visible(&mut self, at: [i32; 2]) -> bool {
+        self.tile(at).is_some_and(|tile| self.sees_all || tile.visibility(self.player_id) > 0)
+    }
+
+    fn immune(&mut self, [x, y]: [i32; 2]) -> bool {
+        let at = ee_base::math::types::Ge2DPoint { x: x as f32, y: y as f32 };
+        self.immunity.find_in(self.world, at).is_some()
+    }
+
+    fn accepts_target(&mut self) -> bool {
+        self.valid_target()
+    }
+
+    fn accepts_location(&mut self, tile: [i32; 2]) -> bool {
+        self.location(tile)
+    }
+}
+
+impl LocationQueries for Cast<'_> {
+    fn area_on_map(&mut self, tile: [i32; 2], radius: u32) -> bool {
+        self.world.map().is_some_and(|m| area_on_map(m, tile, radius))
+    }
+
+    fn valid_tile(&mut self, [x, y]: [i32; 2]) -> bool {
+        self.world.map().is_some_and(|m| m.terrain.is_valid_tile(x as u32, y as u32))
+    }
+
+    fn space_map(&mut self) -> bool {
+        self.world.map().is_some_and(|m| m.terrain.is_space_map())
+    }
+
+    fn same_continent(&mut self, [x, y]: [i32; 2]) -> bool {
+        use crate::astar::{cm_queries::unit_facts_in, continent_grid::TilePoint};
+        let world = self.world;
+        let manager = world.continent_record.as_deref().expect("the continent manager's record is registered");
+        let caster = unit_facts_in(world, self.caster).tile;
+        let region = |tile| manager.region_id_in(world, tile, PathRegion::Surface);
+        region(caster) == region(TilePoint { x, y })
+    }
+
+    fn blocked(&mut self, at: [i32; 2]) -> bool {
+        self.tile(at).is_some_and(|tile| tile.height() < 0.0)
+    }
+
+    fn terrain(&mut self, at: [i32; 2]) -> Option<TerrainType> {
+        self.tile(at).map(|tile| tile.terrain_type())
+    }
+
+    #[cfg(not(test))]
+    fn storm_near(&mut self, center: [f32; 3]) -> bool {
+        use crate::units::uu_ffi::{collect_matching, RegionFilter};
+        let radius = self.sphere * 1.5;
+        let mut near = Vec::new();
+        collect_matching(
+            self.world,
+            crate::units::uu_reads::near_rect(center, radius),
+            RegionFilter::Near(center, radius),
+            &mut near,
+        );
+        near.into_iter().rev().any(|id| {
+            rec::unit_in(self.world, id).is_some_and(|unit| {
+                unit.unit.hit_points > 0
+                    && [known::unit::HURRICANE, known::unit::ANTI_MATTER_STORM].contains(&unit_type(self.world, unit))
+            })
+        })
+    }
+
+    fn tile_size(&mut self) -> i32 {
+        self.tile_size
+    }
+
+    fn edge(&mut self, [x, y]: [i32; 2]) -> bool {
+        self.world.map().is_some_and(|m| crate::terrain::ground::is_edge_tile(&m.rts, x, y))
+    }
+
+    #[cfg(not(test))]
+    fn unblocked(&mut self, at: [i32; 2]) -> bool {
+        let tile = self.tile(at).and_then(|tile| tile.key());
+        crate::units::uu_ffi::is_tile_unblocked_in_world(
+            self.world,
+            (self.player, tile),
+            self.class.unit_class.unwrap_or_default(),
+        )
+    }
+
+    fn radio_man(&mut self) -> bool {
+        self.radio_man
+    }
+
+    fn free(&mut self, tile: [i32; 2]) -> bool {
+        crate::units::uc_rest::tile_free_in_world(self.world, tile)
+    }
+
+    #[cfg(test)]
+    fn storm_near(&mut self, _: [f32; 3]) -> bool {
+        unreachable!("storm proximity needs a running simulation")
+    }
+
+    #[cfg(test)]
+    fn unblocked(&mut self, _: [i32; 2]) -> bool {
+        unreachable!("volcano placement needs a running simulation")
     }
 }
 
@@ -249,9 +282,9 @@ impl<'a> Cast<'a> {
         self
     }
 
-    pub fn check(mut self, at: &[f32; 3], [x, y]: [u32; 2], check: bool) -> i32 {
+    pub fn check(mut self, at: &[f32; 3], tile: [i32; 2], check: bool) -> CastDecision {
         let outermost = self.world.shared.environment.calamities.cast_depth.fetch_add(1, Ordering::Relaxed) == 0;
-        let args = EeCalamityCast { x, y, check, has_caster: self.caster.is_some(), ..self.class.cast };
+        let args = EeCalamityCast { tile, check, has_caster: self.caster.is_some(), ..self.class.cast };
         let result = can_cast_at(&mut self, &args);
         let recording = &self.world.shared.recording;
         if outermost && recording.active() {
@@ -277,7 +310,7 @@ impl CastRecord {
         ids: [u32; 2],
         at: &[f32; 3],
         args: &EeCalamityCast,
-        result: i32,
+        result: CastDecision,
     ) -> super::capture_rec::Bytes {
         let mut r = super::capture_rec::Bytes::default();
         r.i32(match self {
@@ -289,7 +322,11 @@ impl CastRecord {
         for v in at {
             r.f32(*v);
         }
-        r.u32(args.x).u32(args.y).u32(args.check.into()).u32(ids[1]).i32(result.into());
+        r.u32(args.tile[0] as u32)
+            .u32(args.tile[1] as u32)
+            .u32(args.check.into())
+            .u32(ids[1])
+            .i32(result.number().into());
         r
     }
 }
@@ -328,12 +365,11 @@ impl Probe {
         let [caster, target] = self.units;
         let [x, y] = self.tile;
         let at = [x as f32 + 0.5, y as f32 + 0.5, 0.0];
-        let coords = self.tile.map(|v| v as u32);
-        let result =
-            Cast::prepare(world, class.handle, [caster, target]).map_or(1, |cast| cast.check(&at, coords, self.check));
+        let result = Cast::prepare(world, class.handle, [caster, target])
+            .map_or(CastDecision::Refused, |cast| cast.check(&at, self.tile, self.check));
         // Cast::check emits the direct record first, including for nature.
         let ids = self.units.map(|u| rec::unit_in(world, u).map_or(u32::MAX, |u| u.rts.unit_id));
-        let args = EeCalamityCast { x: coords[0], y: coords[1], check: self.check, ..class.cast };
+        let args = EeCalamityCast { tile: self.tile, check: self.check, ..class.cast };
         let r = CastRecord::Sweep.bytes(cc::kind_number(class.kind), ids, &at, &args, result);
         recording.commit(super::capture_rec::tag(b"CCAS"), &r.0);
     }
@@ -399,10 +435,44 @@ pub fn capture_sweep(world: &World) {
     }
 }
 
+/// EE-SIM schedules one scripted cast sweep every five game minutes.
+/// Only the driver and explicit replays of its --calamities runs use this
+/// clock. The orders are absent from the recorded command batches.
+pub struct CastSchedule {
+    completed: Option<i32>,
+}
+
+impl CastSchedule {
+    pub fn new_game() -> Self {
+        Self { completed: Some(0) }
+    }
+
+    /// A load aligns on the first advancing batch. A sweep that was
+    /// already due at that boundary belongs to the source run.
+    pub fn loaded_game() -> Self {
+        Self { completed: None }
+    }
+
+    /// Once per advancing batch, after the checksum. At most one sweep
+    /// runs at a time even if a large step crossed several boundaries.
+    pub fn after_tick(&mut self, elapsed_ms: i32) -> Option<CastSweep> {
+        const INTERVAL_MS: i32 = 300_000;
+        let due = elapsed_ms.max(0) / INTERVAL_MS;
+        let completed = self.completed.get_or_insert(due);
+        if *completed >= due {
+            return None;
+        }
+        let orders = CastSweep::new(*completed);
+        *completed += 1;
+        Some(orders)
+    }
+}
+
 /// The active --calamities exercise begins at slot two, unlike the
 /// five-minute checks. Preserve the initial slot count and class order,
 /// but resolve both live units again after every Start callback.
 pub struct CastSweep {
+    first_call: bool,
     rows: std::iter::StepBy<std::ops::Range<u16>>,
     count: Option<usize>,
     class: CalamityId,
@@ -413,18 +483,41 @@ pub struct CastSweep {
 impl CastSweep {
     pub fn new(sweep_index: i32) -> Self {
         let first = (sweep_index % 8) as u16;
-        Self { rows: (first..64).step_by(8), count: None, class: CalamityId::new(0), kind: None, slots: 0..0 }
+        Self {
+            first_call: sweep_index == 0,
+            rows: (first..64).step_by(8),
+            count: None,
+            class: CalamityId::new(0),
+            kind: None,
+            slots: 0..0,
+        }
+    }
+
+    /// The capture driver records the class table only at call zero.
+    pub fn is_first(&self) -> bool {
+        self.first_call
     }
 
     fn next(&mut self, world: &World) -> Option<super::calamity_record::CastOrder> {
         use super::calamity_record::{CastOrder, CastTarget};
-        let view = WorldView::from_world(world)?;
-        let n = *self.count.get_or_insert_with(|| view.num_players() as usize);
-        let living = |slot| living_units(world, view.player(slot)?.player().objects.first_unit).next();
+        // A standalone replay has the same installed seats without the
+        // game's published header. Keep gaps in the slot order in both cases.
+        let view = WorldView::from_world(world);
+        let n = *self.count.get_or_insert_with(|| match view {
+            Some(view) => view.num_players() as usize,
+            None => world.players().last().map_or(0, |(id, _)| id.index() + 1),
+        });
+        let seat = |slot| match view {
+            Some(view) => view.player(slot),
+            None => {
+                world.player(crate::ids::PlayerId::from_index(slot)?).map(crate::world::view::PlayerView::from_player)
+            }
+        };
+        let living = |slot| living_units(world, seat(slot)?.player().objects.first_unit).next();
         loop {
             for p in self.slots.by_ref() {
                 let next = if p + 1 < n { p + 1 } else { 2 };
-                let (Some(player), Some(caster), Some(target)) = (view.player(p), living(p), living(next)) else {
+                let (Some(player), Some(caster), Some(target)) = (seat(p), living(p), living(next)) else {
                     continue;
                 };
                 let target = match self.kind {
@@ -460,6 +553,26 @@ impl CastSweep {
 mod tests {
     use super::*;
     use crate::game_ids::EECalamityEnum as Calamity;
+
+    #[test]
+    fn scripted_casts_use_the_completed_batch_clock_and_skip_past_orders_on_load() {
+        let mut start = CastSchedule::new_game();
+        assert!(start.after_tick(299_999).is_none());
+        let initial = start.after_tick(300_000).unwrap();
+        assert!(initial.is_first());
+        assert_eq!(initial.rows.collect::<Vec<_>>(), [0, 8, 16, 24, 32, 40, 48, 56]);
+        assert!(start.after_tick(300_001).is_none());
+        assert_eq!(start.after_tick(900_000).unwrap().rows.next(), Some(1));
+        assert_eq!(start.after_tick(900_001).unwrap().rows.next(), Some(2));
+        assert!(start.after_tick(900_002).is_none());
+        let mut restored = CastSchedule::loaded_game();
+        assert!(restored.after_tick(2_400_000).is_none());
+        assert!(restored.after_tick(2_699_999).is_none());
+        let mut next = restored.after_tick(2_700_000).unwrap();
+        assert!(!next.is_first());
+        assert_eq!(next.rows.next(), Some(0));
+        assert!(restored.after_tick(2_700_000).is_none());
+    }
 
     #[test]
     fn sweep_keeps_linked_caster_and_target_distinct_and_repeats_checks_in_place() {
@@ -529,17 +642,23 @@ mod tests {
             unit.unit.hit_points = 10;
             unit.unit.complex_unit = Some(id);
             let mut player = Box::new(Player::new());
-            player.rts.player_id = slot as u32;
+            player.rts.player_id = crate::ids::PlayerId::from_index(slot).unwrap();
             player.objects.first_unit = Some(handle);
             header.rts.players[slot] = Some(world.name_player(&mut player));
             world.set_player(crate::ids::PlayerId::new(slot as u8).unwrap(), player);
         }
-        GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let fields = cc::EeCalamityClassFields { class_enum: Some(Calamity::kCalamityCloaking), ..Default::default() };
         let class = ClassSnapshot::read(Some(CalamityClassHandle::fixture(8)), &fields);
         let env = world.shared.environment.clone();
         let db = &env.calamities;
         world.calamity_classes.replace_classes(vec![None, Some(class)]);
+        // Native replay keeps the player slots without publishing a game
+        // header. It must wrap at the same slot, even with gaps before it.
+        let mut replay = CastSweep::new(9);
+        assert_eq!(replay.next(&world).unwrap().caster, 42);
+        assert_eq!(replay.next(&world).unwrap().caster, 43);
+        assert!(replay.next(&world).is_none());
+        GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         assert!(CastSweep::new(0).next(&world).is_none());
         let mut sweep = CastSweep::new(9);
         let first_order = sweep.next(&world).unwrap();
@@ -570,10 +689,10 @@ mod tests {
         for (i, (x, y)) in [(3, 0), (3, 6), (0, 3), (6, 3)].into_iter().enumerate() {
             map.set_grid_slot(x, y, Some(i as u32));
         }
-        assert!(area_on_map(&map, 3, 3, 2));
-        assert!(!area_on_map(&map, 0, 3, 2));
+        assert!(area_on_map(&map, [3, 3], 2));
+        assert!(!area_on_map(&map, [0, 3], 2));
         map.set_grid_slot(3, 6, None);
-        assert!(!area_on_map(&map, 3, 3, 2));
+        assert!(!area_on_map(&map, [3, 3], 2));
     }
 
     #[test]
@@ -603,7 +722,7 @@ mod tests {
         assert!(other_cast.world.map().is_none());
         assert_eq!(host.ids, [43, 43]);
         assert_eq!(host.power, 48);
-        let args = EeCalamityCast { x: 10, y: 21, check: true, ..class.cast };
+        let args = EeCalamityCast { tile: [10, 21], check: true, ..class.cast };
         let expected = [
             0u32,
             Calamity::kCalamityHurricane as u32,
@@ -618,10 +737,14 @@ mod tests {
             2,
         ];
         assert_eq!(
-            CastRecord::Direct.bytes(cc::kind_number(host.class.kind), host.ids, &[10.5, 21.125, -0.0], &args, 2).0,
+            CastRecord::Direct
+                .bytes(cc::kind_number(host.class.kind), host.ids, &[10.5, 21.125, -0.0], &args, CastDecision::Immune)
+                .0,
             expected.into_iter().flat_map(u32::to_le_bytes).collect::<Vec<_>>()
         );
-        assert!(host.target.is_caster && host.target.built && host.target.disabled);
+        let target = host.target.unwrap();
+        assert!(target.is_caster && target.built && target.disabled);
+        assert!(!other_cast.valid_target());
         assert_eq!(class.cast.mode, EeCalamityCastMode::Location);
         assert!(class.cast.over_water && class.cast.blocked_by_immunity);
         assert_eq!((class.cast.area, class.cast.cost), (7, 49));

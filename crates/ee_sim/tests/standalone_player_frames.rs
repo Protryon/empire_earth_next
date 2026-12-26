@@ -19,7 +19,7 @@ fn session() -> WorldStore {
     store.update(|world| {
         for seat in 0..=2 {
             let mut p = Box::new(Player::new());
-            p.rts.player_id = seat as u32;
+            p.rts.player_id = PlayerId::from_index(seat as usize).unwrap();
             p.rts.slot = 4 + seat;
             world.set_player(player(seat), p);
         }

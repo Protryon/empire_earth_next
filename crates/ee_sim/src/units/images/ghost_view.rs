@@ -1,0 +1,303 @@
+//! Copy only owned placement data before invoking game services.
+use crate::ids::ClassId;
+use crate::ids::{GhostId, UnitClassHandle};
+#[cfg(not(test))]
+use crate::ids::{PlayerHandle, UnitHandle};
+
+use super::ghost_body::*;
+use super::obj_fields::{GhostKey, GhostView};
+use crate::World;
+
+impl Class {
+    pub(super) fn from_fields(
+        handle: UnitClassHandle,
+        f: &crate::world::unit_class_fields::EeUnitsUnitClassFields,
+    ) -> Self {
+        Self {
+            handle: Some(handle),
+            kind: f.unit_type,
+            category: f.category,
+            size: f.tile_size as i64,
+            fixed: f.max_angular_velocity == 0.,
+            complex: f.is_complex == 1,
+            overlap: f.overlap_unit_set,
+            set_roles: f.set_roles,
+        }
+    }
+    #[cfg(not(test))]
+    fn resolve(world: &crate::World, handle: Option<UnitClassHandle>) -> Self {
+        handle
+            .and_then(|handle| Some(Self::from_fields(handle, &super::host_fwd::class_fields_in(world, Some(handle))?)))
+            .unwrap_or_default()
+    }
+}
+
+impl Placement {
+    pub(crate) fn read(w: &World, g: GhostId) -> Option<Self> {
+        GhostKey::Id(g).read(w).map(Self::from_view)
+    }
+
+    fn from_view(view: GhostView<'_>) -> Self {
+        let GhostView { world: w, ghost: o, class } = view;
+        let f = &o.fields;
+        let player = f.player;
+        let owner = w.player_by_handle(player);
+        let upgrade = class.and_then(|c| owner?.objects.upgrades.get(c.kind.index()).copied());
+        Self {
+            class: class.unwrap_or_default(),
+            tile: [f.tile_x, f.tile_y],
+            transformation: o.transformation,
+            player,
+            player_id: owner.map(|p| p.raw_id()),
+            free_camera: w.shared.camera.free(),
+            placeable: f.can_place,
+            model: upgrade.and_then(|h| w.upgrade(h)).and_then(|u| u.links.model),
+        }
+    }
+}
+
+#[cfg(not(test))]
+mod live {
+    use super::*;
+    use crate::app::ghosts;
+    use crate::game_ids::TerrainType;
+    use crate::ids::TechnologyId;
+    use crate::units::{
+        host_fwd,
+        obj_fields::{self, GhostObj},
+        rec, ucn_noted, uu_cloak,
+    };
+    fn wall_in(w: &crate::World, unit: UnitHandle) -> Option<Wall> {
+        let u = rec::unit_in(w, unit)?;
+        let cls = w.class(u.unit.unit_class?)?;
+        if !cls.fields.is_wall {
+            return None;
+        }
+        Some(Wall {
+            tile: u.rts.tile_or_far(),
+            marked_direction: u
+                .unit
+                .complex_unit
+                .and_then(|id| w.units().get(id))
+                .filter(|cx| cx.complex.is_tinted)
+                .map(|cx| cx.complex.gate_direction as i64),
+        })
+    }
+    impl World {
+        // Gate turns emit a capture note. Keep the transform and model together
+        // across that call, then publish the frame and orientation in one edit.
+        fn pose(
+            &mut self,
+            g: GhostId,
+            turn: impl FnOnce(&crate::World, &mut ee_base::math::types::GeTransformation) -> i32,
+        ) {
+            let Some((placement, index, graphics)) =
+                ghosts::window_in(self, GhostKey::Id(g), |list| list.pose_source(turn))
+            else {
+                return;
+            };
+            let frame = placement
+                .model
+                .and_then(|model| graphics.fields(model))
+                .and_then(|gfx| gfx.start_frames.get(index as usize).copied())
+                .unwrap_or(0) as i32;
+            self.edit(g, |o| {
+                o.transformation = placement.transformation;
+                o.fields.frame = frame;
+                o.fields.animation = index;
+            });
+        }
+    }
+    impl Placement {
+        pub fn space_site_open(self, mut world: &World) -> bool {
+            let [x, y] = self.tile;
+            uu_cloak::space_dock_site_open(&mut world, x, y, self.player)
+        }
+
+        pub fn facing_in(world: &World, [x, y]: [i32; 2], airport: bool) -> usize {
+            let facing = if airport {
+                ucn_noted::facing_quarter_in(world, x, y)
+            } else {
+                ucn_noted::dock_facing_in(world, x, y)
+            };
+            facing as usize
+        }
+    }
+
+    impl GhostRecords for World {
+        fn farm_slot(&self, tile: [i32; 2], direction: i32) -> [i32; 2] {
+            crate::units::uu_ffi::slot_tile(self, tile, direction)
+        }
+        fn parts<const N: usize>(&self, i: usize) -> (usize, [Option<GhostId>; N]) {
+            ghosts::parts::<N>(self, i)
+        }
+        fn classes<const N: usize>(&self, types: [ClassId; N]) -> [Class; N] {
+            types.map(|unit_type| {
+                self.class(unit_type).map(|c| Class::from_fields(c.as_handle(), &c.fields)).unwrap_or_default()
+            })
+        }
+        fn gate_class(&self, handle: Option<crate::ids::UnitClassHandle>) -> Class {
+            Class::resolve(self, host_fwd::class_of_kind_in(self, handle, crate::units::kinds::ClassKinds::GATE))
+        }
+        fn wall_class(&self, player: Option<PlayerHandle>, tech: TechnologyId) -> Class {
+            Class::resolve(self, crate::units::tech_cases::wall_class_in(self, player, tech))
+        }
+        fn farm_type(&self, player: Option<PlayerHandle>) -> ClassId {
+            crate::units::uc_create::farm_type_in(self, player).unwrap_or_default()
+        }
+        fn orient_wall(&mut self, g: GhostId, corner: i32) {
+            self.pose(g, |_, t| crate::units::uu_ffi::orient_wall_piece(t, corner));
+        }
+        fn animate(&mut self, g: GhostId, index: i32) {
+            self.pose(g, |_, _| index);
+        }
+        fn placeable_at(&self, index: usize) -> bool {
+            ghosts::window_in(self, GhostKey::Index(index), |list| list.placeable())
+        }
+        fn placement(&self, g: GhostId) -> Placement {
+            Placement::read(self, g).unwrap_or_default()
+        }
+        fn edit(&mut self, g: impl Into<obj_fields::GhostEdit>, edit: impl FnOnce(&mut GhostObj)) {
+            g.into().apply(self, edit);
+        }
+        fn terrain(&self, x: i64, y: i64) -> Option<TerrainType> {
+            self.map()?.tile(x, y).map(|t| t.terrain_type())
+        }
+        fn terrain_height(&self, x: i32, y: i32) -> f32 {
+            rec::MapSource::Published.select(self).expect("terrain map").terrain.z(x as u32, y as u32)
+        }
+        fn mesh_height(&self, x: f32, y: f32) -> f32 {
+            rec::MapSource::Published.select(self).expect("terrain map").terrain.mesh_z(x, y)
+        }
+        fn unblocked(&mut self, g: GhostId, x: i32, y: i32) -> bool {
+            let Some((player, tile, kind)) =
+                ghosts::window_in(self, GhostKey::Id(g), |list| list.blocking_inputs([x, y]))
+            else {
+                return false;
+            };
+            crate::units::uu_ffi::is_tile_unblocked_in_world(self, (player, tile), kind)
+        }
+        fn edge(&self, x: i32, y: i32) -> bool {
+            self.map().is_some_and(|m| crate::terrain::ground::is_edge_tile(&m.rts, x, y))
+        }
+        fn volcano_blocked(&self, g: GhostId, tile: [i32; 2]) -> bool {
+            ghosts::window_in(self, GhostKey::Id(g), |list| list.volcano_blocked(tile))
+        }
+        fn mining_site(&mut self, g: GhostId) -> (Placement, bool) {
+            ghosts::window_in(self, GhostKey::Id(g), |list| list.mining_site())
+        }
+        fn land_building(&self, class: Class) -> bool {
+            crate::units::cls_dispatch::is_land_building(class.category)
+        }
+        fn locate(&mut self, g: GhostId, position: [f32; 3]) {
+            ghosts::finish_location(self, g, position);
+        }
+        fn wall(&self, unit: UnitHandle) -> Option<Wall> {
+            wall_in(self, unit)
+        }
+        fn gate_site(&self, [x, y]: [i32; 2], direction: i64) -> Option<GateSite> {
+            let world = self;
+            let tile = world.map()?.tile(x.into(), y.into())?;
+            let marked = tile.units().iter().find_map(|&u| wall_in(world, u)).and_then(|w| w.marked_direction);
+            let ghosts = std::array::from_fn(|i| ghosts::at_in(world, i));
+            let mut points = Vec::new();
+            ucn_noted::wall_gate_tiles_into(world, [x, y], marked.unwrap_or(direction) as i32, &mut points);
+            Some(GateSite { ghosts, marked, points })
+        }
+        fn turn_gate(&mut self, g: GhostId, direction: i32, part: i32) {
+            self.pose(g, |world, t| ucn_noted::turn_gate_part(world, t, direction, part));
+        }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use crate::units::obj_fields::GhostObj;
+
+    #[test]
+    fn invalid_ghost_has_no_placement() {
+        assert!(Placement::read(&World::new(), GhostId::from_parts(0, 1)).is_none());
+    }
+
+    #[test]
+    fn reset_preserves_rotation_and_non_placement_fields() {
+        let mut g = GhostObj::default();
+        g.transformation.m[0][0] = -1.0;
+        g.fields.unit_set = 99;
+        g.fields.u332 = 12;
+        let mut expected = g;
+        expected.fields.animation = 7;
+        g.tile(-4, 6);
+        g.fields.frame = 56;
+        g.fields.animation = 4;
+        g.position([1., 2., 3.]);
+        g.fields.heights[143] = 42.0;
+        g.fields.footprint[11][11] = true;
+        g.fields.can_place = true;
+        g.reset();
+        assert_eq!(g, expected);
+    }
+
+    #[test]
+    fn animation_uses_the_owners_upgrade_for_the_unit_type() {
+        use crate::ids::GraphicObjectHandle;
+        use crate::world::{Player, UnitClass, UnitClassUpgrade};
+        let mut world = World::new();
+        let id = crate::ids::ClassId::new(3);
+        let mut cls = UnitClass::new();
+        cls.fields.unit_type = ClassId::new(1);
+        let class = world.unit_classes_mut().insert(id, cls);
+        let mut upgrade = UnitClassUpgrade::new(Some(id));
+        upgrade.links.model = Some(GraphicObjectHandle::fixture(47));
+        let stats = world.register_upgrade(upgrade);
+        let mut owner = Box::new(Player::new());
+        owner.rts.player_id = crate::ids::PlayerId::new(12).unwrap();
+        owner.objects.upgrades = vec![None, Some(stats)];
+        let handle = world.register_unplaced_player(owner);
+        let id = world.register_ghost(GhostObj::default());
+        let cid = world.unit_classes().id_of_handle(class);
+        world.ghost_mut(id).unwrap().fields.unit_class = cid;
+        assert!(Placement::read(&world, id).unwrap().model.is_none());
+        world.ghost_mut(id).unwrap().fields.player = Some(handle);
+        let p = Placement::read(&world, id).unwrap();
+        assert_eq!(p.model, Some(GraphicObjectHandle::fixture(47)));
+        assert_eq!(p.player_id, Some(12));
+        assert_eq!(p.player, Some(handle));
+        assert_eq!(p.class.kind, ClassId::new(1));
+        world.remove_upgrade(stats).unwrap();
+        assert!(Placement::read(&world, id).unwrap().model.is_none());
+    }
+
+    #[test]
+    fn ghost_queries_resolve_in_the_supplied_world_and_reject_stale_handles() {
+        let mut world = World::new();
+        let mut cls = crate::world::unit_class::UnitClass::new();
+        cls.fields.tile_size = 4;
+        cls.fields.overlap_unit_set = 17;
+        let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(3), cls);
+        let id = world.register_ghost(GhostObj::default());
+        assert_eq!(Placement::read(&world, id).unwrap().class.handle, None);
+        let cid = world.unit_classes().id_of_handle(class);
+        world.ghost_mut(id).unwrap().fields.unit_class = cid;
+        let p = Placement::read(&world, id).unwrap();
+        assert_eq!(p.class.handle, Some(class));
+        assert_eq!(p.class.size, 4);
+        assert_eq!(p.class.overlap, 17);
+        crate::app::ghosts::push_in(&mut world, id);
+        let view = GhostKey::Index(0).read(&world).unwrap();
+        assert_eq!(Placement::from_view(view).class.handle, Some(class));
+        let snapshot = GhostKey::Index(0).read(&world).unwrap().snapshot();
+        assert_eq!(snapshot.class.size, 4);
+        assert_eq!(snapshot.class.handle, Some(class));
+        assert_eq!(GhostKey::Id(id).read(&world).unwrap().snapshot().class.handle, Some(class));
+        assert!(GhostKey::Index(1).read(&world).is_none());
+        world.remove_ghost(id).unwrap();
+        let next = world.register_ghost(GhostObj::default());
+        assert!(GhostKey::Index(0).read(&world).is_none());
+        assert!(GhostKey::Id(id).read(&world).is_none());
+        assert_eq!(snapshot.class.size, 4);
+        assert!(Placement::read(&world, id).is_none());
+        assert_eq!(Placement::read(&world, next).unwrap().tile, [0, 0]);
+    }
+}

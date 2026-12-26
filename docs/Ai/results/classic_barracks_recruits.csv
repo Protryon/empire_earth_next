@@ -1,0 +1,7 @@
+panel,seed,seat,policy,start_ms,sample_ms,train,citizens,normal_soldier_orders,observed,engaged,dealt,dead,dead_without_hit,died_same_tile,first_dealt_ms,hits,damage,attackers,same_tile_hits,same_tile_damage,same_tile_attackers
+mechanicBorn,1974,1,oreSingle,6728966,9000017,228,66,160,159,157,109,152,48,0,265392,1292,30778,139,0,0,0
+mechanicBorn,1974,1,backTrainers,6728966,9000017,259,122,132,137,137,71,137,66,8,153672,963,27865,129,41,1405,25
+mechanicBorn,1976,1,oreSingle,7538480,8310032,96,86,4,6,6,5,6,1,2,50616,59,1445,30,17,413,11
+mechanicBorn,1976,1,backTrainers,7538480,8310032,94,87,2,4,4,2,4,2,1,61674,33,1032,15,8,258,8
+fastBorn,336257649,2,visibleFree,3276926,7020008,226,135,80,79,79,59,79,20,1,48351,505,9120,123,6,119,3
+fastBorn,336257649,2,freeTrainers,3276926,7020008,291,177,105,106,98,84,98,14,1,40122,877,14937,129,19,290,12

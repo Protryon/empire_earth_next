@@ -29,13 +29,13 @@ enum CampaignAction {
 
 #[derive(Default)]
 struct FakePostGameHost {
-    points: std::collections::BTreeMap<(u32, u32), Vec<EeUnitsStatPoint>>,
+    points: std::collections::BTreeMap<(u32, Statistic), Vec<EeUnitsStatPoint>>,
     history: EeScreensPgsHistory,
     records: Vec<EeScreensPgsRecord>,
     names: Vec<String>,
     saved_page: u32,
     server: Option<StatsServer>,
-    series_reads: Vec<(u32, u32)>,
+    series_reads: Vec<(u32, Statistic)>,
     campaign_loads: bool,
     actions: Vec<CampaignAction>,
 }
@@ -98,9 +98,16 @@ impl PostGameHost for FakePostGameHost {
         self.history
     }
 
-    fn series(&mut self, record: u32, index: u32) -> &[EeUnitsStatPoint] {
+    fn series(&mut self, record: u32, index: Statistic) -> &[EeUnitsStatPoint] {
         assert!(record > 0 && record < self.history.records);
-        assert!(matches!(index, 3 | 4 | 12..=14));
+        assert!(matches!(
+            index,
+            Statistic::UnitsKilled
+                | Statistic::UnitsLost
+                | Statistic::Epoch
+                | Statistic::ArmySize
+                | Statistic::Citizens
+        ));
         self.series_reads.push((record, index));
         self.points.get(&(record, index)).map_or(&[], Vec::as_slice)
     }
@@ -123,7 +130,6 @@ fn sample_texts(victory: bool) -> Texts {
         epoch_times: vec![Some(0), Some(180_000)],
         society: [2, 3, 45, 500, 200, 18],
         misc: [84, 310, 1420, 92],
-        series_values: [100; 31],
     };
     let p2 = PlayerStats {
         name: "Alexander".into(),
@@ -137,7 +143,6 @@ fn sample_texts(victory: bool) -> Texts {
         epoch_times: vec![Some(0), None],
         society: [1, 2, 38, 100, 400, 14],
         misc: [71, 240, 1180, 76],
-        series_values: [75; 31],
     };
     Texts {
         victory,
@@ -266,18 +271,18 @@ fn texts_read_computes_stats_and_handles_victory_and_scenario_clamp() {
         tech_score: 400,
         slot: 1,
         human: true,
-        values: [0; 31],
+        values: [0; Statistic::COUNT],
         territory: 250,
         increases: 4,
         epoch_points: 2,
         epoch_second: 1,
     };
-    rec1.values[3] = 25; // units killed
-    rec1.values[7] = 1000; // food
-    rec1.values[12] = 4; // epoch
-    rec1.values[18] = 50; // tribute received
-    rec1.values[20] = 60; // hot keys
-    rec1.values[21] = 120; // clicks
+    rec1.values[Statistic::UnitsKilled.index()] = 25; // units killed
+    rec1.values[Statistic::Food.index()] = 1000; // food
+    rec1.values[Statistic::Epoch.index()] = 4; // epoch
+    rec1.values[Statistic::TributeReceived.index()] = 50; // tribute received
+    rec1.values[Statistic::HotKeys.index()] = 60; // hot keys
+    rec1.values[Statistic::MouseClicks.index()] = 120; // clicks
 
     let mut host = FakePostGameHost {
         history: EeScreensPgsHistory {
@@ -311,7 +316,7 @@ fn texts_read_computes_stats_and_handles_victory_and_scenario_clamp() {
 fn epoch_and_timeline_points_come_from_record_histories_without_a_form() {
     let sim_world = &mut ee_sim::World::new();
     let mut first = EeScreensPgsRecord::default();
-    first.values[12] = 3;
+    first.values[Statistic::Epoch.index()] = 3;
     let mut host = FakePostGameHost {
         history: EeScreensPgsHistory { records: 3, ..Default::default() },
         records: vec![EeScreensPgsRecord::default(), first, EeScreensPgsRecord::default()],
@@ -322,11 +327,11 @@ fn epoch_and_timeline_points_come_from_record_histories_without_a_form() {
             .insert((record, index), points.iter().map(|&(time, value)| EeUnitsStatPoint { time, value }).collect());
     };
     // Repeated epochs use the last recorded time. A missing epoch has no timestamp.
-    put(1, 12, &[(0, 0), (10, 1), (30, 1), (50, 3)]);
+    put(1, Statistic::Epoch, &[(0, 0), (10, 1), (30, 1), (50, 3)]);
     // At the tail, a duplicate time replaces the previous sample. Earlier duplicates keep their maximum.
-    put(1, 13, &[(10, 5), (10, 3), (30, 7), (10, 1)]);
-    put(1, 14, &[(0, 4), (20, 9), (30, 2)]);
-    put(2, 13, &[(5, 8)]);
+    put(1, Statistic::ArmySize, &[(10, 5), (10, 3), (30, 7), (10, 1)]);
+    put(1, Statistic::Citizens, &[(0, 4), (20, 9), (30, 2)]);
+    put(2, Statistic::ArmySize, &[(5, 8)]);
 
     let t = Texts::read(&mut host, sim_world);
     assert_eq!(t.players[0].epoch_times, [Some(0), Some(30), None, Some(50)]);
@@ -416,14 +421,14 @@ fn summary_reports_finished_games_in_record_order_with_graph_maxima() {
     for (record, kills, losses) in [(1, 7, 3), (2, 5, 6), (3, 4, 1)] {
         // The corrected sample replaces 99 at the same time. The peak precedes the final sample.
         host.points.insert(
-            (record, 3),
+            (record, Statistic::UnitsKilled),
             vec![
                 EeUnitsStatPoint { time: 1, value: 99 },
                 EeUnitsStatPoint { time: 1, value: kills },
                 EeUnitsStatPoint { time: 2, value: 0 },
             ],
         );
-        host.points.insert((record, 4), vec![EeUnitsStatPoint { time: 2, value: losses }]);
+        host.points.insert((record, Statistic::UnitsLost), vec![EeUnitsStatPoint { time: 2, value: losses }]);
     }
     let packet = |fields: [i32; 5], tail: &[u8]| {
         let mut bytes: Vec<u8> = fields.into_iter().flat_map(i32::to_le_bytes).collect();
@@ -684,15 +689,15 @@ fn negative_military_score_renders_signed_without_bar_or_gold_star() {
     });
     let players = [0, 1, 2].map(|id| {
         let mut player = Box::new(ee_sim::world::Player::new());
-        player.rts.player_id = id;
-        player.rts.slot = id as u8;
+        player.rts.player_id = ee_sim::ids::PlayerId::new(id).unwrap();
+        player.rts.slot = id;
         player.rts.observer_mode = false;
         player.saved.game_result = 0;
         player.kind.kind = if id == 1 { Human } else { Computer };
         if id == 2 {
             // One building lost, no kills or army -> military_score = -15.
             player.names.name = ee_sim::wide_text::WideText::from_bytes(b"Computer");
-            player.stats_store.set(1, 1, 100, ee_sim::units::player_stats::Recording::On);
+            player.stats_store.set(Statistic::BuildingsLost, 1, 100, ee_sim::units::player_stats::Recording::On);
         }
         Some(arena.register_unplaced_player(player))
     });

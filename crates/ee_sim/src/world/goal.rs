@@ -5,8 +5,6 @@
 //! `LOCATIONS`, `PATROLS`, `UNLOADS`, and `combat::goal_objects::GOALS`) with a single
 //! `Arena<GoalId, Goal>` where each goal carries its base fields and its [`GoalKind`] state.
 
-#![allow(clippy::unnecessary_cast)]
-
 use crate::arena::Arena;
 use crate::combat::goal_attack::EeCombatAttackGoal;
 use crate::combat::goal_heal::EeCombatHealGoal;

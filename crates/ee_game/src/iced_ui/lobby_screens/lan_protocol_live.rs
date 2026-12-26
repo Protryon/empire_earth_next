@@ -5,8 +5,6 @@
 //! the game through `lobby_launch.rs` (L5); a host's saved game is chosen from the saved-game
 //! list and shared through the pocket lobby. Leaving the LAN page (another lobby page) leaves its game.
 
-use std::cell::RefCell;
-use std::mem::ManuallyDrop;
 use std::time::{Duration, Instant};
 
 use crate::lobby::types::{GameOption, GameOptions, HelpBrowserState, LanTab, LobbyOptionsState};
@@ -22,11 +20,12 @@ use super::lan_backend::LanBackend;
 use super::lan_protocol::{direct_rows, found_rows, LanCommand, LanLobby};
 use super::protocol::{DialogCommand, Leaving};
 use super::protocol_live::FileWork;
+use super::services::LOBBY;
 
 /// How long after a failed bind the discovery browser is tried again.
 const BROWSER_RETRY: Duration = Duration::from_secs(5);
 
-struct Live {
+pub(super) struct Live {
     lobby: LanLobby<LanBackend>,
     net: NetHandle,
     browser: Option<Browser>,
@@ -34,12 +33,6 @@ struct Live {
     pings: Pings,
     /// The launches handed to the game this run.
     launched: u32,
-}
-
-// The UI thread's. Never dropped: the service lives as long as the program, so that nothing of it is torn down while
-// the thread ends.
-thread_local! {
-    static LIVE: RefCell<Option<ManuallyDrop<Live>>> = const { RefCell::new(None) };
 }
 
 /// The network start-up made the LAN lobby.
@@ -50,7 +43,7 @@ fn started() -> bool {
 /// Runs `f` on the LAN lobby (`None` before the network start-up). `f` must not come back here.
 fn with<T>(f: impl FnOnce(&mut Live) -> T) -> Option<T> {
     crate::ui_runtime::ui_objects::check_ui_thread("the LAN lobby");
-    LIVE.with_borrow_mut(|live| live.as_deref_mut().map(f))
+    LOBBY.with(|lobby| lobby.pages.lan(f))
 }
 
 fn lookup(resource: &str, name: &str) -> Option<String> {
@@ -59,13 +52,11 @@ fn lookup(resource: &str, name: &str) -> Option<String> {
 
 /// Makes the LAN mode's lobby service on the game's network runtime (once, at the network start-up, beside the
 /// Internet's).
-pub fn start(handle: &NetHandle, version: &str, build: &crate::gamecpp::entry::BuildIdentity) {
+pub(super) fn make_lan(handle: &NetHandle, version: &str, build: &crate::gamecpp::entry::BuildIdentity) -> Live {
     let service = LobbyService::lan(version, handle, LanSetup::game());
     let backend = LanBackend::new(service, Some(crate::gamecpp::entry::lobby_identity(build)));
     let lobby = LanLobby::new(backend, lookup, lan::read_direct());
-    let live =
-        Live { lobby, net: handle.clone(), browser: None, browser_tried: None, pings: Pings::new(handle), launched: 0 };
-    LIVE.set(Some(ManuallyDrop::new(live)));
+    Live { lobby, net: handle.clone(), browser: None, browser_tried: None, pings: Pings::new(handle), launched: 0 }
 }
 
 /// The lobby shows its LAN page.
@@ -137,7 +128,7 @@ pub(in super::super) fn watch_page() {
     if !started() || active() || super::lobby_launch::busy() {
         return;
     }
-    if !(shell::is_shown() && shell::is_open()) {
+    if !shell::is_shown() {
         return;
     }
     with(|l| {

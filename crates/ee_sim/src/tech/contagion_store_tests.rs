@@ -28,8 +28,8 @@ fn unit_snapshot_distinguishes_a_part_from_its_complex_owner() {
 
 #[test]
 fn the_near_area_floors_each_side() {
-    assert_eq!(near_area(10.5, 20.25, 2.0), (8, 18, 12, 22));
-    assert_eq!(near_area(0.5, 0.5, 1.0), (-1, -1, 1, 1));
+    assert_eq!(TileRect::around([10.5, 20.25], 2.0), TileRect::from([8, 18, 12, 22]));
+    assert_eq!(TileRect::around([0.5, 0.5], 1.0), TileRect::from([-1, -1, 1, 1]));
 }
 
 fn functor(tag: usize) -> Option<CalamityClassHandle> {
@@ -162,18 +162,18 @@ impl ContagionIo for Log {
         };
         match number {
             ContagionNumber::ReadUlong(v) => match read() {
-                Some(word) => *v = word as u32,
+                Some(word) => *v = word,
                 None => return 1,
             },
             ContagionNumber::ReadLong(v) => match read() {
-                Some(word) => *v = word as i32 as i32,
+                Some(word) => *v = word as i32,
                 None => return 1,
             },
             ContagionNumber::ReadFloat(v) => match read() {
                 Some(word) => *v = f32::from_bits(word),
                 None => return 1,
             },
-            ContagionNumber::WriteUlong(v) => self.file.extend_from_slice(&(v as u32).to_le_bytes()),
+            ContagionNumber::WriteUlong(v) => self.file.extend_from_slice(&v.to_le_bytes()),
             ContagionNumber::WriteLong(v) => self.file.extend_from_slice(&(v as u32).to_le_bytes()),
             ContagionNumber::WriteFloat(v) => self.file.extend_from_slice(&v.to_le_bytes()),
         }
@@ -188,7 +188,7 @@ fn world() -> (WorldStore, [UnitHandle; 4]) {
     ReplaceSets(&[DbUnitSet { id: 1, ..Default::default() }]).apply_in(&mut w);
     for (id, other) in [(1, 2), (2, 1)] {
         let mut player = Box::new(crate::world::Player::new());
-        player.rts.player_id = id;
+        player.rts.player_id = crate::ids::PlayerId::from_index(id as usize).unwrap();
         player.saved.enemies[other] = 1;
         w.set_player(crate::ids::PlayerId::new(id as u8).unwrap(), player);
     }
@@ -371,7 +371,7 @@ fn archives_keep_order_duplicates_and_null_ids_after_the_live_arena_changes() {
         archive.save(
             &mut io,
             GameFile::of_temp(&mut TempSpec::new()),
-            true,
+            SaveVersion::minor(273),
             &[CastHandle::fixture(3), CastHandle::fixture(9)]
         ),
         0
@@ -389,7 +389,7 @@ fn the_checksums_add_the_unit_ids_the_calamity_the_id_and_the_timer() {
     arena.update(|sim_world| m.create(&mut w, functor(50), cast(2), Some(u[0]), sim_world));
     arena.update(|sim_world| m.helper_mut(1).unwrap().add_unit(&mut w, u[1], false, sim_world));
     m.helper_mut(1).unwrap().fields.time_since_last_spread = 1.5;
-    let expected = 1 + (1.5f32.to_bits() as i32 as i32) + 0x11 + 0x22 + 2000;
+    let expected = 1 + 1.5f32.to_bits() as i32 + 0x11 + 0x22 + 2000;
     let archive = arena.inspect(|world| m.archive(world.units()));
     assert_eq!(arena.inspect(|world| archive.helpers().next().unwrap().checksum(&mut w.io, world)), expected);
     assert_eq!(arena.inspect(|world| archive.checksum(&mut w.io, world)), expected + 1);
@@ -425,7 +425,7 @@ fn save_load_and_restore_round_trip_the_helpers_on_their_calamities() {
         arena.inspect(|world| m.archive(world.units())).save(
             &mut w.io,
             GameFile::of_temp(&mut TempSpec::new()),
-            true,
+            SaveVersion::minor(273),
             &[CastHandle::fixture(30), CastHandle::fixture(40)]
         ),
         0
@@ -439,9 +439,7 @@ fn save_load_and_restore_round_trip_the_helpers_on_their_calamities() {
         arena.update(|sim_world| loaded.load(
             &mut w,
             GameFile::of_temp(&mut TempSpec::new()),
-            0,
-            0x111,
-            true,
+            SaveVersion::minor(273),
             sim_world
         )),
         0
@@ -480,7 +478,7 @@ fn a_save_fails_on_a_calamity_that_is_not_active() {
         arena.inspect(|world| m.archive(world.units())).save(
             &mut w.io,
             GameFile::of_temp(&mut TempSpec::new()),
-            false,
+            SaveVersion::minor(272),
             &[]
         ),
         9
@@ -496,7 +494,7 @@ fn an_old_helper_has_no_update_timer() {
     arena.inspect(|world| h.archive(world.units())).save(&mut w.io, GameFile::of_temp(&mut TempSpec::new()));
     let mut old = EeContagionHelper::default();
     w.io.at = 0;
-    assert_eq!(old.load(&mut w, GameFile::of_temp(&mut TempSpec::new()), 0, 0xe6,), 0);
+    assert_eq!(old.load(&mut w, GameFile::of_temp(&mut TempSpec::new()), SaveVersion::minor(230)), 0);
     assert_eq!(
         old.fields,
         EeContagionHelperFields { helper_id: 5, time_since_last_spread: 1.0, time_since_last_update: 0.0 }

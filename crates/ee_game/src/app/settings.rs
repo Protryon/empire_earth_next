@@ -522,12 +522,6 @@ fn ftol(f: f32) -> i32 {
     }
 }
 
-/// `(int32_t)value`: UConfig's write of a `long` (64 bits on LP64).
-#[allow(clippy::unnecessary_cast)]
-fn to_i32(v: i32) -> i32 {
-    v as i32
-}
-
 fn clamp(v: i32, r: &Row) -> i32 {
     if v < r.minimum {
         r.minimum
@@ -561,13 +555,13 @@ fn set_chars(c: &mut [c_char; 128], text: &[u8]) {
 /// `EEWriteSetting`: one row's member written; whether it was.
 fn write_row(cfg: &mut dyn Config, rec: &Records, r: &Row) -> bool {
     match r.kind {
-        Kind::Long => cfg.set_int(r.block, r.key, to_i32(rec.long(r.field))),
+        Kind::Long => cfg.set_int(r.block, r.key, rec.long(r.field)),
         Kind::Percent => {
             let mut v = ftol(rec.float(r.field) * 100.0f32);
             if r.clamp {
                 v = clamp(v, r);
             }
-            cfg.set_int(r.block, r.key, to_i32(v))
+            cfg.set_int(r.block, r.key, v)
         }
         Kind::Bool => cfg.set_bool(r.block, r.key, rec.flag(r.field)),
         Kind::LongFlag => cfg.set_bool(r.block, r.key, rec.long(r.field) != 0),

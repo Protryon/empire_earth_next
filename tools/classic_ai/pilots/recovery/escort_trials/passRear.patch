@@ -1,0 +1,29 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -322,7 +322,25 @@
+                     if not near(sx, sy, x, y, 1) and ai.reach(sx, sy, x, y) then
+                         local advance = {}
+                         for _, u in ipairs(guns) do advance[#advance+1] = u.id end
+-                        ai.move(advance, x, y, {forced=true})
++                        local result = ai.move(advance, x, y, {forced=true})
++                        if result == "ok" and g.task == "attack" and #guns >= 2 and escorts >= 3 then
++                            local shift = math.min(dist, 3)
++                            local bx, by = line.x-round(dx*shift/dist), line.y-round(dy*shift/dist)
++                            local trail = {}
++                            for _, u in ipairs(recs) do
++                                if not weapon[u.type] and not G.committed[u.id] and u.action ~= "attack"
++                                        and (u.attack or 0) > 0 and near(u.x, u.y, sx, sy, 12)
++                                        and not near(u.x, u.y, line.x, line.y, 4) then
++                                    trail[#trail+1] = u.id
++                                end
++                            end
++                            if #trail >= 3 and ai.reach(sx, sy, bx, by)
++                                    and ai.move(trail, bx, by, {forced=true}) == "ok" then
++                                print(string.format("classic_lua fort.trailing group=%d guns=%d n=%d at=%d,%d"
++                                    .. " origin=%d,%d wall=%d,%d threat=%d",
++                                    g.id, #guns, #trail, bx, by, sx, sy, line.x, line.y, threat))
++                            end
++                        end
+                     end
+                 end
+             elseif g.opening and M.passed(g, g.opening, now) then

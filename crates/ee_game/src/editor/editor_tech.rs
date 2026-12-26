@@ -1,7 +1,6 @@
 //! Scenario editor access to player, AI and tech tree records.
 
 #![cfg_attr(test, allow(dead_code))]
-#![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
 use crate::editor::editor_players::{CAPPED_RESOURCES, EE_SCREENS_SEPL_AI_COUNT};
 use crate::sim_world::WorldCell;
@@ -132,13 +131,13 @@ pub(crate) fn set_ai_flag(player: PlayerId, flag: usize, on: bool, sim_world: &m
 pub(crate) fn owner_id(unit: impl UnitHandleKey, sim_world: &ee_sim::World) -> Option<PlayerId> {
     crate::hud::hud_views::unit_owner(
         crate::gamecpp::records::UnitKey::of(unit),
-        |_, _, player| player.player_id(),
+        |_, _, player| Some(player.player_id()),
         sim_world,
     )
 }
 
 pub(crate) fn start_epoch(player: PlayerHandle, sim_world: &ee_sim::World) -> i32 {
-    with_player_tree(Some(player), |tree| tree.start_epoch, sim_world) as i32
+    with_player_tree(Some(player), |tree| tree.start_epoch, sim_world)
 }
 
 #[cfg(test)]

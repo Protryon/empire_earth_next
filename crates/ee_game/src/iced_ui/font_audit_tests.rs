@@ -7,6 +7,7 @@
 
 use ee_iced::{audit_rendered_fonts, FontAuditRenderer, Rgba};
 use ee_sim::ai::seat::ComputerEngine;
+use ee_sim::units::player_stats::Statistic;
 use iced_core::{font::Weight, Element, Font, Pixels, Size, Theme};
 
 use super::super::{
@@ -284,6 +285,9 @@ impl crate::menu::main_game_options::OptionsHost for RealAuditHost {
     fn open_scenario_load(&mut self, _: &mut ee_sim::World) {}
     fn show_briefing(&mut self, _: &mut ee_sim::World) {}
     fn exit_game(&mut self, _: &mut ee_sim::World) {}
+    fn replace_scenario_posted(&mut self, _: bool) -> bool {
+        false
+    }
     fn post_event(&mut self, _: crate::menu::menu_event::MenuEvent) {}
 
     fn resign(&mut self) {}
@@ -391,7 +395,7 @@ impl crate::menu::post_game::PostGameHost for RealAuditHost {
             levels: [0; 5],
         }
     }
-    fn series(&mut self, _: u32, _: u32) -> &[ee_sim::units::player_stats::EeUnitsStatPoint] {
+    fn series(&mut self, _: u32, _: Statistic) -> &[ee_sim::units::player_stats::EeUnitsStatPoint] {
         unreachable!("records == 0")
     }
     fn record(&mut self, _index: u32) -> crate::menu::post_game::EeScreensPgsRecord {
@@ -740,7 +744,7 @@ fn audit_every_screen(
     a.audited += 1;
 
     // 13. save_game (real English texts + file list + text_input)
-    files.set_edit_text(save_game::CONTROL_SAVE_NAME, b"Empire Save 1");
+    files.set_edit_text(crate::menu::save_load::NAME_BOX, b"Empire Save 1");
     let mut save = save_game::Snapshot::localized(false, |id| host.real_str(id));
     save.read_model(&files);
     let s = save_game::SaveGameDialog::new(save_game::Assets::synthetic(), save);

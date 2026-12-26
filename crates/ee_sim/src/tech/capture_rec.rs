@@ -2,7 +2,6 @@
 //! `EETechCaptureNode`, `Epoch`, `Tree`, `Cost`, `Rescale`, `EECalamityCapture` and the TRTE, EVUN and TNWK
 //! collections): the node's, epoch's and tree's state from their Rust records, the records made of their arguments,
 //! and the steps a ResearchToEpoch, an effect's unit walk and a tree walk collect before their record.
-#![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use crate::app::capture;
 use crate::ids::TechnologyId;
@@ -121,7 +120,7 @@ pub fn civilization_fields(player: Option<&crate::world::Player>) -> (Vec<u8>, b
         r.i32(-1);
         return (r.0, false);
     };
-    r.i32(p.rts.player_id as i64)
+    r.i32(p.raw_id() as i64)
         .i32(p.fields.population_limit_bonus as i64)
         .f32(p.fields.tribute_fee)
         .u32(p.fields.bb44 as u32)
@@ -248,7 +247,7 @@ pub(crate) fn capture_rescale(
     amount: f32,
 ) {
     let mut r = Bytes::default();
-    r.i32(what as i64).u32(unit as u32).i32(value as i64).u32(old_maximum as u32).i32(new_maximum as i64).f32(amount);
+    r.i32(what as i64).u32(unit).i32(value as i64).u32(old_maximum).i32(new_maximum as i64).f32(amount);
     owner.commit(tag(b"EVHP"), &r.0);
 }
 
@@ -542,7 +541,7 @@ mod tests {
     fn civilization_upgrade_halves_keep_missing_classes_and_player_fields() {
         let mut world = crate::World::new();
         let mut p = crate::world::Player::new();
-        p.rts.player_id = 4;
+        p.rts.player_id = PlayerId::new(4).unwrap();
         p.saved.civ_upgrades_purchased = true;
         p.fields.mining_limit = 9;
         assert!(civilization_fields(Some(&p)).1);

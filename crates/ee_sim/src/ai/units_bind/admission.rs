@@ -2,45 +2,16 @@
 
 use super::*;
 
-// the refusal reasons (`CmdReason`; units_lua.rs REASON_NAMES)
-pub(super) const OK: i32 = 0;
-
-pub(super) const BAD_ARGUMENT: i32 = 1;
-
-const NOT_OWN: i32 = 2;
-
-pub(super) const NOT_SEEN: i32 = 3;
-
-pub(super) const UNEXPLORED: i32 = 4;
-
-pub(super) const CANNOT_PLACE: i32 = 5;
-
-pub(super) const CANNOT_AFFORD: i32 = 6;
-
-pub(super) const CANNOT_DO: i32 = 7;
-
-pub(super) const LIMIT: i32 = 8;
-
-const REASON_TEXT: [&str; 11] = [
-    "none",
-    "bad_argument",
-    "not_own",
-    "not_seen",
-    "unexplored",
-    "cannot_place",
-    "cannot_afford",
-    "cannot_do",
-    "limit",
-    "full",
-    "not_in_epoch",
-];
-
 pub(super) const COST_COMMAND: i64 = 300;
 
 const COST_ORDERED: i64 = 100;
 
-pub(super) fn result(l: LuaCtx<'_>, reason: i32, count: i32, id: i32) -> i32 {
-    units_lua::push_result(l, reason, (count, id))
+pub(super) fn refuse(l: LuaCtx<'_>, reason: Refusal) -> i32 {
+    units_lua::push_result(l, Some(reason), (0, 0))
+}
+
+pub(super) fn accept(l: LuaCtx<'_>, count: i32) -> i32 {
+    units_lua::push_result(l, None, (count, 0))
 }
 
 fn stats_velocity(c: &UnitView<'_>) -> Option<f32> {
@@ -89,30 +60,26 @@ fn passes_test(world: &crate::World, c: &UnitView<'_>, class: Option<ClassView<'
 
 /// Filter the live roster, reuse the selection buffer and reserve the
 /// step's order budget together. A partial match still admits the order.
-fn admit(g: &CommandSeat<'_>, s: StateRef, inside: bool, test: Test) -> Result<(), i32> {
+fn admit(g: &CommandSeat<'_>, s: StateRef, inside: bool, test: Test) -> Result<(), Refusal> {
     s.scan(|world, st| {
         st.ids2.clear();
-        let mut reason = OK;
+        let mut reason = None;
         for &id in &st.ids {
             let unit = g.own_in(world, st, id).map(|c| (c, c.class_in(world)));
             let Some((c, class)) = unit.filter(|(_, class)| !projectile_class(*class)) else {
-                if reason == OK {
-                    reason = NOT_OWN;
-                }
+                reason = reason.or(Some(Refusal::NotOwn));
                 continue;
             };
             // Direct attacks validate visibility before the target registry.
             // Keep the existing diagnostic order for bucket-only actors.
             if (!matches!(test, Test::Gate | Test::CanAttack)
                 && g.t.header().is_none()
-                && world.unit_store.object_of(c.id() as u32) != Some(c.key()))
+                && world.unit_store.object_of(c.id()) != Some(c.key()))
                 || c.complex_fields().is_disabled
                 || (!inside && (contained(world, &c) || c.tile_xy().is_none()))
                 || !passes_test(world, &c, class, test)
             {
-                if reason == OK {
-                    reason = CANNOT_DO;
-                }
+                reason = reason.or(Some(Refusal::CannotDo));
                 continue;
             }
             let cid = c.id() as i32;
@@ -121,15 +88,15 @@ fn admit(g: &CommandSeat<'_>, s: StateRef, inside: bool, test: Test) -> Result<(
             }
         }
         if st.ids2.is_empty() {
-            return Err(if reason == OK { BAD_ARGUMENT } else { reason });
+            return Err(reason.unwrap_or(Refusal::BadArgument));
         }
         if !st.within_limits(st.ids2.len() as i32, g.game_time_in(world) as i32) {
-            return Err(LIMIT);
+            return Err(Refusal::Limit);
         }
         if g.t.header().is_none() {
             match test {
-                Test::Explore if world.path_manager.is_none() => return Err(CANNOT_DO),
-                Test::Pack(on) if !installed_pack(world, g.me.key(), &st.ids2, on) => return Err(CANNOT_DO),
+                Test::Explore if world.path_manager.is_none() => return Err(Refusal::CannotDo),
+                Test::Pack(on) if !installed_pack(world, g.me.key(), &st.ids2, on) => return Err(Refusal::CannotDo),
                 _ => {}
             }
         }
@@ -138,22 +105,16 @@ fn admit(g: &CommandSeat<'_>, s: StateRef, inside: bool, test: Test) -> Result<(
 }
 
 /// `EECPUnitsTraceCmd`: the `next.cmd` line (the FNV-1a of the units' ids)
-pub(super) fn trace_cmd(g: &CommandSeat<'_>, s: StateRef, verb: &str, reason: i32, count: i32, a: i32, b: i32) {
+pub(super) fn trace_cmd(g: &CommandSeat<'_>, s: StateRef, trace: CommandTrace<'_>) {
     if !s.read(|w, _| g.me.view(w).is_some_and(|p| crate::ai::personality::trace_on(p.player().ai_session()))) {
         return;
     }
     let (hash, first, now, members) = s.read(|world, st| {
-        let mut hash: u32 = 2166136261;
-        for &id in &st.ids2 {
-            hash = (hash ^ id as u32).wrapping_mul(16777619);
-        }
+        let hash = CommandTrace::selection_hash(&st.ids2);
         let now = if g.t.header().is_none() { world.saved_physics().game_time as u32 } else { 0 };
         // A receipt alone identifies only the first worker. Capture the
         // admitted group (which can be smaller than the Lua request).
-        let group = reason == OK
-            && count > 1
-            && count as usize == st.ids2.len()
-            && matches!(verb, "move" | "attack" | "stop" | "gather" | "build" | "repair" | "wall" | "garrison")
+        let group = trace.can_list_workers(&st.ids2)
             && st.ids2.iter().any(|&id| {
                 g.own_in(world, st, id)
                     .and_then(|u| u.class_in(world))
@@ -161,13 +122,7 @@ pub(super) fn trace_cmd(g: &CommandSeat<'_>, s: StateRef, verb: &str, reason: i3
             });
         (hash, st.ids2.first().copied().unwrap_or(0), now, group.then(|| st.ids2.clone()))
     });
-    let text = format!(
-        "{verb} n={count} a={a} b={b} ids={:08x} first={} result={} reason={}",
-        hash as u64 & 0xffff_ffff,
-        first,
-        if reason == OK { "ok" } else { "refused" },
-        REASON_TEXT[reason as usize]
-    );
+    let text = trace.receipt(hash, first);
     let sample = || {
         s.read(|w, _| {
             super::super::trace_line::TraceSample::from_player(
@@ -179,7 +134,7 @@ pub(super) fn trace_cmd(g: &CommandSeat<'_>, s: StateRef, verb: &str, reason: i3
     };
     if let Some(ids) = members {
         for list in super::super::trace_line::member_lists(&ids) {
-            let part = format!("{verb} ids={hash:08x} units={list}");
+            let part = format!("{} ids={hash:08x} units={list}", trace.verb);
             sample().write(Some("next"), b"next.members", part.as_bytes());
         }
     }
@@ -203,8 +158,8 @@ pub(super) fn begin<'a>(
     let (s, count) = StateRef::with_ids(l, g.me_handle);
     l.charge(COST_COMMAND + count as i64 * COST_ORDERED);
     if let Err(reason) = admit(g, s, inside, test) {
-        trace_cmd(g, s, verb, reason, 0, 0, 0);
-        return Err(result(l, reason, 0, 0));
+        trace_cmd(g, s, CommandTrace::refused(verb, reason, [0, 0]));
+        return Err(refuse(l, reason));
     }
     Ok(s)
 }
@@ -229,10 +184,10 @@ pub(super) fn ids_len(s: StateRef) -> i32 {
 }
 
 /// The usual end: the trace line, then ok with the units' count
-pub(super) fn done(l: LuaCtx<'_>, g: &CommandSeat<'_>, s: StateRef, verb: &str, a: i32, b: i32) -> i32 {
+pub(super) fn done(l: LuaCtx<'_>, g: &CommandSeat<'_>, s: StateRef, verb: &str, args: [i32; 2]) -> i32 {
     let n = ids_len(s);
-    trace_cmd(g, s, verb, OK, n, a, b);
-    result(l, OK, n, 0)
+    trace_cmd(g, s, CommandTrace::accepted(verb, n, args));
+    accept(l, n)
 }
 
 pub(super) fn begin_selection<'a, 't>(
@@ -243,7 +198,7 @@ pub(super) fn begin_selection<'a, 't>(
 ) -> Result<(CommandSeat<'t>, StateRef<'a>), i32> {
     let Some(g) = input.command_seat(l) else {
         StateRef::of(l, input.player);
-        return Err(result(l, BAD_ARGUMENT, 0, 0));
+        return Err(refuse(l, Refusal::BadArgument));
     };
     let state = begin(l, &g, false, test, verb)?;
     Ok((g, state))

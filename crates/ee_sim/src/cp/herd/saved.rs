@@ -1,6 +1,7 @@
 //! A herd in a saved game.
 
 use super::*;
+use crate::save_versions::{SaveFeature, SaveVersion};
 
 /// A complete herd record with handles converted to their wire IDs.
 /// The archive writer may run after the roster has changed.
@@ -15,7 +16,7 @@ impl SavedHerd {
         let unit = |id, missing| crate::units::ffi::resolve_unit_in(world, id).map_or(missing, |u| u.rts.unit_id);
         fields.animal = world.data().animal_fields(fields.animal).unwrap_or_default().animal_id as u32 as u64;
         let player = world.player_by_handle(fields.player.live());
-        fields.player = crate::units::obj_fields::ImageLink::Saved(player.map_or(0, |p| p.raw_id() as u32));
+        fields.player = crate::units::obj_fields::ImageLink::Saved(player.map_or(0, |p| p.raw_id()));
         fields.leader = unit(fields.leader, NO_UNIT);
         fields.target = unit(fields.target, NO_UNIT);
         for id in &mut fields.lists.units {
@@ -28,11 +29,11 @@ impl SavedHerd {
         Self { fields, tiles: points.into_iter().map(|p| EeHerdPoint::new(p.x, p.y)).collect() }
     }
 
-    pub(crate) fn write(&self, major: u32, minor: u32, file: &mut SaveFile) -> i32 {
-        self.write_record(major, minor, file).err().unwrap_or(0)
+    pub(crate) fn write(&self, version: SaveVersion, file: &mut SaveFile) -> i32 {
+        self.write_record(version, file).err().unwrap_or(0)
     }
 
-    fn write_record(&self, major: u32, minor: u32, file: &mut SaveFile) -> Result<(), i32> {
+    fn write_record(&self, version: SaveVersion, file: &mut SaveFile) -> Result<(), i32> {
         fn check(status: i32) -> Result<(), i32> {
             if status == 0 {
                 Ok(())
@@ -67,7 +68,7 @@ impl SavedHerd {
         for word in [f.hunt_time, f.chase_time, f.lc8] {
             check(file.write_ulong(word))?;
         }
-        if crate::save_versions::EESaveHasLiveState(major, minor) {
+        if version.has(SaveFeature::LiveState) {
             check(file.write_ulong(self.tiles.len() as u32))?;
             for &tile in &self.tiles {
                 check(write_point(file, tile))?;
@@ -79,21 +80,21 @@ impl SavedHerd {
 
 /// `U2DPoint<long>::Load`.
 pub(super) fn read_point(file: &mut SaveFile, p: &mut EeHerdPoint) -> i32 {
-    let (mut r, x) = file.read_long(p.x as i32);
-    p.x = x as i32;
+    let (mut r, x) = file.read_long(p.x);
+    p.x = x;
     if r == 0 {
-        let (r2, y) = file.read_long(p.y as i32);
+        let (r2, y) = file.read_long(p.y);
         r = r2;
-        p.y = y as i32;
+        p.y = y;
     }
     r
 }
 
 /// `U2DPoint<long>::Save`.
 fn write_point(file: &mut SaveFile, p: EeHerdPoint) -> i32 {
-    let mut r = file.write_long(p.x as i32);
+    let mut r = file.write_long(p.x);
     if r == 0 {
-        r = file.write_long(p.y as i32);
+        r = file.write_long(p.y);
     }
     r
 }

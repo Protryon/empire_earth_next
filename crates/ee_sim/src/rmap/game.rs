@@ -13,9 +13,11 @@ use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::ids::{ClassId, PlayerId};
 use crate::rmap::generator::aoi_noise;
+use crate::rmap::grid::Cell;
 use crate::rmap::kinds::{MapCharacteristics, MapObject};
 use crate::rmap::map::{Feature, Object, Rect};
 use crate::rmap::math::{floor, floor_unsigned, lrintf, um_cos, um_sin, Point};
+use crate::units::uu_tiles::Tile;
 use ee_base::random::URandom;
 use ee_base::util::Fractal;
 use ee_data::known;
@@ -310,12 +312,19 @@ pub trait TileGrid: Tiles {
     fn wall_tiles(&mut self, start: Point, end: Point, out: &mut Vec<(i32, i32)>);
 }
 
+impl Cell {
+    /// Preserve both words when the game's tile operations interpret them as signed.
+    fn tile(self) -> Tile {
+        [self.x as i32, self.y as i32]
+    }
+}
+
 /// Only the fractal and the next coordinate survive a paint callback.
 /// Each search samples the live tile and its corners from one map.
 pub struct PaintScan<'a> {
     fractal: &'a Fractal,
     water: bool,
-    next: [u32; 2],
+    next: Cell,
 }
 
 impl PaintScan<'_> {
@@ -325,12 +334,12 @@ impl PaintScan<'_> {
         grid: &impl Tiles,
         mut z: impl FnMut(u32, u32) -> f32,
         sim_world: &crate::World,
-    ) -> Option<([u32; 2], i32)> {
+    ) -> Option<(Cell, i32)> {
         let size = game.s.grid_size;
         let unit = game.s.tile_unit;
-        while self.next[0] < size {
-            let [x, y] = self.next;
-            self.next = if y + 1 == size { [x + 1, 0] } else { [x, y + 1] };
+        while self.next.x < size {
+            let at @ Cell { x, y } = self.next;
+            self.next = if y + 1 == size { Cell::new(x + 1, 0) } else { Cell::new(x, y + 1) };
             let Some(tile) = grid.tile(x, y, sim_world) else { continue };
             let value_at = || lrintf(self.fractal.value(x, y) * 100.0).clamp(0, 99) as u32;
             let (terrain, height) = if self.water {
@@ -345,7 +354,7 @@ impl PaintScan<'_> {
                     continue;
                 }
                 let mut value = value_at();
-                let cell = game.tile_value(x, y);
+                let cell = game.tile_value(at);
                 if cell >= TILE_CLIFF {
                     value = value.wrapping_add(((cell.wrapping_add(1) & 3) + 10).wrapping_mul(100));
                 } else if game.s.map_characteristics.has_any(MapCharacteristics::MARS) {
@@ -357,16 +366,16 @@ impl PaintScan<'_> {
                 let Some(terrain) = game.region_terrain(value) else { continue };
                 (terrain, tile.height)
             };
-            return Some(([x, y], game.terrains[terrain].textures[Game::elevation_index(height / unit)]));
+            return Some((at, game.terrains[terrain].textures[Game::elevation_index(height / unit)]));
         }
         None
     }
 }
 
 pub trait GameHost: Tiles {
-    fn next_texture(&mut self, game: &Game, scan: &mut PaintScan, sim_world: &crate::World) -> Option<([u32; 2], i32)>;
-    fn interior_tile(&mut self, x: i32, y: i32, sim_world: &crate::World) -> Option<EeRmapGameTile>;
-    fn paint_terrain(&mut self, x: i32, y: i32, texture: i32, sim_world: &mut crate::World);
+    fn next_texture(&mut self, game: &Game, scan: &mut PaintScan, sim_world: &crate::World) -> Option<(Cell, i32)>;
+    fn interior_tile(&mut self, tile: Tile, sim_world: &crate::World) -> Option<EeRmapGameTile>;
+    fn paint_terrain(&mut self, tile: Tile, texture: i32, sim_world: &mut crate::World);
     /// `EETerrainTable::Get`: `None` for no entry.
     fn terrain(&mut self, texture: i32) -> Option<EeRmapGameTerrainInfo>;
     fn terrain_unit_class(&mut self, texture: i32, index: u32) -> ClassId;
@@ -392,8 +401,7 @@ pub trait GameHost: Tiles {
         &mut self,
         owner: PlayerId,
         class: ClassId,
-        x: i32,
-        y: i32,
+        tile: Tile,
         heading: f32,
         sim_world: &mut crate::World,
     );
@@ -462,84 +470,38 @@ impl<'a> Game<'a> {
     }
 
     /// A `tiles` cell.
-    fn tile_value(&self, x: u32, y: u32) -> u32 {
-        self.tiles.get(x, y)
+    fn tile_value(&self, at: Cell) -> u32 {
+        self.tiles.get(at.x, at.y)
     }
 
-    fn set_tile_value(&self, x: u32, y: u32, value: u32) {
-        self.tiles.set(x, y, value);
+    fn set_tile_value(&self, at: Cell, value: u32) {
+        self.tiles.set(at.x, at.y, value);
     }
 
     /// `EERMIsTileFree`: no land value.
-    fn is_tile_free(&self, x: u32, y: u32) -> bool {
-        self.tile_value(x, y) & TILE_LAND_MASK == 0
+    fn is_tile_free(&self, at: Cell) -> bool {
+        self.tile_value(at) & TILE_LAND_MASK == 0
     }
 
     /// `EERMIsCellSet` over the valid tiles: inside the grid and set.
-    fn is_valid_cell(&self, x: u32, y: u32) -> bool {
+    fn is_valid_cell(&self, Cell { x, y }: Cell) -> bool {
         let n = self.valid_tiles.len();
         x < n && y < n && self.valid_tiles.get(x, y) != 0
     }
 
     /// `EERMIsAreaFree`: every cell of the square (clipped to the grid) valid and unclaimed.
-    fn is_area_free(&self, x: u32, y: u32, radius: u32) -> bool {
-        let size = self.valid_tiles.len();
-        let mut left = x.wrapping_sub(radius);
-        let mut right = x.wrapping_add(radius);
-        let mut bottom = y.wrapping_sub(radius);
-        let mut top = y.wrapping_add(radius);
-        if left >= size {
-            left = 0;
-        }
-        if bottom >= size {
-            bottom = 0;
-        }
-        if right >= size {
-            right = size.wrapping_sub(1);
-        }
-        if top >= size {
-            top = size.wrapping_sub(1);
-        }
-        let mut result = true;
-        let mut cx = left;
-        while cx <= right && result {
-            let mut cy = bottom;
-            while cy <= top && result {
-                result = !(self.valid_tiles.get(cx, cy) == 0 || self.claimed_tiles.get(cx, cy) != 0);
-                cy = cy.wrapping_add(1);
-            }
-            cx = cx.wrapping_add(1);
-        }
-        result
+    fn is_area_free(&self, center: Cell, radius: u32) -> bool {
+        center
+            .around(self.valid_tiles.len(), radius)
+            .all(|Cell { x, y }| self.valid_tiles.get(x, y) != 0 && self.claimed_tiles.get(x, y) == 0)
     }
 
-    /// `EERMIsNearEdge`: a corner of the square around the cell off the grid or not valid.
-    fn is_near_edge(&self, x: u32, y: u32, radius: u32) -> bool {
-        let size = self.valid_tiles.len();
-        let left = x.wrapping_sub(radius);
-        let right = x.wrapping_add(1).wrapping_add(radius);
-        let bottom = y.wrapping_sub(radius);
-        let top = y.wrapping_add(1).wrapping_add(radius);
-        !(left < size
-            && right < size
-            && bottom < size
-            && top < size
-            && self.valid_tiles.get(left, bottom) != 0
-            && self.valid_tiles.get(left, top) != 0
-            && self.valid_tiles.get(right, bottom) != 0
-            && self.valid_tiles.get(right, top) != 0)
+    fn is_near_edge(&self, center: Cell, radius: u32) -> bool {
+        !center.corners_fit(self.valid_tiles.len(), radius, |x, y| self.valid_tiles.get(x, y) != 0)
     }
 
-    /// `EERMClaimArea`: the `size` x `size` square from the cell, clipped to the grid.
-    fn claim_area(&self, x: u32, y: u32, size: u32) {
-        let n = self.claimed_tiles.len();
-        for i in 0..size {
-            for j in 0..size {
-                if x.wrapping_add(i) < n && j.wrapping_add(y) < n {
-                    self.claimed_tiles.set(x.wrapping_add(i), j.wrapping_add(y), 1);
-                }
-            }
-        }
+    fn claim_area(&self, origin: Cell, side: u32) {
+        origin.claim(self.claimed_tiles.len(), side, |x, y| self.claimed_tiles.set(x, y, 1));
     }
 
     fn unit_name(&self, unit_type: i32) -> Option<EeRmapGameUnitName> {
@@ -571,16 +533,16 @@ impl<'a> Game<'a> {
                     for y in 0..size {
                         if self.valid_tiles.get(x, y) != 0
                             && self.s.ring_center.distance_to(Point::new(x as f32, y as f32)) <= radius
-                            && self.is_tile_free(x, y)
+                            && self.is_tile_free(Cell::new(x, y))
                         {
-                            self.set_tile_value(x, y, TILE_LAND);
+                            self.set_tile_value(Cell::new(x, y), TILE_LAND);
                         }
                     }
                 }
             } else {
                 for x in 0..size {
                     for y in 0..size {
-                        if self.valid_tiles.get(x, y) == 0 || !self.is_tile_free(x, y) {
+                        if self.valid_tiles.get(x, y) == 0 || !self.is_tile_free(Cell::new(x, y)) {
                             continue;
                         }
                         let mut value = 0u32;
@@ -590,8 +552,8 @@ impl<'a> Game<'a> {
                         while i <= x.wrapping_add(1) {
                             let mut j = y.wrapping_sub(1);
                             while j <= y.wrapping_add(1) {
-                                if !self.is_tile_free(i, j) {
-                                    value = self.tile_value(i, j);
+                                if !self.is_tile_free(Cell::new(i, j)) {
+                                    value = self.tile_value(Cell::new(i, j));
                                     count += 1;
                                 }
                                 j = j.wrapping_add(1);
@@ -599,7 +561,7 @@ impl<'a> Game<'a> {
                             i = i.wrapping_add(1);
                         }
                         if count >= 5 {
-                            self.set_tile_value(x, y, value);
+                            self.set_tile_value(Cell::new(x, y), value);
                         }
                     }
                 }
@@ -608,8 +570,8 @@ impl<'a> Game<'a> {
         for x in 0..size {
             for y in 0..size {
                 if host.tile(x, y, sim_world).is_none()
-                    || !self.is_valid_cell(x, y)
-                    || self.tile_value(x, y) & TILE_LAND_MASK != 0
+                    || !self.is_valid_cell(Cell::new(x, y))
+                    || self.tile_value(Cell::new(x, y)) & TILE_LAND_MASK != 0
                 {
                     continue;
                 }
@@ -655,7 +617,7 @@ impl<'a> Game<'a> {
                     self.heights.set(ux, uy, sum);
                 }
                 if self.is_space_map() {
-                    if self.heights.get(ux, uy) < sea_level && self.is_tile_free(ux, uy) {
+                    if self.heights.get(ux, uy) < sea_level && self.is_tile_free(Cell::new(ux, uy)) {
                         self.heights.set(ux, uy, sea_level);
                     }
                 } else {
@@ -769,7 +731,7 @@ impl<'a> Game<'a> {
         host.wall_tiles(start, end, tiles);
         for &(x, y) in tiles.iter() {
             if host.tile(x as u32, y as u32, sim_world).is_some() {
-                self.set_tile_value(x as u32, y as u32, TILE_LAND);
+                self.set_tile_value(Cell::new(x as u32, y as u32), TILE_LAND);
                 self.claimed_tiles.set(x as u32, y as u32, 1);
             }
         }
@@ -787,7 +749,7 @@ impl<'a> Game<'a> {
                 let Some(entry) = self.unit_name(f.unit_type) else { continue };
                 let y = floor(f.position.y + py) as u32;
                 let x = floor(f.position.x + px) as u32;
-                self.claim_area(x, y, entry.size);
+                self.claim_area(Cell::new(x, y), entry.size);
             }
             for w in self.walls {
                 let start = Point::new(w.start_x as f32 + px + 0.5, w.start_y as f32 + py + 0.5);
@@ -821,8 +783,7 @@ impl<'a> Game<'a> {
     fn place_terrain_unit(
         &mut self,
         host: &mut impl GameHost,
-        x: u32,
-        y: u32,
+        at: Cell,
         texture: i32,
         info: EeRmapGameTerrainInfo,
         sim_world: &mut crate::World,
@@ -833,17 +794,17 @@ impl<'a> Game<'a> {
             return;
         }
         if !(info.unit_count > 0)
-            || self.claimed_tiles.get(x, y) != 0
+            || self.claimed_tiles.get(at.x, at.y) != 0
             || !(self.random.generate() <= info.ambient_chance as f32 * HEIGHT_EPSILON)
-            || self.is_near_edge(x, y, if self.is_space_map() { 3 } else { 1 })
+            || self.is_near_edge(at, if self.is_space_map() { 3 } else { 1 })
         {
             return;
         }
         let index = self.random_integers.generate_int(0, info.unit_count.wrapping_sub(1) as i32);
         let class = host.terrain_unit_class(texture, index as u32);
         if host.unit_class(class).is_some() {
-            host.create_unit_at_tile(PlayerId::GAIA, class, x as i32, y as i32, 0.0, sim_world);
-            self.claimed_tiles.set(x, y, 1);
+            host.create_unit_at_tile(PlayerId::GAIA, class, at.tile(), 0.0, sim_world);
+            self.claimed_tiles.set(at.x, at.y, 1);
         }
     }
 
@@ -864,10 +825,10 @@ impl<'a> Game<'a> {
         (terrain < count).then_some(terrain as usize)
     }
 
-    fn paint_with(&mut self, host: &mut impl GameHost, x: u32, y: u32, texture: i32, sim_world: &mut crate::World) {
+    fn paint_with(&mut self, host: &mut impl GameHost, at: Cell, texture: i32, sim_world: &mut crate::World) {
         if let Some(info) = host.terrain(texture) {
-            host.paint_terrain(x as i32, y as i32, texture, sim_world);
-            self.place_terrain_unit(host, x, y, texture, info, sim_world);
+            host.paint_terrain(at.tile(), texture, sim_world);
+            self.place_terrain_unit(host, at, texture, info, sim_world);
         }
     }
 
@@ -878,9 +839,9 @@ impl<'a> Game<'a> {
         let mut fractal = Fractal::new(size);
         fractal.compute(0.0, self.s.terrain_chaos, self.s.seed);
         for water in [false, true] {
-            let mut scan = PaintScan { fractal: &fractal, water, next: [0, 0] };
-            while let Some(([x, y], texture)) = host.next_texture(self, &mut scan, sim_world) {
-                self.paint_with(host, x, y, texture, sim_world);
+            let mut scan = PaintScan { fractal: &fractal, water, next: Cell::new(0, 0) };
+            while let Some((at, texture)) = host.next_texture(self, &mut scan, sim_world) {
+                self.paint_with(host, at, texture, sim_world);
             }
         }
     }
@@ -992,7 +953,7 @@ impl<'a> Game<'a> {
                         }
                     };
                     if tex >= 0 {
-                        host.paint_terrain(x as i32, y as i32, tex, sim_world);
+                        host.paint_terrain([x as i32, y as i32], tex, sim_world);
                     }
                 }
             }
@@ -1013,7 +974,7 @@ impl<'a> Game<'a> {
         let resource = host.create_unit_at_point(owner, class, x, y, angle, sim_world);
         if let Some(texture) = resource.and_then(|resource| self.resource_texture(resource)) {
             if texture != -1 {
-                host.paint_terrain(floor(x), floor(y), texture, sim_world);
+                host.paint_terrain([floor(x), floor(y)], texture, sim_world);
             }
         }
     }
@@ -1057,12 +1018,13 @@ impl<'a> Game<'a> {
                             let tx = floor(x);
                             let ty = floor(y);
                             let size = class.tile_size as u32;
-                            if let Some(tile) = host.interior_tile(tx, ty, sim_world) {
+                            if let Some(tile) = host.interior_tile([tx, ty], sim_world) {
+                                let cell = Cell::new(tx as u32, ty as u32);
                                 if host.class_allows_terrain(entry.unit_class, tile.terrain_type)
-                                    && self.is_area_free(tx as u32, ty as u32, size)
-                                    && !self.is_near_edge(tx as u32, ty as u32, 1)
+                                    && self.is_area_free(cell, size)
+                                    && !self.is_near_edge(cell, 1)
                                 {
-                                    self.claim_area(tx as u32, ty as u32, size);
+                                    self.claim_area(cell, size);
                                     x = tx as f32 + 0.5;
                                     y = ty as f32 + 0.5;
                                     break;
@@ -1079,7 +1041,7 @@ impl<'a> Game<'a> {
                         y = -1.0;
                     }
                 }
-                if host.interior_tile(floor(x), floor(y), sim_world).is_none() {
+                if host.interior_tile([floor(x), floor(y)], sim_world).is_none() {
                     continue;
                 }
                 let owner = if f.is_world_unit != 0 { PlayerId::GAIA } else { player };
@@ -1107,7 +1069,7 @@ impl<'a> Game<'a> {
                 continue;
             }
             let (tx, ty) = (floor(f.position.x), floor(f.position.y));
-            if host.interior_tile(tx, ty, sim_world).is_none() {
+            if host.interior_tile([tx, ty], sim_world).is_none() {
                 continue;
             }
             self.create_feature_unit(
@@ -1172,21 +1134,20 @@ impl<'a> Game<'a> {
             if class == ClassId::default() {
                 continue;
             }
-            let x = floor(o.location.x) as u32;
-            let y = floor(o.location.y) as u32;
+            let at = Cell::new(floor(o.location.x) as u32, floor(o.location.y) as u32);
             if host.unit_class(class).is_none() {
                 continue;
             }
-            match host.tile(x, y, sim_world) {
+            match host.tile(at.x, at.y, sim_world) {
                 Some(t) if t.terrain_type != TerrainType::CLIFF => {}
                 _ => continue,
             }
             let heading = if random_heading { self.random.generate() * 6.2831855 - 3.1415927 } else { 3.1415927 };
-            host.create_unit_at_tile(PlayerId::GAIA, class, x as i32, y as i32, heading, sim_world);
+            host.create_unit_at_tile(PlayerId::GAIA, class, at.tile(), heading, sim_world);
             // the tile as it is after the unit went on it
-            let terrain_type = host.tile(x, y, sim_world).map_or(TerrainType::SPACE, |t| t.terrain_type);
-            if texture != -1 && terrain_type != TerrainType::SPACE && self.tile_value(x, y) < TILE_CLIFF {
-                host.paint_terrain(x as i32, y as i32, texture, sim_world);
+            let terrain_type = host.tile(at.x, at.y, sim_world).map_or(TerrainType::SPACE, |t| t.terrain_type);
+            if texture != -1 && terrain_type != TerrainType::SPACE && self.tile_value(at) < TILE_CLIFF {
+                host.paint_terrain(at.tile(), texture, sim_world);
             }
         }
     }
@@ -1194,12 +1155,10 @@ impl<'a> Game<'a> {
 
 /// `EERandomMap::CreateGrids`' grid size: the power of two (64 to 1024) above twice the map's larger side; a map past
 /// it keeps `current` (the C++ assigns nothing then).
-pub fn grid_size(height: u32, width: u32, current: u32) -> u32 {
-    let mut size = height.wrapping_mul(2);
-    let other = width.wrapping_mul(2);
-    if other > size {
-        size = other;
-    }
+pub fn grid_size(dimensions: &crate::app::map::EeAppMapDims, current: u32) -> u32 {
+    let height = (dimensions.l195610 as u32).wrapping_mul(2);
+    let width = (dimensions.l195614 as u32).wrapping_mul(2);
+    let size = height.max(width);
     match size {
         s if s < 0x40 => 0x40,
         s if s < 0x80 => 0x80,

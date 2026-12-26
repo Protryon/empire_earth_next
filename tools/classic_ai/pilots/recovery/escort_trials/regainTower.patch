@@ -1,0 +1,11 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -481,7 +481,7 @@
+             or view.time-line.last > 14000 or G.committed[line.gun] then return end
+     local t = ai.unit(line.id)
+     if not t or not t.armed or not t.type:find("^b_guard_tower_") or not t.hp_max
+-            or t.hp >= t.hp_max or t.player ~= g.target then return end
++            or t.hp >= t.hp_max or t.hp > line.hp or t.player ~= g.target then return end
+     local gun
+     for _, u in ipairs(recs) do
+         if u.id == line.gun then gun = u; break end

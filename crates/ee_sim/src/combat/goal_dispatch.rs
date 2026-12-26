@@ -10,6 +10,7 @@ use crate::combat::goal_objects::{
 };
 use crate::combat::goals::CombatGoal;
 use crate::ids::{GoalId, UnitHandle};
+use crate::save_versions::SaveFeature;
 use crate::unit_ids::{EEUnitActionID, EEUnitGoalKind};
 use crate::units::goal_obj::{GoalMutation, GoalRecord};
 use crate::units::rust_goal::{GoalAction, GoalArgs};
@@ -131,7 +132,6 @@ impl CombatRead {
         sim_world: &mut crate::World,
     ) -> i64 {
         let version = args.version();
-        let live = || crate::units::build::save_has_live_state(version.0, version.1);
         match self.0 {
             Delivery::Answer(result) => return result.apply(point),
             Delivery::Suits(suit) => {
@@ -142,9 +142,7 @@ impl CombatRead {
                 return i64::from(suit.result);
             }
             Delivery::SavePatient(x, id) => return i64::from(heal::save_patient(h, (x, id), version)),
-            Delivery::SaveAttack(state) => {
-                return i64::from(attack::save_snapshot(h, state, live(), version.0 > 0 || version.1 >= 275))
-            }
+            Delivery::SaveAttack(state) => return i64::from(attack::save_snapshot(h, state, version)),
             Delivery::Ground(target) => match op {
                 GoalAction::Save => return i64::from(save_ground(h, target)),
                 GoalAction::Load => return i64::from(load_ground(h, goal, target, sim_world)),
@@ -156,9 +154,7 @@ impl CombatRead {
                 _ => ground_text(op, target, &mut TextHost { host: h, append: text }),
             },
             Delivery::Attack(state) => match op {
-                GoalAction::Load => {
-                    return i64::from(attack::load_snapshot(h, goal, state, version, live(), sim_world))
-                }
+                GoalAction::Load => return i64::from(attack::load_snapshot(h, goal, state, version, sim_world)),
                 _ => attack_text(op, state, &mut TextHost { host: h, append: text }, sim_world),
             },
             Delivery::Patient(state) => match op {
@@ -352,7 +348,6 @@ fn heal_text<H: GoalHost + ?Sized>(
 }
 
 /// One operation of a heal goal (see [`body`]).
-#[allow(clippy::too_many_arguments)]
 fn heal_body<H: GoalHost>(
     op: GoalAction,
     goal: Option<GoalId>,
@@ -513,8 +508,7 @@ pub fn body<H: GoalHost>(
             if ground {
                 0
             } else {
-                let (major, minor) = args.version();
-                let live = crate::units::build::save_has_live_state(major, minor);
+                let live = args.version().has(SaveFeature::LiveState);
                 i64::from(attack::repair(h, goal, live, sim_world))
             }
         }

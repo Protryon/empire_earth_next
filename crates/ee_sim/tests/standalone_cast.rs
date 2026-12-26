@@ -3,6 +3,7 @@ use ee_data::known;
 use ee_sim::game_ids::EECalamityEnum as Calamity;
 use ee_sim::ids::{AreaEffectId, CalamityClassHandle, CalamityId, ClassId, PlayerId, UnitId};
 use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
+use ee_sim::save_versions::SaveVersion;
 use ee_sim::tech::calamity_class::{ClassKey, ClassSnapshot, EeCalamityClassFields};
 use ee_sim::tech::calamity_record::{CalamityTick, CastOrder, CastTarget, RepairedCasts};
 use ee_sim::tech_consts::EEAreaEffectKind;
@@ -62,7 +63,7 @@ impl Session {
         world.skip_handles(serial);
         let seat = PlayerId::new(1).unwrap();
         let mut player = Box::new(Player::new());
-        player.rts.player_id = 1;
+        player.rts.player_id = PlayerId::new(1).unwrap();
         player.saved.resource_caps[3] = stock;
 
         let tech = world.tech_mut();
@@ -339,7 +340,7 @@ fn restore_cast(session: &Session, class: CalamityId, age: f32, flags: [bool; 2]
     if head.fields.has_target_unit {
         head.fields.target_unit_id = PART;
     }
-    let staged = session.store.inspect(|world| world.calamity_classes.stage_restore(head, (0, 30)));
+    let staged = session.store.inspect(|world| world.calamity_classes.stage_restore(head, SaveVersion::minor(30)));
     let mut repaired = session.store.update(|sim_world| RepairedCasts::repair(&session.store, vec![staged], sim_world));
     let original = repaired.handles()[0].expect("the cast goes on");
     session.store.update(|sim_world| repaired.install(&session.store, &db, sim_world));
@@ -380,7 +381,7 @@ fn repair_keeps_file_slots_and_releases_both_sides_of_failed_pairs_without_a_hea
         head.fields.originating_unit_id = source;
         head.fields.has_target_unit = true;
         head.fields.target_unit_id = destination;
-        owner.inspect(|world| world.calamity_classes.stage_restore(head, (0, 30)))
+        owner.inspect(|world| world.calamity_classes.stage_restore(head, SaveVersion::minor(30)))
     };
     // The same bucket in another seat cannot satisfy a missing unit.
     let slots = vec![
@@ -913,6 +914,51 @@ fn cloak_checkpoint_resumes_the_original_countdown_and_releases_the_restored_gen
         session.check_cloaking(true);
         session.advance_casts(1.);
         session.check_cloaking(false);
+    }
+}
+
+#[test]
+fn restored_cloaking_rebuilds_only_missing_areas_and_never_renews_the_timer() {
+    use ee_sim::tech::area_records::AreaVariant;
+    use ee_sim::world::heads::CalamityHead;
+    for existing in 0..=2 {
+        let session = Session::with_cloaking();
+        let [id, ..] = session.ids;
+        session.store.update(|world| {
+            let caster = world.units().get(id).unwrap().key().unwrap();
+            for _ in 0..existing {
+                let variant = AreaVariant::capture(world, CLOAK_TEMPLATE);
+                session.store.shared().areas.install_generated(&session.store, caster, variant, world).unwrap();
+            }
+            let class = world.calamity_classes.class(ClassKey::Index(CalamityId::new(0))).unwrap();
+            let mut rows = Vec::new();
+            for age in [9., 7.] {
+                let mut head = CalamityHead::empty();
+                head.fields.initialized = true;
+                head.fields.time_alive = age;
+                head.fields.originating_unit_id = CASTER;
+                head.fields.player_number = 1;
+                head.links.class = class.handle;
+                rows.push(world.calamity_classes.stage_restore(head, SaveVersion::minor(30)));
+            }
+            let mut restored = RepairedCasts::repair(&session.store, rows, world);
+            restored.install(&session.store, &session.store.shared().environment.calamities, world);
+            assert!(world.take_outputs().unwrap_or_default().is_empty());
+        });
+        let check = |count| {
+            session.store.inspect(|world| {
+                let unit = world.units().get(id).unwrap();
+                assert_eq!(unit.complex.cloaked, 0);
+                assert_eq!(unit.complex.area_effects.items().len(), count);
+                assert_eq!(world.active_casts.active_count(), count);
+                assert_eq!(world.units().holders(id).unwrap() as usize, 1 + 2 * count);
+            })
+        };
+        check(2);
+        session.advance_casts(1.);
+        check(1);
+        session.advance_casts(2.);
+        check(0);
     }
 }
 

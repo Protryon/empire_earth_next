@@ -121,7 +121,6 @@ macro_rules! seam {
         }
 
         #[cfg(not(test))]
-        #[allow(clippy::too_many_arguments)]
         impl $trait for $crate::seam::Live {
             $( fn $name(&mut self $(, $arg: $ty)* $(, $world: $borrow)?) $(-> $ret)? {
                 $($path)::+($($arg),* $(, $world)?)
@@ -129,7 +128,7 @@ macro_rules! seam {
         }
 
         #[cfg(test)]
-        #[allow(clippy::too_many_arguments, clippy::unused_unit)]
+        #[allow(clippy::unused_unit)]
         impl $trait for $crate::seam::Fake {
             $( fn $name(&mut self $(, $arg: $ty)* $(, $world: $borrow)?) $(-> $ret)? {
                 $(let _ = $world;)? let args: Vec<String> = vec![$(format!("{:?}", $arg)),*];

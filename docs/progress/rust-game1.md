@@ -78,7 +78,7 @@ graphics thread's requests".)
 
 | Who holds what | For how long |
 |---|---|
-| `game_actions_ffi.rs` `reconnect`, the World | 7 s asleep, then a connect. **Stays.** Not a hang: the connect waits for no thread that needs the World, so the game freezes and goes on. Changing it is not safe without a test: with the World released, the old host's late messages would run in the middle of the migration, and the LAN driver plays two machines while this needs three |
+| `game_actions_ffi.rs` `reconnect`, the World | Seven seconds asleep, then a connection attempt. Releasing the World here would let late messages from the old host run during the transfer. See [the three-player checks](#the-change-of-host). |
 | `persist_save.rs` `mute`, the World | 642 ms asleep |
 | `editor_selt_ffi.rs` `LoadHost::sleep`, the World | 1 ms in each pass |
 | `lobby_launch.rs` `pump`, `PHASE` | nothing now: the UI thread owns the launch, the `lobby-launch` thread answers by a channel |
@@ -175,7 +175,7 @@ one thread alone uses it and a value of that thread can have it. Read again on 2
 | (gone) `MUTE_IN_BACKGROUND` | `gamecpp/preferences.rs` | UI | done: a second copy of a setting. The settings form no longer holds the settings while it calls the game |
 | `SCROLL_VELOCITY_X`, `_Y` | `commands/game_actions.rs` | UI | stay for now: each posted scroll changes the speed for the next one, and posted actions share nothing else. The replay of the old game's log fixes that the speed is worked out when the action runs, not when it is posted |
 | `CONNECTION` | `iced_ui/lobby_screens/lobby_launch.rs` | UI, N | stays: the server's answer, read once a pump. As a message, a late answer to the last try would arrive after the next try has begun |
-| `OPEN`, `SHOWN` | `lobby/shell.rs` | UI, G, F | stay: the graphics thread asks each frame whether the lobby has the window |
+| `WINDOW` | `lobby/shell.rs` | UI, G, F | stay: the graphics thread asks each frame whether the lobby has the window |
 | `ASKED` | `restart.rs` | UI, main | stays: one flag from the Mods page to the program's last lines |
 | (gone) `REDRAW` | `rts/graphics.rs` | main, G | with the graphics thread's state, in `WorldCell::graphics_thread` |
 | `REPORTED` | `rts/units.rs` | P | stays: one log line, once |
@@ -210,7 +210,7 @@ These stay, because more than one thread uses the value:
 
 | Static | File | Way out |
 |---|---|---|
-| `MENUS`, `SETTINGS`, `SAVE_LOAD`, `SCENARIO_SCREENS`, `MAIN_GAME_OPTIONS`, `MODEL`, `LOBBY`, `SHELL`, `BUILDER_CIV`, `LOBBY_SAVE`, `SERVICE`, `LIVE`, `PHASE`, `PLAYING`, `KEPT` | `menu`, `lobby`, `iced_ui`, `ui_host` | stay: no other thread can reach them, so nothing waits (base-globals.md says why they are not one value) |
+| `MENUS`, `SETTINGS`, `MODEL`, `LOBBY`, `SHELL`, `BUILDER_CIV`, `LOBBY_SAVE`, `SERVICE`, `LIVE`, `PHASE`, `PLAYING`, `KEPT` | `menu`, `lobby`, `iced_ui`, `ui_host` | stay: no other thread can reach them, so nothing waits (base-globals.md says why they are not one value) |
 | `ARCHIVES` | `menu/file_archive.rs` | an archive is a value of the load that reads it |
 | the 7 of `geometry.rs`, `EDITOR_PATHS`, `PICKER_PATH`, `CAMPAIGN_FILES`, `EDITOR_FILES` | `ui_host` | return values and arguments |
 | (gone) `GRABS`, `AIRPORT_SHIFT`, `RALLY_SHIFT` | `input` | done: the grab scrolls are in the session's `UiRegistration` |
@@ -419,9 +419,9 @@ UI = the UI thread, G = the graphics thread, P = the physics thread, F = the fix
 | `AFTER_TICK` | `rts/physics.rs` | P | - | stays: set once by EE-SIM |
 | (gone) `ACTIONS` | `commands/runtime.rs` | all | one push or pop | the posted queue stays (a message queue): one lock, not three. Its undo and redo lists are gone (the owner's decision of 2026-12-22): they were always empty |
 | `SCROLL_VELOCITY_X`, `_Y` | `commands/game_actions.rs` | UI | - | stay: two numbers, no lock |
-| `OPEN`, `SHOWN` | `lobby/shell.rs` | UI, G | - | stay |
+| `WINDOW` | `lobby/shell.rs` | UI, G, F | - | One atomic value covers closed, hidden and shown |
 | `SHELL` | `lobby/shell.rs` | thread local, UI | - | done: no lock. It has `WIDTH` and `HEIGHT` now |
-| (gone) `LOCK` | `lobby/shell.rs` | - | - | done: it kept the lobby from opening in the middle of a scene. The graphics thread reads `SHOWN` before it draws and before it shows the frame |
+| (gone) `LOCK` | `lobby/shell.rs` | - | - | done: it kept the lobby from opening in the middle of a scene. The graphics thread checks whether `WINDOW` is shown before it draws and before it shows the frame |
 | `LOBBY` | `lobby/lobby_form_ffi.rs` | thread local, UI | - | done: no lock |
 | `STRINGS` | `lobby/strings.rs` | any | - | stays: set once |
 | `DRIVER` | `sim_driver` | driver, UI, P | - | stays: set once. `FIRST` is a field of it now, and it has three locks fewer (`chosen`, `game_index`, `left_game`) |
@@ -481,7 +481,7 @@ Not edited here. "Set once" and test-only statics (`fixture/`) are left out.
 | `DATA_PATH` | `gamecpp` | mostly UI | stays for now: held for one copy. A search of the data path locks nothing: the path is shared read only, and a change puts a changed copy in its place |
 | `FORMS`, `STATE`, `EVENTS`, `MANAGER`, `UI`, `SCREENS_UI_EVENT_STATE` | `ui_runtime` | UI; P and others post events | the forms are UI state; an event is owned by its message |
 | `LIVE`, `HOT_KEYS`, `STATE` (`cu_direct.rs`), `GRABS`, `EDITOR_TOOLS` | `input` | UI | UI state |
-| the forms' states (`MENUS`, `SETTINGS`, `CHAT_LOG`, `SAVE_LOAD`, `SCENARIO_SCREENS`, `MAIN_GAME_OPTIONS`, `MODEL`, `INTRO_FORMS`, `SAVE`) | `menu` | UI | UI state |
+| the forms' states (`MENUS`, `SETTINGS`, `CHAT_LOG`, `MODEL`, `INTRO_FORMS`, `SAVE`) | `menu` | UI | UI state |
 | `BOUNDS`; `OBJECTS` | `hud` | UI, G; UI | published with the HUD; UI state |
 | `EDITORS`, `ACTIONS`, `SAVED_MAIN_FORM` | `editor` | UI | the open editors, and which one is current. An editor has its own tabs and its loader's queue now (`TABS` and the loaders' `REGISTRY` are gone) |
 | (gone) `CIV_BUILDER`, `STATE`, `EDITABLE`, `CHUNK`, `BYTES`, `PDCS_UPGRADES`, `CB_PLAYERS` | `civilization` | - | done: the builder's state is a field of its forms' model, the edited civilization of the screens' mailbox; the rest are arguments and results. The end of a campaign's scenario (the physics thread) saves the player's civilization from an edit of its own, no longer through the one the screen edits |
@@ -532,13 +532,29 @@ should play on alone, which was not tried. Neither player is told that the other
 
 Nothing is changed here: whether the others should try again until the 20 s are over is a question for the owner.
 
-**One desync is still possible (found by reading, not seen).** The old host sends each communications tick to the players
-one after the other. If its machine goes off in between, or the last tick is lost on the way to one player, that player
-has one tick less than the other. The request to the new host names the last tick the player has (`turns`), but the new
-host does not look at it: it answers with its own next tick, and the player goes on from there (`client.rs`,
-`MSG_CLIENT_RECONNECTION_REQUEST_RESPONSE`). The tick that only one of them played stays missing, with its orders, and the
-games are apart. The original does the same. A cure needs each player to keep its last few ticks, and the new host to
-send the missing ones or to be sent them: a new message between the players.
+### Losing part of the last turn (25 December 2026)
+
+With three players on one Linux machine, `tools/harness/lan_game.py --lost-host crash` killed its own host.
+Both survivors stopped at physics tick 720 for 90.6 s. Once they could play again, a new order ran on both
+and all 2,190 samples agreed. This covers a crash between broadcasts.
+
+To distinguish a crash *during* a broadcast, a test build paused inside `MsgMgr::send` after sending
+one final communications tick to just one client. The driver killed the host there. This pause is absent
+from the game and from the usual test build. One communications tick was 15 physics ticks in these games.
+
+| Who received the last turn | New host stopped at | Other client stopped at | First difference | Inputs at new host / client |
+|---|---:|---:|---:|---:|
+| Other client | 705 | 720 | 706 | 4 / 0 |
+| New host | 735 | 720 | 721 | 0 / 4 |
+
+Both times, the new host made the other survivor an observer just after reconnecting. The command count
+differed while the random state and units still matched. The LAN driver now reports this loss of a seat
+immediately. With checksums it names the first difference and the two machines that wrote it.
+
+`ClientReconnectionRequest` carries the client's processed turn count. The new server answers with its
+own next turn. The client accepts that number without recovering the missing orders. A longer wait or
+a second connection attempt cannot supply them. A repair must account for either survivor being ahead,
+preserve command order and keep clients from introducing orders on behalf of the former host.
 
 ## A window closed in a game with other people (the user's decision of 25 December)
 
@@ -591,6 +607,101 @@ client's key does nothing. If the host changes, the new host may skip. A single 
 
 Proof: `tools/harness/lan_game.py --skip-cinematic` with a scenario that opens with a cinematic and has no message box, on
 the LAN. The joiner's Escape changed nothing at either end for 8 seconds. After the host's Escape the cinematic was over
-at both ends within 0.7 seconds, and the checksums were equal at all 2572 ticks compared. F1 and a change of host during
-a cinematic were not tried. While a message box with an OK button lies over the game it takes the keys, the host's Escape
-too: the cinematic cannot be skipped until the box is closed. That was so before.
+at both ends within 0.7 seconds, and the checksums were equal at all 2572 ticks compared.
+
+On 25 December `--dialogue migration` closed the host during a spoken line. The second cinematic let the
+new client try the skip key, then the new host. Both survivors had to see the skip at the same tick and
+execute the client's move afterwards. F1 passed with 2,574 matching samples and Escape with 2,458. The
+host closed in 0.59 and 0.39 seconds respectively. One earlier run took 2.53 seconds under load and
+failed the unchanged two-second limit. `--dialogue notice` covers the host's keys with an OK notice open.
+See [shared messages](shared-messages.md).
+
+## Per-screen menu state (batch 43)
+
+The save guard, the Play Scenario button's first-press flag and the playing briefing sound belong to
+the screen that created them. Pushing another screen of the same kind leaves the first one intact.
+A posted Play Scenario action can still run after the pause menu closes.
+
+The UI takes the scenario intro out of its stack before running its close event. Stop the recording
+and release the backdrop from that entry. Looking up the screen again could affect a different intro
+underneath it. The close path and recorded events use the same cleanup order. The UI releases its
+model lock before calling the game or sound manager.
+
+The game statics report counted 21 thread locals before this pass and 18 afterwards. Run
+`python3 -I tools/port/game_statics.py` to repeat the count.
+
+## Lobby window (batch 48)
+
+The UI thread publishes one of three states. A launched game hides the lobby while its shell
+stays open. Returning shows it again. Only the closed state accepts a new open request, so a
+second request leaves the page and the current visibility alone. The graphics thread and test
+driver can check the state without opening the UI thread's shell.
+
+The window lifecycle test runs on its own atomic value. The 100 Linux lobby, window and drawing
+tests passed, including the LAN and Internet screen checks.
+
+## Settings and campaigns (batches 60, 61 and 63)
+
+The settings form and its controls live in the same screen model. The form borrows the model
+for each individual operation. It releases the mailbox before applying engine changes, opening
+a dialog or dispatching a control event.
+
+The campaign menu keeps each description beside its first scenario. A failed reload still
+updates the description while retaining the earlier starting scenario. A second catalog starts
+empty. Preloading and reading the menu take separate, short borrows of the UI mailbox.
+
+The campaign editor keeps the document and the editor model together across visits to the
+scenario editor. During an event, the editor takes the model out of the mailbox. The file host
+can still reach the document. A guard returns the changed model when the event ends, including
+when a host call unwinds. The test exercises access through the file host and recovery after
+a nested editor event.
+
+The three passes took the thread-local count in `ee_game` from 18 to 15. The respective
+Linux checks passed 109, 95 and 125 tests. The test sets overlap.
+
+## Starting the lobby services (batch 80)
+
+The Internet page, LAN page and game launch now belong to one lobby on the UI thread.
+Before the workers start, an early Internet query can read the offline page. Startup installs
+the two connected pages together. Starting twice cannot replace the workers that own an
+active game. The two pages still borrow their own state separately, as a launch on one
+page can need the other. This removes two thread locals.
+
+The 87 focused screen, launch and lobby tests passed. With a local PostgreSQL service
+the six lobby crates passed 247 tests, including the server's integration suites.
+
+## Test orders and mouse input (batches 90 through 95)
+
+Each game owns the test driver's orders and selection drags. A second order returns
+`order-busy` until the first worker exits. Each click gets its own reply channel,
+so a late answer cannot acknowledge a later click. The pointer worker checks the request again
+when the command reaches the world. A release consumes the held drag once.
+
+The driver converts a command number into one of six orders at the input boundary.
+The two phases reported as 2 in the state file remain distinct in the game.
+The driver uses the window's mouse button conversion. Tests cover all 256 input
+combinations. Selecting, dragging a box and holding the release for a capture
+share a path of twelve moves.
+
+A [failed drag](../../PORT_LEARNINGS.md#a-fixture-event-has-to-reach-the-active-form-2026-12-25)
+also exposed a threading error. Posting the action for the UI thread let the
+unchanged scene finish. Its five images matched those from clicking Cancel on
+the preceding build. The main fixture tests passed 98 checks, and the follow-up
+ran 97 focused tests of the fixture and event paths.
+
+The signature survey rose from 556 to 562 functions mentioning `u64`. All six
+additional matches are in the fixture. They carry command numbers, sequence
+numbers or time intervals.
+
+## Shortcuts, placement and the window (batches 96 through 99)
+
+Keys and their optional modifiers travel together from registration through
+removal. A third modifier still works for editor extensions. A pointed tile keeps
+its signed coordinates even when the ray missed. A wall preview can use that
+position, while a command that needs a hit checks for it. A gate with no direction
+is distinct from one facing zero.
+
+The window starts with a style and a size. If the desktop is too small, the game
+still remembers the requested dimensions. A comparison of 138,240 window requests
+covered small desktops and fractional origins. The focused runs passed 115 HUD
+and command checks and 31 window checks.

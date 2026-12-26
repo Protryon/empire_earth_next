@@ -12,6 +12,24 @@ pub struct TilePoint {
     pub y: i32,
 }
 
+impl TilePoint {
+    pub const fn new(x: i32, y: i32) -> Self {
+        Self { x, y }
+    }
+}
+
+impl From<(i32, i32)> for TilePoint {
+    fn from((x, y): (i32, i32)) -> Self {
+        Self { x, y }
+    }
+}
+
+impl From<TilePoint> for (i32, i32) {
+    fn from(p: TilePoint) -> Self {
+        (p.x, p.y)
+    }
+}
+
 /// One `U2DSparseArrayPointContainer`'s points.
 #[derive(Clone, Debug, Default)]
 pub struct SparsePoints {

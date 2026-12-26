@@ -308,16 +308,23 @@ pub struct EESMDialogMessage {
     pub fields: EeScenarioMessageFields,
     pub text: WideText,
     pub sound: WideText,
+    /// in a game with several people
+    pub shared: Option<super::shared_messages::Shared>,
 }
 
 impl EESMDialogMessage {
     /// The constructor's: no unit or duration, no camera move (scroll speed -1), not for a cinematic.
     pub fn new() -> EESMDialogMessage {
-        EESMDialogMessage { fields: EeScenarioMessageFields::default(), text: wide(), sound: wide() }
+        EESMDialogMessage { fields: EeScenarioMessageFields::default(), text: wide(), sound: wide(), shared: None }
     }
     /// The copy constructor's (member-wise: the strings copied).
     pub fn clone_of(&self) -> EESMDialogMessage {
-        EESMDialogMessage { fields: self.fields, text: self.text.clone(), sound: self.sound.clone() }
+        EESMDialogMessage {
+            fields: self.fields,
+            text: self.text.clone(),
+            sound: self.sound.clone(),
+            shared: self.shared,
+        }
     }
     /// The destructor's: the strings freed (the record itself is its owner's).
     pub fn destroy(&mut self) {

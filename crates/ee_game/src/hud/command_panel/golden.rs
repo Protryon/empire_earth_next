@@ -174,29 +174,27 @@ fn replays_the_cpp_golden() {
                     if kind == 5 {
                         out.push(format!("  calamity {calamity}"));
                     }
-                    let plan = tech_help(
-                        has_class,
-                        named,
-                        if has_class { population } else { 0 },
-                        if kind == 5 { cost } else { 0 },
-                        makes,
-                        name,
-                    );
+                    let resolved = has_class.then(|| TechClass {
+                        id: ClassId::from_record(class).unwrap(),
+                        upgrade_named: named,
+                        population,
+                    });
+                    let plan = tech_help(resolved, if kind == 5 { cost } else { 0 }, makes, name);
                     s = match plan.name {
-                        TechName::Upgrade => "Up".to_string(),
-                        TechName::Class => format!("S{}", 3000 + class),
-                        TechName::Node => format!("S{name}"),
+                        TechName::Upgrade(id) => upgrades[id.index()].to_string(),
+                        TechName::Class(id) => format!("S{}", 3000 + id.index()),
+                        TechName::Node(id) => format!("S{id}"),
                     };
                     s += ": ";
-                    if plan.power {
+                    if let Some(cost) = plan.power {
                         s += &format!("S{IDS_IMPROVEMENT_POWER}: {cost}");
                     } else {
                         s += &format!("C{unit_type}/1");
                     }
-                    if plan.population {
+                    if let Some(population) = plan.population {
                         s += &format!(" S{IDS_POP_COST}: {}", population as u32);
                     }
-                    if plan.unit_name {
+                    if let Some(name) = plan.unit_name {
                         s += &format!(" S{name}");
                     }
                     s += hot;

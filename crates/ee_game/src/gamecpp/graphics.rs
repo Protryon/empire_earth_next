@@ -4,8 +4,6 @@
 //!
 //! Only a game with a window runs these (the tour, gates.sh): EE-SIM draws nothing.
 
-#![allow(clippy::unnecessary_cast)]
-
 use crate::rts::graphics::{GraphicsWorker, Request};
 
 use crate::rts::render_objects::{RenderObject, RenderPass};

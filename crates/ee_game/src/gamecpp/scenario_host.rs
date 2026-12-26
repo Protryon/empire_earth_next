@@ -1,52 +1,12 @@
 //! `EEScenarioManager.cpp` host functions answered directly in Rust (sim round 2).
-#![allow(clippy::unnecessary_cast, clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use crate::rts::mouse::PointerShape;
-use ee_base::math::types::Ge3DPoint;
 
 use super::fx_world::EffectSite;
 
 use crate::app::camera::EeAppCameraMove;
 use crate::gamecpp::camera_io;
 use crate::gamecpp::global_objects as gobj;
-
-pub(crate) fn camera_move_to(
-    unit_a: Option<ee_sim::ids::UnitHandle>,
-    loc_a: Ge3DPoint,
-    flag_a: bool,
-    duration: f32,
-    unit_b: Option<ee_sim::ids::UnitHandle>,
-    loc_b: Ge3DPoint,
-    flag_b: bool,
-    zoom: f32,
-    yaw: f32,
-    pitch: f32,
-    sim_world: &mut ee_sim::World,
-    owner: &crate::sim_world::WorldCell,
-) {
-    #[cfg(not(test))]
-    {
-        let id = |unit: Option<ee_sim::ids::UnitHandle>| {
-            let unit = sim_world.units().get_by_handle(unit?).expect("live unit");
-            ee_sim::ids::SavedUnitId::from_record(unit.rts.unit_id as i32)
-        };
-        let m = EeAppCameraMove {
-            unit_a: id(unit_a),
-            location_a: loc_a,
-            flag_a,
-            duration,
-            unit_b: id(unit_b),
-            location_b: loc_b,
-            flag_b,
-            zoom,
-            turn_yaw: yaw,
-            turn_pitch: pitch,
-        };
-        camera_io::move_to(&m, sim_world, owner);
-    }
-    #[cfg(test)]
-    let _ = (unit_a, loc_a, flag_a, duration, unit_b, loc_b, flag_b, zoom, yaw, pitch);
-}
 
 /// Apply each command before the scenario evaluates the next endpoint.
 /// Only the presentation layer reads the camera or computes a view transform.
@@ -151,7 +111,7 @@ pub(crate) fn present_cinematic(owner: &crate::sim_world::WorldCell, cue: Cinema
         }
         CinematicCue::Letterbox { enabled, duration_ms } => {
             use ee_render::frame::game_scene::SceneChange;
-            let bars = SceneChange::Letterbox { out: !enabled, frames: duration_ms as u32 };
+            let bars = SceneChange::Letterbox { out: !enabled, frames: duration_ms };
             owner.graphics_thread.post(crate::rts::graphics::Request::Scene(bars));
         }
         CinematicCue::CloseMainForm => {
@@ -179,9 +139,12 @@ fn message_move(
     facing: bool,
     sim_world: &mut ee_sim::World,
 ) {
-    let off = Ge3DPoint { x: -10000.0, y: 0.0, z: 0.0 };
-    let (ub, yaw) = if facing { (unit, 3.1415927f32) } else { (None, 0.0f32) };
-    camera_move_to(unit, off, true, scroll_speed as f32, ub, off, false, 0.1, yaw, 0.0, sim_world, owner);
+    #[cfg(not(test))]
+    {
+        let target = camera_io::handle_id(unit, sim_world);
+        let movement = EeAppCameraMove::for_message(target, scroll_speed, facing);
+        camera_io::move_to(&movement, sim_world, owner);
+    }
 }
 
 /// Consume the identified completion before checking pause, so a paused
@@ -192,6 +155,14 @@ pub(crate) fn show_dialog(
     id: ee_sim::scenario::round::DialogId,
     sim_world: &mut ee_sim::World,
 ) {
+    if sim_world.scenario().shares_messages() {
+        // A late dismissal cannot clear the next message or stop its audio.
+        if sim_world.scenario().manager(manager).is_none_or(|m| m.fields.showing_dialog != Some(id)) {
+            return;
+        }
+        retire_dialog(owner);
+        return;
+    }
     if id.complete(sim_world, manager) {
         if let Some(tape) = crate::sim_driver::input_tape::current() {
             tape.completed(ee_sim::scenario::round::DialogCompletion { id, paused: dialog_paused() });
@@ -204,13 +175,25 @@ fn dialog_paused() -> bool {
     !crate::gamecpp::net::present() || crate::gamecpp::net::global().is_paused()
 }
 
+/// Retire the last local line once, even if the next line arrives on the
+/// same tick. A player outside its audience has no sound or text to stop.
+fn retire_dialog(owner: &crate::sim_world::WorldCell) {
+    if owner.retire_dialog() {
+        present_cinematic(owner, CinematicCue::HideMessages);
+        present_cinematic(owner, CinematicCue::StopOneShots);
+    }
+}
+
 fn present_dialog(
     owner: &crate::sim_world::WorldCell,
     manager: ee_sim::ids::ScenarioManagerId,
     sim_world: &mut ee_sim::World,
 ) {
     use ee_sim::scenario::round::{Dialog, DialogAction::*};
-    if dialog_paused() {
+    let shared = sim_world.scenario().shares_messages();
+    if shared {
+        retire_dialog(owner);
+    } else if dialog_paused() {
         return;
     }
     let header = sim_world.published().expect("active scenario");
@@ -236,10 +219,13 @@ fn present_dialog(
             }
             Move { unit, speed, facing } => message_move(owner, unit, speed, facing, sim_world),
             Hide => {
-                present_cinematic(owner, CinematicCue::HideMessages);
-                present_cinematic(owner, CinematicCue::StopOneShots);
+                if !shared {
+                    present_cinematic(owner, CinematicCue::HideMessages);
+                    present_cinematic(owner, CinematicCue::StopOneShots);
+                }
                 break;
             }
+            Elsewhere => {}
             Finish(_) => break,
         }
     }
@@ -335,6 +321,18 @@ fn sound_prefix(options: &ee_sim::app::options::GameOptions) -> Vec<u8> {
     } else {
         Vec::new()
     }
+}
+
+/// How long the voices of the scenario are. The names are read first: no file is opened while the World is held.
+pub(crate) fn measure_voices(owner: &crate::sim_world::WorldCell) -> Vec<ee_sim::scenario::shared_messages::Voice> {
+    let (prefix, effects) = owner.command(|world| (sound_prefix(&world.game_options), world.speaking_effects()));
+    let mut lengths = std::collections::HashMap::new();
+    let voices = effects.into_iter().filter_map(|(effect, file)| {
+        let name = [b"Sounds\\".as_slice(), &prefix, &file].concat();
+        let ms = *lengths.entry(name).or_insert_with_key(|name| super::startup::sound_length_ms(name));
+        Some(ee_sim::scenario::shared_messages::Voice { effect, ms: ms? })
+    });
+    voices.collect()
 }
 
 pub(crate) fn present_graphic(

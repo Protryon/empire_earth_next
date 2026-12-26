@@ -139,7 +139,7 @@ impl External {
         let handle = pm::call(
             store,
             pm::PathCall::RequestPath {
-                player: i64::from(r.player),
+                player: crate::ids::RecordedPlayer::from_record(r.player as u32),
                 from: r.from.into(),
                 to: r.to.into(),
                 flags: request::EePathAsgFlags { player: 0, flags: r.flags },

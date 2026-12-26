@@ -10,12 +10,10 @@
 //! The area records own the live effects and evaluate map searches and building counts.
 //! The screen host still supplies unit queries for coverage.
 
-// the records keep the C++ member names; c_long is 32 bits on Windows
-#![allow(clippy::unnecessary_cast)]
-
 use crate::ids::{AreaEffectHandle, GraphicObjectHandle, UnitHandle};
 use crate::tech::ftol;
 use crate::tech_consts::EEAreaEffectKind;
+use crate::units::uu_tiles::TileRect;
 use crate::world::graphic_effects::GraphicEffectId;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::lrintf;
@@ -411,16 +409,16 @@ pub fn template_reset() -> EeAreaEffectTemplateFields {
 /// `Init` 0x27c489's numbers from a record (the graphic effects and media are the C++'s).
 pub fn template_init(t: &mut EeAreaEffectTemplateFields, d: &EeAreaEffectData) {
     t.kind = EEAreaEffectKind::from_id(d.kind as u32);
-    t.id = d.id as i32;
+    t.id = d.id;
     t.radius = d.radius;
-    t.shape = d.shape as i32;
-    t.mode = d.mode as i32;
-    t.unit_set = d.unit_set as i32;
-    t.max_level = d.max_level as i32;
-    t.level = d.level as i32;
-    t.l44 = d.unused_value1 as i32;
-    t.l48 = d.unused_value2 as i32;
-    t.l4c = d.unused_value3 as i32;
+    t.shape = d.shape;
+    t.mode = d.mode;
+    t.unit_set = d.unit_set;
+    t.max_level = d.max_level;
+    t.level = d.level;
+    t.l44 = d.unused_value1;
+    t.l48 = d.unused_value2;
+    t.l4c = d.unused_value3;
     t.red = d.red;
     t.green = d.green;
     t.blue = d.blue;
@@ -569,7 +567,7 @@ pub fn strength<H: AreaEffectHost>(h: &mut H, e: &EeAreaEffectFields, t: &EeArea
             | EEAreaEffectKind::kAreaEffectMoraleFromBuildings
             | EEAreaEffectKind::kAreaEffectMoraleFromMilitaryHeroes,
         ) => level(h, e, t),
-        Some(EEAreaEffectKind::kAreaEffectEconomyFromUnits) => ftol(economy_rate(h) * 10.0) as i32,
+        Some(EEAreaEffectKind::kAreaEffectEconomyFromUnits) => ftol(economy_rate(h) * 10.0),
         Some(EEAreaEffectKind::kAreaEffectCloaking) => t.max_level,
         _ => 0,
     }
@@ -630,7 +628,7 @@ fn covers_unit<H: AreaEffectHost>(
     point: Ge2DPoint,
     scale: f32,
 ) -> bool {
-    if !h.call(&EeAreaEffectCall::ab(EeAreaEffectOp::TargetInSet, t.unit_set as i32, 0)).ok
+    if !h.call(&EeAreaEffectCall::ab(EeAreaEffectOp::TargetInSet, t.unit_set, 0)).ok
         || !affects_player(h, t, player, owner)
         || !ask(h, EeAreaEffectOp::TargetBuilt).ok
     {
@@ -656,7 +654,7 @@ pub fn covers<H: AreaEffectHost>(
 ) -> bool {
     match e.kind {
         Some(EEAreaEffectKind::kAreaEffectCloaking) => {
-            if !h.call(&EeAreaEffectCall::ab(EeAreaEffectOp::TargetInSet, t.unit_set as i32, 0)).ok {
+            if !h.call(&EeAreaEffectCall::ab(EeAreaEffectOp::TargetInSet, t.unit_set, 0)).ok {
                 return false;
             }
             if h.call(&EeAreaEffectCall::ab(EeAreaEffectOp::TargetTechKind4, player, 0)).ok
@@ -705,7 +703,7 @@ pub fn mark_dirty(e: &mut EeAreaEffectFields) {
 }
 
 pub(crate) struct BuildingSearch {
-    pub rect: (i32, i32, i32, i32),
+    pub rect: TileRect,
     circle: Option<(i32, i32, f32)>,
 }
 
@@ -717,7 +715,7 @@ impl BuildingSearch {
             let dy = cy.wrapping_sub(y as i32);
             dx.wrapping_mul(dx) as f32 + dy.wrapping_mul(dy) as f32 <= range
         } else {
-            let (l, t, r, b) = self.rect;
+            let TileRect { left: l, top: t, right: r, bottom: b } = self.rect;
             i64::from(l) < x + size && i64::from(r) >= x && i64::from(t) < y + size && i64::from(b) >= y
         }
     }
@@ -758,7 +756,7 @@ pub(crate) fn recount<H: AreaEffectHost>(
         let range = radius(h, t);
         (tile_x, tile_y, range * range)
     });
-    let mut count = count_buildings(BuildingSearch { rect: (left, top, right, bottom), circle });
+    let mut count = count_buildings(BuildingSearch { rect: TileRect { left, top, right, bottom }, circle });
     let limited = if e.max < count { e.max } else { count };
     if limited < 0 {
         count = 0;
@@ -782,7 +780,7 @@ pub(super) fn healed_points((current, max): (i32, i32), cinematic: bool, level: 
 /// `Checksum` 0x27c073 (slot +0x14): the location's coordinates as their bit patterns, the player and the owner
 /// unit's id (0 without one), summed as `long`.
 pub fn checksum(e: &EeAreaEffectFields, location: Ge2DPoint, unit_id: i32) -> i32 {
-    let sum = (location.x.to_bits() as i32 as i32).wrapping_add(location.y.to_bits() as i32 as i32);
+    let sum = (location.x.to_bits() as i32).wrapping_add(location.y.to_bits() as i32);
     e.player.wrapping_add(unit_id).wrapping_add(sum)
 }
 

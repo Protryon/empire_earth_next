@@ -7,6 +7,7 @@
 use ee_sim::ai::json::{self, Value};
 use ee_sim::ai::manifest::{self, Manifest};
 use ee_sim::ai::seat;
+use ee_sim::ids::PlayerId;
 
 const GOLDEN: &str = include_str!("../../ee_sim/src/ai/golden_ai.txt");
 const CASES: &str = include_str!("../../ee_sim/src/ai/golden_manifest_cases.txt");
@@ -120,7 +121,7 @@ fn manifest_and_seats() {
             for c in (0..2 + ids.len() as u32 + 3).map(seat::ComputerEngine::from_number) {
                 for s in [0u64, 1, 2, 3, 7, 12345, 0xffff_ffff, 0x8000_0000] {
                     for slot in 0..16u64 {
-                        for p in [0u64, 1, 2, 5, 9] {
+                        for p in [0, 1, 2, 5, 9].map(|p| PlayerId::new(p).unwrap()) {
                             results += &format!("{},", seat::resolve(c, s, slot, p, &overrides, &random).number());
                         }
                     }

@@ -448,8 +448,7 @@ fn the_cast_questions() {
     let mut cast = EeCalamityCast {
         mode: EeCalamityCastMode::Base,
         class_enum: None,
-        x: 0,
-        y: 0,
+        tile: [0, 0],
         cost: 0,
         radius: 0,
         area: 0,

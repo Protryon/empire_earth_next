@@ -82,9 +82,11 @@ the militia.
   workers and releasing citizens from an attack are separate
   decisions.
 
-The [implementation](../../data/ai/classic_lua/militia.lua) tracks
-only citizens in accepted militia attacks from Copper onward in
-ordinary play. It waits for the issuing step to finish and checks
+The original test tracked citizens in accepted militia attacks from
+Copper onward in ordinary play. [The game five follow-up](CLASSIC_WORKER_PURSUIT.md)
+extended this check to Prehistoric and Stone. The
+[implementation](../../data/ai/classic_lua/militia.lua) waits
+for the issuing step to finish and checks
 ownership, category, shelter, withdrawal, action and target before
 stopping anyone. It retries a refused stop if the same attack
 continues. Soldiers keep their original orders. The

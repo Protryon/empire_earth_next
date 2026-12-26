@@ -4,9 +4,6 @@
 //! continent manager, the patrol groups; the game's host is town_game.rs over town_world.rs, Rust's whole), in the
 //! original's order of calls.
 
-// `c_long`/`c_ulong` are 32 bits on Windows and 64 elsewhere
-#![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
-
 use crate::astar::kinds::ContinentCategory;
 use crate::ids::{ClassId, PlayerHandle, TownHandle, UnitHandle};
 use ee_data::known;

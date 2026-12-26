@@ -950,7 +950,7 @@ mod tests {
         // (1, 2), (1, 3), (2, 3) shown; (1, 4), (2, 4), (3, 4) hidden
         for (k, shown) in [(0, true), (1, true), (2, false), (15, true), (16, false), (29, false)] {
             let [x, y] = PlayerPair::all().nth(k).unwrap().origin();
-            let hit = DiplomacyGrid::hit(x as i32, y as i32, 3);
+            let hit = DiplomacyGrid::hit([x as i32, y as i32], 3);
             assert_eq!(hit.is_some(), shown, "button {k}");
         }
         let mut model = p.model.edit();
@@ -969,14 +969,22 @@ mod tests {
         assert_eq!(grid.toggle(first).help(), 8600);
         assert_eq!(grid.toggle(first).help(), 8601);
         assert!(grid.stance(first).drawn);
-        assert_eq!(DiplomacyGrid::hit(322, 125, 16), None);
-        assert_eq!(DiplomacyGrid::hit(299, 148, 16), None);
-        assert_eq!(DiplomacyGrid::hit(299, 150, 16), None);
+        assert_eq!(DiplomacyGrid::hit([322, 125], 16), None);
+        assert_eq!(DiplomacyGrid::hit([299, 148], 16), None);
+        assert_eq!(DiplomacyGrid::hit([299, 150], 16), None);
+        for outside in [[-1, 125], [299, -1], [i32::MAX, 125], [299, i32::MIN], [674, 125]] {
+            assert_eq!(DiplomacyGrid::hit(outside, u32::MAX), None);
+        }
         for id in 1245..=1364 {
             let pair = PlayerPair::by_id(id).unwrap();
             assert_eq!(pair.id(), id);
             let [x, y] = pair.origin();
-            assert_eq!(DiplomacyGrid::hit(x as i32, y as i32, 16), Some(pair));
+            let (x, y) = (x as i32, y as i32);
+            assert_eq!(DiplomacyGrid::hit([x, y], 16), Some(pair));
+            assert_eq!(DiplomacyGrid::hit([x + 22, y + 22], 16), Some(pair));
+            assert_eq!(DiplomacyGrid::hit([x + 23, y], 16), None);
+            assert_eq!(DiplomacyGrid::hit([x, y + 23], 16), None);
+            assert_eq!(DiplomacyGrid::hit([x, y], pair.col() - 1), None);
         }
         grid.toggle(PlayerPair { row: 2, col: 3 });
         tab.model.edit().diplomacy = grid;

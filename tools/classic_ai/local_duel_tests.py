@@ -32,6 +32,23 @@ def example():
 
 
 class LocalDuelTests(unittest.TestCase):
+    def test_check_both_players_in_order_ignoring_sim_hashes(self):
+        first = b"EE-AI 26 p2 next next.cmd move result=ok\n"
+        second = b"EE-AI 26 p1 combat hit source=5 victim=11 hp=1\n"
+        last = b"EE-AI 38 p2 cp unit.death unit=prophet\n"
+        rows = [first, second, last]
+        log = [b"EE-GAME 0 p0 start\n", *rows, b"EE-GAME 45 p0 end\n"]
+        trace = [b"debugstring EE-AI 17 p0 sim hash pt=15\n",
+                 *(b"debugstring "+r.replace(b"\n", b"\r\n") for r in rows)]
+        duel.verify_player_events(log, trace)
+        for bad in ([first, second[:20]+last], [first, last], rows[:-1], rows+[last],
+                    [second, first, last], [first, second.replace(b"hp=1", b"hp=2"), last]):
+            with self.assertRaisesRegex(ValueError, "player event"):
+                duel.verify_player_events(bad, trace)
+        for missing in ([], [second]):
+            with self.assertRaisesRegex(ValueError, "both Classic"):
+                duel.verify_player_events(missing, missing)
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

@@ -7,9 +7,10 @@
 //! for one manager's call and puts the previous one back); the resources are the player's `resource_caps`. The
 //! C++'s buffers are kept: the text is cut at 639 bytes, the line at 799.
 
-#![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
-
 use std::cell::Cell;
+use std::fmt::Write;
+
+use super::units_lua::{self, Refusal};
 
 #[cfg(not(test))]
 use crate::ai::CpHandle;
@@ -55,10 +56,61 @@ pub fn line(time: u32, player: u32, manager: &[u8], event: &[u8], text: &[u8], c
     l
 }
 
+/// The two arguments on a command receipt have verb-specific meanings.
+pub(super) struct CommandTrace<'a> {
+    pub verb: &'a str,
+    pub args: [i32; 2],
+    pub count: i32,
+    pub refusal: Option<Refusal>,
+}
+
+impl<'a> CommandTrace<'a> {
+    pub fn accepted(verb: &'a str, count: i32, args: [i32; 2]) -> Self {
+        Self { verb, args, count, refusal: None }
+    }
+
+    /// Refused before execution. A failed build or a queue that shrank
+    /// during execution keeps its observed count instead.
+    pub fn refused(verb: &'a str, reason: Refusal, args: [i32; 2]) -> Self {
+        Self { verb, args, count: 0, refusal: Some(reason) }
+    }
+
+    pub fn can_list_workers(&self, ids: &[i32]) -> bool {
+        self.refusal.is_none()
+            && self.count > 1
+            && self.count as usize == ids.len()
+            && matches!(self.verb, "move" | "attack" | "stop" | "gather" | "build" | "repair" | "wall" | "garrison")
+    }
+
+    /// The selection hash takes each signed ID as one word, in order.
+    pub fn selection_hash(ids: &[i32]) -> u32 {
+        ids.iter().fold(2_166_136_261, |hash, &id| (hash ^ id as u32).wrapping_mul(16_777_619))
+    }
+
+    pub fn receipt(&self, hash: u32, first: i32) -> String {
+        let [a, b] = self.args;
+        let result = if self.refusal.is_none() { "ok" } else { "refused" };
+        let reason = units_lua::reason_name(self.refusal).to_string_lossy();
+        format!(
+            "{} n={} a={a} b={b} ids={hash:08x} first={first} result={result} reason={reason}",
+            self.verb, self.count,
+        )
+    }
+}
+
 /// Keep the selection in receipt order. Even 48 signed decimal IDs
 /// leave room for the command and selection hash in a 639-byte trace.
 pub(super) fn member_lists(ids: &[i32]) -> impl Iterator<Item = String> + '_ {
-    ids.chunks(48).map(|chunk| chunk.iter().map(ToString::to_string).collect::<Vec<_>>().join(","))
+    ids.chunks(48).map(|chunk| {
+        let mut list = String::with_capacity(chunk.len() * 12);
+        for id in chunk {
+            if !list.is_empty() {
+                list.push(',');
+            }
+            write!(list, "{id}").expect("writing to a string");
+        }
+        list
+    })
 }
 
 /// Error diagnostics also need the player and timestamp when tracing is off.
@@ -143,6 +195,36 @@ mod tests {
         assert_eq!(l.len(), 15 + 639 + 23);
         let long = line(1, 1, &[b'm'; 300], b"e", &text, [0; 5]);
         assert_eq!(long.len(), 799);
+    }
+
+    #[test]
+    fn command_receipts_distinguish_an_early_refusal_from_a_failed_order() {
+        let ids = [1, -2, 5];
+        let hash = CommandTrace::selection_hash(&ids);
+        assert_eq!(hash, 0xa530_c209);
+        assert_eq!(CommandTrace::selection_hash(&[]), 0x811c_9dc5);
+        let order = CommandTrace::accepted("move", 3, [4, -2]);
+        assert_eq!(order.receipt(hash, 1), "move n=3 a=4 b=-2 ids=a530c209 first=1 result=ok reason=none");
+        assert!(order.can_list_workers(&ids));
+        assert!(!order.can_list_workers(&ids[1..]));
+        assert!(!CommandTrace::accepted("rally", 3, [4, 5]).can_list_workers(&ids));
+        assert!(!CommandTrace::accepted("move", 1, [4, 5]).can_list_workers(&ids[..1]));
+        let refused = CommandTrace::refused("build", Refusal::CannotPlace, [7, 50]);
+        assert_eq!(
+            refused.receipt(hash, 1),
+            "build n=0 a=7 b=50 ids=a530c209 first=1 result=refused reason=cannot_place"
+        );
+        let failed = CommandTrace { count: 3, args: [7, 0], ..refused };
+        assert_eq!(
+            failed.receipt(hash, 1),
+            "build n=3 a=7 b=0 ids=a530c209 first=1 result=refused reason=cannot_place"
+        );
+        assert!(!failed.can_list_workers(&ids));
+        let queue = CommandTrace { verb: "train", count: -1, args: [64, 2], refusal: Some(Refusal::CannotAfford) };
+        assert_eq!(
+            queue.receipt(hash, 1),
+            "train n=-1 a=64 b=2 ids=a530c209 first=1 result=refused reason=cannot_afford"
+        );
     }
 
     #[test]

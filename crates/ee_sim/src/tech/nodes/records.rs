@@ -230,27 +230,27 @@ impl Default for EeTechTreeRecord {
 /// The data both loads copy (the costs zeroed, then five of them; a flag true for a byte other than 0).
 pub fn fill_data(d: &mut EeTechNodeDataFields, r: &EeTechTreeRecord) {
     d.costs = [0; 7];
-    d.costs[4] = r.cost4 as i32;
-    d.costs[5] = r.cost5 as i32;
-    d.costs[3] = r.cost3 as i32;
-    d.costs[2] = r.cost2 as i32;
-    d.costs[6] = r.cost6 as i32;
+    d.costs[4] = r.cost4;
+    d.costs[5] = r.cost5;
+    d.costs[3] = r.cost3;
+    d.costs[2] = r.cost2;
+    d.costs[6] = r.cost6;
     d.id = TechnologyId::new(r.id);
-    d.researched_event = r.researched_event as i32;
-    d.obsolete_event = r.obsolete_event as i32;
-    d.build_time = r.build_time as i32;
+    d.researched_event = r.researched_event;
+    d.obsolete_event = r.obsolete_event;
+    d.build_time = r.build_time;
     d.prerequisites = r.prerequisites();
     d.unit_class = ClassId::from_record(r.unit_class);
     d.makes_unit = r.makes_unit != 0;
     d.default_unit_class = ClassId::from_record(r.default_unit_class);
     d.counts_toward_epoch = r.counts_toward_epoch != 0;
-    d.name_id = r.name_id as i32;
-    d.kind = r.kind as i32;
-    d.cost_resource = r.cost_resource as i32;
-    d.required_statistic = r.required_statistic as i32;
-    d.required_statistic_value = r.required_statistic_value as i32;
+    d.name_id = r.name_id;
+    d.kind = r.kind;
+    d.cost_resource = r.cost_resource;
+    d.required_statistic = r.required_statistic;
+    d.required_statistic_value = r.required_statistic_value;
     d.calamity = CalamityId::from_record(r.calamity);
-    d.hot_key = r.hot_key as i32;
+    d.hot_key = r.hot_key;
     d.obsoleted_by_default = r.obsoleted_by_default != 0;
     d.show_in_editor = r.show_in_editor != 0;
     d.available_with_epoch = r.available_with_epoch != 0;
@@ -260,7 +260,7 @@ pub fn fill_data(d: &mut EeTechNodeDataFields, r: &EeTechTreeRecord) {
 /// `EETechTreeNode::Load`'s own members (without its epoch and button): the obsolete epoch, the editor flag of a node
 /// obsoleted by default, the flags of its empty prerequisites, no research delay.
 pub fn fill_node(n: &mut EeTechNodeFields, r: &EeTechTreeRecord) {
-    n.obsolete_epoch = r.obsolete_epoch as i32;
+    n.obsolete_epoch = r.obsolete_epoch;
     if r.obsoleted_by_default != 0 {
         n.scen_editor_obsoleted = true;
     }
@@ -271,12 +271,12 @@ pub fn fill_node(n: &mut EeTechNodeFields, r: &EeTechTreeRecord) {
 /// `EETechTreeEpoch::Load`'s own members: its epoch, obsolete epoch, the counter's target, the first node and the
 /// next epoch, its title, the counter at 0 and off.
 pub fn fill_epoch(n: &mut EeTechNodeFields, r: &EeTechTreeRecord) {
-    n.epoch = r.epoch as i32;
-    n.obsolete_epoch = r.obsolete_epoch as i32;
-    n.required_sol = r.required_sol as i32;
-    n.first_node_id = r.first_node_id as i32;
-    n.next_epoch = r.next_epoch as i32;
-    n.title_id = r.title_id as i32;
+    n.epoch = r.epoch;
+    n.obsolete_epoch = r.obsolete_epoch;
+    n.required_sol = r.required_sol;
+    n.first_node_id = r.first_node_id;
+    n.next_epoch = r.next_epoch;
+    n.title_id = r.title_id;
     n.current_sol = 0;
     n.is_counting_sol = false;
 }

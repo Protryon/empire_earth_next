@@ -24,7 +24,7 @@ pub(crate) enum MenuAction {
         text: String,
     },
     Settings(settings::Action),
-    /// A load or save screen's event (`menu::save_load_ffi::dispatch`).
+    /// A load or save screen's event (`menu::save_load::dispatch`).
     SaveLoadEvent(SaveLoadEvent),
     /// A button of the model-backed screen pressed (`iced_ui::nav_press`: the event its opener hung on it, else its
     /// form's factory's).

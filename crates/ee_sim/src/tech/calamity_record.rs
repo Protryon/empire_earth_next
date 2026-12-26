@@ -4,9 +4,6 @@
 //! CalamityFile streams the links. Scalar fields keep their original widths, and the first file error terminates either
 //! direction of transfer.
 
-// the record keeps the C++ member names; c_long/c_ulong are 32 bits on Windows: the casts are needed elsewhere
-#![allow(clippy::unnecessary_cast)]
-
 mod admission;
 #[path = "calamity_checkpoint.rs"]
 mod checkpoint;
@@ -18,6 +15,7 @@ mod tick;
 
 use crate::game_ids::EECalamityEnum as Calamity;
 use crate::ids::CalamityId;
+use crate::save_versions::SaveVersion;
 use crate::world::graphic_effects::GraphicEffectId;
 pub use checkpoint::{CalamityCheckpoint, CalamityCheckpointError, SavedCalamity, SavedContagion};
 
@@ -225,9 +223,9 @@ impl CalamityClasses {
     /// Before 0.30 the save cannot reconnect these contagions. Keep an
     /// empty file slot so helpers still resolve later records by index,
     /// and reject the record before acquiring unit references or media.
-    pub fn stage_restore(&self, record: CalamityHead, version: (u32, u32)) -> Option<CalamityHead> {
+    pub fn stage_restore(&self, record: CalamityHead, version: SaveVersion) -> Option<CalamityHead> {
         let class = self.class(ClassKey::Handle(record.links.class))?;
-        (version >= (0, 30)
+        (version >= SaveVersion::minor(30)
             || !matches!(
                 class.kind,
                 Some(Calamity::kCalamityPlague | Calamity::kCalamityLeprosy | Calamity::kCalamityFire)
@@ -898,11 +896,49 @@ impl RepairedCasts {
     /// calamity phase. Moving registrations preserves every repaired helper link.
     #[cfg(not(test))]
     pub fn install(&mut self, owner: &dyn GameWorld, db: &Calamities, sim_world: &mut crate::World) {
+        let restored = self.0.iter().flatten().count();
         db.replace_orders(owner, Some(self), sim_world);
+        for cloak in ActiveCasts::restored_cloaks(sim_world, restored) {
+            cloak.install(owner, sim_world);
+        }
     }
 }
 
 impl ActiveCasts {
+    /// Only the last `restored` records came from the file. A nested cast launched
+    /// during teardown already owns its area. Preserve file order for effect slots.
+    fn restored_cloaks(world: &crate::World, restored: usize) -> Vec<super::calamity_cloak::Cloak> {
+        use super::calamity_cloak::{generated, Cloak};
+        let casts = &world.active_casts.active;
+        let first = casts.len() - restored;
+        let mut available = std::collections::BTreeMap::new();
+        let mut missing = Vec::new();
+        for (index, cast) in casts.iter().enumerate() {
+            if cast.kind != Calamity::kCalamityCloaking {
+                continue;
+            }
+            let Some(caster) = cast.head.links.caster_unit else { continue };
+            // Each cast releases one area. Account for the live prefix first,
+            // then reuse each area supplied by the archive at most once.
+            let count = available.entry(caster).or_insert_with(|| {
+                world.units().get_by_handle(caster).map_or(0, |unit| generated(world, unit).count())
+            });
+            if *count > 0 {
+                *count -= 1;
+            } else if index >= first {
+                missing.extend(Cloak::saved(world, Some(caster)));
+            }
+        }
+        missing
+    }
+
+    pub(crate) fn stage_cloaks(world: &mut crate::World) -> Result<(), &'static str> {
+        for cloak in Self::restored_cloaks(world, world.active_casts.active_count()) {
+            cloak.stage(world)?;
+        }
+        Ok(())
+    }
+
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &CalamityHead> {
         self.active.iter().map(|entry| &*entry.head)
     }

@@ -7,8 +7,6 @@
 //! through the `GeTerrainView` of `terrain.rs`. The file codec goes field by field through the file's own typed reads
 //! and writes (`io.rs`), so the bytes and the error behaviour are the C++'s.
 
-#![allow(clippy::unnecessary_cast)] // the C++'s `long` and `unsigned long` casts, kept as written
-
 use crate::terrain::view::{GeTerrainView, GeTmPoint, GeTmRow};
 use ee_base::fs::field_io::FieldIo;
 use ee_base::math::types::GeVector;
@@ -325,13 +323,12 @@ pub struct FlatMesh {
 
 /// The rows of a diamond: `count` rows from `first` (its first and last column); the start falls to 0 and holds
 /// there `hold` times before it rises, the end rises to `count - 1` and holds there `hold` times before it falls.
-fn diamond_rows(count: u32, first: (u32, u32), hold: u8) -> Vec<(u32, u32)> {
-    let mut out = Vec::with_capacity(count as usize);
+fn diamond_rows(count: u32, first: (u32, u32), hold: u8) -> impl ExactSizeIterator<Item = (u32, u32)> + Clone {
     let (mut start, mut end) = first;
     let (mut falling, mut rising) = (true, true);
     let (mut bottom, mut top) = (0u32, 0u32);
-    for _ in 0..count {
-        out.push((start, end));
+    (0..count).map(move |_| {
+        let bounds = (start, end);
         if falling {
             if start != 0 {
                 start = start.wrapping_sub(1);
@@ -356,8 +353,20 @@ fn diamond_rows(count: u32, first: (u32, u32), hold: u8) -> Vec<(u32, u32)> {
         } else {
             end = end.wrapping_sub(1);
         }
-    }
-    out
+        bounds
+    })
+}
+
+/// Inclusive columns in the tile diamond. The point mesh has an
+/// additional column and holds both turning points one row longer.
+fn tile_rows(side: u32, height: u32) -> impl ExactSizeIterator<Item = (u32, u32)> + Clone {
+    diamond_rows(side, (height.wrapping_sub(1), height), 1)
+}
+
+/// The map and its saved grid use signed coordinates. The side is the
+/// sum of the mesh width and height. Rows visit the dense tiles in order.
+pub fn tile_row_bounds(side: i32, height: i32) -> impl ExactSizeIterator<Item = (i32, i32)> + Clone {
+    tile_rows(side.max(0) as u32, height as u32).map(|(left, right)| (left as i32, right as i32))
 }
 
 /// `CreateFlatMesh(width, height)`'s layout.
@@ -365,8 +374,9 @@ pub fn flat_mesh(width: i32, height: i32) -> FlatMesh {
     let tile_count = width.wrapping_add(height) as u32;
     let point_count = tile_count.wrapping_add(1);
     FlatMesh {
-        tile_rows: diamond_rows(tile_count, ((height as u32).wrapping_sub(1), height as u32), 1),
-        point_rows: diamond_rows(point_count, ((height as u32).wrapping_sub(1), (height as u32).wrapping_add(1)), 2),
+        tile_rows: tile_rows(tile_count, height as u32).collect(),
+        point_rows: diamond_rows(point_count, ((height as u32).wrapping_sub(1), (height as u32).wrapping_add(1)), 2)
+            .collect(),
         left_edge: height.wrapping_sub(1),
         top_edge: height,
         right_edge: width.wrapping_add(height).wrapping_sub(1).wrapping_add(width),

@@ -1,10 +1,9 @@
 //! Continent and area queries. Preserve reverse traversal and query capture order.
-#![allow(clippy::unnecessary_cast)]
 
 use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_io;
 use crate::astar::continent::EeAStarContinentList;
-use crate::astar::hull::EeHullPoint;
+use crate::astar::continent_grid::TilePoint;
 use crate::astar::kinds::{AreaType, ContinentCategory};
 use crate::astar::objects;
 use crate::astar::queries::{self, EeContinentSize};
@@ -158,10 +157,10 @@ pub fn region_id_at_in(
 }
 
 /// `InSameArea`: every tile with the first one's region id of that kind (true for none).
-pub fn in_same_area(world: &crate::World, r: &EeAStarCmRecord, tiles: &[EeHullPoint], kind: PathRegion) -> bool {
+pub fn in_same_area(world: &crate::World, r: &EeAStarCmRecord, tiles: &[TilePoint], kind: PathRegion) -> bool {
     let mut first = 0u16;
     for t in tiles {
-        let id = region_id_at_in(world, r, crate::astar::continent_grid::TilePoint { x: t.x, y: t.y }, kind);
+        let id = region_id_at_in(world, r, *t, kind);
         if first == 0 {
             first = id;
         }
@@ -236,8 +235,7 @@ pub(crate) fn matching_areas_in(
         else {
             continue;
         };
-        let center_pt = crate::astar::continent_grid::TilePoint { x: center.x, y: center.y };
-        if found_type == Some(area_type) && (continent == 0 || r.continent_id_at_in(world, center_pt) == continent) {
+        if found_type == Some(area_type) && (continent == 0 || r.continent_id_at_in(world, center) == continent) {
             list.push(a.area);
         }
     }
@@ -268,7 +266,7 @@ pub fn remove_forest_tile(world: &mut crate::World, r: &mut EeAStarCmRecord, x: 
     let Some(f) = forest_at_in(world, r, crate::astar::continent_grid::TilePoint { x, y }).filter(|_| empty) else {
         return;
     };
-    crate::astar::cm_host::remove_tile_in(world, f, EeHullPoint::new(x, y));
+    crate::astar::cm_host::remove_tile_in(world, f, TilePoint::new(x, y));
     for (dx, dy) in [(0, 0), (-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)] {
         let (tx, ty) = (x as i64 + dx, y as i64 + dy);
         let v = crate::astar::cm_host::ai_value(world, tx as i32, ty as i32);

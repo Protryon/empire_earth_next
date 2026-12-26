@@ -154,7 +154,7 @@ fn footprint_queries_leave_the_outer_reach_capture_in_charge() {
     let bytes = recorded_on("footprint reach", world.shared.recording.clone(), |_| {
         let mut query = Query::in_world(&world, Kind::CanGetTo);
         query.i(41);
-        query.tile(0, 1);
+        query.tile(TilePoint::new(0, 1));
         let result = footprint_matches(&world, &[[1, 1], [0, 0]], (0, 1), PathRegion::WaterBody);
         query.i(i64::from(result));
     });

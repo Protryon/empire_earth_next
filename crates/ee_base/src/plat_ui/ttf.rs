@@ -381,7 +381,7 @@ fn sized_triangle_area(height: f32, width: f32) -> f32 {
 }
 
 /// `scanline_fill` of the C is `fill[1..]` here; the C's `scanline_fill - 1` is `fill` itself.
-#[allow(clippy::if_same_then_else, clippy::too_many_arguments)]
+#[allow(clippy::if_same_then_else)]
 fn fill_active_edges(scanline: &mut [f32], fill: &mut [f32], len: i32, active: &[ActiveEdge], y_top: f32) {
     let y_bottom = y_top + 1.0;
     for e in active {

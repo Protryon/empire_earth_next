@@ -416,7 +416,8 @@ pub(crate) fn role_area(role: &str) -> Option<Area> {
     let tab = |page: EditorPage| icon(page as u32 * 44);
     let tool = |action: ToolbarAction| {
         let button = TOOLBAR_BUTTONS.iter().find(|button| button.action == action)?;
-        Some(Area::new(button.x as f32, button.y as f32, 32.0, 32.0))
+        let [x, y] = button.origin();
+        Some(Area::new(x as f32, y as f32, 32.0, 32.0))
     };
     match role {
         "editor.mini_map" => {

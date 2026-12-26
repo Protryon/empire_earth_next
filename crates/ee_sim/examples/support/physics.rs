@@ -328,7 +328,7 @@ impl Driver {
         world.install_data(SimulationData { world_entries, ..Default::default() }.into());
         let slot = PlayerId::new(1).unwrap();
         let mut pl = Box::new(Player::new());
-        pl.rts.player_id = 1;
+        pl.rts.player_id = PlayerId::new(1).unwrap();
         pl.saved.resource_caps[2] = 24;
         pl.fields.heals_units = true;
         pl.saved.heal_timer = 10_000.;
@@ -785,26 +785,26 @@ impl Driver {
     pub(super) fn checkpoint(&self, frame: &Frame) -> Archive {
         let mut archive = Archive::clock(frame);
         assert_eq!(self.store.inspect(|world| world.saved_physics()).num_ticks_done, frame.clock.num_ticks_done);
-        archive.write_ulong(frame.processed);
-        archive.write_ulong(frame.collision.unit());
-        archive.write_ulong(frame.collision.flags());
-        archive.write_ulong(frame.period);
+        archive.write_ulong(frame.processed).unwrap();
+        archive.write_ulong(frame.collision.unit()).unwrap();
+        archive.write_ulong(frame.collision.flags()).unwrap();
+        archive.write_ulong(frame.period).unwrap();
         let order = self.store.inspect(|world| OrderSection::Units.capture(world));
-        assert_eq!(order.write(&mut archive), 0);
+        order.write(&mut archive).unwrap();
         for timer in frame.timers {
-            archive.write_long(timer);
+            archive.write_long(timer).unwrap();
         }
-        archive.write_float(frame.time_of_day);
-        archive.write_float(frame.weather.yaw);
-        archive.write_ulong(frame.next_environment);
-        archive.write_float(frame.heal_ms);
-        archive.write_long(frame.stock);
-        archive.write_ulong(frame.reservations);
-        archive.write_ulong(frame.last_effect);
+        archive.write_float(frame.time_of_day).unwrap();
+        archive.write_float(frame.weather.yaw).unwrap();
+        archive.write_ulong(frame.next_environment).unwrap();
+        archive.write_float(frame.heal_ms).unwrap();
+        archive.write_long(frame.stock).unwrap();
+        archive.write_ulong(frame.reservations).unwrap();
+        archive.write_ulong(frame.last_effect).unwrap();
         for (hp, deletable, handle) in frame.passengers.expect("physics fire fixture") {
-            archive.write_long(hp);
-            archive.write_bool(deletable);
-            archive.write_ulong(handle);
+            archive.write_long(hp).unwrap();
+            archive.write_bool(deletable).unwrap();
+            archive.write_ulong(handle).unwrap();
         }
         archive
     }
@@ -812,9 +812,9 @@ impl Driver {
     pub(super) fn restore(mut archive: Archive) -> Self {
         let driver = Self::new(1);
         let mut clock = EeUnitsPhysicsSaved::default();
-        assert_eq!(physics_save::load(&mut archive, &mut clock, 0, 285), 0);
-        archive.read_float(&mut clock.shift_mode_clock);
-        archive.read_long(&mut clock.tick_random);
+        physics_save::load(&mut archive, &mut clock, ee_sim::save_versions::SaveVersion::minor(285)).unwrap();
+        archive.read_float(&mut clock.shift_mode_clock).unwrap();
+        archive.read_long(&mut clock.tick_random).unwrap();
         driver.store.update(|world| {
             world.install_legacy_physics(clock);
             world.fixups.restore_tick(clock.current_tick, archive.seed);
@@ -841,11 +841,11 @@ impl Driver {
 
     fn restore_state(self, mut archive: Archive) -> Self {
         let mut driver = self;
-        archive.read_ulong(&mut driver.processed);
+        archive.read_ulong(&mut driver.processed).unwrap();
         let (mut budget, mut flags, mut period) = (0, 0, 0);
-        archive.read_ulong(&mut budget);
-        archive.read_ulong(&mut flags);
-        archive.read_ulong(&mut period);
+        archive.read_ulong(&mut budget).unwrap();
+        archive.read_ulong(&mut flags).unwrap();
+        archive.read_ulong(&mut period).unwrap();
         let settings = CollisionSettings::from_saved(budget, flags).expect("four collision flags");
         let period = std::num::NonZeroU32::new(period).expect("positive collision period");
         driver.store.update(|world| world.restore_collision(settings, period));
@@ -855,24 +855,26 @@ impl Driver {
         driver.store.update(|world| {
             world.fixups.restore_world(order);
             for handle in driver.ambient {
-                archive.read_long(&mut world.units_mut().get_by_handle_mut(handle).unwrap().complex.rotting_away_time);
+                archive
+                    .read_long(&mut world.units_mut().get_by_handle_mut(handle).unwrap().complex.rotting_away_time)
+                    .unwrap();
             }
         });
-        archive.read_float(&mut driver.time_of_day);
-        archive.read_float(&mut driver.yaw);
-        archive.read_ulong(&mut driver.next_environment);
+        archive.read_float(&mut driver.time_of_day).unwrap();
+        archive.read_float(&mut driver.yaw).unwrap();
+        archive.read_ulong(&mut driver.next_environment).unwrap();
         let mut last = 0;
         driver.store.update(|world| {
             let saved = &mut world.player_by_handle_mut(driver.player).unwrap().saved;
-            archive.read_float(&mut saved.heal_timer);
-            archive.read_long(&mut saved.resource_caps[2]);
-            archive.read_ulong(&mut driver.reservations);
-            archive.read_ulong(&mut last);
+            archive.read_float(&mut saved.heal_timer).unwrap();
+            archive.read_long(&mut saved.resource_caps[2]).unwrap();
+            archive.read_ulong(&mut driver.reservations).unwrap();
+            archive.read_ulong(&mut last).unwrap();
             for passenger in driver.passengers.expect("physics fire fixture") {
                 let u = world.units_mut().get_by_handle_mut(passenger).unwrap();
-                archive.read_long(&mut u.unit.hit_points);
-                archive.read_bool(&mut u.complex.is_deletable);
-                archive.read_ulong(&mut u.complex.fire_effect.value);
+                archive.read_long(&mut u.unit.hit_points).unwrap();
+                archive.read_bool(&mut u.complex.is_deletable).unwrap();
+                archive.read_ulong(&mut u.complex.fire_effect.value).unwrap();
             }
         });
         driver.effects.set_last_handle(last);
@@ -890,27 +892,27 @@ pub(super) struct Archive {
 impl Archive {
     pub(super) fn clock(frame: &Frame) -> Self {
         let mut archive = Self { seed: frame.seed, words: VecDeque::new() };
-        assert_eq!(physics_save::save(&mut archive, &frame.clock), 0);
+        physics_save::save(&mut archive, &frame.clock).unwrap();
         // Fixture extension only. The game's codec omits shift polling debt
         // and the current tick's draw. Allow checkpoints between polls.
-        archive.write_float(frame.clock.shift_mode_clock);
-        archive.write_long(frame.clock.tick_random);
+        archive.write_float(frame.clock.shift_mode_clock).unwrap();
+        archive.write_long(frame.clock.tick_random).unwrap();
         archive
     }
 }
 
 impl PhysicsSave for Archive {
-    fn save_rts(&mut self) -> i32 {
+    fn save_rts(&mut self) -> ee_base::fs::Result<()> {
         self.write_ulong(self.seed)
     }
-    fn load_rts(&mut self) -> i32 {
+    fn load_rts(&mut self) -> ee_base::fs::Result<()> {
         self.seed = self.words.pop_front().unwrap();
-        0
+        Ok(())
     }
 }
 
 impl SaveIo for Archive {
-    fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+    fn transfer(&mut self, field: Primitive<'_>) -> ee_base::fs::Result<()> {
         use Primitive::*;
         match field {
             WriteU32(value) => self.words.push_back(value),
@@ -923,6 +925,6 @@ impl SaveIo for Archive {
             ReadBool(value) => *value = self.words.pop_front().unwrap() != 0,
             ReadU16(_) | WriteU16(_) => unreachable!(),
         }
-        0
+        Ok(())
     }
 }

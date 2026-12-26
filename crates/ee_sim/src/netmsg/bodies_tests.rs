@@ -1,5 +1,6 @@
 use super::*;
 use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
+use crate::units::player_stats::Statistic;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum UnitField {
     HitPoints,
@@ -189,8 +190,8 @@ impl Simulation for Script {
     fn sends_chat(&mut self, _handle: Option<PlayerHandle>, _index: usize) -> bool {
         self.answer(Question::Player(PlayerField::SendsChat)) != 0
     }
-    fn player_id(&mut self, _handle: Option<PlayerHandle>) -> u32 {
-        self.answer(Question::Player(PlayerField::Id)) as u32
+    fn player_id(&mut self, _handle: Option<PlayerHandle>) -> PlayerId {
+        PlayerId::from_index(self.answer(Question::Player(PlayerField::Id)) as usize).expect("a player number")
     }
 }
 impl MsgHost for Script {
@@ -940,7 +941,7 @@ fn the_whole_map_is_shown_only_with_cheats() {
     let mut world = crate::World::new();
     let mut header = FakeWorld::default();
     let mut player = Box::new(Player::new());
-    (player.rts.player_id, player.rts.slot, player.rts.sees_all) = (1, 3, false);
+    (player.rts.player_id, player.rts.slot, player.rts.sees_all) = (PlayerId::new(1).unwrap(), 3, false);
     header.rts.players[1] = Some(world.name_player(&mut player));
     let player = world.register_unplaced_player(player);
     header.rts.num_players = 2;
@@ -1203,7 +1204,7 @@ fn civilization_expiry_observes_admission_and_the_post_notice_roster() {
     let mut header = FakeWorld::default();
     let players = [0, 1, 2, 3].map(|slot| {
         let mut p = Box::new(Player::new());
-        p.rts.player_id = slot;
+        p.rts.player_id = crate::ids::PlayerId::from_index(slot as usize).unwrap();
         header.rts.players[slot as usize] = Some(world.name_player(&mut p));
         world.register_unplaced_player(p)
     });
@@ -1253,7 +1254,7 @@ fn queued_player_changes_resolve_the_slot_at_execution_and_ignore_missing_seats(
     assert!(!first.fields.shift_mode && !first.rts.sees_all);
     let moved = world.player(b).unwrap();
     assert!(moved.fields.shift_mode && moved.rts.sees_all);
-    assert_eq!((moved.stats_store.last(0x14), moved.stats_store.last(0x15)), (9, 8));
+    assert_eq!((moved.stats_store.last(Statistic::HotKeys), moved.stats_store.last(Statistic::MouseClicks)), (9, 8));
     decode(1, Kind::ExitShiftMode).apply_in(&mut world);
     assert!(!world.player(b).unwrap().fields.shift_mode);
 }
@@ -1307,7 +1308,10 @@ fn player_edits_commit_before_feedback_and_jit_visits_units_first() {
         assert!(!player.fields.shift_mode);
         assert_eq!(player.saved.chat_type, 4);
         assert!(player.saved.send_chat_message[2]);
-        assert_eq!((player.stats_store.last(0x14), player.stats_store.last(0x15)), (5, 6));
+        assert_eq!(
+            (player.stats_store.last(Statistic::HotKeys), player.stats_store.last(Statistic::MouseClicks)),
+            (5, 6)
+        );
     });
     assert_eq!(
         h.player_commands,
@@ -1442,7 +1446,10 @@ fn pack_uses_the_senders_player_id_and_unpack_checks_room() {
         h.commands,
         [(
             Some(UnitHandle::fixture(0x11)),
-            UnitCommand::Pack { class: Some(UnitClassHandle::fixture(0x33)), player_id: 7 }
+            UnitCommand::Pack {
+                class: Some(UnitClassHandle::fixture(0x33)),
+                player_id: RecordedPlayer::from(PlayerId::new(7).unwrap())
+            }
         )]
     );
     let mut h = h.on(Question::CanPlace, 1);
@@ -1453,7 +1460,7 @@ fn pack_uses_the_senders_player_id_and_unpack_checks_room() {
             Some(UnitHandle::fixture(0x11)),
             UnitCommand::Unpack {
                 class: Some(UnitClassHandle::fixture(0x33)),
-                player_id: 7,
+                player_id: RecordedPlayer::from(PlayerId::new(7).unwrap()),
                 owner: Some(PlayerHandle::fixture(0x50))
             }
         )
@@ -1799,4 +1806,22 @@ fn the_server_starts_when_every_slot_answered() {
     assert!(started(&h));
     assert_eq!(h.replies.main_count, 0);
     assert_eq!(replacement.replies.main_count, 1);
+}
+
+#[test]
+fn only_complete_voice_lengths_from_the_host_take_effect() {
+    use crate::ids::NetSlot;
+    let host = NetSlot::Host.raw();
+    let mut buffer = [0; EE_NETMSG_RECORD_BYTES];
+    let record = Record::new(Kind::VoiceLengths, &mut buffer);
+    let accept = |slot, bytes: &[u8]| accepted_edit(slot, &record, bytes, || panic!("no selection"));
+    let voices = [Voice { effect: 0x12345678, ms: 456 }];
+    let bytes = Voice::write_all(&voices);
+    assert_eq!(bytes, [0x78, 0x56, 0x34, 0x12, 0xc8, 1, 0, 0]);
+    assert!(matches!(accept(host, &bytes), Some(AcceptedEdit::Voices(v)) if v == voices));
+    assert!(accept(NetSlot::Client(0).raw(), &bytes).is_none());
+    assert!(accept(u8::MAX, &bytes).is_none());
+    assert!(accept(host, &[]).is_none());
+    assert!(accept(host, &bytes[..7]).is_none());
+    assert!(accept(host, &bytes.repeat(Voice::PER_ORDER + 1)).is_none());
 }

@@ -58,6 +58,7 @@ pub use crate::units::player_stats::{EeUnitsPlayerStatistics, EeUnitsPlayerStats
 pub use crate::units::waypoints::{EeUnitsWaypoint, EeUnitsWaypoints};
 
 // The world, session and weather records retain offset checks here and in ee_game.
+use crate::save_versions::SaveVersion;
 use ee_base::math::types as m;
 
 /// `RTSWorld`'s plain members, their C++ names and types (ee/EEWorld.h; was +0x74..+0xd8 of the original).
@@ -170,8 +171,9 @@ pub struct EeGameStateFields {
     pub game_speed: f32,
     pub local_player: i32,
     pub random_seed: i32,
-    pub major_version: i32,
-    pub minor_version: u32,
+    // The original layout stores only the first word as signed.
+    major_version: i32,
+    minor_version: u32,
     /// `Init`: 3; `Create`: 0
     pub num_players_made: i32,
     pub town_id_counter: i32,
@@ -274,6 +276,17 @@ pub struct EeEnvironmentFields {
     pub environment: std::sync::Arc<crate::world::environment::Environment>,
 }
 
+impl EeGameStateFields {
+    pub fn save_version(&self) -> SaveVersion {
+        SaveVersion::new(self.major_version as u32, self.minor_version)
+    }
+
+    pub fn set_save_version(&mut self, version: SaveVersion) {
+        self.major_version = version.major as i32;
+        self.minor_version = version.minor;
+    }
+}
+
 impl Default for EeGameStateFields {
     /// All zero (no objects made).
     fn default() -> Self {
@@ -374,6 +387,18 @@ impl Default for EeWorldFields {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn staged_version_keeps_both_header_words() {
+        let mut fields = EeGameStateFields::default();
+        assert_eq!(fields.save_version(), SaveVersion::default());
+        for version in [SaveVersion::CURRENT, SaveVersion::new(0x8000_0000, u32::MAX), SaveVersion::new(u32::MAX, 0)] {
+            fields.set_save_version(version);
+            assert_eq!(fields.save_version(), version);
+        }
+        assert_eq!(fields.major_version, -1);
+        assert_eq!(fields.minor_version, 0);
+    }
 
     #[test]
     fn the_records_are_plain_c_layouts() {

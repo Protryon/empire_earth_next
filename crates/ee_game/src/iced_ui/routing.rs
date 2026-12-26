@@ -57,10 +57,28 @@ pub(super) fn key_route(screen_up: bool, text_focused: bool, owns_keys: bool, ev
     }
 }
 
+/// An OK notice can cover a cinematic and suspend the HUD's keyboard update.
+/// Only offer its two skip keys to the host. Prompts keep their keys.
+pub(super) fn skip_in_notice(
+    stack: &[ScreenId],
+    mode: Option<modal_dialog::DialogMode>,
+    focused: bool,
+    event: &Event,
+) -> bool {
+    use iced_core::keyboard::{key::Named, Event as Key, Key as K};
+    !focused
+        && stack.ends_with(&[ScreenId::Hud, ScreenId::ModalDialog])
+        && mode == Some(modal_dialog::DialogMode::Message { show_ok: true })
+        && matches!(
+            event,
+            Event::Keyboard(Key::KeyPressed { key: K::Named(Named::Escape | Named::F1), repeat: false, .. })
+        )
+}
+
 /// The UI thread: a window event for the top screen; true when the screen took it (the game does not see it).
 /// Mouse buttons and the wheel by [`takes_mouse`]; keys, text (and the IME's composition) and the window's focus by
 /// [`key_route`]. The pointer's moves stay the game's (the pointer is the game's).
-pub fn offer(event: &ee_base::plat_ui::event::Event) -> bool {
+pub fn offer(event: &ee_base::plat_ui::event::Event, try_skip_cinematic: impl FnOnce() -> bool) -> bool {
     use ee_base::plat_ui::event::Event as Platform;
     use ee_iced::events;
     // A modifier key alone need not map to an iced key. Also refresh the HUD from each mouse
@@ -82,14 +100,20 @@ pub fn offer(event: &ee_base::plat_ui::event::Event) -> bool {
     if let Event::Mouse(_) = event {
         return offer_mouse(event);
     }
-    let (screen_up, focused, owns_keys) =
-        mailbox(|m| (!m.stack.is_empty(), m.text_focused, m.stack.last().is_some_and(|s| s.is_model_backed())));
+    let (top, focused, skip) = mailbox(|m| {
+        let skip = skip_in_notice(&m.stack, m.nav.modal().map(|d| d.snapshot.mode), m.text_focused, &event);
+        (m.stack.last().copied(), m.text_focused, skip)
+    });
+    if skip && try_skip_cinematic() {
+        return true;
+    }
+    let screen_up = top.is_some();
+    let owns_keys = top.is_some_and(|s| s.is_model_backed());
     let route = key_route(screen_up, focused, owns_keys, &event);
     if !route.deliver {
         return false;
     }
     if owns_keys {
-        let top = mailbox(|m| m.stack.last().copied());
         if let Some(action) = top.and_then(|top| hot_key_action(top, &event, focused)) {
             // a hot key of its form's: its event in the key's slot (press or release), as the toolkit's hot keys
             mailbox(|m| m.outbox.push(action));

@@ -19,8 +19,6 @@ use crate::ui_runtime::ui_objects;
 use crate::ui_runtime::world_form::{self, FormKey};
 use ee_base::fs::spec::TempSpec;
 use ee_base::fs::GameFile;
-use ee_base::input::entity::Entity;
-use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{GeRectangle, GeTransformation};
 use ee_sim::ids::UnitHandle;
@@ -169,11 +167,7 @@ impl EditorFormHost for Host {
         crate::commands::game_actions_ffi::scroll_update(scroll, x, y, sim_world);
     }
     fn key(&mut self, key: EditorKey) -> KeyState {
-        let key = Entity::key(ScanCode(key_code(key))).ok().flatten();
-        KeyState {
-            just_pressed: key.is_some_and(|key| key.test(HotKeyEvent::JustPressed)),
-            held: key.is_some_and(|key| key.value() != 0),
-        }
+        ee_base::input::system::key_state(key_code(key)).unwrap_or_default()
     }
     fn step_grid(&mut self, back: bool) {
         if let Some(owner) = owner_or_ui() {
@@ -190,7 +184,7 @@ impl EditorFormHost for Host {
         let _ = file.0.as_file_mut().create();
         let opened = file.0.as_file_mut().open(ee_base::lle_enums::FileAccess::Write).is_ok();
         if opened {
-            let version = crate::tech_tree::objects::save_version();
+            let version = ee_sim::save_versions::SaveVersion::CURRENT;
             let manager = current_manager(sim_world).expect("live scenario manager");
             ee_sim::scenario::entry::manager_save_for(sim_world, manager, GameFile::of_temp(&mut file), version);
         }
@@ -239,7 +233,7 @@ impl EditorFormHost for Host {
         if !crate::ui_runtime::uit_globals::sh_has_user_interface() {
             return false;
         }
-        crate::ui_host::ui14a_direct::sh_post_select_tab(tab.flag as u8, tab.page.index() as i32);
+        crate::ui_host::hud_controls::sh_post_select_tab(tab.flag as u8, tab.page.index() as i32);
         true
     }
     fn shortcut(
@@ -250,11 +244,10 @@ impl EditorFormHost for Host {
         modifiers: [Option<EditorKey>; 2],
         [pressed, held, released]: [Option<UiEvent>; 3],
     ) {
-        let [first, second] = modifiers.map(|key| key.map_or(ee_base::lle_enums::KeyCode::NoKey as u32, key_code));
+        let chord = crate::input::hud_shortcuts::Chord::new(key_code(key), modifiers.map(|m| m.map(key_code)));
         crate::input::hud_shortcuts::live::Owner::Editor(form).register(
             group,
-            key_code(key),
-            [first, second, ee_base::input::hotkey::KEY_NONE],
+            chord,
             [pressed, held, released, None],
             false,
         );
@@ -264,9 +257,9 @@ impl EditorFormHost for Host {
     }
 }
 
-fn key_code(key: EditorKey) -> u32 {
+fn key_code(key: EditorKey) -> ee_base::lle_enums::KeyCode {
     use ee_base::lle_enums::KeyCode as K;
-    let code = match key {
+    match key {
         EditorKey::Semicolon => K::Semicolon,
         EditorKey::Slash => K::Slash,
         EditorKey::T => K::T,
@@ -290,8 +283,7 @@ fn key_code(key: EditorKey) -> u32 {
         EditorKey::Tab => K::Tab,
         EditorKey::D => K::D,
         EditorKey::Control => K::Control,
-    };
-    code as u32
+    }
 }
 
 /// The game's view as opening and closing the editor change it.
@@ -368,7 +360,7 @@ fn triggers_file() -> TempSpec {
 pub(super) fn load_triggers(sim_world: &mut ee_sim::World) {
     let mut file = triggers_file();
     if file.0.as_file_mut().open(ee_base::lle_enums::FileAccess::Read).is_ok() {
-        let version = crate::tech_tree::objects::save_version();
+        let version = ee_sim::save_versions::SaveVersion::CURRENT;
         let manager = current_manager(sim_world).expect("live scenario manager");
         let source = ee_sim::save_versions::LoadSource::SavedGame;
         let file = GameFile::of_temp(&mut file);

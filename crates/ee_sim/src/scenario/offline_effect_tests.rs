@@ -1,13 +1,14 @@
 use super::*;
 use crate::scenario::lists::ScenarioElementKind::Triggers;
 use crate::units::player_kind::EeUnitsPlayerKindTag;
+use crate::units::player_stats::Statistic;
 use crate::world::{game_hooks::WorldStore, unit_arrays::VecMember, Player};
 
 fn fixture(fields: EeScenarioEffectFields) -> (WorldStore, OfflineVictory, ScenarioElementId) {
     let mut world = crate::World::new();
     for slot in [1, 5] {
         let mut player = Box::new(Player::new());
-        player.rts.player_id = u32::from(slot);
+        player.rts.player_id = crate::ids::PlayerId::new(slot).unwrap();
         player.kind.kind = EeUnitsPlayerKindTag::Human;
         player.saved.resource_caps.fill(0);
         world.set_player(PlayerId::new(slot).unwrap(), player);
@@ -134,7 +135,7 @@ fn random_resource_rebinds_the_player_after_the_rng_observer_returns() {
     owner.update(|world| {
         world.observe_draws(move |_, world| {
             let mut replacement = Box::new(Player::new());
-            replacement.rts.player_id = 1;
+            replacement.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
             replacement.saved.resource_caps.fill(80);
             world.set_player(slot, replacement);
         });
@@ -217,7 +218,7 @@ fn tribute_and_statistics_share_the_session_timeline() {
             let point = p.stats_store.series[series].points.last().unwrap();
             assert_eq!((point.value, point.time), (value, time));
         }
-        assert_eq!(world.player(PlayerId::new(5).unwrap()).unwrap().stats_store.last(17), 0);
+        assert_eq!(world.player(PlayerId::new(5).unwrap()).unwrap().stats_store.last(Statistic::TributeSent), 0);
     });
 }
 

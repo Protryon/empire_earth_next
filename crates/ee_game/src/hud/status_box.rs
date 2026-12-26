@@ -5,11 +5,11 @@
 //! ([`StatusBoxHost`]) keeps the box's fields and controls and reads the shown unit.
 
 use ee_base::string_ids;
-use ee_sim::game_ids::EEImprovementKind;
+use ee_sim::game_ids::{ArmorKind, EEImprovementKind};
 use ee_sim::ids::ClassId;
 use ee_sim::World;
 
-use crate::hud::attributes::{self as hud, ComplexBar, EeScreensHudIcon, EeScreensHudUnit};
+use crate::hud::attributes::{self as hud, AttributeIcon, ComplexBar, EeScreensHudUnit, IconFace};
 use crate::iced_ui::hud::Background;
 
 #[cfg(test)]
@@ -109,7 +109,7 @@ pub trait StatusBoxHost {
     /// The unit's name with the gate's lock state (`refresh`: read again for the same selection).
     fn unit_name(&mut self, refresh: bool, world: &World) -> String;
     fn civilization_name(&mut self, world: &World) -> String;
-    fn armor(&mut self, kind: u32, world: &World) -> ArmorValues;
+    fn armor(&mut self, kind: ArmorKind, world: &World) -> ArmorValues;
     /// The complex unit's type.
     fn unit_type(&mut self, world: &World) -> Option<ClassId>;
     /// How often the unit's player has queued the improvement for units of the type.
@@ -139,7 +139,7 @@ pub trait StatusBoxHost {
     /// The text of the control's cost label.
     fn set_cost(&mut self, control: BoxControl, text: BoxText);
     /// The icon's two faces (`cell` normal, `cell + 1` pressed) in the size of the icon `sized_as`.
-    fn set_face(&mut self, icon: u32, sized_as: u32, cell: usize);
+    fn set_face(&mut self, face: IconFace);
     /// The same, setting only a face that changes.
     fn update_face(&mut self, icon: u32, cell: usize);
     fn set_help(&mut self, bar: BoxBar, string: u32);
@@ -217,12 +217,12 @@ fn bar_texts<H: StatusBoxHost + ?Sized>(
 }
 
 /// One attribute icon of a `fill` plan.
-fn show_icon<H: StatusBoxHost + ?Sized>(h: &mut H, plan: &EeScreensHudIcon) {
-    let icon = u32::try_from(plan.icon).ok();
-    h.set_attribute_icon(plan.slot as usize, icon);
-    let Some(icon) = icon else { return };
+fn show_icon<H: StatusBoxHost + ?Sized>(h: &mut H, plan: &AttributeIcon) {
+    h.set_attribute_icon(plan.slot, plan.face.map(|face| face.icon));
+    let Some(face) = plan.face else { return };
+    let icon = face.icon;
     let control = BoxControl::Icon(icon);
-    h.set_face(icon, plan.rect_icon as u32, plan.bitmap as usize);
+    h.set_face(face);
     h.set_improvement(control, plan.improvement);
     h.set_queued(control, 0);
     h.show(control, true);
@@ -234,11 +234,11 @@ pub fn fill_armor_attributes<H: StatusBoxHost + ?Sized>(h: &mut H, world: &World
     let count = h.count(IconCount::All);
     h.set_count(IconCount::Armor, count);
     let view = h.view(false, world);
-    let icons = hud::armor_icons(count as i32, view.upgrades_armor);
+    let icons = hud::armor_icons(count, view.upgrades_armor);
     for icon in &icons.icons {
         show_icon(h, icon);
     }
-    h.set_count(IconCount::Armor, icons.next as u32);
+    h.set_count(IconCount::Armor, icons.next);
     let armor = h.count(IconCount::Armor);
     h.set_count(IconCount::All, armor);
     if armor > ICONS {
@@ -301,13 +301,13 @@ fn fill_unit<H: StatusBoxHost + ?Sized>(h: &mut H, world: &World) {
     for icon in &icons.icons {
         show_icon(h, icon);
     }
-    h.set_count(IconCount::All, icons.next as u32);
+    h.set_count(IconCount::All, icons.next);
     h.set_attribute_icon(11, None);
     fill_armor_attributes(h, world);
     let count = h.count(IconCount::All);
-    let icons = hud::transport_icon(count as i32, &view);
+    let icons = hud::transport_icon(count, &view);
     show_icon(h, &icons.icons[0]);
-    h.set_count(IconCount::All, icons.next as u32);
+    h.set_count(IconCount::All, icons.next);
     h.show(BoxControl::Portrait, true);
     h.show_portrait(world);
     if bars.complex == Some(ComplexBar::FlightTime) {
@@ -400,7 +400,7 @@ pub fn refresh<H: StatusBoxHost + ?Sized>(h: &mut H, world: &World) {
             bar_texts(h, BoxBar::Middle, plan.garrison_text, BoxText::Empty, max, current);
         }
     }
-    if plan.resource {
+    if let Some(resource) = plan.resource {
         // the icon after the attributes'
         let icon = h.count(IconCount::All);
         let control = BoxControl::Icon(icon);
@@ -411,11 +411,13 @@ pub fn refresh<H: StatusBoxHost + ?Sized>(h: &mut H, world: &World) {
             h.show(BoxControl::Label(icon), true);
             h.set_resource_shown(true);
         }
-        if let Ok(cell) = usize::try_from(plan.resource_bitmap) {
+        if let Some(cell) = resource.cell {
             h.update_face(icon, cell);
         }
-        let [amount, capacity] = plan.resource_text;
-        let text = if plan.resource_pair { BoxText::Pair(amount, capacity) } else { BoxText::One(amount) };
+        let text = match resource.capacity {
+            Some(capacity) => BoxText::Pair(resource.amount, capacity),
+            None => BoxText::One(resource.amount),
+        };
         h.set_cost(control, text);
     } else if h.resource_shown() {
         let icon = h.count(IconCount::All);

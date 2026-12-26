@@ -3,7 +3,7 @@
 
 use super::leaves::{sight_in, Sight};
 use super::store::{player_of_in, stats_of_in, unit_of_in};
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::{PlayerHandle, PlayerId, UnitHandle};
 use crate::unit_ids::{EEUnitCategory, EEUnitGoalKind};
 use crate::units::step::FinalRelease;
 use crate::world::UnitView;
@@ -66,7 +66,7 @@ impl Retaliation {
     /// not call allies against nature, and nature never calls for help.
     fn recruit_for(self, world: &World) -> Option<PlayerHandle> {
         let caller = unit_of_in(world, self.unit)?;
-        if player_of_in(world, caller.player)?.id == 0 {
+        if player_of_in(world, caller.player)?.id == PlayerId::GAIA.into() {
             return None;
         }
         if matches!(
@@ -74,7 +74,7 @@ impl Retaliation {
             Some(EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen)
         ) {
             let other = unit_of_in(world, self.target)?;
-            if player_of_in(world, other.player)?.id == 0 {
+            if player_of_in(world, other.player)?.id == PlayerId::GAIA.into() {
                 return None;
             }
         }
@@ -261,7 +261,7 @@ mod tests {
         w.install_data(std::sync::Arc::new(data));
         for slot in [1u8, 2] {
             let mut p = Box::new(Player::new());
-            p.rts.player_id = u32::from(slot);
+            p.rts.player_id = crate::ids::PlayerId::new(slot).unwrap();
             w.set_player(PlayerId::new(slot).unwrap(), p);
         }
         let handles = [1u16, 2, 3].map(|n| {
@@ -348,13 +348,13 @@ mod tests {
         let (mut w, [unit, _, _]) = arena();
         let (response, _) = Retaliation::begin(&w, unit);
         let second = PlayerId::new(2).unwrap();
-        w.player_mut(second).unwrap().rts.player_id = 0;
+        w.player_mut(second).unwrap().rts.player_id = crate::ids::PlayerId::new(0).unwrap();
         assert_eq!(response.recruit_for(&w), w.player_key(PlayerId::new(1).unwrap()));
         w.unit_classes_mut().get_mut(ClassId::new(1)).unwrap().fields.category =
             EEUnitCategory::kUnitCategoryNavalCitizen;
         assert_eq!(response.recruit_for(&w), None);
         w.units_mut().get_by_handle_mut(unit).unwrap().rts.player = Some(second);
-        w.player_mut(second).unwrap().rts.player_id = 2;
+        w.player_mut(second).unwrap().rts.player_id = crate::ids::PlayerId::new(2).unwrap();
         assert_eq!(response.recruit_for(&w), w.player_key(second));
     }
 

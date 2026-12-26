@@ -45,8 +45,12 @@ pub(crate) fn manager<C: Cpp + ?Sized>(c: &mut C, capture: &CivilizationFiles) {
     let mut r = Record(head);
     for civ in &civs {
         let file = ee_sim::tech::civ::c_bytes(&civ.file_name);
-        let (mut name, mut list) = (Vec::new(), Vec::new());
-        r.i32(crate::civilization::civ_load::load_civilization(c, capture, &file, false, &mut name, &mut list) as i64);
+        use super::civ_load::{load_civilization, Directory};
+        use ee_base::fs::ResultCode as _;
+        use ee_sim::tech::civ_file::Civilization;
+        let mut choice = Civilization::default();
+        r.i32(i64::from(load_civilization(c, capture, &file, Directory::Game, &mut choice).code()));
+        let Civilization { mut name, upgrades: mut list } = choice;
         let characters = ee_base::plat_core::utf8::char_len(&name) as u32;
         name.push(0);
         let (m, id) = capture.tables().match_file(&file, &name, characters, &list);

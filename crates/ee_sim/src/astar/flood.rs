@@ -9,6 +9,7 @@ use crate::astar::goals::{self, EeAStarChokeFill, EeAStarContinentFill, EeAStarH
 use crate::astar::graph::{self, GraphHost, GraphKind, GraphList, GraphMachineState, GraphNodeView, GraphStorage, Obj};
 use crate::astar::kinds::ContinentCategory;
 use crate::astar::kinds::MachineType;
+use crate::astar::machine::TileStep;
 use crate::astar::machine::{self, Host, MachineState};
 use crate::astar::path_search::capture_storage;
 use crate::astar::search_note::*;
@@ -69,7 +70,7 @@ impl EeAStarFloodState {
             continent: EeAStarContinentFill::default(),
             hill: EeAStarHillFill::default(),
             choke: EeAStarChokeFill::default(),
-            path_area: EeAStarPathAreaFill { owner_id: -1, next_forest_id: 1, check_corners: -1, ..Default::default() },
+            path_area: EeAStarPathAreaFill { next_forest_id: 1, check_corners: -1, ..Default::default() },
             sector: EeAStarPathSectorFill {
                 path_area_storage: None,
                 classify_tiles: false,
@@ -81,8 +82,7 @@ impl EeAStarFloodState {
                 continent_id: 0,
                 category: None,
                 kind: None,
-                unit_id: -1,
-                player_id: 0,
+                blocker: None,
                 wa0: 0,
                 wa2: 0,
                 check_corners: -1,
@@ -160,21 +160,21 @@ impl FloodHost<'_> {
 }
 
 impl Host for FloodHost<'_> {
-    fn accept_tile(&mut self, x: i32, y: i32, flag: bool) -> bool {
+    fn accept_tile(&mut self, TilePoint { x, y }: TilePoint, flag: bool) -> bool {
         let result = self.accept(x, y);
         self.view.notes.flag(NoteKind::Accept, [x, y, i32::from(flag), 0, 0], result)
     }
-    fn get_cost(&mut self, from_x: i32, from_y: i32, x: i32, y: i32, _parent: Option<(i32, i32)>) -> i32 {
-        self.view.notes.answer(NoteKind::Cost, [from_x, from_y, x, y, 0], 1)
+    fn get_cost(&mut self, step: TileStep) -> i32 {
+        self.view.notes.answer(NoteKind::Cost, [step.from.x, step.from.y, step.to.x, step.to.y, 0], 1)
     }
-    fn estimate(&mut self, from_x: i32, from_y: i32, to_x: i32, to_y: i32) -> i32 {
-        self.view.notes.answer(NoteKind::Estimate, [from_x, from_y, to_x, to_y, 0], 1)
+    fn estimate(&mut self, from: TilePoint, to: TilePoint) -> i32 {
+        self.view.notes.answer(NoteKind::Estimate, [from.x, from.y, to.x, to.y, 0], 1)
     }
-    fn is_goal_node(&mut self, node: Option<(i32, i32)>) -> bool {
-        let (x, y) = node.unwrap_or((0, 0));
+    fn is_goal_node(&mut self, node: Option<TilePoint>) -> bool {
+        let TilePoint { x, y } = node.unwrap_or_default();
         self.view.notes.flag(NoteKind::GoalNode, [i32::from(node.is_some()), x, y, 0, 0], node.is_none())
     }
-    fn search_done(&mut self, _current: Option<(i32, i32)>, _has_open: bool) {
+    fn search_done(&mut self, _current: Option<TilePoint>, _has_open: bool) {
         // the flood goals' SearchDone is the base's empty one; their search never fails, never takes the nearest
         self.view.notes.answer(NoteKind::SearchDone, [0, 0, 0, 0, 0], 0);
     }
@@ -193,11 +193,11 @@ impl Host for FloodHost<'_> {
     fn is_cheaper(&mut self, _cost: u32, _old: u32) -> bool {
         false
     }
-    fn start_tile(&mut self) -> (i32, i32) {
-        self.start
+    fn start_tile(&mut self) -> TilePoint {
+        TilePoint { x: self.start.0, y: self.start.1 }
     }
-    fn goal_tile(&mut self) -> (i32, i32) {
-        self.goal
+    fn goal_tile(&mut self) -> TilePoint {
+        TilePoint { x: self.goal.0, y: self.goal.1 }
     }
     fn state(&mut self) -> MachineState {
         *self.m
@@ -319,8 +319,8 @@ impl EeAStarFlood {
                 cap.i32(host.m.revs);
                 cap.i32(host.m.steps);
                 cap.i32(host.m.num_runs);
-                cap.i32(host.m.tile_x);
-                cap.i32(host.m.tile_y);
+                cap.i32(host.m.tile.x);
+                cap.i32(host.m.tile.y);
                 cap.bool(false);
                 cap.bool(false);
                 cap.i32(start.0);
@@ -345,13 +345,13 @@ impl EeAStarFlood {
         let mut nodes = self.st.list(List::FastClosed);
         nodes.extend(self.st.list(List::FastOpen));
         for node in nodes {
-            let (x, y) = (self.st.node(node).x, self.st.node(node).y);
-            let i = self.index(x, y);
+            let tile = self.st.node(node).tile;
+            let i = self.index(tile.x, tile.y);
             self.ids[i] = id;
             if matches!(self.kind, EeAStarFloodKind::Continent | EeAStarFloodKind::Hill) {
                 self.extra[i] = extra;
             }
-            self.tiles.push(TilePoint { x, y });
+            self.tiles.push(tile);
         }
         self.tiles.len()
     }
@@ -384,7 +384,7 @@ impl EeAStarFlood {
                 let a = &mut s.path_area;
                 a.tile_count = 0;
                 a.continent_kind = None;
-                a.owner_id = -1;
+                a.blocker = None;
                 a.continent_id = 0;
                 a.forest_id = 0;
                 a.kind = None;
@@ -393,13 +393,12 @@ impl EeAStarFlood {
             EeAStarFloodKind::PathSector => {
                 let c = &mut s.sector;
                 c.tile_count = 0;
-                c.unit_id = -1;
+                c.blocker = None;
                 c.continent_id = 0;
                 c.category = None;
                 c.path_area_id = 0;
                 c.path_area_kind = None;
                 c.wa0 = 0;
-                c.player_id = 0;
                 c.kind = None;
             }
         }
@@ -487,7 +486,7 @@ const CHAIN_LAND_CLIFF_SPACE: u32 = 6;
 
 /// The chain goal's members (`EEAIAStarGraphContinentalChainGoal` over its base).
 struct ChainGoal {
-    start_tile: (i32, i32),
+    start_tile: TilePoint,
     start: Obj,
     /// `mKinds`: may the chain cross a continent of the category
     kinds: [bool; 5],
@@ -512,8 +511,8 @@ impl<G: ChainGraph> GraphHost for ChainHost<'_, G> {
     fn goal_id(&mut self) -> i32 {
         0
     }
-    fn estimate(&mut self, from_x: i32, from_y: i32, to_x: i32, to_y: i32) -> i32 {
-        self.notes.answer(NoteKind::GraphEstimate, [from_x, from_y, to_x, to_y, 0], 1)
+    fn estimate(&mut self, from: TilePoint, to: TilePoint) -> i32 {
+        self.notes.answer(NoteKind::GraphEstimate, [from.x, from.y, to.x, to.y, 0], 1)
     }
     fn is_goal_node(&mut self, node: Option<&GraphNodeView>) -> bool {
         self.notes.flag(NoteKind::GraphGoalNode, [node.map_or(-1, |n| n.index), 0, 0, 0, 0], node.is_none())
@@ -527,9 +526,8 @@ impl<G: ChainGraph> GraphHost for ChainHost<'_, G> {
     fn neighbor(&mut self, object: Obj, i: u32) -> Obj {
         self.graph.neighbor(object, i)
     }
-    fn graph_location(&mut self, object: Obj) -> (i32, i32) {
-        let p = self.graph.center(object);
-        (p.x, p.y)
+    fn graph_location(&mut self, object: Obj) -> TilePoint {
+        self.graph.center(object)
     }
     fn can_enter(&mut self, neighbor: Obj, from: Obj) -> bool {
         // AcceptNeighbor: the same continent, or one of an allowed category; each accepted step counted
@@ -560,11 +558,11 @@ impl<G: ChainGraph> GraphHost for ChainHost<'_, G> {
     fn max_revs(&mut self) -> i32 {
         -1
     }
-    fn start_tile(&mut self) -> (i32, i32) {
+    fn start_tile(&mut self) -> TilePoint {
         self.goal.start_tile
     }
-    fn goal_tile(&mut self) -> (i32, i32) {
-        (0, 0)
+    fn goal_tile(&mut self) -> TilePoint {
+        TilePoint::default()
     }
     fn state(&mut self) -> GraphMachineState {
         *self.m
@@ -582,7 +580,7 @@ pub(crate) fn number_chains<G: ChainGraph>(kind: u32, graph: &mut G, notes: &mut
     let mut st = GraphStorage::new(GraphKind::Terrain);
     st.init(node_count);
     let mut m = GraphMachineState::default();
-    let mut goal = ChainGoal { start_tile: (0, 0), start: None, kinds: [false; 5], count: 0 };
+    let mut goal = ChainGoal { start_tile: TilePoint::default(), start: None, kinds: [false; 5], count: 0 };
     if matches!(kind, CHAIN_LAND_CLIFF | CHAIN_LAND_WATER_CLIFF | CHAIN_LAND_CLIFF_SPACE) {
         goal.kinds[3] = true;
     }
@@ -602,8 +600,7 @@ pub(crate) fn number_chains<G: ChainGraph>(kind: u32, graph: &mut G, notes: &mut
             continue;
         }
         let id = graph.id(continent);
-        let center = graph.center(continent);
-        goal.start_tile = (center.x, center.y);
+        goal.start_tile = graph.center(continent);
         goal.start = continent;
         chain_run(&mut st, &mut m, &mut goal, id, node_count, graph, notes);
         // NumberChain
@@ -632,8 +629,8 @@ fn chain_run<G: ChainGraph>(
         cap.i32(MachineType::CHAIN.raw());
         cap.bool(m.found);
         cap.bool(false);
-        cap.i32(goal.start_tile.0);
-        cap.i32(goal.start_tile.1);
+        cap.i32(goal.start_tile.x);
+        cap.i32(goal.start_tile.y);
         cap.i32(0);
         cap.i32(0);
         cap.i32(0);
@@ -661,8 +658,8 @@ fn chain_run<G: ChainGraph>(
         cap.i32(m.revs);
         cap.i32(m.steps);
         cap.i32(m.num_runs);
-        cap.i32(m.tile_x);
-        cap.i32(m.tile_y);
+        cap.i32(m.tile.x);
+        cap.i32(m.tile.y);
         cap.i32(m.sector);
         cap.bool(false);
         cap.bool(false);
@@ -713,9 +710,9 @@ mod tests {
                 let mut tiles = f.tiles.clone();
                 tiles.sort_by_key(|p| (p.x, p.y));
                 // the hull's bounds: the C++ clears the flags of the next fill there, grown by one
-                let mut bounds = AStarRect { bottom: tiles[0].y, left: tiles[0].x, right: tiles[0].x, top: tiles[0].y };
+                let mut bounds = AStarRect::at(tiles[0]);
                 for p in &tiles {
-                    bounds.extend(p.x, p.y);
+                    bounds.extend(*p);
                 }
                 made.push((id, f.state.continent.kind, tiles));
                 f.state.next_id += 1;
@@ -787,12 +784,17 @@ mod tests {
     #[test]
     fn finish_resets_the_fill_for_the_next_area() {
         let mut f = EeAStarFlood::new(EeAStarFloodKind::PathSector, 4);
-        f.state.sector.unit_id = 7;
+        f.state.sector.blocker = Some(crate::astar::area_goals::EeAStarBlocker {
+            unit_id: Some(crate::ids::SavedUnitId::new(7)),
+            player_id: crate::ids::PlayerId::new(2).unwrap(),
+            is_gate: true,
+            is_wall: false,
+        });
         f.state.sector.tile_count = 3;
         f.state.sector.tile_bounds = AStarRect { bottom: 2, left: 1, right: 3, top: 0 };
         f.tiles.push(TilePoint { x: 1, y: 1 });
         f.finish(None);
-        assert_eq!(f.state.sector.unit_id, -1);
+        assert_eq!(f.state.sector.blocker, None);
         assert_eq!(f.state.sector.tile_count, 0);
         assert!(f.tiles.is_empty());
         assert_eq!(f.st.dirty, AStarRect { bottom: 2, left: 1, right: 3, top: 0 });

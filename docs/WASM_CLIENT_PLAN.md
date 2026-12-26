@@ -115,7 +115,7 @@ backend. Putting Lua and the simulation together also keeps all per-unit script 
 | Shared Rust code | Retain the simulation, data compiler, model decoding, game rules, draw passes and protocol. Extract only the types and code needed on both sides. Keep desktop startup and native tools working throughout. |
 
 The page sends sequenced player commands. The worker validates them and passes a batch to
-[`NativeSession::step`](../crates/ee_sim/src/units/native_session.rs) once, then uses `None` to drain
+[`NativeSession::step`](../crates/ee_sim/src/units/saving/world_save/native_session.rs) once, then uses `None` to drain
 remaining ticks. A paused batch can still carry commands. Publish a player-visible view with a tick number.
 The page can replace an obsolete visual update. Preserve every command, dialog receipt, alert and result
 in order. Resolve [outputs that refer to live objects](../crates/ee_sim/src/world/outputs.rs) inside the
@@ -236,14 +236,14 @@ checks stay identical. Keep `python -I tools/rust_build.py sim-deps` passing.
 - Keep `standalone_physics` and the eight fresh-worker restores as a regression suite. They use
   constructed worlds and a small set of scripted inputs. They do not prove arbitrary match parity.
 - The [`native_match`](../crates/ee_sim/examples/native_match.rs) worker now loads EE-SIM saves and
-  EEIT input tapes. Its [save reader](../crates/ee_sim/src/units/native_chunks.rs) checks database
+  EEIT input tapes. Its [save reader](../crates/ee_sim/src/units/saving/world_save/native_chunks.rs) checks database
   row IDs against the installed catalog before binding references. It consumes class replacements
   and restores AI danger grids. Reapplying civilization purchases to the loaded world preserved
   building hit points in Classic. Keep the matching scripts and data with each fixture.
 - The [test worker](../tools/wasm/match-worker.js) loads a whole local pack into memory.
   The short Classic recording used 126,306,264 bytes across 1,928 files, including 1,722 model files.
   Extract the [catalog loader](../crates/ee_sim/examples/support/native_catalog.rs) into a reusable
-  host that accepts bytes. Drive [`NativeSession::replay_batch`](../crates/ee_sim/src/units/native_session.rs)
+  host that accepts bytes. Drive [`NativeSession::replay_batch`](../crates/ee_sim/src/units/saving/world_save/native_session.rs)
   incrementally and include paused batches. Expand coverage to late battles and more seeds.
 - Generate a versioned manifest locally from the staged data. Normalize case and separators, reject
   collisions, sort entries and verify sizes and hashes. Load all simulation inputs before the first tick.
@@ -285,7 +285,7 @@ The simulation trace must stay identical.
   victory. A restored save skips startup work that a new game needs.
 - Adapt [game actions](../crates/ee_game/src/commands/game_actions.rs) into the same ordered game
   messages used by native play. Implement local admission and any host approvals before submitting a
-  [batch](../crates/ee_sim/src/units/offline_server.rs). The [recording](../crates/ee_game/src/sim_driver/input_tape.rs)
+  [batch](../crates/ee_sim/src/units/driver/offline_server.rs). The [recording](../crates/ee_game/src/sim_driver/input_tape.rs)
   starts **after** admission, so replay alone cannot verify click-to-command handling.
 - Port the minimum HUD, pause, speed, result and restart controls. Begin silent. Add sound effects through
   [Web Audio](https://developer.mozilla.org/en-US/docs/Web/API/Web_Audio_API/Best_practices) after a user

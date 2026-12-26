@@ -1,0 +1,52 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -368,6 +368,39 @@
+     end
+ end
+
++-- One surviving miner can make an advance look attainable while its
++-- metal supply has effectively stopped. Under superior pressure, allow
++-- a single start at an idle training building. Count paid orders too.
++local DEFENDER_LIMIT = 16
++local function emergency_start(view, memory, lists, class, cost, reserved, share)
++    if view.era < ERA.bronze or not M.hire_for_jobs(memory) or view.army_count >= DEFENDER_LIMIT
++        or view.threat_strength <= view.army_strength then return false end
++    local slow
++    for _, r in ipairs({"iron", "gold"}) do
++        if #lists[r] == 1 and (reserved[r] or 0) > view.stock[r] + 3 * (view.income[r] or 0) then
++            slow = r
++            break
++        end
++    end
++    if not slow or not draws_on(view.stock, cost, 1, reserved, share) then return false end
++    local c = R.class_of(class)
++    if c.category ~= "soldier" or c.domain ~= "land"
++        or not require("classic_lua.army").favorite_land_ok(class) then return false end
++    for _, building in ipairs(M.producers(view, class, true)) do
++        if building.queue == 0 then
++            if view.army_count + M.military_in_production_now(view) >= DEFENDER_LIMIT then return false end
++            -- Log the first allowance each step. Check next.cmd train for payment.
++            R.memo("metal_guard", function()
++                print(string.format("classic_lua defense.thin metal=%s army=%d class=%s n=1",
++                    slow, view.army_count, class))
++                return true
++            end)
++            return true
++        end
++    end
++    return false
++end
++
+ -- CanAfford(class or tech cost, n): the stock covers it, and the classic's rules hold
+ function M.can_afford(view, memory, cost, n, class, is_epoch)
+     if is_epoch and T.cheat(memory, "epochs") then
+@@ -429,6 +462,9 @@
+     -- economy.claim_needed: an advance that cannot be reached reserves nothing (a resource short with no gatherer)
+     if memory.t.personality.claim_needed then
+         local rm = R.state(memory)
++        if n == 1 and class and not citizen and emergency_start(view, memory, rm.lists, class, cost, reserved, share) then
++            return true
++        end
+         -- If the iron crew leaves while saving for Copper, keep paying
+         -- for immediate defenders and workers. Only use the surplus to
+         -- prepay a line of recruits. Spearmen need both food and iron.

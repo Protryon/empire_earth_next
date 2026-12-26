@@ -179,8 +179,8 @@ pub fn tree_set_epoch_range<H: TechHost + ?Sized>(
     h.capture_epochs(EpochChange::Range { start, end }, sim_world);
     h.update_tree(
         |f| {
-            f.start_epoch = start as i32;
-            f.end_epoch = end as i32;
+            f.start_epoch = start;
+            f.end_epoch = end;
         },
         sim_world,
     );

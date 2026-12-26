@@ -570,11 +570,11 @@ impl HudModel {
         Some((*self.targets.get(&slot)?, self.command_refusals.get(&slot).copied().unwrap_or_default()))
     }
 
-    pub(crate) fn fixture_command_center(&self, button: u32, probes: &[ee_iced::Probed]) -> Option<(f32, f32)> {
+    pub(crate) fn fixture_command_center(&self, command: Command, probes: &[ee_iced::Probed]) -> Option<(f32, f32)> {
         use super::hud::COMMAND_KEYS;
         COMMAND_KEYS.iter().enumerate().find_map(|(index, key)| {
             let slot = Control::Action(index as u32);
-            if self.command_input(slot)?.0 != CommandTarget::Command(Command::from_button(button)) {
+            if self.command_input(slot)?.0 != CommandTarget::Command(command) {
                 return None;
             }
             let point = probes.iter().find(|p| p.key == *key)?.bounds.center();

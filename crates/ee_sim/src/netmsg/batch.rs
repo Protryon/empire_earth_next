@@ -258,7 +258,7 @@ mod tests {
             let mut world = World::new();
             let id = PlayerId::new(2).unwrap();
             let mut player = Box::new(Player::new());
-            player.rts.player_id = 2;
+            player.rts.player_id = crate::ids::PlayerId::new(2).unwrap();
             player.rts.slot = 9;
             player.rts.observer_mode = observer;
             player.rts.sees_all = false;

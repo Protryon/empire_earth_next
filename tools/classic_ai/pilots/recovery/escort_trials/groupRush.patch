@@ -1,0 +1,32 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -648,6 +648,29 @@
+         return a.unit.id < b.unit.id
+     end)
+     local selected = math.min(#available, SIEGE_FORCE)
++    local guard = 0
++    if not ranged and view.era >= ERA.bronze then
++        for _, id in ipairs(visible) do
++            local u = R.unit(id)
++            if u and not u.inside and u.category == "soldier" and not siege_weapon(u)
++                    and near(u, target.x, target.y, 8) and R.class_of(u.type).domain == "land" then
++                guard = guard + 1
++            end
++        end
++    end
++    if guard >= 4 and guard > #troops then
++        -- Attack together from close by. Leave distant defenders on the line.
++        local party, already = {}, 0
++        for _, a in ipairs(available) do
++            local u = a.unit
++            if near(u, target.x, target.y, a.mounted and 10 or 6) then
++                party[#party+1] = a
++                if u.action == "attack" and u.target == target.id then already = already + 1 end
++            end
++        end
++        if #party < 3 and already == 0 then return end
++        available, selected = party, math.min(#party, 6)
++    end
+     local orders, riders = {}, 0
+     for i = 1, selected do
+         local u = available[i].unit

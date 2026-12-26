@@ -327,7 +327,7 @@ impl PathManager {
                     target: GraphTarget { unit, request: None },
                     modifier,
                     tiles: [input.from, to],
-                    player,
+                    player: player.into(),
                     unlimited,
                 };
                 let started =
@@ -345,8 +345,8 @@ impl PathManager {
         };
         let to = request.to;
         let kind = request.kind;
-        if let Some((id, time)) = request.history {
-            self.record.add_history(id as i32, input.raw_to.0, input.raw_to.1, time);
+        if let Some(stamp) = request.history {
+            self.record.add_history(stamp, input.raw_to);
         }
         // Only a dequeue can release the walker and change the route since admission.
         let cancelled = self.cancel_tile(host, unit, request.walker, sim_world);
@@ -434,7 +434,7 @@ impl PathManager {
     pub(super) fn resume_pending(&mut self, host: &mut dyn PathHost, remaining: usize, sim_world: &mut crate::World) {
         for i in (0..remaining).rev() {
             let p = self.pending[i];
-            self.resume_unit_path(host, PathWalker::Saved(p.unit), PathOrigin::Pending { to: (p.x, p.y) }, sim_world);
+            self.resume_unit_path(host, PathWalker::Saved(p.unit), PathOrigin::Pending { to: p.tile }, sim_world);
         }
         self.pending.clear();
     }

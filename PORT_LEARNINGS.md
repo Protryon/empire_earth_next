@@ -49362,6 +49362,136 @@ A single run says little about a race. Thirty rounds of the same few steps in on
 - **Where else:** whoever loads units with the numbers of living ones must first empty every list that knows units by
   number.
 
+## A saved cloak can outlive its unit timer (25 December 2026)
+
+In the calamity game on seed 3, a save at 2401 s diverged twice. First, pointer repair gave a path point (33554712)
+an idle command where the file recorded none. Comparing each unit on the first command tick showed an extra 5000 in
+its checksum. Preserving the empty command exposed the second difference, a change in the random stream on the next
+tick. The point and a citizen had both lost their generated cloak areas.
+
+Restore the areas from the surviving casts in file order, after the units' class effects. Looking at the unit's
+cloak timer misses a cast whose timer an action has cleared. Starting the cast from scratch would repeat its sounds,
+spread and timer changes. Test the first tick after loading as well as the rest of the game. The original 0.303 save
+then matched uninterrupted play for the remaining 342 ticks.
+
+A standalone restore can also supply an area that a normal save omits. Rebuilding every cloak then kept an
+extra reference to the caster after expiration. Count the existing areas for each caster, reserve one per live
+cast and fill only the gaps in the restored records. The test with two simultaneous casts starts with zero,
+one or both areas already present and checks both expirations and the final reference count.
+
+## A cinematic can agree on the wrong duration (25 December 2026)
+
+The old multiplayer trigger asked the local screen whether a line had ended. A host-only line produced different
+checksums at physics tick 244. A queue driven by the scenario clock fixed that, but a spoken line still ended
+early on both machines. The sound query measured a playing instance. During loading there is no such instance.
+
+Use the host's decoded frame count and sample rate. Check both the tick trace and a lower bound on the end
+time with a known recording. The LAN driver builds seven seconds of silence on the host alone and plays the
+last of 130 effects, so the test also catches a lost final packet. See [the dialogue tests](docs/progress/shared-messages.md).
+
+## A save version also applies to each editor chunk (25 December 2026)
+
+The shared dialogue clock needs save version 0.304. Writing that number on every file also changed
+the editor replay, which checks the bytes of individual chunks. Choose the version from the presence
+of the shared manager, once per save. Give every chunk the version written in the header. An idle
+manager can still have the host's timing table for a later line.
+
+The ordinary editor replay then matched all 9,358 lines. The two LAN clients resumed a shared queue
+with a private line playing and a public one waiting. All 2,077 checksums after the load matched.
+
+## The controls exercise clicked a barracks button with the capitol selected (2026-12-25)
+
+The house cost wood and stone as expected. The second lasso then selected the capitol alone, as recorded
+by `boxselect` in `ui-state.txt`. All four citizens had still been selected before that lasso. The test
+now keeps them for both buildings and checks the selection before using either command. The hot key, the
+button, the ground clicks and the proof of each purchase are unchanged.
+
+## Keep the loopback server's port while testing (25 December 2026)
+
+A Windows CI run lost a connection test when another server took the UDP port between a probe and
+the real bind. The network tests now bind the server socket on port zero and read back its assigned
+port for the clients. The socket stays open for the whole test. The offset for port 33333 needs a
+separate spelling because the plug-in reserves -1 to request any port.
+
+The [loopback tests](crates/ee_net/src/net/server_handle.rs) include two simultaneous hosts and a
+busy game port. Four parallel test processes passed all four cases each on Linux. This only changes
+the test setup.
+
+## A lost host can leave the survivors one turn apart (2026-12-25)
+
+Killing the host between broadcasts can give an entirely clean run after the 90 s wait. Stopping it
+partway through a single broadcast exposed the difference. The first bad tick still has the same random
+state and units, with four inputs on one side and none on the other. The host turns the other player
+into an observer and the fixture used to wait for movement for four minutes. The check now compares
+the logs at the loss of the seat. See [the two delivery orders](docs/progress/rust-game1.md#losing-part-of-the-last-turn-25-december-2026).
+
+## Restarting the physics timer concealed a failed load (2026-12-25)
+
+A truncated record read with the timer stopped gave end of file. Reading the same bytes with a running
+timer gave success, because the restart overwrote the first error. Both cases now report the read error.
+A running timer still restarts and its debt is cleared, even after a partial read.
+
+A record can also have a zero millisecond interval. The platform timer uses a minimum of one millisecond,
+but the worker divided elapsed time by the original zero to count missed ticks. The worker now applies the
+same minimum for that division. The value written back to the saved record stays unchanged.
+
+## A Windows log handle belongs to the process only after installation (2026-12-25)
+
+Giving up the file before `SetStdHandle` leaked its handle when installation failed.
+Pass a borrowed handle and transfer ownership only on success. An exclusive test file
+can be reopened after a rejected installation. The per-game redirect in EE-SIM also
+has to reach the C runtime's own standard error descriptor.
+
+## A Lua distance query could run forever (2026-12-25)
+
+With a granary centred at (9, 9), `ai.drop_site(29104, 99462, "food")` reaches a signed
+squared distance of 2,147,483,642 after wrapping. The old loop tried to square 46,341
+in a signed 32-bit word. It panicked with overflow checks and failed to finish when
+optimized. The binding now clamps negative values to zero and uses integer square
+root. It returns the same granary and 46,340 whole tiles. The comparison covered
+185,364 boundaries in both builds.
+
+The storage tests first lived under `next_game`, a module omitted from a test build.
+Running the tests in isolation worked but the workspace gate found that Cargo could
+never run them. Put the roster rules beside the game adapter and run
+`python3 -I tools/port/silent_tests.py` after moving a module with tests.
+
+## A fixture event has to reach the active form (2026-12-25)
+
+The extended world scene sent control 2817 to form 11 to cancel placement. Its
+log showed the right form, yet the next box selection stalled. The fixture thread
+could read the form number in the mailbox. It could not see the thread-local form
+that handles a world action. Clicking the actual Cancel button worked.
+
+Post HUD and editor actions to the UI outbox and check the screen before delivery.
+The original command then released the drag and all five frames matched the click
+run. When a drag stalls, check whether the preceding command changed the form
+before increasing the wait.
+
+## Check the next field when testing an older save (2026-12-25)
+
+The graph search block arrived in 0.278. Active groups sit before it in the
+file but only arrived in 0.279. Using the same check for both records shifts
+the cursor on a 0.278 save, even if a current game still loads. Put a known
+word after the record under test and read it back at each boundary.
+
+The computer player has two supported layouts separated by a gap. Read the
+older one for 0.229 through 0.250 and the Lua placement record from 0.281.
+Reject the gap before reading any fields. Several earlier fields test only
+the minor word, so keep that rule beside the relevant record.
+
+## Trace who removes temporary sight (2026-12-25)
+
+In a three-computer plains match, the restored session and its source
+agreed on visibility at PT 30,632. At PT 30,690 one of the source players
+lost sight of tile (69, 66). The restored player kept seeing it. The AI
+checksum only exposed the difference much later.
+
+An attack alert grants sight and schedules its removal. Saving just the
+terrain counts loses the removal. Keep the pending alerts and their
+remaining lifetimes. Replaying the notification on load would add sight
+a second time. Check two overlapping alerts that expire on different ticks.
+
 ## The browser replay agreed with desktop even though three object keys were identical (2026-12-25)
 
 - **What the replay missed.** A 4,096-tick constructed match and eight checkpoint restores agreed across Windows

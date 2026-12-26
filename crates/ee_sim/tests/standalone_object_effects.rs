@@ -38,7 +38,7 @@ impl Session {
         let mut world = World::new();
         let slot = PlayerId::new(1).unwrap();
         let mut player = Box::new(Player::new());
-        player.rts.player_id = 1;
+        player.rts.player_id = PlayerId::new(1).unwrap();
         player.kind.kind = EeUnitsPlayerKindTag::Human;
         let saved = SavedUnitId::from_parts(slot, 5).raw();
         let mut unit = Box::new(Unit::new(true));
@@ -1113,7 +1113,7 @@ fn creation_handles_range_plus_nature_and_all_possible_human_owners() {
             } else if owner == 1 {
                 // Seat 1 is ready, but the shuffle could also choose seat 2.
                 let mut other = Box::new(Player::new());
-                other.rts.player_id = 2;
+                other.rts.player_id = PlayerId::new(2).unwrap();
                 other.kind.kind = EeUnitsPlayerKindTag::Human;
                 world.set_player(PlayerId::new(2).unwrap(), other);
             }
@@ -1148,7 +1148,7 @@ fn creation_handles_range_plus_nature_and_all_possible_human_owners() {
                 world.player_mut(PlayerId::new(2).unwrap()).unwrap().kind.kind = EeUnitsPlayerKindTag::Computer;
             } else {
                 let mut nature = Box::new(Player::new());
-                nature.rts.player_id = 0;
+                nature.rts.player_id = PlayerId::new(0).unwrap();
                 nature.rts.next_unique_id = 7;
                 nature.lists = Some(Box::default());
                 let source = world.player(slot).unwrap();
@@ -1209,7 +1209,7 @@ fn nature_creates_simple_blocking_mines_and_food_with_their_resource_amounts() {
             stats.fields.scale = 1.;
             let upgrade = world.register_upgrade(stats);
             let mut nature = Box::new(Player::new());
-            nature.rts.player_id = 0;
+            nature.rts.player_id = PlayerId::new(0).unwrap();
             nature.rts.next_unique_id = 6;
             nature.lists = Some(Box::default());
             nature.objects.upgrades.resize(class_id.index() + 1, None);
@@ -2005,7 +2005,7 @@ fn assert_transfer(id: u16, category: ee_sim::unit_ids::EEUnitCategory, rebuild:
         store.manager_mut(manager).unwrap().lists.list_mut(Objects).push(other);
         store.element_mut(other).unwrap().as_object_mut().unwrap().units.items.push(saved);
         let mut player = Box::new(Player::new());
-        player.rts.player_id = 2;
+        player.rts.player_id = PlayerId::new(2).unwrap();
         player.kind.kind = EeUnitsPlayerKindTag::Human;
         player.lists = Some(Box::default());
         player.rts.next_unique_id = 15;
@@ -2218,7 +2218,7 @@ fn flares_use_the_area_center_or_the_carrier_and_announce_only_to_the_selected_s
         install_task_map(world);
         let mut player = Box::new(Player::new());
         player.kind.kind = EeUnitsPlayerKindTag::Human;
-        player.rts.player_id = 2;
+        player.rts.player_id = PlayerId::new(2).unwrap();
         world.set_player(remote, player);
         let mut carrier = Box::new(Unit::new(true));
         carrier.rts.tile = Some(TilePos::new(3, 5));
@@ -2853,7 +2853,7 @@ fn checkpoint_installs_scenario_aircraft_and_charges_only_their_own_controller_o
 #[test]
 fn town_patrol_retains_the_town_hold_and_checks_its_stable_id_before_install() {
     use ee_sim::{
-        astar::hull::EeHullPoint,
+        astar::continent_grid::TilePoint,
         units::{
             player_kind::refresh_town_groups_in,
             tick_driver::offline::{Roster, Seat, UnitArchive},
@@ -2872,7 +2872,7 @@ fn town_patrol_retains_the_town_hold_and_checks_its_stable_id_before_install() {
         let (_, handle) = world.towns_mut().alloc_town(player);
         let town = world.towns_mut().get_mut(handle).unwrap();
         town.town.town_id = id;
-        town.area.area.set_hull(&[EeHullPoint::new(3, 4), EeHullPoint::new(3, 2), EeHullPoint::new(5, 3)]);
+        town.area.area.set_hull(&[TilePoint::new(3, 4), TilePoint::new(3, 2), TilePoint::new(5, 3)]);
         world.player_mut(slot).unwrap().lists.as_mut().unwrap().towns.extend([None, Some(handle)]);
         (world, handle)
     };
@@ -3172,7 +3172,7 @@ mod graph;
 
 fn install_patrol_graph(w: &mut World, naval: bool) {
     let map = w.map_mut().unwrap();
-    map.configure_dimensions(4, 4, map.rts.u19561c);
+    map.configure_dimensions(ee_sim::world::map::GridHeader { width: 4, height: 4, players: map.rts.u19561c });
     if naval {
         graph::install_surface(w, 8, true);
     } else {

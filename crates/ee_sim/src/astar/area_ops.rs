@@ -6,12 +6,13 @@
 use crate::app::capture::Recording;
 use crate::app::capture_record::{Geometry, Record};
 use crate::astar::area::EeAStarAreaRecord;
-use crate::astar::area_geom::{self, EeHullRect};
+use crate::astar::area_geom;
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::ffi::SparsePoints;
-use crate::astar::hull::{self, EeHullPoint};
+use crate::astar::hull;
 use crate::astar::objects::AreaKey;
 use crate::astar::sparse::{PointList, SparseArray};
+use crate::astar::storage::AStarRect;
 use std::sync::Arc;
 
 /// Continent fallbacks and dry group commands still compute the same geometry,
@@ -28,22 +29,22 @@ impl GeometryCapture {
     }
 }
 
-fn point(record: &mut Record, p: EeHullPoint) {
+fn point(record: &mut Record, p: TilePoint) {
     record.geom_point(p.x, p.y);
 }
 
-pub(super) fn points(record: &mut Record, p: &[EeHullPoint], whole: bool) {
+pub(super) fn points(record: &mut Record, p: &[TilePoint], whole: bool) {
     record.geom_points(p.iter().map(|q| (q.x, q.y)), whole);
 }
 
-fn tile_points(set: &SparseArray, list: PointList) -> Vec<EeHullPoint> {
+fn tile_points(set: &SparseArray, list: PointList) -> Vec<TilePoint> {
     let mut out = Vec::new();
     set.points(list, &mut out);
-    out.iter().map(|p| EeHullPoint::new(p.x, p.y)).collect()
+    out
 }
 
 /// HULL 1: `U2DConvexHull<long>::SetPoints`' record (unsorted input), the input and the whole hull after it.
-fn capture_set_points(mut record: Record, r: &EeAStarAreaRecord, input: &[EeHullPoint]) {
+fn capture_set_points(mut record: Record, r: &EeAStarAreaRecord, input: &[TilePoint]) {
     record.i32(0);
     points(&mut record, input, true);
     points(&mut record, r.hull_points(), true);
@@ -56,14 +57,14 @@ fn capture_set_points(mut record: Record, r: &EeAStarAreaRecord, input: &[EeHull
 }
 
 /// `HullContains(point)`: the hull's bounds, then the outline (HULL 6).
-pub fn hull_contains(recording: &Arc<Recording>, r: &EeAStarAreaRecord, p: EeHullPoint) -> bool {
+pub fn hull_contains(recording: &Arc<Recording>, r: &EeAStarAreaRecord, p: TilePoint) -> bool {
     hull_contains_with_capture(recording, r, p, GeometryCapture::TopLevel)
 }
 
 pub(crate) fn hull_contains_with_capture(
     recording: &Arc<Recording>,
     r: &EeAStarAreaRecord,
-    p: EeHullPoint,
+    p: TilePoint,
     capture: GeometryCapture,
 ) -> bool {
     let (inside, record) = hull_test(recording, r, p, capture);
@@ -78,7 +79,7 @@ pub(crate) fn hull_contains_with_capture(
 pub(super) fn hull_test(
     recording: &Arc<Recording>,
     r: &EeAStarAreaRecord,
-    p: EeHullPoint,
+    p: TilePoint,
     capture: GeometryCapture,
 ) -> (bool, Option<Record>) {
     if !r.hull_bounds.contains(p) {
@@ -95,16 +96,16 @@ pub(super) fn hull_test(
 }
 
 /// `GetHullClosestOutlinePoint(point)` (HULL 2).
-pub fn hull_closest_outline_point(recording: &Arc<Recording>, r: &EeAStarAreaRecord, p: EeHullPoint) -> EeHullPoint {
+pub fn hull_closest_outline_point(recording: &Arc<Recording>, r: &EeAStarAreaRecord, p: TilePoint) -> TilePoint {
     hull_closest_outline_point_with_capture(recording, r, p, GeometryCapture::TopLevel)
 }
 
 pub(crate) fn hull_closest_outline_point_with_capture(
     recording: &Arc<Recording>,
     r: &EeAStarAreaRecord,
-    p: EeHullPoint,
+    p: TilePoint,
     capture: GeometryCapture,
-) -> EeHullPoint {
+) -> TilePoint {
     let result = hull::closest_outline_point(r.hull_points(), p);
     if let Some(mut record) = capture.begin(recording, Geometry::ClosestOutline) {
         points(&mut record, r.hull_points(), false);
@@ -115,12 +116,12 @@ pub(crate) fn hull_closest_outline_point_with_capture(
     result
 }
 
-pub(crate) fn hull_contains_in(world: &crate::World, handle: impl AreaKey, p: EeHullPoint) -> bool {
+pub(crate) fn hull_contains_in(world: &crate::World, handle: impl AreaKey, p: TilePoint) -> bool {
     super::objects::area_ref_in(world.areas(), world.towns(), handle)
         .is_some_and(|a| hull_contains(&world.shared.recording, &a.area, p))
 }
 
-pub(crate) fn closest_in(world: &crate::World, handle: impl AreaKey, p: EeHullPoint) -> Option<EeHullPoint> {
+pub(crate) fn closest_in(world: &crate::World, handle: impl AreaKey, p: TilePoint) -> Option<TilePoint> {
     let area = super::objects::area_ref_in(world.areas(), world.towns(), handle)?;
     Some(closest_hull_point(&world.shared.recording, &area.area, p))
 }
@@ -135,8 +136,7 @@ pub(super) fn area_contains_in(
     let Some(area) = super::objects::area_ref_in(world.areas(), world.towns(), handle) else {
         return false;
     };
-    hull_contains_with_capture(&world.shared.recording, &area.area, EeHullPoint::new(p.x, p.y), capture)
-        && area.tiles.set.contains(p)
+    hull_contains_with_capture(&world.shared.recording, &area.area, p, capture) && area.tiles.set.contains(p)
 }
 
 /// The first containing town ends a nearest-town search. For other
@@ -145,11 +145,11 @@ pub(super) fn area_contains_in(
 pub(crate) fn town_outline(
     world: &crate::World,
     town: impl AreaKey,
-    p: EeHullPoint,
+    p: TilePoint,
     capture: GeometryCapture,
-) -> Option<EeHullPoint> {
+) -> Option<TilePoint> {
     let Some(area) = super::objects::area_ref_in(world.areas(), world.towns(), town) else {
-        return Some(EeHullPoint::default());
+        return Some(TilePoint::default());
     };
     let recording = &world.shared.recording;
     (!hull_contains_with_capture(recording, &area.area, p, capture))
@@ -157,7 +157,7 @@ pub(crate) fn town_outline(
 }
 
 /// `SetHullPoints(points)`: `SetPoints(points, false)` (HULL 1).
-pub fn set_hull_points(recording: &Arc<Recording>, r: &mut EeAStarAreaRecord, input: &[EeHullPoint]) {
+pub fn set_hull_points(recording: &Arc<Recording>, r: &mut EeAStarAreaRecord, input: &[TilePoint]) {
     r.set_hull(input);
     if let Some(record) = GeometryCapture::TopLevel.begin(recording, Geometry::SetHullPoints) {
         capture_set_points(record, r, input);
@@ -183,10 +183,10 @@ pub fn remove_tile_captured(
     recording: &Arc<Recording>,
     r: &mut EeAStarAreaRecord,
     tiles: &mut SparsePoints,
-    p: EeHullPoint,
+    p: TilePoint,
 ) -> bool {
     let set = &mut tiles.set;
-    let removed = r.remove_tile(set, TilePoint { x: p.x, y: p.y });
+    let removed = r.remove_tile(set, p);
     if !removed {
         return false;
     }
@@ -217,8 +217,8 @@ pub(super) fn measure_hulls(r: &EeAStarAreaRecord, other: &EeAStarAreaRecord, re
 }
 
 /// `GetClosestHullPoint(point)`: the point inside the hull, else the closest outline point (AREA 3).
-pub fn closest_hull_point(recording: &Arc<Recording>, r: &EeAStarAreaRecord, p: EeHullPoint) -> EeHullPoint {
-    let bounds: EeHullRect = r.hull_bounds;
+pub fn closest_hull_point(recording: &Arc<Recording>, r: &EeAStarAreaRecord, p: TilePoint) -> TilePoint {
+    let bounds: AStarRect = r.hull_bounds;
     let result = area_geom::closest_hull_point(r.hull_points(), &bounds, p);
     if let Some(mut record) = GeometryCapture::TopLevel.begin(recording, Geometry::ClosestHullPoint) {
         points(&mut record, r.hull_points(), false);
@@ -236,13 +236,13 @@ pub(super) fn closest_points(
     tiles: &SparsePoints,
     other: &EeAStarAreaRecord,
     other_tiles: &SparsePoints,
-    out_this: &mut EeHullPoint,
-    out_other: &mut EeHullPoint,
+    out_this: &mut TilePoint,
+    out_other: &mut TilePoint,
 ) -> bool {
     let (set, other_set) = (&tiles.set, &other_tiles.set);
     let result = set.size() != 0 && other_set.size() != 0;
-    let mut this_point = EeHullPoint::default();
-    let mut other_point = EeHullPoint::default();
+    let mut this_point = TilePoint::default();
+    let mut other_point = TilePoint::default();
     let mut list = Vec::new();
     if result {
         list = tile_points(set, PointList::All(1));
@@ -265,7 +265,7 @@ pub(super) fn closest_points(
 }
 
 /// `GetTiles(outTiles)`: returns every tile of the hull's scan lines (AREA 5: the tiles appended).
-pub fn area_get_tiles(recording: &Arc<Recording>, r: &EeAStarAreaRecord, first: usize) -> Vec<EeHullPoint> {
+pub fn area_get_tiles(recording: &Arc<Recording>, r: &EeAStarAreaRecord, first: usize) -> Vec<TilePoint> {
     let mut tiles = Vec::new();
     area_geom::tiles(r.hull_points(), &mut tiles);
     if let Some(mut record) = GeometryCapture::TopLevel.begin(recording, Geometry::Tiles) {
@@ -287,10 +287,10 @@ mod tests {
             let tiles = set_of(&[(0, 0), (4, 0), (4, 4), (0, 4)]);
             let mut area = EeAStarAreaRecord::default();
             area.update_hull(&tiles.set, 1);
-            let p = EeHullPoint::new(2, 2);
+            let p = TilePoint::new(2, 2);
             assert!(hull_contains(recording, &area, p));
             assert!(hull_contains_with_capture(recording, &area, p, GeometryCapture::Suppressed));
-            assert!(!hull_contains(recording, &area, EeHullPoint::new(9, 9)));
+            assert!(!hull_contains(recording, &area, TilePoint::new(9, 9)));
             area.free();
         });
         assert_eq!(&bytes[..4], b"HULL");
@@ -312,7 +312,7 @@ mod tests {
         let mut other = EeAStarAreaRecord::default();
         other.update_hull(&other_tiles.set, 1);
         let query = |capture: GeometryCapture| {
-            let (mut a, mut b) = (EeHullPoint::default(), EeHullPoint::default());
+            let (mut a, mut b) = (TilePoint::default(), TilePoint::default());
             assert!(closest_points(
                 capture.begin(&recording, Geometry::ClosestPoints).as_mut(),
                 &tiles,
@@ -333,8 +333,8 @@ mod tests {
         let tiles = set_of(&[(0, 0), (0, 4), (4, 0), (4, 4), (2, 2)]);
         let mut r = EeAStarAreaRecord::default();
         update_hull_captured(&recording, &mut r, &tiles, 1);
-        let inside = EeHullPoint::new(2, 2);
-        let outside = EeHullPoint::new(9, 9);
+        let inside = TilePoint::new(2, 2);
+        let outside = TilePoint::new(9, 9);
         assert!(hull_contains(&recording, &r, inside));
         assert!(!hull_contains(&recording, &r, outside));
         assert_eq!(closest_hull_point(&recording, &r, inside), inside);
@@ -345,16 +345,16 @@ mod tests {
         assert_eq!(hull_distance_squared(&recording, &r, &r), 0.0);
         let empty = SparsePoints::default();
         let e = EeAStarAreaRecord::default();
-        let (mut a, mut b) = (EeHullPoint::new(7, 7), EeHullPoint::new(7, 7));
+        let (mut a, mut b) = (TilePoint::new(7, 7), TilePoint::new(7, 7));
         assert!(!closest_points(None, &tiles, &e, &empty, &mut a, &mut b));
-        assert_eq!((a, b), (EeHullPoint::default(), EeHullPoint::default()), "no tiles: both (0, 0)");
+        assert_eq!((a, b), (TilePoint::default(), TilePoint::default()), "no tiles: both (0, 0)");
         assert!(closest_points(None, &tiles, &r, &tiles, &mut a, &mut b));
         let out: Vec<(i32, i32)> = area_get_tiles(&recording, &r, 0).into_iter().map(|t| (t.x, t.y)).collect();
         assert!(out.contains(&(2, 2)) && out.contains(&(0, 0)));
         let mut tiles = tiles;
-        assert!(remove_tile_captured(&recording, &mut r, &mut tiles, EeHullPoint::new(4, 4)));
-        assert!(!remove_tile_captured(&recording, &mut r, &mut tiles, EeHullPoint::new(4, 4)));
-        let pts = [EeHullPoint::new(0, 0), EeHullPoint::new(3, 0), EeHullPoint::new(0, 3)];
+        assert!(remove_tile_captured(&recording, &mut r, &mut tiles, TilePoint::new(4, 4)));
+        assert!(!remove_tile_captured(&recording, &mut r, &mut tiles, TilePoint::new(4, 4)));
+        let pts = [TilePoint::new(0, 0), TilePoint::new(3, 0), TilePoint::new(0, 3)];
         set_hull_points(&recording, &mut r, &pts);
         assert_eq!(r.hull_points().len(), 3);
         r.free();
@@ -365,7 +365,7 @@ mod tests {
         use crate::astar::{cm::EeAStarCmTable, objects};
         let mut world = crate::World::new();
         let (_, h) = world.areas_mut().alloc(EeAStarCmTable::RectangleAreas);
-        let p = EeHullPoint::new;
+        let p = TilePoint::new;
         objects::set_hull_in(&mut world, h, &[p(0, 0), p(4, 0), p(4, 4), p(0, 4)]);
         let inside = p(2, 2);
         assert_eq!((hull_contains_in(&world, h, inside), closest_in(&world, h, inside)), (true, Some(inside)));

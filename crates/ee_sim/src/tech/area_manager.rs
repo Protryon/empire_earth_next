@@ -328,7 +328,7 @@ mod tests {
             let (id, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
             world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
             let mut player = Box::new(Player::new());
-            player.rts.player_id = slot as u32;
+            player.rts.player_id = crate::ids::PlayerId::from_index(slot).unwrap();
             player.objects.first_unit = Some(handle);
             // Slot 2 has been installed but is not in the published game yet.
             if slot != 2 {

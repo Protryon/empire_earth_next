@@ -24,7 +24,7 @@ pub fn wall_cancel(wall: &Placement<EeScreensBuildWallFields>, sim_world: &mut e
     if wall.get(|w| w.editor) {
         se_unit_call(wall, |tools| &tools.wall, UnitEvent::CancelWall, sim_world);
     } else {
-        crate::ui_host::ui14a_direct::pl_main_cancel(sim_world);
+        crate::ui_host::hud_controls::pl_main_cancel(sim_world);
     }
 }
 
@@ -37,7 +37,7 @@ pub fn wall_build(
         se_unit_call(wall, |tools| &tools.wall, UnitEvent::PlaceWall, sim_world);
     } else {
         let (start, end) = wall.get(|w| (w.start, w.end));
-        crate::ui_host::ui14a_direct::pl_main_build_wall(owner, start.x, start.y, end.x, end.y, sim_world);
+        crate::ui_host::hud_controls::pl_main_build_wall(owner, start.x, start.y, end.x, end.y, sim_world);
     }
 }
 
@@ -45,7 +45,7 @@ pub fn gate_cancel(gate: &Placement<EeScreensBuildGateFields>, sim_world: &mut e
     if gate.get(|g| g.editor) {
         se_unit_call(gate, |tools| &tools.gate, UnitEvent::CancelGate, sim_world);
     } else {
-        crate::ui_host::ui14a_direct::pl_main_cancel(sim_world);
+        crate::ui_host::hud_controls::pl_main_cancel(sim_world);
     }
 }
 
@@ -60,7 +60,7 @@ pub fn gate_build(
     if gate.get(|g| g.editor) {
         se_unit_call(gate, |tools| &tools.gate, UnitEvent::PlaceGate, sim_world);
     } else {
-        crate::ui_host::ui14a_direct::pl_main_build_gate(owner, x, y, direction, sim_world);
+        crate::ui_host::hud_controls::pl_main_build_gate(owner, x, y, direction, sim_world);
     }
 }
 
@@ -83,7 +83,7 @@ pub fn gate_clear_ghosts(
 ) {
     let (player, wall_type) = gate.get(|g| (g.player, g.wall_type));
     if let Some(wall_type) = wall_type {
-        crate::ui_host::ui14a_direct::pl_gate_unhighlight(owner, player, wall_type, sim_world);
+        crate::ui_host::hud_controls::pl_gate_unhighlight(owner, player, wall_type, sim_world);
     }
     ee_sim::app::ghosts::clear_in(sim_world);
 }
@@ -95,7 +95,7 @@ pub fn gate_initialize(
     sim_world: &mut ee_sim::World,
 ) {
     if let Some(wall_type) = gate.get(|g| g.wall_type) {
-        crate::ui_host::ui14a_direct::pl_gate_highlight(owner, player, wall_type, sim_world);
+        crate::ui_host::hud_controls::pl_gate_highlight(owner, player, wall_type, sim_world);
     }
     gate.set(|g| {
         g.tile_x = -99;
@@ -111,5 +111,5 @@ pub fn gate_terminate(
     sim_world: &mut ee_sim::World,
 ) {
     gate_clear_ghosts(gate, owner, sim_world);
-    crate::ui_host::ui14a_direct::pl_unlock_cursor();
+    crate::ui_host::hud_controls::pl_unlock_cursor();
 }

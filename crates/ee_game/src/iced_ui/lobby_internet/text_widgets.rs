@@ -37,7 +37,6 @@ impl LobbyRootScreen {
 
     /// A wrapping lobby label (`Label` with `Wrap: true`) `width` pixels wide in `font`
     /// (`lobby_screens::fonts::lobby_paragraph`), each line centred when `centred`; or iced's text without the faces.
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn paragraph<'a, R: UiRenderer + 'static>(
         &self,
         content: &str,

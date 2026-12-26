@@ -7,9 +7,6 @@
 //! of a 32- or 64-bit argument is [`long`] (32 bits on Windows), an `unsigned char` [`byte`], a `bool` `!= 0`. The ones
 //! that read an object (the first selected unit, the button's tech, the physics' time) are not here.
 
-// (the casts of `long`s are no-ops on Windows and conversions on LP64)
-#![allow(clippy::unnecessary_cast)]
-
 use crate::commands::game_actions::ActionValue;
 use crate::hud::icon_bar::Order;
 use crate::hud::main_game::MainGameMessage;
@@ -18,7 +15,7 @@ use crate::hud::resource::Resource;
 use crate::hud::status_button::ButtonMessage;
 use crate::input::hot_keys::{GroupAction, Selection};
 use crate::input::mouse_modes::AirportCommand;
-use ee_sim::ids::PlayerId;
+use ee_sim::ids::{PlayerId, SavedUnitId};
 use ee_sim::message_ids::GameMessageKind as Kind;
 
 /// One record message: its kind and its members in wire order.
@@ -183,18 +180,46 @@ pub(crate) fn status_button(message: ButtonMessage) -> Option<Msg> {
     Some(Msg { kind, values })
 }
 
-/// The mouse modes' airport order: the command at the point, its target unit (-1 for none), queued or not.
-pub(crate) fn airport(command: AirportCommand, [x, y]: [f32; 2], target: i32, queued: bool) -> Msg {
-    let values = vec![point(x, y), long(command as i64), long(target.into()), byte(queued.into())];
+/// Airport and rally targets occupy a signed field. Only an absent
+/// target uses the all-ones sentinel. Building IDs stay unsigned.
+fn target_value(target: Option<SavedUnitId>) -> ActionValue {
+    int(SavedUnitId::to_record(target).into())
+}
+
+pub(crate) fn airport(command: AirportCommand, [x, y]: [f32; 2], target: Option<SavedUnitId>, queued: bool) -> Msg {
+    let values = vec![point(x, y), long(command as i64), target_value(target), int(queued.into())];
     Msg { kind: Kind::SetAirportCommand, values }
+}
+
+pub(crate) fn rally(building: SavedUnitId, at: [f32; 2], target: Option<SavedUnitId>, queued: bool) -> Msg {
+    let values = vec![ActionValue::Point(at), target_value(target), int(building.raw().into()), int(queued.into())];
+    Msg { kind: Kind::SetRallyGoal, values }
+}
+
+/// Load uses the picked part directly. Heal and conversion target
+/// the part's parent. These messages use unsigned unit numbers.
+pub(crate) fn load_garrison(picked: SavedUnitId, first: SavedUnitId) -> Msg {
+    Msg { kind: Kind::LoadGarrison, values: vec![int(picked.raw().into()), int(first.raw().into()), int(0)] }
+}
+
+pub(crate) fn unload(first: SavedUnitId, [x, y]: [i32; 2]) -> Msg {
+    Msg { kind: Kind::UnloadTransport, values: vec![int(first.raw().into()), int(x.into()), int(y.into())] }
+}
+
+pub(crate) fn heal(picked: SavedUnitId) -> Msg {
+    Msg { kind: Kind::HealUnit, values: vec![int(picked.raw().into())] }
+}
+
+pub(crate) fn convert(picked: SavedUnitId, queued: bool) -> Msg {
+    Msg { kind: Kind::AttackUnit, values: vec![int(picked.raw().into()), int(queued.into()), int(1)] }
 }
 
 pub(crate) fn attack_ground([x, y]: [f32; 2]) -> Msg {
     Msg { kind: Kind::AttackGround, values: vec![float(x), float(y)] }
 }
 
-pub(crate) fn flare([x, y]: [i64; 2]) -> Msg {
-    Msg { kind: Kind::SendFlare, values: vec![long(x), long(y)] }
+pub(crate) fn flare([x, y]: [i32; 2]) -> Msg {
+    Msg { kind: Kind::SendFlare, values: vec![int(x.into()), int(y.into())] }
 }
 
 /// Sends `m` to the local input (`ProcessLocalUserInput(message)`): the input's result.

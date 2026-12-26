@@ -102,6 +102,7 @@ impl Catalog {
             let extension = text_extension(name.as_bytes())?;
             std::fs::read(db.join(format!("{name}{extension}"))).ok()
         }));
+        let rows = ee_data::saved_rows::Rows::of(&mut content).expect("native catalog row ids");
         let mut compile = |name: &[u8]| content.compile(find_table(name).unwrap()).unwrap();
         let objects = world_save::NativeCatalog::decode(&compile(b"dbobjects")).unwrap();
         let tech = world_save::NativeTechnologies::decode(&compile(b"dbtechtree")).unwrap();
@@ -161,9 +162,9 @@ impl Catalog {
         }
         Catalog {
             ai: native_ai::ScriptsData::read(root, &manifest.entries).unwrap(),
-            rows: ee_data::saved_rows::Rows::of(&mut content).unwrap(),
             objects,
             tech,
+            rows,
             events,
             effects,
             area_effects,

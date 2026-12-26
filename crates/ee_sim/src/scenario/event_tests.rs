@@ -127,7 +127,7 @@ impl EventEffects for Fake {
         request: crate::units::uu_body::Replacement,
         _sim_world: &mut crate::World,
     ) -> Option<UnitHandle> {
-        self.replaced.push((request.unit, request.player as i32, UnitClassHandle::opt_u64(request.class)));
+        self.replaced.push((request.unit, request.player.number() as i32, UnitClassHandle::opt_u64(request.class)));
         UnitHandle::from_u64(self.replacement)
     }
 }
@@ -416,6 +416,19 @@ fn an_attack_effect_changes_the_upgrade_and_records_evat_then_evrn() {
 }
 
 #[test]
+fn a_sequence_of_class_effects_uses_each_armor_and_gather_slot() {
+    let mut world = crate::World::new();
+    let mut h = Fake::new();
+    h.effects = [16, 17, 18, 19, 20, 21, 26, 27, 28, 29, 31, 32, 33]
+        .map(|attribute| EeScenarioEvEffect { value: attribute as f32, ..effect(2, attribute) })
+        .to_vec();
+    h.events = vec![(0..13).collect()];
+    assert_eq!(trigger(&mut h, 0, 4, TechnologyId::new(77), None, None, &mut world), 0);
+    assert_eq!(h.upgrade.armor, [16., 18., 17., 19., 21., 20.]);
+    assert_eq!(h.upgrade.gather_times, [26, 27, 28, 29, 31, 32, 33]);
+}
+
+#[test]
 fn a_missing_upgrade_records_both_empty_blocks_without_mutating_stats() {
     let sim_world = &mut crate::World::new();
     let mut h = Fake::new();
@@ -529,7 +542,7 @@ fn only_a_standalone_tree_linked_in_both_directions_can_supply_an_event_actor_by
     let tree = world.tech_mut().new_tree();
     world.tech_mut().tree_fields_mut(tree).player_index = 1;
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.player_id = 1;
+    player.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
     player.objects.technologies = Some(tree);
     let slot = crate::ids::PlayerId::new(1).unwrap();
     world.set_player(slot, player);
@@ -556,7 +569,7 @@ fn tree_events_resolve_staged_players_and_reject_stale_units() {
     let actor = EventActor::from_tree(&world, tree, None);
     assert_eq!((actor.player_index, actor.player, actor.unit), (5, None, None));
     let mut player = Box::new(crate::world::Player::new());
-    player.rts.player_id = 2;
+    player.rts.player_id = crate::ids::PlayerId::new(2).unwrap();
     let player = world.register_unplaced_player(player);
     world.tech_mut().tree_fields_mut(tree).player = Some(player);
     let (id, handle) = world.units_mut().insert(Box::new(crate::world::unit::Unit::new(false)), false);
@@ -589,7 +602,7 @@ fn standalone_conversion_targets_only_the_attached_seat_and_respects_retained_pu
     let class_handle = world.unit_classes_mut().insert(id, class);
     let upgrade = world.register_upgrade(UnitClassUpgrade::new(Some(id)));
     let mut player = Box::new(Player::new());
-    player.rts.player_id = 1;
+    player.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
     player.objects.technologies = Some(tree);
     player.objects.upgrades = vec![Some(upgrade), Some(upgrade)];
     world.set_player(slot, player);
@@ -902,7 +915,7 @@ fn terrain_changes_the_mask_and_walks_the_set() {
     h.effects = vec![EeScenarioEvEffect { value: 1.0, terrain_type: 3, unit_set: 4, ..effect(2, 42) }];
     h.events = vec![vec![0]];
     trigger(&mut h, 0, 1, TechnologyId::new(0), Some(PLAYER), None, sim_world);
-    assert_eq!(h.upgrade.terrain_mask as u32, effects::terrain_mask(0, TerrainType::new(3), true));
+    assert_eq!(h.upgrade.terrain_mask, effects::terrain_mask(0, TerrainType::new(3), true));
     assert_eq!(h.paths, [4]);
     // Visit every member in order, skipping missing upgrades without stopping.
     h.path_members = [2, 12, 1].map(ClassId::new).to_vec();
@@ -1210,7 +1223,8 @@ fn class_edit_records_both_upgrade_snapshots_from_the_staged_player() {
     let mut record = Record::for_recording(tag(b"EVAT"), Default::default());
     let mut result = 0;
     let values = EeTechEffectValues { value: 0., offset: effect.offset, factor: 0. };
-    let input = ClassTargetInput { class: Some(handle), player, effect: &effect, key: 42 };
+    let input =
+        ClassTargetInput { class: Some(handle), player, effect: &effect, op: ClassAttributeOp::Attack, key: 42 };
     let follow = apply_class(&mut world, input, &values, &mut result, Some(&mut record));
     assert!(follow.is_none());
     let after = &world.upgrade(stats).unwrap().fields;
@@ -1238,7 +1252,13 @@ fn an_effect_may_name_an_area_effect_that_the_data_lacks() {
 
     for (number, radius) in [(1, Some(6.)), (-1, None), (0, None), (2, None), (i32::MAX, None)] {
         let named = EeScenarioEvEffect { area_effect: AreaEffectId::new(number), ..effect(2, 40) };
-        let input = ClassTargetInput { class: Some(class), player, effect: &named, key: 0 };
+        let input = ClassTargetInput {
+            class: Some(class),
+            player,
+            effect: &named,
+            op: ClassAttributeOp::AreaEffectTemplate,
+            key: 0,
+        };
         let values = EeTechEffectValues { value: 0., offset: 0., factor: 0. };
         let work = apply_class(&mut world, input, &values, &mut 0, None);
         assert!(matches!(work, Some((_, _, run::UnitWork::Area))));

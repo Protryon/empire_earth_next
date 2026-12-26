@@ -269,7 +269,7 @@ fn the_building_count() {
     // the tile's middle: the rectangle one larger to the right and the bottom
     let mut h = Host::default().answer(OwnerScale, true, 0, 1.0);
     recount(&mut h, &mut e, &t, Ge2DPoint { x: 20.5, y: 30.5 }, |area| {
-        assert_eq!(area.rect, (17, 27, 23, 33));
+        assert_eq!(area.rect, TileRect::from([17, 27, 23, 33]));
         assert!(area.includes((16, 26), 2));
         assert!(area.includes((23, 33), 1));
         assert!(!area.includes((16, 26), 1));
@@ -287,7 +287,7 @@ fn the_building_count() {
     t.shape = 2;
     let mut h = Host::default().answer(OwnerScale, true, 0, 1.5);
     recount(&mut h, &mut e, &t, Ge2DPoint { x: 20.0, y: 30.9 }, |area| {
-        assert_eq!(area.rect, (16, 26, 23, 33));
+        assert_eq!(area.rect, TileRect::from([16, 26, 23, 33]));
         assert_eq!(area.circle, Some((20, 30, 20.25)));
         assert!(area.includes((16, 28), 1));
         assert!(!area.includes((16, 27), 3));
@@ -311,8 +311,8 @@ fn the_building_count() {
 fn the_checksum_sums_the_bits_as_long() {
     let mut e = effect(1);
     e.player = 2;
-    let x = 1.5f32.to_bits() as i32 as i32;
-    let y = (-2.0f32).to_bits() as i32 as i32;
+    let x = 1.5f32.to_bits() as i32;
+    let y = (-2.0f32).to_bits() as i32;
     assert_eq!(checksum(&e, Ge2DPoint { x: 1.5, y: -2.0 }, 7), x.wrapping_add(y).wrapping_add(9));
     assert_eq!(scale(&mut Host::default()), 1.0);
     assert_eq!(radius(&mut Host::default().answer(EeAreaEffectOp::OwnerScale, true, 0, 2.5), &template(1)), 10.0);

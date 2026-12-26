@@ -1,5 +1,3 @@
-#![allow(clippy::unnecessary_cast)]
-
 use super::*;
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
@@ -240,10 +238,10 @@ impl TileGrid for Fake {
 }
 
 impl GameHost for Fake {
-    fn interior_tile(&mut self, x: i32, y: i32, sim_world: &crate::World) -> Option<EeRmapGameTile> {
+    fn interior_tile(&mut self, [x, y]: Tile, sim_world: &crate::World) -> Option<EeRmapGameTile> {
         self.tile(x as u32, y as u32, sim_world).filter(|_| !self.edges.contains(&(x, y)))
     }
-    fn paint_terrain(&mut self, x: i32, y: i32, texture: i32, _sim_world: &mut crate::World) {
+    fn paint_terrain(&mut self, [x, y]: Tile, texture: i32, _sim_world: &mut crate::World) {
         self.painted.push((x, y, texture));
         if let Some((tx, ty)) = self.flood_after_paint.take() {
             let i = self.at(tx, ty);
@@ -257,7 +255,7 @@ impl GameHost for Fake {
     fn terrain_unit_class(&mut self, _texture: i32, index: u32) -> ClassId {
         ClassId::new(index as u16 + 1)
     }
-    fn next_texture(&mut self, game: &Game, scan: &mut PaintScan, sim_world: &crate::World) -> Option<([u32; 2], i32)> {
+    fn next_texture(&mut self, game: &Game, scan: &mut PaintScan, sim_world: &crate::World) -> Option<(Cell, i32)> {
         scan.next_texture(game, self, |x, y| self.mesh[self.m(x, y)], sim_world)
     }
     fn unit_class(&mut self, class: ClassId) -> Option<EeRmapGameClass> {
@@ -285,8 +283,7 @@ impl GameHost for Fake {
         &mut self,
         owner: PlayerId,
         class: ClassId,
-        x: i32,
-        y: i32,
+        [x, y]: Tile,
         heading: f32,
         _sim_world: &mut crate::World,
     ) {
@@ -337,8 +334,8 @@ fn water_points_are_the_empty_valid_cells_with_a_tile() {
     let mut f = Fixture::new(4);
     let mut h = Fake::new(4);
     h.missing.push((0, 1));
-    f.tiles.set(2, 2, (0x401) as u32);
-    f.tiles.set(3, 3, (0x8000) as u32); // a cliff without land bits: still water
+    f.tiles.set(2, 2, 0x401_u32);
+    f.tiles.set(3, 3, 0x8000_u32); // a cliff without land bits: still water
     f.valid.set(1, 1, 0);
     f.run(&mut h, |g, h| g.water_points(h, sim_world));
     let mut want = Vec::new();
@@ -359,13 +356,13 @@ fn a_space_map_fills_cells_with_five_land_neighbours() {
     let mut h = Fake::new(4);
     f.state.is_space_map = 1;
     for (x, y) in [(0, 0), (0, 1), (0, 2), (1, 0), (2, 0)] {
-        f.tiles.set(x, y, (0x10 + x * 4 + y) as u32);
+        f.tiles.set(x, y, 0x10 + x * 4 + y);
     }
     f.run(&mut h, |g, h| g.water_points(h, sim_world));
     // (1, 1) sees five land cells around it and takes the last one counted, (2, 0)
-    assert_eq!((f.tiles.get(1, 1) as u32), 0x10 + 8);
+    assert_eq!(f.tiles.get(1, 1), 0x10 + 8);
     // (0, 0)'s neighbours are not looked at: the loop from x - 1 wraps and does not run
-    assert_eq!((f.tiles.get(2, 2) as u32), 0);
+    assert_eq!(f.tiles.get(2, 2), 0);
 }
 
 #[test]
@@ -378,11 +375,11 @@ fn an_earth_map_fills_a_disc_around_the_centre() {
     f.state.water_border = 0;
     f.run(&mut h, |g, h| g.water_points(h, sim_world));
     // radius (4 - 0) * 0.75 = 3 around (4, 4)
-    assert_eq!((f.tiles.get(4, 4) as u32), TILE_LAND);
-    assert_eq!((f.tiles.get(4, 1) as u32), TILE_LAND);
-    assert_eq!((f.tiles.get(4, 0) as u32), 0);
-    assert_eq!((f.tiles.get(6, 6) as u32), TILE_LAND); // 2.83
-    assert_eq!((f.tiles.get(7, 7) as u32), 0);
+    assert_eq!(f.tiles.get(4, 4), TILE_LAND);
+    assert_eq!(f.tiles.get(4, 1), TILE_LAND);
+    assert_eq!(f.tiles.get(4, 0), 0);
+    assert_eq!(f.tiles.get(6, 6), TILE_LAND); // 2.83
+    assert_eq!(f.tiles.get(7, 7), 0);
 }
 
 #[test]
@@ -580,7 +577,7 @@ fn features_claim_their_squares_walls_their_lines_and_cliffs_their_tiles() {
     assert_eq!(f.claimed.get(8, 3), 0);
     // the wall from (2.5, 7.5) to (4.5, 7.5)
     for x in 2..=4 {
-        assert_eq!((f.claimed.get(x, 7), (f.tiles.get(x, 7) as u32)), (1, TILE_LAND));
+        assert_eq!((f.claimed.get(x, 7), f.tiles.get(x, 7)), (1, TILE_LAND));
     }
     assert_eq!(f.claimed.get(10, 11), 1);
 }
@@ -848,11 +845,15 @@ fn a_ring_unit_with_no_free_tile_is_dropped() {
 
 #[test]
 fn grid_sizes_are_the_power_of_two_above_twice_the_map() {
-    assert_eq!(grid_size(20, 10, 0), 0x40);
-    assert_eq!(grid_size(32, 31, 0), 0x80);
-    assert_eq!(grid_size(100, 200, 0), 0x200);
-    assert_eq!(grid_size(511, 0, 0), 0x400);
-    assert_eq!(grid_size(512, 0, 77), 77, "past the largest size the C++ assigns nothing");
+    let size = |height, width, current| {
+        let dims = crate::app::map::EeAppMapDims { l195610: height, l195614: width, ..Default::default() };
+        grid_size(&dims, current)
+    };
+    assert_eq!(size(20, 10, 0), 0x40);
+    assert_eq!(size(32, 31, 0), 0x80);
+    assert_eq!(size(100, 200, 0), 0x200);
+    assert_eq!(size(511, 0, 0), 0x400);
+    assert_eq!(size(512, 0, 77), 77, "past the largest size the C++ assigns nothing");
 }
 
 #[test]
@@ -868,4 +869,9 @@ fn rings_scale_with_the_map_past_the_flat_area() {
         r.moon_ring,
         Ring { center: Point::new(50.0, 50.0), min_radius: (50.0 - radius) * 0.5 + radius, max_radius: 50.0 }
     );
+}
+
+#[test]
+fn paint_coordinates_keep_the_signed_tile_words() {
+    assert_eq!(Cell::new(0x8000_0001, u32::MAX).tile(), [i32::MIN + 1, -1]);
 }

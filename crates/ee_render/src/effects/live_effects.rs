@@ -12,6 +12,7 @@ use crate::effects::reads::{EffectScope, EffectUnit, GraphicEffectId};
 use crate::effects::record::{EffectRecord, EffectState};
 use crate::effects::state::{OpResult, SaveVersion, Stop};
 use ee_base::fs::{FileIo, FsWrite, MemoryBuffer, Result};
+use ee_sim::app::map::PaintRect;
 use ee_sim::ids::{PlayerId, UnitHandle};
 use ee_sim::world::graphic_effects::GraphicKind;
 use ee_sim::world::{game_hooks::EffectResources, WorldRead};
@@ -30,9 +31,6 @@ use ee_sim::world::effect_store::{self, EffectEntry, EffectStore};
 pub(crate) const fn tag(t: &[u8; 4]) -> u32 {
     t[0] as u32 | (t[1] as u32) << 8 | (t[2] as u32) << 16 | (t[3] as u32) << 24
 }
-/// The version a game is saved in.
-pub(crate) const SAVED_NOW: SaveVersion =
-    SaveVersion::new(ee_sim::save_versions::CURRENT.0, ee_sim::save_versions::CURRENT.1);
 pub(crate) const EFMU: u32 = tag(b"EFMU");
 pub(crate) const EFST: u32 = tag(b"EFST");
 
@@ -667,21 +665,13 @@ impl EffectManager {
     }
 
     /// `ElevationChanged`: every effect told that the terrain changed in the rectangle (the next one taken first).
-    pub fn elevation_changed(
-        &self,
-        world: &WorldRead,
-        left: i64,
-        top: i64,
-        right: i64,
-        bottom: i64,
-        sim_world: &mut ee_sim::World,
-    ) {
+    pub fn elevation_changed(&self, world: &WorldRead, region: PaintRect, sim_world: &mut ee_sim::World) {
         let session = self.session();
         let token = EffectScope { graphics: &self.graphics, world, session: &session };
         let mut e = self.first();
         while let Some(id) = e {
             e = self.next(id);
-            self.effect(id).elevation_changed(token, left, top, right, bottom, sim_world);
+            self.effect(id).elevation_changed(token, region, sim_world);
         }
     }
 
@@ -718,7 +708,7 @@ impl EffectManager {
             let _ = file.write_bool(local_to.is_some());
             let _ = file.write_bool(saved);
             if saved {
-                let _ = self.effect(e).save(token, &mut file, SAVED_NOW, sim_world);
+                let _ = self.effect(e).save(token, &mut file, SaveVersion::CURRENT, sim_world);
             }
             count += 1;
         }

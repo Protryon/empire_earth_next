@@ -57,17 +57,7 @@ impl GhostHost for Preview<'_> {
     }
     fn can_place(&mut self, p: Placement, at: [f32; 3], x: i32, y: i32, sim_world: &ee_sim::World) -> bool {
         self.read_ghosts(
-            |world| {
-                ee_sim::units::uu_adapt::can_place_at(
-                    world,
-                    p.free_camera,
-                    (p.player, p.class.kind),
-                    at,
-                    [x, y],
-                    false,
-                    0,
-                )
-            },
+            |world| ee_sim::units::uu_ffi::can_place_at(world, p.free_camera, p.player, p.class.kind, at, [x, y]),
             sim_world,
         )
     }

@@ -10,6 +10,7 @@ use crate::ui_runtime::ui_objects::{self, UiSignal};
 use crate::ui_runtime::world_form::FormKey;
 use ee_base::fs::spec::TempSpec;
 use ee_sim::ids::{ClassId, PlayerHandle, PlayerId};
+use ee_sim::scenario::text::TextFormat;
 
 /// The text actions' files and scenario. A click on the Instructions page has no `owner`: only a queued job, which
 /// runs in a world, transfers text.
@@ -23,7 +24,7 @@ impl TextFiles<'_> {
         let owner = self.owner.expect("editor text session");
         let sim_world = &mut *self.world;
         let header = sim_world.published();
-        crate::gamecpp::scenario_text::transfer_text(owner, header, None, &mut file.0, action, sim_world) == 0
+        crate::gamecpp::scenario_text::transfer_text(owner, header, None, &mut file.0, action, sim_world).is_ok()
     }
 
     /// The scenario manager's record.
@@ -69,7 +70,7 @@ impl TextHost for TextFiles<'_> {
     }
 
     fn write_header(&mut self, file: &mut TempSpec) -> bool {
-        let header = format!("{{Version_{EE_SCREENS_SELT_TEXT_VERSION}}}\n\n");
+        let header = format!("{{Version_{}}}\n\n", TextFormat::Tagged.version());
         file.0.write_stream(header.as_bytes()) == header.len()
     }
 
@@ -77,8 +78,8 @@ impl TextHost for TextFiles<'_> {
         self.transfer(file, ee_sim::scenario::text_file::Action::Export)
     }
 
-    fn import_text(&mut self, file: &mut TempSpec, version: u32, validate: bool) -> bool {
-        self.transfer(file, ee_sim::scenario::text_file::Action::Import { kind: version, validate })
+    fn import_text(&mut self, file: &mut TempSpec, format: TextFormat, validate: bool) -> bool {
+        self.transfer(file, ee_sim::scenario::text_file::Action::Import { format, validate })
     }
 
     fn import_errors(&mut self) -> Vec<Vec<u8>> {

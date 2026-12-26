@@ -2,12 +2,11 @@
 //! Absent from a test binary (sm_capture.rs's tests use a table world).
 
 #![cfg(not(test))]
-// c_long is 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
 
 use crate::ids::ClassId;
 use crate::ids::PlayerId;
-use crate::scenario::sm_capture::{self, CaptureWorld, EeScenarioCapObjectBefore, EeScenarioCapVersion};
+use crate::save_versions::SaveVersion;
+use crate::scenario::sm_capture::{self, CaptureWorld, EeScenarioCapObjectBefore};
 
 use super::world_views::ScenarioContext;
 
@@ -29,8 +28,9 @@ impl sm_capture::CaptureFiles for Files {
         world: &mut crate::World,
         target: sm_capture::CaptureSave,
         file: &mut ee_base::fs::spec::MemoryFile,
-        version: EeScenarioCapVersion,
+        version: SaveVersion,
     ) -> i64 {
+        use ee_base::fs::ResultCode as _;
         use sm_capture::CaptureSave;
         let file = ee_base::fs::GameFile::of_memory(file);
         i64::from(match target {
@@ -40,6 +40,7 @@ impl sm_capture::CaptureFiles for Files {
             CaptureSave::Manager(id) => super::stream::manager_save_in(world.scenario_mut(), id, file, version),
             CaptureSave::Groups(player) => world.player_by_handle_mut(player).map_or(0, |pl| {
                 crate::units::player_save_members::statistics_file(&mut pl.statistics, &mut pl.stats_store, file, true)
+                    .code()
             }),
         })
     }
@@ -107,14 +108,10 @@ pub(crate) fn capture_object_end(
 /// SMCP. The caller owns the optional list throughout capture.
 pub(crate) fn capture_players(
     scene: ScenarioContext<'_>,
-    kind: i32,
-    single: bool,
-    result: Option<PlayerId>,
-    players: Option<&[PlayerId]>,
-    seed: u32,
+    record: super::condition::PlayerCapture<'_>,
     sim_world: &crate::World,
 ) {
-    sm_capture::players(&mut Game::new(scene), scene.capture_scope, kind, single, result, players, seed, sim_world);
+    sm_capture::players(&mut Game::new(scene), scene.capture_scope, record, sim_world);
 }
 
 /// SMEX and SMEW record the original scheduled effect after execution.
@@ -123,7 +120,7 @@ pub(crate) fn capture_effect(
     effect: crate::ids::ScenarioElementId,
     cinematic: bool,
     seed: u32,
-    version: EeScenarioCapVersion,
+    version: SaveVersion,
     sim_world: &mut crate::World,
 ) {
     sm_capture::effect(&mut Game::new(scene), effect, cinematic, seed, version, sim_world);
@@ -138,7 +135,7 @@ pub(crate) fn capture_player_attribute(
     mode: i32,
     amount: i32,
     seed: u32,
-    version: EeScenarioCapVersion,
+    version: SaveVersion,
     sim_world: &mut crate::World,
 ) {
     sm_capture::player_attribute(&mut Game::new(scene), player, attribute, mode, amount, seed, version, sim_world);
@@ -176,7 +173,7 @@ pub(crate) fn capture_unit_change(
     target: sm_capture::ChangeTarget<'_>,
     args: &[i32; 7],
     seed: u32,
-    version: EeScenarioCapVersion,
+    version: SaveVersion,
     sim_world: &mut crate::World,
 ) {
     sm_capture::unit_change(&mut Game::new(scene), target, args, seed, version, sim_world);

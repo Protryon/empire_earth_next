@@ -7,22 +7,13 @@
 //! Part of the deterministic game (RUST_PLAN 2.1): the one float operation (`(float)size / sectorSize`) in `f32`
 //! and rounded as `lrintf` does.
 
+use super::{continent_grid::TilePoint, storage::AStarRect};
+
 /// The sector and region sizes of a map (`CreatePathSectors`: `theSectorSize`, `gEEAIRegionSize`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeSectorSizes {
     pub sector_size: i32,
     pub region_size: i32,
-}
-
-/// A sector's tile rectangle and its grid position (`EEAIPathSector::mBounds`, `center`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct EeSectorRect {
-    pub top: i32,
-    pub left: i32,
-    pub bottom: i32,
-    pub right: i32,
-    pub center_x: i32,
-    pub center_y: i32,
 }
 
 /// 0x420b48: the sector and region sizes by the map's size class (`EEMap::mL195610`): the sector size stays 7
@@ -89,7 +80,7 @@ pub fn sectors_per_side(map_size: i32, sector_size: i32) -> i32 {
 /// `(x, y) * sector_size`, to the sector's last tile (`GetSectorEnd`) or the map's, whichever comes first (the
 /// C++'s `bottom <= end.x` compares the map's last row with the sector's last column); the centre is the grid
 /// position.
-pub fn sector_rect(x: i32, y: i32, sector_size: i32, map_size: i32) -> EeSectorRect {
+pub fn sector_rect(TilePoint { x, y }: TilePoint, sector_size: i32, map_size: i32) -> AStarRect {
     let mut top = sector_size * y;
     let mut left = sector_size * x;
     if left < 0 {
@@ -108,7 +99,7 @@ pub fn sector_rect(x: i32, y: i32, sector_size: i32, map_size: i32) -> EeSectorR
     if end_y < bottom {
         bottom = end_y;
     }
-    EeSectorRect { top, left, bottom, right, center_x: x, center_y: y }
+    AStarRect { top, left, bottom, right }
 }
 
 #[cfg(test)]
@@ -148,28 +139,13 @@ mod tests {
 
     #[test]
     fn a_sector_rectangle_is_clipped_to_the_map_the_cpp_way() {
-        assert_eq!(
-            sector_rect(0, 0, 7, 30),
-            EeSectorRect { top: 0, left: 0, bottom: 6, right: 6, center_x: 0, center_y: 0 }
-        );
-        assert_eq!(
-            sector_rect(1, 2, 7, 30),
-            EeSectorRect { top: 14, left: 7, bottom: 20, right: 13, center_x: 1, center_y: 2 }
-        );
+        assert_eq!(sector_rect(TilePoint::new(0, 0), 7, 30), AStarRect { top: 0, left: 0, bottom: 6, right: 6 });
+        assert_eq!(sector_rect(TilePoint::new(1, 2), 7, 30), AStarRect { top: 14, left: 7, bottom: 20, right: 13 });
         // the last sector of a 30-tile map with 7-tile sectors (5 per side): clipped at 29
-        assert_eq!(
-            sector_rect(4, 4, 7, 30),
-            EeSectorRect { top: 28, left: 28, bottom: 29, right: 29, center_x: 4, center_y: 4 }
-        );
+        assert_eq!(sector_rect(TilePoint::new(4, 4), 7, 30), AStarRect { top: 28, left: 28, bottom: 29, right: 29 });
         // the C++'s clip of the right edge compares the map's last row with the sector's last column, so a sector
         // whose last column is the map's last row gets that row as its right edge
-        assert_eq!(
-            sector_rect(4, 0, 7, 34),
-            EeSectorRect { top: 0, left: 28, bottom: 6, right: 33, center_x: 4, center_y: 0 }
-        );
-        assert_eq!(
-            sector_rect(4, 0, 7, 35),
-            EeSectorRect { top: 0, left: 28, bottom: 6, right: 34, center_x: 4, center_y: 0 }
-        );
+        assert_eq!(sector_rect(TilePoint::new(4, 0), 7, 34), AStarRect { top: 0, left: 28, bottom: 6, right: 33 });
+        assert_eq!(sector_rect(TilePoint::new(4, 0), 7, 35), AStarRect { top: 0, left: 28, bottom: 6, right: 34 });
     }
 }

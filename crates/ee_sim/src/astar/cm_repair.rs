@@ -8,14 +8,10 @@
 //! RUST_PLAN 2.1: the C++'s order of every lookup (each `GetAdjacentAreaID` reads the tile and its eight neighbours
 //! again: their `Contains` calls are captured), its loops from the last element down, its `std::sort`/`std::unique`.
 
-// `c_long`/`c_ulong` are 32 bits on Windows, 64 on LP64: their casts are needed on one or the other
-#![allow(clippy::unnecessary_cast)]
-
 use crate::astar::cm::{EeAStarCmFree, EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_query::PathRegion;
 use crate::astar::continent::EeAStarContinentList;
 use crate::astar::continent_grid::TilePoint;
-use crate::astar::hull::EeHullPoint;
 use crate::astar::kinds::TileKind;
 use crate::astar::objects;
 use crate::astar::repair::{self, EeAreaTile, NEIGHBOURS};
@@ -78,8 +74,8 @@ fn area_tile_in(world: &crate::World, r: &EeAStarCmRecord, p: TilePoint) -> (EeA
         t.id = p.id;
         t.continent = p.continent_id;
         t.kind = p.kind;
-        t.unit_id = p.unit_id as i32;
-        t.size = pa.base.tiles.set.size() as i32;
+        t.unit_id = p.unit_id;
+        t.size = pa.base.tiles.set.size();
         t.land_mass = p.land_mass;
         t.water_body = p.water_body;
         t.space_region = p.space_region;
@@ -97,7 +93,7 @@ fn neighbours_in(
     let mut tiles = [EeAreaTile::default(); 8];
     let mut areas = [None; 8];
     for (k, (dx, dy)) in NEIGHBOURS.iter().enumerate() {
-        let (t, a) = area_tile_in(world, r, TilePoint { x: p.x + *dx as i32, y: p.y + *dy as i32 });
+        let (t, a) = area_tile_in(world, r, TilePoint { x: p.x + *dx, y: p.y + *dy });
         tiles[k] = t;
         areas[k] = a;
     }
@@ -301,7 +297,7 @@ pub(super) fn repair_path_area(world: &mut crate::World, r: &mut EeAStarCmRecord
     }
     // the tile leaves its old area; an emptied area goes
     let empty_ids = {
-        crate::astar::cm_host::remove_tile_in(world, area, EeHullPoint::new(x, y));
+        crate::astar::cm_host::remove_tile_in(world, area, TilePoint::new(x, y));
         let empty = objects::area_ref_in(world.areas(), world.towns(), area).map_or(0, |ar| ar.tiles.set.size()) == 0;
         empty.then(|| world.areas().path_area(area).map(|p| p.rec.sector_ids().to_vec()).unwrap_or_default())
     };

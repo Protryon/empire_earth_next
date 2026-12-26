@@ -128,13 +128,13 @@ git grep -hP 'StatsHandle::(from|opt)_u64\(' <commit> -- crates | wc -l
 
     A scenario's areas keep their numbers: their file knows -10000 and -1, and a half set centre. So do headings and camera points, which are floating point, and the remembered tile of a collision, which is only compared with a tile.
 
-    The bytes of a save are the same: `base_unit_and_fraction_record_widths_and_order` and `a_unit_off_the_map_writes_its_old_number_twice` (`units/unit_save_tests.rs`). The list of units off the map that is rebuilt for a save older than that list has the place (-10000, -10000) for each of them, where it took the saved y: every place that takes a unit off the map writes both.
+    The bytes of a save are the same: `base_unit_and_fraction_record_widths_and_order` and `a_unit_off_the_map_writes_its_old_number_twice` (`units/saving/unit_save_tests.rs`). The list of units off the map that is rebuilt for a save older than that list has the place (-10000, -10000) for each of them, where it took the saved y: every place that takes a unit off the map writes both.
 
 32. What a path search or a fill is for is `MachineType`. It takes any number, because saves and captures hold it. A fill has its type from its kind (`EeAStarFloodKind::machine`), so no caller names both.
 
 33. A unit type is `ClassId` in the technology nodes and prices, the classes a random map asks for, the replaced units, the event effects and garrison upgrades, the calamities, the scenario objects' choice of a class, and the computer players' scripts (`units_bind::class_arg`, `TypeFilter`, the views). "None" is an `Option`. `ClassId::from_record` and `ClassId::to_record` read and write the number (-1 for none); a garrison upgrade in a save has its own pair, because its "none" is 0 (`Load::upgrade_number`, `Load::upgrade_from_number`). The same holds for a computer player's favourite units and their history, an enemy that a script remembers, the speaker of a scenario's message, the one class that a scenario object asks for, and the members of a unit set (its families are `FamilyId`). A saved record that always names a unit type is read with `ClassId::from_saved`: a number that no table can have becomes the last one, which has no class either.
 
-    These hold a unit type as a number on purpose: the events of a script (the same field also holds a player or a coordinate), the records that are written as they are (a scenario object, a unit set's row, a ghost, the scripts' save), and the lists of units that share a texture layer. `unit_type` in the files of the random maps is no unit type, but a place in the script's own list of names.
+    These hold a unit type as a number on purpose: the wire format of script events (in memory the [queues](typed-operations.md) distinguish the fields), the records that are written as they are (a scenario object, a unit set's row, a ghost, the scripts' save), and the lists of units that share a texture layer. `unit_type` in the files of the random maps is no unit type, but a place in the script's own list of names.
 
 34. An upgrade of the civilization builder is `CivUpgrade`, a category and a level. It was a `u32` with the category above the low 16 bits, and about 40 places took it apart. `from_record` and `to_record` read and write that number for saves, messages and captures; `from_file` and `to_file` the 6-bit form of the original game's files. Neither the category nor the level need exist. `ee_mods` still reads the 6-bit numbers itself: it looks a category up by its place in the changed tables.
 
@@ -147,3 +147,55 @@ git grep -hP 'StatsHandle::(from|opt)_u64\(' <commit> -- crates | wc -l
 ## Left
 
 Nothing of the handles is left: the lists of the searches, the contacts, the formations, a player's upgrades and the graphic objects have their types since the lanes `rust-handles2`, `rust-players1` and the model lanes. The counts above are from the day this lane's part landed. The unit types that stay numbers are in item 33.
+
+## Tile searches (batch 44)
+
+The search machine passes a candidate step as [`TileStep`](../../crates/ee_sim/src/astar/machine.rs).
+It holds the start, destination and optional preceding tile. Each point is signed because a search
+can probe beyond the map. The storage layer still uses its own missing-node index.
+
+The first step has no parent. The cost modifier still measures the first turn from the off-map
+point (-10000, -10000). The same point appears in the captures. Tests cover the turn charge,
+wrapping offsets and which corner gets checked first when a diagonal is blocked.
+
+## Search history and pending walkers (batches 64 and 65)
+
+A request's history records the original tile, the optional saved unit and the time. It keeps
+the requested tile even when a search adjusts its destination. A unitless entry has all bits
+set in the record. Repeating a citizen request checks the most recent entry for that citizen.
+
+A unit waiting for the map keeps its saved ID and destination together. The loader discards
+every pending request covered by a loaded search. A graph with no unit skips that step. A tile
+search keeps its full unsigned ID. Remaining requests resume last first, resolving the player's
+current bucket each time. A live handle can refer to a different generation with the same number.
+
+The focused runs passed 559 and 592 tests. They cover negative coordinates, IDs with the high
+bit set, duplicate requests, a graph without a unit, and the original bytes of both history
+and pending captures.
+
+## Storing a tile and restoring the goal (batches 74 and 75)
+
+A [node](../../crates/ee_sim/src/astar/storage.rs) holds one signed tile. Both the open and
+closed lists look up the same pair of coordinates. The path iterator returns `None` after the last tile.
+The search [machine](../../crates/ee_sim/src/astar/machine.rs) keeps its current destination
+as a tile too. A search for the nearest reachable tile can change that destination.
+
+The first expansion compares each neighbour against (0, 0) when the start has no parent.
+With corner checks off, the search still asks the goal about that diagonal before passing
+it over. It always asks about all four sides before computing any cost. A regression test
+checked the same order before and after the change.
+
+A separate comparison used all 512 layouts of a three-by-three grid. Each had nine starts,
+nine destinations in both hashed and bounded searches and one flood from each start. Both
+corner settings gave 175,104 searches in total. The call order, accepted and rejected probes,
+cost inputs, destination and storage agreed throughout.
+
+All three storage formats write x then y in the last eight bytes of each node. A test checks
+the exact bytes for (−3, 305419896), where the second word has four different bytes. The
+saved search test checks two different destinations. With three steps available, the machine
+restarts at (3, 3) but the original request is still (7, 5). The test verified that both
+survive a save and reload in batches 74 and 75. Both graph seeds and all three tile seeds
+matched batch 49 in all 1,249 bytes.
+
+The focused runs passed 488 simulation tests and 4 fuzz crate tests for storage, then 490
+simulation tests for the active search.

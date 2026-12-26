@@ -16,7 +16,7 @@ pub(crate) fn new(
         set_priority(ThreadPriority::AboveNormal);
         crate::editor::editor_selt_ffi::run_worker(inbox, owner, &preview);
     };
-    if MessageThread::spawn("editor loader", 0, run).is_err() {
+    if MessageThread::<()>::spawn("editor loader", 0, run).is_err() {
         const SOURCE: &[u8] = br"C:\EEX\Empire Earth\Scenario Editor\EEUIFScenarioEditor.cpp";
         ee_base::error::verify_bytes(SOURCE, 85, b"CreateThread(EESELoadThread::Main) == keseOK");
         return None;

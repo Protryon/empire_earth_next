@@ -71,6 +71,23 @@ pub enum ContinentCategory {
 }
 }
 
+with_from_id! {
+/// The three groups of trees, named for their sounds in dbambientsounds.csv.
+/// The original class table puts cacti in the first group.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ForestKind {
+    NewEngland = 1,
+    Jungle = 2,
+    Desert = 3,
+}
+}
+
+impl ForestKind {
+    pub(super) fn count_mut(self, trees: &mut [i32; 3]) -> &mut i32 {
+        &mut trees[self as usize - 1]
+    }
+}
+
 /// A kind as a save holds it: `Some(None)` for 0, `None` for a number of no kind.
 pub(super) fn stored<T>(number: i32, from_id: impl FnOnce(u32) -> Option<T>) -> Option<Option<T>> {
     match number {
@@ -90,6 +107,7 @@ mod tests {
             let id = n as u32;
             assert_eq!(stored(n, AreaType::from_id), if n == 0 { Some(None) } else { AreaType::from_id(id).map(Some) });
             assert!(AreaType::from_id(id).is_none_or(|kind| kind as i32 == n));
+            assert!(ForestKind::from_id(id).is_none_or(|kind| kind as i32 == n));
             assert!(TileKind::from_id(id).is_none_or(|kind| kind as i32 == n));
             assert!(ContinentCategory::from_id(id).is_none_or(|kind| kind as i32 == n));
         }

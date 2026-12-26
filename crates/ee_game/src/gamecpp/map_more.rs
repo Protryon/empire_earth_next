@@ -7,6 +7,7 @@ use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint};
 use ee_sim::app::map as terrain;
 use ee_sim::game_ids::TerrainType;
 use ee_sim::ids::{HandleKey, MapHandle, TileHandle};
+use ee_sim::save_versions::SaveVersion;
 use ee_sim::terrain::raise::{terrain_location_on_line, terrain_tile_on_line, Terrain};
 use ee_sim::units::map_save::{map_load, map_save, GridHeader, MapChange, MapIo, MapRecords};
 
@@ -52,18 +53,13 @@ fn update_water(owner: &crate::sim_world::WorldCell, map: MapHandle, x: i32, y: 
 }
 
 /// EEMap::CreateMap: a new map of the size on the base terrain.
-fn create_map(
-    owner: &crate::sim_world::WorldCell,
-    map: MapHandle,
-    GridHeader { width, height, players }: GridHeader,
-    sim_world: &mut ee_sim::World,
-) {
+fn create_map(owner: &crate::sim_world::WorldCell, map: MapHandle, grid: GridHeader, sim_world: &mut ee_sim::World) {
     scoped(
         map,
         MapEdit::CreateMap,
-        [width, height, players as i32, 0, 0, 0],
+        [grid.width, grid.height, grid.players as i32, 0, 0, 0],
         [1, 0, 0, 0],
-        |sim_world| map_create_map(owner, map, width, height, players, sim_world),
+        |sim_world| map_create_map(owner, map, grid, sim_world),
         sim_world,
     );
 }
@@ -72,12 +68,13 @@ fn create_map(
 pub fn paint_rect(
     owner: &crate::sim_world::WorldCell,
     map: MapHandle,
-    [left, right, top, bottom]: [i32; 4],
+    area: terrain::PaintRect,
     terrain: i32,
     cliff: i32,
     left_out: &std::collections::BTreeSet<[i32; 2]>,
     sim_world: &mut ee_sim::World,
 ) {
+    let terrain::PaintRect { left, right, top, bottom } = area;
     let a = [left, right, top, bottom, terrain, cliff];
     scoped(
         map,
@@ -85,12 +82,7 @@ pub fn paint_rect(
         a,
         [left, right, bottom, top],
         |sim_world| {
-            edit(
-                owner,
-                map,
-                |h, d| terrain::paint_terrain_rect(h, d, left, right, top, bottom, terrain, cliff, left_out),
-                sim_world,
-            )
+            edit(owner, map, |h, d| terrain::paint_terrain_rect(h, d, area, terrain, cliff, left_out), sim_world)
         },
         sim_world,
     );
@@ -110,7 +102,14 @@ pub fn paint(
         MapEdit::PaintTerrain,
         a,
         [x - 1, x, y - 1, y],
-        |sim_world| edit(owner, map, |h, d| terrain::paint_terrain(h, d, x, y, terrain), sim_world),
+        |sim_world| {
+            edit(
+                owner,
+                map,
+                |h, d| terrain::paint_terrain(h, d, ee_base::sparse::TilePoint { x, y }, terrain),
+                sim_world,
+            )
+        },
         sim_world,
     );
 }
@@ -119,16 +118,17 @@ pub fn paint(
 pub fn update_cliffs(
     owner: &crate::sim_world::WorldCell,
     map: MapHandle,
-    [left, right, bottom, top]: [i32; 4],
+    area: terrain::CliffBounds,
     sim_world: &mut ee_sim::World,
 ) {
+    let terrain::CliffBounds { left, right, bottom, top } = area;
     let a = [left, right, bottom, top, 0, 0];
     scoped(
         map,
         MapEdit::UpdateCliffs,
         a,
         [left - 1, right, bottom - 1, top],
-        |sim_world| edit(owner, map, |h, d| terrain::update_cliffs(h, d, left, right, bottom, top), sim_world),
+        |sim_world| edit(owner, map, |h, d| terrain::update_cliffs(h, d, area), sim_world),
         sim_world,
     );
 }
@@ -137,17 +137,17 @@ pub fn update_cliffs(
 pub fn remove_flat_cliffs(
     owner: &crate::sim_world::WorldCell,
     map: MapHandle,
-    [left, right, bottom, top]: [u32; 4],
+    area: terrain::CliffBounds,
     sim_world: &mut ee_sim::World,
 ) {
-    let (l, r, b, t) = (left as i32, right as i32, bottom as i32, top as i32);
-    let a = [l, r, b, t, 0, 0];
+    let terrain::CliffBounds { left, right, bottom, top } = area;
+    let a = [left, right, bottom, top, 0, 0];
     scoped(
         map,
         MapEdit::RemoveFlatCliffs,
         a,
-        [l - 1, r, b - 1, t],
-        |sim_world| edit(owner, map, |h, d| terrain::remove_flat_cliffs(h, d, left, right, bottom, top), sim_world),
+        [left - 1, right, bottom - 1, top],
+        |sim_world| edit(owner, map, |h, d| terrain::remove_flat_cliffs(h, d, area), sim_world),
         sim_world,
     );
 }
@@ -184,7 +184,7 @@ pub fn set_cliff_texture(
         |sim_world| {
             super::global_objects::edit_map(map, |m| m.fields.u19565c = cliff as u32, sim_world);
             let size = super::map::rts(map, sim_world).size;
-            update_cliffs(owner, map, [0, size, 0, size], sim_world);
+            update_cliffs(owner, map, terrain::CliffBounds::square(size), sim_world);
         },
         sim_world,
     );
@@ -388,20 +388,12 @@ struct MapTransfer<'f> {
     owner: &'static crate::sim_world::WorldCell,
     map: MapHandle,
     file: &'f mut GameFile,
-    major: u32,
-    minor: u32,
     default: Option<super::db_media::TerrainIndex>,
     terrain: Option<super::db_media::TerrainIndex>,
 }
 
-fn context<'f>(
-    owner: &'static crate::sim_world::WorldCell,
-    map: MapHandle,
-    file: &'f mut GameFile,
-    major: u32,
-    minor: u32,
-) -> MapTransfer<'f> {
-    MapTransfer { owner, map, file, major, minor, default: None, terrain: None }
+fn context<'f>(owner: &'static crate::sim_world::WorldCell, map: MapHandle, file: &'f mut GameFile) -> MapTransfer<'f> {
+    MapTransfer { owner, map, file, default: None, terrain: None }
 }
 
 /// EEMap::Load: the map, its base terrain, characteristics and cliff terrain.
@@ -409,12 +401,11 @@ pub fn load(
     owner: &'static crate::sim_world::WorldCell,
     map: MapHandle,
     file: &mut GameFile,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     sim_world: &mut ee_sim::World,
-) -> i32 {
-    let mut c = context(owner, map, file, major, minor);
-    map_load(&mut c, major, minor, sim_world)
+) -> ee_base::fs::Result<()> {
+    let mut c = context(owner, map, file);
+    map_load(&mut c, version, sim_world)
 }
 
 /// EEMap::Save: the map, its base terrain, characteristics and cliff terrain; the first error.
@@ -422,11 +413,9 @@ pub fn save(
     owner: &'static crate::sim_world::WorldCell,
     map: MapHandle,
     file: &mut GameFile,
-    major: u32,
-    minor: u32,
     sim_world: &ee_sim::World,
-) -> i32 {
-    let mut c = context(owner, map, file, major, minor);
+) -> ee_base::fs::Result<()> {
+    let mut c = context(owner, map, file);
     map_save(&mut c, sim_world)
 }
 
@@ -435,7 +424,7 @@ impl ee_sim::units::save_prim::SaveIo for MapTransfer<'_> {
         ee_sim::units::save_prim::SaveIo::remaining_bytes(&*self.file)
     }
 
-    fn transfer(&mut self, field: ee_sim::units::save_prim::Primitive<'_>) -> i32 {
+    fn transfer(&mut self, field: ee_sim::units::save_prim::Primitive<'_>) -> ee_base::fs::Result<()> {
         ee_sim::units::save_prim::SaveIo::transfer(self.file, field)
     }
 }
@@ -454,13 +443,12 @@ impl MapIo for MapTransfer<'_> {
             change.apply(&mut map.rts, &mut map.fields)
         }
     }
-    fn create_map(&mut self, GridHeader { width, height, players }: GridHeader, sim_world: &mut ee_sim::World) {
-        super::map::rts_create(self.owner, self.map, width, height, players, false, sim_world);
+    fn create_map(&mut self, grid: GridHeader, sim_world: &mut ee_sim::World) {
+        super::map::rts_create(self.owner, self.map, grid, false, sim_world);
     }
-    fn load_tile(&mut self, [x, y]: [i32; 2], present: bool, sim_world: &mut ee_sim::World) {
+    fn load_tile(&mut self, [x, y]: [i32; 2], present: bool, version: SaveVersion, sim_world: &mut ee_sim::World) {
         let idx = if present {
-            let tile =
-                super::map::map_load_tile(self.owner, self.map, self.major, self.minor, self.file, x, y, sim_world);
+            let tile = super::map::map_load_tile(self.owner, self.map, version, self.file, [x, y], sim_world);
             super::global_objects::with_map(self.map, |m| m.array_index_of_handle(tile), sim_world)
         } else {
             None
@@ -531,8 +519,8 @@ mod tests {
     fn map_transfers_start_without_a_prior_terrain_selection() {
         let map = MapHandle::from_raw(3).unwrap();
         let mut file = super::super::persistent::MemFile::new(64, 1);
-        let c = context(crate::sim_world::cell(), map, file.file(), 0, 239);
-        assert_eq!((c.map, c.major, c.minor), (map, 0, 239));
+        let c = context(crate::sim_world::cell(), map, file.file());
+        assert_eq!(c.map, map);
         assert!(c.default.is_none() && c.terrain.is_none());
     }
 }

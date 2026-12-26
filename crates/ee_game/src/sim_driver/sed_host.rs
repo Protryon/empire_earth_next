@@ -119,10 +119,10 @@ mod live {
         fwd!(crate::editor::editor_form_ffi::select_tech_filter(super::editor(), filter, sim_world))
     }
     pub(crate) fn copy_first_player_to_all(sim_world: &mut ee_sim::World) {
-        fwd!(crate::ui_host::ui15a_direct::copy_first_player_to_all(sim_world))
+        fwd!(crate::ui_host::screen_actions::copy_first_player_to_all(sim_world))
     }
     pub(crate) fn move_technology(arrow: crate::editor::editor_players::TechArrow, sim_world: &mut ee_sim::World) {
-        fwd!(crate::ui_host::ui15a_direct::move_technology(super::editor(), arrow, sim_world))
+        fwd!(crate::ui_host::screen_actions::move_technology(super::editor(), arrow, sim_world))
     }
     pub(crate) fn pick_civ(row: usize, index: u32) {
         fwd!(crate::editor::editor_form_ffi::update_model(super::editor(), |m| m.player_civs[row].select(index)))
@@ -145,10 +145,10 @@ mod live {
     }
 
     pub(crate) fn choose_player_count(line: usize, sim_world: &mut ee_sim::World) {
-        fwd!(crate::ui_host::ui15a_direct::choose_player_count(line, sim_world))
+        fwd!(crate::ui_host::screen_actions::choose_player_count(line, sim_world))
     }
     pub(crate) fn select_player_page(page: crate::editor::editor_players::PlayerPage, sim_world: &mut ee_sim::World) {
-        fwd!(crate::ui_host::ui15a_direct::select_player_page(page, sim_world))
+        fwd!(crate::ui_host::screen_actions::select_player_page(page, sim_world))
     }
     pub(crate) fn select_unit_filter(filter: crate::editor::editor_unit::UnitFilter, sim_world: &mut ee_sim::World) {
         fwd!(crate::editor::editor_form_ffi::select_unit_filter(super::editor(), filter, sim_world))
@@ -186,7 +186,7 @@ mod live {
     pub fn selected_units(sim_world: &ee_sim::World) -> impl Iterator<Item = Option<ee_sim::ids::UnitHandle>> + '_ {
         #[cfg(not(test))]
         {
-            use crate::ui_host::ui15a_direct::{sh_editor_selected, sh_editor_selected_count};
+            use crate::ui_host::screen_actions::{sh_editor_selected, sh_editor_selected_count};
             (0..sh_editor_selected_count(sim_world)).map(move |i| sh_editor_selected(i, sim_world))
         }
         #[cfg(test)]
@@ -194,7 +194,7 @@ mod live {
     }
 
     pub fn scroll_edges() -> [f32; 4] {
-        fwd!(crate::ui_host::ui15a_direct::editor_scroll_edges())
+        fwd!(crate::ui_host::screen_actions::editor_scroll_edges())
     }
 
     pub fn sync_load_thread() {
@@ -448,11 +448,10 @@ pub(crate) fn post_click(kind: ActionKind, message: NetMessage) {
 }
 
 /// `new EEMRecord(kind, {id})` (or without a value).
-#[allow(clippy::unnecessary_cast)] // (c_ulong is 64-bit on LP64)
 pub fn record(kind: ee_sim::message_ids::GameMessageKind, id: Option<u32>) -> NetMessage {
     use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
     match id {
-        Some(id) => new_record(kind, &[V::integer(id as u32 as i64)]),
+        Some(id) => new_record(kind, &[V::integer(id as i64)]),
         None => new_record(kind, &[]),
     }
 }
@@ -527,6 +526,7 @@ pub fn transfer_text(
     action: ee_sim::scenario::text_file::Action,
     sim_world: &mut ee_sim::World,
 ) -> i64 {
+    // The editor replay records the original transfer status.
     gc::scenario_text::transfer_text(
         owner,
         sim_world.published(),
@@ -534,7 +534,8 @@ pub fn transfer_text(
         file,
         action,
         sim_world,
-    ) as i64
+    )
+    .map_or(9, |()| 0)
 }
 
 #[cfg(test)]

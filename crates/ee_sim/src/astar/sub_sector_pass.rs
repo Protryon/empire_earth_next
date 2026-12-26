@@ -107,11 +107,11 @@ mod tests {
         let mut world = crate::World::new();
         let owner = PlayerId::new(2).unwrap();
         let mut enemy = Box::new(Player::new());
-        enemy.rts.player_id = 2;
+        enemy.rts.player_id = crate::ids::PlayerId::new(2).unwrap();
         enemy.saved.enemies[1] = 1;
         world.set_player(owner, enemy);
         let mut me = Box::new(Player::new());
-        me.rts.player_id = 1;
+        me.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
         world.set_player(PlayerId::new(1).unwrap(), me);
         let class = ClassId::new(1);
         let mut gate_class = UnitClass::new();

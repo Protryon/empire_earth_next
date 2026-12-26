@@ -1,16 +1,30 @@
 //! Unit notifications resolve the unit and its linked records in the same World
 //! as the receiving player's state. Only scalar values survive the read phase.
 use super::next_scan::Roster;
-use super::units_save::UnitEventKind;
+mod report;
+
+#[cfg(test)]
+use super::units_save::{UnitEventKind, UnitsEvent};
+use super::units_state::{Hit, Trade};
 use super::CpHandle;
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::{PlayerHandle, PlayerId, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
+use crate::units::uu_tiles::Tile;
 use crate::world::{ClassView, PlayerView, UnitView};
 use crate::World;
+pub(super) use report::{Happened, Report};
 
 /// `EEUnitClass::IsBuilding`: the class body table's answer for its category.
 pub(super) fn is_building(c: &ClassView<'_>) -> bool {
     crate::units::cls_dispatch::is_building(c.category())
+}
+
+/// The only statuses announced without a second unit.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum UnitStatus {
+    Created,
+    Built,
+    Idle,
 }
 
 pub(super) enum Notice {
@@ -22,7 +36,7 @@ pub(super) enum Notice {
     Dealt(i32),
     Taken,
     /// Created, built or idle.
-    Status(UnitEventKind),
+    Status(UnitStatus),
 }
 
 pub(super) enum Event<'a> {
@@ -75,7 +89,7 @@ impl Notification<'_> {
                         && PlayerView::from_world_handle(world, me.0).is_some_and(|owner| {
                             header
                                 .player(*attacker_player as usize)
-                                .is_some_and(|p| p.key() != owner.key() && owner.enemy(p.id() as usize) != 0)
+                                .is_some_and(|p| p.key() != owner.key() && owner.enemy(p.player_id().index()) != 0)
                         })
                     {
                         *lost = *amount;
@@ -115,7 +129,7 @@ impl Event<'_> {
                         if !new_mine && !mine(old) {
                             return None;
                         }
-                        let ty = new.class_in(world).map_or(0, |c| c.unit_type().raw() as i32);
+                        let ty = new.class_in(world).map(|c| c.unit_type()).unwrap_or_default();
                         Some((old.id() as i32, new.id() as i32, new_mine, ty))
                     })
                     .collect();
@@ -149,7 +163,7 @@ impl AttackOrders {
                 continue;
             }
             let Some(receiver) = world.player_by_handle(cp.0) else { continue };
-            if cp.0 != target.key() && target.enemy(receiver.raw_id() as usize) != 0 {
+            if cp.0 != target.key() && target.enemy(receiver.player_id().index()) != 0 {
                 orders.enemies.push(cp);
             } else {
                 orders.allies.push(cp);
@@ -164,13 +178,13 @@ pub(crate) fn attack_players(world: &mut World, slot: usize, defend: bool) {
     let Some(target) = view.player(slot) else { return };
     let orders = AttackOrders::collect(world, view, target);
     let now = view.time();
-    let player = target.id() as i32;
-    let attacks = orders.enemies.into_iter().rev().map(|cp| (cp, UnitEventKind::AttackPlayer));
-    let defenses = orders.allies.into_iter().rev().filter(|_| defend).map(|cp| (cp, UnitEventKind::DefendPlayer));
-    for (cp, kind) in attacks.chain(defenses) {
+    let player = target.player_id();
+    let attacks = orders.enemies.into_iter().rev().map(|cp| (cp, Happened::AttackPlayer(player)));
+    let defenses = orders.allies.into_iter().rev().filter(|_| defend).map(|cp| (cp, Happened::DefendPlayer(player)));
+    for (cp, what) in attacks.chain(defenses) {
         let Some(key) = cp.units_key(world) else { continue };
         if let Some(state) = world.ai_units_states_mut().get_mut(key) {
-            state.event_add(kind, 0, player, -1, 0, now);
+            state.event_add(0, what, now);
         }
     }
 }
@@ -193,15 +207,18 @@ pub(crate) fn receive_flare(
         return;
     }
     let Some(key) = CpHandle(p.handle()).units_key(world) else { return };
-    let sender = PlayerView::from_world_handle(world, from).map_or(0, |p| p.id() as i32);
+    let player = PlayerView::from_world_handle(world, from).map_or(PlayerId::GAIA, |p| p.player_id());
     let now = roster.map_or(0, Roster::time);
     if let Some(state) = world.ai_units_states_mut().get_mut(key) {
-        state.event_add(UnitEventKind::Flare, 0, sender, x, y, now);
+        state.event_add(0, Happened::Flare { player, x, y }, now);
     }
 }
 
-fn on_map(world: &World, u: &UnitView<'_>) -> bool {
-    u.tile_xy().is_some() && u.tile_in(world).is_some()
+/// Both the coordinates and a live map tile are needed to credit a trade.
+fn mapped_tile(world: &World, u: &UnitView<'_>) -> Option<Tile> {
+    let tile = u.rts_fields().tile_xy?;
+    u.tile_in(world)?;
+    Some(tile)
 }
 
 fn attacker_id(
@@ -210,23 +227,21 @@ fn attacker_id(
     gaia: Option<PlayerHandle>,
     victim: Option<UnitView<'_>>,
     living_only: bool,
-) -> i32 {
-    let Some(a) = victim.and_then(|u| u.last_attacker_id()).and_then(|id| UnitView::from_world_id(world, id)) else {
-        return 0;
-    };
+) -> Option<i32> {
+    let a = UnitView::from_world_id(world, victim?.last_attacker_id()?)?;
     if living_only && a.hit_points() <= 0 {
-        return 0;
+        return None;
     }
     let friendly = a
         .player_in(world)
-        .is_some_and(|p| p.key() == me.key() || (Some(p.key()) != gaia && me.enemy(p.id() as usize) == 0));
+        .is_some_and(|p| p.key() == me.key() || (Some(p.key()) != gaia && me.enemy(p.player_id().index()) == 0));
     if friendly
         || (a.tile_xy().is_some()
-            && a.tile_in(world).is_some_and(|t| t.visibility(me.id() as usize) > 1 || me.sees_all()))
+            && a.tile_in(world).is_some_and(|t| t.visibility(me.player_id().index()) > 1 || me.sees_all()))
     {
-        a.id() as i32
+        (a.id() != 0).then_some(a.id() as i32)
     } else {
-        0
+        None
     }
 }
 
@@ -253,21 +268,19 @@ impl Notice {
                         EEUnitCategory::kUnitCategoryLandCitizen | EEUnitCategory::kUnitCategoryNavalCitizen
                     )
                 });
-                let (x, y) = u.tile_or_far();
-                let mapped = on_map(world, &u);
+                let tile = mapped_tile(world, &u);
                 if let Some(s) = world.ai_units_states_mut().get_mut(key) {
-                    s.on_damage(id, attacker_player, amount, lost, attacker, citizen, mapped, x as i32, y as i32, now);
+                    s.on_damage(Hit { unit: id, attacker_player, amount, lost, attacker, citizen, tile }, now);
                 }
             }
             Self::Dealt(amount) => {
                 let Some(p) = u.player_in(world) else { return };
-                if p.key() == me.key() || Some(p.key()) == gaia || me.enemy(p.id() as usize) == 0 {
+                if p.key() == me.key() || Some(p.key()) == gaia || me.enemy(p.player_id().index()) == 0 {
                     return;
                 }
-                let (x, y) = u.tile_or_far();
-                let mapped = on_map(world, &u);
+                let tile = mapped_tile(world, &u);
                 if let Some(s) = world.ai_units_states_mut().get_mut(key) {
-                    s.trade(mapped, x as i32, y as i32, 0, amount, now);
+                    s.trade(tile, Trade { lost: 0, dealt: amount }, now);
                 }
             }
             Self::Taken => {
@@ -275,29 +288,27 @@ impl Notice {
                 // unit has only converted if its owner has already changed.
                 let killer = attacker_id(world, &me, gaia, u.is_complex().then_some(u), false);
                 let converted = u.hit_points() > 0 && u.player_in(world).is_some_and(|p| p.key() != me.key());
-                let unit_type = u.class_in(world).map_or(-1, |c| c.unit_type().raw() as i32);
+                let unit_type = u.class_in(world).map(|c| c.unit_type());
+                let what = if converted {
+                    Happened::Converted { killer, unit_type }
+                } else {
+                    Happened::Died { killer, unit_type }
+                };
                 if let Some(s) = world.ai_units_states_mut().get_mut(key) {
-                    s.event_add(
-                        if converted { UnitEventKind::Converted } else { UnitEventKind::Died },
-                        id,
-                        killer,
-                        unit_type,
-                        0,
-                        now,
-                    );
+                    s.event_add(id, what, now);
                     s.held.remove(&id);
                 }
             }
             Self::Status(kind) => {
-                let unit_type = match (kind, u.class_in(world)) {
-                    (UnitEventKind::Created, Some(c)) => c.unit_type().raw() as i32,
-                    (UnitEventKind::Built, Some(c)) if is_building(&c) => c.unit_type().raw() as i32,
-                    (UnitEventKind::Idle, class) => class.map_or(0, |c| c.unit_type().raw() as i32),
+                let what = match (kind, u.class_in(world)) {
+                    (UnitStatus::Created, Some(c)) => Happened::Created(c.unit_type()),
+                    (UnitStatus::Built, Some(c)) if is_building(&c) => Happened::Built(c.unit_type()),
+                    (UnitStatus::Idle, class) => Happened::Idle(class.map(|c| c.unit_type()).unwrap_or_default()),
                     _ => return,
                 };
                 if let Some(s) = world.ai_units_states_mut().get_mut(key) {
-                    if kind != UnitEventKind::Idle || s.held.contains(&id) {
-                        s.event_add(kind, id, 0, unit_type, 0, now);
+                    if kind != UnitStatus::Idle || s.held.contains(&id) {
+                        s.event_add(id, what, now);
                     }
                 }
             }
@@ -337,7 +348,7 @@ mod tests {
         let state = cp.units_in(&world).unwrap();
         assert!(state.held.is_empty());
         assert_eq!(
-            state.events.iter().map(|e| (e.unit, e.other, e.time)).collect::<Vec<_>>(),
+            state.events.iter().copied().map(UnitsEvent::from).map(|e| (e.unit, e.other, e.time)).collect::<Vec<_>>(),
             [(41, 42, 2), (42, 43, 2)]
         );
     }
@@ -392,7 +403,7 @@ mod tests {
         world.set_player(PlayerId::new(1).unwrap(), receiver);
         world.set_standalone_rate(1, 1.);
         let mut sender = Box::new(Player::new());
-        sender.rts.player_id = 3;
+        sender.rts.player_id = crate::ids::PlayerId::new(3).unwrap();
         let from = world.name_player(&mut sender);
         world.set_player(PlayerId::new(3).unwrap(), sender);
         receive_flare(&mut world, Some(cp.0), Some(from), (11, 12));
@@ -403,10 +414,7 @@ mod tests {
         receive_flare(&mut world, Some(cp.0), Some(from), (1, 2));
         let events = &cp.units_in(&world).unwrap().events;
         assert_eq!(events.len(), 1);
-        assert_eq!(
-            (events[0].kind, events[0].other, events[0].unit_type, events[0].amount),
-            (UnitEventKind::Flare, 3, 17, 41)
-        );
+        assert_eq!(events[0].what, Happened::Flare { player: PlayerId::new(3).unwrap(), x: 17, y: 41 });
     }
 
     #[test]
@@ -427,7 +435,7 @@ mod tests {
         let mut seats = Vec::new();
         for i in 0..6 {
             let mut p = Box::new(Player::new_computer());
-            p.rts.player_id = i as u32;
+            p.rts.player_id = crate::ids::PlayerId::from_index(i).unwrap();
             p.rts.observer_mode = i == 4;
             if i == 1 {
                 for enemy in [0, 1, 2, 4, 5] {
@@ -456,13 +464,14 @@ mod tests {
         for (i, cp) in seats.into_iter().enumerate() {
             let events = &cp.units_in(&w).unwrap().events;
             assert!(events.iter().all(|e| e.time == if published { 0 } else { 153 }));
-            let kinds = events.iter().map(|e| e.kind).collect::<Vec<_>>();
+            let target = PlayerId::new(1).unwrap();
+            let kinds = events.iter().map(|e| e.what).collect::<Vec<_>>();
             match i {
                 0 | 4 => assert!(kinds.is_empty()),
-                2 | 5 => assert_eq!(kinds, [UnitEventKind::AttackPlayer, UnitEventKind::AttackPlayer]),
-                _ => assert_eq!(kinds, [UnitEventKind::DefendPlayer]),
+                2 | 5 => assert_eq!(kinds, [Happened::AttackPlayer(target); 2]),
+                _ => assert_eq!(kinds, [Happened::DefendPlayer(target)]),
             }
-            assert!(events.iter().all(|e| (e.other, e.unit_type, e.amount) == (1, -1, 0)));
+            assert!(events.iter().all(|e| e.unit == 0));
         }
     }
 
@@ -472,12 +481,12 @@ mod tests {
         let me = PlayerId::new(1).unwrap();
         let enemy = PlayerId::new(2).unwrap();
         let mut player = Box::new(Player::new_computer());
-        player.rts.player_id = 1;
+        player.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
         player.saved.enemies[2] = 1;
         let cp = CpHandle(world.name_player(&mut player));
         world.set_player(me, player);
         let mut other = Box::new(Player::new());
-        other.rts.player_id = 2;
+        other.rts.player_id = crate::ids::PlayerId::new(2).unwrap();
         world.set_player(enemy, other);
         let key = cp.ensure_units(&mut world);
         let state = world.ai_units_states_mut().get_mut(key).unwrap();
@@ -513,7 +522,7 @@ mod tests {
         let (id, handle) = world.units_mut().insert(unit, false);
         world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
 
-        Event::Unit(handle, Notice::Status(UnitEventKind::Idle)).record(&mut world, cp, None, 10);
+        Event::Unit(handle, Notice::Status(UnitStatus::Idle)).record(&mut world, cp, None, 10);
         world.set_standalone_rate(1, 1.);
         let notify = |world: &mut World, time, event: Notification<'_>| {
             let mut saved = world.physics_snapshot(None);
@@ -527,14 +536,14 @@ mod tests {
         notify(&mut world, 20, Notification::To(cp, Event::Unit(handle, hit)));
         notify(&mut world, 30, dealt(8));
         notify(&mut world, 40, taken());
-        Notice::Status(UnitEventKind::Idle).record(&mut world, cp, id, None, 50);
+        Notice::Status(UnitStatus::Idle).record(&mut world, cp, id, None, 50);
         world.units_mut().get_mut(id).unwrap().rts.player = Some(enemy);
         notify(&mut world, 60, dealt(5));
         notify(&mut world, 70, taken());
         assert_eq!(world.player(me).unwrap().computer().unwrap().fields.last_damaged_time, 20);
         let state = world.ai_units_states().get(key).unwrap();
         assert_eq!(
-            state.events.iter().map(|e| (e.kind, e.time)).collect::<Vec<_>>(),
+            state.events.iter().copied().map(UnitsEvent::from).map(|e| (e.kind, e.time)).collect::<Vec<_>>(),
             [
                 (UnitEventKind::Idle, 10),
                 (UnitEventKind::Attacked, 20),
@@ -542,10 +551,9 @@ mod tests {
                 (UnitEventKind::Converted, 70)
             ]
         );
-        assert_eq!(state.events[1].other, 0);
-        assert_eq!(state.events[2].other, 43);
-        assert_eq!(state.events[2].unit_type, 55);
-        assert_eq!(state.trades.get(&(0, 0)), Some(&(3, 5)));
+        assert_eq!(state.events[1].what, Happened::Attacked { attacker: None, player: 2, damage: 3 });
+        assert_eq!(state.events[2].what, Happened::Died { killer: Some(43), unit_type: Some(ClassId::new(55)) });
+        assert_eq!(state.trades.get(&(0, 0)), Some(&Trade { lost: 3, dealt: 5 }));
         assert_eq!(state.hurt, [(0, 20)]);
         assert!(!state.held.contains(&42));
     }

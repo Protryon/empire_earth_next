@@ -582,7 +582,7 @@ fn a_saved_tree_loads_and_applies_back() {
     let mut b = game(sim_world);
     b.file = file;
     let bt = b.t();
-    assert_eq!(tree_load(&mut b, bt, 0, 0x118, sim_world), 0);
+    assert_eq!(tree_load(&mut b, bt, SaveVersion::minor(280), sim_world), 0);
     assert!(b.with_tree(|t| t.is_loaded));
     let saved = b.saved_copy();
     assert_eq!(saved.researched, [0, 1000, 0].map(TechnologyId::new));
@@ -668,7 +668,7 @@ fn old_saves_read_fourteen_epochs_and_a_failed_read_stops() {
     let t = w.t();
     w.file = VecDeque::from(vec![3, 1, 0, 2, 0, 2, 7, 8, 9]);
     // 0.0xe9: 14 epochs asked, the tree's three read
-    assert_eq!(tree_load(&mut w, t, 0, 0xe9, sim_world), 0);
+    assert_eq!(tree_load(&mut w, t, SaveVersion::minor(233), sim_world), 0);
     assert_eq!(w.with_tree(|t| t.current_epoch), 2);
     assert_eq!(w.rec(2, sim_world).f.current_sol, 9);
     assert_eq!(w.saved_copy().researched, [0, 1, 2].map(TechnologyId::new));
@@ -677,7 +677,7 @@ fn old_saves_read_fourteen_epochs_and_a_failed_read_stops() {
     b.file = VecDeque::from(vec![3, 1, 0]);
     b.fail_read = Some(2);
     let bt = b.t();
-    assert_eq!(tree_load(&mut b, bt, 0, 0x118, sim_world), 1);
+    assert_eq!(tree_load(&mut b, bt, SaveVersion::minor(280), sim_world), 1);
     assert!(!b.with_tree(|t| t.is_loaded));
 }
 
@@ -689,7 +689,7 @@ fn failed_range_read_keeps_the_live_seed_and_still_loads_epoch_counters() {
     w.replace_on_range_read = true;
     w.file = VecDeque::from([2, 1, 0, 1, 44]);
     w.fail_read = Some(5);
-    assert_eq!(tree_load(&mut w, t, 0, 0x118, sim_world), 1);
+    assert_eq!(tree_load(&mut w, t, SaveVersion::minor(280), sim_world), 1);
     assert_eq!(w.with_tree(|t| (t.current_epoch, t.start_epoch, t.end_epoch)), (1, 27, 2));
     assert_eq!(w.saved_copy().sols, [(0, 44), (1, 33)].map(|(id, sol)| (TechnologyId::new(id), sol)));
     assert_eq!(w.saved_copy().researched, [0, 1].map(TechnologyId::new));
@@ -703,18 +703,18 @@ fn numbers_the_file_cannot_hold_are_an_error() {
     let mut w = game(sim_world);
     let t = w.t();
     w.file = VecDeque::from([3, 1, i32::MAX, 1000, 1, 0, 0]);
-    assert_eq!(tree_load(&mut w, t, 0, 0x118, sim_world), 1);
+    assert_eq!(tree_load(&mut w, t, SaveVersion::minor(280), sim_world), 1);
     assert_eq!(w.saved_copy().researched, [TechnologyId::new(1000)]);
     // more epochs than the tree has
     let mut w = game(sim_world);
     let t = w.t();
     w.file = VecDeque::from([4, 1, 0, 1, 0, 2, 7, 8, 9, 10]);
-    assert_ne!(tree_load(&mut w, t, 0, 0x118, sim_world), 0);
+    assert_ne!(tree_load(&mut w, t, SaveVersion::minor(280), sim_world), 0);
     // a current epoch that is no epoch's id
     let mut w = game(sim_world);
     let t = w.t();
     w.file = VecDeque::from([3, 1, 0, i32::MAX, 0, 2, 7, 8, 9]);
-    assert_ne!(tree_load(&mut w, t, 0, 0x118, sim_world), 0);
+    assert_ne!(tree_load(&mut w, t, SaveVersion::minor(280), sim_world), 0);
 }
 
 #[test]
@@ -980,10 +980,7 @@ fn memory_file_round_trip_needs_only_the_selected_tree() {
     assert_eq!(file.state().position(), 24);
     let _ = file.state_mut().set_position(0, 0);
     let loaded = world.tech_mut().new_tree();
-    assert_eq!(
-        load_player_tree_in(&mut world, loaded, GameFile::of_memory(&mut file), crate::save_versions::CURRENT),
-        0
-    );
+    assert_eq!(load_player_tree_in(&mut world, loaded, GameFile::of_memory(&mut file), SaveVersion::CURRENT), 0);
     let result = world.tech_mut().remove_tree(loaded).unwrap();
     assert!(result.is_loaded);
     assert_eq!(
@@ -1096,7 +1093,7 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
             let tree = world.tech_mut().create_player_tree();
             assert!(world.tech_mut().begin_copy(tree).is_none());
             let mut pl = Box::new(Player::new());
-            pl.rts.player_id = 1;
+            pl.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
             pl.fields.jit_manufacturing = false;
             pl.civilization.available_points = points;
             pl.objects.upgrades = vec![None, Some(up_handle)];
@@ -1205,7 +1202,7 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
             world,
             second_staged_tree,
             GameFile::of_memory(&mut file),
-            crate::save_versions::CURRENT
+            SaveVersion::CURRENT
         )),
         0
     );
@@ -1337,7 +1334,7 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
         world.tech_mut().epochs.count = published_epoch_count;
         let slot = PlayerId::new(1).unwrap();
         let mut pl = Box::new(Player::new());
-        pl.rts.player_id = 1;
+        pl.rts.player_id = crate::ids::PlayerId::new(1).unwrap();
         pl.objects.technologies = Some(tree);
         let player_handle = world.name_player(&mut pl);
         world.set_player(slot, pl);

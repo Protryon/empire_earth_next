@@ -1,7 +1,8 @@
 //! Native effect-manager chunk. Restore flights, unit references and weather.
 //! Consume other visual records by their saved layouts so they keep their
 //! handle slots without requiring a renderer.
-use super::{Attachment, Binding, EffectHandle, GraphicKind, Projectiles};
+use super::{farm, Attachment, Binding, EffectHandle, GraphicKind, Projectiles};
+use crate::save_versions::{SaveFeature, SaveVersion};
 use crate::world::graphic_effects::GraphicEffectId;
 use crate::{
     app::storm::archive::SavedFootprint,
@@ -48,24 +49,50 @@ fn transform(input: &mut NativeFields<'_>) -> Result<Ge3DPoint> {
     Ok(at)
 }
 
-fn farm_surface(input: &mut NativeFields<'_>) -> Result<bool> {
+fn farm_surface(input: &mut NativeFields<'_>) -> Result<Option<crate::geom::farm::SurfaceHeights>> {
     let vertices = input.number()?;
     if vertices == 0 {
-        return Ok(false);
+        return Ok(None);
     }
     if vertices > crate::geom::farm::MAX_SURFACE_VERTICES {
         return Err("invalid native farm vertex count");
     }
-    // The first value is the elevation of the local origin.
-    for _ in 0..=vertices {
-        if !f32::from_bits(input.number()?).is_finite() {
-            return Err("invalid native farm height");
-        }
-    }
-    Ok(true)
+    let mut height = || {
+        let z = f32::from_bits(input.number()?);
+        z.is_finite().then_some(z).ok_or("invalid native farm height")
+    };
+    let base_z = height()?;
+    let vertices = (0..vertices).map(|_| height()).collect::<Result<_>>()?;
+    Ok(Some(crate::geom::farm::SurfaceHeights { base_z, vertices }))
 }
 
-fn visual(input: &mut NativeFields<'_>, kind: GraphicKind, version: (u32, u32)) -> Result<()> {
+/// Consume the complete record even for an orphan. The first crop
+/// mesh is absent until the unit completes construction.
+fn farm_record(input: &mut NativeFields<'_>, version: SaveVersion) -> Result<farm::Record> {
+    use crate::geom::farm::{FarmHeights, Sway};
+    let bounds = [scalar(input)?, scalar(input)?, scalar(input)?, scalar(input)?];
+    let center = point(input)?;
+    input.flag()?;
+    input.flag()?;
+    let sway = if version.has(SaveFeature::FarmSway) {
+        let phase = f32::from_bits(input.number()?);
+        let frame = input.number()? as i32;
+        Sway::from_saved(phase, frame).ok_or("invalid native farm sway")?
+    } else {
+        Sway::default()
+    };
+    let heights = if version.has(SaveFeature::FarmHeights) {
+        match farm_surface(input)? {
+            Some(ground) => Some(FarmHeights { ground, crops: farm_surface(input)? }),
+            None => None,
+        }
+    } else {
+        None
+    };
+    Ok(farm::Record { bounds, center: [center.x, center.y].map(ee_base::math::um::floor), sway, heights })
+}
+
+fn visual(input: &mut NativeFields<'_>, kind: GraphicKind, version: SaveVersion) -> Result<()> {
     match kind {
         GraphicKind::ICON | GraphicKind::GOAL => {
             // icon or goal
@@ -115,19 +142,7 @@ fn visual(input: &mut NativeFields<'_>, kind: GraphicKind, version: (u32, u32)) 
         GraphicKind::LINEAR_PROJECTILE => skip(input, 32)?, // linear projectile with no hit callback
         GraphicKind::NUCLEAR_EXPLOSION | GraphicKind::ENERGY_WAVE => skip(input, 8)?,
         GraphicKind::FARM => {
-            // The standalone attachment tracks lifetime only. Consume the
-            // complete game record, including the pose even for an orphan.
-            skip(input, 28)?; // rectangle and center
-            input.flag()?;
-            input.flag()?;
-            if crate::save_versions::EESaveHasFarmSway(version.0, version.1) {
-                let phase = f32::from_bits(input.number()?);
-                let frame = input.number()? as i32;
-                crate::geom::farm::Sway::from_saved(phase, frame).ok_or("invalid native farm sway")?;
-            }
-            if crate::save_versions::EESaveHasFarmHeights(version.0, version.1) && farm_surface(input)? {
-                farm_surface(input)?; // Only the ground exists during construction.
-            }
+            farm_record(input, version)?;
         }
         GraphicKind::SMOKE_GENERATOR | GraphicKind::DAMAGE_SMOKE => skip(input, 8)?,
         GraphicKind::MARCHING_LINE => {
@@ -202,7 +217,7 @@ fn admission(
     world: &World,
     input: &mut NativeFields<'_>,
     saved: SavedEffect,
-    version: (u32, u32),
+    version: SaveVersion,
 ) -> Result<Option<Admission>> {
     let SavedEffect { kind, graphic, unit, handle, at, keeps_unit } = saved;
     let mut binding = Binding { keeps_unit, attachment: None };
@@ -210,11 +225,14 @@ fn admission(
     let mut shot = ShotFlight { position: 0., speed: 0. };
     let mut path = Ge3DLine::default();
     let mut beam = Tracer::default();
+    let mut field = None;
     match kind {
-        GraphicKind::LIGHT_GLOW | GraphicKind::FARM => {
+        GraphicKind::LIGHT_GLOW => {
             visual(input, kind, version)?;
-            binding.attachment =
-                Some(if kind == GraphicKind::LIGHT_GLOW { Attachment::Glow } else { Attachment::Farm });
+            binding.attachment = Some(Attachment::Glow);
+        }
+        GraphicKind::FARM => {
+            field = Some(farm_record(input, version)?);
         }
         GraphicKind::PARTICLE_2D => {
             skip(input, 12)?;
@@ -275,6 +293,9 @@ fn admission(
     // RepairPointers removes an orphaned effect, without retaining either
     // endpoint. A beam aimed at a point has no target by design.
     let Some(source) = world.units().id_by_saved(SavedUnitId::new(unit)) else { return Ok(None) };
+    if let Some(record) = field {
+        binding.attachment = Some(Attachment::Farm(record.bind(world, source, graphic)?));
+    }
     let target = if target == u32::MAX {
         None
     } else {
@@ -296,7 +317,7 @@ fn admission(
 impl World {
     /// Read the complete native manager before publishing holders. The
     /// returned footprints are paired with the environment chunk separately.
-    pub fn restore_native_effects(&mut self, bytes: &[u8], version: (u32, u32)) -> Result<Vec<SavedFootprint>> {
+    pub fn restore_native_effects(&mut self, bytes: &[u8], version: SaveVersion) -> Result<Vec<SavedFootprint>> {
         if self.offline_projectiles.is_some() || self.shared.effect_handles.last_reserved() != 0 {
             return Err("native effects require a fresh manager");
         }
@@ -394,6 +415,7 @@ impl World {
                 effect.binding,
             );
         }
+        self.install_offline_farms();
         Ok(footprints)
     }
 }

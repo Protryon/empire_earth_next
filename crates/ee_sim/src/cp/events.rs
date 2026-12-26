@@ -8,14 +8,11 @@
 //! makes the same placement records as the original; the centres' sort runs the original's `std::sort` with its
 //! comparator (it asks each centre's `GetCenter` per comparison).
 
-// `c_ulong` is 32 bits on Windows and 64 elsewhere: the casts of the favourites are needed there
-#![allow(clippy::unnecessary_cast)]
-
 use crate::ai::switches::AiCheats;
 use crate::game_ids::ResourceType;
 use crate::ids::ClassId;
 use crate::ids::TechnologyId;
-use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
+use crate::ids::{CenterHandle, PlayerHandle, PlayerId, UnitHandle};
 use crate::unit_ids::EEUnitCategory;
 use ee_data::known;
 use std::collections::BTreeMap;
@@ -468,7 +465,7 @@ pub fn choose_civilization(
 /// Select every living, obsolete target after the final favorite choice.
 /// A kill can change the roster, so the caller receives an owned list and
 /// executes the kills in reverse order after releasing the world.
-pub(super) fn retirement_targets(world: &crate::World, player: PlayerHandle, seat: u32) -> Vec<UnitHandle> {
+pub(super) fn retirement_targets(world: &crate::World, player: PlayerHandle, seat: PlayerId) -> Vec<UnitHandle> {
     let Some(player) = world.player_by_handle(player) else { return Vec::new() };
     let (count, difficulty) = match crate::world::WorldView::from_world(world) {
         None if world.native_restore => return Vec::new(),
@@ -479,7 +476,7 @@ pub(super) fn retirement_targets(world: &crate::World, player: PlayerHandle, sea
         }
     };
     let epoch = player.objects.technologies.and_then(|id| world.tech().tree(id)).map_or(0, |t| t.current_epoch);
-    if !player.ai_session().switches_for(world.data().clone()).cheat_on(u64::from(seat), difficulty, AiCheats::RETIRE)
+    if !player.ai_session().switches_for(world.data().clone()).cheat_on(seat, difficulty, AiCheats::RETIRE)
         || world.tech().era(epoch) < Some(Era::AtomicWw1)
     {
         return Vec::new();

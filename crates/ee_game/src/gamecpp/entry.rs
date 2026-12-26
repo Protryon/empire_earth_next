@@ -6,7 +6,7 @@
 //! The checksum runs at every start (EE-SIM too: the oracle starts the network); the command line's no-command path
 //! at every game's start (the tour, gates.sh); its commands only from a command line no gate passes.
 
-#![allow(clippy::unnecessary_cast, non_snake_case)]
+#![allow(non_snake_case)]
 
 use std::ffi::{CStr, CString};
 
@@ -251,7 +251,7 @@ pub enum EntryCommand {
 
 /// C's `atoi`.
 fn atoi(text: &[u8]) -> i32 {
-    entry_scan_long(text, 0) as i32
+    entry_scan_long(text, 0)
 }
 
 /// The command line's commands: the arguments split at `-` (quoted ones kept whole), each matched against the
@@ -325,14 +325,11 @@ fn host_or_join(
     push_main_menu(sim_world);
     // the main menu's Multiplayer (its screen has no form: the menus' event over a host without one)
     #[cfg(not(test))]
-    crate::menu::menus_ffi::MENUS.with(|state| {
-        crate::menu::menus::execute(
-            &mut crate::menu::menus_ffi::Form::model(),
-            state,
-            crate::menu::menus::MenuCommand::Multiplayer,
-            sim_world,
-        )
-    });
+    crate::menu::menus_ffi::run_command(
+        &mut crate::menu::menus_ffi::Form::model(),
+        crate::menu::menus::MenuCommand::Multiplayer,
+        sim_world,
+    );
     super::post_action(super::game_actions_cpp_host::GameAction::new_with(ActionKind::Join, |action| {
         action.join = join;
         action.data.player_name = player_c.to_bytes().to_vec();
@@ -485,7 +482,7 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
         ee_game_platform::load_test_presentation();
         #[cfg(not(test))]
         {
-            world.command(|sim_world| crate::fixture::ffi::fixture_configure(world, sim_world));
+            world.command(|sim_world| crate::fixture::poll::configure(world, sim_world));
         }
         let mut splash = super::start_screen::StartScreen::new();
         let sim = ee_base::plat_core::sim::SIM_MODE.get();

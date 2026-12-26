@@ -3,9 +3,6 @@
 //! `EESETSETPlayerTechnology`, `EESETSETPlayerCivPoint`, the camera fades and visibility, `EESETSETMiniMapFlare`) over
 //! the effect screen's controls (`editor_effects.rs`).
 
-// the entry's `c_ulong`/`c_long` fields are 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
-
 use crate::editor::editor_effects::*;
 use ee_sim::scenario::kinds::PlayerAction;
 
@@ -35,7 +32,7 @@ impl PlayerTypes {
                     self.action.set(Some(action));
                 }
                 let p = c.player(0);
-                c.fields.player = p as u32;
+                c.fields.player = p;
                 self.sub(c, cur(), DetailEvent::Hide, sim_world);
                 self.sub(c, cur(), DetailEvent::Store, sim_world);
             }
@@ -53,7 +50,7 @@ impl PlayerTypes {
                 c.select_choice(0, action);
                 self.sub(c, cur(), DetailEvent::Show, sim_world);
                 let p = c.fields.player;
-                c.set_player(0, p as u32);
+                c.set_player(0, p);
                 self.sub(c, cur(), DetailEvent::Load, sim_world);
             }
             DetailEvent::Show => {
@@ -61,8 +58,7 @@ impl PlayerTypes {
                     c,
                     IDS_PLAYER_EFFECT,
                     210.0,
-                    IDS_TRIGGER_PLAYER_EFFECT_FIRST,
-                    IDS_MINI_MAP_FLARE,
+                    IDS_TRIGGER_PLAYER_EFFECT_FIRST..=IDS_MINI_MAP_FLARE,
                     sim_world,
                 );
                 label(c, 2, IDS_SE_PLAYER, 220.0, 641.0, 175.0, 20.0, sim_world);
@@ -128,7 +124,7 @@ impl PlayerTypes {
             Some(Victory | Defeat | FadeIn | FadeOut | VisibilityOn | VisibilityOff) => match slot {
                 DetailEvent::Load => {
                     let p = c.fields.player;
-                    c.set_player(0, p as u32);
+                    c.set_player(0, p);
                 }
                 DetailEvent::Show => c.player_flags(0, 0xde),
                 _ => {}
@@ -144,7 +140,7 @@ impl PlayerTypes {
                 // the original indexes its list with an unset selection when there is none: nothing stored then
                 if let Some(s) = c.choice(5).selected {
                     if let Some(t) = self.technologies.get(s as usize) {
-                        c.fields.technology = t as i32;
+                        c.fields.technology = t;
                     }
                 }
                 let add = c.radio_checked(2);
@@ -158,9 +154,9 @@ impl PlayerTypes {
             }
             DetailEvent::Load => {
                 let p = c.fields.player;
-                c.set_player(0, p as u32);
+                c.set_player(0, p);
                 let t = c.fields.technology;
-                let found = self.technologies.position(t as i32);
+                let found = self.technologies.position(t);
                 c.select_choice(5, found.map_or(0, |p| p as u32));
                 let add = c.fields.is_add_technology;
                 c.check(if add { 2 } else { 3 });
@@ -193,7 +189,7 @@ fn civ_points<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_worl
         }
         DetailEvent::Load => {
             let (p, n) = (c.fields.player, c.fields.civ_points);
-            c.set_player(0, p as u32);
+            c.set_player(0, p);
             c.set_amount(n as i32);
         }
         DetailEvent::Show => {
@@ -212,9 +208,9 @@ fn diplomacy<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world
     match slot {
         DetailEvent::Store => {
             let other = c.player(1);
-            c.fields.diplomacy_player = other as u32;
+            c.fields.diplomacy_player = other;
             if let Some(s) = c.choice(5).selected {
-                c.fields.diplomacy = s as u32;
+                c.fields.diplomacy = s;
             }
         }
         DetailEvent::Hide => {
@@ -226,9 +222,9 @@ fn diplomacy<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world
         }
         DetailEvent::Load => {
             let (p, other, stance) = (c.fields.player, c.fields.diplomacy_player, c.fields.diplomacy);
-            c.set_player(0, p as u32);
-            c.set_player(1, other as u32);
-            c.select_choice(5, stance as u32);
+            c.set_player(0, p);
+            c.set_player(1, other);
+            c.select_choice(5, stance);
         }
         DetailEvent::Show => {
             c.set_rect(Caption, 3, 405.0, 666.0, 20.0, 20.0);
@@ -259,10 +255,10 @@ fn attribute<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world
     match slot {
         DetailEvent::Store => {
             if let Some(s) = c.choice(5).selected {
-                c.fields.player_attribute = s as u32;
+                c.fields.player_attribute = s;
             }
             if let Some(s) = c.choice(2).selected {
-                c.fields.player_attribute_mode = s as u32;
+                c.fields.player_attribute_mode = s;
             }
             let n = c.amount().value();
             c.fields.player_attribute_amount = n as u32;
@@ -276,14 +272,14 @@ fn attribute<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world
         }
         DetailEvent::Load => {
             let p = c.fields.player;
-            c.set_player(0, p as u32);
+            c.set_player(0, p);
             let a = c.fields.player_attribute;
-            if c.choice(5).selected != Some(a as u32) {
-                c.select_choice(5, a as u32);
+            if c.choice(5).selected != Some(a) {
+                c.select_choice(5, a);
             }
             let mode = c.fields.player_attribute_mode;
-            if c.choice(2).selected != Some(mode as u32) {
-                c.select_choice(2, mode as u32);
+            if c.choice(2).selected != Some(mode) {
+                c.select_choice(2, mode);
             }
             let n = c.fields.player_attribute_amount;
             c.set_amount(n as i32);
@@ -332,24 +328,43 @@ fn attribute<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world
     }
 }
 
-/// The area/object radios (`mRadioButtons[radio]`, `[radio + 1]`) and their label and scenario combo box set from
-/// the effect: the area or the object `which` picked with the combo box's event held off.
-fn load_area_object<H: DetailHost + ?Sized>(
-    c: &mut Fx<H>,
-    radio: u32,
-    label: u32,
-    scen: u32,
-    area: bool,
-    which: (u32, u32),
-    sim_world: &mut ee_sim::World,
-) {
-    if area {
-        c.check(radio);
-    } else {
-        c.check(radio + 1);
+impl CameraTarget {
+    /// Fill the selector before restoring its line. A missing line falls
+    /// back to the first entry only if the new list has one.
+    fn load<H: DetailHost + ?Sized>(self, c: &mut Fx<H>, sim_world: &mut ee_sim::World) {
+        let e = &c.fields;
+        let (area, area_id, object_id) = match self {
+            Self::Location => (e.uses_location_area, e.location_area, e.location_object),
+            Self::Facing => (e.uses_target_area, e.target_area, e.target_object),
+        };
+        c.check(self.radio() as u32 + u32::from(!area));
+        c.fill_area_object(self, area, sim_world);
+        c.select_target(self.choice(), if area { area_id } else { object_id });
     }
-    c.fill_area_object(label, scen, area, sim_world);
-    c.select_target(scen, if area { which.0 } else { which.1 });
+
+    /// Keep the other radio's selection for the next switch. An empty
+    /// list changes only the mode.
+    fn store<H: DetailHost + ?Sized>(self, c: &mut Fx<H>) {
+        let area = c.radio_checked(self.radio());
+        let selected = c.target(self.choice()).selected;
+        let e = &mut c.fields;
+        let (mode, area_id, object_id) = match self {
+            Self::Location => (&mut e.uses_location_area, &mut e.location_area, &mut e.location_object),
+            Self::Facing => (&mut e.uses_target_area, &mut e.target_area, &mut e.target_object),
+        };
+        *mode = area;
+        if let Some(id) = selected {
+            let field = if area { area_id } else { object_id };
+            *field = id;
+        }
+    }
+
+    fn hide<H: DetailHost + ?Sized>(self, c: &mut Fx<H>) {
+        c.hide(Caption, self.label());
+        c.hide_target(self.choice());
+        c.hide_radio(self.radio() + 1);
+        c.hide_radio(self.radio());
+    }
 }
 
 /// "----" over an area/object combo box (`mLabels[k]`, 175 by 18).
@@ -372,46 +387,24 @@ fn player_below<H: DetailHost + ?Sized>(c: &mut Fx<H>, x: f32, label_y: f32, pic
 fn camera<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &mut ee_sim::World) {
     match slot {
         DetailEvent::Store => {
-            let area = c.radio_checked(0);
-            c.fields.uses_location_area = area;
-            if let Some(s) = c.target(1).selected {
-                if area {
-                    c.fields.location_area = s as u32;
-                } else {
-                    c.fields.location_object = s as u32;
-                }
-            }
-            let area = c.radio_checked(2);
-            c.fields.uses_target_area = area;
-            if let Some(s) = c.target(2).selected {
-                if area {
-                    c.fields.target_area = s as u32;
-                } else {
-                    c.fields.target_object = s as u32;
-                }
-            }
+            CameraTarget::Location.store(c);
+            CameraTarget::Facing.store(c);
             let follow = c.effect_check(1);
             c.fields.is_attack = follow;
             let track = c.effect_check(0);
             c.fields.uses_favorites = track;
             let v = c.slider(0);
-            c.fields.int_value1 = v as i32;
+            c.fields.int_value1 = v;
             let v = c.slider(1);
-            c.fields.int_value2 = v as i32;
+            c.fields.int_value2 = v;
         }
         DetailEvent::Hide => {
-            c.hide(Caption, 3);
-            c.hide_target(1);
-            c.hide_radio(1);
-            c.hide_radio(0);
+            CameraTarget::Location.hide(c);
             c.hide(Caption, 5);
             c.hide(Caption, 6);
             c.hide_check(1);
             c.hide_check(0);
-            c.hide(Caption, 4);
-            c.hide_target(2);
-            c.hide_radio(3);
-            c.hide_radio(2);
+            CameraTarget::Facing.hide(c);
             c.hide(Slider, 0);
             c.hide(Slider, 1);
             c.set_role(0, SliderRole::None);
@@ -424,26 +417,18 @@ fn camera<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &
         }
         DetailEvent::Load => {
             let p = c.fields.player;
-            c.set_player(0, p as u32);
+            c.set_player(0, p);
             let e = c.fields;
-            load_area_object(
-                c,
-                0,
-                3,
-                1,
-                e.uses_location_area,
-                (e.location_area as u32, e.location_object as u32),
-                sim_world,
-            );
-            load_area_object(c, 2, 4, 2, e.uses_target_area, (e.target_area as u32, e.target_object as u32), sim_world);
+            CameraTarget::Location.load(c, sim_world);
+            CameraTarget::Facing.load(c, sim_world);
             c.set_checked(1, e.is_attack);
             c.set_checked(0, e.uses_favorites);
-            c.set_slider(0, e.int_value1 as i32, sim_world);
+            c.set_slider(0, e.int_value1, sim_world);
             c.fire_range(0, sim_world);
-            c.set_slider(1, e.int_value2 as i32, sim_world);
+            c.set_slider(1, e.int_value2, sim_world);
             c.fire_range(1, sim_world);
-            c.bind_pair(0, RadioAction::Camera);
-            c.bind_pair(2, RadioAction::Camera);
+            c.bind_camera(CameraTarget::Location);
+            c.bind_camera(CameraTarget::Facing);
         }
         DetailEvent::Show => {
             radio(c, 0, IDS_USE_AREA, 220.0, 641.0);
@@ -476,7 +461,7 @@ fn camera<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &
             c.show(Caption, 10);
             let y = c.bottom(Caption, 8) + 1.0;
             c.set_rect(Slider, 1, x, y, 210.0, 20.0);
-            c.range(1, 0, 0x65, sim_world);
+            c.range(1, 0..=101, sim_world);
             c.show(Slider, 1);
             c.set_role(1, SliderRole::Zoom);
             let v = c.slider(1);
@@ -487,7 +472,7 @@ fn camera<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &
             c.show(Caption, 9);
             let y = c.bottom(Caption, 7) + 1.0;
             c.set_rect(Slider, 0, x, y, 210.0, 20.0);
-            c.range(0, 0, 100, sim_world);
+            c.range(0, 0..=100, sim_world);
             c.show(Slider, 0);
             c.set_role(0, SliderRole::Scroll);
             let v = c.slider(0);
@@ -501,36 +486,16 @@ fn camera<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &
 fn flare<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &mut ee_sim::World) {
     match slot {
         DetailEvent::Store => {
-            let area = c.radio_checked(0);
-            c.fields.uses_location_area = area;
-            if let Some(s) = c.target(1).selected {
-                if area {
-                    c.fields.location_area = s as u32;
-                } else {
-                    c.fields.location_object = s as u32;
-                }
-            }
+            CameraTarget::Location.store(c);
         }
         DetailEvent::Hide => {
-            c.hide(Caption, 3);
-            c.hide_target(1);
-            c.hide_radio(1);
-            c.hide_radio(0);
+            CameraTarget::Location.hide(c);
         }
         DetailEvent::Load => {
             let p = c.fields.player;
-            c.set_player(0, p as u32);
-            let e = c.fields;
-            load_area_object(
-                c,
-                0,
-                3,
-                1,
-                e.uses_location_area,
-                (e.location_area as u32, e.location_object as u32),
-                sim_world,
-            );
-            c.bind_pair(0, RadioAction::Camera);
+            c.set_player(0, p);
+            CameraTarget::Location.load(c, sim_world);
+            c.bind_camera(CameraTarget::Location);
         }
         DetailEvent::Show => {
             radio(c, 0, IDS_USE_AREA, 430.0, 641.0);

@@ -700,7 +700,7 @@ December 24, on `rust-units-small`.
 
 | Was | Now |
 | --- | --- |
-| The bits of `mHiddenFlags`, as constants in three crates over an `AtomicU8` that each reader loaded itself | `HiddenFlags` in a `HiddenCell` (`units/hidden.rs`) |
+| The bits of `mHiddenFlags`, as constants in three crates over an `AtomicU8` that each reader loaded itself | `HiddenFlags` in a `HiddenCell` (`units/unit/hidden.rs`) |
 | Six yes-or-no fields of the commands' copy of a unit (`EeUnitRecord`) as `u8`, one with its own constants for 0 and 1 | `bool` |
 | The kinds of a unit's class and of a group (`mKindFlags`, `kind_flags`), as `i32`, `i64` and `u32`, with an enum of 18 bits, a copy of it as constants and a second copy in the pointer's code | `UnitKinds` (`unit_ids.rs`) |
 | The line of a class for the computer players (`mAIKind`, `mCounterKind1..3`), as `u32`, `i32`, `i64` and `u64`, with six copies of the hero's 0x1b | `AiKind` (`unit_ids.rs`), a number of the table with names for the lines the code asks for: a mod may add lines, so it is no enum |
@@ -723,7 +723,7 @@ December 24, on `rust-sim-goals`.
 
 - The numbers stay in the saves, the checksums, the captures and their dumps. There -1 (no goal) and 0 (the goal is gone) also stay apart, and so does the count of idle citizens in the game log.
 - `a_stored_number_of_no_kind_fails_the_load_before_any_goal_is_made` walks all 256 numbers of the byte in a save. The failure is the same as before, but it now comes where the byte is read, so no code below it sees a number.
-- `units/header_consts.rs` compares copied constants with their enum by name. It no longer looks for `GOAL_*`: there are none.
+- `units/captures/header_consts.rs` compares copied constants with their enum by name. It no longer looks for `GOAL_*`: there are none.
 
 ## Twenty-seventh round: the kinds of the path finder's map
 
@@ -747,7 +747,7 @@ December 24, on `rust-sim-object-kind`.
 
 | Was | Now |
 | --- | --- |
-| `mObjectKind`, a byte in a struct of its own (`EeUnitsObjectKind`), compared with `EE_OBJECT_UNIT` and `EE_OBJECT_COMPLEX_UNIT` in about 250 files, or by bare numbers | `ObjectKind` (`units/kinds.rs`), which answers `is_unit` and `is_complex` |
+| `mObjectKind`, a byte in a struct of its own (`EeUnitsObjectKind`), compared with `EE_OBJECT_UNIT` and `EE_OBJECT_COMPLEX_UNIT` in about 250 files, or by bare numbers | `ObjectKind` (`units/classes/kinds.rs`), which answers `is_unit` and `is_complex` |
 | A table of 256 bit masks, `EE_UNIT_OBJECT_KINDS`, to ask whether an object is a complex unit | the same two answers |
 
 - `the_object_kinds_keep_their_numbers_and_their_bases` pins the numbers: the dumps and the state checks write them.
@@ -779,9 +779,9 @@ December 25, on `rust-sim-ops`.
 
 | Was | Now |
 | --- | --- |
-| An operation of a unit's update in the state digest: a bare number where it is noted, and a list of the same numbers in `update.rs`'s tests | `UpdateNote`, `StoreNote` (`units/notes.rs`); `Notes::action` takes an `ActionNote` |
-| The 95 events that the dry host logs, and the numbers of a goal's constructor (`units/dry.rs`) | `DryEvent`, `DryConstructor` |
-| The 22 group commands of the sweep (`units/group_sweep.rs`) | `SweepBody` |
+| An operation of a unit's update in the state digest: a bare number where it is noted, and a list of the same numbers in `update.rs`'s tests | `UpdateNote`, `StoreNote` (`units/captures/notes/mod.rs`); `Notes::action` takes an `ActionNote` |
+| The 95 events that the dry host logs, and the numbers of a goal's constructor (`units/captures/dry.rs`) | `DryEvent`, `DryConstructor` |
+| The 22 group commands of the sweep (`units/captures/group_sweep.rs`) | `SweepBody` |
 | `current_physics_order`, a `u32` with 0, 1 or 5 | `TurnOrder` (`world/unit_fields.rs`): left, right, ahead |
 
 - The digests, the USGC record and a save keep their numbers.
@@ -838,3 +838,70 @@ December 25, on `rust-sim-formation-kind`.
 - Saves, orders, captures and scripts keep the numbers. A number that names no formation does what it did: in an order the group keeps its formation, in the save of an active group it has none afterwards, and a tape or an offline save with it is refused.
 - `ChatKind::Other` keeps a number from a save that has no meaning, so the next save has it again.
 - The tables use the technology kinds 0, 1, 3 to 7 and 9. The comparisons also named 2, 8 and 10. A number that names no kind goes to the shortest queue in a research order, as 2 and 8 did, and its button is not that of a unit, as with 10. A mod's table could tell the difference: with any of them but 10 the button was a unit's before, and with any but 2 and 8 the order went to every building.
+
+## Thirty-third round: the scripts' events and refusals (batch 35)
+
+December 25, on `rust-sim-ai-events`, on top of the thirty-second round.
+
+| Was | Now |
+| --- | --- |
+| An event of a strategy script as three numbers, in three identical records (`ViewEvent`, `next_state::Event`, `EeAiNextEvent`) | One `StrategyEvent` with a `StrategyEventKind`; `Unknown` keeps a number of a save that names no kind |
+| The reason that a script's order is refused as an `i32`, with two lists of names | `Refusal`, and no refusal for an accepted order |
+| The layer of the danger map as 0, 1, 2 or -1 | `Option<Layer>` |
+
+- The per-unit queue now carries a `Report`. Its `Happened` variant names each field. A flare has a player
+  and two coordinates, for instance. The script and the six saved words keep their original layout.
+- In the strategy queue a `Change` identifies a class for a loss and a player for tribute or help. Aggregation
+  compares both the kind and its subject. Saved events and new ones can still merge with wrapping counts.
+- Each queue has a `Recorded` fallback for values its variants cannot express, including data in unused words.
+  Tests round-trip those records exactly. See the [batch checks](modernization-passes.md#batch-35).
+- Still numbers beside it: `code` and `reason` of `next_save::OrderResult`. Every order that a strategy returns is refused now, so they are only 2 and 6 in a new save.
+
+## Scenario text (batch 49)
+
+The editor accepts the legacy effect tags in version 0 and the tagged format in version 1.
+A script recording still selects the tagged form for any nonzero value.
+
+The import can pause to ask for a translated validation message. `TransferStep::Localize`
+releases the current world borrow before that lookup. `TransferStep::Finished` carries a
+result for the operation as a whole. A failed write, an unmatched line, a failed validation
+and a rejected entry stay distinct. The editor replay converts the result to 0 or 9.
+
+The 18 simulation tests and 19 game tests passed, including the two import formats, a retry
+without validation and a transfer with multiple validation messages.
+
+## Scenario player references and media (batches 130 through 132)
+
+[PlayerOperand](../../crates/ee_sim/src/scenario/condition.rs) keeps a
+player reference with its decoded attribute. Resolve the seat before
+evaluating its value. An unknown attribute still selects players and
+checks existence, then contributes zero. Random values draw at evaluation.
+The caller asks for candidates, effect targets or the new owner, and the
+selection capture borrows the same results.
+
+Campaign lookups use [ScenarioMedia](../../crates/ee_sim/src/scenario/entry.rs)
+to choose the search directory. The scenario keeps its original file name.
+
+## HUD attributes and command targets (batches 148 through 155)
+
+One keyboard read tells the HUD or editor whether a key exists, is held,
+or was pressed in this refresh. A tap between refreshes still counts.
+The [status box](../../crates/ee_game/src/hud/attributes.rs) and the simulation
+name the same six armor fields. A hidden attribute takes no place in the
+visible icons. Carried resource text can change even when its bitmap stays.
+
+The [mouse commands](../../crates/ee_game/src/input/mouse_modes.rs) use the
+current selection. A picked part can differ from its parent, an older
+generation can be stale, and a missing target differs from unit zero.
+Rally and airport orders copy the target before releasing the pick.
+The recorded target word stays signed and the building ID stays unsigned.
+
+## Calamity decisions (batches 178 through 180)
+
+The [cast tests](../../crates/ee_sim/src/tech/calamity_cast.rs) distinguish
+permission, refusal and immunity. A special attack can bypass immunity.
+The check still stops on the first failure. Terrain can be absent and the
+tile coordinates can be negative along a volcano's rim. Each world query
+now takes its own arguments and returns its own answer. The cursor uses
+the same decision as the command. The action and CCAS records keep the
+numbers zero, one and two.

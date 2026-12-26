@@ -1,0 +1,12 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -821,7 +821,8 @@
+     for _, step in ipairs(STEPS) do
+         local x, y = u.x + step[1], u.y + step[2]
+         -- Prefer opening a gap to the attacker, then moving toward help.
+-        local score = 4 * R.d2(x, y, foe.x, foe.y) - R.d2(x, y, guard.x, guard.y)
++        local weight = guard.category == "building" and 36 or 4
++        local score = weight * R.d2(x, y, foe.x, foe.y) - R.d2(x, y, guard.x, guard.y)
+         if (not best or score > best) and near(site, x, y, MINE_RADIUS) and (x ~= site.x or y ~= site.y) then
+             local tile = ai.tile(x, y)
+             if tile and (tile.continent or 0) > 0 and ai.reach(u.x, u.y, x, y)

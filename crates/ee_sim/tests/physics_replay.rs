@@ -303,7 +303,7 @@ fn restored_computer_can_scan_before_collection_without_a_game_driver() {
         seat.objects.groups = std::array::from_fn(|_| Some(group(GroupKind::Saved)));
         seat.group_lists = Some(Default::default());
         seat.lists = Some(Box::default());
-        seat.rts.player_id = 1;
+        seat.rts.player_id = PlayerId::new(1).unwrap();
         world.set_player(PlayerId::new(1).unwrap(), seat);
         let store = WorldStore::new(world);
         store.update(|world| world.set_physics_rate(2, 1.));

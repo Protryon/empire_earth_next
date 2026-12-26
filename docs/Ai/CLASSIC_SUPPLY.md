@@ -132,7 +132,7 @@ The [build receipt](../../crates/ee_sim/src/ai/units_bind.rs)
 identifies the new Granary. The reader requires a planting at
 the selected location within one second of an accepted order.
 In a benchmark with `EE_AI_EXP=deposits,spending`, the
-[delivery log](../../crates/ee_sim/src/units/uu_ffi.rs) identifies
+[delivery log](../../crates/ee_sim/src/units/searches/uu_ffi/mod.rs) identifies
 the receiving building and credited amount. The carrier can come
 from a different patch. A Granary with zero deliveries can still
 have fields that workers deliver to a nearby Town Center.

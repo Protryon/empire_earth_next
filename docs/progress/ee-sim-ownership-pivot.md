@@ -222,7 +222,7 @@ to conceal a behavioral change.
 
 ## First cut at the boundary
 
-Round 81 starts with [PhysicsTick](../../crates/ee_sim/src/units/physics_tick.rs).
+Round 81 starts with [PhysicsTick](../../crates/ee_sim/src/units/movement/physics_tick.rs).
 It receives the session at entry and keeps only borrowed references to
 the clock and random stream. Its timer, weather and scheduling methods
 cannot acquire the World. Clock publication still uses the session's
@@ -260,7 +260,7 @@ Clearing instead takes both pending queues up front. Retain these rules
 when moving destruction itself inside the simulation.
 
 The same distinction applies to [scenario rounds](../../crates/ee_sim/src/scenario/round.rs)
-and [air traffic](../../crates/ee_sim/src/units/atc.rs). Keep cursors and
+and [air traffic](../../crates/ee_sim/src/units/movement/atc.rs). Keep cursors and
 owned actions across reentry. Keep references to records inside one
 borrow. For read-only searches such as [A*](../../crates/ee_sim/src/astar/world_view.rs),
 pass a shared World down the entire search and commit any effects at
@@ -311,7 +311,7 @@ external work that affects gameplay.
 The EE-SIM units profile creates producers and issues orders to exercise
 the engine. The [driver](../../crates/ee_game/src/sim_driver/unit_sweep.rs)
 owns the scan cadence, placement requests, order delivery and reporting.
-The [simulation](../../crates/ee_sim/src/units/unit_sweep.rs) decides which
+The [simulation](../../crates/ee_sim/src/units/captures/unit_sweep.rs) decides which
 classes qualify, what a producer can build and which target to use. Those
 decisions can be tested with ordinary borrowed records.
 
@@ -436,3 +436,14 @@ members. Ranking a nearby unit emits its angle to that recording without
 asking the owner for another read. In contrast, the combat store read
 moved to `Stored`. Removing that forwarding function alone saved no
 acquisition. Preserve these distinctions in the handoff.
+
+### The compiler probe after the split (25 December 2026)
+
+`tools/port/sim_owner_calls.py` now checks all the inherent impls of a type. Since 94d88b2cbc the direct owner
+methods and the fixture methods occupy different blocks. The remaining `World::prepare_update` already has the
+borrow. It is counted as a helper. The probe follows the clock reads into `World`, the player queries and unit hosts
+into their new files, and the default target of `RecordUpdate` from a number to `UnitHandle`.
+
+On 7315e4da1a the default scan found ten direct calls, all `draw_phase`. The 625 helper locations from
+`--boundaries` and the direct locations matched `--all` exactly. The same tool on 94d88b2cbc found the same ten
+direct calls and 599 helper locations. Several of those methods have changed since, so compare like labels only.

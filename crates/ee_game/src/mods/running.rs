@@ -328,7 +328,7 @@ impl Game for Seen<'_> {
     }
 
     fn watching(&self) -> Option<PlayerNumber> {
-        self.read(|world| watching(world)?.player_id().map(|id| PlayerNumber(id.raw().into())))
+        self.read(|world| watching(world).map(|p| PlayerNumber(p.player_id().raw().into())))
     }
 
     fn panel_age(&self) -> Option<u32> {

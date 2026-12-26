@@ -1,9 +1,6 @@
 //! Map and area operations for the continent manager.
 
-#![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
-
 use crate::astar::continent_grid::TilePoint;
-use crate::astar::hull::EeHullPoint;
 use crate::astar::kinds::{AreaType, TileKind};
 use crate::astar::objects::{self, AreaKey};
 use crate::game_ids::ResourceType;
@@ -23,7 +20,7 @@ pub fn area_create_in(world: &mut crate::World, h: impl AreaKey, points: &[TileP
     objects::rebuild_hull_in(world, h, Some(points));
 }
 
-pub(crate) fn remove_tile_in(world: &mut crate::World, h: impl AreaKey, p: EeHullPoint) -> bool {
+pub(crate) fn remove_tile_in(world: &mut crate::World, h: impl AreaKey, p: TilePoint) -> bool {
     let area = h.find(world.areas(), world.towns());
     let Some(area_type) = objects::remove_tile_in(world, area, p) else {
         return false;

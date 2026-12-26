@@ -4,13 +4,13 @@
 #![cfg_attr(test, allow(dead_code))]
 
 use ee_base::fs::{FsFile, FsWrite, GameFile, ResultCode as _};
+use ee_sim::save_versions::SaveVersion;
 
-/// `EEUIFMainGame::Load(major, minor, file)`: the information and civilization builder blinking flags, from saved
-/// games of version 1.210 on (`major > 1 || (major == 0 && minor >= 0xd2)`, the original's test), each read only
-/// after the last succeeded.
-pub(crate) fn main_load(info: &mut bool, button: &mut bool, major: u32, minor: u32, file: &mut GameFile) -> i32 {
+/// The main form saves its two blink flags from 0.210. The original
+/// skips both for every major 1 layout, even when the minor is high.
+pub(crate) fn main_load(info: &mut bool, button: &mut bool, version: SaveVersion, file: &mut GameFile) -> i32 {
     let mut result = 0;
-    if major > 1 || (major == 0 && minor >= 0xd2) {
+    if version.major > 1 || (version.major == 0 && version.minor >= 210) {
         result = file.read_bool().store_in(info);
         if result == 0 {
             result = file.read_bool().store_in(button);
@@ -38,11 +38,12 @@ mod tests {
         let mut load = |at: i64, major, minor| {
             file.with_state(|s| s.set_position(at, 0)).unwrap();
             let (mut info, mut button) = (false, true);
-            let result = main_load(&mut info, &mut button, major, minor, file.file());
+            let result = main_load(&mut info, &mut button, SaveVersion::new(major, minor), file.file());
             (result, info, button, file.with_state(|s| s.position()))
         };
         assert_eq!(load(0, 0, 0xd1), (0, false, true, 0), "an older save has no flags");
         assert_eq!(load(0, 0, 0xd2), (0, true, false, 2));
+        assert_eq!(load(0, 1, u32::MAX), (0, false, true, 0));
         assert_eq!(load(0, 2, 0), (0, true, false, 2));
         assert_eq!(load(1, 2, 0), (Error::EndOfFile.code(), false, true, 2), "the second flag is missing");
         // A file with room for one flag: the second one's error.

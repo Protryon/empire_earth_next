@@ -5,8 +5,8 @@
 //!
 //! None of it is simulation code: the sounds, the report, the devices, the camera point and the effects run on the
 //! UI and graphics threads (only a live game reaches them: the tour).
-#![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
+use crate::commands::game_actions_host::PointedTile;
 use std::ffi::CStr;
 
 use ee_audio::sound::managerobj::Node;
@@ -214,8 +214,8 @@ pub fn make_click_effect(
         sim_world,
     );
     let local = crate::gamecpp::map::local(sim_world);
-    let id = super::records::player_rts(local, sim_world).player_id;
-    if let Some((handle, player)) = made.zip(PlayerId::from_index(id as usize)) {
+    if let Some(handle) = made {
+        let player = super::records::player_id(local, sim_world);
         super::fx_world::set_local(owner, handle, player, sim_world);
     }
 }
@@ -235,6 +235,12 @@ pub(crate) struct GroundPick<'w, T> {
     pub hit: bool,
     pub position: T,
     pub tile: Option<&'w ee_sim::world::Tile>,
+}
+
+impl From<GroundPick<'_, [i32; 2]>> for PointedTile {
+    fn from(pick: GroundPick<'_, [i32; 2]>) -> Self {
+        Self { hit: pick.hit, tile: pick.tile.and_then(|t| t.key()), at: pick.position }
+    }
 }
 
 fn resolve_ground_pick<T>(
@@ -365,6 +371,9 @@ mod tests {
         assert!(pick.hit);
         assert_eq!(pick.position, [2, 4]);
         assert_eq!(pick.tile.unwrap().key(), key);
+        let pointed = PointedTile::from(pick);
+        assert_eq!(pointed.tile, key);
+        assert_eq!(pointed.direct(), Some([2, 4]));
     }
 
     #[test]
@@ -379,6 +388,10 @@ mod tests {
         assert!(!pick.hit);
         assert_eq!(pick.position, [0, 0]);
         assert_eq!(pick.tile.unwrap().height(), 3.0);
+        let pointed = PointedTile::from(pick);
+        assert_eq!(pointed.tile, key);
+        assert_eq!(pointed.at, [0, 0]);
+        assert_eq!(pointed.direct(), None);
 
         let empty = resolve_ground_pick(&world, (None, None), || (None, [3, 5]));
         assert!(!empty.hit);

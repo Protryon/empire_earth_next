@@ -8,7 +8,6 @@
 //! The VM retains the read token and scratch.
 #![cfg(not(test))]
 #![allow(clippy::missing_safety_doc)] // each function's contract is its doc's "Safety:"
-#![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
 mod admission;
 mod micro;
@@ -25,14 +24,16 @@ use crate::ids::TechnologyId;
 use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::{Domains, EEUnitCategory};
+use crate::units::uu_tiles::wrapping_distance_squared;
 use ee_data::known;
 use std::ffi::{c_int, CStr, CString};
 
 use crate::ai::lua_api::*;
 use crate::ai::names_db::class_at;
+use crate::ai::trace_line::CommandTrace;
 use crate::ai::units_command::{message, Execution, Message as EeAiUnitsMessage, Value as V};
 use crate::ai::units_events::{is_building, Event, Notice, Notification};
-use crate::ai::units_lua::{self, EeAiUnitsFilter, EeAiUnitsSortEntry, MAX_IDS};
+use crate::ai::units_lua::{self, EeAiUnitsFilter, EeAiUnitsSortEntry, Refusal, MAX_IDS};
 use crate::ai::units_save::UnitEventKind;
 use crate::ai::units_state::*;
 use crate::ai::CpHandle;
@@ -41,8 +42,8 @@ use crate::world::{view::Header, ClassView, PlayerView, StatsView, TileView, Uni
 use ee_base::math::um;
 
 use admission::{
-    begin, begin_selection, done, ids_len, order_tiles, point_arg, result, run, trace_cmd, valid_order_point, Test,
-    BAD_ARGUMENT, CANNOT_AFFORD, CANNOT_DO, CANNOT_PLACE, COST_COMMAND, LIMIT, NOT_SEEN, OK, UNEXPLORED,
+    accept, begin, begin_selection, done, ids_len, order_tiles, point_arg, refuse, run, trace_cmd, valid_order_point,
+    Test, COST_COMMAND,
 };
 pub(super) use micro::MicroScan;
 pub(crate) use micro::{on_dealt_in, on_taken_in, swaps_notice, unit_notice, DamageNotice};
@@ -56,17 +57,13 @@ use orders::{
 use orders::{plain, queue, tech_by_name};
 #[cfg(test)]
 use places::tile_size;
-use places::{
-    lua_drop_site, lua_enemy_force, lua_find_site, lua_player_file, lua_shore, lua_test_town, lua_wall, NOT_IN_EPOCH,
-};
+use places::{lua_drop_site, lua_enemy_force, lua_find_site, lua_player_file, lua_shore, lua_test_town, lua_wall};
 use reads::{
     lua_events, lua_get, lua_map, lua_me, lua_memory, lua_players, lua_reach, lua_resources, lua_seen, lua_strength,
     lua_test_tile, lua_tile, lua_time, lua_unit, lua_units,
 };
 #[cfg(test)]
 use reads::{record, Record};
-#[cfg(test)]
-use routes::route;
 use routes::{lua_danger, lua_danger_box, lua_gatherers, lua_mark, lua_path_len, lua_route};
 use table::{Traced, Untraced, UNITS_FUNCTIONS, UNITS_FUNCTION_COUNT};
 
@@ -420,7 +417,7 @@ impl<'t> BindingWorld<'t> {
 #[derive(Clone, Copy)]
 struct Actor {
     handle: PlayerHandle,
-    id: u32,
+    id: crate::ids::PlayerId,
     sees_all: bool,
     tree: Option<crate::ids::TechTreeId>,
     enemies: [bool; crate::world::view::EE_WORLD_PLAYER_SLOTS],
@@ -432,7 +429,7 @@ impl Actor {
     fn capture(p: PlayerView<'_>) -> Self {
         Self {
             handle: p.key(),
-            id: p.id(),
+            id: p.player_id(),
             sees_all: p.sees_all(),
             tree: p.tech_tree_id(),
             enemies: std::array::from_fn(|i| p.enemy(i) != 0),
@@ -444,7 +441,7 @@ impl Actor {
     fn key(&self) -> PlayerHandle {
         self.handle
     }
-    fn id(&self) -> u32 {
+    fn player_id(&self) -> crate::ids::PlayerId {
         self.id
     }
     fn sees_all(&self) -> bool {
@@ -463,10 +460,10 @@ impl Actor {
         self.view(world).into_iter().flat_map(move |p| p.units_in(world))
     }
     fn allied(&self, p: &PlayerView<'_>) -> bool {
-        self.handle == p.key() || !self.enemies.get(p.id() as usize).copied().unwrap_or(false)
+        self.handle == p.key() || !self.enemies[p.player_id().index()]
     }
     fn tile_seen(&self, tile: &TileView<'_>) -> bool {
-        tile.visibility(self.id as usize) > 1 || self.sees_all
+        tile.visibility(self.id.index()) > 1 || self.sees_all
     }
 }
 
@@ -535,7 +532,7 @@ impl<'t> CommandSeat<'t> {
     }
 
     fn tile_explored(&self, tile: &TileView<'_>) -> bool {
-        tile.visibility(self.me.id() as usize) > 0 || self.me.sees_all()
+        tile.visibility(self.me.player_id().index()) > 0 || self.me.sees_all()
     }
 
     /// Recheck the attacker after goal callbacks. Friendly units are
@@ -730,7 +727,7 @@ fn centi(v: f32) -> i32 {
 // The state's work for the game
 
 fn tile_seen(me: &PlayerView<'_>, tile: &TileView<'_>) -> bool {
-    tile.visibility(me.id() as usize) > 1 || me.sees_all()
+    tile.visibility(me.player_id().index()) > 1 || me.sees_all()
 }
 
 fn installed_player(world: &crate::World, slot: usize) -> Option<PlayerView<'_>> {
@@ -784,7 +781,7 @@ fn forget(
 }
 
 /// The player `p`'s upgrade of class `t`'s attack (rounded) and floored range, if it has one
-fn upgrade_attack_range(world: &crate::World, r: &Remembered, players: u64) -> Option<(i32, i32)> {
+fn upgrade_attack_range(world: &crate::World, r: &Remembered, players: u64) -> Option<EnemyAttack> {
     world.class(r.unit_type)?;
     if r.player <= 0 || r.player as u64 >= players {
         return None;
@@ -792,7 +789,7 @@ fn upgrade_attack_range(world: &crate::World, r: &Remembered, players: u64) -> O
     let owner = installed_player(world, r.player as usize)?;
     let h = *owner.player().objects.upgrades.get(r.unit_type.index())?;
     let st = StatsView::from_world_handle(world, h)?;
-    Some((um::lrintf(attack_of(&st)) as i32, um::floor(st.range()) as i32))
+    Some(EnemyAttack { attack: um::lrintf(attack_of(&st)) as i32, range: um::floor(st.range()) as i32 })
 }
 
 fn installed_extent(world: &crate::World) -> (i32, i32) {
@@ -840,35 +837,20 @@ fn danger_build(
 ) {
     let (w, h) = size;
     s.danger_begin(w, h);
-    let memory: Vec<_> = s
-        .memory
-        .values()
-        .filter_map(|r| {
-            let (attack, range) = upgrade_attack_range(world, r, players)?;
-            Some((*r, attack, range))
-        })
-        .collect();
-    for &(ref r, attack, range) in &memory {
-        s.danger_remembered(r, attack, range, now);
-    }
-    s.danger_spots_and_lost(now);
-    for u in me.units_in(world) {
-        let Some([x, y]) = u.rts_fields().tile_xy else { continue };
-        if !(u.hit_points() > 0)
+    let friendly = me.units_in(world).filter_map(|u| {
+        let tile = u.rts_fields().tile_xy?;
+        if u.hit_points() <= 0
             || u.tile_in(world).is_none()
             || u.stats().is_none()
             || projectile_class(u.class_in(world))
         {
-            continue;
+            return None;
         }
-        let v = strength(&u);
-        if v > 0 {
-            s.influence_add(x, y, v);
-        }
-    }
-    for (r, attack, _) in memory {
-        s.influence_remembered(&r, attack, now);
-    }
+        let value = strength(&u);
+        (value > 0).then_some((tile, value))
+    });
+    s.danger_units(now, friendly, |r| upgrade_attack_range(world, r, players));
+    s.danger_spots_and_lost(now);
 }
 
 impl StateRef<'_> {
@@ -978,7 +960,7 @@ fn passes(
     }
     let d = if f.has_near {
         let (x, y) = u.tile_or_far();
-        let d = d2(x as i32, y as i32, f.x, f.y);
+        let d = wrapping_distance_squared([x as i32, y as i32], [f.x, f.y]);
         if d > f.r.wrapping_mul(f.r) || !on_map() {
             return None;
         }

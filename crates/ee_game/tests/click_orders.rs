@@ -72,7 +72,7 @@ fn start(owner: &WorldCell, w: &mut World) {
     w.world_record.current_player = ME.into();
     let players = [NATURE, ME, ENEMY].map(|player| {
         let mut record = Box::new(Player::new());
-        record.rts.player_id = player as _;
+        record.rts.player_id = PlayerId::from_index(player as usize).unwrap();
         record.rts.save_vis_map = true;
         if player == ME {
             record.saved.enemies[usize::from(NATURE)] = 1;

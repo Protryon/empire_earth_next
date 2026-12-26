@@ -1,11 +1,15 @@
 //! Between-tick land and surface ship routing. The caller restores the same map, unit roster,
 //! transforms and simulation clock first. Preserve the actual open/closed
 //! frontier rather than rerunning searches against potentially moved units.
-use super::{FileIn, FileOut, Item, Node, PathManager, PathRecord, RunningState, SavedSearch};
+use super::{
+    FileIn, FileOut, Item, Node, PathManager, PathRecord, RunningState, SavedGraph, SavedSearch, EE_PATH_NO_UNIT,
+};
 use crate::app::capture_record::{fnv, Fnv, FNV_BASIS};
+use crate::astar::graph_search::GraphSearch;
 use crate::astar::kinds::MachineType;
 use crate::astar::{path_search::PathSearch, pm_host};
 use crate::game_ids::TerrainType;
+use crate::ids::SavedUnitId;
 use crate::ids::UnitId;
 use crate::unit_ids::Domains;
 use crate::units::waypoints::{EeUnitsWaypoint, EeUnitsWaypoints};
@@ -120,7 +124,7 @@ struct Walker {
 }
 
 fn walker(world: &World, id: u32) -> Option<Walker> {
-    let handle = pm_host::saved_unit(world, id)?;
+    let handle = pm_host::saved_unit(world, crate::ids::SavedUnitId::new(id))?;
     if pm_host::resolve(world, id) != Some(handle) {
         return None;
     }
@@ -268,8 +272,8 @@ impl RunningState {
 /// Unit archives account for the manager node and machine independently.
 /// Check both identities before charging either. The actual frontier stays
 /// in the server turn, which restores both references together.
-pub(crate) fn pending_walkers(world: &World) -> Result<BTreeSet<crate::ids::SavedUnitId>> {
-    let mut walkers = BTreeSet::new();
+pub(crate) fn pending_walkers(world: &World) -> Result<BTreeMap<SavedUnitId, u32>> {
+    let mut walkers = BTreeMap::new();
     let Some(installed) = &world.path_manager else { return Ok(walkers) };
     let manager = installed.queues().ok_or(Error::AlreadyExists)?;
     for &index in &manager.paths {
@@ -281,13 +285,47 @@ pub(crate) fn pending_walkers(world: &World) -> Result<BTreeSet<crate::ids::Save
             || unit.rts.unit_id != node.unit
             || unit.complex.num_path_requests == 0
             || unit.waypoints.is_none()
-            || !walkers.insert(crate::ids::SavedUnitId::new(node.unit))
+            || walkers.insert(SavedUnitId::new(node.unit), 2).is_some()
         {
             return Err(Error::Failed);
         }
         PathSearch::checked_route(world, node, world.units().key_of(actor.key), actor.machine).ok_or(Error::Failed)?;
     }
+    // A long trip can still have a graph route and a local tile
+    // search in flight at once. Each contributes two independent holds.
+    let mut graph_units = BTreeSet::new();
+    for &index in &manager.auto_paths {
+        let node = manager.nodes.get(index as usize).ok_or(Error::Failed)?;
+        if node.unit == EE_PATH_NO_UNIT {
+            continue;
+        }
+        let id = SavedUnitId::new(node.unit);
+        if !graph_units.insert(id) {
+            return Err(Error::Failed);
+        }
+        checked_graph(world, node)?;
+        *walkers.entry(id).or_default() += 2;
+    }
     Ok(walkers)
+}
+
+fn checked_graph(world: &World, node: &Node) -> Result<SavedGraph> {
+    let actor = walker(world, node.unit).ok_or(Error::Failed)?;
+    let unit = world.units().get(actor.key).ok_or(Error::Failed)?;
+    if node.request.is_some()
+        || node.path_machine.is_some()
+        || node.unnamed.is_some()
+        || unit.rts.unit_id != node.unit
+        || unit.complex.num_path_requests == 0
+        || unit.waypoints.is_none()
+    {
+        return Err(Error::Failed);
+    }
+    let saved = SavedGraph::capture(world, node, &mut None).ok_or(Error::Failed)?;
+    if saved.unit as u32 != node.unit || saved.g.goal[14] != saved.unit {
+        return Err(Error::Failed);
+    }
+    Ok(saved)
 }
 
 /// Save all pending searches and completed surface waypoints. Reject graph
@@ -303,8 +341,22 @@ pub(crate) fn capture(
 ) -> Result<Option<Vec<u8>>> {
     let installed = world.path_manager.as_ref().ok_or(Error::NotFound)?;
     let m = installed.queues().ok_or(Error::AlreadyExists)?;
-    if !supported(m, graphs) {
+    if !supported(m, graphs || pending.is_some()) {
         return Err(Error::Failed);
+    }
+    let mut unit_graphs = Vec::new();
+    for (position, &index) in m.auto_paths.iter().enumerate() {
+        let node = m.nodes.get(index as usize).ok_or(Error::Failed)?;
+        if node.unit == EE_PATH_NO_UNIT && graphs {
+            continue;
+        }
+        if !pending.is_some_and(|ids| ids.contains(&SavedUnitId::new(node.unit))) {
+            return Err(Error::Failed);
+        }
+        let saved = checked_graph(world, node)?;
+        let handle = pm_host::resolve(world, node.unit).ok_or(Error::Failed)?;
+        GraphSearch::restore_route(world, &saved, handle).ok_or(Error::Failed)?;
+        unit_graphs.push((position, saved));
     }
     let mut roster = BTreeMap::new();
     for (key, unit) in world.units().iter() {
@@ -332,8 +384,12 @@ pub(crate) fn capture(
     if m.next_request_id < 0 {
         return Err(Error::Failed);
     }
-    let full = m.lcc != 0 || m.next_request_id != 0;
-    let magic = if full {
+    let full = !unit_graphs.is_empty() || m.lcc != 0 || m.next_request_id != 0;
+    // LR04 appends the native graph records with their original slots
+    // among weather and group requests. Keep older bytes for tile routes.
+    let magic = if !unit_graphs.is_empty() {
+        b"LR04"
+    } else if full {
         b"LR03"
     } else if m.updating_regions {
         b"LR02"
@@ -389,6 +445,15 @@ pub(crate) fn capture(
         saved.write(&mut bytes);
         bytes.put(Item::I32(node.l34));
     }
+    if !unit_graphs.is_empty() {
+        let cm = installed.terrain.as_deref().ok_or(Error::Failed)?;
+        bytes.put(Item::U32(crate::astar::cm_io::regions_digest_in(world, cm)));
+        bytes.put(Item::U32(unit_graphs.len().try_into().map_err(|_| Error::Failed)?));
+        for (position, saved) in unit_graphs {
+            bytes.put(Item::U32(position.try_into().map_err(|_| Error::Failed)?));
+            saved.write(&mut bytes);
+        }
+    }
     bytes.0.extend(fnv(FNV_BASIS, &bytes.0).to_le_bytes());
     Ok(Some(bytes.0))
 }
@@ -404,6 +469,7 @@ pub(crate) struct Prepared {
     running: RunningState,
     routes: BTreeMap<u32, Route>,
     searches: Vec<(Node, PathSearch)>,
+    graphs: Vec<(usize, Node, GraphSearch)>,
 }
 
 impl Prepared {
@@ -417,7 +483,11 @@ impl Prepared {
         if fnv(FNV_BASIS, data) != u64::from_le_bytes(*check) {
             return Err(Error::Failed);
         }
-        Self::decode(world, m, &mut Reader(data)).map_err(|_| Error::Failed)
+        let saved = Self::decode(world, m, &mut Reader(data)).map_err(|_| Error::Failed)?;
+        if graphs {
+            saved.check_positions(m.auto_paths.len())?;
+        }
+        Ok(saved)
     }
 
     fn decode(world: &World, manager: &PathManager, file: &mut Reader<'_>) -> std::result::Result<Self, i32> {
@@ -425,7 +495,7 @@ impl Prepared {
         if Some(u64::from_le_bytes(file.take()?)) != terrain(world) {
             return Err(-1);
         }
-        let running = if &version == b"LR03" {
+        let running = if matches!(&version, b"LR03" | b"LR04") {
             let state = RunningState::read_native(&mut file.0).map_err(|_| -1)?;
             // Graph requests may just have been reissued. Never rewind
             // past their allocated IDs when publishing the saved cursor.
@@ -497,17 +567,69 @@ impl Prepared {
             };
             searches.push((node, machine));
         }
+        let mut graphs = Vec::new();
+        if &version == b"LR04" {
+            let cm = world.path_manager.as_ref().and_then(|m| m.terrain.as_deref()).ok_or(-1)?;
+            if file.u32()? != crate::astar::cm_io::regions_digest_in(world, cm) {
+                return Err(-1);
+            }
+            let count = file.u32()? as usize;
+            if count == 0 || count > routes.len() {
+                return Err(-1);
+            }
+            let mut graph_units = BTreeSet::new();
+            let mut last = None;
+            for _ in 0..count {
+                let position = file.u32()? as usize;
+                let saved = SavedGraph::read(file)?;
+                let unit = saved.unit as u32;
+                if last.is_some_and(|last| position <= last) || !graph_units.insert(unit) {
+                    return Err(-1);
+                }
+                last = Some(position);
+                let route = routes.get(&unit).ok_or(-1)?;
+                let handle = world.units().key_of(route.walker.key).ok_or(-1)?;
+                if route.count == 0 {
+                    return Err(-1);
+                }
+                let search = GraphSearch::restore_route(world, &saved, handle).ok_or(-1)?;
+                let mut node = Node { unit, ..Default::default() };
+                saved.restore_fields(&mut node);
+                graphs.push((position, node, search));
+            }
+        }
         if !file.0.is_empty() {
             return Err(-1);
         }
-        Ok(Self { running, routes, searches })
+        Ok(Self { running, routes, searches, graphs })
+    }
+
+    /// Only requests from other owners are reissued by the storm and
+    /// group loaders. Restore graph nodes between them in queue order.
+    pub(crate) fn check_positions(&self, requests: usize) -> Result<()> {
+        if self.graphs.iter().enumerate().any(|(i, (position, _, _))| *position > requests + i) {
+            return Err(Error::Failed);
+        }
+        Ok(())
     }
 
     pub(crate) fn install(self, world: &mut World) {
+        let mut graphs = Vec::new();
+        for (position, mut node, machine) in self.graphs {
+            node.graph_machine = Some(machine.install_route(world));
+            graphs.push((position, node));
+        }
         let (units, searches, installed) = world.land_restore_parts();
         let m = installed.queues_mut().unwrap();
         m.loaded_running = Some(self.running);
         m.apply_running();
+        for (position, node) in graphs {
+            let key = self.routes[&node.unit].walker.key;
+            units.add_holder(key);
+            units.add_holder(key);
+            m.auto_paths.insert(position, m.nodes.len() as u32);
+            m.nodes.push(node);
+        }
         for (mut node, machine) in self.searches {
             let key = self.routes[&node.unit].walker.key;
             // Both the queue node and its machine own the walker.
@@ -528,6 +650,8 @@ impl Prepared {
 
 /// Restore to an idle standalone manager. Nothing changes on rejection.
 pub fn restore(world: &mut World, bytes: &[u8]) -> Result<()> {
-    Prepared::read(world, bytes, false)?.install(world);
+    let queue = Prepared::read(world, bytes, false)?;
+    queue.check_positions(0)?;
+    queue.install(world);
     Ok(())
 }

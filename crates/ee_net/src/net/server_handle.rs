@@ -689,10 +689,8 @@ pub(crate) mod tests {
     #[test]
     fn a_local_game_starts_while_another_program_has_the_games_port() {
         let taken = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
-        let offset = i32::from(taken.local_addr().unwrap().port()) - 33334;
         let runtime = crate::runtime::NetRuntime::new().unwrap();
-        let sockets = crate::net::tokio_host::TokioHost::with_port_offset(runtime.net_handle(), offset);
-        let plugin: Arc<Plugin> = Arc::new(plugin::Tcp::new(Box::new(sockets)));
+        let plugin = sockets(&runtime, taken.local_addr().unwrap().port());
 
         let network = server_on(&plugin, Some(NetworkGame { adapter: 0 }), Arc::default());
         assert_eq!(network.is_published(), Some(false), "the port is taken");
@@ -849,9 +847,33 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn sockets(runtime: &crate::runtime::NetRuntime, port: u16) -> Arc<Plugin> {
-        let offset = i32::from(port) - 33334;
+        // The plug-in reserves -1 for any port. An actual peer at 33333 needs the positive offset 65535.
+        let offset = if port == 0 { plugin::ANY_PORT } else { i32::from(port.wrapping_sub(33334)) };
         let sockets = crate::net::tokio_host::TokioHost::with_port_offset(runtime.net_handle(), offset);
         Arc::new(plugin::Tcp::new(Box::new(sockets)))
+    }
+
+    /// Let the server bind port zero and keep its socket open. A probe that drops its socket before
+    /// publication lets another parallel test take the port.
+    pub(crate) fn published_port(plugin: &Plugin, server: &plugin::Server) -> u16 {
+        let socket = server.datagram.expect("published network game");
+        let port = plugin.host.local_address(socket).unwrap().port();
+        assert_ne!(port, 0);
+        port
+    }
+
+    #[test]
+    fn simultaneous_publishers_keep_distinct_ports_for_their_clients() {
+        let a = Hosted::new();
+        let b = Hosted::new();
+        assert_ne!(a.port, b.port);
+        for port in [a.port, b.port, 33333] {
+            let offset = sockets(&a.runtime, port).host.port_offset();
+            assert_ne!(offset, plugin::ANY_PORT);
+            assert_eq!((33334 + offset) as u16, port);
+        }
+        b.stop();
+        a.stop();
     }
 
     impl Hosted {
@@ -861,7 +883,6 @@ pub(crate) mod tests {
 
         fn with(messages: MessageIo<usize>) -> Self {
             let runtime = crate::runtime::NetRuntime::new().unwrap();
-            let port = std::net::UdpSocket::bind("0.0.0.0:0").unwrap().local_addr().unwrap().port();
             let received = Arc::new(Received::default());
             let messages = MessageIo {
                 import: Box::new(|bytes| {
@@ -875,8 +896,10 @@ pub(crate) mod tests {
             };
             let network = Some(NetworkGame { adapter: 0 });
             let services = Box::new(received.clone());
-            let server = server_with(&sockets(&runtime, port), network, services, messages);
+            let plugin = sockets(&runtime, 0);
+            let server = server_with(&plugin, network, services, messages);
             assert_eq!(server.is_published(), Some(true));
+            let port = published_port(&plugin, server.live().unwrap().host.published().unwrap());
             assert_eq!(server.start_threads(), Ok(()));
             Self { server, received, port, runtime }
         }

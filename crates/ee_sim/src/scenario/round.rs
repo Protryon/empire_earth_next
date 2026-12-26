@@ -3,8 +3,6 @@
 //! the chat text cleared), then any pending cinematic exit. The manager state is read again after
 //! every callback (an effect may start or end a cinematic, show a dialog, schedule or re-arm a timed effect).
 
-#![allow(clippy::unnecessary_cast)]
-
 use super::sm_capture::{EeScenarioCapTriggerBefore, TriggerCapture};
 use super::trigger_members::{Evaluation, TriggerCall, TriggerCheck};
 use super::{lists::ScenarioElementKind, manager::EeScenarioManagerFields, store::ScenarioManager};
@@ -65,7 +63,7 @@ pub(super) enum Tick {
 }
 
 pub(super) fn advance(manager: &mut ScenarioManager, tick_ms: f32, speed: f32, cinematic: bool, human: bool) -> Tick {
-    let delta = if cinematic { tick_ms / speed } else { tick_ms };
+    let delta = elapsed(tick_ms, speed, cinematic);
     manager.fields.time += delta;
     manager.fields.trigger_timer += delta;
     if !human {
@@ -74,6 +72,14 @@ pub(super) fn advance(manager: &mut ScenarioManager, tick_ms: f32, speed: f32, c
         Tick::MoveCamera
     } else {
         TriggerRound::start(manager).map_or(Tick::Idle, Tick::Ready)
+    }
+}
+
+fn elapsed(tick_ms: f32, speed: f32, cinematic: bool) -> f32 {
+    if cinematic {
+        tick_ms / speed
+    } else {
+        tick_ms
     }
 }
 
@@ -266,7 +272,7 @@ impl OfflineRun<'_> {
                             Ok(None) => {}
                         }
                     }
-                    let source = Roster::Installed { cinematic: round.victory.cinematic };
+                    let source = Roster::Installed { cinematic: round.victory.cinematic, local: round.victory.local };
                     match schedule.cursor.select(world, source, id, schedule.tick_ms, schedule.speed) {
                         Selection::Due(Due::Trigger(index)) => {
                             let trigger = OfflineTrigger {
@@ -411,7 +417,7 @@ pub(super) enum Work {
 #[derive(Clone, Copy)]
 enum Roster {
     Published(crate::world::view::Header),
-    Installed { cinematic: bool },
+    Installed { cinematic: bool, local: Option<crate::ids::PlayerId> },
 }
 
 enum Selection {
@@ -452,15 +458,29 @@ impl Update {
         }
         let cinematic = match roster {
             Roster::Published(header) => header.of(world).in_cinematic(),
-            Roster::Installed { cinematic } => cinematic,
+            Roster::Installed { cinematic, .. } => cinematic,
         };
+        let ended = matches!(self, Self::Start | Self::OfflineStart)
+            && world
+                .scenario_mut()
+                .manager_mut(id)
+                .expect("live manager")
+                .pass_message(elapsed(tick_ms, speed, cinematic));
         if matches!(self, Self::OfflineStart) {
-            offline_dialog(world, id, cinematic);
+            let local = match roster {
+                Roster::Published(header) => header.of(world).current_player_id(),
+                Roster::Installed { local, .. } => local,
+            };
+            if ended {
+                world.cinematic_cue(crate::world::outputs::CinematicCue::HideMessages);
+            }
+            offline_dialog(world, id, cinematic, local);
             *self = Self::AfterDialog;
         }
         if matches!(self, Self::Start) {
             let manager = world.scenario().manager(id).expect("live manager");
-            if !manager.messages.items.is_empty() && manager.fields.showing_dialog.is_none() {
+            // (a message that ends without another one leaves the screen)
+            if ended || (!manager.messages.items.is_empty() && manager.fields.showing_dialog.is_none()) {
                 *self = Self::AfterDialog;
                 return Selection::Dialog;
             }
@@ -542,6 +562,9 @@ pub enum RoundAction {
 /// Select after querying the game's paused state. A voice stops sounds
 /// before the UI takes its copy, so return only the index and that decision.
 pub(super) fn dialog(manager: &ScenarioManager, cinematic: bool) -> Option<(usize, bool)> {
+    if let Some(playing) = manager.fields.playing {
+        return Some((playing.index, !manager.messages.items.get(playing.index)?.sound.bytes().is_empty()));
+    }
     let (i, msg) = manager.messages.items.iter().enumerate().find(|(_, msg)| !cinematic || msg.fields.is_cinematic)?;
     Some((i, !msg.sound.bytes().is_empty()))
 }
@@ -565,6 +588,7 @@ impl super::store::ScenarioStore {
         payload: &[u8],
         [serial, active]: [u64; 2],
         timer_flags: Option<&[u8]>,
+        messages: Option<super::shared_messages::SavedMessages>,
     ) -> Result<crate::ids::ScenarioManagerId, &'static str> {
         // Reusing a serial in a running session could acknowledge a different
         // message. Reject a conflicting sequence before allocating any slots.
@@ -584,6 +608,12 @@ impl super::store::ScenarioStore {
             }
         }
         state.fields.showing_dialog = DialogId::from_serial(active);
+        if let Some(messages) = messages {
+            if let Err(error) = self.restore_messages(manager, messages, true) {
+                self.remove_manager(manager);
+                return Err(error);
+            }
+        }
         self.dialog_serial = serial;
         Ok(manager)
     }
@@ -603,7 +633,7 @@ impl DialogCompletion {
             return false;
         }
         if !self.paused {
-            offline_dialog(world, victory.manager, victory.cinematic);
+            offline_dialog(world, victory.manager, victory.cinematic, victory.local);
         }
         true
     }
@@ -623,6 +653,9 @@ impl DialogId {
     /// Accept once, before the pause check. A paused game leaves the next
     /// message queued until a later round can present it.
     pub fn complete(self, world: &mut crate::World, manager: crate::ids::ScenarioManagerId) -> bool {
+        if world.scenario().shares_messages() {
+            return false;
+        }
         let Some(m) = world.scenario_mut().manager_mut(manager) else { return false };
         if m.fields.showing_dialog != Some(self) {
             return false;
@@ -644,20 +677,35 @@ fn commit_dialog(
 ) -> DialogId {
     store.dialog_serial = store.dialog_serial.checked_add(1).expect("dialog serial exhausted");
     let id = DialogId(store.dialog_serial);
-    finish_dialog(store.manager_mut(manager).expect("live manager"), index, id);
+    let shared = store.shares_messages();
+    let shown = store.manager_mut(manager).expect("live manager");
+    if shared {
+        shown.start_message(index);
+        shown.fields.showing_dialog = Some(id);
+    } else {
+        finish_dialog(shown, index, id);
+    }
     id
 }
 
 /// With no presenter there is no callback between choosing the message
-/// and recording it. Completion still requires an explicit dialog input.
-fn offline_dialog(world: &mut crate::World, manager: crate::ids::ScenarioManagerId, cinematic: bool) {
+/// and recording it. Only single-player completion requires a dialog input.
+fn offline_dialog(
+    world: &mut crate::World,
+    manager: crate::ids::ScenarioManagerId,
+    cinematic: bool,
+    local: Option<crate::ids::PlayerId>,
+) {
     let store = world.scenario_mut();
     let Some(m) = store.manager(manager) else { return };
     if m.fields.showing_dialog.is_none() {
         if let Some((index, _)) = dialog(m, cinematic) {
-            let message = m.messages.items[index].clone_of();
+            let line = &m.messages.items[index];
+            let message = store.shows(line, local).then(|| line.clone_of());
             let id = commit_dialog(store, manager, index);
-            world.scenario_dialog(id, message);
+            if let Some(message) = message {
+                world.scenario_dialog(id, message);
+            }
         }
     }
 }
@@ -676,8 +724,14 @@ pub enum DialogAction {
     Hide,
     Stop,
     Post(super::elements::EESMDialogMessage),
+    /// The message is for other players: nothing of it is shown here.
+    Elsewhere,
     ClearCamera,
-    Move { unit: Option<crate::ids::UnitHandle>, speed: i32, facing: bool },
+    Move {
+        unit: Option<crate::ids::UnitHandle>,
+        speed: i32,
+        facing: bool,
+    },
     Finish(usize),
 }
 
@@ -690,6 +744,13 @@ impl Dialog {
         cinematic: bool,
     ) -> DialogAction {
         let Some(m) = world.scenario().manager(manager) else { return DialogAction::Hide };
+        if let (Self::Choose, Some((index, _))) = (&*self, dialog(m, cinematic)) {
+            let local = crate::ids::PlayerId::from_index(world.world_record.current_player as usize);
+            if !world.scenario().shows(&m.messages.items[index], local) {
+                *self = Self::Moved(index);
+                return DialogAction::Elsewhere;
+            }
+        }
         let action = self.next(m, cinematic, |id| crate::units::uu_cases::world_unit_in(world, id));
         if let DialogAction::Finish(index) = action {
             commit_dialog(world.scenario_mut(), manager, index);
@@ -814,9 +875,10 @@ impl<'w> EeScenarioRoundHost<'w> {
             }
             let work = schedule.cursor.resume(
                 world,
-                self.scene
-                    .header
-                    .map_or_else(|| Roster::Installed { cinematic: self.scene.cinematic(world) }, Roster::Published),
+                self.scene.header.map_or_else(
+                    || Roster::Installed { cinematic: self.scene.cinematic(world), local: self.scene.offline_local },
+                    Roster::Published,
+                ),
                 self.manager,
                 schedule.tick_ms,
                 schedule.speed,
@@ -1413,14 +1475,14 @@ mod tests {
         assert_eq!(host.resume(&mut world, &mut schedule).0, Work::Idle);
         assert_eq!(world.scenario().manager(mid).unwrap().fields.time, 50.);
         let first = world.scenario().manager(mid).unwrap().fields.showing_dialog.unwrap();
-        offline_dialog(&mut world, mid, false);
+        offline_dialog(&mut world, mid, false, None);
         let m = world.scenario().manager(mid).unwrap();
         assert_eq!(m.messages.items.len(), 1);
         assert!(!m.messages.items[0].fields.is_cinematic);
         assert!(first.complete(&mut world, mid));
-        offline_dialog(&mut world, mid, true);
+        offline_dialog(&mut world, mid, true, None);
         assert!(world.scenario().manager(mid).unwrap().fields.showing_dialog.is_none());
-        offline_dialog(&mut world, mid, false);
+        offline_dialog(&mut world, mid, false, None);
         let second = world.scenario().manager(mid).unwrap().fields.showing_dialog.unwrap();
         assert_ne!(first, second);
         assert!(!first.complete(&mut world, mid));

@@ -544,7 +544,100 @@ The HUD's reads of the current player (`hud_views`) take the `World` itself now,
   recorded cases of the original's screens still have their `result` lines; the replays skip them.
 - The original's own box selection, right drag, frame and minimap drawing, which only their recordings ran, are gone.
 - The scenario editor's first rows and tool bar buttons are `FirstRow` and `ToolbarAction`.
-- Next step: a type `Statistic` for a player's 31 statistics series, which are plain numbers in about 25 files of `ee_sim`
-  and `ee_game` (`units/player_stats.rs`). Their numbers stay in saves, scenario conditions, Lua and the match reports.
-- Left: the saved game's own functions (`SaveIo`, 72 files) hand status numbers on, and so do the clocks and threads of
-  `rts/physics.rs`. The civilization builder's functions do too (`civilization/`, with the lane of the upgrades).
+- The graphics quality is a `Quality` with its preset, and a detail level a `DetailLevel` (`menu/settings.rs`), for the form
+  and the screen alike. EE-SIM's lobby choices name the lobby's `Control`; a `--lobby` number of no control is refused.
+- [Batch 37](#player-statistics-and-worker-messages-batch-37) introduced `Statistic`. Batches 38, 40 and 41 carried
+  the file and timing errors through `SaveIo`, physics and the civilization builder.
+
+## Graphics and form controls (batch 35)
+
+The rest of `rust-base1-left` joined in 163a8fee5b. Settings use `Quality` and `DetailLevel` through the form
+and the screen. The loading screen, the save form and the name box each define their control numbers in one
+place. EE-SIM validates the control in `--lobby` and reports an unknown number to the caller.
+
+The settings tour and both editors passed on Linux. See the [batch checks](modernization-passes.md#batch-35).
+
+## Player statistics and worker messages (batch 37)
+
+A player's 31 series now have one type, [`Statistic`](../../crates/ee_sim/src/units/players/player_stats.rs).
+The simulation, scenario conditions and match reports use the same names. The file and script interfaces
+keep the original numbers. Series zero is a real variable. A unit or a resource with no corresponding
+statistic maps to `None`. Tests check the reserved series and the stock order separately.
+
+[`MessageThread<M>`](../../crates/ee_base/src/ts/thread.rs) owns the requests it queues. The loader and
+physics worker each accept their own messages. Removing a request returns `None` when the queue is
+empty. A producer may post between publication and startup. The worker keeps those requests in order,
+including a barrier or a request to quit. Dispatch runs outside the queue lock so an event handler can
+post a follow-up request.
+
+## Save errors (batch 38)
+
+[`SaveIo`](../../crates/ee_sim/src/units/saving/save_prim.rs) returns `fs::Result<()>` for a field and a
+typed result for a byte count. The sections that use it propagate the file error directly. Older game
+interfaces still convert a result to the numeric status at the boundary. A malformed record and a failed
+file operation keep their distinct errors.
+
+A read into an existing field can change only the first few bytes. It must leave the rest of that field
+alone. Use `read_word` only when the whole value will be discarded on error. Tests cover a partial
+level, a group member or destination in progress, the three reads of a rule header, and the map sections
+that finish writing after the first error. The order and widths of the fields on disk are unchanged.
+
+## Physics timing and save errors (batch 40)
+
+[Physics](../../crates/ee_game/src/rts/physics.rs) distinguishes a signalled event from a timeout.
+A start returns the timer or the thread it created. A timeout stops the old timer, tries to start a
+new one and waits for a signal before running another tick. A zero millisecond system interval still
+uses the platform minimum. It stays zero in the file.
+
+The physics record and the multiplayer counters return file errors directly. Loading a running game
+always tries to restart the timer. A failed read wins over that attempt, including when the timer
+also fails. The test for a truncated record used to report success after a successful restart.
+The ticker now also rejects a nonpositive or nonfinite duration and a zero tick rate. Timing fields
+are checked together before publishing the rate. The order and widths on disk are unchanged.
+
+## Civilization file and builder errors (batch 41)
+
+The campaign, builder and player choice use the [same file loader](../../crates/ee_game/src/civilization/civ_load.rs).
+It tries the game directory before the user's. Each attempt keeps the legacy handling of partially
+read upgrades. If both attempts fail the original error survives. Test recordings keep the numbers
+from the original file operations.
+
+[Builder events](../../crates/ee_game/src/civilization/civ_builder.rs) distinguish a missing file,
+an unavailable selection, a reserved name, missing text and a pause failure. A failed load leaves the
+current edit, upgrades and points alone. A failed save title update leaves the next accepted name in
+save mode. A builder that finds the game already paused leaves that pause in place on close.
+
+## Workspace lints (batch 42)
+
+Sixteen of the 21 crates use the workspace rule that forbids unsafe code. It covers their tests,
+examples and binaries as well as their libraries. The platform and Lua bindings retain their own
+policies. The game denies unsafe code with local exceptions for the legacy symbols. The data library
+still forbids unsafe code. A separate startup benchmark in that package measures allocations.
+
+Clippy found the same 1,454 redundant casts on Linux and the Windows target. The cleanup preserves
+the integer conversions that change width or signedness. At the end of this pass no Rust source file
+in the workspace suppresses `unnecessary_cast` or `useless_conversion`. Removing stale argument-count
+exceptions and passing typed data reduced the lines mentioning `too_many_arguments` from 182 to 144.
+This count includes scopes covering multiple functions.
+
+- The physics model passes the speed inputs together. It still reads the waypoint count after choosing a mode.
+- The map loader takes one file version and one tile coordinate. A generator returns the start position
+  or `None` when the caller must use the origin.
+- The renderer reads the player and yaw from the frame. A message builds its camera move before dispatch.
+  A test pins the turn angle to the same floating-point bits.
+
+## Redirecting the game logs (batches 78 and 79)
+
+There are two owners on Windows. `ee_base` installs the process handle for the game log.
+`ee_game_platform` redirects descriptor 2 in the C runtime while EE-SIM plays each game in
+a batch. Changing one does not redirect the other.
+
+In the first case the file lends its handle to `SetStdHandle`. On error the file closes.
+On success the process keeps the handle until it exits. A Windows test rejects an exclusive
+handle and checks that the file is free again. A child process also checks the bytes written
+to a log with a non-ASCII name, without redirecting the test runner.
+
+EE-SIM keeps the saved descriptor for the end of the batch game. Paths on Windows go
+through the wide file API. The fixture and driver now choose standard output or standard
+error by name. The child test checks both redirection and restoration. The platform changes
+passed Clippy on Linux and for Windows and macOS. The rejection test requires Windows.

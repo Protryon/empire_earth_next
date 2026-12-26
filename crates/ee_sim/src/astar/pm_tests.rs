@@ -354,7 +354,7 @@ fn graph_requests() {
     let mut m = PathManager::default();
     let request = |m: &mut PathManager, host: &mut Fake, to| {
         let call = PathCall::RequestPath {
-            player: 2,
+            player: crate::ids::PlayerId::new(2).unwrap().into(),
             from: (0, 0),
             to,
             flags: Default::default(),
@@ -531,8 +531,8 @@ fn pending_last_first() {
     let sim_world = &mut crate::World::new();
     let mut host = Fake::new(3, 1);
     let mut m = PathManager::default();
-    m.pending.push(Pending { unit: 4, x: 1, y: 1 });
-    m.pending.push(Pending { unit: 5, x: 2, y: 2 });
+    m.pending.push(Pending { unit: SavedUnitId::new(4), tile: (1, 1) });
+    m.pending.push(Pending { unit: SavedUnitId::new(5), tile: (2, 2) });
     m.request_pending_paths(&mut host, sim_world);
     assert!(m.pending.is_empty());
     let units = host.pending;
@@ -545,7 +545,9 @@ fn native_pending_walkers_skip_saved_searches_before_retrying_in_reverse() {
     let mut world = crate::World::new();
     install(&mut world);
     let installed = world.path_manager.as_mut().unwrap();
-    installed.stage_walkers((4..=7).map(|unit| Pending { unit, x: unit as i32, y: 1 })).unwrap();
+    installed
+        .stage_walkers((4..=7).map(|unit| Pending { unit: SavedUnitId::new(unit), tile: (unit as i32, 1) }))
+        .unwrap();
     let mut map = crate::world::Map::new(1.0);
     map.rts.size = 4;
     world.install_map(Box::new(map));
@@ -596,7 +598,7 @@ fn quiet_group_request_finishes_in_the_admitting_edit() {
     let owner = install_for_test();
     let probe = Single(owner.clone(), AtomicUsize::new(0));
     let order = PathCall::RequestPath {
-        player: 2,
+        player: crate::ids::PlayerId::new(2).unwrap().into(),
         from: (0, 0),
         to: (3, 4),
         flags: Default::default(),
@@ -682,7 +684,7 @@ fn first_graph_run_is_borrowed_until_capture_and_cannot_overwrite_a_replacement(
                         target: GraphTarget { unit: None, request: None },
                         modifier: None,
                         tiles: [(1, 2), (3, 4)],
-                        player: 1,
+                        player: crate::ids::PlayerId::new(1).unwrap().into(),
                         unlimited: false,
                     };
                     probe.writes.store(0, Ordering::Relaxed);
@@ -1081,7 +1083,11 @@ fn stale_pending_capture_keeps_the_original_queue_before_discarding_it() {
     let store: &dyn GameWorld = owner.as_ref();
     for unit in [7, 9] {
         assert_eq!(
-            store.update(|sim_world| call(store, PathCall::AddPending { unit, tile: (1, 2) }, sim_world)),
+            store.update(|sim_world| call(
+                store,
+                PathCall::AddPending(Pending { unit: SavedUnitId::new(unit), tile: (1, 2) }),
+                sim_world
+            )),
             PathReply::Done
         );
     }
@@ -1325,7 +1331,7 @@ fn final_machine_release_exposes_no_spare_and_reclaims_only_the_original_pool() 
                         target: GraphTarget { unit: Some(unit), request: None },
                         modifier: None,
                         tiles: [(1, 2), (3, 4)],
-                        player: 1,
+                        player: crate::ids::PlayerId::new(1).unwrap().into(),
                         unlimited: false,
                     };
                     host.start_graph(graph, start, 8, sim_world);
@@ -1635,9 +1641,11 @@ fn queued_paths_keep_a_deferred_unit_that_new_searches_cannot_bind() {
         assert!(world.unit_ids.unregister(7, Some(UnitHandle::fixture(0x1100))));
     });
     assert_eq!(services.held_unit(7), Some(UnitHandle::fixture(0x1100)));
-    assert_eq!(owner.inspect(|world| crate::astar::pm_host::saved_unit(world, 7)), None);
+    assert_eq!(owner.inspect(|world| crate::astar::pm_host::saved_unit(world, SavedUnitId::new(7))), None);
     let seed = owner.inspect(|world| world.gameplay_seed());
-    assert!(services.begin_unit_path(PathWalker::Saved(7), PathOrigin::Pending { to: (2, 3) }, sim_world).is_none());
+    assert!(services
+        .begin_unit_path(PathWalker::Saved(SavedUnitId::new(7)), PathOrigin::Pending { to: (2, 3) }, sim_world)
+        .is_none());
     assert_eq!(owner.inspect(|world| world.gameplay_seed()), seed);
     owner.update(|world| assert!(!world.unit_ids.unregister(7, Some(UnitHandle::fixture(0x1100)))));
     assert_eq!(services.held_unit(7), None);
@@ -1719,7 +1727,7 @@ fn request_endpoints_resolve_the_current_map_before_clamping() {
     let bound =
         owner.update(|sim_world| services.begin_unit_path(PathWalker::Handle(None), origin, sim_world)).unwrap();
     assert_eq!(bound.endpoints, Endpoints { map: handle, tiles });
-    assert!(matches!(bound.search, UnitSearch::Graph { player: 0, count: 1 }));
+    assert!(matches!(bound.search, UnitSearch::Graph { player: crate::ids::PlayerId::GAIA, count: 1 }));
     let tile = owner
         .update(|sim_world| {
             services.begin_unit_path(

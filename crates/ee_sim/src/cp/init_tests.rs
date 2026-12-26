@@ -14,10 +14,10 @@ fn table() -> Vec<EeCpBehavior> {
         .collect()
 }
 
-fn run(difficulty: i32, player: u32, cheat: bool) -> EeCpFields {
+fn run(difficulty: i32, player: u8, cheat: bool) -> EeCpFields {
     let t = table();
     let mut f = EeCpFields { lcc4: 77, ..Default::default() };
-    init(&mut f, &t, difficulty, player, cheat);
+    init(&mut f, &t, difficulty, crate::ids::PlayerId::new(player).unwrap(), cheat);
     f
 }
 
@@ -66,7 +66,7 @@ fn the_values_are_the_cpp_lines_over_the_table() {
 
 #[test]
 fn the_difficulty_and_the_cheat_are_the_caller_s() {
-    let f = run(0, 20, false);
+    let f = run(0, 10, false);
     assert_eq!((f.difficulty, f.seed), (0, 0));
     assert!(!f.is_cheating);
 }

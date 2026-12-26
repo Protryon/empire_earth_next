@@ -1,6 +1,8 @@
 # Splitting `ee_sim`
 
-What the crate's lines are, which modules hold each other, and what a split would gain. This is a plan: nothing has moved. The numbers are of d4e878410b (2026-12-23) and come from
+The [unit folders](#folders-inside-units) are in place as of batch 70. All still compile in
+`ee_sim`. The rest of this study records the dependency graph and build times at
+`d4e878410b` (2026-12-23). To reproduce the graph, use the following commands.
 
 ```
 python -I tools/port/sim_graph.py lines | edges | items FROM TO | world | cycles
@@ -100,34 +102,42 @@ One `rustc` each, dev profile, `CARGO_INCREMENTAL=0` as in `heavy.sh`, read with
 | 4 | The top layer as a crate above: `ai`, `cp`, `scenario`, `netmsg`, the map's objects, the standalone driver | Estimated from the two cuts above: 0.8 GB less for a check of the library and 1 GB or more less for its tests. Changes in the top layer no longer recompile the rules | 47 calls upwards become a trait that the `World`'s owner supplies, and the 80 types go down with the `World`. After a change in `units` both crates compile, so that case gets no faster. Weeks, in files that every lane touches |
 | 5 | `combat` or `astar` as crates of their own | None: they call `units` as much as `units` calls them | Not proposed |
 
-Order: folders on a quiet day, 3 only as the start of 4, and 4 only if memory still decides.
+The folders are in place. Proposal 3 would be useful only as a step toward 4 if build memory becomes the deciding factor.
 
 ## Folders inside `units/`
 
-`units/` has 394 files side by side, and their prefixes (`cu_`, `uc_`, `uu_`, `eu_`, `dop_`) are the C++ classes' initials. Folders by subject make things findable without a crate boundary:
+Batch 70 grouped the unit files by subject in 13 commits. A module keeps its Rust path,
+visibility and test configuration. For example, `crate::units::patrol` names the same module
+after the move. Start at the [module index](../../crates/ee_sim/src/units/mod.rs) to find
+the file behind an import. The C++ initials in file names remain useful for tracing a port.
 
-| Folder | What | Modules | Files | Code | Tests |
+These figures cover 235 top-level modules and all their children. Run
+`python3 -I tools/port/sim_graph.py folders` for the current counts. It counts each file once
+and leaves out the module index and the name table pulled in by `include!`.
+
+| Folder | What | Modules | Module files | Code lines | Test lines |
 |---|---|---:|---:|---:|---:|
-| `goals/` | Orders that a unit carries out: the goal classes, their queue and searches | 24 | 32 | 21,165 | 14,439 |
-| `groups/` | Groups, formations, the active group | 11 | 14 | 10,246 | 7,269 |
-| `players/` | A player: economy, diplomacy, upgrades, statistics | 29 | 48 | 18,445 | 12,797 |
-| `classes/` | What a unit class does: creation, buildings, aircraft, ships, conditions, updates | 45 | 72 | 27,953 | 20,149 |
-| `orders/` | Orders as they come in: selection, commands, rally points, unit AI | 12 | 14 | 4,222 | 2,989 |
-| `saving/` | Saves and archives | 13 | 54 | 11,115 | 5,849 |
-| `unit/` | One unit: its life, cargo, hits, actions, records | 33 | 52 | 21,146 | 18,158 |
-| `movement/` | Physics models, the physics tick, air traffic | 14 | 15 | 9,438 | 4,360 |
-| `sight/` | Line of sight and tile visibility | 4 | 5 | 1,359 | 805 |
-| `images/` | Doppelgangers and placement ghosts | 15 | 29 | 4,413 | 3,603 |
-| `searches/` | Searches over units and tiles | 22 | 27 | 14,856 | 7,172 |
-| `captures/` | Records and sweeps for comparison runs | 11 | 17 | 4,261 | 2,134 |
-| `driver/` | The tick driver and the standalone game | 1 | 52 | 15,370 | 174 |
+| [`goals/`](../../crates/ee_sim/src/units/goals/) | Orders that a unit carries out: the goal classes, their queue and searches | 24 | 56 | 21,041 | 14,435 |
+| [`groups/`](../../crates/ee_sim/src/units/groups/) | Groups, formations, the active group | 11 | 33 | 10,283 | 7,258 |
+| [`players/`](../../crates/ee_sim/src/units/players/) | A player: economy, diplomacy, upgrades, statistics | 29 | 61 | 18,664 | 13,163 |
+| [`classes/`](../../crates/ee_sim/src/units/classes/) | What a unit class does: creation, buildings, aircraft, ships, conditions, updates | 45 | 79 | 27,465 | 20,592 |
+| [`orders/`](../../crates/ee_sim/src/units/orders/) | Orders as they come in: selection, commands, rally points, unit AI | 12 | 14 | 4,159 | 3,229 |
+| [`saving/`](../../crates/ee_sim/src/units/saving/) | Saves, archives and roster restoration | 14 | 88 | 20,361 | 6,449 |
+| [`unit/`](../../crates/ee_sim/src/units/unit/) | One unit: its life, cargo, hits, actions, records | 33 | 80 | 21,500 | 18,685 |
+| [`movement/`](../../crates/ee_sim/src/units/movement/) | Physics models, the physics tick, air traffic | 14 | 22 | 9,517 | 4,393 |
+| [`sight/`](../../crates/ee_sim/src/units/sight/) | Line of sight and tile visibility | 4 | 5 | 1,354 | 822 |
+| [`images/`](../../crates/ee_sim/src/units/images/) | Doppelgangers and placement ghosts | 15 | 29 | 4,458 | 3,737 |
+| [`searches/`](../../crates/ee_sim/src/units/searches/) | Searches over units and tiles | 22 | 42 | 14,812 | 7,301 |
+| [`captures/`](../../crates/ee_sim/src/units/captures/) | Records and sweeps for comparison runs | 11 | 17 | 4,581 | 2,210 |
+| [`driver/`](../../crates/ee_sim/src/units/driver/) | The tick driver and the standalone game | 1 | 20 | 5,969 | 49 |
 
-How to move them:
+Rust resolves a child such as `mod flight;` relative to the directory of a parent loaded with
+`#[path]`. A parent with implicit children now uses its own `mod.rs`. Explicit test files move
+alongside it. Two town codecs in `driver/` also compile in the player tests. The comparison
+tools can still inspect commits from before the move.
 
-1. **First only the files**, one folder a commit: `git mv units/goals.rs units/goals/goals.rs`, and `#[path = "goals/goals.rs"] pub mod goals;` in `units/mod.rs`. The module's path stays `units::goals`, so no other line changes, `super::` still works and git follows the renames when open work is merged. Files that a moved file names by `#[path]` (276 such lines in the crate) or `include!` move with it.
-2. **Later, one folder at a time, real modules** (`units::goals::queue`), when no lane has work in it. This changes every path into the folder, and is the moment to give the files names that say what they hold.
-
-`tools/port/sim_globals.py` and `sim_owner_calls.py` name files under `units/`: they change in the same commit. 51 documents name such files too.
+A later change to the module names would affect imports and the meaning of `super`. Coordinate
+it with work on the affected files. The directory changes here leave those paths intact.
 
 The modules of each folder:
 
@@ -136,7 +146,7 @@ The modules of each folder:
 - `players/`: game_over, improve, improvement, player, player_areas, player_body, player_civ, player_diplomacy, player_econ, player_events, player_kind, player_lists, player_native, player_objects, player_rest, player_roster, player_save, player_save_members, player_stats, player_tick, player_units, player_upgrades, player_views, players, rts_player_save, stats, tech_cases, town_split, upgrade_media
 - `classes/`: animate, cls_air, cls_answers, cls_building, cls_carrier, cls_carrier_host, cls_condition, cls_dispatch, cls_host, cls_level, cls_level_host, cls_move, cls_move_host, cls_status, cls_status_host, cls_transport, kinds, script, uc_anim, uc_body, uc_class, uc_create, uc_host_fwd, uc_is, uc_mock, uc_produce, uc_rest, uc_view, uca_air, ucb_gate, ucb_release, ucg_ground, ucg_sea, uck_dispatch, uck_kinds, ucn_noted, ucp_people, ucs_impact, ucs_shots, ucx_transports, unit_class_fields, upd_entry, update, update_steps, update_views
 - `orders/`: ai, boarding, commands, ffi, hack, order_log, rally, research, select, selection, uai_cond, uai_fwd_view
-- `saving/`: atc_save, map_save, physics_save, save_prim, sync_checksum, town_save, unit_file, unit_load, unit_save, unit_save_views, us_check, us_fill, world_save
+- `saving/`: atc_save, map_save, offline_units, physics_save, save_prim, sync_checksum, town_save, unit_file, unit_load, unit_save, unit_save_views, us_check, us_fill, world_save
 - `unit/`: actions, audio, cu_body, cu_cargo, cu_dump, cu_fwd_view, cu_inline, cu_life, cu_misc, cu_more, cu_records, cu_small, cu_transition, cu_view, cu_wheel, cu_world, eu_body, eu_describe, eu_hit, eu_more, graphics_needed, hidden, obj_fields, rec, step, store, turret, u12a_small, unit_bulk, unit_calls, unit_fields, unit_geom, unit_queries
 - `movement/`: atc, atc_views, landing, motion, order, physics, physics_tick, pm, pm_air, pm_flight, pm_ground, pm_host, pm_tests, tick
 - `sight/`: sight, sight_host, tile_sight, tile_sight_host

@@ -135,7 +135,7 @@ fn the_next_attack_time_clamps() {
 fn restore_rebases_the_times_and_puts_the_bounds_in_order() {
     let mut p = player(EASY);
     p.next_attack_time = 100;
-    p.next_expansion_time = u32::MAX as u32; // -1 relative
+    p.next_expansion_time = u32::MAX; // -1 relative
     p.rebase_attack_time(5000);
     p.rebase_expansion_time(5000);
     assert_eq!((p.next_attack_time, p.next_expansion_time), (5100, 4999));
@@ -154,9 +154,11 @@ fn restore_rebases_the_times_and_puts_the_bounds_in_order() {
     p.after_restore(true);
     assert_eq!(p.drop_off_distance, 12, "25 and below kept");
     p.expansion_timer_easy = 6;
-    p.old_expansion_timers(0, 0xe5);
+    p.old_expansion_timers(SaveVersion::new(1, 0));
     assert_eq!(p.expansion_timer_medium, 0);
-    p.old_expansion_timers(0, 0xe4);
+    p.old_expansion_timers(SaveVersion::minor(229));
+    assert_eq!(p.expansion_timer_medium, 0);
+    p.old_expansion_timers(SaveVersion::minor(228));
     assert_eq!((p.expansion_timer_medium, p.expansion_timer_hard), (6, 6));
 }
 

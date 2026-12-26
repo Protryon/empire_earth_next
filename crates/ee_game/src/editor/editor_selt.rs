@@ -2,9 +2,6 @@
 //! Localization requests carry the filename captured from the instructions model.
 //! Each probe and queued action opens a separate file in the scenario directory.
 
-// (the casts of the C `unsigned long`s are no-ops on Windows and conversions on LP64)
-#![allow(clippy::unnecessary_cast)]
-
 #[path = "editor_selt_queue.rs"]
 pub(crate) mod queue;
 use crate::gamecpp::db_media::TerrainIndex;
@@ -14,13 +11,12 @@ use ee_base::fs::spec::TempSpec;
 use ee_base::string_ids;
 use ee_base::util::fp;
 use ee_sim::ids::{ClassId, PlayerHandle, PlayerId};
+use ee_sim::scenario::text::TextFormat;
 use ee_sim::unit_ids::EEUnitCategory;
 use queue::{Command, Inbox};
 
 use crate::hud::hud_direct::{atoi, resource_string};
 
-/// The trigger text files' version (`{Version_1}`; the original's `gSETextVersion` 0x4c2cb8, .data = 1).
-pub const EE_SCREENS_SELT_TEXT_VERSION: u32 = 1;
 /// A dialog and the resulting action each own the chosen scenario filename.
 /// The open file and its stream never cross a thread or outlive a single operation.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,7 +42,7 @@ pub(crate) trait TextHost {
 
     /// The scenario's text to the file and back; whether it succeeded.
     fn export_text(&mut self, file: &mut TempSpec) -> bool;
-    fn import_text(&mut self, file: &mut TempSpec, version: u32, validate: bool) -> bool;
+    fn import_text(&mut self, file: &mut TempSpec, format: TextFormat, validate: bool) -> bool;
     /// What the last import that failed found.
     fn import_errors(&mut self) -> Vec<Vec<u8>>;
     /// Whether the scenario's text was last exported to another file, and the file remembered.
@@ -398,8 +394,8 @@ fn import<H: TextHost + ?Sized>(h: &mut H, file: &mut TempSpec, name: &[u8], val
     let mut line = Vec::new();
     if h.open(file, OpenMode::Read) {
         line = h.read_line(file).unwrap_or_default();
-        if let Some(version) = header_version(&line).filter(|&v| v <= EE_SCREENS_SELT_TEXT_VERSION) {
-            if h.import_text(file, version, validate) {
+        if let Some(format) = header_version(&line).and_then(TextFormat::from_version) {
+            if h.import_text(file, format, validate) {
                 h.message(&string(string_ids::IDS_FILE_IMPORTED_SUCCESSFULLY));
             } else if validate {
                 get_string(string_ids::IDS_FOLLOWING_ERRORS_OCCURRED_WHILE_IMPORTING, &mut line);

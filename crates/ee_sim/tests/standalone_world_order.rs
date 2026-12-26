@@ -22,7 +22,7 @@ fn session(ids: [u32; 2]) -> WorldStore {
     let mut world = World::new();
     let slot = PlayerId::new(2).unwrap();
     let mut player = Box::new(Player::new());
-    player.rts.player_id = 2;
+    player.rts.player_id = PlayerId::new(2).unwrap();
     player.rts.unit_count = 2;
     let [(first, a), (last, b)] = ids.map(|id| {
         let mut unit = Box::new(Unit::new(true));
@@ -64,7 +64,7 @@ fn session(ids: [u32; 2]) -> WorldStore {
 fn encode(owner: &WorldStore, part: OrderSection) -> MemoryFile {
     let saved = owner.inspect(|world| part.capture(world));
     let mut file = MemoryFile::new(MemoryBuffer::new(256, true, 1));
-    assert_eq!(saved.write(GameFile::of_memory(&mut file)), 0);
+    saved.write(GameFile::of_memory(&mut file)).unwrap();
     file
 }
 

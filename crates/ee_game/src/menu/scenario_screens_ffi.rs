@@ -1,8 +1,6 @@
 //! The campaign scenario select and scenario intro forms' host (for `scenario_screens.rs`), their state and the intro's
 //! control-event table.
 
-use std::cell::RefCell;
-
 use ee_audio::sound::managerobj::InstanceId;
 use ee_sim::World;
 
@@ -16,11 +14,6 @@ use crate::ui_host::{
 };
 use crate::ui_runtime::ui_objects_ffi;
 
-thread_local! {
-    /// The intro's briefing sound (the UI thread's; borrowed only around its own reads and writes).
-    static SCENARIO_SCREENS: RefCell<ScenarioScreens> = const { RefCell::new(ScenarioScreens::new()) };
-}
-
 /// An event of the campaign scenario select form.
 pub(crate) fn run_campaign_event(event: CampaignEvent, world: &mut World) {
     campaign_event(&mut Form::model(), event, world);
@@ -28,7 +21,16 @@ pub(crate) fn run_campaign_event(event: CampaignEvent, world: &mut World) {
 
 /// An event of the scenario intro form.
 pub(crate) fn run_intro_event(event: IntroEvent, world: &mut World) {
-    SCENARIO_SCREENS.with(|state| intro_event(&mut Form::model(), state, event, world));
+    // A queued sound event can outlive its screen. Never start a recording with no owner to stop it.
+    if event == IntroEvent::SoundOver && !intro(|_| true) {
+        return;
+    }
+    intro_event(&mut Form::model(), event, world);
+}
+
+/// The entry has already left the stack. Looking up ScenarioIntro here could find a different opening.
+pub(crate) fn closed(mut model: Model, world: &World) {
+    close_intro(&mut Form::model(), model.briefing_sound, world, |_| model.remove_backdrop());
 }
 
 /// `f` on the campaign scenario select screen's model.
@@ -200,6 +202,12 @@ impl IntroView for Form {
 }
 
 impl IntroHost for Form {
+    fn briefing_sound(&mut self) -> Option<InstanceId> {
+        intro(|m| m.briefing_sound)
+    }
+    fn set_briefing_sound(&mut self, sound: Option<InstanceId>) {
+        intro(|m| m.briefing_sound = sound);
+    }
     fn show_title(&mut self, text: Option<&[u8]>) {
         if let Some(text) = text {
             intro(|m| m.set_label(IntroControl::Title.number(), text));

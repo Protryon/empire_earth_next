@@ -8,7 +8,7 @@ mod samples;
 mod ticks;
 
 use ee_sim::app::capture::TraceWriter;
-use ee_sim::ids::{FamilyId, PlayerId};
+use ee_sim::ids::{FamilyId, LobbySeat, PlayerId};
 use ee_sim::unit_ids::EEUnitCategory;
 use std::fs::File;
 use std::io::{BufRead, BufWriter, Write};
@@ -16,10 +16,12 @@ use std::sync::{Condvar, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use super::host::*;
-use super::lobby::{self, PLAYER_TYPE, VISIBLE_SLOTS};
+use super::lobby::{self, VISIBLE_SEATS};
 use super::options::{self, Options, Process};
 use super::report::{self, Chosen, Defeat, PlayerSample, ReportInput, Sample};
+use super::stdio::Output;
 use crate::iced_ui::ScreenId;
+use crate::lobby::lobby_form::Control as LobbyControl;
 use crate::menu::menu_event::MenuEvent;
 use crate::menu::menus::{BuiltInCampaign, MenuCommand};
 use crate::menu::post_game::PostGameEvent;
@@ -137,9 +139,7 @@ struct Run {
 struct Ticks {
     next_sweep_ms: i32,
     message_sweep_done: bool,
-    next_cast_ms: i32,
-    casts: i32,
-    casts_aligned: bool,
+    casts: ee_sim::tech::calamity_cast_world::CastSchedule,
     next_unit_sweep_ms: i32,
     unit_sweep: super::unit_sweep::UnitSweep,
     next_minimap_ms: i32,
@@ -255,6 +255,8 @@ pub fn install(
                 .map_err(|e| format!("cannot write {}: {e}", process.input_tape))?,
         )
     };
+    use ee_sim::tech::calamity_cast_world::CastSchedule;
+    let casts = if options.load_save.is_empty() { CastSchedule::new_game() } else { CastSchedule::loaded_game() };
     let d = Driver {
         path_trace: super::path_trace::Trace::open(batch)?.map(Mutex::new),
         input_tape,
@@ -274,9 +276,7 @@ pub fn install(
         ticks: Mutex::new(Ticks {
             next_sweep_ms: 300000,
             message_sweep_done: false,
-            next_cast_ms: 300000,
-            casts: 0,
-            casts_aligned: false,
+            casts,
             next_unit_sweep_ms: 300000,
             unit_sweep: Default::default(),
             next_minimap_ms: 60000,
@@ -356,7 +356,7 @@ impl Driver {
         let seconds = lock(&self.times).start.elapsed().as_secs_f64();
         let line = format!("[sim {seconds:7.1}] {text}\n");
         let _out = lock(&self.out);
-        self.game.write(2, line.as_bytes(), true);
+        self.game.write(Output::Stderr, line.as_bytes());
     }
 
     /// A line on the process's stderr (the batch's markers), whatever the game's stderr is.
@@ -367,7 +367,7 @@ impl Driver {
             saved.marker(line.as_bytes());
             return;
         }
-        self.game.write(2, line.as_bytes(), true);
+        self.game.write(Output::Stderr, line.as_bytes());
     }
 
     /// A debug string of the game: EE-AI lines to the trace (stdout without one), everything to --log; before a
@@ -400,7 +400,7 @@ impl Driver {
                 Some(f) => {
                     let _ = f.write_all(&line);
                 }
-                None => self.game.write(1, &line, false),
+                None => self.game.write(Output::Stdout { flush: false }, &line),
             }
         }
         if let Some(f) = out.log.as_mut() {
@@ -479,7 +479,7 @@ impl Driver {
         };
         if options.report.is_empty() || options.report == "-" {
             let _out = lock(&self.out);
-            self.game.write(1, text.as_bytes(), true);
+            self.game.write(Output::Stdout { flush: true }, text.as_bytes());
         } else {
             let temporary = format!("{}.tmp", options.report);
             if std::fs::write(&temporary, text.as_bytes()).is_ok() {
