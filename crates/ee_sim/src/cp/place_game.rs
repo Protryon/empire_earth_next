@@ -17,6 +17,7 @@ use crate::astar::kinds::ContinentCategory;
 use crate::ids::{AreaHandle, CenterHandle, ClassId, PlayerHandle, PlayerId, UnitHandle};
 use crate::rmap::kinds::MapCharacteristics;
 use crate::save_versions::SaveVersion;
+use crate::tech_consts::EEAreaEffectKind;
 use crate::units::player::PlayerMutation;
 use crate::units::uu_tiles::TileFootprint;
 use ee_data::known;
@@ -494,8 +495,7 @@ impl PlaceHost for Game<'_> {
     fn sort_order(&mut self, keys: &[i64]) -> Vec<usize> {
         super::place_world::sort_order(keys).into_iter().map(|i| i as usize).collect()
     }
-    fn has_area_effect(&mut self, kind: i32, site: AreaSite, player: PlayerId) -> bool {
-        let Some(kind) = crate::tech_consts::EEAreaEffectKind::from_id(kind as u32) else { return false };
+    fn has_area_effect(&mut self, kind: EEAreaEffectKind, site: AreaSite, player: PlayerId) -> bool {
         site.read_in(self.world, |world, (tile, size)| {
             let areas = world.area_effects.search_in(
                 world,
@@ -539,8 +539,8 @@ impl PlaceHost for Game<'_> {
         }
         crate::units::uu_tiles::square_ring(TileFootprint::square(t, size))
     }
-    fn corner_tiles(&mut self, t: Tile, size: i32) -> Vec<Tile> {
-        let corners = super::place_host::corner_tiles_all(t[0], t[1], size);
+    fn corner_tiles(&mut self, t: Tile, size: i32) -> [Tile; 4] {
+        let corners = super::place_host::corner_tiles_all(t, size);
         if self.capture() {
             let n = crate::units::uu_note::Note::begin(self.world, 25);
             n.i(1).i(t[0].into()).i(t[1].into()).i(size.into()).t(&corners);

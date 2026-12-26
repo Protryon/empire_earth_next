@@ -1,6 +1,7 @@
 //! The finders: a site for each kind of building.
 
 use super::*;
+use crate::tech_consts::EEAreaEffectKind;
 
 // ---- the finders
 
@@ -161,7 +162,12 @@ pub fn nearest_home_first<H: PlaceHost + ?Sized>(h: &mut H, centers: &mut Vec<Ce
 }
 
 /// `EECPBMCenterLess`'s count: the centre's units standing in an area effect of the kind for the player.
-fn center_effect_count<H: PlaceHost + ?Sized>(h: &mut H, center: CenterHandle, kind: i32, player: PlayerId) -> u32 {
+fn center_effect_count<H: PlaceHost + ?Sized>(
+    h: &mut H,
+    center: CenterHandle,
+    kind: EEAreaEffectKind,
+    player: PlayerId,
+) -> u32 {
     let mut n = 0;
     for id in h.center_units(center) {
         let u = h.resolve(id);
@@ -198,12 +204,7 @@ pub fn find_center_site<H: PlaceHost + ?Sized>(h: &mut H, class: ClassId, out: &
         }
         return result;
     }
-    let resource = match class {
-        known::unit::B_TEMPLE => 3,
-        known::unit::B_UNIVERSITY => 4,
-        known::unit::B_HOSPITAL => 1,
-        _ => 0,
-    };
+    let effects = rc::CenterEffects::for_class(class);
     let mut centers = Vec::new();
     for &c in &all {
         let main = h.center_unit(c);
@@ -226,8 +227,9 @@ pub fn find_center_site<H: PlaceHost + ?Sized>(h: &mut H, class: ClassId, out: &
     }
     let player = h.player_id();
     let keyed = |h: &mut H, list: Vec<CenterHandle>| {
+        let Some(effects) = effects else { return list };
         let mut k: Vec<(u32, CenterHandle)> =
-            list.into_iter().map(|c| (center_effect_count(h, c, resource, player), c)).collect();
+            list.into_iter().map(|c| (center_effect_count(h, c, effects.primary, player), c)).collect();
         k.sort_by_key(|&(n, _)| n);
         k.into_iter().map(|(_, c)| c).collect::<Vec<_>>()
     };

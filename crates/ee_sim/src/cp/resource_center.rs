@@ -8,6 +8,7 @@
 use crate::game_ids::ResourceType;
 use crate::ids::{CenterHandle, ClassId, PlayerHandle, UnitHandle};
 use crate::save_versions::SaveVersion;
+use crate::tech_consts::EEAreaEffectKind;
 use ee_base::random::float_to_long;
 use ee_data::known;
 
@@ -15,8 +16,32 @@ use super::file::{SaveFile, OK};
 use super::place_host::{distance_squared, distance_to, shuffle, sort_by_key, PlaceHost, Rect, RectFilter, Tile};
 use super::placement::{can_build_at, has_tower_near, tower_class};
 
-/// `kAreaEffectMoraleFromBuildings` (the house's area effect kind)
-pub(crate) const CP_EFFECT_MORALE_FROM_BUILDINGS: i32 = 5;
+/// The same effect orders candidate centers and tests the building footprint.
+/// A temple and a university also exclude one another's influence.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct CenterEffects {
+    pub(super) primary: EEAreaEffectKind,
+    pub(super) paired: Option<(ClassId, EEAreaEffectKind)>,
+}
+
+impl CenterEffects {
+    pub(super) fn for_class(class: ClassId) -> Option<Self> {
+        use EEAreaEffectKind::{kAreaEffectCalamityImmunity, kAreaEffectConversionImmunity, kAreaEffectHealing};
+        Some(match class {
+            known::unit::B_HOSPITAL => Self { primary: kAreaEffectHealing, paired: None },
+            known::unit::B_TEMPLE => Self {
+                primary: kAreaEffectCalamityImmunity,
+                paired: Some((known::unit::B_UNIVERSITY, kAreaEffectConversionImmunity)),
+            },
+            known::unit::B_UNIVERSITY => Self {
+                primary: kAreaEffectConversionImmunity,
+                paired: Some((known::unit::B_TEMPLE, kAreaEffectCalamityImmunity)),
+            },
+            _ => return None,
+        })
+    }
+}
+
 /// The save version (minor) from which a centre saves its active flag.
 pub const CP_ACTIVE_FLAG_VERSION: u32 = 0x8d;
 
@@ -192,9 +217,10 @@ pub(super) fn center_tile(
     tiles.iter().copied().find(|&t| free(t)).or_else(|| tiles.first().copied())
 }
 
-pub(super) fn block_ring(noted: Option<&crate::World>, [x, y]: Tile, size: i32, tiles: &mut Vec<Tile>) {
-    let ring = super::place_host::square_block_ring_all(x, y, size);
+pub(super) fn block_ring(noted: Option<&crate::World>, tile: Tile, size: i32, tiles: &mut Vec<Tile>) {
+    let ring = super::place_host::square_block_ring_all(tile, size);
     if let Some(world) = noted {
+        let [x, y] = tile;
         let n = crate::units::uu_note::Note::begin(world, 22);
         n.i(1).i(x.into()).i(y.into()).i(size.into()).b(false).t(tiles).t(&ring);
     }
@@ -233,9 +259,14 @@ pub fn find_resource_unit<H: PlaceHost + ?Sized>(
 }
 
 /// `IsInAreaEffect`: a tile under the class's footprint at (x, y) has an area effect of the kind for the player.
-pub fn is_in_area_effect<H: PlaceHost + ?Sized>(h: &mut H, t: Tile, class: ClassId, kind: i32) -> bool {
+pub fn is_in_area_effect<H: PlaceHost + ?Sized>(
+    h: &mut H,
+    t: Tile,
+    class: ClassId,
+    kind: Option<EEAreaEffectKind>,
+) -> bool {
     let player = h.player_id();
-    kind != 0 && h.has_area_effect(kind, super::place_host::AreaSite::Footprint(class, t), player)
+    kind.is_some_and(|kind| h.has_area_effect(kind, super::place_host::AreaSite::Footprint(class, t), player))
 }
 
 /// `IsWithinRadius`: the unit's tile lies within the drop-off distance of the centre.
@@ -377,10 +408,11 @@ pub fn find_build_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, class:
                 }
             }
         }
-        known::unit::B_TEMPLE | known::unit::B_UNIVERSITY | known::unit::B_HOSPITAL => {
-            found = find_effect_site(h, c, class, size, out)
+        _ => {
+            if let Some(effects) = CenterEffects::for_class(class) {
+                found = find_effect_site(h, c, class, size, effects, out);
+            }
         }
-        _ => {}
     }
     found
 }
@@ -402,7 +434,8 @@ fn find_house_site<H: PlaceHost + ?Sized>(
     let mut tiles: Vec<Tile> = Vec::new();
     for bt in houses {
         for site in [[bt[0] - size, bt[1]], [bt[0] + size, bt[1]], [bt[0], bt[1] - size], [bt[0], bt[1] + size]] {
-            if is_in_area_effect(h, site, known::unit::B_HOUSE, CP_EFFECT_MORALE_FROM_BUILDINGS) {
+            if is_in_area_effect(h, site, known::unit::B_HOUSE, Some(EEAreaEffectKind::kAreaEffectMoraleFromBuildings))
+            {
                 tiles.push(site);
             }
         }
@@ -454,19 +487,16 @@ fn find_effect_site<H: PlaceHost + ?Sized>(
     c: CenterHandle,
     class: ClassId,
     size: i32,
+    effects: CenterEffects,
     out: &mut Tile,
 ) -> bool {
     let mut found = false;
     let mut center: Tile = [0, 0];
     get_center(h, c, &mut center);
     let continent = h.tile_continent(center);
-    let (kind, kind2, other_class) = if class == known::unit::B_HOSPITAL {
-        (1, 0, ClassId::default())
-    } else if class == known::unit::B_TEMPLE {
-        (3, 4, known::unit::B_UNIVERSITY)
-    } else {
-        (4, 3, known::unit::B_TEMPLE)
-    };
+    // Both queries append to the same list. The hospital still makes
+    // the second query with class zero, as in the original search.
+    let other_class = effects.paired.map_or_else(ClassId::default, |(class, _)| class);
     let player = h.player_id();
     let mut building = Vec::new();
     h.units_of_type(class, player, &mut building);
@@ -494,7 +524,7 @@ fn find_effect_site<H: PlaceHost + ?Sized>(
     let mut keyed: Vec<(u32, i64)> = Vec::with_capacity(ids.len());
     for &id in &ids {
         let u = h.resolve(id);
-        keyed.push((id, i64::from(h.has_area_effect(kind, super::place_host::AreaSite::Unit(u), player))));
+        keyed.push((id, i64::from(h.has_area_effect(effects.primary, super::place_host::AreaSite::Unit(u), player))));
     }
     sort_by_key(h, &mut keyed, |e| e.1);
     let sorted: Vec<u32> = keyed.iter().map(|e| e.0).collect();
@@ -519,8 +549,8 @@ fn find_effect_site<H: PlaceHost + ?Sized>(
             while m < ring.len() && !found && !blocked && !blocked2 {
                 let t = ring[m];
                 m += 1;
-                blocked = is_in_area_effect(h, t, class, kind);
-                blocked2 = is_in_area_effect(h, t, class, kind2);
+                blocked = is_in_area_effect(h, t, class, Some(effects.primary));
+                blocked2 = is_in_area_effect(h, t, class, effects.paired.map(|(_, kind)| kind));
                 if !blocked && !blocked2 && can_build_at(h, continent, class, t, size, true, true, center) {
                     *out = t;
                     found = true;

@@ -132,9 +132,6 @@ fn walker(world: &World, id: u32) -> Option<Walker> {
     let unit = world.units().get_live(key)?;
     let class = unit.unit.unit_class?;
     let row = &world.class(class)?.fields;
-    if !unit.complex.bounded_path_tiles.is_empty() {
-        return None;
-    }
     let mut hash = Fnv::default();
     hash.u16(class.raw());
     hash.u32(row.unit_type.raw().into());
@@ -182,6 +179,17 @@ fn walker(world: &World, id: u32) -> Option<Walker> {
     };
     for terrain in (0..TerrainType::COUNT).map(TerrainType::new) {
         hash.u8(u8::from(crate::units::cls_answers::can_move_on_terrain(row, stats.map(|s| &s.fields), terrain)));
+    }
+    // UnitArchive restores the detour tiles before the search frontier.
+    // A standalone restore needs the same list on its existing unit.
+    // Leave the fingerprint of an empty list compatible with earlier saves.
+    let blocked = &unit.complex.bounded_path_tiles;
+    if !blocked.is_empty() {
+        hash.u32(blocked.len().try_into().ok()?);
+        for tile in blocked {
+            hash.i32(tile.x);
+            hash.i32(tile.y);
+        }
     }
     Some(Walker { key, fingerprint: hash.0, machine })
 }
