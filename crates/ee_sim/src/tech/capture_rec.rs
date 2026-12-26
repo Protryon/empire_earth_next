@@ -7,7 +7,7 @@ use crate::app::capture;
 use crate::ids::TechnologyId;
 use crate::ids::{CivPower, CivUpgrade, ClassId, PlayerHandle, PlayerId};
 use crate::tech::civ::{self, CivRecord, EeTechCivEntry, EeTechCivPower};
-use crate::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields, EeTechTreeFields};
+use crate::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields, EeTechTreeFields, MemberAction};
 
 /// The bytes of a node's state ([`capture_node`])
 pub const EE_TECH_CAPTURE_NODE_SIZE: u32 = 17 * 4;
@@ -275,9 +275,9 @@ impl Walks {
         self.0.push(Vec::new());
     }
 
-    pub(super) fn step(&mut self, id: TechnologyId, action: i32) {
+    pub(super) fn step(&mut self, id: TechnologyId, action: Option<MemberAction>) {
         if let Some(steps) = self.0.last_mut() {
-            steps.push([id.raw(), action]);
+            steps.push([id.raw(), action.map_or(0, MemberAction::trace)]);
         }
     }
 
@@ -638,10 +638,13 @@ mod tests {
         assert_eq!(words(&out), [5, 15, 1, 2, 1, 3, 4, 3]);
         let mut walks = Walks::default();
         walks.begin();
-        walks.step(TechnologyId::new(1004), 2);
+        walks.step(TechnologyId::new(1004), Some(MemberAction::SetPrerequisite));
         walks.begin();
-        walks.step(TechnologyId::new(17), 1);
-        assert_eq!(walks.finish(), [[17, 1]]);
+        walks.step(TechnologyId::new(17), Some(MemberAction::MakeAvailable));
+        walks.step(TechnologyId::new(19), None);
+        walks.step(TechnologyId::new(23), Some(MemberAction::Research));
+        walks.step(TechnologyId::new(29), Some(MemberAction::Obsolete));
+        assert_eq!(walks.finish(), [[17, 1], [19, 0], [23, 1], [29, 1]]);
         let b = capture_walk(3, 1, [7, 8, 9], &walks.finish());
         assert_eq!(words(&b), [3, 1, 7, 8, 9, 1, 1004, 2]);
         assert_eq!(capture_walk_tag(6), tag(b"TNMT"));

@@ -17,7 +17,7 @@ use crate::app::capture;
 use crate::tech::capture_rec::{self, node_bytes, tag, tree_bytes, Bytes};
 use crate::tech::nodes::{
     apply_prerequisite, apply_research, research_with_trace, update_counter, EeTechNodeFields, ResearchTarget,
-    TechHost, Tree,
+    TechHost, TechVisit, Tree,
 };
 
 /// `EETechCaptureNode`: the node's state with its tree's.
@@ -263,20 +263,11 @@ fn epoch_record(store: &TechStore, t: Tree, epoch: i32, local: bool, steps: &[[i
     r.0
 }
 
-pub(super) struct Walk {
-    pub kind: i32,
-    pub with_tree: bool,
-    pub node: Option<TechNodeId>,
-    pub a: i32,
-    pub b: i32,
-    pub result: i32,
-}
-
-/// The host's TNWK walk record (`node` may be empty; the tree's state when `with_tree`).
+/// TNWK includes the tree after any recorded node.
 pub(super) fn walk<H: TechHost + ?Sized>(
     h: &mut H,
     t: Tree,
-    record: Walk,
+    record: TechVisit,
     steps: &[[i32; 2]],
     sim_world: &crate::World,
 ) {
@@ -290,19 +281,17 @@ pub(super) fn walk_in(
     owner: &capture::Recording,
     store: &crate::tech::store::TechStore,
     tree: Tree,
-    record: Walk,
+    record: TechVisit,
     steps: &[[i32; 2]],
 ) {
-    let Walk { kind, a, b, result, with_tree, node } = record;
+    let (node, [kind, a, b, result]) = record.header();
     let fields = store.tree_fields(tree.0);
-    let player = if with_tree { fields.player_index } else { -1 };
+    let player = fields.player_index;
     let mut r = Bytes(capture_rec::capture_walk(kind, player, [a, b, result], steps));
     if let Some(node) = node {
         node_state(store, &mut r, tree, node);
     }
-    if with_tree {
-        r.0.extend_from_slice(&tree_bytes(fields, player).0);
-    }
+    r.0.extend_from_slice(&tree_bytes(fields, player).0);
     owner.commit(tag(b"TNWK"), &r.0);
 }
 

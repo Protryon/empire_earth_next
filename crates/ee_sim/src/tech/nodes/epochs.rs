@@ -120,18 +120,18 @@ pub fn epoch_make_obsolete<H: TechHost + ?Sized>(
         sim_world,
     );
     let action = match change {
-        Change::Node(None) => 0,
+        Change::Node(None) => None,
         Change::Node(Some(node)) => {
             node_set_obsolete(h, node, true, sim_world);
-            1
+            Some(EeTechMakeObsolete::Node)
         }
         Change::Epoch => {
             h.refresh(TechRefresh::Group, sim_world);
-            2
+            Some(EeTechMakeObsolete::Epoch)
         }
-        Change::Nothing => 3,
+        Change::Nothing => Some(EeTechMakeObsolete::Nothing),
     };
-    h.walk(4, true, Some(e), id.raw(), 0, action, sim_world);
+    h.walk(TechVisit::MakeObsolete { node: e, id, action }, sim_world);
 }
 
 enum EpochPass {
@@ -139,23 +139,6 @@ enum EpochPass {
     Unlock(Tree),
     ResearchAll { all_nodes: bool },
     ResearchKind { kind: EETechKind, epoch_only: bool },
-}
-
-enum MemberAction {
-    Obsolete,
-    MakeAvailable,
-    SetPrerequisite,
-    Research,
-}
-
-impl MemberAction {
-    fn trace(&self) -> i32 {
-        match self {
-            Self::Obsolete | Self::Research => 1,
-            Self::MakeAvailable => EeTechUnlockAction::MakeAvailable as i32,
-            Self::SetPrerequisite => EeTechUnlockAction::SetPrerequisite as i32,
-        }
-    }
 }
 
 impl EpochPass {
@@ -218,10 +201,10 @@ impl EpochPass {
                 sim_world,
             );
             for id in skipped.drain(..) {
-                h.walk_step(id, 0);
+                h.walk_step(id, None);
             }
             let Some((n, id, action)) = next else { break };
-            h.walk_step(id, action.trace());
+            h.walk_step(id, Some(action));
             match action {
                 MemberAction::Obsolete => node_set_obsolete(h, n, true, sim_world),
                 MemberAction::MakeAvailable => node_make_available(h, n, sim_world),
@@ -243,7 +226,7 @@ pub fn epoch_obsolete_outdated<H: TechHost + ?Sized>(h: &mut H, _t: Tree, e: Tec
     let t = h.tree();
     h.walk_begin();
     let epoch = EpochPass::Obsolete(t).run(h, e, sim_world);
-    h.walk(3, true, Some(e), epoch, 0, 0, sim_world);
+    h.walk(TechVisit::ObsoleteOutdated { node: e, epoch }, sim_world);
 }
 
 /// `EETechTreeEpoch::Unlock`: available with its count complete; its nodes available or given the epoch.
@@ -260,7 +243,7 @@ pub fn epoch_unlock<H: TechHost + ?Sized>(h: &mut H, t: Tree, e: TechNodeId, sim
         sim_world,
     );
     let id = EpochPass::Unlock(t).run(h, e, sim_world);
-    h.walk(0, true, Some(e), id, 0, 0, sim_world);
+    h.walk(TechVisit::Unlock { node: e, id: TechnologyId::new(id) }, sim_world);
 }
 
 /// `EETechTreeEpoch::ResearchSelf`: available, then researched.
@@ -286,7 +269,7 @@ pub fn epoch_research_all<H: TechHost + ?Sized>(
     epoch_research_self(h, e, sim_world);
     EpochPass::ResearchAll { all_nodes }.run(h, e, sim_world);
     let epoch_id = h.node_id(e, sim_world);
-    h.walk(1, true, Some(e), epoch_id.raw(), i32::from(all_nodes), 0, sim_world);
+    h.walk(TechVisit::ResearchAll { node: e, id: epoch_id, all_nodes }, sim_world);
 }
 
 /// `EETechTreeEpoch::ResearchKind`: the epoch's nodes of one kind (only those researched with it when asked).
@@ -299,7 +282,7 @@ pub fn epoch_research_kind<H: TechHost + ?Sized>(
 ) {
     h.walk_begin();
     EpochPass::ResearchKind { kind, epoch_only }.run(h, e, sim_world);
-    h.walk(2, true, Some(e), kind as i32, i32::from(epoch_only), 0, sim_world);
+    h.walk(TechVisit::ResearchKind { node: e, kind, epoch_only }, sim_world);
 }
 
 /// `EETechTreeEpoch::Research`'s body: a node of the epoch (9 without one) or the epoch itself (its nodes get the
