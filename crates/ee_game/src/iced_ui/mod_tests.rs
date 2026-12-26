@@ -1632,7 +1632,10 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         if !name.ends_with(".rs") || name.ends_with("_tests.rs") || NON_SCREEN_FILES.contains(&name) {
             continue;
         }
-        screen_files += 1;
+        // Scan the crossplay adapter too. It feeds hud.rs, which already counts as a screen.
+        if name != "play_hud.rs" {
+            screen_files += 1;
+        }
         for line in screen_source(name.trim_end_matches(".rs")).lines() {
             let trimmed = line.trim();
             if trimmed.starts_with("//") {

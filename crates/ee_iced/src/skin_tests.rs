@@ -43,6 +43,58 @@ fn skin() -> ButtonSkin {
     }
 }
 
+#[test]
+fn raster_reuses_the_fitted_frame_and_keeps_pack_resolution() {
+    let cache = raster::Frame::default();
+    let sheet = texture();
+    let slices = Slices::cut(&sheet, 84..147, 0..84);
+    let widths = [84., 207., 109.];
+    let original = cache.get(&slices, widths).unwrap();
+    assert_eq!(original.id(), cache.get(&slices, widths).unwrap().id());
+    let resized = cache.get(&slices, [84., 300., 109.]).unwrap();
+    assert_ne!(original.id(), resized.id());
+    let pack = Slices::cut(&sheet.upscale_nearest(4), 84..147, 0..84);
+    let image::Handle::Rgba { width, height, .. } = cache.get(&pack, widths).unwrap() else { panic!("an RGBA frame") };
+    assert_eq!((width, height), (400 * 4, 84 * 4));
+}
+
+#[test]
+fn translucent_button_slices_meet_without_gaps_or_overdraw() {
+    let mut sheet = texture();
+    for pixel in sheet.pixels.as_chunks_mut::<4>().0 {
+        pixel[3] = 128;
+    }
+    let normal = Slices::cut(&sheet, 84..147, 0..84);
+    let pressed = Slices::cut(&sheet, 84..147, 85..169);
+    let state = State::default();
+    // The main menu's first button at design size, widescreen, fractional DPI and portrait.
+    // The same state survives pressing the button and resizing the window.
+    for (x, width, height, scale) in
+        [(312., 400., 84., 1.), (390., 500., 87.5, 1.), (415.9, 533.2, 83.9, 1.25), (119., 152., 92., 2.)]
+    {
+        let bounds = Rectangle { x, y: 2., width, height };
+        let clip = Rectangle::with_size(Size::new(1024., 100.));
+        let size = Size::new((clip.width * scale) as u32, (clip.height * scale) as u32);
+        let viewport = iced_graphics::Viewport::with_physical_size(size, scale);
+        let mut pixels = tiny_skia::Pixmap::new(size.width, size.height).unwrap();
+        let mut mask = tiny_skia::Mask::new(size.width, size.height).unwrap();
+        for (slices, is_pressed) in [(&normal, false), (&pressed, true), (&normal, false)] {
+            let mut renderer = Cpu::new(iced_core::Font::DEFAULT, Pixels(16.));
+            slices.draw(&mut renderer, bounds, clip, &state);
+            renderer.draw(&mut pixels.as_mut(), &mut mask, &viewport, &[clip], Color::TRANSPARENT);
+            let y = (bounds.center_y() * scale) as u32;
+            let center = pixels.pixel((bounds.center_x() * scale) as u32, y).unwrap();
+            assert!(center.red().max(center.blue()) > 75, "the brighter middle survives narrow layouts");
+            for col in (x * scale).ceil() as u32..((x + width) * scale).floor() as u32 {
+                let pixel = pixels.pixel(col, y).unwrap();
+                assert_eq!(pixel.alpha(), 128, "column {col}, {bounds:?} at {scale}x");
+                // The software renderer stores BGRA. A press switches red to blue.
+                assert_eq!(pixel.red() > pixel.blue(), is_pressed);
+            }
+        }
+    }
+}
+
 fn button(pressable: bool) -> SkinnedButton<'static, Msg> {
     let button = SkinnedButton::new(skin(), "go", "Go").on_hover(Msg::Hover);
     if pressable {
