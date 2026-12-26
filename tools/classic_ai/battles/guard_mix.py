@@ -26,16 +26,21 @@ SECONDS = 195
 
 def reserve_cases(panel):
     """Spend the standing line's 3:1 infantry/cavalry budget against town assaults."""
-    seed, gaps, width, facing = RESERVES[panel]
-    for attack, force, tower, line, rider, bow, dart in (
+    return guard_cases(RESERVES[panel], (
         ("battery", ATTACKS["battery"], s.TOWER, s.PIKE, s.LANCER, s.BOW, s.JAVELIN),
         ("heavy", (s.GUN,)*6+(s.PIKE,)*25, s.TOWER, s.PIKE, s.LANCER, s.BOW, s.JAVELIN),
         ("mounted", (s.GUN,)*4+(s.LANCER,)*8+(s.ELEPHANT,)*5, s.TOWER, s.PIKE, s.LANCER, s.BOW, s.JAVELIN),
         ("column", relief.COLUMN, s.TOWERS[1], s.PIKEMAN, s.KNIGHT, s.LONGBOW, s.PILUM),
-    ):
+    ))
+
+
+def guard_cases(field, attackers, sizes=(8, 10)):
+    """Use a common footprint, including vacancies left by more expensive troops."""
+    seed, gaps, width, facing = field
+    for attack, force, tower, line, rider, bow, dart in attackers:
         for gap in gaps:
             groups = []
-            for n in (8, 10):
+            for n in sizes:
                 # Seven pikes pay for six missile troops. Four riders pay for
                 # eight pikes. Keep all prices and the two towers explicit.
                 for variant, troops in (

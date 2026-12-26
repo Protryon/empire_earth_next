@@ -45,6 +45,8 @@ to its own [result tables](results/).
 * [Separate solo charges from reinforcements and replay a siege under heavy escort](CLASSIC_SCREENED_SIEGE.md).
 * [Buy two riders to protect a town when enemy artillery arrives](CLASSIC_SIEGE_RELIEF.md).
 * [Replay battles, compare counters and keep surviving Catapults firing on one wall](CLASSIC_BATTLES.md).
+* [Which tactics from the Age of AI port and upstream could help Classic?](CLASSIC_AGE_OF_AI_TACTICS.md)
+* [Choose a town reserve against scouted siege escorts at a fixed price](CLASSIC_RESERVE_CHOICE.md).
 * [Compare Bronze Age escorts and the number of riders needed for a flank](CLASSIC_BATTLE_COUNTERS.md).
 * [How many guns should leave with an attack on a town?](CLASSIC_TOWN_BATTERIES.md)
 * [Replay real attack groups with extra infantry or siege](CLASSIC_FIELD_COLUMNS.md).

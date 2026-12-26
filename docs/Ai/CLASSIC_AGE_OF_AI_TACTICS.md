@@ -1,0 +1,83 @@
+# What Classic can learn from Age of AI
+
+The first idea worth trying is to **change the next few purchases to
+fit the enemy army**. Keep Classic's targets for income, replacement
+time and the number of soldiers on hand. A town facing a cavalry screen
+and one facing infantry behind catapults need different reinforcements.
+
+The [port ledger](../../data/ai/ageofai/UPSTREAM) describes a partial
+update from 0ac6495 to 7a17182. This review uses Grille's
+[upstream source](https://github.com/Grille/Empire-Earth-Age-of-AI/tree/f34b1e23a29a8cf638c44d6c19156e9c00bce35b/dll/ai)
+at f34b1e23. A loss by the Lua player tells us little about routines
+missing from the port or disabled in its [settings](../../data/ai/ageofai/settings.lua).
+The experiments below implement the ideas independently and keep both
+sides on Classic. Only the candidate side gets the change.
+
+## What to try, in order
+
+1. **Buy against the next fight.** Upstream [values a batch of each
+   candidate](https://github.com/Grille/Empire-Earth-Age-of-AI/blob/f34b1e23a29a8cf638c44d6c19156e9c00bce35b/dll/ai/armies.c#L2340-L2372)
+   and [compares the gain per resource](https://github.com/Grille/Empire-Earth-Age-of-AI/blob/f34b1e23a29a8cf638c44d6c19156e9c00bce35b/dll/ai/armies.c#L2453-L2537).
+   The port has a [fight estimate](../../data/ai/ageofai/stats.lua),
+   switched off by default, and lacks this purchasing step. The
+   [equal-price tests](CLASSIC_RESERVE_CHOICE.md) found the strongest
+   gain against Dark Age attacks. Start with the flexible slots in
+   [standing reinforcements](CLASSIC_STANDING_FORCE.md). Protect the
+   minimum line, artillery, builder and citizen budgets. Test the same
+   budget on a fixed archer order as a control.
+2. **Compare the approaches to two targets.** The port's
+   [army](../../data/ai/ageofai/army.lua) uses both visible danger and
+   places where the army took more damage than it dealt. Upstream
+   [compares routes to different buildings](https://github.com/Grille/Empire-Earth-Age-of-AI/blob/f34b1e23a29a8cf638c44d6c19156e9c00bce35b/dll/ai/armies.c#L417-L440).
+   Classic's [raids](../../data/ai/lib/groups.lua) prefer the newest
+   reachable worker sighting away from known towers. A spot can stay
+   in memory for a long time if nobody revisits it. Compare the trip
+   and likely reward, send a scout to refresh stale sightings and
+   log the tower or army that turned the raid back. Upstream's
+   [separate rule for the source of incoming fire](https://github.com/Grille/Empire-Earth-Age-of-AI/blob/f34b1e23a29a8cf638c44d6c19156e9c00bce35b/dll/ai/armies.c#L464-L492)
+   is disabled. The [simulator](../../crates/ee_sim/src/ai/units_state/danger.rs)
+   already remembers bad trades for about 20 game minutes.
+3. **Give a mine raid a specific job.** The port's [detachments](../../data/ai/ageofai/detach.lua)
+   distinguish a quick attack on miners, reconnaissance and a force
+   that can stay to secure the site. The switch `mine_raids` is off.
+   For Classic, value a halt in enemy iron or gold deliveries even
+   when the raiders cannot stay. Separately ask whether a safe route,
+   escorts and a drop-off are available for our own miners. Verify
+   actual [delivery interruptions and recovery](CLASSIC_RAID_ENGINES.md).
+   A dead outpost with no recent deliveries is a poor target.
+4. **Resupply a siege in groups.** The disabled [mass module](../../data/ai/ageofai/mass.lua)
+   can hold distant reinforcements for five soldiers, then three after
+   two minutes, then release the rest after four. It also limits how
+   far a soldier can chase away from the formation. Test that on the
+   way to an existing battery. Measure arrivals together, the time the
+   guns are unprotected, and whether the next group makes it through.
+   Keep an immediate response for a lone gun in reach at home. The
+   [counterattack trials](CLASSIC_COUNTERATTACKS.md) show the cost
+   of making every defender wait.
+5. **Count the screen before committing riders.** The port already
+   enables [counter-fire](../../data/ai/ageofai/tactics.lua).
+   Upstream [groups nearby guns and counts their defenders](https://github.com/Grille/Empire-Earth-Age-of-AI/blob/f34b1e23a29a8cf638c44d6c19156e9c00bce35b/dll/ai/counterfire.c#L1-L32).
+   Classic already [flanks](CLASSIC_CAVALRY_FLANK.md). At issue is
+   whether the riders can get through, and when to call off a failed
+   run. Repeat [screened sieges](CLASSIC_SCREENED_SIEGE.md) against
+   four to six catapults with spears between the riders and the guns.
+   Track shots prevented, time to first kill and rider cost.
+6. **Hold archers behind a closed wall.** Upstream's
+   [wall posts](https://github.com/Grille/Empire-Earth-Age-of-AI/blob/f34b1e23a29a8cf638c44d6c19156e9c00bce35b/dll/ai/wallposts.c#L1-L24)
+   check that the wall blocks a short walk, keep firing positions
+   clear of automatic gates, and release defenders when the enemy
+   comes inside. Before spending on extra walls, test one intact
+   section and one gap. Check which projectiles cross in this engine,
+   whether a defender opens a gate accidentally, and whether riders
+   have a clear way out to attack the siege. This complements a tower
+   on the enemy side and repairs from safety.
+
+## What counts as evidence
+
+Compare the same attack and the same price first. Then test whether
+the player actually sees the threat, has a producer and the right
+income, makes the purchase, and delivers the troops in time. Measure
+local kills, losses, holds and output alongside citizen deaths, deposits
+and their lead, age timing, army strength and game outcomes. Count maps
+and repeat draws separately. A tactical gain is worth recording even
+when a long game ends differently.

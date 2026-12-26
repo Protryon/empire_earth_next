@@ -44,7 +44,8 @@ Town outcomes use the last shared sample in a game capped at 150
 minutes. The enemy plays the previous Classic in both runs.
 
 The nine Low maps are the ones where a single-builder pilot changed
-orders in a 16-map screen. They use one draw each. The High rows are
+orders in a 16-map screen. The first table uses their original draws
+to show what prompted the follow-up. The High rows are
 one start with 0, 1, 5 and 10 extra random draws at the first tower
 decision. They test sensitivity on one map. Keep the two sets separate.
 
@@ -86,6 +87,31 @@ a busy granary operating when a previous attack has exposed the area.
 The advantage of paying for this coverage around quiet farms is
 still uncertain.
 
+## Repeating the Low games
+
+We repeated **the same first build order** on each of those nine
+maps with 1, 5 and 10 extra draws on both sides of the comparison.
+Counting the original runs gives 36 pairs on nine maps. Those draws
+are sensitivity checks within a map, not independent starts.
+
+| Draws added | Deaths nearby | Fields destroyed | Town deaths | Wins | Change in town deposits |
+|---:|---:|---:|---:|---:|---:|
+| 0 | 6 → 2 | 0 → 1 | 437 → 512 | 2 → 4 | −37,830 |
+| 1 | 30 → 7 | 15 → 0 | 456 → 363 | 2 → 3 | +28,532 |
+| 5 | 15 → 7 | 6 → 1 | 504 → 519 | 3 → 1 | −6,279 |
+| 10 | 15 → 12 | 3 → 2 | 605 → 419 | 1 → 3 | +24,824 |
+| All | 66 → 28 | 24 → 4 | 2,002 → 1,813 | 8 → 11 | +9,247 |
+
+The reduction in nearby deaths held in all four sets. Hits nearby
+fell from 2,779 to 528. Food delivered at the selected granary rose
+only slightly, from 57,917 to 58,425. Whole-town deposits were nearly
+flat (+257 mean, +122.5 median per pair). The lead in deposits over
+the opponent rose by 3,596 on average and 2,113 at the median.
+Military exchange moved by −13 and +295 respectively. The extra
+stone and builders look most useful for protecting the farm, with
+much more variable results for the town as a whole. In particular
+2767 still lost an average of 4,428 deposits and 18.5 more citizens.
+
 ## Reproduce the pairs
 
 Use `df1f25e161` as the working directory with its game data,
@@ -104,7 +130,9 @@ arms="$out/arms"
 mkdir -p "$arms"/{rnghome00,rngrushFields00}
 python3 -IB "$p/copper_roll.py" data/ai/classic_lua/main.lua "$arms/rnghome00/main.lua" 0
 cp "$arms/rnghome00/main.lua" "$arms/rngrushFields00/"
-cp "$report/data/ai/classic_lua/"{army,build}.lua "$arms/rngrushFields00/"
+for script in army build; do
+    git -C "$report" show "9cee563c05:data/ai/classic_lua/$script.lua" >"$arms/rngrushFields00/$script.lua"
+done
 play_game() {
     local seed=$1 tag=$2 seat=$((1 + $1 % 2))
     python3 -IB tools/classic_ai/local_duel.py "${roots[seat-1]}/$tag/$seed" \
@@ -129,12 +157,19 @@ for bank in low high;do
     games="$out/$bank-full.csv"
     python3 -IB "$p/copper_counterfire.py" "${roots[@]}" "$out/$bank-in.csv" "$games" \
         --baseline home --trial rushFields --modules build.lua army.lua
-    if [[ $bank == high ]]; then
-        python3 -IB "$p/decision_rolls.py" "$games" "${roots[@]}" --prepare "$arms"
-        for tag in "$arms"/*At*;do play_game 336257649 "${tag##*/}";done
-        python3 -IB "$p/decision_rolls.py" "$games" "${roots[@]}" --score "$out/draws.csv"
-        games="$out/draws.csv"
-    fi
+    python3 -IB "$p/decision_rolls.py" "$games" "${roots[@]}" --prepare "$arms"
+    while read -r n at; do
+        for tag in "$arms"/*At"${at}R"*; do play_game "$n" "${tag##*/}"; done
+    done < <(python3 -IB - "$games" <<'PY'
+import csv
+import sys
+for row in csv.DictReader(open(sys.argv[1])):
+    if row["policy"] == "rushFields":
+        print(row["seed"], row["order_ms"])
+PY
+    )
+    python3 -IB "$p/decision_rolls.py" "$games" "${roots[@]}" --score "$out/$bank-draws.csv"
+    games="$out/$bank-draws.csv"
     python3 -IB "$p/field_cover.py" "$games" "${roots[@]}" --outcomes >"$out/$bank.csv"
     python3 -IB "$p/field_budget.py" "$games" "${roots[@]}" >"$out/$bank-budget.csv"
 done
