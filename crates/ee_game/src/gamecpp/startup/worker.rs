@@ -13,7 +13,7 @@ use crate::{
 use ee_base::{plat_core::sim, string_ids};
 use ee_data::player::PlayerKind;
 use ee_sim::{ids::LobbySeat, World};
-use ee_web_sim::Game;
+use ee_web_sim::{Civilizations, Game};
 use std::path::Path;
 
 /// Initialize the same host slots as the desktop server, without requiring
@@ -113,7 +113,30 @@ fn generate(
     // The server's prepare_start takes one draw after initializing the world.
     w.advance_start_draw(&shared);
     cell.detach_physics(&physics);
-    Ok(std::mem::take(w))
+    let generated = std::mem::take(w);
+    // The startup cell is empty now. Retire its published roster mask
+    // under the same lock, leaving the transferred players untouched.
+    cell.edit_roster(|roster| roster.clear(), w);
+    Ok(generated)
+}
+
+// The offline scheduler chooses the civilization on each computer's first
+// turn. Resolve the same files as desktop while the game data path is live.
+fn computer_civilizations(world: &World) -> Civilizations {
+    use ee_sim::{cp::events::named_civilization, tech::capture_rec::CivilizationFiles};
+
+    let files = CivilizationFiles::from_world(world);
+    files
+        .tables()
+        .premade_civilizations()
+        .iter()
+        .filter_map(|entry| {
+            let name = ee_sim::tech::civ::c_bytes(&entry.file_name);
+            let key = named_civilization(std::str::from_utf8(&name).ok()?, files.mods())?;
+            let choice = crate::civilization::civ_load::resolve(&mut Ffi, &files, &key).ok()?;
+            Some((key.into_owned(), choice))
+        })
+        .collect()
 }
 
 pub fn open(root: &Path, start: Option<&NewGame>, seat: Option<u8>, checkpoint: Option<&[u8]>) -> Result<Game, String> {
@@ -130,6 +153,8 @@ pub fn open(root: &Path, start: Option<&NewGame>, seat: Option<u8>, checkpoint: 
     let (cell, session) = crate::init_with_owner(|line| eprintln!("{line}"));
     Game::start(&root.join("Data"), crate::cp_engine::ais(), start.map_or(0, |s| s.seed), checkpoint, seat, || {
         let start = start.ok_or("This older save does not contain a compatible world.")?;
-        cell.command(|w| generate(&session, cell, start, w))
+        let world = cell.command(|w| generate(&session, cell, start, w))?;
+        let choices = if seat.is_none() { computer_civilizations(&world) } else { Civilizations::new() };
+        Ok((world, choices))
     })
 }

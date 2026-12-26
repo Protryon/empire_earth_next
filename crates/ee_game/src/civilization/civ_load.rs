@@ -111,7 +111,7 @@ pub(super) fn load_with_fallback(
     Ok((choice, Directory::User))
 }
 
-pub(super) fn resolve(io: &mut impl Cpp, files: &CivilizationFiles, file: &[u8]) -> fs::Result<Civilization> {
+pub(crate) fn resolve(io: &mut impl Cpp, files: &CivilizationFiles, file: &[u8]) -> fs::Result<Civilization> {
     let (mut choice, directory) = load_with_fallback(io, files, file)?;
     if directory == Directory::Game {
         let characters = utf8::char_len(&choice.name) as u32;

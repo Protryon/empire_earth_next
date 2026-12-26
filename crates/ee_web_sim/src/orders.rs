@@ -26,6 +26,13 @@ impl Packet {
         Self { slot, kind, fast, fields: [0; EE_NETMSG_RECORD_BYTES], list: Vec::new() }
     }
 
+    pub fn civilization_timer(notice: ee_sim::units::physics_tick::CivNotice) -> Self {
+        use ee_sim::{ids::NetSlot, units::physics_tick::CivNotice};
+        let mut packet = Self::new(NetSlot::Host.raw(), Kind::CivTimerExpired, 0);
+        packet.fields[0] = u8::from(notice == CivNotice::Warning);
+        packet
+    }
+
     pub fn message(&self) -> Message<'_> {
         Message {
             slot: self.slot,

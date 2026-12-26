@@ -131,7 +131,7 @@ jobs:
         run: |
           python -I tools/wasm/test_catalog.py
           python -I tools/wasm/static_site_tests.py
-          python -I tools/wasm/client.py test --all-maps
+          python -I tools/wasm/client.py test --all-maps --exe build/rust/release/ee-sim --data "$PWD/build/wasm-source"
 
       - name: Exercise desktop clients and a two-browser game through the Cloudflare relay
         run: |

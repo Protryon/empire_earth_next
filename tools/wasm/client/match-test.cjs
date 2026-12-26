@@ -105,7 +105,10 @@ async function main(url, out) {
             const end = journal.at(-1);
             assert.equal(end.result, active ? "Victory" : "Defeat");
             assert.deepEqual(results, active ? [1, 2] : [2, 1]);
-            assert.equal(end.inputs > 0, active);
+            assert.equal(journal.some(turn => turn.request.orders.length > 0), active);
+            // Even an idle player receives two warnings and the civilization lock.
+            if (active) assert.ok(end.inputs > 3);
+            else assert.equal(end.inputs, 3);
             fs.writeFileSync(path.join(out, end.result + ".turns.json"), JSON.stringify({start, journal}));
             console.log("PASS", end.result, "at PT", end.pt, "with", end.inputs, "inputs");
         }

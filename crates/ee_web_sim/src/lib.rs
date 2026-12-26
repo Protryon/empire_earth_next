@@ -25,14 +25,17 @@ use native_catalog::Catalog;
 use std::fs;
 use std::{collections::BTreeMap, path::Path};
 
+pub type Civilizations = BTreeMap<Vec<u8>, ee_sim::tech::civ_file::Civilization>;
+
 pub struct Game {
     engines: &'static [Entry],
-    civilizations: BTreeMap<Vec<u8>, ee_sim::tech::civ_file::Civilization>,
+    civilizations: Civilizations,
     models: models::Library,
     session: NativeSession,
     viewer: PlayerId,
     duel: Option<[PlayerId; 2]>,
     replies: ReplyReplay,
+    pending: Vec<orders::Packet>,
     sequence: u8,
     result: String,
     history: Vec<(u8, Vec<Order>)>,
@@ -47,7 +50,7 @@ impl Game {
         seed: u32,
         checkpoint: Option<&[u8]>,
         seat: Option<u8>,
-        generate: impl FnOnce() -> Result<ee_sim::World, String>,
+        generate: impl FnOnce() -> Result<(ee_sim::World, Civilizations), String>,
     ) -> Result<Self, String> {
         if seat.is_some_and(|n| n > 1 || checkpoint.is_some()) {
             return Err("A duel needs two valid seats and a new game".into());
@@ -63,10 +66,13 @@ impl Game {
             })
         });
         let replay = restored.is_none();
-        let (session, duel) = if let Some(session) = restored {
-            (session, None)
+        let (session, duel, civilizations) = if let Some(session) = restored {
+            // A restored AI already owns its civilization and upgrades.
+            (session, None, Civilizations::new())
         } else {
-            NativeSession::from_generated(generate()?, seat.is_some())?
+            let (world, civilizations) = generate()?;
+            let (session, duel) = NativeSession::from_generated(world, seat.is_some())?;
+            (session, duel, civilizations)
         };
         let me = match (duel, seat) {
             (Some(players), Some(index)) => players[usize::from(index)],
@@ -78,11 +84,12 @@ impl Game {
         let mut game = Self {
             models: models::Library::new(&root.join("Models"))?,
             engines,
-            civilizations: BTreeMap::new(),
+            civilizations,
             session,
             viewer: me,
             duel,
             replies: ReplyReplay::default(),
+            pending: Vec::new(),
             sequence: 0,
             history: Vec::new(),
             result: String::new(),
@@ -108,7 +115,10 @@ impl Game {
         // Not every transient order supports portable serialization. Keep exact
         // tick boundaries and accepted UI requests as an independent recovery path.
         let sample = self.session.sample();
-        let mut bytes = self.session.portable_checkpoint().unwrap_or_default();
+        // A timer message between turns belongs to the host queue, outside
+        // the world archive. Replaying this turn will enqueue it again.
+        let mut bytes =
+            if self.pending.is_empty() { self.session.portable_checkpoint().unwrap_or_default() } else { Vec::new() };
         let header = serde_json::to_vec(&(
             self.session.transport_counters(),
             self.sequence,
@@ -138,7 +148,10 @@ impl Game {
             }
         }
         if self.result.is_empty() && (ticks > 0 || !packets.is_empty()) {
-            let mut messages = packets.iter().map(orders::Packet::message).collect::<Vec<_>>();
+            // Desktop puts clock notifications on the next input batch.
+            // A redraw or a save alone must not consume a pending message.
+            let pending = std::mem::take(&mut self.pending);
+            let mut messages = pending.iter().chain(&packets).map(orders::Packet::message).collect::<Vec<_>>();
             let header = TickHeader { inputs: messages.len() as u32, ticks, speed_divisor: 40 };
             let mut batch =
                 Some(Batch { header, messages: &mut messages, ticks_per_second: 40, cheats_enabled: false });
@@ -149,6 +162,9 @@ impl Game {
                 let outcome = step.tick.map_err(|e| format!("Simulation stopped: {e:?}"))?;
                 if ticks > 0 && outcome.is_none() {
                     return Err("Unexpected end of simulation batch".into());
+                }
+                if let Some(notice) = outcome.and_then(|step| step.civilization.notice) {
+                    self.pending.push(orders::Packet::civilization_timer(notice));
                 }
                 let result = self.session.inspect(|world| {
                     let outcome = |id| world.player(id).map_or(0, |p| p.saved.game_result);

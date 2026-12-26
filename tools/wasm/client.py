@@ -123,6 +123,24 @@ def verify():
     static_site.verify(SITE)
 
 
+def compare_defaults(stage, exe):
+    """Check a new Classic game against the regular desktop driver, outside crossplay."""
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp).resolve()
+        trace = folder / "trace.txt"
+        setup = folder / "setup.json"
+        seed = "2"
+        args = ["--ai", "1", "--keep-human", "--human-defeat", "--desktop-defaults",
+                "--seed", seed, "--game-seconds", "330", "--checksum-trace", str(trace),
+                "--export-setup", str(setup)]
+        cmd = sim.command(exe, stage, args, config=folder / "config.yaml")
+        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, timeout=180)
+        if json.loads(setup.read_bytes()) != json.loads((SITE / "match.json").read_bytes())["setup"]:
+            raise SystemExit("The browser setup differs from a fresh desktop setup")
+        with server(0) as site:
+            probe.run_test(site, "client/defaults-test.cjs", trace, seed)
+
+
 def compare_matches(stage, exe):
     """Generate the same game locally on desktop and replay each browser order."""
     for key in ("upgrades", "gates", "flight", "transport", "prophet", "Victory", "Defeat"):
@@ -190,7 +208,7 @@ def main():
     parser.add_argument("--assets", default="./assets/")
     parser.add_argument("--upscale", type=Path, help="optional Textures-4x directory")
     parser.add_argument("--data", default="open")
-    parser.add_argument("--exe", type=Path, help="native ee-sim used to read the desktop setup form")
+    parser.add_argument("--exe", type=Path, help="native ee-sim for setup export or a desktop/browser comparison during test")
     parser.add_argument("--only", nargs="+", choices=["worker", "catalog", "media", "page", "shell", "lobby"])
     args = parser.parse_args()
     os.chdir(ROOT)
@@ -238,6 +256,8 @@ def main():
             site.serve_forever()
     else:
         verify()
+        if args.exe:
+            compare_defaults(sim.prepare(args.data, "web-client"), args.exe.resolve(strict=True))
         tests = [("worker", []), ("duel", []), ("network", []), ("controls", []), ("commands", []),
                  ("age", []), ("save", []), ("setup", []), ("mobile", []), ("settings", ["--autosave"] if args.full_matches else []),
                  ("play", []), ("play", ["--gl"]), ("library", [])]

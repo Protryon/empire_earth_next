@@ -163,7 +163,10 @@ The default test drives commands, economy, age advancement, AI, fog, game result
 recovery in Chromium. It exercises deployment changes, corrupt and missing assets, retries and
 compressed WASM. It clicks the actual interface with both graphics backends, toggles 4x,
 saves, reloads and continues. `--all-maps` exercises every installed generator and checks seed
-reproducibility. Add `--full-matches` to play through victory and defeat and check autosave rotation.
+reproducibility. Pass `--exe` with the path to `ee-sim` and the same `--data` as the build
+to compare the setup and first five and a half minutes of a seeded Classic game against the desktop simulator.
+CI checks each turn, including the AI's civilization upgrades, movement and the civilization timer.
+Add `--full-matches` to play through victory and defeat and check autosave rotation.
 The desktop runner generates each test game locally, including both seats of a duel. It replays
 the same orders and checks ticks, clock, inputs, checksum and outcome after every batch.
 Screenshots and generated data stay in `build/wasm-client`.
