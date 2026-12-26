@@ -55,6 +55,28 @@ travelling. The worker column subtracts boats. Losses from the
 period counters include boats and noncombat causes. Use the combat
 log separately for land citizen deaths.
 
+## Human orders and movement
+
+* **Shift queue.** A builder kept pending worksites in a separate list.
+  A later gather order could start before those sites and keep the
+  worker busy indefinitely. The simulation now transfers pending
+  construction and repair jobs into the main queue in click order before
+  appending another job. The [command test](../../crates/ee_sim/tests/standalone_ai.rs)
+  issues move, repair, move, repair and gather. A subsequent unqueued
+  move must still cancel both lists.
+* **Formations.** Reissuing an order over the current ranks could make
+  stationary members of the same group look like obstacles. The
+  [destination check](../../crates/ee_sim/src/units/groups/ag_destinations.rs)
+  now ignores the other members of that order for human land formations,
+  including Long Line. Unrelated stationary units still count.
+* **Auto-fishing.** A boat that gave up on a route after repeated
+  collisions could lose its fishing job. The [collision tests](../../crates/ee_sim/src/units/movement/pm_tests/collisions.rs)
+  cover both ways the path can fail. Empty boats look for fish,
+  loaded boats look for storage, and boats exploring for fish resume
+  their search. A later Shift order takes priority over retrying.
+  This addresses one cause of idle boats. The playtest log did not
+  record a reason for each stop.
+
 ## Why the game continued
 
 At 133m30s the population of 13 consisted of 11 fishing boats and

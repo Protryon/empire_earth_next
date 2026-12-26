@@ -727,7 +727,7 @@ fn heal_unit_makes_the_original_calls_in_order() {
     heal_unit(&mut host, player, selection, SavedUnitId::new(target), sim_world);
     assert_eq!(host.calls, vec![Call::ComplexOf(target)]);
 }
-/// `EEMPathTo::Execute`'s calls: the point adjusted once, the goal before the paths' reset and the clear, the
+/// `EEMPathTo::Execute`'s calls: the point adjusted once, the goal before the clear, the
 /// draw after the plan, the marker after the acknowledgement (also for a group the keep emptied)
 #[test]
 fn path_to_makes_the_original_calls_in_order() {
@@ -759,7 +759,6 @@ fn path_to_makes_the_original_calls_in_order() {
             Call::GoalNew(8, 1),
             Call::Spec(8, EE_UNIT_ID_NONE, EE_UNIT_ID_NONE, bits, 1, 0),
             Call::Location(0.75f32.to_bits(), 0, 1),
-            Call::ResetPaths(group),
             Call::ClearGoal(group),
             Call::SetGoal(group, 1, true),
             Call::SetAction(group, EEUnitActionID::kActionPrepareToMove),
@@ -772,6 +771,15 @@ fn path_to_makes_the_original_calls_in_order() {
     }
     assert_eq!(host.calls, expected);
     assert_eq!(host.live, 0);
+    // An immediate move still cancels the previous work list.
+    let mut host = MockHost { specs: true, path_point: Some((20.5, 21.5, 3.25)), ..Default::default() };
+    host.groups.insert(0x600, vec![first]);
+    host.fills.insert(2, vec![first]);
+    host.mobile = vec![first];
+    host.draws = vec![0];
+    path_to(&mut host, player, selection, 20.2, 21.9, PathToOptions { queued: false, ..o }, sim_world);
+    assert!(host.calls.windows(2).any(|pair| pair == [Call::ResetPaths(g(2)), Call::ClearGoal(g(2))]));
+
     // no selection: nothing, the point unchanged
     let mut host = MockHost::default();
     assert_eq!(path_to(&mut host, player, selection, 1.0, 2.0, o, sim_world), None);

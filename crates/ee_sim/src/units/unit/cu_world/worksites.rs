@@ -70,7 +70,6 @@ impl From<BuildQueueStep> for TargetDrain {
 
 /// A clear retains the front through its destructor and returns the builder.
 /// A pop releases the detached front and returns the first valid target.
-#[cfg(not(test))]
 pub(in crate::units) fn drain_build_targets(
     owner: &dyn crate::world::game_hooks::GameWorld,
     builder: super::super::step::StepUnit,
@@ -125,7 +124,7 @@ impl UnitTransition for BuildDrain {
 }
 
 #[cfg(test)]
-pub(super) fn drain_build_targets<H: CuHost + ?Sized>(
+fn clear_recorded_targets<H: CuHost + ?Sized>(
     h: &mut H,
     unit: Option<UnitHandle>,
     mut step: BuildQueueStep,
@@ -139,7 +138,7 @@ pub(super) fn drain_build_targets<H: CuHost + ?Sized>(
 
 pub fn clear_build_targets<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
     #[cfg(test)]
-    drain_build_targets(h, unit, BuildQueueStep::Start, sim_world);
+    clear_recorded_targets(h, unit, BuildQueueStep::Start, sim_world);
     #[cfg(not(test))]
     drain_build_targets(h.world_owner(), super::super::step::StepUnit::Handle(unit), BuildQueueStep::Start, sim_world);
 }
@@ -150,7 +149,7 @@ pub(in crate::units) fn clear_production<H: CuHost + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     #[cfg(test)]
-    drain_build_targets(h, unit, BuildQueueStep::ResetProduction, sim_world);
+    clear_recorded_targets(h, unit, BuildQueueStep::ResetProduction, sim_world);
     #[cfg(not(test))]
     drain_build_targets(
         h.world_owner(),

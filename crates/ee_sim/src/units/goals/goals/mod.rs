@@ -332,13 +332,38 @@ impl RecordUpdate<UnitHandle> for InsertGoal {
 }
 
 /// An owner callback may change either queue. Refresh only after it returns.
-#[cfg(not(test))]
 pub(super) fn queue_and_refresh<U: super::unit_queries::UnitAddress>(
     owner: &dyn crate::world::game_hooks::GameWorld,
     source: UnitQueries<U>,
     entry: QueueEntry,
     sim_world: &mut crate::World,
 ) {
+    // Citizen worksites wait in a separate list, normally consumed by
+    // the idle action. A Shift order behind a build can otherwise start
+    // gathering forever without ever going idle to visit the other sites.
+    // Move the earlier orders into the main queue, in click order, before
+    // appending this one. Popping skips invalid sites and releases their
+    // holders. Each build goal takes over one live site reference.
+    if entry.index == 0 {
+        if let Some(worker) = source.unit.handle(sim_world).filter(|&u| {
+            sim_world.units().get_by_handle(u).is_some_and(|u| {
+                u.complex.has_shift_queued_build
+                    && !u.complex.citizen_build_queue.is_empty()
+                    && u.owned_goal_queue(0).is_some()
+            })
+        }) {
+            use super::{cu_world, step::StepUnit};
+            while let Some(site) = cu_world::drain_build_targets(
+                owner,
+                StepUnit::Handle(Some(worker)),
+                cu_world::TargetDrain::Pop,
+                sim_world,
+            ) {
+                let goal = super::goal_calls::build_by_worker(owner, worker, site, sim_world);
+                QueuePass::append(QueueEntry { index: 0, goal: Some(goal) }, true).run(owner, worker, sim_world);
+            }
+        }
+    }
     QueuePass::append(entry, true).run(owner, source.unit, sim_world);
 }
 

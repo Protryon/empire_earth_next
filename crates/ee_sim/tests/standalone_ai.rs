@@ -2209,6 +2209,83 @@ fn lua_group_orders_borrow_the_stream_only_after_admission() {
 }
 
 #[test]
+fn mixed_shift_repairs_moves_and_gather_keep_click_order_until_an_immediate_move() {
+    use ee_sim::{
+        ids::SavedUnitId,
+        netmsg::bodies::Order,
+        units::{
+            ffi::unit_order,
+            group_host::GameGroups,
+            group_obj,
+            player::{refs_of, with_ref},
+        },
+        world::{GoalKind, GroupKind},
+    };
+    let (store, player, worker) = citizen_session(12, false);
+    add_producer(&store, player, true);
+
+    let (neutral, wood) = store.update(|world| {
+        install_order_routes(world);
+        world.units_mut().get_by_handle_mut(worker).unwrap().rts.tile = Some(ee_sim::ids::TilePos::new(2, 2));
+        let resource = resource_on_map(world);
+        (world.player_key(PlayerId::GAIA), resource)
+    });
+    with_ref(&refs_of(store.as_ref(), neutral).unwrap(), |p| {
+        store.update(|sim_world| p.add_unit(store.as_ref(), wood, true, sim_world))
+    });
+    store.update(|world| {
+        let mut groups = GameGroups::for_owner(store.as_ref());
+        let group = group_obj::new(&mut groups, GroupKind::Selected, Some(player), 0, world);
+        group_obj::add(&mut groups, group, worker, world);
+        let order = |world: &mut World, command| {
+            unit_order(store.as_ref(), Some(player), Some(group), command, world);
+        };
+        let walk = |x, queued| Order::PathTo {
+            x,
+            y: 5.,
+            facing: 0.,
+            forced: true,
+            rotating: false,
+            queued,
+            group_movement: true,
+        };
+        let repair = || Order::Repair { target: SavedUnitId::new(0x01000002), queued: true };
+        order(world, walk(3., false));
+        let first = world.units().get_by_handle(worker).unwrap().complex.goal_state;
+        order(world, repair());
+        order(world, walk(5., true));
+        let waypoint = world.units().get_by_handle(worker).unwrap().owned_goal_queue(0).unwrap().goals[2];
+        order(world, repair());
+        order(world, Order::Gather { target: SavedUnitId::new(7), queued: true });
+        let actor = world.units().get_by_handle(worker).unwrap();
+        let queue = actor.owned_goal_queue(0).unwrap();
+        assert_eq!(queue.len(), 5, "{queue:?}");
+        assert_eq!([queue.goals[0], queue.goals[2]], [first, waypoint]);
+        for i in [0, 2] {
+            assert!(matches!(world.goals().kind_state(queue.goals[i]), Some(GoalKind::Location(_))));
+        }
+        for i in [1, 3] {
+            assert!(matches!(world.goals().kind_state(queue.goals[i]), Some(GoalKind::Build(_))));
+        }
+        assert!(matches!(world.goals().kind_state(queue.goals[4]), Some(GoalKind::Gather(_))));
+        assert!(actor.complex.citizen_build_queue.is_empty());
+        order(world, repair());
+        assert_eq!(world.units().get_by_handle(worker).unwrap().complex.citizen_build_queue.len(), 1);
+        order(world, walk(7., false));
+        let actor = world.units().get_by_handle(worker).unwrap();
+        assert!(actor.complex.citizen_build_queue.is_empty());
+        assert!(!actor.complex.has_shift_queued_build);
+        let queue = actor.owned_goal_queue(0).unwrap();
+        assert_eq!(queue.len(), 1);
+        assert_ne!(queue.goals[0], first);
+        assert_ne!(queue.goals[0], waypoint);
+        assert!(matches!(world.goals().kind_state(queue.goals[0]), Some(GoalKind::Location(_))));
+        group_obj::dereference(&mut groups, group, world);
+    });
+    retire(&store, player);
+}
+
+#[test]
 fn installed_repair_heal_and_ground_attack_reach_the_registered_actors() {
     use ee_sim::{units::group_obj, world::GoalKind};
     for width in [28, 30, 32] {
