@@ -39,17 +39,27 @@ async function main(url, out) {
                         if (!me?.human || !frame.actors.some(a => a.owner === me.id && a.commandable)) {
                             return stop("No playable human");
                         }
-                        frames.push([frame.pt, frame.checksum, me.epoch]);
+                        frames.push([frame.pt, frame.checksum, me.epoch, frame.inputs]);
                         if (frames.length < 4) w.postMessage('{"ticks":14,"draw":true}');
                         else stop();
                     };
                     w.postMessage({scenario});
                 }), map.key);
                 const trace = fs.readFileSync(path.join(out, "maps", map.key, "full.txt"), "utf8");
-                for (const [tick, checksum, age] of opening) {
+                // EE-SIM counts all executed inputs in its checksum. Native loads reset
+                // this counter. An AI order can already have run before the save on
+                // Large Islands. Only discount that pre-save count, once per trace.
+                const records = new Map();
+                for (const [, pt, hash, inputs] of trace.matchAll(/ pt=(\d+) .*? oos=([\da-f]+) .*? inputs=(\d+)/g)) {
+                    records.set(Number(pt), [parseInt(hash, 16), Number(inputs)]);
+                }
+                const savedInputs = records.get(opening[0][0])[1];
+                assert.equal(opening[0][3], 0, "fresh input count on load");
+                for (const [tick, checksum, age, inputs] of opening) {
                     assert.equal(age, map.age);
-                    const line = trace.split(/\r?\n/).find(l => l.includes(" pt=" + tick + " "));
-                    assert.ok(line?.includes(" oos=" + checksum.toString(16).padStart(8, "0")), "desktop mismatch at " + tick);
+                    const [expected, total] = records.get(tick);
+                    assert.equal(inputs + savedInputs, total, "desktop input count at " + tick);
+                    assert.equal((checksum + savedInputs) >>> 0, expected, "desktop checksum at " + tick);
                 }
                 console.log("PASS", map.key, "through", opening.at(-1)[0]);
             } catch (e) {

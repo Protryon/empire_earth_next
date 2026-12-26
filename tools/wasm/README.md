@@ -1,5 +1,7 @@
 # Native WebAssembly client
 
+**[Play the hosted client](https://play.eenext.workers.dev/)**. To build and serve a local copy, follow the steps below.
+
 ## Play a skirmish
 
 Use the [setup below](#setup) and the same installed open data as `tools/sim.py`. Run from the checkout root.
