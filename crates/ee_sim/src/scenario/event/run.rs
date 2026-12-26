@@ -273,44 +273,32 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         effect: i32,
         sim_world: &mut crate::World,
     ) {
-        let Rescale { flight, unit_type, old, new } = change;
-        for pending in [false, true] {
-            let mut roster = if pending {
-                RosterWalk::Pending { player, index: 0 }
-            } else {
-                RosterWalk::Linked { player, previous: None }
-            };
-            let walk = if flight {
-                EeTechUnitWalk::FlightTime
-            } else if pending {
-                EeTechUnitWalk::PendingHitPoints
-            } else {
-                EeTechUnitWalk::HitPoints
-            };
+        for mut roster in [RosterWalk::Linked { player, previous: None }, RosterWalk::Pending { player, index: 0 }] {
             loop {
                 let record_steps = self.h.capturing();
                 let next = self.h.read_targets(
-                    |targets| targets.next_rescale(&mut roster, walk, change, record_steps, capture),
+                    |targets| targets.next_rescale(&mut roster, change, record_steps, capture),
                     sim_world,
                 );
                 let Some((TargetUnit { handle, mut state }, step)) = next else { break };
-                if !step.rescaled {
+                let Some(step) = step else {
                     self.step(state, false, 0);
                     continue;
-                }
+                };
+                let value = crate::tech::ftol(step.amount);
                 if capture {
-                    let value = if flight { state.view.flight_time } else { state.view.hit_points };
-                    self.h.rescale(i32::from(flight), state.id, value, old, new, step.amount);
+                    self.h.rescale(SavedUnitId::new(state.id), step);
                     state = self.h.read_targets(|targets| targets.state(handle), sim_world);
                 }
-                self.step(state, step.applies, step.value);
-                if step.applies && flight {
-                    self.h.set_flight(handle, step.value, sim_world);
-                } else if step.applies {
-                    self.h.set_hit_points(handle, step.value, sim_world);
+                self.step(state, step.applies, value);
+                if step.applies {
+                    match change.stat {
+                        ScaledStat::FlightTime => self.h.set_flight(handle, value, sim_world),
+                        ScaledStat::HitPoints => self.h.set_hit_points(handle, value, sim_world),
+                    }
                 }
             }
-            self.h.unit_walk(WalkRecord::Rescale { effect, flight, pending, unit_type, old, new });
+            self.h.unit_walk(WalkRecord::Rescale { effect, change, pending: roster.is_pending() });
         }
     }
 
@@ -381,9 +369,9 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                             self.h.edit_event(|edit| edit.sight(upgrade, base, &values), sim_world);
                             self.refresh_units(Some(p), unit_type, k, Refresh::Sight(true), sim_world);
                         }
-                        UnitWork::Rescale { flight, old, new } => {
+                        UnitWork::Rescale { stat, maximum } => {
                             if !self.h.loading(sim_world) {
-                                let change = Rescale { flight, unit_type, old, new };
+                                let change = Rescale { stat, unit_type, maximum };
                                 self.rescale_units(p, change, capture, k, sim_world);
                             }
                         }
@@ -460,7 +448,7 @@ pub(super) enum Refresh {
 /// Work that can re-enter the simulation. Release all record borrows first.
 pub(super) enum UnitWork {
     Sight(f32),
-    Rescale { flight: bool, old: u32, new: i32 },
+    Rescale { stat: ScaledStat, maximum: MaximumChange },
     Area,
 }
 
@@ -504,7 +492,7 @@ pub(super) fn apply_class(
         MaxHitPoints => {
             let (old, new) = records.change_max_hp(upgrade, cf.hit_points, v);
             if old != 0 {
-                return follow(UnitWork::Rescale { flight: false, old, new });
+                return follow(UnitWork::Rescale { stat: ScaledStat::HitPoints, maximum: MaximumChange { old, new } });
             }
         }
         AreaEffectTemplate => {
@@ -553,7 +541,10 @@ pub(super) fn apply_class(
                         let new = effects::apply_i32(cf.flight_time, u.flight_time, v);
                         u.flight_time = new;
                         if old != 0 {
-                            return follow(UnitWork::Rescale { flight: true, old, new });
+                            return follow(UnitWork::Rescale {
+                                stat: ScaledStat::FlightTime,
+                                maximum: MaximumChange { old, new },
+                            });
                         }
                     }
                     Leadership => u.leadership = effects::apply_f32(cf.leadership as f32, u.leadership, v),

@@ -22,6 +22,8 @@ struct Fake {
     button: usize,
     replacement: u64,
     hp: Vec<(u64, i32)>,
+    remaining: BTreeMap<u64, i32>,
+    flights: Vec<(u64, i32)>,
     sight: Vec<(u64, bool)>,
     buttons: Vec<(TechNodeId, u32)>,
     media: Vec<(crate::ids::StatsHandle, MediaLink)>,
@@ -47,7 +49,7 @@ struct Fake {
     records: Vec<Record>,
     steps: Vec<(u32, bool, i32)>,
     walks: Vec<[i32; 5]>,
-    rescales: Vec<(i32, u32, i32)>,
+    rescales: Vec<(ScaledStat, u32, i32)>,
     of_type: Vec<u64>,
     class_sets: BTreeMap<u32, Vec<Option<UnitClassHandle>>>,
     visited_classes: Vec<u64>,
@@ -93,7 +95,9 @@ impl EventEffects for Fake {
     fn sight(&mut self, unit: UnitHandle, on: bool, _sim_world: &mut crate::World) {
         self.sight.push((unit.raw_u64(), on))
     }
-    fn set_flight(&mut self, _unit: UnitHandle, _value: i32, _sim_world: &mut crate::World) {}
+    fn set_flight(&mut self, unit: UnitHandle, value: i32, _sim_world: &mut crate::World) {
+        self.flights.push((unit.raw_u64(), value));
+    }
     fn set_hit_points(&mut self, unit: UnitHandle, value: i32, _sim_world: &mut crate::World) {
         self.hp.push((unit.raw_u64(), value))
     }
@@ -153,8 +157,8 @@ impl EvHost for Fake {
     fn unit_walk(&mut self, record: WalkRecord) {
         self.walks.push(record.fields());
     }
-    fn rescale(&mut self, what: i32, unit: u32, value: i32, _old: u32, _new: i32, _amount: f32) {
-        self.rescales.push((what, unit, value));
+    fn rescale(&mut self, unit: SavedUnitId, value: RescaledValue) {
+        self.rescales.push((value.change.stat, unit.raw(), value.before));
     }
     fn units_of_type(&mut self, _unit_type: ClassId, _index: i32, _sim_world: &crate::World) -> Vec<UnitHandle> {
         UnitHandle::list(self.of_type.clone())
@@ -243,7 +247,7 @@ impl EventRoster for Fake {
                 carried: Some(unit) == self.carried,
                 complex,
                 built: complex,
-                flight_time: 0,
+                flight_time: self.remaining.get(&unit).copied().unwrap_or_default(),
             },
         }
     }
@@ -834,12 +838,16 @@ fn sparse_rescale_emits_misses_only_when_capturing() {
         records.units.insert(10, (0, true, 20));
         records.units.insert(20, (40, true, 30));
         records.units.insert(30, (0, true, 0));
-        let change = Rescale { flight: false, unit_type: ClassId::new(7), old: 100, new: 200 };
+        let change = Rescale {
+            stat: ScaledStat::HitPoints,
+            unit_type: ClassId::new(7),
+            maximum: MaximumChange { old: 100, new: 200 },
+        };
         Ev { h: &mut records }.rescale_units(PLAYER, change, capture, 1, sim_world);
         assert_eq!(records.hp, [(20, 80)]);
         if capture {
             assert_eq!(records.steps, [(10, false, 0), (20, true, 80), (30, false, 0)]);
-            assert_eq!(records.rescales, [(0, 20, 40)]);
+            assert_eq!(records.rescales, [(ScaledStat::HitPoints, 20, 40)]);
         } else {
             assert!(records.steps.is_empty());
             assert!(records.rescales.is_empty());
@@ -860,9 +868,32 @@ fn max_hit_points_rescale_the_units_then_the_pending_ones() {
     trigger(&mut h, 0, 1, TechnologyId::new(0), Some(PLAYER), None, sim_world);
     assert_eq!(h.upgrade.max_hit_points, 200);
     assert_eq!(h.hp, [(0x10, 100), (0x20, 50)]);
-    assert_eq!(h.rescales, [(0, 0x10, 50), (0, 0x20, 25)]);
+    assert_eq!(h.rescales, [(ScaledStat::HitPoints, 0x10, 50), (ScaledStat::HitPoints, 0x20, 25)]);
     assert_eq!(h.walks.iter().map(|w| w[0]).collect::<Vec<_>>(), vec![2, 3]);
     assert_eq!(h.walks[0][3..], [100, 200]);
+}
+
+#[test]
+fn flight_effect_records_both_rosters_and_leaves_exhausted_units_alone() {
+    let mut h = Fake::new();
+    h.effects = vec![EeScenarioEvEffect { offset: 50.0, ..effect(2, 10) }];
+    h.events = vec![vec![0]];
+    h.upgrade.flight_time = 100;
+    h.units.insert(0x110, (50, true, 0x115));
+    h.units.insert(0x115, (20, false, 0));
+    h.units.insert(0x120, (30, true, 0));
+    h.units.insert(0x130, (30, true, 0));
+    h.pending.extend([0x120, 0x130]);
+    h.remaining.extend([(0x110, 11), (0x130, 4)]);
+    h.capture = true;
+    trigger(&mut h, 0, 1, TechnologyId::new(0), Some(PLAYER), None, &mut crate::World::new());
+    assert_eq!(h.upgrade.flight_time, 150);
+    assert_eq!(h.flights, [(0x110, 17), (0x130, 6)]);
+    assert!(h.hp.is_empty());
+    assert_eq!(h.steps, [(0x10, true, 17), (0x15, false, 0), (0x20, false, 0), (0x30, true, 6)]);
+    let flight = ScaledStat::FlightTime;
+    assert_eq!(h.rescales, [(flight, 0x10, 11), (flight, 0x20, 0), (flight, 0x30, 4)]);
+    assert_eq!(h.walks, [[4, 0, 7, 100, 150], [5, 0, 7, 100, 150]]);
 }
 
 #[test]
