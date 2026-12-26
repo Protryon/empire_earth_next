@@ -119,7 +119,7 @@ jobs:
           restore-keys: |
             wasm-cargo-v1-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-
 
-      - name: Build Rust, Lua, both WebAssembly modules and all openings
+      - name: Build Rust, Lua, the browser and lobby modules and all openings
         run: |
           cargo build --release --locked -p ee_game --bin ee-sim
           python -I tools/wasm/client.py build --exe build/rust/release/ee-sim --data "$PWD/build/wasm-source"
@@ -131,7 +131,7 @@ jobs:
       - name: Test the complete site in Chromium
         run: python -I tools/wasm/client.py test
 
-      - name: Play a two-browser game through the Cloudflare relay
+      - name: Exercise desktop clients and a two-browser game through the Cloudflare relay
         run: |
           "$WRANGLER" dev --config tools/wasm/wrangler.jsonc --local --ip 127.0.0.1 --port 8795 \
             --no-show-interactive-dev-session --no-live-reload > build/worker.log 2>&1 &
@@ -141,6 +141,8 @@ jobs:
             tail -n 30 build/worker.log
             exit 1
           }
+          cargo test --locked -p ee_lobby_edge -p ee_lobby_rooms
+          cargo test --locked -p ee_lobby_edge --test desktop -- --ignored
           node tools/wasm/client/multiplayer-test.cjs http://127.0.0.1:8795/ build/wasm-client
 
       - name: Check the deployment bundle

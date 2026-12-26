@@ -18,6 +18,10 @@ def check(path, revision):
     url = PLAY + ("" if path == "index.html" else path)
     body = subprocess.check_output(["curl", "--silent", "--show-error", "--fail", "--max-time", "90",
                                     "--compressed", url])
+    if path == "v1/info":
+        if json.loads(body).get("apiVersion") != "1":
+            raise ValueError(f"Desktop lobby is unavailable at {url}")
+        return
     if path == "api/rooms":
         lobby = json.loads(body)
         if lobby.get("revision") != revision or not isinstance(lobby.get("games"), list):
@@ -30,7 +34,7 @@ def check(path, revision):
 
 def main():
     match = json.loads((SITE / "match.json").read_bytes())
-    files = ["match.json", "api/rooms", *sorted(static_site.SHELL - {"_headers", "match.json"})]
+    files = ["match.json", "api/rooms", "v1/info", *sorted(static_site.SHELL - {"_headers", "match.json"})]
     for key in ("maps", "duels", "parts"):
         if match.get(key):
             files.append("assets/" + match[key][0]["name"])
@@ -43,7 +47,7 @@ def main():
                 if attempt == 5:
                     raise
                 time.sleep(2 ** attempt)
-    print(f"Verified {len(files) - 1} files and lobby for {match['revision']} on {PLAY}")
+    print(f"Verified {len(files) - 2} files and both lobby routes for {match['revision']} on {PLAY}")
 
 
 if __name__ == "__main__":

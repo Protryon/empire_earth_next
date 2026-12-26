@@ -1425,10 +1425,12 @@ version = "0.1.0"
 dependencies = [
  "argon2",
  "ee_lobby_api",
+ "ee_lobby_client",
  "ee_lobby_rooms",
  "serde",
  "serde_json",
  "time",
+ "tokio",
  "url",
  "wasm-bindgen",
 ]

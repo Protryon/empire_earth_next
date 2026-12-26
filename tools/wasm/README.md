@@ -83,7 +83,26 @@ Both the game list and the staging room use the desktop Iced screens. The host c
 and starting epoch. Changing either clears the guest's ready flag. There are 60 two-human starts.
 The relay orders both players' commands and compares their simulation checksums every six ticks.
 F3 pauses or resumes both players. Quitting or disconnecting ends the session. To concede, use
-**Resign**. These matches have no saves or reconnect. Desktop clients use a separate lobby.
+**Resign**. These matches have no saves or reconnect.
+
+### Desktop Internet lobby
+
+The [play Worker](https://play.eenext.workers.dev/v1/info) also serves the desktop
+[version 1 protocol](../../docs/lobby/openapi.yaml). In a desktop installation, set
+the existing `lobby.server` field of `config.yaml` to the base URL, without `/v1`.
+
+```yaml
+lobby:
+  server: "https://play.eenext.workers.dev/"
+```
+
+Use **Multiplayer** to create an account or sign in. There is no email delivery or password reset by email.
+An empty `server` keeps LAN-only play. Self-hosted lobbies are still supported. Desktop games require
+matching builds, data and mods. This initial rollout keeps existing browser rooms separate.
+
+For a local server on port 8795, run `cargo test --locked -p ee_lobby_edge --test desktop -- --ignored`.
+The test runs two desktop clients through accounts, SSE, private staging, scenario transfer,
+launch, both binary relay channels, ticket reuse, disconnect and cleanup. It only connects to loopback.
 
 For local multiplayer, use Wrangler in place of `client.py serve` after building the client.
 The Python server only handles static files.
@@ -122,7 +141,7 @@ To update an older checkout, run one complete build to include the UI tables and
 
 The [GitHub workflow](../../.github/workflows/wasm.yml) builds changes to the game, data or browser tools on
 `rust`. A running build finishes before the newest queued one starts. The job builds the native map generator,
-both WASM modules and the full static site. It tests the lobby in workerd, runs the Chromium suite, plays a
+the browser and lobby WASM modules and the full static site. It tests the lobby in workerd, runs the Chromium suite, plays a
 two-browser match through a local Worker and checks the deployment with a Wrangler dry run.
 The [asset fetcher](fetch_assets.py) downloads the browser subset of the project's pinned releases.
 It verifies SHA-256 digests even when restoring the cache. Run it once on a clean checkout, then pass
@@ -138,8 +157,11 @@ Run `python -I tools/wasm/check_live.py` from a checkout containing the publishe
 ## Cloudflare hosting
 
 Only `build/wasm-client/site` is served. Keep game data out of Git. The [Wrangler configuration](wrangler.jsonc)
-serves static files directly. Only `/api/*` goes to the [lobby Worker](lobby/index.js).
-One SQLite Durable Object lists rooms for each build and another manages each game's WebSockets.
+serves static files directly. The [lobby Worker](lobby/index.js) handles `/v1/*` and the earlier
+browser rooms at `/api/*`. One SQLite Durable Object manages accounts, staging rooms, event streams
+and temporary scenario files. Each launched game has its own binary WebSocket relay. The Worker
+runs [the desktop room rules](../../crates/ee_lobby_rooms) through a small server-only WASM module.
+A full build includes it. Use `python -I tools/wasm/client.py build --only lobby` to rebuild it alone.
 The simulation, its Lua AI and the rendering
 all run on the player's computer. `verify` checks file types, asset hashes, referenced files and
 the [free static limits](https://developers.cloudflare.com/workers/platform/limits/) of 20,000 files and 25 MiB per file.

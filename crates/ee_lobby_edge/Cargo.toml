@@ -22,3 +22,7 @@ url = "2.5.9"
 
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
 wasm-bindgen = "0.2.100"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+ee_lobby_client = { path = "../ee_lobby_client" }
+tokio = { workspace = true }
