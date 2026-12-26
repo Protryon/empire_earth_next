@@ -104,7 +104,8 @@ fn replay(
         // Live repair stops this player's replay at the first failed power
         // but continues with the next player. No premade UI capture is needed.
         let mut effects = Replay::new(kind, player);
-        while effects.advance(&store, world).is_continue() {}
+        // The loaded units and their class upgrades now belong to the store.
+        store.update(|candidate| while effects.advance(&store, candidate).is_continue() {});
     }
     finish_replay(world, store)
 }

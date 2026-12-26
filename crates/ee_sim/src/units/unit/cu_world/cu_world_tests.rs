@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 #[derive(Default)]
 struct Mock {
     world: Option<Box<crate::World>>,
-    templates: Vec<usize>,
+    templates: Vec<u64>,
     contacts_taken: Vec<u64>,
     log: Vec<(Trace, u64, i64, i64, [f32; 4])>,
     answers: BTreeMap<(Trace, u64, i64), i64>,
@@ -71,7 +71,7 @@ impl CuHost for Mock {
                     (Some(kAreaEffectHealing), 42),
                     (Some(kAreaEffectCalamityImmunity), 0),
                     (Some(kAreaEffectCalamityImmunity), 99),
-                ][effect.raw() - 1];
+                ][effect.fixture_tag() - 1];
                 (kind, crate::world::graphic_effects::GraphicEffectId::from_handle(graphic))
             },
         )

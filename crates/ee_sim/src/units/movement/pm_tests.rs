@@ -117,7 +117,7 @@ impl World {
     }
 
     fn tile_of(&self, obj: UnitHandle) -> TileHandle {
-        let u = &self.units[obj.raw() - 1];
+        let u = &self.units[obj.fixture_tag() - 1];
         tile_key(u.rts.tile_or_far()[0], u.rts.tile_or_far()[1])
     }
     fn tile(&self, x: i32, y: i32) -> Option<TileHandle> {
@@ -128,7 +128,7 @@ impl World {
         EeUnitsPmTile { terrain_type: self.tiles.get(&(x, y)).map_or(TerrainType::LAND, |t| t.0), height: 0.0 }
     }
     fn u(&mut self, obj: UnitHandle) -> &mut MockUnit {
-        &mut self.units[obj.raw() - 1]
+        &mut self.units[obj.fixture_tag() - 1]
     }
 
     fn view_of(&mut self, obj: UnitHandle) -> EeUnitsPmUnit {

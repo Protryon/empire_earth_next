@@ -23,7 +23,7 @@ fn world() -> (crate::World, crate::ids::PlayerHandle, TechTreeId) {
         class.fields.unit_type = ClassId::new(unit_type as u16);
         class.fields.technology = Some(TechnologyId::new(MAKES + unit_type));
         class.fields.scale = 1. + unit_type as f32;
-        class.links.model = crate::ids::GraphicObjectHandle::from_raw(900 + unit_type as usize);
+        class.links.model = crate::ids::GraphicObjectHandle::from_raw(900 + unit_type as u64);
         world.unit_classes_mut().insert(ClassId::new(unit_type as u16), class);
     }
     let effect = |to: ClassId| EeScenarioEvEffect {

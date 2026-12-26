@@ -24,6 +24,13 @@ pub(super) enum Propagation {
     Members(std::iter::Skip<std::vec::IntoIter<UnitHandle>>),
 }
 
+#[cfg_attr(
+    all(target_pointer_width = "32", not(test)),
+    expect(
+        clippy::large_enum_variant,
+        reason = "keep the pending order inline to avoid allocating for each cloaked unit"
+    )
+)]
 pub(super) enum Event {
     #[cfg(not(test))]
     Search(crate::units::uu_ffi::PlayerUnits),

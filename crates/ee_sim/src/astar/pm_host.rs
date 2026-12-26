@@ -669,7 +669,7 @@ mod tests {
         Some(GroupId::from_parts(n, 1))
     }
 
-    fn tag(n: usize) -> Option<UnitHandle> {
+    fn tag(n: u64) -> Option<UnitHandle> {
         UnitHandle::from_raw(n)
     }
 

@@ -492,7 +492,7 @@ mod tests {
         let previous = from_record_in(&mut world, RequestRecord::default());
         let next = from_record_in(&mut world, RequestRecord::default());
         let binding = NodeRequests { previous: Some(previous), next: Some(next) };
-        assert_eq!(binding.bind_saved(&mut world, UnitHandle::from_raw(usize::MAX)), None);
+        assert_eq!(binding.bind_saved(&mut world, UnitHandle::from_raw(u64::MAX)), None);
         assert_eq!(get_in(&world, previous).unwrap().refs, 1);
         assert_eq!(get_in(&world, next).unwrap().refs, 1);
         assert_eq!(binding.bind_saved(&mut world, Some(walker)), Some(17));

@@ -1669,7 +1669,7 @@ mod tests {
             false
         }
         fn player_id(&mut self, player: PlayerHandle, _sim_world: &crate::World) -> PlayerId {
-            PlayerId::from_index(player.raw() - 10).unwrap()
+            PlayerId::from_index(player.fixture_tag() - 10).unwrap()
         }
         fn set_slot(&mut self, _: PlayerHandle, _: Option<NetSlot>, _sim_world: &mut crate::World) {}
         fn set_firewall(&mut self, _: PlayerHandle, _: bool, _sim_world: &mut crate::World) {}

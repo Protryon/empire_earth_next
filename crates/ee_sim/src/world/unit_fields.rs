@@ -352,12 +352,12 @@ pub fn behavior_fields(
 
 /// The source table's identity for capture and legacy handle comparisons.
 pub fn behavior_handle(world: &crate::World, id: Option<BehaviorId>) -> u64 {
-    id.map_or(0, |id| world.data.behavior_handle(id.index()) as u64)
+    id.map_or(0, |id| world.data.behavior_handle(id.index()))
 }
 
 /// Match by source identity, including two missing rows comparing equal.
 pub fn behavior_matches(world: &crate::World, id: Option<BehaviorId>, index: usize) -> bool {
-    behavior_handle(world, id) == world.data.behavior_handle(index) as u64
+    behavior_handle(world, id) == world.data.behavior_handle(index)
 }
 
 /// Only a populated slot representable in the saved unit record has an id.
@@ -424,13 +424,13 @@ mod tests {
             world
         };
         let first = make(0x1000, true);
-        let other = make(0x2000, false);
+        let other = make(0x1_0000_1000, false);
         let id = behavior_id_from_index(&first, 1);
         assert_eq!(id, Some(BehaviorId::new(1)));
         assert!(behavior_fields(&first, id).unwrap().can_flee);
         assert!(!behavior_fields(&other, id).unwrap().can_flee);
         assert_eq!(behavior_handle(&first, id), 0x1000);
-        assert_eq!(behavior_handle(&other, id), 0x2000);
+        assert_eq!(behavior_handle(&other, id), 0x1_0000_1000);
         assert_eq!(other.data.behavior_index(0x1000), None);
         assert_eq!(first.data.behavior_index(0x1000), Some(1));
         assert_eq!(behavior_id_from_index(&first, 2), None);

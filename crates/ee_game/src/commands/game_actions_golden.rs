@@ -21,8 +21,8 @@ pub(crate) const GOLDEN: &str = include_str!("golden_game_actions.txt");
 /// The log's pointers by name (`u3`, `t0`, `m12`, `cal`, `rect`, `file`) as stand-in values, both ways.
 #[derive(Default)]
 struct Handles {
-    by_name: HashMap<String, usize>,
-    by_value: HashMap<usize, String>,
+    by_name: HashMap<String, u64>,
+    by_value: HashMap<u64, String>,
 }
 
 impl Handles {
@@ -30,13 +30,13 @@ impl Handles {
         if let Ok(v) = token.parse::<i64>() {
             return v;
         }
-        let next = 0x7000_0000 + self.by_name.len() * 0x100;
+        let next = 0x7000_0000 + self.by_name.len() as u64 * 0x100;
         let v = *self.by_name.entry(token.to_string()).or_insert(next);
         self.by_value.insert(v, token.to_string());
         v as i64
     }
     fn name(&self, v: i64) -> String {
-        match self.by_value.get(&(v as usize)) {
+        match self.by_value.get(&(v as u64)) {
             Some(n) if v != 0 => n.clone(),
             _ => v.to_string(),
         }
@@ -154,7 +154,7 @@ impl Numbered for Replay<'_> {
     }
     fn select(&mut self, _: GeRectangle, class: Option<ClassId>, kind: GameMessageKind) -> usize {
         // The recorded host logged the input rectangle by its symbolic address.
-        let rect = self.handles.value("rect") as usize;
+        let rect = self.handles.value("rect") as u64;
         self.ask(SELECT_UNITS, rect, &[kind as i64, class.map_or(0, |class| class.raw().into())]) as usize
     }
     fn editor(&mut self, call: EditorCall) -> i64 {
@@ -167,7 +167,7 @@ impl Numbered for Replay<'_> {
         assert!(self.posted.replace(action).is_none(), "{}: two posts", self.case);
     }
 
-    fn op(&mut self, op: u32, object: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64 {
+    fn op(&mut self, op: u32, object: u64, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64 {
         let got = format!("o {op} {} {}|{}", self.handles.name(object as i64), ints(self.handles, i), floats(f));
         let case = self.case.clone();
         let line = self.take().to_string();
@@ -238,7 +238,7 @@ fn load(h: &mut Handles, line: &str) -> EeScreensGaFields {
     };
     let mut r = EeScreensGaFields::zeroed(kind);
     r.message = numbered(h.value(t[1]) as usize);
-    r.calamity_class = CalamityClassHandle::from_raw(h.value(t[2]) as usize);
+    r.calamity_class = CalamityClassHandle::from_raw(h.value(t[2]) as u64);
     r.saved = (h.value(t[3]) != 0).then(|| numbered_file(h.value(t[3])));
     // The driver let the player build "no technology" (100000), which no tree has. The number stands for one here, so
     // that these calls are still compared: the game's own actions hold none and do nothing.
@@ -326,7 +326,7 @@ fn show(h: &Handles, r: &EeScreensGaFields) -> String {
 fn call(
     rec: &mut EeScreensGaFields,
     host: &mut Replay<'_>,
-    lookup: impl Fn(&str) -> usize,
+    lookup: impl Fn(&str) -> u64,
     line: &str,
     sim_world: &mut ee_sim::World,
 ) {
@@ -454,11 +454,11 @@ pub(crate) fn replay(golden: &str, sim_world: &mut ee_sim::World) -> usize {
             let after = lines[k];
             k += 1;
             let case = format!("{head} {call_line}");
-            let units: Vec<(String, usize)> = (0..8)
+            let units: Vec<(String, u64)> = (0..8)
                 .map(|u| format!("u{u}"))
                 .chain(["rect".to_string(), "cal".to_string()])
                 .map(|n| {
-                    let v = handles.value(&n) as usize;
+                    let v = handles.value(&n) as u64;
                     (n, v)
                 })
                 .collect();

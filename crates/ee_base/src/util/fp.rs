@@ -20,7 +20,15 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+// WebAssembly arithmetic always uses round-to-nearest, ties-to-even.
+#[cfg(target_arch = "wasm32")]
+mod imp {
+    pub fn set_rounding(mode: u32) {
+        assert_eq!(mode & super::MCW_RC, 0);
+    }
+}
+
+#[cfg(not(any(windows, target_arch = "wasm32")))]
 mod imp {
     use std::ffi::c_int;
     extern "C" {
@@ -43,7 +51,7 @@ pub fn round_to_nearest() {
     imp::set_rounding(0);
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
 

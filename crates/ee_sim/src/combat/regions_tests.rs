@@ -5,7 +5,7 @@ fn ids(unit: Option<UnitHandle>) -> u32 {
     UnitHandle::opt_raw(unit) as u32 * 10
 }
 
-fn units<const N: usize>(raw: [usize; N]) -> [Option<UnitHandle>; N] {
+fn units<const N: usize>(raw: [u64; N]) -> [Option<UnitHandle>; N] {
     raw.map(UnitHandle::from_raw)
 }
 

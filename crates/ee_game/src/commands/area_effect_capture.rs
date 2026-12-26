@@ -38,7 +38,7 @@ impl Record {
 }
 
 /// A media's index in `table` (-1 for none, -2 when the table does not hold it).
-fn media_index(media: usize, mut table: impl Iterator<Item = usize>) -> i64 {
+fn media_index(media: u64, mut table: impl Iterator<Item = u64>) -> i64 {
     match media {
         0 => -1,
         _ => table.position(|row| row == media).map_or(-2, |i| i as i64),

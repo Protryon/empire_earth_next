@@ -49491,3 +49491,37 @@ An attack alert grants sight and schedules its removal. Saving just the
 terrain counts loses the removal. Keep the pending alerts and their
 remaining lifetimes. Replaying the notification on load would add sight
 a second time. Check two overlapping alerts that expire on different ticks.
+
+## The browser replay agreed with desktop even though three object keys were identical (2026-12-25)
+
+- **What the replay missed.** A 4,096-tick constructed match and eight checkpoint restores agreed across Windows
+  and WebAssembly. A separate test issued the first unit in two catalogs and the first player. All three came
+  back as `1` on wasm32. `KeyIssuer::issue` built a 64-bit value and narrowed it to `usize`, losing the
+  kind and catalog. Issued keys and simulation handles now use `NonZeroU64` through lookup. In `HandleMap`
+  subtract the first key at full width before converting the offset to a local array index.
+- **How to catch it.** Check the production issuer through a JS `BigUint64Array` and separately try to
+  read or remove a unit with the wrong kind or catalog. The first tiles of maps 1 and 257 have identical
+  low words because the tile index takes 24 bits. Check that the old tile misses on the new map.
+- **What to check separately.** Run the [browser experiments](tools/wasm/README.md) with a fresh worker for
+  each restore. Mount the English strings and metadata before starting the worker. The Lua scenario uses
+  game text even though it runs without a window.
+- **What cost memory.** The PNG reader held two full buffers even for packed RGB8 and RGBA8 images. Reusing
+  the first buffer when it already has the requested layout brought the 4096² test's decoder memory from
+  138.6 to 70.4 MiB. Both readers produced identical pixels and surface sizes for all 5,302 installed PNGs.
+  Keep the conversion for an RGB image with a transparent colour, which needs a fourth channel.
+- **Test both sides of a save.** Use the same data with the old and new desktop builds, cross-load
+  their saves, and compare the advancing turns with `tools/sim_oracle.py native-trace`. A replay
+  comparison between two standalone builds can miss the same bug on both sides. A Classic recording
+  exposed two buildings with different health because the standalone repair applied civilization
+  bonuses to the empty world left behind after moving the loaded world into its store.
+- **A saved unit can still refer to a tile it no longer occupies.** A later Age of AI checkpoint
+  retained such a unit through another reference. Resolve its last tile against the installed map and
+  keep it out of the tile lists. The [portable unit test](crates/ee_sim/tests/standalone_units.rs)
+  checks both the lookup and the holder count after installation.
+- **Exercise real world ownership.** Two tests used a mock owner with `Mutex::try_lock` to reject
+  nested edits. In the single-threaded Emscripten build that mock admitted the edit. Using the
+  simulation's `WorldStore` exercised the production borrow check and kept the same assertions on
+  desktop and wasm32.
+- **Lua heap sizes are platform-specific.** The desktop Lua snapshots include exact byte counts.
+  The wasm32 VM made more progress on two intentionally oversized allocations before hitting the
+  same limit. Run the exact snapshots on desktop and test budget behavior separately on wasm32.

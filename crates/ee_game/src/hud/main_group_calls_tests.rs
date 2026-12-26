@@ -23,7 +23,7 @@ impl golden::Numbered for Panel {
     }
 }
 
-fn unit(handle: usize) -> Option<PanelUnit> {
+fn unit(handle: u64) -> Option<PanelUnit> {
     ee_sim::ids::UnitHandle::from_raw(handle).map(PanelUnit)
 }
 
@@ -58,7 +58,7 @@ fn the_hot_keys() {
     let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
     f.answer("mg_hot_key_copy", &[50]).answer("screen_event_new", &[61, 62]);
-    let key = crate::input::hotkeyobj::HotKey::from_issued(std::num::NonZeroUsize::new(40).unwrap());
+    let key = crate::input::hotkeyobj::HotKey::from_issued(std::num::NonZeroU64::new(40).unwrap());
     hot_key(&mut f, panel_key(), key, Control::Action(2), HotKeyStep::AddShifted);
     assert_eq!(
         f.calls(),

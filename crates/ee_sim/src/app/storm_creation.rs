@@ -515,7 +515,7 @@ fn storm_origins_use_local_water_or_snow_fallback_and_keep_the_draw_order() {
         obj.rec.id = id;
         obj.rec.category = Some(category);
         obj.base.tiles.set.create(&[TilePoint { x, y }]);
-        world.areas_mut().insert_continent_for_test(AreaHandle::from_raw(100 + usize::from(id)).unwrap(), obj);
+        world.areas_mut().insert_continent_for_test(AreaHandle::from_raw(100 + u64::from(id)).unwrap(), obj);
     }
     {
         let cm = install_manager(&mut world);

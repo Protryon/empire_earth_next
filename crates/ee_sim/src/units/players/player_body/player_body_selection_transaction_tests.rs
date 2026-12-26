@@ -159,25 +159,7 @@ fn two_worlds_sharing_player_town_and_herd_handles_stay_isolated() {
     use crate::cp::{herd::EeHerdFields, town::EeTownFields};
     use crate::units::town_save::TownHost;
     use crate::units::town_split::{TownSplit, TownSplitHost};
-    use crate::world::game_hooks::GameWorld;
-
-    struct Owner(std::sync::Mutex<crate::World>);
-    impl GameWorld for Owner {
-        fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&crate::World)) {
-            match self.0.try_lock() {
-                Ok(guard) => f(&guard),
-                Err(std::sync::TryLockError::Poisoned(e)) => f(&e.into_inner()),
-                Err(std::sync::TryLockError::WouldBlock) => panic!("no nested player_body borrow"),
-            }
-        }
-        fn write(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
-            match self.0.try_lock() {
-                Ok(mut guard) => f(&mut guard),
-                Err(std::sync::TryLockError::Poisoned(e)) => f(&mut e.into_inner()),
-                Err(std::sync::TryLockError::WouldBlock) => panic!("no nested player_body borrow"),
-            }
-        }
-    }
+    use crate::world::game_hooks::{GameWorld, WorldStore};
 
     const TOWN_A: crate::ids::TownHandle = crate::ids::TownHandle::issued(0x7200);
     const TOWN_B: crate::ids::TownHandle = crate::ids::TownHandle::issued(0x7201);
@@ -260,7 +242,8 @@ fn two_worlds_sharing_player_town_and_herd_handles_stay_isolated() {
     }
 
     let setup = |town_val: u32, herd_young: i32, allowed: bool| {
-        let cell = Owner(std::sync::Mutex::new(crate::World::new()));
+        // Exercise the worker's real borrow checks even on single-threaded wasm32.
+        let cell = WorldStore::default();
         let owner: &dyn GameWorld = &cell;
         let slot = crate::ids::PlayerId::new(1).unwrap();
         let (player, tree, node) = owner.update(|w| {

@@ -422,26 +422,7 @@ mod tests {
     #[test]
     fn independent_owners_with_matching_ids_isolate_stores_notes_and_reentry() {
         use crate::ids::{ClassId, SavedUnitId};
-        use crate::world::game_hooks::GameWorld;
-
-        struct Owner(std::sync::Mutex<crate::World>);
-        impl Owner {
-            fn lock(&self) -> std::sync::MutexGuard<'_, crate::World> {
-                match self.0.try_lock() {
-                    Ok(guard) => guard,
-                    Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
-                    Err(std::sync::TryLockError::WouldBlock) => panic!("reentrant borrow of World"),
-                }
-            }
-        }
-        impl GameWorld for Owner {
-            fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&crate::World)) {
-                f(&self.lock());
-            }
-            fn write(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
-                f(&mut self.lock());
-            }
-        }
+        use crate::world::game_hooks::{GameWorld, WorldStore};
 
         let setup = |ammunition: i32, heal_delay: f32, hp: i32| {
             let mut world = crate::World::new();
@@ -461,7 +442,7 @@ mod tests {
             world.units_mut().register_saved_id(SavedUnitId::new(77), id);
             world.unit_ids.register(77, Some(handle));
             world.shared.recording.attach(std::io::sink(), &[]).unwrap();
-            (Owner(std::sync::Mutex::new(world)), id, handle, class_handle)
+            (WorldStore::new(world), id, handle, class_handle)
         };
 
         let (first, id_a, handle_a, class_a) = setup(12, 3.5, 40);

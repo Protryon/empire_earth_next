@@ -90,7 +90,7 @@ impl EeGameMusicObject {
         })
     }
 
-    pub(crate) fn handle(&self) -> usize {
+    pub(crate) fn handle(&self) -> u64 {
         self.key.raw()
     }
 
@@ -156,7 +156,7 @@ impl SongTable {
 pub(crate) struct Playlist {
     songs: Arc<SongTable>,
     /// What each epoch has left to play.
-    shuffled: Vec<Vec<usize>>,
+    shuffled: Vec<Vec<u64>>,
     random: LcgRandom,
 }
 
@@ -188,7 +188,7 @@ impl Playlist {
         }
         let epoch = usize::try_from(epoch).ok()?;
         let songs = self.songs.epochs.get(epoch)?;
-        let handles: Vec<usize> = songs.iter().map(|song| song.handle()).collect();
+        let handles: Vec<u64> = songs.iter().map(|song| song.handle()).collect();
         let handle = ee_data::tables::pick_song(&handles, &mut self.shuffled[epoch], |low, high| {
             draw(&mut self.random, low, high)
         })?;
@@ -1049,7 +1049,7 @@ mod tests {
         assert_eq!(table.handle(0), Some(key));
         assert_ne!(table.handle(1), Some(key));
         assert!(table.handle(2).is_none());
-        assert!(table.lookup(SoundObjectHandle::from_raw(usize::MAX).unwrap()).is_none());
+        assert!(table.lookup(SoundObjectHandle::from_raw(u64::MAX).unwrap()).is_none());
         let sounds = ee_sim::units::audio::Sounds::default();
         table.publish(&sounds);
         let pinned = sounds.record(key).unwrap();
@@ -1233,7 +1233,7 @@ mod tests {
         let index = |handle, world| graphic(handle, world).map(|graphic| graphic.fields.media_index);
         assert_eq!((index(first, &a), index(second, &a)), (Some(1), None));
         assert_eq!((index(first, &b), index(second, &b)), (None, Some(2)));
-        for unknown in [0, 1, usize::MAX] {
+        for unknown in [0, 1, u64::MAX] {
             assert_eq!(index(GraphicObjectHandle::from_raw(unknown), &a), None);
         }
     }

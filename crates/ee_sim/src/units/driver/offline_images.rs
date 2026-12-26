@@ -42,7 +42,7 @@ pub(super) struct Writer {
     bytes: Vec<u8>,
     // Identify the observed graphic by database slot and media ID. The source
     // unit may have upgraded since this observation.
-    graphics: BTreeMap<usize, (u32, i32)>,
+    graphics: BTreeMap<GraphicObjectHandle, (u32, i32)>,
 }
 
 impl Writer {
@@ -51,7 +51,7 @@ impl Writer {
     }
 
     fn graphic(&mut self, world: &World, handle: GraphicObjectHandle) -> Result<(u32, i32)> {
-        if let Some(&key) = self.graphics.get(&handle.raw()) {
+        if let Some(&key) = self.graphics.get(&handle) {
             return Ok(key);
         }
         let slot = world
@@ -65,7 +65,7 @@ impl Writer {
         if media == 0 {
             return Err("invalid terrain image graphic");
         }
-        self.graphics.insert(handle.raw(), (slot, media));
+        self.graphics.insert(handle, (slot, media));
         Ok((slot, media))
     }
 

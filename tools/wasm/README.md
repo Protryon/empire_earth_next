@@ -1,0 +1,156 @@
+# Run the browser experiments
+
+These experiments test the [native WebAssembly client](../../docs/WASM_CLIENT_PLAN.md).
+They run locally and bind only to `127.0.0.1`. No game server, Cloudflare account or deployment is involved.
+The page exercises one texture and one draw pass. Use `sim` for constructed scenarios or `match`
+for a recorded game with its original data.
+
+## Setup
+
+Tested on Windows with the repository's Rust 1.99.1, Python 3.12, Node 26.14.0, Emscripten 7.0.5,
+wasm-bindgen 0.2.100 and Playwright Core 1.66.1. Run these commands from the checkout root in PowerShell.
+Skip tools you already have. The CLI version must match `wasm-bindgen` in `Cargo.lock`.
+
+```powershell
+rustup target add wasm32-unknown-unknown wasm32-unknown-emscripten
+cargo install wasm-bindgen-cli --version 0.2.100 --locked --root build/wasm-tools --target-dir build/wasm-tools/bindgen-build
+git clone https://github.com/emscripten-core/emsdk.git build/wasm-tools/emsdk
+git -C build/wasm-tools/emsdk checkout 8a318c8b9a41a21936328f0fdff3498d46b7b518
+python -I build/wasm-tools/emsdk/emsdk.py install 7.0.5
+python -I build/wasm-tools/emsdk/emsdk.py activate 7.0.5
+npm.cmd install --no-audit --no-fund --no-save --prefix build/wasm-tools playwright-core@1.66.1
+$env:PLAYWRIGHT_BROWSERS_PATH = Join-Path (Resolve-Path build/wasm-tools).Path 'browsers'
+node build/wasm-tools/node_modules/playwright-core/cli.js install chromium --only-shell
+```
+
+The runner also accepts an activated `EMSDK` and `wasm-bindgen` on PATH. It uses the SDK's `emcc.exe`
+and `emar.exe` on Windows. The Lua source builder already enables WASM long jumps during compilation.
+The runner passes the [same setting to the linker](https://emscripten.org/docs/porting/setjmp-longjmp.html).
+Emscripten 7.0.5 warns about Rust's deprecated `WASM_BIGINT` flag.
+
+## Run
+
+```powershell
+cargo test --locked -p ee_web_probe --lib
+python -I tools/wasm/test_catalog.py
+python -I tools/wasm/probe.py ids
+python -I tools/wasm/probe.py core
+python -I tools/wasm/probe.py sim
+python -I tools/wasm/probe.py inventory
+python -I tools/wasm/probe.py catalog
+python -I tools/wasm/probe.py test
+python -I tools/wasm/probe.py test --with-sim --skip-build --texture sfx_nukeblast
+python -I tools/wasm/probe.py serve --skip-build
+```
+
+- **`ids`** runs Rust tests from `ee_data` and `ee_sim` as wasm32 binaries under Node. This covers
+  high catalog and serial numbers, table isolation, object layouts, saved class replacements, AI
+  records and isolation between worlds that share handle values. It also runs the full
+  [standalone unit archive suite](../../crates/ee_sim/tests/standalone_units.rs). It needs Rust,
+  Emscripten and Node. It can run without a browser or installed game media.
+- **`core`** expands `ids` to the single-threaded `ee_data` and `ee_sim` library tests. The
+  [Node runner](core.cjs) copies the needed source, table, language and Lua fixtures into the WASM
+  filesystem. The desktop gate covers the 13 tests that start OS threads and two Lua tests that
+  compare exact heap sizes on a 64-bit machine. The browser's Lua job separately checks that the
+  VM rejects an oversized allocation and remains usable.
+- **`sim`** builds native and Emscripten versions of [standalone physics](../../crates/ee_sim/examples/standalone_physics.rs).
+  The desktop parent verifies its child processes and exports eight pairs of input/output files under
+  `build/wasm/fixtures`. Each Chromium worker receives only its input. The runner compares every result
+  byte against native, including the checkpoint at the end of each interval. An additional worker runs
+  [object lookup checks](../../crates/ee_sim/examples/support/handles.rs), the in-memory physics trace
+  and two interleaved offline sessions. Workers mount the checkout's English
+  strings and metadata under `/Data/lang/en` before starting. No WebGPU or texture pack is required.
+- **`inventory`** counts the local PNGs and checks the dimensions of matching 4× files.
+- **`catalog`** performs the same checks, hashes the installed PNGs and writes an index per tier to
+  `build/wasm/catalog`. The local `index.json` maps tiers to their content-addressed JSON files.
+  Each entry maps a lowercase stem to width, height, byte count and SHA-256. Identical PNGs share
+  an object key. The `animations` maps list frames in numeric order. Incomplete upgrades and data
+  pictures are excluded from the 4× index. No PNGs are copied. `test_catalog.py` checks these
+  rules with synthetic headers. The renderer still needs logical surface sizes, atomic animation
+  swaps and a queue that prioritizes visible art.
+- **`test`** builds a small release Lua job for native and the worker, then a separate Rust WebGPU page.
+  It opens a disposable Chromium with SwiftShader. The tests check production keys through a JS
+  `BigUint64Array`, including the highest catalog and serial. They click real iced buttons, compare pixels,
+  verify network ordering and cache reuse, resize the canvas, interrupt transfers and inject failures.
+  Use `test --hardware` to require a non-fallback adapter without software testing flags.
+- **`test --with-sim`** runs the page and the physics replay in the same tab. It checks that the
+  first 4× fetch starts between worker initialization and the end of the physics run, then compares
+  the trace to native. The timing uses the browser's resource and worker clocks. Run this after
+  `sim` and `test` with `--skip-build`, or omit the flag to build both experiments.
+- **`serve`** prints the preview URL. Open it in a browser with WebGPU enabled. Stop with Ctrl+C.
+  Use `build` to compile just the page and Lua worker. `--skip-build` reuses previous artifacts after
+  a successful build of the corresponding experiment. Omit it after changing Rust code.
+
+The page uses `data/Textures/basegrass_1_1.png`, its counterpart in `data/Textures-4x`, and
+`toolchain/fonts/LiberationSans-Regular.ttf`. A worktree can use the main checkout's media and fonts.
+Override with `--data DIR`, `--texture STEM` or `--font FILE`. The interactive preview also accepts
+an original without a 4× match. The automated upgrade test needs a pair with visibly different pixels.
+
+### Replay a desktop save in Chromium
+
+Use an EE-SIM save and its EEIT recording from the same run. The browser needs the exact `Data`
+directory from the stage. A save alone lacks the subsequent inputs. For an existing recording,
+run the `match` command below with its three paths. To make a fresh one on Windows, use an installed
+open data tree with [the headless runner](../sim.py). Its `--data` option accepts a tree containing
+`Data` if you keep the files outside the default location.
+
+```powershell
+cargo build --locked -p ee_game --bin ee-sim
+$game = (Resolve-Path build/rust/debug/ee-sim.exe).Path
+$run = (New-Item -ItemType Directory -Force build/wasm/recording).FullName
+$stage = "build/sim/stage/wasm-match/Data"
+python -I tools/sim.py --slot wasm-match --keep-stage --exe $game -- --seed 2 --difficulty Hard --engine ageofai --game-seconds 180 --cheats none --save-at "60000=$run/match.ees" --input-tape "$run/inputs.eeib" --checksum-trace "$run/continued.txt"
+python -I tools/wasm/probe.py match --data $stage --save "$run/match.ees" --tape "$run/inputs.eeib"
+```
+
+The runner builds [native_match](../../crates/ee_sim/examples/native_match.rs) for desktop and
+wasm32. It runs the desktop example, then starts two [workers](match-worker.js). One replays
+the recording directly. The other restores the first advancing turn's portable checkpoint in
+a fresh world before continuing. [Playwright](match.cjs) compares every line with the desktop
+trace, including the loaded sample. The reference stays outside the browser. Use `--skip-build`
+to reuse both executables when changing recordings.
+
+The worker receives one local pack with the save, tape, database tables, AI modules, unit
+scripts, game text and model geometry. The pack excludes textures and other saves. This is
+test input for the standalone loader. It does not measure the eventual game download.
+
+For an independent comparison against the full game, reload the same save and check all three
+traces with [the replay oracle](../../docs/progress/ee-sim-native-replay.md). The next `match`
+invocation replaces `build/wasm/native-match.txt`.
+
+```powershell
+python -I tools/sim.py --slot wasm-match --keep-stage --exe $game -- --seed 2 --difficulty Hard --engine ageofai --game-seconds 180 --cheats none --load-save "$run/match.ees" --checksum-trace "$run/reloaded.txt"
+python -I tools/sim_oracle.py native-trace build/wasm/native-match.txt "$run/continued.txt" "$run/reloaded.txt"
+```
+
+To repeat the longer check, use `--game-seconds 1200` for both runs. The save at 60 seconds
+exercises three later inputs with this seed. A second recording with `--save-at "1000000=$run/match.ees"`
+starts after units have left play while other units still reference them. Keep each recording
+with its own tape and traces.
+
+### Repeat the upload measurements
+
+After `test` builds the page, this exercises a 2048² texture, a 4096² texture, an animation frame
+and a terrain tile. Each invocation uses a fresh browser context.
+
+```powershell
+foreach ($name in 'bld_priesttower_03t','sfx_nukeblast','bld_house_06t@1','basegrass_1_1') {
+    foreach ($run in 1..3) {
+        python -I tools/wasm/probe.py test --skip-build --texture $name
+        if ($LASTEXITCODE) { throw "Texture test failed for $name" }
+    }
+}
+```
+
+`responseToSubmitMs` starts at the end of the download and ends after the first draw of the
+replacement. `maxGapMs` reports the longest animation callback gap from the click through two more
+frames. `drawMs` covers the final frame's Rust draw call. For images over 4 MiB decoded, the test
+also observes the GPU queue and checks the uploaded bands against Chromium's decoder.
+`WASM linear memory` reads the page and decoder's `memory.buffer.byteLength` after each tier is
+drawn. These figures measure allocated WASM capacity. They exclude the simulation, JS buffers,
+the browser's own memory and GPU resources.
+
+Only the selected PNGs and a generated one-entry manifest are served from a second local origin.
+The runner serves static code and the font from the first. Screenshots (`build/wasm/original.png`
+and `build/wasm/4x.png`), traces, SDKs and compiled artifacts stay under ignored `build/`. Keep them
+out of source control. These loopback checks do not measure a CDN or GPU hardware performance.

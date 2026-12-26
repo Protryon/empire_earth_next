@@ -192,7 +192,7 @@ mod alert_tests {
     fn load_and_shutdown_preserve_slot_order_and_skip_missing_alerts() {
         let mut loaded = Vec::new();
         let mut alerts = AlertSounds::load(
-            |id| SoundObjectHandle::from_raw(if id == 8 { 0 } else { id as usize }),
+            |id| SoundObjectHandle::from_raw(if id == 8 { 0 } else { id as u64 }),
             |sound| loaded.push(sound),
         );
         assert_eq!(loaded, [397, 134, 0x7d0, 0x7d0].map(|id| SoundObjectHandle::from_raw(id).unwrap()));
@@ -228,8 +228,8 @@ mod alert_tests {
     fn play_replaces_the_current_reference_then_shutdown_releases_it_once() {
         let log = RefCell::new(Vec::new());
         let mut alerts = AlertSounds { samples: [5, 0, 0, 0, 0].map(SoundObjectHandle::from_raw), current: node(7) };
-        let release = |id: Node| log.borrow_mut().push(("release", id.number().get()));
-        let retain = |id: Node| log.borrow_mut().push(("retain", id.number().get()));
+        let release = |id: Node| log.borrow_mut().push(("release", id.number().get() as u64));
+        let retain = |id: Node| log.borrow_mut().push(("retain", id.number().get() as u64));
         alerts.play_if_idle(
             AlertSound::UnderAttack,
             |playing| Some(playing) == node(7),

@@ -403,7 +403,7 @@ mod tests {
     }
 
     /// A player no world issued.
-    fn key(n: usize) -> Option<PlayerHandle> {
+    fn key(n: u64) -> Option<PlayerHandle> {
         PlayerHandle::from_raw(n)
     }
 

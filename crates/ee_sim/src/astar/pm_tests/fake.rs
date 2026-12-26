@@ -117,7 +117,7 @@ impl crate::astar::pm_host::PathUnits for Fake {
             self.unit_reference(unit, true, sim_world);
         }
         self.calls += 1;
-        (unit.expect("a fixture unit").raw() - UNIT) as u32
+        (unit.expect("a fixture unit").fixture_tag() - UNIT) as u32
     }
     fn held_unit(&mut self, id: u32) -> Option<UnitHandle> {
         self.calls += 1;

@@ -940,7 +940,7 @@ pub fn capture_cast_calamities(
 mod tests {
     use super::*;
 
-    fn cast(tag: usize) -> CastHandle {
+    fn cast(tag: u64) -> CastHandle {
         CastHandle::from_raw(tag).unwrap()
     }
 

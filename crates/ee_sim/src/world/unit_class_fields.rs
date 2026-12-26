@@ -444,7 +444,8 @@ mod links_tests {
 
     #[test]
     fn the_effects_are_one_array_and_the_media_follow() {
-        let p = size_of::<usize>();
+        let p = size_of::<Option<GraphicEffectId>>();
+        assert_eq!(p, 8);
         assert_eq!(
             offset_of!(EeUnitsUnitClassLinks, blood_stain_effect) - offset_of!(EeUnitsUnitClassLinks, attached_effect),
             28 * p
@@ -458,7 +459,7 @@ mod links_tests {
     fn the_slots_follow_the_constructors_order() {
         let mut l = EeUnitsUnitClassLinks::default();
         for i in 0..29 {
-            *l.effect_slot(i) = GraphicEffectId::from_handle(100 + i);
+            *l.effect_slot(i) = GraphicEffectId::from_handle(100 + i as u64);
         }
         let effects = [
             (0, l.death_effect),
@@ -471,7 +472,7 @@ mod links_tests {
             (28, l.blood_stain_effect),
         ];
         for (i, effect) in effects {
-            assert_eq!(effect, GraphicEffectId::from_handle(100 + i), "effect {i}");
+            assert_eq!(effect, GraphicEffectId::from_handle(100 + i as u64), "effect {i}");
         }
         *l.related_slot(4) = Some(ClassId::new(4));
         *l.related_slot(5) = Some(ClassId::new(5));

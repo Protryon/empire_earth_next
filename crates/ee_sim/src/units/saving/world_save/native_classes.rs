@@ -80,7 +80,7 @@ impl World {
                 }
                 cc::fill(&mut fields, &data, &media);
                 // Headless classes use nonzero database keys, never native addresses.
-                let handle = CalamityClassHandle::from_raw(index + 1);
+                let handle = CalamityClassHandle::from_raw(index as u64 + 1);
                 let mut class = cc::ClassSnapshot::read(handle, &fields);
                 class.effects = effects;
                 class.functor_handle = handle.filter(|_| class.functor.is_some());

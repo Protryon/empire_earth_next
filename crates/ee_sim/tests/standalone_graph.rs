@@ -72,7 +72,7 @@ fn square(side: usize) -> World {
 }
 
 /// The weather manager a test numbers so.
-fn weather_key(number: usize) -> ee_sim::ids::EnvironmentHandle {
+fn weather_key(number: u64) -> ee_sim::ids::EnvironmentHandle {
     ee_sim::ids::EnvironmentHandle::from_raw(number).expect("0 is no handle")
 }
 

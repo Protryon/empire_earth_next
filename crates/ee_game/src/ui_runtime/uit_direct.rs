@@ -647,7 +647,7 @@ pub(crate) fn cur_t_targetable(ctx: &CursorRead, sim_world: &ee_sim::World) -> b
 mod button_tests {
     #[test]
     fn command_metadata_ignores_absent_and_unregistered_buttons() {
-        for object in [None, ee_sim::ids::ButtonHandle::from_raw(usize::MAX)] {
+        for object in [None, ee_sim::ids::ButtonHandle::from_raw(u64::MAX)] {
             assert_eq!(super::mg_object_id(object), 0);
         }
     }

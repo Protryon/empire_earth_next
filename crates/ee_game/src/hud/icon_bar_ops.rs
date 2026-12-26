@@ -43,7 +43,7 @@ mod tests {
     use crate::ui_host::game_cpp::Fake;
     use ee_sim::ids::FamilyId;
 
-    fn unit(tag: usize) -> IconUnit {
+    fn unit(tag: u64) -> IconUnit {
         IconUnit(ee_sim::ids::UnitHandle::from_raw(tag).unwrap())
     }
 

@@ -114,7 +114,7 @@ impl map::SightMap for Mock {
         scan.prepare(|_, _, _| (!self.disabled).then(|| (self.sees, self.near.clone())))?;
         scan.next_water(|[x, y]| {
             (self.valid_tile(x as u32, y as u32) && self.water[Self::t(x, y)])
-                .then(|| crate::ids::TileHandle::from_raw(Self::t(x, y)))
+                .then(|| crate::ids::TileHandle::from_raw(Self::t(x, y) as u64))
         })
     }
     fn sight_at(
@@ -125,7 +125,7 @@ impl map::SightMap for Mock {
         shared: bool,
         _sim_world: &mut crate::World,
     ) {
-        assert_eq!(tile, crate::ids::TileHandle::from_raw(Self::t(x, y)));
+        assert_eq!(tile, crate::ids::TileHandle::from_raw(Self::t(x, y) as u64));
         if let Some([tx, ty]) = self.dry_after_sight.take() {
             self.water[Self::t(tx, ty)] = false;
             self.sees = false;

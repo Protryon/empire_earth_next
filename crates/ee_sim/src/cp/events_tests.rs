@@ -97,7 +97,7 @@ fn work_out_population(h: &mut Fake) {
         h.policy(false),
         &h.rec,
         [1.0, 1.0],
-        |player| h.players[player.raw() - 0x500].1,
+        |player| h.players[player.fixture_tag() - 0x500].1,
         || h.cheats.has(AiCheats::POPULATION_BAND),
     );
     if let Some(cap) = cap {

@@ -347,7 +347,7 @@ mod tests {
 
     #[derive(Default)]
     struct Rec {
-        templates: Vec<usize>,
+        templates: Vec<u64>,
         log: Vec<(Trace, u64, u64, i64, i64, [f32; 3])>,
         answers: Vec<(Trace, i64)>,
     }

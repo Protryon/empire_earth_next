@@ -162,20 +162,20 @@ const HELD: KeyState = KeyState { just_pressed: false, held: true };
 
 /// The unit `id` of the recording host.
 fn unit(id: u32) -> UnitHandle {
-    UnitHandle::from_raw(0x1000 + id as usize).unwrap()
+    UnitHandle::from_raw(0x1000 + u64::from(id)).unwrap()
 }
 
 /// A tab in the log: its page's number after 0x300.
-fn logged(tab: TabKey) -> usize {
-    0x300 + tab.page.index()
+fn logged(tab: TabKey) -> u64 {
+    0x300 + tab.page.index() as u64
 }
 
 impl Rec {
     /// One line: the operation, its objects, first number and floats.
-    fn record(&mut self, op: u32, p: [usize; 3], i: [i32; 4], f: [f32; 4]) {
+    fn record(&mut self, op: u32, p: [u64; 3], i: [i32; 4], f: [f32; 4]) {
         self.log.push(format!("{op} {:#x},{:#x},{:#x} {i:?} {f:?}", p[0], p[1], p[2]));
     }
-    fn number(&mut self, op: u32, object: usize, i: i32) {
+    fn number(&mut self, op: u32, object: u64, i: i32) {
         self.record(op, [object, 0, 0], [i, 0, 0, 0], [0.0; 4]);
     }
 }
@@ -234,7 +234,7 @@ impl EditorFormHost for Rec {
             LoadPost::Quit => (1, 0),
             LoadPost::TestFromEditor => (2, 0),
             LoadPost::TestFromGame => (3, 0),
-            LoadPost::Event(event) => (4, event.number()),
+            LoadPost::Event(event) => (4, event.number() as u64),
             LoadPost::QuickLoad => (5, 0),
         };
         self.record(832, [0, 0, object], [post, 0, 0, 0], [0.0; 4]);
@@ -247,14 +247,14 @@ impl EditorFormHost for Rec {
         self.number(834, 0, 0);
     }
     fn open_form(&mut self, shell: FormKey, _: &mut ee_sim::World) {
-        self.record(837, [0, shell.get(), 0], [0; 4], [0.0; 4]);
+        self.record(837, [0, shell.get() as u64, 0], [0; 4], [0.0; 4]);
     }
     fn post_exit(&mut self, _: &mut ee_sim::World) {
         self.number(839, 0, 0);
     }
 
     fn edge_scroll(&mut self, scroll: &mut GameAction, _: &mut ee_sim::World) {
-        self.number(842, scroll.elapsed as usize, 0);
+        self.number(842, scroll.elapsed as u64, 0);
     }
     fn key(&mut self, key: EditorKey) -> KeyState {
         self.keys.iter().find(|k| k.0 == key).map_or(KeyState::default(), |k| k.1)

@@ -15,7 +15,7 @@ impl World {
     }
 }
 
-fn raw_pairs(swaps: &[(UnitHandle, UnitHandle)]) -> Vec<(usize, usize)> {
+fn raw_pairs(swaps: &[(UnitHandle, UnitHandle)]) -> Vec<(u64, u64)> {
     swaps.iter().map(|(old, new)| (old.raw(), new.raw())).collect()
 }
 

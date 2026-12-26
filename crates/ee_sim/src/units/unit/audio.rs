@@ -61,7 +61,7 @@ struct Voice {
 
 #[derive(Debug, Default)]
 pub(crate) struct Voices {
-    last: usize,
+    last: u64,
     active: BTreeMap<SoundInstanceHandle, Voice>,
 }
 

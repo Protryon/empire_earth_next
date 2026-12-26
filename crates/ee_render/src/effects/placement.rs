@@ -258,13 +258,13 @@ mod tests {
         rng: EffectRandom,
         effects: Vec<DecalEffect>,
         decals: Vec<EffectRecord>,
-        placed: Vec<(usize, Ge3DPoint)>,
+        placed: Vec<(u64, Ge3DPoint)>,
     }
 
     fn fx(param2: f32, int_param2: i32, linked: usize) -> DecalEffect {
         let mut l = [None; 3];
         for (i, x) in l.iter_mut().enumerate().take(linked) {
-            *x = Some(id(i + 2));
+            *x = Some(id(i as u64 + 2));
         }
         DecalEffect {
             chance: param2,
@@ -281,7 +281,7 @@ mod tests {
             &self.rng
         }
         fn effect(&mut self, effect: Option<GraphicEffectId>) -> DecalEffect {
-            self.effects[effect.unwrap().handle() - 1]
+            self.effects[usize::try_from(effect.unwrap().handle() - 1).unwrap()]
         }
         fn next(&mut self, effect: Option<EffectId>, _: &ee_sim::World) -> Option<EffectId> {
             let next = effect.map_or(0, |e| e.index() + 1);
@@ -302,7 +302,7 @@ mod tests {
     }
 
     /// a graphic effect's handle: its 1-based index
-    fn id(n: usize) -> GraphicEffectId {
+    fn id(n: u64) -> GraphicEffectId {
         GraphicEffectId::from_handle(n).expect("a 1-based index")
     }
 
@@ -406,7 +406,7 @@ mod tests {
         for _ in 0..40 {
             track(&mut h, id(1), &Ge3DPoint::default(), TrackAnimal::Giraffe, [1.0, 0.0], sim_world);
         }
-        let mut seen: Vec<usize> = h.placed.iter().map(|(e, _)| *e).collect();
+        let mut seen: Vec<_> = h.placed.iter().map(|(e, _)| *e).collect();
         seen.sort_unstable();
         seen.dedup();
         assert_eq!(seen, [1, 2, 3, 4]);

@@ -5,7 +5,7 @@ fn player(slot: u8) -> PlayerId {
     PlayerId::new(slot).unwrap()
 }
 
-fn handle(raw: usize) -> PlayerHandle {
+fn handle(raw: u64) -> PlayerHandle {
     PlayerHandle::from_raw(raw).unwrap()
 }
 

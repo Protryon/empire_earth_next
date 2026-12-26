@@ -189,7 +189,7 @@ pub struct Formation {
 
 #[derive(Debug)]
 pub(crate) struct FormationStore {
-    next_id: usize,
+    next_id: u64,
     entries: HashMap<FormationHandle, Formation>,
 }
 

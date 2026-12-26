@@ -528,7 +528,7 @@ impl Map {
         self.rts.u19561c = players as _;
     }
 
-    // ---- Opaque external handles stored as `usize` for `Send + Sync` ----
+    // ---- Owned region tables ----
 
     /// Owned unit spatial regions (`None` before `init_unit_regions`).
     #[inline]

@@ -90,6 +90,15 @@ fn decode(d: &[u8], channels: usize) -> Result<(u32, u32, Vec<u8>), Failure> {
     if (frame.width, frame.height) != (w, h) || (frame.color_type, frame.bit_depth as usize) != (color, depth) {
         return undecodable("not the image of its header");
     }
+    // Packed RGB8 and RGBA8 already have the texture's layout. Reuse the decoded buffer
+    // to avoid a second full image (64 MiB at 4096²). RGB with tRNS still needs alpha.
+    if depth == 8
+        && matches!((color, channels), (ColorType::Rgb, 3) | (ColorType::Rgba, 4))
+        && frame.line_size == w as usize * channels
+        && raw.len() == frame.line_size * h as usize
+    {
+        return Ok((w, h, raw));
+    }
     // a sample as the byte stb_image stores
     let scale = depth_scale(depth);
     let byte = |v: u16| if depth == 16 { (v >> 8) as u8 } else { (v as u8).wrapping_mul(scale) };
@@ -437,6 +446,13 @@ mod tests {
     #[test]
     fn rgba_keeps_alpha() {
         assert_eq!(frame0(&png(1, 1, &[0, 1, 2, 3, 200], plain(8, 6))), (4, vec![1, 2, 3, 200]));
+    }
+
+    #[test]
+    fn rgb8_with_a_transparent_colour_still_expands_to_rgba() {
+        let o = PngOpts { trns: Some(&[0, 1, 0, 2, 0, 3]), ..plain(8, 2) };
+        let p = png(2, 1, &[0, 1, 2, 3, 1, 2, 4], o);
+        assert_eq!(frame0(&p), (4, vec![1, 2, 3, 0, 1, 2, 4, 255]));
     }
 
     #[test]

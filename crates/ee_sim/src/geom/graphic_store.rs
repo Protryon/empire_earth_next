@@ -158,7 +158,7 @@ impl GraphicTable {
     }
 
     /// The rows' keys in table order as the database's media list holds them, 0 for each empty row.
-    pub fn media(&self) -> Vec<usize> {
+    pub fn media(&self) -> Vec<u64> {
         self.row_keys.iter().copied().map(GraphicObjectHandle::opt_raw).collect()
     }
 

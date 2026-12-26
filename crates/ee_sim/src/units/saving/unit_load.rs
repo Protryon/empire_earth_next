@@ -434,7 +434,7 @@ pub(super) fn complex_load_rest<H: Loader, C: RecordAccess<EeUnitsComplexUnitFie
         rd.value = 0;
         if r == 0 {
             r = rd.value();
-            rd.host.edit(UnitEdit::Herd(crate::ids::HerdHandle::from_raw(rd.value as u32 as usize)), sim_world);
+            rd.host.edit(UnitEdit::Herd(crate::ids::HerdHandle::from_raw(u64::from(rd.value as u32))), sim_world);
         }
         rd.value = 0xffff_ffff;
         if r == 0 {

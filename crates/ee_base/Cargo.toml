@@ -10,8 +10,6 @@ crate-type = ["rlib"]
 
 [dependencies]
 libc = "0.2.191"
-# plat_ui/ttf.rs: the TrueType tables, cmap, metrics and glyph outlines (the rasteriser stays stb's port)
-ttf-parser = { version = "0.25.1", default-features = false, features = ["std"] }
 # png.rs: the textures' and pictures' PNG files (inflate, unfiltering, de-interlacing)
 png = "0.18.1"
 # yaml.rs: every YAML document (config.yaml, the db's YAML tables and rules documents), one set of options
@@ -19,16 +17,21 @@ png = "0.18.1"
 csv = "1.4.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde-saphyr = { version = "2.2.0", default-features = false, features = ["serialize", "deserialize"] }
+parking_lot = "0.12"
+# fs: GameFile, TempSpec and MemoryFile seen as the FileSpec they wrap (repr(transparent) casts, checked)
+bytemuck = { version = "1.22.0", features = ["derive"] }
+
+# A headless Emscripten worker has no desktop window, clipboard or network adapters.
+[target.'cfg(not(target_os = "emscripten"))'.dependencies]
+# plat_ui/ttf.rs: the TrueType tables, cmap, metrics and glyph outlines (the rasteriser stays stb's port)
+ttf-parser = { version = "0.25.1", default-features = false, features = ["std"] }
 # net_info.rs: local host name
 gethostname = "1.1.0"
-parking_lot = "0.12"
 winit = "0.30"
 raw-window-handle = "0.6"
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
 rfd = "0.15"
 open = "5"
-# fs: GameFile, TempSpec and MemoryFile seen as the FileSpec they wrap (repr(transparent) casts, checked)
-bytemuck = { version = "1.22.0", features = ["derive"] }
 
 [build-dependencies]
 # build.rs: the UM lookup tables from a pure-Rust libm, the same bits on every platform (MODERNIZATION_PLAN G1)
@@ -45,6 +48,8 @@ netdev = { version = "0.48.1", default-features = false }
 libc = "0.2"
 # the user id, stderr's redirect, a thread's id and nice value without unsafe (gethostname brings it in already)
 rustix = { version = "1.1", features = ["process", "stdio", "thread"] }
+
+[target.'cfg(all(unix, not(target_os = "emscripten")))'.dependencies]
 # the adapter list (net_info.rs): getifaddrs
 if-addrs = "0.15.0"
 

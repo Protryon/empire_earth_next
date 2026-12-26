@@ -410,13 +410,13 @@ macro_rules! define_opaque_handle {
         $(
             $(#[$meta])*
             #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
-            pub struct $name(core::num::NonZeroUsize);
+            pub struct $name(core::num::NonZeroU64);
 
             $(
                 impl IssuedKey for $name {
                     const KIND: KeyKind = KeyKind::$kind;
 
-                    fn from_issued(value: core::num::NonZeroUsize) -> Self {
+                    fn from_issued(value: core::num::NonZeroU64) -> Self {
                         Self(value)
                     }
                 }
@@ -426,13 +426,13 @@ macro_rules! define_opaque_handle {
                     /// under a handle of its own needs one, since the table numbers its slots by the serials.
                     #[cfg(test)]
                     #[allow(dead_code)]
-                    pub(crate) const fn issued(serial: usize) -> Self {
-                        let kind = (KeyKind::$kind as usize) << ee_data::keys::SERIAL_BITS;
-                        Self::from_raw(kind | serial).expect("a kind is not zero")
+                    pub(crate) const fn issued(serial: u32) -> Self {
+                        let kind = (KeyKind::$kind as u64) << ee_data::keys::SERIAL_BITS;
+                        Self::from_raw(kind | serial as u64).expect("a kind is not zero")
                     }
                 }
 
-                impl From<$name> for core::num::NonZeroUsize {
+                impl From<$name> for core::num::NonZeroU64 {
                     fn from(key: $name) -> Self {
                         key.0
                     }
@@ -442,8 +442,8 @@ macro_rules! define_opaque_handle {
             impl $name {
                 /// Wraps a non-zero raw handle, returning `None` for `0`.
                 #[inline]
-                pub const fn from_raw(raw: usize) -> Option<Self> {
-                    match core::num::NonZeroUsize::new(raw) {
+                pub const fn from_raw(raw: u64) -> Option<Self> {
+                    match core::num::NonZeroU64::new(raw) {
                         Some(nz) => Some(Self(nz)),
                         None => None,
                     }
@@ -452,31 +452,38 @@ macro_rules! define_opaque_handle {
                 /// Wraps a non-zero `u64` handle, returning `None` for `0`.
                 #[inline]
                 pub const fn from_u64(raw: u64) -> Option<Self> {
-                    Self::from_raw(raw as usize)
+                    Self::from_raw(raw)
                 }
 
-                /// Returns the underlying non-zero `usize` handle.
+                /// Returns the full handle, including any kind and catalog bits.
                 #[inline]
-                pub const fn raw(self) -> usize {
+                pub const fn raw(self) -> u64 {
                     self.0.get()
                 }
 
                 /// Returns the underlying non-zero handle as `u64`.
                 #[inline]
                 pub const fn raw_u64(self) -> u64 {
-                    self.0.get() as u64
+                    self.raw()
                 }
 
                 /// The handle a test's own number stands for. No table need have issued it.
                 #[cfg(test)]
                 #[allow(dead_code)]
                 pub(crate) const fn fixture(tag: usize) -> Self {
-                    Self::from_raw(tag).expect("0 is no handle")
+                    Self::from_raw(tag as u64).expect("0 is no handle")
                 }
 
-                /// Unwraps an optional handle to its `usize` value (`0` for `None`).
+                /// The small tag a test used in place of a table key, for indexing its fixture.
+                #[cfg(test)]
+                #[allow(dead_code)]
+                pub(crate) fn fixture_tag(self) -> usize {
+                    usize::try_from(self.raw()).expect("fixture tag must fit a table index")
+                }
+
+                /// Unwraps an optional handle to its raw value (`0` for `None`).
                 #[inline]
-                pub const fn opt_raw(opt: Option<Self>) -> usize {
+                pub const fn opt_raw(opt: Option<Self>) -> u64 {
                     match opt {
                         Some(h) => h.0.get(),
                         None => 0,
@@ -486,10 +493,7 @@ macro_rules! define_opaque_handle {
                 /// Unwraps an optional handle to its `u64` value (`0` for `None`).
                 #[inline]
                 pub const fn opt_u64(opt: Option<Self>) -> u64 {
-                    match opt {
-                        Some(h) => h.0.get() as u64,
-                        None => 0,
-                    }
+                    Self::opt_raw(opt)
                 }
             }
         )*
@@ -683,8 +687,13 @@ mod tests {
     /// Lists sorted by a unit's handle keep the order they had as `u64`, where 0 was "no unit".
     #[test]
     fn unit_handles_sort_as_their_numbers() {
+        assert_eq!(size_of::<Option<UnitHandle>>(), 8);
+        assert_eq!(UnitHandle::from_raw(0), None);
         let raw = [0, 1, 2, 9, 10, 0x1000, u64::from(u32::MAX), u64::from(u32::MAX) + 1, 1 << 63, u64::MAX];
         for a in raw {
+            let handle = UnitHandle::from_raw(a);
+            assert_eq!(UnitHandle::opt_raw(handle), a);
+            assert_eq!(handle, UnitHandle::from_u64(a));
             for b in raw {
                 let [x, y] = [a, b].map(UnitHandle::from_u64);
                 assert_eq!(x.cmp(&y), a.cmp(&b), "{a} and {b}");
@@ -754,6 +763,18 @@ mod tests {
         let invalid_player = SavedUnitId::new(0xFF00_0001);
         assert_eq!(invalid_player.player(), None);
         assert_eq!(invalid_player.sequence(), 1);
+    }
+
+    #[test]
+    fn admitting_a_returning_handle_keeps_the_catalog_and_advances_the_serial() {
+        let mut original = KeyIssuer::<UnitHandle>::in_catalog(0xabcd);
+        original.skip_to(0x8000_0000);
+        let held = original.issue();
+        let mut table = KeyIssuer::<UnitHandle>::in_catalog(0xabcd);
+        assert_eq!(table.admit(Some(held), |_| false), held);
+        assert_eq!(table.admit(Some(held), |key| key == held).raw(), held.raw() + 1);
+        assert_eq!(table.catalog(), 0xabcd);
+        assert_eq!(table.issue().raw(), held.raw() + 2);
     }
 
     #[test]

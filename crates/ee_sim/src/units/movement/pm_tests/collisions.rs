@@ -471,7 +471,7 @@ fn falling_aircraft_keep_their_own_fallback_tile_and_descent_off_map() {
         let mut at = Ge3DPoint::new(-0.5, 0.25, -0.2);
         let fall = AircraftFall { plane, from: Ge3DPoint::new(0.25, 0.5, 0.1), moved: true };
         let on_map = |x, y| ((x, y) == (0, 0)).then(|| TileHandle::fixture(7));
-        let tile = fall.resolve(&mut at, on_map, |obj| Some(TileHandle::fixture(obj.raw())));
+        let tile = fall.resolve(&mut at, on_map, |obj| TileHandle::from_raw(obj.raw()));
         assert_eq!(tile, Some(TileHandle::fixture(expected)));
         assert_eq!((at.x, at.y, at.z), (0.25, 0.5, -0.2));
     }

@@ -13,7 +13,7 @@ use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::lle::nemsg::NetMessage;
 
 /// A host answering from a closure and logging every question and record.
-struct Script<F: FnMut(u32, usize, &mut [i64; 8], &mut [f32; 8]) -> i64> {
+struct Script<F: FnMut(u32, u64, &mut [i64; 8], &mut [f32; 8]) -> i64> {
     answer: F,
     log: Vec<String>,
     next_message: usize,
@@ -22,7 +22,7 @@ struct Script<F: FnMut(u32, usize, &mut [i64; 8], &mut [f32; 8]) -> i64> {
     posted: Vec<GameAction>,
 }
 
-impl<F: FnMut(u32, usize, &mut [i64; 8], &mut [f32; 8]) -> i64> Numbered for Script<F> {
+impl<F: FnMut(u32, u64, &mut [i64; 8], &mut [f32; 8]) -> i64> Numbered for Script<F> {
     fn view(&mut self, command: ViewCommand) {
         self.view.push(command);
     }
@@ -43,7 +43,7 @@ impl<F: FnMut(u32, usize, &mut [i64; 8], &mut [f32; 8]) -> i64> Numbered for Scr
         &mut self.pointed
     }
 
-    fn op(&mut self, op: u32, object: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64 {
+    fn op(&mut self, op: u32, object: u64, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64 {
         let args = format!("{op} {object:#x} {:?}", &i[..4]);
         let ret = (self.answer)(op, object, i, f);
         self.log.push(format!("{args} -> {ret}"));
@@ -64,7 +64,7 @@ impl<F: FnMut(u32, usize, &mut [i64; 8], &mut [f32; 8]) -> i64> Numbered for Scr
     }
 }
 
-fn script<F: FnMut(u32, usize, &mut [i64; 8], &mut [f32; 8]) -> i64>(answer: F) -> Script<F> {
+fn script<F: FnMut(u32, u64, &mut [i64; 8], &mut [f32; 8]) -> i64>(answer: F) -> Script<F> {
     Script {
         answer,
         log: Vec::new(),
@@ -401,7 +401,7 @@ impl Numbered for EditorScript {
         self.posted.push(action);
     }
 
-    fn op(&mut self, op: u32, object: usize, i: &mut [i64; 8], _: &mut [f32; 8]) -> i64 {
+    fn op(&mut self, op: u32, object: u64, i: &mut [i64; 8], _: &mut [f32; 8]) -> i64 {
         self.log.push(format!("{op} {object:#x} {:?}", &i[..2]));
         0
     }

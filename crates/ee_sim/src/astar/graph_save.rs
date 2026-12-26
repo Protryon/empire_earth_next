@@ -229,7 +229,7 @@ mod tests {
     }
 
     fn object_of(index: i32) -> Obj {
-        crate::ids::AreaHandle::from_raw(0x1000 + index as usize)
+        crate::ids::AreaHandle::from_raw(0x1000 + index as u64)
     }
 
     #[test]

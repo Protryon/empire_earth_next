@@ -1251,7 +1251,7 @@ pub(super) mod tests {
             let table = crate::astar::pm_host::sub_sectors_in(world);
             tiles.map(|(x, _)| {
                 let id = x.clamp(1, self.n as i32);
-                let handle = table.get(id as usize).copied().unwrap_or(crate::ids::AreaHandle::from_raw(id as usize));
+                let handle = table.get(id as usize).copied().unwrap_or(crate::ids::AreaHandle::from_raw(id as u64));
                 GraphEnd { tile: (id, 0), handle, id, center: TilePoint { x: id * 10, y: 0 } }
             })
         }

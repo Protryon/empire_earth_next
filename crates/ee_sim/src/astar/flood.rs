@@ -816,7 +816,7 @@ mod tests {
 
     /// Continent `n` is handle `n`, listed at `n - 1`.
     fn at(continent: Obj) -> usize {
-        continent.expect("a continent").raw() - 1
+        continent.expect("a continent").fixture_tag() - 1
     }
 
     impl ChainGraph for Chains {
@@ -824,7 +824,7 @@ mod tests {
             self.cats.len() as i32 + 1
         }
         fn continent(&self, i: i32) -> Obj {
-            AreaHandle::from_raw(i as usize)
+            AreaHandle::from_raw(i as u64)
         }
         fn category(&self, o: Obj) -> Option<ContinentCategory> {
             Some(self.cats[at(o)])
@@ -845,7 +845,7 @@ mod tests {
             self.neighbors[at(o)].len() as u32
         }
         fn neighbor(&self, o: Obj, i: u32) -> Obj {
-            AreaHandle::from_raw(self.neighbors[at(o)][i as usize] + 1)
+            Some(AreaHandle::fixture(self.neighbors[at(o)][i as usize] + 1))
         }
         fn next_chain_id(&mut self, _chain_kind: ChainSlot) -> u16 {
             self.next += 1;

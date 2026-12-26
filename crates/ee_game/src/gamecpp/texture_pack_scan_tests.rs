@@ -26,6 +26,12 @@ const PATTERNS: [&str; 10] = [
 /// (file under `crates/`, pattern, lines with it, why they are right).
 const ALLOWED: &[(&str, &str, usize, &str)] = &[
     ("ee_base/src/png.rs", "png_to_texture(", 1, "the decoder itself"),
+    (
+        "ee_web_probe/src/download.rs",
+        "png_to_texture(",
+        1,
+        "the browser probe decodes the manifest entry chosen by stream, original first and 4x only on opt-in",
+    ),
     ("ee_render/src/openformats/find.rs", "png_to_texture(", 2, "the search path's decode, under find_texture_in_path; and a mod's texture layer (Layers\\, not textures\\)"),
     ("ee_render/src/openformats/find.rs", "find_texture_in_path(", 1, "find_texture_file_in_path's pixels"),
     ("ee_render/src/openformats/find.rs", "find_texture_file_in_path(", 2, "the search path: every read is reported to EE_TEXTURE_PACK_LOG"),

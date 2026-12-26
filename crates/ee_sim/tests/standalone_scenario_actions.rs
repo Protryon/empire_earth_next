@@ -115,7 +115,7 @@ fn technology(add: bool) -> EeScenarioEffectFields {
 }
 
 /// The weather manager a test numbers so.
-fn weather_key(number: usize) -> ee_sim::ids::EnvironmentHandle {
+fn weather_key(number: u64) -> ee_sim::ids::EnvironmentHandle {
     ee_sim::ids::EnvironmentHandle::from_raw(number).expect("0 is no handle")
 }
 
@@ -210,12 +210,8 @@ fn ambient_weather_retires_only_installed_storms_and_can_be_reenabled() {
     s.owner.update(|world| {
         let env = &mut world.storms;
         env.install_manager(weather_key(1));
-        for manager in [weather_key(1), weather_key(2)] {
-            env.add_state(
-                manager,
-                manager.raw() * 11,
-                StormState { fields: new_fields(StormKind::Snow), ..Default::default() },
-            );
+        for (manager, storm) in [(weather_key(1), 11), (weather_key(2), 22)] {
+            env.add_state(manager, storm, StormState { fields: new_fields(StormKind::Snow), ..Default::default() });
         }
         env.add_state(weather_key(1), 33, StormState { fields: new_fields(StormKind::Snow), ..Default::default() });
     });

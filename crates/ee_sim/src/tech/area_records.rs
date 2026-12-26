@@ -498,7 +498,7 @@ impl AreaRecords {
         std::sync::Arc::new(AreaEffectTemplateHead { fields, links })
     }
 
-    pub fn capture_template(&self, template: &AreaTemplate) -> (EeAreaEffectTemplateFields, [i32; 2], usize) {
+    pub fn capture_template(&self, template: &AreaTemplate) -> (EeAreaEffectTemplateFields, [i32; 2], u64) {
         let links = template.links;
         let indices = [links.graphic_effect, links.graphic_effect18]
             .map(|effect| effect.map_or(-1, |e| self.graphic_effects.index_of(e) as i32));

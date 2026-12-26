@@ -57,7 +57,7 @@ impl Session {
 }
 
 /// The weather manager a test numbers so.
-fn weather_key(number: usize) -> EnvironmentHandle {
+fn weather_key(number: u64) -> EnvironmentHandle {
     EnvironmentHandle::from_raw(number).expect("0 is no handle")
 }
 

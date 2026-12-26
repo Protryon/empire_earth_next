@@ -9,6 +9,7 @@ pub mod error;
 /// The crate ee_fs before the restructure.
 pub mod fs;
 /// The crate ee_input before the restructure.
+#[cfg(not(target_os = "emscripten"))]
 pub mod input;
 /// The JPEG decoder (libjpeg 6b's, in Rust; moved from ee_won_gui).
 pub mod jpeg;
@@ -16,6 +17,7 @@ pub mod jpeg;
 pub mod lle_enums;
 pub mod math;
 /// Host name, IPv4 parsing/formatting, DNS resolution, reverse lookup, and local adapter enumeration.
+#[cfg(not(target_os = "emscripten"))]
 pub mod net_info;
 pub mod net_slot;
 /// The crate ee_panic before the restructure.
@@ -25,8 +27,10 @@ pub mod plat_core;
 /// The crate ee_plat_sys before the restructure.
 pub mod plat_sys;
 /// The crate ee_plat_ui before the restructure.
+#[cfg(not(target_os = "emscripten"))]
 pub mod plat_ui;
 /// Main-thread window management and input delivery.
+#[cfg(not(target_os = "emscripten"))]
 pub mod plat_winit;
 pub mod png;
 /// The crate ee_random before the restructure.

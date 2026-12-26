@@ -874,7 +874,7 @@ fn behavior_slots_rebind_without_source_handles_and_reject_changed_content_befor
     use ee_data::tables::{EeDataUnitBehaviorFields, SimulationData};
     use ee_sim::ids::BehaviorId;
 
-    fn behavior(world: &mut World, handle: usize, can_flee: bool) {
+    fn behavior(world: &mut World, handle: u64, can_flee: bool) {
         let mut data = SimulationData::default();
         let fields = EeDataUnitBehaviorFields {
             can_flee,
@@ -906,14 +906,15 @@ fn behavior_slots_rebind_without_source_handles_and_reject_changed_content_befor
     fresh.set_player(seat(), owner);
     assert!(archive.install(&mut fresh).is_err());
     assert!(fresh.units().is_empty());
-    behavior(&mut fresh, 0x5678, false);
+    let new_handle = 0x1_0000_1234;
+    behavior(&mut fresh, new_handle, false);
     assert!(archive.install(&mut fresh).is_err());
     assert!(fresh.units().is_empty());
-    behavior(&mut fresh, 0x5678, true);
+    behavior(&mut fresh, new_handle, true);
     archive.install(&mut fresh).unwrap();
     let installed = fresh.units().get_by_saved(SavedUnitId::from_parts(seat(), 2)).unwrap();
     assert_eq!(installed.complex.behavior, Some(id));
-    assert_eq!(fresh.data().behavior_handle(id.index()), 0x5678);
+    assert_eq!(fresh.data().behavior_handle(id.index()), new_handle);
     assert_eq!(UnitArchive::capture(&fresh).unwrap().encode().unwrap(), bytes);
 
     let (mut target, [first, second]) = roster(true, true);

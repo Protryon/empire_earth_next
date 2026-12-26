@@ -195,7 +195,7 @@ fn sample() -> EeCalamityFields {
     }
 }
 
-fn activate_fixture(db: &mut ActiveCasts, kind: Calamity, class: usize) -> CastHandle {
+fn activate_fixture(db: &mut ActiveCasts, kind: Calamity, class: u64) -> CastHandle {
     let handle = CalamityClassHandle::from_raw(class);
     let class = ClassSnapshot { kind: Some(kind), handle, ..Default::default() };
     let mut head = Box::new(CalamityHead::empty());
