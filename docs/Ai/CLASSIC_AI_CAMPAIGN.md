@@ -1,5 +1,11 @@
 # Classic AI campaign
 
+Classic [stopped and restarted the same gathering job](CLASSIC_GATHER_RESETS.md)
+9,177 times after Copper across 24 maps. In 58 controlled ten-minute
+tests those repeated stops cut production from 2,580 resources to
+795. Reissuing gather alone yielded 2,565. The next check is whether
+workers keep their progress during reassignment in full games.
+
 Classic now [reuses a visible breach](CLASSIC_PUSH_OPENINGS.md) when
 a town push changes targets across the same wall. This saved a median
 of 40 seconds in 156 staged assaults with identical total losses.
