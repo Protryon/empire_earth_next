@@ -161,7 +161,7 @@ class Battle:
             raise ValueError("invalid reinforcement spacing")
         if self.arrivals:
             guards = [u for u in self.defense if u not in BUILDINGS]
-            if (self.response not in ("hunt", "trial") or self.order != "classic"
+            if (self.response not in ("hunt", "trial") or self.order not in ("classic", "pilot")
                     or any(u in GUNS for u in guards) or not set(self.defense).intersection(TOWERS)
                     or len(self.arrivals) != len(guards) or self.arrivals[0] != 0 or not self.arrivals[-1]
                     or any(type(t) is not int or t != 0 and not 6 <= t <= 180 for t in self.arrivals)

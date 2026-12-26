@@ -1,5 +1,12 @@
 # Classic AI campaign
 
+The [wall opening tests](CLASSIC_CROSSINGS.md) keep the current
+gun move. Advancing the escort with it saved 45 engines against
+scheduled relief. In actual attacks the same move cost one extra
+engine and 19 more attackers in the next five minutes. The
+strongest reason to keep testing is the difference in small
+escorts when defenders arrive after the wall opens.
+
 In the [army composition tests](CLASSIC_GUARD_MIX.md), giving part
 of the infantry budget to ranged escorts raised clears from 34 to
 63 in 108 settings. On defense against a mounted attack, replacing
