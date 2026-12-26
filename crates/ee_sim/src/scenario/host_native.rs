@@ -14,16 +14,12 @@ pub(crate) fn read(
     op: ScenarioRead,
     sim_world: &mut crate::World,
 ) -> i64 {
-    use crate::scenario::entry::evaluate_indexed;
     use crate::scenario::host::*;
 
     match op {
         ScenarioRead::Random(a, b) => scene.draw(a, b, sim_world) as i64,
         ScenarioRead::PopulationLimit(slot) => {
             i64::from(scene.edit(|edit| edit.population_limit(slot, scene.inputs.population), sim_world))
-        }
-        ScenarioRead::EvaluateObject(a, b) => {
-            i64::from(evaluate_indexed(scene, a as u32, b != 0, sim_world).expect("live scenario element id"))
         }
         ScenarioRead::CaptureSeed => {
             if scene.capturing() {

@@ -34,13 +34,10 @@ pub enum ScenarioRead {
     MiningLimit(PlayerId),
     #[cfg(test)]
     Condition(i32),
-    ObjectExists(i32),
     CaptureSeed,
     PlayerId(PlayerId),
-    EvaluateObject(i32, i32),
     ObjectUnitCount(i32),
     ObjectUnitAt(i32, i32),
-    ObjectSelectedByCheck(i32),
     World,
 }
 
@@ -88,6 +85,14 @@ pub enum AreaTarget {
 }
 
 pub trait Host {
+    /// The retained object's selection filter, including zero for an
+    /// object that is present but doesn't filter by selection.
+    fn selection_check(&self, _object: u32, _world: &crate::World) -> Option<u32> {
+        panic!("unexpected object selection lookup")
+    }
+    fn evaluate_members(&mut self, _object: u32, _include_dead: bool, _world: &mut crate::World) -> bool {
+        panic!("unexpected member evaluation")
+    }
     /// No area differs from a missing unit in an existing area.
     fn area_contains(&mut self, _index: u32, _point: AreaPoint, _world: &crate::World) -> Option<bool> {
         panic!("unexpected area query")
@@ -118,7 +123,7 @@ pub trait Host {
     }
     fn placement_sources(
         &mut self,
-        _object: i32,
+        _object: u32,
         _mode: NearMode,
         _sim_world: &crate::World,
     ) -> Vec<super::placement::PlacementSource> {
@@ -269,6 +274,12 @@ impl EeScenarioHost<'_> {
 
 #[cfg(not(test))]
 impl Host for EeScenarioHost<'_> {
+    fn selection_check(&self, object: u32, world: &crate::World) -> Option<u32> {
+        self.scene.selection_check(object, world)
+    }
+    fn evaluate_members(&mut self, object: u32, include_dead: bool, world: &mut crate::World) -> bool {
+        super::entry::evaluate_indexed(self.scene, object, include_dead, world).unwrap_or(false)
+    }
     fn area_contains(&mut self, index: u32, point: AreaPoint, world: &crate::World) -> Option<bool> {
         self.scene.area_contains(index, point, world)
     }
@@ -316,7 +327,7 @@ impl Host for EeScenarioHost<'_> {
 
     fn placement_sources(
         &mut self,
-        object: i32,
+        object: u32,
         mode: NearMode,
         sim_world: &crate::World,
     ) -> Vec<super::placement::PlacementSource> {

@@ -288,26 +288,11 @@ fn the_events_rounds_and_host_reads_from_the_views() {
         Some(0)
     );
     assert_eq!(ScenarioContext::default().player_choice(3.into(), sim_world).fixed().ok(), Some(vec![]));
-    assert_eq!(
-        fixture_scene(None).owner().update(|sim_world| read_from(
-            ScenarioContext::default(),
-            ScenarioRead::ObjectExists(0),
-            sim_world
-        )),
-        None
-    );
+    assert_eq!(ScenarioContext::default().selection_check(0, sim_world), None);
     assert_eq!(ScenarioContext::default().class_tile_size(ClassId::new(1), sim_world), 0);
-    assert_eq!(
-        fixture_scene(None).owner().update(|sim_world| read_from(
-            ScenarioContext::default(),
-            ScenarioRead::EvaluateObject(1, 0),
-            sim_world
-        )),
-        None
-    );
     let rd =
         |op| fixture_scene(None).owner().update(|sim_world| read_from(fixture_scene(Some(published)), op, sim_world));
-    assert_eq!(rd(ScenarioRead::ObjectExists(0)), Some(0));
+    assert_eq!(read_world(|world| fixture_scene(Some(published)).selection_check(0, world)), None);
     let class = |id| {
         fixture_scene(None).owner().update(|sim_world| {
             fixture_scene(Some(published)).records(
@@ -388,7 +373,7 @@ fn the_events_rounds_and_host_reads_from_the_views() {
         assert_eq!(placement_source(arena, Some(w), u32::MAX, NearMode::Reach), PlacementSource::Reuse);
         assert_eq!(placement_source(arena, Some(w), SOLDIER as u32, NearMode::from_record(9)), PlacementSource::Clear);
     });
-    assert_eq!(rd(ScenarioRead::ObjectExists(4)), Some(0));
+    assert_eq!(read_world(|world| fixture_scene(Some(published)).selection_check(4, world)), None);
     read_world(|world| {
         let scene = fixture_scene(Some(published));
         assert!(scene.tile_exists([0, 0], world));
@@ -551,7 +536,7 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
     let header = fixture.world.publish_installed();
     let sim_manager =
         |lists: &crate::scenario::store::ScenarioLists<'_>| lists.manager().map(|m| m.lists.list(Objects).to_vec());
-    let read = |op| read_world(|sim_world| read_from(fixture_scene(Some(header)), op, sim_world));
+    let selection = |i| read_world(|world| fixture_scene(Some(header)).selection_check(i, world));
     fixture_scene(None).owner().update(|sim_world| {
         fixture_scene(Some(header)).records(
             |records| {
@@ -593,8 +578,8 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
         })
     };
     assert_eq!(pick(0), Some(crate::ids::ClassId::new(9))); // parent missing from retained manager
-    assert_eq!(read(ScenarioRead::ObjectExists(0)), Some(1));
-    assert_eq!(read(ScenarioRead::ObjectExists(1)), Some(0));
+    assert_eq!(selection(0), Some(0));
+    assert_eq!(selection(1), None);
     write_world(|world| {
         let store = world.scenario_mut();
         let second = store.new_element(Objects);
@@ -608,7 +593,7 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
     });
     assert_eq!(pick(0), Some(crate::ids::ClassId::new(17))); // parent filter comes from installed manager
     assert_eq!(pick(2), None); // cycle in the installed list
-    assert_eq!(read(ScenarioRead::ObjectSelectedByCheck(0)), Some(3));
+    assert_eq!(selection(0), Some(3));
     let parent = write_world(|world| {
         let store = world.scenario_mut();
         let parent = store.manager(manager).unwrap().lists.list(Objects)[1];
@@ -657,7 +642,7 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
         )
     });
     write_world(|world| world.scenario_mut().remove_manager(manager));
-    assert_eq!(read(ScenarioRead::ObjectExists(0)), Some(0));
+    assert_eq!(selection(0), None);
     assert_eq!(pick(0), Some(crate::ids::ClassId::new(9)));
 }
 

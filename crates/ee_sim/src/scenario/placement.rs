@@ -97,14 +97,14 @@ pub enum ReachTarget<T = Option<UnitHandle>> {
 #[derive(Debug, PartialEq)]
 pub enum NearStep {
     Done(bool),
-    Evaluate(i32),
+    Evaluate(u32),
     Reach(UnitHandle, ReachTarget),
 }
 
 /// Only the index and original count survive a reach callback. The next
 /// element and its player bucket must come from the newly published list.
 pub struct NearScan {
-    object: i32,
+    object: u32,
     target: Target,
     mode: NearMode,
     evaluate_from: Option<SavedUnitId>,
@@ -113,7 +113,7 @@ pub struct NearScan {
 }
 
 pub(super) trait Proximity {
-    fn members(&self, object: i32) -> &[u32];
+    fn members(&self, object: u32) -> &[u32];
     fn exists(&self, id: SavedUnitId) -> bool;
     /// The unit's tile, `None` off the map ((0, 0) without a unit).
     fn unit_tile(&self, id: SavedUnitId) -> Option<(i32, i32)>;
@@ -126,7 +126,7 @@ pub(super) trait Proximity {
 
 #[cfg(not(test))]
 impl Proximity for super::world_views::ScenarioRecords<'_> {
-    fn members(&self, object: i32) -> &[u32] {
+    fn members(&self, object: u32) -> &[u32] {
         use crate::world::unit_arrays::VecMember;
         self.current_lists().object(object as usize).expect("live object").units.as_slice()
     }
@@ -154,7 +154,7 @@ impl Proximity for super::world_views::ScenarioRecords<'_> {
 }
 
 impl NearScan {
-    fn new(object: i32, target: Target, mode: NearMode) -> Self {
+    fn new(object: u32, target: Target, mode: NearMode) -> Self {
         let evaluate_from = match target {
             Target::Unit { id, .. } => Some(id),
             Target::Tile(_) => None,
@@ -222,7 +222,7 @@ impl NearScan {
             match h.proximity(&mut self, sim_world) {
                 NearStep::Done(result) => return result,
                 NearStep::Evaluate(object) => {
-                    h.read(ScenarioRead::EvaluateObject(object, 0), sim_world);
+                    h.evaluate_members(object, false, sim_world);
                 }
                 NearStep::Reach(unit, target) => {
                     if h.reaches(unit, target, sim_world) {
@@ -240,7 +240,7 @@ impl NearScan {
 /// Evaluate the object after checking that the reference unit is on the map.
 pub fn near_unit<H: Host>(
     h: &mut H,
-    object: i32,
+    object: u32,
     unit: SavedUnitId,
     mode: NearMode,
     from_unit: bool,
@@ -252,7 +252,7 @@ pub fn near_unit<H: Host>(
 /// Use the object's existing list without evaluating it.
 pub fn near_tile<H: Host>(
     h: &mut H,
-    object: i32,
+    object: u32,
     tile: (i32, i32),
     mode: NearMode,
     sim_world: &mut crate::World,
@@ -296,9 +296,9 @@ pub fn find_placement<H: Host>(
     location: &mut [f32; 2],
     sim_world: &mut crate::World,
 ) -> Placement {
-    let object = f.near_object as i32;
+    let object = f.near_object;
     let mode = NearMode::from_record(f.near_mode);
-    let has_object = h.read(ScenarioRead::ObjectExists(object), sim_world) != 0;
+    let has_object = h.selection_check(object, sim_world).is_some();
     let area_id = f.area;
     let (height, width) = h.map_size(sim_world);
     let (height, width) = (height as u32, width as u32);
@@ -309,7 +309,7 @@ pub fn find_placement<H: Host>(
     if (try_random && in_area == 2 && area.is_some()) || (near == 2 && has_object) {
         tried_random = true;
         if near == 2 && has_object {
-            h.read(ScenarioRead::EvaluateObject(object, 0), sim_world);
+            h.evaluate_members(object, false, sim_world);
         }
         for _ in 0..25 {
             let a = h.read(ScenarioRead::Random(0, width.wrapping_sub(1) as i32), sim_world) as i32;
@@ -372,9 +372,9 @@ pub fn find_placement<H: Host>(
         }
         if near != 0
             && has_object
-            && ((h.read(ScenarioRead::ObjectSelectedByCheck(object), sim_world) != 0
-                && h.read(ScenarioRead::ObjectUnitCount(object), sim_world) > 0)
-                || h.read(ScenarioRead::EvaluateObject(object, 0), sim_world) != 0)
+            && ((h.selection_check(object, sim_world).is_some_and(|check| check != 0)
+                && h.read(ScenarioRead::ObjectUnitCount(object as i32), sim_world) > 0)
+                || h.evaluate_members(object, false, sim_world))
         {
             for source in h.placement_sources(object, mode, sim_world) {
                 if source != PlacementSource::Reuse {
@@ -475,7 +475,7 @@ mod tests {
     struct World {
         units: BTreeMap<u32, Unit>,
         object: Vec<u32>,
-        selected_by: i64,
+        selected_by: u32,
         area: Vec<(i32, i32)>,
         draws: Vec<i64>,
         blocked: Vec<(i32, i32)>,
@@ -501,7 +501,7 @@ mod tests {
     }
 
     impl Proximity for World {
-        fn members(&self, _: i32) -> &[u32] {
+        fn members(&self, _: u32) -> &[u32] {
             &self.object
         }
         fn exists(&self, id: SavedUnitId) -> bool {
@@ -530,6 +530,14 @@ mod tests {
     }
 
     impl Host for World {
+        fn selection_check(&self, object: u32, _world: &crate::World) -> Option<u32> {
+            (object == 1).then_some(self.selected_by)
+        }
+        fn evaluate_members(&mut self, object: u32, include_dead: bool, _world: &mut crate::World) -> bool {
+            assert!(!include_dead);
+            self.log.push(format!("evaluate {object}"));
+            true
+        }
         fn area_contains(&mut self, _index: u32, point: AreaPoint, _world: &crate::World) -> Option<bool> {
             let AreaPoint::Tile(x, y) = point else { panic!("expected tile") };
             self.log.push(format!("contains {x} {y}"));
@@ -565,7 +573,7 @@ mod tests {
         }
         fn placement_sources(
             &mut self,
-            _object: i32,
+            _object: u32,
             mode: NearMode,
             _sim_world: &crate::World,
         ) -> Vec<PlacementSource> {
@@ -586,14 +594,8 @@ mod tests {
         }
         fn read(&mut self, op: ScenarioRead, _sim_world: &mut crate::World) -> i64 {
             match op {
-                ScenarioRead::ObjectExists(a) => (a == 1) as i64,
-                ScenarioRead::EvaluateObject(a, _b) => {
-                    self.log.push(format!("evaluate {a}"));
-                    1
-                }
                 ScenarioRead::ObjectUnitCount(_a) => self.object.len() as i64,
                 ScenarioRead::ObjectUnitAt(_a, b) => self.object[b as usize] as i64,
-                ScenarioRead::ObjectSelectedByCheck(_a) => self.selected_by,
                 ScenarioRead::Random(a, b) => {
                     self.log.push(format!("random {a} {b}"));
                     if self.draws.is_empty() {

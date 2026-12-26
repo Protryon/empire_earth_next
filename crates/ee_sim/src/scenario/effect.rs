@@ -488,7 +488,7 @@ fn calamity<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_world: &mu
     let Some(kind) = CalamityId::from_record(kind as i32) else { return };
     let Some(ty) = h.select_calamity(kind, sim_world) else { return };
     let object = e.place_object;
-    let mut object_exists = |h: &mut H| h.read(ScenarioRead::ObjectExists(object as i32), sim_world) != 0;
+    let object_exists = |h: &H| h.selection_check(object, sim_world).is_some();
     match ty {
         TargetKind::Global => {
             h.cast_immediate(kind, ImmediateCast::At { tile: [0, 0], destination: CastTarget::Global }, sim_world);
@@ -542,7 +542,7 @@ fn graphic_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_worl
         }
     } else {
         let object = e.place_object;
-        if h.read(ScenarioRead::ObjectExists(object as i32), sim_world) != 0 && evaluate(h, object, sim_world) {
+        if h.selection_check(object, sim_world).is_some() && evaluate(h, object, sim_world) {
             h.place_graphic(graphic, GraphicPlacement::Object { object, kind }, sim_world);
         }
     }
@@ -770,7 +770,7 @@ const NO_POINT: (f32, f32, f32) = (-10000.0, 0.0, 0.0);
 /// Script-Camera: along an object's camera-object units, else from the start area or unit to the end area or unit
 /// over `int_value1`, at zoom level `int_value2`.
 pub fn script_camera<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_world: &mut crate::World) {
-    let mut exists_object = |h: &mut H, o: u32| h.read(ScenarioRead::ObjectExists(o as i32), sim_world) != 0;
+    let exists_object = |h: &H, o: u32| h.selection_check(o, sim_world).is_some();
     let start_object = exists_object(h, e.target_object);
     let end_object = exists_object(h, e.location_object);
     let duration = e.int_value1;

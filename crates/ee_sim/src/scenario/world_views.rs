@@ -1513,9 +1513,8 @@ pub(super) fn fixed_player_condition(
 pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead, sim_world: &crate::World) -> Option<i64> {
     use ScenarioRead::*;
     match op {
-        ObjectExists(_) | ObjectSelectedByCheck(_) if scene.header.is_none() && scene.offline.is_none() => return None,
-        ObjectExists(_) | ObjectSelectedByCheck(_) | Population(_) | ObjectUnitCount(_) | ObjectUnitAt(..) => {}
-        Random(..) | CaptureSeed | EvaluateObject(..) | PopulationLimit(_) => return None,
+        Population(_) | ObjectUnitCount(_) | ObjectUnitAt(..) => {}
+        Random(..) | CaptureSeed | PopulationLimit(_) => return None,
         _ if scene.offline.is_none() => return published_field(sim_world, scene.view(sim_world), op),
         _ => {}
     }
@@ -1523,6 +1522,16 @@ pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead, sim_world:
 }
 
 impl ScenarioContext<'_> {
+    pub(super) fn selection_check(self, index: u32, world: &crate::World) -> Option<u32> {
+        if self.header.is_none() && self.offline.is_none() {
+            return None;
+        }
+        self.records(
+            |records| records.lists().object(index as usize).map(|object| object.fields.selected_by_check),
+            world,
+        )
+    }
+
     pub(super) fn area_contains(self, index: u32, point: super::area::AreaPoint, world: &crate::World) -> Option<bool> {
         let (value, record) = self.records(
             |records| {
@@ -1566,10 +1575,6 @@ impl ScenarioRecords<'_> {
                 #[cfg(test)]
                 let count = crate::units::player::PlayerQuery::read(query, self.world, Some(player.key()));
                 i64::from(count)
-            }
-            ObjectExists(index) => i64::from(self.lists().object(index as u32 as usize).is_some()),
-            ObjectSelectedByCheck(index) => {
-                self.lists().object(index as u32 as usize).map_or(0, |o| i64::from(o.fields.selected_by_check))
             }
             PlayerComputer(i) if self.offline.is_some() => {
                 i64::from(roster_player(self.world, None, i).is_some_and(|p| p.player().is_computer()))

@@ -7,6 +7,7 @@ use super::area::AreaPoint;
 use crate::ids::{PlayerId, SavedUnitId};
 use crate::scenario::condition::PlayerReference;
 use crate::scenario::fields::EeScenarioObjectFields;
+#[cfg(test)]
 use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
 #[cfg(test)]
@@ -377,7 +378,7 @@ impl Boundary {
         Continue(match self {
             Boundary::Complete(result) => return Break(result),
             Boundary::Parent(index) => {
-                h.read(ScenarioRead::EvaluateObject(index as i32, scan.include_dead as i32), sim_world);
+                h.evaluate_members(index, scan.include_dead, sim_world);
                 Resume::Parent(index as usize)
             }
             Boundary::Owners { from_parent, choice } => Resume::Owners { from_parent, players: players(h, choice) },
@@ -385,8 +386,8 @@ impl Boundary {
             Boundary::Visible(id, choice) => Resume::Visible(id, players(h, choice)),
             Boundary::Area(id) => Resume::Area(id, h.area_contains(scan.area, AreaPoint::Unit(id), sim_world)),
             Boundary::Near(id, mode) => {
-                let target = scan.near_object as i32;
-                let near = if h.read(ScenarioRead::ObjectExists(target), sim_world) == 0 {
+                let target = scan.near_object;
+                let near = if h.selection_check(target, sim_world).is_none() {
                     None
                 } else {
                     Some(near_unit(h, target, id, mode, false, sim_world))
@@ -449,7 +450,7 @@ mod tests {
     }
 
     impl Proximity for World {
-        fn members(&self, _: i32) -> &[u32] {
+        fn members(&self, _: u32) -> &[u32] {
             &[1]
         }
         fn exists(&self, id: SavedUnitId) -> bool {
@@ -481,6 +482,13 @@ mod tests {
     }
 
     impl Host for World {
+        fn selection_check(&self, _object: u32, _world: &crate::World) -> Option<u32> {
+            Some(0)
+        }
+        fn evaluate_members(&mut self, object: u32, include_dead: bool, _world: &mut crate::World) -> bool {
+            self.log.push(format!("parent {object} {}", u8::from(include_dead)));
+            true
+        }
         fn area_contains(&mut self, index: u32, point: AreaPoint, _world: &crate::World) -> Option<bool> {
             let AreaPoint::Unit(unit) = point else { panic!("expected unit") };
             (index != 9).then_some(unit.raw() == 0)
@@ -499,12 +507,7 @@ mod tests {
                 ScenarioRead::PlayerHuman(a) => (a.raw() == 1) as i64,
                 ScenarioRead::PlayerComputer(a) => (a.raw() == 2) as i64,
                 ScenarioRead::CaptureSeed => -1,
-                ScenarioRead::EvaluateObject(a, b) => {
-                    self.log.push(format!("parent {a} {b}"));
-                    1
-                }
                 // the target object's one unit 1 at (5, 1), unit 3 at (5, 0), the rest further; sight 1.5
-                ScenarioRead::ObjectExists(_a) => 1,
                 ScenarioRead::ObjectUnitCount(_a) => 1,
                 ScenarioRead::ObjectUnitAt(_a, _b) => 1,
                 _ => panic!("read {op:?}"),
