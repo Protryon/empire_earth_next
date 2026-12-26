@@ -35,7 +35,9 @@ async function main(url, out, ...args) {
     try {
         await page.goto(url + (gl ? "?renderer=gl" : ""));
         await iced.widget(page, "single_player");
-        assert.equal(await page.isChecked("#high"), false);
+        assert.equal(await page.getAttribute("#front","data-textures"), "original");
+        const graphics = pattern => page.waitForFunction(pattern =>
+            new RegExp(pattern).test(document.querySelector("#world").dataset.graphics || ""), pattern);
         const inFullscreen = value => page.waitForFunction(flag => Boolean(document.fullscreenElement) === flag, value);
         await press("Alt+Enter");
         await inFullscreen(true);
@@ -48,20 +50,25 @@ async function main(url, out, ...args) {
         await page.waitForSelector("#paused");
         await menu();
         await iced.click(page, "game_settings");
-        await until("#graphics", "[1-9][0-9]* originals · 0 enhanced · [^0-9]*$|[1-9][0-9]* originals · 0 enhanced$");
-        const status = await page.textContent("#graphics");
+        await graphics("[1-9][0-9]* originals .* 0 enhanced$");
+        const status = await page.getAttribute("#world","data-graphics");
         if (gl) assert.match(status, /WebGL 2/);
         assert.equal(upgrades.size, 0, "4x request without consent");
-        await click("#fullscreen");
+        await iced.widget(page,"texture_resolution","Textures: Original");
+        await capture("settings");
+        await iced.choose(page,"window_mode",0,"Display: Full Screen");
+        await iced.choose(page,"texture_resolution",1,"Textures: 4x Upscale");
+        await iced.click(page,"ok");
         await inFullscreen(true);
-        await click("#fullscreen");
-        await inFullscreen(false);
-        await click("#high");
-        await until("#graphics", "[1-9][0-9]* enhanced");
+        await graphics("[1-9][0-9]* enhanced");
         assert.ok(upgrades.size > 0);
-        await click("#high");
-        await until("#graphics", "0 enhanced");
-        await click("#resume");
+        await iced.click(page,"game_settings");
+        await iced.widget(page,"texture_resolution","Textures: 4x Upscale");
+        await iced.choose(page,"window_mode",1,"Display: Windowed");
+        await iced.choose(page,"texture_resolution",0,"Textures: Original");
+        await iced.click(page,"ok");
+        await inFullscreen(false);
+        await graphics("0 enhanced");
         await iced.click(page, "return_to_game");
         await page.waitForSelector("#lobby", {state:"hidden"});
         await press("Alt+Enter");

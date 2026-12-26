@@ -14,6 +14,7 @@ mod update;
 mod video;
 
 use super::ScreenId;
+#[cfg(not(target_os = "unknown"))]
 use ee_base::util::strings;
 use ee_iced::{Element, FlatButton, PanelSkin, SkinnedCombo, SkinnedPanel, SkinnedSlider, SkinnedToggle, UiRenderer};
 use iced_core::{Color, Length, Size};
@@ -23,18 +24,22 @@ use super::theme::{self, ControlSkins, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout, ToggleBox};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::menu::settings::{DetailLevel, EeScreensGraphics, Quality, EFFECT_RADIOS, MODEL_RADIOS};
+#[cfg(not(target_os = "unknown"))]
 use crate::menu::settings_form::SettingsHost;
-use crate::menu::settings_ids::{SettingsId as Id, SettingsTab};
-use crate::menu::settings_model::SettingsAct;
+#[cfg(not(target_os = "unknown"))]
+use crate::menu::settings_ids::SettingsTab;
+use crate::menu::settings_ids::{SettingsAct, SettingsId as Id};
+#[cfg(not(target_os = "unknown"))]
 use mods_page::ModsPage;
 
 pub(crate) use layout::*;
-#[cfg(not(test))]
+#[cfg(all(not(test), not(target_os = "unknown")))]
 pub(crate) use texts::defaults_restored;
 #[cfg(test)]
 use texts::queue_restored;
 pub use texts::{InitialState, Texts};
 
+#[cfg(not(target_os = "unknown"))]
 pub(crate) mod mods_page;
 
 /// Active settings tab.
@@ -44,11 +49,13 @@ pub enum Tab {
     Video,
     Audio,
     Interface,
+    #[cfg(not(target_os = "unknown"))]
     Mods,
 }
 
 /// Music quality radio selection on the Audio tab.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(target_os = "unknown", derive(serde::Deserialize, serde::Serialize))]
 pub enum MusicQuality {
     High,
     Low,
@@ -90,6 +97,8 @@ pub enum Message {
     OutputDevice(usize),
     // Interface tab
     Language(usize),
+    #[cfg(target_os = "unknown")]
+    CameraKeys(usize),
     SideScroll(i32),
     GrabScroll(i32),
     ZoomOut(usize),
@@ -98,6 +107,7 @@ pub enum Message {
     AutosaveMinutes(i32),
     AutosaveCount(i32),
     // Mods tab
+    #[cfg(not(target_os = "unknown"))]
     Mods(mods_page::Message),
 }
 
@@ -116,6 +126,7 @@ impl Action {
 
     /// Only queue operations supported by an existing control. In particular a fixture command
     /// must never create a new control through the model's setters.
+    #[cfg(not(target_os = "unknown"))]
     pub(super) fn from_fixture(
         model: &crate::menu::settings_model::SettingsControls,
         control: u32,
@@ -138,7 +149,7 @@ impl Action {
     }
 
     /// Keep the existing menu click feedback for the buttons, music quality and graphics controls.
-    pub(super) fn plays_click_sound(self) -> bool {
+    pub fn plays_click_sound(self) -> bool {
         match self.act {
             SettingsAct::Click => true,
             SettingsAct::Radio => !matches!(self.control, Id::RightHanded | Id::LeftHanded),
@@ -184,6 +195,17 @@ impl Assets {
     }
 }
 
+fn preferred_language() -> usize {
+    #[cfg(not(target_os = "unknown"))]
+    {
+        strings::preferred_language()
+    }
+    #[cfg(target_os = "unknown")]
+    {
+        0
+    }
+}
+
 /// The iced Settings screen state.
 pub struct SettingsScreen {
     assets: Assets,
@@ -194,12 +216,13 @@ pub struct SettingsScreen {
     saved_language: usize,
     save_failed: bool,
     help: Option<String>,
+    #[cfg(not(target_os = "unknown"))]
     mods: ModsPage,
     /// The toolkit's fonts for the labels (`toolkit_text`).
     fonts: FontCache,
 }
 
-// Design rectangles at 1024 x 768 (`dbuiback.csv`, `dbuicontrols.csv`, `ui_runtime::ui_manager::ADDED_CONTROLS`),
+// Design rectangles at 1024 x 768 (`dbuiback.csv`, `dbuicontrols.csv`, `menu::settings_ids::ADDED_CONTROLS`),
 // converted with inclusive `ee_base::plat_ui::layout::Layout::calculate` (`0..=1023`, `0..=767`, exclusive right/bottom = +1).
 
 /// The form's controls that draw text (`dbuicontrols` form 5 by `mFormIndex`; 111..=123 are the port's, added past
@@ -213,16 +236,17 @@ const TEXT_CONTROLS: [u32; 69] = [
 /// The fonts of the form's text controls, from their `dbuicontrols` records (a port control's from its template's).
 fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
     let (own, added): (Vec<u32>, Vec<u32>) =
-        TEXT_CONTROLS.iter().partition(|&&c| crate::ui_runtime::ui_manager::settings_control_template(c).is_none());
+        TEXT_CONTROLS.iter().partition(|&&c| crate::menu::settings_ids::settings_control_template(c).is_none());
     let mut fonts = db.screen_fonts(&[(ScreenId::Settings, &own)])?;
     for index in added {
-        let template = crate::ui_runtime::ui_manager::settings_control_template(index).expect("an added control");
+        let template = crate::menu::settings_ids::settings_control_template(index).expect("an added control");
         fonts.insert(ScreenId::Settings, index, db.row_font(template)?);
     }
     Ok(fonts)
 }
 
 /// The controls' skins at the window's size.
+#[cfg(not(target_os = "unknown"))]
 struct Skins {
     check: ee_iced::ToggleSkin,
     combo: ee_iced::ComboSkin,
@@ -240,15 +264,18 @@ impl SettingsScreen {
         self.assets.preload_images()
     }
 
-    pub fn new(assets: Assets, mut texts: Texts) -> SettingsScreen {
+    pub fn new(assets: Assets, texts: Texts) -> SettingsScreen {
         let state = texts.initial.clone();
-        let language = strings::preferred_language();
+        #[cfg(not(target_os = "unknown"))]
+        let mut texts = texts;
+        let language = preferred_language();
         SettingsScreen {
             language,
             saved_language: language,
             save_failed: false,
             assets,
             tab: texts.tab,
+            #[cfg(not(target_os = "unknown"))]
             mods: ModsPage::new(texts.mods.take().unwrap_or_default()),
             texts,
             state,
@@ -257,11 +284,14 @@ impl SettingsScreen {
         }
     }
 
-    pub fn set_texts(&mut self, mut texts: Texts) {
+    pub fn set_texts(&mut self, texts: Texts) {
+        #[cfg(not(target_os = "unknown"))]
+        let mut texts = texts;
+        #[cfg(not(target_os = "unknown"))]
         if let Some(choice) = texts.mods.take() {
             self.mods = ModsPage::new(choice);
         }
-        self.language = strings::preferred_language();
+        self.language = preferred_language();
         self.saved_language = self.language;
         self.save_failed = false;
         self.state = texts.initial.clone();
@@ -270,11 +300,16 @@ impl SettingsScreen {
         self.help = None;
     }
 
+    pub fn state(&self) -> &InitialState {
+        &self.state
+    }
+
     pub fn active_tab(&self) -> Tab {
         self.tab
     }
 
     /// Whether OK starts the game again, for other mods. Not while a game is in play: there the change waits.
+    #[cfg(not(target_os = "unknown"))]
     pub(crate) fn restarts(&self) -> bool {
         !self.state.in_game && self.mods.is_there() && self.mods.needs_restart()
     }
@@ -301,7 +336,8 @@ impl SettingsScreen {
     /// The screen's text laid out the toolkit's way at the window's `size` (the form is designed 1024 x 768).
     fn text_layout(&self, size: Size) -> TextLayout<'_> {
         let designed_height = self.assets.fonts.designed_height(ScreenId::Settings);
-        TextLayout { fonts: &self.fonts, window_height: size.height, designed_height }
+        let window_height = if cfg!(target_os = "unknown") { size.height.min(size.width * 1.1) } else { size.height };
+        TextLayout { fonts: &self.fonts, window_height, designed_height }
     }
 
     /// The font of the form's control `control` (its `dbuicontrols` record).
@@ -323,7 +359,10 @@ impl SettingsScreen {
         };
 
         // Framed panels (`dbuiback.csv` rows 69, 40, 140)
+        #[cfg(not(target_os = "unknown"))]
         let has_mods = self.mods.is_there();
+        #[cfg(target_os = "unknown")]
+        let has_mods = false;
         let (tab_panel, [video_tab, audio_tab, interface_tab]) = if has_mods {
             let [video, audio, interface, _] = RECT_FOUR_TABS;
             (RECT_WIDE_TAB_PANEL, [video, audio, interface])
@@ -340,11 +379,20 @@ impl SettingsScreen {
             ));
         }
 
+        // Keep the bitmap column and label in their original proportions
+        // when a phone gives this form much more height than width.
+        #[cfg(target_os = "unknown")]
+        let sy = sy.min(sx * 1.35);
         // Scaled skins (matched to toolkit rasterized sizes at 1024 x 768)
         let mut tab_skin = self.assets.controls.radio.clone();
         tab_skin.text_size = 19.0 * sy;
         tab_skin.icon_size = 25.0 * sy;
         tab_skin.gap = 2.0 * sx;
+        let tab_column = if cfg!(target_os = "unknown") && sy < size.height / DESIGN.height {
+            ToggleBox::Column(tab_skin.icon_size)
+        } else {
+            ToggleBox::Scaled
+        };
 
         let mut radio_skin = self.assets.controls.radio.clone();
         radio_skin.text_size = 14.5 * sy;
@@ -357,7 +405,7 @@ impl SettingsScreen {
         check_skin.gap = 2.0 * sx;
 
         let mut combo_skin = self.assets.controls.combo.clone();
-        combo_skin.text_size = 13.2 * sy;
+        combo_skin.text_size = 13.2 * sy.min(sx * 1.25);
 
         let slider_skin = self.assets.controls.slider.clone();
         let bottom_btn_skin = theme::flat_button_skin(0.75, 19.0 * sy);
@@ -378,7 +426,7 @@ impl SettingsScreen {
                     px(video_tab),
                     self.font(1),
                     0.0,
-                    ToggleBox::Scaled,
+                    tab_column,
                     Color::WHITE,
                 ))
                 .on_press(Message::SelectTab(Tab::Video))
@@ -393,7 +441,7 @@ impl SettingsScreen {
                     px(audio_tab),
                     self.font(2),
                     0.0,
-                    ToggleBox::Scaled,
+                    tab_column,
                     Color::WHITE,
                 ))
                 .on_press(Message::SelectTab(Tab::Audio))
@@ -413,7 +461,7 @@ impl SettingsScreen {
                 px(interface_tab),
                 self.font(3),
                 0.0,
-                ToggleBox::Scaled,
+                tab_column,
                 Color::WHITE,
             ))
             .on_press(Message::SelectTab(Tab::Interface))
@@ -422,6 +470,7 @@ impl SettingsScreen {
             interface_tab,
         ));
 
+        #[cfg(not(target_os = "unknown"))]
         if has_mods {
             let (label, rect) = (mods_page::tab_label(), RECT_FOUR_TABS[3]);
             let placed = tk.toggle(label, px(rect), self.font(3), 0.0, ToggleBox::Scaled, Color::WHITE);
@@ -434,6 +483,7 @@ impl SettingsScreen {
             Tab::Video => self.view_video(&mut layers, size, &radio_skin, &check_skin, &combo_skin),
             Tab::Audio => self.view_audio(&mut layers, size, sy, &radio_skin, &check_skin, &combo_skin, &slider_skin),
             Tab::Interface => self.view_interface(&mut layers, size, &radio_skin, &combo_skin, &slider_skin),
+            #[cfg(not(target_os = "unknown"))]
             Tab::Mods => {
                 let skins = Skins { check: check_skin, combo: combo_skin };
                 self.view_mods(&mut layers, size, &skins);
@@ -441,6 +491,9 @@ impl SettingsScreen {
         }
 
         // Bottom buttons (controls 18, 19, 60)
+        #[cfg(target_os = "unknown")]
+        let ok = self.texts.ok.as_str();
+        #[cfg(not(target_os = "unknown"))]
         let ok = if self.restarts() { mods_page::restart_label() } else { self.texts.ok.as_str() };
         layers.push(place_rect(
             FlatButton::new(bottom_btn_skin.clone(), "ok", ok)

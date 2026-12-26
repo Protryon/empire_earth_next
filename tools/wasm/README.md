@@ -12,10 +12,13 @@ python -I tools/wasm/client.py serve
 ```
 
 Press Alt+Enter or F11 to toggle fullscreen from a menu or during play. Esc leaves fullscreen.
+On touch devices open **Game Settings**, choose **Display: Full Screen**, then press **OK**.
+Fullscreen support depends on the browser. Rotate to landscape to give the menus more room.
+Tap an Iced text field to bring up the phone keyboard.
 
 Open [the local game](http://127.0.0.1:8787/). Choose **Single Player**, then **Play Random Map**.
 Pick the map type, starting epoch, difficulty and the computer's AI in Game Setup. Press **Start Game**.
-The title, single-player, setup and pause screens, confirmations, save dialog and file pickers
+The title, single-player, setup, settings and pause screens, confirmations, save dialog and file pickers
 use the desktop game's Iced views, layout, art, text and events.
 The browser plays one human against Age of AI or Classic on four Tiny maps. There are 360 EE-SIM
 openings across 15 epochs and three difficulties. Restarting repeats the initial terrain and seed.
@@ -40,7 +43,8 @@ this checkout, add `--exe build/game/EE-SIM.exe` on Windows.
 - Use Stance and Formation for military groups. Choose Patrol and Shift-click to add points.
   Select two ends to build a wall. Place a gate across five wall segments and use Tab to rotate.
 - Pan with the arrows or middle drag. Zoom with the wheel or brackets. Hold the backquote key
-  to rotate, with Shift for the other direction. The optional WASD camera uses Q/E for rotation
+  to rotate, with Shift for the other direction. In **Game Settings**, the **Interface** tab
+  offers an optional WASD camera. It uses Q/E for rotation
   and takes priority over the six affected command keys. Right-click on the minimap to move.
 - Tab cycles idle citizens, comma cycles idle military, H selects a town center or Capitol,
   and period follows the selected unit. Shift adds to the selection. Ctrl-click Idle to select
@@ -52,15 +56,17 @@ this checkout, add `--exe build/game/EE-SIM.exe` on Windows.
   current browser origin. Shift+F4 loads that quick save with confirmation. Choose **Save Game**
   in the pause menu to create a named save. Camera, selection, follow mode and
   control groups are kept with each game. Use **Single Player** and **Play Saved Game** to load one.
+  The **Interface** tab in **Game Settings** also sets an autosave interval and count. Autosaves
+  are off by default. The count applies only to automatic saves.
 - To play on another device or origin, select a game in **Play Saved Game** and press Ctrl+S
   to export. At the title screen, use **Single Player**, **Play Saved Game**, Ctrl+O to open
   that file, or drop it on the title screen. Updates can still load the game when the opening
   is unchanged and Rust verifies the saved simulation state. The `.eeweb` file contains
   a browser checkpoint and input history. Opening it leaves existing browser saves intact.
-- Original textures load first. Enable 4x in Game Settings or the game menu to stream upgrades.
+- Original textures load first. Choose **Textures: 4x Upscale** under **Video** in **Game Settings**, then press **OK** to stream upgrades.
   Turning it off cancels requests for upgrades. Only matching 4x files are used. The builder
   finds `data/Textures-4x` automatically, or use `--upscale PATH`.
-- The rendering backend is shown in the pause menu. WebGPU is preferred and WebGL 2 is the
+- WebGPU is preferred and WebGL 2 is the
   fallback. Append `?renderer=gl` to force the fallback. Use HTTPS or loopback.
 
 ## Play another browser
@@ -100,7 +106,7 @@ Chromium. It exercises a deployment change, corrupt and missing assets, transien
 fallback. It clicks the actual interface with both graphics backends, toggles 4x, saves,
 reloads and continues. `--all-maps` additionally compares each opening and its first three
 turns to the desktop trace. Add `--full-matches` to play two complete games through victory
-and defeat. The native runner replays both games and the shorter upgrade, wall, flight,
+and defeat and check autosave rotation. The native runner replays both games and the shorter upgrade, wall, flight,
 transport and Prophet scenarios. Every batch must match on ticks, clock, inputs,
 checksum and outcome. Screenshots
 and generated data stay in `build/wasm-client`.

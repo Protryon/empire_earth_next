@@ -279,7 +279,8 @@ def main():
     else:
         verify()
         tests = [("worker", []), ("duel", []), ("network", []), ("controls", []), ("commands", []),
-                 ("age", []), ("save", []), ("setup", []), ("mobile", []), ("play", []), ("play", ["--gl"]), ("library", [])]
+                 ("age", []), ("save", []), ("setup", []), ("mobile", []), ("settings", ["--autosave"] if args.full_matches else []),
+                 ("play", []), ("play", ["--gl"]), ("library", [])]
         if args.all_maps:
             tests.append(("maps", []))
         if args.full_matches:

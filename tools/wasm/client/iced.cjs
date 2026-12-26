@@ -17,6 +17,15 @@ async function click(page, key, label) {
     await page.mouse.click(x + w / 2, y + h / 2);
 }
 
+// The shared SkinnedCombo popup uses the control's row height. Settings
+// uses a full-size layout, so the short lists below always open downwards.
+async function choose(page, key, index, label) {
+    const [, , x, y, w, h] = await widget(page, key);
+    await page.mouse.click(x + w - h / 2, y + h / 2);
+    await page.mouse.click(x + w / 2, y + (1.5 + index) * h);
+    await widget(page, key, label);
+}
+
 async function start(page) {
     for (const key of ["single_player", "random_map", "start_game"]) await click(page, key);
 }
@@ -49,4 +58,4 @@ async function list(page, count) {
     return widget(page, "file_list");
 }
 
-module.exports = {widget, click, start, saved, load, message, list};
+module.exports = {widget, click, choose, start, saved, load, message, list};

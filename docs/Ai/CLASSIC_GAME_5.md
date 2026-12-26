@@ -214,6 +214,9 @@ the extra fields reproduced every tick and every other byte of the logs.
 3. Check replacement training at threatened sites, metal access,
    and tower coverage of staffed farm clusters. Test these separately
    from changing the retreat orders.
+4. [Tracked small armies after the ten-minute recruitment deadline](CLASSIC_SMALL_ARMIES.md).
+   A few riders sometimes met an incoming attack in time to save
+   a work site. Waiting at the town centre missed that interception.
 
 ## Reproduce the playtest measurements
 

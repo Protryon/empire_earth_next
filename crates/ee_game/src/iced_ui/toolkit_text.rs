@@ -549,6 +549,35 @@ impl TextLayout<'_> {
         self.fonts.control(font, rect, border, self.window_height, self.designed_height)
     }
 
+    /// A portrait browser can give a single line plenty of height but too
+    /// little width for the database font. Measure its actual glyphs and
+    /// leave the icon, drop arrow and bevel outside the available width.
+    fn line_font(
+        &self,
+        text: &str,
+        font: ControlFont,
+        rect: Rectangle,
+        border: f32,
+        reserved: f32,
+    ) -> Option<std::rc::Rc<ToolkitFont>> {
+        if text.is_empty() {
+            return None;
+        }
+        let mut face = self.font(font, rect, border)?;
+        if cfg!(target_os = "unknown") {
+            let available = (rect.width - reserved - border * 2. - 5.).max(1.);
+            while face.size > 9. {
+                let measured = face.measure(text) as f32;
+                if measured <= available {
+                    break;
+                }
+                let px = (face.size * available / measured).floor().clamp(9., face.size - 1.);
+                face = self.fonts.get(font.face, px as u32, font.bold)?;
+            }
+        }
+        Some(face)
+    }
+
     fn finish(&self, f: &ToolkitFont, font: ControlFont, glyphs: Vec<PlacedGlyph>, color: Color) -> PlacedText {
         let placed = f.text(glyphs, color);
         if font.shadow {
@@ -605,7 +634,7 @@ impl TextLayout<'_> {
         fit: bool,
         color: Color,
     ) -> Option<PlacedText> {
-        let f = self.font(font, rect, border).filter(|_| !text.is_empty())?;
+        let f = self.line_font(text, font, rect, border, 0.)?;
         Some(self.finish(&f, font, label_line(&f, text, rect, border, align, fit), color))
     }
 
@@ -632,7 +661,7 @@ impl TextLayout<'_> {
         border: f32,
         color: Color,
     ) -> Option<PlacedText> {
-        let f = self.font(font, rect, border).filter(|_| !text.is_empty())?;
+        let f = self.line_font(text, font, rect, border, 0.)?;
         Some(self.finish(&f, font, button_line(&f, text, rect, border), color))
     }
 
@@ -646,7 +675,11 @@ impl TextLayout<'_> {
         bitmap: ToggleBox,
         color: Color,
     ) -> Option<PlacedText> {
-        let f = self.font(font, rect, border).filter(|_| !text.is_empty())?;
+        let column = match bitmap {
+            ToggleBox::Scaled => rect.height,
+            ToggleBox::Column(width) => width,
+        };
+        let f = self.line_font(text, font, rect, border, column)?;
         Some(self.finish(&f, font, toggle_line(&f, text, rect, border, bitmap), color))
     }
 
@@ -660,6 +693,7 @@ impl TextLayout<'_> {
         border: f32,
         color: Color,
     ) -> Option<PlacedText> {
-        self.label(text, rect, font, border, Align::Left, false, color)
+        let f = self.line_font(text, font, rect, border, rect.height)?;
+        Some(self.finish(&f, font, label_line(&f, text, rect, border, Align::Left, false), color))
     }
 }

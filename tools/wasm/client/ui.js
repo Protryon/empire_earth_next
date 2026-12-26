@@ -5,7 +5,7 @@ import {read} from "./network.js";
 export async function menus(canvas, assets, games, root, player, action, failed) {
     const ui = new BrowserUi(canvas.getContext("2d"), JSON.stringify(assets.ui), JSON.stringify(games), player);
     const names = ["eegenericbutton_gold", "eegenericback", "eegenericback_gold", "uicontrols"];
-    for (const [prefix, w, h] of [["bkg_title", 4, 3], ["bkg_caesar_battle", 4, 3], ["eebackground", 3, 2]]) {
+    for (const [prefix, w, h] of [["bkg_title", 4, 3], ["bkg_caesar_battle", 4, 3], ["bkg_collage", 4, 3], ["eebackground", 3, 2]]) {
         for (let row = 1; row <= h; row++) {
             for (let col = 1; col <= w; col++) names.push(prefix + "_" + row + "_" + col);
         }
@@ -18,7 +18,7 @@ export async function menus(canvas, assets, games, root, player, action, failed)
         ui.picture(name, width, height, 1, pixels);
     }));
     ui.ready();
-    let running = false, token = 0;
+    let running = false, token = 0, uiScale = 0;
     const keyboard = document.getElementById("keyboard");
     function render(time) {
         if (!running) return;
@@ -53,7 +53,7 @@ export async function menus(canvas, assets, games, root, player, action, failed)
             Math.sqrt(4_194_304 / (w * h)), 4096 / w, 4096 / h);
         canvas.width = Math.floor(w * scale);
         canvas.height = Math.floor(h * scale);
-        ui.resize(canvas.width, canvas.height, w, h);
+        ui.resize(canvas.width, canvas.height, w, h, uiScale);
     }
     window.addEventListener("resize", resize);
     document.addEventListener("fullscreenchange", resize);
@@ -70,7 +70,13 @@ export async function menus(canvas, assets, games, root, player, action, failed)
     };
     canvas.onpointerup = e => {
         pointer(e, e.button, false);
-        if (e.pointerType === "mouse") return;
+        if (e.pointerType === "mouse") {
+            // Applying fullscreen needs the same user gesture as OK.
+            if (canvas.dataset.controls && JSON.parse(canvas.dataset.controls).screen === "game settings screen") {
+                render(performance.now());
+            }
+            return;
+        }
         // Mobile browsers require focus during the original gesture.
         // Let Iced resolve the tap before asking for a virtual keyboard.
         render(performance.now());
@@ -137,6 +143,10 @@ export async function menus(canvas, assets, games, root, player, action, failed)
     return {
         ui,
         get running() { return running; },
+        scale(percent) {
+            uiScale = percent;
+            resize();
+        },
         show(home) {
             if (home) ui.home();
             canvas.focus({preventScroll:true});
