@@ -109,12 +109,6 @@ const PARTS: u32 = u32::from_le_bytes(*b"EEUL");
 const HERDS: u32 = u32::from_le_bytes(*b"EEUK");
 const MODELS: u32 = u32::from_le_bytes(*b"EEUG");
 const CONTACTS: u32 = u32::from_le_bytes(*b"EEUF");
-const MAGIC: u32 = u32::from_le_bytes(*b"EEU1");
-const MIXED: u32 = u32::from_le_bytes(*b"EEU2");
-const PLACED: u32 = u32::from_le_bytes(*b"EEU3");
-// EEU4 marks tile membership independently on each x-chain node.
-// EEU3 still requires every chain node to be present on its tile.
-const CHAIN: u32 = u32::from_le_bytes(*b"EEU4");
 // EEU5 prefixes the unchanged unit payload and appends the three active lists.
 const ACTIVE: u32 = u32::from_le_bytes(*b"EEU5");
 // EEU6 appends the logical goal counter and queue contents without arena keys.
@@ -133,10 +127,6 @@ const POOL: u32 = u32::from_le_bytes(*b"EEUB");
 const PATROLS: u32 = u32::from_le_bytes(*b"EEUC");
 // EEUD adds sparse status rows including optional morale and calamity fields.
 const STATUS: u32 = u32::from_le_bytes(*b"EEUD");
-// EEUE separates tile-only actors from the x chain and permits multi-tile footprints.
-const FOOTPRINTS: u32 = u32::from_le_bytes(*b"EEUE");
-// EEUH retains building widths for region validation without a class table.
-const REGION_FOOTPRINTS: u32 = u32::from_le_bytes(*b"EEUH");
 const ALL: u8 = u8::MAX;
 const ROSTER: u8 = ALL - 1;
 const WITH_FLIGHT: u8 = 128;

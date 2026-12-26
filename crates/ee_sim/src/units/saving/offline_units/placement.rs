@@ -20,6 +20,30 @@ use ee_base::fs::{FsFile, FsWrite, MemoryBuffer};
 use ee_data::known;
 use std::collections::{BTreeMap, BTreeSet};
 
+/// Each placement format adds fields to the preceding one. The same
+/// format determines the archive tag, the node records and the list bounds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PlacementFormat {
+    Tiled,
+    Chain,
+    TileFootprints,
+    RegionFootprints,
+}
+
+impl PlacementFormat {
+    fn tile_flags(self) -> bool {
+        self != Self::Tiled
+    }
+
+    fn tile_footprints(self) -> bool {
+        matches!(self, Self::TileFootprints | Self::RegionFootprints)
+    }
+
+    fn region_widths(self) -> bool {
+        self == Self::RegionFootprints
+    }
+}
+
 type Rows = BTreeMap<SavedUnitId, Row>;
 type Lists = BTreeMap<usize, Vec<SavedUnitId>>;
 /// The placed tile of a unit whose rows were checked to have one on the map.
@@ -187,19 +211,25 @@ impl Placement {
         self.tiles.values().flatten().copied()
     }
 
-    pub(super) fn has_region_footprints(&self) -> bool {
-        self.chain.iter().any(|n| n.region_width != 1)
-    }
-
-    pub(super) fn needs_footprints(&self) -> bool {
-        !self.tile_only.is_empty() || self.tile_holders().count() > self.chain.iter().filter(|n| n.tiled).count()
+    pub(super) fn format(&self) -> PlacementFormat {
+        let mut tiled = 0;
+        for node in &self.chain {
+            if node.region_width != 1 {
+                return PlacementFormat::RegionFootprints;
+            }
+            tiled += usize::from(node.tiled);
+        }
+        if !self.tile_only.is_empty() || self.tile_holders().count() > tiled {
+            PlacementFormat::TileFootprints
+        } else if tiled != self.chain.len() {
+            PlacementFormat::Chain
+        } else {
+            PlacementFormat::Tiled
+        }
     }
 
     fn tiled(&self) -> impl Iterator<Item = SavedUnitId> + '_ {
         self.chain.iter().filter(|n| n.tiled).map(|n| n.id).chain(self.tile_only.iter().copied())
-    }
-    pub(super) fn has_untiled(&self) -> bool {
-        self.chain.iter().any(|node| !node.tiled)
     }
 
     pub(super) fn validate(&self, rows: &Rows, cargo: &super::Cargo) -> Result<(), &'static str> {
@@ -444,23 +474,20 @@ impl UnitArchive {
 }
 
 impl Placement {
-    pub(super) fn write(&self, file: &mut MemoryBuffer) -> ee_base::fs::Result<()> {
+    pub(super) fn write(&self, file: &mut MemoryBuffer, format: PlacementFormat) -> ee_base::fs::Result<()> {
         file.write_u32(self.side as u32)?;
         file.write_u32(self.region_size as u32)?;
         file.write_u32(self.chain.len() as u32)?;
-        let widths = self.has_region_footprints();
-        let extended = widths || self.needs_footprints();
-        let flags = extended || self.has_untiled();
         for node in &self.chain {
             file.write_u32(node.id.raw())?;
-            if flags {
+            if format.tile_flags() {
                 file.write_u8(u8::from(node.tiled))?;
             }
-            if widths {
+            if format.region_widths() {
                 file.write_u16(node.region_width)?;
             }
         }
-        if extended {
+        if format.tile_footprints() {
             file.write_u32(self.tile_only.len() as u32)?;
             for id in &self.tile_only {
                 file.write_u32(id.raw())?;
@@ -479,11 +506,8 @@ impl Placement {
         Ok(())
     }
 
-    pub(super) fn read(file: &mut MemoryBuffer, count: usize, version: u32) -> ee_base::fs::Result<Self> {
+    pub(super) fn read(file: &mut MemoryBuffer, count: usize, format: PlacementFormat) -> ee_base::fs::Result<Self> {
         use ee_base::fs::Error::Failed;
-        let widths = version == super::REGION_FOOTPRINTS;
-        let extended = widths || version == super::FOOTPRINTS;
-        let flags = extended || version == super::CHAIN;
         let side = file.read_u32()? as usize;
         let region_size = file.read_u32()? as usize;
         let read_units = |file: &mut MemoryBuffer, limit| {
@@ -494,13 +518,13 @@ impl Placement {
             (0..n).map(|_| file.read_u32().map(SavedUnitId::new)).collect::<ee_base::fs::Result<Vec<_>>>()
         };
         let len = file.read_u32()? as usize;
-        if (!extended && len == 0) || len > count {
+        if (!format.tile_footprints() && len == 0) || len > count {
             return Err(Failed);
         }
         let mut chain = Vec::with_capacity(len);
         for _ in 0..len {
             let id = SavedUnitId::new(file.read_u32()?);
-            let tiled = if flags {
+            let tiled = if format.tile_flags() {
                 match file.read_u8()? {
                     0 => false,
                     1 => true,
@@ -509,11 +533,11 @@ impl Placement {
             } else {
                 true
             };
-            let region_width = if widths { file.read_u16()? } else { 1 };
+            let region_width = if format.region_widths() { file.read_u16()? } else { 1 };
             chain.push(Node { id, tiled, region_width });
         }
         let mut tile_only = Vec::new();
-        if extended {
+        if format.tile_footprints() {
             let n = file.read_u32()? as usize;
             if n > count - len {
                 return Err(Failed);
@@ -526,7 +550,7 @@ impl Placement {
                 tile_only.push(id);
             }
         }
-        if version == super::CHAIN && chain.iter().all(|node| node.tiled) {
+        if format == PlacementFormat::Chain && chain.iter().all(|node| node.tiled) {
             return Err(Failed);
         }
         let mut read_lists = |footprint: bool| {
@@ -545,12 +569,64 @@ impl Placement {
             }
             Ok(lists)
         };
-        let tiles = read_lists(extended)?;
-        let regions = read_lists(widths)?;
+        let tiles = read_lists(format.tile_footprints())?;
+        let regions = read_lists(format.region_widths())?;
         let order = Self { side, region_size, chain, tile_only, tiles, regions };
-        if widths != order.has_region_footprints() || (!widths && extended != order.needs_footprints()) {
+        if format != order.format() {
             return Err(Failed);
         }
         Ok(order)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn placement_uses_the_smallest_format_that_keeps_each_link() {
+        use PlacementFormat::*;
+
+        let id = SavedUnitId::new(1);
+        let mut order = Placement {
+            side: 2,
+            region_size: 1,
+            chain: vec![Node { id, tiled: true, region_width: 1 }],
+            tile_only: vec![],
+            tiles: BTreeMap::from([(0, vec![id])]),
+            regions: BTreeMap::new(),
+        };
+        let round_trip = |order: &Placement, format| {
+            let mut buffer = MemoryBuffer::new(256, true, 1);
+            order.write(&mut buffer, format).unwrap();
+            let mut input = MemoryBuffer::over(buffer.contents().into(), 256, true);
+            Placement::read(&mut input, 1, format)
+        };
+        assert_eq!(order.format(), Tiled);
+        assert_eq!(&round_trip(&order, Tiled).unwrap(), &order);
+        for extra in [Chain, TileFootprints, RegionFootprints] {
+            assert!(round_trip(&order, extra).is_err());
+        }
+
+        order.chain[0].tiled = false;
+        order.tiles.clear();
+        assert_eq!(order.format(), Chain);
+        assert_eq!(&round_trip(&order, Chain).unwrap(), &order);
+        assert!(round_trip(&order, TileFootprints).is_err());
+
+        order.chain[0].tiled = true;
+        order.tiles = BTreeMap::from([(0, vec![id]), (1, vec![id])]);
+        assert_eq!(order.format(), TileFootprints);
+        assert_eq!(&round_trip(&order, TileFootprints).unwrap(), &order);
+        assert!(round_trip(&order, RegionFootprints).is_err());
+
+        order.chain[0].region_width = 2;
+        assert_eq!(order.format(), RegionFootprints);
+        assert_eq!(&round_trip(&order, RegionFootprints).unwrap(), &order);
+
+        order.chain.clear();
+        order.tile_only.push(id);
+        assert_eq!(order.format(), TileFootprints);
+        assert_eq!(&round_trip(&order, TileFootprints).unwrap(), &order);
     }
 }

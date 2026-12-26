@@ -5,6 +5,42 @@
 use super::*;
 use ee_data::value_codecs::{transform_load, transform_save};
 use lifetime::Mark;
+use placement::PlacementFormat;
+
+/// Row layout is independent of the optional sections that wrap it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RowLayout {
+    Ordinary,
+    Mixed,
+    Placed(PlacementFormat),
+}
+
+impl RowLayout {
+    fn from_word(word: u32) -> Result<Self, &'static str> {
+        use PlacementFormat::*;
+        Ok(match &word.to_le_bytes() {
+            b"EEU1" => Self::Ordinary,
+            b"EEU2" => Self::Mixed,
+            b"EEU3" => Self::Placed(Tiled),
+            b"EEU4" => Self::Placed(Chain),
+            b"EEUE" => Self::Placed(TileFootprints),
+            b"EEUH" => Self::Placed(RegionFootprints),
+            _ => return Err("unknown unit archive"),
+        })
+    }
+
+    fn word(self) -> u32 {
+        use PlacementFormat::*;
+        u32::from_le_bytes(*match self {
+            Self::Ordinary => b"EEU1",
+            Self::Mixed => b"EEU2",
+            Self::Placed(Tiled) => b"EEU3",
+            Self::Placed(Chain) => b"EEU4",
+            Self::Placed(TileFootprints) => b"EEUE",
+            Self::Placed(RegionFootprints) => b"EEUH",
+        })
+    }
+}
 
 impl Row {
     fn write(&self, id: SavedUnitId, file: &mut MemoryBuffer) -> ee_base::fs::Result<()> {
@@ -168,26 +204,19 @@ impl UnitArchive {
             file.write_u32(ACTIVE).map_err(|_| "cannot write active header")?;
         }
         // Preserve the original format byte for byte on ordinary rosters.
-        let mixed = self.placement.is_some() || self.rows.values().any(|row| row.idle.is_some() || row.binding.stored);
-        file.write_u32(if self.placement.as_ref().is_some_and(Placement::has_region_footprints) {
-            REGION_FOOTPRINTS
-        } else if self.placement.as_ref().is_some_and(Placement::needs_footprints) {
-            FOOTPRINTS
-        } else if self.placement.as_ref().is_some_and(Placement::has_untiled) {
-            CHAIN
-        } else if self.placement.is_some() {
-            PLACED
-        } else if mixed {
-            MIXED
-        } else {
-            MAGIC
-        })
-        .and_then(|_| file.write_u8(if self.roster_only { ROSTER } else { self.player.map_or(ALL, PlayerId::raw) }))
-        .and_then(|_| file.write_u32(count))
-        .map_err(|_| "cannot write unit header")?;
+        let placement = self.placement.as_ref().map(|order| (order, order.format()));
+        let layout = match placement {
+            Some((_, format)) => RowLayout::Placed(format),
+            None if self.rows.values().any(|row| row.idle.is_some() || row.binding.stored) => RowLayout::Mixed,
+            None => RowLayout::Ordinary,
+        };
+        file.write_u32(layout.word())
+            .and_then(|_| file.write_u8(if self.roster_only { ROSTER } else { self.player.map_or(ALL, PlayerId::raw) }))
+            .and_then(|_| file.write_u32(count))
+            .map_err(|_| "cannot write unit header")?;
         for (&id, row) in &self.rows {
             row.write(id, &mut file).map_err(|_| "cannot write unit")?;
-            if mixed {
+            if layout != RowLayout::Ordinary {
                 let extension = if row.idle.as_ref().is_some_and(Idle::has_extension) { WITH_EXTENSION } else { 0 };
                 let roll = if row.idle.as_ref().is_some_and(|idle| idle.roll_bits != 0) { WITH_ROLL } else { 0 };
                 file.write_u8(
@@ -206,8 +235,8 @@ impl UnitArchive {
                 }
             }
         }
-        if let Some(order) = &self.placement {
-            order.write(&mut file).map_err(|_| "cannot write unit placement")?;
+        if let Some((order, format)) = placement {
+            order.write(&mut file, format).map_err(|_| "cannot write unit placement")?;
         }
         if !self.activity.is_empty() {
             self.activity.write(&mut file)?;
@@ -336,12 +365,7 @@ impl UnitArchive {
         };
         let version =
             if header == ACTIVE { file.read_u32().map_err(|_| "missing active unit payload")? } else { header };
-        let (mixed, placed) = match version {
-            MAGIC => (false, false),
-            MIXED => (true, false),
-            PLACED | CHAIN | FOOTPRINTS | REGION_FOOTPRINTS => (true, true),
-            _ => return Err("unknown unit archive"),
-        };
+        let layout = RowLayout::from_word(version)?;
         let scope = file.read_u8().map_err(|_| "missing unit scope")?;
         let roster_only = scope == ROSTER;
         let player = match scope {
@@ -351,7 +375,7 @@ impl UnitArchive {
         let mut rows = BTreeMap::new();
         for _ in 0..file.read_u32().map_err(|_| "missing unit count")? {
             let (id, mut row) = Row::read(&mut file).map_err(|_| "invalid unit record")?;
-            if mixed {
+            if layout != RowLayout::Ordinary {
                 let flags = file.read_u8().map_err(|_| "missing unit kind")?;
                 if flags & 1 == 0
                     && flags & (WITH_ROLL | WITH_EXTENSION | DETACHED_FROM_AI | WITH_FLIGHT | resources::FLAGS) != 0
@@ -369,12 +393,12 @@ impl UnitArchive {
             }
             rows.insert(id, row);
         }
-        let placement = if placed {
-            Some(Placement::read(&mut file, rows.len(), version).map_err(|_| "invalid placement")?)
+        let placement = if let RowLayout::Placed(format) = layout {
+            Some(Placement::read(&mut file, rows.len(), format).map_err(|_| "invalid placement")?)
         } else {
             None
         };
-        if mixed && !placed && !rows.values().any(|row| row.idle.is_some() || row.binding.stored) {
+        if layout == RowLayout::Mixed && !rows.values().any(|row| row.idle.is_some() || row.binding.stored) {
             return Err("missing extended unit in mixed archive");
         }
         let activity = if header == ACTIVE { Activity::read(&mut file, rows.len())? } else { Activity::default() };
