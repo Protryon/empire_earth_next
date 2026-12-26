@@ -198,8 +198,11 @@ async function main(url, out, ...args) {
         await iced.match(page, "selected.current", "Citizen$");
         await press("F3");
         await iced.paused(page);
-        await iced.hud(page, "portrait");
+        // The worker can publish the new production queue before Iced
+        // presents the progress bar and mounts the portrait click targets.
+        await iced.hud(page, "portrait", 1);
         await iced.match(page, "player.resources.0", balance(0));
+        await iced.control(page, "portrait", 0);
         await citizen();
         await iced.match(page, "player.resources.0", balance(50));
         await press("Tab");

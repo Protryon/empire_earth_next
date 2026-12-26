@@ -1327,6 +1327,22 @@ fn a_portrait_swaps_the_icon_and_both_bars_together_and_hides_them_on_deselectio
 }
 
 #[test]
+fn portrait_accepts_cancel_from_the_first_frame_of_either_bar() {
+    let sim_world = &mut ee_sim::World::new();
+    let base = Snapshot::read(&mut FakeHudHost::with_building_selected(), sim_world);
+    for (training, improvement, active) in [(None, None, false), (Some(0.0), None, true), (None, Some(0.0), true)] {
+        let mut snapshot = base.clone();
+        snapshot.portrait_progress = PortraitProgress { training, improvement };
+        assert_eq!(snapshot.portrait_progress.active(), active);
+        let screen = HudScreen::new(Assets::synthetic(), snapshot);
+        let probes = collect_probes(&screen, DESIGN);
+        for key in ["hud_portrait_top", "hud_portrait_bottom"] {
+            assert_eq!(probes.iter().any(|probe| probe.key == key), active);
+        }
+    }
+}
+
+#[test]
 fn portrait_halves_dispatch_and_update_help_independently() {
     let sim_world = &mut ee_sim::World::new();
     assert!(crate::iced_ui::hud_model::owns_control(Control::PORTRAIT));

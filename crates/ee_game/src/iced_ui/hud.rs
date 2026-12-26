@@ -856,10 +856,7 @@ impl HudScreen {
                         });
                         items.push((rect, frame.into()));
                     }
-                    if def.role == ControlRole::Portrait
-                        && (self.snapshot.portrait_progress.training.is_some()
-                            || self.snapshot.portrait_progress.improvement.is_some())
-                    {
+                    if def.role == ControlRole::Portrait && self.snapshot.portrait_progress.active() {
                         items.push((
                             rect,
                             PortraitProgressOverlay::new(
