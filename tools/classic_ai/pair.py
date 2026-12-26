@@ -15,7 +15,12 @@ def fingerprint(folder):
             for p in sorted(folder.rglob("*.lua"))}
 
 
-def prepare(out, candidate, candidate_engine="classic_alt", *, common=None, control=None, restrict_alt=False):
+def prepare(out, candidate, candidate_engine="classic_alt", *, common=None, control=None, control_engine=None,
+            restrict_alt=False):
+    if control_engine is None:
+        control_engine = candidate_engine
+    if any(engine not in ("classic_lua", "classic_alt") for engine in (candidate_engine, control_engine)):
+        raise ValueError("unknown Classic engine")
     manifest = json.loads((AI / "ais.json").read_text())
     entry, = [e for e in manifest["ais"] if e["id"] == "classic_lua"]
     alt = dict(entry, id="classic_alt", name="Classic candidate", script="classic_alt.main")
@@ -36,9 +41,10 @@ def prepare(out, candidate, candidate_engine="classic_alt", *, common=None, cont
     for seat in ("classic_lua", "classic_alt"):
         dest = out / seat
         dest.mkdir()
-        # A checkpoint can already have a seat-specific policy. Keep its
-        # untouched modules when testing a second change on that seat.
-        layers = (candidate, control, common) if seat == candidate_engine else (common,)
+        # A checkpoint may already have an overlay on either seat. The
+        # trial can change that player's policy or the opposing tactic.
+        layers = (candidate if seat == candidate_engine else None,
+                  control if seat == control_engine else None, common)
         overlays = [p for p in layers if p is not None]
         group_file = next((p / "lib/groups.lua" for p in overlays if (p / "lib/groups.lua").is_file()), None)
         if group_file:

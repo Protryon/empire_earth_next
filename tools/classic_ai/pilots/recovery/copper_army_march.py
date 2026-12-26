@@ -136,7 +136,7 @@ def members_after_upgrades(lines, seat, group, start, team):
     return classes, members
 
 
-def fight(lines, seat, team, start, end, prices, opponents=None, *, group=None):
+def fight(lines, seat, team, start, end, prices, opponents=None, *, group=None, departed=None):
     """Honor actual kill credit. Do not attribute other fights to this group."""
     if opponents is None:
         if seat not in (1, 2):
@@ -144,10 +144,12 @@ def fight(lines, seat, team, start, end, prices, opponents=None, *, group=None):
         opponents = {3-seat}
     if not team or seat < 1 or not opponents or min(opponents) < 1 or seat in opponents or end <= start:
         raise ValueError("empty dispatch or time window")
+    if departed is not None and (group is None or not 0 <= departed <= start):
+        raise ValueError("the roster must precede the combat window")
     if group is not None:
         if iter(lines) is lines:
             lines = list(lines)
-        team, member = members_after_upgrades(lines, seat, group, start, team)
+        team, member = members_after_upgrades(lines, seat, group, start if departed is None else departed, team)
     else:
         member = {uid: uid for uid in team}
     totals, own, foe, fired, fallen = Counter(), Counter(), Counter(), set(), set()

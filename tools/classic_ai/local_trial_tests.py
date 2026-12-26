@@ -161,6 +161,29 @@ class TrialTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "only a seat 2"):
             trial.stage(src, self.src / "same", self.candidate, True, 2, incumbent=common, baseline=base)
 
+    def test_trial_changes_opponent_of_the_original_candidate(self):
+        self.enterContext(redirect_stdout(io.StringIO()))
+        common, base = self.src / "common", self.src / "control"
+        common.mkdir()
+        base.mkdir()
+        (common / "main.lua").write_text("return 1")
+        (base / "main.lua").write_text("return 2")
+        (base / "econ.lua").write_text("return 3")
+        (self.candidate / "siege.lua").write_text("return 4")
+        for seat in (1, 2):
+            frozen, tested = trial.duel.ENGINES[seat-1], trial.duel.ENGINES[2-seat]
+            old, out = self.src / f"old{seat}", self.src / f"out{seat}"
+            trial.duel.pair.prepare(old, base, candidate_engine=frozen, common=common)
+            trial.stage(old, out, self.candidate, False, 3-seat, incumbent=common,
+                        baseline=base, control_seat=seat)
+            self.assertEqual(trial.duel.pair.fingerprint(out / frozen), trial.duel.pair.fingerprint(old / frozen))
+            self.assertEqual((out / tested / "main.lua").read_text(), "return 1")
+            self.assertEqual((out / tested / "siege.lua").read_text(), "return 4")
+            self.assertEqual((out / tested / "econ.lua").read_bytes(), (old / tested / "econ.lua").read_bytes())
+            with self.assertRaisesRegex(ValueError, "only a seat"):
+                trial.stage(old, self.src / f"bad{seat}", self.candidate, False, 3-seat,
+                            incumbent=common, baseline=base)
+
     def test_staging_only_changes_the_selected_seat(self):
         self.enterContext(redirect_stdout(io.StringIO()))
         original = self.src / "baseline"

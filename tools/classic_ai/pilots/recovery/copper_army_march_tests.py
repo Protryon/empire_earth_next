@@ -97,6 +97,11 @@ class Launch(unittest.TestCase):
         self.assertEqual(march.fight(iter(events), 1, start, 4, 12, prices, group=4), stats)
         self.assertEqual([stats[k] for k in ("shooters", "gun_damage", "towers", "guns_lost", "lost")],
                          [1, 49, 1, 1, 220])
+        late = march.fight(events, 1, start, 10, 12, prices, group=4, departed=4)
+        self.assertEqual((late["gun_damage"], late["towers"], late["lost"]), (0, 1, 220))
+        for invalid in (dict(departed=4), dict(group=4, departed=11)):
+            with self.assertRaisesRegex(ValueError, "roster"):
+                march.fight(events, 1, start, 10, 12, prices, **invalid)
         self.assertEqual(start, {"1":"gun_siege04_catapult"})
         for changed in ("old=3 new=1", "old=2 new=4", "old=1 new=3", "old=3 new=0"):
             with self.assertRaisesRegex(ValueError, "inconsistent upgrade"):

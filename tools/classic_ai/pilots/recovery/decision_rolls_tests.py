@@ -13,6 +13,14 @@ import recruit_followup as r
 
 
 class Decisions(unittest.TestCase):
+    def test_battery_draws_once_per_view(self):
+        name, hook = d.HOOKS["battery"]
+        source = (Path(__file__).resolve().parents[4]/"data/ai/classic_lua"/name).read_bytes()
+        variant = d.alter(source, hook, 200, 5)
+        self.assertIn(b"if view.time == 200 and not view.test_draw then", variant)
+        self.assertEqual(variant.count(b"view.test_draw = true"), 1)
+        self.assertNotIn(b"memory.test_draw", variant)
+
     def test_forage_replay_starts_before_the_original_spend_or_assignment(self):
         for policy in ("plotCrew", "plotOnce", "plotSpare", "plotEdge"):
             row = dict(policy=policy, changed="move n=1 result=ok")
