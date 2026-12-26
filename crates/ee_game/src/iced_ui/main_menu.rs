@@ -218,13 +218,15 @@ impl MainMenu {
     /// The menu laid out at `size` (`R`: the game's renderer, or a test's).
     pub fn view<R: UiRenderer + 'static>(&self, size: Size) -> Element<'_, Message, R> {
         let (sx, sy) = (size.width / DESIGN.width, size.height / DESIGN.height);
+        // On tall screens the button is narrower than height-based type assumes.
+        let font_scale = sy.min(sx * 1.48);
         let mut layers: Vec<Element<'_, Message, R>> = vec![iced_widget::image(self.assets.background.clone())
             .width(Length::Fill)
             .height(Length::Fill)
             .content_fit(iced_core::ContentFit::Fill)
             .into()];
         let mut skin = self.assets.skin.clone();
-        skin.text_size = 22.0 * sy;
+        skin.text_size = 22.0 * font_scale;
         for (n, b) in BUTTONS.iter().enumerate() {
             let label = self.texts.labels.get(n).cloned().unwrap_or_default();
             let r = button_rect(b, size);
@@ -236,7 +238,7 @@ impl MainMenu {
             layers.push(theme::place(button, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
         }
         let small = |s: &str, size: f32, weight| {
-            text(s.to_owned()).size(size * sy).font(theme::sans(weight)).color(Color::WHITE)
+            text(s.to_owned()).size(size * sy.min(sx * 1.14)).font(theme::sans(weight)).color(Color::WHITE)
         };
         layers.push(theme::place(
             small(&self.texts.version, 11.5, iced_core::font::Weight::Bold),

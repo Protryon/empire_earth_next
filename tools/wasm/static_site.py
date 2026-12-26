@@ -42,7 +42,7 @@ def inventory(site):
 def expected_files(match, media):
     """The two manifests are the sole source of deployable game data."""
     expected = {}
-    for item in match["parts"] + match["maps"]:
+    for item in match["parts"] + match["maps"] + match.get("duels", []):
         expected[item["name"]] = item.get("bytes")
     for image in media["images"].values():
         for key, directory in [("original", "original"), ("upscale", "4x")]:

@@ -11,7 +11,9 @@ This repository contains no game data from the original release. You need a lega
 **[Play in your browser](https://play.eenext.workers.dev/)** with WebGPU or WebGL 2. Choose **Single Player**,
 **Play Random Map**, then **Start Game**. Press Alt+Enter or F11 for fullscreen. The browser streams original
 textures by default. Turn on 4x in Game Settings to load higher resolution textures. Saves stay in this
-browser on this device. See the [web client guide](tools/wasm/README.md) for controls and save transfers.
+browser on this device. On phones, rotate to landscape for the best view of Game Setup. See the
+[web client guide](tools/wasm/README.md) for controls and save transfers, and the
+[Cloudflare workflow](.github/workflows/wasm.yml) for deployments from `rust`.
 
 ## Goals
 

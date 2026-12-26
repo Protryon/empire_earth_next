@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 pub struct Request {
     pub ticks: u8,
     pub orders: Vec<Order>,
+    /// In a duel the relay supplies both lists, always in host, guest order.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub players: Option<[Vec<Order>; 2]>,
     pub map: bool,
     pub draw: bool,
     pub save: bool,

@@ -10,13 +10,15 @@ function fail(error) {
 }
 self.addEventListener("unhandledrejection", event => fail(event.reason));
 
-async function load({ scenario, resume, revision }) {
+async function load({ scenario, resume, revision, seat }) {
     const {catalog, compile, download} = await import("./network.js");
     const config = await catalog("match.json");
     if (revision !== undefined && config.revision !== revision) {
         throw Error("The game was updated. Refresh the page before starting this match.");
     }
-    const { assets, maps, parts } = config;
+    const { assets, parts } = config;
+    if (seat !== undefined && ((seat !== 0 && seat !== 1) || resume)) throw Error("Invalid duel seat");
+    const maps = seat === undefined ? config.maps : config.duels;
     const base = new URL(assets, location.href);
     const start = maps.find(m => m.key === scenario);
     if (!start) throw Error("Unknown map");
@@ -69,6 +71,7 @@ async function load({ scenario, resume, revision }) {
             }
             unpacked.length = 0;
             fs.writeFile("/game.ees", new Uint8Array(save));
+            if (seat !== undefined) fs.writeFile("/seat", new Uint8Array([seat]));
             if (resume) {
                 fs.writeFile("/resume.bin", resume);
                 resume = null;

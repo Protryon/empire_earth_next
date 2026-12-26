@@ -168,6 +168,22 @@ fn a_games_line() {
 }
 
 #[test]
+fn a_duel_requires_a_new_random_map_with_two_human_players() {
+    let parse = |args: &[&str]| {
+        let (mut o, mut p) = (Options::default(), Process::default());
+        let result = parse_command_line(&s(args), &mut o, &mut p, &mut |_| Ok(()), &mut |_| {});
+        (result, o)
+    };
+    let (result, game) = parse(&["--two-humans", "--seed", "42"]);
+    assert_eq!(result, Command::Run);
+    assert_eq!(game.computers, 1); // reserve the second slot until the game is created
+    assert!(game.two_humans && !game.human_out && !game.no_human_defeat);
+    for bad in [["--two-humans", "--local-ai", "classic"], ["--load-save", "start.ees", "--two-humans"]] {
+        assert!(matches!(parse(&bad).0, Command::Bad(_, 64)));
+    }
+}
+
+#[test]
 fn a_local_ai_keeps_real_opponents_and_requires_a_new_game() {
     let parse = |args: &[&str]| {
         let (mut o, mut p) = (Options::default(), Process::default());

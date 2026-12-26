@@ -600,6 +600,21 @@ pub(crate) fn create(
     if options.fields.load_type != 0 && options.fields.load_type != 3 {
         create_loaded(owner, options, sim_world)
     } else {
+        if crate::sim_driver::driver::driver().is_some_and(|driver| driver.two_humans()) {
+            // A headless duel must have two human players from the very first tick.
+            // A computer's initial orders, free technologies and AI state cannot be undone later.
+            let first = options.players[0].fields;
+            let second = &mut options.players[1];
+            if first.kind() != PlayerKind::Human || second.fields.kind() != PlayerKind::Computer {
+                return Err(b"Expected the two starting slots of a duel".to_vec());
+            }
+            second.fields.set_kind(PlayerKind::Human);
+            second.fields.is_ready = true;
+            second.fields.is_local = false;
+            second.fields.color = u32::from(first.color == 0);
+            second.fields.slot = u32::from(ee_sim::ids::NetSlot::Client(0).raw());
+            second.name.assign_bytes(b"Player 2");
+        }
         create_new(owner, options, sim_world);
         Ok(Launch { start: Start::New, teams: Vec::new(), pending_replants: Vec::new() })
     }

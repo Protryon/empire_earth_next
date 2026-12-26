@@ -538,6 +538,10 @@ impl Driver {
         (!self.process.game_log.is_empty()).then_some(&self.process.game_log)
     }
 
+    pub(crate) fn two_humans(&self) -> bool {
+        self.opt().two_humans
+    }
+
     /// Keep the local slot in the lobby and in map generation. Only its controller changes.
     pub(crate) fn local_engine(&self) -> Option<ee_sim::ai::seat::ComputerEngine> {
         let name = self.opt().local_ai.clone();
