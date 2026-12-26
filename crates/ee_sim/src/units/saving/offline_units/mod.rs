@@ -415,7 +415,7 @@ impl UnitArchive {
                     u.tile_node.is_none() && r.tile_node.is_none()
                 };
                 if !detached_node
-                    || r.tile.is_none()
+                    || (r.tile.is_none() && r.tile_xy.is_some())
                     || seat.lists.as_deref().is_some_and(|lists| unit.is_some_and(|unit| lists.killed.contains(&unit)))
                 {
                     return Err("invalid retired unit");
@@ -951,7 +951,7 @@ impl Row {
         u.rts.is_node_freed = self.node_freed;
         u.rts.is_queued_for_delete = self.retired;
         if self.retired || self.ghost_tile {
-            u.rts.tile = Some(crate::ids::TilePos::new(self.tile[0] as u16, self.tile[1] as u16));
+            u.rts.tile = u.rts.tile_xy.map(|[x, y]| crate::ids::TilePos::new(x as u16, y as u16));
         }
         u.unit.hit_points = self.hit_points;
         u.unit.resource_type = ResourceType::from_saved(self.resource);
