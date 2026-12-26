@@ -60,7 +60,6 @@ pub(crate) use travel::{different_planet, Continent};
 #[cfg(test)]
 pub use travel::{find_area_tile, is_on_other_continent, PlanetDestination};
 pub(super) use travel::{is_passable_by, NearestTown};
-#[cfg(not(test))]
 pub(super) use worksites::drain_build_targets;
 #[cfg(test)]
 use worksites::BuildDrain;

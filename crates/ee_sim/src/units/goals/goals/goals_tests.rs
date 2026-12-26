@@ -223,6 +223,61 @@ fn queue_links_publish_immediately_unless_an_owner_callback_is_pending() {
 }
 
 #[test]
+fn shift_gather_follows_all_the_earlier_worksites() {
+    use crate::world::{
+        game_hooks::{GameWorld, TestOwner},
+        GoalKind, Unit,
+    };
+    let mut world = crate::World::new();
+    world.goals_mut().enable_fixture_orders();
+    let (id, worker) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let mut site = |valid| {
+        let mut site = Box::new(Unit::new(false));
+        site.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
+        site.rts.is_valid = valid;
+        let (key, target) = world.units_mut().insert(site, false);
+        world.units_mut().set_holders(key, 2);
+        (key, target)
+    };
+    let (a, _) = site(false);
+    let (b, dock) = site(true);
+    let (c, tower) = site(true);
+    let current = world.goals_mut().alloc(EEUnitGoalKind::kGoalBuildRepair, false, 0);
+    let next = world.goals_mut().alloc(EEUnitGoalKind::kGoalGather, false, 0);
+    let later = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
+    let actor = world.units_mut().get_mut(id).unwrap();
+    grow_unit_goal_queues(actor, 2);
+    actor.owned_goal_queue_mut(0).unwrap().goals.push(Some(current));
+    actor.complex.goal_state = Some(current);
+    actor.complex.has_shift_queued_build = true;
+    actor.complex.citizen_build_queue = vec![None, Some(a), Some(b), Some(c)];
+    let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
+    owner.update(|w| {
+        let append = |w: &mut crate::World, index, goal| {
+            queue_and_refresh(owner, UnitQueries { unit: worker, class: None }, QueueEntry { index, goal }, w)
+        };
+        append(w, 1, None);
+        assert_eq!(w.units().get(id).unwrap().complex.citizen_build_queue.len(), 4);
+        append(w, 0, Some(next));
+        append(w, 0, Some(later));
+        let u = w.units().get(id).unwrap();
+        let jobs = &u.owned_goal_queue(0).unwrap().goals;
+        assert_eq!(jobs.len(), 5, "the gather job jumped past the two waiting worksites");
+        assert_eq!(jobs[0], Some(current));
+        for (goal, target) in [(jobs[1], dock), (jobs[2], tower)] {
+            let Some(GoalKind::Build(build)) = w.goals().kind_state(goal) else { panic!("expected a build") };
+            assert_eq!(build.target(), Some(target));
+        }
+        assert_eq!(&jobs[3..], &[Some(next), Some(later)]);
+        assert_eq!(u.complex.goal_state, Some(current));
+        assert!(u.complex.citizen_build_queue.is_empty());
+        assert_eq!(w.units().holders(a), Some(1));
+        assert_eq!(w.units().holders(b), Some(2));
+        assert_eq!(w.units().holders(c), Some(2));
+    });
+}
+
+#[test]
 fn host_append_refreshes_the_main_queue_when_a_secondary_slot_is_missing() {
     let mut world = crate::World::new();
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);

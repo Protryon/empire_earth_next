@@ -147,10 +147,9 @@ impl Default for EeFormationFields {
 }
 
 impl EeFormationFields {
-    /// Short lines of human-controlled land units keep a continuous block of ranks.
     /// Resolve the units' owner on every peer, independent of the local camera.
-    pub(crate) fn compact_land_line(&self, world: &crate::World, units: &[UnitHandle]) -> bool {
-        if self.kind != FormationKind::ShortLine || units.len() < 2 {
+    pub(crate) fn human_land_group(world: &crate::World, units: &[UnitHandle]) -> bool {
+        if units.len() < 2 {
             return false;
         }
         let Some(owner) = world.units().get_by_handle(units[0]).and_then(|u| u.rts.player) else { return false };
@@ -169,7 +168,7 @@ impl EeFormationFields {
     fn movement_shape(&self, world: &crate::World, units: &[UnitHandle]) -> Shape {
         let mut shape = shape_of(self.kind, self.min_radius);
         if let Shape::Line(line, _) = &mut shape {
-            if self.compact_land_line(world, units) {
+            if self.kind == FormationKind::ShortLine && Self::human_land_group(world, units) {
                 // Keep the usual width and collision spacing but omit the blank rank every five rows.
                 line.rows = 0;
             }
