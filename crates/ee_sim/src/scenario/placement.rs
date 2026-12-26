@@ -444,7 +444,7 @@ pub fn find_placement<H: Host>(
             found = false;
             'dry: for tx in x.wrapping_sub(1)..=x.wrapping_add(size) {
                 for ty in y.wrapping_sub(1)..=y.wrapping_add(size) {
-                    if h.read(ScenarioRead::MapTileDry(tx, ty), sim_world) != 0 {
+                    if h.dry_tile([tx, ty], sim_world) {
                         found = true;
                         break 'dry;
                     }
@@ -529,6 +529,9 @@ mod tests {
     }
 
     impl Host for World {
+        fn dry_tile(&self, [x, y]: [i32; 2], _world: &crate::World) -> bool {
+            self.dry.contains(&(x, y))
+        }
         fn class_tile_size(&self, class: ClassId, _world: &crate::World) -> i32 {
             if matches!(class.raw(), 0x41 | 2) {
                 2
@@ -597,7 +600,6 @@ mod tests {
                         self.draws.remove(0).min(b as i64)
                     }
                 }
-                ScenarioRead::MapTileDry(a, b) => self.dry.contains(&(a, b)) as i64,
                 _ => panic!("read {op:?}"),
             }
         }

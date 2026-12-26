@@ -1520,7 +1520,6 @@ pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead, sim_world:
         ObjectExists(_)
         | ObjectSelectedByCheck(_)
         | Population(_)
-        | MapTileDry(..)
         | AreaOffMap(_)
         | ObjectUnitCount(_)
         | ObjectUnitAt(..) => None,
@@ -1574,9 +1573,6 @@ impl ScenarioRecords<'_> {
                 let count = crate::units::player::PlayerQuery::read(query, self.world, Some(player.key()));
                 i64::from(count)
             }
-            MapTileDry(x, y) => i64::from(super::object_reads::dry_tile(
-                self.geography().tile(x, y).map(crate::world::Tile::terrain_type),
-            )),
             ObjectExists(index) => i64::from(self.lists().object(index as u32 as usize).is_some()),
             ObjectSelectedByCheck(index) => {
                 self.lists().object(index as u32 as usize).map_or(0, |o| i64::from(o.fields.selected_by_check))
@@ -1584,7 +1580,6 @@ impl ScenarioRecords<'_> {
             PlayerComputer(i) if self.offline.is_some() => {
                 i64::from(roster_player(self.world, None, i).is_some_and(|p| p.player().is_computer()))
             }
-            MapTileExists(x, y) if self.offline.is_some() => i64::from(self.geography().tile(x, y).is_some()),
             _ => return player_field(op, |i| roster_player(self.world, self.view, i)),
         })
     }
@@ -1634,12 +1629,8 @@ fn published_field(world: &crate::World, view: Option<WorldView<'_>>, op: Scenar
     };
     let w = w.in_arena(world);
     let slot = |a: PlayerId| w.player(a.index());
-    let fl = |v: bool| Some(i64::from(v));
     match op {
         ScenarioRead::World => Some(w.handle() as i64),
-        ScenarioRead::MapTileExists(a, b) => {
-            fl(w.map().and_then(|m| m.tile(a as u32 as i64, b as u32 as i64)).is_some())
-        }
         _ => player_field(op, slot),
     }
 }
@@ -1895,6 +1886,15 @@ impl<'w> ScenarioContext<'w> {
             ..Default::default()
         }
     }
+    /// Flares follow the published map, which can be a staged editor
+    /// map. Standalone scenarios have only the simulation map.
+    pub(super) fn tile_exists(self, [x, y]: [i32; 2], world: &crate::World) -> bool {
+        if self.offline.is_some() {
+            return world.map().and_then(|map| map.tile(x.into(), y.into())).is_some();
+        }
+        self.view(world).and_then(|v| v.in_arena(world).map()).is_some_and(|map| map.tile(x.into(), y.into()).is_some())
+    }
+
     /// An empty scenario has no class table, even when another game
     /// has a matching row installed.
     pub(super) fn class_tile_size(self, class: ClassId, world: &crate::World) -> i32 {

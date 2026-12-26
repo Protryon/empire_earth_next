@@ -43,8 +43,6 @@ pub enum ScenarioRead {
     ObjectUnitCount(i32),
     ObjectUnitAt(i32, i32),
     ObjectSelectedByCheck(i32),
-    MapTileDry(i32, i32),
-    MapTileExists(i32, i32),
     World,
 }
 
@@ -92,6 +90,12 @@ pub enum AreaTarget {
 }
 
 pub trait Host {
+    fn tile_exists(&self, _tile: [i32; 2], _world: &crate::World) -> bool {
+        panic!("unexpected tile lookup")
+    }
+    fn dry_tile(&self, _tile: [i32; 2], _world: &crate::World) -> bool {
+        panic!("unexpected terrain lookup")
+    }
     fn class_tile_size(&self, _class: ClassId, _world: &crate::World) -> i32 {
         panic!("unexpected class size query")
     }
@@ -260,6 +264,12 @@ impl EeScenarioHost<'_> {
 
 #[cfg(not(test))]
 impl Host for EeScenarioHost<'_> {
+    fn tile_exists(&self, tile: [i32; 2], world: &crate::World) -> bool {
+        self.scene.tile_exists(tile, world)
+    }
+    fn dry_tile(&self, tile: [i32; 2], world: &crate::World) -> bool {
+        super::object_reads::dry_tile_at(world, tile)
+    }
     fn class_tile_size(&self, class: ClassId, world: &crate::World) -> i32 {
         self.scene.class_tile_size(class, world)
     }

@@ -29,7 +29,13 @@ pub(super) fn selected_by(
         || p.objects.viewed_unit == unit
 }
 
-pub(super) fn dry_tile(terrain: Option<TerrainType>) -> bool {
+// Placement checks terrain in the simulation, even while an editor
+// header publishes a different map.
+pub(super) fn dry_tile_at(world: &crate::World, [x, y]: [i32; 2]) -> bool {
+    dry_tile(world.map().and_then(|m| m.tile(x.into(), y.into())).map(crate::world::Tile::terrain_type))
+}
+
+fn dry_tile(terrain: Option<TerrainType>) -> bool {
     terrain.is_some_and(|t| !t.is_water())
 }
 

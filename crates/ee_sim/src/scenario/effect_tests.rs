@@ -77,6 +77,9 @@ impl World {
 }
 
 impl Host for World {
+    fn tile_exists(&self, [x, _]: [i32; 2], _world: &crate::World) -> bool {
+        x >= 0
+    }
     fn tile_units(&mut self, x: i32, y: i32) -> Vec<UnitHandle> {
         self.occupants.get(&(x, y)).cloned().unwrap_or_default()
     }
@@ -91,7 +94,6 @@ impl Host for World {
             ScenarioRead::Enemy(a, b) => (a != b) as i64,
             ScenarioRead::CaptureSeed => -1,
             ScenarioRead::ObjectExists(a) => self.objects.contains_key(&a) as i64,
-            ScenarioRead::MapTileExists(a, _b) => (a >= 0) as i64,
             ScenarioRead::Random(a, b) => {
                 self.log.push(format!("random {a} {b}"));
                 if self.draws.is_empty() {

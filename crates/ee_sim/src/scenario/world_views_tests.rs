@@ -389,7 +389,13 @@ fn the_events_rounds_and_host_reads_from_the_views() {
         assert_eq!(placement_source(arena, Some(w), SOLDIER as u32, NearMode::from_record(9)), PlacementSource::Clear);
     });
     assert_eq!(rd(ScenarioRead::ObjectExists(4)), Some(0));
-    assert_eq!((rd(ScenarioRead::MapTileExists(0, 0)), rd(ScenarioRead::MapTileExists(-1, 0))), (Some(1), Some(0)));
+    read_world(|world| {
+        let scene = fixture_scene(Some(published));
+        assert!(scene.tile_exists([0, 0], world));
+        assert!(!scene.tile_exists([-1, 0], world));
+        assert!(!scene.tile_exists([0, -1], world));
+        assert!(!fixture_scene(None).tile_exists([0, 0], world));
+    });
     assert_eq!(rd(ScenarioRead::Random(0, 9)), None);
 }
 
@@ -620,7 +626,7 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
         .owner()
         .update(|sim_world| fixture_scene(Some(header))
             .records(|records| records.saved(u32::MAX).selected_by(None), sim_world)));
-    assert_eq!(read(ScenarioRead::MapTileDry(-1, -1)), Some(0));
+    read_world(|world| assert!(!crate::scenario::object_reads::dry_tile_at(world, [-1, -1])));
     let member = crate::scenario::objeval::MemberCheck { index: 0, include_dead: true };
     fixture_scene(None).owner().update(|sim_world| {
         fixture_scene(Some(header)).records(

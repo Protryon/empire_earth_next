@@ -392,7 +392,7 @@ fn flare_target<H: EffectHost>(
     use super::media_effects::FlareTarget;
     if e.uses_location_area {
         let (x, y) = h.area_center(e.location_area, sim_world)?.tile;
-        return (h.read(ScenarioRead::MapTileExists(x, y), sim_world) != 0).then_some(FlareTarget::Tile(x, y));
+        return h.tile_exists([x, y], sim_world).then_some(FlareTarget::Tile(x, y));
     }
     evaluate(h, e.location_object, sim_world);
     Some(FlareTarget::Object(e.location_object))
@@ -534,7 +534,7 @@ fn graphic_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_worl
             } else {
                 shuffle(h, &mut tiles, sim_world);
                 if let Some(&(x, y)) = tiles.first() {
-                    if h.read(ScenarioRead::MapTileExists(x, y), sim_world) != 0 {
+                    if h.tile_exists([x, y], sim_world) {
                         h.place_graphic(graphic, GraphicPlacement::Tile(x, y), sim_world);
                     }
                 }
