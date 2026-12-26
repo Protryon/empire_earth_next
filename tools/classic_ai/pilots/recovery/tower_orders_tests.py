@@ -24,6 +24,22 @@ class TowerOrders(unittest.TestCase):
             with self.assertRaises(ValueError):
                 t.difference(turns)
 
+    def test_reject_different_anchor_outcome_or_changed_turn(self):
+        team = [("old", object(), ()), ("new", object(), ())]
+        anchor = {key: "0" for key in t.support.FINAL}
+        scores = [dict(anchor), dict(anchor)]
+        first = ([self.attack], [])
+        with patch.object(t.rolls, "load_pairs", return_value={0: team, 1: team}), \
+                patch.object(t.rolls.cf, "opening_rows", return_value=scores), \
+                patch.object(t.rolls, "first_change"), patch.object(t.rolls, "turn_orders") as turns:
+            turns.side_effect = [first, ([], [self.attack])]
+            with self.assertRaisesRegex(ValueError, "changed the decision"):
+                list(t.checked_pairs(None, 1, 2, 90, anchor, anchor, [0, 1]))
+            turns.side_effect = [first]
+            scores[1]["result"] = "changed"
+            with self.assertRaisesRegex(ValueError, "anchor outcome"):
+                list(t.checked_pairs(None, 1, 2, 90, anchor, anchor, [0, 1]))
+
     def test_own_and_enemy_credits_are_separate(self):
         ledger = [(7, True, Counter(tower=45, military=45)), (8, False, Counter(military=60)),
                   (8, True, Counter(workers_lost=1)), (9, True, Counter(military=30))]

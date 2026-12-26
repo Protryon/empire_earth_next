@@ -426,8 +426,9 @@ assert(not g.opening.move_guns)
 
 -- At an angle the next gate on the same wall can look like a second
 -- line of defence. Only a raid crossing a known straight wall skips it.
-local function slant(task, built, row, column, goal_y, combat)
+local function slant(task, built, row, column, goal_y, combat, gun_y)
     reset()
+    if gun_y then army[1].y = gun_y end
     g.task, g.x, g.y = task, 28, goal_y or 20
     enemy(30, 16, "building", "b_wall_bronze", 0).built = built
     assert(S.battery(g, army, view) == "hold" and orders[1].target == 30)
@@ -465,6 +466,48 @@ next_step(5000)
 enemy(34, 16, "building", "b_gate_bronze", 0).built = false
 S.battery(g, army, view)
 assert(not g.opening and not S.passed(g, gate, view.time))
+
+-- A town push choosing a different building can still use the gap.
+-- Do not restart the wait, open another wall tile or waive a second line.
+local function turn_after_breach(row, column, x, y, adjust, elapsed)
+    slant("push", true, row, column, nil, false, 7)
+    local h, wait, advance = g.opening, g.wait_until, g.advance_until
+    next_step(elapsed or 12000)
+    g.x, g.y = x, y
+    if adjust then adjust() end
+    S.battery(g, army, view)
+    assert(g.opening == h and wait == g.wait_until and advance == g.advance_until)
+    return h
+end
+for _, row in ipairs({true, false}) do
+    local h = turn_after_breach(row, not row, 24, 16)
+    assert(h.axis == (row and "x" or "y") and h.at == view.time-12000)
+    assert(h.gx == 24 and h.gy == 16 and h.ax == 20 and h.ay == 13)
+    assert(not orders[1] and S.passed(g, row and gate or {x=16,y=18}, view.time))
+    assert(not S.passed(g, {x=24,y=16}, view.time))
+    next_step(5000)
+    enemy(34, 16, "building", "b_gate_bronze", 0).built = false
+    S.battery(g, army, view)
+    assert(not g.opening)
+end
+local function reject_turn(...)
+    local h = turn_after_breach(...)
+    assert(not h.axis and h.gx == 28 and h.gy == 20)
+end
+reject_turn(true, false, 24, 8)
+reject_turn(false, true, 14, 20)
+reject_turn(true, false, 24, 10)
+reject_turn(true, true, 24, 16)
+reject_turn(false, false, 24, 16)
+reject_turn(true, false, 24, 16, nil, 180000)
+reject_turn(true, false, 24, 16, function() fog = true end)
+reject_turn(true, false, 24, 16, function() g.cx = 16 + G.ENGAGE + 1 end)
+reject_turn(true, false, 24, 16, function() g.task = "attack" end)
+reject_turn(true, false, 24, 16, function() g.opening.task = "raid" end)
+reject_turn(true, false, 24, 16, function() g.opening.sy = 14 end)
+reject_turn(false, true, 24, 16, function() g.opening.sx = 16 end)
+reject_turn(false, true, 24, 16, function() g.opening.sx = nil end)
+reject_turn(true, false, 24, 16, function() enemy(34, 16, "building", "b_wall_bronze", 0).built = false end)
 
 -- Two towers can hit different escorts during one update. Cover
 -- each soldier behind the gun relative to the tower that hit him.

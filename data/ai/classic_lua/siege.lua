@@ -80,17 +80,22 @@ local function stage(g, now, fighting)
     g.wait_until, g.advance_until = now + 9000, now + 41000
 end
 
-local function passage(g, x, y, now, fighting)
-    g.opening = {x=x, y=y, gx=g.x, gy=g.y, task=g.task, at=now}
-    local dx, dy = g.x-x, g.y-y
+local function aim_across(g, h)
+    h.gx, h.gy = g.x, g.y
+    local dx, dy = g.x-h.x, g.y-h.y
     local step = 5 / math.max(5, math.sqrt(dx*dx+dy*dy))
-    g.opening.ax, g.opening.ay = x + round(dx*step), y + round(dy*step)
+    h.ax, h.ay = h.x + round(dx*step), h.y + round(dy*step)
+end
+
+local function passage(g, x, y, now, fighting)
+    g.opening = {x=x, y=y, task=g.task, at=now}
+    aim_across(g, g.opening)
     stage(g, now, fighting)
 end
 
 -- Infer the axis only from a visible straight section. A corner,
--- a demolished foundation or a raid aimed along the wall is ambiguous.
-local function raid_axis(h)
+-- an isolated piece or a destination along the wall is ambiguous.
+local function wall_axis(h)
     local row, column = false, false
     for _, id in ipairs(ai.seen{enemy=true, category="building", near={h.x, h.y, 1}}) do
         local u = ai.unit(id)
@@ -103,10 +108,34 @@ local function raid_axis(h)
     if column and not row and h.gx ~= h.x then return "y" end
 end
 
+-- Both destinations must lie beyond the wall from the firing position.
+-- A tower on the near side is no reason to cross.
+local function across(origin, wall, first, next_goal)
+    return (origin < wall and first > wall and next_goal > wall)
+        or (origin > wall and first < wall and next_goal < wall)
+end
+
+-- A town push can change buildings before it finishes crossing the
+-- wall. Keep the original breach clock and never call the guns back.
+local function reuse_gap(g, now)
+    local h = g.opening
+    if not h or not h.sx or g.task ~= "push" or h.task ~= "push" or same_goal(g, h)
+            or now-h.at >= OPENING_MS or not near(g.cx, g.cy, h.x, h.y, G.ENGAGE)
+            or not wall_gap(h) then return end
+    local axis = wall_axis(h)
+    if not (axis == "x" and across(h.sy, h.y, h.gy, g.y)
+            or axis == "y" and across(h.sx, h.x, h.gx, g.x)) then return end
+    print(string.format("classic_lua fort.reuse group=%d at=%d,%d from=%d,%d goal=%d,%d axis=%s origin=%d,%d",
+        g.id, h.x, h.y, h.gx, h.gy, g.x, g.y, axis, h.sx, h.sy))
+    h.axis, h.confirmed, h.check = axis, now, now + 5000
+    aim_across(g, h)
+end
+
 local function breach(g, line, now, fighting)
     passage(g, line.x, line.y, now, fighting)
     g.opening.move_guns = true
-    if g.task == "raid" and line.built then g.opening.axis = raid_axis(g.opening) end
+    if g.task == "raid" and line.built then g.opening.axis = wall_axis(g.opening) end
+    if g.task == "push" and line.built then g.opening.sx, g.opening.sy = line.sx, line.sy end
     print(string.format("classic_lua fort.passage group=%d task=%s target=%d at=%d,%d",
         g.id, g.task, line.id, line.x, line.y))
 end
@@ -328,6 +357,7 @@ end
 function M.battery(g, recs, view)
     local now = view.time
     if not offensive(g) then return end
+    reuse_gap(g, now)
     check_opening(g, now)
     if #recs < 2 then return end
     local line = g.line
@@ -401,7 +431,7 @@ function M.battery(g, recs, view)
     local fresh = not line or line.id ~= t.id
     if fresh then
         line = {id=t.id, x=t.x, y=t.y, task=g.task, gx=g.x, gy=g.y,
-                wall=not tower, hp=t.hp, last=now, gun=guns[1].id}
+                wall=not tower, hp=t.hp, last=now, gun=guns[1].id, sx=sx, sy=sy}
         g.line, g.aims = line, {}
         print(string.format("classic_lua fort.volley group=%d task=%s target=%d type=%s at=%d,%d guns=%d"
             .. " escorts=%d range=%d reply=%d gun=%d origin=%d,%d goal=%d,%d hp=%d",
