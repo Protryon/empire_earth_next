@@ -196,8 +196,10 @@ impl Herds {
                 || (group.serial != 0 && !serials.insert(group.serial))
                 || f.animal_id != group.animal[5]
                 || !f.fb8.is_finite()
+                // Removing an animal changes membership immediately. The
+                // growth pass recounts the young at the next herd update.
                 || f.num_young < 0
-                || f.num_young as usize > f.lists.units.len()
+                || (f.num_young > f.max_units && f.num_young as usize > f.lists.units.len())
                 || (f.leader != NO_UNIT && !f.lists.units.contains(&f.leader))
             {
                 return Err("inconsistent herd record");

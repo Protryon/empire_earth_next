@@ -442,6 +442,22 @@ fn empty_herd_checks_room_before_retaining_but_established_territory_accepts_mem
 }
 
 #[test]
+fn a_departing_young_animal_leaves_the_count_for_the_growth_pass() {
+    let sim_world = &mut crate::World::new();
+    let mut w = World::new();
+    w.unit(A, 11, 10, 10, 40);
+    w.unit(B, 12, 12, 11, 90);
+    w.units.get_mut(&A).unwrap().growth = 0.4;
+    w.units.get_mut(&B).unwrap().growth = 0.2;
+    let mut f = herd_of(&mut w, &[A, B], sim_world);
+    assert_eq!(f.num_young, 2);
+    assert!(Herd::new(&mut w, &mut f).remove_unit(B, sim_world));
+    assert_eq!(units_of(&f), vec![11]);
+    assert_eq!(f.num_young, 2);
+    free(&f);
+}
+
+#[test]
 fn units_join_lead_and_leave() {
     let sim_world = &mut crate::World::new();
     let mut w = World::new();
