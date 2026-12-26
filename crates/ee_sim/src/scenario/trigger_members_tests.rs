@@ -19,6 +19,28 @@ fn construct_makes_one_entry_of_each_kind_and_destroy_frees_them() {
 }
 
 #[test]
+fn removing_a_stale_or_sole_clause_keeps_the_chain_and_its_wrappers() {
+    let mut s = ScenarioStore::new();
+    let t = s.new_element(ScenarioElementKind::Triggers);
+    let c = s.trigger(t).conditions.items[0];
+    let e = s.trigger(t).effects.items[0];
+    for list in [Conditions, Effects] {
+        assert!(!s.trigger_entries(t).delete(list, 0));
+        assert!(s.trigger_entries_at(t, list, 1).is_none());
+        s.trigger_entries(t).set_operator(list, 0, Join::And);
+        assert!(!s.trigger_entries(t).delete(list, usize::MAX));
+        assert_eq!(s.entry_count(t, list), 2);
+        assert!(s.trigger_entries(t).delete(list, 1));
+        assert!(!s.trigger_entries(t).delete(list, 1));
+        assert_eq!(s.trigger_entry(t, list, 0).op, 0);
+    }
+    assert_eq!(s.trigger(t).conditions.items, [c]);
+    assert_eq!(s.trigger(t).effects.items, [e]);
+    s.remove_element(t);
+    assert!(s.cond_entry(c).is_none() && s.eff_entry(e).is_none());
+}
+
+#[test]
 fn an_operator_on_the_last_entry_appends_one_and_deleting_the_last_ends_the_chain() {
     let mut s = ScenarioStore::new();
     let t = s.new_element(ScenarioElementKind::Triggers);

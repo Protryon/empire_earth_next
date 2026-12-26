@@ -26,6 +26,17 @@ impl ScenarioStore {
         self.element_mut(id).and_then(|e| e.as_trigger_mut()).expect("live trigger")
     }
 
+    /// A row can disappear between displaying the trigger and committing
+    /// a form event. Resolve both the generation and the current row.
+    pub fn trigger_entries_at(
+        &mut self,
+        id: ScenarioElementId,
+        list: TriggerList,
+        index: usize,
+    ) -> Option<store::TriggerEntries<'_>> {
+        self.try_trigger_entries(id).filter(|rows| index < rows.len(list))
+    }
+
     pub(super) fn entry_count(&self, t: ScenarioElementId, k: TriggerList) -> usize {
         let tr = self.trigger(t);
         match k {
@@ -102,7 +113,12 @@ impl store::TriggerEntries<'_> {
         self.set_operator(k, index, Join::from_code(entry.op));
     }
 
-    pub fn delete(&mut self, k: TriggerList, index: usize) {
+    /// Each chain keeps at least one entry, including a new blank trigger.
+    pub fn delete(&mut self, k: TriggerList, index: usize) -> bool {
+        let len = self.len(k);
+        if len <= 1 || index >= len {
+            return false;
+        }
         match k {
             Conditions => {
                 let id = self.trigger.conditions.items[index];
@@ -115,9 +131,10 @@ impl store::TriggerEntries<'_> {
                 self.trigger.effects.items.remove(index);
             }
         }
-        if index == self.len(k) {
+        if index == len - 1 {
             self.set_operator(k, index - 1, Join::End);
         }
+        true
     }
 }
 

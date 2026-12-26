@@ -472,8 +472,12 @@ impl ScenarioStore {
     /// Resolve the trigger once. Edits may grow either wrapper arena, but
     /// cannot invalidate the trigger itself or a different element.
     pub fn trigger_entries(&mut self, id: ScenarioElementId) -> TriggerEntries<'_> {
-        let trigger = self.elements.get_mut(id).and_then(ScenarioElement::as_trigger_mut).expect("live trigger");
-        TriggerEntries { trigger, conditions: &mut self.cond_entries, effects: &mut self.eff_entries }
+        self.try_trigger_entries(id).expect("live trigger")
+    }
+
+    pub(super) fn try_trigger_entries(&mut self, id: ScenarioElementId) -> Option<TriggerEntries<'_>> {
+        let trigger = self.elements.get_mut(id)?.as_trigger_mut()?;
+        Some(TriggerEntries { trigger, conditions: &mut self.cond_entries, effects: &mut self.eff_entries })
     }
 
     pub fn new_cond_entry(&mut self) -> ScenarioCondEntryId {

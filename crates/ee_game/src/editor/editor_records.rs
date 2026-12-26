@@ -160,16 +160,18 @@ impl Edit<'_> {
             Self::Looping(value) => store.element_mut(id)?.as_trigger_mut()?.fields.is_looping = value,
             Self::Cinematic(value) => store.element_mut(id)?.as_trigger_mut()?.fields.is_in_cinematic = value,
             Self::Duration(value) => store.element_mut(id)?.as_trigger_mut()?.fields.condition_duration = value,
-            Self::Operator(list, index, value) => store.trigger_entries(id).set_operator(list, index, value),
-            Self::Delete(list, index) => store.trigger_entries(id).delete(list, index),
-            Self::Condition { index, negate, value } => store.trigger_entries(id).set_condition(index, negate, value),
-            Self::Effect { index, delay, value } => store.trigger_entries(id).set_effect(index, delay, value),
-            Self::Rectangle(bounds) => {
-                store.element_mut(id).and_then(|e| e.as_area_mut()).expect("live area").set_rectangle(bounds)
+            Self::Operator(list, index, value) => {
+                store.trigger_entries_at(id, list, index)?.set_operator(list, index, value)
             }
-            Self::Anchor([x, y]) => {
-                store.element_mut(id).and_then(|e| e.as_area_mut()).expect("live area").set_anchor(x, y)
+            Self::Delete(list, index) => store.trigger_entries_at(id, list, index)?.delete(list, index).then_some(())?,
+            Self::Condition { index, negate, value } => {
+                store.trigger_entries_at(id, TriggerList::Conditions, index)?.set_condition(index, negate, value)
             }
+            Self::Effect { index, delay, value } => {
+                store.trigger_entries_at(id, TriggerList::Effects, index)?.set_effect(index, delay, value)
+            }
+            Self::Rectangle(bounds) => store.element_mut(id)?.as_area_mut()?.set_rectangle(bounds),
+            Self::Anchor([x, y]) => store.element_mut(id)?.as_area_mut()?.set_anchor(x, y),
             Self::SelectMode(mode) => store.element_mut(id)?.as_area_mut()?.fields.select_mode = mode,
         }
         Some(())
@@ -201,6 +203,31 @@ mod tests {
         let replacement = store.new_element(Effects);
         assert!(Edit::Objects(&[3]).apply(&mut store, effect).is_none());
         assert!(store.element(replacement).unwrap().as_effect().unwrap().objects.items.is_empty());
+    }
+
+    #[test]
+    fn stale_clause_and_area_edits_do_not_change_replacement_records() {
+        let mut store = ScenarioStore::new();
+        let original = store.new_element(Triggers);
+        assert!(Edit::Delete(TriggerList::Effects, 0).apply(&mut store, original).is_none());
+        assert!(Edit::Condition { index: 1, negate: true, value: 7 }.apply(&mut store, original).is_none());
+        assert!(Edit::Operator(TriggerList::Effects, 1, ee_sim::scenario::kinds::Join::And)
+            .apply(&mut store, original)
+            .is_none());
+        store.remove_element(original);
+        let replacement = store.new_element(Triggers);
+        let area = store.new_element(Areas);
+        for id in [original, area] {
+            assert!(Edit::Delete(TriggerList::Conditions, 0).apply(&mut store, id).is_none());
+            assert!(Edit::Effect { index: 0, delay: 91, value: 7 }.apply(&mut store, id).is_none());
+        }
+        let row = store.element(replacement).unwrap().as_trigger().unwrap().effects.items[0];
+        assert_eq!(store.eff_entry(row).unwrap().delay, 0);
+        store.remove_element(area);
+        for id in [area, replacement] {
+            assert!(Edit::Rectangle([3.0; 4]).apply(&mut store, id).is_none());
+            assert!(Edit::Anchor([2, 5]).apply(&mut store, id).is_none());
+        }
     }
 
     #[test]
