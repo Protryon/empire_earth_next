@@ -66,11 +66,10 @@ sides on Classic. Only the candidate side gets the change.
    [wall posts](https://github.com/Grille/Empire-Earth-Age-of-AI/blob/f34b1e23a29a8cf638c44d6c19156e9c00bce35b/dll/ai/wallposts.c#L1-L24)
    check that the wall blocks a short walk, keep firing positions
    clear of automatic gates, and release defenders when the enemy
-   comes inside. Before spending on extra walls, test one intact
-   section and one gap. Check which projectiles cross in this engine,
-   whether a defender opens a gate accidentally, and whether riders
-   have a clear way out to attack the siege. This complements a tower
-   on the enemy side and repairs from safety.
+   comes inside. [Testing a finished section](CLASSIC_WALL_POSTS.md)
+   found a narrow gain against Pikemen at an untowered wall. Waiting
+   hurt against siege with towers in front. A gate, a breach and
+   moving shooters along a wall each need separate testing.
 
 ## What counts as evidence
 

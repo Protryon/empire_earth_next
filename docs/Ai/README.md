@@ -47,6 +47,7 @@ to its own [result tables](results/).
 * [Replay battles, compare counters and keep surviving Catapults firing on one wall](CLASSIC_BATTLES.md).
 * [Which tactics from the Age of AI port and upstream could help Classic?](CLASSIC_AGE_OF_AI_TACTICS.md)
 * [Choose a town reserve against scouted siege escorts at a fixed price](CLASSIC_RESERVE_CHOICE.md).
+* [When should archers fight from behind a wall?](CLASSIC_WALL_POSTS.md)
 * [Compare Bronze Age escorts and the number of riders needed for a flank](CLASSIC_BATTLE_COUNTERS.md).
 * [How many guns should leave with an attack on a town?](CLASSIC_TOWN_BATTERIES.md)
 * [Replay real attack groups with extra infantry or siege](CLASSIC_FIELD_COLUMNS.md).
