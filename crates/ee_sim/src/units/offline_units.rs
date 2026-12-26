@@ -75,7 +75,7 @@ mod placement;
 use placement::Placement;
 
 use crate::{
-    ids::{ClassId, PlayerId, SavedUnitId, UnitId},
+    ids::{ClassId, PlayerId, SavedUnitId, TilePos, UnitId},
     units::kinds::ObjectKind,
     world::{
         unit::{pool_checkpoint::PoolCheckpoint, UnitLife, UnitsById},
@@ -408,7 +408,7 @@ impl UnitArchive {
                 if !u.is_complex_alloc()
                     || u.tile_node != Some(Default::default())
                     || r.tile_node != Some(key)
-                    || r.tile.is_some()
+                    || r.tile != resolve_tile(world, r.tile_or_far())
                 {
                     return Err("invalid retained ghost node");
                 }
@@ -910,8 +910,9 @@ impl UnitArchive {
         let models = models::Plan::resolve(world, &self.rows)?;
         for ((&id, row), command) in self.rows.iter().zip(commands) {
             let key = ids.resolve(id).expect("validated unit identity");
+            let tile = row.ghost_tile(world);
             let u = world.units_mut().get_mut(key).expect("validated unit");
-            row.apply(u, command);
+            row.apply(u, command, tile);
             models.apply(id, u);
         }
         if let Some(order) = placement {
@@ -959,6 +960,13 @@ impl UnitArchive {
     }
 }
 
+// As in native ghost repair, the last tile can still exist after a unit has
+// left the map's live lists. The reference does not occupy or retain a tile.
+fn resolve_tile(world: &World, [x, y]: [i32; 2]) -> Option<TilePos> {
+    world.map()?.tile(x.into(), y.into())?;
+    Some(TilePos::new(x.try_into().ok()?, y.try_into().ok()?))
+}
+
 // The normal unit save converts health to a fraction of the upgrade maximum.
 // Keep the exact integer here, including for classless units without stats.
 // The physical transform uses the same ordered 16 floats as EEUnit::Save.
@@ -971,13 +979,21 @@ impl Row {
         self.idle.as_ref()?.last_attacker
     }
 
-    fn apply(&self, u: &mut crate::world::Unit, command: Option<crate::ids::ActionHandle>) {
+    fn ghost_tile(&self, world: &World) -> Option<TilePos> {
+        if self.is_ghost() {
+            resolve_tile(world, self.tile)
+        } else {
+            None
+        }
+    }
+
+    fn apply(&self, u: &mut crate::world::Unit, command: Option<crate::ids::ActionHandle>, tile: Option<TilePos>) {
         u.rts.tile_xy = crate::world::unit_fields::EeUnitsRtsUnitFields::tile_from_numbers(self.tile[0], self.tile[1]);
         u.rts.is_valid = self.valid;
         u.rts.is_node_freed = self.node_freed;
         u.rts.is_queued_for_delete = self.retired;
-        if self.retired {
-            u.rts.tile = Some(crate::ids::TilePos::new(self.tile[0] as u16, self.tile[1] as u16));
+        if self.is_ghost() {
+            u.rts.tile = tile;
         }
         u.unit.hit_points = self.hit_points;
         u.unit.resource_type = ResourceType::from_saved(self.resource);

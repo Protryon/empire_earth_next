@@ -788,7 +788,7 @@ mod recording {
                 ),
                 Self::PatrolGroup(x) => (Trace::SetPatrolGroup, x.map_or(0, PatrolGroupId::to_raw), 0, 0),
                 Self::Field(field) => match field {
-                    Field::Sound(x) => (Trace::SetSound, SoundInstanceHandle::opt_raw(x) as u64, 0, 0),
+                    Field::Sound(x) => (Trace::SetSound, SoundInstanceHandle::opt_raw(x), 0, 0),
                     Field::TimeWarp => (Trace::SetTimeWarp, 0, 0, 0),
                     Field::ClearHeal => (Trace::SetClearHeal, 0, 0, 0),
                     Field::ClearConversion => (Trace::SetClearConversion, 0, 0, 0),

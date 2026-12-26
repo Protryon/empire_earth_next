@@ -150,11 +150,11 @@ pub fn path_storage(data: &[u8]) {
 pub fn graph_storage(data: &[u8]) {
     for kind in [GraphKind::Hashed, GraphKind::Terrain] {
         if let Some(storage) =
-            GraphStorage::from_bytes(kind, data, &mut |index| AreaHandle::from_raw(index as u32 as usize))
+            GraphStorage::from_bytes(kind, data, &mut |index| AreaHandle::from_raw(u64::from(index as u32)))
         {
             let bytes = storage.to_bytes();
             let again =
-                GraphStorage::from_bytes(kind, &bytes, &mut |index| AreaHandle::from_raw(index as u32 as usize));
+                GraphStorage::from_bytes(kind, &bytes, &mut |index| AreaHandle::from_raw(u64::from(index as u32)));
             assert!(again.expect("written bytes read back").to_bytes() == bytes, "a second trip");
         }
     }

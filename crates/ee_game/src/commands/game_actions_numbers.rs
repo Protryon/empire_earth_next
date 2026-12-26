@@ -30,8 +30,8 @@ pub(super) fn numbered_file(number: i64) -> MemFile {
     file
 }
 
-fn file_number(file: &mut MemFile) -> usize {
-    i64::from_le_bytes(file.contents().try_into().expect("a number")) as usize
+fn file_number(file: &mut MemFile) -> u64 {
+    u64::from_le_bytes(file.contents().try_into().expect("a number"))
 }
 
 // ---- the operations ----
@@ -153,7 +153,7 @@ pub(super) fn number_of(message: &NetMessage) -> usize {
 
 /// A host that answers numbers.
 pub(super) trait Numbered {
-    fn op(&mut self, op: u32, object: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64;
+    fn op(&mut self, op: u32, object: u64, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64;
     fn message(&mut self, kind: u32, values: &[ActionValue]) -> usize;
     fn pointed(&mut self) -> &mut Pointed;
     fn view(&mut self, command: ViewCommand);
@@ -165,14 +165,14 @@ pub(super) trait Numbered {
     /// The name of a quick save or load.
     fn quick_name(&mut self, _name: &[u8]) {}
 
-    fn call(&mut self, op: u32, object: usize, i: &[i64], f: &[f32]) -> (i64, [i64; 8], [f32; 8]) {
+    fn call(&mut self, op: u32, object: u64, i: &[i64], f: &[f32]) -> (i64, [i64; 8], [f32; 8]) {
         let (mut ints, mut floats) = ([0; 8], [0.0; 8]);
         ints[..i.len()].copy_from_slice(i);
         floats[..f.len()].copy_from_slice(f);
         let answer = self.op(op, object, &mut ints, &mut floats);
         (answer, ints, floats)
     }
-    fn ask(&mut self, op: u32, object: usize, i: &[i64]) -> i64 {
+    fn ask(&mut self, op: u32, object: u64, i: &[i64]) -> i64 {
         self.call(op, object, i, &[]).0
     }
     fn of_unit(&mut self, unit: UnitHandle, field: i64) -> i64 {
@@ -181,8 +181,8 @@ pub(super) trait Numbered {
     fn of_class(&mut self, unit: UnitHandle, field: i64) -> i64 {
         self.ask(CLASS, unit.raw(), &[field])
     }
-    fn found_unit(&mut self, op: u32, object: usize, i: &[i64]) -> Option<UnitHandle> {
-        UnitHandle::from_raw(self.ask(op, object, i) as usize)
+    fn found_unit(&mut self, op: u32, object: u64, i: &[i64]) -> Option<UnitHandle> {
+        UnitHandle::from_raw(self.ask(op, object, i) as u64)
     }
     fn net(&mut self, i: &[i64]) -> i64 {
         self.ask(NET, 0, i)
@@ -212,7 +212,7 @@ impl<T: Numbered> SelectHost for T {
         [f[0], f[1]]
     }
     fn pick(&mut self, at: [f32; 2], prefer_resources: bool, _: &mut World) -> Option<UnitHandle> {
-        UnitHandle::from_raw(self.call(PICK, 0, &[prefer_resources.into()], &at).0 as usize)
+        UnitHandle::from_raw(self.call(PICK, 0, &[prefer_resources.into()], &at).0 as u64)
     }
     fn reference(&mut self, unit: UnitHandle, _: &mut World) {
         self.ask(REFERENCE, unit.raw(), &[]);
@@ -227,7 +227,7 @@ impl<T: Numbered> SelectHost for T {
 
 impl<T: Numbered> OrderHost for T {
     fn send(&mut self, message: NetMessage) {
-        self.ask(SEND, number_of(&message), &[]);
+        self.ask(SEND, number_of(&message) as u64, &[]);
     }
     fn reset_saved_group(&mut self, _: &mut World) {
         self.ask(SAVED_GROUP_RESET, 0, &[]);
@@ -244,7 +244,7 @@ impl<T: Numbered> OrderHost for T {
     }
 
     fn player(&mut self, _: &World) -> Option<PlayerHandle> {
-        PlayerHandle::from_raw(self.ask(PLAYER, 0, &[P_HANDLE]) as usize)
+        PlayerHandle::from_raw(self.ask(PLAYER, 0, &[P_HANDLE]) as u64)
     }
     fn player_id(&mut self, _: &World) -> Option<PlayerId> {
         PlayerId::from_index(self.ask(PLAYER, 0, &[P_ID]) as usize)
@@ -289,14 +289,14 @@ impl<T: Numbered> OrderHost for T {
     }
     fn first_selected(&mut self, _: &World) -> Option<UnitHandle> {
         let (found, i, _) = self.call(FIRST_SELECTED, 0, &[], &[]);
-        UnitHandle::from_raw(i[0] as usize).filter(|_| found != 0)
+        UnitHandle::from_raw(i[0] as u64).filter(|_| found != 0)
     }
 
     fn world_unit(&mut self, id: i32, _: &World) -> Option<UnitHandle> {
         self.found_unit(WORLD_UNIT, 0, &[id.into()])
     }
     fn unit_player(&mut self, unit: UnitHandle, _: &World) -> Option<PlayerHandle> {
-        PlayerHandle::from_raw(self.of_unit(unit, U_PLAYER) as usize)
+        PlayerHandle::from_raw(self.of_unit(unit, U_PLAYER) as u64)
     }
     fn unit_player_id(&mut self, unit: UnitHandle, _: &World) -> PlayerId {
         PlayerId::from_index(self.of_unit(unit, U_PLAYER_ID) as usize).expect("a player's number")
@@ -347,7 +347,7 @@ impl<T: Numbered> OrderHost for T {
         self.of_unit(unit, U_FOOTPRINT_VISIBLE) != 0
     }
     fn unit_tile(&mut self, unit: UnitHandle, _: &World) -> Option<TileHandle> {
-        TileHandle::from_raw(self.of_unit(unit, U_TILE) as usize)
+        TileHandle::from_raw(self.of_unit(unit, U_TILE) as u64)
     }
     fn location(&mut self, unit: UnitHandle, _: &World) -> [f32; 2] {
         let (_, _, f) = self.call(UNIT, unit.raw(), &[18], &[]);
@@ -365,7 +365,7 @@ impl<T: Numbered> OrderHost for T {
     }
 
     fn class(&mut self, unit: UnitHandle, _: &World) -> Option<UnitClassHandle> {
-        UnitClassHandle::from_raw(self.of_unit(unit, 19) as usize)
+        UnitClassHandle::from_raw(self.of_unit(unit, 19) as u64)
     }
     fn unit_type(&mut self, unit: UnitHandle, _: &World) -> ClassId {
         ClassId::from_record(self.of_class(unit, C_TYPE) as i32).unwrap_or_default()
@@ -413,7 +413,7 @@ impl<T: Numbered> OrderHost for T {
     fn point_tile(&mut self, at: [f32; 2], water: bool, _: &World) -> PointedTile {
         let (hit, i, _) = self.call(POINT_TILE, 0, &[water.into()], &at);
         let tile =
-            PointedTile { hit: hit != 0, tile: TileHandle::from_raw(i[1] as usize), at: [i[2] as i32, i[3] as i32] };
+            PointedTile { hit: hit != 0, tile: TileHandle::from_raw(i[1] as u64), at: [i[2] as i32, i[3] as i32] };
         self.pointed().tile = tile;
         tile
     }
@@ -427,7 +427,7 @@ impl<T: Numbered> OrderHost for T {
         self.ask(TILE, tile.raw(), &[T_REMEMBERED_COUNT]) as usize
     }
     fn remembered_by(&mut self, tile: TileHandle, index: usize, _: &World) -> Option<PlayerHandle> {
-        PlayerHandle::from_raw(self.ask(TILE, tile.raw(), &[T_REMEMBERED_BY, index as i64]) as usize)
+        PlayerHandle::from_raw(self.ask(TILE, tile.raw(), &[T_REMEMBERED_BY, index as i64]) as u64)
     }
     fn remembered_unit(&mut self, tile: TileHandle, index: usize, _: &World) -> Option<UnitHandle> {
         self.found_unit(TILE, tile.raw(), &[T_REMEMBERED_UNIT, index as i64])

@@ -615,8 +615,8 @@ mod tests {
                 cls.fields.is_projectile = true;
                 cls.fields.rotting_time = 40 + seed_offset;
                 cls.fields.weight = 3 + seed_offset;
-                cls.links.splash_effect = GraphicEffectId::from_handle((100 + seed_offset) as usize);
-                cls.links.death_effect = GraphicEffectId::from_handle((200 + seed_offset) as usize);
+                cls.links.splash_effect = GraphicEffectId::from_handle((100 + seed_offset) as u64);
+                cls.links.death_effect = GraphicEffectId::from_handle((200 + seed_offset) as u64);
                 cls.links.remains_class = Some(remains_id);
                 let slot = w.unit_classes_mut().by_handle_mut(class_handle).unwrap();
                 slot.fields = cls.fields;

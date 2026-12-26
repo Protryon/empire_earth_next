@@ -15,6 +15,7 @@ pub(super) struct Catalog {
     pub(super) ai: native_ai::ScriptsData,
     pub(super) objects: world_save::NativeCatalog,
     pub(super) tech: world_save::NativeTechnologies,
+    rows: ee_data::saved_rows::Rows,
     events: Vec<u8>,
     effects: Vec<u8>,
     area_effects: Vec<u8>,
@@ -47,6 +48,7 @@ impl Catalog {
             .objects
             .build_world_from_templates(world, &self.tech, &self.families, &self.sets, &self.scripts)
             .unwrap();
+        world.tech_mut().set_rows(self.rows.clone());
         let price = &self.data.rules.civ_builder.powers_cost;
         let cost = if price.world_row < 0 {
             price.long
@@ -159,6 +161,7 @@ impl Catalog {
         }
         Catalog {
             ai: native_ai::ScriptsData::read(root, &manifest.entries).unwrap(),
+            rows: ee_data::saved_rows::Rows::of(&mut content).unwrap(),
             objects,
             tech,
             events,

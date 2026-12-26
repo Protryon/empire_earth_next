@@ -88,21 +88,21 @@ impl<T: Trace> UpgradeHost for T {
     }
     fn editor_unit(&mut self) -> Option<Unit> {
         let unit = self.read(EE_SCREENS_UP_OP_EDITOR_UNIT, 0);
-        UnitHandle::from_raw(unit as usize).map(Unit)
+        UnitHandle::from_raw(unit as u64).map(Unit)
     }
     fn selection(&mut self) -> Option<Unit> {
         if self.read(EE_SCREENS_UP_OP_HAS_GROUP, 0) == 0 {
             return None;
         }
         let unit = self.read(EE_SCREENS_UP_OP_FIRST_UNIT, 0);
-        UnitHandle::from_raw(unit as usize).map(Unit)
+        UnitHandle::from_raw(unit as u64).map(Unit)
     }
     fn has_selection(&mut self) -> bool {
         self.read(EE_SCREENS_UP_OP_GROUP_COUNT, 0) != 0
     }
     fn help_unit(&mut self) -> Option<Unit> {
         let op = if self.editor_mode() { EE_SCREENS_UP_OP_EDITOR_COMPLEX } else { EE_SCREENS_UP_OP_GROUP_UNIT };
-        UnitHandle::from_raw(self.read(op, 0) as usize).map(Unit)
+        UnitHandle::from_raw(self.read(op, 0) as u64).map(Unit)
     }
     fn allowed(&mut self) -> bool {
         self.read(EE_SCREENS_UP_OP_ALLOWED, 0) != 0

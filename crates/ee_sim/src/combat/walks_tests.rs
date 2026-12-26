@@ -217,11 +217,11 @@ fn line_of_fire_diagonal_corners_and_skips() {
     assert_eq!(w.log, ["start false", "line 0,0 2,2", "top"]);
 }
 
-const fn unit(raw: usize) -> Option<UnitHandle> {
+const fn unit(raw: u64) -> Option<UnitHandle> {
     UnitHandle::from_raw(raw)
 }
 
-fn units<const N: usize>(raw: [usize; N]) -> Vec<UnitHandle> {
+fn units<const N: usize>(raw: [u64; N]) -> Vec<UnitHandle> {
     raw.into_iter().filter_map(unit).collect()
 }
 

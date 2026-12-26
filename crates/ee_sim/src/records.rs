@@ -378,7 +378,7 @@ mod tests {
     #[test]
     fn the_records_are_plain_c_layouts() {
         // the links first, then the 32-bit members without a gap, in the original's order
-        assert_eq!(std::mem::offset_of!(EeRtsWorldFields, map), 17 * std::mem::size_of::<usize>());
+        assert_eq!(std::mem::offset_of!(EeRtsWorldFields, map), 17 * std::mem::size_of::<u64>());
         let first = std::mem::offset_of!(EeWorldFields, ub30);
         assert!(std::mem::offset_of!(EeWorldFields, scenario_manager) < first);
         let l = std::mem::size_of::<i32>();

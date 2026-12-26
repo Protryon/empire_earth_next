@@ -5,8 +5,12 @@
 //! ignition are scripted. The player ledger and spread tests decide outcomes.
 //! The fixture saves the production clock plus its own scenario state. This
 //! covers the shared phases only. Full matches require more gameplay systems.
+//! Add `--export-worker-fixtures DIR` to keep the exact child inputs and
+//! expected outputs for independent browser replay (tools/wasm).
 #[path = "support/climate.rs"]
 mod climate;
+#[path = "support/handles.rs"]
+mod handles;
 #[path = "support/match_replay.rs"]
 mod match_replay;
 #[path = "support/opponent.rs"]
@@ -261,13 +265,43 @@ fn replay(ticks: u32, checkpoints: &[u32]) -> (u64, usize, u32) {
 }
 
 fn main() -> std::io::Result<()> {
-    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--resume-fixture")) {
+    #[cfg(target_os = "emscripten")]
+    {
+        // Match scripts read game text. Use the data mounted by the worker,
+        // since the standalone catalog normally points at the build checkout.
+        ee_base::plat_core::sim::set_driver_paths("/", "/config.yaml");
+        ee_base::util::strings::initialize_language().map_err(std::io::Error::other)?;
+    }
+    let mut args = std::env::args_os().skip(1);
+    let action = args.next();
+    if action.as_deref() == Some(std::ffi::OsStr::new("--resume-fixture")) {
+        if cfg!(target_os = "emscripten") {
+            // Each worker has its own Emscripten in-memory filesystem.
+            return process::run(std::fs::File::open("/request.bin")?, std::fs::File::create("/actual.bin")?);
+        }
         return process::resume();
+    }
+    let export = if action.as_deref() == Some(std::ffi::OsStr::new("--export-worker-fixtures")) {
+        let path = std::path::PathBuf::from(args.next().expect("expected a directory"));
+        std::fs::create_dir_all(&path)?;
+        Some(path)
+    } else {
+        None
+    };
+    handles::verify();
+    if cfg!(target_os = "emscripten") {
+        println!("handles PASS | kind, catalog, stale unit and tile");
     }
     let checkpoints = [24, 1027, 3072];
     let (trace, events, checksum) = replay(4096, &checkpoints);
-    process::verify(4096, &checkpoints, false)?;
-    process::verify(match_replay::END, &[8, 12, 24, 1027, 3072], true)?;
+    if cfg!(target_os = "emscripten") {
+        println!("physics PASS | {events} ordered events | lockstep {checksum:08x} | trace {trace:016x}");
+        match_replay::verify_server(match_replay::END)?;
+        println!("server PASS | 4096 ticks");
+        return Ok(());
+    }
+    process::verify(4096, &checkpoints, false, export.as_deref())?;
+    process::verify(match_replay::END, &[8, 12, 24, 1027, 3072], true, export.as_deref())?;
     match_replay::verify_server(match_replay::END)?;
     println!("standalone server PASS | 4096 ticks | ordered batches only | complete match bytes every tick");
     println!(

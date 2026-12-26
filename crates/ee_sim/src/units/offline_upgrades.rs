@@ -67,10 +67,10 @@ fn check_levels(levels: &[i32; 16]) -> Result<(), &'static str> {
 // When several slots name the same graphic, the first is canonical.
 // Checking this on both ends also rejects a destination that collapses
 // distinct models with the same media ID onto a single handle.
-fn model_slots(world: &World) -> BTreeMap<usize, usize> {
+fn model_slots(world: &World) -> BTreeMap<GraphicObjectHandle, usize> {
     let mut slots = BTreeMap::new();
     for (index, &handle) in world.data().media.iter().enumerate() {
-        if handle != 0 {
+        if let Some(handle) = GraphicObjectHandle::from_raw(handle) {
             slots.entry(handle).or_insert(index);
         }
     }
@@ -99,7 +99,7 @@ impl Model {
     fn bind(
         &self,
         world: &World,
-        slots: &BTreeMap<usize, usize>,
+        slots: &BTreeMap<GraphicObjectHandle, usize>,
         prepared: Option<GraphicObjectHandle>,
     ) -> Result<Option<GraphicObjectHandle>, &'static str> {
         match *self {
@@ -107,7 +107,7 @@ impl Model {
             Self::Empty => Ok(None),
             Self::Graphic { slot, media } => {
                 let model = GraphicObjectHandle::from_media_index(world.data(), slot);
-                if slots.get(&GraphicObjectHandle::opt_raw(model)).copied() != Some(slot as usize)
+                if model.and_then(|handle| slots.get(&handle).copied()) != Some(slot as usize)
                     || world.graphics().fields(model).map(|r| r.media_index) != Some(media)
                 {
                     return Err("upgrade model mismatch");
@@ -154,7 +154,7 @@ pub(super) fn capture(world: &World) -> Result<Vec<u8>, &'static str> {
         let model = upgrade.links.model;
         models.push(u8::from(model.is_some()));
         if let Some(model) = model {
-            let slot = slots.get(&model.raw()).and_then(|&i| u32::try_from(i).ok()).ok_or("unlisted upgrade model")?;
+            let slot = slots.get(&model).and_then(|&i| u32::try_from(i).ok()).ok_or("unlisted upgrade model")?;
             let media = world.graphics().fields(model).ok_or("missing upgrade model")?.media_index;
             if media == 0 {
                 return Err("invalid upgrade model");

@@ -679,7 +679,7 @@ impl ShimRet for Option<ee_audio::sound::managerobj::SoundManagerId> {
 #[cfg(test)]
 impl ShimRet for Option<SoundObjectHandle> {
     fn from_fake(v: i64) -> Self {
-        SoundObjectHandle::from_raw(v as usize)
+        SoundObjectHandle::from_raw(v as u64)
     }
 }
 impl ShimRet for Option<GameWindow> {
@@ -699,7 +699,7 @@ impl ShimRet for UiEvent {
 #[cfg(test)]
 impl ShimRet for Option<HotKey> {
     fn from_fake(v: i64) -> Self {
-        core::num::NonZeroUsize::new(v as usize).map(ee_data::keys::IssuedKey::from_issued)
+        core::num::NonZeroU64::new(v as u64).map(ee_data::keys::IssuedKey::from_issued)
     }
 }
 
@@ -723,7 +723,7 @@ impl ShimRet for Option<PlayerHandle> {
 #[cfg(test)]
 impl ShimRet for Option<UnitClassHandle> {
     fn from_fake(v: i64) -> Self {
-        UnitClassHandle::from_raw(v as usize)
+        UnitClassHandle::from_raw(v as u64)
     }
 }
 

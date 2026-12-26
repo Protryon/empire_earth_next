@@ -277,17 +277,17 @@ fn shared_area_access_rejects_cross_kind_and_released_handles() {
     for (h, serial) in [(AreaRef::Town(town), 17), (AreaRef::Herd(herd), 23)] {
         owner.update(|w| with_area_in(w, h, |a, _| a.serial = serial)).expect("area base");
         assert!(owner
-            .inspect(|w| inspect_continent_in(w, AreaHandle::fixture(h.raw_u64() as usize), |_| ()))
+            .inspect(|w| inspect_continent_in(w, AreaHandle::from_raw(h.raw_u64()).unwrap(), |_| ()))
             .is_none());
         assert_eq!(owner.inspect(|w| inspect_area_in(w, h, |a, _| a.serial)), Some(serial));
     }
-    assert!(owner.inspect(|w| w.towns().get(TownHandle::fixture(herd.raw())).is_none()));
-    assert!(owner.inspect(|w| w.areas().herd_fields(HerdHandle::fixture(town.raw())).is_none()));
+    assert!(owner.inspect(|w| w.towns().get(TownHandle::from_raw(herd.raw()).unwrap()).is_none()));
+    assert!(owner.inspect(|w| w.areas().herd_fields(HerdHandle::from_raw(town.raw()).unwrap()).is_none()));
     owner.update(|sim_world| delete_town_storage(owner, town, sim_world));
     owner.update(|sim_world| delete_herd_storage(owner, herd, sim_world));
     for h in [town.raw(), herd.raw()] {
-        let (town, herd) = (TownHandle::fixture(h), HerdHandle::fixture(h));
-        for area in [AreaRef::Town(town), AreaRef::Herd(herd), AreaRef::Pathing(AreaHandle::fixture(h))] {
+        let (town, herd) = (TownHandle::from_raw(h).unwrap(), HerdHandle::from_raw(h).unwrap());
+        for area in [AreaRef::Town(town), AreaRef::Herd(herd), AreaRef::Pathing(AreaHandle::from_raw(h).unwrap())] {
             assert!(owner.inspect(|w| inspect_area_in(w, area, |_, _| ())).is_none());
         }
         assert!(owner.inspect(|w| w.towns().get(town).is_none()));
@@ -348,7 +348,7 @@ fn area_table_tracks_herds_and_towns_without_affecting_cm_slot_order() {
     world.areas_mut().herd_fields_mut(h_herd).unwrap().id = 432;
     let fields = world.areas().herd_fields(h_herd).unwrap();
     assert_eq!(fields.id, 432);
-    assert!(world.areas().herd_fields(HerdHandle::fixture(h_town.raw())).is_none());
+    assert!(world.areas().herd_fields(HerdHandle::from_raw(h_town.raw()).unwrap()).is_none());
     assert!(world.towns().get(h_town).is_some());
     assert!(area_ref_in(world.areas(), world.towns(), h_herd).is_some());
     assert!(area_ref_in(world.areas(), world.towns(), h_town).is_some());
@@ -527,10 +527,10 @@ fn explicit_area_inspectors_and_mutators_isolate_equal_handles_across_worlds() {
         assert!(inspect_area_in(w, None::<AreaRef>, |_, _| ()).is_none());
         assert!(inspect_area_in(w, SEC, |_, _| ()).is_none());
         assert!(inspect_continent_in(w, SEC, |_| ()).is_none());
-        assert!(inspect_continent_in(w, AreaHandle::fixture(TOWN.raw()), |_| ()).is_none());
-        assert!(inspect_continent_in(w, AreaHandle::fixture(HERD.raw()), |_| ()).is_none());
+        assert!(inspect_continent_in(w, AreaHandle::from_raw(TOWN.raw()).unwrap(), |_| ()).is_none());
+        assert!(inspect_continent_in(w, AreaHandle::from_raw(HERD.raw()).unwrap(), |_| ()).is_none());
         assert!(inspect_sector_in(w, CONT, |_| ()).is_none());
-        assert!(inspect_sector_in(w, AreaHandle::fixture(TOWN.raw()), |_| ()).is_none());
+        assert!(inspect_sector_in(w, AreaHandle::from_raw(TOWN.raw()).unwrap(), |_| ()).is_none());
     }
     assert!(with_area_in(&mut first, None::<AreaRef>, |_, _| ()).is_none());
     assert!(with_area_in(&mut first, SEC, |_, _| ()).is_none());

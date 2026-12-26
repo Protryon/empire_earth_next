@@ -7,6 +7,7 @@ use crate::{
     save_versions,
     units::save_prim::NativeFields,
 };
+use ee_data::saved_rows::Rows;
 
 pub struct NativeHeader {
     pub version: (u32, u32),
@@ -15,9 +16,21 @@ pub struct NativeHeader {
     pub maximum: usize,
     pub tags: Vec<i32>,
     pub checksum: u32,
+    /// Row numbers in the file refer to these IDs. Earlier saves have no directory.
+    pub rows: Rows,
 }
 
 impl NativeHeader {
+    pub(super) fn check_rows(&self, installed: &Rows) -> Result<(), &'static str> {
+        if !self.rows.missing_mods(installed).is_empty() {
+            return Err("missing native save mod");
+        }
+        if !self.rows.misplaced(installed).is_empty() {
+            return Err("native save row IDs do not match the installed tables");
+        }
+        Ok(())
+    }
+
     /// Read after the outer file length. Advances to the first chunk only
     /// after every option, tag and media string has been consumed.
     pub fn read(bytes: &mut &[u8]) -> Result<Self, &'static str> {
@@ -97,8 +110,14 @@ impl NativeHeader {
             file.text()?;
         }
         let checksum = file.number()?;
+        let rows = if save_versions::EESaveHasRows(version.0, version.1) {
+            let text = std::str::from_utf8(file.text()?).map_err(|_| "invalid native row directory")?;
+            Rows::from_text(text).ok_or("invalid native row directory")?
+        } else {
+            Rows::default()
+        };
         *bytes = file.0;
-        Ok(Self { version, slots, options, maximum, tags, checksum })
+        Ok(Self { version, slots, options, maximum, tags, checksum, rows })
     }
 }
 
@@ -163,5 +182,27 @@ mod tests {
         assert_eq!(header.maximum, 4);
         assert_eq!(header.checksum, 77);
         assert_eq!(input, b"chunks");
+        assert!(header.check_rows(&Rows::default()).is_ok());
+
+        data[version_start + 4..version_start + 8].copy_from_slice(&294u32.to_le_bytes());
+        data.truncate(data.len() - b"chunks".len());
+        let prefix = data.len();
+        for bad in [&b" 32 citizen\n"[..], &[0xff]] {
+            data.truncate(prefix);
+            text(&mut data, bad);
+            let mut input = data.as_slice();
+            assert_eq!(NativeHeader::read(&mut input).err(), Some("invalid native row directory"));
+            assert_eq!(input, data);
+        }
+        data.truncate(prefix);
+        text(&mut data, b"dbobjects\n 32 citizen\n");
+        data.extend(b"chunks");
+        let mut input = data.as_slice();
+        let header = NativeHeader::read(&mut input).unwrap();
+        assert_eq!(input, b"chunks");
+        let installed = Rows::from_text("dbobjects\n 32 citizen\n 33 other\n").unwrap();
+        assert!(header.check_rows(&installed).is_ok());
+        let shifted = Rows::from_text("dbobjects\n 33 citizen\n").unwrap();
+        assert!(header.check_rows(&shifted).is_err());
     }
 }

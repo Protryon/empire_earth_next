@@ -58,7 +58,7 @@ fn encode(snapshot: &[u8], start: u32, end: u32, scenario: bool) -> Vec<u8> {
     bytes
 }
 
-fn run(mut source: impl Read, mut output: impl Write) -> io::Result<()> {
+pub(super) fn run(mut source: impl Read, mut output: impl Write) -> io::Result<()> {
     let mut header = [0; 8];
     source.read_exact(&mut header)?;
     let start = read_word(&mut source)?;
@@ -143,7 +143,12 @@ pub(super) fn resume() -> io::Result<()> {
     io::stdout().lock().write_all(&output)
 }
 
-pub(super) fn verify(ticks: u32, checkpoints: &[u32], scenario: bool) -> io::Result<()> {
+pub(super) fn verify(
+    ticks: u32,
+    checkpoints: &[u32],
+    scenario: bool,
+    export: Option<&std::path::Path>,
+) -> io::Result<()> {
     let mut reference = if scenario {
         Driver::match_driver(123, ticks, None).map_err(io::Error::other)?
     } else {
@@ -198,6 +203,11 @@ pub(super) fn verify(ticks: u32, checkpoints: &[u32], scenario: bool) -> io::Res
             let result = child.wait_with_output()?;
             assert!(result.status.success(), "restore at tick {tick} exited {}", result.status);
             stream = result.stdout;
+            if let Some(dir) = export {
+                let name = if scenario { "scenario" } else { "physics" };
+                std::fs::write(dir.join(format!("{name}-{tick}-{end}.request")), &request)?;
+                std::fs::write(dir.join(format!("{name}-{tick}-{end}.expected")), &stream)?;
+            }
             remaining = &stream;
         }
     }

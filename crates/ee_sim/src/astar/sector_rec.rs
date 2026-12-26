@@ -238,7 +238,7 @@ impl Default for EeAStarSubSectorRecord {
 mod tests {
     use super::*;
 
-    fn area(handle: usize) -> Option<AreaHandle> {
+    fn area(handle: u64) -> Option<AreaHandle> {
         AreaHandle::from_raw(handle)
     }
 

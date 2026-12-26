@@ -651,7 +651,7 @@ mod tests {
         h.off_tiles.push(tree);
         h.units.insert(enemy, unit(enemy, Q, ClassId::new(0x10), EEUnitCategory::kUnitCategoryResource));
         h.groups.insert(S, vec![barracks, soldier]);
-        h.selections.insert(P, S);
+        h.selections.insert(PlayerHandle::fixture(P), S);
         // a resource: gather, target marker
         set_rally_goal(
             &mut h,
@@ -733,7 +733,7 @@ mod tests {
         h.ghosts.push(pilot);
         h.targetable.push(pilot);
         h.groups.insert(S, vec![barracks]);
-        h.selections.insert(P, S);
+        h.selections.insert(PlayerHandle::fixture(P), S);
         set_rally_goal(
             &mut h,
             r(P),
@@ -764,7 +764,7 @@ mod tests {
         h.units.insert(plane, p);
         h.units.insert(tower, unit(tower, P, ClassId::new(0x31), EEUnitCategory::kUnitCategoryBuilding19));
         h.groups.insert(S, vec![airport, plane]);
-        h.selections.insert(P, S);
+        h.selections.insert(PlayerHandle::fixture(P), S);
         h.shares_rally.push(plane);
         h.garrison_capacity.insert(tower, 5);
         // an invalid load goal: nothing issued
@@ -839,7 +839,7 @@ mod tests {
         h.max_hp.insert(house, 100);
         h.num_queues.insert(ship, 1);
         h.groups.insert(S, vec![dock, ship]);
-        h.selections.insert(P, S);
+        h.selections.insert(PlayerHandle::fixture(P), S);
         set_rally_goal(&mut h, r(P), SavedUnitId::new(dock), 1.0, 2.0, Some(SavedUnitId::new(house)), false, sim_world);
         assert_eq!(queues(&h), vec![(dock, 4, 1)]);
         assert!(h.calls.contains(&Call::MaxHitPoints(house)));

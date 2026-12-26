@@ -19,7 +19,7 @@ fn terrain(count: i32) -> GraphStorage {
 
 /// The graph object of index `index`.
 fn object(index: usize) -> Obj {
-    crate::ids::AreaHandle::from_raw(100 + index)
+    crate::ids::AreaHandle::from_raw(100 + index as u64)
 }
 
 /// A node for the object `index` (its handle 100 + index) at the tile, opened at the cost.
@@ -363,7 +363,7 @@ impl Fake {
         }
     }
     fn id(object: Obj) -> usize {
-        object.expect("a graph object").raw() - 100
+        object.expect("a graph object").fixture_tag() - 100
     }
 }
 

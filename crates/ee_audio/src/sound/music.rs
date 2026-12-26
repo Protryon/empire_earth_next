@@ -14,7 +14,7 @@ use crate::sound::conductor::{ConductorError, Embellishment, ScoreId};
 
 /// An `EEMusicObject` handle (non-zero).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Song(pub usize);
+pub struct Song(pub u64);
 
 /// `state`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

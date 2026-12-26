@@ -70,11 +70,11 @@ const POSITIVE: [&str; 4] = ["candidate", "can_target_class", "seen", "alive"];
 
 impl World {
     fn unit(&self, h: Option<UnitHandle>) -> &Unit {
-        &self.units[UnitHandle::opt_raw(h) - 1]
+        &self.units[h.expect("a fixture unit").fixture_tag() - 1]
     }
     fn add(&mut self, u: Unit) -> Option<UnitHandle> {
         self.units.push(u);
-        UnitHandle::from_raw(self.units.len())
+        Some(UnitHandle::fixture(self.units.len()))
     }
 }
 

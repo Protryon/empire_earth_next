@@ -39,6 +39,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let chunks = NativeChunks::read(&std::fs::read(archive)?)?;
     let bytes = std::fs::read(recording)?;
+    #[cfg(target_os = "emscripten")]
+    {
+        // The worker mounts the same game text as the desktop standalone replay.
+        ee_base::plat_core::sim::set_driver_paths("/", "/config.yaml");
+        ee_base::util::strings::initialize_language().map_err(std::io::Error::other)?;
+    }
     let db = native_catalog::Catalog::read(std::path::Path::new(root));
     let mut world = db.world();
     db.ai.install(&mut world, chunks.seed);

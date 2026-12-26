@@ -173,7 +173,7 @@ pub(crate) struct MockHost {
     pub takes: Vec<u32>,
     /// the calamity (class, kind, cast by all); CanCastAt's answers by unit (absent: 1); the unit types the node
     /// contains; the units' power; the class's cost; hit points read on the objects
-    pub calamity: Option<(usize, Option<EECalamityEnum>, bool)>,
+    pub calamity: Option<(u64, Option<EECalamityEnum>, bool)>,
     pub cast_at: BTreeMap<u32, i32>,
     pub contains: Vec<ClassId>,
     pub power: BTreeMap<u32, i32>,
@@ -181,7 +181,7 @@ pub(crate) struct MockHost {
     pub object_hp: BTreeMap<u32, i32>,
     /// the players' diplomacy tables by object; the players' selections (by object)
     pub players: BTreeMap<PlayerHandle, PlayerRecord>,
-    pub selections: BTreeMap<usize, usize>,
+    pub selections: BTreeMap<PlayerHandle, usize>,
     /// the units seen, with a seen doppelganger, attackable (and attackable by a class), targetable classes
     pub seen: Vec<u32>,
     pub ghosts: Vec<u32>,
@@ -773,7 +773,7 @@ impl Host for MockHost {
     }
     fn player_selection(&mut self, player: Option<PlayerHandle>, _sim_world: &crate::World) -> GroupRef {
         self.calls.push(Call::PlayerSelection(player));
-        GroupRef::numbered(self.selections.get(&PlayerHandle::opt_raw(player)).copied().unwrap_or(0))
+        GroupRef::numbered(player.and_then(|key| self.selections.get(&key).copied()).unwrap_or(0))
     }
     fn airport_selection(
         &mut self,

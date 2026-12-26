@@ -2490,7 +2490,7 @@ mod tests {
         let h = fake.new_tile(TileSpec { map: Some(MapHandle::fixture(0x5000)), kind: MachineType::LAND }, world);
         for y in 1..=4 {
             let order = TileStart {
-                unit: UnitHandle::from_raw(0x900 + y as usize),
+                unit: UnitHandle::from_raw(0x900 + y as u64),
                 tiles: [(2, y), (9, y)],
                 limit: -1,
                 max_revs: Some(-1),

@@ -204,7 +204,7 @@ impl Mock {
         obj
     }
     fn u(&self, obj: UnitHandle) -> &MockUnit {
-        &self.units[obj.raw() / 0x100 - 1]
+        &self.units[obj.fixture_tag() / 0x100 - 1]
     }
 }
 
@@ -346,7 +346,7 @@ impl FarmScan for Mock {
 
 impl crate::units::uu::UnitEdits for Mock {
     fn set_animation(&mut self, complex: Option<UnitHandle>, animation: i32, _sim_world: &mut crate::World) {
-        let i = complex.unwrap().raw() / 0x100 - 1;
+        let i = complex.unwrap().fixture_tag() / 0x100 - 1;
         self.units[i].cx.animation = animation as _;
     }
     fn set_transformation(

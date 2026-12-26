@@ -207,7 +207,7 @@ impl PlayerHost for World {
     }
     fn unit_node(&mut self, u: UnitHandle) -> Option<TechNodeId> {
         self.order.first()?;
-        self.units[u.raw() - 1].technology.and_then(|tech| self.node(tech))
+        self.units[u.fixture_tag() - 1].technology.and_then(|tech| self.node(tech))
     }
     fn play_state(&mut self) -> crate::units::player::PlayState {
         self.state
@@ -248,7 +248,7 @@ impl PlayerHost for World {
         (improvement == 9 && hp != 0).then_some((hp, self.changed.unwrap_or_default()[3]))
     }
     fn unit_info(&mut self, unit: UnitHandle) -> EeUnitsPlayerUnit {
-        self.units[unit.raw() - 1]
+        self.units[unit.fixture_tag() - 1]
     }
 }
 

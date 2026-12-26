@@ -205,7 +205,7 @@ fn on_a_space_map_an_edge_splits_into_the_runs_on_its_continent() {
 
 /// The tile `n` of the test map.
 fn tile(n: i32) -> Option<TileHandle> {
-    TileHandle::from_raw(0x1000 + n as usize)
+    TileHandle::from_raw(0x1000 + n as u64)
 }
 
 struct Picks {

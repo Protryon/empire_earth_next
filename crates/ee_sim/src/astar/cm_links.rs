@@ -112,7 +112,7 @@ impl EeAStarCmRecord {
 mod tests {
     use super::*;
 
-    fn corner(handle: usize) -> Option<AreaHandle> {
+    fn corner(handle: u64) -> Option<AreaHandle> {
         AreaHandle::from_raw(handle)
     }
 

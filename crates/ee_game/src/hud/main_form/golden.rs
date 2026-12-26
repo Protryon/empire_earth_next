@@ -330,7 +330,7 @@ impl<T: Trace> StatusHost for T {
             .filter_map(|team| {
                 let mut io = Io::default();
                 let winner = self.op(Op::Countdown, team.into(), 0, &mut io);
-                Some((PlayerHandle::from_raw(winner as usize)?, io.n[0] as u32))
+                Some((PlayerHandle::from_raw(winner as u64)?, io.n[0] as u32))
             })
             .collect()
     }

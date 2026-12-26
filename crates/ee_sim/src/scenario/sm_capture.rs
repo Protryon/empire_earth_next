@@ -583,11 +583,8 @@ fn effect_unit(r: &mut Record, world: &crate::World, id: u32) {
     r.u32(b(unit.is_some()));
     let Some(unit) = unit else { return };
     let state = checked_unit(r, world, Some(unit));
-    let index = state
-        .complex
-        .as_ref()
-        .and_then(|c| world.data.behavior_index(c.behavior as usize))
-        .map_or(-1, |index| index as i32);
+    let index =
+        state.complex.as_ref().and_then(|c| world.data.behavior_index(c.behavior)).map_or(-1, |index| index as i32);
     r.i32(state.player);
     r.i32(state.hp);
     r.i32(state.x);

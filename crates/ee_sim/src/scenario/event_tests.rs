@@ -19,7 +19,7 @@ struct Fake {
     group_class: Option<UnitClassHandle>,
     group_first: u64,
     node: Option<TechNodeId>,
-    button: usize,
+    button: u64,
     replacement: u64,
     hp: Vec<(u64, i32)>,
     sight: Vec<(u64, bool)>,

@@ -56,7 +56,7 @@ fn saved_game_seeds_are_whole() {
         data("graph_storage", seeds::graph_storage(), |s| {
             let kinds = [GraphKind::Hashed, GraphKind::Terrain];
             let read = |k| {
-                GraphStorage::from_bytes(k, s, &mut |index| ee_sim::ids::AreaHandle::from_raw(index as u32 as usize))
+                GraphStorage::from_bytes(k, s, &mut |index| ee_sim::ids::AreaHandle::from_raw(u64::from(index as u32)))
                     .is_some()
             };
             kinds.into_iter().any(read).then_some(()).ok_or("no kind reads it".into())

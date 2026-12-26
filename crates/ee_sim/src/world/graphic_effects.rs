@@ -12,23 +12,23 @@ pub const KINDS: usize = 0x48;
 
 /// A row of the session's graphic effect table. It stays valid after a later load, for the effects still shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct GraphicEffectId(std::num::NonZeroUsize);
+pub struct GraphicEffectId(std::num::NonZeroU64);
 
 impl IssuedKey for GraphicEffectId {
     const KIND: KeyKind = KeyKind::GraphicEffect;
 
-    fn from_issued(value: std::num::NonZeroUsize) -> Self {
+    fn from_issued(value: std::num::NonZeroU64) -> Self {
         Self(value)
     }
 }
 
 impl GraphicEffectId {
     /// The id of a table handle (0: none).
-    pub fn from_handle(handle: usize) -> Option<Self> {
-        std::num::NonZeroUsize::new(handle).map(GraphicEffectId)
+    pub fn from_handle(handle: u64) -> Option<Self> {
+        std::num::NonZeroU64::new(handle).map(GraphicEffectId)
     }
     /// The table handle.
-    pub fn handle(self) -> usize {
+    pub fn handle(self) -> u64 {
         self.0.get()
     }
 }
@@ -332,7 +332,7 @@ impl EffectMediaSetup<'_> {
 }
 
 #[cfg(test)]
-const fn graphic(tag: usize) -> Option<GraphicObjectHandle> {
+const fn graphic(tag: u64) -> Option<GraphicObjectHandle> {
     GraphicObjectHandle::from_raw(tag)
 }
 

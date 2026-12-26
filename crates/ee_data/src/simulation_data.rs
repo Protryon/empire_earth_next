@@ -7,7 +7,7 @@ use crate::db_tables::Button;
 use crate::rules::{RuleNumber, Rules};
 use std::sync::{Arc, Weak};
 
-pub type ButtonRef = (usize, Weak<dyn Button>);
+pub type ButtonRef = (u64, Weak<dyn Button>);
 
 #[derive(Clone, Debug)]
 pub struct SimulationData {
@@ -20,10 +20,10 @@ pub struct SimulationData {
     pub targeting: Option<[i32; 30]>,
     pub hit_factors: [[f32; 6]; 6],
     pub colors: Vec<Option<EeDataPlayerColors>>,
-    pub animals: Vec<(EeDataAnimalFields, usize)>,
-    pub behaviors: Vec<Option<(usize, EeDataUnitBehaviorFields)>>,
-    pub upgrades: Vec<Option<(usize, EeDataUpgradeFields)>>,
-    pub media: Vec<usize>,
+    pub animals: Vec<(EeDataAnimalFields, u64)>,
+    pub behaviors: Vec<Option<(u64, EeDataUnitBehaviorFields)>>,
+    pub upgrades: Vec<Option<(u64, EeDataUpgradeFields)>>,
+    pub media: Vec<u64>,
     pub buttons: Vec<Option<ButtonRef>>,
     /// What the running mods say of civilizations.
     pub civilizations: std::sync::Arc<crate::traits::CivilizationMods>,
@@ -83,8 +83,8 @@ fn compiled_rows(bytes: &[u8], width: usize) -> Option<std::slice::ChunksExact<'
 }
 
 /// Rows with the link each slot has: its position plus one. A slot without a row keeps none.
-pub fn linked<T>(rows: impl IntoIterator<Item = Option<T>>) -> Vec<Option<(usize, T)>> {
-    rows.into_iter().enumerate().map(|(slot, row)| Some((slot + 1, row?))).collect()
+pub fn linked<T>(rows: impl IntoIterator<Item = Option<T>>) -> Vec<Option<(u64, T)>> {
+    rows.into_iter().enumerate().map(|(slot, row)| Some((slot as u64 + 1, row?))).collect()
 }
 
 /// The to-hit table from its records: None unless there are six.
@@ -213,16 +213,16 @@ impl SimulationData {
     pub fn behavior(&self, index: usize) -> Option<EeDataUnitBehaviorFields> {
         Some(self.behaviors.get(index)?.as_ref()?.1)
     }
-    pub fn behavior_handle(&self, index: usize) -> usize {
+    pub fn behavior_handle(&self, index: usize) -> u64 {
         self.behaviors.get(index).and_then(Option::as_ref).map_or(0, |r| r.0)
     }
-    pub fn behavior_index(&self, handle: usize) -> Option<usize> {
+    pub fn behavior_index(&self, handle: u64) -> Option<usize> {
         self.behaviors.iter().rposition(|r| r.as_ref().map_or(0, |row| row.0) == handle)
     }
-    pub fn upgrade_handle(&self, index: usize) -> usize {
+    pub fn upgrade_handle(&self, index: usize) -> u64 {
         self.upgrades.get(index).and_then(Option::as_ref).map_or(0, |r| r.0)
     }
-    pub fn upgrade_by_addr(&self, handle: usize) -> Option<EeDataUpgradeFields> {
+    pub fn upgrade_by_addr(&self, handle: u64) -> Option<EeDataUpgradeFields> {
         self.upgrades.iter().flatten().find(|r| r.0 == handle && handle != 0).map(|r| r.1)
     }
     pub fn animal_handle(&self, slot: i32) -> u64 {
@@ -232,28 +232,28 @@ impl SimulationData {
             0
         }
     }
-    fn animal(&self, h: u64) -> Option<&(EeDataAnimalFields, usize)> {
+    fn animal(&self, h: u64) -> Option<&(EeDataAnimalFields, u64)> {
         self.animals.get(usize::try_from(h.checked_sub(1)?).ok()?)
     }
     pub fn animal_fields(&self, h: u64) -> Option<EeDataAnimalFields> {
         Some(self.animal(h)?.0)
     }
-    pub fn animal_media(&self, h: u64) -> Option<usize> {
+    pub fn animal_media(&self, h: u64) -> Option<u64> {
         Some(self.animal(h)?.1)
     }
     pub fn find_animal_id(&self, unit_type: i32) -> Option<i32> {
         self.animals.iter().rev().find(|(a, _)| a.unit_type == unit_type).map(|(a, _)| a.animal_id)
     }
-    pub fn media_handle(&self, index: usize) -> usize {
+    pub fn media_handle(&self, index: usize) -> u64 {
         self.media.get(index).copied().unwrap_or(0)
     }
-    pub fn button_handle(&self, index: usize) -> usize {
+    pub fn button_handle(&self, index: usize) -> u64 {
         self.buttons.get(index).and_then(Option::as_ref).map_or(0, |r| r.0)
     }
-    pub fn button_ref(&self, handle: usize) -> Option<&Weak<dyn Button>> {
+    pub fn button_ref(&self, handle: u64) -> Option<&Weak<dyn Button>> {
         Some(&self.buttons.iter().flatten().find(|r| r.0 == handle)?.1)
     }
-    pub fn button(&self, handle: usize) -> Option<Arc<dyn Button>> {
+    pub fn button(&self, handle: u64) -> Option<Arc<dyn Button>> {
         self.button_ref(handle)?.upgrade()
     }
 }
@@ -282,6 +282,18 @@ mod tests {
         assert_eq!(data.starting_resources(usize::MAX), None);
         assert_eq!(data.entry(5), EeDataWorldEntry::default());
         assert_eq!((EeDataWorldEntry::SIZE, DbUpgrade::SIZE), (28, 240));
+    }
+
+    #[test]
+    fn upgrade_lookups_distinguish_handles_with_the_same_low_word() {
+        let low = EeDataUpgradeFields { max_level: 1, ..Default::default() };
+        let high = EeDataUpgradeFields { max_level: 2, ..Default::default() };
+        let key = 0x1_0000_0001;
+        let data = SimulationData { upgrades: vec![Some((1, low)), Some((key, high))], ..Default::default() };
+        assert_eq!(data.upgrade_handle(1), key);
+        assert_eq!(data.upgrade_by_addr(key), Some(high));
+        assert_eq!(data.upgrade_by_addr(1), Some(low));
+        assert_eq!(data.upgrade_by_addr(key + (1 << 32)), None);
     }
 
     #[test]

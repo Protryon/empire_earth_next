@@ -35,7 +35,7 @@ impl IconBarHost for Mods {
     }
     fn icon(&mut self, unit: IconUnit, _: &ee_sim::World) -> (Option<ButtonHandle>, f32) {
         let (id, _, health) = self.of(unit);
-        (ButtonHandle::from_raw(id as usize * 100), health)
+        (ButtonHandle::from_raw(id as u64 * 100), health)
     }
     fn id(&mut self, unit: IconUnit, _: &ee_sim::World) -> SavedUnitId {
         SavedUnitId::new(self.of(unit).0)

@@ -107,7 +107,7 @@ impl AreaRoster for World {
                 let c = unit.complex?;
                 match kind {
                     Town => {
-                        let cu = self.units[c.raw() - 1];
+                        let cu = self.units[c.fixture_tag() - 1];
                         let x = (i as i32 + 1) * 10;
                         (cu.land_building
                             && cu.container.is_none()

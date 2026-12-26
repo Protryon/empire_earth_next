@@ -93,6 +93,28 @@ fn group(file: &mut NativeFields<'_>, known: &BTreeSet<SavedUnitId>) -> Result<N
 
 /// Native Load restores the purchased list, not its effects. Replay needs the
 /// complete roster and is responsible for rebuilding deferred upgrades.
+fn civilization(file: &mut NativeFields<'_>, version: (u32, u32)) -> Result<EeGameCivFields, &'static str> {
+    let mut civilization = EeGameCivFields::default();
+    for _ in 0..file.number()? {
+        civilization.purchased_upgrades.push(CivUpgrade::from_record(file.number()?));
+    }
+    civilization.available_points = file.number()?;
+    civilization.max_points = file.number()?;
+    civilization.no_points_added = file.flag()?;
+    civilization.unchanged = file.flag()?;
+    civilization.name = WideText::from_bytes(file.text()?);
+    // From 0.296 the purchased upgrades are followed by the mod's class substitutions.
+    if crate::save_versions::EESaveHasReplacedUnits(version.0, version.1) {
+        for _ in 0..file.number()? {
+            let (old, new) = (file.number()? as i32, file.number()? as i32);
+            let pair = crate::tech::traits::ReplacedUnit::from_numbers(old, new)
+                .map_err(|_| "invalid native civilization replacement")?;
+            civilization.replaced_units.push(pair);
+        }
+    }
+    Ok(civilization)
+}
+
 fn install_civilization(
     world: &mut crate::World,
     id: PlayerId,
@@ -190,15 +212,7 @@ impl NativePlayerState {
         saved.num_capitols = file.number()? as i32;
         saved.shared_los = file.flag()?;
         saved.chat_type = file.number()?;
-        let mut civilization = EeGameCivFields::default();
-        for _ in 0..file.number()? {
-            civilization.purchased_upgrades.push(CivUpgrade::from_record(file.number()?));
-        }
-        civilization.available_points = file.number()?;
-        civilization.max_points = file.number()?;
-        civilization.no_points_added = file.flag()?;
-        civilization.unchanged = file.flag()?;
-        civilization.name = WideText::from_bytes(file.text()?);
+        let civilization = civilization(&mut file, version)?;
         let members = own.iter().copied().collect();
         let mut groups: [NativeGroup; 20] = Default::default();
         for hotkey in &mut groups {
@@ -280,6 +294,27 @@ impl NativePlayerState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saved_class_replacements_end_before_the_first_hotkey_group() {
+        use crate::tech::traits::ReplacedUnit;
+        let mut civ = EeGameCivFields { name: WideText::from_bytes(b"Rome"), ..Default::default() };
+        civ.purchased_upgrades.push(CivUpgrade::new(1, 21));
+        civ.replaced_units.push(ReplacedUnit::from_numbers(27, 412).unwrap());
+        let mut saved = ee_base::fs::MemoryBuffer::new(64, true, 1);
+        civ.save(&mut saved).unwrap();
+        let body = saved.contents();
+        let mut older = NativeFields(body);
+        assert!(civilization(&mut older, (0, 295)).unwrap().replaced_units.is_empty());
+        assert_eq!(older.0.len(), 12);
+        for end in (body.len() - 12)..body.len() {
+            assert!(civilization(&mut NativeFields(&body[..end]), (0, 296)).is_err());
+        }
+        let with_group = [body, &[9, 0, 0, 0]].concat();
+        let mut file = NativeFields(&with_group);
+        assert_eq!(civilization(&mut file, crate::save_versions::CURRENT).unwrap(), civ);
+        assert_eq!(file.number(), Ok(9));
+    }
 
     #[test]
     fn civilization_install_keeps_pending_order_and_rejects_missing_inputs_before_writing() {

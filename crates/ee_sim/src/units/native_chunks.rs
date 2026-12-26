@@ -94,6 +94,7 @@ impl NativeChunks {
         engines: &[crate::ai::manifest::Entry],
         display_weather: bool,
     ) -> Result<super::NativeSetup, &'static str> {
+        self.header.check_rows(world.tech().rows())?;
         // Lua scripts use the original map seed. Physics resumes from its
         // separate random stream in chunk 8.
         let mut world = world;

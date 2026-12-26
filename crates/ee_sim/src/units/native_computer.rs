@@ -67,7 +67,9 @@ pub struct NativeComputer {
     pub engine: Option<Vec<u8>>,
     pub strategy: Option<next_save::NextSave>,
     pub strategy_len: usize,
-    pub units: Option<UnitsState>,
+    /// Keep the original block until the map is installed. From 0.292 a danger grid and a
+    /// pending wall route can precede the per-unit state, and must be checked against that map.
+    pub units: Option<Box<[u8]>>,
     /// From 0.286, the seat may override the match difficulty.
     pub own_difficulty: Option<u8>,
 }
@@ -139,7 +141,7 @@ impl NativeComputer {
         }
         let handle = CpHandle::from(seat.handle());
         if let Some(units) = &self.units {
-            if !units_bind::units_load(world, handle, &units.save()) {
+            if !units_bind::checkpoint::restore_player(world, handle, units) {
                 return Err("invalid native controller unit memory");
             }
         }
@@ -207,11 +209,10 @@ impl NativeComputer {
         let units = if units.is_empty() {
             None
         } else {
-            let mut state = UnitsState::default();
-            if !state.load(units) {
+            if !crate::save_versions::EESaveHasDangerLayers(major, minor) && !UnitsState::default().load(units) {
                 return Err("invalid saved AI unit state");
             }
-            Some(state)
+            Some(Box::from(units))
         };
         let own_difficulty = if crate::save_versions::EESaveHasComputerDifficulty(major, minor) {
             let [value] = file.take().ok_or("truncated computer difficulty")?;
@@ -309,6 +310,28 @@ mod tests {
         assert_eq!(ai.resolve_engine(&engines), Ok(Some(&engines[1])));
         ai.engine = Some(b"none".to_vec());
         assert_eq!(ai.resolve_engine(&engines), Ok(None));
+        // The same per-unit state can be bare or wrapped with the last terrain scan.
+        let bare = UnitsState::default().save();
+        let mut layered = b"EADG\x01".to_vec();
+        layered.extend([1i32, 1, 14, 0, -1].into_iter().flat_map(i32::to_le_bytes));
+        layered.extend(&bare);
+        for (minor, block, accepted) in [(291, &bare, true), (291, &layered, false), (292, &layered, true)] {
+            let mut saved = data[..end + 4].to_vec();
+            saved.extend((block.len() as u32).to_le_bytes());
+            saved.extend(block);
+            saved.extend([2, 99]);
+            let mut input = saved.as_slice();
+            let result = NativeComputer::read(&mut input, (0, minor), sim_world);
+            if accepted {
+                let controller = result.unwrap();
+                assert_eq!(controller.units.as_deref(), Some(block.as_slice()));
+                assert_eq!(controller.own_difficulty, Some(2));
+                assert_eq!(input, &[99]);
+            } else {
+                assert_eq!(result.err(), Some("invalid saved AI unit state"));
+                assert_eq!(input, saved.as_slice());
+            }
+        }
         for len in [3, u32::MAX] {
             data[end..end + 4].copy_from_slice(&len.to_le_bytes());
             let mut input = data.as_slice();

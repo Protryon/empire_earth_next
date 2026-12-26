@@ -175,8 +175,7 @@ fn hud_reads_over_the_views() {
             assert_eq!(v.complex_unit_in(w).map(|u| u.id()), Some(77));
         });
     }
-    let selection: Vec<usize> = vec![citizen_h.raw(), airport_h.raw()];
-    let units: Vec<_> = selection.iter().map(|&u| ee_sim::ids::UnitHandle::from_raw(u).unwrap()).collect();
+    let units = [citizen_h, airport_h];
     let group = ee_sim::world::game_hooks::with_world_mut(|w| {
         let group = ee_sim::units::group_obj::detached(w, &units);
         let me = w.player_mut(me_id).unwrap();
@@ -563,5 +562,4 @@ fn hud_reads_over_the_views() {
         ee_sim::world::game_hooks::with_world(|sim_world| status_box_view(Some(citizen_unit), true, true, sim_world))
             == EeScreensHudUnit::default()
     );
-    drop(selection);
 }

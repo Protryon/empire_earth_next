@@ -77,7 +77,7 @@ struct Host {
 
 impl DebugSoundHost for Host {
     fn selected_sound(&mut self, _: Slider, _sim_world: &mut ee_sim::World) -> Option<SoundObjectHandle> {
-        SoundObjectHandle::from_raw(usize::from(self.selected))
+        SoundObjectHandle::from_raw(u64::from(self.selected))
     }
     fn set_volume(&mut self, _: SoundObjectHandle, volume: f32, _sim_world: &mut ee_sim::World) {
         self.volume = Some(volume);

@@ -125,7 +125,7 @@ impl Mock {
         Some(GoalId::fixture(GOAL + self.goals.len() as u32 - 1))
     }
     pub(crate) fn u(&mut self, unit: impl crate::ids::UnitHandleKey) -> &mut MockUnit {
-        &mut self.units[unit.key().expect("a unit").raw() - 1]
+        &mut self.units[unit.key().expect("a unit").fixture_tag() - 1]
     }
     pub(crate) fn g(&mut self, goal: Option<GoalId>) -> &mut MockGoal {
         &mut self.goals[(goal.unwrap().index() - GOAL) as usize]

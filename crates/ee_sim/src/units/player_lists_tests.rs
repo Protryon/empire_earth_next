@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, VecDeque};
 /// Reference counts by unit, the calls in order, the world's units by id (id = unit / 0x10).
 #[derive(Default)]
 struct Units {
-    counts: BTreeMap<usize, i64>,
+    counts: BTreeMap<u64, i64>,
     calls: Vec<RefChange>,
     world: Vec<UnitHandle>,
 }
@@ -27,7 +27,7 @@ impl UnitLookup for Units {
         (unit.raw() / 0x10) as u32
     }
     fn unit_by_id(&mut self, id: u32) -> Option<UnitHandle> {
-        self.world.iter().copied().find(|u| u.raw() / 0x10 == id as usize)
+        self.world.iter().copied().find(|u| u.raw() / 0x10 == u64::from(id))
     }
 }
 

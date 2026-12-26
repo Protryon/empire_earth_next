@@ -156,7 +156,7 @@ mod tests {
     use crate::world::graphic_effects::GraphicEffectId;
     use crate::world::outputs::Output;
 
-    fn effect(graphic_effect: usize, place: EffectPlace<'static>) -> Output {
+    fn effect(graphic_effect: u64, place: EffectPlace<'static>) -> Output {
         let graphic_effect = GraphicEffectId::from_handle(graphic_effect);
         Output::Effect { request: EffectRequest { graphic_effect, place }, reserved: None }
     }

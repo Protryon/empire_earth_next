@@ -688,13 +688,19 @@ fn unresolved_native_unit_links_still_block_a_portable_checkpoint() {
 
 #[test]
 fn portable_roster_keeps_a_retained_last_attacker_outside_the_live_population() {
-    use ee_sim::units::ffi::UnitLookup;
+    retained_attacker(false);
+    retained_attacker(true);
+}
+
+fn retained_attacker(on_map: bool) {
+    use ee_sim::{ids::TilePos, units::ffi::UnitLookup};
     let (mut source, [_, victim]) = roster(false, true);
     let attacker = SavedUnitId::from_parts(seat(), 8);
     // Form a dead, unindexed actor and mark its wire status as a
     // native ghost. Only installation can create its lookup-only ID.
     let mut unit = Box::new(Unit::new(true));
     unit.rts.unit_id = attacker.raw();
+    unit.rts.tile_xy = on_map.then_some([2, 1]);
     unit.rts.player = Some(seat());
     unit.rts.object_kind = ObjectKind::ComplexUnit;
     unit.unit.unit_class = Some(ClassId::new(5));
@@ -715,12 +721,19 @@ fn portable_roster_keeps_a_retained_last_attacker_outside_the_live_population() 
     owner.objects.upgrades.resize(92, None);
     owner.objects.upgrades[91] = Some(upgrade.unwrap());
     replay.set_player(seat(), owner);
+    if on_map {
+        terrain(&mut replay);
+    }
     archive.install(&mut replay).unwrap();
     archive.restore(&mut replay).unwrap();
     let victim = SavedUnitId::from_parts(seat(), 2);
     let key = replay.units().get_by_saved(victim).unwrap().complex.last_attacker.unwrap();
     let ghost = replay.units().get(key).unwrap();
     assert_eq!(ghost.rts.unit_id, attacker.raw());
+    assert_eq!(ghost.rts.tile, on_map.then_some(TilePos::new(2, 1)));
+    if on_map {
+        assert!(replay.map().unwrap().tile(2, 1).unwrap().is_units_empty());
+    }
     assert_eq!(ghost.reference_count, 1);
     assert!(!ghost.rts.is_valid && ghost.tile_node == Some(Default::default()));
     assert_eq!(UnitLookup::Live.resolve_in(&replay, attacker.raw()), ghost.key());
@@ -729,6 +742,11 @@ fn portable_roster_keeps_a_retained_last_attacker_outside_the_live_population() 
     assert_eq!(replay.player(seat()).unwrap().rts.unit_count, 2);
     UnitArchive::capture_roster(&replay).unwrap();
     assert_eq!(UnitArchive::capture(&replay).unwrap().encode().unwrap(), bytes);
+    if on_map {
+        replay.units_mut().get_mut(key).unwrap().rts.tile = None;
+        assert!(UnitArchive::capture(&replay).is_err());
+        replay.units_mut().get_mut(key).unwrap().rts.tile = Some(TilePos::new(2, 1));
+    }
     replay.units_mut().add_holder(key);
     assert!(UnitArchive::capture(&replay).is_err());
 }
@@ -783,7 +801,7 @@ fn behavior_slots_rebind_without_source_handles_and_reject_changed_content_befor
     use ee_data::tables::{EeDataUnitBehaviorFields, SimulationData};
     use ee_sim::ids::BehaviorId;
 
-    fn behavior(world: &mut World, handle: usize, can_flee: bool) {
+    fn behavior(world: &mut World, handle: u64, can_flee: bool) {
         let mut data = SimulationData::default();
         let fields = EeDataUnitBehaviorFields {
             can_flee,
@@ -815,14 +833,15 @@ fn behavior_slots_rebind_without_source_handles_and_reject_changed_content_befor
     fresh.set_player(seat(), owner);
     assert!(archive.install(&mut fresh).is_err());
     assert!(fresh.units().is_empty());
-    behavior(&mut fresh, 0x5678, false);
+    let new_handle = 0x1_0000_1234;
+    behavior(&mut fresh, new_handle, false);
     assert!(archive.install(&mut fresh).is_err());
     assert!(fresh.units().is_empty());
-    behavior(&mut fresh, 0x5678, true);
+    behavior(&mut fresh, new_handle, true);
     archive.install(&mut fresh).unwrap();
     let installed = fresh.units().get_by_saved(SavedUnitId::from_parts(seat(), 2)).unwrap();
     assert_eq!(installed.complex.behavior, Some(id));
-    assert_eq!(fresh.data().behavior_handle(id.index()), 0x5678);
+    assert_eq!(fresh.data().behavior_handle(id.index()), new_handle);
     assert_eq!(UnitArchive::capture(&fresh).unwrap().encode().unwrap(), bytes);
 
     let (mut target, [first, second]) = roster(true, true);

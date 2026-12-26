@@ -96,7 +96,7 @@ pub(super) fn facts(
             let target = goal.unit;
             let units = w.units();
             let behavior = crate::world::unit_fields::behavior_handle(w, u.behavior_id());
-            if let Some(index) = w.data.behavior_index(behavior as usize) {
+            if let Some(index) = w.data.behavior_index(behavior) {
                 f.stance = index as i32;
             }
             f.held = own_id.is_some_and(|id| st.held.contains(&id));

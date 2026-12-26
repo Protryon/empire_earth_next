@@ -88,7 +88,7 @@ mod tests {
     use super::*;
     use crate::cp::lists::CpCenter;
 
-    fn setup(unit: usize) -> (World, CpHandle) {
+    fn setup(unit: u64) -> (World, CpHandle) {
         let mut world = World::new();
         world.skip_handles(unit as u32);
         let mut player = Box::new(crate::world::Player::new_computer());

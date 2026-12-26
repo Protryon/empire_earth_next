@@ -306,12 +306,12 @@ pub fn count_in(w: &crate::World) -> usize {
 /// A live slot has a handle of index + 1, never the set address.
 pub fn set_handle_in(w: &crate::World, index: usize) -> Option<UnitSetHandle> {
     w.unit_classes().unit_sets.sets.get(index)?.as_ref()?;
-    UnitSetHandle::from_raw(index + 1)
+    UnitSetHandle::from_raw(index as u64 + 1)
 }
 
 /// Check a set handle in the supplied world. No set contains no units.
 pub fn contains_handle_in(w: &crate::World, handle: Option<UnitSetHandle>, unit_type: ClassId) -> bool {
-    handle.is_some_and(|set| contains_in(w, set.raw() - 1, unit_type))
+    handle.and_then(|set| usize::try_from(set.raw() - 1).ok()).is_some_and(|index| contains_in(w, index, unit_type))
 }
 
 /// Whether the slot is visible in the editor.

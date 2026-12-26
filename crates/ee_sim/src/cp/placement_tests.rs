@@ -111,7 +111,7 @@ impl Fake {
     }
     /// The record of a unit, to change it.
     pub fn record(&mut self, unit: UnitHandle) -> &mut EeCpUnitInfo {
-        &mut self.units[unit.raw() - 1]
+        &mut self.units[unit.fixture_tag() - 1]
     }
     fn unit_continent(&mut self, unit: impl Into<Option<UnitHandle>>) -> u16 {
         let t = self.unit(unit).tile;
@@ -156,7 +156,7 @@ impl PlaceHost for Fake {
         self.own
             .iter()
             .map(|&handle| {
-                let u = self.units[handle.raw() - 1];
+                let u = self.units[handle.fixture_tag() - 1];
                 OwnedPlacement {
                     unit_type: u.unit_type,
                     tile: u.tile,
@@ -173,7 +173,7 @@ impl PlaceHost for Fake {
     fn units_of_type(&mut self, unit_type: ClassId, _player_id: u32, units: &mut Vec<UnitHandle>) {
         units.clear();
         for &u in &self.own {
-            if self.units[u.raw() - 1].unit_type == unit_type {
+            if self.units[u.fixture_tag() - 1].unit_type == unit_type {
                 units.push(u);
             }
         }
@@ -194,22 +194,22 @@ impl PlaceHost for Fake {
         (0..self.centers.len()).map(|i| CenterHandle::fixture(0x1000 + i)).collect()
     }
     fn center_units(&mut self, center: CenterHandle) -> Vec<u32> {
-        self.centers[center.raw() - 0x1000].0.clone()
+        self.centers[center.fixture_tag() - 0x1000].0.clone()
     }
     fn center_unit(&mut self, center: CenterHandle) -> u32 {
-        self.centers[center.raw() - 0x1000].1
+        self.centers[center.fixture_tag() - 0x1000].1
     }
     fn center_active(&mut self, center: CenterHandle) -> bool {
-        self.centers[center.raw() - 0x1000].2
+        self.centers[center.fixture_tag() - 0x1000].2
     }
     fn center_set_order(&mut self, center: CenterHandle, ids: &[u32]) {
-        self.centers[center.raw() - 0x1000].0 = ids.to_vec();
+        self.centers[center.fixture_tag() - 0x1000].0 = ids.to_vec();
     }
     fn resolve(&mut self, id: u32) -> Option<UnitHandle> {
         self.units.iter().position(|u| u.id == id).map(|i| UnitHandle::fixture(i + 1))
     }
     fn unit(&mut self, unit: impl Into<Option<UnitHandle>>) -> EeCpUnitInfo {
-        unit.into().map(|unit| self.units[unit.raw() - 1]).unwrap_or_default()
+        unit.into().map(|unit| self.units[unit.fixture_tag() - 1]).unwrap_or_default()
     }
     fn within_drop_distance(&mut self, site: UnitHandle, ids: &[u32], area: f32) -> bool {
         let a = self.unit(site).tile;
@@ -222,7 +222,7 @@ impl PlaceHost for Fake {
         border_passes(tiles, site, |t| self.tile_terrain(t) == Some(TerrainType::LAND))
     }
     fn center_tile(&mut self, center: CenterHandle) -> Option<Tile> {
-        let (units, main, _) = &self.centers[center.raw() - 0x1000];
+        let (units, main, _) = &self.centers[center.fixture_tag() - 0x1000];
         super::resource_center::center_tile(
             units,
             *main,
@@ -374,7 +374,7 @@ impl PlaceHost for Fake {
                     .map(|(i, _)| UnitHandle::fixture(i + 1))
                     .collect()
             },
-            |handle| self.units[handle.raw() - 1].tile,
+            |handle| self.units[handle.fixture_tag() - 1].tile,
         )
     }
     fn effect_radii(&mut self, _class: ClassId) -> [Option<f32>; 4] {

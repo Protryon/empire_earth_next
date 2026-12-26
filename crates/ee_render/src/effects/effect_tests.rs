@@ -193,7 +193,7 @@ pub(crate) fn setup() -> (MutexGuard<'static, ()>, TestEffect, Box<LoadedGraphic
     let g = TestEffect::new(
         &ee_sim::world::game_hooks::test_shared().graphic_effects,
         ee_data::tables::EeDataGraphicEffectFields { id: 42, kind: 4, ..Default::default() },
-        GraphicObjectHandle::from_raw(addr(&*o) as usize),
+        GraphicObjectHandle::from_raw(addr(&*o)),
     );
     (guard, g, o)
 }
@@ -887,7 +887,7 @@ fn loading_fallback_parts_takes_one_draw_each_and_preserves_saved_bytes() {
         linked: [0; 3],
     });
     table.replace(rows);
-    let handle = GraphicObjectHandle::from_raw(addr(&*object) as usize);
+    let handle = GraphicObjectHandle::from_raw(addr(&*object));
     table.file_media(&[(handle.unwrap(), Some(4))]);
     let original = EffectRef::new(regions(), &MockUnits, graphics);
     original.attach(token, None, table.id(42), GraphicKind::EXPLOSION, false, sim_world);
@@ -936,7 +936,7 @@ fn a_2d_effect_saves_and_loads_its_parts() {
     fx(e, |x| {
         x.parts.push(Part {
             position: Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 },
-            object: GraphicObjectHandle::from_raw(addr(&*o) as usize),
+            object: GraphicObjectHandle::from_raw(addr(&*o)),
             tag: 10000,
             frame: 4,
             draw_frame: 9,
@@ -952,7 +952,7 @@ fn a_2d_effect_saves_and_loads_its_parts() {
     let mut rows: Vec<_> = (0..43).map(|_| None).collect();
     rows[42] = Some(ee_sim::world::graphic_effects::EffectRow {
         fields: token.graphic(g.id()).fields(),
-        object: GraphicObjectHandle::from_raw(addr(&*o) as usize),
+        object: GraphicObjectHandle::from_raw(addr(&*o)),
         linked: [0; 3],
     });
     token.session.graphic_effects.replace(rows);
@@ -970,15 +970,7 @@ fn a_2d_effect_saves_and_loads_its_parts() {
     let p = fx(copy, |o| o.parts[0]);
     assert_eq!(
         (p.position, p.object, p.tag, p.frame, p.draw_frame, p.time, p.done),
-        (
-            Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 },
-            GraphicObjectHandle::from_raw(addr(&*o) as usize),
-            10000,
-            4,
-            0,
-            0.5,
-            true
-        )
+        (Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 }, GraphicObjectHandle::from_raw(addr(&*o)), 10000, 4, 0, 0.5, true)
     );
     take();
     for x in [e, copy] {

@@ -47,7 +47,7 @@ impl Mock {
         crate::ids::UnitHandle::fixture(self.units.len() * 0x100)
     }
     fn u(&mut self, obj: impl crate::ids::UnitHandleKey) -> &mut MockUnit {
-        &mut self.units[obj.key().expect("a unit").raw() / 0x100 - 1]
+        &mut self.units[obj.key().expect("a unit").fixture_tag() / 0x100 - 1]
     }
 }
 

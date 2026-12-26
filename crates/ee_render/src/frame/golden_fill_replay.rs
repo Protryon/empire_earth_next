@@ -455,7 +455,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
             .map(|_| ee_sim::ids::TilePos::new(k.tile.0 as u16, k.tile.1 as u16));
         u.rts.player = ee_sim::ids::PlayerId::new(k.player as u8);
         u.unit.unit_class = Some(ClassId::new(k.class as u16));
-        u.unit.stats = ee_sim::ids::StatsHandle::from_raw(w.stats[k.stats] as usize);
+        u.unit.stats = ee_sim::ids::StatsHandle::from_raw(w.stats[k.stats]);
         if let Some(c) = &k.complex {
             u.rts.object_kind = ee_sim::units::kinds::ObjectKind::ComplexUnit;
             u.physical_model.location.m = c.transform;
@@ -484,7 +484,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
         w.unit_handles.push(handle.raw_u64());
     }
     // the pointers between units: a complex unit is its own, its parts, its cargo
-    let handles: Vec<usize> = w.unit_handles.iter().map(|&h| h as usize).collect();
+    let handles = &w.unit_handles;
     for (i, k) in f.units.iter().enumerate() {
         if let Some(c) = &k.complex {
             let cargo_ids: Vec<Option<ee_sim::ids::UnitId>> =

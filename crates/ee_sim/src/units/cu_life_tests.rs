@@ -407,8 +407,8 @@ fn swap_graphic_keeps_the_animation_progress() {
     swap_graphic(
         &mut h,
         AnimationProgress { unit: Some(UnitHandle::fixture(1)), state: 1, frame: 15 },
-        GraphicObjectHandle::from_raw(old as usize),
-        GraphicObjectHandle::from_raw(new as usize),
+        GraphicObjectHandle::from_raw(old),
+        GraphicObjectHandle::from_raw(new),
         sim_world,
     );
     assert!(h.asked(Trace::SetAnimationFrame, 0, 110));
@@ -936,7 +936,7 @@ fn copy_reads_each_owners_class_upgrade_and_resolves_links_again_after_media() {
     let mut class = crate::world::UnitClass::new();
     class.fields.unit_type = ClassId::new(2);
     world.unit_classes_mut().insert(key, class);
-    let mut insert = |slot: u8, upgrade: usize| {
+    let mut insert = |slot: u8, upgrade: u64| {
         let mut owner = Box::new(crate::world::Player::new());
         owner.objects.upgrades = vec![None, None, crate::ids::StatsHandle::from_raw(upgrade)];
         let player = crate::ids::PlayerId::new(slot).unwrap();

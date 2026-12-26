@@ -5,7 +5,7 @@
 //! table finds nothing either.
 
 use core::marker::PhantomData;
-use core::num::NonZeroUsize;
+use core::num::NonZeroU64;
 
 /// Every kind of issued key. The discriminant is part of the key's value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,18 +46,19 @@ pub trait IssuedKey: Copy {
     const KIND: KeyKind;
 
     /// Wrap a value made by the issuer.
-    fn from_issued(value: NonZeroUsize) -> Self;
+    fn from_issued(value: NonZeroU64) -> Self;
 }
 
 /// The bits of a key below its kind.
 pub const SERIAL_BITS: u32 = 48;
 const CATALOG_BITS: u32 = 32;
 
-/// Issues the keys of one table: the kind above bit 48 and a serial below it.
+/// Issues fixed-width identities. Bits 48..64 hold the kind, bits 32..48 the
+/// catalog, and bits 0..32 the serial within that catalog, even on wasm32.
 ///
-/// The owner keeps its issuer when it drops the records. All keys are below 2^53 and thus exact as an `f64`.
-/// Tables whose keys must also differ from those of their sibling tables number them within a catalog, which takes
-/// the upper 16 bits of the serial.
+/// The owner keeps its issuer when it drops the records. Sibling tables can
+/// use distinct catalogs. The current kinds keep every key below 2^53, so
+/// their values are exact in an `f64`.
 pub struct KeyIssuer<K> {
     issued: u64,
     key: PhantomData<fn() -> K>,
@@ -100,20 +101,20 @@ impl<K> KeyIssuer<K> {
 
 impl<K: IssuedKey> KeyIssuer<K> {
     pub fn issue(&mut self) -> K {
+        assert_ne!(self.issued as u32, u32::MAX, "record keys exhausted");
         self.issued += 1;
-        assert!(self.issued as u32 != 0, "record keys exhausted");
         let value = (K::KIND as u64) << SERIAL_BITS | self.issued;
-        K::from_issued(NonZeroUsize::new(value as usize).expect("a kind is not zero"))
+        K::from_issued(NonZeroU64::new(value).expect("a kind is not zero"))
     }
 
     /// The key for a record that joins the table: the one it holds from an earlier stay, or a new one if it has none
     /// or another record of the table has the same. A key taken back is not issued again.
     pub fn admit(&mut self, held: Option<K>, taken: impl FnOnce(K) -> bool) -> K
     where
-        K: Into<NonZeroUsize>,
+        K: Into<NonZeroU64>,
     {
         let Some(key) = held.filter(|&key| !taken(key)) else { return self.issue() };
-        let serial = key.into().get() as u64 & ((1 << SERIAL_BITS) - 1);
+        let serial = key.into().get() & ((1 << SERIAL_BITS) - 1);
         debug_assert_eq!(serial >> CATALOG_BITS, u64::from(self.catalog()), "a key of another catalog");
         self.issued = self.issued.max(serial);
         key
@@ -133,8 +134,8 @@ impl<K> core::fmt::Debug for KeyIssuer<K> {
 }
 
 /// The catalog an issued key was numbered in.
-pub fn catalog_of(key: usize) -> u16 {
-    (key as u64 >> CATALOG_BITS) as u16
+pub fn catalog_of(key: u64) -> u16 {
+    (key >> CATALOG_BITS) as u16
 }
 
 /// Declare key types with the kind each one carries.
@@ -144,11 +145,11 @@ macro_rules! issued_keys {
         $(
             $(#[$meta])*
             #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-            $vis struct $name(core::num::NonZeroUsize);
+            $vis struct $name(core::num::NonZeroU64);
 
             impl $name {
                 /// The value carried by interfaces that still take numbers.
-                $vis fn raw(self) -> usize {
+                $vis fn raw(self) -> u64 {
                     self.0.get()
                 }
             }
@@ -156,7 +157,7 @@ macro_rules! issued_keys {
             impl $crate::keys::IssuedKey for $name {
                 const KIND: $crate::keys::KeyKind = $crate::keys::KeyKind::$kind;
 
-                fn from_issued(value: core::num::NonZeroUsize) -> Self {
+                fn from_issued(value: core::num::NonZeroU64) -> Self {
                     Self(value)
                 }
             }
@@ -188,14 +189,26 @@ mod tests {
         let key = last.issue().raw();
         assert!(!last.is_unused());
         assert_eq!((catalog_of(key), last.catalog(), catalog_of(a.raw())), (u16::MAX, u16::MAX, 0));
-        assert_eq!(key as f64 as usize, key);
+        assert_eq!(key as f64 as u64, key);
+    }
+
+    #[test]
+    fn the_highest_catalog_keeps_its_kind_and_all_32_serial_bits() {
+        let mut keys = KeyIssuer::<First>::in_catalog(u16::MAX);
+        assert_eq!(keys.issue().raw(), 0x000c_ffff_0000_0001);
+        keys.skip_to(u32::MAX - 1);
+        let last = keys.issue().raw();
+        assert_eq!(last, 0x000c_ffff_ffff_ffff);
+        assert_eq!(last as f64 as u64, last);
+        assert_eq!(catalog_of(last), u16::MAX);
+        assert_eq!(size_of::<Option<First>>(), 8);
     }
 
     #[test]
     #[should_panic(expected = "record keys exhausted")]
     fn a_catalog_never_runs_into_the_next_one() {
         let mut keys = KeyIssuer::<First>::in_catalog(3);
-        keys.issued |= u64::from(u32::MAX);
+        keys.skip_to(u32::MAX);
         keys.issue();
     }
 }

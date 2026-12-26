@@ -127,7 +127,7 @@ mod links_tests {
         for (i, slot) in slots.into_iter().enumerate() {
             links.set_media(MediaLink::Sound(slot, SoundObjectHandle::fixture(i + 3)));
         }
-        let sounds = |tags: [usize; 2]| tags.map(SoundObjectHandle::from_raw);
+        let sounds = |tags: [u64; 2]| tags.map(SoundObjectHandle::from_raw);
         assert_eq!(
             (links.button, links.model),
             (Some(ButtonHandle::fixture(1)), Some(GraphicObjectHandle::fixture(2)))

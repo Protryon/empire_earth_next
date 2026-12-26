@@ -545,23 +545,23 @@ struct Chain {
 
 impl CloakHost for Chain {
     fn change_cloakable(&mut self, u: UnitHandle, value: bool) -> bool {
-        if self.flags[u.raw() - 1][0] == value {
+        if self.flags[u.fixture_tag() - 1][0] == value {
             return false;
         }
         self.writes.push((u.raw_u64(), 0, value));
-        self.flags[u.raw() - 1][0] = value;
+        self.flags[u.fixture_tag() - 1][0] = value;
         true
     }
     fn change_cloaked(&mut self, u: UnitHandle, value: bool) -> bool {
-        if self.flags[u.raw() - 1][1] == value {
+        if self.flags[u.fixture_tag() - 1][1] == value {
             return false;
         }
         self.writes.push((u.raw_u64(), 1, value));
-        self.flags[u.raw() - 1][1] = value;
+        self.flags[u.fixture_tag() - 1][1] = value;
         true
     }
     fn next_part(&mut self, u: UnitHandle) -> Option<UnitHandle> {
-        (u.raw() < 3).then(|| UnitHandle::fixture(u.raw() + 1))
+        (u.raw() < 3).then(|| UnitHandle::fixture(u.fixture_tag() + 1))
     }
 }
 

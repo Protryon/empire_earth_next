@@ -244,7 +244,7 @@ mod tests {
     use std::panic::Location;
     use std::sync::Mutex;
 
-    fn request(id: usize) -> EffectRequest<'static> {
+    fn request(id: u64) -> EffectRequest<'static> {
         let place = EffectPlace::Placed { at: Ge3DPoint::default() };
         EffectRequest { graphic_effect: GraphicEffectId::from_handle(id), place }
     }

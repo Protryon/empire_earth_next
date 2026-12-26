@@ -139,7 +139,7 @@ impl UnitArchive {
             u.unit.stats = stats;
             // The goal queues it rebuilds name their unit.
             world.units_mut().name(&mut u);
-            row.apply(&mut u, command);
+            row.apply(&mut u, command, row.ghost_tile(world));
             models.apply(id, &mut u);
             let units = world.units_mut();
             let (key, _) = units.insert(u, false);

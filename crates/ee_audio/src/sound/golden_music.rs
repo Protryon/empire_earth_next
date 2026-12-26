@@ -26,7 +26,7 @@ struct Fake<'g> {
     epoch: i32,
     techs: bool,
     player: bool,
-    song_ids: BTreeMap<usize, i32>,
+    song_ids: BTreeMap<u64, i32>,
 }
 
 /// A score, by its id.
@@ -37,7 +37,7 @@ fn raw(id: Option<ScoreId>) -> i32 {
     id.map_or(-1, ScoreId::raw)
 }
 
-fn song_label(s: Option<Song>) -> usize {
+fn song_label(s: Option<Song>) -> u64 {
     s.map_or(0, |s| s.0)
 }
 
@@ -123,7 +123,7 @@ impl Host for Fake<'_> {
     }
     fn random_song(&mut self, epoch: i32) -> Option<Song> {
         let a = self.answer(&format!("random_song {epoch}"));
-        let k: usize = a.strip_prefix('M').unwrap().parse().unwrap();
+        let k: u64 = a.strip_prefix('M').unwrap().parse().unwrap();
         Some(Song(k))
     }
     fn song_load(&mut self, s: Song) {

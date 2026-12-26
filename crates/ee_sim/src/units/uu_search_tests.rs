@@ -104,7 +104,7 @@ impl SearchData for Mock {
     }
     fn class(&mut self, unit: Option<UnitHandle>) -> Option<UnitClassHandle> {
         self.log.push(Event::Class(unit));
-        unit.map(|unit| UnitClassHandle::fixture(unit.raw()))
+        unit.and_then(|unit| UnitClassHandle::from_raw(unit.raw()))
     }
     fn priest(&mut self, _class: Option<UnitClassHandle>) -> bool {
         false

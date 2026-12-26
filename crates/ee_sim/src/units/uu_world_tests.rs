@@ -53,7 +53,7 @@ struct World {
 }
 
 fn h_of(obj: UnitHandle) -> usize {
-    obj.raw() / 0x100 - 1
+    obj.fixture_tag() / 0x100 - 1
 }
 
 impl World {

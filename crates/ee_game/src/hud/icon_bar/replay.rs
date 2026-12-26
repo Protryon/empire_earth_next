@@ -117,7 +117,7 @@ impl<T: ReplayHost + ?Sized> IconBarHost for T {
         let button = read(self, EE_SCREENS_IB_OP_BUTTON);
         let hit_points = read(self, EE_SCREENS_IB_OP_HIT_POINTS) as i32;
         let max = read(self, EE_SCREENS_IB_OP_MAX_HIT_POINTS) as i32;
-        (ButtonHandle::from_raw(button as usize), hit_points as f32 / max as f32)
+        (ButtonHandle::from_raw(button as u64), hit_points as f32 / max as f32)
     }
     fn id(&mut self, unit: IconUnit, _: &ee_sim::World) -> SavedUnitId {
         SavedUnitId::new(self.op(EE_SCREENS_IB_OP_UNIT_ID, trace(unit), 0, &mut []) as u32)

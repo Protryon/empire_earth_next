@@ -2343,7 +2343,7 @@ mod cp_behavior_tests {
 
 /// `GetRandom`'s pick: the epoch's shuffled order, refilled when empty by drawing each next song from the songs not
 /// yet drawn (`draw(0, left - 1)`, the music's generator), then taken from its end; `None` for an epoch without songs.
-pub fn pick_song(songs: &[usize], shuffled: &mut Vec<usize>, mut draw: impl FnMut(i32, i32) -> i32) -> Option<usize> {
+pub fn pick_song(songs: &[u64], shuffled: &mut Vec<u64>, mut draw: impl FnMut(i32, i32) -> i32) -> Option<u64> {
     if shuffled.is_empty() && !songs.is_empty() {
         let mut left = songs.to_vec();
         while !left.is_empty() {
@@ -2363,7 +2363,7 @@ mod song_tests {
         let mut shuffled = Vec::new();
         let mut draws = Vec::new();
         // always the last song left: the order reversed, then played from the end: the original order
-        let mut pick = |shuffled: &mut Vec<usize>| {
+        let mut pick = |shuffled: &mut Vec<u64>| {
             pick_song(&[10, 20, 30], shuffled, |a, b| {
                 draws.push((a, b));
                 b

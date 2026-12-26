@@ -935,7 +935,7 @@ fn the_class_graphic_follows_the_tile_size() {
         known::unit::FOUNDATION_AIRPORT,
     ] {
         let mut stats = crate::world::UnitClassUpgrade::new(None);
-        stats.links.model = GraphicObjectHandle::from_raw(index.index());
+        stats.links.model = GraphicObjectHandle::from_raw(index.index() as u64);
         let slot = index.index();
         if p.objects.upgrades.len() <= slot {
             p.objects.upgrades.resize(slot + 1, None);
@@ -952,12 +952,15 @@ fn the_class_graphic_follows_the_tile_size() {
         (5, known::unit::FOUNDATION_6X6),
     ] {
         class.fields.tile_size = size;
-        assert_eq!(foundation_graphic(&w, Some(id), Some(&class)), GraphicObjectHandle::from_raw(upgrade.index()));
+        assert_eq!(
+            foundation_graphic(&w, Some(id), Some(&class)),
+            GraphicObjectHandle::from_raw(upgrade.index() as u64)
+        );
     }
     class.fields.unit_type = known::unit::B_AIRPORT;
     assert_eq!(
         foundation_graphic(&w, Some(id), Some(&class)),
-        GraphicObjectHandle::from_raw(known::unit::FOUNDATION_AIRPORT.index())
+        GraphicObjectHandle::from_raw(known::unit::FOUNDATION_AIRPORT.index() as u64)
     );
     assert!(foundation_graphic(&w, None, Some(&class)).is_none());
     class.fields.unit_type = known::unit::B_ROBOTIC_FARM;
