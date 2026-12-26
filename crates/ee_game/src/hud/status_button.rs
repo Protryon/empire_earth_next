@@ -20,40 +20,7 @@ use crate::hud::main_form::UnitMenu;
 use crate::hud::resource::Resource;
 use crate::input::mouse_modes::MouseMode;
 
-/// A market trade: 100 of a resource bought or sold for gold.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Trade {
-    pub resource: Resource,
-    pub sell: bool,
-}
-
-/// The market's trades in the order of its buttons: food, wood, stone and gold bought, then sold.
-pub const TRADES: [Trade; 8] = {
-    const fn trade(resource: Resource, sell: bool) -> Trade {
-        Trade { resource, sell }
-    }
-    [
-        trade(Resource::Food, false),
-        trade(Resource::Wood, false),
-        trade(Resource::Stone, false),
-        trade(Resource::Iron, false),
-        trade(Resource::Food, true),
-        trade(Resource::Wood, true),
-        trade(Resource::Stone, true),
-        trade(Resource::Iron, true),
-    ]
-};
-
-impl Trade {
-    /// The resource and the amount it takes: 100 of the resource to sell, or a purchase's price in gold.
-    fn needs(self, price: i64) -> (Resource, i64) {
-        if self.sell {
-            (self.resource, 100)
-        } else {
-            (Resource::Gold, price)
-        }
-    }
-}
+pub use ee_hud::panel::{Trade, TRADES};
 
 /// A message a press sends to the simulation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
