@@ -82,7 +82,7 @@ fn frame(world: &World, local: PlayerId) -> Frame {
         actors.push(Actor {
             id: unit.rts.unit_id,
             owner,
-            class: class.raw() as u16,
+            class: class.raw(),
             pos,
             yaw: model.location.yaw(),
             scale: model.scale,
