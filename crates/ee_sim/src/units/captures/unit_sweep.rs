@@ -20,7 +20,7 @@
 //! Placement and completion can each change the arena, so the sweep
 //! passes stable unit IDs across those boundaries and resolves them again.
 
-use crate::ids::ClassId;
+use crate::ids::{ClassId, SavedUnitId};
 use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::unit_ids::{Domains, EEUnitCategory};
 use crate::world::{PlayerView, UnitView};
@@ -63,6 +63,10 @@ const PRODUCER_TYPES: [ClassId; 5] = [
     known::unit::S11_ENTERPRISE_AIRCRAFT_CARRIER,
     known::unit::SP15_SPACE_CARRIER,
 ];
+/// Each player retains saved identities across placement and production.
+/// Resolve a producer in the current arena before issuing an order.
+pub type ProducerIds = [Option<SavedUnitId>; PRODUCER_TYPES.len()];
+
 const TRAFFIC: [Option<usize>; 5] = [None, Some(AIRPORT), Some(CARRIER), Some(2), Some(SPACE_CARRIER)];
 
 /// Visit each perimeter from top to bottom and left to right. A producer
@@ -162,7 +166,7 @@ fn anchor(world: &crate::World, player: PlayerView<'_>) -> Option<UnitHandle> {
 fn producer_plan(
     world: &crate::World,
     anchor: &crate::world::Unit,
-    id: u32,
+    id: Option<SavedUnitId>,
     index: usize,
 ) -> Option<(UnitClassHandle, [i32; 2])> {
     if producer_in(world, id).is_some() {
@@ -187,7 +191,7 @@ impl ProducerPlans {
         &mut self,
         world: &crate::World,
         player: PlayerView<'_>,
-        ids: &[u32; 5],
+        ids: &ProducerIds,
     ) -> Option<(usize, ClassId, UnitClassHandle, [i32; 2])> {
         self.anchor = self.anchor.or_else(|| anchor(world, player));
         let unit = world.units().get_by_handle(self.anchor)?;
@@ -213,10 +217,8 @@ pub struct Production {
     before: u32,
 }
 
-fn producer_in(world: &crate::World, id: u32) -> Option<UnitHandle> {
-    if id == 0 {
-        return None;
-    }
+fn producer_in(world: &crate::World, id: Option<SavedUnitId>) -> Option<UnitHandle> {
+    let id = id?.raw();
     UnitView::from_world_saved_id(world, id)
         .or_else(|| UnitView::from_world_handle(world, world.unit_store.object_of(id)?))
         .filter(|u| u.hit_points() > 0 && u.has_tile_node() && u.tile_xy().is_some())
@@ -236,7 +238,7 @@ fn next_production(
     world: &crate::World,
     player: PlayerView<'_>,
     anchor: UnitHandle,
-    producers: &[u32; 5],
+    producers: &ProducerIds,
     classes: &mut impl Iterator<Item = usize>,
     pending: Option<Production>,
     failed: &mut i64,
@@ -321,7 +323,7 @@ pub struct Orders {
 }
 
 impl Orders {
-    pub fn start(w: &crate::World, first: usize, end: usize, opponent: &[u32; 5], town: UnitHandle) -> Self {
+    pub fn start(w: &crate::World, first: usize, end: usize, opponent: &ProducerIds, town: UnitHandle) -> Self {
         Self {
             candidates: (first..end).step_by(2),
             targets: [CARRIER, DOCK, SPACE_CARRIER].map(|i| producer_in(w, opponent[i])),
@@ -334,7 +336,7 @@ impl Orders {
         w: &crate::World,
         player: PlayerView<'_>,
         anchor: UnitHandle,
-        producers: &[u32; 5],
+        producers: &ProducerIds,
         pending: Option<Production>,
         failed: &mut i64,
     ) -> Option<Command> {
