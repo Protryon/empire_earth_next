@@ -233,6 +233,8 @@ impl SinglePlayer {
     /// The screen laid out at `size` (`R`: the game's renderer, or a test's).
     pub fn view<R: UiRenderer + 'static>(&self, size: Size) -> Element<'_, Message, R> {
         let (sx, sy) = (size.width / DESIGN.width, size.height / DESIGN.height);
+        // On tall screens the button is narrower than height-based type assumes.
+        let font_scale = sy.min(sx * 1.27);
         let mut layers: Vec<Element<'_, Message, R>> = vec![iced_widget::image(self.assets.background.clone())
             .width(Length::Fill)
             .height(Length::Fill)
@@ -243,7 +245,7 @@ impl SinglePlayer {
         let title_rect = theme::scale_rect([312.0, 17.0, 712.0, 61.0], size);
         let title = container(
             text(self.texts.title.clone())
-                .size(36.0 * sy)
+                .size(36.0 * sy.min(sx))
                 .font(theme::serif(iced_core::font::Weight::Bold))
                 .color(TITLE_COLOR),
         )
@@ -259,7 +261,7 @@ impl SinglePlayer {
 
         // Six gold buttons in toolkit control order (controls 1..=6, `tahoma_22_bold`)
         let mut skin = self.assets.skin.clone();
-        skin.text_size = 22.0 * sy;
+        skin.text_size = 22.0 * font_scale;
         for (n, b) in BUTTONS.iter().enumerate() {
             let label = self.texts.labels.get(n).cloned().unwrap_or_default();
             let r = button_rect(b, size);
@@ -273,7 +275,7 @@ impl SinglePlayer {
         // Player Name label (`sp_player_name_label`, control 7, `tahoma_16_bold`)
         let label_rect = theme::scale_rect([220.0, 125.0, 520.0, 145.0], size);
         let name_label = text(self.texts.player_name_label.clone())
-            .size(16.0 * sy)
+            .size(16.0 * sy.min(sx * 1.65))
             .font(theme::sans(iced_core::font::Weight::Bold))
             .color(Color::BLACK);
         layers.push(theme::place(
@@ -291,7 +293,7 @@ impl SinglePlayer {
                 text_input("", &self.player_name)
                     .on_input(Message::PlayerNameChanged)
                     .font(theme::sans(iced_core::font::Weight::Normal))
-                    .size(14.0 * sy)
+                    .size(14.0 * sy.min(sx * 1.7))
                     .padding([1.0 * sy, 2.0 * sx])
                     .width(Length::Fill)
                     .style(|_theme, status| {

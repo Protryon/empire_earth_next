@@ -176,6 +176,51 @@ total. One unfinished game became a loss. This map remains a
 defense test. These are Classic opponents on the original map,
 with different decisions from the human game.
 
+## Should Classic wait longer between granaries?
+
+Keep the one-minute wait. Both policies counted only usable
+foundations. The alternative waited three minutes after a request
+if at least four fields were still unfinished and fewer than four
+were safe. This could give the builders time to finish a granary
+before the next one took more wood.
+
+We reused the nine affected maps. Draw the same numbers in both
+games at the first extra request under the one-minute rule. Include
+the pair even if the longer wait first takes effect much later.
+The unmodified opponent and openings stayed the same. We recomputed
+the common stopping time for each pair, so the one-minute totals
+can differ from the earlier comparison.
+
+| [First 30 minutes, 36 pairs](results/classic_farm_capacity_wait_windows.csv) | One minute | Three minutes |
+| --- | ---: | ---: |
+| Granaries paid for | 249 | 229 |
+| Wood spent on those orders | 29,548 | 27,333 |
+| Food delivered to new granaries | 99,607 | 87,478 |
+| Food delivered to all sites | 329,587 | 321,932 |
+| Gold delivered | 101,099 | 104,952 |
+| Military exchange | +4,505 | +13,350 |
+| Completed buildings lost | 197 | 225 |
+| Land workers alive | 4,797 | 4,628 |
+
+The longer wait helped early gold and military exchange. Over the
+[full comparisons](results/classic_farm_capacity_wait_games.csv)
+it reduced total deliveries by 59,545, a mean loss of 1,654 and
+a median loss of 98. There were 17 gains, 18 declines and one tie.
+Average the draws within each map first and eight of nine maps
+lost income, with a median loss of 2,132. Military exchange fell
+by 913 on average and 620 at the median. Classic lost 108 fewer
+workers in combat and killed 292 fewer enemy workers. Wins rose
+from eight to nine and losses from three to four.
+
+On the High opening, the longer wait cost only 225 in deliveries
+across [four half hours](results/classic_farm_capacity_wait_high_windows.csv),
+but completed building losses rose from 36 to 85. In the
+[long comparisons](results/classic_farm_capacity_wait_high_games.csv)
+military exchange improved in all four. Classic also lost 434
+more workers in combat, delivered 72,604 less and lost two games
+that previously reached the time limit. Military exchange alone
+would give the wrong recommendation here.
+
 ## Reproduce the farm comparison
 
 Use a separate checkout of `c0169caea9` as the working directory,
@@ -235,6 +280,27 @@ while read -r seed seat ms spare; do
     done
 done <"$out/decisions"
 python3 -IB "$p/farm_capacity.py" "${args[@]}" --score "$out/$trial"
+```
+
+For the direct comparison, continue from the ordinary one-minute
+run above. Reuse its games and decision times. Run the three-minute
+policy on the same affected maps before preparing the extra draws.
+
+```bash
+mkdir -p "$a/rngspacedPlots00"
+cp "$a/rnghome00/main.lua" "$a/rngspacedPlots00/"
+patch -s -F0 -o "$a/rngspacedPlots00/econ.lua" "$a/rngsafePlots00/econ.lua" <"$p/escort_trials/spacedPlots.patch"
+while read -r seed seat ms spare; do
+    play_farm "$seed" "$seat" rngspacedPlots00
+done <"$out/decisions"
+python3 -IB "$p/farm_capacity.py" "${args[@]}" --compare-waits --prepare "$a" >"$out/waits"
+cmp "$out/decisions" "$out/waits"
+while read -r seed seat ms spare; do
+    for n in "${counts[@]:1}"; do
+        play_farm "$seed" "$seat" "rngspacedPlotsAt${ms}R${n}00"
+    done
+done <"$out/waits"
+python3 -IB "$p/farm_capacity.py" "${args[@]}" --compare-waits --score "$out/wait"
 ```
 
 The [scorer](../../tools/classic_ai/pilots/recovery/farm_capacity.py)

@@ -16,6 +16,19 @@ class FarmCapacity(unittest.TestCase):
     load = "EE-AI 120 p1 - deposit unit=55 store=42 res=2 amount=15"
     game = [request, planned, ordered, start, planted, load]
 
+    def test_wait_comparison_keeps_unchanged_games_at_the_original_request(self):
+        def check(reports, order=None):
+            # Stop before the first window so only the decision is checked.
+            return list(farm.windows_for_pair(reports, 9, 1, 20, 10, 300, order,
+                                              ("safePlots", "spacedPlots"), 0, ""))
+        self.assertEqual(check([self.game, self.game]), [])
+        self.assertEqual(check([self.game, []], 25), [])
+        early = self.request.replace("20", "10")
+        for reports, at in (([[], self.game], None), ([self.game, [early]], None),
+                            ([self.game, self.game], 19)):
+            with self.assertRaisesRegex(ValueError, "original demand"):
+                check(reports, at)
+
     def test_anchor_is_first_extra_request_even_when_payment_is_delayed(self):
         later = self.request.replace("20", "120")
         self.assertEqual(farm.proposal([[later], self.game], 1), (20, 10))

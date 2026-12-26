@@ -8,6 +8,11 @@ whole. It runs on Windows, macOS and Linux from a single codebase.
 
 This repository contains no game data from the original release. You need a legal copy of the game to play.
 
+**[Play in your browser](https://play.eenext.workers.dev/)** with WebGPU or WebGL 2. Choose **Single Player**,
+**Play Random Map**, then **Start Game**. Press Alt+Enter or F11 for fullscreen. The browser streams original
+textures by default. Turn on 4x in Game Settings to load higher resolution textures. Saves stay in this
+browser on this device. See the [web client guide](tools/wasm/README.md) for controls and save transfers.
+
 ## Goals
 
 - **The same classic game, made better.** The epochs, the units, the civilization builder, the scenarios and the
@@ -38,6 +43,7 @@ There is no aim to stay compatible with the original's data files, saved games o
 
 | Platform | State |
 |---|---|
+| Browser (WebAssembly) | Single-player skirmishes on four maps across 15 epochs, with Age of AI or Classic. |
 | Windows x86_64 | Plays: the menus, random maps, games against computer players, LAN games through the lobby, the scenario and campaign editors, the civilization builder. |
 | macOS (Apple Silicon) | Plays: the menus, the lobby, games against computer players. |
 | Linux x86_64 | Builds and runs; it runs the headless test games. Play with the real data is less tried. |

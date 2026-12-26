@@ -43,7 +43,10 @@ export async function menus(canvas, assets, games, root, player, action, failed)
         if (!running) return;
         const w = canvas.clientWidth, h = canvas.clientHeight;
         if (!w || !h) return;
-        const scale = Math.min(2, devicePixelRatio || 1);
+        // Keep the small type sharp on phones, including low-DPI landscape screens.
+        const minScale = Math.min(w, h) < 600 ? 2 : 1;
+        const scale = Math.min(Math.max(devicePixelRatio || 1, minScale),
+            Math.sqrt(4_194_304 / (w * h)), 4096 / w, 4096 / h);
         canvas.width = Math.floor(w * scale);
         canvas.height = Math.floor(h * scale);
         ui.resize(canvas.width, canvas.height, w, h);

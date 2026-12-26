@@ -179,7 +179,15 @@ def facts(lines, seat, start, stop):
 def windows_for_pair(records, seed, seat, start, spare, cutoff, order, policies, count, draws):
     # The first request can move a tower, delay a soldier or fail to find a site.
     # Every outcome is retained, including no payment at all.
-    if proposal(records, seat) != (start, spare) or (order and order < start):
+    if tuple(policies) == ("safePlots", "spacedPlots"):
+        # The longer wait can leave this request untouched and block a later one.
+        # Retain the full panel, including identical games.
+        one, three = (list(requests(lines, seat)) for lines in records)
+        valid = ((start, spare) in one
+                 and [r for r in one if r[0] < start] == [r for r in three if r[0] < start])
+    else:
+        valid = proposal(records, seat) == (start, spare)
+    if not valid or (order and order < start):
         raise ValueError("the original demand decision was not repeated")
     for seconds in (300, 900, 1800):
         stop = start + 1000 * seconds
@@ -198,7 +206,7 @@ def windows_for_pair(records, seed, seat, start, spare, cutoff, order, policies,
         yield from rows
 
 
-def anchors(games, roots, only):
+def anchors(games, roots, only, *, compare_waits=False):
     for seed, seat, at, a, b in rolls.cases(games, only):
         root = roots[seat-1]
         if a["policy"] != "home" or b["policy"] not in ("safePlots", "spacedPlots"):
@@ -208,27 +216,19 @@ def anchors(games, roots, only):
         change = proposal(records, seat)
         if change is None or change[0] > at:
             raise ValueError("no additional granary request before the first order change")
+        if compare_waits:
+            if b["policy"] != "safePlots":
+                raise ValueError("anchor the two waits at the ordinary safe count")
+            a, b = b, {"policy": "spacedPlots"}
         yield root, seed, seat, *change, a, b
 
 
 def measure(root, seed, seat, start, spare, a, b, counts):
-    seen, history = {}, {}
-    marker = f"EE-AI {start} p{seat} next next.print classic_lua {rolls.TAG} draws="
-    pairs = {n: [] for n in counts}
-    for name, original, arm, n, data, modules in rolls.plan(
-            root, seed, seat, start, a, b, counts, decision="demand"):
-        run = rolls.cf.audit.load(root, seed, arm, tuple(k for k in data if k != "main.lua"),
-                                  0, seen, keep_openings=True, from_start=True)
-        if run.seat != seat or run.seconds != 9000 or rolls.cf.audit.verified_modules(run.path/"scripts", seat) != modules:
-            raise ValueError("unexpected AI scripts or game configuration")
-        values = rolls.rolls.check_prefix(run.path, original, start, n, history, rolls.TAG, marker)
-        pairs[n].append((name, run, values))
+    pairs = rolls.load_pairs(root, seed, seat, start, a, b, counts, decision="demand")
     for n, pair in pairs.items():
         names, runs, values = zip(*pair, strict=True)
-        if values[0] != values[1]:
-            raise ValueError("unmatched demand draws")
         rows = rolls.cf.opening_rows(runs)
-        if not n:
+        if not n and a["policy"] == "home":
             rolls.first_change(rows[1], b, int(b["order_ms"]))
         order = rows[1]["order_ms"]
         draws = "/".join(map(str, values[0]))
@@ -253,6 +253,8 @@ def main():
     parser.add_argument("games", type=Path, help="verified copper_counterfire.py table")
     parser.add_argument("roots", type=Path, nargs=2)
     parser.add_argument("--counts", type=int, nargs="+", default=[0])
+    parser.add_argument("--compare-waits", action="store_true",
+                        help="compare both waits at the first extra safePlots request relative to home")
     parser.add_argument("--only", type=int, nargs=2, metavar=("SEED", "SEAT"), action="append", default=[])
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--prepare", type=Path, help="write matched branches at the first extra request")
@@ -262,7 +264,8 @@ def main():
     if ns[0] != 0 or ns[-1] > 10 or len(set(ns)) != len(ns):
         parser.error("supply unique draw counts from zero to ten including zero")
     with args.games.open() as f:
-        jobs = list(anchors(list(csv.DictReader(f)), args.roots, set(map(tuple, args.only))))
+        jobs = list(anchors(list(csv.DictReader(f)), args.roots, set(map(tuple, args.only)),
+                            compare_waits=args.compare_waits))
     if not jobs:
         parser.error("no altered orders")
     periods, games = [], []
