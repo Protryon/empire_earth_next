@@ -9,6 +9,7 @@ import os
 import re
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 from urllib.parse import urlsplit
 
@@ -160,6 +161,32 @@ def verify():
     print(f"PASS static site: {len(files):,} files, {size / 2**30:.3f} GiB, largest {largest / 2**20:.2f} MiB")
 
 
+def compare_matches(data, exe):
+    """Re-run exactly the browser orders against the same opening on native Rust."""
+    for key in ("valley-0-easy", "valley"):
+        turns = json.loads((OUT / f"{key}.turns.json").read_text(encoding="utf-8"))
+        save = OUT / "maps" / key / "start.ees"
+        print(f"+ {exe} {data} {save}", flush=True)
+        with subprocess.Popen([exe, data, save], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as game:
+            try:
+                for index, turn in enumerate(turns):
+                    game.stdin.write(json.dumps(turn["request"]).encode() + b"\n")
+                    game.stdin.flush()
+                    reply = json.loads(game.stdout.readline())
+                    if "error" in reply:
+                        raise SystemExit(f"{key} turn {index}: {reply['error']}")
+                    frame = reply["frame"]
+                    for field in ("pt", "ms", "inputs", "checksum", "result"):
+                        if turn[field] != frame[field]:
+                            raise SystemExit(f"{key} turn {index} at PT {turn['pt']}, {field}: "
+                                             f"browser {turn[field]!r}, native {frame[field]!r}")
+            finally:
+                game.stdin.close()
+        if game.returncode:
+            raise SystemExit(f"Native worker failed ({game.returncode})")
+        print(f"PASS {key} desktop/browser agreement for {len(turns)} samples through {turns[-1]['result']}", flush=True)
+
+
 def server(port):
     class LocalServer(ThreadingHTTPServer):
         # A new HUD selection may fetch icons alongside the streamed textures.
@@ -185,6 +212,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["build", "serve", "test", "verify"])
     parser.add_argument("--all-maps", action="store_true", help="also compare every start to EE-SIM")
+    parser.add_argument("--full-matches", action="store_true", help="win and lose against the AI and replay on native")
     parser.add_argument("--port", type=int, default=8787)
     parser.add_argument("--assets", default="./assets/")
     parser.add_argument("--upscale", type=Path, help="optional Textures-4x directory")
@@ -228,12 +256,18 @@ def main():
             site.serve_forever()
     else:
         verify()
-        tests = [("worker", []), ("controls", []), ("save", []), ("play", []), ("play", ["--gl"])]
+        tests = [("worker", []), ("controls", []), ("age", []), ("save", []), ("play", []), ("play", ["--gl"])]
         if args.all_maps:
             tests.append(("maps", []))
+        if args.full_matches:
+            tests.append(("match", []))
         for name, flags in tests:
             with server(0) as site:
                 probe.run_test(site, f"client/{name}-test.cjs", OUT, *flags)
+        if args.full_matches:
+            probe.command("cargo", "build", "--locked", "-p", "ee_web_sim")
+            native = probe.cargo_target() / "debug" / ("ee_web_sim.exe" if os.name == "nt" else "ee_web_sim")
+            compare_matches(sim.prepare(args.data, "web-client") / "Data", native)
 
 
 if __name__ == "__main__":

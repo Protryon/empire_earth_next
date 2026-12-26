@@ -18,6 +18,9 @@ this checkout, add `--exe build/game/EE-SIM.exe` on Windows.
 - Click or box-select citizens and right-click terrain or resources. Choose a building
   button and left-click to place it. Select the Capitol to train citizens. Hold Shift to
   train five. Click current production to cancel, or click an entry to remove it from the queue.
+- The age button shows your progress at a Capitol or town center. The gold up arrow on
+  a building or technology means it counts toward the next age. For example, build a
+  settlement and a barracks, then gather food to advance from Prehistoric to Stone Age.
 - Right-click a drop site to return resources. Use Garrison explicitly to add a citizen
   to a building. Right-click a transport to board it. Use Unload to pick a landing point.
 - Use Stance and Formation for military groups. Choose Patrol and Shift-click to add points.
@@ -47,10 +50,13 @@ python -I tools/wasm/client.py verify
 python -I tools/wasm/client.py test --all-maps
 ```
 
-The default test drives commands, economy, AI, fog, game results and checkpoint recovery in
+The default test drives commands, economy, age advancement, AI, fog, game results and checkpoint recovery in
 Chromium. It clicks the actual interface with both graphics backends, toggles 4x, saves,
 reloads and continues. `--all-maps` additionally compares each opening and its first three
-turns to the desktop trace. Screenshots and generated data stay in `build/wasm-client`.
+turns to the desktop trace. Add `--full-matches` to play two complete games through victory
+and defeat, record their orders, then replay them against the same starts on the native
+simulation. Every batch must match on ticks, clock, inputs, checksum and outcome. Screenshots
+and generated data stay in `build/wasm-client`.
 Use `build --only worker shell` or `build --only page shell` for code changes. Regenerate the
 maps and catalog together after changing data, scripts or the simulation format.
 
