@@ -5,6 +5,7 @@ pub mod assets;
 pub mod camera;
 pub mod game;
 pub mod hud;
+mod input;
 pub mod scene;
 
 #[path = "../../ee_web_probe/src/stream.rs"]

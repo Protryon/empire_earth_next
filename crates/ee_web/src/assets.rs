@@ -15,6 +15,8 @@ pub struct Object {
     pub select: String,
     pub confirm: String,
     pub create: String,
+    #[serde(default)]
+    pub commands: Vec<u32>,
 }
 
 #[derive(Deserialize)]
@@ -22,12 +24,18 @@ pub struct Technology {
     pub name: String,
     pub icon: String,
     pub button: bool,
+    #[serde(default)]
+    pub hotkey: u32,
 }
 
 #[derive(Deserialize, Default)]
 pub struct Assets {
     pub objects: HashMap<u16, Object>,
     pub tech: HashMap<u32, Technology>,
+    #[serde(default)]
+    pub buttons: HashMap<u32, u32>,
+    #[serde(default)]
+    pub command_icons: HashMap<u32, String>,
     pub images: HashMap<String, Entry>,
     #[serde(skip)]
     fallback: Object,

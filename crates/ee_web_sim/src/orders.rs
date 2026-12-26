@@ -100,7 +100,8 @@ fn resolve(world: &World, me: PlayerId, units: &[UnitHandle], order: &Order) -> 
         "replant" => Command::new(Kind::ReplantFarms, &[(-1).into()]),
         "lock" | "unlock" => Command::new(Kind::LockUnlock, &[(order.kind == "lock").into()]),
         "disband" => Command::new(Kind::Disband, &[]),
-        "delete" => Command::new(Kind::KillUnit, &[true.into()]),
+        // Older saved order journals use "delete" for whole-group deletion.
+        "delete" | "delete-one" => Command::new(Kind::KillUnit, &[(order.kind == "delete").into()]),
         "formation" if value <= 7 => Command::new(Kind::ChangeFormation, &[value.into(), true.into()]),
         "behavior" if matches!(value, 0 | 1 | 2 | 5) => Command::new(Kind::SetUnitBehavior, &[value.into()]),
         "cancel-current" | "cancel-queued" => {

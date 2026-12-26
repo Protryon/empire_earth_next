@@ -15,7 +15,7 @@ async function main(url, out, ...args) {
     const errors = [], original = new Set(), upgrades = new Set();
     page.on("pageerror", e => errors.push(e.message));
     page.on("console", msg => {
-        if (msg.type() === "error") errors.push(msg.text().slice(0, 400));
+        if (msg.type() === "error") errors.push(msg.text().slice(0, 400) + " " + msg.location().url);
     });
     page.on("request", req => {
         const file = new URL(req.url()).pathname;
@@ -55,7 +55,9 @@ async function main(url, out, ...args) {
         // At this viewport Green Valley starts centered over the Capitol.
         await target(0, -15);
         await until("#selection", "Capitol");
-        await click('[data-action="tech"][data-value="1074"]');
+        assert.equal(await page.textContent('[data-action="tech"][data-value="1074"] kbd'), "C");
+        await page.locator('[data-action="tech"][data-value="1074"] img').evaluate(img => img.decode());
+        await press("KeyC");
         await until("#stock span:first-child b", "^750$");
         await click('[data-action="tech"][data-value="1074"]');
         await until("#stock span:first-child b", "^700$");
@@ -70,11 +72,29 @@ async function main(url, out, ...args) {
         await until("#stock span:first-child b", "^800$");
         await click('[data-action="tech"][data-value="1074"]');
         await until("#stock span:first-child b", "^750$");
-        await press("Period");
+        await press("Tab");
         await until("#selection", "Citizen");
+        await press("Shift+Tab");
+        await until("#selection h3", "Citizen . 2");
+        await press("Control+2");
+        await press("KeyH");
+        await until("#selection", "Capitol");
+        await press("Tab");
+        await until("#selection h3", "^Citizen$");
+        assert.equal(await page.textContent('[data-action="stop"] kbd'), "P");
+        assert.equal(await page.textContent('[data-action="garrison"] kbd'), "G");
+        await page.locator('[data-action="stop"] img').evaluate(img => img.decode());
+        await press("KeyG");
+        await until("#intent", "Choose a building to add citizens");
+        await press("Escape");
         await press("Control+1");
         await page.waitForSelector('#groups [data-value="1"]');
-        await click('[data-action="tech"][data-value="1069"]');
+        await press("Alt+2");
+        await until("#selection h3", "Citizen . 2");
+        await press("Digit1");
+        await until("#selection h3", "^Citizen$");
+        assert.equal(await page.textContent('[data-action="tech"][data-value="1069"] kbd'), "E");
+        await press("KeyE");
         await until("#intent", "Place House");
         // First citizen stands at 47,52. Place on the open tile at 45,51.
         await target(-61, -70);
