@@ -265,6 +265,8 @@ plain_case!(crate::combat::impact::ImpactGoal: None, Ground, Water; else None);
 plain_case!(crate::combat::launch::LaunchKind: Shot, Turret, AttachPoint; else Shot);
 plain_case!(crate::combat::geometry::WeaponPointKind: Bare, Turret, TagPoint, BoxCorner, ModelDefault; else BoxCorner);
 plain_case!(crate::combat::screen::ScreenKind: Melee, NearOldTarget; else Melee);
+plain_case!(crate::combat::goals::CombatGoal:
+    AttackUnit, AttackGround, Heal, Projectile, Missile, Torpedo; else AttackUnit);
 plain_case!(crate::combat::goals::TriggerAction: None, AttackImpactUnit; else None);
 plain_case!(crate::combat::decide::DropKind: Goal, Model, Tile, None; else None);
 plain_case!(crate::game_ids::EEDamageForm: kDamageDirect, kDamageSplash, kDamageTrample; else kDamageTrample);
@@ -788,6 +790,22 @@ mod wire_tests {
         }
         for number in [-1i32, 99] {
             assert_eq!(from_bytes::<T>(&number.to_le_bytes()), other);
+        }
+    }
+
+    #[test]
+    fn combat_goal_tags_match_in_both_condition_and_step_records() {
+        use crate::combat::goals::{CombatGoal::*, EeCombatConditionIn, EeCombatStepIn};
+        let cases = [(0i32, AttackUnit), (1, AttackGround), (2, Heal), (3, Projectile), (4, Missile), (5, Torpedo)];
+        round_trip(&cases, AttackUnit);
+        for (tag, kind) in cases {
+            let condition = EeCombatConditionIn { kind, ..Default::default() };
+            let step = EeCombatStepIn { kind, ..Default::default() };
+            for data in [bytes_of(&condition), bytes_of(&step)] {
+                assert_eq!(data[..4], tag.to_le_bytes());
+            }
+            assert_eq!(from_bytes::<EeCombatConditionIn>(&bytes_of(&condition)).kind, kind);
+            assert_eq!(from_bytes::<EeCombatStepIn>(&bytes_of(&step)).kind, kind);
         }
     }
 

@@ -4,8 +4,9 @@ use crate::unit_ids::{EEUnitActionID as Command, EEUnitCategory, EEUnitGoalKind,
 use crate::world::unit_fields::EeUnitsRtsUnitFields;
 
 #[repr(i32)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum CombatGoal {
+    #[default]
     AttackUnit = 0,
     AttackGround = 1,
     Heal = 2,
@@ -63,7 +64,7 @@ pub struct EeCombatRead {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatConditionIn {
     /// Capture tag
-    pub kind: i32,
+    pub kind: CombatGoal,
     pub event: Trigger,
     pub unit_id: u32,
     /// the target's id (0 without one)
@@ -168,7 +169,7 @@ pub struct EeCombatStepOp {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeCombatStepIn {
     /// CombatGoal capture tag
-    pub kind: i32,
+    pub kind: CombatGoal,
     /// the unit's command's `kind` (0 without one)
     pub command: Command,
     pub unit_id: u32,
@@ -297,13 +298,12 @@ pub(super) enum Condition<A, R, S> {
 /// Resolve local decisions while the records are borrowed. Carry the
 /// selected impact, reach or aim into the callback phase.
 pub(super) fn prepare<H: LocalConditions>(
-    kind: CombatGoal,
     rec: &mut EeCombatConditionIn,
     host: &mut H,
 ) -> Condition<H::Aim, H::Reach, H::Surface> {
     let i = *rec;
     let mut r = Reads { rec, host };
-    let result = match (kind, i.event) {
+    let result = match (i.kind, i.event) {
         (CombatGoal::Projectile | CombatGoal::Missile | CombatGoal::Torpedo, Trigger::kTriggerProjectileHitGround) => {
             return Condition::Surface { water: false, sample: r.host.surface(false) }
         }
@@ -362,7 +362,6 @@ pub(super) fn prepare<H: LocalConditions>(
 }
 
 pub(super) fn condition<H: Triggers>(
-    kind: CombatGoal,
     rec: &mut EeCombatConditionIn,
     host: &mut H,
     pending: Condition<H::Aim, H::Reach, H::Surface>,
@@ -384,7 +383,7 @@ pub(super) fn condition<H: Triggers>(
         }
         Condition::Deferred => {}
     }
-    match kind {
+    match r.rec.kind {
         CombatGoal::AttackUnit => goal_out(attack_unit(&mut r, sim_world)),
         CombatGoal::AttackGround => goal_out(attack_ground(&mut r, sim_world)),
         CombatGoal::Heal => goal_out(heal(&mut r, sim_world)),
@@ -689,8 +688,8 @@ pub(super) enum StepAction {
 }
 
 impl StepAction {
-    pub(super) fn select(kind: CombatGoal, record: &EeCombatStepIn) -> Self {
-        match (kind, record.command) {
+    pub(super) fn select(record: &EeCombatStepIn) -> Self {
+        match (record.kind, record.command) {
             (CombatGoal::AttackUnit, Command::kActionChangeTargetForSpecialEnemy) => Self::Retarget,
             (CombatGoal::AttackUnit, Command::kActionFaceEnemyUnit)
             | (CombatGoal::Heal, Command::kActionTurnToFaceHealee) => Self::Face,

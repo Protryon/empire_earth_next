@@ -3,7 +3,7 @@
 //! Resolve stats when queried because upgrades modify their values in place.
 //! Float fields retain their exact bit patterns.
 
-use crate::combat::goals::{EeCombatConditionIn, EeCombatStepIn};
+use crate::combat::goals::{CombatGoal, EeCombatConditionIn, EeCombatStepIn};
 use crate::combat::shots::EeCombatHealWorkIn;
 use crate::ids::{ClassId, FamilyId};
 use crate::ids::{PlayerHandle, PlayerId, RecordedPlayer, StatsHandle, UnitHandle};
@@ -238,7 +238,7 @@ pub(super) fn at_war_in(w: &crate::World, player: Option<PlayerHandle>, other: R
 pub fn fill_condition(
     w: &crate::World,
     i: &mut EeCombatConditionIn,
-    kind: i32,
+    kind: CombatGoal,
     unit: Option<UnitHandle>,
     event: EEUnitTriggerID,
     target: Option<UnitHandle>,
@@ -299,7 +299,7 @@ pub fn fill_condition(
 pub fn fill_step(
     w: &crate::World,
     i: &mut EeCombatStepIn,
-    kind: i32,
+    kind: CombatGoal,
     unit: Option<UnitHandle>,
     target: Option<UnitHandle>,
 ) {

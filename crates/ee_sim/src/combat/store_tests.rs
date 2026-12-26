@@ -79,14 +79,14 @@ fn the_condition_record_takes_the_stores_fields() {
     fill_condition(
         &w,
         &mut i,
-        2,
+        CombatGoal::Heal,
         Some(UnitHandle::fixture(0x100)),
         EEUnitTriggerID::kTriggerNoMoreWaypoints,
         Some(UnitHandle::fixture(0x200)),
         Some(UnitHandle::fixture(0x300)),
     );
     let want = EeCombatConditionIn {
-        kind: 2,
+        kind: CombatGoal::Heal,
         event: EEUnitTriggerID::kTriggerNoMoreWaypoints,
         unit_id: 41,
         goal_kind: Some(EEUnitGoalKind::kGoalAttackUnit),
@@ -132,7 +132,7 @@ fn the_condition_record_without_target_complex_class_or_players() {
     fill_condition(
         &w,
         &mut i,
-        1,
+        CombatGoal::AttackGround,
         Some(UnitHandle::fixture(0x110)),
         EEUnitTriggerID::kTriggerObstacleDetected,
         None,
@@ -141,7 +141,7 @@ fn the_condition_record_without_target_complex_class_or_players() {
     assert_eq!(
         i,
         EeCombatConditionIn {
-            kind: 1,
+            kind: CombatGoal::AttackGround,
             event: EEUnitTriggerID::kTriggerObstacleDetected,
             unit_id: 51,
             goal_kind: None,
@@ -152,7 +152,7 @@ fn the_condition_record_without_target_complex_class_or_players() {
     fill_condition(
         &w,
         &mut i,
-        1,
+        CombatGoal::AttackGround,
         Some(UnitHandle::fixture(0x110)),
         EEUnitTriggerID::kTriggerObstacleDetected,
         Some(UnitHandle::fixture(0x210)),
@@ -175,18 +175,18 @@ fn the_step_record_takes_command_and_ids() {
     w.combat_records.put_unit(u);
     w.combat_records.put_unit(complex(Some(UnitHandle::fixture(0x220)), 62, None));
     let mut i = EeCombatStepIn { count: 4, reload_time: 3, ..Default::default() };
-    fill_step(&w, &mut i, 3, Some(UnitHandle::fixture(0x120)), Some(UnitHandle::fixture(0x220)));
+    fill_step(&w, &mut i, CombatGoal::Projectile, Some(UnitHandle::fixture(0x120)), Some(UnitHandle::fixture(0x220)));
     assert_eq!(
         i,
         EeCombatStepIn {
-            kind: 3,
+            kind: CombatGoal::Projectile,
             command: crate::unit_ids::EEUnitActionID::kActionClosed,
             unit_id: 61,
             target_id: 62,
             ..Default::default()
         }
     );
-    fill_step(&w, &mut i, 3, Some(UnitHandle::fixture(0x120)), None);
+    fill_step(&w, &mut i, CombatGoal::Projectile, Some(UnitHandle::fixture(0x120)), None);
     assert_eq!(i.target_id, 0);
 }
 
@@ -281,7 +281,7 @@ fn the_records_take_the_stats_tables_fields() {
     fill_condition(
         &w,
         &mut i,
-        1,
+        CombatGoal::AttackGround,
         Some(UnitHandle::fixture(0x140)),
         EEUnitTriggerID::kTriggerObstacleDetected,
         Some(UnitHandle::fixture(0x240)),
@@ -291,7 +291,7 @@ fn the_records_take_the_stats_tables_fields() {
     // the `long`'s low 32 bits, as the C++'s cast
     assert_eq!((i.target_attack, i.target_max_hp), (3.0, 250));
     let mut s = EeCombatStepIn::default();
-    fill_step(&w, &mut s, 1, Some(UnitHandle::fixture(0x140)), Some(UnitHandle::fixture(0x240)));
+    fill_step(&w, &mut s, CombatGoal::AttackGround, Some(UnitHandle::fixture(0x140)), Some(UnitHandle::fixture(0x240)));
     assert_eq!((s.reload_time, s.fire_over_walls), (2400, 1));
     let mut h = EeCombatHealWorkIn::default();
     fill_heal_work(&w, &mut h, Some(UnitHandle::fixture(0x140)), Some(UnitHandle::fixture(0x240)));
@@ -302,7 +302,7 @@ fn the_records_take_the_stats_tables_fields() {
     fill_condition(
         &w,
         &mut i,
-        1,
+        CombatGoal::AttackGround,
         Some(UnitHandle::fixture(0x140)),
         EEUnitTriggerID::kTriggerObstacleDetected,
         Some(UnitHandle::fixture(0x240)),
@@ -323,7 +323,7 @@ fn no_stats_object_leaves_the_stats_fields_zero() {
     fill_condition(
         &w,
         &mut i,
-        1,
+        CombatGoal::AttackGround,
         Some(UnitHandle::fixture(0x150)),
         EEUnitTriggerID::kTriggerObstacleDetected,
         Some(UnitHandle::fixture(0x250)),
@@ -429,7 +429,7 @@ fn world_store_reads_unit_class_stats_and_players_directly() {
     fill_condition(
         &w,
         &mut cond,
-        2,
+        CombatGoal::Heal,
         Some(u1_handle),
         EEUnitTriggerID::kTriggerNoMoreWaypoints,
         Some(u2_handle),
