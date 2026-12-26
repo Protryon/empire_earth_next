@@ -131,8 +131,12 @@ fn upload(
 /// Terrain is clamped per tile. The unit materials can repeat over their
 /// mesh. Keep samplers separate from images so applying a setting doesn't
 /// reload textures or invalidate streaming requests.
-fn samplers(device: &w::Device, pipeline: &w::RenderPipeline, plan: TerrainSampler) -> [w::BindGroup; 2] {
-    use w::util::DeviceExt;
+fn samplers(
+    device: &w::Device,
+    queue: &w::Queue,
+    pipeline: &w::RenderPipeline,
+    plan: TerrainSampler,
+) -> [w::BindGroup; 2] {
     [w::AddressMode::Repeat, w::AddressMode::ClampToEdge].map(|mode| {
         let sampler = device.create_sampler(&w::SamplerDescriptor {
             address_mode_u: mode,
@@ -144,11 +148,16 @@ fn samplers(device: &w::Device, pipeline: &w::RenderPipeline, plan: TerrainSampl
             ..Default::default()
         });
         let bias = if mode == w::AddressMode::ClampToEdge { plan.lod_bias } else { 0. };
-        let options = device.create_buffer_init(&w::util::BufferInitDescriptor {
+        // Use the same unmapped uploads as geometry. A backend can
+        // refuse even a tiny mapped allocation during a texture change.
+        let levels = [bias, 0., 0., 0.];
+        let options = device.create_buffer(&w::BufferDescriptor {
             label: Some("Material sampling"),
-            contents: bytemuck::cast_slice(&[bias, 0., 0., 0.]),
-            usage: w::BufferUsages::UNIFORM,
+            size: size_of_val(&levels) as u64,
+            usage: w::BufferUsages::UNIFORM | w::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
         });
+        queue.write_buffer(&options, 0, bytemuck::cast_slice(&levels));
         device.create_bind_group(&w::BindGroupDescriptor {
             label: None,
             layout: &pipeline.get_bind_group_layout(1),
@@ -202,7 +211,7 @@ impl Gpu {
         mut image: impl FnMut(&str) -> Option<&'a Image>,
     ) {
         if self.sampling.as_ref().is_none_or(|(current, _)| *current != sampling) {
-            self.sampling = Some((sampling, samplers(&self.device, &self.pipeline, sampling)));
+            self.sampling = Some((sampling, samplers(&self.device, &self.queue, &self.pipeline, sampling)));
         }
         let (_, samplers) = self.sampling.as_ref().unwrap();
         let mut vertices = Vec::new();
