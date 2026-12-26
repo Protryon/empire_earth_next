@@ -3,7 +3,7 @@
 //! then kept or dropped by the state, attribute, selected-by, visible-by, area and nearness filters, shuffled and
 //! capped. Release the borrowed phase before recursive evaluations, draws and capture delivery.
 
-use crate::ids::PlayerId;
+use crate::ids::{PlayerId, SavedUnitId};
 use crate::scenario::condition::PlayerReference;
 use crate::scenario::fields::EeScenarioObjectFields;
 use crate::scenario::host::ScenarioRead;
@@ -200,7 +200,7 @@ pub(super) enum Boundary {
     Selected(Candidate, u32),
     Visible(i32, u32),
     Area(i32),
-    Near(i32, NearMode),
+    Near(SavedUnitId, NearMode),
     Shuffle(Vec<u32>),
     Complete(bool),
 }
@@ -308,7 +308,7 @@ impl Scan {
                     let fields = object.selection(None).fields;
                     let passed = inside == i64::from(fields.in_area_check == 1);
                     if passed && fields.near_check != 0 {
-                        return Boundary::Near(id, NearMode::from_record(fields.near_mode));
+                        return Boundary::Near(SavedUnitId::new(id as u32), NearMode::from_record(fields.near_mode));
                     }
                     passed
                 }
@@ -343,7 +343,7 @@ fn area_or_near(id: i32, fields: &EeScenarioObjectFields) -> Option<Boundary> {
     if fields.in_area_check != 0 {
         Some(Boundary::Area(id))
     } else if fields.near_check != 0 {
-        Some(Boundary::Near(id, NearMode::from_record(fields.near_mode)))
+        Some(Boundary::Near(SavedUnitId::new(id as u32), NearMode::from_record(fields.near_mode)))
     } else {
         None
     }
@@ -459,30 +459,30 @@ mod tests {
         fn members(&self, _: i32) -> &[u32] {
             &[1]
         }
-        fn exists(&self, id: i32) -> bool {
-            self.units.get(id.max(0) as usize).is_some_and(|u| u.0.is_some())
+        fn exists(&self, id: SavedUnitId) -> bool {
+            self.units.get(id.raw() as usize).is_some_and(|u| u.0.is_some())
         }
-        fn complex(&self, id: i32) -> Option<UnitHandle> {
-            UnitHandle::from_u64(id as u64)
+        fn complex(&self, id: SavedUnitId) -> Option<UnitHandle> {
+            UnitHandle::from_u64(id.raw().into())
         }
-        fn handle(&self, id: i32) -> Option<UnitHandle> {
-            UnitHandle::from_u64(id as u64)
+        fn handle(&self, id: SavedUnitId) -> Option<UnitHandle> {
+            UnitHandle::from_u64(id.raw().into())
         }
-        fn unit_tile(&self, id: i32) -> Option<(i32, i32)> {
-            Some(match id {
+        fn unit_tile(&self, id: SavedUnitId) -> Option<(i32, i32)> {
+            Some(match id.raw() {
                 0 => (0, 0),
                 1 => (5, 1),
                 3 => (5, 0),
                 _ => (20, 20),
             })
         }
-        fn nearest_tile(&self, id: i32, _: i32) -> (i32, i32) {
+        fn nearest_tile(&self, id: SavedUnitId, _: SavedUnitId) -> (i32, i32) {
             self.unit_tile(id).expect("a placed unit")
         }
-        fn line_of_sight(&self, _: i32) -> f32 {
+        fn line_of_sight(&self, _: SavedUnitId) -> f32 {
             1.5
         }
-        fn footprint_distance(&self, _: i32, _: (i32, i32)) -> f32 {
+        fn footprint_distance(&self, _: SavedUnitId, _: (i32, i32)) -> f32 {
             unreachable!()
         }
     }
