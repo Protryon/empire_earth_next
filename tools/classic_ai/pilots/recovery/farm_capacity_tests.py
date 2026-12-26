@@ -63,6 +63,22 @@ class FarmCapacity(unittest.TestCase):
             with self.assertRaises(ValueError):
                 list(farm.sites(body, 1, 20, 200))
 
+    def test_jobs_at_contact_and_local_numbers_at_death(self):
+        hit = ("EE-AI 100 p1 next next.death unit=citizen x=10 y=10 killer=2:bow:s doing=wood now=move "
+               "foes=10/1000 own=0 id=2 | f=30")
+        lines = [hit.replace("id=2", "id=1").replace("100 p", "99 p"), hit,
+                 hit.replace("x=10 y=10", "x=-10000 y=-10000"),
+                 hit.replace("killer=2", "killer=0"), hit.replace("p1", "p2"),
+                 hit.replace("100 p", "1800100 p").replace("id=2", "id=3").replace("wood", "farm")
+                 .replace("own=0", "own=3").replace("10/", "9/"),
+                 hit.replace("100 p", "1800101 p")]
+        row = farm.deaths(lines, 1, 100, 1800100, 3)
+        for key in ("prior", "wood", "farm", "raiders10", "late", "unguarded"):
+            self.assertEqual(row["dead_" + key], 1, key)
+        for invalid in (lines + [hit], lines[:2]):
+            with self.assertRaises(ValueError):
+                farm.deaths(invalid, 1, 100, 1800100, 3)
+
     def test_spending_requires_matching_complete_intervals(self):
         fields = "citizens=50/0/0/0/0 soldiers=0/45/0/0/25 buildings=0/100/0/0/0 techs=0/0/0/0/0 epochs=0/0/0/0/0"
         lines = [f"EE-AI {t} p1 cp spend {fields} | w=5" for t in (10, 30010, 60010)]
