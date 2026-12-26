@@ -1,6 +1,25 @@
 //! The events, value types and status box controls that the shared game form
-//! displays. The native host and WebAssembly implement the actions separately.
+//! displays. Both event loops route these values to the same controls.
 use ee_data::formation::FormationKind;
+
+/// The three states of the clock label on form 11.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum ClockMode {
+    #[default]
+    Hidden,
+    GameTime,
+    FrameRate,
+}
+
+impl ClockMode {
+    pub fn next(self) -> Self {
+        match self {
+            Self::Hidden => Self::GameTime,
+            Self::GameTime => Self::FrameRate,
+            Self::FrameRate => Self::Hidden,
+        }
+    }
+}
 
 /// The behaviors with a button face, in the order the panel asks about them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -65,13 +65,14 @@ pub(crate) fn construct(form: FormKey, world: &mut World) {
 }
 
 /// Read the live status and command panel without running a window input pass.
-pub(crate) fn present(form: FormKey, paused: bool, messages: u32, world: &mut World) {
+pub(crate) fn present(form: FormKey, paused: bool, messages: u32, fps: f32, world: &mut World) {
     with_form_call(WorldScope::outputs(world), Some(form), |call| {
         use main_form::FormHost;
         call.status = Some(crate::hud::hud_direct::FrameStatus {
             paused,
             messages,
-            time: world.saved_physics().game_time as f32,
+            time: world.saved_physics().game_clock,
+            fps,
             speed: ee_sim::netmsg::bodies::GameSpeed::current(world),
         });
         with_host(call, |host| {

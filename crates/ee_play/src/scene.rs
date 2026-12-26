@@ -207,6 +207,10 @@ fn actor(game: &Game, a: &Actor, ghost: bool, list: &mut DrawList) {
     }
     let mut top = y - r;
     if let Some(mesh) = game.meshes.get(&a.mesh) {
+        // Draw occluders after opaque units so a unit behind a building
+        // remains visible through it regardless of texture batch ordering.
+        let alpha = game.opacity.get(&a.id).copied().unwrap_or(1.);
+        let layer = if alpha < 1. { 3 } else { 2 };
         let pose = mesh.pose(a.frame);
         let (s, c) = a.yaw.sin_cos();
         let scale = if a.scale > 0. { a.scale } else { 1. };
@@ -226,7 +230,7 @@ fn actor(game: &Game, a: &Actor, ghost: bool, list: &mut DrawList) {
             } else {
                 a.texture.clone()
             };
-            let batch = list.entry((2, key.clone())).or_default();
+            let batch = list.entry((layer, key.clone())).or_default();
             let base = if let Some(start) = offsets.get(&key) {
                 *start
             } else {
@@ -242,7 +246,7 @@ fn actor(game: &Game, a: &Actor, ghost: bool, list: &mut DrawList) {
                     top = top.min(screen[1]);
                     let mut clip = cam.clip(screen);
                     clip[2] -= 0.00032;
-                    batch.vertices.push(Vertex { clip, uv: [u, v], color: [n, n, n, 1.] });
+                    batch.vertices.push(Vertex { clip, uv: [u, v], color: [n, n, n, alpha] });
                 }
                 offsets.insert(key, start);
                 start
@@ -268,7 +272,7 @@ fn actor(game: &Game, a: &Actor, ghost: bool, list: &mut DrawList) {
         } else {
             [0.44, 0.9, 0.39, 1.]
         };
-        let bar = list.entry((3, String::new())).or_default();
+        let bar = list.entry((4, String::new())).or_default();
         bar.bar(cam, [x - w * 0.5 - 1., top - 10., w + 2., 5.], [0.03, 0.04, 0.06, 0.93], 0.05);
         bar.bar(cam, [x - w * 0.5, top - 9., w * ratio, 3.], color, 0.04);
     }
@@ -276,7 +280,7 @@ fn actor(game: &Game, a: &Actor, ghost: bool, list: &mut DrawList) {
 
 fn overlays(game: &Game, list: &mut DrawList) {
     let cam = &game.camera;
-    let b = list.entry((4, String::new())).or_default();
+    let b = list.entry((5, String::new())).or_default();
     if let Some(ping) = &game.ping {
         let [x, y, _] = cam.project([ping.at[0], ping.at[1], camera::height(&game.terrain, ping.at)]);
         let r = 9. + (0.8 - ping.remaining) * 30.;

@@ -107,6 +107,8 @@ fn arrow(key: &Key) -> Option<usize> {
 fn command_key(key: &Key) -> Option<String> {
     Some(match key {
         Key::Named(Named::Tab) => "Tab".to_owned(),
+        Key::Named(Named::F5) => "F5".to_owned(),
+        Key::Named(Named::F11) => "F11".to_owned(),
         Key::Named(Named::Home) => "Home".to_owned(),
         Key::Named(Named::Space) => "Space".to_owned(),
         Key::Character(c) if c.len() == 1 => match c.as_bytes()[0] {
@@ -188,7 +190,9 @@ impl View {
                 Key::Named(Named::Enter) => self.intent(Intent::Chat),
                 _ => {
                     if let (Some(game), Some(code)) = (&mut self.game, command_key(key)) {
-                        game.key(&code, self.controls.mods(), self.controls.modifiers.alt());
+                        if !self.hud.shortcut(&code) {
+                            game.key(&code, self.controls.mods(), self.controls.modifiers.alt());
+                        }
                     }
                 }
             }

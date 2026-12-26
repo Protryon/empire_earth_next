@@ -4,16 +4,15 @@
 use super::hud::remote::{self, Presentation, Query, Target};
 use super::{hud_model, mailbox::mailbox};
 use crate::hud::{
-    main_form::{ClockMode, UnitMenu},
-    main_form_fields, main_group,
-    main_group_ffi::Panel,
-    status_button::CommandTarget,
+    main_form::UnitMenu, main_form_fields, main_group, main_group_ffi::Panel, status_button::CommandTarget,
 };
 use crate::input::mouse_modes::MouseMode;
 use crate::ui_runtime::world_form::{self, FormKey};
 use ee_sim::{ids::SavedUnitId, World};
 
 pub(crate) fn interface(cell: &'static crate::sim_world::WorldCell, _online: bool) -> ee_web_sim::Interface {
+    use crate::hud::main_game::{next_hidden_mode, HiddenUnits};
+    let mut hidden = HiddenUnits::default();
     let mut form: Option<FormKey> = None;
     Box::new(move |session, seat, input| {
         let mut q: Query = serde_json::from_value(input).map_err(|e| e.to_string())?;
@@ -33,7 +32,30 @@ pub(crate) fn interface(cell: &'static crate::sim_world::WorldCell, _online: boo
                 main_form_fields::replace_group(Some(key), true);
                 key
             });
-            let shown = present(key, first, &q, world)?;
+            let mut shown = present(key, first, &q, world)?;
+            if q.toggle_hidden {
+                let (mode, id) = next_hidden_mode(hidden);
+                hidden = mode;
+                if mode == HiddenUnits::Normal {
+                    crate::ui_host::scr_rec::mark_hidden_moved(world);
+                }
+                shown.notice =
+                    u16::try_from(id).ok().and_then(ee_base::util::strings::resource_string).map(str::to_owned);
+            }
+            shown.hidden_mode = hidden as u32;
+            if hidden != HiddenUnits::Opaque {
+                for (_, unit) in world.units().iter() {
+                    if !unit.rts.is_valid || unit.rts.is_queued_for_delete {
+                        continue;
+                    }
+                    let Some(class) = unit.unit.unit_class.and_then(|id| world.class(id)) else { continue };
+                    if hidden.translucent(world, unit, class.fields.is_obstacle)
+                        && ee_web_sim::visible_target(world, seat, unit.rts.unit_id).is_ok()
+                    {
+                        shown.opacity.insert(unit.rts.unit_id, ee_render::frame::fill::FILL_SEE_THROUGH);
+                    }
+                }
+            }
             serde_json::to_value(shown).map_err(|e| e.to_string())
         })?
     })
@@ -65,11 +87,7 @@ fn present(key: FormKey, first: bool, q: &Query, world: &mut World) -> Result<Pr
         _ => MouseMode::Build,
     };
     main_form_fields::with_fields(Some(key), |fields| fields.ui_state = mode);
-    hud_model::clock_mode(Some(match q.clock {
-        1 => ClockMode::GameTime,
-        2 => ClockMode::FrameRate,
-        _ => ClockMode::Hidden,
-    }));
+    hud_model::clock_mode(Some(q.clock));
     for (index, id) in q.groups.iter().enumerate() {
         let unit = id.and_then(|id| world.units().get_by_saved(SavedUnitId::new(id))?.key());
         let face = crate::menu::shells_saved::face(&mut crate::ui_host::game_cpp::Ffi, unit, world);
@@ -92,7 +110,7 @@ fn present(key: FormKey, first: bool, q: &Query, world: &mut World) -> Result<Pr
         hud_model::record_group(menu.controls(), open);
         hud_model::record_background(menu.background(), open);
     }
-    crate::hud::main_form_ffi::present(key, q.paused, q.messages, world);
+    crate::hud::main_form_ffi::present(key, q.paused, q.messages, q.fps, world);
     let mut snapshot = hud_model::live::snapshot_at(size, world);
     let targets = mailbox(|m| {
         snapshot
@@ -119,5 +137,5 @@ fn present(key: FormKey, first: bool, q: &Query, world: &mut World) -> Result<Pr
     for (icon, id) in snapshot.unit_icon_bar.slots.iter_mut().zip(&units) {
         icon.marked = q.marked.contains(id);
     }
-    Ok(Presentation { snapshot, targets, units })
+    Ok(Presentation { snapshot, targets, units, ..Default::default() })
 }

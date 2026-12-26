@@ -138,6 +138,48 @@ const BUTTONS: [(u32, Command); 34] = [
 /// The first market trade's button; the others follow in the order of [`TRADES`].
 const FIRST_TRADE: u32 = 1500;
 
+/// The airport queue stores these command numbers. The attack preview
+/// derives its damage column from the same command as the eventual send.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AirportCommand {
+    Fighter = 8,
+    Bomber = 9,
+    AtomicBomber = 10,
+    TimedAtomicBomber = 12,
+    TimedBomber = 13,
+    TimedFighter = 14,
+    TimedRally = 15,
+    Paratrooper = 20,
+}
+
+impl AirportCommand {
+    pub fn damage_column(self) -> Option<i64> {
+        match self {
+            Self::TimedRally => None,
+            Self::Fighter | Self::TimedFighter => Some(0xc),
+            Self::Bomber | Self::AtomicBomber | Self::TimedAtomicBomber | Self::TimedBomber | Self::Paratrooper => {
+                Some(0)
+            }
+        }
+    }
+}
+
+impl AirportCommand {
+    pub fn from_button(command: Command) -> Option<Self> {
+        Some(match command {
+            Command::FighterRally => Self::Fighter,
+            Command::BomberRally => Self::Bomber,
+            Command::AtomicBomberRally => Self::AtomicBomber,
+            Command::TimedAtomicBomberRally => Self::TimedAtomicBomber,
+            Command::TimedBomberRally => Self::TimedBomber,
+            Command::TimedFighterRally => Self::TimedFighter,
+            Command::TimedRally => Self::TimedRally,
+            Command::ParatrooperRally => Self::Paratrooper,
+            _ => return None,
+        })
+    }
+}
+
 impl Command {
     /// The command of the database's button `number`.
     pub fn from_button(number: u32) -> Self {

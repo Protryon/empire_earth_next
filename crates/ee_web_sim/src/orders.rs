@@ -147,6 +147,50 @@ fn resolve(world: &World, me: PlayerId, units: &[UnitHandle], order: &Order) -> 
             let action = ee_hud::cargo::release(world, &passenger).ok_or("Unit has a pending order")?;
             ee_hud::cargo::icon_bar(action)
         }
+        "pack" | "unpack" => {
+            let pack = order.kind == "pack";
+            check_slot(if pack { Button::Pack } else { Button::Unpack })?;
+            press(ButtonMessage::Pack(pack))?
+        }
+        "fanaticism" | "manufacturing" => {
+            let owner = world.player_key(me).ok_or("Missing player")?;
+            let powers = buttons::rally_powers(owner, units[0], world);
+            if order.kind == "fanaticism" {
+                let group = units
+                    .iter()
+                    .map(|&unit| EeScreensButtonUnit {
+                        present: true,
+                        in_set: ee_sim::units::UnitMembership { unit: Some(unit), index: 0x2f }.resolve(world),
+                        cloaked: world.units().get_by_handle(unit).is_some_and(|u| u.complex.cloaked > 0),
+                        ..Default::default()
+                    })
+                    .collect::<Vec<_>>();
+                let facts = EeScreensButtonFacts { has_group: true, ..Default::default() };
+                if !powers.fanaticism || !buttons::available(buttons::ButtonTest::Fanatic, &facts, &group) {
+                    return Err("No selected unit can use Fanaticism");
+                }
+                press(ButtonMessage::GoFanatic)?
+            } else {
+                use ee_data::world_constants::EEWorldConstant;
+                let delay = EEWorldConstant::kWorldDeathmatchJitManufacturingDelay as u32;
+                let facts = EeScreensButtonFacts {
+                    clock: world.saved_physics().game_clock,
+                    jit_delay: world.data().world_entry(delay).unwrap_or_default().long_value as u32,
+                    game_resources: crate::rules(world).resources as i32,
+                    ..Default::default()
+                };
+                if !powers.jit || !buttons::available(buttons::ButtonTest::JustInTime, &facts, &[]) {
+                    return Err("Just-in-time manufacturing is unavailable");
+                }
+                press(ButtonMessage::JustInTime)?
+            }
+        }
+        "rally-timer" => {
+            if class != ee_data::known::unit::B_AIRPORT || !actor.complex.is_built || !(1..=3).contains(&value) {
+                return Err("Select a completed airport and a rally timer");
+            }
+            Command::new(Kind::IncrementRallyTimer, &[value.into()])
+        }
         "self-destruct" => {
             check_slot(Button::SelfDestruct)?;
             press(ButtonMessage::SelfDestruct)?

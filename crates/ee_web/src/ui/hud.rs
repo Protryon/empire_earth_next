@@ -128,10 +128,14 @@ impl HudCanvas {
             .unwrap_or_default()
     }
 
-    pub fn sync(&mut self, client: &Client, reply: &str) -> Result<String, JsValue> {
+    pub fn shortcut(&mut self, code: &str) -> bool {
+        self.hud.shortcut(code)
+    }
+
+    pub fn sync(&mut self, client: &mut Client, reply: &str) -> Result<String, JsValue> {
         let shown = serde_json::from_str::<remote::Envelope<remote::Presentation>>(reply)
             .map_err(|e| format!("Invalid HUD response: {e}"))?;
-        if !self.hud.present(&client.game, shown.interface) {
+        if !self.hud.present(&mut client.game, shown.interface) {
             return Ok(String::new());
         }
         let size = self.canvas.size;
@@ -143,6 +147,7 @@ impl HudCanvas {
 
     pub fn frame(&mut self, client: &mut Client, now: f64) -> Result<String, JsValue> {
         let size = self.canvas.size;
+        self.hud.frame(now as u64);
         let before = self.hud.screen.revision();
         self.hud.screen.set_pointer(self.canvas.position, true, size, now as u64);
         if !self.canvas.needs_draw() && before == self.hud.screen.revision() {

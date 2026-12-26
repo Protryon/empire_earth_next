@@ -228,46 +228,8 @@ pub(crate) fn mg_player_observer(player: impl PlayerKey, sim_world: &ee_sim::Wor
         w.player_by_handle(player).map(|p| p.rts.observer_mode).unwrap_or(false)
     })
 }
-fn can_rally(world: &ee_sim::World, unit: UnitHandle) -> bool {
-    use ee_sim::unit_ids::EEUnitCategory::{kUnitCategoryNavalBuilding, kUnitCategorySpaceBuilding};
-    let Some(class) = world
-        .units()
-        .get_by_handle(unit)
-        .and_then(|part| world.units().get(part.unit.complex_unit?))
-        .and_then(|unit| world.class(unit.unit.unit_class?))
-    else {
-        return false;
-    };
-    let f = &class.fields;
-    let is_land = ee_sim::units::cls_dispatch::is_land_building(f.category);
-    (is_land && f.can_set_rally_point)
-        || ((f.category == kUnitCategoryNavalBuilding || f.category == kUnitCategorySpaceBuilding)
-            && f.air_traffic_type != 0)
-        || f.unit_type == known::unit::CP_MISSILE_BASE
-}
-
-pub(crate) fn mg_rally_powers(
-    player: PlayerHandle,
-    unit: UnitHandle,
-    sim_world: &ee_sim::World,
-) -> crate::ui_host::game_cpp::RallyPowers {
-    use crate::ui_host::game_cpp::RallyPowers;
-    {
-        let world = sim_world;
-        world
-            .player_by_handle(player)
-            .map(|p| {
-                let has = |power| ee_sim::units::player_civ::has_power(world.data(), p, power);
-                RallyPowers {
-                    fanaticism: has(known::civ_power::FANATICISM)
-                        && ee_sim::units::UnitMembership { unit: Some(unit), index: 0x2f }.resolve(world),
-                    jit: has(known::civ_power::JUST_IN_TIME_MANUFACTURING) && can_rally(world, unit),
-                    jit_on: p.fields.jit_manufacturing,
-                }
-            })
-            .unwrap_or_default()
-    }
-}
+#[cfg(not(test))]
+pub(crate) use ee_hud::buttons::rally_powers as mg_rally_powers;
 
 pub(crate) fn select_default_scenario(
     name: crate::ui_host::game_cpp::EeScreensShimText,

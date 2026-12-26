@@ -126,6 +126,14 @@ pub enum MainGameMessage {
 
 pub use ee_render::frame::fill::HiddenUnits;
 
+pub(crate) fn next_hidden_mode(mode: HiddenUnits) -> (HiddenUnits, u32) {
+    match mode {
+        HiddenUnits::Opaque => (HiddenUnits::Normal, string_ids::IDS_NORMAL_HIDDEN_UNITS_MODE),
+        HiddenUnits::Normal => (HiddenUnits::Transparent, string_ids::IDS_BUILDINGS_ALWAYS_TRANSPARENT),
+        HiddenUnits::Transparent => (HiddenUnits::Opaque, string_ids::IDS_BUILDINGS_ALWAYS_OPAQUE),
+    }
+}
+
 /// The camera's zoom mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ZoomMode {
@@ -362,11 +370,7 @@ pub fn dispatch<H: MainGameHost + ?Sized>(h: &mut H, event: MainGameEvent, sim_w
             }
         }
         MainGameEvent::ToggleClock => {
-            let next = match h.clock_mode() {
-                ClockMode::GameTime => ClockMode::FrameRate,
-                ClockMode::FrameRate => ClockMode::Hidden,
-                ClockMode::Hidden => ClockMode::GameTime,
-            };
+            let next = h.clock_mode().next();
             h.set_clock_mode(next);
         }
         MainGameEvent::Kill { all } => {
@@ -378,11 +382,7 @@ pub fn dispatch<H: MainGameHost + ?Sized>(h: &mut H, event: MainGameEvent, sim_w
             }
         }
         MainGameEvent::ToggleHidden => {
-            let (next, id) = match h.hidden_mode(sim_world) {
-                HiddenUnits::Opaque => (HiddenUnits::Normal, string_ids::IDS_NORMAL_HIDDEN_UNITS_MODE),
-                HiddenUnits::Normal => (HiddenUnits::Transparent, string_ids::IDS_BUILDINGS_ALWAYS_TRANSPARENT),
-                HiddenUnits::Transparent => (HiddenUnits::Opaque, string_ids::IDS_BUILDINGS_ALWAYS_OPAQUE),
-            };
+            let (next, id) = next_hidden_mode(h.hidden_mode(sim_world));
             h.set_hidden_mode(next, sim_world);
             let text = h.string(id, sim_world);
             if next == HiddenUnits::Normal {

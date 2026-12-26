@@ -80,6 +80,26 @@ async function main(url, out, ...args) {
         await press("Escape");
         await inFullscreen(false);
         assert.equal(await page.isVisible("#lobby"), false);
+        // The active game receives the native display shortcuts. No local
+        // visibility or clock operation should advance a paused simulation.
+        const unchanged = await iced.state(page);
+        await press("F5");
+        await iced.control(page,"hidden",2);
+        await iced.hud(page,"hidden");
+        await iced.control(page,"hidden",0);
+        await press("F5");
+        await iced.control(page,"hidden",1);
+        await press("F11");
+        await inFullscreen(false);
+        assert.match((await iced.control(page,"clock")).text,/\d+:\d+:\d+$/);
+        await press("F11");
+        await page.waitForFunction(() => JSON.parse(document.querySelector("#hud").dataset.controls)
+            .controls.some(c=>c.action==="clock" && /FPS.*[1-9]/i.test(c.text)));
+        await press("F11");
+        await page.waitForFunction(() => !JSON.parse(document.querySelector("#hud").dataset.controls)
+            .controls.some(c=>c.action==="clock"));
+        const now = await iced.state(page);
+        for (const key of ["pt","checksum","inputs","health"]) assert.equal(now[key],unchanged[key]);
         await capture("start");
         // The game centers the camera over this player's generated start.
         const [food, wood] = (await iced.state(page)).player.resources;

@@ -2,6 +2,7 @@
 //! or pointer change is local even when the simulation is in lockstep.
 
 use super::{Action, Behavior, Control, HudScreen, IdleUnit, MainGameEvent, Snapshot};
+use crate::hud::types::ClockMode;
 use crate::iced_ui::{chat_log, hud};
 use ee_hud::panel::Command;
 use ee_iced::hud_widgets::MinimapButton;
@@ -18,9 +19,11 @@ pub struct Query {
     pub size: [f32; 2],
     pub targeting: String,
     pub command: u32,
+    pub toggle_hidden: bool,
     pub paused: bool,
     pub messages: u32,
-    pub clock: u8,
+    pub clock: ClockMode,
+    pub fps: f32,
     pub panel: Option<Panel>,
     pub groups: [Option<u32>; 10],
     pub chat: Vec<(String, String)>,
@@ -46,6 +49,9 @@ pub struct Presentation {
     pub snapshot: Snapshot,
     pub targets: BTreeMap<Control, Target>,
     pub units: Vec<u32>,
+    pub opacity: BTreeMap<u32, f32>,
+    pub hidden_mode: u32,
+    pub notice: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -63,12 +69,34 @@ pub enum Intent {
     Flare,
 }
 
+/// Count presented frames in the renderer, including frames between UI reads.
+#[derive(Default)]
+struct FrameRate {
+    since: Option<u64>,
+    count: u32,
+    value: f32,
+}
+
+impl FrameRate {
+    fn tick(&mut self, now: u64) {
+        let elapsed = now.saturating_sub(*self.since.get_or_insert(now));
+        self.count += 1;
+        if elapsed >= 500 {
+            self.value = self.count as f32 * 1000. / elapsed as f32;
+            self.since = Some(now);
+            self.count = 0;
+        }
+    }
+}
+
 pub struct Session {
     pub screen: HudScreen,
     units: Vec<u32>,
     marked: Vec<u32>,
     targets: BTreeMap<Control, Target>,
-    clock: u8,
+    clock: ClockMode,
+    frames: FrameRate,
+    toggle_hidden: bool,
     menu: Option<Panel>,
     selection: Vec<u32>,
     pending: bool,
@@ -85,7 +113,9 @@ impl Session {
             units: Vec::new(),
             marked: Vec::new(),
             targets: Default::default(),
-            clock: 0,
+            clock: ClockMode::Hidden,
+            frames: Default::default(),
+            toggle_hidden: false,
             menu: None,
             pending: false,
             last: None,
@@ -103,7 +133,9 @@ impl Session {
         self.units.clear();
         self.marked.clear();
         self.targets.clear();
-        self.clock = 0;
+        self.clock = ClockMode::Hidden;
+        self.frames = Default::default();
+        self.toggle_hidden = false;
         self.menu = None;
         self.last = None;
         self.pending = false;
@@ -133,6 +165,19 @@ impl Session {
         self.chat.push((name, text));
     }
 
+    pub fn frame(&mut self, now: u64) {
+        self.frames.tick(now);
+    }
+
+    pub fn shortcut(&mut self, code: &str) -> bool {
+        match code {
+            "F5" => self.toggle_hidden = true,
+            "F11" => self.clock = self.clock.next(),
+            _ => return false,
+        }
+        true
+    }
+
     pub fn close_panel(&mut self) -> bool {
         self.menu.take().is_some()
     }
@@ -153,14 +198,20 @@ impl Session {
             size: [size.width, size.height],
             targeting: game.intent.clone(),
             command: game.tech,
+            toggle_hidden: std::mem::take(&mut self.toggle_hidden),
             paused,
             messages: self.history.len() as u32,
             clock: self.clock,
+            fps: if self.clock == ClockMode::FrameRate { self.frames.value } else { 0. },
             panel: self.menu,
             groups: std::array::from_fn(|i| game.groups[i].first().copied()),
             chat: std::mem::take(&mut self.chat),
         };
-        if self.last.as_ref() == Some(&query) && now.saturating_sub(self.refreshed) < 90 {
+        if !query.toggle_hidden
+            && query.chat.is_empty()
+            && self.last.as_ref() == Some(&query)
+            && now.saturating_sub(self.refreshed) < 90
+        {
             return None;
         }
         self.last = Some(query.clone());
@@ -169,8 +220,17 @@ impl Session {
         Some(query)
     }
 
-    pub fn present(&mut self, game: &Game, mut shown: Presentation) -> bool {
+    pub fn present(&mut self, game: &mut Game, mut shown: Presentation) -> bool {
         self.pending = false;
+        if let Some(text) = shown.notice.take() {
+            self.message(String::new(), text, 0);
+        }
+        let opacity = shown.opacity.into_iter().collect();
+        if game.opacity != opacity || game.hidden_mode != shown.hidden_mode {
+            game.opacity = opacity;
+            game.hidden_mode = shown.hidden_mode;
+            game.dirty = true;
+        }
         let Some(last) = self.last.as_ref() else { return false };
         if last.selected != game.selected || last.targeting != game.intent {
             self.last = None;
@@ -248,6 +308,8 @@ impl Session {
                 Control::Chat => ("chat", 0),
                 Control::PreviousMessages => ("messages", 0),
                 Control::Flare => ("flare", 0),
+                Control::HiddenUnits => ("hidden", game.hidden_mode),
+                Control::Rally(timer) => ("rally-timer", timer as u32),
                 Control::Idle(IdleUnit::Citizen) => ("idle", 0),
                 Control::Idle(IdleUnit::Military) => ("military", 0),
                 Control::SavedGroup(n) => ("group", n),
@@ -274,7 +336,7 @@ impl Session {
             .and_then(ee_play::input::label);
             let [x, y, r, b] = ctl.rect_frac;
             let (w, h) = (size.width * scale, size.height * scale);
-            controls.push(json!({"action":name,"value":value,"label":ctl.help,"key":key,
+            controls.push(json!({"action":name,"value":value,"label":ctl.help,"text":ctl.text,"key":key,
                 "counts":counts,"disabled":ctl.disabled,"number":ctl.number,
                 "bounds":[x*w,y*h+if y>=0.5{gap}else{0.},(r-x)*w,(b-y)*h]}));
         }
@@ -341,13 +403,14 @@ impl Session {
                 match event {
                     MainGameEvent::CancelMode => game.cancel(),
                     MainGameEvent::Options => events.push(Intent::Menu),
-                    MainGameEvent::ToggleClock => self.clock = (self.clock + 1) % 3,
+                    MainGameEvent::ToggleClock => self.clock = self.clock.next(),
                     MainGameEvent::PreviousMessages => events.push(Intent::Messages),
                     MainGameEvent::Chat => events.push(Intent::Chat),
                     MainGameEvent::Flare => events.push(Intent::Flare),
+                    MainGameEvent::Rally(timer) => game.action("rally-timer", timer as u32, plain),
                     MainGameEvent::Behavior(b) => game.action("behavior", stance(b), plain),
                     MainGameEvent::Formation(f) => game.action("formation", f as u32, plain),
-                    MainGameEvent::ToggleHidden => game.action("health", 0, plain),
+                    MainGameEvent::ToggleHidden => self.toggle_hidden = true,
                     _ => {}
                 }
             }

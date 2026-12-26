@@ -35,14 +35,7 @@ use ee_sim::World;
 #[cfg(test)]
 pub const EE_SCREENS_MF_ERROR_LINES: i64 = 0x24;
 
-/// What the clock's label shows.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ClockMode {
-    #[default]
-    Hidden,
-    GameTime,
-    FrameRate,
-}
+pub use super::types::ClockMode;
 
 /// The form's controls that are shown and hidden together (`dbuicontrols`' `mGroup`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

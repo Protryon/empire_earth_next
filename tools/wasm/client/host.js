@@ -707,7 +707,7 @@ async function fullscreen() {
 document.addEventListener("fullscreenchange", resize);
 window.addEventListener("keydown", e => {
     if (e.isComposing || e.repeat || e.ctrlKey || e.metaKey) return;
-    if (e.key === "F11" || (e.altKey && e.key === "Enter")) {
+    if ((e.key === "F11" && (!state || frontEnd?.running)) || (e.altKey && e.key === "Enter")) {
         e.preventDefault();
         e.stopImmediatePropagation();
         fullscreen();
@@ -882,6 +882,7 @@ window.addEventListener("keydown", e => {
     else if (key === "F10") menu();
     else if ((key === "Enter" || key === "NumpadEnter") && (lobby.playing || state.cheats) && !e.altKey) menu("chat");
     else if (key === "F3") pause(!paused);
+    else if (!ctrl && !e.altKey && hud.shortcut(key)) panelDirty = true;
     else if (key === "F4" && !e.altKey && !ctrl) {
         if (lobby.playing) notify("Saving is available in single player.");
         else if (!e.shiftKey) requestSave({slot:"local", name:"Quick save"});

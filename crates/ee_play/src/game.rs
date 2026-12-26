@@ -35,6 +35,8 @@ pub struct Game {
     pub notice: String,
     pub sound: String,
     pub show_health: bool,
+    pub opacity: HashMap<u32, f32>,
+    pub hidden_mode: u32,
     pub follow: Option<u32>,
     pub groups: [Vec<u32>; 10],
     pub orders: Vec<Order>,
@@ -73,6 +75,8 @@ impl Game {
             notice: String::new(),
             sound: String::new(),
             show_health: false,
+            opacity: Default::default(),
+            hidden_mode: 1,
             follow: None,
             groups: Default::default(),
             orders: vec![],
@@ -428,7 +432,8 @@ impl Game {
             self.selected.iter().copied().filter(|&id| self.controlled(id)).collect()
         };
         let (tech, value) = match kind {
-            "formation" | "behavior" | "upgrade" | "cancel-upgrade" | "exchange" | "airport" | "release" => (0, arg),
+            "formation" | "behavior" | "upgrade" | "cancel-upgrade" | "exchange" | "airport" | "release"
+            | "rally-timer" => (0, arg),
             "gate" => (arg, self.gate_direction),
             "cancel-current" | "cancel-queued" | "research" | "cast" | "place" | "wall" => (arg, 0),
             _ => (0, 0),
@@ -560,10 +565,9 @@ impl Game {
             }
             "stop" | "explore" | "resign" | "delete" | "delete-one" | "disband" | "formation" | "behavior"
             | "cancel-current" | "cancel-queued" | "replant" | "lock" | "unlock" | "upgrade" | "cancel-upgrade"
-            | "exchange" | "self-destruct" | "clear-airport" | "release" => {
-                self.issue(action, [0.; 2], None, value, mods)
-            }
-            "fighters" | "bombers" | "atomic" if self.mine().is_some() => {
+            | "exchange" | "self-destruct" | "clear-airport" | "release" | "pack" | "unpack" | "fanaticism"
+            | "manufacturing" | "rally-timer" => self.issue(action, [0.; 2], None, value, mods),
+            "airport" if self.mine().is_some() => {
                 self.intent = "airport".into();
                 self.tech = value;
             }

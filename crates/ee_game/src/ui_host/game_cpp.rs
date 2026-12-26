@@ -658,12 +658,7 @@ impl ShimRet for () {
     fn from_fake(_: i64) -> Self {}
 }
 
-#[derive(Default)]
-pub(crate) struct RallyPowers {
-    pub fanaticism: bool,
-    pub jit: bool,
-    pub jit_on: bool,
-}
+pub(crate) use ee_hud::buttons::RallyPowers;
 
 #[cfg(test)]
 impl ShimRet for RallyPowers {

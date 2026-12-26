@@ -393,6 +393,7 @@ impl View {
                 logical: t.logical,
             };
             let size = Size::new(t.logical.0 as f32, t.logical.1 as f32);
+            self.hud.frame(clock());
             self.sync(size);
             let ready = self.game.as_ref().is_some_and(|game| game.terrain.side > 0);
             if ready && !self.showing_summary {

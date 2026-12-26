@@ -355,7 +355,7 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         hud_views::in_cinematic(world)
     }
     fn frames_per_second(&mut self) -> f32 {
-        self.c.mf_fps(self.rec)
+        self.rec.status.map_or_else(|| self.c.mf_fps(self.rec), |status| status.fps)
     }
     fn has_communications(&mut self) -> bool {
         self.rec.status.is_some() || self.c.gv_comms()

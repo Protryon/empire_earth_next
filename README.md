@@ -20,8 +20,8 @@ in-game controls. On a phone, rotate to landscape for more room.
   or log in. One player chooses **Host Game**. A desktop host checks **Browser crossplay (1 vs 1)**.
   The other player joins and selects **Ready**. Both need [matching builds and game data](tools/wasm/README.md#desktop-internet-lobby).
   Game and host names are public, even for password-protected games.
-- **Go fullscreen** with Alt+Enter or F11, or select **Display: Full Screen** in **Game Settings**.
-  Esc leaves fullscreen.
+- **Go fullscreen** with Alt+Enter or select **Display: Full Screen** in **Game Settings**.
+  Esc leaves fullscreen. F11 toggles fullscreen in menus. In a match, F11 cycles through the game clock, FPS and hidden clock.
 
 Original textures stream by default. Turn on 4x in **Game Settings** for higher resolution textures.
 Saves stay in this browser on this device. Enable autosaves under **Interface** in **Game Settings**.

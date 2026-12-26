@@ -62,12 +62,13 @@ async function main(url, out) {
         assert.deepEqual(start[0].players.map(p => p.slot), [254, 0]);
         // Only the guest reads the HUD. Local selections must not enter the
         // player's command group, change a checkpoint or reveal the host.
-        const ui = selected => page.evaluate(async selected => {
-            const {reply} = await self.peers[1].ask(JSON.stringify({interface:{selected,size:[1216,768]}}));
+        const ui = (selected, toggle_hidden = false) => page.evaluate(async ({selected,toggle_hidden}) => {
+            const {reply} = await self.peers[1].ask(JSON.stringify({interface:{selected,toggle_hidden,size:[1216,768]}}));
             const {interface: form, error} = JSON.parse(reply);
             if (error) throw Error(error);
-            return {units:form.units, commands:Object.values(form.targets), text:form.snapshot.controls.map(c=>c.text)};
-        }, selected);
+            return {units:form.units, commands:Object.values(form.targets), text:form.snapshot.controls.map(c=>c.text),
+                hidden:form.hidden_mode, alpha:Object.values(form.opacity)};
+        }, {selected,toggle_hidden});
         const concealed = await ui([start[0].mine[0].id]);
         assert.deepEqual(concealed.units, []);
         assert.deepEqual(concealed.commands, []);
@@ -76,6 +77,10 @@ async function main(url, out) {
         const citizens = await ui(selected);
         assert.deepEqual(citizens.units, selected);
         assert.ok(citizens.commands.some(c => c.Research === 1028));
+        const seeThrough = await ui(selected,true);
+        assert.equal(seeThrough.hidden,2);
+        assert.ok(seeThrough.alpha.length && seeThrough.alpha.every(a=>a>0 && a<1));
+        assert.deepEqual((await ui(selected,true)).alpha,[]);
         const probe = await turn(0);
         assert.deepEqual(probe, start, "HUD affected the game state");
         const move = ({mine:[actor]}) => {

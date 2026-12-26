@@ -66,6 +66,7 @@ pub(crate) struct FrameStatus {
     pub messages: u32,
     pub time: f32,
     pub speed: f32,
+    pub fps: f32,
 }
 
 /// All commands within this form action share the enclosing access scope.

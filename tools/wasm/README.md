@@ -11,7 +11,8 @@ python -I tools/wasm/client.py build
 python -I tools/wasm/client.py serve
 ```
 
-Press Alt+Enter or F11 to toggle fullscreen from a menu or during play. Esc leaves fullscreen.
+Press Alt+Enter to toggle fullscreen from a menu or during play. Esc leaves fullscreen.
+F11 toggles fullscreen in menus. In a match, F11 cycles through game time, FPS and hidden clock. F5 changes building transparency.
 On touch devices open **Game Settings**, choose **Display: Full Screen**, then press **OK**.
 Fullscreen support depends on the browser. Rotate to landscape to give the menus more room.
 Tap a text field to bring up the phone keyboard. In a match, tap to select, drag to select a group

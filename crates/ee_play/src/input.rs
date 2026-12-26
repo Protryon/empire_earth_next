@@ -44,9 +44,11 @@ pub fn command_name(command: Command, locked: bool) -> Option<&'static str> {
         Command::Repair => "restore",
         Command::Assimilate => "assimilate",
         Command::SelfDestruct => "self-destruct",
-        Command::FighterRally => "fighters",
-        Command::BomberRally => "bombers",
-        Command::AtomicBomberRally => "atomic",
+        Command::Pack => "pack",
+        Command::Unpack => "unpack",
+        Command::Fanaticism => "fanaticism",
+        Command::DisableJustInTime | Command::EnableJustInTime => "manufacturing",
+        _ if ee_hud::panel::AirportCommand::from_button(command).is_some() => "airport",
         Command::ClearAirport => "clear-airport",
         Command::Heal => "heal",
         Command::Disband => "disband",
@@ -192,6 +194,28 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn all_airport_buttons_target_the_same_orders_as_the_desktop_panel() {
+        use ee_hud::panel::AirportCommand;
+        let mut count = 0;
+        for button in 0..=42 {
+            let command = Command::from_button(button);
+            let airport = AirportCommand::from_button(command);
+            assert_eq!(command_name(command, false) == Some("airport"), airport.is_some(), "{command:?}");
+            count += u32::from(airport.is_some());
+        }
+        assert_eq!(count, 8);
+        for (command, name) in [
+            (Command::Pack, "pack"),
+            (Command::Unpack, "unpack"),
+            (Command::Fanaticism, "fanaticism"),
+            (Command::EnableJustInTime, "manufacturing"),
+            (Command::DisableJustInTime, "manufacturing"),
+        ] {
+            assert_eq!(command_name(command, false), Some(name));
+        }
+    }
+
     #[test]
     fn scan_codes_match_database_keys() {
         for (code, key, text) in [

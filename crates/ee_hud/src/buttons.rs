@@ -1,10 +1,52 @@
 //! Availability and message construction for both presentations of the command panel.
 //! The input host handles buttons which change its cursor or require another click.
+pub use crate::panel::AirportCommand;
 use crate::panel::{Command, Trade};
 use ee_data::known;
 use ee_sim::controls::Command as Msg;
-use ee_sim::ids::{ClassId, SavedUnitId};
+use ee_sim::ids::{ClassId, PlayerHandle, SavedUnitId, UnitHandle};
 use ee_sim::message_ids::GameMessageKind as Kind;
+
+#[derive(Default)]
+pub struct RallyPowers {
+    pub fanaticism: bool,
+    pub jit: bool,
+    pub jit_on: bool,
+}
+
+fn can_rally(world: &ee_sim::World, unit: UnitHandle) -> bool {
+    use ee_sim::unit_ids::EEUnitCategory::{kUnitCategoryNavalBuilding, kUnitCategorySpaceBuilding};
+    let Some(class) = world
+        .units()
+        .get_by_handle(unit)
+        .and_then(|part| world.units().get(part.unit.complex_unit?))
+        .and_then(|unit| world.class(unit.unit.unit_class?))
+    else {
+        return false;
+    };
+    let f = &class.fields;
+    let is_land = ee_sim::units::cls_dispatch::is_land_building(f.category);
+    (is_land && f.can_set_rally_point)
+        || ((f.category == kUnitCategoryNavalBuilding || f.category == kUnitCategorySpaceBuilding)
+            && f.air_traffic_type != 0)
+        || f.unit_type == known::unit::CP_MISSILE_BASE
+}
+
+pub fn rally_powers(player: PlayerHandle, unit: UnitHandle, sim_world: &ee_sim::World) -> RallyPowers {
+    let world = sim_world;
+    world
+        .player_by_handle(player)
+        .map(|p| {
+            let has = |power| ee_sim::units::player_civ::has_power(world.data(), p, power);
+            RallyPowers {
+                fanaticism: has(known::civ_power::FANATICISM)
+                    && ee_sim::units::UnitMembership { unit: Some(unit), index: 0x2f }.resolve(world),
+                jit: has(known::civ_power::JUST_IN_TIME_MANUFACTURING) && can_rally(world, unit),
+                jit_on: p.fields.jit_manufacturing,
+            }
+        })
+        .unwrap_or_default()
+}
 
 /// What decides whether a button is available.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -122,32 +164,6 @@ pub enum ButtonMessage {
     },
 }
 
-/// The airport queue stores these command numbers. The attack preview
-/// derives its damage column from the same command as the eventual send.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AirportCommand {
-    Fighter = 8,
-    Bomber = 9,
-    AtomicBomber = 10,
-    TimedAtomicBomber = 12,
-    TimedBomber = 13,
-    TimedFighter = 14,
-    TimedRally = 15,
-    Paratrooper = 20,
-}
-
-impl AirportCommand {
-    pub fn damage_column(self) -> Option<i64> {
-        match self {
-            Self::TimedRally => None,
-            Self::Fighter | Self::TimedFighter => Some(0xc),
-            Self::Bomber | Self::AtomicBomber | Self::TimedAtomicBomber | Self::TimedBomber | Self::Paratrooper => {
-                Some(0)
-            }
-        }
-    }
-}
-
 /// A send that does not require the selected unit's ID or a production node.
 pub fn status_button(message: ButtonMessage) -> Option<Msg> {
     let kind = match message {
@@ -180,22 +196,6 @@ pub fn airport(command: AirportCommand, at: [f32; 2], target: Option<SavedUnitId
         Kind::SetAirportCommand,
         &[at.into(), (command as i32).into(), SavedUnitId::to_record(target).into(), queued.into()],
     )
-}
-
-impl AirportCommand {
-    pub fn from_button(command: Command) -> Option<Self> {
-        Some(match command {
-            Command::FighterRally => Self::Fighter,
-            Command::BomberRally => Self::Bomber,
-            Command::AtomicBomberRally => Self::AtomicBomber,
-            Command::TimedAtomicBomberRally => Self::TimedAtomicBomber,
-            Command::TimedBomberRally => Self::TimedBomber,
-            Command::TimedFighterRally => Self::TimedFighter,
-            Command::TimedRally => Self::TimedRally,
-            Command::ParatrooperRally => Self::Paratrooper,
-            _ => return None,
-        })
-    }
 }
 
 pub fn improvement(unit: u32, kind: ee_sim::game_ids::EEImprovementKind, buy: bool) -> Msg {

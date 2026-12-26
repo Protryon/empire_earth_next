@@ -73,6 +73,8 @@ async function play({start, test}) {
             const view = {selected: units, focus: owned(66)[0].pos.slice(0, 2), angle: 0, zoom: 70,
                 groups: Array.from({length:10}, () => []), follow: null, health: false};
             await saves.write(info, JSON.stringify(view), checkpoint);
+            // These timers and targets are issued through the real airport panel.
+            await run(1,...[1,2,3].map(value=>({kind:"rally-timer",units,value})));
             await run(450, {kind: "airport", units, value: 9, at: [36, 50]});
             const plane = owned(210)[0];
             results.flying = plane.id === fighter && plane.pos[0] < 44 && !owned(66)[0].cargo;
@@ -135,10 +137,16 @@ async function main(url, out) {
         await page.keyboard.press("h");
         await iced.control(page, "tech", 1074);
         await page.keyboard.press("f");
-        await iced.control(page, "release");
+        await iced.control(page, "explore");
         await iced.match(page, "selected.status", "At air base");
-        await iced.hud(page, "select");
+        // The desktop form lists the parked aircraft on its airport's icon bar.
+        // Ctrl+Q selects the airport, including after a checkpoint restore.
+        await page.keyboard.press("Control+KeyQ");
         await iced.control(page, "tech", 13010);
+        await iced.hud(page, "airport", 9);
+        await iced.match(page, "intent", "airport");
+        await iced.hud(page, "cancel");
+        await iced.match(page, "intent", "^$");
         // The first card in the actual unit icon bar belongs to the parked fighter.
         const {bounds:[x,y,,h]} = await iced.control(page, "units");
         await page.mouse.click(x + h / 2, y + h / 2);

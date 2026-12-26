@@ -3,9 +3,10 @@
 **[Play single-player or online](https://play.eenext.workers.dev/), 26 December 2026.** [Build, test and play](../tools/wasm/README.md).
 The original plan below used the desktop branch at `f4dc066251` as the reference.
 
-- [ee_web_sim](../crates/ee_web_sim/src/main.rs) owns a native human-versus-AI session in
-  a browser worker. It streams visible actors and the model geometry the simulation has already
-  downloaded. Orders address saved unit IDs. Native object handles stay in the simulation.
+- [ee_web_sim](../crates/ee_web_sim/src/lib.rs) runs a locally generated game in a browser worker or
+  a desktop child process. The two hosts start the same Rust simulation with the selected game rules,
+  map and seed. A new game defaults to Classic AI. The renderer receives visible units and model geometry.
+  Orders address saved unit IDs. Native object handles stay in the simulation.
 - [Shared Rust controls](../crates/ee_sim/src/controls/mod.rs) decide what an order on a unit
   means. Both clients use these rules and the same movement, construction and production
   messages. The browser sends the picked target, point, modifiers and saved IDs to the worker
@@ -18,23 +19,21 @@ The original plan below used the desktop branch at `f4dc066251` as the reference
   [cargo orders](../crates/ee_hud/src/cargo.rs) and economy prices are shared. The two clients also use the same
   [command layout](../crates/ee_game/src/hud/panel_layout.rs). Parked aircraft participate in keyboard selection at their
   base while only flying aircraft are drawn on the map.
-- [ee_web](../crates/ee_web/src/lib.rs) handles projection, selection and WebGPU or
-  WebGL 2 rendering. [The browser host](../crates/ee_web/src/ui.rs) runs the same Iced
-  Main Menu, Single Player, Random Map, Game Settings, pause, save and multiplayer views
-  as desktop, including the UI database,
-  fonts and input handlers. It presents those widgets through the desktop pixel tests' renderer.
-  The [browser HUD host](../crates/ee_web/src/ui/hud.rs) supplies the active selection, resources,
-  commands and minimap to the desktop [Iced HUD](../crates/ee_game/src/iced_ui/hud.rs).
-  Its form controls and backgrounds determine which clicks reach the map. The browser fetches
-  button art on first use, decodes world textures in a worker and upgrades them on opt-in.
-- Game Setup chooses among 360 EE-SIM starts across four maps, all 15 epochs, three difficulties,
-  and Age of AI or Classic. Local saves contain a portable checkpoint
-  when the engine can encode it. The browser retains the input sequence as well, so a
-  transient movement state can be replayed from the same opening and checked before resuming.
-- [The Cloudflare lobby](../tools/wasm/lobby/index.js) lists Internet games and synchronizes
-  two browsers over WebSockets. There are 60 human-versus-human starts. The game stays on
-  each device. The relay checks both simulations agree before releasing the next turn.
-  Browser rooms and the desktop lobby currently use separate protocols.
+- [ee_play](../crates/ee_play/src/game.rs) handles the camera, selection and world rendering for both
+  crossplay hosts. [The browser host](../crates/ee_web/src/ui.rs) runs the desktop Iced screens
+  and presents those widgets through the desktop pixel tests' renderer.
+- The [desktop form controller](../crates/ee_game/src/iced_ui/worker.rs) reads the local player's
+  selection between turns. It supplies resources, commands, prices, labels and tooltips to the same
+  [Iced HUD](../crates/ee_game/src/iced_ui/hud.rs) used for desktop games. Local form reads
+  leave the next turn, network selection and saved game untouched. The renderer supplies the minimap
+  and camera outline. The [canvas adapter](../crates/ee_web/src/ui/hud.rs) translates pointer coordinates
+  and displays the widgets. The browser streams original images first and upgrades them on opt-in.
+- Local saves in IndexedDB include a portable checkpoint when the engine can encode it, plus an
+  input history for recovery. The loader checks the restored state before resuming.
+- [The Cloudflare lobby](../tools/wasm/lobby/index.js) serves the desktop [v1 protocol](lobby/openapi.yaml).
+  Two browsers or a browser and a compatible desktop client can host or join a 1v1 match.
+  Each device simulates the game locally. The [clients](../crates/ee_web_api/src/duel.rs)
+  check the previous state before processing the next turn through the WebSocket relay.
 - The [deployment workflow](../.github/workflows/wasm.yml) builds from `rust`, exercises both
   WebAssembly modules, plays a two-browser game and checks the bundle before publishing.
   No R2 bucket or game account is required. Campaign and editor parity remain separate work.

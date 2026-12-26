@@ -464,7 +464,7 @@ pub trait OpacityHost {
     fn mesh_z(&mut self, x: f32, y: f32) -> f32;
 }
 
-const FILL_SEE_THROUGH: f32 = 0.35;
+pub const FILL_SEE_THROUGH: f32 = 0.35;
 
 /// How a building that hides a unit is drawn.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -479,6 +479,18 @@ pub enum HiddenUnits {
 }
 
 impl HiddenUnits {
+    /// Apply the same occlusion test when a renderer runs outside this process.
+    pub fn translucent(self, world: &World, unit: &ee_sim::world::Unit, obstacle: bool) -> bool {
+        match self {
+            HiddenUnits::Normal => {
+                (obstacle || unit.hidden_flags.get().moved())
+                    && unit.key().is_some_and(|unit| ee_sim::units::hidden::update_hidden_in(world, unit))
+            }
+            HiddenUnits::Transparent => obstacle,
+            HiddenUnits::Opaque => false,
+        }
+    }
+
     /// The setting's number. The game goes from any other to the first, as from the last.
     pub fn from_number(number: u32) -> Self {
         match number {
@@ -505,14 +517,7 @@ impl UnitOpacityFacts {
         let class = unit.unit.unit_class.and_then(|id| world.class(id)).expect("a unit's class");
         let obstacle = class.fields.is_obstacle;
         let unit_handle = unit.key();
-        let translucent = match hidden_units {
-            HiddenUnits::Normal => {
-                (obstacle || unit.hidden_flags.get().moved())
-                    && unit.key().is_some_and(|unit| ee_sim::units::hidden::update_hidden_in(world, unit))
-            }
-            HiddenUnits::Transparent => obstacle,
-            HiddenUnits::Opaque => false,
-        };
+        let translucent = hidden_units.translucent(world, unit, obstacle);
         let complex = unit.unit.complex_unit.and_then(|id| UnitView::from_world_id(world, id)).map(|cx| {
             let appearance = ee_sim::units::uu_cloak::Appearance::read(world, cx, translucent);
             (appearance, cx.complex_fields().animation, crate::effects::reads::physical(&cx))
