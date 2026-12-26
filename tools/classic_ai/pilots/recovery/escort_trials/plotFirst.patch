@@ -1,0 +1,12 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -1093,6 +1093,9 @@
+                                 wanted = wanted - 1
+                             end
+                         end
++                    end
++                    if wanted > 0 and #idle > 0 and not memory.t.deathmatch and U().hire_for_jobs(memory) then
++                        bushes(true, false)
+                     end
+                     if wanted > 0 then
+                         for _, a in ipairs(R.find_mines(view, memory, math.min(wanted, #idle), true)) do

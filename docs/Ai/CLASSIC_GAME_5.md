@@ -143,8 +143,11 @@ to get the timing.
 The empty site's drop disappeared in the next sample after the
 second loss. A site report has no drop ID. It cannot prove this
 settlement served only that patch or was idle its whole life.
-Test waiting for a worker before funding a distant settlement and
-measure actual food deliveries.
+The [berry settlement trials](CLASSIC_BERRY_SETTLEMENTS.md)
+followed the actual deposits in paired Classic games. Waiting for
+workers before the first remote settlement disrupted expansion.
+Classic now checks whether an empty patch already has usable
+storage before paying for a second settlement.
 
 ## Follow the worker orders
 

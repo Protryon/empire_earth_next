@@ -1,5 +1,12 @@
 # Classic AI campaign
 
+Classic now [checks for an existing drop site at empty berry patches](CLASSIC_BERRY_SETTLEMENTS.md).
+On the game five opening the same unstaffed patch attracted two
+settlements. Neither received anything on the updated simulator.
+Skipping the second saved 100 wood. In eleven variations of that
+opening median deliveries rose by 17,299, but losses rose from
+four to five. The earlier benchmark had much stronger results.
+
 Classic now [keeps a separate withdrawal for each firing tower](CLASSIC_ESCORT_RETREATS.md).
 One tower hitting another soldier used to cancel a retreat in
 progress. Across 44 paired starts, orders changed in 14 games.

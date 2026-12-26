@@ -1,0 +1,26 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -288,7 +288,9 @@
+         if c.active then
+             for _, r in ipairs(kinds) do
+                 local u = R.find_resource_unit(c, r)
+-                if u ~= nil and (r ~= "food" or u.type == C.forage_bush) and (r == "food" or R.gatherers(u.id) > 0)
++                if u ~= nil and (r ~= "food" or u.type == C.forage_bush) and (R.gatherers(u.id) > 0
++                        or r == "food" and (memory.t.deathmatch or not U().hire_for_jobs(memory)
++                            or R.d2(u.x, u.y, tx, ty) < 4 * T.b(memory, "drop_off_distance")^2))
+                     and R.in_claim(view, memory, u.x, u.y) and not R.drop_near(u.x, u.y, 3, r == "food")
+                     and not R.enemy_near(u.x, u.y) and not R.danger_at(memory, u.x, u.y) then
+                     local dd = R.d2(u.x, u.y, tx, ty)
+@@ -308,7 +310,11 @@
+         return
+     end
+     rm.settle_last = view.time
+-    B().queue(view, memory, storage, false, false, x, y)
++    local order = B().queue(view, memory, storage, false, false, x, y)
++    if order and best.type == C.forage_bush then
++        print(string.format("classic_lua forage.drop patch=%d site=%d,%d workers=%d at=%d,%d dist2=%d",
++            best.id, best.x, best.y, ai.gatherers()[best.id] or 0, x, y, bd))
++    end
+ end
+
+ -- EECPRMGuardSites: a tower for each worked site of an active centre in the claim range with none within 8 tiles, one

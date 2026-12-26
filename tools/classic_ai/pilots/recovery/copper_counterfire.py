@@ -16,10 +16,14 @@ import copper_winners as winners
 play = escort.play
 panel = confirm.panel
 audit = panel.audit
+HORIZONS = (1800, 9000, 12000, 18000)
 BASELINES = {"home": (), "livegun": ("units.lua",), "keepaim": ("lib/groups.lua",),
+             "stayBorderAid": ("army.lua", "lib/groups.lua"),
+             "stoneColumn": ("civ.lua",),
              "scopepost": ("units.lua", "siege.lua"), "safeplant": ("units.lua", "siege.lua"),
              "catSight": ("units.lua", "siege.lua"), "wideStep": ("units.lua", "siege.lua"),
              "fieldPost": ("siege.lua",), "fieldShelter": ("siege.lua", "lib/groups.lua"),
+             "keepCrew": ("siege.lua",), "splitPosts": ("siege.lua",), "splitCrew": ("siege.lua",),
              "holdLine": ("siege.lua", "lib/groups.lua"),
              "pikeLine": ("army.lua",), "saveTown": ("militia.lua",), "steadyLabor": ("militia.lua",),
              "turnMiner": ("militia.lua",), "logRiders": ("militia.lua",),
@@ -32,6 +36,8 @@ BASELINES = {"home": (), "livegun": ("units.lua",), "keepaim": ("lib/groups.lua"
              "swapCrew": ("army.lua", "units.lua"), "shipPair": ("army.lua", "units.lua"),
              "swapEarly": ("army.lua", "units.lua", "siege.lua"),
              "swapCover": ("army.lua", "units.lua", "siege.lua"),
+             "keepDamage": ("army.lua", "units.lua", "siege.lua"),
+             "keepAim": ("army.lua", "units.lua", "siege.lua"),
              "stockField": ("units.lua",), "stockWave": ("units.lua",),
              "stoneField": ("econ.lua", "units.lua"), "stoneWave": ("econ.lua", "units.lua"),
              "stockWaveMeet": ("units.lua", "militia.lua"),
@@ -306,12 +312,17 @@ def policies(baseline, trial, modules, offset, from_start, replace_siege, replac
         raise ValueError("expected a separate treatment on top of the reference policy")
     general_orders = set(modules) - {"siege.lua"} == {"lib/groups.lua"}
     opening = (baseline == "home" and tuple(modules) in (
-        ("militia.lua",), ("econ.lua",), ("resource.lua", "econ.lua", "militia.lua"))
+        ("militia.lua",), ("econ.lua",), ("civ.lua",), ("resource.lua", "econ.lua", "militia.lua"))
+        or (baseline == "home" and trial in (
+            "stoneReserve", "stoneSlack", "stoneShielded", "stoneCredit", "stoneResponse")
+            and tuple(modules) == ("civ.lua", "units.lua"))
+        or (baseline == "stoneColumn" and trial in ("stoneShielded", "stoneCredit", "stoneResponse")
+            and tuple(modules) == ("units.lua",))
         or stone_receipt(baseline, trial, modules) or stone_screen(baseline, trial, modules)
         or (tuple(modules) == ("resource.lua",) and (baseline, trial) in (
             ("home", "stoneTrees"), ("stockWave", "waveTrees"), ("stockWaveMeet", "meetTrees"))))
     if from_start and (offset or not (general_orders or opening or tuple(modules) == ("army.lua",))):
-        raise ValueError("only test general group orders, militia, mine staffing or army planning from the opening "
+        raise ValueError("only test general group orders, militia, mine staffing, ages or army planning from the opening "
                          "without extra draws")
     return original, original + tuple(modules)
 
@@ -329,7 +340,14 @@ def stone_screen(baseline, trial, modules):
 
 
 def passive_marker(baseline, trial, modules):
-    """An affordability check can fire without an accepted training order."""
+    """Permit a named decision log when neither side's orders changed."""
+    # The lead weapon may already be firing on the tower, in which
+    # case keeping its aim adds no command. Still compare every tick.
+    if tuple(modules) == ("siege.lua",) and (baseline, trial) in (
+            ("home", "keepCrew"), ("splitPosts", "splitCrew")):
+        return "fort.cover"
+    if tuple(modules) == ("econ.lua",) and baseline == "home" and trial in ("plotAudit", "plotCrew"):
+        return "forage.drop"
     if stone_screen(baseline, trial, modules):
         return "militia.assemble"
     if tuple(modules) == ("units.lua",):
@@ -413,7 +431,7 @@ def compare(root, seed, seat, offset, trial, baseline, modules, seen, require_co
     original, changed = policies(baseline, trial, modules, offset, from_start, replace_siege, replace_army, replace_after)
     runs = [audit.load(root, seed, arm, files, offset, seen, keep_openings=True, from_start=from_start)
             for arm, files in ((baseline, original), (trial, changed))]
-    if seconds not in (9000, 18000) or any(g.seat != seat or g.seconds != seconds for g in runs):
+    if seconds not in HORIZONS or any(g.seat != seat or g.seconds != seconds for g in runs):
         raise ValueError("wrong seat or game duration")
     logs = [list(audit.LOG.path_lines(g.path/"game.log")) for g in runs]
     activity = plan(logs[0], seat)
@@ -518,14 +536,14 @@ def main():
     p.add_argument("pairs", type=Path, help="CSV with seed, seat, offset")
     p.add_argument("output", type=Path)
     p.add_argument("--trial", required=True)
-    p.add_argument("--seconds", type=int, choices=(9000, 18000), default=9000,
+    p.add_argument("--seconds", type=int, choices=HORIZONS, default=9000,
                    help="require the same configured horizon for both policies")
     p.add_argument("--baseline", choices=tuple(BASELINES), default="livegun")
     p.add_argument("--modules", nargs="+", required=True,
                    choices=("siege.lua", "army.lua", "units.lua", "militia.lua", "build.lua",
-                            "spears.lua", "resource.lua", "econ.lua", "civ.lua", "lib/groups.lua"))
+                            "spears.lua", "resource.lua", "econ.lua", "civ.lua", "explore.lua", "lib/groups.lua"))
     p.add_argument("--require-contact", action="store_true")
-    p.add_argument("--from-start", action="store_true", help="test groups, militia or army planning from Prehistoric without extra draws")
+    p.add_argument("--from-start", action="store_true", help="compare opening decisions from Prehistoric without extra draws")
     p.add_argument("--replace-army", action="store_true", help="compare two private army.lua planners from the start")
     after = p.add_mutually_exclusive_group()
     after.add_argument("--replace-militia", action="store_const", const="militia.lua", dest="replace_after",

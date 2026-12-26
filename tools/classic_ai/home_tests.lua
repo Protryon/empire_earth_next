@@ -196,6 +196,50 @@ assert(not fits(C.settlement, records[90], 12, 10, 6, true, true), "save early w
 mine(11, 1)
 assert(not fits(C.settlement, records[90], 12, 10, 6, true, false), "do not duplicate a nearby drop")
 
+-- The first remote berry drop can land just outside the preferred
+-- placement radius. Don't spend another 100 wood until workers arrive.
+do
+    local activate = helper(helper(E.update_wanted, "split_by_demand"), "activate_needed")
+    local patches = helper(activate, "settle_patches")
+    local find, ledger, old_tech = ai.find_site, U.ledger_cost, tech[C.settlement]
+    tech[C.settlement] = {epoch=0}
+    function U.ledger_cost() return {wood=100} end
+    function ai.find_site(class,x,y)
+        assert(class == C.settlement)
+        return x, y-2
+    end
+    local old_workers = workers
+    local function forage(x, dx, dy, n, expected, mode)
+        local town = fresh()
+        town.spears = nil
+        town.t.personality.demand_split = true
+        if mode then town.t[mode] = true end
+        local rm = R.state(town)
+        rm.settle_enabled, rm.centres = true, {{active=true,u={190}}}
+        records[190] = {id=190, kind="food", type=C.forage_bush, x=x, y=20, amount=500}
+        units[C.settlement] = dx and {191} or {}
+        records[191] = dx and {id=191, type=C.settlement, x=x+dx, y=20+dy, built=true}
+        workers = n
+        local now = {time=100000, era=ERA.stone, epoch=1, town_x=10, town_y=20}
+        R.begin_step(now)
+        patches(now, town)
+        assert(B.is_queued(town, C.settlement) == expected, "berry drop at " .. x)
+        assert(rm.needs.wood == (expected and 100 or 0))
+    end
+    forage(22, -5, 1, 0, false) -- (62,68) relative to the berries at (67,67)
+    forage(21, -5, 1, 0, true)
+    forage(22, -5, 1, 1, true)
+    forage(22, -5, 1, 0, true, "deathmatch")
+    forage(22, -5, 1, 0, true, "island")
+    forage(22, -5, 1, 0, true, "planets")
+    forage(22, -8, -1, 0, false) -- center is exactly 6 + half the size away
+    forage(22, -9, -1, 0, true)
+    forage(22, -3, -1, 2, false)
+    forage(22, nil, nil, 0, true)
+    units[C.settlement], records[190], records[191], workers = nil, nil, nil, old_workers
+    ai.find_site, U.ledger_cost, tech[C.settlement] = find, ledger, old_tech
+end
+
 local counts = helper(V.update, "check_building_counts")
 tech[dog], tech[C.temple] = nil, {available=true, epoch=0}
 crew = {1,2,3}
