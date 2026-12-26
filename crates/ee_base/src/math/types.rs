@@ -94,6 +94,13 @@ pub struct GeRectangle {
     pub top: f32,
 }
 
+/// `GETextureCoordinate`'s storage.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TexCoord {
+    pub u: f32,
+    pub v: f32,
+}
+
 /// `GEColor` (sizeof 0xc): red, green, blue.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

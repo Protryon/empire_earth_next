@@ -105,6 +105,7 @@ impl Client {
             state.hidden_checks[0],
             state.shadows,
             state.hidden_checks[1],
+            state.model_detail as i32,
         );
         let resolution = texture_resolution_of_line(state.texture_resolution as u32).unwrap_or(0);
         self.textures.select(resolution, !state.hidden_checks[2]);

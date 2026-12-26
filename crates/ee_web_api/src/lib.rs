@@ -133,8 +133,24 @@ pub struct Passenger {
     pub ready: bool,
 }
 
+/// World-space mark positions and dimensions from this unit's graphic and class.
+/// Sent only to the local renderer, independently of the command journal.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct UnitMarks {
+    pub bar: [f32; 3],
+    pub size: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub power: Option<f32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cargo_health: Vec<f32>,
+    pub air: bool,
+    pub object: bool,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Actor {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub marks: Option<UnitMarks>,
     pub id: u32,
     pub owner: u8,
     pub class: u16,
@@ -321,6 +337,8 @@ pub struct Model {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Material {
+    #[serde(default)]
+    pub player_color: bool,
     pub texture: u32,
     pub count: u32,
 }

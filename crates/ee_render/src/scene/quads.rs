@@ -16,12 +16,7 @@ fn scaled(color: GeColor, s: f32) -> GeColor {
     GeColor { red: color.red * s, green: color.green * s, blue: color.blue * s }
 }
 
-/// `GETextureCoordinate`'s storage.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct TexCoord {
-    pub u: f32,
-    pub v: f32,
-}
+pub use ee_base::math::types::TexCoord;
 
 /// One quad of an effect batch: its colour and normal (the same at every corner) and its four corners in the order
 /// they are set (the batch's indices `count` .. `count + 3`).

@@ -42,6 +42,10 @@ async function play({start, test}) {
         const build = (tech, at) => ({kind: "place", units: workers, tech, at});
         const results = {};
         if (test === "upgrades") {
+            for (const unit of owned(32, 480, 41)) {
+                const {bar, size} = unit.marks;
+                if (!(bar[2] > unit.pos[2] && size > 0)) throw Error("Missing unit bar tag or selection size");
+            }
             const clear = await preview("place", 1069, workers, [45, 51]);
             const blocked = await preview("place", 1069, workers, [48, 54]);
             const outside = await preview("place", 1069, workers, [-1, 51]);
@@ -102,7 +106,7 @@ async function play({start, test}) {
             await run(1,...[1,2,3].map(value=>({kind:"rally-timer",units,value})));
             await run(450, {kind: "airport", units, value: 9, at: [36, 50]});
             const plane = owned(210)[0];
-            results.flying = plane.id === fighter && plane.pos[0] < 44 && !owned(66)[0].cargo;
+            results.flying = plane.marks.air && plane.id === fighter && plane.pos[0] < 44 && !owned(66)[0].cargo;
             await run(420, {kind: "clear-airport", units});
         } else if (test === "transport") {
             await run(800, build(10008, [51, 55]));
@@ -110,6 +114,11 @@ async function play({start, test}) {
             const ship = owned(3)[0];
             await run(700, {kind: "board", units: workers.slice(0, 2), target: ship.id, at: ship.pos.slice(0, 2)});
             const aboard = frame.cargo.filter(p => p.carrier === ship.id && p.ready && !p.parked);
+            const rows = owned(3)[0].marks.cargo_health;
+            if (rows.length !== aboard.length || rows.some((v, i) => {
+                const [hp, max] = aboard[i].actor.hp;
+                return Math.abs(v - hp / max) > 1e-6;
+            })) throw Error("Transport health bars are out of cargo order");
             results.boarded = aboard.length;
             const unit = aboard[0].actor.id;
             await run(450, {kind: "release", units: [ship.id], value: unit});
@@ -126,8 +135,10 @@ async function play({start, test}) {
             results.cost = quake.spell.cost;
             await run(3600);
             const charged = power();
+            const filled = owned(216)[0].marks.power;
             await run(420, {kind: "cast", units: ids(216), tech: quake.tech, at: [41, 48]});
-            results.cast = charged >= results.cost && charged - power() >= 40;
+            results.cast = charged >= results.cost && charged - power() >= 40
+                && owned(216)[0].marks.power < filled;
         }
         return {results, journal};
     } finally {

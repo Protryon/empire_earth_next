@@ -123,10 +123,6 @@ fn max_hit_points(stats: StatsView<'_>) -> i32 {
     stats.max_hit_points() as _
 }
 
-fn stats_power(stats: StatsView<'_>) -> i32 {
-    stats.power() as _
-}
-
 /// `(float)a / b` of two C++ longs (the division in float)
 fn ratio(a: i32, b: i32) -> f32 {
     a as f32 / b as f32
@@ -191,18 +187,10 @@ pub fn fill_object_fields<H: FillHost>(
 
 /// The unit's own bar, its cargo's bars and its power's (a selected or pointed-at complex unit).
 fn bars(world: &World, unit: UnitView<'_>, complex: UnitView<'_>, current: PlayerView<'_>, out: &mut RenderUnit) {
-    let owner = complex.player_in(world).expect("a unit's owner");
-    let cargo = complex.cargo_len();
     let stats = unit.stats().expect("a unit's stats");
     out.health_bars = vec![ratio(unit.hit_points() as i32, max_hit_points(stats))];
-    if cargo > 0 && (owner.key() == current.key() || owner.enemy(current.id() as usize) == 0) {
-        out.health_bars.extend((0..cargo).map(|j| {
-            let c = complex.cargo_in(world, j).expect("a cargo unit");
-            ratio(c.hit_points() as i32, max_hit_points(c.stats().expect("a cargo unit's stats")))
-        }));
-    }
-    let power = stats_power(stats);
-    out.power = (power != 0).then(|| ratio(complex.power() as i32, power));
+    out.health_bars.extend(ee_hud::unit_marks::cargo_health(world, complex, current));
+    out.power = ee_hud::unit_marks::power_fraction(complex.power() as i32, stats.power() as i32);
 }
 
 /// `FillUnitFields`: a unit's render entry (its class's fields, owner and fog; a complex unit's scale, tint, gate

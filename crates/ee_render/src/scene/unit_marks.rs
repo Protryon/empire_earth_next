@@ -5,13 +5,9 @@
 //! This is the renderer's, not the simulation's: nothing here is simulation state.
 
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeRectangle, GeTransformation};
-use ee_base::math::um::floor;
 use ee_sim::geom::viewport::GeViewport;
 
 use crate::scene::draw_names::LabelFont;
-
-/// `kBarFraction`: the filled part's share of a bar's own width.
-pub const BAR_FRACTION: f32 = 0.75;
 
 /// `GetScreenPoint`: `point` through the camera's inverse, normalised (perspective or orthographic), to the game
 /// view's window coordinates.
@@ -41,137 +37,14 @@ pub fn screen_point(vp: &GeViewport, orthographic: bool, point: Ge3DPoint) -> Ge
     }
 }
 
-/// `DrawBar`'s bar tag in the world: the unit's bar offset scaled by its size, through its transformation.
-pub fn unit_bar_point(transformation: &GeTransformation, bar: Ge3DPoint, scale: f32) -> Ge3DPoint {
-    let offset = Ge3DPoint { x: bar.x * scale, y: bar.y * scale, z: bar.z * scale };
-    transformation.apply_point(offset)
-}
+pub use ee_hud::unit_marks::{
+    bar_origin, bar_sizes, object_bar, object_bar_point, selection_ring, unit_bar, unit_bar_point, Bar, BarSizes,
+    BarStretch, SelectionRing, BAR_FRACTION,
+};
 
-/// `DrawObjectBars`' bar tag in the world: the object's location plus its bar offset scaled by its model scale.
-pub fn object_bar_point(location: Ge3DPoint, bar: Ge3DPoint, scale: f32) -> Ge3DPoint {
-    Ge3DPoint { x: location.x + bar.x * scale, y: location.y + bar.y * scale, z: location.z + bar.z * scale }
-}
-
-/// The bars' size for a frame (`sBarWidth`, `sBarHeight`, `sBarStep`).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct BarSizes {
-    pub width: u32,
-    pub height: f32,
-    pub step: f32,
-}
-
-impl Default for BarSizes {
-    /// The unit's initial values (.data).
-    fn default() -> Self {
-        BarSizes { width: 24, height: 2.0, step: 5.0 }
-    }
-}
-
-/// `DrawBars`' sizes from the window's size.
-pub fn bar_sizes(window_width: u32, window_height: u32) -> BarSizes {
-    let width = floor(24.0 * (window_width as f32 / 1024.0)).max(24);
-    let scale = window_height as f32 * 0.0013020834;
-    let height = if 2.0 < scale * 2.0 { scale * 2.0 } else { 2.0 };
-    let step = if 5.0 < scale * 5.0 { scale * 5.0 } else { 5.0 };
-    BarSizes { width: width as u32, height, step }
-}
-
-/// A bar over a unit or an object, by what is left: all of it, a part, nothing. `T` is what is drawn for a stretch.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Bar<T> {
-    Full(T),
-    Partial { filled: T, empty: T },
-    Empty(T),
-}
-
-/// A stretch of a unit's bar: its body, and the end that is shaded towards it.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct BarStretch {
-    pub body: GeRectangle,
-    pub end: GeRectangle,
-}
-
+#[cfg(test)]
 fn rect(left: f32, top: f32, right: f32, bottom: f32) -> GeRectangle {
     GeRectangle { bottom, left, right, top }
-}
-
-/// `max(width, 1)`: a rectangle under a pixel wide grows to one (`GetWidth() < 1`).
-fn at_least_a_pixel(mut r: GeRectangle) -> GeRectangle {
-    if r.right - r.left < 1.0 {
-        r.right = r.left + 1.0;
-    }
-    r
-}
-
-/// `DrawBar`'s origin: the screen point of the bar tag moved left by half a bar and up by `row` steps, floored.
-pub fn bar_origin(screen: Ge2DPoint, row: i32, sizes: &BarSizes) -> Ge2DPoint {
-    let x = screen.x - (sizes.width / 2) as f32;
-    let y = screen.y - row as f32 * sizes.step;
-    Ge2DPoint { x: floor(x) as f32, y: floor(y) as f32 }
-}
-
-/// `DrawBar`'s rectangles from its origin and fraction.
-pub fn unit_bar(origin: Ge2DPoint, fraction: f32, sizes: &BarSizes) -> Bar<BarStretch> {
-    let w = sizes.width as f32;
-    let (x, y) = (origin.x, origin.y);
-    let whole = || {
-        let body = rect(x, y, w * BAR_FRACTION + x, y + sizes.height);
-        BarStretch { body, end: rect(body.right, body.top, w + x, body.bottom) }
-    };
-    if fraction >= 1.0 {
-        Bar::Full(whole())
-    } else if fraction != 0.0 {
-        let bar = at_least_a_pixel(rect(x, y, w * BAR_FRACTION * fraction + x, y + sizes.height));
-        let back = at_least_a_pixel(rect(bar.right, bar.top, w * fraction + x, bar.bottom));
-        let rest =
-            at_least_a_pixel(rect(back.right, back.top, (w - w * fraction) * BAR_FRACTION + back.right, back.bottom));
-        let rest_back = rect(rest.right, rest.top, w + x, rest.bottom);
-        Bar::Partial { filled: BarStretch { body: bar, end: back }, empty: BarStretch { body: rest, end: rest_back } }
-    } else {
-        Bar::Empty(whole())
-    }
-}
-
-/// `DrawObjectBars`' rectangles from the screen point of the object's bar tag (not floored) and its health.
-pub fn object_bar(screen: Ge2DPoint, health: f32, sizes: &BarSizes) -> Bar<GeRectangle> {
-    let w = sizes.width as f32;
-    let x = screen.x - (sizes.width / 2) as f32;
-    let y = screen.y - sizes.step;
-    if health >= 1.0 {
-        Bar::Full(rect(x, y, w + x, y + sizes.height))
-    } else if health != 0.0 {
-        let filled = rect(x, y, w * health + x, y + sizes.height);
-        Bar::Partial { filled, empty: rect(filled.right, filled.top, w + filled.left, filled.bottom) }
-    } else {
-        Bar::Empty(rect(x, y, w + x, y + sizes.height))
-    }
-}
-
-/// `sSelectionSizes`: the largest selection size each ground ring model fits (the last takes the rest).
-pub(crate) const SELECTION_SIZES: [f32; 3] = [0.75, 1.5, 100.0];
-/// `kSelectionGrow`: a ground ring's growth over its unit's selection size.
-pub(crate) const SELECTION_GROW: f32 = 0.3;
-
-/// A ground unit's selection ring: which of the three models (`sSelectionModels`) and its scale.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct SelectionRing {
-    pub model: usize,
-    pub scale: f32,
-}
-
-/// `DrawSelection`'s size choice: the first model whose size the unit's does not exceed (of the first two; else the
-/// third), grown by 0.3 of the size.
-pub fn selection_ring(size: f32) -> SelectionRing {
-    let mut model = 0;
-    while model < 2 {
-        if size <= SELECTION_SIZES[model] {
-            break;
-        }
-        model += 1;
-    }
-    let mut scale = SELECTION_GROW * size;
-    scale += size;
-    SelectionRing { model, scale }
 }
 
 /// The area-effect ring's segments: `ring` in the ring colour (one per strength point), then `highlight` in the

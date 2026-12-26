@@ -28,6 +28,7 @@ encoder = ["dep:intel_tex_2"]
 slab = "0.4.11"
 glam = "0.25"
 ee_base = { path = "../ee_base" }
+ee_hud = { path = "../ee_hud", features = ["world"] }
 ee_data = { path = "../ee_data" }
 ee_sim = { path = "../ee_sim" }
 ee_models = { path = "../ee_models", features = ["gltf"] }

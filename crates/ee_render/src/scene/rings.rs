@@ -11,9 +11,6 @@ use crate::scene::quads::TexCoord;
 
 /// The ring's step (-2 pi / 14).
 pub(crate) const RING_STEP: f32 = -0.44879895;
-/// The selection rings' widths by size.
-pub(crate) const SELECTION_WIDTHS: [f32; 3] = [0.08, 0.05, 0.025];
-
 /// The area-effect ring: its points and texture coordinates by vertex and its triangles' vertex indices.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RingModel {
@@ -22,22 +19,7 @@ pub struct RingModel {
     pub indices: [u32; 30],
 }
 
-/// A shade of the selection rings' orange.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RingShade {
-    Light,
-    Middle,
-    Dark,
-}
-
-/// One selection ring: its points, their texture coordinates and shades (two of each a segment) and as many triangles.
-#[derive(Clone, Debug, PartialEq)]
-pub struct SelectionModel {
-    pub points: Vec<Ge3DPoint>,
-    pub coords: Vec<TexCoord>,
-    pub shades: Vec<RingShade>,
-    pub triangles: Vec<[u32; 3]>,
-}
+pub use ee_hud::unit_marks::{selection_model, ModelDetail, RingShade, SelectionModel};
 
 /// The ring's triangles (LoadMedia's 30 `SetVertexIndex` calls).
 const RING_INDICES: [u32; 30] =
@@ -70,69 +52,6 @@ pub fn area_effect_ring() -> RingModel {
         *c = TexCoord { u: p.x + 0.5, v: -(p.y - 0.5) };
     }
     RingModel { points, coords, indices: RING_INDICES }
-}
-
-/// How finely the units' models are drawn (a setting).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ModelDetail {
-    Low,
-    Medium,
-    #[default]
-    High,
-}
-
-impl ModelDetail {
-    /// The setting's number: 0 and 1, and any other for the highest.
-    pub fn from_setting(number: i32) -> Self {
-        match number {
-            0 => Self::Low,
-            1 => Self::Medium,
-            _ => Self::High,
-        }
-    }
-
-    /// The selection rings' shades, a segment each.
-    fn shades(self) -> &'static [RingShade] {
-        use RingShade::{Dark, Light, Middle};
-        match self {
-            Self::Low => &[Light, Dark, Dark, Light, Dark, Dark],
-            Self::Medium => &[Light, Middle, Dark, Middle, Light, Middle, Dark, Middle],
-            Self::High => &[Light, Middle, Dark, Dark, Middle, Light, Middle, Dark, Dark, Middle],
-        }
-    }
-}
-
-/// `LoadMedia`'s selection ring of size `size` (0..2: its width) at model detail `detail`: the inner and outer
-/// points turned by 2 pi / segments (the turns accumulate in one transformation), the texture's v 0 inside and 1
-/// outside, two triangles per segment closing on the first pair.
-pub fn selection_model(detail: ModelDetail, size: usize) -> SelectionModel {
-    let shades = detail.shades();
-    let angle = 6.2831855f32 / shades.len() as f32;
-    let inner = Ge3DPoint { x: 0.0, y: 0.5, z: 0.0 };
-    let outer = Ge3DPoint { x: 0.0, y: 0.5 - SELECTION_WIDTHS[size], z: 0.0 };
-    let mut points = vec![inner, outer];
-    let mut t = GeTransformation::IDENTITY;
-    for _ in 1..shades.len() {
-        t.revolve(angle, 0.0, 0.0);
-        points.extend([t.apply_point(inner), t.apply_point(outer)]);
-    }
-    let count = points.len() as u32;
-    let triangles = (0..count)
-        .step_by(2)
-        .flat_map(|v| {
-            if v + 2 < count {
-                [[v, v + 2, v + 1], [v + 1, v + 2, v + 3]]
-            } else {
-                [[v, 0, v + 1], [v + 1, 0, 1]]
-            }
-        })
-        .collect();
-    SelectionModel {
-        coords: (0..count).map(|i| TexCoord { u: 0.5, v: (i & 1) as f32 }).collect(),
-        shades: shades.iter().flat_map(|&shade| [shade; 2]).collect(),
-        points,
-        triangles,
-    }
 }
 
 #[cfg(test)]

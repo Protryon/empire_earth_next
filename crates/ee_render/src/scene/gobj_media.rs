@@ -54,7 +54,9 @@ pub struct PlayerMaterial {
 /// The "player color" materials of `model` and its sub-models, depth first.
 fn player_materials(models: &ModelCache, model: ModelHandle, found: &mut Vec<PlayerMaterial>) {
     let info = models.info(model).unwrap_or_else(ModelInfo::constructed);
-    for (material, _) in info.materials.iter().enumerate().filter(|(_, m)| m.name.as_slice() == b"player color") {
+    for (material, _) in
+        info.materials.iter().enumerate().filter(|(_, m)| ee_models::model_store::player_color_material(&m.name))
+    {
         found.push(PlayerMaterial { model, material });
     }
     for sub in models.sub_models(model).into_iter().flatten() {

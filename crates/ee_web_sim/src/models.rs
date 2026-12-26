@@ -93,7 +93,11 @@ fn indices(model: &CemModel, base: &mut u32, materials: &mut Vec<Material>, byte
             }
             bytes.extend((*base + slot).to_le_bytes());
         }
-        materials.push(Material { texture: material.texture_index, count });
+        materials.push(Material {
+            texture: material.texture_index,
+            count,
+            player_color: ee_models::model_store::player_color_material(&material.name),
+        });
     }
     *base += model.counts?.vertex as u32;
     for child in &model.sub_models {

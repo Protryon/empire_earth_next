@@ -1591,6 +1591,7 @@ dependencies = [
  "bcdec_rs",
  "ee_base",
  "ee_data",
+ "ee_hud",
  "ee_models",
  "ee_sim",
  "glam",
