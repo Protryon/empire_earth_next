@@ -1,0 +1,9 @@
+seed,seat,base,seconds,before,after,after_orders,before_hit,active,retained,stale,same_ticks,other_lines_equal,first_missing_ms,order_ms,tick_ms,original,changed,delta_land_combat_deaths,delta_enemy_land_combat_deaths,delta_deposited,delta_deposit_net_advantage,delta_military_exchange,delta_workers,delta_army
+2768,1,home,9000,105,97,9,7,7,1,0,1,1,7763630,,,,,0,0,0,0,0,0,0
+2767,2,lineSlot,12000,25,15,9,8,6,1,0,0,0,10227398,11681981,11682266,gather n=1 a=349 b=0 ids=420e1454 first=33555225 result=ok reason=none,gather n=1 a=415 b=0 ids=420e1454 first=33555225 result=ok reason=none,-2,4,154,-486,-1030,2,-8
+336257649,2,home,9000,35,54,4,3,3,1,0,0,0,8191928,8255141,8256281,gather n=1 a=245 b=0 ids=2c047fb2 first=33555715 result=ok reason=none,gather n=1 a=457 b=0 ids=2c047fb2 first=33555715 result=ok reason=none,29,0,607,2491,3550,11,0
+2767,2,home,9000,6,4,4,3,1,1,0,0,0,6457418,6500681,6500966,gather n=1 a=371 b=0 ids=0202aa94 first=33557081 result=ok reason=none,gather n=1 a=431 b=0 ids=0202aa94 first=33557081 result=ok reason=none,15,-1,-7812,-6412,2060,-19,0
+2769,2,home,9000,60,60,2,0,2,2,0,1,1,,,,,,0,0,0,0,0,0,0
+2775,2,home,9000,54,53,2,1,1,1,0,1,1,6035675,,,,,0,0,0,0,0,0,0
+2771,2,home,9000,2,2,1,0,0,1,0,1,1,,,,,,0,0,0,0,0,0,0
+2774,1,home,9000,1,1,0,0,0,0,0,1,1,,,,,,0,0,0,0,0,0,0

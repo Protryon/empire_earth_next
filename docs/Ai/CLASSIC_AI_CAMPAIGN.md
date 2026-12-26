@@ -1,5 +1,11 @@
 # Classic AI campaign
 
+Classic now [checks the worker's last accepted job](CLASSIC_TREE_JOBS.md)
+before counting a death against a tree. Five workers in game five had
+already started repairs when they came under fire. A worker attacked
+on the way to the forest can still warn other cutters, even if the AI
+orders a repair during the fight.
+
 Keep a raid that has a good destination. In the
 [escort trials](CLASSIC_RAID_REINFORCEMENTS.md), diverting raiders to
 Catapults changed five openings. The same soldiers killed 41 → 297

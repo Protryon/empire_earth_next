@@ -352,7 +352,7 @@ local function build_wall(view, memory, w, r)
     if #ids == 0 then
         return false
     end
-    local code = ai.wall(ids, "wall", r.ax, r.ay, r.bx, r.by)
+    local code = R.send_crew(memory, ids, ai.wall, "wall", r.ax, r.ay, r.bx, r.by)
     print(string.format("classic_lua wall.build at=%d,%d-%d,%d builders=%d result=%s", r.ax, r.ay, r.bx, r.by, #ids,
         tostring(code)))
     if code ~= "ok" then

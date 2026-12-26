@@ -436,7 +436,7 @@ local function settlement_for(view, memory)
                 if ok then
                     local x, y = drop_site(view, memory, storage, res, r)
                     if storage_fits(storage, res, x, y, r, close, first_food) then
-                        local code = ai.build({ids[k]}, storage, x, y)
+                        local code = R.send_crew(memory, {ids[k]}, ai.build, storage, x, y)
                         if code == 0 or code == true or code == 'ok' then
                             rm.settle_for[kind] = {x = x, y = y, t = view.time}
                             print(string.format("classic_lua settlement.order resource=%s x=%d y=%d patch=%d,%d workers=%d",
@@ -1142,7 +1142,7 @@ local function assign_gatherers(view, memory)
                             if u == nil then break end
                             if not R.tower_risk(memory, u, f) then
                                 take()
-                                ai.repair({u.id}, f.id)
+                                R.send_crew(memory, {u.id}, ai.repair, f.id)
                                 wanted = wanted - 1
                             end
                         end

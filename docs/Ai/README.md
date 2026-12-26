@@ -162,6 +162,7 @@ to its own [result tables](results/).
 * [Follow withdrawing citizens back to work and test repairs and guards together](CLASSIC_RETURN_TO_WORK.md).
 * [Check the first job a returning gatherer keeps after a raid](CLASSIC_RETURN_JOB.md).
 * [Test protection for a returning miner or a woodcutter sent back to the same tree](CLASSIC_RETURN_MINERS.md).
+* [Check whether a death still belongs to the last wood order](CLASSIC_TREE_JOBS.md).
 * [Follow cutters from a dangerous tree to a repair job and check the late economy](CLASSIC_CUTTER_REPAIRS.md).
 * [Track replacement woodcutters sent into naval fire and test a longer walk inland](CLASSIC_SHORELINE.md).
 * [Repeat the miner test and play out the two apparent escapes](CLASSIC_MINER_REPEAT.md).

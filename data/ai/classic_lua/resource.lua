@@ -876,15 +876,47 @@ function M.find_resource_target(view, memory, r, unit, backwards, claim_pass)
     return closest
 end
 
--- Record the latest accepted gathering order. It includes travel
--- to a tree, so a death can warn about the approach as well as the
--- tree itself. A single loss is not enough to change assignments.
+-- Use the same gap as the citizen death log. A worker ordered to repair
+-- while under fire can still die from the attack on the way to the tree.
+local CUTTER_HIT_MS = 30000
+function M.cutter_hit(rm, id, now)
+    local trip = rm.cutting[id]
+    if not trip then return end
+    if trip.reassigned and now - trip.hit > CUTTER_HIT_MS then
+        rm.cutting[id] = nil
+    else
+        trip.hit = now
+    end
+end
+
+-- A partial receipt only reports the count. Keep the trips when we
+-- cannot identify which workers changed assignments. Entering a town
+-- can remove citizens for promotion, so always retire those trips.
+function M.send_crew(memory, ids, command, ...)
+    local status, reason, sent, foundation = command(ids, ...)
+    local cutting = memory.rm and memory.rm.cutting
+    if cutting and status == "ok" and sent == #ids then
+        for _, id in ipairs(ids) do
+            local trip = cutting[id]
+            if trip and trip.hit and command ~= ai.garrison then
+                trip.reassigned = true
+            else
+                cutting[id] = nil
+            end
+        end
+    end
+    return status, reason, sent, foundation
+end
+
+-- Include travel to the tree so a death can warn about the approach
+-- as well as the tree itself. A single loss does not change assignments.
 local CUTTER_WINDOW_MS, TREE_REST_MS = 90000, 120000
 function M.cutter_lost(rm, id, killer, now)
     local trip = rm.cutting[id]
     if not trip then return end
     rm.cutting[id] = nil
-    if not killer or now - trip.time > CUTTER_WINDOW_MS then return end
+    if not killer or now - trip.time > CUTTER_WINDOW_MS
+        or (trip.reassigned and now - trip.hit > CUTTER_HIT_MS) then return end
     local danger = rm.tree_losses or {}
     rm.tree_losses = danger
     for _, tree in ipairs(ai.keys(danger)) do
@@ -1200,7 +1232,11 @@ function M.send_to_gather(memory, id, res)
     end
     if res.kind == "wood" and memory.t and not memory.t.deathmatch then
         rm.cutting = rm.cutting or {}
-        rm.cutting[id] = {tree = res.id, time = sStep.time}
+        local trip = rm.cutting[id]
+        -- Refreshing the same order during an attack preserves the hit.
+        -- Never transfer it to another tree or across a change of jobs.
+        local hit = trip and trip.tree == res.id and not trip.reassigned and trip.hit or nil
+        rm.cutting[id] = {tree = res.id, time = sStep.time, hit = hit}
     elseif rm.cutting then
         rm.cutting[id] = nil
     end

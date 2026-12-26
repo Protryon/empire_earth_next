@@ -181,6 +181,26 @@ through a hostile tower and an abandoned hunting ground still get
 specific route corrections. A small, winnable local militia defense
 can still involve workers.
 
+## Why some woodcutters were recorded at a building
+
+Of 82 tree loss reports, 59 workers were moving at first contact, 15
+were gathering wood, five were building, two were idle and one was
+fighting. In all five builder cases, Classic had given that worker an
+accepted repair order before the first recorded hit. The last three
+reports all kept the warning on tree 229 active.
+
+The last three repair orders were for the same unfinished university
+at (55,60). Classic recorded a tower at (72,52) 5.7 seconds before
+the first order. The tower killed the first two workers in one hit
+each. A pikeman killed the third. All three died more than 20 tiles
+from the foundation. The university was lost at 1 HP. The
+[repair walk](CLASSIC_REPAIR_WALKS.md) needs a separate check.
+
+The [crew reassignment check](CLASSIC_TREE_JOBS.md) now ends a trip
+on a confirmed building job unless an attack is already in progress.
+Travel remains relevant. A worker killed on the way to the forest can
+warn the next crew.
+
 ## Counterattack work list
 
 The game recorded 27 `siege.respond` decisions on seven guns. All 27

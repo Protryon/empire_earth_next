@@ -463,7 +463,7 @@ local function nomad_bootstrap(view, memory)
                     end
                 end
                 if builder ~= nil then
-                    ai.build({builder}, storage, x, y)
+                    R.send_crew(memory, {builder}, ai.build, storage, x, y)
                 end
                 return
             end

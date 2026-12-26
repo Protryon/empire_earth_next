@@ -1142,10 +1142,10 @@ local function start_building(view, memory, req, epoch_queue)
     if w ~= nil then
         used(w.id)
         if fid ~= nil then
-            ai.repair({w.id}, fid)
+            R.send_crew(memory, {w.id}, ai.repair, fid)
         else
             local ids = help and help > 0 and help_tower(view, memory, x, y, w.id, help) or {w.id}
-            local code, reason, n, id = ai.build(ids, class, x, y)
+            local code, reason, n, id = R.send_crew(memory, ids, ai.build, class, x, y)
             if code ~= "ok" then return false end
             if #ids > 1 then
                 for i = 2, #ids do used(ids[i]) end
@@ -1177,7 +1177,7 @@ local function assign_builders(view, memory)
             local w = M.find_builder(memory, b.x, b.y, b.type)
             if w ~= nil then
                 used(w.id)
-                ai.repair({w.id}, id)
+                R.send_crew(memory, {w.id}, ai.repair, id)
                 building[id] = true
             end
         end

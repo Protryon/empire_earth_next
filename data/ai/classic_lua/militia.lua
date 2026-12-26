@@ -908,6 +908,9 @@ function M.on_events(memory, events, time)
         if memory.rm and memory.rm.cutting then
             if e.kind == "died" then
                 R.cutter_lost(memory.rm, e.unit, e.killer, time)
+            elseif e.kind == "attacked" and (e.damage or 0) > 0 then
+                -- The worker can be hit by a shooter outside our sight.
+                R.cutter_hit(memory.rm, e.unit, time)
             elseif e.kind == "swapped" or e.kind == "converted" then
                 memory.rm.cutting[e.unit] = nil
             end

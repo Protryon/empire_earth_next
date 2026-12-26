@@ -418,7 +418,7 @@ local function repair_buildings(view, memory)
         end
         if best ~= nil then
             table.remove(workers, bk)
-            ai.repair({best.id}, b.id)
+            R.send_crew(memory, {best.id}, ai.repair, b.id)
         end
     end
 end
@@ -512,7 +512,7 @@ local function fill_garrison(view, memory, id)
         end
         local trip, wait = promotion_trip(view, memory, u, room)
         if wait then return end
-        local status, _, sent = ai.garrison(ids, id)
+        local status, _, sent = R.send_crew(memory, ids, ai.garrison, id)
         if trip and status == "ok" and sent > 0 then
             local lead = R.unit(ids[1])
             if lead and R.d2(lead.x, lead.y, u.x, u.y) <= 10 * 10 then
@@ -527,12 +527,8 @@ local function fill_garrison(view, memory, id)
             for _, cid in ipairs(ids) do assigned[cid] = id end
         end
         local rm = R.state(memory)
-        -- Once the whole crew has orders to enter, a removal for
-        -- promotion cannot be evidence of an unsafe wood line.
-        local reassigned = status == "ok" and sent == #ids
         for _, cid in ipairs(ids) do
             R.remove_gatherer(rm, cid)
-            if reassigned and rm.cutting then rm.cutting[cid] = nil end
         end
     end
     -- the room left: AddGarrison(count + room) with no citizens (the classic's garrison cheat: the manifest's
