@@ -56,12 +56,14 @@ this checkout, add `--exe build/game/EE-SIM.exe` on Windows.
 ## Verify a build
 
 ```powershell
+python -I tools/wasm/static_site_tests.py
 python -I tools/wasm/client.py verify
 python -I tools/wasm/client.py test --all-maps
 ```
 
 The default test drives commands, economy, age advancement, AI, fog, game results and checkpoint recovery in
-Chromium. It clicks the actual interface with both graphics backends, toggles 4x, saves,
+Chromium. It exercises a deployment change, corrupt and missing assets, transient failures and WASM MIME
+fallback. It clicks the actual interface with both graphics backends, toggles 4x, saves,
 reloads and continues. `--all-maps` additionally compares each opening and its first three
 turns to the desktop trace. Add `--full-matches` to play two complete games through victory
 and defeat. The native runner replays both games and the shorter upgrade, wall, flight,
@@ -88,8 +90,11 @@ npm.cmd install --prefix build/wasm-tools/cloudflare --no-audit --no-fund --no-s
 build/wasm-tools/cloudflare/node_modules/.bin/wrangler.cmd deploy --dry-run --config tools/wasm/wrangler.jsonc --outdir build/wasm-client/dry-run
 ```
 
-Deploy the complete generated site as one version. Hashed objects under `assets/` use immutable
-caching. If using a separate media host, build with `--assets https://assets.example.org/game/`
+Deploy the complete generated site as one version. The build records a revision of the runtime,
+media and match catalog. An open menu that sees a different revision at game start prompts for
+a refresh. Hashed objects under `assets/` use immutable caching. After a successful catalog or
+media build, older verified objects are preserved under `build/wasm-client/retired`. Verification
+itself is read-only and rejects extra files. If using a separate media host, build with `--assets https://assets.example.org/game/`
 and serve the contents of `assets/` there with cross-origin GET enabled for the page's origin.
 
 ## Earlier experiments

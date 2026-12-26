@@ -2,6 +2,7 @@
 // projection, selection, orders, presentation, texture policy and all 3D drawing.
 import init, { start } from "./client.js";
 import * as saves from "./saves.js";
+import { catalog, compile } from "./network.js";
 
 const $ = id => document.getElementById(id);
 const canvas = $("world"), mini = $("overview");
@@ -11,7 +12,7 @@ const empty = new Uint8Array();
 const stock = [...document.querySelectorAll("#stock b")];
 const resources = ["Food", "Wood", "Stone", "Gold", "Iron"];
 const controls = new Set();
-let config, root, scenario, driver, worker, decoder, state, module, run = 0;
+let config, root, scenario, driver, worker, disposeDecoder, state, module, opening, run = 0;
 let busy = false, paused = false, speed = 1, saving = false, settled = false, needsHud = false;
 let lastTime = 0, debt = 0, hudTime = 0, lastUi = "", lastCommands = "", previousGroups = "", shown = 0;
 let dragFrom, pressed, confirmAction, toastTimer, pendingSave, artReady;
@@ -26,12 +27,6 @@ function preference(key, fallback) {
 
 function remember(key, value) {
     try { localStorage.setItem("ee." + key, value); } catch { /* Session only. */ }
-}
-
-async function response(path) {
-    const r = await fetch(path);
-    if (!r.ok) throw Error(path + " returned " + r.status);
-    return r;
 }
 
 let quickSave, destination;
@@ -181,12 +176,12 @@ function select(id, field) {
 }
 
 async function boot() {
-    const [match, assets] = await Promise.all([response("match.json"), response("media.json")]);
-    config = await match.json();
-    media = await assets.text();
+    const [match, assets] = await Promise.all([catalog("match.json"), catalog("media.json")]);
+    config = match;
+    media = JSON.stringify(assets);
     root = new URL(config.assets, location.href).href.replace(/\/$/, "");
     saveKey = config.parts.map(p => p.name).join(".");
-    art(JSON.parse(media));
+    art(assets);
     quality(preference("4x", "no") === "yes");
     $("wasd").checked = preference("wasd", "no") === "yes";
     select("map", "title");
@@ -201,14 +196,18 @@ async function boot() {
 }
 
 function decoderBridge(wasm) {
-    decoder = new Worker("decode-worker.js", { type: "module" });
+    const decoder = new Worker("decode-worker.js", { type: "module" });
     const pending = new Map();
     let sequence = 0, failed;
-    decoder.onerror = e => {
-        failed = Error(e.message);
+    const stop = message => {
+        decoder.terminate();
+        failed = Error(message);
         for (const job of pending.values()) job.reject(failed);
         pending.clear();
     };
+    disposeDecoder = () => stop("Game closed");
+    decoder.onerror = e => stop(e.message || "Texture decoder stopped");
+    decoder.onmessageerror = () => stop("Invalid texture response");
     decoder.onmessage = ({ data }) => {
         const job = pending.get(data.id);
         pending.delete(data.id);
@@ -217,12 +216,16 @@ function decoderBridge(wasm) {
         else job.resolve(data.rgba);
     };
     decoder.postMessage({ module: wasm });
-    const thread = decoder;
     return (buffer, metadata) => new Promise((resolve, reject) => {
         if (failed) return reject(failed);
         const id = ++sequence;
         pending.set(id, { resolve, reject });
-        thread.postMessage({ id, buffer, metadata }, [buffer]);
+        try {
+            decoder.postMessage({ id, buffer, metadata }, [buffer]);
+        } catch (e) {
+            pending.delete(id);
+            reject(e);
+        }
     });
 }
 
@@ -236,10 +239,11 @@ function shutdown() {
     ++run;
     if (archive.open) archive.close();
     if (dialog.open) dialog.close();
+    opening?.abort();
     worker?.terminate();
-    decoder?.terminate();
+    disposeDecoder?.();
     driver?.free();
-    driver = worker = decoder = state = null;
+    driver = worker = disposeDecoder = opening = state = null;
     controls.clear();
     paused = settled = busy = saving = false;
     pressed = dragFrom = null;
@@ -271,15 +275,18 @@ async function begin(map, save) {
     $("status").textContent = "Loading the game…";
     progress.value = 0;
     try {
-        module ??= await WebAssembly.compileStreaming(response("client_bg.wasm"));
-        await init({ module_or_path: module });
-        if (token !== run) return;
         const resumed = save ? await saves.unpack(save) : null;
         if (token !== run) return;
-        const gl = new URLSearchParams(location.search).get("renderer") === "gl";
-        const view = await start(canvas, media, root, decoderBridge(module), $("quality").checked, gl);
-        if (token !== run) { view.free(); return; }
-        driver = view;
+        const controller = opening = new AbortController();
+        let prepared = false;
+        function show() {
+            if (!prepared || !driver || token !== run) return;
+            opening = null;
+            $("battle").hidden = false;
+            $("lobby").hidden = true;
+            resize();
+            send(0);
+        }
         const local = worker = new Worker("worker.js");
         local.onerror = event => { if (token === run) failure(Error(event.message || "Worker stopped")); };
         local.onmessage = ({ data }) => {
@@ -294,10 +301,8 @@ async function begin(map, save) {
                     $("status").textContent = save ? "Restoring your game…" : "Preparing " + scenario.title + "…";
                     progress.value = 90;
                 } else if (data.ready) {
-                    $("battle").hidden = false;
-                    $("lobby").hidden = true;
-                    resize();
-                    send(0);
+                    prepared = true;
+                    show();
                 } else if (data.reply) {
                     driver.receive(data.reply, data.models || empty);
                     busy = false;
@@ -329,7 +334,18 @@ async function begin(map, save) {
                 }
             } catch (e) { failure(e); }
         };
-        local.postMessage({ scenario: scenario.key, resume: resumed }, resumed ? [resumed.buffer] : []);
+        local.postMessage({ scenario: scenario.key, revision: config.revision, resume: resumed },
+            resumed ? [resumed.buffer] : []);
+        // The two WASM programs are independent until the first frame.
+        module ??= await compile("client_bg.wasm", controller.signal);
+        if (token !== run) return;
+        await init({ module_or_path: module });
+        if (token !== run) return;
+        const gl = new URLSearchParams(location.search).get("renderer") === "gl";
+        const view = await start(canvas, media, root, decoderBridge(module), $("quality").checked, gl);
+        if (token !== run) { view.free(); return; }
+        driver = view;
+        show();
     } catch (e) { if (token === run) failure(e); }
 }
 
