@@ -113,8 +113,10 @@ fn advance_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick: TickDriver<'
     } else {
         CivilizationInputs::default()
     };
-    let (resources, timer) =
-        frame.owner.update(std::panic::Location::caller(), |sim_world| tick.civilization(inputs, sim_world));
+    let (resources, timer) = frame.owner.update(std::panic::Location::caller(), |sim_world| {
+        crate::game_log::begin_tick(frame.owner, &p.shared.log, frame.header, &tick, sim_world);
+        tick.civilization(inputs, sim_world)
+    });
     frame.owner.update(std::panic::Location::caller(), |sim_world| {
         deliver_civ_timer(timer, sim_world);
         sim_world.announce_player_ticks();
@@ -168,7 +170,7 @@ fn advance_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick: TickDriver<'
 /// The published World record stays in place throughout the physics write
 /// scope. Read its current fields again after AI and scenario callbacks.
 fn finish_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick_log: TickLog<'_>) {
-    // The log can open on this tick. Sample its state after advancing it.
+    // Keep each sample after unit updates, including on the first tick.
     let game_log = p.shared.log.clone();
     frame.owner.update(std::panic::Location::caller(), |sim_world| {
         // The schedule leaves the world while the tick reads the rest of it.

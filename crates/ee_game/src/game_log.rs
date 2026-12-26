@@ -1,6 +1,7 @@
 //! Format the EE-GAME events parsed by tools/game_log.py. The first physics tick
-//! and a clock rewind open a game file if settings permit it. Each tick sends its
-//! header, epoch changes and 30-second samples as one block. Simulation counters
+//! and a clock rewind open a game file if settings permit it. The header precedes
+//! unit updates so the first tick's deliveries and losses reach the file. Epoch
+//! changes and 30-second samples follow those updates. Simulation counters
 //! accumulate independently. AI, order and chat lines use the same queue, which
 //! preserves their position relative to the samples. A thread of its own writes the
 //! file ([`write_records`]), so nothing in a tick waits for the disk.
@@ -535,7 +536,33 @@ fn sample(
     }
 }
 
-/// `EEGameLogTick`: every physics tick (EEArtificialIntelligence::Update).
+/// Open before any unit can deliver resources or die. Opening the queue also
+/// clears its counters, so doing this at sample time loses the first tick.
+pub(crate) fn begin_tick(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    log: &Arc<GameLog>,
+    header: ee_sim::world::view::Header,
+    tick: &ee_sim::units::tick_driver::TickDriver<'_>,
+    sim_world: &mut ee_sim::World,
+) {
+    let time = u64::from(sim_world.saved_physics().game_time as u32);
+    if sim_world.game_log.started && time + 1000 >= sim_world.game_log.last_time {
+        return;
+    }
+    let mut schedule = std::mem::take(&mut sim_world.game_log);
+    {
+        let mut l = Writer { log, state: &mut schedule, lines: String::new() };
+        open(&mut l);
+        l.state.started = true;
+        log.set_time(time);
+        if log.is_open() {
+            write_header(owner, &mut l, &header.of(sim_world), tick.data(), sim_world);
+        }
+    }
+    sim_world.game_log = schedule;
+}
+
+/// Sample after unit updates and before AI decisions.
 pub fn log_tick(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     log: &Arc<GameLog>,
@@ -546,19 +573,10 @@ pub fn log_tick(
 ) {
     let time = u64::from(tick.time());
     let mut l = Writer { log, state: schedule, lines: String::new() };
-    let starting = !l.state.started || time + 1000 < l.state.last_time;
-    if starting {
-        // the first game, or a new one (the clock went back)
-        open(&mut l);
-        l.state.started = true;
-    }
     l.state.last_time = time;
     log.set_time(time);
     if !log.is_open() {
         return;
-    }
-    if starting {
-        write_header(owner, &mut l, world, tick.data(), sim_world);
     }
     let epochs = player_epochs(world, (world.num_players() as usize).min(EE_GAME_LOG_MAX_PLAYERS), sim_world);
     for (i, &epoch) in epochs.iter().enumerate().skip(1) {

@@ -91,7 +91,7 @@ def run(args):
                                                 candidate_seat=args.candidate_seat,
                                                 candidate=duel.pair.fingerprint(args.candidate)))
     report = duel.simulate(args, out, scripts, load=save)
-    duel.copper.check_load(src, out, record["at_ms"], seats=(1, 2), engines=duel.ENGINES)
+    duel.verify_load(src, out, record["at_ms"])
     end = None
     if args.seconds < config["seconds"] and report["outcome"] == "time-cap":
         end = report["game_ms"]
