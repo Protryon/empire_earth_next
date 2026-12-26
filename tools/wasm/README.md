@@ -80,9 +80,25 @@ transport and Prophet scenarios. Every batch must match on ticks, clock, inputs,
 checksum and outcome. Screenshots
 and generated data stay in `build/wasm-client`.
 Use `build --only worker shell` or `build --only page shell` for code changes. Regenerate the
-maps and catalog together after changing data, scripts or the simulation format. A map build
+maps, duels and catalog together after changing data, scripts or the simulation format. A map build
 checks the generator binary, data, arguments, opening and trace hashes and reuses matching outputs.
 To update an older checkout, run one complete build to include the UI tables and all openings.
+
+## Continuous deployment
+
+The [GitHub workflow](../../.github/workflows/wasm.yml) builds changes to the game, data or browser tools on
+`rust`. A running build finishes before the newest queued one starts. The job builds the native map generator,
+both WASM modules and the full static site. It checks the site in Chromium and runs a Wrangler dry run.
+The [asset fetcher](fetch_assets.py) downloads the browser subset of the project's pinned releases.
+It verifies SHA-256 digests even when restoring the cache. Run it once on a clean checkout, then pass
+`--data build/wasm-source` to `client.py build` to use the same inputs as the runner.
+
+Only `rust` can deploy through the `wasm-production` GitHub environment. Set its two secrets
+`CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` for the account that owns `play`.
+Use a dedicated token with Workers Scripts Edit access. Without credentials the workflow stops after
+the dry run. The publish step passes the credentials to Wrangler. [The live check](check_live.py)
+compares the deployed runtime, manifests and sample game data against the files that passed the tests.
+Run `python -I tools/wasm/check_live.py` from a checkout containing the published build to repeat it.
 
 ## Static hosting
 
