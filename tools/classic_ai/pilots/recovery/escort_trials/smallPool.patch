@@ -1,0 +1,15 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -2855,9 +2855,7 @@
+             g.id, first, n, table.concat(g.units, ",", first, math.min(first + 23, #g.units))))
+     end
+-    g.mission = 1
+-    g.task_t, g.task_check = view.time, view.time + 60000
+-    set_place(g, "defend", view.town_x, view.town_y, GUARD_RADIUS, 0)
+-    print(string.format("classic_lua army.task id=%d mission=1 reserve at=%d,%d units=%d ready=%d",
+-        g.id, g.x, g.y, #g.units, n))
++    G.disband(army(memory), g, true)
++    print(string.format("classic_lua army.task id=%d mission=1 pool at=%d,%d units=%d ready=%d",
++        g.id, view.town_x, view.town_y, #g.units, n))
+     return true
+ end

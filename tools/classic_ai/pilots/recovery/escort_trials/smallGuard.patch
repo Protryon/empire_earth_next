@@ -1,0 +1,46 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -2838,6 +2838,30 @@
+     end
+ end
+
++-- An incomplete order should not send a handful of fighters across
++-- the map at the ten-minute deadline. Keep them available to the
++-- next army or to a defense call. A party with siege can still go.
++function M.keep_guard(view, memory, g, n)
++    if n >= 12 or view.era < ERA.copper or view.era > ERA.industrial
++        or g.sea or g.air or g.mission ~= 2 or g.goto_x or g.wonder_id or not g.deadline
++        or view.time < g.deadline or view.town_x < 0 or not U.hire_for_jobs(memory) then return false end
++    local team = ai.get(g.units, {"type"})
++    for i = 1, #g.units do
++        local name = team.type[i]
++        if name and (TAC.SIEGE[name] or cls(name).ai_kind == KIND_SIEGE or cls(name).ai_kind == KIND_ARTILLERY) then return false end
++    end
++    for first = 1, #g.units, 24 do
++        print(string.format("classic_lua army.reserve id=%d first=%d ready=%d units=%s",
++            g.id, first, n, table.concat(g.units, ",", first, math.min(first + 23, #g.units))))
++    end
++    g.mission = 1
++    g.task_t, g.task_check = view.time, view.time + 60000
++    set_place(g, "defend", view.town_x, view.town_y, GUARD_RADIUS, 0)
++    print(string.format("classic_lua army.task id=%d mission=1 reserve at=%d,%d units=%d ready=%d",
++        g.id, g.x, g.y, #g.units, n))
++    return true
++end
++
+ local function update_groups(view, memory)
+     local mem = army(memory)
+     -- (the transports the crossings hold, for the ferries)
+@@ -2869,9 +2893,10 @@
+                         all = false
+                     end
+                 end
+-                if (all or view.time - g.phase_t >= GATHER_MS) and muster(g) > 0 then
++                local ready = (all or view.time - g.phase_t >= GATHER_MS) and muster(g) or 0
++                if ready > 0 then
+                     g.phase = "task"
+-                    assign_task(view, memory, g)
++                    if not M.keep_guard(view, memory, g, ready) then assign_task(view, memory, g) end
+                     -- A small force can die defending home before its first
+                     -- 30-second attack sample. Keep each line under 400 bytes.
+                     if not g.sea and g.task == "attack" then
