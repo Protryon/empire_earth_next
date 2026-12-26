@@ -354,6 +354,118 @@ assert(g.state == "moving" and orders[2].forced and orders[2].target > 16)
 g.task = "defend"
 assert(not S.passed(g, side, view.time) and not S.raid_goal(g, view.time))
 
+-- A rider reaches the battery just as its shot destroys the wall.
+local function interrupted_breach()
+    reset()
+    enemy(30, 16, "building", "b_wall_bronze", 0)
+    assert(S.battery(g, army, view) == "hold" and orders[1].target == 30)
+    next_step(1000)
+    actors[30], seen = nil, {}
+    enemy(31, 12, "soldier", "cav03_horseman", 100)
+    g.aims[2], g.way_t, g.path = 31, view.time, {}
+end
+
+local function fight_at_breach()
+    interrupted_breach()
+    assert(not S.battery(g, army, view) and not next(orders))
+    assert(not g.line and g.opening and g.opening.move_guns)
+    assert(g.aims[2] == 31 and g.way_t == 0 and not g.path)
+end
+
+-- After a quick fight a gun can still approach the near edge.
+-- Recheck the gap even inside the five-second observation interval.
+fight_at_breach()
+next_step(1000)
+assert(not S.battery(g, army, view))
+actors[31], seen = nil, {}
+next_step(1000)
+assert(S.battery(g, army, view) == "hold" and orders[1].command == "move")
+assert(orders[1].target == 15 and not orders[2] and not g.opening.move_guns)
+next_step(1000)
+assert(S.battery(g, army, view) == "hold" and not next(orders))
+
+-- The sortie can outlast the volley timeout. Keep the opening, but
+-- never call a gun back to the near edge after the group moves on.
+for _, elapsed in ipairs({9000, 26000}) do
+    fight_at_breach()
+    local opened = g.opening.at
+    next_step(elapsed - 1000)
+    assert(not S.battery(g, army, view) and not next(orders))
+    assert(g.opening.at == opened and not g.retry_at)
+    next_step(1000)
+    actors[31], seen = nil, {}
+    assert(S.battery(g, army, view) == "advance" and not next(orders))
+end
+
+-- No move into fog or through a rebuilt gate. A tower can still
+-- demand a shot even when we know where the opening was.
+for _, change in ipairs({
+    function() fog = true end,
+    function() enemy(34, 16, "building", "b_gate_bronze", 0).built = false end,
+    function() g.x = 52 end,
+    function() g.task = "defend" end,
+}) do
+    interrupted_breach()
+    change()
+    assert(not S.battery(g, army, view) and not next(orders) and not g.opening)
+    fight_at_breach()
+    next_step(1000)
+    assert(not S.battery(g, army, view))
+    next_step(1000)
+    actors[31], seen = nil, {}
+    change()
+    S.battery(g, army, view)
+    assert(not orders[1] or orders[1].command ~= "move")
+end
+fight_at_breach()
+next_step(1000)
+actors[31], seen = nil, {}
+tower(20, 17)
+assert(S.battery(g, army, view) == "hold" and orders[1].target == 20)
+assert(not g.opening.move_guns)
+
+-- At an angle the next gate on the same wall can look like a second
+-- line of defence. Only a raid crossing a known straight wall skips it.
+local function slant(task, built, row, column, goal_y, combat)
+    reset()
+    g.task, g.x, g.y = task, 28, goal_y or 20
+    enemy(30, 16, "building", "b_wall_bronze", 0).built = built
+    assert(S.battery(g, army, view) == "hold" and orders[1].target == 30)
+    next_step(1000)
+    actors[30], seen = nil, {}
+    if row then enemy(31, 17, "building", "b_wall_bronze", 0) end
+    if column then enemy(32, 16, "building", "b_gate_bronze", 0).y = 11 end
+    if combat then enemy(33, 12, "soldier", "cav03_horseman", 100) end
+    S.battery(g, army, view)
+    assert(g.opening)
+    return g.opening.axis
+end
+local gate = {x=24,y=10}
+for _, fighting in ipairs({false, true}) do
+    assert(slant("raid", true, true, false, 20, fighting) == "x")
+    assert(S.passed(g, gate, view.time))
+    assert(S.passed(g, {x=16+G.ENGAGE,y=10}, view.time))
+    assert(not S.passed(g, {x=17+G.ENGAGE,y=10}, view.time))
+    assert(not S.passed(g, {x=24,y=11}, view.time))
+    g.opening.confirmed = view.time + 170000
+    assert(not S.passed(g, gate, view.time+180000))
+    assert(S.passed(g, g.opening, view.time+180000))
+    assert(slant("raid", true, false, true, 20, fighting) == "y")
+    assert(S.passed(g, {x=16,y=18}, view.time) and not S.passed(g, gate, view.time))
+end
+for _, task in ipairs({"attack", "push"}) do
+    assert(not slant(task, true, true, false) and not S.passed(g, gate, view.time))
+end
+assert(not slant("raid", false, true, false))
+assert(not slant("raid", true, true, false, 10))
+assert(not slant("raid", true, false, false))
+assert(not slant("raid", true, true, true))
+assert(slant("raid", true, true, false))
+next_step(5000)
+enemy(34, 16, "building", "b_gate_bronze", 0).built = false
+S.battery(g, army, view)
+assert(not g.opening and not S.passed(g, gate, view.time))
+
 -- Two towers can hit different escorts during one update. Cover
 -- each soldier behind the gun relative to the tower that hit him.
 local function crossed_fire()

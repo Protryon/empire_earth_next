@@ -6,6 +6,10 @@ the start. Classic checked for defenders first and left the siege
 routine before recording the gap. After 25 seconds without damage,
 the old volley expired.
 
+The [follow-up study](CLASSIC_BREACH_RAID.md) keeps the combat
+targets, restores the gun's approach after a short fight and
+limits the new wall targeting rule to raids.
+
 ## The first experiment
 
 The [test policy](../../tools/classic_ai/pilots/recovery/escort_trials/openRoute.patch) keeps the active mission and the existing strength check.

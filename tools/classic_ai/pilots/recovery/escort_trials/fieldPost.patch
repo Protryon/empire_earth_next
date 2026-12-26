@@ -1,0 +1,74 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -597,6 +597,63 @@
+     end
+ end
+
++
++-- Use an already requested tower for the largest unprotected farm
++-- crew. A named mine guard or a planned gate still has first choice.
++local function field_tower_site(view, memory, class)
++    if class ~= T.tower_class(view.era) or memory.t.deathmatch or view.era < ERA.copper then return end
++    local tx, ty = R.town(view)
++    if not tx then return end
++    local info = R.class_of(class)
++    local range = tower_layout_range(info)
++    if range < 4 then return end
++    local spacing = T.b(memory, "tower_spacing_k") * range // 1000
++    local farm = memory.civ and memory.civ.farm_type or C.farm
++    local best, fields
++    for _, id in ipairs(R.of_type(C.granary)) do
++        local g = R.unit(id)
++        if g and g.built and R.in_claim(view, memory, g.x, g.y)
++                and not M.tower_near(view, g.x, g.y, range * range)
++                and not R.danger_at(memory, g.x, g.y) and not R.enemy_near(g.x, g.y) then
++            local crew = {}
++            for _, fid in ipairs(ai.units{type = farm, near = {g.x, g.y, 4}}) do
++                local f = R.unit(fid)
++                if f and f.built and math.abs(f.x-g.x) <= 2 and math.abs(f.y-g.y) <= 2
++                        and R.gatherers(fid) > 0 then
++                    crew[#crew+1] = f
++                end
++            end
++            if #crew >= 4 and (not fields or #crew > #fields) then
++                best, fields = g, crew
++            end
++        end
++    end
++    if not best then return end
++    local sx, sy, covered, distance = nil, nil, 2
++    local offset = (info.size or 0) // 2
++    local half = (R.class_of(C.granary).size or 0) // 2
++    for _, d in ipairs({{4,0}, {-4,0}, {0,4}, {0,-4}, {4,2}, {-4,2}, {4,-2}, {-4,-2},
++                        {2,4}, {-2,4}, {2,-4}, {-2,-4}}) do
++        local x, y = best.x + half + d[1] - offset, best.y + half + d[2] - offset
++        if x >= 0 and y >= 0 then
++            local n, dd = 0, d2(x, y, tx, ty)
++            for _, f in ipairs(fields) do
++                if d2(x + offset, y + offset, f.x + half, f.y + half) <= range * range then n = n + 1 end
++            end
++            if (n > covered or n == covered and distance and dd < distance)
++                    and not M.tower_near(view, x, y, spacing * spacing) and not R.enemy_near(x, y)
++                    and not R.danger_at(memory, x, y) and not M.stalled_site(view, memory, class, x, y)
++                    and ai.reach(tx, ty, x, y) and ai.find_site(class, x, y, {max=0, margin=true}) then
++                sx, sy, covered, distance = x, y, n, dd
++            end
++        end
++    end
++    if sx then
++        print(string.format("classic_lua tower.fields granary=%d at=%d,%d workers=%d covered=%d site=%d,%d",
++            best.id, best.x, best.y, #fields, covered, sx, sy))
++        return sx, sy
++    end
++end
+
+ -- FindTowerSite: an island map's coasts first; then the centres with a drop site, the active ones nearest the town
+ -- first; then the gates; then the choke points by the towns
+@@ -1017,6 +1074,7 @@
+         if not x and not req.guard and class == T.tower_class(view.era) then
+             x, y = exposed_gate(view, memory, class)
+         end
++        if not x then x, y = field_tower_site(view, memory, class) end
+         if not x then x, y, fid = M.find_site(view, memory, class) end
+     end
+     if x == nil then
