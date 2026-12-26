@@ -157,11 +157,11 @@ function fileAction(event) {
 }
 
 
-async function savedData(checkpoint) {
-    if (!checkpoint) throw Error(state.notices?.[0] || "The engine could not write this save.");
+async function savedData(checkpoint, frame) {
+    if (!checkpoint) throw Error(frame.notices?.[0] || "The engine could not write this save.");
     const {start, title, opponent, difficulty} = scenario;
     const record = {...destination, date: Date.now(), start: scenario.legacy || JSON.stringify({start, title, opponent, difficulty}),
-        ms: state.ms, checksum: state.checksum, version: saveKey};
+        ms: state.ms, checksum: state.checksum, version: saveKey, replayReason: frame.save_fallback};
     await saves.write(record, driver.save_view(), checkpoint);
     if (record.slot.startsWith("auto:")) {
         const auto = (await saves.list()).filter(s => s.slot.startsWith("auto:"));
@@ -426,9 +426,9 @@ async function begin(map, save, duel = false) {
                     if (saving === "sent") {
                         saving = "writing";
                         refresh();
-                        if (!data.checkpoint) state.notices = JSON.parse(data.reply).frame.notices;
-                        savedData(data.checkpoint).then(record => {
-                            if (run === token) saveResult("Saved · " + formatTime(record.ms), true);
+                        savedData(data.checkpoint, JSON.parse(data.reply).frame).then(record => {
+                            const detail = record.replayReason ? " · command replay (" + record.replayReason + ")" : "";
+                            if (run === token) saveResult("Saved · " + formatTime(record.ms) + detail, true);
                         }).catch(error => {
                             if (run === token) saveResult("Save failed · " + error.message);
                         }).finally(() => {

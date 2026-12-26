@@ -1,7 +1,5 @@
 //! Build standalone content from the same data directory used by EE-SIM.
-#[path = "native_ai.rs"]
 mod native_ai;
-#[path = "native_geometry.rs"]
 mod native_geometry;
 use ee_data::tables::SimulationData;
 use ee_sim::{
@@ -9,12 +7,15 @@ use ee_sim::{
     units::{script::UnitScripts, world_save},
     World,
 };
+pub use native_ai::ScriptsData;
 use std::sync::Arc;
 
-pub(super) struct Catalog {
-    pub(super) ai: native_ai::ScriptsData,
-    pub(super) objects: world_save::NativeCatalog,
-    pub(super) tech: world_save::NativeTechnologies,
+/// Simulation assets shared by native replay, offline saves and the browser worker.
+/// The caller supplies an installed, validated Data directory or its in-memory equivalent.
+pub struct Catalog {
+    pub ai: ScriptsData,
+    pub objects: world_save::NativeCatalog,
+    pub tech: world_save::NativeTechnologies,
     rows: ee_data::saved_rows::Rows,
     events: Vec<u8>,
     effects: Vec<u8>,
@@ -22,8 +23,8 @@ pub(super) struct Catalog {
     calamities: Vec<u8>,
     graphics: world_save::NativeGraphics,
     graphic_effects: Vec<u8>,
-    pub(super) engines: Vec<manifest::Entry>,
-    pub(super) data: Arc<SimulationData>,
+    pub engines: Vec<manifest::Entry>,
+    pub data: Arc<SimulationData>,
     families: Vec<u8>,
     sets: Vec<u8>,
     scripts: UnitScripts,
@@ -32,7 +33,8 @@ pub(super) struct Catalog {
 }
 
 impl Catalog {
-    pub(super) fn world(&self) -> World {
+    /// Build a private simulation world with fresh runtime state and the installed tables.
+    pub fn world(&self) -> World {
         use ee_sim::tech::civ::CivDatabase;
         let mut world = World::new();
         world.install_data(self.data.clone());
@@ -84,7 +86,8 @@ impl Catalog {
 }
 
 impl Catalog {
-    pub(super) fn read(root: &std::path::Path) -> Self {
+    /// Read the trusted installation once. Save bytes are handled separately by NativeSession.
+    pub fn read(root: &std::path::Path) -> Self {
         use ee_data::{
             content::{text_extension, Content},
             spec::find_table,
@@ -161,7 +164,7 @@ impl Catalog {
             );
         }
         Catalog {
-            ai: native_ai::ScriptsData::read(root, &manifest.entries).unwrap(),
+            ai: ScriptsData::read(root, &manifest.entries).unwrap(),
             objects,
             tech,
             rows,
@@ -180,4 +183,10 @@ impl Catalog {
             categories,
         }
     }
+}
+
+#[test]
+fn installed_tables_and_scripts_build_a_world() {
+    let Some(root) = std::env::var_os("EE_SIM_DATA_ROOT") else { return };
+    Catalog::read(std::path::Path::new(&root)).world();
 }

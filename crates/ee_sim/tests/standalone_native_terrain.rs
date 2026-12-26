@@ -71,9 +71,7 @@ struct Native {
 // absent from the archive and determines whether the manager draws storms.
 const DISPLAY_WEATHER: bool = false;
 
-#[path = "../examples/support/native_catalog.rs"]
-mod native_catalog;
-use native_catalog::Catalog;
+use ee_native_catalog::Catalog;
 
 fn check_placement(setup: &world_save::NativeSetup, roster: &world_save::NativeRoster) {
     use world_save::Pending;

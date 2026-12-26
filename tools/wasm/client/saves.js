@@ -90,7 +90,7 @@ export async function unpack(record) {
         offset += part.length;
     }
     const format = new TextDecoder().decode(result.subarray(-5));
-    if (size < 9 || !["EEWB2", "EEWB3"].includes(format)) {
+    if (size < 9 || !["EEWB2", "EEWB3", "EEWB4"].includes(format)) {
         throw Error("Unsupported simulation save");
     }
     return result;

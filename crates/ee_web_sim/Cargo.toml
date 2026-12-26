@@ -5,6 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+ee_native_catalog = { path = "../ee_native_catalog" }
 ee_hud = { path = "../ee_hud", features = ["world"] }
 ee_sim = { path = "../ee_sim" }
 ee_base = { path = "../ee_base" }

@@ -281,13 +281,13 @@ checks stay identical. Keep `python -I tools/rust_build.py sim-deps` passing.
   building hit points in Classic. Keep the matching scripts and data with each fixture.
 - The [test worker](../tools/wasm/match-worker.js) loads a whole local pack into memory.
   The short Classic recording used 126,306,264 bytes across 1,928 files, including 1,722 model files.
-  Extract the [catalog loader](../crates/ee_sim/examples/support/native_catalog.rs) into a reusable
-  host that accepts bytes. Drive [`NativeSession::replay_batch`](../crates/ee_sim/src/units/saving/world_save/native_session.rs)
+  The worker and native replay share the [catalog loader](../crates/ee_native_catalog/src/lib.rs).
+  The worker reads its mounted Data directory. Drive [`NativeSession::replay_batch`](../crates/ee_sim/src/units/saving/world_save/native_session.rs)
   incrementally and include paused batches. Expand coverage to late battles and more seeds.
 - Generate a versioned manifest locally from the staged data. Normalize case and separators, reject
   collisions, sort entries and verify sizes and hashes. Load all simulation inputs before the first tick.
   Besides tables, rules and AI modules, include unit `.tai` scripts and
-  [gameplay geometry](../crates/ee_sim/examples/support/native_geometry.rs) derived from the models.
+  [gameplay geometry](../crates/ee_native_catalog/src/native_geometry.rs) derived from the models.
   Test any precomputed geometry against the native decoder. A graphical placeholder cannot determine
   collision or animation timing.
 

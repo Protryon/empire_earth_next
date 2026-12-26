@@ -1,7 +1,6 @@
 //! Replay recorded EE-SIM input on a private World, without a game or renderer.
 //! cargo run -p ee_sim --example native_match -- Data save-2-1900.ees inputs-2.eeib
-#[path = "support/native_catalog.rs"]
-mod native_catalog;
+use ee_native_catalog::Catalog;
 
 use ee_sim::{
     ai::llm::ReplyReplay,
@@ -48,7 +47,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ee_base::plat_core::sim::set_driver_paths("/", "/config.yaml");
         ee_base::util::strings::initialize_language().map_err(std::io::Error::other)?;
     }
-    let db = native_catalog::Catalog::read(std::path::Path::new(root));
+    let db = Catalog::read(std::path::Path::new(root));
     let mut world = db.world();
     db.ai.install(&mut world, chunks.seed);
     let setup = chunks.prepare(world, &db.objects, &db.tech, &db.engines, false)?;

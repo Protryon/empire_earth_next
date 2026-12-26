@@ -1529,6 +1529,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ee_native_catalog"
+version = "0.1.0"
+dependencies = [
+ "ee_data",
+ "ee_models",
+ "ee_sim",
+ "serde_json",
+]
+
+[[package]]
 name = "ee_net"
 version = "0.1.0"
 dependencies = [
@@ -1600,6 +1610,7 @@ dependencies = [
  "ee_data",
  "ee_lua",
  "ee_models",
+ "ee_native_catalog",
  "libc",
  "parking_lot",
  "serde",
@@ -1668,6 +1679,7 @@ dependencies = [
  "ee_data",
  "ee_hud",
  "ee_models",
+ "ee_native_catalog",
  "ee_sim",
  "ee_web_api",
  "emscripten-functions",

@@ -1,26 +1,22 @@
 //! The same local match authority in the browser worker and the desktop game.
 #![forbid(unsafe_code)]
-// Checkpoint restoration reuses the offline loader. Its replay diagnostics are only needed by EE-SIM.
-#[allow(dead_code)]
-#[path = "../../ee_sim/examples/support/native_catalog.rs"]
-mod native_catalog;
-
 mod models;
 mod orders;
 mod presentation;
 mod technology;
 
+use ee_native_catalog::Catalog;
 use ee_sim::{
     ai::{llm::ReplyReplay, manifest::Entry},
     ids::PlayerId,
     netmsg::batch::TickHeader,
     units::{
+        physics_tick::CivNotice,
         tick_driver::offline::{Batch, Scripts},
         world_save::NativeSession,
     },
 };
 use ee_web_api::{Order, Request, Response};
-use native_catalog::Catalog;
 #[cfg(target_os = "emscripten")]
 use std::fs;
 use std::{collections::BTreeMap, path::Path};
@@ -35,7 +31,8 @@ pub struct Game {
     viewer: PlayerId,
     duel: Option<[PlayerId; 2]>,
     replies: ReplyReplay,
-    pending: Vec<orders::Packet>,
+    pending: Vec<CivNotice>,
+    restore_note: Option<String>,
     sequence: u8,
     result: String,
     history: Vec<(u8, Vec<Order>)>,
@@ -57,7 +54,11 @@ impl Game {
             return Err("A duel needs two valid seats and a new game".into());
         }
         let saved = checkpoint.map(Save::read).transpose()?;
+        let mut restore_note = None;
         let restored = saved.as_ref().and_then(|s| {
+            if s.archive.is_empty() {
+                return None;
+            }
             s.restore(|| {
                 let catalog = Catalog::read(root);
                 let mut world = catalog.world();
@@ -65,6 +66,10 @@ impl Game {
                 catalog.ai.install(&mut world, seed);
                 world
             })
+            .map_err(|reason| {
+                restore_note = Some(format!("Restored from recorded commands ({reason})."));
+            })
+            .ok()
         });
         let replay = restored.is_none();
         let (session, duel, civilizations) = if let Some(session) = restored {
@@ -91,6 +96,7 @@ impl Game {
             duel,
             replies: ReplyReplay::default(),
             pending: Vec::new(),
+            restore_note,
             sequence: 0,
             history: Vec::new(),
             legacy_turns: saved.as_ref().map_or(0, |s| s.legacy_turns),
@@ -117,32 +123,41 @@ impl Game {
             if !saved.matches(&game.session) || game.sequence != saved.sequence {
                 return Err("Saved simulation checksum mismatch".into());
             }
+            if !replay {
+                game.pending = saved.pending;
+            }
             game.history = saved.history;
         }
         Ok(game)
     }
 
     #[cfg(target_os = "emscripten")]
-    fn save(&self) -> Result<(), String> {
+    fn save(&self) -> Result<Option<String>, String> {
         // Not every transient order supports portable serialization. Keep exact
         // tick boundaries and accepted UI requests as an independent recovery path.
         let sample = self.session.sample();
-        // A timer message between turns belongs to the host queue, outside
-        // the world archive. Replaying this turn will enqueue it again.
-        let mut bytes =
-            if self.pending.is_empty() { self.session.portable_checkpoint().unwrap_or_default() } else { Vec::new() };
+        // Civilization timer events are queued after the simulation step. Keep
+        // just those two event types, never an arbitrary privileged host packet.
+        let (mut bytes, fallback) = match self.session.portable_checkpoint() {
+            Ok(bytes) => (bytes, None),
+            Err(_) if self.session.sample() != sample => return Err("The simulation changed during save".into()),
+            Err(reason) => (Vec::new(), Some(reason.to_owned())),
+        };
+        let pending = self.pending.iter().map(|n| *n == CivNotice::Warning).collect::<Vec<_>>();
         let header = serde_json::to_vec(&(
             self.session.transport_counters(),
             self.sequence,
             [sample.completed, sample.oos, sample.rng, sample.ai, self.session.processed_inputs()],
             &self.history,
             self.legacy_turns,
+            pending,
         ))
         .map_err(|e| e.to_string())?;
         bytes.extend_from_slice(&header);
         bytes.extend((header.len() as u32).to_le_bytes());
-        bytes.extend(b"EEWB3");
-        fs::write("/checkpoint.bin", bytes).map_err(|e| e.to_string())
+        bytes.extend(b"EEWB4");
+        fs::write("/checkpoint.bin", bytes).map_err(|e| e.to_string())?;
+        Ok(fallback)
     }
 
     fn advance(&mut self, ticks: u8, batches: &[(PlayerId, &[Order])]) -> Result<Vec<String>, String> {
@@ -186,7 +201,7 @@ impl Game {
         if self.result.is_empty() && (ticks > 0 || !packets.is_empty()) {
             // Desktop puts clock notifications on the next input batch.
             // A redraw or a save alone must not consume a pending message.
-            let pending = std::mem::take(&mut self.pending);
+            let pending = self.pending.drain(..).map(orders::Packet::civilization_timer).collect::<Vec<_>>();
             let mut messages = pending.iter().chain(&packets).map(orders::Packet::message).collect::<Vec<_>>();
             let header = TickHeader { inputs: messages.len() as u32, ticks, speed_divisor: 40 };
             let mut batch =
@@ -200,7 +215,7 @@ impl Game {
                     return Err("Unexpected end of simulation batch".into());
                 }
                 if let Some(notice) = outcome.and_then(|step| step.civilization.notice) {
-                    self.pending.push(orders::Packet::civilization_timer(notice));
+                    self.pending.push(notice);
                 }
                 let result = self.session.inspect(|world| {
                     let outcome = |id| world.player(id).map_or(0, |p| p.saved.game_result);
@@ -234,7 +249,7 @@ impl Game {
     }
 
     pub fn step(&mut self, mut request: Request) -> Result<Response, String> {
-        let notes = match (self.duel, request.players) {
+        let mut notes = match (self.duel, request.players) {
             (None, None) => {
                 request.orders.truncate(64);
                 let notes = self.advance(request.ticks, &[(self.viewer, &request.orders)])?;
@@ -254,12 +269,14 @@ impl Game {
         if request.draw {
             self.models.visible(&mut response);
         }
-        #[cfg(target_os = "emscripten")]
-        let mut notes = notes;
+        if let Some(note) = self.restore_note.take() {
+            notes.push(note);
+        }
         #[cfg(target_os = "emscripten")]
         if request.save && self.result.is_empty() {
-            if let Err(error) = self.save() {
-                notes.push(format!("Unable to save: {error}"))
+            match self.save() {
+                Ok(reason) => response.frame.save_fallback = reason,
+                Err(error) => notes.push(format!("Unable to save: {error}")),
             }
         }
         response.frame.result = self.result.clone();
@@ -288,6 +305,7 @@ struct Save<'a> {
     history: Vec<(u8, Vec<Order>)>,
     legacy_turns: usize,
     archive: &'a [u8],
+    pending: Vec<CivNotice>,
 }
 
 impl<'a> Save<'a> {
@@ -296,6 +314,7 @@ impl<'a> Save<'a> {
         let (data, len) = data.split_last_chunk::<4>().ok_or("Empty save")?;
         let header = data.len().checked_sub(u32::from_le_bytes(*len) as usize).ok_or("Truncated save")?;
         let (archive, header) = data.split_at(header);
+        let mut pending = vec![];
         let (counters, sequence, sample, history, legacy_turns) = match version {
             b"EEWB2" => {
                 let (counters, sequence, sample, history) =
@@ -304,12 +323,26 @@ impl<'a> Save<'a> {
                 (counters, sequence, sample, history, turns)
             }
             b"EEWB3" => serde_json::from_slice(header).map_err(|e| e.to_string())?,
+            b"EEWB4" => {
+                let (counters, sequence, sample, history, turns, warnings) =
+                    serde_json::from_slice::<(_, _, _, _, _, Vec<bool>)>(header).map_err(|e| e.to_string())?;
+                if !matches!(
+                    warnings.as_slice(),
+                    [] | [true] | [false] | [true, true] | [true, false] | [true, true, false]
+                ) {
+                    return Err("Invalid civilization timer queue".into());
+                }
+                pending.extend(
+                    warnings.into_iter().map(|warning| if warning { CivNotice::Warning } else { CivNotice::Expired }),
+                );
+                (counters, sequence, sample, history, turns)
+            }
             _ => return Err("Unknown save format".into()),
         };
         if legacy_turns > history.len() {
             return Err("Invalid save history".into());
         }
-        Ok(Self { counters, sequence, sample, history, legacy_turns, archive })
+        Ok(Self { counters, sequence, sample, history, legacy_turns, archive, pending })
     }
 
     fn matches(&self, session: &NativeSession) -> bool {
@@ -317,13 +350,17 @@ impl<'a> Save<'a> {
         self.sample == [n.completed, n.oos, n.rng, n.ai, session.processed_inputs()]
     }
 
-    fn restore(&self, world: impl FnOnce() -> ee_sim::World) -> Option<NativeSession> {
-        if self.archive.is_empty() {
-            return None;
+    fn restore(&self, world: impl FnOnce() -> ee_sim::World) -> Result<NativeSession, &'static str> {
+        let session = NativeSession::from_portable(world(), self.archive, self.counters)?;
+        if !self.matches(&session) {
+            return Err("checkpoint checksum mismatch");
         }
-        NativeSession::from_portable(world(), self.archive, self.counters).ok().filter(|s| self.matches(s))
+        Ok(session)
     }
 }
+
+#[cfg(test)]
+mod save_tests;
 
 /// The host sends input batches through the worker's private in-memory FS.
 #[cfg(target_os = "emscripten")]

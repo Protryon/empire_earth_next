@@ -25,6 +25,7 @@ serde = "1.0.229"
 ee_lua = { path = "../ee_lua" }
 
 [dev-dependencies]
+ee_native_catalog = { path = "../ee_native_catalog" }
 ee_models = { path = "../ee_models", features = ["gltf"] }
 # Real manifest fixture in tests/standalone_native_terrain.rs only.
 serde_json = "1.0.143"
