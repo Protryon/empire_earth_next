@@ -31,7 +31,7 @@ fn dump_keyboard(k: &Keyboard) -> String {
             continue;
         }
         let (v, pa, ua) = (k.value(i), k.pressed_amount(i), k.unpressed_amount(i));
-        let (d, t) = (k.double[i], k.press_time[i]);
+        let (d, t) = (k.presses[i].double, k.presses[i].time_ms);
         if st != 0 || l != 0 || v != 0 || pa != 0 || ua != 0 || d || t != 0 {
             s += &format!(" {i}:{st},{l},{v},{pa},{ua},{},{t}", d as i32);
         }
@@ -85,7 +85,7 @@ fn dump_mouse(m: &Mouse) -> String {
             m.pressed_amount(3 + b),
             m.unpressed_amount(3 + b),
             m.just_double_pressed(3 + b) as i32,
-            m.press_time[b]
+            m.presses[b].time_ms
         );
     }
     s

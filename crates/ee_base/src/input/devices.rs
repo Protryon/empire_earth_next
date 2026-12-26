@@ -65,13 +65,21 @@ fn unpressed_amount(current: u8, last: u8) -> u32 {
     n as u32
 }
 
-/// A press within `window` ms of the previous one is a double press (and starts no new pair).
-fn is_double_press(pressed: bool, time: u32, window: u32, last_press: &mut u32) -> bool {
-    let double = pressed && time.wrapping_sub(*last_press) < window;
-    if pressed {
-        *last_press = if double { 0 } else { time };
+/// The original counts milliseconds modulo 2^32 and uses zero as a
+/// timestamp, including during the first double-press window after launch.
+#[derive(Clone, Copy, Default)]
+pub(super) struct PressHistory {
+    pub(super) time_ms: u32,
+    pub(super) double: bool,
+}
+
+impl PressHistory {
+    fn observe(&mut self, pressed: bool, now_ms: u32, window_ms: u32) {
+        self.double = pressed && now_ms.wrapping_sub(self.time_ms) < window_ms;
+        if pressed {
+            self.time_ms = if self.double { 0 } else { now_ms };
+        }
     }
-    double
 }
 
 fn read_records(
@@ -105,8 +113,7 @@ pub struct Keyboard {
     /// Events were read on the last refresh (the original's name: set on any read, not only an overflow).
     pub(crate) overflowed: bool,
     suspended: bool,
-    pub(crate) press_time: [u32; 256],
-    pub(crate) double: [bool; 256],
+    pub(super) presses: [PressHistory; 256],
 }
 
 impl Keyboard {
@@ -122,8 +129,7 @@ impl Keyboard {
             last_keys_down: 0,
             overflowed: false,
             suspended: false,
-            press_time: [0; 256],
-            double: [false; 256],
+            presses: [PressHistory::default(); 256],
         };
         for (i, &code) in KEY_CODES.iter().enumerate() {
             let name = match names {
@@ -191,7 +197,7 @@ impl Keyboard {
         if self.kind(index) == KeyKind::Key {
             let pressed = self.pressed_amount(index) > 0;
             let window = window.wrapping_add(200);
-            self.double[index] = is_double_press(pressed, time, window, &mut self.press_time[index]);
+            self.presses[index].observe(pressed, time, window);
         }
     }
 
@@ -200,12 +206,10 @@ impl Keyboard {
         self.last_keys_down = self.keys_down;
         self.last = self.status;
         if self.overflowed {
-            for j in 0..256 {
-                // (the original cast every entity to a key here and wrote into the either-side keys' members)
-                if self.kind(j) == KeyKind::Key && self.double[j] {
-                    self.double[j] = false;
-                    self.press_time[j] = 0;
-                }
+            // Only real keys can start pairs. A completed pair is
+            // visible for one refresh and has no pending first press.
+            for pair in &mut self.presses {
+                pair.double = false;
             }
         }
         self.overflowed = false;
@@ -341,7 +345,7 @@ impl Keyboard {
     /// A key's double press; never an either-side key's (the original's pair held copies of its two keys made at
     /// construction, whose double-press flags nothing updated).
     pub fn just_double_pressed(&self, index: usize) -> bool {
-        self.kind(index) == KeyKind::Key && self.double[index]
+        self.kind(index) == KeyKind::Key && self.presses[index].double
     }
 }
 
@@ -370,8 +374,7 @@ pub struct Mouse {
     pub(crate) overflowed: bool,
     use_buffered: bool,
     suspended: bool,
-    pub(crate) press_time: [u32; 4],
-    pub(crate) double: [bool; 4],
+    pub(super) presses: [PressHistory; 4],
 }
 
 impl Mouse {
@@ -387,8 +390,7 @@ impl Mouse {
             overflowed: false,
             use_buffered: true,
             suspended: false,
-            press_time: [0; 4],
-            double: [false; 4],
+            presses: [PressHistory::default(); 4],
         };
         m.resume(dev.as_deref_mut());
         m.buttons = [0; 4];
@@ -501,7 +503,7 @@ impl Mouse {
         }
         for b in 0..4 {
             let pressed = self.pressed_amount(3 + b) > 0;
-            self.double[b] = is_double_press(pressed, time, window, &mut self.press_time[b]);
+            self.presses[b].observe(pressed, time, window);
         }
     }
 
@@ -579,7 +581,7 @@ impl Mouse {
     }
 
     pub fn just_double_pressed(&self, index: usize) -> bool {
-        matches!(index, 3..=6) && self.double[index - 3]
+        matches!(index, 3..=6) && self.presses[index - 3].double
     }
 
     pub(super) fn shifted_click(&self, index: usize) -> bool {
@@ -643,6 +645,25 @@ mod tests {
         k.refresh(Some(&mut d), 1100, 250);
         assert_eq!(k.state(KeyCode::F9), Some(KeyState::default()));
         assert_eq!(k.state(KeyCode::Shift), Some(KeyState { held: true, just_pressed: false }));
+    }
+
+    #[test]
+    fn a_pair_uses_a_strict_window_on_the_wrapping_clock() {
+        let mut press = PressHistory::default();
+        press.observe(true, u32::MAX - 49, 100);
+        assert!(!press.double);
+        press.observe(false, u32::MAX, 100);
+        assert_eq!(press.time_ms, u32::MAX - 49);
+        let mut boundary = press;
+        press.observe(true, 49, 100);
+        assert!(press.double);
+        assert_eq!(press.time_ms, 0);
+        boundary.observe(true, 50, 100);
+        assert!(!boundary.double);
+        assert_eq!(boundary.time_ms, 50);
+        let mut first = PressHistory::default();
+        first.observe(true, 1, 100);
+        assert!(first.double);
     }
 
     #[test]
