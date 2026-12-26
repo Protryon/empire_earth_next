@@ -115,6 +115,10 @@ impl Status {
     // Older records always had a clear upper half. Reject other high bits.
     const SPECIAL_ATTACK: u32 = 1 << 31;
 
+    pub(super) fn has_prior_attackers(&self) -> bool {
+        self.scalars.prior_attackers != 0
+    }
+
     pub(super) fn set_prior_attackers(&mut self, count: u32) {
         self.scalars.prior_attackers = count;
     }
@@ -361,6 +365,8 @@ impl Idle {
         let mut restored = idle.fields(cx.command);
         // Each counted attacker must match a retained target in the complete goal archive.
         restored.last_attacker = cx.last_attacker;
+        // The collision section rebinds the obstacle by saved unit ID.
+        restored.blocking_unit = cx.blocking_unit;
         restored.num_attackers = cx.num_attackers;
         // Counted construction goals restore this field once per participating worker.
         restored.num_builders = cx.num_builders;

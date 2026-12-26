@@ -784,6 +784,47 @@ fn portable_roster_keeps_a_retained_last_attacker_outside_the_live_population() 
 }
 
 #[test]
+fn an_obstacle_is_retained_independently_of_collision_list_membership() {
+    for contact in [false, true] {
+        let (mut source, [actor, obstacle, _]) = complex_roster(false);
+        source.units_mut().get_mut(actor).unwrap().complex.blocking_unit = Some(obstacle);
+        assert!(UnitArchive::capture(&source).is_err());
+        source.units_mut().add_holder(obstacle).unwrap();
+        if contact {
+            let peer = source.units().key_of(obstacle).unwrap();
+            source.units_mut().get_mut(actor).unwrap().add_contact_head(peer);
+            source.units_mut().add_holder(obstacle).unwrap();
+        }
+        assert!(UnitArchive::capture_player(&source, seat()).is_err());
+        let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+        let archive = UnitArchive::decode(&bytes).unwrap();
+        let (mut dest, [walker, target, _]) = complex_roster(true);
+        assert_ne!(actor, walker);
+        for _ in 0..2 {
+            archive.restore(&mut dest).unwrap();
+            let unit = dest.units().get(walker).unwrap();
+            assert_eq!(unit.complex.blocking_unit, Some(target));
+            assert_eq!(unit.contacts().len(), usize::from(contact));
+            assert_eq!(dest.units().holders(target), Some(2 + u32::from(contact)));
+            assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+        }
+        let (mut fresh, player, _, _) = content(true);
+        fresh.set_player(seat(), player);
+        archive.install(&mut fresh).unwrap();
+        assert_eq!(UnitArchive::capture(&fresh).unwrap().encode().unwrap(), bytes);
+        if !contact {
+            // The single target precedes the empty contact-list count.
+            let end = bytes.len();
+            for bad in [1, 7] {
+                let mut malformed = bytes.clone();
+                malformed[end - 8..end - 4].copy_from_slice(&SavedUnitId::from_parts(seat(), bad).raw().to_le_bytes());
+                assert!(UnitArchive::decode(&malformed).is_err());
+            }
+        }
+    }
+}
+
+#[test]
 fn collision_lists_rebind_in_order_and_repeated_restore_keeps_one_holder_per_edge() {
     fn fixture(reverse: bool) -> (World, UnitId, [UnitId; 2]) {
         let (mut world, [_, actor]) = roster(reverse, true);

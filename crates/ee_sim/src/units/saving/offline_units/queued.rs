@@ -21,6 +21,13 @@ use crate::{
 use ee_base::fs::{Error, FsFile, FsWrite, MemoryBuffer, Result};
 use std::collections::{BTreeMap, BTreeSet};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum CountScope {
+    Player,
+    Units,
+    Turn,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 enum Body {
     Explore(crate::units::explore::Explore),
@@ -166,7 +173,7 @@ impl QueuedGoals {
         groups: &super::Selections,
         mut extra: BTreeMap<SavedUnitId, (u32, u32)>,
         rows: &mut BTreeMap<SavedUnitId, Row>,
-        complete: bool,
+        scope: CountScope,
     ) -> std::result::Result<(), &'static str> {
         for target in self.queues.values().flatten().flat_map(|entry| entry.body.targets()).flatten() {
             let (holds, _) = extra.get_mut(&target).ok_or("goal target not retained")?;
@@ -176,15 +183,21 @@ impl QueuedGoals {
             let (_, attackers) = extra.get_mut(&attack.target).expect("counted target");
             let key = ids.resolve(attack.target).map_err(|_| "missing attack target")?;
             if attack.counts_on_target() && world.units().get(key).unwrap().rts.tile_node.is_some() {
-                *attackers = attackers.checked_sub(1).ok_or("missing attacker count")?;
+                // In a match, StartAttack can charge a different unit before
+                // redirecting the order. Undo exactly the wrapping addition
+                // that restore_target_count will perform for this target.
+                *attackers = match scope {
+                    CountScope::Turn => attackers.wrapping_sub(1),
+                    CountScope::Units | CountScope::Player => {
+                        attackers.checked_sub(1).ok_or("missing attacker count")?
+                    }
+                };
             }
         }
-        // Native files save num_attackers independently. StartAttack can
-        // charge the original target before redirecting the goal to a part.
-        // Only the goal retains a unit. Keep any historical count separate
-        // from the counts that bind() will recreate for today's orders.
+        // References are independent of num_attackers. Every hold must
+        // still have an owner, including when the counter is zero.
         for (id, (holds, prior)) in extra {
-            if holds != 0 || (!complete && prior != 0) {
+            if holds != 0 || (scope == CountScope::Player && prior != 0) {
                 return Err("unaccounted unit references");
             }
             if prior != 0 {
