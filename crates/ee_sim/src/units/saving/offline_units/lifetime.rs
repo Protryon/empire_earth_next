@@ -104,6 +104,10 @@ enum Remains {
 }
 
 impl Row {
+    fn retired_off_map(&self) -> bool {
+        self.retired && self.tile == [crate::world::unit_fields::EeUnitsRtsUnitFields::OFF_MAP; 2]
+    }
+
     fn remains(&self) -> Option<Remains> {
         use EEUnitCategory::*;
         if !self.retired || self.amount != 0 || self.hit_points > 0 {
@@ -176,7 +180,7 @@ impl Row {
 
 impl UnitArchive {
     pub(super) fn check_detached_tiles(&self, world: &World) -> Result<(), &'static str> {
-        for row in self.rows.values().filter(|row| row.retired || row.ghost_tile) {
+        for row in self.rows.values().filter(|row| row.ghost_tile || (row.retired && !row.retired_off_map())) {
             let [x, y] = row.tile;
             world.map().and_then(|m| m.tile(x.into(), y.into())).ok_or("missing retired unit tile")?;
         }
@@ -213,6 +217,16 @@ impl UnitArchive {
                     kUnitCategoryAmbient, kUnitCategoryBomb, kUnitCategoryProjectile, kUnitCategoryResource,
                 };
                 let category = b.class.as_ref().ok_or("classless retired unit")?.category;
+                // A dying worker can be off the map when it is removed.
+                // Only the complete sentinel pair denotes an absent tile.
+                if row.retired_off_map()
+                    && category == EEUnitCategory::kUnitCategoryLandCitizen
+                    && row.dying
+                    && row.remains() == Some(Remains::Citizen)
+                    && self.activity.deactivating(id)
+                {
+                    continue;
+                }
                 if row.tile.iter().any(|&v| u16::try_from(v).is_err()) {
                     return Err("invalid retired coordinates");
                 }
@@ -386,6 +400,58 @@ mod tests {
         for resource in [ResourceType::FOOD, ResourceType::NONE] {
             round_trip(BOAT, resource);
         }
+    }
+
+    #[test]
+    fn a_dying_off_map_worker_has_no_tile_to_reattach() {
+        use crate::world::unit_fields::EeUnitsRtsUnitFields;
+        let owner = PlayerId::new(0).unwrap();
+        let id = SavedUnitId::from_parts(owner, 9);
+        let mut source = coast(owner, CITIZEN);
+        let mut removed = Box::new(Unit::new(true));
+        removed.rts.player = Some(owner);
+        removed.rts.unit_id = id.raw();
+        removed.rts.object_kind = ObjectKind::ComplexUnit;
+        removed.rts.is_queued_for_delete = true;
+        removed.unit.unit_class = Some(CITIZEN);
+        removed.complex.is_built = true;
+        removed.complex.is_citizen = true;
+        removed.complex.is_paid_for = true;
+        removed.complex.is_deletable = true;
+        removed.complex.is_detached_from_ai = true;
+        removed.complex.command = script::class_action(&source, source.class(CITIZEN).unwrap(), kActionDead);
+        let (key, handle) = source.units_mut().insert(removed, false);
+        let unit = source.units_mut().get_mut(key).unwrap();
+        unit.unit.complex_unit = Some(key);
+        unit.tile_node = Some(Default::default());
+        unit.rts.tile_node = Some(key);
+        source.unit_ids.register(id.raw(), handle);
+        source.active_lists.deactivate.push(id.raw());
+        assert_eq!(UnitArchive::capture(&source).err(), Some("invalid retired coordinates"));
+        assert!(source.units_mut().mark_dying(key));
+        source.units_mut().get_mut(key).unwrap().rts.tile_xy = Some([2, 1]);
+        assert_eq!(UnitArchive::capture(&source).err(), Some("invalid retired unit"));
+        source.units_mut().get_mut(key).unwrap().rts.tile_xy = None;
+        let saved = UnitArchive::capture(&source).unwrap();
+        let mut broken = saved.clone();
+        let far = EeUnitsRtsUnitFields::OFF_MAP;
+        for xy in [[far, 1], [1, far], [-1, -1]] {
+            broken.rows.get_mut(&id).unwrap().tile = xy;
+            assert_eq!(broken.validate_ghosts([]), Err("invalid retired coordinates"));
+        }
+        let bytes = saved.encode().unwrap();
+        let mut target = coast(owner, CITIZEN);
+        UnitArchive::decode(&bytes).unwrap().install(&mut target).unwrap();
+        let unit = UnitLookup::Live.resolve_in(&target, id.raw()).unwrap();
+        let key = target.units().id_of_handle(unit).unwrap();
+        assert_eq!(target.units().life(key), Some(UnitLife::Dying));
+        assert_eq!(target.units().holders(key), Some(1));
+        let u = target.units().get(key).unwrap();
+        assert!(u.rts.tile.is_none() && u.rts.tile_xy.is_none());
+        assert!(u.rts.is_queued_for_delete && u.tile_node == Some(Default::default()));
+        assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
+        target.active_lists.deactivate.clear();
+        assert!(UnitArchive::capture(&target).is_err());
     }
 
     #[test]
