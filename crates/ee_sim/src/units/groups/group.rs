@@ -602,7 +602,9 @@ pub fn path_to(
             GroupGoal::Prepared(goal),
             o.queued,
             EEUnitActionID::kActionPrepareToMove,
-            GroupStart::ResetPaths,
+            // ResetPaths clears the citizen work list. Preserve it until a
+            // queued move has been placed behind those jobs.
+            if o.queued { GroupStart::Replace } else { GroupStart::ResetPaths },
             sim_world,
         );
         host.acknowledge_group(player, group, sim_world);
