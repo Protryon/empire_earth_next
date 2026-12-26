@@ -99,7 +99,16 @@ impl Launches {
                 return Err("invalid projectile unit");
             }
             if let Some(owner) = launch.owner {
-                if id == owner || archive.rows.get(&owner).is_none_or(|row| row.idle.is_none()) {
+                // A calamity drop or meteor sets both the launcher class
+                // and the owner to the new projectile before assigning its
+                // attack goal. Its self-reference is a real retained hold.
+                let source = &launch.definition;
+                if id == owner
+                    && (source.launcher != class.id || source.kind != class.kind || source.category != class.category)
+                {
+                    return Err("invalid projectile owner");
+                }
+                if archive.rows.get(&owner).is_none_or(|row| row.idle.is_none()) {
                     return Err("invalid projectile owner");
                 }
             }
