@@ -122,6 +122,38 @@ def military_budget(lines, seat, start, end):
     return dict(from_ms=clock[0], through_ms=clock[-1], **totals)
 
 
+def deaths(lines, seat, start, through, expected):
+    """Explain combat deaths through the same closing sample as the full-game comparison."""
+    prefix = f" p{seat} next next.death unit=citizen "
+    tally = Counter()
+    victims = set()
+    for line in lines:
+        if not line.startswith("EE-AI ") or prefix not in line or f" killer={3-seat}:" not in line:
+            continue
+        at = int(line.split()[1])
+        if at > through or log.off_map_citizen(line):
+            continue
+        d = log.kv(line)
+        unit = int(d["id"])
+        if unit in victims:
+            raise ValueError("duplicate citizen death")
+        victims.add(unit)
+        if at < start:
+            tally["prior"] += 1
+            continue
+        # 'doing' is the job at the first hit of the latest attack.
+        # Soldier counts describe the ten tiles around the final hit.
+        role = d["doing"]
+        tally[role if role in ("farm", "wood", "build", "gold", "iron") else "other"] += 1
+        tally["unguarded"] += d["own"] == "0"
+        tally["raiders10"] += int(d["foes"].split("/")[0]) >= 10
+        tally["late"] += at >= start + 1800000
+    if len(victims) != expected:
+        raise ValueError("incomplete combat death breakdown")
+    return {"dead_" + key: tally[key] for key in
+            ("prior", "farm", "build", "wood", "iron", "gold", "other", "unguarded", "raiders10", "late")}
+
+
 def facts(lines, seat, start, stop):
     """Read losses exactly. Off-map workers and unfinished buildings stay out of the totals."""
     losses = counter_pressure.engagement(lines, seat, start, stop, counter_pressure.march.escort.exchange.prices())
@@ -209,6 +241,10 @@ def measure(root, seed, seat, start, spare, a, b, counts):
                           "enemy_land_combat_deaths", "military_exchange", "deposited", "deposit_net_advantage",
                           "deposited_gold", "deposited_iron", "copper_ms", "bronze_ms", "dark_ms")})
                     for name, row in zip(names, rows, strict=True)]
+        for lines, row in zip(records, outcomes, strict=True):
+            row.update(deaths(lines, seat, start, row["sample_ms"], row["land_combat_deaths"]))
+        if outcomes[0]["dead_prior"] != outcomes[1]["dead_prior"]:
+            raise ValueError("losses changed before the granary decision")
         yield windows, outcomes
 
 
