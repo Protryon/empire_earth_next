@@ -413,6 +413,10 @@ impl Idle {
         if complete_turn {
             // The projectile section verifies the emitter against the
             // current heal goal and rebinds its logical handle.
+            // This alias belongs to the running mixer's voice table. Compare
+            // the rest of the unit exactly, but start with no attached sound
+            // after loading. A voice ID from the previous world is meaningless.
+            restored.sound = cx.sound;
             restored.heal_effect = cx.heal_effect;
             restored.area_effects.clone_from(&cx.area_effects);
             restored.affecting_area_effects.clone_from(&cx.affecting_area_effects);

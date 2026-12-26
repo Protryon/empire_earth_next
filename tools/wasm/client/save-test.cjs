@@ -1,7 +1,7 @@
 const { chromium } = require("playwright-core");
 const assert = require("node:assert/strict");
 
-async function main(url) {
+async function main(url, ...args) {
     const browser = await chromium.launch({ headless: true });
     try {
         const page = await browser.newPage();
@@ -25,7 +25,8 @@ async function main(url) {
             for (const command of commands) before.push(sample((await first.step(command)).frame));
             first.stop();
             const second = window.connectSimulation();
-            await second.send({start:settings, resume: start.checkpoint });
+            if (start.frame.save_fallback) throw Error(start.frame.save_fallback);
+            await second.send({start:settings, resume:checkpointOnly(start.checkpoint).save});
             after.push(sample((await second.step({ map: true })).frame));
             for (const command of commands) after.push(sample((await second.step(command)).frame));
             second.stop();
@@ -62,8 +63,35 @@ async function main(url) {
         });
         assert.deepEqual(migration, [1, 1, true]);
         console.log("PASS old command history, continued play and second restore");
+        if (!args.includes("--timers")) return;
+
+        const timers = await page.evaluate(async () => {
+            const live = window.connectSimulation(), seen = [];
+            const start = await fixture({classic:true});
+            const sample = ({pt,ms,checksum,inputs,speed,result}) => [pt,ms,checksum,inputs,speed,result];
+            try {
+                await live.send({start});
+                for (let i=0; i<38 && seen.length<3; i++) {
+                    const {frame,checkpoint} = await live.step({ticks:200,save:true});
+                    if (frame.save_fallback) throw Error(frame.save_fallback);
+                    const {save,pending} = checkpointOnly(checkpoint);
+                    if (!pending.length) continue;
+                    const restored = window.connectSimulation();
+                    try {
+                        await restored.send({start,resume:save});
+                        const loaded = (await restored.step({ticks:0})).frame;
+                        const a = await live.step({ticks:16}), b = await restored.step({ticks:16});
+                        seen.push({pending,expected:[sample(frame),sample(a.frame)],got:[sample(loaded),sample(b.frame)]});
+                    } finally { restored.stop(); }
+                }
+                return seen;
+            } finally { live.stop(); }
+        });
+        assert.deepEqual(timers.flatMap(t => t.pending),[true,true,false]);
+        for (const {expected,got} of timers) assert.deepEqual(got,expected);
+        console.log("PASS full checkpoints across both civilization warnings and expiry with replay removed");
     } finally {
         await browser.close();
     }
 }
-main(process.argv[2]).catch(error => { console.error(error); process.exitCode = 1; });
+main(...process.argv.slice(2)).catch(error => { console.error(error); process.exitCode = 1; });

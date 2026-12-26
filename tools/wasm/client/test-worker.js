@@ -22,6 +22,24 @@ window.connectSimulation = function () {
     return { send, step, stop: () => worker.terminate() };
 };
 
+// Remove recovery commands in this test copy. A restore can now pass only
+// if the full world, its counters and pending host events survived intact.
+window.checkpointOnly = function (bytes) {
+    const size = new DataView(bytes.buffer,bytes.byteOffset,bytes.length).getUint32(bytes.length-9,true);
+    const offset = bytes.length-size-9;
+    if (offset <= 0) throw Error("Expected a full world checkpoint");
+    const header = JSON.parse(new TextDecoder().decode(bytes.subarray(offset,-9)));
+    header[3] = [];
+    header[4] = 0;
+    const payload = new TextEncoder().encode(JSON.stringify(header));
+    const save = new Uint8Array(offset+payload.length+9);
+    save.set(bytes.subarray(0,offset));
+    save.set(payload,offset);
+    new DataView(save.buffer).setUint32(offset+payload.length,payload.length,true);
+    save.set(bytes.subarray(-5),offset+payload.length+4);
+    return {save,pending:header[5]};
+};
+
 // Scripted build and movement orders need known terrain and resources.
 // These are regular Iced selections used only in this Playwright fixture.
 window.fixture = async function ({age = 0, difficulty = 1, map = 0, seed = 2, duel = false, classic = false} = {}) {
