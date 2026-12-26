@@ -1,5 +1,8 @@
 // The assets router serves the game. Only discovery, hosting and WebSocket
 // upgrades need the Worker. Each game runs in its own Durable Object.
+import {v1} from "./v1.js";
+export {LobbyV1} from "./v1.js";
+export {RelayV1} from "./relay.js";
 import {clean, json} from "./protocol.js";
 export {Duel} from "./duel.js";
 export {Directory} from "./directory.js";
@@ -19,6 +22,7 @@ async function body(request) {
 export default {
     async fetch(request, env) {
         const url = new URL(request.url);
+        if (url.pathname.startsWith("/v1/")) return v1(request, env, url);
         if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
         const room = url.pathname.match(/^\/api\/rooms\/([0-9a-f]{32})$/);
         if (!room && url.pathname !== "/api/rooms") return json({error:"Not found"}, 404);

@@ -1420,6 +1420,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "ee_lobby_edge"
+version = "0.1.0"
+dependencies = [
+ "argon2",
+ "ee_lobby_api",
+ "ee_lobby_client",
+ "ee_lobby_rooms",
+ "serde",
+ "serde_json",
+ "time",
+ "tokio",
+ "url",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "ee_lobby_pocket"
 version = "0.1.0"
 dependencies = [
@@ -1444,6 +1460,7 @@ name = "ee_lobby_rooms"
 version = "0.1.0"
 dependencies = [
  "ee_lobby_api",
+ "serde",
  "serde_json",
  "time",
  "url",

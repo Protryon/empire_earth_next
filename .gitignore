@@ -1,6 +1,7 @@
 build/
 .wrangler/
 /tools/wasm/node_modules/
+/tools/wasm/lobby/generated/
 /toolchain
 __pycache__/
 *.pyc

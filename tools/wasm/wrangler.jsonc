@@ -8,7 +8,8 @@
         "directory": "../../build/wasm-client/site",
         "binding": "ASSETS",
         "run_worker_first": [
-            "/api/*"
+            "/api/*",
+            "/v1/*"
         ]
     },
     "durable_objects": {
@@ -20,6 +21,14 @@
             {
                 "name": "DUELS",
                 "class_name": "Duel"
+            },
+            {
+                "name": "LOBBY",
+                "class_name": "LobbyV1"
+            },
+            {
+                "name": "RELAYS",
+                "class_name": "RelayV1"
             }
         ]
     },
@@ -29,6 +38,13 @@
             "new_sqlite_classes": [
                 "Directory",
                 "Duel"
+            ]
+        },
+        {
+            "tag": "v2",
+            "new_sqlite_classes": [
+                "LobbyV1",
+                "RelayV1"
             ]
         }
     ],

@@ -18,6 +18,7 @@ use crate::outbox::{Audience, Outbox};
 /// A person in a game: an id and a name, whoever issued them (a server account, or a LAN name the pocket lobby
 /// minted an id for).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "snapshot", derive(serde::Serialize, serde::Deserialize))]
 pub struct Member {
     pub id: Id,
     pub name: String,
@@ -26,6 +27,7 @@ pub struct Member {
 /// Who holds a slot. Player slots are `0..max_players`; the seats after them, up to [`limits::SLOTS`], are for
 /// observers, and a free observer seat ([`Occupant::Open`] there) is not shown.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "snapshot", derive(serde::Serialize, serde::Deserialize))]
 pub enum Occupant {
     Open,
     Closed,
@@ -38,6 +40,7 @@ pub enum Occupant {
 
 /// One slot's state.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "snapshot", derive(serde::Serialize, serde::Deserialize))]
 pub struct SlotState {
     pub occupant: Occupant,
     pub computer_difficulty: Option<u8>,
@@ -103,6 +106,7 @@ impl SlotState {
 
 /// Where a game is: in staging, or launched.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "snapshot", derive(serde::Serialize, serde::Deserialize))]
 pub enum Phase {
     Staging,
     InProgress,
@@ -110,6 +114,7 @@ pub enum Phase {
 
 /// A listed game.
 #[derive(Debug, Clone)]
+#[cfg_attr(feature = "snapshot", derive(serde::Serialize, serde::Deserialize))]
 pub struct Game {
     pub id: Id,
     pub name: String,

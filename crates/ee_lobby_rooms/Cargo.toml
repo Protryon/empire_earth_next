@@ -13,7 +13,12 @@ crate-type = ["rlib"]
 [lints]
 workspace = true
 
+[features]
+# A Durable Object persists each room between calls to the same rules.
+snapshot = ["dep:serde"]
+
 [dependencies]
+serde = { version = "1", features = ["derive"], optional = true }
 ee_lobby_api = { path = "../ee_lobby_api" }
 serde_json = "1.0.143"
 time = "0.3.55"

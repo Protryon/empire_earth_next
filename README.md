@@ -68,9 +68,9 @@ There is no aim to stay compatible with the original's data files, saved games o
   a port of Grille's [Empire Earth: Age of AI](https://github.com/Grille/Empire-Earth-Age-of-AI).
   Random picks between the two.
 - **Movies:** none. The game skips them, as the original did when a movie file was missing.
-- **Online:** the original online services are long gone. Browser games use a Cloudflare lobby.
-  Desktop Internet games run through our own lobby server
-  (`ee_lobby_server`) and its relay; LAN and Direct Connect games through a lobby the host runs in the game.
+- **Online** games can use the [Cloudflare lobby](tools/wasm/README.md#desktop-internet-lobby).
+  Set `lobby.server` to `https://play.eenext.workers.dev/` in desktop `config.yaml` or use a self-hosted
+  `ee_lobby_server`. LAN and Direct Connect games use a lobby that the host runs in the game.
 - **UI:** every screen is drawn with [iced](https://iced.rs). The original's toolkit is gone, and an old `ui_iced` block in
   `config.yaml` has no effect.
 - **Bugs:** known ones are tracked in the [issues](https://github.com/Protryon/empire_earth_next/issues). Wide

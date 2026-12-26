@@ -66,6 +66,14 @@ def build_worker():
         shutil.copyfile(TARGET / probe.WORKER / "release" / name, SITE / name)
 
 
+def build_lobby():
+    # Kept out of the static site. Only the Worker needs server-side rules.
+    probe.command("cargo", "build", "--release", "--target", probe.PAGE, "-p", "ee_lobby_edge", "--locked")
+    bindgen = shutil.which("wasm-bindgen", path=str(probe.TOOLS / "bin")) or "wasm-bindgen"
+    probe.command(bindgen, "--target", "web", "--out-dir", HERE / "lobby/generated", "--out-name", "edge",
+                  "--no-typescript", probe.cargo_target() / probe.PAGE / "release/ee_lobby_edge.wasm")
+
+
 def build_page():
     probe.command("cargo", "build", "--release", "--target", probe.PAGE, "-p", "ee_web", "--locked")
     bindgen = shutil.which("wasm-bindgen", path=str(probe.TOOLS / "bin")) or "wasm-bindgen"
@@ -231,7 +239,7 @@ def main():
     parser.add_argument("--upscale", type=Path, help="optional Textures-4x directory")
     parser.add_argument("--data", default="open")
     parser.add_argument("--exe", type=Path, help="existing native ee-sim used for generating starts")
-    parser.add_argument("--only", nargs="+", choices=["worker", "maps", "duels", "catalog", "media", "page", "shell"])
+    parser.add_argument("--only", nargs="+", choices=["worker", "maps", "duels", "catalog", "media", "page", "shell", "lobby"])
     args = parser.parse_args()
     os.chdir(ROOT)
     if args.action == "build":
@@ -241,7 +249,7 @@ def main():
         ASSETS.mkdir(parents=True, exist_ok=True)
         # A partial build can populate missing files but must never write through a link.
         list(static_site.inventory(SITE))
-        parts = set(args.only or ("worker", "maps", "duels", "catalog", "media", "page", "shell"))
+        parts = set(args.only or ("worker", "maps", "duels", "catalog", "media", "page", "shell", "lobby"))
         if "worker" in parts:
             build_worker()
         if parts & {"maps", "duels", "catalog", "media"}:
@@ -258,6 +266,8 @@ def main():
             if "media" in parts:
                 data = stage / "Data"
                 media.build(data, media.upscale_dir(data, sim.main_checkout(), args.upscale), SITE)
+        if "lobby" in parts:
+            build_lobby()
         if "page" in parts:
             build_page()
         if "shell" in parts:
