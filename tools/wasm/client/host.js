@@ -405,7 +405,7 @@ async function begin(map, save, duel = false) {
                     prepared = true;
                     show();
                 } else if (data.reply) {
-                    driver.receive(data.reply, data.models || empty);
+                    const finished = driver.receive(data.reply, data.models || empty);
                     busy = false;
                     needsHud = true;
                     if (!state) {
@@ -419,10 +419,10 @@ async function begin(map, save, duel = false) {
                         canvas.focus({ preventScroll: true });
                         requestAnimationFrame(t => loop(t, token));
                     }
-                    if (duel) {
-                        if (needsHud) refresh();
-                        lobby.frame(state);
-                    }
+                    // Stop on the actual terminal frame. A second batch before
+                    // the next HUD refresh would discard its one-shot report.
+                    if ((duel || finished) && needsHud) refresh();
+                    if (duel) lobby.frame(state);
                     if (saving === "sent") {
                         saving = "writing";
                         refresh();
@@ -576,6 +576,7 @@ function frontAction(event) {
     if (event.notice) tell(event.notice);
     if (event.preferences) applyPreferences(event.preferences, true);
     if (event.name !== undefined) remember("name", event.name);
+    if (event.summaryPage) remember("summary_page", event.summaryPage);
     if (event.answer !== undefined) {
         const action = confirmAction;
         confirmAction = null;
@@ -624,9 +625,21 @@ function promptPlayer(text, question, answer) {
 function tell(text, answer) { promptPlayer(text, false, answer); }
 function ask(text, yes) { promptPlayer(text, true, yes); }
 
+async function summary(token) {
+    controls.clear();
+    try {
+        await frontEnd.prepareSummary();
+        if (run !== token || !driver) return;
+        frontEnd.ui.summary(driver, Number(preference("summary_page",1)));
+        showOverGame();
+    } catch (e) {
+        if (run === token) tell(state.result + "\nStatistics unavailable · " + (e.message || e), shutdown);
+    }
+}
+
 function menu(which = "pause") {
     if (which === "help") return tell("Select units with a click or box. Right-click for orders. Shift queues orders. Tab cycles idle citizens, H finds a town centre, and comma cycles idle military. Ctrl + a digit saves a group.\n\nF3 pauses. F4 saves. Shift+F4 loads. Esc opens the game menu. In Play Saved Game press Ctrl+O to open a file or Ctrl+S to export a selection.");
-    if (which === "end") return tell(state.result + "\n" + state.epoch + " · " + formatTime(state.ms), shutdown);
+    if (which === "end") return summary(run);
     showOverGame();
     if (which === "messages") frontEnd.ui.history(hud);
     else if (which === "chat") frontEnd.ui.chat_input(lobby.playing);

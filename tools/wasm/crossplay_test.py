@@ -152,8 +152,11 @@ def main():
         result = receive('result')
         compare(frame(lambda s: s['result'] == 'Victory'), result)
         assert result['result'] == 'Defeat'
+        game.iced_widget('tab_summary', 'post-game summary', 30)
         game.capture('result')
-        click('ok')
+        click('tab_timeline')
+        click('next_graph')
+        click('exit')
         game.iced_widget('lobby_logout', 'returned to lobby', 30)
         click('lobby_logout')
         lobby(lambda s: s.get('signedin') == 0)

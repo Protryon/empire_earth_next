@@ -7,89 +7,8 @@ use ee_base::util::graph::{Graph, GraphPoint, GraphSeries};
 use ee_sim::units::player_stats::EeUnitsStatPoint;
 use ee_sim::units::player_stats::Statistic;
 
-/// A page of the summary.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Tab {
-    #[default]
-    Summary,
-    TimeLine,
-    Military,
-    Economy,
-    Epoch,
-    Society,
-    Misc,
-}
-
-impl Tab {
-    pub const ALL: [Tab; 7] =
-        [Tab::Summary, Tab::TimeLine, Tab::Military, Tab::Economy, Tab::Epoch, Tab::Society, Tab::Misc];
-
-    pub const fn index(self) -> usize {
-        self as usize
-    }
-
-    /// Its number in the preferences, from 1.
-    pub const fn page(self) -> u32 {
-        self as u32 + 1
-    }
-}
-
-/// An event of the summary.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PostGameEvent {
-    Page(Tab),
-    /// A player's check box in the graphs, by row (0 to 15).
-    Player {
-        row: usize,
-        shown: bool,
-    },
-    Exit,
-    Open,
-    Close,
-    NextGraph,
-}
-
-impl PostGameEvent {
-    pub(crate) fn from_number(number: u32) -> Option<Self> {
-        Some(match number {
-            0x1901..=0x1907 => Self::Page(Tab::ALL[(number - 0x1901) as usize]),
-            0x1908 => Self::Exit,
-            0x1910..=0x191f => Self::Player { row: (number - 0x1910) as usize, shown: true },
-            0x1920..=0x192f => Self::Player { row: (number - 0x1920) as usize, shown: false },
-            0x1930 => Self::Open,
-            0x1931 => Self::Close,
-            0x1932 => Self::NextGraph,
-            _ => return None,
-        })
-    }
-
-    /// Its number, for the recorded cases.
-    #[cfg(test)]
-    pub(crate) fn number(self) -> u32 {
-        match self {
-            Self::Page(tab) => 0x1900 + tab.page(),
-            Self::Exit => 0x1908,
-            Self::Player { row, shown: true } => 0x1910 + row as u32,
-            Self::Player { row, shown: false } => 0x1920 + row as u32,
-            Self::Open => 0x1930,
-            Self::Close => 0x1931,
-            Self::NextGraph => 0x1932,
-        }
-    }
-
-    /// The event of a row of `dbuicontrolevents`.
-    #[cfg(test)]
-    pub(crate) fn of_control(id: u32) -> Option<Self> {
-        Some(match id {
-            144..=150 => Self::Page(Tab::ALL[(id - 144) as usize]),
-            151 => Self::Exit,
-            152..=167 => Self::Player { row: (id - 152) as usize, shown: true },
-            168..=183 => Self::Player { row: (id - 168) as usize, shown: false },
-            184 => Self::NextGraph,
-            _ => return None,
-        })
-    }
-}
+mod events;
+pub use events::{PostGameEvent, Tab, TIMELINE_GRAPH_COUNT};
 
 /// Archived match metadata and starting resource levels.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -112,10 +31,7 @@ pub struct EeScreensPgsHistory {
 impl EeScreensPgsHistory {
     /// Restore the last visible page. Scenario summaries have no Economy tab.
     pub(crate) fn summary_page(&self, saved: u32) -> Tab {
-        match Tab::ALL[saved.clamp(1, 7) as usize - 1] {
-            Tab::Economy if self.is_scenario => Tab::Summary,
-            tab => tab,
-        }
+        Tab::saved(saved, self.is_scenario)
     }
 }
 
@@ -221,7 +137,8 @@ pub trait PostGameHost {
     fn series(&mut self, record: u32, index: Statistic) -> &[EeUnitsStatPoint];
 }
 
-pub(crate) const TIMELINE_GRAPH_IDS: [Statistic; 3] = [Statistic::Population, Statistic::ArmySize, Statistic::Citizens];
+pub(crate) const TIMELINE_GRAPH_IDS: [Statistic; TIMELINE_GRAPH_COUNT] =
+    [Statistic::Population, Statistic::ArmySize, Statistic::Citizens];
 
 /// One slot per displayed player, including players with no samples.
 type PlayerSeries = Vec<Vec<(i32, i32)>>;

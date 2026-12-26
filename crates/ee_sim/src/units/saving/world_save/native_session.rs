@@ -114,6 +114,22 @@ impl NativeSession {
         self.store.inspect(read)
     }
 
+    /// Run the native score calculation once after the terminal tick. Calculation
+    /// consumes gameplay draws, so the driver must publish its final checksum first.
+    pub fn finish_scoring(
+        &mut self,
+        settings: crate::app::statistics::ScoreSettings<'_>,
+        teams: [u32; 16],
+    ) -> crate::app::statistics::ScoreHistory {
+        use crate::app::statistics::{ArchiveSettings, ScoreSheet};
+        self.store.update(|world| {
+            let players = world.players().map(|(_, player)| Some(player.handle())).collect::<Vec<_>>();
+            let archive = ArchiveSettings { teams, recording: settings.recording };
+            let sheet = ScoreSheet::capture(world, &players, settings);
+            sheet.calculate(world).publish(world, &players, archive)
+        })
+    }
+
     pub fn local_player(&self) -> Option<crate::ids::PlayerId> {
         self.round.victory.local
     }

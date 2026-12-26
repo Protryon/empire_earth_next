@@ -127,6 +127,13 @@ fn command_key(key: &Key) -> Option<String> {
 
 impl View {
     fn key(&mut self, key: &Key, repeat: bool) -> bool {
+        if self.showing_summary {
+            if matches!(key, Key::Named(Named::Escape | Named::Enter)) && !repeat {
+                self.session.exit();
+                return false;
+            }
+            return true;
+        }
         if matches!(key, Key::Named(Named::Escape)) && !repeat {
             if self.dialog.is_some() {
                 self.answer(false);
@@ -224,7 +231,9 @@ impl View {
                     }
                     true
                 }
-                Event::Mouse(e) if !self.menu && !self.composing && !self.reading && self.dialog.is_none() => {
+                Event::Mouse(e)
+                    if !self.ended && !self.menu && !self.composing && !self.reading && self.dialog.is_none() =>
+                {
                     self.game.as_mut().is_some_and(|game| self.controls.mouse(game, point, e))
                 }
                 _ => true,
@@ -237,7 +246,7 @@ impl View {
                 }
             }
         }
-        if self.dialog.is_none() && !self.composing && !self.reading && !self.menu {
+        if !self.ended && self.dialog.is_none() && !self.composing && !self.reading && !self.menu {
             if let Some(game) = &mut self.game {
                 self.controls.point(game, pointer);
             }

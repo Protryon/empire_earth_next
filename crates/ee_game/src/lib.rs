@@ -253,6 +253,7 @@ pub mod iced_ui {
     pub mod main_menu;
     pub mod modal_dialog;
     pub mod pause_menu;
+    pub mod post_game;
     pub mod random_map;
     pub mod save_game;
     mod screen_ids;
@@ -271,6 +272,8 @@ pub mod menu {
     pub mod command;
     pub mod main_game_options;
     pub(crate) mod numbers;
+    #[path = "post_game/events.rs"]
+    pub mod post_game;
     pub(crate) use numbers as menu_event;
     pub mod save_load;
     pub mod settings;

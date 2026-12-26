@@ -47,7 +47,7 @@ fn record_name(mut name: Vec<u8>, difficulty: Option<Vec<u8>>, suffix: Option<i3
 }
 
 /// `difficulty` names a difficulty by its index.
-fn record_of(player: PlayerScore, difficulty: impl Fn(u8) -> Option<Vec<u8>>) -> ArchivedPlayer {
+pub(crate) fn record_of(player: PlayerScore, difficulty: impl Fn(u8) -> Option<Vec<u8>>) -> ArchivedPlayer {
     ArchivedPlayer {
         statistics: player.statistics,
         statistics_end_time: player.statistics_end_time,

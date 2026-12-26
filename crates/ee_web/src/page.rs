@@ -35,7 +35,7 @@ pub async fn start(
 
 #[wasm_bindgen]
 impl Client {
-    pub fn receive(&mut self, reply: &str, models: &[u8]) -> Result<(), JsValue> {
+    pub fn receive(&mut self, reply: &str, models: &[u8]) -> Result<bool, JsValue> {
         let state: Response = serde_json::from_str(reply).map_err(|e| {
             serde_json::from_str::<serde_json::Value>(reply)
                 .ok()
@@ -43,7 +43,7 @@ impl Client {
                 .unwrap_or_else(|| e.to_string())
         })?;
         self.game.receive(state, models)?;
-        Ok(())
+        Ok(!self.game.frame.result.is_empty())
     }
 
     pub fn save_view(&self) -> String {

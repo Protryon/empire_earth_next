@@ -10,6 +10,7 @@
 use super::ScreenId;
 use ee_base::string_ids;
 use ee_iced::{Element, FlatButton, PanelSkin, SkinnedPanel, SkinnedToggle, UiRenderer};
+#[cfg(not(target_os = "unknown"))]
 use ee_sim::units::player_stats::Statistic;
 use iced_core::layout::{self, Layout};
 use iced_core::widget::{tree, Widget};
@@ -19,9 +20,11 @@ use iced_widget::{container, image, Space, Stack};
 use super::theme::{self, ControlSkins, BEVEL_DARK, BEVEL_LIGHT, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout, ToggleBox};
 use super::ui_db::{ScreenFonts, UiDb};
+#[cfg(not(target_os = "unknown"))]
 use crate::menu::post_game::{
-    EeScreensPgsHistory, EeScreensPgsRecord, HistoryGraphs, PostGameEvent, PostGameHost, Tab, TIMELINE_GRAPH_IDS,
+    EeScreensPgsHistory, EeScreensPgsRecord, HistoryGraphs, PostGameHost, TIMELINE_GRAPH_IDS,
 };
+use crate::menu::post_game::{PostGameEvent, Tab, TIMELINE_GRAPH_COUNT};
 
 /// The help banner's delay (`dbuiforms.csv` post_game_summary_screen: `mHelpTextTimeDelay` 800).
 pub const HELP_DELAY: theme::HelpDelay = theme::HelpDelay::ms(800);
@@ -56,7 +59,6 @@ const PLAYER_CHECKBOX_KEYS: [&str; MAX_PLAYERS] = [
     "player_16",
 ];
 
-const TIMELINE_GRAPH_COUNT: usize = TIMELINE_GRAPH_IDS.len();
 const GRAPH_GRID_DIVISIONS: (u32, u32) = (15, 10);
 const GRAPH_TEXT_SPACING: f32 = 5.0;
 const GRAPH_BG_COLOR: Color = Color::from_rgba8(100, 100, 20, 0.5);
@@ -126,7 +128,7 @@ pub const TABS: [TabDef; 7] = [
 ];
 
 /// One Time Line graph's title and per-player `(time_ms, value)` point series.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TimelineGraph {
     pub title: String,
     pub series: Vec<Vec<(i32, i32)>>,
@@ -143,7 +145,7 @@ pub enum Message {
 }
 
 /// One player's computed statistics row read from `PostGameHost`.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PlayerStats {
     pub name: String,
     pub human: bool,
@@ -178,6 +180,7 @@ impl PlayerStats {
 
     /// Computes all tab statistics from a raw `EeScreensPgsRecord` and `EeScreensPgsHistory`, matching
     /// `menu::post_game::build_graphs` and `open`.
+    #[cfg(not(target_os = "unknown"))]
     pub fn from_record(name: String, rec: &EeScreensPgsRecord, history: &EeScreensPgsHistory) -> Self {
         let value = |stat| rec.value(stat);
         let seconds = (rec.end_time as f32 * 0.001).max(0.001);
@@ -242,7 +245,7 @@ impl PlayerStats {
 }
 
 /// Snapshot of localized strings, victory/defeat state, initial tab, and player statistics read when form 25 opens.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Texts {
     pub victory: bool,
     pub is_scenario: bool,
@@ -264,6 +267,7 @@ pub struct Texts {
     pub players: Vec<PlayerStats>,
 }
 
+#[cfg(not(target_os = "unknown"))]
 fn read_str(host: &mut impl PostGameHost, id: u32) -> String {
     String::from_utf8_lossy(&host.string(id)).into_owned()
 }
@@ -347,8 +351,14 @@ impl Texts {
     }
 
     /// Reads all localized strings, victory/defeat result, initial tab, and player records from `host`.
+    #[cfg(not(target_os = "unknown"))]
     pub fn read(host: &mut impl PostGameHost, sim_world: &mut ee_sim::World) -> Texts {
         let history = host.history(sim_world);
+        Self::from_history(host, history)
+    }
+
+    #[cfg(not(target_os = "unknown"))]
+    pub(crate) fn from_history(host: &mut impl PostGameHost, history: EeScreensPgsHistory) -> Texts {
         let current_result =
             if history.current_record >= 0 { host.record(history.current_record as u32).result } else { 0 };
         let victory = current_result == 1;
@@ -452,7 +462,8 @@ struct StatTable {
 }
 
 struct StatColumn {
-    /// Its title's string.
+    /// The worker resolves this string when building the report.
+    #[cfg_attr(target_os = "unknown", allow(dead_code))]
     name: u32,
     /// Where its title and its bars are, left and right, as fractions of the screen's width.
     title: (f32, f32),
@@ -635,6 +646,7 @@ impl Control {
 }
 
 /// Fixture and simulator clicks use the same tab order as the rendered summary.
+#[cfg(not(target_os = "unknown"))]
 pub(super) fn control_event(control: u32) -> Option<PostGameEvent> {
     if control == Control::Exit.number() {
         Some(PostGameEvent::Exit)
@@ -954,6 +966,11 @@ impl PostGameScreen {
         self.player_enabled = [true; MAX_PLAYERS];
         self.graph_index = 0;
         self.help = None;
+    }
+
+    /// The report shown by the table and graphs.
+    pub fn texts(&self) -> &Texts {
+        &self.texts
     }
 
     /// Currently active tab.

@@ -75,8 +75,9 @@ async function main(url, out) {
         await c.click("resign");
         await c.click("ok");
         await iced.message(c.p,"Defeat");
+        await c.wait("tab_summary");
         signal("result", await c.state());
-        await c.click("ok");
+        await c.click("exit");
         await c.wait("single_player");
         assert.deepEqual(errors, []);
     } catch (e) {

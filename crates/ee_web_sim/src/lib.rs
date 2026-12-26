@@ -29,7 +29,12 @@ fn rules(world: &ee_sim::World) -> &ee_sim::app::options_fields::EeAppOptionsFie
     world.standalone_options.as_ref().unwrap_or(&world.game_options.fields)
 }
 
+/// The game crate owns localization and Iced. Snapshot its report on the
+/// simulation thread without introducing a dependency on a windowing system.
+pub type ScoreReport = Box<dyn FnOnce(&mut NativeSession, PlayerId, &str) -> Result<serde_json::Value, String>>;
+
 pub struct Game {
+    report: Option<ScoreReport>,
     engines: &'static [Entry],
     civilizations: Civilizations,
     models: models::Library,
@@ -54,6 +59,7 @@ impl Game {
         seed: u32,
         checkpoint: Option<&[u8]>,
         seat: Option<u8>,
+        report: ScoreReport,
         generate: impl FnOnce() -> Result<(ee_sim::World, Civilizations), String>,
     ) -> Result<Self, String> {
         if seat.is_some_and(|n| n > 1 || checkpoint.is_some()) {
@@ -94,6 +100,7 @@ impl Game {
             return Err("The game has no playable human seat".into());
         }
         let mut game = Self {
+            report: Some(report),
             models: models::Library::new(&root.join("Models"))?,
             engines,
             civilizations,
@@ -290,6 +297,11 @@ impl Game {
             match self.save() {
                 Ok(reason) => response.frame.save_fallback = reason,
                 Err(error) => notes.push(format!("Unable to save: {error}")),
+            }
+        }
+        if !self.result.is_empty() {
+            if let Some(report) = self.report.take() {
+                response.frame.summary = Some(report(&mut self.session, self.viewer, &self.result)?);
             }
         }
         response.frame.result = self.result.clone();

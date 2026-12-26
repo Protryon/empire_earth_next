@@ -6,7 +6,7 @@ use super::{
         mailbox::{mailbox, ScreenMessage as Message},
         modal_dialog as modal, pause_menu,
         play_hud::{Intent, PlayHud},
-        theme,
+        post_game, theme,
         ui_db::UiDb,
         ScreenId,
     },
@@ -56,6 +56,8 @@ pub(in crate::iced_ui) struct View {
     dialog: Option<Dialog>,
     paused: bool,
     ended: bool,
+    summary: post_game::PostGameScreen,
+    showing_summary: bool,
     last: Instant,
     log: chat_log::ChatLogDialog,
     reading: bool,
@@ -100,6 +102,8 @@ impl View {
             dialog: None,
             paused: false,
             ended: false,
+            showing_summary: false,
+            summary: post_game::PostGameScreen::new(post_game::Assets::load(db)?, Default::default()),
             last: Instant::now(),
             log: chat_log::ChatLogDialog::new(chat_log::Assets::load(db)?, Default::default()),
             reading: false,
@@ -191,6 +195,19 @@ impl View {
 
     fn update(&mut self, message: Message) {
         match message {
+            Message::PostGame(msg) => {
+                use crate::menu::post_game::PostGameEvent;
+                match self.summary.update(msg) {
+                    Some(PostGameEvent::Exit) => self.session.exit(),
+                    Some(PostGameEvent::Page(tab)) => {
+                        crate::gamecpp::global_objects::with_settings_mut(|s| {
+                            s.last_open_post_game_stats_page = tab.page() as i32
+                        });
+                        crate::gamecpp::preferences::save_g_prefs();
+                    }
+                    _ => {}
+                }
+            }
             Message::Hud(message) => {
                 let mut events = Vec::new();
                 if let Some(game) = &mut self.game {
@@ -258,7 +275,13 @@ impl View {
                     self.dialog = None;
                 }
             }
-            if self.controls.focused && self.dialog.is_none() && !self.menu && !self.composing && !self.reading {
+            if self.controls.focused
+                && !self.ended
+                && self.dialog.is_none()
+                && !self.menu
+                && !self.composing
+                && !self.reading
+            {
                 let dt = self.last.elapsed().as_secs_f32().min(0.1);
                 self.controls.move_camera(game, dt);
             }
@@ -282,9 +305,21 @@ impl View {
             self.reading = false;
             self.menu = false;
             self.composing = false;
-            let result =
-                error.unwrap_or_else(|| self.game.as_ref().map(|game| game.frame.result.clone()).unwrap_or_default());
-            self.prompt(Dialog::Result, result);
+            let summary = self.game.as_mut().and_then(|game| game.frame.summary.take());
+            if let Some(error) = error {
+                self.prompt(Dialog::Result, error);
+            } else if let Some(mut texts) =
+                summary.and_then(|value| serde_json::from_value::<post_game::Texts>(value).ok())
+            {
+                use crate::menu::post_game::Tab;
+                let saved = crate::gamecpp::global_objects::with_settings(|s| s.last_open_post_game_stats_page);
+                texts.initial_tab = Tab::saved(saved.max(1) as u32, texts.is_scenario);
+                self.summary.set_texts(texts);
+                self.dialog = None;
+                self.showing_summary = true;
+            } else {
+                self.prompt(Dialog::Result, "The game ended without a statistics report.".to_owned());
+            }
         }
     }
 
@@ -349,7 +384,7 @@ impl View {
             let size = Size::new(t.logical.0 as f32, t.logical.1 as f32);
             self.sync(size);
             let ready = self.game.as_ref().is_some_and(|game| game.terrain.side > 0);
-            if ready {
+            if ready && !self.showing_summary {
                 self.draw_map(&target);
             }
             let mut drawn = Vec::new();
@@ -368,19 +403,30 @@ impl View {
                         u8::from(self.ended)
                     );
                 }
-                self.hud.screen.set_snapshot(snapshot);
-                self.controls.hit = self.hud.screen.hit_rects(size);
-                self.hud.screen.set_pointer(
-                    pointer,
-                    !self.menu && !self.composing && !self.reading && self.dialog.is_none(),
-                    size,
-                    clock(),
-                );
-                drawn.push(ScreenId::Hud);
+                if !self.showing_summary {
+                    self.hud.screen.set_snapshot(snapshot);
+                    self.controls.hit = self.hud.screen.hit_rects(size);
+                    self.hud.screen.set_pointer(
+                        pointer,
+                        !self.menu && !self.composing && !self.reading && self.dialog.is_none(),
+                        size,
+                        clock(),
+                    );
+                    drawn.push(ScreenId::Hud);
+                    layers.push(Layer {
+                        key: ScreenId::Hud,
+                        initial_focus: None,
+                        element: self.hud.screen.view::<ee_iced::Renderer>(size).map(Message::Hud),
+                    });
+                }
+            }
+            if self.showing_summary {
+                self.summary.set_render_scale(target.scale());
+                drawn.push(ScreenId::PostGame);
                 layers.push(Layer {
-                    key: ScreenId::Hud,
+                    key: ScreenId::PostGame,
                     initial_focus: None,
-                    element: self.hud.screen.view::<ee_iced::Renderer>(size).map(Message::Hud),
+                    element: self.summary.view::<ee_iced::Renderer>(size).map(Message::PostGame),
                 });
             }
             if self.menu {

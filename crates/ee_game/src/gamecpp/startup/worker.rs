@@ -139,6 +139,65 @@ fn computer_civilizations(world: &World) -> Civilizations {
         .collect()
 }
 
+/// Archive the terminal turn with the desktop score calculator and Iced
+/// view model. The worker may have restored a save without a setup screen.
+fn score_report(start: Option<&NewGame>) -> ee_web_sim::ScoreReport {
+    let mut teams = [0; 16];
+    if let Some(game) = start {
+        for (team, slot) in teams.iter_mut().zip(&game.selection.players) {
+            *team = slot.team;
+        }
+    }
+    Box::new(move |session, viewer, result| {
+        use ee_sim::app::statistics::{ScoreSettings, StatsHistory};
+        use ee_sim::units::player_stats::{EeUnitsStatsHistoryTail, RecordContext};
+        let (data, options, tile_count, time) = session.inspect(|world| {
+            (
+                world.data().clone(),
+                world.standalone_options.unwrap_or(world.game_options.fields),
+                world.map().map_or(0, |m| m.tile_array_len() as i32),
+                world.saved_physics().game_time as i32,
+            )
+        });
+        let levels = data.starting_resources(options.resources as usize).map_or([0; 5], |row| row.amounts);
+        let computer = crate::gamecpp::wstr::text(string_ids::IDS_COMPUTER);
+        let scores = session.finish_scoring(
+            ScoreSettings {
+                current: viewer.index() as i32,
+                is_scenario: options.is_scenario_game,
+                starting_resources: levels,
+                default_name: Some(&computer),
+                recording: RecordContext { shutdown: false, loading: false, editor: false, game_screen_active: true },
+            },
+            teams,
+        );
+        let difficulty = |index: u8| {
+            let row = data.rules.game_options.difficulties.get(usize::from(index))?;
+            Some(crate::gamecpp::wstr::text(row.name_id as u32))
+        };
+        let records =
+            scores.records.into_iter().map(|p| crate::gamecpp::world_stats::record_of(p, difficulty)).collect();
+        let archive = StatsHistory {
+            records,
+            campaign_name: Vec::new(),
+            tail: EeUnitsStatsHistoryTail {
+                end_time: time,
+                current_record_index: scores.current_index.map_or(-1, |i| i as i32),
+                tile_count,
+                victory_enabled: options.victory,
+                teams_locked: options.lock_teams,
+                is_scenario: scores.is_scenario,
+                ..Default::default()
+            },
+        };
+        let mut texts = crate::menu::post_game_ffi::summary(archive, levels.map(|n| n as u32));
+        // Relay peers can finish on the first decisive tick before the winning
+        // player's victory flag is published on the following tick.
+        texts.victory = result == "Victory";
+        serde_json::to_value(texts).map_err(|e| e.to_string())
+    })
+}
+
 pub fn open(root: &Path, start: Option<&NewGame>, seat: Option<u8>, checkpoint: Option<&[u8]>) -> Result<Game, String> {
     if (start.is_none() && checkpoint.is_none())
         || seat.is_some() != start.is_some_and(|s| s.guest.is_some())
@@ -151,10 +210,18 @@ pub fn open(root: &Path, start: Option<&NewGame>, seat: Option<u8>, checkpoint: 
     let (volume, directory) = ee_base::fs::spec::current_startup_paths();
     ee_base::ustring::set_startup_paths(volume, directory);
     let (cell, session) = crate::init_with_owner(|line| eprintln!("{line}"));
-    Game::start(&root.join("Data"), crate::cp_engine::ais(), start.map_or(0, |s| s.seed), checkpoint, seat, || {
-        let start = start.ok_or("This older save does not contain a compatible world.")?;
-        let world = cell.command(|w| generate(&session, cell, start, w))?;
-        let choices = if seat.is_none() { computer_civilizations(&world) } else { Civilizations::new() };
-        Ok((world, choices))
-    })
+    Game::start(
+        &root.join("Data"),
+        crate::cp_engine::ais(),
+        start.map_or(0, |s| s.seed),
+        checkpoint,
+        seat,
+        score_report(start),
+        || {
+            let start = start.ok_or("This older save does not contain a compatible world.")?;
+            let world = cell.command(|w| generate(&session, cell, start, w))?;
+            let choices = if seat.is_none() { computer_civilizations(&world) } else { Civilizations::new() };
+            Ok((world, choices))
+        },
+    )
 }

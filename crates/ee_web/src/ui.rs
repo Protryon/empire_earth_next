@@ -8,8 +8,8 @@ mod settings;
 
 use canvas::Canvas;
 use ee_game::iced_ui::{
-    chat_input, chat_log, file_picker, main_menu, modal_dialog, pause_menu, random_map, save_game, single_player,
-    theme, ui_db::UiDb, ScreenId,
+    chat_input, chat_log, file_picker, main_menu, modal_dialog, pause_menu, post_game, random_map, save_game,
+    single_player, theme, ui_db::UiDb, ScreenId,
 };
 use ee_game::lobby::setup::{Choice, Command};
 use ee_game::menu::command::MenuCommand;
@@ -34,6 +34,7 @@ enum Message {
     LobbyDialog(ee_game::iced_ui::lobby_dialogs::Message),
     Staging(ee_game::iced_ui::lobby_staging::Message),
     Settings(ee_game::iced_ui::settings::Message),
+    Summary(post_game::Message),
     Chat(chat_input::Message),
     History(chat_log::Message),
     Main(main_menu::Message),
@@ -50,6 +51,8 @@ struct Forms {
     chat: chat_input::ChatInputDialog,
     online_chat: bool,
     history: chat_log::ChatLogDialog,
+    summary: Option<post_game::PostGameScreen>,
+    result: String,
     main: main_menu::MainMenu,
     single: single_player::SinglePlayer,
     setup: random_map::RandomMap,
@@ -143,6 +146,8 @@ impl BrowserUi {
             let kind = file_picker::FilePickerKind::LoadGame;
             Ok(Forms {
                 lobby_button: theme::load_gold_button_skin()?,
+                summary: None,
+                result: String::new(),
                 online_chat: false,
                 chat: chat_input::ChatInputDialog::new(chat_input::Assets::load(&self.db)?, Default::default()),
                 history: chat_log::ChatLogDialog::new(chat_log::Assets::load(&self.db)?, Default::default()),
@@ -196,6 +201,9 @@ impl BrowserUi {
             forms.setup.set_render_scale(self.scale);
             forms.settings.set_render_scale(self.scale);
             forms.pause.set_render_scale(self.scale);
+            if let Some(screen) = &mut forms.summary {
+                screen.set_render_scale(self.scale);
+            }
             forms.picker.set_render_scale(self.scale);
             forms.dialog.set_render_scale(self.scale);
         }
@@ -245,9 +253,31 @@ impl BrowserUi {
         self.show(ScreenId::MainMenu);
     }
 
+    pub fn summary(&mut self, client: &mut crate::page::Client, page: u32) -> Result<(), JsValue> {
+        use ee_game::menu::post_game::Tab;
+        let forms = self.forms.as_mut().ok_or("UI is not ready")?;
+        let frame = &mut client.game.frame;
+        let value = frame.summary.take().ok_or("Missing final match statistics")?;
+        let mut texts: post_game::Texts = serde_json::from_value(value).map_err(|e| e.to_string())?;
+        texts.initial_tab = Tab::saved(page, texts.is_scenario);
+        if let Some(summary) = &mut forms.summary {
+            summary.set_texts(texts);
+        } else {
+            let assets =
+                theme::with_pictures(std::mem::take(&mut self.pictures), || post_game::Assets::load(&self.db))?;
+            let mut summary = post_game::PostGameScreen::new(assets, texts);
+            summary.set_render_scale(self.scale);
+            forms.summary = Some(summary);
+        }
+        forms.result.clone_from(&frame.result);
+        self.show(ScreenId::PostGame);
+        Ok(())
+    }
+
     pub fn frame(&mut self, now: f64) -> Result<String, JsValue> {
         let Some(forms) = self.forms.as_mut() else { return Ok(String::new()) };
         let help = match self.screen {
+            ScreenId::PostGame => forms.summary.as_ref().and_then(|screen| screen.help_key()),
             ScreenId::PauseMenu => forms.pause.help_key(),
             ScreenId::MainMenu => forms.main.help_key(),
             ScreenId::SinglePlayer => forms.single.help_key(),
@@ -261,6 +291,7 @@ impl BrowserUi {
         }
         let elapsed = Duration::from_millis((now - self.hover_since) as u64);
         let delay = match self.screen {
+            ScreenId::PostGame => post_game::HELP_DELAY,
             ScreenId::PauseMenu => pause_menu::HELP_DELAY,
             ScreenId::MainMenu => main_menu::HELP_DELAY,
             _ => single_player::HELP_DELAY,
@@ -276,6 +307,11 @@ impl BrowserUi {
         let mut layers = Vec::new();
         if self.screen != ScreenId::Hud {
             let element = match self.screen {
+                ScreenId::PostGame => {
+                    let screen = forms.summary.as_mut().ok_or("Missing summary screen")?;
+                    screen.set_pointer_rest(elapsed, self.canvas.position);
+                    screen.view(size).map(Message::Summary)
+                }
                 ScreenId::ChatInput => forms.chat.view(size).map(Message::Chat),
                 ScreenId::ChatLog => forms.history.view(size).map(Message::History),
                 ScreenId::PauseMenu => {
@@ -352,6 +388,14 @@ impl BrowserUi {
             json!({"screen":screen.name(), "widgets":widgets,"focused":self.canvas.session.text_focused()});
         if let Some(forms) = &self.forms {
             match screen {
+                ScreenId::PostGame => {
+                    if let Some(summary) = &forms.summary {
+                        report["message"] = json!(forms.result);
+                        report["players"] = json!(summary.texts().players.len());
+                        report["page"] = json!(summary.active_tab().page());
+                        report["graph"] = json!(summary.graph_index());
+                    }
+                }
                 ScreenId::ModalDialog => report["message"] = json!(forms.dialog.message()),
                 ScreenId::InGameLoad | ScreenId::LoadSave => report["count"] = json!(forms.picker.files().len()),
                 _ => {}
@@ -405,6 +449,14 @@ impl BrowserUi {
         let forms = self.forms.as_mut()?;
         let command = match message {
             Message::Internet(_) | Message::LobbyDialog(_) | Message::Staging(_) => return self.lobby_message(message),
+            Message::Summary(msg) => {
+                use ee_game::menu::post_game::PostGameEvent;
+                return Some(match forms.summary.as_mut()?.update(msg)? {
+                    PostGameEvent::Exit => json!({"open":"home","click":true}),
+                    PostGameEvent::Page(tab) => json!({"summaryPage":tab.page(),"click":true}),
+                    _ => json!({"click":true}),
+                });
+            }
             Message::Chat(msg) => return self.chat_message(msg),
             Message::History(msg) => {
                 forms.history.update(msg)?;

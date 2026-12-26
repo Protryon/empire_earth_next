@@ -164,7 +164,20 @@ async function main(url, out, ...args) {
         await iced.click(page, "resign");
         await iced.click(page, "ok");
         await iced.message(page, "Defeat");
-        await iced.click(page, "ok");
+        await iced.widget(page,"tab_summary");
+        const report = () => page.evaluate(() => JSON.parse(document.querySelector("#front").dataset.controls));
+        assert.ok((await report()).players >= 2);
+        for (const [i,tab] of ["summary","timeline","military","economy","epoch","society","misc"].entries()) {
+            await iced.click(page,"tab_"+tab);
+            await page.waitForFunction(n => JSON.parse(document.querySelector("#front").dataset.controls).page === n,i+1);
+            if (tab === "timeline") {
+                await iced.click(page,"next_graph");
+                await page.waitForFunction(() => JSON.parse(document.querySelector("#front").dataset.controls).graph === 1);
+                await iced.click(page,"player_1");
+                await capture("timeline");
+            } else if (tab === "summary") await capture("summary");
+        }
+        await iced.click(page, "exit");
         await iced.widget(page, "single_player");
         assert.deepEqual(errors, []);
         console.log("PASS", browser.version(), status, original.size, "original PNGs,", upgrades.size,

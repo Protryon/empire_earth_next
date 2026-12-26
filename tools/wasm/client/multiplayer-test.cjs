@@ -92,7 +92,11 @@ async function main(url, out) {
         await guest.click("ok");
         await Promise.all([iced.message(host.p,"Victory"),iced.message(guest.p,"Defeat")]);
         assert.equal((await host.state()).checksum,(await guest.state()).checksum);
-        await Promise.all(clients.map(c=>c.click("ok")));
+        for (const c of clients) {
+            await c.wait("tab_summary");
+            await c.shot("summary");
+        }
+        await Promise.all(clients.map(c=>c.click("exit")));
         await Promise.all(clients.map(c=>c.wait("single_player")));
         assert.deepEqual(errors,[]);
         console.log("PASS two-browser game from host and join through orders, pause, resignation and results");

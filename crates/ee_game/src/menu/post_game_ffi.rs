@@ -18,6 +18,17 @@ impl GameHost {
     }
 }
 
+/// The offline host has no live preferences or published World. Supply its
+/// frozen statistics to the same readers as a desktop game.
+pub(crate) fn summary(
+    archive: ee_sim::app::statistics::StatsHistory,
+    levels: [u32; 5],
+) -> crate::iced_ui::post_game::Texts {
+    let history = post_game_calls::history(&archive, levels);
+    let mut host = GameHost { archive: std::sync::Arc::new(archive) };
+    crate::iced_ui::post_game::Texts::from_history(&mut host, history)
+}
+
 pub(crate) fn opened(sim_world: &mut ee_sim::World) {
     dispatch(PostGameEvent::Open, sim_world);
 }

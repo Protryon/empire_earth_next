@@ -23,7 +23,7 @@ export async function menus(canvas, assets, games, root, player, action, failed)
     // Load the frame once on starting the first match. Unit and command
     // textures are requested only when their controls first become visible.
     const {hud, tables} = assets.ui;
-    let panel;
+    let panel, summary;
     async function loadHud(canvas) {
         await Promise.all(hud.map(name => picture(name)));
         return ui.game_hud(canvas.getContext("2d"), tables.dbuiback, tables.dbuicontrols, tables.dbbuttons);
@@ -156,6 +156,17 @@ export async function menus(canvas, assets, games, root, player, action, failed)
             return panel ??= loadHud(canvas).catch(error => { panel = undefined; throw error; });
         },
         picture,
+        // Load the two desktop backgrounds on demand. The Iced form and
+        // its decoded skins survive a second match in the same page.
+        prepareSummary() {
+            const art = ["eegenericback", "uicontrols", "gold star"];
+            for (const result of ["defeat","victory"]) {
+                for (let row=1; row<=3; row++) {
+                    for (let col=1; col<=4; col++) art.push("post game "+result+"_"+row+"_"+col);
+                }
+            }
+            return summary ??= Promise.all(art.map(name => picture(name))).catch(error => { summary = undefined; throw error; });
+        },
         get running() { return running; },
         scale(percent) {
             uiScale = percent;

@@ -195,6 +195,9 @@ pub struct Frame {
     pub trades: Vec<Quote>,
     pub result: String,
     pub notices: Vec<String>,
+    /// Serialized Iced post-game view, sent once when the simulation ends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<serde_json::Value>,
     /// A complete command log is present, but rebuilding this save requires replay.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub save_fallback: Option<String>,
