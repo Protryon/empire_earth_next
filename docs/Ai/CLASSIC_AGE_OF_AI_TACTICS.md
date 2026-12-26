@@ -49,6 +49,10 @@ which tower attacks to abandon.
    In the [next purchases for eight small armies](CLASSIC_TOWER_BUDGET.md),
    one ranged weapon beat a Ram and two archers in seven-minute fights.
    A short cutoff reversed the result for the rear Barracks.
+   [Choosing the gun's escort](CLASSIC_TOWER_BUDGET.md#choose-the-escort-from-the-defenders)
+   from the defenders' weapons took 159 of 384 mixed positions
+   against 141 for the better fixed escort. The test assumes full
+   knowledge of the guard. Check sightings at recruitment time.
 2. **Compare the approaches to two targets.** The port's
    [army](../../data/ai/ageofai/army.lua) uses both visible danger and
    places where the army took more damage than it dealt. Upstream

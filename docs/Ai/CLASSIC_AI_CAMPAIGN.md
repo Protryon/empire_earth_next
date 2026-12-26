@@ -1,5 +1,11 @@
 # Classic AI campaign
 
+Classic can use the weapon tables to choose an escort. In
+[1,792 battles with equal-cost guards](CLASSIC_TOWER_BUDGET.md#choose-the-escort-from-the-defenders),
+choosing swords against archers helped. Against mixed guards the
+estimate lost 18 fewer guns and took 18 more Barracks than always
+buying spears. It could see the entire guard in advance.
+
 Give a small army a ranged weapon before attacking a guarded tower.
 In [2,304 battles](CLASSIC_TOWER_BUDGET.md), a gun and five more
 swordsmen took the rear Barracks in 192 of 192 positions with

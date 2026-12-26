@@ -84,6 +84,73 @@ relative to one gun by a median of 265 in those 32 fights, against
 zero over the entire panel. This is a reason to look at the defenders
 before spending the extra resources.
 
+## Choose the escort from the defenders
+
+Keep the first gun and ask which troops can protect it. The
+[earlier reserve estimate](CLASSIC_RESERVE_CHOICE.md) compares how
+long the two mobile armies are likely to last. This time score the
+attacking army, including the siege weapon. Choose the highest ratio
+before reading any combat reports. Ties keep the earlier option. The
+calculation knows every defender's class, ignores buildings and uses
+the base stats for both sides. A scout could have a much worse view.
+
+Give the defense 840 resources for [one class of guards](results/classic_tower_guards.csv).
+That pays for seven Bronze Spear Cavalry or Knights, 14 swordsmen,
+14 Phalanxes or Pikemen, or 12 archers. Give the original attackers
+600 resources to spend. The table counts Barracks destroyed in
+64 attempts against each guard. Military exchange values enemy troops
+lost minus our troops lost. It gives no credit for destroying buildings.
+
+| Purchase | Riders | Swords | Spears | Bows | Guns lost | Mean military exchange |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Two guns | 14 | 0 | 11 | 50 | 377 of 512 | −625 |
+| Gun, Ram and two archers | 22 | 1 | 18 | 55 | 160 of 256 | −483 |
+| Gun and five swordsmen | 8 | 15 | 17 | 54 | 163 of 256 | −421 |
+| Gun and five spears | 14 | 33 | 26 | 45 | 142 of 256 | −263 |
+| Estimated choice | 14 | 33 | 26 | 54 | 133 of 256 | −178 |
+
+The estimate picked swords against archers and spears everywhere
+else. On level ground a Phalanx deals an estimated 18 hit points
+per second against a Short Sword and takes six. Against a Simple
+Bowman, the Phalanx takes seven per second and the Short Sword
+takes only 1.5. These matchups include armor, reload and both
+[damage multipliers](CLASSIC_WEAPON_FACTORS.md). A Ram and two
+archers took the most Barracks against riders. The prediction missed
+that opportunity. Most of these small armies still lost their guns.
+
+### Mixed guards on two more maps
+
+Freeze that estimate and compare just the two infantry purchases.
+The [768 new fights](results/classic_tower_guards_mixed.csv) keep
+the 840 guard budget. Each row covers 64 positions, with both
+purchases played at every position. The last column compares the
+estimate to always buying spears.
+
+| Defenders | Picks swords | Barracks with spears | With swords | With estimate | Mean military gain |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Six archers and seven swords | 64 | 25 | 40 | 40 | +281 |
+| Six archers and seven spears | 40 | 40 | 45 | 43 | +163 |
+| Six archers, three riders and a sword | 16 | 16 | 14 | 16 | +39 |
+| Seven swords and seven spears | 0 | 29 | 14 | 29 | 0 |
+| Four riders and six swords | 0 | 13 | 6 | 13 | 0 |
+| Four riders and six spears | 0 | 18 | 7 | 18 | 0 |
+| All | 120 | 141 | 126 | 159 | +80 |
+
+The estimate lost 237 guns against 255 with fixed spears. Military
+exchange averaged −278 against −358. The median paired change across
+all 384 positions was zero. In the 120 positions where the choice
+changed, the mean gain was 257 and the median was 235. Exchange
+improved 97 times, tied seven times and worsened 16 times. The gain
+averaged 90 on one layout and 71 on the other across all choices.
+
+A simpler rule also deserves testing. Choose swords against six
+archers backed by seven infantry, keep spears if there are riders.
+This would have taken 161 Barracks and gained 83 per fight. We
+picked that rule after seeing the results. It needs fresh tests
+with other ratios and with only what the player saw before buying.
+These are repeated fights with eight formations, far fewer than
+384 independent matches.
+
 ## Reproduce the encounters
 
 Use [the battle runner](CLASSIC_BATTLES.md) on the repository root.
@@ -123,4 +190,26 @@ python3 -IB "$b/tower_budget.py" "$out/short.csv" --report "$out/short"
 python3 -IB "$b/tower_budget.py" "$out/long.csv" --extended --report "$out/long" --compare "$out/short"
 cmp "$out/short.csv" docs/Ai/results/classic_tower_purchases.csv
 cmp "$out/long.csv" docs/Ai/results/classic_tower_purchases_extended.csv
+```
+
+The [guard schedule](../../tools/classic_ai/battles/tower_guards.py)
+uses the same rosters, tower counts, seats and seven-minute clock.
+Single-class guards use map 2237 at gap 16 and width nine, then map
+2273 at gap 20 and width seven. Mixed guards use map 2293 at gap 14
+and width ten, then map 2333 at gap 18 and width eight. Each block
+shares terrain across guard types and purchases. The CSV records the
+predicted ratio in `rating` and marks one `picked` purchase per guard.
+
+```bash
+set -euo pipefail
+b=tools/classic_ai/battles
+mkdir -p "$out"
+python3 -IB "$b/tower_guards.py" "$out/one.json"
+python3 -IB "$b/tower_guards.py" "$out/many.json" --blended
+python3 -IB "$b/run.py" "$out/one" --exe "$exe" --jobs 3 --seconds 420 --replay "$out/one.json"
+python3 -IB "$b/run.py" "$out/many" --exe "$exe" --jobs 3 --seconds 420 --replay "$out/many.json"
+python3 -IB "$b/tower_guards.py" "$out/one.csv" --report "$out/one"
+python3 -IB "$b/tower_guards.py" "$out/many.csv" --blended --report "$out/many"
+cmp "$out/one.csv" docs/Ai/results/classic_tower_guards.csv
+cmp "$out/many.csv" docs/Ai/results/classic_tower_guards_mixed.csv
 ```
