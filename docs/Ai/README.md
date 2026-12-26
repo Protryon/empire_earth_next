@@ -103,6 +103,7 @@ to its own [result tables](results/).
 
 ## Scouting, mines and raids
 
+* [Measure production lost when Classic stops and restarts the same job](CLASSIC_GATHER_RESETS.md).
 * [Follow the Canine Scout from army duty to exploration](CLASSIC_SCOUT_HANDOFF.md).
 * [Check whether scouting close to home finds more metal](CLASSIC_SCOUT_ROUTE.md).
 * [Check for jobs at known mines before sending an explorer](CLASSIC_METAL_JOBS.md).
