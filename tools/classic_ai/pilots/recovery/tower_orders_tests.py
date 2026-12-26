@@ -24,6 +24,24 @@ class TowerOrders(unittest.TestCase):
             with self.assertRaises(ValueError):
                 t.difference(turns)
 
+    def test_removed_repair_needs_a_successful_control_receipt(self):
+        repair = "repair n=1 a=55 result=ok"
+        for phase in ("development", "build", "allocation"):
+            self.assertEqual(t.difference(([self.gather, repair], [self.gather]), decision=phase),
+                             dict(before=repair, after="", shared_orders=1))
+            for bad in ("", repair.replace("ok", "no"), repair.replace("n=1", "n=10"), self.attack):
+                with self.assertRaisesRegex(ValueError, "worker order"):
+                    t.difference(([bad], [repair]), decision=phase)
+        with self.assertRaisesRegex(ValueError, "group order"):
+            t.difference(([repair], []))
+
+    def test_only_allocation_can_skip_an_individual_stop(self):
+        stop = "stop n=1 a=0 result=ok"
+        self.assertEqual(t.difference(([stop], [self.gather]), decision="allocation")["before"], stop)
+        for phase in ("development", "build"):
+            with self.assertRaisesRegex(ValueError, "worker order"):
+                t.difference(([stop], [self.gather]), decision=phase)
+
     def test_reject_different_anchor_outcome_or_changed_turn(self):
         team = [("old", object(), ()), ("new", object(), ())]
         anchor = {key: "0" for key in t.support.FINAL}

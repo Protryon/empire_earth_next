@@ -894,11 +894,100 @@ function M.cutter_hit(rm, id, now)
     end
 end
 
+-- Reachability alone misses a granary on the other side of a ridge.
+-- Track the approach to untouched fields. A single lethal hit can leave
+-- no worker record by the time the death notification arrives.
+local FIELD_NEAR, FIELD_DETOUR, FIELD_RADIUS = 8, 6, 4
+local FIELD_TRIP_MS, FIELD_REST_MS = 120000, 900000
+
+local function untouched_field(b)
+    return b and not b.built and b.hp == 1
+        and (b.type == C.granary or b.type == C.farm or b.type == C.robotic_farm)
+end
+
+local function remember_field_trip(memory, id, site)
+    if not memory.cp or (memory.cp.era or 0) < ERA.copper or memory.t.deathmatch then return end
+    local b = M.unit(site)
+    if not untouched_field(b) or b.pending then return end
+    local w = M.unit(id)
+    if not w then return end
+    local distance = d2(w.x, w.y, b.x, b.y)
+    if distance <= FIELD_NEAR * FIELD_NEAR then return end
+    -- Persist integer squared distances, including the extra six tiles.
+    local limit = math.floor((math.sqrt(distance) + FIELD_DETOUR) ^ 2)
+    memory.field_trips = memory.field_trips or {}
+    memory.field_trips[id] = {site=site, start=sStep.time, x=b.x, y=b.y, limit=limit}
+end
+
+function M.check_field_trips(memory, now)
+    local trips = memory.field_trips
+    if trips then
+        for _, id in ipairs(ai.keys(trips)) do
+            local trip = trips[id]
+            if now > trip.start then
+                local w = M.unit(id)
+                if not w or now - trip.start > FIELD_TRIP_MS or w.action ~= "move"
+                    or not untouched_field(M.unit(trip.site)) then
+                    trips[id] = nil
+                else
+                    -- Use the last sample. A worker who got around the
+                    -- obstacle and is now near the fields is safe to replace.
+                    trip.detour = d2(w.x, w.y, trip.x, trip.y) > trip.limit
+                end
+            end
+        end
+        if not next(trips) then memory.field_trips = nil end
+    end
+    local delays = memory.field_delays
+    if delays then
+        for i = #delays, 1, -1 do
+            if now >= delays[i].expires then table.remove(delays, i) end
+        end
+        if #delays == 0 then memory.field_delays = nil end
+    end
+end
+
+function M.end_field_trip(memory, e, now)
+    local trip = memory.field_trips[e.unit]
+    memory.field_trips[e.unit] = nil
+    if not trip or not trip.detour or not e.killer or e.kind ~= "died" or now - trip.start > FIELD_TRIP_MS then
+        return
+    end
+    if not untouched_field(ai.unit(trip.site)) then return end
+    local delays = memory.field_delays or {}
+    memory.field_delays = delays
+    delays[#delays + 1] = {x=trip.x, y=trip.y, expires=now + FIELD_REST_MS, lost=e.unit}
+end
+
+function M.field_trip_clear(memory, w, b)
+    if not memory.field_delays or not untouched_field(b)
+        or d2(w.x, w.y, b.x, b.y) <= FIELD_NEAR * FIELD_NEAR then
+        return true
+    end
+    for _, delay in ipairs(memory.field_delays) do
+        if sStep.time < delay.expires and d2(b.x, b.y, delay.x, delay.y) <= FIELD_RADIUS * FIELD_RADIUS then
+            if not delay.reported then
+                print(string.format("classic_lua builder.wait worker=%d target=%d kind=%s from=%d,%d to=%d,%d lost=%d until=%d",
+                    w.id, b.id, b.type, w.x, w.y, b.x, b.y, delay.lost, delay.expires))
+                delay.reported = true
+            end
+            return false
+        end
+    end
+    return true
+end
+
 -- A partial receipt only reports the count. Keep the trips when we
 -- cannot identify which workers changed assignments. Entering a town
 -- can remove citizens for promotion, so always retire those trips.
 function M.send_crew(memory, ids, command, ...)
     local status, reason, sent, foundation = command(ids, ...)
+    if status == "ok" and sent == #ids then
+        if memory.field_trips then
+            for _, id in ipairs(ids) do memory.field_trips[id] = nil end
+        end
+        if command == ai.repair and sent == 1 then remember_field_trip(memory, ids[1], ...) end
+    end
     local cutting = memory.rm and memory.rm.cutting
     if cutting and status == "ok" and sent == #ids then
         for _, id in ipairs(ids) do
@@ -1235,6 +1324,7 @@ function M.send_to_gather(memory, id, res)
     if code ~= "ok" then
         return false
     end
+    if memory.field_trips then memory.field_trips[id] = nil end
     if res.kind == "wood" and memory.t and not memory.t.deathmatch then
         rm.cutting = rm.cutting or {}
         local trip = rm.cutting[id]

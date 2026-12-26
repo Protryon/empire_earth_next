@@ -416,7 +416,7 @@ local function repair_buildings(view, memory)
                 best, bd, bk = w, dd, k
             end
         end
-        if best ~= nil then
+        if best ~= nil and R.field_trip_clear(memory, best, b) then
             table.remove(workers, bk)
             R.send_crew(memory, {best.id}, ai.repair, b.id)
         end

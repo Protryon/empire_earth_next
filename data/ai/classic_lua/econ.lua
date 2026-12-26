@@ -1140,7 +1140,7 @@ local function assign_gatherers(view, memory)
                         for _, f in ipairs(R.farms(memory, false, math.min(wanted, #idle))) do
                             local u = idle[1]
                             if u == nil then break end
-                            if not R.tower_risk(memory, u, f) then
+                            if not R.tower_risk(memory, u, f) and R.field_trip_clear(memory, u, f) then
                                 take()
                                 R.send_crew(memory, {u.id}, ai.repair, f.id)
                                 wanted = wanted - 1

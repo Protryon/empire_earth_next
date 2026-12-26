@@ -907,6 +907,9 @@ function M.on_events(memory, events, time)
     -- in that time, the herd there is given up
     memory.tower_hits = memory.tower_hits or {}
     for _, e in ipairs(events) do
+        if memory.field_trips and (e.kind == "died" or e.kind == "swapped" or e.kind == "converted") then
+            R.end_field_trip(memory, e, time)
+        end
         if memory.rm and memory.rm.cutting then
             if e.kind == "died" then
                 R.cutter_lost(memory.rm, e.unit, e.killer, time)

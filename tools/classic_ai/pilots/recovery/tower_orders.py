@@ -1,4 +1,4 @@
-"""Compare matched Classic defense and attack orders, including timing-only changes."""
+"""Compare matched Classic military and worker orders, including timing-only changes."""
 import argparse
 from collections import Counter
 import csv
@@ -12,14 +12,22 @@ import march_support as support
 
 rolls = support.rolls
 WATCH = ("military", "tower", "raid_tower", "push_tower", "departed_tower", "workers_lost")
+WORKER_ORDERS = {"development": ("repair",), "build": ("repair",), "allocation": ("repair", "stop")}
 
 
-def difference(turns):
+def difference(turns, *, decision="march"):
     """The same order one update earlier is a real change. Never pair it with a later turn."""
     for i, (left, right) in enumerate(zip_longest(*turns, fillvalue="")):
         if left != right:
-            if not any(c.startswith(("stop ", "attack ", "move ")) and "result=ok" in c.split()
-                       for c in (left, right)):
+            if decision in WORKER_ORDERS:
+                # The control had to issue the single-worker order the
+                # new policy avoids. A later attack is no substitute.
+                fields = left.split()
+                if (not fields or fields[0] not in WORKER_ORDERS[decision]
+                        or "n=1" not in fields or "result=ok" not in fields):
+                    raise ValueError("unexpected first changed worker order")
+            elif not any(c.startswith(("stop ", "attack ", "move ")) and "result=ok" in c.split()
+                         for c in (left, right)):
                 raise ValueError("unexpected first changed group order")
             return dict(before=left, after=right, shared_orders=i)
     raise ValueError("no changed order on this turn")
@@ -66,7 +74,7 @@ def checked_pairs(root, seed, seat, at, a, b, counts, *, decision="march"):
         runs = [run for _, run, _ in pair]
         scores = rolls.cf.opening_rows(runs)
         rolls.first_change(scores[1], b, at)
-        order = difference(tuple(rolls.turn_orders(runs, at)))
+        order = difference(tuple(rolls.turn_orders(runs, at)), decision=decision)
         if initial is not None and initial != order:
             raise ValueError("the draws changed the decision itself")
         initial = order
@@ -108,7 +116,7 @@ def main():
     parser.add_argument("--counts", type=int, nargs="+", default=[0])
     parser.add_argument("--prepare", type=Path)
     parser.add_argument("--policies", nargs=2, default=["home", "sightNow"], metavar=("BASE", "TRIAL"))
-    parser.add_argument("--decision", choices=("march", "screen"), default="march")
+    parser.add_argument("--decision", choices=("march", "screen", *WORKER_ORDERS), default="march")
     args = parser.parse_args()
     counts = args.counts
     if counts[0] != 0 or len(set(counts)) != len(counts) or any(n not in range(11) for n in counts):

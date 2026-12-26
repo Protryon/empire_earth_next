@@ -1,5 +1,13 @@
 # Classic AI campaign
 
+Classic [pauses distant replacements](CLASSIC_FIELD_ROUTES.md) after
+a builder is killed on a detour to an untouched field. Nearby workers
+can still help. On map 2851 four repeats cut deaths linked to six
+foundations from 161 to five in 30 minutes. Deliveries rose 19%.
+Military exchange got worse in all four over that window, including
+less enemy damage from friendly ships. Each game reached the time
+limit. On 2865 the rule saved workers but the town still fell.
+
 Classic now [defers expensive granary searches](../../data/ai/classic_lua/resource.lua)
 when the player has already used more than 70% of the turn's
 instruction budget. A blocked site on map 2869, seat one, in a

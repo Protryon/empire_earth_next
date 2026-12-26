@@ -1143,6 +1143,7 @@ local function start_building(view, memory, req, epoch_queue)
         return false
     end
     local w = M.find_builder(memory, x, y, class)
+    if w and fid and not R.field_trip_clear(memory, w, R.unit(fid)) then return false end
     if w ~= nil then
         used(w.id)
         if fid ~= nil then
@@ -1179,7 +1180,7 @@ local function assign_builders(view, memory)
         local b = R.unit(id)
         if b ~= nil and not b.pending and not building[id] and not R.enemy_near(b.x, b.y) then
             local w = M.find_builder(memory, b.x, b.y, b.type)
-            if w ~= nil then
+            if w ~= nil and R.field_trip_clear(memory, w, b) then
                 used(w.id)
                 R.send_crew(memory, {w.id}, ai.repair, id)
                 building[id] = true
@@ -1324,6 +1325,7 @@ function M.update(view, memory)
     if view.time <= bm.next_update then
         return
     end
+    R.check_field_trips(memory, view.time)
     cancel_stalled(view, memory)
     local tried, started = 0, false
     local priority, index = first_dock(view, memory, bm)
