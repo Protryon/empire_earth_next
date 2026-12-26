@@ -939,7 +939,7 @@ pub fn set_player_formation_in(player: PlayerHandle, order: FormationOrder, sim_
     GroupSetup::Order { player, order }.apply_in(sim_world);
 }
 
-use crate::units::load::um_floor;
+use ee_base::math::um::indefinite::floor as um_floor;
 
 // ---- the hot-key group (EESavedGroup)
 

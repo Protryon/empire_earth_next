@@ -11,6 +11,7 @@
 
 use crate::game_ids::ResourceType;
 use crate::message_ids::{GameMessageKind, MessageKind};
+use ee_base::math::um::indefinite::lrintf;
 
 /// `EEGetTradePrice`'s low limit (the `kHeightEpsilon` word, 0.01) and the curve's two words (0x449af8, 0x449afc).
 const TRADE_LIMIT_LOW: f32 = 0.01;
@@ -19,17 +20,6 @@ const TRADE_CURVE: f32 = 0.666_666_7;
 const TRADE_SCALE: f32 = 5000.0;
 /// `EEMDisband`'s refund (its own .rdata word).
 const DISBAND_REFUND: f32 = 0.75;
-
-/// `UMFloatToLong` (`lrintf`) as the x86-64 build computes it: round half to even, the conversion's "indefinite"
-/// value for NaN or out of range.
-fn lrintf(value: f32) -> i32 {
-    let rounded = ee_base::math::um::rint(value);
-    if (-2_147_483_648.0..2_147_483_648.0).contains(&rounded) {
-        rounded as i32
-    } else {
-        i32::MIN
-    }
-}
 
 /// `ExecuteSelectionMessage`: a client marks the world as executing the local selection while the local sender's
 /// selection message runs (`gWorld.mExecutingLocalSelection`); the server does not.

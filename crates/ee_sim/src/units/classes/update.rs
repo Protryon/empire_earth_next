@@ -8,8 +8,8 @@ use crate::ids::{ClassId, FamilyId, UnitHandle};
 use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::units::cu_life::{PulseSample, PulseTint};
-use crate::units::physics::lrintf;
 use crate::world::unit_fields::TurnOrder;
+use ee_base::math::um::indefinite::lrintf;
 use ee_data::known;
 
 /// The class behavior selected before any callbacks run.

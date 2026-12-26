@@ -7,6 +7,7 @@ use super::rec::UnitRef;
 use crate::ids::UnitHandle;
 use crate::unit_ids::EEUnitCategory;
 use crate::World;
+use ee_base::math::um::indefinite::lrintf;
 use ee_data::known;
 
 /// The collision budget is sampled once before the player sweep. Movement
@@ -65,17 +66,6 @@ impl CollisionSettings {
 
     pub(crate) fn reset_unit(&mut self) {
         self.unit = Self::default().unit;
-    }
-}
-
-/// `lrintf` as the x86-64 build computes it: round half to even, the conversion's "indefinite" value for NaN or out
-/// of range.
-fn lrintf(value: f32) -> i32 {
-    let rounded = ee_base::math::um::rint(value);
-    if (-2_147_483_648.0..2_147_483_648.0).contains(&rounded) {
-        rounded as i32
-    } else {
-        i32::MIN
     }
 }
 

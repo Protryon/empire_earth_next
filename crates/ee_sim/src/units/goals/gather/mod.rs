@@ -25,10 +25,10 @@ use ee_data::known;
 use super::world_save::SavedTarget;
 use crate::units::build::BuildHost;
 use crate::units::goal_obj::{detach_for, GoalOrder};
-use crate::units::load::um_floor;
 use crate::units::rust_goal::GoalUpdate;
 use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, Held};
 use crate::world::goal::GoalKind;
+use ee_base::math::um::indefinite::floor as um_floor;
 
 use saved::suits;
 pub use saved::{checksum, debug_line, dump, load, repair, save};

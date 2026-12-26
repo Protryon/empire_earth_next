@@ -16,9 +16,9 @@ use crate::units::rust_goal::{GoalAction, GoalArgs, GoalUpdate};
 use ee_data::known;
 
 use crate::units::goal_obj::{detach_for, GoalOrder};
-use crate::units::physics::lrintf;
 use crate::units::rust_goal::{base_condition, EeUnitsGoalIo, GoalHost};
 use crate::world::goal::GoalKind;
+use ee_base::math::um::indefinite::lrintf;
 use std::sync::Arc;
 mod checkpoint;
 /// a group of this size or more searches no ring and keeps looking for unexplored areas

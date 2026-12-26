@@ -13,11 +13,11 @@ use crate::unit_ids::EEUnitActionID;
 use crate::unit_ids::EEUnitGoalKind;
 use crate::unit_ids::EEUnitTriggerID;
 use crate::units::goal_obj::{detach_for, GoalOrder};
-use crate::units::physics::lrintf;
 use crate::units::rust_goal::GoalUpdate;
 use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, GoalHost, Held};
 use crate::units::rust_goal::{GoalAction, GoalArgs};
 use crate::world::goal::GoalKind;
+use ee_base::math::um::indefinite::lrintf;
 use ee_data::known;
 
 /// the unit set whose classes add their weapon range to the calamity's (0x91); the calamity that uses the weapon

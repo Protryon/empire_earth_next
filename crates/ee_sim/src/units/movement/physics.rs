@@ -16,6 +16,7 @@
 
 use crate::unit_ids::EEUnitActionID;
 use crate::world::unit_fields::TurnOrder;
+use ee_base::math::um::indefinite::lrintf;
 /// `3.1415927f`, `6.2831855f`, `1.5707964f` as the C++ writes them.
 const PI: f32 = 3.141_592_7;
 const TWO_PI: f32 = 6.283_185_5;
@@ -32,16 +33,6 @@ pub enum MotionMode {
     Hold = 2,
     Accelerate = 3,
     Brake = 4,
-}
-
-/// `lrintf` as the x86-64 build computes it (round half to even; the "indefinite" value out of range).
-pub(crate) fn lrintf(value: f32) -> i32 {
-    let rounded = ee_base::math::um::rint(value);
-    if (-2_147_483_648.0..2_147_483_648.0).contains(&rounded) {
-        rounded as i32
-    } else {
-        i32::MIN
-    }
 }
 
 /// `UMAbs` (`v < 0 ? -v : v`: a negative zero stays).
