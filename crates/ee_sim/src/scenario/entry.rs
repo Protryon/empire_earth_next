@@ -435,20 +435,15 @@ pub mod game {
         change: crate::scenario::effect_types::AttributeChange,
         maximum: u32,
         random: bool,
-        s: u32,
+        seed: u32,
         sim_world: &mut crate::World,
     ) {
-        let crate::scenario::effect_types::AttributeChange { attribute, percent, amount: minimum, mode } = change;
         if scene.capturing() {
-            let id = crate::ids::SavedUnitId::to_record(saved);
-            let args: [i32; 7] = [attribute as i32, percent as i32, id, minimum, maximum as i32, random as i32, mode];
-            let after = saved.map(|id| crate::world::unit::UnitKey::PlayerBucket(id.raw()));
             cap::capture_unit_change(
                 scene,
-                crate::scenario::sm_capture::ChangeTarget::Unit(after),
-                &args,
-                s,
-                SaveVersion::CURRENT,
+                sm_capture::ChangeTarget::Unit { saved, maximum, random },
+                change,
+                seed,
                 sim_world,
             );
         }
@@ -696,24 +691,6 @@ pub mod game {
         version: SaveVersion,
     ) -> i32 {
         manager_save_in(world.scenario_mut(), mid, file, version)
-    }
-
-    pub(crate) fn capture_class_change(
-        scene: v::ScenarioContext<'_>,
-        args: &[i32; 7],
-        player: Option<PlayerId>,
-        upgrade: Option<&crate::world::stats_fields::EeUnitsUnitClassUpgradeFields>,
-        seed: u32,
-        sim_world: &mut crate::World,
-    ) {
-        cap::capture_unit_change(
-            scene,
-            crate::scenario::sm_capture::ChangeTarget::Class { player, upgrade },
-            args,
-            seed,
-            SaveVersion::CURRENT,
-            sim_world,
-        );
     }
 
     /// Run this tick with the same difficulty preference for every trigger.

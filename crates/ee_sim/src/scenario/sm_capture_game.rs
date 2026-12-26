@@ -166,13 +166,12 @@ pub(crate) fn capture_placement(
 }
 
 /// Capture against the same published scenario as the operation itself.
-pub(crate) fn capture_unit_change(
+pub(super) fn capture_unit_change(
     scene: ScenarioContext<'_>,
     target: sm_capture::ChangeTarget<'_>,
-    args: &[i32; 7],
+    change: super::effect_types::AttributeChange,
     seed: u32,
-    version: SaveVersion,
     sim_world: &mut crate::World,
 ) {
-    sm_capture::unit_change(&mut Game::new(scene), target, args, seed, version, sim_world);
+    sm_capture::unit_change(&mut Game::new(scene), target, change, seed, SaveVersion::CURRENT, sim_world);
 }
