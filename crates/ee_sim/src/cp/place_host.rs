@@ -189,41 +189,31 @@ pub fn distance_to(a: Tile, b: Tile) -> i32 {
 
 /// `EEGetSquareBlockRing(1, x, y, size, tiles, false)`: the square's sides (per row its left and right tile, per
 /// column its top and bottom one), then its four corners (`EEGetBlockRing` with every corner kept).
-pub fn square_block_ring_all(x: i32, y: i32, size: i32) -> Vec<Tile> {
+pub fn square_block_ring_all(tile: Tile, size: i32) -> Vec<Tile> {
+    let [x, y] = tile;
+    let corners = corner_tiles_all(tile, size);
+    let [[left, top], _, _, [right, bottom]] = corners;
     let mut out = Vec::new();
-    let bottom = size.wrapping_add(y);
-    let mut ty = y;
-    while ty < bottom {
-        out.push([x - 1, ty]);
-        out.push([size + x, ty]);
-        ty += 1;
+    for row in y..bottom {
+        out.push([left, row]);
+        out.push([right, row]);
     }
-    let right = size.wrapping_add(x);
-    let mut tx = x;
-    while tx < right {
-        out.push([tx, y - 1]);
-        out.push([tx, bottom]);
-        tx += 1;
+    for column in x..right {
+        out.push([column, top]);
+        out.push([column, bottom]);
     }
-    corners_all(x, y, size, &mut out);
+    out.extend(corners);
     out
 }
 
-/// `EEGetCornerTiles(1, x, y, size, tiles)`: the square's four corners.
-pub fn corner_tiles_all(x: i32, y: i32, size: i32) -> Vec<Tile> {
-    let mut out = Vec::with_capacity(4);
-    corners_all(x, y, size, &mut out);
-    out
-}
-
-/// The four corners of a square (`EEGetRingCorners`' order with every corner kept).
-fn corners_all(x: i32, y: i32, size: i32, out: &mut Vec<Tile>) {
-    let bottom = y.wrapping_add(size);
+/// `EEGetCornerTiles(1, x, y, size, tiles)` in `EEGetRingCorners` order.
+/// All four corners are kept, even when two land on the same tile.
+pub fn corner_tiles_all([x, y]: Tile, size: i32) -> [Tile; 4] {
+    let left = x.wrapping_sub(1);
     let right = x.wrapping_add(size);
-    out.push([x - 1, y - 1]);
-    out.push([x - 1, bottom]);
-    out.push([right, y - 1]);
-    out.push([right, bottom]);
+    let top = y.wrapping_sub(1);
+    let bottom = y.wrapping_add(size);
+    [[left, top], [left, bottom], [right, top], [right, bottom]]
 }
 
 /// Dock searches can call into placement and terrain code while evaluating
@@ -468,7 +458,7 @@ pub trait PlaceHost {
     }
     /// `EEGetSquareBlockRing(1, x, y, size, tiles, false)`: `tiles` replaced (its TEST ONLY note records what it held)
     fn square_block_ring(&mut self, t: Tile, size: i32, tiles: &mut Vec<Tile>) {
-        *tiles = square_block_ring_all(t[0], t[1], size);
+        *tiles = square_block_ring_all(t, size);
     }
     /// `EEGetSquareRing(x, y, w, h, tiles)`
     fn square_ring(&mut self, t: Tile, w: i32, h: i32) -> Vec<Tile> {
@@ -479,8 +469,8 @@ pub trait PlaceHost {
         uu_tiles::square_ring(TileFootprint::square(t, size))
     }
     /// `EEGetCornerTiles(1, x, y, size, tiles)`
-    fn corner_tiles(&mut self, t: Tile, size: i32) -> Vec<Tile> {
-        corner_tiles_all(t[0], t[1], size)
+    fn corner_tiles(&mut self, t: Tile, size: i32) -> [Tile; 4] {
+        corner_tiles_all(t, size)
     }
     /// `EEGetTilesInRadius(x, y, radius, inclusive, tiles)`: appended
     fn tiles_in_radius(&mut self, t: Tile, radius: u32, inclusive: bool, tiles: &mut Vec<Tile>) {

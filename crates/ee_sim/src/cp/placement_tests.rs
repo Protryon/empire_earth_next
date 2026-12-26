@@ -317,9 +317,9 @@ impl PlaceHost for Fake {
             Some(t)
         })
     }
-    fn corner_tiles(&mut self, t: Tile, size: i32) -> Vec<Tile> {
+    fn corner_tiles(&mut self, t: Tile, size: i32) -> [Tile; 4] {
         self.corner_queries += 1;
-        corner_tiles_all(t[0], t[1], size)
+        corner_tiles_all(t, size)
     }
     fn site_safety(&mut self, t: Tile, strict_class: Option<ClassId>, access: SiteAccess<'_>) -> SiteSafety {
         match access {
@@ -418,14 +418,30 @@ fn epoch_classes() {
 }
 
 #[test]
+fn square_ring_keeps_side_and_corner_order_at_the_map_edge() {
+    assert_eq!(
+        square_block_ring_all([0, 2], 2),
+        [[-1, 2], [2, 2], [-1, 3], [2, 3], [0, 1], [0, 4], [1, 1], [1, 4], [-1, 1], [-1, 4], [2, 1], [2, 4],]
+    );
+    assert_eq!(square_block_ring_all([3, 1], 0), [[2, 0], [2, 1], [3, 0], [3, 1]]);
+    assert_eq!(square_block_ring_all([3, 1], -1), [[2, 0]; 4]);
+}
+
+#[test]
+fn corner_offsets_wrap_at_signed_limits() {
+    let (lo, hi) = (i32::MIN, i32::MAX);
+    assert_eq!(corner_tiles_all([lo, hi], 1), [[hi, hi - 1], [hi, lo], [lo + 1, hi - 1], [lo + 1, lo]]);
+}
+
+#[test]
 fn tile_math() {
     assert_eq!(distance_squared([1, 2], [4, 6]), 25);
     assert_eq!(distance_to([0, 0], [3, 4]), 5);
     assert_eq!(distance_to([0, 0], [1, 1]), 1);
     assert!(within([0, 0], [3, 4], 25.0) && !within([0, 0], [3, 4], 24.9));
     // the block ring: the sides per row and column, then the corners
-    assert_eq!(square_block_ring_all(5, 5, 1), vec![[4, 5], [6, 5], [5, 4], [5, 6], [4, 4], [4, 6], [6, 4], [6, 6]]);
-    assert_eq!(corner_tiles_all(5, 5, 2), vec![[4, 4], [4, 7], [7, 4], [7, 7]]);
+    assert_eq!(square_block_ring_all([5, 5], 1), vec![[4, 5], [6, 5], [5, 4], [5, 6], [4, 4], [4, 6], [6, 4], [6, 6]]);
+    assert_eq!(corner_tiles_all([5, 5], 2), [[4, 4], [4, 7], [7, 4], [7, 7]]);
     let mut r = Rect::point([3, 4]);
     r.extend([9, 1]);
     assert_eq!(r.center(), [6, 2]);

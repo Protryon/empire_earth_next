@@ -539,8 +539,8 @@ impl PlaceHost for Game<'_> {
         }
         crate::units::uu_tiles::square_ring(TileFootprint::square(t, size))
     }
-    fn corner_tiles(&mut self, t: Tile, size: i32) -> Vec<Tile> {
-        let corners = super::place_host::corner_tiles_all(t[0], t[1], size);
+    fn corner_tiles(&mut self, t: Tile, size: i32) -> [Tile; 4] {
+        let corners = super::place_host::corner_tiles_all(t, size);
         if self.capture() {
             let n = crate::units::uu_note::Note::begin(self.world, 25);
             n.i(1).i(t[0].into()).i(t[1].into()).i(size.into()).t(&corners);

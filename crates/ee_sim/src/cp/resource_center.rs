@@ -217,9 +217,10 @@ pub(super) fn center_tile(
     tiles.iter().copied().find(|&t| free(t)).or_else(|| tiles.first().copied())
 }
 
-pub(super) fn block_ring(noted: Option<&crate::World>, [x, y]: Tile, size: i32, tiles: &mut Vec<Tile>) {
-    let ring = super::place_host::square_block_ring_all(x, y, size);
+pub(super) fn block_ring(noted: Option<&crate::World>, tile: Tile, size: i32, tiles: &mut Vec<Tile>) {
+    let ring = super::place_host::square_block_ring_all(tile, size);
     if let Some(world) = noted {
+        let [x, y] = tile;
         let n = crate::units::uu_note::Note::begin(world, 22);
         n.i(1).i(x.into()).i(y.into()).i(size.into()).b(false).t(tiles).t(&ring);
     }
