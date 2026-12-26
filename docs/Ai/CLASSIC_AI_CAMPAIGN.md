@@ -1,5 +1,14 @@
 # Classic AI campaign
 
+The [overlapping tower tests](CLASSIC_CROSSFIRE.md) separate
+two orders. The lead siege weapon keeps firing at a damaged tower
+while the guards fight riders. A second tower firing no longer
+cancels another soldier's retreat. In 136 staged attacks the
+combination saved 100 troops and destroyed six extra towers.
+Against active repairs it saved 39 attackers over 24 fights.
+These are staged results. The field test follows the first
+changed command in a real match.
+
 The [wall opening tests](CLASSIC_CROSSINGS.md) keep the current
 gun move. Advancing the escort with it saved 45 engines against
 scheduled relief. In actual attacks the same move cost one extra

@@ -1,0 +1,34 @@
+--- a/classic_lua/siege.lua
++++ b/classic_lua/siege.lua
+@@ -264,6 +264,14 @@
+     return x+round(dx*back/dist), y+round(dy*back/dist)
+ end
+
++-- Record new lows even if a sortie stops us firing. A repaired
++-- tower taking the same damage again is not making progress.
++local function count_drop(line, t)
++    if t.hp < (line.low or line.hp) then
++        line.low, line.drops = t.hp, (line.drops or 0) + 1
++    end
++end
++
+ -- Called before the ordinary raid strength check. Towers the
+ -- battery can shell safely need not send the whole force home.
+ function M.battery(g, recs, view)
+@@ -352,6 +360,7 @@
+             g.id, g.task, t.id, t.type, t.x, t.y, #guns, escorts, range, t.range or 0,
+             guns[1].id, sx, sy, g.x, g.y, t.hp))
+     elseif t.hp < line.hp then
++        count_drop(line, t)
+         line.hp, line.last = t.hp, now
+     end
+     local h = g.opening
+@@ -499,6 +508,8 @@
+         G.committed[gun.id], g.aims[gun.id] = true, nil
+         return
+     end
++    count_drop(line, t)
++    if (line.drops or 0) < 2 and t.hp * 4 > t.hp_max * 3 then return end
+     if t.hp < line.hp then line.hp, line.last = t.hp, view.time end
+     if (gun.action ~= "attack" or gun.target ~= t.id) and ai.attack({gun.id}, t.id) ~= "ok" then return end
+     if not line.cover then

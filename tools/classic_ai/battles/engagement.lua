@@ -96,9 +96,15 @@ local function enlist(m)
         assert(u.player == m.me and u.built, "incomplete deployment")
         announce(u)
         all[#all+1] = id
-        if u.category ~= "building" then army[#army+1] = id end
+        if u.type == "citizen" then
+            m.crew = m.crew or {}
+            m.crew[#m.crew+1] = id
+        elseif u.category ~= "building" then
+            army[#army+1] = id
+        end
     end
     if #army > 0 then ai.take(army) end
+    if m.crew then ai.take(m.crew) end
     m.ids, m.all = army, all
     m.sign = (m.me == spec.attacker and 1 or -1) * spec.facing
     m.along = m.sign * (spec.gap//2)
@@ -106,6 +112,33 @@ local function enlist(m)
     m.hx, m.hy = m.x - m.dx*m.along, m.y - m.dy*m.along
     if m.me == spec.attacker then
         m.gx, m.gy = m.gx+m.dx*m.sign*spec.behind, m.gy+m.dy*m.sign*spec.behind
+    end
+end
+
+-- Keep the same citizens in the idle control. In a repair case,
+-- focus on one damaged tower until it falls or is restored. Orders
+-- use the defender's own resources and normal worker movement.
+local function mend(view, m)
+    local t = m.tower and ai.unit(m.tower)
+    if t and t.hp > 0 and t.hp < t.hp_max then
+        if view.time < m.check_crew then return end
+    else
+        m.tower, t = nil, nil
+        for _, id in ipairs(m.all) do
+            local u = ai.unit(id)
+            if u and u.type:find("^b_guard_tower_") and u.hp > 0 and u.hp < u.hp_max
+                    and (not t or u.hp < t.hp) then t = u end
+        end
+    end
+    if not t then return end
+    local workers = {}
+    for _, id in ipairs(m.crew) do
+        local u = ai.unit(id)
+        if u and u.hp > 0 and u.action ~= "build" then workers[#workers+1] = id end
+    end
+    m.tower, m.check_crew = t.id, view.time + 10000
+    if #workers > 0 and ai.repair(workers, t.id) == "ok" then
+        print(string.format("battle.repair tower=%d hp=%d n=%d", t.id, t.hp, #workers))
     end
 end
 
@@ -200,6 +233,7 @@ function M.step(view, m)
         print("battle.go policy=" .. policy)
         m.active = true
     end
+    if spec.repair and m.crew then mend(view, m) end
     if #m.ids > 0 then group(view, m, policy) end
     if not m.pulse or view.time >= m.pulse then
         local alive = {}
