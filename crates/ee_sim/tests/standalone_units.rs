@@ -1005,6 +1005,50 @@ fn compound_unit_chains_rebind_both_ways_and_retain_each_neighbor_once() {
 }
 
 #[test]
+fn wall_sites_rebind_in_search_order_and_retain_once() {
+    let class = ClassId::new(5);
+    let (mut source, [_, first, second]) = complex_roster(false);
+    source.class_mut(class).unwrap().fields.is_wall = true;
+    for id in [second, first] {
+        let handle = source.units().key_of(id).unwrap();
+        source.player_mut(seat()).unwrap().lists.get_or_insert_with(Default::default).sites.push(handle);
+        source.units_mut().add_holder(id).unwrap();
+    }
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    assert_eq!(&bytes[..4], b"EUSI");
+    let archive = UnitArchive::decode(&bytes).unwrap();
+    let (mut fresh, owner, _, _) = content(true);
+    fresh.set_player(seat(), owner);
+    assert_eq!(archive.install(&mut fresh), Err("construction site requires a wall"));
+    assert!(fresh.units().is_empty());
+    fresh.class_mut(class).unwrap().fields.is_wall = true;
+    archive.install(&mut fresh).unwrap();
+    assert_eq!(UnitArchive::capture(&fresh).unwrap().encode().unwrap(), bytes);
+    let (mut dest, [_, a, b]) = complex_roster(true);
+    dest.class_mut(class).unwrap().fields.is_wall = true;
+    for _ in 0..2 {
+        archive.restore(&mut dest).unwrap();
+        let sites = &dest.player(seat()).unwrap().lists.as_ref().unwrap().sites;
+        assert_eq!(sites.as_slice(), [b, a].map(|id| dest.units().key_of(id).unwrap()));
+        assert_eq!([dest.units().holders(a), dest.units().holders(b)], [Some(2); 2]);
+        assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+    }
+    dest.player_mut(seat()).unwrap().lists.as_mut().unwrap().sites.reverse();
+    assert!(archive.restore(&mut dest).is_err());
+    for seq in [3, 99] {
+        let mut corrupt = bytes.clone();
+        let n = corrupt.len();
+        corrupt[n - 4..].copy_from_slice(&SavedUnitId::from_parts(seat(), seq).raw().to_le_bytes());
+        assert!(UnitArchive::decode(&corrupt).is_err());
+    }
+    source.units_mut().release_holder(first);
+    assert!(UnitArchive::capture(&source).is_err());
+    source.units_mut().add_holder(first);
+    source.units_mut().get_mut(first).unwrap().complex.is_built = true;
+    assert_eq!(UnitArchive::capture(&source).err(), Some("invalid construction site"));
+}
+
+#[test]
 fn citizen_build_targets_preserve_slot_order_gaps_repeated_holders_and_shift() {
     let (mut source, [worker, a, b]) = complex_roster(false);
     let cx = &mut source.units_mut().get_mut(worker).unwrap().complex;

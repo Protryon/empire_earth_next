@@ -32,7 +32,9 @@ impl UnitArchive {
         for (id, seat) in world.players().filter(|(id, _)| self.player.is_none_or(|slot| slot == *id)) {
             if seat.player_id() != id
                 || seat.rts.unit_count != 0
-                || seat.lists.as_deref().is_some_and(|lists| !lists.off_map.is_empty())
+                || seat.lists.as_deref().is_some_and(|lists| {
+                    !lists.off_map.is_empty() || !lists.sites.is_empty() || !lists.site_ids.is_empty()
+                })
                 || seat.objects.first_unit.is_some()
                 || seat.objects.last_unit.is_some()
                 || seat.buckets.iter().any(|bucket| bucket.count != 0 || bucket.first.is_some())
@@ -64,6 +66,7 @@ impl UnitArchive {
         if self.patrols.present() {
             self.patrols.preflight(world)?;
         }
+        self.sites.check_content(world, self)?;
         self.launches.check_content(world, self)?;
         self.queued.check_content(world, self, None)?;
         self.past_attacks.check_empty(world)?;
