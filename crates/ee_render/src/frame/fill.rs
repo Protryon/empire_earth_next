@@ -96,20 +96,7 @@ pub trait FillHost {
     fn waypoint(&mut self, world: &World, carrier: UnitId, x: i32, y: i32) -> Option<[f32; 3]>;
 }
 
-/// `GetTileHasTree`: whether a unit on the tile (none off the map) is of a tree class.
-pub fn tile_has_tree(world: &World, tile: Option<TileView<'_>>) -> bool {
-    let mut result = false;
-    if let Some(tile) = tile {
-        for unit in tile.units_in(world) {
-            if result {
-                break;
-            }
-            // a node of no unit: the C++ would read through NULL; the game's nodes always hold a unit
-            result = unit.and_then(|u| u.class_in(world)).is_some_and(|c| c.tree());
-        }
-    }
-    result
-}
+pub use ee_sim::world::view::tile_has_tree;
 
 fn picked(frame: &FillFrame, id: u32) -> bool {
     frame.picked.contains(&id)
@@ -160,9 +147,7 @@ pub fn fill_object_fields<H: FillHost>(
     out.is_fogged = false;
     out.model_scale = stats.scale();
     out.model_scale *= object_scale(id as i32);
-    if !tile_has_tree(world, map.tile(tile_x - 1, tile_y - 1))
-        || !tile_has_tree(world, map.tile(tile_x + 1, tile_y + 1))
-    {
+    if map.object_shadow(world, tile_x, tile_y) {
         out.shadow_scale = class.unit_class().fields.shadow_scale;
     } else {
         out.shadow_scale = 0.0;

@@ -1,5 +1,5 @@
 //! One indexed render pass, shared by desktop, WebGPU and WebGL 2.
-use crate::scene::{DrawList, Vertex};
+use crate::scene::{DrawList, Vertex, SHADOWS};
 use ee_base::texture::{half_rgba, TerrainSampler};
 use wgpu as w;
 
@@ -12,6 +12,7 @@ pub struct Gpu {
     format: w::TextureFormat,
     depth: w::TextureView,
     pipeline: w::RenderPipeline,
+    shadows: w::RenderPipeline,
     sampling: Option<(TerrainSampler, [w::BindGroup; 2])>,
     blank: Image,
     vertices: w::Buffer,
@@ -42,45 +43,81 @@ fn buffer(device: &w::Device, usage: w::BufferUsages, bytes: u64) -> w::Buffer {
     })
 }
 
-fn pipeline(device: &w::Device, format: w::TextureFormat) -> w::RenderPipeline {
+/// Both passes share texture and sampler bind groups. A shadow tests depth
+/// against the terrain but never hides a unit or its selection ring.
+fn pipelines(device: &w::Device, format: w::TextureFormat) -> [w::RenderPipeline; 2] {
+    let slot =
+        |binding, ty| w::BindGroupLayoutEntry { binding, visibility: w::ShaderStages::FRAGMENT, ty, count: None };
+    let images = device.create_bind_group_layout(&w::BindGroupLayoutDescriptor {
+        label: Some("Map images"),
+        entries: &[slot(
+            0,
+            w::BindingType::Texture {
+                sample_type: w::TextureSampleType::Float { filterable: true },
+                view_dimension: w::TextureViewDimension::D2,
+                multisampled: false,
+            },
+        )],
+    });
+    let sampling = device.create_bind_group_layout(&w::BindGroupLayoutDescriptor {
+        label: Some("Map filtering"),
+        entries: &[
+            slot(0, w::BindingType::Sampler(w::SamplerBindingType::Filtering)),
+            slot(
+                1,
+                w::BindingType::Buffer {
+                    ty: w::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: w::BufferSize::new(16),
+                },
+            ),
+        ],
+    });
+    let layout = device.create_pipeline_layout(&w::PipelineLayoutDescriptor {
+        label: Some("Map passes"),
+        bind_group_layouts: &[&images, &sampling],
+        push_constant_ranges: &[],
+    });
     let module = device.create_shader_module(w::ShaderModuleDescriptor {
         label: Some("native map"),
         source: w::ShaderSource::Wgsl(include_str!("scene.wgsl").into()),
     });
-    device.create_render_pipeline(&w::RenderPipelineDescriptor {
-        label: Some("skirmish"),
-        layout: None,
-        vertex: w::VertexState {
-            module: &module,
-            entry_point: Some("vs"),
-            compilation_options: Default::default(),
-            buffers: &[w::VertexBufferLayout {
-                array_stride: size_of::<Vertex>() as u64,
-                step_mode: w::VertexStepMode::Vertex,
-                attributes: &w::vertex_attr_array![0=>Float32x3,1=>Float32x2,2=>Float32x4],
-            }],
-        },
-        primitive: w::PrimitiveState::default(),
-        depth_stencil: Some(w::DepthStencilState {
-            format: w::TextureFormat::Depth24Plus,
-            depth_write_enabled: true,
-            depth_compare: w::CompareFunction::LessEqual,
-            stencil: Default::default(),
-            bias: Default::default(),
-        }),
-        multisample: Default::default(),
-        fragment: Some(w::FragmentState {
-            module: &module,
-            entry_point: Some("fs"),
-            compilation_options: Default::default(),
-            targets: &[Some(w::ColorTargetState {
-                format,
-                blend: Some(w::BlendState::ALPHA_BLENDING),
-                write_mask: w::ColorWrites::ALL,
-            })],
-        }),
-        multiview: None,
-        cache: None,
+    [false, true].map(|shadow| {
+        device.create_render_pipeline(&w::RenderPipelineDescriptor {
+            label: Some(if shadow { "Ground shadows" } else { "Skirmish" }),
+            layout: Some(&layout),
+            vertex: w::VertexState {
+                module: &module,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers: &[w::VertexBufferLayout {
+                    array_stride: size_of::<Vertex>() as u64,
+                    step_mode: w::VertexStepMode::Vertex,
+                    attributes: &w::vertex_attr_array![0=>Float32x3,1=>Float32x2,2=>Float32x4],
+                }],
+            },
+            primitive: w::PrimitiveState::default(),
+            depth_stencil: Some(w::DepthStencilState {
+                format: w::TextureFormat::Depth24Plus,
+                depth_write_enabled: !shadow,
+                depth_compare: w::CompareFunction::LessEqual,
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            fragment: Some(w::FragmentState {
+                module: &module,
+                entry_point: Some(if shadow { "shadow" } else { "fs" }),
+                compilation_options: Default::default(),
+                targets: &[Some(w::ColorTargetState {
+                    format,
+                    blend: Some(w::BlendState::ALPHA_BLENDING),
+                    write_mask: w::ColorWrites::ALL,
+                })],
+            }),
+            multiview: None,
+            cache: None,
+        })
     })
 }
 
@@ -172,7 +209,7 @@ fn samplers(
 impl Gpu {
     pub fn new(device: &w::Device, queue: &w::Queue, format: w::TextureFormat, size: (u32, u32)) -> Self {
         let depth = depth(device, size);
-        let pipeline = pipeline(device, format);
+        let [pipeline, shadows] = pipelines(device, format);
         let blank = upload(device, queue, &pipeline.get_bind_group_layout(0), 1, 1, &[255; 4]);
         let vertices = buffer(device, w::BufferUsages::VERTEX, 1 << 20);
         let indices = buffer(device, w::BufferUsages::INDEX, 1 << 18);
@@ -183,6 +220,7 @@ impl Gpu {
             format,
             depth,
             pipeline,
+            shadows,
             sampling: None,
             blank,
             vertices,
@@ -225,7 +263,7 @@ impl Gpu {
             let start = indices.len() as u32;
             vertices.extend_from_slice(&batch.vertices);
             indices.extend(batch.indices.iter().map(|i| i + base));
-            spans.push((*phase <= 0, key, start..indices.len() as u32));
+            spans.push((*phase, key, start..indices.len() as u32));
         }
         for (dst, usage, src) in [
             (&mut self.vertices, w::BufferUsages::VERTEX, bytemuck::cast_slice::<_, u8>(&vertices)),
@@ -259,16 +297,23 @@ impl Gpu {
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
-            pass.set_pipeline(&self.pipeline);
             pass.set_vertex_buffer(0, self.vertices.slice(..));
             pass.set_index_buffer(self.indices.slice(..), w::IndexFormat::Uint32);
             let mut previous = None;
-            for (ground, key, range) in spans {
-                if previous != Some(ground) {
+            for (phase, key, range) in spans {
+                let shadow = phase == SHADOWS;
+                let ground = phase <= SHADOWS;
+                // An unstreamed shadow has no opaque substitute.
+                let texture = match image(key) {
+                    Some(t) => t,
+                    None if shadow => continue,
+                    None => &self.blank,
+                };
+                if previous != Some((ground, shadow)) {
+                    pass.set_pipeline(if shadow { &self.shadows } else { &self.pipeline });
                     pass.set_bind_group(1, &samplers[usize::from(ground)], &[]);
-                    previous = Some(ground);
+                    previous = Some((ground, shadow));
                 }
-                let texture = image(key).unwrap_or(&self.blank);
                 pass.set_bind_group(0, &texture.0, &[]);
                 pass.draw_indexed(range, 0, 0..1);
             }

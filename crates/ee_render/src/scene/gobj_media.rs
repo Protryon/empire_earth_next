@@ -296,8 +296,7 @@ pub fn object_texture_load(
 }
 
 // The files of a row: the shared model and texture, a texture and a model for each animation, the shadow's two.
-const SHADOW_MODEL: usize = 30;
-const SHADOW_TEXTURE: usize = 31;
+use ee_sim::geom::graphic_store::{SHADOW_MODEL, SHADOW_TEXTURE};
 
 fn texture_name(row: &GraphicDefinition, part: usize) -> &[u8] {
     &row.names[2 + 2 * part]

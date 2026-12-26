@@ -39,7 +39,7 @@ use crate::world::unit_class_fields::EeUnitsUnitClassFields;
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
 pub use class::{ClassView, StatsView};
-pub use map::{MapView, TileView};
+pub use map::{tile_has_tree, MapView, TileView};
 pub use player::{GroupView, PlayerView};
 use session::ReadSession;
 pub(crate) use session::WorldPublication;

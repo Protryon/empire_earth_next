@@ -60,7 +60,8 @@ impl Batch {
     }
 }
 
-// Terrain layers are drawn before water (0) and units (positive passes).
+// Terrain and water first. Shadows test depth without writing it, then the selection models and units.
+pub(crate) const SHADOWS: i8 = 0;
 pub type DrawList = BTreeMap<(i8, String), Batch>;
 
 pub fn team(owner: u8, game: &Game) -> Color {
@@ -137,13 +138,13 @@ fn terrain(game: &Game, list: &mut DrawList) {
             };
             for (i, &(texture, mask)) in surface.layers.iter().enumerate() {
                 if mask != 0 {
-                    draw(i as i8 - 4, texture, mask, 1.);
+                    draw(i as i8 - 5, texture, mask, 1.);
                 }
             }
             if surface.water_mask != 0 && !map.water.is_empty() {
                 let frame = (game.frame.ms as u32).checked_div(map.period).unwrap_or_default();
                 let index = frame.wrapping_add(u32::from(surface.phase)) as usize % map.water.len();
-                draw(0, map.water[index], surface.water_mask, 0.5);
+                draw(-1, map.water[index], surface.water_mask, 0.5);
             }
         }
     }
@@ -154,6 +155,33 @@ enum Appearance {
     Live,
     LastSeen,
     Placement { allowed: bool },
+}
+
+fn shadow(game: &Game, a: &Actor, opacity: f32, list: &mut DrawList) {
+    use ee_base::texture::shadow::{unit_shadow_scale, CORNERS, SHADOW_HEIGHT, TRIANGLES};
+    let Some(shadow) = &a.shadow else { return };
+    let [x, y, z] = a.pos;
+    let (scale, ground, yaw) = if let Some(base) = shadow.class_scale {
+        let ground = camera::height(&game.terrain, [x, y]);
+        let Some(scale) = unit_shadow_scale(a.scale, base, shadow.size, z, ground) else { return };
+        (scale, ground, a.yaw)
+    } else {
+        (shadow.size, z, 0.)
+    };
+    if !scale.is_finite() || scale <= 0. {
+        return;
+    }
+    let (s, c) = yaw.sin_cos();
+    let batch = list.entry((SHADOWS, shadow.texture.clone())).or_default();
+    let first = batch.vertices.len() as u32;
+    for (dx, dy, u, v) in CORNERS {
+        let world = [x + (dx * c - dy * s) * scale, y + (dx * s + dy * c) * scale, ground + SHADOW_HEIGHT];
+        let clip = game.camera.clip(game.camera.project(world));
+        batch.vertices.push(Vertex { clip, uv: [u, v], color: [1., 1., 1., opacity] });
+    }
+    for tri in TRIANGLES {
+        batch.indices.extend(tri.map(|i| first + i));
+    }
 }
 
 fn selection(game: &Game, a: &Actor, list: &mut DrawList) {
@@ -237,18 +265,9 @@ fn actor(game: &Game, a: &Actor, appearance: Appearance, list: &mut DrawList) {
         1.
     };
     let color = team(a.owner, game);
-    let ground = cam.project([a.pos[0], a.pos[1], camera::height(&game.terrain, [a.pos[0], a.pos[1]])]);
-    let layer = list.entry((1, String::new())).or_default();
-    let r = (size * radius).max(4.);
+    let alpha = if preview { 1. } else { game.opacity.get(&a.id).copied().unwrap_or(1.) };
     if game.graphics.shadows && !preview {
-        layer.ellipse(
-            cam,
-            [ground[0] + 0.08 * r, ground[1] + r * 0.11, ground[2] - 0.00015],
-            r * 0.94,
-            r * 0.48,
-            r,
-            [0.02, 0.035, 0., 0.36],
-        );
+        shadow(game, a, alpha, list);
     }
     if selected {
         selection(game, a, list);
@@ -256,7 +275,6 @@ fn actor(game: &Game, a: &Actor, appearance: Appearance, list: &mut DrawList) {
     if let Some(mesh) = game.meshes.get(&a.mesh) {
         // Draw occluders after opaque units so a unit behind a building
         // remains visible through it regardless of texture batch ordering.
-        let alpha = if preview { 1. } else { game.opacity.get(&a.id).copied().unwrap_or(1.) };
         let layer = if preview {
             4
         } else if alpha < 1. {
@@ -323,6 +341,7 @@ fn actor(game: &Game, a: &Actor, appearance: Appearance, list: &mut DrawList) {
             offset = next;
         }
     } else if a.commandable || a.resource >= 0 {
+        let r = (size * radius).max(4.);
         let b = list.entry((2, String::new())).or_default();
         b.ellipse(cam, [x, y - r * 0.48, z - 0.001], r * 0.43, r * 0.54, r, color);
     }
@@ -397,6 +416,35 @@ mod tests {
     use super::*;
     use crate::assets::{Assets, Mesh};
     use ee_web_api::{Material, Seat, UnitMarks};
+
+    #[test]
+    fn unit_shadows_fade_with_altitude_and_leave_the_ring_when_switched_off() {
+        let mut game = Game::new(Assets::default());
+        let unit = Actor {
+            id: 3,
+            built: true,
+            commandable: true,
+            scale: 1.,
+            pos: [0., 0., 5.],
+            shadow: Some(ee_web_api::Shadow { texture: "shadow".into(), size: 2., class_scale: Some(1.) }),
+            marks: Some(UnitMarks { size: 1., ..UnitMarks::default() }),
+            ..Actor::default()
+        };
+        game.frame.actors.push(unit);
+        game.selected.push(3);
+        let key = (SHADOWS, String::from("shadow"));
+        let list = build(&game);
+        assert_eq!(list[&key].indices, [0, 3, 1, 0, 2, 3]);
+        let clip = game.camera.clip(game.camera.project([-0.5, 0.5, 0.01]));
+        assert_eq!(list[&key].vertices[0].clip, clip);
+        game.frame.actors[0].pos[2] = 10.;
+        assert!(!build(&game).contains_key(&key));
+        game.frame.actors[0].pos[2] = 0.;
+        game.graphics.shadows = false;
+        let list = build(&game);
+        assert!(!list.contains_key(&key));
+        assert!(list.contains_key(&(1, "unitselection".into())));
+    }
 
     #[test]
     fn only_the_player_material_is_tinted_even_with_a_shared_texture() {
