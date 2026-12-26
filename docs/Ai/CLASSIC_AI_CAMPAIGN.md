@@ -3,9 +3,10 @@
 Classic now considers a [tower beside a working granary](CLASSIC_FIELD_TOWERS.md)
 after a nearby attack if a pending tower has no other site. On four
 draws of the game five opening, nearby citizen deaths fell from
-73 to 42. Nine affected Low maps gained two wins but deposited
-3.2% less and lost more citizens across the whole town. Recheck
-when the extra stone and builder time pay off on quieter maps.
+73 to 42. Across four draws each on nine affected Low maps, local
+deaths fell from 66 to 28 and destroyed fields from 24 to four.
+Town deposits stayed close (+0.2%) and wins went from eight to 11.
+One draw count lost two wins, so judge the protection separately.
 
 In the [raid and siege study](CLASSIC_RAID_ENGINES.md), 124 of
 150 retreats on local strength included an armed tower. Of 73 raids

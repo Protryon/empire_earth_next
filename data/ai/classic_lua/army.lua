@@ -4288,7 +4288,8 @@ local function note_deaths(view, memory, events)
                 a.damage[by.player] = (a.damage[by.player] or 0) + (e.damage or 0)
                 -- Remember a fight near a completed granary. A tower can
                 -- cover a later raid once the builders have a safe route.
-                if u and view.era and view.era >= ERA.copper and (e.damage or 0) > 0
+                -- Standalone battles use this event handler without a town or economy.
+                if u and memory.t and view.era and view.era >= ERA.copper and (e.damage or 0) > 0
                     and by.player > 0 and not (memory.allies and memory.allies[by.player])
                     and not (memory.t.deathmatch or memory.t.island or memory.t.planets) then
                     for _, id in ipairs(R.of_type(C.granary)) do

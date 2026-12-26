@@ -73,6 +73,10 @@ local function damage(player, amount)
     army.on_events(view, memory, {{kind="attacked", unit=51, attacker=52, damage=amount}})
 end
 view.time = 1000
+-- The battle harness needs incoming damage even without an economy.
+local battle = {me=2}
+army.on_events(view, battle, {{kind="attacked", unit=51, attacker=52, damage=17}})
+assert(battle.army.damage[1]==17 and not battle.army.field_alarm)
 damage(0,1)
 damage(1,0)
 damage(2,1)
