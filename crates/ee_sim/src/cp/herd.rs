@@ -490,11 +490,11 @@ pub(super) fn within_radius(
 
 pub enum Formation {
     Chase { target_id: u32 },
-    MoveTo { tile: [i32; 2], continent: u16, radius: f32 },
+    MoveTo { tile: EeHerdPoint, continent: u16, radius: f32 },
     Surround { target: UnitHandle },
 }
 
-pub(super) fn movement_center([x, y]: [i32; 2], height: f32) -> Ge3DPoint {
+pub(super) fn movement_center(EeHerdPoint { x, y }: EeHerdPoint, height: f32) -> Ge3DPoint {
     Ge3DPoint { x: x as f32 + 0.5, y: y as f32 + 0.5, z: if height < 0.0 { height * 0.5 } else { 0.0 } }
 }
 
@@ -635,7 +635,7 @@ pub trait HerdHost {
     /// Recheck the live terrain and prey roster after its destructor.
     fn targets(&mut self, query: TargetQuery, fields: &EeHerdFields, sim_world: &mut crate::World) -> Targets;
     fn area_create(&mut self, territory: HerdTerritory<'_>, sim_world: &mut crate::World) -> EeHerdRect;
-    fn stand(&mut self, u: UnitHandle, x: i32, y: i32, members: &[u32], sim_world: &crate::World) -> bool;
+    fn stand(&mut self, u: UnitHandle, tile: EeHerdPoint, members: &[u32], sim_world: &crate::World) -> bool;
     fn animal(&mut self, index: i32) -> u64;
     fn flee(&mut self, u: UnitHandle, sim_world: &mut crate::World);
     fn can_damage(&mut self, unit: UnitHandle, ammo: i32, sim_world: &crate::World) -> bool;
@@ -809,8 +809,8 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     fn random_float(&mut self, min: f32, max: f32, sim_world: &mut crate::World) -> f32 {
         self.h.draw(sim_world) * (max - min) + min
     }
-    fn stand(&mut self, u: UnitHandle, x: i32, y: i32, sim_world: &crate::World) -> bool {
-        self.h.stand(u, x, y, &self.f.lists.units, sim_world)
+    fn stand(&mut self, u: UnitHandle, tile: EeHerdPoint, sim_world: &crate::World) -> bool {
+        self.h.stand(u, tile, &self.f.lists.units, sim_world)
     }
 
     // ---- the record's own steps

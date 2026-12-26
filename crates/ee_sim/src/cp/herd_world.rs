@@ -756,8 +756,8 @@ impl PlayerMutation for Newborn {
     }
 }
 
-fn destination(world: &crate::World, [x, y]: [i32; 2], continent: u16) -> Option<i32> {
-    let tile = crate::astar::continent_grid::TilePoint { x, y };
+fn destination(world: &crate::World, point: super::herd::EeHerdPoint, continent: u16) -> Option<i32> {
+    let tile = crate::astar::continent_grid::TilePoint::new(point.x, point.y);
     let r = order_terrain(world)?;
     if tile.x as u32 >= r.width || tile.y as u32 >= r.height {
         return None;
@@ -802,7 +802,7 @@ impl PlayerMutation for CirclePlacement<'_> {
                 };
                 let (units, center) = match plan {
                     Formation::MoveTo { tile, continent, .. } => {
-                        let [x, y] = tile;
+                        let super::herd::EeHerdPoint { x, y } = tile;
                         let height = w
                             .map()
                             .and_then(|m| m.tile(i64::from(x), i64::from(y)).map(|_| m.terrain.z(x as u32, y as u32)))

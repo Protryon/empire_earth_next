@@ -103,7 +103,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
                 return 1000;
             }
             let radius = self.h.random_long(2, 5, sim_world);
-            let following = self.move_to(tile.x, tile.y, radius as u32, sim_world);
+            let following = self.move_to(tile, radius as u32, sim_world);
             self.f().center = tile;
             if following {
                 return 1000;

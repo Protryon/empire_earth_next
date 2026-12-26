@@ -309,8 +309,8 @@ impl HerdHost for Game<'_> {
     fn area_create(&mut self, territory: HerdTerritory<'_>, sim_world: &mut crate::World) -> EeHerdRect {
         self.notify(HerdHull { herd: self.ctx.herd, territory }, sim_world)
     }
-    fn stand(&mut self, u: UnitHandle, x: i32, y: i32, members: &[u32], sim_world: &crate::World) -> bool {
-        Self::stand(self, u, EeHerdPoint { x, y }, members, sim_world)
+    fn stand(&mut self, u: UnitHandle, tile: EeHerdPoint, members: &[u32], sim_world: &crate::World) -> bool {
+        Self::stand(self, u, tile, members, sim_world)
     }
     fn animal(&mut self, index: i32) -> u64 {
         self.ctx.data.animal_handle(index)
@@ -431,7 +431,7 @@ fn grazing_member(world: &crate::World, id: u32) -> (Option<UnitHandle>, EeHerdU
 impl GrazingWalk {
     fn advance(&mut self, world: &crate::World, fields: &EeHerdFields) -> Option<GrazingWork> {
         if let Some((unit, tile, continent)) = self.check.take() {
-            if let Some(side) = destination(world, [tile.x, tile.y], continent) {
+            if let Some(side) = destination(world, tile, continent) {
                 return Some(GrazingWork::Move { unit, tile, side });
             }
         }

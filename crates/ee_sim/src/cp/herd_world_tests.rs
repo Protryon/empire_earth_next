@@ -200,12 +200,12 @@ fn installed_herds_choose_only_living_boats_in_their_own_sea() {
     world.set_standalone_rate(2, 1.);
     assert_eq!(hunt(&mut world, 1), Targets::Ships(vec![ships[0]]));
     assert_eq!(hunt(&mut world, 2), Targets::Ships(vec![ships[1]]));
-    assert_eq!(destination(&world, [1, 1], 1), Some(4));
-    assert_eq!(destination(&world, [1, 2], 1), None);
+    assert_eq!(destination(&world, [1, 1].into(), 1), Some(4));
+    assert_eq!(destination(&world, [1, 2].into(), 1), None);
     let header = FakeWorld::default();
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     assert_eq!(hunt(&mut world, 1), Targets::Keep);
-    assert_eq!(destination(&world, [1, 1], 1), None);
+    assert_eq!(destination(&world, [1, 1].into(), 1), None);
 }
 
 #[test]
@@ -444,7 +444,8 @@ fn only_chase_keeps_the_circle_and_moves_never_request_a_draw() {
     let session = w.shared.clone();
     let seed = w.gameplay_seed();
     for tile in [[-1, -1], [5, 7]] {
-        let movement = CirclePlacement::Start(Formation::MoveTo { tile, continent: 0, radius: 2.0 }, &[], &session);
+        let movement =
+            CirclePlacement::Start(Formation::MoveTo { tile: tile.into(), continent: 0, radius: 2.0 }, &[], &session);
         assert!(movement.apply_in(&mut w).is_break());
         assert!(w.formations.is_empty());
     }

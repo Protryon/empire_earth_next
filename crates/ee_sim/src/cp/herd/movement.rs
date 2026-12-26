@@ -55,12 +55,12 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
 
     /// `MoveTo`: every animal walks through all the slots of a ring of `radius` round the tile (on the herd's
     /// continent). Whether any animal was ordered.
-    pub fn move_to(&mut self, x: i32, y: i32, radius: u32, sim_world: &mut crate::World) -> bool
+    pub fn move_to(&mut self, tile: EeHerdPoint, radius: u32, sim_world: &mut crate::World) -> bool
     where
         H: HerdTickHost,
     {
         let mut result = false;
-        let plan = Formation::MoveTo { tile: [x, y], continent: self.f.continent, radius: radius as f32 };
+        let plan = Formation::MoveTo { tile, continent: self.f.continent, radius: radius as f32 };
         let (mut units, slots) = self.h.formation(plan, &self.f.lists.units, sim_world);
         while let Some(&u) = units.last() {
             let info = self.h.unit(u, sim_world);
@@ -100,7 +100,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let info = self.h.unit(Some(t), sim_world);
         self.f().center = info.tile;
         let radius = self.h.random_long(2, 5, sim_world);
-        self.move_to(info.tile.x, info.tile.y, radius as u32, sim_world)
+        self.move_to(info.tile, radius as u32, sim_world)
     }
 }
 
@@ -148,7 +148,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
                 if attempt != 0 {
                     tile = self.h.area_point(area, sim_world);
                 }
-                if self.stand(unit, tile.x, tile.y, sim_world) {
+                if self.stand(unit, tile, sim_world) {
                     found = true;
                     break;
                 }
@@ -157,7 +157,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
         let mut j = 0;
         while j < 15 && !found {
             tile = self.random_tile(sim_world);
-            found = self.stand(unit, tile.x, tile.y, sim_world);
+            found = self.stand(unit, tile, sim_world);
             j += 1;
         }
         tile
@@ -207,7 +207,7 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
                     other.x = self.h.random_long(0, right.wrapping_sub(left), sim_world).wrapping_add(left);
                     other.y = self.h.random_long(0, bottom.wrapping_sub(top), sim_world).wrapping_add(top);
                     if !tried.contains(&other) {
-                        found = self.stand(young, other.x, other.y, sim_world);
+                        found = self.stand(young, other, sim_world);
                     }
                     m += 1;
                 }

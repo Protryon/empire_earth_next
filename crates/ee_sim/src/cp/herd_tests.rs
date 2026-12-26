@@ -213,9 +213,9 @@ impl HerdHost for World {
             .collect();
         Some((tiles, self.units[&unit]))
     }
-    fn stand(&mut self, _: UnitHandle, x: i32, _: i32, _: &[u32], _sim_world: &crate::World) -> bool {
+    fn stand(&mut self, _: UnitHandle, tile: EeHerdPoint, _: &[u32], _sim_world: &crate::World) -> bool {
         let Some(checks) = &mut self.graze_checks else { return false };
-        checks.push(x);
+        checks.push(tile.x);
         checks.len() == 15
     }
     fn animal(&mut self, _: i32) -> u64 {
@@ -403,7 +403,7 @@ fn move_center_uses_half_depth_only_at_submerged_tiles() {
     for (off_map, height, z) in [(false, -6.0, -3.0), (false, 2.0, 0.0), (true, -6.0, 0.0)] {
         world.off_map = off_map;
         world.height = height;
-        Herd::new(&mut world, &mut fields).move_to(7, 2, 3, sim_world);
+        Herd::new(&mut world, &mut fields).move_to(EeHerdPoint::new(7, 2), 3, sim_world);
         assert_eq!(world.formation_center, [7.5, 2.5, z]);
     }
 }
