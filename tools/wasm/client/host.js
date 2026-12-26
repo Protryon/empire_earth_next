@@ -1,6 +1,7 @@
 // DOM, browser storage and event-loop integration. Rust handles the simulation,
 // projection, selection, orders, presentation, texture policy and all 3D drawing.
 import {menus} from "./ui.js";
+import {multiplayer} from "./multiplayer.js";
 import init, { start } from "./client.js";
 import * as saves from "./saves.js";
 import { catalog, compile } from "./network.js";
@@ -18,7 +19,7 @@ let busy = false, paused = false, speed = 1, saving = false, settled = false, ne
 let lastTime = 0, debt = 0, hudTime = 0, lastUi = "", lastCommands = "", previousGroups = "", shown = 0;
 let dragFrom, pressed, confirmAction, toastTimer, frontEnd, messageTimeout;
 let soundEnabled = preference("sound", "on") === "on";
-let media, saveKey;
+let media, saveKey, lobby;
 const progress = $("progress");
 const deviceScale = () => Math.min(2, devicePixelRatio || 1);
 
@@ -32,7 +33,14 @@ function remember(key, value) {
 
 let quickSave, destination, fileMode;
 let slots = [];
-const compatibleMap = record => record?.version === saveKey && config.maps.find(map => map.name === record.start);
+function compatibleMap(record) {
+    // AI scripts and even gzip headers can change between deployments.
+    // Require the same opening. Rust checks the restored state, random
+    // streams, tick and processed inputs before it accepts a checkpoint.
+    if (!record || typeof record.version !== "string") return;
+    if (record.version !== saveKey && !/^[0-9a-f]{64}\.pack(?:\.[0-9a-f]{64}\.pack)*$/.test(record.version)) return;
+    return config.maps.find(map => map.name === record.start);
+}
 async function listSaves() {
     const items = await saves.list();
     quickSave = items.find(record => record.slot === "local" && compatibleMap(record));
@@ -64,7 +72,10 @@ async function openArchive(mode) {
     catch { slots = []; error = "Browser storage unavailable. You can still open an exported save."; }
     if (token !== run || !frontEnd.running) return;
     fileMode = mode;
-    const labels = slots.map(info => info.name + (compatibleMap(info) ? "" : " (different build)"));
+    const labels = slots.map(info => {
+        if (!compatibleMap(info)) return info.name + " (different build)";
+        return info.name + (info.version === saveKey ? "" : " (older data)");
+    });
     const suggested = state ? scenario.title + " " + formatTime(state.ms) : "";
     frontEnd.ui.files(labels, mode, suggested);
     if (error) tell(error);
@@ -116,7 +127,7 @@ function fileAction(event) {
     if (saving) return;
     if (event.open === "back") {
         fileMode = null;
-        if (driver) frontEnd.ui.pause(paused);
+        if (driver) frontEnd.ui.pause(paused, lobby.playing);
         else frontEnd.ui.single();
     } else if (event.open) openArchive(event.open);
     else if (event.write !== undefined) namedSave(event.write);
@@ -185,6 +196,23 @@ async function boot() {
         }
         frontAction(event);
     }, failure);
+    lobby = multiplayer(frontEnd.ui, config, assets.ui.lobby, {
+        start: map => begin(map, null, true),
+        pause: setPaused,
+        orders: () => JSON.parse(driver.request(0)).orders,
+        advance(request) {
+            if (!worker || busy) throw Error("Game turn arrived before the simulation was ready.");
+            busy = true;
+            worker.postMessage(JSON.stringify(request));
+        },
+        chat: (name, text) => notify(name + " - " + text),
+        notice: frontNotice,
+        disconnected(message) {
+            if (settled) return;
+            shutdown();
+            tell(message);
+        },
+    });
     delete assets.ui;
     media = JSON.stringify(assets);
     $("loading").hidden = true;
@@ -238,11 +266,14 @@ function failure(error) {
     $("setup-message").textContent = String(error.message || error).slice(-550);
 }
 
-function shutdown() {
+function shutdown(keepRoom = false) {
+    if (!keepRoom) lobby?.close();
     ++run;
+    $("speed").disabled = keepRoom;
     fileMode = confirmAction = null;
     slots = [];
     $("lobby").classList.remove("in-game");
+    delete canvas.dataset.match;
     if (dialog.open) dialog.close();
     opening?.abort();
     worker?.terminate();
@@ -270,8 +301,12 @@ function resize() {
     driver.resize(w, h, scale);
 }
 
-async function begin(map, save) {
-    shutdown();
+async function begin(map, save, duel = false) {
+    shutdown(duel);
+    if (duel) {
+        speed = 1;
+        $("speed").textContent = "2.5\u00d7";
+    }
     const token = run;
     scenario = map;
     frontEnd.hide();
@@ -289,7 +324,10 @@ async function begin(map, save) {
             $("battle").hidden = false;
             $("loading").hidden = $("lobby").hidden = true;
             resize();
-            send(0);
+            if (duel) {
+                busy = true;
+                worker.postMessage(JSON.stringify({ticks:0, draw:true, map:true, players:[[],[]]}));
+            } else send(0);
         }
         const local = worker = new Worker("worker.js");
         local.onerror = event => { if (token === run) failure(Error(event.message || "Worker stopped")); };
@@ -316,9 +354,14 @@ async function begin(map, save) {
                         refresh();
                         if (save && state.checksum !== save.checksum) throw Error("Save did not restore correctly.");
                         lastTime = performance.now();
-                        setPaused(Boolean(save));
+                        setPaused(duel ? lobby.paused : Boolean(save));
+                        if (save && save.version !== saveKey) notify("Save verified. Continuing with updated game data.");
                         canvas.focus({ preventScroll: true });
                         requestAnimationFrame(t => loop(t, token));
+                    }
+                    if (duel) {
+                        if (needsHud) refresh();
+                        lobby.frame(state);
                     }
                     if (saving === "sent") {
                         saving = "writing";
@@ -336,7 +379,7 @@ async function begin(map, save) {
                 }
             } catch (e) { failure(e); }
         };
-        local.postMessage({ scenario: scenario.key, revision: config.revision, resume: resumed },
+        local.postMessage({ scenario: scenario.key, revision: config.revision, resume: resumed, seat:lobby.seat },
             resumed ? [resumed.buffer] : []);
         const gl = new URLSearchParams(location.search).get("renderer") === "gl";
         const view = await start(canvas, media, root, decoderBridge(module), $("high").checked, gl);
@@ -357,6 +400,11 @@ function send(ticks) {
     worker.postMessage(request);
 }
 
+function pause(value) {
+    if (lobby.playing) lobby.pause(value);
+    else setPaused(value);
+}
+
 function setPaused(value) {
     paused = value;
     debt = 0;
@@ -371,8 +419,8 @@ function loop(time, token) {
         const elapsed = Math.max(0, Math.min(time - lastTime, 200));
         lastTime = time;
         const active = !frontEnd.running && !dialog.open && !document.hidden && !settled;
-        if (active && !paused) debt = Math.min(250, debt + elapsed * speed);
-        if (!busy && !settled) {
+        if (!lobby.playing && active && !paused) debt = Math.min(250, debt + elapsed * speed);
+        if (!lobby.playing && !busy && !settled) {
             const ticks = !active || paused ? 0 : Math.min(10, Math.floor(debt / 25));
             if (ticks || driver.has_orders() || saving === "requested") {
                 debt -= ticks * 25;
@@ -574,6 +622,10 @@ function refresh() {
     state = JSON.parse(driver.hud());
     needsHud = false;
     const player = state.player;
+    if (lobby.playing) {
+        const {pt, checksum, inputs, local, result} = state;
+        canvas.dataset.match = JSON.stringify({pt, checksum, inputs, local, result});
+    }
     $("epoch").textContent = state.epoch;
     $("clock").textContent = formatTime(state.ms);
     for (let i = 0; i < 5; i++) stock[i].textContent = player.resources[i];
@@ -621,6 +673,7 @@ function graphics() {
 }
 
 function frontAction(event) {
+    lobby.action(event);
     if (event.notice) tell(event.notice);
     if (event.name !== undefined) remember("name", event.name);
     if (event.answer !== undefined) {
@@ -631,8 +684,8 @@ function frontAction(event) {
     switch (event.open) {
         case "save": case "load": case "restore": case "back": fileAction(event); break;
         case "resume": resume(); break;
-        case "toggle": setPaused(!paused); resume(); break;
-        case "resign": resume(); action("resign"); setPaused(false); break;
+        case "toggle": pause(!paused); resume(); break;
+        case "resign": resume(); action("resign"); pause(false); break;
         case "restart": begin(scenario); break;
         case "home": shutdown(); break;
         case "settings": settingsMenu(); break;
@@ -674,7 +727,7 @@ function menu(which = "pause") {
     if (which === "help") return tell("Select units with a click or box. Right-click for orders. Shift queues orders. Tab cycles idle citizens, H finds a town centre, and comma cycles idle military. Ctrl + a digit saves a group.\n\nF3 pauses. F4 saves. Shift+F4 loads. Esc opens the game menu. In Play Saved Game press Ctrl+O to open a file or Ctrl+S to export a selection.");
     if (which === "end") return tell(state.result + "\n" + state.epoch + " · " + formatTime(state.ms), shutdown);
     showOverGame();
-    frontEnd.ui.pause(paused);
+    frontEnd.ui.pause(paused, lobby.playing);
 }
 
 function resume() {
@@ -710,7 +763,7 @@ function action(key, value = 0, e = {}) {
     refresh();
 }
 
-$("abort").onclick = shutdown;
+$("abort").onclick = () => shutdown();
 $("high").onchange = e => quality(e.target.checked);
 $("audio").onclick = () => {
     soundEnabled = !soundEnabled;
@@ -766,7 +819,7 @@ window.addEventListener("keydown", e => {
         fullscreen();
     }
 }, true);
-$("pause").onclick = () => setPaused(!paused);
+$("pause").onclick = () => pause(!paused);
 $("speed").onclick = () => {
     speed = speed === 4 ? 0.5 : speed * 2;
     $("speed").textContent = speed + "×";
@@ -861,13 +914,14 @@ window.addEventListener("keydown", e => {
         else menu();
     } else if (key === "F1") menu("help");
     else if (key === "F10") menu();
-    else if (key === "F3") setPaused(!paused);
+    else if (key === "F3") pause(!paused);
     else if (key === "F4" && !e.altKey && !ctrl) {
-        if (!e.shiftKey) requestSave({slot:"local", name:"Quick save"});
+        if (lobby.playing) notify("Saving is available in single player.");
+        else if (!e.shiftKey) requestSave({slot:"local", name:"Quick save"});
         else if (quickSave) loadSlot(quickSave);
         else notify("No quick save");
     } else if (key === "Delete" || key === "Backspace") action("delete", 0, e);
-    else if (key === "NumpadAdd" || key === "NumpadSubtract") {
+    else if (!lobby.playing && (key === "NumpadAdd" || key === "NumpadSubtract")) {
         speed = Math.max(0.5, Math.min(4, speed * (key === "NumpadAdd" ? 2 : 0.5)));
         $("speed").textContent = speed + "×";
     } else if (driver.key(key, e.shiftKey, ctrl, e.altKey)) refresh();

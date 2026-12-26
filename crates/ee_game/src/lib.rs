@@ -102,7 +102,6 @@ pub mod restart;
 #[cfg(not(target_os = "unknown"))]
 pub mod cp_engine;
 // port: the computer player menu (the LAN lobby's and Diplomacy's)
-#[cfg(not(target_os = "unknown"))]
 pub mod computer_menu;
 // startup, saves, sessions and the adapters to the simulation (was the game's own C++ files)...
 #[cfg(not(target_os = "unknown"))]
@@ -215,6 +214,18 @@ pub fn run_sim(args: &[String]) -> i32 {
 pub mod iced_ui {
     mod drop_list;
     pub mod file_picker;
+    pub mod lan_lobby;
+    pub mod lobby_internet;
+    pub mod lobby_screens {
+        pub mod browser;
+        pub mod chat;
+        pub mod fonts;
+        pub mod layout;
+        pub mod server_details;
+        pub mod server_list;
+        pub mod skin;
+    }
+    pub mod lobby_staging;
     pub mod main_menu;
     pub mod modal_dialog;
     pub mod pause_menu;
@@ -239,6 +250,9 @@ pub mod menu {
 
 #[cfg(target_os = "unknown")]
 pub mod lobby {
+    pub mod filters;
+    pub mod strings;
+    pub mod types;
     pub mod lobby_form {
         mod controls;
         pub use controls::Control;

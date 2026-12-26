@@ -1,8 +1,9 @@
 //! port: the computer player menu (docs/Ai/AI_LUA_PLAN.md 3.3) the LAN lobby's player menu and Diplomacy's computer
 //! rows share: each AI of the manifest with `lobby_difficulties` at each of them, named "<AI> (<difficulty>)".
 
+#[cfg(not(target_os = "unknown"))]
 use crate::cp_engine;
-use ee_sim::ai::seat::ComputerEngine;
+use ee_data::player::ComputerEngine;
 
 /// A computer player's AI and difficulty (a lobby slot's options 6 and 7; the default: the lobby's plain computer,
 /// the classic at the game's difficulty).
@@ -28,12 +29,14 @@ pub struct ComputerAi {
 /// Whether the running game's Lock Difficulty holds: no computer's AI or difficulty changes. A multiplayer game's
 /// only (the LAN lobby's choice; a single player game offers none, so a remembered lock does not hold there). Every
 /// machine reads the same world options, so Diplomacy's menu and the change's receivers (gamecpp message.rs) agree.
+#[cfg(not(target_os = "unknown"))]
 pub fn difficulty_locked(sim_world: &ee_sim::World) -> bool {
     let o = &sim_world.game_options.fields;
     o.is_multiplayer && o.lock_difficulty
 }
 
 /// The AIs the menu offers in its order ([`cp_engine::lobby_ais`]), each with the difficulties the rules list.
+#[cfg(not(target_os = "unknown"))]
 pub fn ais() -> Vec<ComputerAi> {
     let data = crate::gamecpp::database::data();
     // a difficulty id's index in gameoptions.yaml (None: it lists no such difficulty)

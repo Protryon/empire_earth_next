@@ -1,5 +1,6 @@
 //! Lobby text by resource and name. The installed catalog overlays English at first use.
 
+#[cfg(not(target_os = "unknown"))]
 use ee_base::util::strings as language;
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -69,8 +70,8 @@ pub fn set_epochs(names: Vec<String>) {
     let _ = MOD_EPOCHS.set(names);
 }
 
-fn read_lobby(path: &std::path::Path) -> Result<LobbyStrings, String> {
-    let mut reader = csv::Reader::from_path(path).map_err(|e| e.to_string())?;
+fn read_lobby(source: impl std::io::Read) -> Result<LobbyStrings, String> {
+    let mut reader = csv::Reader::from_reader(source);
     if reader.headers().map_err(|e| e.to_string())?.iter().ne(["resource", "key", "text"]) {
         return Err("expected resource,key,text".into());
     }
@@ -88,6 +89,7 @@ fn read_lobby(path: &std::path::Path) -> Result<LobbyStrings, String> {
     Ok(entries)
 }
 
+#[cfg(not(target_os = "unknown"))]
 pub(crate) fn load_lobby(root: &std::path::Path, tag: &str) -> LobbyStrings {
     let mut s = LobbyStrings::default();
     for name in std::iter::once("en").chain((tag != "en").then_some(tag)) {
@@ -95,7 +97,7 @@ pub(crate) fn load_lobby(root: &std::path::Path, tag: &str) -> LobbyStrings {
         if name != "en" && !file.exists() {
             continue;
         }
-        match read_lobby(&file) {
+        match std::fs::File::open(&file).map_err(|e| e.to_string()).and_then(read_lobby) {
             Ok(rows) => s.texts.extend(rows.texts),
             Err(e) => eprintln!("{}: {e}", file.display()),
         }
@@ -106,8 +108,12 @@ pub(crate) fn load_lobby(root: &std::path::Path, tag: &str) -> LobbyStrings {
 pub fn strings() -> &'static LobbyStrings {
     static STRINGS: OnceLock<LobbyStrings> = OnceLock::new();
     STRINGS.get_or_init(|| {
-        let tag = &language::languages()[language::active_language()].tag;
-        let mut strings = load_lobby(language::language_root(), tag);
+        #[cfg(not(target_os = "unknown"))]
+        let mut strings =
+            load_lobby(language::language_root(), &language::languages()[language::active_language()].tag);
+        #[cfg(target_os = "unknown")]
+        let mut strings =
+            read_lobby(&include_bytes!("../../../../data/lang/en/lobby.csv")[..]).expect("English lobby strings");
         if let Some(names) = MOD_EPOCHS.get() {
             strings.set_epochs(names);
         }
@@ -177,7 +183,7 @@ mod tests {
         assert_ne!(de.get("ServerListCtrl", "JoinGame"), en.get("ServerListCtrl", "JoinGame"));
         for lang in language::languages() {
             let path = root.join(&lang.tag).join("lobby.csv");
-            let translation = read_lobby(&path).unwrap();
+            let translation = read_lobby(std::fs::File::open(&path).unwrap()).unwrap();
             for key in en.texts.keys() {
                 assert!(translation.texts.contains_key(key), "{}: {key:?}", lang.tag);
             }

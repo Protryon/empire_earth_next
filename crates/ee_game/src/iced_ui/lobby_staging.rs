@@ -46,7 +46,7 @@ pub const MAX_PLAYER_SLOTS: usize = 8;
 pub const MAX_OBSERVER_SLOTS: usize = 2;
 /// The network lobby uses the stock game-wide unit limits.
 pub const UNIT_LIMIT_STEP: u32 = 50;
-pub const UNIT_LIMIT_COUNT: usize = (crate::app::game_options::MAX_UNIT_LIMIT / UNIT_LIMIT_STEP) as usize;
+pub const UNIT_LIMIT_COUNT: usize = (ee_data::player::MAX_UNIT_LIMIT / UNIT_LIMIT_STEP) as usize;
 /// Number of Wonders choices (`WondersOff`, `"1"`..=`"6"`).
 pub const WONDERS_COUNT: usize = 7;
 
@@ -393,8 +393,13 @@ impl Assets {
         Assets { skin: LobbySkinAssets::synthetic(), fonts: LobbyFonts::for_language("en") }
     }
 
+    #[cfg(not(target_os = "unknown"))]
     pub fn load() -> Result<Assets, String> {
-        Ok(Assets { skin: LobbySkinAssets::load()?, fonts: LobbyFonts::installed() })
+        Ok(Self::from_skin(LobbySkinAssets::load()?))
+    }
+
+    pub fn from_skin(skin: LobbySkinAssets) -> Assets {
+        Assets { skin, fonts: LobbyFonts::installed() }
     }
 }
 

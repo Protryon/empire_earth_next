@@ -261,7 +261,7 @@ def main():
         if "page" in parts:
             build_page()
         if "shell" in parts:
-            for name in ["index.html", "style.css", "host.js", "ui.js", "network.js", "saves.js", "worker.js", "_headers"]:
+            for name in ["index.html", "style.css", "host.js", "ui.js", "multiplayer.js", "network.js", "saves.js", "worker.js", "_headers"]:
                 shutil.copyfile(HERE / "client" / name, SITE / name)
             shutil.copyfile(HERE / "site/decode-worker.js", SITE / "decode-worker.js")
         print(SITE)

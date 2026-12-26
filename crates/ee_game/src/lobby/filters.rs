@@ -2,7 +2,9 @@
 //! `ServerListCtrl` defaults until a column is edited; saved in `config.yaml`'s `lobby_options` block as
 //! `filter_<column>`, a JSON list).
 
-use super::{prefs, strings};
+#[cfg(not(target_os = "unknown"))]
+use super::prefs;
+use super::strings;
 
 /// The filtered columns (their saved keys are ServerListCtrl's and ServerListCustomHeader's).
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
@@ -32,6 +34,7 @@ impl Field {
         }
     }
 
+    #[cfg(not(target_os = "unknown"))]
     fn saved_key(self) -> String {
         format!("filter_{}", self.key())
     }
@@ -49,7 +52,11 @@ impl Field {
 
     /// The column's presets: the saved ones, else the defaults (`None`: none).
     fn presets(self) -> Option<Vec<String>> {
-        prefs::list(&self.saved_key()).or_else(|| self.defaults())
+        #[cfg(not(target_os = "unknown"))]
+        if let Some(values) = prefs::list(&self.saved_key()) {
+            return Some(values);
+        }
+        self.defaults()
     }
 }
 
@@ -72,6 +79,7 @@ pub fn presets() -> Presets {
 }
 
 /// Every column back to its default presets.
+#[cfg(not(target_os = "unknown"))]
 pub fn reset() {
     for field in Field::ALL {
         prefs::remove(&field.saved_key());
@@ -86,6 +94,7 @@ pub struct PresetChange {
     pub remove: bool,
 }
 
+#[cfg(not(target_os = "unknown"))]
 impl PresetChange {
     pub fn apply(&self) {
         if self.value.is_empty() {
