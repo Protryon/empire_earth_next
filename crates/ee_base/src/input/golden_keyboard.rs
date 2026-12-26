@@ -93,11 +93,11 @@ fn dump_mouse(m: &Mouse) -> String {
 
 /// Replays one trace -> (lines checked, sequences with a differing line, the first difference).
 fn replay(text: &str) -> (usize, usize, Option<String>) {
-    let names = Keyboard::new(None, None, 0, 250);
+    let names = Keyboard::new(None, None);
     let mut devices = [Device::new(), Device::new()];
     let mut window: u32 = 250;
     let mut time: u32 = 0;
-    let mut k = Keyboard::new(None, None, 0, 250);
+    let mut k = Keyboard::new(None, None);
     let mut m = Mouse::new(None);
     let (mut checked, mut failed, mut skipping, mut first) = (0, 0, false, None);
     for (number, line) in text.lines().enumerate() {
@@ -124,7 +124,7 @@ fn replay(text: &str) -> (usize, usize, Option<String>) {
                 None
             }
             "new" => {
-                k = Keyboard::new(None, Some(&mut devices[0]), 0, window);
+                k = Keyboard::new(None, Some(&mut devices[0]));
                 m = Mouse::new(Some(&mut devices[1]));
                 None
             }
@@ -162,7 +162,7 @@ fn replay(text: &str) -> (usize, usize, Option<String>) {
                 None
             }
             "kres" => {
-                k.resume(Some(&mut devices[0]), time, window);
+                k.resume(Some(&mut devices[0]));
                 None
             }
             "ksus" => {

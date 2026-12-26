@@ -119,7 +119,7 @@ pub struct Keyboard {
 impl Keyboard {
     /// The constructor: the keys named by `names` (UTF-8, in `KEY_CODES`' order; `None`: the English table), resumed (the
     /// state read), then the either-side keys "<left> and <right>"; left suspended.
-    pub fn new(names: Option<&[Vec<u8>]>, mut dev: Option<&mut Device>, time: u32, window: u32) -> Keyboard {
+    pub fn new(names: Option<&[Vec<u8>]>, mut dev: Option<&mut Device>) -> Keyboard {
         let mut k = Keyboard {
             names: vec![None; 256],
             status: [0; 256],
@@ -138,7 +138,7 @@ impl Keyboard {
             };
             k.names[code as usize] = Some(name);
         }
-        k.resume(dev.as_deref_mut(), time, window);
+        k.resume(dev.as_deref_mut());
         k.status = [0; 256];
         k.last = [0; 256];
         for (index, left, right) in EXTENDED {
@@ -193,14 +193,6 @@ impl Keyboard {
         self.suspended
     }
 
-    fn check_double_press(&mut self, index: usize, time: u32, window: u32) {
-        if self.kind(index) == KeyKind::Key {
-            let pressed = self.pressed_amount(index) > 0;
-            let window = window.wrapping_add(200);
-            self.presses[index].observe(pressed, time, window);
-        }
-    }
-
     /// `Refresh`: the buffered key events since the last call.
     pub fn refresh(&mut self, mut dev: Option<&mut Device>, time: u32, window: u32) {
         self.last_keys_down = self.keys_down;
@@ -219,7 +211,7 @@ impl Keyboard {
         };
         if overflowed {
             self.overflowed = true;
-            self.recompute(dev, time, window);
+            self.recompute(dev);
         } else if count > 0 {
             self.overflowed = true;
             for record in &data[..count as usize] {
@@ -245,13 +237,17 @@ impl Keyboard {
                         self.modifiers ^= modifier;
                     }
                 }
-                self.check_double_press(ofs, time, window);
+                if self.kind(ofs) == KeyKind::Key {
+                    // The keyboard grants 200 ms more than a mouse click.
+                    let pressed = pressed_amount(self.status[ofs], self.last[ofs]) > 0;
+                    self.presses[ofs].observe(pressed, time, window.wrapping_add(200));
+                }
             }
         }
     }
 
     /// Rereads the whole state (the buffered events discarded, the modifiers reset).
-    fn recompute(&mut self, dev: Option<&mut Device>, time: u32, window: u32) {
+    fn recompute(&mut self, dev: Option<&mut Device>) {
         self.status = [0; 256];
         self.last = [0; 256];
         self.modifiers = 0;
@@ -269,17 +265,19 @@ impl Keyboard {
             } else {
                 self.status[i] = 0;
             }
+            // Reading a held key creates no press. Preserve any pending
+            // first press for the next buffered transition.
             self.last[i] = self.status[i];
-            self.check_double_press(i, time, window);
+            self.presses[i].double = false;
         }
     }
 
-    pub fn resume(&mut self, mut dev: Option<&mut Device>, time: u32, window: u32) {
+    pub fn resume(&mut self, mut dev: Option<&mut Device>) {
         if let Some(d) = dev.as_deref_mut() {
             d.acquire();
         }
         self.suspended = false;
-        self.recompute(dev, time, window);
+        self.recompute(dev);
     }
 
     pub fn suspend(&mut self, dev: Option<&mut Device>) {
@@ -610,7 +608,7 @@ mod tests {
             seen[c as usize] = true;
             assert!(!(0xe0..=0xe2).contains(&c));
         }
-        let k = Keyboard::new(None, None, 0, 250);
+        let k = Keyboard::new(None, None);
         assert_eq!(k.name(0x1e).unwrap(), b"A key");
         assert_eq!(k.name(0xe1).unwrap(), b"SHIFT key (left) and SHIFT key (right)");
         assert!(k.name(0).is_none());
@@ -623,7 +621,7 @@ mod tests {
     #[test]
     fn resource_names_and_either_side_keys() {
         let names: Vec<Vec<u8>> = (0..KEY_CODES.len()).map(|i| format!("k{i}").into_bytes()).collect();
-        let k = Keyboard::new(Some(&names), None, 0, 250);
+        let k = Keyboard::new(Some(&names), None);
         assert_eq!(k.name(0x01).unwrap(), b"k0");
         assert_eq!(k.name(0xe0).unwrap(), b"k28 and k102");
     }
@@ -632,8 +630,8 @@ mod tests {
     fn a_keyboard_sample_distinguishes_taps_holds_and_an_absent_key() {
         use crate::lle_enums::KeyCode;
         let mut d = Device::new();
-        let mut k = Keyboard::new(None, Some(&mut d), 0, 250);
-        k.resume(Some(&mut d), 0, 250);
+        let mut k = Keyboard::new(None, Some(&mut d));
+        k.resume(Some(&mut d));
         assert_eq!(k.state(KeyCode::NoKey), None);
         assert_eq!(k.state(KeyCode::F9), Some(KeyState::default()));
         d.key(KeyCode::F9 as u32, true);
@@ -667,10 +665,29 @@ mod tests {
     }
 
     #[test]
+    fn resuming_a_held_key_preserves_the_first_press() {
+        let mut d = Device::new();
+        let mut k = Keyboard::new(None, Some(&mut d));
+        k.resume(Some(&mut d));
+        let shift = 0x2a;
+        d.key(shift, true);
+        k.refresh(Some(&mut d), 1_000, 250);
+        k.suspend(Some(&mut d));
+        k.resume(Some(&mut d));
+        assert_eq!(k.value(shift as usize), 1);
+        assert!(!k.just_pressed(shift as usize));
+        assert!(!k.just_double_pressed(shift as usize));
+        d.key(shift, false);
+        d.key(shift, true);
+        k.refresh(Some(&mut d), 1_449, 250);
+        assert!(k.just_double_pressed(shift as usize));
+    }
+
+    #[test]
     fn press_release_and_double_press() {
         let mut d = Device::new();
-        let mut k = Keyboard::new(None, Some(&mut d), 0, 250);
-        k.resume(Some(&mut d), 0, 250);
+        let mut k = Keyboard::new(None, Some(&mut d));
+        k.resume(Some(&mut d));
         d.key(0x2a, true);
         k.refresh(Some(&mut d), 1000, 250);
         assert!(k.just_pressed(0x2a) && k.just_pressed(0xe1) && k.value(0xe1) == 1);

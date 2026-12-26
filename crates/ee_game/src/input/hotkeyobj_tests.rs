@@ -373,7 +373,7 @@ fn shift_and_a_dispatch_press_hold_and_release_on_the_system_keyboard() {
     key.set_event(HotKeyEvent::Pressed, event(18));
     key.set_event(HotKeyEvent::JustUnpressed, event(19));
     assert_eq!(key.key_count(), 2);
-    k.resume_at(0);
+    k.resume();
     key_event(0x36, true);
     k.refresh_at(10);
     assert!(!key.fire_events(sim_world));

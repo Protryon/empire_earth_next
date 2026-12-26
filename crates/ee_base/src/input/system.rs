@@ -120,7 +120,7 @@ pub fn key_names(first_id: u32) -> Vec<Vec<u8>> {
 pub fn initialize(has_window: bool, key_names_from: Option<u32>, double_press_delay: u32) {
     let names = key_names_from.map(key_names);
     let (mut keyboard_device, mut mouse_device) = (Device::new(), Device::new());
-    let keyboard = Keyboard::new(names.as_deref(), Some(&mut keyboard_device), now(), double_press_delay);
+    let keyboard = Keyboard::new(names.as_deref(), Some(&mut keyboard_device));
     if has_window {
         set_mouse_relative(true);
     }
@@ -204,14 +204,9 @@ impl SystemKeyboard {
         self.refresh_at(now());
     }
 
-    /// `Resume` at `time`: the device acquired and the whole state read again.
-    pub fn resume_at(self, time: u32) {
-        self.with(|kb, device, delay| kb.resume(Some(device), time, delay));
-    }
-
-    /// `Resume` at the clock's time.
+    /// Acquire the device and reread the held keys.
     pub fn resume(self) {
-        self.resume_at(now());
+        self.with(|kb, device, _| kb.resume(Some(device)));
     }
 
     /// `Suspend`: the device's events no longer buffered.
