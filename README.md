@@ -14,9 +14,10 @@ Open the game with WebGPU or WebGL 2. The browser uses the desktop game's Iced m
 in-game controls. On a phone, rotate to landscape for more room.
 
 - **Play solo** by choosing **Single Player**, **Play Random Map**, then **Start Game**.
-- **Play a friend** by choosing **Multiplayer** in both browsers. Select **Play as Guest** for a
-  temporary nickname, or log in with a lobby account. One person selects **Host Game**. The other
-  joins and selects **Ready**. Game and host names are public, even for password-protected games.
+- **Play a friend** in a second browser or the desktop game. In **Multiplayer**, select **Play as Guest**
+  or log in. One player chooses **Host Game**. A desktop host checks **Browser crossplay (1 vs 1)**.
+  The other player joins and selects **Ready**. Both need [matching builds and game data](tools/wasm/README.md#desktop-internet-lobby).
+  Game and host names are public, even for password-protected games.
 - **Go fullscreen** with Alt+Enter or F11, or select **Display: Full Screen** in **Game Settings**.
   Esc leaves fullscreen.
 
@@ -55,7 +56,7 @@ There is no aim to stay compatible with the original's data files, saved games o
 
 | Platform | State |
 |---|---|
-| Browser (WebAssembly) | Two-player online games between browsers and skirmishes against Age of AI or Classic. Four maps and 15 starting epochs. |
+| Browser (WebAssembly) | Two-player online games with browsers or desktop players and skirmishes against Classic or Age of AI. Four maps and 15 starting epochs. |
 | Windows x86_64 | Plays: the menus, random maps, games against computer players, LAN games through the lobby, the scenario and campaign editors, the civilization builder. |
 | macOS (Apple Silicon) | Plays: the menus, the lobby, games against computer players. |
 | Linux x86_64 | Builds and runs; it runs the headless test games. Play with the real data is less tried. |

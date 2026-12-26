@@ -59,7 +59,7 @@ def build_worker():
              "MODULARIZE=1", "EXPORT_NAME=createSimulation", "ENVIRONMENT=worker,node",
              "EXPORTED_RUNTIME_METHODS=FS"]
     probe.command("cargo", "rustc", "--locked", "--target", probe.WORKER, "--target-dir", TARGET,
-                  "--release", "-p", "ee_web_sim", "--", *[f"-Clink-arg=-s{f}" for f in flags],
+                  "--release", "-p", "ee_web_sim", "--bin", "ee_web_sim", "--", *[f"-Clink-arg=-s{f}" for f in flags],
                   "-Clink-arg=-O1", env=env)
     for ext in ("js", "wasm"):
         name = f"ee_web_sim.{ext}"
@@ -135,7 +135,8 @@ def packs(data):
 
     def flush():
         blob = gzip.compress(payload, compresslevel=4, mtime=0)
-        blocks.append(dict(name=publish(blob, "pack"), bytes=len(blob), files=files.copy()))
+        blocks.append(dict(name=publish(blob, "pack"), bytes=len(blob), files=files.copy(),
+                           unpacked=hashlib.sha256(payload).hexdigest()))
         files.clear()
         payload.clear()
 

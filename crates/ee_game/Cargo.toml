@@ -14,6 +14,8 @@ name = "ee-sim"
 path = "src/bin/ee_sim.rs"
 
 [dependencies]
+ee_play = { path = "../ee_play" }
+ee_web_api = { path = "../ee_web_api" }
 # the lobby protocol's types, read by the Internet screens' seam (iced_ui/lobby_screens/backend.rs)
 ee_lobby_api = { path = "../ee_lobby_api" }
 ee_net = { path = "../ee_net" }
@@ -40,6 +42,10 @@ ee_mods = { path = "../ee_mods" }
 ee_net_tcp = { path = "../ee_net_tcp" }
 ee_render = { path = "../ee_render" }
 ee_sim = { path = "../ee_sim" }
+ee_web_sim = { path = "../ee_web_sim" }
+tokio.workspace = true
+reqwest.workspace = true
+sha2 = "0.10.9"
 # the Internet game's launch over the relay (its options and peers)
 ee_lobby_client = { path = "../ee_lobby_client" }
 ee_game_platform = { path = "../ee_game_platform" }

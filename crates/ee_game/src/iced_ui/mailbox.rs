@@ -129,6 +129,10 @@ pub(super) enum ScreenMessage {
 /// What the threads hand each other.
 #[derive(Default)]
 pub(super) struct Mailbox {
+    #[cfg(not(test))]
+    pub(super) crossplay: Option<std::sync::Arc<super::crossplay::Session>>,
+    #[cfg(not(test))]
+    pub(super) crossplay_status: String,
     /// the iced screens up, bottom first (the UI thread's last pump): the top one gets the input
     pub(super) stack: Vec<ScreenId>,
     /// the ids of the world's forms (the HUD, the editor) in stack order, the covered ones too: the UI thread's stack,

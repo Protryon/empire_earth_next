@@ -182,6 +182,11 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
         problem::text(code, &self.lookup)
     }
 
+    #[cfg(all(not(target_os = "unknown"), not(test)))]
+    pub(super) fn game_error(&mut self, text: String) {
+        self.dialog = Some(Dialog::Message { title: "Crossplay".into(), text });
+    }
+
     fn show_problem(&mut self, code: ProblemCode) {
         let title = problem::title(&self.lookup);
         self.dialog = Some(Dialog::Message { title, text: self.problem_text(code) });
@@ -265,8 +270,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             .iter()
             .map(|game| {
                 let mismatch = state
-                    .identity
-                    .as_ref()
+                    .for_game(game)
                     .zip(game.identity.as_ref())
                     .and_then(|(mine, host)| crate::identity::mismatch(mine, host));
                 wi::LobbyGameRow {
@@ -500,7 +504,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
         let Some(id) = self.games.id(number).cloned() else { return };
         let Some(game) = self.state().games.iter().find(|g| g.id == id) else { return };
         // the build, data and mods must match the host's: the server would refuse, so say why before asking
-        if let (Some(mine), Some(theirs)) = (&self.state().identity, &game.identity) {
+        if let (Some(mine), Some(theirs)) = (self.state().for_game(game), &game.identity) {
             if let Some(code) = mine.refusal(theirs) {
                 return self.show_problem(code);
             }
@@ -526,7 +530,16 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             }
             Dialog::CreateGame => lobby_dialogs::LobbyDialog::CreateGame {
                 internet: true,
-                form: crate::lobby::types::CreateGame::default(),
+                form: crate::lobby::types::CreateGame {
+                    crossplay: (self.state().duel.is_some()
+                        && self
+                            .state()
+                            .identity
+                            .as_ref()
+                            .is_some_and(|id| !super::duel::is_duel(id) && id.mods.is_none()))
+                    .then_some(false),
+                    ..Default::default()
+                },
             },
             Dialog::AddFriend => lobby_dialogs::LobbyDialog::AddFriend(lobby_dialogs::AddFriendDialog::new()),
             Dialog::GameFiles { mode, files, selected } => {
@@ -579,12 +592,15 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             (Dialog::CreateGame, A::CreateGame(form)) => {
                 use crate::lobby::types::GameAccess;
                 let password = (form.access == GameAccess::Password).then_some(form.password);
-                self.send(LobbyAction::HostGame(HostGame {
+                let duel =
+                    form.crossplay == Some(true) || self.state().identity.as_ref().is_some_and(super::duel::is_duel);
+                let game = HostGame {
                     name: form.name,
                     password,
-                    max_players: ws::MAX_PLAYER_SLOTS as u8,
+                    max_players: if duel { 2 } else { ws::MAX_PLAYER_SLOTS as u8 },
                     skill: skill_level(form.skill),
-                }));
+                };
+                self.send(if duel { LobbyAction::HostDuel(game) } else { LobbyAction::HostGame(game) });
             }
             (Dialog::AddFriend, A::AddFriend(name)) => {
                 let user = self.known_user(&name);
@@ -706,6 +722,10 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
         };
         let me = state.me().cloned();
         let host = staging.game.host.id.clone();
+        let (map_types, colors) = match &state.duel {
+            Some(profile) if state.in_duel() => (profile.maps.clone(), vec![[0, 0, 255], [255, 0, 0]]),
+            _ => (map_types, colors),
+        };
         let mut slots = Vec::new();
         let mut observers = Vec::new();
         for slot in &staging.slots {
@@ -850,7 +870,11 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             ..Default::default()
         };
         while snap.slots.len() < ws::MAX_PLAYER_SLOTS {
-            snap.slots.push(ws::PlayerSlot::open(snap.slots.len() as u8));
+            let mut slot = ws::PlayerSlot::open(snap.slots.len() as u8);
+            if state.in_duel() {
+                slot.kind = ws::SlotKind::Closed;
+            }
+            snap.slots.push(slot);
         }
         snap.slots.truncate(ws::MAX_PLAYER_SLOTS);
         snap.observers.truncate(ws::MAX_OBSERVER_SLOTS);
@@ -861,6 +885,21 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
     /// changes with the shared file; a cancel keeps the room's), the rest goes to the service.
     pub fn staging_action(&mut self, action: ws::Action) -> StagingCommand {
         use ws::Action as A;
+        if self.state().in_duel() {
+            let reason = if !super::duel::allowed(&action) {
+                Some("Two-player games use fixed rules. The host can choose the map and starting epoch.")
+            } else if matches!(action, A::LaunchGame)
+                && self.state().staging.as_ref().is_none_or(|s| s.game.players != 2)
+            {
+                Some("Wait for another player to join.")
+            } else {
+                None
+            };
+            if let Some(text) = reason {
+                self.dialog = Some(Dialog::Message { title: "Crossplay".into(), text: text.into() });
+                return StagingCommand::None;
+            }
+        }
         let listed = match action {
             A::SetGameMode(ws::GameMode::SavedGame) => Some(ApiMode::SavedGame),
             A::SetGameMode(ws::GameMode::Scenario) => Some(ApiMode::Scenario),

@@ -47,7 +47,7 @@ fn make_services(
     let remember = ee_net::lobby::RememberStore::in_profile(profile);
     let service = ee_net::lobby::LobbyService::from_config(&version, handle, remember);
     let identity = crate::gamecpp::entry::lobby_identity(build);
-    let backend = Box::new(super::service_backend::ServiceBackend::new(service, Some(identity)));
+    let backend = Box::new(super::service_backend::ServiceBackend::new(service, Some(identity)).discover_duels(handle));
     let internet = Service::new(backend);
     let lan = super::lan_protocol_live::make_lan(handle, &version, build);
     (internet, lan)
@@ -74,6 +74,25 @@ pub(in super::super) fn poll() {
     let (launches, staging, me, file) = with_service(|service| {
         let launches = service.lobby.poll();
         service.launched += launches.len() as u32;
+        if let Some(session) = super::super::mailbox(|m| m.crossplay.clone()) {
+            let state = service.lobby.state();
+            if state.staging.as_ref().is_some_and(|room| room.game.id == session.game) {
+                let outgoing = {
+                    let mut chat = session.chat.lock();
+                    let before = chat.received;
+                    for line in state.staging_chat.iter().filter(|line| line.seq >= before) {
+                        chat.received = line.seq.saturating_add(1);
+                        if line.line.from.presence == ee_lobby_api::Presence::InGame && chat.incoming.len() < 32 {
+                            chat.incoming.push((line.line.from.name.clone(), line.line.text.clone()));
+                        }
+                    }
+                    std::mem::take(&mut chat.outgoing)
+                };
+                for (text, team_only) in outgoing {
+                    service.lobby.backend_mut().send(super::backend::LobbyAction::StagingChat { text, team_only });
+                }
+            }
+        }
         let state = service.lobby.state();
         (launches, state.staging.clone(), state.me().cloned(), state.game_file.clone())
     });

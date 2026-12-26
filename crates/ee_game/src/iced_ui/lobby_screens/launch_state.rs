@@ -64,6 +64,9 @@ pub(super) struct Making {
 pub(super) enum Phase {
     #[default]
     Idle,
+    /// A desktop player is using a shared two-player start, in this same window.
+    #[cfg(not(test))]
+    Crossplay(std::sync::Arc<super::super::crossplay::Session>),
     /// The relay is being opened, on a thread that sends how it went.
     Opening {
         making: Making,

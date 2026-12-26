@@ -39,6 +39,39 @@ pub fn drive_lobby(
         (protocol && super::protocol_live::with(|l| l.in_staging())) || super::lan_protocol_live::in_staging(),
     );
     super::lobby_launch::pump(sim_world, world_cell);
+    if super::super::mailbox(|m| m.crossplay.is_some()) {
+        // Preserve the platform cursor at event time, including releases
+        // after a drag has crossed a panel.
+        if let Some(e) = event {
+            if let Some(input) = events::to_iced(e) {
+                let pointer =
+                    crate::ui_runtime::ui_objects::mouse().map_or_else(Default::default, |mouse| mouse.position());
+                let at = matches!(input, Event::Mouse(_)).then_some(iced_core::Point::new(pointer.x, pointer.y));
+                super::super::mailbox(|m| {
+                    if let Platform::MouseDown(button) | Platform::MouseUp(button) = e {
+                        m.events.push((
+                            Event::Keyboard(iced_core::keyboard::Event::ModifiersChanged(events::modifiers(
+                                button.modifiers,
+                            ))),
+                            None,
+                        ));
+                    }
+                    m.events.push((input, at));
+                });
+            }
+        }
+        return matches!(
+            event,
+            Some(
+                Platform::Close
+                    | Platform::Resized { .. }
+                    | Platform::FocusGained { .. }
+                    | Platform::FocusLost
+                    | Platform::Minimized
+                    | Platform::Restored
+            )
+        );
+    }
     let dialog = shell::has_dialog()
         || (protocol && super::protocol_live::with(|l| l.dialog().is_some()))
         || (lan && super::lan_protocol_live::has_dialog());

@@ -388,6 +388,7 @@ fn games_host_join_password_and_identity_mismatch() {
         access: crate::lobby::types::GameAccess::Password,
         password: "pw".into(),
         skill: 2,
+        crossplay: None,
     };
     l.dialogs_action(lobby_dialogs::Action::CreateGame(form));
     assert_eq!(

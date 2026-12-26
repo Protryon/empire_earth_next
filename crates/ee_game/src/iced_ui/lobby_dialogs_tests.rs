@@ -596,6 +596,7 @@ fn host_form_tracks_access_skill_password_and_input_limits() {
             access: GameAccess::Password,
             password: "p".repeat(32),
             skill: 4,
+            crossplay: None,
         })]
     );
     s.update(Message::SelectGameSkill(0));
@@ -608,6 +609,7 @@ fn host_form_tracks_access_skill_password_and_input_limits() {
             access: GameAccess::AskToJoin,
             password: String::new(),
             skill: 0,
+            crossplay: None,
         })]
     );
     assert_eq!(s.update(Message::CancelGame), vec![Action::DismissDialog]);

@@ -1,9 +1,9 @@
 //! Feed the desktop command layout with the selected class and the player's live technology tree.
-use crate::game::Game;
-pub(super) use ee_game::hud::panel_layout::production_button;
-use ee_game::hud::panel_layout::{panel_buttons, EeScreensPanelResearch, EeScreensPanelView, PanelAction, PanelMode};
-use ee_game::iced_ui::hud::{Assets, Behavior, CommandFace, Control, FormationKind};
+pub(super) use crate::hud::panel_layout::production_button;
+use crate::hud::panel_layout::{panel_buttons, EeScreensPanelResearch, EeScreensPanelView, PanelAction, PanelMode};
+use crate::iced_ui::hud::{Assets, Behavior, CommandFace, Control, FormationKind};
 use ee_hud::panel::{Command, TRADES};
+use ee_play::game::Game;
 use ee_web_api::{Actor, Choice};
 use std::collections::HashMap;
 
@@ -39,7 +39,7 @@ fn technology(game: &Game, actor: &Actor, choice: &Choice, id: i32) -> Binding {
         .tech
         .get(&tech)
         .filter(|s| game.product(s.hotkey) == Some(tech))
-        .and_then(|s| crate::input::label(s.hotkey));
+        .and_then(|s| ee_play::input::label(s.hotkey));
     let verb = if choice.spell.is_some() {
         "Cast"
     } else if choice.place {
@@ -104,14 +104,14 @@ fn command(game: &Game, actor: &Actor, strings: &HashMap<u32, String>, c: Comman
         Command::AtomicBomberRally if !game.frame.players.iter().any(|p| p.id == actor.owner && p.epoch >= 10) => {
             return None
         }
-        _ => crate::input::command_name(c, actor.locked)?,
+        _ => ee_play::input::command_name(c, actor.locked)?,
     };
     let key = game
         .assets
         .buttons
         .get(&value)
         .filter(|&&key| game.product(key).is_none())
-        .and_then(|&key| crate::input::label(key));
+        .and_then(|&key| ee_play::input::label(key));
     if help.is_empty() {
         help = name.replace('-', " ");
     }

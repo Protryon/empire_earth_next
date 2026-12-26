@@ -205,6 +205,7 @@ resource,key,text
 "CreateAccountCtrl","Year","年"
 "CreateGameDialog","AskToJoin","詢問加入"
 "CreateGameDialog","CreateGame","創造遊戲"
+"CreateGameDialog","Crossplay","與瀏覽器玩家連線（1 對 1）"
 "CreateGameDialog","GameName","遊戲名稱:"
 "CreateGameDialog","InviteOnly","限邀請"
 "CreateGameDialog","Open","開啟"

@@ -1,0 +1,445 @@
+//! Draw crossplay into the game's existing graphics device and Iced overlay.
+//! The view never borrows a world. Only the simulation thread advances it.
+use super::{
+    super::{
+        chat_input, hud,
+        mailbox::{mailbox, ScreenMessage as Message},
+        modal_dialog as modal, pause_menu,
+        play_hud::{Intent, PlayHud},
+        theme,
+        ui_db::UiDb,
+        ScreenId,
+    },
+    link::{Input, Session},
+};
+use crate::menu::{chat::ChatEvent, main_game_options::OptionsEvent};
+use ee_base::string_ids;
+use ee_iced::{
+    overlay::{Backdrop, Layer},
+    Overlay, Target,
+};
+use ee_play::{
+    game::Game,
+    gpu::{Gpu, Image},
+    scene,
+};
+use iced_core::{Event, Point, Size};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+    time::Instant,
+};
+
+mod controls;
+use controls::Controls;
+
+enum Dialog {
+    Loading,
+    Result,
+    Confirm(OptionsEvent),
+    Disband,
+    Notice,
+}
+
+pub(in crate::iced_ui) struct View {
+    pub session: Arc<Session>,
+    game: Option<Game>,
+    map: Option<Gpu>,
+    images: HashMap<String, Option<Image>>,
+    hud: PlayHud,
+    pause: pause_menu::PauseMenu,
+    chat: chat_input::ChatInputDialog,
+    modal: modal::ModalDialogScreen,
+    strings: HashMap<u32, String>,
+    controls: Controls,
+    menu: bool,
+    composing: bool,
+    dialog: Option<Dialog>,
+    paused: bool,
+    ended: bool,
+    last: Instant,
+    recent: Vec<String>,
+    probes: bool,
+    icons: HashSet<String>,
+}
+
+fn text(id: u32) -> String {
+    u16::try_from(id).ok().and_then(ee_base::util::strings::resource_string).unwrap_or_default().to_owned()
+}
+
+fn pause_text(paused: bool) -> pause_menu::Texts {
+    let mut labels = pause_menu::Texts::duel(text, paused);
+    // The desktop settings screen is owned by the lobby underneath this game.
+    for (button, show) in pause_menu::BUTTONS.iter().zip(&mut labels.visible) {
+        if button.event == OptionsEvent::Settings {
+            *show = false;
+        }
+    }
+    labels
+}
+
+fn chat_text() -> chat_input::Snapshot {
+    chat_input::Snapshot {
+        title: text(string_ids::IDS_MENU_CHAT),
+        radio_labels: [
+            string_ids::IDS_MENU_ALLIES,
+            string_ids::IDS_MENU_ALL,
+            string_ids::IDS_MENU_ENEMIES,
+            string_ids::IDS_MENU_CUSTOM,
+        ]
+        .map(text),
+        ..Default::default()
+    }
+}
+
+impl View {
+    pub(in crate::iced_ui) fn new(session: Arc<Session>, db: &UiDb) -> Result<Self, String> {
+        let hud = PlayHud::new(hud::Assets::load(db)?);
+        let strings = (0..=u16::MAX)
+            .filter_map(|id| ee_base::util::strings::resource_string(id).map(|s| (u32::from(id), s.to_owned())))
+            .collect();
+        let mut view = Self {
+            session,
+            game: None,
+            map: None,
+            images: Default::default(),
+            hud,
+            pause: pause_menu::PauseMenu::new(pause_menu::Assets::load(db)?, pause_text(false)),
+            chat: chat_input::ChatInputDialog::new(chat_input::Assets::load(db)?, chat_text()),
+            modal: modal::ModalDialogScreen::new(modal::Assets::load(db)?, Default::default()),
+            strings,
+            controls: Default::default(),
+            menu: false,
+            composing: false,
+            dialog: None,
+            paused: false,
+            ended: false,
+            last: Instant::now(),
+            recent: Vec::new(),
+            icons: Default::default(),
+            probes: std::env::var_os("EE_TEST_UI").is_some(),
+        };
+        view.prompt(Dialog::Loading, format!("Connecting to {}…", view.session.opponent));
+        Ok(view)
+    }
+
+    fn prompt(&mut self, dialog: Dialog, message: String) {
+        let confirm = matches!(dialog, Dialog::Confirm(_) | Dialog::Disband);
+        let mode = if confirm {
+            modal::DialogMode::Question
+        } else if matches!(dialog, Dialog::Loading) {
+            modal::DialogMode::Cancel
+        } else {
+            Default::default()
+        };
+        self.modal.set_snapshot(modal::Snapshot {
+            message,
+            mode,
+            ok_label: text(if confirm { string_ids::IDS_YES } else { string_ids::IDS_MENU_OK }),
+            no_label: text(string_ids::IDS_NO),
+            cancel_label: text(string_ids::IDS_MENU_CANCEL),
+            ..Default::default()
+        });
+        self.dialog = Some(dialog);
+    }
+
+    fn answer(&mut self, yes: bool) {
+        match self.dialog.take() {
+            Some(Dialog::Loading | Dialog::Result) => self.session.exit(),
+            Some(Dialog::Confirm(event)) if yes => self.options(event),
+            Some(Dialog::Disband) if yes => {
+                if let Some(game) = &mut self.game {
+                    game.action("disband", 0, Default::default());
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn options(&mut self, event: OptionsEvent) {
+        if let Some((id, yes)) = event.confirmation() {
+            self.prompt(Dialog::Confirm(yes), text(id));
+            return;
+        }
+        match event {
+            OptionsEvent::ExitYes => self.session.exit(),
+            OptionsEvent::Pause => self.send(Input::Pause(!self.paused)),
+            OptionsEvent::ResignYes => {
+                if let Some(game) = &mut self.game {
+                    game.action("resign", 0, Default::default());
+                }
+                self.send(Input::Pause(false));
+            }
+            _ => {}
+        }
+        self.menu = false;
+    }
+
+    fn send(&mut self, input: Input) {
+        if let Err(error) = self.session.send(input) {
+            if !self.ended {
+                self.session.display.lock().error.get_or_insert(error);
+            }
+        }
+    }
+
+    fn intent(&mut self, intent: Intent) {
+        match intent {
+            Intent::Menu => {
+                self.menu = true;
+                self.pause.set_texts(pause_text(self.paused));
+            }
+            Intent::Disband => self.prompt(Dialog::Disband, "Disband selected units?".into()),
+            Intent::Messages => {
+                let messages = self.recent.join("\n");
+                self.prompt(Dialog::Notice, if messages.is_empty() { "No messages.".to_owned() } else { messages });
+            }
+            Intent::Chat => {
+                self.chat.set_snapshot(chat_text());
+                self.composing = true;
+            }
+            Intent::Flare => self.hud.message(String::new(), "No allied players in this game.".to_owned(), clock()),
+        }
+    }
+
+    fn update(&mut self, message: Message) {
+        match message {
+            Message::Hud(message) => {
+                let mut events = Vec::new();
+                if let Some(game) = &mut self.game {
+                    self.hud.update(game, message, &mut events);
+                }
+                for intent in events {
+                    self.intent(intent);
+                }
+            }
+            Message::PauseMenu(msg) => {
+                if let Some(action) = self.pause.update(msg) {
+                    self.options(action)
+                }
+            }
+            Message::ModalDialog(msg) => {
+                for action in self.modal.update(msg) {
+                    if let modal::Action::TriggerButton(button) = action {
+                        self.answer(button == modal::DialogButton::Ok);
+                    }
+                }
+            }
+            Message::ChatInput(msg) => {
+                for action in self.chat.update(msg) {
+                    if let chat_input::Action::Event(event) = action {
+                        if event == ChatEvent::Send {
+                            let text = self.chat.text().trim().chars().take(256).collect::<String>();
+                            if !text.is_empty() {
+                                let team = matches!(
+                                    self.chat.recipient(),
+                                    chat_input::Recipient::Allies | chat_input::Recipient::Custom
+                                );
+                                self.session.chat.lock().outgoing.push((text, team));
+                            }
+                        }
+                        self.composing = false;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn sync(&mut self, size: Size) {
+        let (assets, state, paused, finished, error) = {
+            let mut next = self.session.display.lock();
+            (next.assets.take(), next.frame.take(), next.paused, next.finished, next.error.take())
+        };
+        if let Some(assets) = assets {
+            self.game = Some(Game::new(assets))
+        }
+        if self.paused != paused {
+            self.paused = paused;
+            self.pause.set_texts(pause_text(paused));
+        }
+        let mut error = error;
+        if let Some(game) = &mut self.game {
+            game.camera.size = [size.width, size.height];
+            if let Some((response, models)) = state {
+                if let Err(problem) = game.receive(response, &models) {
+                    error = Some(problem.to_owned());
+                } else if matches!(self.dialog, Some(Dialog::Loading)) {
+                    self.dialog = None;
+                }
+            }
+            if self.controls.focused && self.dialog.is_none() && !self.menu && !self.composing {
+                let dt = self.last.elapsed().as_secs_f32().min(0.1);
+                self.controls.move_camera(game, dt);
+            }
+            if let Some(ping) = &mut game.ping {
+                ping.remaining -= self.last.elapsed().as_secs_f32();
+                if ping.remaining <= 0. {
+                    game.ping = None
+                }
+            }
+            if !game.notice.is_empty() {
+                self.hud.message(String::new(), std::mem::take(&mut game.notice), clock());
+            }
+        }
+        self.last = Instant::now();
+        let lines = std::mem::take(&mut self.session.chat.lock().incoming);
+        for (name, line) in lines {
+            if self.recent.len() >= 8 {
+                self.recent.remove(0);
+            }
+            self.recent.push(format!("{name} - {line}"));
+            self.hud.message(name, line, clock());
+        }
+        if !self.ended && (error.is_some() || finished) {
+            self.ended = true;
+            self.menu = false;
+            self.composing = false;
+            let result =
+                error.unwrap_or_else(|| self.game.as_ref().map(|game| game.frame.result.clone()).unwrap_or_default());
+            self.prompt(Dialog::Result, result);
+        }
+    }
+
+    fn draw_map(&mut self, target: &Target<'_>) {
+        let Some(game) = &self.game else { return };
+        if game.terrain.side == 0 {
+            return;
+        }
+        if self.map.as_ref().is_none_or(|pass| !pass.matches(target.device, target.format)) {
+            self.images.clear();
+            self.map = Some(Gpu::new(target.device, target.queue, target.format, target.physical));
+        }
+        let gpu = self.map.as_mut().expect("created a map pass");
+        gpu.resize(target.physical);
+        let list = scene::build(game);
+        // Decode a small number of local pictures per frame as they come into
+        // view. Use the player's original/4x setting and cosmetic overrides.
+        let mut budget = 4;
+        for (_, key) in list.keys() {
+            if budget == 0 {
+                break;
+            }
+            if !key.is_empty()
+                && !self.images.contains_key(key)
+                && game.assets.images.contains_key(key)
+                && !key.contains(['/', '\\', ':'])
+                && !key.starts_with('.')
+            {
+                let image = theme::texture(key).ok().map(|pic| gpu.image(pic.width, pic.height, &pic.pixels));
+                self.images.insert(key.clone(), image);
+                budget -= 1;
+            }
+        }
+        gpu.draw(target.view, &list, |key| self.images.get(key).and_then(Option::as_ref));
+    }
+}
+
+fn clock() -> u64 {
+    ee_base::plat_core::time::milliseconds64()
+}
+
+impl View {
+    pub(in crate::iced_ui) fn present(
+        &mut self,
+        system: &mut ee_render::renderer::system::System,
+        overlay: &mut Overlay<Message, ScreenId>,
+        events: Vec<(Event, Option<Point>)>,
+        pointer: Point,
+        clipboard: &mut dyn iced_core::Clipboard,
+    ) {
+        self.handle(events, pointer, overlay);
+        crate::rts::frame::overlay(system, &mut |t| {
+            let target = Target {
+                adapter: t.adapter,
+                device: t.device,
+                queue: t.queue,
+                view: t.view,
+                format: t.format,
+                physical: t.physical,
+                logical: t.logical,
+            };
+            let size = Size::new(t.logical.0 as f32, t.logical.1 as f32);
+            self.sync(size);
+            let ready = self.game.as_ref().is_some_and(|game| game.terrain.side > 0);
+            if ready {
+                self.draw_map(&target);
+            }
+            let mut drawn = Vec::new();
+            let mut report = String::new();
+            let mut layers = Vec::new();
+            if let Some(game) = self.game.as_ref().filter(|_| ready) {
+                self.hud.screen.set_render_scale(target.scale());
+                let snapshot = self.hud.snapshot(&self.strings, game, size, self.paused, true, clock());
+                if self.probes {
+                    let controls = self.hud.describe(game, &snapshot, size, 1., 0., &mut self.icons);
+                    report = format!(
+                        "crossplay {} {} {} {}\n",
+                        u8::from(self.paused),
+                        game.hud(),
+                        controls,
+                        u8::from(self.ended)
+                    );
+                }
+                self.hud.screen.set_snapshot(snapshot);
+                self.controls.hit = self.hud.screen.hit_rects(size);
+                self.hud.screen.set_pointer(
+                    pointer,
+                    !self.menu && !self.composing && self.dialog.is_none(),
+                    size,
+                    clock(),
+                );
+                drawn.push(ScreenId::Hud);
+                layers.push(Layer {
+                    key: ScreenId::Hud,
+                    initial_focus: None,
+                    element: self.hud.screen.view::<ee_iced::Renderer>(size).map(Message::Hud),
+                });
+            }
+            if self.menu {
+                self.pause.set_render_scale(target.scale());
+                drawn.push(ScreenId::PauseMenu);
+                layers.push(Layer {
+                    key: ScreenId::PauseMenu,
+                    initial_focus: None,
+                    element: self.pause.view::<ee_iced::Renderer>(size).map(Message::PauseMenu),
+                });
+            }
+            if self.composing {
+                self.chat.set_render_scale(target.scale());
+                drawn.push(ScreenId::ChatInput);
+                layers.push(Layer {
+                    key: ScreenId::ChatInput,
+                    initial_focus: Some(chat_input::INPUT_ID),
+                    element: self.chat.view::<ee_iced::Renderer>(size).map(Message::ChatInput),
+                });
+            }
+            if self.dialog.is_some() {
+                self.modal.set_render_scale(target.scale());
+                drawn.push(ScreenId::ModalDialog);
+                layers.push(Layer {
+                    key: ScreenId::ModalDialog,
+                    initial_focus: None,
+                    element: self.modal.view::<ee_iced::Renderer>(size).map(Message::ModalDialog),
+                });
+            }
+            let backdrop = if ready { Backdrop::Keep } else { Backdrop::Clear(iced_core::Color::BLACK) };
+            let messages = overlay.frame(&target, pointer, backdrop, None, clipboard, |_| layers);
+            for message in messages {
+                self.update(message);
+            }
+            let orders = self.game.as_mut().map(|game| std::mem::take(&mut game.orders)).unwrap_or_default();
+            if !orders.is_empty() && !self.ended {
+                self.send(Input::Orders(orders));
+            }
+            mailbox(|m| {
+                m.drawn = drawn;
+                m.drawn_frames += 1;
+                m.probed = overlay.probed().to_vec();
+                m.crossplay_status = report;
+                m.text_focused = overlay.text_focused();
+                m.focusable_bounds = overlay.focusable_bounds().to_vec();
+            });
+        });
+    }
+}

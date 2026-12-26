@@ -9,6 +9,7 @@ use super::ScreenId;
 pub(crate) mod backend;
 pub(crate) mod browser;
 pub(super) mod chat;
+pub(crate) mod duel;
 pub(crate) mod fonts;
 // the LAN lobby on the lobby protocol (`lan.protocol: lobby`): its backend, browser and launch hand-off
 pub(crate) mod lan_backend;

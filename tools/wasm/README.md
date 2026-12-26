@@ -72,12 +72,13 @@ this checkout, add `--exe build/game/EE-SIM.exe` on Windows.
 - WebGPU is preferred and WebGL 2 is the
   fallback. Append `?renderer=gl` to force the fallback. Use HTTPS or loopback.
 
-## Play another browser
+## Play another browser or desktop player
 
-Open [the hosted client](https://play.eenext.workers.dev/) in two browsers. Choose **Multiplayer**.
+Open [the hosted client](https://play.eenext.workers.dev/) or the matching desktop version. Choose **Multiplayer**.
 Select **Play as Guest** for a temporary name. Enter a nickname first or leave the username blank
 to get one automatically. Guest names start with `~`. You can also create an account or log in.
-One player chooses **Host Game**. The host and game names appear in the public list
+One player chooses **Host Game**. If hosting on desktop, check **Browser crossplay (1 vs 1)**.
+A desktop player joining a browser game can join directly. The host and game names appear in the public list
 even for password-protected games. Share any password privately. The second player selects the game,
 joins and clicks **Ready**. The host then clicks **Start Game**.
 
@@ -109,8 +110,22 @@ An empty `server` keeps LAN-only play. Self-hosted lobbies are supported.
 Desktop and browser clients use the same `/v1` accounts, lobby, event stream and WebSocket relay.
 The game list checks crate version, Git commit, simulation content and active simulation mods
 including their settings. The browser checks its two-player openings and simulation packs.
-Texture quality does not affect this data check. A standard native game and a browser duel
-currently have different match formats.
+The desktop game checks its local simulation files against the browser release when opening the
+Internet lobby. The crossplay option appears when that check succeeds and simulation mods are off.
+Both players need the same commit. Texture quality can differ. A desktop host can leave the box
+unchecked to play standard desktop matches with the full desktop setup options.
+
+Crossplay uses the same two-player rules, Rust simulation and Iced HUD on both machines. The desktop
+client downloads the selected starting save and media index from the play service. It keeps using
+its own game files. The lobby relays commands and both players check the outcome locally.
+
+To test a matching local build with Wrangler running, use the desktop fixture and Playwright.
+Run a second time with `--native-host` to swap the host. Each test creates a temporary private game
+and checks both simulations at pause and after resignation.
+
+```powershell
+python -I tools/wasm/crossplay_test.py http://127.0.0.1:8795/ --exe build/rust/release/ee-aoc.exe --data build/sim/stage/web-ci --slot 7
+```
 
 For a local server on port 8795, run `cargo test --locked -p ee_lobby_edge --test desktop -- --ignored`.
 The tests run desktop clients through account and guest sign-in, SSE, private staging, scenario transfer,

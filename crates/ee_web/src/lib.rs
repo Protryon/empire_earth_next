@@ -1,16 +1,7 @@
 //! Browser-hosted game view and controls. No gameplay runs on a server.
 #![forbid(unsafe_code)]
 
-pub mod assets;
-pub mod camera;
-pub mod game;
-pub mod hud;
-mod input;
-pub mod scene;
-mod view;
-
-#[path = "../../ee_web_probe/src/stream.rs"]
-pub mod stream;
+pub use ee_play::{assets, camera, game, hud, input, scene, stream};
 
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 #[path = "../../ee_web_probe/src/download.rs"]

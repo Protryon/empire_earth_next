@@ -264,6 +264,10 @@ pub fn fixture_lines() -> String {
             return String::new();
         }
         let mut out = format!("iced_top_form {}\n", m.top_form.map_or(0, ScreenId::number));
+        #[cfg(not(test))]
+        if m.crossplay.is_some() {
+            out.push_str(&m.crossplay_status);
+        }
         out.push_str(&format!("iced_drawn {}", m.drawn_frames));
         for screen in &m.drawn {
             out.push_str(&format!(" {screen:?}"));

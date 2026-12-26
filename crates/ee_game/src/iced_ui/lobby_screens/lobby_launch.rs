@@ -61,6 +61,9 @@ fn set_phase(phase: Phase) {
 /// and its relay. (It would go on, at the next visit too, and a relay not yet used would carry the next game, a single
 /// player's too.)
 pub fn give_up() {
+    if let Some(session) = super::super::mailbox(|m| m.crossplay.take()) {
+        session.exit();
+    }
     if with_launch(LaunchState::give_up) {
         eprintln!("lobby: left while a game was launched: the launch is given up");
         session::abandon();
@@ -99,6 +102,16 @@ fn prepare(
 /// names, held as `file`) written where the game loads it, then the relay opens on a thread of its own; [`pump`]
 /// goes on.
 pub(super) fn begin(launch: Launch, staging: Option<&Staging>, me: Option<&Id>, file: Option<&(String, FileData)>) {
+    if let Some(room) = staging.filter(|s| s.game.identity.as_ref().is_some_and(super::duel::is_duel)) {
+        let result = begin_crossplay(launch, room, me);
+        if let Err(problem) = result {
+            super::protocol_live::with(|lobby| {
+                lobby.staging_action(super::super::lobby_staging::Action::LeaveGame);
+                lobby.game_error(problem);
+            });
+        }
+        return;
+    }
     let Some(plan) = prepare(&launch, staging, me, file) else { return };
     let Some(protocol) = crate::ui_runtime::ui_objects::network() else {
         eprintln!("lobby: no network: the launch of {} is dropped", launch.game_id);
@@ -147,9 +160,38 @@ fn write_game_file(load_type: u32, name: &str, bytes: &[u8]) -> Result<(), Strin
     Ok(())
 }
 
+/// Keep the original lobby and renderer alive during a crossplay match.
+fn begin_crossplay(launch: Launch, room: &Staging, me: Option<&Id>) -> Result<(), String> {
+    let profile = super::protocol_live::with(|lobby| lobby.state().duel.clone()).ok_or("Game data not available")?;
+    let (opening, opponent) = profile.seat(room, &launch, me)?;
+    let server = ee_net::lobby::settings::read().server.ok_or("Internet games are disabled")?;
+    let runtime = crate::ui_runtime::ui_objects::network().ok_or("No network")?.runtime().clone();
+    let session =
+        super::super::crossplay::Session::begin(runtime, server, launch, opening.clone(), opponent.to_owned())?;
+    super::super::mailbox(|m| {
+        m.events.clear();
+        m.crossplay = Some(session.clone());
+    });
+    set_phase(Phase::Crossplay(session));
+    Ok(())
+}
+
 /// Once a pump (the UI thread): the next step of the launch.
 pub(super) fn pump(sim_world: &mut ee_sim::World, world_cell: &'static crate::sim_world::WorldCell) {
     let next = match with_launch(|launch| launch.phase.take()) {
+        Phase::Crossplay(session) if session.leaving() => {
+            super::super::mailbox(|m| {
+                m.crossplay = None;
+                m.events.clear();
+            });
+            super::protocol_live::with(|lobby| {
+                if lobby.state().staging.as_ref().is_some_and(|s| s.game.id == session.game) {
+                    lobby.staging_action(super::super::lobby_staging::Action::LeaveGame);
+                }
+            });
+            Phase::Idle
+        }
+        Phase::Crossplay(session) => Phase::Crossplay(session),
         Phase::Opening { making, opened } => match opened.try_recv() {
             Ok(Ok(relay)) => match world_cell.network() {
                 Some(protocol) => {

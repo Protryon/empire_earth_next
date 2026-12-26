@@ -113,6 +113,7 @@ pub enum Message {
     GameNameChanged(String),
     GamePasswordChanged(String),
     GameAccessChanged(GameAccess),
+    ToggleCrossplay,
     ToggleGameSkills,
     SelectGameSkill(u8),
     ConfirmGame,

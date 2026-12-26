@@ -42,6 +42,17 @@ pub struct Game {
 }
 
 impl Game {
+    pub fn mini(&mut self, x: f32, y: f32, order: bool, shift: bool) {
+        let p = self.from_mini([x, y]);
+        if order {
+            self.context(p, None, Modifiers { shift, ctrl: false })
+        } else {
+            self.follow = None;
+            self.camera.jump(&self.terrain, p);
+            self.dirty = true;
+        }
+    }
+
     pub fn new(assets: Assets) -> Self {
         Self {
             assets: std::rc::Rc::new(assets),
@@ -223,7 +234,7 @@ impl Game {
 
     /// Selection shortcuts and group recall add units. A Shift-click on the
     /// map, by contrast, toggles the individual unit under the cursor.
-    pub(crate) fn pick_units(&mut self, ids: Vec<u32>, add: bool) {
+    pub fn pick_units(&mut self, ids: Vec<u32>, add: bool) {
         let mut picked = if add && self.mine().is_some() { self.selected.clone() } else { Vec::new() };
         for id in ids {
             if picked.len() == 200 {

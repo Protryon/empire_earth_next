@@ -24,6 +24,7 @@ use super::backend::{Chat, Connection, CurrentRoom, LobbyAction, LobbyNotice, Lo
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Local {
     pub identity: Option<Identity>,
+    pub duel: Option<std::sync::Arc<super::duel::Profile>>,
     pub ignored: Vec<Id>,
     /// The last account name signed in this run.
     pub remembered: Option<String>,
@@ -129,6 +130,7 @@ pub fn map_state(state: &service::LobbyState, local: &Local) -> LobbyState {
         staging: state.staging.clone(),
         staging_chat,
         identity: local.identity.clone(),
+        duel: local.duel.clone(),
         game_file: state.game_file().map(|(name, data)| (name.to_owned(), data.clone())),
         download: state.download.clone(),
         lan_member: state.connection.lan_member().cloned(),
@@ -170,8 +172,21 @@ pub fn map_action(action: LobbyAction, state: &service::LobbyState, local: &Loca
             identity: identity(),
             settings: Default::default(),
         }),
+        LobbyAction::HostDuel(game) => S::Host(CreateGame {
+            name: game.name,
+            password: game.password,
+            max_players: 2,
+            skill: game.skill,
+            room_id: state.room_id().cloned(),
+            identity: local.duel.as_ref()?.identity.clone(),
+            settings: super::duel::settings(),
+        }),
         LobbyAction::JoinGame { game, password } => {
-            S::Join { game, request: JoinGame { password, identity: identity(), observer: false } }
+            let host = state.games.iter().find(|g| g.id == game).and_then(|g| g.identity.as_ref());
+            let identity = super::duel::choose(local.identity.as_ref(), local.duel.as_deref(), host)
+                .cloned()
+                .unwrap_or_else(unknown_identity);
+            S::Join { game, request: JoinGame { password, identity, observer: false } }
         }
         LobbyAction::SetSlot { index, patch } => S::UpdateSlot { slot: index, patch },
         LobbyAction::SetSettings(settings) => S::UpdateSettings(settings),
@@ -242,6 +257,8 @@ fn unknown_identity() -> Identity {
 /// [`LobbyService`] as the screens' [`LobbyBackend`].
 pub struct ServiceBackend {
     service: LobbyService,
+    #[cfg(not(target_os = "unknown"))]
+    discovery: Option<super::super::crossplay::Discovery>,
     local: Local,
     state: LobbyState,
     /// The service revision and local state [`Self::state`] was mapped from.
@@ -252,7 +269,30 @@ impl ServiceBackend {
     pub fn new(service: LobbyService, identity: Option<Identity>) -> Self {
         let local = Local { identity, ..Local::default() };
         let state = map_state(service.state(), &local);
-        Self { service, local, state, mapped: None }
+        Self {
+            service,
+            local,
+            state,
+            mapped: None,
+            #[cfg(not(target_os = "unknown"))]
+            discovery: None,
+        }
+    }
+
+    #[cfg(not(target_os = "unknown"))]
+    pub fn discover_duels(mut self, runtime: &ee_net::runtime::NetHandle) -> Self {
+        if self.local.identity.as_ref().is_some_and(|id| id.mods.is_none()) {
+            self.discovery =
+                self.service.server().and_then(|server| super::super::crossplay::Discovery::new(runtime, server));
+        }
+        self
+    }
+
+    #[cfg(target_os = "unknown")]
+    pub fn with_duels(mut self, profile: std::sync::Arc<super::duel::Profile>) -> Self {
+        self.local.duel = Some(profile);
+        self.remap();
+        self
     }
 
     #[cfg(target_os = "unknown")]
@@ -312,6 +352,11 @@ impl LobbyBackend for ServiceBackend {
 
     fn poll(&mut self) -> Vec<LobbyNotice> {
         self.service.poll();
+        #[cfg(not(target_os = "unknown"))]
+        if let Some(profile) = self.discovery.as_mut().and_then(|pending| pending.poll()) {
+            self.local.duel = Some(profile);
+            self.discovery = None;
+        }
         let mut notices = Vec::new();
         for notice in self.service.take_notices() {
             match &notice {

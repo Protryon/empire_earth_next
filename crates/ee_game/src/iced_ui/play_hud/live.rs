@@ -1,11 +1,11 @@
 //! Presentation adapter. The desktop form owns layout, text fitting, sprites,
 //! help, hit testing, widgets, pointer capture and click interpretation.
 use super::panel::{self, Buttons};
-use crate::{game::Game, hud::MINI};
-use ee_game::iced_ui::hud::{
+use crate::iced_ui::hud::{
     self, Background, BoxBar, BoxControl, ChatLine, CommandFace, Control, HudHost, IdleUnit, LiveUnitIcon,
     MinimapSnapshot, PortraitFace, PortraitProgress, StatusBarDetail, UnitIconBarSnapshot,
 };
+use ee_play::{game::Game, hud::MINI};
 use ee_web_api::{Actor, Seat, Upgrade};
 use std::collections::HashMap;
 

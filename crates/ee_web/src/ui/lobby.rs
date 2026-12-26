@@ -6,6 +6,7 @@ use ee_game::{
         lobby_dialogs as dialogs, lobby_internet as internet,
         lobby_screens::{
             backend::{LobbyAction, LobbyBackend},
+            duel::Profile,
             protocol::{Dialog, DialogCommand, Leaving, ProtocolLobby},
             service_backend::ServiceBackend,
             skin::LobbySkinAssets,
@@ -31,8 +32,7 @@ pub(super) struct Lobby {
     pub dialogs: Option<dialogs::LobbyDialogsScreen>,
     resources: dialogs::Assets,
     model: ProtocolLobby<ServiceBackend>,
-    catalog: Catalog,
-    maps: Vec<String>,
+    profile: std::sync::Arc<Profile>,
     scale: f32,
     previous_dialog: Option<Dialog>,
     room_id: Option<String>,
@@ -43,17 +43,16 @@ pub(super) struct Lobby {
 
 impl Lobby {
     fn new(skin: LobbySkinAssets, resources: dialogs::Assets, catalog: Catalog, lock_text: String) -> Self {
-        let maps = catalog.map_names();
-        let identity = ee_game::identity::multiplayer(catalog.data_id(), 0);
-        let backend = ServiceBackend::new(LobbyService::default(), Some(identity));
+        let profile = Profile::new(catalog);
+        let backend =
+            ServiceBackend::new(LobbyService::default(), Some(profile.identity.clone())).with_duels(profile.clone());
         let mut model = ProtocolLobby::new(backend, lookup);
         let snapshot = model.internet_snapshot(internet::Texts::read(lookup));
         Self {
             internet: internet::LobbyRootScreen::new(internet::Assets::from_skin(skin.clone()), snapshot),
             room: stage::LobbyStagingScreen::new(stage::Assets::from_skin(skin), Default::default()),
             model,
-            maps,
-            catalog,
+            profile,
             lock_text,
             dialogs: None,
             resources,
@@ -98,7 +97,7 @@ impl Lobby {
         texts.lock_difficulty.clone_from(&self.lock_text);
         let mut screen = ScreenId::LobbyInternet;
         let mut begin = None;
-        if let Some(mut room) = self.model.staging_snapshot(texts, self.maps.clone(), vec![[0, 0, 255], [255, 0, 0]]) {
+        if let Some(mut room) = self.model.staging_snapshot(texts, Vec::new(), Vec::new()) {
             let state = self.model.state();
             let staging = state.staging.as_ref().ok_or("Missing staging room")?;
             let fresh = self.room_id.as_deref() != Some(staging.game.id.as_str());
@@ -112,21 +111,8 @@ impl Lobby {
                 screen = ScreenId::LobbyStaging;
             }
             if let Some(launch) = launches.iter().find(|launch| launch.game_id == staging.game.id) {
-                let seat = usize::from(launch.peer);
-                if seat > 1
-                    || staging.game.max_players != 2
-                    || staging.game.identity != state.identity
-                    || staging.slots.iter().filter(|s| s.user.is_some()).count() != 2
-                    || staging.slots.get(seat).and_then(|s| s.user.as_ref()).map(|p| &p.id) != state.me()
-                {
-                    return Err("Incompatible game seats".into());
-                }
-                let opponent = staging.slots[1 - seat].user.as_ref().ok_or("Missing other player")?;
-                let key = self
-                    .catalog
-                    .opening(room.settings.map_type_idx, room.settings.starting_epoch_idx)
-                    .ok_or("Unknown opening")?;
-                begin = Some(json!({"launch":launch,"opponent":opponent.name,"scenario":key.key}));
+                let (opening, opponent) = self.profile.seat(staging, launch, state.me())?;
+                begin = Some(json!({"launch":launch,"opponent":opponent,"scenario":opening.key}));
             }
             if fresh {
                 self.room.set_snapshot(room);
@@ -184,24 +170,8 @@ impl Lobby {
                             self.model.ask_leave(Leaving::Lobby);
                         }
                         A::Browse(_) => self.view_room = false,
-                        A::LaunchGame if self.model.state().staging.as_ref().is_none_or(|s| s.game.players != 2) => {
-                            return Some(json!({"notice":"Wait for another player to join."}))
-                        }
-                        A::LaunchGame
-                        | A::SetReady(_)
-                        | A::SetMapType(_)
-                        | A::SetEpochRange { end: 14, .. }
-                        | A::KickPlayer { .. }
-                        | A::SendChat(_)
-                        | A::SendTeamChat(_)
-                        | A::ClearChat { .. }
-                        | A::SendWhisper { .. } => {
-                            self.model.staging_action(action);
-                        }
                         _ => {
-                            return Some(
-                                json!({"notice":"Two-player games use fixed rules. The host can choose the map and starting epoch."}),
-                            )
+                            self.model.staging_action(action);
                         }
                     }
                 }
@@ -256,12 +226,7 @@ impl BrowserUi {
             _ => {}
         }
         let (screen, start) = lobby.poll()?;
-        let mut call = lobby.client().next_request();
-        if let Some(request) = call.as_mut().filter(|c| c["method"] == "POST" && c["path"] == "games") {
-            request["body"]["maxPlayers"] = json!(2);
-            request["body"]["settings"] = json!({"mode":"random_map","mapType":0,"mapSize":0,
-                "startEpoch":0,"endEpoch":14,"speed":2,"unitLimit":0});
-        }
+        let call = lobby.client().next_request();
         if kind == "open"
             || matches!(self.screen, ScreenId::LobbyDialogs | ScreenId::LobbyInternet | ScreenId::LobbyStaging)
         {

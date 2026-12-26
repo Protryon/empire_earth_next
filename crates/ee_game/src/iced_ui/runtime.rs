@@ -24,6 +24,8 @@ pub(super) use screen::Screen;
 
 /// Graphics-thread runtime: the iced overlay, cached per-screen assets, and the currently active screen.
 pub(super) struct Runtime {
+    #[cfg(not(test))]
+    crossplay: Option<Box<super::crossplay::View>>,
     pub(super) overlay: ee_iced::Overlay<ScreenMessage, ScreenId>,
     pub(super) fonts_loaded: bool,
     pub(super) host_fallback_fonts: Vec<ee_iced::HostFallbackFont>,
@@ -94,6 +96,8 @@ impl PointerRest {
 impl Runtime {
     pub(super) fn new() -> Self {
         Runtime {
+            #[cfg(not(test))]
+            crossplay: None,
             overlay: ee_iced::Overlay::new(theme::sans(iced_core::font::Weight::Normal), 16.0),
             fonts_loaded: false,
             host_fallback_fonts: Vec::new(),

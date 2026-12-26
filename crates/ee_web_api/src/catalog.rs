@@ -4,20 +4,24 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Catalog {
     pub parts: Vec<Part>,
     pub duels: Vec<Opening>,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Part {
     pub name: String,
     pub bytes: u32,
     pub files: Vec<(String, u32)>,
+    /// SHA-256 of the original file bytes, concatenated in manifest order.
+    /// Desktop installations can check their existing files without fetching a pack.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub unpacked: String,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Opening {
     pub key: String,
     pub kind: String,

@@ -205,6 +205,7 @@ resource,key,text
 "CreateAccountCtrl","Year","AAAA"
 "CreateGameDialog","AskToJoin","Solicitar acceso"
 "CreateGameDialog","CreateGame","Crear partida"
+"CreateGameDialog","Crossplay","Juego cruzado con navegador (1 contra 1)"
 "CreateGameDialog","GameName","Nombre de la partida:"
 "CreateGameDialog","InviteOnly","Sólo invitar"
 "CreateGameDialog","Open","Abrir"

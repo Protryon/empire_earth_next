@@ -288,6 +288,8 @@ pub struct CreateGame {
     pub password: String,
     /// Open, Novice, Intermediate, Advanced, Expert.
     pub skill: u8,
+    /// Only offered when the client can host both kinds of Internet game.
+    pub crossplay: Option<bool>,
 }
 
 impl CreateGame {

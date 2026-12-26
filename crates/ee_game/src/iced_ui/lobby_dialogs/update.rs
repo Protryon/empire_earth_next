@@ -26,6 +26,12 @@ impl LobbyDialogsScreen {
                 }
                 Vec::new()
             }
+            (LobbyDialog::CreateGame { form, internet: true }, Message::ToggleCrossplay) => {
+                if let Some(enabled) = &mut form.crossplay {
+                    *enabled = !*enabled;
+                }
+                Vec::new()
+            }
             (LobbyDialog::CreateGame { .. }, Message::ToggleGameSkills) => {
                 self.skills_open = !self.skills_open;
                 Vec::new()

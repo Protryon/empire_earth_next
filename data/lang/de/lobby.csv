@@ -205,6 +205,7 @@ resource,key,text
 "CreateAccountCtrl","Year","JJJJ"
 "CreateGameDialog","AskToJoin","Vor Einklinken fragen"
 "CreateGameDialog","CreateGame","Spiel erstellen"
+"CreateGameDialog","Crossplay","Mit Browser spielen (1 gegen 1)"
 "CreateGameDialog","GameName","Spiel-Name:"
 "CreateGameDialog","InviteOnly","Nur mit Einladung"
 "CreateGameDialog","Open","Offen"

@@ -205,6 +205,7 @@ resource,key,text
 "CreateAccountCtrl","Year","YYYY"
 "CreateGameDialog","AskToJoin","참가 요청"
 "CreateGameDialog","CreateGame","게임 생성"
+"CreateGameDialog","Crossplay","브라우저와 크로스플레이 (1대1)"
 "CreateGameDialog","GameName","게임 이름:"
 "CreateGameDialog","InviteOnly","초대시에만"
 "CreateGameDialog","Open","공개"

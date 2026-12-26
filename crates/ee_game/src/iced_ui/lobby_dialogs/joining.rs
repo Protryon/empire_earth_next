@@ -22,7 +22,16 @@ impl LobbyDialogsScreen {
         let skin = &self.assets.skin;
         let font = self.assets.fonts.get(LobbyFontId::Default);
         let px = font.px(sy) as f32;
-        self.push_lobby_frame(layers, [332., 248., 692., 520.], &t.create_title, Message::CancelGame, size, sx, sy);
+        let extra = if form.crossplay.is_some() { 32. } else { 0. };
+        self.push_lobby_frame(
+            layers,
+            [332., 248., 692., 520. + extra],
+            &t.create_title,
+            Message::CancelGame,
+            size,
+            sx,
+            sy,
+        );
         self.push_lobby_label(layers, &t.game_name, [352., 294., 444., 316.], size, sy);
         Self::push_lobby_input(
             layers,
@@ -79,12 +88,24 @@ impl LobbyDialogsScreen {
                 ProbeWrap::new("lobby_create_password", "*".repeat(form.password.chars().count()), input),
             ));
         }
+        if let Some(enabled) = form.crossplay {
+            let choice: Element<'_, Message, R> =
+                LobbyCheck::new(skin.checkbox.clone(), enabled, &t.crossplay, px, sx, sy)
+                    .lobby_font(&self.fonts, font, sy)
+                    .on_press_maybe(Some(Message::ToggleCrossplay))
+                    .into();
+            layers.push(place_design(
+                [352., 449., 672., 471.],
+                size,
+                ProbeWrap::new("lobby_create_crossplay", t.crossplay.clone(), choice),
+            ));
+        }
         self.push_lobby_button(
             layers,
             "lobby_create_ok",
             &t.create_game,
             form.valid(internet).then_some(Message::ConfirmGame),
-            [374., 459., 506., 493.],
+            [374., 459. + extra, 506., 493. + extra],
             size,
             sx,
             sy,
@@ -94,7 +115,7 @@ impl LobbyDialogsScreen {
             "lobby_create_cancel",
             &t.cancel,
             Some(Message::CancelGame),
-            [518., 459., 650., 493.],
+            [518., 459. + extra, 650., 493. + extra],
             size,
             sx,
             sy,

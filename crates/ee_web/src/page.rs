@@ -116,14 +116,7 @@ impl Client {
         self.game.dirty = true;
     }
     pub fn mini(&mut self, x: f32, y: f32, order: bool, shift: bool) {
-        let p = self.game.from_mini([x, y]);
-        if order {
-            self.game.context(p, None, Modifiers { shift, ctrl: false })
-        } else {
-            self.game.follow = None;
-            self.game.camera.jump(&self.game.terrain, p);
-            self.game.dirty = true;
-        }
+        self.game.mini(x, y, order, shift);
     }
 
     pub fn draw(&mut self, seconds: f32) -> Result<bool, JsValue> {

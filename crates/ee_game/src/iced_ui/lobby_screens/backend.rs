@@ -78,6 +78,8 @@ pub struct LobbyState {
     pub staging_chat: Vec<Chat>,
     /// This client's build and data (what a joined game must match).
     pub identity: Option<Identity>,
+    /// Present when local game files support the two-player online starts.
+    pub duel: Option<std::sync::Arc<super::duel::Profile>>,
     /// The staging room's scenario or saved game once this client holds it (shared or fetched): its name and bytes.
     pub game_file: Option<(String, ee_net::lobby::FileData)>,
     /// The staging room's file being fetched by this client (its progress), until it is held.
@@ -87,6 +89,14 @@ pub struct LobbyState {
 }
 
 impl LobbyState {
+    pub fn for_game(&self, game: &GameSummary) -> Option<&Identity> {
+        super::duel::choose(self.identity.as_ref(), self.duel.as_deref(), game.identity.as_ref())
+    }
+
+    pub fn in_duel(&self) -> bool {
+        self.staging.as_ref().and_then(|s| s.game.identity.as_ref()).is_some_and(super::duel::is_duel)
+    }
+
     /// This client's id: the signed-in account's, or the LAN member's.
     pub fn me(&self) -> Option<&Id> {
         self.account.as_ref().map(|a| &a.id).or(self.lan_member.as_ref().map(|m| &m.id))
@@ -158,6 +168,7 @@ pub enum LobbyAction {
     },
     RefreshGames,
     HostGame(HostGame),
+    HostDuel(HostGame),
     JoinGame {
         game: Id,
         password: Option<String>,
@@ -208,6 +219,7 @@ impl std::fmt::Debug for LobbyAction {
                 f.debug_struct("JoinGame").field("game", game).field("password", &hidden(password)).finish()
             }
             Self::HostGame(game) => f.debug_tuple("HostGame").field(game).finish(),
+            Self::HostDuel(game) => f.debug_tuple("HostDuel").field(game).finish(),
             Self::Retry => f.write_str("Retry"),
             Self::Guest { name } => f.debug_struct("Guest").field("name", name).finish(),
             Self::SignOut => f.write_str("SignOut"),

@@ -279,6 +279,27 @@ fn draw_frame_into(
             m.refresh_snapshot(snap);
         }
     }
+    #[cfg(not(test))]
+    if let Some(session) = mailbox(|m| m.crossplay.clone()) {
+        if rt.crossplay.as_ref().is_none_or(|view| !std::sync::Arc::ptr_eq(&session, &view.session)) {
+            rt.overlay.reset();
+            let view = rt.ui_db().and_then(|db| super::super::crossplay::View::new(session.clone(), &db));
+            match view {
+                Ok(view) => rt.crossplay = Some(Box::new(view)),
+                Err(error) => {
+                    eprintln!("lobby: cannot open crossplay HUD: {error}");
+                    session.exit();
+                    return;
+                }
+            }
+        }
+        let view = rt.crossplay.as_mut().expect("game view created");
+        let pointer = Point::new(pointer.x, pointer.y);
+        view.present(g, &mut rt.overlay, events, pointer, &mut clipboard);
+        return;
+    } else if rt.crossplay.take().is_some() {
+        rt.overlay.reset();
+    }
     let before: Vec<ScreenId> = rt.layers.iter().map(Screen::id).collect();
     rt.arrange(&stack);
     let now: Vec<ScreenId> = rt.layers.iter().map(Screen::id).collect();
