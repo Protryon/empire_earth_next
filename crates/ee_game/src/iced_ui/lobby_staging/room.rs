@@ -230,7 +230,7 @@ impl Default for GameSettings {
             variant_idx: 0,
             difficulty_idx: 1,
             game_speed_idx: 1,
-            unit_limit: crate::app::game_options::DEFAULT_UNIT_LIMIT,
+            unit_limit: ee_data::player::DEFAULT_UNIT_LIMIT,
             wonders_idx: 0,
             reveal_map: false,
             lock_teams: false,

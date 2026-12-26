@@ -139,8 +139,13 @@ impl Assets {
         Assets { skin: LobbySkinAssets::synthetic(), fonts: LobbyFonts::for_language("en") }
     }
 
+    #[cfg(not(target_os = "unknown"))]
     pub fn load() -> Result<Assets, String> {
-        Ok(Assets { skin: LobbySkinAssets::load()?, fonts: LobbyFonts::installed() })
+        Ok(Self::from_skin(LobbySkinAssets::load()?))
+    }
+
+    pub fn from_skin(skin: LobbySkinAssets) -> Assets {
+        Assets { skin, fonts: LobbyFonts::installed() }
     }
 }
 
@@ -388,7 +393,7 @@ impl LanLobbyScreen {
                     return Vec::new();
                 }
                 self.snapshot.mode = ViewMode::Browser;
-                vec![Action::HostGame { name, password: self.create_form.password.clone() }]
+                vec![Action::HostGame { name, password: std::mem::take(&mut self.create_form.password) }]
             }
             Message::CancelCreateGame => {
                 self.snapshot.mode = ViewMode::Browser;

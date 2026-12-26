@@ -2,6 +2,7 @@
 //! carrying a request to browser storage or the simulation cross into JS.
 mod canvas;
 mod dialogs;
+mod lobby;
 mod setup;
 
 use canvas::Canvas;
@@ -28,6 +29,8 @@ struct Catalog {
 
 #[derive(Clone, Debug)]
 enum Message {
+    Browser(ee_game::iced_ui::lan_lobby::Message),
+    Staging(ee_game::iced_ui::lobby_staging::Message),
     Main(main_menu::Message),
     Single(single_player::Message),
     Setup(random_map::Message),
@@ -58,6 +61,7 @@ pub struct BrowserUi {
     db: UiDb,
     pictures: HashMap<String, Rgba>,
     forms: Option<Forms>,
+    lobby: Option<lobby::Lobby>,
     last_hover: Option<u64>,
     hover_since: f64,
     tip: bool,
@@ -90,6 +94,7 @@ impl BrowserUi {
             db,
             pictures: HashMap::new(),
             forms: None,
+            lobby: None,
             last_hover: None,
             hover_since: 0.0,
             tip: false,
@@ -162,6 +167,9 @@ impl BrowserUi {
         let logical = Size::new(x / self.css_scale, y / self.css_scale);
         if let Some(forms) = &mut self.forms {
             self.scale = height as f32 / logical.height;
+            if let Some(lobby) = &mut self.lobby {
+                lobby.scale(self.scale);
+            }
             forms.setup.set_render_scale(self.scale);
             forms.pause.set_render_scale(self.scale);
             forms.picker.set_render_scale(self.scale);
@@ -250,6 +258,12 @@ impl BrowserUi {
                     forms.single.set_pointer_rest(elapsed, self.canvas.position);
                     forms.single.view(size).map(Message::Single)
                 }
+                ScreenId::LanLobby => {
+                    self.lobby.as_ref().ok_or("Missing browser")?.browser.view(size).map(Message::Browser)
+                }
+                ScreenId::LobbyStaging => {
+                    self.lobby.as_ref().ok_or("Missing room")?.room.view(size).map(Message::Staging)
+                }
                 ScreenId::RandomMap => forms.setup.view(size).map(Message::Setup),
                 _ => return Err("Unknown menu".into()),
             };
@@ -328,6 +342,7 @@ impl BrowserUi {
     fn update(&mut self, message: Message) -> Option<Value> {
         let forms = self.forms.as_mut()?;
         let command = match message {
+            Message::Browser(_) | Message::Staging(_) => return self.lobby_message(message),
             Message::Pause(msg) => {
                 let command = forms.pause.update(msg)?;
                 return self.options(command);
@@ -362,6 +377,7 @@ impl BrowserUi {
             }
         };
         match command {
+            MenuCommand::Multiplayer => return Some(json!({"open":"multiplayer", "click":true})),
             MenuCommand::SinglePlayer => self.show(ScreenId::SinglePlayer),
             MenuCommand::LeaveSinglePlayer => self.show(ScreenId::MainMenu),
             MenuCommand::RandomMap => self.show(ScreenId::RandomMap),

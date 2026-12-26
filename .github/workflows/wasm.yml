@@ -124,8 +124,24 @@ jobs:
           cargo build --release --locked -p ee_game --bin ee-sim
           python -I tools/wasm/client.py build --exe build/rust/release/ee-sim --data "$PWD/build/wasm-source"
 
+      - name: Test lobby access, disconnects and synchronized turns in workerd
+        working-directory: tools/wasm
+        run: node node_modules/vitest/vitest.mjs run
+
       - name: Test the complete site in Chromium
         run: python -I tools/wasm/client.py test
+
+      - name: Play a two-browser game through the Cloudflare relay
+        run: |
+          "$WRANGLER" dev --config tools/wasm/wrangler.jsonc --local --ip 127.0.0.1 --port 8795 \
+            --no-show-interactive-dev-session --no-live-reload > build/worker.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          curl --fail --retry 12 --retry-connrefused --retry-delay 2 http://127.0.0.1:8795/api/rooms -o /dev/null || {
+            tail -n 30 build/worker.log
+            exit 1
+          }
+          node tools/wasm/client/multiplayer-test.cjs http://127.0.0.1:8795/ build/wasm-client
 
       - name: Check the deployment bundle
         run: |

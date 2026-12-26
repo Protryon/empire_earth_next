@@ -8,12 +8,19 @@ whole. It runs on Windows, macOS and Linux from a single codebase.
 
 This repository contains no game data from the original release. You need a legal copy of the game to play.
 
-**[Play in your browser](https://play.eenext.workers.dev/)** with WebGPU or WebGL 2. Choose **Single Player**,
-**Play Random Map**, then **Start Game**. Press Alt+Enter or F11 for fullscreen. The browser streams original
-textures by default. Turn on 4x in Game Settings to load higher resolution textures. Saves stay in this
-browser on this device. On phones, rotate to landscape for the best view of Game Setup. See the
-[web client guide](tools/wasm/README.md) for controls and save transfers, and the
-[Cloudflare workflow](.github/workflows/wasm.yml) for deployments from `rust`.
+## [Play in your browser](https://play.eenext.workers.dev/)
+
+Open the game in a browser with WebGPU or WebGL 2. On phones, rotate to landscape for Game Setup.
+
+- **Play solo** ? Choose **Single Player**, **Play Random Map**, then **Start Game**.
+- **Play a friend** ? Both players open **Multiplayer** in their browsers. One hosts a game. The other
+  selects it, joins and clicks **Ready**. The host can then start. Game and host names are public, even
+  when you set a password.
+- **Fullscreen** ? Press Alt+Enter or F11. Esc leaves fullscreen.
+
+Original textures stream by default. Turn on 4x in Game Settings to load higher resolution textures.
+Saves stay in this browser on this device. See the [web client guide](tools/wasm/README.md) for controls
+and save transfers, and the [Cloudflare workflow](.github/workflows/wasm.yml) for deployments from `rust`.
 
 ## Goals
 
@@ -45,7 +52,7 @@ There is no aim to stay compatible with the original's data files, saved games o
 
 | Platform | State |
 |---|---|
-| Browser (WebAssembly) | Single-player skirmishes on four maps across 15 epochs, with Age of AI or Classic. |
+| Browser (WebAssembly) | Two-player online games between browsers and skirmishes against Age of AI or Classic. Four maps and 15 starting epochs. |
 | Windows x86_64 | Plays: the menus, random maps, games against computer players, LAN games through the lobby, the scenario and campaign editors, the civilization builder. |
 | macOS (Apple Silicon) | Plays: the menus, the lobby, games against computer players. |
 | Linux x86_64 | Builds and runs; it runs the headless test games. Play with the real data is less tried. |
@@ -58,7 +65,8 @@ There is no aim to stay compatible with the original's data files, saved games o
   a port of Grille's [Empire Earth: Age of AI](https://github.com/Grille/Empire-Earth-Age-of-AI).
   Random picks between the two.
 - **Movies:** none. The game skips them, as the original did when a movie file was missing.
-- **Online:** the original online services are long gone. Internet games run through our own lobby server
+- **Online:** the original online services are long gone. Browser games use a Cloudflare lobby.
+  Desktop Internet games run through our own lobby server
   (`ee_lobby_server`) and its relay; LAN and Direct Connect games through a lobby the host runs in the game.
 - **UI:** every screen is drawn with [iced](https://iced.rs). The original's toolkit is gone, and an old `ui_iced` block in
   `config.yaml` has no effect.

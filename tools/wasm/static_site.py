@@ -7,7 +7,7 @@ import tempfile
 
 
 SHELL = frozenset({
-    "index.html", "host.js", "ui.js", "network.js", "saves.js", "style.css", "_headers", "worker.js", "decode-worker.js",
+    "index.html", "host.js", "ui.js", "multiplayer.js", "network.js", "saves.js", "style.css", "_headers", "worker.js", "decode-worker.js",
     "client.js", "client_bg.wasm", "ee_web_sim.js", "ee_web_sim.wasm", "match.json", "media.json",
 })
 ASSET = re.compile(r"(?:[0-9a-f]{64}\.(?:pack|ees)|(?:4x|original)/[0-9a-f]{64}\.png|audio/[0-9a-f]{64}\.wav)")
@@ -49,6 +49,8 @@ def expected_files(match, media):
             if key in image:
                 item = image[key]
                 expected[f"{directory}/{item['sha256']}.png"] = item["bytes"]
+    if lobby := media.get("ui", {}).get("lobby"):
+        expected[lobby["name"]] = lobby["bytes"]
     if click := media.get("ui", {}).get("click"):
         expected[f"audio/{click}.wav"] = None
     for obj in media["objects"].values():

@@ -198,6 +198,22 @@ impl Texts {
         Self { labels, helps, user_paused: paused, ..Self::default() }
     }
 
+    /// Two synchronized remote players cannot independently restore the world.
+    pub fn duel(string: impl FnMut(u32) -> String, paused: bool) -> Self {
+        let mut texts = Self::skirmish(string, paused);
+        texts.visible = BUTTONS.map(|b| {
+            matches!(
+                b.event,
+                OptionsEvent::ReturnToGame
+                    | OptionsEvent::Pause
+                    | OptionsEvent::Resign
+                    | OptionsEvent::Settings
+                    | OptionsEvent::Exit
+            )
+        });
+        texts
+    }
+
     /// The buttons' texts, help strings and visibility from the screen's model `model`, as the menu's open
     /// (`menu::main_game_options`, `EEUIEMGOEOpenOptionsScreen`) set them over their rows' (`host`'s strings): Pause
     /// renamed Unpause in a paused game, Exit renamed Return to Editor with its help in the editor's test game, the

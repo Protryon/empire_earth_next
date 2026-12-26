@@ -22,10 +22,14 @@ pub(super) enum Response {
 
 #[wasm_bindgen]
 impl BrowserUi {
-    pub fn pause(&mut self, paused: bool) {
+    pub fn pause(&mut self, paused: bool, duel: bool) {
         let text = |id| self.strings.get(&id).cloned().unwrap_or_default();
         if let Some(forms) = &mut self.forms {
-            forms.pause.set_texts(pause_menu::Texts::skirmish(text, paused));
+            forms.pause.set_texts(if duel {
+                pause_menu::Texts::duel(text, paused)
+            } else {
+                pause_menu::Texts::skirmish(text, paused)
+            });
         }
         self.show(ScreenId::PauseMenu);
     }
@@ -165,6 +169,8 @@ impl BrowserUi {
             return self.answer(false);
         }
         match self.screen {
+            ScreenId::LanLobby => self.lobby_escape(),
+            ScreenId::LobbyStaging => Some(json!({"open":"leaveRoom","click":true})),
             ScreenId::PauseMenu => self.options(OptionsEvent::ReturnToGame),
             ScreenId::LoadSave | ScreenId::InGameLoad | ScreenId::SaveGame => Some(json!({"open":"back"})),
             ScreenId::SinglePlayer => {

@@ -52,6 +52,7 @@ impl LobbySkinAssets {
     }
 }
 
+#[cfg(not(target_os = "unknown"))]
 fn find_lobby_file(rel: &str) -> Option<PathBuf> {
     let base = Path::new("Data/WONLobby Resources");
     let direct = base.join(rel);
@@ -73,12 +74,6 @@ fn find_lobby_file(rel: &str) -> Option<PathBuf> {
     cur.is_file().then_some(cur)
 }
 
-fn load_lobby_png(rel: &str) -> Result<Rgba, String> {
-    let path = find_lobby_file(rel).ok_or_else(|| format!("missing lobby skin asset: {rel}"))?;
-    let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    decode_png(&path, &bytes)
-}
-
 fn decode_png(path: &Path, bytes: &[u8]) -> Result<Rgba, String> {
     let png = ee_base::png::png_to_texture(&[bytes])
         .map_err(|e| format!("{}: {}", path.display(), String::from_utf8_lossy(&e.0)))?;
@@ -87,12 +82,6 @@ fn decode_png(path: &Path, bytes: &[u8]) -> Result<Rgba, String> {
         4 => Rgba { width: frame.width, height: frame.height, pixels: frame.pixels.clone(), scale: 1 },
         _ => Rgba::from_rgb(frame.width, frame.height, &frame.pixels),
     })
-}
-
-fn load_lobby_jpg(rel: &str) -> Result<Rgba, String> {
-    let path = find_lobby_file(rel).ok_or_else(|| format!("missing lobby image asset: {rel}"))?;
-    let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    decode_jpg(&path, &bytes)
 }
 
 fn decode_jpg(path: &Path, bytes: &[u8]) -> Result<Rgba, String> {
@@ -107,14 +96,6 @@ fn decode_jpg(path: &Path, bytes: &[u8]) -> Result<Rgba, String> {
         pixels.extend_from_slice(&[r, g, b, 255]);
     }
     Ok(Rgba { width: w, height: h, pixels, scale: 1 })
-}
-
-fn load_lobby_handle(rel: &str) -> Result<image::Handle, String> {
-    if rel.ends_with(".jpg") || rel.ends_with(".JPG") {
-        Ok(load_lobby_jpg(rel)?.handle())
-    } else {
-        Ok(load_lobby_png(rel)?.handle())
-    }
 }
 
 fn solid_rgba(w: u32, h: u32, rgba: [u8; 4]) -> Rgba {
@@ -262,40 +243,58 @@ impl LobbySkinAssets {
     }
 
     /// Loads the real lobby textures from `Data/WONLobby Resources/` with pure-Rust layout geometry.
+    #[cfg(not(target_os = "unknown"))]
     pub fn load() -> Result<Self, String> {
-        let main_bg = load_lobby_handle("Images/main_menu_compilation.jpg")?;
-        let main_bg_tile = load_lobby_handle("Images/MainBackgroundTile.jpg")?;
-        let fleet_bg = load_lobby_handle("Images/bkg_fleet.jpg")?;
-        let game_logo_img = load_lobby_jpg("Images/Logo.jpg")?;
-        let sierra_logo_img = load_lobby_png("Images/SierraLogo.png")?;
-        let default_banner_img = load_lobby_jpg("Images/DefaultBanner.jpg")?;
+        Self::load_with(|rel| {
+            let path = find_lobby_file(rel).ok_or_else(|| format!("missing lobby asset: {rel}"))?;
+            std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
+        })
+    }
+
+    /// Use the same codecs and sprite cuts for a local folder or a downloaded lobby pack.
+    pub fn load_with<B: AsRef<[u8]>>(read: impl Fn(&str) -> Result<B, String>) -> Result<Self, String> {
+        let load = |rel: &str| {
+            let bytes = read(rel)?;
+            if rel.ends_with(".jpg") {
+                decode_jpg(Path::new(rel), bytes.as_ref())
+            } else {
+                decode_png(Path::new(rel), bytes.as_ref())
+            }
+        };
+        let handle = |rel: &str| load(rel).map(|rgba| rgba.handle());
+        let main_bg = handle("Images/main_menu_compilation.jpg")?;
+        let main_bg_tile = handle("Images/MainBackgroundTile.jpg")?;
+        let fleet_bg = handle("Images/bkg_fleet.jpg")?;
+        let game_logo_img = load("Images/Logo.jpg")?;
+        let sierra_logo_img = load("Images/SierraLogo.png")?;
+        let default_banner_img = load("Images/DefaultBanner.jpg")?;
 
         let layout = LobbyLayout::new();
         let sk = &layout.skin;
 
-        let tab_border_img = load_lobby_png("Skin/TabBorder.png")?;
-        let dialog_back_img = load_lobby_png("Skin/Dialog2.png")?;
-        let tabs_img = load_lobby_png("Skin/Tabs.png")?;
-        let menu_btn_img = load_lobby_png("Skin/MenuButtons.png")?;
-        let option_btn_img = load_lobby_png("Skin/OptionButtons.png")?;
-        let checkbox_img = load_lobby_png("Skin/Checkbox.png")?;
-        let radio_img = load_lobby_png("Skin/Radio.png")?;
-        let combo_img = load_lobby_png("Skin/ComboButton.png")?;
-        let close_img = load_lobby_png("Skin/CloseButton.png")?;
+        let tab_border_img = load("Skin/TabBorder.png")?;
+        let dialog_back_img = load("Skin/Dialog2.png")?;
+        let tabs_img = load("Skin/Tabs.png")?;
+        let menu_btn_img = load("Skin/MenuButtons.png")?;
+        let option_btn_img = load("Skin/OptionButtons.png")?;
+        let checkbox_img = load("Skin/Checkbox.png")?;
+        let radio_img = load("Skin/Radio.png")?;
+        let combo_img = load("Skin/ComboButton.png")?;
+        let close_img = load("Skin/CloseButton.png")?;
 
-        let password_icon = load_lobby_handle("Icons/Password.png")
-            .unwrap_or_else(|_| solid_rgba(16, 16, [235, 200, 70, 255]).handle());
-        let game_closed_icon = load_lobby_handle("Icons/GameClosed.png")?;
-        let game_open_icon = load_lobby_handle("Icons/GameOpen.png")?;
+        let password_icon =
+            handle("Icons/Password.png").unwrap_or_else(|_| solid_rgba(16, 16, [235, 200, 70, 255]).handle());
+        let game_closed_icon = handle("Icons/GameClosed.png")?;
+        let game_open_icon = handle("Icons/GameOpen.png")?;
         let skill_icons = [
-            load_lobby_handle("Icons/SkillNovice.png")?,
-            load_lobby_handle("Icons/SkillIntermediate.png")?,
-            load_lobby_handle("Icons/SkillAdvanced.png")?,
-            load_lobby_handle("Icons/SkillExpert.png")?,
+            handle("Icons/SkillNovice.png")?,
+            handle("Icons/SkillIntermediate.png")?,
+            handle("Icons/SkillAdvanced.png")?,
+            handle("Icons/SkillExpert.png")?,
         ];
-        let ready_icon = load_lobby_handle("Icons/BlueCheck.png")?;
-        let searching_icon = load_lobby_handle("Icons/Flashlight.png")?;
-        let failed_icon = load_lobby_handle("Icons/Tombstone.png")?;
+        let ready_icon = handle("Icons/BlueCheck.png")?;
+        let searching_icon = handle("Icons/Flashlight.png")?;
+        let failed_icon = handle("Icons/Tombstone.png")?;
 
         let tab_border = LobbyNineSlice::cut_tiled(
             &tab_border_img,
