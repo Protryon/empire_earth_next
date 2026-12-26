@@ -1,0 +1,17 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -308,7 +308,13 @@
+         return
+     end
+     rm.settle_last = view.time
+-    B().queue(view, memory, storage, false, false, x, y)
++    local order = B().queue(view, memory, storage, false, false, x, y)
++    if order and best.type == C.forage_bush then
++        order.forage_id = best.id
++        order.forage_time = view.time
++        print(string.format("classic_lua forage.drop patch=%d site=%d,%d workers=%d at=%d,%d dist2=%d",
++            best.id, best.x, best.y, ai.gatherers()[best.id] or 0, x, y, bd))
++    end
+ end
+
+ -- EECPRMGuardSites: a tower for each worked site of an active centre in the claim range with none within 8 tiles, one

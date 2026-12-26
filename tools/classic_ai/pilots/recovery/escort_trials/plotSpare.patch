@@ -1,0 +1,32 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -261,6 +261,20 @@
+     if usable(x, y) then return x, y end
+ end
+
++-- A distant berry settlement can land outside the three-tile
++-- placement search but inside the workers' delivery radius. Wait for
++-- a crew before paying for a closer drop at the same patch.
++local function patch_served(memory, u, food, tx, ty)
++    local radius = 3
++    if food and U().hire_for_jobs(memory) and R.gatherers(u.id) == 0 then
++        local delivery = T.b(memory, "drop_off_distance")
++        if R.d2(u.x, u.y, tx, ty) >= 4 * delivery * delivery then
++            radius = math.max(radius, delivery)
++        end
++    end
++    return R.drop_near(u.x, u.y, radius, food)
++end
++
+ -- EECPRMSettlePatches: a settlement by the forage patch (and the worked mines) of an active centre in the claim range
+ -- with no drop site within 3 tiles, nearest the town first, one every 20 s
+ local function settle_patches(view, memory)
+@@ -289,7 +303,7 @@
+             for _, r in ipairs(kinds) do
+                 local u = R.find_resource_unit(c, r)
+                 if u ~= nil and (r ~= "food" or u.type == C.forage_bush) and (r == "food" or R.gatherers(u.id) > 0)
+-                    and R.in_claim(view, memory, u.x, u.y) and not R.drop_near(u.x, u.y, 3, r == "food")
++                    and R.in_claim(view, memory, u.x, u.y) and not patch_served(memory, u, r == "food", tx, ty)
+                     and not R.enemy_near(u.x, u.y) and not R.danger_at(memory, u.x, u.y) then
+                     local dd = R.d2(u.x, u.y, tx, ty)
+                     if bd == nil or dd < bd then

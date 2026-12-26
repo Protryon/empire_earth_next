@@ -1,0 +1,17 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -306,6 +306,14 @@
+     if x == nil then
+         R.claim_expand(view, memory)
+         return
++    end
++    if best.type == C.forage_bush and not memory.t.deathmatch and U().hire_for_jobs(memory)
++            and R.gatherers(best.id) == 0 and bd >= 4 * T.b(memory, "drop_off_distance")^2 then
++        local half = (R.class_of(storage).size or 0) // 2
++        if R.d2(best.x, best.y, x + half, y + half) > (3 + half)^2 then
++            rm.settle_last = view.time
++            return
++        end
+     end
+     rm.settle_last = view.time
+     B().queue(view, memory, storage, false, false, x, y)

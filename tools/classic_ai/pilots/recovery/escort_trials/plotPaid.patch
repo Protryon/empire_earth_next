@@ -1,0 +1,13 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -1061,6 +1061,10 @@
+             local code, reason, n, id = ai.build({w.id}, class, x, y)
+             if code ~= "ok" then
+                 return false
++            end
++            if req.forage_id then
++                print(string.format("classic_lua forage.paid patch=%d queued=%d id=%d at=%d,%d",
++                    req.forage_id, req.forage_time, id, x, y))
+             end
+         end
+         return true
