@@ -112,7 +112,6 @@ pub fn gather_in(
         .expect("a gather goal accepts absent targets")
 }
 
-#[cfg(not(test))]
 pub(super) fn build_by_worker(
     owner: &dyn crate::world::game_hooks::GameWorld,
     worker: UnitHandle,

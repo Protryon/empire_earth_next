@@ -746,6 +746,10 @@ impl BlockerChange {
             self.reason.stop(&mut row.complex);
         }
         if matches!(self.reason, Blocked::GiveUp) {
+            let goal = world.units().get_by_handle(unit).and_then(|u| u.complex.goal_state);
+            if let Some(action) = UnitStep::for_tick(world, unit).retry_fishing(goal) {
+                return Break(Some(action));
+            }
             self.phase = BlockerPhase::Cleared;
             Continue(Pause::Call(BlockerCall::ClearGoals))
         } else {

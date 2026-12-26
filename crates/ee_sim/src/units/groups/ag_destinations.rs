@@ -300,11 +300,18 @@ fn untangle(world: &crate::World, slots: &mut [Slot]) {
     }
 }
 
-pub(super) fn adjust(world: &crate::World, slots: &mut [Slot], compact: bool) {
+pub(super) fn adjust_group(world: &crate::World, group: crate::ids::GroupId, slots: &mut [Slot]) {
+    let ignore_members = world.groups().get(group).is_some_and(|group| {
+        group.formation.is_some() && crate::formations::units::EeFormationFields::human_land_group(world, &group.units)
+    });
+    adjust(world, slots, ignore_members);
+}
+
+fn adjust(world: &crate::World, slots: &mut [Slot], ignore_members: bool) {
     let Some(map) = world.map() else { return };
-    // A short move can overlap most of the previous formation. Members of
-    // this same order will vacate their tiles, even if they are idle now.
-    let moving = compact.then(|| slots.iter().map(|s| s.unit).collect::<BTreeSet<_>>());
+    // A short move can overlap any previous formation. The other members
+    // of this order will vacate their tiles, even if they are idle now.
+    let moving = ignore_members.then(|| slots.iter().map(|s| s.unit).collect::<BTreeSet<_>>());
     let mut taken = BTreeSet::new();
     for index in 0..slots.len() {
         let slot = &slots[index];
@@ -845,7 +852,9 @@ mod tests {
     }
 
     #[test]
-    fn moving_a_compact_group_over_itself_preserves_subtile_slots() {
+    fn moving_a_human_land_formation_over_itself_preserves_subtile_slots() {
+        use crate::formations::{units::formation_new_in, FormationKind};
+        use crate::units::player_kind::EeUnitsPlayerKindTag;
         let (mut world, mut slots) = coast(Domains::LAND);
         // One destination currently holds a different member. The members on
         // either side are also in this order and will vacate their tiles.
@@ -865,9 +874,28 @@ mod tests {
             u.complex.is_collidable = 1;
             world.map_mut().unwrap().tile_mut(7, y as i64).unwrap().add_unit_raw(slot.unit.unwrap());
         }
-        let planned = group.clone();
-        adjust(&world, &mut group, true);
-        assert_eq!(group, planned);
+        let owner = crate::ids::PlayerId::new(1).unwrap();
+        let mut player = Box::new(crate::world::Player::new());
+        player.kind.kind = EeUnitsPlayerKindTag::Human;
+        world.set_player(owner, player);
+        for slot in &group {
+            world.units_mut().get_by_handle_mut(slot.unit).unwrap().rts.player = Some(owner);
+        }
+        for kind in [FormationKind::ShortLine, FormationKind::LongLine, FormationKind::DeepWedge] {
+            let formation = formation_new_in(&mut world, kind);
+            let order = world.groups_mut().alloc(crate::world::Group {
+                formation: Some(formation),
+                units: group.iter().map(|slot| slot.unit.unwrap()).collect(),
+                ..Default::default()
+            });
+            let mut planned = group.clone();
+            adjust_group(&world, order, &mut planned);
+            assert_eq!(planned, group, "{kind:?}");
+            world.player_mut(owner).unwrap().kind.kind = EeUnitsPlayerKindTag::Computer;
+            adjust_group(&world, order, &mut planned);
+            assert_ne!(planned, group, "ordinary congestion handling for computer groups");
+            world.player_mut(owner).unwrap().kind.kind = EeUnitsPlayerKindTag::Human;
+        }
     }
 
     #[test]

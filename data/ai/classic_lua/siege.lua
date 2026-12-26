@@ -388,74 +388,90 @@ local function rescue(g, recs, view)
     end
 end
 
--- A sortie can interrupt the bombardment. During the ordinary fight
--- take just the escorts hit by the tower out of the line of fire.
--- Leave the others free to protect the gun.
-local function shelter(g, recs, view)
-    local h, hits, now = g.shelter, view.guard_hits, view.time
-    if h and (not same_goal(g, h) or now >= h.until_ms) then
-        g.shelter, h = nil, nil
-    end
-    if not h and not hits then return end
-
-    local gun, hit, tower
-    for _, u in ipairs(recs) do
-        if not G.committed[u.id] then
-            if weapon[u.type] then
-                if not gun or u.range > gun.range then gun = u end
-            elseif hits and hits[u.id] and (u.attack or 0) > 0 then
-                local t = ai.unit(hits[u.id])
-                if t and t.armed and t.type:find("^b_guard_tower_") and t.player ~= ai.me()
-                        and (g.target == 0 or g.target == t.player) then
-                    hit, tower = u, t
-                end
-            end
-        end
-    end
-    if not gun then g.shelter = nil; return end
-    if h and h.gun ~= gun.id then g.shelter, h = nil, nil end
-
-    if hit and tower.range + 50 < gun.range and near(gun.x, gun.y, tower.x, tower.y, 15)
-            and ai.can_hurt(gun.type, tower.type) then
-        local x, y = rally_point(gun.x, gun.y, tower)
-        if x >= 0 and y >= 0 and ai.reach(gun.x, gun.y, x, y) then
-            if not h or h.id ~= tower.id then
-                h = {gx=g.x, gy=g.y, task=g.task, gun=gun.id, id=tower.id, waiting={}}
-                g.shelter = h
-            end
-            h.x, h.y, h.until_ms = x, y, now + 8000
-            for _, u in ipairs(recs) do
-                if hits[u.id] == tower.id and not G.committed[u.id]
-                        and not weapon[u.type] and (u.attack or 0) > 0 then
-                    h.waiting[u.id] = true
-                end
-            end
-        end
-    end
-    if not h or not near(h.x, h.y, gun.x, gun.y, 8) then return end
-
-    -- Keep the group movement and target picker from immediately
-    -- sending a wounded escort back. A rejected move commits nobody.
+-- Keep the group movement and target picker from immediately
+-- sending a wounded escort back. A rejected move commits nobody.
+local function shelter_move(g, recs, h, gun, id, post, hit)
+    if not near(post.x, post.y, gun.x, gun.y, 8) then return end
     local pull = {}
     for _, u in ipairs(recs) do
-        if h.waiting[u.id] and not G.committed[u.id] then
+        if h.waiting[u.id] == id and not G.committed[u.id] then
             local moving = u.action == "move"
-            if (moving and u.tx and near(u.tx, u.ty, h.x, h.y, 2))
-                    or (not moving and u.action ~= "attack" and near(u.x, u.y, h.x, h.y, 3)) then
+            if (moving and u.tx and near(u.tx, u.ty, post.x, post.y, 2))
+                    or (not moving and u.action ~= "attack" and near(u.x, u.y, post.x, post.y, 3)) then
                 G.committed[u.id] = true
             else
                 pull[#pull+1] = u.id
             end
         end
     end
-    if #pull > 0 and ai.move(pull, h.x, h.y, {forced=true}) == "ok" then
-        for _, id in ipairs(pull) do G.committed[id], g.aims[id] = true, nil end
-        if hit and h.waiting[hit.id] and h.id == tower.id then
+    if #pull > 0 and ai.move(pull, post.x, post.y, {forced=true}) == "ok" then
+        for _, uid in ipairs(pull) do G.committed[uid], g.aims[uid] = true, nil end
+        if hit then
             print(string.format("classic_lua fort.withdraw group=%d gun=%d hit=%d target=%d n=%d at=%d,%d"
                 .. " from=%d,%d origin=%d,%d tower=%d,%d",
-                g.id, gun.id, hit.id, h.id, #pull, h.x, h.y,
-                hit.x, hit.y, gun.x, gun.y, tower.x, tower.y))
+                g.id, gun.id, hit.id, id, #pull, post.x, post.y,
+                hit.x, hit.y, gun.x, gun.y, post.tx, post.ty))
         end
+    end
+end
+
+local function cover_point(g, gun, id, now)
+    local t = ai.unit(id)
+    if not t or not t.armed or not t.type:find("^b_guard_tower_") or t.player == ai.me()
+            or (g.target ~= 0 and g.target ~= t.player) or t.range + 50 >= gun.range
+            or not near(gun.x, gun.y, t.x, t.y, 15) or not ai.can_hurt(gun.type, t.type) then return end
+    local x, y = rally_point(gun.x, gun.y, t)
+    if x >= 0 and y >= 0 and ai.reach(gun.x, gun.y, x, y) then
+        return {x=x, y=y, tx=t.x, ty=t.y, until_ms=now+8000}
+    end
+end
+
+-- Each firing tower has its own rally point and eight-second clock.
+-- A second hit can change an escort's destination, never its teammates'.
+local function shelter(g, recs, view)
+    local h, hits, now = g.shelter, view.guard_hits, view.time
+    if h and (not same_goal(g, h) or now >= h.until_ms) then
+        g.shelter, h = nil, nil
+    end
+    if not h and not hits then return end
+    local gun
+    for _, u in ipairs(recs) do
+        if weapon[u.type] and not G.committed[u.id] and (not gun or u.range > gun.range) then gun = u end
+    end
+    if not gun then g.shelter = nil; return end
+    if h and h.gun ~= gun.id then g.shelter, h = nil, nil end
+    if h and not h.posts then
+        -- Resume a withdrawal from the older single-tower state.
+        h.posts = {[h.id]={x=h.x, y=h.y, until_ms=h.until_ms}}
+        for _, id in ipairs(ai.keys(h.waiting)) do h.waiting[id] = h.id end
+    end
+    if h then
+        for _, id in ipairs(ai.keys(h.posts)) do
+            if now >= h.posts[id].until_ms then
+                h.posts[id] = nil
+                for _, uid in ipairs(ai.keys(h.waiting)) do
+                    if h.waiting[uid] == id then h.waiting[uid] = nil end
+                end
+            end
+        end
+    end
+    local recent = {}
+    if hits then
+        for _, u in ipairs(recs) do
+            local id = hits[u.id]
+            if id and not G.committed[u.id] and not weapon[u.type] and (u.attack or 0) > 0 then
+                local post = recent[id] and h.posts[id] or cover_point(g, gun, id, now)
+                if post then
+                    h = h or {gx=g.x, gy=g.y, task=g.task, gun=gun.id, posts={}, waiting={}}
+                    g.shelter, h.until_ms, h.posts[id] = h, post.until_ms, post
+                    h.waiting[u.id], recent[id] = id, u
+                end
+            end
+        end
+    end
+    if not h then return end
+    for _, id in ipairs(ai.keys(h.posts)) do
+        shelter_move(g, recs, h, gun, id, h.posts[id], recent[id])
     end
 end
 

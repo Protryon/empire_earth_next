@@ -146,6 +146,9 @@ impl super::step::UnitStep<'_> {
         if let Some(motion) = self.motion() {
             motion.stop_for_collision();
         }
+        if let Some(action) = self.retry_fishing(goal) {
+            return Ok(Some(action));
+        }
         let link = super::goal_obj::GoalLink::read(self.world, goal);
         let wood = link.is_kind(EEUnitGoalKind::kGoalGather)
             && self
