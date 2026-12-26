@@ -1,0 +1,5 @@
+--- a/lib/groups.lua
++++ b/lib/groups.lua
+@@ -591 +591 @@
+-                    if arriving and c.kind == "soldier" and d2(u.x, u.y, tx, ty) > 144
++                    if arriving and c.u.action == "move" and c.kind == "soldier" and d2(u.x, u.y, tx, ty) > 144

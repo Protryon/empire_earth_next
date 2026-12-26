@@ -1,0 +1,9 @@
+--- a/lib/groups.lua
++++ b/lib/groups.lua
+@@ -598,0 +599,6 @@
++                                local dx, dy = c.u.x - tx, c.u.y - ty
++                                local len = math.max(math.abs(dx), math.abs(dy))
++                                local edge = ai.tile(c.u.x + (dx * 2 + len // 2) // len, c.u.y + (dy * 2 + len // 2) // len)
++                                block = edge and edge.visible
++                            end
++                            if block then

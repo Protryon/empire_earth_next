@@ -92,6 +92,10 @@ which tower attacks to abandon.
    that order with ranged focus fire. Together they saved 592.
    Giving a gun the same pursuit limit as a soldier cost the attack
    firepower.
+   [Intercepting cavalry](CLASSIC_CAVALRY_CONTACTS.md) before
+   returning to the guns saved weapons on open ground but could
+   draw the escort under newly visible towers. A group can issue
+   orders before the tower reaches building memory.
    Next test the arrival of reinforcements while the original escort
    is still alive.
    On [74 actual marches](CLASSIC_MARCH_ESCORTS.md), the 11 groups

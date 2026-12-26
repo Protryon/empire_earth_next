@@ -1,0 +1,13 @@
+--- a/lib/groups.lua
++++ b/lib/groups.lua
+@@ -578,0 +579,10 @@
++        if safe then
++            for _, id in ipairs(ai.seen{enemy=true, category="building", armed=true, near={c.u.x, c.u.y, 24}}) do
++                local t = ai.unit(id)
++                if t and (t.range or 0) > 100 and not is_wall(t.type)
++                        and d2(c.u.x, c.u.y, t.x, t.y) <= (t.range // 100 + 2)^2 then
++                    safe = false
++                    break
++                end
++            end
++        end

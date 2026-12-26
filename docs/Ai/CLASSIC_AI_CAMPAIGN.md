@@ -1,5 +1,11 @@
 # Classic AI campaign
 
+[Intercepting enemy cavalry](CLASSIC_CAVALRY_CONTACTS.md) saved 34
+guns in 72 battles with a trailing battery. The order changed in
+only one of 16 full games. In the follow-up, Classic saw 71 of 72
+towers about a second before its group orders could read them
+from memory. Check live tower coverage before loosening pursuit.
+
 From Copper on, Classic prefers [a settlement near active metal
 miners](CLASSIC_MINE_TOWNS.md) when upgrading to a Town Center.
 Across 14 comparisons the extra metal averaged 1,896 per map

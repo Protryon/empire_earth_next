@@ -373,8 +373,11 @@ def passive_marker(baseline, trial, modules):
         return "fort.cover"
     # A distant candidate may also have lost the ordinary target ranking.
     if tuple(modules) == ("lib/groups.lua",) and baseline == "home" and trial in (
-            "stayGuns", "stayCrew", "waitCrew", "nearCrew", "nearFocus"):
+            "stayGuns", "stayCrew", "waitCrew", "nearCrew", "nearFocus",
+            "freeRiders", "ahead", "cutOff", "peek"):
         return "fort.cover"
+    if tuple(modules) == ("lib/groups.lua",) and baseline == "home" and trial in ("wing", "outrun"):
+        return ("fort.cover", "fort.wing")
     if tuple(modules) == ("econ.lua",) and baseline == "home" and trial in ("plotAudit", "plotCrew"):
         return "forage.drop"
     if stone_screen(baseline, trial, modules):

@@ -122,6 +122,11 @@ class Combat(unittest.TestCase):
         marker = cf.passive_marker
         for arm, modules, name in (("oreTown", ["civ.lua"], "trial.mine"),
                                    ("oreCapital", ["civ.lua"], "trial.mine"),
+                                   ("freeRiders", ["lib/groups.lua"], "fort.cover"),
+                                   ("ahead", ["lib/groups.lua"], "fort.cover"),
+                                   ("cutOff", ["lib/groups.lua"], "fort.cover"),
+                                   ("wing", ["lib/groups.lua"], ("fort.cover", "fort.wing")),
+                                   ("outrun", ["lib/groups.lua"], ("fort.cover", "fort.wing")),
                                    ("watchBronze", ["units.lua"], "watch.mix"),
                                    ("rateSites", ["army.lua", "lib/groups.lua"], "raid.offer")):
             self.assertEqual(marker("home", arm, modules), name)

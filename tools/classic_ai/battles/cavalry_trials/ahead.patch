@@ -1,0 +1,35 @@
+--- a/lib/groups.lua
++++ b/lib/groups.lua
+@@ -521,0 +522,16 @@
++-- Only riders who have already outpaced a trailing battery can
++-- chase a scattered patrol. Others stay back to cover the guns.
++local function vanguard(recs, cands, tx, ty)
++    local enemies, riders, n = 0, {}, 0
++    for _, c in ipairs(cands) do
++        if c.kind == "soldier" then enemies = enemies + 1 end
++    end
++    local role_of = require("lib.guard").role_of
++    for _, u in ipairs(recs) do
++        if d2(u.x, u.y, tx, ty) > M.ENGAGE^2 and role_of(u.type, u.range) == "cavalry" then
++            riders[u.id], n = true, n + 1
++        end
++    end
++    if n >= math.max(4, 3 * enemies) then return riders end
++end
++
+@@ -554 +570,10 @@
+-    local waiting
++    local waiting, ahead, cover
++    local function charge(u, c)
++        if not weapon or (c.kind ~= "soldier" and c.kind ~= "citizen") then return false end
++        if ahead == nil then ahead = vanguard(recs, cands, tx, ty) or false end
++        if ahead and ahead[u.id] and d2(u.x, u.y, c.u.x, c.u.y) <= M.ENGAGE^2 then
++            cover = cover or defences_near(g.cx, g.cy, M.LEASH_SCAN)
++            return not defended(cover, c.u.x, c.u.y)
++        end
++        return false
++    end
+@@ -585 +610,2 @@
+-                        and d2(c.u.x, c.u.y, u.x, u.y) > treach * treach then
++                        and d2(c.u.x, c.u.y, u.x, u.y) > treach * treach
++                        and not charge(u, c) then

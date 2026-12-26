@@ -1,0 +1,10 @@
+--- a/lib/groups.lua
++++ b/lib/groups.lua
+@@ -531 +531 @@
+-        if d2(u.x, u.y, tx, ty) > M.ENGAGE^2 and role_of(u.type, u.range) == "cavalry" then
++        if d2(u.x, u.y, tx, ty) > 16^2 and role_of(u.type, u.range) == "cavalry" then
+@@ -570,0 +571 @@
++    local arriving = not g.tethered and not next(g.aims)
+@@ -572 +573 @@
+-        if not weapon or (c.kind ~= "soldier" and c.kind ~= "citizen") then return false end
++        if not arriving or not weapon or (c.kind ~= "soldier" and c.kind ~= "citizen") then return false end
