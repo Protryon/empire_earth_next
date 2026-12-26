@@ -58,4 +58,36 @@ async function list(page, count) {
     return widget(page, "file_list");
 }
 
-module.exports = {widget, click, choose, start, saved, load, message, list};
+// Game input goes through the map canvas. Read the same bounds and names
+// that Iced used to draw this selection, including its dynamic command slots.
+async function state(page) {
+    return page.locator("#world[data-state]").evaluate(el => JSON.parse(el.dataset.state));
+}
+
+async function match(page, path, pattern) {
+    await page.waitForFunction(([path, pattern]) => {
+        const data = document.querySelector("#world")?.dataset.state;
+        if (!data) return false;
+        const value = path.split(".").reduce((o, k) => o?.[k], JSON.parse(data));
+        return value != null && new RegExp(pattern).test(String(value));
+    }, [path, pattern]);
+}
+
+async function paused(page, on = true) {
+    await page.waitForSelector(`#world[data-paused="${on}"]`);
+}
+
+async function control(page, action, value) {
+    const found = await page.waitForFunction(([action, value]) => {
+        const data = document.querySelector("#hud")?.dataset.controls;
+        if (data) return JSON.parse(data).controls.find(b => b.action === action && (value == null || b.value === value));
+    }, [action, value]);
+    return found.jsonValue();
+}
+
+async function hud(page, action, value, button = "left") {
+    const {bounds:[x,y,w,h]} = await control(page, action, value);
+    await page.mouse.click(x + w / 2, y + h / 2, {button});
+}
+
+module.exports = {widget, click, choose, start, saved, load, message, list, state, match, paused, control, hud};

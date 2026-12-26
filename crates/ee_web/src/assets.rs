@@ -7,7 +7,7 @@ use std::collections::HashMap;
 #[derive(Deserialize, Default)]
 pub struct Object {
     pub name: String,
-    pub icon: String,
+    pub icon: Option<i32>,
     pub family: String,
     pub tiles: u32,
     pub building: bool,
@@ -20,7 +20,7 @@ pub struct Object {
 #[derive(Deserialize)]
 pub struct Technology {
     pub name: String,
-    pub icon: String,
+    pub icon: Option<i32>,
     pub button: bool,
     #[serde(default)]
     pub hotkey: u32,
@@ -32,8 +32,6 @@ pub struct Assets {
     pub tech: HashMap<u32, Technology>,
     #[serde(default)]
     pub buttons: HashMap<u32, u32>,
-    #[serde(default)]
-    pub command_icons: HashMap<u32, String>,
     pub images: HashMap<String, Entry>,
     #[serde(skip)]
     fallback: Object,
@@ -45,9 +43,6 @@ impl Assets {
     }
     pub fn object(&self, actor: &Actor) -> &Object {
         self.class(actor.class)
-    }
-    pub fn url(&self, root: &str, icon: &str) -> String {
-        self.images.get(icon).map_or_else(String::new, |e| format!("{root}/original/{}.png", e.original.sha256))
     }
 }
 

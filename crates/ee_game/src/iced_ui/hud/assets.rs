@@ -46,6 +46,7 @@ pub struct ButtonIconSpec {
     pub texture: String,
     pub col: i32,
     pub row: i32,
+    pub position: i32,
 }
 
 /// Lazy on-demand cache of decoded button textures and cut `image::Handle`s keyed by `dbbuttons` row ID.
@@ -114,7 +115,8 @@ fn parse_buttons(bytes: &[u8]) -> Result<HashMap<i32, ButtonIconSpec>, String> {
         }
         let col = csv_col(&hdr, row, "mColumn").parse::<i32>().unwrap_or(0);
         let r = csv_col(&hdr, row, "mRow").parse::<i32>().unwrap_or(0);
-        out.insert(id, ButtonIconSpec { texture, col, row: r });
+        let position = csv_col(&hdr, row, "mPosition").parse().unwrap_or(-1);
+        out.insert(id, ButtonIconSpec { texture, col, row: r, position });
     }
     Ok(out)
 }
@@ -304,6 +306,15 @@ impl Assets {
         let handle = image::Handle::from_rgba(*width, *height, rgba);
         cache.network.insert(icon, (tint, handle.clone()));
         handle
+    }
+
+    /// Complete an asynchronous atlas load. A missing face may already have
+    /// been drawn while its texture was in flight.
+    #[cfg(target_os = "unknown")]
+    pub fn supply_button_texture(&self, name: String, pixels: Rgba) {
+        let mut cache = self.button_cache.lock().unwrap_or_else(|e| e.into_inner());
+        cache.handles.retain(|id, _| !self.button_specs.get(id).is_some_and(|s| s.texture == name));
+        cache.textures.insert(name, Some(pixels));
     }
 
     /// Resolves a `dbbuttons.csv` row ID to a cached `image::Handle` (lazy-cutting on first access).

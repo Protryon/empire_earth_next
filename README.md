@@ -10,18 +10,20 @@ This repository contains no game data from the original release. You need a lega
 
 ## [Play in your browser](https://play.eenext.workers.dev/)
 
-Open the game in a browser with WebGPU or WebGL 2. On phones, rotate to landscape for Game Setup.
+Open the game with WebGPU or WebGL 2. The browser uses the desktop game's Iced menus and
+in-game controls. On a phone, rotate to landscape for more room.
 
-- **Play solo** ? Choose **Single Player**, **Play Random Map**, then **Start Game**.
-- **Play a friend** ? Both players open **Multiplayer** in their browsers. One hosts a game. The other
-  selects it, joins and clicks **Ready**. The host can then start. Game and host names are public, even
+- **Play solo** by choosing **Single Player**, **Play Random Map**, then **Start Game**.
+- **Play a friend** by opening **Multiplayer** in both browsers. One person hosts a game. The other
+  joins and selects **Ready**. The host can then start. Game and host names are public, even
   when you set a password.
-- **Fullscreen** ? Press Alt+Enter or F11, or choose **Display: Full Screen** in **Game Settings**.
+- **Go fullscreen** with Alt+Enter or F11, or select **Display: Full Screen** in **Game Settings**.
   Esc leaves fullscreen.
 
-Original textures stream by default. Turn on 4x in Game Settings to load higher resolution textures.
-Saves stay in this browser on this device. Enable autosaves in **Game Settings** under **Interface**. See the [web client guide](tools/wasm/README.md) for controls
-and save transfers, and the [Cloudflare workflow](.github/workflows/wasm.yml) for deployments from `rust`.
+Original textures stream by default. Turn on 4x in **Game Settings** for higher resolution textures.
+Saves stay in this browser on this device. Enable autosaves under **Interface** in **Game Settings**.
+See the [web client guide](tools/wasm/README.md) for controls and save transfers.
+The [Cloudflare workflow](.github/workflows/wasm.yml) builds and tests changes from `rust` before deployment.
 
 ## Goals
 

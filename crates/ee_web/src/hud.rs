@@ -1,17 +1,17 @@
-//! Compact UI data from the most recent completed frame. Text stays text in the DOM.
+//! Minimap and the browser host's match metadata. The Iced HUD reads the game directly.
 use crate::camera::{self, Point};
 use crate::{game::Game, scene};
-use ee_web_api::{Actor, Choice};
+use ee_web_api::Actor;
 use serde_json::{json, Value};
 
 pub const MINI: usize = 168;
 
 impl Game {
-    fn technology(&self, id: u32) -> String {
+    pub fn technology(&self, id: u32) -> String {
         self.assets.tech.get(&id).map_or_else(|| format!("Technology {id}"), |t| t.name.clone())
     }
 
-    fn describe(&self, a: &Actor, root: &str) -> Value {
+    fn describe(&self, a: &Actor) -> Value {
         let obj = self.assets.object(a);
         let current = a.current.map(|t| self.technology(t));
         let queue = a.queue.iter().map(|&t| (t, self.technology(t))).collect::<Vec<_>>();
@@ -33,79 +33,14 @@ impl Game {
                 _ => "Working",
             }
         };
-        json!({"id":a.id,"class":a.class,"owner":a.owner,"name":obj.name,"icon":self.assets.url(root,&obj.icon),"hp":a.hp,
+        json!({"id":a.id,"class":a.class,"owner":a.owner,"name":obj.name,"hp":a.hp,
             "resource":a.resource,"amount":a.amount,"built":a.built,"building":obj.building,"mobile":obj.mobile,
             "worker":obj.family=="citizen","status":status,"current":current,"remaining":(a.production.max(0) as u32).div_ceil(1000),"queue":queue,
             "tech":a.current,"power":a.power,"abilities":abilities,"behavior":a.behavior,"cargo":a.cargo,"garrisoned":a.garrisoned,"locked":a.locked})
     }
 
-    fn option(&self, c: &Choice, root: &str) -> Option<Value> {
-        let tech = self.assets.tech.get(&c.tech);
-        if !self.show_choice(c) {
-            return None;
-        }
-        let icon = tech.map_or("", |t| t.icon.as_str());
-        let action = if c.spell.is_some() {
-            "Cast"
-        } else if c.place {
-            "Build"
-        } else if c.tech < 15 {
-            "Advance to"
-        } else if c.product > 0 {
-            "Train"
-        } else {
-            "Research"
-        };
-        let powered = c.spell.is_none_or(|spell| {
-            self.selected.iter().any(|&id| self.get(id).is_some_and(|a| a.class == c.producer && a.power >= spell.cost))
-        });
-        Some(
-            json!({"id":c.tech,"spell":c.spell,"name":self.technology(c.tech),"action":action,"icon":self.assets.url(root,icon),
-            "key":tech.filter(|t|self.product(t.hotkey)==Some(c.tech)).and_then(|t|crate::input::label(t.hotkey)),
-            "progress":c.progress,"counts":c.counts,"available":c.available && powered,"cost":c.price,
-            "duration":c.duration,"place":c.place}),
-        )
-    }
-
-    pub fn hud(&self, root: &str) -> String {
-        let me = self.frame.players.iter().find(|p| p.id == self.frame.local);
-        let selected = self.active().map(|a| self.describe(a, root));
-        let choices = self
-            .mine()
-            .filter(|a| a.built)
-            .map(|a| {
-                self.frame
-                    .choices
-                    .iter()
-                    .filter(|c| c.producer == a.class)
-                    .filter_map(|c| self.option(c, root))
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
-        let units = self
-            .selected
-            .iter()
-            .take(24)
-            .filter_map(|&id| {
-                let unit = self.get(id)?;
-                let o = self.assets.object(unit);
-                Some(json!([unit.id, o.name, self.assets.url(root, &o.icon)]))
-            })
-            .collect::<Vec<_>>();
-        let cargo = self
-            .frame
-            .cargo
-            .iter()
-            .filter(|p| self.selected.as_slice() == [p.carrier])
-            .map(|p| {
-                let o = self.assets.object(&p.actor);
-                let action = if p.parked { "Launch" } else { "Unload" };
-                json!({"id":p.actor.id, "name":o.name,"icon":self.assets.url(root,&o.icon), "hp":p.actor.hp,
-                "ready":p.ready,"action":action})
-            })
-            .collect::<Vec<_>>();
-        let hovered = self.hover.and_then(|id| self.get(id)).map(|a| self.describe(a, root));
-        let mode = match self.intent.as_str() {
+    pub fn mode_text(&self) -> String {
+        match self.intent.as_str() {
             "place" => format!("Place {}", self.technology(self.tech)),
             "cast" => format!("Cast {}", self.technology(self.tech)),
             "airport" => "Choose an aircraft target (Shift to queue)".into(),
@@ -117,13 +52,17 @@ impl Game {
             "board" => "Choose a transport".into(),
             "ground" => "Attack ground".into(),
             _ => self.intent.clone(),
-        };
-        let idle = self.frame.shortcuts.idle_workers.len();
+        }
+    }
+
+    pub fn hud(&self) -> String {
+        let me = self.frame.players.iter().find(|p| p.id == self.frame.local);
+        let selected = self.active().map(|a| self.describe(a));
         json!({
             "pt":self.frame.pt,"ms":self.frame.ms,"checksum":self.frame.checksum,"inputs":self.frame.inputs,
             "local":self.frame.local,"player":me,"epoch":self.technology(me.map_or(0,|s|s.epoch)),"result":self.frame.result,
-            "selected":selected,"count":self.selected.len(),"units":units,"cargo":cargo,"choices":choices,"hover":hovered,
-            "commands":self.commands(root),"mode":mode,"intent":self.intent,"idle":idle,"health":self.show_health,"groups":self.groups.each_ref().map(|g|g.len())
+            "selected":selected,"count":self.selected.len(),"mode":self.mode_text(),"intent":self.intent,
+            "idle":self.frame.shortcuts.idle_workers.len(),"health":self.show_health,"groups":self.groups.each_ref().map(|g|g.len())
         }).to_string()
     }
 

@@ -130,23 +130,25 @@ async function main(url, out) {
         }
         await page.goto(url + "?renderer=gl");
         await iced.load(page);
-        await page.waitForSelector('#selection [data-action="release"]', {timeout: 60000});
+        await iced.control(page, "units");
         // At the airport F trains a new fighter. Leave that panel first.
         await page.keyboard.press("h");
-        await page.waitForSelector('#orders [data-action="tech"][data-value="1074"]');
+        await iced.control(page, "tech", 1074);
         await page.keyboard.press("f");
-        await page.waitForSelector('#orders [data-action="release"]');
-        assert.match(await page.textContent("#selection"), /At air base/);
-        await page.click('#orders [data-action="select"]');
-        await page.click('#selection [data-action="release"]');
+        await iced.control(page, "release");
+        await iced.match(page, "selected.status", "At air base");
+        await iced.hud(page, "select");
+        await iced.control(page, "tech", 13010);
+        // The first card in the actual unit icon bar belongs to the parked fighter.
+        const {bounds:[x,y,,h]} = await iced.control(page, "units");
+        await page.mouse.click(x + h / 2, y + h / 2);
         await page.keyboard.press("F3");
-        await page.waitForSelector('#selection [data-action="release"]', {state: "detached"});
-        // At the airport F trains a new fighter. Leave that panel first.
+        await iced.match(page, "selected.cargo", "^0$");
         await page.keyboard.press("h");
-        await page.waitForSelector('#orders [data-action="tech"][data-value="1074"]');
+        await iced.control(page, "tech", 1074);
         await page.keyboard.press("f");
-        await page.waitForSelector('#orders [data-action="move"]');
-        assert.doesNotMatch(await page.textContent("#selection"), /At air base/);
+        await iced.control(page, "explore");
+        assert.doesNotMatch((await iced.state(page)).selected.status, /At air base/);
         console.log("PASS restored airport, selected the parked fighter, launched it and selected it in flight");
     } finally {
         await browser.close();
