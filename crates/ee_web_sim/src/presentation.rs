@@ -248,8 +248,7 @@ fn frame(world: &World, local: PlayerId) -> Frame {
     }
 }
 
-pub(super) fn snapshot(session: &NativeSession, full: bool) -> Response {
-    let local = session.local_player().expect("local seat");
+pub(super) fn snapshot(session: &NativeSession, local: PlayerId, full: bool) -> Response {
     let sample = session.sample();
     let mut reply = session.inspect(|world| Response {
         terrain: full.then(|| terrain(world)),

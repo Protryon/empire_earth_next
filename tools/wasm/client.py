@@ -167,28 +167,37 @@ def compare_matches(data, exe):
     """Re-run exactly the browser orders against the same opening on native Rust."""
     for key in ("valley-0-easy.upgrades", "valley-5-easy.gates", "valley-12-easy.flight",
                 "valley-12-easy.transport", "valley-5-easy.prophet", "valley-0-easy", "valley"):
-        turns = json.loads((OUT / f"{key}.turns.json").read_text(encoding="utf-8"))
-        save = OUT / "maps" / key.partition(".")[0] / "start.ees"
-        print(f"+ {exe} {data} {save}", flush=True)
-        with subprocess.Popen([exe, data, save], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as game:
-            try:
-                for index, turn in enumerate(turns):
-                    game.stdin.write(json.dumps(turn["request"]).encode() + b"\n")
-                    game.stdin.flush()
-                    reply = json.loads(game.stdout.readline())
-                    if "error" in reply:
-                        raise SystemExit(f"{key} turn {index}: {reply['error']}")
-                    frame = reply["frame"]
-                    for field in ("pt", "ms", "inputs", "checksum", "result"):
-                        if turn[field] != frame[field]:
-                            raise SystemExit(f"{key} turn {index} at PT {turn['pt']}, {field}: "
-                                             f"browser {turn[field]!r}, native {frame[field]!r}")
-            finally:
-                game.stdin.close()
-        if game.returncode:
-            raise SystemExit(f"Native worker failed ({game.returncode})")
-        end = turns[-1]["result"] or f"PT {turns[-1]['pt']}"
-        print(f"PASS {key} desktop/browser agreement for {len(turns)} samples through {end}", flush=True)
+        compare_trace(data, exe, key)
+    for seat in (0, 1):
+        compare_trace(data, exe, "duel-valley-0", seat)
+
+
+def compare_trace(data, exe, key, seat=None):
+    turns = json.loads((OUT / f"{key}.turns.json").read_text(encoding="utf-8"))
+    save = OUT / "maps" / key.partition(".")[0] / "start.ees"
+    args = [exe, data, save] + ([] if seat is None else [str(seat)])
+    print("+", *args, flush=True)
+    with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as game:
+        try:
+            for index, turn in enumerate(turns):
+                game.stdin.write(json.dumps(turn["request"]).encode() + b"\n")
+                game.stdin.flush()
+                reply = json.loads(game.stdout.readline())
+                if "error" in reply:
+                    raise SystemExit(f"{key} turn {index}: {reply['error']}")
+                frame = reply["frame"]
+                if seat is not None:
+                    turn["result"] = turn["results"][seat]
+                for field in ("pt", "ms", "inputs", "checksum", "result"):
+                    if turn[field] != frame[field]:
+                        raise SystemExit(f"{key} turn {index} at PT {turn['pt']}, {field}: "
+                                         f"browser {turn[field]!r}, native {frame[field]!r}")
+        finally:
+            game.stdin.close()
+    if game.returncode:
+        raise SystemExit(f"Native worker failed ({game.returncode})")
+    end = turns[-1]["result"] or f"PT {turns[-1]['pt']}"
+    print(f"PASS {key} desktop/browser agreement for {len(turns)} samples through {end}", flush=True)
 
 
 def server(port):
@@ -269,7 +278,7 @@ def main():
             site.serve_forever()
     else:
         verify()
-        tests = [("worker", []), ("network", []), ("controls", []), ("commands", []),
+        tests = [("worker", []), ("duel", []), ("network", []), ("controls", []), ("commands", []),
                  ("age", []), ("save", []), ("setup", []), ("mobile", []), ("play", []), ("play", ["--gl"]), ("library", [])]
         if args.all_maps:
             tests.append(("maps", []))

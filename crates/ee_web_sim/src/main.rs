@@ -9,6 +9,7 @@ mod technology;
 
 use ee_sim::{
     ai::llm::ReplyReplay,
+    ids::PlayerId,
     netmsg::batch::TickHeader,
     units::{
         tick_driver::offline::Batch,
@@ -23,6 +24,8 @@ struct Game {
     catalog: Catalog,
     models: models::Library,
     session: NativeSession,
+    viewer: PlayerId,
+    duel: Option<[PlayerId; 2]>,
     replies: ReplyReplay,
     sequence: u8,
     result: String,
@@ -30,7 +33,10 @@ struct Game {
 }
 
 impl Game {
-    fn open(root: &Path, save: &Path, checkpoint: Option<&[u8]>) -> Result<Self, String> {
+    fn open(root: &Path, save: &Path, checkpoint: Option<&[u8]>, seat: Option<u8>) -> Result<Self, String> {
+        if seat.is_some_and(|n| n > 1 || checkpoint.is_some()) {
+            return Err("Duel requires a fresh opening and a valid seat".into());
+        }
         let bytes = fs::read(save).map_err(|e| e.to_string())?;
         let chunks = NativeChunks::read(&bytes)?;
         let catalog = Catalog::read(root);
@@ -45,13 +51,23 @@ impl Game {
         let saved = checkpoint.map(Save::read).transpose()?;
         let restored = saved.as_ref().and_then(|s| s.restore(world));
         let replay = restored.is_none();
+        let mut duel = None;
         let session = if let Some(session) = restored {
             session
         } else {
             let setup = chunks.prepare(world(), &catalog.objects, &catalog.tech, &catalog.engines, false)?;
-            setup.into_session(Default::default())?
+            if seat.is_some() {
+                let (session, players) = setup.into_duel()?;
+                duel = Some(players);
+                session
+            } else {
+                setup.into_session(Default::default())?
+            }
         };
-        let me = session.local_player().ok_or("No local seat")?;
+        let me = match (duel, seat) {
+            (Some(players), Some(index)) => players[usize::from(index)],
+            _ => session.local_player().ok_or("No local seat")?,
+        };
         if !session.inspect(|world| world.player(me).is_some_and(|p| p.is_human() && !p.rts.observer_mode)) {
             return Err("This scenario has no playable human seat".into());
         }
@@ -59,6 +75,8 @@ impl Game {
             models: models::Library::new(&root.join("Models"))?,
             catalog,
             session,
+            viewer: me,
+            duel,
             replies: ReplyReplay::default(),
             sequence: 0,
             history: Vec::new(),
@@ -67,7 +85,7 @@ impl Game {
         if let Some(saved) = saved {
             if replay {
                 for (ticks, orders) in &saved.history {
-                    game.advance(*ticks, orders)?;
+                    game.advance(*ticks, &[(game.viewer, orders)])?;
                 }
             } else {
                 game.sequence = saved.sequence;
@@ -99,15 +117,19 @@ impl Game {
         fs::write("/checkpoint.bin", bytes).map_err(|e| e.to_string())
     }
 
-    fn advance(&mut self, ticks: u8, orders: &[Order]) -> Result<Vec<String>, String> {
-        let me = self.session.local_player().ok_or("No local player")?;
+    fn advance(&mut self, ticks: u8, batches: &[(PlayerId, &[Order])]) -> Result<Vec<String>, String> {
         let mut notes = Vec::new();
         let mut packets = Vec::new();
-        for order in orders {
-            self.sequence = self.sequence % 254 + 1;
-            match self.session.inspect(|world| orders::encode(world, me, order, self.sequence)) {
-                Ok(commands) => packets.extend(commands),
-                Err(note) => notes.push(note.to_string()),
+        // Both copies resolve the same commands against the same pre-turn
+        // world. Neither an order nor the viewing perspective can set its sender.
+        for &(player, orders) in batches {
+            for order in orders {
+                self.sequence = self.sequence % 254 + 1;
+                match self.session.inspect(|world| orders::encode(world, player, order, self.sequence)) {
+                    Ok(commands) => packets.extend(commands),
+                    Err(note) if player == self.viewer => notes.push(note.to_string()),
+                    Err(_) => {}
+                }
             }
         }
         if self.result.is_empty() && (ticks > 0 || !packets.is_empty()) {
@@ -122,7 +144,23 @@ impl Game {
                 if ticks > 0 && outcome.is_none() {
                     return Err("Unexpected end of simulation batch".into());
                 }
-                let result = self.session.inspect(|world| world.player(me).map_or(0, |p| p.saved.game_result));
+                let result = self.session.inspect(|world| {
+                    let outcome = |id| world.player(id).map_or(0, |p| p.saved.game_result);
+                    let mine = outcome(self.viewer);
+                    if let Some([first, second]) = self.duel {
+                        // Victory can be recorded one tick after defeat. Both
+                        // copies stop on the first decisive simulation tick.
+                        if mine == 0 {
+                            return match outcome(if self.viewer == first { second } else { first }) {
+                                0 => 0,
+                                1 => 2,
+                                2 => 1,
+                                _ => 3,
+                            };
+                        }
+                    }
+                    mine
+                });
                 if result != 0 {
                     self.result = match result {
                         1 => "Victory",
@@ -138,12 +176,23 @@ impl Game {
     }
 
     fn step(&mut self, mut request: Request) -> Result<Response, String> {
-        request.orders.truncate(64);
-        let notes = self.advance(request.ticks, &request.orders)?;
-        if request.ticks > 0 || !request.orders.is_empty() {
-            self.history.push((request.ticks, request.orders));
-        }
-        let mut response = presentation::snapshot(&self.session, request.map);
+        let notes = match (self.duel, request.players) {
+            (None, None) => {
+                request.orders.truncate(64);
+                let notes = self.advance(request.ticks, &[(self.viewer, &request.orders)])?;
+                if request.ticks > 0 || !request.orders.is_empty() {
+                    self.history.push((request.ticks, request.orders));
+                }
+                notes
+            }
+            (Some([host, guest]), Some([first, second]))
+                if request.orders.is_empty() && first.len() <= 64 && second.len() <= 64 && !request.save =>
+            {
+                self.advance(request.ticks, &[(host, &first), (guest, &second)])?
+            }
+            _ => return Err("Incorrect command batch for this match".into()),
+        };
+        let mut response = presentation::snapshot(&self.session, self.viewer, request.map);
         if request.draw {
             self.models.visible(&mut response);
         }
@@ -207,7 +256,11 @@ fn main() -> Result<(), String> {
     let mut game = {
         let checkpoint = fs::read("/resume.bin").ok();
         let _ = fs::remove_file("/resume.bin");
-        Game::open(Path::new("/Data"), Path::new("/game.ees"), checkpoint.as_deref())?
+        let seat = fs::read("/seat")
+            .ok()
+            .map(|bytes| if let [n] = bytes.as_slice() { Ok(*n) } else { Err("Invalid seat") })
+            .transpose()?;
+        Game::open(Path::new("/Data"), Path::new("/game.ees"), checkpoint.as_deref(), seat)?
     };
     emscripten_functions::emscripten::set_main_loop(
         move || {
@@ -235,8 +288,12 @@ fn main() -> Result<(), String> {
         .spawn(|| {
             use std::io::{self, BufRead, Write};
             let args = std::env::args_os().skip(1).collect::<Vec<_>>();
-            let [data, save] = args.as_slice() else { return Err(String::from("Usage: ee_web_sim DATA SAVE")) };
-            let mut game = Game::open(Path::new(data), Path::new(save), None)?;
+            let (data, save, seat) = match args.as_slice() {
+                [data, save] => (data, save, None),
+                [data, save, seat] if seat == "0" || seat == "1" => (data, save, Some(u8::from(seat == "1"))),
+                _ => return Err(String::from("Usage: ee_web_sim DATA SAVE [0|1]")),
+            };
+            let mut game = Game::open(Path::new(data), Path::new(save), None, seat)?;
             let mut out = io::stdout().lock();
             for line in io::stdin().lock().lines() {
                 let bytes = game.reply(line.map_err(|e| e.to_string())?.as_bytes());

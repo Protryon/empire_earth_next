@@ -76,6 +76,7 @@ impl Game {
             draw: true,
             save: false,
             orders: std::mem::take(&mut self.orders),
+            players: None,
         }
     }
 
