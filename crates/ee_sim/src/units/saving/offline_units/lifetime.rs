@@ -174,6 +174,14 @@ impl Row {
         if self.remains().is_some() {
             return movement.dead_motion(class.kind, class.category);
         }
+        // A building clears its resources on entry to this countdown.
+        // An unfinished foundation can reach it before the final removal.
+        if class.category == EEUnitCategory::kUnitCategoryBuilding
+            && movement.resources_rotting()
+            && (self.amount != 0 || self.hit_points > 0)
+        {
+            return false;
+        }
         movement.accepts_class(class.kind, class.category)
     }
 }
@@ -325,7 +333,11 @@ mod tests {
     use crate::{
         game_ids::ResourceType,
         ids::{ClassId, PlayerId, TilePos},
-        unit_ids::{Domains, EEUnitActionID::kActionDead, EEUnitCategory},
+        unit_ids::{
+            Domains,
+            EEUnitActionID::{kActionDead, kActionResourcesRotting},
+            EEUnitCategory,
+        },
         units::{ffi::UnitLookup, kinds::ObjectKind, pm, script},
         world::{Map, Player, Unit, UnitClass, UnitLife},
     };
@@ -361,7 +373,9 @@ mod tests {
         class.fields.unit_type = kind;
         class.fields.is_complex = 1;
         let mut commands = Box::<script::Script>::default();
-        commands.actions.insert(kActionDead, Box::new(script::Action::new(kActionDead)));
+        for action in [kActionDead, kActionResourcesRotting] {
+            commands.actions.insert(action, Box::new(script::Action::new(action)));
+        }
         class.links.ai_script = Some(commands.install(&mut world, b"removed"));
         world.unit_classes_mut().insert(kind, class);
         let mut map = Box::new(Map::new(1.0));
@@ -378,6 +392,49 @@ mod tests {
     #[test]
     fn only_a_retained_exhausted_fish_can_keep_its_dead_naval_motion() {
         round_trip(FISH, ResourceType::FOOD);
+    }
+
+    #[test]
+    fn an_unfinished_building_can_be_between_the_two_death_countdowns() {
+        let owner = PlayerId::GAIA;
+        let id = SavedUnitId::from_parts(owner, 8);
+        let mut source = coast(owner, B_SETTLEMENT);
+        let mut site = Box::new(Unit::new(true));
+        site.rts.player = Some(owner);
+        site.rts.unit_id = id.raw();
+        site.rts.object_kind = ObjectKind::ComplexUnit;
+        site.rts.is_valid = true;
+        site.unit.unit_class = Some(B_SETTLEMENT);
+        site.complex.is_paid_for = true;
+        site.complex.is_deletable = true;
+        site.complex.current_physics_action = 6;
+        site.complex.command =
+            Some(script::class_action(&source, source.class(B_SETTLEMENT).unwrap(), kActionResourcesRotting).unwrap());
+        let (key, handle) = source.units_mut().insert(site, false);
+        source.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
+        source.units_mut().register_saved_id(id, key);
+        let p = source.player_mut(owner).unwrap();
+        p.objects.first_unit = Some(handle);
+        p.objects.last_unit = Some(handle);
+        p.rts.unit_count = 1;
+        p.buckets[8].first = Some(handle);
+        p.buckets[8].count = 1;
+
+        let saved = UnitArchive::capture(&source).unwrap();
+        let mut broken = saved.clone();
+        broken.rows.get_mut(&id).unwrap().amount = 1;
+        assert_eq!(broken.validate(), Err("wrong movement class"));
+        let mut broken = saved.clone();
+        broken.rows.get_mut(&id).unwrap().hit_points = 1;
+        assert_eq!(broken.validate(), Err("wrong movement class"));
+
+        let bytes = saved.encode().unwrap();
+        let mut target = coast(owner, B_SETTLEMENT);
+        UnitArchive::decode(&bytes).unwrap().install(&mut target).unwrap();
+        let unit = target.units().get_by_saved(id).unwrap();
+        assert!(!unit.complex.is_built);
+        assert_eq!(script::registered_command(&target, unit.complex.command), Some(kActionResourcesRotting));
+        assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
     }
 
     #[test]
