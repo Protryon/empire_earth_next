@@ -327,7 +327,7 @@ impl UnitSteps {
 }
 
 /// TNWK and TNMT share a header. Media queries have no steps.
-pub(super) fn capture_walk(kind: i32, player_index: i32, a: i32, b: i32, result: i32, steps: &[[i32; 2]]) -> Vec<u8> {
+pub(super) fn capture_walk(kind: i32, player_index: i32, [a, b, result]: [i32; 3], steps: &[[i32; 2]]) -> Vec<u8> {
     let mut r = Bytes::default();
     r.i32(kind as i64).i32(player_index as i64).i32(a as i64).i32(b as i64).i32(result as i64).u32(steps.len() as u32);
     for &[id, action] in steps {
@@ -642,7 +642,7 @@ mod tests {
         walks.begin();
         walks.step(TechnologyId::new(17), 1);
         assert_eq!(walks.finish(), [[17, 1]]);
-        let b = capture_walk(3, 1, 7, 8, 9, &walks.finish());
+        let b = capture_walk(3, 1, [7, 8, 9], &walks.finish());
         assert_eq!(words(&b), [3, 1, 7, 8, 9, 1, 1004, 2]);
         assert_eq!(capture_walk_tag(6), tag(b"TNMT"));
         assert_eq!(capture_walk_tag(3), tag(b"TNWK"));

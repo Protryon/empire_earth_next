@@ -16,8 +16,8 @@ use crate::tech::tree::ResearchResult;
 use crate::app::capture;
 use crate::tech::capture_rec::{self, node_bytes, tag, tree_bytes, Bytes};
 use crate::tech::nodes::{
-    apply_prerequisite, apply_research, research_with_trace, update_counter, EeTechNodeDataFields, EeTechNodeFields,
-    EeTechTreeFields, ResearchTarget, TechHost, Tree,
+    apply_prerequisite, apply_research, research_with_trace, update_counter, EeTechNodeFields, ResearchTarget,
+    TechHost, Tree,
 };
 
 /// `EETechCaptureNode`: the node's state with its tree's.
@@ -263,30 +263,6 @@ fn epoch_record(store: &TechStore, t: Tree, epoch: i32, local: bool, steps: &[[i
     r.0
 }
 
-/// TNWK / TNMT: the walk's record (its head with the steps taken off, the node's state, the tree's).
-#[allow(clippy::too_many_arguments)]
-fn walk_record(
-    owner: &capture::Recording,
-    kind: i32,
-    player: i32,
-    epoch_count: i32,
-    tree: Option<&EeTechTreeFields>,
-    node: Option<(&EeTechNodeFields, Option<&EeTechNodeDataFields>, Option<&EeTechTreeFields>)>,
-    a: i32,
-    b: i32,
-    result: i32,
-    steps: &[[i32; 2]],
-) {
-    let mut r = Bytes(capture_rec::capture_walk(kind, if tree.is_some() { player } else { -1 }, a, b, result, steps));
-    if let Some((n, d, nt)) = node {
-        r.0.extend_from_slice(&node_bytes(n, d, nt, epoch_count).0);
-    }
-    if let Some(t) = tree {
-        r.0.extend_from_slice(&tree_bytes(t, player).0);
-    }
-    owner.commit(capture_rec::capture_walk_tag(kind), &r.0);
-}
-
 pub(super) struct Walk {
     pub kind: i32,
     pub with_tree: bool,
@@ -319,32 +295,30 @@ pub(super) fn walk_in(
 ) {
     let Walk { kind, a, b, result, with_tree, node } = record;
     let fields = store.tree_fields(tree.0);
-    let player = fields.player_index;
-    let count = store.epoch_count();
-    let tree = with_tree.then_some(fields);
-    let node = node.map(|id| (store.fields(id), store.node_data(id).map(|d| &d.fields), Some(fields)));
-    walk_record(owner, kind, player, count, tree, node, a, b, result, steps);
+    let player = if with_tree { fields.player_index } else { -1 };
+    let mut r = Bytes(capture_rec::capture_walk(kind, player, [a, b, result], steps));
+    if let Some(node) = node {
+        node_state(store, &mut r, tree, node);
+    }
+    if with_tree {
+        r.0.extend_from_slice(&tree_bytes(fields, player).0);
+    }
+    owner.commit(tag(b"TNWK"), &r.0);
 }
 
-/// TNMT has no steps or tree trailer. Record the same world and node that
-/// supplied the result, even when there is no game host installed.
-pub(super) fn node_walk(world: &crate::World, kind: i32, node: Option<TechNodeId>, a: i32, b: i32, result: i32) {
-    if !world.shared.recording.active() {
-        return;
+/// The epoch build time is a TNMT query with no player, node or tree trailer.
+pub(super) fn epoch_time(owner: &capture::Recording, human: bool, time: i32, result: i32) {
+    if owner.active() {
+        let bytes = capture_rec::capture_walk(6, -1, [i32::from(human), time, result], &[]);
+        owner.commit(tag(b"TNMT"), &bytes);
     }
-    let s = world.tech();
-    let snapshot = node.map(|id| {
-        let n = s.fields(id);
-        (n, s.node_data(id).map(|d| &d.fields), n.tree.map(|tree| s.tree_fields(tree)))
-    });
-    walk_record(&world.shared.recording, kind, -1, s.epochs.count, None, snapshot, a, b, result, &[]);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::tech::nodes::tests::World;
-    use crate::tech::nodes::TreeRecords;
+    use crate::tech::nodes::{EeTechNodeDataFields, TreeRecords};
     use crate::tech::tree;
     #[test]
     fn research_keeps_absent_live_and_stale_units_distinct() {
