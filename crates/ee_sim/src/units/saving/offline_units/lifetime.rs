@@ -1,5 +1,5 @@
 //! A detached tile lookup does not make a retained unit a spatial member.
-//! A live unit, an activity list or a saved terrain image must hold its ID.
+//! A unit, activity list, terrain image or turn effect must hold its ID.
 use super::{worker, EEUnitCategory, ResourceType, Row, SavedUnitId, UnitArchive, World};
 use ee_base::fs::{FsFile, FsWrite, MemoryBuffer};
 use std::collections::{BTreeMap, BTreeSet};
@@ -176,7 +176,7 @@ impl UnitArchive {
 
     pub(in super::super) fn validate_ghosts(
         &self,
-        image_sources: impl IntoIterator<Item = SavedUnitId>,
+        sources: impl IntoIterator<Item = SavedUnitId>,
     ) -> Result<(), &'static str> {
         let mut ghosts = BTreeSet::new();
         let mut fallen = BTreeSet::new();
@@ -272,12 +272,12 @@ impl UnitArchive {
                 ghosts.remove(&attack.target);
             }
         }
-        // In fog, a viewer's last observation can outlive even the final
-        // gather order on a depleted tree. The image restores its own hold.
+        // A fog image can outlive the last order on a tree. A spell
+        // can outlive its caster. Each restores its own hold later.
         if ghosts.is_empty() {
             return Ok(());
         }
-        for id in image_sources {
+        for id in sources {
             ghosts.remove(&id);
         }
         if !ghosts.is_empty() {
@@ -394,7 +394,7 @@ mod tests {
         unit.tile_node = Some(Default::default());
         unit.rts.tile_node = Some(key);
         source.unit_ids.register(id.raw(), handle);
-        let capture = |w: &World| UnitArchive::capture_for_match(w, MatchUnits::All, [], [], [], &[id]);
+        let capture = |w: &World| UnitArchive::capture_for_match(w, MatchUnits::All, [], [], [], Some(vec![id]));
         if kind != FISH {
             assert_eq!(capture(&source).err(), Some("wrong movement class"));
             let cx = &mut source.units_mut().get_mut(key).unwrap().complex;
@@ -432,7 +432,7 @@ mod tests {
                 assert!(source.units_mut().mark_dying(key));
             }
             let bytes = capture(&source).unwrap().unwrap().encode().unwrap();
-            // Only a victim can retain the warship. The other cases need the map image.
+            // Only a victim can retain the warship. The others require an external link.
             if kind != RAFT {
                 assert_eq!(UnitArchive::decode(&bytes).err(), Some("unretained ghost"));
             }
@@ -442,7 +442,27 @@ mod tests {
                 assert_eq!(saved.install(&mut target), Err("unretained ghost"));
                 assert!(target.units().is_empty());
             }
-            saved.install_with_images(&mut target, [id]).unwrap();
+            if kind == CITIZEN {
+                // The only reference can also come from the turn. A
+                // controller or an effect outside a paired archive cannot
+                // stand in for it, even though the hold counts agree.
+                let from_cast =
+                    UnitArchive::capture_for_match(&source, MatchUnits::All, [], [id], [], Some(Vec::new()))
+                        .unwrap()
+                        .unwrap();
+                assert_eq!(from_cast, saved);
+                for unpaired in [
+                    UnitArchive::capture_for_match(&source, MatchUnits::All, [], [], [id], Some(Vec::new())),
+                    UnitArchive::capture_for_match(&source, MatchUnits::All, [], [id], [], None),
+                ] {
+                    assert_eq!(unpaired.err(), Some("unretained ghost"));
+                }
+            }
+            saved.install_with_sources(&mut target, [id]).unwrap();
+            if kind == CITIZEN {
+                assert_eq!(saved.recapture_before_turn(&target, Vec::new(), []).err(), Some("unretained ghost"));
+                assert_eq!(saved.recapture_before_turn(&target, Vec::new(), [id]).unwrap(), saved);
+            }
             let handle = UnitLookup::Live.resolve_in(&target, id.raw()).unwrap();
             let restored = target.units().id_of_handle(handle).unwrap();
             assert_eq!(target.units_mut().add_holder(restored), Some(1 + u32::from(kind == RAFT)));

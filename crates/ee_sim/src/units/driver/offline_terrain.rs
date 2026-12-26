@@ -459,7 +459,7 @@ impl<'a> TerrainArchive<'a> {
         let images = images::holders(world)?;
         units.validate_ghosts(images.iter().copied())?;
         if (occupied || world.areas().herd_count() != 0 || !images.is_empty())
-            && units.recapture_with_images(world, &images)? != *units
+            && units.recapture_before_turn(world, images, [])? != *units
         {
             return Err("occupied terrain requires a matching full unit archive");
         }
@@ -626,12 +626,20 @@ impl<'a> TerrainArchive<'a> {
     /// Check the saved map dimensions before allocating empty spatial lists.
     /// Use `install_with_units` or `restore_with_units` for image-bearing maps.
     pub fn decode_with_units(bytes: &'a [u8], units: &UnitArchive) -> Result<Self> {
+        Self::decode_for_match(bytes, units, [])
+    }
+
+    pub(super) fn decode_for_match(
+        bytes: &'a [u8],
+        units: &UnitArchive,
+        effects: impl IntoIterator<Item = crate::ids::SavedUnitId>,
+    ) -> Result<Self> {
         let dimensions = units.placement_dimensions();
         if dimensions.is_some() && units.player().is_some() {
             return Err("partial placement cannot populate saved terrain");
         }
         let grid = Self::decode_grid(bytes, Some(units))?;
-        units.validate_ghosts(grid.images.sources())?;
+        units.validate_ghosts(grid.images.sources().chain(effects))?;
         Ok(grid)
     }
 
@@ -781,8 +789,17 @@ impl<'a> TerrainArchive<'a> {
     /// Install the grid before the units and bind image sources last.
     /// Discard the destination if any of these steps fails.
     pub fn install_with_units(self, world: &mut World, units: &UnitArchive) -> Result<()> {
+        self.install_for_match(world, units, [])
+    }
+
+    pub(super) fn install_for_match(
+        self,
+        world: &mut World,
+        units: &UnitArchive,
+        effects: impl IntoIterator<Item = crate::ids::SavedUnitId>,
+    ) -> Result<()> {
         let (_, images) = self.install_grid(world)?;
-        units.install_with_images(world, images.sources())?;
+        units.install_with_sources(world, images.sources().chain(effects))?;
         images.install(world)
     }
 
