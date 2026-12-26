@@ -38,6 +38,42 @@ const WAIT_RANGE_SQUARED: f32 = 36.0;
 /// the path length `EEGetPathLengthTo` reports for no path (0x447598)
 const NO_PATH_DISTANCE: f32 = 10000.0;
 
+impl super::step::UnitStep<'_> {
+    /// A repeated collision ends this route. Keep a live human fishing
+    /// order so the boat can look for another school or deliver its load.
+    /// Leave the normal path-attempt limit intact until work resumes.
+    pub(super) fn retry_fishing(&mut self, goal: Option<GoalId>) -> Option<EEUnitActionID> {
+        let goal = goal?;
+        let (worker, class) = super::rec::unit_and_class_in(self.world, self.handle)?;
+        if class?.fields.category != EEUnitCategory::kUnitCategoryNavalCitizen
+            || !worker.rts.is_valid
+            || worker.complex.container.is_some()
+            || worker.complex.goal_state != Some(goal)
+            || !self.world.player(worker.rts.player?)?.is_human()
+        {
+            return None;
+        }
+        let queue = worker.owned_goal_queue(0)?;
+        if queue.goal(0) != Some(Some(goal)) {
+            return None;
+        }
+        let action = match self.world.goals().kind_state(goal)? {
+            GoalKind::Gather(_) if worker.unit.resource_amount > 0 => EEUnitActionID::kActionFindNewStorage,
+            GoalKind::Gather(_) => EEUnitActionID::kActionFindNewResource,
+            GoalKind::Explore(search) if search.fishing => EEUnitActionID::kActionFindUnexploredArea,
+            _ => return None,
+        };
+        // Idle retires only the current job and starts the next Shift
+        // order. Clearing the whole queue here would discard that order.
+        let next = if queue.len() > 1 { EEUnitActionID::kActionIdle } else { action };
+        self.drop_path();
+        let cx = &mut self.world.units_mut().get_mut(self.key?)?.complex;
+        cx.collision_state = 0;
+        cx.has_arrived = false;
+        Some(next)
+    }
+}
+
 /// One gather goal's state.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Gather {

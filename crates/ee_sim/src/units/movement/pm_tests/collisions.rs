@@ -506,6 +506,84 @@ fn movement_uses_the_installed_sessions_tick_without_a_published_game() {
 }
 
 #[test]
+fn hard_collisions_preserve_the_human_fishing_job_and_its_cargo() {
+    use crate::unit_ids::{EEUnitActionID::*, EEUnitCategory};
+    use crate::units::{
+        goal_obj::GoalSeed, goals::EeUnitsGoalQueue, player_kind::EeUnitsPlayerKindTag, step::UnitStep,
+    };
+
+    let mut world = crate::World::new();
+    world.goals_mut().enable_fixture_orders();
+    let owner = crate::ids::PlayerId::new(1).unwrap();
+    let mut player = Box::new(crate::world::Player::new());
+    player.kind.kind = EeUnitsPlayerKindTag::Human;
+    world.set_player(owner, player);
+    let id = crate::ids::ClassId::new(108);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.category = EEUnitCategory::kUnitCategoryNavalCitizen;
+    class.fields.domains = crate::unit_ids::Domains::SEA;
+    world.unit_classes_mut().insert(id, class);
+    let gather = GoalSeed::Gather { resource: None, storage: None }.insert_in(&mut world, false).unwrap();
+    let scout = GoalSeed::ScoutFish.insert_in(&mut world, false).unwrap();
+    let manual = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalExplore, false, 0);
+    let mut boat = Box::new(crate::world::Unit::new(true));
+    boat.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+    boat.rts.is_valid = true;
+    boat.rts.player = Some(owner);
+    boat.unit.unit_class = Some(id);
+    boat.push_owned_goal_queue(Box::new(EeUnitsGoalQueue::default()));
+    let (key, unit) = world.units_mut().insert(boat, true);
+
+    for (goal, load, expected) in
+        [(gather, 0, kActionFindNewResource), (gather, 3, kActionFindNewStorage), (scout, 0, kActionFindUnexploredArea)]
+    {
+        let boat = world.units_mut().get_mut(key).unwrap();
+        boat.complex.goal_state = Some(goal);
+        boat.owned_goal_queue_mut(0).unwrap().goals = vec![Some(goal)];
+        boat.unit.resource_amount = load;
+        world.goals_mut().get_mut(goal).unwrap().path_attempts = 2;
+        for contact in [false, true] {
+            let c = &mut world.units_mut().get_mut(key).unwrap().complex;
+            c.collision_state = 2;
+            c.velocity = 1.;
+            c.has_arrived = true;
+            UnitStep::for_tick(&mut world, unit).append_waypoint([2., 3., 0.], false);
+            let action = if contact {
+                let mut blocked = BlockerChange { unit, reason: Blocked::GiveUp, phase: BlockerPhase::Begin };
+                let Break(action) = blocked.advance(&mut world) else { panic!("cleared the fishing order") };
+                action
+            } else {
+                UnitStep::for_tick(&mut world, unit).failed_detour(Some(goal), None).ok().flatten()
+            };
+            assert_eq!(action, Some(expected));
+            assert_eq!(world.goals().get(goal).unwrap().path_attempts, 2);
+            let boat = world.units().get(key).unwrap();
+            assert_eq!(boat.unit.resource_amount, load);
+            assert_eq!(boat.owned_goal_queue(0).unwrap().goals, [Some(goal)]);
+            assert_eq!(boat.complex.collision_state, 0);
+            assert!(!boat.complex.has_arrived);
+            assert!(boat.waypoints.as_ref().is_none_or(|w| w.is_empty()));
+        }
+    }
+    let boat = world.units_mut().get_mut(key).unwrap();
+    boat.complex.goal_state = Some(gather);
+    boat.owned_goal_queue_mut(0).unwrap().goals = vec![Some(gather), Some(manual)];
+    let mut blocked = BlockerChange { unit, reason: Blocked::GiveUp, phase: BlockerPhase::Begin };
+    assert!(matches!(blocked.advance(&mut world), Break(Some(kActionIdle))));
+    assert_eq!(world.units().get(key).unwrap().owned_goal_queue(0).unwrap().goals, [Some(gather), Some(manual)]);
+
+    // Explicit exploration and computer orders keep the ordinary collision behavior.
+    for (kind, goal) in [(EeUnitsPlayerKindTag::Human, manual), (EeUnitsPlayerKindTag::Computer, gather)] {
+        world.player_mut(owner).unwrap().kind.kind = kind;
+        let boat = world.units_mut().get_mut(key).unwrap();
+        boat.complex.goal_state = Some(goal);
+        boat.complex.collision_state = 2;
+        boat.owned_goal_queue_mut(0).unwrap().goals = vec![Some(goal)];
+        assert!(matches!(UnitStep::for_tick(&mut world, unit).failed_detour(Some(goal), None), Ok(Some(kActionIdle))));
+    }
+}
+
+#[test]
 fn giving_up_stops_after_blocker_release_and_resets_collision_after_goal_clear() {
     use super::super::cu_transition::Pause;
 
