@@ -17,6 +17,7 @@ use crate::units::group::RallySource;
 use crate::units::hack;
 #[cfg(test)]
 use crate::units::players::PlayerRecord;
+use crate::units::rally::RallySlot;
 use crate::units::store::EeUnitRecord;
 use ee_data::known;
 
@@ -688,13 +689,13 @@ pub trait Host {
         sim_world: &crate::World,
     ) -> Option<(u32, bool)>;
     /// `unit->ClearGoalQueue(queue)`
-    fn unit_clear_goal_queue(&mut self, unit: u32, queue: i64, sim_world: &mut crate::World);
+    fn unit_clear_goal_queue(&mut self, unit: u32, queue: RallySlot, sim_world: &mut crate::World);
     /// `unit->ClearAllGoalQueues()`
     fn unit_clear_all_goal_queues(&mut self, unit: u32, sim_world: &mut crate::World);
     /// `unit->QueueGoal(goal, queue)`: the unit takes the goal
-    fn unit_queue_goal(&mut self, unit: u32, goal: GoalHandle, queue: i64, sim_world: &mut crate::World);
+    fn unit_queue_goal(&mut self, unit: u32, goal: GoalHandle, queue: RallySlot, sim_world: &mut crate::World);
     /// `unit->mGoalQueues[queue].ResetTimer()`, then `AddTime(ms)`
-    fn unit_queue_timer(&mut self, unit: u32, queue: i64, ms: i64, sim_world: &mut crate::World);
+    fn unit_queue_timer(&mut self, unit: u32, queue: RallySlot, ms: i32, sim_world: &mut crate::World);
     /// `unit->mGoalState->Clone()` (the unit's active goal)
     fn unit_goal_clone(&mut self, unit: u32, sim_world: &mut crate::World) -> Option<GoalHandle>;
     /// EEMSetRallyGoal's garrison: a new load garrison goal with no units (`EEUGRust::NewLoad`); when
@@ -707,7 +708,7 @@ pub trait Host {
     /// `unit->mUnitClass->mAirTrafficType`
     fn unit_air_traffic_type(&mut self, unit: u32, sim_world: &crate::World) -> i32;
     /// `unit->mGoalQueues[queue].Clear()` (the queue alone: not `ClearGoalQueue`)
-    fn unit_queue_clear(&mut self, unit: u32, queue: i64, sim_world: &mut crate::World);
+    fn unit_queue_clear(&mut self, unit: u32, queue: RallySlot, sim_world: &mut crate::World);
     /// `unit->GetPlayer()->mAirTraffic[unit->mUnitClass->mAirTrafficType - 1]->ClearAirportQueue(unit, 0)`
     fn unit_clear_air_traffic(&mut self, unit: u32, sim_world: &mut crate::World);
     /// `unit->RefreshGoals()`, then `RefreshActiveGoal()`

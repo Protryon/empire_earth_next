@@ -20,6 +20,7 @@ use crate::units::host::{
     EeGoalSpec, Formation, GoalHandle, GroupGoal, GroupRef, GroupStart, GroupTransfer, Host, LoadGoalRef, OrderWarning,
 };
 use crate::units::host::{LoadCarrier, OrderMember, PatrolInsert, PatrolTarget, EE_UNIT_ID_NONE};
+use crate::units::rally::RallySlot;
 use ee_data::known;
 
 /// USGC output fields. Constructor numbers are recorded for comparisons only.
@@ -1243,17 +1244,17 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     ) -> Option<(u32, bool)> {
         self.game.next_rally_member(units, building_type, sim_world)
     }
-    fn unit_clear_goal_queue(&mut self, unit: u32, queue: i64, _sim_world: &mut crate::World) {
-        self.log(DryEvent::ClearQueue, &[unit, queue as u32]);
+    fn unit_clear_goal_queue(&mut self, unit: u32, queue: RallySlot, _sim_world: &mut crate::World) {
+        self.log(DryEvent::ClearQueue, &[unit, queue.record()]);
     }
     fn unit_clear_all_goal_queues(&mut self, unit: u32, _sim_world: &mut crate::World) {
         self.log(DryEvent::ClearAllQueues, &[unit]);
     }
-    fn unit_queue_goal(&mut self, unit: u32, goal: GoalHandle, queue: i64, _sim_world: &mut crate::World) {
-        self.log(DryEvent::QueueGoal, &[unit, self.goal_of(goal.index()).constructor as u32, queue as u32]);
+    fn unit_queue_goal(&mut self, unit: u32, goal: GoalHandle, queue: RallySlot, _sim_world: &mut crate::World) {
+        self.log(DryEvent::QueueGoal, &[unit, self.goal_of(goal.index()).constructor as u32, queue.record()]);
     }
-    fn unit_queue_timer(&mut self, unit: u32, queue: i64, ms: i64, _sim_world: &mut crate::World) {
-        self.log(DryEvent::QueueTimer, &[unit, queue as u32, ms as u32]);
+    fn unit_queue_timer(&mut self, unit: u32, queue: RallySlot, ms: i32, _sim_world: &mut crate::World) {
+        self.log(DryEvent::QueueTimer, &[unit, queue.record(), ms as u32]);
     }
     fn unit_goal_clone(&mut self, unit: u32, _sim_world: &mut crate::World) -> Option<GoalHandle> {
         let kind = self.game.goal_state_kind(self.inputs, unit);
@@ -1273,8 +1274,8 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     fn unit_air_traffic_type(&mut self, unit: u32, sim_world: &crate::World) -> i32 {
         self.game.unit_air_traffic_type(unit, sim_world)
     }
-    fn unit_queue_clear(&mut self, unit: u32, queue: i64, _sim_world: &mut crate::World) {
-        self.log(DryEvent::QueueClear, &[unit, queue as u32]);
+    fn unit_queue_clear(&mut self, unit: u32, queue: RallySlot, _sim_world: &mut crate::World) {
+        self.log(DryEvent::QueueClear, &[unit, queue.record()]);
     }
     fn unit_clear_air_traffic(&mut self, unit: u32, sim_world: &mut crate::World) {
         let t = self.game.unit_air_traffic_type(unit, sim_world);
