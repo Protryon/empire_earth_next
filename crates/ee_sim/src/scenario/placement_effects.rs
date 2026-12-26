@@ -1262,7 +1262,7 @@ mod tests {
             assert!(matches!(
                 CreationView::new(world).placed_unit(Some(handle), Some(object)),
                 Err(PendingChange { target, change, maximum: 42, random: true })
-                    if change.amount == 7 && target.id == 0x0100_0002 && target.handle == Some(handle)
+                    if change.amount == 7 && target.saved == Some(crate::ids::SavedUnitId::new(0x0100_0002)) && target.handle == Some(handle)
             ));
             assert!(matches!(
                 CreationView::new(world).placed_unit(Some(handle), None),

@@ -568,7 +568,7 @@ fn missing_and_stale_units_keep_their_distinct_id_sentinels() {
     assert_eq!(UnitIdentity::read(&world, None), UnitIdentity::MISSING);
     assert_eq!(
         UnitIdentity::read(&world, Some(UnitHandle::fixture(1))),
-        UnitIdentity { handle: Some(UnitHandle::fixture(1)), id: 0 }
+        UnitIdentity { handle: Some(UnitHandle::fixture(1)), saved: Some(SavedUnitId::new(0)) }
     );
     let mut w = Table { seed: 13, ..Default::default() };
     unit_change(&mut w, ChangeTarget::Unit(None), &[1, 2, -1, 4, 5, 6, 7], 11, SaveVersion::default(), sim_world);

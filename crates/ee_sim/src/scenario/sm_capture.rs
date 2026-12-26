@@ -14,6 +14,7 @@ use super::store::{self, ScenarioLists, ScenarioManager};
 use crate::app::capture_record::{fnv, Record, FNV_BASIS};
 use crate::ids::ClassId;
 use crate::ids::PlayerId;
+use crate::ids::SavedUnitId;
 use crate::ids::{ScenarioElementId, ScenarioManagerId, UnitHandle};
 use crate::save_versions::SaveVersion;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
@@ -988,7 +989,10 @@ pub(super) fn unit_change<W: CaptureWorld>(
                     let target = key.resolve(archive.world);
                     archive.record.u32(u32::from(target.is_some()));
                     if let Some((_, part)) = target {
-                        let identity = UnitIdentity { handle: part.key(), id: part.rts.unit_id as i32 };
+                        let identity = UnitIdentity {
+                            handle: part.key(),
+                            saved: SavedUnitId::from_record(part.rts.unit_id as i32),
+                        };
                         change_fields(archive.record, archive.world, identity);
                     }
                 }
@@ -1003,7 +1007,7 @@ pub(super) fn unit_change<W: CaptureWorld>(
 }
 
 fn change_fields(r: &mut Record, world: &crate::World, identity: UnitIdentity) {
-    r.u32(identity.id as u32);
+    r.i32(SavedUnitId::to_record(identity.saved));
     let state = checked_unit(r, world, identity.handle);
     r.i32(state.hp);
     r.i32(state.amount);

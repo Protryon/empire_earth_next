@@ -407,7 +407,7 @@ pub mod game {
         let seed = if scene.capturing() { scene.seed(sim_world) } else { 0 };
         let mut h = crate::scenario::host_native::LiveChange::new(scene, target.handle);
         crate::scenario::unit_change::change_unit(&mut h, change, maximum, random, sim_world);
-        capture_change(scene, target.id, change, maximum, random, seed, sim_world);
+        capture_change(scene, target.saved, change, maximum, random, seed, sim_world);
     }
 
     pub(in crate::scenario) fn apply_attributes(
@@ -425,13 +425,13 @@ pub mod game {
             };
             let mut h = crate::scenario::host_native::LiveChange::new(scene, target.handle);
             crate::scenario::unit_change::resume_change(&mut h, next, sim_world);
-            capture_change(scene, target.id, change, 0, false, seed, sim_world);
+            capture_change(scene, target.saved, change, 0, false, seed, sim_world);
         }
     }
 
     fn capture_change(
         scene: v::ScenarioContext<'_>,
-        id: i32,
+        saved: Option<crate::ids::SavedUnitId>,
         change: crate::scenario::effect_types::AttributeChange,
         maximum: u32,
         random: bool,
@@ -440,8 +440,9 @@ pub mod game {
     ) {
         let crate::scenario::effect_types::AttributeChange { attribute, percent, amount: minimum, mode } = change;
         if scene.capturing() {
+            let id = crate::ids::SavedUnitId::to_record(saved);
             let args: [i32; 7] = [attribute as i32, percent as i32, id, minimum, maximum as i32, random as i32, mode];
-            let after = u32::try_from(id).ok().map(crate::world::unit::UnitKey::PlayerBucket);
+            let after = saved.map(|id| crate::world::unit::UnitKey::PlayerBucket(id.raw()));
             cap::capture_unit_change(
                 scene,
                 crate::scenario::sm_capture::ChangeTarget::Unit(after),
