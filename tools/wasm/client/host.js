@@ -566,7 +566,6 @@ function dispatchHud(update) {
             else loadShortcut(event === "quickload");
         }
         if (event === "messages" || event === "chat") menu(event);
-        if (event === "flare") notify("No allied players in this game.");
     }
 }
 
@@ -602,9 +601,9 @@ function graphics() {
 
 function frontAction(event) {
     lobby.action(event);
-    if (event.soloLine && driver && !lobby.playing) {
-        notify(event.soloLine, scenario.selection?.name || "", true);
-        for (const line of frontEnd.ui.local_line(driver, event.soloLine)) notify(line);
+    if (event.localLine && driver) {
+        notify(event.localLine, event.player ?? scenario.selection?.name ?? "", true);
+        if (!lobby.playing) for (const line of frontEnd.ui.local_line(driver, event.localLine)) notify(line);
     }
     if (event.notice) tell(event.notice);
     if (event.preferences) applyPreferences(event.preferences, true);
@@ -677,7 +676,7 @@ function menu(which = "pause") {
     }
     showOverGame();
     if (which === "messages") frontEnd.ui.history(hud);
-    else if (which === "chat") frontEnd.ui.chat_input(lobby.playing);
+    else if (which === "chat") frontEnd.ui.chat_input(driver, lobby.playing);
     else frontEnd.ui.pause(paused, lobby.playing);
 }
 

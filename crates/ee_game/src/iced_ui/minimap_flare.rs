@@ -3,7 +3,7 @@
 use ee_iced::hud_widgets::MinimapFlare;
 use iced_core::image::Handle;
 
-#[cfg(not(test))]
+#[cfg(not(any(test, target_os = "unknown")))]
 use super::mailbox::mailbox;
 
 /// The ping's two pictures, in the mailbox while the game's media are loaded, and which of them is next.
@@ -14,6 +14,16 @@ pub(super) struct Sprite {
 }
 
 impl Sprite {
+    pub(super) fn from_skin() -> Option<Self> {
+        let image = super::theme::texture("flare").ok()?;
+        Self::new(ee_base::png::PngFrame {
+            width: image.width,
+            height: image.height,
+            channels: 4,
+            pixels: image.pixels,
+        })
+    }
+
     fn new(frame: ee_base::png::PngFrame) -> Option<Self> {
         let ee_base::png::PngFrame { width, height, channels, pixels } = frame;
         let count = (width as usize).checked_mul(height as usize)?;
@@ -34,7 +44,7 @@ impl Sprite {
         Some(Self { red: Handle::from_rgba(width, height, rgba), white, blink_white: false })
     }
 
-    fn next(&mut self, point: Option<[f32; 2]>, [sx, sy]: [f32; 2]) -> Option<MinimapFlare> {
+    pub(super) fn next(&mut self, point: Option<[f32; 2]>, [sx, sy]: [f32; 2]) -> Option<MinimapFlare> {
         let Some([x, y]) = point else {
             self.blink_white = false;
             return None;
@@ -48,7 +58,7 @@ impl Sprite {
     }
 }
 
-#[cfg(not(test))]
+#[cfg(not(any(test, target_os = "unknown")))]
 pub(crate) fn load(library: &ee_render::renderer::textures::TextureLibrary) {
     use ee_render::renderer::texture_blocks::TextureFile;
     // the texture pack's flare while the pack is on (drawn at the same 16 logical pixels: only sharper)
@@ -59,12 +69,12 @@ pub(crate) fn load(library: &ee_render::renderer::textures::TextureLibrary) {
     mailbox(|m| m.minimap_flare = sprite);
 }
 
-#[cfg(not(test))]
+#[cfg(not(any(test, target_os = "unknown")))]
 pub(crate) fn unload() {
     mailbox(|m| m.minimap_flare = None);
 }
 
-#[cfg(not(test))]
+#[cfg(not(any(test, target_os = "unknown")))]
 pub(crate) fn current(point: Option<[f32; 2]>, w: u32, h: u32, rect_w: f32, rect_h: f32) -> Option<MinimapFlare> {
     let scale = crate::hud::mini_map::fractional_scale(w, h, rect_w, rect_h);
     mailbox(|m| m.minimap_flare.as_mut()?.next(point, scale))

@@ -49,6 +49,41 @@ fn simulator(s: &ChatInputDialog) -> Simulator<'_, Message, Theme, Cpu> {
 // ---- Level 1: Logic
 
 #[test]
+fn duel_chat_only_uses_the_room_when_the_live_recipient_is_included() {
+    use ee_web_api::{Frame, Seat};
+    theme::load_test_fonts();
+    let mut form = ChatInputDialog::new(Assets::synthetic(), sample_snapshot("  hello  ", Recipient::All, false));
+    let mut frame = Frame {
+        local: 1,
+        players: vec![
+            Seat { id: 1, human: true, ..Default::default() },
+            Seat { id: 2, human: true, chat_channels: [true, false, true, false], ..Default::default() },
+        ],
+        ..Default::default()
+    };
+    for (channels, expected) in [
+        ([true, false, true, false], [false, true, true, false]),
+        ([true, true, false, true], [true, true, false, true]),
+    ] {
+        frame.players[1].chat_channels = channels;
+        for (recipient, room) in Recipient::ALL.into_iter().zip(expected) {
+            form.update(Message::SelectRecipient(recipient));
+            match form.match_line(Audience::duel(&frame)).unwrap() {
+                MatchLine::Room(text) => assert_eq!((room, text.as_str()), (true, "hello")),
+                MatchLine::Local(text) => assert_eq!((room, text.as_str()), (false, "hello")),
+            }
+        }
+    }
+    form.update(Message::SelectRecipient(Recipient::All));
+    frame.players.push(Seat { id: 3, human: true, ..Default::default() });
+    assert!(matches!(form.match_line(Audience::duel(&frame)), Some(MatchLine::Local(_))));
+    frame.players.clear();
+    assert!(matches!(form.match_line(Audience::duel(&frame)), Some(MatchLine::Local(_))));
+    form.update(Message::EditText(" ".into()));
+    assert!(form.match_line(Audience::default()).is_none());
+}
+
+#[test]
 fn update_handles_edit_send_cancel_and_recipient() {
     theme::load_test_fonts();
     let mut s = ChatInputDialog::new(Assets::synthetic(), sample_snapshot("", Recipient::All, false));

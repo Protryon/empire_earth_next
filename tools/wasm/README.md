@@ -60,12 +60,16 @@ Web Worker, starting the world at tick zero. The site contains no starting saves
 - Ctrl + a digit assigns a group, Shift adds units to that group and Alt adds a saved group to
   the selection. Tap a digit twice to center. Production and unit commands use the database keys
   shown in the hover help. Delete removes one unit and Shift+Delete removes the selection.
-- Use F1 for controls, F3 to pause and F10 or Esc for the menu. F4 saves in IndexedDB on the
+- Enter opens **Chat**. Tab and Shift+Tab cycle recipients. Use **Diplomacy** to select the
+  players for **Custom** chat. Page Up opens the message history.
+- Press Alt+F or click **Flare**, then click the map or minimap to mark a location for allies.
+  When your opponent is an enemy, only you see the marker.
+- F3 pauses the game. F10 or Esc opens the menu. F4 saves in IndexedDB on the
   current browser origin. Shift+F4 loads that quick save with confirmation. Choose **Save Game**
   in the pause menu to create a named save. Camera, selection, follow mode and
   control groups are kept with each game. Use **Single Player** and **Play Saved Game** to load one.
   The **Interface** tab in **Game Settings** also sets an autosave interval and count. Autosaves
-  are off by default. The count applies only to automatic saves.
+  are off by default. Ctrl+F4 loads the latest autosave. The count applies only to automatic saves.
 - To play on another device or origin, select a game in **Play Saved Game** and press Ctrl+S
   to export. At the title screen, use **Single Player**, **Play Saved Game**, Ctrl+O to open
   that file, or drop it on the title screen. The `.eeweb` file keeps the seed,

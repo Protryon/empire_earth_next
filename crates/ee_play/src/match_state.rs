@@ -43,7 +43,7 @@ impl Game {
             "pt":self.frame.pt,"ms":self.frame.ms,"checksum":self.frame.checksum,"inputs":self.frame.inputs,
             "cheats":self.frame.cheats_enabled,"speed":self.frame.speed,"speed_locked":self.frame.speed_locked,"zoom":self.camera.zoom,
             "local":self.frame.local,"player":me,"epoch":self.technology(me.map_or(0,|s|s.epoch)),"result":self.frame.result,
-            "selected":selected,"count":self.selected.len(),"intent":self.intent,
+            "selected":selected,"count":self.selected.len(),"intent":self.intent,"flare":self.flare(),
             "idle":self.frame.shortcuts.idle_workers.len(),"health":self.show_health,"hidden":self.hidden_mode,"translucent":self.opacity.len(),"groups":self.groups.each_ref().map(|g|g.len())
         }).to_string()
     }

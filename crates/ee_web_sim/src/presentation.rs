@@ -25,6 +25,7 @@ fn terrain(world: &World) -> Terrain {
 }
 
 fn seats(world: &World, local: PlayerId) -> Vec<Seat> {
+    let viewer = world.player(local);
     (1..PlayerId::MAX_SLOTS)
         .filter_map(|i| {
             let p = world.player(PlayerId::from_index(i)?)?;
@@ -33,7 +34,14 @@ fn seats(world: &World, local: PlayerId) -> Vec<Seat> {
                 id: i as u8,
                 slot: p.rts.slot,
                 human: p.is_human(),
-                enemy: world.player(local).is_some_and(|s| s.saved.enemies.get(i).is_some_and(|&v| v != 0)),
+                enemy: viewer.is_some_and(|s| s.saved.enemies.get(i).is_some_and(|&v| v != 0)),
+                ally: viewer.is_some_and(|s| PlayerView::from_player(s).allies().contains(&p.handle())),
+                chat_channels: viewer.map_or([false; 4], |sender| {
+                    use ee_sim::netmsg::bodies::{Simulation, View};
+                    std::array::from_fn(|kind| {
+                        View(world).chat_observer(sender.handle(), p.handle(), kind as u32).is_some()
+                    })
+                }),
                 color: PlayerView::from_player(p).color(),
                 resources: std::array::from_fn(|r| saved.resource_caps[r + 2]),
                 population: [saved.population_count, ee_sim::units::player_econ::base_population_limit(world, p)],

@@ -83,6 +83,27 @@ mod tests {
     }
 
     #[test]
+    fn a_flare_is_local_without_an_ally_and_never_uses_the_unit_selection() {
+        let mut game = fixture();
+        game.frame.players = vec![ee_web_api::Seat { id: 2, human: true, enemy: true, ..Default::default() }];
+        game.action("flare", 0, Default::default());
+        game.send_flare([3.2, 1.6]);
+        assert_eq!(game.flare(), Some([3., 1.]));
+        assert!(game.orders.is_empty() && game.intent.is_empty());
+        game.frame.ms = 20000;
+        assert_eq!(game.flare(), None);
+        game.frame.players[0].enemy = false;
+        game.frame.players[0].ally = true;
+        game.send_flare([f32::NAN, 3.]);
+        assert!(game.orders.is_empty());
+        game.send_flare([1.25, 3.75]);
+        assert_eq!(game.orders.len(), 1);
+        let order = &game.orders[0];
+        assert!(order.units.is_empty());
+        assert_eq!((&*order.kind, order.at), ("flare", [1., 3.]));
+    }
+
+    #[test]
     fn death_drops_the_lead_and_follow_target_while_the_corpse_still_draws() {
         let mut game = fixture();
         game.selected = vec![77];

@@ -95,6 +95,10 @@ pub struct Seat {
     pub slot: u8,
     pub human: bool,
     pub enemy: bool,
+    #[serde(default)]
+    pub ally: bool,
+    #[serde(default)]
+    pub chat_channels: [bool; 4],
     pub resources: [i32; 5],
     pub population: [i32; 2],
     pub result: u32,
@@ -242,6 +246,8 @@ pub struct Frame {
     pub trades: Vec<Quote>,
     pub result: String,
     pub notices: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flare: Option<[i32; 2]>,
     /// Serialized Iced post-game view, sent once when the simulation ends.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<serde_json::Value>,

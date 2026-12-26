@@ -70,6 +70,34 @@ async function main(url, out) {
             await c.p.waitForSelector("#front", {state:"hidden"});
         }
         console.log("PASS in-game chat and previous messages in both HUDs");
+
+        // The next public line is the delivery barrier for the private
+        // one. Look for any exposure during that interval, even transient.
+        await host.p.evaluate(() => {
+            const notice = document.getElementById("notice");
+            window.seenLines = [];
+            new MutationObserver(() => window.seenLines.push(notice.textContent))
+                .observe(notice, {childList:true, subtree:true, characterData:true});
+        });
+        async function sendLine(keys, text) {
+            await guest.p.keyboard.press("Enter");
+            await guest.wait("chat_input");
+            await guest.p.waitForFunction(() => JSON.parse(document.querySelector("#front").dataset.controls).focused);
+            for (const key of keys) await guest.p.keyboard.press(key);
+            await guest.p.keyboard.type(text);
+            await guest.p.keyboard.press("Enter");
+            await guest.p.waitForFunction(line => document.getElementById("notice").textContent === line, text);
+        }
+        await sendLine(["Shift+Tab"], "Private to allies");
+        await sendLine(["Tab","Tab"], "Enemy received");
+        await host.p.waitForFunction(() => window.seenLines.includes("Enemy received"));
+        assert.equal(await host.p.evaluate(() => window.seenLines.includes("Private to allies")), false);
+        await iced.hud(guest.p, "flare");
+        await iced.match(guest.p, "intent", "^flare$");
+        await iced.hud(guest.p, "map");
+        await iced.control(guest.p,"map",1);
+        assert.equal((await iced.state(host.p)).flare, null);
+        console.log("PASS private allies chat and minimap flare stayed local, enemy chat delivered");
         for (const c of clients) {
             await c.p.keyboard.press("Tab");
             const b = await c.p.locator("#world").boundingBox();

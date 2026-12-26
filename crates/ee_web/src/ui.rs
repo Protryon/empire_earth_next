@@ -52,7 +52,7 @@ enum Message {
 struct Forms {
     lobby_button: ee_iced::ButtonSkin,
     chat: chat_input::ChatInputDialog,
-    online_chat: bool,
+    audience: Option<chat_input::Audience>,
     match_forms: Option<ee_game::iced_ui::hud::dialogs::View>,
     history: chat_log::ChatLogDialog,
     summary: Option<post_game::PostGameScreen>,
@@ -152,7 +152,7 @@ impl BrowserUi {
                 lobby_button: theme::load_gold_button_skin()?,
                 summary: None,
                 result: String::new(),
-                online_chat: false,
+                audience: None,
                 match_forms: None,
                 chat: chat_input::ChatInputDialog::new(chat_input::Assets::load(&self.db)?, Default::default()),
                 history: chat_log::ChatLogDialog::new(chat_log::Assets::load(&self.db)?, Default::default()),

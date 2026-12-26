@@ -109,6 +109,16 @@ async function main(url, out, ...args) {
         await iced.click(page, "close");
         await page.waitForSelector("#front", {state:"hidden"});
         await iced.paused(page);
+        // The shared flare mode also works without a unit selection. It
+        // must show the actual Iced minimap overlay, not just the order.
+        await press("Alt+f");
+        await iced.match(page,"intent","^flare$");
+        await iced.hud(page, "cancel");
+        await iced.match(page,"intent","^$");
+        await press("Alt+f");
+        await target(12,3);
+        await iced.match(page,"intent","^$");
+        await iced.control(page,"map",1);
         await capture("start");
         // The game centers the camera over this player's generated start.
         const [food, wood] = (await iced.state(page)).player.resources;

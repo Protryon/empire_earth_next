@@ -454,6 +454,17 @@ pub fn encode(
         let [code, parameter] = order.cheat.ok_or("Missing cheat code")?;
         return Packet::player(slot, Command::new(Kind::CheatCode, &[code.into(), parameter.into()]), sequence);
     }
+    if order.kind == "flare" {
+        let [x, y] = order.at;
+        let Some(map) = world.map() else { return Err("Missing map") };
+        if ![x, y].iter().all(|v| v.is_finite() && *v >= 0. && *v < map.size() as f32)
+            || map.tile(x as i64, y as i64).is_none()
+        {
+            return Err("Outside the map");
+        }
+        let command = Command::new(Kind::SendFlare, &[(x as i32).into(), (y as i32).into()]);
+        return Packet::player(slot, command, sequence);
+    }
     if matches!(order.kind.as_str(), "attack-all" | "attack-enemies") {
         let command =
             Command::new(Kind::AttackPlayers, &[(me.raw() as i32).into(), (order.kind == "attack-all").into()]);

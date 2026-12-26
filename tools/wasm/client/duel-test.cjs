@@ -62,14 +62,19 @@ async function main(url, out) {
         assert.deepEqual(start[0].players.map(p => p.slot), [254, 0]);
         // Only the guest reads the HUD. Local selections must not enter the
         // player's command group, change a checkpoint or reveal the host.
-        const ui = (selected, toggle_hidden = false) => page.evaluate(async ({selected,toggle_hidden}) => {
-            const {reply} = await self.peers[1].ask(JSON.stringify({interface:{selected,toggle_hidden,size:[1216,768]}}));
+        const ui = (selected, toggle_hidden = false, chat = []) => page.evaluate(async ({selected,toggle_hidden,chat}) => {
+            const {reply} = await self.peers[1].ask(JSON.stringify({interface:{selected,toggle_hidden,chat,size:[1216,768]}}));
             const {interface: form, error} = JSON.parse(reply);
             if (error) throw Error(error);
             return {units:form.units, commands:Object.values(form.targets), text:form.snapshot.controls.map(c=>c.text),
-                hidden:form.hidden_mode, alpha:Object.values(form.opacity), map:form.map};
-        }, {selected,toggle_hidden});
-        const concealed = await ui([start[0].mine[0].id]);
+                hidden:form.hidden_mode, alpha:Object.values(form.opacity), map:form.map,
+                lines:form.snapshot.chat.filter(Boolean).map(({name,text})=>[name,text])};
+        }, {selected,toggle_hidden,chat});
+        // Exercise the actual displayed rows, including wrapping in a worker
+        // that has no native window. The message log stores unsplit text.
+        const lines = [["Host","Hello from the map"],["","Hidden units mode"]];
+        const concealed = await ui([start[0].mine[0].id],false,lines);
+        assert.deepEqual(concealed.lines, lines);
         // Look up the citizens in the actual desktop minimap, using its
         // projection. The guest must see their own color and fog at the host.
         const {runs,map_to_pixel,pixel_to_map} = concealed.map;

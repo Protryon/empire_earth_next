@@ -64,6 +64,7 @@ pub struct Game {
     duel: Option<[PlayerId; 2]>,
     replies: ReplyReplay,
     pending: Vec<CivNotice>,
+    flare: Option<[i32; 2]>,
     restore_note: Option<String>,
     sequence: u8,
     result: String,
@@ -135,6 +136,7 @@ impl Game {
             pending: Vec::new(),
             restore_note,
             sequence: 0,
+            flare: None,
             history: Vec::new(),
             legacy_turns: saved.as_ref().map_or(0, |s| s.legacy_turns),
             result: String::new(),
@@ -205,6 +207,7 @@ impl Game {
         let mut notes = Vec::new();
         let mut packets = Vec::new();
         let mut next_speed = None;
+        self.flare = None;
         let cheats_enabled = self.cheats_enabled();
         // Both copies resolve the same commands against the same pre-turn
         // world. Neither an order nor the viewing perspective can set its sender.
@@ -260,6 +263,18 @@ impl Game {
                     .inspect(|world| orders::encode(world, player, order, self.sequence, &self.civilizations))
                 {
                     Ok(commands) => {
+                        if order.kind == "flare" && self.viewer != player {
+                            // Resolve from the live sender's alliance list. The
+                            // opponent cannot choose who gets a notification.
+                            let allied = self.session.inspect(|world| {
+                                world.player(player).zip(world.player(self.viewer)).is_some_and(|(from, to)| {
+                                    ee_sim::world::PlayerView::from_player(from).allies().contains(&to.handle())
+                                })
+                            });
+                            if allied {
+                                self.flare = Some(order.at.map(|v| v as i32))
+                            }
+                        }
                         // Grants are validated before this turn is applied. Never
                         // approve multiple purchases against the same balance.
                         if order.kind == "civilization" && std::mem::replace(&mut chose, true) {
@@ -369,6 +384,7 @@ impl Game {
                 response.frame.summary = Some(report(&mut self.session, self.viewer, &self.result)?);
             }
         }
+        response.frame.flare = self.flare.take();
         response.frame.notices = notes;
         Ok(response)
     }

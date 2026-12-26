@@ -49,6 +49,40 @@ pub enum Recipient {
 }
 
 impl Recipient {
+    /// The number the player's chat type has in the game and in its message.
+    pub(crate) const fn chat_type(self) -> u32 {
+        match self {
+            Recipient::All => 0,
+            Recipient::Allies => 1,
+            Recipient::Enemies => 2,
+            Recipient::Custom => 3,
+        }
+    }
+}
+
+/// A lobby game message is visible to the whole room. The two-player
+/// relay can carry it only when the other seat is a recipient. Treat
+/// missing or unexpected seats as private.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Audience([bool; 4]);
+
+impl Audience {
+    pub fn duel(frame: &ee_web_api::Frame) -> Self {
+        let mut others = frame.players.iter().filter(|player| player.id != frame.local && player.human);
+        let Some(remote) = others.next() else { return Self::default() };
+        if others.next().is_some() || !frame.players.iter().any(|p| p.human && p.id == frame.local) {
+            return Self::default();
+        }
+        Self(remote.chat_channels)
+    }
+}
+
+pub enum MatchLine {
+    Local(String),
+    Room(String),
+}
+
+impl Recipient {
     pub const ALL: [Recipient; 4] = [Recipient::Allies, Recipient::All, Recipient::Enemies, Recipient::Custom];
 
     /// Tab follows the order of the four radio buttons.
@@ -245,11 +279,16 @@ impl ChatInputDialog {
         self.snapshot.recipient
     }
 
-    /// Lobby matches use the same channel and limit on both hosts.
-    pub fn lobby_line(&self) -> Option<(String, bool)> {
+    pub fn match_line(&self, audience: Audience) -> Option<MatchLine> {
         let text: String = self.text().trim().chars().take(256).collect();
-        let team_only = matches!(self.recipient(), Recipient::Allies | Recipient::Custom);
-        (!text.is_empty()).then_some((text, team_only))
+        if text.is_empty() {
+            return None;
+        }
+        Some(if audience.0[self.recipient().chat_type() as usize] {
+            MatchLine::Room(text)
+        } else {
+            MatchLine::Local(text)
+        })
     }
 
     /// Use the installed desktop parser. Only a numeric game command enters

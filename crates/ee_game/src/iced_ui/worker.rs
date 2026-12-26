@@ -99,7 +99,7 @@ fn present(key: FormKey, first: bool, q: &Query, world: &mut World) -> Result<Pr
     let size = ((w - 1.).max(1.), (h - 1.).max(1.));
     let group = main_form_fields::main_group_key(Some(key)).ok_or("Missing form 11 panel")?;
     let mut panel = Panel::of_group(group).ok_or("Missing form 11")?;
-    mailbox(|m| m.hud.viewport = Some(size));
+    let _viewport = hud_model::Viewport::enter(size);
     if first {
         hud_model::layout();
         main_group::open(&mut panel, world);
@@ -109,6 +109,7 @@ fn present(key: FormKey, first: bool, q: &Query, world: &mut World) -> Result<Pr
         "airport" => crate::hud::command_panel::command_mode(ee_hud::panel::Command::from_button(q.command))
             .map_or(MouseMode::Normal, |start| start.mode),
         "rally" => MouseMode::Rally,
+        "flare" => MouseMode::Flare,
         "ground" => MouseMode::AttackGround,
         "convert" | "assimilate" => MouseMode::Convert,
         "heal" => MouseMode::Heal,

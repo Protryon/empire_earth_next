@@ -64,6 +64,7 @@ impl Display {
             before.frame.notices.append(&mut state.frame.notices);
             before.frame.notices.truncate(16);
             state.frame.notices = before.frame.notices;
+            state.frame.flare = state.frame.flare.or(before.frame.flare);
         }
         self.frame = Some((state, models));
     }
@@ -73,7 +74,7 @@ impl Display {
 pub(in crate::iced_ui) struct Chat {
     pub received: u64,
     pub incoming: Vec<(String, String, bool)>,
-    pub outgoing: Vec<(String, bool)>,
+    pub outgoing: Vec<crate::iced_ui::chat_input::MatchLine>,
 }
 
 pub(in crate::iced_ui) struct Session {

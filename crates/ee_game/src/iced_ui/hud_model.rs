@@ -420,12 +420,30 @@ pub(super) fn layout() -> std::sync::Arc<super::hud::Form11Db> {
     mailbox(|m| m.hud_db.get_or_insert_with(|| db.into()).clone())
 }
 
+/// During a worker read, all form helpers must use the renderer's logical
+/// viewport. A window object can already exist without a native client
+/// area, or report the physical size before UI scaling.
+#[cfg(not(test))]
+pub(super) struct Viewport(Option<(f32, f32)>);
+
+#[cfg(not(test))]
+impl Viewport {
+    pub(super) fn enter(size: (f32, f32)) -> Self {
+        Self(super::mailbox::mailbox(|m| m.hud.viewport.replace(size)))
+    }
+}
+
+#[cfg(not(test))]
+impl Drop for Viewport {
+    fn drop(&mut self) {
+        super::mailbox::mailbox(|m| m.hud.viewport = self.0);
+    }
+}
+
 /// Form 11 fills the window and uses inclusive right and bottom edges.
 pub(super) fn form_size() -> (f32, f32) {
-    if crate::ui_runtime::ui_objects::window().is_none() {
-        if let Some(viewport) = super::mailbox::mailbox(|m| m.hud.viewport) {
-            return viewport;
-        }
+    if let Some(viewport) = super::mailbox::mailbox(|m| m.hud.viewport) {
+        return viewport;
     }
     (
         crate::ui_host::obj_direct::window_size(false).saturating_sub(1) as f32,

@@ -21,25 +21,11 @@ pub(super) fn lobby_and_world<H: MsgHost + ?Sized>(
                 b.h.world_command(WorldCommand::ChatLog { sender }, sim_world);
             }
             if let (Some(sender), Some(local)) = (sender, local) {
-                let (s, l) = (Some(sender), Some(local));
+                let s = Some(sender);
                 let chat = b.h.inspect(
                     |v| {
-                        let local_id = v.player_id(l).index();
                         let kind = v.chat_type(s);
-                        let reaches = l == s
-                            || (v.slot(s) != SLOT_NONE
-                                && match kind {
-                                    0 => true,
-                                    1 => v.enemy(s, local_id) == 0,
-                                    2 => v.enemy(s, local_id) != 0,
-                                    3 => v.sends_chat(s, local_id),
-                                    _ => false,
-                                });
-                        if !reaches {
-                            return None;
-                        }
-                        let observer = v.observer(s);
-                        (!observer || v.observer(l)).then_some((kind, observer))
+                        v.chat_observer(sender, local, kind).map(|observer| (kind, observer))
                     },
                     sim_world,
                 );

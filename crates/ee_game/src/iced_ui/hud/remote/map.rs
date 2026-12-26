@@ -58,12 +58,19 @@ impl Map {
         self.projection = image;
         self.texture = MinimapSnapshot::from_gpu_readback(SIDE as u32, SIDE as u32, pixels, [[0.; 4]; 4], false);
     }
-    pub(super) fn snapshot(&self, game: &Game) -> MinimapSnapshot {
+    pub(super) fn snapshot(
+        &self,
+        game: &Game,
+        sprite: Option<&mut crate::iced_ui::minimap_flare::Sprite>,
+    ) -> MinimapSnapshot {
         let mut frame = self.texture.clone();
         let [w, h] = game.camera.size;
         let corners = [[0., 0.], [w, 0.], [0., h], [w, h]]
             .map(|p| apply(&self.projection.map_to_pixel, game.camera.pick(&game.terrain, p)));
-        frame.camera_lines = outline(corners, [1. / SIDE as f32; 2]);
+        let scale = [1. / SIDE as f32; 2];
+        frame.camera_lines = outline(corners, scale);
+        let point = game.flare().map(|tile| apply(&self.projection.map_to_pixel, tile));
+        frame.flare = sprite.and_then(|blink| blink.next(point, scale));
         frame
     }
     pub(super) fn target(&self, game: &mut Game, event: ee_iced::MinimapEvent) {
@@ -73,7 +80,9 @@ impl Map {
         }
         let pixel = [(event.u * SIDE as f32).clamp(left, right), (event.v * SIDE as f32).clamp(top, bottom)];
         let point = apply(&self.projection.pixel_to_map, pixel);
-        if event.button == ee_iced::hud_widgets::MinimapButton::Right {
+        if game.intent == "flare" {
+            game.send_flare(point)
+        } else if event.button == ee_iced::hud_widgets::MinimapButton::Right {
             game.context(point, None, Modifiers { shift: event.shift, ctrl: event.ctrl })
         } else {
             game.follow = None;

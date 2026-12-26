@@ -73,7 +73,6 @@ pub enum Intent {
     AutoLoad,
     Messages,
     Chat,
-    Flare,
 }
 
 /// Count presented frames in the renderer, including frames between UI reads.
@@ -99,6 +98,7 @@ impl FrameRate {
 pub struct Session {
     pub screen: HudScreen,
     map: map::Map,
+    flare: Option<crate::iced_ui::minimap_flare::Sprite>,
     units: Vec<u32>,
     marked: Vec<u32>,
     targets: BTreeMap<Control, Target>,
@@ -119,6 +119,7 @@ impl Session {
     pub fn new(assets: hud::Assets) -> Self {
         Self {
             map: Default::default(),
+            flare: crate::iced_ui::minimap_flare::Sprite::from_skin(),
             screen: HudScreen::new(assets, Snapshot::default()),
             units: Vec::new(),
             marked: Vec::new(),
@@ -288,7 +289,7 @@ impl Session {
         self.selection.clone_from(&last.selected);
         self.units = shown.units;
         self.targets = shown.targets;
-        shown.snapshot.minimap = self.map.snapshot(game);
+        shown.snapshot.minimap = self.map.snapshot(game, self.flare.as_mut());
         self.screen.set_snapshot(shown.snapshot);
         true
     }
@@ -347,7 +348,7 @@ impl Session {
                 Control::CivBuilder | Control::CivBuilderAlert => ("civilization", 0),
                 Control::Clock => ("clock", 0),
                 Control::Population => ("population", 0),
-                Control::MiniMap => ("map", 0),
+                Control::MiniMap => ("map", u32::from(snapshot.minimap.flare.is_some())),
                 Control::CancelMode => ("cancel", 0),
                 Control::Chat => ("chat", 0),
                 Control::PreviousMessages => ("messages", 0),
@@ -472,7 +473,7 @@ impl Session {
                     MainGameEvent::ToggleClock => self.clock = self.clock.next(),
                     MainGameEvent::PreviousMessages => events.push(Intent::Messages),
                     MainGameEvent::Chat => events.push(Intent::Chat),
-                    MainGameEvent::Flare => events.push(Intent::Flare),
+                    MainGameEvent::Flare => game.action("flare", 0, plain),
                     MainGameEvent::Rally(timer) => game.action("rally-timer", timer as u32, plain),
                     MainGameEvent::Behavior(b) => game.action("behavior", stance(b), plain),
                     MainGameEvent::Formation(f) => game.action("formation", f as u32, plain),

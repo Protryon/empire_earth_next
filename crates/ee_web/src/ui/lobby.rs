@@ -257,12 +257,21 @@ impl BrowserUi {
         for action in form.update(message) {
             if let chat_input::Action::Event(event) = action {
                 if event == ee_game::menu::chat::ChatEvent::Send {
-                    if let Some((text, team_only)) = form.lobby_line() {
-                        if !forms.online_chat {
-                            return Some(json!({"open":"resume", "soloLine":text}));
+                    use chat_input::MatchLine;
+                    match form.match_line(forms.audience.unwrap_or_default()) {
+                        Some(MatchLine::Room(text)) => {
+                            self.lobby
+                                .as_mut()?
+                                .model
+                                .backend_mut()
+                                .send(LobbyAction::StagingChat { text, team_only: false });
+                            return Some(json!({"open":"resume","lobby":true}));
                         }
-                        self.lobby.as_mut()?.model.backend_mut().send(LobbyAction::StagingChat { text, team_only });
-                        return Some(json!({"open":"resume","lobby":true}));
+                        Some(MatchLine::Local(text)) => {
+                            let player = forms.audience.and_then(|_| self.lobby.as_ref()?.model.state().my_name());
+                            return Some(json!({"open":"resume","localLine":text,"player":player}));
+                        }
+                        None => {}
                     }
                 }
                 return Some(json!({"open":"resume"}));

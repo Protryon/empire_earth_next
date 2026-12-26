@@ -133,7 +133,7 @@ def build(data, high, site):
     # UiDb::load compiles these same text tables for the native screens.
     tables = {name: (db / f"{name}.csv").read_text(encoding="utf-8")
               for name in ("dbuiforms", "dbuifonts", "dbuicontrols", "dbuicontrolevents", "dbuiback", "dbbuttons")}
-    hud = {"dither", "unit improvements_01", "unit improvements_02", "unit upgrades_03"}
+    hud = {"dither", "flare", "unit improvements_01", "unit improvements_02", "unit upgrades_03"}
     for table, fields in [("dbuiback", ["mTextureFile"]), ("dbuicontrols", ["mNormalFileName", "mPressedFileName"])]:
         for row in entries(db / f"{table}.csv"):
             if row["mFormID"] == "scott_main_game_form":

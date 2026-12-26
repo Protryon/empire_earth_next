@@ -20,18 +20,6 @@ fn sent_part(line: &[u8]) -> &[u8] {
     &line[..end]
 }
 
-impl Recipient {
-    /// The number the player's chat type has in the game and in its message.
-    pub(crate) const fn chat_type(self) -> u32 {
-        match self {
-            Recipient::All => 0,
-            Recipient::Allies => 1,
-            Recipient::Enemies => 2,
-            Recipient::Custom => 3,
-        }
-    }
-}
-
 /// The recipients in the order of their chat types.
 const BY_CHAT_TYPE: [Recipient; 4] = [Recipient::All, Recipient::Allies, Recipient::Enemies, Recipient::Custom];
 

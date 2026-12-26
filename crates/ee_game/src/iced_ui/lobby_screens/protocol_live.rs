@@ -84,8 +84,18 @@ pub(in super::super) fn poll() {
                     chat.received = next;
                     std::mem::take(&mut chat.outgoing)
                 };
-                for (text, team_only) in outgoing {
-                    service.lobby.backend_mut().send(super::backend::LobbyAction::StagingChat { text, team_only });
+                for line in outgoing {
+                    use crate::iced_ui::chat_input::MatchLine;
+                    match line {
+                        MatchLine::Local(text) => {
+                            let name = service.lobby.state().my_name().unwrap_or_default().to_owned();
+                            session.chat.lock().incoming.push((name, text, true));
+                        }
+                        MatchLine::Room(text) => service
+                            .lobby
+                            .backend_mut()
+                            .send(super::backend::LobbyAction::StagingChat { text, team_only: false }),
+                    }
                 }
             }
         }

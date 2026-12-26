@@ -32,6 +32,7 @@ pub struct Game {
     pub wall_start: Option<Point>,
     pub gate_direction: u32,
     pub ping: Option<Ping>,
+    flare: Option<(Point, i32)>,
     pub notice: String,
     pub sound: String,
     pub show_health: bool,
@@ -61,6 +62,7 @@ impl Game {
             wall_start: None,
             gate_direction: 2,
             ping: None,
+            flare: None,
             notice: String::new(),
             sound: String::new(),
             show_health: false,
@@ -127,6 +129,9 @@ impl Game {
         }
         self.selected.retain(|&id| reply.frame.selectable().any(|a| a.id == id));
         self.frame = reply.frame;
+        if let Some(tile) = self.frame.flare {
+            self.show_flare(tile.map(|v| v as f32));
+        }
         for group in &mut self.groups {
             group.retain(|&id| {
                 self.frame.selectable().any(|a| a.id == id && a.owner == self.frame.local && a.commandable)
@@ -277,9 +282,42 @@ impl Game {
         self.hover = next;
     }
 
+    /// The minimap uses the same simulation clock as player events, so a
+    /// pause also pauses the twenty-second alert.
+    pub fn flare(&self) -> Option<Point> {
+        self.flare.filter(|&(_, until)| self.frame.ms < until).map(|(point, _)| point)
+    }
+
+    fn show_flare(&mut self, tile: Point) {
+        self.flare = Some((tile, self.frame.ms.saturating_add(20_000)));
+        self.dirty = true;
+    }
+
+    pub fn send_flare(&mut self, at: Point) {
+        self.cancel();
+        if !self.frame.result.is_empty()
+            || self.orders.len() >= 64
+            || !at.iter().all(|v| v.is_finite() && *v >= 0.)
+            || camera::index(&self.terrain, at[0] as i32, at[1] as i32).is_none()
+        {
+            return;
+        }
+        let tile = at.map(f32::trunc);
+        self.show_flare(tile);
+        self.ping = Some(Ping { at, remaining: 0.8, attack: false });
+        // In a two-player match an enemy's lockstep client must never
+        // receive a private map coordinate. The sender still sees it.
+        if self.frame.players.iter().any(|p| p.human && p.id != self.frame.local && !p.ally) {
+            return;
+        }
+        self.orders.push(Order { kind: "flare".to_owned(), at: tile, ..Default::default() });
+    }
+
     pub fn press(&mut self, p: Point, right: bool, mods: Modifiers) {
         self.point(p);
-        if right {
+        if self.intent == "flare" {
+            self.send_flare(self.camera.pick(&self.terrain, p));
+        } else if right {
             if !self.intent.is_empty() {
                 self.cancel()
             } else {
@@ -558,6 +596,7 @@ impl Game {
                 self.intent = "airport".into();
                 self.tech = value;
             }
+            "flare" => self.intent = "flare".into(),
             "assimilate" => self.intent = "convert".into(),
             "restore" => self.intent = "heal".into(),
             "move" | "attack" | "rally" | "ground" | "gather" | "repair" | "garrison" | "drop" | "unload" | "heal"

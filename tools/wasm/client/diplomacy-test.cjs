@@ -21,6 +21,7 @@ async function controllers({duel,locked}) {
     const click = (resource,shift=false,lower=false) =>
         act({TributeClick:{control:25+resource,event:lower ? "TributeLower":"TributeRaise"}},shift);
     const submit = computers => act({Ok:{computers}});
+    let viewer;
     const apply = async (response,save=false) => {
         const orders = response.Orders ?? response.Diplomacy.orders;
         const turn = duel ? {ticks:1,players:[[],orders]} : {ticks:1,orders,save};
@@ -29,6 +30,7 @@ async function controllers({duel,locked}) {
             const {inputs,checksum,pt} = replies[0].frame;
             same([f.inputs,f.checksum,f.pt],[inputs,checksum,pt],"Diplomacy turn diverged");
         }
+        viewer = replies[seat].frame;
         return replies[0];
     };
     const open = async () => (await show("Diplomacy")).Diplomacy.snapshot;
@@ -101,6 +103,20 @@ async function controllers({duel,locked}) {
         const after = (await open()).rows[0];
         same(after.allied,locked ? row.allied : !row.allied,"Alliance");
         same(after.custom_chat,!row.custom_chat,"Chat preference");
+        const target = viewer.players.find(s=>s.id===row.player_id);
+        same(target.chat_channels,[true,after.allied,!after.allied,after.custom_chat],"Live chat audience");
+        const at = [31,31];
+        const flare = await apply({Orders:[{kind:"flare",at}]});
+        same(viewer.notices,[],"Flare rejected");
+        if (duel) {
+            // A forged turn cannot make an opponent display a private location.
+            same(flare.frame.flare ?? null, target.ally ? at : null, "Flare audience");
+            same(viewer.flare ?? null, null, "Echoed local flare");
+        }
+        const clear = await apply({Orders:[]});
+        same(clear.frame.flare ?? null,null,"Repeated flare");
+        const invalid = await apply({Orders:[{kind:"flare",at:[99999,99999]}]});
+        check(viewer.notices.length > 0 && !invalid.frame.flare,"Accepted an off-map flare");
         if (!duel) {
             same(after.computer.engine,computers[0][1].engine,"AI switch");
             same(after.computer.difficulty,computers[0][1].difficulty,"Difficulty");

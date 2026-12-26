@@ -410,6 +410,16 @@ impl Message<'_> {
                 let victory = rules.victory.ok_or(())?;
                 order.apply_offline(world, victory.input(world));
             }
+            None if kind == Kind::SendFlare => {
+                let tile = [record.i32(1), record.i32(2)];
+                if super::is_near_tile(tile.map(i64::from)) {
+                    if let Some(sender) = command_sender(world, slot).map(|p| p.handle()) {
+                        // Standalone sessions have no live GameWorld front end.
+                        // Run the same ally callbacks as the desktop simulator.
+                        crate::units::player_events::notify_flare(world, sender, tile.into());
+                    }
+                }
+            }
             None if kind == Kind::MigrationSlotInfo => {
                 let Some(seat) = crate::ids::PlayerId::new(record.u8(1)) else { return Ok(None) };
                 let migration = crate::units::game_over::Migration { seat, slot: record.u8(2) };

@@ -183,7 +183,6 @@ impl View {
                 self.chat.set_snapshot(chat_input::Snapshot::localized(text, self.chat.recipient()));
                 self.composing = true;
             }
-            Intent::Flare => self.hud.message(String::new(), "No allied players in this game.".to_owned(), clock()),
         }
     }
 
@@ -237,7 +236,9 @@ impl View {
                 for action in self.chat.update(msg) {
                     if let chat_input::Action::Event(event) = action {
                         if event == ChatEvent::Send {
-                            if let Some(line) = self.chat.lobby_line() {
+                            let recipients =
+                                self.game.as_ref().map(|g| chat_input::Audience::duel(&g.frame)).unwrap_or_default();
+                            if let Some(line) = self.chat.match_line(recipients) {
                                 self.session.chat.lock().outgoing.push(line);
                             }
                         }

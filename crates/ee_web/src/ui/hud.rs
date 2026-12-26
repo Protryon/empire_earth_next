@@ -11,9 +11,9 @@ use web_sys::CanvasRenderingContext2d;
 
 #[wasm_bindgen]
 impl BrowserUi {
-    pub fn chat_input(&mut self, online: bool) {
+    pub fn chat_input(&mut self, client: &Client, online: bool) {
         if let Some(forms) = &mut self.forms {
-            forms.online_chat = online;
+            forms.audience = online.then(|| chat_input::Audience::duel(&client.game.frame));
             forms.chat.set_snapshot(chat_input::Snapshot::localized(
                 |id| self.strings.get(&id).cloned().unwrap_or_default(),
                 forms.chat.recipient(),
@@ -53,15 +53,20 @@ impl BrowserUi {
         controls: &str,
         buttons: &str,
     ) -> Result<HudCanvas, JsValue> {
-        let (assets, view) = theme::with_pictures(std::mem::take(&mut self.pictures), || -> Result<_, String> {
+        let (hud, view) = theme::with_pictures(std::mem::take(&mut self.pictures), || -> Result<_, String> {
             Ok((
-                hud::Assets::from_bytes(&self.db, backs.as_bytes(), controls.as_bytes(), buttons.as_bytes())?,
+                remote::Session::new(hud::Assets::from_bytes(
+                    &self.db,
+                    backs.as_bytes(),
+                    controls.as_bytes(),
+                    buttons.as_bytes(),
+                )?),
                 hud::dialogs::View::new(&self.db)?,
             ))
         })?;
         self.forms.as_mut().ok_or("Missing menu skins")?.match_forms = Some(view);
         Ok(HudCanvas {
-            hud: remote::Session::new(assets),
+            hud,
             canvas: Canvas::new(target),
             scale: 1.,
             height: 1,
@@ -137,7 +142,11 @@ impl HudCanvas {
     }
 
     pub fn query(&mut self, ui: &mut BrowserUi, client: &Client, paused: bool, now: f64) -> String {
-        let Some(dialogs) = ui.forms.as_mut().and_then(|f| f.match_forms.as_mut()) else { return String::new() };
+        let Some(forms) = ui.forms.as_mut() else { return String::new() };
+        if ui.screen == ScreenId::ChatInput && forms.audience.is_some() {
+            forms.audience = Some(chat_input::Audience::duel(&client.game.frame));
+        }
+        let Some(dialogs) = forms.match_forms.as_mut() else { return String::new() };
         self.hud
             .query(&client.game, dialogs, self.canvas.size, paused, now as u64)
             .map(|interface| serde_json::to_string(&remote::Envelope { interface }).unwrap())

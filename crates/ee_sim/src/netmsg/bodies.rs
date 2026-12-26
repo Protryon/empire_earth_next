@@ -1155,6 +1155,26 @@ pub struct DisbandSource {
 /// A message may inspect several facts under one world borrow. Mutation and
 /// command execution are deliberately excluded from the view.
 pub trait Simulation {
+    /// Returns the sender's observer flag only when the message reaches
+    /// this player. Use the current world stances for each chat channel.
+    fn chat_observer(&mut self, sender: PlayerHandle, local: PlayerHandle, kind: u32) -> Option<bool> {
+        let (s, l) = (Some(sender), Some(local));
+        let local_id = self.player_id(l).index();
+        let reaches = l == s
+            || (self.slot(s) != SLOT_NONE
+                && match kind {
+                    0 => true,
+                    1 => self.enemy(s, local_id) == 0,
+                    2 => self.enemy(s, local_id) != 0,
+                    3 => self.sends_chat(s, local_id),
+                    _ => false,
+                });
+        if !reaches {
+            return None;
+        }
+        let observer = self.observer(s);
+        (!observer || self.observer(l)).then_some(observer)
+    }
     fn is_complex(&mut self, unit: Option<UnitHandle>) -> bool;
     fn can_delete(&mut self, unit: Option<UnitHandle>) -> bool;
     fn delete_quote(&mut self, unit: Option<UnitHandle>) -> Option<DeleteRefund>;
