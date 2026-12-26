@@ -1,0 +1,68 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4503,6 +4503,54 @@
+     end
+ end
+
++-- Give a stranded raid a chance to escort a siege force still at home.
++function M.help_battery(view, memory, enemy, available)
++    if view.era < ERA.bronze or view.era > ERA.industrial or view.threat_strength > 0
++        or not U.hire_for_jobs(memory) then return end
++    local a = army(memory)
++    for _, g in ipairs(G.all(a)) do
++        if g.role == "army" and g.mission == 2 and g.enemy == enemy and not g.sea and not g.air
++            and not g.goto_x and not g.wonder_id and g.state ~= "fighting" and not g.raid_help
++            and (g.phase == "gather" or g.phase == "wait" and view.time - g.phase_t >= 120000) then
++            local guns, crew, held = 0, 0, {}
++            for _, id in ipairs(g.units) do
++                local u = R.unit(id)
++                if u and not held[u.id] and u.player == view.player and not u.inside then
++                    held[u.id] = true
++                    if TAC.SIEGE[u.type] then
++                        if d2(u.x, u.y, view.town_x, view.town_y) <= 16*16 then guns = guns + 1 end
++                    elseif favorite_land_ok(u.type) then
++                        crew = crew + 1
++                    end
++                end
++            end
++            local need = math.min(32, 10 * guns) - crew
++            if guns >= 2 and need >= 3 then
++                local spare = {}
++                local fight = memory.militia and memory.militia.fight or {}
++                for _, id in ipairs(available) do
++                    local u = R.unit(id)
++                    if u and not held[id] and u.action ~= "attack" and (fight[id] or 0) <= view.time
++                        and not TAC.SIEGE[u.type] and cls(u.type).domain == "land" and favorite_land_ok(u.type)
++                        and d2(u.x, u.y, view.town_x, view.town_y) <= 16*16 then
++                        spare[#spare+1] = id
++                    end
++                end
++                local n = math.min(need, #spare - 6)
++                if n >= 3 and guns + crew + n >= 12 then
++                    if #ai.seen{enemy=true, armed=true, near={view.town_x,view.town_y,GUARD_RADIUS}, limit=1} > 0 then return end
++                    for k = #spare, n+1, -1 do spare[k] = nil end
++                    G.add(a, g, spare)
++                    g.raid_help = true
++                    print(string.format("classic_lua raid.help id=%d phase=%s guns=%d crew=%d joined=%d available=%d",
++                        g.id, g.phase, guns, crew, n, #available))
++                    return true
++                end
++            end
++        end
++    end
++end
++
+ local function raid_step(view, memory)
+     local a = army(memory)
+     local o = M.RAID
+@@ -4550,6 +4598,10 @@
+             print(string.format("classic_lua army.raid done ms=%d sent=%d back=%d why=%s task=%s", view.time - (g.raid_sent or 0),
+                 g.raid_n or 0, alive, g.task ~= o.task and "fled" or (g.state == "arrived" and "nowhere"
+                 or (alive * 3 < (g.raid_n or 0) and "spent" or "time")), g.task))
++            if g.task == o.task and g.state == "arrived" and elapsed <= 30000 and alive >= o.min then
++                local ready = {}
++                if muster(g, ready) >= o.min then M.help_battery(view, memory, g.target, ready) end
++            end
+             G.disband(a, g, g.escape_t ~= nil and g.task == "retreat")
+             if not g.escape_t then a.next_raid = view.time + o.gap_ms end
+         end

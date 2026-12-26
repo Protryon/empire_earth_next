@@ -13,6 +13,43 @@ import recruit_followup as r
 
 
 class Decisions(unittest.TestCase):
+    def test_archer_paid_instead_of_a_spear(self):
+        row = dict(policy="squadBow", original="train n=1 a=4029 b=1 result=ok",
+                   changed="train n=1 a=5031 b=1 result=ok")
+        self.assertEqual(d.event(row), d.HOOKS["standing"])
+        rider = row | dict(original=row["original"].replace("4029", "5025"))
+        with self.assertRaises(ValueError):
+            d.event(rider)
+        self.assertEqual(d.event(rider | dict(policy="rearRank")), d.HOOKS["standing"])
+        with self.assertRaises(ValueError):
+            d.event(row | dict(changed=row["changed"].replace("5031", "6020")))
+        with self.assertRaises(ValueError):
+            d.event(row | dict(original=row["original"].replace("ok", "refused")))
+
+    def test_raid_waypoint_can_change_or_disappear(self):
+        row = dict(policy="avoidLoss", original="move n=14 result=ok", changed="train n=1 result=ok")
+        self.assertEqual(d.event(row), d.HOOKS["march"])
+        with self.assertRaises(ValueError):
+            d.event(row | dict(original="move n=14 result=failed"))
+
+    def test_siege_transfer_at_departure(self):
+        for verb in ("attack", "move"):
+            row = dict(policy="poolGuns", original=f"{verb} n=3 result=ok")
+            self.assertEqual(d.event(row), d.HOOKS["departure"])
+        with self.assertRaises(ValueError):
+            d.event(dict(policy="poolGuns", original="train n=1 result=ok"))
+
+    def test_transfer_draws_precede_the_raid_update(self):
+        row = dict(policy="backBattery", original="stop n=38 result=ok", changed="stop n=26 result=ok")
+        self.assertEqual(d.event(row), d.HOOKS["rally"])
+        for order in ("stop n=38 result=ok", "stop n=26 result=refused", "attack n=26 result=ok"):
+            with self.assertRaises(ValueError):
+                d.event(row | dict(changed=order))
+        row = dict(policy="helpBattery", original="move n=22 result=ok", changed="attack n=1 result=ok")
+        self.assertEqual(d.event(row), d.HOOKS["rally"])
+        with self.assertRaises(ValueError):
+            d.event(row | dict(original="train n=1 result=ok"))
+
     def test_battery_draws_once_per_view(self):
         name, hook = d.HOOKS["battery"]
         source = (Path(__file__).resolve().parents[4]/"data/ai/classic_lua"/name).read_bytes()

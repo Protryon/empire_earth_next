@@ -13,6 +13,19 @@ missing from the port or disabled in its [settings](../../data/ai/ageofai/settin
 The experiments below implement the ideas independently and keep both
 sides on Classic. Only the candidate side gets the change.
 
+## What Classic already uses
+
+There is a second port in [the shared tactics library](../../data/ai/lib/tactics.lua).
+Classic [turns on the pool](../../data/ai/classic_lua/main.lua), which
+organizes idle soldiers at home. The library also has optional rules for
+comparing forces, limiting pursuit, focusing fire, picking a safer post,
+pulling wounded soldiers back and dealing with artillery. The original
+[mirror tests in section 8.86](AI_RESEARCH.md) found that saving soldiers
+didn't reliably win games. Classic has since gained its own
+[siege handling](../../data/ai/classic_lua/army.lua). Enabling the library's
+siege option would bypass part of that logic. Test the individual decisions
+against the current player before changing those switches.
+
 ## What to try, in order
 
 1. **Buy against the next fight.** Upstream [values a batch of each
@@ -51,6 +64,10 @@ sides on Classic. Only the candidate side gets the change.
    far a soldier can chase away from the formation. Test that on the
    way to an existing battery. Measure arrivals together, the time the
    guns are unprotected, and whether the next group makes it through.
+   In the [first tests at home](CLASSIC_RAID_REINFORCEMENTS.md), sending
+   a productive raid to help the guns could cost most of its kills.
+   Soldiers from a raid that had already given up made good escorts
+   on the one map where that happened.
    Keep an immediate response for a lone gun in reach at home. The
    [counterattack trials](CLASSIC_COUNTERATTACKS.md) show the cost
    of making every defender wait.

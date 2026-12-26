@@ -14,6 +14,7 @@ cf = rolls.cf
 HOOKS = {"train": ("units.lua", recruit.LINE),
          "standing": ("units.lua", "local function standing(view, memory, um, room, workers)\n"),
          "departure": ("army.lua", "local function update_groups(view, memory)\n"),
+         "rally": ("army.lua", "local function raid_step(view, memory)\n"),
          "development": ("civ.lua", "function M.update(view, memory)\n"),
          "allocation": ("econ.lua", "function M.update(view, memory)\n"),
          "demand": ("econ.lua", "local function split_by_demand(view, memory)\n"),
@@ -43,6 +44,41 @@ def formation(original, changed):
 
 def event(row):
     policy = row.get("policy", "")
+    if policy in ("avoidLoss", "avoidLight", "reviewLoss"):
+        commands = [row[k].split() for k in ("original", "changed")]
+        if not any(c[:1] == ["move"] and "result=ok" in c for c in commands):
+            raise ValueError("expected a changed waypoint")
+        # The replan can remove a waypoint. The next command in the log
+        # can then belong to another unit on a later turn.
+        return HOOKS["march"]
+    if policy in ("squadBow", "shieldBow", "rearRank"):
+        # A busy barracks can leave a cavalry order first in line.
+        pairs = {("4029", "5031"), ("6022", "6020")}
+        if policy == "rearRank":
+            pairs.add(("5025", "5031"))
+        orders = (row["original"], row["changed"])
+        fields = tuple(cf.play.KV(cmd) for cmd in orders)
+        if (not all(cmd.startswith("train ") and d.get("result") == "ok"
+                    and d.get("n") == d.get("b") == "1" for cmd, d in zip(orders, fields, strict=True))
+                or tuple(d.get("a") for d in fields) not in pairs):
+            raise ValueError("expected the paired paid orders for an archer substitution")
+        return HOOKS["standing"]
+    if policy == "poolGuns":
+        old = row["original"].split()
+        if not old or old[0] not in ("move", "attack") or "result=ok" not in old:
+            raise ValueError("expected the original battery to march or attack")
+        return HOOKS["departure"]
+    if policy in ("helpBattery", "backBattery", "lateCover"):
+        old, new = row["original"].split(), row["changed"].split()
+        expected = "move" if policy == "helpBattery" else "stop"
+        if (old[:1] != [expected] or not new or any("result=ok" not in cmd for cmd in (old, new))
+                or (expected == "move" and new[0] not in ("attack", "move"))):
+            raise ValueError("expected a raid order changed by the escort transfer")
+        if expected == "stop":
+            before, after = (cf.play.KV(cmd) for cmd in (row["original"], row["changed"]))
+            if new[0] != "stop" or not 0 < int(after["n"]) < int(before["n"]):
+                raise ValueError("expected fewer returning raiders to stop")
+        return HOOKS["rally"]
     if policy in ("plotCrew", "plotOnce", "plotSpare", "plotEdge"):
         original = row["original"].split()
         if original[:1] == ["gather"] and "result=ok" in original:
@@ -357,7 +393,7 @@ def main():
     mode.add_argument("--score", type=Path)
     parser.add_argument("--only", type=int, nargs=2, metavar=("SEED", "SEAT"), action="append", default=[])
     parser.add_argument("--counts", type=int, nargs="+", default=[0, 1, 5, 10])
-    parser.add_argument("--seconds", type=int, choices=(9000, 18000), default=9000)
+    parser.add_argument("--seconds", type=int, choices=(9000, 12000, 18000), default=9000)
     args = parser.parse_args()
     ns = args.counts
     if 0 not in ns or len(set(ns)) != len(ns) or not all(0 <= i <= 10 for i in ns):

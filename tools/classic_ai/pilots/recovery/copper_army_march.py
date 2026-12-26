@@ -141,7 +141,8 @@ def members_after_upgrades(lines, seat, group, start, team):
     return classes, members
 
 
-def fight(lines, seat, team, start, end, prices, opponents=None, *, group=None, departed=None):
+def fight(lines, seat, team, start, end, prices, opponents=None, *, group=None, departed=None, follow=False,
+          walls=None):
     """Honor actual kill credit. Do not attribute other fights to this group."""
     if opponents is None:
         if seat not in (1, 2):
@@ -149,9 +150,11 @@ def fight(lines, seat, team, start, end, prices, opponents=None, *, group=None, 
         opponents = {3-seat}
     if not team or seat < 1 or not opponents or min(opponents) < 1 or seat in opponents or end <= start:
         raise ValueError("empty dispatch or time window")
-    if departed is not None and (group is None or not 0 <= departed <= start):
+    if follow and group is not None:
+        raise ValueError("choose a single group or follow reassigned members")
+    if departed is not None and ((group is None and not follow) or not 0 <= departed <= start):
         raise ValueError("the roster must precede the combat window")
-    if group is not None:
+    if group is not None or follow:
         if iter(lines) is lines:
             lines = list(lines)
         team, member = members_after_upgrades(lines, seat, group, start if departed is None else departed, team)
@@ -170,6 +173,8 @@ def fight(lines, seat, team, start, end, prices, opponents=None, *, group=None, 
                 totals["dealt"] += int(d["hp"])
                 if team[d["source"]] in GUNS:
                     totals["gun_damage"] += int(d["hp"])
+                    if walls is not None and d["victim"] in walls:
+                        totals["wall_damage"] += int(d["hp"])
             elif player in opponents and int(d["owner"]) == seat and d["victim"] in team:
                 totals["taken"] += int(d["hp"])
         elif verb == "building.lost" and player in opponents and d["last"] in team and d["built"] == "1":
@@ -189,6 +194,8 @@ def fight(lines, seat, team, start, end, prices, opponents=None, *, group=None, 
                 totals["citizens"] += name == "citizen"
     result = {k:totals[k] for k in ("dealt", "taken", "gun_damage", "buildings", "towers",
                                     "guns_lost", "by_tower", "citizens")}
+    if walls is not None:
+        result["wall_damage"] = totals["wall_damage"]
     return result | dict(first_hit_ms=first_hit, shooters=len(fired), dead=len(fallen),
                          lost=own["military"], killed=foe["military"], exchange=foe["military"]-own["military"])
 

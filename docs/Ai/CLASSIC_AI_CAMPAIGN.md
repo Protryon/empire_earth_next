@@ -1,5 +1,13 @@
 # Classic AI campaign
 
+Keep a raid that has a good destination. In the
+[escort trials](CLASSIC_RAID_REINFORCEMENTS.md), diverting raiders to
+Catapults changed five openings. The same soldiers killed 41 → 297
+workers on one map and 99 → 3 on another across four draws. On the
+latter, the guns spent 95% of their damage on walls and gates. The
+attack was headed for a wall tile. Test the army's destination and
+use spare soldiers from raids that have already given up.
+
 Keep normal Classic orders for the [second rank of archers at a
 wall](CLASSIC_WALL_POSTS.md). Longbows sometimes benefited from a
 short wait against Pikemen. They struggled to cover towers out front.

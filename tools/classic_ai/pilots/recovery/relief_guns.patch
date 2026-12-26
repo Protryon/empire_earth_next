@@ -1,0 +1,65 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -2838,6 +2838,50 @@
+     end
+ end
+
++-- Before marching a short escort into the field, look for troops
++-- that are still at home and have no other job.
++function M.reinforce_battery(view, memory, g, ready)
++    if ready >= 12 or view.era < ERA.bronze or view.era > ERA.industrial
++        or g.sea or g.air or g.mission ~= 2 or g.goto_x or g.wonder_id or not g.deadline
++        or view.time < g.deadline or view.town_x < 0 or not U.hire_for_jobs(memory)
++        or view.threat_strength > 0 then return end
++    local a = army(memory)
++    local pool = G.role(a, "pool")
++    if not pool or pool.state == "fighting" or #pool.units < 9 then return end
++    local guns, crew, held = 0, 0, {}
++    for _, id in ipairs(g.units) do
++        held[id] = true
++        local u = R.unit(id)
++        if u and not u.inside then
++            if TAC.SIEGE[u.type] then
++                if d2(u.x, u.y, view.town_x, view.town_y) <= 16*16 then guns = guns + 1 end
++            elseif favorite_land_ok(u.type) then
++                crew = crew + 1
++            end
++        end
++    end
++    if guns < 1 or crew >= 6 then return end
++    local spare, available = {}, {}
++    local fight = memory.militia and memory.militia.fight or {}
++    muster(pool, available)
++    for _, id in ipairs(available) do
++        local u = R.unit(id)
++        if u and not held[id] and u.action ~= "attack" and (fight[id] or 0) <= view.time
++            and not TAC.SIEGE[u.type] and cls(u.type).domain == "land" and favorite_land_ok(u.type)
++            and d2(u.x, u.y, view.town_x, view.town_y) <= 16*16 then
++            spare[#spare+1] = id
++        end
++    end
++    local n = math.min(math.max(12-guns, math.min(32, 10*guns))-crew, #spare-6)
++    if n < 3 or guns+crew+n < 12 then return end
++    if #ai.seen{enemy=true, armed=true, near={view.town_x,view.town_y,GUARD_RADIUS}, limit=1} > 0 then return end
++    for k = #spare, n+1, -1 do spare[k] = nil end
++    G.add(a, g, spare)
++    print(string.format("classic_lua army.gun_relief id=%d ready=%d guns=%d crew=%d joined=%d units=%s",
++        g.id, ready, guns, crew, n, table.concat(g.units, ",")))
++end
++
++
+ local function update_groups(view, memory)
+     local mem = army(memory)
+     -- (the transports the crossings hold, for the ferries)
+@@ -2869,8 +2913,10 @@
+                         all = false
+                     end
+                 end
+-                if (all or view.time - g.phase_t >= GATHER_MS) and muster(g) > 0 then
++                local ready = (all or view.time - g.phase_t >= GATHER_MS) and muster(g) or 0
++                if ready > 0 then
+                     g.phase = "task"
++                    M.reinforce_battery(view, memory, g, ready)
+                     assign_task(view, memory, g)
+                     -- A small force can die defending home before its first
+                     -- 30-second attack sample. Keep each line under 400 bytes.

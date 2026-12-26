@@ -76,8 +76,28 @@ class Combat(unittest.TestCase):
         self.assertFalse(cf.pending_trainer(ref, [queue]+both[1:2]+after[1:], 1))
         self.assertFalse(cf.pending_trainer(ref, [queue, queue]+both[2:], 1))
 
+    def test_unchanged_reserve_orders_allow_only_the_logged_change_in_quota(self):
+        header = "EE-AI 5148413 p2 next next.print classic_lua "
+        original = header + "army.refill name=pike tech=4029 have=7 want=24 army=9 field=17 target=32 cap=540"
+        marker = header + "watch.mix age=3 n=9 gun=1 pick=pike"
+        after = original.replace("want=24", "want=32").replace("target=32", "target=36")
+        self.assertTrue(cf.same_reserve([original], [marker, after], 2))
+        self.assertTrue(cf.same_reserve([original], [marker, original], 2, fixed=True))
+        self.assertFalse(cf.same_reserve([original], [marker, after], 2, fixed=True))
+        self.assertFalse(cf.same_reserve([original], [marker, after.replace("target=", "want=")], 2))
+        self.assertFalse(cf.same_reserve([original], [marker, after], 1))
+        self.assertFalse(cf.same_reserve([original], [after], 2))
+        self.assertFalse(cf.same_reserve([original], [marker.replace("5148413", "5148412"), after], 2))
+        for invalid in ("pike", "4029", "have=7", "field=17", "target=36", "cap=540"):
+            self.assertFalse(cf.same_reserve([original], [marker, after.replace(invalid, "")], 2))
+
     def test_only_known_checks_can_print_without_changing_an_order(self):
         marker = cf.passive_marker
+        for arm, modules, name in (("watchBronze", ["units.lua"], "watch.mix"),
+                                   ("rateSites", ["army.lua", "lib/groups.lua"], "raid.offer")):
+            self.assertEqual(marker("home", arm, modules), name)
+            self.assertIsNone(marker("home", arm, ["army.lua"]))
+            self.assertIsNone(marker("pikeLine", arm, modules))
         for base, arm in (("home", "keepCrew"), ("splitPosts", "splitCrew")):
             self.assertEqual(marker(base, arm, ["siege.lua"]), "fort.cover")
             self.assertIsNone(marker(base, arm, ["units.lua"]))

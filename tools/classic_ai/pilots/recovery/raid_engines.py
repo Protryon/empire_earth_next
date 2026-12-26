@@ -9,8 +9,8 @@ import copper_army_march as march
 import raid_parties
 
 
-def departures(lines, seat):
-    """A march can be printed in several chunks. Ignore incomplete class information."""
+def rosters(lines, seat):
+    """Read all chunks of each column in order, with its raid observations."""
     teams, sizes = defaultdict(dict), {}
     launches, withdrawals = {}, {}
     for t, body, d in march.decisions(lines, seat, prefixes=("army.march ", "raid.engines ", "raid.balance ")):
@@ -29,10 +29,17 @@ def departures(lines, seat):
             if group in table:
                 raise ValueError("duplicate raid observation")
             table[group] = t, d
-    columns = []
     for (time, group), team in teams.items():
         if len(team) != sizes[time, group]:
             raise ValueError("partial march roster")
+    return teams, launches, withdrawals
+
+
+def departures(lines, seat):
+    """Count only columns with a known class for every member."""
+    teams, launches, withdrawals = rosters(lines, seat)
+    columns = []
+    for (time, group), team in teams.items():
         guns = sum(name in march.GUNS for name in team.values())
         if guns and "-" not in team.values():
             columns.append((time, group, len(team), guns))

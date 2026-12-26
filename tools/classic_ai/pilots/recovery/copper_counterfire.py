@@ -343,6 +343,12 @@ def stone_screen(baseline, trial, modules):
 
 def passive_marker(baseline, trial, modules):
     """Permit a named decision log when neither side's orders changed."""
+    if baseline == "home" and tuple(modules) == ("units.lua",) and trial in (
+            "watchLate", "watchBronze", "bowSight", "bowRule", "squadBow", "shieldBow"):
+        return "watch.mix"
+    if baseline == "home" and tuple(modules) == ("army.lua", "lib/groups.lua") and trial in (
+            "rateSites", "oldSites"):
+        return "raid.offer"
     # The lead weapon may already be firing on the tower, in which
     # case keeping its aim adds no command. Still compare every tick.
     if tuple(modules) == ("siege.lua",) and (baseline, trial) in (
@@ -428,6 +434,31 @@ def pending_trainer(reference, trial, seat, *, barracks_only=False):
     return i == len(reference)
 
 
+def same_reserve(reference, trial, seat, *, fixed=False):
+    """Only the desired mix may differ on an otherwise identical purchase."""
+    marker = re.compile(rf"EE-AI (\d+) p{seat} next next\.print classic_lua watch\.mix ")
+    receipts = re.compile(rf"EE-AI (\d+) p{seat} next next\.print classic_lua army\.refill ")
+    quota = re.compile(r" (want|target)=\d+(?= )")
+    at = None
+    index = 0
+    for line in trial:
+        change = marker.match(line)
+        if change:
+            at = change[1]
+            continue
+        if index >= len(reference):
+            return False
+        original = reference[index]
+        index += 1
+        if line != original:
+            order = receipts.match(line)
+            if fixed or not order or order[1] != at or quota.sub(r" \1=", line) != quota.sub(r" \1=", original):
+                return False
+            if quota.findall(original) != ["want", "target"] or quota.findall(line) != ["want", "target"]:
+                return False
+    return index == len(reference)
+
+
 def compare(root, seed, seat, offset, trial, baseline, modules, seen, require_contact, from_start=False,
             replace_siege=False, replace_army=False, replace_after=None, seconds=9000):
     original, changed = policies(baseline, trial, modules, offset, from_start, replace_siege, replace_army, replace_after)
@@ -442,7 +473,11 @@ def compare(root, seed, seat, offset, trial, baseline, modules, seen, require_co
     army_plan = from_start and tuple(modules) == ("army.lua",)
     rows = opening_rows(runs, logs if army_plan else None) if from_start else list(audit.score(runs, versus=baseline))
     if rows[1].get("order_ms") is None and rows[1].get("improve_ms") is None:
-        if army_plan and not replace_army:
+        if passive_marker(baseline, trial, modules) == "watch.mix":
+            if ((runs[0].path/"ticks").read_bytes() != (runs[1].path/"ticks").read_bytes()
+                    or not same_reserve(*logs, seat, fixed=trial in ("squadBow", "shieldBow"))):
+                raise ValueError("reserve changed more than the reported training quota")
+        elif army_plan and not replace_army:
             # These two replays carry different trace formats. Keep the
             # full log, including all other fields on the changed lines.
             if ((runs[0].path/"ticks").read_bytes() != (runs[1].path/"ticks").read_bytes() or

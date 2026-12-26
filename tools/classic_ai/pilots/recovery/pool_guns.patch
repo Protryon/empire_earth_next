@@ -1,0 +1,44 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -2838,6 +2838,28 @@
+     end
+ end
+
++-- A request can time out with only its artillery ready. Release that
++-- handful at home so a new party can take it with a real escort.
++function M.hold_guns(view, memory, g, ready)
++    if ready >= 12 or view.era < ERA.bronze or view.era > ERA.industrial
++        or g.sea or g.air or g.mission ~= 2 or g.goto_x or g.wonder_id or not g.deadline
++        or view.time < g.deadline or view.town_x < 0 or not U.hire_for_jobs(memory) then return false end
++    local team = ai.get(g.units, {"type", "inside"})
++    local guns, crew = 0, 0
++    for i = 1, #g.units do
++        local name = team.type[i]
++        if name and not team.inside[i] then
++            if TAC.SIEGE[name] then guns = guns + 1
++            elseif favorite_land_ok(name) then crew = crew + 1 end
++        end
++    end
++    if guns == 0 or crew >= 6 then return false end
++    print(string.format("classic_lua army.gun_pool id=%d ready=%d guns=%d crew=%d units=%s",
++        g.id, ready, guns, crew, table.concat(g.units, ",")))
++    G.disband(army(memory), g, true)
++    return true
++end
++
+ local function update_groups(view, memory)
+     local mem = army(memory)
+     -- (the transports the crossings hold, for the ferries)
+@@ -2869,9 +2891,10 @@
+                         all = false
+                     end
+                 end
+-                if (all or view.time - g.phase_t >= GATHER_MS) and muster(g) > 0 then
++                local ready = (all or view.time - g.phase_t >= GATHER_MS) and muster(g) or 0
++                if ready > 0 then
+                     g.phase = "task"
+-                    assign_task(view, memory, g)
++                    if not M.hold_guns(view, memory, g, ready) then assign_task(view, memory, g) end
+                     -- A small force can die defending home before its first
+                     -- 30-second attack sample. Keep each line under 400 bytes.
+                     if not g.sea and g.task == "attack" then

@@ -90,6 +90,18 @@ class Launch(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "inconsistent upgrade"):
             march.members_after_upgrades([note(5, "army.swap id=4 old=1 new=2")], 1, 4, 4, start)
 
+    def test_follows_the_same_soldier_when_the_party_disbands(self):
+        events = [note(2, "army.swap id=3 old=1 new=2 type=gun_siege06_trebuchet"),
+                  "EE-AI 4 p1 combat hit source=2 victim=44 owner=2 hp=22",
+                  note(5, "party.swap id=8 old=2 new=3"),
+                  "EE-AI 6 p1 combat hit source=3 victim=44 owner=2 hp=13"]
+        args = (1, {"1": "gun_siege04_catapult"}, 3, 7, {})
+        single = march.fight(events, *args, group=3, departed=1)
+        both = march.fight(iter(events), *args, follow=True, departed=1)
+        self.assertEqual((single["dealt"], both["dealt"], both["shooters"]), (22, 35, 1))
+        with self.assertRaisesRegex(ValueError, "single group"):
+            march.fight(events, *args, follow=True, group=3)
+
     def test_early_fire_and_late_shots_belong_to_one_soldier(self):
         start = {"1": "gun_siege04_catapult"}
         events = [

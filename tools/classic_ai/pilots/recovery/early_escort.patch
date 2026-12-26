@@ -1,0 +1,67 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4503,6 +4503,56 @@
+     end
+ end
+
++-- Keep a ready battery and its escort together. Some attacks wait for
++-- one missing class while a full infantry party leaves for the same town.
++function M.help_battery(view, memory, enemy, pool, available)
++    if view.era < ERA.bronze or view.era > ERA.industrial or view.threat_strength > 0
++        or pool.state == "fighting" or not U.hire_for_jobs(memory) then return end
++    local a = army(memory)
++    for _, g in ipairs(G.all(a)) do
++        if g.role == "army" and g.mission == 2 and g.enemy == enemy and not g.sea and not g.air
++            and not g.goto_x and not g.wonder_id and g.state ~= "fighting" and not g.raid_help
++            and (g.phase == "gather" or g.phase == "wait" and view.time - g.phase_t >= 120000) then
++            local guns, crew, held = 0, 0, {}
++            for _, id in ipairs(g.units) do
++                local u = R.unit(id)
++                if u and not held[u.id] and u.player == view.player and not u.inside then
++                    held[u.id] = true
++                    if TAC.SIEGE[u.type] then
++                        if d2(u.x, u.y, view.town_x, view.town_y) <= 16*16 then guns = guns + 1 end
++                    elseif favorite_land_ok(u.type) then
++                        crew = crew + 1
++                    end
++                end
++            end
++            local need = math.min(32, 10 * guns) - crew
++            if need >= 3 then
++                local spare = {}
++                local fight = memory.militia and memory.militia.fight or {}
++                for _, id in ipairs(available) do
++                    local u = R.unit(id)
++                    if u and not held[id] and u.action ~= "attack" and (fight[id] or 0) <= view.time
++                        and not TAC.SIEGE[u.type] and cls(u.type).domain == "land" and favorite_land_ok(u.type)
++                        and d2(u.x, u.y, view.town_x, view.town_y) <= 16*16 then
++                        spare[#spare+1] = id
++                    end
++                end
++                local n = math.min(need, #spare - 6)
++                if n >= 3 and guns + crew + n >= 12 then
++                    if #ai.seen{enemy=true, armed=true, near={view.town_x,view.town_y,GUARD_RADIUS}, limit=1} > 0 then return end
++                    for k = #spare, n+1, -1 do spare[k] = nil end
++                    G.add(a, g, spare)
++                    g.raid_help = true
++                    a.next_raid = view.time + M.RAID.gap_ms
++                    print(string.format("classic_lua raid.help id=%d phase=%s guns=%d crew=%d joined=%d available=%d",
++                        g.id, g.phase, guns, crew, n, #available))
++                    return true
++                end
++            end
++        end
++    end
++end
++
+ local function raid_step(view, memory)
+     local a = army(memory)
+     local o = M.RAID
+@@ -4595,6 +4645,7 @@
+     -- still closing on town. Keep it available if the enemy inside
+     -- the claim already matches our entire army.
+     if view.threat_strength > 0 and view.threat_strength >= view.army_strength then return end
++    if not warning and not x and M.help_battery(view, memory, e.player, pool, ids) then return end
+     local n = math.min(o.max, available - o.keep, x and 7 or o.max)
+     if n <= 0 then return end
+     for k = available, n + 1, -1 do ids[k] = nil end
