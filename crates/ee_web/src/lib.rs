@@ -7,6 +7,7 @@ pub mod game;
 pub mod hud;
 mod input;
 pub mod scene;
+mod view;
 
 #[path = "../../ee_web_probe/src/stream.rs"]
 pub mod stream;

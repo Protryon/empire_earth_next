@@ -13,6 +13,24 @@ import recruit_followup as r
 
 
 class Decisions(unittest.TestCase):
+    def test_forage_replay_starts_before_the_original_spend_or_assignment(self):
+        for policy in ("plotCrew", "plotOnce", "plotSpare", "plotEdge"):
+            row = dict(policy=policy, changed="move n=1 result=ok")
+            paid = "build n=1 a=43 b=79 result=ok"
+            self.assertEqual(d.event(row | dict(original=paid)), d.HOOKS["build"])
+            self.assertEqual(d.event(row | dict(original="gather n=1 a=41 result=ok")), d.HOOKS["allocation"])
+            for cmd in ("", paid.replace("43", "34"), paid.replace("ok", "refused"), "move result=ok"):
+                with self.assertRaises(ValueError):
+                    d.event(row | dict(original=cmd))
+
+    def test_rally_must_move_the_same_single_responder(self):
+        move = "move n=1 first=37 result=ok"
+        row = dict(policy="soloPost", original="attack n=1 a=88 first=37 result=ok", changed=move)
+        self.assertEqual(d.event(row), d.HOOKS["siege"])
+        for cmd in ("", move.replace("37", "54"), move.replace("n=1", "n=2"), move.replace("ok", "refused")):
+            with self.assertRaises(ValueError):
+                d.event(row | dict(changed=cmd))
+
     def test_grouped_defense_uses_the_original_siege_order(self):
         for policy in ("lineShot", "lineForce", "linePass", "lineRush", "lineRiders",
                        "lineHold", "lineSnap", "guardShots", "guardForce", "soloWait"):
@@ -24,7 +42,8 @@ class Decisions(unittest.TestCase):
 
     def test_bombardment_can_drop_or_replace_a_group_order(self):
         attack = "attack n=1 a=202 first=17 result=ok"
-        for policy in ("keepDamage", "keepAim", "keepLead", "keepStation", "keepFiring", "stayBorderAid"):
+        for policy in ("keepDamage", "keepAim", "keepLead", "keepStation", "keepFiring", "keepCrew",
+                       "splitPosts", "splitCrew", "shieldRider", "splitShield", "stayBorderAid"):
             for a, b in ((attack, ""), ("", attack), ("move n=3 result=ok", "train result=ok")):
                 self.assertEqual(d.event(dict(policy=policy, original=a, changed=b)), d.HOOKS["march"])
             with self.assertRaises(ValueError):
@@ -247,6 +266,10 @@ class Decisions(unittest.TestCase):
         row = dict(policy="stoneColumn", original="gather n=1 a=108 result=ok", changed="stop n=1 result=ok")
         module, hook = d.event(row)
         self.assertEqual((module, hook), d.HOOKS["development"])
+        for policy in ("stoneDemand", "stoneShare", "stoneRates"):
+            self.assertEqual(d.event(row | dict(policy=policy)), ("econ.lua", hook))
+        with self.assertRaises(ValueError):
+            d.event(row | dict(policy="stoneDemand", original="train n=1 result=ok", changed=""))
         self.assertIn(b"if view.time == 211", d.alter(hook.encode(), hook, 211, 1))
         with self.assertRaises(ValueError):
             d.event(row | dict(original="", changed="stop n=1 result=refused"))

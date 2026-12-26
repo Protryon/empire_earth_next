@@ -234,6 +234,11 @@ impl<'a> TickDriver<'a> {
         self.timing.clock_ms
     }
 
+    /// Game log headers use the same rules snapshot as tick admission.
+    pub fn data(&self) -> &Arc<SimulationData> {
+        &self.data
+    }
+
     /// Each preceding notice may retire the arena. A stale timer cannot
     /// fire on the replacement or consume an interval from its clock.
     fn timer<R: Default>(&self, check: impl FnOnce(&mut crate::World) -> R, sim_world: &mut crate::World) -> R {
@@ -527,11 +532,6 @@ impl<'a> CalamityPhase<'a> {
 }
 
 impl TickLog<'_> {
-    /// Game log headers use the same rules snapshot as tick admission.
-    pub fn data(&self) -> &Arc<SimulationData> {
-        &self.tick.data
-    }
-
     pub fn time(&self) -> u32 {
         self.time
     }

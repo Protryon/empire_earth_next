@@ -255,3 +255,77 @@ files reproduced all 10,544 ticks and every trace line apart from
 profiling timings. Discard incomplete recordings and repeat the same
 inputs before comparing AI policies. Agreement only checks the events
 recorded in both streams.
+
+## First delivery after loading
+
+In a game five rehearsal, the raw simulation trace contained a
+15-food deposit on the first tick after loading. The game file
+omitted it and the first income sample was zero. The stock already
+included the food. All communication tick checksums matched.
+
+The game used to open the file after updating units. Opening the
+queue clears the sample counters, so even a deposit made during
+that first update could disappear from the totals. The game now
+opens the file and writes the roster before running the timers
+and units. As before, it takes the economic sample after unit
+updates and before AI decisions. A rewind of more than a second
+starts a new file.
+
+Both the [save check](../../tools/classic_ai/local_duel.py) and
+[changed trials](../../tools/classic_ai/local_trial.py) compare
+the resumed file against that run's own player events. Only the
+leading `next.load` messages at time zero are specific to the trace.
+They have a separate check against each player's saved script and
+AI memory. A short replay can finish before both players act.
+A fresh match still has to record both.
+
+| Actual save in ms | First update in ms | Delivery in both records and first sample | Matching checks through 405,655 ms |
+|---:|---:|:---|---:|
+| 276,123 | 276,180 | Player 2, 15 food | 152 |
+| 308,506 | 308,563 | Player 1, 15 wood | 114 |
+| 363,046 | 363,103 | Player 2, 15 food | 50 |
+
+These windows overlap. The uninterrupted game matched all 476
+checks of the earlier executable. Its log matched too after
+excluding messages from two extra save requests. The first save
+also kept its delivery when seat two switched to the
+[berry settlement trial](CLASSIC_BERRY_SETTLEMENTS.md). The
+trial and control matched for 97 checks before the strategy changed.
+
+To reproduce, set `out` to an empty directory and `exe` to the
+simulator with the logging fix. The script uses the Classic files
+from the original benchmark, including the zero-draw marker in
+seat two.
+
+```bash
+set -euo pipefail
+export EE_AI_EXP=deposits,spending
+mkdir -p "$out/seat2"
+git archive dcf594d996 data/ai/classic_lua | tar -C "$out" -xf -
+base="$out/data/ai/classic_lua"
+python3 -IB tools/classic_ai/pilots/recovery/copper_roll.py \
+    "$base/main.lua" "$out/seat2/main.lua" 0
+python3 -IB tools/classic_ai/local_duel.py "$out/game" --exe "$exe" \
+    --seed 336257649 --seconds 405 --resources high \
+    --incumbent "$base" --candidate "$out/seat2" --candidate-seat 2 \
+    --opponent-civ "Kingdom of Israel" --local-player-limits \
+    --verify-save-at-ms 276000 308400 363000
+python3 -IB - "$out/game" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+src = Path(sys.argv[1])
+full = (src / "game.log").read_text().splitlines()
+for at, ms, seat, got in [(276000, 276180, 2, "15/0/0/0/0"),
+                          (308400, 308563, 1, "0/15/0/0/0"),
+                          (363000, 363103, 2, "15/0/0/0/0")]:
+    run = src / f"resume-{at}"
+    assert json.loads((run / "verified.json").read_text())["at_ms"] + 57 == ms
+    rows = (run / "game.log").read_text().splitlines()
+    drop, = [r for r in rows if r.startswith(f"EE-AI {ms} p{seat} - deposit ")]
+    sample, = [r for r in rows if r.startswith(f"EE-GAME {ms} p{seat} sample ")]
+    assert drop in full and " amount=15 " in drop and f" got={got} " in sample
+    assert rows[0].startswith("EE-GAME 0 p0 start ") and rows.index(drop) < rows.index(sample)
+PY
+```

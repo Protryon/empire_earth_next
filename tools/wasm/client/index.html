@@ -27,6 +27,7 @@
                 <label class="toggle"><input type="checkbox" id="quality">4× textures <span>Stream on demand</span></label>
                 <button class="primary" id="begin" disabled>Start game</button>
                 <button type="button" id="load" hidden>Continue saved game</button>
+                <button type="button" id="library" disabled>Saved games</button>
             </form>
             <div id="loading" hidden>
                 <progress id="progress" max="100" value="0"></progress>
@@ -80,7 +81,9 @@
         <h2 id="heading">Game paused</h2>
         <div id="options">
             <button id="resume" class="primary">Resume</button>
-            <button id="save">Save game</button>
+            <div class="row">
+                <button id="save">Quick save</button><button id="manage">Saved games</button>
+            </div>
             <button id="controls">Controls</button>
             <div class="row">
                 <button id="audio">Sound on</button>
@@ -128,6 +131,20 @@
         <p id="summary" hidden></p>
         <button id="restart">Restart match</button>
         <button id="exit">Main menu</button>
+    </dialog>
+    <dialog id="archive" class="panel" aria-labelledby="archive-title">
+        <h2 id="archive-title">Saved games</h2>
+        <form id="save-as">
+            <label>Save a new game<input id="save-name" autocomplete="off" required maxlength="60"></label>
+            <button class="primary" id="write">Save</button>
+        </form>
+        <div id="slots"></div>
+        <p id="archive-status" role="status"></p>
+        <input id="file" type="file" accept=".eeweb" hidden>
+        <div class="row">
+            <button id="import">Open file</button>
+            <button id="archive-close">Back</button>
+        </div>
     </dialog>
     <noscript>Enable JavaScript to start the WebAssembly client.</noscript>
 </body>
