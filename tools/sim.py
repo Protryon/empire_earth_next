@@ -184,7 +184,7 @@ GAME_VALUED = {"--seed", "--ai", "--map-size", "--map-type", "--difficulty", "--
                "--sample-seconds", "--wall-timeout", "--flare", "--volcano", "--engine", "--local-ai", "--local-civ",
                "--opponent-civ", "--report", "--trace", "--log",
                "--err", "--out", "--id"}
-GAME_FLAGS = {"--human-defeat", "--no-human-defeat", "--keep-human"}
+GAME_FLAGS = {"--human-defeat", "--no-human-defeat", "--keep-human", "--two-humans"}
 PROCESS_VALUED = {"--set", "--cheats", "--personality", "--pt-rate", "--autosave-ms", "--port-offset", "--data",
                   "--config"}
 
