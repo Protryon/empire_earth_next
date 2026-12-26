@@ -648,3 +648,44 @@ fn citizen_construction_keeps_the_paid_product_but_cannot_queue_research() {
     store.update(|sim_world| queue_research(&mut host, Some(handle), TechnologyId::new(1131), false, sim_world));
     store.inspect(|world| assert!(UnitArchive::capture(world).is_err()));
 }
+
+#[test]
+fn an_existing_site_retains_the_current_permission_without_opening_new_orders() {
+    let (store, handle) = training_session();
+    let mut host = Game::for_owner(store.as_ref());
+    let tech = TechnologyId::new(1130);
+    store.update(|w| queue_research(&mut host, Some(handle), tech, false, w));
+    store.update(|w| start_production(&mut host, Some(handle), w));
+    let site = |world: &mut World| {
+        let class = world.unit_classes_mut().get_mut(ClassId::new(52)).unwrap();
+        class.fields.category = EEUnitCategory::kUnitCategoryLandCitizen;
+        class.fields.is_land_building_class = false;
+        world.class_mut(ClassId::new(31)).unwrap().fields.category = EEUnitCategory::kUnitCategoryBuilding;
+        let tree = world.player(PlayerId::new(1).unwrap()).unwrap().objects.technologies.unwrap();
+        world.tech().tree_get(tree, tech).unwrap()
+    };
+    let (roster, open, closed) = store.update(|world| {
+        let node = site(world);
+        let open = UnitArchive::capture(world).unwrap().encode().unwrap();
+        world.tech_mut().fields_mut(node).is_allowed = false;
+        let closed = UnitArchive::capture(world).unwrap().encode().unwrap();
+        assert_ne!(open, closed);
+        let roster = Roster::capture(world).unwrap();
+        world.class_mut(ClassId::new(31)).unwrap().fields.category = EEUnitCategory::kUnitCategoryLand;
+        assert!(UnitArchive::capture(world).is_err());
+        (roster, open, closed)
+    });
+    let (mut dest, _) = definitions(&roster);
+    training_ground(&mut dest);
+    let node = site(&mut dest);
+    let saved = UnitArchive::decode(&closed).unwrap();
+    assert!(saved.install(&mut dest).is_err());
+    assert!(dest.units().is_empty());
+    dest.tech_mut().fields_mut(node).is_allowed = false;
+    assert!(UnitArchive::decode(&open).unwrap().install(&mut dest).is_err());
+    assert!(dest.units().is_empty());
+    saved.install(&mut dest).unwrap();
+    saved.restore(&mut dest).unwrap();
+    assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), closed);
+    assert!(!dest.tech().fields(node).is_allowed);
+}
