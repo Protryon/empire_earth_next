@@ -463,16 +463,17 @@ pub(crate) fn can_join(world: &crate::World, herd: HerdHandle, u: &super::herd::
     // A grazing parent can cross the herd's original region boundary. Rejecting its
     // young there starts another breeding herd and leaves the parent's slot open.
     let Some(parent) = world.units().get_by_handle(u.holder) else { return false };
+    let Some(id) = SavedUnitId::from_record(parent.rts.unit_id as i32) else { return false };
     if u.growth >= 1.0
         || !parent.rts.is_valid
         || parent.complex.herd != Some(herd)
-        || !fields.lists.units.contains(&parent.rts.unit_id)
+        || !fields.lists.units.contains(&Some(id))
     {
         return false;
     }
     world
         .units()
-        .id_of_handle(SavedMember(u.handle).handle_in(world))
+        .id_of_handle(SavedMember(u.saved).handle_in(world))
         .is_some_and(|child| parent.complex.held_units.contains(&Some(child)))
 }
 

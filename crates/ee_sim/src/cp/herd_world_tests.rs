@@ -556,9 +556,9 @@ fn a_held_newborn_stays_with_its_parent_across_a_terrain_region_change() {
         ..Default::default()
     };
     saved.lists.loaded_tiles = Some(vec![point]);
-    saved.lists.units = vec![37, 38];
+    saved.lists.units = roster([37, 38]).to_vec();
     let home = stage_native(&mut world, &saved).unwrap();
-    saved.lists.units = vec![35, 36];
+    saved.lists.units = roster([35, 36]).to_vec();
     let other = stage_native(&mut world, &saved).unwrap();
 
     let mut parent = Box::new(crate::world::Unit::new(true));
@@ -593,6 +593,14 @@ fn a_held_newborn_stays_with_its_parent_across_a_terrain_region_change() {
     world.areas_mut().herd_fields_mut(home).unwrap().max_units = 2;
     assert!(!can_join(&world, home, &young));
     world.areas_mut().herd_fields_mut(home).unwrap().max_units = 4;
+    // An empty roster slot cannot stand in for a missing parent or child.
+    assert!(!can_join(&world, home, &EeHerdUnit { saved: None, ..young }));
+    world.areas_mut().herd_fields_mut(home).unwrap().lists.units[0] = None;
+    assert!(!can_join(&world, home, &young));
+    world.units_mut().get_mut(parent_id).unwrap().rts.unit_id = u32::MAX;
+    assert!(!can_join(&world, home, &young));
+    world.units_mut().get_mut(parent_id).unwrap().rts.unit_id = 37;
+    world.areas_mut().herd_fields_mut(home).unwrap().lists.units[0] = Some(SavedUnitId::new(37));
     world.units_mut().get_mut(parent_id).unwrap().rts.is_valid = false;
     assert!(!can_join(&world, home, &young));
     world.units_mut().get_mut(parent_id).unwrap().rts.is_valid = true;
