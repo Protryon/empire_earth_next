@@ -84,6 +84,10 @@ pub struct Choice {
     pub wall: bool,
     pub gate: bool,
     pub available: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<[i32; 2]>,
+    #[serde(default)]
+    pub counts: bool,
 }
 
 /// Command capabilities from the actual installed classes. Shared by all

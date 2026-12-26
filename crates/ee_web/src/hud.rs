@@ -77,7 +77,9 @@ impl Game {
             "Research"
         };
         Some(json!({"id":c.tech,"name":self.technology(c.tech),"action":action,"icon":self.assets.url(root,icon),
-            "key":tech.filter(|t|self.product(t.hotkey)==Some(c.tech)).and_then(|t|crate::input::label(t.hotkey)), "available":c.available,"cost":c.price,"duration":c.duration,"place":c.place}))
+            "key":tech.filter(|t|self.product(t.hotkey)==Some(c.tech)).and_then(|t|crate::input::label(t.hotkey)),
+            "progress":c.progress,"counts":c.counts,"available":c.available,"cost":c.price,
+            "duration":c.duration,"place":c.place}))
     }
 
     pub fn hud(&self, root: &str) -> String {

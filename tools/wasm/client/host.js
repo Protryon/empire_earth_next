@@ -421,12 +421,18 @@ function commandButtons() {
     for (const item of state.choices) {
         const button = control("tech", "", item.id);
         const cost = item.cost.map((n, i) => n > 0 ? n + " " + resources[i].toLowerCase() : "").filter(Boolean);
+        const [done, required] = item.progress || [0, 0];
+        const progress = item.progress && !item.available && required > 0 ? done + "/" + required : "";
+        const condition = progress ? progress + " qualifying buildings or technologies completed"
+            : item.counts ? "Counts toward the next age" : "";
         button.title = [item.action + " " + item.name, cost.join(", "), Math.ceil(item.duration / 1000) + "s",
-            item.available ? "" : "Requires more progress"].filter(Boolean).join(" · ");
+            condition].filter(Boolean).join(" · ");
         if (item.cost.some((n, i) => n > state.player.resources[i])) button.classList.add("costly");
         button.disabled = !item.available;
         if (item.available) badge(button, item.key);
-        button.append(item.icon ? picture(item.icon) : node("em", "↑"), node("span", item.name, "label"));
+        if (item.counts) button.append(node("span", "↑", "advance"));
+        const face = progress ? node("em", progress, "progress") : item.icon ? picture(item.icon) : node("em", "↑");
+        button.append(face, node("span", item.name, "label"));
         panel.append(button);
     }
     const can = a.abilities;

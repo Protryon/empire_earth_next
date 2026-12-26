@@ -38,7 +38,12 @@ pub fn choice(world: &World, me: PlayerId, producer: ClassId, tech: u32) -> Opti
         place,
         wall: unit.is_some_and(|c| c.fields.is_wall && c.fields.category != EEUnitCategory::kUnitCategoryGate),
         gate: unit.is_some_and(|c| c.fields.category == EEUnitCategory::kUnitCategoryGate),
-        available: s.is_available(node),
+        available: s.fields(node).is_allowed && s.is_available(node),
+        progress: s.node(node)?.is_epoch().then(|| {
+            let epoch = s.fields(node);
+            [epoch.current_sol, epoch.required_sol]
+        }),
+        counts: f.counts_toward_epoch && !s.fields(node).is_researched,
     })
 }
 
@@ -53,13 +58,17 @@ pub fn menu(world: &World, me: PlayerId, actors: &[Actor]) -> Vec<Choice> {
         .map(|a| ClassId::new(a.class))
         .collect::<BTreeSet<_>>();
     let mut options = Vec::new();
-    for tech in next.into_iter().chain(s.node_keys_through(tree, current)) {
-        let Some(data) = s.tree_get(tree, tech).and_then(|key| s.node_data(key)) else { continue };
-        for &parent in data.unit_classes() {
-            if owned.contains(&parent) {
-                if let Some(option) = choice(world, me, parent, tech.raw() as u32) {
-                    options.push(option);
-                }
+    for parent in owned {
+        let Some(class) = world.class(parent) else { continue };
+        // The desktop panel walks the class's research slots in database
+        // order. They already include the epoch action on eligible producers.
+        for &tech in class.research_technologies() {
+            let Some(node) = s.tree_get(tree, tech) else { continue };
+            if !s.fields(node).is_allowed || (!s.is_available(node) && Some(tech) != next) {
+                continue;
+            }
+            if let Some(option) = choice(world, me, parent, tech.raw() as u32) {
+                options.push(option);
             }
         }
     }

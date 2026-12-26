@@ -1,0 +1,67 @@
+// Start with five idle citizens, meet the age requirements and earn the food.
+// The next epoch's counter and available buildings must update in the live HUD.
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const { chromium } = require("playwright-core");
+
+async function main(url) {
+    const browser = await chromium.launch({headless: true});
+    try {
+        const page = await browser.newPage();
+        await page.goto(url);
+        await page.addScriptTag({path: path.join(__dirname, "test-worker.js")});
+        const stats = await page.evaluate(async () => {
+            const game = window.connectSimulation();
+            try {
+                await game.send({scenario: "valley-0-easy"});
+                let frame;
+                const turn = async (...orders) => {
+                    ({frame} = await game.step({ticks: frame ? 224 : 0, orders}));
+                    if (frame.notices.length) throw Error(frame.notices.join(", "));
+                };
+                const age = id => {
+                    const choices = frame.choices.filter(c => c.tech === id && c.producer === 41);
+                    if (choices.length !== 1) throw Error("Expected one age button, found " + choices.length);
+                    return choices[0];
+                };
+                await turn();
+                const workers = frame.shortcuts.idle_workers;
+                const capitol = frame.shortcuts.town_centers;
+                const start = age(1);
+                await turn(
+                    {kind: "place", tech: 1071, units: workers.slice(0, 3), at: [46, 52]},
+                    {kind: "place", tech: 1028, units: workers.slice(3), at: [51, 54]}
+                );
+                for (let i = 0; i < 5; i++) await turn();
+                const ready = age(1);
+                const patch = frame.actors.find(a => a.owner === 0 && a.resource === 0 && a.amount > 0);
+                if (!patch) throw Error("Settlement did not reveal forage");
+                await turn({kind: "context", units: workers, at: patch.pos.slice(0, 2), target: patch.id});
+                const food = () => frame.players.find(p => p.human).resources[0];
+                for (let i = 0; i < 70 && food() < ready.price[0]; i++) await turn();
+                const stock = food();
+                await turn({kind: "research", tech: 1, units: capitol});
+                const spent = stock - food();
+                const epoch = () => frame.players.find(p => p.human).epoch;
+                for (let i = 0; i < 18 && epoch() === 0; i++) await turn();
+                return {pt: frame.pt, epoch: epoch(), citizens: workers.length, start, ready, spent, next: age(2)};
+            } finally {
+                game.stop();
+            }
+        });
+        assert.equal(stats.citizens, 5);
+        assert.equal(stats.start.available, false);
+        assert.deepEqual(stats.start.progress, [0, 2]);
+        assert.equal(stats.ready.available, true);
+        assert.deepEqual(stats.ready.progress, [2, 2]);
+        assert.equal(stats.spent, stats.ready.price[0]);
+        assert.equal(stats.epoch, 1);
+        assert.equal(stats.next.available, false);
+        assert.deepEqual(stats.next.progress, [0, 2]);
+        console.log("PASS Stone Age at PT", stats.pt, "after gathering and spending", stats.spent, "food");
+    } finally {
+        await browser.close();
+    }
+}
+
+main(...process.argv.slice(2)).catch(error => { console.error(error); process.exitCode = 1; });
