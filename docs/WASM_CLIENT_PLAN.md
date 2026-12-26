@@ -20,13 +20,14 @@ The original plan below used the desktop branch at `f4dc066251` as the reference
   [command layout](../crates/ee_game/src/hud/panel_layout.rs). Parked aircraft participate in keyboard selection at their
   base while only flying aircraft are drawn on the map.
 - [ee_play](../crates/ee_play/src/game.rs) handles the camera, selection and world rendering for both
-  crossplay hosts. [The browser host](../crates/ee_web/src/ui.rs) runs the desktop Iced screens
-  and presents those widgets through the desktop pixel tests' renderer.
+  crossplay hosts. [The browser host](../crates/ee_web/src/ui.rs) runs the desktop Iced screens.
+  On WebGPU, Iced and the world share one device. [The canvas adapter](../crates/ee_web/src/ui/canvas.rs)
+  presents the same Iced layers using the desktop GPU renderer or Iced's software renderer on WebGL 2.
 - The [desktop form controller](../crates/ee_game/src/iced_ui/worker.rs) reads the local player's
   selection between turns. It supplies resources, commands, prices, labels and tooltips to the same
   [Iced HUD](../crates/ee_game/src/iced_ui/hud.rs) used for desktop games. Local form reads
   leave the next turn, network selection and saved game untouched. The renderer supplies the minimap
-  and camera outline. The [canvas adapter](../crates/ee_web/src/ui/hud.rs) translates pointer coordinates
+  and camera outline. The [input adapter](../crates/ee_web/src/ui/hud.rs) translates pointer coordinates
   and displays the widgets. The browser streams original images first and upgrades them on opt-in.
 - Local saves in IndexedDB include a portable checkpoint when the engine can encode it, plus an
   input history for recovery. The loader checks the restored state before resuming.

@@ -484,9 +484,8 @@ async function begin(map, save, duel = false) {
         };
         local.postMessage({ start: scenario.start, revision: config.revision, resume: resumed, seat:lobby.seat, translation:frontEnd.translation },
             resumed ? [resumed.buffer] : []);
-        const gl = new URLSearchParams(location.search).get("renderer") === "gl";
         const [view, panel] = await Promise.all([
-            start(canvas, media, root, decoderBridge(module), gl),
+            start(canvas, media, root, decoderBridge(module), frontEnd.graphics),
             frontEnd.hud(overlay),
         ]);
         if (token !== run) { view.free(); return; }

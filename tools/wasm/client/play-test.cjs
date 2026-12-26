@@ -12,6 +12,21 @@ async function main(url, out, ...args) {
     const browser = await chromium.launch({ headless: true, args: args.includes("--hardware") ? [] : flags });
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     page.setDefaultTimeout(25000);
+    // The map alone doesn't tell us which renderer drew the Iced layers.
+    // Observe the browser's canvas transfers without a test API in the game.
+    await page.addInitScript(() => {
+        const frames = window.icedFrames = {};
+        const ctx = CanvasRenderingContext2D.prototype;
+        const draw = ctx.drawImage, put = ctx.putImageData;
+        ctx.drawImage = function(image, ...rest) {
+            if (image instanceof HTMLCanvasElement) frames[this.canvas.id] = "surface";
+            return draw.call(this, image, ...rest);
+        };
+        ctx.putImageData = function(...args) {
+            frames[this.canvas.id] = "software";
+            return put.apply(this, args);
+        };
+    });
     const capture = name => page.screenshot({ path: path.join(out, (gl ? "gl-" : "") + name + ".png") });
     const errors = [], original = new Set(), upgrades = new Set();
     page.on("pageerror", e => errors.push(e.message));
@@ -71,6 +86,10 @@ async function main(url, out, ...args) {
         await graphics("[1-9][0-9]* originals .* 0 enhanced$");
         const status = await page.getAttribute("#world","data-graphics");
         if (gl) assert.match(status, /WebGL 2/);
+        const frames = await page.evaluate(() => window.icedFrames);
+        const renderer = status.includes("WebGPU") ? "surface" : "software";
+        assert.equal(frames.front, renderer, "Iced menus");
+        assert.equal(frames.hud, renderer, "Iced in-game HUD");
         assert.equal(upgrades.size, 0, "4x request without consent");
         await iced.widget(page,"texture_resolution","Textures: Original");
         await capture("settings");

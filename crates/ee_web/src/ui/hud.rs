@@ -60,7 +60,7 @@ impl BrowserUi {
         self.forms.as_mut().ok_or("Missing menu skins")?.match_forms = Some(view);
         Ok(HudCanvas {
             hud,
-            canvas: Canvas::new(target),
+            canvas: Canvas::new(target, self.canvas.graphics()),
             scale: 1.,
             height: 1,
             gap: 0.,

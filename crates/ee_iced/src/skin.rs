@@ -17,14 +17,14 @@ use std::ops::Range;
 
 use crate::probe::ProbeTag;
 
-#[cfg(any(test, target_os = "unknown"))]
+#[cfg(any(test, feature = "fallback"))]
 mod raster;
 
 /// The GPU samples tiled sprites directly. Software rendering needs
 /// one raster so adjacent stretched spans have a common origin.
 #[derive(Default)]
 pub(crate) struct TileCache {
-    #[cfg(any(test, target_os = "unknown"))]
+    #[cfg(any(test, feature = "fallback"))]
     tiles: raster::Tiles,
 }
 
@@ -37,11 +37,11 @@ impl TileCache {
         repeat: [f32; 2],
         tiles: impl Iterator<Item = Rectangle>,
     ) -> Option<image::Handle> {
-        #[cfg(any(test, target_os = "unknown"))]
+        #[cfg(any(test, feature = "fallback"))]
         {
             self.tiles.fit(handle, filter, bounds, repeat, tiles)
         }
-        #[cfg(not(any(test, target_os = "unknown")))]
+        #[cfg(not(any(test, feature = "fallback")))]
         {
             let _ = (handle, filter, bounds, repeat, tiles);
             None
@@ -295,13 +295,7 @@ impl Slices {
         }
     }
 
-    fn draw<R: image::Renderer<Handle = image::Handle>>(
-        &self,
-        renderer: &mut R,
-        bounds: Rectangle,
-        clip: Rectangle,
-        _state: &State,
-    ) {
+    fn draw<R: crate::UiRenderer>(&self, renderer: &mut R, bounds: Rectangle, clip: Rectangle, _state: &State) {
         let start = bounds.x.round();
         let end = (bounds.x + bounds.width).round();
         // Fit the full frame on narrow buttons. Meeting the two caps directly
@@ -311,6 +305,8 @@ impl Slices {
         let middle_end = (end - (self.right_width * scale).round()).max(middle_start);
         let y0 = bounds.y.round();
         let y1 = (bounds.y + bounds.height).round();
+        #[cfg(any(test, feature = "fallback"))]
+        let precompose = renderer.precompose_spans();
         let mut part = |handle: &image::Handle, x0: f32, x1: f32| {
             if x1 > x0 && y1 > y0 {
                 let rect = Rectangle { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
@@ -323,11 +319,13 @@ impl Slices {
         };
         // iced_tiny_skia quantizes each image's origin in its own source texels.
         // Draw the three translucent pieces as one image on the software canvas.
-        #[cfg(any(test, target_os = "unknown"))]
-        if let Some(frame) = _state.frame.get(self, [middle_start - start, middle_end - middle_start, end - middle_end])
-        {
-            part(&frame, start, end);
-            return;
+        #[cfg(any(test, feature = "fallback"))]
+        if precompose {
+            let widths = [middle_start - start, middle_end - middle_start, end - middle_end];
+            if let Some(frame) = _state.frame.get(self, widths) {
+                part(&frame, start, end);
+                return;
+            }
         }
         part(&self.left, start, middle_start);
         part(&self.middle, middle_start, middle_end);
@@ -355,7 +353,7 @@ pub struct ButtonSkin {
 struct State {
     pressed: bool,
     hovered: bool,
-    #[cfg(any(test, target_os = "unknown"))]
+    #[cfg(any(test, feature = "fallback"))]
     frame: raster::Frame,
 }
 

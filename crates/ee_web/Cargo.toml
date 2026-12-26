@@ -19,7 +19,7 @@ ee_base = { path = "../ee_base" }
 ee_game = { path = "../ee_game" }
 ee_lobby_api = { path = "../ee_lobby_api" }
 ee_net = { path = "../ee_net" }
-ee_iced = { path = "../ee_iced" }
+ee_iced = { path = "../ee_iced", features = ["fallback"] }
 iced_core = "0.14.0"
 iced_graphics = "0.14.0"
 iced_tiny_skia = { version = "0.14.1", features = ["image"] }
@@ -28,7 +28,7 @@ wasm-bindgen = "0.2.100"
 wasm-bindgen-futures = "0.4.50"
 js-sys = "0.3.77"
 web-sys = { version = "0.3.77", features = [
-    "HtmlCanvasElement", "CanvasRenderingContext2d", "ImageData", "Window", "Response", "console", "AbortController", "AbortSignal",
+    "Document", "HtmlCanvasElement", "CanvasRenderingContext2d", "ImageData", "Window", "Response", "console", "AbortController", "AbortSignal",
     "RequestInit", "Cache", "CacheStorage", "Storage",
 ] }
 png = "0.18.1"

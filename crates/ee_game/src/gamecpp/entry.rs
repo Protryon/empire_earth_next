@@ -155,6 +155,11 @@ pub(crate) const UNSUMMED_IDENTITY: &BuildIdentity =
     &BuildIdentity { version: std::borrow::Cow::Borrowed(crate::menu::command::BUILD_VERSION.as_bytes()), checksum: 0 };
 
 impl BuildIdentity {
+    /// Both interactive startup and the menu exporter identify the installed data.
+    pub(crate) fn desktop() -> Self {
+        Self::summed(entry_lobby_code(crate::identity::BUILD).wrapping_add(data_checksum()))
+    }
+
     /// The version from its `v` on, with the checksum's suffix.
     fn summed(checksum: u32) -> Self {
         let whole = &UNSUMMED_IDENTITY.version;
@@ -181,12 +186,13 @@ pub fn entry_initialize_network(net_handle: ee_net::runtime::NetHandle, cell: &c
     // architecture and by link, so that sum cannot be a LAN check between machines. The build's commit is
     // the same on every platform. The data files are what still have to match, but not in the headless
     // simulation, which meets only its own server: reading them all takes a third of a second.
-    let mut checksum = entry_lobby_code(crate::identity::BUILD);
-    if !ee_base::plat_core::sim::SIM_MODE.get() {
-        checksum = checksum.wrapping_add(data_checksum());
-    }
+    let build = if ee_base::plat_core::sim::SIM_MODE.get() {
+        BuildIdentity::summed(entry_lobby_code(crate::identity::BUILD))
+    } else {
+        BuildIdentity::desktop()
+    };
     ee_base::time::current_time();
-    cell.set_build_identity(BuildIdentity::summed(checksum));
+    cell.set_build_identity(build);
 }
 
 /// The data's part of the lobby checksum.

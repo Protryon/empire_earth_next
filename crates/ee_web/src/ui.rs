@@ -16,7 +16,7 @@ use ee_game::lobby::setup::{Choice, Command};
 use ee_game::menu::command::MenuCommand;
 use ee_iced::{Layer, Rgba};
 use iced_core::{mouse, Event, Point, Size};
-use random_map::selection::Defaults;
+use random_map::selection::{Defaults, DesktopSetup};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{collections::HashMap, time::Duration};
@@ -77,6 +77,7 @@ pub struct BrowserUi {
     settings_return: ScreenId,
     name: String,
     setup: Defaults,
+    game_version: String,
     db: UiDb,
     pictures: HashMap<String, Rgba>,
     forms: Option<Forms>,
@@ -95,6 +96,7 @@ impl BrowserUi {
     #[wasm_bindgen(constructor)]
     pub fn new(
         target: CanvasRenderingContext2d,
+        display: &crate::gpu::Display,
         catalog: &str,
         defaults: &str,
         name: String,
@@ -104,17 +106,19 @@ impl BrowserUi {
         let Catalog { language, tables } = serde_json::from_str(catalog).map_err(|e| e.to_string())?;
         language.install()?;
         let db = UiDb::load(move |name| tables.get(name).map(|s| s.as_bytes().to_vec()))?;
-        let setup: Defaults = serde_json::from_str(defaults).map_err(|e| e.to_string())?;
+        let DesktopSetup { defaults: setup, game_version } =
+            serde_json::from_str(defaults).map_err(|e| e.to_string())?;
         if !setup.validate() {
             return Err("Invalid Random Map data".into());
         }
         let name = if name.trim().is_empty() { setup.snapshot.slots[0].name.clone() } else { name };
         Ok(Self {
-            canvas: Canvas::new(target),
+            canvas: Canvas::new(target, display.0.as_ref()),
             screen: ScreenId::MainMenu,
             settings_return: ScreenId::MainMenu,
             name,
             setup,
+            game_version,
             db,
             pictures: HashMap::new(),
             forms: None,
@@ -178,7 +182,7 @@ impl BrowserUi {
                 ),
                 main: main_menu::MainMenu::new(
                     main_menu::Assets::load()?,
-                    main_menu::Texts::from_strings(text, ee_game::menu::command::BUILD_VERSION.to_owned()),
+                    main_menu::Texts::from_strings(text, self.game_version.clone()),
                 ),
                 single: single_player::SinglePlayer::new(
                     single_player::Assets::load()?,

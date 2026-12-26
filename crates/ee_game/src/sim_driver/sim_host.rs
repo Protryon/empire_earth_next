@@ -484,8 +484,13 @@ pub fn cancel_game() {
 /// preset. Values, visible AI ids and speed factors all come from the game.
 #[cfg(not(test))]
 pub(crate) fn desktop_setup(world: &mut ee_sim::World) -> Vec<u8> {
-    serde_json::to_vec(&crate::iced_ui::random_map::selection::Defaults::read(world))
-        .expect("a serializable desktop setup")
+    use crate::iced_ui::random_map::selection::{Defaults, DesktopSetup};
+    let build = crate::gamecpp::entry::BuildIdentity::desktop();
+    serde_json::to_vec(&DesktopSetup {
+        game_version: String::from_utf8_lossy(&build.version).into_owned(),
+        defaults: Defaults::read(world),
+    })
+    .expect("a serializable desktop setup")
 }
 
 /// The AI manifest's ids.

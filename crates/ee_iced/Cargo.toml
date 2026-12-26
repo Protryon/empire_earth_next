@@ -12,7 +12,14 @@ workspace = true
 [lib]
 crate-type = ["rlib"]
 
+[features]
+# Keep the plain renderer for desktop snapshot tests. A live fallback
+# additionally needs the cache for fractional scales and translucent edges.
+software = ["dep:iced_tiny_skia"]
+fallback = ["software", "dep:iced_renderer", "dep:tiny-skia"]
+
 [dependencies]
+tiny-skia = { version = "0.11.4", optional = true }
 # the same wgpu as ee_render's GX (iced 0.14's)
 wgpu = { version = "27.0.1", default-features = false, features = ["std", "parking_lot", "wgsl"] }
 iced_core = "0.14.0"
@@ -28,13 +35,12 @@ ee_base = { path = "../ee_base" }
 [target.'cfg(not(target_os = "emscripten"))'.dependencies]
 iced_widget = { version = "0.14.0", default-features = false, features = ["wgpu"] }
 iced_wgpu = { version = "0.14.0", default-features = false, features = ["image", "web-colors"] }
+iced_tiny_skia = { version = "0.14.1", features = ["image"], optional = true }
+iced_renderer = { version = "0.14.0", default-features = false, features = ["wgpu-bare", "tiny-skia", "image"], optional = true }
 
 [target.'cfg(target_os = "emscripten")'.dependencies]
 iced_renderer = { version = "0.14.0", default-features = false, features = ["tiny-skia"] }
 iced_tiny_skia = { version = "0.14.1", features = ["image"] }
-
-[target.'cfg(target_os = "unknown")'.dependencies]
-tiny-skia = "0.11.4"
 
 [dev-dependencies]
 # the widget tests: iced's headless simulator on its CPU renderer (the same pixels on every machine)

@@ -1,5 +1,5 @@
 // Canvas, browser events and network I/O for ee_game's Iced screens.
-import {BrowserUi, decode_texture} from "./client.js";
+import {BrowserUi, decode_texture, display} from "./client.js";
 import {read, unpack} from "./network.js";
 
 // Match desktop startup. Only the chosen translation and its regional
@@ -23,10 +23,13 @@ async function locale(root, languages, tag) {
 }
 
 export async function menus(canvas, assets, config, root, player, action, failed, tag) {
-    const {snapshot, translation, fonts} = await locale(root, config.languages, tag);
+    const gl = new URLSearchParams(location.search).get("renderer") === "gl";
+    const [graphics, {snapshot, translation, fonts}] = await Promise.all([
+        display(gl), locale(root, config.languages, tag),
+    ]);
     if (snapshot) config.setup.snapshot = snapshot;
     const catalog = {...assets.ui, metadata:config.languages.metadata, translation};
-    const ui = new BrowserUi(canvas.getContext("2d"), JSON.stringify(catalog), JSON.stringify(config.setup), player);
+    const ui = new BrowserUi(canvas.getContext("2d"), graphics, JSON.stringify(catalog), JSON.stringify(config.setup), player);
     for (const [name, bytes] of fonts ?? []) ui.load_font(name, bytes);
     const names = ["eegenericbutton_gold", "eegenericback", "eegenericback_gold", "uicontrols"];
     for (const [prefix, w, h] of [["bkg_title", 4, 3], ["bkg_caesar_battle", 4, 3], ["bkg_collage", 4, 3], ["eebackground", 3, 2]]) {
@@ -183,7 +186,7 @@ export async function menus(canvas, assets, config, root, player, action, failed
         e.preventDefault();
     };
     return {
-        ui,
+        ui, graphics,
         hud(canvas) {
             return panel ??= loadHud(canvas).catch(error => { panel = undefined; throw error; });
         },

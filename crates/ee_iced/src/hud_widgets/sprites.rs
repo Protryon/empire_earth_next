@@ -122,17 +122,19 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for TiledSprite {
             width: (bounds.x + bounds.width).round() - x,
             height: (bounds.y + bounds.height).round() - y,
         };
-        let cache = _tree.state.downcast_ref::<TileCache>();
-        if let Some(frame) = cache.fit(&self.handle, self.filter, target, [self.across, self.down], tiles.clone()) {
-            renderer.draw_image(image::Image::new(frame).filter_method(self.filter).snap(true), target, clip);
-        } else {
-            for tile in tiles {
-                renderer.draw_image(
-                    image::Image::new(self.handle.clone()).filter_method(self.filter).snap(true),
-                    tile,
-                    clip,
-                );
+        if renderer.precompose_spans() {
+            let cache = _tree.state.downcast_ref::<TileCache>();
+            if let Some(frame) = cache.fit(&self.handle, self.filter, target, [self.across, self.down], tiles.clone()) {
+                renderer.draw_image(image::Image::new(frame).filter_method(self.filter).snap(true), target, clip);
+                return;
             }
+        }
+        for tile in tiles {
+            renderer.draw_image(
+                image::Image::new(self.handle.clone()).filter_method(self.filter).snap(true),
+                tile,
+                clip,
+            );
         }
     }
 }
