@@ -9,7 +9,7 @@ use crate::world::{UnitClass, UnitClassUpgrade};
 #[cfg(not(test))]
 use ee_base::fs::ResultCode as _;
 
-/// Class improvements use two signed maxima. Scenario effects read the
+/// Class improvements and unit replacements use two signed maxima. Scenario effects read the
 /// old maximum as an unsigned word and use a different conversion on overflow.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub struct StatChange {
@@ -24,6 +24,12 @@ impl StatChange {
 
     pub(super) fn scaled(self, value: i32) -> f32 {
         value as f32 / self.old as f32 * self.new as f32
+    }
+
+    /// A replacement unit inherits the original fraction, rounded to the
+    /// nearest integer with ties to even. Compute the fraction first in f32.
+    pub(super) fn copied(self, value: i32) -> i32 {
+        ee_base::math::um::lrintf(self.scaled(value))
     }
 
     /// Keep the float conversion after UMCeil. Callers apply their own

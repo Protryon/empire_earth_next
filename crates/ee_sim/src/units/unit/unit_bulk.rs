@@ -6,6 +6,7 @@
 
 use std::fmt::Write as _;
 
+use crate::units::improvement::StatChange;
 use crate::units::stats::EeUnitsUnitClassUpgradeFields;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
@@ -103,18 +104,6 @@ pub(in crate::units) struct CopyLimits {
     pub target: UpgradeLimits,
 }
 
-/// `(float)value / maximum` as the original divided (a `long` over a `long` maximum converted to float).
-#[allow(clippy::cast_precision_loss)]
-fn fraction(value: i32, maximum: i32) -> f32 {
-    value as f32 / maximum as f32
-}
-
-/// `UMFloatToLong(maximum * fraction)`.
-#[allow(clippy::cast_precision_loss)]
-fn scaled(maximum: i32, fraction: f32) -> i32 {
-    ee_base::math::um::lrintf(maximum as f32 * fraction)
-}
-
 /// `CopyFrom`'s first block (0x5f713d, after the sound): the timers and plain state, the hit points, power, flight
 /// time and reload timer scaled to this unit's maxima, the flags, and the camouflage timers (the cloakable flag only
 /// when `copy_cloakable`), in the original's order.
@@ -141,23 +130,12 @@ pub(in crate::units) fn copy_first(
     cx.open_fraction = other.open_fraction;
     cx.experience = other.experience;
     cx.num_attackers = other.num_attackers;
-    let f = fraction(other.last_hit_points, source.hit_points);
-    cx.last_hit_points = scaled(target.hit_points, f);
-    #[allow(clippy::cast_precision_loss)]
-    let maximum = source.power as f32;
-    let f = if maximum > 0.0 {
-        #[allow(clippy::cast_precision_loss)]
-        let power = other.power as f32;
-        power / maximum
-    } else {
-        0.0
-    };
-    cx.power = scaled(target.power, f);
+    cx.last_hit_points = StatChange { old: source.hit_points, new: target.hit_points }.copied(other.last_hit_points);
+    cx.power =
+        if source.power > 0 { StatChange { old: source.power, new: target.power }.copied(other.power) } else { 0 };
     cx.power_regen_timer = other.power_regen_timer;
-    let f = fraction(other.flight_time, source.flight_time);
-    cx.flight_time = scaled(target.flight_time, f);
-    let f = fraction(other.reload_timer, source.reload_time);
-    cx.reload_timer = scaled(target.reload_time, f);
+    cx.flight_time = StatChange { old: source.flight_time, new: target.flight_time }.copied(other.flight_time);
+    cx.reload_timer = StatChange { old: source.reload_time, new: target.reload_time }.copied(other.reload_timer);
     cx.ammunition = other.ammunition;
     cx.weapon_tag_point = 0;
     cx.is_commandable = other.is_commandable;

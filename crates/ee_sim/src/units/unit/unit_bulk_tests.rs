@@ -93,6 +93,17 @@ fn copy_scales_the_fractions_to_this_units_maxima() {
 }
 
 #[test]
+fn only_power_skips_a_negative_maximum() {
+    let limits = CopyLimits {
+        source: UpgradeLimits { hit_points: -100, power: -60, flight_time: -100, reload_time: -2000 },
+        target: UpgradeLimits { hit_points: 300, power: 10, flight_time: 40, reload_time: 3000 },
+    };
+    let mut cx = EeUnitsComplexUnitFields::default();
+    copy_first(&mut cx, &other(), limits, false);
+    assert_eq!((cx.last_hit_points, cx.power, cx.flight_time, cx.reload_timer), (-150, 0, -10, -1500));
+}
+
+#[test]
 fn copy_rounds_to_nearest_even_as_lrintf() {
     let limits = CopyLimits {
         source: UpgradeLimits { hit_points: 4, flight_time: 1, reload_time: 1, ..Default::default() },
