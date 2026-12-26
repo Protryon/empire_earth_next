@@ -25,6 +25,7 @@ to its own [result tables](results/).
 * [Rally the idle escort around the guns and test ranged focus fire](CLASSIC_SIEGE_PURSUIT.md).
 * [Intercept incoming cavalry and measure time from tower sighting to memory](CLASSIC_CAVALRY_CONTACTS.md).
 * [Choose who should turn back after an enemy hits a siege weapon](CLASSIC_BATTERY_RESCUE.md).
+* [Follow the original escorts and test interception before the first hit](CLASSIC_FIRST_HIT.md).
 * [Keep a town push moving after changing targets across a wall](CLASSIC_PUSH_OPENINGS.md).
 * [Use current tower ranges and read the odds behind a militia response](CLASSIC_TOWER_SIGHT.md).
 * [Trace metal income and test saving for Dark while replacing the army](CLASSIC_DARK_FUNDING.md).
