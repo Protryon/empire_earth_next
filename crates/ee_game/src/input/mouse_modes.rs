@@ -400,31 +400,7 @@ pub struct ShiftOrders {
     pub rally: bool,
 }
 
-/// The airport queue stores these command numbers. The attack preview
-/// derives its damage column from the same command as the eventual send.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AirportCommand {
-    Fighter = 8,
-    Bomber = 9,
-    AtomicBomber = 10,
-    TimedAtomicBomber = 12,
-    TimedBomber = 13,
-    TimedFighter = 14,
-    TimedRally = 15,
-    Paratrooper = 20,
-}
-
-impl AirportCommand {
-    fn damage_column(self) -> Option<i64> {
-        match self {
-            Self::TimedRally => None,
-            Self::Fighter | Self::TimedFighter => Some(0xc),
-            Self::Bomber | Self::AtomicBomber | Self::TimedAtomicBomber | Self::TimedBomber | Self::Paratrooper => {
-                Some(0)
-            }
-        }
-    }
-}
+pub use ee_hud::buttons::AirportCommand;
 
 /// The mouse at `at` in the form's mode.
 pub(crate) fn mouse(h: &mut impl MouseHost, mode: MouseMode, at: [f32; 2], world: &mut World) {

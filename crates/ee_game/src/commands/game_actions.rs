@@ -798,8 +798,8 @@ impl<H: CalamityHost> Ga<'_, H> {
         };
         let unit = self.h.world_unit(id, world);
         let [x, y] = self.tile_or_record(unit, world);
-        let values = [self.r.caster_id.into(), self.r.target_id.into(), x.into(), y.into(), tech.raw().into()];
-        let message = self.h.record(GameMessageKind::CastCalamity, &values);
+        let command = ee_hud::buttons::cast(self.r.caster_id, self.r.target_id, [x, y], tech);
+        let message = self.h.record(command.kind, &command.values);
         if !at_caster {
             self.h.show_order(at, unit, world);
         }
@@ -1100,8 +1100,8 @@ impl<H: GaHost> Ga<'_, H> {
         let unit = self.h.held_unit(r.unit, world);
         if r.is_in_game {
             let id = unit.map_or(0, |unit| self.h.unit_id(unit, world));
-            let kind = if r.raise { GameMessageKind::ImproveUnit } else { GameMessageKind::RemoveImprovement };
-            let message = self.h.record(kind, &[id.into(), (improvement as i32).into()]);
+            let command = ee_hud::buttons::improvement(id, improvement, r.raise);
+            let message = self.h.record(command.kind, &command.values);
             self.h.send(message);
         } else if r.raise {
             // (the unit can be deleted while the action waits in the queue)

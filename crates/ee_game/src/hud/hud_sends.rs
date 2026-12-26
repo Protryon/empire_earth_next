@@ -12,9 +12,7 @@ use crate::hud::icon_bar::Order;
 use crate::hud::main_game::MainGameMessage;
 use crate::hud::portrait::Cancellation;
 use crate::hud::resource::Resource;
-use crate::hud::status_button::ButtonMessage;
 use crate::input::hot_keys::{GroupAction, Selection};
-use crate::input::mouse_modes::AirportCommand;
 use ee_sim::ids::{PlayerId, SavedUnitId};
 use ee_sim::message_ids::GameMessageKind as Kind;
 
@@ -42,10 +40,6 @@ pub(crate) fn flag(v: i64) -> ActionValue {
 
 fn float(v: f32) -> ActionValue {
     ActionValue::Float(v)
-}
-
-fn point(x: f32, y: f32) -> ActionValue {
-    ActionValue::Point([x, y])
 }
 
 /// Construct the record from the shortcut's typed action. Group numbers
@@ -140,48 +134,18 @@ pub(crate) fn icon_bar(order: Order) -> Msg {
 /// Research cancellation includes two additional wire flags. Improvement
 /// cancellation contains only the selected unit and improvement.
 pub(crate) fn portrait(unit: ee_sim::ids::SavedUnitId, action: Cancellation) -> Msg {
-    let id = int(i64::from(unit.raw()));
     match action {
         Cancellation::Research(technology) => Msg::cancel(unit.raw(), technology.raw(), true, false),
-        Cancellation::Improvement(attribute) => {
-            Msg { kind: Kind::RemoveImprovement, values: vec![id, long(attribute as i64)] }
-        }
+        Cancellation::Improvement(attribute) => ee_hud::buttons::improvement(unit.raw(), attribute, false),
     }
 }
 
-/// The command buttons' messages; `None` for those that read the first unit or the button's technology.
-pub(crate) fn status_button(message: ButtonMessage) -> Option<Msg> {
-    let (kind, values) = match message {
-        ButtonMessage::Stop => (Kind::StopActiveGroup, vec![]),
-        ButtonMessage::Disband => (Kind::Disband, vec![]),
-        ButtonMessage::SelfDestruct => (Kind::SelfDestruct, vec![]),
-        ButtonMessage::Patrol => (Kind::Patrol, vec![int(-1)]),
-        ButtonMessage::ReplantFarms => (Kind::ReplantFarms, vec![int(-1)]),
-        ButtonMessage::ClearAirport => (Kind::ClearAirportCommands, vec![]),
-        ButtonMessage::Explore => (Kind::Explore, vec![]),
-        ButtonMessage::Lock(lock) => (Kind::LockUnlock, vec![flag(lock.into())]),
-        ButtonMessage::Pack(pack) => (Kind::PackUnpack, vec![flag(pack.into())]),
-        ButtonMessage::GoFanatic => (Kind::GoFanatic, vec![]),
-        ButtonMessage::JustInTime => (Kind::JitManufacturing, vec![]),
-        ButtonMessage::Exchange { trade, shift } => {
-            (Kind::ExchangeResources, vec![flag(trade.sell.into()), long(trade.resource as i64), flag(shift.into())])
-        }
-        ButtonMessage::Unload | ButtonMessage::Research { .. } | ButtonMessage::CancelResearch { .. } => {
-            return None;
-        }
-    };
-    Some(Msg { kind, values })
-}
+pub(crate) use ee_hud::buttons::{airport, status_button};
 
-/// Airport and rally targets occupy a signed field. Only an absent
+/// Rally targets occupy a signed field. Only an absent
 /// target uses the all-ones sentinel. Building IDs stay unsigned.
 fn target_value(target: Option<SavedUnitId>) -> ActionValue {
     int(SavedUnitId::to_record(target).into())
-}
-
-pub(crate) fn airport(command: AirportCommand, [x, y]: [f32; 2], target: Option<SavedUnitId>, queued: bool) -> Msg {
-    let values = vec![point(x, y), long(command as i64), target_value(target), int(queued.into())];
-    Msg { kind: Kind::SetAirportCommand, values }
 }
 
 pub(crate) fn rally(building: SavedUnitId, at: [f32; 2], target: Option<SavedUnitId>, queued: bool) -> Msg {
