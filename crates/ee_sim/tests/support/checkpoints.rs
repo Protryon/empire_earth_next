@@ -1,5 +1,5 @@
 //! A checkpoint position counts advancing batches after the native load.
-//! The last batch can be captured, but it has no subsequent input for a resume.
+//! An interval sweep includes a final round trip with no subsequent input.
 use std::path::Path;
 
 #[derive(Clone, Copy)]
@@ -47,7 +47,7 @@ impl Checkpoints {
     }
 
     pub(super) fn reload_at(&self, batch: usize) -> bool {
-        self.resume && batch < self.batches && self.due(batch)
+        self.resume && self.due(batch)
     }
 
     pub(super) fn report(&self, path: &Path, checked: usize, rejected: usize) {
@@ -68,6 +68,9 @@ impl Checkpoints {
                 assert_eq!(checked, self.batches.div_ceil(step));
                 eprintln!("Portable checkpoints for {path} checked {checked}, rejected {rejected}");
                 if rejected == 0 {
+                    if self.resume {
+                        eprintln!("Portable restarts for {path} continued {}, final round trip 1", checked - 1);
+                    }
                     let action = if self.resume { "Resumed" } else { "Checked" };
                     eprintln!("{action} portable sweep every {step} batches for {path}");
                 }
@@ -77,7 +80,7 @@ impl Checkpoints {
 }
 
 #[test]
-fn the_last_batch_is_checked_once_and_never_resumed() {
+fn intervals_reload_the_final_batch_once_even_after_a_short_tail() {
     for batches in [8, 9] {
         let plan = Checkpoints { schedule: Schedule::Every(4), batches, resume: true };
         let points = (1..=batches).filter(|&n| plan.due(n)).collect::<Vec<_>>();
@@ -87,7 +90,7 @@ fn the_last_batch_is_checked_once_and_never_resumed() {
         }
         assert_eq!(points, expected);
         for n in 1..=batches {
-            assert_eq!(plan.reload_at(n), n < batches && expected.contains(&n));
+            assert_eq!(plan.reload_at(n), expected.contains(&n));
         }
         let single = Checkpoints { schedule: Schedule::Once(4), ..plan };
         assert!(single.reload_at(4));
@@ -95,5 +98,7 @@ fn the_last_batch_is_checked_once_and_never_resumed() {
         let capture = Checkpoints { resume: false, ..plan };
         assert!(capture.due(4));
         assert!(!capture.reload_at(4));
+        assert!(capture.due(batches));
+        assert!(!capture.reload_at(batches));
     }
 }

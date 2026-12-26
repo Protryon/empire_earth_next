@@ -907,7 +907,7 @@ def main():
                         help="save after this many advancing batches since the native load (default 1)")
     points.add_argument("--checkpoint-every", type=int, metavar="N",
                         help="check a portable save every N advancing batches and at the end. "
-                             "With --resume-portable, reload at each interval before the final batch")
+                             "With --resume-portable, reload and resave each checkpoint, including the last")
     n.add_argument("--resume-portable", action="store_true",
                    help="replace the session after the selected advancing batch and compare the remaining tape")
     n.add_argument("--check-portable", action="store_true",

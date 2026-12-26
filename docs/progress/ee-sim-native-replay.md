@@ -144,11 +144,12 @@ This counts captures and decodes. If one fails, the runner reports the
 save path, batch and communications tick, continues checking the tape and
 fails the run after reporting all selected saves. Any replay mismatch
 still stops the test immediately. Add `--resume-portable` to rebuild the
-session at each interval that has another batch to play. The runner
-checks the final batch by capturing and decoding only. A failed reload
-stops the test because later batches would use the wrong session.
-Use `--checkpoint-at` on its own with `--resume-portable` to isolate
-one of the reported positions.
+session from every checkpoint and compare the bytes of its next save.
+The report separates restarts with more input to play from the final
+round trip, which verifies the installed state and bytes once more.
+A failed reload stops the test because later batches would use the
+wrong session. Use `--checkpoint-at` with `--resume-portable` to isolate
+one position with at least one more batch to play.
 
 The optional `--release` flag uses optimized code. Build it separately from
 other large Rust jobs on a memory-constrained machine. The debug runner
