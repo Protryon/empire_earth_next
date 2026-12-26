@@ -16,7 +16,12 @@ The default build compiles the native scenario generator. To reuse a release bin
 this checkout, add `--exe build/game/EE-SIM.exe` on Windows.
 
 - Click or box-select citizens and right-click terrain or resources. Choose a building
-  button and left-click to place it. Select the Capitol to train citizens.
+  button and left-click to place it. Select the Capitol to train citizens. Hold Shift to
+  train five. Click current production to cancel, or click an entry to remove it from the queue.
+- Right-click a drop site to return resources. Use Garrison explicitly to add a citizen
+  to a building. Right-click a transport to board it. Use Unload to pick a landing point.
+- Use Stance and Formation for military groups. Choose Patrol and Shift-click to add points.
+  Select two ends to build a wall. Place a gate across five wall segments and use Tab to rotate.
 - WASD, arrows and middle drag pan the camera. Use the wheel to zoom and Q/E to rotate.
   Right-click on the minimap to move. A period selects the next idle citizen.
 - Ctrl + a digit assigns a group. Tap a digit twice to center. Use F1 for controls, F3 to

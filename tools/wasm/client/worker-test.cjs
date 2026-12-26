@@ -42,7 +42,7 @@ async function main(url, out) {
                     const tree = frame.actors.find(a => a.resource === 1);
                     if (!tree) return reject(Error("No wood scouted"));
                     send({ ticks: 14, orders: [
-                        { kind: "gather", units: byClass(32).slice(0, 2).map(a => a.id), target: tree.id },
+                        { kind: "context", units: byClass(32).slice(0, 2).map(a => a.id), target: tree.id, at: tree.pos.slice(0, 2) },
                         { kind: "research", tech: 1074, units: [byClass(41)[0].id] },
                         { kind: "build", tech: 1069, units: byClass(480).map(a => a.id), at: [45, 51] },
                     ] });

@@ -6,30 +6,9 @@ async function main(url) {
     try {
         const page = await browser.newPage();
         await page.goto(url);
+        await page.addScriptTag({ path: require("node:path").join(__dirname, "test-worker.js") });
         const result = await page.evaluate(async () => {
-            function connect() {
-                const worker = new Worker("worker.js");
-                const send = request => new Promise((resolve, reject) => {
-                    const timer = setTimeout(() => reject(Error("Worker response timeout")), 90000);
-                    worker.onerror = event => reject(Error(event.message));
-                    worker.onmessage = ({data}) => {
-                        if (data.ready || data.reply || data.error) {
-                            clearTimeout(timer);
-                            if (data.error) reject(Error(data.error));
-                            else resolve(data);
-                        }
-                    };
-                    worker.postMessage(request);
-                });
-                const step = async request => {
-                    const { reply, checkpoint } = await send(JSON.stringify(request));
-                    const { frame, error } = JSON.parse(reply);
-                    if (error) throw Error(error);
-                    return { frame, checkpoint };
-                };
-                return { send, step, stop: () => worker.terminate() };
-            }
-            const first = connect();
+            const first = window.connectSimulation();
             const scenario = "valley";
             await first.send({ scenario });
             const start = await first.step({ ticks: 128, orders: [
@@ -45,7 +24,7 @@ async function main(url) {
             const before = [sample(start.frame)], after = [];
             for (const command of commands) before.push(sample((await first.step(command)).frame));
             first.stop();
-            const second = connect();
+            const second = window.connectSimulation();
             await second.send({ scenario, resume: start.checkpoint });
             after.push(sample((await second.step({ map: true })).frame));
             for (const command of commands) after.push(sample((await second.step(command)).frame));

@@ -6,7 +6,11 @@ The original plan below used the desktop branch at `f4dc066251` as the reference
 - [ee_web_sim](../crates/ee_web_sim/src/main.rs) owns a native human-versus-AI session in
   a browser worker. It streams visible actors and the model geometry the simulation has already
   downloaded. Orders address saved unit IDs. Native object handles stay in the simulation.
-- [ee_web](../crates/ee_web/src/lib.rs) handles projection, controls, selection and WebGPU or
+- [Shared Rust controls](../crates/ee_sim/src/controls/mod.rs) decide what an order on a unit
+  means. Both clients use these rules and the same movement, construction and production
+  messages. The browser sends the picked target, point, modifiers and saved IDs to the worker
+  so it can consult the live world. The page owns its camera, hit testing and presentation.
+- [ee_web](../crates/ee_web/src/lib.rs) handles projection, selection and WebGPU or
   WebGL 2 rendering. The DOM hosts menus, command cards and browser storage. The client
   decodes original PNGs in a separate worker and upgrades visible materials only on opt-in.
 - The launch menu chooses among 48 EE-SIM starts. Local saves contain a portable checkpoint

@@ -29,6 +29,8 @@ pub struct Game {
     pub hover: Option<u32>,
     pub intent: String,
     pub tech: u32,
+    pub wall_start: Option<Point>,
+    pub gate_direction: u32,
     pub ping: Option<Ping>,
     pub notice: String,
     pub sound: String,
@@ -53,6 +55,8 @@ impl Game {
             hover: None,
             intent: String::new(),
             tech: 0,
+            wall_start: None,
+            gate_direction: 2,
             ping: None,
             notice: String::new(),
             sound: String::new(),
@@ -222,6 +226,7 @@ impl Game {
         self.drag = None;
         self.intent.clear();
         self.tech = 0;
+        self.wall_start = None;
         self.dirty = true;
     }
 
@@ -243,15 +248,30 @@ impl Game {
         } else if !self.intent.is_empty() {
             let at = self.camera.pick(&self.terrain, p);
             let kind = self.intent.clone();
-            let target = if matches!(kind.as_str(), "move" | "build" | "ground") { None } else { self.hover };
+            if kind == "wall" && self.wall_start.is_none() {
+                self.wall_start = Some(at);
+                self.dirty = true;
+                return;
+            }
+            let target = if matches!(kind.as_str(), "move" | "place" | "wall" | "gate" | "ground" | "patrol" | "unload")
+            {
+                None
+            } else {
+                self.hover
+            };
             if target.is_none()
-                && matches!(kind.as_str(), "gather" | "attack" | "repair" | "heal" | "garrison" | "drop")
+                && matches!(
+                    kind.as_str(),
+                    "gather" | "farm" | "attack" | "convert" | "repair" | "heal" | "garrison" | "drop" | "board"
+                )
             {
                 self.notice = "Choose a visible unit or resource".into();
                 return;
             }
-            self.issue(&kind, at, target, self.tech, mods.shift);
-            if !mods.shift {
+            self.issue(&kind, at, target, self.tech, mods);
+            if mods.shift && kind == "wall" {
+                self.wall_start = Some(at);
+            } else if !mods.shift {
                 self.cancel()
             }
         } else {
@@ -312,43 +332,19 @@ impl Game {
     }
 
     pub fn context(&mut self, at: Point, target: Option<u32>, mods: Modifiers) {
-        let Some(active) = self.mine() else { return };
-        let obj = self.assets.object(active);
-        let worker = obj.family == "citizen";
-        let kind = if obj.building {
-            "rally"
-        } else if let Some(t) = target.and_then(|id| self.get(id)) {
-            if t.owner != self.frame.local && t.owner != 0 {
-                "attack"
-            } else if worker && t.resource >= 0 && t.amount > 0 && t.owner == 0 {
-                "gather"
-            } else if worker && self.assets.object(t).building {
-                if !t.built || t.hp[0] < t.hp[1] {
-                    "repair"
-                } else if active.amount > 0 {
-                    "drop"
-                } else {
-                    "garrison"
-                }
-            } else if t.owner == 0 && t.resource >= 0 {
-                "attack"
-            } else {
-                "move"
-            }
-        } else {
-            "move"
-        };
-        self.issue(kind, at, target, 0, mods.shift);
+        // Classification needs the player's live class, group and target data.
+        self.issue("context", at, target, 0, mods);
     }
 
-    fn issue(&mut self, kind: &str, at: Point, target: Option<u32>, tech: u32, queued: bool) {
+    fn issue(&mut self, kind: &str, at: Point, target: Option<u32>, arg: u32, mods: Modifiers) {
         if !self.frame.result.is_empty() || self.orders.len() >= 64 {
             return;
         }
         if kind != "resign" && self.mine().is_none() {
             return;
         }
-        let location = matches!(kind, "move" | "build" | "rally" | "ground" | "unload");
+        let location =
+            matches!(kind, "move" | "context" | "place" | "wall" | "gate" | "rally" | "ground" | "unload" | "patrol");
         if location
             && (at.iter().any(|&v| v < 0.) || camera::index(&self.terrain, at[0] as i32, at[1] as i32).is_none())
         {
@@ -361,15 +357,44 @@ impl Game {
             .copied()
             .filter(|&id| self.get(id).is_some_and(|a| a.owner == self.frame.local && a.commandable))
             .collect();
-        self.orders.push(Order { kind: kind.into(), units, tech, target, at, queued });
+        let value = match kind {
+            "formation" | "behavior" => arg,
+            "gate" => self.gate_direction,
+            _ => 0,
+        };
+        let tech = if matches!(kind, "behavior" | "formation") { 0 } else { arg };
+        let (start, end) = self.wall_start.map_or((at, None), |start| (start, Some(at)));
+        self.orders.push(Order {
+            kind: kind.into(),
+            units,
+            tech,
+            target,
+            at: start,
+            end,
+            value,
+            queued: mods.shift,
+            control: mods.ctrl,
+        });
         if location || target.is_some() {
-            self.ping = Some(Ping { at, remaining: 0.8, attack: kind == "attack" || kind == "ground" });
+            self.ping = Some(Ping {
+                at,
+                remaining: 0.8,
+                attack: matches!(kind, "attack" | "ground" | "convert")
+                    || target
+                        .and_then(|id| self.get(id))
+                        .is_some_and(|a| self.frame.players.iter().any(|p| p.id == a.owner && p.enemy)),
+            });
         }
         self.sound = self.mine().map(|a| self.assets.object(a).confirm.clone()).unwrap_or_default();
         self.dirty = true;
     }
 
     pub fn action(&mut self, action: &str, value: u32, mods: Modifiers) {
+        if action == "turn-gate" && self.intent == "gate" {
+            self.gate_direction = self.gate_direction % 4 + 1;
+            self.dirty = true;
+            return;
+        }
         self.cancel();
         match action {
             "home" => self.home(),
@@ -442,18 +467,26 @@ impl Game {
             "tech" => {
                 if let Some(choice) = self.choice(value).filter(|c| c.available) {
                     if choice.place {
+                        self.intent = if choice.wall {
+                            "wall"
+                        } else if choice.gate {
+                            "gate"
+                        } else {
+                            "place"
+                        }
+                        .into();
                         self.tech = value;
-                        self.intent = "build".into()
                     } else {
-                        self.issue("research", [0.; 2], None, value, mods.shift);
+                        self.issue("research", [0.; 2], None, value, mods);
                     }
                 } else {
                     self.notice = "Technology unavailable".to_owned()
                 }
             }
-            "stop" | "explore" | "resign" => self.issue(action, [0.; 2], None, 0, false),
-            "move" | "build" | "attack" | "rally" | "ground" | "gather" | "repair" | "garrison" | "drop" | "unload"
-            | "heal"
+            "stop" | "explore" | "resign" | "delete" | "disband" | "formation" | "behavior" | "cancel-current"
+            | "cancel-queued" | "replant" | "lock" | "unlock" => self.issue(action, [0.; 2], None, value, mods),
+            "move" | "attack" | "rally" | "ground" | "gather" | "repair" | "garrison" | "drop" | "unload" | "heal"
+            | "convert" | "farm" | "board" | "patrol"
                 if self.mine().is_some() =>
             {
                 self.intent = action.into()

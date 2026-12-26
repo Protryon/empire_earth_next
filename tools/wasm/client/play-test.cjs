@@ -57,6 +57,19 @@ async function main(url, out, ...args) {
         await until("#selection", "Capitol");
         await click('[data-action="tech"][data-value="1074"]');
         await until("#stock span:first-child b", "^750$");
+        await click('[data-action="tech"][data-value="1074"]');
+        await until("#stock span:first-child b", "^700$");
+        await click('[data-action="cancel-queued"]');
+        await until("#stock span:first-child b", "^750$");
+        // The engine promotes the remaining queue entry on its next physics tick.
+        await press("F3");
+        await page.waitForSelector('[data-action="cancel-current"]');
+        await press("F3");
+        await page.waitForSelector("#paused");
+        await click('[data-action="cancel-current"]');
+        await until("#stock span:first-child b", "^800$");
+        await click('[data-action="tech"][data-value="1074"]');
+        await until("#stock span:first-child b", "^750$");
         await press("Period");
         await until("#selection", "Citizen");
         await press("Control+1");

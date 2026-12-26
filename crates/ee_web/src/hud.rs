@@ -38,7 +38,8 @@ impl Game {
     fn describe(&self, a: &Actor, root: &str) -> Value {
         let obj = self.assets.object(a);
         let current = a.current.map(|t| self.technology(t));
-        let queue = a.queue.iter().map(|&t| self.technology(t)).collect::<Vec<_>>();
+        let queue = a.queue.iter().map(|&t| (t, self.technology(t))).collect::<Vec<_>>();
+        let abilities = self.frame.abilities.get(&a.class).copied().unwrap_or_default();
         let status = if !a.built {
             "Under construction"
         } else if a.owner == 0 {
@@ -56,7 +57,8 @@ impl Game {
         };
         json!({"id":a.id,"class":a.class,"owner":a.owner,"name":obj.name,"icon":self.assets.url(root,&obj.icon),"hp":a.hp,
             "resource":a.resource,"amount":a.amount,"built":a.built,"building":obj.building,"mobile":obj.mobile,
-            "worker":obj.family=="citizen","status":status,"current":current,"remaining":a.production,"queue":queue})
+            "worker":obj.family=="citizen","status":status,"current":current,"remaining":(a.production.max(0) as u32).div_ceil(1000),"queue":queue,
+            "tech":a.current,"abilities":abilities,"behavior":a.behavior,"cargo":a.cargo,"garrisoned":a.garrisoned,"locked":a.locked})
     }
 
     fn option(&self, c: &Choice, root: &str) -> Option<Value> {
@@ -104,8 +106,17 @@ impl Game {
             })
             .collect::<Vec<_>>();
         let hovered = self.hover.and_then(|id| self.get(id)).map(|a| self.describe(a, root));
-        let mode =
-            if self.intent == "build" { format!("Place {}", self.technology(self.tech)) } else { self.intent.clone() };
+        let mode = match self.intent.as_str() {
+            "place" => format!("Place {}", self.technology(self.tech)),
+            "wall" if self.wall_start.is_some() => "Choose the end of the wall".into(),
+            "wall" => "Choose the start of the wall".into(),
+            "gate" => format!("Place {} (Tab to rotate)", self.technology(self.tech)),
+            "garrison" => "Choose a building to add citizens to its population".into(),
+            "patrol" => "Choose a patrol point (Shift to add more)".into(),
+            "board" => "Choose a transport".into(),
+            "ground" => "Attack ground".into(),
+            _ => self.intent.clone(),
+        };
         let idle = self
             .frame
             .actors
