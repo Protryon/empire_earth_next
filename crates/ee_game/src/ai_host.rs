@@ -20,7 +20,10 @@ pub(crate) fn inputs() -> ee_sim::ai::Inputs {
     let read = |name: &str| std::env::var(name).ok();
     let flag = |name: &str| read(name).is_some_and(|v| v.starts_with('1'));
     let mut inputs = ee_sim::ai::Inputs {
+        #[cfg(not(target_arch = "wasm32"))]
         llm_available: ee_net::llm::available(),
+        #[cfg(target_arch = "wasm32")]
+        llm_available: false,
         scripts: read("EE_AI_NEXT_SCRIPT")
             .filter(|v| !v.is_empty())
             .map_or_else(Vec::new, |v| v.split([',', '/']).map(str::to_owned).collect()),
@@ -90,6 +93,7 @@ impl LlmInbox {
         network: Option<&ee_net::net::protocol::Protocol>,
         request: ee_sim::ai::llm::LlmRequest,
     ) {
+        #[cfg(not(target_arch = "wasm32"))]
         let post = ee_net::llm::LlmPostRequest {
             url: request.url,
             api_key: request.api_key,
@@ -100,10 +104,15 @@ impl LlmInbox {
         // Keep the receiver even on immediate failure. Dropping the sender
         // delivers the same next-turn cancellation as an aborted network task.
         *self.pending.lock().unwrap() = Some((request.id, receive));
-        let Some(network) = network else { return };
-        ee_net::llm::dispatch(network.runtime(), post, move |answer| {
-            let _ = send.send(answer);
-        });
+        #[cfg(target_arch = "wasm32")]
+        let _ = (send, network);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let Some(network) = network else { return };
+            ee_net::llm::dispatch(network.runtime(), post, move |answer| {
+                let _ = send.send(answer);
+            });
+        }
     }
 
     #[cfg(not(test))]

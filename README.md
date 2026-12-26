@@ -14,6 +14,8 @@ Open the game with WebGPU or WebGL 2. The browser uses the desktop game's Iced m
 in-game controls. On a phone, rotate to landscape for more room.
 
 - **Play solo** by choosing **Single Player**, **Play Random Map**, then **Start Game**.
+  The browser generates the map on your device using the desktop map scripts and setup rules.
+  Classic is the default computer opponent.
 - **Play a friend** in a second browser or the desktop game. In **Multiplayer**, select **Play as Guest**
   or log in. One player chooses **Host Game**. A desktop host checks **Browser crossplay (1 vs 1)**.
   The other player joins and selects **Ready**. Both need [matching builds and game data](tools/wasm/README.md#desktop-internet-lobby).

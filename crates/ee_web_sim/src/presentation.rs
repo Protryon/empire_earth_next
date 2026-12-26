@@ -223,6 +223,9 @@ fn frame(world: &World, local: PlayerId) -> Frame {
             current: unit.complex.current_research.map(|t| t.raw() as u32),
         });
     }
+    // The live unit arena and portable checkpoints enumerate objects in
+    // different orders. Keep draw order and selection cycling stable.
+    actors.sort_unstable_by_key(|a| a.id);
     let choices = crate::technology::menu(world, local, &actors);
     let upgrades = abilities
         .keys()

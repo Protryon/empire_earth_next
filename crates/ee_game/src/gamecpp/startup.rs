@@ -8,6 +8,9 @@
 // the C++'s own casts and tests, kept as written
 #![allow(clippy::bool_comparison, clippy::nonminimal_bool)]
 
+#[cfg(not(test))]
+pub mod worker;
+
 use super::database;
 use super::db_text::DbText;
 use crate::civilization::civ_manager_obj::CivFile;
@@ -207,6 +210,7 @@ fn stop_physics_timer(owner: &crate::sim_world::WorldCell) {
 
 /// EEInitializePart1: the engine (input, threads, timers) started, the display opened and the graphics, sound,
 /// network, database, game objects and user interface initialised; false (after a message box) when the sound fails.
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn initialize_services(
     claim: Option<super::entry::InstanceClaim>,
     shutdown: &mut Shutdown,
@@ -1195,13 +1199,15 @@ pub(crate) fn create_game_objects(
     let epochs = sim_world.tech().epoch_count();
     super::options::set_defaults(&mut sim_world.lobby_options, &generators, epochs);
     super::options::set_defaults(&mut sim_world.game_options, &generators, epochs);
-    #[cfg(not(test))]
-    cell.mouse.create();
-    verify(cell.mouse.present(), 0x4ee);
-    cell.mouse.set_window_bounds(&cell.window);
-    cell.mouse.set_position(ee_base::math::types::Ge2DPoint { x: 512.0, y: 384.0 });
-    cell.mouse.with(|m| m.set_sensitivity(super::global_objects::with_settings(|p| p.mouse_sensitivity)));
-    cell.mouse.set_pointer(crate::rts::mouse::PointerShape::Normal);
+    if !ee_base::plat_core::sim::match_worker() {
+        #[cfg(not(test))]
+        cell.mouse.create();
+        verify(cell.mouse.present(), 0x4ee);
+        cell.mouse.set_window_bounds(&cell.window);
+        cell.mouse.set_position(ee_base::math::types::Ge2DPoint { x: 512.0, y: 384.0 });
+        cell.mouse.with(|m| m.set_sensitivity(super::global_objects::with_settings(|p| p.mouse_sensitivity)));
+        cell.mouse.set_pointer(crate::rts::mouse::PointerShape::Normal);
+    }
     crate::gamecpp::sim_calls::create_unit_classes(text, cell, sim_world);
     // dbtechtree was compiled in startup_database and dbobjects in
     // create_unit_classes. Publish their cached IDs before starting AI.

@@ -42,8 +42,9 @@ async function main(url, out) {
             assert.equal((await c.state()).local,i+1);
             await c.p.keyboard.press("KeyH");
             await iced.match(c.p, "selected.name", "Capitol");
+            const food = (await iced.state(c.p)).player.resources[0];
             await c.p.keyboard.press("KeyC");
-            await iced.match(c.p, "player.resources.0", "^750$");
+            await iced.match(c.p, "player.resources.0", "^" + (food - 50) + "$");
         }
         console.log("Both seats trained a citizen");
         for (const c of clients) {

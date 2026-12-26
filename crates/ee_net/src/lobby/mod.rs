@@ -20,30 +20,30 @@
 //!   as the sign-in (L4), and the `lan:` block of `config.yaml`.
 
 mod action;
-#[cfg(any(test, target_os = "unknown"))]
+#[cfg(any(test, target_arch = "wasm32"))]
 pub mod browser;
-#[cfg(target_os = "unknown")]
+#[cfg(target_arch = "wasm32")]
 pub use browser::LobbyService;
-#[cfg(not(target_os = "unknown"))]
+#[cfg(not(target_arch = "wasm32"))]
 pub mod discovery;
-#[cfg(not(target_os = "unknown"))]
+#[cfg(not(target_arch = "wasm32"))]
 pub mod lan;
-#[cfg(not(target_os = "unknown"))]
+#[cfg(not(target_arch = "wasm32"))]
 mod remember;
 pub mod seats;
-#[cfg(not(target_os = "unknown"))]
+#[cfg(not(target_arch = "wasm32"))]
 mod service;
-#[cfg(not(target_os = "unknown"))]
+#[cfg(not(target_arch = "wasm32"))]
 pub mod settings;
 mod state;
-#[cfg(target_os = "unknown")]
+#[cfg(target_arch = "wasm32")]
 pub use ee_lobby_api::lan::LanMember;
 
 pub use action::{ActionKind, FileData, LobbyAction, LobbyNotice, LobbyProblem, Secret};
-#[cfg(not(target_os = "unknown"))]
+#[cfg(not(target_arch = "wasm32"))]
 pub use lan::{LanHost, LanJoinRequest, LanMember, LanSetup};
-#[cfg(not(target_os = "unknown"))]
+#[cfg(not(target_arch = "wasm32"))]
 pub use remember::RememberStore;
-#[cfg(not(target_os = "unknown"))]
+#[cfg(not(target_arch = "wasm32"))]
 pub use service::LobbyService;
 pub use state::{ChatEntry, ChatPlace, Connection, CurrentRoom, Download, LobbyState, CHAT_LIMIT};

@@ -12,7 +12,7 @@ async function main(url) {
         await page.addScriptTag({ path: path.join(__dirname, "test-worker.js") });
         const stats = await page.evaluate(async () => {
             const match = window.connectSimulation();
-            await match.send({ scenario: "valley" });
+            await match.send({ start: await fixture() });
             let f;
             const step = async (ticks, ...orders) => {
                 ({ frame: f } = await match.step({ ticks, orders }));

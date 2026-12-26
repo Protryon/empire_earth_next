@@ -17,7 +17,7 @@ use ee_game::{
 };
 use ee_lobby_api::Event;
 use ee_net::lobby::{LobbyAction as Request, LobbyService};
-use ee_web_api::catalog::Catalog;
+
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use wasm_bindgen::prelude::*;
@@ -42,8 +42,12 @@ pub(super) struct Lobby {
 }
 
 impl Lobby {
-    fn new(skin: LobbySkinAssets, resources: dialogs::Assets, catalog: Catalog, lock_text: String) -> Self {
-        let profile = Profile::new(catalog);
+    fn new(
+        skin: LobbySkinAssets,
+        resources: dialogs::Assets,
+        profile: std::sync::Arc<Profile>,
+        lock_text: String,
+    ) -> Self {
         let backend =
             ServiceBackend::new(LobbyService::default(), Some(profile.identity.clone())).with_duels(profile.clone());
         let mut model = ProtocolLobby::new(backend, lookup);
@@ -111,8 +115,10 @@ impl Lobby {
                 screen = ScreenId::LobbyStaging;
             }
             if let Some(launch) = launches.iter().find(|launch| launch.game_id == staging.game.id) {
-                let (opening, opponent) = self.profile.seat(staging, launch, state.me())?;
-                begin = Some(json!({"launch":launch,"opponent":opponent,"scenario":opening.key}));
+                let (start, opponent) = self.profile.seat(staging, launch, state.me())?;
+                begin = Some(
+                    json!({"launch":launch,"opponent":opponent,"rules":ee_web_api::duel::fingerprint(&start),"start":start}),
+                );
             }
             if fresh {
                 self.room.set_snapshot(room);
@@ -196,7 +202,7 @@ impl BrowserUi {
         let forms = self.forms.as_ref().ok_or("Menus have not loaded")?;
         let dialogs = dialogs::Assets::from_skin(skin.clone(), forms.lobby_button.clone());
         let lock = self.strings.get(&ee_base::string_ids::IDS_LOCK_DIFFICULTY).cloned().unwrap_or_default();
-        let mut lobby = Lobby::new(skin, dialogs, catalog, lock);
+        let mut lobby = Lobby::new(skin, dialogs, Profile::new(catalog)?, lock);
         lobby.scale(self.scale);
         self.lobby = Some(lobby);
         Ok(())

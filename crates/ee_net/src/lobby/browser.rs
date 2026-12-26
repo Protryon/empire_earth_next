@@ -194,7 +194,7 @@ impl LobbyService {
                 self.request(kind, "POST", &format!("games/{}/launch", game()?), Value::Null, Apply::Nothing)
             }
             Action::ShareFile { .. } => return Err(ProblemKind::NotConfigured),
-            #[cfg(not(target_os = "unknown"))]
+            #[cfg(not(target_arch = "wasm32"))]
             Action::HostLan(_) | Action::JoinLan(_) => return Err(ProblemKind::NotConfigured),
         }
         Ok(())

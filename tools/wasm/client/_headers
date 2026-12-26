@@ -7,5 +7,5 @@
   Permissions-Policy: camera=(), microphone=(), geolocation=()
 /client_bg.wasm
   Content-Type: application/wasm
-/ee_web_sim.wasm
-  Content-Type: application/wasm
+/ee_web_sim.pack
+  Content-Type: application/octet-stream

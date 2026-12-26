@@ -179,7 +179,10 @@ pub fn map_action(action: LobbyAction, state: &service::LobbyState, local: &Loca
             skill: game.skill,
             room_id: state.room_id().cloned(),
             identity: local.duel.as_ref()?.identity.clone(),
-            settings: super::duel::settings(),
+            settings: ee_lobby_api::GameSettings {
+                mode: Some(ee_lobby_api::GameMode::RandomMap),
+                ..Default::default()
+            },
         }),
         LobbyAction::JoinGame { game, password } => {
             let host = state.games.iter().find(|g| g.id == game).and_then(|g| g.identity.as_ref());

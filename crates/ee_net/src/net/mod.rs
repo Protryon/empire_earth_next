@@ -25,8 +25,10 @@ pub mod msgmgr;
 pub mod native;
 pub mod protocol;
 pub mod qhost;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod relay_host;
 pub mod server;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod tokio_host;
 pub mod tune;
 

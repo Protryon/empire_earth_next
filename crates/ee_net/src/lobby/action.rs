@@ -9,10 +9,10 @@ use ee_lobby_api::game::GameListQuery;
 use ee_lobby_api::{
     CreateAccount, CreateGame, CreateRoom, GameMode, GameSettings, Id, JoinGame, ProblemCode, Report, SlotPatch,
 };
-#[cfg(not(target_os = "unknown"))]
+#[cfg(not(target_arch = "wasm32"))]
 use ee_lobby_client::client::ClientError;
 
-#[cfg(not(target_os = "unknown"))]
+#[cfg(not(target_arch = "wasm32"))]
 use super::lan::{LanHost, LanJoinRequest};
 
 /// A password, never printed (`Debug` shows `***`).
@@ -161,10 +161,10 @@ pub enum LobbyAction {
     /// The host starts the game; the launch arrives as `LobbyState::launch`.
     Launch,
     /// LAN mode: hosts a LAN game (starts the pocket lobby, signs in to it, announces it on discovery).
-    #[cfg(not(target_os = "unknown"))]
+    #[cfg(not(target_arch = "wasm32"))]
     HostLan(LanHost),
     /// LAN mode: joins a found or typed LAN game by LAN name.
-    #[cfg(not(target_os = "unknown"))]
+    #[cfg(not(target_arch = "wasm32"))]
     JoinLan(LanJoinRequest),
 }
 
@@ -239,9 +239,9 @@ impl LobbyAction {
             Self::ShareFile { .. } => ActionKind::ShareFile,
             Self::GameChat { .. } => ActionKind::GameChat,
             Self::Launch => ActionKind::Launch,
-            #[cfg(not(target_os = "unknown"))]
+            #[cfg(not(target_arch = "wasm32"))]
             Self::HostLan(_) => ActionKind::HostLan,
-            #[cfg(not(target_os = "unknown"))]
+            #[cfg(not(target_arch = "wasm32"))]
             Self::JoinLan(_) => ActionKind::JoinLan,
         }
     }
@@ -287,7 +287,7 @@ impl LobbyProblem {
     }
 }
 
-#[cfg(not(target_os = "unknown"))]
+#[cfg(not(target_arch = "wasm32"))]
 impl From<ClientError> for LobbyProblem {
     fn from(error: ClientError) -> Self {
         match error {

@@ -106,7 +106,7 @@ jobs:
       - name: Stage verified browser assets
         run: python -I tools/wasm/fetch_assets.py
 
-      - name: Cache Rust dependencies and unchanged starts
+      - name: Cache Rust dependencies and build outputs
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -114,12 +114,11 @@ jobs:
             ~/.cargo/git/db
             build/rust
             build/client-target
-            build/wasm-client/maps
           key: wasm-cargo-v1-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-${{ github.sha }}
           restore-keys: |
             wasm-cargo-v1-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-
 
-      - name: Build Rust, Lua, the browser and lobby modules and all openings
+      - name: Build Rust, Lua, browser and lobby modules and native game data
         run: |
           cargo build --release --locked -p ee_game --bin ee-sim
           python -I tools/wasm/client.py build --exe build/rust/release/ee-sim --data "$PWD/build/wasm-source"
@@ -129,7 +128,10 @@ jobs:
         run: node node_modules/vitest/vitest.mjs run
 
       - name: Test the complete site in Chromium
-        run: python -I tools/wasm/client.py test
+        run: |
+          python -I tools/wasm/test_catalog.py
+          python -I tools/wasm/static_site_tests.py
+          python -I tools/wasm/client.py test --all-maps
 
       - name: Exercise desktop clients and a two-browser game through the Cloudflare relay
         run: |

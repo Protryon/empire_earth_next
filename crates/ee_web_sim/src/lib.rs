@@ -1,5 +1,7 @@
 //! The same local match authority in the browser worker and the desktop game.
 #![forbid(unsafe_code)]
+// Checkpoint restoration reuses the offline loader. Its replay diagnostics are only needed by EE-SIM.
+#[allow(dead_code)]
 #[path = "../../ee_sim/examples/support/native_catalog.rs"]
 mod native_catalog;
 
@@ -9,20 +11,23 @@ mod presentation;
 mod technology;
 
 use ee_sim::{
-    ai::llm::ReplyReplay,
+    ai::{llm::ReplyReplay, manifest::Entry},
     ids::PlayerId,
     netmsg::batch::TickHeader,
     units::{
-        tick_driver::offline::Batch,
-        world_save::{NativeChunks, NativeSession},
+        tick_driver::offline::{Batch, Scripts},
+        world_save::NativeSession,
     },
 };
 use ee_web_api::{Order, Request, Response};
 use native_catalog::Catalog;
-use std::{fs, path::Path};
+#[cfg(target_os = "emscripten")]
+use std::fs;
+use std::{collections::BTreeMap, path::Path};
 
 pub struct Game {
-    catalog: Catalog,
+    engines: &'static [Entry],
+    civilizations: BTreeMap<Vec<u8>, ee_sim::tech::civ_file::Civilization>,
     models: models::Library,
     session: NativeSession,
     viewer: PlayerId,
@@ -34,51 +39,46 @@ pub struct Game {
 }
 
 impl Game {
-    pub fn open(root: &Path, save: &Path, checkpoint: Option<&[u8]>, seat: Option<u8>) -> Result<Self, String> {
-        let bytes = fs::read(save).map_err(|e| e.to_string())?;
-        Self::load(root, &bytes, checkpoint, seat)
-    }
-
-    pub fn load(root: &Path, bytes: &[u8], checkpoint: Option<&[u8]>, seat: Option<u8>) -> Result<Self, String> {
+    /// Local generation is the normal start. A user checkpoint can resume
+    /// directly, or reconstruct the same game from its seed and command log.
+    pub fn start(
+        root: &Path,
+        engines: &'static [Entry],
+        seed: u32,
+        checkpoint: Option<&[u8]>,
+        seat: Option<u8>,
+        generate: impl FnOnce() -> Result<ee_sim::World, String>,
+    ) -> Result<Self, String> {
         if seat.is_some_and(|n| n > 1 || checkpoint.is_some()) {
-            return Err("Duel requires a fresh opening and a valid seat".into());
+            return Err("A duel needs two valid seats and a new game".into());
         }
-        let chunks = NativeChunks::read(bytes)?;
-        let catalog = Catalog::read(root);
-        let world = || {
-            let mut w = catalog.world();
-            // NativeSession carries the simulation. These EE-SIM starts use
-            // the normal skirmish UI rule from the desktop world constructor.
-            w.world_record.unit_improvements_allowed = true;
-            catalog.ai.install(&mut w, chunks.seed);
-            w
-        };
         let saved = checkpoint.map(Save::read).transpose()?;
-        let restored = saved.as_ref().and_then(|s| s.restore(world));
+        let restored = saved.as_ref().and_then(|s| {
+            s.restore(|| {
+                let catalog = Catalog::read(root);
+                let mut world = catalog.world();
+                world.world_record.unit_improvements_allowed = true;
+                catalog.ai.install(&mut world, seed);
+                world
+            })
+        });
         let replay = restored.is_none();
-        let mut duel = None;
-        let session = if let Some(session) = restored {
-            session
+        let (session, duel) = if let Some(session) = restored {
+            (session, None)
         } else {
-            let setup = chunks.prepare(world(), &catalog.objects, &catalog.tech, &catalog.engines, false)?;
-            if seat.is_some() {
-                let (session, players) = setup.into_duel()?;
-                duel = Some(players);
-                session
-            } else {
-                setup.into_session(Default::default())?
-            }
+            NativeSession::from_generated(generate()?, seat.is_some())?
         };
         let me = match (duel, seat) {
             (Some(players), Some(index)) => players[usize::from(index)],
             _ => session.local_player().ok_or("No local seat")?,
         };
         if !session.inspect(|world| world.player(me).is_some_and(|p| p.is_human() && !p.rts.observer_mode)) {
-            return Err("This scenario has no playable human seat".into());
+            return Err("The game has no playable human seat".into());
         }
         let mut game = Self {
             models: models::Library::new(&root.join("Models"))?,
-            catalog,
+            engines,
+            civilizations: BTreeMap::new(),
             session,
             viewer: me,
             duel,
@@ -143,7 +143,8 @@ impl Game {
             let mut batch =
                 Some(Batch { header, messages: &mut messages, ticks_per_second: 40, cheats_enabled: false });
             for _ in 0..ticks.max(1) {
-                let scripts = self.catalog.ai.scripts(&self.catalog.engines, &mut self.replies);
+                let scripts =
+                    Scripts { catalog: self.engines, civilizations: &self.civilizations, replies: &mut self.replies };
                 let step = self.session.step(batch.take(), scripts, Default::default(), &[], None);
                 let outcome = step.tick.map_err(|e| format!("Simulation stopped: {e:?}"))?;
                 if ticks > 0 && outcome.is_none() {
@@ -257,4 +258,24 @@ impl<'a> Save<'a> {
         }
         NativeSession::from_portable(world(), self.archive, self.counters).ok().filter(|s| self.matches(s))
     }
+}
+
+/// The host sends input batches through the worker's private in-memory FS.
+#[cfg(target_os = "emscripten")]
+pub fn run_browser(mut game: Game) {
+    emscripten_functions::emscripten::set_main_loop(
+        move || {
+            let Ok(bytes) = fs::read("/request.json") else { return };
+            fs::remove_file("/request.json").unwrap();
+            fs::write("/reply.json", game.reply(&bytes)).unwrap();
+            let models = game.take_models();
+            if !models.is_empty() {
+                fs::write("/models.bin", models).unwrap();
+            }
+            println!("REPLY");
+        },
+        60,
+        false,
+    );
+    println!("READY");
 }

@@ -2,6 +2,16 @@
 
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 
+/// How a new window looks and behaves.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WindowOptions {
+    pub resizable: bool,
+    pub fullscreen: bool,
+    pub hidden: bool,
+    pub borderless: bool,
+    pub topmost: bool,
+}
+
 /// Which windowing system a window belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum NativeKind {

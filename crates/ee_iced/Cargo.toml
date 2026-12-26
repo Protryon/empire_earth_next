@@ -18,12 +18,20 @@ wgpu = { version = "27.0.1", default-features = false, features = ["std", "parki
 iced_core = "0.14.0"
 iced_runtime = "0.14.0"
 iced_graphics = "0.14.0"
-iced_wgpu = { version = "0.14.0", default-features = false, features = ["image", "web-colors"] }
-iced_widget = { version = "0.14.0", default-features = false, features = ["image", "wgpu"] }
+iced_widget = { version = "0.14.0", default-features = false, features = ["image"] }
 # a face's line metrics for glyphs placed at the toolkit's positions (placed_text.rs; cosmic-text's own version)
 ttf-parser = { version = "0.25.1", default-features = false, features = ["std"] }
 # Both window and browser input go through events.rs.
 ee_base = { path = "../ee_base" }
+
+# The main thread renders the Iced screens. A map generator has no GPU or surface.
+[target.'cfg(not(target_os = "emscripten"))'.dependencies]
+iced_widget = { version = "0.14.0", default-features = false, features = ["wgpu"] }
+iced_wgpu = { version = "0.14.0", default-features = false, features = ["image", "web-colors"] }
+
+[target.'cfg(target_os = "emscripten")'.dependencies]
+iced_renderer = { version = "0.14.0", default-features = false, features = ["tiny-skia"] }
+iced_tiny_skia = { version = "0.14.1", features = ["image"] }
 
 [dev-dependencies]
 # the widget tests: iced's headless simulator on its CPU renderer (the same pixels on every machine)

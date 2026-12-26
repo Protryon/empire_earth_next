@@ -13,6 +13,7 @@ pub(super) fn top_form() -> Option<FormKey> {
 /// fixture's [`await_pump`]). Only on the window pump's thread: the pass reads the toolkit's forms and the screens'
 /// shared scratch and runs their actions, which are that thread's (a pass from another thread raced it).
 #[cfg(not(test))]
+#[cfg(not(target_os = "emscripten"))]
 pub fn pump_begin(sim_world: &mut ee_sim::World) {
     if !ee_base::ts::on_pump_thread() {
         debug_out("iced: pump_begin off the UI thread ignored\n");
@@ -41,6 +42,7 @@ pub fn await_pump(timeout: std::time::Duration) -> bool {
 }
 
 #[cfg(not(test))]
+#[cfg(not(target_os = "emscripten"))]
 pub(super) fn pump_pass(sim_world: &mut ee_sim::World) {
     hud_model::dialog::pump();
     bridge::mod_form::run(sim_world);
@@ -102,6 +104,7 @@ pub(super) fn pump_pass(sim_world: &mut ee_sim::World) {
 /// Visible layers, bottom first. Lobby layers replace the underlying world forms.
 #[cfg(not(test))]
 pub(super) fn iced_stack() -> Vec<(ScreenId, Option<FormKey>)> {
+    #[cfg(not(target_os = "emscripten"))]
     if let Some(lobby) = lobby_screens::lobby_screens() {
         let top = top_form();
         return lobby.into_iter().map(|screen| (screen, top)).collect();

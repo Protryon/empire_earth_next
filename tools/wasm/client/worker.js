@@ -10,7 +10,7 @@ function fail(error) {
 }
 self.addEventListener("unhandledrejection", event => fail(event.reason));
 
-async function load({ scenario, resume, revision, seat }) {
+async function load({ start, resume, revision, seat }) {
     const {catalog, compile, download} = await import("./network.js");
     const config = await catalog("match.json");
     if (revision !== undefined && config.revision !== revision) {
@@ -18,11 +18,8 @@ async function load({ scenario, resume, revision, seat }) {
     }
     const { assets, parts } = config;
     if (seat !== undefined && ((seat !== 0 && seat !== 1) || resume)) throw Error("Invalid duel seat");
-    const maps = seat === undefined ? config.maps : config.duels;
     const base = new URL(assets, location.href);
-    const start = maps.find(m => m.key === scenario);
-    if (!start) throw Error("Unknown map");
-    const total = parts.reduce((n, p) => n + p.bytes, start.bytes || 0);
+    const total = parts.reduce((n, p) => n + p.bytes, 0);
     let loaded = 0;
     const unpacked = [];
     const queue = parts.slice();
@@ -42,12 +39,9 @@ async function load({ scenario, resume, revision, seat }) {
             postMessage({ loaded: loaded += blob.byteLength, total });
         }
     }
-    // Compile the local simulation while the workers fetch the map and catalog.
-    const [wasm, save] = await Promise.all([
-        compile("ee_web_sim.wasm"), download(base, start).then(blob => {
-            postMessage({loaded: loaded += start.bytes || 0, total});
-            return blob;
-        }), stream(), stream(), stream(), stream(),
+    // Only the engine and the game's source data cross the network.
+    const [wasm] = await Promise.all([
+        compile("ee_web_sim.pack"), stream(), stream(), stream(), stream(),
     ]);
     postMessage({ initializing: true });
     const diagnostics = [];
@@ -70,8 +64,7 @@ async function load({ scenario, resume, revision, seat }) {
                 fs.writeFile(name, bytes);
             }
             unpacked.length = 0;
-            fs.writeFile("/game.ees", new Uint8Array(save));
-            if (seat !== undefined) fs.writeFile("/seat", new Uint8Array([seat]));
+            fs.writeFile("/game.json", JSON.stringify({start, seat}));
             if (resume) {
                 fs.writeFile("/resume.bin", resume);
                 resume = null;

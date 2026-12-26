@@ -169,6 +169,7 @@ impl BuildIdentity {
 /// registered, then the lobby checksum (the build's commit, the db tables, the unit AI scripts, the models, the
 /// computer players' AIs, the mods and the archives' timestamps), its low 13 bits appended to the game version. The executable
 /// is not summed. The session keeps the result (`WorldCell::build_identity`).
+#[cfg(not(target_arch = "wasm32"))]
 pub fn entry_initialize_network(net_handle: ee_net::runtime::NetHandle, cell: &crate::sim_world::WorldCell) {
     let started = ee_net::net::protocol::Protocol::start(net_handle);
     crate::gamecpp::gameops_direct::verify(started.is_ok(), 1578);
@@ -408,6 +409,7 @@ pub fn entry_parse_command_line(
 
 /// The platform's window system and paths.
 #[cfg(not(test))]
+#[cfg(not(target_os = "emscripten"))]
 mod run_sys {
 
     pub(crate) use ee_base::plat_core::path::enter_data_root;
@@ -417,6 +419,7 @@ mod run_sys {
 /// The tests run no platform: a call is a bug of the test.
 #[cfg(test)]
 #[allow(non_snake_case)]
+#[cfg(not(target_os = "emscripten"))]
 mod run_sys {
     pub fn set_app_name(_: &str, _: u32) {
         panic!("no platform in the tests")
@@ -431,6 +434,7 @@ mod run_sys {
         panic!("no platform in the tests")
     }
 }
+#[cfg(not(target_os = "emscripten"))]
 use run_sys::*;
 
 /// A Rust panic's line (was EERust.cpp's EERustPanicLine): a panic aborts the process and a GUI exe has no stderr,
@@ -458,6 +462,7 @@ fn panic_line(line: &str, log: Option<std::sync::Arc<ee_sim::world::game_log::Ga
 /// TEST ONLY: on Windows, the test profile's build (`test_profile` feature, `tools/build_game.py --test-profile`)
 /// first loads the harness's presentation bridge (`TestPresentation.dll`) when it is staged; the default exe has no
 /// such load.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i32 {
     if let Err(error) = ee_base::util::strings::initialize_language() {
         panic_line(&format!("Cannot load game text: {error}"), None);

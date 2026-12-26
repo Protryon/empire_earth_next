@@ -35,6 +35,10 @@ export async function read(path, cache, parse, signal) {
 export const catalog = path => read(path, "no-cache", r => r.json());
 
 export const compile = (path, signal) => read(path, "no-cache", async r => {
+    if (path.endsWith(".pack")) {
+        const body = r.body.pipeThrough(new DecompressionStream("gzip"));
+        return WebAssembly.compileStreaming(new Response(body, {headers: {"Content-Type":"application/wasm"}}));
+    }
     if (r.headers.get("Content-Type")?.toLowerCase() === "application/wasm") {
         return WebAssembly.compileStreaming(r);
     }
@@ -42,7 +46,7 @@ export const compile = (path, signal) => read(path, "no-cache", async r => {
 }, signal);
 
 export function download(base, {name, bytes}) {
-    if (!/^[a-f0-9]{64}\.(pack|ees)$/.test(name)) throw Error("Invalid match file name");
+    if (!/^[a-f0-9]{64}\.pack$/.test(name)) throw Error("Invalid match file name");
     return read(new URL(name, base), "default", async response => {
         const blob = await response.arrayBuffer();
         if (bytes !== undefined && bytes !== blob.byteLength) throw Error("wrong file size");

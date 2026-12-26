@@ -1,5 +1,5 @@
 //! The headless simulation's switches: switches the game reads and writes, and
-//! `debug_output`'s handler. TEST ONLY; all off in EE-AOC.exe.
+//! `debug_output`'s handler. Inactive during ordinary windowed play.
 
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::OnceLock;
@@ -66,6 +66,20 @@ pub fn set_debug_handler(handler: DebugHandler) {
 /// `None` is the default: the debugger's or stderr.
 pub fn debug_handler() -> Option<DebugHandler> {
     DEBUG_HANDLER.get().copied()
+}
+
+/// One match in a dedicated process. Its caller drives the clock and owns
+/// presentation. Configuration stays in memory and starts at game defaults.
+static MATCH: AtomicBool = AtomicBool::new(false);
+
+pub fn start_match_worker(root: &str) {
+    set_driver_paths(root, "");
+    MATCH.store(true, Ordering::Release);
+    SIM_MODE.set(true);
+}
+
+pub fn match_worker() -> bool {
+    MATCH.load(Ordering::Acquire)
 }
 
 /// Process-local paths supplied by the headless driver. All other clients

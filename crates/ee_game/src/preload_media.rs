@@ -210,6 +210,10 @@ struct Loader {
 impl Loader {
     fn new(media: ee_render::media::GameMedia, graphics: &Arc<GraphicLibrary>) -> Self {
         let (wanted, rows) = std::sync::mpsc::channel::<Arc<GraphicRow>>();
+        // SIM_MODE handles requests inline in want().
+        if ee_base::plat_core::sim::SIM_MODE.get() {
+            return Self { media, wanted };
+        }
         let graphics = Arc::downgrade(graphics);
         // The thread ends with the loader, once no row of the table is left.
         std::thread::Builder::new()
@@ -781,7 +785,9 @@ pub(crate) fn load_sounds(
     );
     if started {
         replace_sounds(session, next);
-        load_samples(database::sounds().rows.clone());
+        if !ee_base::plat_core::sim::match_worker() {
+            load_samples(database::sounds().rows.clone());
+        }
     }
     result
 }

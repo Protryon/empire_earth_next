@@ -5,14 +5,17 @@
 //! handler (Windows: a vectored exception handler; POSIX: the signal's default action).
 
 use std::fmt::Write as _;
+#[cfg(not(target_os = "emscripten"))]
 use std::io::Write as _;
 
 /// Emit the initial fault line before trying to allocate for symbolication.
+#[cfg(any(test, not(target_os = "emscripten")))]
 struct Line {
     bytes: [u8; 2048],
     len: usize,
 }
 
+#[cfg(any(test, not(target_os = "emscripten")))]
 impl std::fmt::Write for Line {
     fn write_str(&mut self, s: &str) -> std::fmt::Result {
         let n = s.len().min(self.bytes.len() - self.len);
@@ -82,6 +85,7 @@ pub fn format_backtrace(bt: &backtrace::Backtrace, max_frames: usize) -> String 
 }
 
 /// Captures and writes an in-process symbolicated backtrace to stderr.
+#[cfg(not(target_os = "emscripten"))]
 fn write_resolved_backtrace() {
     let bt = backtrace::Backtrace::new();
     let text = format_backtrace(&bt, 48);
@@ -178,7 +182,7 @@ pub fn install(prefix: &'static str) {
 /// EE-SIM's POSIX fault report: a fault signal (SEGV, BUS, ILL, FPE, ABRT) prints "EE-SIM FAULT signal <n> at
 /// <address> thread <id>; frames:" followed by an in-process symbolicated backtrace on stderr, then the signal's
 /// default action (the handler is reset). Not under a sanitizer (EESim.cpp: its own report is better).
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "emscripten")))]
 mod posix {
     use std::ffi::{c_int, c_void};
     use std::fmt::Write as _;
@@ -219,6 +223,8 @@ mod posix {
 /// ee_sim_driver_fault_install's).
 #[cfg(unix)]
 pub fn install_posix() {
+    // Emscripten traps are reported to the worker by the JavaScript host.
+    #[cfg(not(target_os = "emscripten"))]
     posix::install();
 }
 

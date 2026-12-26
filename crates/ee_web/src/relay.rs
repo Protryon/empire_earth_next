@@ -15,8 +15,8 @@ pub struct RelayDuel {
 #[wasm_bindgen]
 impl RelayDuel {
     #[wasm_bindgen(constructor)]
-    pub fn new(seat: u16, opening: String) -> Result<Self, JsValue> {
-        Ok(Self { match_state: Duel::new(seat, opening)?, seat, to_send: VecDeque::new() })
+    pub fn new(seat: u16, rules: String) -> Result<Self, JsValue> {
+        Ok(Self { match_state: Duel::new(seat, rules)?, seat, to_send: VecDeque::new() })
     }
 
     pub fn interval(&self) -> u32 {

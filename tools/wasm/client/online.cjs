@@ -47,6 +47,9 @@ function clients(browser, url, out) {
             await click(k);
             await p.keyboard.press("Control+a");
             await p.keyboard.type(text);
+            // Submission depends on the last edit enabling the dialog button.
+            // Wait until Iced has actually drawn that value, even on a busy runner.
+            await wait(k, k.includes("password") ? "*".repeat(text.length) : text);
         };
         const state = async () => p.locator("#world").evaluate(c => JSON.parse(c.dataset.match));
         const at = pt => p.waitForFunction(pt => {

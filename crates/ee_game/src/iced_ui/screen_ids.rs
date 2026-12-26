@@ -249,6 +249,7 @@ impl ScreenId {
     }
 
     /// What the overlay draws the screen over.
+    #[cfg(not(target_os = "emscripten"))]
     pub fn backdrop(self) -> ee_iced::overlay::Backdrop {
         if self.covers_frame() {
             ee_iced::overlay::Backdrop::Clear(iced_core::Color::BLACK)

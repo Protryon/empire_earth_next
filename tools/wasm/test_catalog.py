@@ -88,7 +88,9 @@ class MatchInputTests(unittest.TestCase):
             root = Path(folder) / "Data"
             files = ["ai/ais.json", "ai/lib/unit.lua", "db/dbobjects.csv", "db/gameoptions.yaml",
                      "Models/unit.gltf", "Models/unit.bin", "Unit AI Scripts/unit.tai",
-                     "lang/en/language.yaml", "lang/en/strings.csv"]
+                     "lang/en/language.yaml", "lang/en/strings.csv", "lang/en/lobby.csv",
+                     "Civilizations/Default.civ", "Civilizations/Game.scc", "Random Map Scripts/map.rmv",
+                     "Random Map Scripts/planets/planet.rmv", "Textures/colorpalette.png", "Textures/waterpalette.png"]
             for name in files + ["ai/notes.md", "Textures/unit.png", "db/old.csv.bak", "Saved Games/other.ees"]:
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)

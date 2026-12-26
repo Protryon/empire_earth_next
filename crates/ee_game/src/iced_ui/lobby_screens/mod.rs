@@ -12,38 +12,44 @@ pub(super) mod chat;
 pub(crate) mod duel;
 pub(crate) mod fonts;
 // the LAN lobby on the lobby protocol (`lan.protocol: lobby`): its backend, browser and launch hand-off
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod lan_backend;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod lan_launch;
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod lan_protocol;
+#[cfg(not(target_arch = "wasm32"))]
 mod launch_state;
 pub(super) mod layout;
 pub(crate) mod problem;
 pub(crate) mod protocol;
 pub(super) mod server_details;
 pub(super) mod server_list;
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod service_backend;
+#[cfg(not(target_arch = "wasm32"))]
 mod services;
 pub(super) mod skin;
 
-#[cfg(not(test))]
+#[cfg(all(not(test), not(target_arch = "wasm32")))]
 mod lan;
-#[cfg(not(test))]
+#[cfg(all(not(test), not(target_arch = "wasm32")))]
 pub(super) mod lan_protocol_live;
-#[cfg(not(test))]
+#[cfg(all(not(test), not(target_arch = "wasm32")))]
 mod live;
-#[cfg(not(test))]
+#[cfg(all(not(test), not(target_arch = "wasm32")))]
 pub(super) mod lobby_launch;
-#[cfg(not(test))]
+#[cfg(all(not(test), not(target_arch = "wasm32")))]
 pub mod protocol_live;
-#[cfg(not(test))]
+#[cfg(all(not(test), not(target_arch = "wasm32")))]
 mod staging;
-#[cfg(not(test))]
+#[cfg(all(not(test), not(target_arch = "wasm32")))]
 pub(super) use lan::{dispatch_lan_lobby_action, read_lan_lobby_snapshot};
-#[cfg(not(test))]
+#[cfg(all(not(test), not(target_arch = "wasm32")))]
 pub use live::drive_lobby;
-#[cfg(not(test))]
+#[cfg(all(not(test), not(target_arch = "wasm32")))]
 pub(super) use live::*;
-#[cfg(not(test))]
+#[cfg(all(not(test), not(target_arch = "wasm32")))]
 pub(super) use staging::{dispatch_lobby_staging_action, read_lobby_staging_snapshot};
 
 /// The iced screens that stand in for the lobby's windows (the dialogs and staging are no toolkit form).

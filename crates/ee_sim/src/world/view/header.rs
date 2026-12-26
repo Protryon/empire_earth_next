@@ -73,6 +73,15 @@ impl crate::World {
         self.publication = Some(Publication { id: Default::default(), header: Header::of_session(&self.shared) });
     }
 
+    /// The worker takes sole ownership before any tick or Lua state exists.
+    /// Player-scoped reads must follow the new standalone arena too.
+    pub(crate) fn detach_game_host(&mut self) {
+        self.publication = None;
+        for (_, player) in self.players_mut() {
+            player.publication = None;
+        }
+    }
+
     /// Whether a game has published its header. A standalone match can run without one.
     pub fn published(&self) -> Option<Header> {
         self.publication.as_ref().map(|p| p.header)

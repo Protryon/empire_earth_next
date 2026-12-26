@@ -13,7 +13,7 @@ async function main(url) {
         const stats = await page.evaluate(async () => {
             const game = window.connectSimulation();
             try {
-                await game.send({scenario: "valley-0-easy"});
+                await game.send({start:await fixture({difficulty:0})});
                 let frame;
                 const step = async (ticks, ...orders) => {
                     ({frame} = await game.step({ticks, orders}));

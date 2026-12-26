@@ -311,6 +311,7 @@ pub struct GraphicsWorker {
     /// what the frame being drawn reads of the world, copied at its start
     pub(crate) frame: crate::gamecpp::ro_views::Snapshot,
     pub(crate) fill: FillState,
+    #[cfg(not(target_os = "emscripten"))]
     pub(crate) screens: crate::iced_ui::Screens,
 }
 
@@ -334,6 +335,7 @@ impl GraphicsWorker {
             render_objects: Vec::new(),
             frame: Default::default(),
             fill: FillState::new(&[]),
+            #[cfg(not(target_os = "emscripten"))]
             screens: Default::default(),
         }
     }
@@ -418,8 +420,16 @@ mod rust {
         system: &mut FrameSystem,
         worker: &mut GraphicsWorker,
     ) -> Option<crate::iced_ui::FrameLeftovers> {
-        let owner = worker.session.as_ref().expect("graphics session").0;
-        Some(crate::iced_ui::draw_frame(system, &mut worker.screens, owner.mouse.position()))
+        #[cfg(target_os = "emscripten")]
+        {
+            let _ = (system, worker);
+            None
+        }
+        #[cfg(not(target_os = "emscripten"))]
+        {
+            let owner = worker.session.as_ref().expect("graphics session").0;
+            Some(crate::iced_ui::draw_frame(system, &mut worker.screens, owner.mouse.position()))
+        }
     }
     pub fn mouse_follow(worker: &GraphicsWorker) {
         worker.session.as_ref().expect("graphics session").0.mouse.follow();
@@ -487,7 +497,10 @@ fn next_frame(c: &mut impl GraphicsCpp, f: &GraphicsWorker) -> Option<Frame> {
 /// requests, including a pause or an offscreen capture while minimized. Only normal game and lobby frames are paced by window redraws.
 fn main_pass<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, worker: &mut GraphicsWorker) -> bool {
     if let Some(ended) = worker.quitting.take() {
-        worker.screens = Default::default();
+        #[cfg(not(target_os = "emscripten"))]
+        {
+            worker.screens = Default::default();
+        }
         // Whoever waits for the end may count on the session and the sounds' samples being let go.
         worker.session = None;
         worker.fill = FillState::new(&[]);
@@ -507,6 +520,7 @@ fn main_pass<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, worker: &mut
             c.render(worker, true, true);
         }
         #[cfg(not(test))]
+        #[cfg(not(target_os = "emscripten"))]
         Some(Frame::Lobby) if crate::iced_ui::lobby_covered() => render_iced_lobby(c, worker),
         // Keep the last presented frame while the UI thread installs a lobby screen.
         Some(Frame::Lobby) => {}
@@ -516,6 +530,7 @@ fn main_pass<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, worker: &mut
 
 /// Draw the lobby into the same frame as the game's screens, with the game pointer on top.
 #[cfg(not(test))]
+#[cfg(not(target_os = "emscripten"))]
 fn render_iced_lobby<C: GraphicsCpp>(c: &mut C, worker: &mut GraphicsWorker) {
     c.mouse_follow(worker);
     let GraphicsWorker { graphics, screens, session, .. } = worker;

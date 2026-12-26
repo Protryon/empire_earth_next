@@ -31,6 +31,8 @@ use crate::lobby::options::{
 use crate::lobby::players::{self, SlotText, TypeMenu};
 use ee_sim::app::options_fields::{LobbyOption, PlayerKind, SlotField};
 
+#[cfg(not(test))]
+pub(crate) use changes::apply_rules;
 pub(crate) use changes::apply_setup;
 use changes::{
     boot_yes, cancel, change_citizens, change_colour, change_engine, change_flag, change_map_type, change_player_type,

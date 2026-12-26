@@ -54,8 +54,9 @@ async function main(url, out) {
         assert.equal((await c.state()).local, host ? 1 : 2);
         await c.p.keyboard.press("KeyH");
         await iced.match(c.p, "selected.name", "Capitol");
+        const food = (await iced.state(c.p)).player.resources[0];
         await c.p.keyboard.press("KeyC");
-        await iced.match(c.p, "player.resources.0", "^750$");
+        await iced.match(c.p, "player.resources.0", "^" + (food - 50) + "$");
         await c.p.keyboard.press("Tab");
         const b = await c.p.locator("#world").boundingBox();
         await c.p.mouse.click(b.x + b.width/2 + 70, b.y+b.height/2, {button:"right"});

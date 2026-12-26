@@ -32,7 +32,82 @@ pub struct NativeSample {
     pub ai: u32,
 }
 
+/// The host remains the scenario's local player on both peers. Only the
+/// presentation follows the guest's perspective.
+fn duel_seats(world: &mut World, host: PlayerId) -> Result<[PlayerId; 2], &'static str> {
+    let mut guest = None;
+    for (id, player) in world.players() {
+        if id == PlayerId::GAIA {
+            continue;
+        }
+        if !player.is_human() || player.rts.observer_mode || (id != host && guest.replace(id).is_some()) {
+            return Err("duel requires exactly two active human players");
+        }
+    }
+    let guest = guest.ok_or("missing duel opponent")?;
+    if world.player(host).is_none_or(|p| p.rts.slot != NetSlot::Host.raw()) {
+        return Err("missing duel host");
+    }
+    world.player_mut(guest).ok_or("missing duel guest")?.rts.slot = NetSlot::Client(0).raw();
+    Ok([host, guest])
+}
+
 impl NativeSession {
+    /// Take ownership of the world immediately after the native random-map
+    /// startup. Its players, strategies, effects and scenario are already
+    /// installed. No saved-game repair or replay belongs on this path.
+    pub fn from_generated(mut world: World, duel: bool) -> Result<(Self, Option<[PlayerId; 2]>), &'static str> {
+        use crate::units::{game_over::OfflineVictory, tick_driver::WeatherManager};
+        let options = world.game_options.fields;
+        let player = PlayerId::from_index(world.world_record.current_player as usize).ok_or("missing local player")?;
+        let seats = duel.then(|| duel_seats(&mut world, player)).transpose()?;
+        let victory = OfflineVictory {
+            manager: world.world_record.scenario_manager.ok_or("missing scenario")?,
+            enabled: options.victory,
+            cinematic: false,
+            scenario: options.is_scenario_game,
+            local: Some(player),
+            wonders: options.wonders_for_victory,
+        };
+        let speed = world.staged_game.fields.game_speed;
+        let time_of_day = world.world_record.time_of_day;
+        let round = OfflineRound { victory, difficulty: options.difficulty as i32, time_of_day, speed };
+        let manager = world.world_record.environment_manager.ok_or("missing weather")?;
+        let schedule = StormSchedule::from(world.environments.get(manager).ok_or("missing environment")?);
+        let weather = Some(WeatherManager::Installed { manager, schedule });
+        world.standalone_options = Some(options);
+        let player_limit =
+            crate::world::WorldView::from_world(&world).ok_or("missing host")?.player_population_limit() as i32;
+        world.population_rules = Some(crate::units::player_econ::PopulationRules {
+            player_limit,
+            deathmatch: crate::app::options_fields::is_deathmatch(&options),
+            lobby_difficulty: options.difficulty,
+            wonders_to_win: options.wonders_for_victory,
+        });
+        crate::astar::pm::detach_game_host(&mut world)?;
+        world.detach_game_host();
+        world.install_offline_farms();
+        world.sight_updates_enabled = true;
+        // The scheduler requires at least one computer. A two-human
+        // random map has no computer turns to schedule.
+        if world.players().any(|(id, p)| id != PlayerId::GAIA && p.computer().is_some()) {
+            crate::ai::next_game::schedule::start_installed_players(&mut world)?;
+        }
+        world.retire_clock();
+        world.configure_rate(40, speed, true);
+        world.bind_offline_round(Some(victory));
+        let _ = world.take_outputs();
+        Ok((
+            Self {
+                store: session_store(&mut world)?,
+                round,
+                server: Server { time_of_day, weather, ..Default::default() },
+                counters: [0; 8],
+            },
+            seats,
+        ))
+    }
+
     /// Borrow the world for presentation between batches. A view cannot outlive
     /// its callback and a host never receives the mutable session store.
     pub fn inspect<R>(&self, read: impl FnOnce(&World) -> R) -> R {
@@ -207,21 +282,8 @@ impl NativeSetup {
     /// the presentation follows the guest.
     pub fn into_duel(mut self) -> Result<(NativeSession, [PlayerId; 2]), &'static str> {
         let host = self.pending.seats.local;
-        let mut guest = None;
-        for (id, player) in self.world.players() {
-            if id == PlayerId::GAIA {
-                continue;
-            }
-            if !player.is_human() || player.rts.observer_mode || (id != host && guest.replace(id).is_some()) {
-                return Err("duel requires exactly two active human players");
-            }
-        }
-        let guest = guest.ok_or("missing duel opponent")?;
-        if self.world.player(host).is_none_or(|p| p.rts.slot != NetSlot::Host.raw()) {
-            return Err("missing duel host");
-        }
-        self.world.player_mut(guest).ok_or("missing duel guest")?.rts.slot = NetSlot::Client(0).raw();
-        Ok((self.into_session(Default::default())?, [host, guest]))
+        let seats = duel_seats(&mut self.world, host)?;
+        Ok((self.into_session(Default::default())?, seats))
     }
 
     /// Consume a candidate returned by NativeChunks::prepare. Pending

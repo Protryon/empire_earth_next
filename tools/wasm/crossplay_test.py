@@ -141,7 +141,7 @@ def main():
         press('h')
         frame(lambda s: (s['selected'] or {}).get('name') == 'Capitol')
         press('c')
-        frame(lambda s: s['player']['resources'][0] == 750)
+        frame(lambda s: s['player']['resources'][0] == start['player']['resources'][0] - 50)
         send('trained')
         paused = receive('paused')
         native = frame(lambda s: s['paused'] and s['pt'] >= paused['pt'])

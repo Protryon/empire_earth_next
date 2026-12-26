@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright-core");
 
-async function play({scenario, active}) {
+async function play({start, active}) {
     const match = window.connectSimulation();
     const journal = [];
     let frame;
@@ -24,7 +24,7 @@ async function play({scenario, active}) {
     const place = (units, tech, at) => ({kind: "place", units, tech, at});
     const attack = (units, target) => ({kind: "attack", units, target: target.id});
     try {
-        await match.send({scenario});
+        await match.send({start});
         await turn(0);
         if (!active) {
             // An idle human should eventually lose to the live Lua opponent.
@@ -100,14 +100,14 @@ async function main(url, out) {
         await page.goto(url);
         await page.addScriptTag({path: path.join(__dirname, "test-worker.js")});
         for (const active of [true, false]) {
-            const scenario = active ? "valley-0-easy" : "valley";
-            const {journal, results} = await page.evaluate(play, {scenario, active});
+            const start = await page.evaluate(active => fixture({difficulty: active ? 0 : 1}), active);
+            const {journal, results} = await page.evaluate(play, {start, active});
             const end = journal.at(-1);
             assert.equal(end.result, active ? "Victory" : "Defeat");
             assert.deepEqual(results, active ? [1, 2] : [2, 1]);
             assert.equal(end.inputs > 0, active);
-            fs.writeFileSync(path.join(out, scenario + ".turns.json"), JSON.stringify(journal));
-            console.log("PASS", scenario, end.result, "at PT", end.pt, "with", end.inputs, "inputs");
+            fs.writeFileSync(path.join(out, end.result + ".turns.json"), JSON.stringify({start, journal}));
+            console.log("PASS", end.result, "at PT", end.pt, "with", end.inputs, "inputs");
         }
     } finally {
         await browser.close();

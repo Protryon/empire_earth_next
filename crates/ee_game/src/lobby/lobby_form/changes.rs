@@ -3,16 +3,63 @@
 use super::*;
 use ee_sim::ai::seat::ComputerEngine;
 
-/// An option event's change: each message sent and its value stored.
-fn change_option<H: LobbyHost + ?Sized>(h: &mut H, option: LobbyOption, selection: u32, sim_world: &mut ee_sim::World) {
-    let titles = h.epoch_titles(sim_world);
+fn game_option(choice: Choice) -> Option<LobbyOption> {
+    Some(match choice {
+        Choice::MapSize => LobbyOption::MapSize,
+        Choice::Resources => LobbyOption::Resources,
+        Choice::EpochStart => LobbyOption::EpochStart,
+        Choice::EpochEnd => LobbyOption::EpochEnd,
+        Choice::UnitLimit => LobbyOption::UnitLimit,
+        Choice::Wonders => LobbyOption::Wonders,
+        Choice::Variant => LobbyOption::Variant,
+        Choice::Difficulty => LobbyOption::Difficulty,
+        Choice::Speed => LobbyOption::Speed,
+        _ => return None,
+    })
+}
+
+fn option_edit(
+    h: &mut (impl SetupValues + ?Sized),
+    option: LobbyOption,
+    selection: u32,
+    epoch_count: i32,
+    sim_world: &ee_sim::World,
+) -> options::EeScreensLobbyOptionChange {
     let state = EeScreensLobbyOptionState {
         current: h.options(LobbySource::Lobby, sim_world),
-        epoch_count: titles.count,
+        epoch_count,
         unit_limits: unit_limits(h),
     };
     let selectable = if option == LobbyOption::Variant { selectable_variants(h) } else { Vec::new() };
-    let change = options::option_change(option, selection, &state, &selectable);
+    options::option_change(option, selection, &state, &selectable)
+}
+
+/// The worker has no network or open menu to notify. Apply the same
+/// ordered option messages directly to its private game.
+#[cfg(not(test))]
+pub(crate) fn apply_rules(selection: &crate::iced_ui::random_map::selection::Selection, world: &mut ee_sim::World) {
+    use crate::iced_ui::random_map::{OPTION_CHECKS, OPTION_COMBOS};
+    let h = &mut crate::lobby::lobby_form_ffi::LobbyFormHost;
+    let count = h.epoch_titles(world).count;
+    let name = h.generator_name(selection.option(Choice::MapType));
+    world.lobby_options.map_type.assign_bytes(&name);
+    let combos = OPTION_COMBOS.iter().filter_map(|c| Some((game_option(c.choice)?, selection.option(c.choice))));
+    let checks = OPTION_CHECKS.iter().map(|c| (c.flag.option(), u32::from(selection.checked(c.flag))));
+    for (option, line) in combos.chain(checks) {
+        let edit = option_edit(h, option, line, count, world);
+        for message in edit.messages {
+            crate::lobby::lobby_form_ffi::set_option(message.option, i64::from(message.value), world);
+            if edit.set_difficulty {
+                h.call(LobbyCall::DifficultyLevels(message.value as u32), world);
+            }
+        }
+    }
+}
+
+/// An option event's change: each message sent and its value stored.
+fn change_option<H: LobbyHost + ?Sized>(h: &mut H, option: LobbyOption, selection: u32, sim_world: &mut ee_sim::World) {
+    let titles = h.epoch_titles(sim_world);
+    let change = option_edit(h, option, selection, titles.count, sim_world);
     for (i, m) in change.messages.iter().enumerate() {
         if i == 0 && change.update_epoch_end {
             update_epoch_end(h, &titles);
@@ -238,15 +285,7 @@ pub(crate) fn apply_setup<H: LobbyHost + ?Sized>(
                 Choice::Engine(seat) => return change_engine(h, seat.into(), sim_world),
                 Choice::Team(seat) => return change_team(h, seat.into(), sim_world),
                 Choice::MapType => return change_map_type(h, line, sim_world),
-                Choice::MapSize => LobbyOption::MapSize,
-                Choice::Resources => LobbyOption::Resources,
-                Choice::EpochStart => LobbyOption::EpochStart,
-                Choice::EpochEnd => LobbyOption::EpochEnd,
-                Choice::UnitLimit => LobbyOption::UnitLimit,
-                Choice::Wonders => LobbyOption::Wonders,
-                Choice::Variant => LobbyOption::Variant,
-                Choice::Difficulty => LobbyOption::Difficulty,
-                Choice::Speed => LobbyOption::Speed,
+                option => game_option(option).expect("game option"),
             };
             change_option(h, option, line, sim_world);
         }

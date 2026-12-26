@@ -24,7 +24,7 @@ csv = "1.4.0"
 ee_iced = { path = "../ee_iced" }
 iced_core = "0.14.0"
 unicode-segmentation = "1.13"
-iced_widget = { version = "0.14.0", default-features = false, features = ["image", "wgpu"] }
+iced_widget = { version = "0.14.0", default-features = false, features = ["image"] }
 ee_base = { path = "../ee_base" }
 ee_data = { path = "../ee_data" }
 rustc-hash = "2"
@@ -43,11 +43,7 @@ ee_net_tcp = { path = "../ee_net_tcp" }
 ee_render = { path = "../ee_render" }
 ee_sim = { path = "../ee_sim" }
 ee_web_sim = { path = "../ee_web_sim" }
-tokio.workspace = true
-reqwest.workspace = true
 sha2 = "0.10.9"
-# the Internet game's launch over the relay (its options and peers)
-ee_lobby_client = { path = "../ee_lobby_client" }
 ee_game_platform = { path = "../ee_game_platform" }
 # The world access gate diagnoses nested borrows before they can deadlock.
 parking_lot = { version = "0.12", features = ["arc_lock"] }
@@ -63,6 +59,15 @@ test_profile = ["ee_game_platform/test_profile"]
 backtrace = "0.3"
 # The heap of EE-SIM and the game (src/bin). mimalloc 2: about 1% less time a game than 3, the crate's default
 mimalloc = { version = "0.1.52", default-features = false, features = ["v2"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tokio.workspace = true
+reqwest.workspace = true
+ee_lobby_client = { path = "../ee_lobby_client" }
+
+# The main thread renders the Iced screens. A map generator has no GPU or surface.
+[target.'cfg(not(target_os = "emscripten"))'.dependencies]
+iced_widget = { version = "0.14.0", default-features = false, features = ["wgpu"] }
 
 [dev-dependencies]
 # Unit tests call simulation hooks without installing the game host.

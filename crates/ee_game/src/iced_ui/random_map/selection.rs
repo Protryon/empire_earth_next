@@ -15,7 +15,7 @@ pub struct Defaults {
     pub colors: [[u8; 3]; 16],
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Player {
     pub line: u32,
     pub team: u32,
@@ -23,13 +23,30 @@ pub struct Player {
     pub engine: u32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Selection {
     pub players: [Player; VISIBLE_SLOTS],
     pub name: String,
     pub color: u32,
     pub choices: [u32; OPTION_COMBOS.len()],
     pub checks: [bool; OPTION_CHECKS.len()],
+}
+
+/// Everything required to create a fresh match from the installed game
+/// data. The seed and rules are the same for every peer and every resume.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewGame {
+    pub selection: Selection,
+    pub seed: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guest: Option<Guest>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Guest {
+    pub name: String,
+    pub color: u32,
 }
 
 impl Selection {
@@ -74,6 +91,25 @@ impl Snapshot {
 }
 
 impl Defaults {
+    /// Read the same form and palette as a fresh desktop game, including
+    /// when the test driver itself has extra benchmark-only AI choices.
+    #[cfg(not(any(test, target_os = "unknown")))]
+    pub(crate) fn read(world: &ee_sim::World) -> Self {
+        use crate::{cp_engine, gamecpp::options, lobby::lobby_form_ffi::LobbyFormHost};
+        let choices = cp_engine::EngineMenu::new(cp_engine::ais()).choices;
+        let snapshot = Snapshot::read_with_engines(&mut LobbyFormHost, world, &choices);
+        let engines = choices
+            .iter()
+            .map(|&choice| {
+                cp_engine::entry_by_choice(choice).map(|entry| String::from_utf8_lossy(&entry.id).into_owned())
+            })
+            .collect::<Vec<_>>();
+        let speeds =
+            (0..options::option_rules().speeds.len()).map(|i| options::speed_factor(i as u32)).collect::<Vec<_>>();
+        let colors = std::array::from_fn(|i| crate::iced_ui::random_map::player_rgb(i as u32));
+        Self { snapshot, engines, speeds, colors }
+    }
+
     /// Reject malformed metadata before it reaches the form or the game.
     pub fn validate(&self) -> bool {
         let view = &self.snapshot;

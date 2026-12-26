@@ -10,10 +10,9 @@ async function main(url, out) {
     try {
         const page = await browser.newPage();
         await page.goto(url);
-        const {duels, revision} = await (await page.request.get(url + "match.json")).json();
-        assert.equal(new Set(duels.map(d => d.key)).size, 60);
-        assert.equal(new Set(duels.map(d => [d.kind, d.age].join("-"))).size, 60);
-        const scenario = "duel-valley-0";
+        await page.addScriptTag({path: path.join(__dirname, "test-worker.js")});
+        const {revision} = await (await page.request.get(url + "match.json")).json();
+        const rules = await page.evaluate(() => fixture({duel:true}));
         const turn = (ticks, first = [], second = []) => page.evaluate(async request => {
             const frames = await Promise.all(self.peers.map(peer => peer.ask(JSON.stringify(request))));
             return frames.map(({reply}) => {
@@ -41,7 +40,7 @@ async function main(url, out) {
                 return {ask, seat};
             });
             await Promise.all(self.peers.map(({ask, seat}) => ask({...args, seat})));
-        }, {scenario, revision});
+        }, {start:rules, revision});
         const tape = [];
         async function both(ticks, a = [], b = []) {
             const frames = await turn(ticks, a, b);
@@ -79,7 +78,7 @@ async function main(url, out) {
         }
         const final = await both(8, [], [{kind:"resign"}]);
         assert.deepEqual(final.map(f => f.result), ["Victory", "Defeat"]);
-        fs.writeFileSync(path.join(out, scenario + ".turns.json"), JSON.stringify(tape));
+        fs.writeFileSync(path.join(out, "duel.turns.json"), JSON.stringify({start:rules, journal:tape}));
         console.log("PASS two WASM players, fog, ownership, simultaneous orders, checksums and resignation");
     } finally {
         await browser.close();

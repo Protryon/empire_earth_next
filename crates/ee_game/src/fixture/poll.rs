@@ -428,6 +428,7 @@ fn poll(
     }
     #[cfg(not(test))]
     if top == Some(ScreenId::Splash) {
+        #[cfg(not(target_os = "emscripten"))]
         out.push_str(&crate::iced_ui::fixture_splash_line());
     }
     #[cfg(not(test))]

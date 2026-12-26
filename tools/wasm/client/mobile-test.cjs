@@ -67,8 +67,9 @@ async function main(url, out) {
         // lower panels move independently as a phone rotates.
         await page.touchscreen.tap(phone.width / 2, phone.height / 2 - 10);
         await iced.match(page, "selected.name", "Capitol");
+        const food = (await iced.state(page)).player.resources[0];
         await hudTap("tech", 1074);
-        await iced.match(page, "player.resources.0", "^750$");
+        await iced.match(page, "player.resources.0", "^" + (food - 50) + "$");
         await hudTap("idle");
         await iced.match(page, "selected.name", "Citizen");
         await page.screenshot({path:path.join(out,"iced-mobile-hud.png")});

@@ -265,6 +265,7 @@ pub fn fixture_lines() -> String {
         }
         let mut out = format!("iced_top_form {}\n", m.top_form.map_or(0, ScreenId::number));
         #[cfg(not(test))]
+        #[cfg(not(target_os = "emscripten"))]
         if m.crossplay.is_some() {
             out.push_str(&m.crossplay_status);
         }
@@ -325,6 +326,7 @@ pub fn fixture_modal_dialog_text() -> Option<String> {
 /// The loading screen ([`ScreenId::Splash`], model-backed), read from its model as the iced screen reads it: the fixture's
 /// `splash` line ([`splash::fixture_line`]).
 #[cfg(not(test))]
+#[cfg(not(target_os = "emscripten"))]
 pub fn fixture_splash_line() -> String {
     splash::fixture_line(&bridge::menus::read_splash_snapshot())
 }

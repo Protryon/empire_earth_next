@@ -420,6 +420,7 @@ pub fn submit_lan_port(port: u16) -> bool {
 }
 
 /// The LAN port dialog's ports: the broadcast port it edits and the game's port it must differ from.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn lan_port_dialog_ports() -> (u16, u16) {
     (prefs::lan_port(), prefs::game_port())
 }
@@ -658,6 +659,7 @@ mod game {
             None => {}
             Some(End::Leave) => {
                 // before the window is the game's: a start of loading that waited for it would begin the game
+                #[cfg(not(target_arch = "wasm32"))]
                 crate::iced_ui::lobby_left();
                 close();
             }
@@ -695,13 +697,19 @@ mod game {
 
     /// A lobby transition the user interface thread runs.
     pub fn run_transition(transition: LobbyTransition, sim_world: &ee_sim::World) {
+        #[cfg(target_os = "emscripten")]
+        let _ = sim_world;
         match transition {
             LobbyTransition::Open => open(),
             LobbyTransition::ReturnFromGame if !crate::iced_ui::defer_lobby_return() => {
+                #[cfg(not(target_arch = "wasm32"))]
                 crate::iced_ui::lobby_game_returned();
                 return_from_game();
             }
             LobbyTransition::ReturnFromGame => {}
+            #[cfg(target_os = "emscripten")]
+            LobbyTransition::StartHostedGame => unreachable!("desktop lobby in a worker"),
+            #[cfg(not(target_arch = "wasm32"))]
             LobbyTransition::StartHostedGame => crate::lobby::launch::session::start_hosted_game(sim_world),
         }
     }

@@ -159,9 +159,9 @@ fn main() {
     let dir = std::env::var("OUT_DIR").expect("cargo sets OUT_DIR");
     let out_dir = Path::new(&dir);
     um_tables(out_dir);
+    let root = repo_root();
+    builtin_fonts(&root, out_dir);
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("emscripten") {
-        let root = repo_root();
-        builtin_fonts(&root, out_dir);
         game_icon(&root, out_dir);
     }
     println!("cargo:rerun-if-changed=build.rs");

@@ -1368,6 +1368,7 @@ dependencies = [
  "ee_base",
  "iced_core",
  "iced_graphics",
+ "iced_renderer",
  "iced_runtime",
  "iced_test",
  "iced_tiny_skia",

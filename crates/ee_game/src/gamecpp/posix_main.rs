@@ -122,6 +122,7 @@ pub fn posix_start(
 /// `ee-sim*`), else the game; the arguments' test, the command line, the data root's check and entry, and
 /// `--smoke-test`.
 #[cfg(unix)]
+#[cfg(not(target_arch = "wasm32"))]
 pub fn run(owner: &'static crate::sim_world::WorldCell, args: &[String]) -> i32 {
     let byte_args: Vec<&[u8]> = args.iter().map(String::as_bytes).collect();
     let skip = sim_skip(&byte_args);

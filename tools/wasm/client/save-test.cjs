@@ -9,8 +9,8 @@ async function main(url) {
         await page.addScriptTag({ path: require("node:path").join(__dirname, "test-worker.js") });
         const result = await page.evaluate(async () => {
             const first = window.connectSimulation();
-            const scenario = "valley";
-            await first.send({ scenario });
+            const settings = await fixture();
+            await first.send({start:settings});
             const start = await first.step({ ticks: 128, orders: [
                 { kind: "move", units: [16777217], at: [40, 44] },
                 { kind: "research", units: [16777216], tech: 1074 },
@@ -25,7 +25,7 @@ async function main(url) {
             for (const command of commands) before.push(sample((await first.step(command)).frame));
             first.stop();
             const second = window.connectSimulation();
-            await second.send({ scenario, resume: start.checkpoint });
+            await second.send({start:settings, resume: start.checkpoint });
             after.push(sample((await second.step({ map: true })).frame));
             for (const command of commands) after.push(sample((await second.step(command)).frame));
             second.stop();

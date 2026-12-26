@@ -17,6 +17,7 @@ mod minimap;
 mod sprites;
 mod unit_icons;
 
+#[cfg(not(target_os = "emscripten"))]
 use std::any::Any;
 
 use iced_core::layout::{self, Layout};

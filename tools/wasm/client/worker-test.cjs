@@ -1,6 +1,5 @@
-// Load the same native start as EE-SIM. Drive only a real, isolated browser worker.
+// Generate, play, and finish a new random map in an isolated browser worker.
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright-core");
 
@@ -11,7 +10,9 @@ async function main(url, out) {
         page.on("console", msg => console.log(msg.text()));
         page.on("pageerror", err => console.log(err));
         await page.goto(url);
-        const frames = await page.evaluate(() => new Promise((resolve, reject) => {
+        await page.addScriptTag({path:path.join(__dirname,"test-worker.js")});
+        const rules = await page.evaluate(() => fixture());
+        const frames = await page.evaluate(start => new Promise((resolve, reject) => {
             const worker = new Worker("worker.js");
             const started = performance.now();
             const timer = setTimeout(() => reject(Error("Simulation timeout")), 120000);
@@ -60,13 +61,11 @@ async function main(url, out) {
                     resolve(frames);
                 }
             };
-            worker.postMessage({ scenario: "valley" });
-        }));
-        const desktop = fs.readFileSync(path.join(out, "maps", "valley", "full.txt"), "utf8");
-        for (const { pt, checksum } of frames.slice(0, 2)) {
-            const hex = checksum.toString(16).padStart(8, "0");
-            assert.ok(desktop.split(/\r?\n/).some(l => l.includes(" pt=" + pt + " ") && l.includes(" oos=" + hex)));
-        }
+            worker.postMessage({start});
+        }), rules);
+        assert.equal(frames[0].pt, 0);
+        assert.equal(frames[0].ms, 0);
+        assert.equal(frames[1].pt, 14);
         const scout = frames[7], paid = frames[8], built = frames[13], last = frames.at(-1);
         assert.equal(scout.inputs, 2);
         assert.ok(scout.actors.some(a => a.class === 32 && a.pos[0] < 43), "move did not execute");

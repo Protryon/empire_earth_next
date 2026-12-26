@@ -21,6 +21,7 @@ pub mod chat_input;
 pub mod chat_log;
 pub mod civ_builder;
 pub mod civ_choice;
+#[cfg(not(target_os = "emscripten"))]
 mod crossplay;
 pub mod custom_campaign;
 pub mod debug_sound;
@@ -63,6 +64,7 @@ pub mod theme;
 pub mod toolkit_text;
 pub mod ui_db;
 #[cfg(not(test))]
+#[cfg(not(target_os = "emscripten"))]
 pub use lobby_screens::drive_lobby;
 pub use lobby_screens::lobby_covered;
 
@@ -71,12 +73,14 @@ pub(crate) use models::*;
 pub(crate) use navigation::*;
 pub use pump::await_pump;
 #[cfg(not(test))]
+#[cfg(not(target_os = "emscripten"))]
 pub use pump::pump_begin;
 #[cfg(test)]
 use pump::{areas_over_hud, editor_screen, visible_layers};
 #[cfg(not(test))]
 pub(crate) use routing::cursor_on_map;
 #[cfg(not(test))]
+#[cfg(not(target_os = "emscripten"))]
 use routing::deliver_key;
 pub use routing::offer;
 pub(crate) use routing::offer_mouse;
@@ -86,59 +90,64 @@ pub use screen_ids::*;
 
 /// The fixture's `lobbynet` line (the Internet lobby service's state).
 #[cfg(not(test))]
+#[cfg(not(target_os = "emscripten"))]
 pub fn lobbynet_line() -> String {
     lobby_screens::protocol_live::lobbynet_line()
 }
 
 /// The fixture's `lannet` line (the LAN lobby service's state; empty while the LAN page is not live).
 #[cfg(not(test))]
+#[cfg(not(target_os = "emscripten"))]
 pub fn lannet_line() -> String {
     lobby_screens::lan_protocol_live::lannet_line()
 }
 
 /// The fixture's names of the lobby's view and of its dialog on top (its `lobbyview` line).
 pub fn lobby_view_names() -> (&'static str, &'static str) {
-    #[cfg(not(test))]
+    #[cfg(not(any(test, target_os = "emscripten")))]
     return (lobby_screens::subview_name(), lobby_screens::dialog_name());
-    #[cfg(test)]
+    #[cfg(any(test, target_os = "emscripten"))]
     ("none", "none")
 }
 
 /// The lobby is left for the main menu: a launch still being made is given up.
-#[cfg(not(test))]
+#[cfg(not(any(test, target_os = "emscripten")))]
+#[cfg(not(target_os = "emscripten"))]
 pub fn lobby_left() {
     lobby_screens::lobby_launch::give_up();
 }
 
 /// Back in the lobby after a game: a lobby game (Internet or LAN) is left on its lobby service.
-#[cfg(not(test))]
+#[cfg(not(any(test, target_os = "emscripten")))]
+#[cfg(not(target_os = "emscripten"))]
 pub fn lobby_game_returned() {
     lobby_screens::lobby_launch::returned();
 }
 
 /// This player is in a game's room in the lobby, which stays while the game is played.
 pub(crate) fn in_lobby_game() -> bool {
-    #[cfg(not(test))]
+    #[cfg(not(any(test, target_os = "emscripten")))]
     return lobby_screens::in_room();
-    #[cfg(test)]
+    #[cfg(any(test, target_os = "emscripten"))]
     false
 }
 
 /// The program ends: the game's room, if this player is in one, is left without a question (a host's leaving ends it).
 pub(crate) fn leave_lobby_game() {
-    #[cfg(not(test))]
+    #[cfg(not(any(test, target_os = "emscripten")))]
     lobby_screens::leave_room();
 }
 
 /// Looks at the lobby service's answers: whether this player is still in the room.
 pub(crate) fn lobby_game_goes_on() -> bool {
-    #[cfg(not(test))]
+    #[cfg(not(any(test, target_os = "emscripten")))]
     return lobby_screens::poll_room();
-    #[cfg(test)]
+    #[cfg(any(test, target_os = "emscripten"))]
     false
 }
 
 /// The Internet lobby service behind its screens (once, at the network start-up).
+#[cfg(not(target_arch = "wasm32"))]
 pub fn start_lobby_service(handle: &ee_net::runtime::NetHandle, build: &crate::gamecpp::entry::BuildIdentity) {
     #[cfg(not(test))]
     lobby_screens::protocol_live::start_service(handle, build);
@@ -150,14 +159,19 @@ pub mod lobby_internet;
 pub mod lobby_staging;
 
 mod actions;
+#[cfg(not(target_os = "emscripten"))]
 mod bridge;
 mod mailbox;
 #[cfg(test)]
 mod mod_tests;
 pub(crate) mod nav;
+#[cfg(not(target_os = "emscripten"))]
 mod runtime;
 
+#[cfg(not(target_os = "emscripten"))]
 pub use runtime::{draw_frame, FrameLeftovers, Screens};
+#[cfg(target_os = "emscripten")]
+pub type FrameLeftovers = std::convert::Infallible;
 
 #[cfg(test)]
 use std::collections::BTreeSet;

@@ -1,20 +1,18 @@
 //! One local EE-SIM session, running off the graphics and lobby threads.
 //! Only validated player orders and turn checksums cross the network.
-use super::files;
+use super::{files, process::Simulation};
+use crate::iced_ui::random_map::selection::NewGame;
 use ee_lobby_api::{Id, Launch};
 use ee_lobby_client::relay::{RelayConnection, RelayEvent, RelayOptions, StreamChannel};
 use ee_net::runtime::NetHandle;
 use ee_play::assets::Assets;
 use ee_web_api::{
-    catalog::Opening,
     duel::{Duel, Turn, Update, TURN_MS},
     Order, Request, Response,
 };
-use ee_web_sim::Game;
 use parking_lot::Mutex;
 use reqwest::Url;
 use std::{
-    path::Path,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
@@ -89,7 +87,7 @@ impl Session {
         handle: NetHandle,
         server: Url,
         launch: Launch,
-        opening: Opening,
+        start: NewGame,
         opponent: String,
     ) -> Result<Arc<Self>, String> {
         files::check_launch(&server, &launch)?;
@@ -106,13 +104,12 @@ impl Session {
         let owner = session.clone();
         std::thread::Builder::new()
             .name("crossplay".into())
-            .stack_size(16 << 20)
             .spawn(move || {
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     handle.block_on(async {
                         tokio::select! {
                             _ = owner.cancel.notified() => Ok(()),
-                            game = owner.run(&server,launch,opening,rx) => game,
+                            game = owner.run(&server,launch,start,rx) => game,
                         }
                     })
                 }))
@@ -143,16 +140,16 @@ impl Session {
         &self,
         server: &Url,
         launch: Launch,
-        opening: Opening,
+        start: NewGame,
         mut rx: mpsc::Receiver<Input>,
     ) -> Result<(), String> {
         let seat = launch.peer;
         let peer = 1 - seat;
-        let mut duel = Duel::new(seat, opening.key.clone())?;
+        let mut duel = Duel::new(seat, ee_web_api::duel::fingerprint(&start))?;
         let connect =
             async { RelayConnection::open(&launch, RelayOptions::default()).await.map_err(|e| e.to_string()) };
-        let (mut relay, (assets, bytes)) = tokio::try_join!(connect, files::load(server, &opening))?;
-        let mut game = Game::load(Path::new("Data"), &bytes, None, Some(seat as u8))?;
+        let (mut relay, assets) = tokio::try_join!(connect, files::load(server))?;
+        let mut game = Simulation::new(start, seat as u8)?;
         self.display.lock().assets = Some(assets);
         let mut turn = None::<Turn>;
         let mut orders = Vec::new();
@@ -210,7 +207,7 @@ impl Session {
                 advance
             };
             if let Some(request) = request {
-                let reply = game.step(request)?;
+                let (reply, models) = game.step(request)?;
                 let frame = &reply.frame;
                 if !frame.result.is_empty() {
                     now = Instant::now();
@@ -222,7 +219,7 @@ impl Session {
                     result: frame.result.clone(),
                     orders: Vec::new(),
                 });
-                self.display.lock().push(reply, game.take_models());
+                self.display.lock().push(reply, models);
                 deadline = Instant::now() + WAIT;
             }
         }

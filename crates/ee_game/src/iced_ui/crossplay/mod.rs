@@ -1,9 +1,11 @@
 //! Crossplay in the main desktop game. The lobby still owns sign-in, staging
-//! and the window. The game runs on a local simulation thread and the graphics
+//! and the window. The game runs on an isolated local process and the graphics
 //! thread presents it using the existing renderer's device and Iced overlay.
 mod files;
 #[cfg(not(test))]
 mod link;
+#[cfg(not(test))]
+mod process;
 #[cfg(not(test))]
 mod view;
 use super::lobby_screens::duel::Profile;

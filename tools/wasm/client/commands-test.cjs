@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright-core");
 
-async function play({scenario, test}) {
+async function play({start, test}) {
     const match = window.connectSimulation(), journal = [];
     let frame;
     async function run(total, ...orders) {
@@ -26,7 +26,7 @@ async function play({scenario, test}) {
     const money = () => frame.players[0].resources;
     const train = (producer, tech) => ({kind: "research", units: ids(producer), tech});
     try {
-        await match.send({scenario});
+        await match.send({start});
         await run(0);
         const workers = ids(32, 480);
         const build = (tech, at) => ({kind: "place", units: workers, tech, at});
@@ -67,8 +67,8 @@ async function play({scenario, test}) {
             const {checkpoint} = await match.step({save: true});
             const config = await (await fetch("match.json")).json();
             const saves = await import("./saves.js");
-            const info = {slot: "local", name: "At the airport", date: Date.now(), key: scenario,
-                start: config.maps.find(m => m.key === scenario).name, version: config.parts.map(p => p.name).join("."),
+            const info = {slot: "local", name: "At the airport", date: Date.now(),
+                start: JSON.stringify({start, title:"Continental", opponent:"Age of AI", difficulty:"Easy"}), version: config.parts.map(p => p.name).join("."),
                 ms: frame.ms, checksum: frame.checksum};
             const view = {selected: units, focus: owned(66)[0].pos.slice(0, 2), angle: 0, zoom: 70,
                 groups: Array.from({length:10}, () => []), follow: null, health: false};
@@ -122,11 +122,11 @@ async function main(url, out) {
             ["transport", 12, {boarded: 2, unloaded: true}],
             ["prophet", 5, {cost: 50, cast: true}],
         ]) {
-            const scenario = "valley-" + age + "-easy";
-            const {results, journal} = await page.evaluate(play, {scenario, test});
+            const start = await page.evaluate(age => fixture({age, difficulty:0}), age);
+            const {results, journal} = await page.evaluate(play, {start, test});
             assert.deepEqual(results, expected);
-            fs.writeFileSync(path.join(out, scenario + "." + test + ".turns.json"), JSON.stringify(journal));
-            console.log("PASS", test, scenario, "at PT", journal.at(-1).pt);
+            fs.writeFileSync(path.join(out, test + ".turns.json"), JSON.stringify({start, journal}));
+            console.log("PASS", test, "age", age, "at PT", journal.at(-1).pt);
         }
         await page.goto(url + "?renderer=gl");
         await iced.load(page);

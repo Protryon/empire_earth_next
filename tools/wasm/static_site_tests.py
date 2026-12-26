@@ -22,8 +22,8 @@ class StaticSite(unittest.TestCase):
         for name in site.SHELL:
             (self.root / name).write_bytes(b"ok")
         self.current = self.publish(b"current", "pack")
-        self.start = self.publish(b"start", "ees")
-        self.match = {"parts": [{"name": self.current.name, "bytes": 7}], "maps": [{"name": self.start.name}]}
+        self.start = self.publish(b"scripts", "pack")
+        self.match = {"parts": [{"name": self.current.name, "bytes": 7}, {"name": self.start.name}], "setup": {"snapshot": {}}}
         (self.root / "media.json").write_text(json.dumps({"images": {}, "objects": {}}), encoding="utf-8")
         self.write_match()
 
@@ -83,11 +83,22 @@ class StaticSite(unittest.TestCase):
             self.check()
 
     def test_changed_wasm_requires_an_updated_manifest(self):
-        (self.root / "ee_web_sim.wasm").write_bytes(b"updated")
+        (self.root / "ee_web_sim.pack").write_bytes(b"updated")
         with self.assertRaisesRegex(SystemExit, "different builds"):
             self.check()
         site.seal(self.root)
         self.check(False)
+
+    def test_no_saved_games_in_deployment(self):
+        old = self.publish(b"legacy opening", "ees")
+        with self.assertRaisesRegex(SystemExit, "unreferenced"):
+            self.check(False)
+        self.check()
+        self.assertFalse(old.exists())
+        self.match["maps"] = [{"name": old.name}]
+        self.write_match()
+        with self.assertRaisesRegex(SystemExit, "no saved openings"):
+            self.check()
 
     def test_linked_directories_are_refused(self):
         other = self.root.parent / "elsewhere"

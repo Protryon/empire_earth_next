@@ -1046,6 +1046,16 @@ pub fn install(world: &mut crate::World) {
     install_paths(world, None);
 }
 
+/// Keep all pending paths when an already generated game changes owner.
+/// The desktop runs against the live continent record. Standalone movement,
+/// placement and storm routing all read this same grid via the path manager.
+pub(crate) fn detach_game_host(world: &mut crate::World) -> Result<(), &'static str> {
+    let manager = world.path_manager.as_mut().ok_or("missing generated path manager")?;
+    let terrain = world.continent_record.take().ok_or("missing generated navigation grid")?;
+    manager.terrain = Some(terrain);
+    Ok(())
+}
+
 /// Install the path queues and the continent tables belonging to this map.
 pub fn install_standalone(
     world: &mut crate::World,

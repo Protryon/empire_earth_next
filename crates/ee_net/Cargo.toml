@@ -19,6 +19,8 @@ ee_lobby_api = { path = "../ee_lobby_api" }
 parking_lot = { version = "0.12", features = ["arc_lock"] }
 ee_base = { path = "../ee_base" }
 ee_net_tcp = { path = "../ee_net_tcp" }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # relay_host (the lockstep's sockets over the lobby relay) and src/lobby (the Internet lobby service)
 ee_lobby_client = { path = "../ee_lobby_client" }
 reqwest = { workspace = true }

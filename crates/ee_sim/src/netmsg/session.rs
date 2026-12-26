@@ -23,6 +23,29 @@ pub enum Lock {
     Ping,
 }
 
+/// The local server initializes the lobby before the host takes the first
+/// seat. A random map retains the computer selected in the second seat.
+pub fn reset_slot(
+    fields: &mut EeAppOptionsPlayerFields,
+    seat: LobbySeat,
+    color: u32,
+    citizens: u32,
+    multiplayer_game: bool,
+) {
+    fields.color = color;
+    fields.is_local = false;
+    fields.slot = seat.raw().into();
+    fields.starting_citizens = citizens;
+    fields.is_ready = false;
+    fields.ping = 0.;
+    fields.team = 0;
+    if seat.index() >= if multiplayer_game { 8 } else { 2 } {
+        fields.set_kind(PlayerKind::Closed);
+    } else if seat.index() != 1 || multiplayer_game {
+        fields.set_kind(PlayerKind::Open);
+    }
+}
+
 /// The fields and the name must travel together when copying lobby slots.
 #[derive(Default, Clone, Debug, PartialEq)]
 pub struct LobbyPlayer {
@@ -411,7 +434,7 @@ pub fn connection_request<H: SessHost + ?Sized>(
     }
     if slot == NetSlot::Host {
         s.h.set_local_out(false);
-        let count = if s.h.multiplayer_game(sim_world) { 16 } else { 2 };
+        let multiplayer_game = s.h.multiplayer_game(sim_world);
         s.player.fields.set_kind(PlayerKind::Open);
         if !s.multiplayer(sim_world) {
             // The network slots go with the players. A launched match keeps both: a client may have been seated before
@@ -420,22 +443,9 @@ pub fn connection_request<H: SessHost + ?Sized>(
             for seat in LobbySeat::all() {
                 s.player = s.h.load_slot(seat, sim_world);
                 let color = s.h.default_color(seat);
-                s.player.fields.color = color as u32;
-                s.player.fields.is_local = false;
-                s.player.fields.slot = seat.raw().into();
                 let citizens = s.h.citizens_default();
-                s.player.fields.starting_citizens = citizens;
-                s.player.fields.is_ready = false;
-                s.player.fields.ping = 0.;
+                reset_slot(&mut s.player.fields, seat, color as u32, citizens, multiplayer_game);
                 s.player.name.clear();
-                s.player.fields.team = 0;
-                if seat.index() >= count || seat.index() >= 8 {
-                    s.player.fields.set_kind(PlayerKind::Closed);
-                } else if seat.index() == 1 && !s.h.multiplayer_game(sim_world) {
-                    s.player.fields.team = 0;
-                } else {
-                    s.player.fields.set_kind(PlayerKind::Open);
-                }
                 s.h.store_slot(seat, &s.player, sim_world);
             }
         }

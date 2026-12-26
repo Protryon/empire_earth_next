@@ -2,6 +2,7 @@
 //! Iced owns pointer capture and refreshes help on the next HUD snapshot.
 
 #[cfg(not(test))]
+#[cfg(not(target_os = "emscripten"))]
 pub(crate) use crate::hud::upgrade_ffi::{dispatch_hud, hud_available, hud_help};
 
 use ee_sim::game_ids::EEImprovementKind;

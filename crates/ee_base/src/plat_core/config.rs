@@ -477,6 +477,9 @@ impl Store {
     /// Rewrites the file; when its directory cannot be written (and EE_CONFIG does not name it), moves to the user's
     /// configuration directory.
     fn save(&mut self) -> bool {
+        if super::sim::match_worker() {
+            return true;
+        }
         if self.unreadable {
             self.unreadable = false;
             if let Some(old) = read_file(&self.path) {
@@ -580,7 +583,13 @@ static STORE: Mutex<Option<Store>> = Mutex::new(None);
 
 fn with_store<T>(work: impl FnOnce(&mut Store) -> T) -> T {
     let mut guard = STORE.lock().unwrap_or_else(PoisonError::into_inner);
-    let store = guard.get_or_insert_with(|| Store::load(choose_path()));
+    let store = guard.get_or_insert_with(|| {
+        if super::sim::match_worker() {
+            Store { root: Node::root(), path: Vec::new(), unreadable: false }
+        } else {
+            Store::load(choose_path())
+        }
+    });
     work(store)
 }
 

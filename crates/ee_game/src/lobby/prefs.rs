@@ -167,6 +167,7 @@ pub fn set_lan_port(port: u16) {
 }
 
 /// The game's own LAN port, which the broadcast port must differ from (the pocket lobby's).
+#[cfg(not(target_arch = "wasm32"))]
 pub fn game_port() -> u16 {
     use ee_net::lobby::discovery::{lan_port, POCKET_LOBBY_PORT};
     lan_port(POCKET_LOBBY_PORT)
@@ -174,6 +175,9 @@ pub fn game_port() -> u16 {
 
 /// This machine's address on the LAN: its first adapter's that is not a loopback one (0: none).
 pub fn local_host() -> u32 {
+    #[cfg(target_arch = "wasm32")]
+    return 0;
+    #[cfg(not(target_arch = "wasm32"))]
     ee_base::net_info::recent_adapters_ipv4()
         .into_iter()
         .map(|(_, address, _)| u32::from(address))

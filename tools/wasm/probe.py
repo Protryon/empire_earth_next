@@ -333,13 +333,15 @@ def simulate():
 def catalog_files(root):
     """The standalone catalog's allowlist, shared by replay and live workers."""
     root = root.resolve(strict=True)
-    selected = [root / "ai/ais.json", root / "lang/en/language.yaml", root / "lang/en/strings.csv"]
+    selected = [root / "ai/ais.json", root / "lang/en/language.yaml", root / "lang/en/strings.csv",
+                root / "lang/en/lobby.csv", root / "Textures/colorpalette.png", root / "Textures/waterpalette.png"]
     for directory, extensions in [
+        ("Random Map Scripts", {".rmv"}), ("Civilizations", {".civ", ".scc"}),
         ("db", {".csv", ".yaml"}), ("ai", {".lua"}), ("Unit AI Scripts", {".tai"}),
         ("Models", {".glb", ".gltf", ".bin"}),
     ]:
         folder = root / directory
-        items = folder.rglob("*") if directory == "ai" else folder.iterdir()
+        items = folder.rglob("*") if directory in {"ai", "Random Map Scripts"} else folder.iterdir()
         selected.extend(path for path in items if path.is_file() and path.suffix.lower() in extensions)
     entries = {}
     seen = set()

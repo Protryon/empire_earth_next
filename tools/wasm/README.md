@@ -22,11 +22,15 @@ Open [the local game](http://127.0.0.1:8787/). Choose **Single Player**, then **
 Pick the map type, starting epoch, difficulty and the computer's AI in Game Setup. Press **Start Game**.
 The title, single-player, setup, settings and pause screens, confirmations, save dialog, file pickers
 and in-game HUD use the desktop game's Iced views, layout, art, text and events.
-The browser plays one human against Age of AI or Classic on four Tiny maps. There are 360 EE-SIM
-openings across 15 epochs and three difficulties. Restarting repeats the initial terrain and seed.
-Other setup parameters are fixed by these saves. The browser runs the simulation locally.
-The default build compiles the native scenario generator. To reuse a release binary built from
-this checkout, add `--exe build/game/EE-SIM.exe` on Windows.
+The game starts with the same choices as a fresh desktop installation, including Classic AI.
+Pick the map, size, resources, epochs, speed, rules and computer seats in Game Setup.
+Each match gets a fresh local seed. Restart keeps your choices and generates new terrain.
+
+The build reads the Iced setup form from an isolated desktop configuration. Use
+`--exe build/rust/release/ee-sim.exe` on Windows to reuse a matching native build.
+The form and the installed map scripts, civilizations, palettes, database, models and AI
+files ship as game data. The browser runs the desktop random map generator and Lua in a
+Web Worker, starting the world at tick zero. The site contains no starting saves.
 
 - Click or box-select citizens and right-click terrain or resources. Choose a building
   button and left-click to place it. Select the Capitol to train citizens. Hold Shift to
@@ -63,9 +67,11 @@ this checkout, add `--exe build/game/EE-SIM.exe` on Windows.
   are off by default. The count applies only to automatic saves.
 - To play on another device or origin, select a game in **Play Saved Game** and press Ctrl+S
   to export. At the title screen, use **Single Player**, **Play Saved Game**, Ctrl+O to open
-  that file, or drop it on the title screen. Updates can still load the game when the opening
-  is unchanged and Rust verifies the saved simulation state. The `.eeweb` file contains
-  a browser checkpoint and input history. Opening it leaves existing browser saves intact.
+  that file, or drop it on the title screen. The `.eeweb` file keeps the seed,
+  rules, input history and a simulation checkpoint when available. Rust verifies the state
+  on restore. Older saves with a compatible complete checkpoint can load locally.
+  Earlier saves that only recorded commands against a retired opening cannot be reconstructed.
+  Opening an exported game leaves existing saves intact.
 - Original textures load first. Choose **Textures: 4x Upscale** under **Video** in **Game Settings**, then press **OK** to stream upgrades.
   Turning it off cancels requests for upgrades. Only matching 4x files are used. The builder
   finds `data/Textures-4x` automatically, or use `--upscale PATH`.
@@ -82,8 +88,10 @@ A desktop player joining a browser game can join directly. The host and game nam
 even for password-protected games. Share any password privately. The second player selects the game,
 joins and clicks **Ready**. The host then clicks **Start Game**.
 
-Both the game list and the staging room use the desktop Iced screens. The host can change the map
-and starting epoch. Changing either clears the guest's ready flag. There are 60 two-human starts.
+The game list and staging room use the desktop Iced screens. Choose the random map, size,
+resources, epochs, speed, population limit, starting citizens and player colours there.
+The clients derive the same seed from the game ID and check that the settings match.
+Each player generates the map locally. Crossplay supports two human players.
 Both players run the same Rust simulation. They compare simulation checksums, tick numbers and
 input counts before processing each six-tick turn in host-then-joiner order. The binary relay
 forwards these messages unchanged.
@@ -109,15 +117,16 @@ An empty `server` keeps LAN-only play. Self-hosted lobbies are supported.
 
 Desktop and browser clients use the same `/v1` accounts, lobby, event stream and WebSocket relay.
 The game list checks crate version, Git commit, simulation content and active simulation mods
-including their settings. The browser checks its two-player openings and simulation packs.
+including their settings. The browser checks the simulation packs.
 The desktop game checks its local simulation files against the browser release when opening the
 Internet lobby. The crossplay option appears when that check succeeds and simulation mods are off.
 Both players need the same commit. Texture quality can differ. A desktop host can leave the box
 unchecked to play standard desktop matches with the full desktop setup options.
 
 Crossplay uses the same two-player rules, Rust simulation and Iced HUD on both machines. The desktop
-client downloads the selected starting save and media index from the play service. It keeps using
-its own game files. The lobby relays commands and both players check the outcome locally.
+client reads the media index from the play service and uses its own installation for simulation.
+The same `ee-aoc` binary runs one local match in a child process, isolated from the lobby.
+The relay forwards orders, pause state and checksums.
 
 To test a matching local build with Wrangler running, use the desktop fixture and Playwright.
 Run a second time with `--native-host` to swap the host. Each test creates a temporary private game
@@ -150,24 +159,23 @@ python -I tools/wasm/client.py verify
 python -I tools/wasm/client.py test --all-maps
 ```
 
-The default test drives commands, economy, age advancement, AI, fog, game results and checkpoint recovery in
-Chromium. It exercises a deployment change, corrupt and missing assets, transient failures and WASM MIME
-fallback. It clicks the actual interface with both graphics backends, toggles 4x, saves,
-reloads and continues. `--all-maps` additionally compares each opening and its first three
-turns to the desktop trace. Add `--full-matches` to play two complete games through victory
-and defeat and check autosave rotation. The native runner replays both games and the shorter upgrade, wall, flight,
-transport and Prophet scenarios. Every batch must match on ticks, clock, inputs,
-checksum and outcome. Screenshots
-and generated data stay in `build/wasm-client`.
-Use `build --only worker shell` or `build --only page shell` for code changes. Regenerate the
-maps, duels and catalog together after changing data, scripts or the simulation format. A map build
-checks the generator binary, data, arguments, opening and trace hashes and reuses matching outputs.
-To update an older checkout, run one complete build to include the UI tables and all openings.
+The default test drives commands, economy, age advancement, AI, fog, game results and checkpoint
+recovery in Chromium. It exercises deployment changes, corrupt and missing assets, retries and
+compressed WASM. It clicks the actual interface with both graphics backends, toggles 4x,
+saves, reloads and continues. `--all-maps` exercises every installed generator and checks seed
+reproducibility. Add `--full-matches` to play through victory and defeat and check autosave rotation.
+The desktop runner generates each test game locally, including both seats of a duel. It replays
+the same orders and checks ticks, clock, inputs, checksum and outcome after every batch.
+Screenshots and generated data stay in `build/wasm-client`.
+
+Use `build --only worker shell` or `build --only page shell` for code changes. Rebuild the
+catalog with `build --only catalog` after changes to setup, map scripts or simulation data.
+Use a complete build for a new checkout or release.
 
 ## Continuous deployment
 
 The [GitHub workflow](../../.github/workflows/wasm.yml) builds changes to the game, data or browser tools on
-`rust`. A running build finishes before the newest queued one starts. The job builds the native map generator,
+`rust`. A running build finishes before the newest queued one starts. The job builds the native setup exporter,
 the browser and lobby WASM modules and the full static site. It tests the lobby in workerd, runs the Chromium suite, plays a
 two-browser match through a local Worker and checks the deployment with a Wrangler dry run.
 The [asset fetcher](fetch_assets.py) downloads the browser subset of the project's pinned releases.
@@ -178,14 +186,14 @@ Only `rust` can deploy through the `wasm-production` GitHub environment. Set its
 `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` for the account that owns `play`.
 Use a dedicated token with Workers Scripts Edit access. Without credentials the workflow stops after
 the dry run. The publish step passes the credentials to Wrangler. [The live check](check_live.py)
-checks the lobby revision and compares the runtime, manifests and sample game data against the tested files.
+checks the desktop lobby API version and compares the runtime, manifests and sample game data against the tested files.
 Run `python -I tools/wasm/check_live.py` from a checkout containing the published build to repeat it.
 
 ## Cloudflare hosting
 
 Only `build/wasm-client/site` is served. Keep game data out of Git. The [Wrangler configuration](wrangler.jsonc)
-serves static files directly. The [lobby Worker](lobby/index.js) handles `/v1/*` and the earlier
-browser rooms at `/api/*`. One SQLite Durable Object manages accounts, staging rooms, event streams
+serves static files directly. The [lobby Worker](lobby/index.js) handles `/v1/*` for both clients. Old tabs that still
+use `/api/rooms` receive a refresh notice. One SQLite Durable Object manages accounts, staging rooms, event streams
 and temporary scenario files. Each launched game has its own binary WebSocket relay. The Worker
 runs [the desktop room rules](../../crates/ee_lobby_rooms) through a small server-only WASM module.
 A full build includes it. Use `python -I tools/wasm/client.py build --only lobby` to rebuild it alone.

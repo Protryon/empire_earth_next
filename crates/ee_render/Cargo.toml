@@ -45,7 +45,11 @@ wgpu = { version = "27.0.1", default-features = false, features = ["std", "parki
 # falls back to it without DX12), GLES on Linux
 [target.'cfg(windows)'.dependencies]
 wgpu = { version = "27.0.1", default-features = false, features = ["vulkan"] }
-[target.'cfg(all(unix, not(target_vendor = "apple")))'.dependencies]
+# World records can refer to media, even in the single-threaded simulation worker.
+[target.'cfg(target_os = "emscripten")'.dependencies]
+wgpu = { version = "27.0.1", default-features = false, features = ["fragile-send-sync-non-atomic-wasm"] }
+
+[target.'cfg(all(unix, not(target_vendor = "apple"), not(target_os = "emscripten")))'.dependencies]
 wgpu = { version = "27.0.1", default-features = false, features = ["vulkan", "gles"] }
 
 [dev-dependencies]

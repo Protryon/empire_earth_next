@@ -38,6 +38,7 @@ fn pump(world_cell: &'static crate::sim_world::WorldCell) -> bool {
     super::net::before_local_delivery(|| {
         world_cell.command(|sim_world| {
             let handled = pump_one(sim_world, world_cell);
+            #[cfg(not(target_arch = "wasm32"))]
             crate::fixture::lobby::publish_services(sim_world);
             handled
         })
@@ -47,6 +48,7 @@ fn pump(world_cell: &'static crate::sim_world::WorldCell) -> bool {
 #[cfg(not(test))]
 fn pump_one(sim_world: &mut ee_sim::World, world_cell: &'static crate::sim_world::WorldCell) -> bool {
     {
+        #[cfg(not(target_os = "emscripten"))]
         if crate::lobby::shell::driving() {
             crate::fixture::lobby::pump();
             // The lobby handles its inputs and returns unclaimed game-window events.
@@ -59,6 +61,7 @@ fn pump_one(sim_world: &mut ee_sim::World, world_cell: &'static crate::sim_world
             }
             return true;
         }
+        #[cfg(not(target_os = "emscripten"))]
         crate::iced_ui::pump_begin(sim_world);
     }
     let Some(event) = poll_event() else { return false };

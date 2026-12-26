@@ -353,6 +353,10 @@ fn construct<P: PhysicsPlat>(
     f.stop_thread.store(false, Ordering::Release);
     install_gameplay_seed(worker.owner, &worker.shared, 1, sim_world);
     f.slow_playback.set(true);
+    if ee_base::plat_core::sim::match_worker() {
+        // A match worker runs the physics batches synchronously.
+        return;
+    }
     // The thread waits for start_thread_main_loop before it reads thread.
     let thread = p.thread_new(Arc::clone(worker), priority);
     p.verify(thread.is_ok(), 81, b"TSScheduler::CreateThread(this->mThread, RTSPhysics::Main, (void*)this) == keseOK");

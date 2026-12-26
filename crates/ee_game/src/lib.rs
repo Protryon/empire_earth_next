@@ -1,3 +1,6 @@
+// The map worker uses game startup and rules without a desktop event loop,
+// leaving the desktop handlers that share their modules unreferenced.
+#![cfg_attr(target_os = "emscripten", allow(dead_code))]
 #![recursion_limit = "256"]
 //! The game: it joins the other crates into the programs `ee-aoc` and `ee-sim`.
 
@@ -9,6 +12,8 @@
 #[cfg(not(target_os = "unknown"))]
 mod graphics_owner;
 pub mod identity;
+#[cfg(not(any(test, target_os = "unknown")))]
+pub mod match_worker;
 /// The records that several modules share.
 #[cfg(not(target_os = "unknown"))]
 pub mod records;
@@ -154,7 +159,7 @@ pub mod won_glue {
 pub mod test_fixture;
 
 /// Run `ee-aoc` with process arguments (`argv`, including `argv[0]`).
-#[cfg(not(target_os = "unknown"))]
+#[cfg(not(target_arch = "wasm32"))]
 pub fn run_aoc(args: &[String]) -> i32 {
     restart::remember_start();
     // the session's media (the model cache and the texture library), before any loader or the renderer reaches it
@@ -171,7 +176,7 @@ pub fn run_aoc(args: &[String]) -> i32 {
 }
 
 /// A panic leaves a text file in the game's folder, or beside the user's config.yaml when that folder can't be written.
-#[cfg(not(target_os = "unknown"))]
+#[cfg(not(target_arch = "wasm32"))]
 fn install_crash_report() {
     let folders = [ee_base::plat_core::path::native_data_root().ok(), ee_base::plat_core::config::user_folder()];
     let folders: Vec<_> = folders.into_iter().flatten().collect();
@@ -180,7 +185,7 @@ fn install_crash_report() {
     }
 }
 
-#[cfg(not(target_os = "unknown"))]
+#[cfg(not(target_arch = "wasm32"))]
 fn run_windowed(owner: &'static sim_world::WorldCell, args: &[String]) -> i32 {
     #[cfg(windows)]
     {
@@ -194,7 +199,7 @@ fn run_windowed(owner: &'static sim_world::WorldCell, args: &[String]) -> i32 {
 }
 
 /// Run `ee-sim` with process arguments (`argv`, including `argv[0]`).
-#[cfg(not(target_os = "unknown"))]
+#[cfg(not(target_arch = "wasm32"))]
 pub fn run_sim(args: &[String]) -> i32 {
     // the headless session's own media (its model cache; it never draws)
     static OWNER: std::sync::OnceLock<sim_world::WorldCell> = std::sync::OnceLock::new();

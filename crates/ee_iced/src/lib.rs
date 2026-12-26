@@ -19,6 +19,7 @@ pub mod font_audit;
 pub mod golden;
 pub mod graph;
 pub mod hud_widgets;
+#[cfg(not(target_os = "emscripten"))]
 pub mod overlay;
 pub mod placed_text;
 pub mod probe;
@@ -40,6 +41,7 @@ pub use hud_widgets::{
     subtract_rects, ButtonClick, ClippedLabel, FixedCanvas, HudMinimap, HudStatusBar, HudUnitIconBar, LayeredQuad,
     MinimapButton, MinimapEvent, PortraitProgressOverlay, SpriteButton, TiledSprite, UnitIconClick, UnitIconSlot,
 };
+#[cfg(not(target_os = "emscripten"))]
 pub use overlay::{Backdrop, Layer, Overlay, Target};
 pub use placed_text::{LineMetrics, MonoBitmap, PlacedGlyph, PlacedText};
 pub use probe::{ProbeWrap, Probed};
@@ -55,7 +57,10 @@ pub fn shadow_offset_logical(render_scale: f32) -> f32 {
 }
 
 /// The renderer the game draws with (the tests draw the same widgets with `iced_tiny_skia`'s).
+#[cfg(not(target_os = "emscripten"))]
 pub type Renderer = iced_wgpu::Renderer;
+#[cfg(target_os = "emscripten")]
+pub type Renderer = iced_tiny_skia::Renderer;
 /// A screen's element (`R`: the game's renderer unless a test says otherwise).
 pub type Element<'a, M, R = Renderer> = iced_core::Element<'a, M, iced_core::Theme, R>;
 

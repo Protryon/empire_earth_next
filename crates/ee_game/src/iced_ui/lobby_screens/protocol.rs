@@ -723,7 +723,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
         let me = state.me().cloned();
         let host = staging.game.host.id.clone();
         let (map_types, colors) = match &state.duel {
-            Some(profile) if state.in_duel() => (profile.maps.clone(), vec![[0, 0, 255], [255, 0, 0]]),
+            Some(profile) if state.in_duel() => (profile.maps(), profile.colors.to_vec()),
             _ => (map_types, colors),
         };
         let mut slots = Vec::new();
@@ -780,35 +780,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                 ..open
             });
         }
-        let s = &staging.settings;
-        let index = |v: Option<u16>, default: usize| v.map_or(default, usize::from);
-        let flag = |name: &str, default: bool| s.flags.get(name).copied().unwrap_or(default);
-        let d = ws::GameSettings::default();
-        let settings = ws::GameSettings {
-            game_name: staging.game.name.clone(),
-            game_mode: match self.picking.or(s.mode) {
-                None | Some(ApiMode::RandomMap) => ws::GameMode::RandomMap,
-                Some(ApiMode::SavedGame) => ws::GameMode::SavedGame,
-                Some(ApiMode::Scenario) => ws::GameMode::Scenario,
-            },
-            selected_file: s.file_name.clone(),
-            map_type_idx: index(s.map_type, d.map_type_idx),
-            map_size_idx: index(s.map_size, d.map_size_idx),
-            starting_epoch_idx: index(s.start_epoch, d.starting_epoch_idx),
-            ending_epoch_idx: index(s.end_epoch, d.ending_epoch_idx),
-            resources_idx: index(s.resources, d.resources_idx),
-            variant_idx: index(s.variant, d.variant_idx),
-            difficulty_idx: index(s.difficulty, d.difficulty_idx),
-            game_speed_idx: index(s.speed, d.game_speed_idx),
-            unit_limit: s.unit_limit.map_or(d.unit_limit, u32::from),
-            wonders_idx: index(s.wonders, d.wonders_idx),
-            reveal_map: flag("reveal_map", d.reveal_map),
-            lock_teams: flag("lock_teams", d.lock_teams),
-            lock_speed: flag("lock_speed", d.lock_speed),
-            custom_civs_allowed: flag("custom_civs_allowed", d.custom_civs_allowed),
-            victory_allowed: flag("victory_allowed", d.victory_allowed),
-            lock_difficulty: flag("lock_difficulty", d.lock_difficulty),
-        };
+        let settings = room_settings(staging, self.picking);
         let cleared = self.staging_chat_cleared;
         let chat = state
             .staging_chat
@@ -887,7 +859,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
         use ws::Action as A;
         if self.state().in_duel() {
             let reason = if !super::duel::allowed(&action) {
-                Some("Two-player games use fixed rules. The host can choose the map and starting epoch.")
+                Some("Crossplay requires a random map with two human players.")
             } else if matches!(action, A::LaunchGame)
                 && self.state().staging.as_ref().is_none_or(|s| s.game.players != 2)
             {
@@ -1169,3 +1141,36 @@ fn chat_entry(chat: &Chat, me: Option<&Id>) -> wi::LobbyChatEntry {
 #[cfg(test)]
 #[path = "protocol_tests.rs"]
 mod tests;
+
+/// Both the staging screen and local map generator resolve unset options here.
+pub(super) fn room_settings(staging: &ee_lobby_api::Staging, picking: Option<ApiMode>) -> ws::GameSettings {
+    let s = &staging.settings;
+    let index = |v: Option<u16>, default: usize| v.map_or(default, usize::from);
+    let flag = |name: &str, default: bool| s.flags.get(name).copied().unwrap_or(default);
+    let d = ws::GameSettings::default();
+    ws::GameSettings {
+        game_name: staging.game.name.clone(),
+        game_mode: match picking.or(s.mode) {
+            None | Some(ApiMode::RandomMap) => ws::GameMode::RandomMap,
+            Some(ApiMode::SavedGame) => ws::GameMode::SavedGame,
+            Some(ApiMode::Scenario) => ws::GameMode::Scenario,
+        },
+        selected_file: s.file_name.clone(),
+        map_type_idx: index(s.map_type, d.map_type_idx),
+        map_size_idx: index(s.map_size, d.map_size_idx),
+        starting_epoch_idx: index(s.start_epoch, d.starting_epoch_idx),
+        ending_epoch_idx: index(s.end_epoch, d.ending_epoch_idx),
+        resources_idx: index(s.resources, d.resources_idx),
+        variant_idx: index(s.variant, d.variant_idx),
+        difficulty_idx: index(s.difficulty, d.difficulty_idx),
+        game_speed_idx: index(s.speed, d.game_speed_idx),
+        unit_limit: s.unit_limit.map_or(d.unit_limit, u32::from),
+        wonders_idx: index(s.wonders, d.wonders_idx),
+        reveal_map: flag("reveal_map", d.reveal_map),
+        lock_teams: flag("lock_teams", d.lock_teams),
+        lock_speed: flag("lock_speed", d.lock_speed),
+        custom_civs_allowed: flag("custom_civs_allowed", d.custom_civs_allowed),
+        victory_allowed: flag("victory_allowed", d.victory_allowed),
+        lock_difficulty: flag("lock_difficulty", d.lock_difficulty),
+    }
+}

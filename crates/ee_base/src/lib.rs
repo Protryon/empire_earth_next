@@ -12,7 +12,7 @@ pub mod error;
 #[cfg(not(target_os = "unknown"))]
 pub mod fs;
 /// The crate ee_input before the restructure.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(target_os = "unknown"))]
 pub mod input;
 /// The JPEG decoder (libjpeg 6b's, in Rust; moved from ee_won_gui).
 pub mod jpeg;
@@ -35,10 +35,12 @@ pub mod plat_core;
 #[cfg(not(target_os = "unknown"))]
 pub mod plat_sys;
 /// The crate ee_plat_ui before the restructure.
-#[cfg(not(target_os = "emscripten"))]
 pub mod plat_ui;
 /// Main-thread window management and input delivery.
 #[cfg(not(target_arch = "wasm32"))]
+pub mod plat_winit;
+#[cfg(target_os = "emscripten")]
+#[path = "plat_winit/headless.rs"]
 pub mod plat_winit;
 pub mod png;
 /// The crate ee_random before the restructure.

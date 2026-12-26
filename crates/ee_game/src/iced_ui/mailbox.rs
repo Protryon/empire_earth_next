@@ -130,8 +130,10 @@ pub(super) enum ScreenMessage {
 #[derive(Default)]
 pub(super) struct Mailbox {
     #[cfg(not(test))]
+    #[cfg(not(target_os = "emscripten"))]
     pub(super) crossplay: Option<std::sync::Arc<super::crossplay::Session>>,
     #[cfg(not(test))]
+    #[cfg(not(target_os = "emscripten"))]
     pub(super) crossplay_status: String,
     /// the iced screens up, bottom first (the UI thread's last pump): the top one gets the input
     pub(super) stack: Vec<ScreenId>,

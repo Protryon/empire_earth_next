@@ -31,13 +31,30 @@ function remember(key, value) {
 
 let quickSave, destination, fileMode;
 let slots = [];
+function solo(map) {
+    // Restart preserves the choices, but asks the game for a fresh random map.
+    const seed = crypto.getRandomValues(new Uint32Array(1))[0];
+    return {...map, start:{selection:map.selection, seed}};
+}
+
 function compatibleMap(record) {
-    // AI scripts and even gzip headers can change between deployments.
-    // Require the same opening. Rust checks the restored state, random
-    // streams, tick and processed inputs before it accepts a checkpoint.
+    // Rust verifies the restored state, random streams, tick and processed
+    // inputs before accepting a checkpoint, including one from older data.
     if (!record || typeof record.version !== "string") return;
     if (record.version !== saveKey && !/^[0-9a-f]{64}\.pack(?:\.[0-9a-f]{64}\.pack)*$/.test(record.version)) return;
-    return config.maps.find(map => map.name === record.start);
+    if (typeof record.start !== "string") return;
+    if (/^[0-9a-f]{64}\.ees$/.test(record.start)) {
+        // An older portable checkpoint contains its own world. Keep its
+        // metadata intact, and never fetch the retired starting position.
+        return {title:record.name || "Saved game", legacy:record.start};
+    }
+    try {
+        const {start, title, opponent, difficulty} = JSON.parse(record.start);
+        if (!start?.selection || start.guest || !Number.isInteger(start.seed) || typeof title !== "string") return;
+        return {start, selection:start.selection, title, opponent, difficulty};
+    } catch {
+        return;
+    }
 }
 async function listSaves() {
     const items = await saves.list();
@@ -142,7 +159,8 @@ function fileAction(event) {
 
 async function savedData(checkpoint) {
     if (!checkpoint) throw Error(state.notices?.[0] || "The engine could not write this save.");
-    const record = {...destination, date: Date.now(), key: scenario.key, start: scenario.name,
+    const {start, title, opponent, difficulty} = scenario;
+    const record = {...destination, date: Date.now(), start: scenario.legacy || JSON.stringify({start, title, opponent, difficulty}),
         ms: state.ms, checksum: state.checksum, version: saveKey};
     await saves.write(record, driver.save_view(), checkpoint);
     if (record.slot.startsWith("auto:")) {
@@ -220,7 +238,7 @@ async function boot() {
     root = new URL(config.assets, location.href).href.replace(/\/$/, "");
     saveKey = config.parts.map(p => p.name).join(".");
     const cue = assets.ui.click && new Audio(root + "/audio/" + assets.ui.click + ".wav");
-    frontEnd = await menus(front, assets, config.maps, root, preference("name", "Player 1"), event => {
+    frontEnd = await menus(front, assets, config.setup, root, preference("name", ""), event => {
         const level = event.testVolume === undefined ? volume : event.testVolume / 10000;
         if ((event.click || event.testVolume !== undefined) && cue && level) {
             cue.currentTime = 0;
@@ -349,7 +367,7 @@ function resize() {
 
 async function begin(map, save, duel = false) {
     shutdown(duel);
-    if (duel) speed = 1;
+    speed = 1;
     const token = run;
     scenario = map;
     canvas.setAttribute("aria-label", [map.title, map.opponent, map.difficulty].filter(Boolean).join(" \u00b7 "));
@@ -424,7 +442,7 @@ async function begin(map, save, duel = false) {
                 }
             } catch (e) { failure(e); }
         };
-        local.postMessage({ scenario: scenario.key, revision: config.revision, resume: resumed, seat:lobby.seat },
+        local.postMessage({ start: scenario.start, revision: config.revision, resume: resumed, seat:lobby.seat },
             resumed ? [resumed.buffer] : []);
         const gl = new URLSearchParams(location.search).get("renderer") === "gl";
         const [view, panel] = await Promise.all([
@@ -565,7 +583,10 @@ function frontAction(event) {
         case "resume": resume(); break;
         case "toggle": pause(!paused); resume(); break;
         case "resign": resume(); action("resign"); pause(false); break;
-        case "restart": begin(scenario); break;
+        case "restart":
+            if (scenario.selection) begin(solo(scenario));
+            else tell("Start a new game from Random Map Setup.");
+            break;
         case "home": shutdown(); break;
         case "settings": frontEnd.ui.settings(JSON.stringify(prefs.state), !!document.fullscreenElement); break;
         case "defaults": ask("Restore the default game settings?", () => frontEnd.ui.settings_defaults()); break;
@@ -575,10 +596,7 @@ function frontAction(event) {
             break;
         default: if (fileMode) fileAction(event); break;
     }
-    if (event.start) {
-        speed = event.speed / 2.5;
-        begin(config.maps.find(m => m.key === event.start));
-    }
+    if (event.start) begin(solo(event.start));
 }
 
 function showOverGame() {

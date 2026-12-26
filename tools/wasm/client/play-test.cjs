@@ -81,27 +81,29 @@ async function main(url, out, ...args) {
         await inFullscreen(false);
         assert.equal(await page.isVisible("#lobby"), false);
         await capture("start");
-        // At this viewport Green Valley starts centered over the Capitol.
+        // The game centers the camera over this player's generated start.
+        const [food, wood] = (await iced.state(page)).player.resources;
+        const balance = spent => "^" + (food - spent) + "$";
         await target(0, -15);
         await selected("Capitol");
         const train = await iced.control(page, "tech", 1074);
         assert.equal(train.key, "C");
         assert.match((await iced.control(page, "tech", 1)).label, /0\/2/);
         await press("KeyC");
-        await iced.match(page, "player.resources.0", "^750$");
+        await iced.match(page, "player.resources.0", balance(50));
         await citizen();
-        await iced.match(page, "player.resources.0", "^700$");
+        await iced.match(page, "player.resources.0", balance(100));
         await iced.hud(page, "tech", 1074, "right");
-        await iced.match(page, "player.resources.0", "^750$");
+        await iced.match(page, "player.resources.0", balance(50));
         // The engine promotes the remaining queue entry on its next physics tick.
         await press("F3");
         await iced.match(page, "selected.current", "Citizen$");
         await press("F3");
         await iced.paused(page);
         await iced.hud(page, "portrait");
-        await iced.match(page, "player.resources.0", "^800$");
+        await iced.match(page, "player.resources.0", balance(0));
         await citizen();
-        await iced.match(page, "player.resources.0", "^750$");
+        await iced.match(page, "player.resources.0", balance(50));
         await press("Tab");
         await selected("Citizen");
         await press("Shift+Tab");
@@ -128,9 +130,9 @@ async function main(url, out, ...args) {
         assert.equal((await iced.control(page, "tech", 1028)).counts, true);
         await press("KeyE");
         await iced.match(page, "mode", "Place House");
-        // First citizen stands at 47,52. Place on the open tile at 45,51.
+        // Place next to the initial citizen.
         await target(-61, -70);
-        await iced.match(page, "player.resources.1", "^700$");
+        await iced.match(page, "player.resources.1", "^" + (wood - 50) + "$");
         await press("Home");
         await press("Digit1");
         await target(-150, 40, "right");
@@ -146,7 +148,7 @@ async function main(url, out, ...args) {
         await iced.load(page);
         await iced.paused(page);
         assert.equal((await iced.state(page)).ms, clock);
-        assert.equal((await iced.state(page)).player.resources[1], 700);
+        assert.equal((await iced.state(page)).player.resources[1], wood - 50);
         await press("Home");
         const box = await page.locator("#world").boundingBox();
         await page.mouse.move(box.x + 220, box.y + 30);

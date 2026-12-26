@@ -26,28 +26,6 @@ OUT = ROOT / "build/wasm-client"
 SITE = OUT / "site"
 TARGET = ROOT / "build/client-target"
 ASSETS = SITE / "assets"
-MAPS = [
-    ("valley", "Green Valley", "Continental", 2),
-    ("plains", "Open Plains", "Plains", 77),
-    ("isles", "Twin Shores", "Large Islands", 42),
-    ("ridge", "The Highlands", "Highlands", 10),
-]
-OPPONENTS = {"classic_lua": "Classic", "ageofai": "Age of AI"}
-
-
-def settings(data, duel=False):
-    epochs = media.epoch_names(data)
-    for code, title, kind, seed in MAPS:
-        for age, label in enumerate(epochs):
-            if duel:
-                yield dict(key=f"duel-{code}-{age}", title=title, kind=kind, seed=seed, age=age, epoch=label)
-                continue
-            for difficulty in ("Medium", "Easy", "Hard"):
-                base = code if age == 0 and difficulty == "Medium" else f"{code}-{age}-{difficulty.lower()}"
-                for engine, opponent in OPPONENTS.items():
-                    key = base if engine == "ageofai" else f"{base}-classic"
-                    yield dict(key=key, title=title, kind=kind, seed=seed, difficulty=difficulty, age=age,
-                               epoch=label, engine=engine, opponent=opponent)
 
 
 def build_worker():
@@ -59,11 +37,17 @@ def build_worker():
              "MODULARIZE=1", "EXPORT_NAME=createSimulation", "ENVIRONMENT=worker,node",
              "EXPORTED_RUNTIME_METHODS=FS"]
     probe.command("cargo", "rustc", "--locked", "--target", probe.WORKER, "--target-dir", TARGET,
-                  "--release", "-p", "ee_web_sim", "--bin", "ee_web_sim", "--", *[f"-Clink-arg=-s{f}" for f in flags],
+                  "--release", "-p", "ee_game", "--bin", "ee-aoc", "--", *[f"-Clink-arg=-s{f}" for f in flags],
                   "-Clink-arg=-O1", env=env)
-    for ext in ("js", "wasm"):
-        name = f"ee_web_sim.{ext}"
-        shutil.copyfile(TARGET / probe.WORKER / "release" / name, SITE / name)
+    package_worker(TARGET / probe.WORKER / "release")
+
+
+def package_worker(directory):
+    # Rust normalizes the hyphen in the secondary wasm output name.
+    shutil.copyfile(directory / "ee-aoc.js", SITE / "ee_web_sim.js")
+    # The full map generator can exceed the 25 MiB per-file hosting limit.
+    wasm = (directory / "ee_aoc.wasm").read_bytes()
+    (SITE / "ee_web_sim.pack").write_bytes(gzip.compress(wasm, compresslevel=6, mtime=0))
 
 
 def build_lobby():
@@ -81,42 +65,18 @@ def build_page():
                   probe.cargo_target() / probe.PAGE / "release/ee_web.wasm")
 
 
-def file_hash(path):
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
-
-
-def scenarios(stage, exe, parts, choices):
-    """Cache only exact openings from this executable, catalog and set of options."""
-    generator = [file_hash(exe), [p["name"] for p in parts]]
-    reused = 0
-    for index, item in enumerate(choices):
-        folder = OUT / "maps" / item["key"]
-        folder.mkdir(parents=True, exist_ok=True)
-        seats = (["--ai", "1", "--keep-human", "--human-defeat", "--seed", str(item["seed"]), "--engine", item["engine"]]
-                 if "engine" in item else ["--two-humans", "--seed", str(item["seed"])])
-        args = [
-            *seats, "--cheats", "none", "--difficulty", item.get("difficulty", "Medium"), "--map-size", "Tiny", "--map-type", item["kind"],
-            "--lobby", f"183=#{item['age']}", "--game-seconds", "6",
-        ]
-        save, trace = folder / "start.ees", folder / "full.txt"
-        receipt = folder / "build.json"
-        key = hashlib.sha256(json.dumps([generator, args, "--save-at=1000"]).encode()).hexdigest()
-        if (receipt.is_file() and save.is_file() and trace.is_file()
-                and receipt.read_text() == json.dumps([key, file_hash(save), file_hash(trace)])):
-            reused += 1
-            continue
-        print(f"[{index + 1}/{len(choices)}] {item['key']}", flush=True)
-        with tempfile.TemporaryDirectory(dir=folder) as tmp:
-            opening, reference = Path(tmp) / save.name, Path(tmp) / trace.name
-            cmd = sim.command(exe, stage, [*args, "--save-at", f"1000={opening}", "--checksum-trace", str(reference)])
-            result = subprocess.run(cmd, capture_output=True, timeout=180)
-            if result.returncode or not opening.is_file() or not reference.is_file():
-                raise SystemExit(f"Failed to generate {item['key']}: {result.stderr[-1500:].decode(errors='replace')}")
-            opening.replace(save)
-            reference.replace(trace)
-        receipt.write_text(json.dumps([key, file_hash(save), file_hash(trace)]), encoding="ascii")
-    print(f"Openings: {len(choices)} total, {reused} unchanged")
+def desktop_setup(stage, exe):
+    """Read an untouched native Random Map Setup form. No generated world is published."""
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp).resolve()
+        setup = folder / "setup.json"
+        args = ["--ai", "1", "--keep-human", "--human-defeat", "--desktop-defaults",
+                "--export-setup", str(setup), "--game-seconds", "1"]
+        cmd = sim.command(exe, stage, args, config=folder / "config.yaml")
+        result = subprocess.run(cmd, capture_output=True, timeout=180)
+        if result.returncode or not setup.is_file():
+            raise SystemExit(f"Failed to read native setup: {result.stderr[-1500:].decode(errors='replace')}")
+        return json.loads(setup.read_bytes())
 
 
 def publish(blob, suffix):
@@ -152,19 +112,10 @@ def packs(data):
     return blocks
 
 
-def catalog(stage, url, exe, generate):
-    data = stage / "Data"
+def catalog(stage, url, exe):
     if url != "./assets/" and (urlsplit(url).scheme != "https" or not url.endswith("/")):
         raise SystemExit("--assets needs an HTTPS directory URL ending in /")
-    doc = dict(assets=url, parts=packs(data))
-    for group in ("maps", "duels"):
-        choices = list(settings(data, duel=group == "duels"))
-        if group in generate:
-            scenarios(stage, exe, doc["parts"], choices)
-        doc[group] = []
-        for item in choices:
-            blob = (OUT / "maps" / item["key"] / "start.ees").read_bytes()
-            doc[group].append(dict(**item, name=publish(blob, "ees"), bytes=len(blob)))
+    doc = dict(assets=url, parts=packs(stage / "Data"), setup=desktop_setup(stage, exe))
     (SITE / "match.json").write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
 
 
@@ -172,21 +123,21 @@ def verify():
     static_site.verify(SITE)
 
 
-def compare_matches(data, exe):
-    """Re-run exactly the browser orders against the same opening on native Rust."""
-    for key in ("valley-0-easy.upgrades", "valley-5-easy.gates", "valley-12-easy.flight",
-                "valley-12-easy.transport", "valley-5-easy.prophet", "valley-0-easy", "valley"):
-        compare_trace(data, exe, key)
+def compare_matches(stage, exe):
+    """Generate the same game locally on desktop and replay each browser order."""
+    for key in ("upgrades", "gates", "flight", "transport", "prophet", "Victory", "Defeat"):
+        compare_trace(stage, exe, key)
     for seat in (0, 1):
-        compare_trace(data, exe, "duel-valley-0", seat)
+        compare_trace(stage, exe, "duel", seat)
 
 
-def compare_trace(data, exe, key, seat=None):
-    turns = json.loads((OUT / f"{key}.turns.json").read_text(encoding="utf-8"))
-    save = OUT / "maps" / key.partition(".")[0] / "start.ees"
-    args = [exe, data, save] + ([] if seat is None else [str(seat)])
-    print("+", *args, flush=True)
-    with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as game:
+def compare_trace(stage, exe, key, seat=None):
+    tape = json.loads((OUT / f"{key}.turns.json").read_text(encoding="utf-8"))
+    start, turns = tape["start"], tape["journal"]
+    args = [exe, "--match-replay"]
+    print("+", *args, key, flush=True)
+    with subprocess.Popen(args, cwd=stage, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as game:
+        game.stdin.write(json.dumps(dict(start=start, seat=seat)).encode() + b"\n")
         try:
             for index, turn in enumerate(turns):
                 game.stdin.write(json.dumps(turn["request"]).encode() + b"\n")
@@ -233,14 +184,14 @@ def server(port):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["build", "serve", "test", "verify"])
-    parser.add_argument("--all-maps", action="store_true", help="also compare every start to EE-SIM")
+    parser.add_argument("--all-maps", action="store_true", help="exercise every installed map generator")
     parser.add_argument("--full-matches", action="store_true", help="win and lose against the AI and replay on native")
     parser.add_argument("--port", type=int, default=8787)
     parser.add_argument("--assets", default="./assets/")
     parser.add_argument("--upscale", type=Path, help="optional Textures-4x directory")
     parser.add_argument("--data", default="open")
-    parser.add_argument("--exe", type=Path, help="existing native ee-sim used for generating starts")
-    parser.add_argument("--only", nargs="+", choices=["worker", "maps", "duels", "catalog", "media", "page", "shell", "lobby"])
+    parser.add_argument("--exe", type=Path, help="native ee-sim used to read the desktop setup form")
+    parser.add_argument("--only", nargs="+", choices=["worker", "catalog", "media", "page", "shell", "lobby"])
     args = parser.parse_args()
     os.chdir(ROOT)
     if args.action == "build":
@@ -250,20 +201,18 @@ def main():
         ASSETS.mkdir(parents=True, exist_ok=True)
         # A partial build can populate missing files but must never write through a link.
         list(static_site.inventory(SITE))
-        parts = set(args.only or ("worker", "maps", "duels", "catalog", "media", "page", "shell", "lobby"))
+        parts = set(args.only or ("worker", "catalog", "media", "page", "shell", "lobby"))
         if "worker" in parts:
             build_worker()
-        if parts & {"maps", "duels", "catalog", "media"}:
+        if parts & {"catalog", "media"}:
             stage = sim.prepare(args.data, "web-client")
-            exe = None
-            if parts & {"maps", "duels"}:
+            if "catalog" in parts:
                 exe = args.exe
                 if exe is None:
                     probe.command("cargo", "build", "--locked", "-p", "ee_game", "--bin", "ee-sim")
                     exe = probe.cargo_target() / "debug" / ("ee-sim.exe" if os.name == "nt" else "ee-sim")
                 exe = exe.resolve(strict=True)
-            if parts & {"maps", "duels", "catalog"}:
-                catalog(stage, args.assets, exe, parts)
+                catalog(stage, args.assets, exe)
             if "media" in parts:
                 data = stage / "Data"
                 media.build(data, media.upscale_dir(data, sim.main_checkout(), args.upscale), SITE)
@@ -279,7 +228,7 @@ def main():
         complete = all((SITE / name).is_file() for name in static_site.SHELL)
         if complete:
             static_site.seal(SITE)
-        if not args.only or (complete and parts & {"maps", "duels", "catalog", "media"}):
+        if not args.only or (complete and parts & {"catalog", "media"}):
             static_site.verify(SITE, archive=True)
     elif args.action == "verify":
         verify()
@@ -300,9 +249,9 @@ def main():
             with server(0) as site:
                 probe.run_test(site, f"client/{name}-test.cjs", OUT, *flags)
         if args.full_matches:
-            probe.command("cargo", "build", "--locked", "-p", "ee_web_sim")
-            native = probe.cargo_target() / "debug" / ("ee_web_sim.exe" if os.name == "nt" else "ee_web_sim")
-            compare_matches(sim.prepare(args.data, "web-client") / "Data", native)
+            probe.command("cargo", "build", "--release", "--locked", "-p", "ee_game", "--bin", "ee-aoc")
+            native = probe.cargo_target() / "release" / ("ee-aoc.exe" if os.name == "nt" else "ee-aoc")
+            compare_matches(sim.prepare(args.data, "web-client"), native.resolve())
 
 
 if __name__ == "__main__":

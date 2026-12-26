@@ -4,7 +4,7 @@
 use super::super::lobby_screens::duel::Profile;
 use ee_lobby_api::{Launch, LaunchRoute};
 use ee_play::assets::Assets;
-use ee_web_api::catalog::{Catalog, Opening};
+use ee_web_api::catalog::Catalog;
 use reqwest::{Client, Url};
 use sha2::{Digest, Sha256};
 use std::{
@@ -37,15 +37,18 @@ fn local_file(name: &str) -> Result<PathBuf, String> {
             | (Some("db" | "lang"), Some("csv" | "yaml"))
             | (Some("Unit AI Scripts"), Some("tai"))
             | (Some("ai"), Some("lua" | "json"))
-    ) {
+            | (Some("Random Map Scripts"), Some("rmv"))
+            | (Some("Civilizations"), Some("scc" | "civ"))
+    ) && !matches!(name, "Textures/colorpalette.png" | "Textures/waterpalette.png")
+    {
         return Err("Unexpected content type".into());
     }
     Ok(PathBuf::from(name))
 }
 
 fn check_files(root: &Path, catalog: &Catalog) -> Result<(), String> {
-    if catalog.duels.is_empty() || catalog.parts.is_empty() || catalog.parts.len() > 64 {
-        return Err("No compatible multiplayer starts".into());
+    if catalog.parts.is_empty() || catalog.parts.len() > 64 {
+        return Err("Invalid game data manifest".into());
     }
     for part in &catalog.parts {
         if !asset_name(&part.unpacked) || part.files.is_empty() {
@@ -113,7 +116,7 @@ pub(super) async fn profile(server: Url) -> Result<Arc<Profile>, String> {
     let catalog = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
     tokio::task::spawn_blocking(move || {
         check_files(Path::new("Data"), &catalog)?;
-        Ok(Profile::new(catalog))
+        Profile::new(catalog)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -129,21 +132,9 @@ pub(super) fn check_launch(server: &Url, launch: &Launch) -> Result<(), String> 
     Ok(())
 }
 
-pub(super) async fn load(server: &Url, opening: &Opening) -> Result<(Assets, Vec<u8>), String> {
-    let client = client()?;
-    let digest = opening.name.strip_suffix(".ees").filter(|s| asset_name(s)).ok_or("Invalid opening")?;
-    let length = opening.bytes as usize;
-    if length == 0 || length > (25 << 20) {
-        return Err("Invalid opening length".into());
-    }
-    let path = format!("assets/{}", opening.name);
-    let (bytes, media) =
-        tokio::try_join!(get(&client, server, &path, length), get(&client, server, "media.json", 8 << 20))?;
-    if bytes.len() != length || format!("{:x}", Sha256::digest(&bytes)) != digest {
-        return Err("Game opening checksum mismatch".into());
-    }
-    let assets = serde_json::from_slice(&media).map_err(|e| e.to_string())?;
-    Ok((assets, bytes))
+pub(super) async fn load(server: &Url) -> Result<Assets, String> {
+    let media = get(&client()?, server, "media.json", 8 << 20).await?;
+    serde_json::from_slice(&media).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

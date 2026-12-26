@@ -22,7 +22,6 @@ parking_lot = "0.12"
 bytemuck = { version = "1.22.0", features = ["derive"] }
 
 # Both desktop and browser menus use the same text renderer.
-[target.'cfg(not(target_os = "emscripten"))'.dependencies]
 # plat_ui/ttf.rs: the TrueType tables, cmap, metrics and glyph outlines (the rasteriser stays stb's port)
 ttf-parser = { version = "0.25.1", default-features = false, features = ["std"] }
 raw-window-handle = "0.6"

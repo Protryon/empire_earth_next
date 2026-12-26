@@ -381,7 +381,7 @@ impl Snapshot {
 
     /// Keep dependent fields in sync until the host sends its next snapshot.
     /// The final start entry is Random and has every epoch as a valid end.
-    fn select_line(&mut self, choice: Choice, line: u32) -> Option<()> {
+    pub(crate) fn select_line(&mut self, choice: Choice, line: u32) -> Option<()> {
         let index = line as usize;
         let available = match choice {
             Choice::PlayerType(_) => &self.player_type_options,

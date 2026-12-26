@@ -174,7 +174,7 @@ export function multiplayer(ui, config, art, hooks) {
         try {
             const {call, start} = JSON.parse(ui.lobby_step(kind, status, JSON.stringify(payload)));
             if (call) execute(call);
-            if (entered && start && !game) game = connect(start, config, hooks, fail);
+            if (entered && start && !game) game = connect(start, hooks, fail);
         } catch (e) { fail(e); }
     }
 
@@ -183,7 +183,7 @@ export function multiplayer(ui, config, art, hooks) {
         if (!loaded) {
             const bytes = await download(new URL(config.assets, location.href), art);
             if (!entered || loaded) return;
-            ui.lobby_assets(JSON.stringify({parts:config.parts, duels:config.duels}),
+            ui.lobby_assets(JSON.stringify({parts:config.parts, setup:config.setup}),
                 JSON.stringify(art.files), new Uint8Array(bytes));
             loaded = true;
         }
@@ -208,17 +208,16 @@ export function multiplayer(ui, config, art, hooks) {
 
 // The relay forwards the exact same framed datagrams as it does between
 // desktop players. Only shared Rust code interprets the match traffic.
-function connect({launch, scenario, opponent}, config, hooks, fail) {
-    const map = config.duels.find(item => item.key === scenario);
+function connect({launch, start, rules, opponent}, hooks, fail) {
     const endpoint = new URL("/v1/games/" + launch.gameId + "/relay", location.href);
     endpoint.protocol = location.protocol === "https:" ? "wss:" : "ws:";
-    if (!map || !launch.ticket || new URL(launch.relay).href !== endpoint.href) {
+    if (!start?.guest || !rules || !launch.ticket || new URL(launch.relay).href !== endpoint.href) {
         throw Error("Invalid game launch.");
     }
     endpoint.searchParams.set("ticket", launch.ticket);
     const socket = new WebSocket(endpoint);
     socket.binaryType = "arraybuffer";
-    const driver = new RelayDuel(launch.peer, scenario);
+    const driver = new RelayDuel(launch.peer, rules);
     let closed = false, finished = false, paused = false, turn, next = 0, timer;
     const timeout = setTimeout(() => fail("Timed out waiting for the other player."), 45000);
     const keep = setInterval(() => guard(() => {
@@ -235,7 +234,7 @@ function connect({launch, scenario, opponent}, config, hooks, fail) {
         for (let data; (data = driver.take_packet());) socket.send(data);
         if (result.start) {
             clearTimeout(timeout);
-            hooks.start({...map, opponent, difficulty:"Multiplayer"});
+            hooks.start({start, title:opponent, difficulty:"Multiplayer"});
         }
         if (result.pause !== null) {
             paused = result.pause;

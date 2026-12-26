@@ -10,7 +10,9 @@ use ee_net_tcp::host::Host;
 use ee_net_tcp::plugin::Tcp;
 use parking_lot::Mutex;
 
+#[cfg(not(target_arch = "wasm32"))]
 use crate::net::tokio_host::TokioHost;
+#[cfg(not(target_arch = "wasm32"))]
 use crate::runtime::NetHandle;
 
 /// The plug-in over a socket layer chosen at run time.
@@ -21,6 +23,7 @@ type LanSockets = dyn Fn() -> Box<dyn Host> + Send + Sync;
 
 /// The protocol, from the network engine's start to its shutdown.
 pub struct Protocol {
+    #[cfg(not(target_arch = "wasm32"))]
     runtime: NetHandle,
     lan: Box<LanSockets>,
     /// Held only to read or replace it, never across a call of a plug-in.
@@ -63,11 +66,13 @@ fn deactivate(plugin: &Plugin) {
 
 impl Protocol {
     /// `NEInitialize`: the protocol over the LAN's sockets on `runtime`. Its owner calls [`Self::stop`] at the end.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn start(runtime: NetHandle) -> Result<Self, Unusable> {
         let sockets = runtime.clone();
         Self::over(runtime, Box::new(move || Box::new(TokioHost::new(sockets.clone()))))
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn over(runtime: NetHandle, lan: Box<LanSockets>) -> Result<Self, Unusable> {
         let plugin = activated(lan());
         if !plugin.is_valid() {
@@ -77,6 +82,7 @@ impl Protocol {
     }
 
     /// The runtime the game's networking runs on.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn runtime(&self) -> &NetHandle {
         &self.runtime
     }

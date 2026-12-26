@@ -69,6 +69,7 @@ pub fn pump() {
 /// Run on the UI thread at the end of each pump: the lobby services' lines for the fixture's thread, which has no way
 /// to the services themselves. They are written while the lobby is hidden for its launched game too.
 #[cfg(not(test))]
+#[cfg(not(target_arch = "wasm32"))]
 pub fn publish_services(sim_world: &ee_sim::World) {
     if !super::poll::is_on() {
         return;

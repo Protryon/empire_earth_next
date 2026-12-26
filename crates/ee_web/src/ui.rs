@@ -5,20 +5,19 @@ mod dialogs;
 mod hud;
 mod lobby;
 mod settings;
-mod setup;
 
 use canvas::Canvas;
 use ee_game::iced_ui::{
     file_picker, main_menu, modal_dialog, pause_menu, random_map, save_game, single_player, theme, ui_db::UiDb,
     ScreenId,
 };
-use ee_game::lobby::setup::Command;
+use ee_game::lobby::setup::{Choice, Command};
 use ee_game::menu::command::MenuCommand;
 use ee_iced::{Layer, Rgba};
 use iced_core::{mouse, Event, Point, Size};
+use random_map::selection::Defaults;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use setup::Setup;
 use std::{collections::HashMap, time::Duration};
 use wasm_bindgen::prelude::*;
 use web_sys::CanvasRenderingContext2d;
@@ -64,7 +63,7 @@ pub struct BrowserUi {
     settings_return: ScreenId,
     strings: HashMap<u32, String>,
     name: String,
-    setup: Setup,
+    setup: Defaults,
     db: UiDb,
     pictures: HashMap<String, Rgba>,
     forms: Option<Forms>,
@@ -84,14 +83,18 @@ impl BrowserUi {
     pub fn new(
         target: CanvasRenderingContext2d,
         catalog: &str,
-        games: &str,
+        defaults: &str,
         name: String,
     ) -> Result<BrowserUi, JsValue> {
         std::panic::set_hook(Box::new(|info| web_sys::console::error_1(&info.to_string().into())));
         theme::load_runtime_fonts_for_locale(None)?;
         let Catalog { strings, tables } = serde_json::from_str(catalog).map_err(|e| e.to_string())?;
         let db = UiDb::load(move |name| tables.get(name).map(|s| s.as_bytes().to_vec()))?;
-        let setup = Setup::new(games)?;
+        let setup: Defaults = serde_json::from_str(defaults).map_err(|e| e.to_string())?;
+        if !setup.validate() {
+            return Err("Invalid Random Map data".into());
+        }
+        let name = if name.trim().is_empty() { setup.snapshot.slots[0].name.clone() } else { name };
         Ok(Self {
             canvas: Canvas::new(target),
             screen: ScreenId::MainMenu,
@@ -162,10 +165,7 @@ impl BrowserUi {
                     single_player::Assets::load()?,
                     single_player::Texts::from_strings(text, self.name.clone()),
                 ),
-                setup: random_map::RandomMap::new(
-                    random_map::Assets::load(&self.db)?,
-                    self.setup.snapshot(&self.name, text),
-                ),
+                setup: random_map::RandomMap::new(random_map::Assets::load(&self.db)?, self.setup.snapshot.clone()),
             })
         })?;
         self.forms = Some(forms);
@@ -355,10 +355,29 @@ impl BrowserUi {
     }
 
     fn refresh_setup(&mut self) {
-        let text = |id| self.strings.get(&id).cloned().unwrap_or_default();
         if let Some(forms) = &mut self.forms {
-            forms.setup.set_snapshot(self.setup.snapshot(&self.name, text));
+            self.setup.snapshot.slots[0].name.clone_from(&self.name);
+            forms.setup.set_snapshot(self.setup.snapshot.clone());
         }
+    }
+
+    fn new_game(&self) -> Value {
+        let view = &self.setup.snapshot;
+        if let Err(problem) = view.check_start() {
+            return json!({"notice":self.strings.get(&problem.message()).cloned().unwrap_or_default()});
+        }
+        let selected = view.selection(self.setup.color());
+        let opponent = view.slots.iter().find(|p| p.show_engine).and_then(|p| view.engine_options.get(p.engine));
+        json!({
+            "start":{
+                "selection":selected,
+                "title":view.option_text(Choice::MapType),
+                "opponent":opponent,
+                "difficulty":view.option_text(Choice::Difficulty),
+                "speed":self.setup.speeds[selected.option(Choice::Speed) as usize],
+            },
+            "click":true,
+        })
     }
 
     fn update(&mut self, message: Message) -> Option<Value> {
@@ -384,16 +403,15 @@ impl BrowserUi {
                 let command = forms.setup.update(msg)?;
                 match command {
                     Command::Cancel => self.show(ScreenId::SinglePlayer),
-                    Command::Start => {
-                        return Some(match self.setup.start() {
-                            Some((key, speed)) => json!({"start":key, "speed":speed, "click":true}),
-                            None => json!({"notice":"This opening is not in the installed data."}),
-                        })
+                    Command::Start => return Some(self.new_game()),
+                    Command::Select { .. } | Command::Set { .. } => {
+                        self.setup.snapshot.clone_from(forms.setup.snapshot());
                     }
-                    Command::Select { choice, line } if self.setup.select(choice, line as usize) => {}
-                    _ => {
-                        self.refresh_setup();
-                        return Some(json!({"notice":"This setting is fixed for the installed openings."}));
+                    Command::CycleColor { seat, back } => {
+                        if seat.place() == 0 {
+                            self.setup.cycle(back);
+                            forms.setup.refresh_snapshot(self.setup.snapshot.clone());
+                        }
                     }
                 }
                 return Some(json!({"click":command.plays_click_sound()}));

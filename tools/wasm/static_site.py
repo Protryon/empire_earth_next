@@ -8,7 +8,7 @@ import tempfile
 
 SHELL = frozenset({
     "index.html", "host.js", "ui.js", "multiplayer.js", "network.js", "saves.js", "style.css", "_headers", "worker.js", "decode-worker.js",
-    "client.js", "client_bg.wasm", "ee_web_sim.js", "ee_web_sim.wasm", "match.json", "media.json",
+    "client.js", "client_bg.wasm", "ee_web_sim.js", "ee_web_sim.pack", "match.json", "media.json",
 })
 ASSET = re.compile(r"(?:[0-9a-f]{64}\.(?:pack|ees)|(?:4x|original)/[0-9a-f]{64}\.png|audio/[0-9a-f]{64}\.wav)")
 LIMIT = 25 << 20
@@ -42,7 +42,11 @@ def inventory(site):
 def expected_files(match, media):
     """The two manifests are the sole source of deployable game data."""
     expected = {}
-    for item in match["parts"] + match["maps"] + match.get("duels", []):
+    if "maps" in match or "duels" in match or not match.get("setup"):
+        raise SystemExit("Expected the desktop setup form and no saved openings")
+    for item in match["parts"]:
+        if not item["name"].endswith(".pack"):
+            raise SystemExit("Expected a data pack")
         expected[item["name"]] = item.get("bytes")
     for image in media["images"].values():
         for key, directory in [("original", "original"), ("upscale", "4x")]:
@@ -67,9 +71,10 @@ def retire(site, stale):
     archive.mkdir(exist_ok=True)
     destination = Path(tempfile.mkdtemp(prefix="assets-", dir=archive))
     for path in stale:
-        target = destination / path.relative_to(site / "assets")
+        root = site if path == site / "ee_web_sim.wasm" else site / "assets"
+        target = destination / path.relative_to(root)
         target.parent.mkdir(parents=True, exist_ok=True)
-        if not path.resolve().is_relative_to((site / "assets").resolve()) or (
+        if not path.resolve().is_relative_to(root.resolve()) or (
             not target.resolve().is_relative_to(destination.resolve()) or target.exists()
         ):
             raise SystemExit(f"Unexpected asset path: {path}")
@@ -78,7 +83,7 @@ def retire(site, stale):
 
 
 def revision(site, match):
-    """Identify one release of the UI, worker, catalog, and scenario list."""
+    """Identify one release of the UI, worker, catalog and setup data."""
     doc = {k: v for k, v in match.items() if k != "revision"}
     digest = hashlib.sha256(json.dumps(doc, sort_keys=True, separators=(",", ":")).encode())
     for name in sorted(SHELL - {"match.json"}):
@@ -107,6 +112,11 @@ def verify(site, *, archive=False):
     size = largest = 0
     for name, path in files.items():
         length = path.stat().st_size
+        if archive and name == "ee_web_sim.wasm":
+            with path.open("rb") as stream:
+                if stream.read(4) == b"\0asm":
+                    stale.append(path)
+                    continue
         if name not in SHELL:
             asset = name.removeprefix("assets/")
             if name == asset or not ASSET.fullmatch(asset):
@@ -114,7 +124,9 @@ def verify(site, *, archive=False):
             with path.open("rb") as stream:
                 if hashlib.file_digest(stream, "sha256").hexdigest() != path.stem:
                     raise SystemExit(f"Checksum mismatch: {name}")
-            if asset not in expected:
+            # Earlier local builds produced hash-named saves. Only ever
+            # move these out of the site, never accept one for deployment.
+            if asset.endswith(".ees") or asset not in expected:
                 stale.append(path)
                 continue
             declared = expected.pop(asset)

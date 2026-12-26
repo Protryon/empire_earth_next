@@ -163,11 +163,10 @@ fn write_game_file(load_type: u32, name: &str, bytes: &[u8]) -> Result<(), Strin
 /// Keep the original lobby and renderer alive during a crossplay match.
 fn begin_crossplay(launch: Launch, room: &Staging, me: Option<&Id>) -> Result<(), String> {
     let profile = super::protocol_live::with(|lobby| lobby.state().duel.clone()).ok_or("Game data not available")?;
-    let (opening, opponent) = profile.seat(room, &launch, me)?;
+    let (start, opponent) = profile.seat(room, &launch, me)?;
     let server = ee_net::lobby::settings::read().server.ok_or("Internet games are disabled")?;
     let runtime = crate::ui_runtime::ui_objects::network().ok_or("No network")?.runtime().clone();
-    let session =
-        super::super::crossplay::Session::begin(runtime, server, launch, opening.clone(), opponent.to_owned())?;
+    let session = super::super::crossplay::Session::begin(runtime, server, launch, start, opponent.to_owned())?;
     super::super::mailbox(|m| {
         m.events.clear();
         m.crossplay = Some(session.clone());

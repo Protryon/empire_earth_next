@@ -1,4 +1,4 @@
-// Launch a non-default opening from the desktop Iced screens. All pointer
+// Launch a custom random map from the desktop Iced screens. All pointer
 // coordinates come from the live widget report, in game pixels.
 const assert = require("node:assert/strict");
 const path = require("node:path");
@@ -25,8 +25,10 @@ async function main(url, out) {
         await iced.widget(page, key, expected);
     };
     try {
-        const {maps} = await (await page.request.get(url + "match.json")).json();
-        const expected = maps.find(m => m.key === "valley-14-medium-classic");
+        const config = await (await page.request.get(url + "match.json")).json();
+        assert.ok(!config.maps && !config.duels);
+        assert.equal(config.setup.snapshot.slots.length, 8);
+        assert.ok(config.setup.snapshot.combos[1].options.length > 4);
         await page.goto(url + "?renderer=gl");
         assert.deepEqual(await iced.widget(page, "single_player"), ["single_player", "Single Player", 312, 225, 400, 84]);
         await shot("title");
@@ -48,13 +50,20 @@ async function main(url, out) {
         const [, , x, y, w] = await iced.widget(page, "combo_popup");
         await page.mouse.click(x + w / 2, y + 11);
         await iced.widget(page, "engine_1", "Classic");
-        await lastOption("epoch_start", "Space Age", true);
+        // The desktop menu includes Random Epoch after Space Age.
+        await click("epoch_start");
+        const [, , left, top, width, height] = await iced.widget(page, "combo_popup");
+        await page.mouse.move(left + width / 2, top + height / 2);
+        for (let i = 0; i < 5; i++) await page.mouse.wheel(0, 180);
+        await page.mouse.click(left + width / 2, top + height - 31);
+        await iced.widget(page, "epoch_start", "Space Age");
+        await iced.widget(page, "epoch_end", "Space Age");
         await shot("setup");
         await click("start_game");
         await iced.match(page, "epoch", "^Space Age$");
         await page.keyboard.press("F3");
         assert.match(await page.getAttribute("#world", "aria-label"), /Classic . Medium/);
-        assert.deepEqual(starts, [expected.name]);
+        assert.deepEqual(starts, []);
         assert.equal(await page.evaluate(() => localStorage.getItem("ee.name")), "Scout");
         assert.deepEqual(errors, []);
         console.log("PASS desktop Iced forms 12, 6, 26, name, back, Classic default, Age of AI selection, Space Age Classic start");

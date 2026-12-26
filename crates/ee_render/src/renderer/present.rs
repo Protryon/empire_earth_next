@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+#[cfg(not(target_os = "emscripten"))]
 use ee_base::plat_ui::window::NativeKind;
 use ee_base::plat_winit::{GameWindow, SurfaceWindow};
 use wgpu::{PresentMode, TextureFormat};
@@ -539,6 +540,12 @@ impl Submitted {
 
 /// wgpu retains the window for the lifetime of the surface. Win32 and AppKit
 /// require the window thread to acquire the native handle.
+#[cfg(target_os = "emscripten")]
+fn create_swap_surface(_instance: &wgpu::Instance, window: SurfaceWindow) -> Option<wgpu::Surface<'static>> {
+    match window {}
+}
+
+#[cfg(not(target_os = "emscripten"))]
 fn create_swap_surface(instance: &wgpu::Instance, window: SurfaceWindow) -> Option<wgpu::Surface<'static>> {
     let dispatch = surface_on_window_thread(window.kind());
     let target = window.into_window();
@@ -549,6 +556,7 @@ fn create_swap_surface(instance: &wgpu::Instance, window: SurfaceWindow) -> Opti
     instance.create_surface(target).ok()
 }
 
+#[cfg(not(target_os = "emscripten"))]
 fn surface_on_window_thread(kind: NativeKind) -> bool {
     match kind {
         NativeKind::Win32 | NativeKind::AppKit => true,

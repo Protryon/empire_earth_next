@@ -1,11 +1,26 @@
-//! Two-seat lockstep for prepared openings. Both simulations run locally.
+//! Two-seat lockstep for locally generated games. Both simulations run locally.
 //! The guest proposes one turn. The host releases its own proposal only
 //! when both agree on the *previous* state. This also orders pause changes
 //! against the last released turn on the same reliable relay channel.
 use crate::{Order, Request};
 use serde::{Deserialize, Serialize};
 
-pub const RULES: &str = "ee-duel-1";
+pub const RULES: &str = "ee-duel-2";
+/// A new lobby game gets a fresh, shared map without sending a world
+/// or trusting either participant to choose the other player's start.
+pub fn seed(game_id: &str) -> u32 {
+    use sha2::{Digest, Sha256};
+    let bytes = Sha256::digest(game_id.as_bytes());
+    u32::from_le_bytes(bytes[..4].try_into().unwrap())
+}
+
+/// Validate all rules (including names, colours and seed) before tick 1.
+pub fn fingerprint(start: &impl Serialize) -> String {
+    use sha2::{Digest, Sha256};
+    let bytes = serde_json::to_vec(start).expect("serializable match settings");
+    format!("{:x}", Sha256::digest(bytes))
+}
+
 pub const TICKS: u8 = 6;
 pub const TURN_MS: u32 = TICKS as u32 * 25;
 
@@ -53,7 +68,7 @@ impl Turn {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 enum Packet {
-    Start { opening: String },
+    Start { rules: String },
     Propose { seq: u32, turn: Turn },
     Pause { paused: bool },
 }
@@ -82,7 +97,7 @@ impl Update {
 #[derive(Debug)]
 pub struct Duel {
     host: bool,
-    opening: String,
+    rules: String,
     started: bool,
     paused: bool,
     finished: bool,
@@ -92,13 +107,13 @@ pub struct Duel {
 }
 
 impl Duel {
-    pub fn new(seat: u16, opening: String) -> Result<Self, &'static str> {
-        if seat > 1 || opening.is_empty() || opening.len() > 128 {
-            return Err("Invalid game seat or opening");
+    pub fn new(seat: u16, rules: String) -> Result<Self, &'static str> {
+        if seat > 1 || rules.is_empty() || rules.len() > 128 {
+            return Err("Invalid game seat or rules");
         }
         Ok(Self {
             host: seat == 0,
-            opening,
+            rules,
             started: false,
             paused: false,
             finished: false,
@@ -111,7 +126,7 @@ impl Duel {
     pub fn joined(&mut self) -> Result<Update, &'static str> {
         let mut out = Update::default();
         if self.host && !self.started {
-            out.send(&Packet::Start { opening: self.opening.clone() })?;
+            out.send(&Packet::Start { rules: self.rules.clone() })?;
             self.started = true;
             out.start = true;
         }
@@ -125,7 +140,7 @@ impl Duel {
         let message = serde_json::from_slice(data).map_err(|_| "Invalid game message")?;
         let mut out = Update::default();
         match message {
-            Packet::Start { opening } if !self.host && !self.started && opening == self.opening => {
+            Packet::Start { rules } if !self.host && !self.started && rules == self.rules => {
                 self.started = true;
                 out.start = true;
             }

@@ -18,16 +18,16 @@ async function main(url) {
             if (mode === "updated") return route.fulfill({json: {...config, revision: "new-release"}});
             return route.continue();
         });
-        // The WASM MIME type can be missing on a development server.
-        await page.route("**/ee_web_sim.wasm", async route => {
+        // Serve the compressed worker with an ordinary static content type.
+        await page.route("**/ee_web_sim.pack", async route => {
             if (mode !== "recover") return route.continue();
             if (!programs++) return route.fulfill({status: 503});
             const response = await route.fetch();
             await route.fulfill({response, contentType: "application/octet-stream"});
         });
         await page.route("**/*.ees", async route => {
-            if (mode === "recover" && !maps++) return route.abort("connectionreset");
-            return route.continue();
+            maps++;
+            return route.abort();
         });
         const name = config.parts[0].name;
         await page.route("**/" + name, async route => {
@@ -60,9 +60,9 @@ async function main(url) {
         parts = 0;
         await iced.start(page);
         await iced.match(page, "epoch", "Prehistoric");
-        assert.deepEqual([parts, maps, programs], [2, 2, 2]);
+        assert.deepEqual([parts, maps, programs], [2, 0, 2]);
         assert.deepEqual(failures, []);
-        console.log("PASS build change, missing file, corrupt data, bounded retries, offline reset, WASM MIME fallback");
+        console.log("PASS build change, missing file, corrupt data, bounded retries, compressed worker, no save requests");
     } finally {
         await browser.close();
     }

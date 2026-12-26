@@ -127,6 +127,7 @@ pub(super) fn push_screen(
     // what its form's open event did, as the toolkit's push ran it: at once, on the pusher's lock, before its row's
     // music (`UIManager::Push` opened the form, then activated it)
     #[cfg(not(test))]
+    #[cfg(not(target_os = "emscripten"))]
     bridge::menus::nav_opened(screen, sim_world);
     if screen == ScreenId::Splash {
         // Graphics resumes before the window pump can run again during a long world load.

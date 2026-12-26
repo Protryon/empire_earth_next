@@ -5,20 +5,19 @@ import {validTurn} from "./protocol.js";
 
 const origin = "https://lobby.example";
 const url = origin + "/api/rooms";
-const list = async () => (await exports.default.fetch(url)).json();
-const post = (game, site = origin) => exports.default.fetch(url, {
-    method:"POST", headers:{Origin:site, "Content-Type":"application/json"}, body:JSON.stringify(game),
-});
+// Older instances can still receive alarms and socket events after
+// deployment. Only these tests talk to those bindings directly.
+const revision = "legacy";
+const list = async () => ({games:await env.DIRECTORY.getByName(revision).games()});
 async function create(password = "") {
-    const {revision} = await list();
-    const res = await post({revision, name:"Challenge", player:"Ada", password});
-    expect(res.status).toBe(201);
-    const {id, ticket} = await res.json();
+    const id = crypto.randomUUID().replaceAll("-", "");
+    const ticket = await env.DUELS.getByName(id).open({id, revision, name:"Challenge", player:"Ada",
+        password, scenarios:["first", "second"]});
     return {id, ticket, revision};
 }
 
 async function open(id, msg) {
-    const reply = await exports.default.fetch(url + "/" + id, {headers:{Upgrade:"websocket", Origin:origin}});
+    const reply = await env.DUELS.getByName(id).fetch(url + "/" + id, {headers:{Upgrade:"websocket", Origin:origin}});
     expect(reply.status).toBe(101);
     const ws = reply.webSocket;
     const queue = [], waiting = [];
@@ -45,7 +44,7 @@ async function pair(password = "") {
     expect((await host.take("room")).players[1]).toBeNull();
     await expect.poll(async () => (await list()).games.some(g => g.id === id)).toBe(true);
     const summary = (await list()).games.find(g => g.id === id);
-    expect(summary).toEqual({id, name:"Challenge", host:"Ada", locked:Boolean(password), scenario:"duel-valley-0"});
+    expect(summary).toEqual({id, name:"Challenge", host:"Ada", locked:Boolean(password), scenario:"first"});
     if (password) {
         const blocked = await open(id, {revision, player:"Guest", password:"wrong"});
         expect((await blocked.take("error")).message).toMatch(/password/);
@@ -74,11 +73,14 @@ async function pair(password = "") {
 
 const turn = {op:"turn", seq:0, pt:28, inputs:0, checksum:123, orders:[], result:""};
 
-describe("Cloudflare game rooms", () => {
-    it("refuses foreign origins, stale builds, invalid names and unknown order fields", async () => {
-        expect((await post({}, "https://outside.invalid")).status).toBe(403);
-        expect((await post({revision:"old", name:"Game", player:"Ada", password:""})).status).toBe(409);
-        expect((await post({name:"\n", player:"Ada", password:""})).status).toBe(400);
+describe("Retired browser lobby", () => {
+    it("routes neither new rooms nor joins to legacy objects", async () => {
+        expect((await exports.default.fetch(url)).status).toBe(410);
+        expect((await exports.default.fetch(url, {method:"POST", body:"{}"})).status).toBe(410);
+        expect((await exports.default.fetch(url + "/old", {headers:{Upgrade:"websocket", Origin:origin}})).status).toBe(410);
+    });
+
+    it("still rejects unknown order fields from existing sockets", () => {
         expect(validTurn({...turn, orders:[{kind:"move", units:[1], at:[2,3]}]})).toBe(true);
         for (const bad of [{kind:"move", slot:0}, {kind:"resign", units:[-1]}, {kind:"move", at:["3",4]}]) {
             expect(validTurn({...turn, orders:[bad]})).toBe(false);
@@ -90,9 +92,9 @@ describe("Cloudflare game rooms", () => {
         guest.send({op:"chat", text:"hello", name:"Ada"});
         expect(await both("chat")).toMatchObject({name:"Grace", seat:1, text:"hello"});
         await ready();
-        host.send({op:"options", scenario:"duel-isles-6"});
+        host.send({op:"options", scenario:"second"});
         const room = await both("room");
-        expect(room.scenario).toBe("duel-isles-6");
+        expect(room.scenario).toBe("second");
         expect(room.players[1].ready).toBe(false);
         await launch();
         guest.send({op:"pause", paused:true});

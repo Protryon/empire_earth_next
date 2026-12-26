@@ -1,0 +1,135 @@
+//! Isolated game startup shared by the desktop match process and the
+//! browser simulation worker. Each process owns exactly one game.
+use super::{create_game_objects, load_database, update_data_paths, DbText, Shutdown};
+use crate::{
+    gamecpp::{app_direct_ops, options, preferences, session_objs, state, world},
+    iced_ui::random_map::selection::{Defaults, NewGame},
+    lobby::{lobby_calls, lobby_form},
+    menu::single_player::RANDOM_MAP_SLOTS,
+    sim_world::WorldCell,
+    ui_host::{game_cpp::Ffi, screen_actions},
+    ui_runtime::uit_direct,
+};
+use ee_base::{plat_core::sim, string_ids};
+use ee_data::player::PlayerKind;
+use ee_sim::{ids::LobbySeat, World};
+use ee_web_sim::Game;
+use std::path::Path;
+
+/// Initialize the same host slots as the desktop server, without requiring
+/// a socket or a connection request just to open a random map.
+fn single_player(world: &mut World) {
+    let text = |id: u32| crate::gamecpp::wstr::resource_text(id.into()).unwrap_or_default();
+    let human = text(string_ids::IDS_GAME_UNKNOWN);
+    let computer = text(string_ids::IDS_COMPUTER);
+    screen_actions::options_from_last_game(world);
+    lobby_calls::fill(&mut Ffi, &RANDOM_MAP_SLOTS, &human, &computer, world);
+    let citizens = session_objs::citizens_default();
+    for (seat, slot) in LobbySeat::all().zip(&mut world.lobby_options.players) {
+        let color = crate::app::game_options::DEFAULT_PLAYER_COLORS[seat.index()] as u32;
+        ee_sim::netmsg::session::reset_slot(&mut slot.fields, seat, color, citizens, false);
+    }
+    let host = &mut world.lobby_options.players[0].fields;
+    host.set_kind(PlayerKind::Human);
+    host.is_local = true;
+    host.is_ready = true;
+}
+
+fn configure(world: &mut World, start: &NewGame) -> Result<(), String> {
+    single_player(world);
+    let settings = &start.selection;
+    let setup = Defaults::read(world);
+    let view = setup.apply(settings).ok_or("Invalid game settings")?;
+    let guest = start.guest.as_ref();
+    // The setup represents the second human by an occupied opponent row.
+    // Promote it before creating either player, so no AI logic runs for it.
+    if let Some(guest) = guest {
+        if guest.name.len() > 128
+            || guest.name.contains(char::is_control)
+            || guest.color as usize >= setup.colors.len()
+            || guest.color == settings.color
+            || view.slots[1].kind != PlayerKind::Computer
+            || view.slots[2..].iter().any(|p| p.kind == PlayerKind::Computer)
+        {
+            return Err("Invalid duel seats".into());
+        }
+    }
+    view.check_start().map_err(|e| format!("Invalid player setup: {e:?}"))?;
+    lobby_form::apply_rules(settings, world);
+    let engines = crate::cp_engine::EngineMenu::new(crate::cp_engine::ais());
+    for (i, (p, slot)) in view.slots.iter().zip(&mut world.lobby_options.players).enumerate() {
+        let opponent = guest.filter(|_| i == 1);
+        let kind = if opponent.is_some() { PlayerKind::Human } else { p.kind };
+        slot.fields.set_kind(kind);
+        slot.fields.is_ready = matches!(kind, PlayerKind::Human | PlayerKind::Computer);
+        slot.fields.team = p.team as u32;
+        slot.fields.starting_citizens = p.citizens as u32 + 1;
+        if i == 0 {
+            slot.fields.color = settings.color;
+        }
+        if let Some(other) = opponent {
+            slot.fields.color = other.color;
+        }
+        if kind == PlayerKind::Computer {
+            slot.fields.engine = *engines.choices.get(p.engine).ok_or("Unavailable AI")?;
+        }
+        slot.name.assign_bytes(opponent.map_or(p.name.as_bytes(), |other| other.name.as_bytes()));
+    }
+    Ok(())
+}
+
+fn generate(
+    session: &ee_sim::world::game_hooks::GameSession,
+    cell: &'static WorldCell,
+    start: &NewGame,
+    w: &mut World,
+) -> Result<World, String> {
+    let mut shutdown = Shutdown::default();
+    let shared = w.shared.clone();
+    preferences::load_g_prefs(cell, &shared.graphic_effects, w);
+    update_data_paths(w);
+    let mut text = DbText::new();
+    load_database(cell, &shared, &mut text, &mut shutdown, w);
+    let generators = create_game_objects(cell, session, &mut text, &mut shutdown, w);
+    app_direct_ops::new_user_interface(cell, generators, &shared);
+    let physics = crate::physics::new_physics(cell, w);
+    cell.install_physics(&physics);
+    w.publish_clock();
+
+    configure(w, start)?;
+    // StartLoading seeds both streams. Entering the game screen enables
+    // placement of towns and herds during registration of the new units.
+    world::set_ui_seed(start.seed as i32);
+    if !crate::rts::physics::install_gameplay_seed(cell, &shared, start.seed, w) {
+        return Err("Simulation owner changed during startup".into());
+    }
+    uit_direct::uim_screen_active(w);
+    let epochs = w.tech().epoch_count();
+    let mut options = options::constructed(epochs);
+    options::assign(&mut options, &w.lobby_options, epochs);
+    let launch = state::create(cell, &mut options, w).map_err(|e| String::from_utf8_lossy(&e).into_owned())?;
+    world::start_game(cell, launch, w);
+    state::reset(w);
+    // The server's prepare_start takes one draw after initializing the world.
+    w.advance_start_draw(&shared);
+    cell.detach_physics(&physics);
+    Ok(std::mem::take(w))
+}
+
+pub fn open(root: &Path, start: Option<&NewGame>, seat: Option<u8>, checkpoint: Option<&[u8]>) -> Result<Game, String> {
+    if (start.is_none() && checkpoint.is_none())
+        || seat.is_some() != start.is_some_and(|s| s.guest.is_some())
+        || seat.is_some_and(|i| i > 1 || checkpoint.is_some())
+    {
+        return Err("Invalid seat or saved game".into());
+    }
+    sim::start_match_worker(root.to_str().ok_or("Non-UTF-8 data path")?);
+    ee_base::util::strings::initialize_language().map_err(|e| e.to_string())?;
+    let (volume, directory) = ee_base::fs::spec::current_startup_paths();
+    ee_base::ustring::set_startup_paths(volume, directory);
+    let (cell, session) = crate::init_with_owner(|line| eprintln!("{line}"));
+    Game::start(&root.join("Data"), crate::cp_engine::ais(), start.map_or(0, |s| s.seed), checkpoint, seat, || {
+        let start = start.ok_or("This older save does not contain a compatible world.")?;
+        cell.command(|w| generate(&session, cell, start, w))
+    })
+}

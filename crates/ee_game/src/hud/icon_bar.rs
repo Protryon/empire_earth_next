@@ -5,7 +5,9 @@
 use ee_iced::UnitIconClick;
 
 #[cfg(not(test))]
-pub(crate) use crate::hud::icon_bar_ffi::Bar::{self, HudInput};
+pub(crate) use crate::hud::icon_bar_ffi::Bar;
+#[cfg(all(not(test), not(target_os = "emscripten")))]
+pub(crate) use crate::hud::icon_bar_ffi::Bar::HudInput;
 
 use ee_sim::ids::{ButtonHandle, ClassId, SavedUnitId, UnitHandle};
 

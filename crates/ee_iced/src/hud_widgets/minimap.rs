@@ -27,6 +27,7 @@ struct HudMinimapState {
     modifiers: keyboard::Modifiers,
 }
 
+#[cfg(not(target_os = "emscripten"))]
 const GPU_TEXTURE_SHADER: &str = r#"
 struct VsOut {
     @builtin(position) pos: vec4<f32>,
@@ -62,12 +63,14 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
 
 /// Zero-readback `iced_wgpu` custom primitive that samples a shared `wgpu::TextureView` directly
 /// inside `iced_wgpu`'s existing render pass.
+#[cfg(not(target_os = "emscripten"))]
 #[derive(Debug)]
 struct GpuTexturePrimitive {
     view: wgpu::TextureView,
     revision: u64,
 }
 
+#[cfg(not(target_os = "emscripten"))]
 struct GpuTexturePipeline {
     render_pipeline: wgpu::RenderPipeline,
     bind_group_layout: wgpu::BindGroupLayout,
@@ -76,6 +79,7 @@ struct GpuTexturePipeline {
     cached_revision: u64,
 }
 
+#[cfg(not(target_os = "emscripten"))]
 impl iced_wgpu::primitive::Pipeline for GpuTexturePipeline {
     fn new(device: &wgpu::Device, _queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -147,6 +151,7 @@ impl iced_wgpu::primitive::Pipeline for GpuTexturePipeline {
     }
 }
 
+#[cfg(not(target_os = "emscripten"))]
 impl iced_wgpu::primitive::Primitive for GpuTexturePrimitive {
     type Pipeline = GpuTexturePipeline;
 
@@ -435,7 +440,9 @@ impl<M, R: crate::UiRenderer + 'static> Widget<M, iced_core::Theme, R> for HudMi
         let bounds = layout.bounds();
         let Some(clip) = bounds.intersection(viewport) else { return };
         renderer.fill_quad(renderer::Quad { bounds, ..renderer::Quad::default() }, Background::Color(Color::BLACK));
+        #[cfg(not(target_os = "emscripten"))]
         let mut drew_gpu = false;
+        #[cfg(not(target_os = "emscripten"))]
         if let Some((view, revision)) = &self.gpu_texture {
             if let Some(wgpu_renderer) = (renderer as &mut dyn Any).downcast_mut::<iced_wgpu::Renderer>() {
                 use iced_wgpu::primitive::Renderer as _;
@@ -443,6 +450,8 @@ impl<M, R: crate::UiRenderer + 'static> Widget<M, iced_core::Theme, R> for HudMi
                 drew_gpu = true;
             }
         }
+        #[cfg(target_os = "emscripten")]
+        let drew_gpu = false;
         if !drew_gpu {
             if let Some(handle) = &self.image {
                 let picture = image::Image::new(handle.clone()).filter_method(image::FilterMethod::Nearest).snap(true);

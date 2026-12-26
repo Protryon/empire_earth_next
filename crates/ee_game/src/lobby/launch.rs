@@ -288,6 +288,7 @@ mod tests;
 /// The session made on the game's UI thread, over the relay `lobby_launch` chose for the next session (an
 /// Internet game) or `tokio_host`'s LAN sockets (a LAN or Direct Connect game).
 #[cfg(not(test))]
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod session {
     use super::{Options, Plan, Player};
     use crate::gamecpp::global_objects as gobj;

@@ -37,15 +37,7 @@ impl fmt::Display for WindowError {
 
 impl std::error::Error for WindowError {}
 
-/// How a new window looks and behaves.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct WindowOptions {
-    pub resizable: bool,
-    pub fullscreen: bool,
-    pub hidden: bool,
-    pub borderless: bool,
-    pub topmost: bool,
-}
+pub use crate::plat_ui::window::WindowOptions;
 
 /// The identity of the one game window. The handle owns no OS resources: the
 /// event loop drops the window, and a handle from an earlier window is stale.
