@@ -80,7 +80,7 @@ def surviving(earlier, seat, start, anchor):
 
 
 def context(full, seat, start, evaluate):
-    keep = (" fort.volley ", " army.march ", " army.swap ", " party.sent ", " push.sent ",
+    keep = (" fort.volley ", " army.march ", ".swap ", " party.sent ", " push.sent ",
             " cp building.lost ", f" p{seat} cp unit.death ", f" p{seat} next next.death ")
     lines = [s for s in panel.replay.log.path_lines(full/"game.log")
              if any(token in s for token in keep) and int(s.split()[1]) <= start]
@@ -117,8 +117,8 @@ def evaluate(lines, control, seat, start, draw_at, periods, *, anchor, earlier):
         raise ValueError("different breach or different killer")
     prices = march.escort.exchange.prices()
     # Retain only pre-save upgrades that are absent from the shorter log.
-    history = [s for s in earlier if " army.swap " in s and int(s.split()[1]) < start]
-    events = history + [s for s in lines if " army.swap " not in s or int(s.split()[1]) >= start]
+    history = [s for s in earlier if ".swap " in s and int(s.split()[1]) < start]
+    events = history + [s for s in lines if ".swap " not in s or int(s.split()[1]) >= start]
     for seconds in periods:
         end = start + seconds*1000
         # Exclude the common wall loss and all other activity on its tick.
