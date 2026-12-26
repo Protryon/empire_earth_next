@@ -77,6 +77,9 @@ impl World {
 }
 
 impl Host for World {
+    fn area_off_map(&mut self, index: u32, _world: &crate::World) -> bool {
+        self.area_state(index).is_some_and(|s| s.1)
+    }
     fn tile_exists(&self, [x, _]: [i32; 2], _world: &crate::World) -> bool {
         x >= 0
     }
@@ -102,7 +105,6 @@ impl Host for World {
                     self.draws.remove(0)
                 }
             }
-            ScenarioRead::AreaOffMap(index) => i64::from(self.area_state(index).is_some_and(|s| s.1)),
             ScenarioRead::ObjectUnitCount(a) => self.objects[&a].1.len() as i64,
             ScenarioRead::ObjectUnitAt(a, b) => self.objects[&a].1[b as usize],
             _ => panic!("read {op:?}"),

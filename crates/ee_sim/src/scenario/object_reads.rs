@@ -39,10 +39,6 @@ fn dry_tile(terrain: Option<TerrainType>) -> bool {
     terrain.is_some_and(|t| !t.is_water())
 }
 
-pub(super) fn area_result(result: Option<bool>) -> i64 {
-    result.map_or(-1, i64::from)
-}
-
 /// The condition and last chat are copied together, then folded outside the world borrow.
 pub(super) fn chat_contains(mut needle: Vec<u8>, mut haystack: Vec<u8>) -> bool {
     for text in [&mut needle, &mut haystack] {
@@ -143,10 +139,7 @@ mod tests {
     }
 
     #[test]
-    fn missing_area_and_water_tiles_are_distinct() {
-        assert_eq!(area_result(None), -1);
-        assert_eq!(area_result(Some(true)), 1);
-        assert_eq!(area_result(Some(false)), 0);
+    fn missing_tiles_and_water_are_not_dry() {
         assert!(dry_tile(Some(TerrainType::MUD)));
         assert!(!dry_tile(Some(TerrainType::DEEP_WATER)));
         assert!(!dry_tile(Some(TerrainType::SHALLOW_WATER)));

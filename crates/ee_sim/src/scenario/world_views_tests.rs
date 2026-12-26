@@ -934,7 +934,7 @@ fn task_area_requires_a_live_source_before_refreshing_tiles() {
 }
 
 #[test]
-fn scalar_area_queries_keep_missing_unit_distinct_from_missing_area() {
+fn area_queries_keep_missing_unit_distinct_from_missing_area() {
     use crate::scenario::{lists::ScenarioElementKind::Areas, trigger_members::OfflineTrigger};
     let owner = TestOwner::new();
     let manager = owner.update(|world| {
@@ -949,7 +949,13 @@ fn scalar_area_queries_keep_missing_unit_distinct_from_missing_area() {
     });
     let mut scene = owner.scene();
     scene.offline = Some(OfflineTrigger { manager, difficulty: 0, time_of_day: 0., cinematic: false });
-    assert_eq!(owner.update(|sim_world| read_from(scene, ScenarioRead::AreaContainsUnit(1, 7), sim_world)), Some(-1));
-    assert_eq!(owner.update(|sim_world| read_from(scene, ScenarioRead::AreaContainsUnit(0, 7), sim_world)), Some(0));
-    assert_eq!(owner.update(|sim_world| read_from(scene, ScenarioRead::AreaContainsTile(0, 2, 4), sim_world)), Some(1));
+    use crate::scenario::area::AreaPoint;
+    owner.update(|world| {
+        let unit = AreaPoint::Unit(crate::ids::SavedUnitId::new(7));
+        assert_eq!(scene.area_contains(1, unit, world), None);
+        assert_eq!(scene.area_contains(0, unit, world), Some(false));
+        assert_eq!(scene.area_contains(0, AreaPoint::Tile(2, 4), world), Some(true));
+        assert_eq!(scene.area_contains(0, AreaPoint::Tile(6, 4), world), Some(false));
+        assert_eq!(scene.area_contains(u32::MAX, AreaPoint::Tile(2, 4), world), None);
+    });
 }
