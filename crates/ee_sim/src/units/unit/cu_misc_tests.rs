@@ -577,9 +577,10 @@ fn off_map_finish_uses_the_latest_reason_after_effect_cleanup() {
         .off_map
         .push(EeUnitsOffMapInfo { unit: ImageLink::to(Some(unit)), ..Default::default() });
     world.set_player(owner, player);
-    for (destination, reason) in
-        [(CleanupEnd::Spell(3), 3), (CleanupEnd::Cargo { carrier: None, method: Stow::Garrison }, 7)]
-    {
+    for (destination, reason) in [
+        (CleanupEnd::Spell(crate::units::player_lists::SpellDeparture::TimeWarp), 3),
+        (CleanupEnd::Cargo { carrier: None, method: Stow::Garrison }, 7),
+    ] {
         let result = Cleanup::Finish.advance(UnitStep::for_tick(&mut world, unit), destination);
         assert!(matches!(result, CleanupCall::Done(None)));
         assert_eq!(world.player(owner).unwrap().lists.as_ref().unwrap().off_map[0].reason, reason);

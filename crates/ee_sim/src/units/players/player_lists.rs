@@ -12,6 +12,21 @@ use crate::units::obj_fields::ImageLink;
 use crate::units::save_prim::SaveIo;
 use ee_base::fs;
 
+/// Spell departures occupy an off-map slot without boarding a carrier.
+/// The discriminants are the reason numbers in the player's list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(i32)]
+pub(crate) enum SpellDeparture {
+    TimeWarp = 3,
+    Teleport = 4,
+}
+
+impl SpellDeparture {
+    pub(crate) fn from_record(reason: i32) -> Option<Self> {
+        [Self::TimeWarp, Self::Teleport].into_iter().find(|&kind| kind as i32 == reason)
+    }
+}
+
 /// `EEWUnitsOffMapInfo`: a unit taken off the map (the callers set `reason`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsOffMapInfo {
