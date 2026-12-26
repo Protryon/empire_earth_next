@@ -2,33 +2,6 @@
 
 use super::*;
 
-// ResetEEComplexUnit's consecutive field writes, separated by host callbacks.
-
-// FreeNode's
-
-// ClearGoals'
-
-// SwapGraphic's (`a` the old graphic, `b` the new one's handle where noted)
-
-// StepAside's
-
-// IsNextToTile's
-
-// UpdateFanaticismColor's
-
-// GetChecksum's
-
-// Init's
-
-/// The four maxima used to scale the replacement unit.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct UpgradeLimits {
-    pub hit_points: i32,
-    pub power: i32,
-    pub flight_time: i32,
-    pub reload_time: i32,
-}
-
 /// Each step copies consecutive fields between two callbacks. A callback
 /// may replace either unit, so the host resolves both handles afresh.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -77,39 +50,24 @@ impl CopyStep {
         }
     }
 
-    pub(super) fn limits(self, get: impl Fn(Option<crate::ids::StatsHandle>) -> UpgradeLimits) -> [UpgradeLimits; 2] {
+    pub(super) fn limits(self, get: impl Fn(Option<crate::ids::StatsHandle>) -> UpgradeLimits) -> CopyLimits {
         match self {
-            Self::Scaled { src_upgrade, dst_upgrade, .. } => [get(src_upgrade), get(dst_upgrade)],
+            Self::Scaled { src_upgrade, dst_upgrade, .. } => {
+                CopyLimits { source: get(src_upgrade), target: get(dst_upgrade) }
+            }
             _ => Default::default(),
         }
     }
 
-    pub(super) fn apply(
-        self,
-        dst: &mut EeUnitsComplexUnitFields,
-        src: &EeUnitsComplexUnitFields,
-        [source, target]: [UpgradeLimits; 2],
-    ) {
+    pub(super) fn apply(self, dst: &mut EeUnitsComplexUnitFields, src: &EeUnitsComplexUnitFields, limits: CopyLimits) {
         match self {
             Self::ProjectileStart => dst.projectile_start = src.projectile_start,
             Self::State { same_size } => copy_state(dst, src, same_size),
             Self::Height => dst.height = src.height,
             Self::Angles { turrets } => copy_part_angles(dst, src, turrets),
-            Self::Scaled { copy_cloakable, .. } => crate::units::unit_bulk::copy_first(
-                dst,
-                src,
-                &EeUnitsComplexCopyIn {
-                    other_max_hit_points: source.hit_points,
-                    max_hit_points: target.hit_points,
-                    other_power: source.power,
-                    power: target.power,
-                    other_flight_time: source.flight_time,
-                    flight_time: target.flight_time,
-                    other_reload_time: source.reload_time,
-                    reload_time: target.reload_time,
-                    copy_cloakable,
-                },
-            ),
+            Self::Scaled { copy_cloakable, .. } => {
+                crate::units::unit_bulk::copy_first(dst, src, limits, copy_cloakable)
+            }
             Self::Movement => {
                 dst.last_map_position = src.last_map_position;
                 dst.u0dc = src.u0dc;
