@@ -32,17 +32,7 @@ pub enum ScenarioRead {
     MiningLimit(PlayerId),
     #[cfg(test)]
     Condition(i32),
-    ClassCount,
     ClassExists(i32),
-    ClassSelectable(i32),
-    ClassCategory(i32),
-    ClassEpoch(i32),
-    ClassFamily(i32),
-    ClassAiKind(i32),
-    ClassType(i32),
-    CategoryInSet(i32, i32),
-    UnitSetCount,
-    UnitSetHas(i32, i32),
     ObjectExists(i32),
     CaptureSeed,
     PlayerId(PlayerId),
@@ -104,9 +94,6 @@ pub enum AreaTarget {
 }
 
 pub trait Host {
-    fn class_query(&mut self, op: ScenarioRead, sim_world: &crate::World) -> i64 {
-        super::world_views::Catalog(sim_world).query(op).expect("scenario class filter query")
-    }
     fn map_size(&mut self, _sim_world: &crate::World) -> (i32, i32) {
         panic!("unexpected map_size query")
     }

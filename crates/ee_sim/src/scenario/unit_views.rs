@@ -1,7 +1,6 @@
 //! Resolve saved scenario units and attribute sources, including the original
 //! class when it differs from the current class.
 
-use crate::ids::ClassId;
 use crate::ids::UnitHandle;
 use crate::scenario::attribute::UnitParts;
 use crate::scenario::host::ScenarioRead;
@@ -154,32 +153,12 @@ pub(super) fn read_attribute(world: &crate::World, unit: Option<UnitHandle>, att
         .map_or(0, |parts| parts.attribute(attribute, percent))
 }
 
-/// Class filters only inspect the class table and unit sets. These reads can
-/// run on the same borrowed world as the player's unit list.
+/// Creation and placement still read these two scalar fields.
 pub(super) fn class_read(world: &crate::World, op: ScenarioRead) -> Option<i64> {
-    use crate::app::unit_sets::{contains_in, count_in, set_handle_in};
-    let class = |index: i32, field: fn(&crate::world::unit_class_fields::EeUnitsUnitClassFields) -> i64| {
-        let slot = usize::try_from(index).ok()?;
-        world.unit_classes().at(slot).map(|row| field(&row.fields))
-    };
-    let in_set =
-        |unit_type: i32, set| ClassId::from_record(unit_type).is_some_and(|class| contains_in(world, set, class));
+    let class = |index: i32| usize::try_from(index).ok().and_then(|slot| world.unit_classes().at(slot));
     match op {
-        ScenarioRead::ClassCount => Some(world.unit_classes().len() as i64),
-        ScenarioRead::ClassExists(a) => Some(class(a, |_| 1).unwrap_or_default()),
-        ScenarioRead::ClassTileSize(a) => Some(class(a, |k| i64::from(k.tile_size)).unwrap_or_default()),
-        ScenarioRead::ClassSelectable(a) => Some(class(a, |k| i64::from(k.is_scenario_selectable)).unwrap_or_default()),
-        ScenarioRead::ClassCategory(a) => class(a, |k| k.category as i64),
-        ScenarioRead::ClassEpoch(a) => class(a, |k| i64::from(k.epoch)),
-        ScenarioRead::ClassFamily(a) => class(a, |k| k.family.raw().into()),
-        ScenarioRead::ClassAiKind(a) => class(a, |k| k.ai_kind.number().into()),
-        ScenarioRead::ClassType(a) => class(a, |k| k.unit_type.raw().into()),
-        ScenarioRead::CategoryInSet(category, set) => Some(i64::from(in_set(category, set as u32 as usize))),
-        ScenarioRead::UnitSetCount => Some(count_in(world) as i64),
-        ScenarioRead::UnitSetHas(set, category) => {
-            let index = set as u32 as usize;
-            Some(if set_handle_in(world, index).is_none() { -1 } else { i64::from(in_set(category, index)) })
-        }
+        ScenarioRead::ClassExists(slot) => Some(i64::from(class(slot).is_some())),
+        ScenarioRead::ClassTileSize(slot) => Some(class(slot).map_or(0, |row| i64::from(row.fields.tile_size))),
         _ => None,
     }
 }
@@ -189,7 +168,7 @@ mod tests {
     use super::*;
     #[test]
     fn class_queries_preserve_holes_and_negative_indices() {
-        let sim_world = &mut crate::World::new();
+        use crate::ids::ClassId;
         let owner = crate::scenario::world_views::TestOwner::new();
         owner.update(|world| {
             let mut row = crate::world::UnitClass::new();
@@ -201,20 +180,17 @@ mod tests {
         });
         use ScenarioRead::*;
         let query = |op| owner.inspect(|world| class_read(world, op));
-        assert_eq!(query(ClassCount), Some(2));
         assert_eq!(query(ClassExists(-1)), Some(0));
-        assert_eq!(query(ClassSelectable(0)), Some(0));
-        assert_eq!(query(ClassSelectable(1)), Some(1));
-        assert_eq!(query(ClassType(1)), Some(0xffff));
+        assert_eq!(query(ClassExists(0)), Some(0));
+        assert_eq!(query(ClassExists(1)), Some(1));
+        assert_eq!(query(ClassExists(65537)), Some(0));
         assert_eq!(query(ClassTileSize(1)), Some(4));
         assert_eq!(query(ClassTileSize(-1)), Some(0));
-        assert_eq!(query(ClassEpoch(1)), Some(-2));
-        assert_eq!(query(ClassFamily(0)), None);
-        assert_eq!(query(ClassCategory(65537)), None);
         assert_eq!(query(ObjectUnitCount(0)), None);
         owner.inspect(|world| {
-            let mut catalog = crate::scenario::world_views::Catalog(world);
-            assert_eq!(crate::scenario::object::eligible_classes(&mut catalog, 0, sim_world), [ClassId::new(0xffff)]);
+            assert_eq!(world.unit_classes().len(), 2);
+            assert_eq!(crate::scenario::object::eligible_classes(world, 0), [ClassId::new(0xffff)]);
+            assert!(crate::scenario::object::eligible_classes(world, 0xf).is_empty());
         });
     }
 

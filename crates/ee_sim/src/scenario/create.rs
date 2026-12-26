@@ -143,7 +143,6 @@ fn installed_near(
     map: &crate::world::Map,
     records: &super::world_views::ScenarioRecords<'_>,
     f: &EeScenarioObjectFields,
-    sim_world: &crate::World,
 ) -> bool {
     let lists = records.lists();
     let Some(source) = lists.object(f.near_object as usize) else { return false };
@@ -166,7 +165,7 @@ fn installed_near(
     let members = if anchor.selected_by_check != 0 && !source.units.items.is_empty() {
         source.units.items.clone()
     } else {
-        let Some(candidates) = records.rebuild_candidates(f.near_object, &mut geometry, sim_world) else {
+        let Some(candidates) = records.rebuild_candidates(f.near_object, &mut geometry) else {
             return false;
         };
         candidates.members
@@ -297,7 +296,6 @@ pub(super) fn installed_creation(
     trigger: super::trigger_members::OfflineTrigger,
     object: &super::elements::EESMObject,
     continents: Option<&crate::astar::cm::EeAStarCmRecord>,
-    sim_world: &crate::World,
 ) -> bool {
     use crate::unit_ids::EEUnitCategory as Category;
 
@@ -366,7 +364,7 @@ pub(super) fn installed_creation(
         (0, 0, _) if off_map => marker,
         (1, 0, Some(a)) if a.fields.select_mode == 1 => land && installed_continent(world, map, a, continents),
         (1, 0, Some(a)) => installed_rectangle(map, a),
-        (0, 1, _) => land && installed_near(world, map, &records, f, sim_world),
+        (0, 1, _) => land && installed_near(world, map, &records, f),
         _ => false,
     };
     if !supported {

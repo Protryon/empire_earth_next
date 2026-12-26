@@ -1067,7 +1067,6 @@ fn names_graphics_and_casts_resolve_only_current_members() {
                 &obj.fields,
                 &obj.units.items,
                 &[PlayerId::GAIA],
-                world
             ),
             [saved, saved]
         );
@@ -1077,7 +1076,6 @@ fn names_graphics_and_casts_resolve_only_current_members() {
             &obj.fields,
             &obj.units.items,
             &[PlayerId::new(1).unwrap()],
-            world
         )
         .is_empty());
     });

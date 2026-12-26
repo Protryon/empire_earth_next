@@ -90,7 +90,6 @@ impl Host for World {
             ScenarioRead::PlayerId(a) => a.raw().into(),
             ScenarioRead::Enemy(a, b) => (a != b) as i64,
             ScenarioRead::CaptureSeed => -1,
-            ScenarioRead::ClassSelectable(a) => (a != 99) as i64,
             ScenarioRead::ObjectExists(a) => self.objects.contains_key(&a) as i64,
             ScenarioRead::MapTileExists(a, _b) => (a >= 0) as i64,
             ScenarioRead::Random(a, b) => {
