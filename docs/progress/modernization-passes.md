@@ -596,3 +596,29 @@ checksums. Chromium exercised the controls, saved and reloaded
 from IndexedDB and played to the end on WebGPU and WebGL 2.
 A fresh worker resumed a 1,126,447-byte save and agreed through
 tick 742.
+
+### With post-load logging and the browser save library
+
+With the [new berry placement rule](../Ai/CLASSIC_BERRY_SETTLEMENTS.md)
+on both sides, the six games at `00a9e2dce4` and `9cae8e35fd`
+matched for 18,516 ticks and 31,154 decisions. The new
+[game log](../Ai/CLASSIC_SAVE_REPLAY.md) records losses and deposits
+from the first tick on a load. Its replay tools passed 75 tests.
+The forage observer now checks the actual tick bytes on each
+comparison, even when a rewrite leaves the file length and timestamp
+unchanged.
+
+The HUD shares order and economy code between the desktop and
+the browser. Both profiles linked at `76e2d1236a`. The Linux gate
+passed 10,866 tests with ten ignored, and Clippy passed for Linux,
+Windows and macOS. All eight live cases passed. Chromium exercised
+research, named and quick saves, fresh-profile imports, camera and
+control groups, version and write failures. The 48 openings agreed
+with desktop. Replaying the browser's orders in native Rust matched
+all 219 samples across a victory and a defeat.
+
+The age test at `8cb1bd140b` reads the food balance on the same
+tick as the research order. In the original 224-tick interval
+the workers deposited 15 food. With research the stock fell from
+1,130 to 23. Without it the stock rose to 1,145. Both runs confirm
+the displayed cost of 1,122. The immediate balance was eight food.
