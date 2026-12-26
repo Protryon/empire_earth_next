@@ -346,7 +346,6 @@ impl<T: super::host::Host> CalamityEffects for T {
         recorded_target(self.record(Trace::CalType, &[kind.raw().into()]))
     }
     fn cast_immediate(&mut self, kind: CalamityId, request: ImmediateCast, sim_world: &mut crate::World) {
-        use super::host::ScenarioRead;
         let issue = |host: &mut Self, [x, y]: [i32; 2], target: i64, destination: CastTarget| {
             if host.record(Trace::CalCanCast, &[i64::from(x), i64::from(y), target]) == 0 {
                 return;
@@ -363,11 +362,10 @@ impl<T: super::host::Host> CalamityEffects for T {
             ImmediateCast::At { tile, destination } => issue(self, tile, -1, destination),
             ImmediateCast::Object { object, mode } => {
                 let mut index = 0;
-                while index < self.read(ScenarioRead::ObjectUnitCount(object as i32), sim_world) as u32 {
-                    let id = self.read(ScenarioRead::ObjectUnitAt(object as i32, index as i32), sim_world);
-                    if let Some(unit) = self.effect_unit(id as u32, sim_world) {
+                while let Some(id) = self.member_at(object, index, sim_world) {
+                    if let Some(unit) = self.effect_unit(id.raw(), sim_world) {
                         let tile = unit.tile_or_far().into();
-                        issue(self, tile, u32::try_from(id).map_or(-1, i64::from), mode.destination(id as u32, tile));
+                        issue(self, tile, i64::from(id.raw()), mode.destination(id.raw(), tile));
                     }
                     index += 1;
                 }

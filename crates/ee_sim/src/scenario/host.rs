@@ -36,8 +36,6 @@ pub enum ScenarioRead {
     Condition(i32),
     CaptureSeed,
     PlayerId(PlayerId),
-    ObjectUnitCount(i32),
-    ObjectUnitAt(i32, i32),
     World,
 }
 
@@ -85,6 +83,14 @@ pub enum AreaTarget {
 }
 
 pub trait Host {
+    /// Effects use the starting count as a bound. Each lookup consults the
+    /// current list because a callback can replace or remove members.
+    fn member_count(&self, _object: u32, _world: &crate::World) -> usize {
+        panic!("unexpected object member count")
+    }
+    fn member_at(&self, _object: u32, _index: usize, _world: &crate::World) -> Option<crate::ids::SavedUnitId> {
+        panic!("unexpected object member")
+    }
     /// The retained object's selection filter, including zero for an
     /// object that is present but doesn't filter by selection.
     fn selection_check(&self, _object: u32, _world: &crate::World) -> Option<u32> {
@@ -274,6 +280,27 @@ impl EeScenarioHost<'_> {
 
 #[cfg(not(test))]
 impl Host for EeScenarioHost<'_> {
+    fn member_count(&self, object: u32, world: &crate::World) -> usize {
+        self.scene.records(
+            |records| records.current_lists().object(object as usize).map_or(0, |object| object.units.items.len()),
+            world,
+        )
+    }
+    fn member_at(&self, object: u32, index: usize, world: &crate::World) -> Option<crate::ids::SavedUnitId> {
+        self.scene.records(
+            |records| {
+                records
+                    .current_lists()
+                    .object(object as usize)?
+                    .units
+                    .items
+                    .get(index)
+                    .copied()
+                    .map(crate::ids::SavedUnitId::new)
+            },
+            world,
+        )
+    }
     fn selection_check(&self, object: u32, world: &crate::World) -> Option<u32> {
         self.scene.selection_check(object, world)
     }

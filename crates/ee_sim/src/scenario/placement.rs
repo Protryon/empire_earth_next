@@ -373,7 +373,7 @@ pub fn find_placement<H: Host>(
         if near != 0
             && has_object
             && ((h.selection_check(object, sim_world).is_some_and(|check| check != 0)
-                && h.read(ScenarioRead::ObjectUnitCount(object as i32), sim_world) > 0)
+                && h.member_count(object, sim_world) > 0)
                 || h.evaluate_members(object, false, sim_world))
         {
             for source in h.placement_sources(object, mode, sim_world) {
@@ -530,6 +530,9 @@ mod tests {
     }
 
     impl Host for World {
+        fn member_count(&self, _object: u32, _world: &crate::World) -> usize {
+            self.object.len()
+        }
         fn selection_check(&self, object: u32, _world: &crate::World) -> Option<u32> {
             (object == 1).then_some(self.selected_by)
         }
@@ -594,8 +597,6 @@ mod tests {
         }
         fn read(&mut self, op: ScenarioRead, _sim_world: &mut crate::World) -> i64 {
             match op {
-                ScenarioRead::ObjectUnitCount(_a) => self.object.len() as i64,
-                ScenarioRead::ObjectUnitAt(_a, b) => self.object[b as usize] as i64,
                 ScenarioRead::Random(a, b) => {
                     self.log.push(format!("random {a} {b}"));
                     if self.draws.is_empty() {

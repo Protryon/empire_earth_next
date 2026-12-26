@@ -482,6 +482,12 @@ mod tests {
     }
 
     impl Host for World {
+        fn member_count(&self, _object: u32, _world: &crate::World) -> usize {
+            1
+        }
+        fn member_at(&self, _object: u32, index: usize, _world: &crate::World) -> Option<crate::ids::SavedUnitId> {
+            (index == 0).then(|| crate::ids::SavedUnitId::new(1))
+        }
         fn selection_check(&self, _object: u32, _world: &crate::World) -> Option<u32> {
             Some(0)
         }
@@ -508,8 +514,6 @@ mod tests {
                 ScenarioRead::PlayerComputer(a) => (a.raw() == 2) as i64,
                 ScenarioRead::CaptureSeed => -1,
                 // the target object's one unit 1 at (5, 1), unit 3 at (5, 0), the rest further; sight 1.5
-                ScenarioRead::ObjectUnitCount(_a) => 1,
-                ScenarioRead::ObjectUnitAt(_a, _b) => 1,
                 _ => panic!("read {op:?}"),
             }
         }

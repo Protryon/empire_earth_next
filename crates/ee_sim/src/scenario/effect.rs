@@ -203,9 +203,11 @@ pub(crate) fn unit<H: EffectHost>(h: &mut H, id: i64, sim_world: &crate::World) 
     h.effect_unit(id as u32, sim_world).unwrap_or_else(EffectUnit::missing)
 }
 
+#[cfg(test)]
 pub(crate) fn exists<H: EffectHost>(h: &mut H, id: i64, sim_world: &crate::World) -> bool {
     h.effect_unit(id as u32, sim_world).is_some()
 }
+#[cfg(test)]
 pub(crate) fn alive_complex<H: EffectHost>(h: &mut H, id: i64, sim_world: &crate::World) -> bool {
     unit(h, id, sim_world).alive_complex()
 }
@@ -214,14 +216,14 @@ pub(crate) fn tile<H: EffectHost>(h: &mut H, id: i64, sim_world: &crate::World) 
     (x.into(), y.into())
 }
 
-/// The object's unit count (`units.size()`).
-pub(crate) fn count<H: EffectHost>(h: &mut H, object: u32, sim_world: &mut crate::World) -> u32 {
-    h.read(ScenarioRead::ObjectUnitCount(object as i32), sim_world) as u32
+#[cfg(test)]
+pub(crate) fn count<H: EffectHost>(h: &H, object: u32, sim_world: &crate::World) -> usize {
+    h.member_count(object, sim_world)
 }
 
-/// The object's unit `i` (`units[i]`).
-pub(crate) fn unit_at<H: EffectHost>(h: &mut H, object: u32, i: u32, sim_world: &mut crate::World) -> i64 {
-    h.read(ScenarioRead::ObjectUnitAt(object as i32, i as i32), sim_world)
+#[cfg(test)]
+pub(crate) fn unit_at<H: EffectHost>(h: &H, object: u32, i: usize, sim_world: &crate::World) -> i64 {
+    i64::from(h.member_at(object, i, sim_world).expect("fixture member").raw())
 }
 
 /// A missing object never satisfies the check.
@@ -572,12 +574,11 @@ fn set_units_owner<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_wor
     if h.prepare_object(e.object, ObjectUse::Units, sim_world).is_none() {
         return; // (the original read through a missing object)
     }
-    let n = count(h, e.object, sim_world);
+    let n = h.member_count(e.object, sim_world);
     let mut units = Vec::new();
     for i in 0..n {
-        let id = unit_at(h, e.object, i, sim_world);
-        let target = unit(h, id, sim_world);
-        if target.hit_points > 0 {
+        let Some(id) = h.member_at(e.object, i, sim_world) else { break };
+        if let Some(target) = h.effect_unit(id.raw(), sim_world).filter(|u| u.hit_points > 0) {
             let farm = target.unit_type == known::unit::B_FARM;
             units.push((farm, target.id, id));
         }
@@ -585,12 +586,12 @@ fn set_units_owner<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_wor
     // EESMUnitPriorityLess: non-farms first, then the higher id first (a total order: ids are unique)
     units.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
     for &(_, _, id) in &units {
-        if unit(h, id, sim_world).hit_points <= 0 {
+        if h.effect_unit(id.raw(), sim_world).is_none_or(|u| u.hit_points <= 0) {
             continue;
         }
         let player = PlayerReference(e.new_owner).owner(h, sim_world);
         if let Some(player) = player.filter(|&player| player != PlayerId::GAIA) {
-            h.convert_unit(id as u32, player, sim_world);
+            h.convert_unit(id.raw(), player, sim_world);
         }
     }
 }
@@ -650,23 +651,23 @@ fn set_units_stance<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_wo
         }
         Some(Stance::Explore | Stance::Idle | Stance::TownPatrol) | None => {}
     }
-    for i in 0..count(h, e.object, sim_world) {
-        let id = unit_at(h, e.object, i, sim_world);
-        if !alive_complex(h, id, sim_world) {
+    for i in 0..h.member_count(e.object, sim_world) {
+        let Some(id) = h.member_at(e.object, i, sim_world) else { break };
+        if !h.effect_unit(id.raw(), sim_world).is_some_and(|u| u.alive_complex()) {
             continue;
         }
         match stance {
             Some(Stance::Explore) => {
-                h.explore(id as u32, sim_world);
+                h.explore(id.raw(), sim_world);
             }
             Some(Stance::Idle) => {
-                h.clear_queue(id as u32, 0, sim_world);
-                let flying = unit(h, id, sim_world).flies();
+                h.clear_queue(id.raw(), 0, sim_world);
+                let flying = h.effect_unit(id.raw(), sim_world).is_some_and(|u| u.flies());
                 let action = if flying { EEUnitActionID::kActionCircle } else { EEUnitActionID::kActionIdle };
-                h.unit_action(id as u32, action, sim_world);
+                h.unit_action(id.raw(), action, sim_world);
             }
             Some(Stance::TownPatrol) => {
-                h.patrol_town(id as u32, sim_world);
+                h.patrol_town(id.raw(), sim_world);
             }
             _ => {}
         }
@@ -710,13 +711,10 @@ fn change_attribute<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_wo
                     }
                 }
             } else {
-                let n = count(h, e.object, sim_world);
+                let n = h.member_count(e.object, sim_world);
                 for i in 0..n {
-                    let id = unit_at(h, e.object, i, sim_world);
-                    let u = unit(h, id, sim_world);
-                    if u.hit_points <= 0 {
-                        continue;
-                    }
+                    let Some(id) = h.member_at(e.object, i, sim_world) else { break };
+                    let Some(u) = h.effect_unit(id.raw(), sim_world).filter(|u| u.hit_points > 0) else { continue };
                     let target = (u.unit_type, u.player);
                     if !targets.contains(&target) {
                         targets.push(target);
@@ -787,11 +785,11 @@ pub fn script_camera<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_w
         && e.location_object == e.target_object
     {
         evaluate(h, e.location_object, sim_world);
-        let n = count(h, e.location_object, sim_world);
-        let units: Vec<i64> = (0..n).map(|i| unit_at(h, e.location_object, i, sim_world)).collect();
+        let n = h.member_count(e.location_object, sim_world);
+        let units: Vec<_> = (0..n).map_while(|i| h.member_at(e.location_object, i, sim_world)).collect();
         let mut all = true;
         for &id in &units {
-            if unit(h, id, sim_world).unit_type != known::unit::X_CAMERA_OBJECT {
+            if h.effect_unit(id.raw(), sim_world).is_none_or(|u| u.unit_type != known::unit::X_CAMERA_OBJECT) {
                 all = false;
             }
         }
@@ -803,7 +801,7 @@ pub fn script_camera<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_w
                 .enumerate()
                 .map(|(j, id)| {
                     let step = if count == 1 || j != 0 { duration } else { 0 };
-                    (crate::ids::SavedUnitId::new(id as u32), step)
+                    (id, step)
                 })
                 .collect();
             h.camera_path(level, keys, sim_world);
@@ -816,11 +814,8 @@ pub fn script_camera<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_w
     let mut start = NO_POINT;
     let first_unit = |sim_world: &mut crate::World, h: &mut H, o: u32| -> Option<u32> {
         evaluate(h, o, sim_world);
-        if count(h, o, sim_world) == 0 {
-            return None;
-        }
-        let id = unit_at(h, o, 0, sim_world);
-        (exists(h, id, sim_world) && id >= 0).then_some(id as u32)
+        let id = h.member_at(o, 0, sim_world)?;
+        h.effect_unit(id.raw(), sim_world).map(|_| id.raw())
     };
     if e.uses_location_area {
         if let Some(p) = area_point(h, e.location_area, sim_world) {

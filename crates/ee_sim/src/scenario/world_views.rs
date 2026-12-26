@@ -1513,7 +1513,7 @@ pub(super) fn fixed_player_condition(
 pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead, sim_world: &crate::World) -> Option<i64> {
     use ScenarioRead::*;
     match op {
-        Population(_) | ObjectUnitCount(_) | ObjectUnitAt(..) => {}
+        Population(_) => {}
         Random(..) | CaptureSeed | PopulationLimit(_) => return None,
         _ if scene.offline.is_none() => return published_field(sim_world, scene.view(sim_world), op),
         _ => {}
@@ -1559,12 +1559,6 @@ impl ScenarioRecords<'_> {
     fn scalar(&self, op: ScenarioRead) -> Option<i64> {
         use ScenarioRead::*;
         Some(match op {
-            ObjectUnitCount(index) => {
-                self.current_lists().object(index as usize).expect("live object").units.items.len() as i64
-            }
-            ObjectUnitAt(index, i) => {
-                i64::from(self.current_lists().object(index as usize).expect("live object").units.items[i as usize])
-            }
             Population(slot) => {
                 let Some(player) = roster_player(self.world, self.view, slot) else {
                     return Some(0);
