@@ -6,6 +6,7 @@
 
 use std::fmt::Write as _;
 
+use crate::units::improvement::StatChange;
 use crate::units::stats::EeUnitsUnitClassUpgradeFields;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
@@ -87,37 +88,31 @@ pub fn reset(cx: &mut EeUnitsComplexUnitFields, input: &EeUnitsComplexResetIn) {
     };
 }
 
-/// The maxima `CopyFrom` scales by: the replaced unit's (`other_*`) and this unit's (`GetUpgrade(type)->m*`), and
-/// whether the camouflage power lets the cloakable flag come over (both classes in its unit set).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeUnitsComplexCopyIn {
-    pub other_max_hit_points: i32,
-    pub max_hit_points: i32,
-    pub other_power: i32,
+/// The four maxima used to scale the replacement unit.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct UpgradeLimits {
+    pub hit_points: i32,
     pub power: i32,
-    pub other_flight_time: i32,
     pub flight_time: i32,
-    pub other_reload_time: i32,
     pub reload_time: i32,
-    pub copy_cloakable: bool,
 }
 
-/// `(float)value / maximum` as the original divided (a `long` over a `long` maximum converted to float).
-#[allow(clippy::cast_precision_loss)]
-fn fraction(value: i32, maximum: i32) -> f32 {
-    value as f32 / maximum as f32
-}
-
-/// `UMFloatToLong(maximum * fraction)`.
-#[allow(clippy::cast_precision_loss)]
-fn scaled(maximum: i32, fraction: f32) -> i32 {
-    ee_base::math::um::lrintf(maximum as f32 * fraction)
+/// Copying reads both sets of maxima before borrowing the units for writing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(in crate::units) struct CopyLimits {
+    pub source: UpgradeLimits,
+    pub target: UpgradeLimits,
 }
 
 /// `CopyFrom`'s first block (0x5f713d, after the sound): the timers and plain state, the hit points, power, flight
 /// time and reload timer scaled to this unit's maxima, the flags, and the camouflage timers (the cloakable flag only
 /// when `copy_cloakable`), in the original's order.
-pub fn copy_first(cx: &mut EeUnitsComplexUnitFields, other: &EeUnitsComplexUnitFields, input: &EeUnitsComplexCopyIn) {
+pub(in crate::units) fn copy_first(
+    cx: &mut EeUnitsComplexUnitFields,
+    other: &EeUnitsComplexUnitFields,
+    CopyLimits { source, target }: CopyLimits,
+    copy_cloakable: bool,
+) {
     cx.velocity = other.velocity;
     cx.f220 = other.f220;
     cx.f21c = other.f21c;
@@ -135,23 +130,12 @@ pub fn copy_first(cx: &mut EeUnitsComplexUnitFields, other: &EeUnitsComplexUnitF
     cx.open_fraction = other.open_fraction;
     cx.experience = other.experience;
     cx.num_attackers = other.num_attackers;
-    let f = fraction(other.last_hit_points, input.other_max_hit_points);
-    cx.last_hit_points = scaled(input.max_hit_points, f);
-    #[allow(clippy::cast_precision_loss)]
-    let maximum = input.other_power as f32;
-    let f = if maximum > 0.0 {
-        #[allow(clippy::cast_precision_loss)]
-        let power = other.power as f32;
-        power / maximum
-    } else {
-        0.0
-    };
-    cx.power = scaled(input.power, f);
+    cx.last_hit_points = StatChange { old: source.hit_points, new: target.hit_points }.copied(other.last_hit_points);
+    cx.power =
+        if source.power > 0 { StatChange { old: source.power, new: target.power }.copied(other.power) } else { 0 };
     cx.power_regen_timer = other.power_regen_timer;
-    let f = fraction(other.flight_time, input.other_flight_time);
-    cx.flight_time = scaled(input.flight_time, f);
-    let f = fraction(other.reload_timer, input.other_reload_time);
-    cx.reload_timer = scaled(input.reload_time, f);
+    cx.flight_time = StatChange { old: source.flight_time, new: target.flight_time }.copied(other.flight_time);
+    cx.reload_timer = StatChange { old: source.reload_time, new: target.reload_time }.copied(other.reload_timer);
     cx.ammunition = other.ammunition;
     cx.weapon_tag_point = 0;
     cx.is_commandable = other.is_commandable;
@@ -165,7 +149,7 @@ pub fn copy_first(cx: &mut EeUnitsComplexUnitFields, other: &EeUnitsComplexUnitF
     cx.is_locked = other.is_locked;
     cx.is_packed = other.is_packed;
     cx.is_special_attack = other.is_special_attack;
-    if input.copy_cloakable {
+    if copy_cloakable {
         cx.is_cloakable = other.is_cloakable;
     }
     cx.camouflage_timer = other.camouflage_timer;

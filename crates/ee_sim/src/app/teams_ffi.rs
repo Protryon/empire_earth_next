@@ -15,8 +15,6 @@ pub fn count_in(world: &crate::World) -> usize {
 pub struct TeamSnapshot {
     pub teams: Arc<Teams>,
     pub area_ids: crate::units::player_areas::AreaIds,
-    /// Eligible teams in match order. Empty for membership-only reads.
-    pub standings: Vec<Standing>,
 }
 
 impl TeamSnapshot {
@@ -28,14 +26,9 @@ impl TeamSnapshot {
     }
 }
 
-/// Capture all countdown inputs under the same borrow as the team list.
-/// Zero disables the wonder rule and skips all player and unit lookups.
-pub fn snapshot_with_wonders(world: &crate::World, needed: u32) -> TeamSnapshot {
-    TeamSnapshot {
-        teams: Arc::clone(&world.teams),
-        area_ids: world.area_ids,
-        standings: standings_in(world, needed as usize),
-    }
+/// The records copied into a save never need to visit a team's units.
+pub fn snapshot(world: &crate::World) -> TeamSnapshot {
+    TeamSnapshot { teams: Arc::clone(&world.teams), area_ids: world.area_ids }
 }
 
 /// Player slots for this team, empty when absent.
@@ -43,12 +36,25 @@ pub fn players_in(world: &crate::World, team: usize) -> &[PlayerId] {
     world.teams.get(team).map_or(&[], Vec::as_slice)
 }
 
-/// Current team membership and the first `needed` timestamps per player.
-/// The winning entry is selected afterwards, without retaining unit handles.
-pub struct Standing {
-    /// Index in the matching TeamSnapshot, even when previous teams are ineligible.
-    pub team_index: usize,
-    pub wonders: Vec<(u32, PlayerId)>,
+/// Earlier completion wins. The lower player number breaks a tie.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(crate) struct Wonder {
+    pub built_ms: u32,
+    pub player: PlayerId,
+}
+
+fn winning_wonder(wonders: impl Iterator<Item = Wonder>, needed: usize, entries: &mut Vec<Wonder>) -> Option<Wonder> {
+    let index = needed.checked_sub(1)?;
+    if index == 0 {
+        return wonders.min();
+    }
+    entries.clear();
+    entries.extend(wonders);
+    if index >= entries.len() {
+        return None;
+    }
+    entries.sort();
+    Some(entries[index])
 }
 
 fn wonders(world: &crate::World, player: PlayerId) -> &[UnitHandle] {
@@ -56,25 +62,21 @@ fn wonders(world: &crate::World, player: PlayerId) -> &[UnitHandle] {
     lists.map_or(&[][..], |l| l.wonders.as_slice())
 }
 
-fn standings_in(world: &crate::World, needed: usize) -> Vec<Standing> {
-    let mut standings = Vec::new();
-    if needed == 0 {
-        return standings;
-    }
-    for (team_index, players) in world.teams.iter().enumerate() {
-        let mut entries = Vec::new();
-        for &id in players {
-            for &handle in wonders(world, id).iter().take(needed) {
+/// In match order, yield each eligible team's original index and the wonder
+/// that started its clock. Keep just one scratch list across teams.
+pub(crate) fn standings_in(world: &crate::World, needed: usize) -> impl Iterator<Item = (usize, Wonder)> + '_ {
+    let teams = if needed == 0 { &[][..] } else { world.teams.as_slice() };
+    let mut entries = Vec::new();
+    teams.iter().enumerate().filter_map(move |(team_index, players)| {
+        let candidates = players.iter().flat_map(|&player| {
+            wonders(world, player).iter().take(needed).map(move |&handle| {
                 // The wonder's construction time occupies its cloak word.
-                let time = crate::units::rec::unit_in(world, handle).map_or(0, |unit| unit.complex.cloaked);
-                entries.push((time, id));
-            }
-        }
-        if entries.len() >= needed {
-            standings.push(Standing { team_index, wonders: entries });
-        }
-    }
-    standings
+                let built_ms = crate::units::rec::unit_in(world, handle).map_or(0, |unit| unit.complex.cloaked);
+                Wonder { built_ms, player }
+            })
+        });
+        Some((team_index, winning_wonder(candidates, needed, &mut entries)?))
+    })
 }
 
 pub fn has_enough_wonders_in(w: &crate::World, team: usize) -> bool {
@@ -239,8 +241,8 @@ mod tests {
         set_team_in(&mut second, 0, &seats([4]));
         first.area_ids.town = 11;
         second.area_ids.town = 22;
-        let saved = snapshot_with_wonders(&first, 0);
-        let other = snapshot_with_wonders(&second, 0);
+        let saved = snapshot(&first);
+        let other = snapshot(&second);
         clear_in(&mut first);
         assert_eq!(saved.sole_team(), Some(seats([1, 3]).as_slice()));
         assert_eq!(saved.area_ids.town, 11);
@@ -252,16 +254,15 @@ mod tests {
     fn the_store_answers_count_players_and_membership() {
         let mut w = crate::World::new();
         append_in(&mut w, vec![seats([1, 3]), seats([2])]);
-        let saved = snapshot_with_wonders(&w, 0);
+        let saved = snapshot(&w);
         assert_eq!(saved.teams.len(), 2);
         assert_eq!(saved.sole_team(), None);
-        assert!(saved.standings.is_empty());
         assert!(contains_in(&w, 0, seat(3)) && !contains_in(&w, 1, seat(3)) && !contains_in(&w, 9, seat(1)));
         clear_in(&mut w);
         assert!(all_in(&w).is_empty());
         assert_eq!(*saved.teams, vec![seats([1, 3]), seats([2])]);
         append_in(&mut w, vec![vec![]]);
-        assert_eq!(snapshot_with_wonders(&w, 0).sole_team(), Some([].as_slice()));
+        assert_eq!(snapshot(&w).sole_team(), Some([].as_slice()));
     }
 
     #[test]
@@ -279,19 +280,27 @@ mod tests {
         }
         set_team_in(&mut world, 1, &seats([1]));
         set_team_in(&mut world, 2, &seats([2]));
-        let teams = standings_in(&world, 1);
-        assert_eq!(teams.len(), 2);
-        assert_eq!(world.teams[teams[0].team_index], seats([3, 2]));
-        assert_eq!(teams[0].wonders, [(u32::MAX, seat(3)), (0, seat(2))]);
-        assert_eq!(teams[1].team_index, 2);
-        assert_eq!(world.teams[teams[1].team_index], seats([2]));
-        assert_eq!(teams[1].wonders, [(0, seat(2))]);
-        let two = standings_in(&world, 2);
-        assert_eq!(two.len(), 1);
-        assert_eq!(two[0].team_index, 0);
-        assert_eq!(two[0].wonders, [(u32::MAX, seat(3)), (0, seat(3)), (0, seat(2))]);
-        assert!(standings_in(&world, 0).is_empty());
-        assert!(standings_in(&world, 4).is_empty());
+        let winner = |slot| Wonder { built_ms: 0, player: seat(slot) };
+        assert!(standings_in(&world, 1).eq([(0, winner(2)), (2, winner(2))]));
+        assert!(standings_in(&world, 2).eq([(0, winner(3))]));
+        assert!(standings_in(&world, 3).eq([(0, Wonder { built_ms: u32::MAX, player: seat(3) })]));
+        assert!(standings_in(&world, 0).next().is_none());
+        assert!(standings_in(&world, 4).next().is_none());
+    }
+
+    #[test]
+    fn the_required_wonder_uses_time_then_player() {
+        let wonder = |built_ms, slot| Wonder { built_ms, player: seat(slot) };
+        let entries = [wonder(5000, 3), wonder(1000, 2), wonder(1000, 1), wonder(9000, 2)];
+        let mut sorted = entries;
+        sorted.sort();
+        let mut scratch = Vec::new();
+        assert_eq!(winning_wonder(entries.into_iter(), 0, &mut scratch), None);
+        assert_eq!(winning_wonder(entries.into_iter(), 1, &mut scratch), Some(wonder(1_000, 1)));
+        assert_eq!(scratch.capacity(), 0);
+        for needed in 2..=entries.len() + 1 {
+            assert_eq!(winning_wonder(entries.into_iter(), needed, &mut scratch), sorted.get(needed - 1).copied());
+        }
     }
 
     #[test]

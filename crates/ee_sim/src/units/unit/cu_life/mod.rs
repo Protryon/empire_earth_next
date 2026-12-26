@@ -18,10 +18,11 @@ use crate::units::cu_body::*;
 #[cfg(test)]
 use crate::units::cu_records::Field;
 use crate::units::cu_records::{Change, ClassField, FloatField, LinkedUnit, Query};
-use crate::units::unit_bulk::{EeUnitsComplexCopyIn, EeUnitsComplexResetIn};
+use crate::units::unit_bulk::{CopyLimits, EeUnitsComplexResetIn};
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsOrbital, EeUnitsRtsUnitFields, EeUnitsWheel};
 use ee_data::known;
 
+pub use crate::units::unit_bulk::UpgradeLimits;
 #[cfg(test)]
 pub use aside::is_next_to_tile;
 pub(super) use aside::next_to_tile;
@@ -31,7 +32,7 @@ use aside::AsideRecords;
 pub(super) use copy::inherited_behavior;
 #[cfg(test)]
 use copy::CopyPair;
-pub use copy::{copy_from, CopyStep, PassengerTransfer, UpgradeLimits};
+pub use copy::{copy_from, CopyStep, PassengerTransfer};
 #[cfg(test)]
 use fanaticism::fanaticism_pulse;
 #[cfg(test)]

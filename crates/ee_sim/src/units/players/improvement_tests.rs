@@ -5,6 +5,19 @@ use crate::game_ids::EEImprovementKind::*;
 use std::collections::VecDeque;
 
 #[test]
+fn replacement_uses_the_original_fraction_and_runtime_rounding() {
+    let change = |old, new| StatChange { old, new };
+    // Rounding the fraction to f32 gives a product just above 28.5.
+    // Multiplying before dividing would give exactly 28.5 and round to 28.
+    assert_eq!(change(10, 95).copied(3), 29);
+    assert_eq!(change(2, 5).copied(-1), -2);
+    assert_eq!(change(0, 10).copied(0), 0);
+    assert_eq!(change(0, 10).copied(1), 0);
+    assert_eq!(change(1, i32::MAX).copied(1), i32::MIN);
+    assert_eq!(change(1, i32::MAX).copied(2), 0);
+}
+
+#[test]
 fn scenario_effects_and_class_improvements_keep_distinct_rounding_rules() {
     use crate::tech::effects::MaximumChange;
     let signed = |old, new| StatChange { old, new };

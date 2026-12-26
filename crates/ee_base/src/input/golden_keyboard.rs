@@ -31,7 +31,7 @@ fn dump_keyboard(k: &Keyboard) -> String {
             continue;
         }
         let (v, pa, ua) = (k.value(i), k.pressed_amount(i), k.unpressed_amount(i));
-        let (d, t) = (k.double[i], k.press_time[i]);
+        let (d, t) = (k.presses[i].double, k.presses[i].time_ms);
         if st != 0 || l != 0 || v != 0 || pa != 0 || ua != 0 || d || t != 0 {
             s += &format!(" {i}:{st},{l},{v},{pa},{ua},{},{t}", d as i32);
         }
@@ -85,7 +85,7 @@ fn dump_mouse(m: &Mouse) -> String {
             m.pressed_amount(3 + b),
             m.unpressed_amount(3 + b),
             m.just_double_pressed(3 + b) as i32,
-            m.press_time[b]
+            m.presses[b].time_ms
         );
     }
     s
@@ -93,11 +93,11 @@ fn dump_mouse(m: &Mouse) -> String {
 
 /// Replays one trace -> (lines checked, sequences with a differing line, the first difference).
 fn replay(text: &str) -> (usize, usize, Option<String>) {
-    let names = Keyboard::new(None, None, 0, 250);
+    let names = Keyboard::new(None, None);
     let mut devices = [Device::new(), Device::new()];
     let mut window: u32 = 250;
     let mut time: u32 = 0;
-    let mut k = Keyboard::new(None, None, 0, 250);
+    let mut k = Keyboard::new(None, None);
     let mut m = Mouse::new(None);
     let (mut checked, mut failed, mut skipping, mut first) = (0, 0, false, None);
     for (number, line) in text.lines().enumerate() {
@@ -124,7 +124,7 @@ fn replay(text: &str) -> (usize, usize, Option<String>) {
                 None
             }
             "new" => {
-                k = Keyboard::new(None, Some(&mut devices[0]), 0, window);
+                k = Keyboard::new(None, Some(&mut devices[0]));
                 m = Mouse::new(Some(&mut devices[1]));
                 None
             }
@@ -162,7 +162,7 @@ fn replay(text: &str) -> (usize, usize, Option<String>) {
                 None
             }
             "kres" => {
-                k.resume(Some(&mut devices[0]), time, window);
+                k.resume(Some(&mut devices[0]));
                 None
             }
             "ksus" => {

@@ -76,43 +76,45 @@ fn other() -> EeUnitsComplexUnitFields {
 
 #[test]
 fn copy_scales_the_fractions_to_this_units_maxima() {
-    let input = EeUnitsComplexCopyIn {
-        other_max_hit_points: 100,
-        max_hit_points: 300,
-        other_power: 60,
-        power: 10,
-        other_flight_time: 100,
-        flight_time: 40,
-        other_reload_time: 2000,
-        reload_time: 3000,
-        copy_cloakable: false,
+    let mut limits = CopyLimits {
+        source: UpgradeLimits { hit_points: 100, power: 60, flight_time: 100, reload_time: 2000 },
+        target: UpgradeLimits { hit_points: 300, power: 10, flight_time: 40, reload_time: 3000 },
     };
     let mut cx = EeUnitsComplexUnitFields::default();
-    copy_first(&mut cx, &other(), &input);
+    copy_first(&mut cx, &other(), limits, false);
     assert_eq!(cx.velocity, 2.5);
     assert_eq!((cx.last_hit_points, cx.power, cx.flight_time, cx.reload_timer), (150, 5, 10, 1500));
     assert!(!cx.is_cloakable, "the camouflage set decides the cloakable flag");
     assert_eq!(cx.camouflage_timer, 5);
-    copy_first(&mut cx, &other(), &EeUnitsComplexCopyIn { other_power: 0, copy_cloakable: true, ..input });
+    limits.source.power = 0;
+    copy_first(&mut cx, &other(), limits, true);
     assert_eq!(cx.power, 0, "no power maximum: a fraction of 0");
     assert!(cx.is_cloakable);
 }
 
 #[test]
+fn only_power_skips_a_negative_maximum() {
+    let limits = CopyLimits {
+        source: UpgradeLimits { hit_points: -100, power: -60, flight_time: -100, reload_time: -2000 },
+        target: UpgradeLimits { hit_points: 300, power: 10, flight_time: 40, reload_time: 3000 },
+    };
+    let mut cx = EeUnitsComplexUnitFields::default();
+    copy_first(&mut cx, &other(), limits, false);
+    assert_eq!((cx.last_hit_points, cx.power, cx.flight_time, cx.reload_timer), (-150, 0, -10, -1500));
+}
+
+#[test]
 fn copy_rounds_to_nearest_even_as_lrintf() {
-    let input = EeUnitsComplexCopyIn {
-        other_max_hit_points: 4,
-        max_hit_points: 5,
-        other_flight_time: 1,
-        other_reload_time: 1,
-        ..Default::default()
+    let limits = CopyLimits {
+        source: UpgradeLimits { hit_points: 4, flight_time: 1, reload_time: 1, ..Default::default() },
+        target: UpgradeLimits { hit_points: 5, ..Default::default() },
     };
     let mut cx = EeUnitsComplexUnitFields::default();
     let o = EeUnitsComplexUnitFields { last_hit_points: 1, ..Default::default() };
-    copy_first(&mut cx, &o, &input);
+    copy_first(&mut cx, &o, limits, false);
     assert_eq!(cx.last_hit_points, 1, "1.25 rounds to 1");
     let o = EeUnitsComplexUnitFields { last_hit_points: 2, ..Default::default() };
-    copy_first(&mut cx, &o, &input);
+    copy_first(&mut cx, &o, limits, false);
     assert_eq!(cx.last_hit_points, 2, "2.5 rounds to even");
 }
 

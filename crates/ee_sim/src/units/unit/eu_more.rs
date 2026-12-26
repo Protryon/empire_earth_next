@@ -3,8 +3,8 @@
 
 use crate::game_ids::ResourceType;
 use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::units::improvement::StatChange;
 use crate::units::{kinds::ObjectKind, player_upgrades, rec};
-use ee_base::math::um::lrintf;
 #[path = "eu_records.rs"]
 pub(super) mod record;
 use record::UnitEdit;
@@ -271,10 +271,6 @@ pub(super) fn deactivate(world: &mut crate::World, unit: UnitHandle) {
     }
 }
 
-fn scaled_health(points: i32, source_max: i32, target_max: i32) -> i32 {
-    let fraction = points as f32 / source_max as f32;
-    lrintf(target_max as f32 * fraction)
-}
 pub(super) fn copy_from(w: &mut crate::World, unit: UnitHandle, other: Option<UnitHandle>) {
     let other = rec::unit_in(w, other).filter(|x| x.rts.object_kind.is_unit());
     let (points, kind, amount) =
@@ -283,7 +279,7 @@ pub(super) fn copy_from(w: &mut crate::World, unit: UnitHandle, other: Option<Un
     let target_max = player_upgrades::max_hit_points_in(w, unit).unwrap_or_default();
     if let Some(dst) = rec::unit_mut_in(w, unit) {
         dst.unit.resource_type = kind;
-        dst.unit.hit_points = scaled_health(points, source_max, target_max);
+        dst.unit.hit_points = StatChange { old: source_max, new: target_max }.copied(points);
         dst.unit.resource_amount = amount;
     }
 }

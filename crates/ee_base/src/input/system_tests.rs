@@ -28,7 +28,7 @@ fn initialize_and_shutdown() {
     let entity = |code| Entity::key(ScanCode(code));
     let a = entity(0x1e).unwrap().unwrap();
     assert_eq!(a.value(), 0);
-    k.resume_at(0);
+    k.resume();
     handle_event(DeviceEvent::Key { scan_code: 0x36, down: true });
     handle_event(DeviceEvent::Key { scan_code: 0x1e, down: true });
     k.refresh_at(20);
@@ -62,7 +62,7 @@ fn shift_is_seen_without_a_binding() {
     let _guard = test_system();
     initialize(false, None, 300);
     let k = keyboard().unwrap();
-    k.resume_at(0);
+    k.resume();
     assert!(!shift_pressed());
     // the right Shift, held
     handle_event(DeviceEvent::Key { scan_code: 0x36, down: true });
