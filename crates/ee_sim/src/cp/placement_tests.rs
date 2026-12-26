@@ -4,6 +4,7 @@
 use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, CenterHandle, ClassId, PlayerHandle, PlayerId, UnitHandle};
 use crate::rmap::kinds::MapCharacteristics;
+use crate::tech_consts::EEAreaEffectKind;
 use crate::unit_ids::EEUnitCategory;
 use ee_data::known;
 use ee_data::unit_roles::Role;
@@ -35,7 +36,7 @@ pub(crate) struct Fake {
     pub epoch: i32,
     pub threats: BTreeSet<Tile>,
     pub corner_queries: usize,
-    pub effects: BTreeSet<(i32, i32, i32)>,
+    pub effects: Vec<(EEAreaEffectKind, Tile)>,
     pub centers: Vec<(Vec<u32>, u32, bool)>,
     pub draws: Vec<i32>,
     pub random_value: i32,
@@ -60,7 +61,7 @@ impl Default for Fake {
             epoch: 1,
             threats: BTreeSet::new(),
             corner_queries: 0,
-            effects: BTreeSet::new(),
+            effects: Vec::new(),
             centers: Vec::new(),
             draws: Vec::new(),
             random_value: 0,
@@ -171,7 +172,6 @@ impl PlaceHost for Fake {
             .collect()
     }
     fn units_of_type(&mut self, unit_type: ClassId, _player: PlayerId, units: &mut Vec<UnitHandle>) {
-        units.clear();
         for &u in &self.own {
             if self.units[u.raw() - 1].unit_type == unit_type {
                 units.push(u);
@@ -351,13 +351,18 @@ impl PlaceHost for Fake {
         order.sort_by_key(|&i| keys[i]);
         order
     }
-    fn has_area_effect(&mut self, kind: i32, site: super::place_host::AreaSite, _player: PlayerId) -> bool {
+    fn has_area_effect(
+        &mut self,
+        kind: EEAreaEffectKind,
+        site: super::place_host::AreaSite,
+        _player: PlayerId,
+    ) -> bool {
         use super::place_host::AreaSite;
         let (tile, size) = match site {
             AreaSite::Unit(u) => (self.unit(u).tile, 1),
             AreaSite::Footprint(class, t) => (t, self.building(class).size.unwrap_or_default()),
         };
-        super::place_host::effect_in_square(tile, size, |x, y| self.effects.contains(&(kind, x, y)))
+        super::place_host::effect_in_square(tile, size, |x, y| self.effects.contains(&(kind, [x, y])))
     }
     fn housing(&mut self, main: UnitHandle, anchor: Option<Option<UnitHandle>>) -> super::resource_center::Housing {
         let anchor = anchor.map(|a| (self.unit_continent(a), self.unit(a).tile));

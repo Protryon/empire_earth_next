@@ -12,6 +12,7 @@ use crate::ids::FamilyId;
 use crate::ids::TechnologyId;
 use crate::ids::{AreaHandle, CenterHandle, ClassId, PlayerHandle, PlayerId, UnitHandle};
 use crate::rmap::kinds::MapCharacteristics;
+use crate::tech_consts::EEAreaEffectKind;
 use crate::tech_tree_ids::EETechKind;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::uu_tiles;
@@ -363,7 +364,7 @@ pub trait PlaceHost {
     fn claim_range(&mut self) -> i32;
     /// Player-list order for scans that never run callbacks between units.
     fn owned_placements(&mut self) -> Vec<OwnedPlacement>;
-    /// `EEGetPlayerUnitsOfType(type, player id, units)` on `units` as it is
+    /// Append matching units in player-list order, keeping earlier queries.
     fn units_of_type(&mut self, unit_type: ClassId, player: PlayerId, units: &mut Vec<UnitHandle>);
     fn dock_inputs(&mut self, class: ClassId) -> Option<DockInputs>;
     fn runway_end(&mut self, airport: UnitHandle) -> (u32, Tile) {
@@ -435,7 +436,7 @@ pub trait PlaceHost {
 
     // ---- the area effects
     /// `gAEManager.HasAreaEffect(kind, x, y, player)`
-    fn has_area_effect(&mut self, kind: i32, site: AreaSite, player: PlayerId) -> bool;
+    fn has_area_effect(&mut self, kind: EEAreaEffectKind, site: AreaSite, player: PlayerId) -> bool;
     /// Recount morale. With a resource anchor, also collect the house search inputs.
     fn housing(&mut self, main: UnitHandle, anchor: Option<Option<UnitHandle>>) -> super::resource_center::Housing;
     /// the class upgrade's `area_effect_templates[0..4]`, a template's `radius`

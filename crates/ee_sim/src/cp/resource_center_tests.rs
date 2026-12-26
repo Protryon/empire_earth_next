@@ -10,6 +10,7 @@ use crate::game_ids::ResourceType;
 use crate::ids::ClassId;
 use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
 use crate::save_versions::SaveVersion;
+use crate::tech_consts::EEAreaEffectKind;
 use ee_data::known;
 
 fn center(h: &mut Fake, units: &[UnitHandle], main: Option<UnitHandle>, active: bool) -> CenterHandle {
@@ -55,13 +56,60 @@ fn borrowed_center_keeps_stale_slots_and_uses_the_first_blocked_tile_as_fallback
 }
 
 #[test]
+fn temple_and_university_pair_their_own_influence_with_the_other_building() {
+    use EEAreaEffectKind::*;
+    let temple = CenterEffects::for_class(known::unit::B_TEMPLE).unwrap();
+    let university = CenterEffects::for_class(known::unit::B_UNIVERSITY).unwrap();
+    assert_eq!(temple.primary, kAreaEffectCalamityImmunity);
+    assert_eq!(university.primary, kAreaEffectConversionImmunity);
+    assert_eq!(temple.paired, Some((known::unit::B_UNIVERSITY, university.primary)));
+    assert_eq!(university.paired, Some((known::unit::B_TEMPLE, temple.primary)));
+    assert_eq!(
+        CenterEffects::for_class(known::unit::B_HOSPITAL),
+        Some(CenterEffects { primary: kAreaEffectHealing, paired: None })
+    );
+    assert_eq!(CenterEffects::for_class(known::unit::B_SETTLEMENT), None);
+}
+
+#[test]
+fn a_proposed_effect_building_checks_both_unfinished_building_lists() {
+    use known::unit::{B_HOSPITAL, B_TEMPLE, B_UNIVERSITY};
+    for (class, under_construction, blocked) in [
+        (B_TEMPLE, B_TEMPLE, true),
+        (B_TEMPLE, B_UNIVERSITY, true),
+        (B_UNIVERSITY, B_TEMPLE, true),
+        (B_UNIVERSITY, B_UNIVERSITY, true),
+        (B_HOSPITAL, B_HOSPITAL, true),
+        (B_HOSPITAL, B_TEMPLE, false),
+        (B_TEMPLE, B_HOSPITAL, false),
+    ] {
+        let mut h = Fake::default();
+        let resource = h.add(ClassId::new(0x90), [12, 12], false);
+        let c = center(&mut h, &[resource], None, true);
+        let mut origin = [0, 0];
+        get_center(&mut h, c, &mut origin);
+        let pending = h.add(under_construction, origin, true);
+        h.record(pending).complex_built = 0;
+        let mut out = [-1, -1];
+        assert_eq!(find_build_site(&mut h, c, class, &mut out), !blocked, "{class:?} near {under_construction:?}");
+        if blocked {
+            assert_eq!(out, [-1, -1]);
+            assert!(h.draws.is_empty());
+        }
+        h.record(pending).complex_built = 1;
+        assert!(find_build_site(&mut h, c, class, &mut out));
+    }
+}
+
+#[test]
 fn area_effects_and_radius() {
     let mut h = Fake::default();
-    h.effects.insert((3, 6, 6));
+    let immunity = EEAreaEffectKind::kAreaEffectCalamityImmunity;
+    h.effects.push((immunity, [6, 6]));
     // a 2 x 2 footprint at (5, 5) covers (6, 6)
-    assert!(is_in_area_effect(&mut h, [5, 5], ClassId::new(0x27), 3));
-    assert!(!is_in_area_effect(&mut h, [6, 7], ClassId::new(0x27), 3));
-    assert!(!is_in_area_effect(&mut h, [5, 5], ClassId::new(0x27), 0));
+    assert!(is_in_area_effect(&mut h, [5, 5], ClassId::new(0x27), Some(immunity)));
+    assert!(!is_in_area_effect(&mut h, [6, 7], ClassId::new(0x27), Some(immunity)));
+    assert!(!is_in_area_effect(&mut h, [5, 5], ClassId::new(0x27), None));
     // the smallest template radius (lrintf of 3.6)
     assert_eq!(min_effect_radius(&mut h, ClassId::new(0x27)), 4);
 }
