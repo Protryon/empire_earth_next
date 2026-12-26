@@ -41,7 +41,13 @@ fn command_name(command: Command, locked: bool) -> Option<&'static str> {
         Command::Garrison => "garrison",
         Command::Lock if !locked => "lock",
         Command::Unlock if locked => "unlock",
-        Command::Repair => "repair",
+        Command::Repair => "restore",
+        Command::Assimilate => "assimilate",
+        Command::SelfDestruct => "self-destruct",
+        Command::FighterRally => "fighters",
+        Command::BomberRally => "bombers",
+        Command::AtomicBomberRally => "atomic",
+        Command::ClearAirport => "clear-airport",
         Command::Heal => "heal",
         Command::Disband => "disband",
         _ => return None,
@@ -50,7 +56,7 @@ fn command_name(command: Command, locked: bool) -> Option<&'static str> {
 
 impl Game {
     pub fn show_choice(&self, c: &Choice) -> bool {
-        (c.available || c.tech < 15) && self.assets.tech.get(&c.tech).is_none_or(|t| t.button) && c.kind != 5
+        (c.available || c.tech < 15) && self.assets.tech.get(&c.tech).is_none_or(|t| t.button)
     }
 
     pub(crate) fn product(&self, key: u32) -> Option<u32> {
@@ -72,12 +78,12 @@ impl Game {
 
     pub fn command_keys(&self) -> Vec<(&'static str, u32, u32)> {
         let Some(unit) = self.mine().filter(|a| a.built) else { return Vec::new() };
-        self.assets
-            .object(unit)
+        let Some(abilities) = self.frame.abilities.get(&unit.class) else { return Vec::new() };
+        abilities
             .commands
             .iter()
             .filter_map(|number| {
-                let &key = self.assets.buttons.get(number)?;
+                let key = self.assets.buttons.get(number).copied().unwrap_or_default();
                 let command = Command::in_slot(*number)?;
                 let hotkey = if self.product(key).is_none() { key } else { 0 };
                 Some((command_name(command, unit.locked)?, *number, hotkey))
@@ -170,8 +176,8 @@ impl Game {
                     self.cycle_units("building", key, mods);
                 } else if let Some(id) = self.product(key).filter(|_| self.mine().is_some_and(|a| a.built)) {
                     self.action("tech", id, mods);
-                } else if let Some((action, _, _)) = self.command_keys().into_iter().find(|&(_, _, k)| k == key) {
-                    self.action(action, 0, mods);
+                } else if let Some((action, button, _)) = self.command_keys().into_iter().find(|&(_, _, k)| k == key) {
+                    self.action(action, button, mods);
                 } else if code == "KeyH" {
                     self.action("town", 0, mods)
                 } else {

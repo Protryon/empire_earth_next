@@ -2,6 +2,7 @@
 // projection, selection, orders, presentation, texture policy and all 3D drawing.
 import init, { start } from "./client.js";
 import * as saves from "./saves.js";
+import { catalog, compile } from "./network.js";
 
 const $ = id => document.getElementById(id);
 const canvas = $("world"), mini = $("overview");
@@ -11,7 +12,7 @@ const empty = new Uint8Array();
 const stock = [...document.querySelectorAll("#stock b")];
 const resources = ["Food", "Wood", "Stone", "Gold", "Iron"];
 const controls = new Set();
-let config, root, scenario, driver, worker, decoder, state, module, run = 0;
+let config, root, scenario, driver, worker, disposeDecoder, state, module, opening, run = 0;
 let busy = false, paused = false, speed = 1, saving = false, settled = false, needsHud = false;
 let lastTime = 0, debt = 0, hudTime = 0, lastUi = "", lastCommands = "", previousGroups = "", shown = 0;
 let dragFrom, pressed, confirmAction, toastTimer, pendingSave, artReady;
@@ -26,12 +27,6 @@ function preference(key, fallback) {
 
 function remember(key, value) {
     try { localStorage.setItem("ee." + key, value); } catch { /* Session only. */ }
-}
-
-async function response(path) {
-    const r = await fetch(path);
-    if (!r.ok) throw Error(path + " returned " + r.status);
-    return r;
 }
 
 let quickSave, destination;
@@ -181,12 +176,12 @@ function select(id, field) {
 }
 
 async function boot() {
-    const [match, assets] = await Promise.all([response("match.json"), response("media.json")]);
-    config = await match.json();
-    media = await assets.text();
+    const [match, assets] = await Promise.all([catalog("match.json"), catalog("media.json")]);
+    config = match;
+    media = JSON.stringify(assets);
     root = new URL(config.assets, location.href).href.replace(/\/$/, "");
     saveKey = config.parts.map(p => p.name).join(".");
-    art(JSON.parse(media));
+    art(assets);
     quality(preference("4x", "no") === "yes");
     $("wasd").checked = preference("wasd", "no") === "yes";
     select("map", "title");
@@ -201,14 +196,18 @@ async function boot() {
 }
 
 function decoderBridge(wasm) {
-    decoder = new Worker("decode-worker.js", { type: "module" });
+    const decoder = new Worker("decode-worker.js", { type: "module" });
     const pending = new Map();
     let sequence = 0, failed;
-    decoder.onerror = e => {
-        failed = Error(e.message);
+    const stop = message => {
+        decoder.terminate();
+        failed = Error(message);
         for (const job of pending.values()) job.reject(failed);
         pending.clear();
     };
+    disposeDecoder = () => stop("Game closed");
+    decoder.onerror = e => stop(e.message || "Texture decoder stopped");
+    decoder.onmessageerror = () => stop("Invalid texture response");
     decoder.onmessage = ({ data }) => {
         const job = pending.get(data.id);
         pending.delete(data.id);
@@ -217,12 +216,16 @@ function decoderBridge(wasm) {
         else job.resolve(data.rgba);
     };
     decoder.postMessage({ module: wasm });
-    const thread = decoder;
     return (buffer, metadata) => new Promise((resolve, reject) => {
         if (failed) return reject(failed);
         const id = ++sequence;
         pending.set(id, { resolve, reject });
-        thread.postMessage({ id, buffer, metadata }, [buffer]);
+        try {
+            decoder.postMessage({ id, buffer, metadata }, [buffer]);
+        } catch (e) {
+            pending.delete(id);
+            reject(e);
+        }
     });
 }
 
@@ -236,10 +239,11 @@ function shutdown() {
     ++run;
     if (archive.open) archive.close();
     if (dialog.open) dialog.close();
+    opening?.abort();
     worker?.terminate();
-    decoder?.terminate();
+    disposeDecoder?.();
     driver?.free();
-    driver = worker = decoder = state = null;
+    driver = worker = disposeDecoder = opening = state = null;
     controls.clear();
     paused = settled = busy = saving = false;
     pressed = dragFrom = null;
@@ -271,15 +275,18 @@ async function begin(map, save) {
     $("status").textContent = "Loading the game…";
     progress.value = 0;
     try {
-        module ??= await WebAssembly.compileStreaming(response("client_bg.wasm"));
-        await init({ module_or_path: module });
-        if (token !== run) return;
         const resumed = save ? await saves.unpack(save) : null;
         if (token !== run) return;
-        const gl = new URLSearchParams(location.search).get("renderer") === "gl";
-        const view = await start(canvas, media, root, decoderBridge(module), $("quality").checked, gl);
-        if (token !== run) { view.free(); return; }
-        driver = view;
+        const controller = opening = new AbortController();
+        let prepared = false;
+        function show() {
+            if (!prepared || !driver || token !== run) return;
+            opening = null;
+            $("battle").hidden = false;
+            $("lobby").hidden = true;
+            resize();
+            send(0);
+        }
         const local = worker = new Worker("worker.js");
         local.onerror = event => { if (token === run) failure(Error(event.message || "Worker stopped")); };
         local.onmessage = ({ data }) => {
@@ -294,10 +301,8 @@ async function begin(map, save) {
                     $("status").textContent = save ? "Restoring your game…" : "Preparing " + scenario.title + "…";
                     progress.value = 90;
                 } else if (data.ready) {
-                    $("battle").hidden = false;
-                    $("lobby").hidden = true;
-                    resize();
-                    send(0);
+                    prepared = true;
+                    show();
                 } else if (data.reply) {
                     driver.receive(data.reply, data.models || empty);
                     busy = false;
@@ -329,7 +334,18 @@ async function begin(map, save) {
                 }
             } catch (e) { failure(e); }
         };
-        local.postMessage({ scenario: scenario.key, resume: resumed }, resumed ? [resumed.buffer] : []);
+        local.postMessage({ scenario: scenario.key, revision: config.revision, resume: resumed },
+            resumed ? [resumed.buffer] : []);
+        // The two WASM programs are independent until the first frame.
+        module ??= await compile("client_bg.wasm", controller.signal);
+        if (token !== run) return;
+        await init({ module_or_path: module });
+        if (token !== run) return;
+        const gl = new URLSearchParams(location.search).get("renderer") === "gl";
+        const view = await start(canvas, media, root, decoderBridge(module), $("quality").checked, gl);
+        if (token !== run) { view.free(); return; }
+        driver = view;
+        show();
     } catch (e) { if (token === run) failure(e); }
 }
 
@@ -433,6 +449,7 @@ function describe() {
     card.append(node("h3", a.name + (state.count > 1 ? " × " + state.count : "")));
     const hp = a.hp[1] > 0 ? a.hp[0] + " / " + a.hp[1] + " HP" : "";
     card.append(node("p", [hp, a.status].filter(Boolean).join(" · "), "status"));
+    if (a.power > 0) card.append(node("p", a.power + " power"));
     if (a.amount > 0) card.append(node("p", a.amount + " " + (resources[a.resource] || "remaining")));
     if (a.abilities.garrison_limit) {
         card.append(node("p", "Garrison " + a.garrisoned + " / " + a.abilities.garrison_limit));
@@ -460,6 +477,19 @@ function describe() {
         }
         card.append(list);
     }
+    if (state.cargo.length) {
+        const list = node("div", undefined, "unitline");
+        for (const p of state.cargo) {
+            const b = control("release", "", p.id);
+            const status = p.ready ? p.action : "Orders pending for";
+            b.title = status + " " + p.name + " (" + p.hp.join(" / ") + " HP)";
+            b.disabled = !p.ready;
+            b.setAttribute("aria-label", b.title);
+            b.append(p.icon ? picture(p.icon) : p.name.charAt(0));
+            list.append(b);
+        }
+        card.append(list);
+    }
     if (state.count > 1) {
         const list = node("div", undefined, "unitline");
         for (const [id, name, icon] of state.units) {
@@ -480,14 +510,8 @@ function commandButtons() {
         button.title += " (" + key + ")";
         button.append(node("kbd", key));
     }
-    function add(type, name, symbol, hint) {
-        const button = control(type);
-        button.title = hint || name;
-        const binding = state.keys[type];
-        badge(button, binding?.key);
-        button.append(binding?.icon ? picture(binding.icon) : node("em", symbol), node("span", name, "label"));
-        if (state.intent === type) button.classList.add("active");
-        panel.append(button);
+    function prices(cost) {
+        return (cost || []).map((n, i) => n > 0 ? n + " " + resources[i].toLowerCase() : "").filter(Boolean).join(", ");
     }
     if (!a || a.owner !== state.local) {
         panel.append(node("p", a ? "Select one of your own units to issue orders." :
@@ -496,12 +520,14 @@ function commandButtons() {
     }
     for (const item of state.choices) {
         const button = control("tech", "", item.id);
-        const cost = item.cost.map((n, i) => n > 0 ? n + " " + resources[i].toLowerCase() : "").filter(Boolean);
+        const cost = item.spell ? item.spell.cost + " power" : prices(item.cost);
+        const time = item.spell ? (item.spell.range > 0 ? "Range " + item.spell.range : "") :
+            Math.ceil(item.duration / 1000) + "s";
         const [done, required] = item.progress || [0, 0];
         const progress = item.progress && !item.available && required > 0 ? done + "/" + required : "";
         const condition = progress ? progress + " qualifying buildings or technologies completed"
             : item.counts ? "Counts toward the next age" : "";
-        button.title = [item.action + " " + item.name, cost.join(", "), Math.ceil(item.duration / 1000) + "s",
+        button.title = [item.action + " " + item.name, cost, time,
             condition].filter(Boolean).join(" · ");
         if (item.cost.some((n, i) => n > state.player.resources[i])) button.classList.add("costly");
         button.disabled = !item.available;
@@ -512,32 +538,16 @@ function commandButtons() {
         panel.append(button);
     }
     const can = a.abilities;
-    if (a.mobile) {
-        add("move", "Move", "\u2197", "Move");
-        add("stop", "Stop", "\u25a0", "Stop");
-        if (can.gather) {
-            add("gather", "Gather", "\u2692", "Gather from a resource");
-            if (a.worker) add("repair", "Repair", "\u271a", "Repair or finish a building");
-            add("drop", "Drop off", "\u21e5");
-        } else if (can.heal) {
-            add("heal", "Heal", "\u271a");
-        } else if (can.convert) {
-            add("convert", "Convert", "\u2725");
-        } else if (!can.transport) {
-            add("attack", "Attack", "\u2694");
-        }
-        if (can.attack_ground) add("ground", "Target", "\u25ce", "Attack ground");
-        if (can.patrol) add("patrol", "Patrol", "\u21c4", "Shift-click to add points to a patrol route");
-        add("explore", "Explore", "\u2727", "Explore");
-        if (can.garrison) add("garrison", "Garrison", "\u26eb", "Add citizens permanently to a building's population");
-        if (!can.transport) add("board", "Board", "\u21e8", "Board a transport or enter a fortress");
-    } else if (a.building && a.built) {
-        if (can.rally) add("rally", "Rally", "\u2691", "Set rally point");
-        if (can.tower) add("attack", "Attack", "\u2694");
-        if (can.granary) add("replant", "Replant", "\u2698", "Replant farms");
-        if (can.gate) add(a.locked ? "unlock" : "lock", a.locked ? "Unlock" : "Lock", "\u26bf");
+    for (const item of state.commands) {
+        const button = control(item.action, "", item.value);
+        button.title = [item.hint || item.name, prices(item.cost)].filter(Boolean).join(" \u00b7 ");
+        button.disabled = Boolean(item.disabled);
+        if (item.active) button.classList.add("active");
+        if (item.costly) button.classList.add("costly");
+        badge(button, item.key);
+        button.append(item.icon ? picture(item.icon) : node("em", item.symbol), node("span", item.name, "label"));
+        panel.append(button);
     }
-    if (can.transport) add("unload", "Unload", "\u21e9", "Choose a landing point");
     function choose(type, title, options, current) {
         const label = node("label", title, "tactics");
         const menu = node("select");
@@ -560,10 +570,7 @@ function commandButtons() {
     if (can.formation && state.count > 1) choose("formation", "Formation", [
         "Short line", "Long line", "Loose line", "Staggered line", "Deep wedge", "Shallow wedge", "Inward circle", "Outward circle"
     ].map((text,id) => [id,text]));
-    if (can.disband) add("disband", "Disband", "\u21a9", "Disband the selection for a partial refund");
-    if (can.delete) add("delete", "Delete", "\u00d7", "Remove one unit (Delete) or the selection (Shift + Delete)");
-    if (state.intent === "gate") add("turn-gate", "Rotate", "\u21bb", "Rotate gate (Tab)");
-    if (state.intent) add("cancel", "Cancel", "×", "Cancel (Esc)");
+
 }
 
 function refresh() {
@@ -582,10 +589,10 @@ function refresh() {
     const hover = state.hover;
     $("focus").hidden = !hover;
     if (hover) $("focus").textContent = hover.name + (hover.amount > 0 ? " · " + hover.amount : "");
-    const ui = JSON.stringify([state.selected, state.units, state.count]);
+    const ui = JSON.stringify([state.selected, state.units, state.count, state.cargo]);
     if (lastUi !== ui) { lastUi = ui; describe(); }
     const commands = JSON.stringify([state.selected?.class, state.selected?.owner, state.selected?.built,
-        state.selected?.behavior, state.selected?.locked, state.count, state.intent, state.choices, state.keys,
+        state.selected?.behavior, state.selected?.locked, state.count, state.intent, state.choices, state.commands,
         state.choices.map(c => c.cost.some((n, i) => n > player.resources[i]))]);
     if (commands !== lastCommands) { lastCommands = commands; commandButtons(); }
     const groups = state.groups.join();

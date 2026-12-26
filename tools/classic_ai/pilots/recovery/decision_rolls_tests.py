@@ -26,7 +26,8 @@ class Decisions(unittest.TestCase):
     def test_rally_must_move_the_same_single_responder(self):
         move = "move n=1 first=37 result=ok"
         row = dict(policy="soloPost", original="attack n=1 a=88 first=37 result=ok", changed=move)
-        self.assertEqual(d.event(row), d.HOOKS["siege"])
+        for name in ("soloPost", "soloTurn", "soloJoin", "soloTeam", "soloTwin", "soloLane", "soloRim"):
+            self.assertEqual(d.event(row | {"policy": name}), d.HOOKS["siege"])
         for cmd in ("", move.replace("37", "54"), move.replace("n=1", "n=2"), move.replace("ok", "refused")):
             with self.assertRaises(ValueError):
                 d.event(row | dict(changed=cmd))

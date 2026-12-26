@@ -10,32 +10,24 @@ function fail(error) {
 }
 self.addEventListener("unhandledrejection", event => fail(event.reason));
 
-async function download(base, name) {
-    if (!/^[a-f0-9]{64}\.(pack|ees)$/.test(name)) throw Error("Invalid match file name");
-    const response = await fetch(new URL(name, base), { credentials: "omit" });
-    if (!response.ok) throw Error("Match file returned " + response.status);
-    const blob = await response.arrayBuffer();
-    const sha = new Uint8Array(await crypto.subtle.digest("SHA-256", blob));
-    const digest = Array.from(sha, b => b.toString(16).padStart(2, "0")).join("");
-    if (digest !== name.slice(0, 64)) throw Error("Damaged match file " + name);
-    return blob;
-}
-
-async function load({ scenario, resume }) {
-    const response = await fetch("match.json", { cache: "no-cache" });
-    if (!response.ok) throw Error("Missing game catalog");
-    const { assets, maps, parts } = await response.json();
+async function load({ scenario, resume, revision }) {
+    const {catalog, compile, download} = await import("./network.js");
+    const config = await catalog("match.json");
+    if (revision !== undefined && config.revision !== revision) {
+        throw Error("The game was updated. Refresh the page before starting this match.");
+    }
+    const { assets, maps, parts } = config;
     const base = new URL(assets, location.href);
     const start = maps.find(m => m.key === scenario);
     if (!start) throw Error("Unknown map");
-    const total = parts.reduce((n, p) => n + p.bytes, 0);
+    const total = parts.reduce((n, p) => n + p.bytes, start.bytes || 0);
     let loaded = 0;
     const unpacked = [];
     const queue = parts.slice();
     async function stream() {
         while (queue.length) {
             const part = queue.shift();
-            const blob = await download(base, part.name);
+            const blob = await download(base, part);
             const stream = new Blob([blob]).stream().pipeThrough(new DecompressionStream("gzip"));
             const raw = await new Response(stream).arrayBuffer();
             let offset = 0;
@@ -48,11 +40,22 @@ async function load({ scenario, resume }) {
             postMessage({ loaded: loaded += blob.byteLength, total });
         }
     }
-    const [save] = await Promise.all([download(base, start.name), stream(), stream(), stream(), stream()]);
+    // Compile the local simulation while the workers fetch the map and catalog.
+    const [wasm, save] = await Promise.all([
+        compile("ee_web_sim.wasm"), download(base, start).then(blob => {
+            postMessage({loaded: loaded += start.bytes || 0, total});
+            return blob;
+        }), stream(), stream(), stream(), stream(),
+    ]);
     postMessage({ initializing: true });
     const diagnostics = [];
     let ready = false;
     await createSimulation({
+        instantiateWasm(imports, receive) {
+            const instance = new WebAssembly.Instance(wasm, imports);
+            receive(instance, wasm);
+            return instance.exports;
+        },
         preRun: [module => {
             fs = module.FS;
             const dirs = new Set();

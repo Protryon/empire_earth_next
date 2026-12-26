@@ -31,6 +31,20 @@ def module(arms, src, policy, seat, start, count):
     return policy, contents
 
 
+def prepare(arms, src, policy, seat, start, count):
+    """Use the same policy directory for the replay and its full-game check."""
+    arm, contents = module(arms, src, policy, seat, start, count)
+    data = {MODULE: contents}
+    # A full game needs the control's other overlays too, such as the
+    # Copper marker. Only the militia script may change after loading.
+    for path in (arms / f"rng{policy}00").glob("*.lua"):
+        if path.name != MODULE:
+            data[path.name] = path.read_bytes()
+            if data[path.name] != rolls.source(src, seat, path.name):
+                raise ValueError(f"unexpected change in {path.name}")
+    rolls.write_arm(arms, arm, data)
+
+
 def events(lines, after):
     # Incident numbers and periodic diagnostics start again on load.
     # Keep commands, script messages, combat hits and payments exactly.
@@ -177,8 +191,7 @@ def main():
         for label in args.policies:
             for n in args.counts:
                 if n:
-                    arm, contents = module(args.arms, args.source, label, args.seat, args.start, n)
-                    rolls.write_arm(args.arms, arm, {MODULE: contents})
+                    prepare(args.arms, args.source, label, args.seat, args.start, n)
         return
     series = list(audit(args.source, args.arms, args.full, args.root, args.at, args.start,
                         args.seat, args.policies, args.counts))

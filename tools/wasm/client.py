@@ -6,7 +6,6 @@ import hashlib
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
-import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -20,6 +19,7 @@ sys.path.insert(1, str(ROOT / "tools"))
 import media  # noqa: E402
 import probe  # noqa: E402
 import sim  # noqa: E402
+import static_site  # noqa: E402
 
 OUT = ROOT / "build/wasm-client"
 SITE = OUT / "site"
@@ -116,56 +116,21 @@ def catalog(data, url):
     maps = []
     for item in settings():
         blob = (OUT / "maps" / item["key"] / "start.ees").read_bytes()
-        maps.append(dict(**item, name=publish(blob, "ees")))
+        maps.append(dict(**item, name=publish(blob, "ees"), bytes=len(blob)))
     doc = dict(assets=url, maps=maps, parts=packs(data))
     (SITE / "match.json").write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
 
 
 def verify():
-    """Check what a static deployment would include, without contacting Cloudflare."""
-    files = [p for p in SITE.rglob("*") if p.is_file()]
-    shell = {"index.html", "host.js", "saves.js", "style.css", "_headers", "worker.js", "decode-worker.js",
-             "client.js", "client_bg.wasm", "ee_web_sim.js", "ee_web_sim.wasm", "match.json", "media.json"}
-    if not all((SITE / name).is_file() for name in shell):
-        raise SystemExit("Incomplete browser build")
-    if len(files) > 20_000:
-        raise SystemExit("More than 20,000 static files")
-    match = json.loads((SITE / "match.json").read_bytes())
-    media_doc = json.loads((SITE / "media.json").read_bytes())
-    expected = {item["name"] for item in match["parts"] + match["maps"]}
-    for image in media_doc["images"].values():
-        for key, directory in [("original", "original"), ("upscale", "4x")]:
-            if key in image:
-                expected.add(f"{directory}/{image[key]['sha256']}.png")
-    for obj in media_doc["objects"].values():
-        expected.update(f"audio/{obj[k]}.wav" for k in ("select", "confirm", "create") if obj[k])
-    size = largest = 0
-    for path in files:
-        name = path.relative_to(SITE).as_posix()
-        if path.is_symlink() or not path.resolve().is_relative_to(SITE.resolve()):
-            raise SystemExit(f"Unexpected link {name}")
-        length = path.stat().st_size
-        if not length or length > 25 << 20:
-            raise SystemExit(f"Empty file or larger than 25 MiB: {name}")
-        size += length
-        largest = max(largest, length)
-        if name in shell:
-            continue
-        if not re.fullmatch(r"assets/(?:[0-9a-f]{64}\.(?:pack|ees)|(?:4x|original)/[0-9a-f]{64}\.png|audio/[0-9a-f]{64}\.wav)", name):
-            raise SystemExit(f"Unexpected file in static site: {name}")
-        if hashlib.sha256(path.read_bytes()).hexdigest() != path.stem:
-            raise SystemExit(f"Checksum mismatch: {name}")
-        expected.discard(path.relative_to(ASSETS).as_posix())
-    if expected:
-        raise SystemExit(f"Missing asset: {min(expected)}")
-    print(f"PASS static site: {len(files):,} files, {size / 2**30:.3f} GiB, largest {largest / 2**20:.2f} MiB")
+    static_site.verify(SITE)
 
 
 def compare_matches(data, exe):
     """Re-run exactly the browser orders against the same opening on native Rust."""
-    for key in ("valley-0-easy", "valley"):
+    for key in ("valley-0-easy.upgrades", "valley-5-easy.gates", "valley-12-easy.flight",
+                "valley-12-easy.transport", "valley-5-easy.prophet", "valley-0-easy", "valley"):
         turns = json.loads((OUT / f"{key}.turns.json").read_text(encoding="utf-8"))
-        save = OUT / "maps" / key / "start.ees"
+        save = OUT / "maps" / key.partition(".")[0] / "start.ees"
         print(f"+ {exe} {data} {save}", flush=True)
         with subprocess.Popen([exe, data, save], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as game:
             try:
@@ -184,7 +149,8 @@ def compare_matches(data, exe):
                 game.stdin.close()
         if game.returncode:
             raise SystemExit(f"Native worker failed ({game.returncode})")
-        print(f"PASS {key} desktop/browser agreement for {len(turns)} samples through {turns[-1]['result']}", flush=True)
+        end = turns[-1]["result"] or f"PT {turns[-1]['pt']}"
+        print(f"PASS {key} desktop/browser agreement for {len(turns)} samples through {end}", flush=True)
 
 
 def server(port):
@@ -195,10 +161,10 @@ def server(port):
     class Static(SimpleHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
-        def copyfile(self, source, outputfile):
-            # Turning off 4x aborts in-flight texture transfers in the browser.
+        def handle(self):
+            # Browser cancellation may interrupt a download or a keep-alive read.
             try:
-                super().copyfile(source, outputfile)
+                super().handle()
             except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError):
                 pass
 
@@ -222,7 +188,12 @@ def main():
     args = parser.parse_args()
     os.chdir(ROOT)
     if args.action == "build":
+        static_site.check_path(OUT)
+        static_site.check_path(SITE)
+        static_site.check_path(ASSETS)
         ASSETS.mkdir(parents=True, exist_ok=True)
+        # A partial build can populate missing files but must never write through a link.
+        list(static_site.inventory(SITE))
         parts = set(args.only or ("worker", "maps", "catalog", "media", "page", "shell"))
         if "worker" in parts:
             build_worker()
@@ -242,12 +213,15 @@ def main():
         if "page" in parts:
             build_page()
         if "shell" in parts:
-            for name in ["index.html", "style.css", "host.js", "saves.js", "worker.js", "_headers"]:
+            for name in ["index.html", "style.css", "host.js", "network.js", "saves.js", "worker.js", "_headers"]:
                 shutil.copyfile(HERE / "client" / name, SITE / name)
             shutil.copyfile(HERE / "site/decode-worker.js", SITE / "decode-worker.js")
         print(SITE)
-        if not args.only:
-            verify()
+        complete = all((SITE / name).is_file() for name in static_site.SHELL)
+        if complete:
+            static_site.seal(SITE)
+        if not args.only or (complete and parts & {"maps", "catalog", "media"}):
+            static_site.verify(SITE, archive=True)
     elif args.action == "verify":
         verify()
     elif args.action == "serve":
@@ -256,8 +230,8 @@ def main():
             site.serve_forever()
     else:
         verify()
-        tests = [("worker", []), ("controls", []), ("age", []), ("save", []),
-                 ("play", []), ("play", ["--gl"]), ("library", [])]
+        tests = [("worker", []), ("network", []), ("controls", []), ("commands", []),
+                 ("age", []), ("save", []), ("play", []), ("play", ["--gl"]), ("library", [])]
         if args.all_maps:
             tests.append(("maps", []))
         if args.full_matches:

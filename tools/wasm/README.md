@@ -22,7 +22,13 @@ this checkout, add `--exe build/game/EE-SIM.exe` on Windows.
   a building or technology means it counts toward the next age. For example, build a
   settlement and a barracks, then gather food to advance from Prehistoric to Stone Age.
 - Right-click a drop site to return resources. Use Garrison explicitly to add a citizen
-  to a building. Right-click a transport to board it. Use Unload to pick a landing point.
+  to a building. Right-click a transport to board it. Use Unload to pick a landing point
+  or click one passenger's portrait to disembark just that unit.
+- Choose a military unit to improve its class. Each button lists the next price. Pending
+  upgrades can be cancelled for a refund. A Prophet's powers show their cost and use a
+  unit or map location as the target. A market, when available, quotes trades in gold.
+- Select an airport for fighter or bomber orders. Click a parked plane to launch it.
+  With no conflicting training key, F selects a fighter at a base or in the air. Right-click to direct it.
 - Use Stance and Formation for military groups. Choose Patrol and Shift-click to add points.
   Select two ends to build a wall. Place a gate across five wall segments and use Tab to rotate.
 - Pan with the arrows or middle drag. Zoom with the wheel or brackets. Hold the backquote key
@@ -50,16 +56,19 @@ this checkout, add `--exe build/game/EE-SIM.exe` on Windows.
 ## Verify a build
 
 ```powershell
+python -I tools/wasm/static_site_tests.py
 python -I tools/wasm/client.py verify
 python -I tools/wasm/client.py test --all-maps
 ```
 
 The default test drives commands, economy, age advancement, AI, fog, game results and checkpoint recovery in
-Chromium. It clicks the actual interface with both graphics backends, toggles 4x, saves,
+Chromium. It exercises a deployment change, corrupt and missing assets, transient failures and WASM MIME
+fallback. It clicks the actual interface with both graphics backends, toggles 4x, saves,
 reloads and continues. `--all-maps` additionally compares each opening and its first three
 turns to the desktop trace. Add `--full-matches` to play two complete games through victory
-and defeat, record their orders, then replay them against the same starts on the native
-simulation. Every batch must match on ticks, clock, inputs, checksum and outcome. Screenshots
+and defeat. The native runner replays both games and the shorter upgrade, wall, flight,
+transport and Prophet scenarios. Every batch must match on ticks, clock, inputs,
+checksum and outcome. Screenshots
 and generated data stay in `build/wasm-client`.
 Use `build --only worker shell` or `build --only page shell` for code changes. Regenerate the
 maps and catalog together after changing data, scripts or the simulation format.
@@ -81,8 +90,11 @@ npm.cmd install --prefix build/wasm-tools/cloudflare --no-audit --no-fund --no-s
 build/wasm-tools/cloudflare/node_modules/.bin/wrangler.cmd deploy --dry-run --config tools/wasm/wrangler.jsonc --outdir build/wasm-client/dry-run
 ```
 
-Deploy the complete generated site as one version. Hashed objects under `assets/` use immutable
-caching. If using a separate media host, build with `--assets https://assets.example.org/game/`
+Deploy the complete generated site as one version. The build records a revision of the runtime,
+media and match catalog. An open menu that sees a different revision at game start prompts for
+a refresh. Hashed objects under `assets/` use immutable caching. After a successful catalog or
+media build, older verified objects are preserved under `build/wasm-client/retired`. Verification
+itself is read-only and rejects extra files. If using a separate media host, build with `--assets https://assets.example.org/game/`
 and serve the contents of `assets/` there with cross-origin GET enabled for the page's origin.
 
 ## Earlier experiments

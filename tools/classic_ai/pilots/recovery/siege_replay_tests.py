@@ -1,6 +1,7 @@
 """Confirm the decision prefix, exact draw point and anti-siege accounting."""
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -8,6 +9,26 @@ import siege_replay as r
 
 
 class SiegeTrial(unittest.TestCase):
+    def test_replay_and_full_game_share_the_same_draw_scripts(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            scripts = root / "scripts/classic_alt"
+            scripts.mkdir(parents=True)
+            (scripts / "main.lua").write_bytes(b'require("classic_alt.militia")')
+            (scripts / r.MODULE).write_bytes(r.HOOK.encode())
+            control = b'require("classic_lua.militia")'
+            r.rolls.write_arm(root, "home", {"main.lua": control})
+            r.prepare(root, root, "home", 1, 10, 5)
+            prepared = root / "rnghomeAt10R500"
+            expected = r.rolls.alter(r.HOOK.encode(), r.HOOK, 10, 5)
+            self.assertEqual((prepared / r.MODULE).read_bytes(), expected)
+            self.assertEqual((prepared / "main.lua").read_bytes(), control)
+            r.prepare(root, root, "home", 1, 10, 5)
+            (root / "rnghome00/main.lua").write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "unexpected change in main.lua"):
+                r.prepare(root, root, "home", 1, 20, 5)
+            self.assertFalse((root / "rnghomeAt20R500").exists())
+
     def test_exact_decision_point(self):
         before = "EE-AI 1 p1 next next.cmd move n=1"
         tag = "EE-AI 50 p1 next next.print classic_lua decision.roll draws=15,301"

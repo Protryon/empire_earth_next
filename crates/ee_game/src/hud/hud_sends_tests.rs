@@ -3,6 +3,7 @@
 
 use super::*;
 use ee_hud::buttons::{AirportCommand, ButtonMessage};
+use ee_hud::cargo::Order;
 
 fn ints(m: &Msg) -> Vec<i64> {
     m.values.iter().map(|&v| if let ActionValue::Int(v) = v { v } else { 0 }).collect()

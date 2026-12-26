@@ -1,0 +1,80 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -606,6 +606,49 @@
+     end
+ end
+
++-- A pause alone leaves last turn's attack in force. Fall back
++-- behind the nearest live tower, or behind the town if none is close.
++local function siege_post(view, memory, u, target, tx, ty)
++    local post = memory.siege_post
++    if post and post.id == u.id and view.time < post.start + 45000 then
++        if view.time >= post.start + 12000 then return false end
++    else
++        local best, ax, ay, building
++        local function consider(x, y, id)
++            local dx, dy = x - target.x, y - target.y
++            local length = math.max(1, math.abs(dx), math.abs(dy))
++            local a, b = x + (3*dx + length//2)//length, y + (3*dy + length//2)//length
++            local d = R.d2(a, b, u.x, u.y)
++            if not near(target, a, b, 6) and (not best or d < best) and d <= 14*14 then
++                local tile = ai.tile(a, b)
++                if tile and tile.explored and (tile.continent or 0) > 0 and ai.reach(u.x, u.y, a, b) then
++                    best, ax, ay, building = d, a, b, id
++                end
++            end
++        end
++        local class = require("classic_lua.tune").tower_class(view.era)
++        for _, id in ipairs(ai.units{type=class, built=true, near={u.x, u.y, 12}}) do
++            local tower = R.unit(id)
++            if tower and (tower.attack or 0) > 0 then consider(tower.x, tower.y, id) end
++        end
++        if not best then consider(tx, ty, 0) end
++        if not best then return false end
++        post = {id=u.id, start=view.time, x=ax, y=ay, tower=building}
++    end
++    if not (u.action == "move" and u.tx == post.x and u.ty == post.y) then
++        local code, _, n = ai.move({u.id}, post.x, post.y, {forced=true})
++        if code ~= "ok" or (n or 0) ~= 1 then return false end
++        print(string.format("classic_lua siege.post id=%d gun=%d tower=%d at=%d,%d elapsed=%d",
++            u.id, target.id, post.tower, post.x, post.y, view.time - post.start))
++    end
++    memory.siege_post = post
++    memory.militia = memory.militia or {}
++    local mi = memory.militia
++    mi.fight = mi.fight or {}
++    mi.fight[u.id] = math.max(mi.fight[u.id] or 0, view.time + 4000)
++    return true
++end
++
+ -- Send a small detachment while the rest hold off the escort.
+ function M.counter_siege(view, memory)
+     local x, y = R.town(view)
+@@ -648,6 +691,27 @@
+         return a.unit.id < b.unit.id
+     end)
+     local selected = math.min(#available, SIEGE_FORCE)
++    -- Keep an attack already in progress and any second fighter.
++    -- A lone soldier can take a shot or finish a gun at close range.
++    if selected == 1 and not ranged and view.era >= ERA.bronze
++        and (target.range or 0) >= RANGED_REACH then
++        local u = available[1].unit
++        local reach = math.max(2, (u.range or 0) // 100 + 1)
++        if (u.action ~= "attack" or u.target ~= target.id) and not near(u, target.x, target.y, reach) then
++            local escorts = 0
++            for _, id in ipairs(visible) do
++                local guard = R.unit(id)
++                if guard and not guard.inside and guard.category == "soldier" and not siege_weapon(guard)
++                        and near(guard, target.x, target.y, 8) and R.class_of(guard.type).domain == "land" then
++                    escorts = escorts + 1
++                    if escorts >= 4 and escorts > #troops then
++                        if siege_post(view, memory, u, target, x, y) then return end
++                        break
++                    end
++                end
++            end
++        end
++    end
+     local orders, riders = {}, 0
+     for i = 1, selected do
+         local u = available[i].unit

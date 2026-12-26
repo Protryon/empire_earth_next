@@ -1,0 +1,90 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -649,6 +649,67 @@
+     return true
+ end
+
++-- Once a soldier has gone to cover, gather up to four useful defenders.
++-- The first pair to become available may still be far apart and outnumbered.
++local function siege_group(view, memory, target, available)
++    local post = memory.siege_post
++    if not post or post.released or view.time >= post.start + 45000 then return end
++    if post.tower ~= 0 then
++        local tower = R.unit(post.tower)
++        if not tower or tower.player ~= memory.me then
++            post.released = true
++            return
++        end
++    end
++    local here, moving = {}, {}
++    for _, candidate in ipairs(available) do
++        local u = candidate.unit
++        local reach = math.max(2, (u.range or 0) // 100 + 1)
++        if near(u, target.x, target.y, reach) or u.action == "attack" and u.target == target.id then
++            -- Someone can already fire or has engaged. Let the others reinforce.
++            post.released = true
++            return
++        end
++        if u.action ~= "attack" and near(u, post.x, post.y, 16) then
++            if near(u, post.x, post.y, 4) then
++                here[#here+1] = candidate
++            elseif ai.reach(u.x, u.y, post.x, post.y) then
++                moving[#moving+1] = candidate
++            end
++        end
++    end
++    if #here >= 3 then
++        post.released = true
++        print(string.format("classic_lua siege.ready gun=%d nearby=%d elapsed=%d",
++            target.id, #here, view.time - post.start))
++        return here
++    end
++    local held = 0
++    for _, group in ipairs({here, moving}) do
++        for _, candidate in ipairs(group) do
++            local u = candidate.unit
++            local ok = u.action == "move" and u.tx == post.x and u.ty == post.y
++            if not ok then
++                local code, _, n = ai.move({u.id}, post.x, post.y, {forced=true})
++                ok = code == "ok" and n == 1
++            end
++            if ok then
++                local fight = memory.militia.fight
++                fight[u.id] = math.max(fight[u.id] or 0, view.time + 4000)
++                held = held + 1
++                if held == 4 then break end
++            end
++        end
++        if held == 4 then break end
++    end
++    if held > 0 then
++        print(string.format("classic_lua siege.meet gun=%d held=%d nearby=%d elapsed=%d",
++            target.id, held, #here, view.time - post.start))
++        return {}
++    end
++    post.released = true
++end
++
+ -- Send a small detachment while the rest hold off the escort.
+ function M.counter_siege(view, memory)
+     local x, y = R.town(view)
+@@ -691,9 +752,18 @@
+         return a.unit.id < b.unit.id
+     end)
+     local selected = math.min(#available, SIEGE_FORCE)
++    local group
++    if not ranged and (target.range or 0) >= RANGED_REACH then
++        group = siege_group(view, memory, target, available)
++        if group then
++            if #group == 0 then return end
++            available, selected = group, math.min(4, #group)
++        end
++    end
+     -- Keep an attack already in progress and any second fighter.
+     -- A lone soldier can take a shot or finish a gun at close range.
+-    if selected == 1 and not ranged and view.era >= ERA.bronze
++    if selected == 1 and not (memory.siege_post and view.time < memory.siege_post.start + 90000)
++        and not ranged and view.era >= ERA.bronze
+         and (target.range or 0) >= RANGED_REACH then
+         local u = available[1].unit
+         local reach = math.max(2, (u.range or 0) // 100 + 1)
