@@ -14,7 +14,9 @@ python -I tools/wasm/client.py serve
 Press Alt+Enter or F11 to toggle fullscreen from a menu or during play. Esc leaves fullscreen.
 On touch devices open **Game Settings**, choose **Display: Full Screen**, then press **OK**.
 Fullscreen support depends on the browser. Rotate to landscape to give the menus more room.
-Tap an Iced text field to bring up the phone keyboard.
+Tap a text field to bring up the phone keyboard. In a match, tap to select, drag to select a group
+and hold for half a second to give a right-click order. Use two fingers to pan and pinch to zoom.
+Tap the top-left menu button to pause, save or change settings.
 
 Open [the local game](http://127.0.0.1:8787/). Choose **Single Player**, then **Play Random Map**.
 Pick the map type, starting epoch, difficulty and the computer's AI in Game Setup. Press **Start Game**.

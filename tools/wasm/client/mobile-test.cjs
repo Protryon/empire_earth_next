@@ -55,8 +55,55 @@ async function main(url, out) {
         await tap("cancel");
         await tap("back");
         await iced.widget(page, "single_player");
+        await tap("single_player");
+        await tap("random_map");
+        await tap("start_game");
+        await iced.match(page, "epoch", "Prehistoric");
+        async function hudTap(key, value) {
+            const {bounds:[x,y,w,h]} = await iced.control(page,key,value);
+            await page.touchscreen.tap(x + w / 2, y + h / 2);
+        }
+        // Pick the city without any desktop shortcuts. The top panel and
+        // lower panels move independently as a phone rotates.
+        await page.touchscreen.tap(phone.width / 2, phone.height / 2 - 10);
+        await iced.match(page, "selected.name", "Capitol");
+        await hudTap("tech", 1074);
+        await iced.match(page, "player.resources.0", "^750$");
+        await hudTap("idle");
+        await iced.match(page, "selected.name", "Citizen");
+        await page.screenshot({path:path.join(out,"iced-mobile-hud.png")});
+        await page.setViewportSize(wide);
+        await page.waitForFunction(() => JSON.parse(document.querySelector("#hud").dataset.controls)
+            .controls.find(c => c.action === "map").bounds[0] > 600);
+        await hudTap("menu");
+        await tap("pause_unpause");
+        await iced.paused(page);
+        await page.waitForSelector("#lobby", {state:"hidden"});
+        const session = await page.context().newCDPSession(page);
+        const touch = (type,...points) => session.send("Input.dispatchTouchEvent", {
+            type, touchPoints:points.map(([x,y],id) => ({id,x,y}))
+        });
+        const initial = await iced.state(page);
+        await touch("touchStart",[350,150]);
+        await page.waitForTimeout(520);
+        await touch("touchEnd");
+        await page.waitForFunction(n => JSON.parse(document.querySelector("#world").dataset.state).inputs > n,initial.inputs);
+        const after = await iced.state(page);
+        assert.equal(after.selected.id, initial.selected.id);
+        await touch("touchStart",[340,180],[460,180]);
+        await touch("touchMove",[300,175],[520,155]);
+        await touch("touchEnd");
+        await page.waitForTimeout(300);
+        const zoomed = await iced.state(page);
+        assert.equal(zoomed.inputs,after.inputs);
+        assert.equal(zoomed.selected.id,after.selected.id);
+        await page.screenshot({path:path.join(out,"iced-mobile-zoom.png")});
+        await hudTap("tech", 1069);
+        await iced.match(page, "intent", "^place$");
+        await hudTap("cancel");
+        await iced.match(page, "intent", "^$");
         assert.deepEqual(errors, []);
-        console.log("PASS mobile keyboard, Iced taps, dropdown, rotation in both directions and back");
+        console.log("PASS mobile keyboard, Iced rotation, selecting, training, long press, pinch and command cancellation");
     } finally {
         await browser.close();
     }

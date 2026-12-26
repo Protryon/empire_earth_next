@@ -34,6 +34,8 @@ impl BrowserUi {
             screen: HudScreen::new(assets, Snapshot::default()),
             canvas: Canvas::new(target),
             scale: 1.,
+            height: 1,
+            gap: 0.,
             hit: Vec::new(),
             units: Vec::new(),
             marked: Vec::new(),
@@ -52,6 +54,8 @@ pub struct BrowserHud {
     canvas: Canvas,
     screen: HudScreen,
     scale: f32,
+    height: u32,
+    gap: f32,
     hit: Vec<Rectangle>,
     units: Vec<u32>,
     marked: Vec<u32>,
@@ -80,10 +84,16 @@ impl BrowserHud {
         self.screen.set_snapshot(Default::default());
     }
     pub fn resize(&mut self, w: u32, h: u32, x: f32, y: f32, scale: u32) -> Result<(), JsValue> {
-        self.scale = (scale.max(100) as f32 / 100.).min(x / 1000.).min(y / 700.);
-        let size = Size::new(x / self.scale, y / self.scale);
-        self.screen.set_render_scale(h as f32 / size.height);
-        self.canvas.resize(w, h, size)?;
+        // Preserve the desktop form's aspect at phone sizes. Vary only
+        // the gap between the two panels, using the same inverse for input.
+        let form = if x.min(y) < 600. { y.clamp(0.65 * x, 1.12 * x).min(1.25 * y) } else { y };
+        self.height = h;
+        self.gap = y - form;
+        let pixels = (form * h as f32 / y).round().max(1.) as u32;
+        self.scale = (scale.max(100) as f32 / 100.).min(x / 1000.).min(form / 700.);
+        let size = Size::new(x / self.scale, form / self.scale);
+        self.screen.set_render_scale(pixels as f32 / size.height);
+        self.canvas.resize(w, pixels, size)?;
         self.hit = self.screen.hit_rects(size);
         Ok(())
     }
@@ -106,10 +116,10 @@ impl BrowserHud {
         self.canvas.dirty = true;
     }
     pub fn hit(&self, x: f32, y: f32) -> bool {
-        hud::is_point_in_rects(Point::new(x / self.scale, y / self.scale), &self.hit)
+        hud::is_point_in_rects(self.position(x, y), &self.hit)
     }
     pub fn pointer(&mut self, x: f32, y: f32, button: i8, down: bool, flags: u8) {
-        let point = Point::new(x / self.scale, y / self.scale);
+        let point = self.position(x, y);
         if button >= 0 {
             self.canvas.modifiers(flags);
         }
@@ -198,7 +208,7 @@ impl BrowserHud {
             let (w, h) = (size.width * self.scale, size.height * self.scale);
             controls.push(json!({"action":name,"value":value,"label":ctl.help,"key":binding.and_then(|b|b.key),
                 "counts":binding.is_some_and(|b|b.counts),"disabled":ctl.disabled,"number":ctl.number,
-                "bounds":[x*w,y*h,(r-x)*w,(b-y)*h]}));
+                "bounds":[x*w,y*h+if y>=0.5{self.gap}else{0.},(r-x)*w,(b-y)*h]}));
         }
         let report = json!({"controls":controls,"images":images,"units":self.units}).to_string();
         self.screen.set_snapshot(snapshot);
@@ -215,7 +225,7 @@ impl BrowserHud {
             return Ok(String::new());
         }
         let layer = Layer { key: ScreenId::Hud, initial_focus: None, element: self.screen.view(size) };
-        let messages = self.canvas.draw(vec![layer])?;
+        let messages = self.canvas.draw_to(vec![layer], Some(self.height))?;
         if messages.is_empty() {
             return Ok(String::new());
         }
@@ -239,6 +249,17 @@ fn stance(b: Behavior) -> u32 {
 }
 
 impl BrowserHud {
+    fn position(&self, x: f32, y: f32) -> Point {
+        let h = self.canvas.size.height * self.scale;
+        let py = if y >= 0.5 * h + self.gap {
+            y - self.gap
+        } else if y <= 0.3 * h {
+            y
+        } else {
+            -1.
+        };
+        Point::new(x / self.scale, py / self.scale)
+    }
     fn apply(&mut self, client: &mut Client, action: Action, ctrl: bool, events: &mut Vec<Value>) {
         let game = &mut client.game;
         let plain = Modifiers::default();

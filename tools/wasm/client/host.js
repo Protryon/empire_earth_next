@@ -304,6 +304,8 @@ function shutdown(keepRoom = false) {
     if (!keepRoom) lobby?.close();
     ++run;
     hud?.reset();
+    touches.clear();
+    click = single = null;
     onHud = panelDirty = false;
     messages = [];
     delete overlay.dataset.controls;
@@ -677,12 +679,11 @@ function pointer(e, el) {
     return [e.clientX - r.left, e.clientY - r.top];
 }
 canvas.oncontextmenu = e => e.preventDefault();
-canvas.onpointerdown = e => {
-    if (!state || settled) return;
-    canvas.focus({ preventScroll: true });
-    canvas.setPointerCapture(e.pointerId);
-    const [x, y] = pointer(e, canvas);
-    pressed = prefs.state.right_handed || e.button === 1 ? e.button : 2 - e.button;
+const touches = new Map();
+let single, click;
+
+function down(e, x, y, button) {
+    pressed = button;
     if (hud.hit(x, y)) {
         hud.pointer(x, y, pressed, true, modifiers(e));
         onHud = true;
@@ -696,10 +697,62 @@ canvas.onpointerdown = e => {
         driver.press(x, y, pressed === 2, e.shiftKey, e.ctrlKey);
         needsHud = true;
     }
+}
+
+function cancelPointer() {
+    if (onHud) hud.pointer(-1, -1, pressed, false, 0);
+    else if (driver && pressed === 0 && !state?.intent) driver.action("cancel", 0, false, false);
+    onHud = false;
+    pressed = dragFrom = single = null;
+}
+
+canvas.onpointerdown = e => {
+    if (!state || settled) return;
+    canvas.focus({preventScroll: true});
+    canvas.setPointerCapture(e.pointerId);
+    const [x, y] = pointer(e, canvas);
+    if (e.pointerType === "touch") {
+        e.preventDefault();
+        touches.set(e.pointerId, [x, y]);
+        if (touches.size > 1) cancelPointer();
+        else {
+            single = {x, y, time:e.timeStamp};
+            if (hud.hit(x,y)) hud.pointer(x, y, -1, false, 0);
+            else driver.point(x,y);
+        }
+        return;
+    }
+    const button = prefs.state.right_handed || e.button === 1 ? e.button : 2 - e.button;
+    down(e, x, y, button);
 };
+
+function fingers() {
+    const [[x, y], [u, v]] = touches.values();
+    return [(x + u) / 2, (y + v) / 2, Math.hypot(x - u, y - v)];
+}
+
 canvas.onpointermove = e => {
     if (!state || settled) return;
     const [x, y] = pointer(e, canvas);
+    if (e.pointerType === "touch") {
+        if (!touches.has(e.pointerId)) return;
+        if (touches.size === 2) {
+            const [oldX, oldY, before] = fingers();
+            touches.set(e.pointerId, [x, y]);
+            const [cx, cy, after] = fingers();
+            driver.pan(oldX - cx, oldY - cy);
+            if (before > 5 && after > 5) driver.zoom(cx, cy, Math.log(after / before) / 0.16);
+            panelDirty = true;
+            return;
+        }
+        // The last finger of a pinch cannot select a unit or issue an order.
+        if (!single) return;
+        touches.set(e.pointerId, [x, y]);
+        if (pressed == null) {
+            if (Math.hypot(x - single.x, y - single.y) < 7) return;
+            if (!state.intent || hud.hit(single.x, single.y)) down(e, single.x, single.y, 0);
+        }
+    }
     if (onHud || pressed == null && hud.hit(x,y)) {
         hud.pointer(x, y, -1, false, 0);
         return;
@@ -713,14 +766,24 @@ canvas.onpointermove = e => {
     driver.point(x, y);
     needsHud = true;
 };
-let click;
 canvas.onpointerup = e => {
     if (!state) return;
+    const [x, y] = pointer(e, canvas);
+    if (e.pointerType === "touch") {
+        touches.delete(e.pointerId);
+        if (!single) return;
+        // Defer the press until we can distinguish a tap, a drag, a long
+        // press (secondary button) or the start of a two-finger gesture.
+        if (pressed == null) {
+            const hold = e.timeStamp - single.time >= 420 && Math.hypot(x-single.x, y-single.y) < 7;
+            down(e, x, y, hold ? 2 : 0);
+        }
+        single = null;
+    }
     if (onHud) {
-        hud.pointer(...pointer(e,canvas), pressed, false, modifiers(e));
+        hud.pointer(x, y, pressed, false, modifiers(e));
         onHud = false;
     } else if (pressed === 0) {
-        const [x, y] = pointer(e, canvas);
         const twice = click && e.timeStamp - click.time < 360 && Math.hypot(click.x - x, click.y - y) < 8;
         driver.release(x, y, e.shiftKey, e.ctrlKey, Boolean(twice));
         click = { x, y, time: e.timeStamp };
@@ -728,11 +791,17 @@ canvas.onpointerup = e => {
     }
     pressed = dragFrom = null;
 };
-canvas.onpointercancel = () => {
-    if (onHud) hud.pointer(-1, -1, pressed, false, 0);
-    onHud = false;
-    dragFrom = pressed = null; if (driver) action("cancel"); };
-canvas.onpointerleave = () => { if (driver && !dragFrom) { hud.pointer(-1, -1, -1, false, 0); driver.point(-10000, -10000); needsHud = true; } };
+canvas.onpointercancel = e => {
+    touches.delete(e.pointerId);
+    cancelPointer();
+};
+canvas.onpointerleave = () => {
+    if (driver && !dragFrom) {
+        hud.pointer(-1, -1, -1, false, 0);
+        driver.point(-10000, -10000);
+        needsHud = true;
+    }
+};
 canvas.addEventListener("wheel", e => {
     if (!state) return;
     e.preventDefault();
@@ -783,7 +852,11 @@ window.addEventListener("keyup", e => {
     controls.delete(e.code);
     if (e.code === "Backquote") controls.delete("reverse");
 });
-window.addEventListener("blur", () => controls.clear());
+window.addEventListener("blur", () => {
+    controls.clear();
+    touches.clear();
+    cancelPointer();
+});
 window.addEventListener("resize", resize);
 document.addEventListener("visibilitychange", () => {
     lastTime = performance.now();
