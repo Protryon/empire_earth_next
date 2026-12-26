@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Texture streaming · Rust browser experiments</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="host.js"></script>
+</head>
+<body>
+  <main>
+    <header><b>EE</b> Engine experiments <span>Rust / WebAssembly</span></header>
+    <h1>Texture streaming</h1>
+    <p>Choose a resolution in the canvas. The original loads first and stays in place until the 4× texture is ready.</p>
+    <section aria-label="WebGPU texture preview">
+      <canvas width="720" height="288" aria-label="Choose Original or 4×"></canvas>
+      <div class="caption"><code id="name">Reading manifest…</code><span id="bytes"></span></div>
+    </section>
+    <p id="error" role="alert" hidden></p>
+    <h2>Browser checks</h2>
+    <dl>
+      <div><dt>WebGPU + iced</dt><dd id="gpu">Starting renderer…</dd></div>
+      <div><dt>Lua worker</dt><dd id="lua">Running VM checks…</dd></div>
+      <div><dt>64-bit keys</dt><dd id="keys">Testing round trip…</dd></div>
+      <div><dt>Game key issuer</dt><dd id="issuer">Checking wasm32…</dd></div>
+    </dl>
+  </main>
+</body>
+</html>

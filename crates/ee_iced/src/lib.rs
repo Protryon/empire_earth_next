@@ -2,7 +2,7 @@
 //!
 //! iced draws into the game's back buffer on the game's own wgpu device (`System::draw_overlay`), after the game's
 //! frame and before its software pointer, so the pointer stays on top and the fixture's frame captures show the UI.
-//! The game owns the winit loop and [`events`] turns its platform events into iced's.
+//! On desktop, the game owns the winit loop and `events` turns its platform events into iced's.
 //!
 //! - [`Overlay`]: one screen's runtime: the iced renderer (made on the first frame, made again when the device
 //!   changes), the widget tree's cache, the events queued since the last frame; [`Overlay::frame`] lays the screen
@@ -14,6 +14,7 @@
 
 pub mod controls;
 pub mod editor;
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 pub mod events;
 pub mod font_audit;
 pub mod golden;

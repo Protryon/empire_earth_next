@@ -341,9 +341,10 @@ the fixes above, and is the gate for all of them.
 *Status (2026-12-21):* `tools/sim_xplat.py` does the run and the comparison. `.github/workflows/sim-xplat.yml` runs it on
 the three platforms, started by hand; it has not run yet, so whether the platforms agree is still unknown.
 
-**G11. Integer widths.** All current targets are 64-bit. If a web build (wasm32) ever comes (E1 makes it
-possible), `usize`/`isize` become 32-bit: sim state and arithmetic use fixed widths (`i32`/`i64`), never `usize`,
-where the value can overflow or is part of the state.
+**G11. Integer widths.** On wasm32, `usize` and `isize` hold 32 bits. The simulation now stores issued
+object keys and opaque handles in `NonZeroU64`. The [browser checks](WASM_CLIENT_PLAN.md#object-identity-on-wasm32)
+cover kind, catalog and serial independently. Use fixed widths for shared state and arithmetic. Convert
+to `usize` only for a bounded local index or length.
 
 **G12. Directory order.** `readdir` order differs by file system and platform. Any list the sim depends on
 (random maps, scenarios, AI scripts if ever enumerated) is sorted. **Verify.**
@@ -482,13 +483,16 @@ attached, and a way for players to send them.
 - an auto-updater (it also keeps multiplayer peers on the same build, G8);
 - Steam and itch builds; Flatpak for Linux.
 
+### Under investigation
+
+The [native WebAssembly client plan](WASM_CLIENT_PLAN.md) tracks the browser experiments.
+A dedicated worker can host Lua. The browser and desktop now use the same 64-bit game keys (G11).
+
 ### Considered and not recommended
 
 - **Converting the sim to an ECS:** huge churn and determinism risk for little gain over the current structure.
 - **Fixed-point math in the sim:** the classic answer to cross-platform floats, but the float discipline in
   G1–G14 already gets there without rewriting the math.
-- **A web build (wasm + WebGPU):** possible after E1, but wasm's threading limits and 32-bit `usize` (G11) make
-  it a poor fit for now.
 
 ## Not doing (decided)
 

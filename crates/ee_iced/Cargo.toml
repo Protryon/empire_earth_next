@@ -19,6 +19,8 @@ iced_wgpu = { version = "0.14.0", default-features = false, features = ["image",
 iced_widget = { version = "0.14.0", default-features = false, features = ["image", "wgpu"] }
 # a face's line metrics for glyphs placed at the toolkit's positions (placed_text.rs; cosmic-text's own version)
 ttf-parser = { version = "0.25.1", default-features = false, features = ["std"] }
+# Browser overlays receive iced events directly from the canvas host.
+[target.'cfg(not(all(target_arch = "wasm32", target_os = "unknown")))'.dependencies]
 # the window's input events (events.rs) and, in the tests, the built-in Liberation faces
 ee_base = { path = "../ee_base" }
 
