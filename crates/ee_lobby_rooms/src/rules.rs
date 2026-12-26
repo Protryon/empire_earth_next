@@ -286,7 +286,9 @@ impl Games {
 
     /// `caller` leaves `game`; the host leaving dissolves it (its id is returned). Not being in it is fine.
     pub fn leave_game(&mut self, game: &Id, caller: &Id, out: &mut Outbox) -> RoomResult<Option<Id>> {
-        if self.find(game)?.slot_of(caller).is_none() {
+        // Leave can race the host dissolving this game. A late request must
+        // also leave a new membership untouched if the caller already rejoined.
+        if self.member_of.get(caller) != Some(game) {
             return Ok(None);
         }
         Ok(self.leave(caller, RemovalReason::HostLeft, out))

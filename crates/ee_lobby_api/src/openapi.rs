@@ -458,6 +458,8 @@ mod operations {
     fn join_game() {}
 
     #[utoipa::path(delete, path = "/v1/games/{gameId}/players/me", tag = "games", operation_id = "leaveGame",
+        summary = "Leave this game, dissolving it if the caller is the host.",
+        description = "A repeated leave succeeds even if the host already closed the game. It never affects a later game.",
         params(("gameId" = Id, Path)),
         responses((status = 204, description = "Left."), (status = 404, response = Problem)))]
     fn leave_game() {}

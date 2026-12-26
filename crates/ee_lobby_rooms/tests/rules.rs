@@ -230,6 +230,24 @@ fn leaving_frees_the_slot_and_the_host_leaving_dissolves() {
 }
 
 #[test]
+fn leaving_after_the_host_is_idempotent_and_preserves_the_next_game() {
+    let (mut games, game) = hosted();
+    let guest = member("guest");
+    let host = member("host");
+    joined(&mut games, &game, &guest);
+    games.leave_game(&game, &host.id, &mut Outbox::default()).unwrap();
+    let mut out = Outbox::default();
+    assert_eq!(games.leave_game(&game, &guest.id, &mut out), Ok(None));
+    assert_eq!(games.leave_game(&game, &host.id, &mut out), Ok(None));
+
+    let next = id("game0002");
+    games.host(next.clone(), guest.clone(), create("Next", 2, None), &mut Outbox::default());
+    assert_eq!(games.leave_game(&game, &guest.id, &mut out), Ok(None));
+    assert_eq!(games.member_of.get(&guest.id), Some(&next));
+    assert!(out.places.is_empty() && out.events.is_empty());
+}
+
+#[test]
 fn the_host_dissolving_tells_the_others_why() {
     let (mut games, game) = hosted();
     joined(&mut games, &game, &member("guest"));

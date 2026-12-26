@@ -115,6 +115,9 @@ describe("Desktop v1 contract", () => {
             expect(ticket.hash === launch.ticket).toBe(false);
         });
         expect((await call(a,"DELETE",path)).status).toBe(204);
+        // A second player can finish leaving after the host has already closed the game.
+        expect((await call(b,"DELETE",path + "/players/me")).status).toBe(204);
+        await expectCode(call(a,"GET",path),404,"not_found");
         expect((await replay.next("game_unlisted", ["staging", "launch", "chat"])).gameId).toBe(first.game.id);
         await replay.close();
         await expectCode(call(null,"GET",path + "/relay?ticket=" + launch.ticket,null,{Upgrade:"websocket"}),401,"unauthorized");

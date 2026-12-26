@@ -116,6 +116,8 @@ async fn protocol(a: &LobbyClient, b: &LobbyClient) -> Result<()> {
     left.close().await;
     b.leave_game(&game).await?;
     a.dissolve_game(&game).await?;
+    // A pending retry can reach the server after the host dissolved the game.
+    b.leave_game(&game).await?;
     assert!(!a.has_file(&hash).await?);
     Ok(())
 }

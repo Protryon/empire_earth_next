@@ -531,6 +531,8 @@ paths:
     delete:
       tags: [games]
       operationId: leaveGame
+      summary: Leave this game, dissolving it if the caller is the host.
+      description: A repeated leave succeeds even if the host already closed the game. It never affects a later game.
       parameters:
         - { name: gameId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
       responses:
