@@ -14,6 +14,7 @@ name = "ee-sim"
 path = "src/bin/ee_sim.rs"
 
 [dependencies]
+ee_hud = { path = "../ee_hud", features = ["world"] }
 csv = "1.4.0"
 # the iced UI (docs/progress/iced-migration-plan.md)
 ee_iced = { path = "../ee_iced" }

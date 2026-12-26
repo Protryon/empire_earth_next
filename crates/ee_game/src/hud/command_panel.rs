@@ -7,122 +7,14 @@
 //! The buttons, the selected group, the tech nodes, the strings and every call into the simulation are the caller's; it
 //! hands over what the tests read (per selected unit only what the button's test needs) and applies the answer.
 
-use crate::hud::status_button::{Trade, TRADES};
+use crate::hud::status_button::TRADES;
 use crate::iced_ui::hud::Control;
 use crate::input::mouse_modes::MouseMode;
 use crate::rts::mouse::PointerShape;
 use ee_data::known;
 use ee_sim::ids::ClassId;
 
-/// What a command button does. The database gives a unit's commands as button numbers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Command {
-    SecondPage,
-    FirstPage,
-    Unload,
-    Stop,
-    TimedAtomicBomberRally,
-    AttackGround,
-    Rally,
-    FighterRally,
-    BomberRally,
-    AtomicBomberRally,
-    TimedRally,
-    TimedFighterRally,
-    TimedBomberRally,
-    Patrol,
-    ReplantFarms,
-    /// A priest's conversion.
-    Convert,
-    ClearAirport,
-    Explore,
-    Garrison,
-    Lock,
-    Unlock,
-    Repair,
-    SelfDestruct,
-    /// The panel of unit behaviors, and that of formations.
-    Behaviors,
-    Formations,
-    Disband,
-    Heal,
-    /// A cyber's conversion.
-    Assimilate,
-    Pack,
-    Unpack,
-    ParatrooperRally,
-    Fanaticism,
-    DisableJustInTime,
-    EnableJustInTime,
-    Trade(Trade),
-    /// A button without an action: it shows its icon and its help.
-    Other(u32),
-}
-
-/// Each command's button, but for the trades'.
-const BUTTONS: [(u32, Command); 34] = [
-    (0, Command::SecondPage),
-    (1, Command::FirstPage),
-    (2, Command::Unload),
-    (3, Command::Stop),
-    (5, Command::TimedAtomicBomberRally),
-    (6, Command::AttackGround),
-    (7, Command::Rally),
-    (9, Command::FighterRally),
-    (10, Command::BomberRally),
-    (12, Command::AtomicBomberRally),
-    (13, Command::TimedRally),
-    (14, Command::TimedFighterRally),
-    (15, Command::TimedBomberRally),
-    (18, Command::Patrol),
-    (19, Command::ReplantFarms),
-    (20, Command::Convert),
-    (22, Command::ClearAirport),
-    (23, Command::Explore),
-    (24, Command::Garrison),
-    (25, Command::Lock),
-    (26, Command::Unlock),
-    (27, Command::Repair),
-    (28, Command::SelfDestruct),
-    (29, Command::Behaviors),
-    (30, Command::Formations),
-    (31, Command::Disband),
-    (34, Command::Heal),
-    (35, Command::Assimilate),
-    (36, Command::Pack),
-    (37, Command::Unpack),
-    (38, Command::ParatrooperRally),
-    (40, Command::Fanaticism),
-    (41, Command::DisableJustInTime),
-    (42, Command::EnableJustInTime),
-];
-/// The first market trade's button; the others follow in the order of [`TRADES`].
-const FIRST_TRADE: u32 = 1500;
-
-impl Command {
-    /// The command of the database's button `number`.
-    pub fn from_button(number: u32) -> Self {
-        let trade = number.checked_sub(FIRST_TRADE).and_then(|k| TRADES.get(k as usize));
-        if let Some(&trade) = trade {
-            return Self::Trade(trade);
-        }
-        BUTTONS.iter().find(|(button, _)| *button == number).map_or(Self::Other(number), |&(_, command)| command)
-    }
-
-    /// The command of a unit class's slot holding `number`; `None` for a free slot.
-    pub fn in_slot(number: u32) -> Option<Self> {
-        (2..0x32).contains(&number).then(|| Self::from_button(number))
-    }
-
-    /// The command's button: its row in the database, its help and its icon.
-    pub fn button(self) -> u32 {
-        match self {
-            Self::Other(number) => number,
-            Self::Trade(trade) => FIRST_TRADE + TRADES.iter().position(|t| *t == trade).unwrap_or(0) as u32,
-            _ => BUTTONS.iter().find(|(_, command)| *command == self).map_or(0, |&(button, _)| button),
-        }
-    }
-}
+pub use ee_hud::panel::Command;
 
 /// What decides whether a button is available.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

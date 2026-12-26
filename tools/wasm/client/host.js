@@ -62,6 +62,7 @@ async function savedData(checkpoint) {
     data.bytes = await compress(checkpoint);
     await storage(data);
     pendingSave = data;
+    return data;
 }
 
 function formatTime(ms) {
@@ -109,6 +110,7 @@ async function boot() {
     saveKey = config.parts.map(p => p.name).join(".");
     art(JSON.parse(media));
     quality(preference("4x", "no") === "yes");
+    $("wasd").checked = preference("wasd", "no") === "yes";
     select("map", "title");
     select("age", "epoch");
     select("difficulty", "difficulty");
@@ -240,10 +242,10 @@ async function begin(map, save) {
                         saving = "writing";
                         refresh();
                         if (!data.checkpoint) state.notices = JSON.parse(data.reply).frame.notices;
-                        savedData(data.checkpoint).then(() => {
-                            if (run === token) $("save").textContent = "Saved · " + formatTime(state.ms);
+                        savedData(data.checkpoint).then(record => {
+                            if (run === token) saveResult("Saved · " + formatTime(record.ms));
                         }).catch(error => {
-                            if (run === token) $("save").textContent = "Save failed · " + error.message;
+                            if (run === token) saveResult("Save failed · " + error.message);
                         }).finally(() => {
                             if (run === token) { saving = false; $("save").disabled = false; }
                         });
@@ -293,8 +295,10 @@ function loop(time, token) {
             const x = pressed("ArrowRight", "KeyD") - pressed("ArrowLeft", "KeyA");
             const y = pressed("ArrowDown", "KeyS") - pressed("ArrowUp", "KeyW");
             if (x || y) driver.pan(x * elapsed * 0.65, y * elapsed * 0.65);
-            const turn = pressed("KeyQ") - pressed("KeyE");
+            const turn = pressed("KeyQ", "Backquote") - pressed("KeyE", "reverse");
             if (turn) driver.rotate(turn * elapsed * 0.0016);
+            const zoom = pressed("BracketRight") - pressed("BracketLeft");
+            if (zoom) driver.zoom(canvas.clientWidth / 2, canvas.clientHeight / 2, zoom * elapsed * 0.006);
         }
         if (driver.draw(elapsed / 1000)) shown++;
         if (time - hudTime > 90 || needsHud && !shown) {
@@ -395,10 +399,17 @@ function describe() {
 function commandButtons() {
     const panel = $("orders"), a = state.selected;
     panel.replaceChildren();
+    function badge(button, key) {
+        if (!key || ($("wasd").checked && "WASDQE".includes(key))) return;
+        button.title += " (" + key + ")";
+        button.append(node("kbd", key));
+    }
     function add(type, name, symbol, hint) {
         const button = control(type);
         button.title = hint || name;
-        button.append(node("em", symbol), node("span", name, "label"));
+        const binding = state.keys[type];
+        badge(button, binding?.key);
+        button.append(binding?.icon ? picture(binding.icon) : node("em", symbol), node("span", name, "label"));
         if (state.intent === type) button.classList.add("active");
         panel.append(button);
     }
@@ -414,16 +425,17 @@ function commandButtons() {
             item.available ? "" : "Requires more progress"].filter(Boolean).join(" · ");
         if (item.cost.some((n, i) => n > state.player.resources[i])) button.classList.add("costly");
         button.disabled = !item.available;
+        if (item.available) badge(button, item.key);
         button.append(item.icon ? picture(item.icon) : node("em", "↑"), node("span", item.name, "label"));
         panel.append(button);
     }
     const can = a.abilities;
     if (a.mobile) {
-        add("move", "Move", "\u2197", "Move (M)");
-        add("stop", "Stop", "\u25a0", "Stop (X)");
+        add("move", "Move", "\u2197", "Move");
+        add("stop", "Stop", "\u25a0", "Stop");
         if (can.gather) {
-            add("gather", "Gather", "\u2692", "Gather from a resource (G)");
-            if (a.worker) add("repair", "Repair", "\u271a", "Repair or finish a building (R)");
+            add("gather", "Gather", "\u2692", "Gather from a resource");
+            if (a.worker) add("repair", "Repair", "\u271a", "Repair or finish a building");
             add("drop", "Drop off", "\u21e5");
         } else if (can.heal) {
             add("heal", "Heal", "\u271a");
@@ -434,7 +446,7 @@ function commandButtons() {
         }
         if (can.attack_ground) add("ground", "Target", "\u25ce", "Attack ground");
         if (can.patrol) add("patrol", "Patrol", "\u21c4", "Shift-click to add points to a patrol route");
-        add("explore", "Explore", "\u2727", "Explore (F)");
+        add("explore", "Explore", "\u2727", "Explore");
         if (can.garrison) add("garrison", "Garrison", "\u26eb", "Add citizens permanently to a building's population");
         if (!can.transport) add("board", "Board", "\u21e8", "Board a transport or enter a fortress");
     } else if (a.building && a.built) {
@@ -467,7 +479,7 @@ function commandButtons() {
         "Short line", "Long line", "Loose line", "Staggered line", "Deep wedge", "Shallow wedge", "Inward circle", "Outward circle"
     ].map((text,id) => [id,text]));
     if (can.disband) add("disband", "Disband", "\u21a9", "Disband the selection for a partial refund");
-    if (can.delete) add("delete", "Delete", "\u00d7", "Remove selected units (Delete)");
+    if (can.delete) add("delete", "Delete", "\u00d7", "Remove one unit (Delete) or the selection (Shift + Delete)");
     if (state.intent === "gate") add("turn-gate", "Rotate", "\u21bb", "Rotate gate (Tab)");
     if (state.intent) add("cancel", "Cancel", "×", "Cancel (Esc)");
 }
@@ -491,7 +503,7 @@ function refresh() {
     const ui = JSON.stringify([state.selected, state.units, state.count]);
     if (lastUi !== ui) { lastUi = ui; describe(); }
     const commands = JSON.stringify([state.selected?.class, state.selected?.owner, state.selected?.built,
-        state.selected?.behavior, state.selected?.locked, state.count, state.intent, state.choices,
+        state.selected?.behavior, state.selected?.locked, state.count, state.intent, state.choices, state.keys,
         state.choices.map(c => c.cost.some((n, i) => n > player.resources[i]))]);
     if (commands !== lastCommands) { lastCommands = commands; commandButtons(); }
     const groups = state.groups.join();
@@ -557,9 +569,11 @@ function action(key, value = 0, e = {}) {
     if (key === "delete" || key === "disband") {
         const can = state.selected?.abilities;
         if (state.selected?.owner !== state.local || !can?.[key]) return;
-        ask((key === "disband" ? "Disband " : "Delete ") + (state.count > 1 ? state.count + " selected units" : state.selected.name) + "?", () => {
+        const all = key === "disband" || e.shiftKey;
+        const target = state.count === 1 ? state.selected.name : all ? state.count + " selected units" : "one selected unit";
+        ask((key === "disband" ? "Disband " : "Delete ") + target + "?", () => {
             resume();
-            driver.action(key, 0, false, false);
+            driver.action(all ? key : "delete-one", 0, false, false);
             refresh();
         });
         return;
@@ -588,6 +602,14 @@ $("help").onclick = $("controls").onclick = () => menu("help");
 $("close-help").onclick = $("cancel").onclick = () => menu();
 $("resume").onclick = resume;
 $("accept").onclick = () => confirmAction?.();
+$("wasd").onchange = e => {
+    remember("wasd", e.target.checked ? "yes" : "no");
+    commandButtons();
+};
+function saveResult(message) {
+    $("save").textContent = message;
+    if (!dialog.open) notify(message);
+}
 $("save").onclick = () => {
     if (saving) return;
     saving = "requested";
@@ -684,32 +706,41 @@ mini.onpointerdown = e => {
 };
 mini.onpointermove = e => { if (e.buttons === 1) miniAction(e, false); };
 
-const keys = {Home: "home", Period: "idle", Space: "center", KeyX: "stop", KeyG: "gather",
-    KeyM: "move", KeyR: "repair", KeyF: "explore", F4: "health"};
-const builds = {KeyB: 1071, KeyH: 1069, KeyT: 1074};
+const held = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "BracketLeft", "BracketRight"];
+const cameraKeys = ["KeyW", "KeyS", "KeyA", "KeyD", "KeyQ", "KeyE"];
 window.addEventListener("keydown", e => {
-    if (!state || settled || dialog.open || e.altKey || e.target instanceof HTMLSelectElement) return;
-    const key = e.code;
-    const group = /^Digit[0-9]$/.test(key);
-    if ((e.ctrlKey || e.metaKey) && !group) return;
-    if (["KeyW", "KeyS", "KeyA", "KeyD", "KeyQ", "KeyE", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(key)) {
+    if (!state || settled || dialog.open || e.target instanceof HTMLSelectElement) return;
+    const key = e.code, ctrl = e.ctrlKey || e.metaKey;
+    if (!ctrl && !e.altKey && (held.includes(key) || ($("wasd").checked && cameraKeys.includes(key)))) {
         controls.add(key);
-    } else if (!e.repeat) {
-        if (key === "Escape") {
-            if (driver.has_intent()) action("cancel");
-            else menu();
-        } else if (key === "F1") menu("help");
-        else if (key === "F3" || key === "KeyP") setPaused(!paused);
-        else if (key === "Delete") action("delete");
-        else if (key === "Tab" && state.intent === "gate") action("turn-gate");
-        else if (group) action("group", Number(key.at(-1)), e);
-        else if (keys[key]) action(keys[key], 0, e);
-        else if (builds[key]) action("tech", builds[key], e);
-        else return;
-    }
+    } else if (e.repeat) {
+        if (!controls.has(key) && key !== "Tab" && !/^Key[A-Z]$/.test(key)) return;
+    } else if (key === "Escape") {
+        if (driver.has_intent()) action("cancel");
+        else menu();
+    } else if (key === "F1") menu("help");
+    else if (key === "F10") menu();
+    else if (key === "F3") setPaused(!paused);
+    else if (key === "F4" && !e.altKey && !ctrl) {
+        if (!e.shiftKey) $("save").click();
+        else if (pendingSave?.version === saveKey) {
+            const record = pendingSave;
+            ask("Load the last save and discard unsaved progress?", () =>
+                begin(config.maps.find(m => m.name === record.start), record));
+        } else notify("No saved game");
+    } else if (key === "Delete" || key === "Backspace") action("delete", 0, e);
+    else if (key === "NumpadAdd" || key === "NumpadSubtract") {
+        speed = Math.max(0.5, Math.min(4, speed * (key === "NumpadAdd" ? 2 : 0.5)));
+        $("speed").textContent = speed + "×";
+    } else if (driver.key(key, e.shiftKey, ctrl, e.altKey)) refresh();
+    else if (key === "Backquote" && !ctrl && !e.altKey) controls.add(e.shiftKey ? "reverse" : key);
+    else return;
     e.preventDefault();
 });
-window.addEventListener("keyup", e => controls.delete(e.code));
+window.addEventListener("keyup", e => {
+    controls.delete(e.code);
+    if (e.code === "Backquote") controls.delete("reverse");
+});
 window.addEventListener("blur", () => controls.clear());
 window.addEventListener("resize", resize);
 document.addEventListener("visibilitychange", () => {

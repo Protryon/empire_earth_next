@@ -161,11 +161,24 @@ def verify():
 
 
 def server(port):
+    class LocalServer(ThreadingHTTPServer):
+        # A new HUD selection may fetch icons alongside the streamed textures.
+        request_queue_size = 64
+
     class Static(SimpleHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def copyfile(self, source, outputfile):
+            # Turning off 4x aborts in-flight texture transfers in the browser.
+            try:
+                super().copyfile(source, outputfile)
+            except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError):
+                pass
+
         def log_request(self, code="-", size="-"):
             if str(code) not in {"200", "304"}:
                 super().log_request(code, size)
-    return ThreadingHTTPServer(("127.0.0.1", port), partial(Static, directory=str(SITE)))
+    return LocalServer(("127.0.0.1", port), partial(Static, directory=str(SITE)))
 
 
 def main():

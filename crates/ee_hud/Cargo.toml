@@ -1,0 +1,17 @@
+[package]
+name = "ee_hud"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[features]
+# The bare browser view has no world. Its simulation worker and the desktop do.
+world = ["dep:ee_base", "dep:ee_data", "dep:ee_sim"]
+
+[dependencies]
+ee_base = { path = "../ee_base", optional = true }
+ee_data = { path = "../ee_data", optional = true }
+ee_sim = { path = "../ee_sim", optional = true }
+
+[lints]
+workspace = true

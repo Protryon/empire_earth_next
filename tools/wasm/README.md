@@ -22,10 +22,17 @@ this checkout, add `--exe build/game/EE-SIM.exe` on Windows.
   to a building. Right-click a transport to board it. Use Unload to pick a landing point.
 - Use Stance and Formation for military groups. Choose Patrol and Shift-click to add points.
   Select two ends to build a wall. Place a gate across five wall segments and use Tab to rotate.
-- WASD, arrows and middle drag pan the camera. Use the wheel to zoom and Q/E to rotate.
-  Right-click on the minimap to move. A period selects the next idle citizen.
-- Ctrl + a digit assigns a group. Tap a digit twice to center. Use F1 for controls, F3 to
-  pause and Esc for the menu. The menu saves a game in IndexedDB on the current browser origin.
+- Pan with the arrows or middle drag. Zoom with the wheel or brackets. Hold the backquote key
+  to rotate, with Shift for the other direction. The optional WASD camera uses Q/E for rotation
+  and takes priority over the six affected command keys. Right-click on the minimap to move.
+- Tab cycles idle citizens, comma cycles idle military, H selects a town center or Capitol,
+  and period follows the selected unit. Shift adds to the selection. Ctrl-click Idle to select
+  all idle citizens if your browser reserves Ctrl+Tab. Browser and OS shortcuts can take priority.
+- Ctrl + a digit assigns a group, Shift adds units to that group and Alt adds a saved group to
+  the selection. Tap a digit twice to center. Production and unit commands use the database keys
+  shown on their buttons. Delete removes one unit and Shift+Delete removes the selection.
+- Use F1 for controls, F3 to pause and F10 or Esc for the menu. F4 saves in IndexedDB on the
+  current browser origin. Shift+F4 loads that save with confirmation.
   Keep the same host and port to continue a game. The next save replaces the local slot.
 - Original textures load first. Enable 4x in the launcher or game menu to stream upgrades.
   Turning it off cancels requests for upgrades. Only matching 4x files are used. The builder

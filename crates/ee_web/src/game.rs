@@ -35,6 +35,7 @@ pub struct Game {
     pub notice: String,
     pub sound: String,
     pub show_health: bool,
+    pub follow: Option<u32>,
     pub groups: [Vec<u32>; 10],
     pub orders: Vec<Order>,
     pub dirty: bool,
@@ -61,6 +62,7 @@ impl Game {
             notice: String::new(),
             sound: String::new(),
             show_health: false,
+            follow: None,
             groups: Default::default(),
             orders: vec![],
             dirty: true,
@@ -119,6 +121,18 @@ impl Game {
         }
         self.selected.retain(|&id| reply.frame.actors.iter().any(|a| a.id == id));
         self.frame = reply.frame;
+        for group in &mut self.groups {
+            group.retain(|&id| {
+                self.frame.actors.iter().any(|a| a.id == id && a.owner == self.frame.local && a.commandable)
+            });
+        }
+        if let Some(id) = self.follow {
+            if self.get(id).is_some() {
+                self.center(id)
+            } else {
+                self.follow = None;
+            }
+        }
         if start {
             self.home();
             self.camera.zoom = (self.camera.size[1] / 6.6).clamp(54., 115.);
@@ -145,7 +159,7 @@ impl Game {
         self.frame.choices.iter().find(|c| c.tech == id && c.producer == active.class)
     }
 
-    fn center(&mut self, id: u32) {
+    pub(crate) fn center(&mut self, id: u32) {
         if let Some(a) = self.get(id) {
             let p = [a.pos[0], a.pos[1]];
             self.camera.jump(&self.terrain, p);
@@ -154,6 +168,7 @@ impl Game {
     }
 
     pub fn home(&mut self) {
+        self.follow = None;
         if let Some(a) = self
             .frame
             .actors
@@ -201,7 +216,27 @@ impl Game {
         hit
     }
 
+    pub(crate) fn controlled(&self, id: u32) -> bool {
+        self.get(id).is_some_and(|a| a.owner == self.frame.local && a.commandable)
+    }
+
+    /// Selection shortcuts and group recall add units. A Shift-click on the
+    /// map, by contrast, toggles the individual unit under the cursor.
+    pub(crate) fn pick_units(&mut self, ids: Vec<u32>, add: bool) {
+        let mut picked = if add && self.mine().is_some() { self.selected.clone() } else { Vec::new() };
+        for id in ids {
+            if picked.len() == 200 {
+                break;
+            }
+            if self.controlled(id) && !picked.contains(&id) {
+                picked.push(id)
+            }
+        }
+        self.select(picked, false);
+    }
+
     fn select(&mut self, mut ids: Vec<u32>, extend: bool) {
+        self.follow = None;
         if extend && !self.selected.is_empty() && self.mine().is_some() {
             let single = ids.len() == 1;
             for id in ids {
@@ -406,26 +441,12 @@ impl Game {
             "select" => self.select(vec![value], mods.shift),
             "clear" => self.select(vec![], false),
             "health" => self.show_health = !self.show_health,
-            "idle" => {
-                let idle = self
-                    .frame
-                    .actors
-                    .iter()
-                    .filter(|a| {
-                        a.owner == self.frame.local
-                            && a.commandable
-                            && a.action == 3
-                            && self.assets.object(a).family == "citizen"
-                    })
-                    .map(|a| a.id)
-                    .collect::<Vec<_>>();
-                if let Some(&id) =
-                    idle.iter().find(|&&id| id > self.selected.first().copied().unwrap_or_default()).or(idle.first())
-                {
-                    self.select(vec![id], false);
+            "idle" | "military" | "town" => self.cycle_units(action, value, mods),
+            "follow" => {
+                self.follow = if self.follow.is_some() { None } else { self.selected.first().copied() };
+                if let Some(id) = self.follow {
                     self.center(id);
-                } else {
-                    self.notice = "No idle citizens".to_owned()
+                    self.notice = "Following selection".into();
                 }
             }
             "army" => {
@@ -444,23 +465,28 @@ impl Game {
                     false,
                 );
             }
-            "group" if value < 10 => {
+            "group" | "add-group" if value < 10 => {
                 let group = value as usize;
-                if mods.ctrl {
-                    if self.mine().is_some() {
-                        self.groups[group] = self.selected.clone()
+                if action == "group" && (mods.ctrl || mods.shift) {
+                    let ids = self.selected.iter().copied().filter(|&id| self.controlled(id)).collect::<Vec<_>>();
+                    if !ids.is_empty() {
+                        let saved = &mut self.groups[group];
+                        if mods.ctrl {
+                            saved.clear()
+                        }
+                        for id in ids {
+                            if !saved.contains(&id) && saved.len() < 200 {
+                                saved.push(id)
+                            }
+                        }
                     }
                 } else {
-                    let ids = self.groups[group]
-                        .iter()
-                        .copied()
-                        .filter(|id| self.get(*id).is_some_and(|a| a.owner == self.frame.local))
-                        .collect::<Vec<_>>();
+                    let ids = self.groups[group].clone();
                     if !ids.is_empty() {
-                        if ids == self.selected {
+                        if ids == self.selected && action == "group" {
                             self.center(ids[0])
                         }
-                        self.select(ids, mods.shift);
+                        self.pick_units(ids, action == "add-group")
                     }
                 }
             }
@@ -483,8 +509,10 @@ impl Game {
                     self.notice = "Technology unavailable".to_owned()
                 }
             }
-            "stop" | "explore" | "resign" | "delete" | "disband" | "formation" | "behavior" | "cancel-current"
-            | "cancel-queued" | "replant" | "lock" | "unlock" => self.issue(action, [0.; 2], None, value, mods),
+            "stop" | "explore" | "resign" | "delete" | "delete-one" | "disband" | "formation" | "behavior"
+            | "cancel-current" | "cancel-queued" | "replant" | "lock" | "unlock" => {
+                self.issue(action, [0.; 2], None, value, mods)
+            }
             "move" | "attack" | "rally" | "ground" | "gather" | "repair" | "garrison" | "drop" | "unload" | "heal"
             | "convert" | "farm" | "board" | "patrol"
                 if self.mine().is_some() =>

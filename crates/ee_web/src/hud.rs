@@ -63,7 +63,7 @@ impl Game {
 
     fn option(&self, c: &Choice, root: &str) -> Option<Value> {
         let tech = self.assets.tech.get(&c.tech);
-        if !c.available && c.tech >= 15 || tech.is_some_and(|t| !t.button) || c.kind == 5 {
+        if !self.show_choice(c) {
             return None;
         }
         let icon = tech.map_or("", |t| t.icon.as_str());
@@ -77,7 +77,7 @@ impl Game {
             "Research"
         };
         Some(json!({"id":c.tech,"name":self.technology(c.tech),"action":action,"icon":self.assets.url(root,icon),
-            "available":c.available,"cost":c.price,"duration":c.duration,"place":c.place}))
+            "key":tech.filter(|t|self.product(t.hotkey)==Some(c.tech)).and_then(|t|crate::input::label(t.hotkey)), "available":c.available,"cost":c.price,"duration":c.duration,"place":c.place}))
     }
 
     pub fn hud(&self, root: &str) -> String {
@@ -117,22 +117,20 @@ impl Game {
             "ground" => "Attack ground".into(),
             _ => self.intent.clone(),
         };
-        let idle = self
-            .frame
-            .actors
-            .iter()
-            .filter(|a| {
-                a.owner == self.frame.local
-                    && a.action == 3
-                    && a.commandable
-                    && self.assets.object(a).family == "citizen"
+        let idle = self.frame.shortcuts.idle_workers.len();
+        let keys = self
+            .command_keys()
+            .into_iter()
+            .map(|(name, number, key)| {
+                let icon = self.assets.command_icons.get(&number).map(|icon| self.assets.url(root, icon));
+                (name, json!({"key":crate::input::label(key),"icon":icon}))
             })
-            .count();
+            .collect::<std::collections::BTreeMap<_, _>>();
         json!({
             "pt":self.frame.pt,"ms":self.frame.ms,"checksum":self.frame.checksum,"inputs":self.frame.inputs,
             "local":self.frame.local,"player":me,"epoch":age(me.map_or(0,|s|s.epoch)),"result":self.frame.result,
             "selected":selected,"count":self.selected.len(),"units":units,"choices":choices,"hover":hovered,
-            "mode":mode,"intent":self.intent,"idle":idle,"health":self.show_health,"groups":self.groups.each_ref().map(|g|g.len())
+            "keys":keys,"mode":mode,"intent":self.intent,"idle":idle,"health":self.show_health,"groups":self.groups.each_ref().map(|g|g.len())
         }).to_string()
     }
 

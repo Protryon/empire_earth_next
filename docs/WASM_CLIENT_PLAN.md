@@ -10,6 +10,11 @@ The original plan below used the desktop branch at `f4dc066251` as the reference
   means. Both clients use these rules and the same movement, construction and production
   messages. The browser sends the picked target, point, modifiers and saved IDs to the worker
   so it can consult the live world. The page owns its camera, hit testing and presentation.
+- [ee_hud](../crates/ee_hud/src/lib.rs) contains the command button numbers, hotkey unit
+  filters and cycling rules used on desktop and in the browser. The worker provides eligible
+  unit IDs in player order. The browser can cycle and issue orders even while paused. Both
+  views read production and command keys from the game database. Browser events and key
+  reservations are handled by the host.
 - [ee_web](../crates/ee_web/src/lib.rs) handles projection, selection and WebGPU or
   WebGL 2 rendering. The DOM hosts menus, command cards and browser storage. The client
   decodes original PNGs in a separate worker and upgrades visible materials only on opt-in.

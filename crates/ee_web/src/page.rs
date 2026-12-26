@@ -99,7 +99,11 @@ impl Client {
     pub fn action(&mut self, key: &str, value: u32, shift: bool, ctrl: bool) {
         self.game.action(key, value, Modifiers { shift, ctrl })
     }
+    pub fn key(&mut self, code: &str, shift: bool, ctrl: bool, alt: bool) -> bool {
+        self.game.key(code, Modifiers { shift, ctrl }, alt)
+    }
     pub fn pan(&mut self, x: f32, y: f32) {
+        self.game.follow = None;
         self.game.camera.pan(&self.game.terrain, x, y);
         self.game.dirty = true;
     }
@@ -116,6 +120,7 @@ impl Client {
         if order {
             self.game.context(p, None, Modifiers { shift, ctrl: false })
         } else {
+            self.game.follow = None;
             self.game.camera.jump(&self.game.terrain, p);
             self.game.dirty = true;
         }

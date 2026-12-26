@@ -55,7 +55,7 @@
         <div id="arena">
             <canvas id="world" tabindex="0" aria-label="Game map"></canvas>
             <div id="groups"></div>
-            <button id="idle" data-action="idle" title="Idle citizen (.)">Idle</button>
+            <button id="idle" data-action="idle" title="Idle citizen (Tab). Ctrl-click for all">Idle</button>
             <div id="paused" hidden>Paused</div>
             <div id="notice" role="status" hidden></div>
             <div id="intent" hidden></div>
@@ -70,7 +70,7 @@
             <aside>
                 <button data-action="home" title="Home base (Home)">⌂</button>
                 <button data-action="army" title="Select military units">⚔</button>
-                <button data-action="health" title="Show health bars (F4)">♥</button>
+                <button data-action="health" title="Show health bars">♥</button>
                 <button id="help" title="Controls (F1)">?</button>
             </aside>
         </footer>
@@ -87,6 +87,7 @@
                 <button id="fullscreen">Full screen</button>
             </div>
             <label class="toggle"><input type="checkbox" id="high">4× textures</label>
+            <label class="toggle"><input type="checkbox" id="wasd">WASD camera and Q/E rotation</label>
             <p id="graphics"></p>
             <button id="resign">Resign</button>
         </div>
@@ -100,12 +101,20 @@
                 <dt>Walls</dt><dd>Choose both ends. Tab rotates a gate</dd>
                 <dt>Groups</dt><dd>Ctrl + number to assign</dd>
                 <dt>Recall</dt><dd>Number, twice to center</dd>
-                <dt>Scroll</dt><dd>WASD, arrows or middle drag</dd>
-                <dt>Zoom</dt><dd>Mouse wheel</dd>
-                <dt>Rotate</dt><dd>Q and E</dd>
-                <dt>Idle citizen</dt><dd>Period</dd>
-                <dt>Home base</dt><dd>Home</dd>
-                <dt>Pause</dt><dd>F3 or P</dd>
+                <dt>Expand group</dt><dd>Shift + number to add selected units</dd>
+                <dt>Add group</dt><dd>Alt + number to add to selection</dd>
+                <dt>Scroll</dt><dd>Arrows or middle drag</dd>
+                <dt>Zoom</dt><dd>Wheel or [ and ]</dd>
+                <dt>Rotate</dt><dd>Hold ` or Shift + `</dd>
+                <dt>Idle citizen</dt><dd>Tab, Ctrl-click Idle for all</dd>
+                <dt>Idle military</dt><dd>Comma, Ctrl + comma for all</dd>
+                <dt>Follow</dt><dd>Period, pan to stop</dd>
+                <dt>Home base</dt><dd>H selects, Home centers</dd>
+                <dt>Orders</dt><dd>Keys shown on each button</dd>
+                <dt>Stance</dt><dd>Alt + S, D, G or A</dd>
+                <dt>Delete</dt><dd>Delete one, Shift + Delete all</dd>
+                <dt>Pause</dt><dd>F3, F10 for menu</dd>
+                <dt>Save / load</dt><dd>F4 / Shift + F4</dd>
                 <dt>Cancel</dt><dd>Esc or right click</dd>
             </dl>
             <button id="close-help" class="primary">Back</button>
