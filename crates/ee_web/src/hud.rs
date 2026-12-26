@@ -5,33 +5,9 @@ use ee_web_api::{Actor, Choice};
 use serde_json::{json, Value};
 
 pub const MINI: usize = 168;
-const EPOCHS: [&str; 15] = [
-    "Prehistoric Age",
-    "Stone Age",
-    "Copper Age",
-    "Bronze Age",
-    "Dark Age",
-    "Middle Ages",
-    "Renaissance",
-    "Imperial Age",
-    "Industrial Age",
-    "Atomic Age - WW1",
-    "Atomic Age - WW2",
-    "Atomic Age - Modern",
-    "Digital Age",
-    "Nano Age",
-    "Space Age",
-];
-
-fn age(epoch: u32) -> &'static str {
-    EPOCHS.get(epoch as usize).copied().unwrap_or("Epoch")
-}
 
 impl Game {
     fn technology(&self, id: u32) -> String {
-        if id < 15 {
-            return age(id).to_string();
-        }
         self.assets.tech.get(&id).map_or_else(|| format!("Technology {id}"), |t| t.name.clone())
     }
 
@@ -145,7 +121,7 @@ impl Game {
         let idle = self.frame.shortcuts.idle_workers.len();
         json!({
             "pt":self.frame.pt,"ms":self.frame.ms,"checksum":self.frame.checksum,"inputs":self.frame.inputs,
-            "local":self.frame.local,"player":me,"epoch":age(me.map_or(0,|s|s.epoch)),"result":self.frame.result,
+            "local":self.frame.local,"player":me,"epoch":self.technology(me.map_or(0,|s|s.epoch)),"result":self.frame.result,
             "selected":selected,"count":self.selected.len(),"units":units,"cargo":cargo,"choices":choices,"hover":hovered,
             "commands":self.commands(root),"mode":mode,"intent":self.intent,"idle":idle,"health":self.show_health,"groups":self.groups.each_ref().map(|g|g.len())
         }).to_string()

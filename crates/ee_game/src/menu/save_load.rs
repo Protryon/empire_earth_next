@@ -2,9 +2,12 @@
 //! Once a pending save is handed off, subsequent presses are ignored until
 //! the save form activates again. Save completion can arrive synchronously.
 
+#[cfg(not(target_os = "unknown"))]
 use crate::iced_ui::ScreenId;
+#[cfg(not(target_os = "unknown"))]
 use ee_base::string_ids;
 
+#[cfg(not(target_os = "unknown"))]
 use ee_sim::World;
 
 // ---- the events
@@ -47,6 +50,7 @@ pub enum PickerEvent {
     Delete,
 }
 
+#[cfg(not(target_os = "unknown"))]
 const NUMBERS: [(u32, SaveLoadEvent); 24] = [
     (0x0301, SaveLoadEvent::Activate),
     (0x0302, SaveLoadEvent::Save(FileKind::SavedGame)),
@@ -75,6 +79,7 @@ const NUMBERS: [(u32, SaveLoadEvent); 24] = [
 ];
 
 impl SaveLoadEvent {
+    #[cfg(not(target_os = "unknown"))]
     pub(crate) fn from_number(number: u32) -> Option<Self> {
         NUMBERS.iter().find(|&&(n, _)| n == number).map(|&(_, event)| event)
     }
@@ -88,7 +93,7 @@ impl SaveLoadEvent {
 
 /// The file list of a screen, by its control's number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum FileList {
+pub enum FileList {
     /// The scenario load form's.
     Scenarios = 3,
     /// The save, load and single player load forms'.
@@ -142,6 +147,7 @@ impl FileKind {
     }
 
     /// The files' directory below the startup one.
+    #[cfg(not(target_os = "unknown"))]
     fn directory(self) -> &'static [u8] {
         match self {
             Self::SavedGame => b"data\\Saved Games\\",
@@ -150,6 +156,7 @@ impl FileKind {
     }
 
     /// The files' directory below the data one, where a load looks.
+    #[cfg(not(target_os = "unknown"))]
     fn load_directory(self) -> &'static [u8] {
         match self {
             Self::SavedGame => b"Saved Games\\",
@@ -160,6 +167,7 @@ impl FileKind {
 
 /// What the load and save screens ask of the toolkit and the game. Texts are the game's UTF-8 bytes. A list or a box
 /// is named by its form and its control.
+#[cfg(not(target_os = "unknown"))]
 pub(crate) trait SaveLoadHost {
     /// A save not yet submitted.
     type Save;
@@ -270,12 +278,14 @@ impl SaveLoadEvent {
 }
 
 /// The last loaded name a list preselects: the scenario's in the editor, else the saved game's.
+#[cfg(not(target_os = "unknown"))]
 fn last_name(host: &mut impl SaveLoadHost, world: &mut World) -> Vec<u8> {
     let kind = FileKind::of(host.in_editor());
     host.last_name(kind, world)
 }
 
 /// A file list filled with the files of `kind`, `name` selected when listed.
+#[cfg(not(target_os = "unknown"))]
 fn fill(
     host: &mut impl SaveLoadHost,
     screen: ScreenId,
@@ -288,17 +298,20 @@ fn fill(
     host.fill(screen, list, kind.directory(), &extension, name);
 }
 
+#[cfg(not(target_os = "unknown"))]
 fn delete(host: &mut impl SaveLoadHost, list: FileList, world: &mut World) {
     let text = host.string(string_ids::IDS_DELETE_SELECTED_FILE, world);
     host.ask_delete(list, &text);
 }
 
+#[cfg(not(target_os = "unknown"))]
 fn message(host: &mut impl SaveLoadHost, id: u32, world: &mut World) {
     let text = host.string(id, world);
     host.message(&text);
 }
 
 /// Submit `save`, or ask first when it writes over a file.
+#[cfg(not(target_os = "unknown"))]
 fn hand_on<H: SaveLoadHost>(host: &mut H, save: H::Save, overwrites: bool, world: &mut World) {
     if overwrites {
         let text = host.string(string_ids::IDS_FILE_ALREADY_EXISTS, world);
@@ -310,6 +323,7 @@ fn hand_on<H: SaveLoadHost>(host: &mut H, save: H::Save, overwrites: bool, world
 
 /// Save under the typed name: in a running game the host's save message (asking before an overwrite), in the
 /// editor (or before the game screen) a save action; a name is required; ignored after a save was handed on.
+#[cfg(not(target_os = "unknown"))]
 fn save(host: &mut impl SaveLoadHost, kind: FileKind, world: &mut World) {
     let Some(name) = host.pending_save_name() else { return };
     // (a saved game's message names the file alone)
@@ -335,6 +349,7 @@ fn save(host: &mut impl SaveLoadHost, kind: FileKind, world: &mut World) {
 }
 
 /// The selected file of a list of the event's form, with its kind's extension: its name, then the file.
+#[cfg(not(target_os = "unknown"))]
 fn selected_file(
     host: &mut impl SaveLoadHost,
     list: FileList,
@@ -347,11 +362,13 @@ fn selected_file(
 }
 
 /// The in-game options are the current form, which a load or save screen takes the place of.
+#[cfg(not(target_os = "unknown"))]
 fn over_options(host: &mut impl SaveLoadHost, world: &World) -> bool {
     !host.free_camera(world) && host.current_form_is(ScreenId::PauseMenu)
 }
 
 /// One of the screens' events. No lock is held across a host call.
+#[cfg(not(target_os = "unknown"))]
 pub(crate) fn dispatch(host: &mut impl SaveLoadHost, event: SaveLoadEvent, world: &mut World) {
     match event {
         SaveLoadEvent::Activate => host.set_save_submitted(false),
@@ -440,6 +457,7 @@ pub(crate) fn dispatch(host: &mut impl SaveLoadHost, event: SaveLoadEvent, world
 
 /// A folder's file `names` as a file list's lines: those whose last four bytes are `extension`, without them, sorted
 /// case-folded (a stable sort: equal lines keep the folder's order).
+#[cfg(not(target_os = "unknown"))]
 pub(crate) fn lines_of(names: Vec<Vec<u8>>, extension: &[u8]) -> Vec<Vec<u8>> {
     let mut lines: Vec<Vec<u8>> = names
         .into_iter()

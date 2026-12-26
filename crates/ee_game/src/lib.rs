@@ -214,8 +214,12 @@ pub fn run_sim(args: &[String]) -> i32 {
 #[cfg(target_os = "unknown")]
 pub mod iced_ui {
     mod drop_list;
+    pub mod file_picker;
     pub mod main_menu;
+    pub mod modal_dialog;
+    pub mod pause_menu;
     pub mod random_map;
+    pub mod save_game;
     mod screen_ids;
     pub use screen_ids::ScreenId;
     pub mod single_player;
@@ -227,6 +231,10 @@ pub mod iced_ui {
 #[cfg(target_os = "unknown")]
 pub mod menu {
     pub mod command;
+    pub mod main_game_options;
+    pub(crate) mod numbers;
+    pub(crate) use numbers as menu_event;
+    pub mod save_load;
 }
 
 #[cfg(target_os = "unknown")]

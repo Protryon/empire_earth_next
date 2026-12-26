@@ -1,5 +1,13 @@
 # Classic AI campaign
 
+Classic now [counts the farm foundations its builders can use](CLASSIC_FARM_CAPACITY.md).
+An unsafe field across town could prevent an extra granary request.
+On 16 fresh maps seven games were unchanged. Across four sequences
+on each of the other nine maps, the next granary was paid for a
+median 2m58s sooner. Eight maps gained deliveries on average. Wins
+rose from seven to eight and losses stayed at three. Citizen combat
+deaths rose by 317, including 245 more woodcutters and 21 more farmers.
+
 Classic now [checks for an existing drop site at empty berry patches](CLASSIC_BERRY_SETTLEMENTS.md).
 On the game five opening the same unstaffed patch attracted two
 settlements. Neither received anything on the updated simulator.

@@ -11,31 +11,13 @@
 </head>
 <body>
     <main id="lobby">
-        <div id="art" aria-hidden="true"></div>
-        <div id="banner">
-            <div class="crest" aria-hidden="true"><i></i></div>
-            <h1>Empire<br>Earth</h1>
-            <p class="subtitle">The Art of Conquest</p>
+        <canvas id="front" tabindex="0" aria-label="Empire Earth"></canvas>
+        <div id="loading" class="panel">
+            <progress id="progress" max="100"></progress>
+            <p id="status" role="status">Loading Empire Earth…</p>
+            <button id="abort" hidden>Back</button>
         </div>
-        <section id="setup" class="panel">
-            <small>Single player</small>
-            <h2>Skirmish</h2>
-            <form id="settings">
-                <label>Battlefield<select id="map" required></select></label>
-                <label>Starting age<select id="age" required></select></label>
-                <label>AI difficulty<select id="difficulty" required></select></label>
-                <label class="toggle"><input type="checkbox" id="quality">4× textures <span>Stream on demand</span></label>
-                <button class="primary" id="begin" disabled>Start game</button>
-                <button type="button" id="load" hidden>Continue saved game</button>
-                <button type="button" id="library" disabled>Saved games</button>
-            </form>
-            <div id="loading" hidden>
-                <progress id="progress" max="100" value="0"></progress>
-                <p id="status" role="status">Preparing terrain…</p>
-                <button id="abort">Back</button>
-            </div>
-            <p id="setup-message" role="alert"></p>
-        </section>
+        <p id="setup-message" role="alert"></p>
     </main>
     <section id="battle" hidden>
         <header>
@@ -77,75 +59,17 @@
         </footer>
     </section>
     <dialog id="overlay" class="panel">
-        <small id="mode-title">Skirmish</small>
-        <h2 id="heading">Game paused</h2>
-        <div id="options">
-            <button id="resume" class="primary">Resume</button>
-            <div class="row">
-                <button id="save">Quick save</button><button id="manage">Saved games</button>
-            </div>
-            <button id="controls">Controls</button>
-            <div class="row">
-                <button id="audio">Sound on</button>
-                <button id="fullscreen">Full screen</button>
-            </div>
-            <label class="toggle"><input type="checkbox" id="high">4× textures</label>
-            <label class="toggle"><input type="checkbox" id="wasd">WASD camera and Q/E rotation</label>
-            <p id="graphics"></p>
-            <button id="resign">Resign</button>
-        </div>
-        <section id="instructions" hidden>
-            <dl>
-                <dt>Select</dt><dd>Click or drag a box</dd>
-                <dt>Same type</dt><dd>Double click</dd>
-                <dt>Order</dt><dd>Right click a target</dd>
-                <dt>Queue</dt><dd>Shift to queue orders or train five</dd>
-                <dt>Production</dt><dd>Click the item to cancel it</dd>
-                <dt>Walls</dt><dd>Choose both ends. Tab rotates a gate</dd>
-                <dt>Groups</dt><dd>Ctrl + number to assign</dd>
-                <dt>Recall</dt><dd>Number, twice to center</dd>
-                <dt>Expand group</dt><dd>Shift + number to add selected units</dd>
-                <dt>Add group</dt><dd>Alt + number to add to selection</dd>
-                <dt>Scroll</dt><dd>Arrows or middle drag</dd>
-                <dt>Zoom</dt><dd>Wheel or [ and ]</dd>
-                <dt>Rotate</dt><dd>Hold ` or Shift + `</dd>
-                <dt>Idle citizen</dt><dd>Tab, Ctrl-click Idle for all</dd>
-                <dt>Idle military</dt><dd>Comma, Ctrl + comma for all</dd>
-                <dt>Follow</dt><dd>Period, pan to stop</dd>
-                <dt>Home base</dt><dd>H selects, Home centers</dd>
-                <dt>Orders</dt><dd>Keys shown on each button</dd>
-                <dt>Stance</dt><dd>Alt + S, D, G or A</dd>
-                <dt>Delete</dt><dd>Delete one, Shift + Delete all</dd>
-                <dt>Pause</dt><dd>F3, F10 for menu</dd>
-                <dt>Save / load</dt><dd>F4 / Shift + F4</dd>
-                <dt>Cancel</dt><dd>Esc or right click</dd>
-            </dl>
-            <button id="close-help" class="primary">Back</button>
-        </section>
-        <div id="confirm" hidden>
-            <p id="prompt"></p>
-            <div class="row">
-                <button id="cancel">Cancel</button><button id="accept" class="primary">Confirm</button>
-            </div>
-        </div>
-        <p id="summary" hidden></p>
-        <button id="restart">Restart match</button>
-        <button id="exit">Main menu</button>
-    </dialog>
-    <dialog id="archive" class="panel" aria-labelledby="archive-title">
-        <h2 id="archive-title">Saved games</h2>
-        <form id="save-as">
-            <label>Save a new game<input id="save-name" autocomplete="off" required maxlength="60"></label>
-            <button class="primary" id="write">Save</button>
-        </form>
-        <div id="slots"></div>
-        <p id="archive-status" role="status"></p>
-        <input id="file" type="file" accept=".eeweb" hidden>
+        <h2>Game Settings</h2>
         <div class="row">
-            <button id="import">Open file</button>
-            <button id="archive-close">Back</button>
+            <button id="audio">Sound on</button>
+            <button id="fullscreen">Full screen</button>
         </div>
+        <label class="toggle"><input type="checkbox" id="high">4× textures</label>
+        <label class="toggle"><input type="checkbox" id="wasd">WASD camera and Q/E rotation</label>
+        <p id="graphics"></p>
+        <button id="resume">OK</button>
     </dialog>
+    <input id="file" type="file" accept=".eeweb" hidden>
     <noscript>Enable JavaScript to start the WebAssembly client.</noscript>
 </body>
 </html>

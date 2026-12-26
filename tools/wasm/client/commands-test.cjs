@@ -1,4 +1,5 @@
 // Selected orders past the opening economy. No injected resources, power, units or map reveal.
+const iced = require("./iced.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -128,7 +129,7 @@ async function main(url, out) {
             console.log("PASS", test, scenario, "at PT", journal.at(-1).pt);
         }
         await page.goto(url + "?renderer=gl");
-        await page.click("#load");
+        await iced.load(page);
         await page.waitForSelector('#selection [data-action="release"]', {timeout: 60000});
         // At the airport F trains a new fighter. Leave that panel first.
         await page.keyboard.press("h");

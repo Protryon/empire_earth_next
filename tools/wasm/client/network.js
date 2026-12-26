@@ -2,7 +2,7 @@
 // from the origin won't be fixed by re-fetching the same URL.
 class Permanent extends Error {}
 
-async function read(path, cache, parse, signal) {
+export async function read(path, cache, parse, signal) {
     const url = new URL(path, location.href);
     for (let attempt = 0; ; attempt++) {
         if (signal?.aborted) throw signal.reason;

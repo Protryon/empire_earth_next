@@ -11,7 +11,10 @@ async function main(url, out) {
         const page = await browser.newPage();
         await page.goto(url);
         const maps = await page.evaluate(async () => (await (await fetch("match.json")).json()).maps);
-        assert.ok(maps.length);
+        assert.equal(maps.length, 4 * 15 * 3 * 2);
+        assert.equal(new Set(maps.map(m => m.key)).size, maps.length);
+        assert.equal(new Set(maps.map(({kind, age, difficulty, engine}) =>
+            JSON.stringify([kind, age, difficulty, engine]))).size, maps.length);
         for (const map of maps) {
             try {
                 const opening = await page.evaluate(scenario => new Promise((resolve, reject) => {

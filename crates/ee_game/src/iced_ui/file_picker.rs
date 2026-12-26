@@ -15,6 +15,7 @@ use ee_iced::{Element, FlatButton, PanelSkin, ProbeWrap, SkinnedPanel, UiRendere
 use iced_core::{Color, Length, Size};
 use iced_widget::{button, column, scrollable, Space, Stack};
 
+#[cfg(not(target_os = "unknown"))]
 use super::nav::GameState;
 use super::theme;
 use super::toolkit_text::{Align, FontCache, TextLayout};
@@ -95,13 +96,18 @@ impl FilePickerKind {
     /// The screen event of button `control` as the form's factory made it (`EECreateGameEvent`) in the game's state:
     /// form 4's Load loads a scenario in the editor before the game screen, its Cancel opens
     /// the form the load was made for.
+    #[cfg(not(target_os = "unknown"))]
     pub(crate) fn control_event(self, control: u32, game: GameState) -> Option<SaveLoadEvent> {
+        self.button_event(control, game.screen_active, game.in_editor)
+    }
+
+    pub fn button_event(self, control: u32, active: bool, editor: bool) -> Option<SaveLoadEvent> {
         let at = self.buttons().iter().position(|&c| c == control)?;
         let id = self.button_events()[at];
         match self {
             FilePickerKind::LoadGame => SaveLoadEvent::of_saved_games_control(id),
             FilePickerKind::Scenario => SaveLoadEvent::of_scenarios_control(id),
-            FilePickerKind::InGameLoad => SaveLoadEvent::of_control(id, game.screen_active, game.in_editor),
+            FilePickerKind::InGameLoad => SaveLoadEvent::of_control(id, active, editor),
         }
     }
 }
@@ -152,7 +158,7 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
-    pub(super) fn localized(kind: FilePickerKind, mut string: impl FnMut(u32) -> String) -> Self {
+    pub fn localized(kind: FilePickerKind, mut string: impl FnMut(u32) -> String) -> Self {
         Self {
             title: string(kind.title_string()),
             list_label: string(kind.list_label_string()),
@@ -163,6 +169,7 @@ impl Snapshot {
         }
     }
 
+    #[cfg(not(target_os = "unknown"))]
     pub(super) fn read_model(&mut self, kind: FilePickerKind, model: &super::nav::Model) {
         // The lobby overrides the in-game load title for Play Scenario.
         let title = model.label(kind.text_controls()[0]);

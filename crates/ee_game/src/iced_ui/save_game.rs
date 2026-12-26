@@ -14,10 +14,12 @@ use crate::menu::save_load::{FileKind, FileList, SaveLoadEvent, NAME_BOX};
 
 const FILE_LIST: u32 = FileList::Files as u32;
 /// The Delete, Save and Cancel buttons' controls and their control events (`dbuicontrolevents`).
+#[cfg(not(target_os = "unknown"))]
 const BUTTONS: [(u32, u32); 3] = [(7, 12), (8, 14), (9, 16)];
 
 /// The screen event of button `control` of form 3 as its factory made it (`EECreateGameEvent`): Save saves a scenario
 /// in the editor (the fixture's `click`, EE-SIM's; the form is model-backed).
+#[cfg(not(target_os = "unknown"))]
 pub(crate) fn control_event(control: u32, game: super::nav::GameState) -> Option<SaveLoadEvent> {
     let &(_, id) = BUTTONS.iter().find(|(c, _)| *c == control)?;
     SaveLoadEvent::of_control(id, game.screen_active, game.in_editor)
@@ -25,6 +27,7 @@ pub(crate) fn control_event(control: u32, game: super::nav::GameState) -> Option
 
 /// Apply a save row click before a possible Save in the same batch. A queued name change
 /// would overwrite any edit made before the UI manager next drained its trigger queue.
+#[cfg(not(target_os = "unknown"))]
 pub(super) fn select_file(model: &mut super::nav::Model, line: u32) {
     if line < model.list_count(FILE_LIST) {
         model.list_select(FILE_LIST, line, false);
@@ -86,7 +89,7 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
-    pub(super) fn localized(in_editor: bool, mut string: impl FnMut(u32) -> String) -> Self {
+    pub fn localized(in_editor: bool, mut string: impl FnMut(u32) -> String) -> Self {
         let title = string(string_ids::IDS_SAVE);
         Self {
             save_label: title.clone(),
@@ -100,6 +103,7 @@ impl Snapshot {
         }
     }
 
+    #[cfg(not(target_os = "unknown"))]
     pub(super) fn read_model(&mut self, model: &super::nav::Model) {
         self.file_name = String::from_utf8_lossy(&model.edit_text(NAME_BOX)).into_owned();
         (self.files, self.selected) = model.file_list(FILE_LIST);

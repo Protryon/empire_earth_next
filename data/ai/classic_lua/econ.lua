@@ -736,7 +736,6 @@ local function split_by_demand(view, memory)
     local more = "none"
     if food_short and gatherers > 0 and view.era >= ERA.copper and not rm.uses_fishing then
         local placed = 0
-        local farm = memory.civ and memory.civ.farm_type or C.farm
         for _, r in ipairs(RES) do
             placed = placed + wanted[r]
         end
@@ -748,7 +747,9 @@ local function split_by_demand(view, memory)
             more = "building"
             backup_granary(view, memory, rm)
         elseif view.time - (rm.granary_more_t or -60000) < 60000 then more = "cooldown"
-        elseif #ai.units{type = farm, built = false, limit = 4} >= 4 then more = "unfinished"
+        -- Count only foundations the builder assignment below will use.
+        -- Four plots under attack at an outpost cannot feed the town.
+        elseif #R.farms(memory, false, 4) >= 4 then more = "unfinished"
         else
             more = "request"
             rm.granary_more_t = view.time

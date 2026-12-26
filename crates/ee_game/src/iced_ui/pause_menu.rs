@@ -11,11 +11,14 @@ use ee_iced::{Element, FlatButton, FlatButtonSkin, PanelSkin, SkinnedPanel, UiRe
 use iced_core::{Color, Length, Rectangle, Size};
 use iced_widget::{container, text, Stack};
 
+#[cfg(not(target_os = "unknown"))]
 use super::nav::Model;
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::menu::main_game_options::{OptionsEvent, OptionsHost};
+use crate::menu::main_game_options::OptionsEvent;
+#[cfg(not(target_os = "unknown"))]
+use crate::menu::main_game_options::OptionsHost;
 
 /// Form 28 panel rectangle (`dbuiback.csv` `in_game_options_background`: fractional `[left, top, right, bottom]`).
 pub(super) const PANEL_RECT: [f32; 4] = [0.2252816, 0.08347245, 0.77597, 0.5175292];
@@ -181,10 +184,25 @@ impl Default for Texts {
 }
 
 impl Texts {
+    /// A human host in a running single-player skirmish uses the form's
+    /// default button set. Only Pause changes when the game is paused.
+    pub fn skirmish(mut string: impl FnMut(u32) -> String, paused: bool) -> Self {
+        let labels = BUTTONS
+            .iter()
+            .map(|b| {
+                let toggle = paused && b.event == OptionsEvent::Pause;
+                string(if toggle { string_ids::IDS_UNPAUSE_GAME } else { b.label_id })
+            })
+            .collect();
+        let helps = BUTTONS.iter().map(|b| string(b.help_id)).collect();
+        Self { labels, helps, user_paused: paused, ..Self::default() }
+    }
+
     /// The buttons' texts, help strings and visibility from the screen's model `model`, as the menu's open
     /// (`menu::main_game_options`, `EEUIEMGOEOpenOptionsScreen`) set them over their rows' (`host`'s strings): Pause
     /// renamed Unpause in a paused game, Exit renamed Return to Editor with its help in the editor's test game, the
     /// host's and single player's buttons shown or hidden.
+    #[cfg(not(target_os = "unknown"))]
     pub(crate) fn read(host: &mut impl OptionsHost, model: &Model, sim_world: &mut ee_sim::World) -> Texts {
         let mut string =
             |id: u32, sim_world: &mut ee_sim::World| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();

@@ -113,7 +113,7 @@ pub struct Session<K = u32> {
     text_focused: bool,
     composing: Option<K>,
     focusable_bounds: Vec<iced_core::Rectangle>,
-    /// The last frame was one layer that got no input, sent nothing and asked for no redraw: made again from the same
+    /// The last frame had a top layer that got no input, sent nothing and asked for no redraw: made again from the same
     /// screen at the same pointer, it would come out the same.
     settled: bool,
 }
@@ -171,6 +171,11 @@ impl<K: Copy + PartialEq> Session<K> {
     /// Whether the last frame's drawing stands for this one too, if the screen itself has not changed: it had settled,
     /// and neither input nor the pointer's place is new since.
     pub fn stands(&self, pointer: Point) -> bool {
+        self.caches.len() == 1 && self.static_layers_stand(pointer)
+    }
+
+    /// As with stands, for a stack whose lower layers are frozen behind the top dialog.
+    pub fn static_layers_stand(&self, pointer: Point) -> bool {
         self.settled && self.events.is_empty() && self.last_cursor == Some(pointer)
     }
 
@@ -217,7 +222,7 @@ impl<K: Copy + PartialEq> Session<K> {
             }
         }
         let top = layers.len().checked_sub(1);
-        self.settled = layers.len() == 1 && events.is_empty() && self.composing.is_none();
+        self.settled = !layers.is_empty() && events.is_empty() && self.composing.is_none();
         let mut caches = Vec::with_capacity(layers.len());
         let mut messages = Vec::new();
         self.probed.clear();

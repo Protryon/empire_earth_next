@@ -2,10 +2,14 @@
 //! Each opening resets the Play Scenario button. The first press posts a
 //! follow-up event. That event and later presses enter the scenario picker.
 
+#[cfg(not(target_os = "unknown"))]
 use crate::iced_ui::ScreenId;
 use ee_base::string_ids;
 
-use crate::menu::menu_event::{screen_events, MenuEvent};
+use crate::menu::menu_event::screen_events;
+#[cfg(not(target_os = "unknown"))]
+use crate::menu::menu_event::MenuEvent;
+#[cfg(not(target_os = "unknown"))]
 use crate::menu::save_load::{FileKind, SaveLoadEvent};
 
 screen_events! {
@@ -38,6 +42,19 @@ screen_events! {
     }
 }
 
+impl OptionsEvent {
+    /// The same question and affirmative command on each host.
+    pub fn confirmation(self) -> Option<(u32, Self)> {
+        Some(match self {
+            Self::Resign => (string_ids::IDS_DO_YOU_WISH_TO_RESIGN, Self::ResignYes),
+            Self::Restart => (string_ids::IDS_DO_YOU_WISH_TO_RESTART_THIS_GAME, Self::RestartYes),
+            Self::Exit => (string_ids::IDS_DO_YOU_WISH_TO_QUIT, Self::ExitYes),
+            Self::ReturnToEditor => (string_ids::IDS_EXIT_TEST_MODE_AND_RETURN_TO_EDITOR, Self::ReturnToEditorYes),
+            _ => return None,
+        })
+    }
+}
+
 // The numbers of the shared view's reads (`ui_host::game_view`).
 
 // The retired game effects, which `ui_host`'s replay still names.
@@ -65,6 +82,7 @@ impl Button {
 }
 
 /// What the menu reads and does, on the event's form (none for a posted event or an answer).
+#[cfg(not(target_os = "unknown"))]
 pub trait OptionsHost {
     fn pause(&mut self);
     fn return_to_editor(&mut self);
@@ -115,7 +133,9 @@ pub trait OptionsHost {
     fn string(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Vec<u8>;
 }
 
-fn ask<H: OptionsHost + ?Sized>(h: &mut H, id: u32, yes: OptionsEvent, sim_world: &mut ee_sim::World) {
+#[cfg(not(target_os = "unknown"))]
+fn ask<H: OptionsHost + ?Sized>(h: &mut H, event: OptionsEvent, sim_world: &mut ee_sim::World) {
+    let (id, yes) = event.confirmation().expect("a question from the options menu");
     let text = h.string(id, sim_world);
     h.ask(&text, yes);
 }
@@ -123,6 +143,7 @@ fn ask<H: OptionsHost + ?Sized>(h: &mut H, id: u32, yes: OptionsEvent, sim_world
 /// `EEUIEMGOEOpenOptionsScreen`: the game paused, the options button's blinking stopped, Pause or Unpause, every
 /// button's event; Save for the host only, restart and the loads in single player only, Exit or Return to Editor,
 /// Resign hidden for an observer or a scenario.
+#[cfg(not(target_os = "unknown"))]
 fn open<H: OptionsHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
     h.pause();
     h.stop_options_blinking();
@@ -169,11 +190,13 @@ fn open<H: OptionsHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
 }
 
 /// The host of a running single player game.
+#[cfg(not(target_os = "unknown"))]
 fn single_player_host<H: OptionsHost + ?Sized>(h: &mut H, sim_world: &ee_sim::World) -> bool {
     h.is_server(sim_world) && h.ticks_processed(sim_world) > 0 && !h.is_multiplayer(sim_world)
 }
 
 /// Play Scenario's load: the scenario load form swapped in for a single player host's game.
+#[cfg(not(target_os = "unknown"))]
 fn load_scenario<H: OptionsHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
     if single_player_host(h, sim_world) && h.has_briefing_screen(sim_world) {
         h.open_scenario_load(sim_world);
@@ -181,21 +204,18 @@ fn load_scenario<H: OptionsHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::Wor
 }
 
 /// Runs one of the menu's events.
+#[cfg(not(target_os = "unknown"))]
 pub fn dispatch<H: OptionsHost + ?Sized>(h: &mut H, event: OptionsEvent, sim_world: &mut ee_sim::World) {
     match event {
         OptionsEvent::ReturnToGame => h.close_screen(sim_world),
-        OptionsEvent::Resign => ask(h, string_ids::IDS_DO_YOU_WISH_TO_RESIGN, OptionsEvent::ResignYes, sim_world),
+        OptionsEvent::Resign => ask(h, event, sim_world),
         OptionsEvent::ResignYes => {
             h.resign();
             h.close_screen(sim_world);
         }
-        OptionsEvent::Restart => {
-            ask(h, string_ids::IDS_DO_YOU_WISH_TO_RESTART_THIS_GAME, OptionsEvent::RestartYes, sim_world)
-        }
+        OptionsEvent::Restart => ask(h, event, sim_world),
         OptionsEvent::RestartYes => h.restart(),
-        OptionsEvent::ReturnToEditor => {
-            ask(h, string_ids::IDS_EXIT_TEST_MODE_AND_RETURN_TO_EDITOR, OptionsEvent::ReturnToEditorYes, sim_world)
-        }
+        OptionsEvent::ReturnToEditor => ask(h, event, sim_world),
         OptionsEvent::ReturnToEditorYes => {
             if single_player_host(h, sim_world) {
                 h.return_to_editor();
@@ -236,7 +256,7 @@ pub fn dispatch<H: OptionsHost + ?Sized>(h: &mut H, event: OptionsEvent, sim_wor
         OptionsEvent::Settings => {
             h.open_settings(sim_world);
         }
-        OptionsEvent::Exit => ask(h, string_ids::IDS_DO_YOU_WISH_TO_QUIT, OptionsEvent::ExitYes, sim_world),
+        OptionsEvent::Exit => ask(h, event, sim_world),
         OptionsEvent::ExitYes => {
             if h.cannot_exit(sim_world) {
                 let text = h.string(string_ids::IDS_YOU_CANNOT_EXIT_GAME_WHILE, sim_world);

@@ -1,5 +1,6 @@
 // DOM, browser storage and event-loop integration. Rust handles the simulation,
 // projection, selection, orders, presentation, texture policy and all 3D drawing.
+import {menus} from "./ui.js";
 import init, { start } from "./client.js";
 import * as saves from "./saves.js";
 import { catalog, compile } from "./network.js";
@@ -7,7 +8,7 @@ import { catalog, compile } from "./network.js";
 const $ = id => document.getElementById(id);
 const canvas = $("world"), mini = $("overview");
 const chart = mini.getContext("2d");
-const settings = $("settings"), dialog = $("overlay");
+const front = $("front"), dialog = $("overlay");
 const empty = new Uint8Array();
 const stock = [...document.querySelectorAll("#stock b")];
 const resources = ["Food", "Wood", "Stone", "Gold", "Iron"];
@@ -15,7 +16,7 @@ const controls = new Set();
 let config, root, scenario, driver, worker, disposeDecoder, state, module, opening, run = 0;
 let busy = false, paused = false, speed = 1, saving = false, settled = false, needsHud = false;
 let lastTime = 0, debt = 0, hudTime = 0, lastUi = "", lastCommands = "", previousGroups = "", shown = 0;
-let dragFrom, pressed, confirmAction, toastTimer, pendingSave, artReady;
+let dragFrom, pressed, confirmAction, toastTimer, frontEnd, messageTimeout;
 let soundEnabled = preference("sound", "on") === "on";
 let media, saveKey;
 const progress = $("progress");
@@ -29,105 +30,107 @@ function remember(key, value) {
     try { localStorage.setItem("ee." + key, value); } catch { /* Session only. */ }
 }
 
-let quickSave, destination;
-const archive = $("archive");
+let quickSave, destination, fileMode;
+let slots = [];
 const compatibleMap = record => record?.version === saveKey && config.maps.find(map => map.name === record.start);
-
-function showContinue() {
-    $("load").hidden = !pendingSave;
-    if (pendingSave) $("load").textContent = "Continue game · " + formatTime(pendingSave.ms);
-}
-
 async function listSaves() {
     const items = await saves.list();
-    pendingSave = items.find(compatibleMap);
     quickSave = items.find(record => record.slot === "local" && compatibleMap(record));
-    showContinue();
     return items;
 }
 
 function saveError(error) {
     const message = error.message || String(error);
-    if (archive.open) $("archive-status").textContent = message;
+    if (frontEnd?.running) tell(message);
     else if (driver) notify(message);
-    else $("setup-message").textContent = message;
+    else frontNotice(message);
 }
 
 async function loadSlot(info) {
+    if (!info) return tell("Choose a saved game.");
     try {
         const record = await saves.read(info.slot);
         const map = compatibleMap(record);
         if (!map) throw Error("This save is unavailable or belongs to a different game build.");
-        if (driver) {
-            archive.close();
-            ask("Load this save and discard unsaved progress?", () => begin(map, record));
-        } else await begin(map, record);
+        if (driver) ask("Load this save and discard unsaved progress?", () => begin(map, record));
+        else await begin(map, record);
     } catch (error) { saveError(error); }
 }
 
-function showSlots(items) {
-    const slots = $("slots");
-    slots.replaceChildren();
-    if (!items.length) slots.append(node("p", "No games saved in this browser yet."));
-    for (const info of items) {
-        const map = compatibleMap(info);
-        const entry = node("article");
-        const open = node("button", "", "slot");
-        open.append(node("strong", info.name));
-        const date = info.date ? " · " + new Date(info.date).toLocaleString() : "";
-        const text = map ? map.title + " · " + map.difficulty + " · " + formatTime(info.ms) : "Different game build";
-        open.append(node("span", text + date));
-        open.disabled = !map || Boolean(saving);
-        open.onclick = () => loadSlot(info);
-        const download = node("button", "Export");
-        download.onclick = async () => {
-            try {
-                const record = await saves.read(info.slot);
-                if (!record) throw Error("This save was removed");
-                saves.download(record);
-            } catch (error) { saveError(error); }
-        };
-        const remove = node("button", "Delete");
-        remove.onclick = async () => {
-            if (remove.textContent === "Delete") {
-                remove.textContent = "Confirm";
-                remove.onblur = () => { remove.textContent = "Delete"; };
-                return;
-            }
-            try {
-                await saves.remove(info.slot);
-                showSlots(await listSaves());
-            } catch (error) { saveError(error); }
-        };
-        remove.disabled = Boolean(saving);
-        entry.append(open, download, remove);
-        slots.append(entry);
-    }
+async function openArchive(mode) {
+    const token = run;
+    let error;
+    try { slots = await listSaves(); }
+    catch { slots = []; error = "Browser storage unavailable. You can still open an exported save."; }
+    if (token !== run || !frontEnd.running) return;
+    fileMode = mode;
+    const labels = slots.map(info => info.name + (compatibleMap(info) ? "" : " (different build)"));
+    const suggested = state ? scenario.title + " " + formatTime(state.ms) : "";
+    frontEnd.ui.files(labels, mode, suggested);
+    if (error) tell(error);
 }
 
-async function openArchive() {
-    $("save-as").hidden = !driver;
-    $("import").hidden = Boolean(driver);
-    $("archive-status").textContent = "";
-    $("slots").replaceChildren();
-    if (driver) $("save-name").value = scenario.title + " " + formatTime(state.ms);
-    archive.showModal();
-    if (driver) $("save-name").select();
-    try { showSlots(await listSaves()); }
-    catch { saveError(Error("Browser storage unavailable. You can still open an exported save.")); }
+async function exportSlot() {
+    const info = slots[frontEnd.ui.selected_file()];
+    if (!info) return tell("Choose a saved game to export.");
+    try {
+        const record = await saves.read(info.slot);
+        if (!record) throw Error("This save was removed");
+        saves.download(record);
+    } catch (error) { saveError(error); }
 }
 
 function requestSave(target) {
     if (saving || !state || settled) return;
     destination = target;
     saving = "requested";
-    $("save").disabled = $("write").disabled = $("manage").disabled = true;
-    $("save").textContent = "Saving…";
-    if (archive.open) {
-        $("archive-status").textContent = "Saving…";
-        for (const button of $("slots").querySelectorAll("button")) button.disabled = true;
+    if (fileMode) frontNotice("Saving…");
+}
+
+function namedSave(value) {
+    const name = value.trim();
+    if (!name || name.length > 100) return tell("Enter a name from 1 to 100 characters.");
+    const existing = slots.find(s => s.name.toLowerCase() === name.toLowerCase());
+    if (existing) {
+        ask("Replace the saved game " + existing.name + "?", () => requestSave({slot: existing.slot, name}));
+    } else requestSave({slot: "named:" + crypto.randomUUID(), name});
+}
+
+function saveResult(message, success) {
+    if (fileMode === "save" && success) resume();
+    if (frontEnd.running) tell(message);
+    else notify(message);
+}
+
+async function openFile(file) {
+    if (!file || driver) return;
+    try {
+        const record = await saves.fromFile(file);
+        const map = compatibleMap(record);
+        if (!map) throw Error("This file requires a different game build.");
+        await begin(map, record);
+    } catch (error) { saveError(error); }
+}
+
+function fileAction(event) {
+    if (saving) return;
+    if (event.open === "back") {
+        fileMode = null;
+        if (driver) frontEnd.ui.pause(paused);
+        else frontEnd.ui.single();
+    } else if (event.open) openArchive(event.open);
+    else if (event.write !== undefined) namedSave(event.write);
+    else if (event.load !== undefined) loadSlot(slots[event.load]);
+    else if (event.delete !== undefined) {
+        const item = slots[event.delete];
+        if (!item) return tell("Choose a saved game to delete.");
+        ask("Delete " + item.name + "?", async () => {
+            try { await saves.remove(item.slot); await openArchive(fileMode); }
+            catch (e) { saveError(e); }
+        });
     }
 }
+
 
 async function savedData(checkpoint) {
     if (!checkpoint) throw Error(state.notices?.[0] || "The engine could not write this save.");
@@ -152,46 +155,45 @@ function notify(text) {
 
 function quality(enabled) {
     remember("4x", enabled ? "yes" : "no");
-    $("quality").checked = $("high").checked = enabled;
+    $("high").checked = enabled;
     driver?.high(enabled);
 }
 
-function art(catalog) {
-    if (artReady) return;
-    artReady = true;
-    for (let r = 1; r <= 3; r++) {
-        for (let c = 1; c <= 4; c++) {
-            const entry = catalog.images["bkg_caesar_battle_" + r + "_" + c];
-            const image = new Image();
-            image.alt = "";
-            if (entry) image.src = root + "/original/" + entry.original.sha256 + ".png";
-            $("art").append(image);
-        }
-    }
-}
-
-function select(id, field) {
-    const items = new Set(config.maps.map(m => m[field]));
-    for (const name of items) $(id).add(new Option(name, name));
+function frontNotice(text) {
+    clearTimeout(messageTimeout);
+    $("setup-message").textContent = text;
+    messageTimeout = setTimeout(() => { $("setup-message").textContent = ""; }, 4500);
 }
 
 async function boot() {
-    const [match, assets] = await Promise.all([catalog("match.json"), catalog("media.json")]);
+    const [match, assets, page] = await Promise.all([
+        catalog("match.json"), catalog("media.json"), compile("client_bg.wasm"),
+    ]);
+    module = page;
+    await init({module_or_path: page});
     config = match;
-    media = JSON.stringify(assets);
     root = new URL(config.assets, location.href).href.replace(/\/$/, "");
     saveKey = config.parts.map(p => p.name).join(".");
-    art(assets);
     quality(preference("4x", "no") === "yes");
     $("wasd").checked = preference("wasd", "no") === "yes";
-    select("map", "title");
-    select("age", "epoch");
-    select("difficulty", "difficulty");
-    $("begin").disabled = $("library").disabled = false;
+    const cue = assets.ui.click && new Audio(root + "/audio/" + assets.ui.click + ".wav");
+    frontEnd = await menus(front, assets, config.maps, root, preference("name", "Player 1"), event => {
+        if (event.click && cue && soundEnabled) {
+            cue.currentTime = 0;
+            cue.volume = 0.38;
+            cue.play().catch(() => {});
+        }
+        frontAction(event);
+    }, failure);
+    delete assets.ui;
+    media = JSON.stringify(assets);
+    $("loading").hidden = true;
+    $("abort").hidden = false;
+    frontEnd.show(true);
     try {
         await listSaves();
     } catch {
-        $("setup-message").textContent = "Browser storage unavailable. You can still play without saving.";
+        frontNotice("Browser storage unavailable. You can still play without saving.");
     }
 }
 
@@ -232,12 +234,15 @@ function decoderBridge(wasm) {
 function failure(error) {
     console.error(error);
     shutdown();
+    clearTimeout(messageTimeout);
     $("setup-message").textContent = String(error.message || error).slice(-550);
 }
 
 function shutdown() {
     ++run;
-    if (archive.open) archive.close();
+    fileMode = confirmAction = null;
+    slots = [];
+    $("lobby").classList.remove("in-game");
     if (dialog.open) dialog.close();
     opening?.abort();
     worker?.terminate();
@@ -251,10 +256,9 @@ function shutdown() {
     debt = shown = 0;
     $("groups").replaceChildren();
     $("battle").hidden = $("loading").hidden = true;
-    $("lobby").hidden = settings.hidden = false;
-    $("save").disabled = $("write").disabled = $("manage").disabled = false;
+    $("lobby").hidden = false;
+    frontEnd?.show(true);
     $("setup-message").textContent = "";
-    showContinue();
 }
 
 function resize() {
@@ -270,7 +274,7 @@ async function begin(map, save) {
     shutdown();
     const token = run;
     scenario = map;
-    settings.hidden = true;
+    frontEnd.hide();
     $("loading").hidden = false;
     $("status").textContent = "Loading the game…";
     progress.value = 0;
@@ -283,7 +287,7 @@ async function begin(map, save) {
             if (!prepared || !driver || token !== run) return;
             opening = null;
             $("battle").hidden = false;
-            $("lobby").hidden = true;
+            $("loading").hidden = $("lobby").hidden = true;
             resize();
             send(0);
         }
@@ -321,14 +325,12 @@ async function begin(map, save) {
                         refresh();
                         if (!data.checkpoint) state.notices = JSON.parse(data.reply).frame.notices;
                         savedData(data.checkpoint).then(record => {
-                            if (run === token) saveResult("Saved · " + formatTime(record.ms));
+                            if (run === token) saveResult("Saved · " + formatTime(record.ms), true);
                         }).catch(error => {
                             if (run === token) saveResult("Save failed · " + error.message);
                         }).finally(() => {
                             if (run !== token) return;
                             saving = false;
-                            $("save").disabled = $("write").disabled = $("manage").disabled = false;
-                            if (archive.open) listSaves().then(showSlots).catch(saveError);
                         });
                     }
                 }
@@ -336,13 +338,8 @@ async function begin(map, save) {
         };
         local.postMessage({ scenario: scenario.key, revision: config.revision, resume: resumed },
             resumed ? [resumed.buffer] : []);
-        // The two WASM programs are independent until the first frame.
-        module ??= await compile("client_bg.wasm", controller.signal);
-        if (token !== run) return;
-        await init({ module_or_path: module });
-        if (token !== run) return;
         const gl = new URLSearchParams(location.search).get("renderer") === "gl";
-        const view = await start(canvas, media, root, decoderBridge(module), $("quality").checked, gl);
+        const view = await start(canvas, media, root, decoderBridge(module), $("high").checked, gl);
         if (token !== run) { view.free(); return; }
         driver = view;
         show();
@@ -373,7 +370,7 @@ function loop(time, token) {
     try {
         const elapsed = Math.max(0, Math.min(time - lastTime, 200));
         lastTime = time;
-        const active = !dialog.open && !document.hidden && !settled;
+        const active = !frontEnd.running && !dialog.open && !document.hidden && !settled;
         if (active && !paused) debt = Math.min(250, debt + elapsed * speed);
         if (!busy && !settled) {
             const ticks = !active || paused ? 0 : Math.min(10, Math.floor(debt / 25));
@@ -441,7 +438,7 @@ function describe() {
     const card = $("selection"), a = state.selected;
     card.replaceChildren();
     if (!a) {
-        card.append(node("h3", scenario.title), node("p", scenario.kind + " · " + scenario.difficulty + " AI"),
+        card.append(node("h3", scenario.title), node("p", scenario.opponent + " · " + scenario.difficulty),
             node("p", "Select citizens to gather resources or build. Choose the Capitol to train more."));
         return;
     }
@@ -623,36 +620,79 @@ function graphics() {
         pending && pending + " loading", failed && failed + " unavailable"].filter(Boolean).join(" · ");
 }
 
-function menu(which = "pause") {
-    controls.clear();
-    debt = 0;
-    if (!dialog.open) dialog.showModal();
-    $("mode-title").textContent = scenario.title + " · " + formatTime(state.ms);
-    $("heading").textContent = {pause: "Game paused", end: state.result, help: "Controls", confirm: "Are you sure?"}[which];
-    $("options").hidden = which !== "pause";
-    $("instructions").hidden = which !== "help";
-    $("confirm").hidden = which !== "confirm";
-    $("summary").hidden = which !== "end";
-    $("restart").hidden = $("exit").hidden = which === "help" || which === "confirm";
-    $("summary").textContent = "Reached " + state.epoch + " · Population " + state.player.population[0];
-    $("audio").textContent = soundEnabled ? "Sound on" : "Sound off";
-    $("save").textContent = saving ? "Saving\u2026" : "Quick save";
-    graphics();
+function frontAction(event) {
+    if (event.notice) tell(event.notice);
+    if (event.name !== undefined) remember("name", event.name);
+    if (event.answer !== undefined) {
+        const action = confirmAction;
+        confirmAction = null;
+        action?.(event.answer);
+    }
+    switch (event.open) {
+        case "save": case "load": case "restore": case "back": fileAction(event); break;
+        case "resume": resume(); break;
+        case "toggle": setPaused(!paused); resume(); break;
+        case "resign": resume(); action("resign"); setPaused(false); break;
+        case "restart": begin(scenario); break;
+        case "home": shutdown(); break;
+        case "settings": settingsMenu(); break;
+        case "exit":
+            if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+            tell("Close this tab to exit the game.");
+            break;
+        default: if (fileMode) fileAction(event); break;
+    }
+    if (event.start) {
+        speed = event.speed / 2.5;
+        $("speed").textContent = event.speed + "×";
+        begin(config.maps.find(m => m.key === event.start));
+    }
 }
 
-function ask(text, action) {
-    confirmAction = action;
-    $("prompt").textContent = text;
-    menu("confirm");
-    $("cancel").focus();
+function showOverGame() {
+    controls.clear();
+    debt = 0;
+    $("lobby").hidden = false;
+    $("lobby").classList.add("in-game");
+    frontEnd.show(false);
+}
+
+function promptPlayer(text, question, answer) {
+    const overGame = !frontEnd.running && Boolean(driver);
+    if (overGame) showOverGame();
+    confirmAction = accepted => {
+        if (overGame) resume();
+        if (accepted || !question) answer?.();
+    };
+    frontEnd.ui.prompt(text, question, overGame);
+}
+
+function tell(text, answer) { promptPlayer(text, false, answer); }
+function ask(text, yes) { promptPlayer(text, true, yes); }
+
+function menu(which = "pause") {
+    if (which === "help") return tell("Select units with a click or box. Right-click for orders. Shift queues orders. Tab cycles idle citizens, H finds a town centre, and comma cycles idle military. Ctrl + a digit saves a group.\n\nF3 pauses. F4 saves. Shift+F4 loads. Esc opens the game menu. In Play Saved Game press Ctrl+O to open a file or Ctrl+S to export a selection.");
+    if (which === "end") return tell(state.result + "\n" + state.epoch + " · " + formatTime(state.ms), shutdown);
+    showOverGame();
+    frontEnd.ui.pause(paused);
 }
 
 function resume() {
-    dialog.close();
-    canvas.focus({ preventScroll: true });
+    fileMode = null;
+    frontEnd.hide();
+    $("lobby").hidden = true;
+    canvas.focus({preventScroll:true});
     lastTime = performance.now();
     debt = 0;
 }
+
+function settingsMenu() {
+    $("audio").textContent = soundEnabled ? "Sound on" : "Sound off";
+    if (driver) graphics();
+    else $("graphics").textContent = "";
+    dialog.showModal();
+}
+
 
 function action(key, value = 0, e = {}) {
     if (key === "delete" || key === "disband") {
@@ -661,7 +701,6 @@ function action(key, value = 0, e = {}) {
         const all = key === "disband" || e.shiftKey;
         const target = state.count === 1 ? state.selected.name : all ? state.count + " selected units" : "one selected unit";
         ask((key === "disband" ? "Disband " : "Delete ") + target + "?", () => {
-            resume();
             driver.action(all ? key : "delete-one", 0, false, false);
             refresh();
         });
@@ -671,15 +710,7 @@ function action(key, value = 0, e = {}) {
     refresh();
 }
 
-settings.onsubmit = event => {
-    event.preventDefault();
-    const item = config.maps.find(m => m.title === $("map").value && m.epoch === $("age").value &&
-        m.difficulty === $("difficulty").value);
-    if (item) begin(item);
-};
-$("load").onclick = () => loadSlot(pendingSave);
 $("abort").onclick = shutdown;
-$("quality").onchange = e => quality(e.target.checked);
 $("high").onchange = e => quality(e.target.checked);
 $("audio").onclick = () => {
     soundEnabled = !soundEnabled;
@@ -687,64 +718,60 @@ $("audio").onclick = () => {
     $("audio").textContent = soundEnabled ? "Sound on" : "Sound off";
 };
 $("menu").onclick = () => menu();
-$("help").onclick = $("controls").onclick = () => menu("help");
-$("close-help").onclick = $("cancel").onclick = () => menu();
-$("resume").onclick = resume;
-$("accept").onclick = () => confirmAction?.();
+$("help").onclick = () => menu("help");
+$("resume").onclick = () => dialog.close();
 $("wasd").onchange = e => {
     remember("wasd", e.target.checked ? "yes" : "no");
-    commandButtons();
+    if (state) commandButtons();
 };
-function saveResult(message) {
-    $("save").textContent = message;
-    if (archive.open) $("archive-status").textContent = message;
-    else if (!dialog.open) notify(message);
-}
-$("save").onclick = () => requestSave({slot: "local", name: "Quick save"});
-$("manage").onclick = $("library").onclick = openArchive;
-$("archive-close").onclick = () => archive.close();
-$("save-as").onsubmit = event => {
-    event.preventDefault();
-    const name = $("save-name").value.trim();
-    if (!name) return saveError(Error("Enter a name for this save"));
-    requestSave({slot: "named:" + crypto.randomUUID(), name});
-};
-$("import").onclick = () => $("file").click();
-$("file").onchange = async e => {
+$("file").onchange = e => {
     const [file] = e.target.files;
     e.target.value = "";
-    if (!file) return;
-    try {
-        const record = await saves.fromFile(file);
-        const map = compatibleMap(record);
-        if (!map) throw Error("This file requires a different game build.");
-        await begin(map, record);
-    } catch (error) { saveError(error); }
+    openFile(file);
 };
-$("fullscreen").onclick = async () => {
+front.ondragover = e => { if (!driver) e.preventDefault(); };
+front.ondrop = e => {
+    e.preventDefault();
+    openFile(e.dataTransfer.files[0]);
+};
+function fullscreenChanged() {
+    $("fullscreen").textContent = document.fullscreenElement ? "Exit full screen" : "Full screen";
+    resize();
+}
+
+async function fullscreen() {
     try {
         if (document.fullscreenElement) await document.exitFullscreen();
-        else await document.documentElement.requestFullscreen();
-    } catch { $("graphics").textContent = "Full screen is unavailable in this browser."; }
-};
-$("resign").onclick = () => ask("Resigning ends this match in defeat.", () => {
-    resume();
-    action("resign");
-    setPaused(false);
-});
-$("exit").onclick = () => settled ? shutdown() : ask("Return to the menu? Unsaved progress will be lost.", shutdown);
-$("restart").onclick = () => settled ? begin(scenario) : ask("Restart this map from the beginning?", () => begin(scenario));
+        else await document.documentElement.requestFullscreen({navigationUI:"hide"});
+    } catch {
+        const message = "Full screen is unavailable in this browser.";
+        if (dialog.open) $("graphics").textContent = message;
+        else if (frontEnd?.running) frontNotice(message);
+        else notify(message);
+    }
+}
+
+// The browser requires a user gesture, before the next Iced frame.
+$("fullscreen").onclick = fullscreen;
+document.addEventListener("fullscreenchange", fullscreenChanged);
+window.addEventListener("keydown", e => {
+    if (e.isComposing || e.repeat || e.ctrlKey || e.metaKey) return;
+    if (e.key === "F11" || (e.altKey && e.key === "Enter")) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        fullscreen();
+    } else if (e.key === "Escape" && document.fullscreenElement) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        fullscreen();
+    }
+}, true);
 $("pause").onclick = () => setPaused(!paused);
 $("speed").onclick = () => {
     speed = speed === 4 ? 0.5 : speed * 2;
     $("speed").textContent = speed + "×";
 };
-dialog.oncancel = e => {
-    e.preventDefault();
-    if (settled) return;
-    if (!$("options").hidden) resume();
-    else menu();
-};
+dialog.onclose = () => front.focus();
 $("battle").addEventListener("click", e => {
     const target = e.target.closest("[data-action]");
     if (target && driver && state && !settled) action(target.dataset.action, Number(target.dataset.value) || 0, e);
@@ -814,7 +841,16 @@ mini.onpointermove = e => { if (e.buttons === 1) miniAction(e, false); };
 const held = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "BracketLeft", "BracketRight"];
 const cameraKeys = ["KeyW", "KeyS", "KeyA", "KeyD", "KeyQ", "KeyE"];
 window.addEventListener("keydown", e => {
-    if (!state || settled || dialog.open || archive.open || e.target instanceof HTMLSelectElement) return;
+    if (fileMode && !confirmAction && (e.ctrlKey || e.metaKey) && !e.altKey && !e.repeat) {
+        if (e.code === "KeyO" && !driver) {
+            e.preventDefault();
+            $("file").click();
+        } else if (e.code === "KeyS") {
+            e.preventDefault();
+            exportSlot();
+        }
+    }
+    if (!state || settled || dialog.open || frontEnd?.running || e.target instanceof HTMLSelectElement) return;
     const key = e.code, ctrl = e.ctrlKey || e.metaKey;
     if (!ctrl && !e.altKey && (held.includes(key) || ($("wasd").checked && cameraKeys.includes(key)))) {
         controls.add(key);
@@ -827,7 +863,7 @@ window.addEventListener("keydown", e => {
     else if (key === "F10") menu();
     else if (key === "F3") setPaused(!paused);
     else if (key === "F4" && !e.altKey && !ctrl) {
-        if (!e.shiftKey) $("save").click();
+        if (!e.shiftKey) requestSave({slot:"local", name:"Quick save"});
         else if (quickSave) loadSlot(quickSave);
         else notify("No quick save");
     } else if (key === "Delete" || key === "Backspace") action("delete", 0, e);

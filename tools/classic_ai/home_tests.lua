@@ -333,11 +333,25 @@ m.t.island = true
 extra(500, {}, 0)
 m.t.island = false
 extra(750, {}, 0)
-extra(749, {1,2,3,4}, 0)
-extra(749, {1,2,3}, 1)
+local foundations = {121,122,123,124,125}
+for i, id in ipairs(foundations) do
+    records[id] = {id=id, type=C.farm, built=false, x=20*i, y=42}
+end
+local nearby = R.enemy_near
+function R.enemy_near(x) return x == 20 end
+-- Count past the first four IDs when one of those fields is unsafe.
+extra(749, foundations, 0)
+extra(749, {122,123,124,125}, 0)
+extra(749, {121,122,123,124}, 1)
 extra(0, {}, 1)
 view.time = view.time + 60000
-extra(0, {}, 2)
+-- A recent hit also makes a foundation unavailable to builders.
+rm.danger = {{x=40, y=42, t=view.time}}
+extra(749, foundations, 2)
+rm.danger = nil
+R.enemy_near = nearby
+view.time = view.time + 60000
+extra(0, foundations, 2)
 print("Classic spare worker and farm capacity checks passed")
 
 -- Reassign idle plots after a raid without increasing the population cap

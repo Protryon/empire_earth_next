@@ -1,4 +1,5 @@
 // Drive the same public DOM and canvas controls a player uses. No test hooks in the client.
+const iced = require("./iced.cjs");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const { chromium } = require("playwright-core");
@@ -33,24 +34,41 @@ async function main(url, out, ...args) {
     };
     try {
         await page.goto(url + (gl ? "?renderer=gl" : ""));
-        await page.waitForSelector("#begin:enabled");
-        assert.equal(await page.isChecked("#quality"), false);
+        await iced.widget(page, "single_player");
+        assert.equal(await page.isChecked("#high"), false);
+        const inFullscreen = value => page.waitForFunction(flag => Boolean(document.fullscreenElement) === flag, value);
+        await press("Alt+Enter");
+        await inFullscreen(true);
+        await press("F11");
+        await inFullscreen(false);
         await capture("menu");
-        await click("#begin");
+        await iced.start(page);
         await until("#epoch", "Prehistoric");
         await press("F3");
         await page.waitForSelector("#paused");
         await menu();
+        await iced.click(page, "game_settings");
         await until("#graphics", "[1-9][0-9]* originals · 0 enhanced · [^0-9]*$|[1-9][0-9]* originals · 0 enhanced$");
         const status = await page.textContent("#graphics");
         if (gl) assert.match(status, /WebGL 2/);
         assert.equal(upgrades.size, 0, "4x request without consent");
+        await click("#fullscreen");
+        await inFullscreen(true);
+        await click("#fullscreen");
+        await inFullscreen(false);
         await click("#high");
         await until("#graphics", "[1-9][0-9]* enhanced");
         assert.ok(upgrades.size > 0);
         await click("#high");
         await until("#graphics", "0 enhanced");
         await click("#resume");
+        await iced.click(page, "return_to_game");
+        await page.waitForSelector("#lobby", {state:"hidden"});
+        await press("Alt+Enter");
+        await inFullscreen(true);
+        await press("Escape");
+        await inFullscreen(false);
+        assert.equal(await page.isVisible("#lobby"), false);
         await capture("start");
         // At this viewport Green Valley starts centered over the Capitol.
         await target(0, -15);
@@ -111,14 +129,12 @@ async function main(url, out, ...args) {
         await page.waitForSelector("#paused", { state: "hidden" });
         await until("#clock", "00:0[5-9]|00:[1-9]");
         await press("F3");
-        await menu();
-        await click("#save");
-        await until("#save", "Saved|Save failed");
-        assert.match(await page.textContent("#save"), /^Saved/);
+        await press("F4");
+        await until("#notice", "Saved|Save failed");
+        assert.match(await page.textContent("#notice"), /^Saved/);
         const clock = await page.textContent("#clock");
         await page.reload();
-        await page.waitForSelector("#load");
-        await click("#load");
+        await iced.load(page);
         await page.waitForSelector("#paused");
         assert.equal(await page.textContent("#clock"), clock);
         assert.equal(await page.textContent("#stock span:nth-child(2) b"), "700");
@@ -133,11 +149,11 @@ async function main(url, out, ...args) {
         await page.mouse.wheel(0, -120);
         await capture("selection");
         await menu();
-        await click("#resign");
-        await click("#accept");
-        await until("#heading", "Defeat");
-        await click("#exit");
-        await page.waitForSelector("#begin");
+        await iced.click(page, "resign");
+        await iced.click(page, "ok");
+        await iced.message(page, "Defeat");
+        await iced.click(page, "ok");
+        await iced.widget(page, "single_player");
         assert.deepEqual(errors, []);
         console.log("PASS", browser.version(), status, original.size, "original PNGs,", upgrades.size,
             "4x, build, train, groups, move, IndexedDB restore at", clock, "and end of match");

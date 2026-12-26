@@ -149,6 +149,14 @@ workers before the first remote settlement disrupted expansion.
 Classic now checks whether an empty patch already has usable
 storage before paying for a second settlement.
 
+The [farm capacity tests](CLASSIC_FARM_CAPACITY.md) found another
+cause of delayed food production. Four unfinished fields could
+hold up a new granary even when builders considered them unsafe.
+On this opening the revised rule advanced the payment by 92 seconds
+but barely changed the first delivery. The military exchange was
+worse in all four repeats. On the broader sample eight of nine
+affected maps gained deliveries on average.
+
 ## Follow the worker orders
 
 The [order audit](results/classic_fifth_orders.csv) found 169 accepted
