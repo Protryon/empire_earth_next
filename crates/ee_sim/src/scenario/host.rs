@@ -8,6 +8,7 @@ use crate::ids::{ClassId, UnitHandle};
 use crate::scenario::placement::{NearMode, NearScan, NearStep, ReachTarget, TileQuery};
 use crate::scenario::player::SetAttribute;
 use crate::units::player_stats::Statistic;
+use crate::units::uu_tiles::TileSquare;
 use crate::world::graphic_effects::GraphicEffectId;
 
 /// The inputs to a single scenario query. No query holds a world borrow.
@@ -32,7 +33,6 @@ pub enum ScenarioRead {
     MiningLimit(PlayerId),
     #[cfg(test)]
     Condition(i32),
-    ClassExists(i32),
     ObjectExists(i32),
     CaptureSeed,
     PlayerId(PlayerId),
@@ -43,8 +43,6 @@ pub enum ScenarioRead {
     ObjectUnitCount(i32),
     ObjectUnitAt(i32, i32),
     ObjectSelectedByCheck(i32),
-    ClassTileSize(i32),
-    BlockTakes(i32, i32, i32, i32),
     MapTileDry(i32, i32),
     MapTileExists(i32, i32),
     World,
@@ -94,6 +92,12 @@ pub enum AreaTarget {
 }
 
 pub trait Host {
+    fn class_tile_size(&self, _class: ClassId, _world: &crate::World) -> i32 {
+        panic!("unexpected class size query")
+    }
+    fn block_takes(&self, _class: ClassId, _square: TileSquare, _world: &crate::World) -> bool {
+        panic!("unexpected placement block query")
+    }
     fn map_size(&mut self, _sim_world: &crate::World) -> (i32, i32) {
         panic!("unexpected map_size query")
     }
@@ -256,6 +260,12 @@ impl EeScenarioHost<'_> {
 
 #[cfg(not(test))]
 impl Host for EeScenarioHost<'_> {
+    fn class_tile_size(&self, class: ClassId, world: &crate::World) -> i32 {
+        self.scene.class_tile_size(class, world)
+    }
+    fn block_takes(&self, class: ClassId, square: TileSquare, world: &crate::World) -> bool {
+        crate::units::uu_ffi::block_takes_at(world, None, class, square.origin, [square.side; 2])
+    }
     fn map_size(&mut self, sim_world: &crate::World) -> (i32, i32) {
         self.scene
             .view(sim_world)

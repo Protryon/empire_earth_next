@@ -3,7 +3,6 @@
 
 use crate::ids::UnitHandle;
 use crate::scenario::attribute::UnitParts;
-use crate::scenario::host::ScenarioRead;
 
 use super::world_views as views;
 
@@ -153,16 +152,6 @@ pub(super) fn read_attribute(world: &crate::World, unit: Option<UnitHandle>, att
         .map_or(0, |parts| parts.attribute(attribute, percent))
 }
 
-/// Creation and placement still read these two scalar fields.
-pub(super) fn class_read(world: &crate::World, op: ScenarioRead) -> Option<i64> {
-    let class = |index: i32| usize::try_from(index).ok().and_then(|slot| world.unit_classes().at(slot));
-    match op {
-        ScenarioRead::ClassExists(slot) => Some(i64::from(class(slot).is_some())),
-        ScenarioRead::ClassTileSize(slot) => Some(class(slot).map_or(0, |row| i64::from(row.fields.tile_size))),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -178,16 +167,13 @@ mod tests {
             row.fields.is_scenario_selectable = true;
             world.unit_classes_mut().insert(crate::ids::ClassId::new(1), row);
         });
-        use ScenarioRead::*;
-        let query = |op| owner.inspect(|world| class_read(world, op));
-        assert_eq!(query(ClassExists(-1)), Some(0));
-        assert_eq!(query(ClassExists(0)), Some(0));
-        assert_eq!(query(ClassExists(1)), Some(1));
-        assert_eq!(query(ClassExists(65537)), Some(0));
-        assert_eq!(query(ClassTileSize(1)), Some(4));
-        assert_eq!(query(ClassTileSize(-1)), Some(0));
-        assert_eq!(query(ObjectUnitCount(0)), None);
+        assert_eq!(ClassId::from_record(-1), None);
+        assert_eq!(ClassId::from_record(65537), None);
         owner.inspect(|world| {
+            assert!(world.unit_classes().get(ClassId::new(0)).is_none());
+            assert_eq!(world.unit_classes().get(ClassId::new(1)).unwrap().fields.tile_size, 4);
+            let empty = crate::scenario::world_views::ScenarioContext::default();
+            assert_eq!(empty.class_tile_size(ClassId::new(1), world), 0);
             assert_eq!(world.unit_classes().len(), 2);
             assert_eq!(crate::scenario::object::eligible_classes(world, 0), [ClassId::new(0xffff)]);
             assert!(crate::scenario::object::eligible_classes(world, 0xf).is_empty());

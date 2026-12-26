@@ -782,7 +782,7 @@ pub(super) fn create_new<H: Host + super::object_effects::ObjectEffects>(
                 continue;
             }
             let Some(unit_type) = h.pick_object_class(object, sim_world) else { continue };
-            if h.read(ScenarioRead::ClassExists(unit_type.raw().into()), sim_world) != 0 {
+            if sim_world.unit_classes().get(unit_type).is_some() {
                 h.create_unit(player, unit_type, sim_world);
             }
         }
@@ -818,7 +818,6 @@ mod tests {
                 ScenarioRead::PlayerHuman(a) => (a.raw() == 1) as i64,
                 ScenarioRead::PlayerComputer(a) => (a.raw() >= 2) as i64,
                 ScenarioRead::CaptureSeed => -1,
-                ScenarioRead::ClassExists(a) => (a != 9) as i64,
                 _ => panic!("read {op:?}"),
             }
         }
@@ -874,6 +873,7 @@ mod tests {
     #[test]
     fn an_empty_object_creates_a_random_count_for_the_chosen_owner() {
         let sim_world = &mut crate::World::new();
+        sim_world.unit_classes_mut().insert(ClassId::new(5), crate::world::UnitClass::new());
         let mut w = world();
         w.picks = vec![5, -1, 9];
         // owner 9: player 3; the draw answers the maximum
@@ -891,6 +891,7 @@ mod tests {
     #[test]
     fn an_object_containing_units_copies_the_living_ones_for_the_first_units_player() {
         let sim_world = &mut crate::World::new();
+        sim_world.unit_classes_mut().insert(ClassId::new(7), crate::world::UnitClass::new());
         let mut w = world();
         // unit 0 is gone, unit 2 dead: the player is unit 1's (2); units 1 and 3 copied
         w.list = vec![0, 1, 2, 3];
