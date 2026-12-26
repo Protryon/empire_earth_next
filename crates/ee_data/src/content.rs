@@ -83,8 +83,29 @@ struct Row {
     filled: bool, // the C++ mHole, inverted: an unlisted row writes the table's hole record
 }
 
-fn put_le(buf: &mut [u8], off: usize, v: u32, size: usize) {
-    buf[off..off + size].copy_from_slice(&v.to_le_bytes()[..size]);
+impl Field {
+    /// The compiled layout fixes each field's position and width. Restrict
+    /// writes to that field, even with more records in the same buffer.
+    fn bytes_mut(self, record: &mut [u8]) -> &mut [u8] {
+        let start = usize::from(self.offset);
+        let len = self.ty.size() * usize::from(self.count);
+        &mut record[start..start + len]
+    }
+    fn elements_mut(self, record: &mut [u8]) -> std::slice::ChunksExactMut<'_, u8> {
+        self.bytes_mut(record).chunks_exact_mut(self.ty.size())
+    }
+}
+
+/// Narrow integer fields keep the low bytes. Floating point values arrive
+/// as bits and must survive without a conversion.
+fn put_scalar(dst: &mut [u8], bits: u32) {
+    dst.copy_from_slice(&bits.to_le_bytes()[..dst.len()]);
+}
+
+fn put_pair(dst: &mut [u8], value: u32, bonus: u32) {
+    let (first, second) = dst.split_at_mut(Type::F32.size());
+    first.copy_from_slice(&value.to_le_bytes());
+    second.copy_from_slice(&bonus.to_le_bytes());
 }
 
 fn put32(out: &mut Vec<u8>, v: u32) {
@@ -808,11 +829,14 @@ impl Content {
             if lv > f.count as i64 {
                 continue;
             }
-            let off = f.offset as usize + 8 * (lv as usize - 1);
+            let pair = f.elements_mut(buf).nth(lv as usize - 1).expect("level within the field");
             let vv = x.find(b"value");
             let bv = x.find(b"bonus");
-            put_le(buf, off, number("value", Type::F32, if present(vv) { vv } else { None }, w)?, 4);
-            put_le(buf, off + 4, number("bonus", Type::F32, if present(bv) { bv } else { None }, w)?, 4);
+            put_pair(
+                pair,
+                number("value", Type::F32, if present(vv) { vv } else { None }, w)?,
+                number("bonus", Type::F32, if present(bv) { bv } else { None }, w)?,
+            );
         }
         Ok(())
     }
@@ -839,7 +863,6 @@ impl Content {
                 continue;
             }
             let r = t.find_ref(f.name);
-            let off = f.offset as usize;
             if f.ty == Type::Str {
                 let v = g.get(f.name);
                 text_value_into(v, w, f.name, &mut text)?;
@@ -855,53 +878,50 @@ impl Content {
                         " (+ NUL)"
                     );
                 }
-                buf[off..off + f.count as usize].fill(0);
-                buf[off..off + text.len()].copy_from_slice(&text);
+                let dst = f.bytes_mut(buf);
+                dst.fill(0);
+                dst[..text.len()].copy_from_slice(&text);
             } else if f.ty == Type::PairF32 {
                 let v = g.get(f.name);
                 let e = elems(v, f.count as usize, w, f.name)?;
-                for k in 0..f.count as usize {
+                for (k, pair) in f.elements_mut(buf).enumerate() {
                     let p = elems(e.get(k), 2, w, f.name)?;
-                    put_le(buf, off + 8 * k, number(f.name, Type::F32, p.get(0), w)?, 4);
-                    put_le(buf, off + 8 * k + 4, number(f.name, Type::F32, p.get(1), w)?, 4);
+                    put_pair(pair, number(f.name, Type::F32, p.get(0), w)?, number(f.name, Type::F32, p.get(1), w)?);
                 }
+            } else if f.count == 1 {
+                let v = g.get(f.name);
+                if let Some(n) = v {
+                    if n.kind == Kind::List {
+                        fail!(w, ": ", f.name, ": a list where a number belongs");
+                    }
+                }
+                let x = if v.is_none() && has_key && t.self_field == Some(f.name) {
+                    (key + t.self_offset as i64) as u32
+                } else if let Some(r) = r {
+                    self.resolve(r, f.ty, v, w, f.name)?
+                } else {
+                    number(f.name, f.ty, v, w)?
+                };
+                if let Some(least) = t.least_of(f.name).filter(|&least| (x as i32) < least) {
+                    fail!(w, ": ", f.name, " must be at least ", i64::from(least));
+                }
+                put_scalar(f.bytes_mut(buf), x);
             } else {
-                let size = f.ty.size();
-                if f.count == 1 {
-                    let v = g.get(f.name);
-                    if let Some(n) = v {
+                let v = g.get(f.name);
+                let e = elems(v, f.count as usize, w, f.name)?;
+                for (k, element) in f.elements_mut(buf).enumerate() {
+                    let item = e.get(k);
+                    if let Some(n) = item {
                         if n.kind == Kind::List {
                             fail!(w, ": ", f.name, ": a list where a number belongs");
                         }
                     }
-                    let x = if v.is_none() && has_key && t.self_field == Some(f.name) {
-                        (key + t.self_offset as i64) as u32
-                    } else if let Some(r) = r {
-                        self.resolve(r, f.ty, v, w, f.name)?
+                    let x = if let Some(r) = r {
+                        self.resolve(r, f.ty, item, w, f.name)?
                     } else {
-                        number(f.name, f.ty, v, w)?
+                        number(f.name, f.ty, item, w)?
                     };
-                    if let Some(least) = t.least_of(f.name).filter(|&least| (x as i32) < least) {
-                        fail!(w, ": ", f.name, " must be at least ", i64::from(least));
-                    }
-                    put_le(buf, off, x, size);
-                } else {
-                    let v = g.get(f.name);
-                    let e = elems(v, f.count as usize, w, f.name)?;
-                    for k in 0..f.count as usize {
-                        let item = e.get(k);
-                        if let Some(n) = item {
-                            if n.kind == Kind::List {
-                                fail!(w, ": ", f.name, ": a list where a number belongs");
-                            }
-                        }
-                        let x = if let Some(r) = r {
-                            self.resolve(r, f.ty, item, w, f.name)?
-                        } else {
-                            number(f.name, f.ty, item, w)?
-                        };
-                        put_le(buf, off + size * k, x, size);
-                    }
+                    put_scalar(element, x);
                 }
             }
         }
@@ -966,7 +986,7 @@ impl Content {
                 if pos < 0 || pos as usize >= rows.len() || !listed[pos as usize] {
                     fail!(where_, ": ", key, ": '", &x.text, "' names no row of ", t.name);
                 }
-                recs[rows[pos as usize].rec + f.offset as usize + k] = 1;
+                f.bytes_mut(&mut recs[rows[pos as usize].rec..])[k] = 1;
             }
         }
         Ok(())
@@ -1039,7 +1059,7 @@ impl Content {
                 for dv in te.derived {
                     if !present(layout.epoch(k).find(dv.field.as_bytes())) {
                         let f = te.find_field(dv.field).expect("derived field");
-                        put_le(&mut recs[ep.rec..], f.offset as usize, (dv.a as i64 * k64 + dv.b as i64) as u32, 4);
+                        put_scalar(f.bytes_mut(&mut recs[ep.rec..]), (dv.a as i64 * k64 + dv.b as i64) as u32);
                     }
                 }
                 let mut n = b.slots;
@@ -1050,7 +1070,7 @@ impl Content {
                 for p in &b.nodes {
                     let r = self.build_row(t, p, false, &NODE_KEYS, &mut recs)?;
                     if !present(p.map().find(b"mID")) {
-                        put_le(&mut recs[r.rec..], the_id.offset as usize, ((k64 + 1) * 1000 + p.pos) as u32, 4);
+                        put_scalar(the_id.bytes_mut(&mut recs[r.rec..]), ((k64 + 1) * 1000 + p.pos) as u32);
                     }
                     rows[p.pos as usize] = r;
                 }
@@ -1230,6 +1250,26 @@ mod tests {
     // these tests pin the compiler's shape, not retail values.
     fn dbworld_csv(rows: &str) -> String {
         format!("#eedata dbworld\n#format 3\nrow,id,mFloatValue,mFloatValue2,mLongValue,mLongValue2\n{rows}")
+    }
+
+    #[test]
+    fn numeric_elements_stay_between_their_neighbors() {
+        for ty in [Type::U8, Type::S16, Type::F32, Type::PairF32] {
+            let f = Field { name: "values", offset: 1, count: 3, ty };
+            let width = ty.size();
+            let mut record = [0xab; 26];
+            let dst = f.elements_mut(&mut record).nth(1).unwrap();
+            let bits = 0xffc0_1234;
+            if ty == Type::PairF32 {
+                put_pair(dst, bits, 0x8000_0000);
+            } else {
+                put_scalar(dst, bits);
+            }
+            let start = 1 + width;
+            let end = start + width;
+            assert!(record[..start].iter().chain(&record[end..]).all(|&b| b == 0xab));
+            assert_eq!(&record[start..end], &[0x34, 0x12, 0xc0, 0xff, 0, 0, 0, 0x80][..width]);
+        }
     }
 
     #[test]
