@@ -2,7 +2,7 @@
 //!
 //! [`ButtonSkin`]: a button texture's normal and pressed frames, each cut in three (`dbuicontrols`' `mNormalLeft`
 //! and `mNormalRight` are where the stretched middle starts and ends; `mNormalTop`/`Bottom` the frame's rows). The
-//! caps keep their aspect at the button's height, the middle stretches. [`SkinnedButton`] draws it with a centred
+//! caps keep their aspect when there is room, the middle stretches. [`SkinnedButton`] draws it with a centred
 //! label (in the focus colour while the pointer is over it) and reports itself to the fixture's probe.
 
 use iced_core::layout::{self, Layout};
@@ -16,6 +16,9 @@ use iced_core::{
 use std::ops::Range;
 
 use crate::probe::ProbeTag;
+
+#[cfg(any(test, target_os = "unknown"))]
+mod raster;
 
 /// An RGBA picture (rows top first, 4 bytes a pixel).
 ///
@@ -242,9 +245,10 @@ pub struct Slices {
     pub left: image::Handle,
     pub middle: image::Handle,
     pub right: image::Handle,
-    /// logical texels: the caps' widths and the frame's height
+    /// Cap widths and full frame dimensions in logical texels.
     pub left_width: f32,
     pub right_width: f32,
+    pub width: f32,
     pub height: f32,
 }
 
@@ -257,17 +261,23 @@ impl Slices {
             right: texture.cut(middle.end..texture.logical_width(), rows.clone()).handle(),
             left_width: middle.start as f32,
             right_width: texture.logical_width().saturating_sub(middle.end) as f32,
+            width: texture.logical_width().max(1) as f32,
             height: rows.end.saturating_sub(rows.start).max(1) as f32,
         }
     }
 
-    fn draw<R: image::Renderer<Handle = image::Handle>>(&self, renderer: &mut R, bounds: Rectangle, clip: Rectangle) {
-        let scale = bounds.height / self.height;
-        // the three parts meet on whole pixels and are drawn snapped to them: no seam between them (a renderer that
-        // samples a stretched picture off its texel centres left one), and no overlap (the middle is translucent in
-        // the game's textures: drawn twice, a column shows darker)
+    fn draw<R: image::Renderer<Handle = image::Handle>>(
+        &self,
+        renderer: &mut R,
+        bounds: Rectangle,
+        clip: Rectangle,
+        _state: &State,
+    ) {
         let start = bounds.x.round();
         let end = (bounds.x + bounds.width).round();
+        // Fit the full frame on narrow buttons. Meeting the two caps directly
+        // would cut out the crown of the gold border and leave a visible step.
+        let scale = (bounds.height / self.height).min((end - start) / self.width);
         let middle_start = (start + (self.left_width * scale).round()).min(start + ((end - start) / 2.0).floor());
         let middle_end = (end - (self.right_width * scale).round()).max(middle_start);
         let y0 = bounds.y.round();
@@ -282,6 +292,14 @@ impl Slices {
                 renderer.draw_image(picture, rect, clip);
             }
         };
+        // iced_tiny_skia quantizes each image's origin in its own source texels.
+        // Draw the three translucent pieces as one image on the software canvas.
+        #[cfg(any(test, target_os = "unknown"))]
+        if let Some(frame) = _state.frame.get(self, [middle_start - start, middle_end - middle_start, end - middle_end])
+        {
+            part(&frame, start, end);
+            return;
+        }
         part(&self.left, start, middle_start);
         part(&self.middle, middle_start, middle_end);
         part(&self.right, middle_end, end);
@@ -308,6 +326,8 @@ pub struct ButtonSkin {
 struct State {
     pressed: bool,
     hovered: bool,
+    #[cfg(any(test, target_os = "unknown"))]
+    frame: raster::Frame,
 }
 
 /// A button drawn from a [`ButtonSkin`].
@@ -469,7 +489,7 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SkinnedB
             Some(lit) if hovered => lit,
             _ => &self.skin.normal,
         };
-        slices.draw(renderer, bounds, *viewport);
+        slices.draw(renderer, bounds, *viewport, state);
         if self.focused {
             renderer.fill_quad(
                 renderer::Quad {
