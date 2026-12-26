@@ -79,6 +79,17 @@ class Launch(unittest.TestCase):
                                      by_tower=1,citizens=1,first_hit_ms=1,shooters=1,dead=1,
                                      lost=60,killed=120,exchange=60))
 
+    def test_anonymous_upgrades_are_limited_to_raid_and_push_records(self):
+        start = {"1": ""}
+        for role in ("party", "push"):
+            events = [note(5, f"{role}.swap id=4 old=1 new=2"),
+                      note(6, f"{role}.swap id=4 old=2 new=3")]
+            classes, members = march.members_after_upgrades(events, 1, 4, 4, start)
+            self.assertEqual((classes["3"], members["3"]), ("", "1"))
+            self.assertEqual(list(march.decisions(events, 1)), [])
+        with self.assertRaisesRegex(ValueError, "inconsistent upgrade"):
+            march.members_after_upgrades([note(5, "army.swap id=4 old=1 new=2")], 1, 4, 4, start)
+
     def test_early_fire_and_late_shots_belong_to_one_soldier(self):
         start = {"1": "gun_siege04_catapult"}
         events = [
