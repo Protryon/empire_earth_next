@@ -1,0 +1,114 @@
+// Drive the same public DOM and canvas controls a player uses. No test hooks in the client.
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const { chromium } = require("playwright-core");
+
+const flags = ["--enable-unsafe-webgpu", "--use-webgpu-adapter=swiftshader",
+    "--enable-unsafe-swiftshader", "--use-angle=swiftshader"];
+
+async function main(url, out, ...args) {
+    const gl = args.includes("--gl");
+    const browser = await chromium.launch({ headless: true, args: args.includes("--hardware") ? [] : flags });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    page.setDefaultTimeout(25000);
+    const capture = name => page.screenshot({ path: path.join(out, (gl ? "gl-" : "") + name + ".png") });
+    const errors = [], original = new Set(), upgrades = new Set();
+    page.on("pageerror", e => errors.push(e.message));
+    page.on("console", msg => {
+        if (msg.type() === "error") errors.push(msg.text().slice(0, 400));
+    });
+    page.on("request", req => {
+        const file = new URL(req.url()).pathname;
+        if (file.includes("/original/")) original.add(file);
+        if (file.includes("/4x/")) upgrades.add(file);
+    });
+    const until = (selector, pattern) => page.waitForFunction(([key, regex]) =>
+        new RegExp(regex).test(document.querySelector(key)?.textContent || ""), [selector, pattern]);
+    const press = key => page.keyboard.press(key);
+    const click = selector => page.locator(selector).first().click();
+    const menu = () => click("#menu");
+    const target = async (x, y, button = "left") => {
+        const box = await page.locator("#world").boundingBox();
+        await page.mouse.click(box.x + box.width / 2 + x, box.y + box.height / 2 + y, { button });
+    };
+    try {
+        await page.goto(url + (gl ? "?renderer=gl" : ""));
+        await page.waitForSelector("#begin:enabled");
+        assert.equal(await page.isChecked("#quality"), false);
+        await capture("menu");
+        await click("#begin");
+        await until("#epoch", "Prehistoric");
+        await press("F3");
+        await page.waitForSelector("#paused");
+        await menu();
+        await until("#graphics", "[1-9][0-9]* originals · 0 enhanced · [^0-9]*$|[1-9][0-9]* originals · 0 enhanced$");
+        const status = await page.textContent("#graphics");
+        if (gl) assert.match(status, /WebGL 2/);
+        assert.equal(upgrades.size, 0, "4x request without consent");
+        await click("#high");
+        await until("#graphics", "[1-9][0-9]* enhanced");
+        assert.ok(upgrades.size > 0);
+        await click("#high");
+        await until("#graphics", "0 enhanced");
+        await click("#resume");
+        await capture("start");
+        // At this viewport Green Valley starts centered over the Capitol.
+        await target(0, -15);
+        await until("#selection", "Capitol");
+        await click('[data-action="tech"][data-value="1074"]');
+        await until("#stock span:first-child b", "^750$");
+        await press("Period");
+        await until("#selection", "Citizen");
+        await press("Control+1");
+        await page.waitForSelector('#groups [data-value="1"]');
+        await click('[data-action="tech"][data-value="1069"]');
+        await until("#intent", "Place House");
+        // First citizen stands at 47,52. Place on the open tile at 45,51.
+        await target(-61, -70);
+        await until("#stock span:nth-child(2) b", "^700$");
+        await press("Home");
+        await press("Digit1");
+        await target(-150, 40, "right");
+        await press("F3");
+        await page.waitForSelector("#paused", { state: "hidden" });
+        await until("#clock", "00:0[5-9]|00:[1-9]");
+        await press("F3");
+        await menu();
+        await click("#save");
+        await until("#save", "Saved|Save failed");
+        assert.match(await page.textContent("#save"), /^Saved/);
+        const clock = await page.textContent("#clock");
+        await page.reload();
+        await page.waitForSelector("#load");
+        await click("#load");
+        await page.waitForSelector("#paused");
+        assert.equal(await page.textContent("#clock"), clock);
+        assert.equal(await page.textContent("#stock span:nth-child(2) b"), "700");
+        await press("Home");
+        const box = await page.locator("#world").boundingBox();
+        await page.mouse.move(box.x + 220, box.y + 30);
+        await page.mouse.down();
+        await page.mouse.move(box.x + box.width - 220, box.y + box.height - 20, { steps: 6 });
+        await page.mouse.up();
+        await until("#selection", "Citizen ×");
+        await page.mouse.move(640, 330);
+        await page.mouse.wheel(0, -120);
+        await capture("selection");
+        await menu();
+        await click("#resign");
+        await click("#accept");
+        await until("#heading", "Defeat");
+        await click("#exit");
+        await page.waitForSelector("#begin");
+        assert.deepEqual(errors, []);
+        console.log("PASS", browser.version(), status, original.size, "original PNGs,", upgrades.size,
+            "4x, build, train, groups, move, IndexedDB restore at", clock, "and end of match");
+    } catch (e) {
+        await capture("failed");
+        console.error(errors.slice(0, 4), (await page.innerText("body")).slice(-650));
+        throw e;
+    } finally {
+        await browser.close();
+    }
+}
+main(...process.argv.slice(2)).catch(error => { console.error(error); process.exitCode = 1; });

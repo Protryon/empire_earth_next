@@ -8,6 +8,8 @@ pub struct Request {
     pub ticks: u8,
     pub orders: Vec<Order>,
     pub map: bool,
+    pub draw: bool,
+    pub save: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -46,6 +48,8 @@ pub struct Actor {
     pub owner: u8,
     pub class: u16,
     pub pos: [f32; 3],
+    pub mesh: String,
+    pub texture: String,
     pub yaw: f32,
     pub scale: f32,
     pub frame: u32,
@@ -92,4 +96,23 @@ pub struct Response {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub terrain: Option<Terrain>,
     pub frame: Frame,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub models: Vec<Model>,
+}
+
+/// Geometry travels in a transferable buffer. Each model starts with its
+/// materials' triangle indices followed by all frames of interleaved vertices.
+/// All indices and coordinates use little-endian 32-bit words.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Model {
+    pub name: String,
+    pub vertices: u32,
+    pub frames: u32,
+    pub materials: Vec<Material>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Material {
+    pub texture: u32,
+    pub count: u32,
 }

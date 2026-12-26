@@ -79,13 +79,21 @@ fn frame(world: &World, local: PlayerId) -> Frame {
             [x as f32 + 0.5, y as f32 + 0.5, map.tile(x.into(), y.into()).map_or(0., |t| t.height())]
         };
         let max = view.stats().map_or(unit.unit.hit_points, |c| c.max_hit_points() as i32);
+        let graphic = view.stats().and_then(|s| s.links().model).or_else(|| view.class().and_then(|c| c.links().model));
+        let (mesh, texture) = world
+            .graphics()
+            .lookup(graphic)
+            .map(|row| crate::models::names(&row.definition.names[..], unit.complex.animation as usize))
+            .unwrap_or_default();
         actors.push(Actor {
+            mesh,
+            texture,
             id: unit.rts.unit_id,
             owner,
-            class: class.raw() as u16,
+            class: class.raw(),
             pos,
             yaw: model.location.yaw(),
-            scale: model.scale,
+            scale: if is_complex { model.scale } else { view.stats().map_or(1., |s| s.scale()) },
             frame: model.frame,
             action: unit.complex.current_physics_action,
             hp: [unit.unit.hit_points, max],
@@ -111,8 +119,11 @@ fn frame(world: &World, local: PlayerId) -> Frame {
 pub(super) fn snapshot(session: &NativeSession, full: bool) -> Response {
     let local = session.local_player().expect("local seat");
     let sample = session.sample();
-    let mut reply =
-        session.inspect(|world| Response { terrain: full.then(|| terrain(world)), frame: frame(world, local) });
+    let mut reply = session.inspect(|world| Response {
+        terrain: full.then(|| terrain(world)),
+        frame: frame(world, local),
+        models: Vec::new(),
+    });
     reply.frame.pt = sample.completed;
     reply.frame.ms = sample.ms;
     reply.frame.checksum = sample.oos;
