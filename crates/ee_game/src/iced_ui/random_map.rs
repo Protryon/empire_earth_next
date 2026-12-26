@@ -755,10 +755,10 @@ impl RandomMap {
         rect: Rectangle,
         size: Size,
     ) -> Element<'a, Message, R> {
-        let sy = size.height / DESIGN.height;
+        let arrow_scale = (size.height / DESIGN.height).min(size.width / DESIGN.width);
         let is_open = self.open_combo == Some(choice);
         let arrow = image(self.assets.combo_arrow.clone())
-            .width(Length::Fixed((20.0 * sy).round()))
+            .width(Length::Fixed((20.0 * arrow_scale).round()))
             .height(Length::Fill)
             .content_fit(ContentFit::Fill);
         // the text box: a left-aligned one-line label with the combo box's 2 px border

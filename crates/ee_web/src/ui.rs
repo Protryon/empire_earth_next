@@ -62,6 +62,7 @@ pub struct BrowserUi {
     hover_since: f64,
     tip: bool,
     scale: f32,
+    css_scale: f32,
     popup: Option<dialogs::Response>,
     pending: Vec<Value>,
 }
@@ -93,6 +94,7 @@ impl BrowserUi {
             hover_since: 0.0,
             tip: false,
             scale: 1.0,
+            css_scale: 1.0,
             popup: None,
             pending: Vec::new(),
         })
@@ -154,18 +156,22 @@ impl BrowserUi {
     }
 
     pub fn resize(&mut self, width: u32, height: u32, x: f32, y: f32) -> Result<(), JsValue> {
+        // Forms have bitmap borders, fixed-size checkboxes and a minimum row height.
+        // Lay out the complete form before fitting it onto a small browser viewport.
+        self.css_scale = 1.0_f32.min(x / 900.0).min(y / 640.0);
+        let logical = Size::new(x / self.css_scale, y / self.css_scale);
         if let Some(forms) = &mut self.forms {
-            self.scale = height as f32 / y;
+            self.scale = height as f32 / logical.height;
             forms.setup.set_render_scale(self.scale);
             forms.pause.set_render_scale(self.scale);
             forms.picker.set_render_scale(self.scale);
             forms.dialog.set_render_scale(self.scale);
         }
-        self.canvas.resize(width, height, Size::new(x, y))
+        self.canvas.resize(width, height, logical)
     }
 
     pub fn pointer(&mut self, x: f32, y: f32, button: i8, down: bool) {
-        self.canvas.mouse(Point::new(x, y), button, down);
+        self.canvas.mouse(Point::new(x / self.css_scale, y / self.css_scale), button, down);
     }
 
     pub fn wheel(&mut self, lines: f32) {
@@ -272,7 +278,7 @@ impl BrowserUi {
         Ok(serde_json::to_string(&events).unwrap())
     }
 
-    /// The game's own Iced fixture report. Bounds are in game pixels.
+    /// The game's own Iced fixture report. Bounds are in CSS pixels, matching pointer events on the canvas.
     pub fn widgets(&self) -> String {
         let widgets: Vec<_> = self
             .canvas
@@ -280,7 +286,7 @@ impl BrowserUi {
             .probed()
             .iter()
             .map(|p| {
-                let r = p.bounds;
+                let r = p.bounds * self.css_scale;
                 json!([p.key, p.label, r.x, r.y, r.width, r.height])
             })
             .collect();
