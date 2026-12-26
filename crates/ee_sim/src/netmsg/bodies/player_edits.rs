@@ -42,15 +42,16 @@ pub struct AcceptedCheat {
 
 impl AcceptedCheat {
     pub fn resolve(self, world: &crate::World, standalone_enabled: bool) -> Option<crate::app::cheats::CheatPlan> {
+        use crate::app::cheats::{CheatCall, CheatPlan};
         let sender = accepted::sender(world, self.slot)?;
         let (player, enabled, count) = if let Some(view) = crate::world::WorldView::from_world(world) {
-            (sender.raw_id(), view.cheats_enabled(), view.num_players() as u32)
+            (sender.player_id(), view.cheats_enabled(), view.num_players() as u32)
         } else {
-            let player = world.player_id_of_addr(sender.handle())?.raw();
+            let player = world.player_id_of_addr(sender.handle())?;
             let count = world.players().map(|(id, _)| u32::from(id.raw()) + 1).max()?;
-            (u32::from(player), standalone_enabled, count)
+            (player, standalone_enabled, count)
         };
-        crate::app::cheats::CheatPlan::decode(self.code, player, self.parameter, enabled, count)
+        CheatPlan::decode(CheatCall { code: self.code, player, parameter: self.parameter }, enabled, count)
     }
 }
 

@@ -8,6 +8,7 @@ use ee_sim::world::{Player, Unit, UnitClassUpgrade};
 #[test]
 fn repairs_follow_the_players_chain_and_skip_dead_units() {
     let store = WorldStore::default();
+    let slot = PlayerId::new(1).unwrap();
     let (first, dead, last) = store.update(|w| {
         let mut stats = UnitClassUpgrade::new(None);
         stats.fields.max_hit_points = 47;
@@ -32,11 +33,11 @@ fn repairs_follow_the_players_chain_and_skip_dead_units() {
         let (first, handle) = add(1, 1, Some(dead));
         let mut player = Box::new(Player::new());
         player.objects.first_unit = Some(handle);
-        w.set_player(PlayerId::new(1).unwrap(), player);
+        w.set_player(slot, player);
         (first, dead, last)
     });
     for action in [CheatAction::Refuel, CheatAction::RestorePower, CheatAction::Heal] {
-        assert_eq!(store.update(|sim_world| action.apply(&store, 1, sim_world)), None);
+        assert_eq!(store.update(|sim_world| action.apply(&store, slot, sim_world)), None);
     }
     store.inspect(|w| {
         let state = |id| {
@@ -65,18 +66,18 @@ fn accepted_resources_and_build_mode_are_local_to_one_simulation() {
             (p.saved.resource_caps[3], p.fields.instant_build)
         })
     };
-    assert_eq!(store.update(|sim_world| CheatAction::ToggleInstantBuild.apply(&store, 2, sim_world)), None);
+    assert_eq!(store.update(|sim_world| CheatAction::ToggleInstantBuild.apply(&store, slot, sim_world)), None);
     assert_eq!(
-        store.update(|sim_world| CheatAction::AddResource(ResourceType::WOOD, 1000).apply(&store, 2, sim_world)),
+        store.update(|sim_world| CheatAction::AddResource(ResourceType::WOOD, 1000).apply(&store, slot, sim_world)),
         None
     );
     assert_eq!(state(&store), (1000, true));
     assert_eq!(state(&other), (0, false));
     assert_eq!(
-        store.update(|sim_world| CheatAction::ClearResource(ResourceType::WOOD).apply(&store, 2, sim_world)),
+        store.update(|sim_world| CheatAction::ClearResource(ResourceType::WOOD).apply(&store, slot, sim_world)),
         None
     );
-    assert_eq!(store.update(|sim_world| CheatAction::ToggleInstantBuild.apply(&store, 2, sim_world)), None);
+    assert_eq!(store.update(|sim_world| CheatAction::ToggleInstantBuild.apply(&store, slot, sim_world)), None);
     assert_eq!(state(&store), (0, false));
 }
 
@@ -97,7 +98,7 @@ fn research_clears_queues_only_for_present_classes_even_without_an_upgrade() {
         world.unit_classes_mut().insert(ClassId::new(4), UnitClass::new());
         world.set_player(id, player);
     });
-    assert_eq!(store.update(|sim_world| CheatAction::ResearchAll.apply(&store, 1, sim_world)), None);
+    assert_eq!(store.update(|sim_world| CheatAction::ResearchAll.apply(&store, id, sim_world)), None);
     store.inspect(|world| {
         let queue = &world.player(id).unwrap().fields.queued;
         assert_eq!(queue.first_improvement(ClassId::new(2)), None);
