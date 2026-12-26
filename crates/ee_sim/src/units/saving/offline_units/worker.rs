@@ -344,6 +344,7 @@ impl Worker {
                                 | kActionUnderAttack
                                 | kActionAttackEnemyUnit
                                 | kActionPickedUpLoadableUnits
+                                | kActionResourcesRotting
                                 | kActionDying
                                 | kActionUnitRotting
                         )
@@ -516,6 +517,10 @@ impl Worker {
         matches!(self.command, Some((EEUnitActionID::kActionDead, _)))
     }
 
+    pub(super) fn resources_rotting(&self) -> bool {
+        matches!(self.command, Some((EEUnitActionID::kActionResourcesRotting, _)))
+    }
+
     fn rotting(&self) -> bool {
         self.command.is_some_and(|(kind, _)| {
             kind == EEUnitActionID::kActionResourcesRotting || kind == EEUnitActionID::kActionUnitRotting
@@ -588,7 +593,7 @@ impl Worker {
             // Resources accumulate up to one four-second interval. Corpses
             // count down from a class-specific lifetime that can be longer.
             || self.rot_time < 0
-            || (self.rot_time > 4000 && self.command.is_some_and(|(kind, _)| kind == kActionResourcesRotting))
+            || (self.rot_time > 4000 && self.resources_rotting())
             || (self.rot_time != 0 && !self.rotting())
             || self.action > 6
             || self.ship.as_ref().is_some_and(|s| {
@@ -1182,6 +1187,7 @@ fn ship_turns_and_building_deaths_keep_the_correct_motion_fields() {
     let id = ClassId::new(24);
     for (kind, category) in [
         (kActionDying, kUnitCategoryBuilding),
+        (kActionResourcesRotting, kUnitCategoryBuilding),
         (kActionUnitRotting, kUnitCategoryBuilding),
         (kActionReacquireGoal, kUnitCategoryLand),
     ] {
