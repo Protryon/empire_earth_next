@@ -44,6 +44,8 @@ use resources::Resources;
 mod active;
 mod launches;
 use launches::Launches;
+mod sites;
+use sites::Sites;
 mod citizens;
 use citizens::Citizens;
 mod held;
@@ -102,6 +104,7 @@ const AIRPORTS: u32 = u32::from_le_bytes(*b"EEUV");
 const WALKERS: u32 = u32::from_le_bytes(*b"EEUW");
 const LAUNCHES: u32 = u32::from_le_bytes(*b"EEUP");
 const HELD: u32 = u32::from_le_bytes(*b"EEUR");
+const SITES: u32 = u32::from_le_bytes(*b"EUSI");
 const CITIZENS: u32 = u32::from_le_bytes(*b"EEUM");
 const PARTS: u32 = u32::from_le_bytes(*b"EEUL");
 const HERDS: u32 = u32::from_le_bytes(*b"EEUK");
@@ -206,6 +209,7 @@ pub struct UnitArchive {
     walkers: BTreeSet<SavedUnitId>,
     launches: Launches,
     held: Held,
+    sites: Sites,
     citizens: Citizens,
     parts: Parts,
     herds: Herds,
@@ -581,6 +585,11 @@ impl UnitArchive {
             let (count, _) = extra.get_mut(&target).ok_or("missing growth reference")?;
             *count = count.checked_sub(1).ok_or("missing growth reference")?;
         }
+        let sites = Sites::capture(world, ids, player)?;
+        for target in sites.targets() {
+            let (count, _) = extra.get_mut(&target).ok_or("missing construction site reference")?;
+            *count = count.checked_sub(1).ok_or("missing construction site reference")?;
+        }
         for target in citizens.targets() {
             let (count, _) = extra.get_mut(&target).ok_or("missing citizen queue holder")?;
             *count = count.checked_sub(1).ok_or("missing citizen queue holder")?;
@@ -634,6 +643,7 @@ impl UnitArchive {
             walkers,
             launches,
             held,
+            sites,
             citizens,
             parts,
             herds,
@@ -653,6 +663,7 @@ impl UnitArchive {
             archive.check_counts(world)?;
         }
         archive.validate()?;
+        archive.sites.check_content(world, &archive)?;
         archive.validate_ghosts(images.iter().copied())?;
         if let Some(order) = &archive.placement {
             order.check_footprints(world, &archive.rows)?;
@@ -689,6 +700,7 @@ impl UnitArchive {
         self.airports.validate(self)?;
         self.launches.validate(self)?;
         self.held.validate(self)?;
+        self.sites.validate(self)?;
         self.citizens.validate(self)?;
         self.parts.validate(self)?;
         self.herds.validate(self)?;
@@ -827,6 +839,7 @@ impl UnitArchive {
         if self.past_attacks != current.past_attacks
             || !self.airports.accepts(&current.airports)
             || !self.launches.accepts(&current.launches)
+            || !self.sites.accepts(&current.sites)
             || !self.citizens.accepts(&current.citizens)
             || !self.parts.accepts(&current.parts)
             || !self.contacts.accepts(&current.contacts)
@@ -863,6 +876,7 @@ impl UnitArchive {
             self.patrols.preflight(world)?;
         }
         self.launches.check_content(world, self)?;
+        self.sites.check_content(world, self)?;
         self.queued.check_content(world, self, Some(&current))?;
         self.cargo.check_content(world, self)?;
         self.selections.check_content(world, self)?;
@@ -905,6 +919,7 @@ impl UnitArchive {
         self.airports.restore(world, ids, prior.map(|a| &a.airports));
         self.launches.restore(world, ids, prior.map(|a| &a.launches));
         self.held.restore(world, ids, prior.map(|a| &a.held));
+        self.sites.restore(world, ids, prior.map(|a| &a.sites));
         self.citizens.restore(world, ids, prior.map(|a| &a.citizens));
         self.parts.restore(world, ids, prior.map(|a| &a.parts));
         self.herds.restore(world, ids, prior.map(|a| &a.herds));
@@ -1077,6 +1092,9 @@ impl UnitArchive {
         if self.held.present() {
             file.write_u32(HELD).map_err(|_| "cannot write growth header")?;
         }
+        if self.sites.present() {
+            file.write_u32(SITES).map_err(|_| "cannot write construction site header")?;
+        }
         if self.citizens.present() {
             file.write_u32(CITIZENS).map_err(|_| "cannot write citizen queue header")?;
         }
@@ -1199,6 +1217,9 @@ impl UnitArchive {
         if self.citizens.present() {
             self.citizens.write(&mut file).map_err(|_| "cannot write citizen queues")?;
         }
+        if self.sites.present() {
+            self.sites.write(&mut file).map_err(|_| "cannot write construction sites")?;
+        }
         if self.held.present() {
             self.held.write(&mut file).map_err(|_| "cannot write growth links")?;
         }
@@ -1252,6 +1273,8 @@ impl UnitArchive {
         let first = if has_launches { file.read_u32().map_err(|_| "missing launch payload")? } else { first };
         let has_held = first == HELD;
         let first = if has_held { file.read_u32().map_err(|_| "missing growth payload")? } else { first };
+        let has_sites = first == SITES;
+        let first = if has_sites { file.read_u32().map_err(|_| "missing construction site payload")? } else { first };
         let has_citizens = first == CITIZENS;
         let first = if has_citizens { file.read_u32().map_err(|_| "missing citizen queue payload")? } else { first };
         let has_parts = first == PARTS;
@@ -1390,6 +1413,11 @@ impl UnitArchive {
         } else {
             Citizens::default()
         };
+        let sites = if has_sites {
+            Sites::read(&mut file, rows.len()).map_err(|_| "invalid construction sites")?
+        } else {
+            Sites::default()
+        };
         let held = if has_held {
             Held::read(&mut file, rows.len()).map_err(|_| "invalid growth links")?
         } else {
@@ -1441,6 +1469,7 @@ impl UnitArchive {
             walkers,
             launches,
             held,
+            sites,
             citizens,
             parts,
             herds,

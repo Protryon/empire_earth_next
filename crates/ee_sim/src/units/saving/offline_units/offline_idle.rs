@@ -246,7 +246,7 @@ pub(super) struct Idle {
     work: i32,
     next_trigger: u32,
     updates: u32,
-    built: bool,
+    pub(super) built: bool,
     commandable: bool,
     pub(super) detached: bool,
     deletable: bool,
