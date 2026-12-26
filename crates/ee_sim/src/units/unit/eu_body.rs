@@ -122,7 +122,7 @@ impl MoveOrigin {
         match (self.coords, to) {
             (Some((x, y)), None) => {
                 let time = world.simulation_time_ms();
-                let op = OffMapOp::Add { unit, x: x as i32, y: y as i32, time };
+                let op = OffMapOp::Add { unit, location: [x as i32, y as i32], time };
                 self.release = self.owner.and_then(|owner| move_off_map(world, owner, op));
             }
             (None, Some(_)) => {

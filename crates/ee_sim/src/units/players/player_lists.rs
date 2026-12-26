@@ -195,9 +195,9 @@ impl EeUnitsPlayerLists {
     }
 
     /// `AddOffMapUnit`: a record of `unit` (referenced) at its tile and the game time.
-    pub fn off_map_add(&mut self, h: &mut dyn ListReferences, unit: UnitHandle, x: i32, y: i32, time: u32) {
+    pub fn off_map_add(&mut self, h: &mut dyn ListReferences, unit: UnitHandle, location: [i32; 2], time: u32) {
         h.change(RefChange::Retain(ListReference::Unit(unit)));
-        self.off_map.push(EeUnitsOffMapInfo { location: [x, y], unit: ImageLink::Live(unit), time, reason: 0 });
+        self.off_map.push(EeUnitsOffMapInfo { location, unit: ImageLink::Live(unit), time, reason: 0 });
     }
     /// `GetOffMapInfo`: the last record of `unit`.
     pub fn off_map_find(&mut self, unit: UnitHandle) -> Option<&mut EeUnitsOffMapInfo> {
@@ -311,7 +311,7 @@ impl ListEdit {
                 with_player_mut_in(world, player, |pl| {
                     let Some(lists) = pl.lists.as_deref_mut() else { return };
                     match op {
-                        OffMapOp::Add { unit, x, y, time } => lists.off_map_add(changes, unit, x, y, time),
+                        OffMapOp::Add { unit, location, time } => lists.off_map_add(changes, unit, location, time),
                         OffMapOp::Remove { unit } => lists.off_map_remove(changes, unit),
                         OffMapOp::Clear => lists.off_map_clear(changes),
                     }
@@ -758,8 +758,8 @@ pub fn has_human_ally(world: &crate::World, player: PlayerHandle) -> bool {
 /// An off-map records' operation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OffMapOp {
-    /// `AddOffMapUnit(unit)` at (`x`, `y`) and `time`
-    Add { unit: UnitHandle, x: i32, y: i32, time: u32 },
+    /// `AddOffMapUnit(unit)` retains the departure tile and time.
+    Add { unit: UnitHandle, location: [i32; 2], time: u32 },
     /// `RemoveOffMapUnit(unit)`
     Remove { unit: UnitHandle },
     /// the records deleted
