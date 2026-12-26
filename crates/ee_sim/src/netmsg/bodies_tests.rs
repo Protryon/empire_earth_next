@@ -796,8 +796,12 @@ fn an_order_far_beside_the_map_is_skipped() {
     for (facing, sent) in far.map(|v| (v, 0)).into_iter().chain([(-3.2, 1), (6.3, 1)]) {
         assert_eq!(orders(Kind::PathTo, &[(1, &facing.to_le_bytes())], sim_world), sent, "facing {facing}");
     }
-    for (v, sent) in [(i32::MIN, 0), (i32::MAX, 0), (-1, 1), (900, 1)] {
-        for (kind, field) in [(Kind::UnloadTransport, 2), (Kind::UnloadTransport, 3), (Kind::CastCalamity, 3)] {
+    for (v, sent) in
+        [(i32::MIN, 0), (i32::MAX, 0), (-1, 1), (900, 1), (-0x4000, 1), (0x4000, 1), (-0x4001, 0), (0x4001, 0)]
+    {
+        for (kind, field) in
+            [(Kind::UnloadTransport, 2), (Kind::UnloadTransport, 3), (Kind::CastCalamity, 3), (Kind::CastCalamity, 4)]
+        {
             assert_eq!(orders(kind, &[(field, &v.to_le_bytes())], sim_world), sent, "message {kind:?}, tile {v}");
         }
     }
