@@ -5,7 +5,7 @@
 //! The membership tests the original made with `std::find` over vectors are set lookups here (the same
 //! answers; no set is ever iterated).
 
-use crate::ids::{ClassId, UnitHandle};
+use crate::ids::{ClassId, SavedUnitId, UnitHandle};
 use crate::scenario::host::ScenarioRead;
 use std::collections::HashSet;
 
@@ -29,6 +29,27 @@ impl Search {
         let fields = lists.object_by_id(object).expect("live object").fields;
         let area = lists.area(fields.area as usize).map(|a| a.fields.record());
         Self { object, fields, area }
+    }
+}
+
+/// A scenario stores this selector as a full word. Unrecognized values
+/// never satisfy a proximity test and clear a living unit's source tiles.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum NearMode {
+    Sight,
+    Reach,
+    Adjacent,
+    Unknown,
+}
+
+impl NearMode {
+    pub(super) fn from_record(raw: u32) -> Self {
+        match raw {
+            0 => Self::Sight,
+            1 => Self::Reach,
+            2 => Self::Adjacent,
+            _ => Self::Unknown,
+        }
     }
 }
 
@@ -62,7 +83,7 @@ pub enum Placement {
 
 #[derive(Clone, Copy)]
 enum Target {
-    Unit { id: i32, from_unit: bool },
+    Unit { id: SavedUnitId, from_unit: bool },
     Tile((i32, i32)),
 }
 
@@ -84,22 +105,22 @@ pub enum NearStep {
 pub struct NearScan {
     object: i32,
     target: Target,
-    mode: i32,
-    evaluate_from: Option<i32>,
+    mode: NearMode,
+    evaluate_from: Option<SavedUnitId>,
     next: usize,
     count: Option<usize>,
 }
 
 pub(super) trait Proximity {
     fn members(&self, object: i32) -> &[u32];
-    fn exists(&self, id: i32) -> bool;
+    fn exists(&self, id: SavedUnitId) -> bool;
     /// The unit's tile, `None` off the map ((0, 0) without a unit).
-    fn unit_tile(&self, id: i32) -> Option<(i32, i32)>;
-    fn line_of_sight(&self, id: i32) -> f32;
-    fn nearest_tile(&self, id: i32, other: i32) -> (i32, i32);
-    fn footprint_distance(&self, id: i32, tile: (i32, i32)) -> f32;
-    fn complex(&self, id: i32) -> Option<UnitHandle>;
-    fn handle(&self, id: i32) -> Option<UnitHandle>;
+    fn unit_tile(&self, id: SavedUnitId) -> Option<(i32, i32)>;
+    fn line_of_sight(&self, id: SavedUnitId) -> f32;
+    fn nearest_tile(&self, id: SavedUnitId, other: SavedUnitId) -> (i32, i32);
+    fn footprint_distance(&self, id: SavedUnitId, tile: (i32, i32)) -> f32;
+    fn complex(&self, id: SavedUnitId) -> Option<UnitHandle>;
+    fn handle(&self, id: SavedUnitId) -> Option<UnitHandle>;
 }
 
 #[cfg(not(test))]
@@ -108,31 +129,31 @@ impl Proximity for super::world_views::ScenarioRecords<'_> {
         use crate::world::unit_arrays::VecMember;
         self.current_lists().object(object as usize).expect("live object").units.as_slice()
     }
-    fn exists(&self, id: i32) -> bool {
-        self.saved(id as u32).object_unit().is_some()
+    fn exists(&self, id: SavedUnitId) -> bool {
+        self.saved(id.raw()).object_unit().is_some()
     }
-    fn unit_tile(&self, id: i32) -> Option<(i32, i32)> {
-        self.saved(id as u32).unit_tile()
+    fn unit_tile(&self, id: SavedUnitId) -> Option<(i32, i32)> {
+        self.saved(id.raw()).unit_tile()
     }
-    fn line_of_sight(&self, id: i32) -> f32 {
-        self.saved(id as u32).line_of_sight()
+    fn line_of_sight(&self, id: SavedUnitId) -> f32 {
+        self.saved(id.raw()).line_of_sight()
     }
-    fn nearest_tile(&self, id: i32, other: i32) -> (i32, i32) {
-        self.saved(id as u32).nearest_tile(other as u32)
+    fn nearest_tile(&self, id: SavedUnitId, other: SavedUnitId) -> (i32, i32) {
+        self.saved(id.raw()).nearest_tile(other.raw())
     }
-    fn footprint_distance(&self, id: i32, tile: (i32, i32)) -> f32 {
-        self.saved(id as u32).footprint_distance(tile)
+    fn footprint_distance(&self, id: SavedUnitId, tile: (i32, i32)) -> f32 {
+        self.saved(id.raw()).footprint_distance(tile)
     }
-    fn complex(&self, id: i32) -> Option<UnitHandle> {
-        self.complex_handle(id as u32)
+    fn complex(&self, id: SavedUnitId) -> Option<UnitHandle> {
+        self.complex_handle(id.raw())
     }
-    fn handle(&self, id: i32) -> Option<UnitHandle> {
-        self.saved(id as u32).handle
+    fn handle(&self, id: SavedUnitId) -> Option<UnitHandle> {
+        self.saved(id.raw()).handle
     }
 }
 
 impl NearScan {
-    fn new(object: i32, target: Target, mode: i32) -> Self {
+    fn new(object: i32, target: Target, mode: NearMode) -> Self {
         let evaluate_from = match target {
             Target::Unit { id, .. } => Some(id),
             Target::Tile(_) => None,
@@ -149,8 +170,10 @@ impl NearScan {
         }
         let members = records.members(self.object);
         let count = *self.count.get_or_insert(members.len());
-        while self.next < count {
-            let other = members[self.next] as i32;
+        // A reach callback can replace the list. A shorter list ends
+        // the scan, and a longer one cannot extend the original walk.
+        while self.next < count.min(members.len()) {
+            let other = SavedUnitId::new(members[self.next]);
             self.next += 1;
             if !records.exists(other) {
                 continue;
@@ -170,13 +193,13 @@ impl NearScan {
                 Target::Tile(tile) => (other, ReachTarget::Tile(tile), records.footprint_distance(other, tile)),
             };
             match self.mode {
-                0 => {
+                NearMode::Sight => {
                     let range = records.line_of_sight(source);
                     if distance <= range * range {
                         return NearStep::Done(true);
                     }
                 }
-                1 => {
+                NearMode::Reach => {
                     let unit = records.complex(source);
                     if let Some(unit) = unit {
                         let target = match target {
@@ -186,8 +209,8 @@ impl NearScan {
                         return NearStep::Reach(unit, target);
                     }
                 }
-                2 if distance <= 2.0 => return NearStep::Done(true),
-                _ => {}
+                NearMode::Adjacent if distance <= 2.0 => return NearStep::Done(true),
+                NearMode::Adjacent | NearMode::Unknown => {}
             }
         }
         NearStep::Done(false)
@@ -217,8 +240,8 @@ impl NearScan {
 pub fn near_unit<H: Host>(
     h: &mut H,
     object: i32,
-    unit: i32,
-    mode: i32,
+    unit: SavedUnitId,
+    mode: NearMode,
     from_unit: bool,
     sim_world: &mut crate::World,
 ) -> bool {
@@ -226,8 +249,14 @@ pub fn near_unit<H: Host>(
 }
 
 /// Use the object's existing list without evaluating it.
-pub fn near_tile<H: Host>(h: &mut H, object: i32, x: i32, y: i32, mode: i32, sim_world: &mut crate::World) -> bool {
-    NearScan::new(object, Target::Tile((x, y)), mode).run(h, sim_world)
+pub fn near_tile<H: Host>(
+    h: &mut H,
+    object: i32,
+    tile: (i32, i32),
+    mode: NearMode,
+    sim_world: &mut crate::World,
+) -> bool {
+    NearScan::new(object, Target::Tile(tile), mode).run(h, sim_world)
 }
 
 /// The map's tiles as the original walks them: `width` diagonal rows of `height` tiles from (row, row + height),
@@ -267,6 +296,7 @@ pub fn find_placement<H: Host>(
     sim_world: &mut crate::World,
 ) -> Placement {
     let object = f.near_object as i32;
+    let mode = NearMode::from_record(f.near_mode);
     let has_object = h.read(ScenarioRead::ObjectExists(object), sim_world) != 0;
     let area_id = f.area as i32;
     let (height, width) = h.map_size(sim_world);
@@ -292,7 +322,7 @@ pub fn find_placement<H: Host>(
             {
                 allowed = false;
             }
-            if near == 2 && has_object && near_tile(h, object, x, y, f.near_mode as i32, sim_world) {
+            if near == 2 && has_object && near_tile(h, object, (x, y), mode, sim_world) {
                 allowed = false;
             }
             if allowed {
@@ -344,7 +374,7 @@ pub fn find_placement<H: Host>(
                 && h.read(ScenarioRead::ObjectUnitCount(object), sim_world) > 0)
                 || h.read(ScenarioRead::EvaluateObject(object, 0), sim_world) != 0)
         {
-            for source in h.placement_sources(object, f.near_mode, sim_world) {
+            for source in h.placement_sources(object, mode, sim_world) {
                 if source != PlacementSource::Reuse {
                     tiles.clear();
                     other.clear();
@@ -441,7 +471,7 @@ mod tests {
     type Unit = (bool, (i32, i32), f32, f32, i32, bool);
 
     struct World {
-        units: BTreeMap<i32, Unit>,
+        units: BTreeMap<u32, Unit>,
         object: Vec<u32>,
         selected_by: i64,
         area: Vec<(i32, i32)>,
@@ -472,25 +502,25 @@ mod tests {
         fn members(&self, _: i32) -> &[u32] {
             &self.object
         }
-        fn exists(&self, id: i32) -> bool {
-            self.units.contains_key(&id)
+        fn exists(&self, id: SavedUnitId) -> bool {
+            self.units.contains_key(&id.raw())
         }
-        fn complex(&self, id: i32) -> Option<UnitHandle> {
-            UnitHandle::from_u64(id as u64)
+        fn complex(&self, id: SavedUnitId) -> Option<UnitHandle> {
+            UnitHandle::from_u64(id.raw().into())
         }
-        fn handle(&self, id: i32) -> Option<UnitHandle> {
-            UnitHandle::from_u64(id as u64)
+        fn handle(&self, id: SavedUnitId) -> Option<UnitHandle> {
+            UnitHandle::from_u64(id.raw().into())
         }
-        fn unit_tile(&self, id: i32) -> Option<(i32, i32)> {
-            self.units.get(&id).map_or(Some((0, 0)), |u| (u.1 .0 != NO_TILE).then_some(u.1))
+        fn unit_tile(&self, id: SavedUnitId) -> Option<(i32, i32)> {
+            self.units.get(&id.raw()).map_or(Some((0, 0)), |u| (u.1 .0 != NO_TILE).then_some(u.1))
         }
-        fn line_of_sight(&self, id: i32) -> f32 {
-            self.units.get(&id).map_or(0.0, |u| u.2)
+        fn line_of_sight(&self, id: SavedUnitId) -> f32 {
+            self.units.get(&id.raw()).map_or(0.0, |u| u.2)
         }
-        fn nearest_tile(&self, id: i32, _: i32) -> (i32, i32) {
+        fn nearest_tile(&self, id: SavedUnitId, _: SavedUnitId) -> (i32, i32) {
             self.unit_tile(id).expect("a placed unit")
         }
-        fn footprint_distance(&self, id: i32, (x, y): (i32, i32)) -> f32 {
+        fn footprint_distance(&self, id: SavedUnitId, (x, y): (i32, i32)) -> f32 {
             let (tx, ty) = self.unit_tile(id).expect("a placed unit");
             let (dx, dy) = ((tx - x) as f32, (ty - y) as f32);
             dx * dx + dy * dy
@@ -505,24 +535,29 @@ mod tests {
             scan.step(self)
         }
         fn reaches(&mut self, unit: UnitHandle, target: ReachTarget, _sim_world: &mut crate::World) -> bool {
-            let u = self.units[&(unit.raw() as i32)];
+            let u = self.units[&u32::try_from(unit.raw()).unwrap()];
             u.5 && match target {
                 ReachTarget::Unit(_) => true,
                 ReachTarget::Tile((x, _)) => x == u.1 .0,
             }
         }
-        fn placement_sources(&mut self, _object: i32, mode: u32, _sim_world: &crate::World) -> Vec<PlacementSource> {
+        fn placement_sources(
+            &mut self,
+            _object: i32,
+            mode: NearMode,
+            _sim_world: &crate::World,
+        ) -> Vec<PlacementSource> {
             self.object
                 .iter()
                 .map(|id| {
-                    let Some(&(true, (x, y), sight, range, size, _)) = self.units.get(&(*id as i32)) else {
+                    let Some(&(true, (x, y), sight, range, size, _)) = self.units.get(id) else {
                         return PlacementSource::Reuse;
                     };
                     match mode {
-                        0 => PlacementSource::Radius(x, y, sight),
-                        1 => PlacementSource::Radius(x, y, range),
-                        2 => PlacementSource::Adjacent(x, y, size),
-                        _ => PlacementSource::Clear,
+                        NearMode::Sight => PlacementSource::Radius(x, y, sight),
+                        NearMode::Reach => PlacementSource::Radius(x, y, range),
+                        NearMode::Adjacent => PlacementSource::Adjacent(x, y, size),
+                        NearMode::Unknown => PlacementSource::Clear,
                     }
                 })
                 .collect()
@@ -617,7 +652,7 @@ mod tests {
     fn reach_resumes_on_the_current_list_with_the_initial_count() {
         let mut w = world();
         w.object = vec![6, 6];
-        let mut scan = NearScan::new(1, Target::Tile((2, 6)), 1);
+        let mut scan = NearScan::new(1, Target::Tile((2, 6)), NearMode::Reach);
         assert_eq!(scan.step(&w), NearStep::Reach(UnitHandle::fixture(6), ReachTarget::Tile((2, 6))));
         w.object = vec![6, 5, 7];
         assert_eq!(scan.step(&w), NearStep::Reach(UnitHandle::fixture(5), ReachTarget::Tile((2, 6))));
@@ -625,26 +660,66 @@ mod tests {
     }
 
     #[test]
+    fn a_reach_callback_can_remove_the_remaining_candidates() {
+        let mut w = world();
+        w.object = vec![6, 5];
+        let mut scan = NearScan::new(1, Target::Tile((2, 6)), NearMode::Reach);
+        assert_eq!(scan.step(&w), NearStep::Reach(UnitHandle::fixture(6), ReachTarget::Tile((2, 6))));
+        w.object.truncate(1);
+        assert_eq!(scan.step(&w), NearStep::Done(false));
+    }
+
+    #[test]
+    fn proximity_selectors_do_not_truncate_a_saved_word() {
+        for (raw, mode) in [
+            (0, NearMode::Sight),
+            (1, NearMode::Reach),
+            (2, NearMode::Adjacent),
+            (0x1_0001, NearMode::Unknown),
+            (u32::MAX, NearMode::Unknown),
+        ] {
+            assert_eq!(NearMode::from_record(raw), mode);
+        }
+    }
+
+    #[test]
     fn near_a_unit_by_sight_reach_and_contact() {
         let sim_world = &mut crate::World::new();
         let mut w = world();
         // unit 6 at (2, 6) and object unit 5 at (6, 1): 16 + 25 = 41 apart; sight 1.5 too short
-        assert!(!near_unit(&mut w, 1, 6, 0, false, sim_world));
+        assert!(!near_unit(&mut w, 1, SavedUnitId::new(6), NearMode::Sight, false, sim_world));
         assert_eq!(w.log, ["evaluate 1"]);
         w.units.get_mut(&5).unwrap().2 = 6.5;
-        assert!(near_unit(&mut w, 1, 6, 0, false, sim_world));
+        assert!(near_unit(&mut w, 1, SavedUnitId::new(6), NearMode::Sight, false, sim_world));
         // the unit's own sight (0) when from the unit
-        assert!(!near_unit(&mut w, 1, 6, 0, true, sim_world));
+        assert!(!near_unit(&mut w, 1, SavedUnitId::new(6), NearMode::Sight, true, sim_world));
         // reach: unit 5 reaches, unit 6 does not
-        assert!(near_unit(&mut w, 1, 6, 1, false, sim_world));
-        assert!(!near_unit(&mut w, 1, 6, 1, true, sim_world));
-        assert!(!near_unit(&mut w, 1, 6, 2, false, sim_world));
+        assert!(near_unit(&mut w, 1, SavedUnitId::new(6), NearMode::Reach, false, sim_world));
+        assert!(!near_unit(&mut w, 1, SavedUnitId::new(6), NearMode::Reach, true, sim_world));
+        assert!(!near_unit(&mut w, 1, SavedUnitId::new(6), NearMode::Adjacent, false, sim_world));
         // the unit itself is skipped, an off-map unit is never near
-        assert!(!near_unit(&mut w, 1, 5, 2, false, sim_world));
+        assert!(!near_unit(&mut w, 1, SavedUnitId::new(5), NearMode::Adjacent, false, sim_world));
         w.units.get_mut(&6).unwrap().1 = (NO_TILE, 0);
         w.log.clear();
-        assert!(!near_unit(&mut w, 1, 6, 0, false, sim_world));
+        assert!(!near_unit(&mut w, 1, SavedUnitId::new(6), NearMode::Sight, false, sim_world));
         assert!(w.log.is_empty());
+    }
+
+    #[test]
+    fn proximity_keeps_every_bit_of_a_saved_unit_across_callbacks() {
+        // The low word collides with the other unit. Only the exact ID
+        // is excluded when scanning the object's own members.
+        let mut w = world();
+        let id = SavedUnitId::new(0x8100_0005);
+        w.units.insert(id.raw(), (true, (3, 4), 1., 1., 1, true));
+        w.object = vec![id.raw(), 5];
+        let mut scan = NearScan::new(1, Target::Unit { id, from_unit: true }, NearMode::Reach);
+        assert_eq!(scan.step(&w), NearStep::Evaluate(1));
+        assert_eq!(
+            scan.step(&w),
+            NearStep::Reach(UnitHandle::from_u64(id.raw().into()).unwrap(), ReachTarget::Unit(UnitHandle::from_u64(5)))
+        );
+        assert_eq!(scan.step(&w), NearStep::Done(false));
     }
 
     #[test]
@@ -652,12 +727,12 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut w = world();
         w.object = vec![9, 5];
-        assert!(near_tile(&mut w, 1, 6, 2, 0, sim_world));
-        assert!(!near_tile(&mut w, 1, 4, 1, 0, sim_world));
-        assert!(near_tile(&mut w, 1, 6, 9, 1, sim_world));
-        assert!(near_tile(&mut w, 1, 7, 2, 2, sim_world));
-        assert!(!near_tile(&mut w, 1, 8, 1, 2, sim_world));
-        assert!(!near_tile(&mut w, 1, 6, 1, 3, sim_world));
+        assert!(near_tile(&mut w, 1, (6, 2), NearMode::Sight, sim_world));
+        assert!(!near_tile(&mut w, 1, (4, 1), NearMode::Sight, sim_world));
+        assert!(near_tile(&mut w, 1, (6, 9), NearMode::Reach, sim_world));
+        assert!(near_tile(&mut w, 1, (7, 2), NearMode::Adjacent, sim_world));
+        assert!(!near_tile(&mut w, 1, (8, 1), NearMode::Adjacent, sim_world));
+        assert!(!near_tile(&mut w, 1, (6, 1), NearMode::Unknown, sim_world));
         assert!(w.log.is_empty());
     }
 

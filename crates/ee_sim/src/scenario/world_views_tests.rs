@@ -3,6 +3,7 @@
 use crate::game_ids::ResourceType;
 use crate::game_ids::TerrainType;
 use crate::scenario::host::ScenarioRead;
+use crate::scenario::placement::NearMode;
 use crate::units::player_stats::Statistic;
 
 use super::*;
@@ -385,9 +386,12 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     assert_eq!(class(SOLDIER as u32), ClassId::new(0x2e7));
     read_world(|arena| {
         use crate::scenario::placement::PlacementSource;
-        assert_eq!(placement_source(arena, Some(w), SOLDIER as u32, 1), PlacementSource::Radius(1, 1, 5.5));
-        assert_eq!(placement_source(arena, Some(w), u32::MAX, 1), PlacementSource::Reuse);
-        assert_eq!(placement_source(arena, Some(w), SOLDIER as u32, 9), PlacementSource::Clear);
+        assert_eq!(
+            placement_source(arena, Some(w), SOLDIER as u32, NearMode::Reach),
+            PlacementSource::Radius(1, 1, 5.5)
+        );
+        assert_eq!(placement_source(arena, Some(w), u32::MAX, NearMode::Reach), PlacementSource::Reuse);
+        assert_eq!(placement_source(arena, Some(w), SOLDIER as u32, NearMode::from_record(9)), PlacementSource::Clear);
     });
     assert_eq!(rd(ScenarioRead::ObjectExists(4)), Some(0));
     assert_eq!((rd(ScenarioRead::MapTileExists(0, 0)), rd(ScenarioRead::MapTileExists(-1, 0))), (Some(1), Some(0)));
@@ -633,7 +637,7 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
                 // The header's roster names the player whose bucket holds the soldier.
                 assert_eq!(selection.candidate.unwrap().id, SOLDIER as i32);
                 assert_eq!(records.saved(u32::MAX).attribute(0, false), 0);
-                assert_eq!(records.placement_sources(0, 1), [PlacementSource::Radius(1, 1, 5.5)]);
+                assert_eq!(records.placement_sources(0, NearMode::Reach), [PlacementSource::Radius(1, 1, 5.5)]);
                 assert_eq!(records.attribute(u32::MAX, 0, false), 0);
             },
             sim_world,

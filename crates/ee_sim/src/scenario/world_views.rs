@@ -926,9 +926,9 @@ pub(super) fn placement_source(
     world: &crate::World,
     view: Option<WorldView<'_>>,
     id: u32,
-    mode: u32,
+    mode: super::placement::NearMode,
 ) -> super::placement::PlacementSource {
-    use super::placement::PlacementSource;
+    use super::placement::{NearMode, PlacementSource};
     let handle = match view {
         Some(view) => crate::units::uu_cases::world_unit_in_view(world, view, id),
         None => crate::units::uu_cases::scenario_unit_in(world, id),
@@ -940,10 +940,12 @@ pub(super) fn placement_source(
     let (x, y) = unit.tile_or_far();
     let (x, y) = (x as i32, y as i32);
     match mode {
-        0 => PlacementSource::Radius(x, y, line_of_sight(world, handle)),
-        1 => PlacementSource::Radius(x, y, unit.stats().map_or(0., |stats| stats.range())),
-        2 => PlacementSource::Adjacent(x, y, unit.class_in(world).map_or(0, |class| class.tile_size() as i32)),
-        _ => PlacementSource::Clear,
+        NearMode::Sight => PlacementSource::Radius(x, y, line_of_sight(world, handle)),
+        NearMode::Reach => PlacementSource::Radius(x, y, unit.stats().map_or(0., |stats| stats.range())),
+        NearMode::Adjacent => {
+            PlacementSource::Adjacent(x, y, unit.class_in(world).map_or(0, |class| class.tile_size() as i32))
+        }
+        NearMode::Unknown => PlacementSource::Clear,
     }
 }
 
@@ -1125,7 +1127,11 @@ impl<'a> ScenarioRecords<'a> {
         super::unit_views::read_attribute(self.world, handle, attribute, percent)
     }
 
-    pub(super) fn placement_sources(&self, object: usize, mode: u32) -> Vec<super::placement::PlacementSource> {
+    pub(super) fn placement_sources(
+        &self,
+        object: usize,
+        mode: super::placement::NearMode,
+    ) -> Vec<super::placement::PlacementSource> {
         let lists = self.lists();
         let units = &lists.object(object).expect("live object").units.items;
         units.iter().map(|&id| placement_source(self.world, self.view, id, mode)).collect()
