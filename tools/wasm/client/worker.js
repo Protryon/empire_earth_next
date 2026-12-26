@@ -21,7 +21,7 @@ async function download(base, name) {
     return blob;
 }
 
-async function load({ scenario }) {
+async function load({ scenario, resume }) {
     const response = await fetch("match.json", { cache: "no-cache" });
     if (!response.ok) throw Error("Missing game catalog");
     const { assets, maps, parts } = await response.json();
@@ -66,6 +66,10 @@ async function load({ scenario }) {
             }
             unpacked.length = 0;
             fs.writeFile("/game.ees", new Uint8Array(save));
+            if (resume) {
+                fs.writeFile("/resume.bin", resume);
+                resume = null;
+            }
         }],
         printErr: line => {
             diagnostics.push(line);
@@ -79,7 +83,16 @@ async function load({ scenario }) {
                 const reply = fs.readFile("/reply.json", { encoding: "utf8" });
                 fs.unlink("/reply.json");
                 pending = false;
-                postMessage({ reply });
+                const message = { reply }, transfers = [];
+                for (const name of ["models", "checkpoint"]) {
+                    const file = "/" + name + ".bin";
+                    if (fs.analyzePath(file).exists) {
+                        message[name] = fs.readFile(file);
+                        fs.unlink(file);
+                        transfers.push(message[name].buffer);
+                    }
+                }
+                postMessage(message, transfers);
             }
         },
         onAbort: reason => fail([reason, ...diagnostics].join("\n")),

@@ -8,6 +8,8 @@ pub struct Request {
     pub ticks: u8,
     pub orders: Vec<Order>,
     pub map: bool,
+    pub draw: bool,
+    pub save: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -17,8 +19,11 @@ pub struct Order {
     pub units: Vec<u32>,
     pub target: Option<u32>,
     pub at: [f32; 2],
+    pub end: Option<[f32; 2]>,
+    pub value: u32,
     pub tech: u32,
     pub queued: bool,
+    pub control: bool,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -33,6 +38,7 @@ pub struct Seat {
     pub id: u8,
     pub slot: u8,
     pub human: bool,
+    pub enemy: bool,
     pub resources: [i32; 5],
     pub population: [i32; 2],
     pub result: u32,
@@ -46,6 +52,8 @@ pub struct Actor {
     pub owner: u8,
     pub class: u16,
     pub pos: [f32; 3],
+    pub mesh: String,
+    pub texture: String,
     pub yaw: f32,
     pub scale: f32,
     pub frame: u32,
@@ -55,6 +63,10 @@ pub struct Actor {
     pub amount: i32,
     pub built: bool,
     pub commandable: bool,
+    pub behavior: Option<u8>,
+    pub garrisoned: i32,
+    pub cargo: usize,
+    pub locked: bool,
     pub production: i32,
     pub queue: Vec<u32>,
     pub current: Option<u32>,
@@ -69,7 +81,34 @@ pub struct Choice {
     pub duration: i32,
     pub kind: i32,
     pub place: bool,
+    pub wall: bool,
+    pub gate: bool,
     pub available: bool,
+}
+
+/// Command capabilities from the actual installed classes. Shared by all
+/// visible actors of each class so a large selection adds no repeated flags.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+pub struct Abilities {
+    pub rally: bool,
+    pub gather: bool,
+    pub drop_site: bool,
+    pub granary: bool,
+    pub farm: bool,
+    pub garrison: bool,
+    pub garrison_limit: i32,
+    pub transport: bool,
+    pub capacity: i32,
+    pub patrol: bool,
+    pub heal: bool,
+    pub convert: bool,
+    pub attack_ground: bool,
+    pub behavior: bool,
+    pub formation: bool,
+    pub disband: bool,
+    pub delete: bool,
+    pub gate: bool,
+    pub tower: bool,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -82,6 +121,7 @@ pub struct Frame {
     pub players: Vec<Seat>,
     pub visibility: String,
     pub actors: Vec<Actor>,
+    pub abilities: std::collections::BTreeMap<u16, Abilities>,
     pub choices: Vec<Choice>,
     pub result: String,
     pub notices: Vec<String>,
@@ -92,4 +132,23 @@ pub struct Response {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub terrain: Option<Terrain>,
     pub frame: Frame,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub models: Vec<Model>,
+}
+
+/// Geometry travels in a transferable buffer. Each model starts with its
+/// materials' triangle indices followed by all frames of interleaved vertices.
+/// All indices and coordinates use little-endian 32-bit words.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Model {
+    pub name: String,
+    pub vertices: u32,
+    pub frames: u32,
+    pub materials: Vec<Material>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Material {
+    pub texture: u32,
+    pub count: u32,
 }

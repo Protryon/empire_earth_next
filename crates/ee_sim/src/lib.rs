@@ -15,6 +15,8 @@ pub mod arena;
 pub mod astar;
 /// The crate ee_combat before the restructure.
 pub mod combat;
+#[cfg(not(test))]
+pub mod controls;
 /// The computer player and its economy: the AI Thread's port, lane B.
 pub mod cp;
 /// The crate ee_formations before the restructure.

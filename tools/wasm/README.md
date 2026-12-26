@@ -1,30 +1,77 @@
-# Run the browser experiments
+# Native WebAssembly client
 
-These experiments test the [native WebAssembly client](../../docs/WASM_CLIENT_PLAN.md).
-They run locally and bind only to `127.0.0.1`. No game server, Cloudflare account or deployment is involved.
-The page exercises one texture and one draw pass. Use `sim` for constructed scenarios or `match`
-for a recorded game with its original data.
+## Play a skirmish
 
-## Live skirmish worker
-
-Use the setup below and the same installed open data as `tools/sim.py`. From the checkout root run
+Use the [setup below](#setup) and the same installed open data as `tools/sim.py`. Run from the checkout root.
 
 ```powershell
 python -I tools/wasm/client.py build
-python -I tools/wasm/client.py test
+python -I tools/wasm/client.py serve
 ```
 
-The build creates a human versus Age of AI start with EE-SIM. Only static files in
-`build/wasm-client/site` are needed at runtime. Compressed checksummed catalog parts and
-starts are under `assets/`. Keep that generated game data out of Git. To prepare for a
-separate asset host use `--assets https://assets.example.org/game/` at build time.
-The hosting origin must permit cross-origin GET requests from the site. Building never uploads.
+Open [the local game](http://127.0.0.1:8787/). Choose a battlefield, age and difficulty.
+The 48 opening saves come from EE-SIM, each with a human player and an Age of AI opponent.
+The browser simulates each game locally. Restarting a setting repeats its initial terrain and seed.
+The default build compiles the native scenario generator. To reuse a release binary built from
+this checkout, add `--exe build/game/EE-SIM.exe` on Windows.
 
-The test drives the worker in Chromium, compares the opening to the desktop trace, selects
-citizens, scouts through fog, chops wood, builds a house and trains a citizen. It checks that
-the computer plays, rejects orders for neutral units and verifies both seats' final results.
-Use `build --only worker shell` while iterating on Rust or the message bridge. Regenerate
-the maps and catalog together after a data or simulation-format change.
+- Click or box-select citizens and right-click terrain or resources. Choose a building
+  button and left-click to place it. Select the Capitol to train citizens. Hold Shift to
+  train five. Click current production to cancel, or click an entry to remove it from the queue.
+- Right-click a drop site to return resources. Use Garrison explicitly to add a citizen
+  to a building. Right-click a transport to board it. Use Unload to pick a landing point.
+- Use Stance and Formation for military groups. Choose Patrol and Shift-click to add points.
+  Select two ends to build a wall. Place a gate across five wall segments and use Tab to rotate.
+- WASD, arrows and middle drag pan the camera. Use the wheel to zoom and Q/E to rotate.
+  Right-click on the minimap to move. A period selects the next idle citizen.
+- Ctrl + a digit assigns a group. Tap a digit twice to center. Use F1 for controls, F3 to
+  pause and Esc for the menu. The menu saves a game in IndexedDB on the current browser origin.
+  Keep the same host and port to continue a game. The next save replaces the local slot.
+- Original textures load first. Enable 4x in the launcher or game menu to stream upgrades.
+  Turning it off cancels requests for upgrades. Only matching 4x files are used. The builder
+  finds `data/Textures-4x` automatically, or use `--upscale PATH`.
+- The rendering backend is shown in the pause menu. WebGPU is preferred and WebGL 2 is the
+  fallback. Append `?renderer=gl` to force the fallback. Use HTTPS or loopback.
+
+## Verify a build
+
+```powershell
+python -I tools/wasm/client.py verify
+python -I tools/wasm/client.py test --all-maps
+```
+
+The default test drives commands, economy, AI, fog, game results and checkpoint recovery in
+Chromium. It clicks the actual interface with both graphics backends, toggles 4x, saves,
+reloads and continues. `--all-maps` additionally compares each opening and its first three
+turns to the desktop trace. Screenshots and generated data stay in `build/wasm-client`.
+Use `build --only worker shell` or `build --only page shell` for code changes. Regenerate the
+maps and catalog together after changing data, scripts or the simulation format.
+
+## Static hosting
+
+Only `build/wasm-client/site` is served. Keep game data out of Git. The [Wrangler configuration](wrangler.jsonc)
+points to the built site. It contains no server script. The simulation, its Lua AI and the rendering
+all run on the player's computer. `verify` checks file types, asset hashes, referenced files and
+the [free static limits](https://developers.cloudflare.com/workers/platform/limits/) of 20,000 files and 25 MiB per file.
+[Static requests are free](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/).
+The hosting setup needs no R2 bucket. A deployment would distribute the installed game media.
+Check distribution rights before publishing.
+
+The following local check uses Wrangler's dry run. It doesn't publish.
+
+```powershell
+npm.cmd install --prefix build/wasm-tools/cloudflare --no-audit --no-fund --no-save wrangler@4.177.0
+build/wasm-tools/cloudflare/node_modules/.bin/wrangler.cmd deploy --dry-run --config tools/wasm/wrangler.jsonc --outdir build/wasm-client/dry-run
+```
+
+Deploy the complete generated site as one version. Hashed objects under `assets/` use immutable
+caching. If using a separate media host, build with `--assets https://assets.example.org/game/`
+and serve the contents of `assets/` there with cross-origin GET enabled for the page's origin.
+
+## Earlier experiments
+
+The [research notes](../../docs/WASM_CLIENT_PLAN.md) cover the portability experiments.
+Use `probe.py` for the lower-level checks below.
 
 ## Setup
 

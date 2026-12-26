@@ -1,6 +1,26 @@
 # Native WebAssembly client plan
 
-Based on `origin/rust` at `f4dc066251`, 25 December 2026. The desktop builds remain the reference.
+**Playable local skirmish, 26 December 2026.** [Build, test and play](../tools/wasm/README.md).
+The original plan below used the desktop branch at `f4dc066251` as the reference.
+
+- [ee_web_sim](../crates/ee_web_sim/src/main.rs) owns a native human-versus-AI session in
+  a browser worker. It streams visible actors and the model geometry the simulation has already
+  downloaded. Orders address saved unit IDs. Native object handles stay in the simulation.
+- [Shared Rust controls](../crates/ee_sim/src/controls/mod.rs) decide what an order on a unit
+  means. Both clients use these rules and the same movement, construction and production
+  messages. The browser sends the picked target, point, modifiers and saved IDs to the worker
+  so it can consult the live world. The page owns its camera, hit testing and presentation.
+- [ee_web](../crates/ee_web/src/lib.rs) handles projection, selection and WebGPU or
+  WebGL 2 rendering. The DOM hosts menus, command cards and browser storage. The client
+  decodes original PNGs in a separate worker and upgrades visible materials only on opt-in.
+- The launch menu chooses among 48 EE-SIM starts. Local saves contain a portable checkpoint
+  when the engine can encode it. The browser retains the input sequence as well, so a
+  transient movement state can be replayed from the same opening and checked before resuming.
+- Static hosting can serve the complete first release. No account, remote simulation or
+  bucket is required to play locally. This release targets desktop-browser skirmishes.
+  Network play, campaign and editor parity remain separate work.
+
+## Original scope
 
 **Run the entire client on the player's device.** Compile Rust simulation, Lua, rendering and UI to
 WebAssembly. Use JavaScript only for browser integration. Cloudflare serves versioned static assets.
@@ -446,10 +466,9 @@ volume. Set download and memory budgets from the first real map. Repeat starts t
 cross-play. Include scripts that approach their memory limit. The same Lua VM uses fewer bytes for
 some structures on wasm32. Two deliberate allocation failures in the [Lua tests](../crates/ee_sim/src/ai/lua_host.rs)
 occurred at different instruction counts. A script could finish on just one platform near the limit.
-Keep direct TCP/UDP, LAN discovery, editors, campaigns, arbitrary mods, mobile controls and WebGL
-fallback outside the first release.
+Keep direct TCP/UDP, LAN discovery, editors, campaigns, arbitrary mods and mobile controls outside the first release.
 
-## Next changes for the `rust` branch
+## Original implementation sequence for the `rust` branch
 
 1. Export a small view of a recorded game to the page. Pass stable IDs and presentation data,
    then render terrain and selectable units with original textures.

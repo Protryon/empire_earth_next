@@ -1,0 +1,7 @@
+{
+    "name": "empire-earth-next",
+    "compatibility_date": "2026-12-01",
+    "assets": {
+        "directory": "../../build/wasm-client/site"
+    }
+}

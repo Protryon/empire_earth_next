@@ -1,11 +1,14 @@
 //! Read only after a complete step, and send no live simulation references.
+use ee_data::known::unit as known;
+use ee_sim::unit_ids::EEUnitCategory as Category;
 use ee_sim::{
     ids::PlayerId,
     units::world_save::NativeSession,
     world::{PlayerView, UnitView},
     World,
 };
-use ee_web_api::{Actor, Frame, Response, Seat, Terrain};
+use ee_web_api::{Abilities, Actor, Frame, Response, Seat, Terrain};
+use std::collections::BTreeMap;
 
 fn terrain(world: &World) -> Terrain {
     let map = world.map().expect("skirmish terrain");
@@ -21,7 +24,7 @@ fn terrain(world: &World) -> Terrain {
     data
 }
 
-fn seats(world: &World) -> Vec<Seat> {
+fn seats(world: &World, local: PlayerId) -> Vec<Seat> {
     (1..PlayerId::MAX_SLOTS)
         .filter_map(|i| {
             let p = world.player(PlayerId::from_index(i)?)?;
@@ -30,6 +33,7 @@ fn seats(world: &World) -> Vec<Seat> {
                 id: i as u8,
                 slot: p.rts.slot,
                 human: p.is_human(),
+                enemy: world.player(local).is_some_and(|s| s.saved.enemies.get(i).is_some_and(|&v| v != 0)),
                 color: PlayerView::from_player(p).color(),
                 resources: std::array::from_fn(|r| saved.resource_caps[r + 2]),
                 population: [saved.population_count, ee_sim::units::player_econ::base_population_limit(world, p)],
@@ -56,11 +60,15 @@ fn frame(world: &World, local: PlayerId) -> Frame {
         }
     }
     let mut actors = Vec::new();
+    let mut abilities = BTreeMap::new();
     for (id, unit) in world.units().iter() {
         if !unit.rts.is_valid || unit.rts.is_queued_for_delete {
             continue;
         }
         let Some(class) = unit.unit.unit_class else { continue };
+        if class == known::PATHPOINT || unit.complex.container.is_some() {
+            continue;
+        }
         let Some([x, y]) = unit.rts.tile_xy else { continue };
         if x < 0 || y < 0 || x as i64 >= side || y as i64 >= side {
             continue;
@@ -72,6 +80,36 @@ fn frame(world: &World, local: PlayerId) -> Frame {
         }
         let Some(view) = UnitView::from_world_id(world, id) else { continue };
         let is_complex = view.is_complex();
+        if owner == local.raw() && is_complex {
+            abilities.entry(class.raw()).or_insert_with(|| {
+                let Some(c) = world.class(class) else { return Abilities::default() };
+                let f = &c.fields;
+                Abilities {
+                    rally: f.can_set_rally_point,
+                    gather: matches!(
+                        f.category,
+                        Category::kUnitCategoryLandCitizen | Category::kUnitCategoryNavalCitizen
+                    ),
+                    drop_site: f.is_drop_site() || matches!(class, known::B_DOCK | known::B_NAVY_YARD),
+                    granary: matches!(class, known::B_GRANARY | known::B_GRANARY_IMPROVED),
+                    farm: class == known::B_FARM,
+                    garrison: f.can_garrison,
+                    garrison_limit: f.garrison_capacity,
+                    transport: f.is_transport(),
+                    capacity: f.transport_capacity,
+                    patrol: f.can_patrol,
+                    heal: f.is_medic,
+                    convert: f.is_priest(),
+                    attack_ground: f.can_attack_ground,
+                    behavior: f.can_change_behavior,
+                    formation: f.commands.contains(&30),
+                    disband: f.can_disband,
+                    delete: f.is_deletable,
+                    gate: f.category == Category::kUnitCategoryGate,
+                    tower: f.is_tower,
+                }
+            });
+        }
         let model = &unit.physical_model;
         let pos = if is_complex {
             view.location()
@@ -79,13 +117,21 @@ fn frame(world: &World, local: PlayerId) -> Frame {
             [x as f32 + 0.5, y as f32 + 0.5, map.tile(x.into(), y.into()).map_or(0., |t| t.height())]
         };
         let max = view.stats().map_or(unit.unit.hit_points, |c| c.max_hit_points() as i32);
+        let graphic = view.stats().and_then(|s| s.links().model).or_else(|| view.class().and_then(|c| c.links().model));
+        let (mesh, texture) = world
+            .graphics()
+            .lookup(graphic)
+            .map(|row| crate::models::names(&row.definition.names[..], unit.complex.animation as usize))
+            .unwrap_or_default();
         actors.push(Actor {
+            mesh,
+            texture,
             id: unit.rts.unit_id,
             owner,
             class: class.raw(),
             pos,
             yaw: model.location.yaw(),
-            scale: model.scale,
+            scale: if is_complex { model.scale } else { view.stats().map_or(1., |s| s.scale()) },
             frame: model.frame,
             action: unit.complex.current_physics_action,
             hp: [unit.unit.hit_points, max],
@@ -93,6 +139,10 @@ fn frame(world: &World, local: PlayerId) -> Frame {
             amount: unit.unit.resource_amount,
             built: !is_complex || unit.complex.is_built,
             commandable: is_complex && unit.complex.is_commandable,
+            behavior: unit.complex.behavior.map(|b| b.raw()),
+            garrisoned: unit.complex.garrison_count,
+            cargo: unit.complex.cargo.iter().flatten().count(),
+            locked: unit.complex.is_locked,
             production: unit.complex.production_time,
             queue: if owner == local.raw() && is_complex {
                 (0..view.build_queue_len())
@@ -105,14 +155,25 @@ fn frame(world: &World, local: PlayerId) -> Frame {
         });
     }
     let choices = crate::technology::menu(world, local, &actors);
-    Frame { choices, local: local.raw(), actors, players: seats(world), visibility, ..Default::default() }
+    Frame {
+        choices,
+        abilities,
+        local: local.raw(),
+        actors,
+        players: seats(world, local),
+        visibility,
+        ..Default::default()
+    }
 }
 
 pub(super) fn snapshot(session: &NativeSession, full: bool) -> Response {
     let local = session.local_player().expect("local seat");
     let sample = session.sample();
-    let mut reply =
-        session.inspect(|world| Response { terrain: full.then(|| terrain(world)), frame: frame(world, local) });
+    let mut reply = session.inspect(|world| Response {
+        terrain: full.then(|| terrain(world)),
+        frame: frame(world, local),
+        models: Vec::new(),
+    });
     reply.frame.pt = sample.completed;
     reply.frame.ms = sample.ms;
     reply.frame.checksum = sample.oos;

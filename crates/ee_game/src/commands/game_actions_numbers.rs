@@ -226,7 +226,128 @@ impl<T: Numbered> SelectHost for T {
     }
 }
 
+struct TargetQueries<'a, T>(&'a mut T);
+impl<T: Numbered> ee_sim::controls::TargetHost for TargetQueries<'_, T> {
+    fn can_gather(&mut self, worker: UnitHandle, target: UnitHandle, _: &World) -> bool {
+        self.0.ask(CAN_GATHER, worker.raw(), &[target.raw() as i64]) != 0
+    }
+    fn can_heal(&mut self, healer: Option<UnitHandle>, patient: Option<UnitHandle>, _: &World) -> bool {
+        self.0.ask(CAN_HEAL, UnitHandle::opt_raw(healer), &[UnitHandle::opt_raw(patient) as i64]) != 0
+    }
+    fn category(&mut self, unit: UnitHandle, _: &World) -> Option<EEUnitCategory> {
+        EEUnitCategory::from_id(self.0.of_class(unit, 1) as u32)
+    }
+    fn class(&mut self, unit: UnitHandle, _: &World) -> Option<UnitClassHandle> {
+        UnitClassHandle::from_raw(self.0.of_unit(unit, 19) as u64)
+    }
+    fn complex_unit(&mut self, unit: UnitHandle, _: &World) -> Option<UnitHandle> {
+        self.0.found_unit(UNIT, unit.raw(), &[U_COMPLEX])
+    }
+    fn family(&mut self, unit: UnitHandle, _: &World) -> FamilyId {
+        FamilyId::new(self.0.of_class(unit, 2) as i32)
+    }
+    fn first_selected(&mut self, world: &World) -> Option<UnitHandle> {
+        self.0.first_selected(world)
+    }
+    fn group_contains(&mut self, unit: Option<UnitHandle>, _: &World) -> bool {
+        self.0.ask(GROUP, UnitHandle::opt_raw(unit), &[7]) != 0
+    }
+    fn group_count_of(&mut self, category: EEUnitCategory, world: &World) -> usize {
+        self.0.group_count_of(category, world)
+    }
+    fn group_first_of(&mut self, category: EEUnitCategory, _: &World) -> Option<UnitHandle> {
+        self.0.found_unit(GROUP, 0, &[5, category as i64])
+    }
+    fn group_first_with(&mut self, kind: UnitKinds, _: &World) -> Option<UnitHandle> {
+        self.0.found_unit(GROUP, 0, &[6, kind.bits().into()])
+    }
+    fn group_size(&mut self, world: &World) -> usize {
+        self.0.group_size(world)
+    }
+    fn has_air_traffic(&mut self, unit: UnitHandle, _: &World) -> bool {
+        self.0.of_class(unit, 4) != 0
+    }
+    fn has_resource(&mut self, unit: UnitHandle, _: &World) -> bool {
+        self.0.of_unit(unit, 9) != 0
+    }
+    fn hit_points(&mut self, unit: UnitHandle, _: &World) -> i64 {
+        self.0.of_unit(unit, U_HIT_POINTS)
+    }
+    fn is_air_base(&mut self, unit: UnitHandle, _: &World) -> bool {
+        self.0.of_class(unit, 11) != 0
+    }
+    fn is_animal(&mut self, unit: UnitHandle, _: &World) -> bool {
+        self.0.of_class(unit, 3) as i32 != ee_sim::world::unit_class_fields::NO_ANIMAL
+    }
+    fn is_built(&mut self, unit: UnitHandle, _: &World) -> bool {
+        self.0.of_unit(unit, U_BUILT) != 0
+    }
+    fn is_complex_built(&mut self, unit: UnitHandle, _: &World) -> bool {
+        self.0.ask(UNIT, unit.raw(), &[U_BUILT, 1]) != 0
+    }
+    fn is_drop_site(&mut self, unit: UnitHandle, _: &World) -> bool {
+        self.0.of_class(unit, 9) != 0
+    }
+    fn is_enemy(&mut self, player: PlayerId, _: &World) -> bool {
+        self.0.ask(PLAYER, 0, &[P_ENEMY, player.raw().into()]) != 0
+    }
+    fn is_land_building(&mut self, unit: UnitHandle, _: &World) -> bool {
+        self.0.of_class(unit, 8) != 0
+    }
+    fn is_medic(&mut self, unit: UnitHandle, _: &World) -> bool {
+        self.0.of_class(unit, 12) != 0
+    }
+    fn is_transport(&mut self, unit: UnitHandle, _: &World) -> bool {
+        self.0.of_class(unit, 10) != 0
+    }
+    fn location(&mut self, unit: UnitHandle, _: &World) -> [f32; 2] {
+        let (_, _, f) = self.0.call(UNIT, unit.raw(), &[18], &[]);
+        [f[0], f[1]]
+    }
+    fn max_hit_points(&mut self, unit: UnitHandle, _: &World) -> i64 {
+        self.0.of_unit(unit, 8)
+    }
+    fn on_tile(&mut self, unit: UnitHandle, _: &World) -> bool {
+        self.0.of_unit(unit, U_TILE_NODE) != 0
+    }
+    fn only_drop_site(&mut self, farm: Option<UnitHandle>, _: &World) -> Option<u32> {
+        let (count, i, _) = self.0.call(FARM_DROP_SITES, UnitHandle::opt_raw(farm), &[], &[]);
+        (count == 1).then_some(i[0] as u32)
+    }
+    fn resource_amount(&mut self, unit: UnitHandle, _: &World) -> i64 {
+        self.0.of_unit(unit, 10)
+    }
+    fn unit_id(&mut self, unit: UnitHandle, world: &World) -> u32 {
+        self.0.unit_id(unit, world)
+    }
+    fn unit_player(&mut self, unit: UnitHandle, _: &World) -> Option<PlayerHandle> {
+        PlayerHandle::from_raw(self.0.of_unit(unit, U_PLAYER) as u64)
+    }
+    fn unit_player_id(&mut self, unit: UnitHandle, _: &World) -> PlayerId {
+        PlayerId::from_index(self.0.of_unit(unit, U_PLAYER_ID) as usize).expect("a player's number")
+    }
+    fn unit_tile_x(&mut self, unit: UnitHandle, _: &World) -> i32 {
+        self.0.of_unit(unit, 5) as i32
+    }
+    fn unit_tile_y(&mut self, unit: UnitHandle, _: &World) -> i32 {
+        self.0.of_unit(unit, 6) as i32
+    }
+    fn unit_type(&mut self, unit: UnitHandle, _: &World) -> ClassId {
+        ClassId::from_record(self.0.of_class(unit, C_TYPE) as i32).unwrap_or_default()
+    }
+    fn valid_tile(&mut self, at: [i32; 2], world: &World) -> bool {
+        self.0.valid_tile(at, world)
+    }
+    fn world_unit(&mut self, id: i32, world: &World) -> Option<UnitHandle> {
+        self.0.world_unit(id, world)
+    }
+}
+
 impl<T: Numbered> OrderHost for T {
+    fn targeting(&mut self) -> impl ee_sim::controls::TargetHost + '_ {
+        TargetQueries(self)
+    }
+
     fn send(&mut self, message: NetMessage) {
         self.ask(SEND, number_of(&message) as u64, &[]);
     }
@@ -250,9 +371,6 @@ impl<T: Numbered> OrderHost for T {
     fn player_id(&mut self, _: &World) -> Option<PlayerId> {
         PlayerId::from_index(self.ask(PLAYER, 0, &[P_ID]) as usize)
     }
-    fn is_enemy(&mut self, player: PlayerId, _: &World) -> bool {
-        self.ask(PLAYER, 0, &[P_ENEMY, player.raw().into()]) != 0
-    }
 
     fn group_size(&mut self, _: &World) -> usize {
         self.ask(GROUP, 0, &[G_COUNT]) as usize
@@ -268,15 +386,6 @@ impl<T: Numbered> OrderHost for T {
     }
     fn group_type_count(&mut self, unit_type: ClassId, _: &World) -> i64 {
         self.ask(GROUP, 0, &[4, unit_type.raw().into()])
-    }
-    fn group_first_of(&mut self, category: EEUnitCategory, _: &World) -> Option<UnitHandle> {
-        self.found_unit(GROUP, 0, &[5, category as i64])
-    }
-    fn group_first_with(&mut self, kind: UnitKinds, _: &World) -> Option<UnitHandle> {
-        self.found_unit(GROUP, 0, &[6, kind.bits().into()])
-    }
-    fn group_contains(&mut self, unit: Option<UnitHandle>, _: &World) -> bool {
-        self.ask(GROUP, UnitHandle::opt_raw(unit), &[7]) != 0
     }
     fn group_enters_forest(&mut self, _: &World) -> bool {
         self.ask(GROUP, 0, &[8]) != 0
@@ -296,36 +405,6 @@ impl<T: Numbered> OrderHost for T {
     fn world_unit(&mut self, id: i32, _: &World) -> Option<UnitHandle> {
         self.found_unit(WORLD_UNIT, 0, &[id.into()])
     }
-    fn unit_player(&mut self, unit: UnitHandle, _: &World) -> Option<PlayerHandle> {
-        PlayerHandle::from_raw(self.of_unit(unit, U_PLAYER) as u64)
-    }
-    fn unit_player_id(&mut self, unit: UnitHandle, _: &World) -> PlayerId {
-        PlayerId::from_index(self.of_unit(unit, U_PLAYER_ID) as usize).expect("a player's number")
-    }
-    fn complex_unit(&mut self, unit: UnitHandle, _: &World) -> Option<UnitHandle> {
-        self.found_unit(UNIT, unit.raw(), &[U_COMPLEX])
-    }
-    fn on_tile(&mut self, unit: UnitHandle, _: &World) -> bool {
-        self.of_unit(unit, U_TILE_NODE) != 0
-    }
-    fn unit_tile_x(&mut self, unit: UnitHandle, _: &World) -> i32 {
-        self.of_unit(unit, 5) as i32
-    }
-    fn unit_tile_y(&mut self, unit: UnitHandle, _: &World) -> i32 {
-        self.of_unit(unit, 6) as i32
-    }
-    fn hit_points(&mut self, unit: UnitHandle, _: &World) -> i64 {
-        self.of_unit(unit, U_HIT_POINTS)
-    }
-    fn max_hit_points(&mut self, unit: UnitHandle, _: &World) -> i64 {
-        self.of_unit(unit, 8)
-    }
-    fn has_resource(&mut self, unit: UnitHandle, _: &World) -> bool {
-        self.of_unit(unit, 9) != 0
-    }
-    fn resource_amount(&mut self, unit: UnitHandle, _: &World) -> i64 {
-        self.of_unit(unit, 10)
-    }
     fn is_animal_on_map(&mut self, unit: UnitHandle, _: &World) -> bool {
         self.of_unit(unit, 11) != 0
     }
@@ -334,12 +413,6 @@ impl<T: Numbered> OrderHost for T {
     }
     fn is_protected(&mut self, unit: UnitHandle, _: &World) -> bool {
         self.of_unit(unit, 13) != 0
-    }
-    fn is_built(&mut self, unit: UnitHandle, _: &World) -> bool {
-        self.of_unit(unit, U_BUILT) != 0
-    }
-    fn is_complex_built(&mut self, unit: UnitHandle, _: &World) -> bool {
-        self.ask(UNIT, unit.raw(), &[U_BUILT, 1]) != 0
     }
     fn is_seen(&mut self, unit: UnitHandle, _: &World) -> bool {
         self.of_unit(unit, 15) != 0
@@ -350,39 +423,7 @@ impl<T: Numbered> OrderHost for T {
     fn unit_tile(&mut self, unit: UnitHandle, _: &World) -> Option<TileHandle> {
         TileHandle::from_raw(self.of_unit(unit, U_TILE) as u64)
     }
-    fn location(&mut self, unit: UnitHandle, _: &World) -> [f32; 2] {
-        let (_, _, f) = self.call(UNIT, unit.raw(), &[18], &[]);
-        [f[0], f[1]]
-    }
-    fn can_gather(&mut self, worker: UnitHandle, target: UnitHandle, _: &World) -> bool {
-        self.ask(CAN_GATHER, worker.raw(), &[target.raw() as i64]) != 0
-    }
-    fn can_heal(&mut self, healer: Option<UnitHandle>, patient: Option<UnitHandle>, _: &World) -> bool {
-        self.ask(CAN_HEAL, UnitHandle::opt_raw(healer), &[UnitHandle::opt_raw(patient) as i64]) != 0
-    }
-    fn only_drop_site(&mut self, farm: Option<UnitHandle>, _: &World) -> Option<u32> {
-        let (count, i, _) = self.call(FARM_DROP_SITES, UnitHandle::opt_raw(farm), &[], &[]);
-        (count == 1).then_some(i[0] as u32)
-    }
 
-    fn class(&mut self, unit: UnitHandle, _: &World) -> Option<UnitClassHandle> {
-        UnitClassHandle::from_raw(self.of_unit(unit, 19) as u64)
-    }
-    fn unit_type(&mut self, unit: UnitHandle, _: &World) -> ClassId {
-        ClassId::from_record(self.of_class(unit, C_TYPE) as i32).unwrap_or_default()
-    }
-    fn category(&mut self, unit: UnitHandle, _: &World) -> Option<EEUnitCategory> {
-        EEUnitCategory::from_id(self.of_class(unit, 1) as u32)
-    }
-    fn family(&mut self, unit: UnitHandle, _: &World) -> FamilyId {
-        FamilyId::new(self.of_class(unit, 2) as i32)
-    }
-    fn is_animal(&mut self, unit: UnitHandle, _: &World) -> bool {
-        self.of_class(unit, 3) as i32 != ee_sim::world::unit_class_fields::NO_ANIMAL
-    }
-    fn has_air_traffic(&mut self, unit: UnitHandle, _: &World) -> bool {
-        self.of_class(unit, 4) != 0
-    }
     fn can_rally(&mut self, unit: UnitHandle, _: &World) -> bool {
         self.of_class(unit, 5) != 0
     }
@@ -391,21 +432,6 @@ impl<T: Numbered> OrderHost for T {
     }
     fn is_tree(&mut self, unit: UnitHandle, _: &World) -> bool {
         self.of_class(unit, 7) != 0
-    }
-    fn is_land_building(&mut self, unit: UnitHandle, _: &World) -> bool {
-        self.of_class(unit, 8) != 0
-    }
-    fn is_drop_site(&mut self, unit: UnitHandle, _: &World) -> bool {
-        self.of_class(unit, 9) != 0
-    }
-    fn is_transport(&mut self, unit: UnitHandle, _: &World) -> bool {
-        self.of_class(unit, 10) != 0
-    }
-    fn is_air_base(&mut self, unit: UnitHandle, _: &World) -> bool {
-        self.of_class(unit, 11) != 0
-    }
-    fn is_medic(&mut self, unit: UnitHandle, _: &World) -> bool {
-        self.of_class(unit, 12) != 0
     }
     fn is_targetable(&mut self, unit: UnitHandle, _: &World) -> bool {
         self.of_class(unit, C_TARGETABLE) != 0

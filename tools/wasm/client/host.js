@@ -1,0 +1,720 @@
+// DOM, browser storage and event-loop integration. Rust handles the simulation,
+// projection, selection, orders, presentation, texture policy and all 3D drawing.
+import init, { start } from "./client.js";
+
+const $ = id => document.getElementById(id);
+const canvas = $("world"), mini = $("overview");
+const chart = mini.getContext("2d");
+const settings = $("settings"), dialog = $("overlay");
+const empty = new Uint8Array();
+const stock = [...document.querySelectorAll("#stock b")];
+const resources = ["Food", "Wood", "Stone", "Gold", "Iron"];
+const controls = new Set();
+let config, root, scenario, driver, worker, decoder, state, module, run = 0;
+let busy = false, paused = false, speed = 1, saving = false, settled = false, needsHud = false;
+let lastTime = 0, debt = 0, hudTime = 0, lastUi = "", lastCommands = "", previousGroups = "", shown = 0;
+let dragFrom, pressed, confirmAction, toastTimer, pendingSave, artReady;
+let soundEnabled = preference("sound", "on") === "on";
+let media, saveKey;
+const progress = $("progress");
+const deviceScale = () => Math.min(2, devicePixelRatio || 1);
+
+function preference(key, fallback) {
+    try { return localStorage.getItem("ee." + key) ?? fallback; } catch { return fallback; }
+}
+
+function remember(key, value) {
+    try { localStorage.setItem("ee." + key, value); } catch { /* Session only. */ }
+}
+
+async function response(path) {
+    const r = await fetch(path);
+    if (!r.ok) throw Error(path + " returned " + r.status);
+    return r;
+}
+
+function storage(write) {
+    return new Promise((resolve, reject) => {
+        const open = indexedDB.open("ee-native", 1);
+        open.onerror = () => reject(open.error);
+        open.onupgradeneeded = () => open.result.createObjectStore("matches");
+        open.onsuccess = () => {
+            const db = open.result;
+            const tx = db.transaction("matches", write ? "readwrite" : "readonly");
+            const store = tx.objectStore("matches");
+            const result = write ? store.put(write, "local") : store.get("local");
+            tx.oncomplete = () => { db.close(); resolve(result.result); };
+            tx.onabort = () => { db.close(); reject(tx.error); };
+        };
+    });
+}
+
+async function compress(bytes, restore = false) {
+    const stream = new Blob([bytes]).stream().pipeThrough(
+        restore ? new DecompressionStream("gzip") : new CompressionStream("gzip")
+    );
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+async function savedData(checkpoint) {
+    if (!checkpoint) throw Error(state.notices?.[0] || "The engine could not write this save.");
+    const data = { key: scenario.key, start: scenario.name, ms: state.ms, checksum: state.checksum, version: saveKey };
+    data.bytes = await compress(checkpoint);
+    await storage(data);
+    pendingSave = data;
+}
+
+function formatTime(ms) {
+    const seconds = Math.max(0, Math.floor(ms / 1000));
+    return Math.floor(seconds / 60).toString().padStart(2, "0") + ":" + String(seconds % 60).padStart(2, "0");
+}
+
+function notify(text) {
+    clearTimeout(toastTimer);
+    $("notice").textContent = text;
+    $("notice").hidden = !text;
+    toastTimer = setTimeout(() => { $("notice").hidden = true; }, 3000);
+}
+
+function quality(enabled) {
+    remember("4x", enabled ? "yes" : "no");
+    $("quality").checked = $("high").checked = enabled;
+    driver?.high(enabled);
+}
+
+function art(catalog) {
+    if (artReady) return;
+    artReady = true;
+    for (let r = 1; r <= 3; r++) {
+        for (let c = 1; c <= 4; c++) {
+            const entry = catalog.images["bkg_caesar_battle_" + r + "_" + c];
+            const image = new Image();
+            image.alt = "";
+            if (entry) image.src = root + "/original/" + entry.original.sha256 + ".png";
+            $("art").append(image);
+        }
+    }
+}
+
+function select(id, field) {
+    const items = new Set(config.maps.map(m => m[field]));
+    for (const name of items) $(id).add(new Option(name, name));
+}
+
+async function boot() {
+    const [match, assets] = await Promise.all([response("match.json"), response("media.json")]);
+    config = await match.json();
+    media = await assets.text();
+    root = new URL(config.assets, location.href).href.replace(/\/$/, "");
+    saveKey = config.parts.map(p => p.name).join(".");
+    art(JSON.parse(media));
+    quality(preference("4x", "no") === "yes");
+    select("map", "title");
+    select("age", "epoch");
+    select("difficulty", "difficulty");
+    $("begin").disabled = false;
+    try {
+        pendingSave = await storage();
+        if (pendingSave && pendingSave.version === saveKey && config.maps.some(m => m.name === pendingSave.start)) {
+            $("load").hidden = false;
+            $("load").textContent = "Continue game · " + formatTime(pendingSave.ms);
+        }
+    } catch {
+        $("setup-message").textContent = "Browser storage unavailable. You can still play without saving.";
+    }
+}
+
+function decoderBridge(wasm) {
+    decoder = new Worker("decode-worker.js", { type: "module" });
+    const pending = new Map();
+    let sequence = 0, failed;
+    decoder.onerror = e => {
+        failed = Error(e.message);
+        for (const job of pending.values()) job.reject(failed);
+        pending.clear();
+    };
+    decoder.onmessage = ({ data }) => {
+        const job = pending.get(data.id);
+        pending.delete(data.id);
+        if (!job) return;
+        if (data.error) job.reject(data.error);
+        else job.resolve(data.rgba);
+    };
+    decoder.postMessage({ module: wasm });
+    const thread = decoder;
+    return (buffer, metadata) => new Promise((resolve, reject) => {
+        if (failed) return reject(failed);
+        const id = ++sequence;
+        pending.set(id, { resolve, reject });
+        thread.postMessage({ id, buffer, metadata }, [buffer]);
+    });
+}
+
+function failure(error) {
+    console.error(error);
+    shutdown();
+    $("setup-message").textContent = String(error.message || error).slice(-550);
+}
+
+function shutdown() {
+    ++run;
+    if (dialog.open) dialog.close();
+    worker?.terminate();
+    decoder?.terminate();
+    driver?.free();
+    driver = worker = decoder = state = null;
+    controls.clear();
+    paused = settled = busy = saving = false;
+    pressed = dragFrom = null;
+    lastUi = lastCommands = previousGroups = "";
+    debt = shown = 0;
+    $("groups").replaceChildren();
+    $("battle").hidden = $("loading").hidden = true;
+    $("lobby").hidden = settings.hidden = false;
+    $("save").disabled = false;
+    $("setup-message").textContent = "";
+    if (pendingSave?.version === saveKey) {
+        $("load").hidden = false;
+        $("load").textContent = "Continue game · " + formatTime(pendingSave.ms);
+    }
+}
+
+function resize() {
+    if (!driver || $("battle").hidden) return;
+    const scale = deviceScale();
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    canvas.width = Math.floor(w * scale);
+    canvas.height = Math.floor(h * scale);
+    driver.resize(w, h, scale);
+}
+
+async function begin(map, save) {
+    shutdown();
+    const token = run;
+    scenario = map;
+    settings.hidden = true;
+    $("loading").hidden = false;
+    $("status").textContent = "Loading the game…";
+    progress.value = 0;
+    try {
+        module ??= await WebAssembly.compileStreaming(response("client_bg.wasm"));
+        await init({ module_or_path: module });
+        if (token !== run) return;
+        const resumed = save ? await compress(save.bytes, true) : null;
+        if (token !== run) return;
+        const gl = new URLSearchParams(location.search).get("renderer") === "gl";
+        const view = await start(canvas, media, root, decoderBridge(module), $("quality").checked, gl);
+        if (token !== run) { view.free(); return; }
+        driver = view;
+        const local = worker = new Worker("worker.js");
+        local.onerror = event => { if (token === run) failure(Error(event.message || "Worker stopped")); };
+        local.onmessage = ({ data }) => {
+            if (token !== run) return;
+            try {
+                if (data.error) throw Error(data.error);
+                if (data.total) {
+                    progress.value = 85 * data.loaded / data.total;
+                    $("status").textContent = "Loading game data · " + Math.round(data.loaded / 1048576) + " / " +
+                        Math.ceil(data.total / 1048576) + " MiB";
+                } else if (data.initializing) {
+                    $("status").textContent = save ? "Restoring your game…" : "Preparing " + scenario.title + "…";
+                    progress.value = 90;
+                } else if (data.ready) {
+                    $("battle").hidden = false;
+                    $("lobby").hidden = true;
+                    resize();
+                    send(0);
+                } else if (data.reply) {
+                    driver.receive(data.reply, data.models || empty);
+                    busy = false;
+                    needsHud = true;
+                    if (!state) {
+                        refresh();
+                        if (save && state.checksum !== save.checksum) throw Error("Save did not restore correctly.");
+                        lastTime = performance.now();
+                        setPaused(Boolean(save));
+                        canvas.focus({ preventScroll: true });
+                        requestAnimationFrame(t => loop(t, token));
+                    }
+                    if (saving === "sent") {
+                        saving = "writing";
+                        refresh();
+                        if (!data.checkpoint) state.notices = JSON.parse(data.reply).frame.notices;
+                        savedData(data.checkpoint).then(() => {
+                            if (run === token) $("save").textContent = "Saved · " + formatTime(state.ms);
+                        }).catch(error => {
+                            if (run === token) $("save").textContent = "Save failed · " + error.message;
+                        }).finally(() => {
+                            if (run === token) { saving = false; $("save").disabled = false; }
+                        });
+                    }
+                }
+            } catch (e) { failure(e); }
+        };
+        local.postMessage({ scenario: scenario.key, resume: resumed }, resumed ? [resumed.buffer] : []);
+    } catch (e) { if (token === run) failure(e); }
+}
+
+function send(ticks) {
+    if (busy || !driver) return;
+    busy = true;
+    let request = driver.request(ticks);
+    if (saving === "requested") {
+        request = JSON.stringify({ ...JSON.parse(request), save: true });
+        saving = "sent";
+    }
+    worker.postMessage(request);
+}
+
+function setPaused(value) {
+    paused = value;
+    debt = 0;
+    $("pause").textContent = paused ? "▶" : "Ⅱ";
+    $("pause").setAttribute("aria-label", paused ? "Resume" : "Pause");
+    $("paused").hidden = !paused;
+}
+
+function loop(time, token) {
+    if (token !== run || !driver) return;
+    try {
+        const elapsed = Math.max(0, Math.min(time - lastTime, 200));
+        lastTime = time;
+        const active = !dialog.open && !document.hidden && !settled;
+        if (active && !paused) debt = Math.min(250, debt + elapsed * speed);
+        if (!busy && !settled) {
+            const ticks = !active || paused ? 0 : Math.min(10, Math.floor(debt / 25));
+            if (ticks || driver.has_orders() || saving === "requested") {
+                debt -= ticks * 25;
+                send(ticks);
+            }
+        }
+        if (active) {
+            const pressed = (...keys) => keys.some(k => controls.has(k)) ? 1 : 0;
+            const x = pressed("ArrowRight", "KeyD") - pressed("ArrowLeft", "KeyA");
+            const y = pressed("ArrowDown", "KeyS") - pressed("ArrowUp", "KeyW");
+            if (x || y) driver.pan(x * elapsed * 0.65, y * elapsed * 0.65);
+            const turn = pressed("KeyQ") - pressed("KeyE");
+            if (turn) driver.rotate(turn * elapsed * 0.0016);
+        }
+        if (driver.draw(elapsed / 1000)) shown++;
+        if (time - hudTime > 90 || needsHud && !shown) {
+            hudTime = time;
+            if (needsHud) refresh();
+            drawMap();
+            if (dialog.open) graphics();
+        }
+        requestAnimationFrame(t => loop(t, token));
+    } catch (e) { failure(e); }
+}
+
+function drawMap() {
+    const rgba = driver.minimap();
+    chart.putImageData(new ImageData(new Uint8ClampedArray(rgba.buffer), mini.width, mini.height), 0, 0);
+    const points = driver.viewport();
+    chart.beginPath();
+    for (let i = 0; i < 8; i += 2) chart.lineTo(points[i] * mini.width, points[i + 1] * mini.height);
+    chart.closePath();
+    chart.lineWidth = 1.35;
+    chart.strokeStyle = "#fff6ca";
+    chart.stroke();
+}
+
+function node(tag, text, cl) {
+    const el = document.createElement(tag);
+    if (text !== undefined) el.textContent = text;
+    if (cl) el.className = cl;
+    return el;
+}
+
+function picture(url, cl) {
+    const img = new Image();
+    img.src = url;
+    img.alt = "";
+    if (cl) img.className = cl;
+    return img;
+}
+
+function control(action, name, value) {
+    const b = node("button", name);
+    b.dataset.action = action;
+    b.dataset.value = value || 0;
+    return b;
+}
+
+function describe() {
+    const card = $("selection"), a = state.selected;
+    card.replaceChildren();
+    if (!a) {
+        card.append(node("h3", scenario.title), node("p", scenario.kind + " · " + scenario.difficulty + " AI"),
+            node("p", "Select citizens to gather resources or build. Choose the Capitol to train more."));
+        return;
+    }
+    if (a.icon) card.append(picture(a.icon, "portrait"));
+    card.append(node("h3", a.name + (state.count > 1 ? " × " + state.count : "")));
+    const hp = a.hp[1] > 0 ? a.hp[0] + " / " + a.hp[1] + " HP" : "";
+    card.append(node("p", [hp, a.status].filter(Boolean).join(" · "), "status"));
+    if (a.amount > 0) card.append(node("p", a.amount + " " + (resources[a.resource] || "remaining")));
+    if (a.abilities.garrison_limit) {
+        card.append(node("p", "Garrison " + a.garrisoned + " / " + a.abilities.garrison_limit));
+    }
+    if (a.abilities.transport) card.append(node("p", "Cargo " + a.cargo + " / " + a.abilities.capacity));
+    if (a.current) {
+        if (a.building && a.owner === state.local) {
+            const current = control("cancel-current", a.current + " \u00b7 " + a.remaining + "s  \u00d7", a.tech);
+            current.className = "production";
+            current.title = "Cancel current production";
+            card.append(current);
+        } else card.append(node("p", a.current + " \u00b7 " + a.remaining + "s"));
+    }
+    if (a.queue.length) {
+        const list = node("div", undefined, "queued");
+        const byTech = new Map();
+        for (const [id,name] of a.queue) {
+            if (!byTech.has(id)) byTech.set(id, { name, count: 0 });
+            byTech.get(id).count++;
+        }
+        for (const [id, { name, count }] of byTech) {
+            const remove = control("cancel-queued", count + " " + name + "  \u00d7", id);
+            remove.title = "Remove one from the queue. Shift-click to remove up to five.";
+            list.append(remove);
+        }
+        card.append(list);
+    }
+    if (state.count > 1) {
+        const list = node("div", undefined, "unitline");
+        for (const [id, name, icon] of state.units) {
+            const b = control("select", "", id);
+            b.title = name;
+            b.append(icon ? picture(icon) : name.charAt(0));
+            list.append(b);
+        }
+        card.append(list);
+    }
+}
+
+function commandButtons() {
+    const panel = $("orders"), a = state.selected;
+    panel.replaceChildren();
+    function add(type, name, symbol, hint) {
+        const button = control(type);
+        button.title = hint || name;
+        button.append(node("em", symbol), node("span", name, "label"));
+        if (state.intent === type) button.classList.add("active");
+        panel.append(button);
+    }
+    if (!a || a.owner !== state.local) {
+        panel.append(node("p", a ? "Select one of your own units to issue orders." :
+            "Drag to select a group. Right click to move, gather or attack. Press F1 for controls.", "guide"));
+        return;
+    }
+    for (const item of state.choices) {
+        const button = control("tech", "", item.id);
+        const cost = item.cost.map((n, i) => n > 0 ? n + " " + resources[i].toLowerCase() : "").filter(Boolean);
+        button.title = [item.action + " " + item.name, cost.join(", "), Math.ceil(item.duration / 1000) + "s",
+            item.available ? "" : "Requires more progress"].filter(Boolean).join(" · ");
+        if (item.cost.some((n, i) => n > state.player.resources[i])) button.classList.add("costly");
+        button.disabled = !item.available;
+        button.append(item.icon ? picture(item.icon) : node("em", "↑"), node("span", item.name, "label"));
+        panel.append(button);
+    }
+    const can = a.abilities;
+    if (a.mobile) {
+        add("move", "Move", "\u2197", "Move (M)");
+        add("stop", "Stop", "\u25a0", "Stop (X)");
+        if (can.gather) {
+            add("gather", "Gather", "\u2692", "Gather from a resource (G)");
+            if (a.worker) add("repair", "Repair", "\u271a", "Repair or finish a building (R)");
+            add("drop", "Drop off", "\u21e5");
+        } else if (can.heal) {
+            add("heal", "Heal", "\u271a");
+        } else if (can.convert) {
+            add("convert", "Convert", "\u2725");
+        } else if (!can.transport) {
+            add("attack", "Attack", "\u2694");
+        }
+        if (can.attack_ground) add("ground", "Target", "\u25ce", "Attack ground");
+        if (can.patrol) add("patrol", "Patrol", "\u21c4", "Shift-click to add points to a patrol route");
+        add("explore", "Explore", "\u2727", "Explore (F)");
+        if (can.garrison) add("garrison", "Garrison", "\u26eb", "Add citizens permanently to a building's population");
+        if (!can.transport) add("board", "Board", "\u21e8", "Board a transport or enter a fortress");
+    } else if (a.building && a.built) {
+        if (can.rally) add("rally", "Rally", "\u2691", "Set rally point");
+        if (can.tower) add("attack", "Attack", "\u2694");
+        if (can.granary) add("replant", "Replant", "\u2698", "Replant farms");
+        if (can.gate) add(a.locked ? "unlock" : "lock", a.locked ? "Unlock" : "Lock", "\u26bf");
+    }
+    if (can.transport) add("unload", "Unload", "\u21e9", "Choose a landing point");
+    function choose(type, title, options, current) {
+        const label = node("label", title, "tactics");
+        const menu = node("select");
+        menu.setAttribute("aria-label", title);
+        const prompt = new Option(title, "");
+        prompt.disabled = true;
+        menu.append(prompt);
+        for (const [value, text] of options) menu.append(new Option(text, value));
+        menu.value = current == null ? "" : String(current);
+        menu.onchange = () => {
+            if (menu.value) action(type, Number(menu.value));
+            menu.blur();
+            canvas.focus({preventScroll:true});
+            if (current == null) menu.value = "";
+        };
+        label.append(menu);
+        panel.append(label);
+    }
+    if (can.behavior) choose("behavior", "Stance", [[0,"Scout"], [1,"Stand ground"], [2,"Guard"], [5,"Aggressive"]], a.behavior);
+    if (can.formation && state.count > 1) choose("formation", "Formation", [
+        "Short line", "Long line", "Loose line", "Staggered line", "Deep wedge", "Shallow wedge", "Inward circle", "Outward circle"
+    ].map((text,id) => [id,text]));
+    if (can.disband) add("disband", "Disband", "\u21a9", "Disband the selection for a partial refund");
+    if (can.delete) add("delete", "Delete", "\u00d7", "Remove selected units (Delete)");
+    if (state.intent === "gate") add("turn-gate", "Rotate", "\u21bb", "Rotate gate (Tab)");
+    if (state.intent) add("cancel", "Cancel", "×", "Cancel (Esc)");
+}
+
+function refresh() {
+    state = JSON.parse(driver.hud());
+    needsHud = false;
+    const player = state.player;
+    $("epoch").textContent = state.epoch;
+    $("clock").textContent = formatTime(state.ms);
+    for (let i = 0; i < 5; i++) stock[i].textContent = player.resources[i];
+    stock[5].textContent = player.population.join("/");
+    $("idle").hidden = state.idle === 0;
+    $("idle").textContent = "Idle · " + state.idle;
+    $("intent").hidden = !state.mode;
+    $("intent").textContent = state.mode + " · Esc to cancel";
+    canvas.classList.toggle("target", Boolean(state.mode));
+    const hover = state.hover;
+    $("focus").hidden = !hover;
+    if (hover) $("focus").textContent = hover.name + (hover.amount > 0 ? " · " + hover.amount : "");
+    const ui = JSON.stringify([state.selected, state.units, state.count]);
+    if (lastUi !== ui) { lastUi = ui; describe(); }
+    const commands = JSON.stringify([state.selected?.class, state.selected?.owner, state.selected?.built,
+        state.selected?.behavior, state.selected?.locked, state.count, state.intent, state.choices,
+        state.choices.map(c => c.cost.some((n, i) => n > player.resources[i]))]);
+    if (commands !== lastCommands) { lastCommands = commands; commandButtons(); }
+    const groups = state.groups.join();
+    if (groups !== previousGroups) {
+        previousGroups = groups;
+        $("groups").replaceChildren();
+        state.groups.forEach((n, i) => {
+            if (n) $("groups").append(control("group", i + " · " + n, i));
+        });
+    }
+    const notice = driver.notice();
+    if (notice) notify(notice);
+    const sound = driver.sound();
+    if (sound && soundEnabled && !document.hidden) {
+        const cue = new Audio(root + "/audio/" + sound + ".wav");
+        cue.volume = 0.38;
+        cue.play().catch(() => {});
+    }
+    if (state.result && !settled) {
+        settled = true;
+        menu("end");
+    }
+}
+
+function graphics() {
+    const [original, high, pending, failed] = driver.stats();
+    $("graphics").textContent = [driver.backend(), original + " originals", high + " enhanced",
+        pending && pending + " loading", failed && failed + " unavailable"].filter(Boolean).join(" · ");
+}
+
+function menu(which = "pause") {
+    controls.clear();
+    debt = 0;
+    if (!dialog.open) dialog.showModal();
+    $("mode-title").textContent = scenario.title + " · " + formatTime(state.ms);
+    $("heading").textContent = {pause: "Game paused", end: state.result, help: "Controls", confirm: "Are you sure?"}[which];
+    $("options").hidden = which !== "pause";
+    $("instructions").hidden = which !== "help";
+    $("confirm").hidden = which !== "confirm";
+    $("summary").hidden = which !== "end";
+    $("restart").hidden = $("exit").hidden = which === "help" || which === "confirm";
+    $("summary").textContent = "Reached " + state.epoch + " · Population " + state.player.population[0];
+    $("audio").textContent = soundEnabled ? "Sound on" : "Sound off";
+    $("save").textContent = "Save game";
+    graphics();
+}
+
+function ask(text, action) {
+    confirmAction = action;
+    $("prompt").textContent = text;
+    menu("confirm");
+    $("cancel").focus();
+}
+
+function resume() {
+    dialog.close();
+    canvas.focus({ preventScroll: true });
+    lastTime = performance.now();
+    debt = 0;
+}
+
+function action(key, value = 0, e = {}) {
+    if (key === "delete" || key === "disband") {
+        const can = state.selected?.abilities;
+        if (state.selected?.owner !== state.local || !can?.[key]) return;
+        ask((key === "disband" ? "Disband " : "Delete ") + (state.count > 1 ? state.count + " selected units" : state.selected.name) + "?", () => {
+            resume();
+            driver.action(key, 0, false, false);
+            refresh();
+        });
+        return;
+    }
+    driver.action(key, value, Boolean(e.shiftKey), Boolean(e.ctrlKey || e.metaKey));
+    refresh();
+}
+
+settings.onsubmit = event => {
+    event.preventDefault();
+    const item = config.maps.find(m => m.title === $("map").value && m.epoch === $("age").value &&
+        m.difficulty === $("difficulty").value);
+    if (item) begin(item);
+};
+$("load").onclick = () => begin(config.maps.find(m => m.name === pendingSave.start), pendingSave);
+$("abort").onclick = shutdown;
+$("quality").onchange = e => quality(e.target.checked);
+$("high").onchange = e => quality(e.target.checked);
+$("audio").onclick = () => {
+    soundEnabled = !soundEnabled;
+    remember("sound", soundEnabled ? "on" : "off");
+    $("audio").textContent = soundEnabled ? "Sound on" : "Sound off";
+};
+$("menu").onclick = () => menu();
+$("help").onclick = $("controls").onclick = () => menu("help");
+$("close-help").onclick = $("cancel").onclick = () => menu();
+$("resume").onclick = resume;
+$("accept").onclick = () => confirmAction?.();
+$("save").onclick = () => {
+    if (saving) return;
+    saving = "requested";
+    $("save").disabled = true;
+    $("save").textContent = "Saving…";
+};
+$("fullscreen").onclick = async () => {
+    try {
+        if (document.fullscreenElement) await document.exitFullscreen();
+        else await document.documentElement.requestFullscreen();
+    } catch { $("graphics").textContent = "Full screen is unavailable in this browser."; }
+};
+$("resign").onclick = () => ask("Resigning ends this match in defeat.", () => {
+    resume();
+    action("resign");
+    setPaused(false);
+});
+$("exit").onclick = () => settled ? shutdown() : ask("Return to the menu? Unsaved progress will be lost.", shutdown);
+$("restart").onclick = () => settled ? begin(scenario) : ask("Restart this map from the beginning?", () => begin(scenario));
+$("pause").onclick = () => setPaused(!paused);
+$("speed").onclick = () => {
+    speed = speed === 4 ? 0.5 : speed * 2;
+    $("speed").textContent = speed + "×";
+};
+dialog.oncancel = e => {
+    e.preventDefault();
+    if (settled) return;
+    if (!$("options").hidden) resume();
+    else menu();
+};
+$("battle").addEventListener("click", e => {
+    const target = e.target.closest("[data-action]");
+    if (target && driver && state && !settled) action(target.dataset.action, Number(target.dataset.value) || 0, e);
+});
+
+function pointer(e, el) {
+    const r = el.getBoundingClientRect();
+    return [e.clientX - r.left, e.clientY - r.top];
+}
+canvas.oncontextmenu = mini.oncontextmenu = e => e.preventDefault();
+canvas.onpointerdown = e => {
+    if (!state || settled) return;
+    canvas.focus({ preventScroll: true });
+    canvas.setPointerCapture(e.pointerId);
+    const [x, y] = pointer(e, canvas);
+    pressed = e.button;
+    if (pressed === 1) {
+        dragFrom = [x, y];
+        e.preventDefault();
+    } else {
+        driver.press(x, y, e.button === 2, e.shiftKey, e.ctrlKey);
+        needsHud = true;
+    }
+};
+canvas.onpointermove = e => {
+    if (!state || settled) return;
+    const [x, y] = pointer(e, canvas);
+    if (dragFrom) {
+        driver.pan(dragFrom[0] - x, dragFrom[1] - y);
+        dragFrom = [x, y];
+    }
+    driver.point(x, y);
+    needsHud = true;
+};
+let click;
+canvas.onpointerup = e => {
+    if (!state) return;
+    if (pressed === 0) {
+        const [x, y] = pointer(e, canvas);
+        const twice = click && e.timeStamp - click.time < 360 && Math.hypot(click.x - x, click.y - y) < 8;
+        driver.release(x, y, e.shiftKey, e.ctrlKey, Boolean(twice));
+        click = { x, y, time: e.timeStamp };
+        refresh();
+    }
+    pressed = dragFrom = null;
+};
+canvas.onpointercancel = () => { dragFrom = pressed = null; if (driver) action("cancel"); };
+canvas.onpointerleave = () => { if (driver && !dragFrom) { driver.point(-10000, -10000); needsHud = true; } };
+canvas.addEventListener("wheel", e => {
+    if (!state) return;
+    e.preventDefault();
+    driver.zoom(...pointer(e, canvas), -Math.sign(e.deltaY));
+}, { passive: false });
+
+function miniAction(e, order) {
+    if (!state) return;
+    const [x, y] = pointer(e, mini);
+    driver.mini(x / mini.clientWidth, y / mini.clientHeight, order, e.shiftKey);
+    needsHud = true;
+}
+mini.onpointerdown = e => {
+    mini.setPointerCapture(e.pointerId);
+    miniAction(e, e.button === 2);
+};
+mini.onpointermove = e => { if (e.buttons === 1) miniAction(e, false); };
+
+const keys = {Home: "home", Period: "idle", Space: "center", KeyX: "stop", KeyG: "gather",
+    KeyM: "move", KeyR: "repair", KeyF: "explore", F4: "health"};
+const builds = {KeyB: 1071, KeyH: 1069, KeyT: 1074};
+window.addEventListener("keydown", e => {
+    if (!state || settled || dialog.open || e.altKey || e.target instanceof HTMLSelectElement) return;
+    const key = e.code;
+    const group = /^Digit[0-9]$/.test(key);
+    if ((e.ctrlKey || e.metaKey) && !group) return;
+    if (["KeyW", "KeyS", "KeyA", "KeyD", "KeyQ", "KeyE", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(key)) {
+        controls.add(key);
+    } else if (!e.repeat) {
+        if (key === "Escape") {
+            if (driver.has_intent()) action("cancel");
+            else menu();
+        } else if (key === "F1") menu("help");
+        else if (key === "F3" || key === "KeyP") setPaused(!paused);
+        else if (key === "Delete") action("delete");
+        else if (key === "Tab" && state.intent === "gate") action("turn-gate");
+        else if (group) action("group", Number(key.at(-1)), e);
+        else if (keys[key]) action(keys[key], 0, e);
+        else if (builds[key]) action("tech", builds[key], e);
+        else return;
+    }
+    e.preventDefault();
+});
+window.addEventListener("keyup", e => controls.delete(e.code));
+window.addEventListener("blur", () => controls.clear());
+window.addEventListener("resize", resize);
+document.addEventListener("visibilitychange", () => {
+    lastTime = performance.now();
+    debt = 0;
+    controls.clear();
+});
+boot().catch(failure);

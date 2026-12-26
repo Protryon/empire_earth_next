@@ -6,6 +6,7 @@ import hashlib
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import sys
@@ -15,6 +16,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 sys.path.insert(1, str(ROOT / "tools"))
+import media  # noqa: E402
 import probe  # noqa: E402
 import sim  # noqa: E402
 
@@ -22,9 +24,21 @@ OUT = ROOT / "build/wasm-client"
 SITE = OUT / "site"
 TARGET = ROOT / "build/client-target"
 ASSETS = SITE / "assets"
-SCENARIOS = [
-    ("valley", "Green Valley", "Continental", 2, "Medium"),
+MAPS = [
+    ("valley", "Green Valley", "Continental", 2),
+    ("plains", "Open Plains", "Plains", 77),
+    ("isles", "Twin Shores", "Large Islands", 42),
+    ("ridge", "The Highlands", "Highlands", 10),
 ]
+AGES = {0: "Prehistoric Age", 3: "Bronze Age", 5: "Middle Ages", 12: "Digital Age"}
+
+
+def settings():
+    for code, title, kind, seed in MAPS:
+        for age, label in AGES.items():
+            for difficulty in ("Medium", "Easy", "Hard"):
+                key = code if age == 0 and difficulty == "Medium" else f"{code}-{age}-{difficulty.lower()}"
+                yield dict(key=key, title=title, kind=kind, seed=seed, difficulty=difficulty, age=age, epoch=label)
 
 
 def build_worker():
@@ -43,13 +57,21 @@ def build_worker():
         shutil.copyfile(TARGET / probe.WORKER / "release" / name, SITE / name)
 
 
+def build_page():
+    probe.command("cargo", "build", "--release", "--target", probe.PAGE, "-p", "ee_web", "--locked")
+    bindgen = shutil.which("wasm-bindgen", path=str(probe.TOOLS / "bin")) or "wasm-bindgen"
+    probe.command(bindgen, "--target", "web", "--out-dir", SITE, "--out-name", "client", "--no-typescript",
+                  probe.cargo_target() / probe.PAGE / "release/ee_web.wasm")
+
+
 def scenarios(stage, exe):
-    for key, _, kind, seed, difficulty in SCENARIOS:
-        folder = OUT / "maps" / key
+    for item in settings():
+        folder = OUT / "maps" / item["key"]
         folder.mkdir(parents=True, exist_ok=True)
         probe.command(*sim.command(exe, stage, [
-            "--ai", "1", "--keep-human", "--human-defeat", "--seed", str(seed), "--engine", "ageofai",
-            "--cheats", "none", "--difficulty", difficulty, "--map-size", "Tiny", "--map-type", kind,
+            "--ai", "1", "--keep-human", "--human-defeat", "--seed", str(item["seed"]), "--engine", "ageofai",
+            "--cheats", "none", "--difficulty", item["difficulty"], "--map-size", "Tiny", "--map-type", item["kind"],
+            "--lobby", f"183=#{item['age']}",
             "--game-seconds", "12", "--save-at", f"1000={folder / 'start.ees'}",
             "--checksum-trace", str(folder / "full.txt"),
         ]))
@@ -91,12 +113,51 @@ def catalog(data, url):
     if url != "./assets/" and (urlsplit(url).scheme != "https" or not url.endswith("/")):
         raise SystemExit("--assets needs an HTTPS directory URL ending in /")
     maps = []
-    for key, title, kind, seed, difficulty in SCENARIOS:
-        blob = (OUT / "maps" / key / "start.ees").read_bytes()
-        maps.append(dict(key=key, title=title, kind=kind, seed=seed, difficulty=difficulty,
-                         name=publish(blob, "ees")))
+    for item in settings():
+        blob = (OUT / "maps" / item["key"] / "start.ees").read_bytes()
+        maps.append(dict(**item, name=publish(blob, "ees")))
     doc = dict(assets=url, maps=maps, parts=packs(data))
     (SITE / "match.json").write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
+
+
+def verify():
+    """Check what a static deployment would include, without contacting Cloudflare."""
+    files = [p for p in SITE.rglob("*") if p.is_file()]
+    shell = {"index.html", "host.js", "style.css", "_headers", "worker.js", "decode-worker.js",
+             "client.js", "client_bg.wasm", "ee_web_sim.js", "ee_web_sim.wasm", "match.json", "media.json"}
+    if not all((SITE / name).is_file() for name in shell):
+        raise SystemExit("Incomplete browser build")
+    if len(files) > 20_000:
+        raise SystemExit("More than 20,000 static files")
+    match = json.loads((SITE / "match.json").read_bytes())
+    media_doc = json.loads((SITE / "media.json").read_bytes())
+    expected = {item["name"] for item in match["parts"] + match["maps"]}
+    for image in media_doc["images"].values():
+        for key, directory in [("original", "original"), ("upscale", "4x")]:
+            if key in image:
+                expected.add(f"{directory}/{image[key]['sha256']}.png")
+    for obj in media_doc["objects"].values():
+        expected.update(f"audio/{obj[k]}.wav" for k in ("select", "confirm", "create") if obj[k])
+    size = largest = 0
+    for path in files:
+        name = path.relative_to(SITE).as_posix()
+        if path.is_symlink() or not path.resolve().is_relative_to(SITE.resolve()):
+            raise SystemExit(f"Unexpected link {name}")
+        length = path.stat().st_size
+        if not length or length > 25 << 20:
+            raise SystemExit(f"Empty file or larger than 25 MiB: {name}")
+        size += length
+        largest = max(largest, length)
+        if name in shell:
+            continue
+        if not re.fullmatch(r"assets/(?:[0-9a-f]{64}\.(?:pack|ees)|(?:4x|original)/[0-9a-f]{64}\.png|audio/[0-9a-f]{64}\.wav)", name):
+            raise SystemExit(f"Unexpected file in static site: {name}")
+        if hashlib.sha256(path.read_bytes()).hexdigest() != path.stem:
+            raise SystemExit(f"Checksum mismatch: {name}")
+        expected.discard(path.relative_to(ASSETS).as_posix())
+    if expected:
+        raise SystemExit(f"Missing asset: {min(expected)}")
+    print(f"PASS static site: {len(files):,} files, {size / 2**30:.3f} GiB, largest {largest / 2**20:.2f} MiB")
 
 
 def server(port):
@@ -109,20 +170,22 @@ def server(port):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["build", "serve", "test"])
+    parser.add_argument("action", choices=["build", "serve", "test", "verify"])
+    parser.add_argument("--all-maps", action="store_true", help="also compare every start to EE-SIM")
     parser.add_argument("--port", type=int, default=8787)
     parser.add_argument("--assets", default="./assets/")
+    parser.add_argument("--upscale", type=Path, help="optional Textures-4x directory")
     parser.add_argument("--data", default="open")
     parser.add_argument("--exe", type=Path, help="existing native ee-sim used for generating starts")
-    parser.add_argument("--only", nargs="+", choices=["worker", "maps", "catalog", "shell"])
+    parser.add_argument("--only", nargs="+", choices=["worker", "maps", "catalog", "media", "page", "shell"])
     args = parser.parse_args()
     os.chdir(ROOT)
     if args.action == "build":
         ASSETS.mkdir(parents=True, exist_ok=True)
-        parts = set(args.only or ("worker", "maps", "catalog", "shell"))
+        parts = set(args.only or ("worker", "maps", "catalog", "media", "page", "shell"))
         if "worker" in parts:
             build_worker()
-        if parts & {"maps", "catalog"}:
+        if parts & {"maps", "catalog", "media"}:
             stage = sim.prepare(args.data, "web-client")
             if "maps" in parts:
                 exe = args.exe
@@ -130,17 +193,34 @@ def main():
                     probe.command("cargo", "build", "--locked", "-p", "ee_game", "--bin", "ee-sim")
                     exe = probe.cargo_target() / "debug" / ("ee-sim.exe" if os.name == "nt" else "ee-sim")
                 scenarios(stage, exe.resolve(strict=True))
-            catalog(stage / "Data", args.assets)
+            if parts & {"maps", "catalog"}:
+                catalog(stage / "Data", args.assets)
+            if "media" in parts:
+                data = stage / "Data"
+                media.build(data, media.upscale_dir(data, sim.main_checkout(), args.upscale), SITE)
+        if "page" in parts:
+            build_page()
         if "shell" in parts:
-            shutil.copyfile(HERE / "client/worker.js", SITE / "worker.js")
+            for name in ["index.html", "style.css", "host.js", "worker.js", "_headers"]:
+                shutil.copyfile(HERE / "client" / name, SITE / name)
+            shutil.copyfile(HERE / "site/decode-worker.js", SITE / "decode-worker.js")
         print(SITE)
+        if not args.only:
+            verify()
+    elif args.action == "verify":
+        verify()
     elif args.action == "serve":
         print(f"http://127.0.0.1:{args.port}/", flush=True)
         with server(args.port) as site:
             site.serve_forever()
     else:
-        with server(0) as site:
-            probe.run_test(site, "client/worker-test.cjs", OUT)
+        verify()
+        tests = [("worker", []), ("controls", []), ("save", []), ("play", []), ("play", ["--gl"])]
+        if args.all_maps:
+            tests.append(("maps", []))
+        for name, flags in tests:
+            with server(0) as site:
+                probe.run_test(site, f"client/{name}-test.cjs", OUT, *flags)
 
 
 if __name__ == "__main__":

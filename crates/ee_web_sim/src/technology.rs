@@ -19,11 +19,12 @@ pub fn choice(world: &World, me: PlayerId, producer: ClassId, tech: u32) -> Opti
         return None;
     }
     let product = f.unit_class.filter(|_| f.makes_unit);
-    let place = product.and_then(|id| world.class(id)).is_some_and(|c| {
+    let unit = product.and_then(|id| world.class(id));
+    let place = unit.is_some_and(|c| {
         c.fields.is_land_building_class
             || matches!(
                 c.fields.category,
-                EEUnitCategory::kUnitCategoryBuilding | EEUnitCategory::kUnitCategoryBuilding19
+                EEUnitCategory::kUnitCategoryNavalBuilding | EEUnitCategory::kUnitCategorySpaceBuilding
             )
     });
     let cost = PreparedCost::in_world(world, node, Some(producer));
@@ -35,6 +36,8 @@ pub fn choice(world: &World, me: PlayerId, producer: ClassId, tech: u32) -> Opti
         duration: build_time(world, node),
         kind: f.kind,
         place,
+        wall: unit.is_some_and(|c| c.fields.is_wall && c.fields.category != EEUnitCategory::kUnitCategoryGate),
+        gate: unit.is_some_and(|c| c.fields.category == EEUnitCategory::kUnitCategoryGate),
         available: s.is_available(node),
     })
 }

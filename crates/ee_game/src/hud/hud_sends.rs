@@ -18,12 +18,7 @@ use crate::input::mouse_modes::AirportCommand;
 use ee_sim::ids::{PlayerId, SavedUnitId};
 use ee_sim::message_ids::GameMessageKind as Kind;
 
-/// One record message: its kind and its members in wire order.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Msg {
-    pub kind: Kind,
-    pub values: Vec<ActionValue>,
-}
+pub(crate) use ee_sim::controls::Command as Msg;
 
 /// An integer member (`long long`).
 pub(crate) fn int(v: i64) -> ActionValue {
@@ -147,9 +142,7 @@ pub(crate) fn icon_bar(order: Order) -> Msg {
 pub(crate) fn portrait(unit: ee_sim::ids::SavedUnitId, action: Cancellation) -> Msg {
     let id = int(i64::from(unit.raw()));
     match action {
-        Cancellation::Research(technology) => {
-            Msg { kind: Kind::RemoveTechnology, values: vec![id, long(technology.raw().into()), flag(1), flag(0)] }
-        }
+        Cancellation::Research(technology) => Msg::cancel(unit.raw(), technology.raw(), true, false),
         Cancellation::Improvement(attribute) => {
             Msg { kind: Kind::RemoveImprovement, values: vec![id, long(attribute as i64)] }
         }
@@ -199,23 +192,23 @@ pub(crate) fn rally(building: SavedUnitId, at: [f32; 2], target: Option<SavedUni
 /// Load uses the picked part directly. Heal and conversion target
 /// the part's parent. These messages use unsigned unit numbers.
 pub(crate) fn load_garrison(picked: SavedUnitId, first: SavedUnitId) -> Msg {
-    Msg { kind: Kind::LoadGarrison, values: vec![int(picked.raw().into()), int(first.raw().into()), int(0)] }
+    Msg::garrison(picked.raw(), first.raw())
 }
 
 pub(crate) fn unload(first: SavedUnitId, [x, y]: [i32; 2]) -> Msg {
-    Msg { kind: Kind::UnloadTransport, values: vec![int(first.raw().into()), int(x.into()), int(y.into())] }
+    Msg::unload(first.raw(), [x, y])
 }
 
 pub(crate) fn heal(picked: SavedUnitId) -> Msg {
-    Msg { kind: Kind::HealUnit, values: vec![int(picked.raw().into())] }
+    Msg::heal(picked.raw())
 }
 
 pub(crate) fn convert(picked: SavedUnitId, queued: bool) -> Msg {
-    Msg { kind: Kind::AttackUnit, values: vec![int(picked.raw().into()), int(queued.into()), int(1)] }
+    Msg::attack(picked.raw(), queued, true)
 }
 
 pub(crate) fn attack_ground([x, y]: [f32; 2]) -> Msg {
-    Msg { kind: Kind::AttackGround, values: vec![float(x), float(y)] }
+    Msg::attack_ground([x, y])
 }
 
 pub(crate) fn flare([x, y]: [i32; 2]) -> Msg {
