@@ -516,6 +516,7 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
             world.command(super::startup::update_data_paths);
             // (after the mods have run: they may add computer players)
             crate::cp_engine::load_manifest(&session.shared.log);
+            let _ = session.shared.ai_name.set(crate::computer_menu::ai_name);
             session.ai.configure_modules(crate::cp_engine::lua_modules());
             // the original tests the constant 1 here
             if !sim {

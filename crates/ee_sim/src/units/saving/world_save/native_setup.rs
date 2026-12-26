@@ -347,6 +347,7 @@ impl NativePlayers {
                 let cp =
                     world.player_mut(player.player).and_then(|p| p.computer_mut()).ok_or("missing native computer")?;
                 cp.objects.own_difficulty = ai.own_difficulty;
+                cp.objects.default_name = ai.default_name;
             }
         }
         // EE-SIM resumes the saved local player as the server. Even a

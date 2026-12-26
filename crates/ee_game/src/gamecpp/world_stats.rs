@@ -37,12 +37,21 @@ pub(crate) fn record_context(sim_world: &ee_sim::World) -> RecordContext {
     }
 }
 
-fn record_of(mut player: PlayerScore) -> ArchivedPlayer {
-    player.name.extend_from_slice(world_stats_suffix(player.suffix.unwrap_or(0)).as_bytes());
+/// The record's whole name: a computer that the game named goes by "<AI> (<difficulty>) #<n>".
+fn record_name(mut name: Vec<u8>, difficulty: Option<Vec<u8>>, suffix: Option<i32>) -> Vec<u8> {
+    if let Some(difficulty) = difficulty {
+        name.extend([b" (", &difficulty[..], b")"].concat());
+    }
+    name.extend_from_slice(world_stats_suffix(suffix.unwrap_or(0)).as_bytes());
+    name
+}
+
+/// `difficulty` names a difficulty by its index.
+fn record_of(player: PlayerScore, difficulty: impl Fn(u8) -> Option<Vec<u8>>) -> ArchivedPlayer {
     ArchivedPlayer {
         statistics: player.statistics,
         statistics_end_time: player.statistics_end_time,
-        name: player.name,
+        name: record_name(player.name, player.difficulty.and_then(difficulty), player.suffix),
         name_suffix: Vec::new(),
         tail: player.tail,
     }
@@ -85,7 +94,12 @@ pub(crate) fn record_statistics(sim_world: &mut ee_sim::World) {
     let players = roster(count, sim_world);
     let archive = ArchiveSettings { teams, recording: record_context(sim_world) };
     let result = scores.publish(sim_world, &players, archive);
-    let records = result.records.into_iter().map(record_of).collect();
+    let data = super::database::data();
+    let difficulty = |index: u8| {
+        let row = data.rules.game_options.difficulties.get(usize::from(index))?;
+        Some(super::wstr::text(row.name_id as u32))
+    };
+    let records = result.records.into_iter().map(|player| record_of(player, difficulty)).collect();
     let previous = &sim_world.stats_history;
     sim_world.stats_history = std::sync::Arc::new(StatsHistory {
         records,
@@ -145,6 +159,16 @@ mod tests {
             )),
             [0, 0]
         );
+    }
+
+    #[test]
+    fn a_computer_that_the_game_named_has_its_difficulty_before_its_number() {
+        let shown = |difficulty: Option<&[u8]>, suffix| {
+            record_name(b"Classic".to_vec(), difficulty.map(<[u8]>::to_vec), suffix)
+        };
+        assert_eq!(shown(Some(b"Hard"), Some(1)), b"Classic (Hard) #1");
+        assert_eq!(shown(None, Some(1)), b"Classic #1");
+        assert_eq!(shown(None, None), b"Classic");
     }
 
     #[test]

@@ -22,6 +22,9 @@ impl Shutdown {
     }
 }
 
+/// An AI's name for texts by its id; None for an AI without one.
+pub type AiName = fn(&[u8]) -> Option<Vec<u8>>;
+
 /// Independently synchronized records shared with the presentation thread.
 /// Each World has its own allocation. Ordered teardown can access these
 /// records while the unit arena is already borrowed.
@@ -46,6 +49,8 @@ pub struct SharedWorld {
     /// The local player is out of the game or only watches it. The network threads read it to hold back the orders
     /// such a player may not send.
     pub local_player_out: std::sync::atomic::AtomicBool,
+    /// The game's names for the AIs, in the language of this copy of the game.
+    pub ai_name: std::sync::OnceLock<AiName>,
 }
 
 /// A manager can outlive the worker while releasing media. Its resources
@@ -64,6 +69,16 @@ pub struct EffectResources {
 }
 
 impl SharedWorld {
+    /// A player's name for texts: the AI of a computer player that the game named, the stored name of any other. The
+    /// stored one is in the saves and the checksums, and stays as it is.
+    pub fn shown_name(&self, player: &super::player::Player) -> Vec<u8> {
+        let named_by_game = player.computer().is_some_and(|cp| cp.objects.default_name);
+        let ai_name = self.ai_name.get().filter(|_| named_by_game);
+        ai_name
+            .and_then(|name| name(&crate::ai::next_state::LiveNext::ai_of(player)))
+            .unwrap_or_else(|| player.names.name.bytes_vec())
+    }
+
     /// Share one set of handles across effect creation, stepping, rendering
     /// and staged managers. No catalog data or clock state is copied.
     pub fn effect_resources(&self) -> &Arc<EffectResources> {
@@ -121,6 +136,7 @@ impl Default for SharedWorld {
             camera: Default::default(),
             ghost_units: Default::default(),
             local_player_out: Default::default(),
+            ai_name: Default::default(),
         }
     }
 }

@@ -133,8 +133,7 @@ pub fn engine_name_in(
 
 /// port: a computer player's AI id (empty: none yet), as the Diplomacy screen shows it.
 pub fn engine_ai_of(player: &crate::world::Player) -> Vec<u8> {
-    let Some(cp) = player.computer() else { return Vec::new() };
-    LiveNext::existing(&cp.objects).map(|state| state.apply(|s| s.ai.clone())).unwrap_or_default()
+    LiveNext::ai_of(player)
 }
 
 pub(crate) fn engine_name_of(player: &crate::world::Player) -> Vec<u8> {

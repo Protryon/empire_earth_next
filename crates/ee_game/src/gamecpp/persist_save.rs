@@ -27,15 +27,6 @@ struct Muted {
     music: f32,
 }
 
-/// The only addition in 0.304 is the shared dialogue clock. Keep ordinary
-/// saves byte-for-byte unchanged. This exception ends at the next format.
-pub(crate) fn game_version(world: &ee_sim::World) -> SaveVersion {
-    match SaveVersion::CURRENT {
-        SaveVersion { major: 0, minor: 304 } if !world.scenario().shares_messages() => SaveVersion::minor(303),
-        version => version,
-    }
-}
-
 /// BuildSaveGameChunks: the chunks a save writes, in chunk order (each new; the game objects only borrowed). A game that
 /// was loaded from a file without weather has none to write.
 pub(crate) fn build_chunks(owner: &crate::sim_world::WorldCell, sim_world: &ee_sim::World) -> Vec<SaveChunk> {
@@ -84,7 +75,7 @@ fn fill_header(name: &[u8], header: &mut super::persist_parts::Header, list: &[S
     let f = &mut header.fields;
     f.name.assign_bytes(name);
     f.description.assign_bytes(b"No game description provided.");
-    f.version = game_version(sim_world);
+    f.version = SaveVersion::CURRENT;
     f.player_names.assign_bytes(&player_names_text(&names));
     f.date.assign_bytes(&date);
     f.rows = sim_world.tech().rows().clone();
@@ -1150,18 +1141,6 @@ mod tests {
         assert!(misplaced_rows(&old, &world).is_empty());
         let many: Vec<String> = ["a", "b", "c", "d", "e", "f", "g"].map(str::to_string).to_vec();
         assert_eq!((id_list(&many[..2]), id_list(&many)), ("a, b".into(), "a, b, c, d, e (+2)".into()));
-    }
-
-    #[test]
-    fn the_shared_clock_chooses_the_save_format_even_with_an_empty_queue() {
-        let mut world = ee_sim::World::new();
-        let manager = ee_sim::scenario::stream::new_offline_manager(world.scenario_mut());
-        world.world_record.scenario_manager = Some(manager);
-        assert_eq!(game_version(&world), SaveVersion::minor(303));
-        world.begin_scenario_messages(true, false);
-        assert_eq!(game_version(&world), SaveVersion::CURRENT);
-        world.begin_scenario_messages(false, false);
-        assert_eq!(game_version(&world), SaveVersion::minor(303));
     }
 
     #[test]
