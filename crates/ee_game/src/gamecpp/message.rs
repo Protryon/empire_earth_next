@@ -374,31 +374,23 @@ fn computer_ai(owner: &crate::sim_world::WorldCell, m: &NetMessage, sim_world: &
         return;
     }
     let Ok(id) = usize::try_from(get_i32(m, 1)) else { return };
-    let Some((choice, ai)) = u32::try_from(get_i32(m, 2))
-        .ok()
-        .map(ComputerEngine::from_number)
-        .and_then(|c| Some((c, crate::cp_engine::entry_by_choice(c)?)))
+    let Some(ai) =
+        u32::try_from(get_i32(m, 2)).ok().map(ComputerEngine::from_number).and_then(crate::cp_engine::entry_by_choice)
     else {
         return;
     };
     let Ok(difficulty) = u8::try_from(get_i32(m, 3)) else { return };
-    let Some((cp, difficulty_id, old)) = (|world: &mut ee_sim::World| {
-        let name_id = world.data().rules.game_options.difficulties.get(usize::from(difficulty))?.name_id;
-        let seat = ee_sim::world::WorldView::from_world(world)?.player(id)?.player();
-        if !seat.is_computer() {
-            return None;
-        }
-        let cp = ee_sim::ai::CpHandle::for_player(seat)?;
-        let old = ee_sim::ai::next_game::engine_ai_of(seat);
-        ee_sim::cp::difficulty::set_in(world, cp.player_handle(), Some(difficulty));
-        Some((cp, name_id, old))
-    })(sim_world) else {
+    let Some(target) = PlayerId::from_index(id) else { return };
+    let Some((player, old, difficulty_id)) =
+        ee_sim::ai::next_game::change_computer(owner, target, &ai.id, difficulty, sim_world)
+    else {
         return;
     };
-    let player = cp.player_handle();
-    let switched = !old.is_empty() && old != ai.id;
-    if switched {
-        crate::ai_host::engine_set_fresh(owner, cp, choice, sim_world);
+    let civilization = crate::civilization::profile::Text::Civilization.read(player, sim_world);
+    let player_name =
+        if civilization.is_empty() { crate::gamecpp::shown_player_name(player, sim_world) } else { civilization };
+    let difficulty_name = wstr::text(difficulty_id as u32);
+    let text = if let Some(old) = old {
         crate::ai_host::engine_log(
             &sim_world.shared.log,
             &format!(
@@ -407,12 +399,6 @@ fn computer_ai(owner: &crate::sim_world::WorldCell, m: &NetMessage, sim_world: &
                 String::from_utf8_lossy(&old)
             ),
         );
-    }
-    let civilization = crate::civilization::profile::Text::Civilization.read(player, sim_world);
-    let player_name =
-        if civilization.is_empty() { crate::gamecpp::shown_player_name(player, sim_world) } else { civilization };
-    let difficulty_name = wstr::text(difficulty_id as u32);
-    let text = if switched {
         let ai_name = crate::computer_menu::ai_name(&ai.id).unwrap_or_default();
         format_texts(&wstr::text(IDS_COMPUTER_AI_CHANGED), &[&player_name, &ai_name, &difficulty_name])
     } else {

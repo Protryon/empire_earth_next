@@ -5,10 +5,10 @@
 //! `menu::diplomacy`.
 
 use super::ScreenId;
+#[cfg(not(target_os = "unknown"))]
 use ee_base::string_ids;
+use ee_data::{ids::PlayerId, player::ComputerEngine};
 use ee_iced::{Element, FlatButton, PanelSkin, SkinnedPanel, SkinnedToggle, ToggleSkin, UiRenderer};
-use ee_sim::ai::seat::ComputerEngine;
-use ee_sim::ids::PlayerId;
 use iced_core::{Color, ContentFit, Length, Rectangle, Size};
 use iced_widget::{image, Stack};
 
@@ -17,14 +17,17 @@ use super::toolkit_text::{Align, ControlFont, FontCache, FontScale, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::computer_menu::{self, ComputerAi, ComputerChoice};
 use crate::hud::resource::Resource;
-use crate::menu::diplomacy::{opponents, Cell, Control, DiplomacyEvent, DiplomacyHost, ROWS};
+#[cfg(not(target_os = "unknown"))]
+use crate::menu::diplomacy::{opponents, DiplomacyHost};
+use crate::menu::diplomacy::{Cell, Control, DiplomacyEvent, ROWS};
 
 /// Snapshot reads can run while another dialog covers diplomacy.
+#[cfg(not(target_os = "unknown"))]
 fn model(nav: &mut super::nav::Nav) -> Option<&mut super::nav::Model> {
     nav.model_of(crate::iced_ui::ScreenId::Diplomacy)
 }
 
-#[cfg(not(test))]
+#[cfg(not(any(test, target_os = "unknown")))]
 pub(crate) fn with_model<R>(f: impl FnOnce(&mut super::nav::Model) -> R) -> Option<R> {
     super::mailbox(|m| model(&mut m.nav).map(f))
 }
@@ -128,7 +131,7 @@ const RECT_CLEAR: [f32; 4] = [0.40273705, 0.7887875, 0.597263, 0.82659715];
 const RECT_CANCEL: [f32; 4] = [0.7478006, 0.7887875, 0.9423265, 0.82659715];
 
 /// One visible opponent row in the diplomacy table.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct OpponentRow {
     /// Toolkit row index (0..15) used for layout & probe keys.
     pub row_index: usize,
@@ -162,7 +165,7 @@ impl OpponentRow {
 }
 
 /// Snapshot of the diplomacy dialog's labels, local player info, and opponent rows (read on the UI thread).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Snapshot {
     pub title: String,
     pub chat_header: String,
@@ -207,6 +210,7 @@ impl Snapshot {
         computer_menu::choices(&self.computer_ais)
     }
 
+    #[cfg(not(target_os = "unknown"))]
     pub fn read(host: &mut impl DiplomacyHost, sim_world: &mut ee_sim::World) -> Snapshot {
         let mut string =
             |id: u32, sim_world: &mut ee_sim::World| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();
@@ -347,14 +351,35 @@ pub enum Message {
     Cancel,
 }
 
+// Only row controls appear in actions. Use the form's own checked
+// numbering for the wire representation.
+mod row_control {
+    use super::Control;
+    use serde::{Deserialize, Deserializer, Serializer};
+    pub fn serialize<S: Serializer>(control: &Control, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_u32(control.number())
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Control, D::Error> {
+        Control::in_rows(u32::deserialize(d)?).ok_or_else(|| serde::de::Error::custom("Invalid diplomacy cell"))
+    }
+}
+
 /// Actions sent from the graphics thread back to the UI thread.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Action {
     /// A check box (custom chat or allied) set on the screen's model (its check fires the diplomacy
     /// event the open hung on it).
-    ToggleCheckbox { control: Control, checked: bool },
+    ToggleCheckbox {
+        #[serde(with = "row_control")]
+        control: Control,
+        checked: bool,
+    },
     /// Dispatch a tribute raise/lower event with the target button control as the event entity.
-    TributeClick { control: Control, event: DiplomacyEvent },
+    TributeClick {
+        #[serde(with = "row_control")]
+        control: Control,
+        event: DiplomacyEvent,
+    },
     /// Dispatch a form-level diplomacy event (`Clear`, `Cancel`).
     Event(DiplomacyEvent),
     /// OK: port: each changed computer sent (player, AI and difficulty), then the
@@ -483,6 +508,19 @@ impl DiplomacyDialog {
     pub fn set_snapshot(&mut self, snapshot: Snapshot) {
         self.snapshot = snapshot;
         self.open_menu = None;
+    }
+
+    /// Tribute replies can arrive while the user is choosing an AI.
+    /// Preserve local choices and the open drop-down until OK or Cancel.
+    pub fn refresh_snapshot(&mut self, mut snapshot: Snapshot) {
+        for row in &mut snapshot.rows {
+            if let Some(old) =
+                self.snapshot.rows.iter().find(|r| r.player_id == row.player_id && r.computer == row.computer)
+            {
+                row.chosen = old.chosen;
+            }
+        }
+        self.snapshot = snapshot;
     }
 
     pub fn snapshot(&self) -> &Snapshot {
@@ -777,6 +815,8 @@ impl DiplomacyDialog {
                 let btn = FlatButton::new(skin, tkey, amount.to_string())
                     .placed_label(placed_amount)
                     .on_press(Message::RaiseTribute { row: idx, resource: res });
+                let btn =
+                    iced_widget::mouse_area(btn).on_right_release(Message::LowerTribute { row: idx, resource: res });
                 layers.push(theme::place(btn, tr.x, tr.y, Length::Fixed(tr.width), Length::Fixed(tr.height)));
             }
         }
@@ -861,6 +901,7 @@ impl DiplomacyDialog {
     }
 }
 
+#[cfg(not(target_os = "unknown"))]
 fn color_bytes(color: [f32; 3]) -> [u8; 3] {
     color.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8)
 }

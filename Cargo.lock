@@ -1284,6 +1284,7 @@ dependencies = [
  "bytes",
  "csv",
  "ee_base",
+ "serde",
 ]
 
 [[package]]

@@ -210,6 +210,7 @@ impl View {
             Message::CivBuilder(msg) => {
                 self.match_forms.build(msg);
             }
+            Message::Diplomacy(msg) => self.match_forms.negotiate(msg, self.controls.mods().shift),
             Message::CivChoice(msg) => self.match_forms.choose(msg),
             Message::Hud(message) => {
                 let mut events = Vec::new();
@@ -455,6 +456,9 @@ impl View {
                 self.match_forms.scale(target.scale());
                 drawn.push(key);
                 let element = match key {
+                    ScreenId::Diplomacy => {
+                        self.match_forms.diplomacy.view::<ee_iced::Renderer>(size).map(Message::Diplomacy)
+                    }
                     ScreenId::CivBuilder => {
                         self.match_forms.builder.view::<ee_iced::Renderer>(size).map(Message::CivBuilder)
                     }

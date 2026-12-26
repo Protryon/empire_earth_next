@@ -35,6 +35,7 @@ enum Message {
     Staging(ee_game::iced_ui::lobby_staging::Message),
     Settings(ee_game::iced_ui::settings::Message),
     Summary(post_game::Message),
+    Diplomacy(ee_game::iced_ui::diplomacy::Message),
     Choice(ee_game::iced_ui::civ_choice::Message),
     Builder(ee_game::iced_ui::civ_builder::Message),
     Chat(chat_input::Message),
@@ -217,7 +218,8 @@ impl BrowserUi {
         self.canvas.resize(width, height, logical)
     }
 
-    pub fn pointer(&mut self, x: f32, y: f32, button: i8, down: bool) {
+    pub fn pointer(&mut self, x: f32, y: f32, button: i8, down: bool, shift: bool) {
+        self.canvas.shift = shift;
         self.canvas.mouse(Point::new(x / self.css_scale, y / self.css_scale), button, down);
     }
 
@@ -321,6 +323,13 @@ impl BrowserUi {
                     screen.set_pointer_rest(elapsed, self.canvas.position);
                     screen.view(size).map(Message::Summary)
                 }
+                ScreenId::Diplomacy => forms
+                    .match_forms
+                    .as_ref()
+                    .ok_or("Missing game dialogs")?
+                    .diplomacy
+                    .view(size)
+                    .map(Message::Diplomacy),
                 ScreenId::CivBuilder => {
                     let builder = &mut forms.match_forms.as_mut().ok_or("Missing game dialogs")?.builder;
                     builder.set_pointer_rest(elapsed, self.canvas.position);
@@ -479,6 +488,10 @@ impl BrowserUi {
             }
             Message::Builder(msg) => {
                 return forms.match_forms.as_mut()?.build(msg).then(|| json!({"click":true}));
+            }
+            Message::Diplomacy(msg) => {
+                forms.match_forms.as_mut()?.negotiate(msg, self.canvas.shift);
+                return Some(json!({"click":true}));
             }
             Message::Choice(msg) => {
                 forms.match_forms.as_mut()?.choose(msg);

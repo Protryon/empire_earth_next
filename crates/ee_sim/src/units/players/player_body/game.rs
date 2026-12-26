@@ -268,6 +268,19 @@ pub struct RetirementPause {
 }
 
 impl PlayerRetirement {
+    /// Drive retirement through any callbacks into the live world.
+    pub fn finish(
+        mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        world: &mut crate::World,
+    ) -> Option<Box<crate::world::Player>> {
+        loop {
+            self = match self.advance(world) {
+                Break(player) => return player,
+                Continue(pause) => pause.resume(owner, world)?,
+            };
+        }
+    }
     pub fn reset_scripts(player: PlayerHandle) -> Self {
         Self { player, reason: Retirement::Reset, phase: Phase::Scripts(Scripts::Detach(Retirement::Reset)) }
     }

@@ -179,8 +179,27 @@ pub(super) fn pay_from_held(world: &mut World, from: PlayerHandle, resource: Res
     let Some(player) = world.player_by_handle_mut(from) else { return 0 };
     let fee = player.fields.tribute_fee;
     let Some(held) = tribute_held(player, resource) else { return 0 };
-    let paid = amount.min(*held);
-    *held -= paid.saturating_add((fee * paid as f32) as u32).min(*held);
+    // The reservation includes the fee. An oversized order must never
+    // turn the fee into a gift. Use the same truncation as the form, even
+    // with a scenario-defined fee and a partially funded reservation.
+    let cost = |gift: u32| u64::from(gift) + u64::from((fee * gift as f32) as u32);
+    let mut paid = amount.min(*held);
+    // A capped click followed by the last affordable unit can truncate
+    // the fee twice. The original form can be one unit short of floor(total * fee).
+    let limit = u64::from(*held) + 1;
+    if cost(paid) > limit {
+        let mut high = paid;
+        paid = 0;
+        while high - paid > 1 {
+            let mid = paid + (high - paid) / 2;
+            if cost(mid) <= limit {
+                paid = mid;
+            } else {
+                high = mid;
+            }
+        }
+    }
+    *held -= cost(paid).min(u64::from(*held)) as u32;
     paid
 }
 

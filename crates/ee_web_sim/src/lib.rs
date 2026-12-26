@@ -39,8 +39,21 @@ pub type ScoreReport = Box<dyn FnOnce(&mut NativeSession, PlayerId, &str) -> Res
 pub type Interface =
     Box<dyn FnMut(&mut NativeSession, PlayerId, serde_json::Value) -> Result<serde_json::Value, String>>;
 
+/// A desktop diplomacy message with its optional resolved manifest id.
+pub struct Negotiation {
+    pub command: ee_sim::controls::Command,
+    pub ai: Option<&'static [u8]>,
+}
+
+/// Operations that need the live manifest, localization or Iced.
+pub struct Host {
+    pub interface: Interface,
+    pub civilizations: fn(&ee_sim::World) -> Civilizations,
+    pub diplomacy: fn(&ee_sim::World, PlayerId, ee_web_api::Diplomacy) -> Result<Negotiation, &'static str>,
+}
+
 pub struct Game {
-    interface: Option<Interface>,
+    host: Host,
     report: Option<ScoreReport>,
     final_frame: Option<Box<ee_web_api::Frame>>,
     engines: &'static [Entry],
@@ -69,7 +82,7 @@ impl Game {
         seat: Option<u8>,
         report: ScoreReport,
         generate: impl FnOnce() -> Result<ee_sim::World, String>,
-        load_civilizations: fn(&ee_sim::World) -> Civilizations,
+        host: Host,
     ) -> Result<Self, String> {
         if seat.is_some_and(|n| n > 1 || checkpoint.is_some()) {
             return Err("A duel needs two valid seats and a new game".into());
@@ -100,7 +113,7 @@ impl Game {
         };
         // Both peers and restored humans verify presets against the exact
         // catalog used by the AI, including the mod's ordered upgrades.
-        let civilizations = session.inspect(load_civilizations);
+        let civilizations = session.inspect(host.civilizations);
         let me = match (duel, seat) {
             (Some(players), Some(index)) => players[usize::from(index)],
             _ => session.local_player().ok_or("No local seat")?,
@@ -110,7 +123,7 @@ impl Game {
         }
         let mut game = Self {
             report: Some(report),
-            interface: None,
+            host,
             final_frame: None,
             models: models::Library::new(&root.join("Models"))?,
             engines,
@@ -199,6 +212,21 @@ impl Game {
             let mut chose = false;
             for order in orders {
                 self.sequence = self.sequence % 254 + 1;
+                if order.kind == "diplomacy" {
+                    if let Some(action) = order.diplomacy {
+                        if self.duel.is_some() && matches!(action, ee_web_api::Diplomacy::Computer { .. }) {
+                            continue;
+                        }
+                        match self.session.inspect(|world| {
+                            orders::Packet::diplomacy(world, player, action, &self.host, self.sequence)
+                        }) {
+                            Ok(commands) => packets.extend(commands),
+                            Err(note) if player == self.viewer => notes.push(note.to_owned()),
+                            Err(_) => {}
+                        }
+                    }
+                    continue;
+                }
                 if order.kind == "cheat" && !cheats_enabled {
                     continue;
                 }
@@ -347,11 +375,6 @@ impl Game {
         std::mem::take(&mut self.models.bytes)
     }
 
-    pub fn with_interface(mut self, interface: Interface) -> Self {
-        self.interface = Some(interface);
-        self
-    }
-
     pub fn reply(&mut self, bytes: &[u8]) -> Vec<u8> {
         let dispatch = |mut request: Request| {
             if let Some(input) = request.interface.take() {
@@ -364,8 +387,7 @@ impl Game {
                 {
                     return Err("A form request cannot carry simulation input".to_owned());
                 }
-                let callback = self.interface.as_mut().ok_or("Missing interface")?;
-                let output = callback(&mut self.session, self.viewer, input)?;
+                let output = (self.host.interface)(&mut self.session, self.viewer, input)?;
                 return serde_json::to_vec(&serde_json::json!({"interface":output})).map_err(|e| e.to_string());
             }
             serde_json::to_vec(&self.step(request)?).map_err(|e| e.to_string())

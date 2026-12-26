@@ -11,6 +11,7 @@ use crate::ui_runtime::world_form::{self, FormKey};
 use ee_sim::{ids::SavedUnitId, World};
 
 mod dialogs;
+pub(crate) use dialogs::diplomacy::resolve as diplomacy;
 
 pub(crate) fn interface(cell: &'static crate::sim_world::WorldCell, online: bool) -> ee_web_sim::Interface {
     use crate::hud::main_game::{next_hidden_mode, HiddenUnits};

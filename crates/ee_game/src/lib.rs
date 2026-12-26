@@ -221,6 +221,7 @@ pub fn run_sim(args: &[String]) -> i32 {
 pub mod hud {
     pub mod icons;
     pub mod panel_layout;
+    pub mod resource;
     pub mod types;
 }
 
@@ -242,6 +243,7 @@ pub mod iced_ui {
     pub mod chat_log;
     pub mod civ_builder;
     pub mod civ_choice;
+    pub mod diplomacy;
     mod drop_list;
     pub mod file_picker;
     pub mod hud;
@@ -283,6 +285,8 @@ pub mod menu {
     #[path = "chat/events.rs"]
     pub mod chat;
     pub mod command;
+    #[path = "diplomacy/events.rs"]
+    pub mod diplomacy;
     pub mod main_game_options;
     pub(crate) mod numbers;
     #[path = "post_game/events.rs"]

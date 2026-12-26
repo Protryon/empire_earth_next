@@ -25,3 +25,4 @@ bytemuck = { version = "1", features = ["derive", "min_const_generics"] }
 ee_base = { path = "../ee_base" }
 # text.rs: the CSV tables' records (docs/MODERNIZATION_PLAN.md A6)
 csv = "1.4.0"
+serde = { version = "1.0.229", features = ["derive"] }

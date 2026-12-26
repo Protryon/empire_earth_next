@@ -177,7 +177,7 @@ impl BrowserUi {
         match self.screen {
             ScreenId::Settings => self.change_settings(ee_game::iced_ui::settings::Message::Cancel),
             ScreenId::LobbyInternet | ScreenId::LobbyDialogs | ScreenId::LobbyStaging => self.lobby_escape(),
-            ScreenId::CivChoice | ScreenId::CivBuilder => {
+            ScreenId::Diplomacy | ScreenId::CivChoice | ScreenId::CivBuilder => {
                 self.forms.as_mut()?.match_forms.as_mut()?.cancel();
                 Some(json!({"click":true}))
             }

@@ -221,7 +221,10 @@ pub fn open(root: &Path, start: Option<&NewGame>, seat: Option<u8>, checkpoint: 
             let start = start.ok_or("This older save does not contain a compatible world.")?;
             cell.command(|w| generate(&session, cell, start, w))
         },
-        match_civilizations,
+        ee_web_sim::Host {
+            interface: crate::iced_ui::worker::interface(cell, seat.is_some()),
+            civilizations: match_civilizations,
+            diplomacy: crate::iced_ui::worker::diplomacy,
+        },
     )
-    .map(|game| game.with_interface(crate::iced_ui::worker::interface(cell, seat.is_some())))
 }

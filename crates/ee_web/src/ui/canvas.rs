@@ -13,6 +13,7 @@ use web_sys::{CanvasRenderingContext2d, ImageData};
 pub(super) struct Canvas {
     pub session: Session<ScreenId>,
     pub position: Point,
+    pub shift: bool,
     pub size: Size,
     pub dirty: bool,
     renderer: Renderer,
@@ -26,6 +27,7 @@ impl Canvas {
     pub fn new(target: CanvasRenderingContext2d) -> Self {
         Self {
             session: Session::default(),
+            shift: false,
             position: Point::new(-1., -1.),
             size: Size::new(1., 1.),
             renderer: Renderer::new(Font::DEFAULT, Pixels(16.0)),
@@ -61,6 +63,7 @@ impl Canvas {
     }
 
     pub fn modifiers(&mut self, flags: u8) -> Modifiers {
+        self.shift = flags & Modifiers::SHIFT.bits() != 0;
         let mut modifiers = Modifiers::empty();
         for flag in [Modifiers::SHIFT, Modifiers::CONTROL, Modifiers::ALT, Modifiers::GUI] {
             if flags & flag.bits() != 0 {

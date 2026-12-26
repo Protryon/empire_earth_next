@@ -1,11 +1,13 @@
 //! Events sent to the game thread, and the Iced content returned after
 //! the regular desktop controllers have processed those events.
-use crate::iced_ui::{civ_builder, civ_choice, ui_db::UiDb, ScreenId};
+use crate::iced_ui::{civ_builder, civ_choice, diplomacy, ui_db::UiDb, ScreenId};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Command {
+    Diplomacy,
+    Negotiate { action: diplomacy::Action, shift: bool },
     Civilization,
     Choose(civ_choice::Action),
     Build(Vec<civ_builder::Action>),
@@ -15,6 +17,7 @@ pub enum Command {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Change {
+    Diplomacy { snapshot: Box<diplomacy::Snapshot>, orders: Vec<ee_web_api::Order> },
     Choice(civ_choice::Snapshot),
     Builder(Box<civ_builder::Snapshot>),
     Question(String),
@@ -26,6 +29,7 @@ pub enum Change {
 /// The peer that draws the HUD owns its local Iced forms and forwards
 /// their actions in order, including clicks between two game-thread reads.
 pub struct View {
+    pub diplomacy: diplomacy::DiplomacyDialog,
     pub choice: civ_choice::CivChoiceScreen,
     pub builder: civ_builder::CivBuilderScreen,
     pub question: Option<String>,
@@ -37,6 +41,7 @@ pub struct View {
 impl View {
     pub fn new(db: &UiDb) -> Result<Self, String> {
         Ok(Self {
+            diplomacy: diplomacy::DiplomacyDialog::new(diplomacy::Assets::load(db)?, Default::default()),
             choice: civ_choice::CivChoiceScreen::new(civ_choice::Assets::load(db)?, Default::default()),
             builder: civ_builder::CivBuilderScreen::new(civ_builder::Assets::load(db)?, Default::default()),
             question: None,
@@ -54,8 +59,15 @@ impl View {
     }
 
     pub fn scale(&mut self, scale: f32) {
+        self.diplomacy.set_render_scale(scale);
         self.choice.set_render_scale(scale);
         self.builder.set_render_scale(scale);
+    }
+
+    pub fn negotiate(&mut self, message: diplomacy::Message, shift: bool) {
+        if let Some(action) = self.diplomacy.update(message) {
+            self.actions.push_back(Command::Negotiate { action, shift })
+        }
     }
 
     pub fn choose(&mut self, message: civ_choice::Message) {
@@ -87,6 +99,15 @@ impl View {
 
     pub(super) fn receive(&mut self, change: Change, game: &mut ee_play::game::Game) {
         match change {
+            Change::Diplomacy { snapshot, orders } => {
+                game.orders.extend(orders);
+                if self.active == Some(ScreenId::Diplomacy) {
+                    self.diplomacy.refresh_snapshot(*snapshot);
+                } else {
+                    self.diplomacy.set_snapshot(*snapshot);
+                }
+                self.active = Some(ScreenId::Diplomacy);
+            }
             Change::Choice(snapshot) => {
                 self.choice.set_snapshot(snapshot);
                 self.active = Some(ScreenId::CivChoice);

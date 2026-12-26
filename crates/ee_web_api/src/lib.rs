@@ -38,6 +38,33 @@ pub struct Order {
     pub cheat: Option<[i32; 2]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub civilization: Option<Civilization>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub diplomacy: Option<Diplomacy>,
+}
+
+/// Only a proposal. The game resolves the author from the turn's seat.
+/// A refund can release only resources that the form previously set aside.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum Diplomacy {
+    Reserve { resource: u8, amount: u32, refund: bool },
+    Tribute { to: u8, amounts: [u32; 5] },
+    Stance { to: u8, hostile: bool },
+    Chat { to: u8, selected: bool },
+    Computer { to: u8, engine: u32, difficulty: u8 },
+}
+
+impl Diplomacy {
+    pub fn bounded(self) -> bool {
+        let valid = |p: u8| (1..=16).contains(&p);
+        match self {
+            Self::Reserve { resource, amount, .. } => resource < 5 && (1..=2_000_000).contains(&amount),
+            Self::Tribute { to, amounts } => {
+                valid(to) && amounts.iter().any(|&v| v != 0) && amounts.iter().all(|&v| v <= 99_999)
+            }
+            Self::Stance { to, .. } | Self::Chat { to, .. } | Self::Computer { to, .. } => valid(to),
+        }
+    }
 }
 
 /// An untrusted selection. Only the simulation supplies the purchasing

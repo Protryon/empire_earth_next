@@ -45,6 +45,8 @@ impl Turn {
         for order in &self.orders {
             if order.cheat.is_some()
                 || matches!(order.kind.as_str(), "cheat" | "speed-up" | "speed-down")
+                || (order.kind == "diplomacy") != order.diplomacy.is_some()
+                || order.diplomacy.is_some_and(|d| !d.bounded() || matches!(d, crate::Diplomacy::Computer { .. }))
                 || (order.kind == "civilization") != order.civilization.is_some()
                 || order.civilization.as_ref().is_some_and(|choice| !choice.bounded())
                 || order.units.len() > 200

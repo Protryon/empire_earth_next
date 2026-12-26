@@ -36,7 +36,7 @@ pub const DEFAULT_UNIT_LIMIT: u32 = 2_000;
 pub const MAX_UNIT_LIMIT: u32 = 5_000;
 
 /// What plays a computer seat, as the lobby offers it and the game options keep it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub enum ComputerEngine {
     /// The manifest's AI marked "classic".
     #[default]
