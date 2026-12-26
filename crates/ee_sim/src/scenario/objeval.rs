@@ -47,17 +47,10 @@ impl ObjectEdit<'_> {
             }
             Self::FilterParent(owners) => {
                 let object = super::store::ScenarioLists::current(world).object_by_id(id).expect("live object");
-                super::world_views::matching_parent_units(
-                    world,
-                    view,
-                    &object.fields,
-                    &object.units.items,
-                    owners,
-                    world,
-                )
+                super::world_views::matching_parent_units(world, view, &object.fields, &object.units.items, owners)
             }
             Self::Rebuild(players, filter) => {
-                super::world_views::matching_player_units(world, view, manager, players, filter, world)
+                super::world_views::matching_player_units(world, view, manager, players, filter)
             }
             _ => Vec::new(),
         };
@@ -488,13 +481,6 @@ mod tests {
     }
 
     impl Host for World {
-        fn class_query(&mut self, op: ScenarioRead, _: &crate::World) -> i64 {
-            match op {
-                ScenarioRead::ClassSelectable(_) | ScenarioRead::ClassExists(_) => 1,
-                ScenarioRead::ClassCategory(_) | ScenarioRead::CategoryInSet(_, _) => 0,
-                _ => panic!("unexpected class query {op:?}"),
-            }
-        }
         fn proximity(&mut self, scan: &mut NearScan, _sim_world: &crate::World) -> NearStep {
             scan.step(self)
         }
@@ -509,8 +495,6 @@ mod tests {
                 ScenarioRead::PlayerHuman(a) => (a.raw() == 1) as i64,
                 ScenarioRead::PlayerComputer(a) => (a.raw() == 2) as i64,
                 ScenarioRead::CaptureSeed => -1,
-                ScenarioRead::ClassSelectable(_a) | ScenarioRead::ClassExists(_a) => 1,
-                ScenarioRead::ClassCategory(_) | ScenarioRead::CategoryInSet(_, _) => 0,
                 ScenarioRead::EvaluateObject(a, b) => {
                     self.log.push(format!("parent {a} {b}"));
                     1
@@ -565,7 +549,16 @@ mod tests {
             Selection { fields: self.f, count: self.list.len(), candidate }
         }
         fn edit_object(&mut self, op: ObjectEdit<'_>) {
-            let sim_world = &crate::World::new();
+            let mut world = crate::World::new();
+            for (_, raw, ..) in &self.units {
+                let id = ClassId::from_saved(raw.cast_signed());
+                if world.unit_classes().get(id).is_none() {
+                    let mut row = crate::world::UnitClass::new();
+                    row.fields.is_scenario_selectable = true;
+                    row.fields.unit_type = id;
+                    world.unit_classes_mut().insert(id, row);
+                }
+            }
             match op {
                 ObjectEdit::Created(_) => unreachable!("creation only runs in effects"),
                 ObjectEdit::Clear => self.list.clear(),
@@ -576,7 +569,7 @@ mod tests {
                     units.retain(|&id| {
                         let (unit, class, owner, _, _) = self.units[id as usize];
                         unit.is_some()
-                            && accepts_class(self, &filter, ClassId::from_saved(class.cast_signed()), sim_world)
+                            && accepts_class(&world, &filter, ClassId::from_saved(class.cast_signed()))
                             && owners.iter().any(|player| i32::from(player.raw()) == owner)
                     });
                     self.list = units;
@@ -588,7 +581,7 @@ mod tests {
                     for &player in players {
                         for id in self.chains[player.index()].clone() {
                             let class = self.units[id as usize].1;
-                            if accepts_class(self, filter, ClassId::from_saved(class.cast_signed()), sim_world) {
+                            if accepts_class(&world, filter, ClassId::from_saved(class.cast_signed())) {
                                 self.list.push(id);
                             }
                         }

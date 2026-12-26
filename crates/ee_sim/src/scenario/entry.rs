@@ -334,7 +334,7 @@ pub mod game {
         index: u32,
         sim_world: &mut crate::World,
     ) -> Option<ClassId> {
-        let pick = scene.records(|records| records.class_pick(&records.current_lists(), index, sim_world), sim_world);
+        let pick = scene.records(|records| records.class_pick(&records.current_lists(), index), sim_world);
         scene.choose_class(pick, sim_world)
     }
 

@@ -836,13 +836,6 @@ impl super::objeval::Members for ObjectMembers<'_, '_, '_> {
     }
 }
 
-pub(super) struct Catalog<'a>(pub(super) &'a crate::World);
-impl super::object::ClassQuery for Catalog<'_> {
-    fn read_class(&mut self, op: ScenarioRead, _sim_world: &crate::World) -> i64 {
-        self.query(op).expect("scenario class filter query")
-    }
-}
-
 /// Walk the owners in scenario choice order and preserve each linked list's order.
 /// The filter reads class slots by type number, which can differ from the unit's own slot.
 pub(super) fn matching_player_units(
@@ -851,19 +844,17 @@ pub(super) fn matching_player_units(
     offline_manager: Option<crate::ids::ScenarioManagerId>,
     players: &[PlayerId],
     filter: &super::object::EeScenarioObjectFilter,
-    sim_world: &crate::World,
 ) -> Vec<u32> {
     // A missing publication alone does not select the installed roster.
     if view.is_none() && offline_manager.is_none() {
         return Vec::new();
     }
-    let mut catalog = Catalog(world);
     let mut matches = Vec::new();
     for &player in players {
         let Some(owner) = roster_player(world, view, player) else { continue };
         for unit in owner.units_in(world) {
             let class = unit.class_in(world).map(|k| k.unit_type()).unwrap_or_default();
-            if super::object::accepts_class(&mut catalog, filter, class, sim_world) {
+            if super::object::accepts_class(world, filter, class) {
                 matches.push(unit.id());
             }
         }
@@ -879,10 +870,8 @@ pub(super) fn matching_parent_units(
     fields: &super::fields::EeScenarioObjectFields,
     members: &[u32],
     owners: &[PlayerId],
-    sim_world: &crate::World,
 ) -> Vec<u32> {
     let filter = super::object::EeScenarioObjectFilter::from(fields);
-    let mut catalog = Catalog(world);
     members
         .iter()
         .copied()
@@ -898,7 +887,7 @@ pub(super) fn matching_parent_units(
             let handle = view.map_or(saved.handle, |v| crate::units::uu_cases::world_unit_in_view(world, v, id));
             let unit = UnitView::from_world_handle(world, handle);
             let class = unit.as_ref().and_then(|u| u.class_in(world)).map(|k| k.unit_type()).unwrap_or_default();
-            super::object::accepts_class(&mut catalog, &filter, class, sim_world)
+            super::object::accepts_class(world, &filter, class)
                 && owners.contains(
                     &unit.and_then(|u| u.player_in(world)).map_or(PlayerId::GAIA, |player| player.player_id()),
                 )
@@ -1229,10 +1218,6 @@ impl<'a> ScenarioRecords<'a> {
     pub(super) fn creation(&self) -> super::placement_effects::CreationView<'a> {
         super::placement_effects::CreationView::new(self.world)
     }
-
-    pub(super) fn catalog(&self) -> Catalog<'a> {
-        Catalog(self.world)
-    }
 }
 
 impl ScenarioEdit<'_, '_> {
@@ -1472,12 +1457,6 @@ impl ScenarioEdit<'_, '_> {
     }
 }
 
-impl Catalog<'_> {
-    pub(super) fn query(&self, op: ScenarioRead) -> Option<i64> {
-        super::unit_views::class_read(self.0, op)
-    }
-}
-
 /// Published fields and recursive queries never acquire the record arenas here.
 /// The rest of a scalar query runs to completion on a single borrowed generation.
 pub(super) fn fixed_player_condition(
@@ -1539,18 +1518,8 @@ pub(super) fn read_from(scene: ScenarioContext<'_>, op: ScenarioRead, sim_world:
         AreaContainsTile(index, x, y) => Some((index as u32, AreaPoint::Tile(x, y))),
         ClassTileSize(_) if scene.header.is_none() && scene.offline.is_none() => return Some(0),
         ObjectExists(_) | ObjectSelectedByCheck(_) if scene.header.is_none() && scene.offline.is_none() => return None,
-        ClassCount
-        | ClassExists(_)
-        | ClassSelectable(_)
-        | ClassCategory(_)
-        | ClassEpoch(_)
-        | ClassFamily(_)
-        | ClassAiKind(_)
-        | ClassType(_)
+        ClassExists(_)
         | ClassTileSize(_)
-        | CategoryInSet(..)
-        | UnitSetCount
-        | UnitSetHas(..)
         | ObjectExists(_)
         | ObjectSelectedByCheck(_)
         | Population(_)
@@ -1629,9 +1598,7 @@ impl ScenarioRecords<'_> {
             }
             MapTileExists(x, y) if self.offline.is_some() => i64::from(self.geography().tile(x, y).is_some()),
             _ => {
-                return self
-                    .catalog()
-                    .query(op)
+                return super::unit_views::class_read(self.world, op)
                     .or_else(|| player_field(op, |i| roster_player(self.world, self.view, i)))
             }
         })
@@ -1784,7 +1751,6 @@ impl ScenarioRecords<'_> {
         &self,
         mut index: u32,
         geography: &mut super::area::Geography<'_, '_>,
-        sim_world: &crate::World,
     ) -> Option<RebuildCandidates> {
         use super::condition::PlayerChoice;
         let lists = self.current_lists();
@@ -1809,15 +1775,8 @@ impl ScenarioRecords<'_> {
         for (fields, include_dead) in chain.into_iter().rev() {
             let owners = PlayerChoice::installed_slots(self.world, (fields.owner as i32).into());
             let mut ids = match source {
-                Some(parent) => matching_parent_units(self.world, None, fields, &parent, &owners, sim_world),
-                None => matching_player_units(
-                    self.world,
-                    None,
-                    Some(self.offline?.manager),
-                    &owners,
-                    &fields.into(),
-                    sim_world,
-                ),
+                Some(parent) => matching_parent_units(self.world, None, fields, &parent, &owners),
+                None => matching_player_units(self.world, None, Some(self.offline?.manager), &owners, &fields.into()),
             };
             self.filter_candidates(fields, include_dead, &mut ids, geography);
             if ids.len().min(limit) < fields.min_count as usize || fields.max_count == 0 {
@@ -1838,7 +1797,6 @@ impl ScenarioRecords<'_> {
         &self,
         current: &super::store::ScenarioLists<'_>,
         mut index: u32,
-        sim_world: &crate::World,
     ) -> super::object::ClassPick {
         use super::object::{ClassPick, EeScenarioObjectFilter};
         let published = self.lists();
@@ -1846,7 +1804,7 @@ impl ScenarioRecords<'_> {
             let fields = &current.object(index as usize).expect("live object").fields;
             let filter = EeScenarioObjectFilter::from(fields);
             let Some(parent) = published.object(filter.parent as usize).filter(|_| filter.parent != 0) else {
-                return ClassPick::filtered(&mut self.catalog(), filter, sim_world);
+                return ClassPick::filtered(self.world, filter);
             };
             if parent.fields.is_select_on_map {
                 return ClassPick::Fixed(self.first_unit_type(parent));

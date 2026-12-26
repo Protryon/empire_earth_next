@@ -336,9 +336,14 @@ fn the_events_rounds_and_host_reads_from_the_views() {
         Default::default(),
         crate::app::unit_sets::DbUnitSet { id: 2, unit_types: [9, 0, 0, 0, 0, 0, 0, 0], ..Default::default() },
     ]);
-    assert_eq!(rd(ScenarioRead::UnitSetCount), Some(3));
-    assert_eq!(rd(ScenarioRead::CategoryInSet(9, 2)), Some(1));
-    assert_eq!(rd(ScenarioRead::CategoryInSet(8, 2)), Some(0));
+    read_world(|world| {
+        use crate::app::unit_sets::{contains_in, count_in, set_handle_in};
+        assert_eq!(count_in(world), 3);
+        assert!(set_handle_in(world, 1).is_none());
+        assert!(set_handle_in(world, 2).is_some());
+        assert!(contains_in(world, 2, ClassId::new(9)));
+        assert!(!contains_in(world, 2, ClassId::new(8)));
+    });
     write_world(|w| {
         w.player_by_handle_mut(f.player_key).unwrap().stats_store.raise(
             Statistic::Conversions,
@@ -352,9 +357,6 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     assert_eq!(rd(ScenarioRead::Population(p(16))), Some(0));
     assert_eq!(rd(ScenarioRead::Statistic(p(1), Statistic::Conversions)), Some(19));
     assert_eq!(rd(ScenarioRead::Statistic(p(0), Statistic::Conversions)), Some(0));
-    assert_eq!(rd(ScenarioRead::UnitSetHas(1, 9)), Some(-1));
-    assert_eq!(rd(ScenarioRead::UnitSetHas(2, 9)), Some(1));
-    assert_eq!(rd(ScenarioRead::UnitSetHas(2, 8)), Some(0));
     assert_eq!(read_world(|w| state.player_choice(7.into(), w)).fixed().ok(), Some(vec![p(1)]));
     assert_eq!(read_world(|w| state.player_choice(8.into(), w)).fixed().ok(), Some(vec![]));
     fixture_scene(None).owner().update(|sim_world| {
@@ -376,10 +378,10 @@ fn the_events_rounds_and_host_reads_from_the_views() {
         let filter =
             crate::scenario::object::EeScenarioObjectFilter { class: Some(ClassId::new(0x2e7)), ..Default::default() };
         assert_eq!(
-            matching_player_units(arena, world, None, &[p(0), p(1), p(16), p(1)], &filter, sim_world),
+            matching_player_units(arena, world, None, &[p(0), p(1), p(16), p(1)], &filter),
             [SOLDIER as u32, SOLDIER as u32]
         );
-        assert!(matching_player_units(arena, None, None, &[p(1)], &filter, sim_world).is_empty());
+        assert!(matching_player_units(arena, None, None, &[p(1)], &filter).is_empty());
     });
     assert_eq!(read_world(|world| line_of_sight(world, None::<crate::ids::UnitHandle>)), 0.0);
     assert_eq!(read_world(|world| unit_tile(world, soldier)), Some((1, 1)));
@@ -587,7 +589,7 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
     let scene = fixture_scene(Some(header));
     let pick = |index| {
         fixture_scene(None).owner().update(|sim_world| {
-            let pick = scene.records(|records| records.class_pick(&lists, index, sim_world), sim_world);
+            let pick = scene.records(|records| records.class_pick(&lists, index), sim_world);
             scene.choose_class(pick, sim_world)
         })
     };

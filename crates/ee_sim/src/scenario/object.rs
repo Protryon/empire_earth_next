@@ -1,13 +1,14 @@
-//! A scenario object's unit class filter (`EESMObject::AcceptsClass`) and its choice of a class to create
-//! (`PickUnitType`) over the host's reads of the unit class table and the unit sets.
+//! Check a scenario object's class filter and collect creation candidates
+//! while borrowing the same catalog that supplied the unit or scenario.
 
-use crate::ids::ClassId;
-use crate::scenario::host::ScenarioRead;
-use crate::scenario::host::*;
-use crate::unit_ids::EEUnitCategory;
+use crate::app::unit_sets;
+use crate::ids::{ClassId, FamilyId, UnitSetHandle};
+use crate::unit_ids::{AiKind, EEUnitCategory};
+use crate::world::unit_class_fields::EeUnitsUnitClassFields as Class;
 
-/// The unit set no scenario object takes (by category): the row `rubble_debris` of `dbunitset.csv`, a key of the table.
-const EXCLUDED_SET: i32 = 0x79;
+/// The rubble_debris row of dbunitset.csv. The original tests the
+/// category number as a unit type when consulting this set.
+const EXCLUDED_SET: usize = 0x79;
 
 /// The object's filter (`EESMObject`'s plain members).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -18,45 +19,36 @@ pub struct EeScenarioObjectFilter {
     pub parent: u32,
 }
 
-/// Class filtering only needs catalog data. It cannot select players or
-/// consume a random draw while holding a borrowed world.
-pub trait ClassQuery {
-    fn read_class(&mut self, op: ScenarioRead, sim_world: &crate::World) -> i64;
+/// The family field selects several different columns. A missing set
+/// preserves a direct class match but gives no candidates for a draw.
+enum FamilyFilter {
+    Any,
+    Epoch(i32),
+    Family(FamilyId),
+    Ai(AiKind),
+    Set(Option<UnitSetHandle>),
 }
 
-impl<H: Host> ClassQuery for H {
-    fn read_class(&mut self, op: ScenarioRead, sim_world: &crate::World) -> i64 {
-        self.class_query(op, sim_world)
-    }
-}
-
-/// The family filter's part after the class's own tests: epoch (1..0xf), family (0x10..0x4b), AI kind
-/// (0x4c..0x74), a unit set (past 0x74; `type_` is what the set must contain); `None` when the filter's value is
-/// past the last set (the caller keeps its answer).
-fn family_matches<H: ClassQuery>(
-    host: &mut H,
-    family: u32,
-    class: i32,
-    set_value: i32,
-    sim_world: &crate::World,
-) -> Option<bool> {
-    if family == 0 {
-        Some(true)
-    } else if family <= 0xf {
-        Some(family == (host.read_class(ScenarioRead::ClassEpoch(class), sim_world) as u32).wrapping_add(1))
-    } else if family <= 0x4b {
-        Some(family - 0x10 == host.read_class(ScenarioRead::ClassFamily(class), sim_world) as u32)
-    } else if family <= 0x74 {
-        Some(family - 0x4c == host.read_class(ScenarioRead::ClassAiKind(class), sim_world) as u32)
-    } else if family <= (host.read_class(ScenarioRead::UnitSetCount, sim_world) as u32).wrapping_add(0x74) {
-        let has = host.read_class(ScenarioRead::UnitSetHas((family - 0x75) as i32, set_value), sim_world);
-        if has < 0 {
-            None
-        } else {
-            Some(has != 0)
+impl FamilyFilter {
+    fn read(world: &crate::World, raw: u32) -> Self {
+        match raw {
+            0 => Self::Any,
+            1..=0xf => Self::Epoch((raw - 1) as i32),
+            0x10..=0x4b => Self::Family(FamilyId::new((raw - 0x10) as i32)),
+            0x4c..=0x74 => Self::Ai(AiKind::new((raw - 0x4c) as i32)),
+            _ => Self::Set(unit_sets::set_handle_in(world, (raw - 0x75) as usize)),
         }
-    } else {
-        None
+    }
+
+    fn matches(&self, world: &crate::World, row: &Class, member: ClassId) -> Option<bool> {
+        Some(match *self {
+            Self::Any => true,
+            Self::Epoch(epoch) => row.epoch == epoch,
+            Self::Family(family) => row.family == family,
+            Self::Ai(kind) => row.ai_kind == kind,
+            Self::Set(None) => return None,
+            Self::Set(handle) => unit_sets::contains_handle_in(world, handle, member),
+        })
     }
 }
 
@@ -66,29 +58,23 @@ fn is_shot(category: EEUnitCategory) -> bool {
     matches!(category, kUnitCategoryProjectile | kUnitCategoryBomb | kUnitCategoryMissile | kUnitCategoryTorpedo)
 }
 
-/// `EESMObject::AcceptsClass`: whether a unit class passes the object's filter.
-pub fn accepts_class<H: ClassQuery>(
-    host: &mut H,
-    o: &EeScenarioObjectFilter,
-    class: ClassId,
-    sim_world: &crate::World,
-) -> bool {
-    let c = class.raw().into();
-    let mut result = match o.class {
-        Some(wanted) => wanted == class,
-        None => host.read_class(ScenarioRead::ClassSelectable(c), sim_world) != 0,
-    };
-    if result && host.read_class(ScenarioRead::ClassExists(c), sim_world) != 0 {
-        let category = host.read_class(ScenarioRead::ClassCategory(c), sim_world) as u32;
-        if EEUnitCategory::from_id(category).is_some_and(is_shot)
-            || host.read_class(ScenarioRead::CategoryInSet(category as i32, EXCLUDED_SET), sim_world) != 0
-        {
-            result = false;
-        } else if let Some(m) = family_matches(host, o.family, c, c, sim_world) {
-            result = m;
-        }
+/// AcceptsClass tests set membership with the requested slot. A named
+/// class can outlive its table entry and then skips the family checks.
+pub(super) fn accepts_class(world: &crate::World, filter: &EeScenarioObjectFilter, class: ClassId) -> bool {
+    if filter.class.is_some_and(|wanted| wanted != class) {
+        return false;
     }
-    result
+    let Some(row) = world.unit_classes().get(class).map(|class| &class.fields) else {
+        return filter.class.is_some();
+    };
+    if (filter.class.is_none() && !row.is_scenario_selectable)
+        || is_shot(row.category)
+        || ClassId::from_record(row.category as i32)
+            .is_some_and(|category| unit_sets::contains_in(world, EXCLUDED_SET, category))
+    {
+        return false;
+    }
+    FamilyFilter::read(world, filter.family).matches(world, row, class).unwrap_or(true)
 }
 
 /// Keep the draw outside the arena borrow. Only a nonempty family choice
@@ -100,15 +86,11 @@ pub(super) enum ClassPick {
 }
 
 impl ClassPick {
-    pub(super) fn filtered(
-        host: &mut impl ClassQuery,
-        filter: EeScenarioObjectFilter,
-        sim_world: &crate::World,
-    ) -> Self {
+    pub(super) fn filtered(world: &crate::World, filter: EeScenarioObjectFilter) -> Self {
         if filter.class.is_some() {
             return Self::Fixed(filter.class);
         }
-        let classes = eligible_classes(host, filter.family, sim_world);
+        let classes = eligible_classes(world, filter.family);
         if classes.is_empty() {
             Self::Fixed(None)
         } else {
@@ -117,75 +99,65 @@ impl ClassPick {
     }
 }
 
-/// Collect the unit types in table order. Keep duplicates, so the subsequent random draw has the original bounds and
-/// weighting.
-pub(super) fn eligible_classes<H: ClassQuery>(host: &mut H, family: u32, sim_world: &crate::World) -> Vec<ClassId> {
-    let mut classes = Vec::new();
-    let count = host.read_class(ScenarioRead::ClassCount, sim_world) as i32;
-    for i in 0..count {
-        if host.read_class(ScenarioRead::ClassExists(i), sim_world) == 0 {
-            continue;
-        }
-        let category = host.read_class(ScenarioRead::ClassCategory(i), sim_world) as u32;
-        if EEUnitCategory::from_id(category).is_some_and(is_shot) {
-            continue;
-        }
-        let kind = host.read_class(ScenarioRead::ClassType(i), sim_world) as i32;
-        if family_matches(host, family, i, kind, sim_world) == Some(true) {
-            classes.extend(ClassId::from_record(kind));
-        }
-    }
-    classes
+/// PickUnitType uses each row's declared type for set membership and
+/// the draw. Keep duplicates in table order to preserve the weighting.
+pub(super) fn eligible_classes(world: &crate::World, family: u32) -> Vec<ClassId> {
+    let filter = FamilyFilter::read(world, family);
+    world
+        .unit_classes()
+        .iter()
+        .filter_map(|(_, class)| {
+            let row = &class.fields;
+            (!is_shot(row.category) && filter.matches(world, row, row.unit_type) == Some(true)).then_some(row.unit_type)
+        })
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Classes: (exists, selectable, category, epoch, family, AI kind, type); one unit set {3, 5}.
-    struct World {
-        classes: Vec<(bool, bool, u32, i32, u32, u32, i32)>,
+    fn world() -> crate::World {
+        let mut world = crate::World::new();
+        for (slot, selectable, category, epoch, family, ai) in [
+            (0, true, 1, 0, 2, 3),
+            (1, false, 1, 4, 2, 3),
+            (2, true, 9, 0, 2, 3),
+            (3, true, 7, 0, 2, 3),
+            (5, true, 1, 5, 6, 8),
+        ] {
+            let id = ClassId::new(slot);
+            let mut class = crate::world::UnitClass::new();
+            class.fields.unit_type = id;
+            class.fields.is_scenario_selectable = selectable;
+            class.fields.category = EEUnitCategory::from_id(category).unwrap();
+            class.fields.epoch = epoch;
+            class.fields.family = FamilyId::new(family);
+            class.fields.ai_kind = AiKind::new(ai);
+            world.unit_classes_mut().insert(id, class);
+        }
+        let mut sets: Vec<unit_sets::DbUnitSet> = (0..=EXCLUDED_SET).map(|_| Default::default()).collect();
+        sets[0].id = 1;
+        sets[0].unit_types[..2].copy_from_slice(&[3, 5]);
+        sets[EXCLUDED_SET].id = EXCLUDED_SET as i32;
+        sets[EXCLUDED_SET].unit_types[0] = 7;
+        unit_sets::ReplaceSets(&sets).apply_in(&mut world);
+        world
     }
 
-    impl Host for World {
-        fn read(&mut self, op: ScenarioRead, sim_world: &mut crate::World) -> i64 {
-            self.class_query(op, sim_world)
-        }
-        fn class_query(&mut self, op: ScenarioRead, _: &crate::World) -> i64 {
-            let c = |a: i32| self.classes.get(a as usize).copied().unwrap_or((false, false, 0, 0, 0, 0, 0));
-            match op {
-                ScenarioRead::ClassCount => self.classes.len() as i64,
-                ScenarioRead::ClassExists(a) => c(a).0 as i64,
-                ScenarioRead::ClassSelectable(a) => c(a).1 as i64,
-                ScenarioRead::ClassCategory(a) => c(a).2 as i64,
-                ScenarioRead::ClassEpoch(a) => c(a).3 as i64,
-                ScenarioRead::ClassFamily(a) => c(a).4 as i64,
-                ScenarioRead::ClassAiKind(a) => c(a).5 as i64,
-                ScenarioRead::ClassType(a) => c(a).6 as i64,
-                ScenarioRead::CategoryInSet(a, b) => (a == 7 && b == 0x79) as i64,
-                ScenarioRead::UnitSetCount => 1,
-                ScenarioRead::UnitSetHas(a, b) => {
-                    if a == 0 {
-                        (b == 3 || b == 5) as i64
-                    } else {
-                        -1
-                    }
-                }
-                _ => panic!("unexpected read {op:?}"),
-            }
-        }
-    }
-
-    fn world() -> World {
-        World {
-            classes: vec![
-                (true, true, 1, 0, 2, 3, 0),   // 0
-                (true, false, 1, 4, 2, 3, 1),  // 1: not selectable
-                (true, true, 9, 0, 2, 3, 2),   // 2: a projectile
-                (true, true, 7, 0, 2, 3, 3),   // 3: its category in set 0x79
-                (false, false, 0, 0, 0, 0, 4), // 4: none
-                (true, true, 1, 5, 6, 8, 5),   // 5
-            ],
+    #[test]
+    fn a_set_tests_the_requested_slot_or_the_declared_type_according_to_the_operation() {
+        let mut w = world();
+        let mut alias = crate::world::UnitClass::new();
+        alias.fields.is_scenario_selectable = true;
+        alias.fields.unit_type = ClassId::new(5);
+        alias.fields.category = EEUnitCategory::kUnitCategoryLand;
+        w.unit_classes_mut().insert(ClassId::new(6), alias);
+        assert!(!accepts_class(&w, &f(0, 0x75, 0), ClassId::new(6)));
+        assert_eq!(eligible_classes(&w, 0x75), [3, 5, 5].map(ClassId::new));
+        for raw in [0x76, u32::MAX] {
+            assert!(accepts_class(&w, &f(0, raw, 0), ClassId::new(6)));
+            assert!(eligible_classes(&w, raw).is_empty());
         }
     }
 
@@ -195,57 +167,46 @@ mod tests {
 
     #[test]
     fn accepts_class_takes_the_class_or_the_selectable_then_the_family() {
-        let sim_world = &mut crate::World::new();
-        let mut w = world();
-        assert!(accepts_class(&mut w, &f(0, 0, 0), ClassId::new(0), sim_world));
-        assert!(!accepts_class(&mut w, &f(0, 0, 0), ClassId::new(1), sim_world));
-        assert!(accepts_class(&mut w, &f(1, 0, 0), ClassId::new(1), sim_world));
-        assert!(!accepts_class(&mut w, &f(0, 0, 0), ClassId::new(2), sim_world));
-        assert!(!accepts_class(&mut w, &f(0, 0, 0), ClassId::new(3), sim_world));
+        let w = world();
+        assert!(accepts_class(&w, &f(0, 0, 0), ClassId::new(0)));
+        assert!(!accepts_class(&w, &f(0, 0, 0), ClassId::new(1)));
+        assert!(accepts_class(&w, &f(1, 0, 0), ClassId::new(1)));
+        assert!(!accepts_class(&w, &f(0, 0, 0), ClassId::new(2)));
+        assert!(!accepts_class(&w, &f(0, 0, 0), ClassId::new(3)));
         // epoch 5 + 1, family 6 + 0x10, AI kind 8 + 0x4c, set 0 (classes 3 and 5)
+        assert!(accepts_class(&w, &f(0, 6, 0), ClassId::new(5)) && !accepts_class(&w, &f(0, 5, 0), ClassId::new(5)));
         assert!(
-            accepts_class(&mut w, &f(0, 6, 0), ClassId::new(5), sim_world)
-                && !accepts_class(&mut w, &f(0, 5, 0), ClassId::new(5), sim_world)
+            accepts_class(&w, &f(0, 0x16, 0), ClassId::new(5)) && !accepts_class(&w, &f(0, 0x17, 0), ClassId::new(5))
         );
         assert!(
-            accepts_class(&mut w, &f(0, 0x16, 0), ClassId::new(5), sim_world)
-                && !accepts_class(&mut w, &f(0, 0x17, 0), ClassId::new(5), sim_world)
+            accepts_class(&w, &f(0, 0x54, 0), ClassId::new(5)) && !accepts_class(&w, &f(0, 0x55, 0), ClassId::new(5))
         );
         assert!(
-            accepts_class(&mut w, &f(0, 0x54, 0), ClassId::new(5), sim_world)
-                && !accepts_class(&mut w, &f(0, 0x55, 0), ClassId::new(5), sim_world)
+            accepts_class(&w, &f(0, 0x75, 0), ClassId::new(5)) && !accepts_class(&w, &f(0, 0x75, 0), ClassId::new(0))
         );
-        assert!(
-            accepts_class(&mut w, &f(0, 0x75, 0), ClassId::new(5), sim_world)
-                && !accepts_class(&mut w, &f(0, 0x75, 0), ClassId::new(0), sim_world)
-        );
-        // past the sets: the class test stands
-        assert!(accepts_class(&mut w, &f(0, 0x77, 0), ClassId::new(0), sim_world));
+        // Empty set slot. The class test stands.
+        assert!(accepts_class(&w, &f(0, 0x77, 0), ClassId::new(0)));
         // a class the object names but the table lacks: accepted without the family tests
-        assert!(accepts_class(&mut w, &f(4, 6, 0), ClassId::new(4), sim_world));
+        assert!(accepts_class(&w, &f(4, 6, 0), ClassId::new(4)));
     }
 
     #[test]
     fn pick_draws_once_from_matching_classes_in_table_order() {
-        let sim_world = &mut crate::World::new();
         let mut w = world();
         use crate::scenario::world_views::ScenarioContext;
         let empty = ScenarioContext::default();
-        assert_eq!(
-            empty.choose_class(ClassPick::filtered(&mut w, f(9, 0, 0), sim_world), sim_world),
-            Some(ClassId::new(9))
-        );
-        assert_eq!(empty.choose_class(ClassPick::filtered(&mut w, f(0, 0x30, 0), sim_world), sim_world), None);
-        let shared = sim_world.shared.clone();
+        assert_eq!(empty.choose_class(ClassPick::filtered(&w, f(9, 0, 0)), &mut w), Some(ClassId::new(9)));
+        assert_eq!(empty.choose_class(ClassPick::filtered(&w, f(0, 0x30, 0)), &mut w), None);
+        let shared = w.shared.clone();
         let scene = ScenarioContext { shared: Some(&shared), ..empty };
         let mut reference = ee_base::random::RandomStream::default();
         for (family, choices) in [(0, vec![0, 1, 3, 5]), (0x75, vec![3, 5]), (6, vec![5])] {
-            let pick = ClassPick::filtered(&mut w, f(0, family, 0), sim_world);
+            let pick = ClassPick::filtered(&w, f(0, family, 0));
             let choices: Vec<ClassId> = choices.into_iter().map(ClassId::new).collect();
             let expected = choices[reference.generate_int(0, choices.len() as i32 - 1) as usize];
             assert_eq!(pick, ClassPick::Draw(choices));
-            assert_eq!(scene.choose_class(pick, sim_world), Some(expected));
-            assert_eq!(scene.seed(sim_world), reference.seed());
+            assert_eq!(scene.choose_class(pick, &mut w), Some(expected));
+            assert_eq!(scene.seed(&w), reference.seed());
         }
     }
 }
