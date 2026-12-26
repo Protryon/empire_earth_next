@@ -1,5 +1,6 @@
 //! Shared placement rules for time warp and teleport.
 use super::calamity_class::ClassSnapshot;
+pub(super) use crate::units::player_lists::SpellDeparture;
 use crate::{ids::UnitHandle, units::uc_produce::FindPlacement, world::game_hooks::GameWorld};
 #[cfg(not(test))]
 use ee_base::math::types::GeTransformation;
@@ -49,12 +50,12 @@ pub(super) fn set_transformation(
 
 /// Suspending the parts runs selection and action callbacks. Resolve the
 /// player's off-map record only once those callbacks have finished.
-pub(super) fn off_map(owner: &dyn GameWorld, unit: UnitHandle, reason: i32, sim_world: &mut crate::World) {
+pub(super) fn off_map(owner: &dyn GameWorld, unit: UnitHandle, reason: SpellDeparture, sim_world: &mut crate::World) {
     #[cfg(not(test))]
     crate::units::cu_misc::suspend_for_spell(owner, Some(unit), reason, sim_world);
     #[cfg(test)]
     owner.update(|world| {
-        crate::units::player_lists::set_reason_in(world, unit, reason);
+        crate::units::player_lists::set_reason_in(world, unit, reason as i32);
     });
 }
 
@@ -111,12 +112,12 @@ mod tests {
             world.set_player(player, p);
             unit
         });
-        for reason in [3, 4] {
+        for (reason, number) in [(SpellDeparture::TimeWarp, 3), (SpellDeparture::Teleport, 4)] {
             off_map(owner, unit, reason, sim_world);
             owner.inspect(|world| {
                 let rows = &world.player(player).unwrap().lists.as_ref().unwrap().off_map;
                 assert_eq!(rows.len(), 1);
-                assert_eq!((rows[0].location, rows[0].time, rows[0].reason), ([7, 8], 52, reason));
+                assert_eq!((rows[0].location, rows[0].time, rows[0].reason), ([7, 8], 52, number));
             });
         }
     }

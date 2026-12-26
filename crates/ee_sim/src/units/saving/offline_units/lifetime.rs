@@ -201,7 +201,7 @@ impl UnitArchive {
             }
             if row.retired {
                 use crate::unit_ids::EEUnitCategory::{
-                    kUnitCategoryAmbient, kUnitCategoryProjectile, kUnitCategoryResource,
+                    kUnitCategoryAmbient, kUnitCategoryBomb, kUnitCategoryProjectile, kUnitCategoryResource,
                 };
                 let category = b.class.as_ref().ok_or("classless retired unit")?.category;
                 if row.tile.iter().any(|&v| u16::try_from(v).is_err()) {
@@ -209,7 +209,9 @@ impl UnitArchive {
                 }
                 let remains = row.remains();
                 match (category, &row.idle) {
-                    (kUnitCategoryProjectile, Some(idle)) if !idle.status.ghost && self.activity.deactivating(id) => {
+                    (kUnitCategoryProjectile | kUnitCategoryBomb, Some(idle))
+                        if !idle.status.ghost && self.activity.deactivating(id) =>
+                    {
                         // Deactivation owns a reference until the next list transfer.
                         continue;
                     }

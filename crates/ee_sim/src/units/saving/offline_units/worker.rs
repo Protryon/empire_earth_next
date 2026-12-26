@@ -131,7 +131,9 @@ fn supports(class: &UnitClass) -> bool {
     }
     let physics = class.links.physics_model;
     match class.fields.category {
-        EEUnitCategory::kUnitCategoryProjectile => physics == Some(pm::Kind::Projectile),
+        EEUnitCategory::kUnitCategoryProjectile | EEUnitCategory::kUnitCategoryBomb => {
+            physics == Some(pm::Kind::Projectile)
+        }
         EEUnitCategory::kUnitCategoryBuilding | EEUnitCategory::kUnitCategoryGate => {
             physics == Some(pm::Kind::Building)
         }
@@ -293,7 +295,7 @@ impl Worker {
             }),
             // An impacted projectile can outlive its flight for the class's
             // UnitRotting countdown. Its motion record still belongs to the projectile.
-            EEUnitCategory::kUnitCategoryProjectile => {
+            EEUnitCategory::kUnitCategoryProjectile | EEUnitCategory::kUnitCategoryBomb => {
                 !self.citizen
                     && self
                         .command

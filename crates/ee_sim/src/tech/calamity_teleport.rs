@@ -123,7 +123,9 @@ impl Hold {
     pub(super) fn deliver(self, owner: &dyn GameWorld, sim_world: &mut crate::World) -> Option<crate::ids::UnitId> {
         match self {
             Self::Missing => {}
-            Self::OffMap(unit) => calamity_placement::off_map(owner, unit, 4, sim_world),
+            Self::OffMap(unit) => {
+                calamity_placement::off_map(owner, unit, calamity_placement::SpellDeparture::Teleport, sim_world)
+            }
             Self::Airport(key, change) => {
                 notify_airport(owner, change, None, sim_world);
                 return Some(key);

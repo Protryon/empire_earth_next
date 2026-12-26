@@ -1012,6 +1012,64 @@ fn citizen_build_targets_preserve_slot_order_gaps_repeated_holders_and_shift() {
 }
 
 #[test]
+fn a_bomb_rebinds_its_projectile_motion_and_retains_the_launcher_once() {
+    use ee_sim::{
+        unit_ids::EEUnitActionID::kActionAdvance,
+        units::{pm, script},
+    };
+    const SHOT: ClassId = known::unit::BOMB_FOR_SAS_EXPLOSIVE_EXPERT;
+    const LAUNCHER: ClassId = known::unit::INF10_SAS_EXPLOSIVE_EXPERT;
+    fn content_for_bomb(world: &mut World) {
+        let mut shot = UnitClass::new();
+        shot.fields.category = EEUnitCategory::kUnitCategoryBomb;
+        shot.fields.unit_type = SHOT;
+        shot.fields.is_complex = 1;
+        shot.fields.is_projectile = true;
+        shot.links.physics_model = Some(pm::Kind::Projectile);
+        let mut commands = Box::<script::Script>::default();
+        commands.actions.insert(kActionAdvance, Box::new(script::Action::new(kActionAdvance)));
+        shot.links.ai_script = Some(commands.install(world, b"bomb movement"));
+        world.unit_classes_mut().insert(SHOT, shot);
+        let mut launcher = UnitClass::new();
+        launcher.fields.unit_type = LAUNCHER;
+        launcher.fields.category = EEUnitCategory::kUnitCategoryLand;
+        world.unit_classes_mut().insert(LAUNCHER, launcher);
+    }
+
+    let (mut source, [shot, _, actor]) = complex_roster(false);
+    content_for_bomb(&mut source);
+    let action = script::class_action(&source, source.class(SHOT).unwrap(), kActionAdvance).unwrap();
+    let bomb = source.units_mut().get_mut(shot).unwrap();
+    bomb.unit.unit_class = Some(SHOT);
+    bomb.complex.command = Some(action);
+    bomb.complex.launcher_class = Some(LAUNCHER);
+    bomb.complex.flight_time = 48;
+    bomb.complex.owner = Some(actor);
+    source.units_mut().add_holder(actor).unwrap();
+    let bytes = UnitArchive::capture(&source).unwrap().encode().unwrap();
+    let archive = UnitArchive::decode(&bytes).unwrap();
+
+    let (mut dest, player, _, _) = content(true);
+    dest.set_player(seat(), player);
+    content_for_bomb(&mut dest);
+    dest.class_mut(SHOT).unwrap().links.physics_model = Some(pm::Kind::Missile);
+    assert!(archive.install(&mut dest).is_err());
+    assert!(dest.units().is_empty());
+    dest.class_mut(SHOT).unwrap().links.physics_model = Some(pm::Kind::Projectile);
+    archive.install(&mut dest).unwrap();
+    let id = |seq| dest.units().id_by_saved(SavedUnitId::from_parts(seat(), seq)).unwrap();
+    let (shot, actor) = (id(1), id(3));
+    for _ in 0..2 {
+        archive.restore(&mut dest).unwrap();
+        let bomb = &dest.units().get(shot).unwrap().complex;
+        assert_eq!(script::registered_command(&dest, bomb.command), Some(kActionAdvance));
+        assert_eq!((bomb.owner, bomb.launcher_class, bomb.flight_time), (Some(actor), Some(LAUNCHER), 48));
+        assert_eq!(dest.units().holders(actor), Some(2));
+        assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
+    }
+}
+
+#[test]
 fn projectile_launches_rejoin_the_firing_unit_and_validate_the_original_class() {
     use ee_base::math::types::Ge3DPoint;
     use ee_sim::{unit_ids::EEUnitCategory, units::pm};
