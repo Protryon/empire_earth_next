@@ -303,7 +303,10 @@ impl Worker {
                     })
             }
             EEUnitCategory::kUnitCategoryNavalCitizen => self.command.is_none_or(|(kind, _)| {
-                if matches!(kind, kActionRepathAroundObstacle | kActionTurnToUnitFacing | kActionDying) {
+                if matches!(
+                    kind,
+                    kActionRepathAroundObstacle | kActionTurnToUnitFacing | kActionDying | kActionUnitRotting
+                ) {
                     return self.citizen;
                 }
                 [
@@ -972,7 +975,11 @@ fn land_death_retains_the_action_before_rotting() {
     assert!(ship.accepts_class(class, kUnitCategoryNaval));
     assert!(!ship.accepts_class(class, kUnitCategoryLand));
     assert!(!ship.accepts_class(class, kUnitCategoryNavalCitizen));
-    assert!(Worker { citizen: true, ..ship }.accepts_class(ClassId::new(365), kUnitCategoryNavalCitizen));
+    let fisher = ClassId::new(365);
+    assert!(Worker { citizen: true, ..ship.clone() }.accepts_class(fisher, kUnitCategoryNavalCitizen));
+    let rot = Worker { command: Some((EEUnitActionID::kActionUnitRotting, 121)), rot_time: 1628, ..ship };
+    assert!(!rot.accepts_class(fisher, kUnitCategoryNavalCitizen));
+    assert!(Worker { citizen: true, ..rot }.accepts_class(fisher, kUnitCategoryNavalCitizen));
     worker.rot_time = 1;
     assert!(worker.validate().is_err());
 }

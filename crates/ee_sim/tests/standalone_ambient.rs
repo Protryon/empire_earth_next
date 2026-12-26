@@ -140,6 +140,7 @@ fn linked_class_commands_rebind_pose_and_reject_changed_branches() {
         (kUnitCategoryProjectile, Domains::NONE, Some(Kind::Projectile), kActionDying),
         (kUnitCategoryProjectile, Domains::NONE, Some(Kind::Projectile), kActionResourcesRotting),
         (kUnitCategoryNavalCitizen, Domains::SEA, Some(Kind::Naval), kActionDying),
+        (kUnitCategoryNavalCitizen, Domains::SEA, Some(Kind::Naval), kActionUnitRotting),
     ] {
         let kind = action;
         let configure = |world: &mut World, condition: EEUnitTriggerID| {
@@ -187,7 +188,11 @@ fn linked_class_commands_rebind_pose_and_reject_changed_branches() {
         let mut destination = definitions(b"placeholder", kind, false);
         configure(&mut destination, EEUnitTriggerID::kTriggerAlwaysTrue);
         archive.install(&mut destination).unwrap();
-        let rebound = destination.units().get_by_saved(ID).unwrap().complex.command;
+        let state = &destination.units().get_by_saved(ID).unwrap().complex;
+        if kind == kActionUnitRotting {
+            assert_eq!(state.rotting_away_time, 32_808);
+        }
+        let rebound = state.command;
         assert_eq!(script::registered_command(&destination, rebound), Some(kind));
         assert_ne!(rebound, command);
         assert_eq!(UnitArchive::capture(&destination).unwrap().encode().unwrap(), bytes);
