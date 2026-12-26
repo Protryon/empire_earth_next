@@ -100,7 +100,12 @@ async function main(url, out, ...args) {
         }
         const first = await nextAuto();
         const saved = await nextAuto(first.slot);
-        assert.ok(saved.ms >= first.ms + 60000);
+        assert.ok(saved.ms >= first.ms + 60000, `Autosaves at ${first.ms} and ${saved.ms} ms are less than a minute apart`);
+        for (const record of [first, saved]) {
+            const minutes = Math.floor(record.ms / 60000).toString().padStart(2, "0");
+            const seconds = (Math.floor(record.ms / 1000) % 60).toString().padStart(2, "0");
+            assert.ok(record.name.endsWith(` ${minutes}:${seconds}`), `Wrong timestamp on ${record.name}`);
+        }
         await p.keyboard.press("Control+F4");
         await click("ok");
         await iced.paused(p);
