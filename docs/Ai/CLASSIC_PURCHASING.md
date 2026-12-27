@@ -77,6 +77,20 @@ for exactly the matching quantity. For example, if six spearmen are on
 order and two guards need spearmen, those two come before the guns.
 The other four keep their normal place. An accepted trainee counts first.
 
+If a town is under attack with fewer than eight troops and a stronger
+enemy, check the immediate defense after normal funding. Try relief
+for a pending order first. From Copper, in a land game with job-based
+hiring, a full advance reserve and no military unit training, try one
+[alternative defender](CLASSIC_CAMPAIGN_BUDGET.md#defenders-during-an-advance)
+about every five seconds. Use an idle producer and a trainable land
+class with no open order. Prefer later epochs, then higher attack.
+Keep food for two citizens. A resource below its reserve after buying
+must cover twice the cost from recent deposits and recover a minute
+before the projected bottleneck. Forecast at most ten minutes ahead.
+A paid alternative occupies a place in the population and is charged
+once. Look for `classic_lua relief.alternate` in the log for the
+class, army count, estimated deadline in seconds and reserve used.
+
 Tower range is checked before ordinary training. Buildings, research and
 maintenance use the remaining resources. Scouting, shipping, missile
 defense and improvements have explicit positions in `P.step`. Requests

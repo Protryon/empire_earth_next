@@ -1,5 +1,11 @@
 # Classic AI campaign
 
+[Choosing battles and funding defense](CLASSIC_CAMPAIGN_BUDGET.md)
+covers the current assault margins, siege experiments and emergency
+purchases. Check raw military losses to assess an engagement. Use
+[relative exchange](CLASSIC_EXCHANGE.md) alongside workers, income,
+surviving armies and objectives to judge whether the strategy paid off.
+
 [Game 6](CLASSIC_GAME_6.md) led to shared dispatch for Classic. Home
 defence has priority over launching raids. A worker needs a safe
 approach, forward walls need actual military cover and an expedition

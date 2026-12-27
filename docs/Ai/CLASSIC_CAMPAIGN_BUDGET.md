@@ -144,6 +144,63 @@ maps include both +18,944 in relative trade on 2939 and −11,489
 on 2942. The aggregate gain does not guarantee success against
 every defense.
 
+### Ordering artillery before the town attack
+
+On 2932 the first observed request came as a column of 33 departed
+without its guns. Ordering siege when enough troops are ready can
+miss the attack it is meant to support. We repeated the experiment
+with the actual departing power in the decision and the normal tower
+penalty. These are pilots.
+
+[Paired results](results/classic_campaign_siege.csv) and
+[departures](results/classic_campaign_siege_orders.csv) track the
+first four maps (2935, 2947, 2932 and 2941) and four further cases
+(2942, 2939, 2944 and 2943). A pair means at least two guns on the
+same large assault. Raids and the other scheduled armies are separate.
+
+| Pilot | Change | Large assaults | With guns | With a pair | Guns on assaults | Guns on raids |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| combine | Request when the assault has the mobile advantage | 10 | 0 | 0 | 0 | 38 |
+| escort | Choose eligible guns before pricing the column | 11 | 6 | 1 | 7 | 36 |
+| gunsave | Also withhold guns from small raids while a request is active | 11 | 2 | 0 | 2 | 29 |
+| provision | Request as soon as a defended town is known | 11 | 6 | 2 | 10 | 31 |
+| provision, additional four | Same rule on further maps | 9 | 2 | 1 | 3 | 27 |
+
+Delayed requests alone raised mean relative exchange by 1,487 and
+median by 3,421 over the income-based release. They left 39.75
+fewer soldiers on average and armed none of the large attacks.
+Compared with that trial, holding guns back from raids cost 13
+additional civilian deaths on average, 13.5 at the median. It
+also reduced deposits on all four maps.
+
+For `provision`, check the target every 30 seconds from Bronze
+through Industrial. At 20 or more soldiers, request one gun per ten
+troops up to four when a wall, gate or tower is known near the
+objective. The whole target must fit within three recent income
+windows for every resource it needs. Credit owned weapons and paid
+training. Cancel the request on a home alert or a retired objective.
+Use the same roster selection as `escort`.
+
+Over eight comparisons with the income-based release, civilian deaths
+fell on all eight. Deposits and the net lead after losses improved on
+seven. Bronze timing stayed fixed. One win came 19 minutes 6 seconds
+earlier on 2944. The other seven games on both sides hit the time
+limit. All four cases with a lower final epoch reached the time limit.
+Both policies took out roughly the same number of guard towers
+(64 and 60) and buildings (592 and 592).
+
+| Change across eight maps | Mean | Median |
+| --- | ---: | ---: |
+| Raw exchange | −1,094 | −968 |
+| Relative exchange | +921 | +183 |
+| Deposits | +8,072 | +6,206 |
+| Net deposit advantage after losses | +10,446 | +10,237 |
+| Civilian combat deaths | −18.25 | −13 |
+| Enemy civilian combat deaths | +3.13 | +8.5 |
+| Workers | +10.38 | +8.5 |
+| Soldiers | +5.38 | −2.5 |
+| Buildings lost | −12 | −4 |
+
 ### Crowded defense and replay checks
 
 The first broad pilot on 2939 exceeded the Lua instruction limit
@@ -259,6 +316,78 @@ of 2936 the mean and median net advantage after losses improved by
 10,521 and 10,382, respectively. Civilian deaths fell by 37.25 and
 46. This is still one responsive map.
 
+### Emergency defender default
+
+The forecast is now the default in 879e72878d (`solvent`).
+It runs after the normal requests and existing relief pass, with
+room in the population. An outstanding request or a paid soldier
+cannot be counted a second time. The [first screen](results/classic_defender_screen.csv)
+used `backstop`. Only 2936 changed. The release repeated the same
+ticks and economy on 2936, including one bowman and 22 macemen.
+Nine of these used no reserve, 13 used iron and one used gold.
+
+In the [16-map release replay](results/classic_defender_forecast.csv)
+against 2dd991aa7b, 15 maps matched every tick and economy sample.
+The extra defense raised the number reaching Bronze at the common
+cutoff from 14 to 15. Timing on the other 14 was unchanged. Both
+sets finished with four wins, two losses and ten time limits.
+The average changes were +567 relative exchange, +430 raw, +765
+deposits, +1,659 net advantage after losses and 5.5 fewer
+civilian deaths. All medians were zero. The recovery on 2936
+accounts for the whole difference.
+
+All 16 controls also matched the earlier `afford` ticks and economy
+after both militia changes. These panels use the
+[standard 16 starts](CLASSIC_PURCHASING.md#reproduction).
+
+## How much longer should a winning column stay?
+
+Fourteen of the 34 large assaults in the income-based release turned
+back below 60% of their initial power. In 13 of those cases they
+still had more than twice the nearby opposition's power. One had no
+visible opposition. Ten of the 13 had a 125% or 150% departure rule.
+
+The `presson` trial lets these two kinds of column keep fighting
+down to 40% or 48% respectively. Require an actual enemy below half
+our strength, half of the original soldiers alive, an army count at
+least 12 larger than the starting column and no home alert. The
+`anchor` variant also required 12 other armed soldiers at half health
+or above within 20 tiles of home. It matched every tick and economy
+sample of `presson` on these four maps.
+
+The [first changed column](results/classic_pressure_columns.csv)
+in each pair left home with the same roster and made the same moves
+until the normal order to withdraw. The log prefixes match through
+41,590 to 79,403 lines. Deltas include the trip back home. Enemy
+workers and buildings count kills attributed to that column.
+
+| Map | Sent | Alive at decision | Extra seconds before retreat | Extra enemy workers | Extra buildings | Change in troops back | Raw trade change |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2942 | 22 | 18 | 4.1 | 0 | 0 | 0 | 0 |
+| 2941 | 48 | 39 | 20.5 | 24 | 2 | −8 | −620 |
+| 2940 | 31 | 17 | 4.1 | 0 | 0 | 0 | 0 |
+| 2947 | 33 | 19 | 41.0 | 3 | 1 | −1 | −10 |
+
+Over the [whole games](results/classic_pressure_continue.csv),
+mean and median relative exchange changed by −1,028 and −1,546.
+Raw exchange changed by −1,845 and −2,728. Net deposit advantage
+after losses improved by 1,758 and 4,433. Enemy civilian losses rose
+by 37.25 and 51. Own civilian losses fell by 2.25 and 2.5.
+[Credited tower kills](results/classic_pressure_continue_departures.csv)
+rose from 33 to 42 and buildings from 419 to 423. The win on 2940
+came 7 minutes 5 seconds sooner.
+
+These were selected cases where the existing policy pulled back.
+Even the strong direct result on 2941 had a worse final relative
+exchange and 36 fewer enemy civilian deaths after the games diverged.
+Keep the 60% default for now. Check whether the column has a valuable
+target in reach before asking it to spend more soldiers.
+
+Use [pressure_orders.py](../../tools/classic_ai/pilots/recovery/pressure_orders.py)
+with the runs directory, paired panel and a new CSV path. It rejects
+an earlier difference, unequal forces, an incomplete roster, a missing
+return or a casualty attributed by tile alone.
+
 ## Replaying the screens
 
 Use the [disk-backed PGO setup](CLASSIC_PURCHASING.md#reproduction),
@@ -285,6 +414,15 @@ without the extension.
   or `battery`. After `battery` optionally apply one of `assemble`,
   `purchaseonly` or `batwatch`. The two instrumented overlays are
   `gunsight` for `field` and `batwatch` for `battery`.
+
+* Start `combine` at b2f17f2e7b. Before applying `escort`, use
+  `militia.lua` from acb9083435. Apply `gunsave` or `provision`
+  to `escort`. The latter uses `militia.lua` from 9b67131c26.
+  The diagnostic departure counts for `field` use `gunsight`.
+* Start `presson` or `backstop` at 2dd991aa7b (`affordcache`).
+  Apply `anchor` after `presson`. Use High on 2940 and 2942
+  and Low on 2941 and 2947 for these withdrawal screens. The
+  emergency screen uses Low on 1176, 1175, 1183 and 2936.
 
 For example, run from the repository root with an unused work directory.
 

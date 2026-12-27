@@ -1,0 +1,37 @@
+--- a/data/ai/classic_lua/army.lua
++++ b/data/ai/classic_lua/army.lua
+@@ -4520,6 +4520,23 @@
+     G.disband(memory.army, g, g.task == "retreat")
+ end
+
++-- Require a real home guard before relying on the current reserve.
++local function covered_reserve(view, g)
++    local ids = ai.units{category="soldier", near={view.town_x, view.town_y, 20}}
++    if #ids < 12 then return false end
++    local sent, ready = {}, 0
++    for _, id in ipairs(g.units) do sent[id] = true end
++    local cols = ai.get(ids, {"inside", "attack", "hp", "hp_max"})
++    for i,id in ipairs(ids) do
++        if not sent[id] and cols.inside[i]==nil and (cols.attack[i] or 0)>0
++                and 2*cols.hp[i] >= cols.hp_max[i] then
++            ready=ready+1
++            if ready >= 12 then return true end
++        end
++    end
++    return false
++end
++
+ function M.follow_push(view, memory, g)
+     local a, o = memory.army, M.PUSH
+     if view.time - (a.push_judge_t or 0) < o.judge_ms then
+@@ -4581,7 +4598,9 @@
+     local back = nil
+     local floor = o.bleed_pct
+     if g.keep_power and foe > 0 and foe * 2 < own and view.army_count >= g.push_n + 12
+-            and #g.units * 2 >= g.push_n and not M.dispatch.home_under_attack(memory) then
++            and #g.units * 2 >= g.push_n and not M.dispatch.home_under_attack(memory)
++            and own * 100 < g.push_str * floor and own * 100 >= g.push_str * g.keep_power
++            and covered_reserve(view, g) then
+         floor = g.keep_power
+         if own * 100 < (g.push_str or 0) * o.bleed_pct and own * 100 >= (g.push_str or 0) * floor
+                 and not g.press_report then

@@ -1,0 +1,42 @@
+--- a/data/ai/classic_lua/army.lua
++++ b/data/ai/classic_lua/army.lua
+@@ -4579,6 +4579,17 @@
+         g.losing = 0
+     end
+     local back = nil
++    local floor = o.bleed_pct
++    if g.keep_power and foe > 0 and foe * 2 < own and view.army_count >= g.push_n + 12
++            and #g.units * 2 >= g.push_n and not M.dispatch.home_under_attack(memory) then
++        floor = g.keep_power
++        if own * 100 < (g.push_str or 0) * o.bleed_pct and own * 100 >= (g.push_str or 0) * floor
++                and not g.press_report then
++            g.press_report = true
++            print(string.format("classic_lua army.press id=%d n=%d army=%d power=%d foe=%d floor=%d",
++                g.id, #g.units, view.army_count, own, foe, floor))
++        end
++    end
+     if peace then
+         back = "peace"
+         g.manual, g.search_end = false, nil
+@@ -4586,7 +4597,7 @@
+         back = "losing"
+     elseif #h > o.trend_n and h[1] > 0 and (h[1] - own) * 100 >= h[1] * o.trend_pct and foe * 2 >= own then
+         back = "attrition"
+-    elseif own * 100 < (g.push_str or 0) * o.bleed_pct then
++    elseif own * 100 < (g.push_str or 0) * floor then
+         back = "bled"
+     elseif view.time - (g.push_sent or 0) >= o.out_ms then
+         back = "time"
+--- a/data/ai/classic_lua/strategy.lua
++++ b/data/ai/classic_lua/strategy.lua
+@@ -394,8 +394,10 @@
+     -- Reserve the pool only for an assault we can actually send.
+     a.push_hold = true
+     if G.role(a, "raid") then return "raid" end
+     local sent = ARMY.send_push(view, memory, e, bx, by, ids, n, enemy, towers)
++    local push = G.role(a, "push")
++    if push and margin < o.ratio then push.keep_power = margin == 125 and 40 or 48 end
+     return "sent", sent, o.min
+ end
+
+ function M.raid(view, memory)

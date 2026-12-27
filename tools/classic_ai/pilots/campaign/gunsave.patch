@@ -1,0 +1,27 @@
+--- a/data/ai/classic_lua/strategy.lua
++++ b/data/ai/classic_lua/strategy.lua
+@@ -483,6 +483,24 @@
+     end
+     if not e then return "target" end
+     if view.threat_strength > 0 and view.threat_strength >= view.army_strength then return "strength" end
++    -- Use mobile troops for harassing raids when strategy has
++    -- an active request for field guns against a fortified town.
++    if a.battery and not warning then
++        local guns = require("lib.tactics").SIEGE
++        local ready, held = {}, 0
++        local types = ai.get(ids, {"type"}).type
++        for i, id in ipairs(ids) do
++            if guns[types[i]] and held < a.battery.count then
++                held = held + 1
++            else
++                ready[#ready+1] = id
++            end
++        end
++        if held > 0 then
++            if #ready < o.min then return "cover", #ready, o.min end
++            ids, available = ready, #ready
++        end
++    end
+     local n = math.min(o.max, available - o.keep, x and 7 or o.max)
+     if view.time < (a.cover_until or 0) then
+         n = math.min(n, available - a.cover_n)

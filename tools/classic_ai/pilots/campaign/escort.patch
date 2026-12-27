@@ -1,0 +1,40 @@
+--- a/data/ai/classic_lua/strategy.lua
++++ b/data/ai/classic_lua/strategy.lua
+@@ -324,6 +324,29 @@
+     return 150
+ end
+
++-- Favor field guns already eligible to join the assault. Exchange
++-- them for the last regulars and charge the actual selected units.
++local function escort(ids, classes, powers, n, want)
++    local guns = require("lib.tactics").SIEGE
++    local armed, power, k = 0, powers[n], n
++    for j = 1, n do
++        if guns[classes[j]] then armed = armed + 1 end
++    end
++    for j = n+1, #ids do
++        if armed >= want then break end
++        if guns[classes[j]] then
++            while k > 0 and guns[classes[k]] do k = k - 1 end
++            if k == 0 then break end
++            power = power + powers[j] - powers[j-1] - powers[k] + (powers[k-1] or 0)
++            ids[j], ids[k] = ids[k], ids[j]
++            classes[j], classes[k] = classes[k], classes[j]
++            armed, k = armed + 1, k - 1
++        end
++    end
++    powers[n] = power
++    return armed
++end
++
+ -- Check the large assault first. An active push or a force being held
+ -- for it takes precedence over a small raid. Tactics continue to drive
+ -- existing columns even when strategy has suspended new departures.
+@@ -390,6 +413,7 @@
+     local seconds, sites, trainable, slow
+     local own, margin = strength[#ids], o.ratio
+     if view.era >= ERA.bronze and view.era <= ERA.industrial and U.hire_for_jobs(memory) then
++        if towers > 0 then escort(ids, classes, strength, n, math.min(4, (n+4)//8)) end
+         own = strength[n]
+         seconds, sites, trainable, slow = P.replacement(view, classes, n)
+         margin = M.push_margin(seconds, sites, trainable, n)
