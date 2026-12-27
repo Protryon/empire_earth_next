@@ -19,7 +19,7 @@ import game_log
 EVENT = re.compile(r"EE-AI (\d+) p(\d+) (\S+) (\S+) (.*)")
 MINERALS = {"4": "stone", "5": "gold", "6": "iron"}
 LOADS = {"3": "wood", **MINERALS}
-COMMANDS = {"repair", "build", "stop", "move", "attack", "gather", "wall", "garrison"}
+COMMANDS = {"repair", "build", "stop", "move", "attack", "gather", "wall", "garrison", "explore"}
 REPEAT_MS = 12_000
 
 

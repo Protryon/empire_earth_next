@@ -352,6 +352,16 @@ class OrderTests(unittest.TestCase):
         self.assertEqual((worker["worker"], worker["contact_ms"]), (3, 65000))
         self.assertEqual(worker["before_death"], dict(action="move", ms=66000, n=3, a=42, b=9))
 
+    def test_exploration_supersedes_an_old_gather_order_only_after_acceptance(self):
+        death = DEATH + " id=3"
+        for result, expected in (("ok", "explore"), ("refused", "gather")):
+            with self.subTest(result=result):
+                lines = [command(50, "gather", 3, 22), command(100, "explore", 3, 0, result=result),
+                         command(200, "explore", 4, 0), command(68000, "move", 3, 15), death]
+                orders = order_summary(lines, 1)["accepted_commands"]
+                self.assertEqual(orders["before_contact"], {expected: 1})
+                self.assertEqual(orders["before_death"], {"move": 1})
+
     def test_unknown_hit_time_does_not_hide_last_command_or_invent_a_first_hit(self):
         events = [command(200, "gather", 3, 22), command(70000, "stop", 3, 0),
                   DEATH.replace("hit=5000", "hit=-1 id=3")]
