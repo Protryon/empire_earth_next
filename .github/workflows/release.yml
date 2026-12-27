@@ -29,6 +29,10 @@ jobs:
   wasm:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Protryon/empire_earth_next'
     uses: ./.github/workflows/wasm.yml
+    # Explicitly pass the environment secret names. The called jobs select wasm-production.
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
   source:
     runs-on: ubuntu-24.04

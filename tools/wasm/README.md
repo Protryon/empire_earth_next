@@ -227,8 +227,9 @@ Only `main` can deploy through the `wasm-production` GitHub environment. Set its
 Use a dedicated [account API token](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/).
 The deployment uses Workers Scripts Write on the hosting account. For a token issued through the dashboard,
 prefer [Editor access](https://developers.cloudflare.com/workers/authorization/workers/) limited to the existing
-`play` Worker. Only the publish step passes credentials to Wrangler. Missing credentials fail a rolling
-release after the dry run. A manual run without credentials can still check the bundle.
+`play` Worker. Only the publish step passes credentials to Wrangler. A rolling release checks both
+secret names before building the game. [GitHub requires the caller to pass them](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows#using-inputs-and-secrets-in-a-reusable-workflow)
+even though the called jobs select the environment. A manual run without credentials can still check the bundle.
 Wrangler deploys the static game and the lobby together. [The live check](check_live.py)
 checks the desktop lobby API version and compares the runtime, manifests and sample game data against the tested files.
 Run `python -I tools/wasm/check_live.py` from a checkout containing the published build to repeat it.

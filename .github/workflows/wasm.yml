@@ -2,6 +2,11 @@ name: WASM on Cloudflare
 on:
   # release.yml calls this for main. Keep a separate retry for the live game.
   workflow_call:
+    secrets:
+      CLOUDFLARE_ACCOUNT_ID:
+        required: true
+      CLOUDFLARE_API_TOKEN:
+        required: true
   workflow_dispatch:
 
 permissions:
@@ -24,7 +29,12 @@ jobs:
     steps:
       - id: mode
         run: |
-          echo "publish=${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}" >> "$GITHUB_OUTPUT"
+          publish=${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+          if [[ "$GITHUB_EVENT_NAME" == push && "$publish" != true ]]; then
+            echo "::error::The rolling release requires both Cloudflare secrets in wasm-production."
+            exit 1
+          fi
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
 
   game:
     needs: credentials
@@ -142,14 +152,9 @@ jobs:
           "$WRANGLER" deploy --config tools/wasm/wrangler.jsonc --dry-run --strict --outdir build/wasm-client/dry-run
           python -I tools/wasm/client.py verify
 
-      - name: Require production credentials for a rolling release
+      - name: Report a manual dry run
         if: needs.credentials.outputs.publish != 'true'
-        run: |
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            echo "::error::Missing Cloudflare credentials in wasm-production. No deployment was made."
-            exit 1
-          fi
-          echo "::warning::Build and dry run only. Set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in wasm-production to publish."
+        run: echo "::warning::Build and dry run only. Set both Cloudflare secrets in wasm-production to publish."
 
       - name: Publish to Cloudflare
         if: needs.credentials.outputs.publish == 'true'
