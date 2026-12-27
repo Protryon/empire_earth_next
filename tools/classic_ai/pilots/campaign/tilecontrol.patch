@@ -1,0 +1,10 @@
+--- a/data/ai/classic_lua/dispatch.lua
++++ b/data/ai/classic_lua/dispatch.lua
+@@ -58,6 +58,7 @@
+ local function strike(memory, e)
+     local death = e.kind == "died" and e.killer and (e.type == "citizen" or e.type == "female_citizen")
+     if not death and (e.kind ~= "attacked" or (e.damage or 0) <= 0 or not e.attacker) then return end
++    if death then return end
+     local v = death and e or R.unit(e.unit)
+     if not v or not v.x or not home(memory, v.x, v.y, FRONT) then return end
+     local a = R.unit(death and e.killer or e.attacker)

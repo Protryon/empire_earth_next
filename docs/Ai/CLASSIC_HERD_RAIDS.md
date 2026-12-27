@@ -179,3 +179,39 @@ accepted move, unit count, first member, roster fingerprint and
 destination. The windows start at the first herd loss and cover
 five, ten and twenty minutes. A blank means the pair ended before
 that observation. No move gives an empty crew.
+
+## Death positions in home defense
+
+A separate fix restores a missing input to centralized dispatch.
+The home strike check already looked at the dead worker's position.
+The Lua event never had coordinates. A mapped death now carries
+the owner's last known tile. Missing coordinates remain absent on
+older queued events and off-map units. A visible, hostile killer
+is still required. This does not reveal hidden enemies. See
+[the Lua event contract](AI_LUA_UNITS.md).
+
+For [four paired games](results/classic_dispatch_loss_alerts.csv)
+we used the same new profile-guided binary on both sides. The
+[control](../../tools/classic_ai/pilots/campaign/tilecontrol.patch)
+prevents death events from activating that check, as before.
+The [diagnostic](../../tools/classic_ai/pilots/campaign/alarmtrace.patch)
+prints the worker and tile when a death is the first qualifying
+strike in an update. Apply each separately to 68c59accaf. The
+profile data was unchanged and the build used 16 code generation
+units for `ee_sim`. There is no build speed comparison here.
+
+* Seeds 3622, 3617, 3638 and 3610 recorded 41, 31, 75 and seven
+  such updates. All 154 IDs and tiles matched a previous enemy kill
+  of that worker on that seat. The maximum gap was 967 game ms.
+  Most refreshed an existing alert.
+* On 3622, spearmen killed gold miner 16777221 at (53, 51) at
+  1,857,649 ms. At 1,858,048 the dispatcher raised a new hit alert
+  and logged a hold for a push. The control had no such alert at
+  that instant. The simulation tick hashes still matched through
+  the end of the game. A hold does not guarantee a different order.
+* Only 3617 changed the scores. Raw military exchange improved 740,
+  income-adjusted exchange excluding added wood stock improved 754
+  and lead excluding all wood improved 250, with three more civilian
+  deaths. Both sides of the comparison had one loss and three
+  timeouts. This validates the event plumbing. It cannot establish
+  an advantage in win rate.

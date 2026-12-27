@@ -1,0 +1,18 @@
+--- a/data/ai/classic_lua/dispatch.lua
++++ b/data/ai/classic_lua/dispatch.lua
+@@ -75,7 +75,14 @@
+     local x, y, why
+     for _, e in ipairs(events) do
+         x, y = strike(memory, e)
+-        if x then why = "hit" break end
++        if x then
++            if e.kind == "died" then
++                print(string.format("classic_lua dispatch.loss worker=%d at=%d,%d fresh=%d",
++                    e.unit, x, y, s.alert and view.time < s.alert and 0 or 1))
++            end
++            why = "hit"
++            break
++        end
+     end
+     if not x then
+         local n = 0
