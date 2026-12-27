@@ -633,24 +633,67 @@ local function rally_guards(g, guards, line, view, cands)
     end
 end
 
--- gives each member a target among the candidates: a unit keeps its aim while it is still a candidate; melee units
--- never take a ship or boat. Returns the members fighting, and whether a land target exists
+-- A defense order can see enemies both near the formation and near
+-- its post. Neither circle is permission to chase into tower fire.
+-- Keep shots already in range. Defend an overrun post or the home
+-- center even when it is covered by a hostile fort.
+local function guard_targets(g, recs, cands, view)
+    if g.task ~= "defend" or (g.role ~= "army" and g.role ~= "pool")
+            or g.air or g.sea or g.crossing or g.x < 0 or view.town_x < 0 then return end
+    local towers
+    for i = #cands, 1, -1 do
+        local c = cands[i]
+        local t = c.u
+        if not near(t.x, t.y, view.town_x, view.town_y, 16) then
+            if not towers then
+                towers = defences_near(g.cx, g.cy, M.LEASH_SCAN, 2)
+                if #towers == 0 or defended(towers, g.x, g.y) then return end
+            end
+            if defended(towers, t.x, t.y) then
+                cands.protected = cands.protected or {}
+                cands.protected[t.id] = true
+                table.remove(cands, i)
+                for _, u in ipairs(recs) do
+                    local shot = cands.shots and cands.shots[u.id]
+                    if not M.committed[u.id] and (u.attack or 0) > 0
+                            and (not shot or u.target ~= shot.u.id)
+                            and ((u.range or 0) >= 150 or (c.kind ~= "ship" and c.kind ~= "boat"))
+                            and d2(u.x, u.y, t.x, t.y) * 10000 <= (u.range or 0)^2
+                            and ai.can_hurt(u.type, t.type) then
+                        cands.shots = cands.shots or {}
+                        cands.shots[u.id] = c
+                    end
+                end
+            end
+        end
+    end
+    if cands.protected and ai.time() >= (g.guard_log or 0) then
+        print(string.format("classic_lua group.guard id=%d n=%d at=%d,%d post=%d,%d targets=%d",
+            g.id, #recs, g.cx, g.cy, g.x, g.y, #cands))
+        g.guard_log = ai.time() + 10000
+    end
+end
+
+-- Keep current targets when possible. Return the number fighting
+-- and the first land target that the rest of the group can approach.
 local function fight(g, recs, cands, siege, home)
+    if home and #cands > 0 then guard_targets(g, recs, cands, home) end
     -- A target running into cover can still have a live attack order.
-    -- Only cancel the raid's own pursuit, using the soldier's current id.
+    -- Only cancel the group's own pursuit, using the soldier's current id.
     local protected = cands.protected
     if protected then
         local stop = {}
         for _, u in ipairs(recs) do
             local aim = g.aims[u.id]
-            if protected[aim] and not M.committed[u.id] then
+            local shot = cands.shots and cands.shots[u.id]
+            if protected[aim] and not M.committed[u.id] and (not shot or shot.u.id ~= aim) then
                 if u.action == "attack" and u.target == aim then stop[#stop + 1] = u.id end
                 g.aims[u.id] = nil
             end
         end
         if #stop > 0 then ai.stop(stop) end
     end
-    if #cands == 0 then
+    if #cands == 0 and not cands.shots then
         return 0, nil
     end
     local by_target = {}
@@ -668,8 +711,8 @@ local function fight(g, recs, cands, siege, home)
     local line = home and gun_line(g, recs, cands, home)
     local waiting, guards
     for _, u in ipairs(recs) do
-      local shot, hold
-      if line and not M.committed[u.id] and (u.attack or 0) > 0 then
+      local shot, hold = cands.shots and cands.shots[u.id]
+      if line and not shot and not M.committed[u.id] and (u.attack or 0) > 0 then
           shot, hold = return_fire(u, cands, line)
       end
       if hold then

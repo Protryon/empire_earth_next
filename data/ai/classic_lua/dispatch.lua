@@ -2,6 +2,7 @@
 -- times, objectives and positions survive a save. Unit observations and
 -- route decisions belong to the current step, including after a reload.
 local R = require("classic_lua.resource")
+local ERA = require("lib.era")
 local D = {}
 local d2 = R.d2
 local CORE, FRONT = 16, 25
@@ -227,6 +228,22 @@ local function damage(g, watch)
     end
     watch.hp = targets
     return progress
+end
+
+-- A departing land raid can intercept an attack close by. Do not
+-- send it to a stale sighting or into range of a tower or a ship.
+function D.response_post(view, memory, g)
+    if g.role ~= "raid" or #g.units < 10 or not g.cx or (view.era or -1) < ERA.copper
+            or not D.home_under_attack(memory) then return end
+    local s = memory.dispatch
+    if not s.x or d2(g.cx, g.cy, s.x, s.y) > 16^2 then return end
+    local n = 0
+    for _, foe in ipairs(enemies()) do
+        local dist = d2(foe.x, foe.y, s.x, s.y)
+        if not foe.land and dist <= foe.r2 then return end
+        if foe.land and dist <= 10^2 then n = n + 1 end
+    end
+    if n >= 3 and ai.reach(g.cx, g.cy, s.x, s.y) then return s.x, s.y end
 end
 
 function D.review(memory, g)

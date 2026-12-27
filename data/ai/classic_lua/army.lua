@@ -4255,6 +4255,11 @@ M.muster = muster
 
 function M.follow_raid(view, memory, g)
     local a, o = memory.army, M.RAID
+    -- Start the raid cooldown once, even if the alert clears early.
+    if g.respond_until and g.task == "defend" and #g.units > 0 then
+        g.escape_t = g.escape_t or view.time
+        if view.time < g.respond_until and M.dispatch.home_under_attack(memory) then return end
+    end
     if g.task == o.task and M.made_peace(view, g.target) then
         print(string.format("classic_lua army.raid back why=peace id=%d enemy=%d", g.id, g.target))
         G.retreat(view, a, g, g.home_x, g.home_y)
@@ -4283,9 +4288,9 @@ function M.follow_raid(view, memory, g)
     end
     if over then
         print(string.format("classic_lua army.raid done ms=%d sent=%d back=%d why=%s task=%s", view.time - (g.raid_sent or 0),
-            g.raid_n or 0, alive, g.task ~= o.task and "fled" or (g.state == "arrived" and "nowhere"
+            g.raid_n or 0, alive, g.respond_until and "defended" or g.task ~= o.task and "fled" or (g.state == "arrived" and "nowhere"
             or (alive * 3 < (g.raid_n or 0) and "spent" or "time")), g.task))
-        G.disband(a, g, g.escape_t ~= nil and g.task == "retreat")
+        G.disband(a, g, g.respond_until ~= nil or (g.escape_t ~= nil and g.task == "retreat"))
         return true
     end
 end
@@ -4832,8 +4837,16 @@ function M.review_dispatch(view, memory, a)
                 if g.role == "army" then
                     g.phase, g.phase_t = "recover", view.time
                 end
-                g.direct_home_t = view.time + 3 * 60000
-                G.retreat(view, a, g)
+                local x, y
+                if reason == "home" then x, y = M.dispatch.response_post(view, memory, g) end
+                if x then
+                    set_place(g, "defend", x, y, 8, 0)
+                    g.respond_until = view.time + M.RAID.gap_ms
+                    print(string.format("classic_lua dispatch.response id=%d n=%d at=%d,%d", g.id, #g.units, x, y))
+                else
+                    g.direct_home_t = view.time + 3 * 60000
+                    G.retreat(view, a, g)
+                end
             end
         end
     end

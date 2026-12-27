@@ -224,4 +224,58 @@ tick(595000)
 guns.line.hp = 2700
 gap.opening.confirmed = view.time
 assert(D.review(m,guns) == "stalled" and D.review(m,gap) == "stalled")
+-- A whole nearby party can guard the attack site for one raid
+-- cooldown. A stale report, hostile fire or a long walk sends it home.
+local ERA = require("lib.era")
+local strategy = require("classic_lua.strategy")
+army = {}
+m.army, view.era = army, ERA.copper
+local party = group("raid", "raid", 105)
+party.cx, party.raid_sent, party.raid_n = 66, 550000, 10
+party.units = {}
+for id = 101, 110 do party.units[#party.units + 1] = id end
+local function alarm(ms)
+    tick(ms, {hit(1,4,20)})
+    return D.response_post(view, m, party)
+end
+for id = 201, 203 do unit(id, "soldier", 2, 60, 50) end
+seen = {201,202}
+assert(not alarm(600000))
+seen[3] = 203
+records[203].inside = 99
+assert(not alarm(601000))
+records[203].inside = nil
+local x, y = alarm(602000)
+assert(x == 50 and y == 50)
+party.cx = 67
+assert(not alarm(603000))
+party.cx = 66
+unit(204, "building", 2, 58, 50).range = 600
+seen[4] = 204
+assert(not alarm(604000))
+records[204].category = "ship"
+assert(not alarm(605000))
+seen[4] = nil
+ai.reach = function() return false end
+assert(not alarm(606000))
+ai.reach = function() return true end
+view.era = ERA.stone
+assert(not alarm(607000))
+view.era = ERA.copper
+assert(alarm(608000))
+A.review_dispatch(view, m, army)
+assert(party.task == "defend" and party.radius == 8 and party.x == 50 and party.y == 50)
+assert(party.respond_until == 608000 + A.RAID.gap_ms)
+army.spots_t = view.time
+assert(strategy.raid(view, m) == "active")
+assert(army.next_raid == party.respond_until)
+local released
+ai.release = function(ids) released = ids end
+seen = {}
+tick(632000)
+army.spots_t = view.time
+local before = orders
+assert(strategy.raid(view, m) == "released")
+assert(orders == before and released == party.units and not G.role(army, "raid"))
+assert(army.next_raid == party.respond_until, "releasing a guard must not restart the cooldown")
 print("Classic global dispatch checks passed")

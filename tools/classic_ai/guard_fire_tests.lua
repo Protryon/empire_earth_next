@@ -37,6 +37,7 @@ ai = {
     seen=function(q) assert(q.enemy) return select_units(q, 1) end,
     units=function(q) return select_units(q, 3) end,
     get=function(ids) assert(#ids == 0) return {} end,
+    memory=function() return {} end,
     reach=function(_, _, x) return x ~= blocked end,
     can_hurt=function(_, t) return t ~= "immune" end,
     attack=function(ids, target)
@@ -162,6 +163,43 @@ start()
 units[1].x, units[2].x = 48, 48
 step(false)
 assert(orders[1] > 0 and orders[2] > 0)
+-- A reinforcement can see an enemy both around its centroid and
+-- around the post. Do not chase it under a known tower. The shooter
+-- within five tiles can fire while the other soldier holds position.
+local stopped = {}
+ai.stop = function(ids) for _, id in ipairs(ids) do stopped[id] = true end end
+start("army", 0)
+g.mission = 3
+local tower = add(12, "b_guard_tower_imperial", 1, 72, 600, "building")
+local lure = add(101, enemy, 1, 67, 300)
+units[1].x = 62
+step()
+assert(orders[1] == lure.id and not orders[2])
+for _, id in ipairs({1, 2}) do
+    units[id].action, units[id].target, g.aims[id] = "attack", lure.id, lure.id
+end
+step()
+assert(not stopped[1] and stopped[2] and not next(orders))
+-- A retreating target leaves range. The first soldier should stop
+-- chasing and the second belongs to an independent militia order.
+lure.x = 68
+units[1].x, stopped = 47, {}
+g.aims[2], G.committed[2] = lure.id, true
+step()
+assert(stopped[1] and not stopped[2] and not next(orders))
+-- The same danger survives loss of sight of the building.
+units[12] = nil
+ai.memory = function() return {tower} end
+ai.class = function(name) assert(name == tower.type) return tower end
+step()
+assert(not next(orders))
+-- A guard still answers a threat inside the town core.
+lure.x, tower.x = 63, 70
+G.committed[2] = nil
+step()
+assert(orders[1] == lure.id and orders[2] == lure.id)
+ai.memory = function() return {} end
+
 -- A guard returning to its post after a fight must be reviewable.
 -- It should get one walking order, even on a long or blocked trip.
 start("army", 0)
