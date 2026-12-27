@@ -23,10 +23,12 @@ function ai.keys(t)
     return keys
 end
 function ai.gatherers() return {} end
-local T, R, U, B = module("tune"), module("resource"), module("units"), module("build")
+local T, R, U = module("tune"), module("resource"), module("units")
+module("dispatch")
+local B = module("build")
 local S = module("spears")
 modules["lib.groups"] = {}
-for _, name in ipairs({"dispatch", "econ", "walls", "research", "civ"}) do module(name) end
+for _, name in ipairs({"econ", "walls", "research", "civ"}) do module(name) end
 local P = module("purchasing")
 local C = T.C
 local spear, boat = "inf02_spearman", T.fishing_boat_class(1)
