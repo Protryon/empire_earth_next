@@ -133,6 +133,9 @@ better evidence about how they came under fire.
 
 ## From before dispatch to the latest town changes
 
+The [48-map follow-up](CLASSIC_FRESH_STRATEGY.md) keeps these 32
+pairs, adds 16 fresh starts and extends the unfinished fresh games.
+
 Use the [direct comparison](results/classic_town_since_dispatch.csv)
 with Classic at `a45d2e32fc` for the cumulative result. It covers
 32 maps, 2932–2963. The earlier AI played both seats in the baseline.

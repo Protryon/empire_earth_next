@@ -1,0 +1,14 @@
+--- a/data/ai/classic_lua/main.lua
++++ b/data/ai/classic_lua/main.lua
+@@ -53,6 +53,11 @@
+     memory.hits = memory.hits or {}
+     local list = ai.events()
+     local now = ai.time()
++    if now >= 25000 and not memory.opening_draws then
++        memory.opening_draws = true
++        for _ = 1, 1 do ai.random(0, 65535) end
++        print("classic_lua opening.draw count=1")
++    end
+     for _, e in ipairs(list) do
+         memory.hits[#memory.hits + 1] = e
+     end

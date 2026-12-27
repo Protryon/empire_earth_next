@@ -5,8 +5,9 @@ The comparison ends at 938dd2cb70. Later changes to
 have their own paired results. The [Copper timing study](CLASSIC_COPPER_TIMING.md)
 runs both follow-up strategies on both openings and follows the effects
 of committing to the age before paying for it. See the
-[latest 32-map comparison](CLASSIC_TOWN_TRAFFIC.md#from-before-dispatch-to-the-latest-town-changes)
-for all subsequent changes through the gate and settlement fixes.
+[48-map comparison](CLASSIC_FRESH_STRATEGY.md)
+for all subsequent changes through the gate and settlement fixes,
+including 16 new starts and longer replays.
 
 ## What changed
 

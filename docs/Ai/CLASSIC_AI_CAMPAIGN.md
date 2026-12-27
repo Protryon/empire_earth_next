@@ -1,10 +1,15 @@
 # Classic AI campaign
 
+[Classic on 48 starts](CLASSIC_FRESH_STRATEGY.md) compares the current
+town policy against pre-dispatch Classic and separates High and Low
+openings. The [four-hour games](CLASSIC_FRESH_STRATEGY.md#four-hours-on-the-fresh-16)
+show how several early leads changed by the end of the fresh games.
+
 [Keeping the route out of town open](CLASSIC_TOWN_TRAFFIC.md)
 traces idle miners to an impassable wall and separates failed gate
 placement from repeated attempts to upgrade settlements. The
 [full comparison](CLASSIC_TOWN_TRAFFIC.md#all-40-maps) covers the
-latest changes on 40 maps and the cumulative result since shared
+gate and settlement changes on 40 maps and the cumulative result since shared
 dispatch on the original 32.
 
 [The first army and the Copper order](CLASSIC_COPPER_TIMING.md)
