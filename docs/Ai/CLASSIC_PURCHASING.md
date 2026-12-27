@@ -15,6 +15,10 @@ and ends the step. See [the operations log and results](CLASSIC_OPERATIONS.md) f
 decision to deploy troops. Movement reports facts through `D.needs(view)` or the
 unfilled slots of an active formation. Only strategy imports purchasing.
 
+The [paid queue checks](CLASSIC_LAND_ORDERS.md) count only land
+orders when evaluating field strength and home defense. General
+military demand still includes ships and aircraft.
+
 ## Reading the rules
 
 | Question | Entry point in purchasing.lua |

@@ -1,5 +1,9 @@
 # Classic AI campaign
 
+[Paid land orders](CLASSIC_LAND_ORDERS.md) separates incoming
+defenders from ships in training. [The forest alarms](CLASSIC_FOREST_ALARMS.md)
+follow the same cutters on both sides of each withdrawal test.
+
 [Siege groups and outgoing raids](CLASSIC_BATTERY_DISPATCH.md)
 traces which troops were available at departure and follows those
 same soldiers through the breach and withdrawal.
