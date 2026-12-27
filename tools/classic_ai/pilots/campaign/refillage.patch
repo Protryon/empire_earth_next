@@ -1,0 +1,44 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1440,11 +1440,31 @@
+                     why = "hiring"
+                 else
+                     local ok, reason = P.can_afford(view, memory, cost, 1, q.class)
+-                    if ok then count = 1 else why = reason or "policy" end
++                    if ok then
++                        count = 1
++                    elseif reason and string.sub(reason,1,8) == "reserve_" and not workers and room >= 3
++                            and civ and civ.land_project == view.epoch and civ.advancing and view.time >= (civ.refill_at or 0)
++                            and view.stock.food - (cost.food or 0) >= 2 * (U.cost(C.citizen).food or 0) then
++                        why = reason
++                        local share, goal = P.reserve_share(view, memory)
++                        local record = R.class_of(q.class)
++                        if share == 1000 and goal and record.domain == "land" and record.category == "soldier" then
++                            local horizon = P.reserve_deadline(view,goal)
++                            if horizon > 60 and P.can_refill(view, goal, cost, horizon) then
++                                count = 1
++                            end
++                        end
++                    else
++                        why = reason or "policy"
++                    end
+                 end
+             end
+             if count > 0 then
+-                local made = start_production(view, memory, q, count, false, job.reason)
++                local made = start_production(view, memory, q, count, why ~= nil, job.reason)
++                if why and made > 0 then
++                    civ.refill_at = view.time + 10000
++                    print(string.format("classic_lua requirements.refill type=%s why=%s",q.class,why))
++                end
+                 q.n, room, due = q.n - made, room - made, due - made
+                 if due > 0 and view.deferred then
+                     why = room < 1 and "cap" or made < count and "producer" or shortage(view, cost)
+@@ -3392,6 +3412,7 @@
+         end
+     end
+     if best and P.request_building(view, memory, best, false, false) then
++        civ.land_project = view.epoch
+         print(string.format("classic_lua requirements.land epoch=%d missing=%d pending=%d type=%s",
+             view.epoch, missing, pending, best))
+         return best

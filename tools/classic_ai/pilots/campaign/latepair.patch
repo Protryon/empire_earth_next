@@ -1,0 +1,11 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1241,7 +1241,7 @@
+ -- Pay from real stock at an idle factory, never from food. A rejected
+ -- order must keep its place in the queue and leave the allowance intact.
+ local function start_battery(view, memory, um, room, workers)
+-    if view.era < ERA.bronze or view.era > ERA.middle or view.army_count < 12 or room < 3
++    if view.era < ERA.bronze or view.era > ERA.industrial or view.army_count < 12 or room < 3
+         or workers < RECOVERY or view.time < (um.prepay_at or 0) or not U.hire_for_jobs(memory) then return end
+     local paid = um.prepay_epoch == view.epoch and um.prepaid or 0
+     if paid >= 4 then return end

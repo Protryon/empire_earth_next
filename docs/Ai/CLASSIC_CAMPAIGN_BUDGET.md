@@ -590,6 +590,47 @@ changes from `census`.
 | [Wait](results/classic_advance_grace.csv) | −418 / +39 | +940 / +394 | −3.5 / −3 | 0 |
 | [Income and time](results/classic_advance_price.csv) | +641 / +365 | +2,282 / +394 | −5.75 / −3 | 1 |
 
+### What happened after the order
+
+On [all sixteen maps](results/classic_advance_forecast.csv), the
+five-minute forecast (`pricedage`) made [ten building requests](results/classic_advance_forecast_stages.csv)
+on five maps. All five delivered more resources and finished with
+a smaller, weaker army at the common cutoff. Across the panel net
+lead rose 787 and relative exchange rose 162 on average. Both medians
+were zero. Only 2939 completed an extra advance. Only 2942 turned a
+timeout into a win. That same map was close enough to flip with the
+reinforcement and late artillery changes tested separately.
+
+[Training receipts](results/classic_advance_forecast_training.csv)
+start with the first project in each pair. The army and loss counters
+use the last simultaneous economy sample before it. Read each cell as
+`census` then `pricedage`.
+
+| Map | Soldiers queued | Army losses | Soldiers at cutoff | Reports holding gold |
+|---|---:|---:|---:|---:|
+| 2932 | 177 → 108 | 140 → 100 | 235 → 215 | 0 → 23 of 76 |
+| 2933 | 45 → 13 | 17 → 31 | 97 → 39 | 0 → 12 of 13 |
+| 2934 | 59 → 20 | 46 → 35 | 81 → 64 | 0 → 8 of 12 |
+| 2939 | 81 → 165 | 36 → 164 | 347 → 321 | 0 of 48 |
+| 2942 | 14 → 14 | 11 → 13 | 138 → 133 | 17 of 26 |
+
+On 2933 and 2934 the new sites enabled the age order before the
+player could pay for it. The army then competed with the full
+metal reserve. On 2939 losses rose despite much more training.
+Another trial [lent the army resources](results/classic_advance_short_refill.csv)
+that could be replaced a minute before the limiting resource,
+once per ten seconds. It [failed to increase soldier orders](results/classic_advance_short_refill_training.csv)
+on any of the three maps. Keep the timing and reserve decisions separate.
+
+Feed the stages file to [advance_windows.py](../../tools/classic_ai/pilots/recovery/advance_windows.py).
+It counts the actual increase in each successful training command
+from the first project through the common cutoff. Soldiers include
+artillery. Citizens and all other classes are separate. Queueing
+does not guarantee completion. A refusal, an order still waiting
+and a cancelled trainee have different effects. A hold is one
+purchase summary with at least one unit waiting on that resource.
+The same resource can have a shortage and a hold in one summary.
+
 ## Reinforcing a raid
 
 When a raid is still attacking the same opponent, a second army
@@ -638,6 +679,50 @@ against 71. All 48 participated on both sides of that comparison.
 This is a different outcome even with the same map and healthy
 participation.
 
+### Sensitivity to later decisions
+
+The [three-draw repeat](results/classic_reinforce_draw3.csv) used
+the released code on the same four maps. Both versions won 2940 and
+timed out on the others. The clock and all three extra draws matched
+in each pair. Mean and median changes were −204 and −61 in relative
+exchange, −181 and +25 raw, and −44 and +126 net resources. On 2941
+the [last two columns](results/classic_reinforce_draw3_attacks.csv)
+departed during the same raid. Only three soldiers in the last
+column landed a hit before the cutoff. On 2940 the release won 293
+seconds sooner, after gains of 415 and 48 seconds at offsets zero
+and one. A faster win on one map repeated more often than a new win
+on 2942. These offsets do not add independent maps.
+
+## Paying for artillery through Industrial
+
+The [later purchase rule](results/classic_late_guns.csv) extends
+the initial pair and second pair for an unarmed column to Industrial.
+An existing request, production capacity and actual resources are
+still required. The four-per-epoch ceiling stays. Test `latepair`
+against `census` on all sixteen maps.
+
+| Observation through the shared cutoff | Current at 738329a440 | Later purchases |
+|---|---:|---:|
+| Scheduled land armies | 85 | 85 |
+| With one or more guns | 44 | 51 |
+| With two or more | 27 | 30 |
+| Total guns with scheduled armies | 75 | 82 |
+| Town attacks with guns | 6 of 33 | 6 of 35 |
+| Total guns with town attacks | 9 | 9 |
+| Smaller raids with guns | 45 of 301 | 41 of 290 |
+| Enemy towers destroyed | 107 | 125 |
+
+[Scheduled armies](results/classic_late_guns_marches.csv) and
+[town attacks](results/classic_late_guns_departures.csv) compete
+for the same weapons. Groups carrying at least two guns traded
+better within three minutes, while groups without guns did worse.
+The selection of troops, location and opposition also changed.
+Raw exchange gained 478 on average, relative exchange 678 and
+net lead 927. Medians were zero. Excluding the best gain on 2943
+leaves net −1,014, raw −180 and relative −231 per map. Seven games
+improved on both exchange measures, three declined and six tied.
+The extra finish on 2942 also occurred under reinforcement alone.
+
 ## Replaying the screens
 
 Use the [disk-backed PGO setup](CLASSIC_PURCHASING.md#reproduction),
@@ -652,11 +737,16 @@ without the extension.
   at 738329a440 (`census`), use High on 2932, 2933, 2934, 2935,
   2940, 2942, 2944 and 2946. Use Low on the other eight. Apply
   `ageworks` to this release, then optionally `grace` or `pricedage`.
+  Apply `refillage` to `pricedage` to test training from resources
+  forecast to refill. Start `latepair` at `census` for the independent
+  test of artillery in later epochs.
 * For the reinforcement trial apply `surplus` to `census`. For
   the one-draw test also apply `pressure`, then use `copper_roll.py`
   on both strategies as below. The release adds missing-field
   checks on the home guard. The four one-draw pairs used the
   prototype and have identical Copper timestamps and draw receipts.
+  For the three-draw test use `census` and 938dd2cb70 directly with
+  three draws from each strategy.
 * The diagnostic `laborwindow`, direct `workforce` and `guardedhire`
   each start at c0499632ad (`pipeline`).
 * Start `hireclock`, `econclock` or `alternate` at 770d1320b5
