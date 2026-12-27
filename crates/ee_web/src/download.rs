@@ -13,6 +13,7 @@ pub struct Decoded {
 
 async fn open_cache(window: &web_sys::Window) -> Option<Cache> {
     let storage = window.caches().ok()?;
+    // Keep the original cache name so existing installations reuse their verified PNGs.
     JsFuture::from(storage.open("ee-probe-png-v1")).await.ok()?.dyn_into().ok()
 }
 
@@ -31,10 +32,12 @@ pub async fn fetch(
     if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) || asset.bytes > 8 << 20 {
         return Err("bad texture manifest".into());
     }
-    let width = entry.width.checked_mul(scale).ok_or("width overflow")?;
-    let height = entry.height.checked_mul(scale).ok_or("height overflow")?;
-    if !(1..=4096).contains(&width) || !(1..=4096).contains(&height) {
-        return Err("texture outside probe limits".into());
+    let dimensions = [
+        entry.width.checked_mul(scale).ok_or("width overflow")?,
+        entry.height.checked_mul(scale).ok_or("height overflow")?,
+    ];
+    if !dimensions.iter().all(|side| (1..=4096).contains(side)) {
+        return Err("texture dimensions outside supported range".into());
     }
 
     let url = format!("{root}/{path}/{hash}.png");
@@ -43,7 +46,7 @@ pub async fn fetch(
     if let Some(store) = &cache {
         if let Ok(hit) = JsFuture::from(store.match_with_str(&url)).await {
             if let Ok(response) = hit.dyn_into::<Response>() {
-                let result = unpack(response, asset, width, height, &signal, &decode).await;
+                let result = unpack(response, asset, dimensions, &signal, &decode).await;
                 if result.is_ok() || signal.aborted() {
                     return result;
                 }
@@ -59,7 +62,7 @@ pub async fn fetch(
         return Err(format!("texture HTTP {}", response.status()).into());
     }
     let copy = cache.as_ref().and_then(|_| response.clone().ok());
-    let picture = unpack(response, asset, width, height, &signal, &decode).await?;
+    let picture = unpack(response, asset, dimensions, &signal, &decode).await?;
     if let (Some(store), Some(copy)) = (cache, copy) {
         // The player can still use the verified texture when storage is full.
         let _ = JsFuture::from(store.put_with_str(&url, &copy)).await;
@@ -70,8 +73,7 @@ pub async fn fetch(
 async fn unpack(
     response: Response,
     asset: &Asset,
-    width: u32,
-    height: u32,
+    dimensions: [u32; 2],
     signal: &AbortSignal,
     decode: &js_sys::Function,
 ) -> Result<Decoded, JsValue> {
@@ -79,10 +81,11 @@ async fn unpack(
     if signal.aborted() || buffer.byte_length() as usize != asset.bytes {
         return Err("bad texture size".into());
     }
-    let metadata =
-        js_sys::Array::of4(&asset.sha256.as_str().into(), &asset.bytes.into(), &width.into(), &height.into());
+    let size = js_sys::Uint32Array::from(dimensions.as_slice());
+    let metadata = js_sys::Array::of3(&asset.sha256.as_str().into(), &asset.bytes.into(), &size);
     let promise = decode.call2(&JsValue::UNDEFINED, &buffer, &metadata)?;
     let rgba: js_sys::Uint8Array = JsFuture::from(promise.dyn_into::<js_sys::Promise>()?).await?.dyn_into()?;
+    let [width, height] = dimensions;
     if signal.aborted() || rgba.length() != width * height * 4 {
         return Err("unexpected texture result".into());
     }
@@ -90,13 +93,10 @@ async fn unpack(
 }
 
 #[wasm_bindgen]
-pub fn decode_texture(
-    data: Vec<u8>,
-    sha256: String,
-    bytes: usize,
-    width: u32,
-    height: u32,
-) -> Result<Vec<u8>, JsValue> {
+pub fn decode_texture(data: Vec<u8>, sha256: String, bytes: usize, dimensions: &[u32]) -> Result<Vec<u8>, JsValue> {
+    let &[width, height] = dimensions else {
+        return Err("expected texture width and height".into());
+    };
     let asset = Asset { sha256, bytes };
     if !asset.verify(&data)
         || data.get(16..20) != Some(&width.to_be_bytes())

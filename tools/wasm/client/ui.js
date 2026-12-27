@@ -50,7 +50,7 @@ export async function menus(canvas, assets, config, root, player, action, failed
         const {width, height, original: file} = assets.images[name];
         const url = root + "/original/" + file.sha256 + ".png";
         const pixels = await read(url, "default", async response => decode_texture(
-            new Uint8Array(await response.arrayBuffer()), file.sha256, file.bytes, width, height));
+            new Uint8Array(await response.arrayBuffer()), file.sha256, file.bytes, Uint32Array.of(width, height)));
         if (target) target.icon(name, width, height, pixels);
         else ui.picture(name, width, height, 1, pixels);
     }
