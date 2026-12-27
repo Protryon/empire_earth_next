@@ -1,0 +1,83 @@
+"""Regression checks for the Classic dispatch experiment and home-defence audit."""
+import contextlib
+import csv
+from io import StringIO
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import dispatch_panel as panel
+
+
+def note(ms, message, seat=1):
+    return f"EE-AI {ms} p{seat} next next.print classic_lua {message} | f=2 i=4\n"
+
+
+class DispatchTests(unittest.TestCase):
+    def test_cutoff_and_seat(self):
+        rows = [
+            note(0, "dispatch.defend why=hit at=9,5", 2),
+            note(10, "dispatch.defend why=hit at=3,4"),
+            note(12, "dispatch.hold task=raid why=home at=3,4"),
+            note(19, "army.raid sent=7", 2),
+            note(20, "dispatch.clear"),
+            note(20, "army.raid sent=8"),
+            note(23, "dispatch.release id=4 why=home"),
+            note(24, "dispatch.release id=9 why=stalled"),
+            note(25, "wall.abandon at=9,3-11,3 cancelled=2 why=stalled left=1"),
+            note(30, "dispatch.defend why=incursion at=9,3"),
+            note(41, "dispatch.clear"),
+            note(43, "army.push sent=17"),
+        ]
+        r = panel.dispatch(rows, 1, 40)
+        self.assertEqual((r["alerts"], r["alert_ms"]), (2, 20))
+        self.assertEqual((r["sorties"], r["during_alert"]), (1, 0))
+        self.assertEqual((r["home"], r["stalled"]), (1, 1))
+        self.assertEqual((r["walls_released"], r["untouched_cancelled"]), (1, 2))
+        self.assertEqual(panel.dispatch(rows, 2, 40)["during_alert"], 1)
+
+    def test_schedule_and_defensive_orders(self):
+        records = ["dispatch.defend why=hit", "army.raid sent=3", "army.retaliate player=2",
+                   "army.push sent=8", "sea.raid start n=16", "army.wonder defend id=2",
+                   "army.call defend player=2", "army.attack kind=0 target=2 none",
+                   "army.attack id=5 kind=0", "army.wonder attack id=3", "army.call attack player=2",
+                   "dispatch.guard id=5 n=3 at=1,1", "dispatch.clear"]
+        r = panel.dispatch([note(i, s) for i, s in enumerate(records)], 1, 100)
+        self.assertEqual((r["sorties"], r["offensive_groups"], r["during_alert"]), (4, 3, 7))
+
+    def test_reject_bad_transitions_and_incomplete_game(self):
+        start = note(0, "dispatch.defend why=hit")
+        for lines in ([start, start], [note(1, "dispatch.clear")],
+                      [note(2, "dispatch.release why=unexpected")],
+                      [start, "EE-AI 215 p2 next next.error something failed"]):
+            with self.subTest(lines=lines), self.assertRaises(ValueError):
+                panel.dispatch(lines, 1, 10)
+
+    def test_pair_deltas_and_no_overwrite(self):
+        def synthetic(root, labels, seed, prices, seconds):
+            for label, value in zip(labels, (5, 5 + {1: -1, 3: -3, 6: 10}[seed]), strict=True):
+                row = dict.fromkeys(panel.MEASURES, value)
+                yield dict(row, seed=seed, policy=label, during_alert=0)
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(panel, "score", synthetic), \
+                patch.object(panel.local_bank.exchange, "prices", return_value={}):
+            root = Path(tmp)
+            path = root / "report.csv"
+            with contextlib.redirect_stdout(StringIO()) as output:
+                panel.report(root, ("a", "b"), [1, 3, 6], path)
+            self.assertIn("mean +2.00 median -1.00 [-1, -3, 10]", output.getvalue())
+            with path.open() as handle:
+                self.assertEqual([r["policy"] for r in csv.DictReader(handle)], list("ababab"))
+            with self.assertRaises(FileExistsError):
+                panel.report(root, ("a", "b"), [1], path)
+            with self.assertRaises(ValueError):
+                panel.report(root, ("a", "a"), [1], path)
+            with self.assertRaises(ValueError):
+                panel.report(root, ("a", "b"), [3, 3], path)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -18,6 +18,8 @@ import territory_rows
 duel = local_bank.duel
 ORDER = re.compile(r"EE-AI (\d+) p([12]) next next\.print classic_lua (.+?)(?: \||$)")
 STARTS = ("army.raid sent=", "army.push sent=", "sea.raid start ", "army.retaliate ")
+# Scheduled groups may still need recruits. Keep them separate from sorties.
+GROUPS = ("army.attack id=", "army.wonder attack ", "army.call attack ")
 MEASURES = (
     "land_combat_deaths", "enemy_land_combat_deaths", "military_exchange", "deposited",
     "deposit_net_advantage", "workers", "army", "strength", "epoch", "raids_sent", "lost_buildings",
@@ -63,14 +65,14 @@ def dispatch(lines, seat, end):
         elif body.startswith("wall.abandon "):
             counts["walls_released"] += 1
             counts["untouched_cancelled"] += int(duel.game_log.kv(body)["cancelled"])
-        elif body.startswith(STARTS):
-            counts["sorties"] += 1
+        elif body.startswith(STARTS + GROUPS):
+            counts["sorties" if body.startswith(STARTS) else "offensive_groups"] += 1
             if start is not None:
                 counts["during_alert"] += 1
     if start is not None:
         counts["alert_ms"] += end - start
     return {k: counts[k] for k in ("alerts", "alert_ms", "home", "stalled", "walls_released",
-                                    "untouched_cancelled", "sorties", "during_alert")}
+                                    "untouched_cancelled", "sorties", "offensive_groups", "during_alert")}
 
 
 def score(root, labels, seed, prices, seconds=None):
