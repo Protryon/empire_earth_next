@@ -1,0 +1,56 @@
+"""Opening movement markers count only when a matching order actually succeeded."""
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import opening_search as study
+
+
+def event(ms, body, seat=1):
+    return f"EE-AI {ms} p{seat} {body} | f=0 w=450 s=100 g=100 i=0"
+
+
+def move(ms, who=27, result="ok"):
+    return event(ms, f"next next.cmd move n=1 a=13 b=31 first={who} result={result}")
+
+
+def scout(ms, seat=1):
+    return event(ms, "next next.print classic_lua home.scout x=13 y=31", seat)
+
+
+def death(ms, who):
+    return event(ms, f"next next.death unit=citizen x=1 y=20 id={who} killer=2:inf02_spearman:s")
+
+
+def credit(ms, resource=2, who=27):
+    return event(ms, f"- deposit unit={who} res={resource} amount=12")
+
+
+class OpeningSearch(unittest.TestCase):
+    def test_move_needs_the_right_clock_destination_and_seat(self):
+        for order in [move(500000, result="no"), move(500001), move(500000).replace("a=13", "a=1"),
+                      move(500000).replace("p1", "p2"), move(500000).replace("n=1 ", "n=2 ")]:
+            self.assertRaises(ValueError, study.trips, [order, scout(500000)], 1, 800000)
+        self.assertRaises(ValueError, study.trips, [move(500000), scout(500000), scout(500000)], 1, 800000)
+
+    def test_one_worker_can_scout_twice(self):
+        lines = [scout(479999), scout(500000, 2), credit(480000), move(500000), scout(500000),
+                 credit(500010, 3), move(550000), scout(550000), credit(550010, who=17),
+                 credit(611000), death(800000, 27), scout(800001)]
+        self.assertEqual(study.trips(lines, 1, 800000), dict(
+            first_trip=500000, trips=2, scouts=1, deposited_after=1, scout_food=12, scouts_lost=1))
+        self.assertEqual(study.trips(lines, 1, 799999)["scouts_lost"], 0)
+
+    def test_schedule(self):
+        samples = {i: dict(ms=i * 30000 + 35, gather_food=12 if i < 28 else 13,
+                           food=i*16, stock_wood=500, workers=29, army=3, boats=0)
+                   for i in range(16, 61)}
+        d = study.supply(samples)
+        self.assertEqual((d["more_than_twelve"], d["food_30"], d["gather_food_10"]), (840035, 960, 12))
+        del samples[44]
+        self.assertRaises(ValueError, study.supply, samples)
+
+
+if __name__ == "__main__":
+    unittest.main()

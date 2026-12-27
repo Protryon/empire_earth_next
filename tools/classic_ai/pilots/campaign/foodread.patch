@@ -1,0 +1,30 @@
+--- a/data/ai/classic_lua/spears.lua
++++ b/data/ai/classic_lua/spears.lua
+@@ -103,6 +103,27 @@
+ local CREW = 6
+
+ function M.home(view, memory, ids, records, idle)
++    if view.time >= (memory.spears.survey or 0) then
++        memory.spears.survey = view.time + 60000
++        local tx, ty = R.town(view)
++        if tx then
++            local rm, rows, herd = R.state(memory), {}, {}
++            for _, c in ipairs(rm.centres) do
++                local u = R.find_resource_unit(c, "food")
++                if u then rows[#rows+1] = string.format("%d,%d:%d:%d:%d", u.x, u.y, u.amount or 0, c.active and 1 or 0, R.gatherers(u.id)) end
++            end
++            for _, id in ipairs(ai.resources{kind="food", near={tx,ty,45}}) do
++                local u = R.unit(id)
++                if u and u.type ~= C.fish and u.type ~= C.forage_bush then
++                    local k = R.class_of(u.type)
++                    if k.family == 0x11 then herd[#herd+1] = u.type .. ":" .. u.x .. "," .. u.y .. ":" .. (k.attack or 0) end
++                end
++            end
++            local tile = ai.tile(tx,ty)
++            local x,y = ai.unexplored(tx,ty,{land=tile and tile.continent or 0,grid=4})
++            print(string.format("classic_lua forage.map home=%d,%d ids=%d idle=%d food=%d next=%d,%d patches=%s herd=%s",tx,ty,#ids,#idle,#rm.lists.food,x or -1,y or -1,table.concat(rows,"/"),table.concat(herd,"/")))
++        end
++    end
+     scout(view, memory, idle)
+     local plan = memory.spears
+     if #ids < 18 or #R.state(memory).lists.food >= 21 or view.time < (plan.next_hunt or 0) then return end

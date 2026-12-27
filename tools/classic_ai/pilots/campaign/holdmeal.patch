@@ -1,0 +1,46 @@
+--- a/data/ai/classic_lua/spears.lua
++++ b/data/ai/classic_lua/spears.lua
+@@ -32,14 +32,23 @@
+ -- keep looking for a safe iron mine inside the claim.
+ local function scout(view, memory, idle)
+     local plan = memory.spears
+-    if #idle == 0 or view.time >= 480000 or view.time < (plan.next_scout or 0) then return end
++    if view.time >= 900000 then return end
+     local rm = R.state(memory)
++    local food = view.time >= 480000
++    if food then
++        if #rm.lists.food > 12 then plan.food_check = nil; return end
++        plan.food_check = plan.food_check or view.time + 60000
++        if view.time < plan.food_check or #rm.lists.food < 12 or (plan.food_searches or 0) >= 2 then return end
++    end
++    if #idle == 0 or view.time < (plan.next_scout or 0) then return end
++    if food and #R.find_mines(view, memory, 1, true) > 0 then return end
+     local patches = 0
+     for _, c in ipairs(rm.centres) do
+         local u = c.active and R.find_resource_unit(c, "food")
+         if u and u.type == C.forage_bush then
+             patches = patches + 1
+-            if patches >= 2 then
++            if food and patches >= 3 then return end
++            if not food and patches >= 2 then
+                 if view.time < 150000 or #rm.lists.iron > 0
+                     or R.find_resource_target(view, memory, "iron", idle[1], false, true) then return end
+                 break
+@@ -51,14 +60,15 @@
+     local who = idle[1]
+     local tile = ai.tile(who.x, who.y)
+     local x, y = ai.unexplored(tx, ty, {land = tile and tile.continent or 0, grid = 4})
+-    if x and R.d2(x, y, tx, ty) <= 144 and not R.enemy_near(x, y) and not R.danger_at(memory, x, y)
++    if x and R.d2(x, y, tx, ty) <= (food and 256 or 144) and not R.enemy_near(x, y) and not R.danger_at(memory, x, y)
+         and (not memory.dispatch or not require("classic_lua.dispatch").home_under_attack(memory)
+             and R.travel_clear(memory, who, {x=x,y=y}, "scout", true))
+         and ai.move({who.id}, x, y) == "ok" then
+         R.touch(who.id)
+         who.action = "move"
+         table.remove(idle, 1)
+-        plan.next_scout = view.time + 12000
++        if food then plan.food_searches = (plan.food_searches or 0) + 1 end
++        plan.next_scout = view.time + (food and 45000 or 12000)
+         print(string.format("classic_lua home.scout x=%d y=%d", x, y))
+     end
+ end

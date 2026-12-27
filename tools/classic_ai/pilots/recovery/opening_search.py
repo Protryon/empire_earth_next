@@ -1,0 +1,92 @@
+"""Check short trips by idle opening workers and compare food supply on the same clock."""
+import argparse
+from collections import defaultdict, deque
+import csv
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import stone_profile as stone
+
+START = 480_000
+
+
+def trips(lines, seat, end):
+    """A marker needs a distinct successful move by one unit on that tick."""
+    commands = defaultdict(deque)
+    sent, returned, killed = set(), set(), set()
+    moves = []
+    food = 0
+    for line in lines:
+        event = stone.worker_orders.EVENT.match(line)
+        if not event or int(event[2]) != seat:
+            continue
+        ms, verb = int(event[1]), event[4]
+        if not START <= ms <= end:
+            continue
+        body = event[5].partition(" |")[0]
+        if verb == "next.cmd" and body.startswith("move "):
+            fields = stone.local_duel.game_log.kv(body)
+            if fields["n"] == "1" and fields["result"] == "ok":
+                commands[ms, fields["a"], fields["b"]].append(fields["first"])
+        elif verb == "next.print" and body.startswith("classic_lua home.scout "):
+            fields = stone.local_duel.game_log.kv(body)
+            key = ms, fields["x"], fields["y"]
+            if not commands[key]:
+                raise ValueError(f"missing accepted scout movement at {key}")
+            worker = commands[key].popleft()
+            moves.append(ms)
+            sent.add(worker)
+        elif sent and verb == "deposit":
+            fields = stone.local_duel.game_log.kv(body)
+            if fields["unit"] in sent and int(fields["amount"]) > 0:
+                returned.add(fields["unit"])
+                if fields["res"] == "2":
+                    food += int(fields["amount"])
+        elif sent and verb in ("unit.death", "next.death") and body.startswith("unit=citizen "):
+            fields = stone.local_duel.game_log.kv(body)
+            if (fields["id"] in sent and fields["killer"].startswith(f"{3-seat}:")
+                    and not stone.local_duel.game_log.off_map_citizen(body)):
+                killed.add(fields["id"])
+    return dict(first_trip=min(moves, default=None), trips=len(moves), scouts=len(sent),
+                deposited_after=len(returned), scout_food=food, scouts_lost=len(killed))
+
+
+def supply(samples):
+    """Use the first half-hour even when the panel runs longer."""
+    if not all(i in samples for i in range(16, 61)):
+        raise ValueError("missing half-minute opening observations")
+    first = next((samples[i]["ms"] for i in range(16, 61) if samples[i]["gather_food"] > 12), None)
+    return dict(more_than_twelve=first, **{
+        f"{name}_{minute}": samples[2*minute][name]
+        for minute in (10, 15, 20, 30)
+        for name in ("food", "gather_food", "stock_wood", "workers", "boats", "army")
+    })
+
+
+def inspect(root, row):
+    seat, seed = row["seat"], row["seed"]
+    log = root / str(seed) / f"{seat}-{row['policy']}" / "game.log"
+    _, _, records, _ = stone.local_duel.read(log)
+    data = supply(records[seat])
+    end = records[seat][60]["ms"]
+    if end > row["sample_ms"] or end // 30000 != 60:
+        raise ValueError(f"opening outside common time for {log}")
+    return data | trips(stone.local_duel.game_log.path_lines(log), seat, end)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("root", type=Path)
+    p.add_argument("output", type=Path)
+    p.add_argument("scores", type=Path, nargs="+")
+    args = p.parse_args()
+    rows = [row | inspect(args.root, row) for row in stone.compare(args.root, args.scores)]
+    with args.output.open("x", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=rows[0], lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+if __name__ == "__main__":
+    main()
