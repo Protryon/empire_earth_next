@@ -11,6 +11,13 @@ local M = {}
 -- Leave enough starting wood for a dock and the first boats.
 M.FLEET_WOOD = 650
 
+-- Mix the longer range Bombard with a faster firing siege weapon.
+M.BOMBARD = "gun_artillery08_bombard"
+M.bombard_partner = {
+    [ERA.imperial] = "gun_siege07_basilisk_cannon",
+    [ERA.industrial] = "gun_siege09_serpentine_cannon",
+}
+
 -- the classic's unit class constants by name (EEUnitClassIDs.h; ai.* takes and returns the names)
 M.C = {
     citizen = "citizen",                    -- 0x20

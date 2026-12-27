@@ -1477,11 +1477,12 @@ M.escort_class = escort_class
 -- fighter. For a fortified target, give part of that order to ranged
 -- siege. Too many requests for engines can leave them without an escort.
 local function plan_battery(view, target, sel)
-    local held, guns = 0, 0
+    local held, guns, bombards = 0, 0, 0
     local ranged, other, fighters = {}, {}, {}
     for _, u in ipairs(sel.held) do
         if TAC.SIEGE[u.type] then
             guns, held = guns + 1, held + 1
+            if u.type == T.BOMBARD then bombards = bombards + 1 end
         elseif domain_of(cls(u.type)) == "land" and favorite_land_ok(u.type) then
             held = held + 1
         end
@@ -1497,10 +1498,14 @@ local function plan_battery(view, target, sel)
     local strength = held + #ranged + #other + #fighters
     if strength < 12 or (guns + #ranged + #other == 0 and not R.known_fortification(target)) then return end
     local weapon, epoch
+    local partner, use_long = T.bombard_partner[view.era], false
+    local use_quick = false
     for _, name in ipairs(ai.keys(TAC.SIEGE)) do
         local t = U.class_tech(view, name)
-        if t and t.producible and not t.obsolete and (not epoch or t.epoch > epoch) then
-            weapon, epoch = name, t.epoch
+        if t and t.producible and not t.obsolete then
+            if not epoch or t.epoch > epoch then weapon, epoch = name, t.epoch end
+            if name == T.BOMBARD then use_long = true end
+            if name == partner then use_quick = true end
         end
     end
     if not weapon then return end
@@ -1518,12 +1523,25 @@ local function plan_battery(view, target, sel)
         if #ranged >= need then break end
         ranged[#ranged+1] = fighters[i]
     end
+    -- Keep the guns already present. Top up whichever half is short.
+    local mix, added = need > 0 and use_long and use_quick, 0
     for j, i in ipairs(ranged) do
         local name = j <= need and weapon or escort
+        if mix and j <= need then
+            if 2 * (bombards + added) < guns + j - 1 then
+                name, added = T.BOMBARD, added + 1
+            else
+                name = partner
+            end
+        end
         if sel.slots[i] ~= name then
             sel.slots[i] = name
             changes = changes + 1
         end
+    end
+    if mix then
+        print(string.format("classic_lua fort.pair long=%s quick=%s held=%d held_long=%d fast=%d far=%d",
+            T.BOMBARD, partner, guns, bombards, need - added, added))
     end
     if changes > 0 then
         print(string.format("classic_lua fort.mix crew=%d had=%d held=%d rams=%d want=%d changes=%d gun=%s foot=%s",

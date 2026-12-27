@@ -1514,6 +1514,29 @@ local function schedule(buckets, q, covered)
     end
 end
 
+-- Aim for a working pair before the departure deadline. Interleave
+-- adjacent siege jobs without changing the underlying requests. Each
+-- unit still has to pass the usual stock, reserve and room checks.
+function P.battery_queue(era, jobs)
+    local partner = T.bombard_partner[era]
+    if not partner then return jobs end
+    for i = 2, #jobs do
+        local quick, far = jobs[i-1], jobs[i]
+        if quick.order.class == T.BOMBARD then quick, far = far, quick end
+        if quick.order.class == partner and far.order.class == T.BOMBARD then
+            local ordered = {}
+            for j = 1, i-2 do ordered[j] = jobs[j] end
+            for j = 1, math.max(quick.n, far.n) do
+                if j <= quick.n then ordered[#ordered+1] = {order=quick.order, n=1, reason=quick.reason} end
+                if j <= far.n then ordered[#ordered+1] = {order=far.order, n=1, reason=far.reason} end
+            end
+            for j = i+1, #jobs do ordered[#ordered+1] = jobs[j] end
+            return ordered
+        end
+    end
+    return jobs
+end
+
 local function payable_units(view, memory, um)
     local buckets = {workers={}, defense={}, siege={}, raid={}, routine={}}
     for e = 1, view.epoch + 1 do
@@ -1619,7 +1642,7 @@ function P.train_units(view, memory)
     room = fund(view, memory, jobs.defense, room, requested)
     if standing(view, memory, um, room, workers) then room = room - 1 end
     if start_battery(view, memory, um, room, workers) then room = room - 1 end
-    room = fund(view, memory, jobs.siege, room, requested)
+    room = fund(view, memory, P.battery_queue(view.era, jobs.siege), room, requested)
     room = fund(view, memory, jobs.routine, room, requested)
     room = fund(view, memory, jobs.raid, room, requested)
     for e = 1, view.epoch + 1 do

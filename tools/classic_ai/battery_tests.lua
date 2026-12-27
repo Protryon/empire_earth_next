@@ -50,7 +50,7 @@ local function choose(n, slots, held)
     for i, name in ipairs(before) do assert(held[i].type == name) end
     local guns = 0
     for _, name in ipairs(slots) do
-        if name == CAT or name == TREB then guns=guns+1 end
+        if require("lib.tactics").SIEGE[name] then guns=guns+1 end
     end
     return guns, slots
 end
@@ -92,4 +92,27 @@ add("inf07_arquebus", 12, 7, "land", 6)
 tech.pike.producible = true
 n, list = choose(12, {TREB, TREB, "ram"})
 assert(n == 2 and list[3] == "pike")
+local ERA, T = require("lib.era"), require("classic_lua.tune")
+local quick, long = T.bombard_partner[ERA.imperial], T.BOMBARD
+v.epoch, v.era = 7, ERA.imperial
+seen = {{type="b_guard_tower_imperial"}}
+add(quick, 39, 20, "land", 6)
+add(long, 31, 16, "land", 7)
+local function expect(names, held)
+    local guns, slots = choose(24 - #held, {}, held)
+    assert(guns == #names)
+    for i, expected in ipairs(names) do assert(slots[#slots-i+1] == expected) end
+end
+expect({quick, long, quick, long}, {})
+expect({long, quick, long}, {{type=quick}})
+expect({quick, quick, long}, {{type=long}})
+expect({quick, quick}, {{type=long}, {type=long}})
+tech[long].producible = false
+expect({quick, quick, quick, quick}, {})
+tech[long].producible, tech[quick].obsolete = true, true
+expect({long, long, long, long}, {})
+v.epoch, v.era = 8, ERA.industrial
+quick = T.bombard_partner[ERA.industrial]
+add(quick, 39, 20, "land", 8)
+expect({quick, long, quick, long}, {})
 print("Classic battery formation checks passed")

@@ -261,4 +261,43 @@ g.units[9], roster.id[9], roster.player[9], roster.type[9]=101,101,1,CAT
 update()
 assert(calls==0 and state.prepaid==2)
 
+-- On a single factory the order of paid guns matters. A promoted
+-- ordinary job keeps its original ledger and the siege reason.
+local T = require("classic_lua.tune")
+local fast, long = T.bombard_partner[ERA.imperial], T.BOMBARD
+local function mix(room)
+    local u = start()
+    v.epoch, v.era, v.population_cap = 7, ERA.imperial, v.population + room
+    m.t.personality.demand_split = false
+    tech[fast] = {id=7000, epoch=6, makes=fast, producible=true}
+    tech[long] = {id=8033, epoch=7, makes=long, producible=true}
+    u.req[7][1] = {class=fast, n=3}
+    u.req[8][1] = {class=long, n=2, purpose="siege"}
+    u.waiting[fast], u.waiting[long] = 3, 2
+    v.coverage = {[fast]={siege=3}}
+    v.receipts = {refused=0}
+    return u
+end
+state=mix(4)
+update()
+assert(table.concat(made) == fast..long..fast..long)
+assert(state.waiting[fast]==1 and state.waiting[long]==0 and v.receipts.siege==4)
+assert(#state.req[8]==0 and state.req[7][1].n==1 and not state.req[7][1].purpose)
+state=mix(5)
+spend=false
+update()
+assert(calls==0 and state.waiting[fast]==3 and state.waiting[long]==2)
+state=mix(5)
+accept=false
+update()
+assert(#made==0 and state.waiting[fast]==3 and state.waiting[long]==2)
+local a, b, c = {order={class=fast}, n=2}, {order={class=long}, n=1}, {order={class=CAT}, n=2}
+local jobs = {a, c, b}
+assert(P.battery_queue(ERA.imperial, jobs)==jobs)
+jobs = {c, b, a}
+assert(P.battery_queue(ERA.bronze, jobs)==jobs)
+local paid = P.battery_queue(ERA.imperial, jobs)
+assert(#paid==4 and paid[1]==c and paid[2].order==a.order and paid[3].order==b.order)
+assert(paid[4].order==a.order and a.n==2 and b.n==1)
+
 say("Classic siege purchases and advance checks passed")
