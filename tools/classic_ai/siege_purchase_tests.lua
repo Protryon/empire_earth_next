@@ -268,6 +268,7 @@ local fast, long = T.bombard_partner[ERA.imperial], T.BOMBARD
 local function mix(room)
     local u = start()
     v.epoch, v.era, v.population_cap = 7, ERA.imperial, v.population + room
+    v.threat_strength = 0
     m.t.personality.demand_split = false
     tech[fast] = {id=7000, epoch=6, makes=fast, producible=true}
     tech[long] = {id=8033, epoch=7, makes=long, producible=true}
@@ -299,5 +300,34 @@ assert(P.battery_queue(ERA.bronze, jobs)==jobs)
 local paid = P.battery_queue(ERA.imperial, jobs)
 assert(#paid==4 and paid[1]==c and paid[2].order==a.order and paid[3].order==b.order)
 assert(paid[4].order==a.order and a.n==2 and b.n==1)
+
+-- Protect one gun from smaller iron payments only while the next
+-- minute's deliveries cover the missing iron and the factory can work.
+local cannon = "gun_siege07_basilisk_cannon"
+local function reserve_gun()
+    start()
+    v.epoch, v.era, v.threat_strength = 6, ERA.renaissance, 0
+    tech[cannon] = {id=7001, epoch=6, makes=cannon, producible=true}
+    costs, stock.iron = {wood=120, iron=150}, 50
+    return {{order={class=cannon, n=1}, n=1}}
+end
+local order = reserve_gun()
+assert(P.battery_iron(v, m, order, 3, workers)==cannon)
+assert(not P.battery_iron(v, m, {}, 3, workers))
+assert(not P.battery_iron(v, m, order, 2, workers))
+assert(not P.battery_iron(v, m, order, 3, 11))
+for _, change in ipairs({
+    function() v.era=ERA.middle end, function() v.era=ERA.atomic_ww1 end,
+    function() stock.wood=119 end, function() stock.iron=150 end, function() v.income.iron=99 end,
+    function() v.army_count=23 end, function() v.threat_strength=1 end,
+    function() m.dispatch={time=v.time, alert=v.time+1000} end,
+    function() m.t.deathmatch=true end, function() tech[cannon].obsolete=true end,
+    function() tech[cannon].producible=false end, function() factory=nil end,
+    function() factory.queue=1 end, function() order[1].order.n=0 end,
+}) do
+    order=reserve_gun()
+    change()
+    assert(not P.battery_iron(v, m, order, 3, workers))
+end
 
 say("Classic siege purchases and advance checks passed")

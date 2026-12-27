@@ -1585,7 +1585,30 @@ local function shortage(view, cost)
     return "batch"
 end
 
-local function fund(view, memory, jobs, room, hiring)
+-- The queue may be first in line yet never reach the price of a
+-- single gun. Pause competing purchases only while metal is coming in.
+function P.battery_iron(view, memory, jobs, room, workers)
+    if #jobs == 0 or view.era < ERA.renaissance or view.era > ERA.industrial
+        or room < 3 or workers < RECOVERY or view.army_count < 24
+        or view.threat_strength > 0 or D.home_under_attack(memory) or not U.hire_for_jobs(memory) then return end
+    local guns = require("lib.tactics").SIEGE
+    for _, job in ipairs(jobs) do
+        local q = job.order
+        if q.n > 0 and guns[q.class] then
+            local cost = U.cost(q.class)
+            local price, stock = cost.iron or 0, view.stock.iron
+            local tech = U.class_tech(view, q.class)
+            if stock < price and stock + (view.income.iron or 0) >= price
+                and view.stock.wood >= (cost.wood or 0) and tech and tech.producible and not tech.obsolete then
+                for _, f in ipairs(U.producers(view, q.class, true)) do
+                    if f.queue == 0 then return q.class end
+                end
+            end
+        end
+    end
+end
+
+local function fund(view, memory, jobs, room, hiring, save_iron)
     local civ = memory.civ
     for _, job in ipairs(jobs) do
         if room < 1 and not view.deferred then break end
@@ -1598,6 +1621,12 @@ local function fund(view, memory, jobs, room, hiring)
             why = "cap"
         elseif hold then
             why = "promotion"
+        elseif due > 0 and save_iron and (U.cost(q.class).iron or 0) > 0 then
+            why = "battery_iron"
+            if view.deferred then
+                print(string.format("classic_lua gun.hold for=%s skip=%s n=%d iron=%d income=%d",
+                    save_iron, q.class, due, view.stock.iron, view.income.iron))
+            end
         elseif due > 0 then
             if view.era >= ERA.copper and U.hire_for_jobs(memory) then
                 restore_barracks(view, memory, U.class_tech(view, q.class))
@@ -1667,8 +1696,9 @@ function P.train_units(view, memory)
     if standing(view, memory, um, room, workers) then room = room - 1 end
     if start_battery(view, memory, um, room, workers) then room = room - 1 end
     room = fund(view, memory, P.battery_queue(view.era, jobs.siege), room, requested)
-    room = fund(view, memory, jobs.routine, room, requested)
-    room = fund(view, memory, jobs.raid, room, requested)
+    local save_iron = P.battery_iron(view, memory, jobs.siege, room, workers)
+    room = fund(view, memory, jobs.routine, room, requested, save_iron)
+    room = fund(view, memory, jobs.raid, room, requested, save_iron)
     for e = 1, view.epoch + 1 do
         local list = um.req[e]
         for i = #list, 1, -1 do
