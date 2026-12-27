@@ -159,6 +159,69 @@ do
     assert(#launched == 2 and launched[2] == "landing")
 end
 
+-- A raid on the same opponent can be backed by another 48 troops
+-- only while a separate guard is healthy and close enough to defend.
+do
+    local P = require("classic_lua.purchasing")
+    local orig, query = P.replacement, ai.get
+    local roster = {}
+    for i = 1, 60 do roster[i] = i end
+    local raid = {id=5, role="raid", target=3, task="raid", units={67}}
+    local forces = {groups={[5]=raid}}
+    local view = {time=4000000, town_x=10, town_y=10, era=ERA.bronze, epoch=3, citizens=55}
+    local memory = {army=forces, t={personality={demand_split=true}}, dispatch={time=view.time, logs={}}}
+    local pay, power, cover, shots = 360, 30, {}, 0
+    for _, kind in ipairs({"x", "y", "attack", "hp", "hp_max"}) do cover[kind] = {} end
+    for i=1,12 do
+        cover.x[i], cover.y[i], cover.attack[i] = 30, 10, 5
+        cover.hp[i], cover.hp_max[i] = 50, 100
+    end
+    function ai.get(stay)
+        assert(#stay == 12 and stay[1] == 49 and stay[12] == 60)
+        return cover
+    end
+    function P.replacement() return pay, 2, 48, "iron" end
+    function A.push_target() return {player=3, citizens_seen=40}, 20, 22 end
+    function A.push_candidates() return roster, {[48]=power, [60]=200}, {} end
+    function A.resistance() return 10, 5 end
+    function A.send_push(_, _, e, _, _, ids, n)
+        assert(e.player == 3 and ids == roster and n == 48)
+        shots = shots + 1
+        return n
+    end
+    local function attempt(expect)
+        view.time = view.time + A.PUSH.check_ms
+        memory.dispatch.time = view.time
+        assert(S.push(view, memory) == expect)
+    end
+    raid.target = 2
+    attempt("raid")
+    raid.target, raid.task = 3, "retreat"
+    attempt("raid")
+    raid.task, raid.units = "raid", {}
+    attempt("raid")
+    raid.units, pay = {67}, 361
+    attempt("raid")
+    pay, power = 360, 29
+    attempt("raid")
+    power, cover.hp[12] = 30, 49
+    attempt("raid")
+    cover.hp[12] = nil
+    attempt("raid")
+    cover.hp[12], cover.x[12] = 50, 31
+    attempt("raid")
+    cover.x[12], cover.attack[12] = 30, 0
+    attempt("raid")
+    cover.attack[12], roster[60] = 5, nil
+    attempt("raid")
+    roster[60], memory.dispatch.alert = 60, view.time + A.PUSH.check_ms + 1
+    attempt("home")
+    assert(shots == 0 and not forces.push_hold)
+    attempt("sent")
+    assert(shots == 1 and forces.push_hold)
+    ai.get, P.replacement = query, orig
+end
+
 -- A raid at home must not consume the pending attack or skip movement.
 local function note(name) return function() commands[#commands+1] = name end end
 S.push, S.raid = note("push"), note("raid")
