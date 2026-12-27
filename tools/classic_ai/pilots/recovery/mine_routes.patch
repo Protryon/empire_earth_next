@@ -1,0 +1,70 @@
+--- a/resource.lua
++++ b/resource.lua
+@@ -662,2 +662,46 @@
+
++-- A mine can be quiet while raiders cover the walk there. Remember
++-- the accepted job at the hit even if a recall follows immediately.
++local MINE_HIT_MS, MINE_REPEAT_MS, MINE_REST_MS = 15000, 90000, 180000
++
++function M.miner_hit(memory, u, now)
++    local rm = memory.rm
++    local site = rm and rm.mine_orders and rm.mine_orders[u.id]
++    if not site or not memory.cp or (memory.cp.era or 0) < ERA.copper or memory.t.deathmatch then return end
++    if u.action ~= "move" and (u.action ~= "gather" or u.target ~= site) then return end
++    local b = ai.unit(site)
++    if not b or not MINERALS[b.kind] or d2(u.x, u.y, b.x, b.y) <= 12^2 then return end
++    memory.mine_hits = memory.mine_hits or {}
++    memory.mine_hits[u.id] = {site=site, time=now}
++end
++
++function M.end_mine_trip(memory, e, now)
++    local hit = memory.mine_hits[e.unit]
++    memory.mine_hits[e.unit] = nil
++    if not hit or e.kind ~= "died" or not e.killer or now - hit.time > MINE_HIT_MS then return end
++    local losses = memory.mine_losses or {}
++    memory.mine_losses = losses
++    for _, id in ipairs(ai.keys(losses)) do
++        if now - losses[id].last > MINE_REST_MS then losses[id] = nil end
++    end
++    local prev = losses[hit.site]
++    local avoid = prev and prev.avoid or 0
++    if prev and now - prev.last <= MINE_REPEAT_MS then avoid = now + MINE_REST_MS end
++    losses[hit.site] = {last=now, avoid=avoid, worker=e.unit}
++end
++
++-- Keep the crew already at the patch. A local replacement can still
++-- work there if the normal site and tower checks pass.
++local function mine_detour(memory, unit, target, inspect)
++    local warning = memory.mine_losses[target.id]
++    if not warning or sStep.time >= warning.avoid
++            or d2(unit.x, unit.y, target.x, target.y) <= 10^2 then return false end
++    if not inspect and not warning.reported then
++        print(string.format("classic_lua resource.wait site=%d kind=%s worker=%d at=%d,%d to=%d,%d lost=%d until=%d",
++            target.id, target.kind, unit.id or 0, unit.x, unit.y, target.x, target.y, warning.worker, warning.avoid))
++        warning.reported = true
++    end
++    return true
++end
++
+ -- The direct segment is an estimate. Let workers already under fire move
+@@ -665,2 +709,5 @@
+ function M.tower_risk(memory, unit, target, inspect)
++    if memory.mine_losses and unit and target and mine_detour(memory, unit, target, inspect) then
++        return true, "route"
++    end
+     if not memory.worker_towers or not target then return false end
+--- a/militia.lua
++++ b/militia.lua
+@@ -910,2 +910,5 @@
+     for _, e in ipairs(events) do
++        if memory.mine_hits and (e.kind == "died" or e.kind == "swapped" or e.kind == "converted") then
++            R.end_mine_trip(memory, e, time)
++        end
+         if memory.field_trips and (e.kind == "died" or e.kind == "swapped" or e.kind == "converted") then
+@@ -943,2 +946,6 @@
+             local a = ai.unit(e.attacker)
++            if v and v.category == "citizen" and a and a.player and a.player > 0 and a.player ~= memory.me
++                    and not (memory.allies or {})[a.player] and (e.damage or 0) > 0 then
++                R.miner_hit(memory, v, time)
++            end
+             if v and v.category == "citizen" and enemy_guard_tower(memory, a) then

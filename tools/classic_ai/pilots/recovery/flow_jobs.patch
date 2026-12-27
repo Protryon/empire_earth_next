@@ -1,0 +1,11 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -914,3 +914,7 @@ local function rebalance(view, memory, records)
+             end
+-            ai.stop({id})
++            -- A new gathering order can replace the old one directly.
++            -- Stopping first discards progress if we choose the same job.
++            local working = view.era >= ERA.copper and not memory.t.deathmatch
++                and u.action == "gather" and u.target and not u.waiting
++            if not working then ai.stop({id}) end
+             R.add_idle(rm, id)

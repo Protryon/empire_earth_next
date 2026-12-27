@@ -18,6 +18,7 @@ panel = confirm.panel
 audit = panel.audit
 HORIZONS = (1800, 9000, 12000, 18000)
 BASELINES = {"home": (), "livegun": ("units.lua",), "keepaim": ("lib/groups.lua",),
+             "flowJobs": ("econ.lua",),
              "nearCrew": ("lib/groups.lua",), "sightNow": ("lib/groups.lua",),
              "stayBorderAid": ("army.lua", "lib/groups.lua"),
              "stoneColumn": ("civ.lua",),
@@ -218,6 +219,39 @@ def old_group_line(line, seat):
         raise ValueError("inconsistent army subgroup size")
     tail = line[m.end(1):].replace(f" goal={m[4]} carriers=", " carriers=", 1)
     return line[:m.start(1)] + m[4] + tail
+
+
+def same_mine_report(reference, trial, seat):
+    """A dangerous walk can lower the labor forecast without changing a single order."""
+    if len(reference) != len(trial):
+        return False
+    head = rf"EE-AI (\d+) p{seat} next next\.print classic_lua "
+    site = re.compile(head + r"supply\.mines kind=(?:gold|iron|stone) ")
+    jobs = re.compile(head + r"labor\.jobs patches=(\d+) (.*) land_target=(\d+) ")
+    target = re.compile(head + r"t=\d+ e=\d+ cit=\d+/(\d+) ")
+    routes, vacancies, citizens = set(), {}, {}
+    for old, new in zip(reference, trial, strict=True):
+        if old == new:
+            continue
+        if m := site.match(new):
+            if re.sub(r":route(?=/| )", ":open", new) != old:
+                return False
+            routes.add(m[1])
+        elif (a := jobs.match(old)) and (b := jobs.match(new)):
+            if (a[1] in vacancies or new[:b.start(2)] + a[2] + new[b.end(2):b.start(4)]
+                    + a[4] + new[b.end(4):] != old):
+                return False
+            drop = int(a[2]) - int(b[2])
+            if drop <= 0 or int(a[4]) - int(b[4]) != drop:
+                return False
+            vacancies[a[1]] = drop
+        elif (a := target.match(old)) and (b := target.match(new)):
+            if a[1] in citizens or new[:b.start(2)] + a[2] + new[b.end(2):] != old:
+                return False
+            citizens[a[1]] = int(a[2]) - int(b[2])
+        else:
+            return False
+    return vacancies.keys() <= routes and vacancies == citizens
 
 
 def same_battery(reference, trial, seat, seconds=None):
@@ -526,6 +560,10 @@ def compare(root, seed, seat, offset, trial, baseline, modules, seen, require_co
             if ((runs[0].path/"ticks").read_bytes() != (runs[1].path/"ticks").read_bytes()
                     or not same_column(*logs, seat)):
                 raise ValueError("changed more than an unissued land destination")
+        elif (baseline, trial, tuple(modules)) == ("home", "mineRoad", ("resource.lua", "militia.lua")):
+            if ((runs[0].path/"ticks").read_bytes() != (runs[1].path/"ticks").read_bytes()
+                    or not same_mine_report(*logs, seat)):
+                raise ValueError("changed more than mine availability and the matching labor forecast")
         elif passive_marker(baseline, trial, modules) == "watch.mix":
             if ((runs[0].path/"ticks").read_bytes() != (runs[1].path/"ticks").read_bytes()
                     or not same_reserve(*logs, seat, fixed=trial in ("squadBow", "shieldBow"))):

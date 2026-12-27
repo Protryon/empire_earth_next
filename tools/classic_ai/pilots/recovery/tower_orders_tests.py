@@ -2,6 +2,8 @@
 from collections import Counter
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -12,6 +14,53 @@ import tower_orders as t
 class TowerOrders(unittest.TestCase):
     attack = "attack n=3 a=123 result=ok"
     gather = "gather n=1 a=10 result=ok"
+
+    def test_equivalent_draws_match_only_after_removing_the_exact_receipt(self):
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for name in ("ticks", "economy.csv"):
+                (folder/name).write_bytes(b"same")
+            game = folder/"game.log"
+            command = b"EE-AI 15 p1 next next.cmd stop n=1 result=ok\n"
+            game.write_bytes(command)
+            key = t.history_key(folder, 1, 15, [])
+            marker = b"EE-AI 15 p1 next next.print classic_lua decision.roll draws=1,20 | f=30\n"
+            game.write_bytes(marker + command)
+            self.assertEqual(t.history_key(folder, 1, 15, [1, 20]), key)
+            game.write_bytes(marker + command + b"EE-AI 16 p1 next next.print classic_lua army.task id=8\n")
+            game_key, log_key = t.history_key(folder, 1, 15, [1, 20])
+            self.assertEqual(game_key, key[0])
+            self.assertNotEqual(log_key, key[1])
+            game.write_bytes(marker + command)
+            for seat, at, draws in [(2, 15, [1, 20]), (1, 16, [1, 20]), (1, 15, [1, 2])]:
+                with self.assertRaisesRegex(ValueError, "receipts"):
+                    t.history_key(folder, seat, at, draws)
+            for name in ("ticks", "economy.csv"):
+                (folder/name).write_bytes(b"later")
+                self.assertNotEqual(t.history_key(folder, 1, 15, [1, 20])[0], key[0])
+                (folder/name).write_bytes(b"same")
+            game.write_bytes(marker + command + b"EE-AI 16 p2 - deposit unit=4 amount=15\n")
+            self.assertNotEqual(t.history_key(folder, 1, 15, [1, 20])[0], key[0])
+            game.write_bytes(marker + marker + command)
+            with self.assertRaisesRegex(ValueError, "receipts"):
+                t.history_key(folder, 1, 15, [1, 20])
+
+    def test_a_shared_control_is_only_half_a_repeat(self):
+        pair = [(arm, SimpleNamespace(path=Path(arm)), []) for arm in ("home", "trial")]
+        seen = {}, {}, {}, {}
+        with patch.object(t, "history_key", side_effect=[(1, 4), (2, 5), (1, 4), (3, 6), (1, 7), (2, 5)]):
+            rows = [t.history_row(seen, 17, 1, 15, n, pair) for n in [0, 1, 5]]
+        self.assertEqual([r["first_control"] for r in rows], [0, 0, 0])
+        self.assertEqual([r["first_trial"] for r in rows], [0, 1, 0])
+        self.assertEqual([r["first_pair"] for r in rows], [0, 1, 0])
+        self.assertEqual([r["first_with_prints"] for r in rows], [0, 1, 5])
+
+    def test_reserve_delays_a_full_party(self):
+        move = "move n=14 a=83 b=62 ids=abc result=ok"
+        self.assertEqual(t.difference(([move], []), decision="rally")["before"], move)
+        for bad in ("", move.replace("ok", "no"), move.replace("14", "13"), move.replace("move", "attack")):
+            with self.assertRaisesRegex(ValueError, "raid departure"):
+                t.difference(([bad], [move]), decision="rally")
 
     def test_timing_only_change(self):
         # Both streams may contain the attack, on different turns.
@@ -50,6 +99,16 @@ class TowerOrders(unittest.TestCase):
                     t.difference(([bad], [repair]), decision=phase)
         with self.assertRaisesRegex(ValueError, "group order"):
             t.difference(([repair], []))
+
+    def test_skip_one_citizen_order(self):
+        hire = "train n=1 a=1074 b=1 result=ok"
+        self.assertEqual(t.difference(([hire, hire], [hire]), decision="hire"),
+                         dict(before=hire, after="", shared_orders=1))
+        for old, new in (("1074", "3018"), ("b=1", "b=12"), ("n=1", "n=10"), ("ok", "no")):
+            with self.assertRaisesRegex(ValueError, "worker order"):
+                t.difference(([hire.replace(old, new)], []), decision="hire")
+        with self.assertRaisesRegex(ValueError, "worker order"):
+            t.difference(([hire], []), decision="development")
 
     def test_only_allocation_can_skip_an_individual_stop(self):
         stop = "stop n=1 a=0 result=ok"

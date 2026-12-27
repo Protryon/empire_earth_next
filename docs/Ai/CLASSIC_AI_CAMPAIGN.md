@@ -1,5 +1,18 @@
 # Classic AI campaign
 
+The [worker and mine experiments](CLASSIC_MINE_ROUTES.md) stay
+optional. The combined change cut repeated stops from 2,286 to 551
+on 16 fresh maps. Wins fell from 12 to nine. Pausing distant mine
+replacements alone saved 24 citizens in five minutes across six
+different paired continuations. Military exchange was worse after
+30 minutes in all six. One worker switched from iron to farming
+and died to the same archers.
+
+Use `tower_orders.py --histories` when repeating a decision.
+On one map, 0, 1 and 5 extra draws produced identical play through
+the end. A change in the timing of an AI log message was the only
+difference beyond the draw receipt. Count those three outcomes once.
+
 When miners go to build, Classic now [clears their old mine orders](CLASSIC_MINE_HANDOFF.md).
 A worker walking to a new field can still be recalled from an enemy
 tower. On 2851 the same builder returned with wood in all four
@@ -34,8 +47,9 @@ radius. The following building pass can try it first.
 Classic [stopped and restarted the same gathering job](CLASSIC_GATHER_RESETS.md)
 9,177 times after Copper across 24 maps. In 58 controlled ten-minute
 tests those repeated stops cut production from 2,580 resources to
-795. Reissuing gather alone yielded 2,565. The next check is whether
-workers keep their progress during reassignment in full games.
+795. Reissuing gather alone yielded 2,565. The
+[full games](CLASSIC_MINE_ROUTES.md) also tested reassignment to
+another resource.
 
 Classic now [reuses a visible breach](CLASSIC_PUSH_OPENINGS.md) when
 a town push changes targets across the same wall. This saved a median

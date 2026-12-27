@@ -47,6 +47,7 @@ to its own [result tables](results/).
 * [Replace a lost barracks and follow the first new spearmen into combat](CLASSIC_BARRACKS_RECOVERY.md).
 * [Test short mine dodges and measure the time a raider spends chasing one worker](CLASSIC_MINER_DEFENSE.md).
 * [Trace how a builder's death could close the worker's old mine](CLASSIC_MINE_HANDOFF.md).
+* [Check mine approaches, repeated gather orders and duplicate replay histories](CLASSIC_MINE_ROUTES.md).
 * [Check whether a miner can buy time under a tower without stopping the crew](CLASSIC_TOWER_DODGE.md).
 * [Check how long workers wait for help and identify the nearest soldier](CLASSIC_RAID_SUPPORT.md).
 * [Follow a Stone militia chase and see which workers get back to work](CLASSIC_WORKER_PURSUIT.md).

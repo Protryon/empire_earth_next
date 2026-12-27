@@ -1,0 +1,167 @@
+-- Use the real reassignment, gather receipts and damage callback.
+-- The first optional argument selects a folder with the patched
+-- mine routes. The second selects the gatherer release experiment.
+package.path = "data/ai/?.lua;" .. package.path
+if arg[1] then
+    for _, name in ipairs({"resource", "militia"}) do
+        package.preload["classic_lua." .. name] = assert(loadfile(arg[1] .. "/" .. name .. ".lua"))
+    end
+end
+local ERA = require("lib.era")
+local R = require("classic_lua.resource")
+local E = arg[2] and dofile(arg[2]) or require("classic_lua.econ")
+local Militia = require("classic_lua.militia")
+
+local function helper(fn, key)
+    for i = 1, math.huge do
+        local k, v = debug.getupvalue(fn, i)
+        assert(k, key)
+        if k == key then return v end
+    end
+end
+
+local release = helper(helper(E.update, "assign_gatherers"), "rebalance")
+local units, m, actions, accepted
+local function begin(now)
+    R.begin_step({time=now})
+end
+ai = {
+    unit=function(id) return units[id] end,
+    keys=function(t)
+        local out = {}
+        for k in pairs(t) do out[#out+1] = k end
+        table.sort(out)
+        return out
+    end,
+    stop=function(ids)
+        actions[#actions+1] = "stop"
+        return "ok", "none", #ids
+    end,
+    units=function() return {} end,
+    memory=function() return {} end,
+    resources=function() return {} end,
+    reach=function() return true end,
+    gatherers=function() return {[316]=2} end,
+    gather=function(ids, target)
+        actions[#actions+1] = "gather " .. target
+        if not accepted then return "refused", "target", 0 end
+        return "ok", "none", #ids
+    end,
+}
+local function reset()
+    units = {
+        [316]={id=316, kind="iron", x=43, y=29, amount=2500},
+        [317]={id=317, kind="gold", x=42, y=26, amount=2500},
+        [90]={id=90, category="soldier", player=2, type="arch03_simple_bowman"}
+    }
+    m = {me=1, cp={era=ERA.bronze}, t={behavior={mining_limit=6}, personality={moves_per_cycle=1}}}
+    R.state(m)
+    actions, accepted = {}, true
+    begin(0)
+end
+
+-- Assignment still frees the candidate and takes the next order.
+-- Only an active job with a real target can run until its replacement.
+for _, case in ipairs({"same","other","food","wood","stone","waiting","idle","empty","building","deathmatch"}) do
+    reset()
+    local rm = m.rm
+    local key = (case=="food" or case=="wood") and case or "iron"
+    units[316].kind = key
+    rm.wanted.gold = 1
+    rm.lists[key] = {1,2,3}
+    local u = {id=3, action="gather", target=316, category="citizen"}
+    if case == "stone" then m.cp.era = ERA.stone end
+    if case == "waiting" then u.waiting = true end
+    if case == "idle" then u.action = "idle" end
+    if case == "empty" then u.target = nil end
+    if case == "building" then u.action = "build" end
+    if case == "deathmatch" then m.t.deathmatch = true end
+    release({time=1000, era=m.cp.era}, m, {[3]=u})
+    if case == "building" then
+        assert(#actions==0 and #rm.lists.idle==0 and #rm.lists[key]==3)
+    else
+        assert(rm.lists.idle[1]==3 and #rm.lists[key]==2)
+        local target = case=="other" and 317 or 316
+        assert(R.send_to_gather(m, 3, units[target]))
+        local live = arg[2] and (case=="same" or case=="other" or case=="food" or case=="wood")
+        assert(table.concat(actions, ",")== (live and "" or "stop,") .. "gather " .. target, case)
+        assert(#rm.lists.idle==0)
+        if case=="other" then assert(rm.mine_orders[3]==317 and rm.lists.gold[1]==3) end
+    end
+end
+
+local function hit(id, now, site, change)
+    begin(now)
+    local u = {id=id, action="move", player=1, category="citizen", x=63, y=55}
+    units[id] = u
+    R.send_to_gather(m, id, units[site])
+    local e = {kind="attacked", unit=id, attacker=90, damage=12}
+    if change then change(u,e) end
+    Militia.on_events(m, {e}, now)
+end
+local function finish(id, now, kind, killer)
+    begin(now)
+    units[id] = nil
+    Militia.on_events(m, {{kind=kind or "died", type="citizen", unit=id, killer=killer}}, now)
+end
+local function risk(site, y, inspect)
+    return R.tower_risk(m, {id=7,x=43,y=y or 46}, units[site or 316], inspect)
+end
+
+reset()
+hit(1, 1000, 316)
+finish(1, 16000, "died", 90)
+assert(not risk())
+hit(2, 105000, 316, function(u) u.action, u.target = "gather", 316 end)
+finish(2, 106000, "died", 90)
+local blocked, reason = risk(316, 40, true)
+if not arg[1] then
+    assert(not blocked and not m.mine_losses, "production still checks the site and known towers")
+    print("Classic gathering and default mine checks passed")
+    return
+end
+assert(blocked and reason=="route" and not m.mine_losses[316].reported)
+assert(not risk(316,39) and not risk(317))
+-- Count the crew in place while the job search turns distant workers
+-- away. A worker on the spot can still fill one of the four vacancies.
+local town = {era=ERA.bronze, town_x=43, town_y=40, stock={wood=200}}
+m.t.personality.surplus, m.t.personality.wood_slots = 100, 4
+m.rm.centres = {{active=true, u={316}}}
+assert(R.land_jobs(town, m)==2 and not m.mine_losses[316].reported)
+local calls = #actions
+assert(not R.find_resource_target(town, m, "iron", {id=7, x=43, y=40}))
+assert(R.find_resource_target(town, m, "iron", {id=8, x=43, y=39}).id==316)
+assert(risk() and m.mine_losses[316].reported and #actions==calls)
+-- A local job is still subject to ordinary tower fire.
+m.worker_towers = {{x=43,y=30,radius=5,until_ms=200000}}
+assert(risk(316,39))
+begin(285999)
+assert(risk())
+begin(286000)
+assert(not risk() and R.land_jobs(town, m)==6)
+assert(R.find_resource_target(town, m, "iron", {id=7, x=43, y=40}).id==316)
+
+for _, case in ipairs({"wrong","other","inside","late","no_killer","swapped","converted","ally",
+                       "no_damage","stale","stone","deathmatch","refused","missing","wood","busy"}) do
+    reset()
+    hit(1,1000,316)
+    finish(1,2000,"died",90)
+    if case=="ally" then m.allies={[2]=true} end
+    if case=="stone" then m.cp.era=ERA.stone end
+    if case=="deathmatch" then m.t.deathmatch=true end
+    if case=="refused" then accepted=false end
+    local t=case=="late" and 92000 or 4000
+    hit(2,t,case=="other" and 317 or 316,function(u,e)
+        if case=="wrong" then u.action, u.target="gather",317 end
+        if case=="inside" then u.x,u.y=43,41 end
+        if case=="no_damage" then e.damage=0 end
+        if case=="missing" then units[316]=nil end
+        if case=="wood" then units[316].kind="wood" end
+        if case=="busy" then u.action="build" end
+    end)
+    local kind=(case=="swapped" or case=="converted") and case or "died"
+    finish(2,t+(case=="stale" and 15001 or 1),kind,case~="no_killer" and 90 or nil)
+    assert(not risk() and not risk(317),case)
+    assert(not m.mine_hits or not m.mine_hits[2],case)
+end
+print("Classic gathering and mine approach checks passed")

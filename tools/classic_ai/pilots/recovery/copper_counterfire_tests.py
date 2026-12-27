@@ -51,6 +51,25 @@ class Combat(unittest.TestCase):
                            ("77", "78"), ("id=11", "id=12"), ("lost=3", "lost=4")]:
             self.assertFalse(cf.same_column(old, [s.replace(key,value) for s in new], 1))
 
+    def test_report_only_reduction_requires_a_route_at_the_same_instant(self):
+        head = "EE-AI 6420140 p1 next next.print classic_lua "
+        jobs = head + "labor.jobs patches=46 fields=64 land_target=166 | f=3877"
+        citizens = head + "t=6420 e=4 cit=158/179 pop=212/540 | f=3837"
+        mines = head + "supply.mines kind=iron sites=339:83,44:5:open/338:39,70:0:enemy | f=3837"
+        old = [jobs, citizens, mines]
+        new = [jobs.replace("=46", "=45").replace("166", "165"), citizens.replace("179", "178"),
+               mines.replace(":open", ":route")]
+        self.assertTrue(cf.same_mine_report(old, new, 1))
+        self.assertTrue(cf.same_mine_report([mines], new[2:], 1))
+        self.assertFalse(cf.same_mine_report(old, new, 2))
+        self.assertFalse(cf.same_mine_report(old[:2], new[:2], 1))
+        self.assertFalse(cf.same_mine_report(old, new[:2], 1))
+        self.assertFalse(cf.same_mine_report(old, [new[0], citizens, new[2]], 1))
+        for a, b in (("178", "177"), ("=45", "=46"), ("165", "166"), ("158", "157"),
+                     ("fields=64", "fields=65"), ("83,44", "83,45"), ("f=3837", "f=3800"),
+                     ("6420140", "6420141"), ("p1", "p2"), (":enemy", ":open")):
+            self.assertFalse(cf.same_mine_report(old, [line.replace(a, b) for line in new], 1))
+
     def test_field_weapons_leave_the_count_but_cannot_change_the_battery(self):
         line = ("EE-AI 700 p1 next next.print classic_lua fort.mix crew=135 had=0 held=0 rams=12 "
                 "want=6 changes=12 gun=gun_siege04_catapult foot=inf04_phalanx | f=20")
