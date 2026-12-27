@@ -1294,6 +1294,24 @@ local function start_battery(view, memory, um, room, workers)
     end
 end
 
+-- A healthy army can wait for the next line if replacing an outgoing
+-- class would delay a funded advance. Keep training the classes shared
+-- with the next named era. The next slot may use different resources.
+local function wait_for_upgrade(view, memory, field, stock, option, slot)
+    local line = lines[view.era + 1]
+    if not line or line[slot] == option.name or field < 24 or not memory.civ or not memory.civ.advancing
+        or view.threat_strength > 0 or D.home_under_attack(memory) then return false end
+    local share, goal = P.reserve_share(view, memory)
+    if share ~= 1000 or not goal or not draws_on(stock, option.price, 1, goal, share) then return false end
+    -- Earlier orders on this step may have spent part of the snapshot.
+    local budget = {stock=stock, income=view.income}
+    local eta = P.reserve_deadline(budget, goal)
+    if eta > 300 or P.can_refill(budget, goal, option.price, eta) then return false end
+    print(string.format("classic_lua refill.wait name=%s next=%s age=%d field=%d army=%d eta=%d",
+        option.name, line[slot], view.era, field, view.army_count, eta))
+    return true
+end
+
 -- A field force is a standing order independent of group deadlines.
 -- Allocate six income windows across the whole force, using each
 -- resource only once. Allocate the line before supporting units.
@@ -1326,6 +1344,7 @@ local function standing(view, memory, um, room, workers)
             and stock.food - (o.price.food or 0) >= 2 * (U.cost(C.citizen).food or 0) then
             local live = ai.techs{id=o.tech}[1]
             if live and live.producible and not live.obsolete and live.affordable
+                and not wait_for_upgrade(view, memory, field, stock, o, i)
                 and start_production(view, memory, {class=o.name}, 1, true, "standing") == 1 then
                 local found = false
                 for e = 1, view.epoch + 1 do

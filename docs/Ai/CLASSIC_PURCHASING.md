@@ -44,6 +44,11 @@ unfilled slots of an active formation. Only strategy imports purchasing.
   (roughly one game minute) across four batches. A fully funded Bronze force of 36 has 24 infantry, eight riders
   and four guns. Each resource has its own budget. A missing producer
   leaves that allocation available to other classes.
+* [An imminent advance](CLASSIC_REPLACEMENT_WAIT.md) can defer a
+  replacement when the next era changes that slot and borrowing would
+  delay payment. The army must have at least 24 soldiers including paid
+  trainees. A threat or home alert overrides the hold. A different
+  slot may still spend resources that the advance can spare.
 * The replacement rule checks every five game seconds and can start one
   unit when there is spare room. If it buys a unit that was already
   requested, it consumes one matching unpaid order. The older, slower

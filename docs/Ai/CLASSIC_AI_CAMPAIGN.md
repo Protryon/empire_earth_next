@@ -1,5 +1,9 @@
 # Classic AI campaign
 
+[Replacing a unit before an advance](CLASSIC_REPLACEMENT_WAIT.md)
+tracks actual training receipts and the next age payment. It also
+compares the army, civilian losses and spending three hours into play.
+
 [First siege factories](CLASSIC_FACTORY_QUEUE.md) follow a stalled
 order to the first tower kill. [The delayed food search](CLASSIC_FORAGE_SEARCH.md)
 checks three minutes of wood and food assignments before using an

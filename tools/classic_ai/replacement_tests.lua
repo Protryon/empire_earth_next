@@ -1,0 +1,97 @@
+-- Use the production pass so a deferred slot cannot block another purchase.
+package.path = "data/ai/?.lua;" .. package.path
+local ERA = require("lib.era")
+local C = require("classic_lua.tune").C
+local R = require("classic_lua.resource")
+local U = require("classic_lua.units")
+local P = arg[1] and dofile(arg[1]) or require("classic_lua.purchasing")
+local rider, horse, pike, gun = "cav04_bronze_spear_cavalry", "cav05_cataphract", "inf04_phalanx", "gun_siege04_catapult"
+local stock, goal, share, enabled, paid, purchases, charges, lines, view, memory
+local say = print
+print = function(line) lines[#lines+1] = line end
+local classes = {[pike]=1, [rider]=2, [horse]=3, [gun]=4}
+local prices = {[pike]={iron=40}, [rider]={gold=50}, [horse]={gold=50}, [gun]={wood=150}, [C.citizen]={food=50}}
+local function tech(id) return {id=id, affordable=true, producible=true} end
+ai = {
+    stock=function() return stock end,
+    get=function() return {} end,
+    units=function() return {} end,
+    keys=function() return {gun} end,
+    techs=function(q) return {tech(q.id)} end,
+    train=function(id, name, n)
+        assert(n == 1 and id == classes[name])
+        purchases[#purchases+1] = name
+        return "ok"
+    end,
+}
+function R.touch() end
+function U.workers() return 92 end
+function U.class_tech(_, name) if enabled[name] then return tech(classes[name]) end end
+function U.producers(_, name) return {{id=classes[name], queue=0}} end
+function U.cost(name) return assert(prices[name]) end
+U.ledger_cost = U.cost
+function U.count() return 0 end
+function U.production() return 0 end
+function U.military_in_production_now() return paid end
+function P.reserve_share() return share, goal end
+function P.add_costs(_, price, n) charges[#charges+1] = price; assert(n == 1) end
+function P.force_targets() return {24, 8, 4}, 36 end
+
+local function reset(era)
+    stock = {food=2000, wood=2000, iron=2000, gold=900, stone=0}
+    goal, share, paid = {gold=1200, iron=1200}, 1000, 0
+    purchases, charges, lines = {}, {}, {}
+    view = {time=12000, era=era, epoch=era, income={gold=100, iron=200}, threat_strength=0,
+            army_count=24, population=150, population_cap=540,
+            stock={food=2000, wood=2000, iron=2000, gold=2000, stone=0}}
+    memory = {t={personality={demand_split=true}, epoch_count=15}, civ={advancing=true}}
+    enabled = {[rider]=true, [horse]=true}
+    U.state(memory)
+end
+local function check(expected, wait)
+    P.train_units(view, memory)
+    assert(#purchases == (expected and 1 or 0) and purchases[1] == expected, tostring(expected) .. " " .. table.concat(lines, "\n"))
+    assert(#charges == #purchases and charges[1] == prices[expected])
+    local marker = table.concat(lines, "\n"):find("refill.wait", 1, true)
+    assert((marker ~= nil) == wait)
+end
+reset(ERA.bronze)
+check(nil, true) -- The live gold balance is below the snapshot.
+assert(lines[1]:find("next=" .. horse) and lines[1]:find("eta=180"))
+view.time, view.threat_strength = view.time + 5000, 1
+lines = {}
+check(rider, false) -- An alert need not wait through an earlier hold.
+reset(ERA.bronze)
+memory.dispatch = {alert=view.time + 1, time=view.time}
+check(rider, false)
+reset(ERA.bronze)
+view.army_count = 23
+check(rider, false)
+reset(ERA.bronze)
+view.army_count, paid, enabled[gun] = 23, 1, true
+check(gun, true) -- Paid orders count, and the unchanged gun can still be trained.
+reset(ERA.bronze)
+enabled[pike], stock.iron = true, 1100
+check(pike, false)
+reset(ERA.dark)
+enabled[pike], stock.iron = true, 1100
+check(pike, false) -- Iron recovers with a full minute of slack.
+reset(ERA.dark)
+enabled[pike], stock.iron = true, 600
+check(nil, true)
+reset(ERA.bronze)
+share = 999
+check(rider, false)
+reset(ERA.bronze)
+stock.gold = 700
+check(nil, true)
+reset(ERA.bronze)
+stock.gold = 698
+check(rider, false)
+reset(ERA.bronze)
+view.income.gold = 0
+check(rider, false)
+reset(ERA.bronze)
+memory.civ.advancing = false
+check(rider, false)
+say("Standing replacements and the next unit line passed")
