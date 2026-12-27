@@ -217,10 +217,12 @@ async fn leaving_and_the_host_leaving() {
     let left = alice_inbox.stagings().pop().unwrap();
     assert_eq!(left.slots[1].kind, SlotKind::Open);
     assert!(bob_inbox.stagings().is_empty());
-    // Not being in the game is fine; an unknown game is not.
+    // Valid leave requests are idempotent, including after a game disappears.
     let response = send(&server, &bob, Method::DELETE, &format!("/v1/games/{game}/players/me"), None).await;
     assert_eq!(response.status(), 204);
     let response = send(&server, &bob, Method::DELETE, "/v1/games/game_unknown/players/me", None).await;
+    assert_eq!(response.status(), 204);
+    let response = send(&server, &bob, Method::DELETE, "/v1/games/bad/players/me", None).await;
     assert_eq!(refusal(response).await, ProblemCode::NotFound);
 
     join(&server, &bob, &game).await;
@@ -235,6 +237,12 @@ async fn leaving_and_the_host_leaving() {
     assert!(carol_inbox.drain().iter().any(|event| matches!(event, Event::GameUnlisted(e) if e.game_id == game)));
     assert!(list(&server, &carol, "").await.is_empty());
     assert_eq!(server.state.games.game_of(&bob.id), None);
+
+    // A delayed leave for Alice's game must preserve Bob's new game.
+    let next = host(&server, &bob, create("Next", 2)).await.game.id;
+    let response = send(&server, &bob, Method::DELETE, &format!("/v1/games/{game}/players/me"), None).await;
+    assert_eq!(response.status(), 204);
+    assert_eq!(server.state.games.game_of(&bob.id), Some(next));
 }
 
 #[tokio::test]
