@@ -3714,7 +3714,8 @@ local function fill_garrison(view, memory, id)
         return
     end
     local cls = R.class_of(u.type)
-    local room = (cls.garrison or 0) - (u.garrisoned or 0)
+    local vacancies = (cls.garrison or 0) - (u.garrisoned or 0)
+    local room = vacancies
     local crew
     if u.type == C.settlement then
         local civ = CIV.state(memory)
@@ -3786,7 +3787,9 @@ local function fill_garrison(view, memory, id)
                 if assigned[cid] and assigned[cid] ~= id then return end
             end
         end
-        local trip, wait = promotion_trip(view, memory, u, room)
+        -- Orders in flight reserve seats, but only arrivals count as
+        -- progress. Otherwise each failed trip restarts the timeout.
+        local trip, wait = promotion_trip(view, memory, u, vacancies)
         if wait then return end
         local status, reason, sent = P.send_crew(view, memory, ids, ai.garrison, id)
         if crew and reason == "unsafe_dispatch" then release_settlement(memory.civ) end
