@@ -1,0 +1,61 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4299 +4299 @@
+-    if not M.dispatch.offense_ready(memory, "attack") then return end
++    if not M.dispatch.offense_ready(memory, "attack") or not M.dispatch.plan_ready(memory) then return end
+@@ -4714,0 +4715 @@
++    n = M.dispatch.replacement_limit(memory, ids, n, x and 7 or o.min - o.keep)
+--- a/classic_lua/dispatch.lua
++++ b/classic_lua/dispatch.lua
+@@ -82,0 +83,13 @@
++    if s.alert then
++        local peak = 0
++        for _, u in ipairs(enemies()) do
++            if u.land and home(memory, u.x, u.y, FRONT) then peak = peak + 1 end
++        end
++        s.wave = math.max(peak, s.wave or 0)
++    elseif was then
++        if (s.wave or 0) >= 4 then
++            s.rest_until = view.time + 120000
++            s.guard = math.min(16, math.max(6, s.wave))
++        end
++        s.wave = nil
++    end
+@@ -108 +121 @@
+-            out[#out+1] = {x=u.x[i], y=u.y[i]}
++            out[#out+1] = {x=u.x[i], y=u.y[i], id=ids[i]}
+@@ -111,0 +125,34 @@
++end
++
++-- After a wave, count healthy troops close enough to cover the core.
++-- A quiet interval cannot leave a permanent restriction on departures.
++function D.replacement_limit(memory, ids, count, minimum)
++    local s = memory.dispatch
++    if not s or s.time >= (s.rest_until or 0) then return count end
++    local nearby, free = {}, 0
++    for _, u in ipairs(R.memo("dispatch_guards", soldiers)) do
++        if home(memory, u.x, u.y, CORE) then
++            nearby[u.id], free = true, free + 1
++        end
++    end
++    for i = 1, count do
++        if nearby[ids[i]] then free = free - 1 end
++        if free < s.guard then
++            local allowed = i > minimum and i - 1 or 0
++            report(memory, "reserve", "replace", memory.town_x, memory.town_y)
++            return allowed
++        end
++    end
++    return count
++end
++
++function D.plan_ready(memory)
++    local s = memory.dispatch
++    if not s or s.time >= (s.rest_until or 0) then return true end
++    local ready = 0
++    for _, u in ipairs(R.memo("dispatch_guards", soldiers)) do
++        if home(memory, u.x, u.y, CORE) then ready = ready + 1 end
++    end
++    if ready >= s.guard + 8 then return true end
++    report(memory, "attack", "replace", memory.town_x, memory.town_y)
++    return false

@@ -1,0 +1,22 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1834,0 +1835,6 @@
++            if not expired and M.dispatch.recall_request(memory, g) then
++                print(string.format("classic_lua dispatch.recall id=%d held=%d slots=%d age=%d",
++                    g.id, #g.units, #g.slots, view.time - g.phase_t))
++                g.mission, g.goto_x, g.goto_y = 1, nil, nil
++                expired = true
++            end
+--- a/classic_lua/dispatch.lua
++++ b/classic_lua/dispatch.lua
+@@ -82,0 +83,2 @@
++    if not s.alert then s.under_since = nil
++    elseif not s.under_since then s.under_since = view.time end
+@@ -92,0 +95,7 @@
++end
++
++function D.recall_request(memory, g)
++    local s = memory.dispatch
++    if not (s and s.under_since and s.time >= s.under_since + 30000) then return false end
++    return g.role == "army" and g.mission == 2 and g.phase == "wait" and
++           not (g.sea or g.air or g.crossing or g.wonder_id or g.cover_landing or g.space)

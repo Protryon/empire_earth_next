@@ -209,3 +209,6 @@ releases, travel, the work queue, approaches, combat support and
 fallback behavior. The seed 2935 smoke game reloaded at 1,310.114
 and 3,230.561 seconds. Both continuations matched the uninterrupted
 simulation through 3,900.495 seconds.
+
+See [the 16-map follow-up](CLASSIC_DISPATCH.md) for order audits,
+reproduction details and the changes to stalled objectives.
