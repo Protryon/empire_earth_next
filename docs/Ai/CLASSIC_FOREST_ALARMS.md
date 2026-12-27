@@ -82,3 +82,20 @@ for the hit can give the army extra time, but offers little margin.
 ```sh
 python3 -IB tools/classic_ai/pilots/recovery/cutter_cover.py "$runs" output.csv "$scores"
 ```
+
+## Limit the response to the attacked patch
+
+Apply [cutpatch](../../tools/classic_ai/pilots/campaign/cutpatch.patch)
+alone at `8630744d23` with the same opponent and scoring. The
+victim must be actively cutting. Use a two-tile radius and wait a
+minute before moving another group.
+
+The [four selected Low starts](results/classic_forest_local.csv)
+had 4, 9, 9 and 0 individual moves on 3569, 3065, 3073 and 3566.
+At the first alarm that qualified, five-minute losses for the
+same workers went from one to zero, zero to zero and one to one.
+3566 had no order. This protects one more worker locally. Across
+the entire games, civilian losses rose 7.2 on average. The change
+in net lead after excluding stored wood averaged −1,922 with a
+median of −504. Excluding all wood gave −2,312 and −1,566.
+The short cooldown and the longer one both remain experiments.

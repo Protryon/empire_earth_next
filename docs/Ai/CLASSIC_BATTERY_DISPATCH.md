@@ -278,3 +278,22 @@ use the same scoring commands as above.
 
 Keep these as experiments. An age check covers one failure.
 It cannot by itself ensure a formation can close safely.
+
+### Eight more maps with the age check
+
+Run the same `jointline` and `eraescort` combination on 3576–3583.
+Use High on 3576, 3579, 3580 and 3583, Low elsewhere. Six
+[game pairs](results/classic_army_battery_fresh.csv) stayed
+unchanged. In the two that joined forces, net lead less stored
+wood changed by −5,460 and +11,772, and civilian deaths rose
+25 and 54. All games hit the cap. Across eight pairs the lead
+improved 789 on average and zero at the median. Excluding all
+wood gave +148 and zero. Removing the best pair gave −780
+even with just the stored wood correction.
+
+The [two first engagements](results/classic_army_battery_fresh_fights.csv)
+explain the mixed signal. In five minutes the original troops
+destroyed nine buildings against three, at a cost of ten soldiers
+against one. After ten minutes they had destroyed 11 buildings
+against 13 and lost 14 troops against 18. They killed six citizens
+against 20. The faster start did not sustain pressure.

@@ -1,0 +1,9 @@
+seed,seat,control,trial,policy,seconds,at_ms,raid,available,group,held,guns,near,joined,cancelled,pool,march_ms,marched,dealt,taken,gun_damage,buildings,towers,guns_lost,by_tower,citizens,wall_damage,barriers,farms,other_buildings,first_hit_ms,shooters,dead,lost,killed,exchange
+3576,1,nextline,eraescort,nextline,300,8157158,51,21,49,28,5,5,12,39,11,8158184,40,11600,565,9770,3,1,0,1,8,0,0,1,1,84702,20,1,120,0,-120
+3576,1,nextline,eraescort,eraescort,300,8157158,51,21,49,28,5,5,12,39,11,8158184,40,44193,782,42740,6,1,0,2,0,0,3,0,2,122607,14,2,230,0,-230
+3576,1,nextline,eraescort,nextline,600,8157158,51,21,49,28,5,5,12,39,11,8158184,40,36831,5537,28654,13,1,2,6,20,15408,2,8,2,84702,32,18,2110,2705,595
+3576,1,nextline,eraescort,eraescort,600,8157158,51,21,49,28,5,5,12,39,11,8158184,40,57669,1577,55296,8,1,4,2,5,7750,5,0,2,122607,20,6,1430,1140,-290
+3578,1,nextline,eraescort,nextline,300,6859268,34,26,31,4,2,2,20,66,19,6873632,24,0,0,0,0,0,0,0,0,0,0,0,0,,0,0,0,0,0
+3578,1,nextline,eraescort,eraescort,300,6859268,34,26,31,4,2,2,20,66,19,6873632,24,5670,4352,2195,3,0,0,0,1,0,0,2,1,136344,23,8,480,1150,670
+3578,1,nextline,eraescort,nextline,600,6859268,34,26,31,4,2,2,20,66,19,6873632,24,0,0,0,0,0,0,0,0,0,0,0,0,,0,0,0,0,0
+3578,1,nextline,eraescort,eraescort,600,6859268,34,26,31,4,2,2,20,66,19,6873632,24,5670,4352,2195,3,0,0,0,1,0,0,2,1,136344,23,8,480,1150,670
