@@ -1,0 +1,46 @@
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1018,7 +1018,10 @@
+             if time - h.t <= 5000 then
+                 local rm = R.state(memory)
+                 rm.herd_bans = rm.herd_bans or {}
+-                rm.herd_bans[#rm.herd_bans + 1] = {x = h.x, y = h.y, t = time, mobile = h.mobile}
++                rm.herd_bans[#rm.herd_bans + 1] = {
++                    x = h.x, y = h.y, t = time, mobile = h.mobile,
++                    remote = h.mobile and not D.in_core(memory, h.x, h.y),
++                }
+                 print(string.format("classic_lua herd.ban at=%d,%d", h.x, h.y))
+                 if h.mobile then
+                     print(string.format("classic_lua herd.loss worker=%d at=%d,%d", e.unit, h.x, h.y))
+@@ -1213,7 +1216,7 @@
+         for _, id in ipairs(rm.lists.food) do
+             local u = ai.unit(id)
+             if u ~= nil and u.category == "citizen" and u.inside == nil and R.is_animal(u.target)
+-                and R.herd_banned(memory, u.x, u.y, D.in_core(memory, u.x, u.y)) then
++                and R.herd_banned(memory, u.x, u.y, view.time, D.in_core(memory, u.x, u.y)) then
+                 leave[#leave + 1] = id
+             end
+         end
+--- a/data/ai/classic_lua/resource.lua
++++ b/data/ai/classic_lua/resource.lua
+@@ -1520,13 +1520,18 @@
+ -- hunters there leave it (AI_RESEARCH 8.61)
+ M.HERD_BAN_RANGE, M.HERD_BAN_MS = 12, 600000
+
+-function M.herd_banned(memory, x, y, at_home)
++function M.herd_banned(memory, x, y, recall_time, at_home)
+     local bans = memory.rm ~= nil and memory.rm.herd_bans or nil
+     if bans == nil then
+         return false
+     end
+     for _, b in ipairs(bans) do
+-        if not (at_home and b.mobile) and d2(b.x, b.y, x, y) <= M.HERD_BAN_RANGE * M.HERD_BAN_RANGE then
++        local dist = d2(b.x, b.y, x, y)
++        if recall_time and b.mobile then
++            if b.remote and not at_home and recall_time - b.t <= 5000 and dist <= 6 * 6 then
++                return true
++            end
++        elseif dist <= M.HERD_BAN_RANGE * M.HERD_BAN_RANGE then
+             return true
+         end
+     end

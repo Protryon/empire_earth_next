@@ -1,0 +1,35 @@
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1218,7 +1218,7 @@
+         for _, id in ipairs(rm.lists.food) do
+             local u = ai.unit(id)
+             if u ~= nil and u.category == "citizen" and u.inside == nil and R.is_animal(u.target)
+-                and R.herd_banned(memory, u.x, u.y, view.time) then
++                and R.herd_banned(memory, u.x, u.y) then
+                 leave[#leave + 1] = id
+             end
+         end
+--- a/data/ai/classic_lua/resource.lua
++++ b/data/ai/classic_lua/resource.lua
+@@ -1520,18 +1520,14 @@
+ -- hunters there leave it (AI_RESEARCH 8.61)
+ M.HERD_BAN_RANGE, M.HERD_BAN_MS = 12, 600000
+
+-function M.herd_banned(memory, x, y, recall_time)
++function M.herd_banned(memory, x, y)
+     local bans = memory.rm ~= nil and memory.rm.herd_bans or nil
+     if bans == nil then
+         return false
+     end
+     for _, b in ipairs(bans) do
+-        local dist = d2(b.x, b.y, x, y)
+-        local radius = M.HERD_BAN_RANGE
+-        if b.mobile and recall_time then radius = 6 end
+-        if dist <= radius * radius and (not b.mobile or
+-                ((not recall_time or recall_time - b.t <= 5000)
+-                 and not require("classic_lua.dispatch").in_core(memory, x, y))) then
++        if d2(b.x, b.y, x, y) <= M.HERD_BAN_RANGE * M.HERD_BAN_RANGE
++                and (not b.mobile or not require("classic_lua.dispatch").in_core(memory, x, y)) then
+             return true
+         end
+     end

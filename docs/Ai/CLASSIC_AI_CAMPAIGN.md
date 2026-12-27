@@ -1,5 +1,8 @@
 # Classic AI campaign
 
+[Hunters under attack](CLASSIC_HERD_RAIDS.md) tracks the same workers
+after a raid on an outlying herd and measures their next deliveries.
+
 [Later replacements](CLASSIC_LATE_RESERVES.md) follows the gold
 used by emergency defenders and by standing cavalry and artillery.
 

@@ -1,0 +1,35 @@
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1020,6 +1020,9 @@
+                 rm.herd_bans = rm.herd_bans or {}
+                 rm.herd_bans[#rm.herd_bans + 1] = {x = h.x, y = h.y, t = time}
+                 print(string.format("classic_lua herd.ban at=%d,%d", h.x, h.y))
++                if h.mobile then
++                    print(string.format("classic_lua herd.loss worker=%d at=%d,%d", e.unit, h.x, h.y))
++                end
+             end
+             memory.tower_hits[e.unit] = nil
+         elseif e.kind == "attacked" and e.attacker ~= nil then
+@@ -1035,6 +1038,11 @@
+             if v ~= nil and a ~= nil and v.category == "citizen" and a.category == "building" and a.player ~= nil
+                 and a.player > 0 and a.player ~= memory.me and R.is_animal(v.target) then
+                 memory.tower_hits[e.unit] = {x = v.x, y = v.y, t = time}
++            elseif v and v.category == "citizen" and a and a.category == "soldier"
++                and a.player and a.player > 0 and a.player ~= memory.me and not (memory.allies or {})[a.player]
++                and (e.damage or 0) > 0 and R.is_animal(v.target)
++                and require("classic_lua.units").hire_for_jobs(memory) then
++                memory.tower_hits[e.unit] = {x = v.x, y = v.y, t = time, mobile=true}
+             end
+         end
+     end
+@@ -1213,7 +1221,9 @@
+             for _, id in ipairs(leave) do
+                 R.add_idle(rm, id)
+             end
+-            ai.move(leave, view.town_x, view.town_y, {forced = true})
++            local code = ai.move(leave, view.town_x, view.town_y, {forced = true})
++            print(string.format("classic_lua herd.return at=%d,%d result=%s crew=%s",
++                view.town_x, view.town_y, code or "missing", table.concat(leave, ",")))
+         end
+     end
+ end

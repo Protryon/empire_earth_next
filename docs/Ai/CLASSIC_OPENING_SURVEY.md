@@ -453,8 +453,9 @@ lost 7,922 on the next eight, then lost 7,370 on the
 that size across 13 of the last 16 starts is hard to explain with one
 bad map.
 
-Both panels alternate high and low starts. Compare each variant to
-`guardbronze` on all 32. Entries are changes in the mean and median.
+Both panels split the stocks evenly. Use High when the seed divided
+by four leaves remainder zero or three, Low otherwise. Compare each
+variant to `guardbronze` on all 32. Entries are changes in the mean and median.
 
 | Measure | Iron alone | Scouts and iron |
 | --- | ---: | ---: |

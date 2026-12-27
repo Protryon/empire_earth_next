@@ -1,0 +1,51 @@
+--- a/data/ai/classic_lua/dispatch.lua
++++ b/data/ai/classic_lua/dispatch.lua
+@@ -18,6 +18,10 @@
+ local function home(memory, x, y, radius)
+     local tx = memory.town_x
+     return tx and tx >= 0 and d2(tx, memory.town_y, x, y) <= radius * radius
++end
++
++function D.in_core(memory, x, y)
++    return home(memory, x, y, CORE)
+ end
+
+ local function contacts()
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1018,7 +1018,7 @@
+             if time - h.t <= 5000 then
+                 local rm = R.state(memory)
+                 rm.herd_bans = rm.herd_bans or {}
+-                rm.herd_bans[#rm.herd_bans + 1] = {x = h.x, y = h.y, t = time, no_recall = h.mobile}
++                rm.herd_bans[#rm.herd_bans + 1] = {x = h.x, y = h.y, t = time, mobile = h.mobile}
+                 print(string.format("classic_lua herd.ban at=%d,%d", h.x, h.y))
+                 if h.mobile then
+                     print(string.format("classic_lua herd.loss worker=%d at=%d,%d", e.unit, h.x, h.y))
+@@ -1213,7 +1213,7 @@
+         for _, id in ipairs(rm.lists.food) do
+             local u = ai.unit(id)
+             if u ~= nil and u.category == "citizen" and u.inside == nil and R.is_animal(u.target)
+-                and R.herd_banned(memory, u.x, u.y, true) then
++                and R.herd_banned(memory, u.x, u.y, D.in_core(memory, u.x, u.y)) then
+                 leave[#leave + 1] = id
+             end
+         end
+--- a/data/ai/classic_lua/resource.lua
++++ b/data/ai/classic_lua/resource.lua
+@@ -1520,13 +1520,13 @@
+ -- hunters there leave it (AI_RESEARCH 8.61)
+ M.HERD_BAN_RANGE, M.HERD_BAN_MS = 12, 600000
+
+-function M.herd_banned(memory, x, y, moving)
++function M.herd_banned(memory, x, y, at_home)
+     local bans = memory.rm ~= nil and memory.rm.herd_bans or nil
+     if bans == nil then
+         return false
+     end
+     for _, b in ipairs(bans) do
+-        if not (moving and b.no_recall) and d2(b.x, b.y, x, y) <= M.HERD_BAN_RANGE * M.HERD_BAN_RANGE then
++        if not (at_home and b.mobile) and d2(b.x, b.y, x, y) <= M.HERD_BAN_RANGE * M.HERD_BAN_RANGE then
+             return true
+         end
+     end

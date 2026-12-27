@@ -1,0 +1,71 @@
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -991,6 +991,7 @@
+     memory.tower_hits = memory.tower_hits or {}
+     for _, e in ipairs(events) do
+         if e.kind == "died" or e.kind == "swapped" or e.kind == "converted" then
++            if e.kind ~= "died" then memory.tower_hits[e.unit] = nil end
+             D.end_scout(memory, e, time)
+             if memory.mine_hits then R.end_mine_trip(memory, e, time) end
+             if memory.field_trips then R.end_field_trip(memory, e, time) end
+@@ -1015,12 +1016,11 @@
+         end
+         if e.kind == "died" and memory.tower_hits[e.unit] ~= nil then
+             local h = memory.tower_hits[e.unit]
+-            if time - h.t <= 5000 then
++            if time - h.t <= 5000 and (not h.mobile or e.killer) then
+                 local rm = R.state(memory)
+                 rm.herd_bans = rm.herd_bans or {}
+                 rm.herd_bans[#rm.herd_bans + 1] = {
+                     x = h.x, y = h.y, t = time, mobile = h.mobile,
+-                    remote = h.mobile and not D.in_core(memory, h.x, h.y),
+                 }
+                 print(string.format("classic_lua herd.ban at=%d,%d", h.x, h.y))
+                 if h.mobile then
+@@ -1044,7 +1044,9 @@
+             elseif v and v.category == "citizen" and a and a.category == "soldier"
+                 and a.player and a.player > 0 and a.player ~= memory.me and not (memory.allies or {})[a.player]
+                 and (e.damage or 0) > 0 and R.is_animal(v.target)
+-                and require("classic_lua.units").hire_for_jobs(memory) then
++                and require("classic_lua.units").hire_for_jobs(memory)
++                and memory.town_x and memory.town_x >= 0 and not D.in_core(memory, v.x, v.y)
++                and (not memory.tower_hits[e.unit] or memory.tower_hits[e.unit].mobile) then
+                 memory.tower_hits[e.unit] = {x = v.x, y = v.y, t = time, mobile=true}
+             end
+         end
+@@ -1216,7 +1218,7 @@
+         for _, id in ipairs(rm.lists.food) do
+             local u = ai.unit(id)
+             if u ~= nil and u.category == "citizen" and u.inside == nil and R.is_animal(u.target)
+-                and R.herd_banned(memory, u.x, u.y, view.time, D.in_core(memory, u.x, u.y)) then
++                and R.herd_banned(memory, u.x, u.y, view.time) then
+                 leave[#leave + 1] = id
+             end
+         end
+--- a/data/ai/classic_lua/resource.lua
++++ b/data/ai/classic_lua/resource.lua
+@@ -1520,18 +1520,18 @@
+ -- hunters there leave it (AI_RESEARCH 8.61)
+ M.HERD_BAN_RANGE, M.HERD_BAN_MS = 12, 600000
+
+-function M.herd_banned(memory, x, y, recall_time, at_home)
++function M.herd_banned(memory, x, y, recall_time)
+     local bans = memory.rm ~= nil and memory.rm.herd_bans or nil
+     if bans == nil then
+         return false
+     end
+     for _, b in ipairs(bans) do
+         local dist = d2(b.x, b.y, x, y)
+-        if recall_time and b.mobile then
+-            if b.remote and not at_home and recall_time - b.t <= 5000 and dist <= 6 * 6 then
+-                return true
+-            end
+-        elseif dist <= M.HERD_BAN_RANGE * M.HERD_BAN_RANGE then
++        local radius = M.HERD_BAN_RANGE
++        if b.mobile and recall_time then radius = 6 end
++        if dist <= radius * radius and (not b.mobile or
++                ((not recall_time or recall_time - b.t <= 5000)
++                 and not require("classic_lua.dispatch").in_core(memory, x, y))) then
+             return true
+         end
+     end
