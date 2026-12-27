@@ -118,3 +118,35 @@ python3 -B "$reader" inspect runs vacancies.csv mineledger claimscan \
 python3 -B "$reader" crew.alternate runs choices.csv alternate-panel.csv
 python3 -B "$reader" crew.local runs workers.csv workers-panel.csv
 ```
+
+## Should hiring and assignment use the same capacity?
+
+Classic hires for occupied and usable jobs. Workers still on a
+dangerous patch count toward that total. The allocation pass counts
+other places differently, including some that an idle worker cannot
+reach. We compared [three limits](results/classic_mine_capacity.csv)
+using the earlier `guardbronze` opponent setup. Apply `patchcount` to
+that baseline, then `patchceiling` or `patchclosed` separately to
+`patchcount`. All changes start in Stone.
+
+| Rule | Games | Civilian deaths | Raw exchange | Lead excluding stored wood growth | Lead without wood |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Use hiring count for every mineral | 3 | +38 / +19 | −1,060 / −620 | −5,753 / −3,774 | −4,077 / −2,633 |
+| Only lower capacity with at least 1,000 wood | 7 | −27 / −3 | +808 / 0 | +6,796 / −317 | +6,812 / −330 |
+| Only lower capacity, at any wood stock | 11 | +1.5 / 0 | −456 / 0 | −934 / 0 | −923 / 0 |
+
+Cells show mean and median change at the common cutoff. All pairs
+timed out. The first and third rows use 80-minute games. The second
+adds four three-hour games to the first three maps. All four long
+games were interrupted near the end. Replaying with the same
+configuration and script hashes reproduced all 48,550 recorded
+ticks exactly and finished every pair.
+
+On 3606 alone the high-stock rule saved 191 civilians and gained
+51,189 excluding all wood. Set that map aside and the mean falls
+to −585. The full hiring rule could *increase* the planned crew
+on a patch under attack. On 3611 for instance the Stone planner
+counted no jobs on stone at minute 30, while the hiring rule counted
+six workers already there. The capped variants avoid this increase.
+The broader cap still added an average of 218 wood deliveries in
+resource units, including 132 extra in stock. None became a default.

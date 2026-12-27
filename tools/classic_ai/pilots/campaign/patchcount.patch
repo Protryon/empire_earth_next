@@ -1,0 +1,50 @@
+--- a/data/ai/classic_lua/econ.lua
++++ b/data/ai/classic_lua/econ.lua
+@@ -380,8 +380,16 @@
+             floorsum = 1000
+         end
+         local room, left = {}, gatherers
++        local jobs = view.era >= ERA.stone and U().hire_for_jobs(memory) and R.mine_jobs(view, memory)
+         for _, r in ipairs(RES) do
+             room[r] = M.gather_capacity(view, memory, r)
++            if jobs and jobs[r] and jobs[r] ~= room[r] then
++                if log_demand then
++                    print(string.format("classic_lua crew.room kind=%s counted=%d jobs=%d crew=%d",
++                        r,room[r],jobs[r],#rm.lists[r]))
++                end
++                room[r] = jobs[r]
++            end
+             if r == "food" then room[r] = room[r] + vacancies end
+             local base = (r == "food" and nofood) and 0 or floor[r] // 2
+             local part = total > 0 and (1000 - floorsum) * weight[r] // total or 0
+--- a/data/ai/classic_lua/resource.lua
++++ b/data/ai/classic_lua/resource.lua
+@@ -1596,6 +1596,28 @@
+     if M.enemy_near(u.x, u.y) then return "enemy" end
+     if not ai.reach(origin.x, origin.y, u.x, u.y) then return "disconnected" end
+     return "open"
++end
++
++-- Mirror patch_status for active metal and stone deposits. Count the
++-- occupied places even during a temporary closure.
++function M.mine_jobs(view, memory)
++    local tx, ty = town(view)
++    if not tx then return end
++    local origin, assigned = {x=tx, y=ty}, ai.gatherers()
++    local jobs, limit = {gold=0, iron=0, stone=0}, T.b(memory, "mining_limit")
++    for _, c in ipairs(M.state(memory).centres) do
++        if c.active then
++            for _, id in ipairs(c.u) do
++                local u = M.unit(id)
++                if u and MINERALS[u.kind] and (u.amount or 0) > 0 then
++                    local n = assigned[id] or 0
++                    local open = patch_status(memory, origin, c, u, n, limit) == "open"
++                    jobs[u.kind] = jobs[u.kind] + (open and limit or math.min(n, limit))
++                end
++            end
++        end
++    end
++    return jobs
+ end
+
+ -- Count land jobs separately from fishing boats. An occupied job still

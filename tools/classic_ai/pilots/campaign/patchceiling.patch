@@ -1,0 +1,15 @@
+--- a/data/ai/classic_lua/econ.lua
++++ b/data/ai/classic_lua/econ.lua
+@@ -380,10 +380,10 @@
+             floorsum = 1000
+         end
+         local room, left = {}, gatherers
+-        local jobs = view.era >= ERA.stone and U().hire_for_jobs(memory) and R.mine_jobs(view, memory)
++        local jobs = view.era >= ERA.stone and view.stock.wood >= 1000 and U().hire_for_jobs(memory) and R.mine_jobs(view, memory)
+         for _, r in ipairs(RES) do
+             room[r] = M.gather_capacity(view, memory, r)
+-            if jobs and jobs[r] and jobs[r] ~= room[r] then
++            if jobs and jobs[r] and jobs[r] < room[r] then
+                 if log_demand then
+                     print(string.format("classic_lua crew.room kind=%s counted=%d jobs=%d crew=%d",
+                         r,room[r],jobs[r],#rm.lists[r]))
