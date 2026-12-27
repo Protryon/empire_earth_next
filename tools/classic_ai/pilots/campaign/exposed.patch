@@ -1,0 +1,13 @@
+--- a/data/ai/classic_lua/army.lua
++++ b/data/ai/classic_lua/army.lua
+@@ -4600,7 +4600,10 @@
+     if g.keep_power and foe > 0 and foe * 2 < own and view.army_count >= g.push_n + 12
+             and #g.units * 2 >= g.push_n and not M.dispatch.home_under_attack(memory)
+             and own * 100 < g.push_str * floor and own * 100 >= g.push_str * g.keep_power
++            and view.time < (g.press_until or view.time + 1)
++            and #ai.seen{player=g.target, category="citizen", near={g.cx,g.cy,15}, limit=3} >= 3
+             and covered_reserve(view, g) then
++        g.press_until = g.press_until or view.time + 42000
+         floor = g.keep_power
+         if own * 100 < (g.push_str or 0) * o.bleed_pct and own * 100 >= (g.push_str or 0) * floor
+                 and not g.press_report then

@@ -1,0 +1,26 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -3360,6 +3360,23 @@
+         if memory.spears and view.era == ERA.copper then
+             P.prepare_bronze(view, memory)
+         end
++        if view.era >= ERA.bronze and view.time >= due and civ.show_buildings ~= view.epoch
++                and U.hire_for_jobs(memory) and not D.home_under_attack(memory) and not G.over_share(700) then
++            civ.show_buildings = view.epoch
++            print(string.format("classic_lua age.missing epoch=%d need=%d time=%d", view.epoch, missing, view.time))
++            for _, spec in ipairs(view.costs) do
++                if spec.building and spec.counts_toward_epoch then
++                    local name = spec.type
++                    local tech = U.class_tech(view, name)
++                    local record = R.class_of(name)
++                    local allowed, why = P.can_afford(view, memory, spec.cost, 1, name)
++                    print(string.format("classic_lua age.option epoch=%d name=%s tech=%s born=%s built=%d building=%s train=%s done=%s queued=%s site=%s budget=%s why=%s",
++                        view.epoch, name, tostring(tech and tech.id), tostring(tech and tech.epoch), U.count(name),
++                        tostring(record.building), tostring(tech and tech.producible), tostring(tech and tech.researched),
++                        tostring(B.is_queued(memory,name)), tostring(U.has_unfinished(name)), tostring(allowed), tostring(why)))
++                end
++            end
++        end
+         if not civ.sol_requested and civ.enabled_advance then
+             P.meet_requirements(view, memory, missing)
+             civ.sol_requested = true

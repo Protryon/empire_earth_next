@@ -1,0 +1,48 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -3315,6 +3315,33 @@
+ -- AttemptEpochAdvance: once the advance time (less the personality's early start) has come: the cheapest SOL
+ -- buildings when the next epoch's SOL is short, else the obsolete requests dropped and the epoch researched (held a
+ -- minute while ahead of every human with the catchup cheat)
++local function land_requirement(view, memory, civ, missing)
++    if view.time < (civ.next_requirement or 0) or G.over_share(800) then return end
++    civ.next_requirement = view.time + 30000
++    local can = {[C.archery_range]=true, [C.barracks]=true, [C.siege_factory]=true,
++                 [C.stable]=true, [C.university]=true, [C.hospital]=true}
++    local best, score, asked = nil, nil, 0
++    for _, spec in ipairs(view.costs) do
++        local name = spec.type
++        if spec.building and spec.counts_toward_epoch then
++            local have = U.count(name)
++            if B.is_queued(memory, name) or U.has_unfinished(name) then
++                asked = asked + 1
++            elseif can[name] and P.can_afford(view, memory, spec.cost, 1, name) then
++                local rank = have * 1000
++                for _, r in ipairs(RES) do rank = rank + (spec.cost[r] or 0) end
++                if name == C.university or name == C.hospital then rank = rank + have*10000 end
++                if not score or rank < score then best, score = name, rank end
++            end
++        end
++    end
++    if best and asked < missing and P.request_building(view, memory, best, false, false) then
++        print(string.format("classic_lua requirements.land epoch=%d missing=%d pending=%d type=%s", view.epoch, missing, asked, best))
++    elseif view.deferred then
++        print(string.format("classic_lua requirements.wait epoch=%d missing=%d pending=%d type=%s", view.epoch, missing, asked, best or "-"))
++    end
++end
++
+ local function attempt_advance(view, memory)
+     local civ = CIV.state(memory)
+     local t = memory.t
+@@ -3360,7 +3387,10 @@
+         if memory.spears and view.era == ERA.copper then
+             P.prepare_bronze(view, memory)
+         end
+-        if not civ.sol_requested and civ.enabled_advance then
++        if view.era >= ERA.bronze and view.era <= ERA.industrial and view.time >= due
++                and U.hire_for_jobs(memory) and not D.home_under_attack(memory) then
++            land_requirement(view, memory, civ, missing)
++        elseif not civ.sol_requested and civ.enabled_advance then
+             P.meet_requirements(view, memory, missing)
+             civ.sol_requested = true
+         end

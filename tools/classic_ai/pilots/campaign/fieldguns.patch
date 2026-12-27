@@ -1,0 +1,41 @@
+--- a/data/ai/classic_lua/strategy.lua
++++ b/data/ai/classic_lua/strategy.lua
+@@ -324,6 +324,30 @@
+     return 150
+ end
+
++-- Use only guns already eligible to leave. Preserve the size of the
++-- home guard. The power returned covers exactly the selected column.
++function M.arm_push(ids, classes, strength, n)
++    local guns = require("lib.tactics").SIEGE
++    local want = math.min(4, (n + 4) // 8)
++    local power, last = strength[n], n
++    for k = 1, n do
++        if guns[classes[k]] then want = want - 1 end
++    end
++    for j = n + 1, #ids do
++        if want <= 0 then break end
++        if guns[classes[j]] then
++            while last > 0 and guns[classes[last]] do last = last - 1 end
++            if last == 0 then break end
++            local gain = strength[j] - strength[j - 1]
++            local cost = strength[last] - (strength[last - 1] or 0)
++            ids[last], ids[j] = ids[j], ids[last]
++            classes[last], classes[j] = classes[j], classes[last]
++            power, last, want = power + gain - cost, last - 1, want - 1
++        end
++    end
++    return power
++end
++
+ -- Check the large assault first. An active push or a force being held
+ -- for it takes precedence over a small raid. Tactics continue to drive
+ -- existing columns even when strategy has suspended new departures.
+@@ -379,6 +403,7 @@
+     local seconds, sites, trainable, slow
+     local own, margin = strength[#ids], o.ratio
+     if view.era >= ERA.bronze and view.era <= ERA.industrial and U.hire_for_jobs(memory) then
++        if towers > 0 then strength[n] = M.arm_push(ids, classes, strength, n) end
+         own = strength[n]
+         seconds, sites, trainable, slow = P.replacement(view, classes, n)
+         margin = M.push_margin(seconds, sites, trainable, n)

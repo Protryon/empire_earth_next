@@ -201,6 +201,78 @@ Both policies took out roughly the same number of guard towers
 | Soldiers | +5.38 | −2.5 |
 | Buildings lost | −12 | −4 |
 
+### Checking the other eight maps
+
+In the [full provision trial](results/classic_provision_full.csv)
+one win on 2937 became a time limit. The other 15 outcomes stayed
+the same. At the common sample on 2937, the baseline had already
+eliminated the enemy's land workers while the trial still faced
+129. At the trial's own time limit, Classic had 224 land workers
+and 275 troops. Its opponent was down to three boats, no land
+workers and one soldier. This was a much slower finish. The game
+still counts as a timeout.
+
+Both policies reached Bronze at identical times on the same 14
+maps. The other eight maps changed the estimate. Their mean
+net advantage after losses fell by 7,177 with a median of −6,748.
+Including the first eight, the full changes were as follows.
+
+| Difference from the income-based release | Mean | Median |
+| --- | ---: | ---: |
+| Raw exchange | −1,329 | −513 |
+| Relative exchange | −740 | −536 |
+| Deposits | +2,972 | 0 |
+| Net advantage after losses | +1,635 | +1,529 |
+| Civilian combat deaths | −8.38 | −6 |
+| Enemy civilian combat deaths | −18.25 | 0 |
+| Workers | +5.25 | 0 |
+| Soldiers | −1.44 | 0 |
+
+[Across those 16](results/classic_provision_departures.csv),
+guard tower kills fell from 99 to 88, walls and gates rose from 51
+to 69 and buildings fell from 1,119 to 1,030. Seven of 34 large
+assaults carried at least two guns. Of the 33 that faced tower
+resistance, only 17 carried even one. Small raids carried a total
+of 103. The pilot changes the balance of attacks and remains off.
+
+On the first four maps, [a separate audit](results/classic_provision_audit.csv)
+matched every tick and economy sample of the pilot. At nine eligible
+large departures the player had 19 guns in all, counting a survivor
+again at each departure. All were classified as soldiers. Ten went
+with the push. Six belonged to other offensive groups, including one
+group waiting to form. Two were held outside the listed groups. One
+was free but over 40 tiles from town. There were no paid guns in
+training at the nine checks. Waiting for a nearly completed gun would
+have changed none of them.
+
+### Scheduled land armies
+
+[Individual departures](results/classic_provision_marches.csv) include
+the other land armies ordered by strategy. They can take guns before
+a push is proposed. Across 16 maps the baseline sent 86 such armies
+with 74 guns, the trial 82 with 86 guns. The median column grew
+from 16.5 troops to 18. Count only columns with a full three minutes
+of observation for the table below. Follow the original members
+through upgrades and reassignment. Guns are ranged artillery.
+Military exchange is the raw list cost of opposing military kills
+less the cost of members lost. Civilian and building kills are separate.
+
+| Policy | Guns per departure | Armies | Members | Killed by towers | Towers destroyed | Civilian kills | Raw exchange |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Baseline | 0 | 40 | 1,029 | 90 | 0 | 108 | −485 |
+| Baseline | 1 | 15 | 390 | 9 | 1 | 11 | +2,075 |
+| Baseline | 2+ | 26 | 434 | 3 | 0 | 4 | +645 |
+| Provision | 0 | 38 | 946 | 65 | 0 | 61 | +675 |
+| Provision | 1 | 19 | 331 | 8 | 1 | 20 | +550 |
+| Provision | 2+ | 22 | 575 | 11 | 8 | 8 | +5,010 |
+
+The eight towers fell on five different maps. The groups have
+different sizes, targets and conditions. A unit can leave more than
+once, so these costs must stay separate from player totals. Test the
+choice of companions directly. Backing the whole purchasing rule
+on the strength of these individual outcomes would miss what
+happened elsewhere.
+
 ### Crowded defense and replay checks
 
 The first broad pilot on 2939 exceeded the Lua instruction limit
@@ -388,6 +460,52 @@ with the runs directory, paired panel and a new CSV path. It rejects
 an earlier difference, unequal forces, an incomplete roster, a missing
 return or a casualty attributed by tile alone.
 
+The [exposed target trial](results/classic_pressure_targets.csv)
+required three visible workers within 15 tiles of the column and
+capped the extension at 42 seconds. All four first decisions still
+changed. Every recorded result of the first changed column matched
+`presson`, including the decisions that accomplished nothing.
+Over the whole games, relative exchange fell by 1,037 on average
+and 1,486 at the median. Net advantage fell by 1,261 and 1,603.
+Seeing workers nearby did not distinguish the attacks worth extending.
+
+## Why ready economies missed an advance
+
+On 2939 the army was ready to prepare Industrial by minute 152.3
+but the manager's original timer ran to minute 214.8. The accelerated
+deadline only triggered a check. The old timer still controlled
+permission to order prerequisites. Classic spent its final 33 minutes
+missing two qualifying buildings, with 6,814 gold and 5,999 iron left.
+The matched Low replay confirmed zero of two requirements credited,
+no request and no manager permission at the cutoff. A first diagnostic
+with High resources was excluded.
+
+The [two four-map trials](results/classic_prerequisite_trials.csv)
+start from `provision` on 2942, 2939, 2944 and 2943.
+
+* **Deadline** opens the old requirement chooser at the effective
+  deadline. On 2939 it picked a fortress outside the available
+  building list and a dock. Only the dock entered the construction
+  queue. On 2942 it asked for two more docks when it already had
+  three. Both players were still one prerequisite short at the end.
+* **Land** credits qualifying queued buildings and foundations.
+  It requests one useful, affordable local building at a time
+  and checks again in 30 seconds. The usual builders still choose
+  a site and a worker. On 2939 the Industrial order came at minute
+  159. On 2942 the siege factory and stable also cleared both
+  requirements. These two maps reached Industrial, and 2943
+  reached World War I. 2944 matched the entire control.
+
+The three affected maps gained an epoch each. At the common cutoff
+2942 had 105 fewer troops, 2939 had 92 fewer and 2943 had 103 fewer.
+The first two were still more than four times the opponent's power.
+On 2943 the army's strength rose from 3.62 million to 4.80 million
+but it lost 4,630 more in soldiers and relative exchange fell by
+8,716. All four outcomes were unchanged. Mean and median relative
+exchange were −1,390 and +585. The recent changes were +832 and
++650. The next comparison removes the experimental siege purchases
+and tests the rule with the released economy.
+
 ## Replaying the screens
 
 Use the [disk-backed PGO setup](CLASSIC_PURCHASING.md#reproduction),
@@ -424,6 +542,19 @@ without the extension.
   and Low on 2941 and 2947 for these withdrawal screens. The
   emergency screen uses Low on 1176, 1175, 1183 and 2936.
 
+* Apply `gunledger` to `provision` for the first four artillery
+  checks. Use the observer as the recording for that label. Follow
+  `battery.unit` by unit ID for ownership and `battery.audit` for
+  the departure. Apply `agewatch` separately to `provision`.
+  The `ageledger`, `agedue` and `ageland` pilots each start
+  from `agewatch`. The two observer scripts matched all ticks and
+  economy samples on Low 2939 and 2943.
+* Start `exposed` from `anchor`. Start `liveguns` from 879e72878d
+  and apply `fieldguns` on top of it to select eligible guns for
+  attacks against towers without changing purchase rules. These
+  last two runs matched each other exactly on 2935, 2947, 2932 and
+  2941. Selection alone did not change those departures.
+
 For example, run from the repository root with an unused work directory.
 
 ```sh
@@ -452,3 +583,19 @@ ticks and economy before the extra information is used.
 python3 -IB tools/classic_ai/campaign_orders.py runs battery4.csv departures.csv \
     --recording field gunsight --recording battery batwatch
 ```
+
+With a panel at a shared cutoff, use the following readers separately.
+
+```sh
+python3 -IB tools/classic_ai/pilots/recovery/march_panel.py runs panel.csv scheduled.csv
+python3 -IB tools/classic_ai/advance_orders.py runs panel.csv stages.csv
+```
+
+The first records scheduled land marches, even if no weapon joined.
+It marks a complete 180-second observation with `full=1`. The second
+follows each standard epoch from Bronze through Industrial. It records
+the first observed sample, order, successful payment and next epoch.
+A blank means that step was never observed. `late_missing` counts
+views with prerequisites still missing five minutes after the first
+sample and before the order. A different condition can also delay
+an advance. Use the specific decision trace to diagnose the cause.

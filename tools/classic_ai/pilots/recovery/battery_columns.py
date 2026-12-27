@@ -27,14 +27,16 @@ def timing(lines, seat):
     return requests, releases, parties
 
 
-def columns(lines, seat, end, prices):
+def columns(lines, seat, end, prices, *, armed_only=True, window_ms=600000, structures=False):
     """Separate companions at departure from nearby parties that may have a different target."""
     teams, _, _ = raid_engines.rosters(lines, seat)
     requests, releases, parties = timing(lines, seat)
     for (at, group), team in teams.items():
         guns = sum(name in march.GUNS for name in team.values())
-        if not guns or "-" in team.values():
+        if armed_only and (not guns or "-" in team.values()):
             continue
+        if "-" in team.values():
+            raise ValueError("missing class on a scheduled departure")
         if group not in requests:
             raise ValueError("missing army request")
         start, order = requests[group]
@@ -42,9 +44,9 @@ def columns(lines, seat, end, prices):
         if not 0 <= start <= at <= end or (release is not None and not start <= release <= at):
             raise ValueError("invalid muster time")
         nearest = min(parties, key=lambda t: (abs(t-at), t), default=None)
-        # The reported end is inclusive. The ten-minute measurement is half open.
-        stop = min(end+1, at+600000)
-        result = march.fight(lines, seat, team, at, stop, prices, follow=True)
+        # The reported end is inclusive. The measurement window is half open.
+        stop = min(end+1, at+window_ms)
+        result = march.fight(lines, seat, team, at, stop, prices, follow=True, structures=structures)
         yield dict(seat=seat, at_ms=at, group=group, mission=int(order["mission"]), requested=int(order["size"]),
                    wait_ms=at-start, early_ms=release, members=len(team), guns=guns, others=len(team)-guns,
                    raid_delta_ms=None if nearest is None else nearest-at, party=parties.get(nearest),

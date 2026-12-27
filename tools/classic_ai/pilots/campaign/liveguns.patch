@@ -1,0 +1,77 @@
+--- a/data/ai/classic_lua/army.lua
++++ b/data/ai/classic_lua/army.lua
+@@ -4310,10 +4310,14 @@
+     if warning then
+         warning.answered, g.same_land = true, true
+         print(string.format("classic_lua army.raid response id=%d tower=%d,%d", g.id, warning.x, warning.y))
+     end
+-    print(string.format("classic_lua army.raid sent=%d enemy=%d town=%d,%d pool=%d", g.raid_n, e.player, e.town_x or -1,
+-        e.town_y or -1, #pool.units))
++    local classes, guns = ai.get(g.units, {"type"}).type, 0
++    for i = 1, #g.units do
++        if TAC.SIEGE[classes[i]] then guns = guns + 1 end
++    end
++    print(string.format("classic_lua army.raid sent=%d enemy=%d town=%d,%d pool=%d guns=%d", g.raid_n, e.player,
++        e.town_x or -1, e.town_y or -1, #pool.units, guns))
+     return g.raid_n
+ end
+
+ -- New (AI_RESEARCH 8.94): the push. The raids kill gatherers but never take a town, and close games ran to the time
+@@ -4372,23 +4376,24 @@
+             seen[id] = true
+             ids[#ids + 1] = id
+         end
+     end
++    -- A visible convert may still have HP and attack. Resolve upgrades
++    -- and ownership on the source group before counting the reserve.
++    -- G.add must be able to remove exactly those IDs on departure.
++    local function include(g)
++        muster(g)
++        for _, id in ipairs(g.units) do add(id) end
++    end
+     local pool = G.role(a, "pool")
+-    if pool ~= nil then
+-        for _, id in ipairs(pool.units) do
+-            add(id)
+-        end
+-    end
++    if pool then include(pool) end
+     for _, id in ipairs(G.free_soldiers(view.town_x, view.town_y, 40)) do
+         add(id)
+     end
+     for _, g in ipairs(G.all(a)) do
+         if g.role == "army" and not g.sea and not g.air and g.mission ~= 2 and g.phase == "task" and g.crossing == nil
+                 and g.state ~= "fighting" and g.cx ~= nil and d2(g.cx, g.cy, view.town_x, view.town_y) <= 40 * 40 then
+-            for _, id in ipairs(g.units) do
+-                add(id)
+-            end
++            include(g)
+         end
+     end
+     local out, strength, classes = {}, {}, {}
+     if #ids == 0 then return out, strength, classes end
+@@ -4631,19 +4636,20 @@
+     G.add(a, g, take)
+     take = g.units  -- use the roster accepted by the group for both strength and losses
+     g.cover_max = o.cover_max
+     g.route, g.route_avoid = true, RAID_ROUTE_AVOID   -- (lib.groups: the legs by ai.route round the known towers)
+-    local cols = ai.get(take, {"hp", "attack"})
+-    local str = 0
++    local cols = ai.get(take, {"hp", "attack", "type"})
++    local str, guns = 0, 0
+     for k = 1, #take do
++        if TAC.SIEGE[cols.type[k]] then guns = guns + 1 end
+         str = str + (cols.hp[k] or 0) * (cols.attack[k] or 0)
+     end
+     g.push_n, g.push_sent, g.push_str = #take, view.time, str
+     a.push_judge_t = view.time
+     log_members(g, view.epoch, "push")
+-    print(string.format("classic_lua army.push sent=%d enemy=%d at=%d,%d town=%s own=%d army=%d towers=%d cit=%d/%d epoch=%d/%d",
++    print(string.format("classic_lua army.push sent=%d enemy=%d at=%d,%d town=%s own=%d army=%d towers=%d cit=%d/%d epoch=%d/%d guns=%d",
+         #take, e.player, bx, by, tostring(e.town_x >= 0), str, army_foe, tower_foe, view.citizens, a.cit_seen[e.player],
+-        view.epoch, e.epoch or 0))
++        view.epoch, e.epoch or 0, guns))
+     return g.push_n
+ end
+
+ -- explore.lua's draft with lib.tactics POOL: a pool soldier of the class, out of the pool (nil: none)

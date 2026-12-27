@@ -1,0 +1,64 @@
+--- a/data/ai/classic_lua/strategy.lua
++++ b/data/ai/classic_lua/strategy.lua
+@@ -347,6 +347,45 @@
+     return armed
+ end
+
++local function audit_battery(view, memory, kind, ids, n, resistance)
++    if view.era < ERA.bronze or view.era > ERA.industrial or not U.hire_for_jobs(memory) then return end
++    local guns = require("lib.tactics").SIEGE
++    local members, names, total, free, near, sent, pending, paid, can, allowed = {}, {}, 0, 0, 0, 0, 0, 0, 0, 0
++    for k=1,n do members[ids[k]]=true end
++    for _, name in ipairs(ai.keys(guns)) do
++        local t = U.class_tech(view, name)
++        if t and t.producible and not t.obsolete then
++            can = can + 1
++            if P.can_afford(view, memory, U.cost(name), 1, name) then allowed = allowed + 1 end
++        end
++        local all = ai.units{type=name}
++        for _, id in ipairs(all) do
++            if members[id] then sent = sent + 1 end
++            local unit = ai.unit(id)
++            if unit then
++                local role, state, mission, phase = "-", "-", "-", "-"
++                for _,g in ipairs(G.all(memory.army)) do
++                    for _,u in ipairs(g.units) do
++                        if id == u then
++                            role, state, mission, phase = g.role, g.state, g.mission, g.phase
++                        end
++                    end
++                end
++                print(string.format("classic_lua battery.unit kind=%s class=%s id=%d category=%s sent=%d held=%s role=%s state=%s mission=%s phase=%s x=%d y=%d town=%d,%d",
++                    kind, name, id, unit.category, members[id] and 1 or 0, tostring(unit.held), tostring(role), tostring(state), tostring(mission),
++                    tostring(phase), unit.x, unit.y, view.town_x, view.town_y))
++            end
++        end
++        total = total + #all
++        free = free + #ai.units{type=name, held="engine"}
++        near = near + #ai.units{type=name, held="engine", near={view.town_x,view.town_y,40}}
++        pending = pending + (U.state(memory).waiting[name] or 0)
++        paid = paid + U.production(view, name)
++    end
++    print(string.format("classic_lua battery.audit kind=%s n=%d towers=%d sent=%d total=%d free=%d near=%d pending=%d paid=%d can=%d allowed=%d",
++        kind, n, resistance, sent, total, free, near, pending, paid, can, allowed))
++end
++
+ -- Check the large assault first. An active push or a force being held
+ -- for it takes precedence over a small raid. Tactics continue to drive
+ -- existing columns even when strategy has suspended new departures.
+@@ -440,6 +479,7 @@
+     -- Reserve the pool only for an assault we can actually send.
+     a.push_hold = true
+     if G.role(a, "raid") then return "raid" end
++    audit_battery(view, memory, "push", ids, n, towers)
+     local sent = ARMY.send_push(view, memory, e, bx, by, ids, n, enemy, towers)
+     return "sent", sent, o.min
+ end
+@@ -496,6 +536,7 @@
+     end
+     if n <= 0 then return "cover" end
+     for k = available, n + 1, -1 do ids[k] = nil end
++    audit_battery(view, memory, "raid", ids, n, 0)
+     local sent = ARMY.send_raid(view, memory, pool, ids, e, warning, x, y)
+     return "sent", sent, x and 7 or o.min - o.keep
+ end

@@ -67,6 +67,19 @@ See [choosing battles](CLASSIC_CAMPAIGN_BUDGET.md#which-battles-to-take)
 for current launch margins, how to read `army.push look` alongside a
 departure, and paired measurements of pressure and replacement cost.
 
+For a town assault, read `army.push look` for the estimate and
+`army.push sent` for the departing roster. The estimate resolves
+upgraded IDs once per soldier. It filters dead units, garrisons and
+converts even if a convert is still visible. Reviewing a possible
+assault does not edit the original group. On departure, the old ID
+of a selected soldier is updated and removed from its previous group.
+An `army.swap` record lets later combat reports follow the upgrade.
+
+Both `army.push sent` and `army.raid sent` include the number of
+ranged field guns as `guns`. For a separately ordered land army
+use the class names in `army.march`. The [departure and battle readers](CLASSIC_CAMPAIGN_BUDGET.md#scheduled-land-armies)
+distinguish these three uses of a soldier.
+
 ## Training experiments
 
 [Four-map records](results/classic_purchasing_trials.csv) use 2932 and

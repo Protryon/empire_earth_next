@@ -1,0 +1,15 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -3360,7 +3360,11 @@
+         if memory.spears and view.era == ERA.copper then
+             P.prepare_bronze(view, memory)
+         end
+-        if not civ.sol_requested and civ.enabled_advance then
++        local ready = view.era >= ERA.bronze and U.hire_for_jobs(memory)
++            and view.time >= due and not D.home_under_attack(memory)
++        if not civ.sol_requested and (civ.enabled_advance or ready) then
++            print(string.format("classic_lua requirements.start epoch=%d missing=%d due=%d next=%d enabled=%s",
++                view.epoch, missing, due, civ.next_advance, tostring(civ.enabled_advance)))
+             P.meet_requirements(view, memory, missing)
+             civ.sol_requested = true
+         end
