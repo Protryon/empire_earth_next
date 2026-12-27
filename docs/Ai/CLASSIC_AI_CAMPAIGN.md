@@ -1,5 +1,8 @@
 # Classic AI campaign
 
+[Army turnarounds](CLASSIC_TURNBACKS.md) follows the same soldiers
+when contact ends short of their target.
+
 [Earlier scouting](CLASSIC_OPENING_SURVEY.md) measures first food,
 Stone timing and the fighting force after switching starting positions.
 
