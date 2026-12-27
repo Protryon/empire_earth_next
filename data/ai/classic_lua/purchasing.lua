@@ -1345,6 +1345,19 @@ local function wait_for_upgrade(view, memory, field, stock, option, slot)
     return true
 end
 
+-- A full army can still lack the two guns needed for a breach. Count
+-- previous generations and paid queues. Keep the income test and the
+-- age reserve, and wait for the current gun to finish before the next.
+local function breach_pair(view, memory, gun)
+    if not gun or gun.goal == 0 or gun.have >= 2 or U.in_production(view, gun.name) then return false end
+    gun.goal, gun.have = math.min(2, gun.goal), 0
+    for _, name in ipairs(ai.keys(require("lib.tactics").SIEGE)) do
+        gun.have = gun.have + #ai.units{type = name, limit = 2} + U.production(view, name)
+        if gun.have >= gun.goal then return false end
+    end
+    return P.can_afford(view, memory, gun.price, 1, gun.name)
+end
+
 -- A field force is a standing order independent of group deadlines.
 -- Allocate six income windows across the whole force, using each
 -- resource only once. Allocate the line before supporting units.
@@ -1355,9 +1368,9 @@ local function standing(view, memory, um, room, workers)
         or view.time < (um.next_standing or 0) then return end
     um.next_standing = view.time + 5000
     local limit = P.army_limit(view.population_cap, view.era)
-    if view.army_count >= limit then return end
     local field = view.army_count + U.military_in_production_now(view, "land")
-    if field >= limit then return end
+    local full = field >= limit
+    if full and (view.army_count < 32 or view.threat_strength ~= 0 or not R.known_fortification()) then return end
     local options = {}
     for i, name in ipairs(names) do
         local t = U.class_tech(view, name)
@@ -1369,9 +1382,11 @@ local function standing(view, memory, um, room, workers)
     for i=1, #names do
         if options[i] then options[i].goal = goals[i] end
     end
-    if field >= total then return end
+    if full then
+        if not breach_pair(view, memory, options[3]) then return end
+    elseif field >= total then return end
     local stock = ai.stock()
-    for i=1, #names do
+    for i = full and 3 or 1, #names do
         local o = options[i]
         if o and o.have < o.goal and (i ~= 3 or view.army_count >= 12)
             and stock.food - (o.price.food or 0) >= 2 * (U.cost(C.citizen).food or 0) then
@@ -1393,6 +1408,10 @@ local function standing(view, memory, um, room, workers)
                     if found then break end
                 end
                 if not found then P.add_costs(memory, U.ledger_cost(o.name), 1) end
+                if full then
+                    print(string.format("classic_lua gun.extra name=%s tech=%d field=%d have=%d want=%d",
+                        o.name, o.tech, field, o.have, o.goal))
+                end
                 print(string.format("classic_lua army.refill name=%s tech=%d age=%d have=%d want=%d army=%d field=%d target=%d cap=%d requested=%d",
                     o.name, o.tech, view.epoch, o.have, o.goal, view.army_count, field, total, view.population_cap, found and 1 or 0))
                 return true

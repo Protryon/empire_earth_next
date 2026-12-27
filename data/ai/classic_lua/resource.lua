@@ -796,6 +796,16 @@ end
 
 -- the danger checks
 
+-- With no player filter this checks every remembered enemy town.
+function M.known_fortification(player)
+    for _, m in ipairs(ai.memory{player = player, buildings = true}) do
+        if m.type:find("^b_guard_tower_") or m.type:find("^b_wall_") or m.type:find("^b_gate_") then
+            return true
+        end
+    end
+    return false
+end
+
 -- EECPBuildManager::HasEnemyNear: armed enemy units in the box of a region (9 tiles) round a tile. With the
 -- manifest's "sees_all" (ai/ais.json: the classic's information cheat) ai.enemy_near is the original, seen or not;
 -- without it, DEVIATION (fog): the port counts the armed enemies it sees or remembers

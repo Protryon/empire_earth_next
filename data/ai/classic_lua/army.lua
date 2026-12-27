@@ -1453,18 +1453,6 @@ local function rally_point(view)
     return view.town_x, view.town_y
 end
 
--- Preserve the requested land strength in slots and keep every held
--- fighter. For a fortified target, give part of that order to ranged
--- siege. Too many requests for engines can leave them without an escort.
-local function needs_breach(player)
-    for _, m in ipairs(ai.memory{player = player, buildings = true}) do
-        if m.type:find("^b_guard_tower_") or m.type:find("^b_wall_") or m.type:find("^b_gate_") then
-            return true
-        end
-    end
-    return false
-end
-
 -- dbfamily human_spear, spear_thrower, human_sword and human_archer.
 -- The spear AI kind alone also includes mounted troops.
 local ESCORT_FAMILY = {[40] = 11, [10] = 10, [13] = 9, [29] = 8}
@@ -1485,6 +1473,9 @@ end
 
 M.escort_class = escort_class
 
+-- Preserve the requested land strength in slots and keep every held
+-- fighter. For a fortified target, give part of that order to ranged
+-- siege. Too many requests for engines can leave them without an escort.
 local function plan_battery(view, target, sel)
     local held, guns = 0, 0
     local ranged, other, fighters = {}, {}, {}
@@ -1504,7 +1495,7 @@ local function plan_battery(view, target, sel)
         end
     end
     local strength = held + #ranged + #other + #fighters
-    if strength < 12 or (guns + #ranged + #other == 0 and not needs_breach(target)) then return end
+    if strength < 12 or (guns + #ranged + #other == 0 and not R.known_fortification(target)) then return end
     local weapon, epoch
     for _, name in ipairs(ai.keys(TAC.SIEGE)) do
         local t = U.class_tech(view, name)
