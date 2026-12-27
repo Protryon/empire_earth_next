@@ -1,0 +1,62 @@
+--- a/data/ai/classic_lua/dispatch.lua
++++ b/data/ai/classic_lua/dispatch.lua
+@@ -297,6 +297,22 @@
+     if n >= 3 and ai.reach(g.cx, g.cy, s.x, s.y) then return s.x, s.y end
+ end
+
++-- An army engaged on the outskirts can still be needed at home.
++-- Use the same range and threshold as a push. Include nearby support
++-- so that one small detachment cannot break off from a bigger defence.
++local function local_power(ids)
++    local c = ai.get(ids, {"category","inside","hp","attack"})
++    local strength = 0
++    for i = 1, #ids do
++        local k = c.category[i]
++        if not c.inside[i] and (k == "soldier" or k == "hero" or k == "siege" or k == "building") then
++            local power = (c.hp[i] or 0) * (c.attack[i] or 0)
++            strength = strength + (k == "building" and power // 4 or power)
++        end
++    end
++    return strength
++end
++
+ function D.review(memory, g)
+     local s = memory.dispatch
+     if not s then return end
+@@ -313,6 +329,36 @@
+             and g.state ~= "fighting" then
+         g.progress = nil
+         return "home"
++    end
++    if attack and g.role == "army" and D.home_under_attack(memory) and g.state == "fighting"
++        and home(memory, g.cx, g.cy, 33) and s.time >= (g.home_sample or 0) then
++        local at = {g.cx, g.cy, 12}
++        local foot = {g.cx, g.cy, 7}
++        local own = local_power(ai.units{armed=true, near=at})
++        local foe = local_power(ai.seen{enemy=true, armed=true, near=at})
++        local screen = local_power(ai.units{armed=true, near=foot})
++        local hit = local_power(ai.seen{enemy=true, armed=true, near=foot})
++        print(string.format("classic_lua dispatch.scan id=%d n=%d at=%d,%d town=%d,%d troop=%d own=%d foe=%d screen=%d hit=%d",
++            g.id, #g.units, g.cx, g.cy, memory.town_x, memory.town_y, g.strength or 0, own, foe, screen, hit))
++        local function sample(ids, side)
++            local c = ai.get(ids, {"id","type","hp","attack","inside","x","y","range","category","action","target"})
++            local row = {}
++            for i=1,#ids do
++                if c.id[i] and not c.inside[i] and c.category[i] ~= "citizen" then
++                    local t = c.type[i]
++                    row[#row+1] = table.concat({c.id[i],t,c.hp[i],c.attack[i],c.x[i],c.y[i],c.range[i] or 0,
++                        c.action[i] or "-",c.target[i] or -1,ai.class(t).reload or 0,ai.damage(t,"inf04_phalanx"),
++                        ai.damage("inf04_phalanx",t)}, "/")
++                end
++                if #row == 2 or i == #ids and #row > 0 then
++                    print("classic_lua dispatch.units id="..g.id.." side="..side.." members="..table.concat(row,","))
++                    row = {}
++                end
++            end
++        end
++        sample(ai.units{armed=true, near=at}, "own")
++        sample(ai.seen{enemy=true, armed=true, near=at}, "foe")
++        g.home_sample = s.time + 5000
+     end
+     local w = g.progress
+     if not w or w.task ~= g.task or d2(w.x, w.y, g.x, g.y) > 6^2 then

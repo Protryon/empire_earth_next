@@ -1,0 +1,47 @@
+--- a/data/ai/classic_lua/dispatch.lua
++++ b/data/ai/classic_lua/dispatch.lua
+@@ -297,6 +297,35 @@
+     if n >= 3 and ai.reach(g.cx, g.cy, s.x, s.y) then return s.x, s.y end
+ end
+
++-- An army engaged on the outskirts can still be needed at home.
++-- Use the same range and threshold as a push. Include nearby support
++-- so that one small detachment cannot break off from a bigger defence.
++local function local_power(ids)
++    local c = ai.get(ids, {"category","inside","hp","attack"})
++    local strength = 0
++    for i = 1, #ids do
++        local k = c.category[i]
++        if not c.inside[i] and (k == "soldier" or k == "hero" or k == "siege" or k == "building") then
++            local power = (c.hp[i] or 0) * (c.attack[i] or 0)
++            strength = strength + (k == "building" and power // 4 or power)
++        end
++    end
++    return strength
++end
++
++local function losing_flank(memory, g)
++    if g.role ~= "army" or g.task ~= "attack" or home(memory, g.cx, g.cy, CORE)
++        or not require("classic_lua.units").hire_for_jobs(memory) or not g.strength then return false end
++    local near = {g.cx, g.cy, 12}
++    local foe = local_power(ai.seen{enemy = true, armed = true, near = near})
++    if 2 * foe <= 3 * g.strength then return false end
++    local guard = math.max(g.strength, local_power(ai.units{armed = true, near = near}))
++    if 2 * foe <= 3 * guard then return false end
++    print(string.format("classic_lua dispatch.outmatched id=%d here=%d,%d n=%d own=%d guard=%d foe=%d",
++        g.id, g.cx, g.cy, #g.units, g.strength, guard, foe))
++    return true
++end
++
+ function D.review(memory, g)
+     local s = memory.dispatch
+     if not s then return end
+@@ -310,7 +339,7 @@
+     -- An army already fighting abroad can finish its engagement.
+     -- Intercept departing columns while they can still defend the town.
+     if attack and D.home_under_attack(memory) and home(memory, g.cx, g.cy, FRONT)
+-            and g.state ~= "fighting" then
++            and (g.state ~= "fighting" or losing_flank(memory, g)) then
+         g.progress = nil
+         return "home"
+     end

@@ -1,0 +1,106 @@
+--- a/data/ai/classic_lua/army.lua
++++ b/data/ai/classic_lua/army.lua
+@@ -4848,7 +4848,7 @@
+     if not memory.dispatch or view.town_x < 0 then return end
+     for _, g in ipairs(G.all(a)) do
+         if g.role == "raid" or g.role == "push" or (g.role == "army" and g.phase == "task") then
+-            local reason = M.dispatch.review(memory, g)
++            local reason, post_x, post_y = M.dispatch.review(memory, g)
+             if reason then
+                 print(string.format("classic_lua dispatch.release id=%d task=%s why=%s at=%d,%d n=%d",
+                     g.id, g.task, reason, g.x, g.y, #g.units))
+@@ -4862,8 +4862,9 @@
+                     g.respond_until = view.time + M.RAID.gap_ms
+                     print(string.format("classic_lua dispatch.response id=%d n=%d at=%d,%d", g.id, #g.units, x, y))
+                 else
+-                    g.direct_home_t = view.time + 3 * 60000
+-                    G.retreat(view, a, g)
++                    g.direct_home_t = post_x and view.time or view.time + 3 * 60000
++                    g.tight_return = post_x ~= nil
++                    G.retreat(view, a, g, post_x, post_y)
+                 end
+             end
+         end
+--- a/data/ai/classic_lua/dispatch.lua
++++ b/data/ai/classic_lua/dispatch.lua
+@@ -297,6 +297,48 @@
+     if n >= 3 and ai.reach(g.cx, g.cy, s.x, s.y) then return s.x, s.y end
+ end
+
++-- When ranged enemies on the outskirts outnumber half an attacking
++-- column, draw them toward the nearest tower still outside the fight.
++local function cover_post(memory, g)
++    if g.role ~= "army" or g.task ~= "attack" or g.mission ~= 2 or home(memory, g.cx, g.cy, CORE)
++        or not require("classic_lua.units").hire_for_jobs(memory) then return end
++    local troops = ai.seen{enemy=true, category="soldier", armed=true, near={g.cx,g.cy,12}}
++    if #troops < 4 then return end
++    local u = ai.get(troops, {"x","y","range","inside"})
++    local n, sx, sy = 0, 0, 0
++    for k = 1, #troops do
++        if u.x[k] and not u.inside[k] and (u.range[k] or 0) >= 400 then
++            n, sx, sy = n+1, sx+u.x[k], sy+u.y[k]
++        end
++    end
++    if n < 4 or 2*n < #g.units then return end
++    local ex, ey = sx//n, sy//n
++    local best, px, py
++    for _, id in ipairs(ai.units{category="building", armed=true, built=true, near={g.cx,g.cy,12}}) do
++        local tower = R.unit(id)
++        if tower and tower.type:find("^b_guard_tower_") then
++            local x, y = tower.x, tower.y
++            local reach = (tower.range or 0) // 100
++            local away = d2(x,y,ex,ey)
++            if away <= reach^2 then return end
++            if away <= (reach+5)^2 and (not best or away < best) then
++                local dx, dy = x-ex, y-ey
++                local scale = math.max(math.abs(dx),math.abs(dy))
++                local tx, ty = x+(dx*3)//scale, y+(dy*3)//scale
++                if d2(tx,ty,memory.town_x,memory.town_y) < d2(g.cx,g.cy,memory.town_x,memory.town_y)
++                    and ai.reach(g.cx,g.cy,tx,ty) then
++                    best, px, py = away, tx, ty
++                end
++            end
++        end
++    end
++    if best then
++        print(string.format("classic_lua dispatch.cover id=%d here=%d,%d n=%d enemy=%d,%d ranged=%d to=%d,%d",
++            g.id,g.cx,g.cy,#g.units,ex,ey,n,px,py))
++        return px, py
++    end
++end
++
+ function D.review(memory, g)
+     local s = memory.dispatch
+     if not s then return end
+@@ -309,10 +351,16 @@
+     end
+     -- An army already fighting abroad can finish its engagement.
+     -- Intercept departing columns while they can still defend the town.
+-    if attack and D.home_under_attack(memory) and home(memory, g.cx, g.cy, FRONT)
+-            and g.state ~= "fighting" then
+-        g.progress = nil
+-        return "home"
++    if attack and D.home_under_attack(memory) and home(memory, g.cx, g.cy, FRONT) then
++        if g.state ~= "fighting" then
++            g.progress = nil
++            return "home"
++        end
++        local x,y = cover_post(memory, g)
++        if x then
++            g.progress = nil
++            return "home", x, y
++        end
+     end
+     local w = g.progress
+     if not w or w.task ~= g.task or d2(w.x, w.y, g.x, g.y) > 6^2 then
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -1155,7 +1155,7 @@
+         -- arrival circle because both mean coordinates round down.
+         -- Scale the destination and radius by the same number of
+         -- unembarked members as the coordinate sums.
+-        local radius = M.ARRIVE + 2
++        local radius = g.tight_return and 2 or M.ARRIVE + 2
+         local n = #recs
+         if near(cx, cy, g.x, g.y, radius) or (g.direct_home_t and view.time >= g.direct_home_t
+                 and near(sx, sy, g.x * n, g.y * n, radius * n)) then

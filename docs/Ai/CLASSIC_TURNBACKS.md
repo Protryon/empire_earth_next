@@ -132,3 +132,77 @@ and +1,829.
 Use the same controls above. The trial labels are `keepline`,
 `watchkeep` and `keepjoint` for the first rule, and `nearpost`,
 `watchnear` and `jointnear` for the second.
+
+## Distance study on 16 consecutive starts
+
+Use seeds 3592–3607, alternating the tested seat within each
+resource setting, for up to three hours. The control was `landpaid`.
+For the trial apply [shortroad](../../tools/classic_ai/pilots/campaign/shortroad.patch)
+to `3f3ed0f1c9`. That revision added the roster event to the control.
+On 3601 the original control lacked a departure for group 22. The
+instrumented replay matched all 12,650 ticks and supplied the roster.
+
+[Follow the first changed group](results/classic_army_distance_cohorts.csv)
+on all twelve affected maps. The switch veto cut reversals from 53 to
+eight. Ten minutes after the order, the soldiers had taken 43 buildings
+and killed 74 workers, up from 32 and 62. They also lost 165 soldiers
+instead of 133. Group 25 on 3595 accounts for 24 of the extra deaths.
+That army was already 89 seconds into its order when the trial kept it
+going to (27, 50) instead of adding 35 tiles to the trip. It lost 40
+instead of 16.
+
+[At 80 minutes](results/classic_army_distance_80.csv) fourteen leads were
+unchanged. [At the common cutoff](results/classic_army_distance_end.csv)
+four improved, four held and eight fell. Wins fell from six to three,
+losses stayed at two and the rest reached the time limit. The lead
+after excluding added wood stocks changed by −2,511 on average and
+−1,053 at the median. Dropping all wood gave −3,027 and −978.
+The military exchange improved by 1,809 on average, or 1,635 after
+accounting for income excluding added wood stocks. Both medians were
+zero. Keep the distance veto experimental. It helps finish raids but
+can pin an army in a losing fight.
+
+## Getting a fighting army under a friendly tower
+
+On 3569 the distance trial left 15 Phalanxes and two Catapults
+fighting on the edge of town at 7,213,751 ms. Dispatch declared a
+home alarm. Its usual recall skipped armies already fighting.
+
+The [strength test](../../tools/classic_ai/pilots/campaign/rescuepost.patch)
+missed this fight. It tallied hit points times attack within twelve
+tiles and quartered the contribution from towers. A recall needed
+enemy strength above 1.5 times the local defense. The [diagnostic
+replay](../../tools/classic_ai/pilots/campaign/crewreview.patch)
+matched the first 8,650 ticks. It reported defense of 288,972 against
+59,164. Four towers supplied 196,872 of that defense, but none had
+a target. Even excluding them, the estimate ignored the eight-second
+reload on the Catapults and the nine enemy Pilums' reach. The Pilum
+damage multiplier against Phalanxes was 100 percent. The reverse was
+60 percent before armor.
+
+Test two destinations on the same frame. For an attacking army
+already fighting on the outskirts during a home alarm, require at
+least four enemy ranged troops and at least one per two members of
+the army. Check the centre of the ranged troops against nearby
+towers. If it is just beyond range, try to rally the group three
+tiles behind the tower. Compare that with the ordinary return all
+the way home. Apply [postback](../../tools/classic_ai/pilots/campaign/postback.patch)
+and [posttown](../../tools/classic_ai/pilots/campaign/posttown.patch)
+separately on `nearpost`. For each pair run `turnbacks.py --recalls`
+on the matched panel.
+
+| Order | Seconds to return | Returned | Original soldiers lost by 10 min | Their exchange | All friendly citizens killed in 10 min | Town lead change excluding wood in 10 min |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Keep fighting | 145 | 1 | 16 | −810 | 18 | −5,096 |
+| Pull behind tower | 43 | 15 | 3 | −360 | 20 | −4,800 |
+| Return home | 63 | 16 | 11 | −1,010 | 24 | −6,626 |
+
+The [returned group](results/classic_tower_follow.csv) can rejoin
+combat. Follow the original soldiers even after release. All three
+games [reached three hours](results/classic_tower_fights.csv).
+The tower move improved the final lead excluding wood by 6,922 and
+the raw military exchange by 5,830. It also cost seven more citizen
+deaths. Returning all the way cost 10,254 in lead, 2,195 in exchange
+and 18 more citizen deaths. This is one fight selected for heavy
+losses. The tower move helped its soldiers, but did little for the
+exposed workers over the next ten minutes.

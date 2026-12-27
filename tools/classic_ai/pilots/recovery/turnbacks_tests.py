@@ -35,6 +35,30 @@ class TurnbackTests(unittest.TestCase):
         tally, first = study.changes(seq, 1, 5)
         self.assertEqual((tally["turns"], tally["continued"], first[:2]), (1, 1, (3, 9)))
 
+    def test_recall_matches_group_size_and_decision(self):
+        risk = "dispatch.outmatched id=3 here=5,3 n=8 own=50 guard=55 foe=100"
+        release = "dispatch.release id=3 task=attack why=home at=11,12 n=8"
+        lines = [log(2, release), log(4, risk, seat=2), log(5, risk), log(5, release)]
+        self.assertEqual(study.recall(lines, 1, 4), ({"outmatched": 0}, None))
+        tally, first = study.recall(lines, 1, 5)
+        self.assertEqual(tally["outmatched"], 1)
+        self.assertEqual((first[0], first[1], first[2]["at"], first[2]["guard"]), (5, 3, "11,12", "55"))
+        for bad in ([], [log(6, release)], [log(5, release.replace("n=8", "n=7"))],
+                    [log(5, release.replace("id=3", "id=4"))], [log(5, release.replace("home", "stalled"))]):
+            with self.assertRaises(ValueError):
+                study.recall([log(5, risk)] + bad, 1, 7)
+
+    def test_cover_keeps_the_original_deployment_and_actual_return_distinct(self):
+        lines = [log(9, "army.returned id=4 n=7 home=1"),
+                 log(10, "dispatch.cover id=4 here=6,8 n=8 ranged=5 to=1,3"),
+                 log(10, "dispatch.release id=4 task=attack why=home at=11,12 n=8"),
+                 log(11, "army.returned id=5 n=4 home=1"),
+                 log(12, "army.returned id=4 n=6 home=0")]
+        _, decision = study.recall(lines, 1, 50)
+        self.assertEqual((decision[2]["to"], decision[2]["at"]), ("1,3", "11,12"))
+        self.assertEqual(study.returned(lines, 1, 4, 10, 12), dict(return_ms=12, returned=6, arrived=0))
+        self.assertIsNone(study.returned(lines, 1, 4, 10, 11)["returned"])
+
     def test_return_trip_cannot_count_as_progress(self):
         def point(ms, x):
             return f"EE-AI {ms} p1 next next.print group id=9 task=attack x={x} y=7 | f=0"
