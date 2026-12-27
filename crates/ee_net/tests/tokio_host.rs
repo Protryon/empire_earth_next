@@ -2,7 +2,7 @@
 //!
 //! Covers:
 //! - UDP datagram send_to / recv_from with async readability event re-arming
-//! - Full `ee_net_tcp::plugin::Tcp<TokioHost>` publish and game datagrams over the loopback
+//! - Full `ee_net::tcp::plugin::Tcp<TokioHost>` publish and game datagrams over the loopback
 
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::sync::Arc;
@@ -12,8 +12,8 @@ use ee_net::net::native;
 use ee_net::net::qhost::Wait;
 use ee_net::net::tokio_host::TokioHost;
 use ee_net::runtime::{NetRuntime, WORKER_THREADS};
-use ee_net_tcp::host::{Host, SocketError};
-use ee_net_tcp::plugin::{ProtocolError, Status, Tcp};
+use ee_net::tcp::host::{Host, SocketError};
+use ee_net::tcp::plugin::{ProtocolError, Status, Tcp};
 
 const OK: Status = Ok(());
 

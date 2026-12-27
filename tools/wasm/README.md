@@ -168,6 +168,19 @@ tools/wasm/node_modules/.bin/wrangler.cmd dev --local --config tools/wasm/wrangl
 Open [the local Worker](http://127.0.0.1:8795/) or test it from another terminal with
 `node tools/wasm/client/multiplayer-test.cjs http://127.0.0.1:8795/ build/wasm-client`.
 
+## Shared Rust code
+
+| Package | Responsibility |
+| --- | --- |
+| [ee_match](../../crates/ee_match/src) | Runs the same game session in a browser worker and a desktop child process. Standalone simulation tests load only `ee_match::catalog` with default features disabled. |
+| [ee_match_api](../../crates/ee_match_api/src) | Defines requests, orders, snapshots and the two-player protocol. |
+| [ee_play](../../crates/ee_play/src) | Handles input, the camera, world rendering and texture upgrades on both clients. |
+| [ee_web](../../crates/ee_web/src) | Connects the shared game and Iced UI to browser APIs, including texture downloads, caching and decoding. |
+| [ee_web_probe](../../crates/ee_web_probe/src) | Exercises graphics, keys and downloads in a separate test page. |
+
+The worker entry point is in [ee_game](../../crates/ee_game/src/match_worker.rs). The deployed
+files keep their existing names `ee_web_sim.js` and `ee_web_sim.pack`.
+
 ## Verify a build
 
 ```powershell
@@ -271,7 +284,7 @@ Emscripten 7.0.5 warns about Rust's deprecated `WASM_BIGINT` flag.
 ## Run
 
 ```powershell
-cargo test --locked -p ee_web_probe --lib
+cargo test --locked -p ee_play -p ee_web_probe --lib
 python -I tools/wasm/test_catalog.py
 python -I tools/wasm/probe.py ids
 python -I tools/wasm/probe.py core

@@ -67,7 +67,7 @@ impl Recipient {
 pub struct Audience([bool; 4]);
 
 impl Audience {
-    pub fn duel(frame: &ee_web_api::Frame) -> Self {
+    pub fn duel(frame: &ee_match_api::Frame) -> Self {
         let mut others = frame.players.iter().filter(|player| player.id != frame.local && player.human);
         let Some(remote) = others.next() else { return Self::default() };
         if others.next().is_some() || !frame.players.iter().any(|p| p.human && p.id == frame.local) {
@@ -308,7 +308,7 @@ impl ChatInputDialog {
                 }
             }
             Input::Code(code) if code != 0 && game.orders.len() < 64 => {
-                game.orders.push(ee_web_api::Order {
+                game.orders.push(ee_match_api::Order {
                     kind: "cheat".into(),
                     cheat: Some([code, parameter]),
                     ..Default::default()

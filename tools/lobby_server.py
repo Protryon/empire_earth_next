@@ -9,7 +9,7 @@ EE_HARNESS_SLOT) or BASE_PORT unslotted; its public URL is http://127.0.0.1:<por
 needs lobby.allow_insecure_loopback: true), its files go to <out>/files and its log to <out>/lobby-server.log.
 
 As a module (tools/harness/internet_game.py): `with LobbyServer(out, slot=K) as server: server.url ...`.
-The binaries are built with cargo (`ee_lobby_server`, `ee_lobby_bot`) into CARGO_TARGET_DIR, else build/rust.
+The binaries are built with cargo (`ee_lobby_server`, `ee_lobby_client`) into CARGO_TARGET_DIR, else build/rust.
 """
 import argparse
 import os
@@ -45,8 +45,8 @@ def build(log=print):
     """cargo build of the server and the bot (debug); returns their paths."""
     cargo = shutil.which('cargo') or str(pathlib.Path.home() / '.cargo' / 'bin' / ('cargo' + EXE))
     env = dict(os.environ, CARGO_TARGET_DIR=str(target_dir()))
-    log(f'lobby: cargo build -p ee_lobby_server -p ee_lobby_bot (target {target_dir()})')
-    subprocess.run([cargo, 'build', '-q', '-p', 'ee_lobby_server', '-p', 'ee_lobby_bot', '--bins'],
+    log(f'lobby: cargo build -p ee_lobby_server -p ee_lobby_client (target {target_dir()})')
+    subprocess.run([cargo, 'build', '-q', '-p', 'ee_lobby_server', '-p', 'ee_lobby_client', '--bins'],
                    cwd=ROOT, env=env, check=True)
     return binary('ee-lobby-server'), binary('ee-lobby-bot')
 

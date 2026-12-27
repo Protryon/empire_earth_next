@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use std::ops::Bound::{Excluded, Unbounded};
 use std::sync::Mutex;
 
-use ee_net_tcp::plugin::ProtocolError;
+use crate::tcp::plugin::ProtocolError;
 
 use crate::net::handles::NetError;
 use crate::net::qhost::Message;

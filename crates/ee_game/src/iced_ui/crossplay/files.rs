@@ -3,8 +3,8 @@
 //! ever used to install data, load scripts or choose another server.
 use super::super::lobby_screens::duel::Profile;
 use ee_lobby_api::{Launch, LaunchRoute};
+use ee_match_api::catalog::Catalog;
 use ee_play::assets::Assets;
-use ee_web_api::catalog::Catalog;
 use reqwest::{Client, Url};
 use sha2::{Digest, Sha256};
 use std::{

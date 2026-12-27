@@ -10,7 +10,7 @@ Stages, each a `STAGE <name> PASS|FAIL ...` line; the last line is `RESULT PASS 
 
   server      tools/lobby_server.py: a fresh database in the lobby_test_db.sh container, ee-lobby-server on
               127.0.0.1:37080 + 16 (K + 1), /healthz answering
-  bots        two ee-lobby-bot processes (crates/ee_lobby_bot): bot A and bot B sign up, meet in a room and chat,
+  bots        two ee-lobby-bot processes (the ee_lobby_client binary): bot A and bot B sign up, meet in a room and chat,
               A hosts, B finds and joins the game, both ready, A launches, both receive their launch; then
   relay       both open the relay: A sends --relay-bytes to B on the game and the transfer streams, B echoes them,
               A checks every byte

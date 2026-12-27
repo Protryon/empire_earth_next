@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicU32, AtomicU8, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use ee_net_tcp::plugin::ProtocolError;
+use crate::tcp::plugin::ProtocolError;
 
 use crate::net::handles::NetError;
 use crate::net::qhost::*;

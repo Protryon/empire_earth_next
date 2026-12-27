@@ -16,10 +16,10 @@ struct Viewer(ee_sim::ids::PlayerId);
 
 impl CivilizationRules for Viewer {
     fn can_buy_civilization(&mut self, world: &mut World) -> bool {
-        !ee_web_sim::rules(world).is_scenario_game
+        !ee_match::rules(world).is_scenario_game
     }
     fn custom_civilizations(&mut self, world: &mut World) -> bool {
-        ee_web_sim::rules(world).allow_custom_civs
+        ee_match::rules(world).allow_custom_civs
     }
     fn civilization_chosen(&mut self, world: &mut World) -> bool {
         builder::purchased(world, self.0)
@@ -78,12 +78,12 @@ impl ChoiceCalls<Host> for Calls {
     }
 }
 
-fn purchase(name: &[u8], upgrades: &[ee_sim::ids::CivUpgrade]) -> ee_web_api::Order {
-    let civilization = ee_web_api::Civilization {
+fn purchase(name: &[u8], upgrades: &[ee_sim::ids::CivUpgrade]) -> ee_match_api::Order {
+    let civilization = ee_match_api::Civilization {
         name: String::from_utf8_lossy(ee_base::ustring::until_nul(name)).into_owned(),
         upgrades: upgrades.iter().map(|id| id.to_record()).collect(),
     };
-    ee_web_api::Order { kind: "civilization".into(), civilization: Some(civilization), ..Default::default() }
+    ee_match_api::Order { kind: "civilization".into(), civilization: Some(civilization), ..Default::default() }
 }
 
 impl Forms {
@@ -98,7 +98,7 @@ impl Forms {
         use crate::iced_ui::{hud::Control, hud_model};
         use ee_sim::netmsg::bodies::ChatText;
         let clock = world.saved_physics();
-        let needs_choice = !ee_web_sim::rules(world).is_scenario_game && !builder::purchased(world, me);
+        let needs_choice = !ee_match::rules(world).is_scenario_game && !builder::purchased(world, me);
         let choosing = self.choice.is_some() || self.builder.is_some();
         let blink = needs_choice && clock.civ_timer_runs && !choosing;
         hud_model::record_blink(Control::CivBuilder, blink);

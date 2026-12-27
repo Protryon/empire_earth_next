@@ -13,7 +13,7 @@
 //!   manager and tuning;
 //! - `qhost`: the calls out that the client and the server share;
 //! - `native`: the engine's clock, events and threads the game's server and client call directly;
-//! - `protocol`: `NEProtocol`, the game's TCP/IP plug-in (`ee_net_tcp`) and the socket layer of each session;
+//! - `protocol`: `NEProtocol`, the game's TCP/IP plug-in (`crate::tcp`) and the socket layer of each session;
 //! - `message_io`, `client_handle`, `server_handle`: how the game reaches them: what it does for them with its
 //!   messages, and the handles of its client and server.
 

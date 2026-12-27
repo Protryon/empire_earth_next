@@ -210,13 +210,13 @@ impl CivGame for Builder {
     fn set_civilization_chosen(&mut self, _: &mut World) {}
     fn set_civilization_locked(&mut self, _: &mut World) {}
     fn can_buy_civilization(&mut self, w: &World) -> bool {
-        !ee_web_sim::rules(w).is_scenario_game
+        !ee_match::rules(w).is_scenario_game
     }
     fn campaign_name(&mut self, _: &World) -> Option<Vec<u8>> {
         None
     }
     fn allows_custom_civilizations(&mut self, w: &World) -> bool {
-        ee_web_sim::rules(w).allow_custom_civs
+        ee_match::rules(w).allow_custom_civs
     }
     fn load_sound(&mut self, _: BuilderSound) -> Option<SampleId> {
         None

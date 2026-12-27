@@ -36,12 +36,19 @@ port's lessons), `PORT.md` (the port), `PORT_LEARNINGS.md` (every problem met an
 | `ee_mods` | Mods in OpenEE64's format: a mod's Lua over the db tables, and the changed tables as text (docs/MODS.md; `ee_game::mods` loads them) | base, data, lua, models |
 | `ee_models` | Model records shared by simulation and renderer; the glTF decoder is its `gltf` feature | base |
 | `ee_sim` | The simulation. Never render, audio, network or UI (`rust_build.py sim-deps` checks it) | base, data, models, lua |
-| `ee_render` | The wgpu renderer (`renderer/`), what a frame shows (`frame/`), the draws of the 3D scene (`scene/`), the effects (`effects/`), the search for model and texture files (`openformats/`) | base, data, models, sim |
+| `ee_hud` | Shared command panels, unit marks, shortcuts and minimap data | base, data and sim with the `world` feature |
+| `ee_render` | The wgpu renderer (`renderer/`), what a frame shows (`frame/`), the draws of the 3D scene (`scene/`), the effects (`effects/`), the search for model and texture files (`openformats/`) | base, data, hud, models, sim |
 | `ee_audio` | Sound manager, mixer, music | base |
 | `ee_iced` | The iced UI shell | base |
-| `ee_lobby_api`, `_rooms`, `_client`, `_pocket`, `_server`, `_bot` | The lobby protocol's types; its room rules; the client; the LAN host's in-process lobby; the Internet server (axum, PostgreSQL); a headless player for the gates | only each other |
-| `ee_net_tcp`, `ee_net` | TCP transport; the Network Engine over it | base; lobby api, client and pocket |
-| `ee_game` | The game: joins all of the above into the programs `ee-aoc` and `ee-sim` | the rest directly or through them, except the lobby server and bot |
+| `ee_lobby_api`, `ee_lobby_rooms` | Lobby protocol types and shared room rules | rooms uses api |
+| `ee_lobby_client`, `ee_lobby_server`, `ee_lobby_edge` | Native client and its `ee-lobby-bot` binary, PostgreSQL server, Cloudflare Worker bindings | lobby api, plus rooms for both servers |
+| `ee_net` | Network engine, TCP transport (`tcp`) and the in-process LAN lobby (`lobby::pocket`) | base, lobby api, client, rooms |
+| `ee_match_api` | Match messages, media manifest and duel protocol | none |
+| `ee_match` | Installed data catalog and the session shared by desktop crossplay and browser workers | data, models, sim, plus base, hud and match api for sessions |
+| `ee_play` | Match controls, camera, world rendering and texture streaming | base, hud, match api |
+| `ee_game` | The game, shared Iced views and the programs `ee-aoc` and `ee-sim` | game and client libraries for the selected target |
+| `ee_web` | Browser presentation, downloads and input adapters | base, game, hud, iced, lobby api, match api, net, play |
+| `ee_web_probe` | Isolated browser experiments for `tools/wasm/probe.py` | base, iced, play |
 | `ee_fuzz` | Development only: fuzz targets for the parsers (docs/progress/fuzzing.md) | base, data, models, sim, net, game; lobby api |
 | `xtask` | The capture digests of `tools/sim_capture.py` | none |
 

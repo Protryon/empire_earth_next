@@ -50,7 +50,7 @@ fn simulator(s: &ChatInputDialog) -> Simulator<'_, Message, Theme, Cpu> {
 
 #[test]
 fn duel_chat_only_uses_the_room_when_the_live_recipient_is_included() {
-    use ee_web_api::{Frame, Seat};
+    use ee_match_api::{Frame, Seat};
     theme::load_test_fonts();
     let mut form = ChatInputDialog::new(Assets::synthetic(), sample_snapshot("  hello  ", Recipient::All, false));
     let mut frame = Frame {

@@ -7,7 +7,7 @@
 //! (a client hears of the host too: it may send once the host has joined), and finally why the connection closed.
 //! Keep-alives go both ways on their own, and a server gone quiet closes the connection.
 //!
-//! That is the shape of a socket layer, so `ee_net_tcp`'s `Host` trait can sit on top: a peer joining is an accepted
+//! That is the shape of a socket layer, so `ee_net::tcp`'s `Host` trait can sit on top: a peer joining is an accepted
 //! (host) or completed (client) connection, its events are reads, [`RelaySender::send`] is a write, a peer leaving
 //! is the socket closing, and [`RelaySender::disconnect`] closes one from the host's side.
 //!

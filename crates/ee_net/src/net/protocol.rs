@@ -1,4 +1,4 @@
-//! The game's one network protocol, TCP/IP (`NEProtocol`): the plug-in (`ee_net_tcp`) over the socket layer of the
+//! The game's one network protocol, TCP/IP (`NEProtocol`): the plug-in (`crate::tcp`) over the socket layer of the
 //! current network session. The game starts it once ([`Protocol::start`]) and owns it; a session's server or client asks for the
 //! session's plug-in ([`Protocol::begin_session`]) and keeps it, with the connections and the server it opened, for
 //! as long as it lives.
@@ -6,8 +6,8 @@
 use std::fmt;
 use std::sync::Arc;
 
-use ee_net_tcp::host::Host;
-use ee_net_tcp::plugin::Tcp;
+use crate::tcp::host::Host;
+use crate::tcp::plugin::Tcp;
 use parking_lot::Mutex;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -159,7 +159,7 @@ impl Protocol {
 pub(crate) mod tests {
     use super::*;
     use crate::runtime::NetRuntime;
-    use ee_net_tcp::host::{Adapter, Event, Sock, SocketError, SocketResult};
+    use crate::tcp::host::{Adapter, Event, Sock, SocketError, SocketResult};
     use std::net::{Ipv4Addr, SocketAddrV4};
 
     type Log = Arc<Mutex<Vec<String>>>;

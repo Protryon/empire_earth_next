@@ -260,7 +260,7 @@ build/rust/debug/ee-lobby-bot --help                     # the bot (also against
   the end), `ee-lobby-server` on `127.0.0.1:37080 + 16 (K + 1)` in slot K (37080 unslotted) with `EE_LOBBY_*`
   (public URL `http://127.0.0.1:<port>/`, files and `lobby-server.log` in the evidence folder), ready when
   `/healthz` answers. The binaries are built into `CARGO_TARGET_DIR`, else `build/rust` (`--no-build` skips it).
-- **`ee-lobby-bot`** (`crates/ee_lobby_bot`, only `ee_lobby_client`): a headless player scripted by flags
+- **`ee-lobby-bot`** is a binary target in [ee_lobby_client](../../crates/ee_lobby_client/src/bin/ee-lobby-bot). Script the player with flags
   (`--sign-up`, `--room`, `--say`, `--expect-chat`, `--host`/`--join`, `--ready`, `--launch`, `--relay`); one
   `BOT <step> ok ...` / `BOT <step> fail <why>` line per step, exit 0 when all passed.
 - **The stages**, a `STAGE <name> PASS|FAIL` line each, then `RESULT PASS internet-game` or

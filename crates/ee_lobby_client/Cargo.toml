@@ -9,6 +9,11 @@ publish.workspace = true
 [lib]
 crate-type = ["rlib"]
 
+# The harness launches this binary without linking it into the client library.
+[[bin]]
+name = "ee-lobby-bot"
+path = "src/bin/ee-lobby-bot/main.rs"
+
 [lints]
 workspace = true
 

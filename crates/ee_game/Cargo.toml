@@ -15,7 +15,7 @@ path = "src/bin/ee_sim.rs"
 
 [dependencies]
 ee_play = { path = "../ee_play" }
-ee_web_api = { path = "../ee_web_api" }
+ee_match_api = { path = "../ee_match_api" }
 # the lobby protocol's types, read by the Internet screens' seam (iced_ui/lobby_screens/backend.rs)
 ee_lobby_api = { path = "../ee_lobby_api" }
 ee_net = { path = "../ee_net" }
@@ -39,10 +39,9 @@ ee_hud = { path = "../ee_hud" }
 ee_hud = { path = "../ee_hud", features = ["world"] }
 ee_audio = { path = "../ee_audio" }
 ee_mods = { path = "../ee_mods" }
-ee_net_tcp = { path = "../ee_net_tcp" }
 ee_render = { path = "../ee_render" }
 ee_sim = { path = "../ee_sim" }
-ee_web_sim = { path = "../ee_web_sim" }
+ee_match = { path = "../ee_match" }
 sha2 = "0.10.9"
 ee_game_platform = { path = "../ee_game_platform" }
 # The world access gate diagnoses nested borrows before they can deadlock.

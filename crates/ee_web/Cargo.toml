@@ -9,7 +9,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 ee_play = { path = "../ee_play" }
-ee_web_api = { path = "../ee_web_api" }
+ee_match_api = { path = "../ee_match_api" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
@@ -31,7 +31,6 @@ web-sys = { version = "0.3.77", features = [
     "Document", "HtmlCanvasElement", "CanvasRenderingContext2d", "ImageData", "Window", "Response", "console", "AbortController", "AbortSignal",
     "RequestInit", "Cache", "CacheStorage", "Storage",
 ] }
-png = "0.18.1"
 wgpu = { version = "27.0.1", default-features = false, features = ["std", "parking_lot", "wgsl", "webgpu", "webgl"] }
 
 [lints]

@@ -4,12 +4,12 @@ use super::{files, process::Simulation};
 use crate::iced_ui::random_map::selection::NewGame;
 use ee_lobby_api::{Id, Launch};
 use ee_lobby_client::relay::{RelayConnection, RelayEvent, RelayOptions, StreamChannel};
-use ee_net::runtime::NetHandle;
-use ee_play::assets::Assets;
-use ee_web_api::{
+use ee_match_api::{
     duel::{Duel, Turn, Update, TURN_MS},
     Order, Request, Response,
 };
+use ee_net::runtime::NetHandle;
+use ee_play::assets::Assets;
 use parking_lot::Mutex;
 use reqwest::Url;
 use std::{
@@ -150,7 +150,7 @@ impl Session {
     ) -> Result<(), String> {
         let seat = launch.peer;
         let peer = 1 - seat;
-        let mut duel = Duel::new(seat, ee_web_api::duel::fingerprint(&start))?;
+        let mut duel = Duel::new(seat, ee_match_api::duel::fingerprint(&start))?;
         let connect =
             async { RelayConnection::open(&launch, RelayOptions::default()).await.map_err(|e| e.to_string()) };
         let (mut relay, assets) = tokio::try_join!(connect, files::load(server))?;

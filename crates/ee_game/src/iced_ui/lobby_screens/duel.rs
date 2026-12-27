@@ -9,7 +9,7 @@ use super::super::{
 };
 use crate::lobby::setup::{Choice, Flag};
 use ee_lobby_api::{GameMode, Id, Identity, Launch, SlotKind, Staging};
-use ee_web_api::catalog::Catalog;
+use ee_match_api::catalog::Catalog;
 use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,7 +80,7 @@ impl Profile {
             player.citizens = u32::from(slot.starting_citizens.unwrap_or(ws::PlayerSlot::open(slot.index).citizens));
         }
         let guest = Guest { name: room.slots[1].user.as_ref()?.name.clone(), color: color(1) };
-        let seed = ee_web_api::duel::seed(room.game.id.as_str());
+        let seed = ee_match_api::duel::seed(room.game.id.as_str());
         Some(NewGame { selection, seed, guest: Some(guest) })
     }
 
@@ -122,7 +122,7 @@ impl Profile {
 }
 
 pub fn is_duel(id: &Identity) -> bool {
-    id.data.split_once(':').is_some_and(|(rules, _)| rules == ee_web_api::duel::RULES)
+    id.data.split_once(':').is_some_and(|(rules, _)| rules == ee_match_api::duel::RULES)
 }
 
 /// Games run the normal random-map rules with one human in each seat.

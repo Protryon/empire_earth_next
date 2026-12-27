@@ -1,7 +1,7 @@
 //! Selection and player orders. The simulation revalidates every order at admission.
 use crate::assets::{self, Assets, Mesh};
 use crate::camera::{self, Camera, Point};
-use ee_web_api::{Actor, Choice, Frame, Order, Request, Response, Terrain};
+use ee_match_api::{Actor, Choice, Frame, Order, Request, Response, Terrain};
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, Default)]

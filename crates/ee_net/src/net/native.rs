@@ -8,7 +8,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 /// The engine's event (`TSEvent`): shared by the queues, the threads that wait on it and the sockets that signal it.
-pub type Event = ee_net_tcp::host::Event;
+pub type Event = crate::tcp::host::Event;
 /// The engine's thread (`TSThread`).
 pub type Thread = Arc<MessageThread>;
 

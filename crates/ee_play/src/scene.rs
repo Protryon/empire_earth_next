@@ -3,7 +3,7 @@ use crate::camera::{self, Camera, Point, World};
 use crate::game::Game;
 use ee_base::math::types::{Ge2DPoint, GeColor, GeRectangle};
 use ee_hud::unit_marks::{bar_sizes, object_bars, selection_ring, unit_bars, SelectionRing};
-use ee_web_api::Actor;
+use ee_match_api::Actor;
 use std::collections::BTreeMap;
 use std::f32::consts::TAU;
 
@@ -419,18 +419,18 @@ pub fn build(game: &Game) -> DrawList {
 mod tests {
     use super::*;
     use crate::assets::{Assets, Mesh};
-    use ee_web_api::{Material, Seat, UnitMarks};
+    use ee_match_api::{Material, Seat, UnitMarks};
 
     #[test]
     fn opaque_terrain_keeps_fog_and_corner_masks_without_changing_other_materials() {
         let mut game = Game::new(Assets::default());
-        game.terrain = ee_web_api::Terrain {
+        game.terrain = ee_match_api::Terrain {
             side: 4,
             height: vec![0.; 16],
             ground: vec![0; 16],
             textures: vec!["sand".into(), "detail".into()],
             opaque: vec![true, false],
-            surfaces: vec![ee_web_api::Surface {
+            surfaces: vec![ee_match_api::Surface {
                 layers: [(0, 15), (1, 5), (0, 0), (0, 0)],
                 corners: [0, 1, 2, 2, 3, 0],
                 ..Default::default()
@@ -459,7 +459,7 @@ mod tests {
             commandable: true,
             scale: 1.,
             pos: [0., 0., 5.],
-            shadow: Some(ee_web_api::Shadow { texture: "shadow".into(), size: 2., class_scale: Some(1.) }),
+            shadow: Some(ee_match_api::Shadow { texture: "shadow".into(), size: 2., class_scale: Some(1.) }),
             marks: Some(UnitMarks { size: 1., ..UnitMarks::default() }),
             ..Actor::default()
         };

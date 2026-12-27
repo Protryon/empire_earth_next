@@ -1,4 +1,4 @@
-//! Tokio-based `ee_net_tcp::host::Host` implementation (docs/progress/c2-tokio-plan.md C2.2).
+//! Tokio-based `crate::tcp::host::Host` implementation (docs/progress/c2-tokio-plan.md C2.2).
 //!
 //! Replaces `tcp_host.rs`'s `PlatSocketSelectEvent` + POSIX poll-thread + Winsock re-arm machinery with
 //! `tokio::net::UdpSocket` tasks running on the game's single [`crate::runtime::NetHandle`], signalling the engine's events (`ee_base::ts::Event`) directly.
@@ -10,8 +10,8 @@ use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::sync::{Arc, Mutex};
 use std::task::Poll;
 
+use crate::tcp::host::{Adapter, Event, Host, Sock, SocketError, SocketResult, ANY};
 use ee_base::net_info;
-use ee_net_tcp::host::{Adapter, Event, Host, Sock, SocketError, SocketResult, ANY};
 use tokio::net::UdpSocket;
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
@@ -109,7 +109,7 @@ struct Sockets {
     open: HashMap<Sock, SocketEntry>,
 }
 
-/// Async `ee_net_tcp::host::Host` backed by `tokio::net` tasks on a [`NetHandle`].
+/// Async `crate::tcp::host::Host` backed by `tokio::net` tasks on a [`NetHandle`].
 pub struct TokioHost {
     handle: NetHandle,
     sockets: Mutex<Sockets>,
@@ -296,7 +296,7 @@ impl Host for TokioHost {
 
     fn resolve_ipv4(&self, name: &[u8]) -> Vec<Ipv4Addr> {
         // (a dotted address may stand among spaces, which no resolver takes)
-        match ee_net_tcp::host::parse_ipv4(name) {
+        match crate::tcp::host::parse_ipv4(name) {
             Some(address) => vec![address],
             None => net_info::resolve_ipv4(name),
         }

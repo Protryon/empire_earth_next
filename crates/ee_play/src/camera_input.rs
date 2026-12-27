@@ -113,7 +113,7 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ee_web_api::Terrain;
+    use ee_match_api::Terrain;
 
     #[test]
     fn releasing_a_modifier_or_hiding_the_game_never_leaves_the_camera_held() {

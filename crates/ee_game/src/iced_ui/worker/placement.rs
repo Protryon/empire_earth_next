@@ -2,6 +2,7 @@
 //! the regular placement ghosts during the local form read. Only the poses
 //! and footprint edges leave the simulation.
 use super::Query;
+use ee_match_api::Actor;
 use ee_play::placement::{Edge, Gate, Piece, Preview};
 use ee_sim::{
     app::ghosts,
@@ -12,7 +13,6 @@ use ee_sim::{
     },
     World,
 };
-use ee_web_api::Actor;
 
 pub(super) fn read(
     owner: &'static crate::sim_world::WorldCell,
@@ -39,7 +39,7 @@ pub(super) fn read(
         return None;
     }
     let producer = unit.unit.unit_class?;
-    let choice = ee_web_sim::production_choice(world, seat, producer, query.command)?;
+    let choice = ee_match::production_choice(world, seat, producer, query.command)?;
     if !choice.place
         || !choice.available
         || choice.gate != (query.targeting == "gate")
@@ -103,7 +103,7 @@ pub(super) fn read(
         }
         let Some(stats) = world.upgrade(obj.upgrade) else { continue };
         let Some(row) = world.graphics().lookup(stats.links.model) else { continue };
-        let (mesh, texture) = ee_web_sim::models::names(&row.definition.names[..], g.animation as usize);
+        let (mesh, texture) = ee_match::models::names(&row.definition.names[..], g.animation as usize);
         let t = obj.transformation;
         let model = Actor {
             class: obj.class.kind.raw(),

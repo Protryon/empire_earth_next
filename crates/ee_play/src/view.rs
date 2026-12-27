@@ -73,7 +73,7 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ee_web_api::Actor;
+    use ee_match_api::Actor;
 
     fn fixture() -> Game {
         let mut game = Game::new(Default::default());
@@ -91,7 +91,7 @@ mod tests {
     #[test]
     fn a_flare_is_local_without_an_ally_and_never_uses_the_unit_selection() {
         let mut game = fixture();
-        game.frame.players = vec![ee_web_api::Seat { id: 2, human: true, enemy: true, ..Default::default() }];
+        game.frame.players = vec![ee_match_api::Seat { id: 2, human: true, enemy: true, ..Default::default() }];
         game.action("flare", 0, Default::default());
         game.send_flare([3.2, 1.6]);
         assert_eq!(game.flare(), Some([3., 1.]));
@@ -118,7 +118,7 @@ mod tests {
         let mut frame = game.frame.clone();
         frame.visibility = "2".repeat(36);
         frame.actors[0].hp[0] = 0;
-        game.receive(ee_web_api::Response { frame, ..Default::default() }, &[]).unwrap();
+        game.receive(ee_match_api::Response { frame, ..Default::default() }, &[]).unwrap();
         assert_eq!(game.frame.actors.len(), 2);
         assert!(game.selected.is_empty());
         assert!(game.groups[3].is_empty());

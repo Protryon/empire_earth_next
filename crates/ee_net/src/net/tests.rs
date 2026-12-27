@@ -10,8 +10,8 @@ use std::sync::{Arc, Weak};
 use crate::net::handles::NetError;
 use crate::net::msgmgr::{Host, MsgMgr};
 use crate::net::tests_held::{Held, Record};
+use crate::tcp::plugin::ProtocolError;
 use ee_base::net_slot::NetSlot;
-use ee_net_tcp::plugin::ProtocolError;
 
 /// The record's -1 for no message's number, and 0xff for no slot.
 const NONE32: u32 = u32::MAX;

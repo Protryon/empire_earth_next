@@ -333,8 +333,8 @@ The **full check** before a `main` merge runs all of them.
 | A game without weather | `python -I tools/sim_oracle.py noweather NAME` (loads a save that holds none, saves that game and loads it again; under a minute) | `noweather: PASS` |
 | Scenarios | `python -I tools/scenario_check.py --jobs 2` | all pass (currently 28/28) |
 | Editor (when editor code changed) | `python -I tools/sim_editor.py` | PASS |
-| Lobby | `cargo test -p ee_lobby_api -p ee_lobby_client -p ee_lobby_pocket -p ee_lobby_rooms -p ee_lobby_server -p ee_lobby_bot` (the server's, client's and bot's with `EE_LOBBY_TEST_DATABASE_URL`) | all tests pass |
-| Network | `cargo test -p ee_net -p ee_net_tcp` | All tests pass. Check `RESULT PASS lan-game` in the live gate too. |
+| Lobby | `cargo test -p ee_lobby_api -p ee_lobby_client -p ee_lobby_rooms -p ee_lobby_server -p ee_lobby_edge` (the server's, client's and bot's with `EE_LOBBY_TEST_DATABASE_URL`) | all tests pass |
+| Network | `cargo test -p ee_net` | Includes the TCP transport and in-process LAN lobby. Check `RESULT PASS lan-game` in the live gate too. |
 | Data (when tables, rules or the text compiler changed) | `python -I tools/eedata/eedata.py check` and `cppgate` | PASS |
 | Live gates | `bash tools/gates.sh` | `GATES PASS` (its head lists the runs: the tour, orders and building, the screens, both editors, a 2-AI game, a LAN game) |
 | UI tours alone (when UI input, selection, orders or the editor UI changed) | `fixture_game.py --exercise editor` and `--exercise random-game --box-select --orders --build --scroll-check --seed 7`, through `tools/harness/slot.py run` | `RESULT PASS`. The live gates have both. |

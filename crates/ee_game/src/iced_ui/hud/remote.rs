@@ -53,7 +53,7 @@ pub struct Presentation {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub placement: Option<ee_play::placement::Preview>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub models: Vec<ee_web_api::Model>,
+    pub models: Vec<ee_match_api::Model>,
     #[serde(skip)]
     pub model_bytes: Vec<u8>,
     pub map: Option<map::Image>,

@@ -1,6 +1,6 @@
 //! Owned display data. No renderer or controller borrows the simulation.
 use crate::stream::Entry;
-use ee_web_api::{Actor, Material, Model};
+use ee_match_api::{Actor, Material, Model};
 use serde::Deserialize;
 use std::collections::HashMap;
 

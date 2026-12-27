@@ -1,0 +1,26 @@
+[package]
+name = "ee_match"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[features]
+# Standalone simulation replays only load the catalog. They don't need the
+# match protocol, HUD or browser event loop.
+default = ["session"]
+session = ["dep:ee_base", "dep:ee_hud", "dep:ee_match_api", "dep:emscripten-functions"]
+
+[dependencies]
+ee_hud = { path = "../ee_hud", features = ["world"], optional = true }
+ee_sim = { path = "../ee_sim" }
+ee_base = { path = "../ee_base", optional = true }
+ee_data = { path = "../ee_data" }
+ee_models = { path = "../ee_models", features = ["gltf"] }
+ee_match_api = { path = "../ee_match_api", optional = true }
+serde_json = "1"
+
+[target.'cfg(target_os = "emscripten")'.dependencies]
+emscripten-functions = { version = "0.3.0", optional = true }
+
+[lints]
+workspace = true

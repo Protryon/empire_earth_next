@@ -11,9 +11,9 @@ use std::time::{Duration, Instant};
 
 use ee_lobby_api::event::RemovalReason;
 use ee_lobby_api::{GameSettings, Identity, ProblemCode};
-use ee_lobby_pocket::PocketLimits;
 use ee_net::lobby::discovery::{Browser, DiscoveryConfig, Pings};
 use ee_net::lobby::lan::{found_lobby_url, lobby_url};
+use ee_net::lobby::pocket::PocketLimits;
 use ee_net::lobby::{
     ActionKind, ChatEntry, Connection, LanHost, LanJoinRequest, LanSetup, LobbyAction, LobbyNotice, LobbyProblem,
     LobbyService, Secret,

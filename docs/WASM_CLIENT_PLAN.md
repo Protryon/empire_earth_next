@@ -3,7 +3,7 @@
 **[Play single-player or online](https://play.eenext.workers.dev/), 26 December 2026.** [Build, test and play](../tools/wasm/README.md).
 The original plan below used the desktop branch at `f4dc066251` as the reference.
 
-- [ee_web_sim](../crates/ee_web_sim/src/lib.rs) runs a locally generated game in a browser worker or
+- [ee_match](../crates/ee_match/src/lib.rs) runs a locally generated game in a browser worker or
   a desktop child process. The two hosts start the same Rust simulation with the selected game rules,
   map and seed. A new game defaults to Classic AI. The renderer receives visible units and model geometry.
   Orders address saved unit IDs. Native object handles stay in the simulation.
@@ -33,7 +33,7 @@ The original plan below used the desktop branch at `f4dc066251` as the reference
   input history for recovery. The loader checks the restored state before resuming.
 - [The Cloudflare lobby](../tools/wasm/lobby/index.js) serves the desktop [v1 protocol](lobby/openapi.yaml).
   Two browsers or a browser and a compatible desktop client can host or join a 1v1 match.
-  Each device simulates the game locally. The [clients](../crates/ee_web_api/src/duel.rs)
+  Each device simulates the game locally. The [clients](../crates/ee_match_api/src/duel.rs)
   check the previous state before processing the next turn through the WebSocket relay.
 - The [deployment workflow](../.github/workflows/wasm.yml) builds from `rust`, exercises both
   WebAssembly modules, plays a two-browser game and checks the bundle before publishing.
@@ -149,7 +149,7 @@ backend. Putting Lua and the simulation together also keeps all per-unit script 
 | Owner | Responsibility |
 |---|---|
 | Browser page and new `ee_web` crate | A small JS loader, WASM bindings, input, camera, WebGPU, iced, sound and storage. Use `wasm32-unknown-unknown` and match the `wasm-bindgen` CLI to the lockfile. |
-| Simulation worker and new `ee_web_sim` host | Use `wasm32-unknown-emscripten` for the session, data catalog, ordered inputs, fixed-step clock and Lua VMs. Run short batches and yield. Keep browser and transport dependencies outside `ee_sim`. |
+| Simulation worker and new `ee_match` host | Use `wasm32-unknown-emscripten` for the session, data catalog, ordered inputs, fixed-step clock and Lua VMs. Run short batches and yield. Keep browser and transport dependencies outside `ee_sim`. |
 | Decode worker | Start with a second instance of the page's compiled module. Verify and decode PNGs there, then transfer the resulting byte buffers. Keep its queue independent of simulation ticks. |
 | Shared Rust code | Retain the simulation, data compiler, model decoding, game rules, draw passes and protocol. Extract only the types and code needed on both sides. Keep desktop startup and native tools working throughout. |
 
@@ -281,13 +281,13 @@ checks stay identical. Keep `python -I tools/rust_build.py sim-deps` passing.
   building hit points in Classic. Keep the matching scripts and data with each fixture.
 - The [test worker](../tools/wasm/match-worker.js) loads a whole local pack into memory.
   The short Classic recording used 126,306,264 bytes across 1,928 files, including 1,722 model files.
-  The worker and native replay share the [catalog loader](../crates/ee_native_catalog/src/lib.rs).
+  The worker and native replay share the [catalog loader](../crates/ee_match/src/catalog/mod.rs).
   The worker reads its mounted Data directory. Drive [`NativeSession::replay_batch`](../crates/ee_sim/src/units/saving/world_save/native_session.rs)
   incrementally and include paused batches. Expand coverage to late battles and more seeds.
 - Generate a versioned manifest locally from the staged data. Normalize case and separators, reject
   collisions, sort entries and verify sizes and hashes. Load all simulation inputs before the first tick.
   Besides tables, rules and AI modules, include unit `.tai` scripts and
-  [gameplay geometry](../crates/ee_native_catalog/src/native_geometry.rs) derived from the models.
+  [gameplay geometry](../crates/ee_match/src/catalog/native_geometry.rs) derived from the models.
   Test any precomputed geometry against the native decoder. A graphical placeholder cannot determine
   collision or animation timing.
 
@@ -384,7 +384,7 @@ multiple frames together in the live renderer remains to be tested.
 3. Replace the synchronous reads behind [`TextureLibrary`](../crates/ee_render/src/renderer/textures.rs)
    and [iced theme loading](../crates/ee_game/src/iced_ui/theme.rs) with stable logical handles.
    A pending download must stay distinct from a cached miss in `named_as`. Start with the
-   [tested state machine](../crates/ee_web_probe/src/stream.rs). Show an original first, keep it until
+   [tested state machine](../crates/ee_play/src/stream.rs). Show an original first, keep it until
    a verified upgrade is ready and swap at a frame boundary. Never block input or the simulation.
 4. Prioritize missing visible originals, visible upgrades and then nearby art. Coalesce duplicate
    requests. Cancel obsolete work and ignore stale completions using request generations. Missing,
@@ -399,7 +399,7 @@ multiple frames together in the live renderer remains to be tested.
 
 The first build decoded a 4096×4096 texture on the page and saw a 449 ms gap between animation frames.
 The largest encoded file (6.33 MiB) also downloaded again on reload despite immutable HTTP headers.
-The [revised path](../crates/ee_web_probe/src/download.rs) transfers compressed buffers to a
+The [revised path](../crates/ee_web/src/download.rs) transfers compressed buffers to a
 [decoder worker](../tools/wasm/site/decode-worker.js) and reuses verified PNGs via Cache Storage.
 This left an 82 ms gap in one 4096² run. The remaining problem was uploading 64 MiB of RGBA in one go.
 

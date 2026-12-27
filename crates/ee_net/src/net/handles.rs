@@ -2,8 +2,8 @@
 //! [`ClientHandle`](crate::net::client_handle::ClientHandle)) share: the slot the object lives in until it is freed, and
 //! why a call failed. Value reads on a freed object answer `None`, operations [`NetError::Gone`].
 
+use crate::tcp::plugin::ProtocolError;
 use ee_base::lle_enums::ErrorCode;
-use ee_net_tcp::plugin::ProtocolError;
 use std::fmt;
 use std::sync::Arc;
 

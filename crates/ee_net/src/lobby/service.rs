@@ -16,7 +16,6 @@ use ee_lobby_api::{
     Presence, ProblemCode, Room, ServerInfo, Sha256, Staging, UserSummary,
 };
 use ee_lobby_client::client::{ClientError, EventItem, EventStream, LobbyClient};
-use ee_lobby_pocket::{PocketConfig, PocketLobby, StartError};
 use time::OffsetDateTime;
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, watch};
@@ -25,6 +24,7 @@ use url::Url;
 use super::action::{ActionKind, FileData, LobbyAction, LobbyNotice, LobbyProblem};
 use super::discovery::Advertiser;
 use super::lan::{self, LanHost, LanJoinRequest, LanMember, LanSetup};
+use super::pocket::{PocketConfig, PocketLobby, StartError};
 use super::remember::RememberStore;
 use super::seats::seat_room;
 use super::state::{ChatEntry, ChatPlace, Connection, LobbyState};

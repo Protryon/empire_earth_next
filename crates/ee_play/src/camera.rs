@@ -1,6 +1,6 @@
 //! Orthographic projection and its inverse. All input and HUD coordinates use CSS pixels.
 use ee_base::math::camera::ZoomMode;
-use ee_web_api::Terrain;
+use ee_match_api::Terrain;
 use std::f32::consts::FRAC_PI_4;
 
 pub type Point = [f32; 2];

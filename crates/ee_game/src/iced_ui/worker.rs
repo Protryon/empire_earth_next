@@ -14,7 +14,7 @@ mod dialogs;
 mod placement;
 pub(crate) use dialogs::diplomacy::resolve as diplomacy;
 
-pub(crate) fn interface(cell: &'static crate::sim_world::WorldCell, online: bool) -> ee_web_sim::Interface {
+pub(crate) fn interface(cell: &'static crate::sim_world::WorldCell, online: bool) -> ee_match::Interface {
     use crate::hud::main_game::{next_hidden_mode, HiddenUnits};
     let mut hidden = HiddenUnits::default();
     let mut map = crate::rts::minimap::WorkingMap::default();
@@ -28,7 +28,7 @@ pub(crate) fn interface(cell: &'static crate::sim_world::WorldCell, online: bool
         session.inspect(|world| {
             let owned =
                 |id| world.units().get_by_saved(SavedUnitId::new(id)).is_some_and(|unit| unit.rts.player == Some(seat));
-            q.selected.retain(|&id| owned(id) || ee_web_sim::visible_target(world, seat, id).is_ok());
+            q.selected.retain(|&id| owned(id) || ee_match::visible_target(world, seat, id).is_ok());
             for group in &mut q.groups {
                 *group = group.filter(|&id| owned(id));
             }
@@ -88,7 +88,7 @@ pub(crate) fn interface(cell: &'static crate::sim_world::WorldCell, online: bool
                     }
                     let Some(class) = unit.unit.unit_class.and_then(|id| world.class(id)) else { continue };
                     if hidden.translucent(world, unit, class.fields.is_obstacle)
-                        && ee_web_sim::visible_target(world, seat, unit.rts.unit_id).is_ok()
+                        && ee_match::visible_target(world, seat, unit.rts.unit_id).is_ok()
                     {
                         shown.opacity.insert(unit.rts.unit_id, ee_render::frame::fill::FILL_SEE_THROUGH);
                     }

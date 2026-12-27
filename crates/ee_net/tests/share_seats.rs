@@ -3,7 +3,7 @@
 
 use ee_lobby_api::{Identity, JoinGame, SlotKind, Staging};
 use ee_lobby_client::client::LobbyClient;
-use ee_lobby_pocket::{PocketConfig, PocketLobby};
+use ee_net::lobby::pocket::{PocketConfig, PocketLobby};
 use ee_net::lobby::seats::{seat_room, FileSeats, SavedPlayer, SavedSeat, SeatError};
 use ee_net::lobby::LobbyProblem;
 use ee_net::runtime::NetRuntime;

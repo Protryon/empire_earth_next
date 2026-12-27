@@ -33,7 +33,7 @@ impl Fixture {
             lobby_bind: SocketAddr::new(Ipv4Addr::LOCALHOST.into(), 0),
             discovery: None,
             game_ports: (40334, 40335),
-            limits: ee_lobby_pocket::PocketLimits::default(),
+            limits: crate::lobby::pocket::PocketLimits::default(),
         };
         let mut service = LobbyService::lan("0.1.0-test", &runtime.net_handle(), setup);
         let live = service.live.as_mut().unwrap();

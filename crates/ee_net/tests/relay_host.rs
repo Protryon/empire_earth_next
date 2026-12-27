@@ -1,4 +1,4 @@
-//! `ee_net::net::relay_host::RelayHost` under the real TCP plug-in (`ee_net_tcp::plugin::Tcp`), through an
+//! `ee_net::net::relay_host::RelayHost` under the real TCP plug-in (`ee_net::tcp::plugin::Tcp`), through an
 //! in-process lobby server's relay: a host and two clients exchange game datagrams both ways, in order;
 //! a client leaves mid-way, the other goes on.
 //!
@@ -13,7 +13,7 @@ use ee_lobby_api::Id;
 use ee_lobby_client::relay::{RelayOptions, HOST_PEER};
 use ee_lobby_server::relay::{RelayHub, TicketGrant};
 use ee_lobby_server::{app, ids, AppState, ServerConfig};
-use ee_net_tcp::host::Event;
+use ee_net::tcp::host::Event;
 
 fn event_new(manual: bool) -> Event {
     Event::new(ee_base::ts::Event::new(manual))
@@ -21,8 +21,8 @@ fn event_new(manual: bool) -> Event {
 use ee_net::net::protocol::Protocol;
 use ee_net::net::relay_host::{self, virtual_address, RelayHost};
 use ee_net::runtime::NetRuntime;
-use ee_net_tcp::host::{Host, ANY};
-use ee_net_tcp::plugin::{Connection, ProtocolError, Server, Status, Tcp};
+use ee_net::tcp::host::{Host, ANY};
+use ee_net::tcp::plugin::{Connection, ProtocolError, Server, Status, Tcp};
 use url::Url;
 
 const OK: Status = Ok(());

@@ -19,8 +19,8 @@ use crate::net::client::*;
 use crate::net::handles::NetError;
 use crate::net::qhost::*;
 use crate::net::tests_held::{Held, Record};
+use crate::tcp::plugin::{status_code, ProtocolError};
 use ee_base::net_slot::NetSlot;
-use ee_net_tcp::plugin::{status_code, ProtocolError};
 
 const GOLDEN: &str = include_str!("golden_client.txt");
 
@@ -196,7 +196,7 @@ impl QHost for Replay {
 fn status(code: i64) -> Result<(), ProtocolError> {
     Err(match code {
         0 => return Ok(()),
-        1 => ProtocolError::Socket(ee_net_tcp::host::SocketError::ConnectionReset),
+        1 => ProtocolError::Socket(crate::tcp::host::SocketError::ConnectionReset),
         3 => ProtocolError::BadIndex,
         7 => ProtocolError::WouldBlock,
         10 => ProtocolError::IndexRange,

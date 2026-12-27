@@ -17,12 +17,12 @@ pub enum Command {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum Change {
-    Diplomacy { snapshot: Box<diplomacy::Snapshot>, orders: Vec<ee_web_api::Order> },
+    Diplomacy { snapshot: Box<diplomacy::Snapshot>, orders: Vec<ee_match_api::Order> },
     Choice(civ_choice::Snapshot),
     Builder(Box<civ_builder::Snapshot>),
     Question(String),
     Close,
-    Orders(Vec<ee_web_api::Order>),
+    Orders(Vec<ee_match_api::Order>),
     Alert(String),
 }
 

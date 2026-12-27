@@ -4,7 +4,6 @@
 pub use ee_play::{assets, camera, game, input, scene, stream};
 
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
-#[path = "../../ee_web_probe/src/download.rs"]
 pub mod download;
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 mod gpu;

@@ -1,6 +1,6 @@
 //! Replay recorded EE-SIM input on a private World, without a game or renderer.
 //! cargo run -p ee_sim --example native_match -- Data save-2-1900.ees inputs-2.eeib
-use ee_native_catalog::Catalog;
+use ee_match::catalog::Catalog;
 
 use ee_sim::{
     ai::llm::ReplyReplay,

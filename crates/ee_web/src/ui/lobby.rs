@@ -120,7 +120,7 @@ impl Lobby {
             if let Some(launch) = launches.iter().find(|launch| launch.game_id == staging.game.id) {
                 let (start, opponent) = self.profile.seat(staging, launch, state.me())?;
                 begin = Some(
-                    json!({"launch":launch,"opponent":opponent,"rules":ee_web_api::duel::fingerprint(&start),"start":start}),
+                    json!({"launch":launch,"opponent":opponent,"rules":ee_match_api::duel::fingerprint(&start),"start":start}),
                 );
             }
             if fresh {

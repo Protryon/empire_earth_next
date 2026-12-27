@@ -1,7 +1,7 @@
 //! Bind the common Rust duel driver and the desktop Frame codec to the
 //! browser's binary WebSocket.
 use ee_lobby_api::relay::{Channel, Control, Frame};
-use ee_web_api::duel::{Duel, Update, TURN_MS};
+use ee_match_api::duel::{Duel, Update, TURN_MS};
 use std::collections::VecDeque;
 use wasm_bindgen::prelude::*;
 

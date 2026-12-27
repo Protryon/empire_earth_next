@@ -83,6 +83,8 @@ return types in all Rust files, including tests, and counts each matching signat
 
 ## Crate map
 
+This table records the crates at `27eb5628fc`. See the [current crate map](../CLAUDE.md#crates-lowest-layer-first) for the merged networking and match code.
+
 | Crate | Lines | State |
 | --- | ---: | --- |
 | `ee_sim` | 583,038 | Typed arenas, saved identities and live handles. A tick borrows its world. |

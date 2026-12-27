@@ -1299,7 +1299,6 @@ dependencies = [
  "ee_models",
  "ee_mods",
  "ee_net",
- "ee_net_tcp",
  "ee_sim",
  "jpeg-encoder",
  "serde",
@@ -1320,14 +1319,13 @@ dependencies = [
  "ee_iced",
  "ee_lobby_api",
  "ee_lobby_client",
+ "ee_match",
+ "ee_match_api",
  "ee_mods",
  "ee_net",
- "ee_net_tcp",
  "ee_play",
  "ee_render",
  "ee_sim",
- "ee_web_api",
- "ee_web_sim",
  "iced_core",
  "iced_test",
  "iced_tiny_skia",
@@ -1393,18 +1391,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ee_lobby_bot"
-version = "0.1.0"
-dependencies = [
- "axum",
- "ee_lobby_api",
- "ee_lobby_client",
- "ee_lobby_server",
- "sqlx",
- "tokio",
-]
-
-[[package]]
 name = "ee_lobby_client"
 version = "0.1.0"
 dependencies = [
@@ -1441,26 +1427,6 @@ dependencies = [
  "tokio",
  "url",
  "wasm-bindgen",
-]
-
-[[package]]
-name = "ee_lobby_pocket"
-version = "0.1.0"
-dependencies = [
- "axum",
- "bytes",
- "ee_lobby_api",
- "ee_lobby_client",
- "ee_lobby_rooms",
- "futures-util",
- "rand 0.9.5",
- "reqwest",
- "serde",
- "serde_json",
- "sha2",
- "time",
- "tokio",
- "url",
 ]
 
 [[package]]
@@ -1510,6 +1476,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "ee_match"
+version = "0.1.0"
+dependencies = [
+ "ee_base",
+ "ee_data",
+ "ee_hud",
+ "ee_match_api",
+ "ee_models",
+ "ee_sim",
+ "emscripten-functions",
+ "serde_json",
+]
+
+[[package]]
+name = "ee_match_api"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "ee_models"
 version = "0.1.0"
 dependencies = [
@@ -1530,44 +1519,29 @@ dependencies = [
 ]
 
 [[package]]
-name = "ee_native_catalog"
-version = "0.1.0"
-dependencies = [
- "ee_data",
- "ee_models",
- "ee_sim",
- "serde_json",
-]
-
-[[package]]
 name = "ee_net"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "bytes",
  "ee_base",
  "ee_lobby_api",
  "ee_lobby_client",
- "ee_lobby_pocket",
+ "ee_lobby_rooms",
  "ee_lobby_server",
- "ee_net_tcp",
+ "futures-util",
  "parking_lot",
+ "rand 0.9.5",
+ "rc4",
  "reqwest",
  "serde",
  "serde_json",
+ "sha2",
  "socket2",
  "sqlx",
  "time",
  "tokio",
  "url",
-]
-
-[[package]]
-name = "ee_net_tcp"
-version = "0.1.0"
-dependencies = [
- "ee_base",
- "parking_lot",
- "rc4",
 ]
 
 [[package]]
@@ -1577,7 +1551,7 @@ dependencies = [
  "bytemuck",
  "ee_base",
  "ee_hud",
- "ee_web_api",
+ "ee_match_api",
  "serde",
  "serde_json",
  "sha2",
@@ -1612,8 +1586,8 @@ dependencies = [
  "ee_base",
  "ee_data",
  "ee_lua",
+ "ee_match",
  "ee_models",
- "ee_native_catalog",
  "libc",
  "parking_lot",
  "serde",
@@ -1629,14 +1603,13 @@ dependencies = [
  "ee_hud",
  "ee_iced",
  "ee_lobby_api",
+ "ee_match_api",
  "ee_net",
  "ee_play",
- "ee_web_api",
  "iced_core",
  "iced_graphics",
  "iced_tiny_skia",
  "js-sys",
- "png 0.18.1",
  "serde",
  "serde_json",
  "tiny-skia",
@@ -1647,46 +1620,21 @@ dependencies = [
 ]
 
 [[package]]
-name = "ee_web_api"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "sha2",
-]
-
-[[package]]
 name = "ee_web_probe"
 version = "0.1.0"
 dependencies = [
+ "ee_base",
  "ee_iced",
+ "ee_play",
  "iced_core",
  "iced_graphics",
  "iced_widget",
  "js-sys",
- "png 0.18.1",
- "serde",
  "serde_json",
- "sha2",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
  "wgpu",
-]
-
-[[package]]
-name = "ee_web_sim"
-version = "0.1.0"
-dependencies = [
- "ee_base",
- "ee_data",
- "ee_hud",
- "ee_models",
- "ee_native_catalog",
- "ee_sim",
- "ee_web_api",
- "emscripten-functions",
- "serde_json",
 ]
 
 [[package]]

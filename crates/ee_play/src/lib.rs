@@ -6,13 +6,10 @@ pub mod assets;
 pub mod camera;
 pub mod camera_input;
 pub mod game;
+pub mod gpu;
 pub mod input;
 mod match_state;
 pub mod placement;
 pub mod scene;
-mod view;
-
-#[path = "../../ee_web_probe/src/stream.rs"]
 pub mod stream;
-
-pub mod gpu;
+mod view;

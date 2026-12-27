@@ -1,6 +1,6 @@
 //! Match state for replay checks, the shell and input automation.
 use crate::game::Game;
-use ee_web_api::Actor;
+use ee_match_api::Actor;
 use serde_json::{json, Value};
 
 impl Game {

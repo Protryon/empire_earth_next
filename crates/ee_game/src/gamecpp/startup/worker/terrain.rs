@@ -2,6 +2,7 @@
 //! renderer both use the registered database rows, including empty slots.
 //! Only names and compact indices cross the process boundary.
 use crate::gamecpp::db_media;
+use ee_match_api::{Surface, Terrain};
 use ee_render::renderer::{
     terrain_state::TextureGrid,
     terrain_visible::{texture_ranks, tile_layers, tile_triangles, water_alpha, water_phase},
@@ -9,7 +10,6 @@ use ee_render::renderer::{
     texture_files::no_alpha,
 };
 use ee_sim::terrain::{MapEdge, TerrainField};
-use ee_web_api::{Surface, Terrain};
 use std::collections::BTreeMap;
 
 fn textures(data: &mut Terrain) -> Vec<Option<TextureGrid<u16>>> {

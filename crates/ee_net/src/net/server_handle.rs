@@ -4,7 +4,7 @@ use std::fmt;
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 
-use ee_net_tcp::plugin::{self, ProtocolError};
+use crate::tcp::plugin::{self, ProtocolError};
 
 use crate::net::comms::Comms;
 use crate::net::handles::{NetError, Slot};

@@ -1002,7 +1002,7 @@ mod tests {
         let (id, recording) = create_session(owner, comms.clone(), role);
         let runtime = ee_net::runtime::NetRuntime::new().unwrap();
         // (a single player server: no sockets; its threads are not started, so what is sent stays in its queue)
-        let sockets: Box<dyn ee_net_tcp::host::Host> =
+        let sockets: Box<dyn ee_net::tcp::host::Host> =
             Box::new(ee_net::net::tokio_host::TokioHost::new(runtime.net_handle()));
         let args = ServerArgs {
             max_players: 16,

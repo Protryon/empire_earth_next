@@ -1,9 +1,9 @@
 //! What arrives from another machine: the lockstep's messages, the TCP plug-in's datagrams and the LAN discovery.
 
 use ee_net::lobby::discovery::wire::Message;
-use ee_net_tcp::cipher::Cipher;
-use ee_net_tcp::host::{Adapter, Event, Host, Sock, SocketError, SocketResult};
-use ee_net_tcp::{Connection, Server, Tcp};
+use ee_net::tcp::cipher::Cipher;
+use ee_net::tcp::host::{Adapter, Event, Host, Sock, SocketError, SocketResult};
+use ee_net::tcp::{Connection, Server, Tcp};
 use ee_sim::message_ids::{GameMessageKind, MessageKind};
 use ee_sim::netmsg::bodies::{AcceptedCommand, AcceptedSelection, AcceptedUnload};
 use ee_sim::netmsg::engine;

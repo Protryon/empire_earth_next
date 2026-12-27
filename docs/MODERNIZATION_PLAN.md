@@ -118,7 +118,7 @@ otherwise do this after the C++ removal.
 - `ee_base/src/util/pool.rs` → `Vec`/`slab`, keeping an iteration order the program defines (not by address).
   Sim-visible: same as above.
 - `windows-sys` 0.59 (alias `windows-sys-059`) and 0.60 → one version.
-- RC4 in `ee_net_tcp/src/cipher.rs` → RustCrypto `rc4` (kept for the protocol until the new one replaces it).
+- RC4 in `ee_net/src/tcp/cipher.rs` → RustCrypto `rc4` (kept for the protocol until the new one replaces it).
 
 ### B. Saves
 
@@ -170,7 +170,7 @@ engine/cache, and `ee_sim` network I/O are all removed.)
 - WON's hand-written async layer (`AsyncOp`, `ee_won_net/src/sockobj.rs`, `socket.rs`, `hostop.rs`'s socket
   calls) becomes tokio tasks. The WON *logic* stays for LAN play; its Internet half (routing, auth, GameSpy)
   is being removed (docs/progress/won-internet-removal.md).
-- `ee_net_tcp` (the game's lockstep transport) on the same runtime, delivering inputs to the sim through an
+- `ee_net::tcp` (the game's lockstep transport) on the same runtime, delivering inputs to the sim through an
   ordered channel.
 - **HTTP → `reqwest` with rustls (`ring` backend, which builds with clang; avoid `aws-lc-rs`).** Replaces about
   4,000 lines in `ee_won_net`:

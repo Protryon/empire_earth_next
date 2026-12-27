@@ -3,8 +3,8 @@ mod upload;
 
 use self::upload::{Picture, Uploader};
 use crate::download;
-use crate::stream::{Entry, Stream};
 use ee_iced::{Backdrop, Element, Layer, Overlay, ProbeWrap, Target};
+use ee_play::stream::{Entry, Stream};
 use iced_core::{mouse, Color, Event, Font, Point};
 use iced_widget::{button, column, container, image, row, text};
 use std::cell::RefCell;

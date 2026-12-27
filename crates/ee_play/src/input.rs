@@ -2,7 +2,7 @@
 //! The database drives both the HUD labels and the keys that actually fire.
 use crate::game::{Game, Modifiers};
 use ee_hud::{cycle, panel::Command};
-use ee_web_api::Choice;
+use ee_match_api::Choice;
 
 const ROWS: &[(u32, &[u8])] = &[(0x10, b"QWERTYUIOP"), (0x1e, b"ASDFGHJKL"), (0x2c, b"ZXCVBNM")];
 const EXTRA: &[(&str, u32, char)] = &[

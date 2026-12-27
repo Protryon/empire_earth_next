@@ -1,7 +1,7 @@
 //! Building footprints and model poses supplied by the simulation's
 //! placement pass. Cursor movement never enters a player's command log.
 use crate::game::Game;
-use ee_web_api::Actor;
+use ee_match_api::Actor;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

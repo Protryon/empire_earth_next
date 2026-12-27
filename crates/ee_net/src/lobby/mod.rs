@@ -29,6 +29,8 @@ pub mod discovery;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod lan;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod pocket;
+#[cfg(not(target_arch = "wasm32"))]
 mod remember;
 pub mod seats;
 #[cfg(not(target_arch = "wasm32"))]

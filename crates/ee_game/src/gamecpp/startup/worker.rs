@@ -12,8 +12,8 @@ use crate::{
 };
 use ee_base::{plat_core::sim, string_ids};
 use ee_data::player::PlayerKind;
+use ee_match::{Civilizations, Game};
 use ee_sim::{ids::LobbySeat, World};
-use ee_web_sim::{Civilizations, Game};
 use std::path::Path;
 
 mod terrain;
@@ -144,7 +144,7 @@ fn match_civilizations(world: &World) -> Civilizations {
 
 /// Archive the terminal turn with the desktop score calculator and Iced
 /// view model. The worker may have restored a save without a setup screen.
-fn score_report(start: Option<&NewGame>) -> ee_web_sim::ScoreReport {
+fn score_report(start: Option<&NewGame>) -> ee_match::ScoreReport {
     let mut teams = [0; 16];
     if let Some(game) = start {
         for (team, slot) in teams.iter_mut().zip(&game.selection.players) {
@@ -230,7 +230,7 @@ pub fn open(
             let start = start.ok_or("This older save does not contain a compatible world.")?;
             cell.command(|w| generate(cell, start, w))
         },
-        ee_web_sim::Host {
+        ee_match::Host {
             engines: crate::cp_engine::ais(),
             interface: crate::iced_ui::worker::interface(cell, seat.is_some()),
             terrain: terrain::snapshot,

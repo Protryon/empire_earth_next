@@ -2,7 +2,7 @@
 //! its globals, startup paths and clock isolated from the running lobby.
 use crate::iced_ui::hud::remote::{Envelope, Presentation, Query};
 use crate::{iced_ui::random_map::selection::NewGame, match_worker::Match};
-use ee_web_api::{Request, Response};
+use ee_match_api::{Request, Response};
 use std::{
     io::{Read, Write},
     process::{Child, Command, Stdio},

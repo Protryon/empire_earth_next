@@ -7,7 +7,7 @@ use crate::{
     scene,
     textures::Textures,
 };
-use ee_web_api::Response;
+use ee_match_api::Response;
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 

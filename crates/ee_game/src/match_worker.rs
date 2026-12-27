@@ -31,7 +31,7 @@ pub fn browser() -> Result<(), String> {
         checkpoint.as_deref(),
         input.language.as_deref(),
     )?;
-    ee_web_sim::run_browser(game);
+    ee_match::run_browser(game);
     Ok(())
 }
 

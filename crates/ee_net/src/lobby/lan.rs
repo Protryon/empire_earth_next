@@ -1,5 +1,5 @@
 //! The LAN mode of [`super::LobbyService`] (docs/progress/lan-on-lobby-protocol-plan.md L4): the server is a LAN
-//! host's pocket lobby (`ee_lobby_pocket`) and the sign-in is the LAN join (a name and the game's password), so a
+//! host's pocket lobby ([`super::pocket`]) and the sign-in is the LAN join (a name and the game's password), so a
 //! LAN session has no account ([`super::Connection::InLan`]).
 //!
 //! - Hosting ([`super::LobbyAction::HostLan`], [`LanHost`]) starts a pocket lobby in-process on the service's
@@ -18,17 +18,14 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
 use ee_base::plat_core::config;
 use ee_lobby_api::{GameSettings, GameSummary, Identity, Staging};
-pub use ee_lobby_pocket::PocketLimits;
 
 use super::action::Secret;
 use super::discovery::{lan_port, Announce, BrowserOptions, DiscoveryConfig, POCKET_LOBBY_PORT};
 
+pub use super::pocket::{PocketLimits, GAME_PORTS};
 pub use ee_lobby_client::client::LanMember;
 /// A pocket lobby's address ([`found_lobby_url`], [`lobby_url`]).
 pub use url::Url;
-
-/// The game's datagram and transfer ports, without the harness offset (a direct launch names them).
-pub const GAME_PORTS: (u16, u16) = ee_lobby_pocket::GAME_PORTS;
 
 /// Where the LAN mode's sockets go.
 #[derive(Debug, Clone)]

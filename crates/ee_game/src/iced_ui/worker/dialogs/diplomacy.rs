@@ -7,11 +7,11 @@ use crate::menu::{
     diplomacy_ffi::{self, Channel},
 };
 use ee_data::player::ComputerEngine;
+use ee_match_api::{Diplomacy, Order};
 use ee_sim::{
     ids::{NetSlot, PlayerId},
     World,
 };
-use ee_web_api::{Diplomacy, Order};
 
 pub(super) struct Form {
     model: Model,
@@ -91,7 +91,7 @@ impl Channel for Form {
 
 /// Rebuild each message from the turn's sender and game rules. This
 /// boundary never accepts a raw record, an arbitrary balance or a payer.
-pub(crate) fn resolve(world: &World, me: PlayerId, action: Diplomacy) -> Result<ee_web_sim::Negotiation, &'static str> {
+pub(crate) fn resolve(world: &World, me: PlayerId, action: Diplomacy) -> Result<ee_match::Negotiation, &'static str> {
     let other = |slot| {
         PlayerId::new(slot)
             .filter(|&id| {
@@ -109,7 +109,7 @@ pub(crate) fn resolve(world: &World, me: PlayerId, action: Diplomacy) -> Result<
         }
         Diplomacy::Tribute { to, amounts } => hud_sends::tribute(other(to)?, &amounts),
         Diplomacy::Stance { to, hostile } => {
-            if ee_web_sim::rules(world).lock_teams {
+            if ee_match::rules(world).lock_teams {
                 return Err("Teams are locked");
             }
             hud_sends::stance(other(to)?, hostile)
@@ -131,5 +131,5 @@ pub(crate) fn resolve(world: &World, me: PlayerId, action: Diplomacy) -> Result<
             hud_sends::computer_ai(player, choice, difficulty)
         }
     };
-    Ok(ee_web_sim::Negotiation { command, ai })
+    Ok(ee_match::Negotiation { command, ai })
 }

@@ -1,5 +1,5 @@
-//! The relay host: `ee_net_tcp`'s socket layer over the lobby's relay (docs/progress/lobby-protocol-plan.md, "The
-//! relay", P5), so the TCP plug-in and the lockstep above it play an Internet game unchanged.
+//! The TCP transport uses the lobby relay as its socket layer for Internet games.
+//! Lockstep runs unchanged above it (docs/progress/lobby-protocol-plan.md, P5).
 //!
 //! What the plug-in does with its socket in a game, and what it becomes here:
 //! - The host publishes a socket on 33334 (`publish`) and each client connects one to it (`connect`). One datagram is
@@ -28,12 +28,12 @@ use std::collections::{HashMap, VecDeque};
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
+use crate::tcp::host::{parse_ipv4, Adapter, Event, Host, Sock, SocketError, SocketResult, ANY};
 use ee_lobby_api::game::Launch;
 use ee_lobby_client::relay::{
     RelayConnection, RelayError, RelayEvent, RelayEvents, RelayOptions, RelaySender, StreamChannel, HOST_PEER,
     MAX_PAYLOAD,
 };
-use ee_net_tcp::host::{parse_ipv4, Adapter, Event, Host, Sock, SocketError, SocketResult, ANY};
 use tokio::sync::{mpsc, watch, Notify};
 
 use crate::net::protocol::Protocol;
@@ -172,7 +172,7 @@ enum Outgoing {
     Close,
 }
 
-/// `ee_net_tcp`'s [`Host`] over a lobby relay connection: one per game session, the host's or a client's.
+/// The TCP transport's [`Host`] over a lobby relay connection, one per game session.
 pub struct RelayHost {
     peer: u16,
     shared: Arc<Shared>,
