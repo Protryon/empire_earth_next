@@ -32,9 +32,8 @@ include everything that happened after that sample.
 
 Removing the largest gain, on 2995, leaves +7,622 across the other 47
 and +1,454 across the other 15 fresh maps. The Low and High groups have
-different maps. This split suggests a test with starting resources reversed
-on the same maps. A resource setting alone cannot explain the difference
-from these games.
+different maps. In the [follow-up with both resource settings](CLASSIC_STARTING_RESOURCES.md),
+13 of 16 maps showed a larger opening improvement on Low at minute 60.
 
 Each cell below gives the mean and median of changes, in that order.
 [Net resources](CLASSIC_EXCHANGE.md) start with deposits and subtract

@@ -1,0 +1,12 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -3538,6 +3538,9 @@
+                 if max > 0 and wanted > max then
+                     wanted = max
+                 end
++                if class == C.university and view.era == ERA.copper and wanted > 1 and U.hire_for_jobs(memory) then
++                    wanted = 1
++                end
+                 if class == C.hospital and not t.deathmatch and wanted > 1 then
+                     wanted = 1
+                 end

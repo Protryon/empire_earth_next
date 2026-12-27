@@ -1,5 +1,9 @@
 # Classic AI campaign
 
+[High and Low on the same maps](CLASSIC_STARTING_RESOURCES.md)
+compares early spending, worker losses and military exchange. It traces
+how soldiers assigned to defence ended up fighting near the enemy.
+
 [Idle workers scouting into towers](CLASSIC_SCOUT_LOSSES.md)
 compares six responses to repeated losses and follows the next group
 of workers in four replays of the same fight.
