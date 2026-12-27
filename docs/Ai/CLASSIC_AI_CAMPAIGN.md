@@ -1,5 +1,8 @@
 # Classic AI campaign
 
+[Guarding remote mines](CLASSIC_MINE_OUTPOSTS.md) follows both
+the soldiers a post takes from raids and the miners who leave.
+
 [Unfilled mineral jobs](CLASSIC_MINE_VACANCIES.md) compares the next
 deposit and the next worker when a mining order cannot be filled.
 

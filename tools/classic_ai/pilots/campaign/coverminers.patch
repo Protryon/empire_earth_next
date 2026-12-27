@@ -1,0 +1,18 @@
+--- a/data/ai/classic_lua/dispatch.lua
++++ b/data/ai/classic_lua/dispatch.lua
+@@ -267,10 +267,13 @@
+                 end
+             end
+             if close and foes >= 4 then
++                local nearby = 0
+                 for _, u in ipairs(R.memo("dispatch_guards", soldiers)) do
+-                    if d2(site.x,site.y,u.x,u.y) <= 10^2 then cover = cover+1 end
++                    local gap = d2(site.x,site.y,u.x,u.y)
++                    if gap <= 10^2 then cover = cover+1 end
++                    if gap <= 16^2 then nearby = nearby+1 end
+                 end
+-                if foes > 2*cover and cover < 3 then
++                if foes > 2*cover and cover < 3 and foes > nearby then
+                     local goal = {x=view.town_x, y=view.town_y}
+                     local ids = {}
+                     for _, u in ipairs(list) do

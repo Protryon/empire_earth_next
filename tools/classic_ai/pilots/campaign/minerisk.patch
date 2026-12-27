@@ -1,0 +1,35 @@
+--- a/data/ai/classic_lua/dispatch.lua
++++ b/data/ai/classic_lua/dispatch.lua
+@@ -279,7 +279,31 @@
+                             ids[#ids+1] = u.id
+                         end
+                     end
+-                    if #ids > 0 then return ids, goal, site, foes, cover end
++                    if #ids > 0 then
++                        local nearest, closest, contact = 99999, 99999, 0
++                        local full, flank = 0, 0
++                        for _, u in ipairs(contacts) do
++                            if u.land then
++                                local d = d2(site.x, site.y, u.x, u.y)
++                                nearest = math.min(nearest, d)
++                                if d <= 11^2 then
++                                    for _, w in ipairs(list) do
++                                        local gap = d2(w.x, w.y, u.x, u.y)
++                                        closest = math.min(closest, gap)
++                                        if gap <= u.r2 then contact = contact + 1 break end
++                                    end
++                                end
++                            end
++                        end
++                        for _, u in ipairs(R.memo("dispatch_guards",soldiers)) do
++                            if d2(site.x,site.y,u.x,u.y) <= 16^2 then full = full+1 end
++                        end
++                        for _, id in ipairs(ai.units{category="building", built=true, near={site.x,site.y,10}}) do
++                            local u = ai.unit(id)
++                            if u and (u.attack or 0)>0 then flank = flank+1 end
++                        end
++                        print(string.format("classic_lua mine.risk site=%d x=%d y=%d foes=%d guards=%d outer=%d guns=%d d=%d gap=%d contact=%d crew=%d can=%d", site.id,site.x,site.y,foes,cover,full,flank,nearest,closest,contact,#list,#ids))
++                    end
+                 end
+             end
+         end

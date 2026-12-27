@@ -148,5 +148,5 @@ to −585. The full hiring rule could *increase* the planned crew
 on a patch under attack. On 3611 for instance the Stone planner
 counted no jobs on stone at minute 30, while the hiring rule counted
 six workers already there. The capped variants avoid this increase.
-The broader cap still added an average of 218 wood deliveries in
-resource units, including 132 extra in stock. None became a default.
+The broader cap brought in an average of 218 more wood. Growth in
+stored wood increased by 132. None became a default.

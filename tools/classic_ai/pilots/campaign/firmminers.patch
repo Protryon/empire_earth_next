@@ -1,0 +1,11 @@
+--- a/data/ai/classic_lua/dispatch.lua
++++ b/data/ai/classic_lua/dispatch.lua
+@@ -282,7 +282,7 @@
+                             ids[#ids+1] = u.id
+                         end
+                     end
+-                    if #ids > 0 then return ids, goal, site, foes, cover end
++                    if #ids >= 3 then return ids, goal, site, foes, cover end
+                 end
+             end
+         end

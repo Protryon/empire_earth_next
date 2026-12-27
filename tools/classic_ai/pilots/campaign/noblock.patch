@@ -1,0 +1,10 @@
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -79,7 +79,6 @@
+     for _, id in ipairs(ids) do R.touch(id) end
+     print(string.format("classic_lua mine.leave site=%d kind=%s at=%d,%d to=%d,%d foes=%d guards=%d ids=%s",
+         site.id, site.kind, site.x, site.y, goal.x, goal.y, foes, cover, table.concat(ids, ",")))
+-    add_zone(memory, site.x, site.y, view.time, "mine")
+ end
+
+ local function remote_raid(memory, victim)

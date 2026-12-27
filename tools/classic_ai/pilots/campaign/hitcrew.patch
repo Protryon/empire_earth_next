@@ -1,0 +1,63 @@
+--- a/data/ai/classic_lua/dispatch.lua
++++ b/data/ai/classic_lua/dispatch.lua
+@@ -236,15 +236,23 @@
+
+ -- Consider just the workers on an exposed metal site. A nearby
+ -- military response or a blocked escape route takes precedence.
+-function D.exposed_crew(view, memory)
++function D.exposed_crew(view, memory, reports)
+     local rm = memory.rm
+     if not rm or not rm.mine_orders or not memory.town_x or memory.town_x < 0 then return end
++    local orders, sites, hit = rm.mine_orders, {}, {}
++    for _, e in ipairs(reports) do
++        local site = orders[e.unit]
++        if site and ((e.kind == "attacked" and (e.damage or 0) > 0) or (e.kind == "died" and e.killer)) then
++            local u, v = e.kind == "died" and e or R.unit(e.unit), R.unit(site)
++            if u and u.x and u.y and v and d2(u.x,u.y,v.x,v.y) <= 6^2 then hit[site] = true end
++        end
++    end
++    if not next(hit) then return end
+     local contacts = enemies()
+     if #contacts < 4 then return end
+-    local orders, sites = rm.mine_orders, {}
+     for _, id in ipairs(ai.keys(orders)) do
+         local site = orders[id]
+-        local v = R.unit(site)
++        local v = hit[site] and R.unit(site)
+         if v and (v.kind == "gold" or v.kind == "iron") and not home(memory, v.x, v.y, FRONT) then
+             local u = R.unit(id)
+             if u and u.player == memory.me and u.held == "lua" and u.category == "citizen"
+@@ -282,7 +290,7 @@
+                             ids[#ids+1] = u.id
+                         end
+                     end
+-                    if #ids >= 3 then return ids, goal, site, foes, cover end
++                    if #ids >= 2 then return ids, goal, site, foes, cover end
+                 end
+             end
+         end
+--- a/data/ai/classic_lua/strategy.lua
++++ b/data/ai/classic_lua/strategy.lua
+@@ -99,6 +99,7 @@
+         end
+     end
+     ARMY.on_events(view, memory, list)
++    return list
+ end
+
+ local function nomad_needed(view)
+@@ -585,11 +586,10 @@
+             end
+         end
+     end
+-    events(view, memory)
++    local reports = events(view, memory)
+     MIL.flee(view, memory)
+-    if view.time % 3000 < 1050 and view.era >= ERA.copper and U.hire_for_jobs(memory)
+-            and not G.over_share(600) then
+-        local ids, goal, site, foes, cover = Dispatch.exposed_crew(view, memory)
++    if #reports > 0 and view.era >= ERA.copper and U.hire_for_jobs(memory) and not G.over_share(600) then
++        local ids, goal, site, foes, cover = Dispatch.exposed_crew(view, memory, reports)
+         if ids then MIL.clear_mine(view, memory, ids, goal, site, foes, cover) end
+     end
+     -- the combat state (EEPlayer: 1 once another player's unit was seen, 2 under attack; 2 decays to 1 a minute after

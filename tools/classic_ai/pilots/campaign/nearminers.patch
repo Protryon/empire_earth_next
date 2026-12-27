@@ -1,0 +1,18 @@
+--- a/data/ai/classic_lua/dispatch.lua
++++ b/data/ai/classic_lua/dispatch.lua
+@@ -272,9 +272,14 @@
+                 end
+                 if foes > 2*cover and cover < 3 then
+                     local goal = {x=view.town_x, y=view.town_y}
++                    local dx, dy = goal.x - site.x, goal.y - site.y
++                    local span = math.max(math.abs(dx), math.abs(dy))
++                    goal.x, goal.y = site.x + (dx * 11) // span, site.y + (dy * 11) // span
++                    local tile = ai.tile(goal.x, goal.y)
++                    local safe = tile and (tile.continent or 0) > 0
+                     local ids = {}
+                     for _, u in ipairs(list) do
+-                        if #ids < 6 and ai.reach(u.x, u.y, goal.x, goal.y)
++                        if safe and #ids < 6 and ai.reach(u.x, u.y, goal.x, goal.y)
+                                 and not R.tower_risk(memory, u, goal, true) and not exposed(u, goal) then
+                             ids[#ids+1] = u.id
+                         end
