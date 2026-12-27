@@ -89,6 +89,30 @@ games all reached the time limit. Own army size fell by 37 on average
 and 20.5 at the median. The positive deposit changes on all four maps
 warrant a wider test before drawing conclusions about army size.
 
+## Full panel after the order fixes
+
+On the same sixteen maps the combined policy against global reduced
+rapid returns 288 → 0, orders near retired targets 7 → 0, recent-fire
+recalls 11 → 0 and guard repeats 151 → 38. Total stalled releases fell
+from 40 to 30. Both versions launched zero new attacks under an alert.
+2947 went from a win to the time limit. The other 15 outcomes held.
+
+| Measure | Mean change | Median change |
+|---|---:|---:|
+| Own citizen combat deaths | +1.38 | −7 |
+| Enemy citizen combat deaths | −17.44 | −1.5 |
+| Military exchange | +722 | −42.5 |
+| Deposits | +7,059 | +8,597 |
+| Net advantage | −912 | +12,619.5 |
+| Workers | +3.44 | +10.5 |
+| Army | −21.69 | −20.5 |
+| Epoch | −0.38 | 0 |
+
+The full panel includes the four combined screening maps. A different
+pair can have a different shared cutoff on the same map. The weaker
+attack pressure and smaller armies remain open problems. Preserve the
+order fixes while testing their interaction with purchasing and reserves.
+
 ## Reproduce
 
 Use the [Game 6 runner](CLASSIC_GAME_6.md#reproduction) at 464bd73940,
