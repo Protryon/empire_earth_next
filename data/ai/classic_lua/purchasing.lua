@@ -103,6 +103,15 @@ function P.shortfall(floor, owned, paid, additional)
     return math.max(0, math.max(floor - owned, additional) - paid)
 end
 
+-- One class can be useful to several missions. Consume actual production
+-- first, then give matching ordinary orders the mission's priority.
+-- Only the uncovered remainder needs a new request.
+function P.allocate(need, paid, ordinary)
+    local due = math.max(0, need - paid)
+    local shared = math.min(ordinary, due)
+    return due - shared, shared, math.max(0, paid - need)
+end
+
 -- Rebuild a list of open, unpaid needs each step. Priority breaks ties
 -- for the same recruit. The order of the groups themselves is stable.
 local REQUEST_ORDER = {"defense", "siege", "raid"}
@@ -201,11 +210,15 @@ function P.report(view, memory)
             local kind = q.purpose or "ordinary"
             pending[kind] = (pending[kind] or 0) + q.n
             local held = view.deferred[q]
-            local n = held and math.min(q.n, held.n) or 0
-            if n > 0 then blocked[held.why] = (blocked[held.why] or 0) + n end
-            if q.n > n then
+            local left = q.n
+            while held and left > 0 do
+                local n = math.min(left, held.n)
+                blocked[held.why] = (blocked[held.why] or 0) + n
+                left, held = left - n, held.previous
+            end
+            if left > 0 then
                 local why = e > view.epoch + 1 and "epoch" or "next"
-                blocked[why] = (blocked[why] or 0) + q.n - n
+                blocked[why] = (blocked[why] or 0) + left
             end
         end
     end
@@ -1237,6 +1250,26 @@ local function purpose_of(q)
     return q.purpose or "routine"
 end
 
+-- Split priority for this step only. Keep a single underlying order,
+-- so releasing the mission can never withdraw the routine request.
+local function schedule(buckets, q, covered)
+    local kind, n = purpose_of(q), q.n
+    if kind == "routine" and covered then
+        for _, earlier in ipairs({"defense", "siege"}) do
+            local take = math.min(n, covered[earlier] or 0)
+            if take > 0 then
+                local jobs = buckets[earlier]
+                jobs[#jobs+1] = {order=q, n=take, reason=earlier}
+                n, covered[earlier] = n - take, covered[earlier] - take
+            end
+        end
+    end
+    if n > 0 then
+        local jobs = buckets[kind]
+        jobs[#jobs+1] = {order=q, n=n}
+    end
+end
+
 local function payable_units(view, memory, um)
     local buckets = {workers={}, defense={}, siege={}, raid={}, routine={}}
     for e = 1, view.epoch + 1 do
@@ -1247,8 +1280,7 @@ local function payable_units(view, memory, um)
                 unrequest(memory, um, q, q.n)
                 q.n = 0
             elseif q.n > 0 then
-                local jobs = buckets[purpose_of(q)]
-                jobs[#jobs+1] = q
+                schedule(buckets, q, view.coverage and view.coverage[q.class])
             end
         end
     end
@@ -1264,9 +1296,10 @@ end
 
 local function fund(view, memory, jobs, room, hiring)
     local civ = memory.civ
-    for _, q in ipairs(jobs) do
+    for _, job in ipairs(jobs) do
         if room < 1 and not view.deferred then break end
-        local why
+        local q, why = job.order
+        local due = math.min(q.n, job.n)
         -- A promotion can open another training slot within 30 seconds.
         local workers = purpose_of(q) == "workers"
         local hold = workers and civ and civ.garrison and view.time < (civ.garrison_t or 0) + 30000
@@ -1274,12 +1307,12 @@ local function fund(view, memory, jobs, room, hiring)
             why = "cap"
         elseif hold then
             why = "promotion"
-        elseif q.n > 0 then
+        elseif due > 0 then
             if view.era >= ERA.copper and U.hire_for_jobs(memory) then
                 restore_barracks(view, memory, U.class_tech(view, q.class))
             end
             local cost = U.cost(q.class)
-            local count = math.min(q.n, room)
+            local count = math.min(due, room)
             if not P.can_afford(view, memory, cost, count, q.class) then
                 local keep_food = not workers and hiring and 2 * U.workers(view, memory) < view.population
                 count = 0
@@ -1291,14 +1324,16 @@ local function fund(view, memory, jobs, room, hiring)
                 end
             end
             if count > 0 then
-                local made = start_production(view, memory, q, count)
-                q.n, room = q.n - made, room - made
-                if q.n > 0 and view.deferred then
+                local made = start_production(view, memory, q, count, false, job.reason)
+                q.n, room, due = q.n - made, room - made, due - made
+                if due > 0 and view.deferred then
                     why = room < 1 and "cap" or made < count and "producer" or shortage(view, cost)
                 end
             end
         end
-        if view.deferred and why then view.deferred[q] = {why=why, n=q.n} end
+        if view.deferred and why and due > 0 then
+            view.deferred[q] = {why=why, n=due, previous=view.deferred[q]}
+        end
     end
     return room
 end
@@ -1363,7 +1398,8 @@ function P.reconcile(view, memory, groups, siege, defending)
     local um = U.state(memory)
     local wanted, paused = P.requests(groups, siege, defending)
     view.paused = paused
-    local ordinary, pending, supply = {}, {}, {}
+    local ordinary, pending, paid = {}, {}, {}
+    view.coverage = {}
     for _, kind in ipairs(REQUEST_ORDER) do pending[kind] = {} end
     for _, list in ipairs(um.req) do
         for _, q in ipairs(list) do
@@ -1376,10 +1412,15 @@ function P.reconcile(view, memory, groups, siege, defending)
         for _, name in ipairs(ai.keys(pending[kind])) do counts[name] = counts[name] or 0 end
         for _, name in ipairs(ai.keys(counts)) do
             local need = counts[name]
-            local have = supply[name]
-            if not have then have = U.production(view, name) + (ordinary[name] or 0) end
-            local missing = P.shortfall(0, 0, have, need)
-            supply[name] = math.max(0, have - need)
+            local available = ordinary[name] or 0
+            local missing, shared, left = P.allocate(need, paid[name] or U.production(view, name), available)
+            paid[name], ordinary[name] = left, available - shared
+            if shared > 0 and kind ~= "raid" then
+                -- The routine queue already precedes the raid queue.
+                local covered = view.coverage[name] or {}
+                covered[kind] = shared
+                view.coverage[name] = covered
+            end
             local old = pending[kind][name] or 0
             if old > missing then
                 P.cancel_units(memory, name, old - missing, kind)

@@ -170,6 +170,35 @@ P.train_units(view, memory)
 P.report(view, memory)
 assert(logs[#logs]:find("deferred=[batch=2]", 1, true) and #orders == 1)
 
+-- A standing order can supply both a guard and an expedition. The
+-- guarded slice gets first call on room. The rest stays behind siege.
+reset()
+view.population_cap = view.population + 3
+P.request_unit(view, memory, pike, 6)
+guard.slots, raid.slots = slots(pike, pike), slots(gun, gun, pike)
+P.reconcile(view, memory, {raid, guard}, siege, false)
+assert(um.waiting[pike] == 6 and ledger.iron == 180)
+P.train_units(view, memory)
+assert(table.concat(orders, ",") == table.concat({pike, pike, gun}, ","),
+    "inherited guard priority must cover exactly two soldiers")
+assert(view.receipts.defense == 2 and view.receipts.siege == 1)
+assert(um.waiting[pike] == 4 and um.waiting[gun] == 1)
+P.report(view, memory)
+assert(logs[#logs]:find("deferred=[cap=5]", 1, true))
+P.reconcile(view, memory, {}, siege, true)
+assert(um.waiting[pike] == 4 and um.waiting[gun] == 0 and production[pike] == 2)
+assert(ledger.iron == 180 and ledger.gold == 150, "withdrawing the request erased paid or routine supply")
+
+-- A paid defender must not give a second recruit the same priority.
+reset()
+view.population_cap = view.population + 2
+production[pike] = 1
+P.request_unit(view, memory, pike, 6)
+P.reconcile(view, memory, {guard, raid}, siege, false)
+P.train_units(view, memory)
+assert(orders[1] == pike and orders[2] == gun and view.receipts.defense == 1)
+raid.slots, guard.slots = slots(gun, pike), slots(pike)
+
 -- Denied work cannot consume room, money or cancel another order.
 reset()
 refused = pike
