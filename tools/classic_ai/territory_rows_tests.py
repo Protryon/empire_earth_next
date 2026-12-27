@@ -62,6 +62,12 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual((row["recent_deposited"], row["recent_enemy_deposited"]), (23, 19))
         self.assertEqual((row["recent_military_cost"], row["recent_enemy_military_cost"]), (120, 60))
 
+        # The game clock can be old even when the log starts moments ago.
+        row = report.deliveries(lines, 2, 600500, values, recent_prices=prices, start_ms=501)
+        self.assertIsNone(row["recent_military_cost"])
+        self.assertIsNone(row["recent_enemy_deposited"])
+        self.assertEqual(row["enemy_deposited"], 37)
+
     def test_incomplete_ten_minutes_is_missing(self):
         row = report.deliveries(self.lines, 1, 500, self.values, recent_prices={})
         self.assertIsNone(row["recent_deposited"])

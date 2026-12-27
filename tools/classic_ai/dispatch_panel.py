@@ -29,11 +29,14 @@ MEASURES = (
     "land_combat_deaths", "enemy_land_combat_deaths", "workers", "enemy_workers",
     "army", "enemy_army", "strength", "enemy_strength", "epoch", "raids_sent", "lost_buildings",
 )
+OPENING_FIELDS = (
+    "granary_sites", "initial_plots", "built_farm_samples", "staffed_farm_samples", "unfinished_farm_samples",
+)
 BOTH = (
     "epoch", "copper_ms", "bronze_ms", "workers", "working", "boats", "idle", "gatherer_minutes",
     "army", "strength", "towers", "lost_army", "lost_buildings", "military_cost", "worker_cost",
     "land_combat_deaths", "land_off_map", "lost_land", "lost_boats", "support_cost", "raids_sent",
-    "granary_sites", "initial_plots", "built_farm_samples", "staffed_farm_samples", "unfinished_farm_samples",
+    *OPENING_FIELDS,
     "lost_farms", "lost_granaries", "low_metal_samples", "deposited", "stock",
     *("deposited_" + r for r in duel.RESOURCES),
 )
@@ -171,6 +174,27 @@ def strategy_metrics(row):
     return result
 
 
+def exchange_row(row, folder, seat, label, prices, *, start_ms=None):
+    """Summarize one side of an already time-matched pair, with the changed seat first."""
+    row = territory_rows.orient(row, seat)
+    end = row["last_sample_ms"]
+    log = folder / "game.log"
+    row.update(territory_rows.deliveries(duel.game_log.path_lines(log), seat, end, row,
+                                         recent_prices=prices, start_ms=start_ms or 0))
+    with (folder / "trace").open(errors="replace") as trace:
+        if any("next.error" in line for line in trace):
+            raise ValueError(f"Lua error in {folder}")
+    result = dict(seed=row["seed"], seat=seat, policy=label, sample_ms=end, end_ms=row["end_ms"],
+                  result=row["result"], **strategy_metrics(row),
+                  deposit_net_advantage=row["deposit_net_advantage"])
+    for prefix in ("", "enemy_"):
+        for key in BOTH:
+            # Resumed logs lack the first planting at existing granaries.
+            if start_ms is None or key not in OPENING_FIELDS:
+                result[prefix+key] = row[prefix+key]
+    return result
+
+
 def score(root, labels, seed, prices, seconds=None):
     seat = 1 + seed % 2
     folders = [root / str(seed) / f"{seat}-{label}" for label in labels]
@@ -178,19 +202,9 @@ def score(root, labels, seed, prices, seconds=None):
     if rows[0]["last_sample_ms"] != rows[1]["last_sample_ms"]:
         raise ValueError(f"sample mismatch on seed {seed}")
     for row, folder, label in zip(rows, folders, labels, strict=True):
-        row = territory_rows.orient(row, seat)
-        end = row["last_sample_ms"]
         log = folder / "game.log"
-        row.update(territory_rows.deliveries(duel.game_log.path_lines(log), seat, end, row, recent_prices=prices))
-        with (folder / "trace").open(errors="replace") as trace:
-            if any("next.error" in line for line in trace):
-                raise ValueError(f"Lua error in {folder}")
-        result = dict(seed=seed, seat=seat, policy=label, sample_ms=end, end_ms=row["end_ms"],
-                      result=row["result"], **strategy_metrics(row),
-                      deposit_net_advantage=row["deposit_net_advantage"])
-        for prefix in ("", "enemy_"):
-            for key in BOTH:
-                result[prefix+key] = row[prefix+key]
+        end = row["last_sample_ms"]
+        result = exchange_row(row, folder, seat, label, prices)
         result.update(dispatch(duel.game_log.path_lines(log), seat, end))
         result.update(progress(duel.game_log.path_lines(log), seat, end))
         yield result

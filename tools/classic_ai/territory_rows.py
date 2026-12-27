@@ -174,11 +174,13 @@ def metal_summary(values, log, seat, end):
 RECENT_MS = 10 * 60000
 
 
-def deliveries(lines, seat, end, values, *, recent_prices=None):
+def deliveries(lines, seat, end, values, *, recent_prices=None, start_ms=0):
     """Separate deposits from other credits, optionally tracing the last ten minutes too."""
     resources = local_bank.duel.RESOURCES
     recent = {player: Counter() for player in (1, 2)}
+    # A resume inherits the game clock but starts new accounting.
     start = end - RECENT_MS
+    complete = start >= start_ms
     loads = {player: dict.fromkeys(resources, 0) for player in (1, 2)}
     traced, finished = set(), set()
     cutoff = f"EE-GAME {end} p"
@@ -194,7 +196,7 @@ def deliveries(lines, seat, end, values, *, recent_prices=None):
             continue
         if not line.startswith("EE-AI "):
             continue
-        death = recent_prices is not None and start >= 0 and ".death unit=" in line
+        death = recent_prices is not None and complete and ".death unit=" in line
         if not death and " - deposit " not in line and " cp start " not in line:
             continue
         _, ms, owner, source, event, body = line.split(maxsplit=5)
@@ -240,7 +242,7 @@ def deliveries(lines, seat, end, values, *, recent_prices=None):
             # A short log has no complete ten-minute interval. Never
             # extrapolate a partial opening to the full window.
             for key, label in (("deposited", "deposited"), ("military", "military_cost")):
-                result["recent_" + prefix + label] = recent[player][key] if start >= 0 else None
+                result["recent_" + prefix + label] = recent[player][key] if complete else None
     result["deposit_net_advantage"] = (int(values["net_advantage"]) - result["other_income"]
                                        + result["enemy_other_income"])
     return result
