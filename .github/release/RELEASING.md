@@ -8,7 +8,9 @@ Every push to `main` starts [release](https://github.com/Protryon/empire_earth_n
 A running release finishes before the latest queued push starts. No version tag is needed.
 
 - Windows x86-64, Linux x86-64 and macOS Apple Silicon build from one commit. Each package checks the
-  lobby identity embedded in its executable and records it in `BUILD.txt`.
+  lobby identity embedded in its executable and records it in `BUILD.txt`. Linux and macOS unpack the
+  archive and run the game's 30-frame startup test. Check for a warning if the Mac runner lacks a display
+  or Metal adapter.
 - The [WebAssembly job](../workflows/wasm.yml) tests the game and lobby, deploys them together to
   [play.eenext.workers.dev](https://play.eenext.workers.dev/) and compares the public files with the tested
   build. Only `main` has access to the [production environment](../../tools/wasm/README.md#continuous-deployment).
