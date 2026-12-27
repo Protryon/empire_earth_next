@@ -202,7 +202,12 @@ local function drop_site(view, memory, class, target, radius)
             local r = math.max(1, R.class_of(target.type).size or 1)
             local function fits(ax, ay)
                 local ok, bx, by = B().drop_footprint_fits(class, ax, ay)
-                if ok then return true end
+                if ok then
+                    if target.kind ~= "wood" or not B().blocks_cutters(view, memory, class, ax, ay) then return true end
+                    blocked = blocked or {}
+                    blocked[ax .. "," .. ay] = true
+                    return false
+                end
                 blocked = blocked or {}
                 for dx = 0, s - 1 do
                     for dy = 0, s - 1 do

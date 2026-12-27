@@ -1,0 +1,52 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -3709,6 +3709,29 @@
+     return crew
+ end
+
++-- Two accepted trips followed by a third request from the same tile
++-- mean the worker never got away. Let unblocked citizens fill in.
++local function crew_waiting(trip, c, now)
++    local seen = trip and trip.starts and trip.starts[c.id]
++    return seen and seen.x == c.x and seen.y == c.y
++        and seen.tries >= 2 and now - seen.time < 60000
++end
++
++local function track_crew(trip, u, ids, now)
++    trip.starts = trip.starts or {}
++    for _, id in ipairs(ids) do
++        local c = R.unit(id)
++        if c and R.d2(c.x, c.y, u.x, u.y) > 16 then
++            local t = trip.starts[id]
++            local count = t and t.x == c.x and t.y == c.y and now - t.time < 30000 and t.tries + 1 or 1
++            trip.starts[id] = {x=c.x, y=c.y, time=now, tries=count}
++            if count == 2 then
++                print(string.format("classic_lua promote.repeat id=%d worker=%d pos=%d,%d", u.id, id, c.x, c.y))
++            end
++        end
++    end
++end
++
+ local function fill_garrison(view, memory, id)
+     local u = R.unit(id)
+     if u == nil then
+@@ -3744,7 +3767,11 @@
+         end
+     end
+     local ids, blocked = {}, false
++    local tracking = view.era >= ERA.copper and U.hire_for_jobs(memory)
++    local prior = tracking and memory.civ and memory.civ[u.type == C.town_center and "fortress_trip" or "settlement_trip"]
++    if prior and (prior.id ~= id or prior.room ~= vacancies) then prior = nil end
+     local function can_enter(c)
++        if crew_waiting(prior, c, view.time) then return false end
+         if not ai.reach(c.x, c.y, u.x, u.y) then return false end
+         if not R.travel_clear(memory, c, u, "garrison", true) then
+             blocked = true
+@@ -3801,6 +3828,7 @@
+             memory.civ.settlement_crew = crew
+         end
+         if trip then
++            if sent == #ids then track_crew(trip, u, ids, view.time) end
+             local lead = R.unit(ids[1])
+             if lead and R.d2(lead.x, lead.y, u.x, u.y) <= 10 * 10 then
+                 trip.near = trip.near + 1

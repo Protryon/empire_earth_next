@@ -29,6 +29,68 @@ function M.drop_footprint_fits(class, x, y)
     return true
 end
 
+-- A settlement or factory can seal lumberjacks between the trees
+-- and a shoreline. Check the land region on each side without the
+-- proposed footprint. A one-tile shift can still trap seven tiles.
+-- Bound the search so a site check never walks the whole continent.
+local MAX_POCKET_TILES = 12
+
+function M.blocks_cutters(view, memory, class, x, y)
+    local origin = ai.tile(x, y)
+    local land = origin and origin.continent
+    if not land or land == 0 then return false end
+    local size = math.max(1, R.class_of(class).size or 1)
+    local seen, outside, pocket = {}, false
+    local function visit(a, b, area)
+        if a >= x and a < x + size and b >= y and b < y + size then return end
+        local key = a * 65536 + b
+        if seen[key] ~= nil then
+            -- An earlier closed area was searched completely. Reaching
+            -- another search from an unvisited tile means it was open.
+            if seen[key] and seen[key] ~= area then area.open = true end
+            return
+        end
+        local tile = ai.tile(a, b)
+        if tile and not tile.continent then
+            area.open = true  -- no evidence of a dead end in unexplored terrain
+            return
+        end
+        if not tile or tile.continent ~= land then
+            seen[key] = false
+            return
+        end
+        seen[key] = area
+        area.n = area.n + 1
+        if area.n > MAX_POCKET_TILES then area.open = true end
+        if not area.open then visit(a - 1, b, area) end
+        if not area.open then visit(a + 1, b, area) end
+        if not area.open then visit(a, b - 1, area) end
+        if not area.open then visit(a, b + 1, area) end
+    end
+    local function edge(a, b)
+        if seen[a * 65536 + b] ~= nil then return end
+        local area = {n=0, x=a, y=b}
+        visit(a, b, area)
+        if area.n == 0 then return end
+        if area.open then outside = true else pocket = area end
+    end
+    for i = 0, size - 1 do
+        edge(x - 1, y + i)
+        edge(x + size, y + i)
+        edge(x + i, y - 1)
+        edge(x + i, y + size)
+    end
+    -- A small island by itself does not prove the site cuts a route.
+    if not outside or not pocket then return false end
+    local rm = R.state(memory)
+    if view.time >= (rm.next_exit_log or 0) then
+        print(string.format("classic_lua build.exit cls=%s tile=%d,%d cut=%d,%d n=%d",
+            class, x, y, pocket.x, pocket.y, pocket.n))
+        rm.next_exit_log = view.time + 60000
+    end
+    return true
+end
+
 function M.state(memory)
     local bm = memory.bm
     if bm == nil then
@@ -778,12 +840,13 @@ end
 
 -- Leave room around the building if possible. In a crowded town
 -- check the entire footprint before accepting a tighter site.
-local function close_to_town(class, tx, ty, near, last)
+local function close_to_town(view, memory, class, tx, ty, near, last)
     local x, y = R.find_site(class, tx, ty, {min = near, max = 12, margin = true, safe = true})
     if x and d2(x, y, tx, ty) <= 144 then return x, y end
     for ring = near + 2, last do
         x, y = R.find_site(class, tx, ty, {min = ring, max = ring, safe = true})
-        if x and d2(x, y, tx, ty) <= 144 and M.drop_footprint_fits(class, x, y) then
+        if x and d2(x, y, tx, ty) <= 144 and M.drop_footprint_fits(class, x, y)
+                and not M.blocks_cutters(view, memory, class, x, y) then
             return x, y
         end
         if R.site_budget_spent() then return nil end
@@ -815,7 +878,7 @@ local function find_center_site(view, memory, class)
     if class == C.hospital and #list > 0 and view.era >= ERA.copper and not memory.t.deathmatch then
         local tx, ty = R.town(view)
         if tx and #ai.units{type = class, near = {tx, ty, 12}, limit = 1} == 0 then
-            local x, y = close_to_town(class, tx, ty, 3, 11)
+            local x, y = close_to_town(view, memory, class, tx, ty, 3, 11)
             if x or R.site_budget_spent() then return x, y end
         end
     end
@@ -838,7 +901,7 @@ local function find_production_site(view, memory, class)
     if first_factory(view, memory, class) then
         local tx, ty = R.town(view)
         if tx then
-            local x, y = close_to_town(class, tx, ty, 4, 12)
+            local x, y = close_to_town(view, memory, class, tx, ty, 4, 12)
             if x or R.site_budget_spent() then return x, y end
         end
     end

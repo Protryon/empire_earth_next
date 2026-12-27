@@ -1,0 +1,11 @@
+--- a/data/ai/classic_lua/build.lua
++++ b/data/ai/classic_lua/build.lua
+@@ -32,7 +32,7 @@
+ -- A tight site can close the only exit from a small patch of land
+ -- between trees or against the coast. Remove the proposed footprint
+ -- from the local walkable tiles and look for a stranded worker area.
+-local POCKET = 6
++local POCKET = 12
+
+ function M.blocks_cutters(view, memory, class, x, y)
+     local origin = ai.tile(x, y)

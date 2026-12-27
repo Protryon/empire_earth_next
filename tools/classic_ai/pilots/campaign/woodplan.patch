@@ -1,0 +1,32 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -216,6 +216,29 @@
+     end
+     if not R.crew_clear(memory, ids, kind, site, other) then
+         return "failed", "unsafe_dispatch", 0
++    end
++    if command == ai.build and ((x == 78 and y == 73) or (x == 55 and y == 21)
++            or (x == 62 and y == 20) or (x == 45 and y == 54) or x == 49 and y == 89) then
++        local th = {}
++        for _, id in ipairs(ai.resources{source="tree",near={x,y,10}}) do
++            local u = ai.unit(id)
++            if u then th[u.x*1000+u.y] = true end
++        end
++        for _, id in ipairs(ai.units{near={x,y,9}}) do
++            local u = ai.unit(id)
++            if u and (u.category == "citizen" or u.category == "building") then
++                print(string.format("classic_lua wood.local id=%d cls=%s at=%d,%d action=%s", id,u.type,u.x,u.y,u.action or "-"))
++            end
++        end
++        for b = y-4,y+6 do
++            local line = {}
++            for a = x-4,x+7 do
++                local u = ai.tile(a,b) or {}
++                local t = ai.area(a,b) or {}
++                line[#line+1] = string.format("%s%d/%d/%d/%d", th[a*1000+b] and "*" or "", u.continent or -1,u.sea or -1,t.category or -1,u.terrain or -1)
++            end
++            print(string.format("classic_lua wood.plan build=%s at=%d,%d y=%d row=%s",arg,x,y,b,table.concat(line,",")))
++        end
+     end
+     local status, reason, sent, foundation = issue(view, kind, command, ids, ...)
+     if status == "ok" and sent == #ids then

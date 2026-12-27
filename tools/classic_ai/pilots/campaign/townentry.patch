@@ -1,0 +1,13 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -3792,6 +3792,10 @@
+         -- progress. Otherwise each failed trip restarts the timeout.
+         local trip, wait = promotion_trip(view, memory, u, vacancies)
+         if wait then return end
++        local c = R.unit(ids[1])
++        print(string.format("classic_lua promote.offer id=%d type=%s pos=%d,%d hp=%d built=%d room=%d held=%d n=%d first=%d old=%s from=%d,%d target=%d available=%d near=%d orders=%d",
++            id, u.type, u.x, u.y, u.hp, u.built and 1 or 0, vacancies, u.garrisoned or 0, #ids, c.id,
++            c.action or "none", c.x, c.y, c.target or -1, room, trip and trip.near or -1, trip and trip.orders or -1))
+         local status, reason, sent = P.send_crew(view, memory, ids, ai.garrison, id)
+         if crew and reason == "unsafe_dispatch" then release_settlement(memory.civ) end
+         if status ~= "ok" or sent == 0 then return end

@@ -1,0 +1,58 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -3709,6 +3709,39 @@
+     return crew
+ end
+
++-- A worker who has not left the same distant tile in several tries
++-- cannot prove that the doorway itself is blocked. Give another
++-- worker a turn without pausing the whole upgrade.
++local function stationary_crew(memory, u, vacancies, c, now)
++    local t = memory.civ and memory.civ.settlement_trip
++    if not t or t.id ~= u.id or t.room ~= vacancies or not t.stations then return false end
++    local r = t.stations[c.id]
++    if not r or r.x ~= c.x or r.y ~= c.y or now >= (r.wait or 0) then return false end
++    return #ai.units{type = C.town_center, built = true, limit = 1} > 0
++        or #ai.units{type = C.capitol, built = true, limit = 1} > 0
++end
++
++local function watch_starts(trip, u, ids, now)
++    for _, id in ipairs(ids) do
++        local c = R.unit(id)
++        if c and R.d2(c.x, c.y, u.x, u.y) > 10 * 10 then
++            trip.stations = trip.stations or {}
++            local r = trip.stations[id]
++            if not r or r.x ~= c.x or r.y ~= c.y or now - r.last > 30000 then
++                r = {x=c.x, y=c.y, n=0, first=now}
++                trip.stations[id] = r
++            end
++            r.last, r.n = now, r.n + 1
++            if r.n >= 8 and now - r.first >= 30000 then
++                r.wait = now + 60000
++                print(string.format("classic_lua promote.station id=%d worker=%d from=%d,%d n=%d", u.id, id, c.x, c.y, r.n))
++            end
++        elseif trip.stations then
++            trip.stations[id] = nil
++        end
++    end
++end
++
+ local function fill_garrison(view, memory, id)
+     local u = R.unit(id)
+     if u == nil then
+@@ -3745,6 +3778,7 @@
+     end
+     local ids, blocked = {}, false
+     local function can_enter(c)
++        if crew and stationary_crew(memory, u, vacancies, c, view.time) then return false end
+         if not ai.reach(c.x, c.y, u.x, u.y) then return false end
+         if not R.travel_clear(memory, c, u, "garrison", true) then
+             blocked = true
+@@ -3801,6 +3835,7 @@
+             memory.civ.settlement_crew = crew
+         end
+         if trip then
++            if crew and sent == #ids then watch_starts(trip, u, ids, view.time) end
+             local lead = R.unit(ids[1])
+             if lead and R.d2(lead.x, lead.y, u.x, u.y) <= 10 * 10 then
+                 trip.near = trip.near + 1

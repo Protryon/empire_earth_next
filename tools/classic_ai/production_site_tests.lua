@@ -62,10 +62,15 @@ for _, class in ipairs({C.barracks, C.archery_range, C.stable, C.siege_factory, 
 end
 
 -- The first factory can fit in a crowded town. Reject the corner
--- outside the radius, then both sites overlapping a blocked corner.
+-- outside the radius, both sites overlapping a blocked corner, and
+-- the one closing a pocket with three trees below the foundation.
 view.era, has_factory = ERA.bronze, false
 R.begin_step(view)
 local attempts = 0
+ai.tile = function(x, y)
+    local tree = y == 22 and (x == 27 or x == 29) or y == 23 and x == 28
+    return {continent = tree and 0 or 1}
+end
 R.class_of = function(class) assert(class == C.siege_factory) return {size=2} end
 ai.can_place = function(class, x, y)
     assert(class == C.siege_factory)
@@ -82,7 +87,7 @@ ai.find_site = function(class, x, y, opts)
     return 20 + opts.min, 20
 end
 local fx, fy = B.find_site(view, memory, C.siege_factory)
-assert(fx == 28 and fy == 20 and attempts == 4)
+assert(fx == 29 and fy == 20 and attempts == 5)
 memory.t.deathmatch = true
 find(C.siege_factory, ERA.bronze, true, 1)
 memory.t.deathmatch = false

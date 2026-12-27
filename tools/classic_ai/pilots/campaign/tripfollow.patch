@@ -1,0 +1,19 @@
+--- a/data/ai/classic_lua/strategy.lua
++++ b/data/ai/classic_lua/strategy.lua
+@@ -624,6 +624,16 @@
+     -- A single shared picture of home, the free pool and open jobs.
+     -- Movement reports unmet needs. Buying follows assignment so an
+     -- existing recruit always gets a chance to fill a slot for free.
++    if view.time >= 5103000 and view.time <= 5166000 or view.time >= 6311000 and view.time < 6420000 then
++        for _, id in ipairs({16777265,16777546,16777311,16777529,16777305,16777346,16777377}) do
++            local c = ai.unit(id)
++            if c then
++                print(string.format("classic_lua travel.test id=%d cls=%s from=%d,%d goal=%s xy=%d,%d target=%d stalled=%s wait=%s inside=%s held=%s full=%s hp=%d",
++                    c.id, c.type, c.px, c.py, c.action or "-", c.tx or -1, c.ty or -1, c.target or -1, tostring(c.stalled), tostring(c.waiting),
++                    tostring(c.inside), tostring(c.held), tostring(c.garrisoned), c.hp))
++            end
++        end
++    end
+     P.forecast(view, memory)
+     E.update(view, memory)
+     EXPLORE.step(view, memory)

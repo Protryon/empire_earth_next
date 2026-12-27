@@ -1,0 +1,66 @@
+--- a/data/ai/classic_lua/build.lua
++++ b/data/ai/classic_lua/build.lua
+@@ -27,6 +27,37 @@
+         end
+     end
+     return true
++end
++
++-- A lumberjack can work in the single open tile between three
++-- trees. A foundation on the fourth side would cut off the trip
++-- back to storage. Check only the tiles along the four edges.
++function M.blocks_cutters(class, x, y)
++    local size = math.max(1, R.class_of(class).size or 1)
++    local ids = ai.resources{source="tree", near={x, y, 2 * size + 1}}
++    if #ids < 3 then return false end
++    local cols = ai.get(ids, {"x", "y"})
++    local trees = {}
++    for k = 1, #ids do
++        local a, b = cols.x[k], cols.y[k]
++        if a and b then
++            trees[a] = trees[a] or {}
++            trees[a][b] = true
++        end
++    end
++    local function tree(a, b) return trees[a] and trees[a][b] end
++    local function closed(a, b, dx, dy)
++        return not tree(a, b) and tree(a + dx, b + dy)
++            and tree(a - dy, b + dx) and tree(a + dy, b - dx)
++    end
++    for i = 0, size - 1 do
++        if closed(x - 1, y + i, -1, 0) or closed(x + size, y + i, 1, 0)
++                or closed(x + i, y - 1, 0, -1) or closed(x + i, y + size, 0, 1) then
++            print(string.format("classic_lua build.exit cls=%s tile=%d,%d side=%d", class, x, y, i))
++            return true
++        end
++    end
++    return false
+ end
+
+ function M.state(memory)
+@@ -783,7 +814,8 @@
+     if x and d2(x, y, tx, ty) <= 144 then return x, y end
+     for ring = near + 2, last do
+         x, y = R.find_site(class, tx, ty, {min = ring, max = ring, safe = true})
+-        if x and d2(x, y, tx, ty) <= 144 and M.drop_footprint_fits(class, x, y) then
++        if x and d2(x, y, tx, ty) <= 144 and M.drop_footprint_fits(class, x, y)
++                and not M.blocks_cutters(class, x, y) then
+             return x, y
+         end
+         if R.site_budget_spent() then return nil end
+--- a/data/ai/classic_lua/econ.lua
++++ b/data/ai/classic_lua/econ.lua
+@@ -202,7 +202,12 @@
+             local r = math.max(1, R.class_of(target.type).size or 1)
+             local function fits(ax, ay)
+                 local ok, bx, by = B().drop_footprint_fits(class, ax, ay)
+-                if ok then return true end
++                if ok then
++                    if target.kind ~= "wood" or not B().blocks_cutters(class, ax, ay) then return true end
++                    blocked = blocked or {}
++                    blocked[ax .. "," .. ay] = true
++                    return false
++                end
+                 blocked = blocked or {}
+                 for dx = 0, s - 1 do
+                     for dy = 0, s - 1 do
