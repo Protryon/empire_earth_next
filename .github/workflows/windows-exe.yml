@@ -1,7 +1,7 @@
 name: windows-exe
 on:
   push:
-    branches: [rust]
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: write
@@ -39,7 +39,7 @@ jobs:
           if ! gh release view windows-exe -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create windows-exe -R "$GITHUB_REPOSITORY" \
               --title "Windows exe (rolling)" --prerelease --target "$GITHUB_SHA" \
-              --notes "The newest Windows x86_64 EE-AOC.exe built from the rust branch."
+              --notes "The newest Windows x86_64 EE-AOC.exe built from the main branch."
           fi
           gh release upload windows-exe -R "$GITHUB_REPOSITORY" --clobber EE-AOC.exe
           if [ -f EE-AOC.pdb ]; then

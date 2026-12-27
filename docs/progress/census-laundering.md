@@ -94,7 +94,7 @@ No sim-visible change is allowed: the oracle must stay identical.
 
 ### Checks for every merge (state the numbers in the report)
 
-- **Census:** `python -I tools/port/unsafe_census.py --ratchet origin/rust`, per crate, before → after. Every rise
+- **Census:** `python -I tools/port/unsafe_census.py --ratchet origin/main`, per crate, before → after. Every rise
   is explained.
 - **No laundering:** for every changed fn, show that there are:
   - no new safe fns that take an integer or pointer and dereference it;

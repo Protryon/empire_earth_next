@@ -335,9 +335,9 @@ settings, two seats, four draws and checks as the
 the candidate seat gets `roll-mining.patch` followed by
 `roll-paymine.patch`. No Hand Axe rule and no changes to
 guards or repairs. Use the existing guided build with
-the live balance API. Verify the API on the current
-Rust branch and check the precise script against the
-pilot before enabling anything.
+the live balance API. Verify the API on `origin/main`
+and compare the precise script with the pilot before
+enabling anything.
 
 Check all special requests and the actual balance left
 at payment. The selection rule requires eight assigned

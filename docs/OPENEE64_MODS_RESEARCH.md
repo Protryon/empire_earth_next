@@ -5,8 +5,8 @@ planned in [MODS_MISSING_PLAN.md](MODS_MISSING_PLAN.md). The question was: can t
 [OpenEE64](https://github.com/Empire-Unearthed/OpenEE64) (Setrilo), and what would it take? Setrilo gave permission, and
 OpenEE64's format is the mod format of this game.
 
-Read at: OpenEE64 `develop` 3bbb546d; ours `origin/rust` 183c9ea6a, where the work would land. `main` is about 9,000
-commits behind it, and file references below are to `rust`. Related: [MODDING_PLAN.md](MODDING_PLAN.md) phase 3,
+This study used OpenEE64 `develop` at `3bbb546d` and our former `rust` branch at `183c9ea6a`.
+File references describe those revisions. Current work lands on `main`. See [MODDING_PLAN.md](MODDING_PLAN.md) phase 3,
 [MODERNIZATION_PLAN.md](MODERNIZATION_PLAN.md) G7, H7 and H8.
 
 ## 1. Summary

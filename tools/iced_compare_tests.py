@@ -1296,10 +1296,10 @@ class IcedReferenceRatchetTests(unittest.TestCase):
             self.assertEqual(sorted(ex['milestones']), sorted(iced_compare.EXPECTED_MILESTONES[exercise]), exercise)
 
     def test_ratchet_against_the_branches(self):
-        """The committed manifest and iced_compare's limits against origin/main's and origin/rust's (each that has a
-        manifest): a loosening fails unless a commit since that base carries an `Owner-approved:` line; a changed
-        frozen A always fails. EE_ICED_RATCHET_BASES names other bases (comma-separated)."""
-        bases = [b for b in os.environ.get('EE_ICED_RATCHET_BASES', 'origin/main,origin/rust').split(',') if b]
+        """Compare the committed manifest and limits with origin/main. Loosening requires an
+        `Owner-approved:` line in a commit since the base. A changed frozen A always fails.
+        EE_ICED_RATCHET_BASES names other bases (comma-separated)."""
+        bases = [b for b in os.environ.get('EE_ICED_RATCHET_BASES', 'origin/main').split(',') if b]
         manifest = icref.load_manifest()
         checked = 0
         for base in bases:

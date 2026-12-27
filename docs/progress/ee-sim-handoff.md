@@ -2,7 +2,7 @@
 
 See [One authoritative simulation tick](ee-sim-deterministic-engine.md) for the current migration order and completion criteria.
 
-Round 282, 2026-12-18. Integrated checkpoint `9bf9e948f5`. Fetch `origin/rust`
+Round 282, 2026-12-18. Integrated checkpoint `9bf9e948f5`. Fetch `origin/main`
 and measure again if the tip has moved. The main merge belongs to the coordinator.
 
 See the [current progress table](ee-sim-burndown.md) for all measured families.
@@ -26,7 +26,7 @@ entry point or a specific reason to release the borrow and resume. Never
 hold the borrow across reentrant output delivery. Track both direct sites
 and the remaining internal callers. Deleting a wrapper alone is insufficient.
 Run verification in parallel with the migration on frozen code when useful.
-Push verified checkpoints to `origin/rust`. Leave unrelated local files
+Push verified checkpoints to `origin/main`. Leave unrelated local files
 alone. Never force-push.
 
 Given the same initial state, content, seeds and ordered inputs, independent
@@ -49,8 +49,8 @@ checks. Older build examples refer to the former C++ build. See
 Run from the repository root. Save the starting revision before making edits.
 
 ```sh
-git fetch origin rust
-base=$(git rev-parse origin/rust)
+git fetch origin main
+base=$(git rev-parse origin/main)
 git status -sb
 git worktree list
 python3 -I tools/port/unsafe_census.py --world-sites ee_sim
@@ -3295,6 +3295,6 @@ files changed.
 [The checks](../PORTING.md#the-checks) on the new tip, including the remaining
 capture seeds, both save/load runs, retail data checks and
 UI tours. Report exact coverage and any missing checks to the coordinator.
-Fetch again before publishing, confirm `origin/rust` is an ancestor of the
-tested commit, push that commit to `refs/heads/rust` and verify the remote
+Fetch again before publishing, confirm `origin/main` is an ancestor of the
+tested commit, push that commit to `refs/heads/main` and verify the remote
 SHA. If the remote advanced, integrate the new changes and retest.

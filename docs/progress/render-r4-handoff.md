@@ -387,7 +387,7 @@ This is where the next coordinator of the idiomatic-renderer work starts. The wo
 
 - No lane has unmerged work. The lane worktrees (`C:/Users/max/Desktop/empire_earth_next-<lane>`: `r4-gx`, `r4-ge`,
   `r4-gfx`, `r4-dx7`, `r4-geval-3`, `p0-gamecpp`) can be removed with their branches; everything on them is on `rust`.
-- The next coordinator starts new lanes from `origin/rust`. Run the next batch's full checks against the batch 10
+- The next coordinator starts new lanes from `origin/main`. Run the next batch's full checks against the batch 10
   render reference above.
 
 ## The goal and how far it got
@@ -508,8 +508,8 @@ environment owners). The owner accepted it: idiom wins over the unsafe count.
   - `tools/eemodel/eemodel.py cppgate` when model loading changes.
 - **Known render noise:** the row-814 strip (0.0202%), volcano lava streaks (up to about 1.45%), and GX read-back
   timeouts under load. Rerun a failed shot once.
-- **Push:** merge `origin/rust` into `render-batch`, run clippy, then `git push origin HEAD:rust`.
-  - Other machines push gamecpp changes to `rust` often, so the merge regularly conflicts in ee_game's gamecpp,
+- **Push:** merge `origin/main` into `render-batch`, run clippy, then `git push origin HEAD:main`.
+  - Other machines push gamecpp changes to `main` often, so the merge regularly conflicts in ee_game's gamecpp,
     physics and sim_driver files. p0-gamecpp resolved those merges on a side branch, because it knows the record
     code: keep rust's logic, re-apply the accessors on top, keep r4-gfx's types.
 - **Merging:** git rerere is on and shared, so recorded resolutions come back. Most doc conflicts are both sides

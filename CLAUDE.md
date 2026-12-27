@@ -301,10 +301,10 @@ Before merging or pushing any code change, all of these are required:
 
 ## Git
 
-- Port work happens on `rust`, the staging branch; `main` only takes a `rust` tip after the full check (gates
-  included) passes on it, and is then merged back into `rust` (docs/PORTING.md, "Branches and the flow of work").
-- For parallel agents, create worktrees by hand (`git worktree add -b <name> ../empire_earth_next-<name> origin/rust`;
-  `main` for work that targets main directly), merge them back with `--no-ff`, then remove them.
+- Use `main` for integration and publication. Start from `origin/main`, validate the changes as usual and push the
+  tested commit to `main`. See [the branch workflow](docs/PORTING.md#branches-and-the-flow-of-work).
+- For parallel agents, create worktrees by hand with
+  `git worktree add -b <name> ../empire_earth_next-<name> origin/main`, merge them back with `--no-ff`, then remove them.
 - Merge, never rebase: both for upstream (see PORT.md "Upstream sync") and for `origin/main` when a push is
   rejected. The owner also pushes from other machines (e.g. macOS), so fetch before pushing.
 - Never push to the `upstream` remote (its push URL is disabled on purpose). Nothing about this repository goes to

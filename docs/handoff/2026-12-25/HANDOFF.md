@@ -9,7 +9,7 @@ say so. `CLAUDE.md` has the project's rules, `docs/PORTING.md` how lanes and bra
 - After it came 8cbc7e45cc, a repair of the file search: GitHub's Windows job had failed on 138db18df0 with two tests
   (`fs::golden_spec`), while its Linux job passed. **First thing to do: see whether the `ci` run of 8cbc7e45cc, or of
   a later commit, is green on Windows.** These tests run on Windows only.
-- Another session of the owner pushes to `rust` too (Classic AI trials, the renderer's speed). Fetch before you push,
+- Another session of the owner pushes to `main` too (Classic AI trials, the renderer's speed). Fetch before you push,
   and merge.
 
 ### What was checked on 138db18df0
@@ -42,7 +42,7 @@ them tests or tables.
 Don't ask these again.
 
 - **Pause** after batch 33. The offer to continue was answered with "Only free up disk space, stay paused".
-- **`main` is the owner's.** Push nothing to it without their word.
+- Use [the current branch workflow](../../PORTING.md#branches-and-the-flow-of-work). Publish validated work on `main`.
 - **Scenario messages in a game with several people:** a message lasts the same game time for everybody, and the host
   sets the length of spoken ones. Decided, but **not built**: see "Parked work".
 - **Skipping a cinematic:** only the host, and then for everybody. **Closing the window** in a network game says
@@ -110,7 +110,7 @@ are not for the public repository. Some scripts name the worktrees `landing` and
 | `wincheck.sh WORKTREE windows` (or `macos`) | The lint for another system. Trust only its line `CHECK PASS` |
 | `cmp.sh BASE NEW`, `late_cmp.sh`, `bis.sh` | Games of two commits, compared by checksum |
 | `b29_round.sh HASH BASE` | The whole round: tests, lints, games, the editor script, the live runs |
-| `push.sh LOG` | Pushes `landing` to `rust` if the tests passed and nothing newer is there |
+| `push.sh LOG` | Historical helper for `rust`. Use the current `main` workflow for new pushes. |
 
 The compiler's output of all lane worktrees was deleted on 25 December to free space. The first build in each takes
 longer, and the test program of a commit has to be built again.

@@ -2,7 +2,7 @@
 
 The numbered passes ended on 26 December 2026. The source measurements use
 `27eb5628fc`, with the Classic scripts from `79cffd741a`. This keeps the comparison
-reproducible as other work lands on `rust`. The
+reproducible as other work lands on `main`. The
 [25 December handoff](../2026-12-25/HANDOFF.md) records the earlier pause and owner decisions.
 
 ## Where to stop
@@ -100,7 +100,7 @@ on load.
    Treat this as a separate AI behavior decision. Reproduce it against the target scripts
    before changing the expected trace.
 
-Fetch `origin/rust` first and follow [the porting checks](../../PORTING.md#the-checks).
+Fetch `origin/main` first and follow [the porting checks](../../PORTING.md#the-checks).
 Check the AI folder hash in each game log before interpreting a difference. Keep the original
 C++ captures and UI references. A match between two Rust builds only covers the tested change.
-`main` stays with the owner.
+Push the validated commit to `main` following the [branch workflow](../../PORTING.md#branches-and-the-flow-of-work).

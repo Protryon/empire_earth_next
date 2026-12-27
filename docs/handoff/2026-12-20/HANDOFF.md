@@ -2,7 +2,7 @@
 
 Work moved off the owner's Mac mid-stream. This file says what is on `rust`, what is on the three `handoff/*`
 branches, and what is still open. **When the handoff is complete (every item below merged, dropped or moved to an
-issue), delete `docs/handoff/2026-12-20/` from `rust` in its own commit, and delete the three `handoff/*`
+issue), delete `docs/handoff/2026-12-20/` from `main` in its own commit, and delete the three `handoff/*`
 branches on `origin`.**
 
 ## On `rust` (pushed, at or after `51f765b5ac`)
@@ -56,7 +56,7 @@ Still open: the owner reported "cannot upgrade" with a tower selected. Not repro
 right are the empty saved-group slots. Probably the missing values; check live. Residual risk: a pending reset still
 clears the command faces for one frame (`bind_command`).
 
-Next: merge `rust` into the branch, build, run `scripts/run_hud.py` (below) at `texture_resolution` 4 and 0, check
+Next: merge `origin/main` into the branch, build, run `scripts/run_hud.py` (below) at `texture_resolution` 4 and 0, check
 the values, the queue count in every capture, and an attribute upgrade click; select a tower. Then merge.
 
 ### 2. Lag spike on starting an epoch research: `handoff/epoch-preload-hitch-wip` (`41f30b7c7e`, one WIP commit)
@@ -141,5 +141,5 @@ window by process name, so one game at a time; a full-screen game in front block
 
 ## When done
 
-Delete this folder (`git rm -r docs/handoff/2026-12-20`, its own commit on `rust`) and the branches:
+Delete this folder (`git rm -r docs/handoff/2026-12-20`, its own commit on `main`) and the branches:
 `git push origin --delete handoff/hud-attribute-labels-queue-counts handoff/rally-flag-wip handoff/epoch-preload-hitch-wip`.

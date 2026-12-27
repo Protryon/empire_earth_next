@@ -37,7 +37,8 @@ The [Cloudflare workflow](.github/workflows/wasm.yml) builds and tests changes f
 - **Clean code.** At the start there were about 584,000 lines of C++ in 1,487 files; now there are none. Much of the
   Rust still has the shape of the C++ it came from, and that is what we are changing now. The aim is a codebase people
   can read and change with confidence.
-- **Tested.** Every change runs through automated checks before it reaches `main`:
+- **Tested.** Changes land on [`main`](docs/PORTING.md#branches-and-the-flow-of-work) after validation.
+  The full suite includes
   - seeded games that must play out exactly as before;
   - recorded game states that must still match;
   - saved games that load back identically;

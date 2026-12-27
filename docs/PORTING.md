@@ -40,15 +40,18 @@ A lane's own figures are in its progress file (below).
 
 | Branch | Role |
 |---|---|
-| `rust` | Staging. Every round merges here and is pushed as soon as it passes the staging check: both builds link without errors, the Rust gate and rustfmt pass. |
-| `main` | Gated. It takes a `rust` tip only after the **full check**, gates included, passes on that tip. Then `main` is merged back into `rust`. |
-| `rust-<lane><N>` | One round, in its own worktree: `git worktree add -b rust-units22 ../empire_earth_next-units22 origin/rust`. |
+| `main` | All rounds merge here. Push after the usual validation for that change. |
+| `rust-<lane><N>` | One round in its own worktree. For example, `git worktree add -b rust-units22 ../empire_earth_next-units22 origin/main`. |
+
+On 2026-12-27, `main` fast-forwarded to `58c850c062`, the last shared tip of `main` and `rust`.
+Use `origin/main` for existing worktrees too. The separate promotion and merge back have ended.
+For historical measurements, keep the recorded commit.
 
 - **Merge, never rebase.** Fetch before you push; the owner also pushes from a Mac.
 - Never push to `upstream`.
 - One concern per commit. Commit messages end with the session's co-author line.
-- **Merge `origin/rust` into your round whenever it moves, and once more before you report.** Rounds stage one at
-  a time, so a tip based on an older `origin/rust` usually conflicts with a round staged since.
+- **Merge `origin/main` into your round whenever it moves, and once more before you report.** Rounds stage one at
+  a time, so a tip based on an older `origin/main` usually conflicts with a round staged since.
 - **Conflicts:**
 
 | File | How to resolve it |
@@ -67,14 +70,14 @@ from before them has two ways over. Both start from a clean work tree, and neith
 
 ```
 git fetch origin
-git merge-tree --write-tree --name-only HEAD origin/rust
+git merge-tree --write-tree --name-only HEAD origin/main
 ```
 
 It prints one line (a tree's id) when there is no conflict, and otherwise the files that conflict, too.
 
 | Result | What to do |
 |---|---|
-| No conflict | Merge `origin/rust` as usual, then compile (below). If the compiler finds old names, see "After an ordinary merge". |
+| No conflict | Merge `origin/main` as usual, then compile (below). If the compiler finds old names, see "After an ordinary merge". |
 | Conflicts | `git merge` would conflict wherever the branch changed a line beside a renamed one. Use `follow`. |
 
 ### `follow`: the tool brings the branch over
@@ -83,15 +86,15 @@ In bash, in the branch's worktree (`python3` where there is no `python`):
 
 ```
 mkdir -p build
-git show origin/rust:tools/port/snake_fields.py > build/snake_fields.py
-python -I build/snake_fields.py follow --trailer "Co-Authored-By: ..." origin/rust
+git show origin/main:tools/port/snake_fields.py > build/snake_fields.py
+python -I build/snake_fields.py follow --trailer "Co-Authored-By: ..." origin/main
 ```
 
 - `git show` is there because an older branch does not have the tool, or not the newest one.
 - `--trailer` is the last line of the commit messages it writes. Without it they have no co-author line. `--jobs N`
   limits the compiler.
 
-For each rename listed in `tools/port/snake_fields.txt` on `origin/rust` it:
+For each rename listed in `tools/port/snake_fields.txt` on `origin/main` it:
 
 1. merges the commit before the rename, still with the old names, and commits that merge;
 2. gives the branch's own code the new names, by compiling again and again until no old name is left. The compiler has
@@ -108,10 +111,10 @@ the whole run when the last line is `DONE`. A `DONE` before that ends only a ste
 Start it in the background with its output in a file. The compiler's output goes to the worktree's `build/` (2.3 GB).
 Don't edit, switch branches or build in that worktree meanwhile.
 
-**Afterwards**, merge what came to `rust` after the last rename, and check:
+**Afterwards**, merge what came to `main` after the last rename, and check:
 
 ```
-git merge origin/rust
+git merge origin/main
 cargo check --workspace --all-targets --features ee_sim/test-rng
 ```
 
@@ -202,11 +205,10 @@ in its own worktree. It works as well for one agent working alone. Skip the coor
 ### The roles
 
 - **The owner** decides scope, approves any change to a rule, behaviour or format, and opens re-baseline windows.
-- **The coordinator** writes each round's brief and starts the lane. When a lane reports, the coordinator stages
-  its tip onto `rust` and starts its next round at once, so no area sits idle. It also runs the full check and the
-  `main` merges, and passes messages between lanes. It doesn't write lane code, and it doesn't resolve a lane's code
-  conflicts.
-- **A lane lead** runs one round: it plans the round, runs forks, merges `origin/rust`, runs the check set and
+- **The coordinator** writes each round's brief, starts the lane and merges its validated tip into `main`.
+  It starts the next round, runs the periodic full check and passes messages between lanes.
+  Lane leads own code and conflict resolution.
+- **A lane lead** runs one round: it plans the round, runs forks, merges `origin/main`, runs the check set and
   reports.
 - **A fork** does one narrow piece of a round in its own worktree and hands back to its lead.
 
@@ -214,17 +216,17 @@ in its own worktree. It works as well for one agent working alone. Skip the coor
 
 Every round starts from a short brief. A lane resumed after a stop gets the same brief back. It has these parts:
 1. **Where you work:** the worktree, and the new branch `rust-<lane><N+1>` made from the previous round's tip. Merge
-   the current `origin/rust` first.
+   the current `origin/main` first.
 2. **The last round in one line:** its counts against the target.
 3. **The order of work:** the previous round's "what's left", sorted and with one target each. Typical targets:
    "no numbered operation in this module", "family F off the census".
 4. **Checks:** the lane set from "The checks", plus anything particular to the round. Name known failures that
    come from elsewhere, so the lane reports them instead of chasing them.
-5. **Before you report:** merge the current `origin/rust`, build, and rerun the checks that merge touches.
+5. **Before you report:** merge the current `origin/main`, build, and rerun the checks that merge touches.
 
 **Step 0.** When a lane's tip can't be staged because it conflicts with a round staged since, the coordinator aborts
 the merge and gives the conflict to that lane's next round as step 0:
-- merge `origin/rust` and resolve the conflict, keeping both sides' intent;
+- merge `origin/main` and resolve the conflict, keeping both sides' intent;
 - run the builds, the rust gate, the oracle and `gates.sh`;
 - write the merged sha to `build/<lane><N>/STAGE_ME.txt`.
 
@@ -255,24 +257,23 @@ the worktree. To resume:
 
 ### Staging a reported round (the coordinator)
 
-In the main checkout, on `rust`:
-1. Fetch, then fast-forward to `origin/rust`.
+1. In the main checkout, fetch and fast-forward `main` to `origin/main`.
 2. `git merge --no-ff <tip>`. A conflict in `PORT_LEARNINGS.md` alone: resolve it with `tools/port/pl_union.py` and
    commit. Any other conflict: `git merge --abort`, and the conflict goes back to the lane (step 0 above).
 3. Run `cargo fmt --all --check`.
 4. Run `tools/build_game.py` and `tools/build_game.py --test-profile`. All the exes must link without errors.
-5. Fetch again and confirm `origin/rust` is still an ancestor, then push.
+5. Fetch again and confirm `origin/main` is still an ancestor, then push with `git push origin HEAD:main`.
 
 Look for files that the merge brought back with `git diff --stat` against both parents. (`resurrect_check` looks only at
 C and C++ files.)
 
-With many lanes at once, the coordinator gathers their tips in one **landing batch**: a branch from `origin/rust` into
+With many lanes at once, the coordinator gathers their tips in one **landing batch**: a branch from `origin/main` into
 which the tips are merged one after the other. The lanes merge the newest batch before they hand in, each runs the tests
 of what it changed, and the full suites and live gates run once, on the finished batch.
 
-A docs-only change can be fast-forwarded onto `origin/rust` without the builds.
+A docs-only change can be fast-forwarded onto `main` without the builds.
 
-Stage one round at a time. Each staging moves `origin/rust`, and the lanes merge it.
+Stage one round at a time. Each push moves `origin/main`, and the lanes merge it.
 
 ### Between lanes
 
@@ -283,13 +284,11 @@ Stage one round at a time. Each staging moves `origin/rust`, and the lanes merge
 - **A sim-visible change** goes on a side branch together with its oracle difference, and waits for a re-baseline
   window. An example is a sort's tie order. A lane never re-baselines the shared oracle reference itself.
 
-### The full check and a `main` merge
+### The periodic full check
 
-Every few rounds, the coordinator does the following on a `rust` tip:
-1. Run the full check set (see "The checks"): every capture profile, both saveload runs, every tour, the data
-   gate. (`gates.sh --legacy` was retired from it on 2026-12-03.)
-2. If it passes, merge that tip into `main`.
-3. Merge `main` back into `rust`, and take a new oracle reference on that tip.
+Every few rounds, the coordinator runs the full check set on the current `main` tip. It includes every
+capture profile, both saveload runs, every tour and the data gate. After it passes, take a new oracle
+reference on the tested tip. The usual validation for each round is unchanged.
 
 Media releases are published only at a `main` merge (CLAUDE.md, "Data and release rules").
 
@@ -317,13 +316,13 @@ How the C++ itself was moved (records, kind tags, shims, host operations) is in 
 
 Gates are listed in [CLAUDE.md](../CLAUDE.md) "Gates"; the harness is in
 [tools/harness/README.md](../tools/harness/README.md). A **round** runs the lane set below on its final merged tip.
-The **full check** before a `main` merge runs all of them.
+The **periodic full check** runs all of them.
 
 | Check | Command | Pass |
 |---|---|---|
 | Builds | `python -I tools/build_game.py` (both programs) and `python -I tools/build_game.py --test-profile` | `build/game/{EE-AOC,EE-SIM}.exe` and `build/game-test/EE-AOC.exe` built cleanly |
 | Rust gate | `python -I tools/rust_build.py gate` (language catalogs, simulation dependencies and locks, the iced views' coverage, tests, the standalone replay, clippy, rustfmt) | `rust gate: PASS` |
-| Oracle | `python -I tools/sim_oracle.py run NAME --seeds 2-7 --jobs 2`, then `python -I tools/sim_oracle.py compare ref NAME` | all six seeds `identical`. `ref` is the shared reference in the main checkout's `build/rust_oracle`, taken on a `rust` tip: merge `origin/rust` before comparing. |
+| Oracle | `python -I tools/sim_oracle.py run NAME --seeds 2-7 --jobs 2`, then `python -I tools/sim_oracle.py compare ref NAME` | all six seeds `identical`. `ref` is the shared reference in the main checkout's `build/rust_oracle`, taken on `main`. Merge `origin/main` before comparing. |
 | Captures | `python -I tools/sim_capture.py run NAME --profile P --jobs 2`, then `... check NAME --profile P` | `sim capture: PASS`. Rounds run `oracle` and `late`, plus the profiles whose tags cover the code they changed: units → `units`, `transport`; effects → `effects`, `calamity`; scenario → `scenario`; groups → `groups`. The profiles and their tags are in `tools/sim_capture.py` `PROFILES`. A capture run is large (transport about 18 GB): delete it once read. |
 | Saveload matrix | `python -I tools/sim_oracle.py saveload NAME --settings oracle,calamity,late,space,next,plains-medium-3ai --seeds 2 --at 1000,1900 --jobs 2 --clean --expect tools/saveload_expect.txt` | `saveload expect: PASS` |
 | Plain saveload (full check only) | `python -I tools/sim_oracle.py saveload NAME --seeds 2-7 --at 600,1350,2100 --jobs 2 --clean` | `saveload: PASS`, all 18 `identical` (since save 0.299) |
