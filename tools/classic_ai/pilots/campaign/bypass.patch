@@ -1,0 +1,80 @@
+--- a/data/ai/classic_lua/dispatch.lua
++++ b/data/ai/classic_lua/dispatch.lua
+@@ -229,6 +229,38 @@
+     return progress
+ end
+
++-- A large column can keep issuing orders at an unarmed building while
++-- most soldiers stand still outside weapon range. Try another visible
++-- target. Leave the strategic timeout running until something changes.
++local function pass_building(g, now)
++    if g.task ~= "push" or g.state ~= "fighting" or #g.units < 12 or g.line or not g.aims then return end
++    if g.bypass and now < g.bypass.until_ms then return end
++    local assigned, held = {}, nil
++    for _, id in ipairs(g.units) do
++        local aim = g.aims[id]
++        if aim then
++            assigned[aim] = (assigned[aim] or 0) + 1
++            if assigned[aim] * 2 > #g.units then held = aim; break end
++        end
++    end
++    if not held then return end
++    local target = R.unit(held)
++    if not target or target.category ~= "building" or target.armed
++            or require("lib.groups").is_wall(target.type) then return end
++    local cols = ai.get(g.units, {"action","x","y","range"})
++    local idle = 0
++    for k, id in ipairs(g.units) do
++        if g.aims[id] == held and cols.action[k] == "idle" and cols.x[k]
++                and d2(cols.x[k], cols.y[k], target.x, target.y) > ((cols.range[k] or 0)//100+2)^2 then
++            idle = idle + 1
++        end
++    end
++    if idle * 2 <= #g.units then return end
++    g.bypass, g.place_t = {id=held, until_ms=now+90000}, 0
++    print(string.format("classic_lua dispatch.bypass id=%d target=%d type=%s idle=%d total=%d",
++        g.id, held, target.type, idle, #g.units))
++end
++
+ function D.review(memory, g)
+     local s = memory.dispatch
+     if not s then return end
+@@ -267,7 +299,10 @@
+             w.since = gap.at
+         end
+     end
+-    if s.time < w.since + STALL_MS then return end
++    if s.time < w.since + STALL_MS then
++        if s.time >= w.since + 30000 then pass_building(g, s.time) end
++        return
++    end
+     if attack then
+         local paused = s.paused or {}
+         if #paused >= 8 then table.remove(paused, 1) end
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -443,6 +443,8 @@
+     if g.task == "push" and g.cover_max ~= nil then
+         pdefs = defences_near(cx, cy, M.LEASH_SCAN, M.PUSH_COVER)
+     end
++    local bypass = g.bypass
++    if bypass and ai.time() >= bypass.until_ms then g.bypass, bypass = nil, nil end
+     local raid_defs
+     local fx, fy = g.focus_x or -1, g.focus_y or -1
+     for _, id in ipairs(ids) do
+@@ -452,6 +454,7 @@
+             if kind ~= nil then
+                 local dist = isqrt(d2(u.x, u.y, cx, cy))
+                 local p = priority(g.task, kind, dist, u.type)
++                if bypass and bypass.id == u.id and kind == "building" then p = nil end
+                 if p ~= nil and g.task == "raid" and kind ~= "soldier" then
+                     -- Use actual weapon reach plus a tile for a moving target.
+                     -- The wider avoidance radius is for planning destinations.
+@@ -995,6 +998,7 @@
+     local best, bs = nil, nil
+     for _, m in ipairs(ai.memory{player = g.target, buildings = true, near = {cx, cy, M.PUSH_SCAN}, limit = 64}) do
+         if not is_wall(m.type) and (keep or not (g.x >= 0 and near(m.x, m.y, g.x, g.y, 1)))
++                and (not g.bypass or g.bypass.id ~= m.id)
+                 and (not eligible or eligible(m.x, m.y))
+                 and (defs == nil or cover(defs, m.x, m.y) <= g.cover_max) then
+             local s = isqrt(d2(m.x, m.y, cx, cy))

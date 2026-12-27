@@ -1,0 +1,11 @@
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -454,7 +454,7 @@
+             if kind ~= nil then
+                 local dist = isqrt(d2(u.x, u.y, cx, cy))
+                 local p = priority(g.task, kind, dist, u.type)
+-                if bypass and (kind == "building" or kind == "citizen") and not u.armed
++                if bypass and (kind == "building" or kind == "citizen" and u.action ~= "attack")
+                         and near(u.x, u.y, bypass.x, bypass.y, 6) then p = nil end
+                 if p ~= nil and g.task == "raid" and kind ~= "soldier" then
+                     -- Use actual weapon reach plus a tile for a moving target.

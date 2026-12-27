@@ -1,0 +1,62 @@
+--- a/data/ai/classic_lua/explore.lua
++++ b/data/ai/classic_lua/explore.lua
+@@ -107,6 +107,36 @@
+     return true
+ end
+
++-- One scout checks the ground behind an exposed work site while
++-- the soldiers remain grouped and available at home.
++function M.look_beyond(view, memory, x, y, eligible)
++    local who, best
++    for _, id in ipairs(memory.ex and memory.ex.ids or {}) do
++        local u = R.unit(id)
++        if u and u.player == ai.me() and u.x and not u.inside and u.action ~= "attack"
++                and ai.class(u.type).domain == "land" and u.hp and u.hp_max and 2*u.hp >= u.hp_max then
++            local d = R.d2(u.x,u.y,x,y)
++            if (not best or d < best) and ai.reach(u.x,u.y,x,y) then who, best = id, d end
++        end
++    end
++    if not who then return end
++    local dx, dy = x-view.town_x, y-view.town_y
++    local span = math.max(1,math.abs(dx),math.abs(dy))
++    local G = require("lib.groups")
++    local defs = G.defences_near(x,y,30,2)
++    for _, side in ipairs({0,6,-6}) do
++        local tx,ty = x+(dx*10-dy*side)//span, y+(dy*10+dx*side)//span
++        local tile = ai.tile(tx,ty)
++        if tile and not tile.visible and (not tile.explored or ai.reach(x,y,tx,ty))
++                and (not eligible or eligible(tx,ty)) and not G.defended(defs,tx,ty) then
++            if ai.move({who},tx,ty,{forced=true}) == "ok" then
++                print(string.format("classic_lua scout.beyond id=%d from=%d,%d at=%d,%d",who,x,y,tx,ty))
++                return true
++            end
++        end
++    end
++end
++
+ function M.step(view, memory)
+     local cp = memory.cp
+     local ex = memory.ex
+--- a/data/ai/classic_lua/strategy.lua
++++ b/data/ai/classic_lua/strategy.lua
+@@ -468,6 +468,20 @@
+         if available < o.min then return "muster", available, o.min end
+         e, warning = ARMY.raid_target(view, memory, a, eligible)
+     end
++    if not e and view.era >= ERA.copper and view.era <= ERA.industrial and U.hire_for_jobs(memory)
++            and view.threat_strength == 0 and view.time >= (a.look_beyond or 0) then
++        a.look_beyond = view.time + 30000
++        for _, enemy in ipairs(view.enemies or {}) do
++            if (enemy.town_x or -1) < 0 and a.gspots and a.gspots[enemy.player] then
++                local gx, gy = G.raid_place(view, a, enemy.player, -1, -1, {view.town_x, view.town_y}, eligible)
++                if gx and R.d2(gx, gy, view.town_x, view.town_y) >= 20^2
++                        and EXPLORE.look_beyond(view, memory, gx, gy, eligible) then
++                    a.look_beyond = view.time + 180000
++                    break
++                end
++            end
++        end
++    end
+     if not e then return "target" end
+     if view.threat_strength > 0 and view.threat_strength >= view.army_strength then return "strength" end
+     local n = math.min(o.max, available - o.keep, x and 7 or o.max)

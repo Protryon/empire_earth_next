@@ -763,6 +763,79 @@ leaves net −1,014, raw −180 and relative −231 per map. Seven games
 improved on both exchange measures, three declined and six tied.
 The extra finish on 2942 also occurred under reinforcement alone.
 
+### Combined with the second army
+
+Repeat the same `latepair` purchasing change on 938dd2cb70, keeping the
+reinforcement decision fixed. In [16 comparisons](results/classic_reinforce_artillery.csv)
+both arms won five, lost two and timed out on nine. Net resources changed
+by −38 on average and zero at the median. Raw and relative exchange
+improved by 603 and 735 on average, both with zero median. Removing the
+best map for each gives −47 and −171. We lost 0.12 fewer citizens per
+game and the enemy lost 7.25 fewer.
+
+The [85 scheduled armies](results/classic_reinforce_artillery_marches.csv)
+in each arm carried 75 → 81 guns. Those with a pair or more rose from
+27 to 29. Of [36 → 35 town attacks](results/classic_reinforce_artillery_departures.csv),
+only six in each arm had a gun, three had a pair, and total guns fell
+from ten to nine. Towers destroyed across all fighting went from 115 to
+119. The purchase helped scheduled armies but the main town attack
+still lacked artillery. Keep the change as an experiment.
+
+## Attacks on a repaired house
+
+A [48-person column](results/classic_stalled_house.csv) on 2939 took
+three buildings, then kept aiming at a house at (44,51). The house
+regained health. At 7,326.6 seconds, 38 soldiers were idle. Both
+trebuchets were idle at (48,42) and (49,42) with eight tiles of range.
+Each had the house in the group's aim table. Accepted orders alone do
+not measure damage or arrival.
+
+Use 738329a440 (`census`) in seat two and save at 6,870 seconds. The
+verified checkpoint at 6,870.326 reproduced all 1,135 remaining tick
+records through 7,840.751. Compare group 35 from its launch at
+7,023.941 seconds through its return. The three previously recorded
+variants with independent full games (`bypass`, `moveon`, `stepin`)
+also matched their own recordings for every tick from the checkpoint.
+
+| Variant | Members scoring hits | Raw exchange | Enemy workers killed | Buildings destroyed | Release reason |
+|---|---:|---:|---:|---:|---|
+| census | 6 | +70 | 0 | 3 | Stalled |
+| bypass | 7 | +210 | 0 | 3 | Stalled |
+| moveon | 12 | 0 | 0 | 3 | Home alarm |
+| stepin | 12 | +630 | 0 | 3 | Stalled |
+| advgun | 8 | +140 | 0 | 3 | Stalled |
+
+Start all tests from the same policy. Apply `bypass` to skip the
+unarmed building for 90 seconds after a long idle period. Add `detour`
+to avoid unarmed targets nearby. The repairer counted as armed, so
+this changed no orders. Add `moveon` to also pass a citizen who is
+not attacking. For separate trials apply `stepin` alone to move idle
+escorts to an approach tile, or `advgun` alone to try firing positions
+on the near side. The latter produced new move orders, but no additional
+building fell. Preserve the measured improvement in participation
+separately from whether the column completed its objective.
+
+## A raid before the enemy town is known
+
+An exposed worker can be visible before the town. Starting with 938dd2cb70,
+`spotraid` allows an ordinary raid from Copper through Industrial when
+the existing target selector knows an exposed work site at least 20
+tiles away. Home alarms and the usual force requirements still apply.
+The [three selected maps](results/classic_unknown_town_raid.csv) all
+retained their outcomes. On 2940 there were 11 extra raids and net
+resources improved by 67. On 2938 and 2941 net resources fell by
+17,258 and 34,678. The enemy lost 116 to 149 fewer citizens in all
+three games. Do not infer pressure from the count of launches alone.
+
+A separate `scoutline` trial redirects an existing land scout to look
+behind the workers while leaving the army at home. On 2938 it changed
+none of 2,093 records after the checkpoint at 3,045.840 seconds.
+On 2940, by 4,320.716 seconds both the control and this trial had yet
+to send a raid in the replay interval, starting at 2,610 seconds.
+For both positions the control and `spotraid` matched their independent
+full runs across all 4,102 post-load records. Use `--random-civ` with
+the standalone runner for the same setup as these comparisons.
+
 ## Replaying the screens
 
 Use the [disk-backed PGO setup](CLASSIC_PURCHASING.md#reproduction),

@@ -1,0 +1,23 @@
+--- a/data/ai/classic_lua/strategy.lua
++++ b/data/ai/classic_lua/strategy.lua
+@@ -467,6 +467,20 @@
+     if not e then
+         if available < o.min then return "muster", available, o.min end
+         e, warning = ARMY.raid_target(view, memory, a, eligible)
++        if not e and view.era >= ERA.copper and view.era <= ERA.industrial and U.hire_for_jobs(memory) then
++            -- The scouts may know a working mine long before they find
++            -- the town. Apply the same filters as a raid already out.
++            for _, enemy in ipairs(view.enemies or {}) do
++                if (enemy.town_x or -1) < 0 and a.gspots and a.gspots[enemy.player] then
++                    local gx, gy = G.raid_place(view, a, enemy.player, -1, -1, {view.town_x, view.town_y}, eligible)
++                    if gx and R.d2(gx, gy, view.town_x, view.town_y) >= 20^2 then
++                        e = enemy
++                        print(string.format("classic_lua strategy.outpost enemy=%d x=%d y=%d", e.player, gx, gy))
++                        break
++                    end
++                end
++            end
++        end
+     end
+     if not e then return "target" end
+     if view.threat_strength > 0 and view.threat_strength >= view.army_strength then return "strength" end

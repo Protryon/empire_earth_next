@@ -1,0 +1,71 @@
+--- a/data/ai/classic_lua/siege.lua
++++ b/data/ai/classic_lua/siege.lua
+@@ -566,11 +566,68 @@
+     end
+ end
+
++-- Most of a push can keep accepting an attack order, then sit idle
++-- outside weapon range. Approach a free tile beside the objective
++-- without disturbing the weapons that are already working.
++local function close_up(g, recs, cands, view)
++    if g.task ~= "push" or g.state ~= "fighting" or not g.progress or #recs < 12 or g.line then return end
++    local now = view.time
++    for _, c in ipairs(cands) do
++        if c.kind == "soldier" or c.kind == "ship" or c.kind == "tower" then g.approach = nil; return end
++    end
++    if g.approach and now < g.approach.until_ms then
++        for _, u in ipairs(recs) do
++            if g.approach.ids[u.id] and u.action == "move" then G.committed[u.id] = true end
++        end
++        return
++    end
++    if now < (g.approach_check or 0) or now < g.progress.since + 30000 then return end
++    g.approach_check = now + 5000
++    local by = {}
++    for _,u in ipairs(recs) do
++        local aim = g.aims[u.id]
++        if aim and u.action == "idle" and not G.committed[u.id] and not weapon[u.type] and (u.attack or 0)>0 then
++            by[aim] = (by[aim] or 0)+1
++        end
++    end
++    for _, c in ipairs(cands) do
++        local t = c.u
++        if (c.kind == "building" or c.kind == "citizen") and (by[t.id] or 0)*2 > #recs then
++            local move, first, ids = {}, nil, {}
++            for _, u in ipairs(recs) do
++                if g.aims[u.id] == t.id and u.action == "idle" and not G.committed[u.id] and not weapon[u.type]
++                        and (u.attack or 0)>0 and not near(u.x,u.y,t.x,t.y,(u.range or 0)//100+2) then
++                    first = first or u
++                    move[#move+1], ids[u.id] = u.id, true
++                end
++            end
++            if #move*2 <= #recs then return end
++            local defs = G.defences_near(t.x,t.y,30,2)
++            local dx, dy = g.cx-t.x,g.cy-t.y
++            local length = math.max(1,math.sqrt(dx*dx+dy*dy))
++            for _,side in ipairs({0,3,-3,5,-5}) do
++                local x,y = t.x+round((2*dx-dy*side)/length), t.y+round((2*dy+dx*side)/length)
++                local tile = ai.tile(x,y)
++                if tile and tile.explored and (tile.continent or 0)>0 and ai.reach(first.x,first.y,x,y)
++                        and not G.defended(defs,x,y) and not G.defended(defs,(g.cx+x)//2,(g.cy+y)//2) then
++                    if ai.move(move,x,y,{forced=true}) == "ok" then
++                        for _, id in ipairs(move) do G.committed[id] = true end
++                        g.approach, g.approach_check = {ids=ids, until_ms=now+14000},now+30000
++                        print(string.format("classic_lua fort.approach group=%d target=%d n=%d at=%d,%d",g.id,t.id,#move,x,y))
++                    end
++                    return
++                end
++            end
++        end
++    end
++end
++
+ -- A separate attack with the same approach can see the same
+ -- target before or after its battery receives this step's orders.
+ function M.escort(g, recs, mem, cands, view)
+     if not offensive(g) then return end
+     shelter(g, recs, view)
++    close_up(g, recs, cands, view)
+     -- If the battery handed back a close fight, use the whole
+     -- escort. A separate rescue would split the response.
+     if not g.line then rescue(g, recs, view) end

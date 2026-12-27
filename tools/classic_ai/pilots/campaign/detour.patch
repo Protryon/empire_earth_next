@@ -1,0 +1,44 @@
+--- a/data/ai/classic_lua/dispatch.lua
++++ b/data/ai/classic_lua/dispatch.lua
+@@ -256,7 +256,7 @@
+         end
+     end
+     if idle * 2 <= #g.units then return end
+-    g.bypass, g.place_t = {id=held, until_ms=now+90000}, 0
++    g.bypass, g.place_t = {id=held, x=target.x, y=target.y, until_ms=now+90000}, 0
+     print(string.format("classic_lua dispatch.bypass id=%d target=%d type=%s idle=%d total=%d",
+         g.id, held, target.type, idle, #g.units))
+ end
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -454,7 +454,8 @@
+             if kind ~= nil then
+                 local dist = isqrt(d2(u.x, u.y, cx, cy))
+                 local p = priority(g.task, kind, dist, u.type)
+-                if bypass and bypass.id == u.id and kind == "building" then p = nil end
++                if bypass and (kind == "building" or kind == "citizen") and not u.armed
++                        and near(u.x, u.y, bypass.x, bypass.y, 6) then p = nil end
+                 if p ~= nil and g.task == "raid" and kind ~= "soldier" then
+                     -- Use actual weapon reach plus a tile for a moving target.
+                     -- The wider avoidance radius is for planning destinations.
+@@ -998,7 +999,6 @@
+     local best, bs = nil, nil
+     for _, m in ipairs(ai.memory{player = g.target, buildings = true, near = {cx, cy, M.PUSH_SCAN}, limit = 64}) do
+         if not is_wall(m.type) and (keep or not (g.x >= 0 and near(m.x, m.y, g.x, g.y, 1)))
+-                and (not g.bypass or g.bypass.id ~= m.id)
+                 and (not eligible or eligible(m.x, m.y))
+                 and (defs == nil or cover(defs, m.x, m.y) <= g.cover_max) then
+             local s = isqrt(d2(m.x, m.y, cx, cy))
+@@ -1089,6 +1089,12 @@
+ -- one group's step
+ local function group_step(g, view, mem, full_post, siege, eligible)
+     if g.sea or g.air or g.crossing or g.mission == 3 then eligible = nil end
++    if g.bypass and ai.time() < g.bypass.until_ms and g.task == "push" then
++        local other, spot = eligible, g.bypass
++        eligible = function(x, y)
++            return not near(x, y, spot.x, spot.y, 6) and (not other or other(x, y))
++        end
++    end
+     local recs, cx, cy, str, sx, sy = members(g)
+     if #g.units == 0 then
+         print(string.format("group gone id=%d task=%s lost=%d", g.id, g.task, g.lost or 0))

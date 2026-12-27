@@ -1,0 +1,48 @@
+--- a/data/ai/classic_lua/siege.lua
++++ b/data/ai/classic_lua/siege.lua
+@@ -566,6 +566,37 @@
+     end
+ end
+
++-- A gun can repeatedly accept a building attack without ever moving
++-- into range. In a stalled push, give it a firing position of its own.
++local function step_guns(g, recs, cands, now)
++    if g.task ~= "push" or g.line or not g.progress or not g.aims then return end
++    for _, u in ipairs(recs) do
++        if weapon[u.type] and (u.range or 0) >= 300 and not G.committed[u.id] then
++            local aim = g.aims[u.id]
++            local move = g.gun_posts and g.gun_posts[u.id]
++            if move and now < move.until_ms and move.aim == aim and u.action == "move" then
++                G.committed[u.id] = true
++            elseif aim and u.action == "idle" and now >= g.progress.since+12000
++                    and (not move or now >= move.retry) then
++                for _, c in ipairs(cands) do
++                    local t = c.u
++                    if c.kind == "building" and t.id == aim and not t.armed
++                            and d2(u.x,u.y,t.x,t.y)*10000 > u.range*u.range then
++                        local x,y = post(u,t,u.range)
++                        if x and ai.move({u.id},x,y,{forced=true})=="ok" then
++                            G.committed[u.id] = true
++                            g.gun_posts = g.gun_posts or {}
++                            g.gun_posts[u.id] = {aim=aim,until_ms=now+8500,retry=now+14000}
++                            print(string.format("classic_lua fort.advance id=%d gun=%d at=%d,%d to=%d,%d target=%d",g.id,u.id,u.x,u.y,x,y,aim))
++                        end
++                        break
++                    end
++                end
++            end
++        end
++    end
++end
++
+ -- A separate attack with the same approach can see the same
+ -- target before or after its battery receives this step's orders.
+ function M.escort(g, recs, mem, cands, view)
+@@ -583,6 +614,7 @@
+             towers[c.u.id] = c.u
+         end
+     end
++    if not towers then step_guns(g, recs, cands, now) end
+     local wait = g.wait_gun
+     if wait and (now-wait.at > 300000 or not same_goal(g, wait)) then g.wait_gun, wait = nil, nil end
+     if wait and not towers then
