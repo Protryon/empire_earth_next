@@ -2703,7 +2703,9 @@ end
 local function line_ready(view, memory, r)
     local class = W.classes[view.era]
     local line = ai.wall_line(r.ax, r.ay, r.bx, r.by)
-    if not W.line_clear(memory, line) then return false, "unsafe" end
+    -- Only a run with five consecutive level tiles can take a gate.
+    -- A shorter fallback can close the town's own supply route.
+    if not r.level or #line < 5 or not W.line_clear(memory, line) then return false, "unsafe" end
     return P.can_afford(view, memory, U.cost(class), #line, class)
 end
 

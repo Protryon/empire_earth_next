@@ -3,7 +3,7 @@ package.path = "data/ai/?.lua;" .. package.path
 local ERA = require("lib.era")
 local T = require("classic_lua.tune")
 local R = require("classic_lua.resource")
-local view, memory, pieces, covered, danger, towers, runs
+local view, memory, pieces, covered, danger, towers, runs, length
 local orders, remembered, removed, gates, refused, sent, used, crew_class, checked
 local town = {id=1, type=T.C.capitol, built=true, x=105, y=51}
 
@@ -25,7 +25,7 @@ package.loaded["classic_lua.build"] = {
     end,
     used = function() used = used + 1 end,
     remember_wall = function(m, ids, r)
-        assert(m == memory and #ids == 2 and r.ax == 97)
+        assert(m == memory and #ids == (length == 5 and 1 or 2) and r.ax == (length == 5 and 104 or 97))
         remembered = remembered + 1
     end,
 }
@@ -67,11 +67,17 @@ function ai.wall_line(ax, ay, bx, by)
 end
 function ai.wall_stretches(ax, ay, bx, by)
     if runs[ay] == nil then return true, {} end
-    return false, {{ax=97, ay=ay, bx=114, by=by, len=18, level=runs[ay]}}
+    local x = length <= 5 and 104 or 97
+    return false, {{ax=x, ay=ay, bx=x+length-1, by=by, len=length, level=runs[ay]}}
 end
 function ai.enemy_near(x, y) return danger and x == danger.x and y == danger.y end
 function ai.wall(ids, class, ax, ay, bx, by)
-    assert(class == "wall" and #ids == 2 and ax == 97 and bx == 114 and ay == by)
+    assert(class == "wall" and ay == by)
+    if length == 5 then
+        assert(#ids == 1 and ax == 104 and bx == 108)
+    else
+        assert(#ids == 2 and ax == 97 and bx == 114)
+    end
     orders[#orders + 1] = ay
     return "ok", "none", sent or #ids
 end
@@ -99,7 +105,7 @@ local function start()
         enemies={{player=1, town_x=105, town_y=110}}}
     memory = {t={behavior={drop_off_distance=6}}}
     R.sees_all = true
-    pieces, towers, runs, crew_class = {}, {}, {[79]=true}, nil
+    pieces, towers, runs, crew_class, length = {}, {}, {[79]=true}, nil, 18
     covered, danger = function() return true end, nil
     orders, removed, remembered, gates, used, refused, sent = {}, {}, 0, 0, 0, false, nil
     step(0)
@@ -143,9 +149,26 @@ assert(#orders == 0)
 step(90000)
 assert(#orders == 1)
 
--- A fallback stored on the first survey must not survive a lost front.
+-- A crossing between two shores can fit a wall with no room for
+-- a gate. A fallback also needs five consecutive level tiles.
+for _, n in ipairs({2, 4, 18}) do
+    start()
+    length, runs[79] = n, false
+    step(30000)
+    assert(#memory.walls.runs == 1, "expected an alternative across the route")
+    for i = 2, 9 do step(i * 30000) end
+    assert(#orders == 0 and used == 0 and #memory.walls.runs == 0, "closed the town's own crossing")
+end
+
 start()
-runs[79] = false
+length = 5
+step(30000)
+assert(#orders == 1 and remembered == 1, "five level tiles can take a gate")
+
+-- Near a resource center, a level route is a fallback. It must
+-- not survive a lost front, and remains viable after recovery.
+start()
+R.state(memory).centres = {{x=104, y=79}}
 step(30000)
 assert(#memory.walls.runs == 1)
 covered = function() return false end
