@@ -1,0 +1,17 @@
+seed,seat,control,trial,policy,end_ms,total_stops,at_ms,count,workers,paid_300,stops_300,dead_300,kept_wood_300,kept_metal_300,kept_nonwood_300,samples_300,empty_300,overrun_300,civilians_300,enemy_civilians_300,lost_300,killed_300,exchange_300,gold_300,iron_300,wood_300,delivered_no_wood_300,enemy_no_wood_300,net_no_wood_300,paid_600,stops_600,dead_600,kept_wood_600,kept_metal_600,kept_nonwood_600,samples_600,empty_600,overrun_600,civilians_600,enemy_civilians_600,lost_600,killed_600,exchange_600,gold_600,iron_600,wood_600,delivered_no_wood_600,enemy_no_wood_600,net_no_wood_600
+3608,1,guardbronze,limitedjobs,guardbronze,4800029,347,3650284,2,16777632 16777480,1,5,0,0,0,15,10,0,0,0,6,480,380,-100,435,540,2310,2395,3223,-928,2,5,0,0,0,120,20,0,0,0,6,900,1310,410,975,1035,4080,5385,6544,-749
+3608,1,guardbronze,limitedjobs,limitedjobs,4800029,312,3650284,2,16777632 16777480,2,2,0,30,0,30,10,0,0,0,10,970,250,-720,435,540,2280,2445,3193,-1468,2,2,0,30,0,120,20,0,0,1,10,2100,760,-1340,945,1050,4155,5480,6418,-2278
+3609,2,guardbronze,limitedjobs,guardbronze,4800029,372,,0,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+3609,2,guardbronze,limitedjobs,limitedjobs,4800029,372,,0,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+3610,1,guardbronze,limitedjobs,guardbronze,4800029,487,,0,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+3610,1,guardbronze,limitedjobs,limitedjobs,4800029,487,,0,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+3612,1,guardbronze,limitedjobs,guardbronze,4800029,326,,0,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+3612,1,guardbronze,limitedjobs,limitedjobs,4800029,326,,0,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+3613,2,guardbronze,limitedjobs,guardbronze,4800029,469,,0,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+3613,2,guardbronze,limitedjobs,limitedjobs,4800029,469,,0,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+3614,1,guardbronze,limitedjobs,guardbronze,4800029,266,3129319,2,16777318 16777218,2,3,0,15,15,45,10,0,0,3,0,0,0,0,600,345,1365,2090,2245,-155,2,3,0,15,45,105,20,0,0,10,0,180,1070,890,1275,675,2106,4584,4870,604
+3614,1,guardbronze,limitedjobs,limitedjobs,4800029,195,3129319,2,16777318 16777218,2,2,0,30,0,45,10,0,0,1,0,0,0,0,645,345,1380,2200,2225,-25,2,2,0,30,0,120,20,0,0,4,0,60,1070,1010,1365,675,2490,4604,4830,784
+3615,2,guardbronze,limitedjobs,guardbronze,4800029,547,,0,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+3615,2,guardbronze,limitedjobs,limitedjobs,4800029,547,,0,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,
+3616,1,guardbronze,limitedjobs,guardbronze,4800029,249,3721789,1,16778499,1,7,0,0,15,15,10,0,0,1,1,620,1830,1210,645,615,1695,3310,2410,2110,1,7,0,0,49,49,20,0,0,1,18,1070,2070,1000,1265,1428,2835,7573,4810,3763
+3616,1,guardbronze,limitedjobs,limitedjobs,4800029,232,3721789,1,16778499,1,1,0,15,0,15,10,0,0,0,3,240,1590,1350,630,630,1815,3340,2360,2330,1,1,0,15,0,60,20,0,0,0,9,240,2070,1830,1247,1425,3015,7441,5340,3931

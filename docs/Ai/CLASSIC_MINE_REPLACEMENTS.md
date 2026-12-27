@@ -199,6 +199,20 @@ with 7 soldiers and 15,217 wood. Control reached index seven with
 60 soldiers and 8,735 wood. A modest initial improvement at the
 same job does not by itself solve an army collapse.
 
+### Eight more starts
+
+The same cap without the extra assignment logging is
+`limitedjobs` on `guardbronze`. On eight further 80-minute starts
+[three changed](results/classic_transfer_more_ends.csv). Lead
+excluding all wood fell 4,088 and 1,393 and rose 1,118. The
+[original five workers](results/classic_transfer_more_orders.csv)
+received five stops versus 15 in the next ten minutes, but
+delivered zero metal versus 94, and 75 wood versus 15. All five
+returned something on both sides. Town civilian deaths fell from
+eleven to five, raw exchange fell from 2,300 to 1,500 and non-wood
+deliveries fell from 17,542 to 17,525. Keep this as an experiment.
+Reducing stops did not consistently protect production of metal.
+
 ## Replay variants
 
 Use the [campaign patches](../../tools/classic_ai/pilots/campaign)
@@ -207,7 +221,7 @@ parent. The opponent uses the original scripts in every pair.
 
 | Parent | Apply separately |
 | --- | --- |
-| `guardbronze` | `minepost`, `patrolore`, `stonealarm`, `mineledger` |
+| `guardbronze` | `minepost`, `patrolore`, `stonealarm`, `mineledger`, `limitedjobs` |
 | `stonealarm` | `stonebank` |
 | `stonebank` | `stonesafe` |
 | `mineledger` | `minewait`, `woodlimit` |
