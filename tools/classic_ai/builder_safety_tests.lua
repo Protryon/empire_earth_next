@@ -2,10 +2,9 @@
 -- the military and wall policies fixed so the trip lifecycle is isolated.
 package.path = "data/ai/?.lua;" .. package.path
 local view, m, units, orders, wall_safe, route_safe, accepted, foe
-package.loaded["classic_lua.dispatch"] = {
-    worker_ready=function() return route_safe end,
-    wall_ready=function() return wall_safe end,
-}
+local dispatch = require("classic_lua.dispatch")
+function dispatch.worker_ready() return route_safe end
+function dispatch.wall_ready() return wall_safe end
 local ERA = require("lib.era")
 local C = require("classic_lua.tune").C
 local R = require("classic_lua.resource")
