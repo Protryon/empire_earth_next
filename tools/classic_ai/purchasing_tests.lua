@@ -106,6 +106,78 @@ local function pending(kind, name)
     return n
 end
 
+-- We cannot afford to delay a Gold bottleneck. A Phalanx
+-- consuming only Food and Iron can be paid back before it.
+do
+    local reserve, class_of = P.reserve_share, R.class_of
+    local goal = {iron=2000, gold=2600}
+    function P.reserve_share() return 1000, goal end
+    function R.class_of(name)
+        if name == pike then
+            return {category="soldier", domain="land", speed=2, attack=18, epoch=3}
+        end
+        return class_of(name)
+    end
+    local function threatened()
+        reset()
+        view.era, view.threat_strength, view.army_strength = ERA.copper, 200, 100
+        memory.t.personality.demand_split = true
+        memory.dispatch = {time=view.time, alert=view.time + 9000}
+        view.costs = {{type=pike, military=true}}
+    end
+    threatened()
+    local seconds = P.reserve_deadline(view, goal)
+    assert(seconds == 120)
+    assert(P.can_refill(view, goal, prices[pike], seconds))
+    assert(not P.can_refill(view, goal, {gold=1}, seconds))
+    assert(not P.can_refill(view, goal, prices[pike], 65))
+    assert(P.can_refill(view, goal, prices[pike], 66))
+    view.income.gold = 0
+    assert(P.reserve_deadline(view, goal) == 600)
+    view.income.iron = 59
+    assert(not P.can_refill(view, goal, prices[pike], 600))
+    view.income.iron = 60
+    assert(P.can_refill(view, goal, prices[pike], seconds))
+    view.income.iron = 0
+    assert(not P.can_refill(view, goal, prices[pike], 600))
+    assert(P.can_refill(view, goal, {wood=15}, 0))
+    threatened()
+    P.train_units(view, memory)
+    assert(#orders == 1 and orders[1] == pike and view.receipts.emergency == 1)
+    assert(ledger.iron == 30 and bank.iron == 1970 and view.stock.iron == 1970)
+    assert(#um.req[1] == 0 and um.waiting[pike] == 0)
+    buildings[pike].queue = 0
+    P.train_units(view, memory)
+    assert(#orders == 1 and ledger.iron == 30, "a paid trainee already covers relief")
+    for _, block in ipairs({
+        function() memory.dispatch.alert = view.time end,
+        function() view.army_count = 8 end,
+        function() view.army_strength = 200 end,
+        function() memory.t.deathmatch = true end,
+        function() buildings[pike].queue = 1 end,
+        function() um.waiting[pike] = 1 end,
+        function() view.income.iron = 0 end,
+        function() view.stock.food = 129 end,
+        function() view.stock.iron = 15 end,
+        function() view.time = view.time + 2000 end,
+    }) do
+        threatened()
+        block()
+        assert(not P.alternate_defender(view, memory, um))
+        assert(#orders == 0 and ledger.iron == 0)
+    end
+    threatened()
+    view.population_cap = view.population
+    P.train_units(view, memory)
+    assert(#orders == 0)
+    threatened()
+    refused = pike
+    P.train_units(view, memory)
+    assert(view.receipts.refused == 1 and not view.receipts.emergency)
+    assert(#orders == 0 and ledger.iron == 0 and bank.iron == 2000)
+    P.reserve_share, R.class_of = reserve, class_of
+end
+
 -- Check both gatherer policies through the real forecast, including
 -- a metal the player can already afford and one still in short supply.
 reset()

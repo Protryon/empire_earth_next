@@ -1052,10 +1052,87 @@ local function relief(view, memory, um)
             if try_defender(view, memory, q, goal, slow) then
                 q.n = q.n - 1
                 if q.n == 0 then table.remove(list, k) end
-                return
+                return true
             end
         end
     end
+end
+
+-- Estimate the longest wait at current rates. Keep a full income
+-- window of slack and never borrow against more than ten windows.
+function P.reserve_deadline(view, goal)
+    local seconds = 0
+    for _, r in ipairs(RES) do
+        local short = (goal[r] or 0) - view.stock[r]
+        if short > 0 then
+            local rate = view.income[r] or 0
+            if rate <= 0 then return 600 end
+            seconds = math.max(seconds, 60 * short // rate)
+        end
+    end
+    return math.min(seconds, 600)
+end
+
+function P.can_refill(view, goal, cost, deadline)
+    for _, r in ipairs(RES) do
+        local price = cost[r] or 0
+        local short = (goal[r] or 0) - view.stock[r] + price
+        if price > 0 and short > 0 then
+            local income = view.income[r] or 0
+            if income < 2 * price or 60 * short > (deadline - 60) * income then return false end
+        end
+    end
+    return true
+end
+
+-- Under immediate threat the preferred class may be waiting on a
+-- scarce metal. Try one affordable alternative at an idle building
+-- after ordinary requests have had a chance to spend.
+local function available_defender(view, memory, name, goal, deadline, food)
+    local record = R.class_of(name)
+    if record.category ~= "soldier" or record.domain ~= "land"
+            or not require("classic_lua.army").favorite_land_ok(name) then return end
+    local tech = U.class_tech(view, name)
+    if not tech or tech.obsolete or not tech.producible then return end
+    local cost = U.cost(name)
+    if view.stock.food - (cost.food or 0) < food then return end
+    local allowed, why = P.can_afford(view, memory, cost, 1, name)
+    local draw = draws_on(view.stock, cost, 1, goal, 1000)
+    if not allowed and (not draw or why ~= "reserve_" .. draw) then return end
+    if draw and not P.can_refill(view, goal, cost, deadline) then return end
+    for _, producer in ipairs(U.producers(view, name, true)) do
+        if producer.queue == 0 then
+            local now = ai.techs{id = tech.id}[1]
+            if now and now.producible and now.affordable then
+                return (record.epoch or 0) * 1000 + (record.attack or 0), draw
+            end
+            return
+        end
+    end
+end
+
+function P.alternate_defender(view, memory, um)
+    if view.era < ERA.copper or view.time % 5000 > 1050 or not U.hire_for_jobs(memory)
+            or view.army_count >= 8 or not D.home_under_attack(memory)
+            or view.threat_strength <= view.army_strength or U.military_in_production_now(view) > 0 then return end
+    local share, goal = P.reserve_share(view, memory)
+    if not goal or share ~= 1000 then return end
+    local deadline = P.reserve_deadline(view, goal)
+    local food = 2 * (U.cost(C.citizen).food or 0)
+    local best, score, draw
+    for _, spec in ipairs(view.costs or {}) do
+        if spec.military and not spec.building and (um.waiting[spec.type] or 0) == 0 then
+            local rank, resource = available_defender(view, memory, spec.type, goal, deadline, food)
+            if rank and (not score or rank > score) then
+                best, score, draw = spec.type, rank, resource
+            end
+        end
+    end
+    if not best or start_production(view, memory, {class=best}, 1, true, "emergency") == 0 then return end
+    P.add_costs(memory, U.ledger_cost(best), 1)
+    print(string.format("classic_lua relief.alternate army=%d class=%s horizon=%d draw=%s",
+        view.army_count, best, deadline, draw or "none"))
+    return true
 end
 
 -- A remembered wall or gate can justify one ranged weapon once the
@@ -1427,7 +1504,9 @@ function P.train_units(view, memory)
             if list[i].n == 0 then table.remove(list, i) end
         end
     end
-    if room > 0 then relief(view, memory, um) end
+    if room > 0 and (relief(view, memory, um) or P.alternate_defender(view, memory, um)) then
+        room = room - 1
+    end
     wall_gun(view, memory, um, room)
 end
 
