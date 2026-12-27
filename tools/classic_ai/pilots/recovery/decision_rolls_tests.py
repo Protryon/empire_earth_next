@@ -235,6 +235,10 @@ class Decisions(unittest.TestCase):
                              d.HOOKS["march"])
         src = (Path(__file__).resolve().parents[4]/"data/ai/classic_lua"/name).read_bytes()
         self.assertIn(hook.encode()+b"    if view.time == 211", d.alter(src, hook, 211, 1))
+        old = b"    G.step(view, a, U.tree_work(view), classic_land, classic_land and not TAC.opts.siege and SIEGE)\n"
+        self.assertTrue(d.alter(old, hook, 211, 1).startswith(old + b"    if view.time == 211"))
+        with self.assertRaises(ValueError):
+            d.alter(src + old, hook, 211, 1)
         with self.assertRaises(ValueError):
             d.event(row | dict(original="move n=3 result=refused"))
 
