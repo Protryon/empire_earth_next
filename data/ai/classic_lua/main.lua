@@ -19,6 +19,7 @@ local CIV = require("classic_lua.civ")
 local RS = require("classic_lua.research")
 local MIL = require("classic_lua.militia")
 local ARMY = require("classic_lua.army")
+local Dispatch = require("classic_lua.dispatch")
 local EXPLORE = require("classic_lua.explore")
 local SEA = require("classic_lua.sea")   -- (the war on water, AI_RESEARCH 8.96)
 local TAC = require("lib.tactics")
@@ -294,6 +295,7 @@ local function events(view, memory)
     for _, e in ipairs(fresh) do
         list[#list + 1] = e
     end
+    Dispatch.observe(view, memory, list)
     MIL.on_events(memory, fresh, view.time)   -- (the micro step answered the others)
     for _, e in ipairs(list) do
         if e.kind == "attacked" then

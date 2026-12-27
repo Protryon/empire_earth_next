@@ -65,4 +65,25 @@ view.era = ERA.industrial
 assert(choose(field) == pike)
 view.era = ERA.atomic_ww1
 assert(choose(field) == field)
+-- Replacing a culverin must not make the previous age's pikeman
+-- the default purchase when the barracks can equip gun infantry.
+local culverin, pikeman = "gun_cannon07_culverin_cannon", "inf06_pikeman"
+local function add(name, epoch, kind, family)
+    roster[name] = {ai_kind=kind, family=family, epoch=epoch, domain="land",
+                    attack_unit=true, speed=60, attack=44}
+    tech[name] = {producible=true}
+    view.costs[#view.costs+1] = {military=true, type=name}
+end
+add(culverin, 6, 10, 11)
+add(pikeman, 5, 6, 40)
+for i, name in ipairs({"inf07_arquebus", "inf08_musketeer", "inf09_grenadier"}) do
+    view.era, view.epoch = ERA.renaissance+i-1, 5+i
+    add(name, view.epoch, 7, 12)
+    assert(choose(culverin) == name, name)
+    assert(choose(pikeman) == pikeman, "ordinary favorite remains in place")
+    tech[name].producible = false
+    assert(choose(culverin) == pikeman, "keep an available escort while the upgrade is pending")
+    tech[name].producible, tech[name].obsolete = true, true
+    assert(choose(culverin) == pikeman, "skip obsolete classes")
+end
 say("Classic land recruit tests passed")

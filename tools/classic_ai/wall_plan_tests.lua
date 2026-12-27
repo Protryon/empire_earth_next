@@ -1,0 +1,213 @@
+-- Run from the repository root. Optional first argument selects another walls.lua.
+package.path = "data/ai/?.lua;" .. package.path
+local ERA = require("lib.era")
+local T = require("classic_lua.tune")
+local R = require("classic_lua.resource")
+local view, memory, pieces, covered, danger, towers, runs
+local orders, remembered, removed, gates, refused, sent, used, crew_class, checked
+local town = {id=1, type=T.C.capitol, built=true, x=105, y=51}
+
+package.loaded["classic_lua.dispatch"] = {
+    wall_ready = function(m, x, y)
+        local tile = x * 65536 + y
+        assert(m == memory and not checked[tile], "repeated wall dispatch assessment")
+        checked[tile] = true
+        return covered(x, y)
+    end,
+}
+package.loaded["classic_lua.units"] = {
+    cost = function() return {} end,
+    can_afford = function() return true end,
+}
+package.loaded["classic_lua.build"] = {
+    find_builder = function(m, x, y, class)
+        if x ~= town.x or y ~= town.y then crew_class = class end
+        return {id=10 + used}
+    end,
+    used = function() used = used + 1 end,
+    remember_wall = function(m, ids, r)
+        assert(m == memory and #ids == 2 and r.ax == 97)
+        remembered = remembered + 1
+    end,
+}
+local W = dofile(arg[1] or "data/ai/classic_lua/walls.lua")
+
+ai = {}
+function ai.unit(id)
+    if id == town.id then return town end
+    return pieces[id]
+end
+function ai.units(f)
+    if f.type == town.type then return {town.id} end
+    local ids = {}
+    if f.category == "building" then
+        for id, b in pairs(pieces) do
+            if (f.built == nil or f.built == b.built)
+                    and (not f.near or b.x == f.near[1] and b.y == f.near[2]) then
+                ids[#ids + 1] = id
+            end
+        end
+        table.sort(ids)
+    end
+    return ids
+end
+function ai.memory() return towers end
+function ai.class() return {range=600} end
+function ai.players() return {{id=1, human=true}, {id=3, human=false}} end
+function ai.route() return {} end
+function ai.wall_line(ax, ay, bx, by)
+    local line = {}
+    local n = math.max(math.abs(bx - ax), math.abs(by - ay))
+    for i = 0, n do
+        line[#line + 1] = {ax + (bx - ax) * i // n, ay + (by - ay) * i // n}
+    end
+    return line
+end
+function ai.wall_stretches(ax, ay, bx, by)
+    if runs[ay] == nil then return true, {} end
+    return false, {{ax=97, ay=ay, bx=114, by=by, len=18, level=runs[ay]}}
+end
+function ai.enemy_near(x, y) return danger and x == danger.x and y == danger.y end
+function ai.wall(ids, class, ax, ay, bx, by)
+    assert(class == "wall" and #ids == 2 and ax == 97 and bx == 114 and ay == by)
+    orders[#orders + 1] = ay
+    return "ok", "none", sent or #ids
+end
+function ai.delete(ids)
+    if refused then return "refused", "limit", 0 end
+    for _, id in ipairs(ids) do
+        removed[#removed + 1] = id
+        pieces[id] = nil
+    end
+    return "ok", "none", #ids
+end
+function ai.gate(class, x, y)
+    assert(class == "gate" and x == 106 and y == 79)
+    gates = gates + 1
+    return "ok"
+end
+
+local function step(time)
+    checked, view.time = {}, time
+    R.begin_step(view)
+    W.update(view, memory)
+end
+local function start()
+    view = {era=ERA.bronze, town_x=town.x, town_y=town.y,
+        enemies={{player=1, town_x=105, town_y=110}}}
+    memory = {t={behavior={drop_off_distance=6}}}
+    R.sees_all = true
+    pieces, towers, runs, crew_class = {}, {}, {[79]=true}, nil
+    covered, danger = function() return true end, nil
+    orders, removed, remembered, gates, used, refused, sent = {}, {}, 0, 0, 0, false, nil
+    step(0)
+end
+local function wall(id, x, hp, built)
+    pieces[id] = {id=id, x=x, y=79, hp=hp, built=built or false, type="b_wall_bronze"}
+end
+
+-- A quiet frontier still needs a military presence. Neither endpoint
+-- alone is proof that the crew can safely extend the wall.
+start()
+covered = function(x) return x ~= 105 end
+step(30000)
+assert(#orders == 0 and used == 0 and memory.walls.plan == nil, "dispatched an unguarded wall")
+
+-- A defended alternative on the same approach remains eligible.
+start()
+runs[80] = true
+danger = {x=114, y=79}
+step(30000)
+assert(#orders == 1 and orders[1] == 80 and remembered == 1)
+assert(crew_class == "b_wall_bronze", "wall crew bypassed builder safety")
+
+-- The original line ran beside a bronze tower at (96,82). Its
+-- remembered range matters even before the crew reports a hit.
+start()
+towers = {{id=300, type="b_guard_tower_bronze", x=96, y=82}}
+step(30000)
+assert(#orders == 0 and used == 0)
+
+-- A recent attack or a still-active sighting can also veto a site.
+-- Recheck when the warning expires, including the warning stored in memory.
+start()
+R.state(memory).danger = {{x=105, y=79, t=25000}}
+step(30000)
+assert(#orders == 0)
+memory.rm.danger = nil
+memory.worker_towers = {{x=96, y=82, radius=7, until_ms=90000}}
+step(60000)
+assert(#orders == 0)
+step(90000)
+assert(#orders == 1)
+
+-- A fallback stored on the first survey must not survive a lost front.
+start()
+runs[79] = false
+step(30000)
+assert(#memory.walls.runs == 1)
+covered = function() return false end
+for i = 2, 9 do step(i * 30000) end
+assert(#orders == 0 and #memory.walls.runs == 0)
+covered = function() return true end
+for i = 10, 18 do step(i * 30000) end
+assert(#orders == 1 and orders[1] == 79)
+
+-- If fighting shifts after placement, a replacement worker at the far
+-- end must not walk through the threatened end. Other walls still work.
+start()
+step(30000)
+assert(remembered == 1 and memory.walls.plan)
+wall(31, 97, 1, true)
+wall(32, 98, 80)
+wall(33, 99, 1)
+wall(34, 114, 1)
+wall(35, 115, 1)
+pieces[34].type = "b_wall_middle"
+pieces[36] = {id=36, type="b_guard_tower_bronze", hp=1, x=103, y=79, built=false}
+danger = {x=97, y=79}
+step(35000)
+assert(not W.safe_site(memory, 114, 79) and W.safe_site(memory, 115, 79))
+step(94000)
+assert(#removed == 0 and memory.walls.plan)
+danger = nil
+step(95000)
+assert(W.safe_site(memory, 114, 79) and #removed == 0)
+covered = function() return false end
+step(96000)
+step(155999)
+assert(#removed == 0)
+refused = true
+step(156000)
+assert(memory.walls.plan and #removed == 0)
+refused = false
+step(157000)
+assert(table.concat(removed, ",") == "33,34" and not memory.walls.plan and gates == 0)
+assert(memory.walls.next_time > view.time)
+
+-- If a partially admitted delete releases only the first foundation,
+-- the planner must account for the remaining one before moving on.
+start()
+step(30000)
+wall(41, 97, 1)
+wall(42, 114, 1)
+covered = function() return false end
+step(31000)
+local delete = ai.delete
+ai.delete = function(ids) return delete({ids[1]}) end
+step(91000)
+assert(memory.walls.plan and #removed == 1)
+step(92000)
+assert(not memory.walls.plan and table.concat(removed, ",") == "41,42")
+ai.delete = delete
+
+-- Accepted partial crews cannot be attributed to particular workers.
+-- Completion still opens the gate in the middle of the wall.
+start()
+sent = 1
+step(30000)
+assert(#orders == 1 and remembered == 0)
+for x = 97, 114 do wall(x, x, 500, true) end
+step(31000)
+assert(gates == 1 and not memory.walls.plan and #removed == 0)
+print("Classic wall planning and retirement checks passed")

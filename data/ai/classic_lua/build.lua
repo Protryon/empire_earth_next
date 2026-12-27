@@ -243,27 +243,83 @@ local function reaches(u, x, y, lands)
     return false
 end
 
--- FindBuilder: the nearest available citizen on the site's land (or, for the site classes and towers, by its
--- shore); a farm's builder is not a farmer
-function M.find_builder(memory, x, y, class)
-    local best, bd
+-- Decide once per site, before scanning a town's full workforce.
+-- Ordinary buildings keep their original selection rules. A recent
+-- ambush on the way to a distant job still permits short local trips.
+local function builder_range2(memory, b, active)
+    local kind = R.builder_kind(memory, b.type)
+    if not kind then return end
+    if kind == "wall" then
+        if not require("classic_lua.walls").safe_site(memory, b.x, b.y) then return -1 end
+    elseif R.danger_at(memory, b.x, b.y) or R.enemy_near(b.x, b.y) then
+        return 8 ^ 2
+    end
+    return R.builder_wait(memory, b, kind, active) and 8 ^ 2 or math.huge
+end
+
+local function approach_clear(memory, w, b, active)
+    return (active or not memory.field_trips or not memory.field_trips[w.id])
+        and R.field_trip_clear(memory, w, b) and not R.tower_risk(memory, w, b, true)
+end
+
+function M.builder_clear(memory, w, b, active)
+    if not b then return false end
+    local limit = builder_range2(memory, b, active)
+    return not limit or w and d2(w.x, w.y, b.x, b.y) <= limit and approach_clear(memory, w, b, active)
+end
+
+-- ai.wall returns the size of the crew, with no individual piece ID.
+-- The next builder check picks up the actual piece if one is visible.
+function M.remember_wall(memory, ids, run)
+    local site = {type="wall", x=run.ax, y=run.ay}
+    for _, id in ipairs(ids) do R.remember_builder(memory, id, site) end
+end
+
+-- Leave jobs unrelated to the current trip alone. Send a recalled crew
+-- home if it can walk there safely, otherwise release it in place.
+local function check_builder(memory, w, b)
+    if M.builder_clear(memory, w, b, true)
+            and require("classic_lua.dispatch").worker_ready(memory, w, b, "build") then return end
+    local x, y = memory.town_x, memory.town_y
+    local code
+    if x and x >= 0 and ai.reach(w.x, w.y, x, y)
+            and not R.tower_risk(memory, w, {x=x, y=y}, true) then
+        code = R.send_crew(memory, {w.id}, ai.move, x, y, {forced=true})
+    end
+    if code ~= "ok" then code = R.send_crew(memory, {w.id}, ai.stop) end
+    if code == "ok" then
+        R.add_idle(R.state(memory), w.id)
+        R.touch(w.id)
+        print(string.format("classic_lua builder.recall worker=%d kind=%s at=%d,%d", w.id, b.type, b.x, b.y))
+    end
+end
+
+-- FindBuilder: nearest available citizen on the site's land. The
+-- civilization manager supplies its own idle list and dock exception.
+function M.find_builder(memory, x, y, class, b, idle)
+    local best, bd, index
+    b = b or {x=x, y=y, type=class}
+    local limit = builder_range2(memory, b)
+    if limit == -1 then return end
     local farm = memory.civ ~= nil and memory.civ.farm_type or C.farm
-    local lands = shore_class(class) and footprint_lands(x, y, class) or nil
-    for _, u in ipairs(M.available_citizens()) do
+    local lands = not idle and shore_class(class) and footprint_lands(x, y, class) or nil
+    for k, u in ipairs(idle or M.available_citizens()) do
         local dd = d2(u.x, u.y, x, y)
-        if (bd == nil or dd < bd or (dd == bd and u.id < best.id))
-                and (lands ~= nil and reaches(u, x, y, lands) or lands == nil and ai.reach(u.x, u.y, x, y)) then
+        if (not limit or dd <= limit) and (not bd or dd < bd or (not idle and dd == bd and u.id < best.id))
+                and (idle and class == C.dock or lands and reaches(u, x, y, lands)
+                    or not lands and ai.reach(u.x, u.y, x, y)) then
             local skip = false
             if class == farm and u.action == "gather" and u.target ~= nil then
                 local t = R.unit(u.target)
                 skip = t ~= nil and t.type == farm
             end
-            if not skip then
-                best, bd = u, dd
+            if not skip and (not limit or approach_clear(memory, u, b))
+                    and (not memory.dispatch or R.travel_clear(memory, u, b, "build", true)) then
+                best, bd, index = u, dd, k
             end
         end
     end
-    return best
+    return best, index
 end
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -1142,12 +1198,12 @@ local function start_building(view, memory, req, epoch_queue)
     if fid == nil and stalled_site(view, memory, class, x, y) then
         return false
     end
-    local w = M.find_builder(memory, x, y, class)
-    if w and fid and not R.field_trip_clear(memory, w, R.unit(fid)) then return false end
+    local field = fid and R.unit(fid)
+    local w = M.find_builder(memory, x, y, class, field)
+    if w and fid and not M.builder_clear(memory, w, field) then return false end
     if w ~= nil then
-        used(w.id)
         if fid ~= nil then
-            R.send_crew(memory, {w.id}, ai.repair, fid)
+            if R.send_crew(memory, {w.id}, ai.repair, fid) ~= "ok" then return false end
         else
             local ids = help and help > 0 and help_tower(view, memory, x, y, w.id, help) or {w.id}
             local code, reason, n, id = R.send_crew(memory, ids, ai.build, class, x, y)
@@ -1157,6 +1213,7 @@ local function start_building(view, memory, req, epoch_queue)
                 print(string.format("classic_lua tower.crew id=%d n=%d builders=%s", id, n, table.concat(ids, ",")))
             end
         end
+        used(w.id)
         return true
     end
     -- no builder: these classes are dropped (the original's list)
@@ -1179,10 +1236,9 @@ local function assign_builders(view, memory)
     for _, id in ipairs(ai.units{category = "building", built = false}) do
         local b = R.unit(id)
         if b ~= nil and not b.pending and not building[id] and not R.enemy_near(b.x, b.y) then
-            local w = M.find_builder(memory, b.x, b.y, b.type)
-            if w ~= nil and R.field_trip_clear(memory, w, b) then
+            local w = M.find_builder(memory, b.x, b.y, b.type, b)
+            if w and M.builder_clear(memory, w, b) and R.send_crew(memory, {w.id}, ai.repair, id) == "ok" then
                 used(w.id)
-                R.send_crew(memory, {w.id}, ai.repair, id)
                 building[id] = true
             end
         end
@@ -1325,7 +1381,7 @@ function M.update(view, memory)
     if view.time <= bm.next_update then
         return
     end
-    R.check_field_trips(memory, view.time)
+    R.check_field_trips(memory, view.time, check_builder)
     cancel_stalled(view, memory)
     local tried, started = 0, false
     local priority, index = first_dock(view, memory, bm)

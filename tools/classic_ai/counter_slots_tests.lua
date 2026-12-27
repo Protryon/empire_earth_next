@@ -19,7 +19,7 @@ local function upvalue(key)
     return assert(find(army.select_naval, key, {}), "missing " .. key)
 end
 local stock, choose = upvalue("counter_stock"), upvalue("counter_slots")
-local kinds = {foot = 2, gun = 20, priest = 3, boat = 4, escort = 2, enemy = 1}
+local kinds = {foot = 2, gun = 20, priest = 3, emissary = 3, prophet = 3, flame = 3, boat = 4, escort = 2, enemy = 1}
 local weighted, repeat_first = 0, false
 ai = {
     keys = function(t)
@@ -79,8 +79,17 @@ memory.army.groups = {}
 -- A special draw does not consume a free ordinary counter.
 local available = stock(memory, {g1}, {}, {})
 b.specialized_unit_chance_k = 1000
-local got = choose(memory, {[3] = {"priest"}, [20] = {"gun"}}, {[20] = 3}, available, 1, 2)
-assert(got[1] == "priest" and available.gun == 1)
+local got = choose(memory, {[3] = {"flame"}, [20] = {"gun"}}, {[20] = 3}, available, 1, 2)
+assert(got[1] == "flame" and available.gun == 1)
+
+-- Even with a special draw for every slot, temple classes fall
+-- through to the regular counter and reuse any available troops.
+for _, name in ipairs({"priest", "emissary", "prophet"}) do
+    available = stock(memory, {g1}, {}, {})
+    got = choose(memory, {[3] = {name}, [20] = {"gun"}, [2] = {"foot"}},
+        {[20] = 3, [2] = 1}, available, 4, 2)
+    assert(table.concat(got, ",") == "gun,foot,foot,foot" and available.gun == 0)
+end
 b.specialized_unit_chance_k = 0
 
 -- Exercise the public naval selector, including its land fallback.

@@ -10,6 +10,8 @@
 -- classic's, ai.wall_path); the enemy's
 -- centre is the town the view knows (its capitol in the original); a wall piece lost is not queued again
 -- (UnitLost's QueueBuildingAt); a stretch with units on it is not left out (EEGetUnitsOn).
+-- Before starting or extending a line, check military support along its entire length. A minute
+-- without cover retires the plan and cancels its unstarted foundations.
 local ERA = require("lib.era")
 local T = require("classic_lua.tune")
 local R = require("classic_lua.resource")
@@ -179,13 +181,76 @@ local function route_way(uid, path, fx, fy, tx, ty)
     return way
 end
 
-local function line_cost_ok(view, memory, ax, ay, bx, by)
-    local class = WALLS[view.era]
-    if class == nil then
-        return false
+-- HasEnemyNear can miss an idle guard tower. Check its last known
+-- position even before it fires on the first wall crew.
+local function guard_towers()
+    local towers = {}
+    for _, m in ipairs(ai.memory{enemy=true, armed=true, buildings=true}) do
+        if m.type:find("^b_guard_tower_") then
+            local radius = R.tower_radius(R.unit(m.id) or R.class_of(m.type))
+            towers[#towers + 1] = {x=m.x, y=m.y, r2=radius * radius}
+        end
     end
-    local n = #ai.wall_line(ax, ay, bx, by)
-    return U().can_afford(view, memory, U().cost(class), n, class)
+    return towers
+end
+
+local function check_tile(memory, x, y)
+    if not require("classic_lua.dispatch").wall_ready(memory, x, y) then return false end
+    if R.enemy_near(x, y) or R.danger_at(memory, x, y) then return false end
+    if memory.worker_towers then
+        local site = {x=x, y=y}
+        if R.tower_risk(memory, site, site, true) then return false end
+    end
+    for _, t in ipairs(R.memo("wall_towers", guard_towers)) do
+        if d2(x, y, t.x, t.y) <= t.r2 then return false end
+    end
+    return true
+end
+
+local function tile_clear(memory, x, y)
+    local sites = R.memo("wall_sites", function() return {} end)
+    local key = x * 65536 + y
+    if sites[key] == nil then sites[key] = check_tile(memory, x, y) end
+    return sites[key]
+end
+
+local function line_clear(memory, line)
+    for _, t in ipairs(line) do
+        if not tile_clear(memory, t[1], t[2]) then return false end
+    end
+    return true
+end
+
+-- A crew assigned the far end can walk through the near end. Pause
+-- all the pieces of this line together, even before the gate check.
+local function active_line(memory, plan)
+    return R.memo("wall_plan", function()
+        local line = ai.wall_line(plan.ax, plan.ay, plan.bx, plan.by)
+        local blocked
+        if not line_clear(memory, line) then
+            blocked = {}
+            for _, t in ipairs(line) do blocked[t[1] * 65536 + t[2]] = true end
+        end
+        return {tiles=line, blocked=blocked}
+    end)
+end
+
+function M.safe_site(memory, x, y)
+    local plan = memory.walls and memory.walls.plan
+    if plan then
+        local blocked = active_line(memory, plan).blocked
+        if blocked and blocked[x * 65536 + y] then return false end
+    end
+    return tile_clear(memory, x, y)
+end
+
+-- A fallback can be several minutes old by the time it wins. Check
+-- every tile against current threats before committing any workers.
+local function line_ready(view, memory, r)
+    local class = WALLS[view.era]
+    local line = ai.wall_line(r.ax, r.ay, r.bx, r.by)
+    if not line_clear(memory, line) then return false, "unsafe" end
+    return U().can_afford(view, memory, U().cost(class), #line, class)
 end
 
 local function gate_near(x, y, r2)
@@ -227,6 +292,10 @@ local function run_clear(memory, ax, ay, bx, by, way_set, ignore_centres)
         end
     end
     return false
+end
+
+local function run_key(st)
+    return st.ax .. "," .. st.ay .. "," .. st.bx .. "," .. st.by
 end
 
 -- PlanWall: the way's stretch of this size looked at across, step by step
@@ -274,7 +343,7 @@ local function plan_wall(view, memory, w, way, ux, uy)
                 w.runs = {}
             else
                 for _, st in ipairs(stretches) do
-                    local key = st.ax .. "," .. st.ay .. "," .. st.bx .. "," .. st.by
+                    local key = run_key(st)
                     if run_clear(memory, st.ax, st.ay, st.bx, st.by, way_set, true) and not w.seen[key]
                             and not wall_near(st.ax, st.ay, 100) and not gate_near(st.ax, st.ay, 10) then
                         w.seen[key] = true
@@ -301,7 +370,7 @@ local function plan_wall(view, memory, w, way, ux, uy)
         return a.ax * 65536 + a.ay < b.ax * 65536 + b.ay
     end)
     for _, r in ipairs(runs) do
-        if line_cost_ok(view, memory, r.ax, r.ay, r.bx, r.by) then
+        if line_ready(view, memory, r) then
             return r
         end
     end
@@ -309,7 +378,8 @@ local function plan_wall(view, memory, w, way, ux, uy)
 end
 
 -- ChooseRunNearGates: the affordable run nearest a gate, else nearest the town
-local function run_near_gates(view, memory, runs)
+local function run_near_gates(view, memory, w)
+    local runs = w.runs
     local tx, ty = R.town(view)
     local px, py = tx, ty
     for _, id in ipairs(ai.units{category = "building", built = true}) do
@@ -329,9 +399,17 @@ local function run_near_gates(view, memory, runs)
         end
         return a.ax * 65536 + a.ay < b.ax * 65536 + b.ay
     end)
-    for _, r in ipairs(runs) do
-        if line_cost_ok(view, memory, r.ax, r.ay, r.bx, r.by) then
-            return r
+    local i = 1
+    while i <= #runs do
+        local r = runs[i]
+        local ready, why = line_ready(view, memory, r)
+        if ready then return r end
+        if why == "unsafe" then
+            -- A new survey can find it again once the fighting moves on.
+            w.seen[run_key(r)] = nil
+            table.remove(runs, i)
+        else
+            i = i + 1
         end
     end
     return nil
@@ -342,7 +420,7 @@ local function build_wall(view, memory, w, r)
     local n = math.max(1, math.ceil(math.sqrt(d2(r.ax, r.ay, r.bx, r.by)) / 10))
     local ids = {}
     for _ = 1, n do
-        local b = B().find_builder(memory, r.ax, r.ay, C.house)
+        local b = B().find_builder(memory, r.ax, r.ay, WALLS[view.era])
         if b == nil then
             break
         end
@@ -352,32 +430,34 @@ local function build_wall(view, memory, w, r)
     if #ids == 0 then
         return false
     end
-    local code = R.send_crew(memory, ids, ai.wall, "wall", r.ax, r.ay, r.bx, r.by)
+    local code, _, sent = R.send_crew(memory, ids, ai.wall, "wall", r.ax, r.ay, r.bx, r.by)
     print(string.format("classic_lua wall.build at=%d,%d-%d,%d builders=%d result=%s", r.ax, r.ay, r.bx, r.by, #ids,
         tostring(code)))
     if code ~= "ok" then
         return false
     end
+    if sent == #ids then B().remember_wall(memory, ids, r) end
     w.plan = {ax = r.ax, ay = r.ay, bx = r.bx, by = r.by, t = view.time}
     return true
 end
 
 -- the planned wall's pieces: built, still foundations
-local function plan_pieces(w)
-    local built, open = 0, 0
-    for _, t in ipairs(ai.wall_line(w.plan.ax, w.plan.ay, w.plan.bx, w.plan.by)) do
+local function plan_pieces(line)
+    local built, open, unstarted = 0, 0, {}
+    for _, t in ipairs(line.tiles) do
         for _, id in ipairs(ai.units{category = "building", near = {t[1], t[2], 0}}) do
             local u = R.unit(id)
-            if u ~= nil and u.type:find("wall") ~= nil then
+            if u ~= nil and u.type:find("^b_wall_") then
                 if u.built then
                     built = built + 1
                 else
                     open = open + 1
+                    if not u.pending and u.hp == 1 then unstarted[#unstarted + 1] = id end
                 end
             end
         end
     end
-    return built, open
+    return built, open, unstarted
 end
 
 -- AddGates (the planned wall finished): the gate on the tile nearest the wall's middle where one fits
@@ -469,7 +549,7 @@ local function next_wall(view, memory, w)
     w.size = w.size + 1
     if w.size > 9 then
         w.size = 1
-        local rr = run_near_gates(view, memory, w.runs)
+        local rr = run_near_gates(view, memory, w)
         if rr ~= nil and build_wall(view, memory, w, rr) then
             w.runs = {}
             add_walls(view, memory, q.unit)
@@ -497,7 +577,25 @@ function M.update(view, memory)
     end
     if w.plan ~= nil then
         -- (the planned wall's pieces under way: no new wall; all built: the gate)
-        local built, open = plan_pieces(w)
+        local line = active_line(memory, w.plan)
+        local built, open, unstarted = plan_pieces(line)
+        if open > 0 and line.blocked then
+            -- Let a passing raid clear. If the line stays under fire,
+            -- release the remaining orders and keep all real progress.
+            local p = w.plan
+            p.unsafe_since = p.unsafe_since or view.time
+            if view.time - p.unsafe_since < 60000 then return end
+            if #unstarted > 0 then
+                local code, _, sent = ai.delete(unstarted)
+                if code ~= "ok" or sent ~= #unstarted then return end
+            end
+            print(string.format("classic_lua wall.abandon at=%d,%d-%d,%d cancelled=%d",
+                p.ax, p.ay, p.bx, p.by, #unstarted))
+            w.plan = nil
+            w.next_time = view.time + 30000
+            return
+        end
+        w.plan.unsafe_since = nil
         if open == 0 and (built > 0 or view.time - w.plan.t > 120000) then
             if built > 0 then
                 place_gate(view, memory, w)

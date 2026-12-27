@@ -435,7 +435,8 @@ local function settlement_for(view, memory)
                 end
                 if ok then
                     local x, y = drop_site(view, memory, storage, res, r)
-                    if storage_fits(storage, res, x, y, r, close, first_food) then
+                    if storage_fits(storage, res, x, y, r, close, first_food)
+                            and B().builder_clear(memory, R.unit(ids[k]), {type=storage, x=x, y=y}) then
                         local code = R.send_crew(memory, {ids[k]}, ai.build, storage, x, y)
                         if code == 0 or code == true or code == 'ok' then
                             rm.settle_for[kind] = {x = x, y = y, t = view.time}
@@ -954,16 +955,17 @@ local function assign_idle_gatherers(view, memory, idle)
                 res = R.find_resource_target(view, memory, r, u, false)
             end
             if res ~= nil then
-                if R.send_to_gather(memory, u.id, res) and u.released and res.kind == "wood" then
-                    log_wood_order(rm, u, res, "fallback")
+                sent = R.send_to_gather(memory, u.id, res)
+                if sent then
+                    if u.released and res.kind == "wood" then log_wood_order(rm, u, res, "fallback") end
+                    break
                 end
-                sent = true
-                break
             end
         end
         -- In the spear opening one idle citizen checks local patches.
         -- Leave long-range exploration to the dog, even while it trains.
-        if not sent and not pause and u.action ~= "explore" and not (memory.spears and view.era == ERA.prehistoric) then
+        if not sent and not pause and u.action ~= "explore" and not (memory.spears and view.era == ERA.prehistoric)
+                and not require("classic_lua.dispatch").home_under_attack(memory) then
             ai.explore({u.id})
             R.touch(u.id)
         end
@@ -1087,7 +1089,7 @@ local function assign_gatherers(view, memory)
                         local target = R.find_farm(view, memory, needs_drop, near, idle[1])
                         while target ~= nil and wanted > 0 and #idle > 0 do
                             if R.gatherers(target.id) < T.b(memory, "mining_limit") then
-                                if R.tower_risk(memory, idle[1], target) then break end
+                                if not R.travel_clear(memory, idle[1], target, "gather") then break end
                                 local u = take()
                                 R.send_to_gather(memory, u.id, target)
                                 wanted = wanted - 1
@@ -1102,7 +1104,7 @@ local function assign_gatherers(view, memory)
                         for _, f in ipairs(R.farms(memory, true, math.min(wanted, #idle))) do
                             local u = idle[1]
                             if u == nil then break end
-                            if not R.tower_risk(memory, u, f) then
+                            if R.travel_clear(memory, u, f, "gather") then
                                 take()
                                 R.send_to_gather(memory, u.id, {id = f.id, kind = "food"})
                                 wanted = wanted - 1
@@ -1112,7 +1114,7 @@ local function assign_gatherers(view, memory)
                     if wanted > 0 then
                         for _, a in ipairs(R.find_mines(view, memory, math.min(wanted, #idle), true)) do
                             local u = idle[1]
-                            if u ~= nil and ai.reach(u.x, u.y, a.x, a.y) and not R.tower_risk(memory, u, a) then
+                            if u ~= nil and ai.reach(u.x, u.y, a.x, a.y) and R.travel_clear(memory, u, a, "gather") then
                                 take()
                                 R.send_to_gather(memory, u.id, a)
                                 wanted = wanted - 1
@@ -1128,7 +1130,7 @@ local function assign_gatherers(view, memory)
                     if wanted > 0 then
                         for _, a in ipairs(R.find_mines(view, memory, math.min(wanted, #idle), false)) do
                             local u = idle[1]
-                            if u ~= nil and ai.reach(u.x, u.y, a.x, a.y) and not R.tower_risk(memory, u, a) then
+                            if u ~= nil and ai.reach(u.x, u.y, a.x, a.y) and R.travel_clear(memory, u, a, "gather") then
                                 take()
                                 R.send_to_gather(memory, u.id, a)
                                 wanted = wanted - 1
@@ -1140,9 +1142,9 @@ local function assign_gatherers(view, memory)
                         for _, f in ipairs(R.farms(memory, false, math.min(wanted, #idle))) do
                             local u = idle[1]
                             if u == nil then break end
-                            if not R.tower_risk(memory, u, f) and R.field_trip_clear(memory, u, f) then
+                            if R.travel_clear(memory, u, f, "gather") and B().builder_clear(memory, u, f)
+                                    and R.send_crew(memory, {u.id}, ai.repair, f.id) == "ok" then
                                 take()
-                                R.send_crew(memory, {u.id}, ai.repair, f.id)
                                 wanted = wanted - 1
                             end
                         end
@@ -1173,7 +1175,7 @@ local function assign_gatherers(view, memory)
                     if target ~= nil then
                         local n = math.min(wanted, #idle)
                         while n > 0 and #idle > 0 do
-                            if R.tower_risk(memory, idle[1], target) then break end
+                            if not R.travel_clear(memory, idle[1], target, "gather") then break end
                             local u = take()
                             if R.send_to_gather(memory, u.id, target) and u.released then
                                 log_wood_order(rm, u, target, "demand")
@@ -1186,7 +1188,7 @@ local function assign_gatherers(view, memory)
                     local n = math.min(wanted, #idle)
                     while target ~= nil and n > 0 and #idle > 0 do
                         if R.gatherers(target.id) < T.b(memory, "mining_limit") then
-                            if R.tower_risk(memory, idle[1], target) then break end
+                            if not R.travel_clear(memory, idle[1], target, "gather") then break end
                             local u = take()
                             R.send_to_gather(memory, u.id, target)
                             n = n - 1

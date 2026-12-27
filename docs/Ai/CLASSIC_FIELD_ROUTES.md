@@ -1,9 +1,25 @@
 # When the road to a farm crosses enemy territory
 
-Classic now pauses **distant replacement builders for 15 game minutes**
+Classic pauses **distant replacement builders for 15 game minutes**
 when someone dies on a long detour to an untouched field. This applies
-from Copper onward outside Deathmatch. Nobody retreats. Nearby workers
-can still build, and any worker can finish a building once work starts.
+from Copper onward outside Deathmatch. Nearby workers can still build
+when their route and the site are safe.
+
+## Repeated losses on an approach
+
+The current [builder checks](../../tools/classic_ai/builder_safety_tests.lua)
+also cover wall and gate work, settlements and town centers. Classic tracks
+the assigned citizen for up to two minutes on a field trip and three on a
+wall or drop-site trip. A second death on the same approach or on work
+in the same cluster pauses distant replacements. The warning covers
+the neighboring foundations even if an upgrade changes the building IDs.
+An enemy still near the last recorded crossing keeps the pause in effect.
+
+A nearby worker can still help from within eight tiles. Other jobs avoid
+the same crossing for two minutes after repeated deaths there, then check
+for enemies before resuming. The construction pass checks crews already
+on the way and recalls workers whose routes have become dangerous.
+The comparisons below measured the earlier field-only rule.
 
 ## Why this happened
 
@@ -35,7 +51,7 @@ found that several parts of Classic can send replacements.
   [food assignment](../../data/ai/classic_lua/econ.lua) use the same
   check. The first blocked order logs `builder.wait` with both positions,
   the lost citizen and the expiry. The clock runs from the death.
-  A crew already in motion keeps its orders.
+  In this experiment a crew already in motion kept its orders.
 
 ## What changed
 

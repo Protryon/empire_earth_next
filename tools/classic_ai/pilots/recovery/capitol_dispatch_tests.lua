@@ -37,6 +37,7 @@ end
 R.state = function() return {} end
 R.remove_gatherer = function(_, id) removed[#removed+1] = id end
 ai = {
+    memory = function() return {} end,
     reach = function() return true end,
     units = function(q)
         assert(q.category == "citizen")
@@ -55,10 +56,11 @@ ai = {
 
 if arg[2] == "direct" then
     -- Preserve the first destination, even with a partial overlap.
-    -- A repeated order to the same building is allowed.
+    -- A crew still idle at the next check can retry the same building.
     begin(5)
     limit, available = 60, {11,12,13,14,15}
     fill(view, memory, 2)
+    advance(2000)
     fill(view, memory, 2)
     assert(#orders == 2 and orders[2].id == 2)
     available = {11,16}

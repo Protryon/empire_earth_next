@@ -533,9 +533,109 @@ local function chase_limit(g, recs, siege)
     if guns > 0 then return 6, x // guns, y // guns, weapon end
 end
 
+-- The home post can see a whole firing line across the town claim.
+-- Don't use that long search as an order to send each new recruit
+-- across open ground. Count a single concentration of visible shooters
+-- and include soldiers already fighting there, even from other groups.
+local function gun_line(g, recs, cands, view)
+    if #cands < 6 or g.task ~= "defend" or (g.role ~= "pool" and g.role ~= "army")
+            or g.sea or g.air or g.tether or g.can_hurt or view.town_x < 0
+            or not near(g.x, g.y, view.town_x, view.town_y, M.ENGAGE) then return end
+    local fire = require("lib.fire_support")
+    local line = fire.line(cands, 6)
+    if not line then return end
+    -- A reserve can acquire soldiers far from town. Count members
+    -- inside the rally area, including its three-tile assembly margin.
+    local counted, support = {}, 0
+    for _, u in ipairs(recs) do
+        if not M.committed[u.id] and (u.attack or 0) > 0
+                and near(u.x, u.y, view.town_x, view.town_y, M.ENGAGE + 3) then
+            counted[u.id], support = true, support + 1
+        end
+    end
+    if 2 * support >= line.guns then return end
+    local front = line.front
+    for _, id in ipairs(ai.units{category="soldier", armed=true, near={front.x, front.y, fire.RADIUS}}) do
+        if not counted[id] then
+            support = support + 1
+            if 2 * support >= line.guns then return end
+        end
+    end
+    line.support = support
+    for _, c in ipairs(cands) do
+        local t = c.u
+        if t.category == "soldier" and (t.attack or 0) > 0
+                and near(t.x, t.y, view.town_x, view.town_y, M.ENGAGE) then
+            line.urgent = true
+            break
+        end
+    end
+    return line
+end
+
+-- Keep a live shot, else take the nearest soldier in reach. A guard
+-- already under fire closes the remaining gap instead of turning away.
+local function return_fire(u, cands, line)
+    local best, dist
+    local contact = line.urgent or (u.range or 0) > line.reach
+    local fire = require("lib.fire_support")
+    for _, c in ipairs(cands) do
+        local t = c.u
+        if t.category == "soldier" and (t.attack or 0) > 0 then
+            local d = fire.distance2(u, t)
+            if d <= ((t.range or 0) + 100)^2 then contact = true end
+            if (u.range or 0) >= 150 and d <= u.range^2 then
+                if u.action == "attack" and u.target == t.id then return c end
+                if (not dist or d < dist) and ai.can_hurt(u.type, t.type) then best, dist = c, d end
+            end
+        end
+    end
+    return best, not best and not contact
+end
+
+-- Leave room for the guards to assemble on either side of the tower.
+local function safe_post(b, cands)
+    for _, c in ipairs(cands) do
+        local t = c.u
+        if (t.attack or 0) > 0 and d2(b.x, b.y, t.x, t.y)*10000 <= ((t.range or 0)+300)^2 then
+            return false
+        end
+    end
+    return true
+end
+
+-- Assemble by a reachable armed building on the home side of the
+-- engagement, outside the enemy's reach. The town is the fallback.
+local function rally_guards(g, guards, line, view, cands)
+    local x, y, front = view.town_x, view.town_y, line.front
+    local best = d2(x, y, front.x, front.y)
+    for _, id in ipairs(ai.units{category="building", armed=true, built=true, near={x, y, M.ENGAGE}}) do
+        local b = ai.unit(id)
+        if b and (b.range or 0) >= 150 then
+            local d = d2(b.x, b.y, front.x, front.y)
+            if d < best and ai.can_hurt(b.type, front.type) and ai.reach(view.town_x, view.town_y, b.x, b.y)
+                    and safe_post(b, cands) then
+                x, y, best = b.x, b.y, d
+            end
+        end
+    end
+    local walk = {}
+    for _, u in ipairs(guards) do
+        local going = u.action == "move" and u.tx and near(u.tx, u.ty, x, y, 3)
+        if not going and (u.action ~= "idle" or not near(u.x, u.y, x, y, 3)) then
+            walk[#walk + 1] = u.id
+        end
+    end
+    if #walk > 0 then
+        ai.move(walk, x, y, {forced=true})
+        print(string.format("classic_lua guard.rally id=%d n=%d support=%d guns=%d at=%d,%d front=%d,%d",
+            g.id, #walk, line.support, line.guns, x, y, front.x, front.y))
+    end
+end
+
 -- gives each member a target among the candidates: a unit keeps its aim while it is still a candidate; melee units
 -- never take a ship or boat. Returns the members fighting, and whether a land target exists
-local function fight(g, recs, cands, siege)
+local function fight(g, recs, cands, siege, home)
     -- A target running into cover can still have a live attack order.
     -- Only cancel the raid's own pursuit, using the soldier's current id.
     local protected = cands.protected
@@ -565,16 +665,27 @@ local function fight(g, recs, cands, siege)
     local fire = {}   -- [lib.tactics FOCUS] the attack the group's members aim at each target this step
     local hurts = {}
     local tether, tx, ty, weapon = chase_limit(g, recs, siege)
-    local waiting
+    local line = home and gun_line(g, recs, cands, home)
+    local waiting, guards
     for _, u in ipairs(recs) do
-      if M.committed[u.id] then
+      local shot, hold
+      if line and not M.committed[u.id] and (u.attack or 0) > 0 then
+          shot, hold = return_fire(u, cands, line)
+      end
+      if hold then
+        guards = guards or {}
+        guards[#guards+1] = u
+        g.aims[u.id] = nil
+        fighting = fighting + 1
+      elseif M.committed[u.id] then
         fighting = fighting + 1
       else
         local ranged = (u.range or 0) >= 150
         local limited = false
         local aim = g.aims[u.id]
-        local keep = nil
-        if aim ~= nil then
+        local keep = shot
+        if shot then aim = u.target end
+        if not keep and aim ~= nil then
             for _, c in ipairs(cands) do
                 if c.u.id == aim and (ranged or (c.kind ~= "ship" and c.kind ~= "boat")) then
                     keep = c
@@ -648,7 +759,7 @@ local function fight(g, recs, cands, siege)
         if keep ~= nil then
             taken[keep.u.id] = (taken[keep.u.id] or 0) + 15
             fire[keep.u.id] = (fire[keep.u.id] or 0) + (u.attack or 0)
-            if g.aims[u.id] ~= keep.u.id or u.action ~= "attack" then
+            if aim ~= keep.u.id or u.action ~= "attack" then
                 by_target[keep.u.id] = by_target[keep.u.id] or {}
                 local list = by_target[keep.u.id]
                 list[#list + 1] = u.id
@@ -673,7 +784,8 @@ local function fight(g, recs, cands, siege)
         ai.move(waiting, tx, ty, {forced=true})
         g.cover_t = ai.time() + 4000
     end
-    return fighting, land, waiting
+    if guards then rally_guards(g, guards, line, home, cands) end
+    return fighting, land, waiting or line
 end
 
 -- the units not fighting that stand within SHIP_AVOID of a seen warship walk out of its reach
@@ -1047,7 +1159,7 @@ local function group_step(g, view, mem, full_post, siege)
         end
     end
     if siege and follow_order(g, siege.escort(g, recs, mem, cands, view)) then return end
-    local fighting, land, waiting = fight(g, recs, cands, siege)
+    local fighting, land, waiting = fight(g, recs, cands, siege, full_post and view)
     if fighting > 0 then
         set_state(g, "fighting")
         -- Other escorts can still advance to meet the sortie.

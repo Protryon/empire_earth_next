@@ -254,6 +254,9 @@ Per-file map (C++ file -> module). PORTED / PARTLY (what is missing) / ENGINE / 
                 within each domain's count). DEVIATION: the target file's counts (see EECPIntelligence).
                 AllocateSpecialUnits: the priests, prophets and heroes (the chance, the most per group, the population share; the heroes without the game's hero limit); its aircraft carriers (the carrier chance, the most per group less one sea unit, the population share of the unit limit; as in the C++ they never come up with this data: the carrier is neither an attack nor a defence unit, so it is no candidate, and carriers come only as the carrier fighters' producer). NOT STARTED: its paratroopers, the deathmatch
                 early scale, ChooseUnitsToKill's room.
+                DEVIATION: A temple class drawn as a counter falls back to a regular counter. Classic can use one
+                Priest or Emissary for land defence. It has no spell orders for Prophets. Personnel collects the
+                converter separately from soldiers and drops the slot if the next production pass cannot pay for it.
   EECPPersonnel.cpp             PARTLY -> army.lua: the requests (a slot per class: a free unit of the class, else
                 one ordered once through the unit manager's RequestUnits; the 600 s deadline drops the open slots);
                 the free pool is the soldiers the engine holds; KillUnitsForMilitary every 30 s (ChooseUnitsToKill's

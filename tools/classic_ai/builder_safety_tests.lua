@@ -1,0 +1,265 @@
+-- Exercise the real Classic repair, food, build and death passes. Keep
+-- the military and wall policies fixed so the trip lifecycle is isolated.
+package.path = "data/ai/?.lua;" .. package.path
+local view, m, units, orders, wall_safe, route_safe, accepted, foe
+package.loaded["classic_lua.dispatch"] = {
+    worker_ready=function() return route_safe end,
+    wall_ready=function() return wall_safe end,
+}
+local ERA = require("lib.era")
+local C = require("classic_lua.tune").C
+local R = require("classic_lua.resource")
+local B = require("classic_lua.build")
+local CIV = require("classic_lua.civ")
+local E = require("classic_lua.econ")
+local MIL = require("classic_lua.militia")
+
+local function helper(fn, name)
+    for k = 1, math.huge do
+        local key, value = debug.getupvalue(fn, k)
+        assert(key, name)
+        if key == name then return value end
+    end
+end
+local repair = helper(CIV.update, "repair_buildings")
+local assign = helper(B.update, "assign_builders")
+local start = helper(B.update, "start_building")
+local food = helper(E.update, "assign_gatherers")
+package.loaded["classic_lua.walls"] = arg[1] and dofile(arg[1]) or {safe_site=function() return wall_safe end}
+
+local function worker(id, x, y)
+    units[id] = {id=id, player=3, category="citizen", type=C.citizen, action="idle", x=x or 47, y=y or 51}
+    return units[id]
+end
+local function site(id, class, x, y, built)
+    units[id] = {id=id, player=3, category="building", type=class, x=x, y=y, built=built or false,
+                 hp=built and 50 or 1, hp_max=100}
+    return units[id]
+end
+local function issue(action, ids, target)
+    if not accepted then return "refused", "target", 0 end
+    orders[#orders+1] = {action=action, id=ids[1], target=target}
+    for _, id in ipairs(ids) do
+        units[id].action, units[id].target = action, target
+    end
+    return "ok", "none", #ids, target
+end
+ai = {
+    keys=function(t)
+        local ids = {}
+        for k in pairs(t) do ids[#ids+1] = k end
+        table.sort(ids)
+        return ids
+    end,
+    unit=function(id) return units[id] end,
+    units=function(q)
+        local ids = {}
+        for _, id in ipairs(ai.keys(units)) do
+            local u = units[id]
+            if (not q.category or q.category == u.category) and (not q.type or q.type == u.type)
+                    and (q.built == nil or q.built == u.built) and (not q.idle or u.action == "idle") then
+                ids[#ids+1] = id
+            end
+        end
+        return ids
+    end,
+    get=function(ids, fields)
+        local cols = {}
+        for _, f in ipairs(fields) do
+            cols[f] = {}
+            for i, id in ipairs(ids) do cols[f][i] = units[id][f] end
+        end
+        return cols
+    end,
+    memory=function() return {} end,
+    reach=function() return true end,
+    gatherers=function() return {} end,
+    gather=function(ids, target) return issue("gather", ids, target) end,
+    repair=function(ids, target) return issue("build", ids, target) end,
+    build=function(ids, class, x, y)
+        local b = site(200, class, x, y)
+        return issue("build", ids, b.id)
+    end,
+    move=function(ids, x, y, opts)
+        assert(x == m.town_x and y == m.town_y and opts.forced)
+        return issue("move", ids)
+    end,
+    stop=function(ids) return issue("idle", ids) end,
+}
+function R.enemy_near(x, y) return foe and foe.x == x and foe.y == y or false end
+
+local function step(ms)
+    view.time = ms
+    R.begin_step(view)
+end
+local function reset()
+    view = {era=ERA.renaissance, epoch=6, town_x=47, town_y=51}
+    m = {me=3, town_x=47, town_y=51, cp={era=view.era}, t={epoch_count=15, personality={}, behavior={}}}
+    units, orders, wall_safe, route_safe, accepted, foe = {}, {}, true, true, true, nil
+    R.state(m)
+    step(1000)
+end
+local function sample(id, x, y, ms)
+    units[id].x, units[id].y = x, y
+    step(ms)
+    R.check_field_trips(m, ms)
+end
+local function lost(id, ms)
+    units[id] = nil
+    step(ms)
+    MIL.on_events(m, {{kind="died", unit=id, type=C.citizen, killer=999}}, ms)
+end
+
+-- A dangerous end of the active wall also bars the opposite end, the
+-- completed gate and a second initial order. A quieter road stays open.
+reset()
+local wall = site(101, "b_wall_bronze", 97, 79)
+local gate = site(102, "b_gate_bronze", 74, 51, true)
+worker(1, 70, 60)
+worker(2, 97, 30)
+wall_safe = false
+repair(view, m)
+assign(view, m)
+assert(not B.find_builder(m, 97, 79, wall.type) and #orders == 0)
+wall_safe = true
+step(2000)
+m.worker_towers = {{x=84, y=69, radius=5, until_ms=80000}}
+assert(B.find_builder(m, 97, 79, wall.type).id == 2, "choose a worker beyond the crossing")
+units[wall.id] = nil
+repair(view, m)
+assert(#orders == 1 and orders[1].target == gate.id, "keep safe gate repairs open")
+
+-- The 31-second repair pass would previously send a citizen per tile
+-- to join a wall crew still on its way. Keep the long approach through
+-- the 120-second builder check and across a wall upgrade.
+reset()
+for x = 97, 106 do site(x, "b_wall_bronze", x, 79) end
+for id = 1, 12 do worker(id) end
+units[1].action, units[2].action = "move", "move"
+B.remember_wall(m, {1,2}, {ax=97, ay=79, bx=106, by=79})
+step(32000)
+repair(view, m)
+sample(1, 80, 65, 119000)
+assign(view, m)
+assert(#orders == 0, "do not duplicate distant crews per tile")
+units[1].action, units[1].target = "build", 100
+sample(1, 81, 66, 154000)
+lost(1, 155000)
+assert(not m.builder_losses[1].hold)
+sample(2, 83, 68, 158000)
+lost(2, 159000)
+for x = 97, 106 do units[x] = nil end
+wall = site(180, "b_wall_middle", 102, 79)
+step(250000)
+assign(view, m)
+repair(view, m)
+assert(#orders == 0 and not B.find_builder(m, 97, 79, wall.type))
+local outside = worker(20, 127, 79)
+assert(not B.builder_clear(m, outside, wall), "a new route to the same failed site still waits")
+local local_worker = worker(21, 102, 75)
+assert(B.builder_clear(m, local_worker, wall))
+assert(B.builder_clear(m, outside, {type=wall.type, x=130, y=60}))
+local far = {x=110, y=80}
+local danger, reason = R.tower_risk(m, units[3], far, true)
+assert(danger and reason == "route")
+assert(not R.tower_risk(m, nil, far, true))
+assert(not R.tower_risk(m, {category="soldier", x=47, y=51}, far, true))
+assert(not R.tower_risk(m, {category="citizen", x=80, y=66}, {x=48, y=50}, true))
+assert(not R.tower_risk(m, local_worker, far, true))
+foe = {x=83, y=68}
+step(279000)
+assert(R.tower_risk(m, units[3], far, true))
+foe = nil
+step(339000)
+assert(not R.tower_risk(m, units[3], far, true) and not B.builder_clear(m, outside, wall))
+foe = {x=83, y=68}
+step(1059000)
+assert(not B.builder_clear(m, outside, wall), "still occupied at the old timeout")
+foe = nil
+step(1119000)
+R.check_field_trips(m, view.time)
+assert(B.builder_clear(m, outside, wall) and not m.builder_losses)
+
+-- A Granary and its farthest plots have different IDs. Two deaths on
+-- a nearly straight approach suppress far builders even without the
+-- old six-tile detour signal.
+reset()
+worker(1)
+assert(start(view, m, {class=C.granary, x=64, y=75}, 1))
+assert(m.field_trips[1].site == 200)
+sample(1, 81, 66, 71000)
+lost(1, 72000)
+local field = site(201, C.farm, 62, 77)
+worker(2)
+step(125000)
+assert(start(view, m, {class=C.farm, x=0, y=0}, 1))
+sample(2, 83, 68, 204000)
+lost(2, 205000)
+assert(not m.field_delays and m.builder_losses[1].hold)
+worker(3)
+step(330000)
+site(202, C.farm, 66, 73)
+repair(view, m)
+assign(view, m)
+start(view, m, {class=C.farm, x=0, y=0}, 1)
+assert(#orders == 2 and #B.available_citizens() == 1)
+function R.find_farm() end
+function R.find_mines() return {} end
+function R.find_resource_target() end
+function R.find_forest_target() return {id=700, kind="wood", x=48, y=52} end
+m.rm.wanted.food = 1
+food(view, m)
+assert(#orders == 3 and orders[3].action == "gather", "idle worker takes a different safe job")
+worker(4, 64, 77)
+step(331000)
+assign(view, m)
+assert(#orders == 4 and orders[4].id == 4, "local field work remains possible")
+
+-- A direct drop-site build, its replacement and later explicit orders
+-- share the warning. A rejected repair or an unrelated job does not.
+reset()
+worker(1)
+R.send_crew(m, {1}, ai.build, C.settlement, 60, 69)
+sample(1, 62, 53, 145000)
+lost(1, 146000)
+worker(2)
+step(265000)
+assign(view, m)
+sample(2, 63, 52, 412000)
+lost(2, 413000)
+worker(3)
+units[200] = nil
+step(535000)
+start(view, m, {class=C.settlement, x=60, y=69}, 1)
+assert(#orders == 2)
+site(220, C.settlement, 60, 69)
+repair(view, m)
+assign(view, m)
+assert(#orders == 2)
+assert(B.builder_clear(m, units[3], {x=60, y=69, type=C.barracks}))
+
+-- A crew already walking away from town gets another safety check.
+-- If the retreat would cross a hostile tower, stop instead of forcing
+-- the citizen through the tower. Retasked citizens remain untouched.
+for _, reason in ipairs({"wall", "road", "stop", "handoff", "refused"}) do
+    reset()
+    local w = worker(1)
+    wall = site(100, "b_wall_bronze", 100, 79)
+    accepted = reason ~= "refused"
+    repair(view, m)
+    w.x, w.y = 74, 62
+    if reason == "handoff" then R.send_to_gather(m, w.id, {id=700, kind="wood"}) end
+    wall_safe, route_safe = reason ~= "wall", false
+    if reason == "stop" then m.worker_towers = {{x=62, y=57, radius=4, until_ms=200000}} end
+    step(75000)
+    B.update(view, m)
+    assert(not m.field_trips)
+    if reason == "handoff" then assert(#orders == 2 and w.action == "gather")
+    elseif reason == "refused" then assert(#orders == 0)
+    else
+        assert(#orders == 2 and w.action == (reason == "stop" and "idle" or "move"), reason)
+        assert(m.rm.lists.idle[1] == 1)
+    end
+end
+
+print("Classic wall, field and drop-site builder safety checks passed")

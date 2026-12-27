@@ -391,7 +391,7 @@ local function repair_buildings(view, memory)
     for _, id in ipairs(ai.units{category = "building"}) do
         local u = R.unit(id)
         if u ~= nil and u.hp_max ~= nil and u.hp_max > 0 and u.hp * 10 < u.hp_max * 8 and u.type ~= C.farm
-            and u.type ~= C.robotic_farm and not u.pending and (u.built or true) then
+            and u.type ~= C.robotic_farm and not u.pending then
             damaged[#damaged + 1] = u
         end
     end
@@ -409,16 +409,9 @@ local function repair_buildings(view, memory)
         if #workers == 0 then
             break
         end
-        local best, bd, bk
-        for k, w in ipairs(workers) do
-            local dd = R.d2(w.x, w.y, b.x, b.y)
-            if (bd == nil or dd < bd) and (b.type == C.dock or ai.reach(w.x, w.y, b.x, b.y)) then
-                best, bd, bk = w, dd, k
-            end
-        end
-        if best ~= nil and R.field_trip_clear(memory, best, b) then
-            table.remove(workers, bk)
-            R.send_crew(memory, {best.id}, ai.repair, b.id)
+        local best, index = B.find_builder(memory, b.x, b.y, b.type, b, workers)
+        if best and R.send_crew(memory, {best.id}, ai.repair, b.id) == "ok" then
+            table.remove(workers, index)
         end
     end
 end
@@ -454,6 +447,28 @@ local function promotion_trip(view, memory, u, room)
     return trip, view.time < trip.retry
 end
 
+local function exposed(memory, u)
+    return R.danger_at(memory, u.x, u.y) or R.enemy_near(u.x, u.y)
+end
+
+local function release_settlement(civ)
+    civ.garrison, civ.garrison_t, civ.settlement_crew = nil, nil, nil
+end
+
+-- A grant can leave just one vacancy. Count accepted orders still
+-- walking to this settlement before sending replacements. The goal
+-- reports "garrison" without a target id, so keep the selected ids.
+local function settlement_crew(civ, id, time)
+    local crew = civ.settlement_crew
+    if not crew or crew.site ~= id then return {site = id, ids = {}} end
+    if crew.sent == time then return end
+    for k = #crew.ids, 1, -1 do
+        local c = R.unit(crew.ids[k])
+        if not c or c.action ~= "garrison" then table.remove(crew.ids, k) end
+    end
+    return crew
+end
+
 local function fill_garrison(view, memory, id)
     local u = R.unit(id)
     if u == nil then
@@ -461,6 +476,19 @@ local function fill_garrison(view, memory, id)
     end
     local cls = R.class_of(u.type)
     local room = (cls.garrison or 0) - (u.garrisoned or 0)
+    local crew
+    if u.type == C.settlement then
+        local civ = M.state(memory)
+        if exposed(memory, u) then
+            -- The two-second routing pass can outlive a safe choice.
+            -- Release the hold on citizen training along with the site.
+            release_settlement(civ)
+            return
+        end
+        crew = settlement_crew(civ, id, view.time)
+        if not crew then return end
+        room = room - #crew.ids
+    end
     if room <= 0 then
         return
     end
@@ -474,7 +502,15 @@ local function fill_garrison(view, memory, id)
             U.request(view, memory, C.citizen, room)
         end
     end
-    local ids = {}
+    local ids, blocked = {}, false
+    local function can_enter(c)
+        if not ai.reach(c.x, c.y, u.x, u.y) then return false end
+        if not R.travel_clear(memory, c, u, "garrison", true) then
+            blocked = true
+            return false
+        end
+        return true
+    end
     for _, cid in ipairs(ai.units{category = "citizen", near = {u.x, u.y, 60}}) do
         if #ids >= room then
             break
@@ -483,7 +519,7 @@ local function fill_garrison(view, memory, id)
         -- (idle, or a gatherer waiting for room at its resource: kActionWaitForOpenPosition; on island and planets
         -- maps any available citizen, a gatherer too: IsCitizenAvailable)
         if c ~= nil and (c.action == "idle" or (c.action == "gather" and (c.waiting or island))) and c.inside == nil
-                and ai.reach(c.x, c.y, u.x, u.y) then
+                and can_enter(c) then
             ids[#ids + 1] = cid
         end
     end
@@ -493,12 +529,13 @@ local function fill_garrison(view, memory, id)
     if #ids == 0 and memory.t.fills_garrison and ai.garrison_fill ~= nil then
         for _, cid in ipairs(ai.units{category = "citizen", near = {u.x, u.y, 60}, limit = 8}) do
             local c = R.unit(cid)
-            if c ~= nil and c.action == "gather" and c.inside == nil and ai.reach(c.x, c.y, u.x, u.y) then
+            if c ~= nil and c.action == "gather" and c.inside == nil and can_enter(c) then
                 ids[1] = cid
                 break
             end
         end
     end
+    if #ids == 0 and crew and blocked then release_settlement(memory.civ) end
     if #ids > 0 then
         -- Choosing a Settlement, choosing a Town Center and routing
         -- reinforcements can each run before the next unit update.
@@ -512,8 +549,15 @@ local function fill_garrison(view, memory, id)
         end
         local trip, wait = promotion_trip(view, memory, u, room)
         if wait then return end
-        local status, _, sent = R.send_crew(memory, ids, ai.garrison, id)
-        if trip and status == "ok" and sent > 0 then
+        local status, reason, sent = R.send_crew(memory, ids, ai.garrison, id)
+        if crew and reason == "unsafe_dispatch" then release_settlement(memory.civ) end
+        if status ~= "ok" or sent == 0 then return end
+        if crew then
+            crew.sent = view.time
+            for _, cid in ipairs(ids) do crew.ids[#crew.ids + 1] = cid end
+            memory.civ.settlement_crew = crew
+        end
+        if trip then
             local lead = R.unit(ids[1])
             if lead and R.d2(lead.x, lead.y, u.x, u.y) <= 10 * 10 then
                 trip.near = trip.near + 1
@@ -523,9 +567,11 @@ local function fill_garrison(view, memory, id)
             if trip.retry then trip.retry = view.time + 60000 end
         end
         if assigned then
-            if status ~= "ok" or sent == 0 then return end
             for _, cid in ipairs(ids) do assigned[cid] = id end
         end
+        -- A partial receipt cannot identify who left their job. The
+        -- next pass checks their live goals before reserving more room.
+        if crew and sent ~= #ids then return end
         local rm = R.state(memory)
         for _, cid in ipairs(ids) do
             R.remove_gatherer(rm, cid)
@@ -536,11 +582,13 @@ local function fill_garrison(view, memory, id)
     -- (only with citizens on their way: their arrival fills the garrison and starts the upgrade; with none the
     -- garrison would stand full with no one to finish it)
     if #ids > 0 and room > #ids and memory.t.fills_garrison and ai.garrison_fill ~= nil then
-        -- The grant adds the existing count again in an occupied
-        -- center. Leave space for an arrival to trigger the upgrade.
+        -- The grant adds the existing count again. Leave space for
+        -- the approaching citizens to trigger the upgrade.
         if (u.garrisoned or 0) > 0 and u.type == C.town_center and view.era >= ERA.bronze
                 and U.hire_for_jobs(memory) then return end
-        ai.garrison_fill(id, room - #ids)
+        local grant = room - #ids
+        if crew then grant = grant - (u.garrisoned or 0) end
+        if grant > 0 then ai.garrison_fill(id, grant) end
     end
 end
 
@@ -587,13 +635,14 @@ end
 
 local function choose_garrison(view, memory)
     local civ = M.state(memory)
+    local previous = civ.garrison
     if civ.garrison ~= nil then
         local g = R.unit(civ.garrison)
         if g == nil or g.type ~= C.settlement then
-            civ.garrison = nil
+            release_settlement(civ)
         else
             fill_garrison(view, memory, civ.garrison)
-            return
+            if civ.garrison then return end
         end
     end
     -- a nomad/no-capitol start's only town is a settlement: fill it even while citizens are queued and without the
@@ -624,24 +673,36 @@ local function choose_garrison(view, memory)
     local candidates = {}
     for _, id in ipairs(ai.units{type = C.settlement, built = true}) do
         local u = R.unit(id)
-        if u ~= nil and ai.reach(u.x, u.y, tx, ty) then
+        if id ~= previous and u ~= nil and ai.reach(u.x, u.y, tx, ty) and not exposed(memory, u) then
             candidates[#candidates + 1] = id
         end
     end
     if #candidates == 0 then
         return
     end
-    local id = mine_site(view, candidates, candidates[ai.random(1, #candidates)])
-    local u = R.unit(id)
-    local room = (R.class_of(C.settlement).garrison or 0) - (u.garrisoned or 0)
-    local needed = room * 5 // 2
-    if not no_town and U.workers(view, memory) < needed
-            and not U.can_afford(view, memory, U.cost(C.citizen), room, C.citizen) then
-        return
+    -- Try the usual choice first. If the crew cannot approach safely,
+    -- try the other sites without drawing again or rescanning the mines.
+    local first = mine_site(view, candidates, candidates[ai.random(1, #candidates)])
+    for k, id in ipairs(candidates) do
+        if id == first then
+            candidates[1], candidates[k] = id, candidates[1]
+            break
+        end
     end
-    civ.garrison = id
-    civ.garrison_t = view.time
-    fill_garrison(view, memory, id)
+    for k, id in ipairs(candidates) do
+        if k > 1 and require("lib.groups").over_share(700) then return end
+        local u = R.unit(id)
+        local room = (R.class_of(C.settlement).garrison or 0) - (u.garrisoned or 0)
+        local needed = room * 5 // 2
+        if not no_town and U.workers(view, memory) < needed
+                and not U.can_afford(view, memory, U.cost(C.citizen), room, C.citizen) then
+            return
+        end
+        civ.garrison = id
+        civ.garrison_t = view.time
+        fill_garrison(view, memory, id)
+        if civ.garrison then return end
+    end
 end
 
 local function choose_fortress(view, memory)
@@ -824,7 +885,7 @@ function M.update(view, memory)
         -- (ReleaseGarrison / ReleaseFortress: the building upgraded or gone)
         local g = civ.garrison ~= nil and R.unit(civ.garrison) or nil
         if g == nil or g.type ~= C.settlement then
-            civ.garrison = nil
+            release_settlement(civ)
         end
         local f = civ.fortress ~= nil and R.unit(civ.fortress) or nil
         if f == nil or f.type ~= C.town_center then

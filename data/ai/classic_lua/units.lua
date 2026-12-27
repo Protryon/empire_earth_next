@@ -660,9 +660,23 @@ function M.has_later_requests(view, memory)
     return false
 end
 
+-- Check again at payment, using the balance after other orders this
+-- step. Keep the same food for two replacement citizens as the standing
+-- army, and leave emergency spending to the ordinary defenders.
+function M.can_train_priest(view, name)
+    return view.army_strength > view.threat_strength
+        and ai.stock().food - (M.cost(name).food or 0) >= 2 * (M.cost(C.citizen).food or 0)
+        and M.count("priest") + M.count("emissary") == 0
+        and not M.in_production(view, "priest") and not M.in_production(view, "emissary")
+end
+
 -- StartProduction: the request's units round robin at the least busy built producers (ai.train one at a time);
 -- -> how many were started
 local function start_production(view, memory, q, count, idle_only)
+    if q.class == "priest" or q.class == "emissary" then
+        if not M.can_train_priest(view, q.class) then return 0 end
+        count = math.min(count, 1)
+    end
     local units = M.producers(view, q.class, true)
     if #units == 0 then
         return 0
@@ -953,6 +967,11 @@ local lines = {
     [ERA.imperial]    = {"inf08_musketeer", "cav07_royal_cuirassier_sword", "gun_siege07_basilisk_cannon"},
     [ERA.industrial]  = {"inf09_grenadier", "cav09_imperial_cuirassier_sword", "gun_siege09_serpentine_cannon"},
 }
+
+function M.line_infantry(era)
+    local names = lines[era]
+    return names and names[1]
+end
 
 local function standing(view, memory, um, room, workers)
     local names = lines[view.era]

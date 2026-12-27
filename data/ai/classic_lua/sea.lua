@@ -438,7 +438,7 @@ function M.step(view, memory)
     if r == nil then
         if view.time - (s.check_t or 0) >= M.RAID.check_ms then
             s.check_t = view.time
-            start(view, memory, s)
+            if require("classic_lua.dispatch").offense_ready(memory, "landing") then start(view, memory, s) end
         end
         return
     end

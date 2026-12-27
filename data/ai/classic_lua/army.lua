@@ -22,6 +22,7 @@ local TAC = require("lib.tactics")   -- Age of AI's combat tactics, each off unl
 local C = T.C
 
 local M = {}
+M.dispatch = require("classic_lua.dispatch")
 
 local REQUEST_MS = 600000        -- EECPPersonnelRequest's deadline
 local GROUPS_A_STEP = 8           -- lib.groups' step_max (the instruction budget)
@@ -892,7 +893,11 @@ local function counter_slots(memory, byKind, weights, stock, n, maximum, siege_l
             local name
             if #specials > 0 and T.random_k() < b.specialized_unit_chance_k then
                 name = specials[ai.random(1, #specials)]
-            else
+                -- Temple units have their own allocation. A special roll
+                -- for every counter bypassed both the group and player limits.
+                if name == "priest" or name == "emissary" or name == "prophet" then name = nil end
+            end
+            if not name then
                 -- TakeUnitClass(the first choice): a free unit of it when there is one
                 local first = choices[1]
                 if (stock[first] or 0) > 0 then
@@ -930,74 +935,55 @@ local function favorite_of(view, fav, domain, byKind, ok_fn)
     return #list2 > 0 and list2[ai.random(1, #list2)] or nil
 end
 
--- AllocateSpecialUnits' priests and prophets: by the personality's chance (priest_chance, prophet_chance) when the
--- strategy's kind takes the class (an attack group an attack unit, a defence group a defence unit), 1 .. the most per
--- group (and the land count - 1), under its share of the population limit (pop_percentage, the own and asked for
--- counted): a free one of the class taken -> the wanted count asked for; else the held candidates of the class, else
--- the class asked for when a candidate. As the original, the free-one path leaves the land count as it is.
--- The paratroopers: NOT STARTED (the carriers: in select_units)
+-- A defence group can take one converter alongside its soldiers. The
+-- Emissary replaces the Priest for some civilizations. Share the one
+-- position across both classes, including plans made earlier this step.
+function M.defense_priest(view, memory, byKind)
+    for _, g in ipairs(G.all(army(memory))) do
+        for _, sl in ipairs(g.slots or {}) do
+            if sl.c == "priest" or sl.c == "emissary" then return end
+        end
+    end
+    for _, name in ipairs({"priest", "emissary"}) do
+        if U.is_requested(memory, name) then return end
+        local id = R.of_type(name)[1]
+        if id then
+            local u = ai.unit(id)
+            if u and u.held == "engine" and not u.inside and u.action == "idle" then return name end
+            return
+        end
+    end
+    -- An optional support position never starts a new temple.
+    for _, name in ipairs(byKind[KIND_SPECIAL] or {}) do
+        if name == "priest" or name == "emissary" then
+            local t = U.class_tech(view, name)
+            if t and t.producible and t.affordable and #U.producers(view, name, true) > 0
+                    and U.can_train_priest(view, name) then return name end
+        end
+    end
+end
+
+-- Keep the classic's chance and count draws for both classes so that
+-- unrelated selections use the same stream until a temple pick changes.
+-- Classic issues conversion orders through attack, but has no spell
+-- orders for a Prophet. Leave those places to the regular troops.
 local function special_slots(view, memory, kind, numLand, numUnits, list, cands, held, byKind)
     local b = memory.t.behavior
     local slots = {}
     local cap = view.population_cap
-    local specs = {{name = "priest", chance = b.priest_chance_k, max = b.priest_max_per_group,
-                    pop = b.priest_pop_percentage_k, need_units = false},
-                   {name = "prophet", chance = b.prophet_chance_k, max = b.prophet_max_per_group,
-                    pop = b.prophet_pop_percentage_k, need_units = true}}
+    local specs = {{name = "priest", chance = b.priest_chance_k, max = b.priest_max_per_group},
+                   {name = "prophet", chance = b.prophet_chance_k, max = b.prophet_max_per_group}}
     for _, sp in ipairs(specs) do
         local k = cls(sp.name)
         local takes = kind == 4 or kind == 5 or (k.attack_unit and kind == 0) or (k.defense_unit and kind == 1)
-        if numLand > 0 and (not sp.need_units or numUnits > 1) and takes and T.random_k() <= (sp.chance or 0) then
-            local wanted = ai.random(1, math.max(math.min(sp.max or 0, numLand - 1), 1))
-            local have = #ai.units{type = sp.name}
-            for _, g in ipairs(G.all(army(memory))) do
-                for _, sl in ipairs(g.slots or {}) do
-                    if sl.c == sp.name then
-                        have = have + 1
-                    end
-                end
-            end
-            local limit = ((sp.pop or 0) * cap + 999) // 1000
-            if have < limit then
-                wanted = math.min(wanted, limit - have)
-                if wanted > 0 then
-                    local free = false
-                    for _, u in ipairs(list) do
-                        if u.type == sp.name then
-                            free = true
-                            break
-                        end
-                    end
-                    if not free then
-                        for _, c in ipairs(cands) do
-                            if wanted <= 0 then
-                                break
-                            end
-                            if c.type == sp.name and not c.taken then
-                                c.taken = true
-                                held[#held + 1] = c
-                                numLand = math.max(numLand - 1, 0)
-                                wanted = wanted - 1
-                            end
-                        end
-                        if wanted > 0 then
-                            for _, ak in ipairs(ai.keys(byKind)) do
-                                for _, name in ipairs(byKind[ak]) do
-                                    if name == sp.name then
-                                        free = true
-                                    end
-                                end
-                            end
-                            if free then
-                                numLand = math.max(numLand - wanted, 0)
-                            end
-                        end
-                    end
-                    if free then
-                        for _ = 1, wanted do
-                            slots[#slots + 1] = sp.name
-                        end
-                    end
+        if numLand > 0 and (sp.name == "priest" or numUnits > 1) and takes and T.random_k() <= (sp.chance or 0) then
+            ai.random(1, math.max(math.min(sp.max or 0, numLand - 1), 1))
+            if sp.name == "priest" and kind == 1 and numLand >= 4 and (sp.max or 0) > 0
+                    and (sp.chance or 0) > 0 and (b.priest_pop_percentage_k or 0) * cap > 0 then
+                local name = M.defense_priest(view, memory, byKind)
+                if name then
+                    slots[#slots + 1] = name
+                    numLand = numLand - 1
                 end
             end
         end
@@ -1213,7 +1199,7 @@ local function select_units(view, memory, kind, target, naval, domain)
             counts[best] = nil
         end
     end
-    -- AllocateSpecialUnits: the priests and prophets
+    -- AllocateSpecialUnits: a defensive converter and the heroes
     do
         local got
         got, numLand = special_slots(view, memory, kind, numLand, count, list, cands, held, byKind)
@@ -1578,11 +1564,12 @@ end
 -- dbfamily human_spear, spear_thrower, human_sword and human_archer.
 -- The spear AI kind alone also includes mounted troops.
 local ESCORT_FAMILY = {[40] = 11, [10] = 10, [13] = 9, [29] = 8}
-local function escort_class(view)
+local function escort_class(view, preferred)
     local candidates, choice, best = candidate_classes(view, 0, "land")
     for _, kind in ipairs(ai.keys(candidates)) do
         for _, name in ipairs(candidates[kind]) do
             if favorite_land_ok(name) and U.class_tech(view, name).producible then
+                if name == preferred then return name end
                 local c = cls(name)
                 local rank = ESCORT_FAMILY[c.family] or (kind == 6 and 5 or 0) + ((c.range or 0) <= 100 and 2 or 0)
                 if not best or rank > best then choice, best = name, rank end
@@ -1866,15 +1853,30 @@ local function fill_requests(view, memory)
                 local ids, keep = {}, {}
                 for _, s in ipairs(g.slots) do
                     local got = nil
-                    for _, u in ipairs(list) do
-                        if not used[u.id] and u.type == s.c then
-                            got = u.id
-                            break
+                    local converter = s.c == "priest" or s.c == "emissary"
+                    if converter then
+                        -- Priests have their own category. Keep them out
+                        -- of the normal pool used to recruit attack groups.
+                        local id = ai.units{type = s.c, held = "engine", idle = true, limit = 1}[1]
+                        if id and not used[id] then got = id end
+                    else
+                        for _, u in ipairs(list) do
+                            if not used[u.id] and u.type == s.c then
+                                got = u.id
+                                break
+                            end
                         end
                     end
                     if got ~= nil then
                         used[got] = true
                         ids[#ids + 1] = got
+                        if converter and s.asked then U.cancel_request(memory, s.c, 1) end
+                    elseif s.c == "prophet" or converter and (U.count("priest") + U.count("emissary") > 0
+                            or s.asked and not U.in_production(view, s.c)) then
+                        -- Leave a busy converter alone. Production runs
+                        -- before recruitment, so a failed order can also
+                        -- release the soldiers without a ten-minute wait.
+                        if s.asked then U.cancel_request(memory, s.c, 1) end
                     else
                         if not s.asked then
                             U.request(view, memory, s.c, 1)
@@ -2302,9 +2304,33 @@ function M.peace_task(view, memory, g)
     return true
 end
 
+-- A new mission during a home alarm starts in defence. Existing aid
+-- missions and troops covering a landing retain their own assignments.
+function M.home_task(view, memory, g)
+    if not M.dispatch.home_under_attack(memory) or g.mission == 3 or g.wonder_defend or g.crossing
+            or g.cover_landing or view.town_x < 0 then return false end
+    local x, y = rally_point(view)
+    if g.sea then
+        local sites = not g.spaceship and ai.water_sites(x, y, {max=1}) or {}
+        if #sites > 0 and fleet_can_reach(g, sites[1][1], sites[1][2]) then
+            x, y = sites[1][1], sites[1][2]
+        else
+            x, y = g.cx or g.x, g.cy or g.y
+        end
+    end
+    if g.mission == 2 then g.mission = 0 end
+    g.goto_x, g.goto_y, g.wonder_id = nil, nil, nil
+    set_place(g, "defend", x, y, GUARD_RADIUS, 0)
+    g.task_t, g.task_check = view.time, view.time + 15000
+    if g.air then g.sent = {} end
+    print(string.format("classic_lua dispatch.guard id=%d n=%d at=%d,%d", g.id, #g.units, x, y))
+    return true
+end
+
 -- AssignLandTask: an attack (mission 0 or 2) goes for the target's territory (the weakest region first); else the
 -- defence ladder; else back to the rally point. A sea sub-group: AssignSeaTask
 local function assign_task(view, memory, g)
+    if M.home_task(view, memory, g) then return end
     if M.peace_task(view, memory, g) then return end
     if g.sea and g.goto_x ~= nil and not fleet_can_reach(g, g.goto_x, g.goto_y) then
         g.goto_x, g.goto_y = nil, nil
@@ -2336,10 +2362,13 @@ local function assign_task(view, memory, g)
         why = "aid"
     elseif g.mission == 2 or g.mission == 0 then
         local regions = target_regions(memory, g.enemy)
-        local pick = regions[#regions]
-        if pick ~= nil and g.last_x == pick.x and g.last_y == pick.y then
-            -- (IsTerritoryTaskValid: a region reached and still known is done; the next one)
-            pick = regions[#regions - 1]
+        local pick
+        for i = #regions, 1, -1 do
+            local p = regions[i]
+            if not (p.x == g.last_x and p.y == g.last_y) and M.dispatch.objective_ready(memory, p.x, p.y) then
+                pick = p
+                break
+            end
         end
         if pick ~= nil then
             g.mission = 2
@@ -2577,6 +2606,10 @@ end
 -- the planes (GetGuardChokepointPercentage: guard_chokepoint_air_percentage; the town: guard_town_percentage, at the
 -- town as a defence task - DEVIATION: not in the town's aid package; the continent: always); else the rally point
 local function assign_air_task(view, memory, g)
+    if M.home_task(view, memory, g) then
+        air_prejudices(g)
+        return
+    end
     if M.peace_task(view, memory, g) then
         g.sent = {}
         return
@@ -2839,6 +2872,20 @@ local function clear_dock(g)
     end
 end
 
+-- A siege weapon in a transport or since converted cannot help
+-- this group against a tower. Use the live owners on both checks.
+function M.has_breach_unit(g)
+    local cols = ai.get(g.units, {"type", "inside", "player"})
+    local me = ai.me()
+    for i, name in pairs(cols.type) do
+        if not cols.inside[i] and cols.player[i] == me then
+            local kind = cls(name).ai_kind
+            if TAC.SIEGE[name] or kind == KIND_SIEGE or kind == KIND_ARTILLERY then return true end
+        end
+    end
+    return false
+end
+
 -- Pull a small territory force out of armed building fire. Keep a
 -- breach attempt together while it has its own artillery, ram or
 -- Sampson in the field. A hit elsewhere cannot recall this group.
@@ -2850,14 +2897,7 @@ function M.tower_shot(view, memory, g)
         or #g.units > 16 or d2(g.cx, g.cy, view.town_x, view.town_y) <= GUARD_RADIUS^2 then return end
     for _, id in ipairs(g.units) do
         if view.guard_hits[id] then
-            local cols = ai.get(g.units, {"type", "inside", "player"})
-            local me = ai.me()
-            for i, name in pairs(cols.type) do
-                if not cols.inside[i] and cols.player[i] == me then
-                    local kind = cls(name).ai_kind
-                    if TAC.SIEGE[name] or kind == KIND_SIEGE or kind == KIND_ARTILLERY then return end
-                end
-            end
+            if M.has_breach_unit(g) then return end
             return id
         end
     end
@@ -3289,6 +3329,7 @@ end
 -- at the wonder and a new attack group; a team with enough wonders to win gets every group and five new ones, and
 -- the wonder race starts
 local function attack_unit(view, memory, w)
+    if not M.dispatch.offense_ready(memory, "wonder") then return end
     local a = army(memory)
     local ws = wonders()
     local _, strength = team_wonders(w.team)
@@ -3682,6 +3723,25 @@ local function deploy(view, memory, pk, tw, threats)
         return
     end
     local a = army(memory)
+    -- A threat point at the edge of town can lie under an enemy
+    -- tower. The guard would continue attacking it after the raiders
+    -- left. Try the other posts before leaving a small party in place.
+    local covered, cursor = {}, 1
+    local function next_post(g)
+        local check = view.era >= ERA.copper and not memory.t.deathmatch and #g.units <= 16
+            and view.town_x >= 0
+        local first = threats[cursor]
+        for _ = 1, #threats do
+            local p = threats[cursor]
+            cursor = cursor % #threats + 1
+            if not check or d2(p.x, p.y, view.town_x, view.town_y) <= GUARD_RADIUS^2 then return p end
+            if covered[p] == nil then
+                covered[p] = G.defended(G.defences_near(p.x, p.y, 30, 1), p.x, p.y)
+            end
+            if not covered[p] or (p == first and M.has_breach_unit(g)) then return p end
+        end
+        print(string.format("classic_lua army.guard_hold id=%d units=%d at=%d,%d", g.id, #g.units, first.x, first.y))
+    end
     local sent = 0
     for k = #pk.groups, 1, -1 do
         local g = a.groups[pk.groups[k]]
@@ -3704,8 +3764,8 @@ local function deploy(view, memory, pk, tw, threats)
                     end
                 end
             end
-            if not skip then
-                local p = threats[sent % #threats + 1]
+            local p = not skip and next_post(g)
+            if p then
                 g.combat = true
                 g.phase = "task"
                 set_place(g, "defend", p.x, p.y, GUARD_RADIUS + 6, 0)
@@ -3962,6 +4022,7 @@ local function attack_target(view, memory, player, u)
 end
 
 local function answer_call(view, memory, player, defend)
+    if not defend and not M.dispatch.offense_ready(memory, "ally") then return end
     local a = army(memory)
     local u = choose_target_unit(player)
     if u == nil then
@@ -4064,6 +4125,7 @@ end
 -- attacking group with no active task or within ~17 tiles; none sent and the share not reached: a new attack group
 -- (when allowed). Fleets cover the water beside a landing. The space map's transport rule is not ported.
 function M.attack_at(view, memory, x, y, opts)
+    if opts.why ~= "cover" and not M.dispatch.offense_ready(memory, "location") then return end
     local a = army(memory)
     local needed = unit_limit(view, memory)
     needed = (needed * T.by_difficulty(memory, 1000, 750, 500) + 999) // 1000
@@ -4133,7 +4195,9 @@ function M.attack_at(view, memory, x, y, opts)
         g.mission, g.enemy = 2, enemy
         if g.air then
             g.goto_x, g.goto_y = x, y
+            g.cover_landing = opts.why == "cover"
             assign_air_task(view, memory, g)
+            g.cover_landing = nil
         else
             local tx, ty = destination(g)
             set_place(g, "attack", tx, ty, 0, enemy)
@@ -4149,11 +4213,9 @@ function M.attack_at(view, memory, x, y, opts)
         units, needed))
 end
 
--- CheckRaids (every 80 s once the first attack has started, the first check at initial_attack_delay_max minutes): with
--- fewer land buildings (no walls or farms; the ones asked for counted) than bonzai_attack_level, Retaliate against a
--- random enemy and wait 300 s. Retaliate: the enemy's most valuable building (ChooseTargetUnit, as AttackPlayer's)
--- attacked by every group and a new group (AttackUnit on a unit that is no wonder), and every citizen sent at it (the
--- armed ones fighting on the way, the others forced). The Bundeswehr power's citizen research: NOT STARTED
+-- CheckRaids: when the town is almost lost the original orders every
+-- citizen toward an enemy building. Keep the workforce available to
+-- rebuild. A military counterattack still needs a safe home front.
 local function check_raids(view, memory)
     local a = army(memory)
     local b = memory.t.behavior
@@ -4179,7 +4241,7 @@ local function check_raids(view, memory)
             end
         end
     end
-    if n >= (b.bonzai_attack_level or 0) then
+    if n >= (b.bonzai_attack_level or 0) or not M.dispatch.offense_ready(memory, "retaliate") then
         return
     end
     local enemy = random_enemy()
@@ -4189,25 +4251,8 @@ local function check_raids(view, memory)
     local u = choose_target_unit(enemy)
     if u ~= nil then
         attack_target(view, memory, enemy, u)
-        local armed, unarmed = {}, {}
-        for _, id in ipairs(ai.units{category = "citizen"}) do
-            local c = R.unit(id)
-            if c ~= nil and c.inside == nil then
-                if (cls(c.type).attack or 0) > 0 then
-                    armed[#armed + 1] = id
-                else
-                    unarmed[#unarmed + 1] = id
-                end
-            end
-        end
-        if #armed > 0 then
-            ai.move(armed, u.x, u.y, {forced = false})
-        end
-        if #unarmed > 0 then
-            ai.move(unarmed, u.x, u.y, {forced = true})
-        end
-        print(string.format("classic_lua army.retaliate player=%d at=%d,%d buildings=%d citizens=%d", enemy, u.x, u.y,
-            n, #armed + #unarmed))
+        print(string.format("classic_lua army.retaliate player=%d at=%d,%d buildings=%d citizens=0",
+            enemy, u.x, u.y, n))
     end
     a.next_raid_check = view.time + 300000
 end
@@ -4251,6 +4296,7 @@ local function attack(view, memory)
     if R.town(view) == nil or (view.time < cp.next_attack and not a.was_attacked) then
         return
     end
+    if not M.dispatch.offense_ready(memory, "attack") then return end
     if a.was_attacked then
         -- (Update after a wonder response: the leading wonder racer's nearest wonder, the ICBM at it)
         attack_wonder_racer(view, memory)
@@ -4624,6 +4670,7 @@ local function raid_step(view, memory)
     end
     local pool = G.role(a, "pool")
     if not pool then return end
+    if not M.dispatch.offense_ready(memory, "raid") then return end
     -- Give an outnumbered town one raid interval of cover. Keep the
     -- saved alarm field even though workers now stay at their posts.
     local alarm = memory.militia and memory.militia.home_evacuation
@@ -4665,7 +4712,7 @@ local function raid_step(view, memory)
         n = math.min(n, available - a.cover_n)
         if n < o.min - o.keep then return end
     end
-    if n <= 0 then return end
+    if n <= 0 or not M.dispatch.objective_ready(memory, x or e.town_x, y or e.town_y) then return end
     for k = available, n + 1, -1 do ids[k] = nil end
     g = G.create(a, {task = o.task, role = "raid", target = e.player, x = x or -1, y = y or -1, home_x = view.town_x,
                      home_y = view.town_y})
@@ -4786,7 +4833,7 @@ end
 -- the push's enemy and place: the nearest enemy whose town (as last seen) is on the own land; one whose town was never
 -- seen counts by its nearest known building on the own land (walls left out) - the classic scouts little, and many
 -- towns stayed unknown until late (the raids wait for the town). nil: none
-local function push_target(view, a)
+local function push_target(view, memory, a)
     local best, bx, by, bd
     for _, e in ipairs(view.enemies or {}) do
         local x, y = nil, nil
@@ -4804,7 +4851,7 @@ local function push_target(view, a)
                 end
             end
         end
-        if x ~= nil then
+        if x ~= nil and M.dispatch.objective_ready(memory, x, y) then
             local d = d2(x, y, view.town_x, view.town_y)
             if bd == nil or d < bd or (d == bd and e.player < best.player) then
                 best, bx, by, bd = e, x, y, d
@@ -4984,7 +5031,8 @@ local function push_step(view, memory)
         end
         return
     end
-    if view.era < ERA.stone or view.time < o.start or view.time < (a.next_push or 0) then
+    if view.era < ERA.stone or view.time < o.start or view.time < (a.next_push or 0)
+            or not M.dispatch.offense_ready(memory, "push") then
         a.push_hold = nil
         return
     end
@@ -4993,7 +5041,7 @@ local function push_step(view, memory)
     end
     a.push_t = view.time
     a.push_hold = nil
-    local e, bx, by = push_target(view, a)
+    local e, bx, by = push_target(view, memory, a)
     if e == nil then
         return
     end
@@ -5202,6 +5250,24 @@ local function guard_rest(view, memory, a)
     end
 end
 
+function M.review_dispatch(view, memory, a)
+    if not memory.dispatch or view.town_x < 0 then return end
+    for _, g in ipairs(G.all(a)) do
+        if g.role == "raid" or g.role == "push" or (g.role == "army" and g.phase == "task") then
+            local reason = M.dispatch.review(memory, g)
+            if reason then
+                print(string.format("classic_lua dispatch.release id=%d task=%s why=%s at=%d,%d n=%d",
+                    g.id, g.task, reason, g.x, g.y, #g.units))
+                if g.role == "army" then
+                    g.phase, g.phase_t = "recover", view.time
+                end
+                g.direct_home_t = view.time + 3 * 60000
+                G.retreat(view, a, g)
+            end
+        end
+    end
+end
+
 function M.step(view, memory)
     local a = army(memory)
     -- Keep the normal land draw. If it chose a field weapon, try
@@ -5212,7 +5278,11 @@ function M.step(view, memory)
     local field_weapon = 0x0a
     if favorite and view.era >= ERA.bronze and view.era <= ERA.industrial
             and cls(favorite).ai_kind == field_weapon and U.hire_for_jobs(memory) then
-        local line = escort_class(view)
+        -- From Renaissance the replacement orders use gun infantry.
+        -- Prefer the same recruit here while keeping the spear priority
+        -- for escorts assigned to an actual siege battery.
+        local preferred = view.era >= ERA.renaissance and U.line_infantry(view.era)
+        local line = escort_class(view, preferred)
         if line and cls(line).ai_kind ~= field_weapon then
             memory.cp.favorite_land = line
             print(string.format("classic_lua army.favorite from=%s to=%s", favorite, line))
@@ -5221,6 +5291,7 @@ function M.step(view, memory)
     G.init(a)
     refresh_members(view, memory, a)
     pool_step(view, memory)
+    M.review_dispatch(view, memory, a)
     push_step(view, memory)
     raid_step(view, memory)
     if memory.t.deathmatch and not a.built_up then

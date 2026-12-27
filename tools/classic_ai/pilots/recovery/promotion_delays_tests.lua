@@ -36,6 +36,7 @@ R.remove_gatherer = function(_, id)
     removals = removals + 1
 end
 ai = {
+    memory = function() return {} end,
     reach = function() return true end,
     units = function(q)
         if q.category == "citizen" then return {4} end

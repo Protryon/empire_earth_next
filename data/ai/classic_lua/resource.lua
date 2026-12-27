@@ -137,15 +137,33 @@ function M.scan_sites(memory, key, list, fn)
     return nil
 end
 
--- the own gatherers sent to a resource (ai.gatherers, once a step; raised as the step sends more)
+-- Take one snapshot *before* the first order. The engine can already
+-- show that order by the time it returns. Transfer an accepted worker
+-- between sites once, even if the same order is refreshed mid-trip.
+local function assignments()
+    if not sStep.counts then
+        local counts, jobs = ai.gatherers(true)
+        sStep.counts, sStep.jobs = counts, jobs or {}
+    end
+    return sStep.counts
+end
+
 function M.gatherers(id)
-    local map = M.memo("gatherers", ai.gatherers)
-    return map[id] or 0
+    return assignments()[id] or 0
 end
 
 function M.add_gatherers(id, n)
-    local map = M.memo("gatherers", ai.gatherers)
-    map[id] = (map[id] or 0) + n
+    local counts = assignments()
+    counts[id] = (counts[id] or 0) + n
+end
+
+local function assign(worker, site)
+    if not sStep.counts then return end
+    local old = sStep.jobs[worker]
+    if old == site then return end
+    if old then M.add_gatherers(old, -1) end
+    if site then M.add_gatherers(site, 1) end
+    sStep.jobs[worker] = site
 end
 
 -- Class lookups count against the group scheduler's work limit. Keep
@@ -708,6 +726,34 @@ local function approaches_loss(unit, target, hit)
     return cross * cross <= 5^2 * length
 end
 
+-- An economy pass can run before the next construction check. Renew
+-- expired warnings here as well while enemies still hold the crossing.
+local function loss_active(hit, now)
+    if now < hit.expires then return true end
+    if hit.hold and hit.x and M.enemy_near(hit.x, hit.y) then
+        hit.expires = now + 60000
+        return true
+    end
+    return false
+end
+
+-- Confirmed builder losses also warn other workers approaching the same
+-- fights. Keep nearby jobs and trips heading away from the danger open.
+function M.builder_route_risk(memory, unit, target)
+    if not memory.builder_losses then return false end
+    for _, hit in ipairs(memory.builder_losses) do
+        if hit.road and loss_active(hit, sStep.time) then
+            -- Unrelated work can use the crossing again sooner than
+            -- the failed project once the enemy has left it.
+            if sStep.time >= hit.road then
+                hit.road = M.enemy_near(hit.x, hit.y) and sStep.time + 60000 or nil
+            end
+            if hit.road and approaches_loss(unit, target, hit) then return true end
+        end
+    end
+    return false
+end
+
 local function mine_detour(memory, unit, target, inspect)
     if sStep.time >= (memory.road_until or 0) then return false end
     local alerts = M.memo("mine_roads", function()
@@ -737,8 +783,9 @@ function M.tower_risk(memory, unit, target, inspect)
     -- Use the worker's own starting point. A blocked road from the
     -- capital does not take jobs away from a nearby settlement or
     -- prevent a wounded soldier from reaching a hospital.
-    if memory.mine_losses and unit and unit.category == "citizen" and target
-            and mine_detour(memory, unit, target, inspect) then
+    if unit and unit.category == "citizen" and target and
+            (M.builder_route_risk(memory, unit, target)
+                or (memory.mine_losses and mine_detour(memory, unit, target, inspect))) then
         return true, "route"
     end
     if not memory.worker_towers or not target then return false end
@@ -772,6 +819,14 @@ function M.tower_risk(memory, unit, target, inspect)
         end
     end
     return false
+end
+
+-- Check the same job during selection and just before sending it.
+-- Site-only searches (including the ferry) have no walking route yet.
+function M.travel_clear(memory, worker, site, kind, inspect)
+    if M.tower_risk(memory, worker, site, inspect) then return false end
+    if not worker or not memory.dispatch then return true end
+    return require("classic_lua.dispatch").worker_ready(memory, worker, site, kind)
 end
 
 -- the danger checks
@@ -902,7 +957,7 @@ function M.find_farm(view, memory, needs_drop, near, unit)
                 and (not claim or M.in_claim(view, memory, u.x, u.y))
                 and (not x or ai.reach(x, y, u.x, u.y))
                 and (not needs_drop or M.drop_near(u.x, u.y, r, true))
-                and not M.enemy_near(u.x, u.y) and not M.tower_risk(memory, unit, u) then
+                and not M.enemy_near(u.x, u.y) and M.travel_clear(memory, unit, u, "gather") then
                 return u
             end
         end
@@ -937,7 +992,7 @@ function M.find_resource_target(view, memory, r, unit, backwards, claim_pass)
             for _, id in ipairs(c.u) do
                 local v = M.unit(id)
                 if v ~= nil and v.kind == r and (v.amount or 0) > 0 then
-                    if has_room(memory, v) and not M.tower_risk(memory, unit, v) then
+                    if has_room(memory, v) and M.travel_clear(memory, unit, v, "gather") then
                         u = v
                         break
                     end
@@ -972,45 +1027,142 @@ function M.cutter_hit(rm, id, now)
     end
 end
 
--- Reachability alone misses a granary on the other side of a ridge.
--- Track the approach to untouched fields. A single lethal hit can leave
--- no worker record by the time the death notification arrives.
+-- A worker walking to a foundation can report "move" without a target.
+-- Retain the field_trips save key for older games. Wall repairs and
+-- outlying drop sites use the same receipt, sample and handoff rules.
 local FIELD_NEAR, FIELD_DETOUR, FIELD_RADIUS = 8, 6, 4
 local FIELD_TRIP_MS, FIELD_REST_MS = 120000, 900000
+local LONG_TRIP_MS = 180000
+-- Leave time for the two-minute builder check and a replacement trip.
+local REPEAT_MS = 120000 + LONG_TRIP_MS
 
 local function untouched_field(b)
     return b and not b.built and b.hp == 1
         and (b.type == C.granary or b.type == C.farm or b.type == C.robotic_farm)
 end
 
-local function remember_field_trip(memory, id, site)
-    if not memory.cp or (memory.cp.era or 0) < ERA.copper or memory.t.deathmatch then return end
-    local b = M.unit(site)
-    if not untouched_field(b) or b.pending then return end
+function M.builder_kind(memory, class)
+    if not class or not memory.cp or (memory.cp.era or 0) < ERA.copper then return end
+    if class == "wall" or class:find("^b_wall_") or class:find("^b_gate_") then return "wall" end
+    if memory.t.deathmatch then return end
+    if class == C.granary or class == C.farm or class == C.robotic_farm then return "field" end
+    if class == C.settlement or class == C.town_center then return "drop" end
+end
+
+function M.remember_builder(memory, id, b)
+    local kind = b and M.builder_kind(memory, b.type)
+    if not kind or b.pending or (kind == "field" and not untouched_field(b)) then return end
     local w = M.unit(id)
     if not w then return end
     local distance = d2(w.x, w.y, b.x, b.y)
-    if distance <= FIELD_NEAR * FIELD_NEAR then return end
-    -- Persist integer squared distances, including the extra six tiles.
-    local limit = math.floor((math.sqrt(distance) + FIELD_DETOUR) ^ 2)
+    if distance <= FIELD_NEAR ^ 2 and kind ~= "wall" then return end
+    local trip = {site=b.id, kind=kind, start=sStep.time, x=b.x, y=b.y}
+    if kind == "field" then
+        trip.limit = math.floor((math.sqrt(distance) + FIELD_DETOUR) ^ 2)
+    end
     memory.field_trips = memory.field_trips or {}
-    memory.field_trips[id] = {site=site, start=sStep.time, x=b.x, y=b.y, limit=limit}
+    memory.field_trips[id] = trip
 end
 
-function M.check_field_trips(memory, now)
+local function duration(trip)
+    return trip.limit and FIELD_TRIP_MS or LONG_TRIP_MS
+end
+
+-- An epoch upgrade replaces wall IDs and a Granary plants a whole ring
+-- of separate foundations. Associate a warning with a short stretch of
+-- wall (one builder per ten tiles) or the full ring of fields.
+local function same_work(kind, x, y, trip)
+    return (trip.kind or "field") == kind and d2(x, y, trip.x, trip.y) <= (kind == "wall" and 10 or 6) ^ 2
+end
+
+function M.builder_wait(memory, b, kind, active)
+    -- One distant helper at a time for nearby jobs. Extra citizens can
+    -- join from the site itself, including after a successful approach.
+    if not active and memory.field_trips then
+        for _, id in ipairs(ai.keys(memory.field_trips)) do
+            if same_work(kind, b.x, b.y, memory.field_trips[id]) then return true end
+        end
+    end
+    if memory.builder_losses then
+        for _, hit in ipairs(memory.builder_losses) do
+            if hit.hold and same_work(kind, b.x, b.y, hit.site) and loss_active(hit, sStep.time) then return true end
+        end
+    end
+    return false
+end
+
+local function prune_losses(memory, now)
+    local losses = memory.builder_losses
+    if not losses then return end
+    for i = #losses, 1, -1 do
+        if not loss_active(losses[i], now) then table.remove(losses, i) end
+    end
+    if #losses == 0 then memory.builder_losses = nil end
+end
+
+local function note_builder_loss(memory, trip, now)
+    local losses = memory.builder_losses or {}
+    memory.builder_losses = losses
+    local kind = trip.kind or "field"
+    -- A first field detour already pauses that job. Preserve its evidence
+    -- through the first retry after the pause.
+    local first_retry = now + (trip.detour and FIELD_REST_MS or 0)
+    local hit = {site={kind=kind, x=trip.x, y=trip.y}, x=trip.px, y=trip.py, expires=first_retry + REPEAT_MS}
+    for i = #losses, 1, -1 do
+        local prev = losses[i]
+        local same = same_work(kind, trip.x, trip.y, prev.site)
+        local road = hit.x and prev.x and d2(hit.x, hit.y, prev.x, prev.y) <= 6 ^ 2
+        if now < prev.expires and (same or road) then
+            hit.hold, prev.hold = true, true
+            hit.expires, prev.expires = now + FIELD_REST_MS, now + FIELD_REST_MS
+            if road then hit.road, prev.road = now + 120000, now + 120000 end
+            if same and road then table.remove(losses, i) end
+        end
+    end
+    if hit.hold then
+        print(string.format("classic_lua builder.pause kind=%s at=%d,%d near=%d,%d until=%d",
+            kind, trip.x, trip.y, hit.x or -1, hit.y or -1, hit.expires))
+    end
+    if #losses >= 32 then table.remove(losses, 1) end
+    losses[#losses + 1] = hit
+end
+
+local function active_site(memory, trip, w)
+    if not w or (w.action ~= "move" and w.action ~= "build") then return end
+    -- A wall crew walks the line, moving to the next piece as each
+    -- finishes. Follow that target even after the first piece upgrades.
+    if trip.kind == "wall" and w.target then
+        local piece = M.unit(w.target)
+        if not piece or M.builder_kind(memory, piece.type) ~= "wall" then return end
+        trip.site, trip.x, trip.y = w.target, piece.x, piece.y
+    elseif w.target and w.target ~= trip.site then
+        return
+    end
+    local b = trip.site and M.unit(trip.site)
+    if trip.kind == "wall" and not trip.site then
+        return {x=trip.x, y=trip.y, type="wall"}
+    end
+    if not b or (b.built and b.hp == b.hp_max) or (b.player and b.player ~= memory.me) then return end
+    if trip.limit and not untouched_field(b) then return end
+    return b
+end
+
+function M.check_field_trips(memory, now, check)
+    prune_losses(memory, now)
     local trips = memory.field_trips
     if trips then
         for _, id in ipairs(ai.keys(trips)) do
             local trip = trips[id]
             if now > trip.start then
                 local w = M.unit(id)
-                if not w or now - trip.start > FIELD_TRIP_MS or w.action ~= "move"
-                    or not untouched_field(M.unit(trip.site)) then
+                local b = active_site(memory, trip, w)
+                if not b or now - trip.start > duration(trip) then
                     trips[id] = nil
                 else
-                    -- Use the last sample. A worker who got around the
-                    -- obstacle and is now near the fields is safe to replace.
-                    trip.detour = d2(w.x, w.y, trip.x, trip.y) > trip.limit
+                    -- A first shot can kill the worker between samples.
+                    trip.px, trip.py = w.x, w.y
+                    if trip.limit then trip.detour = d2(w.x, w.y, trip.x, trip.y) > trip.limit end
+                    if check then check(memory, w, b) end
                 end
             end
         end
@@ -1028,10 +1180,10 @@ end
 function M.end_field_trip(memory, e, now)
     local trip = memory.field_trips[e.unit]
     memory.field_trips[e.unit] = nil
-    if not trip or not trip.detour or not e.killer or e.kind ~= "died" or now - trip.start > FIELD_TRIP_MS then
-        return
-    end
-    if not untouched_field(ai.unit(trip.site)) then return end
+    if not trip or not e.killer or e.kind ~= "died" or now - trip.start > duration(trip) then return end
+    if trip.limit and not untouched_field(ai.unit(trip.site)) then return end
+    note_builder_loss(memory, trip, now)
+    if not trip.detour then return end
     local delays = memory.field_delays or {}
     memory.field_delays = delays
     delays[#delays + 1] = {x=trip.x, y=trip.y, expires=now + FIELD_REST_MS, lost=e.unit}
@@ -1058,9 +1210,33 @@ end
 -- A partial receipt only reports the count. Keep the trips when we
 -- cannot identify which workers changed assignments. Entering a town
 -- can remove citizens for promotion, so always retire those trips.
+local function crew_route(memory, ids, command, arg, x, y, bx, by)
+    if command == ai.stop then return true end
+    local kind, site
+    if command == ai.build or command == ai.wall then
+        kind = command == ai.wall and "wall" or "build"
+        site = {x=x, y=y, type=arg}
+    elseif command == ai.move then
+        kind, site = "return", {x=arg, y=x}
+    else
+        kind, site = command == ai.garrison and "garrison" or "repair", M.unit(arg)
+    end
+    if not site then return false end
+    for _, id in ipairs(ids) do
+        local w = M.unit(id)
+        if not w or not M.travel_clear(memory, w, site, kind, true) then return false end
+        if kind == "wall" and not M.travel_clear(memory, w, {x=bx,y=by}, kind, true) then return false end
+    end
+    return true
+end
+
 function M.send_crew(memory, ids, command, ...)
+    if memory.dispatch and not crew_route(memory, ids, command, ...) then
+        return "failed", "unsafe_dispatch", 0
+    end
     local status, reason, sent, foundation = command(ids, ...)
     if status == "ok" and sent == #ids then
+        for _, id in ipairs(ids) do assign(id, nil) end
         -- A citizen walking to a building can still look like a miner on
         -- the approach. The previous assignment ended with this order.
         local mines = memory.rm and memory.rm.mine_orders
@@ -1070,7 +1246,14 @@ function M.send_crew(memory, ids, command, ...)
         if memory.field_trips then
             for _, id in ipairs(ids) do memory.field_trips[id] = nil end
         end
-        if command == ai.repair and sent == 1 then remember_field_trip(memory, ids[1], ...) end
+        if sent == 1 and memory.cp then
+            if command == ai.repair then
+                M.remember_builder(memory, ids[1], M.unit(...))
+            elseif command == ai.build and foundation then
+                local class, x, y = ...
+                M.remember_builder(memory, ids[1], {type=class, x=x, y=y, id=foundation, hp=1})
+            end
+        end
     end
     local cutting = memory.rm and memory.rm.cutting
     if cutting and status == "ok" and sent == #ids then
@@ -1163,7 +1346,7 @@ local function inland_tree(memory, unit, first, tx, ty, losses, now)
         return nearby_trees(memory, tx, ty, losses, now, first)
     end)
     for _, t in ipairs(choices) do
-        if ai.reach(unit.x, unit.y, t.x, t.y) and not M.tower_risk(memory, unit, t, true) then return t end
+        if ai.reach(unit.x, unit.y, t.x, t.y) and M.travel_clear(memory, unit, t, "gather", true) then return t end
     end
 end
 
@@ -1182,7 +1365,7 @@ local function safer_tree(view, memory, unit, first, tx, ty)
     for _, t in ipairs(choices) do
         local dist = d2(unit.x, unit.y, t.x, t.y)
         if (not distance or dist < distance) and d2(t.x, t.y, first.x, first.y) > 8^2
-                and ai.reach(unit.x, unit.y, t.x, t.y) and not M.tower_risk(memory, unit, t, true) then
+                and ai.reach(unit.x, unit.y, t.x, t.y) and M.travel_clear(memory, unit, t, "gather", true) then
             best, distance = t, dist
         end
     end
@@ -1210,7 +1393,7 @@ function M.find_forest_target(view, memory, count, unit, inspect)
     end
     for _, id in ipairs(ai.resources{kind = "wood", near = {tx, ty, 60}, limit = 12}) do
         local u = M.unit(id)
-        if u ~= nil and (unit == nil or ai.reach(unit.x, unit.y, u.x, u.y)) and not M.tower_risk(memory, unit, u, inspect) then
+        if u ~= nil and (unit == nil or ai.reach(unit.x, unit.y, u.x, u.y)) and M.travel_clear(memory, unit, u, "gather", inspect) then
             if inspect then return u end
             return safer_tree(view, memory, unit, u, tx, ty)
         end
@@ -1402,7 +1585,13 @@ end
 -- SendToGather: an idle citizen (or one already gathering) to a resource; on the lists under its resource
 
 function M.send_to_gather(memory, id, res)
+    if memory.dispatch then
+        local w = M.unit(id)
+        local site = res.x and res or M.unit(res.id)
+        if not w or not site or not M.travel_clear(memory, w, site, "gather", true) then return false end
+    end
     local rm = M.state(memory)
+    assignments()
     local code = ai.gather({id}, res.id)
     M.touch(id)
     if code ~= "ok" then
@@ -1419,7 +1608,7 @@ function M.send_to_gather(memory, id, res)
     elseif rm.cutting then
         rm.cutting[id] = nil
     end
-    M.add_gatherers(res.id, 1)
+    assign(id, res.id)
     M.remove_gatherer(rm, id)
     M.add_gatherer(rm, id, res.kind)
     -- On the approach the citizen can report move with no target. Keep

@@ -128,6 +128,8 @@ local function scout(view, memory, idle)
     local tile = ai.tile(who.x, who.y)
     local x, y = ai.unexplored(tx, ty, {land = tile and tile.continent or 0, grid = 4})
     if x and R.d2(x, y, tx, ty) <= 144 and not R.enemy_near(x, y) and not R.danger_at(memory, x, y)
+        and (not memory.dispatch or not require("classic_lua.dispatch").home_under_attack(memory)
+            and R.travel_clear(memory, who, {x=x,y=y}, "scout", true))
         and ai.move({who.id}, x, y) == "ok" then
         R.touch(who.id)
         who.action = "move"

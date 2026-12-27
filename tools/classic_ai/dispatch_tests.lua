@@ -1,0 +1,195 @@
+-- Integrated Classic dispatch checks. Run with Lua 5.5 from the repository root.
+package.path = "data/ai/?.lua;" .. package.path
+local D = require("classic_lua.dispatch")
+local R = require("classic_lua.resource")
+local A = require("classic_lua.army")
+local G = require("lib.groups")
+local view = {time=0, town_x=50, town_y=50}
+local m = {me=1, allies={[3]=true}, town_x=50, town_y=50,
+    t={personality={}, behavior={mining_limit=6}}}
+local records, seen, guards = {}, {}, {}
+local orders, scans, fail, jobs = 0, 0, false, {}
+local function unit(id, kind, player, x, y)
+    local u = {id=id, category=kind, player=player, type=kind, x=x, y=y, hp=100, hp_max=100, attack=15}
+    records[id] = u
+    return u
+end
+local function order(ids)
+    orders = orders + 1
+    if fail then return "failed","rejected",0 end
+    for _, id in ipairs(ids) do jobs[id] = nil end
+    return "ok","",#ids
+end
+ai = {
+    time=function() return view.time end,
+    unit=function(id) return records[id] end,
+    units=function(q) assert(q.category=="soldier") return guards end,
+    seen=function(q) assert(q.armed and q.enemy) return seen end,
+    memory=function() return {} end,
+    get=function(ids, fields)
+        local out={}
+        for _, name in ipairs(fields) do
+            out[name] = {}
+            for i, id in ipairs(ids) do out[name][i] = records[id][name] end
+        end
+        return out
+    end,
+    keys=function(t)
+        local keys={}
+        for k in pairs(t) do keys[#keys+1]=k end
+        table.sort(keys)
+        return keys
+    end,
+    reach=function() return true end,
+    gather=function(ids, target)
+        local code = order(ids)
+        if code=="ok" then jobs[ids[1]] = target end
+        return code
+    end,
+    gatherers=function(with_workers)
+        assert(with_workers)
+        scans = scans + 1
+        local n, by_id = {}, {}
+        for id, site in pairs(jobs) do
+            n[site] = (n[site] or 0) + 1
+            by_id[id] = site
+        end
+        return n, by_id
+    end,
+    build=order,
+    wall=function(ids) return order(ids) end,
+    repair=function(ids) return order(ids) end,
+    garrison=function(ids) return order(ids) end,
+    move=function(ids) return order(ids) end,
+    stop=function(ids) return order(ids) end,
+}
+local function tick(ms, events)
+    view.time = ms
+    R.begin_step(view)
+    D.observe(view, m, events or {})
+end
+local w = unit(1,"citizen",1,50,50)
+local far = unit(2,"citizen",1,78,50)
+local house = unit(3,"building",1,82,50)
+local rifle = unit(4,"soldier",2,67,51)
+rifle.range = 600
+local guard = unit(5,"soldier",1,80,50)
+local buddy = unit(6,"soldier",1,76,50)
+local other = unit(7,"soldier",2,50,55)
+local gold = unit(8,"resource",0,84,50)
+local safe = unit(9,"resource",0,47,57)
+safe.kind, gold.kind, safe.amount, gold.amount = "gold", "gold", 500, 500
+R.state(m).centres = {{active=true,u={8,9}}}
+
+-- A dangerous approach to the first mine cannot hide a second job.
+seen = {4}
+tick(0)
+assert(not D.home_under_attack(m) and D.offense_ready(m,"raid"))
+assert(R.find_resource_target(view,m,"gold",w,false)==safe)
+assert(not R.send_to_gather(m,1,gold))
+local function refused(ids, command, ...)
+    local code, reason, n = R.send_crew(m,ids,command,...)
+    assert(code=="failed" and reason=="unsafe_dispatch" and n==0)
+end
+refused({2,1},ai.garrison,house.id)
+refused({1},ai.repair,house.id)
+refused({1},ai.build,"granary",82,50)
+refused({1},ai.wall,"wall",82,49,82,51)
+assert(orders==0 and scans==1)
+assert(R.send_crew(m,{2},ai.garrison,house.id)=="ok")
+assert(R.send_to_gather(m,1,safe))
+assert(R.gatherers(safe.id)==1 and scans==1)
+assert(R.send_to_gather(m,1,safe) and R.gatherers(safe.id)==1)
+assert(scans==1)
+-- Workers already exposed may move directly away from a shooter.
+w.x = 63
+assert(D.worker_ready(m,w,safe,"gather"))
+w.x = 50
+seen = {}
+tick(1000)
+assert(R.send_to_gather(m,1,gold))
+assert(R.gatherers(gold.id)==1 and R.gatherers(safe.id)==0)
+fail = true
+assert(not R.send_to_gather(m,1,safe) and R.gatherers(gold.id)==1)
+fail = false
+assert(R.send_crew(m,{1},ai.stop)=="ok")
+assert(R.gatherers(gold.id)==0 and scans==2)
+
+-- Troops must be physically present. A wounded or embarked guard
+-- cannot cover a forward wall. Interior work can continue.
+guards = {5,6}
+buddy.inside = 17
+tick(2000)
+assert(not D.wall_ready(m,81,50) and D.wall_ready(m,51,50))
+buddy.inside, buddy.hp = nil, 25
+tick(3000)
+assert(not D.wall_ready(m,81,50))
+buddy.hp = 100
+tick(4000)
+assert(D.wall_ready(m,81,50) and not D.wall_ready(m,91,50))
+
+-- A remote battle, wild animals, friendly and zero damage do not
+-- pin the main army. Damage at home overrides every launch path.
+local function hit(victim, attacker, amount)
+    return {kind="attacked", unit=victim, attacker=attacker, damage=amount}
+end
+unit(10,"soldier",3,49,49)
+unit(11,"animal",0,49,49)
+tick(5000,{hit(2,4,50),hit(1,10,3),hit(1,11,3),hit(1,4,0)})
+assert(not D.home_under_attack(m))
+tick(6000,{hit(1,4,20)})
+assert(D.home_under_attack(m))
+for _, task in ipairs({"attack","push","raid","landing","retaliate"}) do
+    assert(not D.offense_ready(m,task))
+end
+assert(not D.wall_ready(m,81,50))
+assert(R.send_to_gather(m,1,safe) and R.send_to_gather(m,2,gold))
+assert(not R.send_to_gather(m,1,gold))
+assert(R.send_crew(m,{1},ai.repair,safe.id)=="ok")
+local army = {}
+local function group(role, task, x)
+    local g = G.create(army,{role=role,task=task,x=x,y=50})
+    g.cx,g.cy,g.units,g.phase,g.state,g.mission = 54,50,{5,6},"task","moving",2
+    return g
+end
+local outgoing = group("army","attack",105)
+local raid = group("raid","raid",95)
+local fighting = group("push","push",96)
+fighting.state = "fighting"
+local aid = group("army","defend",87)
+aid.mission = 3
+A.review_dispatch(view,m,army)
+assert(outgoing.task=="retreat" and outgoing.x==50 and outgoing.phase=="recover")
+assert(raid.task=="retreat" and fighting.task=="push" and aid.task=="defend")
+local waiting = group("army","attack",108)
+assert(A.home_task(view,m,waiting) and waiting.task=="defend" and waiting.x==50)
+assert(not A.home_task(view,m,aid))
+tick(29999)
+assert(D.home_under_attack(m))
+tick(30000)
+assert(not D.home_under_attack(m) and D.offense_ready(m,"raid"))
+rifle.x,seen = 55,{4,7}
+tick(31000)
+assert(D.home_under_attack(m))
+seen = {7}
+tick(55000)
+assert(not D.home_under_attack(m))
+
+-- Pacing is not progress. A stalled force comes back, the goal rests,
+-- other targets stay eligible and a real fight can outlast the timer.
+local stuck = group("army","attack",93)
+local moving = group("army","attack",120)
+fighting.cx,fighting.aims[5] = 80,4
+A.review_dispatch(view,m,army)
+stuck.cx, moving.cx = 53,60
+tick(115000)
+rifle.hp = 70
+A.review_dispatch(view,m,army)
+stuck.cx = 54
+tick(175000)
+A.review_dispatch(view,m,army)
+assert(stuck.task=="retreat" and moving.task=="attack" and fighting.task=="push")
+assert(not D.objective_ready(m,96,50) and D.objective_ready(m,120,50))
+tick(355000)
+assert(D.objective_ready(m,93,50))
+print("Classic global dispatch checks passed")

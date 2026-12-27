@@ -2,6 +2,7 @@
 -- against new jobs in the area. Keep established gatherers working.
 -- require("classic_lua.militia").
 local ERA = require("lib.era")
+local Fire = require("lib.fire_support")
 local R = require("classic_lua.resource")
 
 local M = {}
@@ -82,29 +83,68 @@ local function nearest_first(list, x, y)
     end)
 end
 
--- Send a nearby screen when the raiders are too strong for the militia.
-local function cover_workers(mi, time, soldiers, raiders, x, y)
-    if #soldiers == 0 or time < (mi.cover_at or 0) then return end
-    mi.cover_at = time + 8000
+local function nearest_raider(raiders, x, y)
     local target, best
     for _, r in ipairs(raiders) do
         local d = R.d2(r.x, r.y, x, y)
         if not best or d < best then target, best = r, d end
     end
+    return target
+end
+
+-- Only a short step to contact for melee. A shooter on the losing
+-- side of a raid must already have a shot. Measure live weapon reach
+-- against precise positions, including an escort in front of the guns.
+local function immediate_target(s, raiders, x, y)
+    local reach = math.max(200, s.range or 0)
+    if not near(s, x, y, MILITIA_RANGE + reach//100 + 2) then return end
+    -- Leave time for the remaining unit reads and group orders when
+    -- two large formations overlap the town in a single micro step.
+    if require("lib.groups").over_share(600) then return end
+    -- The sightings are nearest the worker first. Discard distant
+    -- tiles before comparing precise positions in a crowded fight.
+    local radius = (reach + 99)//100
+    local left, right, top, bottom = s.x-radius, s.x+radius, s.y-radius, s.y+radius
+    for _, r in ipairs(raiders) do
+        if r.x >= left and r.x <= right and r.y >= top and r.y <= bottom
+            and Fire.distance2(s, r) <= reach*reach and ai.can_hurt(s.type, r.type)
+            and ai.reach(s.x, s.y, r.x, r.y) then return r end
+    end
+end
+
+-- Send a nearby screen when the raiders are too strong for the militia.
+local function cover_workers(mi, time, soldiers, raiders, x, y, contacts)
+    if #soldiers == 0 or time < (mi.cover_at or 0) then return end
+    mi.cover_at = time + 8000
+    local target = not contacts and nearest_raider(raiders, x, y)
     nearest_first(soldiers, x, y)
-    local ids = {}
+    local by, selected, sent = {}, 0, 0
     for _, s in ipairs(soldiers) do
-        if #ids == DEFENDERS then break end
-        if ai.can_hurt(s.type, target.type) and ai.reach(s.x, s.y, target.x, target.y) then
-            ids[#ids + 1] = s.id
+        if selected == DEFENDERS then break end
+        local t
+        if contacts then
+            t = contacts[s.id] or immediate_target(s, raiders, x, y)
+        elseif ai.can_hurt(s.type, target.type) and ai.reach(s.x, s.y, target.x, target.y) then
+            t = target
+        end
+        if t then
+            by[t.id] = by[t.id] or {}
+            by[t.id][#by[t.id] + 1] = s.id
+            selected = selected + 1
         end
     end
-    if #ids == 0 then return end
-    local code, _, n = ai.attack(ids, target.id)
-    if code ~= "ok" or (n or 0) == 0 then return end
-    mi.fight = mi.fight or {}
-    for _, id in ipairs(ids) do mi.fight[id] = math.max(mi.fight[id] or 0, time + 12000) end
-    print(string.format("classic_lua militia.screen sent=%d at=%d,%d raiders=%d", n, x, y, #raiders))
+    for _, rid in ipairs(ai.keys(by)) do
+        local ids = by[rid]
+        local code, _, n = ai.attack(ids, rid)
+        if code == "ok" and (n or 0) > 0 then
+            sent = sent + n
+            mi.fight = mi.fight or {}
+            for _, id in ipairs(ids) do mi.fight[id] = math.max(mi.fight[id] or 0, time + 12000) end
+        end
+    end
+    if sent > 0 then
+        print(string.format("classic_lua militia.screen sent=%d at=%d,%d raiders=%d", sent, x, y, #raiders))
+    end
 end
 
 local function limited_militia(memory)
@@ -171,12 +211,27 @@ local function militia(memory, victim, attacker_player, time)
             if not army_only then hp, at = hp + (u.hp or 0), at + (u.attack or 0) end
         end
     end
+    -- A reserve up to 30 tiles away can make a losing fight look
+    -- winnable. Leave vulnerable melee with their group unless
+    -- they can already engage a nearby attacker.
+    local line = limited_militia(memory) and Fire.line(raiders, MAX_RAIDERS + 1)
+    local contacts, held = line and {}, 0
     for _, id in ipairs(ai.units{category = "soldier", near = {x, y, remote and HOME_RANGE or DEFEND_RANGE}}) do
         local u = ai.unit(id)
         if u ~= nil and u.inside == nil and u.action ~= "attack" and (u.attack or 0) > 0 then
-            soldiers[#soldiers + 1] = u
-            hp, at = hp + (u.hp or 0), at + (u.attack or 0)
+            local exposed = line and Fire.exposed(line, u)
+            if exposed then contacts[u.id] = immediate_target(u, raiders, x, y) end
+            if exposed and not contacts[u.id] then
+                held = held + 1
+            else
+                soldiers[#soldiers + 1] = u
+                hp, at = hp + (u.hp or 0), at + (u.attack or 0)
+            end
         end
+    end
+    if held > 0 then
+        print(string.format("classic_lua militia.line at=%d,%d guns=%d held=%d ready=%d",
+            x, y, line.guns, held, #soldiers))
     end
     local tower, cover
     if memory.t.personality.militia_towers then
@@ -265,16 +320,10 @@ local function militia(memory, victim, attacker_player, time)
                 .. " at=%d,%d assessed=%d remote=%d", #all - #soldiers,
             #soldiers, #raiders, rhp * rat > 0 and hp * at / (rhp * rat) or 0, tower and 1 or 0,
             x, y, assessed, remote and 1 or 0))
-        -- each to the nearest raider (batched by target)
+        -- Keep close contacts. Otherwise, attack the nearest raider.
         local by = {}
         for _, u in ipairs(all) do
-            local t, bd
-            for _, r in ipairs(raiders) do
-                local dd = R.d2(r.x, r.y, u.x, u.y)
-                if bd == nil or dd < bd then
-                    t, bd = r, dd
-                end
-            end
+            local t = contacts and contacts[u.id] or nearest_raider(raiders, u.x, u.y)
             by[t.id] = by[t.id] or {}
             by[t.id][#by[t.id] + 1] = u.id
         end
@@ -304,7 +353,7 @@ local function militia(memory, victim, attacker_player, time)
             mi.fight[s.id] = time + 20000
         end
     elseif full_strength < required then
-        if not remote and #citizens > 0 then cover_workers(mi, time, soldiers, raiders, x, y) end
+        if not remote and #citizens > 0 then cover_workers(mi, time, soldiers, raiders, x, y, contacts) end
         if #citizens > 0 then
             add_zone(memory, x, y, time, "militia")
             -- Retain the town alarm used by the raid planner. It is
@@ -609,6 +658,40 @@ local function reinforce(view, memory, target, ranged)
     end
 end
 
+-- Count the screen around the gun, including visible troops on its
+-- far side. Do not count reinforcements still crossing town as support.
+local SCREEN_RANGE, SORTIE_MAX = 8, 6
+local function screened_party(target, available, support)
+    local foes = ai.seen{enemy = true, armed = true, category = "soldier",
+        near = {target.x, target.y, SCREEN_RANGE}}
+    if #foes < 4 or #foes <= support then return end
+    local escort = 0
+    for _, id in ipairs(foes) do
+        local u = R.unit(id)
+        if u and not u.inside and not siege_weapon(u) and R.class_of(u.type).domain == "land" then
+            escort = escort + 1
+        end
+    end
+    if escort < 4 or escort <= support then return end
+
+    -- Take shots from the line first. Only try a longer approach
+    -- with at least two nearby riders, even for a blocked gun.
+    local line, wing = {}, {}
+    for _, a in ipairs(available) do
+        local u = a.unit
+        local reach = math.max(2, (u.range or 0) // 100 + 1)
+        if near(u, target.x, target.y, reach) then
+            line[#line + 1] = a
+        elseif a.mounted and near(u, target.x, target.y, 10) then
+            wing[#wing + 1] = a
+        end
+    end
+    if #wing >= 2 and #line <= SORTIE_MAX - 2 then
+        for _, a in ipairs(wing) do line[#line + 1] = a end
+    end
+    return line, escort
+end
+
 -- Send a small detachment while the rest hold off the escort.
 function M.counter_siege(view, memory)
     local x, y = R.town(view)
@@ -624,19 +707,22 @@ function M.counter_siege(view, memory)
 
     local troops = ai.units{category = "soldier", near = {target.x, target.y, SIEGE_RANGE}}
     if #troops < 4 and not ranged then reinforce(view, memory, target) end
-    local available = {}
+    local available, support = {}, 0
+    local check = view.era >= ERA.bronze and (target.range or 0) >= RANGED_REACH
     for _, id in ipairs(troops) do
         local u = R.unit(id)
-        if u and not u.inside and (u.attack or 0) > 0 and (u.speed or 0) > 0
-                and (not ranged or (u.range or 0) >= RANGED_REACH) and not siege_weapon(u) then
-            local mounted = MOUNTED[R.class_of(u.type).family] == true
+        if u and not u.inside and (u.attack or 0) > 0 and (u.speed or 0) > 0 and not siege_weapon(u) then
+            local class = R.class_of(u.type)
+            local mounted = MOUNTED[class.family] == true
             local d = R.d2(u.x, u.y, target.x, target.y)
+            if check and d <= SCREEN_RANGE^2 and class.domain == "land" then support = support + 1 end
             -- A melee fighter can turn on a short-range siege unit in the line.
             -- Leave guns behind the escort to riders and shooters.
             local close = #troops >= 5 and d <= 9
                 and ((target.range or 0) < RANGED_REACH or (u.range or 0) >= RANGED_REACH)
             local free = u.action ~= "attack" or u.target == target.id or mounted or close
-            if free and ai.can_hurt(u.type, target.type) and ai.reach(u.x, u.y, target.x, target.y) then
+            if free and (not ranged or (u.range or 0) >= RANGED_REACH)
+                    and ai.can_hurt(u.type, target.type) and ai.reach(u.x, u.y, target.x, target.y) then
                 available[#available + 1] = {unit = u, mounted = mounted, travel = d * 1000 // (u.speed * u.speed)}
             end
         end
@@ -650,7 +736,17 @@ function M.counter_siege(view, memory)
         if a.travel ~= b.travel then return a.travel < b.travel end
         return a.unit.id < b.unit.id
     end)
-    local selected = math.min(#available, SIEGE_FORCE)
+    local limit = SIEGE_FORCE
+    if check then
+        local party, escort = screened_party(target, available, support)
+        if party then
+            print(string.format("classic_lua siege.screened target=%d escort=%d support=%d available=%d close=%d",
+                target.id, escort, support, #available, #party))
+            if #party == 0 then return end
+            available, limit = party, SORTIE_MAX
+        end
+    end
+    local selected = math.min(#available, limit)
     local orders, riders = {}, 0
     for i = 1, selected do
         local u = available[i].unit

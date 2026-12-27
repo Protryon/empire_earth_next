@@ -24,11 +24,16 @@ local units = {
     [6]={amount=500, x=2, y=4}, [7]={amount=500, x=23, y=22},
     [8]={amount=500, x=18, y=22}, [9]={amount=0, x=50, y=50},
 }
-local settles={1,2,3}
+local settles, towns={1,2,3}, {4,5}
+local enemies={}
 ai = {
+    memory=function(q)
+        assert(q.armed and q.enemy)
+        return enemies
+    end,
     units=function(q)
         if q.type == C.settlement then return settles end
-        if q.type == C.town_center then return {4,5} end
+        if q.type == C.town_center then return towns end
         return {}
     end,
     resources=function(q)
@@ -54,9 +59,11 @@ local function pick(era, cap, saved, epoch)
     random, scans = 0, 0
     local view={era=era, epoch=epoch or era, time=80000}
     local mem={t={personality={}}, civ={garrison=saved}}
+    R.begin_step(view)
     if cap then capital(view,mem) else town(view,mem) end
-    assert(random == (saved and 0 or 1))
-    return cap and mem.civ.fortress or mem.civ.garrison
+    local target = cap and mem.civ.fortress or mem.civ.garrison
+    assert(random == (target and target ~= saved and 1 or 0))
+    return target
 end
 workers={[6]=6, [7]=4, [8]=3, [9]=30}
 assert(pick(ERA.stone)==1 and scans==0)
@@ -64,6 +71,10 @@ assert(pick(ERA.stone,false,nil,2)==1 and scans==0, "an extra early epoch should
 assert(pick(ERA.copper)==2 and scans==2)
 assert(pick(ERA.bronze,true)==4 and scans==0)
 assert(pick(ERA.dark,false,1)==1 and scans==0)
+enemies={{player=3, x=20, y=20}}
+assert(pick(ERA.bronze)==1, "skip the threatened mine even with more miners")
+assert(pick(ERA.bronze,false,2)==1, "replace an exposed choice on the next promotion check")
+enemies={}
 reached = false
 assert(pick(ERA.bronze)==1, "a worked but inaccessible site is not a candidate")
 reached = true
@@ -80,4 +91,10 @@ drawn = 3
 assert(pick(ERA.middle)==3, "no miners means no change")
 settles, drawn = {2}, 1
 assert(pick(ERA.bronze)==2 and scans==0)
+enemies={{player=1, x=20, y=20}}
+assert(not pick(ERA.bronze), "do not hold hiring for a settlement under fire")
+towns, enemies = {}, {}
+U.is_requested = function() return true end
+U.workers = function() return 1 end
+assert(pick(ERA.prehistoric)==2, "a safe first town can still promote with citizens queued")
 print("Settlement promotion checks passed")

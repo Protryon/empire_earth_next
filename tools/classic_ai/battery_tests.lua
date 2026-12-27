@@ -85,4 +85,11 @@ assert(n == 2 and list[1] == TREB and list[2] == TREB)
 tech.sword.producible, tech.horse.producible = false, false
 n, list = choose(12, {TREB, TREB, "ram"})
 assert(n == 2 and list[3] == "ram")
+-- A dedicated escort keeps its spear priority even when the normal
+-- field recruit has moved on to gun infantry.
+v.epoch, v.era = 6, require("lib.era").renaissance
+add("inf07_arquebus", 12, 7, "land", 6)
+tech.pike.producible = true
+n, list = choose(12, {TREB, TREB, "ram"})
+assert(n == 2 and list[3] == "pike")
 print("Classic battery formation checks passed")
