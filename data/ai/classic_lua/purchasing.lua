@@ -3317,10 +3317,11 @@ local SAFE_BONUS = false
 -- Copper Age since 71, waited for its epoch timer and stood in the Copper Age to the end
 local CATCH_UP = true
 
--- New (AI_RESEARCH 8.98): from the Stone Age on, the next advance is due at most ORDER_AFTER_MS after an epoch is
--- reached, while the standing army is at its target (military.standing_army x the workers). The epoch timer's early
+-- AI_RESEARCH 8.98 lets a full army request the next epoch after ORDER_AFTER_MS. The Prehistoric land
+-- opening waits for the normal Copper schedule or enemy catch-up (docs/Ai/CLASSIC_COPPER_TIMING.md).
+-- The original trial used the shortcut from Stone onward. The epoch timer's early
 -- start alone made it 6-21 minutes on Hard (measured: 16.9 to the Copper order, 15.6 to the Bronze one), while the
--- save itself, the whole cost kept once ordered (units.lua FULL_ONCE_ORDERED), took 10-11. Without the army rule the
+-- save itself, the whole cost kept once ordered (FULL_ONCE_ORDERED), took 10-11. Without the army rule the
 -- epochs came as early but the army at the end was a third smaller and more games were close
 local ORDER_AFTER_MS = 300000
 

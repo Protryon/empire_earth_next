@@ -1,5 +1,10 @@
 # Classic AI campaign
 
+[The first army and the Copper order](CLASSIC_COPPER_TIMING.md)
+covers the drop in worker and army production in Stone. The study
+replays both strategies from each opening, then changes the purchase
+rule and measures how long each town goes short of defenders.
+
 [Returning to defend the town](CLASSIC_RAID_RESPONSE.md) covers
 raid recalls and guard targeting. It compares six shared positions
 and 32 full games with the preceding policy.

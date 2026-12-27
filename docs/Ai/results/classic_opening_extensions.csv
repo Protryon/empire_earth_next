@@ -1,0 +1,15 @@
+seed,seat,policy,original_ms,original_result,matched_ticks,ms,result
+2936,1,returnfire,7928816,loss,,7928816,loss
+2936,1,clockfull,10800761,cap,12650,11247926,loss
+2944,1,returnfire,8989016,win,,8989016,win
+2944,1,clockfull,10800761,cap,12650,10893101,win
+2949,2,returnfire,10800761,cap,12650,14400311,cap
+2949,2,clockfull,8328956,win,,8328956,win
+2950,1,returnfire,9701231,loss,,9701231,loss
+2950,1,clockfull,10800761,cap,12650,13596611,win
+2952,1,returnfire,10800761,cap,12650,14400311,cap
+2952,1,clockfull,9138641,win,,9138641,win
+2954,1,returnfire,9135221,loss,,9135221,loss
+2954,1,clockfull,10800761,cap,12650,11247926,loss
+2959,2,returnfire,10800761,cap,12650,12638156,win
+2959,2,clockfull,6825011,win,,6825011,win

@@ -91,6 +91,12 @@ A paid alternative occupies a place in the population and is charged
 once. Look for `classic_lua relief.alternate` in the log for the
 class, army count, estimated deadline in seconds and reserve used.
 
+For a [Prehistoric land opening](CLASSIC_COPPER_TIMING.md), reaching
+the standing army ratio in Stone keeps the normal timetable for
+Copper. An enemy ahead can still accelerate the order. Once ordered,
+the full reserve can outlast the first army, so check both the time
+of the request and when the town pays for it.
+
 Tower range is checked before ordinary training. Buildings, research and
 maintenance use the remaining resources. Scouting, shipping, missile
 defense and improvements have explicit positions in `P.step`. Requests
@@ -149,6 +155,7 @@ Run from the repository root with Lua 5.5 and Python 3.
 ```sh
 lua tools/classic_ai/purchasing_tests.lua
 lua tools/classic_ai/epoch_request_tests.lua
+lua tools/classic_ai/copper_timing_tests.lua
 python3 -IB tools/classic_ai/purchasing_tests.py
 ```
 

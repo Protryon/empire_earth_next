@@ -2,7 +2,9 @@
 
 The comparison ends at 938dd2cb70. Later changes to
 [recalled raids and guard targeting](CLASSIC_RAID_RESPONSE.md)
-have their own paired results.
+have their own paired results. The [Copper timing study](CLASSIC_COPPER_TIMING.md)
+runs both follow-up strategies on both openings and follows the effects
+of committing to the age before paying for it.
 
 ## What changed
 
