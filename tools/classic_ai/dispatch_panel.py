@@ -13,6 +13,7 @@ from types import SimpleNamespace
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import local_bank
+import stockpiles
 import territory_rows
 
 duel = local_bank.duel
@@ -23,7 +24,7 @@ GROUPS = ("army.attack id=", "army.wonder attack ", "army.call attack ")
 MEASURES = (
     "relative_military_exchange", "military_exchange", "military_loss_gap_pp",
     "military_loss_pct", "enemy_military_loss_pct", "deposited", "enemy_deposited",
-    "after_military_lead", "deposit_net_advantage",
+    "after_military_lead", "deposit_net_advantage", *stockpiles.MEASURES,
     "recent_relative_military_exchange", "recent_military_exchange", "recent_military_loss_gap_pp",
     "recent_deposited", "recent_enemy_deposited", "recent_after_military_lead",
     "land_combat_deaths", "enemy_land_combat_deaths", "workers", "enemy_workers",
@@ -201,13 +202,27 @@ def score(root, labels, seed, prices, seconds=None):
     rows = local_bank.paired_folders(*folders, seed, prices, at_seconds=seconds, candidate_seat=seat)
     if rows[0]["last_sample_ms"] != rows[1]["last_sample_ms"]:
         raise ValueError(f"sample mismatch on seed {seed}")
+    previous = None
     for row, folder, label in zip(rows, folders, labels, strict=True):
-        log = folder / "game.log"
-        end = row["last_sample_ms"]
-        result = exchange_row(row, folder, seat, label, prices)
-        result.update(dispatch(duel.game_log.path_lines(log), seat, end))
-        result.update(progress(duel.game_log.path_lines(log), seat, end))
+        result, clocks = full_game(row, folder, seat, label, prices)
+        if previous is not None and previous != clocks:
+            raise ValueError(f"spending periods differ on seed {seed}")
+        previous = clocks
         yield result
+
+
+def full_game(row, folder, seat, label, prices):
+    """Fresh openings have both starting reserves and full spending periods."""
+    log = folder / "game.log"
+    end = row["last_sample_ms"]
+    result = exchange_row(row, folder, seat, label, prices)
+    spending = stockpiles.Spending(end)
+    lines = spending.observe(duel.game_log.path_lines(log))
+    result.update(dispatch(lines, seat, end))
+    result.update(progress(duel.game_log.path_lines(log), seat, end))
+    result.update(stockpiles.score(result, folder))
+    result.update(spending.summary(seat))
+    return result, spending.clocks
 
 
 def report(root, labels, seeds, path, seconds=None):

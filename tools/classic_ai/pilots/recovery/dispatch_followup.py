@@ -82,7 +82,9 @@ def follow(root, seed, pair, longer, limit, seconds, prices):
             if (score["result"] != record["result"] or score["end_ms"] != record["end_ms"]
                     or int(record["sample_ms"]) > score["sample_ms"]):
                 raise ValueError(f"inconsistent follow-up on {seed}")
-            record.update(score, policy=record["policy"])
+            # Older panels predate stock and payment columns. Keep
+            # their schema even when only some pairs are rescored.
+            record.update({k: v for k, v in score.items() if k in record and k != "policy"})
     return records
 
 

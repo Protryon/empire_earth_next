@@ -53,12 +53,14 @@ class Followup(unittest.TestCase):
         self.assertEqual((a["sample_ms"], b["sample_ms"], b["end_ms"]), ("1000", "1000", 1900))
 
     def test_score_two_extensions_together(self):
-        scores = [dict(result="cap", end_ms=2050, sample_ms=2000, policy=p) for p in self.longer]
+        scores = [dict(result="cap", end_ms=2050, sample_ms=2000, policy=p, stock_wood=3000) for p in self.longer]
         with patch.object(review.panel, "score", return_value=scores) as score:
             a, b = self.follow()
         score.assert_called_once_with(self.root, self.longer, 3, {})
         self.assertEqual((a["sample_ms"], b["sample_ms"]), (2000, 2000))
         self.assertEqual((a["policy"], b["policy"]), self.labels)
+        self.assertNotIn("stock_wood", a)
+        self.assertNotIn("stock_wood", b)
 
     def test_mismatched_settings_or_early_limit(self):
         self.game("new2", 2, resources="high")
