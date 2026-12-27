@@ -66,6 +66,28 @@ local lines = {
     [ERA.industrial]  = {"inf09_grenadier", "cav09_imperial_cuirassier_sword", "gun_siege09_serpentine_cannon"},
 }
 
+-- Prefer the newest unlocked gun infantry through Industrial. A mod
+-- may remove the upgrade or keep an earlier generation in service.
+function P.gun_infantry(view)
+    if view.era < ERA.renaissance or view.era >= ERA.atomic_ww1 then return end
+    for age = view.era, ERA.renaissance, -1 do
+        local name = lines[age][1]
+        local t = U.class_tech(view, name)
+        if t and t.producible and not t.obsolete then return name end
+    end
+end
+
+-- dbfamily spear thrower, sword, archers, spear, Viking and the
+-- mounted lines. The regular queue and open slots use the new line.
+-- Keep hand cannoneers, sharpshooters, mounted guns and support.
+-- A lancer can still answer an emergency or replace missing cavalry.
+local LANCER = 15
+local RETRAIN = {[10]=true, [13]=true, [14]=true, [LANCER]=true, [29]=true,
+                 [40]=true, [41]=true, [45]=true, [54]=true}
+local function replace_line(view, name)
+    return view.gun_infantry and RETRAIN[R.class_of(name).family]
+end
+
 function P.worker_target(limit, jobs, boats)
     return math.min(limit, jobs + boats + SPARE_CITIZENS)
 end
@@ -1094,6 +1116,7 @@ end
 -- after ordinary requests have had a chance to spend.
 local function available_defender(view, memory, name, goal, deadline, food)
     local record = R.class_of(name)
+    if replace_line(view, name) and record.family ~= LANCER then return end
     if record.category ~= "soldier" or record.domain ~= "land"
             or not require("classic_lua.army").favorite_land_ok(name) then return end
     local tech = U.class_tech(view, name)
@@ -1409,6 +1432,7 @@ local function standing(view, memory, um, room, workers)
     if full and (view.army_count < 32 or view.threat_strength ~= 0 or not R.known_fortification()) then return end
     local options = {}
     for i, name in ipairs(names) do
+        if i == 1 and view.gun_infantry then name = view.gun_infantry end
         local t = U.class_tech(view, name)
         if t and t.producible and not t.obsolete and #U.producers(view, name, true) > 0 then
             options[i] = {name=name, tech=t.id, price=U.cost(name), have=U.count(name)+U.production(view, name), goal=0}
@@ -1660,11 +1684,41 @@ end
 -- Matching open orders to dispatch
 ----------------------------------------------------------------------------------
 
+-- Use any veterans who filled the formation before this pass. Change
+-- only open slots and unpaid routine orders. The ordinary reconciliation
+-- below reprices each mission and credits any paid gun infantry.
+local function modernize(view, memory, groups, um)
+    local changed, released = 0, 0
+    for _, g in ipairs(groups) do
+        for _, slot in ipairs(g.slots or {}) do
+            if replace_line(view, slot.c) then
+                slot.c = view.gun_infantry
+                changed = changed + 1
+            end
+        end
+    end
+    for _, list in ipairs(um.req) do
+        for i = #list, 1, -1 do
+            local q = list[i]
+            if not q.purpose and replace_line(view, q.class) then
+                unrequest(memory, um, q, q.n)
+                released = released + q.n
+                table.remove(list, i)
+            end
+        end
+    end
+    if changed + released > 0 then
+        print(string.format("classic_lua army.modernize name=%s slots=%d released=%d",
+            view.gun_infantry, changed, released))
+    end
+end
+
 -- The engine owns accepted training. Reconcile only the unpaid orders
 -- tagged with a purpose. An expired attack cannot cancel a scout or a
 -- defensive request for the same class.
 function P.reconcile(view, memory, groups, siege, defending)
     local um = U.state(memory)
+    if view.gun_infantry then modernize(view, memory, groups, um) end
     local wanted, paused = P.requests(groups, siege, defending)
     view.paused = paused
     local ordinary, pending, paid = {}, {}, {}
@@ -1769,6 +1823,15 @@ function P.choose_favorites(view, memory)
 end
 
 function P.prefer_line(view, memory)
+    view.gun_infantry = P.gun_infantry(view)
+    if view.gun_infantry and memory.cp then
+        local previous = memory.cp.favorite_land
+        if previous ~= view.gun_infantry then
+            memory.cp.favorite_land = view.gun_infantry
+            print(string.format("classic_lua army.favorite from=%s to=%s", previous or "-", view.gun_infantry))
+        end
+        return
+    end
     -- Keep the normal land draw. If it chose a field weapon, try
     -- a trainable escort before the standing army and attack groups
     -- can put the whole order on one siege factory. Explicit requests
@@ -1777,9 +1840,7 @@ function P.prefer_line(view, memory)
     local field_weapon = 0x0a
     if favorite and view.era >= ERA.bronze and view.era <= ERA.industrial
             and R.class_of(favorite).ai_kind == field_weapon and U.hire_for_jobs(memory) then
-        -- From Renaissance the replacement orders use gun infantry.
-        -- Prefer the same recruit here while keeping the spear priority
-        -- for escorts assigned to an actual siege battery.
+        -- Fall back to an available escort if the gun line is locked.
         local preferred = view.era >= ERA.renaissance and lines[view.era][1]
         local line = require("classic_lua.army").escort_class(view, preferred)
         if line and R.class_of(line).ai_kind ~= field_weapon then
@@ -4385,6 +4446,7 @@ function P.improve_army(view, memory, sel)
     end
     local classes, seen = {}, {}
     for _, name in ipairs(sel.slots) do
+        if replace_line(view, name) then name = view.gun_infantry end
         if not seen[name] then
             seen[name] = true
             classes[#classes + 1] = name
@@ -4479,6 +4541,7 @@ local function reinforce(view, memory, target, ranged)
             local k, tech = ai.class(c.type), U.class_tech(view, c.type)
             if k and k.domain == "land" and k.category == "soldier" and (k.speed or 0) > 0 and (k.attack or 0) > 0
                 and (not ranged or (k.range or 0) >= RANGED_REACH)
+                and (k.family == LANCER or not replace_line(view, c.type))
                 and not siege_weapon(k) and not k.converts and not k.medic and tech and tech.producible and not tech.obsolete
                 and ai.can_hurt(c.type, target.type) then
                 local rank = relief_rank(view, memory, target, ranged, k, c.type)
