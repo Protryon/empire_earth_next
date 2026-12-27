@@ -1,0 +1,35 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1185,6 +1185,13 @@
+     for _, m in ipairs(ai.memory{buildings = true}) do
+         if m.type:find("^b_wall_") or m.type:find("^b_gate_") then wall = m; break end
+     end
++    local tower
++    if not wall and view.era <= ERA.industrial then
++        for _, m in ipairs(ai.memory{enemy=true, buildings=true, armed=true}) do
++            if m.type:find("^b_guard_tower_") then tower = m; break end
++        end
++        wall = tower
++    end
+     if not wall then return end
+     local guns = require("lib.tactics").SIEGE
+     local best
+@@ -1207,7 +1214,7 @@
+     -- receipts for each resource the weapon takes from the reserve.
+     if delayed then
+         local pending = memory.rs and memory.rs.pending
+-        if not pending or um.gun_age == pending or share ~= 1000 then return end
++        if tower or not pending or um.gun_age == pending or share ~= 1000 then return end
+         local distant = false
+         for _, res in ipairs(RES) do
+             local rate = view.income[res] or 0
+@@ -1237,6 +1244,9 @@
+     end
+     if delayed then um.gun_age = memory.rs.pending end
+     um.gun_next = view.time + 300000
++    if tower then
++        print(string.format("classic_lua gun.tower class=%s target=%d tech=%d",class,tower.id,live.id))
++    end
+     print(string.format("classic_lua fort.battery class=%s tech=%d army=%d wall=%d at=%d,%d"
+         .. " stock=%d/%d/%d/%d/%d share=%d pending=%d req=%d rates=%d/%d/%d/%d/%d cost=%d/%d/%d/%d/%d goal=%d/%d/%d/%d/%d",
+         class, live.id, view.army_count, wall.id, wall.x, wall.y, stock.food, stock.wood, stock.stone, stock.gold, stock.iron,

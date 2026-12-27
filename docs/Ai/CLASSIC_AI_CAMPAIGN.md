@@ -1,5 +1,8 @@
 # Classic AI campaign
 
+[Army composition and missing artillery](CLASSIC_ARMY_BALANCE.md) follows
+the guns from payment to the attack roster and enemy tower losses.
+
 [Guarding remote mines](CLASSIC_MINE_OUTPOSTS.md) follows both
 the soldiers a post takes from raids and the miners who leave.
 

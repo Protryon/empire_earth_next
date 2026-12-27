@@ -1,0 +1,30 @@
+--- a/data/ai/classic_lua/siege.lua
++++ b/data/ai/classic_lua/siege.lua
+@@ -402,12 +402,22 @@
+         -- Pulling the forward spotter out can hide a tower before the
+         -- gun reaches its firing position. Finish the move. Never fire
+         -- on a hidden unit or mistake loss of vision for a breach.
+-        if not tower and not line.wall and line.px and tile and not tile.visible
+-                and now-line.last <= 18000 then
++        if not tower and not line.wall and tile and not tile.visible and now-line.last <= 18000 then
+             local gun = ai.unit(line.gun)
+-            if gun and gun.action == "move" and gun.tx and near(gun.tx, gun.ty, line.px, line.py, 1) then
+-                line.firing = now
+-                return "hold"
++            if gun and gun.action == "move" and gun.tx and gun.ty then
++                local post = line.px and near(gun.tx, gun.ty, line.px, line.py, 1)
++                local walk = not line.px and gun.range and gun.range > 0
++                    and d2(gun.tx,gun.ty,line.x,line.y)*10000 <= gun.range^2
++                    and d2(gun.tx,gun.ty,line.x,line.y) < d2(gun.x,gun.y,line.x,line.y)
++                if post or walk then
++                    if walk and not line.held then
++                        print(string.format("classic_lua gun.held group=%d task=%s id=%d target=%d at=%d,%d to=%d,%d",
++                            g.id, g.task, gun.id, line.id, gun.x,gun.y,gun.tx,gun.ty))
++                        line.held = true
++                    end
++                    line.firing = now
++                    return "hold"
++                end
+             end
+         end
+         if tile and tile.visible then

@@ -1,0 +1,67 @@
+--- a/data/ai/classic_lua/army.lua
++++ b/data/ai/classic_lua/army.lua
+@@ -4656,6 +4656,51 @@
+     end
+ end
+
++-- An assault is leaving for an armed town. Use only healthy guns
++-- waiting for an escort at home. Keep any party already in the field.
++function M.push_battery(view, memory, enemy, ids, n)
++    local cap = 4
++    local taken, guns = {}, 0
++    local picked = ai.get(ids, {"type"})
++    for i = 1, n do
++        taken[ids[i]] = true
++        if TAC.SIEGE[picked.type[i]] then guns = guns+1 end
++    end
++    if guns >= cap then return end
++    local choices, a = {}, memory.army
++    for _, g in ipairs(G.all(a)) do
++        if g.role == "army" and g.mission == 2 and g.phase == "wait" and not g.sea and not g.air
++                and not g.crossing and g.state ~= "fighting" and (not g.target or g.target == 0 or g.target == enemy)
++                and #g.units > 0 then
++            local units = ai.get(g.units, {"id","player","type","x","y","inside","hp","hp_max"})
++            for i, old in ipairs(g.units) do
++                local id = units.id[i]
++                if id and id == old and not taken[id] and TAC.SIEGE[units.type[i]]
++                        and units.player[i] == memory.me and not units.inside[i]
++                        and units.hp[i]*2 >= units.hp_max[i] then
++                    local x,y = units.x[i], units.y[i]
++                    local dist = d2(x,y,view.town_x,view.town_y)
++                    if dist <= 24^2 and ai.reach(x,y,view.town_x,view.town_y) then
++                        choices[#choices+1] = {id=id, d=dist, group=g.id}
++                        taken[id] = true
++                    end
++                end
++            end
++        end
++    end
++    if #choices == 0 then return end
++    table.sort(choices, function(x,y) return x.d < y.d or x.d == y.d and x.id < y.id end)
++    local result, added = {}, {}
++    for i = 1, n do result[i] = ids[i] end
++    for i = 1, math.min(#choices,cap-guns) do
++        result[#result+1] = choices[i].id
++        added[#added+1] = choices[i].id
++    end
++    print(string.format("classic_lua gun.join target=%d n=%d prior=%d ready=%d ids=%s",
++        enemy,n,guns,#choices,table.concat(added,",")))
++    return result
++end
++
+ function M.send_push(view, memory, e, bx, by, ids, n, army_foe, tower_foe, upgrades)
+     local a, o = memory.army, M.PUSH
+     local take = {}
+--- a/data/ai/classic_lua/strategy.lua
++++ b/data/ai/classic_lua/strategy.lua
+@@ -421,6 +421,10 @@
+         print(string.format("classic_lua strategy.reinforce raid=%d enemy=%d ready=%d send=%d pay=%d",
+             raid.id, e.player, #ids, n, seconds))
+     end
++    if towers > 0 and view.era >= ERA.bronze and view.era <= ERA.industrial and U.hire_for_jobs(memory) then
++        local joined = ARMY.push_battery(view, memory, e.player, ids, n)
++        if joined then ids, n = joined, #joined end
++    end
+     local sent = ARMY.send_push(view, memory, e, bx, by, ids, n, enemy, towers, upgrades)
+     return "sent", sent, o.min
+ end

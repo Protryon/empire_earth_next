@@ -1,0 +1,52 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1355,9 +1355,19 @@
+         or view.time < (um.next_standing or 0) then return end
+     um.next_standing = view.time + 5000
+     local limit = P.army_limit(view.population_cap, view.era)
+-    if view.army_count >= limit then return end
+     local field = view.army_count + U.military_in_production_now(view, "land")
+-    if field >= limit then return end
++    local full = field >= limit
++    if full and (view.threat_strength > 0 or view.army_count < 32) then return end
++    if full then
++        local fortified = false
++        for _, m in ipairs(ai.memory{enemy=true, buildings=true}) do
++            if m.type:find("^b_guard_tower_") or m.type:find("^b_wall_") or m.type:find("^b_gate_") then
++                fortified = true
++                break
++            end
++        end
++        if not fortified then return end
++    end
+     local options = {}
+     for i, name in ipairs(names) do
+         local t = U.class_tech(view, name)
+@@ -1369,7 +1379,16 @@
+     for i=1, #names do
+         if options[i] then options[i].goal = goals[i] end
+     end
+-    if field >= total then return end
++    if full then
++        local gun = options[3]
++        if not gun or gun.goal == 0 or gun.have >= 2 or U.in_production(view,gun.name) then return end
++        local have = 0
++        for _, name in ipairs(ai.keys(require("lib.tactics").SIEGE)) do
++            have = have + #ai.units{type=name,limit=2} + U.production(view,name)
++        end
++        if have >= math.min(2, gun.goal) or not P.can_afford(view,memory,gun.price,1,gun.name) then return end
++        options[1], options[2] = nil, nil
++    elseif field >= total then return end
+     local stock = ai.stock()
+     for i=1, #names do
+         local o = options[i]
+@@ -1393,6 +1412,9 @@
+                     if found then break end
+                 end
+                 if not found then P.add_costs(memory, U.ledger_cost(o.name), 1) end
++                if full then
++                    print(string.format("classic_lua gun.extra name=%s tech=%d field=%d have=%d want=%d",o.name,o.tech,field,o.have,o.goal))
++                end
+                 print(string.format("classic_lua army.refill name=%s tech=%d age=%d have=%d want=%d army=%d field=%d target=%d cap=%d requested=%d",
+                     o.name, o.tech, view.epoch, o.have, o.goal, view.army_count, field, total, view.population_cap, found and 1 or 0))
+                 return true

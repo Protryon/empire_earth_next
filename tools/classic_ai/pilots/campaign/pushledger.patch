@@ -1,0 +1,44 @@
+--- a/data/ai/classic_lua/strategy.lua
++++ b/data/ai/classic_lua/strategy.lua
+@@ -343,6 +343,33 @@
+     return false
+ end
+
++-- Observation only. Log the complete inventory even when a group holds a gun.
++local function audit_push(view, memory, ids, n, towers)
++    if view.era < ERA.bronze or view.era > ERA.industrial then return end
++    local index, owner, groups = {}, {}, G.all(memory.army)
++    for i, id in ipairs(ids) do index[id] = i end
++    for _, g in ipairs(groups) do
++        for _, id in ipairs(g.units) do owner[id] = g end
++    end
++    local total, sent, waiting = 0, 0, 0
++    for _, name in ipairs(ai.keys(require("lib.tactics").SIEGE)) do
++        waiting = waiting + U.production(view, name)
++        for _, id in ipairs(ai.units{type=name}) do
++            local u, g = ai.unit(id), owner[id] or {}
++            if u then
++                total = total+1
++                if index[id] and index[id] <= n then sent = sent+1 end
++                print(string.format("classic_lua gun.at_push id=%d class=%s index=%d held=%s role=%s group=%d state=%s phase=%s mission=%d",
++                    id, name, index[id] or 0, u.held or "-", g.role or "-", g.id or 0, g.state or "-", g.phase or "-", g.mission or -1))
++                print(string.format("classic_lua gun.group id=%d at=%d,%d town=%d,%d inside=%d hp=%d/%d party=%d goal=%d tgt=%d pos=%d,%d job=%s",
++                    id, u.x, u.y, view.town_x, view.town_y, u.inside and 1 or 0, u.hp,u.hp_max,
++                    g.units and #g.units or 0, math.tointeger(g.want) or 0, math.tointeger(g.target) or 0, g.x or -1, g.y or -1,g.task or "-"))
++            end
++        end
++    end
++    print(string.format("classic_lua gun.count n=%d pool=%d towers=%d owned=%d paid=%d sent=%d", n,#ids,towers,total,waiting,sent))
++end
++
+ -- Check the large assault first. An active push or a force being held
+ -- for it takes precedence over a small raid. Tactics continue to drive
+ -- existing columns even when strategy has suspended new departures.
+@@ -421,6 +448,7 @@
+         print(string.format("classic_lua strategy.reinforce raid=%d enemy=%d ready=%d send=%d pay=%d",
+             raid.id, e.player, #ids, n, seconds))
+     end
++    audit_push(view, memory, ids, n, towers)
+     local sent = ARMY.send_push(view, memory, e, bx, by, ids, n, enemy, towers, upgrades)
+     return "sent", sent, o.min
+ end

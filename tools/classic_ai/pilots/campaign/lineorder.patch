@@ -1,0 +1,83 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -4257,6 +4257,43 @@
+
+ -- Keep the training queue supplied between strategic orders. A mission
+ -- or a paid trainee already satisfies one opening in this pipeline.
++local function balance_order(view, memory, favorite)
++    local names = lines[view.era]
++    if not names or view.army_count < 20 or view.threat_strength > 0 or D.home_under_attack(memory)
++        or not U.hire_for_jobs(memory) then return end
++    local siege = require("lib.tactics").SIEGE
++    local have, options = {0,0,0}, {}
++    local function count(name, n)
++        local c = R.class_of(name)
++        local slot = siege[name] and 3 or T.mounted[c.family] and 2 or c.category == "soldier" and 1
++        if slot then have[slot] = have[slot] + n end
++    end
++    for _, s in ipairs(view.soldiers) do count(s.type,s.count) end
++    if have[1] < 12 then return end
++    U.military_in_production_now(view, "land", count)
++    local waiting = U.state(memory).waiting
++    for _, name in ipairs(ai.keys(waiting)) do
++        if waiting[name] > 0 and U.is_military_class(name) and R.class_of(name).domain == "land" then count(name, waiting[name]) end
++    end
++    for i, name in ipairs(names) do
++        local t = U.class_tech(view, name)
++        if t and t.producible and not t.obsolete and #U.producers(view, name, true) > 0 then
++            options[i] = {name=name,price=U.cost(name)}
++        end
++    end
++    local goals = P.force_targets(P.army_limit(view.population_cap, view.era), view.income, options)
++    local chosen
++    for _, i in ipairs({3,2,1}) do
++        local o = options[i]
++        if o and have[i] < goals[i] and (not chosen or have[i] * goals[chosen] < have[chosen] * goals[i])
++            and P.can_afford(view, memory, o.price, 1, o.name) then chosen = i end
++    end
++    if not chosen or names[chosen] == favorite then return end
++    print(string.format("classic_lua army.priority name=%s old=%s foot=%d riders=%d guns=%d want=%d,%d,%d",
++        names[chosen],favorite,have[1],have[2],have[3],goals[1],goals[2],goals[3]))
++    return names[chosen]
++end
++
+ function P.replenish(view, memory)
+     local name = memory.cp.favorite_land
+     local ratio = memory.t.personality.standing_army_k or 0
+@@ -4267,6 +4304,13 @@
+     if wanted > 0 and name == SPEAR and view.era == ERA.stone
+         and memory.spears and memory.spears.mixed and U.hire_for_jobs(memory) then
+         wanted = wanted - stone_support(view, memory, wanted)
++    end
++    if wanted > 0 then
++        local missing = balance_order(view, memory, name)
++        if missing then
++            P.request_unit(view, memory, missing, 1)
++            wanted = wanted - 1
++        end
+     end
+     if wanted > 0 then P.request_unit(view, memory, name, wanted) end
+ end
+--- a/data/ai/classic_lua/units.lua
++++ b/data/ai/classic_lua/units.lua
+@@ -164,7 +164,7 @@
+ -- Include the active trainee and paid orders behind it. Use the same
+ -- land forces as view.army_count when sizing field replacements. The
+ -- general training pipeline still counts every military domain.
+-function M.military_in_production_now(view, domain)
++function M.military_in_production_now(view, domain, visit)
+     local n = 0
+     local ids = ai.units{category = "building", built = true}
+     if #ids == 0 then
+@@ -175,7 +175,10 @@
+     local function count(tid)
+         local t = tid ~= nil and tree.byId ~= nil and tree.byId[tid] or nil
+         if t ~= nil and t.makes ~= nil and M.is_military_class(t.makes) then
+-            if not domain or R.class_of(t.makes).domain == domain then n = n + 1 end
++            if not domain or R.class_of(t.makes).domain == domain then
++                n = n + 1
++                if visit then visit(t.makes, 1) end
++            end
+         end
+     end
+     for k = 1, #ids do

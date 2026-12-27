@@ -1,0 +1,64 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -82,13 +82,14 @@
+     return math.min(cap // 4, 36 + 4 * (era - ERA.bronze))
+ end
+
+-function P.force_targets(limit, income, options)
++function P.force_targets(limit, income, options, guns)
+     local remaining, target, total = {}, {0, 0, 0}, 0
+     for _, r in ipairs(RES) do remaining[r] = REPLACEMENT_MINUTES * (income[r] or 0) end
+     -- Four batches of infantry, two riders and one gun. Leave the
+     -- budget for a missing producer available to the other classes.
+-    for _ = 1, 4 do
+-        for i, n in ipairs({(limit - 12) // 4, 2, 1}) do
++    for batch = 1, 4 do
++        local extra = batch > 8 - (guns or 4) and 1 or 0
++        for i, n in ipairs({(limit - 12) // 4 - extra, 2, 1 + extra}) do
+             local o = options[i]
+             if o and n > 0 then
+                 n = math.min(n, limit - total)
+@@ -1375,18 +1376,29 @@
+             options[i] = {name=name, tech=t.id, price=U.cost(name), have=U.count(name)+U.production(view, name), goal=0}
+         end
+     end
+-    local goals, total = P.force_targets(limit, view.income, options)
++    local escort, demand = 0, 0
++    if full then
++        for _, s in ipairs(view.soldiers) do
++            local f = R.class_of(s.type).family
++            if f == 40 or f == 10 or f == 13 or f == 29 then escort = escort + s.count end
++        end
++        if escort < 12 then return end
++        demand = math.min(6, math.max(2, escort // 8))
++    end
++    local goals, total = P.force_targets(limit, view.income, options, demand)
+     for i=1, #names do
+         if options[i] then options[i].goal = goals[i] end
+     end
+     if full then
+         local gun = options[3]
+-        if not gun or gun.goal == 0 or gun.have >= 2 or U.in_production(view,gun.name) then return end
++        if not gun or gun.goal == 0 or gun.have >= demand or U.in_production(view,gun.name) then return end
+         local have = 0
+         for _, name in ipairs(ai.keys(require("lib.tactics").SIEGE)) do
+-            have = have + #ai.units{type=name,limit=2} + U.production(view,name)
+-        end
+-        if have >= math.min(2, gun.goal) or not P.can_afford(view,memory,gun.price,1,gun.name) then return end
++            have = have + #ai.units{type=name,limit=demand} + U.production(view,name)
++        end
++        gun.goal = math.min(demand,gun.goal)
++        gun.have = have
++        if have >= gun.goal or not P.can_afford(view,memory,gun.price,1,gun.name) then return end
+         options[1], options[2] = nil, nil
+     elseif field >= total then return end
+     local stock = ai.stock()
+@@ -1413,7 +1425,7 @@
+                 end
+                 if not found then P.add_costs(memory, U.ledger_cost(o.name), 1) end
+                 if full then
+-                    print(string.format("classic_lua gun.extra name=%s tech=%d field=%d have=%d want=%d",o.name,o.tech,field,o.have,o.goal))
++                    print(string.format("classic_lua gun.extra name=%s tech=%d field=%d have=%d want=%d escort=%d",o.name,o.tech,field,o.have,o.goal,escort))
+                 end
+                 print(string.format("classic_lua army.refill name=%s tech=%d age=%d have=%d want=%d army=%d field=%d target=%d cap=%d requested=%d",
+                     o.name, o.tech, view.epoch, o.have, o.goal, view.army_count, field, total, view.population_cap, found and 1 or 0))

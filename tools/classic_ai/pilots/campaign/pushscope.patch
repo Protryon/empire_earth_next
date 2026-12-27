@@ -1,0 +1,21 @@
+--- a/data/ai/classic_lua/siege.lua
++++ b/data/ai/classic_lua/siege.lua
+@@ -357,6 +357,18 @@
+ function M.battery(g, recs, view)
+     local now = view.time
+     if not offensive(g) then return end
++    if g.task == "push" then
++        for _, gun in ipairs(recs) do
++            if weapon[gun.type] then
++                local t = g.line and ai.unit(g.line.id)
++                local l = g.line or {}
++                print(string.format("classic_lua gun.track g=%d id=%d state=%s xy=%d,%d on=%s tgt=%d to=%d,%d goal=%d,%d ctr=%d,%d line=%d seen=%d hp=%d post=%d,%d tried=%d",
++                    g.id,gun.id,g.state,gun.x,gun.y,gun.action or "-",gun.target or 0,gun.tx or -1,gun.ty or -1,g.x,g.y,g.cx or -1,g.cy or -1,
++                    l.id or 0,t and 1 or 0,t and t.hp or -1,l.px or -1,l.py or -1,l.firing or 0))
++                break
++            end
++        end
++    end
+     reuse_gap(g, now)
+     check_opening(g, now)
+     if #recs < 2 then return end

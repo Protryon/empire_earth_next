@@ -1,0 +1,76 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1355,7 +1355,13 @@
+         or view.time < (um.next_standing or 0) then return end
+     um.next_standing = view.time + 5000
+     local limit = P.army_limit(view.population_cap, view.era)
+-    local field = view.army_count + U.military_in_production_now(view, "land")
++    local roles, siege = {0, 0, 0}, require("lib.tactics").SIEGE
++    local function count(name, n)
++        local c = R.class_of(name)
++        local slot = siege[name] and 3 or T.mounted[c.family] and 2 or c.category == "soldier" and 1
++        if slot then roles[slot] = roles[slot] + n end
++    end
++    local field = view.army_count + U.military_in_production_now(view, "land", count)
+     local full = field >= limit
+     if full and (view.threat_strength > 0 or view.army_count < 32) then return end
+     if full then
+@@ -1389,8 +1395,23 @@
+         if have >= math.min(2, gun.goal) or not P.can_afford(view,memory,gun.price,1,gun.name) then return end
+         options[1], options[2] = nil, nil
+     elseif field >= total then return end
++    local order = {1,2,3}
++    local balance = not full and view.army_count >= 12 and view.threat_strength == 0 and not D.home_under_attack(memory)
++    if balance then
++        for _, s in ipairs(view.soldiers) do count(s.type, s.count) end
++        for i = 1, 3 do
++            if options[i] then options[i].have = roles[i] end
++        end
++        table.sort(order, function(i,j)
++            if roles[1] < 12 and (i == 1 or j == 1) then return i == 1 and j ~= 1 end
++            local a, b = roles[i] * goals[j], roles[j] * goals[i]
++            if goals[i] == 0 or goals[j] == 0 then a,b = goals[j],goals[i] end
++            if a == b then return i < j end
++            return a < b
++        end)
++    end
+     local stock = ai.stock()
+-    for i=1, #names do
++    for _, i in ipairs(order) do
+         local o = options[i]
+         if o and o.have < o.goal and (i ~= 3 or view.army_count >= 12)
+             and stock.food - (o.price.food or 0) >= 2 * (U.cost(C.citizen).food or 0) then
+@@ -1412,6 +1433,10 @@
+                     if found then break end
+                 end
+                 if not found then P.add_costs(memory, U.ledger_cost(o.name), 1) end
++                if balance then
++                    print(string.format("classic_lua army.balance name=%s foot=%d riders=%d guns=%d field=%d want=%d,%d,%d",
++                        o.name,roles[1],roles[2],roles[3],field,goals[1],goals[2],goals[3]))
++                end
+                 if full then
+                     print(string.format("classic_lua gun.extra name=%s tech=%d field=%d have=%d want=%d",o.name,o.tech,field,o.have,o.goal))
+                 end
+--- a/data/ai/classic_lua/units.lua
++++ b/data/ai/classic_lua/units.lua
+@@ -164,7 +164,7 @@
+ -- Include the active trainee and paid orders behind it. Use the same
+ -- land forces as view.army_count when sizing field replacements. The
+ -- general training pipeline still counts every military domain.
+-function M.military_in_production_now(view, domain)
++function M.military_in_production_now(view, domain, visit)
+     local n = 0
+     local ids = ai.units{category = "building", built = true}
+     if #ids == 0 then
+@@ -175,7 +175,10 @@
+     local function count(tid)
+         local t = tid ~= nil and tree.byId ~= nil and tree.byId[tid] or nil
+         if t ~= nil and t.makes ~= nil and M.is_military_class(t.makes) then
+-            if not domain or R.class_of(t.makes).domain == domain then n = n + 1 end
++            if not domain or R.class_of(t.makes).domain == domain then
++                n = n + 1
++                if visit then visit(t.makes, 1) end
++            end
+         end
+     end
+     for k = 1, #ids do
