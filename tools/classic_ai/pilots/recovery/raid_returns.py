@@ -21,14 +21,29 @@ class Response:
         self.strikers = set()
         self.first = None
         self.hits = Counter()
+        self.losses = Counter(), Counter()
 
     def swap(self, old, new):
         if old in self.ids:
             self.ids[new] = self.ids.pop(old)
 
-    def hit(self, ms, seat, player, h):
+    def near(self, h):
         x, y = self.alert["site"]
-        near = (int(h["x"]) - x)**2 + (int(h["y"]) - y)**2 <= RADIUS**2
+        return (int(h["x"]) - x)**2 + (int(h["y"]) - y)**2 <= RADIUS**2
+
+    def death(self, seat, player, h):
+        # Count both sides' costs in this fight, even if the defenders
+        # came from somewhere else. Restrict kills to the two combatants.
+        if player not in (1, 2) or not h["killer"].startswith(f"{3 - player}:") or not self.near(h):
+            return
+        name = h["unit"]
+        side = self.losses[0 if player == seat else 1]
+        raid.exchange.charge(side, name, raid.prices())
+        if name == "citizen":
+            side["citizens"] += 1
+
+    def hit(self, ms, seat, player, h):
+        near = self.near(h)
         if player == seat and int(h["owner"]) not in (seat, 0):
             if h["source"] in self.ids:
                 self.hits["anywhere"] += 1
@@ -49,7 +64,9 @@ class Response:
                     watch_ms=min(end - self.start, WINDOW), first_near_ms=self.first,
                     near_strikers=len(self.strikers), near_hits=self.hits["near"],
                     all_hits=self.hits["anywhere"], other_hits=self.hits["others"],
-                    enemy_hits=self.hits["enemy"])
+                    enemy_hits=self.hits["enemy"],
+                    near_citizens_lost=self.losses[0]["citizens"], near_enemy_citizens_lost=self.losses[1]["citizens"],
+                    near_military_cost=self.losses[0]["military"], near_enemy_military_cost=self.losses[1]["military"])
 
 
 def returns(lines, seat, end):
@@ -75,6 +92,10 @@ def returns(lines, seat, end):
             fields = raid.game_log.kv(event[5])
             for w in windows:
                 w.hit(ms, seat, player, fields)
+        if windows and (event[3], verb) in (("cp", "unit.death"), ("next", "next.death")):
+            fields = raid.game_log.kv(event[5])
+            for w in windows:
+                w.death(seat, player, fields)
         if player != seat or verb != "next.print":
             continue
         body = event[5].partition(" | ")[0].removeprefix("classic_lua ")

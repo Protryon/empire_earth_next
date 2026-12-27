@@ -2,6 +2,7 @@
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import raid_returns
@@ -36,6 +37,18 @@ class RaidReturns(unittest.TestCase):
         self.assertEqual((row["near_hits"], row["all_hits"], row["near_strikers"]), (2, 3, 2))
         self.assertEqual((row["enemy_hits"], row["other_hits"]), (1, 1))
         self.assertEqual((row["first_near_ms"], row["watch_ms"], row["clear_delay_ms"]), (0, 60000, 14))
+
+    def test_area_costs_follow_the_clock_and_site_not_the_disbanded_group(self):
+        friend = "EE-AI 23 p2 cp unit.death unit=archer x=60 y=50 killer=1:test:s"
+        foe = "EE-AI 25 p1 cp unit.death unit=rider x=48 y=50 killer=2:test:s"
+        worker = "EE-AI 24 p2 next next.death unit=citizen x=48 y=50 killer=1:test:s"
+        lines = send() + [ALERT, RELEASE, DONE, friend, friend.replace("x=60", "x=61"), worker,
+                          worker.replace("killer=1", "killer=-1"), foe, foe.replace("25 ", "60022 ")]
+        with patch.object(raid_returns.raid, "prices", return_value={"archer": 60, "rider": 120, "citizen": 50}):
+            row, = raid_returns.returns(lines, 2, 70000)
+        self.assertEqual((row["near_citizens_lost"], row["near_enemy_citizens_lost"]), (1, 0))
+        self.assertEqual((row["near_military_cost"], row["near_enemy_military_cost"]), (60, 120))
+        self.assertEqual(row["exchange"], 0)
 
     def test_follow_upgrades_without_double_counting(self):
         lines = send() + [note(14, "party.swap id=6 old=44 new=61"), ALERT, RELEASE, DONE,
