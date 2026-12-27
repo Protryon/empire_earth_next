@@ -580,7 +580,7 @@ function P.can_afford(view, memory, cost, n, class, is_epoch)
     end
     for _, r in ipairs(RES) do
         if (cost[r] or 0) * n > view.stock[r] then
-            return false
+            return false, r
         end
     end
     if is_epoch or T.cheat(memory, "epochs") then
@@ -592,11 +592,11 @@ function P.can_afford(view, memory, cost, n, class, is_epoch)
         if view.era == ERA.prehistoric then
             threshold = P.free_workers(view, memory)
         elseif view.era == ERA.stone then
-            if P.save_wood(view, memory, class) then return false end
+            if P.save_wood(view, memory, class) then return false, "opening_wood" end
             if P.first_boats(view, class) then return true end
             threshold = 75
         elseif view.era == ERA.copper and P.save_materials(view, memory, class, cost, n) then
-            return false
+            return false, "opening_materials"
         end
     end
     local citizen = class == C.citizen or class == C.female_citizen
@@ -615,14 +615,14 @@ function P.can_afford(view, memory, cost, n, class, is_epoch)
     local cap = view.era <= ERA.prehistoric and (memory.t.personality.prehistoric_army or 0) or 0
     if cap > 0 and class ~= nil and U.is_military_class(class) and count_soldiers(view) >= cap
         and not P.army_threat(view, memory) then
-        return false
+        return false, "army_cap"
     end
     if not citizen and few then
         local cc = U.cost(C.citizen)
         for _, r in ipairs(RES) do
             local c = (cost[r] or 0) * n
             if c > 0 and (cc[r] or 0) > 0 and view.stock[r] - c < cc[r] then
-                return false
+                return false, "recovery"
             end
         end
     end
@@ -686,7 +686,9 @@ function P.can_afford(view, memory, cost, n, class, is_epoch)
             end
         end
     end
-    return not draws_on(view.stock, cost, n, reserved, share)
+    local held = draws_on(view.stock, cost, n, reserved, share)
+    if held then return false, "reserve_" .. held end
+    return true
 end
 
 -- ---------------------------------------------------------------------------------------------------------------
@@ -1257,7 +1259,7 @@ local function shortage(view, cost)
     for _, r in ipairs(RES) do
         if (cost[r] or 0) > (view.stock[r] or 0) then return r end
     end
-    return "policy"
+    return "batch"
 end
 
 local function fund(view, memory, jobs, room, hiring)
@@ -1280,9 +1282,12 @@ local function fund(view, memory, jobs, room, hiring)
             local count = math.min(q.n, room)
             if not P.can_afford(view, memory, cost, count, q.class) then
                 local keep_food = not workers and hiring and 2 * U.workers(view, memory) < view.population
-                count = not keep_food and P.can_afford(view, memory, cost, 1, q.class) and 1 or 0
-                if count == 0 and view.deferred then
-                    why = keep_food and "hiring" or shortage(view, cost)
+                count = 0
+                if keep_food then
+                    why = "hiring"
+                else
+                    local ok, reason = P.can_afford(view, memory, cost, 1, q.class)
+                    if ok then count = 1 else why = reason or "policy" end
                 end
             end
             if count > 0 then

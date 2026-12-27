@@ -98,8 +98,12 @@ intervals it records the following fields.
 * Named counters record accepted **commands** since the last sample.
   A crew or a batch can have multiple members. `refused` counts rejections.
 * `deferred` explains the current unpaid units. A resource name means
-  funds are short. `policy` covers savings and other eligibility rules.
-  `hiring` protects replacements. `promotion` holds the town queue.
+  funds are short. `reserve_gold` and the other `reserve_` entries identify
+  the resource protected for the next epoch. `batch` marks an order reduced
+  to one unit that still has stock for another. `opening_wood` and
+  `opening_materials` protect the opening, `army_cap` enforces the early
+  force limit, and `recovery` and `hiring` protect worker replacement.
+  Older logs group several reasons as `policy`. `promotion` holds the town queue.
   `producer` includes a failed attempt. `cap` means no population room.
   `epoch` is a future order. `next` was submitted after the funding pass.
 
@@ -221,3 +225,17 @@ and identical economy CSVs. A separate game on seed 2932 with both
 seats running the new policy reloaded at 2,400.592 and 4,100.539
 seconds. All 3,752 and 1,755 remaining ticks matched through 5,600.651
 seconds. The 69 Lua checks and 1,766 Python tests also passed.
+
+### Resolving the policy label
+
+On the four screen maps, a second replay separated reserve checks by
+resource. The same 50,600 tick records and four economy CSVs matched.
+From each player's Bronze time through the shared cutoff, 858 reports
+attributed 39.67% of sampled unpaid units to holding gold for the epoch,
+20.60% to holding iron and 5.78% to holding food. Basic shortages of gold
+and iron accounted for another 15.25% and 8.69%. Just 0.02% were left
+by a reduction in batch size with one more unit affordable from stock.
+
+This measures a tradeoff. Most of those requests may already have
+sufficient troops on the field. Review which objective a request serves
+before spending the reserve.

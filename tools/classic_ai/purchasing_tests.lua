@@ -150,6 +150,26 @@ P.request_unit(view, memory, pike, 1, "raid")
 P.report(view, memory)
 assert(logs[#logs]:find("deferred=[iron=1 next=1]", 1, true), logs[#logs])
 
+-- The same shortfall can come from a lack of income or an epoch hold.
+-- Distinguish the price that cannot be paid from a protected balance.
+reset()
+local normal_reserve = P.reserve_share
+function P.reserve_share() return 1000, {iron=2000} end
+P.request_unit(view, memory, pike, 2)
+P.train_units(view, memory)
+P.report(view, memory)
+assert(logs[#logs]:find("deferred=[reserve_iron=2]", 1, true) and #orders == 0)
+P.reserve_share = normal_reserve
+
+-- A reduced batch still has the cash for one more unit after the
+-- first payment. Its waiting recruits must not be attributed to savings.
+reset()
+bank.iron, view.stock.iron = 75, 75
+P.request_unit(view, memory, pike, 3)
+P.train_units(view, memory)
+P.report(view, memory)
+assert(logs[#logs]:find("deferred=[batch=2]", 1, true) and #orders == 1)
+
 -- Denied work cannot consume room, money or cancel another order.
 reset()
 refused = pike
