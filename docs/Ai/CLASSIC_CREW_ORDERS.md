@@ -81,6 +81,24 @@ change on the other eight. Across both sets the combined net gain was
 changes the mean to −148. These games establish that worker orders
 are consistent. They leave the win rate uncertain.
 
+### How much of the gain was usable?
+
+The combined result includes 5,811 more deposits per game, of which
+3,580 were wood. Ending wood rose from 12,712 to 16,622. The tested
+seat's [purchase records](results/classic_crew_combined_payments.csv)
+show 23,603 wood spent before and 23,144 after, down 459. Wood spent
+on soldiers fell 202 and wood for construction fell 327. Gold
+deposits rose 142 and iron fell 221. Use the same spending periods in
+each pair through its common cutoff. The final spending report can
+trail the stock sample by up to 32 seconds.
+
+Give neither player credit for wood added to stock above the opening
+balance, capped at their actual wood deposits. After that adjustment
+the mean net gain is 558 and the median is 5,906. Excluding all wood
+gives +1,093 and +5,329. Excluding stock growth in all five resources
+gives −2,092 and −2,722. The order fix has a direct benefit but these
+games provide little evidence of better economic performance.
+
 ## Replay
 
 Use the [same simulator, opponent, seats and resources](CLASSIC_WOOD_EXITS.md#replay)
@@ -94,7 +112,9 @@ For the next two sets use the placement fix as `openland`. For
 condition (`if crew and sent ~= #ids then return end`). The label
 `bothlow` on 2965 uses identical code. Only the Low start matches
 that control. The release corrects partial receipts for both types
-of building. With the complete release use `paidcrew`.
+of building. With the complete release use `paidcrew`. The final
+release reproduced the earlier runs on 2958, 2960 and 2965 at all
+33,563 recorded checks.
 
 Use the paired panel and [site audit](../../tools/classic_ai/pilots/recovery/site_orders.py)
 from the [placement report](CLASSIC_WOOD_EXITS.md#replay). Count
