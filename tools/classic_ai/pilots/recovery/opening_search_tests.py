@@ -79,6 +79,29 @@ class OpeningSearch(unittest.TestCase):
             (ref / "ticks").write_bytes(b"CT 1 ms=10 z\nCT 2 ms=20 y\n")
             self.assertRaisesRegex(ValueError, "differ", study.replay, root, "ref", 1, a, b)
 
+    def test_split_deliveries_at_the_sample(self):
+        sample = dict(army=2, workers=10, boats=1, gold=20, iron=90)
+        snapshots = {2: dict(sample, ms=60001, food=25), 4: dict(sample, ms=120002, food=40)}
+        entries = [
+            event(10, "- deposit cls=3 res=2 amount=15", 2),
+            event(20, "- deposit cls=4 res=6 amount=5"),
+            event(1500, "- deposit cls=32 res=2 amount=12"),
+            event(59999, "- deposit cls=6 res=2 amount=10"),
+            "EE-GAME 60001 p1 sample epoch=1",
+            event(60001, "- deposit cls=7 res=2 amount=15"),
+            "EE-GAME 120002 p1 sample epoch=1",
+        ]
+        def totals(lines, cutoff=120002):
+            return study.deliveries(lines, 1, snapshots, cutoff, ({"6", "7"}, {"32"}), minutes=(1, 2))
+        result = totals(entries)
+        self.assertEqual((result["land_1"], result["fish_1"], result["other_food_1"]), (12, 10, 3))
+        self.assertEqual((result["land_2"], result["fish_2"], result["other_food_2"]), (12, 25, 3))
+        with self.assertRaises(ValueError):
+            totals(entries, 120001)
+        for lines in (entries[:-1], [event(12, "- deposit res=2 amount=5")] + entries, entries[:3] + entries):
+            with self.assertRaises(ValueError):
+                totals(lines)
+
     def test_schedule(self):
         samples = {i: dict(ms=i * 30000 + 35, gather_food=12 if i < 28 else 13,
                            food=i*16, stock_wood=500, workers=29, army=3, boats=0)
