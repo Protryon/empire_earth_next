@@ -1,0 +1,14 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -3397,6 +3397,11 @@
+             due = civ.epoch_t + ORDER_AFTER_MS
+         end
+     end
++    if view.era == ERA.stone and memory.spears and U.hire_for_jobs(memory)
++            and view.time >= due and view.time < due + ORDER_AFTER_MS
++            and view.army_count < 8 and P.reserve_deadline(view, e.cost) >= 180 then
++        due = due + ORDER_AFTER_MS
++    end
+     if view.time < due and not (CATCH_UP and P.enemy_ahead(view)) then
+         return
+     end

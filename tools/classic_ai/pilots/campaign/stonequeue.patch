@@ -1,0 +1,20 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1034,7 +1034,8 @@
+ end
+
+ local function relief(view, memory, um)
+-    if view.era < ERA.copper or not memory.civ or not memory.civ.advancing or not U.hire_for_jobs(memory)
++    if (view.era < ERA.copper and not (view.era == ERA.stone and memory.spears))
++        or not memory.civ or not memory.civ.advancing or not U.hire_for_jobs(memory)
+         or view.army_count >= 8 or view.threat_strength <= view.army_strength
+         or U.workers(view, memory) < RECOVERY then return end
+     local share, goal = P.reserve_share(view, memory)
+@@ -1044,6 +1045,7 @@
+         if (goal[r] or 0) > view.stock[r] + 3 * (view.income[r] or 0) then slow = r; break end
+     end
+     if not slow or U.military_in_production_now(view) > 0 then return end
++    if view.era == ERA.stone and not D.home_under_attack(memory) then return end
+     -- Only use an existing request at an idle producer. The ordinary
+     -- pass has already tried the normal budget and citizen orders.
+     for e = 1, view.epoch + 1 do

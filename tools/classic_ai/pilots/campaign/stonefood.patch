@@ -1,0 +1,12 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1049,7 +1049,8 @@
+         if (goal[r] or 0) > view.stock[r] + 3 * (view.income[r] or 0) then slow = r; break end
+     end
+     if not slow or U.military_in_production_now(view) > 0 then return end
+-    if view.era == ERA.stone and not D.home_under_attack(memory) then return end
++    if view.era == ERA.stone and (not D.home_under_attack(memory) or view.army_count >= 4
++        or (goal.food or 0) <= view.stock.food + 3 * (view.income.food or 0)) then return end
+     -- Only use an existing request at an idle producer. The ordinary
+     -- pass has already tried the normal budget and citizen orders.
+     for e = 1, view.epoch + 1 do

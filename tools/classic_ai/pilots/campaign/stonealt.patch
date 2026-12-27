@@ -1,0 +1,12 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1112,7 +1112,8 @@
+ end
+
+ function P.alternate_defender(view, memory, um)
+-    if view.era < ERA.copper or view.time % 5000 > 1050 or not U.hire_for_jobs(memory)
++    if (view.era < ERA.copper and not (view.era == ERA.stone and memory.spears))
++            or view.time % 5000 > 1050 or not U.hire_for_jobs(memory)
+             or view.army_count >= 8 or not D.home_under_attack(memory)
+             or view.threat_strength <= view.army_strength or U.military_in_production_now(view) > 0 then return end
+     local share, goal = P.reserve_share(view, memory)

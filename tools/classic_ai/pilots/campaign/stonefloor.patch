@@ -1,0 +1,21 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1021,13 +1021,17 @@
+         or not require("classic_lua.army").favorite_land_ok(q.class) then return false end
+     local cost = U.cost(q.class)
+     local spend = draws_on(view.stock, cost, 1, goal, 1000)
+-    if not spend or not relief_price(view, goal, cost) or P.can_afford(view, memory, cost, 1, q.class) then
++    local urgent = view.era == ERA.stone and view.army_count < 4 and D.home_under_attack(memory)
++        and view.stock.food - (cost.food or 0) >= 2 * (U.cost(C.citizen).food or 0)
++        and (memory.stone_relief or 0) < 8
++    if not spend or not (urgent or relief_price(view, goal, cost)) or P.can_afford(view, memory, cost, 1, q.class) then
+         return false
+     end
+     local t = U.class_tech(view, q.class)
+     local now = t and ai.techs{id = t.id}[1]
+     if not now or not now.producible or not now.affordable then return false end
+     if start_production(view, memory, q, 1, true, "emergency") == 0 then return false end
++    if urgent then memory.stone_relief = (memory.stone_relief or 0) + 1 end
+     print(string.format("classic_lua relief.train class=%s tech=%d army=%d age=%d slow=%s draw=%s cost=%d income=%d",
+         q.class, t.id, view.army_count, view.epoch, slow, spend, cost[spend], view.income[spend]))
+     return true

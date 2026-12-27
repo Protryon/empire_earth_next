@@ -1,0 +1,38 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1021,17 +1021,22 @@
+         or not require("classic_lua.army").favorite_land_ok(q.class) then return false end
+     local cost = U.cost(q.class)
+     local spend = draws_on(view.stock, cost, 1, goal, 1000)
+-    local urgent = view.era == ERA.stone and view.army_count < 4 and D.home_under_attack(memory)
+-        and view.stock.food - (cost.food or 0) >= 2 * (U.cost(C.citizen).food or 0)
+-        and (memory.stone_relief or 0) < 8
+-    if not spend or not (urgent or relief_price(view, goal, cost)) or P.can_afford(view, memory, cost, 1, q.class) then
++    if not spend then return false end
++    if view.era == ERA.stone then
++        if view.stock.food - (cost.food or 0) < 2 * (U.cost(C.citizen).food or 0) then return false end
++        local allowed, why = P.can_afford(view, memory, cost, 1, q.class)
++        if allowed or why ~= "reserve_" .. spend then return false end
++    elseif not relief_price(view, goal, cost) or P.can_afford(view, memory, cost, 1, q.class) then
+         return false
+     end
+     local t = U.class_tech(view, q.class)
+     local now = t and ai.techs{id = t.id}[1]
+     if not now or not now.producible or not now.affordable then return false end
+     if start_production(view, memory, q, 1, true, "emergency") == 0 then return false end
+-    if urgent then memory.stone_relief = (memory.stone_relief or 0) + 1 end
++    if view.era == ERA.stone then
++        local um = U.state(memory)
++        um.stone_relief = (um.stone_relief or 0) + 1
++    end
+     print(string.format("classic_lua relief.train class=%s tech=%d army=%d age=%d slow=%s draw=%s cost=%d income=%d",
+         q.class, t.id, view.army_count, view.epoch, slow, spend, cost[spend], view.income[spend]))
+     return true
+@@ -1050,6 +1055,7 @@
+     end
+     if not slow or U.military_in_production_now(view) > 0 then return end
+     if view.era == ERA.stone and (not D.home_under_attack(memory) or view.army_count >= 4
++        or (um.stone_relief or 0) >= 8
+         or (goal.food or 0) <= view.stock.food + 3 * (view.income.food or 0)) then return end
+     -- Only use an existing request at an idle producer. The ordinary
+     -- pass has already tried the normal budget and citizen orders.

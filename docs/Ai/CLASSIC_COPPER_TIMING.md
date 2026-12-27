@@ -13,6 +13,10 @@ died, the town kept saving even when it could no longer defend its workers.
 The same rule also changed which resources the workers pursued. In the
 worst examples the army disappeared before the town could pay for Copper.
 
+[Emergency defense in Stone](CLASSIC_STONE_RELIEF.md) measures
+how the remaining weak openings respond to extra defenders while
+the economy saves for Copper.
+
 ## What changed in the first hour
 
 Compare the shared dispatcher with its earlier purchases (`9fcd65dd19`,

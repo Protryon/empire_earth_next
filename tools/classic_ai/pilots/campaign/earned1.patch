@@ -1,0 +1,16 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1043,6 +1043,13 @@
+ end
+
+ local function relief(view, memory, um)
++    if view.era == ERA.stone and memory.spears and memory.civ and memory.civ.advancing
++        and not memory.relief_probe and view.army_count < 4 and D.home_under_attack(memory)
++        and view.threat_strength > view.army_strength and U.military_in_production_now(view) == 0 then
++        memory.relief_probe = true
++        for _ = 1, 1 do ai.random(0, 65535) end
++        print(string.format("classic_lua stone.draw count=1 at=%d army=%d", view.time, view.army_count))
++    end
+     if (view.era < ERA.copper and not (view.era == ERA.stone and memory.spears))
+         or not memory.civ or not memory.civ.advancing or not U.hire_for_jobs(memory)
+         or view.army_count >= 8 or view.threat_strength <= view.army_strength
