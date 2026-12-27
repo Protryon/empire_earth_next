@@ -117,6 +117,33 @@ lost 95 fewer. The extra win on 3604 cost an additional 9,820 in
 raw military exchange. That town could afford the losses and
 ended the game with a 31,899 improvement excluding all wood.
 
+## Sixteen further starts
+
+[Whole games](results/classic_hunt_fresh_end.csv) and
+[the same workers](results/classic_hunt_fresh_windows.csv) cover
+3648–3663. Each pair used the regular opening, the same stock
+level and the same opponent. We alternated high and low stocks
+and stopped after three game hours. All 16 paired medians are
+zero. Only 3654 changed, from a loss at 151 minutes to a timeout.
+The aggregate record went from 4 wins, 2 losses and 10 timeouts
+to 4 wins, 1 loss and 11 timeouts.
+
+On 3654 the hunting job count was misleading. Deaths on the hunt fell from four
+to one, but one of the original nine workers died in control and
+four died under recall in the first ten minutes. All nine made a
+delivery on both sides, worth 450 and 345. Town deaths rose from
+8 to 11, food fell by 1,410 and the lead excluding wood fell by
+3,295. By the common cutoff, 59 fewer civilians had died, raw
+military exchange had improved by 6,715 and the lead excluding
+wood by 10,920. Those later outcomes include all downstream changes.
+
+The means across all 16 were −3.7 civilian deaths, +420 raw and
++402 income-adjusted exchange, +861 lead excluding growth in stored
+wood and +683 excluding **all** wood. One game explains the entire
+difference. These extra starts establish that this is a rare order.
+The decision to keep it rests on the same-worker evidence above,
+with a real failure on that additional raid.
+
 ## Replay
 
 Use the [opening test setup](CLASSIC_OPENING_SURVEY.md#reproduce-the-opening-tests)
