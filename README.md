@@ -27,7 +27,7 @@ Original textures stream by default. Choose **2x Upscale** or **4x Upscale** in 
 To change languages, select **Interface** → **Language** in **Game Settings**, press **OK**, then reload.
 Saves stay in this browser on this device. Enable autosaves under **Interface** in **Game Settings**.
 See the [web client guide](tools/wasm/README.md) for controls and save transfers.
-The [Cloudflare workflow](.github/workflows/wasm.yml) builds and tests changes from `rust` before deployment.
+The [Cloudflare workflow](.github/workflows/wasm.yml) tests and deploys the game and lobby from `main`.
 
 ## Goals
 

@@ -6,8 +6,7 @@ name: sim-xplat
 # by tick. The run fails when a platform is missing, the data differ or any tick, AI decision or final state does.
 #
 # By hand only (macOS and Windows minutes cost more than Linux's): Actions > sim-xplat > Run workflow, or
-#   gh workflow run sim-xplat.yml -R Protryon/empire_earth_next --ref rust -f seeds=2,3 -f game_seconds=2700
-# GitHub offers that only once this file is on the default branch.
+#   gh workflow run sim-xplat.yml -R Protryon/empire_earth_next --ref main -f seeds=2,3 -f game_seconds=2700
 #
 # Each platform's checksum lines, traces and reports are uploaded (xplat-<platform>): tools/sim_xplat.py fetch gets
 # them, to compare with a local run. The game data (the media release) never is.
