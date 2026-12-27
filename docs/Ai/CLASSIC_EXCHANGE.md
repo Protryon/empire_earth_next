@@ -93,3 +93,72 @@ Its opponent lost 2,430 against 2,974. The same engagement cost about
 14% of one side's production and 82% of the other's. The full deposit
 lead after unit losses rose from 68,144 to 86,599. This is a single
 changed map among the 16 return-deadline pairs.
+
+## Rechecking historical experiments
+
+The [frozen comparison table](results/classic_exchange_retrospective.csv)
+has 164 paired comparisons in 162 files through 58c850c062. The initial
+scan found 172 files with 16 or more maps somewhere in each file. Split
+them by panel and trial, use the first policy in file order as reference
+and name both policies in the output. Eight candidate comparisons had
+too few maps per arm, four covered different games and six used
+different clocks. Reject a whole comparison if a key repeats, a
+required field is absent, the raw loss arithmetic disagrees or a
+deposit denominator is zero. The timeout-only sample can differ after
+the common cutoff.
+
+Subtract the reference from the candidate in each seed, seat and
+Copper offset. Average offsets within each seat, then seats within
+each map. Give each map one vote for the mean and median. The two
+omission columns remove the best and worst map for that measure.
+Results are fractions of wins and losses. A timeout remains a timeout.
+Some tables share games and some include an older policy in the
+candidate seat. These counts describe the historical comparisons,
+not independent estimates of the odds of improving Classic.
+
+| Raw to relative change | Mean | Median |
+|---|---:|---:|
+| Negative to positive | 17 | 12 |
+| Positive to negative | 18 | 4 |
+| Same sign, including two zeros | 129 | 135 |
+| One tied measure | 0 | 13 |
+
+In seven comparisons both raw statistics were negative and both
+relative statistics positive. Only four stayed positive on average
+after dropping the best map.
+
+| Comparison | Raw mean | Relative mean | Relative median | Relative mean without best |
+|---|---:|---:|---:|---:|
+| [Recheck queued building plots](CLASSIC_FOUNDATIONS.md) | −858 | +1,079 | +35 | +484 |
+| [Game 3 opponent, returnopp](CLASSIC_PLAYTEST_RECHECK.md) | −1,678 | +1,626 | +1,648 | +920 |
+| [Game 3 opponent, sunopp](CLASSIC_PLAYTEST_RECHECK.md) | −1,453 | +1,819 | +953 | +607 |
+| [One home hospital](CLASSIC_ROLL_COMPARISONS.md) | −8 | +408 | +27 | +95 |
+| [Forecast training budgets](CLASSIC_INCOME.md) | −1,496 | +244 | +247 | −250 |
+| [Earlier mining, ore](CLASSIC_MINING_LIVE.md) | −849 | +16 | +47 | −217 |
+| [Earlier mining, paymine](CLASSIC_MINING_LIVE.md) | −701 | +68 | +4 | −97 |
+
+The plot check, single hospital limit outside Deathmatch and earlier
+mining are already in Classic. The two old opponent comparisons
+increased citizen losses by 47 and 31 per map and each lost two more
+games. The forecast rule is worth narrowing. On its High rematch the
+projected bottleneck changed 58 times and the town went up an age
+over half an hour later. A short, bounded allowance for defenders can
+test the idea without extending every unit order.
+
+A useful control for the interpretation is
+[short-range escort rescue](CLASSIC_FIRST_HIT.md). The mean moves from
+−22 raw to +1,868 relative and the median stays zero. Its first five
+minutes in the field cost more escorts and it destroyed fewer towers.
+Keep judging a rescue on those direct results.
+
+### Reproduce the scan
+
+Use a fresh directory on disk. The archive fixes the inputs and
+excludes later experiments. The scanner reads only CSV tables.
+
+```sh
+work=$(mktemp -d ./exchange.XXXXXXXX)
+git archive 58c850c062 docs/Ai/results | tar -x -C "$work"
+python3 -IB tools/classic_ai/exchange_panels.py "$work/docs/Ai/results" "$work/report.csv"
+cmp "$work/report.csv" docs/Ai/results/classic_exchange_retrospective.csv
+```
