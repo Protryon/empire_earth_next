@@ -63,6 +63,14 @@ The second command summarizes purchases and deferrals. A long wait for
 troops does not establish a lack of resources. Look for a staffing or
 priority problem before relaxing a reserve.
 
+An active raid usually blocks the large push. If both target
+the same opponent, strategy can send the push while keeping
+a separate guard at home. It checks the departing army's cost,
+combat power, available producers and home guard. A withdrawing
+raid still blocks the push until released. Look for
+`strategy.reinforce` and the raid ID at the time of departure.
+See [the conditions and measured outcomes](CLASSIC_CAMPAIGN_BUDGET.md#reinforcing-a-raid).
+
 See [choosing battles](CLASSIC_CAMPAIGN_BUDGET.md#which-battles-to-take)
 for current launch margins, how to read `army.push look` alongside a
 departure, and paired measurements of pressure and replacement cost.

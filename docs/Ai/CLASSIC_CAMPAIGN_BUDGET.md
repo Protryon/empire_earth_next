@@ -590,6 +590,54 @@ changes from `census`.
 | [Wait](results/classic_advance_grace.csv) | −418 / +39 | +940 / +394 | −3.5 / −3 | 0 |
 | [Income and time](results/classic_advance_price.csv) | +641 / +365 | +2,282 / +394 | −5.75 / −3 | 1 |
 
+## Reinforcing a raid
+
+When a raid is still attacking the same opponent, a second army
+can now attack the town. Strategy keeps the home alert and all
+ordinary checks. It also requires twice the estimated resistance,
+replacement within six income windows, at least two producers
+and 12 other armed units within 20 tiles of home with at least
+half health. With the current reserve and limit this needs 60
+eligible soldiers and sends 48. It never starts a second raid.
+
+The [first trial](results/classic_reinforce_trial.csv) counted
+a raid on its way home. On 2942 a push set off 26 seconds after
+withdrawal began. The released rule at 938dd2cb70 (`reliefwave`)
+requires a nonempty group still on its raid task. On that map it
+waited for the group to clear before the normal departure, and
+reinforced two later raids.
+
+The [16 paired games](results/classic_reinforce.csv) against
+`census` changed five maps. Four gained net resources and one
+lost 1,933. Mean net lead rose 1,052, military exchange fell 239
+and relative exchange fell 137. All three medians were zero.
+Civilian combat deaths changed by −0.25 for us and +9 for the
+opponent on average. No departure violated a home alert.
+2942 became a win 30 seconds before the time limit despite a
+3,115 decline in raw exchange. Two existing wins came 415 and
+48 seconds sooner. This makes five wins, two losses and nine
+timeouts. A single additional finish is weak evidence for a
+change in win rate.
+
+At the common cutoffs, [town departures](results/classic_reinforce_departures.csv)
+went from 33 to 36. Of [nine orders to reinforce](results/classic_reinforce_attacks.csv)
+only one brought a ranged siege weapon. Eight columns got to fight
+and one had only 38 seconds before the cutoff. Together they lost
+67 soldiers and killed 60, with raw exchange −145. They also killed
+161 civilians and destroyed 109 buildings. Four were still out at
+the cutoff. These are the participants' totals. Some of the same
+soldiers would have fought anyway.
+
+With [one extra Copper draw](results/classic_reinforce_draw.csv)
+on 2942, 2941, 2940 and 2939, both versions won only 2940. It ended
+48 seconds sooner with reinforcement. Relative exchange fell 243
+and net lead fell 1,282 on average. On 2942 the [last column](results/classic_reinforce_draw_attacks.csv)
+left 20.5 seconds earlier, traded better (+430 against −980) and
+destroyed 26 buildings against 11, but killed only 15 workers
+against 71. All 48 participated on both sides of that comparison.
+This is a different outcome even with the same map and healthy
+participation.
+
 ## Replaying the screens
 
 Use the [disk-backed PGO setup](CLASSIC_PURCHASING.md#reproduction),
@@ -604,6 +652,11 @@ without the extension.
   at 738329a440 (`census`), use High on 2932, 2933, 2934, 2935,
   2940, 2942, 2944 and 2946. Use Low on the other eight. Apply
   `ageworks` to this release, then optionally `grace` or `pricedage`.
+* For the reinforcement trial apply `surplus` to `census`. For
+  the one-draw test also apply `pressure`, then use `copper_roll.py`
+  on both strategies as below. The release adds missing-field
+  checks on the home guard. The four one-draw pairs used the
+  prototype and have identical Copper timestamps and draw receipts.
 * The diagnostic `laborwindow`, direct `workforce` and `guardedhire`
   each start at c0499632ad (`pipeline`).
 * Start `hireclock`, `econclock` or `alternate` at 770d1320b5

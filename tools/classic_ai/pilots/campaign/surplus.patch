@@ -1,0 +1,52 @@
+--- a/data/ai/classic_lua/strategy.lua
++++ b/data/ai/classic_lua/strategy.lua
+@@ -324,6 +324,24 @@
+     return 150
+ end
+
++-- A raid already harassing the same opponent can keep it occupied.
++-- Only use the reserve if a separate, healthy guard remains near home.
++local function cover_home(view, ids, n)
++    if #ids - n < 12 then return false end
++    local stay = {}
++    for i = n + 1, #ids do stay[#stay+1] = ids[i] end
++    local units = ai.get(stay, {"x", "y", "hp", "hp_max", "attack"})
++    local count = 0
++    for k = 1, #stay do
++        if units.x[k] and (units.attack[k] or 0) > 0 and 2 * units.hp[k] >= units.hp_max[k]
++                and R.d2(units.x[k], units.y[k], view.town_x, view.town_y) <= 400 then
++            count = count + 1
++            if count >= 12 then return true end
++        end
++    end
++    return false
++end
++
+ -- Check the large assault first. An active push or a force being held
+ -- for it takes precedence over a small raid. Tactics continue to drive
+ -- existing columns even when strategy has suspended new departures.
+@@ -384,7 +402,10 @@
+         margin = M.push_margin(seconds, sites, trainable, n)
+     end
+     local ahead = own * 100 >= (enemy + towers) * margin
+-    if view.time % 60000 < o.check_ms or ahead and not G.role(a, "raid") then
++    local raid = G.role(a, "raid")
++    local reinforce = raid and raid.target == e.player and n >= 32 and margin < o.ratio
++        and own >= 2 * (enemy + towers) and cover_home(view, ids, n)
++    if view.time % 60000 < o.check_ms or ahead and (not raid or reinforce) then
+         print(string.format("classic_lua army.push look n=%d own=%d army=%d towers=%d ratio=%d cit=%d/%d epoch=%d/%d send=%d power=%d margin=%d pay=%d slow=%s sites=%d trainable=%d%s",
+             #ids, own, enemy, towers, (own * 100) // math.max(enemy + towers, 1), view.citizens,
+             peak, view.epoch, e.epoch or 0, n, strength[n], margin, seconds or -1, slow or "off",
+@@ -393,7 +414,11 @@
+     if not ahead then return "strength" end
+     -- Reserve the pool only for an assault we can actually send.
+     a.push_hold = true
+-    if G.role(a, "raid") then return "raid" end
++    if raid then
++        if not reinforce then return "raid" end
++        print(string.format("classic_lua strategy.reinforce raid=%d enemy=%d ready=%d send=%d pay=%d",
++            raid.id, e.player, #ids, n, seconds))
++    end
+     local sent = ARMY.send_push(view, memory, e, bx, by, ids, n, enemy, towers, upgrades)
+     return "sent", sent, o.min
+ end

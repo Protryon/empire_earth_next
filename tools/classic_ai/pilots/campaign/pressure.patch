@@ -1,0 +1,12 @@
+--- a/data/ai/classic_lua/strategy.lua
++++ b/data/ai/classic_lua/strategy.lua
+@@ -403,7 +403,8 @@
+     end
+     local ahead = own * 100 >= (enemy + towers) * margin
+     local raid = G.role(a, "raid")
+-    local reinforce = raid and raid.target == e.player and n >= 32 and margin < o.ratio
++    local reinforce = raid and raid.task == ARMY.RAID.task and raid.target == e.player
++        and #raid.units > 0 and margin < o.ratio
+         and own >= 2 * (enemy + towers) and cover_home(view, ids, n)
+     if view.time % 60000 < o.check_ms or ahead and (not raid or reinforce) then
+         print(string.format("classic_lua army.push look n=%d own=%d army=%d towers=%d ratio=%d cit=%d/%d epoch=%d/%d send=%d power=%d margin=%d pay=%d slow=%s sites=%d trainable=%d%s",

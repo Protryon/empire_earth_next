@@ -152,6 +152,40 @@ respective final ticks, 15 reached Bronze in `dispatch`, 14 in
 `dispatch`, `census` had reached it in only 13, matching the
 timing caveat above.
 
+### With the second army
+
+[Reinforcing active raids](CLASSIC_CAMPAIGN_BUDGET.md#reinforcing-a-raid)
+at 938dd2cb70 changes the endpoint. Repeating both comparisons from
+the original recordings gives these per-game changes.
+
+| Measure | [Since field](results/classic_reinforce_since_centralization.csv) mean / median | [Since dispatch](results/classic_reinforce_since_dispatch.csv) mean / median |
+|---|---:|---:|
+| Net resource lead after losses | +5,915 / 0 | +11,357 / +4,868 |
+| Own deposits | +187 / 0 | +3,737 / −1,938 |
+| Opponent deposits | −3,055 / −907 | −3,590 / −177 |
+| Military exchange | +1,364 / 0 | +2,646 / +993 |
+| Relative military exchange | +1,796 / 0 | +5,514 / +973 |
+| Relative exchange in the last ten minutes | −112 / 0 | +1,102 / +1,222 |
+| Own civilian combat deaths | −6.69 / 0 | −4.44 / −5.5 |
+| Enemy civilian combat deaths | +23.81 / 0 | +29.06 / +27 |
+| Workers | +8.44 / +2 | +6.38 / +10.5 |
+| Own soldiers | +17.19 / +2.5 | +11.38 / −1 |
+| Enemy soldiers | −7.38 / −0.5 | −17.38 / −10 |
+| Enemy buildings lost | +20.38 / 0 | +12.88 / +12.5 |
+
+Compared with `field`, the enemy deposited less in ten games and
+the same in six. Our deposits rose in five, fell in five and tied
+in six. Net lead improved in seven, fell in three and tied in six.
+Dropping the largest net gain still gives +4,540 on average.
+The equivalent figure against `dispatch` is +2,742.
+
+The fifth win came on 2942. Three previous wins finished 22.1,
+12.7 and 5.1 minutes sooner than `field`, the fourth at the same
+time. Against `dispatch`, three of those four still took longer.
+The same 16 maps are used repeatedly to diagnose decisions.
+Treat these as measurements on those maps, with limited evidence
+for the rate of wins on new maps.
+
 ## Rechecking historical experiments
 
 The [frozen comparison table](results/classic_exchange_retrospective.csv)
