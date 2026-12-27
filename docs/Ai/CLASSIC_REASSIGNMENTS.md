@@ -68,6 +68,17 @@ Each cell gives the mean and median change per game.
   follow-up maps split almost evenly. Treat the direct reduction in
   repeated orders separately from the uncertain military outcome.
 
+## When the previous order was recent
+
+We narrowed the exception to cutters still gathering the same tree
+they accepted in the last 12 seconds, with no reassignment or wait.
+[Rapid repeats](results/classic_reassignment_recent_orders.csv) fell
+from 2,364 to 228. The [four paired games](results/classic_reassignment_recent.csv)
+lost 16,114 on adjusted net on average and 18,121 at the median.
+All four lost ground on military exchange and two wins became timeouts.
+Use `woodrecent` over `bothland` on 2960, 2958, 3000 and 3005,
+alternating High and Low. These were selected from the earlier games.
+
 ## Other trials
 
 * [Offer cutters after idle workers](results/classic_reassignment_offer.csv)

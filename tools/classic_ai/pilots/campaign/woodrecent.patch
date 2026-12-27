@@ -1,0 +1,17 @@
+--- a/data/ai/classic_lua/econ.lua
++++ b/data/ai/classic_lua/econ.lua
+@@ -546,7 +546,13 @@
+                     u.released = {kind=r, crew=#rm.lists[r], wood=#wood, tail=last and last.action or "none"}
+                 end
+             end
+-            ai.stop({id})
++            -- A cutter sent back to the same tree last cycle can still be
++            -- on that job. A stop discards progress before the next order.
++            local trip = r == "wood" and rm.cutting and rm.cutting[id]
++            local recent = trip and view.era >= ERA.copper and not memory.t.deathmatch
++                and not trip.reassigned and view.time - trip.time <= 12000
++                and u.action == "gather" and u.target == trip.tree and not u.waiting
++            if not recent then ai.stop({id}) end
+             R.add_idle(rm, id)
+             u.action = "idle"
+             moves = moves + 1
