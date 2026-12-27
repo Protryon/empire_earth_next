@@ -10,8 +10,9 @@ of workers in four replays of the same fight.
 
 [Classic on 48 starts](CLASSIC_FRESH_STRATEGY.md) compares the gate and
 settlement changes against pre-dispatch Classic and separates High and Low
-openings. The [four-hour games](CLASSIC_FRESH_STRATEGY.md#four-hours-on-the-fresh-16)
-show how several early leads changed by the end of the fresh games.
+openings. [Following every timeout through four hours](CLASSIC_FRESH_STRATEGY.md#four-hours-on-all-48)
+gave two more wins and three fewer losses overall. The 16 new maps still
+had one fewer win and one additional loss.
 
 [Keeping the route out of town open](CLASSIC_TOWN_TRAFFIC.md)
 traces idle miners to an impassable wall and separates failed gate

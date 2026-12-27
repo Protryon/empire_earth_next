@@ -1,10 +1,9 @@
 # Classic on 48 starts since shared dispatch
 
-At three hours Classic won two more games and lost the same number.
-The Low starts account for all of that gain. On High starts, the
-opponent was more likely to break the town in Stone. The next tests
-should measure how many soldiers reach the fight together, how many
-workers survive it, and how long the town goes without a new army.
+At four hours Classic won two more games and lost three fewer. The gains
+came from Low openings and the original maps. High starts and the 16
+fresh maps each had one fewer win. The [full results](#four-hours-on-all-48)
+show what changed when we extended the games that were still in progress.
 
 The comparison covers the [original 32](results/classic_town_since_dispatch.csv)
 and [16 more starts](results/classic_town_fresh.csv). In the baseline,
@@ -61,6 +60,56 @@ price and 588 after adjustment. Its worker count was down 10 and
 deposits were down 5,221 at the median. On Low starts the corresponding
 changes were +2,555, +2,375, +8.5 and +13,998. A better exchange can
 still leave too few defenders between the next raid and the workers.
+
+## Four hours on all 48
+
+Extending every unfinished game added 11 wins for each version.
+Five more old games became losses, compared with two for the new player.
+The [older 32](results/classic_town_older_extended.csv) and
+[fresh 16](results/classic_town_fresh_extended.csv) include one record for
+each seat tested under each policy. The 60 extensions matched all 759,000
+earlier simulation checks. This comparison ends before the
+[scouting pause](CLASSIC_SCOUT_LOSSES.md) and subsequent Stone experiments.
+
+| Maps | Before | Current | Mean change in net lead | Median | Higher |
+|---|---:|---:|---:|---:|---:|
+| Original 32 | 12 / 8 / 12 | 15 / 4 / 13 | +16,632 | +13,170 | 17 |
+| Fresh 16 | 11 / 2 / 3 | 10 / 3 / 3 | +19,214 | +11,346 | 9 |
+| All 48 | 23 / 10 / 15 | 25 / 7 / 16 | +17,493 | +11,481 | 26 |
+| Low 24 | 10 / 5 / 9 | 13 / 3 / 8 | +32,351 | +34,622 | 14 |
+| High 24 | 13 / 5 / 6 | 12 / 4 / 8 | +2,635 | −7,279 | 12 |
+
+Of the 48 pairs, both players won in their respective games on 18 maps,
+lost on five, and reached the limit on ten. Two losses turned into wins
+and two wins turned into losses. Comparing wins with unfinished games
+accounts for the other eight changes involving a win. Three old losses
+were still in progress with the new policy. Count those games as
+unfinished. On the 18 maps where both policies won, the new player
+finished earlier on ten, by 14.4 minutes on average across all 18 and
+9.5 minutes at the median.
+
+| Change at the last common sample | Mean | Median |
+|---|---:|---:|
+| Deposits | +6,603 | +5,846 |
+| Enemy deposits | −3,043 | −1,749 |
+| Raw military exchange | +3,041 | +1,375 |
+| Exchange adjusted for relative income | +4,989 | +518 |
+| Land citizens killed in combat | −49.6 | −10 |
+| Enemy land citizens killed in combat | +30.5 | +17.5 |
+| Workers left | +11.2 | +5 |
+| Soldiers left | +21.2 | +12.5 |
+| Buildings lost | −25.2 | −3.5 |
+| Raids sent | +0.8 | +1.5 |
+
+A later sample was available on 22 maps. Both three-hour games had
+to be unfinished for the economic cutoff to move. The results include
+a gain of 237,693 on 2995 and a drop of 245,850 on 2958. Removing the
+largest gain leaves a positive mean of 12,808 overall. On High alone
+that same exclusion takes the mean to −7,585. High starts also deposited
+2,136 less on average. On Low, the net improvement still averages 23,741
+after removing its best result. This supports working on the
+[early battles on High](CLASSIC_STARTING_RESOURCES.md) while monitoring
+both resource settings.
 
 ## Four hours on the fresh 16
 
