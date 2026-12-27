@@ -209,7 +209,7 @@ Use a complete build for a new checkout or release.
 
 ## Continuous deployment
 
-The [Cloudflare workflow](../../.github/workflows/wasm.yml) runs on every push to `rust`, just like the
+The [Cloudflare workflow](../../.github/workflows/wasm.yml) runs on every push to `main`, just like the
 [rolling Windows build](../../.github/workflows/windows-exe.yml). Crossplay checks the Git commit even when
 only documentation changes. A running build finishes before the newest queued one starts.
 
@@ -221,10 +221,11 @@ The [asset fetcher](fetch_assets.py) downloads the browser subset of the project
 It verifies SHA-256 digests even when restoring the cache. Run it once on a clean checkout, then pass
 `--data build/wasm-source` to `client.py build` to use the same inputs as the runner.
 
-Only `rust` can deploy through the `wasm-production` GitHub environment. Set its two secrets
+Only `main` can deploy through the `wasm-production` GitHub environment. Set its two secrets
 `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` for the account that owns `play`.
-Use a dedicated [account API token](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/)
-with [Editor access](https://developers.cloudflare.com/workers/authorization/workers/) scoped to the existing
+Use a dedicated [account API token](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/).
+The deployment uses Workers Scripts Write on the hosting account. For a token issued through the dashboard,
+prefer [Editor access](https://developers.cloudflare.com/workers/authorization/workers/) limited to the existing
 `play` Worker. Without both secrets the workflow stops after the dry run. Only the publish step passes the
 credentials to Wrangler. It deploys the static game and the lobby together. [The live check](check_live.py)
 checks the desktop lobby API version and compares the runtime, manifests and sample game data against the tested files.

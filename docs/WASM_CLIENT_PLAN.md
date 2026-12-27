@@ -35,7 +35,7 @@ The original plan below used the desktop branch at `f4dc066251` as the reference
   Two browsers or a browser and a compatible desktop client can host or join a 1v1 match.
   Each device simulates the game locally. The [clients](../crates/ee_match_api/src/duel.rs)
   check the previous state before processing the next turn through the WebSocket relay.
-- The [deployment workflow](../.github/workflows/wasm.yml) builds from `rust`, exercises both
+- The [deployment workflow](../.github/workflows/wasm.yml) builds from `main`, exercises both
   WebAssembly modules, plays a two-browser game and checks the bundle before publishing.
   No R2 bucket or game account is required. Campaign and editor parity remain separate work.
 

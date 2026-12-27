@@ -2,7 +2,7 @@ name: WASM on Cloudflare
 on:
   # Match windows-exe.yml. Crossplay checks the full commit even for docs-only changes.
   push:
-    branches: [rust]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   credentials:
-    if: github.repository == 'Protryon/empire_earth_next' && github.ref == 'refs/heads/rust'
+    if: github.repository == 'Protryon/empire_earth_next' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     environment:
       name: wasm-production
@@ -153,7 +153,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          "$WRANGLER" deploy --config tools/wasm/wrangler.jsonc --strict --keep-vars --message "rust $GITHUB_SHA"
+          "$WRANGLER" deploy --config tools/wasm/wrangler.jsonc --strict --keep-vars --message "$GITHUB_REF_NAME $GITHUB_SHA"
 
       - name: Verify the live deployment
         if: needs.credentials.outputs.publish == 'true'
