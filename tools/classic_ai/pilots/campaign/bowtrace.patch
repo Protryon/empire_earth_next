@@ -1,0 +1,29 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1643,6 +1643,16 @@
+     cp.favorite_land = choose_favorite(view, "land", ARMY.favorite_land_ok) or cp.favorite_land
+     cp.favorite_sea = choose_favorite(view, "sea", ARMY.favorite_sea_ok) or cp.favorite_sea
+     cp.favorite_space = choose_favorite(view, "space", ARMY.favorite_space_ok) or cp.favorite_space
++    print(string.format("classic_lua army.preference epoch=%d land=%s sea=%s space=%s",
++        view.epoch, cp.favorite_land or "-", cp.favorite_sea or "-", cp.favorite_space or "-"))
++    if view.era == ERA.copper and cp.favorite_land then
++        for _, name in ipairs({cp.favorite_land, "arch03_simple_bowman", "arch03_simple_bowman_flaming", "cav03_horseman"}) do
++            local t,cost = U.class_tech(view,name),U.cost(name)
++            print(string.format("classic_lua copper.choice class=%s epoch=%d normal=%s old=%s ready=%s cost=%d,%d,%d,%d",
++                name,t and t.epoch or -1,tostring(U.hire_for_jobs(memory)),tostring(t and t.obsolete),tostring(t and t.producible),
++                cost.food or 0,cost.wood or 0,cost.gold or 0,cost.iron or 0))
++        end
++    end
+ end
+
+ function P.prefer_line(view, memory)
+@@ -4209,6 +4219,9 @@
+     local capacity = view.population_cap * (1000 - memory.t.behavior.citizen_percentage_k)
+     local wanted = P.pipeline_need(U.workers(view, memory), ratio, (capacity + 999) // 1000,
+         U.requested_military(memory), U.military_in_production_now(view))
++    if view.era == ERA.copper then
++        print(string.format("classic_lua copper.slots class=%s ask=%d orders=%d queued=%d",name,wanted,U.requested_military(memory),U.military_in_production_now(view)))
++    end
+     if wanted > 0 and name == SPEAR and view.era == ERA.stone
+         and memory.spears and memory.spears.mixed and U.hire_for_jobs(memory) then
+         wanted = wanted - stone_support(view, memory, wanted)

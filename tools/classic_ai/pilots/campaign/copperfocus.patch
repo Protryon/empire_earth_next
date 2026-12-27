@@ -1,0 +1,19 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1643,6 +1643,16 @@
+     cp.favorite_land = choose_favorite(view, "land", ARMY.favorite_land_ok) or cp.favorite_land
+     cp.favorite_sea = choose_favorite(view, "sea", ARMY.favorite_sea_ok) or cp.favorite_sea
+     cp.favorite_space = choose_favorite(view, "space", ARMY.favorite_space_ok) or cp.favorite_space
++    if cp.favorite_land == "inf03_maceman" and view.era == ERA.copper and U.hire_for_jobs(memory) then
++        local name = "arch03_simple_bowman"
++        local t, price, cost = U.class_tech(view, name), U.cost(name), U.cost(cp.favorite_land)
++        if t and not t.obsolete and t.epoch <= view.epoch
++            and (view.stock.food < (cost.food or 0) or view.stock.iron < (cost.iron or 0))
++            and view.stock.wood >= 60 + (price.wood or 0) and view.stock.gold >= (price.gold or 0) then
++            print(string.format("classic_lua army.favorite from=%s to=%s", cp.favorite_land, name))
++            cp.favorite_land = name
++        end
++    end
+ end
+
+ function P.prefer_line(view, memory)

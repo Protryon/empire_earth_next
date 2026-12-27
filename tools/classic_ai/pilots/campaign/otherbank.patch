@@ -1,0 +1,13 @@
+--- a/data/ai/classic_lua/spears.lua
++++ b/data/ai/classic_lua/spears.lua
+@@ -73,7 +73,9 @@
+     for i = 1, spread and math.min(4, #idle) or 1 do
+         local who = idle[1]
+         local tile = ai.tile(who.x, who.y)
+-        local x, y = ai.unexplored(tx, ty, {land = tile and tile.continent or 0, grid = 4, skip = skip})
++        -- Send the next worker towards fog on the other side of town.
++        local away = (i == 2 or i == 4) and skip[i-1] or nil
++        local x, y = ai.unexplored(tx, ty, {land = tile and tile.continent or 0, grid = 4, skip = skip, away = away})
+         if not x or R.d2(x, y, tx, ty) > (food and 256 or 144) or R.enemy_near(x, y)
+             or R.danger_at(memory, x, y) then return end
+         if memory.dispatch and (require("classic_lua.dispatch").home_under_attack(memory)

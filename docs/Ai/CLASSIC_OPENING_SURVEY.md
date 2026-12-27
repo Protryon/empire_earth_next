@@ -289,3 +289,100 @@ Run `foundplace` on the unmodified control on 3599, 3594, 3603,
 `e8fcae705a` reports `state=no_outpost have=10 need=16` in that
 situation and preserves the same 2,534 checks on 3599. The
 army still waits for a valid target or a larger force.
+
+## Early searches and later spending
+
+Keep 3592–3607 together and compare the first extra worker check
+with a permanent shift to later reviews. `startline` is `afterfour`
+and `fastsurvey` is `leadout`. The first reached Copper earlier
+on 15 of 16 maps. Both reached Bronze on all sixteen, versus 15
+in the control. Compare Bronze times only where both sides reached it.
+
+| Trial | Mean and median seconds to Copper, change | Mean and median seconds to Bronze, change | Land workers at 80, change | Troops at 80, change | Lead excluding wood at 80, mean and median change |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Shift all checks](results/classic_opening_shift_80.csv) | −181 / −123 | −78 / +15 | +3.1 | −0.8 | +220 / −339 |
+| [One earlier check](results/classic_opening_once_more_80.csv) | −86 / +30 | −83 / −94 | +13.6 | −5.0 | +1,132 / +1,601 |
+
+At three hours the control had six wins, two losses and eight
+timeouts. [Shifting all checks](results/classic_opening_shift_end.csv)
+gave three wins, three losses and ten timeouts. Mean and median
+lead less stored wood improved by 2,524 and 798. With all wood
+removed the improvements were 3,038 and 5,274. The mean excluding
+the best map fell by 5,080 even without wood.
+
+[One earlier check](results/classic_opening_once_end.csv) gave
+four wins, one loss and eleven timeouts. The lead less stored
+wood improved 3,293 on average but lost 5,361 at the median.
+The same figures without any wood were +1,392 and −11,212.
+Raw military exchange changed −1,211 and −3,718, relative
+exchange +195 and −4,038. The same control can have different
+end scores across these comparisons because each pair stops
+at its own last common sample.
+
+### Where extra income went
+
+At minute 80 the one extra check yielded 942 more food, 162
+more gold and six less iron on average. The [payment records](results/classic_opening_payments.csv)
+show mean increases of 563 for citizens, 447 for buildings, 382 for
+soldiers and 256 for epochs. Spending on boats fell 129, unit
+improvements 90 and technologies 80. Replacement cost of lost
+military rose 263. Most of the additional wood delivered was
+still in stock, up 176 out of 186.
+
+[Accepted training](results/classic_opening_recruits.csv) moved
+from 357 to 206 ordinary Simple Bowmen, 95 to 185 Horsemen
+and 9 to 59 Chariot Archers. Macemen rose from 92 to 137.
+The report keeps deaths at the class at death. Do not divide
+them by orders to estimate survival. A soldier can upgrade,
+a queue can still be training and a new order can arrive late.
+
+The [budget tool](../../tools/classic_ai/pilots/recovery/early_budget.py)
+verifies the spending clock, reconciles all five resources to the
+matched panel and checks the cost of recorded military deaths.
+Supply both 80-minute panels from `dispatch_panel.py`.
+
+```sh
+python3 -IB tools/classic_ai/pilots/recovery/early_budget.py "$runs" spending.csv \
+    --units units.csv shifted_80.csv once_80.csv
+```
+
+### Test the Copper preference
+
+[Observe](../../tools/classic_ai/pilots/campaign/prefwatch.patch)
+the epoch choice on 3595, 3597, 3600 and 3602 with `fastsurvey`.
+Use High on 3595 and 3600, Low on 3597 and 3602. Three chose
+Macemen, the other chose Horsemen. A [second trace](../../tools/classic_ai/pilots/campaign/bowtrace.patch)
+on those three recorded prices and outstanding orders. All seven
+observations matched 5,632 checks each against their original
+games. Two additional probes with reversed starting resources
+failed on the first check and are excluded.
+
+The [partial substitution](../../tools/classic_ai/pilots/campaign/coppersupport.patch)
+at ordinary replenishment never fired in three full games. On
+3602 there were already 37 unpaid military orders at the first
+Copper review. Another [test at the choice of favorite](../../tools/classic_ai/pilots/campaign/copperfocus.patch)
+could afford a Bowman in lieu of the Maceman on 3602. On 3597
+the ordinary Bowman was already obsolete. On 3595 there were only
+six gold. Keep the original random draws in both trials.
+
+On 3602 the town paid for three Bowmen within nine seconds.
+At [minute 80](results/classic_opening_choice_80.csv) the trial
+had reached Bronze, fielded 64 troops against the control's six,
+and lost eight fewer workers in combat. Its lead without wood
+rose 1,328 despite a military exchange 840 worse. That position
+still trailed the enemy by 9,084. The control timed out and the
+[trial lost](results/classic_opening_choice_end.csv) with 121
+more citizen deaths in combat at the common sample. A single
+changed game supports investigating how the army spends the
+advantage. It does not establish a better preference.
+
+### Cover different sides of town
+
+On top of `leadout` use the [opposite direction](../../tools/classic_ai/pilots/campaign/otherbank.patch)
+for each second worker. This is an `away` preference in the fog
+search, with the usual distance limit and dangerous ground
+excluded. On [48 starts](results/classic_opening_opposite_search.csv)
+it improved the minute-30 lead on 33, with or without wood.
+Against `landstart` the changes without wood were +200 mean
+and +311 median. Against `leadout` the changes were +24 and
+zero. The larger effect is from the early group search.

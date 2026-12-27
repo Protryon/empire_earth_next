@@ -1,0 +1,11 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1643,6 +1643,8 @@
+     cp.favorite_land = choose_favorite(view, "land", ARMY.favorite_land_ok) or cp.favorite_land
+     cp.favorite_sea = choose_favorite(view, "sea", ARMY.favorite_sea_ok) or cp.favorite_sea
+     cp.favorite_space = choose_favorite(view, "space", ARMY.favorite_space_ok) or cp.favorite_space
++    print(string.format("classic_lua army.preference epoch=%d land=%s sea=%s space=%s",
++        view.epoch, cp.favorite_land or "-", cp.favorite_sea or "-", cp.favorite_space or "-"))
+ end
+
+ function P.prefer_line(view, memory)

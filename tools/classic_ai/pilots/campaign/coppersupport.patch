@@ -1,0 +1,30 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -4212,8 +4212,27 @@
+     if wanted > 0 and name == SPEAR and view.era == ERA.stone
+         and memory.spears and memory.spears.mixed and U.hire_for_jobs(memory) then
+         wanted = wanted - stone_support(view, memory, wanted)
+     end
++    if wanted > 0 and name == "inf03_maceman" and view.era == ERA.copper and U.hire_for_jobs(memory) then
++        local bow = "arch03_simple_bowman"
++        local cost, price = U.cost(name), U.cost(bow)
++        local tech = U.class_tech(view, bow)
++        if tech and not tech.obsolete and tech.epoch <= view.epoch
++            and (view.stock.food < (cost.food or 0) or view.stock.iron < (cost.iron or 0))
++            and view.stock.wood >= 60 + (price.wood or 0) and view.stock.gold >= (price.gold or 0)
++            and P.can_afford(view, memory, price, 1, bow) then
++            local waiting = U.state(memory).waiting
++            local before = waiting[bow] or 0
++            local need = math.min((wanted + 1) // 2, 4 - before - U.production(view, bow))
++            if need > 0 then
++                P.request_unit(view, memory, bow, need)
++                local added = (waiting[bow] or 0) - before
++                print(string.format("classic_lua copper.support class=%s ask=%d added=%d wanted=%d", bow, need, added, wanted))
++                wanted = wanted - added
++            end
++        end
++    end
+     if wanted > 0 then P.request_unit(view, memory, name, wanted) end
+ end
+
+ -- Army improvements
