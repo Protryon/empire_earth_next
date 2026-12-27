@@ -1,0 +1,11 @@
+--- a/data/ai/classic_lua/econ.lua
++++ b/data/ai/classic_lua/econ.lua
+@@ -530,7 +530,7 @@
+     end
+     local moves, max = 0, memory.t.personality.moves_per_cycle or 0
+     if view.stock.wood >= 1000 and view.era >= ERA.stone and U().hire_for_jobs(memory) then
+-        if other < max then
++        if other == 0 then
+             print(string.format("classic_lua crew.limit shortage=%d wood=%d wantwood=%d", other, #rm.lists.wood, rm.wanted.wood))
+             max = other
+         end

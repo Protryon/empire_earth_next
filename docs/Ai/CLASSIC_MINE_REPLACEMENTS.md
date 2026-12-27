@@ -149,6 +149,56 @@ some demand for the metal and at least twelve food workers. With
 A hold can block other transfers from the same list including
 necessary food jobs. Both remain experiments.
 
+## How many workers should a single vacancy displace?
+
+[Paired scores](results/classic_transfer_ends.csv) and
+[first stops](results/classic_transfer_stops.csv) compare two
+rules from Stone when the town has at least 1,000 wood. The seven
+diagnostic maps above were selected for a reason. Separate the first
+effects on that cohort from tests on other maps.
+
+* `woodlimit` caps forced transfers at the total number of open jobs
+  on other resources. It still allows a worker with no better task
+  to take a wood job.
+* `woodonly` stops forced transfers only when the shortage is
+  entirely on wood. It changed two games. The leads excluding wood
+  fell 953 and 559.
+
+For [transfer_stops.py](../../tools/classic_ai/pilots/recovery/transfer_stops.py),
+the first difference must drop the last accepted stop orders for
+individual workers and preserve the preceding orders and simulation
+ticks. Follow the same IDs through deaths and reassignment. The ten
+workers retained in the six changed games on `woodlimit` received 16
+stops including the first decision over ten minutes, down from 30.
+All ten delivered on both sides. Metal deliveries rose from 150 to
+161, wood from 165 to 210 and everything except wood from 300 to
+386. One died on each side. The towns lost 29 civilians versus 38,
+raw exchange improved from +300 to +720 and the lead excluding
+wood improved from −7,002 to −5,146.
+
+By contrast, holding just the last miner with 400 wood in stock
+raised stops for the first five workers from 7 to 14 and cut metal
+from 180 to 60. At 150 wood the four retained workers received 17
+stops versus six and delivered 60 metal versus 135.
+
+| Whole-game change for the seven pairs on `woodlimit` | Mean | Median |
+| --- | ---: | ---: |
+| Workers | +14.3 | 0 |
+| Army | −12 | 0 |
+| Civilian combat deaths | +3 | 0 |
+| Raw exchange | −3,024 | −1,575 |
+| Income-adjusted exchange excluding stored wood | −3,081 | −849 |
+| Lead excluding growth in stored wood | −2,086 | +1,475 |
+| Lead without any wood | −893 | +2,758 |
+
+All seven pairs timed out. Five improved excluding wood, one tied
+and 3657 lost 47,828 of lead. At minute 120 on that seed the trial
+had 172 workers and 46 soldiers to the control's 136 and 65. Both
+were at epoch index four. An hour later the trial was still there
+with 7 soldiers and 15,217 wood. Control reached index seven with
+60 soldiers and 8,735 wood. A modest initial improvement at the
+same job does not by itself solve an army collapse.
+
 ## Replay variants
 
 Use the [campaign patches](../../tools/classic_ai/pilots/campaign)
@@ -160,7 +210,8 @@ parent. The opponent uses the original scripts in every pair.
 | `guardbronze` | `minepost`, `patrolore`, `stonealarm`, `mineledger` |
 | `stonealarm` | `stonebank` |
 | `stonebank` | `stonesafe` |
-| `mineledger` | `minewait` |
+| `mineledger` | `minewait`, `woodlimit` |
+| `woodlimit` | `woodonly` |
 | `minewait` | `minewide` |
 
 Use [stone_profile.py](../../tools/classic_ai/pilots/recovery/stone_profile.py)

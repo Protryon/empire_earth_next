@@ -1,0 +1,27 @@
+--- a/data/ai/classic_lua/econ.lua
++++ b/data/ai/classic_lua/econ.lua
+@@ -518,16 +518,23 @@
+             end
+         end
+     end
+-    local short = false
++    local short, other = false, 0
+     for _, r in ipairs(RES) do
+         if #rm.lists[r] < rm.wanted[r] then
+             short = true
++            if r ~= "wood" then other = other + rm.wanted[r] - #rm.lists[r] end
+         end
+     end
+     if not short then
+         return
+     end
+     local moves, max = 0, memory.t.personality.moves_per_cycle or 0
++    if view.stock.wood >= 1000 and view.era >= ERA.stone and U().hire_for_jobs(memory) then
++        if other < max then
++            print(string.format("classic_lua crew.limit shortage=%d wood=%d wantwood=%d", other, #rm.lists.wood, rm.wanted.wood))
++            max = other
++        end
++    end
+     for _, r in ipairs(RES) do
+         local keep_food = memory.spears and view.era == ERA.prehistoric and r == "food"
+         while not keep_food and moves < max and #rm.lists[r] > rm.wanted[r] + 1 do
