@@ -537,8 +537,15 @@ impl Build {
 fn at_build_site(b: &Build, worker: UnitHandle, records: &mut impl Construction) -> bool {
     let Held::Object(site) = b.target else { return false };
     let Some(complex) = records.fields(Some(site)).complex else { return false };
-    let linked = records.fields(Some(complex)).next.is_some();
+    let building = records.fields(Some(complex));
+    let linked = building.next.is_some();
     let Some(part) = (if linked { records.attack_part(worker, complex) } else { Some(complex) }) else { return false };
+    if linked && building.unit_type == known::unit::B_AIRPORT {
+        // The attack part can be a runway even beside the terminal. A worker
+        // between the two must leave the site before it waits for clearance.
+        return (records.in_work_reach(worker, complex) || records.in_work_reach(worker, part))
+            && records.beside(worker, (building.unit_class, complex));
+    }
     if !records.in_work_reach(worker, part) {
         return false;
     }

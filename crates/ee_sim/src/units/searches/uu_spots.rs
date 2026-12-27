@@ -254,12 +254,12 @@ impl FreeTileTarget {
         unit: Option<UnitHandle>,
         target: Option<UnitHandle>,
     ) -> Self {
-        let (piece, outer) = if reader.linked_part(target, true).is_some() {
-            let piece = attack_piece(reader, unit, target);
-            (piece, reader.linked_part(piece, false).is_none())
-        } else {
-            (target, true)
-        };
+        let record = reader.record(target);
+        if record.class().unit_type() == ee_data::known::unit::B_AIRPORT || reader.linked_part(target, true).is_none() {
+            return Self { piece: target, outer: true, record };
+        }
+        let piece = attack_piece(reader, unit, target);
+        let outer = reader.linked_part(piece, false).is_none();
         Self { piece, outer, record: reader.record(piece) }
     }
 }
@@ -273,6 +273,26 @@ pub(super) fn find_next_free_tile<H: SearchHost + ?Sized>(
 ) -> bool {
     let FreeTileTarget { piece, outer, record: p } = target;
     let tiles = tiles_around(h, (unit, piece), p.square(), 1, 0, outer);
+    if p.class().unit_type() == ee_data::known::unit::B_AIRPORT {
+        // Search the whole perimeter in worker-distance order. Approach
+        // each tile from its own section so the sub-tile spot faces the
+        // runway even when it is several tiles away from the terminal.
+        let sections = h.search_terrain(|reader| {
+            let mut sections = Vec::new();
+            let mut next = piece;
+            while let Some(section) = next {
+                sections.push((section, reader.record(next).0.location));
+                next = reader.linked_part(next, true);
+            }
+            sections
+        });
+        return tiles.into_iter().any(|tile| {
+            let center = [tile[0] as f32 + 0.5, tile[1] as f32 + 0.5, 0.];
+            let nearest =
+                sections.iter().min_by(|a, b| distance_squared(a.1, center).total_cmp(&distance_squared(b.1, center)));
+            pick_tile_near(h, &[tile], unit, nearest.map(|p| p.0), false, out, sim_world)
+        });
+    }
     pick_tile_near(h, &tiles, unit, piece, false, out, sim_world)
 }
 
