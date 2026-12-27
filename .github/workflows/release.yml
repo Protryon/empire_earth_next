@@ -27,6 +27,8 @@ concurrency:
 
 jobs:
   wasm:
+    # The lobby requires the exact commit. Keep the current browser build live until all downloads are ready.
+    needs: desktop
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Protryon/empire_earth_next'
     uses: ./.github/workflows/wasm.yml
     # Explicitly pass the environment secret names. The called jobs select wasm-production.

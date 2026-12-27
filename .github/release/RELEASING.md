@@ -11,16 +11,19 @@ A running release finishes before the latest queued push starts. No version tag 
   lobby identity embedded in its executable and records it in `BUILD.txt`. Linux and macOS unpack the
   archive and run the game's 30-frame startup test. Check for a warning if the Mac runner lacks a display
   or Metal adapter.
-- The [WebAssembly job](../workflows/wasm.yml) tests the game and lobby, deploys them together to
-  [play.eenext.workers.dev](https://play.eenext.workers.dev/) and compares the public files with the tested
-  build. Only `main` has access to the [production environment](../../tools/wasm/README.md#continuous-deployment).
+- Once all three packages are ready, the [WebAssembly job](../workflows/wasm.yml) tests the game and lobby,
+  deploys both to [play.eenext.workers.dev](https://play.eenext.workers.dev/) and compares the live files
+  with the tested build. Only `main` can deploy to the [production environment](../../tools/wasm/README.md#continuous-deployment).
 - After all four jobs pass, [the rolling release](https://github.com/Protryon/empire_earth_next/releases/tag/rolling)
   receives the game archives, separate Windows and Linux symbols, `README.txt` and `SHA256SUMS`.
   The old `windows-exe` download URLs still serve the executable and symbols from the same Windows package.
-  A desktop build failure can leave the browser ahead of the last desktop release until the next successful run.
+  If a desktop build fails, the browser and downloads stay on the previous release. GitHub updates the
+  downloads just after the live check. During that short interval, the new browser can reject older builds.
 
-To retry, rerun failed jobs for the latest push. To redeploy only the browser and lobby from the current
-`main`, use [WASM on Cloudflare](https://github.com/Protryon/empire_earth_next/actions/workflows/wasm.yml).
+If a Mac runner is unavailable or another step fails, rerun the failed jobs on the latest push.
+To redeploy only the browser and lobby from the current `main`, use
+[WASM on Cloudflare](https://github.com/Protryon/empire_earth_next/actions/workflows/wasm.yml).
+This bypasses the desktop build check. Verify that `main` matches the rolling package's `BUILD.txt` first.
 Check that **Publish to Cloudflare** and **Verify the live deployment** both succeeded.
 
 ## Test packages without publishing

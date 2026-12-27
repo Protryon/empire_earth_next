@@ -209,10 +209,11 @@ Use a complete build for a new checkout or release.
 
 ## Continuous deployment
 
-On every push to `main`, the [release workflow](../../.github/workflows/release.yml) calls the
-[Cloudflare workflow](../../.github/workflows/wasm.yml) alongside Windows, Linux and macOS builds.
-Crossplay checks the full Git commit, even for documentation changes. A running release finishes before
-the newest queued one starts. Publishing a version tag leaves the live site alone.
+On every push to `main`, the [release workflow](../../.github/workflows/release.yml) builds Windows, Linux
+and macOS packages in parallel. Once all three succeed, it runs the [Cloudflare workflow](../../.github/workflows/wasm.yml)
+and publishes the desktop downloads after the live check. Crossplay checks the full Git commit, even for
+documentation changes. A running release finishes before the newest queued one starts. Publishing a version
+tag leaves the live site alone.
 
 The job builds the native setup exporter, the browser and lobby WASM modules and the full static site.
 It tests the lobby in workerd, runs the Chromium suite and plays a two-browser match through a local Worker.
@@ -228,7 +229,7 @@ Use a dedicated [account API token](https://developers.cloudflare.com/fundamenta
 The deployment uses Workers Scripts Write on the hosting account. For a token issued through the dashboard,
 prefer [Editor access](https://developers.cloudflare.com/workers/authorization/workers/) limited to the existing
 `play` Worker. Only the publish step passes credentials to Wrangler. A rolling release checks both
-secret names before building the game. [GitHub requires the caller to pass them](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows#using-inputs-and-secrets-in-a-reusable-workflow)
+secret names before building the web client. [GitHub requires the caller to pass them](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows#using-inputs-and-secrets-in-a-reusable-workflow)
 even though the called jobs select the environment. A manual run without credentials can still check the bundle.
 Wrangler deploys the static game and the lobby together. [The live check](check_live.py)
 checks the desktop lobby API version and compares the runtime, manifests and sample game data against the tested files.
