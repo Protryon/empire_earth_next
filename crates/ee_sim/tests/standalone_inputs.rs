@@ -929,6 +929,15 @@ fn queue_land(store: &WorldStore, unit: UnitHandle) {
 fn queue_route(store: &WorldStore, unit: UnitHandle, graph: bool) {
     use ee_sim::astar::pm::{call, PathCall, PathReply};
     let (from, to) = if graph { ((0, 0), (1, 63)) } else { ((8, 32), (54, 32)) };
+    queue_route_between(store, unit, graph, from, to);
+    assert_eq!(
+        store.update(|sim_world| call(store, PathCall::PathGoal { unit: Some(unit) }, sim_world)),
+        PathReply::Goal((!graph).then_some(to))
+    );
+}
+
+fn queue_route_between(store: &WorldStore, unit: UnitHandle, graph: bool, from: (i32, i32), to: (i32, i32)) {
+    use ee_sim::astar::pm::{call, PathCall};
     store.update(|sim_world| {
         call(
             store,
@@ -945,10 +954,6 @@ fn queue_route(store: &WorldStore, unit: UnitHandle, graph: bool) {
             sim_world,
         )
     });
-    assert_eq!(
-        store.update(|sim_world| call(store, PathCall::PathGoal { unit: Some(unit) }, sim_world)),
-        PathReply::Goal((!graph).then_some(to))
-    );
 }
 
 fn advance_land(store: &WorldStore, unit: UnitHandle) {
@@ -983,6 +988,113 @@ fn advance_land(store: &WorldStore, unit: UnitHandle) {
     }
     assert!(!pending_graph());
     assert!(store.update(|sim_world| call(store, PathCall::IsPathDone { unit: Some(unit) }, sim_world).flag()));
+}
+
+#[test]
+fn land_detours_keep_the_only_shallow_exit_after_a_blocked_diagonal_step() {
+    use ee_sim::{
+        unit_ids::{EEUnitCategory, EEUnitGoalKind},
+        units::{
+            cls_move_host::class_find_path, cu_body::game::Game, cu_world::set_blocking_unit,
+            location::EeUnitsLocationGoal,
+        },
+        world::GoalKind,
+    };
+
+    enum Exit {
+        Open,
+        DeepWater,
+        Occupied,
+    }
+
+    // Continental seed 472394349. The shallow pocket at (93, 84) beside
+    // the raft has one walkable side at (94, 84). Translate it to the
+    // test map and rotate it to check each exit direction.
+    for (dx, dy) in [(1, 0), (0, 1), (-1, 0), (0, -1)] {
+        let tile = |x: i32, y: i32| [32 + x * dx - y * dy, 32 + x * dy + y * dx];
+        let point = |x, y| {
+            let [x, y] = tile(x, y);
+            [x as f32 + 0.5, y as f32 + 0.5, 0.]
+        };
+        for exit in [Exit::Open, Exit::DeepWater, Exit::Occupied] {
+            let (session, unit) = land_session_at(0, (32, 32));
+            let store = &session.store;
+            let destination = point(4, 1);
+            let (goal, class) = store.update(|world| {
+                let map = world.map_mut().unwrap();
+                for x in -1..=1 {
+                    for y in -1..=1 {
+                        let terrain = match (x, y) {
+                            (0, 0) | (1, _) => TerrainType::SHALLOW_WATER,
+                            _ => TerrainType::DEEP_WATER,
+                        };
+                        let [x, y] = tile(x, y);
+                        map.tile_mut(x.into(), y.into()).unwrap().set_terrain_type(terrain);
+                    }
+                }
+
+                let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, true, 0);
+                world.goals_mut().set_kind_state(
+                    goal,
+                    GoalKind::Location(EeUnitsLocationGoal {
+                        location: destination,
+                        forced_move: true,
+                        ..Default::default()
+                    }),
+                );
+                let walker = world.units_mut().get_by_handle_mut(unit).unwrap();
+                walker.complex.goal_state = Some(goal);
+                walker.complex.active_goal = Some(goal);
+                let id = walker.unit.unit_class.unwrap();
+                let class = world.class_mut(id).unwrap();
+                class.fields.category = EEUnitCategory::kUnitCategoryLand;
+                class.fields.terrain_types[TerrainType::SHALLOW_WATER.index()] = true;
+                (goal, class.as_handle())
+            });
+
+            // A forced move toward (97, 85) starts on the diagonal at (94, 85).
+            queue_route_between(store, unit, false, (32, 32), tile(4, 1).into());
+            advance_land(store, unit);
+            store.update(|world| {
+                let walker = world.units().get_by_handle(unit).unwrap();
+                let original = walker.waypoints.as_deref().unwrap().locations();
+                assert_eq!(original[0], point(1, 1));
+                // A real obstacle or deep water at the side must still prevent escape.
+                match exit {
+                    Exit::Open => {}
+                    Exit::DeepWater => {
+                        let [x, y] = tile(1, 0);
+                        let map = world.map_mut().unwrap();
+                        map.tile_mut(x.into(), y.into()).unwrap().set_terrain_type(TerrainType::DEEP_WATER);
+                    }
+                    Exit::Occupied => {
+                        let mut blocker = Box::new(Unit::new(true));
+                        blocker.rts.tile_xy = Some(tile(1, 0));
+                        let (_, other) = world.units_mut().insert(blocker, false);
+                        set_blocking_unit(&mut Game::for_owner(store), Some(unit), Some(other), world);
+                    }
+                }
+                class_find_path(store, Some(class), Some(unit), world);
+
+                let walker = world.units().get_by_handle(unit).unwrap();
+                let path = walker.waypoints.as_deref().unwrap().locations();
+                assert_eq!(walker.complex.goal_state, Some(goal));
+                assert_eq!(path.last(), Some(&destination));
+                if matches!(exit, Exit::Open) {
+                    assert_eq!(walker.complex.collision_state, 1);
+                    assert_eq!(path[0], point(1, 0));
+                    assert!(!path.contains(&point(1, 1)));
+                    for &[x, y, _] in &path {
+                        let terrain = world.map().unwrap().tile(x as i64, y as i64).unwrap().terrain_type();
+                        assert_ne!(terrain, TerrainType::DEEP_WATER);
+                    }
+                } else {
+                    assert_eq!(walker.complex.collision_state, 2);
+                    assert_eq!(path, original);
+                }
+            });
+        }
+    }
 }
 
 #[test]

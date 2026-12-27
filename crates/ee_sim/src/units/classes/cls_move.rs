@@ -687,9 +687,12 @@ pub fn find_path<H: MoveHost + ?Sized>(
         class,
         unit,
         |route| {
-            // A ship clipping a diagonal corner may have just one open
-            // cardinal exit. Keep that exit available to the bounded search.
+            // The blocked step itself is excluded below when rejoining a
+            // land route. Excluding both sides as well can seal a shoreline's
+            // only walkable exit. A final step cannot exclude its destination.
+            let rejoining_land_route = route.unit_domains == Domains::LAND && count > 1;
             if !route.unit_domains.has(Domains::SEA | Domains::SPACE)
+                && !rejoining_land_route
                 && from[0].abs_diff(to[0]) == 1
                 && from[1].abs_diff(to[1]) == 1
             {
