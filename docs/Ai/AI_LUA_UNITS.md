@@ -991,6 +991,9 @@ from data, so that a script can make its decisions with the same numbers:
 - `ai.epoch(n)` -> epoch n's node: `id`, `name`, `required_sol`, `current_sol`, `cost`, `available`, `researched`.
 - `ai.gatherers()` -> `{[resource id] = n}`: the own citizens and boats whose gather goal is that resource, whoever
   holds them (`ai.resource`'s `workers` counts the classic runners' lists, which never hold a script's units).
+  The count includes travel on an active gather order, even while the worker displays a temporary move.
+  `local counts, jobs = ai.gatherers(true)` also returns the resource ID for each assigned worker in `jobs[worker_id]`.
+  An empty or superseded order leaves no entry. Queued future orders do not reserve a spot.
 - `ai.find_site` takes `margin = true` (the footprint grown by a tile is free too: the classic's CanBuildAt inMargin)
   and `far = true` (the rings from `max` inward).
 - `ai.class` has `tech` (the class's own tech id, what `ai.train` orders).

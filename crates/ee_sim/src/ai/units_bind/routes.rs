@@ -175,11 +175,14 @@ pub(super) fn lua_path_len(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     1
 }
 
-/// `ai.gatherers()` -> {[resource id] = n}: the own living citizens and boats whose gather goal is that resource
+/// `ai.gatherers()` counts our live gatherers by resource. With a true
+/// argument also return the active resource ID keyed by worker ID.
 pub(super) fn lua_gatherers(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     actor!(l, input, me);
     let s = StateRef::of(l, input.player);
-    let (tested, len) = s.scan(|world, st| {
+    let assignments = l.to_boolean(1);
+    let (tested, workers, len) = s.scan(|world, st| {
+        st.sorted.clear();
         let mut counts: std::collections::BTreeMap<i32, i32> = std::collections::BTreeMap::new();
         let mut tested: i64 = 0;
         for u in me.units_in(world) {
@@ -194,28 +197,38 @@ pub(super) fn lua_gatherers(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             {
                 continue;
             }
-            if c.goal_in(world).is_none_or(|(kind, _)| kind != Some(EEUnitGoalKind::kGoalGather)) {
-                continue;
-            }
-            let target = crate::units::gather::resource_of_in(world, c.goal_id());
+            // The path can put a temporary Move at the front of an ongoing
+            // Gather. Count the assignment just as the native resource
+            // manager does, without counting future queued jobs.
+            let target = crate::units::gather::resource_of_in(world, c.active_goal_id());
             let id = UnitView::from_world_handle(world, target)
                 .filter(|unit| unit.valid())
                 .map_or(0, |unit| unit.id() as i32);
             if id != 0 {
                 *counts.entry(id).or_insert(0) += 1;
+                if assignments {
+                    st.sorted.push(EeAiUnitsSortEntry { id: u.id() as i32, key: i64::from(id) });
+                }
             }
         }
-        st.sorted.clear();
+        let workers = st.sorted.len();
         st.sorted.extend(counts.into_iter().map(|(id, n)| EeAiUnitsSortEntry { key: i64::from(n), id }));
         st.used = true;
-        (tested, st.sorted.len())
+        (tested, workers, st.sorted.len())
     });
     l.charge(scan_cost(tested, len));
-    l.create_table(0, len as c_int);
-    for k in 0..len {
-        let e = s.with(|st| st.sorted[k]);
-        l.push_integer(e.key);
-        l.raw_seti(-2, e.id as i64);
+    let push_map = |indices: std::ops::Range<usize>| {
+        l.create_table(0, indices.len() as c_int);
+        for k in indices {
+            let e = s.with(|st| st.sorted[k]);
+            l.push_integer(e.key);
+            l.raw_seti(-2, e.id as i64);
+        }
+    };
+    push_map(workers..len);
+    if assignments {
+        push_map(0..workers);
+        return 2;
     }
     1
 }
