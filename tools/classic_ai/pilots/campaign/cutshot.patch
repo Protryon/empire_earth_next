@@ -1,0 +1,36 @@
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -977,6 +977,25 @@
+         if view.time - t.time >= STEP_MS and not follow_miner(memory, id, t, view.time) then active[id] = nil end
+     end
+     if not next(active) then memory.militia.dodging = nil end
++end
++
++local function injured_cutter(memory, u, enemy, time)
++    local mi, rm = memory.militia, memory.rm
++    if not mi or not mi.home_evacuation or time - mi.home_evacuation >= 12000
++        or time < (mi.cutter_after or 0) or not rm or not rm.lists or not rm.wanted
++        or not memory.cp or memory.cp.era < ERA.bronze or memory.t.deathmatch or memory.t.island or memory.t.planets
++        or not memory.town_x or memory.town_x < 0 or #rm.lists.wood < (rm.wanted.wood or 0) + 8
++        or u.held ~= "lua" or u.inside or u.gathers ~= "wood" or u.action ~= "gather" then return end
++    local tx, ty = memory.town_x, memory.town_y
++    if R.d2(u.x,u.y,tx,ty) < 6^2 or not ai.reach(u.x,u.y,tx,ty) then return end
++    local stock = ai.stock().wood
++    if stock < 1000 then return end
++    local code, _, n = R.return_crew(memory, {u.id}, tx, ty)
++    if code == "ok" and n == 1 then
++        mi.cutter_after = time + 12000
++        print(string.format("classic_lua cutters.evade at=%d,%d home=%d,%d foe=%d crew=%d want=%d stock=%d n=1 ids=%d",
++            u.x, u.y, tx, ty, enemy.id, #rm.lists.wood, rm.wanted.wood, stock, u.id))
++    end
+ end
+
+ -- The micro step answers hits on citizens and fishing boats.
+@@ -1079,6 +1098,7 @@
+                 if personality.militia then
+                     militia(memory, v, a.player, time)
+                     mine_hit(memory, v, a, time)
++                    if (e.damage or 0) > 0 then injured_cutter(memory, v, a, time) end
+                 elseif humans[a.player] then
+                     note_danger(memory, v, e.attacker, time)
+                 end
