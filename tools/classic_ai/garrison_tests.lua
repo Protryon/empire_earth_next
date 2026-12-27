@@ -141,6 +141,30 @@ function ai.units(q)
     return citizens(q)
 end
 function ai.resources() return {} end
+-- An order for the second seat repeatedly starts and fails. Preserve
+-- its reservation while walking, but restart the timeout only when
+-- someone actually arrives.
+reset()
+memory.t.fills_garrison = false
+units[1].garrisoned = 3
+units[2].x, units[2].action, units[3].x = 48, "idle", 49
+for i = 1, 60 do
+    units[3].action = i % 2 == 0 and "garrison" or "idle"
+    route()
+    assert(orders[i] == (i % 2 == 0 and "2" or "2,3"))
+end
+route()
+assert(#orders == 60 and memory.civ.settlement_trip.room == 2)
+units[3].action = "idle"
+route()
+assert(#orders == 60, "a lost order cannot restart a blocked attempt")
+units[1].garrisoned, units[3].inside = 4, 1
+route()
+assert(#orders == 61 and orders[61] == "2" and memory.civ.settlement_trip.first == view.time)
+units[2].action = "garrison"
+route()
+assert(#orders == 61, "the last seat is still reserved")
+
 function U.is_requested() return false end
 function U.workers() return 24 end
 for _, held in ipairs({false, true}) do

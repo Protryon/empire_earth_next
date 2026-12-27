@@ -103,25 +103,6 @@ result = "ok"
 step(1, 340002, true)
 step(1, 340003, false)
 
--- A second citizen starts walking, then loses the order. The number
--- of people inside never changed. Preserve the blocked-entrance timer
--- while still reserving the seat of anyone actually on the way.
-fresh()
-units[2].garrisoned = 3
-many(2)
-units[5] = {id=5, type=C.citizen, action="garrison"}
-table.insert(memory.civ.settlement_crew.ids, 5)
-step(2, 122000, false)
-assert(memory.civ.settlement_trip.room == 2 and memory.civ.settlement_trip.orders == 20)
-units[5].action = "idle"
-step(2, 122001, false)
-units[2].garrisoned = 4
-step(2, 122002, true)
-assert(memory.civ.settlement_trip.room == 1 and memory.civ.settlement_trip.first == 122002)
-units[4].action = "garrison"
-step(2, 122003, false)
-assert(memory.civ.settlement_trip.orders == 1)
-
 for _, center in ipairs({false, C.town_center, C.capitol}) do
     fresh()
     town = center
