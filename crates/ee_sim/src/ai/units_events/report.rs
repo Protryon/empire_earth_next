@@ -3,6 +3,7 @@
 
 use super::super::units_save::{UnitEventKind, UnitsEvent};
 use crate::ids::{ClassId, PlayerId};
+use crate::units::uu_tiles::Tile;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::ai) struct Report {
@@ -22,6 +23,7 @@ pub(in crate::ai) enum Happened {
     Died {
         killer: Option<i32>,
         unit_type: Option<ClassId>,
+        tile: Option<Tile>,
     },
     Created(ClassId),
     Built(ClassId),
@@ -51,13 +53,34 @@ pub(in crate::ai) enum Happened {
     },
 }
 
+// EENU has six words per event. Death used to leave amount zero. One-based
+// halves keep the origin distinct from an old save or an off-map loss.
+fn packed_death_tile([x, y]: Tile) -> Option<i32> {
+    let col = u16::try_from(x).ok()?.checked_add(1)?;
+    let row = u16::try_from(y).ok()?.checked_add(1)?;
+    Some(i32::from(col) | (i32::from(row) << 16))
+}
+
+impl UnitsEvent {
+    pub(in crate::ai) fn death_tile(&self) -> Option<Tile> {
+        let col = self.amount & 0xffff;
+        let row = (self.amount >> 16) & 0xffff;
+        (self.kind == UnitEventKind::Died && col != 0 && row != 0).then_some([col - 1, row - 1])
+    }
+}
+
 impl From<Report> for UnitsEvent {
     fn from(event: Report) -> Self {
         use Happened::*;
         use UnitEventKind as Kind;
         let (kind, other, unit_type, amount) = match event.what {
             Attacked { attacker, player, damage } => (Kind::Attacked, attacker.unwrap_or(0), player, damage),
-            Died { killer, unit_type } => (Kind::Died, killer.unwrap_or(0), ClassId::to_record(unit_type), 0),
+            Died { killer, unit_type, tile } => (
+                Kind::Died,
+                killer.unwrap_or(0),
+                ClassId::to_record(unit_type),
+                tile.and_then(packed_death_tile).unwrap_or(0),
+            ),
             Created(class) => (Kind::Created, 0, class.raw().into(), 0),
             Built(class) => (Kind::Built, 0, class.raw().into(), 0),
             Idle(class) => (Kind::Idle, 0, class.raw().into(), 0),
@@ -82,7 +105,7 @@ impl From<UnitsEvent> for Report {
         let player = PlayerId::from_index(other as usize);
         let what = match kind {
             Kind::Attacked => Some(Attacked { attacker: seen, player: unit_type, damage: amount }),
-            Kind::Died => Some(Died { killer: seen, unit_type: class }),
+            Kind::Died => Some(Died { killer: seen, unit_type: class, tile: event.death_tile() }),
             Kind::Created => class.map(Created),
             Kind::Built => class.map(Built),
             Kind::Idle => class.map(Idle),
@@ -107,13 +130,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_pending_death_keeps_its_tile_without_reinterpreting_old_or_other_events() {
+        for tile in [None, Some([0, 0]), Some([70, 33]), Some([3, 65_534])] {
+            let what = Happened::Died { killer: None, unit_type: Some(ClassId::new(32)), tile };
+            let report = Report { unit: 12, time: 1000, what };
+            let event = UnitsEvent::from(report);
+            assert_eq!(event.amount == 0, tile.is_none());
+            assert_eq!(event.death_tile(), tile);
+            assert_eq!(Report::from(event), report);
+            assert_eq!(UnitsEvent { kind: UnitEventKind::Converted, ..event }.death_tile(), None);
+        }
+        assert_eq!(packed_death_tile([-1, 3]), None);
+        assert_eq!(packed_death_tile([0, 65_535]), None);
+    }
+
+    #[test]
     fn every_report_retains_its_fields_and_save_code() {
         use Happened::*;
         let class = ClassId::new(u16::MAX);
         let player = PlayerId::new(16).unwrap();
         for (index, what) in [
             Attacked { attacker: None, player: -1, damage: i32::MAX },
-            Died { killer: Some(400), unit_type: None },
+            Died { killer: Some(400), unit_type: None, tile: None },
             Created(class),
             Built(class),
             Idle(class),

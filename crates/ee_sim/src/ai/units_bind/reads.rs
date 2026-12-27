@@ -852,6 +852,10 @@ pub(super) fn lua_events(l: LuaCtx<'_>) -> i32 {
                 set_int(l, c"damage", e.amount);
             }
             UnitEventKind::Died | UnitEventKind::Converted => {
+                if let Some([x, y]) = e.death_tile() {
+                    set_int(l, c"x", x);
+                    set_int(l, c"y", y);
+                }
                 if e.other != 0 {
                     set_int(l, c"killer", e.other);
                 }

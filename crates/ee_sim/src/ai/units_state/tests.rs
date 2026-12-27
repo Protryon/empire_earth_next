@@ -765,7 +765,7 @@ fn save_and_load_round_trip() {
     s.held.insert(3);
     s.held.insert(9);
     s.event_add(3, Happened::Attacked { attacker: Some(4), player: 2, damage: 10 }, 500);
-    s.event_add(9, Happened::Died { killer: None, unit_type: Some(ClassId::new(7)) }, 600);
+    s.event_add(9, Happened::Died { killer: None, unit_type: Some(ClassId::new(7)), tile: Some([23, 7]) }, 600);
     s.forward.insert(1, (2, 300));
     s.memory
         .insert(40, Remembered { player: 2, unit_type: ClassId::new(12), x: 5, y: 6, hp: 80, seen: 700, building: 1 });

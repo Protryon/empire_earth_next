@@ -292,7 +292,7 @@ impl Notice {
                 let what = if converted {
                     Happened::Converted { killer, unit_type }
                 } else {
-                    Happened::Died { killer, unit_type }
+                    Happened::Died { killer, unit_type, tile: mapped_tile(world, &u) }
                 };
                 if let Some(s) = world.ai_units_states_mut().get_mut(key) {
                     s.event_add(id, what, now);
@@ -552,7 +552,10 @@ mod tests {
             ]
         );
         assert_eq!(state.events[1].what, Happened::Attacked { attacker: None, player: 2, damage: 3 });
-        assert_eq!(state.events[2].what, Happened::Died { killer: Some(43), unit_type: Some(ClassId::new(55)) });
+        assert_eq!(
+            state.events[2].what,
+            Happened::Died { killer: Some(43), unit_type: Some(ClassId::new(55)), tile: Some([0, 0]) }
+        );
         assert_eq!(state.trades.get(&(0, 0)), Some(&Trade { lost: 3, dealt: 5 }));
         assert_eq!(state.hurt, [(0, 20)]);
         assert!(!state.held.contains(&42));
