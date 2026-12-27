@@ -1,6 +1,8 @@
 # Keeping Classic orders moving
 
-Follow-up to [Game 6](CLASSIC_GAME_6.md). The [per-seat records](results/classic_strategy_dispatch.csv)
+Follow-up to [Game 6](CLASSIC_GAME_6.md). The next change brings
+[Classic purchasing](CLASSIC_PURCHASING.md) under one player strategy.
+The [per-seat records](results/classic_strategy_dispatch.csv)
 include both sides of each comparison, at the same sample within a pair.
 The recorded outcomes use the actual final ticks.
 

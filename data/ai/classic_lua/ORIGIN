@@ -1,3 +1,16 @@
+Current Classic architecture
+
+See docs/Ai/CLASSIC_PURCHASING.md for the decision order and tests.
+main.lua exposes the game hooks. strategy.lua runs the player step.
+purchasing.lua owns spending, reservations, training, technology, buildings,
+repairs, promotion, upgrades, refunds and retirement. Dispatch checks shared
+danger and the other modules supply queries, movement and objective needs.
+
+Historical port map
+
+The original file-by-file notes below describe the C++ port and its design
+history. Purchasing and player strategy have since moved as described above.
+
 Classic (Lua): a port of the classic computer player (src/Empire Earth/AI Thread/, the C++ classic of this
 repository, the "classic" engine of the lobby) to the per-unit Lua interface (docs/Ai/AI_LUA_UNITS.md). Its manifest
 entry is `classic_lua` (ai/ais.json). docs/Ai/AI_RESEARCH.md Â§8.39 has the benches.
