@@ -201,6 +201,38 @@ step(92000)
 assert(not memory.walls.plan and table.concat(removed, ",") == "41,42")
 ai.delete = delete
 
+-- Even when no enemy is visible a blocked approach can keep an
+-- untouched line open for the rest of the game. Reward actual work.
+start()
+step(30000)
+wall(51, 97, 1)
+wall(52, 98, 50)
+step(31000)
+pieces[52].hp = 51
+step(210000)
+step(389999)
+assert(memory.walls.plan and #removed == 0)
+step(390000)
+assert(not memory.walls.plan and #removed == 1 and removed[1] == 51)
+step(391000)
+assert(not W.safe_site(memory,97,79) and W.safe_site(memory,99,78))
+step(570000)
+assert(W.safe_site(memory,97,79))
+
+-- A rejected delete gets bounded retries. Preserve a started wall.
+start()
+step(30000)
+wall(53, 97, 1)
+wall(54, 98, 67)
+refused = true
+covered = function() return false end
+step(31000)
+step(91000)
+step(92000)
+assert(memory.walls.plan)
+step(93000)
+assert(not memory.walls.plan and #removed == 0 and pieces[54].hp == 67)
+
 -- Accepted partial crews cannot be attributed to particular workers.
 -- Completion still opens the gate in the middle of the wall.
 start()

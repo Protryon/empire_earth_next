@@ -195,6 +195,8 @@ local function guard_towers()
 end
 
 local function check_tile(memory, x, y)
+    local w = memory.walls
+    if w and w.pause and w.pause.tiles[x * 65536 + y] then return false end
     if not require("classic_lua.dispatch").wall_ready(memory, x, y) then return false end
     if R.enemy_near(x, y) or R.danger_at(memory, x, y) then return false end
     if memory.worker_towers then
@@ -443,7 +445,7 @@ end
 
 -- the planned wall's pieces: built, still foundations
 local function plan_pieces(line)
-    local built, open, unstarted = 0, 0, {}
+    local built, open, unstarted, work = 0, 0, {}, 0
     for _, t in ipairs(line.tiles) do
         for _, id in ipairs(ai.units{category = "building", near = {t[1], t[2], 0}}) do
             local u = R.unit(id)
@@ -452,12 +454,37 @@ local function plan_pieces(line)
                     built = built + 1
                 else
                     open = open + 1
+                    work = work + (u.hp or 0)
                     if not u.pending and u.hp == 1 then unstarted[#unstarted + 1] = id end
                 end
             end
         end
     end
-    return built, open, unstarted
+    return built, open, unstarted, work
+end
+
+-- Progress means finishing another section or increasing the hit
+-- points under construction. Assigning another builder is not enough.
+-- Keep only this line on hold so that unrelated gates can still open.
+local function retire_line(view, w, line, unstarted, reason)
+    local p, cancelled = w.plan, 0
+    if #unstarted > 0 then
+        local code, _, sent = ai.delete(unstarted)
+        cancelled = sent or 0
+        if code ~= "ok" or cancelled ~= #unstarted then
+            -- Recount the surviving pieces next step. A permanently
+            -- refused cancellation must not own the entire wall queue.
+            p.refused = (p.refused or 0) + 1
+            if p.refused < 3 then return end
+        end
+    end
+    local tiles = {}
+    for _, t in ipairs(line.tiles) do tiles[t[1] * 65536 + t[2]] = true end
+    w.pause = {tiles=tiles, until_ms=view.time+180000}
+    print(string.format("classic_lua wall.abandon at=%d,%d-%d,%d cancelled=%d why=%s left=%d",
+        p.ax, p.ay, p.bx, p.by, cancelled, reason, #unstarted - cancelled))
+    w.plan = nil
+    w.next_time = view.time + 30000
 end
 
 -- AddGates (the planned wall finished): the gate on the tile nearest the wall's middle where one fits
@@ -566,6 +593,7 @@ function M.update(view, memory)
         return
     end
     local w = state(memory)
+    if w.pause and view.time >= w.pause.until_ms then w.pause = nil end
     -- the own town centres and capitols: their plans (AddGates of a town centre or capitol: AddWalls)
     for _, t in ipairs({C.town_center, C.capitol}) do
         for _, id in ipairs(ai.units{type = t, built = true}) do
@@ -578,24 +606,24 @@ function M.update(view, memory)
     if w.plan ~= nil then
         -- (the planned wall's pieces under way: no new wall; all built: the gate)
         local line = active_line(memory, w.plan)
-        local built, open, unstarted = plan_pieces(line)
+        local built, open, unstarted, work = plan_pieces(line)
+        local p = w.plan
+        if not p.progress_t or built > p.built or (built == p.built and work > p.work) then
+            p.progress_t, p.built, p.work = view.time, built, work
+            p.refused = nil
+        end
         if open > 0 and line.blocked then
             -- Let a passing raid clear. If the line stays under fire,
             -- release the remaining orders and keep all real progress.
-            local p = w.plan
             p.unsafe_since = p.unsafe_since or view.time
             if view.time - p.unsafe_since < 60000 then return end
-            if #unstarted > 0 then
-                local code, _, sent = ai.delete(unstarted)
-                if code ~= "ok" or sent ~= #unstarted then return end
-            end
-            print(string.format("classic_lua wall.abandon at=%d,%d-%d,%d cancelled=%d",
-                p.ax, p.ay, p.bx, p.by, #unstarted))
-            w.plan = nil
-            w.next_time = view.time + 30000
-            return
+            return retire_line(view, w, line, unstarted, "exposed")
         end
-        w.plan.unsafe_since = nil
+        p.unsafe_since = nil
+        if open > 0 and view.time - p.progress_t >= 180000 then
+            return retire_line(view, w, line, unstarted, "stalled")
+        end
+        p.refused = nil
         if open == 0 and (built > 0 or view.time - w.plan.t > 120000) then
             if built > 0 then
                 place_gate(view, memory, w)
