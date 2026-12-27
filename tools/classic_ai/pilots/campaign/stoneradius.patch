@@ -1,0 +1,38 @@
+--- a/data/ai/classic_lua/army.lua
++++ b/data/ai/classic_lua/army.lua
+@@ -4919,6 +4919,7 @@
+     -- instruction budget)
+     a.step_max = GROUPS_A_STEP
+     a.step_used_k = GROUPS_USED_K
++    a.home_limit = view.era == ERA.stone and not memory.t.deathmatch and view.claim_range or nil
+     local classic_land = view.era >= ERA.copper and not memory.t.deathmatch
+     G.step(view, a, U.tree_work(view), classic_land, classic_land and not TAC.opts.siege and SIEGE,
+            M.dispatch.objective_filter(memory))
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -1198,6 +1198,25 @@
+         radius = g.radius
+     end
+     local cands = candidates(g, cx, cy, radius)
++    local cap = mem.home_limit
++    if cap and cap > 0 and tx >= 0 and g.task == "defend" and not g.air and not g.sea
++            and (g.role == "army" or g.role == "pool") and near(g.x, g.y, tx, ty, cap) then
++        local dropped = 0
++        for j = #cands, 1, -1 do
++            local t = cands[j].u
++            if not near(t.x, t.y, tx, ty, cap) then
++                cands.protected = cands.protected or {}
++                cands.protected[t.id] = true
++                table.remove(cands, j)
++                dropped = dropped + 1
++            end
++        end
++        if dropped > 0 and view.time >= (g.limit_log or 0) then
++            print(string.format("classic_lua guard.radius id=%d n=%d at=%d,%d cap=%d dropped=%d",
++                g.id, #recs, cx, cy, cap, dropped))
++            g.limit_log = view.time + 10000
++        end
++    end
+     if siege and g.opening then
+         for i = #cands, 1, -1 do
+             local c = cands[i]

@@ -32,6 +32,12 @@ class StoneOrders(unittest.TestCase):
         self.assertEqual((row["called_killed"], row["against_many"], row["died_15s"]), (2, 2, 1))
         self.assertEqual((row["stone_killed"], row["died_fighting"]), (1, 2))
 
+    def test_reused_soldier_id_is_not_a_citizen_call(self):
+        loss = "EE-AI 2500 p2 cp unit.death unit=inf02_spearman id=16777217 killer=1:archer:s"
+        reports = orders(1100) + [loss, death(7500, 16777217)]
+        row = study.audit(reports, 2, 1000, 60000)
+        self.assertEqual((row["stone_killed"], row["called_killed"]), (1, 0))
+
     def test_followup_excludes_new_copper_call_or_late_death(self):
         reports = orders(3000) + orders(61000) + [death(62000, 16777351), death(65000, 16777217)]
         row = study.audit(reports, 2, 1000, 60000)

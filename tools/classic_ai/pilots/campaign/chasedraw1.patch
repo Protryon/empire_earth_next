@@ -1,0 +1,24 @@
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -1205,10 +1205,17 @@
+         for j = #cands, 1, -1 do
+             local t = cands[j].u
+             if not near(t.x, t.y, tx, ty, cap) then
+-                cands.protected = cands.protected or {}
+-                cands.protected[t.id] = true
+-                table.remove(cands, j)
+-                dropped = dropped + 1
++                if not mem.radius_draw then
++                    mem.radius_draw = true
++                    for _ = 1, 1 do ai.random(0, 65535) end
++                    print("classic_lua radius.draw count=1")
++                end
++                if false then
++                    cands.protected = cands.protected or {}
++                    cands.protected[t.id] = true
++                    table.remove(cands, j)
++                    dropped = dropped + 1
++                end
+             end
+         end
+         if dropped > 0 and view.time >= (g.limit_log or 0) then

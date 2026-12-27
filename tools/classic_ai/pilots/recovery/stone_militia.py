@@ -69,9 +69,13 @@ def audit(lines, seat, start, end):
             if not pending.remaining:
                 called.update(dict.fromkeys(pending.units, (ms, pending.assessed)))
                 pending = None
-        elif verb == "next.death" and body.startswith(("unit=citizen ", "unit=female_citizen ")):
+        elif verb in ("unit.death", "next.death"):
+            # A joint attack can include soldiers. Retire their IDs on
+            # death before a newly trained citizen can reuse one.
             data = orders.game_log.kv(body)
             call = called.pop(int(data["id"]), None)
+            if verb != "next.death" or data["unit"] not in ("citizen", "female_citizen"):
+                continue
             if not data["killer"].startswith(f"{3 - seat}:"):
                 continue
             counts["stone_killed"] += ms < end

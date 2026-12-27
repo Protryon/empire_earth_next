@@ -93,6 +93,76 @@ creates more opportunities to replace and lose citizens.
   the AI survived with 72 workers but only one soldier against 74.
   Without that map the mean was −136. The median was zero.
 
+## Does the opening depend on starting resources?
+
+Eight [fresh starts](results/classic_stone_screen_fresh.csv) brought the
+three-hour total to 16. On the fresh maps immediate contact won 3000
+and lost 3006, both previously undecided. Six were unchanged. Together
+the two sets went from 3 wins, 5 losses and 8 unfinished to 4, 5 and 7.
+
+The [militia records](results/classic_stone_militia_long.csv) show 53
+soldiers sent to outnumbered alarms falling to seven and 2,192 citizen
+attack selections falling to 1,697. Deaths within a minute of a call
+fell from 181 to 137, while **all** citizen combat deaths during Stone
+went from 328 to 335. Fewer deaths linked to an order can just mean
+fewer orders. The audit retires any dead soldier's ID before matching
+later citizen deaths. That correction left the original tables unchanged.
+
+| At three hours, across 16 maps | Mean change | Median change |
+|---|---:|---:|
+| Net resource advantage | −1,403 | 0 |
+| Raw / adjusted military exchange | −1,770 / −2,591 | 0 / 0 |
+| Our land citizen combat deaths | +23.2 | +6 |
+| Workers / soldiers remaining | +7.9 / +6.4 | 0 / 0 |
+
+In that split High gained 13,823 on average and Low lost 16,629. Each
+setting had different maps. To test the distinction, run both policies
+on **each** map at both settings. The [four games per map](results/classic_stone_paired_starts.csv)
+share the same seat, opponent, valuation, sampling and spending clocks.
+The shorter reversed runs stop at minute 80. Compare all four by minute
+75 while both sides are still playing.
+
+| Mean change in net advantage | High | Low | High minus Low, median within map |
+|---|---:|---:|---:|
+| [60 min](results/classic_stone_common60.csv), [reversed](results/classic_stone_swapped60.csv) | +807 | +393 | +90.5 |
+| [75 min](results/classic_stone_common75.csv), [reversed](results/classic_stone_swapped75.csv) | +1,715 | −230 | −454 |
+
+At minute 75 High gained more on seven maps, Low gained more on eight
+and one tied. The eight difficult maps gained 3,672 on High and 265 on
+Low. The eight fresh ones lost 243 and 724 respectively. The early
+evidence does not justify a special guard rule for High. The reversed
+games cannot settle the three-hour question.
+
+## Keeping defenders in town
+
+A separate trial kept land army and reserve groups defending an
+in-town post from choosing targets beyond the town's claim radius
+during Stone. On [2996](results/classic_stone_radius_case.csv) at minute 28, groups of one and nine chased a
+target from (53,40) toward (63,52) and lost three soldiers. With
+the rule all ten turned back. Through minute 80 citizen combat deaths
+fell from 127 to 61, enemy deaths rose from zero to 23 and raids sent
+rose from zero to two. Net advantage gained 13,184.
+
+At that first decision, [six paired draw repeats](results/classic_stone_radius_draws.csv)
+on 2996 and 2986 gained 1,377 on average and 6,908 at the median.
+[All 12,918 earlier checks](results/classic_stone_radius_checks.csv)
+matched. All three repeats improved on 2996. On 2986 the changes
+were −9,699, −16,335 and +11,031.
+
+| Test | Mean net change | Median |
+|---|---:|---:|
+| [Eight difficult starts at 80 min](results/classic_stone_radius_alarm.csv) | −1,861 | −1,860 |
+| [Same eight plus immediate contact](results/classic_stone_radius_both.csv) | −3,689 | −4,821 |
+| [16 reversed starts at 80 min](results/classic_stone_radius_starts.csv) | −1,317 | 0 |
+| [16 games at three hours](results/classic_stone_radius_long.csv) | −3,522 | 0 |
+
+At three hours two losses became unfinished games, two unfinished games
+became losses and one win became unfinished. Raw exchange fell by 1,928
+on average and 513 at the median. Adjusted exchange fell by 2,380 on
+average but improved by 475 at the median. A fixed radius can also stop
+useful pursuits. Keep the distinction between a local intercept and
+committing the whole reserve as the next question.
+
 ## Replay
 
 Use the [same simulator and original Classic opponent](CLASSIC_FRESH_STRATEGY.md#replay).
@@ -121,3 +191,19 @@ directory and `scores` to the matching CSV. Choose a new output file.
 python3 -IB tools/classic_ai/pilots/recovery/stone_militia.py \
     "$runs" "$scores" militia.csv
 ```
+
+For the three-hour sets add High 3000, 3003, 3004 and 3007, and Low
+3001, 3002, 3005 and 3006. For the shorter four-way comparison reverse
+each setting with the same policies as `changeguard` and `changestep`.
+Run the [starting resources check](CLASSIC_STARTING_RESOURCES.md#reproduction)
+with `--labels scoutcrew guardreach changeguard changestep`,
+`--minutes 60 75` and these 16 seeds. Use `--at-seconds 3600` and
+`--at-seconds 4500` for the corresponding dispatch scores.
+
+Apply `stoneradius` to the long baseline for `keepguard` or the short
+one for `staynear`. The short eight use the outpost maps.
+`stonering` combines it with `stonestep`. On the reversed 2984–2999
+starts use `swapnow` from the starting resources check, and the same
+radius patch as `stoneradius` or `townradius`. For 2996 and 2986
+use High at 4,800 seconds and apply `chasedraw1` or `limitdraw1`
+over `stoneradius`. Vary both draw counts as above.
