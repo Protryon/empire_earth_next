@@ -143,33 +143,25 @@ function M.is_military_class(class)
     return k ~= nil and k ~= "citizen" and k ~= "boat" and k ~= "building" and (c.attack or 0) > 0
 end
 
--- the military units and the military requests (CountMilitaryUnits(false, inRequests))
-function M.military(view, memory, requests)
-    local n = #ai.units{category = "soldier"} + #ai.units{category = "siege"} + #ai.units{category = "ship"}
-        + #ai.units{category = "air"}
-    if requests then
-        local um = M.state(memory)
-        for e = 1, #um.req do
-            for _, q in ipairs(um.req[e]) do
-                if M.is_military_class(q.class) then
-                    n = n + q.n
-                end
-            end
+-- The training target uses outstanding orders. Group capacity counts
+-- the units already on the field as well.
+function M.requested_military(memory)
+    local n = 0
+    for _, list in ipairs(M.state(memory).req) do
+        for _, q in ipairs(list) do
+            if M.is_military_class(q.class) then n = n + q.n end
         end
     end
     return n
 end
 
--- the military being made at the own buildings: the item in production and the queue behind it (GatherUnits' last
--- loop, CountRequest per queued military class)
-function M.military_in_production(view)
-    -- (once a step: a late game's 300 buildings read for every request and the standing army's count passed the
-    -- step's instruction budget at 83 minutes)
-    return R.memo("military_in_production", function()
-        return M.military_in_production_now(view)
-    end)
+function M.military(view, memory, requests)
+    local n = #ai.units{category = "soldier"} + #ai.units{category = "siege"} + #ai.units{category = "ship"}
+        + #ai.units{category = "air"}
+    return requests and n + M.requested_military(memory) or n
 end
 
+-- Include the active trainee and paid orders behind it.
 function M.military_in_production_now(view)
     local n = 0
     local ids = ai.units{category = "building", built = true}

@@ -47,7 +47,7 @@ function P.step(view, memory)
     P.shipping(view, memory, needs)
     P.missile_defense(view, memory, needs)
     for _, selection in ipairs(needs.formations or {}) do P.improve_army(view, memory, selection) end
-    if view.time % 30000 < 1000 and not G.over_share(800) then P.keep_standing_army(view, memory) end
+    if view.time % 30000 < 1000 and not G.over_share(800) then P.replenish(view, memory) end
     P.report(view, memory)
 end
 
@@ -68,6 +68,14 @@ local lines = {
 
 function P.worker_target(limit, jobs, boats)
     return math.min(limit, jobs + boats + SPARE_CITIZENS)
+end
+
+-- This baseline keeps replacements coming even with an army in the
+-- field. It is a target for work in progress, capped at five new orders
+-- per review. The faster replacement rule below counts fielded units.
+function P.pipeline_need(workers, ratio, limit, waiting, paid)
+    local goal = math.min(limit, ratio * workers // 1000)
+    return math.min(5, math.max(0, goal - waiting - paid))
 end
 
 function P.army_limit(cap, era)
@@ -1459,14 +1467,44 @@ function P.adopt_requests(view, memory)
     end
 end
 
+-- Resource weights for personalities using the original gatherer split.
+-- The economy receives the shares and assigns workers to individual sites.
+local function army_weights(view, memory)
+    local weights = {}
+    local p, fav = memory.t.personality, memory.cp.favorite_land
+    if not fav or (p.army_floor_k or 0) <= 0 then return weights end
+    local target = p.standing_army_k * U.workers(view, memory) // 1000
+    local missing = target - U.military(view, memory, false)
+    if missing <= 0 then return weights end
+    local cost = U.cost(fav)
+    local total = sum_cost(cost)
+    if total > 0 then
+        for _, r in ipairs(RES) do
+            weights[r] = p.army_floor_k * missing * (cost[r] or 0) // (target * total)
+        end
+    end
+    return weights
+end
+
 function P.forecast(view, memory)
     P.adopt_requests(view, memory)
     local names = lines[view.era]
     view.line_infantry = names and names[1]
-    local rm = R.state(memory)
+    local rm, p = R.state(memory), memory.t.personality
     P.spend_income(view, memory)
-    if rm.init and view.time >= rm.next_wanted and memory.t.personality.demand_split then
-        view.demand = P.demand(view, memory)
+    if rm.init and view.time >= rm.next_wanted then
+        if p.demand_split then
+            view.demand = P.demand(view, memory)
+            local next_age = p.claim_needed and ai.epoch(view.epoch + 1)
+            if next_age then
+                view.epoch_shortage = {}
+                for _, r in ipairs({"stone", "gold", "iron"}) do
+                    view.epoch_shortage[r] = (next_age.cost[r] or 0) > view.stock[r]
+                end
+            end
+        else
+            view.army_weights = army_weights(view, memory)
+        end
     end
     view.support = {}
     for _, name in ipairs({"priest", "emissary"}) do
@@ -3931,28 +3969,16 @@ function P.upkeep(view, memory)
     end
 end
 
--- Standing army
-----------------------------------------------------------------------------------
-
-function P.keep_standing_army(view, memory)
-    local cp = memory.cp
-    local fav = cp.favorite_land
-    local k = memory.t.personality.standing_army_k or 0
-    if fav == nil or k <= 0 then
-        return
-    end
-    local target = k * U.workers(view, memory) // 1000
-    -- (CountMilitaryUnits(false, true): the C++ counts the military asked for and being made, not the units standing
-    -- - inByClass false skips the unit lists - so it keeps a steady trickle of the favourite up to the military room.
-    -- The port counts the same, for parity: AI_RESEARCH 8.80, 64 land seeds no worse, the late-start army closer)
-    local army = U.military(view, memory, true) - U.military(view, memory, false) + U.military_in_production(view)
-    -- GetUnitsAvailable: (1 - citizen share - military / cap) x cap
-    local cap = view.population_cap
-    local room = (cap * (1000 - memory.t.behavior.citizen_percentage_k) + 999) // 1000 - army
-    local wanted = math.min(target - army, room, 5)
-    if wanted > 0 then
-        P.request_unit(view, memory, fav, wanted)
-    end
+-- Keep the training queue supplied between strategic orders. A mission
+-- or a paid trainee already satisfies one opening in this pipeline.
+function P.replenish(view, memory)
+    local name = memory.cp.favorite_land
+    local ratio = memory.t.personality.standing_army_k or 0
+    if not name or ratio <= 0 then return end
+    local capacity = view.population_cap * (1000 - memory.t.behavior.citizen_percentage_k)
+    local wanted = P.pipeline_need(U.workers(view, memory), ratio, (capacity + 999) // 1000,
+        U.requested_military(memory), U.military_in_production_now(view))
+    if wanted > 0 then P.request_unit(view, memory, name, wanted) end
 end
 
 -- Army improvements

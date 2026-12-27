@@ -310,15 +310,9 @@ local function activate_needed(view, memory)
             end
         end
     end
-    if not p.claim_needed then
-        return
-    end
-    local e = ai.epoch(view.epoch + 1)
-    if e == nil then
-        return
-    end
+    if not view.epoch_shortage then return end
     for _, r in ipairs({"stone", "gold", "iron"}) do
-        if (e.cost[r] or 0) > view.stock[r] and M.gather_capacity(view, memory, r) <= 0 then
+        if view.epoch_shortage[r] and M.gather_capacity(view, memory, r) <= 0 then
             local best, bd
             for _, c in ipairs(rm.centres) do
                 if not c.active then
@@ -482,31 +476,14 @@ local function update_wanted(view, memory)
     -- the stock correction with the standing army's floor
     local p = memory.t.personality
     if gatherers > 0 then
-        local armyfloor = {food = 0, wood = 0, stone = 0, gold = 0, iron = 0}
-        local fav = memory.cp.favorite_land
-        if fav ~= nil and (p.army_floor_k or 0) > 0 then
-            local target = p.standing_army_k * U().workers(view, memory) // 1000
-            local army = U().military(view, memory, false)
-            if target > 0 and army < target then
-                local cost = U().cost(fav)
-                local sum = 0
-                for _, r in ipairs(RES) do
-                    sum = sum + (cost[r] or 0)
-                end
-                if sum > 0 then
-                    for _, r in ipairs(RES) do
-                        armyfloor[r] = p.army_floor_k * (target - army) * (cost[r] or 0) // (target * sum)
-                    end
-                end
-            end
-        end
+        local weights = view.army_weights or {}
         for _, r in ipairs(RES) do
             local w = rm.wanted[r]
             local stock = view.stock[r]
             if stock > p.surplus then
                 w = (w * p.surplus_cut_k + 500) // 1000
             elseif stock < p.low_stock then
-                local floor = ((p.floor_k[r] + armyfloor[r]) * gatherers + 500) // 1000
+                local floor = ((p.floor_k[r] + (weights[r] or 0)) * gatherers + 500) // 1000
                 if r == "food" and view.era > ERA.nano then
                     floor = 0
                 end

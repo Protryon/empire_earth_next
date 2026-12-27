@@ -21,6 +21,9 @@ local function stock(n) return {food=n, wood=n, iron=n, gold=n, stone=n} end
 -- All these decisions must be usable without the game, an RNG or a bank.
 assert(P.worker_target(200, 43, 2) == 57)
 assert(P.worker_target(40, 43, 2) == 40)
+assert(P.pipeline_need(120, 250, 200, 0, 0) == 5)
+assert(P.pipeline_need(120, 250, 200, 21, 7) == 2)
+assert(P.pipeline_need(120, 250, 18, 15, 6) == 0)
 assert(P.army_limit(540, ERA.bronze) == 36 and P.army_limit(80, ERA.bronze) == 20)
 local options = {{price=prices[pike]}, {price={food=60, gold=60}}, {price=prices[gun]}}
 local goals, total = P.force_targets(36, stock(1000), options)
@@ -102,6 +105,40 @@ local function pending(kind, name)
     end
     return n
 end
+
+-- Check both gatherer policies through the real forecast, including
+-- a metal the player can already afford and one still in short supply.
+reset()
+memory.t.personality = {army_floor_k=100, standing_army_k=500}
+memory.cp.favorite_land, memory.rm.init = pike, true
+P.forecast(view, memory)
+assert(view.army_weights.food == 50 and view.army_weights.iron == 50 and view.army_weights.wood == 0)
+assert(view.demand == nil and view.epoch_shortage == nil)
+reset()
+memory.rm.init = true
+memory.t.personality = {demand_split=true, claim_needed=true}
+local normal_demand = P.demand
+function P.demand() return {} end
+function ai.epoch(age) assert(age == 4) return {cost={iron=2200, gold=2000}} end
+P.forecast(view, memory)
+assert(view.demand and not view.army_weights)
+assert(view.epoch_shortage.iron and not view.epoch_shortage.gold and not view.epoch_shortage.stone)
+P.demand, ai.epoch = normal_demand, nil
+
+-- Nine openings. Three orders and five paid trainees leave room for
+-- exactly one favourite, even if the review runs twice.
+reset()
+memory.t.behavior = {citizen_percentage_k=450}
+memory.t.personality.standing_army_k, memory.cp.favorite_land = 500, pike
+local normal_military = U.is_military_class
+function U.is_military_class(name) return name == pike or name == gun end
+P.request_unit(view, memory, pike, 3)
+P.request_unit(view, memory, C.citizen, 4)
+production[pike] = 5
+P.replenish(view, memory)
+P.replenish(view, memory)
+assert(um.waiting[pike] == 4 and um.waiting[C.citizen] == 4)
+U.is_military_class = normal_military
 
 reset()
 local raid = {mission=2, slots=slots(pike, pike, gun)}
@@ -233,7 +270,7 @@ memory.army = {groups={[4]=guard}}
 D.needs(view).artillery = {nearby=1}
 assert(#orders == 0 and #um.req[1] == 0)
 for _, k in ipairs({"prepare_age","population","tower_range","food_and_mines","construct","walls",
-                    "research","upkeep","scouting","shipping","missile_defense","keep_standing_army"}) do
+                    "research","upkeep","scouting","shipping","missile_defense","replenish"}) do
     P[k] = function() end
 end
 function P.emergency(_, _, needs)
