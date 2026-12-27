@@ -162,4 +162,22 @@ start()
 units[1].x, units[2].x = 48, 48
 step(false)
 assert(orders[1] > 0 and orders[2] > 0)
+-- A guard returning to its post after a fight must be reviewable.
+-- It should get one walking order, even on a long or blocked trip.
+start("army", 0)
+g.state = "fighting"
+units[1].x, units[2].x = 59, 59
+local walks = 0
+ai.move = function(ids, x, y, opts)
+    assert(#ids == 2 and not opts.forced and x == 47 and y == 51)
+    walks = walks + 1
+end
+step()
+assert(g.state == "moving" and walks == 1)
+view.time = view.time + 1000
+step()
+assert(g.state == "moving" and walks == 1, "keep the current waypoint")
+units[1].x, units[2].x = 47, 47
+step()
+assert(g.state == "arrived")
 print("Classic home guard fire checks passed")

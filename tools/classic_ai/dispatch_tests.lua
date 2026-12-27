@@ -164,6 +164,10 @@ assert(raid.task=="retreat" and fighting.task=="push" and aid.task=="defend")
 local waiting = group("army","attack",108)
 assert(A.home_task(view,m,waiting) and waiting.task=="defend" and waiting.x==50)
 assert(not A.home_task(view,m,aid))
+waiting.state, waiting.way_t = "arrived", 5000
+waiting.task_check = 6000
+assert(A.home_task(view,m,waiting) and waiting.task_check == 21000)
+assert(waiting.state == "arrived" and waiting.way_t == 5000, "a guard already on post should stay on post")
 tick(29999)
 assert(D.home_under_attack(m))
 tick(30000)

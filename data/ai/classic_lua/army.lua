@@ -2320,6 +2320,12 @@ function M.home_task(view, memory, g)
     end
     if g.mission == 2 then g.mission = 0 end
     g.goto_x, g.goto_y, g.wonder_id = nil, nil, nil
+    -- A fresh review can confirm a post without restarting the march.
+    if not g.air and g.task == "defend" and g.state == "arrived" and g.x == x and g.y == y
+            and g.radius == GUARD_RADIUS and g.target == 0 then
+        g.task_check = view.time + 15000
+        return true
+    end
     set_place(g, "defend", x, y, GUARD_RADIUS, 0)
     g.task_t, g.task_check = view.time, view.time + 15000
     if g.air then g.sent = {} end

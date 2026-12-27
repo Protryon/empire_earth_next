@@ -1235,9 +1235,10 @@ local function group_step(g, view, mem, full_post, siege, eligible)
             end
             return
         end
-        -- Resume a fleet patrol after a fight. Leaving it in "fighting"
-        -- resets its waypoint timer on every step and blocks task review.
-        if g.state == "arrived" or (g.sea and g.state == "fighting") then
+        -- Losing contact ends the fight on land as well as at sea.
+        -- Otherwise every step resets the waypoint and a stalled
+        -- march still looks like a battle to the commander.
+        if g.state == "arrived" or g.state == "fighting" then
             set_state(g, "moving")
         end
         move(g, cx, cy, g.x, g.y, false)
