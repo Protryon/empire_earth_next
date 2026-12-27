@@ -53,8 +53,10 @@ def inject(main: bytes, count: int, focus: str = "all") -> bytes:
     if main.count(anchor) != 1 or b"rng.copper" in main:
         raise ValueError("expected one unmodified epoch transition")
     data = main.replace(anchor, anchor + PROBE.replace("COUNT", str(count)).encode())
-    if focus == "all":
-        return data
+    return data if focus == "all" else inject_choice(data, count, focus)
+
+
+def inject_choice(data: bytes, count: int, focus: str) -> bytes:
     # The two ordinary favorite rolls still happen, even for a forced
     # choice. Padding after those draws aligns all runs with offset ten.
     if focus == "land":
@@ -73,6 +75,36 @@ def inject(main: bytes, count: int, focus: str = "all") -> bytes:
     return data.replace(line, pick.encode())
 
 
+def probe_modules(source: Path, count: int, focus: str, namespace=b"classic_lua") -> dict[str, bytes]:
+    """Use the epoch hook and the module that owns the choice in this build."""
+    def read(path):
+        return path.read_bytes().replace(namespace + b".", b"classic_lua.")
+
+    original = read(source)
+    if focus == "all" or FAVORITE.encode() in original:
+        return {source.name: inject(original, count, focus)}
+    purchase = source.with_name("purchasing.lua")
+    if source.name != "strategy.lua" or not purchase.is_file():
+        raise ValueError("missing favorite module")
+    return {source.name: inject(original, count),
+            purchase.name: inject_choice(read(purchase), count, focus)}
+
+
+def write_overlay(source: Path, output: Path, count: int, focus: str) -> None:
+    modules = probe_modules(source, count, focus)
+    files = {output if name == source.name else output.with_name(name): data
+             for name, data in modules.items()}
+    if len(files) != len(modules):
+        raise ValueError("epoch and choice modules need separate names")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    for path in files:
+        if path.exists():
+            raise FileExistsError(path)
+    for path, data in files.items():
+        with path.open("xb") as dst:
+            dst.write(data)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="Classic strategy.lua or archived main.lua")
@@ -80,10 +112,7 @@ def main() -> None:
     parser.add_argument("count", type=int)
     parser.add_argument("--focus", default="all", help="all, land (pad), record, sparegold, or a preferred class")
     args = parser.parse_args()
-    data = inject(args.source.read_bytes(), args.count, args.focus)
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    with args.output.open("xb") as dst:
-        dst.write(data)
+    write_overlay(args.source, args.output, args.count, args.focus)
 
 
 if __name__ == "__main__":

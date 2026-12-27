@@ -180,8 +180,6 @@ def load(root, seed, arm, changes, offset, seen, *, repeat=False, world=False, f
     if cfg["seeds"] != [seed] or seat not in (1, 2):
         raise ValueError(f"wrong seed or seat in {path}")
     candidate = cfg.pop("candidate")
-    if set(candidate or ()) != {"main.lua", *changes}:
-        raise ValueError(f"unexpected overlay in {path}")
     same(seen, (seed, "configuration"), cfg, path)
     same(seen, "settings", {k: v for k, v in cfg.items() if k not in ("seeds", "candidate_seat")}, path)
     same(seen, "manifest", (path / "scripts/ais.json").read_bytes(), path)
@@ -189,24 +187,26 @@ def load(root, seed, arm, changes, offset, seen, *, repeat=False, world=False, f
     script = path / "scripts"
     modules, other = (verified_modules(script, i) for i in (seat, 3-seat))
     same(seen, "opponent", other, path)
+    opponent = script / bank.duel.ENGINES[2-seat]
+    source = opponent / ("strategy.lua" if "strategy.lua" in other else "main.lua")
+    probes = copper_roll.probe_modules(source, 0 if world else offset, focus, opponent.name.encode())
+    if set(candidate or ()) != {*probes, *changes}:
+        raise ValueError(f"unexpected overlay in {path}")
     private = "lib/groups.lua" in candidate and "trial_groups.lua" not in other
     if private:
         other = private_reference(script / bank.duel.ENGINES[2-seat], other)
     changed = {k for k in set(modules) | set(other) if modules.get(k) != other.get(k)}
     if changed != overlay_files(candidate, modules):
         raise ValueError(f"wrong staged modules in {path}")
-    # The unmodified seat supplies the original script for this exact game.
-    main = (script / bank.duel.ENGINES[2-seat] / "main.lua").read_bytes()
-    original = main.replace(bank.duel.ENGINES[2-seat].encode()+b".", b"classic_lua.")
-    skip = 0 if world else offset
-    generated = copper_roll.inject(original, skip, focus)
-    if private:
-        generated = private_imports(generated)
-    if generated.replace(b"classic_lua.", owner+b".") != (script / owner.decode() / "main.lua").read_bytes():
-        raise ValueError(f"expected only the declared extra draws in {path}")
-    if sha256(generated).hexdigest() != modules["main.lua"]:
-        raise ValueError(f"wrong main source in {path}")
-    same(seen, (arm, "policy"), {k: v for k, v in modules.items() if k != "main.lua"}, path)
+    # Exclude only byte-verified probes from the across-offset policy check.
+    for name, generated in probes.items():
+        if private:
+            generated = private_imports(generated)
+        if generated.replace(b"classic_lua.", owner+b".") != (script / owner.decode() / name).read_bytes():
+            raise ValueError(f"expected only the declared extra draws in {path}/{name}")
+        if sha256(generated).hexdigest() != modules[name]:
+            raise ValueError(f"wrong {name} source in {path}")
+    same(seen, (arm, "policy"), {k: v for k, v in modules.items() if k not in probes}, path)
     meta = json.loads((path / "economy.json").read_text())
     for k in ("map", "towns", "local_civ", "upgrades", "enemy_civ", "enemy_upgrades"):
         same(seen, (seed, k), meta[k], path)

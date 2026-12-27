@@ -45,17 +45,22 @@ class Copper(unittest.TestCase):
             audit.overlay_files(overlay | scripts, scripts)
 
     def test_opening_and_selection_order(self):
-        main = (Path(__file__).resolve().parents[4] / "data/ai/classic_lua/strategy.lua").read_bytes()
+        source = Path(__file__).resolve().parents[4] / "data/ai/classic_lua/strategy.lua"
+        main = source.read_bytes()
+        choice = source.with_name("purchasing.lua").read_bytes()
         probe = roll.inject(main, 3)
         self.assertEqual(main, probe.replace(roll.PROBE.replace("COUNT", "3").encode(), b""))
-        align = roll.inject(main, 3, "land").decode("latin1")
+        self.assertEqual(roll.probe_modules(source, 3, "all"), {"strategy.lua": probe})
+        files = roll.probe_modules(source, 3, "land")
+        self.assertEqual(files["strategy.lua"], probe)
+        align = files["purchasing.lua"].decode("latin1")
         self.assertIn("for i = 1, 7 do pad[i]", align)
         self.assertLess(align.index(roll.FAVORITE), align.index("rng.align"))
         self.assertLess(align.index("rng.align"), align.index("cp.favorite_sea = choose_favorite"))
-        reroll = roll.inject(main, 3, "cav03_horseman").decode("latin1")
-        self.assertEqual(main.count(b"ai.random(")+1, reroll.count("ai.random("))
+        reroll = roll.probe_modules(source, 3, "cav03_horseman")["purchasing.lua"].decode("latin1")
+        self.assertEqual(choice.count(b"ai.random("), reroll.count("ai.random("))
         self.assertNotIn("rng.align", reroll)
-        self.assertLess(reroll.index("local chosen = l[ai.random"), reroll.index("if class =="))
+        self.assertLess(reroll.index("local chosen = l[ai.random"), reroll.index('if class == "cav03_horseman"'))
         for n in (-1, 11):
             with self.assertRaises(ValueError):
                 roll.inject(main, n)
@@ -65,6 +70,23 @@ class Copper(unittest.TestCase):
             roll.inject(probe, 1)
         with self.assertRaises(ValueError):
             roll.inject(b"empty", 1)
+
+    def test_archived_selection_and_current_overlay(self):
+        source = Path(__file__).resolve().parents[4] / "data/ai/classic_lua/strategy.lua"
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            archive = root / "main.lua"
+            archive.write_bytes(source.read_bytes() + source.with_name("purchasing.lua").read_bytes())
+            self.assertEqual(roll.probe_modules(archive, 3, "land"),
+                             {"main.lua": roll.inject(archive.read_bytes(), 3, "land")})
+            out = root / "arm/strategy.lua"
+            roll.write_overlay(source, out, 3, "land")
+            self.assertIn(b"rng.align", out.with_name("purchasing.lua").read_bytes())
+            self.assertIn(b"rng.copper", out.read_bytes())
+            out.unlink()
+            with self.assertRaises(FileExistsError):
+                roll.write_overlay(source, out, 3, "record")
+            self.assertFalse(out.exists())
 
     def test_one_receipt_for_the_right_player(self):
         prefix = "EE-AI 100 p2 next next.print classic_lua rng.copper time=100 "
