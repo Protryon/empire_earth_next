@@ -1657,6 +1657,9 @@ function M.supply(view, memory)
     local spare = M.total_gatherers(rm)
     for _, r in ipairs(RES) do spare = spare - rm.wanted[r] end
     local farm = memory.civ and memory.civ.farm_type or C.farm
+    -- A stop or promotion can interrupt a gatherer after the planner
+    -- counted it. Sample live orders without changing the planning cache.
+    local live = ai.gatherers()
     local finished = {staffed = 0, free = 0, recent = 0, enemy = 0}
     local plots = {free = 0, recent = 0, enemy = 0}
     for i, id in ipairs(ai.units{type = farm}) do
@@ -1664,7 +1667,7 @@ function M.supply(view, memory)
         local u = M.unit(id)
         if u then
             local counts = u.built and finished or plots
-            local status = field_status(memory, u)
+            local status = field_status(memory, u, live[id] or 0)
             counts[status] = counts[status] + 1
         end
     end
@@ -1685,7 +1688,7 @@ function M.supply(view, memory)
             local u = M.unit(id)
             local out = u and sites[u.kind]
             if out then
-                local n = M.gatherers(id)
+                local n = live[id] or 0
                 orders[u.kind] = orders[u.kind] + n
                 if #out >= 8 then
                     omitted[u.kind] = omitted[u.kind] + 1

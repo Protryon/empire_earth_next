@@ -57,7 +57,14 @@ view.epoch, view.era, memory.t.deathmatch = 2, ERA.copper, true
 R.supply(view, memory)
 memory.t.deathmatch = false
 assert(#out == 0)
+-- A stop or garrison order can invalidate previously planned jobs.
+-- Neither the mine totals nor the field count should keep them.
+R.add_gatherers(13, 1)
+R.add_gatherers(2, 1)
 R.supply(view, memory)
+assert(R.gatherers(13) == 2 and R.gatherers(2) == 1)
+R.add_gatherers(13, -1)
+R.add_gatherers(2, -1)
 assert(#out == 3 and not memory.tower_log)
 assert(out[1] == "classic_lua supply.fields staffed=1 free=1 recent=1 enemy=1 unfinished=3 open=1 hit=1 unsafe=1 spare=1", out[1])
 assert(out[2] == "classic_lua supply.mines kind=gold want=1 assigned=0 limit=6 from=30,30 orders=0 omitted=0 sites=21:12,23:0:empty/23:20,28:0:inactive", out[2])
