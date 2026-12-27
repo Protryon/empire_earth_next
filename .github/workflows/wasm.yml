@@ -1,8 +1,7 @@
 name: WASM on Cloudflare
 on:
-  # Match windows-exe.yml. Crossplay checks the full commit even for docs-only changes.
-  push:
-    branches: [main]
+  # release.yml calls this for main. Keep a separate retry for the live game.
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -143,9 +142,14 @@ jobs:
           "$WRANGLER" deploy --config tools/wasm/wrangler.jsonc --dry-run --strict --outdir build/wasm-client/dry-run
           python -I tools/wasm/client.py verify
 
-      - name: Report a build without production credentials
+      - name: Require production credentials for a rolling release
         if: needs.credentials.outputs.publish != 'true'
-        run: echo "::warning::Build and dry run only. Set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in wasm-production to publish."
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            echo "::error::Missing Cloudflare credentials in wasm-production. No deployment was made."
+            exit 1
+          fi
+          echo "::warning::Build and dry run only. Set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in wasm-production to publish."
 
       - name: Publish to Cloudflare
         if: needs.credentials.outputs.publish == 'true'

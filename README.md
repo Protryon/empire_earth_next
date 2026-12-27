@@ -29,6 +29,31 @@ Saves stay in this browser on this device. Enable autosaves under **Interface** 
 See the [web client guide](tools/wasm/README.md) for controls and save transfers.
 The [Cloudflare workflow](.github/workflows/wasm.yml) tests and deploys the game and lobby from `main`.
 
+## Download and install
+
+The [rolling release](https://github.com/Protryon/empire_earth_next/releases/tag/rolling) contains the latest
+tested desktop packages from `main`. You need **one package and the media ZIP**. The browser version downloads
+what it needs as you play.
+
+| Download | Where to extract the media | How to start |
+|---|---|---|
+| [Windows x86-64](https://github.com/Protryon/empire_earth_next/releases/download/rolling/EE-AOC-main-windows-x86_64.zip) | Beside `EE-AOC.exe` | Double-click `EE-AOC.exe` |
+| [Linux x86-64](https://github.com/Protryon/empire_earth_next/releases/download/rolling/EE-AOC-main-linux-x86_64.tar.gz) | Inside the extracted `ee-aoc/` folder | Run `./ee-aoc` there |
+| [macOS Apple Silicon](https://github.com/Protryon/empire_earth_next/releases/download/rolling/EE-AOC-main-macos-arm64.zip) | Inside `Empire Earth AoC.app/Contents/Resources/` | Open `Empire Earth AoC.app` |
+
+1. Extract the game package into a new, writable folder. It includes the rules, translations, AI, fonts and mods.
+2. Download the [media ZIP](https://github.com/Protryon/empire_earth_next/releases/download/open-media-bf3053b49/ee_open_media-bf3053b49.zip)
+   (359 MB). Extract its **contents** into the location above. **Merge** the two `Data` folders. Keep the existing
+   files. You should see `Data/db`, `Data/Models` and `Data/Textures` side by side, with `Users` next to `Data`.
+   If you see `Data/Data`, move the contents of the inner folder up one level.
+3. Start the game with the original textures. For 2x or 4x, extract the
+   [optional 4x ZIP](https://github.com/Protryon/empire_earth_next/releases/download/open-textures-4x-cb74e27/ee_textures_4x-cb74e27.zip)
+   (1.3 GB) to the same location. Look for `Data/Textures-4x`, select the texture size in **Game Settings** and restart.
+
+The [package guide](.github/release/README.txt) includes commands for Linux and macOS, graphics requirements and
+instructions for the unsigned Mac app. For multiplayer, compare `BUILD.txt` in each package. Both players need
+the same commit, data and mods. To update, back up your saves and extract the new package into a fresh folder.
+
 ## Goals
 
 - **The same classic game, made better.** The epochs, the units, the civilization builder, the scenarios and the
@@ -94,7 +119,10 @@ tables and rules, `data/lang` the translations and `data/ai` the computer player
 The media comes from this repository's [releases](https://github.com/Protryon/empire_earth_next/releases), and
 `tools/fetch_data.py` downloads it for you. The optional 4x textures add 1.3 GB.
 
-For now you build the game yourself. It takes a few minutes.
+### Building from source
+
+If you prefer to compile the game, the setup scripts below also download and unpack the media.
+For published binaries, follow [Download and install](#download-and-install).
 
 **Windows.** From a fresh clone, one command checks the requirements under [Building](#building) (and installs
 what is missing with winget), fetches the pinned fonts, builds the game, and pulls the media

@@ -1,29 +1,58 @@
-Empire Earth: The Art of Conquest, built from source (empire_earth_next)
+## Install the desktop game
 
-This package holds the game program and the part of the game data that belongs to it: Data/db (the tables and
-the rules documents), Data/lang (translations), Data/Fonts (Noto Sans CJK and its license) and Data/ai (AI scripts). The media (models, textures, sounds, music; with
-Users, WONLobby.cfg and zzWONVersion.cfg) are the repository's open-media release (and, optional, the 4x textures
-of open-textures-4x): unzip it into the same folder, so that its Data merges with the Data here (it holds no db or
-ai of its own).
+Use a legal copy of Empire Earth and The Art of Conquest. You need one game package and the
+[media ZIP](https://github.com/Protryon/empire_earth_next/releases/download/open-media-bf3053b49/ee_open_media-bf3053b49.zip)
+(359 MB). The browser version at https://play.eenext.workers.dev/ needs no installation.
 
-Mods holds the mods that come with the game, each off until you turn it on in Settings: Empire Earth Classic gives
-the game the content of the original Empire Earth.
+1. Extract the package for your computer to a new, writable folder. Skip the source code,
+   debug and PDB archives. The package already includes Data/db, Data/lang, Data/ai, fonts and Mods.
+2. Extract the contents of ee_open_media-bf3053b49.zip into the folder listed below.
+   **Merge the Data folders** so that Data/Models and Data/Textures sit beside Data/db.
+   If you see Data/Data or an ee_open_media folder inside the game, move its contents up one level.
+3. Start the game. Choose Game Settings > Interface > Language, press OK and restart to switch languages.
 
-Choose your language in Settings > Interface, click OK and restart the game.
+### Windows x86-64
 
-  Windows: EE-AOC.exe, with Data beside it.
-  Linux:   ee-aoc, with Data beside it (or set EE_DATA_ROOT to the folder that holds Data).
-           Use a Vulkan driver and ALSA. On Debian or Ubuntu, install libx11-6, libx11-xcb1, libxcursor1,
-           libxi6 and libxkbcommon-x11-0 for X11, or libwayland-client0 and libxkbcommon0 for Wayland.
-  macOS:   Empire Earth AoC.app: its Contents/Resources holds Data (db, ai, lang); unzip the media there, or put the
-           whole data elsewhere and set EE_DATA_ROOT.
-           The app is not signed: the first time, right-click it and choose Open (or run
-           xattr -dr com.apple.quarantine "Empire Earth AoC.app").
+Extract the media beside EE-AOC.exe. In File Explorer, use Extract All and choose the folder
+that contains EE-AOC.exe as the destination. Double-click EE-AOC.exe.
 
-The game keeps its settings in config.yaml beside the program (it creates the file).
+### Linux x86-64
 
-When the game stops itself because of an error, it writes a text file, crash-DATE-TIME-NUMBER.txt, in the folder that holds Data (or in your
-settings folder when it cannot write there). Some crashes leave none. The file stays on your computer; the game sends it nowhere. It has the
-game's version, your system, what went wrong and the last counts of the game log, and no chat or player names. To report
-a crash, read it and attach it. The game keeps the ten newest.
-See the repository's README for how the data is built.
+Extract the .tar.gz and open the resulting ee-aoc folder. Put the media beside the ee-aoc executable.
+From the directory containing both downloads, you can run
+
+    tar -xzf EE-AOC-*-linux-x86_64.tar.gz
+    unzip -n ee_open_media-bf3053b49.zip -d ee-aoc
+    cd ee-aoc
+    ./ee-aoc
+
+Use a Vulkan driver and ALSA. On Debian or Ubuntu, X11 needs libx11-6, libx11-xcb1, libxcursor1,
+libxi6 and libxkbcommon-x11-0. Wayland needs libwayland-client0 and libxkbcommon0.
+
+### macOS on Apple Silicon
+
+Extract the app ZIP first. The app is unsigned. In Finder, use Show Package Contents on
+Empire Earth AoC.app and open Contents/Resources. Merge the media into Resources.
+To keep both sets of files, run this from the folder containing the app and the media ZIP
+
+    unzip -n ee_open_media-bf3053b49.zip -d "Empire Earth AoC.app/Contents/Resources"
+
+Open Empire Earth AoC.app. If macOS blocks it, only continue if you trust the download. Follow
+[Apple's instructions for opening an unsigned app](https://support.apple.com/guide/mac-help/mh40616/mac).
+
+### Optional textures and online play
+
+The original textures work without further downloads. For higher resolution, extract the
+[4x texture ZIP](https://github.com/Protryon/empire_earth_next/releases/download/open-textures-4x-cb74e27/ee_textures_4x-cb74e27.zip)
+(1.3 GB) into the same destination as the media. Check for Data/Textures-4x, choose 2x Upscale
+or 4x Upscale in Game Settings and restart.
+
+For multiplayer, use the same build, game data and mods. BUILD.txt lists the version and commit.
+Choose Multiplayer > Play as Guest. A desktop host playing with a browser must select Browser crossplay (1 vs 1).
+The included Empire Earth Classic mod starts disabled.
+
+The game creates config.yaml in the game data root. You can also set EE_DATA_ROOT to an absolute
+path containing the complete Data and Users folders. Keep a backup of Data/Saved Games when updating.
+
+If the game writes a crash-DATE-TIME-NUMBER.txt report, review it before attaching it to a bug report.
+It stays on your computer in the data root or settings folder. The game keeps the last ten reports.

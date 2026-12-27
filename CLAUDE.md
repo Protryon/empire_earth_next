@@ -115,7 +115,7 @@ python -I update.py                                 # pull, refresh the fonts, r
     day of large changes. Record (`--pgo`) when a fast simulator is worth half an hour, not for every change.
   - Measure a code change with `--no-pgo` on both versions; otherwise the newer one looks slower than it is.
   - `--pgo` changes the default of every worktree on the machine: don't run it during another session's measurement.
-  - Only the Windows release package records and uses a profile (`release.yml`); Linux, macOS and `windows-exe` are plain.
+  - Only tagged Windows builds use a profile. All rolling builds and the Linux and macOS releases are plain.
 - Linux/macOS: `python -I tools/fetch_posix.py fonts fonts-cjk`, then `python -I tools/xbuild.py game -j 8`.
   - `xbuild.py sim` builds the same and is for headless use (no app bundle); `--smoke` starts the result once.
   - `xbuild.py targets` lists the targets and marks this machine's.
@@ -294,7 +294,7 @@ Before merging or pushing any code change, all of these are required:
   - `open-media-<sha>`: `ee_open_media-<sha>.zip` (`pack --part media`: models, original textures, sounds, fonts);
   - `open-textures-4x-<sha>`: `ee_textures_4x-<sha>.zip` (`Data/Textures-4x`, tools/upscale).
 - There is no db release: the tables, rules documents and scripts are commits to `data/db` and `data/ai`, and the
-  `v*` release packages (`.github/workflows/release.yml`) carry them as `Data/db` and `Data/ai` (and `data/lang` as
+  Rolling and `v*` release packages (`.github/workflows/release.yml`) carry them as `Data/db` and `Data/ai` (and `data/lang` as
   `Data/lang`). Republish the media part only when the models, textures or other converters change; the 4x part when
   tools/upscale's output changes.
 - The original game's campaigns stay out of the bundle.

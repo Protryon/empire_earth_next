@@ -55,8 +55,8 @@ the reason and builds plainly.
   not finish the simulation with one a day of large changes old, and with a way around that nothing was left of the gain.
 - To compare the speed of two versions of the code, build both with `--no-pgo`: the changed functions of the newer one
   would have no counts, and it would look slower than it is.
-- The Windows release package (`.github/workflows/release.yml`) records its own profile. The Linux and macOS packages
-  and the rolling `windows-exe` build are plain.
+- Tagged Windows releases record their own profile. All rolling packages and Linux and macOS releases use
+  plain builds. See the [release instructions](../.github/release/RELEASING.md).
 
 The game reads its data as one loose `Data` folder in its own directory: the contents of both retail `data.ssa`
 archives (*Art of Conquest* and the original *Empire Earth*) and the original game's loose data, merged in the game's

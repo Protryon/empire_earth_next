@@ -209,9 +209,10 @@ Use a complete build for a new checkout or release.
 
 ## Continuous deployment
 
-The [Cloudflare workflow](../../.github/workflows/wasm.yml) runs on every push to `main`, just like the
-[rolling Windows build](../../.github/workflows/windows-exe.yml). Crossplay checks the Git commit even when
-only documentation changes. A running build finishes before the newest queued one starts.
+On every push to `main`, the [release workflow](../../.github/workflows/release.yml) calls the
+[Cloudflare workflow](../../.github/workflows/wasm.yml) alongside Windows, Linux and macOS builds.
+Crossplay checks the full Git commit, even for documentation changes. A running release finishes before
+the newest queued one starts. Publishing a version tag leaves the live site alone.
 
 The job builds the native setup exporter, the browser and lobby WASM modules and the full static site.
 It tests the lobby in workerd, runs the Chromium suite and plays a two-browser match through a local Worker.
@@ -226,8 +227,9 @@ Only `main` can deploy through the `wasm-production` GitHub environment. Set its
 Use a dedicated [account API token](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/).
 The deployment uses Workers Scripts Write on the hosting account. For a token issued through the dashboard,
 prefer [Editor access](https://developers.cloudflare.com/workers/authorization/workers/) limited to the existing
-`play` Worker. Without both secrets the workflow stops after the dry run. Only the publish step passes the
-credentials to Wrangler. It deploys the static game and the lobby together. [The live check](check_live.py)
+`play` Worker. Only the publish step passes credentials to Wrangler. Missing credentials fail a rolling
+release after the dry run. A manual run without credentials can still check the bundle.
+Wrangler deploys the static game and the lobby together. [The live check](check_live.py)
 checks the desktop lobby API version and compares the runtime, manifests and sample game data against the tested files.
 Run `python -I tools/wasm/check_live.py` from a checkout containing the published build to repeat it.
 
