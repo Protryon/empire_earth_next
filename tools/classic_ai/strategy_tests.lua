@@ -86,6 +86,7 @@ do
     function A.send_push(_, _, e, x, y, ids, n)
         assert(e.player == 3 and x == 20 and y == 22 and ids == roster)
         launched[#launched+1] = n
+        return n
     end
     function A.observe_spots() end
     function ships.move() return state end
@@ -97,9 +98,10 @@ do
     local old_muster, old_target, old_send = A.muster, A.raid_target, A.send_raid
     function A.muster(_, ids) for k, id in ipairs(roster) do ids[k] = id end return #ids end
     function A.raid_target() return {player=3} end
-    function A.send_raid(_, _, _, ids) assert(#ids == 21) end
+    function A.send_raid(_, _, _, ids) assert(#ids == 21) return 20 end
     view.threat_strength = 0
-    assert(S.raid(view, memory) == "sent")
+    local status, sent, expect = S.raid(view, memory)
+    assert(status == "sent" and sent == 20 and expect == 14, "count only the accepted roster")
     A.muster, A.raid_target, A.send_raid = old_muster, old_target, old_send
     view.time = view.time + A.PUSH.check_ms
     roster[24] = 24

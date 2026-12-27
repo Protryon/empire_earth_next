@@ -1467,6 +1467,67 @@ function P.adopt_requests(view, memory)
     end
 end
 
+-- ChooseFavoriteLandType, ChooseFavoriteSeaType and ChooseFavoriteSpaceType (EnterEpoch): EEAIFOFavoriteUnitScreener
+-- with an epoch span of 0 (only the classes of the current epoch, moving, attacking, not citizens, their node not
+-- obsolete) and the domain's IsFavorite screen, grouped by AI line (GetScreenedTypesByLine: a class with no line is
+-- left out); a random line, then a random class of it. Left as it was when none passes. The port had drawn among every
+-- soldier class it could train now: in the Stone Age half its favourites were Prehistoric clubmen and rock throwers,
+-- which its standing army then kept training (AI_RESEARCH 8.83)
+local function choose_favorite(view, domain, ok)
+    local lines = {}
+    for _, c in ipairs(view.costs or {}) do
+        if c.military and not c.building then
+            local k = R.class_of(c.type)
+            local t = U.class_tech(view, c.type)
+            local ak = k.ai_kind or 0
+            if (k.epoch or -1) == view.epoch and k.domain == domain and ak ~= 0 and (k.speed or 0) > 0
+                    and (k.attack or 0) > 0 and k.category ~= "citizen" and k.category ~= "boat"
+                    and t ~= nil and not t.obsolete and ok(c.type) then
+                lines[ak] = lines[ak] or {}
+                local l = lines[ak]
+                l[#l + 1] = c.type
+            end
+        end
+    end
+    local keys = ai.keys(lines)
+    if #keys == 0 then
+        return nil
+    end
+    table.sort(keys)
+    local l = lines[keys[ai.random(1, #keys)]]
+    table.sort(l)
+    return l[ai.random(1, #l)]
+end
+
+function P.choose_favorites(view, memory)
+    local ARMY = require("classic_lua.army")
+    local cp = memory.cp
+    cp.favorite_land = choose_favorite(view, "land", ARMY.favorite_land_ok) or cp.favorite_land
+    cp.favorite_sea = choose_favorite(view, "sea", ARMY.favorite_sea_ok) or cp.favorite_sea
+    cp.favorite_space = choose_favorite(view, "space", ARMY.favorite_space_ok) or cp.favorite_space
+end
+
+function P.prefer_line(view, memory)
+    -- Keep the normal land draw. If it chose a field weapon, try
+    -- a trainable escort before the standing army and attack groups
+    -- can put the whole order on one siege factory. Explicit requests
+    -- for field weapons and the separate siege slots are unchanged.
+    local favorite = memory.cp and memory.cp.favorite_land
+    local field_weapon = 0x0a
+    if favorite and view.era >= ERA.bronze and view.era <= ERA.industrial
+            and R.class_of(favorite).ai_kind == field_weapon and U.hire_for_jobs(memory) then
+        -- From Renaissance the replacement orders use gun infantry.
+        -- Prefer the same recruit here while keeping the spear priority
+        -- for escorts assigned to an actual siege battery.
+        local preferred = view.era >= ERA.renaissance and lines[view.era][1]
+        local line = require("classic_lua.army").escort_class(view, preferred)
+        if line and R.class_of(line).ai_kind ~= field_weapon then
+            memory.cp.favorite_land = line
+            print(string.format("classic_lua army.favorite from=%s to=%s", favorite, line))
+        end
+    end
+end
+
 -- Resource weights for personalities using the original gatherer split.
 -- The economy receives the shares and assigns workers to individual sites.
 local function army_weights(view, memory)
@@ -1488,8 +1549,6 @@ end
 
 function P.forecast(view, memory)
     P.adopt_requests(view, memory)
-    local names = lines[view.era]
-    view.line_infantry = names and names[1]
     local rm, p = R.state(memory), memory.t.personality
     P.spend_income(view, memory)
     if rm.init and view.time >= rm.next_wanted then

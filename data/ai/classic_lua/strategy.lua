@@ -71,45 +71,6 @@ local function retime(view, memory, before)
         memory.t.difficulty, cp.next_attack, civ.next_advance, cp.next_expansion))
 end
 
--- ChooseFavoriteLandType, ChooseFavoriteSeaType and ChooseFavoriteSpaceType (EnterEpoch): EEAIFOFavoriteUnitScreener
--- with an epoch span of 0 (only the classes of the current epoch, moving, attacking, not citizens, their node not
--- obsolete) and the domain's IsFavorite screen, grouped by AI line (GetScreenedTypesByLine: a class with no line is
--- left out); a random line, then a random class of it. Left as it was when none passes. The port had drawn among every
--- soldier class it could train now: in the Stone Age half its favourites were Prehistoric clubmen and rock throwers,
--- which its standing army then kept training (AI_RESEARCH 8.83)
-local function choose_favorite(view, domain, ok)
-    local lines = {}
-    for _, c in ipairs(view.costs or {}) do
-        if c.military and not c.building then
-            local k = R.class_of(c.type)
-            local t = U.class_tech(view, c.type)
-            local ak = k.ai_kind or 0
-            if (k.epoch or -1) == view.epoch and k.domain == domain and ak ~= 0 and (k.speed or 0) > 0
-                    and (k.attack or 0) > 0 and k.category ~= "citizen" and k.category ~= "boat"
-                    and t ~= nil and not t.obsolete and ok(c.type) then
-                lines[ak] = lines[ak] or {}
-                local l = lines[ak]
-                l[#l + 1] = c.type
-            end
-        end
-    end
-    local keys = ai.keys(lines)
-    if #keys == 0 then
-        return nil
-    end
-    table.sort(keys)
-    local l = lines[keys[ai.random(1, #keys)]]
-    table.sort(l)
-    return l[ai.random(1, #l)]
-end
-
-local function choose_favorite_land(view, memory)
-    local cp = memory.cp
-    cp.favorite_land = choose_favorite(view, "land", ARMY.favorite_land_ok) or cp.favorite_land
-    cp.favorite_sea = choose_favorite(view, "sea", ARMY.favorite_sea_ok) or cp.favorite_sea
-    cp.favorite_space = choose_favorite(view, "space", ARMY.favorite_space_ok) or cp.favorite_space
-end
-
 local function events(view, memory)
     local cp = memory.cp
     local list = memory.hits or {}
@@ -380,7 +341,7 @@ function M.push(view, memory)
             ARMY.release_push(view, memory, g, why)
             a.next_push = view.time + (why == "nowhere" and o.check_ms or o.gap_ms)
             a.push_hold = nil
-            return why
+            return why == "home" and "released" or why
         end
         return g.task == "retreat" and "returning" or "active"
     end
@@ -417,8 +378,8 @@ function M.push(view, memory)
     -- Reserve the pool only for an assault we can actually send.
     a.push_hold = true
     if G.role(a, "raid") then return "raid" end
-    ARMY.send_push(view, memory, e, bx, by, ids, n, enemy, towers)
-    return "sent", n, o.min
+    local sent = ARMY.send_push(view, memory, e, bx, by, ids, n, enemy, towers)
+    return "sent", sent, o.min
 end
 
 function M.raid(view, memory)
@@ -429,8 +390,13 @@ function M.raid(view, memory)
     a.raid_t = view.time
     local g = G.role(a, "raid")
     if g then
-        ARMY.follow_raid(view, memory, g)
-        return "active"
+        -- Start one cooldown at the beginning of a retreat. Releasing
+        -- the group at home must not start a second cooldown.
+        local leaving = g.escape_t
+        local released = ARMY.follow_raid(view, memory, g)
+        if not leaving and (g.escape_t or released) then a.next_raid = view.time + o.gap_ms end
+        if released then return "released" end
+        return g.task == "retreat" and "returning" or "active"
     end
     if view.era < ERA.stone or view.time < o.start or view.time < (a.next_raid or 0) then return "timer" end
     if a.push_hold then return "push" end
@@ -468,8 +434,8 @@ function M.raid(view, memory)
     end
     if n <= 0 then return "cover" end
     for k = available, n + 1, -1 do ids[k] = nil end
-    ARMY.send_raid(view, memory, pool, ids, e, warning, x, y)
-    return "sent", n, minimum - o.keep
+    local sent = ARMY.send_raid(view, memory, pool, ids, e, warning, x, y)
+    return "sent", sent, x and 7 or o.min - o.keep
 end
 
 function M.navy(view, memory)
@@ -493,11 +459,22 @@ local function record(view, a, kind, state, available, needed)
         kind, state, available or 0, needed or 0))
 end
 
+-- A successful withdrawal buys time to replace the escort. Hold that
+-- many at home while a new raid forms. A timeout buys no extra cover.
+function M.regroup(view, memory)
+    local returned = ARMY.update_groups(view, memory)
+    if returned then
+        local a = memory.army
+        a.cover_n, a.cover_until = returned, view.time + 10 * 60000
+    end
+end
+
 -- Strategy invokes field operations explicitly. Existing groups still
 -- need navigation and retreat orders while new attacks are suspended.
 -- Finish assigning free troops before pricing any remaining vacancies.
 function M.direct_forces(view, memory)
     MIL.counter_siege(view, memory)
+    P.prefer_line(view, memory)
     local a = ARMY.prepare(view, memory)
     record(view, a, "push", M.push(view, memory))
     record(view, a, "raid", M.raid(view, memory))
@@ -506,7 +483,7 @@ function M.direct_forces(view, memory)
         for _ = 1, 3 do ARMY.form_reserve(view, memory) end
     end
     ARMY.fill_requests(view, memory)
-    ARMY.update_groups(view, memory)
+    M.regroup(view, memory)
     M.reinforce(view, memory, a)
     ARMY.protect_wonders(view, memory)
     local renew = M.order_attack(view, memory, a)
@@ -536,7 +513,7 @@ function M.step(view, memory)
         set_next_attack(view, memory)
         cp.next_expansion = view.time + T.expansion_timer(memory) * 1000
         R.update_groups(view, memory)
-        choose_favorite_land(view, memory)
+        P.choose_favorites(view, memory)
         if view.era == ERA.prehistoric then
             require("classic_lua.spears").start(view, memory)
         end
@@ -595,7 +572,7 @@ function M.step(view, memory)
         cp.epoch, cp.era = view.epoch, view.era
         CIV.epoch_reached(view, memory)
         ARMY.epoch_reached(view, memory)   -- (EECPCombatManager::EpochReached: the WW1 groups)
-        choose_favorite_land(view, memory)
+        P.choose_favorites(view, memory)
         if memory.spears and view.era == ERA.stone then
             Dispatch.needs(view).stone = true
         end

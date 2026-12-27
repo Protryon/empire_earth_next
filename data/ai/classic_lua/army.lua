@@ -1483,6 +1483,8 @@ local function escort_class(view, preferred)
     return choice
 end
 
+M.escort_class = escort_class
+
 local function plan_battery(view, target, sel)
     local held, guns = 0, 0
     local ranged, other, fighters = {}, {}, {}
@@ -2801,6 +2803,7 @@ end
 
 local function update_groups(view, memory)
     local mem = army(memory)
+    local returned
     -- (the transports the crossings hold, for the ferries)
     memory.cross_ships = {}
     for _, g in ipairs(G.all(mem)) do
@@ -2828,8 +2831,7 @@ local function update_groups(view, memory)
                     print(string.format("classic_lua army.returned id=%d n=%d ms=%d home=%d",
                         g.id, #g.units, view.time - g.phase_t, g.task == "defend" and 1 or 0))
                     if g.task == "defend" then
-                        -- Leave room for a replacement before sending another raid.
-                        mem.cover_n, mem.cover_until = #g.units, view.time + 10 * 60000
+                        returned = #g.units
                     end
                     -- On timeout release the soldiers without cancelling their walk.
                     G.disband(mem, g, g.task == "retreat")
@@ -2908,6 +2910,7 @@ local function update_groups(view, memory)
             end
         end
     end
+    return returned
 end
 
 -- DropSpentGroups: the groups without units and without open slots
@@ -4261,7 +4264,6 @@ function M.follow_raid(view, memory, g)
     if g.task == "retreat" and #g.units > 0 then
         if not g.escape_t then
             g.escape_t = view.time
-            a.next_raid = view.time + o.gap_ms
             print(string.format("classic_lua army.raid escape id=%d units=%d", g.id, #g.units))
         end
         local elapsed = view.time - g.escape_t
@@ -4284,7 +4286,7 @@ function M.follow_raid(view, memory, g)
             g.raid_n or 0, alive, g.task ~= o.task and "fled" or (g.state == "arrived" and "nowhere"
             or (alive * 3 < (g.raid_n or 0) and "spent" or "time")), g.task))
         G.disband(a, g, g.escape_t ~= nil and g.task == "retreat")
-        if not g.escape_t then a.next_raid = view.time + o.gap_ms end
+        return true
     end
 end
 
@@ -4311,6 +4313,7 @@ function M.send_raid(view, memory, pool, ids, e, warning, x, y)
     end
     print(string.format("classic_lua army.raid sent=%d enemy=%d town=%d,%d pool=%d", g.raid_n, e.player, e.town_x or -1,
         e.town_y or -1, #pool.units))
+    return g.raid_n
 end
 
 -- New (AI_RESEARCH 8.94): the push. The raids kill gatherers but never take a town, and close games ran to the time
@@ -4639,6 +4642,7 @@ function M.send_push(view, memory, e, bx, by, ids, n, army_foe, tower_foe)
     print(string.format("classic_lua army.push sent=%d enemy=%d at=%d,%d town=%s own=%d army=%d towers=%d cit=%d/%d epoch=%d/%d",
         #take, e.player, bx, by, tostring(e.town_x >= 0), str, army_foe, tower_foe, view.citizens, a.cit_seen[e.player],
         view.epoch, e.epoch or 0))
+    return g.push_n
 end
 
 -- explore.lua's draft with lib.tactics POOL: a pool soldier of the class, out of the pool (nil: none)
@@ -4807,24 +4811,6 @@ end
 
 function M.prepare(view, memory)
     local a = army(memory)
-    -- Keep the normal land draw. If it chose a field weapon, try
-    -- a trainable escort before the standing army and attack groups
-    -- can put the whole order on one siege factory. Explicit requests
-    -- for field weapons and the separate siege slots are unchanged.
-    local favorite = memory.cp and memory.cp.favorite_land
-    local field_weapon = 0x0a
-    if favorite and view.era >= ERA.bronze and view.era <= ERA.industrial
-            and cls(favorite).ai_kind == field_weapon and U.hire_for_jobs(memory) then
-        -- From Renaissance the replacement orders use gun infantry.
-        -- Prefer the same recruit here while keeping the spear priority
-        -- for escorts assigned to an actual siege battery.
-        local preferred = view.era >= ERA.renaissance and view.line_infantry
-        local line = escort_class(view, preferred)
-        if line and cls(line).ai_kind ~= field_weapon then
-            memory.cp.favorite_land = line
-            print(string.format("classic_lua army.favorite from=%s to=%s", favorite, line))
-        end
-    end
     G.init(a)
     refresh_members(view, memory, a)
     pool_step(view, memory)

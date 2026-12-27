@@ -1,12 +1,12 @@
--- Stop at group setup, just after the army chooses its preferred recruit.
+-- Check purchasing's choice of recruit without running the movement pass.
 package.path = "data/ai/?.lua;" .. package.path
 local ERA = require("lib.era")
 local army = dofile(arg[1] or "data/ai/classic_lua/army.lua")
 local U = require("classic_lua.units")
 local R = require("classic_lua.resource")
-local G = require("lib.groups")
-local done, logs = {}, {}
-function G.init() error(done) end
+package.loaded["classic_lua.army"] = army
+local P = require("classic_lua.purchasing")
+local logs
 local say = print
 function print(line) logs[#logs+1] = line end
 ai = {}
@@ -37,9 +37,7 @@ local tune = {epoch_count=15,personality={demand_split=true}}
 local function choose(favorite)
     local memory = {cp={favorite_land=favorite}, t=tune}
     logs = {}
-    require("classic_lua.purchasing").forecast(view, memory)
-    local ok, err = pcall(army.prepare, view, memory)
-    assert(not ok and err == done, tostring(err))
+    P.prefer_line(view, memory)
     assert(#logs == (memory.cp.favorite_land == favorite and 0 or 1))
     return memory.cp.favorite_land
 end

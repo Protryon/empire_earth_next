@@ -3,10 +3,9 @@ package.path = "data/ai/?.lua;" .. package.path
 local A = dofile(arg[1] or "data/ai/classic_lua/army.lua")
 local G = require("lib.groups")
 local ERA = require("lib.era")
-local update = A.update_groups
 package.loaded["classic_lua.army"] = A
 local S = require("classic_lua.strategy")
-local raid = S.raid
+local raid, update = S.raid, S.regroup
 local view = {time=3000000, epoch=2, era=ERA.copper, town_x=5, town_y=5, claim_range=16,
     enemies={{player=2, town_x=65, town_y=64}}, threat_strength=0, army_strength=500}
 local records, moves, stops, releases = {}, {}, 0, 0
