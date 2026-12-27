@@ -79,8 +79,10 @@ for i, name in ipairs({"inf07_arquebus", "inf08_musketeer", "inf09_grenadier"}) 
     view.era, view.epoch = ERA.renaissance+i-1, 5+i
     add(name, view.epoch, 7, 12)
     assert(choose(culverin) == name, name)
-    assert(choose(pikeman) == pikeman, "ordinary favorite remains in place")
+    assert(choose(pikeman) == name and choose(bow) == name, "retire the older land favorites")
+    assert(choose(name) == name and #logs == 0, "keep the gun line without a new draw")
     tech[name].producible = false
+    assert(choose(pikeman) == pikeman, "keep a recruit until an upgrade is available")
     assert(choose(culverin) == pikeman, "keep an available escort while the upgrade is pending")
     tech[name].producible, tech[name].obsolete = true, true
     assert(choose(culverin) == pikeman, "skip obsolete classes")
