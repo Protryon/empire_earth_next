@@ -212,12 +212,7 @@ do
 end
 
 -- Exercise the real raid timer without running unrelated army production.
-local raid_step
-for i = 1, 100 do
-    local name, f = debug.getupvalue(A.step, i)
-    if name == "raid_step" then raid_step = f break end
-end
-assert(raid_step)
+local raid_step = A.raid
 local function retreat()
     view.time = 61000
     local a, g = group("raid")

@@ -4,12 +4,7 @@ package.path = root .. "/?.lua;data/ai/?.lua;" .. package.path
 local G = require("lib.groups")
 local A = require("classic_lua.army")
 local R = require("classic_lua.resource")
-local update
-for i = 1, 100 do
-    local name, f = debug.getupvalue(A.step, i)
-    if name == "update_groups" then update = f break end
-end
-assert(update)
+local update = A.update_groups
 
 local view = {time=100000, town_x=37, town_y=71, enemies={{player=3, town_x=61, town_y=52}}}
 local ship = {id=1, player=1, type="ship", category="ship", x=24, y=46, hp=250, attack=12, action="idle"}

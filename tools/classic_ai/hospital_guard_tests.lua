@@ -9,7 +9,7 @@ local function upvalue(fn, name)
     end
 end
 
-local rest = upvalue(Army.step, "guard_rest")
+local rest = upvalue(Army.move_groups, "guard_rest")
 local G = require("lib.groups")
 local U = require("classic_lua.units")
 local R = require("classic_lua.resource")

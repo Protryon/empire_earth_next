@@ -523,7 +523,7 @@ local function find(fn, name)
         end
     end
 end
-local post = assert(find(army.step, "worker_post"))
+local post = assert(find(army.update_groups, "worker_post"))
 local threat = true
 function R.drops(food)
     assert(food)

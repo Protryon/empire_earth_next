@@ -10,7 +10,7 @@ local function find(fn, key)
         if key == name then return value end
     end
 end
-local plan = find(find(find(A.step, "attack"), "create_group"), "plan_battery")
+local plan = find(find(A.attack_player, "create_group"), "plan_battery")
 local CAT, TREB = "gun_siege04_catapult", "gun_siege06_trebuchet"
 local data, tech, seen = {}, {}, {}
 local v = {epoch=3, costs={}}

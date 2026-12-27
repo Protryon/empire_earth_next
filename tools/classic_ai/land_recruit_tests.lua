@@ -38,7 +38,7 @@ local function choose(favorite)
     local memory = {cp={favorite_land=favorite}, t=tune}
     logs = {}
     require("classic_lua.purchasing").forecast(view, memory)
-    local ok, err = pcall(army.step, view, memory)
+    local ok, err = pcall(army.prepare, view, memory)
     assert(not ok and err == done, tostring(err))
     assert(#logs == (memory.cp.favorite_land == favorite and 0 or 1))
     return memory.cp.favorite_land

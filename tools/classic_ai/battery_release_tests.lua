@@ -13,7 +13,7 @@ local function capture(fn, name, substitute)
         end
     end
 end
-local fill = capture(Army.step, "fill_requests")
+local fill = Army.fill_requests
 local cat, treb, cannon = "gun_siege04_catapult", "gun_siege06_trebuchet", "gun_siege07_basilisk_cannon"
 local age = {[cat]=3, [treb]=5, [cannon]=6}
 local queue, taken, pool, cancelled, orders, blocked, inside

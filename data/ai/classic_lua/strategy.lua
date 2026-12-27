@@ -114,7 +114,6 @@ local function choose_favorite_land(view, memory)
     cp.favorite_space = choose_favorite(view, "space", ARMY.favorite_space_ok) or cp.favorite_space
 end
 
--- KeepStandingArmy: the personality's standing_army per worker, up to the military room, 5 at a time, of the favourite
 local function events(view, memory)
     local cp = memory.cp
     local list = memory.hits or {}
@@ -282,6 +281,106 @@ local function nomad_bootstrap(view, memory)
     P.first_town(view, memory, avail, sites)
 end
 
+-- Decide who to fight before asking for a formation. Prefer the nearest
+-- known building. A sustained threat can redirect the attack to the
+-- player that dealt the most damage. Break distance ties by player ID.
+function M.attack_target(view, memory, a)
+    local b = memory.t.behavior
+    local humans, computers = ARMY.enemies()
+    local list = computers
+    if #humans > 0 and not (#computers > 0 and T.random_k() < b.computer_aggression_k // 100) then
+        list = humans
+    end
+    if #list == 0 then return nil end
+    local tx, ty = R.town(view)
+    local near, distance, threat, most = nil, nil, nil, 0
+    for _, player in ipairs(list) do
+        for _, site in ipairs(ARMY.enemy_file(memory, player).buildings or {}) do
+            local d = R.d2(site.x, site.y, tx, ty)
+            if not distance or d < distance or d == distance and player < near then
+                near, distance = player, d
+            end
+        end
+        local damage = a.damage[player] or 0
+        if damage > most then threat, most = player, damage end
+    end
+    if not near then
+        for _, enemy in ipairs(view.enemies or {}) do
+            if (enemy.town_x or -1) >= 0 then
+                for _, player in ipairs(list) do
+                    if enemy.player == player then near = player; break end
+                end
+            end
+            if near then break end
+        end
+    end
+    local roll = T.random_k()
+    if threat and (not near or roll > (b.attack_to_claim_resource_chance + b.attack_enemy_chance) * 1000) then
+        return threat
+    end
+    return near or list[ai.random(1, #list)]
+end
+
+-- Emergency defense keeps the attack timer due. A delayed attack can
+-- resume immediately after the alert clears. Renew the timer only after
+-- a normal evaluation or a wonder response.
+function M.order_attack(view, memory, a)
+    if R.town(view) == nil or view.time < memory.cp.next_attack and not a.was_attacked then return end
+    if not Dispatch.offense_ready(memory, "attack") then return end
+    if a.was_attacked then
+        ARMY.attack_wonder_racer(view, memory)
+    else
+        local target = M.attack_target(view, memory, a)
+        local p = memory.t.personality
+        local peace = view.era <= ERA.prehistoric and not p.prehistoric_attacks
+            or view.era == ERA.stone and not p.stone_attacks
+        if target and not peace then ARMY.attack_player(view, memory, target) end
+    end
+    return true
+end
+
+-- Review the whole player's commitments on one clock, including allied
+-- aid and specialist forces. The initial stagger prevents every seat
+-- from running its first town review on the same tick.
+function M.reinforce(view, memory, a)
+    if view.time < (memory.me + 5) * 1000 then return end
+    local cp, b = memory.cp, memory.t.behavior
+    if not cp.next_aid then
+        cp.next_aid = view.time + T.random(b.replenish_delay_min, b.replenish_delay_max) * 60000
+    end
+    if view.time < a.next_defense or not cp.defense_enabled or R.town(view) == nil then return end
+    a.next_defense = view.time + 8000
+    ARMY.support_towns(view, memory)
+    ARMY.aid_allies(view, memory)
+    if view.time >= cp.next_aid then ARMY.plan_aid(view, memory) end
+    ARMY.retaliate(view, memory)
+    ARMY.naval_defense(view, memory)
+    ARMY.space_defense(view, memory)
+    ARMY.specials(view, memory)
+end
+
+-- Strategy invokes field operations explicitly. Existing groups still
+-- need navigation and retreat orders while new attacks are suspended.
+-- Finish assigning free troops before pricing any remaining vacancies.
+function M.direct_forces(view, memory)
+    MIL.counter_siege(view, memory)
+    local a = ARMY.prepare(view, memory)
+    ARMY.push(view, memory)
+    ARMY.raid(view, memory)
+    if memory.t.deathmatch and not a.built_up then
+        a.built_up = true
+        for _ = 1, 3 do ARMY.form_reserve(view, memory) end
+    end
+    ARMY.fill_requests(view, memory)
+    ARMY.update_groups(view, memory)
+    M.reinforce(view, memory, a)
+    ARMY.protect_wonders(view, memory)
+    local renew = M.order_attack(view, memory, a)
+    ARMY.move_groups(view, memory)
+    if renew then set_next_attack(view, memory) end
+    SEA.step(view, memory)
+end
+
 function M.step(view, memory)
     R.bind_classes(memory)
     U.bind_tree(memory)
@@ -374,10 +473,7 @@ function M.step(view, memory)
     P.forecast(view, memory)
     E.update(view, memory)
     EXPLORE.step(view, memory)
-    MIL.counter_siege(view, memory)
-    ARMY.step(view, memory)
-    if view.needs.attack_cycle then set_next_attack(view, memory) end
-    SEA.step(view, memory)
+    M.direct_forces(view, memory)
     P.step(view, memory)
 
     if view.time % 60000 < 1000 then

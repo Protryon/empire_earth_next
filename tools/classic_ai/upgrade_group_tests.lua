@@ -9,7 +9,7 @@ local function upvalue(fn, name)
     end
 end
 
-local refresh = upvalue(Army.step, "refresh_members")
+local refresh = upvalue(Army.prepare, "refresh_members")
 local G = require("lib.groups")
 local members = upvalue(G.add, "members")
 local view, memory = {time = 1000}, {me = 1}
@@ -81,10 +81,10 @@ assert(#members(old) == 1 and old.lost == 1)
 print("Classic upgraded group members passed")
 
 -- A soldier can die after the last group step but before a release or
--- march. Army.step decides both before lib.groups updates the roster.
-local fill = upvalue(Army.step, "fill_requests")
-local update = upvalue(Army.step, "update_groups")
-local pop = upvalue(upvalue(Army.step, "unit_allowance"), "groups_pop")
+-- march. The strategy assigns both before lib.groups updates the roster.
+local fill = Army.fill_requests
+local update = Army.update_groups
+local pop = upvalue(upvalue(Army.move_groups, "unit_allowance"), "groups_pop")
 local function replace(fn, key, value)
     for i = 1, math.huge do
         local name = debug.getupvalue(fn, i)

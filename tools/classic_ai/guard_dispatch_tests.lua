@@ -15,8 +15,8 @@ local function binding(fn, name)
         if key == name then return value end
     end
 end
-local deploy = A.step
-for _, name in ipairs({"defense", "update_packages", "gather", "deploy"}) do
+local deploy = A.support_towns
+for _, name in ipairs({"update_packages", "gather", "deploy"}) do
     deploy = binding(deploy, name)
 end
 

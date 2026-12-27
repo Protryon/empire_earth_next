@@ -10,8 +10,8 @@ local function binding(fn, key)
         if name == key then return value end
     end
 end
-local raid = binding(A.step, "raid_step")
-local refresh = binding(A.step, "refresh_members")
+local raid = A.raid
+local refresh = binding(A.prepare, "refresh_members")
 local view = {time = 3000000, epoch = 2, era = ERA.copper, town_x = 5, town_y = 5,
               enemies = {{player = 2, town_x = 65, town_y = 64}}, threat_strength = 0}
 local promoted = false

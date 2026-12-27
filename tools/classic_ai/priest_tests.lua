@@ -11,9 +11,9 @@ local function up(fn, key)
         if name == key then return value end
     end
 end
-local create = up(up(Army.step, "attack"), "create_group")
+local create = up(Army.attack_player, "create_group")
 local allocate = up(up(create, "select_units"), "special_slots")
-local fill = up(Army.step, "fill_requests")
+local fill = Army.fill_requests
 local b = {priest_chance_k=1000, priest_pop_percentage_k=20, priest_max_per_group=3,
            prophet_chance_k=1000, prophet_pop_percentage_k=200, prophet_max_per_group=1}
 local view = {time=0, player=1, epoch=2, era=2, epoch_count=15, population=15, population_cap=400,

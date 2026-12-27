@@ -10,8 +10,8 @@ local function binding(fn, key)
         if name == key then return value end
     end
 end
-local raid, push = binding(A.step, "raid_step"), binding(A.step, "push_step")
-local update = binding(A.step, "update_groups")
+local raid, push = A.raid, A.push
+local update = A.update_groups
 local assign = binding(update, "assign_task")
 local cross = binding(update, "cross_step")
 

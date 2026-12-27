@@ -4038,18 +4038,8 @@ local function check_raids(view, memory)
     a.next_raid_check = view.time + 300000
 end
 
-local function defense(view, memory)
-    local cp = memory.cp
+function M.support_towns(view, memory)
     local a = army(memory)
-    local b = memory.t.behavior
-    if cp.next_aid == nil then
-        -- (the first PlanAid after the replenishment delay)
-        cp.next_aid = view.time + T.random(b.replenish_delay_min, b.replenish_delay_max) * 60000
-    end
-    if view.time < a.next_defense or not cp.defense_enabled or R.town(view) == nil then
-        return
-    end
-    a.next_defense = view.time + 8000
     update_packages(view, memory)
     -- AidOwnTowns
     local list = towns()
@@ -4058,90 +4048,11 @@ local function defense(view, memory)
             send_aid(view, memory, list[k], false)
         end
     end
-    aid_allies(view, memory)
-    if view.time >= cp.next_aid then
-        plan_aid(view, memory)
-    end
-    check_raids(view, memory)
-    check_naval(view, memory)
-    check_space(view, memory)
-    check_specials(view, memory)
 end
 
--- ---------------------------------------------------------------------------------------------------------------
--- The attack (EECPCombatManager::Update when IsAttackDue)
-
-local function attack(view, memory)
-    local cp = memory.cp
-    local a = army(memory)
-    if R.town(view) == nil or (view.time < cp.next_attack and not a.was_attacked) then
-        return
-    end
-    if not M.dispatch.offense_ready(memory, "attack") then return end
-    if a.was_attacked then
-        -- (Update after a wonder response: the leading wonder racer's nearest wonder, the ICBM at it)
-        attack_wonder_racer(view, memory)
-        M.dispatch.needs(view).attack_cycle = true
-        return
-    end
-    local b = memory.t.behavior
-    local humans, computers = enemies()
-    local list = computers
-    if #humans > 0 and #computers > 0 and T.random_k() < b.computer_aggression_k // 100 then   -- (mComputerAggression x 0.01: 10 -> 10%)
-        list = computers
-    elseif #humans > 0 then
-        list = humans
-    end
-    if #list > 0 then
-        -- theLargest: the enemy whose land overlaps the own (DEVIATION: the nearest known building within the own
-        -- reach), else the nearest; theAided: the enemy that did the most damage
-        local tx, ty = R.town(view)
-        local largest, ld = nil, nil
-        for _, p in ipairs(list) do
-            local f = file_of(memory, p)
-            for _, bld in ipairs(f.buildings or {}) do
-                local d = d2(bld.x, bld.y, tx, ty)
-                if ld == nil or d < ld or (d == ld and p < largest) then
-                    largest, ld = p, d
-                end
-            end
-        end
-        if largest == nil then
-            for _, e in ipairs(view.enemies or {}) do
-                for _, p in ipairs(list) do
-                    if e.player == p and (e.town_x or -1) >= 0 and largest == nil then
-                        largest = p
-                    end
-                end
-            end
-        end
-        local aided, most = nil, 0
-        for _, p in ipairs(list) do
-            local dmg = a.damage[p] or 0
-            if dmg > 0 and (aided == nil or dmg > most) then
-                aided, most = p, dmg
-            end
-        end
-        -- theWeakest (the enemy short of a resource the player needs): NOT STARTED, fog
-        local second = b.attack_to_claim_resource_chance + b.attack_enemy_chance
-        local roll = T.random_k()
-        local choice
-        if largest ~= nil then
-            choice = (aided ~= nil and roll > second * 1000) and aided or largest
-        else
-            choice = aided
-        end
-        if choice == nil then
-            choice = list[ai.random(1, #list)]
-        end
-        local p = memory.t.personality
-        local peace = (view.era <= ERA.prehistoric and not p.prehistoric_attacks) or (view.era == ERA.stone and not p.stone_attacks)
-        if not peace then
-            create_group(view, memory, 0, 2, choice, "attack")
-            icbm_at_player(memory, choice)
-        end
-    end
-    M.dispatch.needs(view).attack_cycle = true
+function M.attack_player(view, memory, target)
+    create_group(view, memory, 0, 2, target, "attack")
+    icbm_at_player(memory, target)
 end
 
 -- NoteThreat: the own citizens lost per 9-tile region (where they were last hit); past 20 the nearest army group
@@ -4986,7 +4897,7 @@ function M.review_dispatch(view, memory, a)
     end
 end
 
-function M.step(view, memory)
+function M.prepare(view, memory)
     local a = army(memory)
     -- Keep the normal land draw. If it chose a field weapon, try
     -- a trainable escort before the standing army and attack groups
@@ -5010,21 +4921,29 @@ function M.step(view, memory)
     refresh_members(view, memory, a)
     pool_step(view, memory)
     M.review_dispatch(view, memory, a)
-    push_step(view, memory)
-    raid_step(view, memory)
-    if memory.t.deathmatch and not a.built_up then
-        a.built_up = true
-        for _ = 1, 3 do
-            build_up(view, memory)
-        end
-    end
-    fill_requests(view, memory)
-    update_groups(view, memory)
-    if view.time >= (memory.me + 5) * 1000 then
-        defense(view, memory)   -- (the defence commander's first update at the player id + 5 s)
-    end
-    update_wonders(view, memory)
-    attack(view, memory)
+    return a
+end
+
+-- Field operations are called by the player strategy. Formation upkeep
+-- and movement must run even on a step with no new strategic orders.
+M.enemies = enemies
+M.enemy_file = file_of
+M.push = push_step
+M.raid = raid_step
+M.form_reserve = build_up
+M.fill_requests = fill_requests
+M.update_groups = update_groups
+M.protect_wonders = update_wonders
+M.attack_wonder_racer = attack_wonder_racer
+M.aid_allies = aid_allies
+M.plan_aid = plan_aid
+M.retaliate = check_raids
+M.naval_defense = check_naval
+M.space_defense = check_space
+M.specials = check_specials
+
+function M.move_groups(view, memory)
+    local a = army(memory)
     drop_spent(view, memory)
     -- (a sub-group waiting for its first units is no lib.groups group yet: lib.groups drops empty groups)
     local parked, waiting = {}, {}

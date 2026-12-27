@@ -3,15 +3,8 @@ package.path = "data/ai/?.lua;" .. package.path
 local A = dofile(arg[1] or "data/ai/classic_lua/army.lua")
 local G = require("lib.groups")
 local ERA = require("lib.era")
-local function binding(fn, key)
-    for i = 1, math.huge do
-        local name, value = debug.getupvalue(fn, i)
-        assert(name, key)
-        if name == key then return value end
-    end
-end
-local update = binding(A.step, "update_groups")
-local raid = binding(A.step, "raid_step")
+local update = A.update_groups
+local raid = A.raid
 local view = {time=3000000, epoch=2, era=ERA.copper, town_x=5, town_y=5, claim_range=16,
     enemies={{player=2, town_x=65, town_y=64}}, threat_strength=0, army_strength=500}
 local records, moves, stops, releases = {}, {}, 0, 0

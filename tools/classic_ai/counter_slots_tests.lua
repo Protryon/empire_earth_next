@@ -104,7 +104,7 @@ local sea = army.select_naval(view, memory, 4, enemy, 100, {{id = 13, type = "bo
 assert(table.concat(sea.slots, ",") == "boat,escort,escort")
 
 -- A mixed force can be short of its goal. Each trace belongs to one subgroup.
-local create = assert(find(army.step, "create_group", {}))
+local create = assert(find(army.attack_player, "create_group", {}))
 view.town_x, view.town_y, view.era = 10, 9, 3
 ai.time = function() return 0 end
 ai.me = function() return 1 end
