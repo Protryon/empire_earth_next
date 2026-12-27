@@ -1,5 +1,9 @@
 # Classic AI campaign
 
+Classic now [selects free crews before issuing orders](CLASSIC_CREW_ORDERS.md).
+This eliminated the 53 conflicting assignments observed on 16 starts
+without blocking a worker from finishing the same foundation.
+
 Classic now [leaves woodcutters an exit](CLASSIC_WOOD_EXITS.md)
 when placing storage or a first factory against a forest. On the eight
 maps with the most garrison traffic, orders fell from 1,278 to 353.

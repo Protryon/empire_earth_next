@@ -108,6 +108,17 @@ have their own helpers. They supply candidates and execute movement.
 Add new spending decisions to purchasing, including their priority,
 eligibility, quantity and expiry.
 
+### Construction and garrison crews
+
+A [shared worker assignment](CLASSIC_CREW_ORDERS.md) lasts for one
+strategy update. After an accepted order, the same worker can help
+finish that foundation but cannot be sent to another site. Choose
+a free worker before forming a crew. Check the whole group again
+in `P.send_crew` before issuing the command. A partial receipt
+protects the proposed group from new work this step without guessing
+which members actually left their jobs. Failed orders claim nobody.
+Only a complete receipt removes named workers from the previous job.
+
 ## State and diagnostics
 
 `issue` reads the live balance after accepted commands. An estimate
