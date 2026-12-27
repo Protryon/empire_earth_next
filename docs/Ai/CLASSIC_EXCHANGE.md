@@ -1,5 +1,8 @@
 # What a fight costs Classic
 
+[Adjusting for unused wood](CLASSIC_STOCKPILES.md) tests whether either
+player can actually use the extra production implied by their deposits.
+
 [Before and after shared strategy](CLASSIC_ARCHITECTURE_RESULTS.md)
 compares the defaults with both earlier policies across 32 maps,
 including 16 fresh maps and an audit of home recalls.

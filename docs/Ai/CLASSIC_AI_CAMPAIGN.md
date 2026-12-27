@@ -1,5 +1,10 @@
 # Classic AI campaign
 
+[Deposits and unused wood](CLASSIC_STOCKPILES.md) checks purchases,
+opening and ending stocks, gold and iron on both sides. The larger
+gains since shared strategy hold up. The latest worker changes mostly
+added wood to storage.
+
 Classic now [selects free crews before issuing orders](CLASSIC_CREW_ORDERS.md).
 This eliminated the 53 conflicting assignments observed on 16 starts
 without blocking a worker from finishing the same foundation.

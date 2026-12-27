@@ -13,6 +13,10 @@ This measures all of the policy changes since the architecture work began.
 It cannot assign a gain to the reorganization alone. The policies were
 frozen before playing 2984–2999.
 
+After [excluding added wood stock](CLASSIC_STOCKPILES.md) on both
+sides, the four-hour net gain is +17,672 on average and +11,481 at
+the median. With all wood deposits excluded it is +16,320 / +6,896.
+
 ## Three hours
 
 The record gives wins, losses and games still in progress in that order.

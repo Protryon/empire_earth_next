@@ -99,6 +99,21 @@ gives +1,093 and +5,329. Excluding stock growth in all five resources
 gives −2,092 and −2,722. The order fix has a direct benefit but these
 games provide little evidence of better economic performance.
 
+### Later games
+
+On [eight further maps](results/classic_crew_fresh.csv) compare the
+same combined changes against `aa064895e9`. The
+[stock comparison](CLASSIC_STOCKPILES.md) covers all 24 and reports the
+new maps separately. The smaller sample overstated the economic benefit.
+
+We also [replayed all nine timeouts](results/classic_crew_longer.csv) on
+3000–3007 through four hours, verifying all 113,850 original checks.
+The placement-only version finished with five wins and two losses,
+the crew version with four wins and one loss. On 3006 both lost,
+at minutes 198 and 150 respectively. On 3002 a loss became a
+timeout and on 3007 a win became a timeout. The net change after
+discounting wood stock was −4,427 on average and −8,263 at the median.
+
 ## Replay
 
 Use the [same simulator, opponent, seats and resources](CLASSIC_WOOD_EXITS.md#replay)
