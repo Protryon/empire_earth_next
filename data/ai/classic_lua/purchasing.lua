@@ -704,7 +704,7 @@ function P.can_afford(view, memory, cost, n, class, is_epoch)
                 if #rm.lists[kind] == 1
                         and (reserved[kind] or 0) > view.stock[kind] + 3 * (view.income[kind] or 0)
                         and draws_on(view.stock, cost, n, reserved, share)
-                        and view.army_count + U.military_in_production_now(view) + n <= 16 then
+                        and view.army_count + U.military_in_production_now(view, "land") + n <= 16 then
                     R.memo("metal_guard", function()
                         print(string.format("classic_lua defense.thin metal=%s army=%d class=%s n=%d",
                             kind, view.army_count, class, n))
@@ -1048,7 +1048,7 @@ local function relief(view, memory, um)
     for _, r in ipairs(RES) do
         if (goal[r] or 0) > view.stock[r] + 3 * (view.income[r] or 0) then slow = r; break end
     end
-    if not slow or U.military_in_production_now(view) > 0 then return end
+    if not slow or U.military_in_production_now(view, "land") > 0 then return end
     -- Only use an existing request at an idle producer. The ordinary
     -- pass has already tried the normal budget and citizen orders.
     for e = 1, view.epoch + 1 do
@@ -1119,7 +1119,7 @@ end
 function P.alternate_defender(view, memory, um)
     if view.era < ERA.copper or view.time % 5000 > 1050 or not U.hire_for_jobs(memory)
             or view.army_count >= 8 or not D.home_under_attack(memory)
-            or view.threat_strength <= view.army_strength or U.military_in_production_now(view) > 0 then return end
+            or view.threat_strength <= view.army_strength or U.military_in_production_now(view, "land") > 0 then return end
     local share, goal = P.reserve_share(view, memory)
     if not goal or share ~= 1000 then return end
     local deadline = P.reserve_deadline(view, goal)
@@ -1323,7 +1323,7 @@ local function standing(view, memory, um, room, workers)
     um.next_standing = view.time + 5000
     local limit = P.army_limit(view.population_cap, view.era)
     if view.army_count >= limit then return end
-    local field = view.army_count + U.military_in_production_now(view)
+    local field = view.army_count + U.military_in_production_now(view, "land")
     if field >= limit then return end
     local options = {}
     for i, name in ipairs(names) do

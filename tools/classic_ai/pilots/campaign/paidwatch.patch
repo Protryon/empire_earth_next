@@ -1,0 +1,15 @@
+--- a/data/ai/classic_lua/units.lua
++++ b/data/ai/classic_lua/units.lua
+@@ -175,7 +175,11 @@
+     local function count(tid)
+         local t = tid ~= nil and tree.byId ~= nil and tree.byId[tid] or nil
+         if t ~= nil and t.makes ~= nil and M.is_military_class(t.makes) then
+-            if not domain or R.class_of(t.makes).domain == domain then n = n + 1 end
++            n = n + 1
++            if domain and R.class_of(t.makes).domain ~= domain then
++                print(string.format("classic_lua army.outside name=%s tech=%d domain=%s army=%d",t.makes,tid,
++                    R.class_of(t.makes).domain or "-",view.army_count))
++            end
+         end
+     end
+     for k = 1, #ids do

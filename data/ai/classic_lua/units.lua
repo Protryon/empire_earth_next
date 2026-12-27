@@ -161,8 +161,10 @@ function M.military(view, memory, requests)
     return requests and n + M.requested_military(memory) or n
 end
 
--- Include the active trainee and paid orders behind it.
-function M.military_in_production_now(view)
+-- Include the active trainee and paid orders behind it. Use the same
+-- land forces as view.army_count when sizing field replacements. The
+-- general training pipeline still counts every military domain.
+function M.military_in_production_now(view, domain)
     local n = 0
     local ids = ai.units{category = "building", built = true}
     if #ids == 0 then
@@ -173,7 +175,7 @@ function M.military_in_production_now(view)
     local function count(tid)
         local t = tid ~= nil and tree.byId ~= nil and tree.byId[tid] or nil
         if t ~= nil and t.makes ~= nil and M.is_military_class(t.makes) then
-            n = n + 1
+            if not domain or R.class_of(t.makes).domain == domain then n = n + 1 end
         end
     end
     for k = 1, #ids do
