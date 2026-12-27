@@ -103,6 +103,15 @@ intervals it records the following fields.
   `producer` includes a failed attempt. `cap` means no population room.
   `epoch` is a future order. `next` was submitted after the funding pass.
 
+For a playtest, choose a single AI seat and a time range. The report
+checks that the counts by reason account for every pending unit. The
+queue averages include repeated observations of the same wait. Command
+totals include the complete interval ending at each selected sample.
+
+```sh
+python3 -IB tools/classic_ai/purchasing_report.py game.log --seat 2 --from-ms 3600000
+```
+
 ## Verification
 
 Run from the repository root with Lua 5.5 and Python 3.
