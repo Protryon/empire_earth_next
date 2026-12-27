@@ -263,7 +263,7 @@ impl<M: Message> ClientHandle<M> {
     pub fn disconnect(&self) -> Result<(), NetError> {
         self.live().ok_or(NetError::Gone)?.disconnect()
     }
-    /// `ProcessUserInput`: [`NetError::Engine`] for an input throttled or not sendable (7) or a failed send.
+    /// Returns [`NetError::Dropped`] for throttled or unsendable input and [`NetError::Protocol`] if the send fails.
     pub fn process_user_input(&self, msg: M, receiver: Option<NetSlot>, guaranteed: bool) -> Result<(), NetError> {
         self.live().ok_or(NetError::Gone)?.process_user_input(msg, receiver, guaranteed)
     }

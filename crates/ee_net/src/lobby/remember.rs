@@ -29,7 +29,7 @@ impl RememberStore {
         Self { path: None }
     }
 
-    /// [`FILE_NAME`] in `profile` (the player's folder, `<data root>/Users/<player>`).
+    /// Store the session in `lobby_session.yaml` under the player's profile folder.
     pub fn in_profile(profile: impl AsRef<Path>) -> Self {
         Self { path: Some(profile.as_ref().join(FILE_NAME)) }
     }
