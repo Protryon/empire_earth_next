@@ -33,7 +33,7 @@ def receipts(lines, seat, end, classes):
             order = orders.TRAIN.match(body)
             if order and order[4] == "ok" and classes.get(int(order[2])) in march.GUNS:
                 qty, tech, count = map(int, order.group(1, 2, 3))
-                guns.extend([ms] * count)
+                guns.extend([ms] * orders.training_receipt.accepted(qty, count))
                 stock = orders.STOCK.search(body)
                 if qty == count == 1 and stock:
                     receipt = (ms, tech, int(stops.game_log.kv(body)["first"]), stock.groups())

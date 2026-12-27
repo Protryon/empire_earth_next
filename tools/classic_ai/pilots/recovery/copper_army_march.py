@@ -6,11 +6,11 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(1, str(Path(__file__).resolve().parents[2]))
+from artillery import GUNS
 import copper_counterfire as cf
 
 escort = cf.escort
-GUNS = {"gun_siege13_paladin_cannon", "gun_siege10_howitzer_cannon", "gun_siege09_serpentine_cannon",
-        "gun_siege07_basilisk_cannon", "gun_siege06_trebuchet", "gun_siege04_catapult"}
 
 
 def decisions(lines, seat, *, prefixes=("army.", "fort.mix ")):

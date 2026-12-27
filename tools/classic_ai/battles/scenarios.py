@@ -11,9 +11,9 @@ import sys
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import exchange
+from artillery import BASILISK, BOMBARD, CATAPULT as GUN, SERPENTINE, TO_INDUSTRIAL as GUNS, TREBUCHET
 
 MAX_SIDE = 48
-GUN = "gun_siege04_catapult"
 RAM = "siege04_ram"
 TOWER = "b_guard_tower_bronze"
 WALL = "b_wall_bronze"
@@ -36,10 +36,6 @@ DARK = (PILUM, CATAPHRACT, BARBARIAN, COMPOSITE)
 PIKEMAN = "inf06_pikeman"
 HALBERDIER = "inf08_halberdier"
 GRENADIER = "inf09_grenadier"
-TREBUCHET = "gun_siege06_trebuchet"
-BASILISK = "gun_siege07_basilisk_cannon"
-SERPENTINE = "gun_siege09_serpentine_cannon"
-GUNS = (GUN, TREBUCHET, BASILISK, SERPENTINE)
 EARLY_TOWERS = ("b_guard_tower_paleo", "b_guard_tower_copper")
 TOWERS = (TOWER, "b_guard_tower_middle", "b_guard_tower_imperial", *EARLY_TOWERS)
 WALLS = (WALL, "b_wall_middle", "b_wall_imperial")

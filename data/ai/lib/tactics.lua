@@ -63,9 +63,12 @@ local SIEGE_MS, SIEGE_NEAR = 2000, 40
 local HURT_MS, HURT_BACK, HURT_MAX = 15000, 6, 12
 local WEAK_R, WEAK_MARGIN = 60, 6
 
+-- Both factory lines use ammunition that does triple damage to
+-- towers. Rams and anti-infantry field guns cannot fill this role.
 local SIEGE = {gun_siege13_paladin_cannon = true, gun_siege10_howitzer_cannon = true,
                gun_siege09_serpentine_cannon = true, gun_siege07_basilisk_cannon = true, gun_siege06_trebuchet = true,
-               gun_siege04_catapult = true}
+               gun_siege04_catapult = true, gun_artillery08_bombard = true,
+               gun_artillery10_artillery = true, gun_artillery13_colossus = true}
 M.SIEGE = SIEGE
 
 function M.configure(opts)

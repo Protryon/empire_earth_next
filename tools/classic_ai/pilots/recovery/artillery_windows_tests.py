@@ -20,6 +20,13 @@ class Orders(unittest.TestCase):
         lines = [line(5, RECEIPT), line(5, EXTRA), line(7, RECEIPT), line(8, EXTRA, 2)]
         self.assertEqual(report.receipts(lines, 1, 20, {4028: GUN}), ([5, 7], [(5, 4028, 96, 59)]))
 
+    def test_queue_growth_counts_actual_guns(self):
+        partial = RECEIPT.replace("b=1", "b=3")
+        lines = [line(5, partial), line(8, partial.replace("n=1", "n=2"))]
+        self.assertEqual(report.receipts(lines, 1, 20, {4028: GUN}), ([5, 8, 8], []))
+        with self.assertRaisesRegex(ValueError, "matching payment"):
+            report.receipts([line(5, partial), line(5, EXTRA)], 1, 20, {4028: GUN})
+
     def test_require_proof(self):
         for lines in ([line(5, EXTRA)], [line(5, RECEIPT), line(6, EXTRA)],
                       [line(5, RECEIPT), line(5, EXTRA, gold=18)],
