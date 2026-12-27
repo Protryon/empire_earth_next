@@ -1,5 +1,10 @@
 # Classic AI campaign
 
+[The first Classic of this campaign against December 27](CLASSIC_GENERATIONS.md)
+covers eight maps in both seat orders. By minute 150 current Classic
+had nine wins, zero losses and seven unfinished. Two older economies
+were still far ahead at four hours.
+
 [Deposits and unused wood](CLASSIC_STOCKPILES.md) checks purchases,
 opening and ending stocks, gold and iron on both sides. The larger
 gains since shared strategy hold up. The latest worker changes mostly
