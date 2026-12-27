@@ -1,0 +1,38 @@
+--- a/data/ai/classic_lua/army.lua
++++ b/data/ai/classic_lua/army.lua
+@@ -2227,6 +2227,26 @@
+     return true
+ end
+
++-- Contact on the road can end long before the army reaches its
++-- objective. Keep the march and its progress clock if the target
++-- is still known. An alarm, a paused attack or a new mission wins.
++local function keep_advance(view, memory, g)
++    if g.task ~= "attack" or g.state ~= "moving" or g.mission ~= 2 or g.role ~= "army"
++        or not g.task_t or view.time - g.task_t >= 60000
++        or g.air or g.sea or g.goto_x or g.wonder_id or g.cover_landing or g.crossing
++        or not g.cx or g.x ~= g.last_x or g.y ~= g.last_y or d2(g.cx,g.cy,g.x,g.y) <= 12^2
++        or M.dispatch.home_under_attack(memory) or not M.dispatch.objective_ready(memory,g.x,g.y)
++        or not U.hire_for_jobs(memory) then return false end
++    for _, building in ipairs(file_of(memory,g.enemy).buildings or {}) do
++        if building.x == g.x and building.y == g.y then
++            print(string.format("classic_lua army.continue id=%d here=%d,%d at=%d,%d n=%d",
++                g.id,g.cx,g.cy,g.x,g.y,#g.units))
++            return true
++        end
++    end
++    return false
++end
++
+ -- AssignLandTask: an attack (mission 0 or 2) goes for the target's territory (the weakest region first); else the
+ -- defence ladder; else back to the rally point. A sea sub-group: AssignSeaTask
+ local function assign_task(view, memory, g)
+@@ -2890,7 +2910,7 @@
+                 g.was_fighting = g.state == "fighting"
+                 if g.task == "attack" and M.made_peace(view, g.enemy) then
+                     assign_task(view, memory, g)
+-                elseif fought and not g.sea and g.mission ~= 3 then
++                elseif fought and not g.sea and g.mission ~= 3 and not keep_advance(view, memory, g) then
+                     assign_task(view, memory, g)
+                 elseif g.task == "attack" and g.state == "arrived" then
+                     assign_task(view, memory, g)

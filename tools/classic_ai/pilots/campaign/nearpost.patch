@@ -1,0 +1,45 @@
+--- a/data/ai/classic_lua/army.lua
++++ b/data/ai/classic_lua/army.lua
+@@ -2229,7 +2229,7 @@
+
+ -- AssignLandTask: an attack (mission 0 or 2) goes for the target's territory (the weakest region first); else the
+ -- defence ladder; else back to the rally point. A sea sub-group: AssignSeaTask
+-local function assign_task(view, memory, g)
++local function assign_task(view, memory, g, after_contact)
+     if M.home_task(view, memory, g) then return end
+     if M.peace_task(view, memory, g) then return end
+     if g.sea and g.goto_x ~= nil and not fleet_can_reach(g, g.goto_x, g.goto_y) then
+@@ -2271,6 +2271,24 @@
+             end
+         end
+         if pick ~= nil then
++            -- A skirmish on the road does not finish the attack. Avoid
++            -- adding a whole region to the walk if the goal still stands.
++            if after_contact and g.task == "attack" and g.state == "moving" and g.mission == 2
++                and g.role == "army" and g.cx and not g.cover_landing and not g.crossing
++                and g.x == g.last_x and g.y == g.last_y and U.hire_for_jobs(memory)
++                and M.dispatch.objective_ready(memory, g.x, g.y) then
++                local left = math.max(math.abs(g.x - g.cx), math.abs(g.y - g.cy))
++                local new = math.max(math.abs(pick.x - g.cx), math.abs(pick.y - g.cy))
++                if left > 6 and new >= left + REGION then
++                    for _, site in ipairs(regions) do
++                        if site.x == g.x and site.y == g.y then
++                            print(string.format("classic_lua army.continue id=%d here=%d,%d at=%d,%d n=%d extra=%d",
++                                g.id, g.cx, g.cy, g.x, g.y, #g.units, new - left))
++                            return
++                        end
++                    end
++                end
++            end
+             g.mission = 2
+             g.last_x, g.last_y = pick.x, pick.y
+             set_place(g, "attack", pick.x, pick.y, 0, g.enemy)
+@@ -2891,7 +2909,7 @@
+                 if g.task == "attack" and M.made_peace(view, g.enemy) then
+                     assign_task(view, memory, g)
+                 elseif fought and not g.sea and g.mission ~= 3 then
+-                    assign_task(view, memory, g)
++                    assign_task(view, memory, g, true)
+                 elseif g.task == "attack" and g.state == "arrived" then
+                     assign_task(view, memory, g)
+                 elseif g.task == "defend" and g.mission ~= 3 and g.state ~= "fighting"
