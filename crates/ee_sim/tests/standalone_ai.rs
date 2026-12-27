@@ -2931,7 +2931,8 @@ fn installed_harvest_scan_counts_living_workers_and_only_uses_granaries_for_food
     let granary = add_granary(&store, player, true);
     let goal = store
         .update(|sim_world| goal_calls::gather_in(store.as_ref(), false, Some(resource), Some(granary), sim_world));
-    store.update(|world| world.units_mut().get_by_handle_mut(worker).unwrap().complex.goal_state = Some(goal));
+    // The harvest scan follows the active assignment even while a movement step occupies goal_state.
+    store.update(|world| world.units_mut().get_by_handle_mut(worker).unwrap().complex.active_goal = Some(goal));
     for tick in 1..=2 {
         if tick == 2 {
             store.update(|world| world.units_mut().get_by_handle_mut(worker).unwrap().unit.hit_points = 0);
