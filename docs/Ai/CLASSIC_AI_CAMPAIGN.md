@@ -1,5 +1,14 @@
 # Classic AI campaign
 
+[Replacing missing roles](CLASSIC_REPLACEMENT_ORDER.md) compares
+both the first ten minutes of combat and four-hour outcomes.
+
+[Mixed batteries](CLASSIC_BATTERY_ORDERS.md) follows guns from a
+requested formation through the factory to the soldiers who march.
+
+[Gun infantry counters](CLASSIC_GUN_COUNTERS.md) measures how
+large a cavalry charge needs to be and what protects a battery.
+
 [Army composition and missing artillery](CLASSIC_ARMY_BALANCE.md) follows
 the guns from payment to the attack roster and enemy tower losses.
 

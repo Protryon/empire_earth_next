@@ -1,0 +1,13 @@
+--- a/data/ai/classic_lua/main.lua
++++ b/data/ai/classic_lua/main.lua
+@@ -13,6 +13,10 @@
+ local U = require("classic_lua.units")
+ local MIL = require("classic_lua.militia")
+ local TAC = require("lib.tactics")
++-- Use this change only in the tested seat's copy of lib.tactics.
++TAC.SIEGE.gun_artillery08_bombard = true
++TAC.SIEGE.gun_artillery10_artillery = true
++TAC.SIEGE.gun_artillery13_colossus = true
+ local Strategy = require("classic_lua.strategy")
+ -- The script holds free land troops in a shared defensive pool.
+ TAC.configure({pool = true})

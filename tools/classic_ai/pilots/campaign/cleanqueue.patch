@@ -1,0 +1,116 @@
+--- a/data/ai/classic_lua/army.lua
++++ b/data/ai/classic_lua/army.lua
+@@ -1477,11 +1477,12 @@
+ -- fighter. For a fortified target, give part of that order to ranged
+ -- siege. Too many requests for engines can leave them without an escort.
+ local function plan_battery(view, target, sel)
+-    local held, guns = 0, 0
++    local held, guns, bombards = 0, 0, 0
+     local ranged, other, fighters = {}, {}, {}
+     for _, u in ipairs(sel.held) do
+         if TAC.SIEGE[u.type] then
+             guns, held = guns + 1, held + 1
++            if u.type == T.BOMBARD then bombards = bombards + 1 end
+         elseif domain_of(cls(u.type)) == "land" and favorite_land_ok(u.type) then
+             held = held + 1
+         end
+@@ -1497,10 +1498,14 @@
+     local strength = held + #ranged + #other + #fighters
+     if strength < 12 or (guns + #ranged + #other == 0 and not R.known_fortification(target)) then return end
+     local weapon, epoch
++    local partner, use_long = T.bombard_partner[view.era], false
++    local use_quick = false
+     for _, name in ipairs(ai.keys(TAC.SIEGE)) do
+         local t = U.class_tech(view, name)
+-        if t and t.producible and not t.obsolete and (not epoch or t.epoch > epoch) then
+-            weapon, epoch = name, t.epoch
++        if t and t.producible and not t.obsolete then
++            if not epoch or t.epoch > epoch then weapon, epoch = name, t.epoch end
++            if name == T.BOMBARD then use_long = true end
++            if name == partner then use_quick = true end
+         end
+     end
+     if not weapon then return end
+@@ -1518,12 +1523,25 @@
+         if #ranged >= need then break end
+         ranged[#ranged+1] = fighters[i]
+     end
++    -- Keep the guns already present. Top up whichever half is short.
++    local mix, added = need > 0 and use_long and use_quick, 0
+     for j, i in ipairs(ranged) do
+         local name = j <= need and weapon or escort
++        if mix and j <= need then
++            if 2 * (bombards + added) < guns + j - 1 then
++                name, added = T.BOMBARD, added + 1
++            else
++                name = partner
++            end
++        end
+         if sel.slots[i] ~= name then
+             sel.slots[i] = name
+             changes = changes + 1
+         end
++    end
++    if mix then
++        print(string.format("classic_lua fort.pair long=%s quick=%s held=%d held_long=%d fast=%d far=%d",
++            T.BOMBARD, partner, guns, bombards, need - added, added))
+     end
+     if changes > 0 then
+         print(string.format("classic_lua fort.mix crew=%d had=%d held=%d rams=%d want=%d changes=%d gun=%s foot=%s",
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1466,6 +1466,29 @@
+     end
+ end
+
++-- Aim for a working pair before the departure deadline. Interleave
++-- adjacent siege jobs without changing the underlying requests. Each
++-- unit still has to pass the usual stock, reserve and room checks.
++function P.battery_queue(era, jobs)
++    local partner = T.bombard_partner[era]
++    if not partner then return jobs end
++    for i = 2, #jobs do
++        local quick, far = jobs[i-1], jobs[i]
++        if quick.order.class == T.BOMBARD then quick, far = far, quick end
++        if quick.order.class == partner and far.order.class == T.BOMBARD then
++            local ordered = {}
++            for j = 1, i-2 do ordered[j] = jobs[j] end
++            for j = 1, math.max(quick.n, far.n) do
++                if j <= quick.n then ordered[#ordered+1] = {order=quick.order, n=1, reason=quick.reason} end
++                if j <= far.n then ordered[#ordered+1] = {order=far.order, n=1, reason=far.reason} end
++            end
++            for j = i+1, #jobs do ordered[#ordered+1] = jobs[j] end
++            return ordered
++        end
++    end
++    return jobs
++end
++
+ local function payable_units(view, memory, um)
+     local buckets = {workers={}, defense={}, siege={}, raid={}, routine={}}
+     for e = 1, view.epoch + 1 do
+@@ -1571,7 +1594,7 @@
+     room = fund(view, memory, jobs.defense, room, requested)
+     if standing(view, memory, um, room, workers) then room = room - 1 end
+     if start_battery(view, memory, um, room, workers) then room = room - 1 end
+-    room = fund(view, memory, jobs.siege, room, requested)
++    room = fund(view, memory, P.battery_queue(view.era, jobs.siege), room, requested)
+     room = fund(view, memory, jobs.routine, room, requested)
+     room = fund(view, memory, jobs.raid, room, requested)
+     for e = 1, view.epoch + 1 do
+--- a/data/ai/classic_lua/tune.lua
++++ b/data/ai/classic_lua/tune.lua
+@@ -10,6 +10,13 @@
+
+ -- Leave enough starting wood for a dock and the first boats.
+ M.FLEET_WOOD = 650
++
++-- Mix the longer range Bombard with a faster firing siege weapon.
++M.BOMBARD = "gun_artillery08_bombard"
++M.bombard_partner = {
++    [ERA.imperial] = "gun_siege07_basilisk_cannon",
++    [ERA.industrial] = "gun_siege09_serpentine_cannon",
++}
+
+ -- the classic's unit class constants by name (EEUnitClassIDs.h; ai.* takes and returns the names)
+ M.C = {

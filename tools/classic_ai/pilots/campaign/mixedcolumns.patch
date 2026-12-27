@@ -1,0 +1,40 @@
+--- a/data/ai/classic_lua/army.lua
++++ b/data/ai/classic_lua/army.lua
+@@ -1518,12 +1518,37 @@
+         if #ranged >= need then break end
+         ranged[#ranged+1] = fighters[i]
+     end
++    local long, quick, held_long
++    if need > 0 and (view.era == ERA.imperial or view.era == ERA.industrial) then
++        local far = "gun_artillery08_bombard"
++        local near = view.era == ERA.imperial and "gun_siege07_basilisk_cannon" or "gun_siege09_serpentine_cannon"
++        local a, b = U.class_tech(view, far), U.class_tech(view, near)
++        if a and b and a.producible and b.producible and not a.obsolete and not b.obsolete then
++            long, quick, held_long = far, near, 0
++            for _, u in ipairs(sel.held) do
++                if u.type == long then held_long = held_long + 1 end
++            end
++        end
++    end
++    local add_long = 0
+     for j, i in ipairs(ranged) do
+         local name = j <= need and weapon or escort
++        if long and j <= need then
++            if 2 * (held_long + add_long) < guns + j - 1 then
++                name = long
++                add_long = add_long + 1
++            else
++                name = quick
++            end
++        end
+         if sel.slots[i] ~= name then
+             sel.slots[i] = name
+             changes = changes + 1
+         end
++    end
++    if long then
++        print(string.format("classic_lua fort.pair long=%s quick=%s held=%d held_long=%d fast=%d far=%d",
++            long,quick,guns,held_long,need-add_long,add_long))
+     end
+     if changes > 0 then
+         print(string.format("classic_lua fort.mix crew=%d had=%d held=%d rams=%d want=%d changes=%d gun=%s foot=%s",

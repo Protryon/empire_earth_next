@@ -1,0 +1,24 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1358,6 +1358,11 @@
+     return P.can_afford(view, memory, gun.price, 1, gun.name)
+ end
+
++-- dbfamily spear thrower, gun infantry, swords, human infantry,
++-- archers, machine gunners, spears, Vikings and elite guards.
++local FOOT_LINE = {[10]=true, [12]=true, [13]=true, [23]=true, [29]=true,
++                   [38]=true, [40]=true, [45]=true, [52]=true}
++
+ -- Use the whole line across era changes. A previous generation still
+ -- covers its role, as does a replacement that is already paid for.
+ function P.replacement_order(soldiers, paid, goals)
+@@ -1365,7 +1370,8 @@
+     local guns = require("lib.tactics").SIEGE
+     local function add(name, count)
+         local c = R.class_of(name)
+-        local i = guns[name] and 3 or T.mounted[c.family] and 2 or c.category == "soldier" and 1
++        local rider = T.mounted[c.family] and (c.range or 0) < T.ranged_reach
++        local i = guns[name] and 3 or rider and 2 or FOOT_LINE[c.family] and 1
+         if i then have[i] = have[i] + count end
+     end
+     for _, s in ipairs(soldiers) do add(s.type, s.count) end

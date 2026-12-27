@@ -1,0 +1,21 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1349,10 +1349,15 @@
+ -- previous generations and paid queues. Keep the income test and the
+ -- age reserve, and wait for the current gun to finish before the next.
+ local function breach_pair(view, memory, gun)
+-    if not gun or gun.goal == 0 or gun.have >= 2 or U.in_production(view, gun.name) then return false end
+-    gun.goal, gun.have = math.min(2, gun.goal), 0
++    if not gun or gun.goal == 0 or gun.have >= 4 or U.in_production(view, gun.name) then return false end
++    local escort = 0
++    for _, s in ipairs(view.soldiers) do
++        local f = R.class_of(s.type).family
++        if f == 40 or f == 10 or f == 13 or f == 29 then escort = escort + s.count end
++    end
++    gun.goal, gun.have = math.min(gun.goal, math.max(2, escort // 12)), 0
+     for _, name in ipairs(ai.keys(require("lib.tactics").SIEGE)) do
+-        gun.have = gun.have + #ai.units{type = name, limit = 2} + U.production(view, name)
++        gun.have = gun.have + #ai.units{type = name, limit = 4} + U.production(view, name)
+         if gun.have >= gun.goal then return false end
+     end
+     return P.can_afford(view, memory, gun.price, 1, gun.name)

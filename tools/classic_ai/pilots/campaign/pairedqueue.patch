@@ -1,0 +1,48 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1466,6 +1466,36 @@
+     end
+ end
+
++-- Keep dispatch priority and the unpaid requests. Present a mixed
++-- battery to production in firing pairs, even on a single factory.
++function P.pair_guns(jobs)
++    if #jobs < 2 then return jobs end
++    local quick, far, first
++    for i, job in ipairs(jobs) do
++        local c = job.order.class
++        if c == "gun_artillery08_bombard" then
++            if far then return jobs end
++            far, first = job, first or i
++        elseif c == "gun_siege07_basilisk_cannon" or c == "gun_siege09_serpentine_cannon" then
++            if quick then return jobs end
++            quick, first = job, first or i
++        end
++    end
++    if not quick or not far then return jobs end
++    local paired = {}
++    for i, job in ipairs(jobs) do
++        if i == first then
++            for k = 1, math.max(quick.n, far.n) do
++                if k <= quick.n then paired[#paired+1] = {order=quick.order, n=1, reason=quick.reason} end
++                if k <= far.n then paired[#paired+1] = {order=far.order, n=1, reason=far.reason} end
++            end
++        elseif job ~= quick and job ~= far then
++            paired[#paired+1] = job
++        end
++    end
++    return paired
++end
++
+ local function payable_units(view, memory, um)
+     local buckets = {workers={}, defense={}, siege={}, raid={}, routine={}}
+     for e = 1, view.epoch + 1 do
+@@ -1571,7 +1601,7 @@
+     room = fund(view, memory, jobs.defense, room, requested)
+     if standing(view, memory, um, room, workers) then room = room - 1 end
+     if start_battery(view, memory, um, room, workers) then room = room - 1 end
+-    room = fund(view, memory, jobs.siege, room, requested)
++    room = fund(view, memory, P.pair_guns(jobs.siege), room, requested)
+     room = fund(view, memory, jobs.routine, room, requested)
+     room = fund(view, memory, jobs.raid, room, requested)
+     for e = 1, view.epoch + 1 do
