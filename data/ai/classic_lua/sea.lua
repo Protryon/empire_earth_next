@@ -12,7 +12,7 @@
 --             in the pool, and an aim: the enemy's gather spot last seen on its land, no known tower within 9 tiles,
 --             whose weakest beach (lib.navy N.beach) has no known armed enemy within 12. The free transports first:
 --             while they hold fewer than the raid, one of the epoch's sea transports (ferry.lua's class) is ordered at
---             a time, RAID.max_ships at most; the raid goes with what they hold (RAID.min - RAID.keep at least): all
+--             a time, within the transport allowance; the raid goes with what they hold (RAID.min - RAID.keep at least): all
 --             but RAID.keep of the pool, RAID.max at most
 --   ships  -> the transports planned (lib.navy N.plan); none in RAID.ships_ms: given up
 --   out    -> the landing at the aim's beach; aborted: the soldiers go back to the pool
@@ -31,9 +31,10 @@ local N = require("lib.navy")
 local G = require("lib.groups")
 
 local M = {}
+local D = require("classic_lua.dispatch")
 
 M.RAID = {start = 20 * 60000, min = 10, max = 30, keep = 2, check_ms = 5000, gap_ms = 60000, out_ms = 300000,
-          ships_ms = 240000, back_ms = 240000, max_ships = 3, reaims = 3}
+          ships_ms = 240000, back_ms = 240000, reaims = 3}
 
 local function d2(x1, y1, x2, y2)
     local dx, dy = x1 - x2, y1 - y2
@@ -75,10 +76,6 @@ end
 
 local function FERRY()
     return require("classic_lua.ferry")
-end
-
-local function U()
-    return require("classic_lua.units")
 end
 
 -- the transports the ferry or an army crossing holds (memory.cross_ships: army.lua's crossings, refreshed each army
@@ -221,17 +218,13 @@ local function start(view, memory, s)
     end
     local n = math.min(o.max, #pool.units - o.keep)
     -- the transports first: the raid leaves the pool only when the free ones hold it (one more ordered at a time,
-    -- RAID.max_ships at most, while they do not)
+    -- within the transport allowance, while they do not)
     local cap, ships = 0, 0
     for _, t in ipairs(free_ships(memory)) do
         cap, ships = cap + t.cap, ships + 1
     end
     if cap < n then
-        local class = FERRY().transport_class(view)
-        if class ~= nil and #ai.units{type = class} < o.max_ships and not U().is_requested(memory, class)
-                and not U().in_production(view, class) then
-            U().request(view, memory, class, 1)
-        end
+        D.needs(view).landing = n - cap
         if cap < o.min - o.keep then
             return wait("ships_" .. ships)
         end
@@ -291,14 +284,7 @@ local function ships_step(view, memory, s, r, g)
             ay, L.site_x, L.site_y))
         return
     end
-    local class = FERRY().transport_class(view)
-    if class == nil then
-        return
-    end
-    local have = #ai.units{type = class}
-    if have < o.max_ships and not U().is_requested(memory, class) and not U().in_production(view, class) then
-        U().request(view, memory, class, 1)
-    end
+    D.needs(view).landing = #g.units
 end
 
 local function out_step(view, memory, s, r, g)
@@ -492,28 +478,7 @@ end
 -- Trace: `sea.fleet ...` every minute (`sunk` and `docks`: its targets gone from a visible tile, an estimate) and
 -- `sea.kill`.
 M.FLEET = {size = 6, per_epoch = 2, max = 12, hunt_k = 0.5, scout_min = 2, step_ms = 2000, guard_r = 14, reach = 10,
-           tower_r = 8, start = 0, request_ms = 20000, avoid_ms = 180000}
-
-local function warship_class(view)
-    local best, bs
-    for _, c in ipairs(view.costs or {}) do
-        if c.military and not c.building then
-            local k = ai.class(c.type)
-            if k ~= nil and k.domain == "sea" and k.category == "ship" and not k.is_transport and (k.attack or 0) > 0
-                    and (k.speed or 0) > 0 then
-                local cost = 0
-                for _, v in pairs(k.cost or {}) do
-                    cost = cost + v
-                end
-                local score = (k.attack or 0) * (k.hp or 1) * 1000 // math.max(1, cost)
-                if bs == nil or score > bs or (score == bs and c.type < best) then
-                    best, bs = c.type, score
-                end
-            end
-        end
-    end
-    return best
-end
+           tower_r = 8, start = 0, avoid_ms = 180000}
 
 -- the water by the own fishing boats (their centre), else by the dock
 local function home_water(view)
@@ -689,13 +654,7 @@ fleet_step = function(view, memory, s)
     local size = math.min(o.max, o.size + o.per_epoch * (view.era - 1))
     local g = claim(memory, size)
     -- the fleet kept: one more warship ordered at a time while short
-    if (g == nil and 0 or #g.units) < size and view.time - (f.req_t or 0) >= o.request_ms then
-        local class = warship_class(view)
-        if class ~= nil and not U().is_requested(memory, class) and not U().in_production(view, class) then
-            f.req_t = view.time
-            U().request(view, memory, class, 1)
-        end
-    end
+    D.needs(view).fleet = {have=g and #g.units or 0, size=size, state=f}
     -- the kills: the boats and docks it aimed at, gone from a visible tile
     for _, id in ipairs(ai.keys(f.aims)) do
         local a = f.aims[id]

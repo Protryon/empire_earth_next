@@ -44,7 +44,6 @@ local KIND_CARRIER = 0xf                -- kAIKindAircraftCarrier
 local CARRIER = "s11_enterprise_aircraft_carrier"
 local SPACE_CARRIER = C.space_carrier
 -- EECPUGatherCarrierFightersCount's carrier fighters (the three the data has)
-local FIGHTERS = {"a_carrierfighter11_corsair1", "a_carrierfighter12_f_14", "a_carrierfighter13_avenger"}
 
 local function army(memory)
     local a = memory.army
@@ -58,13 +57,6 @@ end
 local function d2(ax, ay, bx, by)
     local dx, dy = ax - bx, ay - by
     return dx * dx + dy * dy
-end
-
-local function shuffle(list)
-    for k = #list, 2, -1 do
-        local j = ai.random(1, k)
-        list[k], list[j] = list[j], list[k]
-    end
 end
 
 local function cls(name)
@@ -861,7 +853,7 @@ local function counter_slots(memory, byKind, weights, stock, n, maximum, siege_l
         end
     end
     local limited = 0
-    shuffle(pool)
+    T.shuffle(pool)
     local choices, specials, count = {}, {}, 0
     for i = #pool, 1, -1 do
         local name = pool[i]
@@ -957,8 +949,8 @@ function M.defense_priest(view, memory, byKind)
     for _, name in ipairs(byKind[KIND_SPECIAL] or {}) do
         if name == "priest" or name == "emissary" then
             local t = U.class_tech(view, name)
-            if t and t.producible and t.affordable and #U.producers(view, name, true) > 0
-                    and U.can_train_priest(view, name) then return name end
+            if t and t.producible and #U.producers(view, name, true) > 0
+                    and view.support and view.support[name] then return name end
         end
     end
 end
@@ -1461,94 +1453,6 @@ local function rally_point(view)
     return view.town_x, view.town_y
 end
 
--- A class may have a quote for an attribute it cannot improve.
--- After a refusal with no price, try one first level of attack or
--- health. Value the improvement at 15% of the troops already fielded.
-local function improve_line(view, unit, class, failed, list, count)
-    local function price(cost)
-        return cost.food + cost.wood + cost.stone + cost.gold + cost.iron
-    end
-    local quote = ai.improve_cost(class, failed)
-    if not quote or price(quote) ~= 0 then return false end
-    local info = ai.class(class)
-    if not info or info.category ~= "soldier" or not info.cost then return false end
-    local used = {}
-    for k = 1, count do used[list[k]] = true end
-    local n = #ai.units{type = class}
-    local limit = price(info.cost) * n * 15 // 100
-    local citizen = ai.class(C.citizen)
-    if not citizen or not citizen.cost then return false end
-    for _, what in ipairs({1, 9}) do
-        local q = not used[what] and ai.improve_cost(class, what)
-        if q and q.level == 1 and q.max >= 1 and price(q) > 0 and price(q) <= limit
-                and view.stock.food >= 2 * citizen.cost.food + q.food then
-            if ai.improve(unit, what) ~= "ok" then return false end
-            print(string.format("classic_lua army.upgrade class=%s units=%d attribute=%d replaced=%d price=%d limit=%d",
-                class, n, what, failed, price(q), limit))
-            return true
-        end
-    end
-    return false
-end
-
--- CreateGroup (MakePlan, PlaceSubGroups): a sub-group of the selection, its held units taken, its slots requested
--- through Personnel. Returns the group, or nil
--- GiveImprovements (MakePlan, with the improvements enabled, not on Easy): num_improved_unit_types random classes of
--- the selection, each with num_improved_attributes random improvements it can buy (the i-th bought up to i times).
--- DEVIATION: an improvement is ordered through an own unit of the class (ai.improve), so a class with none yet is
--- skipped
-local function give_improvements(view, memory, sel)
-    local b = memory.t.behavior
-    if not memory.cp.improve_enabled or (memory.t.difficulty or 0) == 0 then
-        return
-    end
-    local classes, seen = {}, {}
-    for _, name in ipairs(sel.slots) do
-        if not seen[name] then
-            seen[name] = true
-            classes[#classes + 1] = name
-        end
-    end
-    for _, c in ipairs(sel.held) do
-        if not seen[c.type] then
-            seen[c.type] = true
-            classes[#classes + 1] = c.type
-        end
-    end
-    shuffle(classes)
-    local bought = 0
-    for j = 1, math.min(b.num_improved_unit_types or 0, #classes) do
-        local unit = ai.units{type = classes[j], limit = 1}[1]
-        if unit ~= nil then
-            local list = {}
-            for what = 0, 15 do
-                if ai.improve_cost(classes[j], what) ~= nil then
-                    list[#list + 1] = what
-                end
-            end
-            shuffle(list)
-            local count = math.min(b.num_improved_attributes or 0, #list)
-            local extra = false
-            for i = 1, count do
-                for attempt = 1, i do
-                    if ai.improve(unit, list[i]) ~= "ok" then
-                        if attempt == 1 and not extra and view.era >= ERA.copper and U.hire_for_jobs(memory)
-                                and improve_line(view, unit, classes[j], list[i], list, count) then
-                            extra = true
-                            bought = bought + 1
-                        end
-                        break
-                    end
-                    bought = bought + 1
-                end
-            end
-        end
-    end
-    if bought > 0 then
-        print(string.format("classic_lua army.improve bought=%d", bought))
-    end
-end
-
 -- Preserve the requested land strength in slots and keep every held
 -- fighter. For a fortified target, give part of that order to ranged
 -- siege. Too many requests for engines can leave them without an escort.
@@ -1654,7 +1558,9 @@ local function create_group(view, memory, kind, mission, target, why, naval, dom
         and not domain and not preset and U.hire_for_jobs(memory) then
         plan_battery(view, target, sel)
     end
-    give_improvements(view, memory, sel)
+    local needs = M.dispatch.needs(view)
+    needs.formations = needs.formations or {}
+    needs.formations[#needs.formations+1] = sel
     local rx, ry = rally_point(view)
     if rx == nil or rx < 0 then
         return nil
@@ -1842,12 +1748,6 @@ local function fill_requests(view, memory)
                 print(string.format("classic_lua army.release id=%d filled=%d cancelled=%d", g.id, #g.units, #g.slots))
             end
             if expired or release then
-                -- Cancel: the open slots go, and one production order each with them
-                for _, sl in ipairs(g.slots) do
-                    if sl.asked then
-                        U.cancel_request(memory, sl.c, 1)
-                    end
-                end
                 g.slots = {}
             else
                 local ids, keep = {}, {}
@@ -1870,19 +1770,11 @@ local function fill_requests(view, memory)
                     if got ~= nil then
                         used[got] = true
                         ids[#ids + 1] = got
-                        if converter and s.asked then U.cancel_request(memory, s.c, 1) end
                     elseif s.c == "prophet" or converter and (U.count("priest") + U.count("emissary") > 0
                             or s.asked and not U.in_production(view, s.c)) then
-                        -- Leave a busy converter alone. Production runs
-                        -- before recruitment, so a failed order can also
+                        -- Leave a busy converter alone. A refused order can
                         -- release the soldiers without a ten-minute wait.
-                        if s.asked then U.cancel_request(memory, s.c, 1) end
                     else
-                        if not s.asked then
-                            U.request(view, memory, s.c, 1)
-                            s.asked = true
-                            s.asked_t = view.time
-                        end
                         keep[#keep + 1] = s
                     end
                 end
@@ -2514,9 +2406,7 @@ local function cross_step(view, memory, g)
             end_crossing(view, memory, g, "no_dock")
             return
         end
-        if not U.is_requested(memory, class) and not U.in_production(view, class) then
-            U.request(view, memory, class, 1)
-        end
+        M.dispatch.needs(view).crossing = #g.units - cap
         return
     end
     local res, out = NAVY.landing_step(c.L)
@@ -3040,52 +2930,6 @@ end
 -- CheckNaval: every ship_maintenance_timer minutes, with more than 50 water tiles on the map, the warships (own and
 -- asked for) topped up to the difficulty's ships_to_maintain by a group of a sea-only strategy (kind 5: a defence
 -- group) against a random enemy; the peace rules hold it back as an attack's. ChooseUnitsToKill's room: NOT STARTED.
--- The carrier fighters: from WW2, the difficulty's number kept (carrier_fighters_*)
--- ChooseUnitsToKill for a maintenance group's room (EEAIFOUnitsToKillForNavalMaintenance / ForSpaceMaintenance): n
--- land citizens deleted (they cost population), the idle first, then the waiting gatherers and the gatherers by
--- their resource (KillUnitsForMilitary's order)
-local KILL_ORDER = {wood = 40, stone = 30, iron = 20, gold = 15, food = 10}
-
-local function kill_citizens(n, why)
-    if n <= 0 then
-        return
-    end
-    local ids = ai.units{category = "citizen"}
-    if #ids == 0 then
-        return
-    end
-    local cols = ai.get(ids, {"action", "gathers", "waiting", "inside"})
-    local list = {}
-    for k = 1, #ids do
-        if cols.action[k] ~= nil and cols.inside[k] == nil then
-            local score = 10000
-            if cols.action[k] == "idle" then
-                score = 10070
-            elseif cols.action[k] == "gather" then
-                if cols.waiting[k] then
-                    score = 10060
-                end
-                score = score + (KILL_ORDER[cols.gathers[k] or ""] or 0)
-            end
-            list[#list + 1] = {id = ids[k], score = score}
-        end
-    end
-    table.sort(list, function(p, q)
-        if p.score ~= q.score then
-            return p.score > q.score
-        end
-        return p.id < q.id
-    end)
-    local kill = {}
-    for k = 1, math.min(n, #list) do
-        kill[#kill + 1] = list[k].id
-    end
-    if #kill > 0 then
-        ai.delete(kill)
-        print(string.format("classic_lua army.kill %s citizens=%d", why, #kill))
-    end
-end
-
 local function check_naval(view, memory)
     local a = army(memory)
     if view.time <= (a.next_naval or 0) then
@@ -3116,40 +2960,17 @@ local function check_naval(view, memory)
             local peace = (view.era <= ERA.prehistoric and not p.prehistoric_attacks) or (view.era == ERA.stone and not p.stone_attacks)
             if target ~= nil and not peace then
                 -- (ChooseUnitsToKill: the room the group needs beyond the unit allowance)
-                kill_citizens(limit - have - units_available(view, memory), "naval")
+                M.dispatch.needs(view).naval_room = limit - have - units_available(view, memory)
                 create_group(view, memory, 5, 1, target, "naval", limit - have)
             end
         end
-        -- the carrier fighters (from the Atomic Age - WW2): the difficulty's number kept, own and asked for, of the
-        -- epoch's carrier fighter (WW2 the Corsair, Modern the F-14, later the Avenger)
-        -- DEVIATION (AI_RESEARCH 8.78): only with an own carrier. The C++'s request waits for a carrier that seldom
-        -- comes, while it counts as army; the port's was filled at the airports, and fighters that cannot hit the
-        -- ground took the standing army's room at late starts
         local carriers = 0
         for _, u in ipairs(own_ships()) do
             if (cls(u.type).ai_kind or 0) == KIND_CARRIER then
                 carriers = carriers + 1
             end
         end
-        if view.era >= ERA.atomic_ww2 and carriers > 0 then
-            local wanted
-            if t.deathmatch then
-                wanted = T.by_difficulty(memory, b.carrier_fighters_dm_easy, b.carrier_fighters_dm_medium,
-                    b.carrier_fighters_dm_hard)
-            else
-                wanted = T.by_difficulty(memory, b.carrier_fighters_easy, b.carrier_fighters_medium,
-                    b.carrier_fighters_hard)
-            end
-            wanted = (wanted or 0) - #ai.units{type = FIGHTERS}
-            for _, name in ipairs(FIGHTERS) do
-                wanted = wanted - (U.state(memory).waiting[name] or 0)
-            end
-            if wanted > 0 then
-                local class = view.era == ERA.atomic_ww2 and "a_carrierfighter11_corsair1"
-                    or view.era == ERA.atomic_modern and "a_carrierfighter12_f_14" or "a_carrierfighter13_avenger"
-                U.request(view, memory, class, wanted)
-            end
-        end
+        M.dispatch.needs(view).carriers = carriers
     end
     a.next_naval = view.time + b.ship_maintenance_timer * 60000
 end
@@ -3194,14 +3015,11 @@ local function check_space(view, memory)
         if have < limit then
             local target = random_enemy()
             if target ~= nil then
-                kill_citizens(limit - have - units_available(view, memory), "space")
+                M.dispatch.needs(view).space_room = limit - have - units_available(view, memory)
                 create_group(view, memory, 5, 1, target, "space", limit - have, "space")
             end
         end
-        local carriers = #ai.units{type = SPACE_CARRIER} + (U.state(memory).waiting[SPACE_CARRIER] or 0)
-        if carriers < #ai.units{type = "b_space_dock"} and carriers < 4 then
-            U.request(view, memory, SPACE_CARRIER, 1)
-        end
+        M.dispatch.needs(view).space_docks = #ai.units{type = C.space_dock}
     end
     a.next_space = view.time + b.ship_maintenance_timer * 60000
 end
@@ -3209,7 +3027,6 @@ end
 -- ---------------------------------------------------------------------------------------------------------------
 -- The wonders (EECPCombatManager::RespondToUnit, AttackUnit, DefendUnit, UpdateWonderRace) and the ICBM
 
-local ICBM = "cp_icbm"                      -- kUnitTypeCpICBM: it sits in its missile base
 local MISSILE_BASE = "cp_missile_base"      -- the ICBM's container (the missile base power)
 
 -- the missile bases holding their ICBM (the ICBM is a missile: no unit of the script's lists; its base's cargo)
@@ -3223,7 +3040,6 @@ local function loaded_bases()
     end
     return out
 end
-local AMB = "n14_anti_missile_battery"      -- kUnitType14AntiMissileBattery
 local WONDER_ATTACK_MS = 150000             -- UpdateWonderRace: a wonder of the racing team attacked every 150 s
 local CLOAK_TECH = 0x43d                     -- the cloaking calamity's tech (CheckSpecials)
 local CLOAK_THREAT = 500                    -- kDCCalamityThreat 0.5, in the threat's thousandths
@@ -3545,49 +3361,14 @@ local function attack_wonder_racer(view, memory)
     fire_icbm(near.id)
 end
 
--- CheckSpecials (every ship_maintenance_timer / 2 minutes): the anti-missile batteries (one, then one more per town
--- centre, settlement or capitol up to 10; more than 10: ChooseUnitsToKill NOT STARTED) and, with the missile base
--- power, one ICBM kept. The capitols' cloaking: NOT STARTED
+-- Check special abilities and report strategic missile readiness.
 local function check_specials(view, memory)
     local a = army(memory)
     if view.time <= (a.next_special or 0) then
         return
     end
     a.next_special = view.time + memory.t.behavior.ship_maintenance_timer * 30000
-    local waiting = U.state(memory).waiting
-    local t = U.class_tech(view, AMB)
-    if t ~= nil and t.available and not t.obsolete and view.epoch >= (t.epoch or 0) then
-        local towns = #ai.units{type = C.settlement} + #ai.units{type = C.town_center} + #ai.units{type = "b_capitol"}
-        local n = #ai.units{type = AMB} + (waiting[AMB] or 0)
-        if n > 10 then
-            -- EEAIFOAMBToKill: the batteries past 10, those with the most batteries and fewest town centres within
-            -- 4 tiles first
-            local list = {}
-            for _, id in ipairs(ai.units{type = AMB}) do
-                local u = R.unit(id)
-                if u ~= nil then
-                    local score = #ai.units{type = AMB, near = {u.x, u.y, 4}} - 1
-                        - #ai.units{type = C.town_center, near = {u.x, u.y, 4}}
-                    list[#list + 1] = {id = id, score = score}
-                end
-            end
-            table.sort(list, function(p, q)
-                if p.score ~= q.score then
-                    return p.score > q.score
-                end
-                return p.id < q.id
-            end)
-            local kill = {}
-            for k = 1, math.min(n - 10, #list) do
-                kill[#kill + 1] = list[k].id
-            end
-            if #kill > 0 then
-                ai.delete(kill)
-            end
-        elseif n == 0 or (n < towns and n + 1 < 10) then
-            U.request(view, memory, AMB, 1)
-        end
-    end
+    M.dispatch.needs(view).missiles = #loaded_bases()
     -- the cloaking power (kCivPowerCloaking): a capitol whose nearest town's threat passes kDCCalamityThreat (0.5) casts
     -- the cloak (calamity tech 0x43d) at its own tile. DEVIATION: the capitol's power against the calamity's cost is
     -- not read (the cast is refused without it)
@@ -3609,12 +3390,6 @@ local function check_specials(view, memory)
                     print(string.format("classic_lua army.cloak capitol=%d", id))
                 end
             end
-        end
-    end
-    local it = U.class_tech(view, ICBM)
-    if it ~= nil and it.available and not it.obsolete and view.epoch >= (it.epoch or 0) then
-        if #loaded_bases() + (waiting[ICBM] or 0) < 1 and not U.in_production(view, ICBM) then
-            U.request(view, memory, ICBM, 1)
         end
     end
 end
@@ -3922,7 +3697,7 @@ local function plan_aid(view, memory)
                         list[#list] = nil
                     end
                     if T.random_k() <= 250 then
-                        shuffle(list)
+                        T.shuffle(list)
                     end
                     send_aid(view, memory, list[1], true)
                 end
@@ -3953,7 +3728,7 @@ local function aid_allies(view, memory)
     for _, p in ipairs(allies()) do
         list[#list + 1] = p
     end
-    shuffle(list)
+    T.shuffle(list)
     for _, p in ipairs(list) do
         local tws = ally_towns(p)
         local pick, pt = nil, 0
@@ -4306,10 +4081,9 @@ local function attack(view, memory)
     if a.was_attacked then
         -- (Update after a wonder response: the leading wonder racer's nearest wonder, the ICBM at it)
         attack_wonder_racer(view, memory)
-        require("classic_lua.main").set_next_attack(view, memory)
+        M.dispatch.needs(view).attack_cycle = true
         return
     end
-    local main = require("classic_lua.main")
     local b = memory.t.behavior
     local humans, computers = enemies()
     local list = computers
@@ -4367,7 +4141,7 @@ local function attack(view, memory)
             icbm_at_player(memory, choice)
         end
     end
-    main.set_next_attack(view, memory)
+    M.dispatch.needs(view).attack_cycle = true
 end
 
 -- NoteThreat: the own citizens lost per 9-tile region (where they were last hit); past 20 the nearest army group
@@ -4455,72 +4229,6 @@ function M.on_events(view, memory, events)
         elseif e.kind == "defend_player" then
             answer_call(view, memory, e.player, true)
         end
-    end
-end
-
--- every step (EECPCombatManager::Tick)
--- KillUnitsForMilitary (EECPPersonnel::Update, every 30 s) through ChooseUnitsToKill: the citizens over the citizen
--- share of the population limit (GetCitizenSurplus: the citizens and boats, own and asked for, against
--- ceil(limit x citizen_percentage)) are deleted, the idle first (10070), then the waiting gatherers (10060) and the
--- gatherers (10000) by their resource (wood 40, stone 30, iron 20, gold 15, food 10). The transports' rule (5 more
--- at the limit with too few transports): NOT STARTED (the transports)
-local KILL_MS = 30000
-local KILL_SCORE = {wood = 40, stone = 30, iron = 20, gold = 15, food = 10}
-
-local function kill_for_military(view, memory)
-    local a = army(memory)
-    if view.time < (a.next_kill or 0) then
-        return
-    end
-    a.next_kill = view.time + KILL_MS
-    local cap = view.population_cap
-    -- The worker share reserves room for the army. With empty
-    -- population slots there is no reason to delete a worker.
-    if cap <= 0 or (memory.t.personality.demand_split and view.population < cap) then
-        return
-    end
-    local ids = ai.units{category = "citizen"}
-    for _, id in ipairs(ai.units{category = "boat"}) do
-        ids[#ids + 1] = id
-    end
-    local um = U.state(memory)
-    local asked = 0
-    for _, c in ipairs({C.citizen, C.female_citizen}) do
-        asked = asked + (um.waiting[c] or 0)
-    end
-    local surplus = #ids + asked - (cap * memory.t.behavior.citizen_percentage_k + 999) // 1000
-    if surplus <= 0 or #ids == 0 then
-        return
-    end
-    local cols = ai.get(ids, {"action", "gathers", "waiting", "inside", "category"})
-    local list = {}
-    for k = 1, #ids do
-        if cols.action[k] ~= nil and cols.inside[k] == nil then
-            local score = 10000
-            if cols.action[k] == "idle" then
-                score = 10070
-            elseif cols.action[k] == "gather" then
-                if cols.waiting[k] then
-                    score = 10060
-                end
-                score = score + (KILL_SCORE[cols.gathers[k] or ""] or 0)
-            end
-            list[#list + 1] = {id = ids[k], score = score}
-        end
-    end
-    table.sort(list, function(p, q)
-        if p.score ~= q.score then
-            return p.score > q.score
-        end
-        return p.id < q.id
-    end)
-    local kill = {}
-    for k = 1, math.min(surplus, #list) do
-        kill[#kill + 1] = list[k].id
-    end
-    if #kill > 0 then
-        ai.delete(kill)
-        print(string.format("classic_lua army.kill citizens=%d surplus=%d", #kill, surplus))
     end
 end
 
@@ -5291,7 +4999,7 @@ function M.step(view, memory)
         -- From Renaissance the replacement orders use gun infantry.
         -- Prefer the same recruit here while keeping the spear priority
         -- for escorts assigned to an actual siege battery.
-        local preferred = view.era >= ERA.renaissance and U.line_infantry(view.era)
+        local preferred = view.era >= ERA.renaissance and view.line_infantry
         local line = escort_class(view, preferred)
         if line and cls(line).ai_kind ~= field_weapon then
             memory.cp.favorite_land = line
@@ -5310,7 +5018,6 @@ function M.step(view, memory)
             build_up(view, memory)
         end
     end
-    kill_for_military(view, memory)
     fill_requests(view, memory)
     update_groups(view, memory)
     if view.time >= (memory.me + 5) * 1000 then

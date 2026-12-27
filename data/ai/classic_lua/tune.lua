@@ -229,4 +229,15 @@ function M.random_k()
     return ai.random(0, 999)
 end
 
+M.mounted = {[14] = true, [15] = true, [19] = true, [41] = true}
+M.ranged_reach = 300
+M.siege_range = 22
+
+function M.shuffle(list)
+    for k = #list, 2, -1 do
+        local j = ai.random(1, k)
+        list[k], list[j] = list[j], list[k]
+    end
+end
+
 return M

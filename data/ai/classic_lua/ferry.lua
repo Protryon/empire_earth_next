@@ -13,10 +13,7 @@ local N = require("lib.navy")
 local C = T.C
 
 local M = {}
-
-local function U()
-    return require("classic_lua.units")
-end
+local D = require("classic_lua.dispatch")
 
 local function state(memory)
     local f = memory.ferry
@@ -115,10 +112,7 @@ function M.request(view, memory, stranded, far)
         print(string.format("classic_lua ferry.noplan why=%s", tostring(why)))
         return false
     end
-    local all = ai.units{type = class}
-    if #all < 4 and not U().is_requested(memory, class) and not U().in_production(view, class) then
-        U().request(view, memory, class, 1)
-    end
+    D.needs(view).stranded = #stranded
     return false
 end
 

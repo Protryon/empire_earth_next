@@ -12,6 +12,7 @@ local R = require("classic_lua.resource")
 local U = require("classic_lua.units")
 
 local M = {}
+local D = require("classic_lua.dispatch")
 
 local LAND_TRAINERS = {b_barracks = true, b_archery_range = true, b_stable = true, b_siege_factory = true,
                        b_tank_factory = true, b_cyber_factory = true}
@@ -78,9 +79,10 @@ local function draft(view, memory, ex, class)
         ai.take({free[1]})
     elseif pooled ~= nil then
         ex.ids[#ex.ids + 1] = pooled
-    elseif not U.is_requested(memory, class) and not U.in_production(view, class) then
-        U.request(view, memory, class, 1)
-        print(string.format("classic_lua explore.request %s", class))
+    else
+        local needs = D.needs(view)
+        needs.scouts = needs.scouts or {}
+        needs.scouts[#needs.scouts+1] = class
     end
 end
 
@@ -98,28 +100,11 @@ local function canine(view, memory, ex)
         print(string.format("classic_lua scout.dog id=%d", id))
         return true
     end
-    -- Pay for one scout per opening. A slow training queue must not
-    -- trigger another order, and a dead dog should not drain the town.
     if ex.dog_time then return view.time - ex.dog_time < 120000 end
     local tech = U.class_tech(view, dog)
     if not tech or not tech.producible or tech.obsolete then return false end
-    if U.in_production(view, dog) then return true end
-    -- Keep enough food for the first batch of ten citizens and a
-    -- replacement. A poorer start buys its scout after that batch.
-    local food = U.cost(T.C.citizen).food or 0
-    local price = U.cost(dog).food or 0
-    if view.stock.food < price then return true end
-    if view.stock.food < price + 11 * food and #ai.units{category = "citizen"} < 15 then return true end
-    local towns = ai.units{type = {T.C.capitol, T.C.town_center}, built = true, limit = 1}
-    if #towns == 0 then return false end
-    local code, _, n = ai.train(towns, dog, 1)
-    if code == "ok" and (n or 0) > 0 then
-        R.touch(towns[1])
-        ex.dog_time = view.time
-        print("classic_lua scout.train domestic_wolf")
-        return true
-    end
-    return false
+    D.needs(view).opening_scout = true
+    return true
 end
 
 function M.step(view, memory)

@@ -214,47 +214,6 @@ end
 M.town = town
 
 -- ---------------------------------------------------------------------------------------------------------------
--- the ledger (EECPResourceManager::AddCosts / RemoveCosts / Earn / Spend)
-
--- AddCosts(node, n): a cost table (by resource name, scaled as the player pays) times n into the needs
-function M.add_costs(memory, cost, n)
-    local rm = M.state(memory)
-    for _, r in ipairs(RES) do
-        local c = cost[r] or 0
-        if c > 0 then
-            rm.needs[r] = rm.needs[r] + c * n
-        end
-    end
-end
-
-function M.remove_costs(memory, cost, n)
-    local rm = M.state(memory)
-    for _, r in ipairs(RES) do
-        local c = cost[r] or 0
-        if c > 0 then
-            rm.needs[r] = rm.needs[r] - c * n
-        end
-    end
-end
-
--- Spend: what was gathered since the last step lowers the needs (EEComputerPlayer::AddResource -> Spend; the view's
--- income_total is the same sum)
-function M.spend_income(view, memory)
-    local rm = M.state(memory)
-    local total = view.income_total
-    if total == nil then
-        return
-    end
-    for _, r in ipairs(RES) do
-        local last = rm.last_income[r]
-        if last ~= nil and total[r] > last then
-            rm.needs[r] = rm.needs[r] - (total[r] - last)
-        end
-        rm.last_income[r] = total[r]
-    end
-end
-
--- ---------------------------------------------------------------------------------------------------------------
 -- the gatherer lists (AddGatherer / RemoveGatherer / AddIdleGatherer / CitizenLost)
 
 function M.remove_gatherer(rm, id)
@@ -1210,63 +1169,51 @@ end
 -- A partial receipt only reports the count. Keep the trips when we
 -- cannot identify which workers changed assignments. Entering a town
 -- can remove citizens for promotion, so always retire those trips.
-local function crew_route(memory, ids, command, arg, x, y, bx, by)
-    if command == ai.stop then return true end
-    local kind, site
-    if command == ai.build or command == ai.wall then
-        kind = command == ai.wall and "wall" or "build"
-        site = {x=x, y=y, type=arg}
-    elseif command == ai.move then
-        kind, site = "return", {x=arg, y=x}
-    else
-        kind, site = command == ai.garrison and "garrison" or "repair", M.unit(arg)
-    end
+function M.crew_clear(memory, ids, kind, site, other)
+    if not memory.dispatch or kind == "stop" then return true end
     if not site then return false end
     for _, id in ipairs(ids) do
         local w = M.unit(id)
         if not w or not M.travel_clear(memory, w, site, kind, true) then return false end
-        if kind == "wall" and not M.travel_clear(memory, w, {x=bx,y=by}, kind, true) then return false end
+        if other and not M.travel_clear(memory, w, other, kind, true) then return false end
     end
     return true
 end
 
-function M.send_crew(memory, ids, command, ...)
-    if memory.dispatch and not crew_route(memory, ids, command, ...) then
-        return "failed", "unsafe_dispatch", 0
+function M.crew_assigned(memory, ids, garrison)
+    for _, id in ipairs(ids) do assign(id, nil) end
+    -- A citizen walking to a building can still look like a miner on
+    -- the approach. The previous assignment ended with this order.
+    local mines = memory.rm and memory.rm.mine_orders
+    if mines then
+        for _, id in ipairs(ids) do mines[id] = nil end
     end
-    local status, reason, sent, foundation = command(ids, ...)
-    if status == "ok" and sent == #ids then
-        for _, id in ipairs(ids) do assign(id, nil) end
-        -- A citizen walking to a building can still look like a miner on
-        -- the approach. The previous assignment ended with this order.
-        local mines = memory.rm and memory.rm.mine_orders
-        if mines then
-            for _, id in ipairs(ids) do mines[id] = nil end
-        end
-        if memory.field_trips then
-            for _, id in ipairs(ids) do memory.field_trips[id] = nil end
-        end
-        if sent == 1 and memory.cp then
-            if command == ai.repair then
-                M.remember_builder(memory, ids[1], M.unit(...))
-            elseif command == ai.build and foundation then
-                local class, x, y = ...
-                M.remember_builder(memory, ids[1], {type=class, x=x, y=y, id=foundation, hp=1})
-            end
-        end
+    if memory.field_trips then
+        for _, id in ipairs(ids) do memory.field_trips[id] = nil end
     end
     local cutting = memory.rm and memory.rm.cutting
-    if cutting and status == "ok" and sent == #ids then
+    if cutting then
         for _, id in ipairs(ids) do
             local trip = cutting[id]
-            if trip and trip.hit and command ~= ai.garrison then
+            if trip and trip.hit and not garrison then
                 trip.reassigned = true
             else
                 cutting[id] = nil
             end
         end
     end
-    return status, reason, sent, foundation
+end
+
+function M.return_crew(memory, ids, x, y)
+    local status, reason, sent
+    if x then
+        if not M.crew_clear(memory, ids, "return", {x=x, y=y}) then return "failed", "unsafe_dispatch", 0 end
+        status, reason, sent = ai.move(ids, x, y, {forced=true})
+    else
+        status, reason, sent = ai.stop(ids)
+    end
+    if status == "ok" and sent == #ids then M.crew_assigned(memory, ids, false) end
+    return status, reason, sent
 end
 
 -- Include travel to the tree so a death can warn about the approach

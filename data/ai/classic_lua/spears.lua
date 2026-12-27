@@ -1,6 +1,4 @@
--- Classic's Prehistoric land opening with either kind of drop site.
--- Start on two nearby patches, pay for Stone and leave wood for fishing.
--- Placement uses the seat's resource map. See docs/Ai/CLASSIC_SPEAR_OPENING.md.
+-- Opening assignments, scouting and clearing the dock launch area.
 local ERA = require("lib.era")
 local T = require("classic_lua.tune")
 local R = require("classic_lua.resource")
@@ -9,7 +7,6 @@ local C = T.C
 local M = {}
 
 local SPEAR = "inf02_spearman"
-local BOATS = 9
 
 function M.start(view, memory)
     local t = memory.t
@@ -25,83 +22,10 @@ function M.start(view, memory)
     end
 end
 
-function M.stone(view, memory)
-    memory.spears.stone = view.time
-    local tech = U.class_tech(view, SPEAR)
-    if tech and tech.producible then
-        memory.cp.favorite_land = SPEAR
-        -- Only replace unstarted standing army requests. A group waiting
-        -- for a specific unit still needs its requested class.
-        local club = "inf01_clubman"
-        local spare = U.state(memory).waiting[club] or 0
-        for _, group in pairs(memory.army and memory.army.groups or {}) do
-            for _, slot in ipairs(group.slots or {}) do
-                if slot.asked and slot.c == club then spare = spare - 1 end
-            end
-        end
-        local replaced = spare > 0 and U.cancel_request(memory, club, spare) or 0
-        local count = math.max(3, replaced)
-        U.request(view, memory, SPEAR, count)
-        print(string.format("classic_lua stone.spears count=%d replaced=%d", count, replaced))
-    end
-end
-
--- Postpone requests that compete for the first two drop sites' builders
--- and wood. A tower still covers the opening workforce.
-function M.defer(view, memory, class)
-    if class == C.temple then return true end
-    if class == C.barracks then return U.workers(view, memory) < 12 end
-    if class == T.tower_class(view.era) then
-        return U.workers(view, memory) < 10 or #ai.units{type = class} > 0
-    end
-    return false
-end
-
--- Leave room for a dock and the first fleet while the coast is scouted.
--- Time out even without a viable fishing site.
-function M.save_wood(view, memory, class)
-    local stone = memory.spears.stone
-    return stone and not memory.t.waterless and view.time - stone < 300000 and view.stock.wood < 650
-        and (class == C.temple or class == C.archery_range or class == C.town_center or class == C.settlement or class == C.house)
-end
-
 function M.wanted(n)
     local wood = math.max(0, math.min(6, (n - 7) // 2))
     local iron = math.max(0, math.min(4, (n - 11) // 4))
     return {food = n - wood - iron, wood = wood, stone = 0, gold = 0, iron = iron}
-end
-
--- With room for only one or two crews on food, extra citizens usually
--- end up cutting wood. Bank the food for Stone when wood is plentiful.
-function M.free_workers(view, memory)
-    if view.stock.wood >= 400 and #R.state(memory).lists.food <= 12 then return 20 end
-    return 30
-end
-
--- Once Bronze is due, a single missing building can leave the army
--- spending the wood it needs for many minutes. Give the university one
--- short opportunity, retaining the usual tech, site and budget checks.
-function M.prepare_bronze(view, memory)
-    local plan = memory.spears
-    if plan.university_until or view.threat_strength ~= 0 or #R.of_type(C.university) > 0 then return end
-    local tech = U.class_tech(view, C.university)
-    if tech and tech.producible and not tech.researched and tech.counts_toward_epoch then
-        require("classic_lua.build").queue(view, memory, C.university, false, true)
-        plan.university_until = view.time + 300000
-        print("classic_lua bronze.university")
-    end
-end
-
-function M.save_materials(view, memory, class, cost, n)
-    local until_ms = memory.spears.university_until
-    if not until_ms or view.time >= until_ms or class == C.university or view.threat_strength ~= 0
-        or #R.of_type(C.university) > 0 then return false end
-    local hold = U.cost(C.university)
-    for _, r in ipairs({"wood", "stone"}) do
-        local price = (cost[r] or 0) * n
-        if price > 0 and view.stock[r] - price < (hold[r] or 0) then return true end
-    end
-    return false
 end
 
 -- Find the first two patches. Once the initial builders are working,
@@ -249,24 +173,6 @@ local function clear_launch(view, plan)
     end
 end
 
--- Coast demand is two boats per known fish. Allow a third in the first
--- fleet, in batches of three even if there are no idle land workers.
-function M.boats(view, memory, coast)
-    local plan = memory.spears
-    if view.time < (plan.next_boats or 0) then return end
-    plan.next_boats = view.time + 10000
-    clear_launch(view, plan)
-    local wanted = math.min(BOATS, coast(view, memory) * 3 // 2)
-    if wanted == 0 or #ai.units{type = C.dock, built = true} == 0 then return end
-    local boat = T.fishing_boat_class(view.era)
-    local n = wanted - view.boats
-    if n > 0 and not U.is_requested(memory, boat) and not U.in_production(view, boat) then
-        U.request(view, memory, boat, math.min(3, n))
-    end
-end
-
-function M.first_boats(view, class)
-    return class == T.fishing_boat_class(view.era) and view.boats < BOATS
-end
+M.clear_launch = clear_launch
 
 return M

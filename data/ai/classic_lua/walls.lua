@@ -19,10 +19,6 @@ local C = T.C
 
 local M = {}
 
-local function U()
-    return require("classic_lua.units")
-end
-
 local function B()
     return require("classic_lua.build")
 end
@@ -246,15 +242,6 @@ function M.safe_site(memory, x, y)
     return tile_clear(memory, x, y)
 end
 
--- A fallback can be several minutes old by the time it wins. Check
--- every tile against current threats before committing any workers.
-local function line_ready(view, memory, r)
-    local class = WALLS[view.era]
-    local line = ai.wall_line(r.ax, r.ay, r.bx, r.by)
-    if not line_clear(memory, line) then return false, "unsafe" end
-    return U().can_afford(view, memory, U().cost(class), #line, class)
-end
-
 local function gate_near(x, y, r2)
     for _, id in ipairs(ai.units{category = "building"}) do
         local u = R.unit(id)
@@ -301,7 +288,7 @@ local function run_key(st)
 end
 
 -- PlanWall: the way's stretch of this size looked at across, step by step
-local function plan_wall(view, memory, w, way, ux, uy)
+local function plan_wall(view, memory, w, way, ux, uy, line_ready)
     local sz = sizes(memory)[w.size]
     local half = sz.len // 2
     local way_set = {}
@@ -380,7 +367,7 @@ local function plan_wall(view, memory, w, way, ux, uy)
 end
 
 -- ChooseRunNearGates: the affordable run nearest a gate, else nearest the town
-local function run_near_gates(view, memory, w)
+local function run_near_gates(view, memory, w, line_ready)
     local runs = w.runs
     local tx, ty = R.town(view)
     local px, py = tx, ty
@@ -417,32 +404,6 @@ local function run_near_gates(view, memory, w)
     return nil
 end
 
--- BuildWall: a builder for every 10 tiles (the nearest available citizens), the wall ordered
-local function build_wall(view, memory, w, r)
-    local n = math.max(1, math.ceil(math.sqrt(d2(r.ax, r.ay, r.bx, r.by)) / 10))
-    local ids = {}
-    for _ = 1, n do
-        local b = B().find_builder(memory, r.ax, r.ay, WALLS[view.era])
-        if b == nil then
-            break
-        end
-        B().used(b.id)
-        ids[#ids + 1] = b.id
-    end
-    if #ids == 0 then
-        return false
-    end
-    local code, _, sent = R.send_crew(memory, ids, ai.wall, "wall", r.ax, r.ay, r.bx, r.by)
-    print(string.format("classic_lua wall.build at=%d,%d-%d,%d builders=%d result=%s", r.ax, r.ay, r.bx, r.by, #ids,
-        tostring(code)))
-    if code ~= "ok" then
-        return false
-    end
-    if sent == #ids then B().remember_wall(memory, ids, r) end
-    w.plan = {ax = r.ax, ay = r.ay, bx = r.bx, by = r.by, t = view.time}
-    return true
-end
-
 -- the planned wall's pieces: built, still foundations
 local function plan_pieces(line)
     local built, open, unstarted, work = 0, 0, {}, 0
@@ -463,58 +424,12 @@ local function plan_pieces(line)
     return built, open, unstarted, work
 end
 
--- Progress means finishing another section or increasing the hit
--- points under construction. Assigning another builder is not enough.
--- Keep only this line on hold so that unrelated gates can still open.
-local function retire_line(view, w, line, unstarted, reason)
-    local p, cancelled = w.plan, 0
-    if #unstarted > 0 then
-        local code, _, sent = ai.delete(unstarted)
-        cancelled = sent or 0
-        if code ~= "ok" or cancelled ~= #unstarted then
-            -- Recount the surviving pieces next step. A permanently
-            -- refused cancellation must not own the entire wall queue.
-            p.refused = (p.refused or 0) + 1
-            if p.refused < 3 then return end
-        end
-    end
-    local tiles = {}
-    for _, t in ipairs(line.tiles) do tiles[t[1] * 65536 + t[2]] = true end
-    w.pause = {tiles=tiles, until_ms=view.time+180000}
-    print(string.format("classic_lua wall.abandon at=%d,%d-%d,%d cancelled=%d why=%s left=%d",
-        p.ax, p.ay, p.bx, p.by, cancelled, reason, #unstarted - cancelled))
-    w.plan = nil
-    w.next_time = view.time + 30000
-end
-
--- AddGates (the planned wall finished): the gate on the tile nearest the wall's middle where one fits
-local function place_gate(view, memory, w)
-    local line = ai.wall_line(w.plan.ax, w.plan.ay, w.plan.bx, w.plan.by)
-    local mid = line[#line // 2 + 1] or line[1]
-    table.sort(line, function(a, b)
-        local da, db = d2(a[1], a[2], mid[1], mid[2]), d2(b[1], b[2], mid[1], mid[2])
-        if da ~= db then
-            return da < db
-        end
-        return a[1] * 65536 + a[2] < b[1] * 65536 + b[2]
-    end)
-    for _, t in ipairs(line) do
-        local code = ai.gate("gate", t[1], t[2])
-        if code == "ok" then
-            w.gate_x, w.gate_y = t[1], t[2]
-            print(string.format("classic_lua wall.gate at=%d,%d", t[1], t[2]))
-            return
-        end
-    end
-    w.gate_x, w.gate_y = mid[1], mid[2]
-end
-
 -- StartNextWall + the finished request: the last plan's way, its wall, else the next size. The way is the wall
 -- planner's path request (ai.wall_route, answered over the next ticks: the plan waits for it, up to a minute), else
 -- ai.route's (the old way, also after a loaded game)
 local ROUTE_WAIT_MS = 60000
 
-local function next_wall(view, memory, w)
+function M.survey(view, memory, w, line_ready)
     local q = table.remove(w.queue)
     if q == nil then
         return
@@ -564,93 +479,26 @@ local function next_wall(view, memory, w)
         w.next_time = view.time + 5000
         return
     end
-    local r = plan_wall(view, memory, w, way, u.x, u.y)
+    local r = plan_wall(view, memory, w, way, u.x, u.y, line_ready)
     if r ~= nil then
-        if build_wall(view, memory, w, r) then
-            w.size = 1
-            w.runs = {}
-            add_walls(view, memory, q.unit)
-        end
-        return
+
+        return r, q.unit
     end
     w.size = w.size + 1
     if w.size > 9 then
         w.size = 1
-        local rr = run_near_gates(view, memory, w)
-        if rr ~= nil and build_wall(view, memory, w, rr) then
-            w.runs = {}
-            add_walls(view, memory, q.unit)
-        end
-    else
-        q.way = way
-        w.queue[#w.queue + 1] = q
+        return run_near_gates(view, memory, w, line_ready), q.unit
     end
+    q.way = way
+    w.queue[#w.queue + 1] = q
 end
 
--- Update: every step (the wall's own timers inside)
-function M.update(view, memory)
-    if view.era < ERA.copper or WALLS[view.era] == nil or ai.wall_stretches == nil then
-        return
-    end
-    local w = state(memory)
-    if w.pause and view.time >= w.pause.until_ms then w.pause = nil end
-    -- the own town centres and capitols: their plans (AddGates of a town centre or capitol: AddWalls)
-    for _, t in ipairs({C.town_center, C.capitol}) do
-        for _, id in ipairs(ai.units{type = t, built = true}) do
-            if not w.seen["u" .. id] then
-                w.seen["u" .. id] = true
-                add_walls(view, memory, id)
-            end
-        end
-    end
-    if w.plan ~= nil then
-        -- (the planned wall's pieces under way: no new wall; all built: the gate)
-        local line = active_line(memory, w.plan)
-        local built, open, unstarted, work = plan_pieces(line)
-        local p = w.plan
-        if not p.progress_t or built > p.built or (built == p.built and work > p.work) then
-            p.progress_t, p.built, p.work = view.time, built, work
-            p.refused = nil
-        end
-        if open > 0 and line.blocked then
-            -- Let a passing raid clear. If the line stays under fire,
-            -- release the remaining orders and keep all real progress.
-            p.unsafe_since = p.unsafe_since or view.time
-            if view.time - p.unsafe_since < 60000 then return end
-            return retire_line(view, w, line, unstarted, "exposed")
-        end
-        p.unsafe_since = nil
-        if open > 0 and view.time - p.progress_t >= 180000 then
-            return retire_line(view, w, line, unstarted, "stalled")
-        end
-        p.refused = nil
-        if open == 0 and (built > 0 or view.time - w.plan.t > 120000) then
-            if built > 0 then
-                place_gate(view, memory, w)
-            end
-            w.plan = nil
-        else
-            return
-        end
-    end
-    if view.time < w.next_time then
-        return
-    end
-    if #w.queue == 0 then
-        -- (DEVIATION, fog: the classic queued its plans at the start, every enemy known; the port again for its
-        -- town centres and capitols whenever its queue is empty, for the enemies it has met since)
-        for _, t in ipairs({C.town_center, C.capitol}) do
-            for _, id in ipairs(ai.units{type = t, built = true}) do
-                add_walls(view, memory, id)
-            end
-        end
-    end
-    if #w.queue > 0 then
-        w.next_time = view.time + 30000
-        next_wall(view, memory, w)
-    else
-        w.next_time = view.time + 300000
-    end
-end
+M.classes = WALLS
+
+M.state = state
+M.active_line = active_line
+M.line_clear = line_clear
+M.plan_pieces = plan_pieces
+M.add_walls = add_walls
 
 return M

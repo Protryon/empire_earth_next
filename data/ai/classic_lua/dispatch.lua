@@ -7,6 +7,13 @@ local d2 = R.d2
 local CORE, FRONT = 16, 25
 local ALERT_MS = 24000
 
+-- Reports live for exactly one player step. They may contain live
+-- unit records. Never put them in memory, which is saved and reloaded.
+function D.needs(view)
+    if not view.needs then view.needs = {} end
+    return view.needs
+end
+
 local function home(memory, x, y, radius)
     local tx = memory.town_x
     return tx and tx >= 0 and d2(tx, memory.town_y, x, y) <= radius * radius
