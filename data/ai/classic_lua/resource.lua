@@ -1518,6 +1518,9 @@ end
 -- where the engine carries its hunters on from animal to animal; 145 citizens killed by towers in 32 games against
 -- the C++'s 40): where an enemy tower killed a hunter, no game within 12 tiles is hunted for 10 minutes, and the
 -- hunters there leave it (AI_RESEARCH 8.61)
+-- A soldier killing an outlying hunter also closes that ground to the
+-- crew and its replacements. Keep hunting inside the defended core.
+-- Old records have no mobile flag and retain the original tower rule.
 M.HERD_BAN_RANGE, M.HERD_BAN_MS = 12, 600000
 
 function M.herd_banned(memory, x, y)
@@ -1526,7 +1529,8 @@ function M.herd_banned(memory, x, y)
         return false
     end
     for _, b in ipairs(bans) do
-        if d2(b.x, b.y, x, y) <= M.HERD_BAN_RANGE * M.HERD_BAN_RANGE then
+        if d2(b.x, b.y, x, y) <= M.HERD_BAN_RANGE * M.HERD_BAN_RANGE
+                and (not b.mobile or not require("classic_lua.dispatch").in_core(memory, x, y)) then
             return true
         end
     end

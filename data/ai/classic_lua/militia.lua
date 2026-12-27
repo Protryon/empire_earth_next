@@ -986,11 +986,13 @@ function M.on_events(memory, events, time)
         return
     end
     local humans = memory.humans or {}
-    -- the herds given up (resource.lua herd_banned): a hunter hit by an enemy tower is remembered for 5 s; if it dies
-    -- in that time, the herd there is given up
+    -- A hit can precede the death event by several steps. Keep the hunter's
+    -- last exposed position for five seconds. A tower warning takes priority
+    -- even if a soldier also hits the same worker.
     memory.tower_hits = memory.tower_hits or {}
     for _, e in ipairs(events) do
         if e.kind == "died" or e.kind == "swapped" or e.kind == "converted" then
+            if e.kind ~= "died" then memory.tower_hits[e.unit] = nil end
             D.end_scout(memory, e, time)
             if memory.mine_hits then R.end_mine_trip(memory, e, time) end
             if memory.field_trips then R.end_field_trip(memory, e, time) end
@@ -1015,11 +1017,16 @@ function M.on_events(memory, events, time)
         end
         if e.kind == "died" and memory.tower_hits[e.unit] ~= nil then
             local h = memory.tower_hits[e.unit]
-            if time - h.t <= 5000 then
+            if time - h.t <= 5000 and (not h.mobile or e.killer) then
                 local rm = R.state(memory)
                 rm.herd_bans = rm.herd_bans or {}
-                rm.herd_bans[#rm.herd_bans + 1] = {x = h.x, y = h.y, t = time}
+                rm.herd_bans[#rm.herd_bans + 1] = {
+                    x = h.x, y = h.y, t = time, mobile = h.mobile,
+                }
                 print(string.format("classic_lua herd.ban at=%d,%d", h.x, h.y))
+                if h.mobile then
+                    print(string.format("classic_lua herd.loss worker=%d at=%d,%d", e.unit, h.x, h.y))
+                end
             end
             memory.tower_hits[e.unit] = nil
         elseif e.kind == "attacked" and e.attacker ~= nil then
@@ -1035,6 +1042,13 @@ function M.on_events(memory, events, time)
             if v ~= nil and a ~= nil and v.category == "citizen" and a.category == "building" and a.player ~= nil
                 and a.player > 0 and a.player ~= memory.me and R.is_animal(v.target) then
                 memory.tower_hits[e.unit] = {x = v.x, y = v.y, t = time}
+            elseif v and v.category == "citizen" and a and a.category == "soldier"
+                and a.player and a.player > 0 and a.player ~= memory.me and not (memory.allies or {})[a.player]
+                and (e.damage or 0) > 0 and R.is_animal(v.target)
+                and require("classic_lua.units").hire_for_jobs(memory)
+                and memory.town_x and memory.town_x >= 0 and not D.in_core(memory, v.x, v.y)
+                and (not memory.tower_hits[e.unit] or memory.tower_hits[e.unit].mobile) then
+                memory.tower_hits[e.unit] = {x = v.x, y = v.y, t = time, mobile=true}
             end
         end
     end
@@ -1194,7 +1208,8 @@ function M.flee(view, memory)
                 string.format("classic_lua tower.recall gather=%d build=%d other=%d", gather, build, other))
         end
     end
-    -- the herds given up: they expire after 10 minutes; the hunters within their range leave
+    -- The engine can carry a crew on to the next animal. Check active
+    -- hunts against the same sites that recruiting avoids.
     if rm.herd_bans ~= nil and #rm.herd_bans > 0 and view.town_x ~= nil and view.town_x >= 0 then
         for k = #rm.herd_bans, 1, -1 do
             if view.time - rm.herd_bans[k].t > R.HERD_BAN_MS then
@@ -1213,7 +1228,9 @@ function M.flee(view, memory)
             for _, id in ipairs(leave) do
                 R.add_idle(rm, id)
             end
-            ai.move(leave, view.town_x, view.town_y, {forced = true})
+            local code = ai.move(leave, view.town_x, view.town_y, {forced = true})
+            print(string.format("classic_lua herd.return at=%d,%d result=%s crew=%s",
+                view.town_x, view.town_y, code or "missing", table.concat(leave, ",")))
         end
     end
 end

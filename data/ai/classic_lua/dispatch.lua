@@ -20,6 +20,10 @@ local function home(memory, x, y, radius)
     return tx and tx >= 0 and d2(tx, memory.town_y, x, y) <= radius * radius
 end
 
+function D.in_core(memory, x, y)
+    return home(memory, x, y, CORE)
+end
+
 local function contacts()
     local ids = ai.seen{enemy=true, armed=true}
     local out = {}
