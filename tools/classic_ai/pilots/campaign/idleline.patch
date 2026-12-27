@@ -1,0 +1,54 @@
+--- a/data/ai/classic_lua/strategy.lua
++++ b/data/ai/classic_lua/strategy.lua
+@@ -425,6 +425,43 @@
+     return "sent", sent, o.min
+ end
+
++local function attach_waiting(view, memory, enemy, ids, n)
++    if n < 20 or view.era < ERA.bronze or view.era > ERA.industrial or view.threat_strength > 0
++            or not U.hire_for_jobs(memory) or #ai.memory{player=enemy.player, buildings=true, armed=true,
++                near={enemy.town_x, enemy.town_y, ARMY.PUSH.town_r}, limit=1} == 0 then return end
++    local guns = require("lib.tactics").SIEGE
++    local types = ai.get(ids, {"type"}).type
++    local have, goal, used = 0, math.min(4, n // 8), {}
++    for i = 1, n do
++        if guns[types[i]] then have = have + 1 end
++        used[ids[i]] = true
++    end
++    if have >= goal then return end
++    local last, original = n, have
++    for _, g in ipairs(G.all(memory.army)) do
++        if g.role == "army" and g.mission == 2 and g.phase == "wait" and g.enemy == enemy.player
++                and not g.air and not g.sea and g.state ~= "fighting" and g.task == "defend"
++                and view.time - g.phase_t >= 180000 and #g.units > 0 and #g.units < 12 then
++            for _, id in ipairs(g.units) do
++                local u = ai.unit(id)
++                if u and guns[u.type] and u.id == id and not used[id] and u.player == ai.me() and not u.inside
++                        and u.action == "idle" and 2*u.hp >= u.hp_max
++                        and R.d2(u.x,u.y,view.town_x,view.town_y) <= 144
++                        and ai.reach(view.town_x,view.town_y,u.x,u.y) then
++                    while last > 0 and guns[types[last]] do last = last - 1 end
++                    print(string.format("classic_lua strategy.transfer gun=%d type=%s from=%d role=army task=defend phase=wait out=%d slot=%d",
++                        id, u.type, g.id, ids[last], last))
++                    ids[last], used[id] = id, true
++                    last, have = last - 1, have + 1
++                    if have == goal then break end
++                end
++            end
++        end
++        if have == goal then break end
++    end
++    print(string.format("classic_lua strategy.escort n=%d guns=%d want=%d add=%d", n, original, goal, have-original))
++end
++
+ function M.raid(view, memory)
+     local a, o = memory.army, ARMY.RAID
+     if o.min <= 0 or view.town_x < 0 then return "unavailable" end
+@@ -476,6 +513,7 @@
+         if n < o.min - o.keep then return "cover", n, o.min - o.keep end
+     end
+     if n <= 0 then return "cover" end
++    if not warning and not x then attach_waiting(view,memory,e,ids,n) end
+     for k = available, n + 1, -1 do ids[k] = nil end
+     local sent = ARMY.send_raid(view, memory, pool, ids, e, warning, x, y)
+     return "sent", sent, x and 7 or o.min - o.keep

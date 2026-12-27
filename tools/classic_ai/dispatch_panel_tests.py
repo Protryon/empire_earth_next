@@ -73,6 +73,13 @@ class DispatchTests(unittest.TestCase):
         r = panel.dispatch([note(i, s) for i, s in enumerate(records)], 1, 100)
         self.assertEqual((r["sorties"], r["offensive_groups"], r["during_alert"]), (4, 3, 7))
 
+    def test_mobile_threat_is_distinct_from_a_stalled_objective(self):
+        rows = [note(10, "dispatch.release id=7 why=losing"),
+                note(11, "dispatch.release id=8 why=attrition"),
+                note(12, "dispatch.release id=2 why=attrition", 2)]
+        r = panel.dispatch(rows, 1, 11)
+        self.assertEqual((r["losing"], r["attrition"], r["home"], r["stalled"]), (1, 1, 0, 0))
+
     def test_reject_bad_transitions_and_incomplete_game(self):
         start = note(0, "dispatch.defend why=hit")
         for lines in ([start, start], [note(1, "dispatch.clear")],

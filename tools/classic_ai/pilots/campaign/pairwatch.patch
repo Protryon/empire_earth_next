@@ -1,0 +1,13 @@
+--- a/data/ai/classic_lua/strategy.lua
++++ b/data/ai/classic_lua/strategy.lua
+@@ -448,6 +448,10 @@
+                 local before, left = #g.units, #g.slots
+                 for i = #ids, count+1, -1 do ids[i] = nil end
+                 G.add(a, g, ids)
++                local names = ai.get(g.units, {"type"}).type
++                for i, id in ipairs(g.units) do
++                    print(string.format("classic_lua army.handoff id=%d at=%d unit=%d name=%s", g.id, i, id, names[i] or "-"))
++                end
+                 g.slots = {}
+                 a.next_raid = view.time + ARMY.RAID.gap_ms
+                 print(string.format("classic_lua strategy.join id=%d enemy=%d guns=%d near=%d held=%d joined=%d cancelled=%d pool=%d",

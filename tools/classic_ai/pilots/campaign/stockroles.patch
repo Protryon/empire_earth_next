@@ -1,0 +1,28 @@
+--- a/data/ai/classic_lua/strategy.lua
++++ b/data/ai/classic_lua/strategy.lua
+@@ -478,6 +478,25 @@
+     if n <= 0 then return "cover" end
+     for k = available, n + 1, -1 do ids[k] = nil end
+     if n >= 20 and view.era >= ERA.bronze and view.era <= ERA.industrial then
++        local holders = {}
++        for _, g in ipairs(G.all(memory.army)) do
++            if #g.units > 0 then
++                local current = ai.get(g.units, {"id"}).id
++                for i = 1, #g.units do if current[i] then holders[current[i]] = g end end
++            end
++        end
++        local selected = {}
++        for _, id in ipairs(ids) do selected[id] = true end
++        for _, name in ipairs(ai.keys(require("lib.tactics").SIEGE)) do
++            for _, id in ipairs(ai.units{type=name}) do
++                local u = ai.unit(id)
++                local g = holders[id] or {}
++                local dx, dy = u.x-view.town_x, u.y-view.town_y
++                print(string.format("classic_lua strategy.owner id=%d type=%s sent=%d group=%d role=%s task=%s state=%s phase=%s mode=%d home2=%d action=%s inside=%d",
++                    id,name,selected[id] and 1 or 0,g.id or -1,g.role or "free",g.task or "-",g.state or "-",g.phase or "-",g.mission or 0,
++                    dx*dx+dy*dy,u.action or "-",u.inside and 1 or 0))
++            end
++        end
+         local known = #ai.memory{player=e.player, buildings=true, armed=true, near={e.town_x, e.town_y, ARMY.PUSH.town_r}, limit=1}
+         print(string.format("classic_lua strategy.battery n=%d enemy=%d town=%d threat=%d fort=%d %s",
+             n,e.player,(warning or x) and 0 or 1,view.threat_strength,known,P.gun_stock(view,memory)))

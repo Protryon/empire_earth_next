@@ -19,6 +19,7 @@ import territory_rows
 duel = local_bank.duel
 ORDER = re.compile(r"EE-AI (\d+) p(\d+) next next\.print classic_lua (.+?)(?: \||$)")
 STARTS = ("army.raid sent=", "army.push sent=", "sea.raid start ", "army.retaliate ")
+RELEASES = ("home", "stalled", "losing", "attrition")
 # Scheduled groups may still need recruits. Keep them separate from sorties.
 GROUPS = ("army.attack id=", "army.wonder attack ", "army.call attack ")
 MEASURES = (
@@ -68,7 +69,7 @@ def dispatch(lines, seat, end):
             start = None
         elif body.startswith("dispatch.release "):
             why = duel.game_log.kv(body)["why"]
-            if why not in ("home", "stalled"):
+            if why not in RELEASES:
                 raise ValueError(f"unknown release reason {why}")
             counts[why] += 1
         elif body.startswith("wall.abandon "):
@@ -80,7 +81,7 @@ def dispatch(lines, seat, end):
                 counts["during_alert"] += 1
     if start is not None:
         counts["alert_ms"] += end - start
-    return {k: counts[k] for k in ("alerts", "alert_ms", "home", "stalled", "walls_released",
+    return {k: counts[k] for k in ("alerts", "alert_ms", *RELEASES, "walls_released",
                                     "untouched_cancelled", "sorties", "offensive_groups", "during_alert")}
 
 

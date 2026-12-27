@@ -1,0 +1,53 @@
+--- a/data/ai/classic_lua/strategy.lua
++++ b/data/ai/classic_lua/strategy.lua
+@@ -425,6 +425,39 @@
+     return "sent", sent, o.min
+ end
+
++local function join_battery(view, memory, enemy, pool, ids, n)
++    if n < 20 or view.era < ERA.bronze or view.era > ERA.industrial or view.threat_strength > 0
++            or pool.state == "fighting" or not U.hire_for_jobs(memory) then return end
++    local guns = require("lib.tactics").SIEGE
++    local a = memory.army
++    for _, g in ipairs(G.all(a)) do
++        if g.role == "army" and g.mission == 2 and g.phase == "wait" and g.enemy == enemy.player
++                and not g.air and not g.sea and not g.goto_x and not g.wonder_id and g.state ~= "fighting"
++                and g.task == "defend" and view.time - g.phase_t >= 120000 and #g.units >= 2 then
++            local battery, nearby = 0, 0
++            for _, id in ipairs(g.units) do
++                local u = ai.unit(id)
++                if u and guns[u.type] and u.id == id and u.player == ai.me() and not u.inside then
++                    battery = battery + 1
++                    if R.d2(u.x,u.y,view.town_x,view.town_y) <= 16*16 and u.action ~= "attack"
++                            and 2*u.hp >= u.hp_max then nearby = nearby + 1 end
++                end
++            end
++            local count = math.min(n, math.min(40,10*nearby+4)-#g.units)
++            if nearby >= 2 and count >= 6 then
++                local before, left = #g.units, #g.slots
++                for i = #ids, count+1, -1 do ids[i] = nil end
++                G.add(a, g, ids)
++                g.slots = {}
++                a.next_raid = view.time + ARMY.RAID.gap_ms
++                print(string.format("classic_lua strategy.join id=%d enemy=%d guns=%d near=%d held=%d joined=%d cancelled=%d pool=%d",
++                    g.id,enemy.player,battery,nearby,before,count,left,#pool.units))
++                return count
++            end
++        end
++    end
++end
++
+ function M.raid(view, memory)
+     local a, o = memory.army, ARMY.RAID
+     if o.min <= 0 or view.town_x < 0 then return "unavailable" end
+@@ -476,6 +509,10 @@
+         if n < o.min - o.keep then return "cover", n, o.min - o.keep end
+     end
+     if n <= 0 then return "cover" end
++    if not warning and not x then
++        local joined = join_battery(view,memory,e,pool,ids,n)
++        if joined then return "battery", joined, n end
++    end
+     for k = available, n + 1, -1 do ids[k] = nil end
+     local sent = ARMY.send_raid(view, memory, pool, ids, e, warning, x, y)
+     return "sent", sent, x and 7 or o.min - o.keep
