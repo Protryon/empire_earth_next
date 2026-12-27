@@ -17,9 +17,12 @@ WORKER_ORDERS = {"development": ("repair",), "build": ("repair",), "allocation":
                  "hire": ("train",)}
 
 
-def gather_target(command):
+def gather_target(command, *, allow_explore=False):
     fields = command.split()
     data = dict(part.split("=", 1) for part in fields[1:] if "=" in part)
+    if (allow_explore and fields[:1] == ["explore"] and data.get("n") == "1" and data.get("result") == "ok"
+            and int(data.get("first", 0)) > 0 and data.get("a") == data.get("b") == "0"):
+        return data["first"], "explore"
     if (not fields or fields[0] != "gather" or data.get("n") != "1" or data.get("result") != "ok"
             or int(data.get("first", 0)) <= 0 or int(data.get("a", 0)) <= 0):
         raise ValueError("expected a successful single-worker gather order")
@@ -30,9 +33,9 @@ def difference(turns, *, decision="march"):
     """The same order one update earlier is a real change. Never pair it with a later turn."""
     for i, (left, right) in enumerate(zip_longest(*turns, fillvalue="")):
         if left != right:
-            if decision == "retarget":
+            if decision in ("retarget", "redirect"):
                 worker, old = gather_target(left)
-                other, new = gather_target(right)
+                other, new = gather_target(right, allow_explore=decision == "redirect")
                 if worker != other or old == new:
                     raise ValueError("expected a new target for the same worker")
             elif decision == "flee":
@@ -178,7 +181,7 @@ def main():
     output.add_argument("--prepare", type=Path)
     output.add_argument("--histories", type=Path, help="write the first draw count giving each complete history")
     parser.add_argument("--policies", nargs=2, default=["home", "sightNow"], metavar=("BASE", "TRIAL"))
-    parser.add_argument("--decision", choices=("march", "screen", "retarget", "flee", "rally", *WORKER_ORDERS), default="march")
+    parser.add_argument("--decision", choices=("march", "screen", "retarget", "redirect", "flee", "rally", *WORKER_ORDERS), default="march")
     args = parser.parse_args()
     counts = args.counts
     if counts[0] != 0 or len(set(counts)) != len(counts) or any(n not in range(11) for n in counts):

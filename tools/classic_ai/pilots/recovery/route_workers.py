@@ -1,4 +1,4 @@
-"""Track the worker whose gather target changed, along with each side's resource mix."""
+"""Track a redirected gatherer along with the town's resource mix."""
 import argparse
 import csv
 from pathlib import Path
@@ -11,9 +11,9 @@ import tower_orders
 import worker_orders
 
 
-def follow(lines, seat, at, order, duration):
+def follow(lines, seat, at, order, duration, *, allow_explore=False):
     """Only count deliveries and enemy hits after the verified receipt."""
-    uid, target = tower_orders.gather_target(order)
+    uid, target = tower_orders.gather_target(order, allow_explore=allow_explore)
     outcome = dict(worker=uid, target=target, first_hit_ms="", hit_x="", hit_y="",
                    death_ms="", activity="", enemy_kill=0, amount=0)
     found = False
@@ -48,7 +48,7 @@ def follow(lines, seat, at, order, duration):
             outcome.update(death_ms=ms-at, activity=d["now"], enemy_kill=int(enemy))
             break
     if not found:
-        raise ValueError(f"missing accepted gather order at {at}")
+        raise ValueError(f"missing accepted worker order at {at}")
     return outcome
 
 
@@ -63,7 +63,7 @@ def mix(timeline, seat, row):
     return gains
 
 
-def rows(root, table):
+def rows(root, table, *, allow_explore=False):
     """Use the two intervals with both matched combat and income reported."""
     seen = set()
     with table.open(newline="") as f:
@@ -76,12 +76,14 @@ def rows(root, table):
                 any(a[k] != b[k] for k in (*fields, "draws", "before", "after"))):
             raise ValueError("expected one matched pair per replay and interval")
         seen.add(key)
-        tower_orders.difference(([a["before"]], [a["after"]]), decision="retarget")
+        decision = "redirect" if allow_explore else "retarget"
+        tower_orders.difference(([a["before"]], [a["after"]]), decision=decision)
         for row, order in ((a, a["before"]), (b, b["after"])):
             policy = row["policy"]
             arm = f"{policy}At{at}R{count}" if count else policy
             game = Path(f"{root}{seat}") / f"rng{arm}00" / str(seed)
-            worker = follow(game_log.path_lines(game/"game.log"), seat, at, order, seconds*1000)
+            worker = follow(game_log.path_lines(game/"game.log"), seat, at, order, seconds*1000,
+                            allow_explore=allow_explore and row is b)
             with (game/"economy.csv").open(newline="") as timeline:
                 gains = mix(timeline, seat, row)
             yield dict(zip(fields, key), policy=policy, **worker, **gains, income=row["income"],
@@ -91,16 +93,18 @@ def rows(root, table):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path, help="path prefix before the seat number")
-    parser.add_argument("table", type=Path, help="tower_orders --decision retarget windows")
+    parser.add_argument("table", type=Path, help="tower_orders --decision retarget or redirect windows")
+    parser.add_argument("--allow-explore", action="store_true",
+                        help="allow a gatherer sent to explore in a verified --decision redirect pair")
     args = parser.parse_args()
     writer = None
-    for record in rows(args.root, args.table):
+    for record in rows(args.root, args.table, allow_explore=args.allow_explore):
         if not writer:
             writer = csv.DictWriter(sys.stdout, record, lineterminator="\n")
             writer.writeheader()
         writer.writerow(record)
     if not writer:
-        parser.error("no retarget windows")
+        parser.error("no worker orders")
 
 
 if __name__ == "__main__":

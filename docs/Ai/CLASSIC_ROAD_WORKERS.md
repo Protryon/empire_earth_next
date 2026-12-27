@@ -66,6 +66,22 @@ A later delivery is credited to that worker regardless of the
 job. The worker may have changed assignments again. This is also
 why we follow the whole town.
 
+### When the alternative is exploration
+
+For policies that can leave a gatherer without a job, use
+`tower_orders.py --decision redirect` for both preparation and
+scoring, then `route_workers.py --allow-explore` on its windows.
+The ordinary `retarget` comparison requires a new gather target.
+The extended comparison also accepts a successful exploration
+order for the same single worker at that instant. It records
+`explore` in the target column and follows the worker through
+subsequent jobs. A missing order, a different worker or a failed
+command still breaks the comparison.
+
+Count casualties after reassignment even when the original job was
+canceled. Otherwise a worker sent to explore and killed on the way
+would look like a successful rescue.
+
 ## Follow the town
 
 [Paired results](results/classic_road_windows.csv) use land citizens

@@ -82,6 +82,19 @@ class TowerOrders(unittest.TestCase):
             with self.assertRaises(ValueError):
                 t.difference(([a], [bad]), decision="retarget")
 
+    def test_redirect_can_release_one_gatherer_to_scouting(self):
+        old = "gather n=1 first=54 a=316 b=0 result=ok"
+        new = "explore n=1 first=54 a=0 b=0 result=ok"
+        self.assertEqual(t.difference(([old], [new]), decision="redirect")["after"], new)
+        self.assertEqual(t.gather_target(new, allow_explore=True), ("54", "explore"))
+        with self.assertRaises(ValueError):
+            t.difference(([old], [new]), decision="retarget")
+        with self.assertRaises(ValueError):
+            t.difference(([new], [old]), decision="redirect")
+        for a, b in (("n=1", "n=2"), ("54", "53"), ("ok", "busy"), ("a=0", "a=1"), ("b=0", ""), ("explore", "move")):
+            with self.assertRaises(ValueError):
+                t.difference(([old], [new.replace(a, b)]), decision="redirect")
+
     def test_recall_must_issue_an_accepted_move_in_the_trial(self):
         move = "move n=2 a=39 b=74 result=ok"
         self.assertEqual(t.difference(([], [move]), decision="flee")["after"], move)

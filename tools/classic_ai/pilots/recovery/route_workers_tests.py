@@ -39,6 +39,16 @@ class RouteWorkers(unittest.TestCase):
         lost = watch([RECEIPT, f"EE-AI 6000 {DEATH} x=-10000 y=-10000 kd=3"])
         self.assertEqual((lost["death_ms"], lost["enemy_kill"]), (1000, 0))
 
+    def test_displaced_worker_sent_to_explore_still_counts(self):
+        order = "explore n=1 a=0 b=0 first=24 result=ok reason=none"
+        lines = [RECEIPT.replace(ORDER, order), f"EE-AI 9390 {DEATH}"]
+        with self.assertRaises(ValueError):
+            routes.follow(lines, 2, 5000, order, 300000)
+        row = routes.follow(lines, 2, 5000, order, 300000, allow_explore=True)
+        self.assertEqual((row["target"], row["death_ms"], row["enemy_kill"]), ("explore", 4390, 1))
+        with self.assertRaises(ValueError):
+            routes.follow([RECEIPT], 2, 5000, order, 300000, allow_explore=True)
+
     def test_reject_missing_changed_and_duplicate_orders(self):
         for lines in ([], [RECEIPT.replace("a=498", "a=499")], [RECEIPT, RECEIPT]):
             with self.assertRaises(ValueError):
