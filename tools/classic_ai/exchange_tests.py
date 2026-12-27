@@ -7,6 +7,45 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import exchange
 
 
+class StrategyTests(unittest.TestCase):
+    def test_same_income_recovers_the_tactical_score(self):
+        score = exchange.strategic_exchange(1000, 1000, 600, 350)
+        self.assertEqual(score["military_exchange"], -250)
+        self.assertEqual(score["relative_military_exchange"], -250)
+        self.assertEqual(score["military_loss_gap_pp"], -25)
+        self.assertEqual(score["after_military_lead"], -250)
+
+    def test_twice_the_income_can_replace_twice_the_losses(self):
+        score = exchange.strategic_exchange(2000, 1000, 200, 100)
+        self.assertEqual(score["military_exchange"], -100)
+        self.assertEqual(score["relative_military_exchange"], 0)
+        self.assertEqual(score["military_loss_pct"], score["enemy_military_loss_pct"])
+        self.assertEqual(score["after_military_lead"], 900)
+        self.assertEqual(score["deposit_lead"], 1000)
+
+    def test_better_economy_can_reverse_a_tactical_loss(self):
+        score = exchange.strategic_exchange(3000, 1000, 200, 100)
+        reverse = exchange.strategic_exchange(1000, 3000, 100, 200)
+        self.assertEqual(score["relative_military_exchange"], 50)
+        self.assertEqual(reverse["relative_military_exchange"], -50)
+        self.assertEqual(score["military_exchange"], -100)
+        self.assertAlmostEqual(score["military_loss_gap_pp"], 10 / 3)
+
+    def test_unsustainable_absolute_losses_and_no_deposits(self):
+        score = exchange.strategic_exchange(1000, 500, 1300, 800)
+        self.assertGreater(score["relative_military_exchange"], 0)
+        self.assertEqual(score["military_loss_pct"], 130)
+        self.assertEqual(score["enemy_military_loss_pct"], 160)
+        for own, enemy in ((0, 0), (0, 1000), (1000, 0)):
+            score = exchange.strategic_exchange(own, enemy, 200, 150)
+            self.assertIsNone(score["relative_military_exchange"])
+            self.assertIsNone(score["military_loss_gap_pp"])
+            self.assertEqual(score["military_exchange"], -50)
+            self.assertEqual(score["military_loss_pct"], 20 if own else None)
+        with self.assertRaises(ValueError):
+            exchange.strategic_exchange(500, 500, -1, 0)
+
+
 class ExchangeTests(unittest.TestCase):
     def setUp(self):
         self.costs = exchange.prices()

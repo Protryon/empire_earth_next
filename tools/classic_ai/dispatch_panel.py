@@ -21,8 +21,13 @@ STARTS = ("army.raid sent=", "army.push sent=", "sea.raid start ", "army.retalia
 # Scheduled groups may still need recruits. Keep them separate from sorties.
 GROUPS = ("army.attack id=", "army.wonder attack ", "army.call attack ")
 MEASURES = (
-    "land_combat_deaths", "enemy_land_combat_deaths", "military_exchange", "deposited",
-    "deposit_net_advantage", "workers", "army", "strength", "epoch", "raids_sent", "lost_buildings",
+    "relative_military_exchange", "military_exchange", "military_loss_gap_pp",
+    "military_loss_pct", "enemy_military_loss_pct", "deposited", "enemy_deposited",
+    "after_military_lead", "deposit_net_advantage",
+    "recent_relative_military_exchange", "recent_military_exchange", "recent_military_loss_gap_pp",
+    "recent_deposited", "recent_enemy_deposited", "recent_after_military_lead",
+    "land_combat_deaths", "enemy_land_combat_deaths", "workers", "enemy_workers",
+    "army", "enemy_army", "strength", "enemy_strength", "epoch", "raids_sent", "lost_buildings",
 )
 BOTH = (
     "epoch", "copper_ms", "bronze_ms", "workers", "working", "boats", "idle", "gatherer_minutes",
@@ -146,6 +151,26 @@ def progress(lines, seat, end):
     return {k: counts[k] for k in ("near_retired", "fast_return", "repeat_guard", "recent_fire")}
 
 
+def strategy_metrics(row):
+    """Keep the tactical bill separate from each side's ability to replace it."""
+    result = {}
+    for prefix in ("", "recent_"):
+        inputs = {k: row[prefix + k] for k in
+                  ("deposited", "enemy_deposited", "military_cost", "enemy_military_cost")}
+        if prefix:
+            result.update({prefix + k: v for k, v in inputs.items()})
+            if all(v is None for v in inputs.values()):
+                result.update({prefix + k: None for k in local_bank.exchange.strategic_exchange(0, 0, 0, 0)})
+                continue
+        if any(v is None for v in inputs.values()):
+            raise ValueError("incomplete replacement context")
+        metrics = local_bank.exchange.strategic_exchange(**inputs)
+        if not prefix and metrics["military_exchange"] != row["military_exchange"]:
+            raise ValueError("inconsistent military exchange or seat")
+        result.update({prefix + k: v for k, v in metrics.items()})
+    return result
+
+
 def score(root, labels, seed, prices, seconds=None):
     seat = 1 + seed % 2
     folders = [root / str(seed) / f"{seat}-{label}" for label in labels]
@@ -156,12 +181,12 @@ def score(root, labels, seed, prices, seconds=None):
         row = territory_rows.orient(row, seat)
         end = row["last_sample_ms"]
         log = folder / "game.log"
-        row.update(territory_rows.deliveries(duel.game_log.path_lines(log), seat, end, row))
+        row.update(territory_rows.deliveries(duel.game_log.path_lines(log), seat, end, row, recent_prices=prices))
         with (folder / "trace").open(errors="replace") as trace:
             if any("next.error" in line for line in trace):
                 raise ValueError(f"Lua error in {folder}")
         result = dict(seed=seed, seat=seat, policy=label, sample_ms=end, end_ms=row["end_ms"],
-                      result=row["result"], military_exchange=row["military_exchange"],
+                      result=row["result"], **strategy_metrics(row),
                       deposit_net_advantage=row["deposit_net_advantage"])
         for prefix in ("", "enemy_"):
             for key in BOTH:
@@ -182,8 +207,14 @@ def report(root, labels, seeds, path, seconds=None):
         for pair in pairs:
             writer.writerows(pair)
     for key in MEASURES:
-        delta = [b[key] - a[key] for a, b in pairs]
-        print(f"{key:22s} mean {mean(delta):+.2f} median {median(delta):+.2f} {delta}")
+        delta = [b[key] - a[key] if a[key] is not None and b[key] is not None else None for a, b in pairs]
+        valid = [d for d in delta if d is not None]
+        counts = f"{len(valid)}/{len(pairs)} pairs"
+        if not valid:
+            print(f"{key:35s} {counts} no comparable values")
+            continue
+        shown = [round(d, 2) if d is not None else None for d in delta]
+        print(f"{key:35s} {counts} mean {mean(valid):+.2f} median {median(valid):+.2f} {shown}")
     if any(row["during_alert"] for pair in pairs for row in pair):
         raise ValueError("found an offensive launch under a home alert")
 

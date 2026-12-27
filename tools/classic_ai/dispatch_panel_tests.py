@@ -81,10 +81,36 @@ class DispatchTests(unittest.TestCase):
             with self.subTest(lines=lines), self.assertRaises(ValueError):
                 panel.dispatch(lines, 1, 10)
 
+    def test_distinguish_lifetime_and_recent_exchange(self):
+        row = dict(deposited=3000, enemy_deposited=1000, military_cost=200, enemy_military_cost=100,
+                   military_exchange=-100, recent_deposited=100, recent_enemy_deposited=500,
+                   recent_military_cost=50, recent_enemy_military_cost=100)
+        metrics = panel.strategy_metrics(row)
+        self.assertEqual(metrics["relative_military_exchange"], 50)
+        self.assertEqual(metrics["recent_military_exchange"], 50)
+        self.assertEqual(metrics["recent_relative_military_exchange"], -50)
+        row["recent_deposited"] = 0
+        metrics = panel.strategy_metrics(row)
+        self.assertIsNone(metrics["recent_relative_military_exchange"])
+        self.assertEqual(metrics["recent_military_exchange"], 50)
+        row["recent_deposited"] = None
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            panel.strategy_metrics(row)
+        row.update({k: None for k in row if k.startswith("recent_")})
+        metrics = panel.strategy_metrics(row)
+        self.assertIsNone(metrics["recent_military_exchange"])
+        self.assertIsNone(metrics["recent_relative_military_exchange"])
+        row["military_exchange"] *= -1
+        with self.assertRaisesRegex(ValueError, "inconsistent"):
+            panel.strategy_metrics(row)
+
     def test_pair_deltas_and_no_overwrite(self):
         def synthetic(root, labels, seed, prices, seconds):
             for label, value in zip(labels, (5, 5 + {1: -1, 3: -3, 6: 10}[seed]), strict=True):
                 row = dict.fromkeys(panel.MEASURES, value)
+                if seed == 6 and label == "b":
+                    row["relative_military_exchange"] = None
+                row["recent_relative_military_exchange"] = None
                 yield dict(row, seed=seed, policy=label, during_alert=0)
 
         with tempfile.TemporaryDirectory() as tmp, patch.object(panel, "score", synthetic), \
@@ -94,6 +120,8 @@ class DispatchTests(unittest.TestCase):
             with contextlib.redirect_stdout(StringIO()) as output:
                 panel.report(root, ("a", "b"), [1, 3, 6], path)
             self.assertIn("mean +2.00 median -1.00 [-1, -3, 10]", output.getvalue())
+            self.assertIn("2/3 pairs mean -2.00 median -2.00 [-1, -3, None]", output.getvalue())
+            self.assertIn("0/3 pairs no comparable values", output.getvalue())
             with path.open() as handle:
                 self.assertEqual([r["policy"] for r in csv.DictReader(handle)], list("ababab"))
             with self.assertRaises(FileExistsError):

@@ -1,5 +1,6 @@
 """Compare Classic territory and worker losses in matched replays or full local duels."""
 import argparse
+from collections import Counter
 import csv
 import json
 from pathlib import Path
@@ -170,9 +171,14 @@ def metal_summary(values, log, seat, end):
     return result
 
 
-def deliveries(lines, seat, end, values):
-    """Separate worker deliveries from other credits, including refunds, at the matched sample."""
+RECENT_MS = 10 * 60000
+
+
+def deliveries(lines, seat, end, values, *, recent_prices=None):
+    """Separate deposits from other credits, optionally tracing the last ten minutes too."""
     resources = local_bank.duel.RESOURCES
+    recent = {player: Counter() for player in (1, 2)}
+    start = end - RECENT_MS
     loads = {player: dict.fromkeys(resources, 0) for player in (1, 2)}
     traced, finished = set(), set()
     cutoff = f"EE-GAME {end} p"
@@ -186,13 +192,21 @@ def deliveries(lines, seat, end, values):
             if len(finished) == 2:
                 break
             continue
-        if not line.startswith("EE-AI ") or (" - deposit " not in line and " cp start " not in line):
+        if not line.startswith("EE-AI "):
+            continue
+        death = recent_prices is not None and start >= 0 and ".death unit=" in line
+        if not death and " - deposit " not in line and " cp start " not in line:
             continue
         _, ms, owner, source, event, body = line.split(maxsplit=5)
         if owner not in ("p1", "p2"):
             continue
         player = int(owner[1])
         if player in finished or int(ms) > end:
+            continue
+        if death:
+            match = local_bank.exchange.DEATH.match(f"{source} {event} {body}")
+            if match and int(ms) > start:
+                local_bank.exchange.charge(recent[player], match[1], recent_prices)
             continue
         fields = game_log.kv(body)
         if (source, event) == ("cp", "start"):
@@ -206,6 +220,8 @@ def deliveries(lines, seat, end, values):
                 raise ValueError(f"invalid deposit at {ms} for {owner}")
             traced.add(player)
             loads[player][resources[index]] += amount
+            if recent_prices is not None and int(ms) > start:
+                recent[player]["deposited"] += amount
     if finished != {1, 2}:
         raise ValueError(f"missing end sample for deliveries at {end}")
     result = {}
@@ -220,6 +236,11 @@ def deliveries(lines, seat, end, values):
         result.update({prefix + "deposited_" + k: amount for k, amount in loads[player].items()})
         result[prefix + "deposited"] = deposited
         result[prefix + "other_income"] = credited - deposited
+        if recent_prices is not None:
+            # A short log has no complete ten-minute interval. Never
+            # extrapolate a partial opening to the full window.
+            for key, label in (("deposited", "deposited"), ("military", "military_cost")):
+                result["recent_" + prefix + label] = recent[player][key] if start >= 0 else None
     result["deposit_net_advantage"] = (int(values["net_advantage"]) - result["other_income"]
                                        + result["enemy_other_income"])
     return result

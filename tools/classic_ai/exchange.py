@@ -78,6 +78,30 @@ def balance(own, enemy):
                 net_advantage=own["net"] - enemy["net"])
 
 
+def strategic_exchange(deposited, enemy_deposited, military_cost, enemy_military_cost):
+    """Price the losses against both economies over exactly the same interval.
+
+    Weight each side's losses by the opponent's share of total production.
+    Multiplying by two recovers raw exchange at equal income. Equivalently,
+    scale the difference in burdens by the harmonic mean of the incomes.
+    A silent economy has no defensible loss rate. Keep the absolute costs.
+    """
+    if min(deposited, enemy_deposited, military_cost, enemy_military_cost) < 0:
+        raise ValueError("negative production or replacement cost")
+    own = 100 * military_cost / deposited if deposited else None
+    other = 100 * enemy_military_cost / enemy_deposited if enemy_deposited else None
+    raw = enemy_military_cost - military_cost
+    lead = deposited - enemy_deposited
+    relative = gap = None
+    if deposited and enemy_deposited:
+        relative = 2 * (deposited * enemy_military_cost - enemy_deposited * military_cost) / (
+            deposited + enemy_deposited)
+        gap = other - own
+    return dict(relative_military_exchange=relative, military_exchange=raw,
+                military_loss_pct=own, enemy_military_loss_pct=other, military_loss_gap_pp=gap,
+                deposit_lead=lead, after_military_lead=lead + raw)
+
+
 def matched(folders):
     control, *trials = map(hospital_trial.load, folders)
     positions = {(seed, p) for seed, seat in control for p in (2, 3) if seat is None}

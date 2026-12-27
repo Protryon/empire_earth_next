@@ -38,6 +38,35 @@ class DeliveryTests(unittest.TestCase):
     ]
     values = dict(gathered=80, enemy_gathered=41, net_advantage=34, military_exchange=-5, result="cap")
 
+    def test_recent_window_uses_actual_deposits_and_same_seat_cutoff(self):
+        lines = [
+            "EE-AI 500 p1 - deposit unit=12 res=6 carried=15 amount=18",
+            "EE-AI 500 p2 cp unit.death unit=soldier x=1",
+            "EE-AI 501 p1 - deposit unit=12 res=6 carried=15 amount=19",
+            "EE-AI 501 p2 next next.death unit=citizen x=1",
+            "EE-AI 1000 p1 cp unit.death unit=priest x=1",
+            "EE-AI 1000 p2 cp unit.death unit=pathpoint x=1",
+            "EE-AI 555000 p2 - deposit unit=42 res=2 carried=20 amount=23",
+            "EE-AI 600500 p1 cp unit.death unit=soldier x=1",
+            "EE-GAME 600500 p1 sample got=0/0/0/0/37",
+            "EE-AI 600500 p1 cp unit.death unit=soldier x=1",
+            "EE-AI 600500 p1 - deposit unit=12 res=6 carried=15 amount=18",
+            "EE-AI 600500 p2 cp unit.death unit=soldier x=1",
+            "EE-AI 600500 p2 cp unit.death unit=soldier x=1",
+            "EE-GAME 600500 p2 sample got=23/0/0/0/0",
+        ]
+        values = dict(gathered=24, enemy_gathered=37, net_advantage=0)
+        prices = dict(soldier=60, citizen=50, priest=175)
+        row = report.deliveries(lines, 2, 600500, values, recent_prices=prices)
+        self.assertEqual((row["deposited"], row["enemy_deposited"]), (23, 37))
+        self.assertEqual((row["recent_deposited"], row["recent_enemy_deposited"]), (23, 19))
+        self.assertEqual((row["recent_military_cost"], row["recent_enemy_military_cost"]), (120, 60))
+
+    def test_incomplete_ten_minutes_is_missing(self):
+        row = report.deliveries(self.lines, 1, 500, self.values, recent_prices={})
+        self.assertIsNone(row["recent_deposited"])
+        self.assertIsNone(row["recent_enemy_military_cost"])
+
     def test_bonus_and_refund_at_each_players_cutoff(self):
         row = report.deliveries(self.lines, 1, 500, self.values)
         self.assertEqual((row["deposited_food"], row["deposited_wood"], row["deposited_stone"]), (15, 15, 0))
