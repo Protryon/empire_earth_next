@@ -166,4 +166,35 @@ assert(patrol.mission == 1 and #pk.groups == 2)
 functions.update_packages(view, memory)
 assert(not memory.army.packages[site.id] and old.pkg == nil and fresh.pkg == nil)
 assert(old.mission == 1 and fresh.mission == 1 and old.x == site.cx)
+-- A group can leave muster to defend before its first attack.
+-- Only record the soldiers present at that later departure.
+local march = assert(functions.record_march)
+local messages, report = {}, print
+print = function(line) messages[#messages + 1] = line end
+local team = {id=42, role="army", phase="task", task="defend", x=80, y=16, units={5,6}}
+ai.get = function(ids, fields)
+    assert(ids == team.units and fields[1] == "type")
+    local result = {}
+    for i = 1, #ids do result[i] = "inf02_spearman" end
+    return {type=result}
+end
+march(team)
+assert(not team.march_logged)
+team.task = "attack"
+for _, mode in ipairs({"sea", "air"}) do
+    team[mode] = true
+    march(team)
+    team[mode] = nil
+end
+assert(#messages == 0)
+team.units = {6,7,8,9,10,11,12}
+march(team)
+assert(#messages == 3)
+assert(messages[1]:find("army.march id=42 n=7 at=1 ids=6:inf02_spearman", 1, true))
+assert(messages[2]:find("n=7 at=7 ids=12:inf02_spearman", 1, true))
+assert(messages[3]:find("army.roster id=42 lost=0 at=80,16 units=6,7,8,9,10,11,12", 1, true))
+team.x = 105
+march(team)
+assert(#messages == 3)
+print = report
 print("Frontier defense checks passed")

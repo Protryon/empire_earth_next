@@ -2801,6 +2801,29 @@ function M.tower_shot(view, memory, g)
     end
 end
 
+-- An army can defend home during muster, then take its first attack
+-- later. Record the soldiers once, before any can die between samples.
+local function record_march(g)
+    if g.march_logged or g.sea or g.air or g.role ~= "army" or g.phase ~= "task"
+        or g.task ~= "attack" or #g.units == 0 then return end
+    g.march_logged = true
+    -- Keep each line under 400 bytes.
+    local names = ai.get(g.units, {"type"}).type
+    for first = 1, #g.units, 6 do
+        local pieces = {}
+        for i = first, math.min(first + 5, #g.units) do
+            pieces[#pieces+1] = g.units[i] .. ":" .. (names[i] or "-")
+        end
+        print(string.format("classic_lua army.march id=%d n=%d at=%d ids=%s",
+            g.id, #g.units, first, table.concat(pieces, ",")))
+    end
+    for first = 1, #g.units, 24 do
+        print(string.format("classic_lua army.roster id=%d lost=%d at=%d,%d units=%s",
+            g.id, g.lost or 0, g.x, g.y,
+            table.concat(g.units, ",", first, math.min(first + 23, #g.units))))
+    end
+end
+
 local function update_groups(view, memory)
     local mem = army(memory)
     local returned
@@ -2855,26 +2878,6 @@ local function update_groups(view, memory)
                 if (all or view.time - g.phase_t >= GATHER_MS) and muster(g) > 0 then
                     g.phase = "task"
                     assign_task(view, memory, g)
-                    -- A small force can die defending home before its first
-                    -- 30-second attack sample. Keep each line under 400 bytes.
-                    if not g.sea and g.task == "attack" then
-                        -- Match fighting and loss records to the actual
-                        -- units that marched, including replacements.
-                        local names = ai.get(g.units, {"type"}).type
-                        for first = 1, #g.units, 6 do
-                            local pieces = {}
-                            for i = first, math.min(first + 5, #g.units) do
-                                pieces[#pieces+1] = g.units[i] .. ":" .. (names[i] or "-")
-                            end
-                            print(string.format("classic_lua army.march id=%d n=%d at=%d ids=%s",
-                                g.id, #g.units, first, table.concat(pieces, ",")))
-                        end
-                        for first = 1, #g.units, 24 do
-                            print(string.format("classic_lua army.roster id=%d lost=%d at=%d,%d units=%s",
-                                g.id, g.lost or 0, g.x, g.y,
-                                table.concat(g.units, ",", first, math.min(first + 23, #g.units))))
-                        end
-                    end
                 end
             elseif g.phase == "task" and #g.units > 0 and (g.crossing ~= nil or needs_crossing(view, memory, g)) then
                 cross_step(view, memory, g)
@@ -2908,6 +2911,7 @@ local function update_groups(view, memory)
                     end
                 end
             end
+            record_march(g)
         end
     end
     return returned
