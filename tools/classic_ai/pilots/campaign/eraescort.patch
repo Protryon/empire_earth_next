@@ -1,0 +1,11 @@
+--- a/data/ai/classic_lua/strategy.lua
++++ b/data/ai/classic_lua/strategy.lua
+@@ -430,7 +430,7 @@
+ -- cleared to leave by this raid. The home guard stays in the pool.
+ local function join_battery(view, memory, enemy, pool, ids, n)
+     if n < 20 or view.era < ERA.bronze or view.era > ERA.industrial or view.threat_strength > 0
+-        or pool.state == "fighting" or not U.hire_for_jobs(memory) then return end
++        or (enemy.epoch or 0) > view.epoch or pool.state == "fighting" or not U.hire_for_jobs(memory) then return end
+     local guns = require("lib.tactics").SIEGE
+     local a = memory.army
+     for _, g in ipairs(G.all(a)) do

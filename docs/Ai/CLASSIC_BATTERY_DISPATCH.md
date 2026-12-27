@@ -236,3 +236,45 @@ python3 -IB "$p/raid_transfers.py" "$runs" "$pool" pool-rosters.csv
 python3 -IB "$p/raid_capacity.py" "$runs" "$inventory" capacity.csv
 python3 -IB "$p/joined_fights.py" "$runs" "$combined" first-fights.csv
 ```
+
+## Repeat after the replacement change
+
+Start at `8630744d23` with the [replacement rule](CLASSIC_REPLACEMENT_WAIT.md).
+Apply [jointline](../../tools/classic_ai/pilots/campaign/jointline.patch)
+to the tested player only. Leave the other player at `a45d2e32fc`.
+The reference label `renewline` was the replacement trial. Match
+the seed, stock and seat from the tables. Allow 10,800 seconds and
+use the same scoring commands as above.
+
+* On [four familiar maps](results/classic_army_battery_four.csv),
+  3063 had no meeting. The [other three](results/classic_army_battery_first.csv)
+  destroyed nine buildings in five minutes against two separately,
+  with 17 troops lost against 35. By ten minutes they had lost nine
+  guns against five. On 3073 the army launched with 36 troops
+  against 79, a whole age behind. Net lead less stored wood fell
+  8,749 and civilian deaths rose 151.
+* Apply [eraescort](../../tools/classic_ai/pilots/campaign/eraescort.patch)
+  after `jointline` to enforce the age check already used for a
+  large attack. Keep ordinary dispatch when behind. On the
+  [three opportunities](results/classic_army_battery_epoch.csv)
+  this kept the +14,906 and +9,787 changes on 3066 and 3069 and
+  restored all 12,650 normal simulation checks on 3073.
+* In [12 further pairs](results/classic_army_battery_field.csv)
+  with `jointline` on 3560–3575 excluding 3562, 3563, 3564 and
+  3566, four changed. All four gained raw exchange. Mean raw
+  exchange was +1,531 across 12, income-adjusted exchange +693,
+  net lead less stored wood +46 and net without wood +681.
+  All four medians were zero. Two wins stayed wins and a third
+  became unfinished. Neither policy lost a game.
+* [Three meetings](results/classic_army_battery_field_fights.csv)
+  had time for the five and ten minute checks. The fourth, 3574,
+  came 293 seconds before the cap. On 3561 Classic had an army
+  advantage at departure. At ten minutes the column had lost
+  19 of 24 units, both guns included, against three separately.
+  It destroyed one building against two. With the whole game
+  counted, raw exchange improved by 12,085 while the victory
+  slipped away. Inspect the threat response at the target even
+  when the global army comparison looks good.
+
+Keep these as experiments. An age check covers one failure.
+It cannot by itself ensure a formation can close safely.
