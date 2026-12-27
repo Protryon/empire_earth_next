@@ -132,6 +132,21 @@ do
     m.dispatch.time = mine.until_ms
     assert(not D.objective_filter(m) and advance(m, "raid").x == 20)
 
+    -- Two neighboring mine circles overlap on the group's position.
+    -- Both destinations count as reached, even if the previous order
+    -- was for just one. Retain a third valid route if there is one.
+    local function overlap(third)
+        local m = paused(town)
+        local a = m.army
+        a.gspots[2] = {{x=2, y=7, t=view.time}, {x=11, y=7, t=view.time}}
+        if third then a.gspots[2][3] = {x=25, y=8, t=view.time-1} end
+        local g = G.create(a, {task="raid", role="raid", target=2, x=2, y=7})
+        g.units = {35}
+        return advance(m, "raid")
+    end
+    assert(overlap(true).x == 25, "skip both reached sites before choosing the next one")
+    assert(overlap(false).state == "arrived", "no target remains outside the arrival circle")
+
     local previous = ai.memory
     ai.memory = function()
         return {{id=71, type="hut", x=20, y=9}, {id=90, type="hut", x=32, y=13}}

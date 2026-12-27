@@ -1257,7 +1257,13 @@ local function group_step(g, view, mem, full_post, siege, eligible)
     if g.x < 0 or near(cx, cy, g.x, g.y, M.ARRIVE) then
         local nx, ny = nil, nil
         if g.task == "raid" then
-            nx, ny = M.raid_place(view, mem, g.target, g.x, g.y, g.same_land and {cx, cy} or nil, eligible)
+            -- Two destinations more than ARRIVE apart can both be
+            -- inside the group's arrival circle. There was no target
+            -- to fight here. Look beyond every site already reached.
+            local function ahead(x, y)
+                return not near(cx, cy, x, y, M.ARRIVE) and (not eligible or eligible(x, y))
+            end
+            nx, ny = M.raid_place(view, mem, g.target, g.x, g.y, g.same_land and {cx, cy} or nil, ahead)
         end
         if g.task == "push" then
             nx, ny = push_place(g, cx, cy, false, eligible)
