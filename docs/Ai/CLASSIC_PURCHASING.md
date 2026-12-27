@@ -110,10 +110,10 @@ for exactly the matching quantity. For example, if six spearmen are on
 order and two guards need spearmen, those two come before the guns.
 The other four keep their normal place. An accepted trainee counts first.
 
-If a town is under attack with fewer than eight troops and a stronger
-enemy, check the immediate defense after normal funding. Try relief
-for a pending order first. From Copper, in a land game with job-based
-hiring, a full advance reserve and no military unit training, try one
+Check immediate defense after normal funding. Try relief for a
+pending order first. With fewer than eight troops and a stronger
+enemy attacking home, from Copper in a land game with job-based
+hiring, a full advance reserve and no land unit training, try one
 [alternative defender](CLASSIC_CAMPAIGN_BUDGET.md#defenders-during-an-advance)
 about every five seconds. Use an idle producer and a trainable land
 class with no open order. Prefer later epochs, then higher attack.
@@ -123,6 +123,17 @@ before the projected bottleneck. Forecast at most ten minutes ahead.
 A paid alternative occupies a place in the population and is charged
 once. Look for `classic_lua relief.alternate` in the log for the
 class, army count, estimated deadline in seconds and reserve used.
+
+During a [Copper home alarm](CLASSIC_COPPER_ALARMS.md), a town with a
+recovered workforce and a full advance reserve has a wider option.
+If outmatched, count field troops and paid land trainees together.
+Below 24, try to fill one pending order that recent deposits can
+repay by the projected Bronze deadline (`relief.train slow=spare`).
+Try an alternative under the stricter repayment rule next. Both
+checks run each funding pass. Only below six can an existing order
+draw on the bottleneck itself (`slow=breach`). All three paths keep
+food for two citizens, require an idle producer and stop after one
+successful order. A full training queue still counts toward the limit.
 
 For a [Prehistoric land opening](CLASSIC_COPPER_TIMING.md), reaching
 the standing army ratio in Stone keeps the normal timetable for

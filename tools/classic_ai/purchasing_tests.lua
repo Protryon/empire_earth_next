@@ -175,6 +175,60 @@ do
     P.train_units(view, memory)
     assert(view.receipts.refused == 1 and not view.receipts.emergency)
     assert(#orders == 0 and ledger.iron == 0 and bank.iron == 2000)
+
+    -- Copper home alarms can use the whole time until Bronze. The
+    -- second class in production counts towards both field thresholds.
+    local function alarm(n, paid, iron)
+        threatened()
+        memory.civ = {advancing=true}
+        view.epoch, view.army_count, view.income.iron = 2, n, iron
+        production[gun] = paid
+        P.request_unit(view, memory, pike, 2)
+    end
+    assert(P.can_refill(view, goal, prices[pike], 6, true))
+    assert(not P.can_refill(view, goal, prices[pike], 5, true))
+    alarm(22, 1, 15)
+    assert(not P.can_refill(view, goal, prices[pike], 120))
+    P.train_units(view, memory)
+    assert(#orders == 1 and orders[1] == pike and view.receipts.emergency == 1)
+    assert(ledger.iron == 60 and um.waiting[pike] == 1 and bank.iron == 1970)
+    for _, block in ipairs({
+        function() view.army_count = 23 end,
+        function() view.income.iron = 14 end,
+        function() memory.dispatch.alert = view.time end,
+        function() view.era = ERA.bronze end,
+        function() view.army_strength = 200 end,
+        function() view.stock.food = 129 end,
+        function() view.population_cap = view.population end,
+        function() buildings[pike].queue = 1 end,
+        function() view.army_count, view.income.iron = 5, 0 end,
+    }) do
+        alarm(22, 1, 15)
+        block()
+        P.train_units(view, memory)
+        assert(#orders == 0 and ledger.iron == 60 and um.waiting[pike] == 2)
+    end
+    alarm(4, 1, 0)
+    P.train_units(view, memory)
+    assert(#orders == 1 and orders[1] == pike and um.waiting[pike] == 1)
+
+    -- Even below six, use an affordable alternative first.
+    local bow = "arch03_simple_bowman"
+    local classify = R.class_of
+    function R.class_of(name)
+        if name == bow then return {category="soldier", domain="land", speed=2, attack=8, epoch=2} end
+        return classify(name)
+    end
+    tech[bow] = {epoch=2, id=3018, producible=true, affordable=true, producers={C.barracks}}
+    buildings[bow], prices[bow] = {id=8, queue=0, built=true}, {wood=40, gold=30}
+    alarm(4, 1, 0)
+    bank.gold, view.stock.gold = 3000, 3000
+    view.costs = {{type=bow, military=true}}
+    P.train_units(view, memory)
+    assert(#orders == 1 and orders[1] == bow and view.receipts.emergency == 1)
+    assert(um.waiting[pike] == 2 and ledger.iron == 60 and ledger.gold == 30)
+    assert(view.stock.gold == 2970 and view.stock.iron == 2000 and bank.food == 2000)
+    tech[bow], buildings[bow], prices[bow] = nil, nil, nil
     P.reserve_share, R.class_of = reserve, class_of
 end
 

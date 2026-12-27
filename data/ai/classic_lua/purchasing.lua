@@ -1017,7 +1017,7 @@ local function relief_price(view, goal, cost)
     return true
 end
 
-local function try_defender(view, memory, q, goal, slow)
+local function try_defender(view, memory, q, goal, slow, alarm)
     -- A siege specialist such as a Samson is classified as a soldier.
     -- Keep the extra training slot for ordinary land combatants.
     if q.n <= 0 then return false end
@@ -1026,7 +1026,13 @@ local function try_defender(view, memory, q, goal, slow)
         or not require("classic_lua.army").favorite_land_ok(q.class) then return false end
     local cost = U.cost(q.class)
     local spend = draws_on(view.stock, cost, 1, goal, 1000)
-    if not spend or not relief_price(view, goal, cost) or P.can_afford(view, memory, cost, 1, q.class) then
+    if not spend then return false end
+    if alarm then
+        if view.stock.food - (cost.food or 0) < 2 * (U.cost(C.citizen).food or 0) then return false end
+        if alarm.deadline and not P.can_refill(view, goal, cost, alarm.deadline, true) then return false end
+        local _, reason = P.can_afford(view, memory, cost, 1, q.class)
+        if reason ~= "reserve_" .. spend then return false end
+    elseif not relief_price(view, goal, cost) or P.can_afford(view, memory, cost, 1, q.class) then
         return false
     end
     local t = U.class_tech(view, q.class)
@@ -1038,23 +1044,13 @@ local function try_defender(view, memory, q, goal, slow)
     return true
 end
 
-local function relief(view, memory, um)
-    if view.era < ERA.copper or not memory.civ or not memory.civ.advancing or not U.hire_for_jobs(memory)
-        or view.army_count >= 8 or view.threat_strength <= view.army_strength
-        or U.workers(view, memory) < RECOVERY then return end
-    local share, goal = P.reserve_share(view, memory)
-    if not goal or share ~= 1000 then return end
-    local slow
-    for _, r in ipairs(RES) do
-        if (goal[r] or 0) > view.stock[r] + 3 * (view.income[r] or 0) then slow = r; break end
-    end
-    if not slow or U.military_in_production_now(view, "land") > 0 then return end
-    -- Only use an existing request at an idle producer. The ordinary
-    -- pass has already tried the normal budget and citizen orders.
+-- The ordinary pass has already handled the normal budget and
+-- citizen orders. Fill one existing request at an idle producer.
+local function fund_defender(view, memory, um, goal, slow, alarm)
     for e = 1, view.epoch + 1 do
         local list = um.req[e]
         for k, q in ipairs(list) do
-            if try_defender(view, memory, q, goal, slow) then
+            if try_defender(view, memory, q, goal, slow, alarm) then
                 q.n = q.n - 1
                 if q.n == 0 then table.remove(list, k) end
                 return true
@@ -1063,8 +1059,7 @@ local function relief(view, memory, um)
     end
 end
 
--- Estimate the longest wait at current rates. Keep a full income
--- window of slack and never borrow against more than ten windows.
+-- Estimate the longest wait at current rates, capped at ten minutes.
 function P.reserve_deadline(view, goal)
     local seconds = 0
     for _, r in ipairs(RES) do
@@ -1078,13 +1073,17 @@ function P.reserve_deadline(view, goal)
     return math.min(seconds, 600)
 end
 
-function P.can_refill(view, goal, cost, deadline)
+-- Normally leave one full minute of slack. An existing request
+-- during an attack can use that minute up to the current bottleneck.
+function P.can_refill(view, goal, cost, deadline, urgent)
+    local seconds = urgent and deadline or deadline - 60
     for _, r in ipairs(RES) do
         local price = cost[r] or 0
         local short = (goal[r] or 0) - view.stock[r] + price
         if price > 0 and short > 0 then
             local income = view.income[r] or 0
-            if income < 2 * price or 60 * short > (deadline - 60) * income then return false end
+            if not urgent and income < 2 * price then return false end
+            if 60 * short > seconds * income then return false end
         end
     end
     return true
@@ -1116,13 +1115,7 @@ local function available_defender(view, memory, name, goal, deadline, food)
     end
 end
 
-function P.alternate_defender(view, memory, um)
-    if view.era < ERA.copper or view.time % 5000 > 1050 or not U.hire_for_jobs(memory)
-            or view.army_count >= 8 or not D.home_under_attack(memory)
-            or view.threat_strength <= view.army_strength or U.military_in_production_now(view, "land") > 0 then return end
-    local share, goal = P.reserve_share(view, memory)
-    if not goal or share ~= 1000 then return end
-    local deadline = P.reserve_deadline(view, goal)
+local function choose_defender(view, memory, um, goal, deadline)
     local food = 2 * (U.cost(C.citizen).food or 0)
     local best, score, draw
     for _, spec in ipairs(view.costs or {}) do
@@ -1138,6 +1131,46 @@ function P.alternate_defender(view, memory, um)
     print(string.format("classic_lua relief.alternate army=%d class=%s horizon=%d draw=%s",
         view.army_count, best, deadline, draw or "none"))
     return true
+end
+
+function P.alternate_defender(view, memory, um)
+    if view.era < ERA.copper or view.time % 5000 > 1050 or not U.hire_for_jobs(memory)
+            or view.army_count >= 8 or not D.home_under_attack(memory)
+            or view.threat_strength <= view.army_strength or U.military_in_production_now(view, "land") > 0 then return end
+    local share, goal = P.reserve_share(view, memory)
+    if not goal or share ~= 1000 then return end
+    return choose_defender(view, memory, um, goal, P.reserve_deadline(view, goal))
+end
+
+local function relief(view, memory, um)
+    if view.era < ERA.copper or not U.hire_for_jobs(memory) then return end
+    local alarm = view.era == ERA.copper and D.home_under_attack(memory)
+    if not memory.civ or not alarm and not memory.civ.advancing or U.workers(view, memory) < RECOVERY then
+        return P.alternate_defender(view, memory, um)
+    end
+    if view.army_count >= (alarm and 24 or 8) or view.threat_strength <= view.army_strength then return end
+    local share, goal = P.reserve_share(view, memory)
+    if not goal or share ~= 1000 then return end
+    if alarm then
+        local field = view.army_count + U.military_in_production_now(view, "land")
+        if field >= 24 then return end
+        -- Preserve the time to Bronze. Try an existing request, then
+        -- an affordable alternative, before dipping into the scarce
+        -- resource when even six defenders cannot be fielded.
+        local deadline = P.reserve_deadline(view, goal)
+        if fund_defender(view, memory, um, goal, "spare", {deadline=deadline}) then return true end
+        if choose_defender(view, memory, um, goal, deadline) then return true end
+        if field < 6 then return fund_defender(view, memory, um, goal, "breach", {}) end
+        return
+    end
+    for _, r in ipairs(RES) do
+        if (goal[r] or 0) > view.stock[r] + 3 * (view.income[r] or 0) then
+            if U.military_in_production_now(view, "land") > 0 then return end
+            if fund_defender(view, memory, um, goal, r) then return true end
+            break
+        end
+    end
+    return P.alternate_defender(view, memory, um)
 end
 
 -- A remembered wall or gate can justify one ranged weapon once the
@@ -1528,7 +1561,7 @@ function P.train_units(view, memory)
             if list[i].n == 0 then table.remove(list, i) end
         end
     end
-    if room > 0 and (relief(view, memory, um) or P.alternate_defender(view, memory, um)) then
+    if room > 0 and relief(view, memory, um) then
         room = room - 1
     end
     wall_gun(view, memory, um, room)
