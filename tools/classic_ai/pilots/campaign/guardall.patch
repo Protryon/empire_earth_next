@@ -1,0 +1,11 @@
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -1156,7 +1156,7 @@
+     end
+     local cands = candidates(g, cx, cy, radius)
+     if full_post and #cands > 0 and g.task == "defend" and (g.role == "army" or g.role == "pool")
+-            and not g.air and not g.sea and not g.crossing and g.mission ~= 3 and g.x >= 0 then
++            and not g.air and not g.sea and not g.crossing and g.x >= 0 then
+         local towers = defences_near(cx, cy, M.LEASH_SCAN, 2)
+         if #towers > 0 and not defended(towers, g.x, g.y) then
+             for i = #cands, 1, -1 do

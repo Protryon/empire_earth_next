@@ -6,6 +6,10 @@ The [per-seat records](results/classic_strategy_dispatch.csv)
 include both sides of each comparison, at the same sample within a pair.
 The recorded outcomes use the actual final ticks.
 
+The later [raid response study](CLASSIC_RAID_RESPONSE.md) shows
+when a recalled party can intercept an attack at the alarm and
+how guards avoid pursuit under hostile towers.
+
 ## The first 16 maps
 
 The Game 6 defaults (`global`, b0f0bf97ee) played against the earlier

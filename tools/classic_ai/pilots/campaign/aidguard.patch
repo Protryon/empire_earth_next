@@ -1,0 +1,28 @@
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -1170,6 +1170,25 @@
+         radius = g.radius
+     end
+     local cands = candidates(g, cx, cy, radius)
++    if full_post and #cands > 0 and g.task == "defend" and (g.role == "army" or g.role == "pool")
++            and not g.air and not g.sea and not g.crossing and g.mission ~= 3 and g.x >= 0 then
++        local towers = defences_near(cx, cy, M.LEASH_SCAN, 2)
++        if #towers > 0 and not defended(towers, g.x, g.y) then
++            for i = #cands, 1, -1 do
++                local t = cands[i].u
++                if not near(t.x,t.y,tx,ty,16) and defended(towers,t.x,t.y) then
++                    cands.protected = cands.protected or {}
++                    cands.protected[t.id] = true
++                    table.remove(cands, i)
++                end
++            end
++            if cands.protected and ai.time() >= (g.guard_log or 0) then
++                print(string.format("classic_lua group.guard id=%d n=%d at=%d,%d post=%d,%d targets=%d",
++                    g.id, #recs, cx, cy, g.x, g.y, #cands))
++                g.guard_log = ai.time()+10000
++            end
++        end
++    end
+     if siege and g.opening then
+         for i = #cands, 1, -1 do
+             local c = cands[i]

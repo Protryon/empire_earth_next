@@ -1,5 +1,9 @@
 # Classic before and after shared strategy
 
+The comparison ends at 938dd2cb70. Later changes to
+[recalled raids and guard targeting](CLASSIC_RAID_RESPONSE.md)
+have their own paired results.
+
 ## What changed
 
 * [Dispatch](CLASSIC_DISPATCH.md) shares one assessment of home danger

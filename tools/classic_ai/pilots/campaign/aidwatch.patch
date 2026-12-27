@@ -1,0 +1,13 @@
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -778,6 +778,10 @@
+       end
+     end
+     for _, tid in ipairs(ai.keys(by_target)) do
++        if ai.time()>=5000000 and ai.time()<5180000 then
++            local e = ai.unit(tid)
++            print(string.format("classic_lua trial.guard g=%d role=%s task=%s post=%d,%d r=%d at=%d,%d tid=%d dest=%d,%d men=%s", g.id, tostring(g.role), tostring(g.task), g.x or -1, g.y or -1, g.radius or -1, g.cx or -1, g.cy or -1, tid, e and e.x or -1, e and e.y or -1, table.concat(by_target[tid],",",1,math.min(#by_target[tid],10))))
++        end
+         ai.attack(by_target[tid], tid)
+     end
+     if fighting > 0 and waiting and #waiting > 0 and ai.time() >= (g.cover_t or 0) then

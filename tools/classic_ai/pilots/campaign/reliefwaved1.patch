@@ -1,0 +1,15 @@
+--- a/data/ai/classic_lua/army.lua
++++ b/data/ai/classic_lua/army.lua
+@@ -4829,6 +4829,12 @@
+             if reason then
+                 print(string.format("classic_lua dispatch.release id=%d task=%s why=%s at=%d,%d n=%d",
+                     g.id, g.task, reason, g.x, g.y, #g.units))
++                if reason == "home" and g.role == "raid" and not memory.response_draws then
++                    memory.response_draws = true
++                    local rolls = {}
++                    for k = 1, 1 do rolls[k] = ai.random(0, 65535) end
++                    print(string.format("classic_lua rng.response id=%d count=%d draws=%s",g.id,#rolls,table.concat(rolls, ",")))
++                end
+                 if g.role == "army" then
+                     g.phase, g.phase_t = "recover", view.time
+                 end

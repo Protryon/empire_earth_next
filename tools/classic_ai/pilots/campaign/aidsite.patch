@@ -1,0 +1,21 @@
+--- a/data/ai/classic_lua/dispatch.lua
++++ b/data/ai/classic_lua/dispatch.lua
+@@ -229,16 +229,11 @@
+     return progress
+ end
+
+--- A returning raid can guard the way into town. Stay on the
+--- home side of the threat and keep the formation together.
++-- Cover the location that was struck with the whole recalled group.
+ function D.response_post(view, memory, g)
+     local s = memory.dispatch
+     if not s.x or #g.units < 10 or not g.cx or not D.home_under_attack(memory) then return end
+-    local dx,dy = s.x-view.town_x,s.y-view.town_y
+-    local r = math.sqrt(dx*dx+dy*dy)
+-    local offset = math.max(0, math.min(16, r-3))/math.max(1,r)
+-    local x, y = view.town_x+math.floor(dx*offset+0.5), view.town_y+math.floor(dy*offset+0.5)
+-    if ai.reach(g.cx,g.cy,x,y) then return x,y end
++    if ai.reach(g.cx,g.cy,s.x,s.y) then return s.x,s.y end
+ end
+
+ function D.review(memory, g)

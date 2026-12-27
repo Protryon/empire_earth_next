@@ -1,7 +1,11 @@
 # Classic AI campaign
 
+[Returning to defend the town](CLASSIC_RAID_RESPONSE.md) covers
+raid recalls and guard targeting. It compares six shared positions
+and 32 full games with the preceding policy.
+
 [Before and after shared strategy](CLASSIC_ARCHITECTURE_RESULTS.md)
-compares the defaults with both earlier policies across 32 maps,
+compares the defaults at 938dd2cb70 with both earlier policies across 32 maps,
 including 16 fresh maps and an audit of home recalls.
 
 [Choosing battles and funding defense](CLASSIC_CAMPAIGN_BUDGET.md)
