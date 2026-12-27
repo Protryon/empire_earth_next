@@ -134,6 +134,26 @@ largest gain still gives +49,134 mean lead after stored wood.
 The sample is conditional on a rare opening and includes maps used
 to devise the rule. These numbers cannot project an overall win rate.
 
+### Interaction with construction
+
+We [ran all eight again](results/classic_scout_construction_180.csv)
+with the [construction fixes](CLASSIC_FACTORY_QUEUE.md) in both
+players under test. The fixed opponent stayed the same. The lead
+after stored wood changed by +64,330 mean and +69,039 median.
+Excluding wood entirely gave +62,700 and +65,128. Excluding all
+stock growth gave +38,184 and +36,611. Leaving out the best
+game still gave +42,937 mean after stored wood. Military exchange
+improved by 11,809 raw and 23,848 at relative income on average.
+
+The win on 3081 and the two losses repeated. Construction changed
+the trajectories on just 3126. The scout's lead difference there
+worsened from −16,487 to −59,866. The changes began after minute
+82 in the scout game and 100 in the control, long after the food
+search ended. For these comparisons use `072b251fca` as
+`fullcorner` and `5fe4077630` as `latefood`. These are repeated
+tests of the same starts, so they contribute no new maps to the
+sample.
+
 ### Reproduce the longer checks
 
 Use the [same paired setup](#replay) as above. The control is

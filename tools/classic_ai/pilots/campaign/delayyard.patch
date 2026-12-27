@@ -1,0 +1,55 @@
+--- a/data/ai/classic_lua/build.lua
++++ b/data/ai/classic_lua/build.lua
+@@ -921,15 +921,20 @@
+ end
+
+ -- FindProductionSite: the active centres nearest the town centre first
+-local function find_production_site(view, memory, class)
++local function find_production_site(view, memory, class, request)
+     -- A distant site can leave the first battery behind at departure.
+     if first_factory(view, memory, class) then
+         local tx, ty = R.town(view)
+         if tx then
+             local x, y = close_to_town(view, memory, class, tx, ty, 4, 12)
+             if x or R.site_budget_spent() then return x, y end
+-            x, y = factory_corner(view, memory, class, tx, ty)
+-            if x or R.site_budget_spent() then return x, y end
++            if request then
++                request.factory_probe_at = request.factory_probe_at or view.time + 60000
++                if view.time >= request.factory_probe_at then
++                    x, y = factory_corner(view, memory, class, tx, ty)
++                    if x or R.site_budget_spent() then return x, y end
++                end
++            end
+         end
+     end
+     local rm = R.state(memory)
+@@ -1087,7 +1092,7 @@
+ end
+
+ -- FindSite
+-function M.find_site(view, memory, class)
++function M.find_site(view, memory, class, request)
+     if class == C.granary then
+         return find_granary_site(view, memory)
+     elseif class == C.dock or class == C.navy_yard then
+@@ -1098,7 +1103,7 @@
+         return find_tower_site(view, memory, class)
+     elseif class == C.barracks or class == C.archery_range or class == C.siege_factory or class == C.stable
+         or class == C.tank_factory or class == C.cyber_factory or class == C.cyber_lab then
+-        return find_production_site(view, memory, class)
++        return find_production_site(view, memory, class, request)
+     elseif class == C.farm or class == C.robotic_farm then
+         -- an unbuilt farm foundation of the granary
+         for _, id in ipairs(ai.units{type = class}) do
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -2419,7 +2419,7 @@
+         if not x and not req.guard and class == T.tower_class(view.era) then
+             x, y = B.exposed_gate(view, memory, class)
+         end
+-        if not x then x, y, fid = B.find_site(view, memory, class) end
++        if not x then x, y, fid = B.find_site(view, memory, class, req) end
+         if not x and not req.guard then x, y, help = B.field_tower_site(view, memory, class) end
+     end
+     if x == nil then

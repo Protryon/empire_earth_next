@@ -97,6 +97,31 @@ its own left this game unchanged. On 3086, queue rotation alone
 reproduced the combined result. The total worker replacement bill
 fell 3,450 but the military trade worsened by 13,355.
 
+## Follow-up trials
+
+[Ordering earlier](results/classic_factory_order.csv) on the first
+quiet opportunity with twenty troops and a remembered armed building
+at a known enemy town moved the factory request from minute 73.7
+to 67.1 on 3085 and from 76.2 to 71.3 on 3066. Both were short
+of wood. Each build, hire and all 12,650 recorded ticks matched
+the control. More raids now fell into the longer waiting interval
+on 3085 even though the actual attack schedule was identical.
+
+[Waiting another minute](results/classic_factory_delay.csv) before
+using the grid changed the first gun from minute 89.1 to 90.1 on
+3085 and from 85.4 to 87.8 on 3063. On 3065 and 3066 the first
+receipts did not change. Their replacement factories did. The mean
+change in the lead after stored wood was +5,458, the median +954,
+with two maps on either side. Without the best case, 3065, the
+mean fell to −2,606. Keep the immediate search. Both variants
+are off.
+
+For the delayed grid use `delayyard` over `072b251fca`.
+For the early request use `townkit` over `5fe4077630`.
+The control for both is `fullcorner`. Neither 3085 nor 3066
+activated the [new food scout](CLASSIC_FORAGE_SEARCH.md).
+Use 3063 High and 3065 Low for the other delay tests.
+
 ## Replay
 
 Use the [same frozen simulator](CLASSIC_FRESH_STRATEGY.md#replay),

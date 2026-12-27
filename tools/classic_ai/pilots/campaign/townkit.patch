@@ -1,0 +1,35 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -2633,6 +2633,24 @@
+     end
+ end
+
++local function prepare_factory(view, memory)
++    if view.era < ERA.bronze or view.era > ERA.industrial or view.army_count < 20
++            or view.threat_strength > 0 or D.home_under_attack(memory)
++            or not B.first_factory(view, memory, C.siege_factory) or B.is_queued(memory, C.siege_factory) then return end
++    local t = U.class_tech(view, C.siege_factory)
++    if not t or t.obsolete or not t.producible then return end
++    local radius = require("classic_lua.army").PUSH.town_r
++    for _, e in ipairs(view.enemies or {}) do
++        if e.town_x and e.town_x >= 0 and #ai.memory{player=e.player, buildings=true,
++                armed=true, near={e.town_x,e.town_y,radius},limit=1} > 0 then
++            if P.request_building(view, memory, C.siege_factory, false, true) then
++                print(string.format("classic_lua factory.early army=%d enemy=%d",view.army_count,e.player))
++            end
++            return
++        end
++    end
++end
++
+ function P.construct(view, memory)
+     local bm = B.state(memory)
+     if view.time <= bm.next_update then
+@@ -2640,6 +2658,7 @@
+     end
+     R.check_field_trips(memory, view.time, B.check_builder)
+     cancel_stalled(view, memory)
++    prepare_factory(view,memory)
+     local tried, started = 0, false
+     if B.is_queued(memory, C.granary) then
+         view.field_wait, view.field_reason = P.can_wait_for_fields(view, memory)
