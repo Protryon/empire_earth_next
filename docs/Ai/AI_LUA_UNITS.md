@@ -542,7 +542,11 @@ open question: is rebuilding enough?
 
 **Events** (`kind`, then the fields):
 - `attacked` `{unit, attacker (if seen), damage}`;
-- `died` `{unit, type, killer (if seen)}`;
+- `died` carries `unit`, `type`, the visible killer's ID in `killer` if available, and the
+  fallen unit's last mapped tile in `x` and `y`. The tile survives removal of the unit.
+  Both coordinates are absent for off-map deaths and pending events from older saves.
+  Tile `(0, 0)` is valid. Classic uses this location to recognize a lethal first hit near
+  town even when `ai.unit(unit)` already returns `nil`. Visibility of the killer is unchanged.
 - `idle` `{unit}` (from UnitGoalDone, EEComputerPlayer.cpp:5853, when the last goal ends);
 - `built` `{unit, type}` (UnitCompleted :562);
 - `trained` `{unit, type, at}`;
