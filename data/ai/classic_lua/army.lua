@@ -4510,9 +4510,14 @@ local function seen_weapons(units, player)
     end
 end
 
+function M.release_push(view, memory, g, why)
+    print(string.format("classic_lua army.push done ms=%d sent=%d back=%d why=%s", view.time - (g.push_sent or 0),
+        g.push_n or 0, #g.units, why))
+    G.disband(memory.army, g, g.task == "retreat")
+end
+
 function M.follow_push(view, memory, g)
     local a, o = memory.army, M.PUSH
-    a.push_hold = true
     if view.time - (a.push_judge_t or 0) < o.judge_ms then
         return
     end
@@ -4538,14 +4543,7 @@ function M.follow_push(view, memory, g)
         end
         why = "nowhere"
     end
-    if why ~= nil then
-        print(string.format("classic_lua army.push done ms=%d sent=%d back=%d why=%s", view.time - (g.push_sent or 0),
-            g.push_n or 0, #g.units, why))
-        G.disband(a, g)
-        a.next_push = view.time + (why == "home" and o.gap_ms or o.check_ms)
-        a.push_hold = nil
-        return
-    end
+    if why then return why end
     if g.task ~= "push" or g.cx == nil then
         return
     end

@@ -12,6 +12,32 @@ local A = require("classic_lua.army")
 local R = require("classic_lua.resource")
 local T = require("classic_lua.tune")
 local ERA = require("lib.era")
+-- Releasing a retreat must preserve forced walks. A pending withdrawal
+-- from an old save gets a deadline on its first review, exactly once.
+do
+    local G = require("lib.groups")
+    local view = {time=3000000, town_x=10, town_y=12, era=ERA.bronze}
+    local a = {}
+    function ai.time() return view.time end
+    local g = G.create(a, {task="retreat", role="push", target=2})
+    g.units, g.push_n, g.push_sent = {8,10,12}, 20, view.time-500000
+    local m = {army=a}
+    local released = 0
+    function ai.stop() error("abandoned the walk home") end
+    function ai.release(ids) released = released + #ids end
+    assert(S.push(view, m) == "returning" and a.push_hold)
+    local deadline = g.direct_home_t
+    assert(deadline == view.time + 180000)
+    view.time = deadline + 119999
+    assert(S.push(view, m) == "returning" and g.direct_home_t == deadline and released == 0)
+    view.time = view.time + 1
+    assert(S.push(view, m) == "return_timeout")
+    assert(released == 3 and not G.role(a, "push") and not a.push_hold)
+    assert(a.next_push == view.time + A.PUSH.gap_ms and S.push(view, m) == "timer")
+    assert(released == 3)
+    ai.stop, ai.release, ai.time = nil, nil, nil
+end
+
 local v = {time=100000, era=ERA.bronze, enemies={}}
 local a = {damage={}, next_defense=0}
 local b = {computer_aggression_k=0, attack_enemy_chance=0, attack_to_claim_resource_chance=0,
@@ -66,6 +92,15 @@ do
     function ships.land() launched[#launched+1] = "landing" end
     local reason, available, needed = S.push(view, memory)
     assert(reason == "reserve" and available == 19 and needed == 20 and #launched == 0)
+    assert(not forces.push_hold, "a push without enough troops must not block the raid")
+    -- With a reachable objective the reserve still permits a smaller raid.
+    local old_muster, old_target, old_send = A.muster, A.raid_target, A.send_raid
+    function A.muster(_, ids) for k, id in ipairs(roster) do ids[k] = id end return #ids end
+    function A.raid_target() return {player=3} end
+    function A.send_raid(_, _, _, ids) assert(#ids == 21) end
+    view.threat_strength = 0
+    assert(S.raid(view, memory) == "sent")
+    A.muster, A.raid_target, A.send_raid = old_muster, old_target, old_send
     view.time = view.time + A.PUSH.check_ms
     roster[24] = 24
     assert(S.push(view, memory) == "sent" and launched[1] == 20)

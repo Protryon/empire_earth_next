@@ -366,8 +366,23 @@ function M.push(view, memory)
     end
     local g = G.role(a, "push")
     if g then
-        ARMY.follow_push(view, memory, g)
-        return "active"
+        a.push_hold = true
+        -- A straggler can keep the group's centre outside the arrival
+        -- radius forever. Give the column three minutes to route back
+        -- and two to walk straight home, as for a recalled siege escort.
+        local why
+        if g.task == "retreat" then
+            g.direct_home_t = g.direct_home_t or view.time + 3 * 60000
+            if view.time >= g.direct_home_t + 2 * 60000 then why = "return_timeout" end
+        end
+        why = why or ARMY.follow_push(view, memory, g)
+        if why then
+            ARMY.release_push(view, memory, g, why)
+            a.next_push = view.time + (why == "nowhere" and o.check_ms or o.gap_ms)
+            a.push_hold = nil
+            return why
+        end
+        return g.task == "retreat" and "returning" or "active"
     end
     if view.era < ERA.stone or view.time < o.start or view.time < (a.next_push or 0) then
         a.push_hold = nil
@@ -396,11 +411,12 @@ function M.push(view, memory)
             peak, view.epoch, e.epoch or 0, ahead and " ahead" or ""))
     end
     if not ahead then return "strength" end
-    a.push_hold = true
-    if G.role(a, "raid") then return "raid" end
     local keep = math.max(o.keep_min, #ids * o.keep_pct // 100)
     local n = math.min(o.max, #ids - keep)
     if n < o.min then return "reserve", n, o.min end
+    -- Reserve the pool only for an assault we can actually send.
+    a.push_hold = true
+    if G.role(a, "raid") then return "raid" end
     ARMY.send_push(view, memory, e, bx, by, ids, n, enemy, towers)
     return "sent", n, o.min
 end

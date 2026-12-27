@@ -1,14 +1,20 @@
 -- Exercise the last leg of a Classic town attack through the real judge.
 package.path = "data/ai/?.lua;" .. package.path
-local A = dofile(arg[1] or "data/ai/classic_lua/army.lua")
+local A = arg[1] and dofile(arg[1]) or require("classic_lua.army")
 local G = require("lib.groups")
 local ERA = require("lib.era")
 
 local push
-for i = 1, math.huge do
-    local name, fn = debug.getupvalue(A.step, i)
-    assert(name, "missing push_step")
-    if name == "push_step" then push = fn; break end
+if A.follow_push then
+    package.loaded["classic_lua.army"] = A
+    push = require("classic_lua.strategy").push
+else
+    -- Earlier pilot source embedded this order in army.step.
+    for i = 1, math.huge do
+        local name, fn = debug.getupvalue(A.step, i)
+        assert(name, "missing push_step")
+        if name == "push_step" then push = fn; break end
+    end
 end
 -- Also run the original hidden-unit cases against the frozen safesweep recipe.
 local focus = not arg[1] or arg[2] == "focus"
