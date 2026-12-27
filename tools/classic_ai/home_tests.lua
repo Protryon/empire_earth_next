@@ -101,6 +101,15 @@ assert(#pool.units == 2 and pool.units[1] == 5 and pool.units[2] == 6)
 assert(pool.aims[4] == nil and pool.aims[5] == 33)
 scout(waiting)
 assert(#waiting.ex.ids == 1 and #pool.units == 2)
+-- A pause for idle workers leaves the standing canine scout on duty.
+waiting.dispatch = {scout_after=view.time + 600000}
+waiting.cp.explore_enabled = true
+explored = nil
+local saved_era, saved_time = view.era, view.time
+view.era = ERA.copper
+scout(waiting)
+assert(explored == 4)
+view.era, view.time = saved_era, saved_time
 tactics.pool = previous
 units[dog], records[4] = nil, nil
 scout(m)

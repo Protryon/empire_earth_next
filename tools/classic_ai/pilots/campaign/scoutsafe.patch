@@ -1,0 +1,12 @@
+--- a/data/ai/classic_lua/econ.lua
++++ b/data/ai/classic_lua/econ.lua
+@@ -596,7 +596,8 @@
+                 and not D.home_under_attack(memory) then
+             local s = view.era >= ERA.copper and U().hire_for_jobs(memory) and memory.dispatch
+             if not s or view.time >= (s.scout_after or 0) then
+-                if ai.explore({u.id}) == "ok" and s then
++                if ai.explore({u.id}) == "ok" and s
++                        and not R.danger_at(memory, u.x, u.y) and not R.enemy_near(u.x, u.y) then
+                     s.scouts = s.scouts or {}
+                     s.scouts[u.id] = view.time
+                 end

@@ -592,10 +592,9 @@ local function assign_idle_gatherers(view, memory, idle)
         end
         -- In the spear opening one idle citizen checks local patches.
         -- Leave long-range exploration to the dog, even while it trains.
-        if not sent and not pause and u.action ~= "explore" and not (memory.spears and view.era == ERA.prehistoric)
-                and not require("classic_lua.dispatch").home_under_attack(memory) then
-            ai.explore({u.id})
-            R.touch(u.id)
+        if not sent and not pause and u.action ~= "explore"
+                and not (memory.spears and view.era == ERA.prehistoric) then
+            D.explore_idle(view, memory, u)
         end
     end
 end
@@ -643,6 +642,7 @@ local function assign_gatherers(view, memory)
             end
         end
     end
+    D.review_scouts(memory, records, view.time)
     rebalance(view, memory, records)
     -- the listed gatherers that gather something else are moved to its list (the theMoved pass); idle ones collected
     local idle, boats = {}, {}

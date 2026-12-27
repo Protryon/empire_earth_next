@@ -1,7 +1,11 @@
 # Classic AI campaign
 
-[Classic on 48 starts](CLASSIC_FRESH_STRATEGY.md) compares the current
-town policy against pre-dispatch Classic and separates High and Low
+[Idle workers scouting into towers](CLASSIC_SCOUT_LOSSES.md)
+compares six responses to repeated losses and follows the next group
+of workers in four replays of the same fight.
+
+[Classic on 48 starts](CLASSIC_FRESH_STRATEGY.md) compares the gate and
+settlement changes against pre-dispatch Classic and separates High and Low
 openings. The [four-hour games](CLASSIC_FRESH_STRATEGY.md#four-hours-on-the-fresh-16)
 show how several early leads changed by the end of the fresh games.
 

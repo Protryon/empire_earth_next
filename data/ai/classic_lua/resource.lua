@@ -1181,7 +1181,11 @@ function M.crew_clear(memory, ids, kind, site, other)
 end
 
 function M.crew_assigned(memory, ids, garrison)
-    for _, id in ipairs(ids) do assign(id, nil) end
+    local scouts = memory.dispatch and memory.dispatch.scouts
+    for _, id in ipairs(ids) do
+        assign(id, nil)
+        if scouts then scouts[id] = nil end
+    end
     -- A citizen walking to a building can still look like a miner on
     -- the approach. The previous assignment ended with this order.
     local mines = memory.rm and memory.rm.mine_orders
@@ -1545,6 +1549,8 @@ function M.send_to_gather(memory, id, res)
         return false
     end
     if memory.field_trips then memory.field_trips[id] = nil end
+    local scouts = memory.dispatch and memory.dispatch.scouts
+    if scouts then scouts[id] = nil end
     if res.kind == "wood" and memory.t and not memory.t.deathmatch then
         rm.cutting = rm.cutting or {}
         local trip = rm.cutting[id]

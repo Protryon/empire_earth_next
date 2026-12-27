@@ -1,0 +1,15 @@
+--- a/data/ai/classic_lua/dispatch.lua
++++ b/data/ai/classic_lua/dispatch.lua
+@@ -103,6 +103,12 @@
+     if not s or not s.scouts or not s.scouts[e.unit] then return end
+     s.scouts[e.unit] = nil
+     if s.scout_loss and time - s.scout_loss <= 90000 then
++        if not s.scout_draw then
++            s.scout_draw = true
++            for _ = 1, 1 do ai.random(0, 65535) end
++            print("classic_lua scout.draw count=1")
++        end
++        if s.scout_draw then return end
+         if time >= (s.scout_after or 0) then
+             print(string.format("classic_lua scout.loss worker=%d", e.unit))
+         end

@@ -1,0 +1,48 @@
+--- a/data/ai/classic_lua/dispatch.lua
++++ b/data/ai/classic_lua/dispatch.lua
+@@ -93,6 +93,23 @@
+     elseif was and not s.alert then
+         print("classic_lua dispatch.clear")
+     end
++end
++
++-- The engine chooses an explorer's next destination. After two
++-- different workers run into opposition outside town, let dedicated
++-- scouts do that job for a while. One prolonged fight counts once.
++function D.scout_hit(memory, worker, time)
++    local s = memory.dispatch
++    if not s or not memory.cp or (memory.cp.era or 0) < ERA.copper
++            or home(memory, worker.x, worker.y, FRONT) then return end
++    local prev = s.scout_hit
++    if prev and prev.id ~= worker.id and time - prev.time <= 90000 then
++        if time >= (s.scout_after or 0) then
++            print(string.format("classic_lua scout.pause first=%d worker=%d at=%d,%d", prev.id, worker.id, worker.x, worker.y))
++        end
++        s.scout_after = time + 600000
++    end
++    s.scout_hit = {id=worker.id, time=time}
+ end
+
+ function D.home_under_attack(memory)
+--- a/data/ai/classic_lua/econ.lua
++++ b/data/ai/classic_lua/econ.lua
+@@ -593,7 +593,8 @@
+         -- In the spear opening one idle citizen checks local patches.
+         -- Leave long-range exploration to the dog, even while it trains.
+         if not sent and not pause and u.action ~= "explore" and not (memory.spears and view.era == ERA.prehistoric)
+-                and not require("classic_lua.dispatch").home_under_attack(memory) then
++                and not D.home_under_attack(memory)
++                and not (memory.dispatch and view.time < (memory.dispatch.scout_after or 0) and U().hire_for_jobs(memory)) then
+             ai.explore({u.id})
+             R.touch(u.id)
+         end
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1029,6 +1029,7 @@
+             if v and v.category == "citizen" and a and a.player and a.player > 0 and a.player ~= memory.me
+                     and not (memory.allies or {})[a.player] and (e.damage or 0) > 0 then
+                 R.miner_hit(memory, v, time)
++                if v.action == "explore" then D.scout_hit(memory, v, time) end
+             end
+             if v and v.category == "citizen" and enemy_guard_tower(memory, a) then
+                 R.note_tower(memory, a, time, e.unit, v)

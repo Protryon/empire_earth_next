@@ -1,0 +1,7 @@
+seed,seat,policy,sample_ms,deaths,before_contact_known,before_contact_explore,before_contact_tower,before_contact_far,before_death_known,before_death_explore,before_death_tower,before_death_far
+2953,2,goscout1,10800020,129,129,92,53,92,129,93,53,93
+2953,2,waitscout1,10800020,58,58,32,19,32,58,31,19,31
+2953,2,goscout5,10800020,146,146,110,62,110,146,106,61,106
+2953,2,waitscout5,10800020,51,51,25,21,25,51,24,21,24
+2953,2,goscout10,10800020,154,154,106,70,106,154,106,69,106
+2953,2,waitscout10,10800020,58,58,33,16,33,58,32,16,32

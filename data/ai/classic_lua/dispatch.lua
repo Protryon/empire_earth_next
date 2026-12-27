@@ -100,6 +100,57 @@ function D.home_under_attack(memory)
     return s ~= nil and s.alert ~= nil and s.time < s.alert
 end
 
+-- A land worker can explore when no job is available. A dog has its
+-- own orders. Only count trips that started away from a fight.
+local SCOUT_TRIP, LOSS_WINDOW, SCOUT_PAUSE = 300000, 90000, 600000
+
+function D.explore_idle(view, memory, worker)
+    if D.home_under_attack(memory) then return end
+    local s = memory.dispatch
+    local watch = s and view.era >= ERA.copper and require("classic_lua.units").hire_for_jobs(memory)
+    if watch and view.time < (s.scout_after or 0) then return end
+    local code = ai.explore({worker.id})
+    R.touch(worker.id)
+    if watch and code == "ok" and not R.danger_at(memory, worker.x, worker.y)
+            and not R.enemy_near(worker.x, worker.y) then
+        s.scouts = s.scouts or {}
+        s.scouts[worker.id] = view.time
+    end
+end
+
+-- The engine can report a move while an exploration order is running.
+-- Check the same worker snapshot the economy uses for assignment.
+function D.review_scouts(memory, records, now)
+    local s = memory.dispatch
+    local scouts = s and s.scouts
+    if not scouts then return end
+    for id, since in pairs(scouts) do
+        local u = records[id]
+        if not u or u.inside or now - since >= SCOUT_TRIP
+                or (u.action ~= "explore" and u.action ~= "move" and u.action ~= "other") then
+            scouts[id] = nil
+        end
+    end
+    if not next(scouts) then s.scouts = nil end
+end
+
+function D.end_scout(memory, e, time)
+    local s = memory.dispatch
+    local since = s and s.scouts and s.scouts[e.unit]
+    if not since then return end
+    s.scouts[e.unit] = nil
+    if e.kind ~= "died" or not e.killer or time - since >= SCOUT_TRIP
+            or (e.type ~= "citizen" and e.type ~= "female_citizen") then return end
+    if s.scout_loss and time - s.scout_loss <= LOSS_WINDOW then
+        if time >= (s.scout_after or 0) then
+            print(string.format("classic_lua scout.loss worker=%d since=%d resume=%d",
+                e.unit, since, time + SCOUT_PAUSE))
+        end
+        s.scout_after = time + SCOUT_PAUSE
+    end
+    s.scout_loss = time
+end
+
 function D.offense_ready(memory, task)
     if not D.home_under_attack(memory) then return true end
     report(memory, task, "home", memory.dispatch.x, memory.dispatch.y)

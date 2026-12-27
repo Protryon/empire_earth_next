@@ -1,0 +1,80 @@
+--- a/data/ai/classic_lua/dispatch.lua
++++ b/data/ai/classic_lua/dispatch.lua
+@@ -93,6 +93,22 @@
+     elseif was and not s.alert then
+         print("classic_lua dispatch.clear")
+     end
++end
++
++-- Idle land citizens can explore when their jobs dry up. The engine
++-- chooses their route, so stop sending replacements after two scouts
++-- die in combat. The first hit may also be the last one.
++function D.scout_lost(memory, e, time)
++    local s = memory.dispatch
++    if not s or not s.scouts or not s.scouts[e.unit] then return end
++    s.scouts[e.unit] = nil
++    if s.scout_loss and time - s.scout_loss <= 90000 then
++        if time >= (s.scout_after or 0) then
++            print(string.format("classic_lua scout.loss worker=%d", e.unit))
++        end
++        s.scout_after = time + 600000
++    end
++    s.scout_loss = time
+ end
+
+ function D.home_under_attack(memory)
+--- a/data/ai/classic_lua/econ.lua
++++ b/data/ai/classic_lua/econ.lua
+@@ -593,9 +593,15 @@
+         -- In the spear opening one idle citizen checks local patches.
+         -- Leave long-range exploration to the dog, even while it trains.
+         if not sent and not pause and u.action ~= "explore" and not (memory.spears and view.era == ERA.prehistoric)
+-                and not require("classic_lua.dispatch").home_under_attack(memory) then
+-            ai.explore({u.id})
+-            R.touch(u.id)
++                and not D.home_under_attack(memory) then
++            local s = view.era >= ERA.copper and U().hire_for_jobs(memory) and memory.dispatch
++            if not s or view.time >= (s.scout_after or 0) then
++                if ai.explore({u.id}) == "ok" and s then
++                    s.scouts = s.scouts or {}
++                    s.scouts[u.id] = true
++                end
++                R.touch(u.id)
++            end
+         end
+     end
+ end
+@@ -643,6 +649,12 @@
+             end
+         end
+     end
++    local scouts = memory.dispatch and memory.dispatch.scouts
++    if scouts then
++        for id in pairs(scouts) do
++            if not records[id] or records[id].action ~= "explore" then scouts[id] = nil end
++        end
++    end
+     rebalance(view, memory, records)
+     -- the listed gatherers that gather something else are moved to its list (the theMoved pass); idle ones collected
+     local idle, boats = {}, {}
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1008,6 +1008,7 @@
+         end
+         -- A lethal first hit can remove the worker before ai.unit returns it.
+         if e.kind == "died" and e.killer and (e.type == "citizen" or e.type == "female_citizen") then
++            D.scout_lost(memory, e, time)
+             local a = ai.unit(e.killer)
+             if enemy_guard_tower(memory, a) then
+                 R.note_tower(memory, a, time, e.unit)
+--- a/data/ai/classic_lua/resource.lua
++++ b/data/ai/classic_lua/resource.lua
+@@ -1545,6 +1545,8 @@
+         return false
+     end
+     if memory.field_trips then memory.field_trips[id] = nil end
++    local scouts = memory.dispatch and memory.dispatch.scouts
++    if scouts then scouts[id] = nil end
+     if res.kind == "wood" and memory.t and not memory.t.deathmatch then
+         rm.cutting = rm.cutting or {}
+         local trip = rm.cutting[id]

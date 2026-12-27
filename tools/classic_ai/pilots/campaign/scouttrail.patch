@@ -1,0 +1,26 @@
+--- a/data/ai/classic_lua/econ.lua
++++ b/data/ai/classic_lua/econ.lua
+@@ -598,7 +598,7 @@
+             if not s or view.time >= (s.scout_after or 0) then
+                 if ai.explore({u.id}) == "ok" and s then
+                     s.scouts = s.scouts or {}
+-                    s.scouts[u.id] = true
++                    s.scouts[u.id] = view.time
+                 end
+                 R.touch(u.id)
+             end
+@@ -651,8 +651,12 @@
+     end
+     local scouts = memory.dispatch and memory.dispatch.scouts
+     if scouts then
+-        for id in pairs(scouts) do
+-            if not records[id] or records[id].action ~= "explore" then scouts[id] = nil end
++        for id, since in pairs(scouts) do
++            local w = records[id]
++            if not w or w.inside or view.time - since >= 300000
++                    or (w.action ~= "explore" and w.action ~= "move" and w.action ~= "other") then
++                scouts[id] = nil
++            end
+         end
+     end
+     rebalance(view, memory, records)

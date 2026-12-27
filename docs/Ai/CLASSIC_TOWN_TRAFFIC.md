@@ -42,7 +42,8 @@ The extra deaths deserve separate attention. The last accepted order
 for 119 of the 144 citizens killed was `explore`. Enemy towers killed
 72 of those 119. The existing fallback can send idle workers without a
 job into enemy territory. Closing the route also kept them away from
-danger. That makes the effect of the two changes worth measuring separately.
+danger. The [scouting follow-up](CLASSIC_SCOUT_LOSSES.md) compares
+six ways to prevent those losses after opening the route.
 
 ## Six short walls
 

@@ -1,0 +1,10 @@
+--- a/data/ai/classic_lua/econ.lua
++++ b/data/ai/classic_lua/econ.lua
+@@ -593,6 +593,7 @@
+         -- In the spear opening one idle citizen checks local patches.
+         -- Leave long-range exploration to the dog, even while it trains.
+         if not sent and not pause and u.action ~= "explore" and not (memory.spears and view.era == ERA.prehistoric)
++                and not (view.era >= ERA.copper and U().hire_for_jobs(memory))
+                 and not require("classic_lua.dispatch").home_under_attack(memory) then
+             ai.explore({u.id})
+             R.touch(u.id)

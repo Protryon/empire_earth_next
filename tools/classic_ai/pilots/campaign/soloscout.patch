@@ -1,0 +1,27 @@
+--- a/data/ai/classic_lua/econ.lua
++++ b/data/ai/classic_lua/econ.lua
+@@ -560,6 +560,13 @@
+
+ local function assign_idle_gatherers(view, memory, idle)
+     local rm = R.state(memory)
++    local limited = view.era >= ERA.copper and U().hire_for_jobs(memory)
++    local scouting = false
++    if limited then
++        for _, citizen in ipairs(idle) do
++            if citizen.action == "explore" then scouting = true; break end
++        end
++    end
+     for k, u in ipairs(idle) do
+         if k > IDLE_A_PASS then
+             break
+@@ -593,8 +600,8 @@
+         -- In the spear opening one idle citizen checks local patches.
+         -- Leave long-range exploration to the dog, even while it trains.
+         if not sent and not pause and u.action ~= "explore" and not (memory.spears and view.era == ERA.prehistoric)
+-                and not require("classic_lua.dispatch").home_under_attack(memory) then
+-            ai.explore({u.id})
++                and not scouting and not require("classic_lua.dispatch").home_under_attack(memory) then
++            if ai.explore({u.id}) == "ok" and limited then scouting = true end
+             R.touch(u.id)
+         end
+     end

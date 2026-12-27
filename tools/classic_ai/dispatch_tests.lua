@@ -279,3 +279,72 @@ assert(strategy.raid(view, m) == "released")
 assert(orders == before and released == party.units and not G.role(army, "raid"))
 assert(army.next_raid == party.respond_until, "releasing a guard must not restart the cooldown")
 print("Classic global dispatch checks passed")
+
+-- Idle workers keep their exploration order while the engine reports
+-- a move. Two deaths within 90 seconds pause only new scouting trips.
+do
+    local MIL = require("classic_lua.militia")
+    local state = {me=1, t={personality={demand_split=true}, behavior={mining_limit=6}},
+                   town_x=50, town_y=50}
+    local now = {time=1000, era=ERA.copper, town_x=50, town_y=50}
+    local function step(ms)
+        now.time = ms
+        R.begin_step(now)
+        D.observe(now, state, {})
+    end
+    seen, guards, fail = {}, {}, false
+    ai.explore = order
+    local first = unit(81,"citizen",1,50,50)
+    local second = unit(82,"citizen",1,51,50)
+    local spare = unit(83,"citizen",1,51,51)
+    step(1000)
+    local s = state.dispatch
+    fail = true
+    D.explore_idle(now, state, first)
+    assert(not s.scouts)
+    fail = false
+    R.state(state).danger = {{x=50, y=50, t=500}}
+    D.explore_idle(now, state, first)
+    assert(not s.scouts, "already under attack when ordered to explore")
+    state.rm.danger = {}
+    for _, u in ipairs({first,second,spare}) do D.explore_idle(now, state, u) end
+    first.action, second.action, spare.action = "move", "explore", "gather"
+    D.review_scouts(state, records, 11000)
+    assert(s.scouts[81] and s.scouts[82] and not s.scouts[83])
+    local event = {kind="died", unit=81, type="citizen", killer=4}
+    MIL.on_events(state, {event, event}, 12000)
+    assert(s.scout_loss == 12000 and not s.scout_after, "count a death once")
+    MIL.on_events(state, {{kind="died", unit=82, type="female_citizen", killer=4}}, 102000)
+    assert(s.scout_after == 702000)
+    step(701999)
+    local previous = orders
+    D.explore_idle(now, state, spare)
+    assert(orders == previous)
+    assert(R.send_to_gather(state, spare.id, safe), "real work must remain available")
+    local damaged = unit(84, "building", 1, 49, 51)
+    assert(P.send_crew(now, state, {spare.id}, ai.repair, damaged.id) == "ok")
+    step(702000)
+    D.explore_idle(now, state, spare)
+    assert(s.scouts[83] == now.time)
+    fail = true
+    assert(not R.send_to_gather(state, spare.id, safe) and s.scouts[83])
+    fail = false
+    assert(R.send_to_gather(state, spare.id, safe) and not s.scouts[83])
+    D.explore_idle(now, state, spare)
+    R.crew_assigned(state, {83}, true)
+    assert(not s.scouts[83])
+    D.explore_idle(now, state, spare)
+    MIL.on_events(state, {{kind="converted", unit=83}}, now.time)
+    assert(not s.scouts[83] and s.scout_loss == 102000)
+    D.explore_idle(now, state, spare)
+    MIL.on_events(state, {{kind="died", unit=83, type="citizen"}}, now.time)
+    assert(not s.scouts[83] and s.scout_loss == 102000)
+    D.explore_idle(now, state, first)
+    D.review_scouts(state, records, now.time + 300000)
+    assert(not s.scouts)
+    step(1100000)
+    D.explore_idle(now, state, first)
+    MIL.on_events(state, {event}, now.time)
+    assert(s.scout_after == 702000, "a single later loss cannot restart the pause")
+end
+print("Classic idle scout checks passed")
