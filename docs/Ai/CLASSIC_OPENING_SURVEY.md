@@ -386,3 +386,42 @@ it improved the minute-30 lead on 33, with or without wood.
 Against `landstart` the changes without wood were +200 mean
 and +311 median. Against `leadout` the changes were +24 and
 zero. The larger effect is from the early group search.
+
+### Follow the wider search through the first fleet
+
+Compare `landpaid` with `bothways` on 3592–3607. Apply `spread`,
+`leadout`, then `otherbank`. The second panel uses the same change on
+top of the [Copper defense](CLASSIC_COPPER_ALARMS.md), `guardbronze`
+against `twinwatch` on 3608–3623. The defense happens after Stone.
+Each pair uses the same place on the map and the same starting goods.
+
+Across [32 openings](results/classic_early_food_80.csv) first food
+arrived 28 seconds earlier on average and Stone 35 seconds earlier.
+Workers delivered 46 less iron before Stone on average. Iron fell
+on twenty starts, stayed the same on six and rose on six. At minute
+80 land workers had delivered 599 more food and boats 144 more.
+Gold and iron were down 88 and 129. The lead excluding added wood
+stocks moved +245 at the mean and −711 at the median. Excluding all
+wood gave +155 and −567. The two panels went in opposite directions.
+
+| Change in lead excluding wood | Mean | Median | Improved |
+| --- | ---: | ---: | ---: |
+| 3592–3607, minute 80 | +2,826 | +3,605 | 10/16 |
+| 3608–3623, minute 80 | −2,516 | −4,473 | 5/16 |
+| 3592–3607, [last common sample up to three hours](results/classic_early_food_end.csv) | +7,059 | +16,718 | 9/16 |
+
+The first panel had six wins in each arm and losses fell from
+two to one. The [four selected crises](results/classic_early_food_crises.csv)
+repeat the comparison with Copper defense on both sides. On 3594
+the new opening still had 137 workers at three hours, and the
+control fell at minute 109. On 3596 it lost 174 more citizens and
+ended with none. The two openings with earlier scouting on each
+of these two maps gave identical histories with either Copper
+budget, all 12,650 ticks. The change came before that decision.
+
+To split food at minutes 30, 40, 60 and 80, run the opening tool
+with `--opening --deliveries` on an 80-minute score. Match each
+carrier's class to the object table and stop counting at the sample
+line. Keep the difference between the game's income tally and the
+deliveries in `other_food`. Both analyses use the same half-minute
+observations for the army, fleet and workforce.
