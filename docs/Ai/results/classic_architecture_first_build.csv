@@ -1,0 +1,17 @@
+seed,seat,first_command_ms,different_set_ms,build_number,old_start_ms,old_building,new_start_ms,new_building,builder
+2948,1,15397,15397,1,21534,b_settlement,15397,b_settlement,16777219
+2953,2,31250,175451,3,181587,b_guard_tower_paleo,175451,b_guard_tower_paleo,33554435
+2951,2,31250,46590,1,52726,b_settlement,46590,b_settlement,33554434
+2950,1,30738,174940,1,181076,b_settlement,174940,b_settlement,16777220
+2952,1,30738,67555,1,73692,b_settlement,67555,b_settlement,16777217
+2957,2,31250,46590,1,52726,b_settlement,46590,b_settlement,33554433
+2955,2,31250,98750,1,104886,b_settlement,98750,b_settlement,33554451
+2954,1,30738,30738,1,36874,b_settlement,30738,b_settlement,16777217
+2956,1,30738,52215,1,58351,b_settlement,52215,b_settlement,16777219
+2961,2,31250,175451,2,181587,b_guard_tower_paleo,175451,b_guard_tower_paleo,33554436
+2959,2,15909,15909,1,22045,b_settlement,15909,b_settlement,33554435
+2958,1,30738,30738,1,36874,b_settlement,30738,b_settlement,16777219
+2960,1,30738,46079,1,52215,b_settlement,46079,b_settlement,16777219
+2949,2,31250,144772,1,150908,b_settlement,144772,b_settlement,33554434
+2963,2,15909,15909,1,22045,b_settlement,15909,b_settlement,33554435
+2962,1,30738,30738,1,36874,b_settlement,30738,b_settlement,16777219

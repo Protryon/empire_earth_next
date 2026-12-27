@@ -172,6 +172,78 @@ checksum appeared between 16 and 175 seconds. Timing and random
 draws can magnify a small change. Use these games to locate specific
 decisions to replay. The scores alone cannot distinguish them.
 
+### Separating the opening from later decisions
+
+Another 16 games used 7066b0eb6e (`purchases`), the first centralized
+purchaser. That brings the Prehistoric comparisons to 128 games
+before any replay runs. The [first purchase comparison](results/classic_architecture_dispatch_purchases.csv)
+went from 2 wins, 2 losses and 12 limits to 1/3/12. Net resources
+changed by −12,665 on average and −13,624 at the median. The
+[remaining changes up to field](results/classic_architecture_purchases_field.csv)
+went from 1/3/12 to 2/4/10 with −6,522 average net resources and a
+median of zero. Five of those last 16 games had identical command
+and tick records.
+
+The first few commands can trade places within a step. Group commands
+by millisecond, remove the stock suffix after ` |`, preserve duplicate
+commands, and compare the multisets to find a change in what the AI
+asked the game to do. On every fresh map the [first real difference](results/classic_architecture_first_build.csv)
+between dispatch and purchases was an accepted building order. The new
+policy started the same building 6.136 or 6.137 seconds earlier. It was
+a settlement on 14 maps and a guard tower on two. For example, on
+2960 the worker sent to build at 46.079 seconds missed a gathering
+order at 51.192. The older policy started the settlement at 52.215.
+
+At [30 minutes](results/classic_architecture_dispatch_purchases_30.csv)
+the first purchaser was ahead by 115 net resources on average. By
+[80 minutes](results/classic_architecture_dispatch_purchases_80.csv)
+it was behind by 1,217, with 5.31 more soldiers while the opponent
+had 6.31 more workers. Changing the timing back solely to recover
+a particular random sequence would have little support here.
+
+### Replay from the same Copper position
+
+Each of the 16 fresh dispatch runs was repeated from Prehistoric,
+saving when the changing seat reached Copper. The [verification records](results/classic_architecture_copper_verification.csv)
+include the requested and actual save times. The largest difference
+was 795 ms. All 186,386 continuous tick records matched the earlier
+games. The 128,003 checked ticks after reloading also matched. From
+each save, change just the candidate's scripts and run purchases and
+reliefwave separately. These replays inherit the opening, orders,
+opponent, AI memory and random state. Subsequent draws can diverge.
+These are 16 positions seen several times.
+
+The table gives mean / median changes over the common **post-load**
+period of each pair. Worker and army counts use the position at the
+shared cutoff. Losses and deposits start from zero at load.
+
+| Change on 16 saves | [Dispatch to purchases](results/classic_architecture_copper_purchases.csv) | [Dispatch to reliefwave](results/classic_architecture_copper_current.csv) | [Purchases to reliefwave](results/classic_architecture_copper_later.csv) |
+|---|---:|---:|---:|
+| W/L/limit | 2/2/12 → 4/3/9 | 2/2/12 → 4/3/9 | 4/3/9 → 4/3/9 |
+| Net resources | −4,788 / −1,544 | −3,380 / −4,124 | +782 / 0 |
+| Military exchange | −4,122 / −2,350 | −2,042 / +1,100 | +1,640 / 0 |
+| Income-adjusted exchange | −5,092 / −3,336 | −2,771 / +599 | +1,872 / 0 |
+| Our citizen deaths | −1.62 / 0 | +7.75 / +9.5 | +11.19 / 0 |
+| Enemy citizen deaths | −6.88 / +1 | +5.44 / −0.5 | +12.62 / 0 |
+| Workers | −6.62 / 0 | −7.75 / −4.5 | −1.62 / 0 |
+| Soldiers | +11 / +11 | +4.06 / +1 | −5.44 / 0 |
+
+The change from dispatch looks different with a shared opening.
+Both centralized versions won 2949 and 2961 and lost 2954 from
+positions that originally timed out. Reliefwave finished the wins on
+2956 and 2960 faster by 7.3 and 1.8 minutes. The later rules kept
+the same outcomes on all 16 maps. Excluding their best map changes
+the +782 mean to −1,625. The result depends on where we start the
+comparison and which games we include.
+
+The economy still matters. On 2954 reliefwave traded up by 4,625 in
+military value but the opponent gathered more than three times as much
+and won at minute 135. On 2962 the opponent finished the shared window
+with 111 more workers than against dispatch. This one map reduced the
+paired resource lead by 73,008. Across all 16, removing that map would
+turn the −3,380 average into a gain. Nine maps still lost net resources.
+The largest losses deserve their own tactical and economic diagnosis.
+
 ## What the soldiers did
 
 These are totals for the candidate seat across all 32 paired cutoffs.
@@ -263,6 +335,27 @@ rows within each seed before computing the mean or median. For the
 sensitivity check, drop the largest paired gain separately for each
 metric. A time limit and a win can have the same military exchange.
 Report the outcomes alongside the resource figures.
+
+For the fixed openings run `local_duel.py` on the dispatch seat with
+`--random-civ`, the original resource level and
+`--verify-save-at-ms` set to the requested time in the verification
+records. Use `local_trial.py` from the resulting folder twice, with
+dispatch as `--control`, the original `--candidate-seat` and the
+respective overlay as `--candidate`. Keep a45d2e32fc as `--incumbent`.
+Supply the requested time as `--at-ms`. Leave the 180-minute cap
+unchanged. Save trial folders in separate lists for each new policy.
+
+[checkpoint_exchange.py](../../tools/classic_ai/pilots/recovery/checkpoint_exchange.py)
+accepts an output CSV, the list of trial directories, then
+`--labels dispatch purchases` or `--labels dispatch reliefwave`.
+It takes the matching verified resume as the first policy and checks
+the opponent, trial interval and seat. For the third column compare
+the two changed directories directly with `window_pairs.check` and
+`local_trial.score`. Pass each score to `dispatch_panel.exchange_row`
+with `start_ms` set to the loaded time. The changed modules are
+`army.lua`, `econ.lua`, `main.lua`, `militia.lua`, `purchasing.lua`,
+`sea.lua`, `strategy.lua` and `units.lua`. A recent comparison remains
+blank unless the replay contains the entire last ten minutes.
 
 Read the same paired panel with
 [raid_returns.py](../../tools/classic_ai/pilots/recovery/raid_returns.py),
