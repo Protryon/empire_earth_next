@@ -1,0 +1,64 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -3355,6 +3355,49 @@
+     return #R.of_type(C.town_center) > 0 or #R.of_type(C.capitol) > 0
+ end
+
++-- A well staffed army can bring the advance forward long before the
++-- regular construction review. Count qualifying work in progress,
++-- then request one useful local building at a time. The normal queue
++-- still decides where to build it, which workers can go and when to pay.
++local LAND_TRAINING = {[C.barracks]=true, [C.archery_range]=true, [C.stable]=true, [C.siege_factory]=true}
++
++function P.prepare_land_advance(view, memory, missing)
++    local civ = CIV.state(memory)
++    if view.time < (civ.next_requirement or 0) or G.over_share(800) then return end
++    civ.next_requirement = view.time + 30000
++    local orders = {}
++    for _, list in ipairs(B.state(memory).q) do
++        for _, item in ipairs(list) do orders[item.class] = (orders[item.class] or 0) + 1 end
++    end
++    local best, count, price
++    local pending = 0
++    for _, spec in ipairs(view.costs) do
++        if spec.building and spec.counts_toward_epoch then
++            local name = spec.type
++            local started = (orders[name] or 0) + #ai.units{type=name, built=false, limit=missing}
++            pending = pending + started
++            if pending >= missing then return end
++            if started == 0 and (LAND_TRAINING[name] or name == C.hospital or name == C.university) then
++                local have = U.count(name)
++                -- Fill a missing support role once. Spread repeat
++                -- construction over the least numerous training sites.
++                if (have == 0 or LAND_TRAINING[name]) and P.can_afford(view, memory, spec.cost, 1, name) then
++                    local cost = 0
++                    for _, r in ipairs(RES) do cost = cost + (spec.cost[r] or 0) end
++                    if not best or have < count or have == count and cost < price then
++                        best, count, price = name, have, cost
++                    end
++                end
++            end
++        end
++    end
++    if best and P.request_building(view, memory, best, false, false) then
++        print(string.format("classic_lua requirements.land epoch=%d missing=%d pending=%d type=%s",
++            view.epoch, missing, pending, best))
++        return best
++    end
++end
++
+ -- AttemptEpochAdvance: once the advance time (less the personality's early start) has come: the cheapest SOL
+ -- buildings when the next epoch's SOL is short, else the obsolete requests dropped and the epoch researched (held a
+ -- minute while ahead of every human with the catchup cheat)
+@@ -3399,7 +3442,10 @@
+         if memory.spears and view.era == ERA.copper then
+             P.prepare_bronze(view, memory)
+         end
+-        if not civ.sol_requested and civ.enabled_advance then
++        if view.era >= ERA.bronze and view.era <= ERA.industrial and view.time >= due
++                and U.hire_for_jobs(memory) and not D.home_under_attack(memory) then
++            P.prepare_land_advance(view, memory, missing)
++        elseif not civ.sol_requested and civ.enabled_advance then
+             P.meet_requirements(view, memory, missing)
+             civ.sol_requested = true
+         end

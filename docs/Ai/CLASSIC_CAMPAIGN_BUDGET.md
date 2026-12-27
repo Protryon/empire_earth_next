@@ -506,6 +506,90 @@ exchange were −1,390 and +585. The recent changes were +832 and
 +650. The next comparison removes the experimental siege purchases
 and tests the rule with the released economy.
 
+## Who reaches the fight
+
+The roster release at 172d2f27cb (`census`) reproduced all ticks
+and economy samples on the 16 maps from 2932 through 2947 against
+the previous default (`solvent`). During planning it checks identity,
+ownership and garrison status without mutating other groups. Only a
+departure transfers an upgraded member. This matters when the old
+handle and the new one are both visible.
+
+Of [34 town attacks](results/classic_roster_departures.csv), 32
+faced estimated tower resistance. Six of those 32 brought a ranged
+siege weapon. Three had a pair. The town attacks brought nine guns
+altogether, smaller raids brought 66 and [scheduled armies](results/classic_roster_marches.csv)
+brought their own. A gun can serve on more than one trip.
+
+Use [the individual attacks](results/classic_roster_attacks.csv)
+to distinguish a useful recall from a unit that failed to engage.
+Three columns turned back within 17 seconds when a home alert
+interrupted the approach. Five received a stalled order. The latter
+include two on 2939. Of 48 soldiers each, only six and three landed
+a hit. On 2940 both stalled columns had already killed 17 workers
+each. A recall is a reason to look at the actual fighting. The
+same reason can follow very different battles.
+
+```sh
+python3 -IB tools/classic_ai/pilots/recovery/assault_panel.py runs panel.csv attacks.csv
+```
+
+The report follows each town attack through upgrades, withdrawal
+and release. It joins the actual send with the price check from the
+same tick. An earlier review does not count. A missing gun count is
+unknown. `supporting` is the ID of an existing raid when strategy
+explicitly backs it up. `recall` is the dispatch decision and `why`
+is how the group finally ended. Use `complete` to distinguish
+release from reaching the sample cutoff. The military cost here is
+the raw value of credited kills less member losses. The deposit
+comparison belongs to the whole game.
+
+## Timing qualifying buildings
+
+The [16-map replay](results/classic_advance_readiness.csv) leaves
+siege purchasing at its released setting. Once the effective
+advance deadline arrives, `ageworks` tries to fill missing building
+requirements through the normal construction queue. It makes at
+most one request per 30 seconds and counts queued copies and
+unfinished sites. Eight maps had requests. No map changed winner
+or time limit. Both policies won four games, lost two and hit ten
+limits. The same 15 games reached Bronze at the same times.
+
+| Bronze through Industrial at the shared cutoff | Released | Immediate |
+|---|---:|---:|
+| Half-minute views still short after the first five minutes | 282 | 173 |
+| Extra siege factory and stable requests | 0 | 15 + 7 |
+| Advance orders | 65 | 70 |
+| Payments | 59 | 63 |
+| Advances completed | 59 | 63 |
+
+These [stage counts](results/classic_advance_stages.csv) can include
+several epochs per map. A missing building can coexist with a
+resource shortfall. A view is an observation, not time attributed
+solely to that building.
+
+Four games gained one epoch each. Average military strength rose
+203,412 but army size fell by 17.81 soldiers. Mean deposits rose
+95, raw exchange fell 582, relative exchange fell 1,057 and the
+net resource advantage fell 3,451. Median changes for these
+measures were zero. Opponents lost 18.5 fewer workers per game,
+[971 buildings instead of 1,165](results/classic_advance_departures.csv)
+and 91 towers instead of 111. The immediate policy stays experimental.
+
+Two follow-ups on 2932, 2939, 2934 and 2938 give other construction
+up to five minutes to satisfy the requirement. Both stop waiting
+at the original deadline or if an opponent is ahead. `pricedage`
+also acts early if the current income could finance the next
+epoch within five minutes. Only 2939 differed between these two
+tests. These figures are means and medians of the four paired
+changes from `census`.
+
+| Trial | Relative exchange | Net resource lead | Civilian deaths | Extra epochs across four |
+|---|---:|---:|---:|---:|
+| [Immediate](results/classic_advance_readiness.csv) | −4,547 / −2,737 | −11,194 / −13,644 | −1 / +2.5 | 3 |
+| [Wait](results/classic_advance_grace.csv) | −418 / +39 | +940 / +394 | −3.5 / −3 | 0 |
+| [Income and time](results/classic_advance_price.csv) | +641 / +365 | +2,282 / +394 | −5.75 / −3 | 1 |
+
 ## Replaying the screens
 
 Use the [disk-backed PGO setup](CLASSIC_PURCHASING.md#reproduction),
@@ -516,6 +600,10 @@ maps in these screens. Use the [pilot patches](../../tools/classic_ai/pilots/cam
 in a clean exported tree. Each name below is the patch filename
 without the extension.
 
+* For the 2932–2947 release panel and the follow-ups starting
+  at 738329a440 (`census`), use High on 2932, 2933, 2934, 2935,
+  2940, 2942, 2944 and 2946. Use Low on the other eight. Apply
+  `ageworks` to this release, then optionally `grace` or `pricedage`.
 * The diagnostic `laborwindow`, direct `workforce` and `guardedhire`
   each start at c0499632ad (`pipeline`).
 * Start `hireclock`, `econclock` or `alternate` at 770d1320b5

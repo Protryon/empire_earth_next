@@ -1,0 +1,13 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -3444,7 +3444,9 @@
+         end
+         if view.era >= ERA.bronze and view.era <= ERA.industrial and view.time >= due
+                 and U.hire_for_jobs(memory) and not D.home_under_attack(memory) then
+-            P.prepare_land_advance(view, memory, missing)
++            if view.time >= math.min(civ.next_advance, due + 300000) or P.enemy_ahead(view) then
++                P.prepare_land_advance(view, memory, missing)
++            end
+         elseif not civ.sol_requested and civ.enabled_advance then
+             P.meet_requirements(view, memory, missing)
+             civ.sol_requested = true
