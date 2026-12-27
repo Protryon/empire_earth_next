@@ -120,13 +120,16 @@ jobs:
       - name: Build game
         shell: bash
         run: |
-          if [[ "$RUNNER_OS" == macOS ]]; then
-            python -I tools/xbuild.py game --target macos-arm64 -j 4
-          elif [[ "$RUNNER_OS" == Windows && "$LABEL" == v* ]]; then
+          if [[ "$RUNNER_OS" == Windows && "$LABEL" == v* ]]; then
             python -I tools/build_game.py --pgo --bin ee-aoc -j 4
           else
             python -I tools/build_game.py --bin ee-aoc -j 4
           fi
+      - name: Bundle the Apple Silicon executable
+        if: runner.os == 'macOS'
+        run: |
+          lipo build/game/ee-aoc -verify_arch arm64
+          python -I tools/xbuild.py bundle-macos --out build/xbuild/macos-arm64/game
       - name: Check lobby identity and package the matching game data
         shell: bash
         run: python -I tools/package_release.py "${{ matrix.target }}" "$LABEL"
