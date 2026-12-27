@@ -120,6 +120,90 @@ These comparisons are small and selected for the opportunity. Verify
 the local fight as well as the full-game score when varying the rolls.
 The same first fight may recur even after changing a random draw.
 
+## Repeat the decision under different rolls
+
+Replay each of the four openings against its own separate dispatch.
+Inject zero, one or five draws immediately before the first joint
+decision on **both** sides of each comparison. These are still four
+maps. Several repetitions on 3066 had nearly identical fights.
+The [eight additional pairs](results/classic_joint_battery_repeats.csv)
+alone averaged −754 in net lead less stored wood, median −4,060.
+The original four had all improved.
+
+The [additional fights](results/classic_joint_battery_draws.csv)
+record the actual draws. Including the original four meetings, the
+same soldiers got to buildings more reliably, and lost fewer troops.
+After five minutes the counterattack became expensive for the guns.
+
+| Totals over 12 meetings | Separate at 5 min | Together at 5 min | Separate at 10 min | Together at 10 min |
+| --- | ---: | ---: | ---: | ---: |
+| Buildings destroyed | 6 | 29 | 9 | 48 |
+| Towers destroyed | 0 | 6 | 0 | 7 |
+| Enemy citizens killed | 6 | 40 | 6 | 49 |
+| Troops lost | 137 | 84 | 195 | 141 |
+| Guns lost | 8 | 4 | 19 | 26 |
+| Raw military exchange | −6,125 | −2,930 | −10,620 | −7,080 |
+
+| Full game change, all 12 pairs | Mean | Median |
+| --- | ---: | ---: |
+| Net lead less stored wood | +2,247 | +3,351 |
+| Net lead without wood | +2,456 | +2,229 |
+| Raw military exchange | +6,373 | +2,665 |
+| Income-adjusted exchange less stored wood | +5,859 | +1,997 |
+| Own citizen combat deaths | +22.6 | +6 |
+| Army alive | −10.8 | −15.5 |
+
+Eight pairs gained net lead less stored wood. Removing the largest
+gain takes the mean to −1,206. The income-adjusted military result
+stays positive at +3,449 by the same test. Across the three repeats
+on 3073 there were 259 extra civilian deaths, out of 271 extra
+across all maps. It also had the only defeat. The remaining games
+on both sides reached the time limit. Check whether Classic is
+prepared to fight that opponent before sending the town's reserves.
+
+### Can the escorts protect the retreat?
+
+On 3066 the five guns ran into siege and four horsemen. Three died
+within five seconds of the retreat order. A separate response to
+workers under attack could also draw units from this formation.
+We tested two changes to `restcrew` individually.
+
+* `judgecrew` discounted the guns when judging strength. On 3066
+  the group retreated after 98 seconds and lost all 24 units by
+  ten minutes. It destroyed one building.
+* `covercrew` kept the group out of worker defense. It lost 14
+  troops including all five guns, and destroyed six buildings.
+
+On 3069 both trials lost two guns and destroyed six buildings.
+[The local fights](results/classic_joint_battery_guard_fights.csv)
+and [whole games](results/classic_joint_battery_guards.csv)
+compare each with separate dispatch. Neither solved the retreat.
+Keep these two variants for research.
+
+### Repeating a handoff
+
+Use the same replay as below with the separate and `restcrew`
+policies. Add this immediately inside `M.raid(view, memory)` to
+each script for that map. Set `at` in milliseconds to 7198361 on
+3063, 5956388 on 3066, 6213401 on 3069 or 6167231 on 3073.
+Set `count` to 1 or 5.
+
+```lua
+if view.time == at and not memory.test_draw then
+    memory.test_draw = true
+    local draws = {}
+    for i = 1, count do draws[i] = ai.random(0,65535) end
+    print("classic_lua decision.roll draws=" .. table.concat(draws,","))
+end
+```
+
+Pass `--reference` with the original paired scores and `--draws`
+with the count to `joined_fights.py`. It checks the original
+handoff, tick prefix and draw values. Using the first matching time
+from a list fired too early on 3063 and 3069. Keep [those four
+comparisons](results/classic_joint_battery_early.csv) separate and
+exclude them from all repeat totals above.
+
 ## Replay
 
 Use [the frozen simulator and lobby](CLASSIC_FRESH_STRATEGY.md#replay)
