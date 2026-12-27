@@ -181,3 +181,48 @@ p=tools/classic_ai/pilots/recovery
 python3 -IB "$p/copper_alarms.py" "$runs" windows.csv matched.csv
 python3 -IB "$p/stone_profile.py" "$runs" matched.csv whole.csv
 ```
+
+## Default after the three-hour check
+
+Use the resource choice rule during a Copper home alarm. The
+[central budget](CLASSIC_PURCHASING.md) keeps two citizens' food,
+counts paid land trainees towards the field limits and checks for
+an affordable alternative before borrowing the slow resource.
+The normal advance budget still applies outside the alarm.
+
+Replay 3592–3607 with the same seats and starting stocks. Compare
+`landpaid` against `guardbronze` (`c9eaa2a58c`). The three earlier
+`townsteel` cases on 3594, 3603 and 3606 each matched all 7,386
+checks through minute 105. The other affected game was 3595.
+That leaves twelve starts with no change, so every paired median
+in the whole panel below is zero.
+
+[Ten minutes after the first purchase difference](results/classic_copper_reserve_alarms.csv),
+the four changed towns together had one empty-army sample instead
+of 21. Outmatched samples fell from 31 to 19 and citizen deaths
+from 72 to 53. Emergency payments rose from three to 45. The
+military exchange fell 575 and the lead without wood fell 354.
+Three towns lost fewer citizens and one lost twelve more. Bronze
+came 128 and 117 seconds later on 3595 and 3603, and 22 seconds
+earlier on 3606. Neither side of the 3594 comparison reached Bronze.
+
+| Change per start | [Minute 80](results/classic_copper_reserve_80.csv) | [Last common sample](results/classic_copper_reserve_end.csv) |
+| --- | ---: | ---: |
+| Workers | −0.2 | +0.4 |
+| Field army | +0.2 | −0.2 |
+| Citizen deaths in combat | +0.5 | −8.6 |
+| Military exchange | −73 | +1,728 |
+| Exchange relative to income after removing added wood stocks | −94 | +1,539 |
+| Lead after removing added wood stocks | −123 | +1,771 |
+| Lead excluding wood | −145 | +2,134 |
+
+The final lead excluding wood improved three times and fell once.
+Removing the largest gain still gave +589 per start. Wins held at
+six. Losses fell from two to one. The rest timed out. The new
+timeout on 3603 was still a severe defeat in progress, with 36
+workers and one soldier against 171 and 257 at three hours.
+On 3594 the 25 orders that dipped into the bottleneck bought
+another 260 seconds before defeat. On 3606 the opening defense
+saved fourteen citizens in ten minutes, but the town stalled in
+Bronze and ended with 26 more citizen deaths. The larger problem
+in both late collapses is restoring the army after Copper.
