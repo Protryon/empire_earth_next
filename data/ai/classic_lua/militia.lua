@@ -1044,10 +1044,10 @@ function M.on_events(memory, events, time)
                 memory.tower_hits[e.unit] = {x = v.x, y = v.y, t = time}
             elseif v and v.category == "citizen" and a and a.category == "soldier"
                 and a.player and a.player > 0 and a.player ~= memory.me and not (memory.allies or {})[a.player]
-                and (e.damage or 0) > 0 and R.is_animal(v.target)
-                and require("classic_lua.units").hire_for_jobs(memory)
-                and memory.town_x and memory.town_x >= 0 and not D.in_core(memory, v.x, v.y)
-                and (not memory.tower_hits[e.unit] or memory.tower_hits[e.unit].mobile) then
+                and (e.damage or 0) > 0 and memory.town_x and memory.town_x >= 0
+                and not D.in_core(memory, v.x, v.y) and require("classic_lua.units").hire_for_jobs(memory)
+                and (not memory.tower_hits[e.unit] or memory.tower_hits[e.unit].mobile)
+                and R.is_animal(v.target) then
                 memory.tower_hits[e.unit] = {x = v.x, y = v.y, t = time, mobile=true}
             end
         end
