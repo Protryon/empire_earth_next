@@ -1,0 +1,71 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1414,11 +1414,36 @@
+     return "batch"
+ end
+
++-- Leave two recruits' food untouched. Rebuild a home and field force
++-- with at most a quarter of new income until the advance is close.
++local function replenish(view, memory, cost, class)
++    local civ = memory.civ
++    if not civ or civ.land_project ~= view.epoch or not civ.advancing
++            or not view.income_total or view.army_count >= 2 * P.army_limit(view.population_cap, view.era)
++            or not U.is_military_class(class)
++            or view.stock.food - (cost.food or 0) < 2*(U.cost(C.citizen).food or 0) then return end
++    local share, goal = P.reserve_share(view, memory)
++    if not goal or share < 1000 or P.reserve_deadline(view, goal) < 120 then return end
++    if civ.pay_age ~= view.epoch then
++        civ.pay_age, civ.paid_through = view.epoch, {}
++        for _, r in ipairs(RES) do civ.paid_through[r] = view.income_total[r] end
++    end
++    local draw = {}
++    for _,r in ipairs(RES) do
++        local price = cost[r] or 0
++        if price > 0 and view.stock[r]-price < (goal[r] or 0) then
++            if (view.income[r] or 0) == 0 or view.income_total[r]-civ.paid_through[r] < 4*price then return end
++            draw[r] = civ.paid_through[r]+4*price
++        end
++    end
++    return draw
++end
++
+ local function fund(view, memory, jobs, room, hiring)
+     local civ = memory.civ
+     for _, job in ipairs(jobs) do
+         if room < 1 and not view.deferred then break end
+-        local q, why = job.order
++        local q, why, allowance = job.order
+         local due = math.min(q.n, job.n)
+         -- A promotion can open another training slot within 30 seconds.
+         local workers = purpose_of(q) == "workers"
+@@ -1440,11 +1465,20 @@
+                     why = "hiring"
+                 else
+                     local ok, reason = P.can_afford(view, memory, cost, 1, q.class)
+-                    if ok then count = 1 else why = reason or "policy" end
++                    if not ok and reason and string.sub(reason,1,8) == "reserve_" and not workers and room >= 3 then
++                        allowance = replenish(view, memory, cost, q.class)
++                    end
++                    if ok or allowance then count = 1 else why = reason or "policy" end
+                 end
+             end
+             if count > 0 then
+-                local made = start_production(view, memory, q, count, false, job.reason)
++                local made = start_production(view, memory, q, count, allowance ~= nil, job.reason)
++                if allowance and made > 0 then
++                    for _, r in ipairs(RES) do
++                        if allowance[r] then civ.paid_through[r] = allowance[r] end
++                    end
++                    print(string.format("classic_lua requirements.rebuild type=%s reason=%s army=%d",q.class,job.reason,view.army_count))
++                end
+                 q.n, room, due = q.n - made, room - made, due - made
+                 if due > 0 and view.deferred then
+                     why = room < 1 and "cap" or made < count and "producer" or shortage(view, cost)
+@@ -3392,6 +3426,7 @@
+         end
+     end
+     if best and P.request_building(view, memory, best, false, false) then
++        civ.land_project = view.epoch
+         print(string.format("classic_lua requirements.land epoch=%d missing=%d pending=%d type=%s",
+             view.epoch, missing, pending, best))
+         return best

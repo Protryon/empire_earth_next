@@ -1,0 +1,5 @@
+seed,seat,policy,initial_ms,project_ms,sample_ms,start_epoch,end_epoch,start_army,end_army,army_losses,gold,iron,queued_soldiers,queued_citizens,queued_other,reports,gold_short,iron_short,gold_held,iron_held
+2933,2,old210,10350005,10364597,12600023,7,8,57,141,99,247,15,174,10,12,71,45,41,25,25
+2933,2,guardage,10350005,10364597,12600023,7,8,57,115,95,2427,1680,141,5,10,71,28,8,43,40
+2934,1,old210,10410026,10428722,12600023,7,8,79,159,100,108,103,172,32,9,70,47,9,25,24
+2934,1,guardage,10410026,10428722,12600023,7,8,79,109,113,961,2826,135,49,7,70,29,1,42,25

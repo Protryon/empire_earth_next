@@ -631,6 +631,46 @@ and a cancelled trainee have different effects. A hold is one
 purchase summary with at least one unit waiting on that resource.
 The same resource can have a shortage and a hold in one summary.
 
+### Thirty more minutes on 2933 and 2934
+
+Repeat from Prehistoric with the original High start and a 210-minute
+limit. The [full reserve](results/classic_advance_extended.csv)
+is `pricedage` with the longer limit. The [quarter-income trial](results/classic_advance_quarter.csv)
+also allows one training order at an idle producer, when the city
+has requested a qualifying building in this epoch and the advance
+still needs at least two minutes of income. It protects food for two
+citizens and stops once the field army is twice the usual standing
+limit. For each resource below the reserve after purchase, spend at
+most one quarter of cumulative new deposits since the first eligible
+order. Both trials use `census` as the control.
+
+| Map | Policy | Industrial paid at minute | Army at 180 | Army at 210 | Epoch at 210 | Soldiers queued |
+|---|---|---:|---:|---:|---:|---:|
+| 2933 | Control | 193.1 | 97 | 141 | 8 | 174 |
+| 2933 | Full reserve | 183.0 | 39 | 91 | 9 | 110 |
+| 2933 | Quarter income | 185.0 | 63 | 115 | 8 | 141 |
+| 2934 | Control | 195.7 | 81 | 159 | 8 | 172 |
+| 2934 | Full reserve | 188.1 | 64 | 64 | 9 | 119 |
+| 2934 | Quarter income | 192.3 | 65 | 109 | 8 | 135 |
+
+The [full reserve orders](results/classic_advance_extended_stages.csv)
+brought both players to epoch nine just 30 seconds before the cap.
+[Quarter-income orders](results/classic_advance_quarter_stages.csv)
+started the second advance later, with neither paid at the cutoff.
+Training over the same windows is recorded for [full reserve](results/classic_advance_extended_training.csv)
+and [quarter income](results/classic_advance_quarter_training.csv).
+The latter pilot admits ships as well as land troops. One of the
+additional orders on 2933 went to a galleon. Prices in the pilot
+are actual player costs. A printed `reason=nil` means the normal
+queue entry provided the purpose. The accepted receipt determines
+whether a purchase happened.
+
+On 2934 the full reserve lost 8,631 net resources and 23 additional
+civilians relative to the control. The quarter rule gained 1,431
+net but lost 32 additional civilians. Neither finished the game.
+Keep the original policy while comparing pressure on the field
+and the capacity to pay for consecutive advances.
+
 ## Reinforcing a raid
 
 When a raid is still attacking the same opponent, a second army
@@ -738,7 +778,9 @@ without the extension.
   2940, 2942, 2944 and 2946. Use Low on the other eight. Apply
   `ageworks` to this release, then optionally `grace` or `pricedage`.
   Apply `refillage` to `pricedage` to test training from resources
-  forecast to refill. Start `latepair` at `census` for the independent
+  forecast to refill. For the longer tests run `census` (`old210`),
+  `pricedage` (`priced210`) and `pricedage` followed by `guardage`
+  on High 2933 and 2934 for 12,600 seconds. Start `latepair` at `census` for the independent
   test of artillery in later epochs.
 * For the reinforcement trial apply `surplus` to `census`. For
   the one-draw test also apply `pressure`, then use `copper_roll.py`
