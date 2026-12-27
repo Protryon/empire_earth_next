@@ -207,3 +207,43 @@ python3 -IB tools/classic_ai/pilots/recovery/opening_search.py \
 python3 -IB tools/classic_ai/pilots/recovery/opening_search.py \
     --opening --reference landstart --draws 1 "$runs" repeats.csv roll_pairs.csv
 ```
+
+## What survives a longer game?
+
+For `leadout` add [3592–3607](results/classic_opening_last16.csv)
+and [the opposite seats on 3560–3575](results/classic_opening_reverse_once.csv)
+to the original 32. All 64 pairs kept both civilization choices
+and all upgrades. Across 48 maps the 30-minute lead improved on
+38 starts, with mean +186 and median +153. Excluding all wood
+gave 37 improvements, +142 and +106. Land workers rose 1.9 on
+average and two at the median. Median army change was zero.
+The 63 complete Stone comparisons gained 27 seconds on average
+and 12 at the median. On 3560 in the other seat, the trial reached
+Stone at 24:26 and the control had yet to arrive at 30 minutes.
+
+On [eight consecutive 80-minute starts](results/classic_opening_once_80.csv),
+`scoutonce` improved the lead with and without wood on six.
+Less stored wood, the mean was +5,597 and the median +3,805.
+With no wood they were +4,511 and +2,600. Raw military exchange
+fell 781 on average but improved 90 at the median. The corresponding
+relative changes were −189 and +625.
+
+On the original four losses also compare one against four scouts
+at the same earlier time. Apply the one-draw patches above to
+`afterone` and `afterfour`, replacing the two times with 2,102
+and 2,613 ms and using `--reference afterone`. On this
+[repeat](results/classic_opening_first_draw.csv) widening the
+search gained on two and lost on two. Extra civilian deaths
+averaged 19.5. Four maps are too few for a conclusion.
+
+The [ten-second search at minute 80](results/classic_opening_regular_80.csv)
+on 3592–3607 gave +4.9 workers and −3.2 troops. The lead split
+eight to eight and fell 845 on average. At the [last common
+sample](results/classic_opening_regular_end.csv) the wider
+search had two wins and two losses by the three-hour cap,
+against six wins and two losses. The mean and median lead fell
+19,252 and 6,099. Removing all wood still gave −17,782 and
+−8,340. Median military exchange fell 2,660 raw and 3,725
+relative to the economies. On 3600 the wider search reached
+Stone 141 seconds earlier but lost 274 additional civilians.
+Do not promote the ten-second version.
