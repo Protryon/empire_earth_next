@@ -1,0 +1,98 @@
+--- a/data/ai/classic_lua/army.lua
++++ b/data/ai/classic_lua/army.lua
+@@ -2281,7 +2281,20 @@
+     end
+     if why == nil then
+         why = defence_task(view, memory, g)
+-        if why then why = worker_post(view, memory, g) or why end
++        if why then
++            local post
++            if why == "forest" or why == "hill" or why == "land" then
++                post = M.dispatch.metal_post(view, memory, g, G.all(army(memory)))
++            end
++            if post then
++                print(string.format("classic_lua dispatch.patrol id=%d n=%d site=%d workers=%d was=%s goal=%d,%d post=%d,%d",
++                    g.id, #g.units, post.site, post.workers, why, g.x, g.y, post.x, post.y))
++                set_place(g, "defend", post.x, post.y, GUARD_RADIUS, 0)
++                why = "metal"
++            else
++                why = worker_post(view, memory, g) or why
++            end
++        end
+     end
+     if why == nil then
+         local rx, ry = rally_point(view)
+--- a/data/ai/classic_lua/dispatch.lua
++++ b/data/ai/classic_lua/dispatch.lua
+@@ -168,6 +168,71 @@
+         end
+     end
+     return out
++end
++
++-- Before committing a patrol to empty terrain, look for an undefended
++-- metal crew. Keep home defenders and don't send relief into a lost fight.
++local function mining_posts(memory)
++    local workers = {}
++    local orders = memory.rm.mine_orders
++    for _, id in ipairs(ai.keys(orders)) do
++        local u, site = R.unit(id), R.unit(orders[id])
++        if u and site and not u.inside and (site.kind == "iron" or site.kind == "gold")
++                and d2(u.x, u.y, site.x, site.y) <= 6^2 then
++            workers[site.id] = (workers[site.id] or 0) + 1
++        end
++    end
++    local posts = {}
++    local troops = R.memo("dispatch_guards", soldiers)
++    for _, id in ipairs(ai.keys(workers)) do
++        local site = R.unit(id)
++        local x, y = site.x, site.y
++        local distance = d2(x, y, memory.town_x, memory.town_y)
++        if workers[id] >= 4 and distance > CORE^2 and distance <= 36^2 and not R.danger_at(memory, x, y) then
++            local free = true
++            for _, u in ipairs(troops) do
++                if d2(x, y, u.x, u.y) <= 10^2 then free = false; break end
++            end
++            for _, u in ipairs(enemies()) do
++                if d2(x, y, u.x, u.y) <= math.max(12^2, u.r2) then free = false; break end
++            end
++            if free then
++                posts[#posts+1] = {x=x, y=y, site=id, workers=workers[id]}
++            end
++        end
++    end
++    return posts
++end
++
++function D.metal_post(view, memory, g, groups)
++    local n = #g.units
++    if g.mission ~= 1 or g.sea or g.air or n < 5 or n > 18 or view.era < ERA.copper
++            or not memory.rm or not memory.rm.mine_orders or memory.t.deathmatch
++            or view.army_count < 2*n or D.home_under_attack(memory)
++            or home(memory, g.x, g.y, CORE) then return end
++    local best, price
++    local x, y = g.cx or memory.town_x, g.cy or memory.town_y
++    for _, post in ipairs(R.memo("mining_posts", function() return mining_posts(memory) end)) do
++        local dx = post.x - memory.town_x
++        local dy = post.y - memory.town_y
++        local px = post.x - (dx * 2 + 5) // 10
++        local py = post.y - (dy * 2 + 5) // 10
++        local cost = d2(x, y, px, py)
++        if (not best or cost < price) and cost <= 30^2 and ai.reach(x, y, px, py) then
++            local held = false
++            for _, other in ipairs(groups) do
++                if other.id ~= g.id and other.task == "defend" and not other.air and not other.sea
++                        and other.x and d2(other.x, other.y, px, py) <= 10^2 and #other.units > 0 then
++                    held = true
++                    break
++                end
++            end
++            if not held then
++                best, price = {x=px,y=py,site=post.site,workers=post.workers}, cost
++            end
++        end
++    end
++    return best
+ end
+
+ -- Require boots on the ground across a forward line. A soldier in a

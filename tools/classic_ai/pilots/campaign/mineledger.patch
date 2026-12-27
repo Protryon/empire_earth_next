@@ -1,0 +1,23 @@
+--- a/data/ai/classic_lua/econ.lua
++++ b/data/ai/classic_lua/econ.lua
+@@ -535,6 +535,10 @@
+             local u = records[id]
+             if u == nil or u.category == "boat" or u.action == "build" then
+                 break
++            end
++            if (r == "gold" or r == "iron") and rm.mine_orders and rm.mine_orders[id] then
++                print(string.format("classic_lua mineral.end worker=%d kind=%s site=%d crew=%d target=%d doing=%s",
++                    id, r, rm.mine_orders[id], #rm.lists[r], rm.wanted[r], u.action or "unknown"))
+             end
+             -- Keep this only on the current scan's worker record.
+             -- A miner can move to wood in either assignment pass.
+--- a/data/ai/classic_lua/resource.lua
++++ b/data/ai/classic_lua/resource.lua
+@@ -1554,6 +1554,7 @@
+     if code ~= "ok" then
+         return false
+     end
++    print(string.format("classic_lua job.start worker=%d kind=%s site=%d", id, res.kind or "unknown", res.id))
+     if memory.field_trips then memory.field_trips[id] = nil end
+     local scouts = memory.dispatch and memory.dispatch.scouts
+     if scouts then scouts[id] = nil end

@@ -1,0 +1,11 @@
+--- a/data/ai/classic_lua/econ.lua
++++ b/data/ai/classic_lua/econ.lua
+@@ -544,7 +544,7 @@
+             if trip and trip.worker == id and rm.mine_orders and rm.mine_orders[id] == trip.site
+                     and view.time - trip.since < 210000 and rm.wanted[r] > 0
+                     and view.era >= ERA.stone and U().hire_for_jobs(memory)
+-                    and #rm.lists.food >= 12 and view.stock.wood >= 400
++                    and #rm.lists.food >= 12 and view.stock.wood >= 150
+                     and (u.action == "move" or u.action == "gather") then
+                 if not trip.held then
+                     print(string.format("classic_lua mineral.keep worker=%d site=%d kind=%s age=%d count=%d target=%d",

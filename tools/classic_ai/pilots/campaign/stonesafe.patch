@@ -1,0 +1,11 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1161,7 +1161,7 @@
+         local deadline = P.reserve_deadline(view, goal)
+         if fund_defender(view, memory, um, goal, "spare", {deadline=deadline}) then return true end
+         if choose_defender(view, memory, um, goal, deadline) then return true end
+-        if field < 6 then return fund_defender(view, memory, um, goal, "breach", {}) end
++        if view.era ~= ERA.stone and field < 6 then return fund_defender(view, memory, um, goal, "breach", {}) end
+         return
+     end
+     for _, r in ipairs(RES) do

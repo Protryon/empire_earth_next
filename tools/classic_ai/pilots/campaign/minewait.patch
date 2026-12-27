@@ -1,0 +1,35 @@
+--- a/data/ai/classic_lua/econ.lua
++++ b/data/ai/classic_lua/econ.lua
+@@ -539,6 +539,19 @@
+             if (r == "gold" or r == "iron") and rm.mine_orders and rm.mine_orders[id] then
+                 print(string.format("classic_lua mineral.end worker=%d kind=%s site=%d crew=%d target=%d doing=%s",
+                     id, r, rm.mine_orders[id], #rm.lists[r], rm.wanted[r], u.action or "unknown"))
++            end
++            local trip = rm.latest_miner and rm.latest_miner[r]
++            if trip and trip.worker == id and rm.mine_orders and rm.mine_orders[id] == trip.site
++                    and view.time - trip.since < 210000 and rm.wanted[r] > 0
++                    and view.era >= ERA.stone and U().hire_for_jobs(memory)
++                    and #rm.lists.food >= 12 and view.stock.wood >= 400
++                    and (u.action == "move" or u.action == "gather") then
++                if not trip.held then
++                    print(string.format("classic_lua mineral.keep worker=%d site=%d kind=%s age=%d count=%d target=%d",
++                        id, trip.site, r, view.time-trip.since, #rm.lists[r], rm.wanted[r]))
++                    trip.held = true
++                end
++                break
+             end
+             -- Keep this only on the current scan's worker record.
+             -- A miner can move to wood in either assignment pass.
+--- a/data/ai/classic_lua/resource.lua
++++ b/data/ai/classic_lua/resource.lua
+@@ -1576,6 +1576,10 @@
+     if MINERALS[res.kind] then
+         rm.mine_orders = rm.mine_orders or {}
+         rm.mine_orders[id] = res.id
++        if res.kind == "gold" or res.kind == "iron" then
++            rm.latest_miner = rm.latest_miner or {}
++            rm.latest_miner[res.kind] = {worker=id, site=res.id, since=sStep.time}
++        end
+         for _, t in ipairs(memory.worker_towers or {}) do
+             if mine_blocked(t, res.id) then
+                 print(string.format("classic_lua tower.local worker=%d patch=%d kind=%s tower=%d,%d",

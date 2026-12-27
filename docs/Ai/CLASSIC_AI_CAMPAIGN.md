@@ -1,5 +1,8 @@
 # Classic AI campaign
 
+[Attacks on mines](CLASSIC_MINE_REPLACEMENTS.md) follows replacement
+orders from the first hit to the next delivery or change of jobs.
+
 [Hunters under attack](CLASSIC_HERD_RAIDS.md) tracks the same workers
 after a raid on an outlying herd and measures their next deliveries.
 

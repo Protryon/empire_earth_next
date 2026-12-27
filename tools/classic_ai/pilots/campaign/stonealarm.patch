@@ -1,0 +1,23 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1143,8 +1143,9 @@
+ end
+
+ local function relief(view, memory, um)
+-    if view.era < ERA.copper or not U.hire_for_jobs(memory) then return end
+-    local alarm = view.era == ERA.copper and D.home_under_attack(memory)
++    if view.era < ERA.stone or not U.hire_for_jobs(memory) then return end
++    local alarm = view.era <= ERA.copper and D.home_under_attack(memory)
++    if view.era == ERA.stone and (not alarm or view.army_count >= 6) then return end
+     if not memory.civ or not alarm and not memory.civ.advancing or U.workers(view, memory) < RECOVERY then
+         return P.alternate_defender(view, memory, um)
+     end
+@@ -1153,7 +1154,7 @@
+     if not goal or share ~= 1000 then return end
+     if alarm then
+         local field = view.army_count + U.military_in_production_now(view, "land")
+-        if field >= 24 then return end
++        if field >= (view.era == ERA.stone and 6 or 24) then return end
+         -- Preserve the time to Bronze. Try an existing request, then
+         -- an affordable alternative, before dipping into the scarce
+         -- resource when even six defenders cannot be fielded.
