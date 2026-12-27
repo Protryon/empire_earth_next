@@ -1,0 +1,48 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -65,6 +65,31 @@
+     [ERA.imperial]    = {"inf08_musketeer", "cav07_royal_cuirassier_sword", "gun_siege07_basilisk_cannon"},
+     [ERA.industrial]  = {"inf09_grenadier", "cav09_imperial_cuirassier_sword", "gun_siege09_serpentine_cannon"},
+ }
++
++function P.gun_stock(view,memory)
++    local name = lines[view.era][3]
++    local t = U.class_tech(view, name)
++    local producers = U.producers(view, name, true)
++    local all, idle, paid, wanted = 0, 0, 0, 0
++    for _, u in ipairs(producers) do if u.queue==0 then idle=idle+1 end end
++    for _, class in ipairs(ai.keys(require("lib.tactics").SIEGE)) do
++        all = all + #ai.units{type=class}
++        paid = paid + U.production(view,class)
++        wanted = wanted + (U.state(memory).waiting[class] or 0)
++    end
++    local s = ai.stock()
++    local cost = U.cost(name)
++    local live = t and ai.techs{id=t.id}[1]
++    local share, goal = P.reserve_share(view, memory)
++    local msg = string.format("army=%d owned=%d paid=%d asked=%d name=%s works=%d idle=%d ready=%d afford=%d advance=%d",view.army_count,all,paid,wanted,name,#producers,idle,
++        live and live.producible and not live.obsolete and 1 or 0,live and live.affordable and 1 or 0, share)
++    for _, r in ipairs(RES) do
++        if (cost[r] or 0) > 0 then
++            msg = msg .. string.format(" %s=%d/%d/%d/%d",r,s[r],cost[r],view.income[r] or 0,goal and goal[r] or 0)
++        end
++    end
++    return msg
++end
+
+ function P.worker_target(limit, jobs, boats)
+     return math.min(limit, jobs + boats + SPARE_CITIZENS)
+--- a/data/ai/classic_lua/strategy.lua
++++ b/data/ai/classic_lua/strategy.lua
+@@ -477,6 +477,11 @@
+     end
+     if n <= 0 then return "cover" end
+     for k = available, n + 1, -1 do ids[k] = nil end
++    if n >= 20 and view.era >= ERA.bronze and view.era <= ERA.industrial then
++        local known = #ai.memory{player=e.player, buildings=true, armed=true, near={e.town_x, e.town_y, ARMY.PUSH.town_r}, limit=1}
++        print(string.format("classic_lua strategy.battery n=%d enemy=%d town=%d threat=%d fort=%d %s",
++            n,e.player,(warning or x) and 0 or 1,view.threat_strength,known,P.gun_stock(view,memory)))
++    end
+     local sent = ARMY.send_raid(view, memory, pool, ids, e, warning, x, y)
+     return "sent", sent, x and 7 or o.min - o.keep
+ end

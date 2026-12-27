@@ -1,0 +1,17 @@
+--- a/data/ai/classic_lua/strategy.lua
++++ b/data/ai/classic_lua/strategy.lua
+@@ -447,6 +447,14 @@
+         if siege[classes[i]] and not used[id] then
+             while last > 0 and siege[names[last]] do last = last - 1 end
+             if last == 0 then break end
++            local from, role, task = -1, "free", "none"
++            for _, g in ipairs(G.all(memory.army)) do
++                for _, other in ipairs(g.units) do
++                    if id == other then from, role, task = g.id, g.role or "-", g.task or "-" end
++                end
++            end
++            print(string.format("classic_lua strategy.transfer gun=%d type=%s from=%d role=%s task=%s out=%d slot=%d",
++                id, classes[i], from, role, task, ids[last], last))
+             ids[last] = id
+             last, have = last - 1, have + 1
+             if have == goal then break end

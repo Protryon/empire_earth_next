@@ -1,0 +1,26 @@
+--- a/data/ai/classic_lua/strategy.lua
++++ b/data/ai/classic_lua/strategy.lua
+@@ -403,6 +403,23 @@
+         margin = M.push_margin(seconds, sites, trainable, n)
+     end
+     local ahead = own * 100 >= (enemy + towers) * margin
++    -- A pair of ranged guns can clear the nearest defense from behind
++    -- the escort. Price the mobile force in full, even with artillery.
++    if not ahead and towers > 0 and margin < o.ratio and n >= 24
++            and own * 100 >= (enemy + towers // 4) * margin then
++        local guns, held = 0, 0
++        local siege = require("lib.tactics").SIEGE
++        for i = 1, #ids do
++            if siege[classes[i]] then
++                if i <= n then guns = guns + 1 else held = held + 1 end
++            end
++        end
++        ahead = guns >= 2
++        if view.time % 60000 < o.check_ms or ahead then
++            print(string.format("classic_lua strategy.breach n=%d guns=%d held=%d own=%d army=%d towers=%d margin=%d",
++                n, guns, held, own, enemy, towers, margin))
++        end
++    end
+     local raid = G.role(a, "raid")
+     local reinforce = raid and raid.task == ARMY.RAID.task and raid.target == e.player
+         and #raid.units > 0 and margin < o.ratio
