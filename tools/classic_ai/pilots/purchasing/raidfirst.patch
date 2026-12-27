@@ -1,0 +1,16 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1377,6 +1377,11 @@
+     if start_battery(view, memory, um, room, workers) then room = room - 1 end
+     room = fund(view, memory, jobs.siege, room, requested)
+-    room = fund(view, memory, jobs.routine, room, requested)
+-    room = fund(view, memory, jobs.raid, room, requested)
++    if lines[view.era] and U.hire_for_jobs(memory) then
++        room = fund(view, memory, jobs.raid, room, requested)
++        room = fund(view, memory, jobs.routine, room, requested)
++    else
++        room = fund(view, memory, jobs.routine, room, requested)
++        room = fund(view, memory, jobs.raid, room, requested)
++    end
+     for e = 1, view.epoch + 1 do
+         local list = um.req[e]

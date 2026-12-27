@@ -1,0 +1,10 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -3947,4 +3947,7 @@
+     -- The port counts the same, for parity: AI_RESEARCH 8.80, 64 land seeds no worse, the late-start army closer)
+     local army = U.military(view, memory, true) - U.military(view, memory, false) + U.military_in_production(view)
++    if lines[view.era] and U.hire_for_jobs(memory) then
++        army = U.military(view, memory, true) + U.military_in_production_now(view)
++    end
+     -- GetUnitsAvailable: (1 - citizen share - military / cap) x cap
+     local cap = view.population_cap

@@ -11,7 +11,8 @@ The same policy runs by default on both seats.
 timers and first-town bootstrap. It updates the shared threat picture,
 asks purchasing for a forecast, runs assignments and movement, then calls
 `P.step` once. The exceptional opening without a town calls `P.first_town`
-and ends the step. Movement reports facts through `D.needs(view)` or the
+and ends the step. See [the operations log and results](CLASSIC_OPERATIONS.md) for the
+decision to deploy troops. Movement reports facts through `D.needs(view)` or the
 unfilled slots of an active formation. Only strategy imports purchasing.
 
 ## Reading the rules
@@ -21,6 +22,7 @@ unfilled slots of an active formation. Only strategy imports purchasing.
 | Which optional jobs can run now? | `priorities` and `P.eligible` use contact, damage, timers and resources. |
 | How many workers? | `P.worker_target` and `P.wanted_citizens_now` |
 | How many infantry, riders and guns? | `lines`, `P.army_limit` and `P.force_targets` |
+| How much work should be in training? | `P.pipeline_need` and `P.replenish` |
 | Who needs reinforcements? | `P.requests`, `P.reconcile` and `P.emergency` |
 | In what order are they trained? | `P.train_units` calls `fund`, `standing` and `start_battery`. |
 | Can we afford the order while saving? | `P.can_afford` and `P.reserve_share` |
@@ -36,16 +38,19 @@ unfilled slots of an active formation. Only strategy imports purchasing.
   scenarios retain their staffing rules.
 * From Bronze through Industrial, cap the replacement force at a quarter
   of population capacity or 36 plus four per age after Bronze, whichever
-  is smaller. Allocate up to six minutes of current production across four
-  batches. A fully funded Bronze force of 36 has 24 infantry, eight riders
+  is smaller. Budget six times the income in the last 60 AI steps
+  (roughly one game minute) across four batches. A fully funded Bronze force of 36 has 24 infantry, eight riders
   and four guns. Each resource has its own budget. A missing producer
   leaves that allocation available to other classes.
 * The replacement rule checks every five game seconds and can start one
   unit when there is spare room. If it buys a unit that was already
   requested, it consumes one matching unpaid order. The older, slower
-  personality rule `P.keep_standing_army` can still ask for a favourite
-  unit every 30 seconds. It limits the pipeline relative to workers.
-  That second rule is a separate balance question.
+  personality rule `P.replenish` asks for up to five favourite units per
+  30 seconds. Its target is a fraction of worker count, bounded by the
+  military share of population capacity. It subtracts unpaid orders and
+  trainees, including those for active missions. An existing field army
+  can coexist with a full training queue. See the
+  [trial counting fielded troops](CLASSIC_OPERATIONS.md#training-experiments).
 
 ### Additional requests
 
@@ -65,6 +70,11 @@ payment can cover both a baseline deficiency and a formation slot.
 `P.train_units` funds workers, defense, immediate standing replacements,
 the first battery, siege, other orders and raid reinforcements. A blocked
 purchase yields to later ones. An iron shortage can leave a gun affordable.
+An ordinary order shared with a higher-priority role gets that priority
+for exactly the matching quantity. For example, if six spearmen are on
+order and two guards need spearmen, those two come before the guns.
+The other four keep their normal place. An accepted trainee counts first.
+
 Tower range is checked before ordinary training. Buildings, research and
 maintenance use the remaining resources. Scouting, shipping, missile
 defense and improvements have explicit positions in `P.step`. Requests

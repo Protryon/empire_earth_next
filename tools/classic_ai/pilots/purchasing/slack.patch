@@ -1,0 +1,95 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1295,9 +1295,67 @@
+ end
+
++-- Compare the last full minute of deliveries with the recent average.
++-- Keep the slower rate for each resource. Wait for two samples of income
++-- before allowing any order to use an advance's reserved resources.
++local function observe_income(view, um)
++    if not view.income_total then return end
++    local history = um.budget_history or {}
++    local last = history[#history]
++    if last and view.time < last.time + 60000 then return end
++    local current = {time=view.time}
++    for _, r in ipairs(RES) do current[r] = view.income_total[r] end
++    history[#history+1] = current
++    if #history > 4 then table.remove(history, 1) end
++    um.budget_history = history
++    if #history < 3 then return end
++    local oldest, rate = history[1], {}
++    for _, r in ipairs(RES) do
++        local recent = (current[r] - last[r]) * 60000 // (view.time - last.time)
++        local average = (current[r] - oldest[r]) * 60000 // (view.time - oldest.time)
++        rate[r] = math.max(0, math.min(recent, average))
++    end
++    um.budget_rate = rate
++end
++
++-- Leave at least thirty seconds of headroom before the limiting resource
++-- arrives. Zero income with a real shortfall gives no spending authority.
++function P.can_replace(stock, goal, rate, cost)
++    local wait = 0
++    for _, r in ipairs(RES) do
++        local need = (goal[r] or 0) - stock[r]
++        if need > 0 then
++            if (rate[r] or 0) <= 0 then return false end
++            wait = math.max(wait, need * 60000 // rate[r])
++        end
++    end
++    if wait <= 30000 then return false end
++    for _, r in ipairs(RES) do
++        local price = cost[r] or 0
++        if price > 0 then
++            local left = stock[r] - price
++            if left < 0 or left + (rate[r] or 0) * (wait-30000) // 60000 < (goal[r] or 0) then
++                return false
++            end
++        end
++    end
++    return true, wait
++end
++
++local function objective_credit(view, memory, cost, reason, kind)
++    if not kind or not lines[view.era] or not reason or not reason:find("^reserve_")
++            or not U.hire_for_jobs(memory) then return end
++    local um = U.state(memory)
++    if not um.budget_rate or view.time < (um.last_credit or 0) + 10000 then return end
++    local share, goal = P.reserve_share(view, memory)
++    if share ~= 1000 or not goal then return end
++    local allowed, wait = P.can_replace(view.stock, goal, um.budget_rate, cost)
++    if allowed then return wait end
++end
++
+ local function fund(view, memory, jobs, room, hiring)
+     local civ = memory.civ
+     for _, job in ipairs(jobs) do
+         if room < 1 and not view.deferred then break end
+-        local q, why = job.order
++        local q, why, wait = job.order
+         local due = math.min(q.n, job.n)
+         -- A promotion can open another training slot within 30 seconds.
+@@ -1321,9 +1379,15 @@
+                 else
+                     local ok, reason = P.can_afford(view, memory, cost, 1, q.class)
+-                    if ok then count = 1 else why = reason or "policy" end
++                    if not ok then wait = objective_credit(view, memory, cost, reason, job.reason or q.purpose) end
++                    if ok or wait then count = 1 else why = reason or "policy" end
+                 end
+             end
+             if count > 0 then
+-                local made = start_production(view, memory, q, count, false, job.reason)
++                local made = start_production(view, memory, q, count, wait ~= nil, job.reason)
++                if wait and made > 0 then
++                    U.state(memory).last_credit = view.time
++                    print(string.format("classic_lua reserve.window class=%s kind=%s wait=%d",
++                        q.class, job.reason or q.purpose, wait))
++                end
+                 q.n, room, due = q.n - made, room - made, due - made
+                 if due > 0 and view.deferred then
+@@ -1462,4 +1526,5 @@
+ function P.forecast(view, memory)
+     P.adopt_requests(view, memory)
++    observe_income(view, U.state(memory))
+     local names = lines[view.era]
+     view.line_infantry = names and names[1]
