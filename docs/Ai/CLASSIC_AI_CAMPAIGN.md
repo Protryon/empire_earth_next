@@ -1,5 +1,9 @@
 # Classic AI campaign
 
+[Siege groups and outgoing raids](CLASSIC_BATTERY_DISPATCH.md)
+traces which troops were available at departure and follows those
+same soldiers through the breach and withdrawal.
+
 [Replacing a unit before an advance](CLASSIC_REPLACEMENT_WAIT.md)
 tracks actual training receipts and the next age payment. It also
 compares the army, civilian losses and spending three hours into play.

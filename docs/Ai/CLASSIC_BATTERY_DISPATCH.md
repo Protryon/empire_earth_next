@@ -1,0 +1,154 @@
+# When the army has guns and the raid has none
+
+On 3066 Low at 5,956,388 ms, a 21-unit raid could set out without
+artillery. Classic already owned five Catapults. They belonged to
+group 30, which was waiting for 41 more recruits for an attack on
+the same opponent. This is a dispatch decision. Buying more guns
+would leave the two groups separate.
+
+## Check the reason first
+
+Match the [inventory at departure](results/classic_raid_capacity.csv)
+to the actual roster. Seven selected games produced 81 raids with
+at least 20 troops from Bronze through Industrial. In these games
+each target town had a remembered armed building. The observation
+patch left every recorded tick unchanged.
+
+| First applicable condition | Departures |
+| --- | ---: |
+| At least one gun in the raid | 15 |
+| Gun owned but absent from the party | 48 |
+| Gun already in production | 4 |
+| No completed producer | 8 |
+| Short of a resource | 4 |
+| Price would draw on the advance | 2 |
+| No gun owned or paid for and an idle, affordable, unreserved opportunity | 0 |
+
+Of the 70 launches with no current threat, 43 owned a gun elsewhere.
+It could be fighting, guarding town, out of position or already in
+a column. Simply counting guns or factories misses this distinction.
+The additional `stockroles` trace on 3065, 3066, 3075 and 3085 also
+preserved all simulation ticks.
+
+### Moving a gun into the raid
+
+* Swap only from the tail of the same ready pool. Keep the original
+  party size and guard count. In [24 pairs](results/classic_reserve_guns.csv)
+  six games changed and all six lost ground in both raw military
+  exchange and net lead. Across 24 the mean net lead change was
+  −1,087 less stored wood and −1,351 without wood, both medians zero.
+  Both sides recorded five wins, two losses and 17 unfinished games.
+* The [rosters](results/classic_reserve_guns_rosters.csv) contain
+  every departure. Filter to phases 3–8 and at least 20 sent. Armed
+  sorties rose from 29 of 216 to 36 of 219. All nine transferred
+  guns fired, hitting 106 times and finishing two buildings including
+  a tower. Enemy citizens killed fell from 701 to 633 and losses
+  among the attackers rose from 740 to 771.
+* `idleline` instead took ready guns out of waiting armies. Only one
+  of six transferred guns hit anything. The net lead less stored
+  wood changed by −43,897 on 3066 and −8,417 on 3085.
+
+## Send the escort to the battery
+
+Start with the normal raid checks, including the home alert, cooldown,
+available troops and soldiers set aside for defense. Consider only a
+regular raid of 20 or more in quiet conditions. A waiting land attack
+on the same player needs at least two half-health or better guns
+within 16 tiles of town and two minutes of waiting. Exclude fixed
+targets and Wonders. Add at least six soldiers from the cleared raid,
+capping the combined force at 24 with two ready guns, 34 with three
+and 40 with more. Release only the unfilled requests. Preserve paid
+training and leave the march and targets to the existing army.
+
+In [eight paired games](results/classic_battery_decisions.csv) the
+first such meeting occurred on 3063, 3066, 3069 and 3073. The other
+four games had identical ticks. The following rows use the same four
+meetings. Follow all 95 soldiers and engines from their first handoff
+in each pair, even if they died before marching. In the control,
+follow those same IDs in their separate groups. Attribute hits, kills
+and losses through upgrades. Count completed structures on the final
+hit. [The combat table](results/classic_battery_outcomes.csv) records
+the 300 and 600 second windows independently.
+
+| First ten minutes, totals | Separate | Combined | Also retreat | Also regroup |
+| --- | ---: | ---: | ---: | ---: |
+| Damage from guns | 4,291 | 37,582 | 39,922 | 38,352 |
+| Buildings destroyed | 3 | 20 | 21 | 19 |
+| Towers destroyed | 0 | 2 | 2 | 2 |
+| Enemy citizens killed | 2 | 17 | 17 | 16 |
+| Own troops lost | 67 | 92 | 59 | 44 |
+| Of which guns | 5 | 11 | 9 | 8 |
+| Raw military exchange | −2,740 | −4,595 | −2,810 | −2,140 |
+
+The 19 buildings in the final column include 11 farms, two towers,
+two walls or gates and four other buildings. In the first five
+minutes the combined force with retreat and regrouping lost 23
+troops and no guns, against 46 and two separately. The second five
+minutes cost eight guns. Better target access did not solve the
+problem of escaping a counterattack.
+
+* `pairwatch` records the handoff in `pairline`. Sending the attack
+  without a withdrawal rule left 45.5 fewer troops alive on average
+  at three hours. The net lead less stored wood changed by −5,996
+  mean and +646 median.
+* `dodgecrew` compares the formation with visible mobile opponents
+  within 12 tiles, away from the core. Retreat after two consecutive
+  five-second checks above 1.5 times own strength or a loss of 20%
+  over six checks against at least half own strength. On 3066 the
+  order brought 12 soldiers home. Immediate reassignment got all 12
+  killed by minute ten after departure.
+* `restcrew` keeps the survivors defending within eight tiles of
+  town for two minutes after arrival. On 3066 all 12 were still
+  alive ten minutes after departure. At three hours all four pairs
+  improved net lead less stored wood and income-adjusted military
+  exchange. All eight games reached the cap.
+* Applying the threat rule to every ordinary army without the joint
+  dispatch (`safearmy`) gave two gains and two declines on 3063,
+  3066, 3069 and 3085. Mean net lead less stored wood fell 9,040.
+
+| Three-hour change with regrouping | Mean | Median |
+| --- | ---: | ---: |
+| Net lead less stored wood | +8,247 | +5,948 |
+| Net lead without wood | +8,248 | +7,238 |
+| Raw military exchange | +4,250 | +3,355 |
+| Income-adjusted exchange less stored wood | +5,227 | +3,139 |
+| Citizens killed in land combat | −8 | −6 |
+| Workers alive | +11.8 | +9 |
+| Army alive | −8 | −6 |
+
+These comparisons are small and selected for the opportunity. Verify
+the local fight as well as the full-game score when varying the rolls.
+The same first fight may recur even after changing a random draw.
+
+## Replay
+
+Use [the frozen simulator and lobby](CLASSIC_FRESH_STRATEGY.md#replay)
+against `a45d2e32fc` for 10,800 seconds. Seat one tests even seeds.
+Seat two tests odd seeds. Keep every simulation trace on disk.
+
+* The `reservekit` screen uses 3060–3075 and 3080–3087. High is
+  3060–3063, 3068, 3071, 3072, 3075 and 3080–3087. The rest use Low.
+  Start from the [Stone mix](CLASSIC_OPENING_STOCK.md). The control
+  names record the script sets used to check that release. The trial
+  applies `reservekit` over its released behavior.
+* The remaining comparisons start from `5fe4077630`, named
+  `latefood`. Reused `fullcorner` control recordings are from
+  `072b251fca` on games where the delayed food search did not run.
+  Use the same High and Low mapping. The inventory uses 3063, 3065,
+  3066, 3069, 3072, 3075 and 3085 with `raidstock`. The joint screen
+  substitutes 3073 and 3086 for 3072.
+* Apply campaign patches in order, starting with `pairline` then
+  `pairwatch`, then `dodgecrew`, then `restcrew`. Stop at the policy
+  under test. Each trial compares against the ordinary control.
+  `idleline` and `safearmy` each start directly from that control.
+
+Use a paired dispatch panel for each comparison. The inventory script
+requires identical ticks. The joint scoring script checks for a matching
+departure, the roster at handoff, and identical ticks before that step.
+
+```sh
+p=tools/classic_ai/pilots/recovery
+python3 -IB "$p/raid_transfers.py" "$runs" "$pool" pool-rosters.csv
+python3 -IB "$p/raid_capacity.py" "$runs" "$inventory" capacity.csv
+python3 -IB "$p/joined_fights.py" "$runs" "$combined" first-fights.csv
+```

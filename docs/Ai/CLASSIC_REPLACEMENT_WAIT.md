@@ -38,7 +38,7 @@ These are discovery samples. [The second screen](results/classic_replacement_lin
 includes ten games, eight with a different receipt. On 3063 High one deferred rider saved nine
 seconds. On 3085 High the matched advance took 20.4 minutes from the
 order, down from 39.3. Each pilot is paired with its own control.
-The samples overlap without being identical.
+The two samples overlap.
 
 | Change among affected games | All classes, mean / median | Changing classes, mean / median |
 | --- | ---: | ---: |
