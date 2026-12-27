@@ -17,6 +17,30 @@ def note(ms, message, seat=1):
 
 
 class DispatchTests(unittest.TestCase):
+    def test_progress_credits_confirmed_hits_and_observes_expiry(self):
+        lines = [
+            note(0, "fort.volley group=1 target=24 gun=19"),
+            "EE-AI 1 p1 combat hit source=19 victim=24 owner=2",
+            "EE-AI 2 p2 combat hit source=19 victim=24 owner=2",
+            "EE-AI 3 p1 combat hit source=19 victim=23 owner=2",
+            note(15000, "dispatch.release id=1 task=attack why=stalled at=9,9"),
+            note(15001, "dispatch.release id=1 task=defend why=stalled at=40,9"),
+            note(15002, "army.task id=2 mission=2 location at=40,9 units=1"),
+            note(15003, "army.attack id=3 mission=2 slots=0 navy"),
+            note(15004, "group next id=3 task=attack to=9,9"),
+            note(194999, "group next id=4 task=attack to=15,9"),
+            note(195000, "group next id=4 task=attack to=9,9"),
+        ]
+        self.assertEqual(panel.progress(lines, 1, 195000),
+                         dict(near_retired=1, fast_return=0, repeat_guard=0, recent_fire=1))
+
+    def test_progress_counts_short_cycles_by_group(self):
+        steps = [(0, 1), (150, 2), (2500, 1), (4800, 2), (4900, 2), (5200, 1)]
+        lines = [note(t, f"group next id=4 task=raid to=3,{y}").replace("classic_lua ", "") for t, y in steps]
+        lines += [note(t, "dispatch.guard id=5 at=9,9") for t in (5300, 6600, 27000, 28000)]
+        self.assertEqual(panel.progress(lines, 1, 27500),
+                         dict(near_retired=0, fast_return=1, repeat_guard=1, recent_fire=0))
+
     def test_cutoff_and_seat(self):
         rows = [
             note(0, "dispatch.defend why=hit at=9,5", 2),

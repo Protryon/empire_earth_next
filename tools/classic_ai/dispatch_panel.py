@@ -75,6 +75,77 @@ def dispatch(lines, seat, end):
                                     "untouched_cancelled", "sorties", "offensive_groups", "during_alert")}
 
 
+def progress(lines, seat, end):
+    """Count symptoms visible in a player's orders, up to the shared cutoff.
+
+    The log has one gun per battery and the current goal, which may have
+    moved slightly from the original stalled objective saved by dispatch.
+    Treat these as diagnostics, not simulation invariants.
+    """
+    counts = Counter()
+    last_guard, steps, weapons, hits = {}, {}, {}, {}
+    disabled = set()
+    paused = []
+    for line in lines:
+        if not line.startswith("EE-AI ") or f" p{seat} " not in line:
+            continue
+        _, ms, player, *rest = line.split(maxsplit=3)
+        if not rest or player != f"p{seat}" or int(ms) > end:
+            continue
+        time = int(ms)
+        msg = rest[0]
+        if msg.startswith("combat hit ") and weapons:
+            shot = dict(re.findall(r"(source|victim)=(\d+)", msg))
+            group = weapons.get((shot.get("source"), shot.get("victim")))
+            if group:
+                hits[group] = time
+            continue
+        if not msg.startswith("next next.print "):
+            continue
+        body = msg.removeprefix("next next.print ").removeprefix("classic_lua ").split(" |")[0]
+        if not body.startswith(("dispatch.", "group next ", "army.", "fort.volley ", "spear.party ")):
+            continue
+        data = dict(re.findall(r"(\w+)=(\S+)", body))
+        group = data.get("id")
+        if body.startswith("fort.volley "):
+            if "gun" in data:
+                weapons[data["gun"], data["target"]] = data["group"]
+        elif group and "mission" in data and "slots" in data:
+            if body.endswith((" navy", " air", " space", " spaceship")):
+                disabled.add(group)
+        elif body.startswith("dispatch.guard "):
+            previous, at = last_guard.get(group, (-20000, None))
+            if time - previous < 20000 and at == data["at"]:
+                counts["repeat_guard"] += 1
+            last_guard[group] = time, data["at"]
+        elif body.startswith("dispatch.release ") and data.get("why") == "stalled":
+            if group in hits and 0 <= time - hits[group] < 15000:
+                counts["recent_fire"] += 1
+            if data["task"] in ("attack", "push", "raid"):
+                x, y = map(int, data["at"].split(","))
+                paused.append((time, x, y))
+                paused = paused[-8:]
+        elif group not in disabled:
+            if body.startswith("group next "):
+                to = data["to"]
+                history = steps.setdefault(group, [])
+                if (len(history) == 2 and time - history[0][0] <= 2500
+                        and history[0][1] == to != history[1][1]):
+                    counts["fast_return"] += 1
+                history.append((time, to))
+                steps[group] = history[-2:]
+            elif body.startswith("army.task ") and (" territory " in body or " location " in body):
+                to = data["at"]
+            elif body.startswith(("army.push sent=", "spear.party ")):
+                to = data.get("at") or f'{data["x"]},{data["y"]}'
+            else:
+                continue
+            x, y = map(int, to.split(","))
+            if any(0 <= time - t < 180000 and (x - a)**2 + (y - b)**2 <= 36 for t, a, b in paused):
+                counts["near_retired"] += 1
+    return {k: counts[k] for k in ("near_retired", "fast_return", "repeat_guard", "recent_fire")}
+
+
 def score(root, labels, seed, prices, seconds=None):
     seat = 1 + seed % 2
     folders = [root / str(seed) / f"{seat}-{label}" for label in labels]
@@ -96,6 +167,7 @@ def score(root, labels, seed, prices, seconds=None):
             for key in BOTH:
                 result[prefix+key] = row[prefix+key]
         result.update(dispatch(duel.game_log.path_lines(log), seat, end))
+        result.update(progress(duel.game_log.path_lines(log), seat, end))
         yield result
 
 
