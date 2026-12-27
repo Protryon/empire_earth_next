@@ -1,0 +1,38 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -58,6 +58,7 @@
+ local RECOVERY = 12
+ local REPLACEMENT_MINUTES = 6
+ local lines = {
++    [ERA.copper]      = {"inf02_spearman", "arch02_slinger"},
+     [ERA.bronze]      = {"inf04_phalanx", "cav04_bronze_spear_cavalry", "gun_siege04_catapult"},
+     [ERA.dark]        = {"inf04_phalanx", "cav05_cataphract", "gun_siege04_catapult"},
+     [ERA.middle]      = {"inf06_pikeman", "cav06_knight", "gun_siege06_trebuchet"},
+@@ -1300,13 +1301,16 @@
+
+ local function standing(view, memory, um, room, workers)
+     local names = lines[view.era]
++    local copper = view.era == ERA.copper
++    local review = copper and "next_copper" or "next_standing"
+     if not names or room < 3 or workers < RECOVERY or not U.hire_for_jobs(memory)
+-        or view.time < (um.next_standing or 0) then return end
+-    um.next_standing = view.time + 5000
++        or view.time < (um[review] or 0) then return end
++    if copper and (view.army_count >= 8 or (um.copper_paid or 0) >= 8 or not D.home_under_attack(memory)) then return end
++    um[review] = view.time + 5000
+     local limit = P.army_limit(view.population_cap, view.era)
+     if view.army_count >= limit then return end
+     local field = view.army_count + U.military_in_production_now(view)
+-    if field >= limit then return end
++    if field >= limit or copper and field >= 8 then return end
+     local options = {}
+     for i, name in ipairs(names) do
+         local t = U.class_tech(view, name)
+@@ -1340,6 +1344,7 @@
+                     end
+                     if found then break end
+                 end
++                if copper then um.copper_paid = (um.copper_paid or 0) + 1 end
+                 if not found then P.add_costs(memory, U.ledger_cost(o.name), 1) end
+                 print(string.format("classic_lua army.refill name=%s tech=%d age=%d have=%d want=%d army=%d field=%d target=%d cap=%d requested=%d",
+                     o.name, o.tech, view.epoch, o.have, o.goal, view.army_count, field, total, view.population_cap, found and 1 or 0))

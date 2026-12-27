@@ -1,0 +1,18 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -58,6 +58,7 @@
+ local RECOVERY = 12
+ local REPLACEMENT_MINUTES = 6
+ local lines = {
++    [ERA.copper]      = {"inf02_spearman", "arch02_slinger"},
+     [ERA.bronze]      = {"inf04_phalanx", "cav04_bronze_spear_cavalry", "gun_siege04_catapult"},
+     [ERA.dark]        = {"inf04_phalanx", "cav05_cataphract", "gun_siege04_catapult"},
+     [ERA.middle]      = {"inf06_pikeman", "cav06_knight", "gun_siege06_trebuchet"},
+@@ -1307,6 +1308,7 @@
+     if view.army_count >= limit then return end
+     local field = view.army_count + U.military_in_production_now(view)
+     if field >= limit then return end
++    if view.era == ERA.copper and field >= 8 then return end
+     local options = {}
+     for i, name in ipairs(names) do
+         local t = U.class_tech(view, name)

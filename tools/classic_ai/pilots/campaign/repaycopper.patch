@@ -1,0 +1,49 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -58,6 +58,7 @@
+ local RECOVERY = 12
+ local REPLACEMENT_MINUTES = 6
+ local lines = {
++    [ERA.copper]      = {"inf02_spearman", "arch02_slinger"},
+     [ERA.bronze]      = {"inf04_phalanx", "cav04_bronze_spear_cavalry", "gun_siege04_catapult"},
+     [ERA.dark]        = {"inf04_phalanx", "cav05_cataphract", "gun_siege04_catapult"},
+     [ERA.middle]      = {"inf06_pikeman", "cav06_knight", "gun_siege06_trebuchet"},
+@@ -1300,13 +1301,16 @@
+
+ local function standing(view, memory, um, room, workers)
+     local names = lines[view.era]
++    local copper = view.era == ERA.copper
++    local review = copper and "next_copper" or "next_standing"
+     if not names or room < 3 or workers < RECOVERY or not U.hire_for_jobs(memory)
+-        or view.time < (um.next_standing or 0) then return end
+-    um.next_standing = view.time + 5000
++        or view.time < (um[review] or 0) then return end
++    if copper and view.army_count >= 8 then return end
++    um[review] = view.time + 5000
+     local limit = P.army_limit(view.population_cap, view.era)
+     if view.army_count >= limit then return end
+     local field = view.army_count + U.military_in_production_now(view)
+-    if field >= limit then return end
++    if field >= limit or copper and field >= 8 then return end
+     local options = {}
+     for i, name in ipairs(names) do
+         local t = U.class_tech(view, name)
+@@ -1319,10 +1323,18 @@
+         if options[i] then options[i].goal = goals[i] end
+     end
+     if field >= total then return end
++    local goal, deadline
++    if copper then
++        local share, next_age = P.reserve_share(view, memory)
++        if share > 0 and next_age then
++            goal, deadline = next_age, P.reserve_deadline(view, next_age)
++        end
++    end
+     local stock = ai.stock()
+     for i=1, #names do
+         local o = options[i]
+         if o and o.have < o.goal and (i ~= 3 or view.army_count >= 12)
++            and (not goal or P.can_refill(view, goal, o.price, deadline))
+             and stock.food - (o.price.food or 0) >= 2 * (U.cost(C.citizen).food or 0) then
+             local live = ai.techs{id=o.tech}[1]
+             if live and live.producible and not live.obsolete and live.affordable
