@@ -1358,6 +1358,39 @@ local function breach_pair(view, memory, gun)
     return P.can_afford(view, memory, gun.price, 1, gun.name)
 end
 
+-- dbfamily spear thrower, gun infantry, swords, human infantry,
+-- archers, machine gunners, spears, Vikings and elite guards.
+local FOOT_LINE = {[10]=true, [12]=true, [13]=true, [23]=true, [29]=true,
+                   [38]=true, [40]=true, [45]=true, [52]=true}
+
+-- Use the whole line across era changes. A previous generation still
+-- covers its role, as does a replacement that is already paid for.
+function P.replacement_order(soldiers, paid, goals)
+    local have, order = {0, 0, 0}, {1, 2, 3}
+    local guns = require("lib.tactics").SIEGE
+    local function add(name, count)
+        local c = R.class_of(name)
+        local rider = T.mounted[c.family] and (c.range or 0) < T.ranged_reach
+        local i = guns[name] and 3 or rider and 2 or FOOT_LINE[c.family] and 1
+        if i then have[i] = have[i] + count end
+    end
+    for _, s in ipairs(soldiers) do add(s.type, s.count) end
+    for _, name in ipairs(ai.keys(paid)) do add(name, paid[name]) end
+    -- Restore a small infantry screen. Then prefer the least complete
+    -- role by fraction of its own affordable target. Break ties by slot.
+    table.sort(order, function(i, j)
+        if have[1] < 12 and (i == 1 or j == 1) then return i == 1 and j ~= 1 end
+        if goals[i] == 0 or goals[j] == 0 then
+            if goals[i] ~= goals[j] then return goals[i] > 0 end
+        else
+            local a, b = have[i] * goals[j], have[j] * goals[i]
+            if a ~= b then return a < b end
+        end
+        return i < j
+    end)
+    return order, have
+end
+
 -- A field force is a standing order independent of group deadlines.
 -- Allocate six income windows across the whole force, using each
 -- resource only once. Allocate the line before supporting units.
@@ -1368,7 +1401,10 @@ local function standing(view, memory, um, room, workers)
         or view.time < (um.next_standing or 0) then return end
     um.next_standing = view.time + 5000
     local limit = P.army_limit(view.population_cap, view.era)
-    local field = view.army_count + U.military_in_production_now(view, "land")
+    local paid
+    if view.army_count >= 12 and view.army_count < limit and view.threat_strength == 0
+        and not D.home_under_attack(memory) then paid = {} end
+    local field = view.army_count + U.military_in_production_now(view, "land", paid)
     local full = field >= limit
     if full and (view.army_count < 32 or view.threat_strength ~= 0 or not R.known_fortification()) then return end
     local options = {}
@@ -1382,11 +1418,20 @@ local function standing(view, memory, um, room, workers)
     for i=1, #names do
         if options[i] then options[i].goal = goals[i] end
     end
+    local order, roles = {1, 2, 3}
     if full then
         if not breach_pair(view, memory, options[3]) then return end
-    elseif field >= total then return end
+        order = {3}
+    elseif field >= total then
+        return
+    elseif paid then
+        order, roles = P.replacement_order(view.soldiers, paid, goals)
+        for i, n in ipairs(roles) do
+            if options[i] then options[i].have = n end
+        end
+    end
     local stock = ai.stock()
-    for i = full and 3 or 1, #names do
+    for _, i in ipairs(order) do
         local o = options[i]
         if o and o.have < o.goal and (i ~= 3 or view.army_count >= 12)
             and stock.food - (o.price.food or 0) >= 2 * (U.cost(C.citizen).food or 0) then
@@ -1408,7 +1453,10 @@ local function standing(view, memory, um, room, workers)
                     if found then break end
                 end
                 if not found then P.add_costs(memory, U.ledger_cost(o.name), 1) end
-                if full then
+                if roles then
+                    print(string.format("classic_lua army.balance name=%s foot=%d riders=%d guns=%d field=%d want=%d,%d,%d",
+                        o.name, roles[1], roles[2], roles[3], field, goals[1], goals[2], goals[3]))
+                elseif full then
                     print(string.format("classic_lua gun.extra name=%s tech=%d field=%d have=%d want=%d",
                         o.name, o.tech, field, o.have, o.goal))
                 end
