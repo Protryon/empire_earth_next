@@ -1,0 +1,55 @@
+--- a/data/ai/classic_lua/dispatch.lua
++++ b/data/ai/classic_lua/dispatch.lua
+@@ -224,7 +224,7 @@
+         reason = exposed(worker, site)
+     end
+     if reason then
+-        report(memory, kind, reason, site.x, site.y)
++        if kind ~= "inspect" then report(memory, kind, reason, site.x, site.y) end
+         return false, reason
+     end
+     return true
+--- a/data/ai/classic_lua/econ.lua
++++ b/data/ai/classic_lua/econ.lua
+@@ -505,6 +505,33 @@
+ -- ---------------------------------------------------------------------------------------------------------------
+ -- RebalanceGatherers: the builders done with their building freed; up to moves_per_cycle gatherers of a resource
+ -- more than one over its wanted count freed while another resource is short
++
++local function inspect_slots(view, memory, r, wanted, idle)
++    local rm, limit = R.state(memory), T.b(memory, "mining_limit")
++    local full, foe, recent, empty, reach, road, available, used, offline = 0,0,0,0,0,0,0,0,0
++    local u = idle[1]
++    for _, c in ipairs(rm.centres) do
++        for _, id in ipairs(c.u) do
++            local v = R.unit(id)
++            if v and v.kind == r then
++                local n = R.gatherers(v.id)
++                if not c.active then offline = offline+1
++                elseif R.enemy_near(v.x,v.y) then foe = foe+1
++                else
++                    used = used+n
++                    if (v.amount or 0) <= 0 then empty = empty+1
++                    elseif n >= limit then full = full+1
++                    elseif R.danger_at(memory,v.x,v.y) then recent = recent+1
++                    elseif not ai.reach(u.x,u.y,v.x,v.y) then reach = reach+1
++                    elseif not R.travel_clear(memory,u,v,"inspect",true) then road = road+1
++                    else available = available+1 end
++                end
++            end
++        end
++    end
++    print(string.format("classic_lua crew.short kind=%s worker=%d need=%d goal=%d crew=%d used=%d idle=%d full=%d foe=%d recent=%d empty=%d reach=%d road=%d available=%d offline=%d",
++        r, u.id, wanted, rm.wanted[r], #rm.lists[r], used, #idle,full,foe,recent,empty,reach,road,available,offline))
++end
+
+ local function rebalance(view, memory, records)
+     local rm = R.state(memory)
+@@ -832,6 +859,7 @@
+                             target = R.find_resource_target(view, memory, r, idle[1], true)
+                         end
+                     end
++                    if wanted > 0 and #idle > 0 then inspect_slots(view, memory, r, wanted, idle) end
+                     -- RequestFerry: wanted (or the island expansion due) on a water map, the resource's first target with
+                     -- no unit's reach test; the idle citizens of the town's land that cannot walk to it are ferried
+                     if (wanted > 0 or F().due(view, memory)) and F().water_map(memory) and #idle > 0 then

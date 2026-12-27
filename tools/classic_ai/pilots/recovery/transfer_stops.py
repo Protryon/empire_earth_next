@@ -86,12 +86,15 @@ def measure(root, a, b, prices):
         yield result
 
 
-def main():
-    p = argparse.ArgumentParser(description=__doc__)
+def report(description, compare, choices=None):
+    p = argparse.ArgumentParser(description=description)
+    if choices:
+        p.add_argument("marker", choices=choices)
     p.add_argument("root", type=Path)
     p.add_argument("output", type=Path)
     p.add_argument("panels", type=Path, nargs="+")
     args = p.parse_args()
+    extra = [args.marker] if choices else []
     prices = town.exchange.prices()
     rows, seen = [], set()
     for path in args.panels:
@@ -102,7 +105,7 @@ def main():
                 if key in seen:
                     raise ValueError("duplicate comparison")
                 seen.add(key)
-                rows.extend(measure(args.root, a, b, prices))
+                rows.extend(compare(args.root, a, b, prices, *extra))
     if not rows:
         p.error("no pairs")
     with args.output.open("x", newline="") as stream:
@@ -112,4 +115,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    report(__doc__, measure)

@@ -1,0 +1,37 @@
+--- a/data/ai/classic_lua/econ.lua
++++ b/data/ai/classic_lua/econ.lua
+@@ -820,16 +820,25 @@
+                         end
+                     end
+                 else
+-                    local target = R.find_resource_target(view, memory, r, idle[1], true)
+-                    local n = math.min(wanted, #idle)
+-                    while target ~= nil and n > 0 and #idle > 0 do
+-                        if R.gatherers(target.id) < T.b(memory, "mining_limit") then
+-                            if not R.travel_clear(memory, idle[1], target, "gather") then break end
+-                            local u = take()
+-                            R.send_to_gather(memory, u.id, target)
+-                            n = n - 1
++                    local target, ix = nil, 1
++                    local limit = T.b(memory, "mining_limit")
++                    while wanted > 0 and ix <= #idle and ix <= 4 do
++                        local u = idle[ix]
++                        if not target or R.gatherers(target.id) >= limit or not ai.reach(u.x, u.y, target.x, target.y)
++                                or not R.travel_clear(memory, u, target, "gather") then
++                            target = R.find_resource_target(view, memory, r, u, true)
++                        end
++                        if target then
++                            if R.send_to_gather(memory, u.id, target) then
++                                if ix > 1 then
++                                    print(string.format("classic_lua crew.local kind=%s worker=%d site=%d front=%d skipped=%d",
++                                        r, u.id, target.id, idle[1].id, ix-1))
++                                end
++                                wanted = wanted - 1
++                            end
++                            table.remove(idle, ix)
+                         else
+-                            target = R.find_resource_target(view, memory, r, idle[1], true)
++                            ix = ix + 1
+                         end
+                     end
+                     -- RequestFerry: wanted (or the island expansion due) on a water map, the resource's first target with

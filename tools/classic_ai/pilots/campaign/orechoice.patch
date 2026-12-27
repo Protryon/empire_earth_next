@@ -1,0 +1,38 @@
+--- a/data/ai/classic_lua/resource.lua
++++ b/data/ai/classic_lua/resource.lua
+@@ -953,19 +953,30 @@
+         -- relax that requirement inside the claim, before Stone.
+         if c.active or (prefer_drop and view.era == ERA.prehistoric) then
+             local u
+-            -- a unit with room (the first with room, else the first)
++            -- A single guarded/depleted deposit cannot speak for the whole centre.
++            local mineral = MINERALS[r]
++            local skipped
+             for _, id in ipairs(c.u) do
+                 local v = M.unit(id)
+                 if v ~= nil and v.kind == r and (v.amount or 0) > 0 then
+                     if has_room(memory, v) and M.travel_clear(memory, unit, v, "gather") then
+-                        u = v
+-                        break
++                        if not mineral or (not M.enemy_near(v.x, v.y) and not M.danger_at(memory, v.x, v.y)
++                                and (not claim_pass or M.in_claim(view, memory, v.x, v.y))
++                                and (unit == nil or ai.reach(unit.x, unit.y, v.x, v.y))) then
++                            u = v
++                            if skipped then
++                                print(string.format("classic_lua crew.alternate kind=%s worker=%d site=%d skipped=%d",
++                                    r, unit and unit.id or 0, u.id, skipped))
++                            end
++                            break
++                        end
++                        skipped = v.id
+                     end
+                 end
+             end
+-            if u ~= nil and not M.enemy_near(u.x, u.y) and not M.danger_at(memory, u.x, u.y)
++            if u and (mineral or (not M.enemy_near(u.x, u.y) and not M.danger_at(memory, u.x, u.y)
+                 and (not claim_pass or M.in_claim(view, memory, u.x, u.y))
+-                and (unit == nil or ai.reach(unit.x, unit.y, u.x, u.y)) then
++                and (unit == nil or ai.reach(unit.x, unit.y, u.x, u.y)))) then
+                 if not prefer_drop then return u end
+                 for _, d in ipairs(M.drops(false)) do
+                     local dd = d2(d.x, d.y, u.x, u.y)

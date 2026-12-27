@@ -1,5 +1,8 @@
 # Classic AI campaign
 
+[Unfilled mineral jobs](CLASSIC_MINE_VACANCIES.md) compares the next
+deposit and the next worker when a mining order cannot be filled.
+
 [Attacks on mines](CLASSIC_MINE_REPLACEMENTS.md) follows replacement
 orders from the first hit to the next delivery or change of jobs.
 
