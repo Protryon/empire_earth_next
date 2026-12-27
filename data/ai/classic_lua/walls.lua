@@ -195,8 +195,6 @@ local function guard_towers()
 end
 
 local function check_tile(memory, x, y)
-    local w = memory.walls
-    if w and w.pause and w.pause.tiles[x * 65536 + y] then return false end
     if not require("classic_lua.dispatch").wall_ready(memory, x, y) then return false end
     if R.enemy_near(x, y) or R.danger_at(memory, x, y) then return false end
     if memory.worker_towers then
@@ -212,6 +210,8 @@ end
 local function tile_clear(memory, x, y)
     local sites = R.memo("wall_sites", function() return {} end)
     local key = x * 65536 + y
+    local w = memory.walls
+    if w and w.pause and w.pause.tiles[key] then return false end
     if sites[key] == nil then sites[key] = check_tile(memory, x, y) end
     return sites[key]
 end

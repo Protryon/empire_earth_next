@@ -212,7 +212,11 @@ pieces[52].hp = 51
 step(210000)
 step(389999)
 assert(memory.walls.plan and #removed == 0)
-step(390000)
+checked, view.time = {}, 390000
+R.begin_step(view)
+assert(W.safe_site(memory,97,79))
+W.update(view, memory)
+assert(not W.safe_site(memory,97,79))
 assert(not memory.walls.plan and #removed == 1 and removed[1] == 51)
 step(391000)
 assert(not W.safe_site(memory,97,79) and W.safe_site(memory,99,78))
