@@ -88,6 +88,22 @@ Israel opponent had the iron gathering bonus and reached Industrial
 earlier. Our Byzantine Rome player had the farming bonus. A large
 food surplus could not pay the iron component of the next army.
 
+## Eight other maps
+
+Use High on 3000, 3003, 3004 and 3007 and Low on 3001, 3002, 3005
+and 3006. On these eight starts, selected without using garrison
+traffic, there were [no logged exclusions](results/classic_wood_fresh_sites.csv).
+The [commands](results/classic_wood_fresh_orders.csv), [scores](results/classic_wood_fresh.csv)
+and all 98,097 state checks matched. Including 2943 and 2965 in the
+original set gives [119,450 identical checks](results/classic_wood_checks.csv)
+on ten unaffected games. Compare both complete `ticks` files byte for
+byte and count matching lines.
+
+Over the two sets of eight the mean net change was +4,606, median
+zero. Mean adjusted exchange improved by 1,379, with a median of zero.
+Each policy had four wins and 12 time limits. These are selected
+samples and cannot establish the prevalence of trapped workers.
+
 ## What failed and why
 
 * On the first three maps, [rotating a stationary worker](results/classic_wood_repeat.csv)
@@ -115,7 +131,7 @@ Use the [frozen simulator and opponent](CLASSIC_FRESH_STRATEGY.md#replay)
 from Prehistoric for 10,800 seconds. High on 2960, 2948 and 2933,
 Low on 2958, 2947, 2943, 2965 and 2938. Even seeds test seat one
 and odd seeds seat two. Compare `aa064895e9` as `scoutcrew` to the
-exit change as `openland` on the tested seat only.
+exit change in `6afb56a23e` as `openland` on the tested seat only.
 
 For the prototypes start from `7a4ffa8308` as `gateactual` and
 apply the named [campaign patch](../../tools/classic_ai/pilots/campaign).

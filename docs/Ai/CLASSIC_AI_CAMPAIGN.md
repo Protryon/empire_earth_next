@@ -1,5 +1,10 @@
 # Classic AI campaign
 
+Classic now [leaves woodcutters an exit](CLASSIC_WOOD_EXITS.md)
+when placing storage or a first factory against a forest. On the eight
+maps with the most garrison traffic, orders fell from 1,278 to 353.
+The site check also covers a first hospital in a crowded town.
+
 [Stone militia and covering attacks](CLASSIC_STONE_SCREEN.md) follows
 the soldiers sent after a militia alarm and the workers called to fight.
 
