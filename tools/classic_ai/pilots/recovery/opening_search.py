@@ -81,14 +81,24 @@ def supply(samples):
 def deliveries(lines, seat, samples, end, classes, minutes=(30, 40, 60, 80)):
     """Split actual food credits at sample boundaries. Other income can include refunds."""
     fish, citizens = classes
-    cutoffs = {}
+    cutoffs, result = {}, {}
+    counts = ("workers", "army", "boats", "iron", "gold")
     for m in minutes:
+        if m * 60000 > end:
+            # A decisive game can finish before the scheduled comparison.
+            # Keep absent windows blank on both sides, including the survivor.
+            for name in ("fish", "land", "other_food", *counts):
+                result[f"{name}_{m}"] = None
+            continue
+        if 2*m not in samples:
+            raise ValueError("missing food sample within common cutoff")
         row = samples[2*m]
         if row["ms"] > end:
             raise ValueError("food window past the common cutoff")
         cutoffs[row["ms"]] = m
+    if not cutoffs:
+        return result
     land = sea = 0
-    result = {}
     for line in lines:
         if line.startswith("EE-GAME ") and f" p{seat} sample " in line:
             m = cutoffs.pop(int(line.split()[1]), None)
@@ -100,7 +110,7 @@ def deliveries(lines, seat, samples, end, classes, minutes=(30, 40, 60, 80)):
             result[f"other_food_{m}"] = sample["food"] - land - sea
             if result[f"other_food_{m}"] < 0:
                 raise ValueError("more food delivered than credited")
-            for name in ("workers", "army", "boats", "iron", "gold"):
+            for name in counts:
                 result[f"{name}_{m}"] = sample[name]
             if not cutoffs:
                 return result

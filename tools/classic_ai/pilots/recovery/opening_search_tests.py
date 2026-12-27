@@ -98,6 +98,11 @@ class OpeningSearch(unittest.TestCase):
         self.assertEqual((result["land_2"], result["fish_2"], result["other_food_2"]), (12, 25, 3))
         with self.assertRaises(ValueError):
             totals(entries, 120001)
+        shorter = totals(entries, 119999)
+        self.assertEqual(set(shorter), set(result))
+        self.assertEqual(shorter["fish_1"], 10)
+        self.assertTrue(all(v is None for k, v in shorter.items() if k.endswith("_2")))
+        self.assertEqual(shorter, totals(entries[:-1], 119999))
         for lines in (entries[:-1], [event(12, "- deposit res=2 amount=5")] + entries, entries[:3] + entries):
             with self.assertRaises(ValueError):
                 totals(lines)
