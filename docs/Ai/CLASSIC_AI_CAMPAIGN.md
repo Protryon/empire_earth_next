@@ -1,5 +1,8 @@
 # Classic AI campaign
 
+[Training under attack](CLASSIC_COPPER_ALARMS.md) measures how much
+Copper towns give up to keep defenders in the field while saving for Bronze.
+
 [Army turnarounds](CLASSIC_TURNBACKS.md) follows the same soldiers
 when contact ends short of their target.
 

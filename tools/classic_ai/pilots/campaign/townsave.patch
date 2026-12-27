@@ -1,0 +1,47 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1029,6 +1029,15 @@
+     if not spend then return false end
+     if urgent then
+         if ai.stock().food - (cost.food or 0) < 2 * (U.cost(C.citizen).food or 0) then return false end
++        if slow == "refill" then
++            local um = U.state(memory)
++            for _, r in ipairs(RES) do
++                local price = cost[r] or 0
++                if price > 0 and view.stock[r] - price < (goal[r] or 0) then
++                    if (view.income[r] or 0) < 2 * price or view.time < (um.refill_after[r] or 0) then return false end
++                end
++            end
++        end
+         local _, reason = P.can_afford(view, memory, cost, 1, q.class)
+         if reason ~= "reserve_" .. spend then return false end
+     elseif not relief_price(view, goal, cost) or P.can_afford(view, memory, cost, 1, q.class) then
+@@ -1038,6 +1047,19 @@
+     local now = t and ai.techs{id = t.id}[1]
+     if not now or not now.producible or not now.affordable then return false end
+     if start_production(view, memory, q, 1, true, "emergency") == 0 then return false end
++    if urgent then
++        local um = U.state(memory)
++        um.rescue_paid = (um.rescue_paid or 0) + 1
++        if um.rescue_paid == 8 then um.refill_after = {} end
++        if slow == "refill" then
++            for _, r in ipairs(RES) do
++                local price = cost[r] or 0
++                if price > 0 and (view.income[r] or 0) > 0 then
++                    um.refill_after[r] = view.time + 120000 * price // view.income[r]
++                end
++            end
++        end
++    end
+     print(string.format("classic_lua relief.train class=%s tech=%d army=%d age=%d slow=%s draw=%s cost=%d income=%d",
+         q.class, t.id, view.army_count, view.epoch, slow, spend, cost[spend], view.income[spend]))
+     return true
+@@ -1057,7 +1079,7 @@
+     end
+     if urgent then
+         if view.army_count + U.military_in_production_now(view, "land") >= 24 then return end
+-        slow = "breach"
++        slow = (um.rescue_paid or 0) >= 8 and "refill" or "breach"
+     elseif not slow or U.military_in_production_now(view, "land") > 0 then return end
+     -- Only use an existing request at an idle producer. The ordinary
+     -- pass has already tried the normal budget and citizen orders.

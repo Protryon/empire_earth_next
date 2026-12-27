@@ -1,0 +1,44 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1017,6 +1017,18 @@
+     return true
+ end
+
++-- Once the first defenders are training, only spend on another
++-- soldier if that still leaves time to reach the bottleneck.
++local function surplus_defender(view, goal, cost, stock)
++    local wait = P.reserve_deadline(view, goal)
++    for _, r in ipairs(RES) do
++        local price = cost[r] or 0
++        local left = (goal[r] or 0) - stock[r] + price
++        if price > 0 and left > 0 and 60 * left > wait * (view.income[r] or 0) then return false end
++    end
++    return true
++end
++
+ local function try_defender(view, memory, q, goal, slow, urgent)
+     -- A siege specialist such as a Samson is classified as a soldier.
+     -- Keep the extra training slot for ordinary land combatants.
+@@ -1028,7 +1040,9 @@
+     local spend = draws_on(view.stock, cost, 1, goal, 1000)
+     if not spend then return false end
+     if urgent then
+-        if ai.stock().food - (cost.food or 0) < 2 * (U.cost(C.citizen).food or 0) then return false end
++        local stock = ai.stock()
++        if stock.food - (cost.food or 0) < 2 * (U.cost(C.citizen).food or 0) then return false end
++        if slow == "spare" and not surplus_defender(view, goal, cost, stock) then return false end
+         local _, reason = P.can_afford(view, memory, cost, 1, q.class)
+         if reason ~= "reserve_" .. spend then return false end
+     elseif not relief_price(view, goal, cost) or P.can_afford(view, memory, cost, 1, q.class) then
+@@ -1056,8 +1070,9 @@
+         if (goal[r] or 0) > view.stock[r] + 3 * (view.income[r] or 0) then slow = r; break end
+     end
+     if urgent then
+-        if view.army_count + U.military_in_production_now(view, "land") >= 24 then return end
+-        slow = "breach"
++        local field = view.army_count + U.military_in_production_now(view, "land")
++        if field >= 24 then return end
++        slow = field >= 6 and "spare" or "breach"
+     elseif not slow or U.military_in_production_now(view, "land") > 0 then return end
+     -- Only use an existing request at an idle producer. The ordinary
+     -- pass has already tried the normal budget and citizen orders.

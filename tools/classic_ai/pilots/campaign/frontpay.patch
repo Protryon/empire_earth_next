@@ -1,0 +1,34 @@
+--- a/data/ai/classic_lua/dispatch.lua
++++ b/data/ai/classic_lua/dispatch.lua
+@@ -93,6 +93,19 @@
+     elseif was and not s.alert then
+         print("classic_lua dispatch.clear")
+     end
++end
++
++-- A visible group in the outer part of the claim gives producers
++-- time to react before a building takes damage.
++function D.approaching(memory)
++    local n = 0
++    for _, foe in ipairs(enemies()) do
++        if foe.land and home(memory, foe.x, foe.y, FRONT) then
++            n = n + 1
++            if n >= 4 then return true end
++        end
++    end
++    return false
+ end
+
+ function D.home_under_attack(memory)
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1044,7 +1044,8 @@
+ end
+
+ local function relief(view, memory, um)
+-    local urgent = view.era == ERA.copper and view.army_count < 24 and D.home_under_attack(memory)
++    local urgent = view.era == ERA.copper and view.army_count < 24 and view.threat_strength > view.army_strength
++        and (D.home_under_attack(memory) or D.approaching(memory))
+     if view.era < ERA.copper or not memory.civ or not U.hire_for_jobs(memory)
+         or not urgent and (not memory.civ.advancing or view.army_count >= 8)
+         or view.threat_strength <= view.army_strength

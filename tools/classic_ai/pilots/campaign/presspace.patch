@@ -1,0 +1,11 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1073,7 +1073,7 @@
+     if urgent then
+         local field = view.army_count + U.military_in_production_now(view, "land")
+         if field >= 24 then return end
+-        slow = field >= 6 and "spare" or "breach"
++        slow = "spare"
+     elseif not slow or U.military_in_production_now(view, "land") > 0 then return end
+     -- Only use an existing request at an idle producer. The ordinary
+     -- pass has already tried the normal budget and citizen orders.
