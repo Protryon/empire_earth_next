@@ -92,6 +92,94 @@ of 116, but 242 orders remained. With both corrections the
 [its traffic](results/classic_town_combined_traffic.csv) show just
 22 orders on 2953. The other five games matched the timing-only runs.
 
+## All 40 maps
+
+The [full scores](results/classic_town_full.csv) compare the combined
+changes with `clockfull` on the same 40 starts as the Copper study.
+Each side finished with 11 wins, three losses and 26 time limits.
+No outcome changed. The same two wins finished sooner as in the
+six-map wall test. A time limit leaves the result unresolved.
+
+| Change per map at the last common sample | Mean | Median |
+|---|---:|---:|
+| Our deposits | +1,783 | 0 |
+| Opponent deposits | −385 | 0 |
+| Net resource lead after losses | +2,255 | 0 |
+| Military exchange, raw / income-adjusted | −109 / +207 | 0 / 0 |
+| Land citizens killed, ours / theirs | +2.78 / +5.13 | 0 / 0 |
+| Living workers / soldiers | +2.20 / +3.43 | 0 / 0 |
+
+Net resources improved on five maps, fell on two and stayed level
+on 33. Of the total gain of 90,212, map 2953 contributed 66,642.
+Omitting it leaves a mean of +604 and two fewer citizen deaths in
+total. This is a repair to an occasional but serious failure.
+It has little effect on most towns.
+
+[Orders at the matched cutoffs](results/classic_town_full_traffic.csv)
+show six short walls falling to zero, gate placement failures
+falling from ten to one, and accepted gates increasing from one to
+two. Settlement orders fell from 2,852 to 2,019, with 4,434 → 3,134
+worker selections including repeats. On 2958 there were still 557
+orders. The failed gate on 2964 was unchanged.
+
+The [order audit](results/classic_town_full_exploration.csv) checks
+each of the 3,115 land citizen deaths in combat against the new
+player's score. It found an accepted order before contact in 3,107
+cases. Exploration was the last such order for 163, including 121
+on 2953 and 13 on 2948. Towers killed 86 of those 163. Counting the
+last command before death instead gives 194 explorers, since workers
+can get new orders during a fight. The command before contact is the
+better evidence about how they came under fire.
+
+## From before dispatch to the latest town changes
+
+Use the [direct comparison](results/classic_town_since_dispatch.csv)
+with Classic at `a45d2e32fc` for the cumulative result. It covers
+32 maps, 2932–2963. The earlier AI played both seats in the baseline.
+The new AI took one seat against that same opponent. This includes
+all the policy changes together with the new architecture.
+Do not add the gains from successive studies. The paired cutoff
+depends on when the first game in each pair ended.
+
+| Change per map | Mean | Median | Maps higher |
+|---|---:|---:|---:|
+| Net resource lead | +10,513 | +1,679 | 16 |
+| Our deposits | +4,792 | +398 | 16 |
+| Opponent deposits | +1,303 | +5,571 | 18 |
+| Military exchange at list price | +3,853 | +3,490 | 22 |
+| Exchange adjusted for both incomes | +3,878 | +2,164 | 19 |
+| Our citizen combat deaths | −42.2 | −12 | 12 |
+| Our building losses | −19.6 | −10 | 13 |
+| Enemy building losses | +20.0 | +6.5 | 21 |
+| Surviving workers | +8.2 | −7.5 | 12 |
+| Surviving soldiers | +17.2 | +14.5 | 20 |
+
+The record went from 6 wins, 4 losses and 22 time limits to 7 wins,
+2 losses and 23 limits. The first 16 maps gained 5,301 net resources
+on average with a median of −116. The next 16 gained 15,726 with a
+median of +16,208. Across all 32, excluding the largest gain leaves
+a mean of +6,220. Half of the maps lost ground. These maps helped
+diagnose the problems and choose the fixes.
+
+### When the worker gap opens
+
+The [opening samples](results/classic_town_opening.csv) include all
+32 pairs throughout. Each cell shows the mean and median of paired
+changes. Income here is the game counter for resources gathered.
+The exchange and net resource tables above use deposits.
+
+| Minute | Gathered | Workers | Soldiers | Enemy soldiers |
+|---|---:|---:|---:|---:|
+| 30 | +76 / +100 | +0.8 / +1 | +0.9 / +0.5 | +0.5 / +0.5 |
+| 45 | −15 / −185 | −2.2 / −3.5 | +2.0 / +2.5 | −3.8 / −4.5 |
+| 60 | +550 / +812 | +4.1 / +0.5 | +4.6 / +2 | −0.6 / +2.5 |
+| 80 | +2,378 / +2,421 | +5.6 / +6 | +5.5 / +6 | −2.2 / −5.5 |
+
+By minute 80 all 32 new towns and 31 old ones reached Copper.
+25 new towns and 24 old ones reached Bronze. The late deficit in the
+median worker count appears after this recovery. A change to the
+opening alone would miss it.
+
 ## Reproducing the comparison
 
 Use the frozen PGO simulator, seat allocation, opponent, 10,800-second
@@ -120,3 +208,13 @@ on 2953 and 2958 matched all 22,492 simulation checks. From minute
 A check with the planner's cached counts was off by one miner after a
 stop order. The report samples live orders after dispatch, without
 changing how the planner makes assignments.
+
+For the 40-map order audit, run
+[worker_exploration.py](../../tools/classic_ai/pilots/recovery/worker_exploration.py)
+with the same three arguments as the traffic report. Keep the
+`gateactual` rows. This restricts even the last few seconds of a
+finished game to the common scoring timestamp. A death after that
+timestamp cannot appear in the totals. For the opening, read
+`economy.csv` for each seed, pairing the rows at 1,800, 2,700,
+3,600 and 4,800 seconds. Select `local` on even seeds and
+`opponent` on odd ones. Require equal game milliseconds.
