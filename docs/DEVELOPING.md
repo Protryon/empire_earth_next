@@ -45,18 +45,50 @@ python -I tools/build_game.py --pgo            # record a new profile, then buil
 python -I tools/build_game.py --no-pgo         # without a profile
 ```
 
-**Profile-guided builds (Windows).** `--pgo` builds a simulator that counts what runs, plays eight seeded games with it
-(`tools/pgo.py`, `TRAINING`) and lets the compiler use the counts. The recording stays in the main checkout's
-`build/pgo`, shared by its worktrees, and a later release or `--test-profile` build uses the last one while the
-simulation's code is unchanged; the build prints which. Otherwise, and without an LLVM of rustc's major version, it prints
-the reason and builds plainly.
+### Profile-guided builds
+
+`--pgo` builds a native simulator, plays [eight seeded games](../tools/pgo.py) and rebuilds with the counts
+from those games. It profiles Rust and Lua on all three platforms, plus mimalloc on Windows.
+Training is headless, so the merge drops unused functions to avoid marking the entire renderer as cold.
+
+Install the usual build dependencies and fonts for your platform. Check the LLVM major in `rustc -vV`
+from the checkout and install that version of Clang and `llvm-profdata`. The current toolchain uses LLVM 23.
+
+- **Linux** — Install `clang-23` and `llvm-23` from your distribution or [apt.llvm.org](https://apt.llvm.org/).
+- **macOS** — Run `brew install llvm` if Homebrew's current LLVM matches, or `brew install llvm@23` if newer.
+  The build finds keg-only LLVM under the Homebrew prefix. Apple Clang uses different version numbers.
+- **Windows** — Install LLVM 23 including `clang-cl` and `llvm-profdata`. Use the Windows commands above.
+
+After the normal data setup on Linux or macOS, run
+
+```sh
+python3.12 -I tools/xbuild.py game --pgo
+```
+
+For a headless build, use `sim` in place of `game`. Both commands also accept `--no-pgo` for a plain build.
+
+For a clean checkout without installed game media, the release workflow uses only the simulation inputs.
+Run the fetch command once, then reuse that directory for subsequent training runs.
+
+```sh
+python3.12 -I tools/wasm/fetch_assets.py --training
+python3.12 -I tools/build_game.py --pgo --data build/pgo/source --bin ee-aoc
+```
+
+The main checkout stores recordings in `build/pgo/<rust-host>` on Linux and macOS and `build/pgo` on
+Windows. Worktrees share them. A local release or `--test-profile` build reuses the last compatible
+recording when the simulation code matches. The build prints which profile it uses or why it skipped
+one. `--pgo-profile FILE` explicitly selects a recording. Use the same native host and source for that file.
+Training requires a native release build and matching tools. Debug and cross builds skip profiles.
 
 - A recording is used only while the simulation's code is the one it was recorded from. An old one is no use: rustc did
   not finish the simulation with one a day of large changes old, and with a way around that nothing was left of the gain.
 - To compare the speed of two versions of the code, build both with `--no-pgo`: the changed functions of the newer one
   would have no counts, and it would look slower than it is.
-- Tagged Windows releases record their own profile. All rolling packages and Linux and macOS releases use
-  plain builds. See the [release instructions](../.github/release/RELEASING.md).
+- All tagged desktop releases train on their own platform. Rolling releases skip training. See the
+  [release instructions](../.github/release/RELEASING.md#profile-guided-optimization).
+
+### Game data
 
 The game reads its data as one loose `Data` folder in its own directory: the contents of both retail `data.ssa`
 archives (*Art of Conquest* and the original *Empire Earth*) and the original game's loose data, merged in the game's

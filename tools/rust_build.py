@@ -112,6 +112,8 @@ def sim_dependencies():
 
 
 def gate():
+    print("== native profile builds", flush=True)
+    subprocess.run([sys.executable, "-I", ROOT / "tools" / "pgo_tests.py"], check=True)
     print("== language catalogs", flush=True)
     subprocess.run([sys.executable, "-I", ROOT / "tools" / "lang_strings.py", "--check"], check=True)
     print("== sim-deps", flush=True)

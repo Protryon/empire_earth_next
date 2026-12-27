@@ -88,7 +88,7 @@ An old crate is a module named after it (`ee_units` is `ee_sim::units`; docs/pro
 python -I tools/build_game.py -j 10                 # -> build/game/EE-AOC.exe, EE-SIM.exe (+ .pdb)
 python -I tools/build_game.py -j 10 --test-profile  # -> build/game-test/ (harness image)
 python -I tools/build_game.py --bin ee-sim          # only the headless simulation (or --bin ee-aoc)
-python -I tools/build_game.py --pgo                 # Windows: record a new profile, then build with it (about 30 min)
+python -I tools/build_game.py --pgo                 # train a native profile, then build with it
 python -I tools/build_game.py --no-pgo              # without a profile (to compare the speed of two versions)
 cargo check -p ee_game                              # compile only, link nothing
 python -I tools/rust_build.py gate                  # language catalogs, sim-deps, tests, clippy, rustfmt
@@ -105,17 +105,17 @@ python -I update.py                                 # pull, refresh the fonts, r
 - Cargo's output stays in the checkout's own `build/rust` (`.cargo/config.toml`). Never share a `CARGO_TARGET_DIR`
   between worktrees: one can link what another built (PORT_LEARNINGS.md "A shared CARGO_TARGET_DIR").
   `RUSTC_WRAPPER=sccache` (optional) shares compiles instead.
-- Profile-guided builds (PGO, Windows; `tools/pgo.py`, docs/DEVELOPING.md "Profile-guided builds"): the simulator takes
-  21-23% less processor time, and games play out the same.
+- Profile-guided builds (Windows, Linux and macOS) use `tools/pgo.py`. See
+  [Profile-guided builds](docs/DEVELOPING.md#profile-guided-builds) for matching LLVM tools.
   - Release and `--test-profile` builds use the last recording by default, if the simulation's code is still the one it
     was recorded from, and print which one; otherwise the build is plain and says so. The recording lies in the main
-    checkout's `build/pgo`, shared by all worktrees. Their objects are in
+    checkout's `build/pgo` (in a Rust host subdirectory on Linux and macOS), shared by all worktrees. Their objects are in
     `build/pgo/use` and `build/pgo/use-test`, a plain build's in `build/rust` and `build/cargo-test`.
   - Never build with an old recording (`--pgo-profile`): rustc may not finish `ee_sim`, and the gain was gone after a
     day of large changes. Record (`--pgo`) when a fast simulator is worth half an hour, not for every change.
   - Measure a code change with `--no-pgo` on both versions; otherwise the newer one looks slower than it is.
   - `--pgo` changes the default of every worktree on the machine: don't run it during another session's measurement.
-  - Only tagged Windows builds use a profile. All rolling builds and the Linux and macOS releases are plain.
+  - Version tags train all three desktop packages. Rolling builds skip training.
 - Linux/macOS: `python -I tools/fetch_posix.py fonts fonts-cjk`, then `python -I tools/xbuild.py game -j 8`.
   - `xbuild.py sim` builds the same and is for headless use (no app bundle); `--smoke` starts the result once.
   - `xbuild.py targets` lists the targets and marks this machine's.

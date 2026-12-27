@@ -1,9 +1,10 @@
-"""Stage just the assets used by the browser from this repository's pinned data releases.
+"""Stage the browser or headless training inputs from the same pinned data release.
 
 Each range starts on a ZIP local header and ends before the next omitted entry.
 Include the central directory, so zipfile verifies each extracted file's CRC too.
 A server ignoring Range fails closed before reading its response body.
 """
+import argparse
 import hashlib
 import http.client
 from pathlib import Path
@@ -35,6 +36,12 @@ CONTENT = (
     (249569846, 358933305, "68df7470d18a318f8e1a0bf591ee725a9ffa10e35ef9a10cb6330593f2566eda"),
 )
 UPSCALE = ((0, 1304010052, "30b93efa1204bc8ac140aba9041e590b5f303ca44b93c5e11f67b084344048b9"),)
+# Training needs the models, map scripts, two palettes and unit scripts. The last range includes the ZIP index.
+TRAINING = CONTENT[:2] + (
+    (302089420, 302090062, "f6ace927b3fd46156bffa9a6706a8123a5b7fb5609c642872b98fbbb2bf6a0ef"),
+    (352946841, 352947695, "5c1a8780fe9da8b162e0dc109261665c7618e3697e41a3c4c20b2105b80ef0b8"),
+    (352999193, 358933305, "bf1e77f51db7bd406e6623d140d27ad3282c58ad8fc89952752a73989d87abe5"),
+)
 
 
 def fetch(release, first, end, digest, size):
@@ -75,15 +82,20 @@ def fetch(release, first, end, digest, size):
             time.sleep(2 ** attempt)
 
 
-def wanted(name):
+def training_input(name):
     return (name.startswith(("Data/Models/", "Data/Random Map Scripts/", "Data/Unit AI Scripts/",
-                             "Data/Textures/", "Data/Textures-4x/", "Data/Civilizations/", "Data/Fonts/",
-                             "Data/WONLobby Resources/", "Users/default/"))
+                             "Data/Civilizations/", "Users/default/"))
+            or name in ("Data/Textures/colorpalette.png", "Data/Textures/waterpalette.png"))
+
+
+def wanted(name):
+    return (training_input(name)
+            or name.startswith(("Data/Textures/", "Data/Textures-4x/", "Data/Fonts/", "Data/WONLobby Resources/"))
             or (name.startswith("Data/Sounds/") and name.lower().endswith(".wav"))
             or name in ("WONLobby.cfg", "zzWONVersion.cfg"))
 
 
-def unpack(release, ranges, dst):
+def unpack(release, ranges, dst, include=wanted):
     size = ranges[-1][1]
     with tempfile.TemporaryFile(dir=CACHE) as sparse:
         archive = sparse
@@ -97,7 +109,7 @@ def unpack(release, ranges, dst):
                 shutil.copyfileobj(block, archive)
         with zipfile.ZipFile(archive) as z:
             for entry in z.infolist():
-                if entry.is_dir() or not wanted(entry.filename):
+                if entry.is_dir() or not include(entry.filename):
                     continue
                 if not any(a <= entry.header_offset < b for a, b, _ in ranges):
                     raise SystemExit(f"{entry.filename} is outside the pinned ranges")
@@ -105,15 +117,23 @@ def unpack(release, ranges, dst):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--training", action="store_true", help="Stage only the headless PGO inputs in build/pgo/source")
+    training = parser.parse_args().training
+    dest = ROOT / "build/pgo/source" if training else SOURCE
     CACHE.mkdir(parents=True, exist_ok=True)
-    if SOURCE.exists():
-        raise SystemExit(f"Use a fresh checkout or move {SOURCE} aside before staging a new release")
-    with tempfile.TemporaryDirectory(dir=SOURCE.parent) as tmp:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if dest.exists():
+        raise SystemExit(f"Use a fresh checkout or move {dest} aside before staging a new release")
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
         tree = Path(tmp) / "source"
-        unpack(MEDIA, CONTENT, tree)
-        unpack(TEXTURES, UPSCALE, tree)
-        tree.rename(SOURCE)
-    print("Browser sources staged in", SOURCE)
+        if training:
+            unpack(MEDIA, TRAINING, tree, training_input)
+        else:
+            unpack(MEDIA, CONTENT, tree)
+            unpack(TEXTURES, UPSCALE, tree)
+        tree.rename(dest)
+    print("Staged", "simulation inputs" if training else "browser sources", "in", dest)
 
 
 if __name__ == "__main__":

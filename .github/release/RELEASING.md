@@ -29,10 +29,11 @@ Check that **Publish to Cloudflare** and **Verify the live deployment** both suc
 ## Test packages without publishing
 
 In **Actions → release → Run workflow**, choose `main`, enter a branch or tag, and leave **Publish** off.
-Download the three desktop artifacts from the run. The equivalent command is
+To test the full versioned build on a branch, select **Train native profiles**. Download the three desktop
+artifacts from the run. The equivalent command for a profile-guided preview is
 
 ```sh
-gh workflow run release.yml -R Protryon/empire_earth_next --ref main -f tag=main -F publish=false
+gh workflow run release.yml -R Protryon/empire_earth_next --ref main -f tag=main -F publish=false -F pgo=true
 ```
 
 Check `BUILD.txt` against the intended commit. Unpack the matching media as described in the setup guide,
@@ -48,11 +49,26 @@ git tag -a v0.1.0 origin/main -m "Release v0.1.0"
 git push origin refs/tags/v0.1.0
 ```
 
-Tags such as `v0.1.0-rc1` produce prereleases. Tagged Windows builds train a profile. The Linux, macOS
-and rolling Windows builds use ordinary release builds. To rebuild an existing version tag, run the workflow
+Tags such as `v0.1.0-rc1` produce prereleases. To rebuild an existing version tag, run the workflow
 from `main`, enter that tag and turn **Publish** on. It preserves hand-written notes and replaces matching
 assets. Version tags leave the rolling downloads and the live Worker alone.
 
+## Profile-guided optimization
+
+Version tags train a fresh profile on each desktop runner. Rolling `main` builds and ordinary branch
+previews skip training. The WebAssembly build is independent of these native profiles.
+
+Each runner plays the same [eight Classic games](../../tools/pgo.py) with an instrumented simulator.
+It merges the counters for functions that ran, then builds the game with those counts. Linux x86-64
+and macOS Apple Silicon also replay a separate seed in the packaged game and compare every simulation
+tick with the simulator. A mismatch blocks publication.
+
+The workflow installs Clang and `llvm-profdata` matching the LLVM major in `rustc -vV`. When upgrading
+Rust, check the pinned Windows Chocolatey package, the Ubuntu LLVM repository and Homebrew's LLVM formula.
+See [local builds](../../docs/DEVELOPING.md#profile-guided-builds) for prerequisites and commands.
+
+## Media releases
+
 The media archives are independent releases. When republishing media, check the links in the
-[root README](../../README.md) and [package guide](README.txt), the browser's pinned asset digests
+[root README](../../README.md) and [package guide](README.txt), the pinned browser and training ranges
 in [fetch_assets.py](../../tools/wasm/fetch_assets.py), and the directory layout after extraction.
