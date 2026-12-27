@@ -3389,7 +3389,13 @@ local function attempt_advance(view, memory)
     end
     if view.era >= ERA.stone and civ.epoch_t ~= nil and due > civ.epoch_t + ORDER_AFTER_MS
             and U.military(view, memory, false) * 1000 >= t.personality.standing_army_k * U.workers(view, memory) then
-        due = civ.epoch_t + ORDER_AFTER_MS
+        -- A newly trained Stone party can briefly meet the army target
+        -- before the first fight. Locking up the full Copper cost then
+        -- can stop replacements through the entire next raid. Keep
+        -- the normal timetable and enemy catch-up for this opening.
+        if view.era ~= ERA.stone or not memory.spears or not U.hire_for_jobs(memory) then
+            due = civ.epoch_t + ORDER_AFTER_MS
+        end
     end
     if view.time < due and not (CATCH_UP and P.enemy_ahead(view)) then
         return
