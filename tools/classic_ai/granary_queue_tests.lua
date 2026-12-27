@@ -18,7 +18,8 @@ function ai.memory(q) assert(q.enemy and q.armed) return {} end
 
 function U.hire_for_jobs(m) return not m.t.deathmatch end
 function U.class_tech(_, kind)
-    local epoch = kind == C.granary and 2 or kind == C.space_dock and 14 or kind == C.siege_factory and 3 or 0
+    local epoch = (kind == C.granary or kind == C.stable or kind == C.university) and 2
+        or kind == C.archery_range and 1 or kind == C.space_dock and 14 or kind == C.siege_factory and 3 or 0
     return {producible=true, epoch=epoch}
 end
 function U.cost() return {wood=100} end
@@ -59,12 +60,12 @@ function B.find_site(v, m, kind)
     -- Represent an earlier request searching several centers without a match.
     for i = 1, earlier do R.find_site(kind, 0, 0, {}) end
 end
-local function start(n)
+local function start(n, second)
     view = {time=4987331, town_x=52, town_y=24, epoch=3, era=ERA.bronze}
-    memory = {t={epoch_count=ERA.space + 1, personality={claim_range=true}}}
+    memory = {t={epoch_count=ERA.space + 1, behavior={drop_off_distance=9}, personality={claim_range=true}}}
     earlier, room, affordable = n, true, true
     P.request_building(view, memory, C.barracks)
-    P.request_building(view, memory, C.granary)
+    P.request_building(view, memory, second or C.granary)
 end
 local function step()
     R.begin_step(view)
@@ -167,4 +168,40 @@ memory.bm.q[4] = {}
 step()
 step()
 assert(not started and not memory.bm.factory_first and order[1] == C.barracks)
+
+-- A Bronze town on 3085 repeatedly spent its four tries on the same
+-- blocked requests. A factory with a site must still get its turn.
+start(0, C.archery_range)
+P.request_building(view, memory, C.stable)
+P.request_building(view, memory, C.university)
+P.request_building(view, memory, C.siege_factory)
+assert(step() == 500 and #order == 4 and not started)
+assert(order[1] == C.barracks and order[2] == C.archery_range
+    and order[3] == C.stable and order[4] == C.university)
+assert(step() == 400 and #order == 1 and started == C.siege_factory)
+assert(step() == 400 and order[1] == C.barracks and not started)
+
+-- Four failures in one age. Wrap through the affordable ages first,
+-- leaving the space request alone and charging only actual starts.
+start(0)
+for i = 1, 3 do P.request_building(view, memory, C.barracks, true) end
+P.request_building(view, memory, C.space_dock)
+assert(step() == 600 and #order == 4)
+affordable = false
+assert(step() == 600 and #order == 4 and not started)
+assert(#memory.bm.q[15] == 1 and #memory.bm.q[3] == 1)
+affordable = true
+assert(step() == 600 and #order == 4)
+assert(step() == 500 and started == C.granary)
+
+-- A blocked granary's retry retains priority and counts as one of four.
+start(16)
+step()
+room, earlier = false, 0
+for i = 1, 3 do P.request_building(view, memory, C.barracks, true) end
+P.request_building(view, memory, C.siege_factory)
+assert(step() == 600 and #order == 4 and order[1] == C.granary)
+assert(not started and #memory.bm.q[3] == 1)
+room = true
+assert(step() == 500 and started == C.granary and #order == 1)
 print("Classic Granary and siege factory queue checks passed")

@@ -2652,15 +2652,19 @@ function P.construct(view, memory)
     if not priority and bm.factory_first then
         priority, index, retry = retry_site(bm, "factory_first", C.siege_factory)
     end
-    for e = priority and 0 or 1, view.epoch + 1 do
-        if started or tried >= 4 then
-            break
-        end
+    -- A crowded town can fail the same four old requests indefinitely.
+    -- A failed request already rotates inside its queue. Resume at the
+    -- next age too when the attempt limit prevented a full pass.
+    local count, first, limit = view.epoch + 1, bm.resume_queue or 1, 4
+    bm.resume_queue = nil
+    for turn = priority and 0 or 1, count do
+        if started or tried >= limit then break end
+        local e = turn == 0 and 0 or (first + turn - 2) % count + 1
         local list = e == 0 and priority or bm.q[e]
         local left = e == 0 and 1 or #list
         -- A failed priority request rotated to the back of its normal queue.
         if e > 0 and retry and list == priority and list[left] == retry then left = left - 1 end
-        while left > 0 and not started and tried < 4 do
+        while left > 0 and not started and tried < limit do
             left = left - 1
             local req = table.remove(list, e == 0 and index or 1)
             local t = U.class_tech(view, req.class)
@@ -2687,6 +2691,9 @@ function P.construct(view, memory)
                     started = true
                 else
                     list[#list + 1] = req
+                    if tried == limit and turn < count then
+                        bm.resume_queue = e % count + 1
+                    end
                 end
             end
         end
