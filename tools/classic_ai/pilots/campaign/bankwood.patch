@@ -1,0 +1,13 @@
+--- a/data/ai/classic_lua/resource.lua
++++ b/data/ai/classic_lua/resource.lua
+@@ -1647,6 +1647,10 @@
+         wood = p.wood_slots
+         if view.stock.wood < p.surplus then
+             wood = math.max(wood, math.min(#rm.lists.wood, 4 * p.wood_slots))
++        elseif view.era >= ERA.bronze and view.stock.wood >= 2 * p.surplus then
++            -- Keep one small cutting crew in the hiring plan. The
++            -- construction reserve can cover larger temporary needs.
++            wood = math.min(wood, limit)
+         end
+     end
+     return patches, fields, hunt, wood

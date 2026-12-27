@@ -1,0 +1,74 @@
+--- a/data/ai/classic_lua/econ.lua
++++ b/data/ai/classic_lua/econ.lua
+@@ -528,10 +528,12 @@
+         return
+     end
+     local moves, max = 0, memory.t.personality.moves_per_cycle or 0
++    local offers = {}
+     for _, r in ipairs(RES) do
+         local keep_food = memory.spears and view.era == ERA.prehistoric and r == "food"
+-        while not keep_food and moves < max and #rm.lists[r] > rm.wanted[r] + 1 do
+-            local id = rm.lists[r][#rm.lists[r]]
++        local offered = 0
++        while not keep_food and moves < max and #rm.lists[r] - offered > rm.wanted[r] + 1 do
++            local id = rm.lists[r][#rm.lists[r] - offered]
+             local u = records[id]
+             if u == nil or u.category == "boat" or u.action == "build" then
+                 break
+@@ -546,12 +548,21 @@
+                     u.released = {kind=r, crew=#rm.lists[r], wood=#wood, tail=last and last.action or "none"}
+                 end
+             end
+-            ai.stop({id})
+-            R.add_idle(rm, id)
+-            u.action = "idle"
++            if r == "wood" and view.era >= ERA.copper and not memory.t.deathmatch
++                    and u.action == "gather" and u.target and not u.waiting then
++                -- Keep the existing job and its slot until a replacement
++                -- order succeeds. Idle workers get the vacancies first.
++                offered = offered + 1
++                offers[#offers+1] = u
++            else
++                ai.stop({id})
++                R.add_idle(rm, id)
++                u.action = "idle"
++            end
+             moves = moves + 1
+         end
+     end
++    return offers
+ end
+
+ local function log_wood_order(rm, u, tree, pass)
+@@ -648,7 +659,7 @@
+         end
+     end
+     D.review_scouts(memory, records, view.time)
+-    rebalance(view, memory, records)
++    local offers = rebalance(view, memory, records)
+     -- the listed gatherers that gather something else are moved to its list (the theMoved pass); idle ones collected
+     local idle, boats = {}, {}
+     for _, key in ipairs({"idle", "food", "wood", "stone", "gold", "iron"}) do
+@@ -701,6 +712,12 @@
+     if memory.spears and view.era == ERA.prehistoric then
+         require("classic_lua.spears").home(view, memory, ids, records, idle)
+     end
++    for _, u in ipairs(offers or {}) do
++        if not u.inside and not F().busy(memory, u.id) then
++            u.offered = true
++            idle[#idle+1] = u
++        end
++    end
+     local function take()
+         return table.remove(idle, 1)
+     end
+@@ -854,6 +871,9 @@
+                 end
+             end
+         end
++        for i = #idle, 1, -1 do
++            if idle[i].offered then table.remove(idle, i) end
++        end
+         if #idle > 0 then
+             assign_idle_gatherers(view, memory, idle)
+         end

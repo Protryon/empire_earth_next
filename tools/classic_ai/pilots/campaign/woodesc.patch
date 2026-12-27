@@ -1,0 +1,42 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1026,7 +1026,12 @@
+         or not require("classic_lua.army").favorite_land_ok(q.class) then return false end
+     local cost = U.cost(q.class)
+     local spend = draws_on(view.stock, cost, 1, goal, 1000)
+-    if not spend or not relief_price(view, goal, cost) or P.can_afford(view, memory, cost, 1, q.class) then
++    if not spend then return false end
++    if slow == "home" then
++        local ok, why = P.can_afford(view, memory, cost, 1, q.class)
++        if ok or why ~= "reserve_" .. spend
++                or ai.stock().food - (cost.food or 0) < 2 * (U.cost(C.citizen).food or 0) then return false end
++    elseif not relief_price(view, goal, cost) or P.can_afford(view, memory, cost, 1, q.class) then
+         return false
+     end
+     local t = U.class_tech(view, q.class)
+@@ -1040,15 +1045,20 @@
+
+ local function relief(view, memory, um)
+     if view.era < ERA.copper or not memory.civ or not memory.civ.advancing or not U.hire_for_jobs(memory)
+-        or view.army_count >= 8 or view.threat_strength <= view.army_strength
+-        or U.workers(view, memory) < RECOVERY then return end
++        or view.army_count >= 16 or U.workers(view, memory) < RECOVERY then return end
++    local home = D.home_under_attack(memory)
++    if not home and (view.army_count >= 8 or view.threat_strength <= view.army_strength) then return end
+     local share, goal = P.reserve_share(view, memory)
+     if not goal or share ~= 1000 then return end
+     local slow
+     for _, r in ipairs(RES) do
+-        if (goal[r] or 0) > view.stock[r] + 3 * (view.income[r] or 0) then slow = r; break end
+-    end
+-    if not slow or U.military_in_production_now(view) > 0 then return end
++        local short = (goal[r] or 0) - view.stock[r]
++        if home and short > 0 then slow = "home"; break end
++        if short > 3 * (view.income[r] or 0) then slow = r; break end
++    end
++    if not slow then return end
++    local paid = U.military_in_production_now(view)
++    if home and view.army_count + paid >= 16 or not home and paid > 0 then return end
+     -- Only use an existing request at an idle producer. The ordinary
+     -- pass has already tried the normal budget and citizen orders.
+     for e = 1, view.epoch + 1 do

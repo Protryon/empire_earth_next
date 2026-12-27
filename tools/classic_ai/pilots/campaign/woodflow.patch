@@ -1,0 +1,15 @@
+--- a/data/ai/classic_lua/econ.lua
++++ b/data/ai/classic_lua/econ.lua
+@@ -546,7 +546,11 @@
+                     u.released = {kind=r, crew=#rm.lists[r], wood=#wood, tail=last and last.action or "none"}
+                 end
+             end
+-            ai.stop({id})
++            -- Reissuing the same gather order can preserve a partial
++            -- load only if we have not already stopped the worker.
++            local working = r == "wood" and view.era >= ERA.copper and not memory.t.deathmatch
++                and u.action == "gather" and u.target and not u.waiting
++            if not working then ai.stop({id}) end
+             R.add_idle(rm, id)
+             u.action = "idle"
+             moves = moves + 1

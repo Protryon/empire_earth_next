@@ -5,6 +5,10 @@ covers eight maps in both seat orders. By minute 150 current Classic
 had nine wins, zero losses and seven unfinished. Two older economies
 were still far ahead at four hours.
 
+[Following workers between jobs](CLASSIC_REASSIGNMENTS.md)
+counts 4,646 rapid stop and gather repeats before delivery on 20 maps.
+A trial cut that to 545 but three additional games ended in defeat.
+
 [Deposits and unused wood](CLASSIC_STOCKPILES.md) checks purchases,
 opening and ending stocks, gold and iron on both sides. The larger
 gains since shared strategy hold up. The latest worker changes mostly

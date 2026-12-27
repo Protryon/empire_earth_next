@@ -1,0 +1,16 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -3246,9 +3246,10 @@
+     end
+     update_pending(memory, rs)
+     if view.era >= ERA.bronze and view.time >= (rs.next_mining or 0) and U.hire_for_jobs(memory) then
+-        -- Check once per technology refresh. Leave five minutes between mining requests.
+-        local selected = choose_mining(view, memory, rs)
+-        rs.next_mining = view.time + (selected and 300000 or 30000)
++        -- A request for gold mining does not make iron less valuable.
++        -- The actual payment checks the live food and wood balance.
++        choose_mining(view, memory, rs)
++        rs.next_mining = view.time + 30000
+     end
+     if view.time > rs.next_time then
+         choose_research(view, memory)
