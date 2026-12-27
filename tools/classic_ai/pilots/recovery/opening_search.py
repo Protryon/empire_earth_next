@@ -11,20 +11,27 @@ import stone_profile as stone
 START = 480_000
 
 
-def trips(lines, seat, end):
+def trips(lines, seat, end, *, opening=False):
     """A marker needs a distinct successful move by one unit on that tick."""
     commands = defaultdict(deque)
     sent, returned, killed = set(), set(), set()
     moves = []
     food = 0
+    first_food = None
+    first_wave = set()
+    start = 0 if opening else START
     for line in lines:
         event = stone.worker_orders.EVENT.match(line)
         if not event or int(event[2]) != seat:
             continue
         ms, verb = int(event[1]), event[4]
-        if not START <= ms <= end:
+        if not start <= ms <= end:
             continue
         body = event[5].partition(" |")[0]
+        if opening and verb == "deposit" and first_food is None:
+            fields = stone.local_duel.game_log.kv(body)
+            if fields["res"] == "2" and int(fields["amount"]) > 0:
+                first_food = ms
         if verb == "next.cmd" and body.startswith("move "):
             fields = stone.local_duel.game_log.kv(body)
             if fields["n"] == "1" and fields["result"] == "ok":
@@ -35,6 +42,10 @@ def trips(lines, seat, end):
             if not commands[key]:
                 raise ValueError(f"missing accepted scout movement at {key}")
             worker = commands[key].popleft()
+            if opening and (not moves or moves[0] == ms):
+                if worker in first_wave:
+                    raise ValueError(f"duplicate opening order for {worker} at {ms}")
+                first_wave.add(worker)
             moves.append(ms)
             sent.add(worker)
         elif sent and verb == "deposit":
@@ -48,7 +59,8 @@ def trips(lines, seat, end):
             if (fields["id"] in sent and fields["killer"].startswith(f"{3-seat}:")
                     and not stone.local_duel.game_log.off_map_citizen(body)):
                 killed.add(fields["id"])
-    return dict(first_trip=min(moves, default=None), trips=len(moves), scouts=len(sent),
+    details = dict(first_food_ms=first_food, first_wave=len(first_wave)) if opening else {}
+    return dict(**details, first_trip=min(moves, default=None), trips=len(moves), scouts=len(sent),
                 deposited_after=len(returned), scout_food=food, scouts_lost=len(killed))
 
 
@@ -64,7 +76,7 @@ def supply(samples):
     })
 
 
-def inspect(root, row):
+def inspect(root, row, *, opening=False):
     seat, seed = row["seat"], row["seed"]
     log = root / str(seed) / f"{seat}-{row['policy']}" / "game.log"
     _, _, records, _ = stone.local_duel.read(log)
@@ -72,7 +84,17 @@ def inspect(root, row):
     end = records[seat][60]["ms"]
     if end > row["sample_ms"] or end // 30000 != 60:
         raise ValueError(f"opening outside common time for {log}")
-    return data | trips(stone.local_duel.game_log.path_lines(log), seat, end)
+    if opening:
+        data.update(startup(records[seat]))
+    return data | trips(stone.local_duel.game_log.path_lines(log), seat, end, opening=opening)
+
+
+def startup(samples):
+    """First positive food assignment is a half-minute sample. Delivery is an event."""
+    if not all(i in samples for i in range(1, 17)):
+        raise ValueError("missing initial half-minute observations")
+    first = next((samples[i]["ms"] for i in range(1, 61) if samples[i]["gather_food"] > 0), None)
+    return dict(first_assignment_ms=first, food_6=samples[12]["food"])
 
 
 def main():
@@ -80,8 +102,9 @@ def main():
     p.add_argument("root", type=Path)
     p.add_argument("output", type=Path)
     p.add_argument("scores", type=Path, nargs="+")
+    p.add_argument("--opening", action="store_true", help="include trips from launch and first food timing")
     args = p.parse_args()
-    rows = [row | inspect(args.root, row) for row in stone.compare(args.root, args.scores)]
+    rows = [row | inspect(args.root, row, opening=args.opening) for row in stone.compare(args.root, args.scores)]
     with args.output.open("x", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=rows[0], lineterminator="\n")
         writer.writeheader()

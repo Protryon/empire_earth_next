@@ -42,6 +42,22 @@ class OpeningSearch(unittest.TestCase):
             first_trip=500000, trips=2, scouts=1, deposited_after=1, scout_food=12, scouts_lost=1))
         self.assertEqual(study.trips(lines, 1, 799999)["scouts_lost"], 0)
 
+    def test_opening_scouts_and_first_credit(self):
+        lines = [move(10000), scout(10000), move(10000, 28), scout(10000),
+                 move(30000), scout(30000), credit(36000, 3), credit(38000, who=50),
+                 credit(40000, who=28), credit(60000)]
+        result = study.trips(lines, 1, 50000, opening=True)
+        self.assertEqual((result["first_wave"], result["scouts"], result["trips"]), (2, 2, 3))
+        self.assertEqual((result["first_food_ms"], result["scout_food"]), (38000, 12))
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            study.trips(lines[:2] * 2, 1, 50000, opening=True)
+
+    def test_first_assignment_is_separate_from_deposit(self):
+        samples = {i: dict(ms=30000*i, gather_food=int(i >= 3), food=20*i) for i in range(1, 61)}
+        self.assertEqual(study.startup(samples), dict(first_assignment_ms=90000, food_6=240))
+        del samples[1]
+        self.assertRaises(ValueError, study.startup, samples)
+
     def test_schedule(self):
         samples = {i: dict(ms=i * 30000 + 35, gather_food=12 if i < 28 else 13,
                            food=i*16, stock_wood=500, workers=29, army=3, boats=0)
