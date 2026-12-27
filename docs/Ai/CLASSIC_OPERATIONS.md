@@ -55,7 +55,9 @@ games before comparing.
 | `strength`, `epoch`, `citizens` | Estimated resistance or progress compared with the known enemy |
 | `reserve`, `cover` | Troops needed at home or to replace a returning column |
 | `push`, `raid` | The other operation holds precedence |
-| `sent`, `active` | Departure, then movement, combat or withdrawal |
+| `sent`, `active` | Actual dispatch count, then movement or fighting |
+| `returning`, `released` | Withdrawing, then freeing the survivors |
+| `nowhere`, `return_timeout` | No destination or a push still returning five minutes after withdrawal |
 
 The second command summarizes purchases and deferrals. A long wait for
 troops does not establish a lack of resources. Look for a staffing or
@@ -160,3 +162,33 @@ of the time waiting for strength, 19.0% blocked at home and 13.2%
 assembling. Raids spent 41.0% active, 14.1% behind a push, 12.9% held
 at home, 10.5% assembling and 7.1% held to cover a return. No wait for
 the minimum home reserve appeared in this four-map screen.
+
+## Returning an army
+
+A push owns its survivors while they head home. Strategy now gives them
+up to three minutes to follow a waypoint and two more to return directly.
+At the deadline, it releases the survivors without stopping their current
+move. A future push still has a cooldown. A force too small after setting
+aside the home reserve also leaves the raid slot open.
+
+On 2941 the tested seat sent 48 troops at 7,685,711 ms and ordered 27
+back at 8,022,239. The old force kept the slot through the three-hour
+limit. With a deadline it released 20 survivors at 8,322,857 and a
+37-unit raid left 4,104 ms later. Raids rose from eight to 13. The
+opponent finished with six soldiers and 55 workers, down from 35 and
+100. Own citizen combat deaths fell from 23 to 22. Both games timed out.
+[The trade measurements](CLASSIC_EXCHANGE.md) describe the cost.
+
+On 2947 a force of 20 needed to leave four at home and still send 20.
+It held the raid slot for 6.3 minutes. Deferring that hold until the
+force clears the reserve removed the block. No raid was otherwise ready
+in that interval.
+
+[Sixteen pairs](results/classic_return_deadline.csv) use the same
+runner as above, c0499632ad as `pipeline` and 770d1320b5 as `field`.
+Only 2941 changed. The other 15 matched on all 171,372 ticks and economy
+files. Moving replacement choices to purchasing and return scheduling
+to strategy after f9b9969637 preserved all 46,746 ticks and economy files
+on the four targeted games. With both seats running `field`, reloading
+2941 at 2,473,800 and 4,229,231 ms matched the next 4,134 and 2,072
+ticks respectively through 6,000,791 ms.

@@ -21,6 +21,7 @@ unfilled slots of an active formation. Only strategy imports purchasing.
 |---|---|
 | Which optional jobs can run now? | `priorities` and `P.eligible` use contact, damage, timers and resources. |
 | How many workers? | `P.worker_target` and `P.wanted_citizens_now` |
+| Which replacement line? | `P.choose_favorites` rolls each domain at entry and `P.prefer_line` checks the land choice before funding. |
 | How many infantry, riders and guns? | `lines`, `P.army_limit` and `P.force_targets` |
 | How much work should be in training? | `P.pipeline_need` and `P.replenish` |
 | Who needs reinforcements? | `P.requests`, `P.reconcile` and `P.emergency` |
@@ -249,3 +250,19 @@ by a reduction in batch size with one more unit affordable from stock.
 This measures a tradeoff. Most of those requests may already have
 sufficient troops on the field. Review which objective a request serves
 before spending the reserve.
+
+### Testing the Copper choice
+
+With the current layout the epoch hook lives in `strategy.lua` and
+the actual class draw in `purchasing.lua`. Run from the repository
+root with a fresh, disk-backed `$arm` directory.
+
+```sh
+p=tools/classic_ai/pilots/recovery
+python3 -IB "$p/copper_roll.py" data/ai/classic_lua/strategy.lua "$arm/strategy.lua" 3 --focus land
+```
+
+A focused experiment writes both modules. With `--focus all` only the
+epoch module changes. The scorer reconstructs the overlay from the
+opponent's copies. For an older one-file policy, supply its original
+`main.lua` or `strategy.lua` instead.

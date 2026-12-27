@@ -38,14 +38,19 @@ independent map to the analysis.
   refusals and Bronze delay. For defense, trace dispatches, damage to
   workers, deaths and enemy losses around the first decision. Follow
   repair crews through their trips and check the building too.
-* **Economy and combat.** The principal continuous comparison is the
-  advantage in worker deposits after losses. Subtract list prices of
-  fallen workers, soldiers and support units from each side's deliveries,
-  then subtract the opponent's balance from the tested seat's. Report
-  both sides' deposits, military exchange, citizen combat deaths, army
-  strength, workers, buildings and age separately. A better trade can
-  conceal an exposed economy. Lost buildings and future income are
-  outside this price calculation.
+* **Tactics.** Use raw `military_exchange` for local decisions about
+  targeting, formation, escort, retreat and siege. Compare enemy
+  military list cost destroyed with friendly military list cost lost
+  over that engagement. Keep the direct objective in view.
+* **Strategy.** For the player's ability to sustain a campaign, lead
+  with [relative military exchange](CLASSIC_EXCHANGE.md), then check
+  each side's actual deposits, absolute losses and remaining forces.
+  Report `deposit_net_advantage` separately. It subtracts list prices
+  of fallen workers, soldiers and support units from each side's
+  deliveries, then compares the two balances. Track citizen combat
+  deaths, army strength, workers, buildings and age separately.
+  A better trade can conceal an exposed economy. Lost buildings and
+  future income are outside these price calculations.
 * **Consistency.** Report the change in the average score and the
   change in the weakest score on each map. Take the minimum separately
   for each policy on the same fixed set of offsets. Also compare the
