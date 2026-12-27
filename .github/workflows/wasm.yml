@@ -1,18 +1,8 @@
 name: WASM on Cloudflare
 on:
+  # Match windows-exe.yml. Crossplay checks the full commit even for docs-only changes.
   push:
     branches: [rust]
-    paths:
-      - ".github/workflows/wasm.yml"
-      - ".cargo/**"
-      - "Cargo.*"
-      - "rust-toolchain.toml"
-      - "crates/**"
-      - "data/**"
-      - "tools/wasm/**"
-      - "tools/fetch_posix.py"
-      - "tools/open_data.py"
-      - "tools/sim.py"
   workflow_dispatch:
 
 permissions:
@@ -145,7 +135,8 @@ jobs:
           }
           cargo test --locked -p ee_lobby_api -p ee_lobby_edge -p ee_lobby_rooms -p ee_match_api
           cargo test --locked -p ee_lobby_edge --test desktop -- --ignored
-          node tools/wasm/client/multiplayer-test.cjs http://127.0.0.1:8795/ build/wasm-client
+          version=$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[] | select(.name == "ee_game") | .version')
+          node tools/wasm/client/multiplayer-test.cjs http://127.0.0.1:8795/ build/wasm-client "$version@$GITHUB_SHA"
 
       - name: Check the deployment bundle
         run: |

@@ -4,7 +4,7 @@ const {randomUUID} = require("node:crypto");
 const {chromium} = require("playwright-core");
 const iced = require("./iced.cjs");
 
-async function main(url, out) {
+async function main(url, out, expectedBuild) {
     const browser = await chromium.launch({args:["--enable-unsafe-webgpu", "--use-webgpu-adapter=swiftshader",
         "--enable-unsafe-swiftshader", "--use-angle=swiftshader"]});
     const name = "Duel " + randomUUID().slice(0, 8);
@@ -18,9 +18,16 @@ async function main(url, out) {
         await host.input("lobby_create_name", name);
         await host.click("lobby_create_password_mode");
         await host.input("lobby_create_password", password);
-        await host.click("lobby_create_ok");
+        // Two stale clients can still play each other. Check the identity sent
+        // to the lobby against the desktop build for this push.
+        const [create] = await Promise.all([
+            host.p.waitForRequest(r => r.method() === "POST" && new URL(r.url()).pathname === "/v1/games"),
+            host.click("lobby_create_ok"),
+        ]);
+        const {build} = create.postDataJSON().identity;
+        if (expectedBuild) assert.equal(build, expectedBuild, "Browser and desktop lobby builds differ");
         await host.wait("ws_launch");
-        console.log("Hosted a private game");
+        console.log("Hosted a private game with", build);
         const guest = await player("Red");
         clients.push(guest);
         await guest.click("lobby_game_refresh");

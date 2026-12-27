@@ -167,6 +167,8 @@ tools/wasm/node_modules/.bin/wrangler.cmd dev --local --config tools/wasm/wrangl
 
 Open [the local Worker](http://127.0.0.1:8795/) or test it from another terminal with
 `node tools/wasm/client/multiplayer-test.cjs http://127.0.0.1:8795/ build/wasm-client`.
+Pass `<crate-version>@<full-commit>` as the third argument to check the build identity the browser sends
+when it hosts a game.
 
 ## Shared Rust code
 
@@ -207,18 +209,24 @@ Use a complete build for a new checkout or release.
 
 ## Continuous deployment
 
-The [GitHub workflow](../../.github/workflows/wasm.yml) builds changes to the game, data or browser tools on
-`rust`. A running build finishes before the newest queued one starts. The job builds the native setup exporter,
-the browser and lobby WASM modules and the full static site. It tests the lobby in workerd, runs the Chromium suite, plays a
-two-browser match through a local Worker and checks the deployment with a Wrangler dry run.
+The [Cloudflare workflow](../../.github/workflows/wasm.yml) runs on every push to `rust`, just like the
+[rolling Windows build](../../.github/workflows/windows-exe.yml). Crossplay checks the Git commit even when
+only documentation changes. A running build finishes before the newest queued one starts.
+
+The job builds the native setup exporter, the browser and lobby WASM modules and the full static site.
+It tests the lobby in workerd, runs the Chromium suite and plays a two-browser match through a local Worker.
+Before publishing, it checks the browser's lobby identity against the `ee_game` version and the pushed commit,
+then checks the deployment with a Wrangler dry run.
 The [asset fetcher](fetch_assets.py) downloads the browser subset of the project's pinned releases.
 It verifies SHA-256 digests even when restoring the cache. Run it once on a clean checkout, then pass
 `--data build/wasm-source` to `client.py build` to use the same inputs as the runner.
 
 Only `rust` can deploy through the `wasm-production` GitHub environment. Set its two secrets
 `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` for the account that owns `play`.
-Use a dedicated token with Workers Scripts Edit access. Without credentials the workflow stops after
-the dry run. The publish step passes the credentials to Wrangler. [The live check](check_live.py)
+Use a dedicated [account API token](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/)
+with [Editor access](https://developers.cloudflare.com/workers/authorization/workers/) scoped to the existing
+`play` Worker. Without both secrets the workflow stops after the dry run. Only the publish step passes the
+credentials to Wrangler. It deploys the static game and the lobby together. [The live check](check_live.py)
 checks the desktop lobby API version and compares the runtime, manifests and sample game data against the tested files.
 Run `python -I tools/wasm/check_live.py` from a checkout containing the published build to repeat it.
 
