@@ -197,8 +197,12 @@ def exchange_row(row, folder, seat, label, prices, *, start_ms=None):
     return result
 
 
-def score(root, labels, seed, prices, seconds=None):
-    seat = 1 + seed % 2
+def candidate_seat(seed, reverse):
+    return 2 - seed % 2 if reverse else 1 + seed % 2
+
+
+def score(root, labels, seed, prices, seconds=None, *, reverse=False):
+    seat = candidate_seat(seed, reverse)
     folders = [root / str(seed) / f"{seat}-{label}" for label in labels]
     rows = local_bank.paired_folders(*folders, seed, prices, at_seconds=seconds, candidate_seat=seat)
     if rows[0]["last_sample_ms"] != rows[1]["last_sample_ms"]:
@@ -226,11 +230,11 @@ def full_game(row, folder, seat, label, prices):
     return result, spending.clocks
 
 
-def report(root, labels, seeds, path, seconds=None):
+def report(root, labels, seeds, path, seconds=None, *, reverse=False):
     if len(set(seeds)) != len(seeds) or len(set(labels)) != 2 or not seeds:
         raise ValueError("expected distinct seeds and policies")
     prices = local_bank.exchange.prices()
-    pairs = [tuple(score(root, labels, seed, prices, seconds)) for seed in seeds]
+    pairs = [tuple(score(root, labels, seed, prices, seconds, reverse=reverse)) for seed in seeds]
     with path.open("x", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=pairs[0][0], lineterminator="\n")
         writer.writeheader()
@@ -255,6 +259,7 @@ def main():
     p.add_argument("output", type=Path)
     p.add_argument("--seeds", type=int, nargs="+", required=True)
     p.add_argument("--labels", nargs=2, default=("ref", "central"))
+    p.add_argument("--reverse-seats", action="store_true", help="test seat 2 on even seeds and seat 1 on odd seeds")
     p.add_argument("--report-only", action="store_true")
     p.add_argument("--at-seconds", type=int)
     p.add_argument("--exe", type=Path, default=Path("build/rust/release/ee-sim"))
@@ -276,7 +281,7 @@ def main():
 
         def play(task):
             seed, label, overlay = task
-            seat = 1 + seed % 2
+            seat = candidate_seat(seed, args.reverse_seats)
             config = SimpleNamespace(seed=seed, candidate_seat=seat, candidate=overlay, local_player_limits=False,
                                      out=args.root / str(seed) / f"{seat}-{label}", exe=args.exe, data=args.data,
                                      seconds=args.seconds, resources=args.resources, reference=None, civ=None,
@@ -287,7 +292,7 @@ def main():
                  for label, mod in zip(args.labels, (args.control, args.candidate), strict=True)]
         with ThreadPoolExecutor(max_workers=args.jobs) as executor:
             list(executor.map(play, tasks))
-    report(args.root, args.labels, args.seeds, args.output, args.at_seconds)
+    report(args.root, args.labels, args.seeds, args.output, args.at_seconds, reverse=args.reverse_seats)
 
 
 if __name__ == "__main__":

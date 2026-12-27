@@ -111,8 +111,19 @@ class DispatchTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "inconsistent"):
             panel.strategy_metrics(row)
 
+    def test_reverse_seats_changes_both_recording_folders_and_score(self):
+        root = Path("games")
+        for seed, seat in ((12, 2), (13, 1)):
+            self.assertEqual(panel.candidate_seat(seed, False), 3 - seat)
+            with patch.object(panel.local_bank, "paired_folders", side_effect=LookupError) as pair:
+                with self.assertRaises(LookupError):
+                    list(panel.score(root, ("a", "b"), seed, {}, 1800, reverse=True))
+                pair.assert_called_once_with(root / str(seed) / f"{seat}-a", root / str(seed) / f"{seat}-b",
+                                             seed, {}, at_seconds=1800, candidate_seat=seat)
+
     def test_pair_deltas_and_no_overwrite(self):
-        def synthetic(root, labels, seed, prices, seconds):
+        def synthetic(root, labels, seed, prices, seconds, *, reverse):
+            self.assertFalse(reverse)
             for label, value in zip(labels, (5, 5 + {1: -1, 3: -3, 6: 10}[seed]), strict=True):
                 row = dict.fromkeys(panel.MEASURES, value)
                 if seed == 6 and label == "b":
