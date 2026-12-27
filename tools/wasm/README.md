@@ -167,6 +167,8 @@ tools/wasm/node_modules/.bin/wrangler.cmd dev --local --config tools/wasm/wrangl
 
 Open [the local Worker](http://127.0.0.1:8795/) or test it from another terminal with
 `node tools/wasm/client/multiplayer-test.cjs http://127.0.0.1:8795/ build/wasm-client`.
+Pass `<crate-version>@<full-commit>` as the third argument to check the build identity the browser sends
+when it hosts a game.
 
 ## Shared Rust code
 
@@ -212,8 +214,9 @@ The [Cloudflare workflow](../../.github/workflows/wasm.yml) runs on every push t
 only documentation changes. A running build finishes before the newest queued one starts.
 
 The job builds the native setup exporter, the browser and lobby WASM modules and the full static site.
-It tests the lobby in workerd, runs the Chromium suite, plays a two-browser match through a local Worker
-and checks the deployment with a Wrangler dry run.
+It tests the lobby in workerd, runs the Chromium suite and plays a two-browser match through a local Worker.
+Before publishing, it checks the browser's lobby identity against the `ee_game` version and the pushed commit,
+then checks the deployment with a Wrangler dry run.
 The [asset fetcher](fetch_assets.py) downloads the browser subset of the project's pinned releases.
 It verifies SHA-256 digests even when restoring the cache. Run it once on a clean checkout, then pass
 `--data build/wasm-source` to `client.py build` to use the same inputs as the runner.
