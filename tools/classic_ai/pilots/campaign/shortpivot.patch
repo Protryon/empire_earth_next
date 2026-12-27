@@ -1,0 +1,57 @@
+--- a/data/ai/classic_lua/army.lua
++++ b/data/ai/classic_lua/army.lua
+@@ -2227,9 +2227,29 @@
+     return true
+ end
+
++-- Contact en route can end far from the objective. The usual rotation
++-- deliberately skips the previous target. Don't let it add a whole
++-- region to a march while that target is still known and open.
++local function keep_closer_goal(memory, g, regions, pick)
++    if g.role ~= "army" or g.task ~= "attack" or g.state ~= "moving" or g.mission ~= 2
++        or not g.cx or g.cover_landing or g.crossing or g.x ~= g.last_x or g.y ~= g.last_y
++        or not U.hire_for_jobs(memory) or not M.dispatch.objective_ready(memory, g.x, g.y) then return false end
++    local left = patrol_distance(g, g.cx, g.cy)
++    local extra = patrol_distance(pick, g.cx, g.cy) - left
++    if left <= G.ARRIVE or extra < REGION then return false end
++    for _, site in ipairs(regions) do
++        if site.x == g.x and site.y == g.y then
++            print(string.format("classic_lua army.continue id=%d here=%d,%d at=%d,%d n=%d extra=%d",
++                g.id, g.cx, g.cy, g.x, g.y, #g.units, extra))
++            return true
++        end
++    end
++    return false
++end
++
+ -- AssignLandTask: an attack (mission 0 or 2) goes for the target's territory (the weakest region first); else the
+ -- defence ladder; else back to the rally point. A sea sub-group: AssignSeaTask
+-local function assign_task(view, memory, g)
++local function assign_task(view, memory, g, after_contact)
+     if M.home_task(view, memory, g) then return end
+     if M.peace_task(view, memory, g) then return end
+     if g.sea and g.goto_x ~= nil and not fleet_can_reach(g, g.goto_x, g.goto_y) then
+@@ -2271,6 +2291,14 @@
+             end
+         end
+         if pick ~= nil then
++            if after_contact and g.turn_t and view.time - g.turn_t <= 20000
++                and pick.x == g.turn_x and pick.y == g.turn_y
++                and keep_closer_goal(memory, g, regions, pick) then return end
++            if g.task == "attack" and g.x == g.last_x and g.y == g.last_y then
++                g.turn_x, g.turn_y, g.turn_t = g.x, g.y, view.time
++            else
++                g.turn_x, g.turn_y, g.turn_t = nil, nil, nil
++            end
+             g.mission = 2
+             g.last_x, g.last_y = pick.x, pick.y
+             set_place(g, "attack", pick.x, pick.y, 0, g.enemy)
+@@ -2896,7 +2924,7 @@
+                 if g.task == "attack" and M.made_peace(view, g.enemy) then
+                     assign_task(view, memory, g)
+                 elseif fought and not g.sea and g.mission ~= 3 then
+-                    assign_task(view, memory, g)
++                    assign_task(view, memory, g, true)
+                 elseif g.task == "attack" and g.state == "arrived" then
+                     assign_task(view, memory, g)
+                 elseif g.task == "defend" and g.mission ~= 3 and g.state ~= "fighting"

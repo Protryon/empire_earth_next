@@ -206,3 +206,38 @@ deaths. Returning all the way cost 10,254 in lead, 2,195 in exchange
 and 18 more citizen deaths. This is one fight selected for heavy
 losses. The tower move helped its soldiers, but did little for the
 exposed workers over the next ten minutes.
+
+[Four more tests](results/classic_tower_observations.csv) used
+`postback` on `3f3ed0f1c9` without any change to target choice.
+Each control had an attacking group seen fighting on the outskirts
+during an alarm. No group met the full condition for tower cover.
+On 3592 all 9,392 ticks matched the original. On 3595, 3599 and
+3602 all 12,650 matched. That leaves only one demonstrated use
+of this maneuver. Keep it out of the default.
+
+## Refuse only a quick reversal
+
+Try [shortpivot](../../tools/classic_ai/pilots/campaign/shortpivot.patch)
+on `3f3ed0f1c9`. Veto only when the group would return to its old
+goal within twenty seconds of leaving it and the switch also adds
+nine or more tiles. The five starts were selected for reversals.
+On 3595 the `loggedland` replay recovered group 29's roster and
+matched all 12,650 control ticks.
+
+The [first groups](results/classic_army_pivot_cohorts.csv) lost
+55 instead of 63 soldiers in ten minutes. They took 22 instead of
+14 buildings and killed 19 instead of 22 citizens. Their military
+exchange fell from −1,390 to −2,375. Across the full paired games,
+quick reversals fell from 40 to nine. [Game results](results/classic_army_pivot_end.csv)
+held at two wins and three timeouts on each side, gaining a win on
+3604 and losing one on 3607. Raw military exchange improved by
+3,498 on average and 2,075 at the median. Accounting for income
+after removing growth in wood stocks gave +726 and +1,295.
+
+The lead excluding stored wood improved on three of five starts,
+with a mean change of −9,004 and median of +2,160. Without any
+wood those changes were −6,361 and +9,985. On 3607 the final gap
+without wood was 73,474 worse, despite just one additional lost
+soldier and three extra buildings taken in the first fight.
+The early engagement and late outcome both deserve attention.
+There is little evidence yet for forcing commitment after contact.
