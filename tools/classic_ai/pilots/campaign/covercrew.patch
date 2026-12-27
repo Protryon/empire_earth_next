@@ -1,0 +1,59 @@
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -203,6 +203,20 @@
+     return memory.cp and memory.cp.era >= ERA.copper and not memory.t.deathmatch
+ end
+
++local function in_action(memory)
++    local used = {}
++    local groups = memory.army and memory.army.groups
++    if groups then
++        for _, key in ipairs(ai.keys(groups)) do
++            local g = groups[key]
++            if g.escorted and (g.task == "attack" or g.task == "retreat") then
++                for _, id in ipairs(g.units) do used[id] = g.id end
++            end
++        end
++    end
++    return used
++end
++
+ -- Assess local strength every four seconds. Send the nearest defenders
+ -- first. A tower can help against a small raid. A larger force is the
+ -- army's job even if the local workers are numerous.
+@@ -268,9 +282,14 @@
+     -- they can already engage a nearby attacker.
+     local line = limited_militia(memory) and Fire.line(raiders, MAX_RAIDERS + 1)
+     local contacts, held = line and {}, 0
++    local used = in_action(memory)
+     for _, id in ipairs(ai.units{category = "soldier", near = {x, y, remote and HOME_RANGE or DEFEND_RANGE}}) do
+         local u = ai.unit(id)
+         if u ~= nil and u.inside == nil and u.action ~= "attack" and (u.attack or 0) > 0 then
++            if used[id] then
++                print(string.format("classic_lua militia.assigned id=%d group=%d name=%s",id,used[id],u.type))
++                goto assigned
++            end
+             local exposed = line and Fire.exposed(line, u)
+             if exposed then contacts[u.id] = immediate_target(u, raiders, x, y) end
+             if exposed and not contacts[u.id] then
+@@ -280,6 +299,7 @@
+                 hp, at = hp + (u.hp or 0), at + (u.attack or 0)
+             end
+         end
++        ::assigned::
+     end
+     if held > 0 then
+         print(string.format("classic_lua militia.line at=%d,%d guns=%d held=%d ready=%d",
+@@ -447,10 +467,11 @@
+         return
+     end
+     local list = {}
++    local used = in_action(memory)
+     local range = remote_raid(memory, victim) and HOME_RANGE or DEFEND_RANGE
+     for _, id in ipairs(ai.units{category = "soldier", near = {a.x, a.y, range}}) do
+         local u = ai.unit(id)
+-        if u ~= nil and u.action ~= "attack" and (u.attack or 0) > 0 then
++        if u ~= nil and not used[id] and u.action ~= "attack" and (u.attack or 0) > 0 then
+             list[#list + 1] = id
+             if #list >= DEFENDERS then
+                 break

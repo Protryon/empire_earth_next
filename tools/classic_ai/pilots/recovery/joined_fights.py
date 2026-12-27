@@ -55,7 +55,23 @@ def verify_ticks(original, trial, at):
     raise ValueError("recording ends before the intervention")
 
 
-def measure(root, a, b, prices):
+def draws(logs, seat, at, count):
+    """Reject a shared draw that happened on another map's decision clock."""
+    found = []
+    for lines in logs:
+        records = list(transfers.march.decisions(lines, seat, prefixes=("decision.roll ",)))
+        if len(records) != 1 or records[0][0] != at:
+            raise ValueError("expected exactly one draw marker on the first handoff step")
+        values = tuple(int(x) for x in records[0][2]["draws"].split(","))
+        if len(values) != count or any(x < 0 or x > 65535 for x in values):
+            raise ValueError("incorrect random draw sequence")
+        found.append(values)
+    if len(found) != 2 or found[0] != found[1]:
+        raise ValueError("policies consumed different draws")
+    return found[0]
+
+
+def measure(root, a, b, prices, reference=None, count=None):
     folder = root / a["seed"]
     end, seat = int(a["sample_ms"]), int(a["seat"])
     paths = [folder / f"{seat}-{r['policy']}" for r in (a, b)]
@@ -63,6 +79,16 @@ def measure(root, a, b, prices):
     order = identity(*logs, seat, end)
     ticks = [(p / "ticks").read_bytes().splitlines() for p in paths]
     verify_ticks(*ticks, order[0]["at_ms"] if order else None)
+    if reference:
+        base = [folder / f"{seat}-{row['policy']}" for row in reference]
+        ordinary = identity(*[(p / "game.log").read_text().splitlines() for p in base], seat, end)
+        if not ordinary or not order or ordinary[0]["at_ms"] != order[0]["at_ms"] or ordinary[1] != order[1]:
+            raise ValueError("repeat changed the first decision or its roster")
+        start = order[0]["at_ms"]
+        for p, recording in zip(base, ticks, strict=True):
+            verify_ticks((p / "ticks").read_bytes().splitlines(), recording, start)
+        verified = draws(logs, seat, start, count)
+        order[0].update(count=count, draws=" ".join(map(str, verified)))
     if not order:
         return
     detail, team = order
@@ -84,13 +110,27 @@ def main():
     parser.add_argument("root", type=Path)
     parser.add_argument("panel", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--reference", type=Path, help="unperturbed paired scores")
+    parser.add_argument("--draws", type=int, choices=range(1, 11))
     args = parser.parse_args()
+    if bool(args.reference) != bool(args.draws):
+        parser.error("a repeat needs both --reference and --draws")
+    reference = {}
+    if args.reference:
+        with args.reference.open() as stream:
+            pairs = town_traffic.paired(list(csv.DictReader(stream)))
+            for a, b in zip(pairs, pairs, strict=True):
+                key = a["seed"], a["seat"]
+                if key in reference:
+                    raise ValueError("ambiguous unperturbed pair")
+                reference[key] = a, b
     prices = transfers.march.escort.exchange.prices()
     rows = []
     with args.panel.open() as stream:
         it = town_traffic.paired(list(csv.DictReader(stream)))
         for a, b in zip(it, it, strict=True):
-            rows.extend(measure(args.root, a, b, prices))
+            base = reference[a["seed"], a["seat"]] if args.reference else None
+            rows.extend(measure(args.root, a, b, prices, base, args.draws))
     if not rows:
         raise ValueError("no combined attack with a complete scoring interval")
     with args.output.open("x", newline="") as stream:

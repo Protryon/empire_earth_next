@@ -1,0 +1,18 @@
+--- a/data/ai/classic_lua/dispatch.lua
++++ b/data/ai/classic_lua/dispatch.lua
+@@ -309,7 +309,14 @@
+             end
+         end
+     end
+-    local own = g.strength or 0
++    local own = 0
++    local guns = require("lib.tactics").SIEGE
++    local cols = ai.get(g.units,{"hp","type","attack","inside"})
++    for i=1,#g.units do
++        if not cols.inside[i] and not guns[cols.type[i]] then
++            own = own + (cols.hp[i] or 0)*(cols.attack[i] or 0)
++        end
++    end
+     local hist = w.fight or {}
+     w.fight = hist
+     hist[#hist+1] = own

@@ -31,6 +31,17 @@ class CombinedTests(unittest.TestCase):
         note, team = study.identity(self.normal, self.combined[:-2], 1, 90)
         self.assertEqual((note["march_ms"], note["marched"], len(team)), (None, 0, 3))
 
+    def test_draws_need_same_values_and_exact_handoff_time(self):
+        row = event(10, "decision.roll draws=0,65535")
+        logs = ([row], [row])
+        self.assertEqual(study.draws(logs, 1, 10, 2), (0, 65535))
+        for other in ([], [row, row], [row.replace("0,65535", "1,65535")],
+                      [row.replace("0,65535", "0")], [row.replace("p1", "p2")]):
+            with self.subTest(other=other), self.assertRaises(ValueError):
+                study.draws(([row], other), 1, 10, 2)
+        with self.assertRaises(ValueError):
+            study.draws(logs, 1, 11, 2)
+
     def test_check_both_groups(self):
         for i, old, new in [(0, "unit=4", "unit=19"), (1, "unit=5", "unit=4"),
                             (2, "unit=18", "unit=3"), (3, "joined=1", "joined=2"),

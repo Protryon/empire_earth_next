@@ -1,0 +1,45 @@
+--- a/data/ai/classic_lua/dispatch.lua
++++ b/data/ai/classic_lua/dispatch.lua
+@@ -297,6 +297,31 @@
+     if n >= 3 and ai.reach(g.cx, g.cy, s.x, s.y) then return s.x, s.y end
+ end
+
++local function overwhelmed(g,w)
++    local ids = ai.seen{enemy=true,armed=true,near={g.cx,g.cy,12}}
++    local enemy = 0
++    if #ids > 0 then
++        local cols = ai.get(ids,{"hp","category","attack","inside"})
++        for i=1,#ids do
++            local k = cols.category[i]
++            if not cols.inside[i] and (k=="soldier" or k=="hero" or k=="siege") then
++                enemy = enemy + (cols.hp[i] or 0) * (cols.attack[i] or 0)
++            end
++        end
++    end
++    local own = g.strength or 0
++    local hist = w.fight or {}
++    w.fight = hist
++    hist[#hist+1] = own
++    if #hist > 6 then table.remove(hist,1) end
++    w.behind = enemy*2 > own*3 and (w.behind or 0)+1 or 0
++    local heavy = #hist==6 and hist[1]>0 and (hist[1]-own)*5 >= hist[1] and enemy*2 >= own
++    print(string.format("classic_lua strategy.judge id=%d n=%d own=%d enemy=%d earlier=%d alarms=%d",
++        g.id,#g.units,own,enemy,hist[1],w.behind))
++    if w.behind>=2 then return "losing" end
++    if heavy then return "attrition" end
++end
++
+ function D.review(memory, g)
+     local s = memory.dispatch
+     if not s then return end
+@@ -321,6 +346,10 @@
+     end
+     if s.time < (w.next_check or 0) then return end
+     w.next_check = s.time + 5000
++    if g.task == "attack" and require("classic_lua.units").hire_for_jobs(memory) and not home(memory,g.cx,g.cy,CORE) then
++        local reason = overwhelmed(g,w)
++        if reason then return reason end
++    end
+     local left = math.max(math.abs(g.cx - w.x), math.abs(g.cy - w.y))
+     if not w.best or left <= w.best - 2 then
+         w.best, w.since = left, s.time
