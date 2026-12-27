@@ -4322,8 +4322,8 @@ end
 -- buildings, but nothing that a known tower other than itself covers (g.cover_max: the town is taken from its edges;
 -- Age of AI's paleolithic towers killed most of a push that chased its soldiers into them).
 -- - Ahead (looked at every PUSH.check_ms from the Stone Age and PUSH.start, no push out): at least PUSH.min soldiers at
---   home (the pool, the free soldiers, the land army groups at home that are not attacking), their strength (hit
---   points x attack) PUSH.ratio percent of the enemy's known army (the memory's soldiers, or the strength last seen
+--   home (the pool, free soldiers and land groups at home outside combat). Strategy compares strength (hp x
+--   attack) at its chosen margin to the known enemy army (the memory's soldiers, or the strength last seen
 --   at once, the larger) plus its known towers within PUSH.town_r of the place (hit points x attack / PUSH.tower_k);
 --   not an epoch behind it, and at least as many citizens as the most it was seen with at once (fogged: what the
 --   player saw, a lower bound). The place: the enemy's town as last seen, else its nearest known building (many
@@ -4390,23 +4390,24 @@ local function push_candidates(view, a)
             end
         end
     end
-    local out, str = {}, 0
-    if #ids == 0 then
-        return out, 0
-    end
+    local out, strength, classes = {}, {}, {}
+    if #ids == 0 then return out, strength, classes end
     local land = ai.tile(view.town_x, view.town_y)
     land = land and land.continent or 0
-    local cols = ai.get(ids, {"hp", "attack", "x", "y", "inside"})
+    local cols = ai.get(ids, {"hp", "attack", "x", "y", "inside", "type"})
     for k, id in ipairs(ids) do
         if cols.hp[k] ~= nil and cols.inside[k] == nil and #out < o.max * 2 then
             local t = ai.tile(cols.x[k], cols.y[k])
             if t ~= nil and (land == 0 or t.continent == land) then
                 out[#out + 1] = id
-                str = str + cols.hp[k] * (cols.attack[k] or 0)
+                -- The first n are the ones send_push will take. The
+                -- player can price any such column without the guard.
+                strength[#out] = (strength[#out-1] or 0) + cols.hp[k] * (cols.attack[k] or 0)
+                classes[#out] = cols.type[k]
             end
         end
     end
-    return out, str
+    return out, strength, classes
 end
 
 -- the push's enemy and place: the nearest enemy whose town (as last seen) is on the own land; one whose town was never

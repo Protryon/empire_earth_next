@@ -316,6 +316,14 @@ function M.reinforce(view, memory, a)
     ARMY.specials(view, memory)
 end
 
+-- Decide how large a lead the departing troops need. An economy
+-- that can replace the column quickly can press a smaller advantage.
+function M.push_margin(seconds, sites, trainable, n)
+    if not seconds or seconds > 360 or sites < 2 then return ARMY.PUSH.ratio end
+    if seconds <= 240 and sites >= 3 and trainable * 4 >= n * 3 then return 125 end
+    return 150
+end
+
 -- Check the large assault first. An active push or a force being held
 -- for it takes precedence over a small raid. Tactics continue to drive
 -- existing columns even when strategy has suspended new departures.
@@ -362,19 +370,27 @@ function M.push(view, memory)
     a.cit_seen[e.player] = peak
     if (e.epoch or 0) > view.epoch then return "epoch" end
     if view.citizens < peak then return "citizens", view.citizens, peak end
-    local ids, own = ARMY.push_candidates(view, a)
+    local ids, strength, classes = ARMY.push_candidates(view, a)
     if #ids < o.min then return "muster", #ids, o.min end
-    local enemy, towers = ARMY.resistance(view, memory, e, bx, by)
-    local ahead = own * 100 >= (enemy + towers) * o.ratio
-    if view.time % 60000 < o.check_ms then
-        print(string.format("classic_lua army.push look n=%d own=%d army=%d towers=%d ratio=%d cit=%d/%d epoch=%d/%d%s",
-            #ids, own, enemy, towers, (own * 100) // math.max(enemy + towers, 1), view.citizens,
-            peak, view.epoch, e.epoch or 0, ahead and " ahead" or ""))
-    end
-    if not ahead then return "strength" end
     local keep = math.max(o.keep_min, #ids * o.keep_pct // 100)
     local n = math.min(o.max, #ids - keep)
     if n < o.min then return "reserve", n, o.min end
+    local enemy, towers = ARMY.resistance(view, memory, e, bx, by)
+    local seconds, sites, trainable, slow
+    local own, margin = strength[#ids], o.ratio
+    if view.era >= ERA.bronze and view.era <= ERA.industrial and U.hire_for_jobs(memory) then
+        own = strength[n]
+        seconds, sites, trainable, slow = P.replacement(view, classes, n)
+        margin = M.push_margin(seconds, sites, trainable, n)
+    end
+    local ahead = own * 100 >= (enemy + towers) * margin
+    if view.time % 60000 < o.check_ms or ahead and not G.role(a, "raid") then
+        print(string.format("classic_lua army.push look n=%d own=%d army=%d towers=%d ratio=%d cit=%d/%d epoch=%d/%d send=%d power=%d margin=%d pay=%d slow=%s sites=%d trainable=%d%s",
+            #ids, own, enemy, towers, (own * 100) // math.max(enemy + towers, 1), view.citizens,
+            peak, view.epoch, e.epoch or 0, n, strength[n], margin, seconds or -1, slow or "off",
+            sites or 0, trainable or 0, ahead and " ahead" or ""))
+    end
+    if not ahead then return "strength" end
     -- Reserve the pool only for an assault we can actually send.
     a.push_hold = true
     if G.role(a, "raid") then return "raid" end

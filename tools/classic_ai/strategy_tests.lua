@@ -12,6 +12,39 @@ local A = require("classic_lua.army")
 local R = require("classic_lua.resource")
 local T = require("classic_lua.tune")
 local ERA = require("lib.era")
+do
+    local P = require("classic_lua.purchasing")
+    local U = require("classic_lua.units")
+    local price, tech, producers = U.cost, U.class_tech, U.producers
+    local view = {income={food=300, iron=25, gold=30}, stock={iron=50000}}
+    local classes = {"rider", "pike", "pike", "old", "guard"}
+    function U.cost(name)
+        assert(name ~= "guard", "the reserve stays home")
+        if name == "rider" then return {gold=50, food=30} end
+        return {food=30, iron=30}
+    end
+    function U.class_tech(_, name) return {producible=true, obsolete=name=="old"} end
+    function U.producers(_, name, built)
+        assert(built and name ~= "old")
+        if name == "rider" then return {{id=1}, {id=2}} end
+        return {{id=2}, {id=3}}
+    end
+    local seconds, sites, ready, metal = P.replacement(view, classes, 4)
+    assert(seconds == 216 and sites == 3 and ready == 3 and metal == "iron")
+    assert(S.push_margin(seconds, sites, ready, 4) == 125)
+    assert(S.push_margin(240, 3, 2, 4) == 150)
+    assert(S.push_margin(240, 2, 4, 4) == 150)
+    assert(S.push_margin(241, 3, 4, 4) == 150)
+    assert(S.push_margin(360, 3, 4, 4) == 150)
+    assert(S.push_margin(361, 3, 4, 4) == 200 and S.push_margin(12, 1, 4, 4) == 200)
+    view.income.iron = 23
+    assert(P.replacement(view, classes, 4) == 235, "round the refill up")
+    view.income.iron = 0
+    seconds, sites, ready, metal = P.replacement(view, classes, 4)
+    assert(seconds == nil and metal == "iron" and S.push_margin(seconds, sites, ready, 4) == 200)
+    U.cost, U.class_tech, U.producers = price, tech, producers
+end
+
 -- Releasing a retreat must preserve forced walks. A pending withdrawal
 -- from an old save gets a deadline on its first review, exactly once.
 do
@@ -79,9 +112,10 @@ do
     for i = 1, 23 do roster[i] = i end
     local view = {time=4000000, town_x=10, era=ERA.bronze, epoch=3, citizens=55}
     local forces = {groups={[1]={role="pool", units=roster}}}
-    local memory = {army=forces, t={}, dispatch={time=view.time, logs={}}}
+    local memory = {army=forces, t={personality={}}, dispatch={time=view.time, logs={}}}
     function A.push_target() return {player=3, citizens_seen=40}, 20, 22 end
-    function A.push_candidates() return roster, 100 end
+    local power = 80
+    function A.push_candidates() return roster, {[20]=power,[#roster]=100}, {} end
     function A.resistance() return 10, 5 end
     function A.send_push(_, _, e, x, y, ids, n)
         assert(e.player == 3 and x == 20 and y == 22 and ids == roster)
@@ -105,7 +139,15 @@ do
     A.muster, A.raid_target, A.send_raid = old_muster, old_target, old_send
     view.time = view.time + A.PUSH.check_ms
     roster[24] = 24
+    local P = require("classic_lua.purchasing")
+    local quote = P.replacement
+    memory.t.personality.demand_split = true
+    function P.replacement(_, _, n) assert(n == 20) return 240, 3, 15, "iron" end
+    power = 18
+    assert(S.push(view, memory) == "strength" and not forces.push_hold)
+    power, view.time = 19, view.time + A.PUSH.check_ms
     assert(S.push(view, memory) == "sent" and launched[1] == 20)
+    P.replacement = quote
     assert(S.raid(view, memory) == "push" and #launched == 1)
     memory.dispatch.time, memory.dispatch.alert = view.time, view.time + 24000
     view.time = view.time + A.PUSH.check_ms

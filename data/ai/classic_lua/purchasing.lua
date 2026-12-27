@@ -104,6 +104,41 @@ function P.force_targets(limit, income, options)
     return target, total
 end
 
+-- Quote the outgoing roster at current prices. Each producer counts
+-- once even when it trains several classes. The last 60 steps give a
+-- resource payback time, not the time to finish the training queues.
+function P.replacement(view, classes, n)
+    local bill, seen, types = {}, {}, {}
+    local sites, trainable = 0, 0
+    for i = 1, n do
+        local name = classes[i]
+        local entry = types[name]
+        if not entry then
+            entry = {cost = U.cost(name)}
+            types[name] = entry
+            local tech = U.class_tech(view, name)
+            if tech and tech.producible and not tech.obsolete then
+                for _, u in ipairs(U.producers(view, name, true)) do
+                    entry.live = true
+                    if not seen[u.id] then seen[u.id], sites = true, sites + 1 end
+                end
+            end
+        end
+        if entry.live then trainable = trainable + 1 end
+        for _, r in ipairs(RES) do bill[r] = (bill[r] or 0) + (entry.cost[r] or 0) end
+    end
+    local seconds, bottleneck = 0, "none"
+    for _, r in ipairs(RES) do
+        local rate, price = view.income[r] or 0, bill[r] or 0
+        if price > 0 then
+            if rate <= 0 then return nil, sites, trainable, r end
+            local wait = (60 * price + rate - 1) // rate
+            if wait > seconds then seconds, bottleneck = wait, r end
+        end
+    end
+    return seconds, sites, trainable, bottleneck
+end
+
 -- Requests describe missing troops *after* dispatch has assigned free
 -- units. Two columns cannot use the same soldier. The army floor can
 -- overlap either column. Apply paid production once to the combined need.
