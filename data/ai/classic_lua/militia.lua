@@ -78,8 +78,13 @@ local function remote_raid(memory, victim)
 end
 
 local function nearest_first(list, x, y)
+    if #list < 2 then return end
+    -- A crowded defense sorts hundreds of units in a single micro
+    -- step. Compute each distance once before the comparisons.
+    local distance = {}
+    for _, u in ipairs(list) do distance[u] = R.d2(u.x, u.y, x, y) end
     table.sort(list, function(a, b)
-        local da, db = R.d2(a.x, a.y, x, y), R.d2(b.x, b.y, x, y)
+        local da, db = distance[a], distance[b]
         if da ~= db then return da < db end
         return a.id < b.id
     end)
