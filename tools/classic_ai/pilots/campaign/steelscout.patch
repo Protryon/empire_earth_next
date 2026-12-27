@@ -1,0 +1,14 @@
+--- a/data/ai/classic_lua/econ.lua
++++ b/data/ai/classic_lua/econ.lua
+@@ -412,6 +412,11 @@
+     end
+     if memory.spears and view.era == ERA.prehistoric then
+         wanted = require("classic_lua.spears").wanted(gatherers)
++        if gatherers >= 15 and view.stock.iron < 150 and wanted.iron < 3 then
++            local source = view.stock.wood >= 300 and "wood" or "food"
++            wanted[source] = wanted[source] - 1
++            wanted.iron = wanted.iron + 1
++        end
+     end
+     rm.wanted = wanted
+     D.needs(view).employment = {workers=gatherers, vacancies=vacancies, food_short=food_short, log=log_demand}

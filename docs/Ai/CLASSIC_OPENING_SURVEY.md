@@ -425,3 +425,76 @@ carrier's class to the object table and stop counting at the sample
 line. Keep the difference between the game's income tally and the
 deliveries in `other_food`. Both analyses use the same half-minute
 observations for the army, fleet and workforce.
+
+## An earlier iron worker
+
+Keep the current assignments. A second early iron worker helped the
+two-scout opening on the first 16 starts. It added little iron to the
+normal opening, and the combination fell behind on fresh maps. In
+[16 direct games](results/classic_iron_duels.csv) the combination won
+three and lost five against current Classic. Eight reached three hours.
+
+Apply [steelscout](../../tools/classic_ai/pilots/campaign/steelscout.patch)
+to `guardbronze` (the [Copper alarm](CLASSIC_COPPER_ALARMS.md)) for the
+single change, or to `twinwatch` above for `twinspear`. In the Prehistoric
+spearman opening with 15–22 gatherers and under 150 iron, request one
+more iron worker. Take one target away from wood if at least 300 wood
+is on hand, otherwise from food. The hiring total stays the same.
+
+### Against the fixed opponent
+
+In the [first 16](results/classic_iron_first16.csv), 3608–3623,
+`twinspear` gained 2,971 mean and 3,776 median over `twinwatch`
+excluding wood at the common sample up to minute 80. It had 15 more
+troops and 5.5 fewer civilian combat deaths on average. Against
+`guardbronze` the same combination gained 8,832 on the first eight,
+lost 7,922 on the next eight, then lost 7,370 on the
+[second 16](results/classic_iron_second16.csv), 3624–3639. A drop of
+that size across 13 of the last 16 starts is hard to explain with one
+bad map.
+
+Both panels alternate high and low starts. Compare each variant to
+`guardbronze` on all 32. Entries are changes in the mean and median.
+
+| Measure | Iron alone | Scouts and iron |
+| --- | ---: | ---: |
+| Iron delivered before Stone | +3.7 / 0 | +3.2 / −7.5 |
+| Seconds to Stone | −3.5 / 0 | −8.6 / −16.9 |
+| Land food delivered by 40 | −57 / 0 | +79 / +31 |
+| Fish delivered by 40 | −34 / 0 | +10 / +10 |
+| Workers by 40 | −2.6 / −2 | +0.5 / +0.5 |
+| Workers by 80 | +1 / 0 | −7.6 / −10 |
+| Troops by 80 | +0.2 / 0 | −0.5 / +3.5 |
+| Civilian combat deaths | +4.3 / 0 | +7.8 / +1 |
+| Raw military exchange | −378 / 0 | −211 / +195 |
+| Income-adjusted exchange excluding stored wood | −557 / 0 | −562 / −81 |
+| Lead excluding growth in stored wood | −2,141 / −2,470 | −4,266 / −3,367 |
+| Lead excluding all wood | −2,263 / −2,002 | −3,458 / −3,023 |
+
+The combined trial lost ground excluding wood at both stock levels
+(−2,408 with 400 opening wood, −4,508 with 750). Treat a missing
+minute-80 delivery field as unobserved. Two games ended before that
+sample, and the score uses the last common observation of each pair.
+Keep the early gain in perspective. The combination reached Stone
+about 17 seconds sooner at the median, with half an extra worker and
+half an extra soldier at 40. Its later losses deserve a separate look.
+
+### Direct games
+
+Use `classic_generations.py` with label `duelspear` and seeds 3640–3647,
+with and without `--at-seconds 4800`. Swap the two controllers on each
+map, leaving civilizations, bonuses, starting resources and seats fixed.
+`twinspear` is the scored side. These figures are actual leads over
+`guardbronze`, unlike the changes against the common opponent above.
+
+| Lead | [Minute 80](results/classic_iron_duels_80.csv) | [End or minute 180](results/classic_iron_duels.csv) |
+| --- | ---: | ---: |
+| Excluding growth in stored wood, mean / median | −1,527 / −3,897 | −970 / −861 |
+| Excluding all wood, mean / median | −1,047 / −758 | +782 / −1,439 |
+| Raw military exchange, mean / median | −239 / −280 | +1,500 / +488 |
+
+All 16 games were still running at 80. In the end, averaging both
+seats per map gave each opening the larger wood-free lead on four
+maps. On 3643 and 3647 the winner flipped with the seats. Late
+military success sometimes made up for a weak opening. These games
+give little reason to change the default worker split.
