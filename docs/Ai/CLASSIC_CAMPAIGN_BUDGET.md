@@ -1,0 +1,278 @@
+# Paying for defense and choosing battles
+
+Use [relative military exchange](CLASSIC_EXCHANGE.md) to assess the
+strategy across a full game. A defender can still make a bad tactical
+choice while fighting for a wealthy player. Price that local fight
+using raw exchange and follow the actual objective. Only the analyst
+can see both players' deposits. The player can observe its own income,
+producers and units, enemy sightings and remembered defenses.
+
+## Which battles to take
+
+For a large push from Bronze through Industrial in the standard
+land economy, price the units about to depart. Keep the home guard
+and anyone over the 48-unit limit out of both the bill and the
+strength calculation. Count every proposed unit, even if damaged
+or obsolete. For each resource, divide the cost at current prices
+by deposits over the last 60 AI steps. The largest ratio is the
+time to replace the resources, in income windows of about a minute.
+The measure excludes stock and the time spent in training queues.
+Count each completed producer once across eligible classes.
+
+| Income and production | Required power against the army and towers |
+|---|---:|
+| At most four windows, three or more producers and at least 75% of the force still trainable | 125% |
+| Other cases up to six windows with at least two producers | 150% |
+| Slower, missing income for a needed resource, or fewer producers | 200% |
+
+Power adds current hit points times attack for each soldier. The
+known enemy army and nearby towers retain the previous valuation.
+The home alert, target, population, epoch and cooldown tests still
+apply. A small raid can still strike an exposed mine. Other ages,
+Deathmatch, islands, planets and personalities outside the split
+economy retain the previous launch rule.
+
+Read `army.push look` with `army.push sent`. The review names
+the candidate pool `n`, proposed count `send`, strength of that
+column `power`, required percentage `margin`, estimated replacement
+seconds `pay`, limiting resource `slow`, distinct producers `sites`
+and replaceable headcount `trainable`. Missing income gives
+`pay=-1`. Outside the pricing rule `slow=off` and the strength
+test still uses the eligible pool. A review can pass while another
+operation is out. Count departures from the second message only.
+
+### Matched games
+
+[Sixteen maps](results/classic_afford.csv) compare 770d1320b5
+(`field`) with fe967bc688 (`afford`). Use the
+[standard starts and seats](CLASSIC_PURCHASING.md#reproduction).
+Both finished with four wins, two losses and ten time limits. Both
+reached Bronze by the shared cutoff on the same 14 maps with the
+same timing. Seven maps improved both measures of military trade,
+two regressed and seven had unchanged trade.
+
+| Change per map | Mean | Median |
+|---|---:|---:|
+| Relative military exchange | +1,221 | 0 |
+| Relative trade in the last ten minutes | −456 | 0 |
+| Raw military exchange | +1,047 | 0 |
+| Deposits | −583 | 0 |
+| Net advantage after losses | +3,248 | 0 |
+| Civilian combat deaths | −0.94 | 0 |
+| Enemy civilian combat deaths | +15.5 | 0 |
+| Workers | +3.62 | 0 |
+| Soldiers | +18.38 | 0 |
+
+[Departure records](results/classic_afford_departures.csv) count
+42 → 34 pushes, 292 → 301 raids and zero new sorties during alerts.
+The previous rule included the guard and surplus units when deciding
+whether to send. Eight departing columns had less than 125% of the
+estimated resistance. The new rule sent none that weak. Of the 31
+priced departures, eight used the 125% margin, 14 used 150% and nine
+used 200%. All had exactly the proposed strength and headcount.
+Eleven would have missed a fixed 200% test on the departing troops.
+
+Completed enemy buildings lost to the candidate rose from 975 to
+1,165, including 80 → 111 guard towers and 45 → 51 walls and gates.
+This counts all losses credited to our seat by the common sample.
+Any friendly unit could have made the final hit. Trade regressed on
+2940 and 2943, and on 2939 we lost 18 more civilians despite stronger
+trade. The late trade and unused troops warrant further tests.
+
+### How the rules were chosen
+
+The [small screens](results/classic_pressure_assaults.csv)
+start with 2935, 2947, 2932 and 2941. The second set uses 2942,
+2939, 2944 and 2943. These eight maps appear in the sixteen above.
+Compare each trial with `field`. Each pair of numbers shows the
+mean and median change in relative military exchange.
+
+| Rule | First four | Second four |
+|---|---:|---:|
+| Ease the mobile strength requirement for fast replacement only | 0 / 0 | |
+| Veto expensive pushes and some town raids | −3,639 / 0 | |
+| Apply 200% to actual troops leaving | +4,282 / +1,913 | −386 / −721 |
+| Set the margin by replacement time | +4,053 / +2,422 | +1,365 / +1,916 |
+
+The first two trials used the previous pool test as a starting
+point. The first left the tower requirement alone. The second
+added a strength veto in poor circumstances for a push or a raid
+heading to the known town. It cost 15,888 relative exchange on
+2935. The last two use only the departing force. The production
+implementation of the last trial matched the pilot's ticks and
+economy tables on all eight maps.
+
+### Siege requests
+
+When the enemy has towers, a column that can replace its resource
+cost in six windows and beat the known mobile force by 25% can
+request two to four ranged siege weapons. In the broad `battery`
+pilot, strategy also moves eligible guns forward in the roster
+and permits an armed attack at a lower threshold. The
+`purchaseonly` pilot removes both changes to launch decisions.
+The `assemble` pilot allows up to 150 seconds to gather the guns
+and sets a higher inventory ceiling. These three tests used the
+previous launch rule as their base.
+
+| First four | Relative trade | Raw trade | Deposits | Civilian losses | Army |
+|---|---:|---:|---:|---:|---:|
+| Broad pilot | +10,038 / +9,956 | +7,081 / +7,185 | +5,129 / +2,244 | −3 / −4.5 | +20 / +23 |
+| Purchase only | +12,265 / +14,411 | +8,941 / +10,905 | +5,863 / +2,730 | −8.25 / −6 | +17.25 / +28.5 |
+| Wait to assemble | +8,645 / +6,815 | +7,700 / +9,345 | +5,537 / +189 | −9.75 / +4.5 | −40.75 / −36 |
+
+The [instrumented runs](results/classic_battery_departures.csv)
+matched the corresponding game ticks and economy tables exactly.
+In the target eras Classic owned a siege weapon at 11 of 14 push
+departures. Only one departure had an unassigned weapon. Two of
+13 attacks against known towers left with a gun. None had a pair.
+The broad pilot sent guns with six of 12 fortified attacks and
+three left with at least two. Enemy towers lost rose from 23 to 55,
+walls and gates from 14 to 37. These counts stop at the last shared
+sample, including on 2932 where both the broad and purchase-only
+variants won and the original timed out.
+
+## The staffing gap
+
+Strategy preserves the due time of an attack postponed during a home
+alert. Purchasing normally enables worker production only when the
+next attack is sufficiently far away. On 2936 and 2946 that timer was
+overdue even though dispatch had suspended departures. We found 15
+and 17 half-minute observations respectively with unfilled jobs,
+population room, food for a hire, no paid or pending hire and the
+worker rule disabled during an alert. On 2936 at 98.5 minutes the gap
+was 48 with 6,261 food and two completed producers. These observations
+can cover a single long delay.
+
+[The paired records](results/classic_pressure_defense.csv) include the
+two losses above and controls on 2935 and 2943. For each metric the
+first number is the mean paired change, the second the median.
+Positive civilian losses mean more citizens died in combat.
+
+| Trial | Relative trade | Raw trade | Deposits | Civilian losses | Workers |
+|---|---:|---:|---:|---:|---:|
+| Allow the usual hire batch during defense | +3,050 / +3,473 | +1,739 / +1,605 | +1,292 / −111 | +18.75 / +17 | −4.25 / −2 |
+| One per covered idle center | +1,008 / +2,508 | −340 / +1,868 | +2,781 / +602 | +22.75 / +19.5 | −7.5 / −6 |
+| Ignore the attack timer for worker eligibility | −2,340 / +2,330 | −2,528 / +268 | −4,495 / −417 | +44.25 / +22.5 | −16.75 / −4.5 |
+| Also ignore the timer for advancing | −3,522 / +2,628 | −3,315 / +773 | −4,762 / −417 | +54.75 / +27.5 | −17.25 / −9 |
+
+The usual batch on 2936 raised hires during the collapse from 59
+to 94. Combat deaths increased from 84 to 118. A covered training
+site still leaves the next walk and the workplace to defend.
+The two eligibility changes hurt 2935 particularly badly, costing
+179 and 211 additional civilian lives. Changing permission to
+recruit affects other choices in the personality budget. Continue
+investigating worker safety independently of the need for replacements.
+
+## Defenders during an advance
+
+On 2936 Classic stopped training soldiers for roughly ten minutes
+while it was saving for Bronze. At minute 80 it had one soldier, 101
+workers and over 4,000 food. Both iron and gold still fell short of
+the 1,320 reserve. The emergency rule could lend a limited amount
+to an existing request. It did not look for an affordable alternative
+when that line was blocked.
+
+The trials check every five game seconds from Copper during a home
+alert with fewer than eight soldiers, estimated threats stronger than
+our army and no military training in progress. Apply the usual orders
+first. An alternative must use a free producer, be trainable and
+affordable now, and leave at least two citizen food costs. Each
+accepted soldier is accounted for once.
+
+* **alternate** requires the full advance reserve on each resource
+  the candidate costs. The first free choice on 2936 came at
+  86:40.226. Classic trained a maceman. It held out another nine
+  minutes before losing and still had no workers at the shared cutoff.
+* **payback** projects the longest remaining wait by resource from the
+  last 60 AI steps, capped at ten minutes. For each resource the
+  soldier would take below reserve, require at least twice that price
+  in recent income. The remaining deficit must be recoverable one
+  minute before the projected deadline. The first order was a bowman
+  at 79:40.592, followed by a maceman. At minute 110 Classic had 94
+  workers, seven troops and Bronze. The original still had 50 workers,
+  three troops and Copper. At the common cutoff it had 49 more
+  workers, 88 fewer civilian combat deaths, 16 fewer buildings lost,
+  12,232 more deposits, +6,880 raw and +9,069 relative exchange.
+  It still lost, 15 minutes 11 seconds later.
+* **bunker** also admits an existing request and permits a dip into
+  the reserve with fewer than four soldiers even if the resource
+  cannot be replenished in time. On 2936 it failed to reach Bronze
+  at the common cutoff and saved fewer citizens than the forecast.
+  On 2902 the six extra orders used scarce gold and the town fell
+  almost eight minutes earlier. It had 22 fewer workers at the
+  matched cutoff despite recording 21 fewer civilian deaths.
+
+Only 2936 changed in the first four forecast games. Another four
+Low starts on 2902, 2903, 2909 and 2913 matched the original. The
+checks fired on 2902 and 2909 but found no eligible purchase.
+These maps come from earlier experiments with collapsed towns and
+use today's policies. The median effect of each trial was zero.
+The evidence for the forecast so far is the recovery on 2936.
+
+### Copper offsets
+
+[Matched draws](results/classic_defense_offsets.csv) vary the stream
+at Copper by 0, 1, 5 and 10 draws. The forecasts on 2902 still placed
+no alternative orders. On 2936 the corresponding changes in relative
+exchange were +9,069, +2,918, +2,132 and −8,928. The last one turned
+a loss into a time limit and preserved 107 more workers. Offset five
+cost 46 workers despite the better trade. Across those four versions
+of 2936 the mean and median net advantage after losses improved by
+10,521 and 10,382, respectively. Civilian deaths fell by 37.25 and
+46. This is still one responsive map.
+
+## Replaying the screens
+
+Use the [disk-backed PGO setup](CLASSIC_PURCHASING.md#reproduction),
+the same a45d2e32fc opponent, prehistory start, three-hour limit and
+`EE_AI_EXP=deposits,spending`. The seat is one plus seed modulo two.
+Use High on 2946, 2935, 2932, 2942 and 2944. Use Low on the other
+maps in these screens. Use the [pilot patches](../../tools/classic_ai/pilots/campaign)
+in a clean exported tree. Each name below is the patch filename
+without the extension.
+
+* The diagnostic `laborwindow`, direct `workforce` and `guardedhire`
+  each start at c0499632ad (`pipeline`).
+* Start `hireclock`, `econclock` or `alternate` at 770d1320b5
+  (`field`). The two baselines have identical ticks on the first
+  four staffing maps.
+* Apply `payback` after `alternate` and `bunker` after `payback`.
+  The five emergency tests use 2946, 2936, 2935, 2902 and 2909.
+  For the offset pairs, apply [copper_roll.py](../../tools/classic_ai/pilots/recovery/copper_roll.py)
+  to both strategy modules using the same positive offset. Zero uses
+  the original modules. The receipts agree on the tick and the
+  draws for each nonzero pair.
+* Start `readiness` or `gunsight` at `field`. After `readiness`
+  apply one of `initiative`, `selective`, `strictpower`, `sliding`
+  or `battery`. After `battery` optionally apply one of `assemble`,
+  `purchaseonly` or `batwatch`. The two instrumented overlays are
+  `gunsight` for `field` and `batwatch` for `battery`.
+
+For example, run from the repository root with an unused work directory.
+
+```sh
+work=$(mktemp -d ./trial.XXXXXXXX)
+git archive 770d1320b5 data/ai/classic_lua data/ai/lib/groups.lua | tar -x -C "$work"
+for rule in alternate payback
+do
+    patch -s -d "$work" -p1 < "tools/classic_ai/pilots/campaign/$rule.patch"
+done
+```
+
+Use the resulting modules for the candidate only. Each half of a pair
+shares the last complete simultaneous sample. Read the result and end
+time for each complete game separately.
+
+Use [campaign_orders.py](../../tools/classic_ai/campaign_orders.py)
+with a panel from [dispatch_panel.py](../../tools/classic_ai/dispatch_panel.py)
+to compare departures. A policy without a gun count or an audit
+contributes to the number of attacks and measured power only.
+Use `push_observed` or `raid_observed` as the denominator for armed
+departures. Use the number of audited departures for ownership
+and training. The instrumented policy must reproduce the recorded
+ticks and economy before the extra information is used.
+
+```sh
+python3 -IB tools/classic_ai/campaign_orders.py runs battery4.csv departures.csv \
+    --recording field gunsight --recording battery batwatch
+```

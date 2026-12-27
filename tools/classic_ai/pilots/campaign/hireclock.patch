@@ -1,0 +1,26 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -257,11 +257,11 @@
+ -- Which optional requests may enter this cycle? Keep the Classic personality
+ -- limits and tie breaks. Urgent responses and previously accepted orders do
+ -- not have to win another place in this list to continue.
+-function P.eligible(stock, b, until_attack, until_advance, damaged)
++function P.eligible(stock, b, until_attack, until_advance, damaged, defending)
+     local peace = until_attack > b.manager_attack_wait * 1000
+     local equipment = math.min(stock.food, stock.gold, stock.iron)
+     return {
+-        workers = peace and stock.food >= (b.enable_stock_production or 0),
++        workers = (peace or defending) and stock.food >= (b.enable_stock_production or 0),
+         settle = stock.wood >= (b.enable_stock_resource or 0),
+         advance = peace and until_advance < b.manager_epoch_advance_wait * 1000,
+         defense = damaged or equipment >= (b.enable_stock_defense or 0),
+@@ -305,7 +305,8 @@
+         end
+     else
+         local eligible = P.eligible(view.stock, b, math.max(0, cp.next_attack - view.time),
+-            math.max(0, civ.next_advance - view.time), cp.building_damaged or cp.citizen_damaged)
++            math.max(0, civ.next_advance - view.time), cp.building_damaged or cp.citizen_damaged,
++            U.hire_for_jobs(memory) and view.era >= ERA.stone and D.home_under_attack(memory))
+         enabled = select_rules(priorities[cp.combat_state] or priorities[2], eligible, b.max_enabled_managers + 1)
+     end
+     civ.enabled_advance = enabled.advance or false

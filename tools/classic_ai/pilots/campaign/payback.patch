@@ -1,0 +1,47 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1032,6 +1032,25 @@
+         or U.military_in_production_now(view) > 0 then return end
+     local share, goal = P.reserve_share(view, memory)
+     if not goal or share ~= 1000 then return end
++    local deadline = 0
++    for _, r in ipairs(RES) do
++        local short = (goal[r] or 0) - view.stock[r]
++        if short > 0 then
++            local rate = view.income[r] or 0
++            deadline = math.max(deadline, rate > 0 and (60 * short) // rate or 600)
++        end
++    end
++    deadline = math.min(deadline, 600)
++    local function early(cost)
++        for _, r in ipairs(RES) do
++            local price, rate = cost[r] or 0, view.income[r] or 0
++            local short = (goal[r] or 0) - view.stock[r] + price
++            if price > 0 and short > 0 and (rate < 2 * price or 60 * short > (deadline - 60) * rate) then
++                return false
++            end
++        end
++        return true
++    end
+     local safe = 2 * (U.cost(C.citizen).food or 0)
+     local best, value, reasons = nil, 0, {}
+     for _, spec in ipairs(view.costs or {}) do
+@@ -1047,6 +1066,9 @@
+                     end
+                     local block = draws_on(view.stock, cost, 1, goal, share)
+                     local allowed, why = P.can_afford(view, memory, cost, 1, name)
++                    if block and (allowed or why == "reserve_" .. block) and early(cost) then
++                        block, allowed = nil, true
++                    end
+                     local now = ai.techs{id = t.id}[1]
+                     local reason = not free and "busy" or block or (not allowed and why) or
+                         (view.stock.food - (cost.food or 0) < safe and "labor") or
+@@ -1063,7 +1085,7 @@
+     print(string.format("classic_lua alternate.check army=%d options=%s", view.army_count, table.concat(reasons, ",")))
+     if best and true and start_production(view, memory, {class = best}, 1, true, "emergency") == 1 then
+         P.add_costs(memory, U.ledger_cost(best), 1)
+-        print(string.format("classic_lua alternate.train army=%d class=%s", view.army_count, best))
++        print(string.format("classic_lua alternate.train army=%d class=%s horizon=%d iron=%d/%d gold=%d/%d", view.army_count, best, deadline, goal.iron or 0, view.income.iron, goal.gold or 0, view.income.gold))
+         return true
+     end
+ end

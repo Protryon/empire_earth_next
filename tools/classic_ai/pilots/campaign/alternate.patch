@@ -1,0 +1,66 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1019,8 +1019,53 @@
+                 if q.n == 0 then table.remove(list, k) end
+                 return
+             end
+         end
++    end
++end
++
++-- A contested advance can leave the favorite line blocked on one
++-- metal while the barracks and the other metal are both available.
++local function alternate(view, memory, um)
++    if view.era < ERA.copper or not U.hire_for_jobs(memory) or view.time % 5000 > 1050
++        or not D.home_under_attack(memory) or view.army_count >= 8
++        or view.threat_strength <= view.army_strength
++        or U.military_in_production_now(view) > 0 then return end
++    local share, goal = P.reserve_share(view, memory)
++    if not goal or share ~= 1000 then return end
++    local safe = 2 * (U.cost(C.citizen).food or 0)
++    local best, value, reasons = nil, 0, {}
++    for _, spec in ipairs(view.costs or {}) do
++        local name = spec.type
++        if spec.military and not spec.building and (um.waiting[name] or 0) == 0 then
++            local c = R.class_of(name)
++            if c.category == "soldier" and c.domain == "land" and require("classic_lua.army").favorite_land_ok(name) then
++                local t = U.class_tech(view, name)
++                if t and not t.obsolete and t.producible then
++                    local cost, free = U.cost(name), false
++                    for _, producer in ipairs(U.producers(view, name, true)) do
++                        if producer.queue == 0 then free = true; break end
++                    end
++                    local block = draws_on(view.stock, cost, 1, goal, share)
++                    local allowed, why = P.can_afford(view, memory, cost, 1, name)
++                    local now = ai.techs{id = t.id}[1]
++                    local reason = not free and "busy" or block or (not allowed and why) or
++                        (view.stock.food - (cost.food or 0) < safe and "labor") or
++                        (not (now and now.producible and now.affordable) and "tech")
++                    reasons[#reasons+1] = name .. "/" .. (reason or "open")
++                    if not reason then
++                        local score = (c.epoch or 0) * 1000 + (c.attack or 0)
++                        if score > value then best, value = name, score end
++                    end
++                end
++            end
++        end
++    end
++    print(string.format("classic_lua alternate.check army=%d options=%s", view.army_count, table.concat(reasons, ",")))
++    if best and true and start_production(view, memory, {class = best}, 1, true, "emergency") == 1 then
++        P.add_costs(memory, U.ledger_cost(best), 1)
++        print(string.format("classic_lua alternate.train army=%d class=%s", view.army_count, best))
++        return true
+     end
+ end
+
+ -- A remembered wall or gate can justify one ranged weapon once the
+@@ -1392,8 +1437,9 @@
+             if list[i].n == 0 then table.remove(list, i) end
+         end
+     end
+     if room > 0 then relief(view, memory, um) end
++    if room > 0 and alternate(view, memory, um) then room = room - 1 end
+     wall_gun(view, memory, um, room)
+ end
+
+ -- Matching open orders to dispatch

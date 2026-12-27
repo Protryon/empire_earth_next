@@ -1,0 +1,95 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1443,6 +1443,28 @@
+ function P.reconcile(view, memory, groups, siege, defending)
+     local um = U.state(memory)
+     local wanted, paused = P.requests(groups, siege, defending)
++    local battery = D.needs(view).battery
++    if battery and battery > 0 and not defending then
++        local best, have
++        have = 0
++        for _, name in ipairs(ai.keys(siege)) do
++            have = have + U.count(name)
++            local tech = U.class_tech(view, name)
++            if tech and tech.producible and not tech.obsolete and (not best or tech.epoch > best.epoch) then
++                best = tech
++            end
++        end
++        if best and have < battery then
++            local name = best.makes
++            local increase = math.max(0, battery - have - (wanted.siege[name] or 0))
++            if increase > 0 then
++                wanted.siege[name] = (wanted.siege[name] or 0) + increase
++                if view.time % 10000 < 1050 then
++                    print(string.format("classic_lua pressure.battery class=%s need=%d have=%d", name, increase, have))
++                end
++            end
++        end
++    end
+     view.paused = paused
+     local ordinary, pending, paid = {}, {}, {}
+     view.coverage = {}
+--- a/data/ai/classic_lua/strategy.lua
++++ b/data/ai/classic_lua/strategy.lua
+@@ -321,7 +321,30 @@
+     local sent, seconds, slow, plants, active = P.column(view, ids, n)
+     print(string.format("classic_lua pressure.check kind=%s n=%d total=%d power=%d enemy=%d pay=%d slow=%s plants=%d active=%d",
+         op, n, own, sent, opposition, seconds, slow, plants, active))
+-
++    local strong = seconds <= 240 and plants >= 3 and active * 4 >= n * 3
++    local weak = seconds > 360 or plants < 2
++    return {strong=strong, weak=weak, power=sent, seconds=seconds}
++end
++
++-- Move guns already in the eligible force ahead of the reserve.
++-- Leave fighters at home, and leave other operations alone.
++local function order_battery(ids, n, want)
++    local guns = require("lib.tactics").SIEGE
++    local col, count = ai.get(ids, {"type"}), 0
++    for i = 1, n do
++        if guns[col.type[i]] then count = count + 1 end
++    end
++    local last = n
++    for i = n+1, #ids do
++        if count >= want then break end
++        if guns[col.type[i]] then
++            while last > 0 and guns[col.type[last]] do last = last - 1 end
++            if last <= 0 then break end
++            ids[last], ids[i] = ids[i], ids[last]
++            last, count = last-1, count+1
++        end
++    end
++    return count
+ end
+
+ -- Check the large assault first. An active push or a force being held
+@@ -334,6 +357,9 @@
+         return "unavailable"
+     end
+     local g = G.role(a, "push")
++    if not g and view.time < (a.breach_until or 0) and not Dispatch.home_under_attack(memory) then
++        Dispatch.needs(view).battery = a.breach_guns
++    end
+     if g then
+         a.push_hold = true
+         -- A straggler can keep the group's centre outside the arrival
+@@ -376,7 +402,18 @@
+     local count = math.min(o.max, #ids - math.max(o.keep_min, #ids * o.keep_pct // 100))
+     local mode = count >= o.min and campaign(view, memory, "push", ids, count, own, enemy + towers)
+     local ahead = own * 100 >= (enemy + towers) * o.ratio
+-
++    if mode and towers > 0 and mode.power * 100 >= enemy * 125 and mode.seconds <= 360 and count >= o.min then
++        local want = math.min(4, (count+4)//8)
++        local guns = order_battery(ids, count, want)
++        a.breach_until, a.breach_guns = view.time + 2*o.check_ms, want
++        Dispatch.needs(view).battery = want
++        if guns >= math.min(2, want) and mode.power * 100 >= 150 * enemy + 75 * towers then
++            if not ahead then
++                print(string.format("classic_lua pressure.armed n=%d power=%d enemy=%d towers=%d guns=%d", count, mode.power, enemy, towers, guns))
++            end
++            ahead = true
++        end
++    end
+     if view.time % 60000 < o.check_ms then
+         print(string.format("classic_lua army.push look n=%d own=%d army=%d towers=%d ratio=%d cit=%d/%d epoch=%d/%d%s",
+             #ids, own, enemy, towers, (own * 100) // math.max(enemy + towers, 1), view.citizens,

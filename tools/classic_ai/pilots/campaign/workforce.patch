@@ -1,0 +1,23 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1362,7 +1362,9 @@
+         end
+     end
+     local requested = U.is_requested(memory, C.citizen) or U.is_requested(memory, C.female_citizen)
+-    if room > 0 and um.enabled and not requested and paid == 0 then
++    local recover = U.hire_for_jobs(memory) and D.home_under_attack(memory) and view.era >= ERA.stone
++        and view.stock.food >= (U.cost(C.citizen).food or 0)
++    if room > 0 and (um.enabled or recover) and not requested and paid == 0 then
+         local missing = P.wanted_citizens(view, memory) - U.workers(view, memory)
+         if missing > 0 then
+             local island = memory.t.island
+@@ -1374,6 +1376,9 @@
+                 missing = 5
+             end
+             P.request_unit(view, memory, C.citizen, missing)
++            if not um.enabled and (um.waiting[C.citizen] or 0) > 0 then
++                print(string.format("classic_lua labor.response batch=%d attack=%d", missing, (memory.cp.next_attack - view.time) // 1000))
++            end
+             requested = true
+         end
+     end

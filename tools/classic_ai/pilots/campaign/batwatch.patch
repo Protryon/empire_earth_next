@@ -1,0 +1,50 @@
+--- a/data/ai/classic_lua/strategy.lua
++++ b/data/ai/classic_lua/strategy.lua
+@@ -347,6 +347,31 @@
+     return count
+ end
+
++local function audit_battery(view, memory, kind, ids, n, resistance)
++    if view.era < ERA.bronze or view.era > ERA.industrial or not U.hire_for_jobs(memory) then return end
++    local guns = require("lib.tactics").SIEGE
++    local members, names, total, free, near, sent, pending, paid, can, allowed = {}, {}, 0, 0, 0, 0, 0, 0, 0, 0
++    for k=1,n do members[ids[k]]=true end
++    for _, name in ipairs(ai.keys(guns)) do
++        local t = U.class_tech(view, name)
++        if t and t.producible and not t.obsolete then
++            can = can + 1
++            if P.can_afford(view, memory, U.cost(name), 1, name) then allowed = allowed + 1 end
++        end
++        local all = ai.units{type=name}
++        for _, id in ipairs(all) do
++            if members[id] then sent = sent + 1 end
++        end
++        total = total + #all
++        free = free + #ai.units{type=name, held="engine"}
++        near = near + #ai.units{type=name, held="engine", near={view.town_x,view.town_y,40}}
++        pending = pending + (U.state(memory).waiting[name] or 0)
++        paid = paid + U.production(view, name)
++    end
++    print(string.format("classic_lua battery.audit kind=%s n=%d towers=%d sent=%d total=%d free=%d near=%d pending=%d paid=%d can=%d allowed=%d",
++        kind, n, resistance, sent, total, free, near, pending, paid, can, allowed))
++end
++
+ -- Check the large assault first. An active push or a force being held
+ -- for it takes precedence over a small raid. Tactics continue to drive
+ -- existing columns even when strategy has suspended new departures.
+@@ -426,6 +451,7 @@
+     -- Reserve the pool only for an assault we can actually send.
+     a.push_hold = true
+     if G.role(a, "raid") then return "raid" end
++    audit_battery(view, memory, "push", ids, n, towers)
+     local sent = ARMY.send_push(view, memory, e, bx, by, ids, n, enemy, towers)
+     return "sent", sent, o.min
+ end
+@@ -484,6 +510,7 @@
+     local mode = campaign(view, memory, "raid", ids, n, 0, e.seen_strength or 0)
+
+     for k = available, n + 1, -1 do ids[k] = nil end
++    audit_battery(view, memory, "raid", ids, n, 0)
+     local sent = ARMY.send_raid(view, memory, pool, ids, e, warning, x, y)
+     return "sent", sent, x and 7 or o.min - o.keep
+ end

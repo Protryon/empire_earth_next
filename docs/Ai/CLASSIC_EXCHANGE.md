@@ -50,6 +50,11 @@ discounts and the availability of particular inputs. Food cannot
 replace a shortage of iron or a destroyed barracks. Treat the enemy's
 true deposits as postgame information only.
 
+For a live decision, strategy estimates the resource cost of replacing
+the outgoing force from its own recent deposits and production sites.
+See [which battles to take](CLASSIC_CAMPAIGN_BUDGET.md#which-battles-to-take)
+for that rule and its measurements.
+
 ## Sixteen matched games
 
 [Per-game records](results/classic_strategy_exchange.csv) compare

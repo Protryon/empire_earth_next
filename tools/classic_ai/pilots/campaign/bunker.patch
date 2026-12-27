@@ -1,0 +1,42 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1055,7 +1055,7 @@
+     local best, value, reasons = nil, 0, {}
+     for _, spec in ipairs(view.costs or {}) do
+         local name = spec.type
+-        if spec.military and not spec.building and (um.waiting[name] or 0) == 0 then
++        if spec.military and not spec.building then
+             local c = R.class_of(name)
+             if c.category == "soldier" and c.domain == "land" and require("classic_lua.army").favorite_land_ok(name) then
+                 local t = U.class_tech(view, name)
+@@ -1066,7 +1066,7 @@
+                     end
+                     local block = draws_on(view.stock, cost, 1, goal, share)
+                     local allowed, why = P.can_afford(view, memory, cost, 1, name)
+-                    if block and (allowed or why == "reserve_" .. block) and early(cost) then
++                    if block and (allowed or why == "reserve_" .. block) and (early(cost) or view.army_count < 4) then
+                         block, allowed = nil, true
+                     end
+                     local now = ai.techs{id = t.id}[1]
+@@ -1084,7 +1084,20 @@
+     end
+     print(string.format("classic_lua alternate.check army=%d options=%s", view.army_count, table.concat(reasons, ",")))
+     if best and true and start_production(view, memory, {class = best}, 1, true, "emergency") == 1 then
+-        P.add_costs(memory, U.ledger_cost(best), 1)
++        local found = false
++        for e = 1, view.epoch + 1 do
++            local list = um.req[e]
++            for j, q in ipairs(list) do
++                if q.class == best and q.n > 0 then
++                    q.n = q.n - 1
++                    if q.n == 0 then table.remove(list, j) end
++                    found = true
++                    break
++                end
++            end
++            if found then break end
++        end
++        if not found then P.add_costs(memory, U.ledger_cost(best), 1) end
+         print(string.format("classic_lua alternate.train army=%d class=%s horizon=%d iron=%d/%d gold=%d/%d", view.army_count, best, deadline, goal.iron or 0, view.income.iron, goal.gold or 0, view.income.gold))
+         return true
+     end

@@ -1,0 +1,16 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1362,6 +1362,13 @@
+         end
+     end
+     local requested = U.is_requested(memory, C.citizen) or U.is_requested(memory, C.female_citizen)
++    if view.deferred and view.era >= ERA.stone then
++        local short = P.wanted_citizens(view, memory) - U.workers(view, memory)
++        local available = #U.producers(view, C.citizen, true)
++        local due = (memory.cp.next_attack - view.time) // 1000
++        print(string.format("classic_lua workers.audit gap=%d paid=%d queued=%d room=%d facilities=%d attack=%d home=%d enabled=%d all=%d",
++            short, paid, pending, room, available, due, D.home_under_attack(memory) and 1 or 0, um.enabled and 1 or 0, memory.t.all_managers and 1 or 0))
++    end
+     if room > 0 and um.enabled and not requested and paid == 0 then
+         local missing = P.wanted_citizens(view, memory) - U.workers(view, memory)
+         if missing > 0 then

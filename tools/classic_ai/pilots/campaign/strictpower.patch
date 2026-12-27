@@ -1,0 +1,28 @@
+--- a/data/ai/classic_lua/strategy.lua
++++ b/data/ai/classic_lua/strategy.lua
+@@ -321,7 +321,9 @@
+     local sent, seconds, slow, plants, active = P.column(view, ids, n)
+     print(string.format("classic_lua pressure.check kind=%s n=%d total=%d power=%d enemy=%d pay=%d slow=%s plants=%d active=%d",
+         op, n, own, sent, opposition, seconds, slow, plants, active))
+-
++    local strong = seconds <= 240 and plants >= 3 and active * 4 >= n * 3
++    local weak = seconds > 360 or plants < 2
++    return {strong=strong, weak=weak, power=sent, seconds=seconds}
+ end
+
+ -- Check the large assault first. An active push or a force being held
+@@ -376,7 +378,13 @@
+     local count = math.min(o.max, #ids - math.max(o.keep_min, #ids * o.keep_pct // 100))
+     local mode = count >= o.min and campaign(view, memory, "push", ids, count, own, enemy + towers)
+     local ahead = own * 100 >= (enemy + towers) * o.ratio
+-
++    if mode then
++        local changed = mode.power * 100 >= (enemy + towers) * o.ratio
++        if ahead ~= changed then
++            print(string.format("classic_lua pressure.exact n=%d power=%d enemy=%d towers=%d pay=%d", count, mode.power, enemy, towers, mode.seconds))
++        end
++        ahead = changed
++    end
+     if view.time % 60000 < o.check_ms then
+         print(string.format("classic_lua army.push look n=%d own=%d army=%d towers=%d ratio=%d cit=%d/%d epoch=%d/%d%s",
+             #ids, own, enemy, towers, (own * 100) // math.max(enemy + towers, 1), view.citizens,

@@ -23,6 +23,7 @@ unfilled slots of an active formation. Only strategy imports purchasing.
 | How many workers? | `P.worker_target` and `P.wanted_citizens_now` |
 | Which replacement line? | `P.choose_favorites` rolls each domain at entry and `P.prefer_line` checks the land choice before funding. |
 | How many infantry, riders and guns? | `lines`, `P.army_limit` and `P.force_targets` |
+| How long would replacing a planned assault take? | [`P.replacement` and the strategy thresholds](CLASSIC_CAMPAIGN_BUDGET.md#which-battles-to-take) |
 | How much work should be in training? | `P.pipeline_need` and `P.replenish` |
 | Who needs reinforcements? | `P.requests`, `P.reconcile` and `P.emergency` |
 | In what order are they trained? | `P.train_units` calls `fund`, `standing` and `start_battery`. |

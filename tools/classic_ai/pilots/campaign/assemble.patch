@@ -1,0 +1,131 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1454,9 +1454,9 @@
+                 best = tech
+             end
+         end
+-        if best and have < battery then
++        if best and have < 8 then
+             local name = best.makes
+-            local increase = math.max(0, battery - have - (wanted.siege[name] or 0))
++            local increase = math.max(0, math.min(8-have,battery) - (wanted.siege[name] or 0))
+             if increase > 0 then
+                 wanted.siege[name] = (wanted.siege[name] or 0) + increase
+                 if view.time % 10000 < 1050 then
+--- a/data/ai/classic_lua/strategy.lua
++++ b/data/ai/classic_lua/strategy.lua
+@@ -325,8 +325,55 @@
+     local weak = seconds > 360 or plants < 2
+     return {strong=strong, weak=weak, power=sent, seconds=seconds}
+ end
+
++local function close_assembly(a, now)
++    local g = G.role(a, "breach")
++    if g then G.disband(a,g,true) end
++    if a.assembly then
++        print(string.format("classic_lua assembly.end target=%d",a.assembly.target))
++        a.next_assembly = now + 2 * 60000
++        a.assembly = nil
++    end
++end
++
++local function assemble(view, memory, a)
++    local s = a.assembly
++    if not s then return end
++    if view.time >= s.deadline or Dispatch.home_under_attack(memory)
++        or not Dispatch.objective_ready(memory,s.x,s.y) or G.role(a,"push") then
++        close_assembly(a,view.time)
++        return
++    end
++    local guns, g = require("lib.tactics").SIEGE, G.role(a,"breach")
++    local count = g and #g.units or 0
++    local choose, seen = {}, {}
++    local function add(id)
++        if count + #choose >= s.want or seen[id] then return end
++        local u=ai.unit(id)
++        if u and guns[u.type] and u.inside==nil and (u.x-view.town_x)^2+(u.y-view.town_y)^2 <= 35^2
++          and ai.reach(view.town_x,view.town_y,u.x,u.y) then
++            choose[#choose+1],seen[id]=id,true
++        end
++    end
++    if count < s.want then
++        local pool = G.role(a,"pool")
++        if pool then for _,id in ipairs(pool.units) do add(id) end end
++        for _,name in ipairs(ai.keys(guns)) do
++            for _,id in ipairs(ai.units{type=name,held="engine",near={view.town_x,view.town_y,35}}) do add(id) end
++        end
++    end
++    if #choose > 0 then
++        if not g then
++            g=G.create(a,{role="breach",task="defend",x=view.town_x,y=view.town_y,radius=8})
++            g.mission=1
++        end
++        G.add(a,g,choose)
++        print(string.format("classic_lua assembly.claim n=%d want=%d",#g.units,s.want))
++    end
++    Dispatch.needs(view).battery = math.max(0,s.want - count - #choose)
++end
++
+ -- Move guns already in the eligible force ahead of the reserve.
+ -- Leave fighters at home, and leave other operations alone.
+ local function order_battery(ids, n, want)
+     local guns = require("lib.tactics").SIEGE
+@@ -356,11 +403,9 @@
+         a.push_hold = nil
+         return "unavailable"
+     end
+     local g = G.role(a, "push")
+-    if not g and view.time < (a.breach_until or 0) and not Dispatch.home_under_attack(memory) then
+-        Dispatch.needs(view).battery = a.breach_guns
+-    end
++    assemble(view, memory, a)
+     if g then
+         a.push_hold = true
+         -- A straggler can keep the group's centre outside the arrival
+         -- radius forever. Give the column three minutes to route back
+@@ -403,16 +448,25 @@
+     local mode = count >= o.min and campaign(view, memory, "push", ids, count, own, enemy + towers)
+     local ahead = own * 100 >= (enemy + towers) * o.ratio
+     if mode and towers > 0 and mode.power * 100 >= enemy * 125 and mode.seconds <= 360 and count >= o.min then
+         local want = math.min(4, (count+4)//8)
++        if not a.assembly and view.time >= (a.next_assembly or 0) then
++            a.assembly = {target=e.player,x=bx,y=by,deadline=view.time+150000,want=want}
++            Dispatch.needs(view).battery=want
++            print(string.format("classic_lua assembly.start target=%d want=%d",e.player,want))
++        end
++        local group = G.role(a,"breach")
++        if group then
++            for _,id in ipairs(group.units) do ids[#ids+1]=id end
++        end
+         local guns = order_battery(ids, count, want)
+-        a.breach_until, a.breach_guns = view.time + 2*o.check_ms, want
+-        Dispatch.needs(view).battery = want
+         if guns >= math.min(2, want) and mode.power * 100 >= 150 * enemy + 75 * towers then
+             if not ahead then
+                 print(string.format("classic_lua pressure.armed n=%d power=%d enemy=%d towers=%d guns=%d", count, mode.power, enemy, towers, guns))
+             end
+             ahead = true
++        elseif a.assembly and guns < 2 and ahead then
++            return "assembly"
+         end
+     end
+     if view.time % 60000 < o.check_ms then
+         print(string.format("classic_lua army.push look n=%d own=%d army=%d towers=%d ratio=%d cit=%d/%d epoch=%d/%d%s",
+@@ -420,14 +474,16 @@
+             peak, view.epoch, e.epoch or 0, ahead and " ahead" or ""))
+     end
+     if not ahead then return "strength" end
+     local keep = math.max(o.keep_min, #ids * o.keep_pct // 100)
+-    local n = math.min(o.max, #ids - keep)
++    local n = count
+     if n < o.min then return "reserve", n, o.min end
+     -- Reserve the pool only for an assault we can actually send.
+     a.push_hold = true
+     if G.role(a, "raid") then return "raid" end
+     local sent = ARMY.send_push(view, memory, e, bx, by, ids, n, enemy, towers)
++    close_assembly(a,view.time)
++    Dispatch.needs(view).battery=nil
+     return "sent", sent, o.min
+ end
+
+ function M.raid(view, memory)

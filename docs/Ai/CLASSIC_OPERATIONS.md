@@ -63,6 +63,10 @@ The second command summarizes purchases and deferrals. A long wait for
 troops does not establish a lack of resources. Look for a staffing or
 priority problem before relaxing a reserve.
 
+See [choosing battles](CLASSIC_CAMPAIGN_BUDGET.md#which-battles-to-take)
+for current launch margins, how to read `army.push look` alongside a
+departure, and paired measurements of pressure and replacement cost.
+
 ## Training experiments
 
 [Four-map records](results/classic_purchasing_trials.csv) use 2932 and

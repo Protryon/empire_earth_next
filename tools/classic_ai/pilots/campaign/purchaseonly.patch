@@ -1,0 +1,11 @@
+--- a/data/ai/classic_lua/strategy.lua
++++ b/data/ai/classic_lua/strategy.lua
+@@ -404,7 +404,7 @@
+     local ahead = own * 100 >= (enemy + towers) * o.ratio
+     if mode and towers > 0 and mode.power * 100 >= enemy * 125 and mode.seconds <= 360 and count >= o.min then
+         local want = math.min(4, (count+4)//8)
+-        local guns = order_battery(ids, count, want)
++        local guns = 0
+         a.breach_until, a.breach_guns = view.time + 2*o.check_ms, want
+         Dispatch.needs(view).battery = want
+         if guns >= math.min(2, want) and mode.power * 100 >= 150 * enemy + 75 * towers then

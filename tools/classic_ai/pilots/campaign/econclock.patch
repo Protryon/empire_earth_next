@@ -1,0 +1,12 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -304,7 +304,8 @@
+             for _, name in ipairs(names) do enabled[name] = true end
+         end
+     else
+-        local eligible = P.eligible(view.stock, b, math.max(0, cp.next_attack - view.time),
++        local held = U.hire_for_jobs(memory) and view.era >= ERA.stone and D.home_under_attack(memory)
++        local eligible = P.eligible(view.stock, b, held and math.huge or math.max(0, cp.next_attack - view.time),
+             math.max(0, civ.next_advance - view.time), cp.building_damaged or cp.citizen_damaged)
+         enabled = select_rules(priorities[cp.combat_state] or priorities[2], eligible, b.max_enabled_managers + 1)
+     end
