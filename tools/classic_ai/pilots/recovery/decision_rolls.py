@@ -344,11 +344,28 @@ def first_change(actual, template, start, *, runs=None, original=None):
     raise ValueError(f"did not repeat the same first order, expected {expected}, got {observed}")
 
 
+def militia_phase(lines, seat, time):
+    """A militia call can run on a hit or during the regular strategy update."""
+    prefix = f"EE-AI {time} p{seat} "
+    phases = []
+    for line in lines:
+        if line.startswith(prefix):
+            phase, _, receipt = line[len(prefix):].partition(" next.print classic_lua ")
+            if receipt.startswith(("militia fight ", "militia.screen ")):
+                phases.append(phase)
+    if len(phases) != 1 or phases[0] not in ("-", "next"):
+        raise ValueError("expected a single reference militia order")
+    return phases[0]
+
+
 def load_pairs(root, seed, seat, time, a, b, counts, seconds=9000, *, decision=None):
     """Require matching histories, effective modules and draw sequences for both policies."""
     seen, history = {}, {}
     hook = event(b) if decision is None else HOOKS[decision]
     phase = "-" if hook == HOOKS["screen"] else "next"
+    if decision == "screen":
+        log = root/f"rng{a['policy']}00"/str(seed)/"game.log"
+        phase = militia_phase(cf.audit.LOG.path_lines(log), seat, time)
     marker = f"EE-AI {time} p{seat} {phase} next.print classic_lua {TAG} draws="
     records = {n: [] for n in counts}
     for policy, original, arm, n, data, modules in plan(

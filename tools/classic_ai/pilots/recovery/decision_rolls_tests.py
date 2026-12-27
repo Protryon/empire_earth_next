@@ -13,6 +13,25 @@ import recruit_followup as r
 
 
 class Decisions(unittest.TestCase):
+    def test_screen_callback_comes_from_the_original_receipt(self):
+        screen = "EE-AI 4711850 p1 next next.print classic_lua militia.screen sent=1 at=52,55 raiders=14"
+        hold = screen.replace("militia.screen ", "militia.hold ")
+        interrupt = screen.replace("p1 next", "p1 -")
+        self.assertEqual(d.militia_phase([screen, hold], 1, 4711850), "next")
+        self.assertEqual(d.militia_phase([interrupt, hold], 1, 4711850), "-")
+        for lines in ([hold], [interrupt, screen], [screen.replace("p1 next", "p1 bogus")]):
+            with self.assertRaisesRegex(ValueError, "single reference"):
+                d.militia_phase(lines, 1, 4711850)
+
+    def test_intercept_on_hit_or_during_update(self):
+        reference = "EE-AI 780 p2 - next.print classic_lua militia fight citizens=0 soldiers=14"
+        tick = reference.replace("p2 -", "p2 next")
+        self.assertEqual(d.militia_phase([reference], 2, 780), "-")
+        self.assertEqual(d.militia_phase([reference.replace("p2", "p1"), tick], 2, 780), "next")
+        for lines in ([reference, tick], [tick.replace("780", "781")], [tick.replace("fight", "hold")]):
+            with self.assertRaisesRegex(ValueError, "single reference"):
+                d.militia_phase(lines, 2, 780)
+
     def test_archer_paid_instead_of_a_spear(self):
         row = dict(policy="squadBow", original="train n=1 a=4029 b=1 result=ok",
                    changed="train n=1 a=5031 b=1 result=ok")

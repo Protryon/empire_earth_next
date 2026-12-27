@@ -90,6 +90,24 @@ When fixing a count, retain the accurate count. Reproduce any
 useful behavior of the old policy as an explicit tactical or
 production choice and compare it against the corrected baseline.
 
+### Check when a defender got the order
+
+A worker defense can run on a hit (`p1 -`) or during the strategy
+update (`p1 next`). In `tower_orders.py --decision screen`, the
+[replay checker](../../tools/classic_ai/pilots/recovery/decision_rolls.py)
+uses the unmodified control to select the callback. It requires
+one `militia.screen` or `militia fight` receipt for the same seat
+and millisecond. A subsequent `militia.hold` report describes the
+same alarm. Counting it as a second decision would reject valid
+replays.
+
+For example, on 2869 at 4,711,850 ms, seat one issued the attack
+during the strategy update. On 2852 at 5,069,411 ms, seat two
+responded on a hit. Keep the exact callback when checking the draw
+receipt, the preceding history and the first command that changed.
+Use `--histories` to flag duplicate continuations even when the
+draws themselves differ.
+
 ### Summarize the variation
 
 Show the average gain with equal weight per map, the median
