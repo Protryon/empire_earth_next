@@ -99,6 +99,59 @@ Its opponent lost 2,430 against 2,974. The same engagement cost about
 lead after unit losses rose from 68,144 to 86,599. This is a single
 changed map among the 16 return-deadline pairs.
 
+## Progress since centralizing purchases and operations
+
+The [first comparison](results/classic_since_centralization.csv) starts
+with 770d1320b5 (`field`), the centralized strategy with the return
+deadline. The [second comparison](results/classic_since_dispatch.csv)
+starts with 9fcd65dd19 (`dispatch`), which already coordinated worker
+and army safety but still distributed spending decisions. Both end
+at 738329a440 (`census`). The intervening changes include pricing
+departing soldiers against income, limiting repeated defense scans,
+financing an affordable emergency defender and checking actual
+membership before a town attack. See [the experiments](CLASSIC_CAMPAIGN_BUDGET.md).
+
+Replay 2932–2947 with [the same settings](CLASSIC_PURCHASING.md#reproduction).
+Only one seat changes. Use the earlier of each pair's last complete
+sample for the two players' scores. Count a win at the game's actual
+end. Different end times change the comparison window. Adding deltas
+from separate experiments would give a different answer.
+
+| Change per game | Since centralized strategy, mean / median | Since shared dispatch, mean / median |
+|---|---:|---:|
+| Net resource lead after losses | +4,907 / 0 | +10,569 / +4,868 |
+| Own deposits | +182 / 0 | +3,755 / −1,182 |
+| Opponent deposits | −2,494 / −489 | −2,881 / −626 |
+| Military exchange | +1,477 / +383 | +2,910 / +993 |
+| Relative military exchange | +1,788 / +217 | +5,680 / +973 |
+| Relative exchange in the last ten minutes | −200 / 0 | +1,206 / +491 |
+| Own civilian combat deaths | −6.44 / 0 | −4.25 / −2 |
+| Enemy civilian combat deaths | +15.44 / 0 | +24.31 / +27 |
+| Workers | +6.69 / 0 | +3.94 / +3 |
+| Own soldiers | +18.69 / +2.5 | +9.94 / −1 |
+| Enemy soldiers | −7.69 / −1 | −17.94 / −9 |
+| Own buildings lost | −1.88 / 0 | −3.5 / −4.5 |
+| Enemy buildings lost | +16.62 / 0 | +10.38 / +12.5 |
+| Raids | +0.56 / 0 | +2.94 / +1.5 |
+| Epoch | +0.06 / 0 | +0.69 / +1 |
+
+The two exchange measures each improved on eight maps, tied on six
+and declined on two since `field`. Net resource lead improved on
+seven, tied on six and declined on three. Excluding each measure's
+best map separately leaves mean gains of 1,023 raw, 1,149 relative
+and 3,465 net resources. The earlier `dispatch` comparison is more
+sensitive to an outlier. Its net advantage increased on eight maps
+and fell on eight. Excluding its best map leaves a gain of 1,901.
+
+Each version won the same four games, lost two and timed out on ten.
+Three wins came 15.2, 11.9 and 5.1 minutes earlier than `field`.
+The fourth was unchanged. Relative to `dispatch` the wins were
+slower, including 24 minutes on 2937 and 59 minutes on 2944. At the
+respective final ticks, 15 reached Bronze in `dispatch`, 14 in
+`field` and 15 in `census`. At the earlier shared cutoff with
+`dispatch`, `census` had reached it in only 13, matching the
+timing caveat above.
+
 ## Rechecking historical experiments
 
 The [frozen comparison table](results/classic_exchange_retrospective.csv)
