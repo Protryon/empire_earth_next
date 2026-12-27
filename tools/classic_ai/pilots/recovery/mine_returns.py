@@ -78,7 +78,7 @@ def bills(lines, seat, start, stop):
                 paid_wood=spending.totals[seat]["wood"])
 
 
-def measure(root, a, b, prices):
+def measure(root, a, b, prices, windows=(120, 300, 600, 1200)):
     seat, end = int(a["seat"]), int(a["sample_ms"])
     paths = [root / row["seed"] / f"{seat}-{row['policy']}" for row in (a, b)]
     logs = [list(stops.game_log.path_lines(p / "game.log")) for p in paths]
@@ -93,7 +93,7 @@ def measure(root, a, b, prices):
                       end_ms=end, at_ms=at, crew=" ".join(map(str, crew)), size=len(crew))
         if at is not None:
             result.update({k: data[k] for k in ("site", "kind", "at", "to", "foes", "guards")})
-            for seconds in (120, 300, 600, 1200):
+            for seconds in windows:
                 stop = at + seconds * 1000
                 if stop <= end:
                     fields = follow(events, crew, data["kind"], at, stop)

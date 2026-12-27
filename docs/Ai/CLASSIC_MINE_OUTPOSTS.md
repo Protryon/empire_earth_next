@@ -207,3 +207,68 @@ for worker interventions. Each accepts the run root, a new output
 CSV and one or more paired dispatch score files. Blank windows
 had insufficient observation time or no intervention. A zero
 is an observed outcome.
+
+
+## Matched test on the four new withdrawals
+
+On the independent 3664–3679 panel, the order fired in 3664,
+3674, 3676 and 3677. In the first ten minutes the 11 selected
+workers lost ten lives versus five and delivered 75 versus 211
+outside wood. All four games finished with fewer workers and a
+lower lead outside wood. 3664 lost despite saving both workers.
+
+To separate the order from later events, replay **all four** with
+one and four extra draws for the tested seat in both branches at
+the start of the same `militia.flee` callback. Use the original
+occupation, stocks and opponent. Freeze the order. Compare the
+same IDs at ten and twenty minutes, tracking deliveries, metal,
+civilian combat deaths, military exchange, enemy production and
+net excluding all wood. Extend to forty minutes to locate any
+reversal. A repeatable loss of military pressure or town income
+would warrant a narrower rule even if fewer miners die.
+Keep zero, one and four draws separate, then average by map.
+These conditional trials answer what happens at those four decisions.
+
+### The miners survive but the whole town still struggles
+
+The [untouched sixteen](results/classic_mine_hit_panel.csv) had one
+win in either branch, six losses becoming seven and nine timeouts
+becoming eight. Twelve entire games matched. The mean change in the
+lead excluding all wood was −5,691, the median zero. Across the four
+decisions, early gold went from 4,235 to 4,264 and iron from 3,300
+to 3,659. The same ten minutes saw 68 civilian combat deaths become
+60, but military exchange fell from +640 to −1,175.
+
+[Matched results](results/classic_mine_perturbations.csv) cover
+exactly three continuations of each decision. Each row below sums
+the four pairs. Deliveries count all nonwood resources dropped
+off by the original crew. Exchange and lead are changes for the
+whole town measured from the intervention. Lead excludes **all**
+wood.
+
+| Extra draws | Dead by 10m | Workers paid by 10m | Deliveries by 10m | Exchange change at 20m | Lead change at 40m |
+| --- | --- | --- | --- | --- | --- |
+| 0 | 10 → 5 | 3 → 7 | 75 → 211 | −5,330 | −10,659 |
+| 1 | 8 → 5 | 4 → 7 | 90 → 197 | −2,525 | −5,198 |
+| 4 | 8 → 4 | 3 → 8 | 90 → 257 | −6,455 | −23,193 |
+
+Averaging the three trajectories on each map first gives four
+observations. At ten minutes the mean change in lead was +26,
+median +102. At twenty it was −1,172, median −978, with all four
+maps lower in military exchange. At forty the mean was −3,254,
+median −3,058. All four map means were lower. 3677 accounted for
+much of the later home economy damage. The other three opponents
+earned more on average. These games do not identify a cause for
+the reversal. They do show why counting the evacuees alone is
+insufficient. Keep this outpost order experimental. Test holding
+the nearby approach with a coherent guard before a wider recall.
+
+To reproduce, use the [withdrawal report](results/classic_mine_hit_workers.csv)
+as the reference for [mine_perturbations.py](../../tools/classic_ai/pilots/recovery/mine_perturbations.py).
+Supply the runs root, reference and output, then one `--panel COUNT CSV`
+per matched score file. Use zero for the original sixteen and one
+and four for the replays. For those replays, add the extra draws
+with `decision_rolls.alter` and the `flee` hook to each policy at
+`at_ms`. Stop after the next whole minute plus 41 minutes. Check
+matching prefixes, script changes, actual draw values, time, site
+and worker IDs before measuring a complete window.
