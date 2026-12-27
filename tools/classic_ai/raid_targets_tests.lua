@@ -10,7 +10,9 @@ local function binding(fn, key)
         if name == key then return value end
     end
 end
-local raid = A.raid
+package.loaded["classic_lua.army"] = A
+local S = require("classic_lua.strategy")
+local raid = S.raid
 local refresh = binding(A.prepare, "refresh_members")
 local view = {time = 3000000, epoch = 2, era = ERA.copper, town_x = 5, town_y = 5,
               enemies = {{player = 2, town_x = 65, town_y = 64}}, threat_strength = 0}

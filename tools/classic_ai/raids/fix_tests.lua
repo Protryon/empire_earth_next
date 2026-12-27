@@ -212,7 +212,7 @@ do
 end
 
 -- Exercise the real raid timer without running unrelated army production.
-local raid_step = A.raid
+local raid_step = require("classic_lua.strategy").raid
 local function retreat()
     view.time = 61000
     local a, g = group("raid")

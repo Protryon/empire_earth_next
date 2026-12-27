@@ -44,16 +44,53 @@ assert(S.attack_target(v, m, a) == 5, "ally must not enter a vacant target slot"
 v.enemies, rolls = {}, {100}
 assert(S.attack_target(v, m, a) == 3 and #rolls == 0)
 
+-- A push must leave its home guard. Test the decision without moving
+-- any unit, then verify the exact amount sent at the boundary.
+do
+    local ships = require("classic_lua.sea")
+    local state, launched = {}, {}
+    local roster = {}
+    for i = 1, 23 do roster[i] = i end
+    local view = {time=4000000, town_x=10, era=ERA.bronze, epoch=3, citizens=55}
+    local forces = {groups={[1]={role="pool", units=roster}}}
+    local memory = {army=forces, t={}, dispatch={time=view.time, logs={}}}
+    function A.push_target() return {player=3, citizens_seen=40}, 20, 22 end
+    function A.push_candidates() return roster, 100 end
+    function A.resistance() return 10, 5 end
+    function A.send_push(_, _, e, x, y, ids, n)
+        assert(e.player == 3 and x == 20 and y == 22 and ids == roster)
+        launched[#launched+1] = n
+    end
+    function A.observe_spots() end
+    function ships.move() return state end
+    function ships.land() launched[#launched+1] = "landing" end
+    local reason, available, needed = S.push(view, memory)
+    assert(reason == "reserve" and available == 19 and needed == 20 and #launched == 0)
+    view.time = view.time + A.PUSH.check_ms
+    roster[24] = 24
+    assert(S.push(view, memory) == "sent" and launched[1] == 20)
+    assert(S.raid(view, memory) == "push" and #launched == 1)
+    memory.dispatch.time, memory.dispatch.alert = view.time, view.time + 24000
+    view.time = view.time + A.PUSH.check_ms
+    assert(S.push(view, memory) == "home" and S.raid(view, memory) == "home")
+    S.navy(view, memory)
+    assert(#launched == 1)
+    view.time, memory.dispatch.time = view.time + 25000, view.time + 25000
+    S.navy(view, memory)
+    assert(#launched == 2 and launched[2] == "landing")
+end
+
 -- A raid at home must not consume the pending attack or skip movement.
 local function note(name) return function() commands[#commands+1] = name end end
-for _, name in ipairs({"push","raid","form_reserve","fill_requests","update_groups","protect_wonders",
+S.push, S.raid = note("push"), note("raid")
+for _, name in ipairs({"form_reserve","fill_requests","update_groups","protect_wonders",
                        "support_towns","aid_allies","plan_aid","retaliate","naval_defense",
                        "space_defense","specials","move_groups","attack_wonder_racer"}) do
     A[name] = note(name)
 end
 function A.prepare() return a end
 require("classic_lua.militia").counter_siege = note("counter")
-require("classic_lua.sea").step = note("ships")
+require("classic_lua.sea").move = note("ships")
 m.dispatch.alert = v.time + 24000
 S.direct_forces(v, m)
 assert(cp.next_attack == 50000 and m.dispatch.logs.attack)

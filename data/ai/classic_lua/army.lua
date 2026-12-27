@@ -4240,109 +4240,57 @@ local function log_members(g, epoch, label)
     end
 end
 
-local function raid_step(view, memory)
-    local a = army(memory)
-    local o = M.RAID
-    if o.min <= 0 or view.town_x < 0 then
-        return
-    end
+function M.observe_spots(view, a)
     if view.time - (a.spots_t or 0) >= SPOTS_MS then
         a.spots_t = view.time
         G.note_spots(a)
     end
-    if view.time - (a.raid_t or 0) < o.check_ms then
-        return
+end
+
+M.raid_target = raid_target
+M.muster = muster
+
+function M.follow_raid(view, memory, g)
+    local a, o = memory.army, M.RAID
+    if g.task == o.task and M.made_peace(view, g.target) then
+        print(string.format("classic_lua army.raid back why=peace id=%d enemy=%d", g.id, g.target))
+        G.retreat(view, a, g, g.home_x, g.home_y)
     end
-    a.raid_t = view.time
-    local g = G.role(a, "raid")
-    if g ~= nil then
-        if g.task == o.task and M.made_peace(view, g.target) then
-            print(string.format("classic_lua army.raid back why=peace id=%d enemy=%d", g.id, g.target))
-            G.retreat(view, a, g, g.home_x, g.home_y)
+    -- Fleeing changes the task immediately. Give the forced move a
+    -- full leg to clear the fight before returning control to the pool.
+    if g.task == "retreat" and #g.units > 0 then
+        if not g.escape_t then
+            g.escape_t = view.time
+            a.next_raid = view.time + o.gap_ms
+            print(string.format("classic_lua army.raid escape id=%d units=%d", g.id, #g.units))
         end
-        -- Fleeing changes the task immediately. Give the forced move a
-        -- full leg to clear the fight before returning control to the pool.
-        if g.task == "retreat" and #g.units > 0 then
-            if not g.escape_t then
-                g.escape_t = view.time
-                a.next_raid = view.time + o.gap_ms
-                print(string.format("classic_lua army.raid escape id=%d units=%d", g.id, #g.units))
-            end
-            local elapsed = view.time - g.escape_t
-            if elapsed < G.MOVE_MS or (elapsed < o.gap_ms and g.cx and
-                #ai.seen{enemy = true, armed = true, near = {g.cx, g.cy, G.ENGAGE}, limit = 1} > 0) then
-                return
-            end
-        end
-        local alive = #g.units
-        local elapsed = view.time - (g.raid_sent or 0)
-        local fort = elapsed >= o.out_ms and elapsed < o.out_ms + 120000 and SIEGE.raid_goal(g, view.time)
-        local over = g.task ~= o.task or g.state == "arrived" or alive * 3 < (g.raid_n or 0)
-            or (elapsed >= o.out_ms and not fort)
-        if not over and fort and not g.extra_fire then
-            g.extra_fire = true
-            print(string.format("classic_lua fort.extend group=%d target=%d at=%d,%d", g.id, fort.id or 0, fort.x, fort.y))
-        end
-        if over then
-            print(string.format("classic_lua army.raid done ms=%d sent=%d back=%d why=%s task=%s", view.time - (g.raid_sent or 0),
-                g.raid_n or 0, alive, g.task ~= o.task and "fled" or (g.state == "arrived" and "nowhere"
-                or (alive * 3 < (g.raid_n or 0) and "spent" or "time")), g.task))
-            G.disband(a, g, g.escape_t ~= nil and g.task == "retreat")
-            if not g.escape_t then a.next_raid = view.time + o.gap_ms end
-        end
-        return
-    end
-    if view.era < ERA.stone or view.time < o.start or view.time < (a.next_raid or 0) or a.push_hold then
-        return   -- (a push out, or one about to go: AI_RESEARCH 8.94)
-    end
-    local pool = G.role(a, "pool")
-    if not pool then return end
-    if not M.dispatch.offense_ready(memory, "raid") then return end
-    -- Give an outnumbered town one raid interval of cover. Keep the
-    -- saved alarm field even though workers now stay at their posts.
-    local alarm = memory.militia and memory.militia.home_evacuation
-    if alarm and view.time - alarm < o.gap_ms then return end
-    -- A scout may find exposed workers long before it finds their town.
-    -- In the spear opening send seven to a reachable gathering spot
-    -- away from known towers and leave at least three at home. Skip
-    -- the town fallback when dispatching this smaller party.
-    -- Deaths, conversions and upgrades can change the pool between
-    -- group updates. Keep a real home guard and leave garrisons inside.
-    local small = memory.spears and view.era == ERA.stone and view.threat_strength == 0 and pool.state == "arrived"
-    if #pool.units < (small and 10 or o.min) then return end
-    local ids = {}
-    local available = muster(pool, ids)
-    local e, warning, x, y
-    local eligible = M.dispatch.objective_filter(memory)
-    if small and available >= 10 then
-        for _, enemy in ipairs(view.enemies or {}) do
-            local gx, gy = G.raid_place(view, a, enemy.player, -1, -1, {view.town_x, view.town_y}, eligible)
-            if gx and (gx ~= enemy.town_x or gy ~= enemy.town_y) then
-                e, x, y = enemy, gx, gy
-                break
-            end
+        local elapsed = view.time - g.escape_t
+        if elapsed < G.MOVE_MS or (elapsed < o.gap_ms and g.cx and
+            #ai.seen{enemy = true, armed = true, near = {g.cx, g.cy, G.ENGAGE}, limit = 1} > 0) then
+            return
         end
     end
-    if not e then
-        if available < o.min then return end
-        e, warning = raid_target(view, memory, a, eligible)
+    local alive = #g.units
+    local elapsed = view.time - (g.raid_sent or 0)
+    local fort = elapsed >= o.out_ms and elapsed < o.out_ms + 120000 and SIEGE.raid_goal(g, view.time)
+    local over = g.task ~= o.task or g.state == "arrived" or alive * 3 < (g.raid_n or 0)
+        or (elapsed >= o.out_ms and not fort)
+    if not over and fort and not g.extra_fire then
+        g.extra_fire = true
+        print(string.format("classic_lua fort.extend group=%d target=%d at=%d,%d", g.id, fort.id or 0, fort.x, fort.y))
     end
-    if e == nil then
-        return
+    if over then
+        print(string.format("classic_lua army.raid done ms=%d sent=%d back=%d why=%s task=%s", view.time - (g.raid_sent or 0),
+            g.raid_n or 0, alive, g.task ~= o.task and "fled" or (g.state == "arrived" and "nowhere"
+            or (alive * 3 < (g.raid_n or 0) and "spent" or "time")), g.task))
+        G.disband(a, g, g.escape_t ~= nil and g.task == "retreat")
+        if not g.escape_t then a.next_raid = view.time + o.gap_ms end
     end
-    -- A retreating group can rejoin the pool while the raiders are
-    -- still closing on town. Keep it available if the enemy inside
-    -- the claim already matches our entire army.
-    if view.threat_strength > 0 and view.threat_strength >= view.army_strength then return end
-    local n = math.min(o.max, available - o.keep, x and 7 or o.max)
-    if view.time < (a.cover_until or 0) then
-        -- Keep the usual minimum party size, even with a larger reserve.
-        n = math.min(n, available - a.cover_n)
-        if n < o.min - o.keep then return end
-    end
-    if n <= 0 then return end
-    for k = available, n + 1, -1 do ids[k] = nil end
-    g = G.create(a, {task = o.task, role = "raid", target = e.player, x = x or -1, y = y or -1, home_x = view.town_x,
+end
+
+function M.send_raid(view, memory, pool, ids, e, warning, x, y)
+    local a, o = memory.army, M.RAID
+    local g = G.create(a, {task = o.task, role = "raid", target = e.player, x = x or -1, y = y or -1, home_x = view.town_x,
                      home_y = view.town_y})
     G.add(a, g, ids)
     -- A land raid has no transports. Use the same reachability
@@ -4562,127 +4510,102 @@ local function seen_weapons(units, player)
     end
 end
 
-local function push_step(view, memory)
-    local a = army(memory)
-    local o = M.PUSH
-    if o.min <= 0 or view.town_x < 0 then
-        a.push_hold = nil
+function M.follow_push(view, memory, g)
+    local a, o = memory.army, M.PUSH
+    a.push_hold = true
+    if view.time - (a.push_judge_t or 0) < o.judge_ms then
         return
     end
-    local g = G.role(a, "push")
-    if g ~= nil then
-        a.push_hold = true
-        if view.time - (a.push_judge_t or 0) < o.judge_ms then
-            return
-        end
-        a.push_judge_t = view.time
-        local why = nil
-        local peace = g.task == "push" and M.made_peace(view, g.target)
-        if g.task ~= "push" and g.task ~= "retreat" then
-            why = "home"
-        elseif g.task == "push" and g.state == "arrived" and not peace then
-            if g.search_end then
-                -- A lone straggler is what the pairs are looking for. A town or
-                -- several armed opponents call for a fresh attack as a group.
-                local target = g.search_target and ai.unit(g.search_target)
-                if view.time < g.search_end and view.threat_strength == 0 and #g.units == g.push_n
-                        and (not g.search_target or target and target.player == g.target and not target.inside)
-                        and #ai.seen{player = g.target, category = "building", limit = 1} == 0
-                        and #ai.seen{player = g.target, armed = true, limit = 3} < 3 then
-                    return
-                end
-                print(string.format("classic_lua sweep.end id=%d left=%d threat=%d", g.id, #g.units, view.threat_strength))
-            elseif spread_out(view, a, g) then
+    a.push_judge_t = view.time
+    local why = nil
+    local peace = g.task == "push" and M.made_peace(view, g.target)
+    if g.task ~= "push" and g.task ~= "retreat" then
+        why = "home"
+    elseif g.task == "push" and g.state == "arrived" and not peace then
+        if g.search_end then
+            -- A lone straggler is what the pairs are looking for. A town or
+            -- several armed opponents call for a fresh attack as a group.
+            local target = g.search_target and ai.unit(g.search_target)
+            if view.time < g.search_end and view.threat_strength == 0 and #g.units == g.push_n
+                    and (not g.search_target or target and target.player == g.target and not target.inside)
+                    and #ai.seen{player = g.target, category = "building", limit = 1} == 0
+                    and #ai.seen{player = g.target, armed = true, limit = 3} < 3 then
                 return
             end
-            why = "nowhere"
-        end
-        if why ~= nil then
-            print(string.format("classic_lua army.push done ms=%d sent=%d back=%d why=%s", view.time - (g.push_sent or 0),
-                g.push_n or 0, #g.units, why))
-            G.disband(a, g)
-            a.next_push = view.time + (why == "home" and o.gap_ms or o.check_ms)
-            a.push_hold = nil
+            print(string.format("classic_lua sweep.end id=%d left=%d threat=%d", g.id, #g.units, view.threat_strength))
+        elseif spread_out(view, a, g) then
             return
         end
-        if g.task ~= "push" or g.cx == nil then
-            return
-        end
-        local foes = ai.seen{enemy = true, armed = true, near = {g.cx, g.cy, o.judge_r}}
-        local recs = {}
-        if #foes > 0 then
-            local cols = ai.get(foes, {"type", "hp", "category", "attack"})
-            for k = 1, #foes do
-                if cols.type[k] ~= nil and (cols.category[k] == "soldier" or cols.category[k] == "building"
-                        or cols.category[k] == "siege" or cols.category[k] == "hero") then
-                    local known = view.era >= ERA.copper and not memory.t.deathmatch
-                    recs[#recs + 1] = {type = cols.type[k], hp = cols.hp[k], category = cols.category[k],
-                        attack = known and cols.attack[k] or nil}
-                end
-            end
-        end
-        local foe = foe_strength(recs, o.tower_k)
-        local own = g.strength or 0
-        -- (the strength a few looks ago: the attrition test)
-        g.hist = g.hist or {}
-        local h = g.hist
-        h[#h + 1] = own
-        while #h > o.trend_n + 1 do
-            table.remove(h, 1)
-        end
-        if foe > 0 and foe * 100 > own * o.back_pct then
-            g.losing = (g.losing or 0) + 1
-        else
-            g.losing = 0
-        end
-        local back = nil
-        if peace then
-            back = "peace"
-            g.manual, g.search_end = false, nil
-        elseif g.losing >= 2 then
-            back = "losing"
-        elseif #h > o.trend_n and h[1] > 0 and (h[1] - own) * 100 >= h[1] * o.trend_pct and foe * 2 >= own then
-            back = "attrition"
-        elseif own * 100 < (g.push_str or 0) * o.bleed_pct then
-            back = "bled"
-        elseif view.time - (g.push_sent or 0) >= o.out_ms then
-            back = "time"
-        end
-        if back ~= nil then
-            print(string.format("classic_lua army.push back why=%s ms=%d sent=%d alive=%d own=%d foe=%d at=%d,%d", back,
-                view.time - (g.push_sent or 0), g.push_n or 0, #g.units, own, foe, g.cx, g.cy))
-            -- Give a stalled return the rally point after three
-            -- minutes. Keep waypoints for normal withdrawals.
-            if view.era >= ERA.copper and not memory.t.deathmatch then
-                g.direct_home_t = view.time + 3 * 60000
-            end
-            G.retreat(view, a, g, g.home_x, g.home_y)
-        end
-        return
+        why = "nowhere"
     end
-    if view.era < ERA.stone or view.time < o.start or view.time < (a.next_push or 0)
-            or not M.dispatch.offense_ready(memory, "push") then
+    if why ~= nil then
+        print(string.format("classic_lua army.push done ms=%d sent=%d back=%d why=%s", view.time - (g.push_sent or 0),
+            g.push_n or 0, #g.units, why))
+        G.disband(a, g)
+        a.next_push = view.time + (why == "home" and o.gap_ms or o.check_ms)
         a.push_hold = nil
         return
     end
-    if view.time - (a.push_t or 0) < o.check_ms then
+    if g.task ~= "push" or g.cx == nil then
         return
     end
-    a.push_t = view.time
-    a.push_hold = nil
-    local e, bx, by = push_target(view, memory, a)
-    if e == nil then
-        return
+    local foes = ai.seen{enemy = true, armed = true, near = {g.cx, g.cy, o.judge_r}}
+    local recs = {}
+    if #foes > 0 then
+        local cols = ai.get(foes, {"type", "hp", "category", "attack"})
+        for k = 1, #foes do
+            if cols.type[k] ~= nil and (cols.category[k] == "soldier" or cols.category[k] == "building"
+                    or cols.category[k] == "siege" or cols.category[k] == "hero") then
+                local known = view.era >= ERA.copper and not memory.t.deathmatch
+                recs[#recs + 1] = {type = cols.type[k], hp = cols.hp[k], category = cols.category[k],
+                    attack = known and cols.attack[k] or nil}
+            end
+        end
     end
-    a.cit_seen = a.cit_seen or {}
-    a.cit_seen[e.player] = math.max(a.cit_seen[e.player] or 0, e.citizens_seen or 0)
-    if (e.epoch or 0) > view.epoch or view.citizens < a.cit_seen[e.player] then
-        return
+    local foe = foe_strength(recs, o.tower_k)
+    local own = g.strength or 0
+    -- (the strength a few looks ago: the attrition test)
+    g.hist = g.hist or {}
+    local h = g.hist
+    h[#h + 1] = own
+    while #h > o.trend_n + 1 do
+        table.remove(h, 1)
     end
-    local ids, own = push_candidates(view, a)
-    if #ids < o.min then
-        return
+    if foe > 0 and foe * 100 > own * o.back_pct then
+        g.losing = (g.losing or 0) + 1
+    else
+        g.losing = 0
     end
+    local back = nil
+    if peace then
+        back = "peace"
+        g.manual, g.search_end = false, nil
+    elseif g.losing >= 2 then
+        back = "losing"
+    elseif #h > o.trend_n and h[1] > 0 and (h[1] - own) * 100 >= h[1] * o.trend_pct and foe * 2 >= own then
+        back = "attrition"
+    elseif own * 100 < (g.push_str or 0) * o.bleed_pct then
+        back = "bled"
+    elseif view.time - (g.push_sent or 0) >= o.out_ms then
+        back = "time"
+    end
+    if back ~= nil then
+        print(string.format("classic_lua army.push back why=%s ms=%d sent=%d alive=%d own=%d foe=%d at=%d,%d", back,
+            view.time - (g.push_sent or 0), g.push_n or 0, #g.units, own, foe, g.cx, g.cy))
+        -- Give a stalled return the rally point after three
+        -- minutes. Keep waypoints for normal withdrawals.
+        if view.era >= ERA.copper and not memory.t.deathmatch then
+            g.direct_home_t = view.time + 3 * 60000
+        end
+        G.retreat(view, a, g, g.home_x, g.home_y)
+    end
+end
+
+M.push_target = push_target
+M.push_candidates = push_candidates
+
+function M.resistance(view, memory, e, bx, by)
+    local o = M.PUSH
     local troops = ai.memory{player = e.player, category = "soldier"}
     if view.era >= ERA.copper and not memory.t.deathmatch then seen_weapons(troops, e.player) end
     local army_foe = foe_strength(troops, o.tower_k)
@@ -4692,29 +4615,16 @@ local function push_step(view, memory)
         towers[#towers + 1] = {type = m.type, hp = m.hp, building = true}
     end
     local tower_foe = foe_strength(towers, o.tower_k)
-    local ahead = own * 100 >= (army_foe + tower_foe) * o.ratio
-    if view.time % 60000 < o.check_ms then
-        print(string.format("classic_lua army.push look n=%d own=%d army=%d towers=%d ratio=%d cit=%d/%d epoch=%d/%d%s",
-            #ids, own, army_foe, tower_foe, (own * 100) // math.max(army_foe + tower_foe, 1), view.citizens,
-            a.cit_seen[e.player], view.epoch, e.epoch or 0, ahead and " ahead" or ""))
-    end
-    if not ahead then
-        return
-    end
-    a.push_hold = true
-    if G.role(a, "raid") ~= nil then
-        return   -- (the raid comes home first: raid_step starts no other)
-    end
-    local keep = math.max(o.keep_min, #ids * o.keep_pct // 100)
-    local n = math.min(o.max, #ids - keep)
-    if n < o.min then
-        return
-    end
+    return army_foe, tower_foe
+end
+
+function M.send_push(view, memory, e, bx, by, ids, n, army_foe, tower_foe)
+    local a, o = memory.army, M.PUSH
     local take = {}
     for k = 1, n do
         take[k] = ids[k]
     end
-    g = G.create(a, {task = "push", role = "push", target = e.player, x = bx, y = by,
+    local g = G.create(a, {task = "push", role = "push", target = e.player, x = bx, y = by,
                      home_x = view.town_x, home_y = view.town_y})
     G.add(a, g, take)
     take = g.units  -- use the roster accepted by the group for both strength and losses
@@ -4928,8 +4838,6 @@ end
 -- and movement must run even on a step with no new strategic orders.
 M.enemies = enemies
 M.enemy_file = file_of
-M.push = push_step
-M.raid = raid_step
 M.form_reserve = build_up
 M.fill_requests = fill_requests
 M.update_groups = update_groups

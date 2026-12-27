@@ -14,6 +14,8 @@ local U = require("classic_lua.units")
 local MIL = require("classic_lua.militia")
 local TAC = require("lib.tactics")
 local Strategy = require("classic_lua.strategy")
+-- The script holds free land troops in a shared defensive pool.
+TAC.configure({pool = true})
 local M = {step=Strategy.step}
 
 function M.init(view, memory)

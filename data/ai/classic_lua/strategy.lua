@@ -12,12 +12,8 @@ local ARMY = require("classic_lua.army")
 local Dispatch = require("classic_lua.dispatch")
 local EXPLORE = require("classic_lua.explore")
 local SEA = require("classic_lua.sea")   -- (the war on water, AI_RESEARCH 8.96)
-local TAC = require("lib.tactics")
+local G = require("lib.groups")
 local C = T.C
-
--- stage 5 (AI_RESEARCH §8.90): the C++ attack commander that drafted the free soldiers into its continent groups is
--- deleted, so the script holds them itself: lib.tactics POOL, a defence group at the town (army.lua pool_step)
-TAC.configure({pool = true})
 
 local M = {}
 
@@ -359,14 +355,136 @@ function M.reinforce(view, memory, a)
     ARMY.specials(view, memory)
 end
 
+-- Check the large assault first. An active push or a force being held
+-- for it takes precedence over a small raid. Tactics continue to drive
+-- existing columns even when strategy has suspended new departures.
+function M.push(view, memory)
+    local a, o = memory.army, ARMY.PUSH
+    if o.min <= 0 or view.town_x < 0 then
+        a.push_hold = nil
+        return "unavailable"
+    end
+    local g = G.role(a, "push")
+    if g then
+        ARMY.follow_push(view, memory, g)
+        return "active"
+    end
+    if view.era < ERA.stone or view.time < o.start or view.time < (a.next_push or 0) then
+        a.push_hold = nil
+        return "timer"
+    end
+    if not Dispatch.offense_ready(memory, "push") then
+        a.push_hold = nil
+        return "home"
+    end
+    if view.time - (a.push_t or 0) < o.check_ms then return end
+    a.push_t, a.push_hold = view.time, nil
+    local e, bx, by = ARMY.push_target(view, memory, a)
+    if not e then return "target" end
+    a.cit_seen = a.cit_seen or {}
+    local peak = math.max(a.cit_seen[e.player] or 0, e.citizens_seen or 0)
+    a.cit_seen[e.player] = peak
+    if (e.epoch or 0) > view.epoch then return "epoch" end
+    if view.citizens < peak then return "citizens", view.citizens, peak end
+    local ids, own = ARMY.push_candidates(view, a)
+    if #ids < o.min then return "muster", #ids, o.min end
+    local enemy, towers = ARMY.resistance(view, memory, e, bx, by)
+    local ahead = own * 100 >= (enemy + towers) * o.ratio
+    if view.time % 60000 < o.check_ms then
+        print(string.format("classic_lua army.push look n=%d own=%d army=%d towers=%d ratio=%d cit=%d/%d epoch=%d/%d%s",
+            #ids, own, enemy, towers, (own * 100) // math.max(enemy + towers, 1), view.citizens,
+            peak, view.epoch, e.epoch or 0, ahead and " ahead" or ""))
+    end
+    if not ahead then return "strength" end
+    a.push_hold = true
+    if G.role(a, "raid") then return "raid" end
+    local keep = math.max(o.keep_min, #ids * o.keep_pct // 100)
+    local n = math.min(o.max, #ids - keep)
+    if n < o.min then return "reserve", n, o.min end
+    ARMY.send_push(view, memory, e, bx, by, ids, n, enemy, towers)
+    return "sent", n, o.min
+end
+
+function M.raid(view, memory)
+    local a, o = memory.army, ARMY.RAID
+    if o.min <= 0 or view.town_x < 0 then return "unavailable" end
+    ARMY.observe_spots(view, a)
+    if view.time - (a.raid_t or 0) < o.check_ms then return end
+    a.raid_t = view.time
+    local g = G.role(a, "raid")
+    if g then
+        ARMY.follow_raid(view, memory, g)
+        return "active"
+    end
+    if view.era < ERA.stone or view.time < o.start or view.time < (a.next_raid or 0) then return "timer" end
+    if a.push_hold then return "push" end
+    local pool = G.role(a, "pool")
+    if not pool then return "pool" end
+    if not Dispatch.offense_ready(memory, "raid") then return "home" end
+    local alarm = memory.militia and memory.militia.home_evacuation
+    if alarm and view.time - alarm < o.gap_ms then return "alarm" end
+    local small = memory.spears and view.era == ERA.stone and view.threat_strength == 0 and pool.state == "arrived"
+    local minimum = small and 10 or o.min
+    if #pool.units < minimum then return "muster", #pool.units, minimum end
+    local ids = {}
+    local available = ARMY.muster(pool, ids)
+    local e, warning, x, y
+    local eligible = Dispatch.objective_filter(memory)
+    if small and available >= 10 then
+        for _, enemy in ipairs(view.enemies or {}) do
+            local gx, gy = G.raid_place(view, a, enemy.player, -1, -1, {view.town_x, view.town_y}, eligible)
+            if gx and (gx ~= enemy.town_x or gy ~= enemy.town_y) then
+                e, x, y = enemy, gx, gy
+                break
+            end
+        end
+    end
+    if not e then
+        if available < o.min then return "muster", available, o.min end
+        e, warning = ARMY.raid_target(view, memory, a, eligible)
+    end
+    if not e then return "target" end
+    if view.threat_strength > 0 and view.threat_strength >= view.army_strength then return "strength" end
+    local n = math.min(o.max, available - o.keep, x and 7 or o.max)
+    if view.time < (a.cover_until or 0) then
+        n = math.min(n, available - a.cover_n)
+        if n < o.min - o.keep then return "cover", n, o.min - o.keep end
+    end
+    if n <= 0 then return "cover" end
+    for k = available, n + 1, -1 do ids[k] = nil end
+    ARMY.send_raid(view, memory, pool, ids, e, warning, x, y)
+    return "sent", n, minimum - o.keep
+end
+
+function M.navy(view, memory)
+    local s = SEA.move(view, memory)
+    if not s or view.time - (s.check_t or 0) < SEA.RAID.check_ms then return end
+    s.check_t = view.time
+    if not Dispatch.offense_ready(memory, "landing") then return end
+    if view.era >= ERA.stone and view.time >= SEA.RAID.start and view.time >= (s.next_raid or 0)
+            and view.town_x >= 0 then SEA.land(view, memory, s) end
+end
+
+-- A transition identifies the blocking condition. A repeated minute
+-- sample distinguishes a long wait from a brief interruption.
+local function record(view, a, kind, state, available, needed)
+    if not state then return end
+    a.operations = a.operations or {}
+    local last = a.operations[kind]
+    if last and last.state == state and view.time < last.t + 60000 then return end
+    a.operations[kind] = {t=view.time, state=state}
+    print(string.format("classic_lua strategy.operation kind=%s state=%s have=%d need=%d",
+        kind, state, available or 0, needed or 0))
+end
+
 -- Strategy invokes field operations explicitly. Existing groups still
 -- need navigation and retreat orders while new attacks are suspended.
 -- Finish assigning free troops before pricing any remaining vacancies.
 function M.direct_forces(view, memory)
     MIL.counter_siege(view, memory)
     local a = ARMY.prepare(view, memory)
-    ARMY.push(view, memory)
-    ARMY.raid(view, memory)
+    record(view, a, "push", M.push(view, memory))
+    record(view, a, "raid", M.raid(view, memory))
     if memory.t.deathmatch and not a.built_up then
         a.built_up = true
         for _ = 1, 3 do ARMY.form_reserve(view, memory) end
@@ -378,7 +496,7 @@ function M.direct_forces(view, memory)
     local renew = M.order_attack(view, memory, a)
     ARMY.move_groups(view, memory)
     if renew then set_next_attack(view, memory) end
-    SEA.step(view, memory)
+    M.navy(view, memory)
 end
 
 function M.step(view, memory)

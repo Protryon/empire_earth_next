@@ -182,12 +182,9 @@ local function free_ships(memory)
     return out
 end
 
-local function start(view, memory, s)
+function M.land(view, memory, s)
     local o = M.RAID
     local a = army(memory)
-    if a == nil or view.era < ERA.stone or view.time < o.start or view.time < (s.next_raid or 0) or view.town_x < 0 then
-        return
-    end
     if not FERRY().water_map(memory) then
         return
     end
@@ -413,7 +410,8 @@ end
 
 local fleet_step   -- (below: the fleet)
 
-function M.step(view, memory)
+-- A free fleet can accept an amphibious objective from strategy.
+function M.move(view, memory)
     local s = state(memory)
     local a = army(memory)
     if a == nil then
@@ -421,13 +419,7 @@ function M.step(view, memory)
     end
     fleet_step(view, memory, s)
     local r = s.raid
-    if r == nil then
-        if view.time - (s.check_t or 0) >= M.RAID.check_ms then
-            s.check_t = view.time
-            if require("classic_lua.dispatch").offense_ready(memory, "landing") then start(view, memory, s) end
-        end
-        return
-    end
+    if r == nil then return s end
     local g = G.get(a, r.group)
     if g == nil or #g.units == 0 then
         if r.L ~= nil and r.phase ~= "raid" then

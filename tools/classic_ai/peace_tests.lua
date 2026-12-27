@@ -10,7 +10,9 @@ local function binding(fn, key)
         if name == key then return value end
     end
 end
-local raid, push = A.raid, A.push
+package.loaded["classic_lua.army"] = A
+local S = require("classic_lua.strategy")
+local raid, push = S.raid, S.push
 local update = A.update_groups
 local assign = binding(update, "assign_task")
 local cross = binding(update, "cross_step")
