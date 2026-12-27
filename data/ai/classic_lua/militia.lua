@@ -85,13 +85,58 @@ local function nearest_first(list, x, y)
     end)
 end
 
-local function nearest_raider(raiders, x, y)
-    local target, best
-    for _, r in ipairs(raiders) do
-        local d = R.d2(r.x, r.y, x, y)
-        if not best or d < best then target, best = r, d end
+-- Keep the first sighting on each tile. A whole formation can be
+-- defending the same worker, with many units on just a few tiles.
+local function raider_index(raiders)
+    local columns, by_x = {}, {}
+    for i, r in ipairs(raiders) do
+        local column = by_x[r.x]
+        if not column then
+            column = {x=r.x, seen={}}
+            by_x[r.x], columns[#columns+1] = column, column
+        end
+        if not column.seen[r.y] then
+            column.seen[r.y] = true
+            column[#column+1] = i
+        end
     end
-    return target
+    return {columns=columns, cache={}}
+end
+
+local function nearest_raider(raiders, x, y, index)
+    if not index then
+        local target, best
+        for _, r in ipairs(raiders) do
+            local d = R.d2(r.x, r.y, x, y)
+            if not best or d < best then target, best = r, d end
+        end
+        return target
+    end
+    local cache = index.cache[x]
+    if not cache then
+        cache = {}
+        index.cache[x] = cache
+    elseif cache[y] then
+        return cache[y]
+    end
+    -- Columns further than the closest target cannot improve it.
+    -- Equal distances still use the original sighting order.
+    local target, best
+    for _, column in ipairs(index.columns) do
+        local dx = x - column.x
+        local dx2 = dx * dx
+        if not best or dx2 <= best then
+            for _, i in ipairs(column) do
+                local dy = y - raiders[i].y
+                local d = dx2 + dy * dy
+                if not best or d < best or d == best and i < target then
+                    target, best = i, d
+                end
+            end
+        end
+    end
+    cache[y] = raiders[target]
+    return cache[y]
 end
 
 -- Only a short step to contact for melee. A shooter on the losing
@@ -323,9 +368,10 @@ local function militia(memory, victim, attacker_player, time)
             #soldiers, #raiders, rhp * rat > 0 and hp * at / (rhp * rat) or 0, tower and 1 or 0,
             x, y, assessed, remote and 1 or 0))
         -- Keep close contacts. Otherwise, attack the nearest raider.
+        local index = #all * #raiders > 256 and raider_index(raiders)
         local by = {}
         for _, u in ipairs(all) do
-            local t = contacts and contacts[u.id] or nearest_raider(raiders, u.x, u.y)
+            local t = contacts and contacts[u.id] or nearest_raider(raiders, u.x, u.y, index)
             by[t.id] = by[t.id] or {}
             by[t.id][#by[t.id] + 1] = u.id
         end

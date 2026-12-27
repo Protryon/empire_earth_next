@@ -123,6 +123,33 @@ ai.used = nil
 assert(instructions < 50000 and not next(lock) and not next(shots))
 assert(#m.rm.danger == 1, "keep the warning even with no dispatch budget")
 
+-- A late siege on 2939 sent 94 soldiers against 92 visible raiders.
+-- Include shared tiles and distance ties between different columns.
+-- The reference search runs outside the measured dispatch.
+m = raid(92)
+for i, id in ipairs(seen) do
+    units[id].x = 15 + (i * 5) % 11
+    units[id].y = 16 + (i * 7) % 8
+end
+for id=2,187 do
+    soldier(id, rider, 14 + (id * 13) % 15, 14 + (id * 5) % 12).hp = 620
+end
+instructions = 0
+debug.sethook(function() instructions = instructions + 500 end, "", 500)
+lock = hit(m)
+debug.sethook()
+assert(#ai.keys(shots) == 94 and #ai.keys(lock) == 94)
+assert(instructions < 180000, "leave time for the rest of micro, used " .. instructions)
+for id, target in pairs(shots) do
+    local u, nearest, best = units[id]
+    for _, rid in ipairs(seen) do
+        local enemy = units[rid]
+        local d = (u.x - enemy.x)^2 + (u.y - enemy.y)^2
+        if not best or d < best then nearest, best = rid, d end
+    end
+    assert(target == nearest and lock[id] == 20000)
+end
+
 -- Raw sightings and the groups module's wrapped candidates agree.
 -- A distant second formation and a soldier just below four tiles of
 -- weapon reach cannot supply the missing shot.
