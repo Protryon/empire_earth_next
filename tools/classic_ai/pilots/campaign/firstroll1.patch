@@ -1,0 +1,16 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -3389,6 +3389,13 @@
+     end
+     if view.era >= ERA.stone and civ.epoch_t ~= nil and due > civ.epoch_t + ORDER_AFTER_MS
+             and U.military(view, memory, false) * 1000 >= t.personality.standing_army_k * U.workers(view, memory) then
++        if view.era == ERA.stone and view.time < due and view.time >= civ.epoch_t + ORDER_AFTER_MS
++                and e.required_sol <= e.current_sol and has_epoch_producer() and not P.enemy_ahead(view)
++                and not memory.clock_draws then
++            memory.clock_draws = true
++            for _ = 1, 1 do ai.random(0, 65535) end
++            print(string.format("classic_lua copper.draw count=1 scheduled=%d target=%d", due, view.time))
++        end
+         due = civ.epoch_t + ORDER_AFTER_MS
+     end
+     if view.time < due and not (CATCH_UP and P.enemy_ahead(view)) then

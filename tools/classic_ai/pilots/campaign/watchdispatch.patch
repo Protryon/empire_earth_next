@@ -1,0 +1,24 @@
+--- a/data/ai/classic_lua/civ.lua
++++ b/data/ai/classic_lua/civ.lua
+@@ -155,6 +155,7 @@
+             due = due > sooner and due - sooner or 0
+         end
+     end
++    local scheduled = due
+     if view.era >= ERA.stone and civ.epoch_t ~= nil and due > civ.epoch_t + ORDER_AFTER_MS
+             and U.military(view, memory, false) * 1000 >= t.personality.standing_army_k * U.workers(view, memory) then
+         due = civ.epoch_t + ORDER_AFTER_MS
+@@ -178,6 +179,13 @@
+         if T.cheat(memory, "catchup") and view.epoch > max_human_epoch(view) then
+             M.set_next_advance(view, memory, view.time + 60000, true)
+         else
++            if view.era == ERA.stone then
++                local troops, workers = U.military(view, memory, false), U.workers(view, memory)
++                local income = view.income
++                print(string.format("classic_lua copper.order scheduled=%d early=%d age=%d ahead=%s n=%d workers=%d target=%d rate=%d/%d/%d estimate=%d",
++                    scheduled, due, civ.epoch_t or -1, tostring(M.enemy_ahead(view)), troops, workers,
++                    t.personality.standing_army_k, income.food, income.gold, income.iron, -1))
++            end
+             RS.research(view, memory, e.id)
+             civ.advancing = true
+             print(string.format("classic_lua epoch.advance from=%d to=%d t=%d", view.epoch, nxt, view.time // 1000))

@@ -1,0 +1,13 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -3389,7 +3389,9 @@
+     end
+     if view.era >= ERA.stone and civ.epoch_t ~= nil and due > civ.epoch_t + ORDER_AFTER_MS
+             and U.military(view, memory, false) * 1000 >= t.personality.standing_army_k * U.workers(view, memory) then
+-        due = civ.epoch_t + ORDER_AFTER_MS
++        if view.era ~= ERA.stone or not memory.spears or not U.hire_for_jobs(memory) then
++            due = civ.epoch_t + ORDER_AFTER_MS
++        end
+     end
+     if view.time < due and not (CATCH_UP and P.enemy_ahead(view)) then
+         return
