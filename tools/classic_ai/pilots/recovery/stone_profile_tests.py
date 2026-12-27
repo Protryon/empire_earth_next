@@ -71,6 +71,29 @@ class StoneProfile(unittest.TestCase):
                 write(400)
                 self.assertRaises(ValueError, profile.compare, Path(folder), [path])
 
+    def test_copper_refill_needs_a_receipt_before_the_sample(self):
+        def refill(ms, age, requested):
+            return event(ms, f"next.print classic_lua army.refill name=inf02_spearman tech=2024 age={age} "
+                             f"have=2 want=20 army=5 field=7 target=28 cap=540 requested={requested}")
+
+        def orders(lines):
+            return profile.copper_orders(lines, 1, 65, {"2024": "inf02_spearman"})
+
+        early = [train(62, 2024, batch=1), refill(62, 2, 0)]
+        self.assertRaises(ValueError, orders, [early[1]])
+        self.assertRaises(ValueError, orders, early + [early[1]])
+        lines = early + [train(65, 2024, batch=1), refill(65, 2, 1), refill(80, 2, 0)]
+        self.assertEqual(orders(lines), dict(first_refill=62, refills=2, requested=1,
+                                             spear_refills=2, sling_refills=0, max_field=7))
+        later = orders([train(63, 2024, batch=1), refill(63, 3, 1)])
+        self.assertEqual((later["first_refill"], later["refills"], later["max_field"]), (None, 0, None))
+
+    def test_copper_observations_are_separate(self):
+        samples = {i: dict(ms=i, epoch=e, army=n, stock_food=130, stock_iron=m)
+                   for i, (e, n, m) in enumerate([(1, 1, 30), (2, 0, 20), (2, 7, 30), (2, 8, 30), (3, 1, 30)])}
+        self.assertEqual(profile.army_samples(samples, 4, 2),
+                         dict(copper_samples=3, copper_below_eight=2, copper_below_two=1, copper_weak_with_stock=1))
+
     def test_samples_pre_post_and_at_cutoff(self):
         samples = {i: dict(ms=i, epoch=e, army=n, stock_food=f, stock_iron=m)
                    for i, (e, n, f, m) in enumerate([(0, 0, 130, 30), (1, 1, 130, 30), (1, 8, 130, 30),

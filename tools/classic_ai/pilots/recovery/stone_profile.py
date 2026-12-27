@@ -90,16 +90,32 @@ def observe(lines, seat, end):
                     "stone_killed", "fighting", "core", "far", "alert_killed", "killed", "credit")})
 
 
-def army_samples(samples, end):
-    """Count half-minute observations while the tested seat is in Stone."""
-    rows = [r for r in samples.values() if r["ms"] <= end and r["epoch"] == 1]
-    return dict(stone_samples=len(rows), below_eight=sum(r["army"] < 8 for r in rows),
-                below_two=sum(r["army"] < 2 for r in rows),
-                weak_with_stock=sum(r["army"] < 8 and r["stock_food"] >= 130 and r["stock_iron"] >= 30
-                                    for r in rows))
+def army_samples(samples, end, age=1):
+    """Count half-minute observations in one epoch through the common sample."""
+    rows = [r for r in samples.values() if r["ms"] <= end and r["epoch"] == age]
+    counts = dict(below_eight=sum(r["army"] < 8 for r in rows),
+                  below_two=sum(r["army"] < 2 for r in rows),
+                  weak_with_stock=sum(r["army"] < 8 and r["stock_food"] >= 130 and r["stock_iron"] >= 30
+                                      for r in rows))
+    if age == 2:
+        return dict(copper_samples=len(rows), **{"copper_" + k: v for k, v in counts.items()})
+    return dict(stone_samples=len(rows), **counts)
 
 
-def inspect(root, row):
+def copper_orders(lines, seat, end, names):
+    """Count actual refills before the common sample, including any that filled existing requests."""
+    from copper_standing import purchases
+
+    receipts = (line for line in lines if line.startswith("EE-AI ") and int(line.split(None, 2)[1]) <= end)
+    paid = [p for p in purchases(receipts, seat, names) if p.get("age") == "2"]
+    return dict(first_refill=paid[0]["ms"] if paid else None, refills=len(paid),
+                requested=sum(int(p["requested"]) for p in paid),
+                spear_refills=sum(p["name"] == "inf02_spearman" for p in paid),
+                sling_refills=sum(p["name"] == "arch02_slinger" for p in paid),
+                max_field=max((int(p["field"]) for p in paid), default=None))
+
+
+def inspect(root, row, names=None):
     seed, seat, end = (int(row[key]) for key in ("seed", "seat", "sample_ms"))
     path = root / str(seed) / f"{seat}-{row['policy']}" / "game.log"
     head, _, samples, _ = local_duel.read(path)
@@ -113,6 +129,9 @@ def inspect(root, row):
         cutoff = int(row[age + "_ms"] or end + 1)
         if values[age] != (cutoff if cutoff <= end else None):
             raise ValueError(f"inconsistent {age} time in {path}")
+    if names is not None:
+        values.update(army_samples(samples[seat], end, 2))
+        values.update(copper_orders(local_duel.game_log.path_lines(path), seat, end, names))
     return dict(seed=seed, seat=seat, policy=row["policy"], sample_ms=end,
                 **values, **army_samples(samples[seat], end))
 
@@ -132,7 +151,11 @@ SCORE_KEYS = (
 )
 
 
-def compare(root, panels):
+def compare(root, panels, *, copper=False):
+    names = None
+    if copper:
+        from priority import units
+        names = units()
     output, keys = [], set()
     for path in panels:
         with path.open() as stream:
@@ -143,7 +166,7 @@ def compare(root, panels):
                 raise ValueError(f"duplicate comparison or mismatched starting wood on {key}")
             keys.add(key)
             for row in (a, b):
-                output.append(dict(control=a["policy"], trial=b["policy"], **inspect(root, row),
+                output.append(dict(control=a["policy"], trial=b["policy"], **inspect(root, row, names),
                                    **{k: row[k] for k in SCORE_KEYS}))
     return output
 
@@ -154,8 +177,9 @@ def main():
     parser.add_argument("panel", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--also", nargs="+", type=Path, default=[], help="additional paired score tables")
+    parser.add_argument("--copper", action="store_true", help="also check Copper standing orders and army size")
     args = parser.parse_args()
-    rows = compare(args.root, [args.panel, *args.also])
+    rows = compare(args.root, [args.panel, *args.also], copper=args.copper)
     with args.output.open("x", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=rows[0], lineterminator="\n")
         writer.writeheader()
