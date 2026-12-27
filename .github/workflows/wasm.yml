@@ -1,18 +1,8 @@
 name: WASM on Cloudflare
 on:
+  # Match windows-exe.yml. Crossplay checks the full commit even for docs-only changes.
   push:
     branches: [rust]
-    paths:
-      - ".github/workflows/wasm.yml"
-      - ".cargo/**"
-      - "Cargo.*"
-      - "rust-toolchain.toml"
-      - "crates/**"
-      - "data/**"
-      - "tools/wasm/**"
-      - "tools/fetch_posix.py"
-      - "tools/open_data.py"
-      - "tools/sim.py"
   workflow_dispatch:
 
 permissions:
