@@ -77,7 +77,7 @@ impl std::error::Error for SeatError {}
 /// Seats the room for a shared file: the slot patches planned from `staging` (the room the settings change returned)
 /// and sent in order. A patch refused as invalid while the room's slots changed under the plan (a player joined the
 /// slot it changes since) is planned once more from the room read again; refused again,
-/// [`LobbyProblem::SeatsChanged`](super::LobbyProblem::SeatsChanged). A refusal with the room unchanged is the server's own.
+/// [`LobbyProblem::SeatsChanged`]. A refusal with the room unchanged is the server's own.
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn seat_room(
     client: &LobbyClient,

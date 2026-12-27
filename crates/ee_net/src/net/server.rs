@@ -1463,8 +1463,9 @@ impl<H: ServerHost> Server<H> {
         self.host.event_set(&self.events.main_finished);
     }
 
-    /// The send thread ("CommSend"): a tick every send interval (50 ms early, the lateness carried to the next),
-    /// with a checksum from [`FIRST_CHECKSUM`] on; a forced tick at once; a new interval from the change event
+    /// The send thread wakes 50 ms before each tick and carries lateness into the next interval.
+    /// It includes checksums from `FIRST_CHECKSUM` onward, sends forced ticks immediately and applies
+    /// interval changes when signaled.
     pub fn send_thread(&self) {
         // 50 ms early; `drift` is what the last tick was off by (32 bits, as on Windows)
         let wait = |interval: u32, drift: i32| {
