@@ -4579,11 +4579,13 @@ M.RAID = {start = 20 * 60000, min = 16, max = 40, keep = 2, gap_ms = 60000, out_
 local RAID_ROUTE_AVOID = 8   -- (lib.raid's)
 local SPOTS_MS = 2000   -- the gather spots noted every 2 s (one ai.seen over the enemies' citizens and boats)
 
-local function raid_target(view, memory, a)
+local function raid_target(view, memory, a, eligible)
     local best, bd
     for _, e in ipairs(view.enemies or {}) do
         -- (on its land only: the raid walks)
-        if e.town_x ~= nil and e.town_x >= 0 and ai.reach(view.town_x, view.town_y, e.town_x, e.town_y) then
+        if e.town_x ~= nil and e.town_x >= 0 and ai.reach(view.town_x, view.town_y, e.town_x, e.town_y)
+                and (not eligible or eligible(e.town_x, e.town_y)
+                    or G.raid_place(view, a, e.player, -1, -1, {view.town_x, view.town_y}, eligible)) then
             local d = d2(e.town_x, e.town_y, view.town_x, view.town_y)
             if bd == nil or d < bd or (d == bd and e.player < best.player) then
                 best, bd = e, d
@@ -4596,7 +4598,7 @@ local function raid_target(view, memory, a)
     for _, t in ipairs(memory.worker_towers or {}) do
         if not t.answered and view.time < (t.mine_until or 0) then
             for _, e in ipairs(view.enemies or {}) do
-                if e.player == t.player and G.raid_place(view, a, e.player, -1, -1, {view.town_x, view.town_y}) then
+                if e.player == t.player and G.raid_place(view, a, e.player, -1, -1, {view.town_x, view.town_y}, eligible) then
                     return e, t
                 end
             end
@@ -4686,9 +4688,10 @@ local function raid_step(view, memory)
     local ids = {}
     local available = muster(pool, ids)
     local e, warning, x, y
+    local eligible = M.dispatch.objective_filter(memory)
     if small and available >= 10 then
         for _, enemy in ipairs(view.enemies or {}) do
-            local gx, gy = G.raid_place(view, a, enemy.player, -1, -1, {view.town_x, view.town_y})
+            local gx, gy = G.raid_place(view, a, enemy.player, -1, -1, {view.town_x, view.town_y}, eligible)
             if gx and (gx ~= enemy.town_x or gy ~= enemy.town_y) then
                 e, x, y = enemy, gx, gy
                 break
@@ -4697,7 +4700,7 @@ local function raid_step(view, memory)
     end
     if not e then
         if available < o.min then return end
-        e, warning = raid_target(view, memory, a)
+        e, warning = raid_target(view, memory, a, eligible)
     end
     if e == nil then
         return
@@ -4712,7 +4715,7 @@ local function raid_step(view, memory)
         n = math.min(n, available - a.cover_n)
         if n < o.min - o.keep then return end
     end
-    if n <= 0 or not M.dispatch.objective_ready(memory, x or e.town_x, y or e.town_y) then return end
+    if n <= 0 then return end
     for k = available, n + 1, -1 do ids[k] = nil end
     g = G.create(a, {task = o.task, role = "raid", target = e.player, x = x or -1, y = y or -1, home_x = view.town_x,
                      home_y = view.town_y})
@@ -4845,7 +4848,8 @@ local function push_target(view, memory, a)
             for _, m in ipairs(ai.memory{player = e.player, buildings = true, near = {view.town_x, view.town_y, 1000},
                                          limit = 8}) do
                 local t = string.sub(m.type, 1, 7)
-                if t ~= "b_wall_" and t ~= "b_gate_" and ai.reach(view.town_x, view.town_y, m.x, m.y) then
+                if t ~= "b_wall_" and t ~= "b_gate_" and M.dispatch.objective_ready(memory, m.x, m.y)
+                        and ai.reach(view.town_x, view.town_y, m.x, m.y) then
                     x, y = m.x, m.y
                     break
                 end
@@ -5349,7 +5353,8 @@ function M.step(view, memory)
     a.step_max = GROUPS_A_STEP
     a.step_used_k = GROUPS_USED_K
     local classic_land = view.era >= ERA.copper and not memory.t.deathmatch
-    G.step(view, a, U.tree_work(view), classic_land, classic_land and not TAC.opts.siege and SIEGE)
+    G.step(view, a, U.tree_work(view), classic_land, classic_land and not TAC.opts.siege and SIEGE,
+           M.dispatch.objective_filter(memory))
     if tactics then
         local all = G.all(a)
         -- JUDGE's way home: a retreat (lib.groups: a forced move, then a defence there), the attack mission over (the

@@ -947,8 +947,9 @@ end
 
 -- the enemy's gather spot last seen with no known tower near, else its town (view.enemies). `from` {x, y}: only the
 -- places a walk from there reaches (a raid landed on an island: g.same_land)
-function M.raid_place(view, mem, player, not_x, not_y, from)
+function M.raid_place(view, mem, player, not_x, not_y, from, eligible)
     local function ok(x, y)
+        if eligible and not eligible(x, y) then return false end
         return from == nil or ai.reach(from[1], from[2], x, y)
     end
     local spots = (mem.gspots or {})[player]
@@ -986,7 +987,7 @@ M.PUSH_SCAN = 60
 M.PUSH_PULL = 15
 M.PUSH_COVER = 2       -- a defence covers its range + this
 M.PUSH_LOOK_MS = 10000
-local function push_place(g, cx, cy, keep)
+local function push_place(g, cx, cy, keep, eligible)
     if g.target == 0 then
         return nil
     end
@@ -994,6 +995,7 @@ local function push_place(g, cx, cy, keep)
     local best, bs = nil, nil
     for _, m in ipairs(ai.memory{player = g.target, buildings = true, near = {cx, cy, M.PUSH_SCAN}, limit = 64}) do
         if not is_wall(m.type) and (keep or not (g.x >= 0 and near(m.x, m.y, g.x, g.y, 1)))
+                and (not eligible or eligible(m.x, m.y))
                 and (defs == nil or cover(defs, m.x, m.y) <= g.cover_max) then
             local s = isqrt(d2(m.x, m.y, cx, cy))
             local c = ai.class(m.type)
@@ -1081,7 +1083,8 @@ local function follow_order(g, order, x, y)
 end
 
 -- one group's step
-local function group_step(g, view, mem, full_post, siege)
+local function group_step(g, view, mem, full_post, siege, eligible)
+    if g.sea or g.air or g.crossing or g.mission == 3 then eligible = nil end
     local recs, cx, cy, str, sx, sy = members(g)
     if #g.units == 0 then
         print(string.format("group gone id=%d task=%s lost=%d", g.id, g.task, g.lost or 0))
@@ -1243,7 +1246,7 @@ local function group_step(g, view, mem, full_post, siege)
     -- [push] on its way, the place looked at again every PUSH_LOOK_MS (a place the towers now cover is given up)
     if g.task == "push" and g.cover_max ~= nil and g.x >= 0 and ai.time() - (g.place_t or 0) >= M.PUSH_LOOK_MS then
         g.place_t = ai.time()
-        local nx, ny = push_place(g, cx, cy, true)
+        local nx, ny = push_place(g, cx, cy, true, eligible)
         if nx ~= nil and (nx ~= g.x or ny ~= g.y) then
             g.x, g.y = nx, ny
             g.way_t = 0
@@ -1254,10 +1257,10 @@ local function group_step(g, view, mem, full_post, siege)
     if g.x < 0 or near(cx, cy, g.x, g.y, M.ARRIVE) then
         local nx, ny = nil, nil
         if g.task == "raid" then
-            nx, ny = M.raid_place(view, mem, g.target, g.x, g.y, g.same_land and {cx, cy} or nil)
+            nx, ny = M.raid_place(view, mem, g.target, g.x, g.y, g.same_land and {cx, cy} or nil, eligible)
         end
         if g.task == "push" then
-            nx, ny = push_place(g, cx, cy)
+            nx, ny = push_place(g, cx, cy, false, eligible)
         end
         -- Ships and space fleets get their next patrol from the army.
         -- Do not turn a completed naval attack into a walk to the enemy town.
@@ -1272,6 +1275,7 @@ local function group_step(g, view, mem, full_post, siege)
                 local u = ai.unit(id)
                 if u ~= nil and u.category ~= "boat" and u.category ~= "ship" and u.category ~= "resource"
                         and u.category ~= "animal" and u.category ~= "ambient"
+                        and (not eligible or eligible(u.x, u.y))
                         and not (siege and g.opening and is_wall(u.type) and siege.passed(g, u, view.time)) then
                     nx, ny = u.x, u.y
                     break
@@ -1279,7 +1283,8 @@ local function group_step(g, view, mem, full_post, siege)
             end
             if nx == nil then
                 for _, e in ipairs(view.enemies or {}) do
-                    if e.player == g.target and e.town_x >= 0 and not near(e.town_x, e.town_y, g.x, g.y, M.ARRIVE) then
+                    if e.player == g.target and e.town_x >= 0 and not near(e.town_x, e.town_y, g.x, g.y, M.ARRIVE)
+                            and (not eligible or eligible(e.town_x, e.town_y)) then
                         nx, ny = e.town_x, e.town_y
                     end
                 end
@@ -1316,14 +1321,14 @@ M.over_share = over_share
 -- Exclude this call's one-off setup from the soft group cutoff. The Lua
 -- host still charges every instruction against the hard limit.
 -- full_post opts into the full defence radius when a group is on its post.
-function M.step(view, mem, setup, full_post, siege)
+function M.step(view, mem, setup, full_post, siege, eligible)
     M.init(mem)
     M.note_spots(mem)
     local all = M.all(mem)
     local max = mem.step_max
     if (max == nil or #all <= max) and mem.step_used_k == nil then
         for _, g in ipairs(all) do
-            group_step(g, view, mem, full_post, siege)
+            group_step(g, view, mem, full_post, siege, eligible)
         end
     elseif #all > 0 then
         if max == nil or max > #all then
@@ -1335,7 +1340,7 @@ function M.step(view, mem, setup, full_post, siege)
             if k > 0 and over_share(mem.step_used_k, setup) then
                 break
             end
-            group_step(all[(first + k) % #all + 1], view, mem, full_post, siege)
+            group_step(all[(first + k) % #all + 1], view, mem, full_post, siege, eligible)
             done = done + 1
         end
         mem.step_next = first + done

@@ -87,6 +87,59 @@ refresh(view, memory, memory.army)
 assert(g.units[3] == 103)
 assert(notes[#notes]:find("party.swap id=2 old=3 new=103", 1, true))
 
+-- Releasing a target applies to troops already in the field and to
+-- the next party, including a fallback chosen inside the controller.
+do
+    local D = require("classic_lua.dispatch")
+    local function paused(...)
+        local m = ready(26)
+        m.dispatch = {time=view.time, paused={...}}
+        return m
+    end
+    local town = {x=65, y=64, until_ms=view.time+180000}
+    local mine = {x=23, y=9, until_ms=view.time+180000}
+    local m = paused(town, mine)
+    raid(view, m)
+    assert(not G.role(m.army, "raid"), "no reachable target outside the pause")
+    view.enemies[2] = {player=3, town_x=76, town_y=81}
+    m = paused(town, mine)
+    raid(view, m)
+    assert(G.role(m.army, "raid").target == 3, "look beyond the nearest enemy")
+    view.enemies[2] = nil
+
+    ai.tile = function() return {} end
+    local function advance(m, task)
+        local allowed = D.objective_filter(m)
+        local a = m.army
+        local party = G.role(a, "raid")
+        if not party then
+            party = G.create(a, {task=task, role=task, target=2})
+            party.units = {31}
+        end
+        party.state, party.route, party.same_land = "moving", false, true
+        G.role(a,"pool").manual = true
+        G.step(view, a, nil, true, nil, allowed)
+        return party
+    end
+    m = paused(town)
+    raid(view, m)
+    assert(G.role(m.army, "raid"), "the mine is a valid alternative to a paused town")
+    assert(advance(m, "raid").x == 20)
+    assert(advance(paused(mine), "raid").x == 65, "skip the former mine")
+    assert(advance(paused(mine, town), "raid").state == "arrived")
+    assert(advance(paused(town), "attack").state == "arrived")
+    m = paused(mine)
+    m.dispatch.time = mine.until_ms
+    assert(not D.objective_filter(m) and advance(m, "raid").x == 20)
+
+    local previous = ai.memory
+    ai.memory = function()
+        return {{id=71, type="hut", x=20, y=9}, {id=90, type="hut", x=32, y=13}}
+    end
+    assert(advance(paused(mine), "push").x == 32)
+    ai.memory, ai.tile = previous, nil
+end
+
 -- The small Stone opening still goes directly to the reachable site.
 view.era, view.epoch = ERA.stone, 1
 memory, pool = ready(10)

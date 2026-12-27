@@ -185,6 +185,16 @@ function D.objective_ready(memory, x, y)
     return true
 end
 
+-- The planner and the unit controller can each select the next
+-- objective. Keep the filter transient and out of saved group tables.
+function D.objective_filter(memory)
+    local s = memory.dispatch
+    local last = s and s.paused and s.paused[#s.paused]
+    if last and last.until_ms > s.time then
+        return function(x, y) return D.objective_ready(memory, x, y) end
+    end
+end
+
 local function damage(g, watch)
     local targets = {}
     local progress = false
