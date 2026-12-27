@@ -196,4 +196,31 @@ assert(stuck.task=="retreat" and moving.task=="attack" and fighting.task=="push"
 assert(not D.objective_ready(m,96,50) and D.objective_ready(m,120,50))
 tick(355000)
 assert(D.objective_ready(m,93,50))
+-- A battery empties the normal aims while shelling a fortification.
+-- At the first deadline only the current objective has taken damage.
+local guns = group("raid", "raid", 130)
+local orders_only = group("army", "attack", 145)
+local previous = group("push", "push", 160)
+local gap = group("raid", "raid", 175)
+for _, g in ipairs({guns, orders_only, previous, gap}) do
+    g.line = {id=800, hp=3000, gx=g.x, gy=g.y, task=g.task, firing=355000}
+    assert(not D.review(m,g))
+end
+previous.line.gx = 130
+tick(475000)
+guns.line.hp, guns.line.firing = 2700, 475000
+previous.line.hp = 2500
+orders_only.line.firing = 475000
+gap.line = nil
+gap.opening = {task="raid", gx=175, gy=50, at=474000}
+assert(not D.review(m,guns) and not D.review(m,gap))
+assert(D.review(m,orders_only) == "stalled")
+assert(D.review(m,previous) == "stalled")
+tick(535000)
+guns.line.hp = 3000
+assert(not D.review(m,guns))
+tick(595000)
+guns.line.hp = 2700
+gap.opening.confirmed = view.time
+assert(D.review(m,guns) == "stalled" and D.review(m,gap) == "stalled")
 print("Classic global dispatch checks passed")

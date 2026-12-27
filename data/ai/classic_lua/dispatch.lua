@@ -198,15 +198,24 @@ end
 local function damage(g, watch)
     local targets = {}
     local progress = false
+    local function observe(id, hp)
+        local before = watch.hp and watch.hp[id]
+        if before and hp < before then progress = true end
+        targets[id] = math.min(before or hp, hp)
+    end
+    -- A coordinated battery clears individual aims. Its line records
+    -- the lowest observed health of the wall or tower. Merely renewing
+    -- an order, or hitting a repaired target back to the same health,
+    -- cannot keep a stalled attack alive.
+    local line = g.line
+    if line and line.firing and line.task == g.task and line.gx == g.x and line.gy == g.y then
+        observe(line.id, line.hp)
+    end
     for _, id in ipairs(g.units) do
         local target = g.aims and g.aims[id]
         if target and not targets[target] then
             local enemy = R.unit(target)
-            if enemy then
-                targets[target] = enemy.hp
-                local before = watch.hp and watch.hp[target]
-                if before and enemy.hp < before then progress = true end
-            end
+            if enemy then observe(target, enemy.hp) end
         end
     end
     watch.hp = targets
@@ -241,7 +250,16 @@ function D.review(memory, g)
     if not w.best or left <= w.best - 2 then
         w.best, w.since = left, s.time
     end
-    if attack and damage(g, w) then w.since = s.time end
+    if attack then
+        if damage(g, w) then w.since = s.time end
+        -- A final shot can remove the line between observations. A
+        -- newly opened breach counts once, even if it stays visible.
+        local gap = g.opening
+        if gap and gap.at and gap.task == g.task and gap.gx == g.x and gap.gy == g.y
+                and gap.at > w.since and gap.at <= s.time then
+            w.since = gap.at
+        end
+    end
     if s.time < w.since + STALL_MS then return end
     if attack then
         local paused = s.paused or {}
