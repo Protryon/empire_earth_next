@@ -63,6 +63,40 @@ stored resources gave +10,745 mean and +9,716 median. Spending on iron,
 gold and food rose by 1,323, 1,399 and 1,229 on average. Paid wood
 fell by 98. These are separate checks on what the economy delivered.
 
+## Fresh verification
+
+Use the narrower rule by default. In [16 fresh pairs](results/classic_replacement_fresh.csv)
+there were 12 exact matches. The remaining four changed the payment
+time by 151 seconds earlier on 3565, no difference on 3568, nine
+seconds earlier on 3569 and at least 164 seconds earlier on 3573.
+On that last map the control had yet to pay by the cutoff. Two of
+the four finished a full age higher. All 16 retained their outcomes,
+three wins, four losses and nine unfinished per side.
+
+| Change at the common sample | All 16 mean | Active four mean / median |
+| --- | ---: | ---: |
+| Net lead less stored wood | +1,530 | +6,121 / +3,819 |
+| Net lead without wood | +1,576 | +6,303 / +3,145 |
+| Net lead excluding all added stock | +1,896 | +7,585 / +8,073 |
+| Raw military exchange | +416 | +1,663 / +1,198 |
+| Income-adjusted exchange less stored wood | +663 | +2,650 / +2,207 |
+| Citizens killed on land | −0.6 | −2.5 / +2 |
+| Workers alive | +0.2 | +1 / +0.5 |
+| Army alive | +2.1 | +8.5 / +16 |
+
+Every median over the 16 pairs is zero. The top economic gain came
+on 3568, which paid for its first affected advance at exactly the
+same time. That later gain cannot be attributed to a faster first
+advance. Excluding 3568 still gives +2,098 mean adjusted net on the
+other three affected maps. It also removes the one large reduction
+in citizen deaths. The other three lost three, three and one extra
+citizens. The income-adjusted trade improved in all four.
+
+The separate release implementation in `3d361c0ca5` matched all
+12,650 recorded ticks per game in the pilot on 3063, 3069, 3073
+and 3085. It logs the successor class with the quote. No experimental
+toggle is required.
+
 ## Measurement
 
 `refill.wait` is a quote before the final idle-producer check. A review
@@ -80,6 +114,10 @@ civilian losses, economy and both exchanges at the common sample.
 [Stockpile accounting](CLASSIC_STOCKPILES.md) defines the deductions.
 
 ## Replay
+
+The fresh set runs 3560–3575. Use High for 3560, 3563, 3564, 3567,
+3568, 3571, 3572 and 3575 and Low for the rest. Compare `latefood`
+with `renewline` for this whole set.
 
 Use the [frozen PGO setup](CLASSIC_FRESH_STRATEGY.md#replay) and
 `a45d2e32fc` as opponent. Run the listed seeds for 10,800 seconds
