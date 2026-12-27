@@ -348,3 +348,27 @@ do
     assert(s.scout_after == 702000, "a single later loss cannot restart the pause")
 end
 print("Classic idle scout checks passed")
+
+-- The citizen has already left the unit table. The victim's last
+-- tile is known even if the only visible raider is outside the town.
+do
+    local state = {me=1, town_x=50, town_y=50, allies={[3]=true}}
+    local function lost(killer, x, y, kind)
+        local frame = {time=1000}
+        R.begin_step(frame)
+        D.observe(frame, state, {{kind="died", type=kind or "citizen", unit=901, killer=killer, x=x, y=y}})
+        return D.home_under_attack(state)
+    end
+    seen = {}
+    unit(902, "soldier", 2, 79, 50)
+    unit(903, "soldier", 3, 53, 50)
+    assert(not lost(902), "old save without a tile")
+    assert(not lost(nil, 53, 50), "no identified killer")
+    assert(not lost(903, 53, 50), "friendly fire")
+    assert(not lost(902, 76, 50), "remote worker")
+    assert(not lost(902, 53, 50, "inf02_spearman"))
+    assert(lost(902, 53, 50, "female_citizen"))
+    assert(state.dispatch.x == 53 and state.dispatch.y == 50)
+    assert(not D.offense_ready(state, "raid"))
+end
+print("Classic first-hit citizen alarm checks passed")
