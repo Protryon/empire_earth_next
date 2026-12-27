@@ -18,6 +18,11 @@ get the first town is exempt. Early ages, deathmatch, islands and
 planets retain their previous decisions. Look for `promote.wait`
 in a playtest log. Existing saves can initialize this state on use.
 
+The [settlement follow-up](CLASSIC_TOWN_TRAFFIC.md#counting-arrivals)
+measures what happened when an order in progress could reset this
+timer. The timer now counts changes in occupancy. Pending orders still
+reserve seats.
+
 ## What changed
 
 The [orders by seat](results/classic_pressure_doorcounts.csv) cover both

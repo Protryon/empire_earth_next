@@ -1,5 +1,9 @@
 # Classic AI campaign
 
+[Keeping the route out of town open](CLASSIC_TOWN_TRAFFIC.md)
+traces idle miners to an impassable wall and separates failed gate
+placement from repeated attempts to upgrade settlements.
+
 [The first army and the Copper order](CLASSIC_COPPER_TIMING.md)
 covers the drop in worker and army production in Stone. The study
 replays both strategies from each opening, then changes the purchase
