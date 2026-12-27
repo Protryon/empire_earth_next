@@ -1,0 +1,30 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1320,12 +1320,26 @@
+     end
+     if field >= total then return end
+     local stock = ai.stock()
++    local function hold(o)
++        if field < 24 or not memory.civ or not memory.civ.advancing
++                or view.threat_strength > 0 or D.home_under_attack(memory) then return false end
++        local share, goal = P.reserve_share(view, memory)
++        if not goal or share ~= 1000 then return false end
++        local budget = {income=view.income, stock=stock}
++        local deadline = P.reserve_deadline(budget, goal)
++        if deadline > 300 then return false end
++        local kind = draws_on(stock, o.price, 1, goal, share)
++        if not kind or P.can_refill(budget, goal, o.price, deadline) then return false end
++        print(string.format("classic_lua refill.wait name=%s age=%d field=%d army=%d rate=%d res=%s eta=%d stock=%d goal=%d",
++            o.name, view.era, field, view.army_count,view.income[kind] or 0,kind,deadline,stock[kind],goal[kind]))
++        return true
++    end
+     for i=1, #names do
+         local o = options[i]
+         if o and o.have < o.goal and (i ~= 3 or view.army_count >= 12)
+             and stock.food - (o.price.food or 0) >= 2 * (U.cost(C.citizen).food or 0) then
+             local live = ai.techs{id=o.tech}[1]
+-            if live and live.producible and not live.obsolete and live.affordable
++            if live and live.producible and not live.obsolete and live.affordable and not hold(o)
+                 and start_production(view, memory, {class=o.name}, 1, true, "standing") == 1 then
+                 local found = false
+                 for e = 1, view.epoch + 1 do

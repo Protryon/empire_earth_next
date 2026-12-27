@@ -1,0 +1,18 @@
+--- a/data/ai/classic_lua/strategy.lua
++++ b/data/ai/classic_lua/strategy.lua
+@@ -476,6 +476,15 @@
+         if n < o.min - o.keep then return "cover", n, o.min - o.keep end
+     end
+     if n <= 0 then return "cover" end
++    if not warning and not x and view.era >= ERA.bronze and view.era <= ERA.industrial
++            and memory.civ and memory.civ.advancing and U.hire_for_jobs(memory)
++            and view.army_count < P.army_limit(view.population_cap, view.era)
++            and available < o.min - o.keep + 12 then
++        local share, goal = P.reserve_share(view, memory)
++        if goal and share == 1000 and P.reserve_deadline(view, goal) <= 300 then
++            return "advance", available, o.min - o.keep + 12
++        end
++    end
+     for k = available, n + 1, -1 do ids[k] = nil end
+     local sent = ARMY.send_raid(view, memory, pool, ids, e, warning, x, y)
+     return "sent", sent, x and 7 or o.min - o.keep

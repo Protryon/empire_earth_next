@@ -32,7 +32,9 @@ def check(orders, request, sent, members):
         seen.add(gun)
         replaced.add(d["out"])
     return dict(guns=total, requested=request is not None, added=len(orders),
-                from_guard=sum(d["role"] == "army" and d["task"] == "defend" for d in orders),
+                from_guard=sum(d["role"] == "army" and d["task"] == "defend"
+                               and d.get("phase") != "wait" for d in orders),
+                from_wait=sum(d["role"] == "army" and d.get("phase") == "wait" for d in orders),
                 from_pool=sum(d["role"] == "pool" for d in orders),
                 from_free=sum(d["role"] == "free" for d in orders),
                 sources=" ".join(d["from"] for d in orders),

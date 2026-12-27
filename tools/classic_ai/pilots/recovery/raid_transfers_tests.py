@@ -31,6 +31,12 @@ def tower(t):
 
 
 class TransferTests(unittest.TestCase):
+    def test_muster_uses_defend_task_while_waiting(self):
+        lines = launch()
+        lines[0] = lines[0].replace("task=defend", "task=defend phase=wait")
+        trip, = study.measure(lines, 2, 100)
+        self.assertEqual((trip["from_guard"], trip["from_wait"]), (0, 1))
+
     def test_follow_gun_and_count_each_shooter_once(self):
         lines = [hit(9, 4), *launch(), hit(11, 3), hit(12, 4),
                  event(13, "party.swap id=5 old=4 new=12"), hit(14, 4), hit(15, 12), tower(15),
