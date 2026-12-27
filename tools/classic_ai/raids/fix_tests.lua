@@ -146,7 +146,17 @@ ai = {
     me=function() return 1 end,
     keys=keys, time=function() return view.time end,
     unit=function(id) return id == 1 and soldier or id == 5 and target or nil end,
-    get=function() return {} end,
+    get=function(ids, fields)
+        local cols = {}
+        for _, field in ipairs(fields) do cols[field] = {} end
+        for i, id in ipairs(ids) do
+            local u = ai.unit(id)
+            if u then
+                for _, field in ipairs(fields) do cols[field][i] = u[field] end
+            end
+        end
+        return cols
+    end,
     class=function() return {attack=10, range=500} end,
     memory=function() return cover and {{x=22, y=10, type="tower"}} or {} end,
     seen=function(q)

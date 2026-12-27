@@ -25,7 +25,17 @@ ai = {
     time=function() return view.time end,
     unit=function(id) assert(id == 1) return ship end,
     take=function() end,
-    get=function() return {} end,
+    get=function(ids, fields)
+        local cols = {}
+        for _, field in ipairs(fields) do cols[field] = {} end
+        for i, id in ipairs(ids) do
+            local u = ai.unit(id)
+            if u then
+                for _, field in ipairs(fields) do cols[field][i] = u[field] end
+            end
+        end
+        return cols
+    end,
     seen=function() return {} end,
     memory=function() return {} end,
     move=function(ids, x, y, opts)
