@@ -111,4 +111,32 @@ town = C.town_center
 step()
 step()
 assert(civ.advancing and notices == 2 and bills == 2 and paid == 2)
-output("Classic epoch requests survived producer loss and rebuilding")
+-- A town may have non-citizens in its queue. A cancel receipt only
+-- acknowledges the selection. Restore exactly the citizens removed.
+reset()
+town, affordable = C.capitol, true
+local queued, attempts, restored = {17, 28, 17}, 0, 0
+function R.unit(id)
+    assert(id == 40)
+    return {id=id, type=town, built=true, action="production", producing=17,
+        queue=1+#queued, queued={table.unpack(queued)}}
+end
+function U.class_tech(_, name)
+    assert(name == C.citizen)
+    return {id=17}
+end
+function ai.cancel(id, name)
+    assert(id == 40 and name == C.citizen and paid == 0)
+    attempts = attempts + 1
+    if attempts == 1 then table.remove(queued, 1) end
+    return "ok", nil, 1
+end
+function ai.train(id, name, count)
+    assert(id == 40 and name == C.citizen and paid == 1)
+    restored = restored + count
+    return "ok", nil, count
+end
+step()
+step()
+assert(attempts == 2 and restored == 1 and paid == 1 and queued[1] == 28)
+output("Classic epoch requests survived producer loss, rebuilding and a mixed queue")

@@ -1,0 +1,197 @@
+-- No game data required. Exercise the actual order book and training pass.
+package.path = "data/ai/?.lua;" .. package.path
+local ERA = require("lib.era")
+local R = require("classic_lua.resource")
+local U = require("classic_lua.units")
+local C = require("classic_lua.tune").C
+local P = require("classic_lua.purchasing")
+local D = require("classic_lua.dispatch")
+
+local pike, gun = "inf04_phalanx", "gun_siege04_catapult"
+local prices = {[pike]={food=30,iron=30}, [gun]={wood=150,gold=150}, [C.citizen]={food=50}}
+local siege = {[gun]=true}
+local function slot(name) return {c=name} end
+local function slots(...)
+    local items = {}
+    for _, name in ipairs({...}) do items[#items+1] = slot(name) end
+    return items
+end
+local function stock(n) return {food=n, wood=n, iron=n, gold=n, stone=n} end
+
+-- All these decisions must be usable without the game, an RNG or a bank.
+assert(P.worker_target(200, 43, 2) == 57)
+assert(P.worker_target(40, 43, 2) == 40)
+assert(P.army_limit(540, ERA.bronze) == 36 and P.army_limit(80, ERA.bronze) == 20)
+local options = {{price=prices[pike]}, {price={food=60, gold=60}}, {price=prices[gun]}}
+local goals, total = P.force_targets(36, stock(1000), options)
+assert(total == 36 and goals[1] == 24 and goals[2] == 8 and goals[3] == 4)
+goals, total = P.force_targets(36, {food=15, iron=20, gold=35, wood=100}, options)
+assert(total == 4 and goals[1] == 3 and goals[2] == 0 and goals[3] == 1)
+assert(P.shortfall(24, 20, 2, 1) == 2)
+assert(P.shortfall(24, 20, 2, 8) == 6)
+assert(P.shortfall(24, 25, 2, 1) == 0)
+local b = {manager_attack_wait=20, manager_epoch_advance_wait=10,
+    enable_stock_defense=100, enable_stock_exploration=100, enable_stock_build=140}
+local purse = stock(100)
+purse.wood, purse.gold = 150, 40
+local enabled = P.eligible(purse, b, 21000, 9000, true)
+assert(enabled.defense and enabled.build and enabled.advance and enabled.workers)
+assert(not enabled.scout and not P.eligible(purse, b, 21000, 9000, false).defense)
+assert(not P.eligible(purse, b, 20000, 9000, true).advance)
+
+local view, memory, um, ledger, bank, orders, production, refused, logs
+local tech, buildings = {}, {}
+for i, name in ipairs({pike, gun, C.citizen}) do
+    tech[name] = {epoch=0, id=20+i, producible=true, affordable=true, producers={C.barracks}}
+    buildings[name] = {id=i, queue=0, built=true}
+end
+local output = print
+function print(line) logs[#logs+1] = line end
+ai = {}
+function ai.keys(t)
+    local keys = {}
+    for k in pairs(t) do keys[#keys+1] = k end
+    table.sort(keys)
+    return keys
+end
+function ai.units() return {} end
+function ai.get() return {} end
+function ai.stock()
+    local s = {}
+    for k, v in pairs(bank) do s[k] = v end
+    return s
+end
+function ai.techs(q)
+    for _, t in pairs(tech) do if t.id == q.id then return {t} end end
+    return {}
+end
+function ai.train(id, name, n)
+    assert(id == buildings[name].id and n == 1)
+    if refused == name then return "failed", "busy", 0 end
+    for k, v in pairs(prices[name]) do
+        assert(bank[k] >= v, "a stale snapshot funded the same resource twice")
+        bank[k] = bank[k] - v
+    end
+    orders[#orders+1] = name
+    production[name] = (production[name] or 0) + 1
+    buildings[name].queue = buildings[name].queue + 1
+    return "ok", nil, 1
+end
+function U.workers() return 18 end
+function U.class_tech(_, name) return tech[name] end
+function U.cost(name) return assert(prices[name]) end
+U.ledger_cost = U.cost
+function U.count(name) return name == C.barracks and 1 or 0 end
+function U.production(_, name) return production[name] or 0 end
+function U.producers(_, name) return {buildings[name]} end
+function U.military_in_production_now() return (production[pike] or 0) + (production[gun] or 0) end
+
+local function reset()
+    memory = {t={epoch_count=15, personality={}, cheats={}}, cp={}}
+    um, ledger = U.state(memory), R.state(memory).needs
+    bank, orders, production, refused, logs = stock(2000), {}, {}, nil, {}
+    for _, producer in pairs(buildings) do producer.queue = 0 end
+    view = {time=60000, epoch=3, era=ERA.bronze, population=25, population_cap=240, army_count=3,
+        stock=ai.stock(), income=stock(300), receipts={refused=0}, deferred={}}
+    R.begin_step(view)
+end
+local function pending(kind, name)
+    local n = 0
+    for _, q in ipairs(um.req[1]) do
+        if q.purpose == kind and q.class == name then n = n + q.n end
+    end
+    return n
+end
+
+reset()
+local raid = {mission=2, slots=slots(pike, pike, gun)}
+local guard = {mission=1, slots=slots(pike, pike)}
+local wonder = {mission=2, wonder_defend=true, slots=slots(pike)}
+local groups = {raid, guard, wonder}
+production[pike] = 1
+P.request_unit(view, memory, pike, 1)
+P.reconcile(view, memory, groups, siege, false)
+assert(pending("defense", pike) == 1 and pending("raid", pike) == 2 and pending("siege", gun) == 1)
+assert(um.waiting[pike] == 4 and ledger.iron == 120 and ledger.wood == 150)
+P.reconcile(view, memory, groups, siege, false)
+assert(um.waiting[pike] == 4 and ledger.iron == 120 and ledger.wood == 150)
+P.reconcile(view, memory, groups, siege, true)
+assert(um.waiting[pike] == 2 and pending("defense", pike) == 1 and ledger.iron == 60)
+assert(ledger.wood == 0 and view.paused == 3 and not raid.slots[1].asked and guard.slots[1].asked)
+P.reconcile(view, memory, {}, siege, false)
+assert(um.waiting[pike] == 1 and ledger.iron == 30 and production[pike] == 1)
+assert(P.cancel_units(memory, pike, 25) == 1 and ledger.iron == 0 and um.waiting[pike] == 0)
+
+-- Saved groups carry old unnamed orders. Preserve unrelated demand and
+-- accepted training even if dispatch dissolves the raid on the first tick.
+reset()
+um.purposes = nil
+raid.slots = {{c=pike, asked=true}, {c=pike, asked=true}}
+memory.army = {groups={[7]=raid}}
+production[pike] = 1
+P.request_unit(view, memory, pike, 2)
+P.adopt_requests(view, memory)
+P.adopt_requests(view, memory)
+assert(um.waiting[pike] == 1 and ledger.iron == 30 and production[pike] == 1)
+P.reconcile(view, memory, {}, siege, false)
+assert(um.waiting[pike] == 1)
+
+-- The real training pass can afford one soldier. Give the defender that
+-- soldier, fund a gun with other resources and explain remaining demand.
+reset()
+bank.iron, view.stock.iron = 30, 30
+raid.slots, guard.slots = slots(gun, pike), slots(pike)
+P.reconcile(view, memory, {raid, guard}, siege, false)
+P.train_units(view, memory)
+assert(#orders == 2 and orders[1] == pike and orders[2] == gun)
+assert(view.receipts.defense == 1 and view.receipts.siege == 1 and not view.receipts.raid)
+assert(pending("raid", pike) == 1 and view.stock.iron == 0 and view.stock.wood == 1850)
+P.request_unit(view, memory, pike, 1, "raid")
+P.report(view, memory)
+assert(logs[#logs]:find("deferred=[iron=1 next=1]", 1, true), logs[#logs])
+
+-- Denied work cannot consume room, money or cancel another order.
+reset()
+refused = pike
+P.reconcile(view, memory, {raid, guard}, siege, false)
+P.train_units(view, memory)
+assert(#orders == 1 and orders[1] == gun and view.receipts.refused == 2)
+assert(um.waiting[pike] == 2 and ledger.iron == 60 and view.stock.iron == 2000)
+P.report(view, memory)
+assert(logs[#logs]:find("deferred=[producer=2]", 1, true))
+reset()
+view.population_cap = view.population
+P.reconcile(view, memory, {raid}, siege, false)
+P.train_units(view, memory)
+P.report(view, memory)
+assert(#orders == 0 and logs[#logs]:find("deferred=[cap=2]", 1, true))
+
+-- A baseline purchase uses the exact same outstanding slot as raid prep.
+reset()
+memory.t.personality.demand_split = true
+raid.slots = slots(pike)
+P.reconcile(view, memory, {raid}, siege, false)
+P.train_units(view, memory)
+assert(#orders == 1 and view.receipts.standing == 1 and um.waiting[pike] == 0)
+assert(ledger.iron == 30 and #um.req[1] == 0)
+P.reconcile(view, memory, {raid}, siege, false)
+assert(um.waiting[pike] == 0 and ledger.iron == 30)
+
+-- Only the strategy step can turn tactical reports into payments. Simulate
+-- an urgent purchase using the same producer as the waiting guard.
+reset()
+memory.army = {groups={[4]=guard}}
+D.needs(view).artillery = {nearby=1}
+assert(#orders == 0 and #um.req[1] == 0)
+for _, k in ipairs({"prepare_age","population","tower_range","food_and_mines","construct","walls",
+                    "research","upkeep","scouting","shipping","missile_defense","keep_standing_army"}) do
+    P[k] = function() end
+end
+function P.emergency(_, _, needs)
+    assert(needs.artillery.nearby == 1)
+    ai.train(buildings[pike].id, pike, 1)
+end
+view.time = 61000
+P.step(view, memory)
+assert(#orders == 1 and #um.req[1] == 0)
+output("Classic purchasing rules, single payments, priorities, old queues and deferrals passed")

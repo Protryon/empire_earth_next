@@ -20,7 +20,8 @@ local P = {}
 -- Unpaid requests remain in the player's queues. Dispatch reports expire
 -- at the end of this pass, including when the corresponding group is gone.
 function P.step(view, memory)
-    view.receipts, view.deferred = {refused=0}, {}
+    view.receipts = {refused=0}
+    view.deferred = view.time % 30000 < 1000 and {} or nil
     local needs = D.needs(view)
     local defending = D.home_under_attack(memory)
     P.prepare_age(view, memory, needs)
@@ -199,8 +200,13 @@ function P.report(view, memory)
         for _, q in ipairs(list) do
             local kind = q.purpose or "ordinary"
             pending[kind] = (pending[kind] or 0) + q.n
-            local why = e > view.epoch + 1 and "epoch" or view.deferred[q] or "cap"
-            blocked[why] = (blocked[why] or 0) + q.n
+            local held = view.deferred[q]
+            local n = held and math.min(q.n, held.n) or 0
+            if n > 0 then blocked[held.why] = (blocked[held.why] or 0) + n end
+            if q.n > n then
+                local why = e > view.epoch + 1 and "epoch" or "next"
+                blocked[why] = (blocked[why] or 0) + q.n - n
+            end
         end
     end
     print(string.format("classic_lua purchases pending=%d/%d/%d/%d paused=%d %s deferred=[%s]",
@@ -1257,12 +1263,15 @@ end
 local function fund(view, memory, jobs, room, hiring)
     local civ = memory.civ
     for _, q in ipairs(jobs) do
-        if room < 1 then break end
+        if room < 1 and not view.deferred then break end
+        local why
         -- A promotion can open another training slot within 30 seconds.
         local workers = purpose_of(q) == "workers"
         local hold = workers and civ and civ.garrison and view.time < (civ.garrison_t or 0) + 30000
-        if hold then
-            if view.deferred then view.deferred[q] = "promotion" end
+        if room < 1 then
+            why = "cap"
+        elseif hold then
+            why = "promotion"
         elseif q.n > 0 then
             if view.era >= ERA.copper and U.hire_for_jobs(memory) then
                 restore_barracks(view, memory, U.class_tech(view, q.class))
@@ -1273,17 +1282,18 @@ local function fund(view, memory, jobs, room, hiring)
                 local keep_food = not workers and hiring and 2 * U.workers(view, memory) < view.population
                 count = not keep_food and P.can_afford(view, memory, cost, 1, q.class) and 1 or 0
                 if count == 0 and view.deferred then
-                    view.deferred[q] = keep_food and "hiring" or shortage(view, cost)
+                    why = keep_food and "hiring" or shortage(view, cost)
                 end
             end
             if count > 0 then
                 local made = start_production(view, memory, q, count)
                 q.n, room = q.n - made, room - made
-                if q.n > 0 and room > 0 and view.deferred then
-                    view.deferred[q] = made < count and "producer" or shortage(view, cost)
+                if q.n > 0 and view.deferred then
+                    why = room < 1 and "cap" or made < count and "producer" or shortage(view, cost)
                 end
             end
         end
+        if view.deferred and why then view.deferred[q] = {why=why, n=q.n} end
     end
     return room
 end
