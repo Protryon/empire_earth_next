@@ -1,0 +1,9 @@
+seed,seat,policy,sample_ms,recording,buildings,towers,walls_gates,observed_fortified,fortified_armed,measured,priced,changed_roster,below_125,below_150,below_200,margin_125,margin_150,margin_200,push,push_troops,push_observed,push_armed,push_pair,push_guns,push_audited,push_free,push_owned,push_queued,raid,raid_troops,raid_observed,raid_armed,raid_pair,raid_guns,raid_audited,raid_free,raid_owned,raid_queued
+2942,1,fieldcache,10800020,fieldcache,81,9,2,0,0,8,0,0,0,1,2,0,0,0,8,361,0,0,0,0,0,0,0,0,21,471,0,0,0,0,0,0,0,0
+2942,1,batterycache,10800020,batterycache,34,2,5,0,0,3,0,0,1,1,2,0,0,0,3,119,0,0,0,0,0,0,0,0,26,621,0,0,0,0,0,0,0,0
+2939,2,fieldcache,10800020,fieldcache,33,0,4,0,0,3,0,0,1,1,3,0,0,0,3,144,0,0,0,0,0,0,0,0,21,523,0,0,0,0,0,0,0,0
+2939,2,batterycache,10800020,batterycache,20,0,4,0,0,2,0,0,0,0,0,0,0,0,2,96,0,0,0,0,0,0,0,0,25,687,0,0,0,0,0,0,0,0
+2944,1,fieldcache,7020008,fieldcache,39,2,0,0,0,2,0,0,0,0,2,0,0,0,2,89,0,0,0,0,0,0,0,0,16,362,0,0,0,0,0,0,0,0
+2944,1,batterycache,7020008,batterycache,93,8,0,0,0,3,0,0,1,1,1,0,0,0,3,103,0,0,0,0,0,0,0,0,16,401,0,0,0,0,0,0,0,0
+2943,2,fieldcache,10800020,fieldcache,73,13,7,0,0,3,0,0,1,2,2,0,0,0,3,144,0,0,0,0,0,0,0,0,26,576,0,0,0,0,0,0,0,0
+2943,2,batterycache,10800020,batterycache,158,25,1,0,0,6,0,0,1,1,1,0,0,0,6,245,0,0,0,0,0,0,0,0,26,555,0,0,0,0,0,0,0,0

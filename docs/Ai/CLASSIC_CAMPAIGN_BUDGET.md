@@ -44,7 +44,7 @@ operation is out. Count departures from the second message only.
 ### Matched games
 
 [Sixteen maps](results/classic_afford.csv) compare 770d1320b5
-(`field`) with fe967bc688 (`afford`). Use the
+(`field`) with b2f17f2e7b (`afford`). Use the
 [standard starts and seats](CLASSIC_PURCHASING.md#reproduction).
 Both finished with four wins, two losses and ten time limits. Both
 reached Bronze by the shared cutoff on the same 14 maps with the
@@ -130,6 +130,44 @@ three left with at least two. Enemy towers lost rose from 23 to 55,
 walls and gates from 14 to 37. These counts stop at the last shared
 sample, including on 2932 where both the broad and purchase-only
 variants won and the original timed out.
+
+On [four additional starts](results/classic_battery_repeat.csv),
+run the broad pilot and the baseline with the same militia search
+fix described below (`batterycache` and `fieldcache`). Both won on
+2944, where the trial won 21 minutes 40 seconds earlier. The other
+three games timed out. Deposits rose on all four. Relative military
+exchange improved on two, with a mean of +4,072 and a median of
++4,416. Raw trade changed by +2,530 on average and −408 at the
+median. [Enemy losses to this player](results/classic_battery_repeat_departures.csv)
+rose from 226 to 305 buildings, including 24 → 35 towers. The four
+maps include both +18,944 in relative trade on 2939 and −11,489
+on 2942. The aggregate gain does not guarantee success against
+every defense.
+
+### Crowded defense and replay checks
+
+The first broad pilot on 2939 exceeded the Lua instruction limit
+four times during a late defense. At 9,834,383 ms Classic chose
+94 of 186 available soldiers against 92 visible attackers. It
+repeated a distance scan for each soldier. Indexing raiders by
+column and remembering the answer for each occupied tile kept
+the original tie order. That replay reached a second defense at
+9,851,426 ms with 238 soldiers available and 61 selected. Computing
+each distance to the attacked site once before the sort resolved
+the remaining overrun. The 300,000 instruction limit is unchanged.
+
+Exclude both failed games. The complete run first differs from
+each failed run on the first sampled tick after that run's first
+error. The other three pilot games and all four controls retained
+identical ticks and economy tables. To replay, take `militia.lua`
+from 9b67131c26 on both sides of this four-map comparison. The
+[firing line tests](../../tools/classic_ai/militia_line_tests.lua)
+check the defending roster, nearest targets and original tie order
+against direct searches. They cover both formation sizes.
+
+A separate 2932 save check using the indexed search before the sort
+change resumed at 3,984,769 ms and 4,490,006 ms. It matched all
+2,943 and 2,351 remaining ticks respectively through 6,500,111 ms.
 
 ## The staffing gap
 
