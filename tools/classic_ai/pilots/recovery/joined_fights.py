@@ -51,7 +51,7 @@ def verify_ticks(original, trial, at):
         if stamp >= at:
             return
         if a != b:
-            raise ValueError("recordings differ before the first combined attack")
+            raise ValueError("recordings differ before the tested decision")
     raise ValueError("recording ends before the intervention")
 
 
@@ -61,7 +61,7 @@ def draws(logs, seat, at, count):
     for lines in logs:
         records = list(transfers.march.decisions(lines, seat, prefixes=("decision.roll ",)))
         if len(records) != 1 or records[0][0] != at:
-            raise ValueError("expected exactly one draw marker on the first handoff step")
+            raise ValueError("expected exactly one draw marker at the tested decision")
         values = tuple(int(x) for x in records[0][2]["draws"].split(","))
         if len(values) != count or any(x < 0 or x > 65535 for x in values):
             raise ValueError("incorrect random draw sequence")

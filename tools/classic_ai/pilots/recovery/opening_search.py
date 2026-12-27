@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import joined_fights
 import stone_profile as stone
 
 START = 480_000
@@ -97,14 +98,43 @@ def startup(samples):
     return dict(first_assignment_ms=first, food_6=samples[12]["food"])
 
 
+def replay(root, reference, count, a, b):
+    """Both scripts must advance the stream once at the original scout decision."""
+    at, seat = a["first_trip"], a["seat"]
+    if not at or at != b["first_trip"] or (a["seed"], seat) != (b["seed"], b["seat"]):
+        raise ValueError("expected the same first scouting decision")
+    folder = root / str(a["seed"])
+    original = folder / f"{seat}-{reference}"
+    recorded = (original / "ticks").read_bytes().splitlines()
+    logs = []
+    for row in (a, b):
+        run = folder / f"{seat}-{row['policy']}"
+        joined_fights.verify_ticks(recorded, (run / "ticks").read_bytes().splitlines(), at)
+        logs.append(stone.local_duel.game_log.path_lines(run / "game.log"))
+    original_trips = trips(stone.local_duel.game_log.path_lines(original / "game.log"), seat, at, opening=True)
+    if original_trips["first_trip"] != at:
+        raise ValueError("unperturbed opening first scouted at a different time")
+    sequence = joined_fights.draws(logs, seat, at, count)
+    return dict(count=count, draws=",".join(map(str, sequence)))
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("root", type=Path)
     p.add_argument("output", type=Path)
     p.add_argument("scores", type=Path, nargs="+")
     p.add_argument("--opening", action="store_true", help="include trips from launch and first food timing")
+    p.add_argument("--reference", help="label of the original unperturbed opening")
+    p.add_argument("--draws", type=int, choices=range(1, 11))
     args = p.parse_args()
+    if bool(args.reference) != bool(args.draws) or (args.draws and not args.opening):
+        p.error("repeats need --reference, --draws and --opening")
     rows = [row | inspect(args.root, row, opening=args.opening) for row in stone.compare(args.root, args.scores)]
+    if args.draws:
+        for a, b in zip(rows[::2], rows[1::2], strict=True):
+            details = replay(args.root, args.reference, args.draws, a, b)
+            a.update(details)
+            b.update(details)
     with args.output.open("x", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=rows[0], lineterminator="\n")
         writer.writeheader()

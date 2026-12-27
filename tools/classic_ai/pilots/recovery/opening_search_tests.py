@@ -2,6 +2,7 @@
 from pathlib import Path
 import sys
 import unittest
+from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import opening_search as study
@@ -57,6 +58,26 @@ class OpeningSearch(unittest.TestCase):
         self.assertEqual(study.startup(samples), dict(first_assignment_ms=90000, food_6=240))
         del samples[1]
         self.assertRaises(ValueError, study.startup, samples)
+
+    def test_repeats_need_the_original_scout_clock_and_tick_prefix(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for tag in ("ref", "one", "four"):
+                path = root / "9" / f"1-{tag}"
+                path.mkdir(parents=True)
+                (path / "ticks").write_bytes(b"CT 1 ms=10 x\nCT 2 ms=20 y\n")
+                logs = [move(17), scout(17)] if tag == "ref" else [
+                    event(17, "next next.print classic_lua decision.roll draws=18")]
+                (path / "game.log").write_text("\n".join(logs))
+            a = dict(first_trip=17, seed=9, seat=1, policy="one")
+            b = dict(a, policy="four")
+            self.assertEqual(study.replay(root, "ref", 1, a, b), dict(count=1, draws="18"))
+            self.assertRaises(ValueError, study.replay, root, "ref", 1, a, dict(b, first_trip=20))
+            ref = root / "9/1-ref"
+            (ref / "game.log").write_text("\n".join([move(15), scout(15)]))
+            self.assertRaisesRegex(ValueError, "unperturbed", study.replay, root, "ref", 1, a, b)
+            (ref / "ticks").write_bytes(b"CT 1 ms=10 z\nCT 2 ms=20 y\n")
+            self.assertRaisesRegex(ValueError, "differ", study.replay, root, "ref", 1, a, b)
 
     def test_schedule(self):
         samples = {i: dict(ms=i * 30000 + 35, gather_food=12 if i < 28 else 13,
