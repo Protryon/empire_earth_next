@@ -109,7 +109,7 @@ class SupplyTests(unittest.TestCase):
         lines = [decision(60000, header), decision(90000, header + "222:76,64:1:warning/223:59,46:6:full")]
         first, second = supply.mines(supply.records(lines, 2))
         self.assertEqual(first, dict(ms=90000, kind="gold", patch=222, x=76, y=64, workers=1,
-                                     limit=6, status="warning", origin="79,69", wanted=12, assigned=4, omitted=0))
+                                     limit=6, status="warning", origin="79,69", wanted=12, assigned=4, omitted=0, orders=7))
         self.assertEqual((second["patch"], second["status"]), (223, "full"))
 
     def test_truncated_site_list_and_granary_gate(self):
@@ -119,6 +119,15 @@ class SupplyTests(unittest.TestCase):
         self.assertEqual(row["granary"], "unfinished")
         patch, = supply.mines(supply.records(lines, 2))
         self.assertEqual((patch["patch"], patch["omitted"], patch["wanted"], patch["assigned"]), (301, 3, 0, 6))
+        self.assertIsNone(patch["orders"])
+
+    def test_orders_include_omitted_patches_and_distinguish_zero(self):
+        header = "supply.mines kind=iron want=18 assigned=30 limit=6 from=60,23 "
+        lines = [decision(60010, header + "orders=10 omitted=2 sites=316:57,17:6:full"),
+                 decision(90010, header + "orders=0 omitted=2 sites=316:57,17:0:open")]
+        busy, idle = supply.mines(supply.records(lines, 2))
+        self.assertEqual((busy["assigned"], busy["orders"], busy["workers"]), (30, 10, 6))
+        self.assertEqual(idle["orders"], 0)
 
 
 if __name__ == "__main__":

@@ -70,13 +70,22 @@ def mines(events):
     for ms, event, data in events:
         if event != "supply.mines" or not data["sites"]:
             continue
-        for site in data["sites"].split("/"):
+        sites = data["sites"].split("/")
+        omitted = int(data.get("omitted", 0))
+        # Old reports only include the per-patch counts. A truncated
+        # list gives no exact total unless the game provided one.
+        orders = None
+        if "orders" in data:
+            orders = int(data["orders"])
+        elif not omitted:
+            orders = sum(int(site.split(":")[2]) for site in sites)
+        for site in sites:
             patch, xy, n, state = site.split(":")
             x, y = map(int, xy.split(","))
             yield dict(ms=ms, kind=data["kind"], patch=int(patch), x=x, y=y, workers=int(n),
                        limit=int(data["limit"]), status=state, origin=data["from"],
                        wanted=int(data["want"]), assigned=int(data["assigned"]),
-                       omitted=int(data.get("omitted", 0)))
+                       omitted=omitted, orders=orders)
 
 
 def plots(events):

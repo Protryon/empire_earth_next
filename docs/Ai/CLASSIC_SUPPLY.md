@@ -78,9 +78,12 @@ change the counts.
   require a walk past a tower. `spare` recalculates the difference
   between the current lists and the most recent targets.
 * `supply.mines` reports each resource separately. `assigned`
-  counts the jobs on the manager's list. `workers` counts gather
-  orders on that patch. Travel and returns from an evacuation
-  can make them differ. `origin` is the town, so a route is a
+  counts the jobs on the manager's list. `orders` totals gather
+  orders on all known patches of this resource, including omitted
+  patches. `workers` counts orders on just the named patch. These
+  can include travel and waiting. An interrupted miner can stay
+  on the list while idle. For older logs the reader sums complete
+  site lists and leaves truncated totals blank. `origin` is the town, so a route is a
   reference for potential replacements. Check `tower.skip` for a
   particular trip. Each resource shows up to eight patches in
   resource center order. `omitted` counts further known sites.

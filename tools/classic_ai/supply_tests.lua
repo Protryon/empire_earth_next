@@ -44,7 +44,7 @@ ai = {
     units = function(q) assert(q.type=="plot"); return {1,2,3,4,5,6,7,8} end,
     memory = function(q) assert(q.armed and q.enemy); return {{x=95,y=90}} end,
     reach = function(_, _, x) return x ~= 28 end,
-    gatherers = function() return {[1]=1,[13]=1,[15]=6} end,
+    gatherers = function() return {[1]=1,[13]=1,[15]=6,[20]=2} end,
 }
 local out, write = {}, print
 print = function(line) out[#out+1] = line end
@@ -60,8 +60,8 @@ assert(#out == 0)
 R.supply(view, memory)
 assert(#out == 3 and not memory.tower_log)
 assert(out[1] == "classic_lua supply.fields staffed=1 free=1 recent=1 enemy=1 unfinished=3 open=1 hit=1 unsafe=1 spare=1", out[1])
-assert(out[2] == "classic_lua supply.mines kind=gold want=1 assigned=0 limit=6 from=30,30 omitted=0 sites=21:12,23:0:empty/23:20,28:0:inactive", out[2])
-assert(out[3] == "classic_lua supply.mines kind=iron want=1 assigned=1 limit=6 from=30,30 omitted=2 sites="
+assert(out[2] == "classic_lua supply.mines kind=gold want=1 assigned=0 limit=6 from=30,30 orders=0 omitted=0 sites=21:12,23:0:empty/23:20,28:0:inactive", out[2])
+assert(out[3] == "classic_lua supply.mines kind=iron want=1 assigned=1 limit=6 from=30,30 orders=9 omitted=2 sites="
     .. "11:34,33:0:open/12:46,33:0:tower/13:30,36:1:warning/14:62,30:0:crossing/15:22,28:6:full/"
     .. "16:50,80:0:recent/17:95,90:0:enemy/18:28,20:0:disconnected", out[3])
 assert(R.farms(memory, true, 8)[1].id == 2 and R.farms(memory, false, 8)[1].id == 5)

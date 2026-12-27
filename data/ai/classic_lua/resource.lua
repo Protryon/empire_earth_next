@@ -1678,22 +1678,27 @@ function M.supply(view, memory)
     -- eight sites and indicate when there are more beyond the sample.
     local sites = {gold = {}, iron = {}}
     local omitted = {gold = 0, iron = 0}
+    local orders = {gold = 0, iron = 0}
     for _, c in ipairs(rm.centres) do
         if over(850) then return end
         for _, id in ipairs(c.u) do
             local u = M.unit(id)
             local out = u and sites[u.kind]
-            if out and #out >= 8 then
-                omitted[u.kind] = omitted[u.kind] + 1
-            elseif out then
+            if out then
                 local n = M.gatherers(id)
-                out[#out + 1] = string.format("%d:%d,%d:%d:%s", id, u.x, u.y, n, patch_status(memory, origin, c, u, n, limit))
+                orders[u.kind] = orders[u.kind] + n
+                if #out >= 8 then
+                    omitted[u.kind] = omitted[u.kind] + 1
+                else
+                    out[#out + 1] = string.format("%d:%d,%d:%d:%s", id, u.x, u.y, n,
+                        patch_status(memory, origin, c, u, n, limit))
+                end
             end
         end
     end
     for _, r in ipairs({"gold", "iron"}) do
-        print(string.format("classic_lua supply.mines kind=%s want=%d assigned=%d limit=%d from=%d,%d omitted=%d sites=%s",
-            r, rm.wanted[r], #rm.lists[r], limit, origin.x, origin.y, omitted[r], table.concat(sites[r], "/")))
+        print(string.format("classic_lua supply.mines kind=%s want=%d assigned=%d limit=%d from=%d,%d orders=%d omitted=%d sites=%s",
+            r, rm.wanted[r], #rm.lists[r], limit, origin.x, origin.y, orders[r], omitted[r], table.concat(sites[r], "/")))
     end
 end
 
