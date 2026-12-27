@@ -908,6 +908,9 @@ function M.on_events(memory, events, time)
     -- in that time, the herd there is given up
     memory.tower_hits = memory.tower_hits or {}
     for _, e in ipairs(events) do
+        if memory.mine_hits and (e.kind == "died" or e.kind == "swapped" or e.kind == "converted") then
+            R.end_mine_trip(memory, e, time)
+        end
         if memory.field_trips and (e.kind == "died" or e.kind == "swapped" or e.kind == "converted") then
             R.end_field_trip(memory, e, time)
         end
@@ -941,6 +944,10 @@ function M.on_events(memory, events, time)
         elseif e.kind == "attacked" and e.attacker ~= nil then
             local v = ai.unit(e.unit)
             local a = ai.unit(e.attacker)
+            if v and v.category == "citizen" and a and a.player and a.player > 0 and a.player ~= memory.me
+                    and not (memory.allies or {})[a.player] and (e.damage or 0) > 0 then
+                R.miner_hit(memory, v, time)
+            end
             if v and v.category == "citizen" and enemy_guard_tower(memory, a) then
                 R.note_tower(memory, a, time, e.unit, v)
             end

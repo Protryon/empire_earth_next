@@ -70,6 +70,23 @@ class Combat(unittest.TestCase):
                      ("6420140", "6420141"), ("p1", "p2"), (":enemy", ":open")):
             self.assertFalse(cf.same_mine_report(old, [line.replace(a, b) for line in new], 1))
 
+    def test_blocked_candidate_can_leave_the_same_worker_order(self):
+        head = "EE-AI 8398781 p2 next next.print classic_lua "
+        notice = head + ("road.wait worker=33557547 site=259 from=69,28 to=52,47 hit=52,43 until=8455133"
+                         " | f=5025 w=1927 s=28 g=8 i=3\n")
+        report = head + "supply.mines kind=iron sites=259:52,47:0:open/261:69,57:6:full"
+        order = "EE-AI 8398781 p2 next next.cmd gather n=1 a=424 first=33557547 result=ok"
+        old, new = [report, order], [notice, report, order]
+        self.assertTrue(cf.same_road_report(old, new, 2))
+        self.assertFalse(cf.same_road_report(old, new, 1))
+        self.assertFalse(cf.same_road_report(old, [notice, *new], 2))
+        for a, b in (("worker=33557547", "worker=0"), ("8455133", "8398781"), ("8455133", "8458782"),
+                     ("road.wait ", "road.order "), ("a=424", "a=425"), ("result=ok", "result=busy")):
+            changed = [line.replace(a, b) for line in new]
+            self.assertFalse(cf.same_road_report(old, changed, 2))
+        new[1] = report.replace(":open", ":route")
+        self.assertFalse(cf.same_road_report(old, new, 2))
+
     def test_field_weapons_leave_the_count_but_cannot_change_the_battery(self):
         line = ("EE-AI 700 p1 next next.print classic_lua fort.mix crew=135 had=0 held=0 rams=12 "
                 "want=6 changes=12 gun=gun_siege04_catapult foot=inf04_phalanx | f=20")

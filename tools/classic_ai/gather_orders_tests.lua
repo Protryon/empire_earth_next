@@ -116,30 +116,128 @@ hit(2, 105000, 316, function(u) u.action, u.target = "gather", 316 end)
 finish(2, 106000, "died", 90)
 local blocked, reason = risk(316, 40, true)
 if not arg[1] then
-    assert(not blocked and not m.mine_losses, "production still checks the site and known towers")
-    print("Classic gathering and default mine checks passed")
-    return
+    -- The exact limits of 15 seconds from hit to death and
+    -- 90 seconds between losses both count.
+    assert(not blocked and m.road_until==166000)
+    local function loss(id, t, x, y)
+        hit(id, t, 316, function(u) u.x,u.y=x,y end)
+        finish(id, t+1000, "died", 90)
+    end
+    local function blocked(ax,ay,x,y,inspect)
+        return R.tower_risk(m,{id=1,category="citizen",x=ax,y=ay}, {id=316,x=x,y=y},inspect)
+    end
+    reset()
+    loss(1,0,62,39)
+    assert(not blocked(57,40,75,34))
+    loss(2,90000,63,37)
+    assert(blocked(57,40,75,34,true) and not m.road_report)
+    assert(not R.tower_risk(m, {id=4, category="soldier", x=57,y=40}, {x=75,y=34}))
+    assert(not R.tower_risk(m, {x=57,y=40}, {x=75,y=34}))
+    assert(blocked(57,40,66,24))
+    assert(blocked(60,38,76,39))
+    assert(not blocked(65,25,66,24))
+    assert(not blocked(62,39,55,45))
+    assert(not blocked(62,39,65,39))
+    assert(not blocked(63,37,75,34))
+    assert(blocked(50,42,67,42))
+    assert(not blocked(50,43,67,43))
+    assert(not blocked(50,37,57,37))
+    loss(3,92500,100,60)
+    assert(blocked(57,40,66,24))
+    assert(not blocked(99,58,103,65))
+    begin(150999)
+    assert(blocked(57,40,66,24))
+    begin(151000)
+    assert(not blocked(57,40,66,24))
+    reset()
+    loss(1,1000,44,60)
+    loss(2,2000,44,63)
+    assert(not blocked(44,45,43,29))
+    assert(not blocked(44,45,41,55))
+    assert(blocked(44,70,43,29))
+    reset()
+    loss(1,0,62,39)
+    loss(2,90001,63,37)
+    assert(not blocked(57,40,75,34))
+    -- Close in time but more than six tiles apart.
+    reset()
+    loss(1,1000,60,37)
+    loss(2,2000,67,37)
+    assert(not m.road_until)
+    -- The boundary counts. Avoiding a bad road must also work when
+    -- a replacement job is a farm or a tree on that same route.
+    loss(3,3000,73,37)
+    local citizen = {id=8, category="citizen", x=66, y=37}
+    assert(R.tower_risk(m,citizen,{id=91,kind="wood",x=78,y=37}))
+    local report = m.road_report
+    assert(report==4000)
+    assert(R.tower_risk(m,citizen,{id=92,type="b_farm",x=78,y=37}))
+    assert(report==m.road_report)
+    -- An overlapping gold warning expires independently. Keep the
+    -- first pair while the second pair is recorded.
+    for id=4,5 do
+        local now=id*2000
+        hit(id,now,317,function(u) u.x,u.y=90,48 end)
+        finish(id,now+1000,"died",90)
+    end
+    assert(blocked(66,37,78,37) and blocked(83,48,96,48))
+    begin(64000)
+    assert(not blocked(66,37,78,37) and blocked(83,48,96,48))
+    begin(71000)
+    assert(not blocked(83,48,96,48))
+    -- A later order cannot erase the evidence of the original hit.
+    reset()
+    loss(1,1000,55,41)
+    hit(2,3000,316,function(u) u.x,u.y=56,41 end)
+    R.send_to_gather(m,2,units[317])
+    finish(2,4000,"died",90)
+    assert(blocked(50,41,62,41) and m.mine_losses[316].alert)
+    assert(not m.mine_losses[317])
+    -- Repeated deaths on the road south from town. The vacancy is
+    -- real for workers arriving from another direction.
+    reset()
+    loss(1,1000,43,45)
+    loss(2,2000,43,45)
+    local town = {era=ERA.bronze, town_x=43, town_y=56, stock={wood=200}}
+    m.t.personality.surplus, m.t.personality.wood_slots = 100, 4
+    m.rm.centres = {{active=true, u={316}}}
+    assert(R.land_jobs(town, m)==6)
+    local far = {id=7, category="citizen", x=43, y=56}
+    local local_job = {id=8, category="citizen", x=43, y=39}
+    local blocked, why = R.tower_risk(m, far, units[316], true)
+    assert(blocked and why=="route")
+    local calls = #actions
+    assert(not R.find_resource_target(town, m, "iron", far))
+    assert(R.find_resource_target(town, m, "iron", local_job).id==316)
+    assert(#actions==calls)
+    -- The new check cannot grant an exception to tower fire.
+    m.worker_towers = {{x=43,y=30,radius=5,until_ms=200000}}
+    assert(R.tower_risk(m, local_job, units[316], true))
+    m.worker_towers = nil
+    begin(63000)
+    assert(R.find_resource_target(town, m, "iron", far).id==316)
+else
+    assert(blocked and reason=="route" and not m.mine_losses[316].reported)
+    assert(not risk(316,39) and not risk(317))
+    -- Count the crew in place while the job search turns distant workers
+    -- away. A worker on the spot can still fill one of the four vacancies.
+    local town = {era=ERA.bronze, town_x=43, town_y=40, stock={wood=200}}
+    m.t.personality.surplus, m.t.personality.wood_slots = 100, 4
+    m.rm.centres = {{active=true, u={316}}}
+    assert(R.land_jobs(town, m)==2 and not m.mine_losses[316].reported)
+    local calls = #actions
+    assert(not R.find_resource_target(town, m, "iron", {id=7, x=43, y=40}))
+    assert(R.find_resource_target(town, m, "iron", {id=8, x=43, y=39}).id==316)
+    assert(risk() and m.mine_losses[316].reported and #actions==calls)
+    -- A local job is still subject to ordinary tower fire.
+    m.worker_towers = {{x=43,y=30,radius=5,until_ms=200000}}
+    assert(risk(316,39))
+    begin(285999)
+    assert(risk())
+    begin(286000)
+    assert(not risk() and R.land_jobs(town, m)==6)
+    assert(R.find_resource_target(town, m, "iron", {id=7, x=43, y=40}).id==316)
 end
-assert(blocked and reason=="route" and not m.mine_losses[316].reported)
-assert(not risk(316,39) and not risk(317))
--- Count the crew in place while the job search turns distant workers
--- away. A worker on the spot can still fill one of the four vacancies.
-local town = {era=ERA.bronze, town_x=43, town_y=40, stock={wood=200}}
-m.t.personality.surplus, m.t.personality.wood_slots = 100, 4
-m.rm.centres = {{active=true, u={316}}}
-assert(R.land_jobs(town, m)==2 and not m.mine_losses[316].reported)
-local calls = #actions
-assert(not R.find_resource_target(town, m, "iron", {id=7, x=43, y=40}))
-assert(R.find_resource_target(town, m, "iron", {id=8, x=43, y=39}).id==316)
-assert(risk() and m.mine_losses[316].reported and #actions==calls)
--- A local job is still subject to ordinary tower fire.
-m.worker_towers = {{x=43,y=30,radius=5,until_ms=200000}}
-assert(risk(316,39))
-begin(285999)
-assert(risk())
-begin(286000)
-assert(not risk() and R.land_jobs(town, m)==6)
-assert(R.find_resource_target(town, m, "iron", {id=7, x=43, y=40}).id==316)
 
 for _, case in ipairs({"wrong","other","inside","late","no_killer","swapped","converted","ally",
                        "no_damage","stale","stone","deathmatch","refused","missing","wood","busy"}) do
@@ -161,7 +259,7 @@ for _, case in ipairs({"wrong","other","inside","late","no_killer","swapped","co
     end)
     local kind=(case=="swapped" or case=="converted") and case or "died"
     finish(2,t+(case=="stale" and 15001 or 1),kind,case~="no_killer" and 90 or nil)
-    assert(not risk() and not risk(317),case)
+    assert(not risk() and not risk(317) and not m.road_until,case)
     assert(not m.mine_hits or not m.mine_hits[2],case)
 end
 print("Classic gathering and mine approach checks passed")

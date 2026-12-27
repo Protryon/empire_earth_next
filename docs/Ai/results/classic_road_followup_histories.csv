@@ -1,0 +1,9 @@
+seed,seat,order_ms,baseline,trial,count,first_control,first_trial,first_pair,first_with_prints
+2902,1,8747108,home,roadCrew,0,0,0,0,0
+2902,1,8747108,home,roadCrew,1,1,1,1,1
+2902,1,8747108,home,roadCrew,5,5,5,5,5
+2902,1,8747108,home,roadCrew,10,10,10,10,10
+2904,1,6151328,home,roadCrew,0,0,0,0,0
+2904,1,6151328,home,roadCrew,1,1,1,1,1
+2904,1,6151328,home,roadCrew,5,5,5,5,5
+2904,1,6151328,home,roadCrew,10,10,10,10,10

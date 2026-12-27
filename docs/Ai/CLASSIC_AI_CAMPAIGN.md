@@ -1,6 +1,13 @@
 # Classic AI campaign
 
-The [worker and mine experiments](CLASSIC_MINE_ROUTES.md) stay
+Classic now [checks each worker's route](CLASSIC_ROAD_WORKERS.md)
+after two miners die along the same approach. Nearby workers can
+still take the job. Across 16 fresh maps two changed orders. In
+eight paired continuations of those two fights, losses after
+30 minutes fell from 906 to 719. Food income fell too. On one map,
+two early raids hit the farms particularly hard.
+
+The earlier [worker and mine experiments](CLASSIC_MINE_ROUTES.md) stay
 optional. The combined change cut repeated stops from 2,286 to 551
 on 16 fresh maps. Wins fell from 12 to nine. Pausing distant mine
 replacements alone saved 24 citizens in five minutes across six

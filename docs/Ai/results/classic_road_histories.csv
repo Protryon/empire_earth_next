@@ -1,0 +1,13 @@
+seed,seat,order_ms,baseline,trial,count,first_control,first_trial,first_pair,first_with_prints
+2887,2,6100541,home,roadCrew,0,0,0,0,0
+2887,2,6100541,home,roadCrew,1,1,1,1,1
+2887,2,6100541,home,roadCrew,5,5,5,5,5
+2887,2,6100541,home,roadCrew,10,10,10,10,10
+2869,1,6253928,home,roadCrew,0,0,0,0,0
+2869,1,6253928,home,roadCrew,1,1,1,1,1
+2869,1,6253928,home,roadCrew,5,5,5,5,5
+2869,1,6253928,home,roadCrew,10,10,10,10,10
+2896,1,6448868,home,roadCrew,0,0,0,0,0
+2896,1,6448868,home,roadCrew,1,1,1,1,1
+2896,1,6448868,home,roadCrew,5,5,5,5,5
+2896,1,6448868,home,roadCrew,10,10,10,10,10

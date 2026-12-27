@@ -221,6 +221,24 @@ def old_group_line(line, seat):
     return line[:m.start(1)] + m[4] + tail
 
 
+def same_road_report(reference, trial, seat):
+    """A rejected candidate can still leave the accepted job unchanged."""
+    notice = re.compile(rf"EE-AI (\d+) p{seat} next next\.print classic_lua road\.wait "
+                        r"worker=[1-9]\d* site=\d+ from=\d+,\d+ to=\d+,\d+ hit=\d+,\d+ until=(\d+)"
+                        r" \| f=\d+ w=\d+ s=\d+ g=\d+ i=\d+")
+    kept, seen = [], set()
+    for line in trial:
+        if match := notice.fullmatch(line.rstrip("\r\n")):
+            now, end = map(int, match.groups())
+            if now in seen or not now < end <= now + 60_000:
+                return False
+            seen.add(now)
+        else:
+            kept.append(line)
+    # Job availability and the population forecast must still match.
+    return reference == kept
+
+
 def same_mine_report(reference, trial, seat):
     """A dangerous walk can lower the labor forecast without changing a single order."""
     if len(reference) != len(trial):
@@ -560,6 +578,10 @@ def compare(root, seed, seat, offset, trial, baseline, modules, seen, require_co
             if ((runs[0].path/"ticks").read_bytes() != (runs[1].path/"ticks").read_bytes()
                     or not same_column(*logs, seat)):
                 raise ValueError("changed more than an unissued land destination")
+        elif (baseline, trial, tuple(modules)) == ("home", "roadCrew", ("resource.lua", "militia.lua")):
+            if ((runs[0].path/"ticks").read_bytes() != (runs[1].path/"ticks").read_bytes()
+                    or not same_road_report(*logs, seat)):
+                raise ValueError("changed more than the mining road report")
         elif (baseline, trial, tuple(modules)) == ("home", "mineRoad", ("resource.lua", "militia.lua")):
             if ((runs[0].path/"ticks").read_bytes() != (runs[1].path/"ticks").read_bytes()
                     or not same_mine_report(*logs, seat)):

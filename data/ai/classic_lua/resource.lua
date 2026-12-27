@@ -660,9 +660,87 @@ local function local_mine_trip(memory, unit, target, tower)
         and ai.reach(x, y, target.x, target.y)
 end
 
+-- A mine can be quiet while raiders cover the walk there. Remember
+-- the accepted job at the hit even if a recall follows immediately.
+local MINE_HIT_MS, MINE_REPEAT_MS, MINE_REST_MS = 15000, 90000, 60000
+
+function M.miner_hit(memory, u, now)
+    local rm = memory.rm
+    local site = rm and rm.mine_orders and rm.mine_orders[u.id]
+    if not site or not memory.cp or (memory.cp.era or 0) < ERA.copper or memory.t.deathmatch then return end
+    if u.action ~= "move" and (u.action ~= "gather" or u.target ~= site) then return end
+    local b = ai.unit(site)
+    if not b or not MINERALS[b.kind] or d2(u.x, u.y, b.x, b.y) <= 12^2 then return end
+    memory.mine_hits = memory.mine_hits or {}
+    memory.mine_hits[u.id] = {site=site, time=now, x=u.x, y=u.y}
+end
+
+function M.end_mine_trip(memory, e, now)
+    local hit = memory.mine_hits[e.unit]
+    memory.mine_hits[e.unit] = nil
+    if not hit or e.kind ~= "died" or not e.killer or now - hit.time > MINE_HIT_MS then return end
+    local losses = memory.mine_losses or {}
+    memory.mine_losses = losses
+    for _, id in ipairs(ai.keys(losses)) do
+        if now - losses[id].last > MINE_REPEAT_MS then losses[id] = nil end
+    end
+    local prev = losses[hit.site]
+    local alert = prev and prev.alert
+    if prev and now - prev.last <= MINE_REPEAT_MS and d2(hit.x, hit.y, prev.x, prev.y) <= 6^2 then
+        memory.road_until = now + MINE_REST_MS
+        alert = {x=hit.x, y=hit.y, avoid=memory.road_until}
+    end
+    losses[hit.site] = {last=now, alert=alert, x=hit.x, y=hit.y}
+end
+
+-- Two mining trips to the same patch ended under fire together.
+-- Reject a long order only if it heads toward that part of the road.
+-- Check the proposed replacement job by the same rule.
+local function approaches_loss(unit, target, hit)
+    local dx, dy = target.x - unit.x, target.y - unit.y
+    local length = dx*dx + dy*dy
+    if length <= 4^2 then return false end
+    local x, y = hit.x - unit.x, hit.y - unit.y
+    local along = x * dx + y * dy
+    if along <= 0 then return false end
+    if along >= length then return d2(target.x, target.y, hit.x, hit.y) <= 5^2 end
+    local cross = x * dy - y * dx
+    return cross * cross <= 5^2 * length
+end
+
+local function mine_detour(memory, unit, target, inspect)
+    if sStep.time >= (memory.road_until or 0) then return false end
+    local alerts = M.memo("mine_roads", function()
+        local active = {}
+        for _, id in ipairs(ai.keys(memory.mine_losses)) do
+            local loss = memory.mine_losses[id].alert
+            if loss and sStep.time < loss.avoid then active[#active + 1] = loss end
+        end
+        return active
+    end)
+    for _, hit in ipairs(alerts) do
+        if approaches_loss(unit, target, hit) then
+            if not inspect and memory.road_report ~= sStep.time then
+                print(string.format("classic_lua road.wait worker=%d site=%d from=%d,%d to=%d,%d hit=%d,%d until=%d",
+                    unit.id or 0, target.id or 0, unit.x, unit.y, target.x, target.y, hit.x, hit.y, hit.avoid))
+                memory.road_report = sStep.time
+            end
+            return true
+        end
+    end
+    return false
+end
+
 -- The direct segment is an estimate. Let workers already under fire move
 -- toward safety if their distance from the tower increases throughout.
 function M.tower_risk(memory, unit, target, inspect)
+    -- Use the worker's own starting point. A blocked road from the
+    -- capital does not take jobs away from a nearby settlement or
+    -- prevent a wounded soldier from reaching a hospital.
+    if memory.mine_losses and unit and unit.category == "citizen" and target
+            and mine_detour(memory, unit, target, inspect) then
+        return true, "route"
+    end
     if not memory.worker_towers or not target then return false end
     if not unit then
         for _, t in ipairs(memory.worker_towers) do
