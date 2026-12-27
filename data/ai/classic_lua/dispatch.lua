@@ -346,4 +346,36 @@ function D.review(memory, g)
     return "stalled"
 end
 
+-- Once construction starts, a second order can strand the paid
+-- foundation. Give all construction and promotion crews a shared
+-- record for the rest of this decision, including partial receipts.
+local function assignments()
+    return R.memo("crew_orders", function() return {} end)
+end
+
+-- An order to finish the same foundation keeps the job.
+function D.can_join(id, kind, target)
+    local first = assignments()[id]
+    if not first then return true end
+    return target ~= nil and first.target == target and
+        (first.kind == kind or first.kind == "build" and kind == "repair")
+end
+
+function D.crew_free(ids, kind, target)
+    for _, id in ipairs(ids) do
+        if not D.can_join(id, kind, target) then
+            local first = assignments()[id]
+            print(string.format("classic_lua crew.keep worker=%d first=%s other=%s", id, first.kind, kind))
+            return false
+        end
+    end
+    return true
+end
+
+function D.claim_crew(ids, kind, target)
+    local crews = assignments()
+    local order = {kind=kind, target=target}
+    for _, id in ipairs(ids) do crews[id] = order end
+end
+
 return D

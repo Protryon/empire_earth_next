@@ -2,6 +2,7 @@
 local ERA = require("lib.era")
 local T = require("classic_lua.tune")
 local R = require("classic_lua.resource")
+local Dispatch = require("classic_lua.dispatch")
 local C = T.C
 
 local M = {}
@@ -292,7 +293,8 @@ function M.find_builder(memory, x, y, class, b, idle)
                 local t = R.unit(u.target)
                 skip = t ~= nil and t.type == farm
             end
-            if not skip and (not limit or approach_clear(memory, u, b))
+            if not skip and Dispatch.can_join(u.id, "repair", b.id)
+                    and (not limit or approach_clear(memory, u, b))
                     and (not memory.dispatch or R.travel_clear(memory, u, b, "build", true)) then
                 best, bd, index = u, dd, k
             end

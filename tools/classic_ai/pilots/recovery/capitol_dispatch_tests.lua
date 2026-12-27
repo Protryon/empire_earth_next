@@ -24,7 +24,7 @@ local function begin(count)
     cache, grants, orders, removed, available = {}, {}, {}, {}, {}
     result, limit = "ok", 12
     for i = 11, 23 do
-        units[i] = {type=C.citizen, x=31, y=11, action="idle"}
+        units[i] = {id=i, type=C.citizen, x=31, y=11, action="idle"}
         available[#available+1] = i
     end
 end
@@ -66,9 +66,15 @@ if arg[2] == "direct" then
     assert(#orders == 2 and orders[2].id == 2)
     available = {11,16}
     fill(view, memory, 1)
-    assert(#orders == 2)
-    available = {16}
-    fill(view, memory, 1)
+    if require("classic_lua.dispatch").can_join then
+        -- Choose only the worker still free, even if a previous
+        -- command was accepted after the worker list was assembled.
+        assert(#orders == 3 and orders[3].n == 1 and removed[#removed] == 16)
+    else
+        assert(#orders == 2)
+        available = {16}
+        fill(view, memory, 1)
+    end
     assert(#orders == 3 and orders[3].id == 1 and #grants == 0)
     advance(2000)
     available = {11}
@@ -191,6 +197,9 @@ if arg[3] == "trip" then
     ai.garrison = function() return "ok", "none", 1 end
     fill(view, memory, 1)
     assert(trips[11] and trips[12] and trips[13], "a partial receipt cannot identify both workers")
+    if require("classic_lua.dispatch").can_join then
+        assert(#removed == 0 and #grants == 0, "do not release or replace unidentified workers")
+    end
     ai.garrison, result = garrison, "ok"
     advance(2000)
     fill(view, memory, 1)

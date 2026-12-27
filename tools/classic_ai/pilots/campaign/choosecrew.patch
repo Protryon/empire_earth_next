@@ -1,0 +1,108 @@
+--- a/data/ai/classic_lua/build.lua
++++ b/data/ai/classic_lua/build.lua
+@@ -2,6 +2,7 @@
+ local ERA = require("lib.era")
+ local T = require("classic_lua.tune")
+ local R = require("classic_lua.resource")
++local Dispatch = require("classic_lua.dispatch")
+ local C = T.C
+
+ local M = {}
+@@ -230,7 +231,8 @@
+                 local t = R.unit(u.target)
+                 skip = t ~= nil and t.type == farm
+             end
+-            if not skip and (not limit or approach_clear(memory, u, b))
++            if not skip and Dispatch.can_join(u.id, "repair", b.id)
++                    and (not limit or approach_clear(memory, u, b))
+                     and (not memory.dispatch or R.travel_clear(memory, u, b, "build", true)) then
+                 best, bd, index = u, dd, k
+             end
+--- a/data/ai/classic_lua/dispatch.lua
++++ b/data/ai/classic_lua/dispatch.lua
+@@ -295,4 +295,35 @@
+     return "stalled"
+ end
+
++-- Once construction starts, a second order can strand the paid
++-- foundation. Give all construction and promotion crews a shared
++-- record for the rest of this decision, including partial receipts.
++local function assignments()
++    return R.memo("crew_orders", function() return {} end)
++end
++
++-- An order to finish the same foundation keeps the job.
++function D.can_join(id, kind, target)
++    local first = assignments()[id]
++    return not first or first.target and first.target == target and
++        (first.kind == kind or first.kind == "build" and kind == "repair")
++end
++
++function D.crew_free(ids, kind, target)
++    for _, id in ipairs(ids) do
++        if not D.can_join(id, kind, target) then
++            local first = assignments()[id]
++            print(string.format("classic_lua crew.keep worker=%d first=%s other=%s", id, first.kind, kind))
++            return false
++        end
++    end
++    return true
++end
++
++function D.claim_crew(ids, kind, target)
++    local crews = assignments()
++    local order = {kind=kind, target=target}
++    for _, id in ipairs(ids) do crews[id] = order end
++end
++
+ return D
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -217,7 +217,12 @@
+     if not R.crew_clear(memory, ids, kind, site, other) then
+         return "failed", "unsafe_dispatch", 0
+     end
++    local target = (kind == "repair" or kind == "garrison") and arg or nil
++    if not D.crew_free(ids, kind, target) then return "failed", "crew_assigned", 0 end
+     local status, reason, sent, foundation = issue(view, kind, command, ids, ...)
++    if status == "ok" and sent and sent > 0 then
++        D.claim_crew(ids, kind, target or foundation)
++    end
+     if status == "ok" and sent == #ids then
+         R.crew_assigned(memory, ids, command == ai.garrison)
+         if sent == 1 and memory.cp then
+@@ -3745,6 +3750,7 @@
+     end
+     local ids, blocked = {}, false
+     local function can_enter(c)
++        if not D.can_join(c.id, "garrison", id) then return false end
+         if not ai.reach(c.x, c.y, u.x, u.y) then return false end
+         if not R.travel_clear(memory, c, u, "garrison", true) then
+             blocked = true
+@@ -3778,16 +3784,6 @@
+     end
+     if #ids == 0 and crew and blocked then release_settlement(memory.civ) end
+     if #ids > 0 then
+-        -- Choosing a Settlement, choosing a Town Center and routing
+-        -- reinforcements can each run before the next unit update.
+-        -- Keep the first accepted destination for a crew this step.
+-        local assigned
+-        if view.era >= ERA.bronze and U.hire_for_jobs(memory) then
+-            assigned = R.memo("garrison_crews", function() return {} end)
+-            for _, cid in ipairs(ids) do
+-                if assigned[cid] and assigned[cid] ~= id then return end
+-            end
+-        end
+         -- Orders in flight reserve seats, but only arrivals count as
+         -- progress. Otherwise each failed trip restarts the timeout.
+         local trip, wait = promotion_trip(view, memory, u, vacancies)
+@@ -3808,9 +3804,6 @@
+             trip.orders = trip.orders + 1
+             trip.first = trip.first or view.time
+             if trip.retry then trip.retry = view.time + 60000 end
+-        end
+-        if assigned then
+-            for _, cid in ipairs(ids) do assigned[cid] = id end
+         end
+         -- A partial receipt cannot identify who left their job. The
+         -- next pass checks their live goals before reserving more room.

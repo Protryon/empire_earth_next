@@ -3,6 +3,8 @@
 package.path = "data/ai/?.lua;" .. package.path
 local R = require("classic_lua.resource")
 local P = require("classic_lua.purchasing")
+local D = require("classic_lua.dispatch")
+local B = require("classic_lua.build")
 local accepted, sent
 local function command(ids)
     return accepted and "ok" or "refused", "none", sent or #ids, 99
@@ -59,6 +61,34 @@ for _, case in ipairs({"partial", "refused", "zero"}) do
     accepted, sent = case ~= "refused", case == "partial" and 1 or 0
     P.send_crew(nil, m, {11,12}, ai.repair, 80)
     assert(assigned[11] == 316 and assigned[12] == 316 and assigned[13] == 316, case)
+    for _, id in ipairs({11,12}) do
+        assert(D.can_join(id, "garrison", 30) == (case ~= "partial"))
+    end
+    assert(D.can_join(13, "garrison", 30))
+end
+
+-- On the same observation the nearest candidate still looks idle.
+-- Leave that citizen on the paid foundation and send the next one.
+do
+    local m = start()
+    local view = {receipts = {}}
+    ai.reach = function() return true end
+    local status, _, _, foundation = P.send_crew(view, m, {11}, ai.build, "depot", 12, 15)
+    assert(status == "ok" and foundation == 99 and view.receipts.build == 1)
+    local workers = {{id=11, x=12, y=15}, {id=12, x=15, y=15}}
+    local w = B.find_builder(m, 12, 15, "depot", nil, workers)
+    assert(w.id == 12)
+    assert(B.find_builder(m, 12, 15, "depot", {id=99}, workers).id == 11)
+    assert(P.send_crew(view, m, {11}, ai.repair, 99) == "ok")
+    local code, why, count = P.send_crew(view, m, {11,12}, ai.garrison, 80)
+    assert(code == "failed" and why == "crew_assigned" and count == 0)
+    assert(not view.receipts.garrison and not view.receipts.refused)
+    assert(P.send_crew(view, m, {12}, ai.garrison, 80) == "ok")
+    assert(P.send_crew(view, m, {13}, ai.wall, "wall", 20, 21, 20, 28) == "ok")
+    assert(not D.can_join(13, "repair", 99) and not D.can_join(13, "wall"))
+    assert(not D.can_join(12, "repair", 80) and not D.can_join(11, "repair", 98))
+    R.begin_step({time=2000})
+    assert(P.send_crew(view, m, {11,12,13}, ai.repair, 98) == "ok")
 end
 
 -- Tracking field work explicitly keeps the two actual builders in the

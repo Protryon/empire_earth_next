@@ -7,14 +7,13 @@ local view, memory, pieces, covered, danger, towers, runs, length
 local orders, remembered, removed, gates, refused, sent, used, crew_class, checked
 local town = {id=1, type=T.C.capitol, built=true, x=105, y=51}
 
-package.loaded["classic_lua.dispatch"] = {
-    wall_ready = function(m, x, y)
-        local tile = x * 65536 + y
-        assert(m == memory and not checked[tile], "repeated wall dispatch assessment")
-        checked[tile] = true
-        return covered(x, y)
-    end,
-}
+local dispatch = require("classic_lua.dispatch")
+function dispatch.wall_ready(m, x, y)
+    local tile = x * 65536 + y
+    assert(m == memory and not checked[tile], "repeated wall dispatch assessment")
+    checked[tile] = true
+    return covered(x, y)
+end
 package.loaded["classic_lua.units"] = {
     cost = function() return {} end,
 }

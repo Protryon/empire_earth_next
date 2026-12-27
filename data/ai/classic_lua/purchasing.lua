@@ -217,7 +217,12 @@ function P.send_crew(view, memory, ids, command, ...)
     if not R.crew_clear(memory, ids, kind, site, other) then
         return "failed", "unsafe_dispatch", 0
     end
+    local target = (kind == "repair" or kind == "garrison") and arg or nil
+    if not D.crew_free(ids, kind, target) then return "failed", "crew_assigned", 0 end
     local status, reason, sent, foundation = issue(view, kind, command, ids, ...)
+    if status == "ok" and sent and sent > 0 then
+        D.claim_crew(ids, kind, target or (kind == "build" and foundation or nil))
+    end
     if status == "ok" and sent == #ids then
         R.crew_assigned(memory, ids, command == ai.garrison)
         if sent == 1 and memory.cp then
@@ -3746,6 +3751,7 @@ local function fill_garrison(view, memory, id)
     end
     local ids, blocked = {}, false
     local function can_enter(c)
+        if not D.can_join(c.id, "garrison", id) then return false end
         if not ai.reach(c.x, c.y, u.x, u.y) then return false end
         if not R.travel_clear(memory, c, u, "garrison", true) then
             blocked = true
@@ -3779,16 +3785,6 @@ local function fill_garrison(view, memory, id)
     end
     if #ids == 0 and crew and blocked then release_settlement(memory.civ) end
     if #ids > 0 then
-        -- Choosing a Settlement, choosing a Town Center and routing
-        -- reinforcements can each run before the next unit update.
-        -- Keep the first accepted destination for a crew this step.
-        local assigned
-        if view.era >= ERA.bronze and U.hire_for_jobs(memory) then
-            assigned = R.memo("garrison_crews", function() return {} end)
-            for _, cid in ipairs(ids) do
-                if assigned[cid] and assigned[cid] ~= id then return end
-            end
-        end
         -- Orders in flight reserve seats, but only arrivals count as
         -- progress. Otherwise each failed trip restarts the timeout.
         local trip, wait = promotion_trip(view, memory, u, vacancies)
@@ -3810,12 +3806,9 @@ local function fill_garrison(view, memory, id)
             trip.first = trip.first or view.time
             if trip.retry then trip.retry = view.time + 60000 end
         end
-        if assigned then
-            for _, cid in ipairs(ids) do assigned[cid] = id end
-        end
         -- A partial receipt cannot identify who left their job. The
         -- next pass checks their live goals before reserving more room.
-        if crew and sent ~= #ids then return end
+        if sent ~= #ids then return end
         local rm = R.state(memory)
         for _, cid in ipairs(ids) do
             R.remove_gatherer(rm, cid)

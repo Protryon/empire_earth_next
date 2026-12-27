@@ -1,0 +1,71 @@
+--- a/data/ai/classic_lua/dispatch.lua
++++ b/data/ai/classic_lua/dispatch.lua
+@@ -295,4 +295,26 @@
+     return "stalled"
+ end
+
++-- Once construction starts, a second order can strand the paid
++-- foundation. Give all construction and promotion crews a shared
++-- record for the rest of this decision, including partial receipts.
++function D.crew_free(ids, kind, target)
++    local crews = R.memo("crew_orders", function() return {} end)
++    for _, id in ipairs(ids) do
++        local first = crews[id]
++        if first and not (first.target and first.target == target and
++                (first.kind == kind or first.kind == "build" and kind == "repair")) then
++            print(string.format("classic_lua crew.keep worker=%d first=%s other=%s", id, first.kind, kind))
++            return false
++        end
++    end
++    return true
++end
++
++function D.claim_crew(ids, kind, target)
++    local crews = R.memo("crew_orders", function() return {} end)
++    local order = {kind=kind, target=target}
++    for _, id in ipairs(ids) do crews[id] = order end
++end
++
+ return D
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -217,7 +217,12 @@
+     if not R.crew_clear(memory, ids, kind, site, other) then
+         return "failed", "unsafe_dispatch", 0
+     end
++    local target = (kind == "repair" or kind == "garrison") and arg or nil
++    if not D.crew_free(ids, kind, target) then return "failed", "crew_assigned", 0 end
+     local status, reason, sent, foundation = issue(view, kind, command, ids, ...)
++    if status == "ok" and sent and sent > 0 then
++        D.claim_crew(ids, kind, target or foundation)
++    end
+     if status == "ok" and sent == #ids then
+         R.crew_assigned(memory, ids, command == ai.garrison)
+         if sent == 1 and memory.cp then
+@@ -3778,16 +3783,6 @@
+     end
+     if #ids == 0 and crew and blocked then release_settlement(memory.civ) end
+     if #ids > 0 then
+-        -- Choosing a Settlement, choosing a Town Center and routing
+-        -- reinforcements can each run before the next unit update.
+-        -- Keep the first accepted destination for a crew this step.
+-        local assigned
+-        if view.era >= ERA.bronze and U.hire_for_jobs(memory) then
+-            assigned = R.memo("garrison_crews", function() return {} end)
+-            for _, cid in ipairs(ids) do
+-                if assigned[cid] and assigned[cid] ~= id then return end
+-            end
+-        end
+         -- Orders in flight reserve seats, but only arrivals count as
+         -- progress. Otherwise each failed trip restarts the timeout.
+         local trip, wait = promotion_trip(view, memory, u, vacancies)
+@@ -3808,9 +3803,6 @@
+             trip.orders = trip.orders + 1
+             trip.first = trip.first or view.time
+             if trip.retry then trip.retry = view.time + 60000 end
+-        end
+-        if assigned then
+-            for _, cid in ipairs(ids) do assigned[cid] = id end
+         end
+         -- A partial receipt cannot identify who left their job. The
+         -- next pass checks their live goals before reserving more room.
