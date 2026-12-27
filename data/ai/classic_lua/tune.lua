@@ -8,6 +8,9 @@
 local ERA = require("lib.era")
 local M = {}
 
+-- Leave enough starting wood for a dock and the first boats.
+M.FLEET_WOOD = 650
+
 -- the classic's unit class constants by name (EEUnitClassIDs.h; ai.* takes and returns the names)
 M.C = {
     citizen = "citizen",                    -- 0x20

@@ -52,6 +52,15 @@ local function start()
     return m
 end
 assert(U.drop_class(view) == C.settlement and start().spears)
+do
+    local wood = view.stock.wood
+    view.stock.wood = 649
+    local lean = start()
+    view.stock.wood = 650
+    local rich = start()
+    view.stock.wood = wood
+    assert(not lean.spears.mixed and rich.spears.mixed)
+end
 assert(B.patch_drop(start(), C.settlement) and not B.patch_drop(fresh(), C.settlement))
 assert(B.patch_drop(fresh(), C.town_center) and not B.patch_drop(start(), C.barracks))
 tech[C.settlement].producible = false

@@ -212,6 +212,75 @@ P.replenish(view, memory)
 assert(um.waiting[pike] == 4 and um.waiting[C.citizen] == 4)
 U.is_military_class = normal_military
 
+-- A Stone replenishment can fund ranged support from wood and gold.
+-- The same five slots include all new orders, even with two producers.
+do
+    local spear, sling = "inf02_spearman", "arch02_slinger"
+    local count, military, paid = U.count, U.is_military_class, U.military_in_production_now
+    local force
+    function U.count(name) return force[name] or 0 end
+    function U.is_military_class(name) return name == spear or name == sling end
+    function U.military_in_production_now() return (production[spear] or 0) + (production[sling] or 0) end
+    prices[spear], prices[sling] = {food=30,iron=30}, {wood=30,gold=30}
+    tech[spear] = {epoch=1, id=2024, producers={C.barracks}, producible=true}
+    local function opening()
+        reset()
+        tech[sling] = {epoch=1, id=2009, producers={C.archery_range}, producible=true}
+        force = {[spear]=6, [C.barracks]=1, [C.archery_range]=1}
+        view.era, view.epoch, memory.cp.favorite_land = ERA.stone, 1, spear
+        memory.t.behavior = {citizen_percentage_k=450}
+        memory.t.personality = {standing_army_k=500, demand_split=true}
+        memory.spears = {mixed=true}
+        view.stock.gold, view.stock.wood = 30, 90
+    end
+    opening()
+    P.replenish(view, memory)
+    assert(um.waiting[sling] == 3 and um.waiting[spear] == 2)
+    assert(logs[#logs] == "classic_lua stone.support spears=6 requested=3 slots=5")
+    assert(ledger.gold == 90 and ledger.wood == 90 and ledger.food == 60 and ledger.iron == 60)
+    assert(#orders == 0 and view.stock.gold == 30, "request only, leave funding to the normal pass")
+    opening()
+    force[spear], force[sling], production[spear], production[sling] = 5, 1, 2, 1
+    P.request_unit(view, memory, spear, 1, "raid")
+    P.request_unit(view, memory, sling, 1, "defense")
+    P.replenish(view, memory)
+    P.replenish(view, memory)
+    -- Eight spears and three slingers were already covered. One more
+    -- slinger and three spears fit the remaining four queue slots.
+    assert(um.waiting[sling] == 2 and um.waiting[spear] == 4)
+    assert(um.req[2][1].purpose == "raid" and um.req[2][2].purpose == "defense")
+    opening()
+    prices[sling] = {wood=25, gold=20}
+    view.stock.wood, view.stock.gold = 85, 20
+    P.replenish(view, memory)
+    assert(um.waiting[sling] == 3 and ledger.gold == 60)
+    prices[sling] = {wood=30, gold=30}
+    for _, block in ipairs({
+        function() memory.spears = nil end,
+        function() memory.spears = {mixed=false} end,
+        function() force[spear] = 3 end,
+        function() force[sling] = 3 end,
+        function() tech[sling].obsolete = true end,
+        function() tech[sling].epoch = 2 end,
+        function() tech[sling] = nil end,
+        function() force[C.archery_range] = nil end,
+        function() view.stock.wood = 89 end,
+        function() view.stock.gold = 29 end,
+        function() view.era = ERA.copper end,
+        function() memory.t.island = true end,
+        function() memory.t.deathmatch = true end,
+        function() memory.t.planets = true end,
+        function() memory.t.personality.demand_split = false end,
+    }) do
+        opening()
+        block()
+        P.replenish(view, memory)
+        assert(not um.waiting[sling] and um.waiting[spear] == 5 and ledger.gold == 0)
+    end
+    tech[spear], tech[sling], prices[spear], prices[sling] = nil, nil, nil, nil
+    U.count, U.is_military_class, U.military_in_production_now = count, military, paid
+end
+
 reset()
 local raid = {mission=2, slots=slots(pike, pike, gun)}
 local guard = {mission=1, slots=slots(pike, pike)}

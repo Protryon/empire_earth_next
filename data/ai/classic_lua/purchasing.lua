@@ -477,7 +477,7 @@ end
 -- Time out even without a viable fishing site.
 function P.save_wood(view, memory, class)
     local stone = memory.spears.stone
-    return stone and not memory.t.waterless and view.time - stone < 300000 and view.stock.wood < 650
+    return stone and not memory.t.waterless and view.time - stone < 300000 and view.stock.wood < T.FLEET_WOOD
         and (class == C.temple or class == C.archery_range or class == C.town_center or class == C.settlement or class == C.house)
 end
 
@@ -4147,6 +4147,33 @@ function P.upkeep(view, memory)
     end
 end
 
+-- Slingers draw on wood and gold while the barracks spends food and
+-- iron. Count fielded troops, paid trainees and unfilled requests once.
+-- The normal purchase pass still protects buildings and the next age.
+local function stone_support(view, memory, wanted)
+    local sling = "arch02_slinger"
+    local tech = U.class_tech(view, sling)
+    if not tech or tech.obsolete or tech.epoch > view.epoch then return 0 end
+    local cost = U.cost(sling)
+    if view.stock.gold < (cost.gold or 0) or view.stock.wood < 60 + (cost.wood or 0) then return 0 end
+    local waiting = U.state(memory).waiting
+    local function ready(c)
+        return U.count(c) + U.production(view, c) + (waiting[c] or 0)
+    end
+    local spears = ready(SPEAR)
+    if spears < 4 then return 0 end
+    local needed = math.min(wanted, spears // 2 - ready(sling))
+    if needed <= 0 then return 0 end
+    local before = waiting[sling] or 0
+    P.request_unit(view, memory, sling, needed)
+    -- A missing producer may have no available construction order.
+    local added = (waiting[sling] or 0) - before
+    if added > 0 then
+        print(string.format("classic_lua stone.support spears=%d requested=%d slots=%d", spears, added, wanted))
+    end
+    return added
+end
+
 -- Keep the training queue supplied between strategic orders. A mission
 -- or a paid trainee already satisfies one opening in this pipeline.
 function P.replenish(view, memory)
@@ -4156,6 +4183,10 @@ function P.replenish(view, memory)
     local capacity = view.population_cap * (1000 - memory.t.behavior.citizen_percentage_k)
     local wanted = P.pipeline_need(U.workers(view, memory), ratio, (capacity + 999) // 1000,
         U.requested_military(memory), U.military_in_production_now(view))
+    if wanted > 0 and name == SPEAR and view.era == ERA.stone
+        and memory.spears and memory.spears.mixed and U.hire_for_jobs(memory) then
+        wanted = wanted - stone_support(view, memory, wanted)
+    end
     if wanted > 0 then P.request_unit(view, memory, name, wanted) end
 end
 

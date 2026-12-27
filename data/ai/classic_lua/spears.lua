@@ -17,7 +17,9 @@ function M.start(view, memory)
     -- Stone unlocks the Spearman. The normal production queue charges the
     -- player's actual price, with or without civilization bonuses.
     if U.class_tech(view, SPEAR) then
-        memory.spears = {}
+        -- When wood is scarce, a range can compete with the first
+        -- fishing boats. Keep the existing replenishment choice.
+        memory.spears = {mixed = view.stock.wood >= T.FLEET_WOOD}
         print("classic_lua opening.spears")
     end
 end
