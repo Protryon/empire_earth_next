@@ -16,7 +16,12 @@ ai = {
     stock=function() return stock end,
     get=function() return {} end,
     units=function() return {} end,
-    keys=function() return {gun} end,
+    keys=function(t)
+        local result = {}
+        for name in pairs(t) do result[#result+1] = name end
+        table.sort(result)
+        return result
+    end,
     techs=function(q) return {tech(q.id)} end,
     train=function(id, name, n)
         assert(n == 1 and id == classes[name])
@@ -25,6 +30,10 @@ ai = {
     end,
 }
 function R.touch() end
+function R.class_of(name)
+    assert(name == "archer")
+    return {family=14, range=500}
+end
 function U.workers() return 92 end
 function U.class_tech(_, name) if enabled[name] then return tech(classes[name]) end end
 function U.producers(_, name) return {{id=classes[name], queue=0}} end
@@ -32,7 +41,10 @@ function U.cost(name) return assert(prices[name]) end
 U.ledger_cost = U.cost
 function U.count() return 0 end
 function U.production() return 0 end
-function U.military_in_production_now() return paid end
+function U.military_in_production_now(_, _, counts)
+    if counts and paid > 0 then counts.archer = paid end
+    return paid
+end
 function P.reserve_share() return share, goal end
 function P.add_costs(_, price, n) charges[#charges+1] = price; assert(n == 1) end
 function P.force_targets() return {24, 8, 4}, 36 end
@@ -49,6 +61,9 @@ local function reset(era)
     U.state(memory)
 end
 local function check(expected, wait)
+    -- Mounted archers count toward the field limit without filling
+    -- a melee vacancy. This test isolates the cost of a pending upgrade.
+    view.soldiers = {{type="archer", count=view.army_count}}
     P.train_units(view, memory)
     assert(#purchases == (expected and 1 or 0) and purchases[1] == expected, tostring(expected) .. " " .. table.concat(lines, "\n"))
     assert(#charges == #purchases and charges[1] == prices[expected])
