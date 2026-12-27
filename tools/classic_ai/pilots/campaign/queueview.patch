@@ -1,0 +1,40 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -2652,6 +2652,19 @@
+     end
+     R.check_field_trips(memory, view.time, B.check_builder)
+     cancel_stalled(view, memory)
++    local note
++    if view.time >= (bm.check_queue or 0) and B.is_queued(memory, C.siege_factory)
++            and B.first_factory(view, memory, C.siege_factory) then
++        bm.check_queue = view.time + 60000
++        note = {}
++        for i,list in ipairs(bm.q) do
++            for _,q in ipairs(list) do
++                note[#note+1] = i..":"..q.class
++            end
++        end
++        print("classic_lua site.list classes=" .. table.concat(note,","))
++        note = {}
++    end
+     local tried, started = 0, false
+     if B.is_queued(memory, C.granary) then
+         view.field_wait, view.field_reason = P.can_wait_for_fields(view, memory)
+@@ -2697,6 +2710,7 @@
+                 list[#list + 1] = req
+                 break
+             else
++                if note then note[#note+1] = e..":"..req.class end
+                 tried = tried + 1
+                 if start_building(view, memory, req, e) then
+                     print(string.format("classic_lua build.start %s", req.class))
+@@ -2707,6 +2721,9 @@
+                 end
+             end
+         end
++    end
++    if note then
++        print(string.format("classic_lua site.turn n=%d ok=%d budget=%d check=%s", tried, started and 1 or 0, R.site_budget_spent() and 1 or 0,table.concat(note,",")))
+     end
+     if view.time > bm.next_builder_check then
+         if bm.next_builder_check > 0 then

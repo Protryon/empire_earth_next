@@ -1,0 +1,36 @@
+--- a/data/ai/classic_lua/build.lua
++++ b/data/ai/classic_lua/build.lua
+@@ -892,6 +892,24 @@
+     end)
+ end
+
++local function factory_corner(view, memory, class, tx, ty)
++    local bm = M.state(memory)
++    -- A ring starts at its north-west corner even on a retry. Probe a
++    -- different part of the home area after rejecting the same anchors.
++    local i = bm.factory_probe or 0
++    local dx, dy = i % 5 - 2, i // 5 - 2
++    bm.factory_probe = (i + 1) % 25
++    local x, y = R.find_site(class, tx + dx * 4, ty + dy * 4, {max=2, safe=true})
++    if not x then return end
++    local d = d2(tx, ty, x, y)
++    if d >= 16 and d <= 144 and ai.reach(tx, ty, x, y)
++            and M.drop_footprint_fits(class, x, y) and not M.blocks_cutters(view, memory, class, x, y)
++            and not R.enemy_near(x, y) and not R.danger_at(memory, x, y) then
++        print(string.format("classic_lua factory.corner at=%d,%d", x, y))
++        return x, y
++    end
++end
++
+ local function first_factory(view, memory, class)
+     return class == C.siege_factory and view.era >= ERA.bronze and U().hire_for_jobs(memory)
+         and #ai.units{type = class, limit = 1} == 0
+@@ -904,6 +922,8 @@
+         local tx, ty = R.town(view)
+         if tx then
+             local x, y = close_to_town(view, memory, class, tx, ty, 4, 12)
++            if x or R.site_budget_spent() then return x, y end
++            x, y = factory_corner(view, memory, class, tx, ty)
+             if x or R.site_budget_spent() then return x, y end
+         end
+     end

@@ -1,0 +1,65 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -2400,6 +2400,13 @@
+ -- StartBuilding: a site and a builder; -> whether the request is done
+
+ local DROP_WITHOUT_BUILDER = {}
++local function site_note(class, reason, x, y, id)
++    if class == C.siege_factory or class == C.archery_range or class == C.hospital then
++        print(string.format("classic_lua site.check class=%s why=%s at=%d,%d id=%d budget=%d",
++            class, reason, x or -1, y or -1, id or -1, R.site_budget_spent() and 1 or 0))
++    end
++end
++
+ local function start_building(view, memory, req, epoch_queue)
+     local class = req.class
+     if (class:find("^b_wall") ~= nil) then
+@@ -2407,6 +2414,7 @@
+     end
+     local avail = B.available_citizens()
+     if #avail == 0 then
++        site_note(class, "empty")
+         return false
+     end
+     local x, y, fid, help = req.x, req.y, nil, nil
+@@ -2430,6 +2438,7 @@
+         if class == C.farm or class == C.robotic_farm then
+             return true
+         end
++        site_note(class, "no_site")
+         -- Earlier requests can consume the entire site budget. Give
+         -- these one fresh turn. The priority pass has epoch_queue == 0.
+         if epoch_queue > 0 and R.site_budget_spent() then
+@@ -2453,10 +2462,12 @@
+         return false
+     end
+     if fid == nil and B.stalled_site(view, memory, class, x, y) then
++        site_note(class, "stalled", x, y)
+         return false
+     end
+     local field = fid and R.unit(fid)
+     local w = B.find_builder(memory, x, y, class, field)
++    if not w then site_note(class, "no_builder", x, y) end
+     if w and fid and not B.builder_clear(memory, w, field) then return false end
+     if w ~= nil then
+         if fid ~= nil then
+@@ -2464,6 +2475,7 @@
+         else
+             local ids = help and help > 0 and B.help_tower(view, memory, x, y, w.id, help) or {w.id}
+             local code, reason, n, id = P.send_crew(view, memory, ids, ai.build, class, x, y)
++            site_note(class, code == "ok" and "ok" or reason or code or "refused", x, y, w.id)
+             if code ~= "ok" then return false end
+             if #ids > 1 then
+                 for i = 2, #ids do B.used(ids[i]) end
+@@ -2676,6 +2688,11 @@
+                 P.remove_costs(memory, U.ledger_cost(req.class), 1)
+             elseif t == nil or not t.producible
+                 or not P.can_afford(view, memory, U.cost(req.class), 1, req.class) then
++                if req.class == C.archery_range or req.class == C.siege_factory or req.class == C.hospital then
++                    local _, why
++                    if t and t.producible then _, why = P.can_afford(view, memory, U.cost(req.class), 1, req.class) end
++                    site_note(req.class, why or "tech")
++                end
+                 -- (CanProduceUnitType: producible and affordable, the classic's CanAfford)
+                 list[#list + 1] = req
+                 break

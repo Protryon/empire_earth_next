@@ -1,0 +1,31 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -2652,10 +2652,14 @@
+     if not priority and bm.factory_first then
+         priority, index, retry = retry_site(bm, "factory_first", C.siege_factory)
+     end
+-    for e = priority and 0 or 1, view.epoch + 1 do
+-        if started or tried >= 4 then
+-            break
+-        end
++    -- A crowded town can fail the same four old requests indefinitely.
++    -- A failed request already rotates inside its queue. Resume at the
++    -- next age too when the attempt limit prevented a full pass.
++    local count, first = view.epoch + 1, bm.resume_queue or 1
++    bm.resume_queue = nil
++    for turn = priority and 0 or 1, count do
++        if started or tried >= 4 then break end
++        local e = turn == 0 and 0 or (first + turn - 2) % count + 1
+         local list = e == 0 and priority or bm.q[e]
+         local left = e == 0 and 1 or #list
+         -- A failed priority request rotated to the back of its normal queue.
+@@ -2687,6 +2691,9 @@
+                     started = true
+                 else
+                     list[#list + 1] = req
++                    if tried == 4 and turn < count then
++                        bm.resume_queue = e % count + 1
++                    end
+                 end
+             end
+         end

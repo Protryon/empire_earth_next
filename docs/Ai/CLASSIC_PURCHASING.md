@@ -66,6 +66,18 @@ Slinger request leaves room for the original Spearman order.
 `stone.support` records how many slots it filled. The training
 receipts report actual purchases.
 
+### Construction and opening jobs
+
+When four failed building requests leave later age queues untouched,
+`P.construct` resumes there on its next review. A priority site retry
+counts against the same limit. See [first siege factories](CLASSIC_FACTORY_QUEUE.md)
+for the effect on raid timing.
+
+`P.free_workers` slows hiring when wood is plentiful and no more
+than twelve workers are on food. [The local search](CLASSIC_FORAGE_SEARCH.md)
+uses the same observation to look for more food if the shortage lasts.
+Only purchasing changes how many workers to hire.
+
 ### Additional requests
 
 Dispatch assigns free troops first. A slot records one missing unit.

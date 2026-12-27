@@ -1,5 +1,10 @@
 # Classic AI campaign
 
+[First siege factories](CLASSIC_FACTORY_QUEUE.md) follow a stalled
+order to the first tower kill. [The delayed food search](CLASSIC_FORAGE_SEARCH.md)
+checks three minutes of wood and food assignments before using an
+idle worker to open another food source.
+
 [Starting wood and Stone recruits](CLASSIC_OPENING_STOCK.md)
 follows [the early gold comparison](CLASSIC_STONE_PRICES.md) through
 longer games. Classic now mixes Slingers into the existing Spearman

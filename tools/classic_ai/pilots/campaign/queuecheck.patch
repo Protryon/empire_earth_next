@@ -1,0 +1,17 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -2693,6 +2693,14 @@
+                     list[#list + 1] = req
+                     if tried == 4 and turn < count then
+                         bm.resume_queue = e % count + 1
++                        for next_turn = turn + 1, count do
++                            local slot = (first + next_turn - 2) % count + 1
++                            if #bm.q[slot] > 0 then
++                                print(string.format("classic_lua build.rotate first=%d last=%d next=%d waiting=%s",
++                                    first, e, slot, bm.q[slot][1].class))
++                                break
++                            end
++                        end
+                     end
+                 end
+             end

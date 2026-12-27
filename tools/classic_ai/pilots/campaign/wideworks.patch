@@ -1,0 +1,15 @@
+--- a/data/ai/classic_lua/build.lua
++++ b/data/ai/classic_lua/build.lua
+@@ -905,6 +905,12 @@
+         if tx then
+             local x, y = close_to_town(view, memory, class, tx, ty, 4, 12)
+             if x or R.site_budget_spent() then return x, y end
++            x, y = R.find_site(class, tx, ty, {min=13, max=18, margin=true, safe=true})
++            if x and d2(tx, ty, x, y) <= 20 * 20 and ai.reach(tx, ty, x, y)
++                    and not R.enemy_near(x, y) and not R.danger_at(memory, x, y) then
++                print(string.format("classic_lua factory.outer at=%d,%d", x, y))
++                return x, y
++            end
+         end
+     end
+     local rm = R.state(memory)
