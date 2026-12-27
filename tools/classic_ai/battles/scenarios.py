@@ -45,6 +45,10 @@ IMPERIAL = "cav09_imperial_cuirassier_sword"
 LONGBOW = "arch06_long_bow"
 ARQUEBUS = "inf07_arquebus"
 MUSKETEER = "inf08_musketeer"
+SHARPSHOOTER = "inf08_sharpshooter"
+HAND_CANNONEER = "inf08_hand_cannoneer"
+CULVERIN = "gun_cannon07_culverin_cannon"
+BRONZE_CANNON = "gun_cannon09_bronze_cannon"
 BUILDINGS = (*TOWERS, *WALLS, BARRACKS)
 # Additional units observed in the tracked Bronze to Renaissance columns.
 COLUMN_TROOPS = (ELEPHANT, "arch04_chariot_archer", "arch05_cross_bow", "arch06_cavalry_archer", "cav05_persian_cavalry",
@@ -52,7 +56,7 @@ COLUMN_TROOPS = (ELEPHANT, "arch04_chariot_archer", "arch05_cross_bow", "arch06_
                  "siege06_heavy_ram", "cav04_war_elephant")
 COPPER = ("inf02_sampson", "inf02_spearman", "inf03_maceman")
 TROOPS = (*COPPER, *COLUMN_TROOPS, *FIELD, *DARK, *GUNS, RAM, PIKEMAN, HALBERDIER, GRENADIER, KNIGHT, ROYAL, IMPERIAL,
-          LONGBOW, ARQUEBUS, MUSKETEER)
+          LONGBOW, ARQUEBUS, MUSKETEER, SHARPSHOOTER, HAND_CANNONEER, CULVERIN, BRONZE_CANNON)
 WEAPONS = (*TROOPS, *BUILDINGS)
 EPOCHS = ("prehistoric_age", "stone_age", "copper_age", "bronze_age", "dark_age",
           "middle_ages", "renaissance", "imperial_age", "industrial_age")

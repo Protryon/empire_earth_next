@@ -7,6 +7,8 @@ that commands armies in a match issues orders. A short fight can tell
 us if a tactic worked. A full game tells us if the town could afford
 that army, if it assembled and what went wrong elsewhere.
 
+The [gun infantry comparisons](CLASSIC_GUN_COUNTERS.md) count cavalry
+losses on the approach and measure how many riders can break a line.
 The [Imperial gun mix](CLASSIC_BATTERY_MIX.md) compares range, rate
 of fire and escorts at equal cost.
 The [town comparisons](CLASSIC_TOWN_BATTERIES.md) follow the escort

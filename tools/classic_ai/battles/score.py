@@ -325,6 +325,7 @@ def trace(lines, battle, engine, end):
     row.update(crossings(battle, sites[1], roster, sample, row["engagement_ms"]))
     row["site"] = ",".join(map(str, sites[1]))
     row.update(rider_metrics(battle, roster, hits, deaths, riders))
+    row.update(first_contact(battle.seat, roster, hits, deaths, row["engagement_ms"]))
     row.update(attacker_ms=releases[battle.seat], defender_ms=releases[3-battle.seat],
                first_order=first_order, first_hit=contact, orders=costs["orders"], volleys=costs["fort.volley"],
                recalls=costs["fort.withdraw"], counter_orders=costs["counter_orders"],
@@ -336,6 +337,23 @@ def trace(lines, battle, engine, end):
 
 def chunks_as_rows(chunks):
     return [[t, seat, n, items] for (t, seat), (n, items) in chunks.items()]
+
+
+def first_contact(seat, roster, hits, deaths, until):
+    """Distinguish losses on approach from attackers who died without ever connecting."""
+    active = {uid for uid, u in roster.items() if u[0] == seat}
+    outgoing = {}
+    for at, source, target, damage in hits:
+        if at <= until and damage > 0 and source in active and target not in active:
+            outgoing.setdefault(source, at)
+    first = min(outgoing.values(), default=None)
+    fallen = {uid: t for uid, (t, _) in deaths.items() if uid in active and t <= until}
+    before = until + 1 if first is None else first
+    received = sum(hp for at, source, target, hp in hits
+                   if at < before and target in active and source not in active)
+    return dict(first_attack_hit_ms=first, attack_hitters=len(outgoing),
+                lost_before_contact=sum(at < before for at in fallen.values()),
+                damage_before_contact=received, lost_without_hit=len(fallen.keys() - outgoing.keys()))
 
 
 def rider_metrics(b, roster, hits, deaths, riders):
