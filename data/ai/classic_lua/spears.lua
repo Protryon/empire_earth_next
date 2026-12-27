@@ -30,18 +30,34 @@ function M.wanted(n)
     return {food = n - wood - iron, wood = wood, stone = 0, gold = 0, iron = iron}
 end
 
--- Find the first two patches. Once the initial builders are working,
--- keep looking for a safe iron mine inside the claim.
+-- After the normal iron search, try to get past two forage crews.
+-- Track the stall even on reviews when everyone already has a job.
+local function food_search(view, rm, plan)
+    if not R.food_limited(view, rm) then
+        plan.food_check = nil
+        return false
+    end
+    plan.food_check = plan.food_check or view.time + 180000
+    return view.time >= plan.food_check and #rm.lists.food == R.OPENING_FOOD_WORKERS
+        and (plan.food_searches or 0) < 2
+end
+
+-- Find the first two patches, then a safe iron mine inside the claim.
 local function scout(view, memory, idle)
     local plan = memory.spears
-    if #idle == 0 or view.time >= 480000 or view.time < (plan.next_scout or 0) then return end
+    if view.time >= 900000 then return end
     local rm = R.state(memory)
+    local food = view.time >= 480000
+    if food and not food_search(view, rm, plan) then return end
+    if #idle == 0 or view.time < (plan.next_scout or 0) then return end
+    if food and #R.find_mines(view, memory, 1, true) > 0 then return end
     local patches = 0
     for _, c in ipairs(rm.centres) do
         local u = c.active and R.find_resource_unit(c, "food")
         if u and u.type == C.forage_bush then
             patches = patches + 1
-            if patches >= 2 then
+            if food and patches >= 3 then return end
+            if not food and patches >= 2 then
                 if view.time < 150000 or #rm.lists.iron > 0
                     or R.find_resource_target(view, memory, "iron", idle[1], false, true) then return end
                 break
@@ -53,14 +69,15 @@ local function scout(view, memory, idle)
     local who = idle[1]
     local tile = ai.tile(who.x, who.y)
     local x, y = ai.unexplored(tx, ty, {land = tile and tile.continent or 0, grid = 4})
-    if x and R.d2(x, y, tx, ty) <= 144 and not R.enemy_near(x, y) and not R.danger_at(memory, x, y)
+    if x and R.d2(x, y, tx, ty) <= (food and 256 or 144) and not R.enemy_near(x, y) and not R.danger_at(memory, x, y)
         and (not memory.dispatch or not require("classic_lua.dispatch").home_under_attack(memory)
             and R.travel_clear(memory, who, {x=x,y=y}, "scout", true))
         and ai.move({who.id}, x, y) == "ok" then
         R.touch(who.id)
         who.action = "move"
         table.remove(idle, 1)
-        plan.next_scout = view.time + 12000
+        if food then plan.food_searches = (plan.food_searches or 0) + 1 end
+        plan.next_scout = view.time + (food and 45000 or 12000)
         print(string.format("classic_lua home.scout x=%d y=%d", x, y))
     end
 end

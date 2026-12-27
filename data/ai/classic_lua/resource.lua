@@ -14,6 +14,12 @@ local C = T.C
 local M = {}
 
 M.HUNT_RANGE, M.HUNT_SLOTS = 45, 12
+
+-- Two full forage crews and enough wood to ease off hiring.
+M.OPENING_FOOD_WORKERS = 12
+function M.food_limited(view, rm)
+    return view.stock.wood >= 400 and #rm.lists.food <= M.OPENING_FOOD_WORKERS
+end
 M.RES = {"food", "wood", "stone", "gold", "iron"}
 local RES = M.RES
 local MINERALS = {stone = true, gold = true, iron = true}

@@ -484,7 +484,7 @@ end
 -- With room for only one or two crews on food, extra citizens usually
 -- end up cutting wood. Bank the food for Stone when wood is plentiful.
 function P.free_workers(view, memory)
-    if view.stock.wood >= 400 and #R.state(memory).lists.food <= 12 then return 20 end
+    if R.food_limited(view, R.state(memory)) then return 20 end
     return 30
 end
 
