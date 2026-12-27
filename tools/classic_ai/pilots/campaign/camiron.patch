@@ -1,0 +1,14 @@
+--- a/data/ai/classic_lua/econ.lua
++++ b/data/ai/classic_lua/econ.lua
+@@ -412,6 +412,11 @@
+     end
+     if memory.spears and view.era == ERA.prehistoric then
+         wanted = require("classic_lua.spears").wanted(gatherers)
++        if gatherers >= 18 and view.stock.wood >= 400 and view.stock.gold < 400
++                and (#rm.lists.iron >= 2 or view.stock.iron >= 150) then
++            wanted.wood = wanted.wood - 2
++            wanted.gold = 2
++        end
+     end
+     rm.wanted = wanted
+     D.needs(view).employment = {workers=gatherers, vacancies=vacancies, food_short=food_short, log=log_demand}

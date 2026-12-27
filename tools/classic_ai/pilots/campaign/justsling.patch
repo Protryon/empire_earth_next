@@ -1,0 +1,27 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -4155,8 +4155,24 @@
+     if not name or ratio <= 0 then return end
+     local capacity = view.population_cap * (1000 - memory.t.behavior.citizen_percentage_k)
+     local wanted = P.pipeline_need(U.workers(view, memory), ratio, (capacity + 999) // 1000,
+         U.requested_military(memory), U.military_in_production_now(view))
++    if wanted > 0 and name == SPEAR and view.era == ERA.stone and U.hire_for_jobs(memory) then
++        local sling = "arch02_slinger"
++        local tech = U.class_tech(view, sling)
++        if tech and not tech.obsolete and view.stock.gold >= 30 and view.stock.wood >= 90 then
++            local waiting = U.state(memory).waiting
++            local function ready(c)
++                return U.count(c) + U.production(view, c) + (waiting[c] or 0)
++            end
++            local spears = ready(SPEAR)
++            local short = math.min(wanted, spears // 2 - ready(sling))
++            if spears >= 4 and short > 0 then
++                P.request_unit(view, memory, sling, short)
++                wanted = wanted - short
++            end
++        end
++    end
+     if wanted > 0 then P.request_unit(view, memory, name, wanted) end
+ end
+
+ -- Army improvements
