@@ -1,0 +1,23 @@
+--- a/data/ai/classic_lua/strategy.lua
++++ b/data/ai/classic_lua/strategy.lua
+@@ -429,6 +429,20 @@
+     local a, o = memory.army, ARMY.RAID
+     if o.min <= 0 or view.town_x < 0 then return "unavailable" end
+     ARMY.observe_spots(view, a)
++    if view.time >= 75000 and view.time > (a.look_at or 0) and view.time <= 2000000 then
++        a.look_at = view.time + 30000
++        local eligible = Dispatch.objective_filter(memory)
++        for _,enemy in ipairs(view.enemies or {}) do
++            local row = {}
++            local spots = (a.gspots or {})[enemy.player] or {}
++            for _,key in ipairs(ai.keys(spots)) do
++                local s = spots[key]
++                row[#row+1] = string.format("%d,%d,%d,%s,%s",s.x,s.y,math.floor(s.t/1000), tostring(ai.reach(view.town_x,view.town_y,s.x,s.y)),tostring(not eligible or eligible(s.x,s.y)))
++            end
++            local gx, gy = G.raid_place(view,a,enemy.player,-1,-1,{view.town_x,view.town_y},eligible)
++            print(string.format("classic_lua recon.town home=%d,%d enemy=%d,%d to=%d,%d g=%s", view.town_x,view.town_y,enemy.town_x or -1,enemy.town_y or -1,gx or -1,gy or -1,table.concat(row,"/")))
++        end
++    end
+     if view.time - (a.raid_t or 0) < o.check_ms then return end
+     a.raid_t = view.time
+     local g = G.role(a, "raid")

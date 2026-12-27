@@ -247,3 +247,45 @@ against six wins and two losses. The mean and median lead fell
 relative to the economies. On 3600 the wider search reached
 Stone 141 seconds earlier but lost 274 additional civilians.
 Do not promote the ten-second version.
+
+## Check the raid target before buying more troops
+
+On 3594 Low the town was at (38,39). The first forage sighting in
+the resource survey was (34,44) at 122 seconds. On the same start
+four early workers split the search and a citizen was gathering
+by the first half-minute sample. On the eight surveyed starts
+3563, 3594, 3564, 3562, 3571, 3566, 3603 and 3606 the first
+sightings came after 41, 122, 40, 163, 31, 71, 21 and 81 seconds.
+These are times of resource checks. For `homeatlas` apply
+[herdcheck](../../tools/classic_ai/pilots/campaign/herdcheck.patch)
+to the control. All 1,760 tick checks per start matched `landstart`.
+
+With the [nearest worker](../../tools/classic_ai/pilots/campaign/nearscout.patch)
+for each of the first four directions instead of the first free
+worker, the [32 starts](results/classic_opening_closest.csv)
+reached Stone 51 seconds earlier on average and 36 earlier at
+the median than the normal opening. Average land workforce was
+2.4 larger by minute 30. With stored wood removed the mean lead
+rose 110, the median only 4.5. Without any wood the changes were
++91 and +1. On top of `leadout` the extra saving was 15 seconds,
+but the lead lost 146 on average and 69 at the median. This is
+a comparison of two ways to choose workers on the same 32 maps.
+
+On three of the sixteen original `landpaid` starts there was no
+raid by minute 40. On 3594 and 3606 the town was short of
+soldiers. On 3599 High it had ten, enough for seven to raid an
+exposed work site. The [sighting probe](../../tools/classic_ai/pilots/campaign/foundplace.patch)
+shows why the group waited. At 1,303 seconds an eligible
+sighting at (54,46) was still in memory. At 1,333 seconds it had
+expired. The two remaining positions at (46,41) and (49,33) were
+reachable and open to dispatch. The tower check ruled them out.
+At 1,366 seconds only the town was eligible, which requires a pool
+of sixteen. A replacement scout would have needed to find a new
+target. The first dog was alive until 1,444 seconds.
+
+Run `foundplace` on the unmodified control on 3599, 3594, 3603,
+3606, 3563, 3562, 3571 and 3566. All eight matched the first
+2,534 tick checks of their controls. The corrected log at
+`e8fcae705a` reports `state=no_outpost have=10 need=16` in that
+situation and preserves the same 2,534 checks on 3599. The
+army still waits for a valid target or a larger force.

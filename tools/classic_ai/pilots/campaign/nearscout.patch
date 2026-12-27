@@ -1,0 +1,28 @@
+--- a/data/ai/classic_lua/spears.lua
++++ b/data/ai/classic_lua/spears.lua
+@@ -76,13 +76,24 @@
+         local x, y = ai.unexplored(tx, ty, {land = tile and tile.continent or 0, grid = 4, skip = skip})
+         if not x or R.d2(x, y, tx, ty) > (food and 256 or 144) or R.enemy_near(x, y)
+             or R.danger_at(memory, x, y) then return end
++        local index = 1
++        if spread then
++            local nearest = R.d2(who.x, who.y, x, y)
++            for j = 2, #idle do
++                local u = idle[j]
++                local d = R.d2(u.x, u.y, x, y)
++                if d < nearest and ai.reach(u.x, u.y, x, y) then
++                    who, nearest, index = u, d, j
++                end
++            end
++        end
+         if memory.dispatch and (require("classic_lua.dispatch").home_under_attack(memory)
+             or not R.travel_clear(memory, who, {x=x,y=y}, "scout", true)) then return end
+         if ai.move({who.id}, x, y) ~= "ok" then return end
+         skip[i] = {x, y}
+         R.touch(who.id)
+         who.action = "move"
+-        table.remove(idle, 1)
++        table.remove(idle, index)
+         if food then plan.food_searches = (plan.food_searches or 0) + 1 end
+         plan.next_scout = view.time + (food and 45000 or 12000)
+         print(string.format("classic_lua home.scout x=%d y=%d", x, y))
