@@ -1,5 +1,8 @@
 # Classic AI campaign
 
+[Earlier scouting](CLASSIC_OPENING_SURVEY.md) measures first food,
+Stone timing and the fighting force after switching starting positions.
+
 [Paid land orders](CLASSIC_LAND_ORDERS.md) separates incoming
 defenders from ships in training. [The forest alarms](CLASSIC_FOREST_ALARMS.md)
 follow the same cutters on both sides of each withdrawal test.

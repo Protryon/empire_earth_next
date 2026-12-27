@@ -1,0 +1,27 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -4415,7 +4415,10 @@
+     local food = U.cost(T.C.citizen).food or 0
+     local price = U.cost(dog).food or 0
+     if view.stock.food < price then return true end
+-    if view.stock.food < price + 11 * food and #ai.units{category = "citizen"} < 15 then return true end
++    if view.stock.food < price + 11 * food and #ai.units{category = "citizen"} < 15 then
++        if view.time > 5000 or view.stock.food < price + 9 * food then return true end
++        if view.time <= 1000 then ex.opening_pet = true; return true end
++    end
+     local towns = ai.units{type = {T.C.capitol, T.C.town_center}, built = true, limit = 1}
+     if #towns == 0 then return false end
+     local code, _, n = issue(view, "scout", ai.train, towns, dog, 1)
+@@ -4436,7 +4439,11 @@
+ end
+
+ function P.scouting(view, memory, needs)
+-    if needs.opening_scout then scout_dog(view, memory) end
++    if needs.opening_scout then scout_dog(view, memory)
++    elseif memory.ex and memory.ex.opening_pet and view.time > 1000 then
++        memory.ex.opening_pet = nil
++        scout_dog(view, memory)
++    end
+     for _, class in ipairs(needs.scouts or {}) do
+         if one_missing(view, memory, class) then
+             print(string.format("classic_lua explore.request %s", class))

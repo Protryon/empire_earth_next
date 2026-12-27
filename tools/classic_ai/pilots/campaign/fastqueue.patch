@@ -1,0 +1,27 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1482,6 +1482,15 @@
+     return room
+ end
+
++local function open_queue(view, memory)
++    if not memory.spears or view.era ~= ERA.prehistoric or view.time <= 1000 or view.time >= 30000
++        or view.threat_strength > 0 or D.home_under_attack(memory) then return false end
++    for _, u in ipairs(U.producers(view, C.citizen, true)) do
++        if not u.producing and (u.queue or 0) == 0 then return true end
++    end
++    return false
++end
++
+ function P.train_units(view, memory)
+     local um = U.state(memory)
+     local inprod = in_production_count()
+@@ -1498,7 +1507,7 @@
+         end
+     end
+     local requested = U.is_requested(memory, C.citizen) or U.is_requested(memory, C.female_citizen)
+-    if room > 0 and um.enabled and not requested and paid == 0 then
++    if room > 0 and not requested and paid == 0 and (um.enabled or open_queue(view, memory)) then
+         local missing = P.wanted_citizens(view, memory) - U.workers(view, memory)
+         if missing > 0 then
+             local island = memory.t.island

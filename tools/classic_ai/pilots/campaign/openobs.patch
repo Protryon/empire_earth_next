@@ -1,0 +1,22 @@
+--- a/data/ai/classic_lua/spears.lua
++++ b/data/ai/classic_lua/spears.lua
+@@ -45,6 +45,19 @@
+ -- Find the first two patches, then a safe iron mine inside the claim.
+ local function scout(view, memory, idle)
+     local plan = memory.spears
++    if view.time <= 100000 then
++        local x,y=R.town(view)
++        if x then
++            local spots={}
++            for _, id in ipairs(ai.resources{kind="food",near={x,y,20}}) do
++                local a=R.unit(id)
++                if a and a.type == C.forage_bush then spots[#spots+1] = string.format("%d,%d",a.x,a.y) end
++            end
++            local rm0=R.state(memory)
++            print(string.format("classic_lua opening.bushes town=%d,%d centres=%d idle=%d free=%d busy=%d visible=%d spots=%s",
++              x,y,#rm0.centres,#idle,#rm0.lists.wood,#rm0.lists.food,#spots,table.concat(spots,":")))
++        end
++    end
+     if view.time >= 900000 then return end
+     local rm = R.state(memory)
+     local food = view.time >= 480000

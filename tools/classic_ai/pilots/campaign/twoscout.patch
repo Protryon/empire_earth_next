@@ -1,0 +1,30 @@
+--- a/data/ai/classic_lua/spears.lua
++++ b/data/ai/classic_lua/spears.lua
+@@ -67,9 +67,9 @@
+     local tx, ty = R.town(view)
+     if not tx then return end
+     local who = idle[1]
+     local tile = ai.tile(who.x, who.y)
+-    local x, y = ai.unexplored(tx, ty, {land = tile and tile.continent or 0, grid = 4})
++    local x, y = ai.unexplored(tx, ty, {land = tile and tile.continent or 0, grid = 4, away = plan.first_spot})
+     if x and R.d2(x, y, tx, ty) <= (food and 256 or 144) and not R.enemy_near(x, y) and not R.danger_at(memory, x, y)
+         and (not memory.dispatch or not require("classic_lua.dispatch").home_under_attack(memory)
+             and R.travel_clear(memory, who, {x=x,y=y}, "scout", true))
+         and ai.move({who.id}, x, y) == "ok" then
+@@ -78,8 +78,16 @@
+         table.remove(idle, 1)
+         if food then plan.food_searches = (plan.food_searches or 0) + 1 end
+         plan.next_scout = view.time + (food and 45000 or 12000)
+         print(string.format("classic_lua home.scout x=%d y=%d", x, y))
++        if not plan.first_spot and patches == 0 and #rm.lists.food == 0 and #idle > 0 and view.time <= 30000 then
++            plan.first_spot = {x,y}
++            local after = plan.next_scout
++            plan.next_scout = nil
++            scout(view, memory, idle)
++            plan.first_spot = nil
++            plan.next_scout = after
++        end
+     end
+ end
+
+ -- Hunters can follow the next animal after the first kill. A crew

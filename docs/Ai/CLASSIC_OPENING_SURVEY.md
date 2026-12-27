@@ -1,0 +1,209 @@
+# Find food before the town falls behind
+
+## Why compare the other seat?
+
+Four losses on 3562, 3563, 3564 and 3566 became
+[four victories](results/classic_opening_sides.csv)
+when the two scripts traded seats. The winning position stayed
+the same even on the Carthage mirror. Civilization and map
+positions go together in this experiment. Choosing maps where
+one script lost also biases the comparison. This is a diagnostic
+for the opening.
+
+At [40 minutes](results/classic_opening_sides_40.csv) Classic on
+the losing side had 47, 63, 58 and 68 land workers respectively.
+On the winning side it had 100, 108, 82 and 94. The losing seats
+had taken 15, 17, 23 and 15 citizen combat deaths. The winners
+had taken none. The remainder of the gap includes differences in
+hiring. The `workers` column already excludes fishing boats.
+
+The experiment uses `8630744d23` against `a45d2e32fc`, pre-architecture
+Classic. The original seats reproduced all 8,710, 8,182, 9,805 and
+11,336 recorded checks respectively. Use the
+[generation comparison](CLASSIC_GENERATIONS.md) with a three-hour
+limit, High on 3563 and 3564, Low on 3562 and 3566. The result
+column of an earlier sample still reports the eventual result.
+
+## How far should the town search?
+
+Subsequent tests start from `bb9f697fee`, including the correction
+to [land production](CLASSIC_LAND_ORDERS.md). An observation of
+explored berry bushes on 3560–3591 left all 4,512 simulation checks
+unchanged in the first two minutes. Twelve towns saw berries by
+29 seconds, 14 in seconds 30–59 and six later. On the slowest six,
+a wider search brought in 76 extra food by minute ten and cut
+137 seconds off the average time to Stone.
+
+For the [first screen](results/classic_opening_directions.csv)
+use 3560–3575. Start with the same ten-second assignment check.
+Test a second worker on the far side, then up to four different
+destinations on the same land. Use only free citizens, within
+twelve tiles of the town, with the usual threat checks. End the
+search on the first unsafe destination or failed order. Independently
+delay the extra moves to the 25–40 or 40–60 second interval.
+All differences here are trial less reference. Lead includes both
+players' deposits and military losses and removes additional wood
+left in stock. See the [accounting method](CLASSIC_STOCKPILES.md).
+
+| Search | Seconds to first food | Food at 10 min | Seconds to Stone | Mean lead at 30 min | Median lead |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Two workers | −15 | +54 | −16 | −91 | +26 |
+| Four at first review | −10 | +35 | −38 | +212 | +103 |
+| Extra workers at 25–40 s | −11 | +33 | −5 | +75 | 0 |
+| Extra workers at 40–60 s | −8 | +21 | −15 | +109 | 0 |
+
+Include another 16 starts with the resource setting reversed in
+the same seat, plus 16 more maps at 3576–3591. Across these
+48 comparisons of the four-worker rule, 32 distinct positions,
+the mean and median lead improvements were +240 and +162. With
+all wood omitted they were +187 and +142.
+
+### Change the first check
+
+Issuing orders immediately at initialization can change the other
+player's civilization choice. Discard those runs. Start the first
+check 1.5 seconds after initialization, on the next available update
+(2,102 or 2,613 ms). Compare both civilization names and all their
+upgrades on each side. The [48 earlier starts](results/classic_opening_early.csv)
+match on those fields. On 47 of them Classic sent four workers.
+The other sent one.
+
+| Measure at 30 minutes or earlier | Mean change | Median | Improved / tied / worse |
+| --- | ---: | ---: | ---: |
+| First actual food credit, seconds | −23 | −16 | 35 / 0 / 13 |
+| Stone, seconds | −37 | −22 | 33 / 0 / 15 |
+| Land workers | +2.3 | +2 | 29 / 4 / 15 |
+| Soldiers | +1.0 | +1 | 26 / 3 / 19 |
+| Lead less stored wood | +278 | +258 | 32 / 0 / 16 |
+| Lead without any wood | +283 | +255 | 33 / 0 / 15 |
+
+Removing the best pair leaves +249 on the first lead measure.
+The alternative `followsearch` waits until 20–30 seconds and
+only expands the search when berries remain undiscovered.
+It gave +130 on average and a zero median.
+
+The [other seats](results/classic_opening_reverse.csv) on the
+first 16 maps were less favorable. Food arrived 13 seconds sooner
+on average. The lead improved 27 on average and 140 at the median.
+Excluding wood completely gave −32 and +13. Army size fell 1.1.
+On 3560 the reference had yet to reach Stone when the trial reached
+it at 26:32. On the other 15 pairs Stone came 11 seconds earlier
+on average and 15 sooner at the median.
+
+## Separate timing, scouting and production
+
+Changing the first assignment time shifts the later checks too.
+On 3560–3591, keep the same seat, stock and script across the
+following three tests. Numbers are means apart from the last column.
+
+| First check | First food, s | Stone, s | Land workers | Army | Lead | Median lead |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [One worker, shift the schedule](results/classic_opening_first_worker.csv) | −8 | −42 | +1.5 | +1.3 | +99 | +21 |
+| [Four, shift the schedule](results/classic_opening_early.csv) | −23 | −43 | +1.7 | +1.0 | +241 | +239 |
+| [Four, keep the later checks](results/classic_opening_one_check.csv) | −21 | −36 | +2.5 | +0.5 | +256 | +234 |
+
+Earlier work accounts for much of the Stone improvement here.
+The wider search still gathers more food early, with or without
+the scheduling change.
+
+Check [two independent purchases](results/classic_opening_purchases.csv)
+on four selected slow Low starts, 3562, 3561, 3569 and 3566.
+Allowing the first citizen purchase before the normal 30-second
+activation helped two positions and hurt two. Added to four
+scouts it cost ground on all four. Training a dog while covering
+nine citizens instead of eleven hurt all three changed games with
+four scouts. Carthage could already afford the dog on 3566. Leave
+the starting production queue alone.
+
+## Follow the same starts beyond Stone
+
+The [80-minute sample](results/classic_opening_80.csv) covers those
+four slow starts and eight consecutive starts on 3576–3583.
+The first four were chosen because of a problem. Keep them separate
+when judging likely performance on new maps.
+
+| Trial | Starts | Mean lead | Median lead | Mean without wood | Median without wood |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Four at normal time | Four slow | +5,990 | +5,813 | +3,146 | +2,462 |
+| Four at normal time | Eight consecutive | +3,052 | −1,148 | +2,281 | +1,313 |
+| Four early | Four slow | +5,072 | +5,021 | +3,225 | +2,724 |
+| Four early | Eight consecutive | +5,709 | +2,789 | +5,466 | +5,095 |
+
+Across all twelve the earlier version gained 13.6 workers and
+3.6 troops on average. Civilian combat deaths fell 2.3. Military
+exchange changed −9 at the mean and +140 at the median. Adjusting
+military losses for relative economic strength after excluding
+stored wood gave +497 and +664. On 3562 the early opening had
+more food delivered by minute 60. Its army then collapsed under
+attack. It lost 59 citizens in the last twenty minutes and finished
+12 workers behind. Check the defense separately.
+
+On the original four losses, draw one or five extra numbers in
+both scripts at the ten-second scouting decision. These are
+[repeats of four maps](results/classic_opening_rolls.csv). The
+first wider search gained on 3562 and 3566 and lost on 3563
+and 3564 with both offsets. Its mean and median changes were
++8,141 and +9,705 with one draw and +5,294 and +4,509 with five.
+For the first decision require matching tick histories up to
+that time, a matching original scout order and identical draws
+in the two repeats.
+
+## The gap between herds
+
+On 3593 with Low stock the wider search left the town with two
+depleted hippos and no sighting of ostriches. At minute twelve
+it had twelve food gatherers against 23 in the old opening.
+The [test at a depleted herd](results/classic_opening_search_herd.csv)
+sends one available citizen to check fog beyond the animal while
+six hunters are still there. Use the same land and a twelve-tile
+limit from the animal, within eighteen of the town. Eight tiles
+missed the opportunity. On 3593 the move at 532,347 ms found
+ostriches by second 563. The first assignment followed by second
+624. By minute 30 the town had 1,135 more food delivered and 19
+extra land workers. The other three pairs stayed unchanged.
+
+The [long repeat](results/classic_opening_herd_long.csv) improved
+the lead 123,754 and cut civilian deaths by 53 relative to the
+wider search alone. Both games ran to the time limit. This is
+a selected recovery. Against the original, single-worker opening
+the [same search](results/classic_opening_herd.csv) ran only on
+3565, 3580 and 3593 out of 48 maps. Average lead fell 21 and
+the median stayed zero. Keep this as a diagnostic.
+
+## Reproduce the opening tests
+
+Use the [campaign patches](../../tools/classic_ai/pilots/campaign)
+in an isolated copy of the candidate. Use the same PGO simulation
+and reference Classic in both seats of a pair. These are fresh
+Continental Small starts, Medium Balanced without cheats, with
+`deposits,spending` logging. Use High when the seed divided by four
+has remainder zero or three and Low otherwise. Use seat one on even
+seeds. Reverse stock only for `swapped`. For the opposite position
+use `--reverse-seats` when running and reporting. The pilot that
+selects both settings uses the seed list in its table.
+
+* `landstart`, `basefirst` and `landpaid` are the unchanged control
+  at 30, 80 and 180 minutes. `openobs` logs visibility. Apply
+  `twoscout`, `fanscout`, `fansecond`, `fanthird`, `afterone`,
+  `earlyqueue` or `ninedog` alone. The alternative loop in
+  `spread` replaces the recursive `fanscout` pilot. They matched
+  all 2,112 opening checks on each of the four slow starts.
+* `spreadfirst` uses `spread` for 80 minutes. On top of `spread`
+  apply one of `afterfour`, `leadout`, `followsearch`, `fastqueue`,
+  `widedog`, `surveyherd` or `surveyring`. The corresponding longer
+  runs use `headstart` for `afterfour`, `scoutonce` for `leadout`
+  and `wildrange` for `surveyring`. Use `herdcheck` for observations.
+  Use `fieldsurvey` on the unchanged opening.
+* For the ten-second roll test apply `homebase1` on the control and
+  `homewide1` on `spread`. For five draws change the loop count to
+  five on both arms. Score with the original unperturbed recording
+  available as `landstart`.
+
+```sh
+python3 -IB tools/classic_ai/dispatch_panel.py "$runs" scores.csv \
+    --report-only --seeds 3560 3561 3562 3563 --labels landstart afterfour
+python3 -IB tools/classic_ai/pilots/recovery/opening_search.py \
+    --opening "$runs" starts.csv scores.csv
+python3 -IB tools/classic_ai/pilots/recovery/opening_search.py \
+    --opening --reference landstart --draws 1 "$runs" repeats.csv roll_pairs.csv
+```

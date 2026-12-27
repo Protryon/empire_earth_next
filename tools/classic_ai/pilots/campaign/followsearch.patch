@@ -1,0 +1,28 @@
+--- a/data/ai/classic_lua/spears.lua
++++ b/data/ai/classic_lua/spears.lua
+@@ -49,7 +49,8 @@
+     local rm = R.state(memory)
+     local food = view.time >= 480000
+     if food and not food_search(view, rm, plan) then return end
+-    if #idle == 0 or view.time < (plan.next_scout or 0) then return end
++    local search = view.time > 20000 and view.time < 30000 and #rm.lists.food == 0
++    if #idle == 0 or (not search and view.time < (plan.next_scout or 0)) then return end
+     if food and #R.find_mines(view, memory, 1, true) > 0 then return end
+     local patches = 0
+     for _, c in ipairs(rm.centres) do
+@@ -68,7 +69,14 @@
+     if not tx then return end
+     -- With no known berries, split the initial search across distinct
+     -- patches of fog. Only use free citizens on this first review.
+-    local spread = view.time <= 20000 and patches == 0 and #rm.lists.food == 0
++    local spread = search and patches == 0
++    if spread then
++        for _, id in ipairs(ai.resources{kind="food", near={tx,ty,12}}) do
++            local known = R.unit(id)
++            if known and known.type == C.forage_bush and (known.amount or 0)>0 then spread = false; break end
++        end
++    end
++    if not spread and view.time < (plan.next_scout or 0) then return end
+     local skip = {}
+     for i = 1, spread and math.min(4, #idle) or 1 do
+         local who = idle[1]

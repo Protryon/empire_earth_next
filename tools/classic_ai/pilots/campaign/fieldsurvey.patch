@@ -1,0 +1,57 @@
+--- a/data/ai/classic_lua/spears.lua
++++ b/data/ai/classic_lua/spears.lua
+@@ -121,8 +121,54 @@
+
+ local CREW = 6
+
++-- Look just beyond a hunted herd before the local crew runs out of food.
++local function search_herd(view, memory, records, idle)
++    local plan, rm = memory.spears, R.state(memory)
++    if #idle == 0 or plan.hunt_trip or view.time < 240000 or view.time > 900000
++        or #rm.lists.food < 18 or view.time < (plan.next_scout or 0)
++        or require("classic_lua.dispatch").home_under_attack(memory) then return end
++    local tx, ty = R.town(view)
++    if not tx then return end
++    local counts = {}
++    for _, id in ipairs(rm.lists.food) do
++        local hunter = records[id]
++        local key = hunter and hunter.action == "gather" and hunter.target
++        if key then
++            counts[key]=(counts[key] or 0)+1
++            if counts[key] == 6 then
++                local site = R.unit(key)
++                if site and site.type ~= C.forage_bush and site.type ~= C.fish and (site.amount or 0)>0
++                    and site.amount <= 100 and R.class_of(site.type).family == 0x11
++                    and R.d2(site.x,site.y,tx,ty) <= 144 and #R.find_mines(view,memory,1,true) == 0 then
++                    local tile=ai.tile(site.x,site.y)
++                    local x,y=ai.unexplored(site.x,site.y,{land=tile and tile.continent or 0,grid=4,away={tx,ty}})
++                    if not x or R.d2(x,y,site.x,site.y)>12^2 or R.d2(x,y,tx,ty)>18^2 or R.danger_at(memory,x,y)
++                        or R.enemy_near(x,y) or R.herd_banned(memory,x,y) or dangerous_herd({x=x,y=y}) then return end
++                    local pick,dist
++                    for i,u in ipairs(idle) do
++                        local d=R.d2(u.x,u.y,x,y)
++                        if d<=18^2 and (not dist or d<dist) and R.travel_clear(memory,u,{x=x,y=y},"scout",true) then
++                            pick,dist=i,d
++                        end
++                    end
++                    if pick and ai.move({idle[pick].id},x,y)=="ok" then
++                        local u=table.remove(idle,pick)
++                        u.action="move"
++                        R.touch(u.id)
++                        plan.hunt_trip=view.time
++                        plan.next_scout=view.time+45000
++                        print(string.format("classic_lua herd.search site=%d left=%d x=%d y=%d worker=%d",key,site.amount,x,y,u.id))
++                    end
++                    return
++                end
++            end
++        end
++    end
++end
++
+ function M.home(view, memory, ids, records, idle)
+     scout(view, memory, idle)
++    search_herd(view,memory,records,idle)
+     local plan = memory.spears
+     if #ids < 18 or #R.state(memory).lists.food >= 21 or view.time < (plan.next_hunt or 0) then return end
+     plan.next_hunt = view.time + 20000

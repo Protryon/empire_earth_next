@@ -1,0 +1,30 @@
+--- a/data/ai/classic_lua/spears.lua
++++ b/data/ai/classic_lua/spears.lua
+@@ -66,13 +66,20 @@
+     end
+     local tx, ty = R.town(view)
+     if not tx then return end
+-    local who = idle[1]
+-    local tile = ai.tile(who.x, who.y)
+-    local x, y = ai.unexplored(tx, ty, {land = tile and tile.continent or 0, grid = 4})
+-    if x and R.d2(x, y, tx, ty) <= (food and 256 or 144) and not R.enemy_near(x, y) and not R.danger_at(memory, x, y)
+-        and (not memory.dispatch or not require("classic_lua.dispatch").home_under_attack(memory)
+-            and R.travel_clear(memory, who, {x=x,y=y}, "scout", true))
+-        and ai.move({who.id}, x, y) == "ok" then
++    -- With no known berries, split the initial search across distinct
++    -- patches of fog. Only use free citizens on this first review.
++    local spread = view.time <= 20000 and patches == 0 and #rm.lists.food == 0
++    local skip = {}
++    for i = 1, spread and math.min(4, #idle) or 1 do
++        local who = idle[1]
++        local tile = ai.tile(who.x, who.y)
++        local x, y = ai.unexplored(tx, ty, {land = tile and tile.continent or 0, grid = 4, skip = skip})
++        if not x or R.d2(x, y, tx, ty) > (food and 256 or 144) or R.enemy_near(x, y)
++            or R.danger_at(memory, x, y) then return end
++        if memory.dispatch and (require("classic_lua.dispatch").home_under_attack(memory)
++            or not R.travel_clear(memory, who, {x=x,y=y}, "scout", true)) then return end
++        if ai.move({who.id}, x, y) ~= "ok" then return end
++        skip[i] = {x, y}
+         R.touch(who.id)
+         who.action = "move"
+         table.remove(idle, 1)

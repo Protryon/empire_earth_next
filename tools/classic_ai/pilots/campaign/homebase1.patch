@@ -1,0 +1,15 @@
+--- a/data/ai/classic_lua/spears.lua
++++ b/data/ai/classic_lua/spears.lua
+@@ -122,6 +122,12 @@
+ local CREW = 6
+
+ function M.home(view, memory, ids, records, idle)
++    if (view.time == 10284 or view.time == 10795) and not memory.test_draw then
++        memory.test_draw = true
++        local draws = {}
++        for i = 1, 1 do draws[i] = ai.random(0,65535) end
++        print("classic_lua decision.roll draws=" .. table.concat(draws,","))
++    end
+     scout(view, memory, idle)
+     local plan = memory.spears
+     if #ids < 18 or #R.state(memory).lists.food >= 21 or view.time < (plan.next_hunt or 0) then return end

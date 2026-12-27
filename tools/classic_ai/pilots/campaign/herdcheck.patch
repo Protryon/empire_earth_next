@@ -1,0 +1,33 @@
+--- a/data/ai/classic_lua/spears.lua
++++ b/data/ai/classic_lua/spears.lua
+@@ -124,6 +124,30 @@
+ function M.home(view, memory, ids, records, idle)
+     scout(view, memory, idle)
+     local plan = memory.spears
++    if view.time>=240000 and view.time <=1250000 then
++        local tx,ty=R.town(view)
++        if tx then
++            local sites, jobs = {}, {}
++            for _, id in ipairs(ids) do
++                local u=records[id]
++                if u and u.gathers=="food" and u.target then
++                    jobs[u.target] = (jobs[u.target] or 0) + 1
++                end
++            end
++            for _,id in ipairs(ai.resources{kind="food",near={tx,ty,22}}) do
++                local u=ai.unit(id)
++                if u and u.type~=C.fish then
++                    local drop=R.drop_near(u.x,u.y,8,false)
++                    sites[#sites+1]=string.format("%d/%s/%d/%d/%d/%d/%d",id,u.type,u.x,u.y,u.amount or 0,
++                        jobs[id] or 0,drop and 1 or 0)
++                    jobs[id]=nil
++                end
++            end
++            for _,id in ipairs(ai.keys(jobs)) do sites[#sites+1]=string.format("%d/far/0/0/0/%d/0",id,jobs[id]) end
++            print(string.format("classic_lua hunt.grid town=%d,%d idle=%d food=%d sites=%s",
++                tx,ty,#idle,#R.state(memory).lists.food,table.concat(sites,",")))
++        end
++    end
+     if #ids < 18 or #R.state(memory).lists.food >= 21 or view.time < (plan.next_hunt or 0) then return end
+     plan.next_hunt = view.time + 20000
+     local target = game_near_home(view, memory)

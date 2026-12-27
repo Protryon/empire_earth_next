@@ -1,0 +1,45 @@
+--- a/data/ai/classic_lua/spears.lua
++++ b/data/ai/classic_lua/spears.lua
+@@ -42,15 +42,15 @@
+         and (plan.food_searches or 0) < 2
+ end
+
+ -- Find the first two patches, then a safe iron mine inside the claim.
+-local function scout(view, memory, idle)
++local function scout(view, memory, idle, spots)
+     local plan = memory.spears
+     if view.time >= 900000 then return end
+     local rm = R.state(memory)
+     local food = view.time >= 480000
+     if food and not food_search(view, rm, plan) then return end
+-    if #idle == 0 or view.time < (plan.next_scout or 0) then return end
++    if #idle == 0 or (not spots and view.time < (plan.next_scout or 0)) then return end
+     if food and #R.find_mines(view, memory, 1, true) > 0 then return end
+     local patches = 0
+     for _, c in ipairs(rm.centres) do
+         local u = c.active and R.find_resource_unit(c, "food")
+@@ -67,9 +67,9 @@
+     local tx, ty = R.town(view)
+     if not tx then return end
+     local who = idle[1]
+     local tile = ai.tile(who.x, who.y)
+-    local x, y = ai.unexplored(tx, ty, {land = tile and tile.continent or 0, grid = 4})
++    local x, y = ai.unexplored(tx, ty, {land = tile and tile.continent or 0, grid = 4, skip = spots})
+     if x and R.d2(x, y, tx, ty) <= (food and 256 or 144) and not R.enemy_near(x, y) and not R.danger_at(memory, x, y)
+         and (not memory.dispatch or not require("classic_lua.dispatch").home_under_attack(memory)
+             and R.travel_clear(memory, who, {x=x,y=y}, "scout", true))
+         and ai.move({who.id}, x, y) == "ok" then
+@@ -78,8 +78,13 @@
+         table.remove(idle, 1)
+         if food then plan.food_searches = (plan.food_searches or 0) + 1 end
+         plan.next_scout = view.time + (food and 45000 or 12000)
+         print(string.format("classic_lua home.scout x=%d y=%d", x, y))
++        if patches == 0 and #rm.lists.food == 0 and #idle > 0 and view.time >= 25000 and view.time < 40000 then
++            spots = spots or {}
++            spots[#spots+1] = {x,y}
++            if #spots < 4 then scout(view, memory, idle, spots) end
++        end
+     end
+ end
+
+ -- Hunters can follow the next animal after the first kill. A crew

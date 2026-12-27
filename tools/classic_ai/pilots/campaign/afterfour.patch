@@ -1,0 +1,11 @@
+--- a/data/ai/classic_lua/econ.lua
++++ b/data/ai/classic_lua/econ.lua
+@@ -883,7 +883,7 @@
+         R.refresh_resources(view, memory)
+         rm.next_fish_boat = view.time + 30000
+         rm.next_wanted = view.time + 5000
+-        rm.next_assign = view.time + 10000
++        rm.next_assign = view.time + (memory.spears and 1500 or 10000)
+         rm.next_check = view.time + 15000
+         rm.init = true
+     end

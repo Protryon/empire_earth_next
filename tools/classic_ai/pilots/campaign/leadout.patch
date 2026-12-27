@@ -1,0 +1,23 @@
+--- a/data/ai/classic_lua/econ.lua
++++ b/data/ai/classic_lua/econ.lua
+@@ -884,6 +884,7 @@
+         rm.next_fish_boat = view.time + 30000
+         rm.next_wanted = view.time + 5000
+         rm.next_assign = view.time + 10000
++        if memory.spears then rm.first_search = view.time + 1500 end
+         rm.next_check = view.time + 15000
+         rm.init = true
+     end
+@@ -892,9 +893,10 @@
+         update_wanted(view, memory)
+         rm.next_wanted = view.time + 5000
+     end
+-    if view.time >= rm.next_assign then
++    if view.time >= rm.next_assign or (rm.first_search and view.time >= rm.first_search) then
+         assign_gatherers(view, memory)
+-        rm.next_assign = view.time + 10000
++        rm.first_search = nil
++        if view.time >= rm.next_assign then rm.next_assign = view.time + 10000 end
+     end
+     if view.time >= rm.next_check then
+         -- (the port's fog: the centres and the game grow with what is explored)
