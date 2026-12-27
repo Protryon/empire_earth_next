@@ -1,0 +1,14 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -4155,7 +4155,10 @@
+     local tech = U.class_tech(view, sling)
+     if not tech or tech.obsolete or tech.epoch > view.epoch then return 0 end
+     local cost = U.cost(sling)
+-    if view.stock.gold < (cost.gold or 0) or view.stock.wood < 60 + (cost.wood or 0) then return 0 end
++    -- Keep enough wood for a production building while equipping a
++    -- second kind of recruit. Charge the usual price at training.
++    local wood = math.max(3 * (cost.wood or 0), U.cost(C.archery_range).wood or 0)
++    if view.stock.gold < (cost.gold or 0) or view.stock.wood < wood then return 0 end
+     local waiting = U.state(memory).waiting
+     local function ready(c)
+         return U.count(c) + U.production(view, c) + (waiting[c] or 0)

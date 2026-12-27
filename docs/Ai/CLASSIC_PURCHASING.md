@@ -54,6 +54,18 @@ unfilled slots of an active formation. Only strategy imports purchasing.
   can coexist with a full training queue. See the
   [trial counting fielded troops](CLASSIC_OPERATIONS.md#training-experiments).
 
+For a Prehistoric land start, the opening records whether the initial
+wood covered the 650 set aside for a dock and boats. With that much
+wood, the [Stone policy](CLASSIC_OPENING_STOCK.md) can fill some of
+the same replenishment slots with Slingers. It needs Spearmen as
+the preferred class, at least four covered and enough in the bank
+for one Slinger plus 60 wood. Aim for one Slinger per two Spearmen.
+Both counts include units on the map, paid training and unpaid orders.
+Dedicated mission requests keep their original class. A rejected
+Slinger request leaves room for the original Spearman order.
+`stone.support` records how many slots it filled. The training
+receipts report actual purchases.
+
 ### Additional requests
 
 Dispatch assigns free troops first. A slot records one missing unit.

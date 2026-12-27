@@ -1,0 +1,46 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -4146,8 +4146,31 @@
+         civ.next_morale = view.time + 59000
+     end
+ end
+
++-- Slingers draw on wood and gold while the barracks spends food and
++-- iron. Count fielded troops, paid trainees and unfilled requests once.
++-- The normal purchase pass still protects buildings and the next age.
++local function stone_support(view, memory, wanted)
++    local sling = "arch02_slinger"
++    local tech = U.class_tech(view, sling)
++    if not tech or tech.obsolete or tech.epoch > view.epoch then return 0 end
++    local cost = U.cost(sling)
++    if view.stock.gold < (cost.gold or 0) or view.stock.wood < 60 + (cost.wood or 0) then return 0 end
++    local waiting = U.state(memory).waiting
++    local function ready(c)
++        return U.count(c) + U.production(view, c) + (waiting[c] or 0)
++    end
++    local spears = ready(SPEAR)
++    if spears < 4 then return 0 end
++    local needed = math.min(wanted, spears // 2 - ready(sling))
++    if needed <= 0 then return 0 end
++    local before = waiting[sling] or 0
++    P.request_unit(view, memory, sling, needed)
++    -- A missing producer may have no available construction order.
++    return (waiting[sling] or 0) - before
++end
++
+ -- Keep the training queue supplied between strategic orders. A mission
+ -- or a paid trainee already satisfies one opening in this pipeline.
+ function P.replenish(view, memory)
+     local name = memory.cp.favorite_land
+@@ -4155,8 +4178,11 @@
+     if not name or ratio <= 0 then return end
+     local capacity = view.population_cap * (1000 - memory.t.behavior.citizen_percentage_k)
+     local wanted = P.pipeline_need(U.workers(view, memory), ratio, (capacity + 999) // 1000,
+         U.requested_military(memory), U.military_in_production_now(view))
++    if wanted > 0 and name == SPEAR and view.era == ERA.stone and U.hire_for_jobs(memory) then
++        wanted = wanted - stone_support(view, memory, wanted)
++    end
+     if wanted > 0 then P.request_unit(view, memory, name, wanted) end
+ end
+
+ -- Army improvements

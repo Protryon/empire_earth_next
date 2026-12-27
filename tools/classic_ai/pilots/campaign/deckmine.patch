@@ -1,0 +1,27 @@
+--- a/data/ai/classic_lua/econ.lua
++++ b/data/ai/classic_lua/econ.lua
+@@ -412,6 +412,10 @@
+     end
+     if memory.spears and view.era == ERA.prehistoric then
+         wanted = require("classic_lua.spears").wanted(gatherers)
++        if memory.spears.extra_wood and gatherers >= 18 and view.stock.wood >= 400 and view.stock.gold < 400 then
++            wanted.wood = wanted.wood - 2
++            wanted.gold = 2
++        end
+     end
+     rm.wanted = wanted
+     D.needs(view).employment = {workers=gatherers, vacancies=vacancies, food_short=food_short, log=log_demand}
+--- a/data/ai/classic_lua/spears.lua
++++ b/data/ai/classic_lua/spears.lua
+@@ -17,7 +17,10 @@
+     -- Stone unlocks the Spearman. The normal production queue charges the
+     -- player's actual price, with or without civilization bonuses.
+     if U.class_tech(view, SPEAR) then
+-        memory.spears = {}
++        -- Only move two woodcutters onto gold if the opening stock
++        -- already covered the dock and boats. Recheck current wood
++        -- in the work plan as buildings go up.
++        memory.spears = {extra_wood = view.stock.wood >= 650}
+         print("classic_lua opening.spears")
+     end
+ end

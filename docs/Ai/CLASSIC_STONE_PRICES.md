@@ -5,6 +5,9 @@ Two decisions could explain the results. Move two woodcutting jobs to
 gold while still in Prehistoric, or spend some wood and gold on Slingers
 alongside the first Spearmen. We tried them separately and together.
 
+See the [longer games and default decision](CLASSIC_OPENING_STOCK.md)
+for the follow-up.
+
 ## First check against the December 19 player
 
 The [four historical replays](results/classic_stone_prices_historical.csv)

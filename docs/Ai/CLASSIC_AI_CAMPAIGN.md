@@ -1,5 +1,15 @@
 # Classic AI campaign
 
+[Starting wood and Stone recruits](CLASSIC_OPENING_STOCK.md)
+follows [the early gold comparison](CLASSIC_STONE_PRICES.md) through
+longer games. Classic now mixes Slingers into the existing Spearman
+queue when starting resources also cover the first fishing fleet.
+
+[Copper garrison trials](CLASSIC_COPPER_WATCH.md) trace actual
+emergency purchases and the time spent with fewer than two troops.
+A limit on troops in the field still allowed 63 purchases in a
+single age. The trials remain off.
+
 [The first Classic of this campaign against December 27](CLASSIC_GENERATIONS.md)
 covers eight maps in both seat orders. By minute 150 current Classic
 had nine wins, zero losses and seven unfinished. Two older economies
