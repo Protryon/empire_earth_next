@@ -6,7 +6,7 @@ import re
 import sys
 
 LANG = pathlib.Path(__file__).resolve().parents[1] / "data" / "lang"
-SHIPPED = {"en", "de", "es", "fr", "it", "ko", "pl", "pt-BR", "ru", "zh-CN", "zh-TW"}
+SHIPPED = {"en", "cs", "de", "es", "fr", "it", "ko", "pl", "pt-BR", "ru", "zh-CN", "zh-TW"}
 
 
 def read_table(path, columns):
