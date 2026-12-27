@@ -38,6 +38,7 @@ class DispatchTests(unittest.TestCase):
         self.assertEqual((r["home"], r["stalled"]), (1, 1))
         self.assertEqual((r["walls_released"], r["untouched_cancelled"]), (1, 2))
         self.assertEqual(panel.dispatch(rows, 2, 40)["during_alert"], 1)
+        self.assertEqual(panel.dispatch([note(10, "dispatch.defend why=hit", 3)], 3, 40)["alert_ms"], 30)
 
     def test_schedule_and_defensive_orders(self):
         records = ["dispatch.defend why=hit", "army.raid sent=3", "army.retaliate player=2",

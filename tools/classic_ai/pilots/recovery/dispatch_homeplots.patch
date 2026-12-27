@@ -1,0 +1,27 @@
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -1079,2 +1079,3 @@
+-    -- One distant helper at a time for nearby jobs. Extra citizens can
+-    -- join from the site itself, including after a successful approach.
++    -- Several farms in a new ring are separate jobs. Share a warning
++    -- across the ring, but reserve only the individual foundation
++    -- until an actual loss on the approach warrants more caution.
+@@ -1081,0 +1083,14 @@
++        local parallel = kind == "field" and b.id and (b.type == C.farm or b.type == C.robotic_farm)
++        if parallel then
++            local d = require("classic_lua.dispatch")
++            parallel = memory.town_x and memory.town_x >= 0 and d2(memory.town_x, memory.town_y, b.x, b.y) <= 16^2
++                and not d.home_under_attack(memory)
++        end
++        if parallel then
++            for _, hit in ipairs(memory.builder_losses or {}) do
++                if same_work(kind, b.x, b.y, hit.site) and loss_active(hit, sStep.time) then
++                    parallel = false
++                    break
++                end
++            end
++        end
+@@ -1083 +1098,2 @@
+-            if same_work(kind, b.x, b.y, memory.field_trips[id]) then return true end
++            local trip = memory.field_trips[id]
++            if same_work(kind, b.x, b.y, trip) and (not parallel or trip.site == b.id) then return true end

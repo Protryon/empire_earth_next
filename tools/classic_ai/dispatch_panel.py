@@ -16,7 +16,7 @@ import local_bank
 import territory_rows
 
 duel = local_bank.duel
-ORDER = re.compile(r"EE-AI (\d+) p([12]) next next\.print classic_lua (.+?)(?: \||$)")
+ORDER = re.compile(r"EE-AI (\d+) p(\d+) next next\.print classic_lua (.+?)(?: \||$)")
 STARTS = ("army.raid sent=", "army.push sent=", "sea.raid start ", "army.retaliate ")
 # Scheduled groups may still need recruits. Keep them separate from sorties.
 GROUPS = ("army.attack id=", "army.wonder attack ", "army.call attack ")

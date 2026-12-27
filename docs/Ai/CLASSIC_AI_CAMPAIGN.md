@@ -1,5 +1,11 @@
 # Classic AI campaign
 
+[Game 6](CLASSIC_GAME_6.md) led to shared dispatch for Classic. Home
+defence has priority over launching raids. A worker needs a safe
+approach, forward walls need actual military cover and an expedition
+that makes no progress can release its troops. See the paired games,
+the remaining production gap and the replay instructions there.
+
 Classic now [checks each worker's route](CLASSIC_ROAD_WORKERS.md)
 after two miners die along the same approach. Nearby workers can
 still take the job. Across 16 fresh maps two changed orders. In
