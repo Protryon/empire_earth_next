@@ -62,7 +62,7 @@ def build_with_profile(args: argparse.Namespace) -> int | None:
     import pgo
 
     def build(env: dict[str, str], target_dir: Path, bins: list[str], features: tuple[str, ...] = ()) -> Path:
-        cmd = [find_cargo(), "build", "-p", "ee_game", "--release", "--target", pgo.TARGET]
+        cmd = [find_cargo(), "build", "-p", "ee_game", "--release", "--target", target]
         cmd.extend(["--target-dir", str(target_dir)])
         for name in bins:
             cmd.extend(["--bin", name])
@@ -74,7 +74,7 @@ def build_with_profile(args: argparse.Namespace) -> int | None:
         code = subprocess.run(cmd, cwd=ROOT, env=env).returncode
         if code:
             raise SystemExit(code)
-        return target_dir / pgo.TARGET / "release"
+        return target_dir / target / "release"
 
     asked = args.pgo or args.pgo_profile
     profile = args.pgo_profile.resolve() if args.pgo_profile else None if args.pgo else pgo.last()
@@ -88,21 +88,23 @@ def build_with_profile(args: argparse.Namespace) -> int | None:
               "(--pgo records again)", flush=True)
         return None
     try:
-        clang, _ = pgo.tools()
+        target, _ = pgo.rust_info()
+        clang, profdata = pgo.tools()
     except pgo.Unavailable as why:
         if asked:
             raise SystemExit(f"build_game: {why}")
         print(f"build_game: built without the recorded profile: {why}", flush=True)
         return None
     if profile is None:
-        profile = pgo.record(build, args.data)
+        profile = pgo.record(build, clang, profdata, args.data)
     print(f"build_game: profile {pgo.describe(profile)} (--no-pgo: without)", flush=True)
     selected = [(c, w) for c, w in BINS if not args.bins or c in args.bins]
     test = args.test_profile
     src_dir = build(pgo.using(clang, profile), pgo.OUT / ("use-test" if test else "use"), [c for c, _ in selected],
                     ("ee_game/test_profile",) if test else ())
     for cargo_name, win_name in selected:
-        dst = stage_binary(src_dir, args.out or ROOT / "build" / ("game-test" if test else "game"), cargo_name, win_name, True)
+        dst = stage_binary(src_dir, args.out or ROOT / "build" / ("game-test" if test else "game"),
+                           cargo_name, win_name, sys.platform == "win32")
         print(f"build_game: staged {dst.relative_to(ROOT) if dst.is_relative_to(ROOT) else dst}", flush=True)
     return 0
 
@@ -131,8 +133,8 @@ def main(argv: list[str] | None = None) -> int:
     profile.add_argument(
         "--pgo",
         action="store_true",
-        help="Windows: record a new profile with training games, then build with it (tools/pgo.py; two builds and about "
-        "three minutes of games). Without this a release build uses the last recording, if the simulation's code is still the same",
+        help="Run eight training games on this machine, then build with their profile. Ordinary native release "
+        "builds reuse the latest recording if the simulation code still matches.",
     )
     profile.add_argument("--no-pgo", action="store_true", help="Build without a profile")
     profile.add_argument("--pgo-profile", type=Path, metavar="FILE", help="Build with this profile")
@@ -140,12 +142,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if (args.pgo or args.pgo_profile) and (args.debug or args.target):
         parser.error("a profile is for the release build of this machine only")
-    if sys.platform == "win32" and not (args.no_pgo or args.debug or args.target):
+    if sys.platform in ("win32", "linux", "darwin") and not (args.no_pgo or args.debug or args.target):
         code = build_with_profile(args)
         if code is not None:
             return code
     elif args.pgo or args.pgo_profile:
-        parser.error("profiles are for Windows so far")
+        parser.error("profiles require Windows, Linux or macOS")
 
     release = not args.debug
     profile_dir = "release" if release else "debug"

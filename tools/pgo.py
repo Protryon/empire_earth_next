@@ -1,8 +1,8 @@
-"""Profile-guided builds (Windows), for tools/build_game.py --pgo: about a fifth less processor time a headless game.
+"""Native profile-guided builds for tools/build_game.py --pgo.
 
 Three steps: an instrumented ee-sim, which counts what runs; the training games below, played by it; and the build that
-uses the counts. Rust's code and the C parts (Lua, mimalloc) are both covered. The C parts are compiled by LLVM's
-clang-cl for that: MSVC's cl can't read the profile, and leaves out the jump table of Lua's main loop.
+uses the counts. Rust and the C parts (Lua, mimalloc) share LLVM's profile format. Use Clang on Linux and
+macOS and clang-cl on Windows, all matching the LLVM major in rustc. Each host runs its own training games.
 
 A profile fits the code it was recorded from. A release build uses the last recording (the main checkout's build/pgo,
 for all its worktrees) while the simulation's code is still the one it was recorded from (SIMULATION), and builds without
@@ -22,11 +22,13 @@ processor time.
 The games play out the same as in a plain build: the profile only moves and inlines code.
 """
 import concurrent.futures
+import functools
 import hashlib
 import json
 import os
 import pathlib
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -34,7 +36,6 @@ import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "build" / "pgo"
-TARGET = "x86_64-pc-windows-msvc"
 
 _CLASSIC = ["--difficulty", "Hard", "--engine", "classic", "--cheats", "none", "--personality", "balanced"]
 
@@ -58,38 +59,64 @@ TRAINING = [
 ]
 
 
-def _version(command, pattern):
-    text = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=True).stdout
-    found = re.search(pattern, text)
-    return int(found.group(1)) if found else None
-
-
 class Unavailable(Exception):
     """this machine can't build with a profile"""
 
 
+@functools.cache
+def rust_info():
+    """Use rustc's host, including the architecture selected on a Mac running under Rosetta."""
+    version = subprocess.check_output(["rustc", "-vV"], cwd=ROOT, text=True)
+    host = re.search(r"^host: (\S+)", version, re.M)
+    llvm = re.search(r"^LLVM version: (\d+)", version, re.M)
+    if not host or not llvm:
+        raise Unavailable("cannot determine the host and LLVM version from rustc -vV")
+    return host[1], llvm[1]
+
+
+def _candidates(major):
+    if sys.platform == "win32":
+        for exe in (shutil.which("clang-cl"), r"C:\Program Files\LLVM\bin\clang-cl.exe"):
+            if exe:
+                yield pathlib.Path(exe), pathlib.Path(exe).with_name("llvm-profdata.exe")
+        return
+    for suffix in (f"-{major}", ""):
+        exe = shutil.which("clang" + suffix)
+        if exe:
+            yield pathlib.Path(exe), pathlib.Path(exe).with_name("llvm-profdata" + suffix)
+    if sys.platform == "darwin":
+        # Homebrew's LLVM is keg-only. Apple's Clang version numbers are independent of upstream LLVM.
+        prefix = pathlib.Path(os.environ.get("HOMEBREW_PREFIX", "/opt/homebrew" if rust_info()[0].startswith("aarch64") else "/usr/local"))
+        for formula in (f"llvm@{major}", "llvm"):
+            folder = prefix / "opt" / formula / "bin"
+            yield folder / "clang", folder / "llvm-profdata"
+
+
 def tools():
-    """clang-cl and llvm-profdata, of the LLVM major version that rustc has: an older one can't read its profiles"""
-    if sys.platform != "win32":
-        raise Unavailable("profiles are for Windows so far")
-    rust = _version(["rustc", "-vV"], r"LLVM version: (\d+)")
-    for folder in (shutil.which("clang-cl"), r"C:\Program Files\LLVM\bin\clang-cl.exe"):
-        clang = pathlib.Path(folder) if folder else None
-        if clang is None or not clang.is_file():
+    """A matching compiler and merger, checked before a potentially expensive training build."""
+    host, major = rust_info()
+    if sys.platform == "win32" and host != "x86_64-pc-windows-msvc":
+        raise Unavailable("Windows profiles require x86_64-pc-windows-msvc")
+    for clang, profdata in _candidates(major):
+        if not clang.is_file() or not profdata.is_file():
             continue
-        profdata = clang.with_name("llvm-profdata.exe")
-        have = _version([str(clang), "--version"], r"version (\d+)")
-        if profdata.is_file() and have == rust:
+        compiler = subprocess.check_output([clang, "--version"], text=True)
+        merger = subprocess.check_output([profdata, "--version"], text=True)
+        if ("Apple clang" not in compiler and f"clang version {major}." in compiler
+                and f"LLVM version {major}." in merger):
+            print(f"build_game: {host}, LLVM {major}, {clang}, {profdata}", flush=True)
             return clang, profdata
-        print(f"build_game: {clang.parent}: LLVM {have}, rustc has {rust}", file=sys.stderr)
-    raise Unavailable(f"a profile needs LLVM {rust} with clang-cl and llvm-profdata")
+    compiler = "clang-cl" if sys.platform == "win32" else "clang"
+    raise Unavailable(f"a profile needs LLVM {major} with {compiler} and llvm-profdata (see .github/release/RELEASING.md)")
 
 
 def store():
     """the folder of the last recording: the main checkout's, so that every worktree builds with it"""
     sys.path.insert(0, str(ROOT / "tools"))
     import sim  # noqa: E402
-    return sim.main_checkout() / "build" / "pgo"
+    folder = sim.main_checkout() / "build" / "pgo"
+    # Preserve the existing Windows recordings. Never pick up another host's profile.
+    return folder if sys.platform == "win32" else folder / rust_info()[0]
 
 
 def last():
@@ -117,21 +144,29 @@ def fits(profile):
 
 
 def environment(clang, rust_flag, c_flag, *more):
-    """what cargo needs to build everything with the two flags; RUSTFLAGS replaces .cargo/config.toml's flags"""
+    """Profile only code for the explicit Cargo target. Keep spaces in checkout paths intact."""
     env = os.environ.copy()
     env.pop("CARGO_TARGET_DIR", None)
-    env["RUSTFLAGS"] = " ".join(["-C target-feature=+crt-static", f"-C {rust_flag}", *more])
-    env["CC_x86_64_pc_windows_msvc"] = str(clang)
-    env["CFLAGS_x86_64_pc_windows_msvc"] = f"-DLUA_USE_JUMPTABLE=1 {c_flag}"
+    env.pop("RUSTFLAGS", None)
+    flags = [f"-C{rust_flag}", *more]
+    if sys.platform == "win32":
+        # The explicit flags replace .cargo/config.toml's static CRT setting.
+        flags.append("-Ctarget-feature=+crt-static")
+    env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(flags)
+    target = rust_info()[0].replace("-", "_")
+    env[f"CC_{target}"] = str(clang)
+    env["CC_SHELL_ESCAPED_FLAGS"] = "1"
+    env[f"CFLAGS_{target}"] = shlex.join(["-DLUA_USE_JUMPTABLE=1", c_flag])
     return env
 
 
 def recording(clang, raw):
     # rustc brings the runtime that writes the counts: without clang's own copy of it. pgo_gen: ee-sim ends by the
     # C library's exit, on which they are written (ee_game_platform::stdio::quit).
+    linker = ["-Clink-arg=/NODEFAULTLIB:clang_rt.profile.lib",
+              "-Clink-arg=/NODEFAULTLIB:clang_rt.profile-x86_64.lib"] if sys.platform == "win32" else []
     return environment(clang, f"profile-generate={raw.as_posix()}", f"-fprofile-generate={raw.as_posix()}",
-                       "-C link-arg=/NODEFAULTLIB:clang_rt.profile.lib",
-                       "-C link-arg=/NODEFAULTLIB:clang_rt.profile-x86_64.lib", "--cfg pgo_gen")
+                       "--cfg=pgo_gen", *linker)
 
 
 def using(clang, profile):
@@ -195,13 +230,12 @@ def only_used(profdata, profile):
     print(f"build_game: {kept} of {total} functions ran in the training games", flush=True)
 
 
-def record(build, data="open"):
+def record(build, clang, profdata, data="open"):
     """-> the profile of the current code. build(env, target_dir, bins) runs cargo and returns the folder of its exes."""
-    clang, profdata = tools()
     raw = OUT / "raw"
     shutil.rmtree(raw, ignore_errors=True)
     raw.mkdir(parents=True)
-    exe = build(recording(clang, raw), OUT / "record", ["ee-sim"]) / "ee-sim.exe"
+    exe = build(recording(clang, raw), OUT / "record", ["ee-sim"]) / ("ee-sim.exe" if sys.platform == "win32" else "ee-sim")
     for stray in raw.glob("*.profraw"):   # (of a build script, if any was instrumented)
         stray.unlink()
     train(exe, raw, data)
