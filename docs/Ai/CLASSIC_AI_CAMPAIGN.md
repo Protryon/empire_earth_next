@@ -1,5 +1,9 @@
 # Classic AI campaign
 
+[Before and after shared strategy](CLASSIC_ARCHITECTURE_RESULTS.md)
+compares the defaults with both earlier policies across 32 maps,
+including 16 fresh maps and an audit of home recalls.
+
 [Choosing battles and funding defense](CLASSIC_CAMPAIGN_BUDGET.md)
 covers the current assault margins, siege experiments and emergency
 purchases. Check raw military losses to assess an engagement. Use

@@ -1,5 +1,9 @@
 # What a fight costs Classic
 
+[Before and after shared strategy](CLASSIC_ARCHITECTURE_RESULTS.md)
+compares the defaults with both earlier policies across 32 maps,
+including 16 fresh maps and an audit of home recalls.
+
 ## Tactics
 
 For target choice, formations, siege cover and other local decisions,

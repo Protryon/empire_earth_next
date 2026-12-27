@@ -1,5 +1,9 @@
 # Classic operations and purchasing experiments
 
+[Before and after shared strategy](CLASSIC_ARCHITECTURE_RESULTS.md)
+compares the defaults with both earlier policies across 32 maps,
+including 16 fresh maps and an audit of home recalls.
+
 [Player strategy](../../data/ai/classic_lua/strategy.lua) owns the
 schedule, choice of enemy and decisions to reinforce, dispatch, pause or
 abandon an operation. [Dispatch](../../data/ai/classic_lua/dispatch.lua)
