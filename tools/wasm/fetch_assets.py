@@ -82,18 +82,17 @@ def fetch(release, first, end, digest, size):
             time.sleep(2 ** attempt)
 
 
-def wanted(name):
-    return (name.startswith(("Data/Models/", "Data/Random Map Scripts/", "Data/Unit AI Scripts/",
-                             "Data/Textures/", "Data/Textures-4x/", "Data/Civilizations/", "Data/Fonts/",
-                             "Data/WONLobby Resources/", "Users/default/"))
-            or (name.startswith("Data/Sounds/") and name.lower().endswith(".wav"))
-            or name in ("WONLobby.cfg", "zzWONVersion.cfg"))
-
-
 def training_input(name):
     return (name.startswith(("Data/Models/", "Data/Random Map Scripts/", "Data/Unit AI Scripts/",
                              "Data/Civilizations/", "Users/default/"))
             or name in ("Data/Textures/colorpalette.png", "Data/Textures/waterpalette.png"))
+
+
+def wanted(name):
+    return (training_input(name)
+            or name.startswith(("Data/Textures/", "Data/Textures-4x/", "Data/Fonts/", "Data/WONLobby Resources/"))
+            or (name.startswith("Data/Sounds/") and name.lower().endswith(".wav"))
+            or name in ("WONLobby.cfg", "zzWONVersion.cfg"))
 
 
 def unpack(release, ranges, dst, include=wanted):

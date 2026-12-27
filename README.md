@@ -175,6 +175,10 @@ EE_DATA_ROOT=$PWD/build/data-root build/xbuild/<target>/game/ee-aoc
 
 `<target>` is `macos-arm64` or `linux-x86_64`.
 
+For a [profile-guided build](docs/DEVELOPING.md#profile-guided-builds), install matching LLVM tools and
+run `python3.12 -I tools/xbuild.py game --pgo` after fetching the data. Versioned desktop releases do this
+automatically. Rolling builds skip training.
+
 `setup.py` uses Homebrew on macOS and apt on Debian/Ubuntu; `--no-install` only reports missing packages.
 
 **Staying up to date:** `git pull`, build again, and run `tools/fetch_data.py` again. It downloads only the media

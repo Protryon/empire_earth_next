@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """POSIX cargo build and macOS app bundle helper.
 
-  python3 -I tools/xbuild.py game [--target T] [-j N] [--debug] [--smoke]
-  python3 -I tools/xbuild.py sim  [--target T] [-j N] [--debug] [--smoke]
+  python3 -I tools/xbuild.py game [--target T] [-j N] [--debug] [--pgo | --no-pgo] [--smoke]
+  python3 -I tools/xbuild.py sim  [--target T] [-j N] [--debug] [--pgo | --no-pgo] [--smoke]
   python3 -I tools/xbuild.py bundle-macos [--exe PATH] [--out DIR]
   python3 -I tools/xbuild.py targets
 
@@ -141,6 +141,12 @@ def cmd_game(a: argparse.Namespace) -> int:
     cmd = [sys.executable, "-I", str(ROOT / "tools" / "build_game.py")]
     if a.debug:
         cmd.append("--debug")
+    if a.pgo is not None:
+        cmd.append("--pgo" if a.pgo else "--no-pgo")
+    if a.pgo_profile:
+        cmd.extend(["--pgo-profile", str(a.pgo_profile.resolve())])
+    if a.data and a.data != pathlib.Path("open"):
+        cmd.extend(["--data", str(a.data.resolve())])
     if a.j:
         cmd.extend(["-j", str(a.j)])
     if target != host:
@@ -199,6 +205,10 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--target", default=host_target_name(), choices=sorted(TARGETS))
         p.add_argument("-j", type=int, default=None)
         p.add_argument("--debug", action="store_true", help="Build debug profile")
+        profile = p.add_mutually_exclusive_group()
+        profile.add_argument("--pgo", action=argparse.BooleanOptionalAction, help="Train a native profile or disable reuse")
+        profile.add_argument("--pgo-profile", type=pathlib.Path, metavar="FILE", help="Use this native profile")
+        p.add_argument("--data", type=pathlib.Path, help="Directory with the training game's Data folder")
         p.add_argument("--smoke", action="store_true", help="Run --smoke-test (game) or --help (sim)")
         p.add_argument("--sanitize", choices=["address", "undefined"], help="Unsupported on stable Rust")
     b = sub.add_parser("bundle-macos")

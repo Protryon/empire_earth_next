@@ -77,7 +77,11 @@ def build_with_profile(args: argparse.Namespace) -> int | None:
         return target_dir / target / "release"
 
     asked = args.pgo or args.pgo_profile
-    profile = args.pgo_profile.resolve() if args.pgo_profile else None if args.pgo else pgo.last()
+    try:
+        profile = args.pgo_profile.resolve() if args.pgo_profile else None if args.pgo else pgo.last()
+    except pgo.Unavailable as why:
+        print(f"build_game: skipping profile lookup: {why}", flush=True)
+        return None
     if not asked and profile is None:
         print("build_game: no profile recorded (--pgo records one)", flush=True)
         return None

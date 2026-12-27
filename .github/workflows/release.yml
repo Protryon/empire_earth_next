@@ -141,14 +141,12 @@ jobs:
         if: env.PGO == 'true'
         run: python -I tools/wasm/fetch_assets.py --training
 
+      - name: Train and build the game with PGO
+        if: env.PGO == 'true'
+        run: python -I tools/build_game.py --pgo --data build/pgo/source --bin ee-aoc -j 4
       - name: Build game
-        shell: bash
-        run: |
-          if [[ "$PGO" == true ]]; then
-            python -I tools/build_game.py --pgo --data build/pgo/source --bin ee-aoc -j 4
-          else
-            python -I tools/build_game.py --no-pgo --bin ee-aoc -j 4
-          fi
+        if: env.PGO != 'true'
+        run: python -I tools/build_game.py --no-pgo --bin ee-aoc -j 4
       - name: Bundle the Apple Silicon executable
         if: runner.os == 'macOS'
         run: |
@@ -178,6 +176,23 @@ jobs:
               exit "$rc"
             fi
           fi
+      - name: Compare the packaged game with the training simulator on a new seed
+        if: runner.os != 'Windows' && env.PGO == 'true'
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          target=$(rustc -vV | awk '/^host:/ {print $2}')
+          simulator="build/pgo/record/$target/release/ee-sim"
+          game="build/smoke/ee-aoc/ee-aoc"
+          if [[ "$RUNNER_OS" == macOS ]]; then game="build/smoke/Empire Earth AoC.app/Contents/MacOS/ee-aoc"; fi
+          args=(--data build/pgo/source --slot pgo-check -- --seed 41 --ai 2 --difficulty Hard
+            --engine classic --game-seconds 300 --checksum-trace)
+          LLVM_PROFILE_FILE="$RUNNER_TEMP/check.profraw" python -I tools/sim.py --exe "$simulator" "${args[@]}" "$PWD/build/control.txt"
+          python -I tools/sim.py --exe "$game" "${args[@]}" "$PWD/build/optimized.txt"
+          grep -Eq '^CT [0-9]+ .* ms=3[0-9]{5} ' build/control.txt
+          cmp build/control.txt build/optimized.txt
+          echo "Matched $(wc -l < build/control.txt) simulation ticks."
+          shasum -a 256 build/optimized.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.target }}

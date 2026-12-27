@@ -1,7 +1,7 @@
 """Native profile-guided builds for tools/build_game.py --pgo.
 
 Three steps: an instrumented ee-sim, which counts what runs; the training games below, played by it; and the build that
-uses the counts. Rust and the C parts (Lua, mimalloc) share LLVM's profile format. Use Clang on Linux and
+uses the counts. Rust and the C parts (Lua, plus mimalloc on Windows) share LLVM's profile format. Use Clang on Linux and
 macOS and clang-cl on Windows, all matching the LLVM major in rustc. Each host runs its own training games.
 
 A profile fits the code it was recorded from. A release build uses the last recording (the main checkout's build/pgo,
@@ -86,7 +86,8 @@ def _candidates(major):
             yield pathlib.Path(exe), pathlib.Path(exe).with_name("llvm-profdata" + suffix)
     if sys.platform == "darwin":
         # Homebrew's LLVM is keg-only. Apple's Clang version numbers are independent of upstream LLVM.
-        prefix = pathlib.Path(os.environ.get("HOMEBREW_PREFIX", "/opt/homebrew" if rust_info()[0].startswith("aarch64") else "/usr/local"))
+        default = "/opt/homebrew" if rust_info()[0].startswith("aarch64") else "/usr/local"
+        prefix = pathlib.Path(os.environ.get("HOMEBREW_PREFIX", default))
         for formula in (f"llvm@{major}", "llvm"):
             folder = prefix / "opt" / formula / "bin"
             yield folder / "clang", folder / "llvm-profdata"
@@ -100,10 +101,14 @@ def tools():
     for clang, profdata in _candidates(major):
         if not clang.is_file() or not profdata.is_file():
             continue
-        compiler = subprocess.check_output([clang, "--version"], text=True)
-        merger = subprocess.check_output([profdata, "--version"], text=True)
-        if ("Apple clang" not in compiler and f"clang version {major}." in compiler
-                and f"LLVM version {major}." in merger):
+        try:
+            compiler = subprocess.check_output([clang, "--version"], text=True)
+            if "Apple clang" in compiler or f"clang version {major}." not in compiler:
+                continue
+            merger = subprocess.check_output([profdata, "--version"], text=True)
+        except (OSError, subprocess.CalledProcessError):
+            continue
+        if f"LLVM version {major}." in merger:
             print(f"build_game: {host}, LLVM {major}, {clang}, {profdata}", flush=True)
             return clang, profdata
     compiler = "clang-cl" if sys.platform == "win32" else "clang"
@@ -114,7 +119,7 @@ def store():
     """the folder of the last recording: the main checkout's, so that every worktree builds with it"""
     sys.path.insert(0, str(ROOT / "tools"))
     import sim  # noqa: E402
-    folder = sim.main_checkout() / "build" / "pgo"
+    folder = sim.main_checkout() / "build" / "pgo" if (ROOT / ".git").exists() else OUT
     # Preserve the existing Windows recordings. Never pick up another host's profile.
     return folder if sys.platform == "win32" else folder / rust_info()[0]
 
@@ -140,7 +145,8 @@ def fits(profile):
     about = profile.with_suffix(".json")
     commit = json.loads(about.read_text()).get("commit") if about.is_file() else None
     return bool(commit) and subprocess.run(["git", "-C", str(ROOT), "diff", "--quiet", commit, "--", *SIMULATION,
-                                            "rust-toolchain.toml"], stderr=subprocess.DEVNULL).returncode == 0
+                                            "rust-toolchain.toml", "Cargo.toml", "Cargo.lock"],
+                                          stderr=subprocess.DEVNULL).returncode == 0
 
 
 def environment(clang, rust_flag, c_flag, *more):
@@ -201,33 +207,25 @@ def train(exe, raw, data="open", jobs=3):
         list(pool.map(play, enumerate(TRAINING)))
 
 
-def only_used(profdata, profile):
-    """the profile without the functions that never ran (nine in ten: windows, interface, drawing, network)"""
-    text = profile.with_suffix(".txt")
-    subprocess.run([str(profdata), "merge", "-text", "-o", str(text), str(profile)], check=True)
-    # A record a function, an empty line after each: name, hash, number of counters, the counters, values seen at
-    # calls. The file starts with its kind (":ir").
-    head, records, kept, total = [], [], 0, 0
-    lines = (line for line in text.read_text(encoding="utf-8", errors="surrogateescape").split("\n")
-             if not line.startswith("# "))
-    record = []
-    for line in lines:
-        if line.startswith(":") and not record:
-            head.append(line)
-        elif line:
-            record.append(line)
-        elif record:
-            total += 1
-            if any(int(count) for count in record[3:3 + int(record[2])]):
-                kept += 1
-                records.append("\n".join(record) + "\n")
-            record = []
+def merge(profdata, raw, profile):
+    """LLVM's sparse merge drops unexecuted functions, including all the renderer's cold counts."""
+    inputs = [raw / f"{i}.profraw" for i in range(len(TRAINING))]
+    subprocess.run([profdata, "merge", "--sparse", "--failure-mode=any", "-o", profile, *inputs], check=True)
+    summary = subprocess.check_output([profdata, "show", profile], text=True)
+    kept = re.search(r"^Total functions: ([1-9][0-9]*)", summary, re.M)
     if not kept:
         sys.exit("build_game: no function ran in the training games")
-    text.write_text("\n".join([*head, *records]) + "\n", encoding="utf-8", errors="surrogateescape", newline="\n")
-    subprocess.run([str(profdata), "merge", "-o", str(profile), str(text)], check=True)
-    text.unlink()
-    print(f"build_game: {kept} of {total} functions ran in the training games", flush=True)
+    print(f"build_game: {kept[1]} functions ran in the training games", flush=True)
+
+
+def check_coverage(profdata, profile):
+    """Catch a build where only the Rust or only the C compiler instrumented the simulation."""
+    for symbol in ("ee_sim", "luaV_"):
+        summary = subprocess.check_output([profdata, "show", f"--function={symbol}", profile], text=True)
+        covered = re.search(r"^Functions shown: ([1-9][0-9]*)", summary, re.M)
+        if not covered:
+            sys.exit(f"build_game: no profile counts for {symbol}")
+        print(f"build_game: {covered[1]} functions matching {symbol}", flush=True)
 
 
 def record(build, clang, profdata, data="open"):
@@ -235,14 +233,13 @@ def record(build, clang, profdata, data="open"):
     raw = OUT / "raw"
     shutil.rmtree(raw, ignore_errors=True)
     raw.mkdir(parents=True)
-    exe = build(recording(clang, raw), OUT / "record", ["ee-sim"]) / ("ee-sim.exe" if sys.platform == "win32" else "ee-sim")
-    for stray in raw.glob("*.profraw"):   # (of a build script, if any was instrumented)
-        stray.unlink()
+    binary = "ee-sim.exe" if sys.platform == "win32" else "ee-sim"
+    exe = build(recording(clang, raw), OUT / "record", ["ee-sim"]) / binary
     train(exe, raw, data)
     merged = OUT / "merged.profdata"
-    subprocess.run([str(profdata), "merge", "-o", str(merged), *map(str, sorted(raw.glob("*.profraw")))], check=True)
+    merge(profdata, raw, merged)
+    check_coverage(profdata, merged)
     shutil.rmtree(raw, ignore_errors=True)
-    only_used(profdata, merged)
     # Named by its content: cargo sees the flags change, but would not see another file under the same name.
     folder = store()
     folder.mkdir(parents=True, exist_ok=True)
