@@ -75,8 +75,8 @@ def inject(main: bytes, count: int, focus: str = "all") -> bytes:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("source", type=Path, help="original classic_lua/main.lua")
-    parser.add_argument("output", type=Path, help="new overlay main.lua")
+    parser.add_argument("source", type=Path, help="Classic strategy.lua or archived main.lua")
+    parser.add_argument("output", type=Path, help="matching overlay strategy.lua or main.lua")
     parser.add_argument("count", type=int)
     parser.add_argument("--focus", default="all", help="all, land (pad), record, sparegold, or a preferred class")
     args = parser.parse_args()

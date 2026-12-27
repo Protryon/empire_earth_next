@@ -25,6 +25,9 @@ end
 function ai.gatherers() return {} end
 local T, R, U, B = module("tune"), module("resource"), module("units"), module("build")
 local S = module("spears")
+modules["lib.groups"] = {}
+for _, name in ipairs({"dispatch", "econ", "walls", "research", "civ"}) do module(name) end
+local P = module("purchasing")
 local C = T.C
 local spear, boat = "inf02_spearman", T.fishing_boat_class(1)
 function U.class_tech(_, name) return tech[name] end
@@ -93,16 +96,12 @@ for n = 0, 40 do
 end
 assert(S.wanted(30).food == 20 and S.wanted(30).iron == 4)
 local rm = R.state(m)
-assert(S.free_workers(view, m) == 20)
+assert(P.free_workers(view, m) == 20)
 for i = 1, 13 do rm.lists.food[i] = i end
-assert(S.free_workers(view, m) == 30)
+assert(P.free_workers(view, m) == 30)
 
--- Exercise the private site chooser with the real stall memory and fallbacks.
-local f = assert(io.open(base .. "econ.lua"))
-local src = f:read("*a")
-f:close()
-local chunk = src:sub(1, assert(src:find("local function settle_patches", 1, true)) - 1)
-local drop = assert(load(chunk .. "return drop_site", "econ.lua", "t", env))()
+-- Exercise the site chooser with real stall memory and fallbacks.
+local drop = modules["classic_lua.econ"].drop_site
 classes[C.town_center] = {size=2}
 classes[C.settlement] = {size=2}
 local bush = {id=5, type=C.forage_bush, x=79, y=79}
@@ -167,37 +166,37 @@ tech[club] = {epoch=0, producers={C.barracks}}
 tech[spear].producers = {C.barracks}
 queued.army = {groups={{slots={{c=club, asked=true}, {c=club}}}}}
 R.begin_step(view)
-U.request(view, queued, club, 6)
+P.request_unit(view, queued, club, 6)
 local um = U.state(queued)
 assert(um.waiting[club] == 6)
 view.epoch, view.era = 1, ERA.stone
 tech[spear].producible = true
-S.stone(view, queued)
+P.stone(view, queued)
 assert(um.waiting[club] == 1 and um.waiting[spear] == 5)
 assert(um.req[1][1].n == 1 and um.req[2][1].n == 5)
 assert(R.state(queued).needs.food == 180 and R.state(queued).needs.iron == 180)
 local orders = {}
-function U.request(_, _, class, n) orders[#orders + 1] = {class, n} end
-S.stone(view, m)
+function P.request_unit(_, _, class, n) orders[#orders + 1] = {class, n} end
+P.stone(view, m)
 assert(orders[1][1] == spear and orders[1][2] == 3 and m.cp.favorite_land == spear)
-assert(S.save_wood(view, m, C.house) and not S.save_wood(view, m, C.dock))
-assert(S.save_wood(view, m, C.settlement) and S.save_wood(view, m, C.town_center))
-assert(not S.save_wood(view, m, C.barracks))
+assert(P.save_wood(view, m, C.house) and not P.save_wood(view, m, C.dock))
+assert(P.save_wood(view, m, C.settlement) and P.save_wood(view, m, C.town_center))
+assert(not P.save_wood(view, m, C.barracks))
 view.stock.food, view.stock.iron, view.stock.gold = 0, 0, 0
-assert(not U.can_afford(view, m, {wood=100}, 1, C.house))
-assert(U.can_afford(view, m, {wood=50}, 3, boat))
-assert(not U.can_afford(view, m, {wood=50}, 9, boat), "the first fleet still pays full cost")
+assert(not P.can_afford(view, m, {wood=100}, 1, C.house))
+assert(P.can_afford(view, m, {wood=50}, 3, boat))
+assert(not P.can_afford(view, m, {wood=50}, 9, boat), "the first fleet still pays full cost")
 m.t.waterless = true
-assert(not S.save_wood(view, m, C.house))
+assert(not P.save_wood(view, m, C.house))
 m.t.waterless = false
 view.time = view.time + 300000
-assert(not S.save_wood(view, m, C.house))
+assert(not P.save_wood(view, m, C.house))
 units[C.dock] = {2}
 function U.in_production() return false end
 local function fleet(have, coast)
     view.time = view.time + 10000
     view.boats = have
-    S.boats(view, m, function() return coast end)
+    P.opening_boats(view, m, function() return coast end)
 end
 fleet(0, 0)
 fleet(0, 6)
@@ -261,38 +260,38 @@ view.epoch, view.era = 2, ERA.copper
 tech[C.university] = {epoch=2, producible=true, counts_toward_epoch=true}
 classes[C.university] = {cost={wood=175, stone=50}}
 view.threat_strength = 20
-S.prepare_bronze(view, m)
+P.prepare_bronze(view, m)
 assert(not B.is_queued(m, C.university))
 view.threat_strength = 0
-S.prepare_bronze(view, m)
+P.prepare_bronze(view, m)
 assert(B.is_queued(m, C.university))
-assert(S.save_materials(view, m, C.house, {wood=120}, 2))
-assert(not S.save_materials(view, m, C.university, {wood=350}, 1))
-assert(not S.save_materials(view, m, spear, {food=24,iron=24}, 3))
+assert(P.save_materials(view, m, C.house, {wood=120}, 2))
+assert(not P.save_materials(view, m, C.university, {wood=350}, 1))
+assert(not P.save_materials(view, m, spear, {food=24,iron=24}, 3))
 view.threat_strength = 20
-assert(not S.save_materials(view, m, C.house, {wood=120}, 2))
+assert(not P.save_materials(view, m, C.house, {wood=120}, 2))
 view.threat_strength, view.time = 0, view.time + 180000
-assert(S.save_materials(view, m, C.house, {wood=120}, 2))
+assert(P.save_materials(view, m, C.house, {wood=120}, 2))
 -- The request doesn't slide when the planner tries again. A threat or
 -- a foundation frees the wood and stone even before the five minutes.
 local expiry = m.spears.university_until
 assert(expiry == view.time + 120000)
-S.prepare_bronze(view, m)
+P.prepare_bronze(view, m)
 assert(m.spears.university_until == expiry)
 view.time = expiry - 1
 local prior = view.stock
 view.stock = {wood=215, stone=60}
-assert(not S.save_materials(view, m, C.house, {wood=40, stone=10}, 1))
-assert(S.save_materials(view, m, C.house, {wood=41}, 1))
-assert(S.save_materials(view, m, C.house, {stone=11}, 1))
+assert(not P.save_materials(view, m, C.house, {wood=40, stone=10}, 1))
+assert(P.save_materials(view, m, C.house, {wood=41}, 1))
+assert(P.save_materials(view, m, C.house, {stone=11}, 1))
 view.threat_strength = 1
-assert(not S.save_materials(view, m, C.house, {wood=41}, 1))
+assert(not P.save_materials(view, m, C.house, {wood=41}, 1))
 view.threat_strength, units[C.university] = 0, {71}
 R.begin_step(view)
-assert(not S.save_materials(view, m, C.house, {wood=41}, 1))
+assert(not P.save_materials(view, m, C.house, {wood=41}, 1))
 view.stock, view.time, units[C.university] = prior, expiry, nil
 R.begin_step(view)
-assert(not S.save_materials(view, m, C.house, {wood=120}, 2))
+assert(not P.save_materials(view, m, C.house, {wood=120}, 2))
 
 -- Check the first builders and the one-tower limit without any purchases.
 view.epoch, view.era = 0, ERA.prehistoric
@@ -301,12 +300,12 @@ units[C.citizen] = {}
 R.begin_step(view)
 for i = 1, 12 do
     units[C.citizen][i] = 100 + i
-    assert(S.defer(view, m, tower) == (i < 10))
-    assert(S.defer(view, m, C.barracks) == (i < 12))
+    assert(P.defer_building(view, m, tower) == (i < 10))
+    assert(P.defer_building(view, m, C.barracks) == (i < 12))
 end
 units[tower] = {14}
-assert(S.defer(view, m, tower) and S.defer(view, m, C.temple))
-assert(not S.defer(view, m, C.settlement))
+assert(P.defer_building(view, m, tower) and P.defer_building(view, m, C.temple))
+assert(not P.defer_building(view, m, C.settlement))
 
 -- Prefer a newly scouted mine near storage over a distant active one.
 -- The scout cannot authorize work outside the claim or inside danger.
@@ -348,11 +347,11 @@ R.class_of(spear).category = "soldier"
 local crew, share = 132, 1000
 local producers = {{queue=0}, {queue=0}}
 function U.workers() return crew end
-function U.reserve_share() return share, {food=1584, iron=844, gold=844} end
+function P.reserve_share() return share, {food=1584, iron=844, gold=844} end
 function U.producers() return producers end
 local function train(class, n)
     local price = class == spear and {food=30, iron=30} or {food=50}
-    return U.can_afford(view, town, price, n, class)
+    return P.can_afford(view, town, price, n, class)
 end
 assert(not train(C.citizen, 9) and not train(spear, 3))
 assert(train(C.citizen, 2) and train(spear, 2), "two producers can train immediately")

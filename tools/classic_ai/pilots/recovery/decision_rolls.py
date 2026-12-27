@@ -32,6 +32,14 @@ HOOKS = {"train": ("units.lua", recruit.LINE),
          "screen": ("militia.lua", "local function militia(memory, victim, attacker_player, time)\n"),
          "gather": ("resource.lua",
                     "function M.find_resource_target(view, memory, r, unit, backwards, claim_pass)\n")}
+# Archived candidates use the old filenames and function names.
+# Recognize the runtime entry point even when an overlay has extra files.
+PURCHASE_HOOKS = {
+    HOOKS["train"]: ("purchasing.lua", recruit.LINE.replace("M.", "P.")),
+    HOOKS["standing"]: ("purchasing.lua", HOOKS["standing"][1]),
+    HOOKS["development"]: ("purchasing.lua", "function P.step(view, memory)\n"),
+    HOOKS["build"]: ("purchasing.lua", "function P.construct(view, memory)\n"),
+}
 TAG = "decision.roll"
 
 
@@ -214,7 +222,8 @@ def cases(rows, only):
 
 
 def alter(body, hook, time, n):
-    if hook not in [line for _, line in HOOKS.values()] or not 1 <= n <= 10 or time < 1:
+    allowed = set(HOOKS.values()) | set(PURCHASE_HOOKS.values())
+    if hook not in {line for _, line in allowed} or not 1 <= n <= 10 or time < 1:
         raise ValueError("unexpected event, timestamp or perturbation")
     if hook == HOOKS["march"][1]:
         # Archived experiments predate the retirement filter. Draw immediately
@@ -269,11 +278,13 @@ def source(original, seat, name, private=False):
 
 
 def plan(root, seed, seat, time, a, b, counts, seconds=9000, *, decision=None):
-    filename, hook = event(b) if decision is None else HOOKS[decision]
+    point = event(b) if decision is None else HOOKS[decision]
     for row in (a, b):
         policy = row["policy"]
         original, files, hashes = template(root, seed, seat, policy, seconds)
         private = "lib/groups.lua" in files
+        current = b'require("classic_lua.strategy")' in source(original, seat, "main.lua", private)
+        filename, hook = PURCHASE_HOOKS.get(point, point) if current else point
         plain = {name: source(original, seat, name, private) for name in sorted(files | {filename})}
         for n in counts:
             arm, modules = policy, dict(hashes)

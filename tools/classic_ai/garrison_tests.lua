@@ -6,9 +6,10 @@ local ERA = require("lib.era")
 local R = require("classic_lua.resource")
 local U = require("classic_lua.units")
 local Civ = require("classic_lua.civ")
+local P = require("classic_lua.purchasing")
 local function helper(name)
     for i = 1, math.huge do
-        local key, fn = debug.getupvalue(Civ.update, i)
+        local key, fn = debug.getupvalue(P.upkeep, i)
         assert(key, name)
         if key == name then return fn end
     end

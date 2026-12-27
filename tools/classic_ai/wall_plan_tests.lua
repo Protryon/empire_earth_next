@@ -17,7 +17,6 @@ package.loaded["classic_lua.dispatch"] = {
 }
 package.loaded["classic_lua.units"] = {
     cost = function() return {} end,
-    can_afford = function() return true end,
 }
 package.loaded["classic_lua.build"] = {
     find_builder = function(m, x, y, class)
@@ -31,6 +30,9 @@ package.loaded["classic_lua.build"] = {
     end,
 }
 local W = dofile(arg[1] or "data/ai/classic_lua/walls.lua")
+package.loaded["classic_lua.walls"] = W
+local P = require("classic_lua.purchasing")
+P.can_afford = function() return true end
 
 ai = {}
 function ai.unit(id)
@@ -90,7 +92,7 @@ end
 local function step(time)
     checked, view.time = {}, time
     R.begin_step(view)
-    W.update(view, memory)
+    P.walls(view, memory)
 end
 local function start()
     view = {era=ERA.bronze, town_x=town.x, town_y=town.y,
@@ -215,7 +217,7 @@ assert(memory.walls.plan and #removed == 0)
 checked, view.time = {}, 390000
 R.begin_step(view)
 assert(W.safe_site(memory,97,79))
-W.update(view, memory)
+P.walls(view, memory)
 assert(not W.safe_site(memory,97,79))
 assert(not memory.walls.plan and #removed == 1 and removed[1] == 51)
 step(391000)

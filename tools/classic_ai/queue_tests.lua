@@ -9,6 +9,7 @@ package.loaded["classic_lua.resource"] = R
 local U = dofile(arg[1] or (root .. "units.lua"))
 package.loaded["classic_lua.units"] = U
 local opening = dofile(root .. "spears.lua")
+local P = require("classic_lua.purchasing")
 
 local view = {time=4629257, epoch=2, era=ERA.copper, population=100, population_cap=500, boats=0}
 local tech = {
@@ -20,7 +21,7 @@ local roster, queues, accepted, memory, reject
 function U.class_tech(_, class) return tech[class] end
 function U.cost() return {food=30, iron=30} end
 function U.ledger_cost() return U.cost() end
-function U.can_afford(_, _, _, n) return n < 44 end
+function P.can_afford(_, _, _, n) return n < 44 end
 
 -- Like the engine, return a snapshot. Changing a producer's actual
 -- queue does not update any unit record Lua already holds.
@@ -52,9 +53,9 @@ end
 -- Both buildings are free on the playtest map at 77:09.257. The
 -- second order can start immediately at the second Barracks.
 start({33555325, 33554451})
-U.request(view, memory, "spear", 1)
-U.request(view, memory, "mace", 1)
-U.update(view, memory)
+P.request_unit(view, memory, "spear", 1)
+P.request_unit(view, memory, "mace", 1)
+P.train_units(view, memory)
 assert(table.concat(accepted, ",") == "33554451,33555325", "second order missed the idle Barracks")
 assert(R.unit(33555325).producing == 3011 and R.unit(33554451).producing == 2024)
 assert(U.in_production(view, "mace") and U.in_production(view, "spear"))
@@ -62,10 +63,10 @@ assert(U.in_production(view, "mace") and U.in_production(view, "spear"))
 -- Same pattern with five Barracks, a large unaffordable request
 -- and two subsequent batches. Keep the original one-unit fallback.
 start({5, 4, 3, 2, 1})
-U.request(view, memory, "spear", 44)
-U.request(view, memory, "samson", 7)
-U.request(view, memory, "mace", 14)
-U.update(view, memory)
+P.request_unit(view, memory, "spear", 44)
+P.request_unit(view, memory, "samson", 7)
+P.request_unit(view, memory, "mace", 14)
+P.train_units(view, memory)
 assert(#accepted == 22 and memory.um.waiting.spear == 43)
 assert(table.concat(accepted, ",", 1, 8) == "1,2,3,4,5,1,2,3")
 for id = 1, 5 do
@@ -76,18 +77,18 @@ end
 -- A refusal leaves the order pending and the producer available.
 start({2, 1})
 reject = "spear"
-U.request(view, memory, "spear", 1)
-U.request(view, memory, "mace", 1)
-U.update(view, memory)
+P.request_unit(view, memory, "spear", 1)
+P.request_unit(view, memory, "mace", 1)
+P.train_units(view, memory)
 assert(#accepted == 1 and accepted[1] == 1)
 assert(memory.um.waiting.spear == 1 and not U.in_production(view, "spear"))
 
 -- Without another producer the second order must still be visible
 -- to callers checking the queue in this same update.
 start({1})
-U.request(view, memory, "spear", 1)
-U.request(view, memory, "mace", 1)
-U.update(view, memory)
+P.request_unit(view, memory, "spear", 1)
+P.request_unit(view, memory, "mace", 1)
+P.train_units(view, memory)
 assert(U.in_production(view, "mace") and R.unit(1).queue == 2)
 
 -- The economy checks the dock just after the production pass. On
@@ -98,10 +99,10 @@ local boat = T.fishing_boat_class(view.era)
 tech[boat] = {epoch=1, id=2000, producers={T.C.dock}}
 start({33554504})
 memory.spears = {}
-U.request(view, memory, boat, 1)
-U.update(view, memory)
+P.request_unit(view, memory, boat, 1)
+P.train_units(view, memory)
 local function coast() return 2 end
-opening.boats(view, memory, coast)
+P.opening_boats(view, memory, coast)
 assert(#accepted == 1 and U.in_production(view, boat))
 assert(not U.is_requested(memory, boat), "already training a boat at this dock")
 
@@ -109,6 +110,6 @@ assert(not U.is_requested(memory, boat), "already training a boat at this dock")
 view.time, view.boats = view.time + 40000, 2
 queues[33554504] = {}
 R.begin_step(view)
-opening.boats(view, memory, coast)
+P.opening_boats(view, memory, coast)
 assert(memory.um.waiting[boat] == 1)
 print("Classic same-step production queue checks passed")

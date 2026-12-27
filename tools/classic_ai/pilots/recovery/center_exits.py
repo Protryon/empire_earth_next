@@ -56,12 +56,18 @@ CENSUS = """    local initial = not um.hires
 """
 
 
+def training_step(source):
+    if "function P.train_units(" in source:
+        return "function P.train_units(view, memory)\n    local um = U.state(memory)\n"
+    return "function M.update(view, memory)\n    local um = M.state(memory)\n"
+
+
 def observe(source):
     if "classic_lua labor.center " in source:
         raise ValueError("already instrumented")
     for hook, code in (("    if idle_only and units[1].queue ~= 0 then return 0 end\n", COUNTER),
                        ("        R.touch(units[j].id)\n", RECEIPT),
-                       ("function M.update(view, memory)\n    local um = M.state(memory)\n", CENSUS)):
+                       (training_step(source), CENSUS)):
         if source.count(hook) != 1:
             raise ValueError("need a unique observer hook")
         source = source.replace(hook, hook+code)

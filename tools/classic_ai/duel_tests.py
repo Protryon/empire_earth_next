@@ -48,7 +48,7 @@ class DuelTests(unittest.TestCase):
                 self.assertFalse((out / incumbent / "trial_groups.lua").exists())
                 self.assertIn(b'require("lib.groups")', (out / incumbent / "army.lua").read_bytes())
                 self.assertEqual((out / candidate / "trial_groups.lua").read_text(), "return {}")
-                for name in ("army.lua", "sea.lua", "main.lua"):
+                for name in ("army.lua", "sea.lua", "purchasing.lua"):
                     self.assertIn(f'require("{candidate}.trial_groups")'.encode(),
                                   (out / candidate / name).read_bytes())
 

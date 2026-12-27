@@ -12,6 +12,7 @@ local T, R = load_classic("tune"), load_classic("resource")
 local U, E, B = load_classic("units"), load_classic("econ"), load_classic("build")
 package.loaded["classic_lua.ferry"] = {step=function() end, water_map=function() return false end}
 local C = T.C
+local P = require("classic_lua.purchasing")
 local memory, view, rm, foundation, extra, enemy, vacancies, checks, sites, receipt, builder
 ai = {keys=function() return {} end}
 function ai.units(opts)
@@ -32,10 +33,10 @@ function U.cost(class)
     return {food=50}
 end
 U.ledger_cost = U.cost
-function U.wanted_citizens() return 50 end
+function P.wanted_citizens() return 50 end
 function U.workers() return 40 end
-function U.reserve_share() return 0 end
-function U.can_afford(_, _, _, _, kind) return kind == C.granary and view.stock.wood >= 106 end
+function P.reserve_share() return 0 end
+function P.can_afford(_, _, _, _, kind) return kind == C.granary and view.stock.wood >= 106 end
 function E.gather_capacity(_, _, kind) return kind == "food" and 6 or 0 end
 function R.farms() return vacancies end
 function B.available_citizens_now() return builder and {{id=13}} or {} end
@@ -69,7 +70,9 @@ end
 local function inspect(ms)
     view.time = ms
     R.begin_step(view)
+    view.needs, view.demand = {}, P.demand(view, memory)
     E.update(view, memory)
+    P.food_and_mines(view, memory, view.needs)
     return B.state(memory).q[3][1]
 end
 local function request()
@@ -79,7 +82,7 @@ local function request()
     assert(#B.state(memory).q[3] == 1 and rm.needs.wood == 106)
 end
 local function done()
-    B.update(view, memory)
+    P.construct(view, memory)
     assert(#B.state(memory).q[3] == 0 and rm.needs.wood == 0 and rm.claim_steps == 0)
     assert(not inspect(view.time+240000))
 end
@@ -98,14 +101,14 @@ request()
 foundation.hp = 2
 view.time = view.time + 1000
 R.begin_step(view)
-B.update(view, memory)
+P.construct(view, memory)
 assert(not receipt and checks == 0 and not B.is_queued(memory, C.granary))
 
 -- A temporary lack of builders leaves one request pending.
 setup()
 request()
 builder = false
-B.update(view, memory)
+P.construct(view, memory)
 assert(not receipt and checks == 0 and B.is_queued(memory, C.granary))
 builder = true
 assert(inspect(300000) and #B.state(memory).q[3] == 1)
@@ -116,7 +119,7 @@ assert(receipt.x == 44)
 setup()
 request()
 for i=1,16 do R.find_site(C.barracks, 0, 0, {}) end
-B.update(view, memory)
+P.construct(view, memory)
 assert(not receipt and R.site_budget_spent() and B.is_queued(memory, C.granary))
 assert(inspect(290000))
 done()

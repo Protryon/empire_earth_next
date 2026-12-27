@@ -4,6 +4,7 @@ package.path = "data/ai/?.lua;" .. package.path
 local R = require("classic_lua.resource")
 local C = require("classic_lua.civ")
 local U = require("classic_lua.units")
+local P = require("classic_lua.purchasing")
 local militia = require("classic_lua.militia")
 local function helper(fn, key)
     for i = 1, math.huge do
@@ -12,7 +13,7 @@ local function helper(fn, key)
         if name == key then return value end
     end
 end
-local repair = helper(C.update, "repair_buildings")
+local repair = helper(P.upkeep, "repair_buildings")
 local view = {time=50000}
 local memory = {t={}}
 local rm = R.state(memory)
@@ -79,13 +80,13 @@ local function order(ids, kind, x, y, n)
     assert(#ids==2 and ids[1]==31 and ids[2]==32 and kind=="tower" and x==18 and y==22)
     return "ok", "none", n, 1234
 end
-local status, why, n, id = R.send_crew(memory, {31,32}, order, "tower", 18, 22, 1)
+local status, why, n, id = P.send_crew(nil, memory, {31,32}, order, "tower", 18, 22, 1)
 assert(status=="ok" and why=="none" and n==1 and id==1234)
 assert(rm.cutting[31] and rm.cutting[32] and rm.cutting[33])
-status, why, n, id = R.send_crew(memory, {31,32}, order, "tower", 18, 22, 2)
+status, why, n, id = P.send_crew(nil, memory, {31,32}, order, "tower", 18, 22, 2)
 assert(status=="ok" and why=="none" and n==2 and id==1234)
 assert(not rm.cutting[31] and not rm.cutting[32] and rm.cutting[33])
-assert(R.send_crew({}, {31,32}, order, "tower", 18, 22, 2)=="ok")
+assert(P.send_crew(nil, {}, {31,32}, order, "tower", 18, 22, 2)=="ok")
 
 -- A worker hit while travelling may be ordered to repair the wall a
 -- moment later. Separate the same attack from a later fight.
@@ -100,7 +101,7 @@ end
 local function change_job(id, damage, job)
     dispatch(id)
     hit(id, 52000, damage)
-    R.send_crew(memory, {id}, job or finish, site.id)
+    P.send_crew(nil, memory, {id}, job or finish, site.id)
 end
 change_job(41, 12)
 assert(rm.cutting[41].reassigned)
@@ -127,7 +128,7 @@ change_job(46, 12, ai.garrison)
 assert(not rm.cutting[46])
 dispatch(48)
 militia.on_events(memory, {{kind="attacked", unit=48, damage=12}}, 52000)
-R.send_crew(memory, {48}, finish, site.id)
+P.send_crew(nil, memory, {48}, finish, site.id)
 assert(rm.cutting[48].reassigned and rm.cutting[48].hit==52000)
 dispatch(47)
 hit(47, 52000, 12)
@@ -135,7 +136,7 @@ view.time = 55000
 R.begin_step(view)
 dispatch(47)
 assert(rm.cutting[47].hit==52000)
-R.send_crew(memory, {47}, finish, site.id)
+P.send_crew(nil, memory, {47}, finish, site.id)
 assert(rm.cutting[47].reassigned)
 dispatch(47)
 assert(not rm.cutting[47].hit)

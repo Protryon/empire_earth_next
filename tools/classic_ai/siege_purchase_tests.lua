@@ -4,6 +4,8 @@ local ERA = require("lib.era")
 local C = require("classic_lua.tune").C
 local R = require("classic_lua.resource")
 local U = dofile(arg and arg[1] or "data/ai/classic_lua/units.lua")
+package.loaded["classic_lua.units"] = U
+local P = require("classic_lua.purchasing")
 local CAT, TREB = "gun_siege04_catapult", "gun_siege06_trebuchet"
 local v, m, factory, costs, stock, known, available, own, workers
 local share, goal, tech, accept, calls, made, spend, logs
@@ -42,8 +44,8 @@ ai = {
 R.touch = function(id) assert(id==factory.id) end
 function U.workers() return workers end
 function U.cost() return costs end
-function U.reserve_share() return share, goal end
-function U.can_afford() return spend end
+function P.reserve_share() return share, goal end
+function P.can_afford() return spend end
 function U.class_tech(_, class) return tech[class] end
 function U.producers() return factory and {factory} or {} end
 local function start()
@@ -60,7 +62,7 @@ local function start()
     return U.state(m)
 end
 local function update()
-    U.update(v,m)
+    P.train_units(v,m)
 end
 local function save_for_age()
     share, goal, spend = 1000, {food=2000, iron=800, gold=800}, false

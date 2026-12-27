@@ -253,6 +253,10 @@ class Decisions(unittest.TestCase):
         row = self.b | dict(changed="build n=1 a=34 first=5 result=ok")
         filename, hook = d.event(row)
         self.assertEqual(filename, "build.lua")
+        archived = b"function M.update(view, memory)\nend\n"
+        self.assertIn(b"if view.time == 211", d.alter(archived, hook, 211, 1))
+        filename, hook = d.PURCHASE_HOOKS[filename, hook]
+        self.assertEqual(filename, "purchasing.lua")
         src = (Path(__file__).resolve().parents[4]/"data/ai/classic_lua"/filename).read_bytes()
         self.assertIn(b"if view.time == 211", d.alter(src, hook, 211, 1))
         with self.assertRaises(ValueError):

@@ -125,7 +125,14 @@ local function waiting(ids)
 end
 local U = require("classic_lua.units")
 local ordered = 0
-U.request = function() ordered = ordered + 1 end
+local P = require("classic_lua.purchasing")
+P.request_unit = function() ordered = ordered + 1 end
+U.production = function() return 0 end
+local function recruit(view, memory)
+    fill(view, memory)
+    memory.um = {req={{}}, waiting={}}
+    P.reconcile(view, memory, G.all(memory.army), {}, false)
+end
 local team = waiting({1, 2, 3, 4, 11, 15})
 assert(pop(memory) == 6, "one active upgrade, one gun, one soldier, one unfilled slot")
 local muster = upvalue(fill, "muster")
@@ -136,16 +143,16 @@ local squad = {}
 for i = 21, 32 do squad[#squad+1] = i; owner[i] = 1 end
 team = waiting(squad)
 owner[26] = nil
-fill(view, memory)
+recruit(view, memory)
 assert(#team.units == 11 and team.lost == 1 and #team.slots == 1 and ordered == 1)
 owner[26] = 1
 team = waiting(squad)
 inside[26] = 50
-fill(view, memory)
+recruit(view, memory)
 assert(#team.units == 12 and #team.slots == 1 and ordered == 2)
 inside[26] = nil
 team = waiting(squad)
-fill(view, memory)
+recruit(view, memory)
 assert(#team.units == 12 and #team.slots == 0 and ordered == 2)
 team = waiting({2, 4})
 team.phase, team.slots = "gather", {}

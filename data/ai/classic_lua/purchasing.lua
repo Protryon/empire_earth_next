@@ -11,17 +11,16 @@ local RS = require("classic_lua.research")
 local E = require("classic_lua.econ")
 local W = require("classic_lua.walls")
 local C, RES, d2 = T.C, R.RES, R.d2
-local P = {}
-
 local D = require("classic_lua.dispatch")
 local G = require("lib.groups")
+local P = {}
 
 -- Read this list top to bottom. The early rules can spend before the
 -- later ones, but every order sees the stock left by its predecessors.
 -- Unpaid requests remain in the player's queues. Dispatch reports expire
 -- at the end of this pass, including when the corresponding group is gone.
 function P.step(view, memory)
-    view.receipts = {refused=0}
+    view.receipts, view.deferred = {refused=0}, {}
     local needs = D.needs(view)
     local defending = D.home_under_attack(memory)
     P.prepare_age(view, memory, needs)
@@ -29,8 +28,9 @@ function P.step(view, memory)
 
     local groups = memory.army and G.all(memory.army) or {}
     local siege = require("lib.tactics").SIEGE
-    P.reconcile(view, memory, groups, siege, defending)
+    -- A new emergency recruit already counts towards a matching slot.
     P.emergency(view, memory, needs)
+    P.reconcile(view, memory, groups, siege, defending)
     P.tower_range(view, CIV.state(memory))
 
     -- Baseline workforce, standing force and orders for active objectives.
@@ -112,16 +112,19 @@ end
 
 function P.requests(groups, siege, defending)
     local wanted = {defense={}, siege={}, raid={}}
+    local paused = 0
     for _, g in ipairs(groups) do
         for _, slot in ipairs(g.slots or {}) do
             local kind = purpose(g, slot.c, siege)
             if kind == "defense" or not defending then
                 local by_class = wanted[kind]
                 by_class[slot.c] = (by_class[slot.c] or 0) + 1
+            else
+                paused = paused + 1
             end
         end
     end
-    return wanted
+    return wanted, paused
 end
 
 -- Order receipts and spending report
@@ -133,7 +136,7 @@ end
 local function issue(view, purpose, action, ...)
     local code, reason, count, id = action(...)
     if code == "ok" then
-        if view and ai.stock then view.stock = ai.stock() end
+        if view and view.receipts and ai.stock then view.stock = ai.stock() end
         if view and view.receipts then
             local r = view.receipts
             r[purpose] = (r[purpose] or 0) + 1
@@ -177,143 +180,117 @@ function P.send_crew(view, memory, ids, command, ...)
 end
 
 -- Counts are accepted commands, not the number of units in a batch.
+-- Report accepted commands since the last sample, plus the current
+-- unpaid units. A partially filled row counts only its outstanding units.
+local function counts_text(counts)
+    local text = {}
+    for _, k in ipairs(ai.keys(counts)) do text[#text+1] = k .. "=" .. counts[k] end
+    return table.concat(text, " ")
+end
+
 function P.report(view, memory)
-    local paid = view.receipts
     local um = U.state(memory)
     local recent = um.spending or {}
     um.spending = recent
-    for k,n in pairs(paid) do recent[k] = (recent[k] or 0) + n end
+    for k, n in pairs(view.receipts) do recent[k] = (recent[k] or 0) + n end
     if view.time % 30000 >= 1000 then return end
-    local actions, reasons = {}, {}
-    for _, k in ipairs(ai.keys(recent)) do
-        actions[#actions+1] = k .. "=" .. recent[k]
-    end
-    for _, list in ipairs(um.req) do
+    local pending, blocked = {}, {}
+    for e, list in ipairs(um.req) do
         for _, q in ipairs(list) do
-            local why = q.purpose or "ordinary"
-            reasons[why] = (reasons[why] or 0) + q.n
+            local kind = q.purpose or "ordinary"
+            pending[kind] = (pending[kind] or 0) + q.n
+            local why = e > view.epoch + 1 and "epoch" or view.deferred[q] or "cap"
+            blocked[why] = (blocked[why] or 0) + q.n
         end
     end
-    print(string.format("classic_lua purchases pending=%d/%d/%d/%d %s",
-        reasons.ordinary or 0, reasons.defense or 0, reasons.siege or 0, reasons.raid or 0,
-        table.concat(actions, " ")))
+    print(string.format("classic_lua purchases pending=%d/%d/%d/%d paused=%d %s deferred=[%s]",
+        pending.ordinary or 0, pending.defense or 0, pending.siege or 0, pending.raid or 0,
+        view.paused or 0, counts_text(recent), counts_text(blocked)))
     um.spending = nil
 end
 
 -- Availability and player settings
 ----------------------------------------------------------------------------------
 
--- EnableManagers: the managers that run, by the combat state's priority list, each only with its stock threshold
--- (the resource's stock for the manager kind: production 2 = food ... CanEnableManager), the "other" managers
--- shuffled and appended only behind a priority one; at most max_enabled_managers + 1
+local priorities = {
+    [0] = { -- No contact yet
+        {"workers", "settle", "advance", "defense", "build", "scout"},
+        {"morale", "research", "improve"},
+    },
+    [1] = { -- Contact
+        {"advance", "research", "settle", "workers", "build", "morale"},
+        {"defense", "scout", "improve"},
+    },
+    [2] = { -- Taking damage
+        {"improve", "defense", "build", "workers", "settle", "morale"},
+        {"research", "advance", "scout"},
+    },
+}
 
-local RES_INDEX = {[2] = "food", [3] = "wood", [4] = "stone", [5] = "gold", [6] = "iron"}
+-- Which optional requests may enter this cycle? Keep the Classic personality
+-- limits and tie breaks. Urgent responses and previously accepted orders do
+-- not have to win another place in this list to continue.
+function P.eligible(stock, b, until_attack, until_advance, damaged)
+    local peace = until_attack > b.manager_attack_wait * 1000
+    local equipment = math.min(stock.food, stock.gold, stock.iron)
+    return {
+        workers = peace and stock.food >= (b.enable_stock_production or 0),
+        settle = stock.wood >= (b.enable_stock_resource or 0),
+        advance = peace and until_advance < b.manager_epoch_advance_wait * 1000,
+        defense = damaged or equipment >= (b.enable_stock_defense or 0),
+        build = math.max(stock.wood, stock.stone) >= (b.enable_stock_build or 0),
+        scout = equipment >= (b.enable_stock_exploration or 0),
+        morale = stock.wood >= (b.enable_stock_build or 0),
+        research = stock.gold >= (b.enable_stock_research or 0),
+        improve = stock.gold >= (b.enable_stock_combat or 0),
+    }
+end
 
-local function can_enable(view, memory, kind, r)
-    local b = memory.t.behavior
-    local v = view.stock[RES_INDEX[r]]
-    local th = ({civilization = b.enable_stock_civilization, resource = b.enable_stock_resource,
-                 research = b.enable_stock_research, production = b.enable_stock_production,
-                 build = b.enable_stock_build, five = b.enable_stock_5, defense = b.enable_stock_defense,
-                 exploration = b.enable_stock_exploration, combat = b.enable_stock_combat,
-                 morale = b.enable_stock_build})[kind] or 0
-    return v >= th
+local function select_rules(rules, eligible, limit)
+    local enabled, count = {}, 0
+    local function take(name)
+        if count >= limit then return end
+        enabled[name], count = true, count + 1
+    end
+    for _, name in ipairs(rules[1]) do
+        if eligible[name] then take(name) end
+    end
+    if count > 0 then
+        local other = {}
+        for _, name in ipairs(rules[2]) do
+            if eligible[name] then other[#other+1] = name end
+        end
+        for i = #other, 2, -1 do
+            local j = ai.random(1, i)
+            other[i], other[j] = other[j], other[i]
+        end
+        for _, name in ipairs(other) do take(name) end
+    end
+    return enabled
 end
 
 function P.priorities(view, memory)
-    local cp = memory.cp
-    local b = memory.t.behavior
-    local now = view.time
-    local wait = cp.next_attack > now and cp.next_attack - now or 0
-    local civ = CIV.state(memory)
-    local adv_wait = civ.next_advance > now and civ.next_advance - now or 0
-    local adv_limit = b.manager_epoch_advance_wait * 1000
-    local wait_limit = b.manager_attack_wait * 1000
-    local limit = b.max_enabled_managers + 1
-    civ.enabled_advance = false
-    R.state(memory).settle_enabled = false
-    RS.state(memory).enabled = false
-    U.state(memory).enabled = false
-    civ.counts_enabled = false
-    civ.morale_enabled = false
-    cp.defense_enabled = false
-    cp.explore_enabled = false
-    cp.improve_enabled = false
-    local prio, other = {}, {}
-    local function add(list, v)
-        list[#list + 1] = v
-    end
-    local defense = (can_enable(view, memory, "defense", 2) and can_enable(view, memory, "defense", 5)
-        and can_enable(view, memory, "defense", 6)) or cp.building_damaged or cp.citizen_damaged
-    local explore = can_enable(view, memory, "exploration", 2) and can_enable(view, memory, "exploration", 5)
-        and can_enable(view, memory, "exploration", 6)
-    -- New (AI_RESEARCH 8.99): the building counts on wood or stone at the threshold, not both (the classic: both). Most
-    -- buildings cost wood alone; stone went to towers and walls and stayed under 300, and the first granary came a
-    -- median 17 minutes after the Copper Age. civ.lua's counts now queue a building only when the stock pays for it
-    local build = can_enable(view, memory, "build", 3) or can_enable(view, memory, "build", 4)
+    local cp, civ, b = memory.cp, CIV.state(memory), memory.t.behavior
+    local enabled = {}
     if memory.t.all_managers then
-        prio = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9}
-        limit = #prio
+        for _, names in ipairs(priorities[0]) do
+            for _, name in ipairs(names) do enabled[name] = true end
+        end
     else
-        local s = cp.combat_state
-        if s == 0 then
-            if wait > wait_limit and can_enable(view, memory, "production", 2) then add(prio, 3) end
-            if can_enable(view, memory, "resource", 3) then add(prio, 1) end
-            if adv_wait < adv_limit and wait > wait_limit then add(prio, 0) end
-            if defense then add(prio, 6) end
-            if build then add(prio, 4) end
-            if explore then add(prio, 7) end
-            if can_enable(view, memory, "morale", 3) then add(other, 9) end
-            if can_enable(view, memory, "research", 5) then add(other, 2) end
-            if can_enable(view, memory, "combat", 5) then add(other, 8) end
-        elseif s == 1 then
-            if adv_wait < adv_limit and wait > wait_limit then add(prio, 0) end
-            if can_enable(view, memory, "research", 5) then add(prio, 2) end
-            if can_enable(view, memory, "resource", 3) then add(prio, 1) end
-            if wait > wait_limit and can_enable(view, memory, "production", 2) then add(prio, 3) end
-            if build then add(prio, 4) end
-            if can_enable(view, memory, "morale", 3) then add(prio, 9) end
-            if defense then add(other, 6) end
-            if explore then add(other, 7) end
-            if can_enable(view, memory, "combat", 5) then add(other, 8) end
-        else
-            if can_enable(view, memory, "combat", 5) then add(prio, 8) end
-            if defense then add(prio, 6) end
-            if build then add(prio, 4) end
-            if wait > wait_limit and can_enable(view, memory, "production", 2) then add(prio, 3) end
-            if can_enable(view, memory, "resource", 3) then add(prio, 1) end
-            if can_enable(view, memory, "morale", 3) then add(prio, 9) end
-            if can_enable(view, memory, "research", 5) then add(other, 2) end
-            if adv_wait < adv_limit and wait > wait_limit then add(other, 0) end
-            if explore then add(other, 7) end
-        end
-        if #prio > 0 and #other > 0 then
-            -- EEAIRandomShuffle (DEVIATION: the script's own stream)
-            for k = #other, 2, -1 do
-                local j = ai.random(1, k)
-                other[k], other[j] = other[j], other[k]
-            end
-            for _, v in ipairs(other) do
-                add(prio, v)
-            end
-        end
+        local eligible = P.eligible(view.stock, b, math.max(0, cp.next_attack - view.time),
+            math.max(0, civ.next_advance - view.time), cp.building_damaged or cp.citizen_damaged)
+        enabled = select_rules(priorities[cp.combat_state] or priorities[2], eligible, b.max_enabled_managers + 1)
     end
-    for n, v in ipairs(prio) do
-        if n > limit then
-            break
-        end
-        if v == 0 then civ.enabled_advance = true
-        elseif v == 1 then R.state(memory).settle_enabled = true
-        elseif v == 2 then RS.state(memory).enabled = true
-        elseif v == 3 then U.state(memory).enabled = true
-        elseif v == 4 then civ.counts_enabled = true
-        elseif v == 6 then cp.defense_enabled = true
-        elseif v == 7 then cp.explore_enabled = true
-        elseif v == 8 then cp.improve_enabled = true
-        elseif v == 9 then civ.morale_enabled = true
-        end
-    end
-    cp.next_enable = now + b.enable_interval_k   -- SetEnableTime: mEnableInterval seconds
+    civ.enabled_advance = enabled.advance or false
+    R.state(memory).settle_enabled = enabled.settle or false
+    RS.state(memory).enabled = enabled.research or false
+    U.state(memory).enabled = enabled.workers or false
+    civ.counts_enabled = enabled.build or false
+    civ.morale_enabled = enabled.morale or false
+    cp.defense_enabled = enabled.defense or false
+    cp.explore_enabled = enabled.scout or false
+    cp.improve_enabled = enabled.improve or false
+    cp.next_enable = view.time + b.enable_interval_k
 end
 
 -- First town
@@ -1270,6 +1247,13 @@ local function payable_units(view, memory, um)
     return buckets
 end
 
+local function shortage(view, cost)
+    for _, r in ipairs(RES) do
+        if (cost[r] or 0) > (view.stock[r] or 0) then return r end
+    end
+    return "policy"
+end
+
 local function fund(view, memory, jobs, room, hiring)
     local civ = memory.civ
     for _, q in ipairs(jobs) do
@@ -1277,7 +1261,9 @@ local function fund(view, memory, jobs, room, hiring)
         -- A promotion can open another training slot within 30 seconds.
         local workers = purpose_of(q) == "workers"
         local hold = workers and civ and civ.garrison and view.time < (civ.garrison_t or 0) + 30000
-        if q.n > 0 and not hold then
+        if hold then
+            if view.deferred then view.deferred[q] = "promotion" end
+        elseif q.n > 0 then
             if view.era >= ERA.copper and U.hire_for_jobs(memory) then
                 restore_barracks(view, memory, U.class_tech(view, q.class))
             end
@@ -1286,10 +1272,16 @@ local function fund(view, memory, jobs, room, hiring)
             if not P.can_afford(view, memory, cost, count, q.class) then
                 local keep_food = not workers and hiring and 2 * U.workers(view, memory) < view.population
                 count = not keep_food and P.can_afford(view, memory, cost, 1, q.class) and 1 or 0
+                if count == 0 and view.deferred then
+                    view.deferred[q] = keep_food and "hiring" or shortage(view, cost)
+                end
             end
             if count > 0 then
                 local made = start_production(view, memory, q, count)
                 q.n, room = q.n - made, room - made
+                if q.n > 0 and room > 0 and view.deferred then
+                    view.deferred[q] = made < count and "producer" or shortage(view, cost)
+                end
             end
         end
     end
@@ -1354,7 +1346,8 @@ end
 -- defensive request for the same class.
 function P.reconcile(view, memory, groups, siege, defending)
     local um = U.state(memory)
-    local wanted = P.requests(groups, siege, defending)
+    local wanted, paused = P.requests(groups, siege, defending)
+    view.paused = paused
     local ordinary, pending, supply = {}, {}, {}
     for _, kind in ipairs(REQUEST_ORDER) do pending[kind] = {} end
     for _, list in ipairs(um.req) do
@@ -1390,12 +1383,33 @@ function P.reconcile(view, memory, groups, siege, defending)
     return wanted
 end
 
+-- Older saves combined every purpose in one row per class. Before
+-- dispatch can release a slot, return its unpaid portion to the planner
+-- once. Reconcile will recreate only the slots that still need funding.
+function P.adopt_requests(view, memory)
+    local um = U.state(memory)
+    if um.purposes then return end
+    um.purposes = true
+    if not memory.army then return end
+    local old = {}
+    for _, g in ipairs(G.all(memory.army)) do
+        for _, slot in ipairs(g.slots or {}) do
+            if slot.asked then old[slot.c] = (old[slot.c] or 0) + 1 end
+        end
+    end
+    for _, name in ipairs(ai.keys(old)) do
+        local unpaid = math.max(0, old[name] - U.production(view, name))
+        P.cancel_units(memory, name, math.min(unpaid, um.waiting[name] or 0))
+    end
+end
+
 function P.forecast(view, memory)
+    P.adopt_requests(view, memory)
     local names = lines[view.era]
     view.line_infantry = names and names[1]
     local rm = R.state(memory)
     P.spend_income(view, memory)
-    if rm.next_wanted and view.time >= rm.next_wanted and memory.t.personality.demand_split then
+    if rm.init and view.time >= rm.next_wanted and memory.t.personality.demand_split then
         view.demand = P.demand(view, memory)
     end
     view.support = {}
@@ -2302,7 +2316,7 @@ local function cancel_stalled(view, memory)
                 end
                 local tx, ty = R.town(view)
                 if tx ~= nil then
-                    ai.move({ids[k]}, tx, ty)
+                    R.return_crew(memory, {ids[k]}, tx, ty)
                 end
                 -- New (not the C++'s): the stalled site remembered; one that stalled twice in ten minutes is not
                 -- used again for that class until then (a ship parked on a navy yard's shore site stalled it 33
@@ -2654,29 +2668,32 @@ end
 
 -- TryResearch(id): at an idle built producer (with several, the first idle one) when the player can afford it; with
 -- no producer: an epoch advance is rescheduled, a building or unit ordered
--- the research at a producer; an epoch goes to the front of the town centre's queue (QueueResearch(id, true)).
--- DEVIATION: a human's order queues at the back, so the port cancels the citizens queued behind the current one
--- (refunded), orders the epoch and queues them again: the epoch starts after the current citizen, as the classic's
-local function order(view, id, uid, epoch)
-    if epoch then
-        local u = R.unit(uid)
-        local behind = u ~= nil and (u.queue or 0) - (u.producing ~= nil and 1 or 0) or 0
-        if behind > 0 then
-            for _ = 1, behind do
-                issue(view, "refund", ai.cancel, uid, C.citizen)
-            end
-        end
-        local code = issue(view, "research", ai.research, uid, id)
-        local left = behind
-        while left > 0 do
-            local n = left > 5 and 5 or left
-            issue(view, "restore", ai.train, uid, C.citizen, n)
-            left = left - n
-        end
-        R.touch(uid)
-        return code == "ok"
+-- Let an advance start after the current trainee. Only move waiting
+-- citizens behind the advance. A mixed queue can also contain a dog
+-- or a technology. The cancel receipt counts buildings selected, so
+-- verify how many entries actually came off before replacing them.
+local function move_citizens(view, uid)
+    local town = R.unit(uid)
+    if not town or not town.queued then return 0 end
+    local citizen = U.class_tech(view, C.citizen)
+    if not citizen then return 0 end
+    local before = #town.queued
+    for _, id in ipairs(town.queued) do
+        if id == citizen.id and issue(view, "refund", ai.cancel, uid, C.citizen) ~= "ok" then break end
     end
+    R.touch(uid)
+    local live = R.unit(uid)
+    return live and math.max(0, before - #(live.queued or {})) or 0
+end
+
+local function order(view, id, uid, epoch)
+    local left = epoch and move_citizens(view, uid) or 0
     local code = issue(view, "research", ai.research, uid, id)
+    while left > 0 do
+        local status, _, restored = issue(view, "restore", ai.train, uid, C.citizen, math.min(left, 5))
+        if status ~= "ok" or not restored or restored == 0 then break end
+        left = left - restored
+    end
     R.touch(uid)
     return code == "ok"
 end

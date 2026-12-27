@@ -6,6 +6,7 @@ local R = require("classic_lua.resource")
 local B = require("classic_lua.build")
 local CIV = require("classic_lua.civ")
 local MIL = require("classic_lua.militia")
+local P = require("classic_lua.purchasing")
 
 local function helper(fn, key)
     for i = 1, math.huge do
@@ -14,9 +15,9 @@ local function helper(fn, key)
         if k == key then return v end
     end
 end
-local repair = helper(CIV.update, "repair_buildings")
-local builders = helper(B.update, "assign_builders")
-local start = helper(B.update, "start_building")
+local repair = helper(P.upkeep, "repair_buildings")
+local builders = helper(P.construct, "assign_builders")
+local start = helper(P.construct, "start_building")
 local view, memory, worker, site, sent, attempts, allowed
 ai = {
     unit=function(id)
@@ -60,7 +61,7 @@ local function reset()
     step(1000)
 end
 local function dispatch()
-    R.send_crew(memory, {worker.id}, ai.repair, site.id)
+    P.send_crew(nil, memory, {worker.id}, ai.repair, site.id)
 end
 local function sample(x, y, ms, action)
     worker.x, worker.y, worker.action = x, y, action or "move"
@@ -128,7 +129,7 @@ for _, case in ipairs({"near", "started", "pending", "built", "war", "stone", "d
     if case == "deathmatch" then memory.t.deathmatch = true end
     if case == "refused" then allowed = false end
     if case == "partial" then
-        R.send_crew(memory, {25, 26}, function() return "ok", "none", 1 end)
+        P.send_crew(nil, memory, {25, 26}, function() return "ok", "none", 1 end)
     else
         dispatch()
     end
@@ -146,7 +147,7 @@ for _, case in ipairs({"straight", "back", "busy", "old", "late", "swapped", "co
     if case == "busy" then sample(75, 73, 7000, "gather") end
     if case == "old" then sample(75, 73, 121001) end
     if case == "gather" then assert(R.send_to_gather(memory, worker.id, {id=4, kind="wood"})) end
-    if case == "retasked" then R.send_crew(memory, {25}, function() return "ok", "none", 1 end) end
+    if case == "retasked" then P.send_crew(nil, memory, {25}, function() return "ok", "none", 1 end) end
     if case == "progress" then site.hp = 2 end
     if case == "destroyed" then site.id = 93 end
     local kind = (case == "swapped" or case == "converted") and case or "died"

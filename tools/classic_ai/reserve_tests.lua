@@ -8,12 +8,14 @@ local R = dofile(root .. "resource.lua")
 package.loaded["classic_lua.resource"] = R
 local U = dofile(root .. "units.lua")
 local M = dofile(root .. "militia.lua")
+package.loaded["classic_lua.units"] = U
+local P = require("classic_lua.purchasing")
 local bronze = {food=2640, gold=1320, iron=1320}
 local view, memory, rm, people, lines, share
 local output = print
 print = function(line) lines[#lines + 1] = line end
 function U.workers() return 150 end
-function U.reserve_share() return share, bronze end
+function P.reserve_share() return share, bronze end
 ai = {
     get = dofile("tools/classic_ai/unit_columns.lua"),
     unit = function(id) return people[id] end,
@@ -53,7 +55,7 @@ M.flee(view, memory)
 assert(#lines == 0 and #rm.lists.iron == 12 and #rm.lists.idle == 0)
 for i = 1, 12 do assert(rm.mine_orders[i] == 88) end
 local function can(cost, class, n)
-    return U.can_afford(view, memory, cost, n or 1, class)
+    return P.can_afford(view, memory, cost, n or 1, class)
 end
 assert(not can({food=914}, "soldier") and not can({food=50, gold=125}, "priest", 2))
 R.add_idle_batch(rm, {1,2,3,4,5,6,7,8,9,10,11,12})

@@ -11,7 +11,7 @@ local RES = R.RES
 function M.state(memory)
     local um = memory.um
     if um == nil then
-        um = {req = {}, waiting = {}, enabled = false}
+        um = {req = {}, waiting = {}, enabled = false, purposes = true}
         for e = 1, memory.t.epoch_count do
             um.req[e] = {}
         end

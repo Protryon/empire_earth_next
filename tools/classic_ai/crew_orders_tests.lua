@@ -2,6 +2,7 @@
 -- Attribute a tower hit only if the mining order is still current.
 package.path = "data/ai/?.lua;" .. package.path
 local R = require("classic_lua.resource")
+local P = require("classic_lua.purchasing")
 local accepted, sent
 local function command(ids)
     return accepted and "ok" or "refused", "none", sent or #ids, 99
@@ -27,7 +28,7 @@ end
 
 for _, name in ipairs({"repair", "build", "wall", "garrison"}) do
     local m, assigned, t = start()
-    local status, _, count, new = R.send_crew(m, {11,12}, ai[name], 80)
+    local status, _, count, new = P.send_crew(nil, m, {11,12}, ai[name], 80)
     assert(status == "ok" and count == 2 and new == 99)
     assert(not assigned[11] and not assigned[12] and assigned[13] == 316, name)
     R.note_mine(m, t, 1300, 11, {action="move"})
@@ -42,7 +43,7 @@ end
 -- action or target to consult when the tower was recorded.
 do
     local m, assigned = start()
-    R.send_crew(m, {11}, ai.repair, 80)
+    P.send_crew(nil, m, {11}, ai.repair, 80)
     local tower = {id=71, player=2, x=72, y=63, range=500}
     R.note_tower(m, tower, 1300, 11)
     local seen = m.worker_towers[1]
@@ -56,7 +57,7 @@ end
 for _, case in ipairs({"partial", "refused", "zero"}) do
     local m, assigned = start()
     accepted, sent = case ~= "refused", case == "partial" and 1 or 0
-    R.send_crew(m, {11,12}, ai.repair, 80)
+    P.send_crew(nil, m, {11,12}, ai.repair, 80)
     assert(assigned[11] == 316 and assigned[12] == 316 and assigned[13] == 316, case)
 end
 
@@ -65,9 +66,9 @@ end
 do
     local militia = require("classic_lua.militia")
     local m, assigned = start()
-    R.send_crew(m, {11}, ai.repair, 80)
-    R.send_crew(m, {12}, ai.repair, 81)
-    R.send_crew(m, {13}, ai.repair, 82)
+    P.send_crew(nil, m, {11}, ai.repair, 80)
+    P.send_crew(nil, m, {12}, ai.repair, 81)
+    P.send_crew(nil, m, {13}, ai.repair, 82)
     m.field_trips = {[11]={site=80}, [12]={site=81}, [14]={site=82}}
     local tower = {x=72, y=63, radius=6, until_ms=123000}
     m.worker_towers = {tower}

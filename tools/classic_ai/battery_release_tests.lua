@@ -22,6 +22,7 @@ local memory = {t={personality={demand_split=true}}}
 local function reset()
     queue, taken, pool, cancelled, orders, blocked, inside = {}, {}, {}, 0, 0, false, {}
     memory.army = {groups={}}
+    memory.um = {req={{}}, waiting={}}
     view.time = 180000
 end
 local function group(key, wanted, guns)
@@ -30,6 +31,11 @@ local function group(key, wanted, guns)
     for i=1,12 do g.units[i] = key*100+i end
     for i=1,guns or 0 do g.units[i] = g.units[i]+500 end
     for _, name in ipairs(wanted) do g.slots[#g.slots+1] = {c=name, asked=true} end
+    for _, name in ipairs(wanted) do
+        local q = memory.um.req[1]
+        q[#q+1] = {class=name, n=1, purpose=age[name] and "siege" or "raid"}
+        memory.um.waiting[name] = (memory.um.waiting[name] or 0) + 1
+    end
     memory.army.groups[key] = g
     return g
 end
@@ -59,12 +65,23 @@ function ai.take(ids)
 end
 capture(fill, "free_pool", function() return {}, pool end)
 function U.in_production(_, name) return queue[name] end
-function U.cancel_request(_, _, n) cancelled = cancelled+n end
-function U.request(_, _, _, n) orders = orders+n end
+local P = require("classic_lua.purchasing")
+local cancel = P.cancel_units
+function P.cancel_units(m, class, n, purpose)
+    cancelled = cancelled + cancel(m, class, n, purpose)
+end
+function P.request_unit(_, _, _, n) orders = orders+n end
+function P.remove_costs() end
+function U.ledger_cost() return {} end
+function U.production() return 0 end
+local function recruit()
+    fill(view, memory)
+    P.reconcile(view, memory, require("lib.groups").all(memory.army), age, false)
+end
 
 reset()
 local g = group(1, {cat, cat})
-fill(view, memory)
+recruit()
 assert(#g.slots==0 and cancelled==2 and orders==0, "unpaid requests do not extend the wait")
 
 reset()
@@ -72,16 +89,16 @@ g = group(1, {cat, cat})
 queue[cat] = true
 local report, messages = print, {}
 print = function(line) messages[#messages+1] = line end
-fill(view, memory)
+recruit()
 assert(#g.slots==2 and cancelled==0 and orders==0)
 view.time = 239999
-fill(view, memory)
+recruit()
 print = report
 assert(#messages == 1 and messages[1] ==
     "classic_lua army.wait_gun id=1 ready=12 guns=0 need=" .. cat .. " reason=paid")
 assert(#g.slots==2)
 view.time = 240000
-fill(view, memory)
+recruit()
 assert(#g.slots==0 and cancelled==2, "paid queue cannot extend the wait past four minutes")
 
 reset()
@@ -89,14 +106,14 @@ g = group(1, {cat, cat})
 pool = {{id=90, type=cat}}
 messages = {}
 print = function(line) messages[#messages+1] = line end
-fill(view, memory)
+recruit()
 print = report
 assert(#messages == 1 and messages[1]:match(" reason=free$"))
-assert(#g.units==13 and taken[90] and #g.slots==1 and cancelled==0)
+assert(#g.units==13 and taken[90] and #g.slots==1 and cancelled==1)
 pool = {}
 view.time = 181000
-fill(view, memory)
-assert(#g.slots==0 and cancelled==1 and orders==0)
+recruit()
+assert(#g.slots==0 and cancelled==2 and orders==0)
 
 -- Use the surviving field roster. The original plan can be much larger.
 for _, sample in ipairs({
@@ -110,7 +127,7 @@ for _, sample in ipairs({
     for i=13,size do g.units[i] = 100+i end
     if shelter > 0 then inside[g.units[size]] = 77 end
     queue[cat] = true
-    fill(view, memory)
+    recruit()
     assert((#g.slots > 0) == wait and cancelled == (wait and 0 or 1))
 end
 
@@ -119,7 +136,7 @@ reset()
 g = group(1, {cat, cat, cat, cat}, 2)
 pool = {{id=86, type=cat}, {id=87, type=cat}, {id=88, type=treb}, {id=89, type=cannon}}
 queue[cat] = true
-fill(view, memory)
+recruit()
 assert(#g.slots==0 and #g.units==16 and cancelled==4)
 assert(taken[86] and taken[87] and taken[88] and taken[89])
 
@@ -128,7 +145,7 @@ g = group(1, {cat}, 2)
 g.units[13] = 113
 inside[g.units[2]] = 77
 queue[cat] = true
-fill(view, memory)
+recruit()
 assert(#g.slots==1 and cancelled==0, "a garrisoned engine cannot support the march")
 
 reset()
@@ -137,7 +154,7 @@ local h = group(2, {treb})
 pool = {{id=70, type=cat}, {id=71, type="spear"}, {id=72, type=cannon}}
 local reserve = {id=4, units={72}, aims={[72]=100}}
 memory.army.groups[reserve.id] = reserve
-fill(view, memory)
+recruit()
 assert(#g.slots==0 and #g.units==13 and g.units[13]==72)
 assert(#reserve.units==0 and not reserve.aims[72])
 assert(not taken[70] and not taken[71] and taken[72] and #h.units==12 and cancelled==3)
@@ -145,14 +162,16 @@ assert(not taken[70] and not taken[71] and taken[72] and #h.units==12 and cancel
 reset()
 g = group(1, {treb})
 pool = {{id=101, type=cannon}}
-fill(view, memory)
+recruit()
 assert(not taken[101] and #g.units==12, "upgrade already included in this muster")
 
 reset()
 g = group(1, {treb})
 pool = {{id=72, type=cannon}}
 g.slots[1].asked = false
-fill(view, memory)
+-- A new, unasked slot has no unpaid order to cancel.
+memory.um = {req={{}}, waiting={}}
+recruit()
 assert(#g.units==12 and not taken[72] and cancelled==0)
 
 for _, reason in ipairs({"island","planets","deathmatch"}) do
@@ -160,7 +179,7 @@ for _, reason in ipairs({"island","planets","deathmatch"}) do
     memory.t[reason] = true
     g = group(1, {treb})
     queue[treb], pool = true, {{id=72, type=cannon}}
-    fill(view, memory)
+    recruit()
     assert(#g.units==12 and #g.slots==0 and not taken[72])
     memory.t[reason] = nil
 end
@@ -169,7 +188,7 @@ for _, era in ipairs({ERA.copper, ERA.atomic_ww1}) do
     view.era = era
     g = group(1, {treb})
     queue[treb], pool = true, {{id=72, type=cannon}}
-    fill(view, memory)
+    recruit()
     assert(#g.units==12 and #g.slots==0 and not taken[72])
 end
 reset()
@@ -177,10 +196,10 @@ view.era = ERA.bronze
 g = group(1, {treb})
 pool = {{id=72, type=cannon}}
 blocked = true
-fill(view, memory)
+recruit()
 assert(#g.slots==1 and #g.units==12, "home defense keeps priority")
 view.time = 600000
-fill(view, memory)
+recruit()
 assert(#g.slots==0 and #g.units==12 and not taken[72], "expired teams keep the original deadline")
 -- A late purchase for this column can extend the four-minute wait.
 -- The queue, a missing gun and the original deadline still matter.
@@ -189,10 +208,10 @@ g = group(1, {cat})
 g.gun_collect_until = 260000
 queue[cat] = true
 view.time = 259999
-fill(view, memory)
+recruit()
 assert(#g.slots==1 and cancelled==0)
 view.time = 260000
-fill(view, memory)
+recruit()
 assert(#g.slots==0 and cancelled==1)
 
 for _, change in ipairs({
@@ -205,7 +224,7 @@ for _, change in ipairs({
     g = group(1, {cat})
     view.time, g.gun_collect_until, queue[cat] = 240000, 260000, true
     change()
-    fill(view, memory)
+    recruit()
     assert(#g.slots==0 and cancelled==1)
 end
 

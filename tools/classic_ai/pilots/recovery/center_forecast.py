@@ -13,10 +13,15 @@ import center_exits as exits
 def observe(source):
     before = "local function start_production(view, memory, q, count, idle_only)\n"
     done = "    um.waiting[q.class] = math.max(0, (um.waiting[q.class] or 0) - made)\n"
-    step = "function M.update(view, memory)\n    local um = M.state(memory)\n"
+    step = exits.training_step(source)
+    current = step.startswith("function P.")
+    if current:
+        before = before.replace("idle_only)", "idle_only, reason)")
     if "labor.outlook" in source or any(source.count(token) != 1 for token in (before, done, step)):
         raise ValueError("expected unique hooks on an uninstrumented training module")
     code = Path(__file__).with_suffix(".lua").read_text()
+    if current:
+        code = code.replace("M.hire_for_jobs(", "U.hire_for_jobs(")
     log = "    if count == made then watch_order(view, memory, um, q, units, count) end\n"
     return (source.replace(before, code+"\n"+before).replace(done, done+log)
             .replace(step, step+"    revisit_orders(view, memory, um)\n").encode())

@@ -4,6 +4,7 @@ local C = require("classic_lua.tune").C
 local ERA = require("lib.era")
 local R = require("classic_lua.resource")
 local econ = require("classic_lua.econ")
+local P = require("classic_lua.purchasing")
 local function upvalue(fn, key)
     for i = 1, math.huge do
         local name, value = debug.getupvalue(fn, i)
@@ -11,7 +12,7 @@ local function upvalue(fn, key)
         if name == key then return value end
     end
 end
-local site = upvalue(upvalue(econ.update, "settlement_for"), "drop_site")
+local site = econ.drop_site
 local view = {era = ERA.copper, time = 600000, town_x = 25, town_y = 20}
 local memory = {spears = {}, bm = {stalls = {}}}
 local patch = {kind = "gold", type = "mine", x = 20, y = 20, id = 17}
@@ -80,16 +81,16 @@ if arg[2] == "queueclear" or not arg[2] then
     U.class_tech = function() return {producible = true} end
     U.ledger_cost = function(class) return class end
     U.cost = function() return {} end
-    U.can_afford = function() return false end
+    P.can_afford = function() return false end
     local paid = {}
-    R.remove_costs = function(_, class, n) paid[#paid + 1] = {class, n} end
+    P.remove_costs = function(_, class, n) paid[#paid + 1] = {class, n} end
     local function attempt(class, spears, blocked)
         local m = {t = {epoch_count = 1}, spears = spears}
         view.epoch, view.era = 0, ERA.copper
         obstructions = {["22,21"] = blocked}
         local queue = B.state(m).q[1]
         queue[1] = {class = class, x = 21, y = 20}
-        B.update(view, m)
+        P.construct(view, m)
         return #queue
     end
     assert(attempt(C.settlement, {}, true) == 0)

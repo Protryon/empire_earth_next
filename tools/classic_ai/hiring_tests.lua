@@ -4,6 +4,8 @@ local ERA = require("lib.era")
 local T = require("classic_lua.tune")
 local R = require("classic_lua.resource")
 local U = dofile(arg[1] or "data/ai/classic_lua/units.lua")
+package.loaded["classic_lua.units"] = U
+local P = require("classic_lua.purchasing")
 local C = T.C
 
 local view = {time=7210010, epoch=3, era=ERA.bronze, population=100, population_cap=500,
@@ -12,10 +14,10 @@ local tech = {[C.citizen]={epoch=0, id=1074, producers={C.town_center}},
               spear={epoch=1, id=2024, producers={C.town_center}}}
 local queues, threats, accepted, memory, queries
 function U.class_tech(_, name) return tech[name] end
-function U.can_afford() return true end
+function P.can_afford() return true end
 function U.cost() return {food=50} end
 function U.ledger_cost() return {food=50} end
-function U.wanted_citizens() return 100 end
+function P.wanted_citizens() return 100 end
 function U.workers() return 6 end
 function R.class_of(name)
     assert(name == C.town_center)
@@ -62,8 +64,8 @@ local function run(n, expected, lengths, visible, warning, options)
         R.state(memory).danger = {{x=warning*25, y=10, t=view.time}}
     end
     local name = options.name or C.citizen
-    U.request(view, memory, name, n)
-    U.update(view, memory)
+    P.request_unit(view, memory, name, n)
+    P.train_units(view, memory)
     assert(table.concat(accepted, ",") == expected, table.concat(accepted, ",") .. " expected " .. expected)
     assert(not U.is_requested(memory, name))
     for id, q in ipairs(queues) do assert(R.unit(id).queue == #q) end

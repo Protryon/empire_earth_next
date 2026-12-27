@@ -4,9 +4,10 @@ local C = require("classic_lua.tune").C
 local ERA = require("lib.era")
 local R = require("classic_lua.resource")
 local civ = dofile(assert(arg[1]))
+local update = civ.upkeep or civ.update or require("classic_lua.purchasing").upkeep
 local fill
 for i = 1, math.huge do
-    local name, fn = debug.getupvalue(civ.update, i)
+    local name, fn = debug.getupvalue(update, i)
     assert(name, "missing garrison routing")
     if name == "fill_garrison" then fill = fn; break end
 end

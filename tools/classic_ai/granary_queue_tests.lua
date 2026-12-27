@@ -10,6 +10,8 @@ package.loaded["classic_lua.resource"] = R
 local U, C = {}, T.C
 package.loaded["classic_lua.units"] = U
 local B = dofile(arg[1] or (root .. "build.lua"))
+package.loaded["classic_lua.build"] = B
+local P = require("classic_lua.purchasing")
 local view, memory, earlier, order, sites, started, room, affordable
 ai = {keys=function() return {} end, units=function() return {} end}
 function ai.memory(q) assert(q.enemy and q.armed) return {} end
@@ -21,7 +23,7 @@ function U.class_tech(_, kind)
 end
 function U.cost() return {wood=100} end
 U.ledger_cost = U.cost
-function U.can_afford(_, _, _, _, kind) return kind ~= C.granary or affordable end
+function P.can_afford(_, _, _, _, kind) return kind ~= C.granary or affordable end
 function U.has_unfinished() return false end
 function B.available_citizens_now() return {{id=23}} end
 function B.find_builder() return B.available_citizens()[1] end
@@ -61,13 +63,13 @@ local function start(n)
     view = {time=4987331, town_x=52, town_y=24, epoch=3, era=ERA.bronze}
     memory = {t={epoch_count=ERA.space + 1, personality={claim_range=true}}}
     earlier, room, affordable = n, true, true
-    B.queue(view, memory, C.barracks)
-    B.queue(view, memory, C.granary)
+    P.request_building(view, memory, C.barracks)
+    P.request_building(view, memory, C.granary)
 end
 local function step()
     R.begin_step(view)
     order, sites, started = {}, {}, nil
-    B.update(view, memory)
+    P.construct(view, memory)
     view.time = view.time + 3078
     return R.state(memory).needs.wood
 end
@@ -137,7 +139,7 @@ assert(#order == 1 and order[1] == C.barracks)
 start(16)
 step()
 room, earlier = false, 0
-for i = 1, 4 do B.queue(view, memory, C.barracks, true) end
+for i = 1, 4 do P.request_building(view, memory, C.barracks, true) end
 assert(step() == 600 and #order == 4 and order[1] == C.granary)
 assert(#memory.bm.q[1] == 5 and #memory.bm.q[3] == 1)
 
@@ -145,13 +147,13 @@ assert(#memory.bm.q[1] == 5 and #memory.bm.q[3] == 1)
 start(16)
 step()
 view.epoch, view.era, memory.t.space, memory.t.deathmatch = 14, ERA.space, true, true
-B.queue(view, memory, C.space_dock)
+P.request_building(view, memory, C.space_dock)
 assert(step() == 200 and started == C.space_dock)
 assert(step() == 100 and started == C.granary)
 -- Both searches were interrupted. Food still goes first. On the next
 -- pass the first siege site can finally be tried on a fresh budget.
 start(16)
-B.queue(view, memory, C.siege_factory)
+P.request_building(view, memory, C.siege_factory)
 assert(step() == 300 and not started and memory.bm.granary_first and memory.bm.factory_first)
 assert(step() == 200 and started == C.granary and memory.bm.factory_first)
 assert(step() == 100 and started == C.siege_factory and #sites == 1 and not memory.bm.factory_first)
@@ -159,7 +161,7 @@ assert(#memory.bm.q[4] == 0 and #memory.bm.q[1] == 1)
 
 -- If the request went away, the priority turn vanishes with it.
 start(16)
-B.queue(view, memory, C.siege_factory)
+P.request_building(view, memory, C.siege_factory)
 step()
 memory.bm.q[4] = {}
 step()

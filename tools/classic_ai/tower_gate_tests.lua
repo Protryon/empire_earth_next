@@ -4,10 +4,12 @@ local ERA = require("lib.era")
 local T = require("classic_lua.tune")
 local R = require("classic_lua.resource")
 local B = dofile(arg[1] or "data/ai/classic_lua/build.lua")
+package.loaded["classic_lua.build"] = B
+local P = require("classic_lua.purchasing")
 
 local function start_request(...)
     for i = 1, math.huge do
-        local key, value = debug.getupvalue(B.update, i)
+        local key, value = debug.getupvalue(P.construct, i)
         assert(key, "no building request handler")
         if key == "start_building" then return value(...) end
     end

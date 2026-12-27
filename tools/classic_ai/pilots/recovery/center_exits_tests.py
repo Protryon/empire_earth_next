@@ -59,7 +59,7 @@ class CenterTests(unittest.TestCase):
                 c.verify(a, b, 1)
 
     def test_instrument_once(self):
-        src = (Path(__file__).resolve().parents[4] / "data/ai/classic_lua/units.lua").read_text()
+        src = (Path(__file__).resolve().parents[4] / "data/ai/classic_lua/purchasing.lua").read_text()
         observed = c.observe(src).decode()
         self.assertEqual(observed.count("classic_lua labor.center "), 1)
         self.assertEqual(observed.count("classic_lua labor.arrival "), 1)

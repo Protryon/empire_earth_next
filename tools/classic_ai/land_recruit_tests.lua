@@ -33,10 +33,11 @@ for _, name in ipairs({field, breach, bow, pike}) do
 end
 function R.class_of(name) return assert(roster[name]) end
 function U.class_tech(_, name) return tech[name] end
-local tune = {personality={demand_split=true}}
+local tune = {epoch_count=15,personality={demand_split=true}}
 local function choose(favorite)
     local memory = {cp={favorite_land=favorite}, t=tune}
     logs = {}
+    require("classic_lua.purchasing").forecast(view, memory)
     local ok, err = pcall(army.step, view, memory)
     assert(not ok and err == done, tostring(err))
     assert(#logs == (memory.cp.favorite_land == favorite and 0 or 1))

@@ -10,6 +10,7 @@ package.loaded["classic_lua.resource"] = R
 local U = dofile(root .. "units.lua")
 package.loaded["classic_lua.units"] = U
 local M = dofile(root .. "militia.lua")
+local P = require("classic_lua.purchasing")
 local function ids(n)
     local t = {}
     for i = 1, n do t[i] = i end
@@ -326,7 +327,9 @@ add(12, "artillery", 10, 18, 2)
 troops = {9, 8, 7, 6, 5, 4}
 local function respond(memory, ms)
     view.time, orders = ms, {}
+    view.needs = {}
     M.counter_siege(view, memory)
+    P.emergency(view, memory, view.needs)
     return table.concat(orders, " ")
 end
 m = fresh(10)
@@ -394,7 +397,7 @@ end
 view.costs = {{type="sword", military=true}, {type="horse", military=true}}
 function U.class_tech() return {producible=true} end
 function U.cost() return {} end
-function U.can_afford(_, _, _, n) return affordable and n == 1 end
+function P.can_afford(_, _, _, n) return affordable and n == 1 end
 function U.producers() return {{id=22, queue=queue, x=15, y=10}} end
 function ai.train(id, kind, n)
     assert(id == 22 and kind == "horse" and n == 1)
@@ -418,13 +421,13 @@ R.touch = touch
 -- A siege gun at the town gets one pair per age even if all ordinary
 -- troop purchases are blocked by the epoch reserve.
 do
-    local original = {afford=U.can_afford, share=U.reserve_share, train=ai.train, stock=ai.stock, cost=U.cost}
+    local original = {afford=P.can_afford, share=P.reserve_share, train=ai.train, stock=ai.stock, cost=U.cost}
     local buy, share, allow = {}, 1000, false
     local funds = {food=220, wood=0, stone=0, gold=0, iron=120}
     function ai.stock() return funds end
     function U.cost() return {food=60, iron=60} end
-    function U.reserve_share() return share, {food=3000, iron=2000} end
-    function U.can_afford(_, _, _, n, kind) return allow and kind == "sword" and n == 1 end
+    function P.reserve_share() return share, {food=3000, iron=2000} end
+    function P.can_afford(_, _, _, n, kind) return allow and kind == "sword" and n == 1 end
     function ai.train(id, kind, n)
         assert(id == 22)
         buy[#buy+1] = kind .. n
@@ -468,7 +471,7 @@ do
     assert(buy[4] == "horse2" and mem.siege_pair_epoch == 4)
     view.epoch, classes.horse.range = 3, nil
     ai.train, ai.stock = original.train, original.stock
-    U.can_afford, U.reserve_share, U.cost = original.afford, original.share, original.cost
+    P.can_afford, P.reserve_share, U.cost = original.afford, original.share, original.cost
 end
 
 -- Give the other guns priority when a rider has failed to make contact.
@@ -550,8 +553,8 @@ patrol(1, 46)
 -- Six workers are one above the share for a ten-slot game. Keep
 -- the idle worker until the army actually needs the population slot.
 visited = {}
-local make_room = assert(find(army.step, "kill_for_military"))
-local staff = {t={epoch_count=ERA.space + 1, behavior={citizen_percentage_k=450}, personality={demand_split=true}}}
+local make_room = assert(find(P.population, "kill_for_military"))
+local staff = {army={},t={epoch_count=ERA.space + 1, behavior={citizen_percentage_k=450}, personality={demand_split=true}}}
 local town = {time=0, population=9, population_cap=10}
 local removed
 function ai.units(q)

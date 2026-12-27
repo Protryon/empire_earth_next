@@ -5,6 +5,8 @@ local Civ = dofile(arg and arg[1] or "data/ai/classic_lua/civ.lua")
 local R = require("classic_lua.resource")
 local U = require("classic_lua.units")
 local C = require("classic_lua.tune").C
+package.loaded["classic_lua.civ"] = Civ
+local P = require("classic_lua.purchasing")
 local ERA = require("lib.era")
 
 local function helper(f, name)
@@ -14,8 +16,8 @@ local function helper(f, name)
         if k == name then return v end
     end
 end
-local town = helper(Civ.update, "choose_garrison")
-local capital = helper(Civ.update, "choose_fortress")
+local town = helper(P.upkeep, "choose_garrison")
+local capital = helper(P.upkeep, "choose_fortress")
 local workers, random, drawn, scans, reached = {}, 0, 1, 0, true
 local units = {
     [1]={type=C.settlement, x=0, y=0}, [2]={type=C.settlement, x=20, y=20},

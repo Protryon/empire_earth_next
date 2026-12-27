@@ -38,9 +38,11 @@ function ai.find_site(class, x, y, opts)
     return table.unpack(answer)
 end
 
+local P
 local function choose(near, far, tight)
     R.begin_step(view)
     calls, answers = {}, {near, far, tight or {}}
+    if P then view.field_wait, view.field_reason = P.can_wait_for_fields(view, memory) end
     local x, y, farm = B.find_site(view, memory, C.granary)
     assert(farm == nil, "plot count leaked into the farm foundation id")
     return x, y
@@ -67,16 +69,17 @@ local U = dofile(root .. "units.lua")
 package.loaded["classic_lua.units"] = U
 package.loaded["classic_lua.build"] = B
 package.loaded["classic_lua.econ"] = dofile(root .. "econ.lua")
+P = require("classic_lua.purchasing")
 memory.cp = {}
 function U.workers() return 100 end
-function U.wanted_citizens() return wanted end
+function P.wanted_citizens() return wanted end
 function U.military() return 0 end
 function U.cost(class)
     if class == C.barracks then return {food=100} end
     assert(class == C.citizen or class == "guard")
     return {food=class == C.citizen and 50 or 60}
 end
-function U.reserve_share() return share, reserve end
+function P.reserve_share() return share, reserve end
 local finished = {}
 function ai.units(q)
     assert(q.type == farm and q.built == true)
@@ -133,6 +136,7 @@ assert(choose(coast, {}) == nil, "use the current farm type and reserve only the
 view.stock.food = 2069
 assert(choose(coast, {}) == 55, "resume if the partial reserve is at risk")
 memory.civ = nil
+farm = C.farm
 memory.bm = nil
 
 rm.claim_steps = 0

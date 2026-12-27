@@ -1,14 +1,8 @@
 -- From the repository root, check the tower purchase in the civilization update.
 package.path = "data/ai/?.lua;" .. package.path
 local ERA = require("lib.era")
-local civ = require("classic_lua.civ")
 local R = require("classic_lua.resource")
-local check
-for i = 1, math.huge do
-    local name, value = debug.getupvalue(civ.update, i)
-    assert(name, "missing range check in civilization update")
-    if name == "improve_tower_range" then check = value; break end
-end
+local check = require("classic_lua.purchasing").tower_range
 
 local view = {epoch=0, era=ERA.prehistoric, time=0, stock={food=0,wood=0,stone=174,gold=0,iron=0}}
 local state = {}

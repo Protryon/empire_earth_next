@@ -26,6 +26,7 @@ local E = load_classic("econ")
 local X = load_classic("explore")
 package.loaded["classic_lua.research"] = {}
 local V = load_classic("civ")
+local P = require("classic_lua.purchasing")
 local dog = "domestic_wolf"
 local units, records, tech, crew = {}, {}, {}, {}
 local started, unfinished
@@ -52,7 +53,7 @@ function U.class_tech(_, class) return tech[class] end
 function U.in_production() return started end
 function U.cost(k) return {food=50, wood=k == C.settlement and 100 or 0} end
 function U.has_unfinished() return unfinished end
-function U.can_afford() return true end
+function P.can_afford() return true end
 function U.tree() return {byClass={}} end
 
 local trained, taken, explored = 0, 0, 0
@@ -68,7 +69,9 @@ local function scout(m)
     R.begin_step(view)
     records[9] = {id=9, queue=0}
     assert(R.unit(9).queue == 0)
+    view.needs = {}
     X.step(view, m)
+    P.scouting(view, m, view.needs)
     view.time = view.time + 30000
 end
 local m = fresh()
@@ -137,7 +140,7 @@ records[9] = nil
 
 -- On islands a town can train citizens for its own garrison.
 do
-    local fill = helper(V.update, "fill_garrison")
+    local fill = helper(P.upkeep, "fill_garrison")
     local train, class_of, citizens = ai.train, R.class_of, crew
     crew = {}
     function R.class_of() return {garrison=8} end
@@ -154,7 +157,7 @@ do
     ai.train, R.class_of, crew = train, class_of, citizens
 end
 
-local settle = helper(E.update, "settlement_for")
+local settle = helper(P.food_and_mines, "settlement_for")
 function ai.get() return {gathers={"iron"}, target={90}} end
 function ai.can_place() return true end
 function U.drop_class() return C.settlement, {producible=true} end
@@ -190,7 +193,7 @@ mine(11, 0)
 unfinished = false
 view.epoch, view.era = 1, ERA.stone
 mine(1, 1) -- the usual long-distance drop still works
-local fits = helper(settle, "storage_fits")
+local fits = E.storage_fits
 assert(fits(C.settlement, records[90], 12, 10, 6, true, false), "a blocked edge still allows ordinary storage")
 assert(not fits(C.settlement, records[90], 12, 10, 6, true, true), "save early wood for a flush drop")
 mine(11, 1)
@@ -199,8 +202,7 @@ assert(not fits(C.settlement, records[90], 12, 10, 6, true, false), "do not dupl
 -- The first remote berry drop can land just outside the preferred
 -- placement radius. Don't spend another 100 wood until workers arrive.
 do
-    local activate = helper(helper(E.update_wanted, "split_by_demand"), "activate_needed")
-    local patches = helper(activate, "settle_patches")
+    local patches = helper(P.food_and_mines, "settle_patches")
     local find, ledger, old_tech = ai.find_site, U.ledger_cost, tech[C.settlement]
     tech[C.settlement] = {epoch=0}
     function U.ledger_cost() return {wood=100} end
@@ -240,7 +242,7 @@ do
     ai.find_site, U.ledger_cost, tech[C.settlement] = find, ledger, old_tech
 end
 
-local counts = helper(V.update, "check_building_counts")
+local counts = helper(P.upkeep, "check_building_counts")
 tech[dog], tech[C.temple] = nil, {available=true, epoch=0}
 crew = {1,2,3}
 for _,id in ipairs(crew) do records[id] = {type=C.citizen} end
@@ -258,9 +260,9 @@ do
         local v = {epoch=2, era=ERA.copper, time=1}
         units[C.temple], records[5] = {5}, busy
         R.begin_step(v)
-        R.add_costs(town, {wood=10, stone=5}, 1)
-        B.queue(v, town, C.temple, false, false)
-        B.update(v, town)
+        P.add_costs(town, {wood=10, stone=5}, 1)
+        P.request_building(v, town, C.temple, false, false)
+        P.construct(v, town)
         assert(B.is_queued(town, C.temple), "no builder is available yet")
         v.time = 30001
         units[C.temple] = {}
@@ -268,7 +270,7 @@ do
             units[C.temple][i], records[4+i] = 4+i, record
         end
         R.begin_step(v)
-        B.update(v, town)
+        P.construct(v, town)
         assert(B.is_queued(town, C.temple) == expected)
         assert(town.rm.needs.wood == (expected and 235 or 10))
         assert(town.rm.needs.stone == (expected and 55 or 5))
@@ -283,7 +285,7 @@ do
 end
 
 local orders = 0
-function B.queue(_, _, k)
+function P.request_building(_, _, k)
     assert(k == C.temple)
     orders = orders + 1
 end
@@ -307,11 +309,11 @@ print("Classic Canine Scout, iron storage and Temple checks passed")
 -- A regular farm request and an extra Granary for spare workers are
 -- different paths. Only the latter needs an unmet demand for food.
 local wanted = helper(E.update, "update_wanted")
-function U.wanted_citizens() return 30 end
+function P.wanted_citizens() return 30 end
 function U.workers() return 20 end
-function U.reserve_share() return 0 end
+function P.reserve_share() return 0 end
 function E.gather_capacity(_, _, kind) return kind == "food" and 10 or 0 end
-function B.queue(_, _, k)
+function P.request_building(_, _, k)
     assert(k == C.granary)
     orders = orders + 1
 end
@@ -325,7 +327,9 @@ local function extra(food, foundations, expected)
     view.stock.food = food
     units[C.farm] = foundations
     R.begin_step(view)
+    view.needs, view.demand = {}, P.demand(view, m)
     wanted(view, m)
+    helper(P.food_and_mines, "granary_demand")(view, m, view.needs.employment)
     assert(orders == expected)
 end
 -- Ten open jobs on islands, a full replacement batch on land.

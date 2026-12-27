@@ -34,7 +34,18 @@ ai = {
     end,
     random=function() error("unexpected random choice") end
 }
+if arg[1]:match("purchasing.lua$") then
+    for _, module in ipairs({"build", "econ", "walls", "civ", "dispatch"}) do
+        package.loaded["classic_lua." .. module] = {}
+    end
+end
 local M = dofile(assert(arg[1]))
+if M.request_research then
+    local P = M
+    P.can_afford = function() return allowed end
+    P.add_costs = function(...) return package.loaded["classic_lua.resource"].add_costs(...) end
+    M = {state=require("classic_lua.research").state, update=P.research, research=P.request_research}
+end
 local function fixture(gold, iron, age)
     local list = {gold={}, iron={}, wood={}}
     for i=1,gold do list.gold[i]=i end

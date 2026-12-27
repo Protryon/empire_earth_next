@@ -45,7 +45,7 @@ class Copper(unittest.TestCase):
             audit.overlay_files(overlay | scripts, scripts)
 
     def test_opening_and_selection_order(self):
-        main = (Path(__file__).resolve().parents[4] / "data/ai/classic_lua/main.lua").read_bytes()
+        main = (Path(__file__).resolve().parents[4] / "data/ai/classic_lua/strategy.lua").read_bytes()
         probe = roll.inject(main, 3)
         self.assertEqual(main, probe.replace(roll.PROBE.replace("COUNT", "3").encode(), b""))
         align = roll.inject(main, 3, "land").decode("latin1")

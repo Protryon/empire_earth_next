@@ -8,6 +8,7 @@ local R = require("classic_lua.resource")
 local B = require("classic_lua.build")
 local RS = require("classic_lua.research")
 local Civ = require("classic_lua.civ")
+local P = require("classic_lua.purchasing")
 local C = T.C
 local town, affordable, bills, paid, notices, timers
 local view, memory, civ, rs
@@ -36,7 +37,7 @@ function T.cheat() return false end
 function T.tower_class() return nil end
 function T.random(lo) timers = timers + 1 return lo end
 function T.epoch_frequency_modifier_k() return 1000 end
-function R.add_costs(_, cost, count)
+function P.add_costs(_, cost, count)
     assert(cost.gold == 1320 and count == 1)
     bills = bills + 1
 end
@@ -47,9 +48,9 @@ function R.unit(id)
 end
 function U.tree() return {byId={}} end
 function U.count(class) return #producer(class) end
-function U.can_afford() return affordable end
+function P.can_afford() return affordable end
 function B.has_later_requests() return true end
-U.update, U.drop_obsolete, B.update, B.drop_obsolete = pass, pass, pass, pass
+P.train_units, P.drop_units, P.construct, P.drop_buildings = pass, pass, pass, pass
 require("classic_lua.econ").update = pass
 require("classic_lua.walls").update = pass
 
@@ -66,7 +67,9 @@ end
 local function step()
     view.time = view.time + 1026
     civ.last_count_check = view.time
-    Civ.update(view, memory)
+    P.prepare_age(view, memory, {})
+    P.research(view, memory)
+    P.upkeep(view, memory)
 end
 
 reset()

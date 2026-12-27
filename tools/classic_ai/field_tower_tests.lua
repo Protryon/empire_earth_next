@@ -4,6 +4,7 @@ local C = T.C
 local ERA = require("lib.era")
 local R = require("classic_lua.resource")
 local B = require("classic_lua.build")
+local P = require("classic_lua.purchasing")
 
 local function find(fn, name, stub)
     for i = 1, math.huge do
@@ -16,8 +17,8 @@ local function find(fn, name, stub)
     end
 end
 
-local start = find(B.update, "start_building")
-local site = find(start, "field_tower_site")
+local start = find(P.construct, "start_building")
+local site = B.field_tower_site
 local view = {era=ERA.bronze}
 local tower = T.tower_class(view.era)
 local memory = {t={behavior={tower_spacing_k=1000}}}
@@ -165,8 +166,8 @@ memory.bm = {}
 memory.t.personality = {}
 ai.keys = function() return {} end
 local crew, gate, routine, placed
-find(start, "crew_tower_site", function() if crew then return 6,8 end end)
-find(start, "exposed_gate", function() if gate then return 9,10 end end)
+function B.crew_tower_site() if crew then return 6,8 end end
+function B.exposed_gate() if gate then return 9,10 end end
 B.available_citizens = function() return {{id=21, x=21, y=21}} end
 B.find_builder = function() return {id=21} end
 B.find_site = function() if routine then return 7,9 end end
@@ -196,7 +197,7 @@ routine=false
 assert(not start(view,memory,{class=tower, x=0, y=0, guard=17},1))
 local fx,fy=locate()
 check(fx,fy)
-local help = find(start, "help_tower")
+local help = B.help_tower
 objects[50]={id=50,type=C.farm}
 objects[51]={id=51,type=C.iron}
 B.available_citizens=function()

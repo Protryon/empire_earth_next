@@ -4,6 +4,8 @@ local ERA = require("lib.era")
 local R = require("classic_lua.resource")
 local C = require("classic_lua.tune").C
 local U = dofile(arg[1] or "data/ai/classic_lua/units.lua")
+package.loaded["classic_lua.units"] = U
+local P = require("classic_lua.purchasing")
 local pike, rider, gun = "inf04_phalanx", "cav04_bronze_spear_cavalry", "gun_siege04_catapult"
 local grenadier = "inf09_grenadier"
 local v, m, stock, living, paid, workers, tech, producers, charges, orders, log, accept
@@ -28,7 +30,7 @@ ai = {
     end,
 }
 R.touch = function() end
-R.add_costs = function(_,cost,n) assert(n==1) charges[#charges+1]=cost end
+P.add_costs = function(_,cost,n) assert(n==1) charges[#charges+1]=cost end
 function U.workers() return workers end
 function U.class_tech(_,name) return tech[name] end
 function U.producers(_,name) return {producers[name]} end
@@ -36,7 +38,7 @@ function U.cost(name) return assert(prices[name]) end
 U.ledger_cost = U.cost
 function U.count(name) return living[name] or 0 end
 function U.military_in_production_now() return paid end
-function U.can_afford() return false end  -- ordinary requests are saving for the epoch
+function P.can_afford() return false end  -- ordinary requests are saving for the epoch
 
 local function reset()
     m = {t={personality={demand_split=true},epoch_count=15}}
@@ -52,7 +54,7 @@ local function reset()
     return U.state(m)
 end
 local function step()
-    U.update(v,m)
+    P.train_units(v,m)
     return #orders
 end
 reset()

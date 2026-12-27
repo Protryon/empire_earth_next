@@ -13,6 +13,7 @@ local B = require("classic_lua.build")
 local CIV = require("classic_lua.civ")
 local E = require("classic_lua.econ")
 local MIL = require("classic_lua.militia")
+local P = require("classic_lua.purchasing")
 
 local function helper(fn, name)
     for k = 1, math.huge do
@@ -21,9 +22,9 @@ local function helper(fn, name)
         if key == name then return value end
     end
 end
-local repair = helper(CIV.update, "repair_buildings")
-local assign = helper(B.update, "assign_builders")
-local start = helper(B.update, "start_building")
+local repair = helper(P.upkeep, "repair_buildings")
+local assign = helper(P.construct, "assign_builders")
+local start = helper(P.construct, "start_building")
 local food = helper(E.update, "assign_gatherers")
 package.loaded["classic_lua.walls"] = arg[1] and dofile(arg[1]) or {safe_site=function() return wall_safe end}
 
@@ -219,7 +220,7 @@ assert(#orders == 4 and orders[4].id == 4, "local field work remains possible")
 -- share the warning. A rejected repair or an unrelated job does not.
 reset()
 worker(1)
-R.send_crew(m, {1}, ai.build, C.settlement, 60, 69)
+P.send_crew(nil, m, {1}, ai.build, C.settlement, 60, 69)
 sample(1, 62, 53, 145000)
 lost(1, 146000)
 worker(2)
@@ -252,7 +253,7 @@ for _, reason in ipairs({"wall", "road", "stop", "handoff", "refused"}) do
     wall_safe, route_safe = reason ~= "wall", false
     if reason == "stop" then m.worker_towers = {{x=62, y=57, radius=4, until_ms=200000}} end
     step(75000)
-    B.update(view, m)
+    P.construct(view, m)
     assert(not m.field_trips)
     if reason == "handoff" then assert(#orders == 2 and w.action == "gather")
     elseif reason == "refused" then assert(#orders == 0)

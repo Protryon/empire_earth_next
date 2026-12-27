@@ -4,6 +4,7 @@ local D = require("classic_lua.dispatch")
 local R = require("classic_lua.resource")
 local A = require("classic_lua.army")
 local G = require("lib.groups")
+local P = require("classic_lua.purchasing")
 local view = {time=0, town_x=50, town_y=50}
 local m = {me=1, allies={[3]=true}, town_x=50, town_y=50,
     t={personality={}, behavior={mining_limit=6}}}
@@ -88,7 +89,7 @@ assert(not D.home_under_attack(m) and D.offense_ready(m,"raid"))
 assert(R.find_resource_target(view,m,"gold",w,false)==safe)
 assert(not R.send_to_gather(m,1,gold))
 local function refused(ids, command, ...)
-    local code, reason, n = R.send_crew(m,ids,command,...)
+    local code, reason, n = P.send_crew(nil, m,ids,command,...)
     assert(code=="failed" and reason=="unsafe_dispatch" and n==0)
 end
 refused({2,1},ai.garrison,house.id)
@@ -96,7 +97,7 @@ refused({1},ai.repair,house.id)
 refused({1},ai.build,"granary",82,50)
 refused({1},ai.wall,"wall",82,49,82,51)
 assert(orders==0 and scans==1)
-assert(R.send_crew(m,{2},ai.garrison,house.id)=="ok")
+assert(P.send_crew(nil, m,{2},ai.garrison,house.id)=="ok")
 assert(R.send_to_gather(m,1,safe))
 assert(R.gatherers(safe.id)==1 and scans==1)
 assert(R.send_to_gather(m,1,safe) and R.gatherers(safe.id)==1)
@@ -112,7 +113,7 @@ assert(R.gatherers(gold.id)==1 and R.gatherers(safe.id)==0)
 fail = true
 assert(not R.send_to_gather(m,1,safe) and R.gatherers(gold.id)==1)
 fail = false
-assert(R.send_crew(m,{1},ai.stop)=="ok")
+assert(R.return_crew(m,{1})=="ok")
 assert(R.gatherers(gold.id)==0 and scans==2)
 
 -- Troops must be physically present. A wounded or embarked guard
@@ -145,7 +146,7 @@ end
 assert(not D.wall_ready(m,81,50))
 assert(R.send_to_gather(m,1,safe) and R.send_to_gather(m,2,gold))
 assert(not R.send_to_gather(m,1,gold))
-assert(R.send_crew(m,{1},ai.repair,safe.id)=="ok")
+assert(P.send_crew(nil, m,{1},ai.repair,safe.id)=="ok")
 local army = {}
 local function group(role, task, x)
     local g = G.create(army,{role=role,task=task,x=x,y=50})

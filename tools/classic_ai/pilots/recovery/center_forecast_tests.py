@@ -40,7 +40,7 @@ class ForecastTests(unittest.TestCase):
                 list(forecast.readings([receipt(1, 1), marker(1)]+tail, 1, 62000))
 
     def test_unambiguous_injection(self):
-        src = (Path(__file__).resolve().parents[4] / "data/ai/classic_lua/units.lua").read_text()
+        src = (Path(__file__).resolve().parents[4] / "data/ai/classic_lua/purchasing.lua").read_text()
         observed = forecast.observe(src).decode()
         self.assertEqual(observed.count("classic_lua labor.outlook"), 1)
         with self.assertRaises(ValueError):

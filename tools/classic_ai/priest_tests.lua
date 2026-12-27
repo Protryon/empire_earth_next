@@ -3,6 +3,7 @@
 package.path = "data/ai/?.lua;" .. package.path
 local Army = require("classic_lua.army")
 local R, U = require("classic_lua.resource"), require("classic_lua.units")
+local P = require("classic_lua.purchasing")
 local function up(fn, key)
     for i = 1, math.huge do
         local name, value = debug.getupvalue(fn, i)
@@ -29,6 +30,7 @@ local memory, live, orders, food
 local function reset()
     memory = {army={groups={}}, cp={}, t={behavior=b, personality={}, cheats={}, epoch_count=15}}
     temple.producing, temple.queued, temple.queue, temple.built = nil, {}, 0, true
+    barracks.queued, barracks.producing, barracks.queue = {}, nil, 0
     orders, live, food = {}, nil, 500
     R.begin_step(view)
 end
@@ -40,7 +42,7 @@ ai = {
         return keys
     end,
     time=function() return view.time end,
-    stock=function() return {food=food} end,
+    stock=function() return {food=food, wood=0, stone=0, gold=view.stock.gold, iron=0} end,
     me=function() return 1 end,
     random=function(_, hi) return hi end,
     class=function(name)
@@ -64,6 +66,13 @@ ai = {
             temple.producing, temple.queue = tech[name].id, 1
         else
             assert(id == 2 and name == "spear")
+            -- Record accepted training, including units behind the first one.
+            if barracks.producing then
+                table.insert(barracks.queued, tech[name].id)
+            else
+                barracks.producing = tech[name].id
+            end
+            barracks.queue = barracks.queue + 1
         end
         orders[#orders+1] = name
         return "ok"
@@ -76,6 +85,7 @@ ai = {
 }
 function U.class_tech(_, name) return tech[name] end
 local function plan(name, kind, size)
+    P.forecast(view, memory)
     local n = size or 6
     local slots, left = allocate(view, memory, kind or 1, n, n, {}, {}, {}, {[3]={name, "prophet"}})
     assert(left + #slots == n and #slots <= 1)
@@ -87,11 +97,15 @@ local function group(name)
     return create(view, memory, 1, 1, 2, "defend", nil, nil,
         {count=#slots, held={}, slots=slots, strength=100, sea_k=0})
 end
+local function reconcile()
+    fill(view, memory)
+    P.reconcile(view, memory, require("lib.groups").all(memory.army), {}, false)
+end
 local function step()
     view.time = view.time + 1000
     R.begin_step(view)
-    U.update(view, memory)
-    fill(view, memory)
+    P.train_units(view, memory)
+    reconcile()
 end
 
 for _, name in ipairs({"priest", "emissary"}) do
@@ -113,7 +127,7 @@ for _, name in ipairs({"priest", "emissary"}) do
     assert(plan(name) == name)
     local first = group(plan(name))
     assert(not plan(other), "two groups reserved a converter in one step")
-    fill(view, memory)
+    reconcile()
     assert(U.is_requested(memory, name))
     step()
     assert(table.concat(orders, ",") == name .. ",spear")
@@ -141,7 +155,7 @@ for _, name in ipairs({"priest", "emissary"}) do
     assert(not plan(name))
     temple.queued = {}
     local g = group(plan(name))
-    fill(view, memory)
+    reconcile()
     view.stock.gold = 0
     step()
     assert(not U.is_requested(memory, name) and R.state(memory).needs.gold == 0)
@@ -155,7 +169,7 @@ end
 -- can be paid. A support request at the front must yield to the soldier.
 reset()
 local g = group(plan("emissary"))
-fill(view, memory)
+reconcile()
 food = 43
 step()
 assert(table.concat(orders, ",") == "spear" and not U.is_requested(memory, "emissary"))

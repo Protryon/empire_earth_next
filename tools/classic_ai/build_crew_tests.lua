@@ -7,6 +7,8 @@ package.loaded["classic_lua.tune"] = T
 local R = dofile(root .. "resource.lua")
 package.loaded["classic_lua.resource"] = R
 local B = dofile(arg[1] or (root .. "build.lua"))
+package.loaded["classic_lua.build"] = B
+local P = require("classic_lua.purchasing")
 local C = T.C
 local view, memory, site, team, near, busy, deleted, refused
 
@@ -53,7 +55,7 @@ local function start(kind)
 end
 local function step()
     R.begin_step(view)
-    B.update(view, memory)
+    P.construct(view, memory)
     view.time = view.time + 3078
 end
 local function run(count)

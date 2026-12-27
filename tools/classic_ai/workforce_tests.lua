@@ -10,6 +10,8 @@ package.loaded["classic_lua.resource"] = R
 local U = dofile(src .. "units.lua")
 package.loaded["classic_lua.units"] = U
 local E = dofile(src .. "econ.lua")
+package.loaded["classic_lua.econ"] = E
+local P = require("classic_lua.purchasing")
 local C = T.C
 local view = {epoch=3, era=ERA.bronze, army_count=0, boats=5, time=5000, stock={wood=1000},
               population_cap=540, town_x=50, town_y=50}
@@ -52,7 +54,7 @@ ai = {
 R.sees_all = true
 local function target()
     R.begin_step(view)
-    return U.wanted_citizens(view, memory)
+    return P.wanted_citizens(view, memory)
 end
 -- Three productive patches, two remaining workers on a threatened fourth,
 -- two usable fields (one occupied), one animal, fifteen forest jobs.
@@ -119,9 +121,9 @@ function U.class_tech(_, class)
 end
 function U.cost() return {food=50} end
 U.ledger_cost = U.cost
-function U.can_afford() return false end
+function P.can_afford() return false end
 function U.workers() return 57 end
-function U.wanted_citizens() return 62 end
+function P.wanted_citizens() return 62 end
 -- The center has one paid soldier between the two citizens.
 function U.military_in_production_now() return 1 end
 view.income = {}
@@ -130,26 +132,26 @@ um.enabled = true
 view.population_cap, view.population = 540, 61
 view.time = 250000
 R.begin_step(view)
-U.request(view, memory, C.citizen, 10)
+P.request_unit(view, memory, C.citizen, 10)
 assert(um.waiting[C.citizen] == 10 and rm.needs.food == 500)
-U.update(view, memory)
+P.train_units(view, memory)
 assert(um.waiting[C.citizen] == 3 and rm.needs.food == 150)
 assert(#um.req[1] == 1 and um.req[1][1].n == 3 and base[40].queue == 3)
-function U.wanted_citizens() return 47 end
-U.update(view, memory)
+function P.wanted_citizens() return 47 end
+P.train_units(view, memory)
 assert(um.waiting[C.citizen] == 0 and #um.req[1] == 0 and rm.needs.food == 0)
 assert(U.in_production(view, C.citizen))
 base[40].queue, base[40].producing, base[40].queued = 0, nil, {}
-function U.wanted_citizens() return 59 end
-U.update(view, memory)
+function P.wanted_citizens() return 59 end
+P.train_units(view, memory)
 assert(um.waiting[C.citizen] == 2 and rm.needs.food == 100, "requested more workers than openings")
-assert(U.cancel_request(memory, C.citizen, 2) == 2)
-function U.wanted_citizens() return 69 end
-U.update(view, memory)
+assert(P.cancel_units(memory, C.citizen, 2) == 2)
+function P.wanted_citizens() return 69 end
+P.train_units(view, memory)
 assert(um.waiting[C.citizen] == 10 and rm.needs.food == 500)
 memory.t.island = true
-function U.wanted_citizens() return 0 end
-U.update(view, memory)
+function P.wanted_citizens() return 0 end
+P.train_units(view, memory)
 assert(um.waiting[C.citizen] == 10, "garrison request removed")
 
 -- Special modes use their existing garrison and crew rules.
@@ -170,15 +172,15 @@ assert(U.hire_for_jobs(memory))
 memory.cp = {}
 local bm = {q={}}
 for i = 1, 15 do bm.q[i] = {} end
-package.loaded["classic_lua.build"] = {state=function() return bm end}
-function U.reserve_share() return 0 end
+require("classic_lua.build").state = function() return bm end
+function P.reserve_share() return 0 end
 function ai.units(q) assert(q.type == C.farm and q.built) return {101,102,103,104,105,106,107,108} end
 function ai.gatherers() return {} end
 view.stock.food = 749
 R.begin_step(view)
-local wait, trace = E.can_wait_for_fields(view, memory)
+local wait, trace = P.can_wait_for_fields(view, memory)
 assert(not wait and trace:match("orders=750 "), "replacement food missing at full employment")
 p.demand_split = false
-wait, trace = E.can_wait_for_fields(view, memory)
+wait, trace = P.can_wait_for_fields(view, memory)
 assert(not wait and trace:match("orders=0 "), "changed original citizen demand")
 print("Classic job and reserve checks passed")
