@@ -1,5 +1,8 @@
 # Classic AI campaign
 
+[Stone militia and covering attacks](CLASSIC_STONE_SCREEN.md) follows
+the soldiers sent after a militia alarm and the workers called to fight.
+
 [High and Low on the same maps](CLASSIC_STARTING_RESOURCES.md)
 compares early spending, worker losses and military exchange. It traces
 how soldiers assigned to defence ended up fighting near the enemy.

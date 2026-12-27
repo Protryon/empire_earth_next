@@ -1,0 +1,14 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1461,6 +1461,11 @@
+                 else
+                     local ok, reason = P.can_afford(view, memory, cost, 1, q.class)
+                     if not ok then window = cover_first_guard(view, memory, q, cost, reason) end
++                    if window and not memory.cover_draw then
++                        memory.cover_draw = true
++                        for _ = 1, 1 do ai.random(0, 65535) end
++                        print("classic_lua cover.draw count=1")
++                    end
+                     if ok or window then count = 1 else why = reason or "policy" end
+                 end
+             end

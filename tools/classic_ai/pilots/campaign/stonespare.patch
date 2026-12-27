@@ -1,0 +1,34 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1112,9 +1112,12 @@
+ end
+
+ function P.alternate_defender(view, memory, um)
+-    if view.era < ERA.copper or view.time % 5000 > 1050 or not U.hire_for_jobs(memory)
+-            or view.army_count >= 8 or not D.home_under_attack(memory)
+-            or view.threat_strength <= view.army_strength or U.military_in_production_now(view) > 0 then return end
++    local rebuild = view.era == ERA.stone and memory.spears and memory.civ
++        and memory.civ.advancing and view.army_count < 6
++    if not rebuild and (view.era < ERA.copper or view.army_count >= 8
++            or not D.home_under_attack(memory) or view.threat_strength <= view.army_strength) then return end
++    if view.time % 5000 > 1050 or not U.hire_for_jobs(memory)
++            or U.military_in_production_now(view) > 0 then return end
+     local share, goal = P.reserve_share(view, memory)
+     if not goal or share ~= 1000 then return end
+     local deadline = P.reserve_deadline(view, goal)
+@@ -1123,10 +1126,14 @@
+     for _, spec in ipairs(view.costs or {}) do
+         if spec.military and not spec.building and (um.waiting[spec.type] or 0) == 0 then
+             local rank, resource = available_defender(view, memory, spec.type, goal, deadline, food)
+-            if rank and (not score or rank > score) then
++            if rank and (not rebuild or not resource) and (not score or rank > score) then
+                 best, score, draw = spec.type, rank, resource
+             end
+         end
++    end
++    if rebuild and best then
++        local stock, cost = ai.stock(), U.cost(best)
++        if stock.food - (cost.food or 0) < food or draws_on(stock, cost, 1, goal, 1000) then return end
+     end
+     if not best or start_production(view, memory, {class=best}, 1, true, "emergency") == 0 then return end
+     P.add_costs(memory, U.ledger_cost(best), 1)

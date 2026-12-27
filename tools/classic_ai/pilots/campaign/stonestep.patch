@@ -1,0 +1,17 @@
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -406,7 +406,13 @@
+             mi.fight[s.id] = time + 20000
+         end
+     elseif full_strength < required then
+-        if not remote and #citizens > 0 then cover_workers(mi, time, soldiers, raiders, x, y, contacts) end
++        if not remote and #citizens > 0 then
++            if memory.cp and memory.cp.era == ERA.stone and not memory.t.deathmatch
++                    and assessed > #soldiers and assessed > MAX_RAIDERS then
++                contacts = contacts or {}
++            end
++            cover_workers(mi, time, soldiers, raiders, x, y, contacts)
++        end
+         if #citizens > 0 then
+             add_zone(memory, x, y, time, "militia")
+             -- Retain the town alarm used by the raid planner. It is

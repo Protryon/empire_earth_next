@@ -1,0 +1,14 @@
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -72,9 +72,10 @@
+     print(string.format("classic_lua militia.zone at=%d,%d source=%s flee=0", x, y, source))
+ end
+
+ local function remote_raid(memory, victim)
+-    return memory.cp and memory.cp.era >= ERA.copper and memory.town_x and memory.town_x >= 0
++    return memory.cp and (memory.cp.era >= ERA.copper or memory.cp.era == ERA.stone and not memory.t.deathmatch)
++        and memory.town_x and memory.town_x >= 0
+         and not near(victim, memory.town_x, memory.town_y, 2 * HOME_RANGE)
+ end
+
+ local function nearest_first(list, x, y)

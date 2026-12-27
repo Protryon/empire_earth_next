@@ -1,0 +1,53 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1414,11 +1414,31 @@
+     return "batch"
+ end
+
++-- Check the projected wait after the next defender. Neither the
++-- purchase nor an unrelated shortage may assume future gathering
++-- for resources that are already behind.
++local function cover_first_guard(view, memory, q, cost, why)
++    if view.era ~= ERA.stone or not memory.spears or not U.hire_for_jobs(memory)
++            or not (memory.civ and memory.civ.advancing)
++            or view.army_count >= 6 or q.purpose == "raid"
++            or not why or why:sub(1,8) ~= "reserve_" then return end
++    local unit = R.class_of(q.class)
++    if not unit or unit.domain ~= "land" or unit.category ~= "soldier"
++            or not require("classic_lua.army").favorite_land_ok(q.class)
++            or view.stock.food - (cost.food or 0) < 2 * (U.cost(C.citizen).food or 0)
++            or U.military_in_production_now(view) > 0 then return end
++    local share, goal = P.reserve_share(view, memory)
++    if not goal or share ~= 1000 then return end
++    local deadline = P.reserve_deadline(view, goal)
++    if deadline < 90 or not P.can_refill(view, goal, cost, deadline + 75) then return end
++    return deadline
++end
++
+ local function fund(view, memory, jobs, room, hiring)
+     local civ = memory.civ
+     for _, job in ipairs(jobs) do
+         if room < 1 and not view.deferred then break end
+-        local q, why = job.order
++        local q, why, window = job.order
+         local due = math.min(q.n, job.n)
+         -- A promotion can open another training slot within 30 seconds.
+         local workers = purpose_of(q) == "workers"
+@@ -1440,11 +1460,15 @@
+                     why = "hiring"
+                 else
+                     local ok, reason = P.can_afford(view, memory, cost, 1, q.class)
+-                    if ok then count = 1 else why = reason or "policy" end
++                    if not ok then window = cover_first_guard(view, memory, q, cost, reason) end
++                    if ok or window then count = 1 else why = reason or "policy" end
+                 end
+             end
+             if count > 0 then
+-                local made = start_production(view, memory, q, count, false, job.reason)
++                local made = start_production(view, memory, q, count, window ~= nil, job.reason)
++                if made > 0 and window then
++                    print(string.format("classic_lua guard.refill class=%s wait=%d troops=%d", q.class, window, view.army_count))
++                end
+                 q.n, room, due = q.n - made, room - made, due - made
+                 if due > 0 and view.deferred then
+                     why = room < 1 and "cap" or made < count and "producer" or shortage(view, cost)

@@ -1,0 +1,15 @@
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -409,7 +409,11 @@
+         if not remote and #citizens > 0 then
+             if memory.cp and memory.cp.era == ERA.stone and not memory.t.deathmatch
+                     and assessed > #soldiers and assessed > MAX_RAIDERS then
+-                contacts = contacts or {}
++                if #soldiers > 0 and time >= (mi.cover_at or 0) and not mi.cover_draw then
++                    mi.cover_draw = true
++                    for _ = 1, 1 do ai.random(0, 65535) end
++                    print("classic_lua screen.draw count=1")
++                end
+             end
+             cover_workers(mi, time, soldiers, raiders, x, y, contacts)
+         end
