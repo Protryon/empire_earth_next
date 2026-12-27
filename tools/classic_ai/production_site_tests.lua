@@ -88,6 +88,42 @@ ai.find_site = function(class, x, y, opts)
 end
 local fx, fy = B.find_site(view, memory, C.siege_factory)
 assert(fx == 29 and fy == 20 and attempts == 5)
+
+-- One additional search per completed pass, cycling around the town.
+-- An exhausted budget must not advance past an untried area.
+memory.t.epoch_count = ERA.space + 1
+local probe = 0
+local old_enemy, old_danger = R.enemy_near, R.danger_at
+R.enemy_near = function(x, y) return x == 20 and y == 12 end
+R.danger_at = function(_, x, y) return x == 24 and y == 12 end
+ai.reach = function(a, b, x, y)
+    assert(a == 20 and b == 20)
+    return x ~= 16 or y ~= 12
+end
+ai.can_place = function(_, x, y) return x ~= 29 or y ~= 13 end
+ai.find_site = function(class, x, y, opts)
+    assert(class == C.siege_factory and opts.safe)
+    if opts.max ~= 2 then return end
+    assert(x == 12 + 4 * (probe % 5) and y == 12 + 4 * (probe // 5))
+    probe = probe + 1
+    -- An out-of-radius anchor, disconnected land, a visible enemy,
+    -- remembered danger, a blocked corner, then a usable site.
+    if probe == 1 then return 10, 10 end
+    return x, y
+end
+R.begin_step(view)
+for i = 1, 8 do R.find_site(C.siege_factory, 0, 0, {max=10, safe=true}) end
+assert(not B.find_site(view, memory, C.siege_factory) and R.site_budget_spent())
+assert(probe == 0 and not B.state(memory).factory_probe)
+for i = 1, 5 do
+    R.begin_step(view)
+    assert(not B.find_site(view, memory, C.siege_factory))
+    assert(probe == i)
+end
+R.begin_step(view)
+fx, fy = B.find_site(view, memory, C.siege_factory)
+assert(fx == 12 and fy == 16 and probe == 6)
+R.enemy_near, R.danger_at = old_enemy, old_danger
 memory.t.deathmatch = true
 find(C.siege_factory, ERA.bronze, true, 1)
 memory.t.deathmatch = false

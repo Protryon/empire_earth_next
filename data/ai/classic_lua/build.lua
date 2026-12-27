@@ -892,6 +892,29 @@ local function find_center_site(view, memory, class)
     end)
 end
 
+-- Each ring returns the first legal anchor. Its footprint can fail the
+-- tighter checks forever. Try one other part of town per completed
+-- search. A 5 by 5 grid of overlapping patches covers the inner town.
+local function factory_corner(view, memory, class, tx, ty)
+    local bm = M.state(memory)
+    local i = bm.factory_probe or 0
+    local dx, dy = i % 5 - 2, i // 5 - 2
+    local x, y = R.find_site(class, tx + dx * 4, ty + dy * 4, {max=2, safe=true})
+    if R.site_budget_spent() then return end
+    bm.factory_probe = (i + 1) % 25
+    if not x then return end
+    local d = d2(tx, ty, x, y)
+    if d >= 16 and d <= 144 and ai.reach(tx, ty, x, y)
+            and M.drop_footprint_fits(class, x, y) and not M.blocks_cutters(view, memory, class, x, y)
+            and not R.enemy_near(x, y) and not R.danger_at(memory, x, y) then
+        if view.time >= (bm.next_factory_log or 0) then
+            bm.next_factory_log = view.time + 60000
+            print(string.format("classic_lua factory.corner at=%d,%d probe=%d", x, y, i))
+        end
+        return x, y
+    end
+end
+
 local function first_factory(view, memory, class)
     return class == C.siege_factory and view.era >= ERA.bronze and U().hire_for_jobs(memory)
         and #ai.units{type = class, limit = 1} == 0
@@ -904,6 +927,8 @@ local function find_production_site(view, memory, class)
         local tx, ty = R.town(view)
         if tx then
             local x, y = close_to_town(view, memory, class, tx, ty, 4, 12)
+            if x or R.site_budget_spent() then return x, y end
+            x, y = factory_corner(view, memory, class, tx, ty)
             if x or R.site_budget_spent() then return x, y end
         end
     end
