@@ -1,6 +1,7 @@
 //! The GPU the game draws with: the wgpu instance, adapter, device and queue, chosen once from the `EE_WGPU_*`
-//! switches (DX12, else Vulkan, on Windows; WARP or the platform's software adapter when no GPU answers or
-//! `EE_WGPU_FALLBACK` asks for it; wgpu's empty backend in the headless simulation, which shows nothing).
+//! switches (Vulkan, else DX12, on Windows, but DX12 for an old NVIDIA driver; WARP or the platform's software adapter
+//! when no GPU answers or `EE_WGPU_FALLBACK` asks for it; wgpu's empty backend in the headless simulation, which shows
+//! nothing).
 
 use std::time::{Duration, Instant};
 
@@ -114,7 +115,7 @@ impl Gpu {
             },
             ..InstanceDescriptor::default()
         });
-        // Windows: DX12 (WARP without a GPU), else Vulkan; Linux: Vulkan; macOS: Metal
+        // Windows: Vulkan, else DX12 (WARP without a GPU); Linux: Vulkan; macOS: Metal
         let adapter = [false, true]
             .into_iter()
             .find_map(|fallback| {
@@ -126,6 +127,7 @@ impl Gpu {
                 .ok()
             })
             .ok_or(GpuError::NoAdapter)?;
+        let adapter = avoid_old_nvidia_vulkan(&instance, adapter, log);
         let (device, queue) = block_on(adapter.request_device(&DeviceDescriptor {
             label: None,
             // a texture pack's compressed files; without it they are decoded (textures.rs)
@@ -158,6 +160,37 @@ impl Gpu {
         }
     }
 }
+
+/// NVIDIA's Vulkan drivers before this version are left for DX12: 425.31, the last one for the mobile GTX 700 series,
+/// crashes in nvoglv64.dll when a match starts.
+const NVIDIA_VULKAN_MIN: u32 = 440;
+
+/// `adapter`, or NVIDIA's DX12 one when it is that of an old NVIDIA Vulkan driver. Without DX12 (Linux, or
+/// `EE_WGPU_BACKEND=vulkan`) it stays.
+fn avoid_old_nvidia_vulkan(instance: &Instance, adapter: Adapter, log: fn(&str)) -> Adapter {
+    let info = adapter.get_info();
+    if !old_nvidia_vulkan(&info) {
+        return adapter;
+    }
+    let dx12 = instance.enumerate_adapters(Backends::DX12).into_iter().find(|a| replaces_vulkan(&a.get_info()));
+    let choice = if dx12.is_some() { "DX12 instead" } else { "no DX12 to use instead" };
+    log(&format!("GX: old NVIDIA Vulkan driver {} ({}): {choice}", info.driver_info, info.name));
+    dx12.unwrap_or(adapter)
+}
+
+fn old_nvidia_vulkan(info: &wgpu::AdapterInfo) -> bool {
+    // the driver's version is "425.31"; one that cannot be read is not taken for an old one
+    let major = info.driver_info.split('.').next().and_then(|major| major.trim().parse::<u32>().ok());
+    info.backend == Backend::Vulkan && info.vendor == NVIDIA && major.is_some_and(|major| major < NVIDIA_VULKAN_MIN)
+}
+
+/// NVIDIA's own DX12 adapter, not WARP or another maker's.
+fn replaces_vulkan(info: &wgpu::AdapterInfo) -> bool {
+    info.backend == Backend::Dx12 && info.vendor == NVIDIA && info.device_type != DeviceType::Cpu
+}
+
+/// NVIDIA's PCI vendor number.
+const NVIDIA: u32 = 0x10de;
 
 /// How long a wait for the GPU lasts before it gives up.
 pub(crate) const GPU_WAIT_MS: u64 = 10_000;
@@ -289,6 +322,32 @@ mod tests {
         assert_eq!(limits.max_bind_groups, Limits::default().max_bind_groups);
         let limits = base_limits(&Limits::downlevel_webgl2_defaults());
         assert_eq!(limits.max_storage_buffers_per_shader_stage, 0);
+    }
+
+    #[test]
+    fn only_an_old_nvidia_vulkan_driver_gives_way_to_dx12() {
+        let adapter = |backend, vendor, driver_info: &str, device_type| wgpu::AdapterInfo {
+            name: String::new(),
+            vendor,
+            device: 0,
+            device_type,
+            driver: String::new(),
+            driver_info: driver_info.to_owned(),
+            backend,
+        };
+        let vulkan = |vendor, driver_info| {
+            old_nvidia_vulkan(&adapter(Backend::Vulkan, vendor, driver_info, DeviceType::DiscreteGpu))
+        };
+        assert!(vulkan(NVIDIA, "425.31"));
+        assert!(!vulkan(NVIDIA, "440.97"));
+        assert!(!vulkan(NVIDIA, "560.94"));
+        assert!(!vulkan(NVIDIA, "?"), "wgpu's text for an unknown version");
+        assert!(!vulkan(0x1002, "2.0.106"), "AMD numbers its drivers otherwise");
+        assert!(!old_nvidia_vulkan(&adapter(Backend::Dx12, NVIDIA, "425.31", DeviceType::DiscreteGpu)));
+        // the adapters of a GTX 780M's computer, WARP the last
+        assert!(replaces_vulkan(&adapter(Backend::Dx12, NVIDIA, "", DeviceType::DiscreteGpu)));
+        assert!(!replaces_vulkan(&adapter(Backend::Vulkan, NVIDIA, "425.31", DeviceType::DiscreteGpu)));
+        assert!(!replaces_vulkan(&adapter(Backend::Dx12, 0x1414, "", DeviceType::Cpu)));
     }
 
     #[test]
