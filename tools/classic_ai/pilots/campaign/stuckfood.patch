@@ -1,0 +1,11 @@
+--- a/data/ai/classic_lua/spears.lua
++++ b/data/ai/classic_lua/spears.lua
+@@ -38,7 +38,7 @@
+     local rm = R.state(memory)
+     local food = view.time >= 480000
+     if food then
+-        if #rm.lists.food > 12 then plan.food_check = nil; return end
++        if #rm.lists.food > 12 or view.stock.wood < 400 then plan.food_check = nil; return end
+         plan.food_check = plan.food_check or view.time + 180000
+         if view.time < plan.food_check or #rm.lists.food < 12 or (plan.food_searches or 0) >= 2 then return end
+     end

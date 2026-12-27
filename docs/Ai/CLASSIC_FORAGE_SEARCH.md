@@ -62,6 +62,103 @@ On all 16 unselected starts the immediate rule averaged −29 food
 and the delayed rule +16. Both medians were zero. Keep testing
 through Copper before treating this as general advice.
 
+## Default after the longer trials
+
+On Prehistoric land openings using the Spearman plan, Classic now
+gives ordinary expansion **three minutes** to find food before it
+uses another worker to explore. Start counting at minute eight.
+Each assignment review must see at most twelve workers on food and
+at least 400 wood. Reset the clock if either condition breaks. These
+are the conditions under which [purchasing](CLASSIC_PURCHASING.md)
+already slows hiring. No hiring limit or purchase priority changed.
+
+Send a scout only with a full twelve assigned, an idle worker,
+fewer than three active berry patches and no nearby herd returned
+by the hunt search. Use the existing home alarm, route and
+destination checks. Stay on the worker's continent within sixteen
+tiles of town. Allow at most two accepted moves, at least 45 seconds
+apart, and stop at minute fifteen. A refused move leaves the worker
+available. Earlier scouting for food and iron is unchanged.
+
+### Why require wood throughout the wait
+
+[At 80 minutes](results/classic_scout_patience_80.csv) the one-minute
+rule increased early staffing on Low starts but left Classic behind
+on 14 of the 19 affected maps. The table only counts games where the
+given rule sent a scout. Each cell shows mean and median changes.
+Food counts deliveries at minute 30. The lead deducts combat losses
+and [wood left in stock](CLASSIC_STOCKPILES.md) on both sides.
+
+| Wait without a wood floor | Starts | Food | Workers at 30 | Lead at 80 or earlier finish |
+|---|---:|---:|---:|---:|
+| One minute, Low | 19 | +38 / 0 | +1.4 / 0 | −3,568 / −2,311 |
+| Three minutes, Low | 12 | +26 / −5 | +1.2 / 0 | −2,016 / −1,029 |
+| Three minutes, High | 9 | +168 / +213 | +2.2 / +2 | +6,678 / +6,734 |
+
+The Low results have a counterpoint. Two early losses survived to
+the time limit under the one-minute rule, one under the three-minute
+rule. A last-second check for 400 wood still sent scouts on eight of
+the nineteen Low maps. Checking over the entire wait left all
+nineteen unchanged for the first 1,057 ticks and skipped one of
+the nine High games. This is a stock check in play. It does not
+read the lobby setting.
+
+### Three hours on the eight affected High starts
+
+The [long comparisons](results/classic_scout_patience_180.csv)
+isolate the scout on the [Stone mix](CLASSIC_OPENING_STOCK.md)
+before changes to construction. Only two of the eight maps were
+the original motivating cases. All ten scouts deposited again
+by minute 30. One was killed by that point. Together they made
+eleven trips and delivered 576 food after scouting. Other
+workers and subsequent decisions also contribute to the changes.
+
+| Measure | Mean difference | Median difference | Games higher |
+|---|---:|---:|---:|
+| Food at 30 | +155 | +154 | 5 |
+| Workers at 30 | +2.2 | +1.5 | 5 |
+| Minutes to Bronze, censored at shared end | +4.7 | +2.0 | 4 |
+| Military exchange | +14,102 | +14,908 | 7 |
+| Exchange at relative income after stored wood | +26,616 | +28,141 | 6 |
+| Own worker losses at replacement cost | −562 | −1,750 | 2 |
+| Workers still alive | +28.8 | +25 | 4 |
+| Soldiers still alive | +82.9 | +88.5 | 5 |
+| Lead after stored wood | +69,752 | +69,039 | 5 |
+| Lead excluding all wood | +67,803 | +65,128 | 5 |
+| Lead after all stock growth | +42,474 | +36,611 | 6 |
+
+3081 became a win at minute 161. Five games ran to time. Both
+losses stayed losses, with 3359 ending 55 minutes earlier despite
+better military trade. Three maps lost ground. Leaving out the
+largest gain still gives +49,134 mean lead after stored wood.
+The sample is conditional on a rare opening and includes maps used
+to devise the rule. These numbers cannot project an overall win rate.
+
+### Reproduce the longer checks
+
+Use the [same paired setup](#replay) as above. The control is
+`51bb236cef` as `decklive` or `mealbase`. For 3072 and 3081
+reuse the [Stone comparisons](CLASSIC_OPENING_STOCK.md#replay)
+as `slingready` and `decksling`, respectively. Use `foodlook`
+for the immediate trial `deckfood` and `holdmeal` for the
+one-minute trials `deckwait` and `waitfresh`. Apply `slowmeal`
+on top of `holdmeal` for the three-minute trial `waitthree`.
+Then try either `bankhunt` at departure or `stuckfood` for
+the entire wait. The latter is `mealtrial` in the long table.
+
+* Screen the previous cases plus 3268–3299 Low. Try three minutes
+  on the nineteen Low cases and the seven High cases including
+  3228 and 3263. Also screen 3300–3555 High for 900 seconds.
+  Six of those 256 fresh starts sent a scout with the three-minute
+  trial. Check the wood variants on the cases in the table.
+* Run the 80-minute pairs for 4,800 seconds. Repeat the eight
+  active High pairs with continuous wood for 10,800 seconds,
+  plus the earlier variants on 3072 and 3081. Check the 5,632
+  tick prefix of the active three-minute comparisons. Use
+  [opening_search.py](../../tools/classic_ai/pilots/recovery/opening_search.py)
+  on the paired reports. The [Lua checks](../../tools/classic_ai/food_scout_tests.lua)
+  cover clock resets, route danger, alarms, refused moves and the trip cap.
+
 ## Replay
 
 Use the [same simulator and opponent](CLASSIC_FRESH_STRATEGY.md#replay)

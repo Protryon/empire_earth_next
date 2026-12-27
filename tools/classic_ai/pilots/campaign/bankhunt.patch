@@ -1,0 +1,11 @@
+--- a/data/ai/classic_lua/spears.lua
++++ b/data/ai/classic_lua/spears.lua
+@@ -43,7 +43,7 @@
+         if view.time < plan.food_check or #rm.lists.food < 12 or (plan.food_searches or 0) >= 2 then return end
+     end
+     if #idle == 0 or view.time < (plan.next_scout or 0) then return end
+-    if food and #R.find_mines(view, memory, 1, true) > 0 then return end
++    if food and (view.stock.wood < 400 or #R.find_mines(view, memory, 1, true) > 0) then return end
+     local patches = 0
+     for _, c in ipairs(rm.centres) do
+         local u = c.active and R.find_resource_unit(c, "food")

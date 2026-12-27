@@ -1,0 +1,11 @@
+--- a/data/ai/classic_lua/spears.lua
++++ b/data/ai/classic_lua/spears.lua
+@@ -39,7 +39,7 @@
+     local food = view.time >= 480000
+     if food then
+         if #rm.lists.food > 12 then plan.food_check = nil; return end
+-        plan.food_check = plan.food_check or view.time + 60000
++        plan.food_check = plan.food_check or view.time + 180000
+         if view.time < plan.food_check or #rm.lists.food < 12 or (plan.food_searches or 0) >= 2 then return end
+     end
+     if #idle == 0 or view.time < (plan.next_scout or 0) then return end
