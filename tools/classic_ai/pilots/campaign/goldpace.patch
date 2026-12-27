@@ -1,0 +1,34 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1332,6 +1332,23 @@
+ -- with the next named era. The next slot may use different resources.
+ local function wait_for_upgrade(view, memory, field, stock, option, slot)
+     local line = lines[view.era + 1]
++    local price = option.price.gold or 0
++    if slot >= 2 and price > 0 and field >= 6 and line and memory.civ and memory.civ.advancing then
++        local share, goal = P.reserve_share(view, memory)
++        if share == 1000 and goal and stock.gold - price < (goal.gold or 0) then
++            local budget = {stock=stock, income=view.income}
++            local eta = P.reserve_deadline(budget, goal)
++            if not P.can_refill(budget, goal, {gold=price}, eta, true) then
++                local um = U.state(memory)
++                if um.support_age == view.epoch and view.time < um.support_again then
++                    print(string.format("classic_lua refill.support name=%s age=%d field=%d army=%d eta=%d",
++                        option.name, view.epoch, field, view.army_count, eta))
++                    return true
++                end
++                option.pause = math.min(600000, 120000 * price // math.max(1, view.income.gold or 0))
++            end
++        end
++    end
+     if not line or line[slot] == option.name or field < 24 or not memory.civ or not memory.civ.advancing
+         or view.threat_strength > 0 or D.home_under_attack(memory) then return false end
+     local share, goal = P.reserve_share(view, memory)
+@@ -1392,6 +1409,7 @@
+                     end
+                     if found then break end
+                 end
++                if o.pause then um.support_age, um.support_again = view.epoch, view.time + o.pause end
+                 if not found then P.add_costs(memory, U.ledger_cost(o.name), 1) end
+                 print(string.format("classic_lua army.refill name=%s tech=%d age=%d have=%d want=%d army=%d field=%d target=%d cap=%d requested=%d",
+                     o.name, o.tech, view.epoch, o.have, o.goal, view.army_count, field, total, view.population_cap, found and 1 or 0))

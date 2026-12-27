@@ -1,0 +1,21 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1332,6 +1332,18 @@
+ -- with the next named era. The next slot may use different resources.
+ local function wait_for_upgrade(view, memory, field, stock, option, slot)
+     local line = lines[view.era + 1]
++    if slot == 2 and line and field >= 6 and memory.civ and memory.civ.advancing then
++        local share, goal = P.reserve_share(view, memory)
++        if share == 1000 and goal and draws_on(stock, option.price, 1, goal, share) then
++            local budget = {stock=stock, income=view.income}
++            local eta = P.reserve_deadline(budget, goal)
++            if not P.can_refill(budget, goal, option.price, eta, true) then
++                print(string.format("classic_lua refill.rider name=%s age=%d field=%d army=%d eta=%d",
++                    option.name, view.era, field, view.army_count, eta))
++                return true
++            end
++        end
++    end
+     if not line or line[slot] == option.name or field < 24 or not memory.civ or not memory.civ.advancing
+         or view.threat_strength > 0 or D.home_under_attack(memory) then return false end
+     local share, goal = P.reserve_share(view, memory)

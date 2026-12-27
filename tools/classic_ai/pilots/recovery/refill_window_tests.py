@@ -1,6 +1,7 @@
 """Separate the first real change to paid orders from unfilled quotes."""
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -37,6 +38,37 @@ class RefillTests(unittest.TestCase):
         for skipped in [[], holds * 2, list(study.delays([marker()], 2, 10))]:
             with self.assertRaises(ValueError):
                 study.window(self.orders, skipped, self.before, self.after)
+
+    def test_riders_have_an_independent_horizon_and_floor(self):
+        row = (marker("cav03_horseman", army=5).replace("refill.wait", "refill.rider")
+               .replace("field=24", "field=6").replace("eta=90", "eta=600"))
+        self.assertEqual(list(study.delays([row], 2, 10)), [])
+        self.assertEqual(list(study.delays([row], 2, 10, "rider"))[0]["eta"], 600)
+        for bad in [row.replace("600", "601"), row.replace("field=6", "field=5"),
+                    row.replace("cav03", "inf03")]:
+            with self.assertRaises(ValueError):
+                list(study.delays([bad], 2, 10, "rider"))
+
+    def test_shared_support_wait_distinguishes_the_line(self):
+        def support(name):
+            line = marker(name).replace("refill.wait", "refill.support")
+            return list(study.delays([line], 2, 10, "support"))
+        self.assertEqual(support("gun_siege04_catapult")[0]["eta"], 90)
+        self.assertEqual(support("cav04_bronze_spear_cavalry")[0]["age"], 3)
+        with self.assertRaises(ValueError):
+            support("inf04_phalanx")
+
+    def test_only_count_complete_ten_minute_windows(self):
+        prices = {"gold": {"rider": 60, "line": 0}, "iron": {"rider": 0, "line": 30}, "all": {}}
+        with tempfile.TemporaryDirectory() as path:
+            d = Path(path)
+            (d / "game.log").write_text("")
+            names = ["line", "rider", "line"]
+            out = study.effects(d, 1, 30, 600030, names, prices)
+            self.assertEqual((out["replacement_gold"], out["replacement_iron"], out["exchange"]), (60, 60, 0))
+            for start in (None, 31):
+                short = study.effects(d, 1, start, 600030, names, prices)
+                self.assertEqual(short, dict.fromkeys(out))
 
     def test_validate_field_before_using_a_hold(self):
         with self.assertRaises(ValueError):
