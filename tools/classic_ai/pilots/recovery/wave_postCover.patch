@@ -1,0 +1,13 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -106,8 +106,8 @@
+         if b and (b.attack or 0) > 0 and b.type:find("tower") and ai.can_hurt(b.type, target.type) then
+             local d = R.d2(target.x, target.y, b.x, b.y)
+-            local safe = d >= 7^2 and d <= 18^2
++            local safe = d >= 3^2 and d * 10000 <= (b.range or 0)^2
+             if safe then
+                 for _, r in ipairs(raiders) do
+-                    if near(r, b.x, b.y, 6) then safe = false break end
++                    if near(r, b.x, b.y, 3) then safe = false break end
+                 end
+             end

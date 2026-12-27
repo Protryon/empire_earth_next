@@ -36,6 +36,9 @@ local function stage(m, now)
     end
     if not m.attack and now >= 18000 then
         m.attack = true
+        for i = 1, spec.initial or 0 do
+            spawn(spec.guard, spec.owner, 7, i-1-spec.initial//2)
+        end
         for i = 1, spec.count do
             local rank = i-1-spec.count//2
             if spec.count > 6 then
@@ -49,11 +52,61 @@ local function stage(m, now)
     end
     if spec.help > 0 and not m.relief and now >= 18000 + spec.delay then
         m.relief = true
-        for i = 1, spec.help do spawn(spec.guard, spec.owner, 7, i-1-spec.help//2) end
+        if (spec.initial or 0) > 0 then
+            for i = 1, spec.help - spec.initial do
+                spawn(spec.guard, spec.owner, 11+(i-1)//5, (i-1)%5-2)
+            end
+        else
+            for i = 1, spec.help do spawn(spec.guard, spec.owner, 7, i-1-spec.help//2) end
+        end
     end
 end
 
-local function direct(m, ids, defend)
+-- A small guard responds through Classic's normal worker defense.
+-- Once the rest of the guard arrives, send the group to the mine.
+local function respond(m, ids, now)
+    local group = require("lib.groups")
+    if not m.post then
+        m.post = {}
+        group.init(m.post)
+        m.known = {}
+    end
+    local joined = {}
+    for _, id in ipairs(ids) do
+        if not m.known[id] then
+            local u = assert(ai.unit(id))
+            print(string.format("mine.soldier id=%d type=%s x=%d y=%d hp=%d", id, u.type, u.x, u.y, u.hp))
+            m.known[id] = true
+            joined[#joined+1] = id
+            -- The first row spawns seven tiles from the mine and all
+            -- reinforcements spawn 11 or more tiles behind it.
+            if (u.x-spec.x)*spec.facing >= 10 then m.counter = true end
+        end
+    end
+    if #joined > 0 then
+        ai.take(joined)
+        ai.stance(joined, 0)
+    end
+    if not m.counter then return end
+    local g = m.guard and m.post.groups[m.guard]
+    if not g then
+        g = group.create(m.post, {role="army", task="defend", x=spec.x, y=spec.y, radius=10,
+            target=3-m.me, home_x=m.town_x, home_y=m.town_y})
+        g.mission, g.phase, g.state = 1, "task", "moving"
+        group.add(m.post, g, ids)
+        m.guard = g.id
+    elseif #joined > 0 then
+        group.add(m.post, g, joined)
+    end
+    group.committed = {}
+    local fighting = m.militia and m.militia.fight or {}
+    for _, id in ipairs(ids) do
+        if now < (fighting[id] or 0) then group.committed[id] = true end
+    end
+    group.step({time=now,town_x=m.town_x,town_y=m.town_y,enemies={}}, m.post, 0, true)
+end
+
+local function direct(m, ids, defend, now)
     if #ids == 0 then return end
     if not m.engaged then
         local n = defend and spec.help or spec.count
@@ -66,6 +119,20 @@ local function direct(m, ids, defend)
         ai.stance(ids, 0)
         if not defend then m.raiders = ids end
         m.engaged = true
+    end
+    if not defend and spec.formations == 1 then
+        local group = require("lib.groups")
+        if not m.raid then
+            m.raid = {}
+            group.init(m.raid)
+            local g = group.create(m.raid, {role="army", task="attack", x=spec.x, y=spec.y,
+                radius=10, target=spec.owner, home_x=spec.x-10*spec.facing, home_y=spec.y})
+            g.mission, g.phase, g.state = 2, "task", "moving"
+            group.add(m.raid, g, ids)
+        end
+        group.committed = {}
+        group.step({time=now,town_x=spec.x-10*spec.facing,town_y=spec.y,enemies={}}, m.raid, 0, true)
+        return
     end
     -- Keep pursuing the same target until it dies or disappears.
     -- Direct orders focus on citizens. The engine can still acquire
@@ -194,10 +261,14 @@ function M.step(view, m)
         events(m, view.time)
         policy.flee({time=view.time, town_x=m.town_x, town_y=m.town_y}, m)
         crew(view, m, troops)
-        direct(m, troops, true)
+        if (spec.initial or 0) > 0 then
+            if #troops > 0 then respond(m, troops, view.time) end
+        else
+            direct(m, troops, true)
+        end
     else
         ai.events()
-        direct(m, ai.units{category="soldier"}, false)
+        direct(m, ai.units{category="soldier"}, false, view.time)
         focus(m, view.time)
     end
     return {}

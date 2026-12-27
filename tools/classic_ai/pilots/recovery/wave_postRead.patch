@@ -1,0 +1,9 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -964,5 +964,5 @@
+     if time-p.at>8000 then return end
+     local site=ai.unit(p.tower)
+-    local attack=false
++    local attack=(#ai.keys(p.victims)<2)
+     if not site or site.player~=memory.me or not site.built or (site.attack or 0)==0 then attack=true end
+     local foes = {}

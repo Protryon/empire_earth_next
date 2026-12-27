@@ -1,0 +1,74 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -83,6 +83,57 @@
+ end
+
++-- One to three distant recruits can still join a fight already in
++-- progress. Give them a chance to meet if the whole army is absent.
++local function assemble(memory, mi, time, ids, raiders, target)
++    if #ids >= DEFENDERS or #raiders < 14 or not memory.cp or memory.cp.era < ERA.copper
++            or memory.t.deathmatch then return false end
++    for _, id in ipairs(ids) do
++        local s = ai.unit(id)
++        -- Keep the shooters and their escorts together. A bowman
++        -- can return fire where a lone melee unit has to close.
++        if not s or (s.range or 0) >= 150 then return false end
++        for _, enemy in ipairs(raiders) do
++            if near(s, enemy.x, enemy.y, 5) then return false end
++        end
++    end
++    if #ai.units{category="soldier", near={target.x, target.y, 6}, limit=2} >= 2 then return false end
++    local site
++    local tx, ty = memory.town_x, memory.town_y
++    if not tx or tx < 0 or not ty or ty < 0 then return false end
++    local best
++    for _, id in ipairs(ai.units{category="building", built=true, near={tx, ty, HOME_RANGE}}) do
++        local b = ai.unit(id)
++        if b and (b.attack or 0) > 0 and b.type:find("tower") and ai.can_hurt(b.type, target.type) then
++            local d = R.d2(target.x, target.y, b.x, b.y)
++            local safe = d >= 7^2 and d <= 18^2
++            if safe then
++                for _, r in ipairs(raiders) do
++                    if near(r, b.x, b.y, 6) then safe = false break end
++                end
++            end
++            if safe and (not best or d < best) then
++                for _, uid in ipairs(ids) do
++                    local s = ai.unit(uid)
++                    if not ai.reach(s.x, s.y, b.x, b.y) then safe = false break end
++                end
++                if safe then site, best = b, d end
++            end
++        end
++    end
++    if not site then return false end
++    local going = {}
++    for _, uid in ipairs(ids) do
++        if not near(ai.unit(uid), site.x, site.y, 3) then going[#going + 1] = uid end
++    end
++    if #going > 0 and ai.move(going, site.x, site.y, {forced=false}) ~= "ok" then return false end
++    mi.fight = mi.fight or {}
++    for _, id in ipairs(ids) do mi.fight[id] = math.max(mi.fight[id] or 0, time + 12000) end
++    print(string.format("classic_lua militia.assemble first=%d n=%d at=%d,%d raiders=%d tower=%d",
++        ids[1], #ids, target.x, target.y, #raiders, site and site.id or 0))
++    return true
++end
++
+ -- Send a nearby screen when the raiders are too strong for the militia.
+-local function cover_workers(mi, time, soldiers, raiders, x, y)
++local function cover_workers(memory, mi, time, soldiers, raiders, x, y)
+     if #soldiers == 0 or time < (mi.cover_at or 0) then return end
+     mi.cover_at = time + 8000
+@@ -101,4 +152,5 @@
+     end
+     if #ids == 0 then return end
++    if assemble(memory, mi, time, ids, raiders, target) then return end
+     local code, _, n = ai.attack(ids, target.id)
+     if code ~= "ok" or (n or 0) == 0 then return end
+@@ -305,5 +357,5 @@
+         end
+     elseif full_strength < required then
+-        if not remote and #citizens > 0 then cover_workers(mi, time, soldiers, raiders, x, y) end
++        if not remote and #citizens > 0 then cover_workers(memory, mi, time, soldiers, raiders, x, y) end
+         if #citizens > 0 then
+             add_zone(memory, x, y, time, "militia")

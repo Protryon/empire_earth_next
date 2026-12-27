@@ -1,0 +1,9 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -122,5 +122,5 @@
+     end
+     if not site then return false end
+-    local scale = math.min(3, (site.range or 0)/100) / math.sqrt(best)
++    local scale = math.min(5, (site.range or 0)/100) / math.sqrt(best)
+     local x = math.floor(0.5 + site.x + (target.x - site.x) * scale)
+     local y = math.floor(0.5 + site.y + (target.y - site.y) * scale)

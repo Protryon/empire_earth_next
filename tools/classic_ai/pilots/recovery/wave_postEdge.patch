@@ -1,0 +1,21 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -122,9 +122,16 @@
+     end
+     if not site then return false end
++    local scale = math.min(3, (site.range or 0)/100) / math.sqrt(best)
++    local x = math.floor(0.5 + site.x + (target.x - site.x) * scale)
++    local y = math.floor(0.5 + site.y + (target.y - site.y) * scale)
++    local tile = ai.tile(x, y)
++    if not tile or (tile.continent or 0) <= 0 then return false end
+     local going = {}
+     for _, uid in ipairs(ids) do
+-        if not near(ai.unit(uid), site.x, site.y, 3) then going[#going + 1] = uid end
++        local s = ai.unit(uid)
++        if not ai.reach(s.x, s.y, x, y) then return false end
++        if not near(s, x, y, 1) then going[#going + 1] = uid end
+     end
+-    if #going > 0 and ai.move(going, site.x, site.y, {forced=false}) ~= "ok" then return false end
++    if #going > 0 and ai.move(going, x, y, {forced=false}) ~= "ok" then return false end
+     mi.fight = mi.fight or {}
+     for _, id in ipairs(ids) do mi.fight[id] = math.max(mi.fight[id] or 0, time + 12000) end

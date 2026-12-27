@@ -1,0 +1,68 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -122,9 +122,8 @@
+     end
+     if not site then return false end
+-    local going = {}
+-    for _, uid in ipairs(ids) do
+-        if not near(ai.unit(uid), site.x, site.y, 3) then going[#going + 1] = uid end
+-    end
+-    if #going > 0 and ai.move(going, site.x, site.y, {forced=false}) ~= "ok" then return false end
++    if mi.check_post then return false end
++    local foes = {}
++    for _, r in ipairs(raiders) do foes[r.id] = true end
++    mi.check_post = {at=time, ids=ids, tower=site.id, enemy=target.id, foes=foes, victims={}}
+     mi.fight = mi.fight or {}
+     for _, id in ipairs(ids) do mi.fight[id] = math.max(mi.fight[id] or 0, time + 12000) end
+@@ -951,5 +950,51 @@
+
+ -- The micro step answers hits on citizens and fishing boats.
++local function revisit(memory, events, time)
++    local mi = memory.militia
++    local p = mi and mi.check_post
++    if not p then return end
++    for _, e in ipairs(events) do
++        if e.kind=="attacked" and (e.damage or 0)>0 and p.foes[e.attacker] then
++            local u=ai.unit(e.unit)
++            if u and u.category=="citizen" and u.player==memory.me then p.victims[e.unit]=true end
++        end
++    end
++    if time - p.at < 3000 then return end
++    mi.check_post=nil
++    if time-p.at>8000 then return end
++    local site=ai.unit(p.tower)
++    local attack=false
++    if not site or site.player~=memory.me or not site.built or (site.attack or 0)==0 then attack=true end
++    local foes = {}
++    for _, id in ipairs(ai.keys(p.foes)) do
++        local u=ai.unit(id)
++        if u and (u.hp or 0)>0 then foes[#foes+1]=u end
++    end
++    if #foes==0 then return end
++    local ids, going={},{}
++    local nearest,dist
++    for _,id in ipairs(p.ids) do
++        local s=ai.unit(id)
++        if s and s.player==memory.me and (s.hp or 0)>0 then
++            ids[#ids+1]=id
++            if site and not near(s,site.x,site.y,3) then going[#going+1]=id end
++            for _, f in ipairs(foes) do
++                local ds=R.d2(s.x,s.y,f.x,f.y)
++                if ds<=5^2 then attack=true end
++                if not dist or ds<dist then nearest,dist=f,ds end
++            end
++        end
++    end
++    if not nearest then return end
++    if attack then
++        ai.attack(ids,nearest.id)
++    elseif #going>0 then
++        ai.move(going,site.x,site.y,{forced=false})
++    end
++    print(string.format("classic_lua militia.recheck attack=%d hurt=%d n=%d",attack and 1 or 0,#ai.keys(p.victims),#ids))
++end
++
+ function M.on_events(memory, events, time)
++    revisit(memory,events,time)
+     local personality = memory.t ~= nil and memory.t.personality or nil
+     if personality == nil then

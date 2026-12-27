@@ -43,6 +43,64 @@ def check(case, rows):
 
 
 class Mines(unittest.TestCase):
+    def test_reinforce_both_seats_with_and_without_attack_groups(self):
+        panel = list(m.waves([217, 218], ["home", "rally"]))
+        self.assertEqual(len(panel), 192)
+        self.assertEqual({(x.seat, x.facing) for x in panel}, {(1, 1), (2, -1)})
+        self.assertEqual(len({x.encounter() for x in panel}), 96)
+        for a, b in zip(panel[::2], panel[1::2]):
+            self.assertEqual(a.encounter(), b.encounter())
+            self.assertEqual(a, m.Case(**a.record()))
+            self.assertIn(a.settings()["initial"], (1, 3))
+            self.assertIn(a.settings()["formations"], (0, 1))
+            m.run.literal(a.settings()["formations"])
+        old = example()[0]
+        self.assertNotIn("initial", old.record())
+        self.assertNotIn("formations", old.record())
+        for invalid in (dict(initial=True), dict(initial=4), dict(delay=7000), dict(tower=0),
+                        dict(count=10), dict(help=1), dict(formations=1), dict(approach=-1)):
+            with self.assertRaises(ValueError):
+                replace(panel[0], **invalid)
+
+    def test_distinguish_the_first_guard_from_reinforcements(self):
+        old, log = example()
+        case = replace(old, count=20, initial=1, delay=12000, help=12, tower=7, tower_y=5)
+        lines = ["EE-AI 1000 p1 next next.print mine.tower id=17 x=65 y=63 range=500 attack=75",
+                 "EE-AI 25000 p1 - next.print classic_lua militia.assemble first=16 n=1 raiders=18 tower=17",
+                 "EE-AI 33000 p1 next next.cmd attack n=2 a=20 first=40 result=ok",
+                 "EE-AI 33000 p1 - next.print classic_lua militia.screen sent=2 at=58,58 raiders=18",
+                 "EE-AI 33500 p1 combat hit source=40 victim=20 owner=2 hp=55"]
+        for row in log:
+            row = row.replace(old.settings()["token"], case.settings()["token"])
+            if "mine.soldier id=16 " in row:
+                row = row.replace("22000", "19000")
+            if "mine.focus " in row:
+                row += "".join(f",{i}:0" for i in range(21, 40))
+            lines.append(row)
+        for i in range(1, 20):
+            lines.append(f"EE-AI 18900 p2 next next.print mine.soldier id={20+i} type={case.raider} "
+                         f"x={53-i//5} y={56+i%5} hp=200")
+        for i in range(11):
+            lines.append(f"EE-AI 31000 p1 next next.print mine.soldier id={40+i} type={m.spec.PIKE} "
+                         f"x={69+i//5} y={56+i%5} hp=150")
+        lines.sort(key=lambda line: int(line.split()[1]))
+        data, _ = check(case, lines)
+        self.assertEqual((data["first_damage"], data["relief_damage"], data["guard_damage"]), (80, 55, 135))
+        self.assertEqual((data["initial_left"], data["miners_at_relief"]), (1, 6))
+        self.assertEqual((data["screens"], data["assemblies"]), (1, 1))
+        self.assertEqual(data["military_exchange"], 0)
+        loss = [*lines, f"EE-AI 89900 p1 next next.death unit={m.spec.PIKE} id=40"]
+        self.assertEqual(check(case, loss)[0]["military_exchange"], -m.spec.prices()[m.spec.PIKE])
+        moved = [row.replace("x=65 y=58 hp=150", "x=64 y=58 hp=150") for row in lines]
+        self.assertNotEqual(data["opening"], check(case, moved)[0]["opening"])
+        for a, b in (("33500 p1 combat", "28500 p1 combat"), ("guard=16", "guard=40"),
+                     ("first=16 n=1", "first=40 n=1"), ("31000 p1 next next.print mine.soldier id=41",
+                                                        "21000 p1 next next.print mine.soldier id=41"),
+                     ("first=16 n=1", "first=16 n=2"), ("a=20 first=40", "a=10 first=40"),
+                     ("a=20 first=40", "a=20 first=10"), ("tower=17", "tower=79"), ("sent=2 at=", "sent=3 at=")):
+            with self.assertRaises(ValueError, msg=a):
+                check(case, [line.replace(a, b) for line in lines])
+
     def test_tower_before_enemy_roll_call_and_receipt(self):
         case, rows = example()
         front = replace(case, tower=-3, tower_y=0)

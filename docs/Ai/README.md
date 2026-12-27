@@ -45,6 +45,7 @@ to its own [result tables](results/).
 * [Spend spare income on soldiers while saving for Bronze](CLASSIC_BRONZE_BUDGET.md).
 * [Choose a safer idle center for new citizens and follow their first deliveries](CLASSIC_HIRING_CENTERS.md).
 * [Replace a lost barracks and follow the first new spearmen into combat](CLASSIC_BARRACKS_RECOVERY.md).
+* [Test a small guard and late reinforcements against two kinds of raid](CLASSIC_GUARD_WAVES.md).
 * [Test short mine dodges and measure the time a raider spends chasing one worker](CLASSIC_MINER_DEFENSE.md).
 * [Trace how a builder's death could close the worker's old mine](CLASSIC_MINE_HANDOFF.md).
 * [Keep replacement workers off a mine road under attack](CLASSIC_ROAD_WORKERS.md).

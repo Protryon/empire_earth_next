@@ -1,0 +1,9 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -128,5 +128,5 @@
+     if #going > 0 and ai.move(going, site.x, site.y, {forced=false}) ~= "ok" then return false end
+     mi.fight = mi.fight or {}
+-    for _, id in ipairs(ids) do mi.fight[id] = math.max(mi.fight[id] or 0, time + 12000) end
++    for _, id in ipairs(ids) do mi.fight[id] = math.max(mi.fight[id] or 0, time + 4000) end
+     print(string.format("classic_lua militia.assemble first=%d n=%d at=%d,%d raiders=%d tower=%d",
+         ids[1], #ids, target.x, target.y, #raiders, site and site.id or 0))
