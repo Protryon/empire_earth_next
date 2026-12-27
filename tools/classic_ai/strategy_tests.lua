@@ -136,6 +136,38 @@ do
     view.threat_strength = 0
     local status, sent, expect = S.raid(view, memory)
     assert(status == "sent" and sent == 20 and expect == 14, "count only the accepted roster")
+    do
+        local G = require("lib.groups")
+        local place, ready, x, y = G.raid_place, 9, 40, 30
+        function G.raid_place() return x, y end
+        function A.muster(_, ids)
+            for i = 1, ready do ids[i] = i end
+            return ready
+        end
+        local enemy = {player=3, town_x=40, town_y=30}
+        local raiders = {role="pool", state="arrived", units={1,2,3,4,5,6,7,8,9,10}}
+        local town = {army={groups={raiders}}, spears={}}
+        local scan = {time=2000000, town_x=5, town_y=10, era=ERA.stone, threat_strength=0, enemies={enemy}}
+        local function check(reason, have, need)
+            scan.time = scan.time + A.RAID.check_ms
+            local why, n, required = S.raid(scan, town)
+            assert(why == reason and n == have and required == need)
+        end
+        check("muster", 9, 10)  -- one garrisoned
+        ready = 10
+        check("no_outpost", 10, 16)  -- only the town is known
+        x, y = nil, nil
+        check("no_outpost", 10, 16)
+        scan.threat_strength, scan.army_strength = 1, 5
+        check("muster", 10, 16)
+        x, y, scan.threat_strength = 34, 22, 0
+        function A.send_raid(_, _, _, ids, e, _, gx, gy)
+            assert(#ids == 7 and e == enemy and gx == x and gy == y)
+            return #ids
+        end
+        check("sent", 7, 7)
+        G.raid_place = place
+    end
     A.muster, A.raid_target, A.send_raid = old_muster, old_target, old_send
     view.time = view.time + A.PUSH.check_ms
     roster[24] = 24

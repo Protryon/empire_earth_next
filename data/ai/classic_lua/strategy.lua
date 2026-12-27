@@ -465,7 +465,10 @@ function M.raid(view, memory)
         end
     end
     if not e then
-        if available < o.min then return "muster", available, o.min end
+        -- Ten soldiers suffice only for an exposed gathering site. If
+        -- there isn't one, the larger town raid still needs its full force.
+        if small and available >= 10 and available < o.min then return "no_outpost", available, o.min end
+        if available < o.min then return "muster", available, small and 10 or o.min end
         e, warning = ARMY.raid_target(view, memory, a, eligible)
     end
     if not e then return "target" end
