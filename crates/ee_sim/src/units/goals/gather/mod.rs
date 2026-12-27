@@ -39,14 +39,13 @@ const WAIT_RANGE_SQUARED: f32 = 36.0;
 const NO_PATH_DISTANCE: f32 = 10000.0;
 
 impl super::step::UnitStep<'_> {
-    /// A repeated collision ends this route. Keep a live human fishing
-    /// order so the boat can look for another school or deliver its load.
-    /// Leave the normal path-attempt limit intact until work resumes.
-    pub(super) fn retry_fishing(&mut self, goal: Option<GoalId>) -> Option<EEUnitActionID> {
+    fn fishing_action(&self, goal: Option<GoalId>) -> Option<EEUnitActionID> {
         let goal = goal?;
         let (worker, class) = super::rec::unit_and_class_in(self.world, self.handle)?;
         if class?.fields.category != EEUnitCategory::kUnitCategoryNavalCitizen
             || !worker.rts.is_valid
+            || worker.rts.is_queued_for_delete
+            || worker.complex.is_disabled
             || worker.complex.container.is_some()
             || worker.complex.goal_state != Some(goal)
             || !self.world.player(worker.rts.player?)?.is_human()
@@ -65,12 +64,64 @@ impl super::step::UnitStep<'_> {
         };
         // Idle retires only the current job and starts the next Shift
         // order. Clearing the whole queue here would discard that order.
-        let next = if queue.len() > 1 { EEUnitActionID::kActionIdle } else { action };
+        Some(if queue.len() > 1 { EEUnitActionID::kActionIdle } else { action })
+    }
+
+    fn clear_fishing_route(&mut self) {
         self.drop_path();
-        let cx = &mut self.world.units_mut().get_mut(self.key?)?.complex;
-        cx.collision_state = 0;
-        cx.has_arrived = false;
-        Some(next)
+        if let Some(worker) = self.key.and_then(|key| self.world.units_mut().get_mut(key)) {
+            worker.complex.collision_state = 0;
+            worker.complex.has_arrived = false;
+        }
+    }
+
+    /// A repeated collision ends this route. Keep the path-attempt limit
+    /// intact while trying to recover immediately.
+    pub(super) fn retry_fishing(&mut self, goal: Option<GoalId>) -> Option<EEUnitActionID> {
+        let action = self.fishing_action(goal)?;
+        self.clear_fishing_route();
+        Some(action)
+    }
+
+    /// A short path or exhausted route budget would normally retire this
+    /// job. Use the gather goal's saved inactive flag and clock to wait
+    /// for traffic to clear. Do not keep a separate order across Stop.
+    pub(super) fn defer_fishing(&mut self) -> bool {
+        let Some(worker) = self.world.units().get_by_handle(self.handle) else { return false };
+        let Some(goal) = worker.complex.goal_state else { return false };
+        if !worker.complex.is_citizen
+            || !matches!(
+                self.fishing_action(Some(goal)),
+                Some(EEUnitActionID::kActionFindNewResource | EEUnitActionID::kActionFindNewStorage)
+            )
+        {
+            return false;
+        }
+        if let Some(motion) = self.motion() {
+            motion.stop_for_collision();
+        }
+        self.clear_fishing_route();
+        let now = self.world.game_time_ms();
+        let order = self.world.goals_mut().get_mut(goal).expect("current gather goal");
+        order.is_active = false;
+        order.start_time = now;
+        true
+    }
+
+    /// Called only for an inactive gather goal. Other workers retire it as
+    /// usual. A Shift follow-up also takes priority during the delay.
+    pub(super) fn resume_gather(&mut self, goal: Option<GoalId>, now: u32) -> Option<EEUnitActionID> {
+        const RETRY_MS: u32 = 3000;
+        let action = self.fishing_action(goal).unwrap_or(EEUnitActionID::kActionIdle);
+        if action != EEUnitActionID::kActionIdle {
+            let order = self.world.goals_mut().get_mut(goal)?;
+            if now.wrapping_sub(order.start_time) < RETRY_MS {
+                return None;
+            }
+            order.is_active = true;
+            order.path_attempts = 0;
+        }
+        Some(action)
     }
 }
 

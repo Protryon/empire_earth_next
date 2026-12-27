@@ -422,7 +422,7 @@ fn base(u: &mut ActionReads<'_>, sim_world: &mut crate::World) {
         EEUnitActionID::kActionDead => u.mark_dead(sim_world),
         EEUnitActionID::kActionPrepareToMove => {
             if u.host.path_attempts_exceeded(sim_world) {
-                u.start_idle(sim_world);
+                u.give_up_path(sim_world);
             } else {
                 u.path_to_goal(sim_world);
             }

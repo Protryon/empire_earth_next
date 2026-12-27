@@ -188,24 +188,28 @@ impl goal_obj::GoalMutation for GatherPath {
         use super::super::gather::PathEnd;
         let Self { unit, goal } = self;
         let worker = world.units().get_by_handle(unit).expect("a live worker");
-        let point = worker
-            .waypoints
-            .as_deref()
-            .and_then(|path| path.back())
-            .expect("the unit's path has a last waypoint")
-            .location;
-        let end = super::super::gather::state_in(world, goal).path_end(point, |storage| {
-            let s = crate::world::UnitView::from_world_handle(world, storage).expect("a unit handle");
-            let c = s.complex_unit_in(world).expect("a storage's complex unit");
-            let range = inner_sphere(world, &s) * std::f32::consts::SQRT_2;
-            distance_squared_2d(world, &c, point[0], point[1]) <= range * range
-        });
-        let active = match end {
-            PathEnd::Active(flag) => flag,
-            PathEnd::Resource(resource) => {
-                super::super::uu_direct::within_reach_in(world, Some(unit), Some(resource), Some(point))
+        // Failed searches can also deliver no usable waypoint.
+        let active = worker.waypoints.as_deref().and_then(|path| path.back()).is_some_and(|last| {
+            let point = last.location;
+            let end = super::super::gather::state_in(world, goal).path_end(point, |storage| {
+                let s = crate::world::UnitView::from_world_handle(world, storage).expect("a unit handle");
+                let c = s.complex_unit_in(world).expect("a storage's complex unit");
+                let range = inner_sphere(world, &s) * std::f32::consts::SQRT_2;
+                distance_squared_2d(world, &c, point[0], point[1]) <= range * range
+            });
+            match end {
+                PathEnd::Active(flag) => flag,
+                PathEnd::Resource(resource) => {
+                    super::super::uu_direct::within_reach_in(world, Some(unit), Some(resource), Some(point))
+                }
             }
-        };
+        });
+        if !active
+            && worker.complex.goal_state == Some(goal)
+            && crate::units::step::UnitStep::for_tick(world, unit).defer_fishing()
+        {
+            return;
+        }
         GoalUpdate::Active(active).apply_in(world.goals_mut(), goal);
     }
 }

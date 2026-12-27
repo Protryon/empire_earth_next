@@ -350,7 +350,14 @@ impl AiStep {
                     self.id = unit.id;
                     self.before = [unit.state.command as u32, unit.state.next_trigger_time as u32, time as u32];
                     self.capture = step.capture;
-                    if let Some(action) = step.gather_action(&unit) {
+                    if let Some(mut action) = step.gather_action(&unit) {
+                        if action == EEUnitActionID::kActionIdle {
+                            let Some(next) = step.resume_gather(unit.goal, time as u32) else {
+                                self.out.path = 3;
+                                continue;
+                            };
+                            action = next;
+                        }
                         self.out.path = 1;
                         self.out.action = action;
                         self.phase = Phase::AfterStart { check_idle: false };
@@ -385,6 +392,16 @@ impl AiStep {
                             return Some(Effect::DropGoals);
                         }
                         Evaluation::Command(action) => {
+                            // A failed detour would otherwise enter the generic
+                            // return-to-contact decision and then go idle.
+                            if !after_drop
+                                && self.before[0] == EEUnitActionID::kActionRepathAroundObstacle as u32
+                                && script::action_kind_in(&step.world.scripts, action)
+                                    == Some(EEUnitActionID::kActionShouldIReturnToInitialContactLocation)
+                                && step.defer_fishing()
+                            {
+                                continue;
+                            }
                             self.phase = Phase::AfterCamouflage(action);
                             return Some(Effect::Camouflage(action));
                         }
@@ -808,6 +825,135 @@ mod tests {
         world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
         world.units_mut().get_mut(id).unwrap().unit.unit_class = Some(class);
         assert!(matches!(ai.tick(&mut world, unit, None), Break(Some(_))));
+    }
+
+    fn fishing_boat(w: &mut crate::World) -> (crate::ids::UnitId, crate::ids::UnitHandle, crate::ids::GoalId) {
+        use crate::unit_ids::EEUnitCategory;
+        use crate::units::{
+            gather::Edit, goal_obj::GoalSeed, goals::EeUnitsGoalQueue, player_kind::EeUnitsPlayerKindTag,
+        };
+        w.set_standalone_rate(40, 1.);
+        w.goals_mut().enable_fixture_orders();
+        let player = crate::ids::PlayerId::new(1).unwrap();
+        let mut human = Box::new(crate::world::Player::new());
+        human.kind.kind = EeUnitsPlayerKindTag::Human;
+        w.set_player(player, human);
+        let class = ee_data::known::unit::S02_FISHING_BOAT_STONE;
+        let mut boat = crate::world::UnitClass::new();
+        boat.fields.category = EEUnitCategory::kUnitCategoryNavalCitizen;
+        boat.fields.domains = crate::unit_ids::Domains::SEA;
+        w.unit_classes_mut().insert(class, boat);
+        let command = action(w, EEUnitActionID::kActionPrepareToMove, vec![]);
+        let (key, unit) = add_unit(w, command);
+        let goal = GoalSeed::Gather { resource: None, storage: None }.insert_in(w, false).unwrap();
+        let boat = w.units_mut().get_mut(key).unwrap();
+        boat.rts.is_valid = true;
+        boat.rts.player = Some(player);
+        boat.unit.unit_class = Some(class);
+        boat.unit.hit_points = 20;
+        boat.waypoints = Some(Box::default());
+        boat.complex.is_citizen = true;
+        boat.complex.goal_state = Some(goal);
+        boat.push_owned_goal_queue(Box::new(EeUnitsGoalQueue::default()));
+        boat.owned_goal_queue_mut(0).unwrap().goals = vec![Some(goal)];
+        Edit::WaitingArea([59., 128., 0.]).apply_in(w.goals_mut(), goal);
+        Edit::Wait.apply_in(w.goals_mut(), goal);
+
+        (key, unit, goal)
+    }
+
+    fn boat_tick(w: &mut crate::World, unit: crate::ids::UnitHandle, now: i32) -> Option<Effect> {
+        w.update_physics(|p| p.game_time = now);
+        AiStep::new().advance(UnitStep::for_tick(w, unit), None)
+    }
+
+    #[test]
+    fn clipped_fishing_routes_wait_then_resume_without_retiring_the_job() {
+        use crate::units::{
+            gather::GatherHost,
+            rust_goal::{EeUnitsGoalHost, OpHost},
+        };
+        use crate::world::game_hooks::{GameWorld, TestOwner};
+        use EEUnitActionID::*;
+
+        let owner: &dyn GameWorld = &TestOwner::default();
+        let table = EeUnitsGoalHost::default();
+        let mut host = OpHost::with_owner(&table, owner);
+        owner.update(|w| {
+            let (key, unit, goal) = fishing_boat(w);
+            for (start, cargo, has_path, next) in [
+                (10000, 0, true, kActionFindNewResource),
+                (20000, 5, true, kActionFindNewStorage),
+                (30000, 5, false, kActionFindNewStorage),
+            ] {
+                w.units_mut().get_mut(key).unwrap().unit.resource_amount = cargo;
+                w.goals_mut().get_mut(goal).unwrap().path_attempts = 4;
+                w.update_physics(|p| p.game_time = start);
+                if has_path {
+                    UnitStep::for_tick(w, unit).append_waypoint([57., 121., 0.], false);
+                    assert_eq!(w.units().get(key).unwrap().waypoints.as_ref().unwrap().len(), 1);
+                }
+                host.path_taken(goal, unit, w);
+                assert!(!w.goals().get(goal).unwrap().is_active);
+                assert_eq!(boat_tick(w, unit, start + 1), None);
+                assert_eq!(boat_tick(w, unit, start + 2999), None);
+                assert_eq!(w.goals().get(goal).unwrap().path_attempts, 4);
+                assert_eq!(boat_tick(w, unit, start + 3000), Some(Effect::Start(next)));
+                let boat = w.units().get(key).unwrap();
+                assert_eq!(boat.owned_goal_queue(0).unwrap().goals, [Some(goal)]);
+                assert_eq!(boat.unit.resource_amount, cargo);
+                assert!(boat.waypoints.as_ref().is_none_or(|path| path.is_empty()));
+                assert!(w.goals().get(goal).unwrap().is_active);
+                assert_eq!(w.goals().get(goal).unwrap().path_attempts, 0);
+            }
+        });
+    }
+
+    #[test]
+    fn failed_fishing_detour_waits_instead_of_returning_to_contact() {
+        use EEUnitActionID::*;
+        let mut world = crate::World::new();
+        let (key, unit, goal) = fishing_boat(&mut world);
+        let give_up = action(&mut world, kActionShouldIReturnToInitialContactLocation, vec![]);
+        let failure = Trigger {
+            true_id: kActionShouldIReturnToInitialContactLocation,
+            ..triggered(&[EEUnitTriggerID::kTriggerAlwaysTrue], give_up)
+        };
+        let repath = action(&mut world, kActionRepathAroundObstacle, vec![failure]);
+        UnitEdit::Command(repath).apply_in(&mut world, unit);
+        assert_eq!(boat_tick(&mut world, unit, 1000), None);
+        assert!(!world.goals().get(goal).unwrap().is_active);
+        assert_eq!(crate::world::UnitView::from_world_id(&world, key).unwrap().command_key(), repath);
+        assert_eq!(boat_tick(&mut world, unit, 3999), None);
+        assert_eq!(boat_tick(&mut world, unit, 4000), Some(Effect::Start(kActionFindNewResource)));
+    }
+
+    #[test]
+    fn a_fishing_retry_obeys_shift_stop_and_owner_changes() {
+        use crate::units::player_kind::EeUnitsPlayerKindTag;
+        let mut world = crate::World::new();
+        let (key, unit, goal) = fishing_boat(&mut world);
+        world.update_physics(|p| p.game_time = 300);
+        let next = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
+        assert!(UnitStep::for_tick(&mut world, unit).defer_fishing());
+        let boat = world.units_mut().get_mut(key).unwrap();
+        let owner = boat.rts.player.unwrap();
+        boat.owned_goal_queue_mut(0).unwrap().goals.push(Some(next));
+        // Idle finishes only the current job. The queued move can run immediately.
+        assert_eq!(boat_tick(&mut world, unit, 301), Some(Effect::Start(EEUnitActionID::kActionIdle)));
+        assert_eq!(world.units().get(key).unwrap().owned_goal_queue(0).unwrap().goals, [Some(goal), Some(next)]);
+        assert!(!UnitStep::for_tick(&mut world, unit).defer_fishing());
+
+        world.units_mut().get_mut(key).unwrap().owned_goal_queue_mut(0).unwrap().goals.pop();
+        world.player_mut(owner).unwrap().kind.kind = EeUnitsPlayerKindTag::Computer;
+        assert!(!UnitStep::for_tick(&mut world, unit).defer_fishing());
+        assert_eq!(boat_tick(&mut world, unit, 302), Some(Effect::Start(EEUnitActionID::kActionIdle)));
+        world.player_mut(owner).unwrap().kind.kind = EeUnitsPlayerKindTag::Human;
+
+        let boat = world.units_mut().get_mut(key).unwrap();
+        boat.complex.goal_state = None;
+        boat.owned_goal_queue_mut(0).unwrap().goals.clear();
+        assert_eq!(boat_tick(&mut world, unit, 4000), None);
     }
 
     #[test]

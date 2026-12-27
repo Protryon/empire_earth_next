@@ -201,7 +201,11 @@ impl ActionReads<'_> {
                 .deliver(self.owner, sim_world);
         }
     }
-    pub(super) fn start_idle(&mut self, sim_world: &mut crate::World) {
+    pub(super) fn give_up_path(&mut self, sim_world: &mut crate::World) {
+        #[cfg(not(test))]
+        if self.host.step(|mut step| step.defer_fishing(), sim_world) {
+            return;
+        }
         self.note(ActionNote::StartIdle, 0, 0, sim_world);
         #[cfg(not(test))]
         {
