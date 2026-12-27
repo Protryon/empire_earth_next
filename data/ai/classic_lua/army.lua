@@ -4311,8 +4311,12 @@ function M.send_raid(view, memory, pool, ids, e, warning, x, y)
         warning.answered, g.same_land = true, true
         print(string.format("classic_lua army.raid response id=%d tower=%d,%d", g.id, warning.x, warning.y))
     end
-    print(string.format("classic_lua army.raid sent=%d enemy=%d town=%d,%d pool=%d", g.raid_n, e.player, e.town_x or -1,
-        e.town_y or -1, #pool.units))
+    local classes, guns = ai.get(g.units, {"type"}).type, 0
+    for i = 1, #g.units do
+        if TAC.SIEGE[classes[i]] then guns = guns + 1 end
+    end
+    print(string.format("classic_lua army.raid sent=%d enemy=%d town=%d,%d pool=%d guns=%d", g.raid_n, e.player,
+        e.town_x or -1, e.town_y or -1, #pool.units, guns))
     return g.raid_n
 end
 
@@ -4373,30 +4377,38 @@ local function push_candidates(view, a)
             ids[#ids + 1] = id
         end
     end
-    local pool = G.role(a, "pool")
-    if pool ~= nil then
-        for _, id in ipairs(pool.units) do
-            add(id)
-        end
+    local function include(g)
+        for _, id in ipairs(g.units) do add(id) end
     end
+    local pool = G.role(a, "pool")
+    if pool then include(pool) end
     for _, id in ipairs(G.free_soldiers(view.town_x, view.town_y, 40)) do
         add(id)
     end
     for _, g in ipairs(G.all(a)) do
         if g.role == "army" and not g.sea and not g.air and g.mission ~= 2 and g.phase == "task" and g.crossing == nil
                 and g.state ~= "fighting" and g.cx ~= nil and d2(g.cx, g.cy, view.town_x, view.town_y) <= 40 * 40 then
-            for _, id in ipairs(g.units) do
-                add(id)
-            end
+            include(g)
         end
     end
     local out, strength, classes = {}, {}, {}
     if #ids == 0 then return out, strength, classes end
     local land = ai.tile(view.town_x, view.town_y)
     land = land and land.continent or 0
-    local cols = ai.get(ids, {"hp", "attack", "x", "y", "inside", "type"})
-    for k, id in ipairs(ids) do
-        if cols.hp[k] ~= nil and cols.inside[k] == nil and #out < o.max * 2 then
+    -- A visible convert can still have HP and attack. Two old handles
+    -- can also refer to one upgraded soldier. Reading the roster must
+    -- leave the original groups untouched until strategy commits.
+    local me, counted, upgrades = ai.me(), {}, nil
+    local cols = ai.get(ids, {"id", "player", "hp", "attack", "x", "y", "inside", "type"})
+    for k, old in ipairs(ids) do
+        local id = cols.id[k]
+        if id and cols.player[k] == me and id ~= old then
+            upgrades = upgrades or {}
+            upgrades[old] = id
+        end
+        if id and cols.player[k] == me and not counted[id] and cols.hp[k] ~= nil
+                and cols.inside[k] == nil and #out < o.max * 2 then
+            counted[id] = true
             local t = ai.tile(cols.x[k], cols.y[k])
             if t ~= nil and (land == 0 or t.continent == land) then
                 out[#out + 1] = id
@@ -4407,7 +4419,7 @@ local function push_candidates(view, a)
             end
         end
     end
-    return out, strength, classes
+    return out, strength, classes, upgrades
 end
 
 -- the push's enemy and place: the nearest enemy whose town (as last seen) is on the own land; one whose town was never
@@ -4620,11 +4632,37 @@ function M.resistance(view, memory, e, bx, by)
     return army_foe, tower_foe
 end
 
-function M.send_push(view, memory, e, bx, by, ids, n, army_foe, tower_foe)
+-- Keep the original formation's combat log linked across upgrades.
+local function update_member(g, k, old, id)
+    g.units[k] = id
+    g.aims[old] = nil
+    if g.role == "army" and g.phase == "task" and not g.sea and not g.air then
+        local u = ai.unit(id)
+        print(string.format("classic_lua army.swap id=%d old=%d new=%d type=%s",
+            g.id, old, id, u and u.type or "-"))
+    end
+    if g.role == "raid" or g.role == "push" then
+        local label = g.role == "raid" and "party" or "push"
+        print(string.format("classic_lua %s.swap id=%d old=%d new=%d", label, g.id, old, id))
+    end
+end
+
+function M.send_push(view, memory, e, bx, by, ids, n, army_foe, tower_foe, upgrades)
     local a, o = memory.army, M.PUSH
     local take = {}
     for k = 1, n do
         take[k] = ids[k]
+    end
+    if upgrades then
+        -- G.add removes exact IDs from their former groups.
+        local leaving = {}
+        for _, id in ipairs(take) do leaving[id] = true end
+        for _, group in ipairs(G.all(a)) do
+            for k, old in ipairs(group.units) do
+                local id = upgrades[old]
+                if id and leaving[id] then update_member(group, k, old, id) end
+            end
+        end
     end
     local g = G.create(a, {task = "push", role = "push", target = e.player, x = bx, y = by,
                      home_x = view.town_x, home_y = view.town_y})
@@ -4632,17 +4670,18 @@ function M.send_push(view, memory, e, bx, by, ids, n, army_foe, tower_foe)
     take = g.units  -- use the roster accepted by the group for both strength and losses
     g.cover_max = o.cover_max
     g.route, g.route_avoid = true, RAID_ROUTE_AVOID   -- (lib.groups: the legs by ai.route round the known towers)
-    local cols = ai.get(take, {"hp", "attack"})
-    local str = 0
+    local cols = ai.get(take, {"hp", "attack", "type"})
+    local str, guns = 0, 0
     for k = 1, #take do
+        if TAC.SIEGE[cols.type[k]] then guns = guns + 1 end
         str = str + (cols.hp[k] or 0) * (cols.attack[k] or 0)
     end
     g.push_n, g.push_sent, g.push_str = #take, view.time, str
     a.push_judge_t = view.time
     log_members(g, view.epoch, "push")
-    print(string.format("classic_lua army.push sent=%d enemy=%d at=%d,%d town=%s own=%d army=%d towers=%d cit=%d/%d epoch=%d/%d",
+    print(string.format("classic_lua army.push sent=%d enemy=%d at=%d,%d town=%s own=%d army=%d towers=%d cit=%d/%d epoch=%d/%d guns=%d",
         #take, e.player, bx, by, tostring(e.town_x >= 0), str, army_foe, tower_foe, view.citizens, a.cit_seen[e.player],
-        view.epoch, e.epoch or 0))
+        view.epoch, e.epoch or 0, guns))
     return g.push_n
 end
 
@@ -4685,17 +4724,7 @@ local function refresh_members(view, memory, a)
             for k, old in ipairs(g.units) do
                 local id = cols.id[k]
                 if id and id ~= old and cols.player[k] == memory.me then
-                    g.units[k] = id
-                    g.aims[old] = nil
-                    if g.role == "army" and g.phase == "task" and not g.sea and not g.air then
-                        local u = ai.unit(id)
-                        print(string.format("classic_lua army.swap id=%d old=%d new=%d type=%s",
-                            g.id, old, id, u and u.type or "-"))
-                    end
-                    if g.role == "raid" or g.role == "push" then
-                        local label = g.role == "raid" and "party" or "push"
-                        print(string.format("classic_lua %s.swap id=%d old=%d new=%d", label, g.id, old, id))
-                    end
+                    update_member(g, k, old, id)
                 end
             end
         end

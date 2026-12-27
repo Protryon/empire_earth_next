@@ -37,8 +37,9 @@ ai = {
     move = function() end,
     used = function() return 0, 1000 end,
     get = function(ids)
-        local cols = {id = {}, player = {}, inside = {}}
+        local cols = {id = {}, player = {}, inside = {}, type = {}}
         for k, id in ipairs(ids) do
+            cols.type[k] = id == 7 and "gun_siege04_catapult" or "inf02_spearman"
             cols.id[k], cols.player[k] = promoted and id == 3 and 103 or id, 1
         end
         return cols
@@ -186,7 +187,7 @@ raid(view, memory)
 g = assert(G.role(memory.army, "raid"))
 assert(g.raid_n == 14 and #g.units == 14 and g.units[1] == 103 and g.units[14] == 18)
 assert(#pool.units == 3 and pool.units[1] == 4 and pool.units[2] == 19 and pool.units[3] == 20)
-assert(notes[#notes]:find("army.raid sent=14", 1, true))
+assert(notes[#notes]:find("army.raid sent=14", 1, true) and notes[#notes]:find("guns=1", 1, true))
 ai.get = live
 
 -- Defense takes priority even when a fully staffed party is ready.

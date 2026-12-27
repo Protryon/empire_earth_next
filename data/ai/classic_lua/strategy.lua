@@ -370,7 +370,7 @@ function M.push(view, memory)
     a.cit_seen[e.player] = peak
     if (e.epoch or 0) > view.epoch then return "epoch" end
     if view.citizens < peak then return "citizens", view.citizens, peak end
-    local ids, strength, classes = ARMY.push_candidates(view, a)
+    local ids, strength, classes, upgrades = ARMY.push_candidates(view, a)
     if #ids < o.min then return "muster", #ids, o.min end
     local keep = math.max(o.keep_min, #ids * o.keep_pct // 100)
     local n = math.min(o.max, #ids - keep)
@@ -394,7 +394,7 @@ function M.push(view, memory)
     -- Reserve the pool only for an assault we can actually send.
     a.push_hold = true
     if G.role(a, "raid") then return "raid" end
-    local sent = ARMY.send_push(view, memory, e, bx, by, ids, n, enemy, towers)
+    local sent = ARMY.send_push(view, memory, e, bx, by, ids, n, enemy, towers, upgrades)
     return "sent", sent, o.min
 end
 
