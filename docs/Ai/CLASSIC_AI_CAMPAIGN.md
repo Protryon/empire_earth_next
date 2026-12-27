@@ -1,5 +1,8 @@
 # Classic AI campaign
 
+[Later replacements](CLASSIC_LATE_RESERVES.md) follows the gold
+used by emergency defenders and by standing cavalry and artillery.
+
 [Training under attack](CLASSIC_COPPER_ALARMS.md) measures how much
 Copper towns give up to keep defenders in the field while saving for Bronze.
 

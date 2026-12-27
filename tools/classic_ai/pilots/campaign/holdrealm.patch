@@ -1,0 +1,11 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1144,7 +1144,7 @@
+
+ local function relief(view, memory, um)
+     if view.era < ERA.copper or not U.hire_for_jobs(memory) then return end
+-    local alarm = view.era == ERA.copper and D.home_under_attack(memory)
++    local alarm = view.era <= ERA.industrial and D.home_under_attack(memory)
+     if not memory.civ or not alarm and not memory.civ.advancing or U.workers(view, memory) < RECOVERY then
+         return P.alternate_defender(view, memory, um)
+     end
