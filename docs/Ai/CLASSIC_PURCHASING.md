@@ -150,3 +150,74 @@ the three-hour limit. No new attacks launched during an alert.
 
 These four maps also appear in the full panel. They indicate where to
 investigate spending and economic losses. They cannot establish a win rate.
+
+### First 16-map release
+
+The [full records](results/classic_purchasing.csv) compare the previous
+dispatch release with the central purchaser. Classic sent more raids on
+13 maps and improved the military exchange on 11. Both versions won four.
+The control lost twice and reached the time limit ten times. Purchasing
+lost once and reached the limit eleven times. Only 2936 changed outcome,
+from a loss to the limit. Nobody launched a new attack under a home alert.
+Orders near retired targets and immediate returns both stayed at zero.
+Releases for stalled objectives rose from 30 to 33.
+
+| Measure | Control mean | Purchasing mean | Mean change | Median change |
+|---|---:|---:|---:|---:|
+| Raids sent | 14.94 | 18.81 | +3.88 | +2.5 |
+| Buildings lost | 36.81 | 30.88 | −5.94 | −5.5 |
+| Own citizen combat deaths | 71.19 | 63.38 | −7.81 | −1 |
+| Enemy citizen combat deaths | 137.69 | 167.38 | +29.69 | +12 |
+| Military exchange | 2,561.56 | 4,759.69 | +2,198.13 | +3,175 |
+| Own deposits | 130,772.56 | 131,957.56 | +1,185 | −3,849 |
+| Net deposit advantage | 18,580.19 | 26,061.5 | +7,481.31 | −2,992.5 |
+| Workers | 138.38 | 137.63 | −0.75 | −3 |
+| Army | 114.63 | 107.31 | −7.31 | −2 |
+| Epoch | 5.44 | 5.94 | +0.5 | 0 |
+| Food delivered | 55,597.56 | 54,209.56 | −1,388 | −596 |
+| Wood delivered | 32,833.69 | 31,462.13 | −1,371.56 | −844.5 |
+| Stone delivered | 7,321.13 | 8,196.75 | +875.63 | +588 |
+| Gold delivered | 17,154.25 | 18,623.88 | +1,469.63 | +1,309.5 |
+| Iron delivered | 17,865.94 | 19,465.25 | +1,599.31 | +281 |
+
+The mean and median are paired at the last common sample on each map.
+Seven maps improved own deposits and seven improved the lead in deposits.
+The positive means rely on large gains in some games. On 2946 Classic
+lost its workforce in Copper. At the shared cutoff it had 109 fewer
+workers and 43,618 fewer deposits than the old AI. Both versions lost.
+On 2938 the new AI had 69 more workers and 49,594 more deposits.
+
+Both versions reached Bronze before the shared cutoff on 13 maps.
+Purchasing was 2.20 game minutes earlier on average there and 1.59
+earlier at the median. Across all 16, the control had reached Bronze
+at that cutoff 15 times and purchasing 13. The purchasing runs on
+2936 and 2944 reached Bronze after the shared cutoff. By each game's
+own end 15 of 16 had reached Bronze in each arm.
+
+The 13 post-Bronze windows contain 2,417 purchasing reports. All had
+unpaid requests. The average queue included 28.57 ordinary, 6.30
+defense, 0.94 siege and 11.91 raid units. The original broad policy
+label covers 65.31% of observed unpaid units. Gold accounts for 18.34%
+and iron for 9.38% where the stock itself was insufficient. Break down
+savings by resource and distinguish partial fills before relaxing any
+rule. These figures weight long queues and long-running maps more.
+
+#### Reproduction
+
+Use the [Game 6 runner](CLASSIC_GAME_6.md#reproduction) and a fresh
+disk-backed directory. Run the PGO simulator with
+`EE_AI_EXP=deposits,spending`. Export the same Classic modules and
+`lib/groups.lua` for a45d2e32fc as the common opponent, 9fcd65dd19
+as `dispatch`, and 7066b0eb6e as `purchases`. Use seed 2932 through
+2947, changing seat by parity. High resources apply to 2932–2935
+and the even seeds from 2940 onward. The other eight use Low.
+The three-hour cap is in game time. The four screen seeds are
+included in this panel.
+
+The release adds a diagnostic correction in 6543756aeb. The original
+`cap` category included orders created too late for this cycle.
+Replaying the four screen maps produced the same 50,600 tick records
+and identical economy CSVs. A separate game on seed 2932 with both
+seats running the new policy reloaded at 2,400.592 and 4,100.539
+seconds. All 3,752 and 1,755 remaining ticks matched through 5,600.651
+seconds. The 69 Lua checks and 1,766 Python tests also passed.
