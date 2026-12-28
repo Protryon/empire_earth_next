@@ -2,7 +2,9 @@
 
 [Paying for Dark](CLASSIC_DARK_BALANCE.md) traces which purchases
 keep a Bronze army from advancing and tests how much gold a town
-can protect while replacing soldiers.
+can protect while replacing soldiers. [Replacing citizens](CLASSIC_LABOR_RECOVERY.md)
+follows the hiring decision through the first delivery and tests
+whether a threatened work crew can return to safety.
 
 [The Game 6 rematch](CLASSIC_GAME_6_REMATCH.md) compares two
 generations of Classic with the original map and civilization

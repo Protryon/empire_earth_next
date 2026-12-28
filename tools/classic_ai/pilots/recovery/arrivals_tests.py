@@ -37,6 +37,8 @@ class Arrivals(unittest.TestCase):
             arrival(60009, 15),
         ]
         s = arrivals.measure(rows, 1, 60006)
+        mixed = [row.replace("unit=citizen id=11", "unit=female_citizen id=11") for row in rows]
+        self.assertEqual(s, arrivals.measure(mixed, 1, 60006))
         self.assertEqual((s["orders"], s["exposed_orders"], s["alternative"]), (2, 2, 1))
         self.assertEqual((s["arrivals"], s["exposed"], s["delivered"], s["median_first_ms"]), (4, 1, 1, 96))
         self.assertEqual((s["lost"], s["off_map"], s["lost_before_delivery"]), (3, 1, 1))

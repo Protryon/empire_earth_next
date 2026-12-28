@@ -123,7 +123,7 @@ def decisions(lines, seat, start, end):
                 if row["first_ms"] is None:
                     row["first_ms"] = t-start
                 row["amount"] += int(data["amount"])
-        elif verb == "next.death" and body.startswith("unit=citizen "):
+        elif verb == "next.death" and body.startswith(("unit=citizen ", "unit=female_citizen ")):
             row = cohort.get(int(arrivals.game_log.kv(body)["id"]))
             if row is not None:
                 if row["death_ms"] is not None:

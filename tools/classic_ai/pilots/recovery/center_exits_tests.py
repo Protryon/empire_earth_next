@@ -26,6 +26,8 @@ class CenterTests(unittest.TestCase):
                 "EE-AI 16 p1 - deposit unit=7 amount=45",
                 "EE-AI 17 p1 next next.death unit=citizen id=7 x=20 y=15"]
         buildings, people = c.decisions(rows, 1, 10, 16)
+        mixed = [row.replace("unit=citizen id=8", "unit=female_citizen id=8") for row in rows]
+        self.assertEqual((buildings, people), c.decisions(mixed, 1, 10, 16))
         self.assertEqual([x["building"] for x in buildings], ["3"])
         self.assertEqual([x["unit"] for x in people], [7, 8])
         a, b = people

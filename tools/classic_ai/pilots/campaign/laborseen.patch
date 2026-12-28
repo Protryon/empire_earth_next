@@ -1,0 +1,32 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1785,7 +1785,29 @@
+     end
+     local workers = U.workers(view, memory)
+     local jobs = payable_units(view, memory, um)
++    local inspect
++    if view.deferred and view.era >= ERA.copper and U.hire_for_jobs(memory) then
++        local target = P.wanted_citizens(view, memory)
++        if target - workers >= 10 then
++            local sites = U.producers(view, C.citizen, true)
++            local idle = 0
++            for _, u in ipairs(sites) do
++                if (u.queue or 0) == 0 then idle = idle + 1 end
++            end
++            local share, cost = P.reserve_share(view, memory)
++            inspect = string.format("classic_lua labor.pay miss=%d on=%d paid=%d wait=%d room=%d sites=%d idle=%d food=%d hold=%d income=%d",
++                target-workers, um.enabled and 1 or 0, paid, um.waiting[C.citizen] or 0, room, #sites, idle,
++                view.stock.food, cost and cost.food*share//1000 or 0, view.income.food or 0)
++        end
++    end
++    local earlier = room
+     room = fund(view, memory, jobs.workers, room, requested)
++    if inspect then
++        local j = jobs.workers[1]
++        local block = j and view.deferred[j.order]
++        local why = block and block.why or earlier > room and "trained" or paid > 0 and "paid" or "none"
++        print(string.format("%s trained=%d why=%s", inspect, earlier-room, why))
++    end
+     room = fund(view, memory, jobs.defense, room, requested)
+     if standing(view, memory, um, room, workers) then room = room - 1 end
+     if #jobs.later == 0 and start_battery(view, memory, um, room, workers) then room = room - 1 end

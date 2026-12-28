@@ -65,7 +65,7 @@ def measure(lines, seat, end):
             d = game_log.kv(body)
             if d["unit"] in arrivals and int(d["amount"]) > 0:
                 deliveries.setdefault(d["unit"], ms)
-        elif verb == "next.death" and body.startswith("unit=citizen "):
+        elif verb == "next.death" and body.startswith(("unit=citizen ", "unit=female_citizen ")):
             d = game_log.kv(body)
             if d.get("id") in arrivals:
                 deaths[d["id"]] = ms, not game_log.off_map_citizen(body + " ")
