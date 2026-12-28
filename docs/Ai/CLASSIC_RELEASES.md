@@ -54,3 +54,49 @@ reverse. Look at the first changed payment and later age timing. The
 [historical review](CLASSIC_STRATEGY_REVIEW.md#where-the-21-went)
 contains repeated trials and entire policy comparisons, so its 21
 positive comparisons cannot serve as a count of useful rules.
+
+## What the methodology review changed
+
+The [review](CLASSIC_METHOD_REVIEW.md) found a real gap in release
+validation. The selected games behind `1d8dd883e0` could demonstrate
+a rescue. They could not establish a stronger strategy. The
+[confirmation rules](CLASSIC_ROLL_PROTOCOL.md#what-can-change-a-default)
+now distinguish those questions. Register comparisons before opening
+fresh maps, retain unsuccessful runs, and check a batch against two
+fixed versions. Use [other settings](CLASSIC_COVERAGE.md) to find
+failures that the usual Prehistoric start rarely exposes.
+
+A few parts of the review need qualification.
+
+* **Finish the games.** At minute 150, 45 of 64 games against the
+  previous release were open. At minute 300, eight were. The minute
+  90 [metal forecast](CLASSIC_RELEASE_2026_12_28.md#recent-metal)
+  got 53 of 53 resolved cases right against that release, but missed
+  seven of 50 against December 19. No confirmed change of winner
+  tested its ability to distinguish a close improvement. The current
+  [sequential test](../../tools/sim_sprt.py) scores a population
+  comparison. Neither measure can award a win here.
+* **Verify what is keeping the game alive.** On [3047](CLASSIC_GENERATIONS.md#what-kept-3047-alive),
+  nine warships were still fighting at four hours. The game ended
+  three minutes later with the fishing boat alive. [48017](CLASSIC_FINAL_TARGETS.md)
+  provided a better test. The player could see surviving Emissaries
+  but had trouble sending the right units.
+* **Report how often the choice arose.** Prefer another independent
+  map for estimating strength. Reserve extra draws on one map for
+  understanding how a specific fight can swing. If few games exercise
+  a rule, replay the relevant age and terrain separately. A large
+  sample in which most commands never change can hide a serious
+  failure. The [sea carrier comparison](CLASSIC_AIRCRAFT.md#carrier-results)
+  put all 27 additional launches on one map.
+* **Preserve the evidence.** Keep existing results and negative
+  pilots identifiable. Start new investigations from this ledger
+  and the playable cases. Use a small summary table and
+  [compressed local runs](CLASSIC_RELEASE_2026_12_28.md#rescoring-archived-panels)
+  for a new release. Test removing individual rules before proposing
+  deletions based on a historical score.
+
+For a human playtest starting in Prehistoric, watch for citizens
+returning to a raid, the time it takes to replace a lost army, and
+whether a push brings enough siege to get through the outer towers.
+In Space, look for empty decks and repeated granaries. A timestamped
+chat note can be matched to orders and payments in the game log.
