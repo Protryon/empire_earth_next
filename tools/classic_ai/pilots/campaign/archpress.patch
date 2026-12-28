@@ -1,0 +1,26 @@
+--- a/data/ai/classic_lua/army.lua
++++ b/data/ai/classic_lua/army.lua
+@@ -4633,7 +4633,22 @@
+     elseif #h > o.trend_n and h[1] > 0 and (h[1] - own) * 100 >= h[1] * o.trend_pct and foe * 2 >= own then
+         back = "attrition"
+     elseif own * 100 < (g.push_str or 0) * o.bleed_pct then
+-        back = "bled"
++        local fort = false
++        for _, enemy in ipairs(recs) do
++            if enemy.category == "building" then fort = true break end
++        end
++        local press = view.era >= ERA.bronze and U.hire_for_jobs(memory)
++            and view.threat_strength == 0 and not M.dispatch.home_under_attack(memory)
++            and #g.units >= 12 and #g.units * 2 >= g.push_n
++            and own > 2 * foe and own * 3 >= g.push_str
++            and view.time - g.push_sent < o.out_ms
++            and (not fort or M.has_breach_unit(g))
++        if press and not g.press_until then
++            g.press_until = view.time + 120000
++            print(string.format("classic_lua push.press id=%d sent=%d alive=%d own=%d foe=%d at=%d,%d",
++                g.id, g.push_n, #g.units, own, foe, g.cx, g.cy))
++        end
++        if not press or view.time >= g.press_until then back = "bled" end
+     elseif view.time - (g.push_sent or 0) >= o.out_ms then
+         back = "time"
+     end

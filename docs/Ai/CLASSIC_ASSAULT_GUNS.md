@@ -78,7 +78,7 @@ standing-army purchase rule to be active.
 All 121 policy observations had a full age reserve. In 89 of the 96
 metal shortages, one minute of income could cover the gap before
 other spending. Repeated observations of the same shortage are
-correlated. This motivated protecting a single metal for the next
+correlated. This motivated [protecting a single metal](CLASSIC_GUN_BUDGET.md) for the next
 purchase review, while keeping citizen and emergency orders first.
 
 ## Reproduce
@@ -110,3 +110,25 @@ python3 "$p/gun_bottleneck.py" departures runs availability.csv pressledger \
 python3 "$p/gun_bottleneck.py" quotes runs quotes.csv gunquote \
     3873/2-nearhull 3881/2-nearhull 3922/2-hullswap 3924/1-hullswap
 ```
+
+## A siege condition on the extension
+
+An [additional test on the later bow line](results/classic_press_guard.csv)
+required a live breach unit whenever the column saw an armed
+building within its twelve-tile assessment radius. Seven starts
+had a withdrawal with enough survivors and strength to be
+eligible. Three changed. Four kept the same scores. There were
+six wins and one timeout under both rules. The three finishes
+shifted by 1.8 minutes later, 1.1 earlier and 11.2 earlier.
+
+Over the [next two minutes](results/classic_press_guard_roster.csv)
+the three columns destroyed 19 completed buildings against zero,
+killed nine citizens against one and lost six soldiers against
+none. No one died to tower fire in that window. Raw exchange for
+those units went from +110 to +150. The [whole army](results/classic_press_guard_windows.csv)
+killed 48 enemy citizens against 34 in three minutes and gave
+up 350 in exchange. Keep the sample separate from the seven
+earlier wins.
+
+Apply [archpress](../../tools/classic_ai/pilots/campaign/archpress.patch)
+to `4140d84d2d`. Use the same schedules and reports as above.
