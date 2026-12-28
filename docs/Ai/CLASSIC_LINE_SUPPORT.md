@@ -100,3 +100,47 @@ geometry. They are not independent map draws.
 * For the fortified town use
   [imperial_escorts.py](../../tools/classic_ai/battles/imperial_escorts.py)
   with `--seeds 3788 3789 --field --draws 8` and 300 seconds.
+
+## Varying how much of the army rides
+
+In [1,600 more Imperial battles](results/classic_mounted_support_grid.csv)
+the opposition spent its 2,400 on 0, 4, 10, 14 or 20 Royal
+Cuirassiers. It spent the rest on Musketeers. The opponent put
+riders in front. The attacker placed the Musketeers first and
+used the [protected charge trial](../../tools/classic_ai/pilots/campaign/fieldriders.patch).
+Each cell gives clears in 16 battles, eight against a position
+and eight meeting an advancing enemy. Within a panel the same
+initial deployment is used for both sides of a comparison.
+
+| Panel | Musketeers | Cuirassiers | Carabineers | 0 | 4 | 10 | 14 | 20 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mounted | 30 | 0 | 0 | 8 | 3 | 0 | 0 | 0 |
+| Mounted | 23 | 0 | 4 | 0 | 0 | 0 | 0 | 1 |
+| Mounted | 16 | 0 | 8 | 0 | 0 | 0 | 0 | 13 |
+| Mounted | 24 | 4 | 0 | 16 | 13 | 0 | 0 | 0 |
+| Mounted | 17 | 4 | 4 | 10 | 5 | 0 | 0 | 4 |
+| Mounted | 10 | 4 | 8 | 0 | 0 | 1 | 0 | 16 |
+| Heavy | 30 | 0 | 0 | 6 | 4 | 0 | 0 | 0 |
+| Heavy | 24 | 4 | 0 | 16 | 14 | 0 | 0 | 0 |
+| Heavy | 18 | 8 | 0 | 16 | 16 | 9 | 1 | 0 |
+| Heavy | 12 | 12 | 0 | 16 | 16 | 11 | 5 | 1 |
+| Heavy | 9 | 14 | 0 | 16 | 16 | 14 | 6 | 0 |
+| Heavy | 6 | 16 | 0 | 16 | 16 | 15 | 10 | 4 |
+| Heavy | 0 | 20 | 0 | 16 | 16 | 16 | 14 | 7 |
+| Heavy | 10 | 4 | 8 | 0 | 0 | 0 | 3 | 16 |
+| Heavy | 4 | 10 | 6 | 15 | 7 | 3 | 7 | 15 |
+
+The enemy mix matters. A few melee riders worked against gun
+infantry. Heavy cavalry beat most mixed lines. Using four riders
+and eight mounted shooters beat pure cavalry 32 times in 32 attempts
+across the two panels. It lost every fight against pure Musketeers.
+The five opponents carry equal weight in this fixture. Their
+frequency in real games, the cost of stables and the gold needed
+for the next epoch are separate questions.
+
+Run [line_support.py](../../tools/classic_ai/battles/line_support.py)
+with `--ages 7 --groups --cavalry mounted` on 3856–3859 and
+add `--meeting` on 3860–3863. Repeat with `--cavalry heavy`
+on 3864–3867 and 3868–3871 respectively. Use 180 seconds with
+`--trial-groups` pointing to the patched `lib/groups.lua`. The
+control for that patch is `f0219b91e8`.
