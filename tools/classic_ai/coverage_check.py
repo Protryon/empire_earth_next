@@ -222,6 +222,10 @@ STARTS.update(STANDARD_SHIPS)
 REPAIRED_FOOD = {n + 1100: start for n, start in AUTO_FOOD.items()}
 STARTS.update(REPAIRED_FOOD)
 
+# Both players finish local plots and budget for a first combat ship.
+GUARDED_FOOD = {n + 1900: start for n, start in AUTO_FOOD.items()}
+STARTS.update(GUARDED_FOOD)
+
 
 # Take the reading after the original callback and before logging the charge. Only use in a repeat.
 METER = b"""

@@ -532,3 +532,42 @@ Report the exchange after subtracting stored wood, then stored
 wood and food, then growth in all five. This last check is
 deliberately conservative about income saved for future purchases.
 Use actual payments for the spending comparison.
+
+### Integration with the first ship and plot completion
+
+A conflict with ship production was already visible before the
+second comparison finished. On 50301 player two the previous
+policy fielded a combat ship and won. The reserve never fielded
+one and lost. On 50315 player one it went from open to lost, also
+without matching a ship. This does not establish the cause of
+either loss. Test a new comparison with the [first ship
+budget](CLASSIC_COVERAGE.md#standard-ship-plan) and
+[local plot completion](#local-builder-results) on both sides.
+
+Freeze **`f92626db38`** against **`d497302689`**, changing
+only the wood reserve. Use the same PGO build, fixed civilizations,
+Classic settings, profiling checks, cutoffs, decision statistics
+and two seats as for 50301–50328. Rotate terrain and starting
+resources identically on 51101–51124. Play the four controls on
+51125–51128. Use `GUARDED_FOOD` with the
+[coverage runner](../../tools/classic_ai/coverage_check.py).
+Retain all failures separately. Keep earlier panels separate.
+
+For each map, take the average of the two results at 300 minutes.
+Check the mean after dropping any one map. Require it to stay
+positive and check the median and exact two-sided sign probability.
+Show ties, reversals, the weakest quarter and results on both land
+and planets. Look for greater payments for food and soldiers by
+minute 90 at the common cutoff. Compare losses and both economies,
+including the discount for each side’s growth in stores.
+
+On planets, check whether the seat that previously reached a
+first combat order still does so before the common finish. Count
+a missing first order even if the reserve won the game sooner.
+A carrier alone is insufficient. Check fielded vessels, the
+first citizen order, the first barracks and early shortages too.
+If repeated lost combat orders remain, examine the spending and
+availability at those sites before recommending a default.
+Exclude the four controls from scoring and require them to be
+unchanged. The separate fighter launch test is outside this
+comparison.
