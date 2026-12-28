@@ -191,6 +191,27 @@ PLOT_CREWS = {
 }
 STARTS.update(PLOT_CREWS)
 
+# Standard starts at a Space dock, followed by four controls.
+STANDARD_SHIPS = {
+    **{n: FARMS[48605]._replace(minutes=90, resources="Standard - Low" if n % 2 else "Standard - High")
+       for n in range(50601, 50613)},
+    50613: FARMS[48601],
+    50614: FARMS[48602],
+    50615: FARMS[48606]._replace(minutes=45),
+    50616: FARMS[48606]._replace(minutes=45, resources="Standard - Low"),
+}
+STARTS.update(STANDARD_SHIPS)
+FLIGHTS.update(STANDARD_SHIPS)
+
+# Stage the first workers at a mineral outpost. The final two are
+# Deathmatch controls with different terrain.
+MINE_APPROACH = {
+    **{n: HUNTS[n - 1600]._replace(minutes=110) for n in range(50701, 50709)},
+    50709: COVERAGE[48106],
+    50710: COVERAGE[48108],
+}
+STARTS.update(MINE_APPROACH)
+
 # One additional early town beside a working mine, then four
 # negative controls that should keep the old settlement limit.
 COPPER_TOWNS = {
@@ -475,6 +496,25 @@ def field_sample(row, event):
         row["field_wanted"] += int(int(f["want"]) > 0)
 
 
+def resources_at_finish(series):
+    """Keep automatic production, refunds and worker receipts distinguishable.
+
+    These runs start at game creation. 'got' measures interval credits, which
+    include refunds. 'collected_total' comes from the cumulative statistics
+    series and includes robotic harvests. Leave it blank for older logs.
+    """
+    fields = duel.RESOURCES
+    credits = dict.fromkeys(fields, 0)
+    for _, sample in series:
+        for key, value in zip(fields, sample["got"].split("/"), strict=True):
+            credits[key] += int(value)
+    totals = series[-1][1].get("collected_total")
+    values = map(int, totals.split("/")) if totals is not None else [None] * len(fields)
+    result = {"credits_" + name: value for name, value in credits.items()}
+    result.update(("collected_" + name, value) for name, value in zip(fields, values, strict=True))
+    return result
+
+
 def farm_economy(series):
     # Census credits include automatic income that bypasses the worker deposit log.
     food = metal = dry = samples = 0
@@ -490,6 +530,37 @@ def farm_economy(series):
                 workers_end=int(last["citizens"]), army_end=int(last["army"]), unfinished=int(last["unfinished"]))
 
 
+SPACE_COMBAT = {"sp15_space_fighter", "sp15_space_corvette", "sp15_capital_ship"}
+
+
+def casualty(stats, player, event):
+    """An off-map promotion can retain a previous attacker. Never award that kill."""
+    fields = duel.game_log.kv(event)
+    unit = fields["unit"]
+    citizen = unit in ("citizen", "female_citizen")
+    victim = stats[player]
+    if citizen and duel.game_log.off_map_citizen(" " + event + " "):
+        victim["citizens_off_map"] += 1
+        return
+    if citizen:
+        victim["citizen_deaths"] += 1
+    if unit in SPACE_COMBAT:
+        victim["space_losses"] += 1
+    killer = fields.get("killer", "").split(":")
+    if len(killer) != 3:
+        return
+    source = int(killer[0])
+    if source == player or source not in stats:
+        return
+    if citizen:
+        victim["citizen_combat_deaths"] += 1
+    if unit in SPACE_COMBAT:
+        victim["space_combat_losses"] += 1
+    if killer[1] in SPACE_COMBAT:
+        stats[source]["space_kills"] += 1
+        stats[source]["space_worker_kills"] += int(citizen)
+
+
 def activity(lines, players, profiled):
     """Track gaps while a seat still has workers and a building. A dead seat cannot stall."""
     stats = {p: dict(order_gap=0, deposit_gap=0, orders=0, deposits=0, ship_ms=None, docks=0,
@@ -499,7 +570,9 @@ def activity(lines, players, profiled):
     hangars = {p: Flights() for p in players}
     for p in players:
         stats[p].update(hangar_samples=0, field_samples=0, field_mismatch=0, field_manual=0,
-                        field_automatic=0, field_unupgraded=0, field_wanted=0, granaries=0, citizen_deaths=0)
+                        field_automatic=0, field_unupgraded=0, field_wanted=0, granaries=0,
+                        citizen_deaths=0, citizen_combat_deaths=0, citizens_off_map=0,
+                        space_losses=0, space_combat_losses=0, space_kills=0, space_worker_kills=0)
     last = {p: dict(orders=0, deposits=0) for p in players}
     commands = []
     for line in lines:
@@ -533,8 +606,8 @@ def activity(lines, players, profiled):
             for key in ("order", "deposit"):
                 name = key + "_gap"
                 item[name] = max(item[name], ms - last[p][key + "s"])
-        elif " next.death unit=" in event:
-            item["citizen_deaths"] += int(duel.game_log.kv(event)["unit"] in ("citizen", "female_citizen"))
+        elif " next.death unit=" in event or event.startswith("cp unit.death unit="):
+            casualty(stats, p, event)
         elif " next.print coverage.fields " in event:
             if not profiled:
                 raise ValueError("unexpected farm observations")
@@ -634,6 +707,7 @@ def inspect(folder, seed, start, profiled):
     for p in seats:
         frames = [r for sample in report["samples"] for r in sample["players"] if r["index"] == p]
         row = stats[p]
+        row.update(resources_at_finish(samples[p]))
         if seed in FARMS:
             if profiled and not row["field_samples"]:
                 raise ValueError("missing farm observations")

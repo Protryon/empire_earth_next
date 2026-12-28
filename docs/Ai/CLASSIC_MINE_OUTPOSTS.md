@@ -272,3 +272,321 @@ with `decision_rolls.alter` and the `flee` hook to each policy at
 `at_ms`. Stop after the next whole minute plus 41 minutes. Check
 matching prefixes, script changes, actual draw values, time, site
 and worker IDs before measuring a complete window.
+
+## Sending the first workers to a distant mine
+
+The [restricted Blue rematch](CLASSIC_GAME_6_REMATCH.md)
+found 18 assignments to the same distant stone deposit, with
+no stone returned and 12 workers lost within three minutes.
+A short closure after a pair of deaths on the same road cannot
+prevent the first six workers from taking the risk together.
+
+In the first 62 available unmodified Prehistoric mirrors from
+the farm crew trial, there were 3,144
+enemy-attributed land worker deaths with stone, gold or iron
+as the reported job. For 955 the last accepted individual gather
+order before the recorded hit was at most three minutes before
+death and no delivery of that mineral followed the order. 947
+had no intervening delivery at all. For 741 of the 955, at least
+three distinct workers received orders to that target within
+30 seconds on either side of the worker's order. For 622, two
+or more previous workers on the same kind of job had died after
+orders to the same target. These counts describe the losses.
+They cannot give the failure rate over all dispatches. The last
+individual order may have been superseded by a group action or
+an automatic change of target. The two missing mirrors at this
+point were 50145 and 50146.
+
+### Trial rule
+
+Try `e70caa2e3c` against `48db663dad`. Let two people start
+a long walk to an unguarded mine. Wait until one is gathering
+at the site before sending more. Apply the rule beyond 25 tiles
+from town, for new gather orders to gold, iron or stone more
+than 12 tiles from the worker. Keep nearby work and current jobs
+open. A miner gathering from that deposit within four tiles, a
+completed armed tower covering the deposit within nine tiles,
+or two armed soldiers with at least half health within ten tiles
+and a land route release the limit. Keep existing danger and
+dispatch checks. Skip Deathmatch. Check both job selection and
+the actual command. The rule lives in dispatch, with no change
+to purchases, worker demand or saved state.
+
+### First comparison
+
+Use the 8 new Continental starts 50701–50708 in
+[the coverage runner](../../tools/classic_ai/coverage_check.py),
+Prehistoric, Medium difficulty, Small map, alternating Standard
+supply, through 110 minutes. Keep the two Deathmatch controls
+50709–50710 separate. Match the opponent's civilization to the
+mirror. Repeat all three games on each map with profiling, using
+the same PGO executable, grants and checks as the
+[local builder test](CLASSIC_SPACE_FARMS.md#local-builder-confirmation-plan).
+Report failures and exclude the entire affected map.
+
+Primary outcome is the number of those short, unpaid mining
+deaths through 110 minutes. Include quiet seats and report mean,
+median, signs, and range on dropping a map after averaging both
+seats. Inspect the orders and deliveries of the first affected
+crew, including its other work. Also count all enemy-attributed
+worker deaths, metal and stone delivered to storage, land workers,
+army, spending, Bronze timing, raw and relative exchange.
+Check whether lost stone actually reduced defensive construction.
+A useful result should save workers beyond a single map and
+preserve production. This is an initial screen for a larger test.
+Report any trial after earlier losses separately from this one.
+
+### Comparing the pause with a smaller first crew
+
+Use a separate challenger, `c5b458928a`, against the **same**
+unchanged mirror on 50701–50710. It leaves the first crew alone.
+Record a worker's last known mineral assignment at death, before
+the militia clears it. Require a known enemy killer, an on-map
+death and a target outside 25 tiles. Two such deaths tied to
+one patch within 90 seconds pause assignments to that patch for
+ten minutes. Workers within four tiles can still take it. A
+covering tower or two soldiers, as above, allow new assignments
+while present. Other nearby resources stay eligible. This policy
+also skips Deathmatch.
+
+Score these separately under the same rules. Both compare to
+the same mirror, so the two results are correlated. On the first
+different order to gather, follow the workers sent to that
+target in the original in the next 30 seconds. Count the same IDs
+in both games over five minutes, even when other work intervenes.
+If there is no such order at the first difference, report that
+case separately. Count the full-game short losses with
+[mine_approach.py](../../tools/classic_ai/pilots/recovery/mine_approach.py).
+Use the entire available window for a game that ends before
+110 minutes and compare both sides through their common time.
+
+The Game 6 start is development evidence for both policies.
+The first changed command followed 1,294 matching commands with
+the smaller group, 4,084 with the pause. All three seats had
+the same starting bonuses in each replay. At 90 minutes the
+columns show Blue in the unmodified rematch and each separate
+test.
+
+| Measure | Original | Two first | Pause |
+| --- | ---: | ---: | ---: |
+| Orders to the stone at (89,80) | 18 | 19 | 16 |
+| Dead within three minutes of those orders | 12 | 7 | 6 |
+| Stone credited before each next individual order | 0 | 171 | 76 |
+| Worker combat losses | 34 | 23 | 24 |
+| Land workers alive | 150 | 137 | 140 |
+| Army | 119 | 57 | 93 |
+| Stone credited across the town | 2,588 | 2,090 | 2,869 |
+| Gold and iron credited | 18,385 | 19,248 | 17,049 |
+| Military replacement cost | 7,650 | 13,125 | 12,450 |
+
+The pause blocked six orders between 57m36s and 58m06s. In
+the original the six workers delivered 276 food in ten minutes.
+With the pause they delivered 133 iron, 60 wood and 15 food.
+Two died elsewhere in that interval instead of none. Counting
+only losses at the mine would hide those costs.
+
+The early advantage in the other replay also proved temporary.
+At minute 60 the smaller group run had 70 army against 15 in
+the original. It asked to advance to Dark with 33 food at
+76m55s instead of 2,085 food at 89m02s. Between
+minutes 75 and 90 the purchase reports counted 780 deferrals
+on food reserves instead of two. These include repeated checks.
+Military spending was 4,680 versus 9,880. This points to a
+separate budget question. A change to the first mine order
+cannot isolate the reason for an army shortfall 50 minutes later.
+
+## Measuring new assignments
+
+**Check other mines of the same resource before replacing several
+dead workers.** The elevated risk shows up close to home too. A
+recent loss predicts trouble, but it cannot tell us whether switching
+a particular worker to another job will help.
+
+### What we could observe
+
+Use the 64 [farm mirrors](CLASSIC_FIELD_SHELTER.md#group-results)
+at `3e586b94b2`, including 50145 and 50146. Use both towns
+only in the original game on each map. Identify each gold, iron
+and stone deposit from the initial world, since a centre can combine
+several resources. The counts of starting centres by mineral and
+the counts of actual deposits differed on 23 maps.
+
+To reconstruct the [1,135 deposits](results/classic_mine_starting_sites.csv),
+repeat the opening with the same PGO simulator and `--dump-at`
+at 1,000 ms. Record the ID and tile of each placed, live neutral
+with positive amount and resource and class pairs 4/38, 5/50 and
+6/224. Match each AI town position to its starting capital within
+four tiles. Across all 64 repeats, verify both player openings,
+script hashes, the first 36 simulation checks and all 74 commands
+before four seconds. The positions are for scoring. The running
+AI never receives the map dump.
+
+[Mine starts](../../tools/classic_ai/pilots/recovery/mine_starts.py)
+takes a log, the sites file, seed, player and end time in game
+milliseconds. Start at an accepted individual gather order for one
+of these sites. Skip subsequent orders **by the same worker** for
+three minutes so one death cannot count repeatedly. The next
+accepted order after that interval can start another observation.
+Keep the initial job even if the worker switches. The
+[assignment counts](results/classic_mine_starts.csv) split by
+map, seat, distance from the initial town, previous deaths and
+whether a delivery was observed recently. Of 31,491 starts,
+30,959 had a complete window. Of these, 9,833 switched targets,
+328 followed another recent order to that same mineral patch,
+and 26 involved hits that predated the order and ended in death.
+
+Follow the same ID for three minutes. A loss here is an on-map
+death attributed to the enemy with **no delivery of that
+resource** in the interval. A delivery can come from another
+source of the same mineral. Old cargo can also count. This
+question differs from tracing the last job backward from a
+miner's death. Of 1,310 workers killed in complete windows,
+1,273 returned none of the requested mineral.
+
+### How often workers died without delivering
+
+Use only earlier enemy kills linked to the same deposit by the
+mining job at the hit. The middle column has a death within the
+last ten minutes but no recent pair. A pair means two deaths at
+most 90 seconds apart, with the second less than ten minutes old.
+Ignore a death in the same millisecond as the order.
+
+| Distance from town | No recent kill | Recent kill | Recent pair |
+| --- | ---: | ---: | ---: |
+| Up to 16 tiles | 271/16,556 (1.6%) | 76/867 (8.8%) | 148/1,060 (14.0%) |
+| Over 16 to 25 | 176/4,742 (3.7%) | 33/550 (6.0%) | 131/836 (15.7%) |
+| Over 25 | 227/4,779 (4.8%) | 45/467 (9.6%) | 166/1,102 (15.1%) |
+| All | 674/26,077 (2.6%) | 154/1,884 (8.2%) | 445/2,998 (14.8%) |
+
+After a pair within 25 tiles, losses were 178/819 (21.7%) where
+no one had recently delivered and 101/1,077 (9.4%) otherwise.
+At outposts they were 91/612 (14.9%) and 75/490 (15.3%).
+Link a positive delivery in the preceding three minutes to the
+worker's latest solo gather order, requiring the same resource.
+
+### Other assignments at the same time
+
+Compare with another worker in the same town sent to **a
+different mine of the same resource** with no such kill in
+ten minutes. Use the nearest order in time before or after,
+average exact ties, allow reuse and group results by map.
+The [paired counts](results/classic_mine_alternative.csv)
+include fractional comparison totals from ties. Use
+`--match-ms 90000` for the middle row. These intervals are
+exploratory and share data.
+
+| Maximum time apart | Matches | Maps | After pair | Other mine | Mean delivered after pair / other |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Same step | 150 | 41 | 14.7% | 8.0% | 3.61 / 5.49 |
+| 90 seconds | 1,095 | 57 | 14.5% | 3.9% | 3.53 / 6.09 |
+| 180 seconds | 1,392 | 59 | 14.4% | 3.2% | 3.63 / 6.20 |
+
+For 90 seconds the average map difference was 9.8 percentage
+points, median zero, 26 maps higher, 27 tied, four lower. Removing
+the largest difference left 8.8 points. Matching by **site and
+epoch** instead gives a different answer. On 2,170 matched starts
+the loss rate after a pair was 14.1% versus 18.9% among earlier
+or later orders with no recent loss at that same site, weighting
+each site, seat and epoch by its number of paired-risk starts.
+This comparison selects dangerous mines, including the workers
+whose deaths first identified the danger. It cannot establish
+that a ten-minute closure saves workers. The other-mine comparison
+also cannot show whether that other mine was open to the same
+worker. Test an actual choice before changing dispatch.
+
+## Results for first crews and paused mines
+
+**Leave the first crew alone.** Every one of the 30 workers in
+the first affected groups survived five minutes under both
+policies. The smaller first group lost more newly assigned miners
+in seven of eight games. Waiting for two deaths before acting
+saved five of 16 people in the affected groups, but often sent
+them to a different kind of work. Keep the pause as a trial and
+test a second deposit of the same mineral.
+
+The [40 seat comparisons](results/classic_mine_approach.csv)
+cover 50701–50710. Each map used one mirror and two seats for
+each challenger. All 50 games ran again with callback metering.
+The ten mirrors and their repeats are shared. No script errors,
+command or simulation check mismatches in the repeats. The highest
+step charge was 1,580,383 and the highest micro charge was 133,275.
+The four control seats were unchanged for each challenger.
+
+Compare the 16 Standard seats through the earlier finish in each
+pair. With the smaller first group, player two won both trials on
+50705, at 99.2 and 95.6 minutes. Everything else reached 110.
+This is why some totals for the unchanged mirror differ. The
+original is `a` and the challenger is `b` in the file. For each
+trial use a separate checkout of `48db663dad` and apply just
+[the smaller crew patch](../../tools/classic_ai/pilots/recovery/mine_outpost_early.patch)
+or [the pause patch](../../tools/classic_ai/pilots/recovery/mine_outpost_pause.patch).
+Both include their dispatch tests.
+
+| Through common time | Original | Smaller crew | Original | Pause |
+| --- | ---: | ---: | ---: | ---: |
+| Short unpaid mining deaths | 97 | 115 | 97 | 104 |
+| Of those, at least two earlier losses | 75 | 84 | 75 | 81 |
+| Mining deaths | 282 | 299 | 283 | 292 |
+| All worker deaths to the opponent | 755 | 878 | 760 | 737 |
+| Citizen hires ordered | 3,036 | 3,129 | 3,066 | 3,056 |
+| Land workers | 2,241 | 2,201 | 2,265 | 2,281 |
+| Iron and gold delivered | 271,989 | 272,859 | 278,513 | 278,759 |
+| Stone delivered | 69,936 | 70,571 | 71,243 | 69,347 |
+| All nonwood deliveries | 847,271 | 821,740 | 865,692 | 865,368 |
+| Stone spent | 54,947 | 55,151 | 55,517 | 55,901 |
+| Accepted guard tower orders | 234 | 231 | 236 | 237 |
+| Towers in last census | 203 | 198 | 202 | 208 |
+| Army | 843 | 743 | 854 | 822 |
+| Spending on soldiers | 266,015 | 261,782 | 272,703 | 273,563 |
+| Military exchange | +900 | +845 | 0 | −1,910 |
+| Exchange adjusted for gross income | +107 | −2,391 | 0 | −4,868 |
+| Reached Bronze | 13 | 13 | 13 | 13 |
+
+For deaths within three minutes of an order without a delivery
+of that mineral, average the two seat differences within each
+map. Positive means more deaths. The smaller crew added 1.125
+per seat, median 1.25, seven higher, one lower, two-sided sign
+p = 0.070. Dropping one map gave +0.29 to +2.07. For the pause
+it was +0.44, median zero, one higher, six ties, one lower,
+p = 1, range −0.57 to +1.07. The mean change in minutes to
+Bronze, capped at the common time, was −0.90 and +0.14
+respectively. No evidence that the lower stone receipts in the
+pause group cost tower orders. These counts use build receipts
+for guard tower classes. A census includes survivors of earlier
+fighting. There were no accepted wall starts in these games.
+Exchange here uses the older gross credits including refunds.
+The delivery rows are actual deposits.
+
+### Where the first workers went
+
+The first different command was a gather order in all 11 affected
+seats for the smaller group and all three for the pause. All
+five-minute windows were complete. Two other seats logged pause
+checks without changing any commands. The first logged hold can
+follow the changed order because logging is rate limited.
+
+| Same IDs for five minutes | Original | Smaller crew | Original | Pause |
+| --- | ---: | ---: | ---: | ---: |
+| People | 30 | 30 | 16 | 16 |
+| Killed | 0 | 0 | 6 | 1 |
+| Deliveries of originally requested mineral | 255 | 60 | 90 | 0 |
+| All nonwood deliveries | 375 | 375 | 105 | 225 |
+| Wood | 0 | 90 | 15 | 105 |
+| All deliveries | 375 | 465 | 120 | 330 |
+
+With the pause, deaths in the affected crew fell from three to
+zero on 50703 seat two and from three to one on 50705 seat one.
+Nobody died either way in the third crew on 50708. Each crew
+delivered more in total. On 50708 it delivered no stone instead of
+90 and that seat had 25 army instead of 69 at the end.
+
+On 50703 short losses across town fell from nine to one.
+On 50705 they rose from 27 to 42 despite **18 fewer deaths across
+all jobs**. After the first change from gold 238 to iron 310,
+the nearby pair of deposits 309 and 310 accounted for 26 short
+losses instead of 12. The workers could still walk into the same
+fight. Omitting 50705 changes the pause comparison from seven
+more short deaths to eight fewer. A separate concern is that
+the original 90 stone came entirely from the quietest of the three
+crews. The sample is too small to say the pause usually prevents
+useful mining.
