@@ -434,7 +434,7 @@ settlement do not cover every fixed request.
 
 ### Check before changing the default
 
-Compare `da82006933` with `3e586b94b2` on the 12 new
+Compare `9ecbe4a1fb` with `3e586b94b2` on the 12 new
 `FIXED_SITES` maps in [the coverage runner](../../tools/classic_ai/coverage_check.py).
 Use the PGO runtime from the [coverage comparison](CLASSIC_RELEASE_COVERAGE.md),
 the previous mirror and the same opponent with only the first
@@ -457,3 +457,11 @@ refusals, repeated attempts, accepted foundations and early
 purchases. Flag any new refusal loop or queue starvation.
 The short comparison tests the repair. It cannot establish a
 change in win rate.
+
+Before launching the new maps, include the coordinates from
+`9ecbe4a1fb` in the drop message. The logic in `da82006933`
+is unchanged. Its short development replays reduced placement
+refusals from 349 to five and increased new foundations from 59
+to 64 across 49236 seat two (22 minutes), 49233 seat two (15)
+and both seats of 49237 (16 each). The fifth refusal was a
+different request on 49237, with x changing from 56 to 69.
