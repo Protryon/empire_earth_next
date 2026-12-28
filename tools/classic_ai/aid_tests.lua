@@ -172,8 +172,19 @@ local march = assert(functions.record_march)
 local messages, report = {}, print
 print = function(line) messages[#messages + 1] = line end
 local team = {id=42, role="army", phase="task", task="defend", x=80, y=16, units={5,6}}
+ai.me = function() return 3 end
 ai.get = function(ids, fields)
-    assert(ids == team.units and fields[1] == "type")
+    if fields[1] == "id" then
+        local cols = {id={}, player={}, inside={}}
+        for i, id in ipairs(ids) do
+            if id ~= 4 then
+                cols.id[i] = id == 5 and 6 or id
+                cols.player[i] = id == 3 and 1 or 3
+            end
+        end
+        return cols
+    end
+    assert(fields[1] == "type")
     local result = {}
     for i = 1, #ids do result[i] = "inf02_spearman" end
     return {type=result}
@@ -187,12 +198,19 @@ for _, mode in ipairs({"sea", "air"}) do
     team[mode] = nil
 end
 assert(#messages == 0)
-team.units = {6,7,8,9,10,11,12}
+-- The last guard died between the defense step and this attack.
+team.units = {4}
 march(team)
+assert(#messages == 0 and not team.march_logged)
+-- Conversion, death and a forwarded duplicate cannot add soldiers.
+team.units, team.aims = {3,4,5,6,7,8,9,10,11,12}, {[3]=75, [4]=76, [5]=77}
+march(team)
+assert(#team.units == 10 and team.units[1] == 3 and not team.lost)
+assert(team.aims[3] == 75 and team.aims[4] == 76 and team.aims[5] == 77)
 assert(#messages == 3)
 assert(messages[1]:find("army.march id=42 n=7 at=1 ids=6:inf02_spearman", 1, true))
 assert(messages[2]:find("n=7 at=7 ids=12:inf02_spearman", 1, true))
-assert(messages[3]:find("army.roster id=42 lost=0 at=80,16 units=6,7,8,9,10,11,12", 1, true))
+assert(messages[3]:find("army.roster id=42 lost=2 at=80,16 units=6,7,8,9,10,11,12", 1, true))
 team.x = 105
 march(team)
 assert(#messages == 3)

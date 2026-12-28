@@ -2822,21 +2822,27 @@ end
 local function record_march(g)
     if g.march_logged or g.sea or g.air or g.role ~= "army" or g.phase ~= "task"
         or g.task ~= "attack" or #g.units == 0 then return end
+    -- A defender can die or change hands just before reassignment,
+    -- ahead of the next group update. Observe without changing orders.
+    local roster = {units=g.units, aims={}, lost=g.lost}
+    muster(roster)
+    local ids = roster.units
+    if #ids == 0 then return end
     g.march_logged = true
     -- Keep each line under 400 bytes.
-    local names = ai.get(g.units, {"type"}).type
-    for first = 1, #g.units, 6 do
+    local names = ai.get(ids, {"type"}).type
+    for first = 1, #ids, 6 do
         local pieces = {}
-        for i = first, math.min(first + 5, #g.units) do
-            pieces[#pieces+1] = g.units[i] .. ":" .. (names[i] or "-")
+        for i = first, math.min(first + 5, #ids) do
+            pieces[#pieces+1] = ids[i] .. ":" .. (names[i] or "-")
         end
         print(string.format("classic_lua army.march id=%d n=%d at=%d ids=%s",
-            g.id, #g.units, first, table.concat(pieces, ",")))
+            g.id, #ids, first, table.concat(pieces, ",")))
     end
-    for first = 1, #g.units, 24 do
+    for first = 1, #ids, 24 do
         print(string.format("classic_lua army.roster id=%d lost=%d at=%d,%d units=%s",
-            g.id, g.lost or 0, g.x, g.y,
-            table.concat(g.units, ",", first, math.min(first + 23, #g.units))))
+            g.id, roster.lost or 0, g.x, g.y,
+            table.concat(ids, ",", first, math.min(first + 23, #ids))))
     end
 end
 
