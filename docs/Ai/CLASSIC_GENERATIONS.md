@@ -105,6 +105,26 @@ games warrant replaying the opening. On 3047 the old player had no
 buildings and no land workers. Its last economic unit was a fishing
 boat. The log still showed combat at the cutoff.
 
+### What kept 3047 alive
+
+The [method review](CLASSIC_METHOD_REVIEW.md) raised the possibility
+that Classic could not finish a player with a single fishing boat. We
+replayed 3047 through the decision on December 28. The four-hour table
+above stays as measured. The nine enemy soldiers in its army column
+were **four galleons and five frigates**. The last two buildings fell
+during the final 30 seconds before the cutoff. The last galleon sank
+at (27,76) at 14,582,084 ms to a Good Hope frigate. Classic won at
+14,582,426 ms, **243 minutes 2 seconds**, with the fishing boat still
+alive. Naval citizens are excluded from the
+[recovery test](../../crates/ee_sim/src/units/players/game_over.rs).
+This case gives no reason to hunt down fishing boats or force a player
+to resign.
+
+The extended game reproduced all 16,860 original simulation checks and
+the complete game log through the old cutoff, including 167,065 AI
+events and 71,060 commands. Reloading at the four-hour mark reproduced
+the remaining 213 checks and the orders through victory.
+
 On 3044 seat two the old AI logged four `budget_exceeded` errors in
 `militia.lua`, the first at 9,943,367 ms in its micro callback. We
 replayed both seats to 9,000 seconds with the original budget. The
@@ -149,6 +169,18 @@ classic_game 3042 2 camplong 14400
 classic_game 3043 2 camplong 14400
 classic_game 3046 1 camplong 14400
 classic_game 3047 1 camplong 14400
+```
+
+For the follow-up, keep the original PGO binary and data, including
+the shared libraries used on December 27. For an exact reconstruction
+use the original runner and script staging from that comparison.
+
+```sh
+python3 -IB tools/classic_ai/local_duel.py "$runs/3047/1-close" \
+    --exe "$exe" --data "$data" --seed 3047 --seconds 18000 \
+    --resources low --random-civ --candidate-seat 1 \
+    --incumbent "$runs/then" --candidate "$runs/now" \
+    --verify-save-at-ms 14400000
 ```
 
 The [scorer](../../tools/classic_ai/pilots/recovery/classic_generations.py)

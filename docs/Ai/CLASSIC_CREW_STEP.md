@@ -124,6 +124,16 @@ separate test from choosing where that crew goes. On 3963 the one
 recalled worker died in both games. At 210 minutes the longer move
 lost and the release was still open with one military unit left.
 
+We extended the unmodified game on 3963 to 18,000 seconds with
+the same High start and both seats on the release. The old prefix
+matched all 14,755 simulation checks and 117,779 AI events, including
+23,113 commands. The last Byzantine galley sank at (63,106) at
+12,896,081 ms. The release lost at 214 minutes 56 seconds, with
+four fishing boats still alive. The longer step lost at 190 minutes
+40 seconds. The extra time therefore resolved one apparent difference
+in outcomes. Both policies have seven losses and one unfinished game
+on the eight eligible starts. Keep the 210-minute table intact.
+
 ## Replay
 
 Use the [same frozen setup](CLASSIC_WOODLINE.md#reproduce) and
