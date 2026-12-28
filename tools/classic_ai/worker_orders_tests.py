@@ -138,6 +138,14 @@ class OrderTests(unittest.TestCase):
         self.assertEqual((b["worker"], b["reason"], b["next"]["a"]), (3, "militia", 42))
         self.assertEqual((c["worker"], c["patch"], c["end"], c["reason"]), (5, 307, 15, "militia"))
 
+    def test_resumed_and_dropped_plot_requests(self):
+        rows = [
+            command(15, "repair", 1, 99), event(15, "next next.print classic_lua build.resume b_farm"),
+            command(21, "repair", 2, 99), event(21, "next next.print classic_lua build.drop b_farm reason=no_plot"),
+        ]
+        a, b = order_summary(rows, 1, targets=[99])["target_repairs"]
+        self.assertEqual((a["build_start"], b["build_start"]), ("b_farm", None))
+
     def test_plot_repairs_link_adjacent_queue_records_and_displaced_jobs(self):
         start = "next next.print classic_lua build.start b_farm"
         rows = [

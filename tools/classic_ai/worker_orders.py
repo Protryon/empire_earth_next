@@ -350,9 +350,10 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
         if pursuits:
             pursuits.note(t, verb, body, commands)
         if last_repair is not None:
-            # An empty queue request can also print build.start. Only
-            # associate it with an adjacent accepted repair from this seat.
-            if last_repair.ms == t and verb == "next.print" and body.startswith("classic_lua build.start "):
+            # Older logs used build.start for both repairs and empty
+            # requests. Require an adjacent accepted repair in either format.
+            if (last_repair.ms == t and verb == "next.print"
+                    and body.startswith(("classic_lua build.resume ", "classic_lua build.start "))):
                 last_repair.build_start = body.split()[2]
             last_repair = None
         if transfers and verb == "next.print" and body.startswith("classic_lua demand "):

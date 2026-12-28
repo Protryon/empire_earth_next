@@ -204,4 +204,42 @@ assert(step() == 600 and #order == 4 and order[1] == C.granary)
 assert(not started and #memory.bm.q[3] == 1)
 room = true
 assert(step() == 500 and started == C.granary and #order == 1)
+-- A consumed request does not imply that a foundation was placed.
+-- On 48605 a blocked granary was repeatedly dropped with no builder.
+do
+    local find, output = B.find_builder, print
+    local records = {}
+    print = function(line)
+        if line:find("^classic_lua build%.") and not line:find("build.queue", 1, true) then
+            records[#records+1] = line
+        end
+    end
+    B.find_builder = function() end
+    start(0)
+    assert(step() == 100 and not started and not B.is_queued(memory, C.granary))
+    assert(#records == 1 and records[1] == "classic_lua build.drop b_granary reason=no_builder")
+    B.find_builder = find
+    start(0)
+    assert(step() == 100 and started == C.granary)
+    assert(#records == 2 and records[2] == "classic_lua build.start b_granary")
+
+    local plot
+    B.find_site = function(v, m, class)
+        if class == C.farm and plot then return 61, 28, plot end
+    end
+    B.builder_clear = function() return true end
+    ai.unit = function(id) return id == plot and {id=plot, type=C.farm, built=false} end
+    ai.repair = function(ids, fid)
+        assert(ids[1] == 23 and fid == plot)
+        return "ok", "none", 1
+    end
+    start(0, C.farm)
+    assert(step() == 100 and not started)
+    assert(#records == 3 and records[3] == "classic_lua build.drop b_farm reason=no_plot")
+    plot = 115
+    start(0, C.farm)
+    assert(step() == 100 and not started)
+    assert(#records == 4 and records[4] == "classic_lua build.resume b_farm")
+    print = output
+end
 print("Classic Granary and siege factory queue checks passed")

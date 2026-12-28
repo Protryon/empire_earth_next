@@ -2853,10 +2853,12 @@ end
 -- StartBuilding: a site and a builder; -> whether the request is done
 
 local DROP_WITHOUT_BUILDER = {}
+-- A true result retires the request, including requests resolved
+-- without a builder. Report a start only for an accepted new build.
 local function start_building(view, memory, req, epoch_queue)
     local class = req.class
     if (class:find("^b_wall") ~= nil) then
-        return true   -- walls go to the wall manager (not ported yet)
+        return true, "wall"
     end
     local avail = B.available_citizens()
     if #avail == 0 then
@@ -2865,7 +2867,7 @@ local function start_building(view, memory, req, epoch_queue)
     local x, y, fid, help = req.x, req.y, nil, nil
     if req.backup_of then
         local original = R.unit(req.backup_of)
-        if original and (original.built or original.hp > 1) then return true end
+        if original and (original.built or original.hp > 1) then return true, "original_active" end
         x, y = B.find_granary_site(view, memory, true)
     elseif x == 0 and y == 0 then
         x, y = B.crew_tower_site(view, memory, class, req.guard)
@@ -2881,7 +2883,7 @@ local function start_building(view, memory, req, epoch_queue)
         -- building counts queue the next granary (whose foundations are the next farms) only while no farm is queued,
         -- so a town stood at its first granary's 3 farms from the Copper Age on (the C++ classic keeps the request)
         if class == C.farm or class == C.robotic_farm then
-            return true
+            return true, "no_plot"
         end
         -- Earlier requests can consume the entire site budget. Give
         -- these one fresh turn. The priority pass has epoch_queue == 0.
@@ -2897,7 +2899,7 @@ local function start_building(view, memory, req, epoch_queue)
             -- search with no local site must not expand the claim.
             if R.site_budget_spent() then return false end
             print("classic_lua granary.skip id=" .. req.backup_of .. " reason=no_home_site")
-            return true
+            return true, "no_home_site"
         end
         -- no site: with the claim range a farm, granary or settlement claims more land
         if memory.t.personality.claim_range and (class == C.farm or class == C.granary or class == C.settlement) then
@@ -2924,14 +2926,15 @@ local function start_building(view, memory, req, epoch_queue)
             end
         end
         B.used(w.id)
+        print(string.format("classic_lua build.%s %s", fid and "resume" or "start", class))
         return true
     end
     -- no builder: these classes are dropped (the original's list)
-    local rm = memory
-    return class == C.temple or class == C.university or class == C.hospital or class == C.house or class == C.farm
+    local drop = class == C.temple or class == C.university or class == C.hospital or class == C.house or class == C.farm
         or class == C.robotic_farm or class == C.granary or class == C.priest_tower
         or (class == C.dock and #ai.units{type = C.dock} > 0) or (class == C.navy_yard and #ai.units{type = C.navy_yard} > 0)
         or (class == C.airport and #ai.units{type = C.airport} > 0)
+    return drop, "no_builder"
 end
 
 -- AssignBuilders: every unfinished own building has a builder (a citizen building it), else the nearest available one
@@ -3138,8 +3141,9 @@ function P.construct(view, memory)
                 break
             else
                 tried = tried + 1
-                if start_building(view, memory, req, e) then
-                    print(string.format("classic_lua build.start %s", req.class))
+                local done, reason = start_building(view, memory, req, e)
+                if done then
+                    if reason then print(string.format("classic_lua build.drop %s reason=%s", req.class, reason)) end
                     P.remove_costs(memory, U.ledger_cost(req.class), 1)
                     started = true
                 else

@@ -129,6 +129,8 @@ class TerritoryTests(unittest.TestCase):
         build = "EE-AI 10 p1 next next.cmd build b=6 result=ok"
         for events in ([choice, start], [choice, build, build, start],
                        [choice, build.replace("ok", "refused"), build, start],
+                       [choice, build, log("classic_lua build.drop b_granary reason=no_builder"), start],
+                       [choice, build, log("classic_lua build.resume b_farm"), start],
                        [choice, build, log("classic_lua build.start b_farm"), start]):
             self.assertNotIn("guard_towers", territory_summary(events, 1))
 

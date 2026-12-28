@@ -127,7 +127,19 @@ PATROLS = {
     49412: FLIGHTS[48542]._replace(minutes=90),
 }
 
-STARTS = COVERAGE | SCOUTS | FLEETS | FLIGHTS | FARMS | HUNTS | SHORES | PATROLS | {
+# Construction receipts include queued orders and assignments to existing plots.
+RECEIPTS = {
+    49601: SCOUTS[48301]._replace(minutes=90),
+    49602: SCOUTS[48302]._replace(minutes=90),
+    49603: SCOUTS[48303]._replace(minutes=75),
+    49604: SCOUTS[48304]._replace(minutes=75),
+    49605: FARMS[48605]._replace(minutes=90),
+    49606: FARMS[48606]._replace(minutes=90),
+    49607: FARMS[48609],
+    49608: FARMS[48601],
+}
+
+STARTS = COVERAGE | SCOUTS | FLEETS | FLIGHTS | FARMS | HUNTS | SHORES | PATROLS | RECEIPTS | {
     n: COVERAGE[48108]._replace(minutes=20) for n in range(48203, 48207)
 }
 

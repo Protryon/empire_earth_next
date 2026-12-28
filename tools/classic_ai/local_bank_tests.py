@@ -268,6 +268,11 @@ class LocalBankTests(unittest.TestCase):
                  "army.raid sent=7 enemy=2", "siege.respond target=83 sent=2", "siege.relief sent=1"]
         log.write_text(log.read_text()
                        + "".join(f"EE-AI 115 p1 next next.print classic_lua {line}\n" for line in lines)
+                       + "EE-AI 116 p1 next next.cmd build n=1 a=39 b=1 result=ok\n"
+                       + "EE-AI 116 p1 next next.print classic_lua build.start b_temple\n"
+                       + "EE-AI 116 p2 next next.print classic_lua build.start b_temple\n"
+                       + "EE-AI 117 p2 next next.cmd build n=1 a=39 b=0 result=failed\n"
+                       + "EE-AI 117 p2 next next.cmd build n=1 a=52 b=5 result=ok\n"
                        + "EE-AI 30000 p1 - next.print classic_lua militia.screen sent=4\n"
                        + "EE-AI 30000 p2 next next.print classic_lua army.raid sent=19 enemy=1\n"
                        + "EE-AI 60032 p1 next next.print classic_lua army.raid sent=24 enemy=2\n")

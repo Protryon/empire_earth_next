@@ -29,13 +29,14 @@ BUILDING_LOSSES = ("lost_farms", "lost_granaries", "lost_settlements", "lost_tem
 COPPER_COUNTS = ("copper_plus_samples", "no_strength_samples", "no_workers_samples",
                  "low_metal_samples", "no_strength_low_metal_samples")
 TRAIN = re.compile(r"next next.cmd train n=\d+ a=(\d+) .*?\bresult=ok\b")
+BUILD = re.compile(r"next next\.cmd build n=\d+ a=(\d+) .*?\bresult=ok\b")
 TRIPS = re.compile(r"cp trips mean=(?:-?\d+/){4}(-?\d+) n=(?:\d+/){4}(\d+) far=(?:\d+/){4}(\d+)\b")
 IRON_COUNTS = ("iron_distance_samples", "iron_distance_sum", "iron_far_samples")
 CLASSIC = re.compile(r"(?:next|-) next\.print classic_lua (\S+) (\S+)")
 ACTIVITY = {"scout.dog": "dog_scouts", "siege.respond": "siege_responses", "militia.screen": "retreat_covers"}
 IRON_ORDER = ("settlement.order", "resource=iron")
 SITE = re.compile(r"\bx=(\d+) y=(\d+)\b")
-ORDERS = {("build.start", "b_temple"): "temple_starts", IRON_ORDER: "iron_storage_orders"}
+ORDERS = {IRON_ORDER: "iron_storage_orders"}
 FIRST_ORDER = {"inf02_spearman": "first_spear_ms", "s02_fishing_boat_stone": "first_boat_ms"}
 KEYS = ("gathered", "economy", "stock", "workers", "boats", "working", "idle", "army", "strength", "towers",
         "buildings", "lost_citizens", "lost_army", "lost_buildings", "food", "wood", "stone", "gold", "iron")
@@ -119,6 +120,10 @@ def events(path, end, samples, prices):
             count_action(side, int(event[1]), *command)
             if command == IRON_ORDER and (site := SITE.search(msg)):
                 iron_sites[player][site.groups()] += 1
+        elif build := BUILD.match(msg):
+            # A historical build.start can mean a request was dropped.
+            if building_classes().get(int(build[1])) == "lost_temples":
+                side["temple_starts"] += 1
         elif train := TRAIN.match(msg):
             if key := opening_orders().get(int(train[1])):
                 side.setdefault(key, int(event[1]))
@@ -242,7 +247,7 @@ def position(folder, seed, policy, until, prices, players, series, epochs):
         data[prefix + "fishing_food"] = side["fishing_food"] if known else None
         for key in (*IRON_COUNTS, "iron_repeat_orders", "iron_max_site_orders"):
             data[prefix + key] = side.get(key)
-        for key in (*ACTIVITY.values(), *ORDERS.values(), "raids_sent", "largest_raid"):
+        for key in (*ACTIVITY.values(), *ORDERS.values(), "temple_starts", "raids_sent", "largest_raid"):
             data[prefix + key] = side[key]
         for key in DISTANCE_BANDS:
             data[prefix + key] = side[key]

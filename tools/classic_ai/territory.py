@@ -20,7 +20,7 @@ import game_log
 EVENT = re.compile(
     r"EE-AI (\d+) p(\d+) (?:\S+ next\.(?:print|cmd) )?"
     r"(G\.request|G\.start|G\.crew|G\.response|J\.maintain|cp building\.lost|combat hit|build"
-    r"|classic_lua (?:repair\.wait|tower\.guard|build\.start)) (.*)"
+    r"|classic_lua (?:repair\.wait|tower\.guard|build\.(?:start|resume|drop))) (.*)"
 )
 
 
@@ -116,6 +116,8 @@ def territory_summary(lines, player, through_ms=None):
                 foundation = fields["b"]
             else:
                 chosen_at = None
+        elif kind in ("classic_lua build.resume", "classic_lua build.drop"):
+            chosen_at = None
         elif kind == "classic_lua build.start":
             # Site selection may fail to find a builder. Count a start
             # only when the next start in this update is a guard tower.
