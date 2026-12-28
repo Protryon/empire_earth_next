@@ -1,0 +1,38 @@
+--- a/data/ai/classic_lua/resource.lua
++++ b/data/ai/classic_lua/resource.lua
+@@ -1263,10 +1263,10 @@
+         id, trip.tree, trip.time, danger[trip.tree].avoid))
+ end
+
+-local function nearby_trees(memory, tx, ty, losses, now, first)
++local function nearby_trees(memory, tx, ty, losses, now, first, max_haul)
+     -- Normally use a stand close to a drop site. When a ship has
+     -- closed the only nearby stand, allow the longer inland walk.
+-    local radius, count, haul, clear = 30, 60, 8, 8
++    local radius, count, haul, clear = 30, 60, max_haul or 8, 8
+     if first then radius, count, haul, clear = 60, 100, 18, 16 end
+     local sites, drops = {}, {}
+     for _, d in ipairs(M.drops(false)) do
+@@ -1333,7 +1333,7 @@
+             coast.max = math.min(coast.max, shore + 1)
+         end
+         local safe, dispatch = {}, require("classic_lua.dispatch")
+-        for _, tree in ipairs(nearby_trees(memory, x, y, memory.rm.tree_losses or {}, view.time)) do
++        for _, tree in ipairs(nearby_trees(memory, x, y, memory.rm.tree_losses or {}, view.time, nil, 13)) do
+             if dispatch.in_core(memory, tree.x, tree.y)
+                     and d2(tree.x, tree.y, ship.x, ship.y) * 10000 > (ship.range + 350)^2
+                     and not ai.shore(tree.x, tree.y, coast) then safe[#safe + 1] = tree end
+@@ -1341,12 +1341,11 @@
+         return safe
+     end)
+     local best, score
+-    local start = d2(exposed.x, exposed.y, x, y)
+     for _, t in ipairs(choices) do
+         local home = d2(t.x, t.y, x, y)
+         local walk = d2(worker.x, worker.y, t.x, t.y)
+         local rank = home + walk
+-        if walk <= 20^2 and home < start and (not score or rank < score)
++        if walk <= 24^2 and (not score or rank < score)
+                 and has_room(memory, t)
+                 and ai.reach(worker.x, worker.y, t.x, t.y)
+                 and M.travel_clear(memory, worker, t, "gather", true) then

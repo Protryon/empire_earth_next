@@ -143,3 +143,26 @@ and 4.5 at the median. Compare within each pair, as the
 differ when one side survives longer. Skipping cost 11.2
 workers on average. The alternate stand merits a repeat on the
 current purchasing policy.
+
+### Repeat after reserving metal for artillery
+
+Apply [midquiet](../../tools/classic_ai/pilots/campaign/midquiet.patch)
+to `704fb2105e`. This version keeps its candidate list separate
+from the normal search after a cutter dies. Repeat the four
+starts against the same opponents. The
+[first seven people](results/classic_inland_raid_repeat_crews.csv)
+lost one citizen in ten minutes under normal orders and none
+when trying the alternate stand. Their wood income was 180 either
+way. The different purchase schedule changed the decision on two
+maps. The [first 20 minutes](results/classic_inland_raid_repeat_orders.csv)
+had 25 fewer civilian deaths, ten fewer enemy civilian deaths
+and 2,845 less military exchange.
+
+At the [common samples](results/classic_inland_raid_repeat.csv)
+the median change in lead excluding wood was still +2,900.
+The mean was −9,048. The change from a timeout to a loss on
+3929 seat one cost 50,187 of that lead. All four lost
+more citizens and had worse military exchange. Only three
+[cutters died to ships](results/classic_inland_raid_repeat_contacts.csv)
+in the trials, down from four. The wider risk on land warrants
+keeping this out of the general job search.

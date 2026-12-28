@@ -39,6 +39,22 @@ class Inland(unittest.TestCase):
         with self.assertRaises(ValueError):
             list(inland.crews(group + [line(20, command(9)), line(20, note(9))], 2, 30))
 
+    def test_protected_trip_home_precedes_the_first_inland_order(self):
+        home = line(100, "next next.print classic_lua cutters.evade ids=8,9")
+        stop = command(8).replace("gather ", "stop ")
+        early = line(100, stop)
+        late = line(30100, stop)
+        crew = (100, {8, 9}, {})
+        orders = [[crew], [crew, (45000, set(), {1: 234})]]
+        trial = [early, home, late]
+        original = [early, home, line(200, stop), late]
+        self.assertEqual(list(inland.home_stops(original, 2, 50000)), [(200, 8, 100)])
+        self.assertEqual(inland.first_effect([original, trial], 2, 50000, orders), (100, 200))
+        self.assertEqual(inland.first_effect([original, original], 2, 50000, orders), (45000, 45000))
+        self.assertEqual(inland.first_effect([trial, trial], 2, 50000, [[crew], [crew]]), (None, None))
+        with self.assertRaises(ValueError):
+            inland.first_effect([original, trial], 2, 50000, [[crew], []])
+
     def test_land_deaths_use_the_whole_town(self):
         death = "next next.death unit=citizen d={} doing={} killer=1:archer:s id={}"
         rows = [line(10, death.format(16, "wood", 5)), line(11, death.format(17, "farm", 6).replace("citizen", "female_citizen")),
@@ -66,6 +82,21 @@ class Inland(unittest.TestCase):
                           ("people", "direct", "changed_30", "moved_again", "dead", "off_map", "naval",
                            "delivered", "repeated", "wood", "gold", "iron", "other")],
                          [3, 2, 1, 2, 1, 1, 1, 2, 1, 10, 5, 15, 0])
+
+    def test_cutter_stopped_without_receiving_another_tree(self):
+        def stop(uid):
+            return command(uid, 0).replace("gather ", "stop ")
+
+        moves = [(10, {6}, {1: 100, 2: 200, 3: 300, 4: 400, 5: 500})]
+        logs = [line(10, stop(5)), line(10, command(5, 200))]
+        logs.extend(line(10, command(i, i * 100)) for i in range(1, 6))
+        logs += [line(10, stop(1)), line(20, stop(1)), line(21, stop(2)), line(21, command(2, 300)),
+                 line(22, command(3, 700)), line(25, stop(4).replace("ok", "failed")),
+                 line(26, stop(4).replace("n=1", "n=2")), line(27, stop(4).replace("ids=", "ids=bad")),
+                 line(28, stop(6)), line(30010, stop(4))]
+        result = inland.follow_crews(logs, 2, moves, 215000)
+        self.assertEqual([result[f"observed_{k}_180"] for k in ("stopped_30", "changed_30", "interrupted_30")],
+                         [2, 2, 3])
 
     def test_naval_loss_requires_an_enemy_ship(self):
         moves = [(11, {2, 3}, {})]

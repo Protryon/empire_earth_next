@@ -1,0 +1,44 @@
+--- a/data/ai/classic_lua/resource.lua
++++ b/data/ai/classic_lua/resource.lua
+@@ -223,10 +223,10 @@
+ -- ---------------------------------------------------------------------------------------------------------------
+ -- the gatherer lists (AddGatherer / RemoveGatherer / AddIdleGatherer / CitizenLost)
+
+-function M.remove_gatherer(rm, id)
++function M.remove_gatherer(rm, id, keep)
+     if rm.mine_orders then rm.mine_orders[id] = nil end
+-    for _, list in pairs(rm.lists) do
+-        remove_value(list, id)
++    for kind, list in pairs(rm.lists) do
++        if kind ~= keep then remove_value(list, id) end
+     end
+ end
+
+@@ -1357,7 +1357,8 @@
+
+ function M.redirect_cutter(view, memory, worker, exposed, ship)
+     local tree = sheltered_tree(view, memory, worker, exposed, ship)
+-    if tree and M.send_to_gather(memory, worker.id, tree) then
++    -- Keep the cutter's place. The economy releases the last workers first.
++    if tree and M.send_to_gather(memory, worker.id, tree, true) then
+         print(string.format("classic_lua cutters.inland worker=%d tree=%d foe=%d from=%d,%d dest=%d,%d",
+             worker.id, tree.id, ship.id, worker.x, worker.y, tree.x, tree.y))
+         return true
+@@ -1602,7 +1603,7 @@
+ -- ---------------------------------------------------------------------------------------------------------------
+ -- SendToGather: an idle citizen (or one already gathering) to a resource; on the lists under its resource
+
+-function M.send_to_gather(memory, id, res)
++function M.send_to_gather(memory, id, res, same_job)
+     if memory.dispatch then
+         local w = M.unit(id)
+         local site = res.x and res or M.unit(res.id)
+@@ -1629,7 +1630,7 @@
+         rm.cutting[id] = nil
+     end
+     assign(id, res.id)
+-    M.remove_gatherer(rm, id)
++    M.remove_gatherer(rm, id, same_job and res.kind)
+     M.add_gatherer(rm, id, res.kind)
+     -- On the approach the citizen can report move with no target. Keep
+     -- the accepted assignment until another job or a recall replaces it.

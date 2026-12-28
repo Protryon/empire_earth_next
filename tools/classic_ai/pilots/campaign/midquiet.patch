@@ -1,0 +1,29 @@
+--- a/data/ai/classic_lua/resource.lua
++++ b/data/ai/classic_lua/resource.lua
+@@ -1321,6 +1321,26 @@
+ -- Try another stand with a working drop point. Leave current crews
+ -- at work. Decline an exposed trip only if the town has spare wood.
+ local function safer_tree(view, memory, unit, first, tx, ty)
++    local rm = memory.rm
++    if rm and unit and view.era >= ERA.bronze and not memory.t.deathmatch and not memory.t.island and not memory.t.planets
++            and view.stock.wood >= M.SHORE_WOOD and #rm.lists.wood >= rm.wanted.wood
++            and M.danger_at(memory, first.x, first.y) then
++        local best
++        local quiet = M.memo("quiet_patch", function()
++            if require("lib.groups").over_share(650) then return {} end
++            return nearby_trees(memory, tx, ty, rm.tree_losses or {}, view.time)
++        end)
++        for _, tree in ipairs(quiet) do
++            if has_room(memory, tree) and d2(first.x, first.y, tree.x, tree.y) > 8^2
++                    and ai.reach(unit.x, unit.y, tree.x, tree.y)
++                    and M.travel_clear(memory, unit, tree, "gather", true) then best=tree break end
++        end
++        M.memo("relief_raid_" .. first.id, function()
++            print(string.format("classic_lua cutters.relief worker=%d shore=%d dest=%d", unit.id, first.id, best and best.id or 0))
++            return true
++        end)
++        return best, not best
++    end
+     local losses = memory.rm and memory.rm.tree_losses
+     if not losses or not unit or view.era < ERA.copper or memory.t.deathmatch then return first end
+     local now = view.time

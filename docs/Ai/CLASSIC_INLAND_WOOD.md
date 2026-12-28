@@ -196,3 +196,122 @@ files. Each return game uses the opposite seat. Run the reader
 on the comparison before joining policy tables. The short rule
 logs one warning per tree per update while the longer rule logs
 each search.
+
+## What cancels the walk?
+
+Classic releases surplus workers from the end of each job list
+when a different resource is short. A new gathering order puts
+the worker at the end. A cutter leaving a ship's range can be
+the first person stopped by the next economy pass, even if the
+AI has nowhere else for that worker to go.
+
+On 3929 seat one the alarm at 5,876,360 ms sent three citizens
+to tree 489 and one to tree 334. All orders were accepted.
+The economy stopped three after 8.208 seconds and the fourth
+after 18.468. They were later garrisoned. Simply keeping the
+list positions stopped two of the four. Protecting the first
+30 seconds kept all four moving. In ten minutes, the ordinary
+recall and the four interrupted orders each delivered 28 wood.
+Keeping list order delivered 147. The protected walk delivered
+180. No one in the four was killed in that interval.
+
+The [crew reader](../../tools/classic_ai/pilots/recovery/inland_cutters.py)
+now checks **stop orders** as well as a change of gathering
+target. Count only accepted single-worker stops with matching
+IDs. A stop before the gathering order in the same update
+does not count. A homeward move can be protected earlier than
+the first new tree order. In that case verify equal ticks to
+the interrupted move's first different stop (`effect_ms`),
+and follow people from the original shared alarm (`at_ms`).
+Require the same crew on that alarm in both games.
+
+### First affected crew on each map
+
+Use [the fresh sixteen starts](CLASSIC_BOW_VOTES.md) on the
+shipped gun reserve. Nine games had a coastal withdrawal on
+either side. Five had one for the player under study. Include
+all nine in the first check and use the five in the next
+comparison. Also repeat the protected walk on the earlier
+nine alarms against the original standing archers.
+
+| Ten-minute totals | Affected games | People | Killed | At least two wood deposits | Wood | Other |
+| --- | ---: | ---: | --- | --- | --- | --- |
+| Short route, every coast | 1 | 1 | 0 and 0 | 1 and 1 | 30 and 60 | 0 and 0 |
+| Wider search in the core | 3 | 6 | 0 and 0 | 1 and 1 | 58 and 100 | 57 and 0 |
+| Keep list order, two selected games | 1 | 4 | 0 and 0 | 0 and 2 | 28 and 147 | 0 and 0 |
+| Protect 30 seconds, fresh | 4 | 8 | 0 and 0 | 1 and 5 | 58 and 312 | 159 and 0 |
+| Protect 30 seconds, earlier | 5 | 13 | 8 and 5 | 1 and 6 | 45 and 315 | 418 and 218 |
+
+On the fresh starts six of the first eight workers got new
+tree orders. The other two went home on 3935. The control
+canceled both moves 1.026 seconds later. The
+[crew records](results/classic_inland_walk_crews.csv)
+also cover all later alarms. Over three minutes from each
+person's first alarm there were no single-worker stops or
+changes of gathering target among 14 direct moves in the
+fresh games or 39 in the earlier games. This still leaves
+other ways of losing a worker. On 3929 two cutters assigned
+to (46,81) died at (44,88) after 12 seconds. On 3920 two
+assigned to (31,60) died at (36,73) and (34,71). A tree with
+more clearance cannot guarantee the route or the next job.
+
+Across all observed crews in those three-minute windows the
+fresh counts went from two deaths among 53 to three among 62.
+The earlier counts went from six among 129 to twelve among
+131. [Town-wide fighting](results/classic_inland_walk_orders.csv)
+also varied. Over 20 minutes in five earlier games civilian
+deaths fell from 232 to 196. In three fresh games with a full
+window they rose from 92 to 95. On the
+[common samples](results/classic_inland_walk.csv) the protected
+walk gained 4.4 workers on average on the earlier nine, and
+lost 12.2 on the fresh five. Outcomes stayed the same. Raw
+exchange moved by −1,560 and +3,297 respectively. Adjusted
+exchange excluding stored wood moved by −1,486 and +2,239.
+The change in lead excluding wood was −370 and −4,146.
+See the [contact totals](results/classic_inland_walk_contacts.csv)
+for ship and land deaths by job.
+
+### Reproduce
+
+Start from `704fb2105e`. Apply
+[midgrove](../../tools/classic_ai/pilots/campaign/midgrove.patch)
+to check all shores, then
+[midnear](../../tools/classic_ai/pilots/campaign/midnear.patch)
+to allow a drop within 13 tiles and a walk of at most 24
+within the core search. The second version allows a tree
+farther from town if it is still inside the core. Add
+[midplace](../../tools/classic_ai/pilots/campaign/midplace.patch)
+or [midwalk](../../tools/classic_ai/pilots/campaign/midwalk.patch)
+separately to that wider search. The earlier `archwalk` uses
+the same three patches starting at `4140d84d2d`. Follow the
+earlier reader instructions for each pair.
+
+### What if the replacements are already there?
+
+Expand the short route with the replacement pause to the nine
+earlier starts. Compare `archgrove` with `groveall`. The first
+eleven affected replacement workers lost five people in three
+minutes in the control and one with the pause. Across five
+changed starts the [first ten minutes](results/classic_inland_holds_orders.csv)
+saw 204 civilian deaths fall to 119. At the last common sample
+[ship kills of cutters](results/classic_inland_holds_contacts.csv)
+fell from 63 to 52 but civilian combat deaths rose by 81.
+
+For four fresh starts on 3929 and 3935 compare
+[midsafe](../../tools/classic_ai/pilots/campaign/midsafe.patch)
+directly against `704fb2105e`. Neither side found a new tree on
+the original alarm before the first interrupted assignment.
+The pause reduced the first three minutes of accepted orders
+to the original tree from 51 to eight. The same five
+[replacement workers](results/classic_inland_holds_crews.csv)
+lost two people before and three after. Two were killed by a
+battleship in both cases.
+
+On 3935 the blocked assignments left two workers idle at the
+shore. With [midleave](../../tools/classic_ai/pilots/campaign/midleave.patch)
+on top of `midsafe`, issue a move home if there is no other job
+and the worker is already in the last known range of the ship.
+All three orders succeeded. Two workers still died after 2.964
+seconds. The first warning was already 11.286 seconds old.
+One of two [games with a changed order](results/classic_inland_holds.csv)
+turned a timeout into a loss. Keep that rule experimental.

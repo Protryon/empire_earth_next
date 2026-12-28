@@ -1,0 +1,39 @@
+--- a/data/ai/classic_lua/econ.lua
++++ b/data/ai/classic_lua/econ.lua
+@@ -563,7 +563,26 @@
+ -- AssignIdleGatherers: each idle citizen to the most under-served of gold, iron, stone, wood (the C++ port's order)
+ local IDLE_A_PASS = 12   -- the idle citizens placed a pass (every 10 s; the rest at the next: the instruction budget)
+
++local function leave_shore(view, memory, rm, u)
++    local ship = rm.blockaded
++    if not ship or view.time >= ship.until_ms or not (rm.cutting and rm.cutting[u.id])
++            or (rm.ashore and rm.ashore[u.id]) or u.inside then return end
++    local x, y = R.town(view)
++    if not x or R.d2(u.x,u.y,x,y) < 5^2 then return end
++    local range = (ship.range + 250)^2
++    if R.d2(u.x,u.y,ship.x,ship.y) * 10000 > range
++            or R.d2(x,y,ship.x,ship.y) * 10000 <= range
++            or not ai.reach(u.x,u.y,x,y) then return end
++    local code, _, sent = R.return_crew(memory, {u.id}, x, y)
++    if code ~= "ok" or sent ~= 1 then return end
++    rm.ashore = rm.ashore or {}
++    rm.ashore[u.id] = view.time + 180000
++    print(string.format("classic_lua cutters.withdraw worker=%d from=%d,%d home=%d,%d", u.id, u.x, u.y, x, y))
++    return true
++end
++
+ local function assign_idle_gatherers(view, memory, idle)
++    local withdrawing = 0
+     local rm = R.state(memory)
+     -- Keep recently recalled cutters available for other jobs. Only
+     -- skip surplus wood trips while the stock and crew are sufficient.
+@@ -606,6 +625,9 @@
+                     break
+                 end
+             end
++        end
++        if not sent and pause and withdrawing < 4 and leave_shore(view, memory, rm, u) then
++            withdrawing = withdrawing + 1
+         end
+         -- In the spear opening one idle citizen checks local patches.
+         -- Leave long-range exploration to the dog, even while it trains.

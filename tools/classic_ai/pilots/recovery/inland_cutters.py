@@ -107,15 +107,24 @@ def follow_crews(lines, seat, moves, end, seconds=180):
     result["people"] = len(first)
     result["direct"] = sum(tree is not None for _, tree in first.values())
     lost, changed, deliveries = set(), set(), Counter()
+    active, stopped = set(), set()
     for ms, verb, body in cover.events(lines, seat, end):
-        if verb == "next.cmd" and body.startswith("gather "):
+        if verb == "next.cmd" and body.startswith(("gather ", "stop ")):
             r = cover.kv(body)
             if r["result"] != "ok" or r["n"] != "1":
                 continue
             uid = int(r["first"])
             if uid in first:
                 start, tree = first[uid]
-                if tree is not None and start <= ms < start + 30000 and int(r["a"]) != tree:
+                if tree is None or not start <= ms < min(start + 30000, start + window):
+                    continue
+                if body.startswith("stop "):
+                    if uid in active and r["ids"] == cover.retreat_audit.fingerprint([uid]):
+                        stopped.add(uid)
+                elif ms == start and int(r["a"]) == tree:
+                    # Ignore any stop or job earlier in the same update.
+                    active.add(uid)
+                elif uid in active and int(r["a"]) != tree:
                     changed.add(uid)
         elif verb == "deposit" or (verb == "next.death" and body.startswith(CITIZENS)):
             r = cover.kv(body)
@@ -137,9 +146,46 @@ def follow_crews(lines, seat, moves, end, seconds=180):
                 bucket = {"3": "wood", "5": "gold", "6": "iron"}.get(r["res"], "other")
                 result[bucket] += int(r["amount"])
     result.update(changed_30=len(changed), delivered=len(deliveries), repeated=sum(v >= 2 for v in deliveries.values()))
-    fields = ("people", "direct", "changed_30", "moved_again", "dead", "off_map", "naval",
+    result.update(stopped_30=len(stopped), interrupted_30=len(stopped | changed))
+    fields = ("people", "direct", "changed_30", "stopped_30", "interrupted_30", "moved_again", "dead", "off_map", "naval",
               "delivered", "repeated", "wood", "gold", "iron", "other")
     return {f"observed_{key}_{seconds}": result[key] for key in fields}
+
+
+def home_stops(lines, seat, end):
+    """Match accepted single-worker stops to the most recent order home."""
+    recalled = {}
+    for ms, verb, body in cover.events(lines, seat, end):
+        if verb == "next.print" and body.startswith("classic_lua cutters.evade "):
+            for uid in cover.kv(body)["ids"].split(","):
+                recalled[int(uid)] = ms
+        elif verb == "next.cmd" and body.startswith("stop "):
+            r = cover.kv(body)
+            if r["result"] != "ok" or r["n"] != "1":
+                continue
+            uid = int(r["first"])
+            if uid in recalled and ms - recalled[uid] < 30000 and r["ids"] == cover.retreat_audit.fingerprint([uid]):
+                yield ms, uid, recalled[uid]
+
+
+def first_effect(logs, seat, end, orders):
+    """A stop can be prevented before any crew finds a different tree.
+
+    Keep the time of the shared withdrawal for the worker comparison.
+    Verify identical simulation ticks through the start of the actual
+    intervention, which may occur up to 30 seconds later.
+    """
+    direct = next((ms for ms, _, trees in orders[1] if trees), None)
+    protected = set(home_stops(logs[1], seat, end))
+    for stop in home_stops(logs[0], seat, end):
+        ms, uid, alarm = stop
+        if direct is not None and direct <= ms:
+            break
+        if stop not in protected:
+            if not all(any(t == alarm and uid in home for t, home, _ in arm) for arm in orders):
+                raise ValueError("stop without a matching order home")
+            return alarm, ms
+    return direct, direct
 
 
 def compare(root, a, b, prices):
@@ -147,8 +193,8 @@ def compare(root, a, b, prices):
     folders = [root / seed / f"{seat}-{r['policy']}" for r in (a, b)]
     logs = [list(stops.game_log.path_lines(folder / "game.log")) for folder in folders]
     orders = [list(crews(lines, seat, end)) for lines in logs]
-    first = next((ms for ms, _, trees in orders[1] if trees), None)
-    cover.joined_fights.verify_ticks(*[(p / "ticks").read_bytes().splitlines() for p in folders], first)
+    first, effect = first_effect(logs, seat, end, orders)
+    cover.joined_fights.verify_ticks(*[(p / "ticks").read_bytes().splitlines() for p in folders], effect)
     if first is not None:
         old, new = [next((r for r in row if r[0] == first), None) for row in orders]
         if not old or old[2] or old[1] != new[1].union(new[2]):
@@ -156,8 +202,9 @@ def compare(root, a, b, prices):
         ids = old[1]
     for row, lines, moves in zip((a, b), logs, orders, strict=True):
         out = dict(seed=seed, seat=seat, control=a["policy"], trial=b["policy"], policy=row["policy"],
-                   end_ms=end, at_ms=first, alarms=len(moves), home=sum(len(h) for _, h, _ in moves),
+                   end_ms=end, at_ms=first, effect_ms=effect, alarms=len(moves), home=sum(len(h) for _, h, _ in moves),
                    inland=sum(len(t) for _, _, t in moves))
+        out["home_stops_30"] = sum(1 for _ in home_stops(lines, seat, end))
         people = Counter(uid for _, home, trees in moves for uid in home.union(trees))
         out.update(distinct=len(people), moved_again=sum(n > 1 for n in people.values()))
         if first is not None:

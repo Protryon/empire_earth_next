@@ -1,0 +1,9 @@
+seed,seat,control,trial,policy,end_ms,workers,off_map,cutters,naval,naval_cutters,gather_known,gather_recent,matched,prior_hit,lethal_65,redirect,defer,largest_burst,shared_burst
+3929,2,midsteel,midquiet,midsteel,12600023,158,7,59,10,3,3,0,3,0,3,0,0,2,2
+3929,2,midsteel,midquiet,midquiet,12600023,160,6,50,0,0,0,0,0,0,0,0,0,0,0
+3929,1,midsteel,midquiet,midsteel,9720041,130,2,19,2,0,0,0,0,0,0,0,0,0,0
+3929,1,midsteel,midquiet,midquiet,9720041,228,1,43,24,0,0,0,0,0,0,0,0,0,0
+3928,2,midsteel,midquiet,midsteel,8910014,298,5,55,3,1,1,1,1,1,0,0,0,1,0
+3928,2,midsteel,midquiet,midquiet,8910014,425,12,131,13,3,3,0,3,1,2,0,0,1,0
+3932,2,midsteel,midquiet,midsteel,10680035,140,6,55,3,0,0,0,0,0,0,0,0,0,0
+3932,2,midsteel,midquiet,midquiet,10680035,238,6,81,2,0,0,0,0,0,0,0,0,0,0
