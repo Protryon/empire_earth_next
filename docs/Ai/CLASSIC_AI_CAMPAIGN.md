@@ -1,5 +1,8 @@
 # Classic AI campaign
 
+[Sending the next raid](CLASSIC_RAID_RELAUNCHES.md) compares waiting,
+changing goals and passing outside a tower's reach.
+
 [Where to send defenders](CLASSIC_RELIEF_POSTS.md) compares pressure
 on the town, guard positions and the cost of early relief.
 

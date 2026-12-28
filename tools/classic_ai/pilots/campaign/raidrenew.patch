@@ -1,0 +1,25 @@
+--- a/data/ai/classic_lua/strategy.lua
++++ b/data/ai/classic_lua/strategy.lua
+@@ -437,6 +437,10 @@
+         -- the group at home must not start a second cooldown.
+         local leaving = g.escape_t
+         local released = ARMY.follow_raid(view, memory, g)
++        if released and g.escape_t and not g.respond_until and g.raid_n
++                and #g.units * 3 <= g.raid_n * 2 and view.era >= ERA.copper and U.hire_for_jobs(memory) then
++            a.raid_rebuild = {until_ms=view.time + 180000, sent=g.raid_n}
++        end
+         if not leaving and (g.escape_t or released) then a.next_raid = view.time + o.gap_ms end
+         if released then return "released" end
+         return g.task == "retreat" and "returning" or "active"
+@@ -479,6 +483,11 @@
+         if n < o.min - o.keep then return "cover", n, o.min - o.keep end
+     end
+     if n <= 0 then return "cover" end
++    local prior = a.raid_rebuild
++    if prior and view.time < prior.until_ms and n < prior.sent and not warning and not x then
++        return "rebuild", n, prior.sent
++    end
++    a.raid_rebuild = nil
+     for k = available, n + 1, -1 do ids[k] = nil end
+     local sent = ARMY.send_raid(view, memory, pool, ids, e, warning, x, y)
+     return "sent", sent, x and 7 or o.min - o.keep

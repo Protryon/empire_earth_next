@@ -1,0 +1,26 @@
+--- a/data/ai/classic_lua/army.lua
++++ b/data/ai/classic_lua/army.lua
+@@ -4328,7 +4328,10 @@
+     G.add(a, g, ids)
+     -- A land raid has no transports. Use the same reachability
+     -- check as a party that has already landed on an island.
+-    if view.era >= ERA.copper then g.same_land = true end
++    if view.era >= ERA.copper then
++        g.same_land = true
++        if U.hire_for_jobs(memory) then g.loss_avoid = 1 end
++    end
+     if x then
+         g.same_land = true
+         print(string.format("classic_lua spear.party n=%d x=%d y=%d", #g.units, x, y))
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -937,7 +937,8 @@
+ local function routed(g, cx, cy, x, y)
+     local now = ai.time()
+     if g.path == nil or g.path_tx ~= x or g.path_ty ~= y or now - (g.path_t or 0) >= 30000 then
+-        local path = ai.route(cx, cy, x, y, {avoid = g.route_avoid or 8})
++        local path = ai.route(cx, cy, x, y, {avoid = g.route_avoid or 8,
++            avoid_lost = g.task == "raid" and g.loss_avoid or nil})
+         g.path, g.path_tx, g.path_ty, g.path_t, g.path_k = {}, x, y, now, 1
+         if path ~= nil then
+             for k, w in ipairs(path) do
