@@ -1,0 +1,115 @@
+--- a/data/ai/classic_lua/econ.lua
++++ b/data/ai/classic_lua/econ.lua
+@@ -565,6 +565,14 @@
+
+ local function assign_idle_gatherers(view, memory, idle)
+     local rm = R.state(memory)
++    -- Keep recently recalled cutters available for other jobs. Only
++    -- skip surplus wood trips while the stock and crew are sufficient.
++    if rm.ashore then
++        for id, until_ms in pairs(rm.ashore) do
++            if view.time >= until_ms then rm.ashore[id] = nil end
++        end
++        if not next(rm.ashore) then rm.ashore = nil end
++    end
+     for k, u in ipairs(idle) do
+         if k > IDLE_A_PASS then
+             break
+@@ -582,7 +590,11 @@
+         for _, r in ipairs(order) do
+             local res
+             if r == "wood" then
+-                res, pause = R.find_forest_target(view, memory, 1, u)
++                if rm.ashore and rm.ashore[u.id] and view.stock.wood >= R.SHORE_WOOD and #rm.lists.wood >= rm.wanted.wood then
++                    pause = true
++                else
++                    res, pause = R.find_forest_target(view, memory, 1, u)
++                end
+             end
+             if not res and (r ~= "wood" or not pause) then
+                 res = R.find_resource_target(view, memory, r, u, false)
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1,6 +1,6 @@
+ local T = require("classic_lua.tune")
+ -- Respond to attacks on workers with local defenders and a warning
+--- against new jobs in the area. Keep established gatherers working.
++-- against new jobs in the area. Withdraw exposed crews selectively.
+ -- require("classic_lua.militia").
+ local ERA = require("lib.era")
+ local Fire = require("lib.fire_support")
+@@ -1161,12 +1161,62 @@
+     end
+ end
+
+--- Abandon blocked routes and unworkable hunts. Ordinary land and
+--- coastal raid warnings only influence the choice of new assignments.
++-- A single naval volley can kill a whole stand before a damage event
++-- reaches us. Move only the local crew, leaving the other cutters at work.
++local function cutter(u)
++    return u and u.held == "lua" and u.action == "gather" and u.gathers == "wood" and not u.inside
++end
++
++local function shelter_cutters(view, memory, rm, exposed, ship)
++    local x, y, tx, ty = exposed.x, exposed.y, view.town_x, view.town_y
++    if R.d2(x, y, tx, ty) < 6^2 or R.d2(ship.x, ship.y, tx, ty) <= R.d2(x, y, ship.x, ship.y) then return end
++    local ids = {}
++    for _, id in ipairs(ai.units{category="citizen", near={x, y, 3}}) do
++        local u = R.unit(id)
++        if cutter(u) and near(u, x, y, 3) and R.d2(u.x, u.y, tx, ty) >= 5^2
++                and ai.reach(u.x, u.y, tx, ty) and R.travel_clear(memory, u, {x=tx, y=ty}, "return", true) then
++            ids[#ids+1] = id
++            if #ids == 4 then break end
++        end
++    end
++    if #ids == 0 then return end
++    local code, _, sent = R.return_crew(memory, ids, tx, ty)
++    if code ~= "ok" or sent ~= #ids then return end
++    rm.shore_after = view.time + 12000
++    rm.ashore = rm.ashore or {}
++    for _, id in ipairs(ids) do rm.ashore[id] = view.time + 180000 end
++    print(string.format("classic_lua cutters.evade at=%d,%d home=%d,%d foe=%d crew=%d want=%d stock=%d n=%d ids=%s",
++        x, y, tx, ty, ship.id, #rm.lists.wood, rm.wanted.wood, view.stock.wood, sent, table.concat(ids, ",")))
++    return true
++end
++
++local function shore_watch(view, memory, rm)
++    if not view.era or view.era < ERA.bronze or view.time % MILITIA_MS >= 1050
++            or view.time < (rm.shore_after or 0) or not view.town_x or view.town_x < 0
++            or not memory.t.personality.naval_flee or memory.t.island or memory.t.planets or memory.t.deathmatch
++            or view.stock.wood < R.SHORE_WOOD or #rm.lists.wood < rm.wanted.wood + 8 then return end
++    local ships = ai.seen{enemy=true, armed=true, category="ship", near={view.town_x, view.town_y, 48}}
++    for _, id in ipairs(ships) do
++        local ship = R.unit(id)
++        if ship and (ship.range or 0) > 0 then
++            -- Allow a tile and a half for closing during the next check.
++            local reach = ship.range + 150
++            for _, uid in ipairs(ai.units{category="citizen", near={ship.x, ship.y, (reach + 99) // 100}}) do
++                local u = R.unit(uid)
++                if cutter(u) and R.d2(u.x, u.y, ship.x, ship.y) * 10000 <= reach^2
++                        and shelter_cutters(view, memory, rm, u, ship) then return end
++            end
++        end
++    end
++end
++
++-- Abandon blocked routes and unworkable hunts. Ordinary land raid
++-- warnings only influence the choice of new assignments.
+ function M.flee(view, memory)
+     end_pursuit(view, memory)
+     finish_dodges(view, memory)
+     local rm = R.state(memory)
++    shore_watch(view, memory, rm)
+     -- Apply the same tower memory to existing work orders. A safe destination
+     -- does not guarantee a safe path or a safe return to the drop site.
+     if memory.worker_towers and view.town_x and view.town_x >= 0 then
+--- a/data/ai/classic_lua/resource.lua
++++ b/data/ai/classic_lua/resource.lua
+@@ -14,6 +14,7 @@
+ local M = {}
+
+ M.HUNT_RANGE, M.HUNT_SLOTS = 45, 12
++M.SHORE_WOOD = 1250
+
+ -- Two full forage crews and enough wood to ease off hiring.
+ M.OPENING_FOOD_WORKERS = 12

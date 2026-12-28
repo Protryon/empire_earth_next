@@ -1,0 +1,14 @@
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1203,9 +1203,11 @@
+         local ship = R.unit(id)
+         if ship and (ship.range or 0) > 0 then
+             local reach = ship.range + 150
++            local damage = (ship.attack or 0) * ai.damage(ship.type, "citizen")
+             for _, uid in ipairs(ai.units{category="citizen", near={ship.x, ship.y, (reach + 99) // 100}}) do
+                 local u = R.unit(uid)
+                 if u and u.held == "lua" and not u.inside and u.gathers == "wood" and u.action == "gather"
++                        and (u.hp or 0) > 0 and damage * 1 >= u.hp * 100
+                         and R.d2(u.x, u.y, ship.x, ship.y) * 10000 <= reach^2
+                         and shelter_shore(memory, u, ship, view.time) then return end
+             end

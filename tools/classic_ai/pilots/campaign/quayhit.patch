@@ -1,0 +1,26 @@
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1181,7 +1181,9 @@
+     end
+     if #ids == 0 then return end
+     local code, _, sent = R.return_crew(memory, ids, tx, ty)
+-    if code ~= "ok" or sent ~= #ids then return end
++    -- A partial receipt cannot identify which workers moved. Avoid
++    -- sending another order to the same crew during this review.
++    if code ~= "ok" or sent ~= #ids then return true end
+     rm.shore_after = view.time + 12000
+     rm.ashore = rm.ashore or {}
+     for _, id in ipairs(ids) do rm.ashore[id] = view.time + 180000 end
+@@ -1201,9 +1203,11 @@
+         if ship and (ship.range or 0) > 0 then
+             -- Allow a tile and a half for closing during the next check.
+             local reach = ship.range + 150
++            local damage = (ship.attack or 0) * ai.damage(ship.type, "citizen")
+             for _, uid in ipairs(ai.units{category="citizen", near={ship.x, ship.y, (reach + 99) // 100}}) do
+                 local u = R.unit(uid)
+-                if cutter(u) and R.d2(u.x, u.y, ship.x, ship.y) * 10000 <= reach^2
++                if cutter(u) and (u.hp or 0) > 0 and damage >= u.hp * 100
++                        and R.d2(u.x, u.y, ship.x, ship.y) * 10000 <= reach^2
+                         and shelter_cutters(view, memory, rm, u, ship) then return end
+             end
+         end

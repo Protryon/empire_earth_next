@@ -96,3 +96,60 @@ and, for the two movement policies,
 [cutter_cover.py](../../tools/classic_ai/pilots/recovery/cutter_cover.py).
 Keep the second 3877 comparison in a separate input panel. Each
 report takes the run directory, output CSV and input panels in order.
+
+## Limit the interruption
+
+Classic now checks whether a visible ship's attack times the damage
+factor against a citizen could remove the exposed cutter's current
+HP. It also keeps recalled workers off new wood jobs for up to
+three minutes while the town has 1,250 wood and enough cutters.
+They remain available for other work. A shot in range need never
+actually fire. The estimate ignores armour and the ship's present
+target.
+
+In the first five games I tried [the damage test](results/classic_shore_shot_crews.csv)
+and [the wood pause](results/classic_shore_pause_crews.csv) separately.
+The damage test produced 25 accepted orders, the pause 42. With
+both, the affected crews can change, as can the clock of the first
+withdrawal.
+
+| Rule | Starts | Orders | Moves | Distinct cutters | Ship kills of cutters, original → trial |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Watch and pause | 32 | 63 | 156 | 140 | 166 → 60 |
+| Require a lethal shot as well | 14 | 29 | 88 | 87 | 155 → 34 |
+
+The [first comparison](results/classic_shore_rest.csv) used both
+Prehistoric schedules. See the [orders](results/classic_shore_rest_crews.csv)
+and [kills](results/classic_shore_rest_contacts.csv). Exactly 14
+starts issued a recall. I replayed these against their original
+controls with both conditions. Each comparison stops at its own
+last common sample.
+
+The [second comparison](results/classic_shore_lethal.csv) changed
+nine games. Five remained identical through the end. Of the 29
+people in the [first crews](results/classic_shore_lethal_crews.csv)
+12 died in five minutes in the original games and seven after
+recall. In that time they delivered 600 wood in the original and
+128 with the new rule. Other deliveries went from zero to 34.
+In the [full games](results/classic_shore_lethal_contacts.csv)
+total enemy kills of workers dropped from 2,642 to 2,532.
+
+At ten minutes [the nine changed games](results/classic_shore_lethal_windows.csv)
+had 222 civilian deaths versus 347 and military exchange gained
+1,810 in total. Only seven have twenty minutes of follow-up.
+Civilian deaths still fell there, 471 to 369, but exchange fell
+by 11,885. Far from town, military deaths rose from 203 to 325.
+See also the [broader watch](results/classic_shore_rest_windows.csv).
+Use the full games to check the cost of moving workers. Among
+the 14 the mean changed by +10.7 workers, −4.9 soldiers, +188 raw
+exchange, −152 exchange adjusted for income with stored wood
+discounted and −92 economic margin excluding wood. All five
+median changes were zero. Seat one on 3920 went from timeout to
+loss. Seat two on 3927 went from loss to timeout.
+
+To repeat the pilots apply `shorehit` or `shorerest` after
+`shorescan` on the five starts with a move in the earlier watch
+test. For the larger run apply `safequay` directly to the same
+control, then add `quayhit` for the lethal shot rule. Use the
+three readers above on each pair. The campaign patches preserve
+the frozen harness and are separate from the live Lua.
