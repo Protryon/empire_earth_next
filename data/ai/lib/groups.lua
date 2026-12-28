@@ -1125,6 +1125,67 @@ local function follow_order(g, order, x, y)
     return true
 end
 
+-- Let a gun line draw the first volley before its faster riders
+-- charge. This only affects the approach to a land engagement.
+local firearms = {inf07_arquebus=true, inf08_musketeer=true, inf09_grenadier=true}
+local cuirassier = {cav07_royal_cuirassier_sword=true, cav09_imperial_cuirassier_sword=true}
+
+local function rear_guard(g, recs, cands, view)
+    if (g.task ~= "attack" and g.task ~= "raid") or #cands == 0 or #recs < 11
+            or g.air or g.sea or g.crossing or g.wait_gun or view.time < (g.charge_next or 0) then return end
+    if g.charge_t and view.time - g.charge_t >= 30000 then g.charge_t = nil end
+    local x, y, n, riders = 0, 0, 0, {}
+    local weapons = require("lib.tactics").SIEGE
+    for _, u in ipairs(recs) do
+        if weapons[u.type] then return end
+        if not M.committed[u.id] then
+            if firearms[u.type] then
+                x, y, n = x+u.x, y+u.y, n+1
+            elseif cuirassier[u.type] then
+                riders[#riders+1] = u
+            end
+        end
+    end
+    if n < 8 or #riders < 3 then return end
+    x, y = (x+n//2)//n, (y+n//2)//n
+    local seen, engage = false, g.charge_t and view.time - g.charge_t >= 8000
+    for _, c in ipairs(cands) do
+        local enemy = c.u
+        if c.kind == "soldier" and (enemy.attack or 0) > 0 then
+            seen = true
+            if near(x, y, enemy.x, enemy.y, 6) then engage = true end
+            if not engage then
+                for _, u in ipairs(riders) do
+                    if near(u.x, u.y, enemy.x, enemy.y, 2) then
+                        engage = true
+                        break
+                    end
+                end
+            end
+            if engage then break end
+        end
+    end
+    if not seen then return end
+    if engage then
+        g.charge_next, g.charge_t = view.time + 30000, nil
+        return
+    end
+    local walk = {}
+    for _, u in ipairs(riders) do
+        local closing = u.action == "move" and u.tx and u.ty and near(u.tx, u.ty, x, y, 1)
+        if not closing and not near(x, y, u.x, u.y, 2) then walk[#walk+1] = u.id end
+    end
+    if #walk > 0 and ai.move(walk, x, y, {forced=true}) ~= "ok" then return end
+    for _, u in ipairs(riders) do
+        M.committed[u.id], g.aims[u.id] = true, nil
+    end
+    if not g.charge_t then
+        print(string.format("classic_lua counter.screen group=%d guns=%d riders=%d walk=%d", g.id, n, #riders, #walk))
+        g.charge_t = view.time
+    end
+    return true
+end
+
 -- one group's step
 local function group_step(g, view, mem, full_post, siege, eligible)
     if g.sea or g.air or g.crossing or g.mission == 3 then eligible = nil end
@@ -1205,6 +1266,7 @@ local function group_step(g, view, mem, full_post, siege, eligible)
         end
     end
     if siege and follow_order(g, siege.escort(g, recs, mem, cands, view)) then return end
+    local screening = siege and full_post and rear_guard(g, recs, cands, view)
     local fighting, land, waiting = fight(g, recs, cands, siege, full_post and view)
     if fighting > 0 then
         set_state(g, "fighting")
@@ -1222,7 +1284,7 @@ local function group_step(g, view, mem, full_post, siege, eligible)
         end
         -- The fallback walk includes shooters. Leave their attacks
         -- intact when a soldier has held back from a distant target.
-        if others and not waiting then
+        if others and not waiting and not screening then
             -- A fleet can fire at a shore target. Sending its members
             -- to the target's land tile cancels their attacks.
             if land == nil then
