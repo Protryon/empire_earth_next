@@ -9,6 +9,8 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| Bound shore searches and reuse the tower list | `b9c4dfd5fe`, `a40c0a55b0` | [Large Islands](CLASSIC_FINAL_TARGETS.md#large-islands-callback-failures) | Default. 73 interrupted callbacks fell to zero on 48304. Watch for a delayed landing if remembered sites change order. |
+| Track upgraded scouts and finish exposed survivors | `3a2ceb794b` | [Two replays and eight fresh starts](CLASSIC_FINAL_TARGETS.md#results) | Default. Closed the eleven-Emissary game and one land encounter. Searching unexplored water remains open. |
 | Protect the price of one requested ship on a Deathmatch planet | `98cb189f62` | [Space production](CLASSIC_COVERAGE.md#space-production-results), [purchase test](../../tools/classic_ai/space_purchase_tests.lua) | Default. The eight active seats on new Earth maps fielded ships by minute 20, up from seven. Check ground pressure and ship use separately. |
 | December 28 release | `3287277b25` | [32 fresh maps, five games each](CLASSIC_RELEASE_2026_12_28.md#results) and [coverage](CLASSIC_COVERAGE.md) | 28–28, eight open against the previous release. 58–0, four open against December 19. No evidence of a new win advantage over the previous release. |
 | Longer escape under covering fire | Trial only | [11 encounters and a 16-game screen](CLASSIC_CREW_STEP.md) | Hold. Earlier survival did not persist on the fresh starts. |

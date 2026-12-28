@@ -1,5 +1,10 @@
 # Classic AI campaign
 
+Start with the [release ledger](CLASSIC_RELEASES.md) and
+[December 28 comparison](CLASSIC_RELEASE_2026_12_28.md).
+[Finishing the last opponents](CLASSIC_FINAL_TARGETS.md) follows
+the scouts from two long games and the Large Islands callback fix.
+
 [Land raids and worker replacement](CLASSIC_LAND_CREWS.md) covers
 the new defaults, the 41-game comparison and the Game 6 rematch.
 [Escaping around trees](CLASSIC_CREW_STEP.md) follows workers when

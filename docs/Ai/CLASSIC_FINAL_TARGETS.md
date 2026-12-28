@@ -105,3 +105,139 @@ is present on both sides of the comparison.
 python3 -IB tools/classic_ai/coverage_check.py "$runs" "$runs/games" \
     --exe "$exe" --data "$data" --profile --seeds {48301..48308}
 ```
+
+## Results
+
+### The two scouts
+
+The [engine's unit lookup](../../crates/ee_sim/src/ai/units_state.rs)
+forwards an old ID for ten minutes after an upgrade. The engine
+moved the scout's assignment to the new ID. Classic kept the old
+one on its list. On 48017 it assigned Royal Frigate 33556054 at
+10,626,227 ms. The Good Hope and Warrington upgrades were visible
+through successive IDs by 12,060,575 ms. The original lookup had
+expired by 13,230,215 ms. Classic pruned the missing entry at
+15,954,245 ms, leaving a working scout it could no longer direct.
+
+Keep the current ID on the list while recruiting is suspended.
+Remove duplicate entries and scouts that have changed sides. That
+correction alone matched all 22,810 simulation checks and 73,972
+commands from the opening to minute 324 on 48017. A check only
+when recruiting was enabled came too late.
+
+From Bronze on, with one opponent remaining, a known town location,
+no known enemy buildings and no threat at home, an armed scout can
+intercept a visible, unarmed opponent. Every three seconds check at
+most eight contacts within its own sight. Require a valid attack,
+a ready objective and a route for a land scout. After a chase,
+check the original firing point once before resuming exploration.
+The new rule saves the scout's position when firing. A home alarm still
+takes priority. See the [scout tests](../../tools/classic_ai/scout_patrol_tests.lua).
+
+| Prehistoric start, seat two against December 19 | First changed command | Last kill | Engine result before | Engine result after |
+| --- | --- | --- | --- | --- |
+| 48017, low resources | Juggernaut Frigate 33558539 attacked at 18,171,164 ms | 18,361,620 ms | Open at 390 min | Win at 306:02 |
+| 48008, high resources | Barbarian 33560029 attacked at 7,455,887 ms | 7,469,624 ms | Win at 153:54 | Win at 124:29 |
+
+On 48017 the scout acquired eleven Emissaries in total. Firing
+alone left one alive in the original window. An ordinary return
+to patrol won at 321:01. Searching the water by the last reported
+enemy on the saved game won at 305:29. Returning to the scout's
+own first firing point at 18,291,116 ms took fewer queries and
+gave the result above. It spotted the last Emissary again at
+18,327,404 ms. The first attack happened before the 30-second
+sample that showed zero buildings at 18,180,012 ms.
+
+The candidate and original matched through 73,125 and 14,758
+commands respectively. Starting again at 18,150,612 ms on
+48017 with the ID fix already present, or at 7,230,281 ms on
+48008, reproduced all 252 and 280 remaining simulation checks
+and all 151 and 311 commands. The load comparison uses
+[the standard checksum adjustment](../../tools/sim_oracle.py)
+for the session input count. Reproduce with
+[local_duel.py](../../tools/classic_ai/local_duel.py), defaults
+for a two-player Small Continental duel, random civilizations,
+`--candidate-seat 2`, the [release scripts](CLASSIC_RELEASE_2026_12_28.md)
+plus `3a2ceb794b` for the candidate and the December 19 incumbent.
+Use 19,440 and 18,000 game seconds respectively.
+
+48010 was a different failure. The winning side had no ship until
+about minute 175. Its submarine saw the galley at 11,391,623 ms,
+sank it 11.2 seconds later and won at 11,403,536 ms. The observation
+run reproduced all 5,162 checks from the save. Finding a ship over
+unexplored water remains a separate problem.
+
+### Eight fresh games
+
+Both seats ran the same code within each game. No scout fired under
+the new rule in this set. Seven starts kept identical commands and
+checksums across versions, including one with a shared error detailed
+below. The assignment correction changed a purchase on **48301**.
+At 7,218,368 ms only the old version requested a Middle Age frigate
+for exploration. At 7,219,394 ms the previous version paid for it
+after 11,604 common commands. On both versions, both players were
+still alive at minute 150.
+
+| 48301 from the first changed sample through the cap | Orders in game | Deposits in game | Citizen / army / building losses | Land workers at cap | Army at cap | Epoch index |
+| --- | ---: | ---: | --- | ---: | ---: | ---: |
+| Previous seat 1 | 8,816 | 10,081 | 19 / 83 / 0 | 189 | 196 | 8 |
+| Corrected seat 1 | 9,297 | 10,095 | 15 / 92 / 4 | 191 | 218 | 7 |
+| Previous seat 2 | 9,276 | 6,041 | 71 / 227 / 51 | 88 | 2 | 4 |
+| Corrected seat 2 | 8,137 | 5,833 | 131 / 161 / 93 | 9 | 3 | 4 |
+
+The loss figures sum the intervals with census times from
+7,219,394 ms on. They include both players' changes and the
+subsequent combat. One opening does not measure the general value
+of buying an extra frigate.
+
+### Large Islands callback failures
+
+48304 first failed at 4,433,291 ms on seat two. All four
+runs, including both versions without the meter,
+exhausted the step budget on the same call. Keep the failed
+start in the record. An order stream after an interrupted callback
+is unsuitable for a playing strength comparison.
+
+A tower search read the same list of towers for each shoreline
+tile. Reusing the per-step class list cut that turn from over
+two million instructions to 1,454,636. Failures over 90 minutes
+fell from 73 to eight. At 4,946,291 ms the navy's scan of three
+possible landing areas started at 320,949 instructions and
+reached 1,274,545 before its third site. Some of the remaining
+failures hit unrelated purchasing functions later in the step.
+
+Two pilots resolved the remaining failures and produced the
+same checksums through the cap. One reused the enemy strength
+calculated for the same shore in a single search. The other
+kept the code local to Classic, resuming at the next candidate
+if the step had already used 45% of its budget. The latter peaked
+at 1,650,595, compared with 1,747,054 for the cache pilot. It
+rechecks the current, sorted targets and their defenses on
+every attempt. If their order changes, a location can be visited
+again or wait for the next pass. See the
+[landing](../../tools/classic_ai/landing_search_tests.lua) and
+[tower](../../tools/classic_ai/tower_gate_tests.lua) tests.
+
+### Final verification
+
+Repeat all eight games with both budget fixes on both sides.
+Use `a40c0a55b0` for the new scripts and the same revision
+with `explore.lua` and `strategy.lua` from `38f3effca9` for the
+comparison. All 14 previously clean simulations preserved every
+command and checksum. On 48304, both fixed versions matched each
+other for 6,334 checks and 8,897 commands. The two original
+encounters, played from Prehistoric with the final scripts, also
+matched the scout-only variant for all 30,281 checks and 88,033
+commands combined.
+
+Across the 16 normal games and 16 repeats the profiler reproduced
+every command and checksum. Its 165,332 strategy steps peaked at
+1,650,595 of two million instructions and 676,784 micro calls at
+104,650 of 300,000. No callbacks failed. The longest measured
+live-town gaps were 444 seconds for an accepted order and 570 for
+a deposit. The Space Age seats had live combat ships at the
+five- and four-minute samples. All games reached their scheduled
+time cap. Use the two selected encounters as the evidence for a
+faster finish. These short, same-version games check other starts
+for failures and contain no independent result on winning more
+often.
