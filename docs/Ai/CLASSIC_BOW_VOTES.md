@@ -318,3 +318,43 @@ and [artillery record](results/classic_bow_fixed_fresh_use.csv)
 are available for those games too. Keep this larger quota as
 an experiment. Follow the assignments of soldiers lost near town
 before changing the purchase targets again.
+
+### Who was fighting outside the core?
+
+Replay each changed seat through 20 minutes after the first change.
+Use [rankbase](../../tools/classic_ai/pilots/campaign/rankbase.patch)
+on each control and `midwhole` army for both sets of observations.
+Every recorded simulation tick in all 16 replays matched the
+corresponding ordinary game. The [duty reader](../../tools/classic_ai/pilots/recovery/battle_posts.py)
+uses the last post observed within 35 seconds, for a matching
+unit type and identifier. The [observations](results/classic_bow_fixed_duty.csv)
+account for all but two of the 190 deaths in the new mix in the
+second interval. A militia commitment takes precedence over the
+soldier's group. The last duty alone cannot tell us who initiated
+the fight.
+
+| Losses 17–25 tiles from town | Usual first 10 min | New first 10 min | Usual next 10 min | New next 10 min |
+| --- | ---: | ---: | ---: | ---: |
+| Town reserve on defense | 70 | 72 | 91 | 129 |
+| Other groups on defense | 11 | 15 | 6 | 45 |
+| Offensive groups | 1 | 0 | 13 | 1 |
+| Militia, retreat, other or unassigned | 12 | 13 | 12 | 15 |
+| Of the reserve, no recorded hit | 40 | 28 | 8 | 43 |
+
+All 129 reserve deaths in that last column happened with an
+attack goal. On 3925 seat two, 28 of 40 had landed no recorded
+hit. The opposing Arquebusiers killed 37 of those 40 defenders.
+Group 58 had 25 units in one sample. Thirty seconds later it
+had eight with the cumulative loss count up by 20. Group sizes
+can rise during a fight as more units join. On 3924 seat two,
+17 of the dead belonged to a separate guard group assigned
+32 tiles out. Address fighting from the reserve and the choice
+of an outpost separately.
+
+The observer starts at 4,560,000 ms, before the earliest
+changed purchase in this set. A hit counts from the soldier's
+first observation until death. `reserve_new` means first
+seen after that initial scan and lost within two minutes of
+appearing. To rerun, give `battle_posts.py` the game directory,
+the earlier 15-game order table, a new output path and the
+mappings `midsteel=rankbase midwhole=rankwhole`.
