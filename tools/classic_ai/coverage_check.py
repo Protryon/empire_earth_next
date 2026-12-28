@@ -510,6 +510,32 @@ def activity(lines, players, profiled):
     return stats, commands
 
 
+def samples_reach_finish(report, samples, seats, log_end):
+    """The game log samples every 30s. The driver can finish on the next clock boundary."""
+    end = report["game_ms"]
+    if log_end is not None and log_end != end:
+        return False
+    if any(not samples.get(p) for p in seats):
+        return False
+    last = samples[seats[0]][-1][0]
+    if any(samples[p][-1][0] != last for p in seats):
+        return False
+    period = 30000
+    if 0 <= end - last <= period:
+        return True
+
+    # A natural finish can precede the last EE-GAME sample by one
+    # driver step. Require the driver's terminal frame, every previous
+    # 30s sample on both sides, and no end marker claiming otherwise.
+    bucket, phase = divmod(end, period)
+    if (log_end is not None or report["outcome"] != "game-end" or phase >= 1000
+            or not report["samples"] or report["samples"][-1]["game_ms"] != end):
+        return False
+    times = [t for t, _ in samples[seats[0]]]
+    return (len(times) == bucket and all(0 <= t - i * period < 1000 for i, t in enumerate(times))
+            and all([t for t, _ in samples[p]] == times for p in seats[1:]))
+
+
 def inspect(folder, seed, start, profiled):
     """Read the actual lobby, sampled armies and game events, including every player in a team."""
     report = json.loads((folder / "report.json").read_text())
@@ -527,9 +553,8 @@ def inspect(folder, seed, start, profiled):
             or (report["outcome"] == "time-cap" and not 0 <= end - start.minutes*60000 < 1000)):
         raise ValueError(f"incorrect setup or outcome in {folder}")
     head, players, samples, _, at, *_ = duel.game_log.read(folder / "game.log")
-    # Time caps close the harness before the game can emit its natural end event.
-    if ((at is not None and at != end) or int(head["seed"]) != seed or sorted(players) != seats or
-            not 0 <= end - max(series[-1][0] for series in samples.values()) <= 30000 or
+    if (int(head["seed"]) != seed or sorted(players) != seats or
+            not samples_reach_finish(report, samples, seats, at) or
             any(players[p]["engine"] != ("classic_alt" if p == 1 else "classic_lua") or
                 players[p]["civ"] == "-" or int(samples[p][0][1]["epoch"]) != start.epoch for p in seats)):
         raise ValueError(f"invalid start or game log in {folder}")
