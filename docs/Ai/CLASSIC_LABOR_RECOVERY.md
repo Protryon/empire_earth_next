@@ -310,3 +310,29 @@ windows to [workforce_balance.py](../../tools/classic_ai/pilots/recovery/workfor
 It omits unchanged pairs from the post-order counts. Later totals
 across policies can differ because the shared cutoff and first
 change are specific to the pair.
+
+## December 28 removal tests
+
+Use the [release panel](CLASSIC_RELEASE_2026_12_28.md) as development
+data now that its original games have started. This follow-up responds
+to an unexpected delay on 48006. It cannot serve as fresh confirmation.
+
+On one seat at a time switch off either the extra request during a
+recruitment pause (`labor.priority`) or permission to pay with reserved
+food (`labor.refill`). Leave the other rule, crew withdrawal and the
+previous-release opponent unchanged. For each rule separately, take
+the first eight distinct seeds in numerical order with the corresponding
+message on the current seat and ten more minutes of recorded play.
+Prefer seat one if both qualify. Keep cases where no command changes.
+
+Start at the first such message. Verify both seats' commands and the
+simulation history up to the intervention. Report a changed command
+before the message separately. Use half-open ten-minute windows from
+the original trigger. The main measure is **land worker minutes**,
+estimated from 20 half-minute samples of surviving workers. Also count
+paid orders, cancellations, staffing gaps, age purchases, combat
+deaths, military exchange and deliveries excluding wood. Keep the
+earlier terminal result if a player falls during the window and report
+the incomplete window separately. This checks the mechanism on the
+starts that used it. An eight-map diagnostic cannot establish a win
+rate or justify a new default by itself.
