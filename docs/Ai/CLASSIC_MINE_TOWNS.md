@@ -283,3 +283,71 @@ Keep raw loads, worker deaths, active land workers, spending,
 Bronze timing (including failures to reach it), combat exchange and
 income excluding wood alongside. A claim about winning needs
 separate long games.
+
+### Copper mine results
+
+**The extra center more than doubled the metal bonus.** Over
+[24 fresh maps](results/classic_copper_centers.csv) the bonus
+rose on 23, tied on one and fell on none. The average gain per
+seat, averaging the two seats within each map, was 287 metal,
+with a median of 317. Omitting any one map left a gain of 277 to
+299. The weakest six maps averaged +93. The two-sided sign
+probability on the 23 non-ties was 0.00000024.
+
+| Gold and iron by minute 90 | Prior | Extra center | Maps up / tied / down |
+| --- | ---: | ---: | ---: |
+| Carried by miners | 536,035 | 540,764 | 11 / 1 / 12 |
+| Bonus at the store | 11,763 | 25,532 | 23 / 1 / 0 |
+| Total credited | 547,798 | 566,296 | 20 / 1 / 3 |
+| Credited on Standard Low | 259,157 | 267,663 | 10 / 0 / 2 |
+| Credited on Standard High | 288,641 | 298,633 | 10 / 1 / 1 |
+| Spent | 477,606 | 485,290 | 13 / 1 / 10 |
+
+Credited metal improved by 3.4%. Three quarters of the gain
+came from the drop-off bonus. The median gain in credited metal
+was 296, versus −1.5 in raw loads. In the 36 complete first
+ten-minute windows after the order, the bonus rose from 438 to
+4,294 and receipts from 73,113 to 78,009. Two orders came too
+late for ten full minutes. All 48 comparisons include the full
+90 minutes.
+
+The first changed command was the expected garrison order in all
+38 changed seats. The next report of a third center came 6 to
+74 seconds later, median 31. Only 25 used a single order for
+one worker plus a grant of four. Eight sent more than one order.
+There was one promotion without a grant. Repeated orders can
+name the same worker. The city totals include the cost of
+replacing workers who entered a building. No chosen store
+triggered the wait for a blocked promotion. The other ten seats
+and all eight control comparisons kept the same commands, checks
+and result.
+
+| Other measures across 48 seats | Prior | Extra center |
+| --- | ---: | ---: |
+| Citizen training orders, counting units | 8,231 | 8,518 |
+| Land workers at the end | 6,726 | 6,989 |
+| Civilian combat losses | 1,595 | 1,538 |
+| Seats in Bronze by the limit | 39 | 41 |
+| Spending on military units | 529,841 | 548,047 |
+| Army at the end | 2,408 | 2,436 |
+| Deliveries excluding wood | 1,747,872 | 1,789,545 |
+| Deliveries after discounting stock growth | 2,032,840 | 2,062,637 |
+
+With missing arrivals charged 90 minutes, Bronze came 0.96
+minutes earlier on average, median 0.46. Raw military exchange
+went from zero to +1,470, split −3,395 on Low and +4,865 on
+High. At the last common sample, exchange adjusted for both
+incomes rose by 10,383 after discounting stored wood, or 7,441
+after discounting increases in every stock, capped at deliveries.
+These are secondary measures. Military results remain mixed.
+
+All 84 games and their 84 profiled repeats agreed on 487,728
+simulation checks and 535,997 commands. No callback failed.
+The largest step used 1,401,652 instructions and the largest
+micro callback 115,565. The CSV uses `a` for the mirror,
+`b` for the changed seat, and milliseconds for times except
+`to_bronze` in minutes. Use `credit`, `carried` and `bonus`
+for metal deliveries. The general `metal` and `nonwood` stock
+credits can include refunds. Check the combination with the
+other worker changes through minute 300 before claiming a
+strategic gain.
