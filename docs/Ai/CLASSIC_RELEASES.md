@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| Launch aircraft from working bases and equip the first requested carrier | `222afeded8`, `d151d65d9a`, `4fb0cf4c85` | [Four replays, thirteen fresh maps and eight fixed-opponent comparisons](CLASSIC_AIRCRAFT.md#results) | Default. Ten of sixteen Earth seats launched a fighter, up from zero. The budget alone added one equipped seat. Some scout aircraft still stayed parked. |
 | Queue affordable ships without retiring workers for fleet targets | `8e44a372d5`, `72d9bedf67` | [Four replays and eight fresh starts](CLASSIC_FLEET_POPULATION.md#results) | Default. Removed 422 mistaken deletions in the replays and 13 on a fresh start. Watch for late army collapse and empty carriers on 48407. |
 | Bound shore searches and reuse the tower list | `b9c4dfd5fe`, `a40c0a55b0` | [Large Islands](CLASSIC_FINAL_TARGETS.md#large-islands-callback-failures) | Default. 73 interrupted callbacks fell to zero on 48304. Watch for a delayed landing if remembered sites change order. |
 | Track upgraded scouts and finish exposed survivors | `3a2ceb794b` | [Two replays and eight fresh starts](CLASSIC_FINAL_TARGETS.md#results) | Default. Closed the eleven-Emissary game and one land encounter. Searching unexplored water remains open. |

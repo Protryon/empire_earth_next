@@ -124,3 +124,129 @@ with the new scripts.
 | --- | --- |
 | Before | `4e57620438205061fe0af6e4c20f1188a5246ed7b4cd6345e149ddc5925a4b4d` |
 | After | `9ec10009657fe2480e35bc7dfdbc11a486d7883c516a81bf476b7cc54330019b` |
+
+## Results
+
+Ship the engine and recruitment fixes together. The pricing change
+also equips a carrier that previously sat empty. That is a narrower
+result. We have no evidence for a win advantage or a larger metal
+reserve. Every fresh game in the 30-minute comparison hit its cap.
+
+### Replaying the four reports
+
+These are separate 20-minute runs on 48407, 48408, 48308 and 48108,
+eight player seats in each row. Count each ID once even if it
+returns to base and takes off several times.
+
+| Engine | Changes in Classic | Seats with a combat spacecraft | Parked fighters | Took off | Named by a defender after launch |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Previous | None | 6 | 24 | 0 | 0 |
+| Previous | Both | 8 | 21 | 0 | 0 |
+| Updated | None | 6 | 24 | 0 | 0 |
+| Updated | Fighter budget only | 8 | 26 | 0 | 0 |
+| Updated | Recruitment only | 6 | 18 | 18 | 15 |
+| Updated | Both | 8 | 20 | 20 | 16 |
+
+With the previous scripts, both simulators reproduced identical ticks
+and orders on all four maps. With both script changes, the first
+different command on each of the three maps with parked space fighters
+was a refused move becoming an accepted move. The fourth map, 48108,
+had no space fighters and reproduced its original game.
+
+| Seed | First changed move, ms | Player | Planes in move | Prior identical commands | First differing simulation check, ms |
+| --- | ---: | --- | ---: | ---: | ---: |
+| 48308 | 404,008 | P1 | 10 | 593 | 404,803 |
+| 48407 | 607,510 | P1 | 1 | 1,130 | 607,624 |
+| 48408 | 429,062 | P2 | 8 | 537 | 429,517 |
+
+On 48308, fighter 16777361 was inside carrier 16777345 at
+245,501 ms. It led the ten-plane move and appeared at (88, 81)
+at 405,030 ms. Player two reported the first hit from that fighter
+at 434,516 ms. Its ID also appears as the final attacker when
+Watchman 33554626 died at 486,159 ms. Each of the 24 development
+games reproduced the same ticks and orders with the meter enabled.
+
+### Fresh launches
+
+On eight Earth maps, **10 of 16 seats launched a space fighter,
+up from zero**. Twelve had a parked fighter, up from eleven.
+All sixteen fielded a combat spacecraft on both versions.
+Seven maps gained a launch and one tied. The other four seats on the
+updated version fielded other ship classes. All 72 fighters
+observed leaving a carrier moved to another position. Defenders
+reported hits from 71 of them.
+
+Each triple shows the number of aircraft seen parked, how many
+subsequently took off and how many were named as an attacker
+after departure. The columns labelled air exclude space fighters.
+
+| Seed | Fighter launch seats before / after | Fighters before | Fighters after | Air before | Air after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 48501 | 0 / 1 | 10 / 0 / 0 | 11 / 11 / 11 | 2 / 0 / 0 | 1 / 1 / 0 |
+| 48502 | 0 / 1 | 10 / 0 / 0 | 10 / 8 / 8 | 0 / 0 / 0 | 0 / 0 / 0 |
+| 48503 | 0 / 2 | 11 / 0 / 0 | 11 / 11 / 11 | 3 / 0 / 0 | 7 / 7 / 7 |
+| 48504 | 0 / 1 | 13 / 0 / 0 | 8 / 8 / 8 | 0 / 0 / 0 | 2 / 2 / 2 |
+| 48505 | 0 / 1 | 12 / 0 / 0 | 10 / 10 / 10 | 5 / 0 / 0 | 3 / 2 / 0 |
+| 48506 | 0 / 2 | 18 / 0 / 0 | 12 / 12 / 11 | 0 / 0 / 0 | 0 / 0 / 0 |
+| 48507 | 0 / 2 | 13 / 0 / 0 | 12 / 12 / 12 | 3 / 0 / 0 | 2 / 2 / 2 |
+| 48508 | 0 / 0 | 0 / 0 / 0 | 1 / 0 / 0 | 6 / 0 / 0 | 6 / 5 / 2 |
+| 48509 | 0 / 0 | — | — | 13 / 0 / 0 | 12 / 11 / 1 |
+| 48510 | 0 / 0 | — | — | 11 / 0 / 0 | 11 / 11 / 11 |
+| 48511 | 0 / 0 | — | — | 22 / 0 / 0 | 20 / 18 / 17 |
+| 48512 | 0 / 0 | — | — | 3 / 0 / 0 | 3 / 3 / 2 |
+| 48513 | 0 / 0 | — | — | — | — |
+
+Across the 27 seats, the previous version launched none of 68
+observed conventional aircraft. The updated version launched 62 of
+67 across twelve seats. All 62 moved, and defenders reported hits
+from 44 of them. The Prehistoric control matched across versions
+for all 2,112 simulation checks and 825 orders.
+
+By minute 20, Earth seats queued 942 → 916 citizens and 1,966 →
+1,951 other non-space units, including aircraft. Carriers fell from
+27 to 24, fighters from 87 to 72, and corvettes plus capitals rose
+from 53 to 54. Across the other five starts, citizen orders went
+from 536 to 546, and other non-space units from 1,239 to 1,212.
+These are accepted quantities at minute 20. The table follows
+aircraft through minute 30.
+
+All 26 fresh games reproduced their ticks and orders in the
+instrumented repeat. Each seat had at least 361 hangar readings.
+No callback failed. Updated peaks were 1,600 on initialization,
+1,596,547 on the regular step and 88,570 on the micro step.
+The longest observed order and delivery gaps were 136 and 540
+seconds respectively. The three fighters still parked were on
+48502 and 48508. Check the scout roster separately from the
+military groups.
+
+### What did the extra metal buy?
+
+On the eight additional maps, with the opponent fixed, **15 of 16
+seats had a combat spacecraft by minute 20 before the change and
+16 of 16 after**. Only 48521 improved on this measure. The seat
+that used to have only a carrier postponed a Cyclops II at 83,920 ms.
+It had a fighter at 420,370 ms. It launched, but the defender
+reported no hits from it by the cutoff.
+
+Twelve of sixteen comparisons were identical. The remaining three
+changes were on 48522, 48525 and 48528. After losing the last
+fighters the town could again save for one replacement. Each
+changed command sequence began with a purchase in the selected
+seat. In both seat assignments, all eight baseline maps reproduced
+identical ticks and commands. Only the selected purchasing module
+changed. All 32 games matched their repeats, with no callback
+failure or ten-minute gap.
+
+| Orders and observations on the selected side | Previous price | Updated price |
+| --- | ---: | ---: |
+| Citizens | 937 | 930 |
+| Other non-space units | 2,207 | 2,231 |
+| Carriers | 22 | 22 |
+| Corvettes and capitals | 78 | 79 |
+| Fighters | 45 | 47 |
+| Fighters seen leaving their carrier | 35 | 36 |
+| Fighters named in hit reports | 34 | 34 |
+
+Keep the price of just one requested fighter, including when
+rebuilding from zero. The important result for combat is getting
+the aircraft already bought into the fight.
