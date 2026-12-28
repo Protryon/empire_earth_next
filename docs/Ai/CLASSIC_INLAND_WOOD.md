@@ -609,7 +609,7 @@ was one death either way among the latter and they delivered
 what the game allowed. We cannot tell which policy would have
 worked best by splitting the recipients into groups.
 
-Try `0129849cf8` on the fresh [worker release](CLASSIC_RELEASE_WORKERS.md)
+Try `0129849cf8` on the fresh [release panel](../../tools/classic_ai/release_panel.py)
 starts 51001–51032. The additional response after four seconds
 may keep or assign a safe tree. Preserve the original deadline
 for an order home. Wait twelve seconds before interrupting an
