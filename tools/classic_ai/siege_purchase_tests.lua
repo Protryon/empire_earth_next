@@ -330,4 +330,84 @@ for _, change in ipairs({
     assert(not P.battery_iron(v, m, order, 3, workers))
 end
 
+-- A saved attack request must not buy past the reserve during
+-- a home alert. Check a visible gun and a completed friendly wall
+-- once, even with requests in more than one queue.
+local function alert()
+    battery()
+    v.town_x, v.town_y = 10, 12
+    m.dispatch = {time=v.time, alert=v.time+24000}
+end
+local scans, visible, wall, enemy = 0, {}, nil, nil
+ai.get = get
+function ai.units(q)
+    if q.category == "building" and q.near then
+        assert(q.built and q.near[1]==17 and q.near[2]==14 and q.near[3]==9)
+        return wall and {42} or {}
+    end
+    return units(q)
+end
+function R.unit(id)
+    if id == 41 then return enemy end
+    if id == 42 then return wall end
+    error("unexpected unit")
+end
+function ai.seen(q)
+    assert(q.enemy and q.armed and q.near[1]==10 and q.near[2]==12)
+    local found = false
+    for _, name in ipairs(q.type) do if name == CAT then found = true end end
+    assert(found)
+    scans = scans+1
+    return visible
+end
+alert()
+update()
+assert(calls==0 and state.waiting[CAT]==2 and scans==1 and P.defer_guns(v,m) and scans==1)
+alert()
+visible, enemy = {41}, {x=17, y=14, range=800, type=CAT}
+update()
+assert(calls==0 and state.waiting[CAT]==2)
+alert()
+wall={type="b_guard_tower_bronze"}
+update()
+assert(calls==0, "an exposed tower alone does not authorize a siege advance")
+alert()
+wall.type="b_gate_bronze"
+enemy.inside=7
+update()
+assert(calls==0)
+enemy.inside=nil
+for _, name in ipairs({"b_wall_bronze", "b_gate_bronze"}) do
+    alert()
+    wall.type=name
+    update()
+    assert(calls==1 and state.prepaid==1 and state.waiting[CAT]==1)
+end
+alert()
+visible, m.dispatch, v.threat_strength = {}, nil, 15
+update()
+assert(calls==0 and P.defer_guns(v,m))
+alert()
+m.dispatch.alert = v.time
+local before = scans
+update()
+assert(calls==1 and state.prepaid==1 and scans==before)
+
+-- With one population slot left an ordinary gun would normally win
+-- by queue order. Keep the order pending while training the defender.
+state=mix(1)
+local foot="inf08_musketeer"
+tech[foot]={id=8094, epoch=7, makes=foot, producible=true}
+state.req[8][2]={class=foot, n=1}
+state.waiting[foot]=1
+m.dispatch={time=v.time, alert=v.time+24000}
+update()
+assert(#made==1 and made[1]==foot and state.waiting[foot]==0)
+assert(state.waiting[fast]==3 and state.waiting[long]==2)
+v.time=v.time+24000
+v.delay_guns=nil
+v.population_cap=v.population+2
+update()
+assert(made[2]==fast and made[3]==long and state.waiting[fast]==2 and state.waiting[long]==1)
+
 say("Classic siege purchases and advance checks passed")

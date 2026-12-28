@@ -87,6 +87,17 @@ on 3812. Lead improved on four maps. These were selected because
 the control bought artillery while under attack. The results measure
 that opportunity and cannot estimate how often a random map benefits.
 
+## Implementation check
+
+The production version only searches for counterfire when it
+considers a gun. It schedules ordinary artillery last during an
+alert and checks the normal reserve for a standing gun. Replaying
+all seven `defgp` pairs with this change reproduced all 99,667 tick
+records from the candidate seats. The [purchase
+tests](../../tools/classic_ai/siege_purchase_tests.lua) cover a gun
+in range of a gate, a tower without a wall, a carried enemy gun, an
+expired alarm and a single remaining population slot.
+
 ## Reproduce
 
 Use [the PGO Classic procedure](CLASSIC_REPLACEMENT_ORDER.md)
