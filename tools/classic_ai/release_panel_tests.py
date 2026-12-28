@@ -1,9 +1,14 @@
 """Small fixtures for paired release scoring without the game database."""
+import io
 import json
 from pathlib import Path
+import shutil
+import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import release_panel as report
@@ -117,6 +122,75 @@ class ReleaseResults(unittest.TestCase):
                 report.settings(root, 4, 1, spec)
 
 
+class ArchivedGames(unittest.TestCase):
+    @staticmethod
+    def bundle(name, link=False):
+        data = io.BytesIO()
+        with tarfile.open(mode="w", fileobj=data) as out:
+            info = tarfile.TarInfo(name)
+            if link:
+                info.type = tarfile.SYMTYPE
+                info.linkname = "log"
+            else:
+                info.size = 2
+            out.addfile(info, io.BytesIO(b"ok"))
+        data.seek(0)
+        return data
+
+    def test_missing_anchor_module_uses_release_bytes_after_checkout_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ai = root / "ai"
+            base = ai / "classic_lua"
+            for folder in (base, root / "current", root / "anchor"):
+                folder.mkdir(parents=True)
+                (folder / "main.lua").write_text(f"-- {folder.name}")
+            (ai / "ais.json").write_text('{"ais": [{"id": "classic_lua"}]}')
+            (base / "strategy.lua").write_text("-- newer")
+            frozen = root / "current" / "strategy.lua"
+            frozen.write_text("-- at release")
+            with patch.object(report.duel.pair, "AI", ai):
+                common, current, scripts = report.expected(root, "anchor", 1)
+            self.assertNotIn("strategy.lua", common)
+            self.assertEqual(scripts["classic_lua/strategy.lua"], current["strategy.lua"])
+            self.assertEqual(scripts["classic_lua/main.lua"], common["main.lua"])
+            self.assertEqual(scripts["classic_alt/main.lua"], current["main.lua"])
+
+    def test_reject_wrong_slot_parent_and_link(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for path in ("1-mirror/log", "1-prior/../wrong/log", "1-prior/link"):
+                with self.subTest(path=path), self.assertRaisesRegex(ValueError, "unexpected entry"):
+                    report.unpack_game(self.bundle(path, path.endswith("link")), "1-prior", Path(tmp))
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+
+    def test_keep_original_directories_and_reject_mixed_inputs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "1-prior").mkdir()
+            with report.map_folder(root) as plain:
+                self.assertEqual(plain, root)
+            (root / "1-prior.tar.zst").touch()
+            with self.assertRaisesRegex(ValueError, "mixed"), report.map_folder(root):
+                self.fail("ambiguous games were scored")
+
+    @unittest.skipUnless(shutil.which("zstd"), "compressed fixture requires zstd")
+    def test_unpack_five_slots_and_clean_up_on_exit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for seat, role in report.SLOTS:
+                name = f"{seat}-{role}"
+                payload = self.bundle(f"{name}/log").getvalue()
+                data = subprocess.check_output(["zstd", "-cq"], input=payload)
+                (root / f"{name}.tar.zst").write_bytes(data)
+            with report.map_folder(root) as games:
+                for seat, role in report.SLOTS:
+                    self.assertEqual((games / f"{seat}-{role}/log").read_bytes(), b"ok")
+            self.assertFalse(games.exists())
+            (root / "2-anchor.tar.zst").unlink()
+            with self.assertRaisesRegex(ValueError, "missing game"), report.map_folder(root):
+                self.fail("incomplete map was scored")
+
+
 class Attribution(unittest.TestCase):
     ticks = [b"hash ms=1 ok", b"hash ms=1100 ok"]
     hire = "EE-AI 1000 p1 next next.cmd train n=1 a=1074 result=ok | f=200"
@@ -139,9 +213,11 @@ class Attribution(unittest.TestCase):
 
     def test_delayed_hiring_is_distinct_from_a_new_payment(self):
         for logs, kind in (([[], [self.hire]], "hire"), ([[self.hire], []], "prior_hire")):
-            self.assertEqual(report.first_change(logs, [self.ticks]*2, 1, 1100), (1000, kind, ()))
+            order = self.hire.split("next.cmd ")[1].split(" |")[0]
+            expected = tuple(order if lines else "" for lines in logs)
+            self.assertEqual(report.first_change(logs, [self.ticks]*2, 1, 1100), (1000, kind, (), expected))
         same = [[self.hire]] * 2
-        self.assertEqual(report.first_change(same, [self.ticks]*2, 1, 1100), (None, "same", ()))
+        self.assertEqual(report.first_change(same, [self.ticks]*2, 1, 1100), (None, "same", (), ("", "")))
         with self.assertRaisesRegex(ValueError, "opponent"):
             report.first_change([[], [self.hire]], [self.ticks]*2, 2, 1100)
         with self.assertRaisesRegex(ValueError, "before"):
@@ -153,8 +229,11 @@ class Attribution(unittest.TestCase):
         prefix = "EE-AI 1000 p1 next next."
         move = prefix + f"cmd move a=1 b=2 ids={digest} first=42 n=2 result=ok | f=1"
         pull = prefix + "print classic_lua cutters.pull ids=42,43 n=2 home=1,2 foes=7 nearby=4 | f=1"
-        self.assertEqual(report.first_change([[], [move, pull]], [self.ticks]*2, 1, 1100), (1000, "crew", ids))
-        self.assertEqual(report.first_change([[], [move]], [self.ticks]*2, 1, 1100), (1000, "other", ()))
+        orders = ("", move.split("next.cmd ")[1].split(" |")[0])
+        self.assertEqual(report.first_change([[], [move, pull]], [self.ticks]*2, 1, 1100),
+                         (1000, "crew", ids, orders))
+        self.assertEqual(report.first_change([[], [move]], [self.ticks]*2, 1, 1100),
+                         (1000, "other", (), orders))
         with self.assertRaisesRegex(ValueError, "receipt"):
             report.first_change([[], [move.replace("a=1", "a=5"), pull]], [self.ticks]*2, 1, 1100)
 

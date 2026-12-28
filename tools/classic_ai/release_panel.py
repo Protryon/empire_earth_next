@@ -2,13 +2,17 @@
 import argparse
 import csv
 from collections import Counter
+from contextlib import contextmanager
 from hashlib import sha256
 import json
 from math import comb
 from pathlib import Path
 from random import Random
+import shutil
 from statistics import mean, median
+import subprocess
 import sys
+import tarfile
 import tempfile
 
 HERE = Path(__file__).resolve().parent
@@ -51,7 +55,13 @@ def expected(root, role, seat):
     current = root / "current" if role != "mirror" else None
     with tempfile.TemporaryDirectory() as tmp:
         scripts = Path(tmp) / "scripts"
-        duel.pair.prepare(scripts, current, candidate_engine=duel.ENGINES[seat - 1], common=common)
+        # The oldest player predates some modules. At play time pair.prepare
+        # fills those paths from the checkout used for the release. Recreate
+        # those bytes from its frozen Classic directory, even when unused.
+        base = Path(tmp) / "base"
+        shutil.copytree(root / "current", base)
+        shutil.copytree(common, base, dirs_exist_ok=True)
+        duel.pair.prepare(scripts, current, candidate_engine=duel.ENGINES[seat - 1], common=base)
         return duel.pair.fingerprint(common), duel.pair.fingerprint(current), manifest(scripts)
 
 
@@ -179,14 +189,14 @@ def hire_summary(lines, seat, at, stop):
 
 
 def first_change(logs, ticks, seat, end):
-    """Only attribute a rescue to a verified receipt at the first policy command."""
+    """Verify the prefix and report both orders, using an empty string for a missing one."""
     delta, commands = reach.first_order(*(reach.target_windows.commands(q, seat, end + 1) for q in logs))
     crew_step.cover.joined_fights.verify_ticks(*ticks, delta)
     other, _ = reach.first_order(*(reach.target_windows.commands(q, 3-seat, end + 1) for q in logs))
     if other is not None and (delta is None or other < delta):
         raise ValueError("opponent moved first in the matched pair")
     if delta is None:
-        return None, "same", ()
+        return None, "same", (), commands
     recalls = dict(woodline_alerts.recalls(logs[1], seat, delta))
     command = commands[1]
     if delta in recalls and command.startswith("move "):
@@ -194,12 +204,12 @@ def first_change(logs, ticks, seat, end):
         fields = crew_step.cover.kv(command)
         if (fields["result"] == "ok" and fields["ids"] == crew_step.cover.retreat_audit.fingerprint(group)
                 and int(fields["n"]) == len(group) and int(fields["first"]) == group[0]):
-            return delta, "crew", group
+            return delta, "crew", group, commands
     if accepted_hire(command):
-        return delta, "hire", ()
+        return delta, "hire", (), commands
     if accepted_hire(commands[0]):
-        return delta, "prior_hire", ()
-    return delta, "other", ()
+        return delta, "prior_hire", (), commands
+    return delta, "other", (), commands
 
 
 def effects(base, trial, seed, seat, prices):
@@ -209,8 +219,9 @@ def effects(base, trial, seed, seat, prices):
     logs = [list(duel.game_log.path_lines(f / "game.log")) for f in paths]
     ticks = [(f / "ticks").read_bytes().splitlines() for f in paths]
     end = min(x["end_ms"] for x in rows)
-    start, kind, ids = first_change(logs, ticks, seat, end)
-    for folder, label, row, lines in zip(paths, ("previous", "current"), rows, logs, strict=True):
+    start, kind, ids, orders = first_change(logs, ticks, seat, end)
+    labels = ("previous", "current")
+    for folder, label, row, lines, order in zip(paths, labels, rows, logs, orders, strict=True):
         score = panel.exchange_row(row, folder, seat, label, prices)
         score.update(panel.stockpiles.score(score, folder))
         record = {k: score[k] for k in (
@@ -220,7 +231,7 @@ def effects(base, trial, seed, seat, prices):
             "deposit_net_advantage", "net_without_wood",
         )}
         record.update(nonwood=score["deposited"] - score["deposited_wood"],
-                      change_ms=start, first=kind, crew=",".join(map(str, ids)))
+                      change_ms=start, first=kind, first_order=order, crew=",".join(map(str, ids)))
         for note in ("labor.priority", "labor.refill", "cutters.pull"):
             record[note] = sum(f" p{seat} " in line and f" classic_lua {note} " in line for line in lines)
         record.update(dict.fromkeys(("civilians_10", "enemy_civilians_10", "delivered_no_wood_10",
@@ -474,6 +485,41 @@ def read_games(path):
     return rows
 
 
+def unpack_game(stream, name, dest):
+    """Accept a single local_duel output directory, with no links or other game slots."""
+    with tarfile.open(fileobj=stream, mode="r|") as archive:
+        for entry in archive:
+            path = Path(entry.name)
+            if (not path.parts or path.parts[0] != name or ".." in path.parts or
+                    not (entry.isfile() or entry.isdir())):
+                raise ValueError(f"unexpected entry in {name}: {entry.name}")
+            archive.extract(entry, dest, filter="data")
+
+
+@contextmanager
+def map_folder(folder):
+    """Score one map at a time, from ordinary directories or five .tar.zst files."""
+    slots = [f"{seat}-{role}" for seat, role in SLOTS]
+    if not any((folder / f"{name}.tar.zst").exists() for name in slots):
+        yield folder
+        return
+    if any((folder / name).exists() for name in slots):
+        raise ValueError(f"mixed archived and unpacked games in {folder}")
+    with tempfile.TemporaryDirectory() as tmp:
+        for name in slots:
+            path = folder / f"{name}.tar.zst"
+            if not path.is_file():
+                raise ValueError(f"missing game {path}")
+            with subprocess.Popen(["zstd", "-dcq", "--", path], stdout=subprocess.PIPE) as proc:
+                unpack_game(proc.stdout, name, Path(tmp))
+                # Read through the compression checksum and check the exit code.
+                while proc.stdout.read(65536):
+                    pass
+                if proc.wait():
+                    raise ValueError(f"could not decompress {path}")
+        yield Path(tmp)
+
+
 def collect(root, output, seeds):
     """Read the five local_duel directories for each seed and verify all policies."""
     if not seeds or len(set(seeds)) != len(seeds):
@@ -483,13 +529,13 @@ def collect(root, output, seeds):
     all_games, effects_rows = [], []
     reference = None
     for n in sorted(seeds):
-        folder = root / "games" / str(n)
-        cfg = read(folder / "1-mirror/config.json")
-        runtime = (cfg["exe"], cfg["overlay"])
-        if reference and reference != runtime:
-            raise ValueError(f"runtime changed on {n}")
-        reference = runtime
-        games, cases = score_map(folder, specs, n, prices)
+        with map_folder(root / "games" / str(n)) as folder:
+            cfg = read(folder / "1-mirror/config.json")
+            runtime = (cfg["exe"], cfg["overlay"])
+            if reference and reference != runtime:
+                raise ValueError(f"runtime changed on {n}")
+            reference = runtime
+            games, cases = score_map(folder, specs, n, prices)
         all_games.extend(games)
         effects_rows.extend(cases)
     output.mkdir(parents=True)
@@ -501,7 +547,7 @@ def collect(root, output, seeds):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("root", type=Path, help="script directories and games/, or games.csv with --read")
+    parser.add_argument("root", type=Path, help="script directories and games/ (raw or .tar.zst), or games.csv with --read")
     parser.add_argument("output", nargs="?", type=Path, help="new directory for games.csv and effects.csv")
     parser.add_argument("--seeds", nargs="+", type=int)
     parser.add_argument("--read", action="store_true", help="summarize a saved games CSV")
@@ -511,7 +557,7 @@ def main():
             parser.error("--read takes a games CSV only")
         summarize(read_games(args.root))
     elif not args.output or not args.seeds:
-        parser.error("need an output directory and --seeds to score raw games")
+        parser.error("need an output directory and --seeds to score raw or archived games")
     else:
         collect(args.root, args.output, args.seeds)
 

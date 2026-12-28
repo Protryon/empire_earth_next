@@ -256,3 +256,28 @@ for seed in {48001..48032}; do
 done
 python3 -IB tools/classic_ai/release_panel.py "$runs" "$runs/results" --seeds {48001..48032}
 ```
+
+### Rescoring archived panels
+
+Keep the `current` directory as a complete copy of Classic at the
+release, including its two private libraries. The December 19 anchor
+predates `strategy.lua` and `purchasing.lua`. It does not import
+either file. The two manifests still contain these paths because the
+runner stages the entire module tree. When rebuilding the expected
+bytes, the scorer overlays the declared player on the frozen release.
+Taking the missing files from a later checkout caused a mismatch on
+an old panel. The full manifest check still applies.
+
+For limited disk space each directory under `games/$seed/` can be
+stored as a separate `.tar.zst` in its parent. For example, create
+`1-mirror.tar.zst` there with the single top-level directory
+`1-mirror/`. Keep all five games in one format. Use an on-disk
+`TMPDIR` and have `zstd` on the search path for compressed games.
+Use the same scoring command. Only one map needs to be unpacked at
+a time. The scorer now includes the actual `first_order` on each
+side of a change. A blank means that policy issued no order at
+that instant, or that the pair never diverged when `first=same`.
+
+The compressed replay of this entire panel reproduced all 39 columns
+in all 160 game records and all 36 original columns in all 128
+policy records, including the failed anchor case in the game table.
