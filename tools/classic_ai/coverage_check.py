@@ -482,7 +482,7 @@ def resources_at_finish(series):
     include refunds. 'collected_total' comes from the cumulative statistics
     series and includes robotic harvests. Leave it blank for older logs.
     """
-    fields = ("food", "wood", "stone", "gold", "iron")
+    fields = duel.RESOURCES
     credits = dict.fromkeys(fields, 0)
     for _, sample in series:
         for key, value in zip(fields, sample["got"].split("/"), strict=True):

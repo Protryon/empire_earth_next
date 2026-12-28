@@ -441,8 +441,10 @@ rather than inferring what happened between fleet censuses.
 | Land workers alive at last census | 1,378 | 1,389 |
 | Citizen deaths to the enemy | 910 | 952 |
 | Army at last census | 899 | 808 |
-| Credited gold and iron | 493,953 | 492,700 |
-| Credited resources excluding wood | 586,644 | 588,267 |
+| Gold and iron deposited by workers | 493,953 | 492,700 |
+| Worker deposits excluding wood | 586,644 | 588,267 |
+| All food credits including automatic harvests | 418,583 | 427,827 |
+| All credits excluding wood | 1,006,477 | 1,016,719 |
 | Wood added to stockpiles | 522,215 | 512,391 |
 
 One of the 26 losses had no credited enemy. The 25 others
@@ -471,3 +473,33 @@ and `by_deposits` for delivery-based results. The shorter
 income measure. `fleet_hurt_value` includes citizens.
 `ship_value` counts military victims only. `flight_meter`
 records whether a repeat supplied the five-second observations.
+
+### Counting production on automatic farms
+
+The tested simulator predates `d9257d8250`. Its `got` field
+includes every positive credit, including harvests and refunds.
+The worker delivery trace has **zero food** for both groups in
+this Space sample. Substituting worker deposits for production
+drops 418,583 and 427,827 food credits respectively, including
+the direct [robotic harvest](../../crates/ee_sim/src/units/classes/update_steps.rs).
+The delivery comparison above measures just part of each economy.
+
+As a second calculation, include all positive credits on both sides.
+Those totals were 2,047,327 and 2,047,690 for the tested seats.
+The income-adjusted exchange changed by +20,244. Subtract each
+side's positive stock growth, capped per resource at income.
+Removing wood alone gives +20,442, removing wood and food
+gives +16,481 and removing all five gives +19,275. In the data,
+`census_credit` covers all five, `census_fo_saved` and
+`census_wo_saved` are additions to food and wood stocks, and
+`census_rel_less_timber`, `census_rel_less_two` and
+`census_rel_less_total` are the three adjusted exchanges.
+Refunds and harvests cannot be separated from these old credits.
+
+For fresh runs [coverage_check.py](../../tools/classic_ai/coverage_check.py)
+now reports `credits_*` as the sum of the interval readings
+and `collected_*` from the last cumulative statistic at the
+census. The latter includes automatic harvests and delivery bonuses
+and excludes refunds. It stays blank on older logs. Compare
+collection at the same game time. Use the delivery log when
+following one worker, a specific resource drop or a bonus.
