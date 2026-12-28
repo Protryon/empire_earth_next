@@ -101,4 +101,96 @@ local um = reset()
 um.waiting[gun], um.req[6][1] = 1, {class=gun,n=1}
 assert(step()==1 and um.waiting[gun]==0 and #um.req[6]==0 and charged==0)
 assert(notes[2]:find("requested=1"), "one receipt consumes one outstanding request")
+-- A funded standing army with no siege can set aside one metal for
+-- five seconds. Check the actual request buckets and training receipts.
+local rival = "arch04_chariot_archer"
+local side_price, paid_side, missing
+local pay_gun, quote = ai.train, U.cost
+tech[rival] = {id=604,producible=true,affordable=true}
+U.cost = function(name)
+    if name == rival then return side_price end
+    return quote(name)
+end
+P.can_afford = function(_, _, cost, n, name)
+    if name == gun and missing then return false, missing end
+    return true
+end
+ai.train = function(id, name, n)
+    if name == rival then
+        paid_side = paid_side + n
+        return "ok", nil, n
+    end
+    return pay_gun(id, name, n)
+end
+
+local function compete(metal, purpose)
+    local state = reset()
+    paid_side, missing, side_price = 0, metal, {[metal]=30,wood=25}
+    price.gold, price.iron = nil, nil
+    price[metal], stock[metal], view.income[metal] = 120, 60, 60
+    view.deferred = {}
+    local q = {class=rival,n=1,purpose=purpose}
+    state.waiting[rival], state.req[6][1] = 1, q
+    return state, q
+end
+for _, metal in ipairs({"gold", "iron"}) do
+    for _, purpose in ipairs({"routine","raid"}) do
+        local state, q = compete(metal, purpose)
+        P.train_units(view, memory)
+        assert(paid_side==0 and trained==0 and state.waiting[rival]==1)
+        assert(view.deferred[q].why=="battery_"..metal)
+        view.time = view.time + 1000
+        P.train_units(view, memory)
+        assert(paid_side==0, "hold until the next standing review")
+        view.time, missing, stock[metal] = view.time + 4000, nil, 180
+        P.train_units(view, memory)
+        assert(trained==1 and paid_side==1 and state.waiting[rival]==0 and not state.first_gun)
+    end
+    for _, purpose in ipairs({"defense","siege"}) do
+        compete(metal, purpose)
+        step()
+        assert(paid_side==1)
+    end
+end
+for _, change in ipairs({
+    function() side_price = {food=20,iron=30} end,
+    function() view.income.gold = 59 end,
+    function() stock.wood = 119 end,
+    function() living[old] = {4} end,
+    function() factory.queue = 1 end,
+    function() view.threat_strength = 1 end,
+    function() memory.dispatch = {alert=13000,time=12000} end,
+    function() missing = "epoch" end,
+}) do
+    compete("gold", "raid")
+    change()
+    step()
+    assert(paid_side==1)
+end
+for _, change in ipairs({
+    function() memory.dispatch = {alert=20000,time=13000} end,
+    function() view.threat_strength = 3 end,
+    function() factory.producing = tech[gun].id end,
+    function() view.epoch = 6 end,
+    function() view.time = 17000; factory.queue = 1 end,
+}) do
+    compete("gold", "routine")
+    P.train_units(view, memory)
+    assert(paid_side==0)
+    view.time = view.time + 1000
+    change()
+    P.train_units(view, memory)
+    assert(paid_side==1, "drop the hold if the situation changes")
+end
+-- Both earlier ages have a working Catapult producer and the same
+-- shortage. They should still pay for the waiting raid unit.
+gun, old = old, gun
+tech[gun].producible, tech[gun].obsolete = true, false
+for _, era in ipairs({ERA.bronze, ERA.dark}) do
+    local state, q = compete("gold", "raid")
+    state.req[6][1], state.req[era+1][1] = nil, q
+    view.era, view.epoch = era, era
+    step()
+    assert(paid_side==1 and not state.first_gun and not view.deferred[q], "no new hold before Middle")
+end
 output("Classic full army artillery checks passed")

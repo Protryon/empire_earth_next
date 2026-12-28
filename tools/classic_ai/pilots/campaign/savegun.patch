@@ -1,0 +1,72 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1391,14 +1391,27 @@
+ -- A full army can still lack the two guns needed for a breach. Count
+ -- previous generations and paid queues. Keep the income test and the
+ -- age reserve, and wait for the current gun to finish before the next.
+-local function breach_pair(view, memory, gun)
++local function breach_pair(view, memory, gun, um)
+     if not gun or gun.goal == 0 or gun.have >= 2 or U.in_production(view, gun.name) then return false end
+     gun.goal, gun.have = math.min(2, gun.goal), 0
+     for _, name in ipairs(ai.keys(require("lib.tactics").SIEGE)) do
+         gun.have = gun.have + #ai.units{type = name, limit = 2} + U.production(view, name)
+         if gun.have >= gun.goal then return false end
+     end
+-    return P.can_afford(view, memory, gun.price, 1, gun.name)
++    local ok, why = P.can_afford(view, memory, gun.price, 1, gun.name)
++    if not ok and gun.have < 1 and (why == "iron" or why == "gold") and not D.home_under_attack(memory) then
++        local rate = view.income[why] or 0
++        if rate > 0 and (gun.price[why]-view.stock[why])*60 <= rate*60
++            and view.stock.wood >= (gun.price.wood or 0) then
++            for _, site in ipairs(U.producers(view, gun.name, true)) do
++                if site.queue == 0 then
++                    um.breach = {name=gun.name, metal=why, epoch=view.epoch, expires=um.next_standing}
++                    break
++                end
++            end
++        end
++    end
++    return ok
+ end
+
+ -- dbfamily spear thrower, gun infantry, swords, human infantry,
+@@ -1442,7 +1455,7 @@
+     local names = lines[view.era]
+     if not names or room < 3 or workers < RECOVERY or not U.hire_for_jobs(memory)
+         or view.time < (um.next_standing or 0) then return end
+-    um.next_standing = view.time + 5000
++    um.next_standing, um.breach = view.time + 5000, nil
+     local limit = P.army_limit(view.population_cap, view.era)
+     local paid
+     if view.army_count >= 12 and view.army_count < limit and view.threat_strength == 0
+@@ -1464,7 +1477,7 @@
+     end
+     local order, roles = {1, 2, 3}
+     if full then
+-        if not breach_pair(view, memory, options[3]) then return end
++        if not breach_pair(view, memory, options[3], um) then return end
+         order = {3}
+     elseif field >= total then
+         return
+@@ -1647,7 +1660,7 @@
+             why = "cap"
+         elseif hold then
+             why = "promotion"
+-        elseif due > 0 and save_iron and (U.cost(q.class).iron or 0) > 0 then
++        elseif due > 0 and save_iron and (U.cost(q.class)[(U.cost(save_iron).iron or 0) > 0 and "iron" or "gold"] or 0) > 0 then
+             why = "battery_iron"
+             if view.deferred then
+                 print(string.format("classic_lua gun.hold for=%s skip=%s n=%d iron=%d income=%d",
+@@ -1723,6 +1736,12 @@
+     if #jobs.later == 0 and start_battery(view, memory, um, room, workers) then room = room - 1 end
+     room = fund(view, memory, P.battery_queue(view.era, jobs.siege), room, requested)
+     local save_iron = P.battery_iron(view, memory, jobs.siege, room, workers)
++    local first = um.breach
++    if first and first.epoch == view.epoch and view.time < first.expires and view.threat_strength == 0
++        and not D.home_under_attack(memory) and not U.in_production(view, first.name) then
++        if room <= 12 then room = math.max(0, room - 3) end
++        if first.metal and not save_iron then save_iron = first.name end
++    end
+     room = fund(view, memory, jobs.routine, room, requested, save_iron)
+     room = fund(view, memory, jobs.raid, room, requested, save_iron)
+     if #jobs.later > 0 then

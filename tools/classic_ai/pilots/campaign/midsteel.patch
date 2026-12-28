@@ -1,0 +1,11 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1407,7 +1407,7 @@
+     -- Repeated smaller purchases can empty the same mine's proceeds
+     -- before there is enough for one gun. Protect only the missing
+     -- metal until the next review. Keep the normal reserve for ages.
+-    if not ok and gun.have < 1 and (why == "iron" or why == "gold")
++    if not ok and gun.have < 1 and view.era >= ERA.middle and (why == "iron" or why == "gold")
+             and view.stock.wood >= (gun.price.wood or 0)
+             and view.stock[why] + (view.income[why] or 0) >= gun.price[why]
+             and not D.home_under_attack(memory) then

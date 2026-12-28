@@ -1,0 +1,21 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1398,7 +1398,17 @@
+         gun.have = gun.have + #ai.units{type = name, limit = 2} + U.production(view, name)
+         if gun.have >= gun.goal then return false end
+     end
+-    return P.can_afford(view, memory, gun.price, 1, gun.name)
++    local ok, why = P.can_afford(view, memory, gun.price, 1, gun.name)
++    if ok then return true end
++    if view.era > ERA.middle or gun.have >= 2 or not why or not why:find("^reserve_")
++            or D.home_under_attack(memory) then return false end
++    local share, goal = P.reserve_share(view, memory)
++    if share ~= 1000 or not goal then return false end
++    local budget = {stock=ai.stock(), income=view.income}
++    local eta = P.reserve_deadline(budget, goal)
++    if eta > 300 or not P.can_refill(budget, goal, gun.price, eta + 30, true) then return false end
++    print(string.format("classic_lua gun.bridge name=%s age=%d army=%d eta=%d why=%s", gun.name, view.era, view.army_count, eta, why))
++    return true
+ end
+
+ -- dbfamily spear thrower, gun infantry, swords, human infantry,
