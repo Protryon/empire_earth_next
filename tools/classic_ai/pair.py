@@ -7,6 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 AI = ROOT / "data/ai"
+PRIVATE_MODULES = ("groups", "tactics", "navy")
 
 
 def fingerprint(folder):
@@ -34,10 +35,11 @@ def prepare(out, candidate, candidate_engine="classic_alt", *, common=None, cont
     files = {p.name for p in base.glob("*.lua")}
     # Load combat libraries in the same private namespace as the seat.
     # Groups reads the siege list too, including during a saved game.
+    allowed = files | {f"lib/{module}.lua" for module in PRIVATE_MODULES}
     for overlay in (common, control, candidate):
         if overlay is not None:
             modules = {p.relative_to(overlay).as_posix() for p in overlay.rglob("*.lua")}
-            if not modules or not modules <= files | {"lib/groups.lua", "lib/tactics.lua"}:
+            if not modules or not modules <= allowed:
                 raise ValueError("expected a directory of replacement Classic Lua modules")
     for seat in ("classic_lua", "classic_alt"):
         dest = out / seat
@@ -50,7 +52,7 @@ def prepare(out, candidate, candidate_engine="classic_alt", *, common=None, cont
         sources = {name: next((p / name for p in overlays if (p / name).is_file()), base / name)
                    for name in files}
         private = {}
-        for module in ("groups", "tactics"):
+        for module in PRIVATE_MODULES:
             name = f"lib/{module}.lua"
             src = next((p / name for p in overlays if (p / name).is_file()), None)
             if src:

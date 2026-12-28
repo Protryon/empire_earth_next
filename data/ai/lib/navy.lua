@@ -77,27 +77,37 @@ function M.dock_sea()
 end
 
 -- the enemy strength (hit points x attack of the memory's armed units) within r of a tile
-local function enemy_at(x, y, r)
+local function enemy_at(x, y, r, attacks)
     local str = 0
     for _, m in ipairs(ai.memory{near = {x, y, r}}) do
-        local c = ai.class(m.type)
-        if c ~= nil and (c.attack or 0) > 0 then
-            str = str + m.hp * c.attack
+        local attack = attacks[m.type]
+        if attack == nil then
+            local c = ai.class(m.type)
+            attack = c and c.attack or 0
+            attacks[m.type] = attack
+        end
+        if attack > 0 then
+            str = str + m.hp * attack
         end
     end
     return str
 end
 
--- the weakest beach: of nine shores of the target's land mass on the sea round the target building, the one with
--- the least known enemy strength within 12 tiles (then the nearest). Returns x, y, strength or nil
+-- Choose a shore on the target's land mass with the least known enemy
+-- strength within 12 tiles, then the nearest. Return x, y, strength or nil.
 function M.beach(target, sea)
     local tt = ai.tile(target.x, target.y)
     local land = tt and tt.continent or 0
+    -- Several origins can return the very same shore. The target
+    -- and the observed forces stay fixed during this search.
+    local seen, attacks = {}, {}
     local best, bs, bd = nil, nil, nil
     for _, off in ipairs({{0, 0}, {8, 0}, {-8, 0}, {0, 8}, {0, -8}, {8, 8}, {-8, -8}, {8, -8}, {-8, 8}, {16, 0}, {-16, 0}, {0, 16}, {0, -16}}) do
         local sx, sy = ai.shore(target.x + off[1], target.y + off[2], {sea = sea, land = land ~= 0 and land or nil, max = 20})
-        if sx ~= nil then
-            local str = enemy_at(sx, sy, 12)
+        if sx ~= nil and not (seen[sx] and seen[sx][sy]) then
+            seen[sx] = seen[sx] or {}
+            seen[sx][sy] = true
+            local str = enemy_at(sx, sy, 12, attacks)
             local dist = d2(sx, sy, target.x, target.y)
             if bs == nil or str < bs or (str == bs and dist < bd) then
                 best, bs, bd = {x = sx, y = sy}, str, dist

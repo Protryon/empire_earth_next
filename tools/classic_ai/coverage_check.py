@@ -139,7 +139,16 @@ RECEIPTS = {
     49608: FARMS[48601],
 }
 
-STARTS = COVERAGE | SCOUTS | FLEETS | FLIGHTS | FARMS | HUNTS | SHORES | PATROLS | RECEIPTS | {
+# Landing decisions on both quiet coasts and crowded islands.
+LANDINGS = {
+    **{n: SCOUTS[48303]._replace(minutes=180) for n in range(49701, 49705)},
+    49705: SCOUTS[48304]._replace(minutes=180),
+    49706: SCOUTS[48304]._replace(difficulty="Hard", minutes=180),
+    49707: SCOUTS[48305]._replace(minutes=150),
+    49708: SCOUTS[48307]._replace(minutes=90),
+}
+
+STARTS = COVERAGE | SCOUTS | FLEETS | FLIGHTS | FARMS | HUNTS | SHORES | PATROLS | RECEIPTS | LANDINGS | {
     n: COVERAGE[48108]._replace(minutes=20) for n in range(48203, 48207)
 }
 

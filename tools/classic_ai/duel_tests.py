@@ -52,6 +52,20 @@ class DuelTests(unittest.TestCase):
                     self.assertIn(f'require("{candidate}.trial_groups")'.encode(),
                                   (out / candidate / name).read_bytes())
 
+    def test_navy_queries_use_the_library_of_the_right_seat(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "candidate"
+            (src / "lib").mkdir(parents=True)
+            (src / "lib/navy.lua").write_text("return {}")
+            for side, other in (("classic_lua", "classic_alt"), ("classic_alt", "classic_lua")):
+                out = Path(tmp) / side
+                pair.prepare(out, src, side)
+                self.assertEqual((out / side / "trial_navy.lua").read_text(), "return {}")
+                self.assertFalse((out / other / "trial_navy.lua").exists())
+                for name in ("army.lua", "sea.lua", "ferry.lua"):
+                    self.assertIn(f'require("{side}.trial_navy")'.encode(), (out / side / name).read_bytes())
+                    self.assertIn(b'require("lib.navy")', (out / other / name).read_bytes())
+
     def test_groups_only_checkpoint_retains_original_source(self):
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp) / "common"
