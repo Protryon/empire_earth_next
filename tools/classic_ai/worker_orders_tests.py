@@ -48,6 +48,21 @@ class OrderTests(unittest.TestCase):
         job, recall = histories[3]["orders"]
         self.assertEqual((job["action"], job["a"], recall["withdrawal"]), ("gather", 43, "danger_zone"))
 
+    def test_crew_return_needs_the_exact_ordered_ids_and_destination(self):
+        lines = [event(15, "next next.members move ids=78d1abc8 units=1,3,5"),
+                 command(15, "move", 1, 8, n=3).replace("ids=dd", "ids=78d1abc8")]
+
+        def move(body):
+            log = [*lines, event(15, "next next.print classic_lua " + body)]
+            return order_summary(log, 1, history_for=(3,))["histories"][3]["orders"][-1]
+
+        self.assertEqual(move("fields.pull at=4,5 to=8,9 ids=1,3,5")["withdrawal"], "farm")
+        self.assertEqual(move("cutters.pull to=8,9 n=3 ids=1,3,5")["withdrawal"], "wood")
+        self.assertEqual(move("cutters.evade home=8,9 n=3 ids=1,3,5")["withdrawal"], "ship")
+        self.assertNotIn("withdrawal", move("fields.pull to=8,9 ids=1,5,3"))
+        self.assertNotIn("withdrawal", move("fields.pull to=8,6 ids=1,3,5"))
+        self.assertNotIn("withdrawal", move("cutters.pull to=8,9 n=4 ids=1,3,5"))
+
     def test_orders_after_a_militia_pursuit(self):
         note = "next next.print classic_lua militia.pursuit selected=3 stopped=3 code=ok first=1 target=90 at=8,7 elapsed=10"
         lines = [

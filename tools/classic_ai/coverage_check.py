@@ -148,7 +148,16 @@ LANDINGS = {
     49708: SCOUTS[48307]._replace(minutes=90),
 }
 
-STARTS = COVERAGE | SCOUTS | FLEETS | FLIGHTS | FARMS | HUNTS | SHORES | PATROLS | RECEIPTS | LANDINGS | {
+# Home farming raids from Prehistoric, then other sizes, ages and coasts.
+SHELTERS = {
+    **{n: SCOUTS[48301 if n % 4 in (1, 2) else 48302] for n in range(49501, 49521)},
+    49521: SCOUTS[48301]._replace(size="Medium", difficulty="Hard"),
+    49522: SCOUTS[48302]._replace(epoch=3),
+    49523: SCOUTS[48303]._replace(minutes=120),
+    49524: SCOUTS[48306]._replace(minutes=120),
+}
+
+STARTS = COVERAGE | SCOUTS | FLEETS | FLIGHTS | FARMS | HUNTS | SHORES | PATROLS | RECEIPTS | LANDINGS | SHELTERS | {
     n: COVERAGE[48108]._replace(minutes=20) for n in range(48203, 48207)
 }
 

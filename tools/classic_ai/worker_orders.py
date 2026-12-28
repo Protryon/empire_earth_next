@@ -69,8 +69,9 @@ def job_site(order, struck, requests, losses):
     return site
 
 
-def recall_reason(body, size):
-    """Two Classic recalls print immediately after their move."""
+def recall_reason(body, order, members):
+    """Match a recall announced immediately after its move."""
+    size = order.n
     if body.startswith("classic_lua flee "):
         if game_log.kv(body).get("n") == str(size):
             return "danger_zone"
@@ -79,6 +80,14 @@ def recall_reason(body, size):
         counts = [fields.get(k, "") for k in ("gather", "build", "other")]
         if all(n.isdecimal() for n in counts) and sum(map(int, counts)) == size:
             return "enemy_tower"
+    elif body.startswith(("classic_lua fields.pull ", "classic_lua cutters.pull ", "classic_lua cutters.evade ")):
+        fields = game_log.kv(body)
+        if not members or fields.get("ids") != ",".join(map(str, members)) or fields.get("n", str(size)) != str(size):
+            return None
+        kind = body.split()[1]
+        target = "home" if kind == "cutters.evade" else "to"
+        if fields.get(target) == f"{order.a},{order.b}":
+            return {"fields.pull": "farm", "cutters.pull": "wood", "cutters.evade": "ship"}[kind]
     return None
 
 
@@ -370,8 +379,10 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
         if verb != "next.members":
             announced, militia = militia, None
             previous_focus, focus = focus, None
-            if last_move and last_move.ms == t and verb == "next.print" and not last_move.withdrawal:
-                last_move.withdrawal = recall_reason(body, last_move.n)
+            if last_move and verb == "next.print":
+                order, movers = last_move
+                if order.ms == t and not order.withdrawal:
+                    order.withdrawal = recall_reason(body, order, movers)
             last_move = None
             if include_evacuations and verb == "next.print" and body.startswith("classic_lua militia.focus "):
                 fields = game_log.kv(body)
@@ -459,7 +470,7 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
                 if per_death and action in ("repair", "build"):
                     requests[order.a if action == "repair" else order.b].append(t)
                 if action == "move":
-                    last_move = order
+                    last_move = order, members
                     if not members:
                         # Older traces omit the group. Preserve its size
                         # without attributing the move to the first worker.
