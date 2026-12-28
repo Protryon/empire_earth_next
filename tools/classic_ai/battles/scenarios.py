@@ -42,6 +42,8 @@ WALLS = (WALL, "b_wall_middle", "b_wall_imperial")
 KNIGHT = "cav06_knight"
 ROYAL = "cav07_royal_cuirassier_sword"
 IMPERIAL = "cav09_imperial_cuirassier_sword"
+CARABINEER = "cav07_carabineers_gun"
+DRAGOON = "cav09_dragoon_gun"
 LONGBOW = "arch06_long_bow"
 ARQUEBUS = "inf07_arquebus"
 MUSKETEER = "inf08_musketeer"
@@ -56,7 +58,8 @@ COLUMN_TROOPS = (ELEPHANT, "arch04_chariot_archer", "arch05_cross_bow", "arch06_
                  "siege06_heavy_ram", "cav04_war_elephant")
 COPPER = ("inf02_sampson", "inf02_spearman", "inf03_maceman")
 TROOPS = (*COPPER, *COLUMN_TROOPS, *FIELD, *DARK, *GUNS, RAM, PIKEMAN, HALBERDIER, GRENADIER, KNIGHT, ROYAL, IMPERIAL,
-          LONGBOW, ARQUEBUS, MUSKETEER, SHARPSHOOTER, HAND_CANNONEER, CULVERIN, BRONZE_CANNON)
+          LONGBOW, ARQUEBUS, MUSKETEER, SHARPSHOOTER, HAND_CANNONEER, CULVERIN, BRONZE_CANNON,
+          CARABINEER, DRAGOON)
 WEAPONS = (*TROOPS, *BUILDINGS)
 EPOCHS = ("prehistoric_age", "stone_age", "copper_age", "bronze_age", "dark_age",
           "middle_ages", "renaissance", "imperial_age", "industrial_age")
