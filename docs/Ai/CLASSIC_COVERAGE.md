@@ -41,3 +41,34 @@ original games as the safety test. Check simulation samples and orders
 against those games. Flag divergent profiles separately. The meter
 has 1,000-instruction granularity for Lua, includes charged host calls
 and can itself perturb the outcome.
+
+## Space Age follow-up registered before the new games
+
+In the Earth game on 48108, four completed docks per player produced
+no observed fleet by minute 30. A diagnostic run exposed ten waiting
+corvettes per player by minute one. The first samples with a finished
+dock showed just 85 and zero gold, below the price of 200 gold and
+200 iron. All 775 checks and 957 commands through minute 11 matched
+the original. In a pilot holding enough metal for one ship, combat
+ships appeared at minutes six and nine. The existing [production
+test](../../tools/classic_ai/space.py) on seeds 2 and 5 across five
+planets improved from 19 to 20 players with a combat ship. Keep these
+as development cases.
+
+Freeze the release at `3287277b25` against the same release with only
+`purchasing.lua` replaced (SHA-256
+`b89ff2d730111cb18971ccda730c385efefedacca506f8a45540118c3dc01008`).
+Hold one requested hull's price in Space Age Deathmatch on space maps
+when a space dock exists or is queued. Stop protecting it when a hull
+is being trained or alive.
+
+Play both versions on 48201 and 48202 with the production test's
+unchanged settings and all five planets. Then play both versions on
+48203–48206 using the two active seats from 48108 and a 20-minute
+limit. Score each setting separately. The primary question is whether
+each player fields at least one corvette, fighter or capital ship by
+minute 20. Report carrier-only fleets separately. Compare the same
+players at five and twenty minutes for accepted ground training
+(non-flying soldiers that move on land), citizen training and errors.
+Inspect every new failure. These are production checks. A ship
+leaving a dock cannot establish that the AI knows how to win with it.
