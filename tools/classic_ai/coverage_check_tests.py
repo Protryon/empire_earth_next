@@ -145,6 +145,18 @@ class CoverageCheck(unittest.TestCase):
         row = roster.report()
         self.assertEqual((row["air_parked"], row["air_launched"], row["air_scouts"]), (5, 5, 1))
 
+    def test_sea_carrier_fighters_are_a_subset_of_conventional_flights(self):
+        roster = coverage.Flights()
+        for uid, name in enumerate(("a_carrierfighter13_avenger", "a_carrierfighter11_corsair1",
+                                    "a_carrierfighter12_f_14", "a_carrier_fighter11_zero",
+                                    "sp15_space_fighter", "a_fighter14_f_96_nebula"), 1):
+            roster.sample(100, dict(id=uid, unit=name, inside=7, x=-1, y=-1))
+            roster.sample(150, dict(id=uid, unit=name, inside=0, x=8, y=9))
+        roster.hits = [(1, 130), (2, 160), (5, 201), (6, 220)]
+        row = roster.report()
+        self.assertEqual((row["air_launched"], row["deck_launched"], row["space_launched"]), (5, 4, 1))
+        self.assertEqual((row["air_engaged"], row["deck_engaged"], row["space_engaged"]), (2, 1, 1))
+
     def test_paid_queues_use_accepted_quantities_and_the_same_window(self):
         receipts = []
         for ms, tech, paid in [(0, 15010, 3), (7, 15005, 1), (12, 15001, 1), (15, 15006, 1),

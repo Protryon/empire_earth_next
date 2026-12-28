@@ -288,3 +288,97 @@ single-plane explore command and an observation outside within
 for evidence that the scout planner depleted an existing group.
 Retain the checks on the opening, orders, deposits, and callback
 cost. Report seats and maps that did not change.
+
+### Parked scout results
+
+The fixed opponent used `3873527379`. The candidate used
+`b6328be9cc`. All 52 ordinary games matched their metered repeats.
+The two copies of each of the 13 controls also matched. Here and
+below the counts refer to the seat under test. Each seat played
+both policies on the same map.
+
+| 30-minute measure | Before | With reservations |
+| --- | ---: | ---: |
+| Seats launching a parked scout | 0/26 | 12/26 |
+| Scouts launched from an airport or sea carrier | 0 | 11 |
+| Scouts launched from a space carrier | 0 | 6 |
+| Planet fighters launched / seen parked | 50/60 | 51/51 |
+| Planet fighters named in a hit after launch | 46 | 46 |
+| Other aircraft launched / seen parked | 71/80 | 66/75 |
+| Other aircraft named in a hit after launch | 57 | 47 |
+| Earth seats with a combat spacecraft | 16/16 | 16/16 |
+
+The first differing order in all twelve changed games was a single
+explore command. Follow that particular aircraft in both runs. In the
+old game four were never seen outside afterward. The other eight
+waited another 130–1,197 seconds for the first outdoor sample
+(median 734 seconds). With the change all twelve appeared outside
+within 5.2 seconds (median 2.6 seconds). Eight subsequently appeared
+as attackers in the opponent's hit reports. The scout counter measures
+a launch, not how much new terrain the scout revealed.
+
+Both seats were unchanged on 48539, 48541 and 48543. One or both
+changed on the other ten maps. In the test seats the maximum order
+gap stayed at 199,821 ms. The largest deposit gap remained 600,011 ms
+on 48540 player two. The candidate step and micro peaks were 1,689,171
+and 120,275 instructions. The unchanged peak step leaves only 16%
+of the step budget to spare.
+
+### What did the old requests buy?
+
+On 48531 player one the first five regular bombers left by 851
+seconds on both paths. Five late bombers never launched on the
+new path. On 48542 player two the old path launched nine Avengers
+and the new one three. All nine and all three appeared in hits.
+This accounts for six of the ten fewer conventional shooters.
+The first scout here was free. No open slot requested its class.
+The old path kept asking for the scout every 30 seconds and
+unintentionally equipped a combat group.
+
+The fleet check revealed the underlying problem. At 253,171 ms
+the Navy had a Nexus carrier with fifteen berths. The fleet planner
+reported **zero** carriers to purchasing on both paths. The engine
+correctly exposes the carrier as a mobile building in the sea domain.
+The planner only looked through `category = "ship"`. This also
+prevented the carrier from joining the normal naval roster.
+Two extra instrumented replays matched the scout games' tick
+histories. The check used the actual naval report and the class,
+ID and capacity of the carrier.
+
+## The sea carrier as a flight deck
+
+The default Hard Deathmatch target is twenty carrier fighters.
+Each of the three ordinary carrier fighters takes one berth. The
+Enterprise and Nexus each have fifteen. Count the carrier in
+the naval roster, cap the fleet's replenishment target at total
+capacity and subtract the aircraft already in training. This cap
+only controls replenishment. Combat and scouting can still request
+units independently. Paid training stays paid.
+
+A first pass on 48542 player two restored launches from three to
+fifteen. Ten aircraft appeared as attackers, up from three. Counting
+the carrier without the cap launched 21 over the whole game,
+including replacements. At one check fifteen were present and nine
+more waited in the unpaid queue. On 48540 the capped version took
+carrier launches from one to fifteen. These were development
+games with the scout fix on both sides.
+
+### Check before rollout
+
+Use the fixed-opponent procedure above against `b6328be9cc` with
+`--seeds {48551..48564}`. Both scripts already know how to scout
+with a free aircraft. Change only army.lua and purchasing.lua.
+Play 30 minutes with two players. Start in Deathmatch for the first
+thirteen. Repeat 48540 (Medium Continental) and 48542 (Small
+Continental) on four new maps each.
+Interleave four Large Islands starts at Digital. Alternate the
+difficulty between Hard and Medium on each map type. Finish with one
+Earth map and a Prehistoric Continental control at Standard Low.
+
+Count seats launching a conventional carrier fighter, and how many
+of those fighters appear as attackers. Report the results for all
+maps including the ones with no launches. Compare flight totals,
+order and deposit gaps, and callback peaks. Check whether one map
+dominates the difference. Keep separate counts for sea and space
+carriers. This is a check on fleet readiness. No 30-minute score
+will establish that a stronger navy wins more games.

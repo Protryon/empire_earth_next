@@ -76,6 +76,15 @@ FLIGHTS = {
 # Repeat the other five starts with a fixed opponent in both seats.
 FLIGHTS.update({n: FLIGHTS[n - 30]._replace(players=2) for n in range(48539, 48544)})
 
+# Repeat the two Digital Continental setups and add Digital island starts.
+FLIGHTS.update({
+    n: (FLIGHTS[48540], FLIGHTS[48542], FLIGHTS[48541]._replace(epoch=12))[(n - 48551) % 3]
+    ._replace(difficulty="Hard" if n % 2 else "Medium")
+    for n in range(48551, 48563)
+})
+FLIGHTS[48563] = FLIGHTS[48531]
+FLIGHTS[48564] = FLIGHTS[48543]
+
 STARTS = COVERAGE | SCOUTS | FLEETS | FLIGHTS | {n: COVERAGE[48108]._replace(minutes=20) for n in range(48203, 48207)}
 
 
@@ -226,8 +235,10 @@ class Flights:
         for source, time in self.hits:
             by_source[source] = max(time, by_source.get(source, 0))
         result = {}
-        for key in ("air", "space"):
-            parked = {actor for actor in self.waiting if (actor[1] == "sp15_space_fighter") == (key == "space")}
+        space = {a for a in self.waiting if a[1] == "sp15_space_fighter"}
+        air = self.waiting - space
+        deck = {a for a in air if a[1].startswith(("a_carrierfighter", "a_carrier_fighter"))}
+        for key, parked in (("air", air), ("space", space), ("deck", deck)):
             flights = self.departures.keys() & parked
             result[key + "_parked"] = len(parked)
             result[key + "_launched"] = len(flights)
@@ -414,7 +425,7 @@ def compare(folder, seed, profile=True):
         for seat, stats in games[0][1].items():
             row = dict(seed=seed, role=role, seat=seat, profile_match=matched)
             for name, value in stats.items():
-                flight = name.startswith(("space_", "air_")) or name == "hangar_samples"
+                flight = name.startswith(("space_", "air_", "deck_")) or name == "hangar_samples"
                 if flight or name.endswith(("_calls", "_peak")):
                     if matched and (not flight or seed in FLIGHTS):
                         row[name] = games[1][1][seat][name]
