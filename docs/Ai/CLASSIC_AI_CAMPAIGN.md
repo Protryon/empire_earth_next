@@ -1,5 +1,11 @@
 # Classic AI campaign
 
+[Table-selected cavalry](CLASSIC_TABLE_STARTS.md) follows a counter
+from the target roster to its purchase, the actual march and the
+[charge behind gun infantry](CLASSIC_COUNTER_APPROACH.md). The
+[artillery trial](CLASSIC_DEFENSIVE_GUNS.md) and
+[extra cutter assignments](CLASSIC_EXTRA_CUTTERS.md) are separate.
+
 [Gun infantry and factory payments](CLASSIC_GUN_ORDERS.md) follows
 the Renaissance change through actual orders and fortification hits.
 [The cavalry response](CLASSIC_RIDER_ORDERS.md) checks whether
