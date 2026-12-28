@@ -61,6 +61,10 @@ def prepare(out, candidate, candidate_engine="classic_alt", *, common=None, cont
         for name, src in sorted(sources.items()):
             data = src.read_bytes().replace(b"\r\n", b"\n")
             for module in private:
+                # Keep the source of a groups-only checkpoint byte-identical,
+                # including the module's own usage example in its header.
+                if name == f"trial_{module}.lua":
+                    continue
                 data = data.replace(f'require("lib.{module}")'.encode(),
                                     f'require("classic_lua.trial_{module}")'.encode())
             hashes[f"{seat}/{name}"] = hashlib.sha256(data).hexdigest()

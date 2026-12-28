@@ -52,6 +52,17 @@ class DuelTests(unittest.TestCase):
                     self.assertIn(f'require("{candidate}.trial_groups")'.encode(),
                                   (out / candidate / name).read_bytes())
 
+    def test_groups_only_checkpoint_retains_original_source(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "common"
+            (src / "lib").mkdir(parents=True)
+            data = (pair.AI / "lib/groups.lua").read_bytes()
+            (src / "lib/groups.lua").write_bytes(data)
+            out = Path(tmp) / "both"
+            pair.prepare(out, None, common=src)
+            for seat in ("classic_lua", "classic_alt"):
+                self.assertEqual((out / seat / "trial_groups.lua").read_bytes(), data.replace(b"\r\n", b"\n"))
+
     def test_private_siege_list_reaches_purchases_and_groups(self):
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp) / "candidate"
