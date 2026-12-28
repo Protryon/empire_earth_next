@@ -165,6 +165,17 @@ FIXED_SITES = {
 }
 STARTS.update(FIXED_SITES)
 
+# Robotic plot construction. The last four starts check ordinary
+# farmers, Deathmatch and an epoch before automatic fields.
+PLOT_CREWS = {
+    **{n: FIXED_SITES[50201 + (n - 50401) % 4] for n in range(50401, 50417)},
+    50417: FIXED_SITES[50209]._replace(minutes=35),
+    50418: FIXED_SITES[50211]._replace(minutes=35),
+    50419: COVERAGE[48108],
+    50420: FARMS[48610]._replace(minutes=25),
+}
+STARTS.update(PLOT_CREWS)
+
 # One additional early town beside a working mine, then four
 # negative controls that should keep the old settlement limit.
 COPPER_TOWNS = {
@@ -248,7 +259,31 @@ end
 """
 
 
-def prepare(out, overlay, profile, flights=False, opponent=None, seat=1, farms=False):
+# Observe starts and completions by ID after reading the callback charge.
+# Only the profile replay should scan foundations. A worker can be
+# interrupted after accepting an order, before any wood is actually paid.
+PLOT_METER = b"""
+local step, state = M.step, {}
+function M.step(view, memory)
+    local result = step(view, memory)
+    for _, id in ipairs(ai.units{type="b_robotic_farm", built=false}) do
+        if not state[id] then state[id] = "new" end
+    end
+    for _, id in ipairs(ai.keys(state)) do
+        local u = ai.unit(id)
+        local phase = not u and "gone" or u.built and "built" or u.hp > 1 and "working" or "foundation"
+        if phase ~= state[id] then
+            print(string.format("coverage.plot id=%d phase=%s hp=%d", id, phase, u and u.hp or 0))
+            state[id] = phase
+        end
+        if phase == "built" or phase == "gone" then state[id] = nil end
+    end
+    return result
+end
+"""
+
+
+def prepare(out, overlay, profile, flights=False, opponent=None, seat=1, farms=False, plots=False):
     def metered(path, folder):
         if not profile:
             return path
@@ -259,6 +294,8 @@ def prepare(out, overlay, profile, flights=False, opponent=None, seat=1, farms=F
         shutil.copytree(path, wrapper, ignore=lambda _, names: [
             n for n in names if n != "lib" and not n.endswith(".lua")])
         meter = METER + (FLIGHT_METER if flights else b"") + (FARM_METER if farms else b"")
+        if plots:
+            meter += PLOT_METER
         (wrapper / "main.lua").write_bytes(main.removesuffix(b"return M") + meter + b"\nreturn M\n")
         return wrapper
 
@@ -311,7 +348,7 @@ def run(args, seed, role, profile, *, opponent_civ=None):
     out.mkdir(parents=True)
     seat = getattr(args, "candidate_seat", None)
     opponent = args.sources / "prior" if seat and role != "prior" else None
-    prepare(out, args.sources / role, profile, seed in FLIGHTS, opponent, seat, farms=seed in FARMS)
+    prepare(out, args.sources / role, profile, seed in FLIGHTS, opponent, seat, farms=seed in FARMS, plots=seed in PLOT_CREWS)
     env = duel.copper.game_env(out / "scripts")
     env["EE_AI_EXP"] = "deposits,spending"
     sim = duel.sim
