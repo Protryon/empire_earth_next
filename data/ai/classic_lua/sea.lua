@@ -128,6 +128,10 @@ end
 -- first), away from its known towers, whose weakest beach on the dock's sea (lib.navy N.beach) has no known armed
 -- enemy within 12 tiles. -> spot x, y, beach x, y; nil: none (a raid that lands by the enemy's town or towers only
 -- turns back, and the transports sent for it were sunk)
+-- A long coast can cost over half a million instructions per
+-- remembered work site. Leave room for construction and spending.
+-- Resume in the current list so the oldest sites get checked too.
+local LANDING_BUDGET_K = 450
 local function aim(memory, e)
     local spots = ((army(memory) or {}).gspots or {})[e.player]
     if spots == nil then
@@ -150,7 +154,16 @@ local function aim(memory, e)
         end
         return p.x * 10000 + p.y < q.x * 10000 + q.y
     end)
-    for _, s in ipairs(list) do
+    local scan = state(memory)
+    local first = scan.search and scan.search.player == e.player and scan.search.index or 1
+    if first > #list then first = 1 end
+    scan.search = nil
+    for i = first, #list do
+        if G.over_share(LANDING_BUDGET_K) then
+            scan.search = {player=e.player, index=i}
+            return nil
+        end
+        local s = list[i]
         local bx, by, str = N.beach({x = s.x, y = s.y}, sea)
         if bx ~= nil and str == 0 and not tower_near(bx, by, 9) then
             return s.x, s.y, bx, by
