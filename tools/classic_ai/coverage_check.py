@@ -84,6 +84,8 @@ FLIGHTS.update({
 })
 FLIGHTS[48563] = FLIGHTS[48531]
 FLIGHTS[48564] = FLIGHTS[48543]
+FLIGHTS.update({n: FLIGHTS[48540 if n % 2 else 48542]._replace(minutes=45)
+                for n in range(48565, 48577)})
 
 STARTS = COVERAGE | SCOUTS | FLEETS | FLIGHTS | {n: COVERAGE[48108]._replace(minutes=20) for n in range(48203, 48207)}
 

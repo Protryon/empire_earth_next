@@ -382,3 +382,42 @@ order and deposit gaps, and callback peaks. Check whether one map
 dominates the difference. Keep separate counts for sea and space
 carriers. This is a check on fleet readiness. No 30-minute score
 will establish that a stronger navy wins more games.
+
+### First breadth check
+
+All 56 ordinary games matched their metered repeats. Both copies
+of each control agreed. The same simulator and scripts were used
+for the two development replays above and this check. The candidate
+files were staged before the run. The plan was committed at
+`fb68281e2c`. The Lua files at `97074154e1` were committed after
+the first results arrived. Treat this set as development evidence.
+
+Only 48552 player one changed. Both paths launched one carrier
+fighter and that fighter appeared in a hit. Another four Avengers
+were paid and ready but never got a combat order. The last
+observation on the first idle one, at 1,770 seconds, still showed
+it unassigned while the open air slots called for thirteen Wyverns,
+eleven Titans and two Nebulas. Across the 28 seats under test, 68
+conventional planes launched and 51 engaged on both paths.
+The maximum order and deposit gaps were unchanged at 367,738 and
+540,017 ms. The candidate step and micro peaks were 1,424,433 and
+86,230 instructions.
+
+An unshipped trial filled flexible air requests with spare carrier
+fighters before choosing a favorite. It launched two of those four
+idle fighters. Neither appeared in a hit. On 48542 fighter launches
+stayed at fifteen and the number of shooters fell from ten to five.
+A useful follow-up is a defensive patrol with a real target.
+
+### Fresh carrier check
+
+Keep `97074154e1` unchanged and use `b6328be9cc` for the control
+and the opponent. Test 48565–48576. Repeat the two Continental
+setups above, alternating Medium and Small map sizes. Use Hard,
+Digital, Deathmatch, 45 minutes and both seats. Count launches
+per seat and distinct shooters across **all** maps. Record the
+number of changed maps even if only one game changes. Keep the
+same checks on openings, matched repeats, pauses and callback
+cost. Retain the correct deck count even if carrier availability
+remains too rare to judge the effect in combat. Leave the
+selection of a combat patrol for a separate experiment.
