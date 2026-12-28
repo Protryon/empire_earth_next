@@ -391,3 +391,21 @@ without profiling. Require identical commands and simulation checks
 and match each new start or resume to the last accepted command
 for that same player and instant, checking the class for new builds.
 Check that drops and resumed plots account for the change in totals.
+
+### Fresh construction results
+
+All eight comparisons and all 16 profiled repeats matched.
+There were 40,826 simulation checks and 54,064 commands per side
+of the mirror comparison. Across the eight ordinary games the
+1,064 old starts became 923 new builds, 83 assignments to existing
+plots (45 regular and 38 robotic) and 58 drops (45 with no builder
+and 13 without a plot). Each new start or resume had the expected
+accepted command. Including 84 settlements outside the queue, the
+command log showed 1,007 accepted builds on both versions.
+Six temple markers had lacked a build command on the old version.
+No callback failed. The largest measured step used 892,181
+instructions.
+
+Keep the trace correction. The new evidence changes how we should
+read historical reports of too many buildings. Check actual orders
+and completions before changing the purchasing policy.
