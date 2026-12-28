@@ -5,6 +5,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import inland_cutters as inland
+import shore_contacts as contacts
 import shore_refills as refills
 
 cover = inland.cover
@@ -49,6 +50,36 @@ def decision(arms, stops):
     return alarm, alarm
 
 
+def naval_losses(lines, seat, end, arm, alarm):
+    """Distinguish nearby crew outcomes from subsequent attacks on the rest of town."""
+    recent = {}
+    totals = Counter()
+    for ms, verb, body in cover.events(lines, seat, end):
+        if ms >= end:
+            break
+        if verb == "next.print" and body.startswith(("classic_lua cutters.evade ", "classic_lua cutters.inland ",
+                                                      "classic_lua cutters.keep ")):
+            for uid, (decision, _) in arm[ms].items():
+                recent[uid] = ms, decision
+        if verb != "next.death":
+            continue
+        row = cover.kv(body)
+        killer = row.get("killer", "").split(":")
+        if (row["unit"] not in contacts.CITS or len(killer) < 2 or killer[0] != str(3 - seat)
+                or contacts.orders.roster().get(killer[1], {}).get("mCategory") != "4"
+                or inland.stops.game_log.off_map_citizen(" " + body + " ")):
+            continue
+        job = row["doing"]
+        totals[job if job in ("wood", "farm", "iron", "gold", "stone") else "other"] += 1
+        if alarm is not None:
+            totals["before" if ms < alarm else "during" if ms < alarm + 600000 else "after"] += 1
+        last = recent.get(int(row["id"]))
+        if last and ms - last[0] < 180000:
+            totals[last[1]] += 1
+    fields = ("wood", "farm", "iron", "gold", "stone", "other", "before", "during", "after", "home", "inland", "keep")
+    return {"ship_" + key: totals[key] for key in fields}
+
+
 def measure(root, a, b, prices):
     seed, seat, end = a["seed"], int(a["seat"]), int(a["sample_ms"])
     folders = [root / seed / f"{seat}-{row['policy']}" for row in (a, b)]
@@ -69,6 +100,7 @@ def measure(root, a, b, prices):
             out[mode] = counts[mode]
             out["first_" + mode] = first[mode]
         out["first_unselected"] = len(crew) - sum(first.values())
+        out.update(naval_losses(lines, seat, end, arm, alarm))
         if alarm is not None:
             for seconds in (180, 600):
                 limit = alarm + seconds * 1000

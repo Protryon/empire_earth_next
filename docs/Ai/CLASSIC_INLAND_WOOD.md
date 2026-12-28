@@ -1,11 +1,20 @@
 # Moving cutters away from a warship
 
-A worker at a threatened tree can go straight to another tree.
-First check that the ship could kill a cutter with one shot and
-that the [local withdrawal rule](CLASSIC_SHORE_WATCH.md) has
-found a route home. Try the new tree for each member of that
-crew. Give anyone left a single move order home. The rest of
-the economy can still put that worker on another job.
+Classic now sends threatened woodcutters to trees farther
+from shore. The [coastal watch](CLASSIC_SHORE_WATCH.md)
+looks for a lethal ship near a small crew when the town has
+surplus wood and workers. It checks up to four people with a
+way home. It leaves an existing safe gathering order alone.
+
+A new tree must be inside the 16-tile core, within 24 tiles
+of the worker and within 13 tiles of a working drop site.
+Seek two tiles more clearance from the nearest known shore,
+or get beyond coastal range. Leave a margin of 3½ tiles
+beyond the attacking ship's reach. Check capacity, enemies,
+recent losses, land access and the worker dispatch rules.
+Send the remaining workers home together. A second warning
+within three minutes sends someone already moved back to cover.
+See [the current results](#use-the-workers-current-job).
 
 ## Measuring the original crew
 
@@ -315,3 +324,103 @@ All three orders succeeded. Two workers still died after 2.964
 seconds. The first warning was already 11.286 seconds old.
 One of two [games with a changed order](results/classic_inland_holds.csv)
 turned a timeout into a loss. Keep that rule experimental.
+
+## Use the worker's current job
+
+In the first replay of 3935 seat two the watch called back
+two cutters at 9,516,095 ms. Another three had already accepted
+tree 546. They still reported iron. The economy had logic to
+check what a worker was going to gather. The watch only looked
+at the cargo. Both now check the active target first. A farm
+counts as food. A worker on a move or building order is ineligible.
+
+This changes who gets the first warning. At 8,891,261 ms two
+workers had just accepted tree 678. Both were still carrying
+food. A second later a warship could kill either of them.
+The earlier version missed this alarm. Calling them home cost
+a life. The [comparison](results/classic_inland_default_crews.csv)
+follows both people from 8,892,287 ms for ten minutes.
+
+| Response | Killed | Wood | Other resources |
+| --- | ---: | ---: | ---: |
+| Previous watch | 0 | 60 | 30 |
+| Identify cutters by target and recall them | 1 | 30 | 0 |
+| Issue new orders to inland trees | 0 | 105 | 0 |
+| Keep their safe trips to tree 678 | 0 | 150 | 0 |
+
+This is why an existing safe job outranks a closer new one.
+The worker's reservation counts once even at a full tree.
+`cutters.keep` records that decision. Only a newly accepted
+gather order produces `cutters.inland`. Only a confirmed
+group move home produces `cutters.evade`. On the same start,
+the original move home at 9,516,095 ms ended in two stop
+orders 1,026 ms later. Both a gather and a retreat now get
+30 seconds before the economy can pick a surplus cutter to
+stop. Another worker can take that worker's place.
+
+### First crews and whole games
+
+Use [16 paired Prehistoric starts](results/classic_inland_default.csv),
+seeds 3928–3935 in both seats, through victory or 210 minutes.
+Compare at the last common sample. Four starts had a changed
+alarm. The [reader](../../tools/classic_ai/pilots/recovery/shore_jobs.py)
+takes the union of the workers selected on either side at that
+alarm and verifies the earlier simulation ticks. When both sides
+first recall the same people, it checks for an earlier stop
+during the protected walk as well.
+
+* Of eight workers at the four alarms, five received a new
+  inland tree, two kept a safe trip and one was on a different
+  job. Their ten-minute wood deliveries rose from 118 to 342.
+  Two workers made repeated wood deliveries before and five
+  after. Other deposits changed from 87 to 76. No on-map
+  death occurred in either set. Off-map removals fell from
+  four to one.
+* In [the first ten minutes](results/classic_inland_default_orders.csv)
+  after the first changed order or tick, total civilian deaths
+  were 85 and 86. Total military exchange improved by 3,520
+  and the lead excluding wood improved by 3,130.
+* Both finished with six wins, six losses and four timeouts.
+  The paired medians were all zero. Means fell by 7.6 workers
+  and 5.1 soldiers. Civilian deaths rose by two per game.
+  Raw exchange improved by 310. The income-adjusted exchange
+  discounting stored wood fell by 501. The lead excluding
+  wood fell by 3,580. Seed 3929 seat one accounts for 41,245
+  of the total decline of 57,283. The first crew's productivity
+  is a much narrower finding than an economic win.
+
+[Ship kills of citizens](results/classic_inland_default_contacts.csv)
+rose from 65 to 120. On the four changed starts the count
+in the ten minutes after the first alarm fell from five to
+three. Later it rose from 24 to 81. Across all starts the
+reported jobs for naval casualties went from 12 to 38 on
+farms, 19 to 46 at metal, 15 to 12 at stone and six to ten
+on wood. These are the death log's job labels. An assignment
+can have changed while a worker still carries another resource.
+Two later inland orders led into the same ship's fire on 3929.
+A safe destination alone cannot establish that the route is safe.
+
+### Reproduce the job comparisons
+
+Use the [fresh seat schedule](CLASSIC_BOW_VOTES.md) and
+the same frozen Classic opponent. The starting policy is
+`704fb2105e` (`midsteel`). Use `5d796dfa66` for the active
+target check (`midkind`) and `96bd743675` for the protected
+inland orders (`midstay`). For the [intermediate comparisons](results/classic_inland_job_checks.csv)
+apply [midjobs](../../tools/classic_ai/pilots/campaign/midjobs.patch)
+to `midstay` to reissue safe orders. Its seven starts include
+3928 seat two, both seats of 3929 and 3935 and seat two on 3931
+and 3932. Only 3935 seat two changed when safe orders were left
+alone. For [the two interrupted moves](results/classic_inland_job_home.csv)
+try [midcover](../../tools/classic_ai/pilots/campaign/midcover.patch)
+directly on `midsteel` to protect a walk home without a tree search.
+
+Run `shore_jobs.py` on the five comparisons involving the current
+job check. Use `inland_cutters.py` for the two protected moves home.
+The other readers are `shore_contacts.py` and `defense_reach.py`.
+Each takes the directory of games, a new output CSV and one or more
+paired results from `dispatch_panel.py`. The `ship_before`,
+`ship_during` and `ship_after` fields cover starts with a changed
+alarm only. The `ship_home`, `ship_inland` and `ship_keep` fields
+count deaths within three minutes of the most recent decision for
+that worker across all alarms.

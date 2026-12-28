@@ -1,5 +1,9 @@
 # How much warning do cutters get when a ship fires?
 
+After detecting a ship, Classic now [looks for safe trees inland](CLASSIC_INLAND_WOOD.md).
+It checks the actual gathering target and keeps an existing safe
+trip. These tests explain when the watch should raise an alarm.
+
 In seven selected Classic games ships killed **198** woodcutters.
 Only 43 of those workers had received an accepted individual gather
 order in the previous 90 seconds. Only 24 had taken an earlier enemy

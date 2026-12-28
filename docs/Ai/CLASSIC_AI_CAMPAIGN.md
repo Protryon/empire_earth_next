@@ -7,8 +7,9 @@ gun](CLASSIC_GUN_BUDGET.md) tracks when a gun actually joins
 an attack and hits a fort.
 
 [Coastal alarms](CLASSIC_SHORE_WATCH.md) follow workers exposed
-to a ship's first shot. [Inland jobs](CLASSIC_INLAND_WOOD.md)
-measure worker survival and deliveries after a move.
+to a ship's first shot. Classic can now [move cutters inland](CLASSIC_INLAND_WOOD.md)
+or let them finish an existing safe trip. The first crews delivered
+more wood. Later naval attacks on mines and farms remain a problem.
 
 [Emergency spending after Copper](CLASSIC_LATE_ALARMS.md) compares
 what survives an attack with each town's final worker and army counts.

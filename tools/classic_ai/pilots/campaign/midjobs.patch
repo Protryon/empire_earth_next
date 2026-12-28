@@ -1,0 +1,29 @@
+--- a/data/ai/classic_lua/resource.lua
++++ b/data/ai/classic_lua/resource.lua
+@@ -1357,12 +1357,9 @@
+     for _, t in ipairs(choices) do
+         local home = d2(t.x, t.y, x, y)
+         local walk = d2(worker.x, worker.y, t.x, t.y)
+-        -- An active order already uses its slot. Prefer to finish that
+-        -- walk, provided the same safety checks still pass.
+-        local current = worker.target == t.id
+-        local rank = current and -1 or home + walk
++        local rank = home + walk
+         if walk <= 24^2 and (not score or rank < score)
+-                and (current or has_room(memory, t))
++                and has_room(memory, t)
+                 and ai.reach(worker.x, worker.y, t.x, t.y)
+                 and M.travel_clear(memory, worker, t, "gather", true) then
+             best, score = t, rank
+@@ -1373,11 +1370,6 @@
+
+ function M.redirect_cutter(view, memory, worker, exposed, ship)
+     local tree = sheltered_tree(view, memory, worker, exposed, ship)
+-    if tree and tree.id == worker.target then
+-        print(string.format("classic_lua cutters.keep worker=%d tree=%d foe=%d from=%d,%d dest=%d,%d",
+-            worker.id, tree.id, ship.id, worker.x, worker.y, tree.x, tree.y))
+-        return true
+-    end
+     if tree and M.send_to_gather(memory, worker.id, tree) then
+         print(string.format("classic_lua cutters.inland worker=%d tree=%d foe=%d from=%d,%d dest=%d,%d",
+             worker.id, tree.id, ship.id, worker.x, worker.y, tree.x, tree.y))

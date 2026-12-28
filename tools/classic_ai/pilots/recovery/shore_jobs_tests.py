@@ -10,6 +10,19 @@ from inland_cutters_tests import command, note
 
 
 class ShoreJobs(unittest.TestCase):
+    def test_timing_and_duty_are_separate(self):
+        from shore_contacts_tests import death
+
+        lines = [death(8, 21, "farm"), line(10, note(22)), death(12, 22, "iron"),
+                 death(14, 23).replace("id=23", "id=23 x=-10000 y=-10000"),
+                 line(20001, note(24)), death(200001, 24), death(600010, 25, "gold"),
+                 death(600011, 26, kind="inf04_phalanx")]
+        arm = {10: {22: ("inland", 345)}, 20001: {24: ("inland", 345)}}
+        r = jobs.naval_losses(lines, 2, 700000, arm, 10)
+        self.assertEqual([r["ship_" + k] for k in ("farm", "iron", "gold", "wood", "other")], [1, 1, 1, 1, 0])
+        self.assertEqual([r["ship_" + k] for k in ("before", "during", "after", "inland")], [1, 2, 1, 1])
+        self.assertEqual(jobs.naval_losses(lines, 2, 600010, arm, None)["ship_after"], 0)
+
     def test_keep_and_move(self):
         keep = line(110, note(17).replace("cutters.inland", "cutters.keep"))
         events = [line(110, command(15)), line(110, note(15)), keep]
