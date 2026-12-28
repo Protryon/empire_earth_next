@@ -106,7 +106,19 @@ HUNTS = {
     for n in range(49101, 49125)
 }
 
-STARTS = COVERAGE | SCOUTS | FLEETS | FLIGHTS | FARMS | HUNTS | {
+# Check ordinary starts and the late docks that exercise the shore search.
+SHORES = {
+    49301: FLEETS[48401],
+    49302: FLEETS[48402],
+    49303: SCOUTS[48303],
+    49304: SCOUTS[48304],
+    49305: SCOUTS[48305]._replace(epoch=9),
+    49306: SCOUTS[48306]._replace(epoch=9),
+    49307: COVERAGE[48106]._replace(minutes=60),
+    49308: FLIGHTS[48511]._replace(minutes=60),
+}
+
+STARTS = COVERAGE | SCOUTS | FLEETS | FLIGHTS | FARMS | HUNTS | SHORES | {
     n: COVERAGE[48108]._replace(minutes=20) for n in range(48203, 48207)
 }
 

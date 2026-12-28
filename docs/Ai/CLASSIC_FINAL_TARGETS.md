@@ -241,3 +241,47 @@ time cap. Use the two selected encounters as the evidence for a
 faster finish. These short, same-version games check other starts
 for failures and contain no independent result on winning more
 often.
+
+## A navy yard without a reachable builder
+
+The [post-coverage release panel](CLASSIC_RELEASE_COVERAGE.md)
+found a repeated failure on 49022. The controller was `3287277b25`
+in seat one, once in the mirror and once facing a new opponent.
+Both times the callback ran past two million instructions at
+11,401,370 ms. The failure happened before the game ended. Both
+records remain flagged.
+
+Replay the old mirror on Low through 11,400 seconds, with
+`--verify-save-at-ms 11340000`. It reproduced the first 13,351
+ticks and 21,072 commands. The save at 11,340,266 ms matched the
+next 70 checks. Extending that save to 11,460 seconds reproduced
+the original error, all 304 commands and all 141 checks under the
+usual [load comparison](../../tools/sim_oracle.py). Substituting
+either the released `build.lua` or the full `dfc83bc86f` controller
+in seat one still raised the error. Returning the first eligible
+worker instead of the closest also failed. No worker qualified
+on the first site.
+
+A diagnostic counter showed 208 available citizens on one land
+mass. The yard search had consumed about 911,000 instructions
+before the first candidate. By the 28th it was close to the limit.
+The [reach test](../../crates/ee_sim/src/ai/units_area.rs) compares
+the nearest land mass at each endpoint. If all available workers
+share one, they have the same answer for the tile and every shore
+of its footprint. Check this once on the second site and skip only
+sites unreachable from the shared land. Keep the original check
+for multiple land masses and the original selection for a reachable
+site. A pilot reached a valid navy yard on the failing callback.
+
+### Fresh check for the builder search
+
+Use **49301–49308** from `SHORES` in
+[coverage_check.py](../../tools/classic_ai/coverage_check.py).
+Compare `9cb7b88157` and `05dcd6f6dc`, each playing itself on the same runtime as the
+release panel. Replay with callback profiling. The correction must
+finish the failed search, send a builder at the original error time
+and preserve the choice in the [mixed crew cases](../../tools/classic_ai/shore_builder_tests.lua).
+Require matching command and tick histories outside failures.
+Report any remaining errors, peak charges and how often a shore
+search actually reaches its second site. The check covers the
+builder selection. It cannot show stronger play.
