@@ -1,0 +1,46 @@
+# Classic AI release ledger
+
+Use this page to find the behavior in a playtest, the code that changed
+it and the comparison behind the decision. Start with the newest changes.
+The first entries cover the current worker and defense work and the gun
+infantry transition. Older records remain in the
+[campaign index](CLASSIC_AI_CAMPAIGN.md). A default is the behavior
+players get. The last column says how much we have established.
+
+| Change | Commit | Scope and evidence | Decision |
+| --- | --- | --- | --- |
+| Pull one nearby wood crew out of a land raid | `1d8dd883e0` | [94 workers on 20 starts](CLASSIC_LAND_CREWS.md#did-those-particular-workers-survive) | Default. Ten-minute deaths fell from 48 to 16. Town-wide displacement is still a risk. |
+| Request a replacement when regular hiring is paused | `1d8dd883e0` | [Hiring decisions](CLASSIC_LABOR_RECOVERY.md) and [41 combined starts](CLASSIC_LAND_CREWS.md) | Default. Separate a request from an actual start. General improvement unconfirmed. |
+| Allow one hire against distant age savings in a severe shortage | `1d8dd883e0` | [Hiring and payment](CLASSIC_LABOR_RECOVERY.md) | Default. Combined staffing gaps fell. Age delay needs an independent check. |
+| Separate land workers from fishing boats in reports | `b8bd73272a` | [Job counts](CLASSIC_WORKFORCE.md) | Reporting correction. Retain accurate counts. |
+| Protect the last gold for Dark | `5fa4b0bfbd` | [41 starts](CLASSIC_DARK_BALANCE.md#full-games-from-prehistoric) | Default. Watch for delayed replacement of soldiers. |
+| Redirect coastal workers to inland wood and protect the walk | `96bd743675`, `12525924db` | [Ship contacts and deliveries](CLASSIC_INLAND_WOOD.md) | Default. Applies to a crew facing a lethal ship. |
+| Identify a cutter by the active job before cargo | `5d796dfa66` | [Known mixed jobs](CLASSIC_INLAND_WOOD.md#use-the-workers-current-job) | Corrected classification. |
+| Protect metal for one gun | `77adc43b08` | [Production through fort hits](CLASSIC_GUN_BUDGET.md) | Default. A paid gun still needs a party. |
+| Recall a small surplus shore crew only on lethal fire | `57025c5e53`, `1933a43cd4` | [Naval alarms](CLASSIC_SHORE_WATCH.md) | Default. Later extended to seek another tree. |
+| Keep foot archers alongside cavalry | `07bbaf3eab` | [Before gun infantry](CLASSIC_BOW_LINE.md) | Default. Review with the local enemy mix. |
+| Protect an imminent advance during an alarm | `e5d423a200` | [Late alarms](CLASSIC_LATE_ALARMS.md) | Default with a staffed defense. |
+| Decrease the weight of distant threats and guards | `7fff29b408` | [Guard range](CLASSIC_RELIEF_POSTS.md) | Corrected distance weighting. |
+| Keep a small mounted counter and let gun infantry close first | `b5525a7f1f`, `0e2fcd7094` | [Roster](CLASSIC_TABLE_STARTS.md) and [approach](CLASSIC_COUNTER_APPROACH.md) | Default outside siege escorts. |
+| Defer routine siege purchases during a home alarm | `166c74b378` | [Defensive artillery](CLASSIC_DEFENSIVE_GUNS.md) | Default. Counter-battery fire is a separate need. |
+| Switch unfilled infantry requests to guns | `cb6c70b0ef` | [Renaissance orders](CLASSIC_GUN_ORDERS.md) | Default. Check the troop delivered, including upgrades. |
+| Mix Imperial gun types | `e1bbabc600` | [Payment and assembly](CLASSIC_BATTERY_ORDERS.md) | Default. Check the guns that join the assault. |
+
+## How to use this record
+
+For a new rule, include the exact commit, the evidence, the opponent
+and map set or a link to them, the decision and a specific unresolved
+risk. For changes to an existing rule keep the earlier comparison.
+Mark a prototype or a reverted default explicitly. Do not count a sweep
+of settings as independent evidence for the selected one.
+
+The [method review](CLASSIC_METHOD_REVIEW.md) prompted the
+[December 28 registration](CLASSIC_RELEASE_2026_12_28.md).
+The prior release comparison isolates the latest **bundle** against a
+fixed opponent. To price an individual decision, disable just that
+decision on the same release. For example, keep recruitment enabled
+while switching off the exception for reserved food, then test the
+reverse. Look at the first changed payment and later age timing. The
+[historical review](CLASSIC_STRATEGY_REVIEW.md#where-the-21-went)
+contains repeated trials and entire policy comparisons, so its 21
+positive comparisons cannot serve as a count of useful rules.

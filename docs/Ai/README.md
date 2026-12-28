@@ -1,8 +1,9 @@
 # Computer players
 
 Start with the [Classic AI campaign](CLASSIC_AI_CAMPAIGN.md) for
-changes in play, test results and open questions. Each report links
-to its own [result tables](results/).
+changes in play, test results and open questions. Use the
+[release ledger](CLASSIC_RELEASES.md) for the current rules and
+their evidence. Each report links to its [result tables](results/).
 
 ## Run and interpret experiments
 

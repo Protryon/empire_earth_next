@@ -162,6 +162,37 @@ search set and final test as independent evidence of a selected policy.
   If the final test inspires another edit,
   it has become development data. Reserve new maps for that edit.
 
+### What can change a default?
+
+Commit the candidate and the test plan before opening the confirmation
+maps. Name the primary outcome, the comparison, the time window and a
+credible failure mode. Mark any later choice exploratory. Update the
+[release ledger](CLASSIC_RELEASES.md) with the decision.
+
+* **A correction or local tactic** needs a reproducible case where the
+  count, order or engagement can be checked. Confirm the direct effect
+  first. Use fresh games to look for breakage outside the case, including
+  stalled work, greater losses elsewhere and callback errors. Keep a
+  correct observation even when an old mistake accidentally helped.
+  Test the helpful behavior as an explicit policy. A narrow rescue can
+  improve without making the whole AI stronger.
+* **Strategy and purchasing** need a frozen, fresh-map comparison.
+  Use both seats, a fixed opponent and actual results through 300
+  minutes for confirmation. Report the map-level win margin, unresolved
+  games and the costs in the affected economy or army. Use a smaller
+  screen to refine ideas first. For a mixed change, isolate the
+  strategic part or apply this standard to the combination.
+
+After a group of defaults, compare the release with its predecessor
+and a fixed campaign anchor. Keep those opponents separate. Include
+a predecessor mirror when measuring the effect of changing one seat.
+Run short checks outside the main setting for failures and stalls.
+Use the same resource and civilization settings across each comparison.
+Map tests add coverage. Repeated offsets within a map diagnose
+sensitivity. Budget errors, crashes and missing traces belong in the
+report. Keep timeouts unresolved even when a predictor strongly favors
+one side.
+
 ## Campaign registered after the first roll study
 
 The first [1194 study](CLASSIC_RANDOM_DRAWS.md) and exploratory
