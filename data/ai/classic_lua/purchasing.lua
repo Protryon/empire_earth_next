@@ -677,17 +677,34 @@ local function first_hull(view, memory, waiting)
     end
     local fighter = (waiting[SPACE_FIGHTER] or 0) > 0 and U.cost(SPACE_FIGHTER)
     if U.count(C.space_carrier) > 0 or U.in_production(view, C.space_carrier) then
-        if fighter then return fighter end
+        if fighter then return fighter, SPACE_FIGHTER end
         return
     end
     if (waiting[C.space_carrier] or 0) > 0 then
         local ship = U.cost(C.space_carrier)
-        if not fighter then return ship end
+        if not fighter then return ship, C.space_carrier end
         local price = {}
         for _, r in ipairs(RES) do price[r] = (ship[r] or 0) + (fighter[r] or 0) end
-        return price
+        return price, C.space_carrier
     end
-    if chosen then return U.cost(chosen) end
+    if chosen then return U.cost(chosen), chosen end
+end
+
+-- Standard starts can spend the iron for a corvette on one more
+-- infantry order every time it arrives. Only hold an order a ready
+-- producer can take within three minutes at the current income.
+local FIRST_SHIP_SECONDS = 180
+local function fleet_budget(view, memory, waiting, room)
+    if memory.t.deathmatch then return first_hull(view, memory, waiting) end
+    if room < 1 or D.home_under_attack(memory) then return end
+    local price, name = first_hull(view, memory, waiting)
+    if not price then return end
+    local tech = U.class_tech(view, name)
+    if not tech or not tech.producible or tech.obsolete then return end
+    if P.reserve_deadline(view, price) > FIRST_SHIP_SECONDS then return end
+    for _, u in ipairs(U.producers(view, name, true)) do
+        if u.queue == 0 then return price end
+    end
 end
 
 -- CanAfford(class or tech cost, n): the stock covers it, and the classic's rules hold
@@ -1872,8 +1889,8 @@ function P.train_units(view, memory)
     end
     local workers = U.workers(view, memory)
     local jobs = payable_units(view, memory, um)
-    if view.era == ERA.space and memory.t.space and memory.t.deathmatch then
-        view.hull_price = first_hull(view, memory, um.waiting)
+    if view.era == ERA.space and memory.t.space then
+        view.hull_price = fleet_budget(view, memory, um.waiting, room)
     end
     room = fund(view, memory, jobs.workers, room, requested)
     room = fund(view, memory, jobs.defense, room, requested)
@@ -2937,8 +2954,11 @@ local function start_building(view, memory, req, epoch_queue)
     return drop, "no_builder"
 end
 
--- AssignBuilders: every unfinished own building has a builder (a citizen building it), else the nearest available one
-local function assign_builders(view, memory)
+-- Between ordinary builder passes, finish one nearby automatic plot
+-- at a time. The worker pays for it on arrival. Check the wood before
+-- interrupting a job. See docs/Ai/CLASSIC_SPACE_FARMS.md.
+local PLOT_CHECK_MS, PLOT_WALK = 30000, 8
+local function assign_builders(view, memory, plots)
     local building = {}
     for _, id in ipairs(ai.units{category = "citizen"}) do
         local u = R.unit(id)
@@ -2946,13 +2966,19 @@ local function assign_builders(view, memory)
             building[u.target] = true
         end
     end
-    for _, id in ipairs(ai.units{category = "building", built = false}) do
+    for _, id in ipairs(plots or ai.units{category = "building", built = false}) do
         local b = R.unit(id)
         if b ~= nil and not b.pending and not building[id] and not R.enemy_near(b.x, b.y) then
             local w = B.find_builder(memory, b.x, b.y, b.type, b)
-            if w and B.builder_clear(memory, w, b) and P.send_crew(view, memory, {w.id}, ai.repair, id) == "ok" then
+            if w and (not plots or d2(w.x, w.y, b.x, b.y) <= PLOT_WALK ^ 2) and B.builder_clear(memory, w, b)
+                    and P.send_crew(view, memory, {w.id}, ai.repair, id) == "ok" then
                 B.used(w.id)
                 building[id] = true
+                if plots then
+                    print(string.format("classic_lua fields.help worker=%d plot=%d walk2=%d",
+                        w.id, id, d2(w.x, w.y, b.x, b.y)))
+                    return
+                end
             end
         end
     end
@@ -3167,6 +3193,14 @@ function P.construct(view, memory)
             assign_builders(view, memory)
         end
         bm.next_builder_check = view.time + 120000
+        bm.next_plot_check = view.time + PLOT_CHECK_MS
+    elseif view.time >= (bm.next_plot_check or 0) and R.automatic_fields(memory) and not memory.t.deathmatch
+            and view.stock.food < PRIORITY_CITIZENS * (U.cost(C.citizen).food or 0) and not G.over_share(800) then
+        bm.next_plot_check = view.time + PLOT_CHECK_MS
+        if view.stock.wood >= (U.cost(C.robotic_farm).wood or 0) then
+            local plots = ai.units{type=C.robotic_farm, built=false}
+            if #plots > 0 then assign_builders(view, memory, plots) end
+        end
     end
     bm.next_update = view.time + 3000
 end

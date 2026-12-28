@@ -223,6 +223,35 @@ class Attribution(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "before"):
             report.first_change([[], [self.hire]], [self.ticks, [b"hash ms=1 bad"]], 1, 1100)
 
+    def test_first_farm_move_and_other_commands_in_the_same_update(self):
+        ids = (42, 43)
+        digest = report.crew_step.cover.retreat_audit.fingerprint(ids)
+        prefix = "EE-AI 1000 p1 next next."
+        move = prefix + f"cmd move a=1 b=2 ids={digest} first=42 n=2 result=ok | f=1"
+        pull = prefix + "print classic_lua fields.pull at=5,7 to=1,2 ids=42,43 | f=1"
+
+        def first(*lines):
+            return report.first_change([[], lines], [self.ticks]*2, 1, 1100)[1:3]
+
+        self.assertEqual(first(move, pull), ("farm", ids))
+        self.assertEqual(first(move.replace("a=1", "a=9"), move, pull), ("other", ()))
+        self.assertEqual(first(move, pull.replace("p1", "p2")), ("other", ()))
+        for broken in (pull.replace("1,2", "3,4"), pull.replace("42,43", "43,42")):
+            with self.assertRaisesRegex(ValueError, "receipt"):
+                first(move, broken)
+
+    def test_garrison_and_partial_follow_up(self):
+        lines = ["EE-AI 1001 p1 - deposit unit=42 res=3 amount=15",
+                 "EE-AI 1002 p1 - deposit unit=42 res=2 amount=30",
+                 "EE-AI 1003 p1 next next.death unit=citizen id=42 killer=2:archer:s x=-10000 y=-10000",
+                 "EE-AI 61000 p1 next next.death unit=citizen id=43 killer=2:archer:s x=50 y=7",
+                 "EE-AI 301000 p1 - deposit unit=44 res=3 amount=15"]
+        rows = report.crew_windows(lines, 1, 1000, 301000, (42, 43, 44))
+        self.assertEqual(rows, dict(crew_dead_1=0, crew_dead_5=1, crew_dead_10=None, crew_lost_5=1,
+                                    crew_off_map_5=1, crew_wood_5=15, crew_nonwood_5=30))
+        self.assertIsNone(report.crew_windows(lines, 1, 1000, 300999, (42,))["crew_lost_5"])
+        self.assertIsNone(report.crew_windows(lines, 1, None, 301000, ())["crew_dead_1"])
+
     def test_match_the_first_order_to_the_named_crew(self):
         ids = (42, 43)
         digest = report.crew_step.cover.retreat_audit.fingerprint(ids)
