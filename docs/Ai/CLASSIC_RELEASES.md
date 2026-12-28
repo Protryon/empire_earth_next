@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| Release after the coverage fixes | `dfc83bc86f` | [32 fresh maps and a scout roster check](CLASSIC_RELEASE_COVERAGE.md#results) | 28–28 with six open against the previous release, 56–5 with one open against December 19. Four ship orders changed and all four wins took longer. No winner changed. |
 | Let a reachable worker take a hunt behind a disconnected one | `7b5f8af8c2` | [Two development losses and 24 fresh maps](CLASSIC_HUNTING.md#fresh-results) | Default. Restored food on 49013. Three of 48 fresh pairs changed. Food fell by 216 in total and one reassigned worker died to a walrus. |
 | Read the farm upgrade for construction and worker demand | `d3b19f8557` | [16 fresh maps with both seats](CLASSIC_SPACE_FARMS.md#results-on-fresh-maps) | Default. Fixed 1,210 incorrect plot observations and restored 221 requests for field workers. Watch food shortages in Standard and the worker losses on 48612. |
 | Count sea carriers and their free berths | `97074154e1` | [Two development replays and 12 fresh maps](CLASSIC_AIRCRAFT.md#carrier-results) | Default. Three seats launched on each path. All 27 extra launches came from one map, with a major land-defense failure on one side. |
