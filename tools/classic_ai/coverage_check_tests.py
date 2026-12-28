@@ -222,6 +222,24 @@ class CoverageCheck(unittest.TestCase):
         self.assertEqual((row["field_manual"], row["field_automatic"]), (0, 7))
         self.assertEqual((row["field_unupgraded"], row["field_wanted"]), (2, 1))
 
+    def test_collection_includes_robotic_food_but_never_sums_the_cumulative_series(self):
+        samples = [
+            (30000, dict(got="30/0/15/5/2", collected_total="10/0/15/5/2")),
+            (60000, dict(got="11/7/0/0/9", collected_total="21/7/15/5/3")),
+        ]
+        values = coverage.resources_at_finish(samples)
+        self.assertEqual(values["credits_food"], 41)
+        self.assertEqual(values["credits_iron"], 11)
+        self.assertEqual([values["collected_" + k] for k in ("food", "wood", "stone", "gold", "iron")],
+                         [21, 7, 15, 5, 3])
+
+    def test_older_matches_have_no_collection_statistic(self):
+        row = coverage.resources_at_finish([(1000, dict(got="37/4/20/0/2"))])
+        self.assertIsNone(row["collected_food"])
+        self.assertEqual(row["credits_food"], 37)
+        with self.assertRaises(ValueError):
+            coverage.resources_at_finish([(1000, dict(got="1/2/3/4/5", collected_total="1/2/3/4"))])
+
     def test_farm_income_includes_food_credited_outside_deposits(self):
         sample = dict(result="0", stock="10/99/1/1/1", buildings="2", citizens="5", army="3", unfinished="1")
         vals = coverage.farm_economy([(30000, dict(sample, got="11/20/10/5/1")),

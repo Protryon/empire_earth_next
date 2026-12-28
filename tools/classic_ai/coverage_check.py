@@ -484,6 +484,25 @@ def field_sample(row, event):
         row["field_wanted"] += int(int(f["want"]) > 0)
 
 
+def resources_at_finish(series):
+    """Keep automatic production, refunds and worker receipts distinguishable.
+
+    These runs start at game creation. 'got' measures interval credits, which
+    include refunds. 'collected_total' comes from the cumulative statistics
+    series and includes robotic harvests. Leave it blank for older logs.
+    """
+    fields = duel.RESOURCES
+    credits = dict.fromkeys(fields, 0)
+    for _, sample in series:
+        for key, value in zip(fields, sample["got"].split("/"), strict=True):
+            credits[key] += int(value)
+    totals = series[-1][1].get("collected_total")
+    values = map(int, totals.split("/")) if totals is not None else [None] * len(fields)
+    result = {"credits_" + name: value for name, value in credits.items()}
+    result.update(("collected_" + name, value) for name, value in zip(fields, values, strict=True))
+    return result
+
+
 def farm_economy(series):
     # Census credits include automatic income that bypasses the worker deposit log.
     food = metal = dry = samples = 0
@@ -676,6 +695,7 @@ def inspect(folder, seed, start, profiled):
     for p in seats:
         frames = [r for sample in report["samples"] for r in sample["players"] if r["index"] == p]
         row = stats[p]
+        row.update(resources_at_finish(samples[p]))
         if seed in FARMS:
             if profiled and not row["field_samples"]:
                 raise ValueError("missing farm observations")
