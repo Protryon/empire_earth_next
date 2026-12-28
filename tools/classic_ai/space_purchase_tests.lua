@@ -88,4 +88,38 @@ end
 reset()
 step()
 assert(#output == 4, "a queued dock alone is insufficient")
+-- One fighter, even for a ten-slot group. Keep its price through the
+-- switch from a paid carrier to a live one. Release it on payment.
+local fighter = "sp15_space_fighter"
+prices[fighter] = {gold=175, iron=175}
+reset(C.space_carrier)
+local um = U.state(memory)
+um.waiting[fighter] = 10
+stock.gold, stock.iron = 435, 375
+step()
+assert(#output == 1 and stock.gold == 375, "save for the pair with no dock yet")
+assert(view.hull_price.gold == 375 and view.hull_price.iron == 375)
+assert(prices[C.space_carrier].gold == 200 and prices[fighter].gold == 175)
+built = true
+step()
+assert(output[2] == C.space_carrier and stock.gold == 175 and stock.iron == 175)
+paid = C.space_carrier
+step()
+assert(#output == 2 and view.hull_price.gold == 175)
+paid, fleet = nil, C.space_carrier
+um.req[15][#um.req[15]+1] = {class=fighter, n=10}
+step()
+assert(#output == 3 and output[3] == fighter and um.waiting[fighter] == 9)
+paid, stock.gold = fighter, 180
+step()
+assert(view.hull_price == nil and #output == 6 and stock.gold == 0)
+reset(C.space_carrier)
+U.state(memory).waiting[fighter] = 10
+fleet = capital
+step()
+assert(#output == 4 and view.hull_price == nil, "a live combat ship is sufficient")
+reset()
+U.state(memory).waiting[fighter] = 10
+step()
+assert(#output == 4 and view.hull_price == nil, "no carrier and none requested")
 print("space purchases ok")

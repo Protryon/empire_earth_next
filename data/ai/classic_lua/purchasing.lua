@@ -663,16 +663,29 @@ local function draws_on(stock, cost, n, reserved, share)
     end
 end
 
--- On a planet the opening land army can spend the last gold before
--- the first dock opens. Protect the price of one requested ship while
--- the dock is pending. A paid ship releases the reserve.
-local hulls = {C.space_carrier, "sp15_space_corvette", "sp15_capital_ship"}
+-- A dock can train a warship or a carrier. A carrier still needs a
+-- fighter. Protect one requested pair until the carrier is paid for,
+-- then only the fighter. Stop when a combat ship is paid for or active.
+local SPACE_FIGHTER = "sp15_space_fighter"
+local combat_ships = {"sp15_space_corvette", "sp15_capital_ship", SPACE_FIGHTER}
 local function first_hull(view, memory, waiting)
     if U.count(C.space_dock) == 0 and not B.is_queued(memory, C.space_dock) then return end
     local chosen
-    for _, name in ipairs(hulls) do
+    for _, name in ipairs(combat_ships) do
         if U.count(name) > 0 or U.in_production(view, name) then return end
-        if not chosen and (waiting[name] or 0) > 0 then chosen = name end
+        if not chosen and name ~= SPACE_FIGHTER and (waiting[name] or 0) > 0 then chosen = name end
+    end
+    local fighter = (waiting[SPACE_FIGHTER] or 0) > 0 and U.cost(SPACE_FIGHTER)
+    if U.count(C.space_carrier) > 0 or U.in_production(view, C.space_carrier) then
+        if fighter then return fighter end
+        return
+    end
+    if (waiting[C.space_carrier] or 0) > 0 then
+        local ship = U.cost(C.space_carrier)
+        if not fighter then return ship end
+        local price = {}
+        for _, r in ipairs(RES) do price[r] = (ship[r] or 0) + (fighter[r] or 0) end
+        return price
     end
     if chosen then return U.cost(chosen) end
 end
@@ -690,7 +703,8 @@ function P.can_afford(view, memory, cost, n, class, is_epoch)
     if is_epoch or T.cheat(memory, "epochs") then
         return true
     end
-    if view.hull_price and class ~= C.space_carrier and class ~= "sp15_space_corvette"
+    if view.hull_price and class ~= C.space_carrier and class ~= SPACE_FIGHTER
+            and class ~= "sp15_space_corvette"
             and class ~= "sp15_capital_ship" and draws_on(view.stock, cost, n, view.hull_price, 1000) then
         return false, "first_ship"
     end
