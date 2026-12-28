@@ -135,7 +135,7 @@ assert(extra{}==1)
 reached = true
 ai.garrison_fill = nil
 
-towns, enemies = {}, {}
+towns, enemies, settles = {}, {}, {2}
 U.is_requested = function() return true end
 U.workers = function() return 1 end
 assert(pick(ERA.prehistoric)==2, "a safe first town can still promote with citizens queued")
