@@ -3147,7 +3147,10 @@ function P.construct(view, memory)
                 -- pick a fresh site. A (0, 0) request already searches on retry.
                 local stale = reason == "cannot_place" and (req.x ~= 0 or req.y ~= 0)
                 if done or stale then
-                    if reason then print(string.format("classic_lua build.drop %s reason=%s", req.class, reason)) end
+                    if reason then
+                        local plot = stale and string.format(" at=%d,%d", req.x, req.y) or ""
+                        print(string.format("classic_lua build.drop %s reason=%s%s", req.class, reason, plot))
+                    end
                     P.remove_costs(memory, U.ledger_cost(req.class), 1)
                     started = done
                 else

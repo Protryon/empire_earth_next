@@ -225,7 +225,7 @@ do
         refusal, calls, drops = "cannot_place", 0, {}
         P.request_building(view, memory, kind, true, false, 59, 86)
         assert(step() == 100 and calls == 1 and not B.is_queued(memory, kind))
-        assert(#drops == 1 and drops[1] == "classic_lua build.drop " .. kind .. " reason=cannot_place")
+        assert(#drops == 1 and drops[1] == "classic_lua build.drop " .. kind .. " reason=cannot_place at=59,86")
         assert(started == C.granary, "a rejected plot should not block the next request")
         assert(step() == 100 and calls == 1 and not started)
     end
