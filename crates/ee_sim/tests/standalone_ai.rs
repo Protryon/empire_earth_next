@@ -2582,6 +2582,130 @@ fn installed_boarding_clones_the_carrier_order_for_its_passenger() {
     }
 }
 
+fn parked_fixture(
+    script: &str,
+    category: EEUnitCategory,
+    traffic: i32,
+    at_base: i32,
+    disabled: bool,
+    listed: bool,
+) -> (Rc<WorldStore>, PlayerHandle, UnitHandle) {
+    use ee_sim::units::goals::EeUnitsGoalQueue;
+    let (store, player, plane, base) = boarding_fixture(script, at_base == 1);
+    store.update(|world| {
+        let class = &mut world.unit_classes_mut().get_mut(ClassId::new(17)).unwrap().fields;
+        class.category = category;
+        class.can_attack_ground = true;
+        class.air_traffic_type = traffic;
+        let port = &mut world.unit_classes_mut().get_mut(ClassId::new(52)).unwrap().fields;
+        port.air_traffic_type = at_base;
+        let id = world.units().id_of_handle(plane);
+        let container = world.units().id_of_handle(base);
+        let u = world.units_mut().get_by_handle_mut(plane).unwrap();
+        u.rts.tile = None;
+        u.rts.tile_xy = None;
+        u.rts.tile_node = None;
+        u.complex.container = container;
+        u.complex.is_disabled = disabled;
+        u.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit: Some(plane), ..Default::default() }));
+        if listed {
+            world.units_mut().get_by_handle_mut(base).unwrap().complex.cargo.push(id);
+        }
+    });
+    (store, player, plane)
+}
+
+#[test]
+fn only_parked_aircraft_can_take_flight_orders_from_inside_their_base() {
+    use EEUnitCategory::{kUnitCategoryAirplane as Plane, kUnitCategoryPlanetSpaceship as Ship};
+    for (category, traffic, at_base, disabled, listed, expected) in [
+        (Plane, 1, 1, false, true, true),
+        (Plane, 2, 2, false, true, true),
+        (Ship, 4, 4, false, true, true),
+        (EEUnitCategory::kUnitCategoryLandCitizen, 1, 1, false, true, false),
+        (Plane, 2, 0, false, true, false),
+        (Plane, 1, 2, false, true, false),
+        (Plane, 1, 1, true, true, false),
+        (Ship, 4, 4, false, false, false),
+    ] {
+        let script = r#"
+            local actor = {0x01000001}
+            memory.invalid = ai.formation(actor, 5) == "refused" and ai.stop(actor) == "refused"
+            local status, _, count = ai.move(actor, 6, 7, {forced=true})
+            memory.order = status == "ok" and count == 1
+        "#;
+        let (store, player, plane) = parked_fixture(script, category, traffic, at_base, disabled, listed);
+        run_order_probe(&store, player, expected);
+        store.inspect(|world| {
+            let u = world.units().get_by_handle(plane).unwrap();
+            for i in 0..2 {
+                let q = u.owned_goal_queue(i).unwrap();
+                assert_eq!(q.goals.len(), usize::from(expected), "{category:?} {traffic} queue {i}");
+            }
+        });
+        retire(&store, player);
+    }
+}
+
+#[test]
+fn parked_planes_keep_target_visibility_and_queue_flight_goals() {
+    use ee_sim::units::player::{refs_of, with_ref};
+    use ee_sim::world::GoalKind;
+    for (order, visible, accepted) in [
+        ("attack(actor, 7)", false, false),
+        ("attack(actor, 7)", true, true),
+        ("attack_ground(actor, 6, 7)", false, true),
+        ("explore(actor)", false, true),
+    ] {
+        let script = format!(
+            r#"
+            local actor = {{0x01000001}}
+            memory.invalid = ai.attack(actor, 0x01000002) == "refused"
+            local status, why, count = ai.{order}
+            memory.order = status == "ok" and count == 1
+            if not memory.order then memory.invalid = memory.invalid and why == "not_seen" end
+        "#
+        );
+        let (store, player, plane) = parked_fixture(&script, EEUnitCategory::kUnitCategoryAirplane, 1, 1, false, true);
+        let (neutral, target) = store.update(|world| {
+            use ee_sim::combat::{damage_table::DamageTables, DAMAGE_COLUMNS};
+            let target = resource_on_map(world);
+            // Without a real weapon matchup the group converts this to a move.
+            world.unit_classes_mut().get_mut(ClassId::new(3)).unwrap().fields.family = ee_sim::ids::FamilyId::new(0);
+            world.unit_classes_mut().get_mut(ClassId::new(17)).unwrap().fields.ammo_type = 0;
+            let stats = world.units().get_by_handle(plane).unwrap().unit.stats;
+            world.upgrade_mut(stats).unwrap().fields.attack = 5.;
+            DamageTables::build(&[[100; DAMAGE_COLUMNS]], 0.01, 1., 1.).apply_in(world);
+            world.player_by_handle_mut(player).unwrap().rts.sees_all = visible;
+            (world.player_key(PlayerId::new(0).unwrap()), target)
+        });
+        with_ref(&refs_of(store.as_ref(), neutral).unwrap(), |p| {
+            store.update(|world| p.add_unit(store.as_ref(), target, true, world))
+        });
+        run_order_probe(&store, player, accepted);
+        store.inspect(|world| {
+            let u = world.units().get_by_handle(plane).unwrap();
+            for i in 0..2 {
+                let q = u.owned_goal_queue(i).unwrap();
+                assert_eq!(q.goals.len(), usize::from(accepted), "{order} queue {i}");
+                if accepted {
+                    let kind = world.goals().kind_state(q.goals[0]).unwrap();
+                    assert!(
+                        match kind {
+                            GoalKind::AttackUnit(_) => order.starts_with("attack("),
+                            GoalKind::AttackGround(_) => order.starts_with("attack_ground("),
+                            GoalKind::Explore(_) => order.starts_with("explore("),
+                            _ => false,
+                        },
+                        "{order} queue {i} got {kind:?}"
+                    );
+                }
+            }
+        });
+        retire(&store, player);
+    }
+}
+
 #[test]
 fn installed_unload_sets_a_destination_without_releasing_cargo_early() {
     use ee_sim::{units::group_obj, world::GoalKind};

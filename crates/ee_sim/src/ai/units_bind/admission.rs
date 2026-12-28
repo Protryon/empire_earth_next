@@ -23,6 +23,7 @@ pub(super) enum Test {
     Any,
     Pack(bool),
     Explore,
+    Move,
     Mobile,
     CanAttack,
     AttackGround,
@@ -35,7 +36,7 @@ fn passes_test(world: &crate::World, c: &UnitView<'_>, class: Option<ClassView<'
     let mobile = || !class.is_some_and(|k| is_building(&k)) && stats_velocity(c).is_some_and(|v| v > 0.0);
     match t {
         Test::Any | Test::Pack(_) => true,
-        Test::Mobile | Test::Explore => mobile(),
+        Test::Mobile | Test::Move | Test::Explore => mobile(),
         Test::CanAttack | Test::AttackGround => {
             // A missile base can also attack while holding its ICBM.
             mobile()
@@ -58,6 +59,36 @@ fn passes_test(world: &crate::World, c: &UnitView<'_>, class: Option<ClassView<'
     }
 }
 
+/// The regular group commands queue flight goals on both queues of an
+/// aircraft in its base. That unit has no map tile until it takes off.
+fn can_launch(world: &crate::World, c: &UnitView<'_>, class: Option<ClassView<'_>>, test: Test) -> bool {
+    use crate::units::atc::ControllerSlot;
+    use ee_data::unit_roles::Role;
+
+    if !matches!(test, Test::Move | Test::Explore | Test::CanAttack | Test::AttackGround) {
+        return false;
+    }
+    let Some(plane) = class.map(|k| &k.unit_class().fields).filter(|f| f.has_role(Role::Airplane)) else {
+        return false;
+    };
+    let Some(traffic) = ControllerSlot::from_type(plane.air_traffic_type) else { return false };
+    let Some(base) = c.container_id().and_then(|id| UnitView::from_world_id(world, id)) else {
+        return false;
+    };
+    base.valid()
+        && base.is_complex()
+        && base.hit_points() > 0
+        && base.is_built()
+        && !base.complex_fields().is_disabled
+        && base.tile_xy().is_some()
+        && base.player_id() == c.player_id()
+        && base.class_in(world).is_some_and(|k| {
+            let fields = &k.unit_class().fields;
+            fields.transport_capacity > 0 && ControllerSlot::from_type(fields.air_traffic_type) == Some(traffic)
+        })
+        && base.complex_fields().cargo.contains(&c.unit_id())
+}
+
 /// Filter the live roster, reuse the selection buffer and reserve the
 /// step's order budget together. A partial match still admits the order.
 fn admit(g: &CommandSeat<'_>, s: StateRef, inside: bool, test: Test) -> Result<(), Refusal> {
@@ -76,7 +107,7 @@ fn admit(g: &CommandSeat<'_>, s: StateRef, inside: bool, test: Test) -> Result<(
                 && g.t.header().is_none()
                 && world.unit_store.object_of(c.id()) != Some(c.key()))
                 || c.complex_fields().is_disabled
-                || (!inside && (contained(world, &c) || c.tile_xy().is_none()))
+                || (!inside && (contained(world, &c) || c.tile_xy().is_none()) && !can_launch(world, &c, class, test))
                 || !passes_test(world, &c, class, test)
             {
                 reason = reason.or(Some(Refusal::CannotDo));

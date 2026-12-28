@@ -4,7 +4,7 @@ use super::*;
 
 /// `ai.move(ids, x, y, {queue, forced, formation})`
 pub(super) fn lua_move(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    let (g, s) = match begin_selection(l, input, Test::Mobile, "move") {
+    let (g, s) = match begin_selection(l, input, Test::Move, "move") {
         Ok(pair) => pair,
         Err(n) => return n,
     };
