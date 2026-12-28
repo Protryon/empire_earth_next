@@ -1203,9 +1203,12 @@ local function shore_watch(view, memory, rm)
         if ship and (ship.range or 0) > 0 then
             -- Allow a tile and a half for closing during the next check.
             local reach = ship.range + 150
+            -- Ignore passing ships whose ordinary shot cannot kill this worker.
+            local damage = (ship.attack or 0) * ai.damage(ship.type, "citizen")
             for _, uid in ipairs(ai.units{category="citizen", near={ship.x, ship.y, (reach + 99) // 100}}) do
                 local u = R.unit(uid)
-                if cutter(u) and R.d2(u.x, u.y, ship.x, ship.y) * 10000 <= reach^2
+                if cutter(u) and (u.hp or 0) > 0 and damage >= u.hp * 100
+                        and R.d2(u.x, u.y, ship.x, ship.y) * 10000 <= reach^2
                         and shelter_cutters(view, memory, rm, u, ship) then return end
             end
         end

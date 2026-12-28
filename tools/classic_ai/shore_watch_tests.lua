@@ -17,12 +17,12 @@ local memory = {t={personality={naval_flee=true}}, dispatch={}}
 local rm = R.state(memory)
 rm.wanted.wood = 4
 local people, units = {}, {}
-local ship = {id=99, x=40, y=20, range=850}
+local ship = {id=99, x=40, y=20, range=850, attack=65}
 units[99] = ship
 for id=1,12 do
     rm.lists.wood[id] = id
     people[id] = id
-    units[id] = {id=id, x=30, y=20, held="lua", action="gather", gathers="wood"}
+    units[id] = {id=id, x=30, y=20, held="lua", hp=65, action="gather", gathers="wood"}
 end
 units[2].gathers, units[3].action, units[4].inside = "gold", "move", 31
 units[5].held, units[6].x, units[7].x, units[8].x = "engine", 24, 28, 29
@@ -33,6 +33,10 @@ R.travel_clear = function(m, u, site, kind, inspect)
     return u.id ~= 8
 end
 ai = {
+    damage = function(_, name)
+        assert(name == "citizen")
+        return 100
+    end,
     seen = function(q)
         assert(q.enemy and q.armed and q.category == "ship" and q.near[3] == 48)
         return visible and {99} or {}
@@ -62,7 +66,9 @@ memory.t.island, memory.t.personality.naval_flee = nil, false
 review()
 memory.t.personality.naval_flee, visible = true, false
 review()
-visible, ship.range = true, 849
+visible, ship.attack = true, 64
+review()
+ship.attack, ship.range = 65, 849
 review()
 ship.range, view.town_x = 850, 32
 review()
