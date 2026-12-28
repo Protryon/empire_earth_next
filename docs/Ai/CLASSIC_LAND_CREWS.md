@@ -102,6 +102,34 @@ The first ten minutes improved on both exchange and civilian
 survival. Protecting a crew also left the enemy with more
 workers. Track pressure after defense separately.
 
+### Did those particular workers survive?
+
+Restrict this comparison to the 20 games in which moving the
+crew was the first change. Use [the first crew's actual IDs](results/classic_land_recovery_crews.csv)
+in both logs, verify the tick histories before that order and
+follow the same 94 people. Count enemy kills separately from
+entering a building. Deaths in combat fell from 29 to nine
+in one minute, 37 to 13 in five minutes, and 48 to 16 in ten.
+At ten minutes, 12 crews had fewer deaths, six had the same
+and two had more.
+
+Only 44 workers delivered wood after the move versus 60 before.
+Their wood deliveries fell from 2,859 to 1,920, but deliveries
+to other jobs rose from 931 to 2,545. Across the towns during
+those ten minutes, woodcutting deaths fell from 131 to 91.
+Farm deaths rose from 61 to 75 and iron deaths from 14 to 20.
+The next place to look is where the saved workers went and
+which jobs were still exposed.
+
+The longer games split by first change. Where recruitment
+changed first, seven of eight towns had more workers and seven
+had more soldiers at the shared census. The median change
+in net lead excluding wood was +2,132. Where the crew moved
+first, the median was −5,638 despite the immediate rescue.
+These groups faced different attacks and can use both rules.
+This split describes those towns. It cannot isolate the long-run
+effect of either rule.
+
 ## Game 6
 
 [Repeat the original start](results/classic_land_recovery_map.csv)
