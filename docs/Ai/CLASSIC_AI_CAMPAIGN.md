@@ -1,5 +1,10 @@
 # Classic AI campaign
 
+[Gun infantry and factory payments](CLASSIC_GUN_ORDERS.md) follows
+the Renaissance change through actual orders and fortification hits.
+[The cavalry response](CLASSIC_RIDER_ORDERS.md) checks whether
+riders bought as counters reach the same fight.
+
 [Replacing missing roles](CLASSIC_REPLACEMENT_ORDER.md) compares
 both the first ten minutes of combat and four-hour outcomes.
 
