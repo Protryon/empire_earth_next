@@ -1,0 +1,12 @@
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -1443,7 +1443,8 @@
+         local h = siege and g.shelter
+         -- Troops with militia orders cannot join the reserve's walk.
+         -- Their empty aims must not cancel the other guards' attacks.
+-        local reserve = full_post and g.task == "defend" and g.role == "pool"
++        -- Keep the separate evasive move for a ship-only threat.
++        local reserve = land and full_post and g.task == "defend" and g.role == "pool"
+             and not g.air and not g.sea and not g.crossing
+         local others = false
+         for _, u in ipairs(recs) do

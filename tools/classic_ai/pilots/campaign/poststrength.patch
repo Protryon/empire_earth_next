@@ -1,0 +1,39 @@
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -652,7 +652,7 @@
+             end
+         end
+     end
+-    if gun and escorts < 4 or not gun and shooters < 6 then return end
++    if (gun and escorts < 4) or (not gun and shooters < 6) then return end
+     local support = #ai.units{armed=true, category="soldier", near=area}
+     if 2 * support >= escorts then return end
+
+@@ -662,11 +662,14 @@
+         local line = {counts=counts, minimum=6, exposed={}}
+         local exposed = 0
+         for _, u in ipairs(recs) do
+-            if not M.committed[u.id] and fire.exposed(line, u) then exposed = exposed + 1 end
++            if not M.committed[u.id] and (u.attack or 0) > 0 and fire.exposed(line, u) then
++                exposed = exposed + 1
++            end
+         end
+         if 2 * exposed < ready then return end
+     end
+-    return {x=t.x, y=t.y, r=fire.RADIUS, type=t.type, escorts=escorts, shooters=shooters, support=support}
++    return {x=t.x, y=t.y, r=fire.RADIUS, type=t.type, ready=ready,
++            escorts=escorts, shooters=shooters, support=support}
+ end
+
+ local function guard_screens(g, recs, cands, view, towers, weapons)
+@@ -759,8 +762,8 @@
+             g.id, #recs, g.cx, g.cy, g.x, g.y, #cands, #screens))
+         local front = screens[1]
+         if front then
+-            print(string.format("classic_lua guard.screen id=%d type=%s front=%d,%d escorts=%d shooters=%d support=%d",
+-                g.id, front.type, front.x, front.y, front.escorts, front.shooters, front.support))
++            print(string.format("classic_lua guard.screen id=%d ready=%d type=%s front=%d,%d escorts=%d shooters=%d support=%d",
++                g.id, front.ready, front.type, front.x, front.y, front.escorts, front.shooters, front.support))
+         end
+         g.guard_log = ai.time() + 10000
+     end

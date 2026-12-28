@@ -1,0 +1,21 @@
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -1414,12 +1414,17 @@
+         -- Other escorts can still advance to meet the sortie.
+         -- Keep the battery's own attack when one soldier retreats.
+         local h = siege and g.shelter
++        -- Troops with militia orders cannot join the reserve's walk.
++        -- Their empty aims must not cancel the other guards' attacks.
++        local reserve = full_post and g.task == "defend" and g.role == "pool"
++            and not g.air and not g.sea and not g.crossing
+         local others = false
+         for _, u in ipairs(recs) do
+             if h and h.task == g.task and M.committed[u.id] and h.waiting[u.id] and g.aims[h.gun] then
+                 M.committed[h.gun] = true
+             end
+-            if g.aims[u.id] == nil and not (reserved_wing and M.committed[u.id] and cuirassier[u.type]) then
++            local held = M.committed[u.id] and (reserve or (reserved_wing and cuirassier[u.type]))
++            if g.aims[u.id] == nil and not held then
+                 others = true
+             end
+         end

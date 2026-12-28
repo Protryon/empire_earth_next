@@ -1,0 +1,69 @@
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -787,8 +787,32 @@
+                 return {}
+             end
+             first = c.u.type
+         end
++    end
++end
++
++local move
++
++-- Close together when a distant soldier is the only target.
++local function approach(g, recs, cands, by_target, land)
++    if g.task ~= "defend" or g.role ~= "pool" or g.air or g.sea or g.crossing or not land
++            or cands.shots or land.kind ~= "soldier" then return end
++    local t = land.u
++    local batch = by_target[t.id]
++    if not batch then return end
++    local distance2 = require("lib.fire_support").distance2
++    local held = 0
++    for _, u in ipairs(recs) do
++        if M.committed[u.id] then
++            held = held + 1
++        elseif g.aims[u.id] ~= t.id
++                or distance2(u, t) <= (u.range or 0)^2 then return end
++    end
++    if held == 0 or #batch + held ~= #recs then return end
++    if move(g, g.cx, g.cy, t.x, t.y, false) == "ok" then
++        print(string.format("classic_lua guard.close id=%d n=%d target=%d", g.id, #batch, t.id))
++        return true
+     end
+ end
+
+ -- Keep current targets when possible. Return the number fighting
+@@ -954,8 +978,11 @@
+             end
+         end
+       end
+     end
++    if home and not waiting and not line and approach(g, recs, cands, by_target, land) then
++        return fighting, land, true
++    end
+     for _, tid in ipairs(ai.keys(by_target)) do
+         ai.attack(by_target[tid], tid)
+     end
+     if fighting > 0 and waiting and #waiting > 0 and ai.time() >= (g.cover_t or 0) then
+@@ -1048,9 +1075,9 @@
+     return x, y
+ end
+
+ -- a leg of LEG tiles from the centre towards (x, y), given again when the leg moved 4 tiles or after MOVE_MS
+-local function move(g, cx, cy, x, y, forced, through)
++move = function(g, cx, cy, x, y, forced, through)
+     local now = ai.time()
+     -- A stalled group can keep choosing reachable waypoints
+     -- that leave it no closer to home. Give the engine the rally
+     -- point once the caller's deadline has passed.
+@@ -1076,9 +1103,9 @@
+             idle[#idle + 1] = id
+         end
+     end
+     if #idle > 0 then
+-        ai.move(idle, lx, ly, {forced = forced and true or false})
++        return ai.move(idle, lx, ly, {forced = forced and true or false})
+     end
+ end
+
+ local function scout_step(g, recs, cx, cy, view)

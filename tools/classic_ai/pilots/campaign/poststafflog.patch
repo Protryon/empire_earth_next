@@ -1,0 +1,21 @@
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -681,6 +681,18 @@
+         if g.aims[u.id] and not M.committed[u.id] then busy = busy + 1 end
+     end
+     if 2 * busy >= #recs then return zones end
++    if (g.observed or 0) <= view.time then
++        local held, guns, combat, idle = 0,0,0,0
++        for _, r in ipairs(recs) do
++            if M.committed[r.id] then held = held+1
++            elseif weapons[r.type] then guns = guns+1
++            elseif (r.attack or 0) > 0 then combat = combat+1
++            else idle=idle+1 end
++        end
++        print(string.format("classic_lua guard.roster id=%d n=%d orders=%d held=%d siege=%d free=%d other=%d",
++           g.id,#recs,busy,held,guns,combat,idle))
++        g.observed = view.time + 3000
++    end
+     local fire = require("lib.fire_support")
+     for _, c in ipairs(cands) do
+         local t = c.u

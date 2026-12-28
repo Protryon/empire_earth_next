@@ -1,0 +1,39 @@
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -1337,6 +1337,36 @@
+             if land == nil then
+                 avoid_ships(g, recs, cands)
+             elseif not g.sea then
++                if full_post and g.role == "pool" and g.task == "defend" and not g.air and not g.crossing then
++                    local firing, held, free, ready, ranges = 0, 0, 0, 0, 0
++                    for _, r in ipairs(recs) do
++                        if M.committed[r.id] then
++                            held = held + 1
++                        elseif g.aims[r.id] then
++                            firing = firing + 1
++                            local foe = ai.unit(g.aims[r.id])
++                            if foe and require("lib.fire_support").distance2(r, foe) <= (r.range or 0)^2 then ready=ready+1 end
++                            if (r.range or 0) >= 150 then ranges=ranges+1 end
++                        else
++                            free = free + 1
++                        end
++                    end
++                    if free == 0 and held > 0 and firing > 0 then
++                        local x, y = land.u.x, land.u.y
++                        local area = {x, y, 8}
++                        local total, shots = 0, 0
++                        for _, id in ipairs(ai.seen{enemy=true,category="soldier",armed=true,near=area}) do
++                            local t = ai.unit(id)
++                            if t and not t.inside then
++                                total = total + 1
++                                if t.range >= 400 then shots = shots+1 end
++                            end
++                        end
++                        print(string.format("classic_lua guard.orders id=%d held=%d aimed=%d ranged=%d inreach=%d pos=%d,%d home=%d,%d aim=%d,%d target=%d type=%s count=%d guns=%d allies=%d cits=%d",
++                            g.id,held,firing,ranges,ready,cx,cy,view.town_x,view.town_y,x,y,land.u.id,land.u.type,total,shots,
++                            #ai.units{armed=true,category="soldier",near=area}, #ai.units{category="citizen",near=area}))
++                    end
++                end
+                 move(g, cx, cy, land.u.x, land.u.y, false)
+             end
+         end

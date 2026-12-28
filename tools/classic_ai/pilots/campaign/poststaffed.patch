@@ -1,0 +1,48 @@
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -636,7 +636,7 @@
+
+ -- The first cannon can cross the post boundary while its escorts
+ -- are still outside. Count visible soldiers on both sides of the line.
+-local function guard_screen(t, recs, weapons, fire)
++local function guard_screen(t, recs, weapons, fire, ready)
+     local area = {t.x, t.y, fire.RADIUS}
+     local enemy = ai.seen{enemy=true, armed=true, category="soldier", near=area}
+     if #enemy < 5 then return end
+@@ -664,7 +664,7 @@
+         for _, u in ipairs(recs) do
+             if not M.committed[u.id] and fire.exposed(line, u) then exposed = exposed + 1 end
+         end
+-        if 2 * exposed < #recs then return end
++        if 2 * exposed < ready then return end
+     end
+     return {x=t.x, y=t.y, r=fire.RADIUS, type=t.type, escorts=escorts, shooters=shooters, support=support}
+ end
+@@ -676,11 +676,14 @@
+     end
+     -- Decide before sending the reserve. A moving soldier can have
+     -- a group target before the engine reports an active attack.
+-    local busy = 0
++    local busy, ready = 0, 0
+     for _, u in ipairs(recs) do
+-        if g.aims[u.id] and not M.committed[u.id] then busy = busy + 1 end
+-    end
+-    if 2 * busy >= #recs then return zones end
++        if not M.committed[u.id] and (u.attack or 0) > 0 then
++            ready = ready + 1
++            if g.aims[u.id] then busy = busy + 1 end
++        end
++    end
++    if ready < 8 or 2 * busy >= ready then return zones end
+     local fire = require("lib.fire_support")
+     for _, c in ipairs(cands) do
+         local t = c.u
+@@ -690,7 +693,7 @@
+                 and not near(t.x, t.y, view.town_x, view.town_y, 16)
+                 and not defended(towers, t.x, t.y) and not defended(zones, t.x, t.y) then
+             scanned[#scanned+1] = {x=t.x, y=t.y, r=6}
+-            local screen = guard_screen(t, recs, weapons, fire)
++            local screen = guard_screen(t, recs, weapons, fire, ready)
+             if screen then zones[#zones+1] = screen end
+         end
+     end
