@@ -456,3 +456,66 @@ trial through the end of the short comparison on 3929 and
 kept the original trips on 3931 and 3935. The angle estimates
 the first steps from the destination. Terrain and drop-off
 choices can still bend the route.
+
+## Check the released rule from the beginning of the game
+
+Compare `704fb2105e` with `12525924db` on [25 starts](results/classic_inland_release.csv).
+The first 16 are the fresh starts above. The other nine are a
+separate stress test selected for coastal fighting. Use the
+[earlier opponents](CLASSIC_RELIEF_POSTS.md) on those nine and
+the same resource schedule and time limit. Run the same readers
+as for the protected inland orders.
+
+Ten first decisions differed. [Follow the original workers](results/classic_inland_release_crews.csv)
+for ten minutes, including people sent home or left in place.
+Counts are totals across the affected crews. Each cell shows
+the previous rule followed by the release.
+
+| Sample | Workers | Wood deposited | Other resources | At least two wood deposits | Killed | Off map |
+| --- | ---: | --- | --- | --- | --- | --- |
+| Fresh, four decisions | 8 | 118 → 342 | 87 → 76 | 2 → 5 | 0 → 0 | 4 → 1 |
+| Earlier, six decisions | 18 | 66 → 231 | 410 → 256 | 1 → 4 | 11 → 10 | 1 → 2 |
+
+On the earlier starts extra wood largely replaced other income.
+Across all alarms there were still two ship kills within three
+minutes of a new inland job, both on the earlier starts. Also
+check the workers sent home. Ships killed nine of those within
+three minutes, up from one on those starts. In the [full games](results/classic_inland_release_contacts.csv)
+naval deaths of workers went from 65 to 117 on the fresh starts
+and 272 to 313 on the earlier ones. The increases on the fresh
+starts were mainly on farms and metal. The death log recorded
+six woodcutters before and nine after.
+
+### When did the military losses change?
+
+Use the [first different command or tick](results/classic_inland_release_windows.csv)
+as the origin for both sides of each comparison. Sum killed
+enemy military cost less own military cost over the complete
+windows. At ten minutes the change was +3,520 across the four
+fresh games and −2,895 across the six earlier games. At twenty
+minutes the changes were +425 across the three fresh games
+still comparable and −18,520 across the six earlier games.
+
+In those six earlier games, non-wood deposits rose from 72,435 to
+73,763 in twenty minutes. Military losses 17–25 tiles from home
+rose from 11,275 to 26,020 in resource cost. Losses inside the
+core fell from 18,245 to 14,925. This points to a fight at the
+edge of town worth replaying. The changed orders can also shift
+subsequent random draws. The comparison cannot establish that
+a cutter's new job caused the fighting.
+
+| At the common sample, change per game | Fresh 16 mean | Median | Earlier 9 mean | Median |
+| --- | ---: | ---: | ---: | ---: |
+| Workers | −5.6 | 0 | −1.8 | 0 |
+| Soldiers | −4.9 | 0 | −10.3 | 0 |
+| Civilian deaths | +8.0 | 0 | +4.1 | 0 |
+| Military exchange | +24 | 0 | −3,198 | −2,440 |
+| Income-adjusted exchange discounting stored wood | −565 | 0 | −3,390 | −3,243 |
+| Lead excluding wood | −3,122 | 0 | −3,807 | −1,854 |
+
+Both versions finished with six wins, six losses and four
+timeouts on the fresh starts. Both had three losses and six
+timeouts on the stress test. All six earlier games with a
+different decision lost ground in military exchange. The early
+benefit is more cutters making repeat deliveries. A gain in
+whole-game strength remains unproven.
