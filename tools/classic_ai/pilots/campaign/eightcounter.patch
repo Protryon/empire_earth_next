@@ -1,0 +1,11 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1721,7 +1721,7 @@
+ -- favorite or a rider from an obsolete line still becomes infantry.
+ local function line_slot(view, name, counter, kept)
+     if not replace_line(view, name) then return name, kept end
+-    if counter and kept < 4 and name == lines[view.era][2] then
++    if counter and kept < 8 and name == lines[view.era][2] then
+         local tech = U.class_tech(view, name)
+         if tech and tech.producible and not tech.obsolete then return name, kept + 1 end
+     end

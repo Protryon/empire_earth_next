@@ -1,0 +1,9 @@
+seed,seat,policy,sample_ms,first_tick_ms,first_training_ms,first_different,paid_foot,paid_riders,paid_guns,paid_workers,paid_other
+3873,2,tablelive,9450032,7750976,8043785,,42,6,1,0,0
+3873,2,countpicks,9450032,7750976,8043785,arch06_cavalry_archer,41,0,1,0,1
+3875,2,tablelive,12600023,4263431,4507163,,17,4,0,0,0
+3875,2,countpicks,12600023,4263431,4507163,cav04_bronze_spear_cavalry,0,9,0,0,0
+3877,2,tablelive,12330014,5651951,5651153,inf04_phalanx,30,0,2,0,10
+3877,2,countpicks,12330014,5651951,5651153,s04_bronze_frigate,12,5,3,0,10
+3878,1,tablelive,12600023,5775926,5775812,inf04_short_sword,14,0,1,0,3
+3878,1,countpicks,12600023,5775926,5775812,inf04_phalanx,9,0,1,0,4

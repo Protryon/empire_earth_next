@@ -1,0 +1,7 @@
+seed,seat,control,trial,policy,end_ms,first_ms,stop_ms,guns_paid,guns_defending,alerts,gun_holds_sampled,counter_requested,first_request_ms,max_seen,max_goal,soldiers,line,poles,old,cuirassiers,siege,largest_march,largest_party,observed_riders,riders_lost,soldier_kills,riders_hitting,peak_hitting
+3873,2,tablelive,eightcounter,tablelive,9450032,8070005,9450032,9,0,4,3,0,,0,0,72,64,0,0,6,2,4,1,6,1,2,6,5
+3873,2,tablelive,eightcounter,eightcounter,9450032,8070005,9450032,9,0,4,3,0,,0,0,76,67,0,0,7,2,5,1,7,2,1,7,3
+3875,2,tablelive,eightcounter,tablelive,12600023,8430017,12150008,5,0,39,8,0,,0,0,213,146,0,0,24,4,4,8,24,22,30,22,8
+3875,2,tablelive,eightcounter,eightcounter,12600023,8430017,12600023,8,2,35,4,0,,0,0,215,162,0,0,30,7,6,7,28,28,50,27,8
+3877,2,tablelive,eightcounter,tablelive,12600023,10170056,12600023,13,0,23,3,0,,0,0,146,128,0,0,5,3,4,1,8,8,15,8,4
+3877,2,tablelive,eightcounter,eightcounter,12600023,10170056,12600023,15,0,27,3,0,,0,0,150,119,0,0,9,5,5,5,9,7,9,8,3

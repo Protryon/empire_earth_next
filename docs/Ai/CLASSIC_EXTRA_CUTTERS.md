@@ -69,3 +69,28 @@ counts exclude off-map deaths and require an enemy killer. A worker
 can change jobs during the interval. These are pilot results on a
 discarded movement rule. The check needs a separate trial with the
 current formation orders.
+
+## Retest after changing the rider orders
+
+The [same nine-tile margin](../../tools/classic_ai/pilots/campaign/tableroom.patch)
+was also tested on `aeb969a57e` under the [table study](CLASSIC_TABLE_STARTS.md)
+settings, seeds 3880–3887. The ordinary check already considers a
+dangerous destination and the worker's route. This change widened it
+for surplus assignments to wood during a home alarm.
+
+Seven pairs reached the branch. In the [first ten
+minutes](results/classic_extra_route_windows.csv) the candidate had
+129 civilian deaths against 102, including 66 cutters against 35.
+Every dead cutter in both arms had already delivered. Other deposits
+rose by 1,401 in total but fell by 83 on the median map. At twenty
+minutes civilian deaths were 215 against 195. This is weak evidence
+for changing how a new cutter walks, and a reason to investigate
+what happens to workers who are already gathering.
+
+Across [eight common clocks](results/classic_extra_route.csv),
+civilian deaths rose by 20.1 on average and 13.5 at the median.
+Military exchange fell by 2,044 and 1,995 respectively. Adjusting
+for economic strength excluding stored wood gave −1,347 and −493.
+The lead excluding all wood changed by +1,331 and +8. Removing the
+best map gave −1,327. A loss on 3885 became a timeout. On 3886
+a timeout became a loss. The wider margin remains experimental.

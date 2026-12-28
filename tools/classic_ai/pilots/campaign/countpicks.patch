@@ -1,0 +1,55 @@
+--- a/data/ai/classic_lua/army.lua
++++ b/data/ai/classic_lua/army.lua
+@@ -215,7 +215,7 @@
+     f = f or {military = 0, gatherers = 0}
+     local military, gatherers, types, buildings = 0, 0, {}, {}
+     local dom = {land = 0, sea = 0, air = 0, space = 0}
+-    local seen_type = {}
++    local seen_type, numbers = {}, {}
+     for _, m in ipairs(ai.memory{player = player}) do
+         local c = cls(m.type)
+         if m.building then
+@@ -229,6 +229,9 @@
+             if c.category ~= "boat" then
+                 local d = domain_of(c)
+                 dom[d] = dom[d] + (c.influence or 0)
++                if d == "land" and (c.attack or 0) > 0 then
++                    numbers[m.type] = (numbers[m.type] or 0) + 1
++                end
+             end
+             if not seen_type[m.type] then
+                 seen_type[m.type] = true
+@@ -256,7 +259,7 @@
+         f.military = math.max(f.military, military)
+         f.gatherers = math.max(f.gatherers, gatherers)
+     end
+-    f.types = types
++    f.types, f.numbers = types, numbers
+     f.buildings = buildings
+     f.next = now + 30000
+     f.player = player
+@@ -1289,6 +1292,24 @@
+                 end
+             end
+             if numLand > 0 then
++                if kind == 0 and view.era >= ERA.bronze and view.era <= ERA.industrial and f.numbers then
++                    local most, name = 1
++                    for _, t in ipairs(f.types or {}) do
++                        local n = f.numbers[t] or 0
++                        if n > 1 then
++                            for i, ck in ipairs(cls(t).counters or {}) do
++                                if ck ~= 0 and byKind[ck] and weights[ck] then
++                                    weights[ck] = weights[ck] + (4-i)*math.min(7, n-1)
++                                    if n > most then most, name = n, t end
++                                end
++                            end
++                        end
++                    end
++                    if name then
++                        print(string.format("classic_lua counter.mass player=%d top=%s seen=%d slots=%d",
++                            target, name, most, numLand))
++                    end
++                end
+                 local got
+                 got, numLand = counter_slots(memory, byKind, weights, stock, numLand, ai.random(2, 6),
+                     (b.siege_weapon_percentage_k * numLand + 999) // 1000)

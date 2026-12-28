@@ -106,3 +106,50 @@ mission and upgrade consistency.
   [attack rosters](results/classic_counter_plans.csv) cover the
   eight table comparisons. Filter the plans on `follow_11` and
   eras 6 through 8 for the late composition counts.
+
+## How much weight to give the table
+
+Two follow-ups used the [same starts](CLASSIC_TABLE_STARTS.md)
+and opponent as `aeb969a57e`. These were [small paired
+screens](results/classic_table_weight.csv) on maps where known
+enemies could change the choices. They measure a particular set
+of opportunities.
+
+* [Keep up to eight](../../tools/classic_ai/pilots/campaign/eightcounter.patch)
+  instead of four available melee Cuirassier counter picks. On
+  3873, 3875 and 3877, [gun-era hiring and
+  combat](results/classic_table_weight_payments.csv) recorded
+  35 → 46 riders and 338 → 348 gun infantry. Rider kills of
+  enemy soldiers rose from 47 to 60, with 31 → 37 riders lost.
+  The larger force did more damage individually. All three
+  maps lost military exchange and lead excluding wood. A win
+  on 3873 became a timeout.
+* [Count fighters of each type](../../tools/classic_ai/pilots/campaign/countpicks.patch)
+  instead of giving each observed type a single vote. A land
+  type could contribute up to eight copies of its 3, 2 and 1
+  weights to a general attack from Bronze through Industrial.
+  This also let the selection displace the line. In the ten
+  minutes starting at the [first different training
+  command](results/classic_table_weight_orders.csv) on 3875,
+  foot soldiers fell from 17 to zero while melee riders rose
+  from four to nine. On 3877 the first different order switched
+  from a Phalanx to a Frigate. Foot orders fell from 30 to 12
+  and the timeout became a loss.
+
+On 3873 and 3875 in the second test, the games diverged before
+the first different purchase. The ten-minute counts describe
+the resulting production. They do not isolate the effect of that
+purchase. Use the training iterator, first differing command
+and summary in [replacement_windows.py](../../tools/classic_ai/pilots/recovery/replacement_windows.py)
+with the common clock, retaining the first differing tick time
+separately. A blank order means the other side ordered first.
+
+| Change | Seeds | Extra civilian deaths | Exchange | Adjusted exchange | Lead excluding wood |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Eight picks | 3873, 3875, 3877 | +19 / 0 | −7,112 / −7,785 | −8,257 / −7,740 | −12,336 / −8,495 |
+| Count fighters | Same plus 3878 | +87 / +85 | −12,085 / −5,780 | −24,469 / −21,802 | −62,875 / −64,909 |
+
+Changes show the paired mean and median. Adjusted exchange uses
+economic strength excluding unspent wood. The four-pick limit
+stays in place. A useful follow-up would preserve an infantry
+minimum before asking the table to fill the remaining places.
