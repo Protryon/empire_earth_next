@@ -60,6 +60,16 @@ class Support(unittest.TestCase):
             with self.assertRaises(ValueError):
                 support.rosters([old, [order]+after], 1, 30, "poolScreen")
 
+    def test_lend_from_reserve(self):
+        mark = note(30, "guards id=7 guns=1 foot=0 gap=8 spare=8 take=4").replace("fort.", "army.")
+        old, new = group(1, 0), group(1, 4)
+        _, teams, n = support.rosters([old, [mark] + new], 1, 30, "reserve")
+        self.assertEqual((teams[1][0]["others"], n), (4, 4))
+        for bad in ("gap=8", "spare=8"):
+            with self.assertRaises(ValueError):
+                list(support.reinforcements([mark.replace(bad, bad[:-1] + "2")], 1, "reserve"))
+        self.assertFalse(list(support.reinforcements([mark.replace("take=4", "take=0")], 1, "reserve")))
+
     def test_use_only_the_last_completed_income_sample(self):
         a = {i: dict(ms=30000*i, gathered=10*i, workers=3*i, army=8, buildings=4, epoch=3) for i in range(5)}
         b = {i: r | dict(gathered=20*i) for i, r in a.items()}

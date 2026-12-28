@@ -1,0 +1,35 @@
+--- a/data/ai/classic_lua/army.lua
++++ b/data/ai/classic_lua/army.lua
+@@ -2249,7 +2249,7 @@
+     if g.march_logged or g.role ~= "army" or not U.hire_for_jobs(memory)
+         or view.era < ERA.bronze or view.era > ERA.industrial
+         or view.town_x < 0 or #g.units == 0 or g.crossing
+-        or M.dispatch.home_under_attack(memory) then return end
++        or not M.dispatch.can_lend_guard(memory) then return end
+     local cols = ai.get(g.units, {"id", "player", "type", "inside", "x", "y"})
+     local have, guns, foot, center = {}, 0, 0
+     for i = 1, #g.units do
+--- a/data/ai/classic_lua/dispatch.lua
++++ b/data/ai/classic_lua/dispatch.lua
+@@ -91,6 +91,7 @@
+         s.x, s.y, s.alert = x, y, view.time + ALERT_MS
+     elseif s.alert and view.time >= s.alert then
+         s.x, s.y, s.alert = nil, nil, nil
++        s.guard_until = view.time + ALERT_MS
+     end
+     if s.alert and not was then
+         print(string.format("classic_lua dispatch.defend why=%s at=%d,%d", why, x, y))
+@@ -102,6 +103,13 @@
+ function D.home_under_attack(memory)
+     local s = memory.dispatch
+     return s ~= nil and s.alert ~= nil and s.time < s.alert
++end
++
++-- Releasing a guard is harder to undo than cancelling a new order.
++-- Wait another quiet interval before lending the reserve to an attack.
++function D.can_lend_guard(memory)
++    local s = memory.dispatch
++    return not D.home_under_attack(memory) and (not s or not s.guard_until or s.time >= s.guard_until)
+ end
+
+ -- A land worker can explore when no job is available. A dog has its

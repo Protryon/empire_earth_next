@@ -9,7 +9,8 @@ import decision_rolls as rolls
 import siege_escorts as escort
 
 march = escort.march
-POLICIES = {"fieldPair": "standing", "poolScreen": "departure", "deepScreen": "departure"}
+POLICIES = {"fieldPair": "standing", "poolScreen": "departure", "deepScreen": "departure",
+            "reserve": "departure"}
 ORDERS = {"gun_siege04_catapult": "4028", "gun_siege06_trebuchet": "6029"}
 FINAL = ("result", "sample_ms", "epoch", "workers", "army", "strength", "buildings", "land_combat_deaths",
          "enemy_epoch", "enemy_workers", "enemy_army", "enemy_strength", "enemy_buildings",
@@ -37,6 +38,14 @@ def payments(lines, seat):
 
 
 def reinforcements(lines, seat, policy):
+    if policy == "reserve":
+        for at, _, f in march.decisions(lines, seat, prefixes=("army.guards ",)):
+            given, gap, spare = (int(f[k]) for k in ("take", "gap", "spare"))
+            if given < 0 or given > gap or (given and spare - given < 4):
+                raise ValueError("invalid transfer from the town guard")
+            if given:
+                yield at, int(f["id"]), given
+        return
     if POLICIES[policy] == "standing":
         yield from payments(lines, seat)
         return

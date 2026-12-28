@@ -1,0 +1,63 @@
+--- a/data/ai/classic_lua/army.lua
++++ b/data/ai/classic_lua/army.lua
+@@ -2243,6 +2243,52 @@
+     return true
+ end
+
++-- Give a thin battery some cover from the nearby reserve. A
++-- cancelled personnel order cannot supply an escort after launch.
++local function share_guard(view, memory, g)
++    if g.march_logged or g.role ~= "army" or not U.hire_for_jobs(memory)
++        or view.era < ERA.bronze or view.era > ERA.industrial
++        or view.town_x < 0 or #g.units == 0 or g.crossing
++        or M.dispatch.home_under_attack(memory) then return end
++    local cols = ai.get(g.units, {"id", "player", "type", "inside", "x", "y"})
++    local have, guns, foot, center = {}, 0, 0
++    for i = 1, #g.units do
++        local id, name = cols.id[i], cols.type[i]
++        if id and cols.player[i] == memory.me and not have[id] and not cols.inside[i] then
++            have[id] = true
++            if TAC.SIEGE[name] then
++                guns = guns + 1
++                center = center or i
++            elseif favorite_land_ok(name) then foot = foot + 1 end
++        end
++    end
++    if guns < 1 then return end
++    local gap = math.min(16, math.max(8, 4 * guns)) - foot
++    if gap <= 0 then return end
++    local x, y = cols.x[center], cols.y[center]
++    if d2(x, y, view.town_x, view.town_y) > 16^2 then return end
++    local reserve = G.role(army(memory), "pool")
++    local ids = {}
++    if reserve and reserve.state ~= "fighting" and #reserve.units > 0 then
++        local r = ai.get(reserve.units, {"id","player","type","inside","x","y","action","hp","hp_max"})
++        for i = 1, #reserve.units do
++            local id, name = r.id[i], r.type[i]
++            if id and r.player[i] == memory.me and not have[id] and not r.inside[i]
++                and not G.committed[id] and r.action[i] ~= "attack" and not TAC.SIEGE[name]
++                and r.hp[i]*2 >= r.hp_max[i] and favorite_land_ok(name)
++                and d2(r.x[i], r.y[i], view.town_x, view.town_y) <= 16^2
++                and d2(r.x[i], r.y[i], x, y) <= 12^2 then
++                ids[#ids+1], have[id] = id, true
++            end
++        end
++    end
++    local take = math.max(0, math.min(gap, #ids - 4))
++    print(string.format("classic_lua army.guards id=%d guns=%d foot=%d gap=%d spare=%d take=%d", g.id, guns, foot, gap, #ids, take))
++    if take == 0 then return end
++    for i = #ids, take+1, -1 do ids[i] = nil end
++    G.add(army(memory), g, ids)
++end
++
+ -- AssignLandTask: an attack (mission 0 or 2) goes for the target's territory (the weakest region first); else the
+ -- defence ladder; else back to the rally point. A sea sub-group: AssignSeaTask
+ local function assign_task(view, memory, g)
+@@ -2289,6 +2335,7 @@
+         if pick ~= nil then
+             g.mission = 2
+             g.last_x, g.last_y = pick.x, pick.y
++            share_guard(view, memory, g)
+             set_place(g, "attack", pick.x, pick.y, 0, g.enemy)
+             why = "territory"
+         else
