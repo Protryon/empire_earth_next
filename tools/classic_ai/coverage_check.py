@@ -101,7 +101,14 @@ FARMS = {
     48616: FLIGHTS[48543],
 }
 
-STARTS = COVERAGE | SCOUTS | FLEETS | FLIGHTS | FARMS | {n: COVERAGE[48108]._replace(minutes=20) for n in range(48203, 48207)}
+HUNTS = {
+    n: FARMS[48616]._replace(resources="Standard - High" if n % 4 in (0, 3) else "Standard - Low")
+    for n in range(49101, 49125)
+}
+
+STARTS = COVERAGE | SCOUTS | FLEETS | FLIGHTS | FARMS | HUNTS | {
+    n: COVERAGE[48108]._replace(minutes=20) for n in range(48203, 48207)
+}
 
 
 # Take the reading after the original callback and before logging the charge. Only use in a repeat.
