@@ -165,6 +165,17 @@ FIXED_SITES = {
 }
 STARTS.update(FIXED_SITES)
 
+# Robotic plot construction. The last four starts check ordinary
+# farmers, Deathmatch and an epoch before automatic fields.
+PLOT_CREWS = {
+    **{n: FIXED_SITES[50201 + (n - 50401) % 4] for n in range(50401, 50417)},
+    50417: FIXED_SITES[50209]._replace(minutes=35),
+    50418: FIXED_SITES[50211]._replace(minutes=35),
+    50419: COVERAGE[48108],
+    50420: FARMS[48610]._replace(minutes=25),
+}
+STARTS.update(PLOT_CREWS)
+
 
 # Take the reading after the original callback and before logging the charge. Only use in a repeat.
 METER = b"""
