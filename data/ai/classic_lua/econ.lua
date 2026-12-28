@@ -651,6 +651,27 @@ local function release_boats(view, memory)
     if not active then memory.boat_escape = nil end
 end
 
+-- A worker can be cut off from a herd even when the town has a route.
+-- Leave skipped citizens in order for the next job. Bound the extra
+-- route checks for the whole pass, including on maps with many herds.
+local function hunt(view, memory, idle, wanted, near)
+    local extra = IDLE_A_PASS
+    for _, target in ipairs(R.find_mines(view, memory, math.min(wanted, #idle), near)) do
+        for i = 1, math.min(#idle, 1 + extra) do
+            if i > 1 then extra = extra - 1 end
+            local u = idle[i]
+            if ai.reach(u.x, u.y, target.x, target.y) then
+                if R.travel_clear(memory, u, target, "gather") then
+                    table.remove(idle, i)
+                    if R.send_to_gather(memory, u.id, target) then wanted = wanted - 1 end
+                end
+                break
+            end
+        end
+    end
+    return wanted
+end
+
 -- AssignGatherers: every 10 s
 local function assign_gatherers(view, memory)
     release_boats(view, memory)
@@ -751,32 +772,14 @@ local function assign_gatherers(view, memory)
                             end
                         end
                     end
-                    if wanted > 0 then
-                        for _, a in ipairs(R.find_mines(view, memory, math.min(wanted, #idle), true)) do
-                            local u = idle[1]
-                            if u ~= nil and ai.reach(u.x, u.y, a.x, a.y) and R.travel_clear(memory, u, a, "gather") then
-                                take()
-                                R.send_to_gather(memory, u.id, a)
-                                wanted = wanted - 1
-                            end
-                        end
-                    end
+                    if wanted > 0 then wanted = hunt(view, memory, idle, wanted, true) end
                     if wanted > 0 then
                         bushes(false, true)
                     end
                     if wanted > 0 then
                         bushes(false, false)
                     end
-                    if wanted > 0 then
-                        for _, a in ipairs(R.find_mines(view, memory, math.min(wanted, #idle), false)) do
-                            local u = idle[1]
-                            if u ~= nil and ai.reach(u.x, u.y, a.x, a.y) and R.travel_clear(memory, u, a, "gather") then
-                                take()
-                                R.send_to_gather(memory, u.id, a)
-                                wanted = wanted - 1
-                            end
-                        end
-                    end
+                    if wanted > 0 then wanted = hunt(view, memory, idle, wanted, false) end
                     if wanted > 0 and not rm.uses_fishing then
                         -- the unfinished farms: the citizens build them
                         for _, f in ipairs(R.farms(memory, false, math.min(wanted, #idle))) do

@@ -262,4 +262,54 @@ for _, case in ipairs({"wrong","other","inside","late","no_killer","swapped","co
     assert(not risk() and not risk(317) and not m.road_until,case)
     assert(not m.mine_hits or not m.mine_hits[2],case)
 end
+-- On 49013 three idle citizens on the far side of a land boundary
+-- kept the reachable workers behind them from taking any hunt.
+do
+    local hunt = helper(helper(E.update, "assign_gatherers"), "hunt")
+    local herd, sent, checked, unsafe, refused
+    local function reset_hunt(n)
+        herd, sent, checked, unsafe, refused = {}, {}, 0, nil, nil
+        for i = 1, n do herd[i] = {id=i, x=39+i, y=42} end
+    end
+    local function idle_workers(...)
+        local list = {}
+        for i, x in ipairs({...}) do list[i] = {id=i, x=x, y=44} end
+        return list
+    end
+    function R.find_mines(_, _, count, near)
+        assert(count == #herd)
+        return herd
+    end
+    function ai.reach(x, y, tx, ty)
+        checked = checked + 1
+        return x ~= 34
+    end
+    function R.travel_clear(_, u, target, kind)
+        assert(kind == "gather" and target.x and u.x ~= 34)
+        return target.id ~= unsafe
+    end
+    function R.send_to_gather(_, id, target)
+        sent[#sent+1] = {worker=id, animal=target.id}
+        return id ~= refused
+    end
+    reset_hunt(2)
+    local crew = idle_workers(34, 34, 34, 35, 36)
+    assert(hunt({}, {}, crew, 2, true) == 0 and #sent == 2)
+    assert(sent[1].worker == 4 and sent[1].animal == 1)
+    assert(sent[2].worker == 5 and sent[2].animal == 2)
+    assert(#crew == 3 and crew[1].id == 1 and crew[2].id == 2 and crew[3].id == 3)
+
+    reset_hunt(3)
+    unsafe, refused = 1, 1
+    crew = idle_workers(35, 36, 37)
+    assert(hunt({}, {}, crew, 3, false) == 2)
+    assert(#sent == 2 and sent[1].animal == 2 and sent[2].animal == 3 and sent[2].worker == 2)
+
+    reset_hunt(20)
+    crew = {}
+    for i = 1, 20 do crew[i] = {id=i, x=34, y=44} end
+    assert(hunt({}, {}, crew, 20, false) == 20 and #sent == 0)
+    assert(#crew == 20 and checked == 20 + 12, "only twelve additional route checks per pass")
+end
+
 print("Classic gathering and mine approach checks passed")
