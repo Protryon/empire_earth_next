@@ -1,0 +1,69 @@
+--- a/data/ai/classic_lua/army.lua
++++ b/data/ai/classic_lua/army.lua
+@@ -1746,6 +1746,42 @@
+     if #take > 0 then G.add(army(memory), g, take) end
+ end
+
++-- Leave new recruits for a waiting battery after the garrison has formed.
++local function screen_requests(view, memory, guard)
++    if guard.mission ~= 3 or guard.phase ~= "wait" or guard.sea or guard.air
++        or #guard.units < 24 or view.time < guard.phase_t + 120000 or guard.state ~= "arrived"
++        or view.era < ERA.bronze or view.era > ERA.industrial or not U.hire_for_jobs(memory)
++        or view.town_x < 0 or M.dispatch.home_under_attack(memory) then return end
++    local mem = army(memory)
++    local pk = guard.pkg and mem.packages[guard.pkg]
++    if not pk or pk.state ~= "recalled" or guard.combat then return end
++    if #ai.seen{enemy=true,armed=true,near={view.town_x,view.town_y,GUARD_RADIUS},limit=1} > 0 then return end
++    for _, g in ipairs(G.all(mem)) do
++        if g.id > guard.id and g.role == "army" and g.mission == 2 and g.phase == "wait"
++            and not g.sea and not g.air and not g.space and not g.spaceship and g.slots
++            and view.time < g.deadline and #g.units >= 2 and g.state ~= "fighting" then
++            local cols = ai.get(g.units, {"id","type","player","inside"})
++            local guns, foot, seen = 0, 0, {}
++            for i = 1, #g.units do
++                local id = cols.id[i]
++                if id and not seen[id] and cols.player[i] == memory.me and not cols.inside[i] then
++                    seen[id] = true
++                    if TAC.SIEGE[cols.type[i]] then guns = guns + 1 else foot = foot + 1 end
++                end
++            end
++            if guns >= 2 and foot < 8 and muster(guard) >= 24 then
++                local need = {}
++                for _, slot in ipairs(g.slots) do
++                    if slot.asked and favorite_land_ok(slot.c) and not TAC.SIEGE[slot.c] then
++                        need[slot.c] = g.id
++                    end
++                end
++                return need
++            end
++        end
++    end
++end
++
+ -- Personnel's FillRequest: each open slot takes a free unit of its class, else one is ordered (once); the
+ -- deadline drops the open slots (Cancel)
+ local function fill_requests(view, memory)
+@@ -1769,6 +1805,7 @@
+                 g.slots = {}
+             else
+                 local ids, keep = {}, {}
++                local defer = #list > 0 and screen_requests(view, memory, g)
+                 for _, s in ipairs(g.slots) do
+                     local got = nil
+                     local converter = s.c == "priest" or s.c == "emissary"
+@@ -1785,7 +1822,14 @@
+                             end
+                         end
+                     end
+-                    if got ~= nil then
++                    if got and defer and defer[s.c] then
++                        if not g.left_for then
++                            print(string.format("classic_lua army.yield id=%d units=%d target=%d name=%s who=%d",
++                                g.id, #g.units, defer[s.c], s.c, got))
++                            g.left_for = true
++                        end
++                        keep[#keep + 1] = s
++                    elseif got ~= nil then
+                         used[got] = true
+                         ids[#ids + 1] = got
+                     elseif s.c == "prophet" or converter and (U.count("priest") + U.count("emissary") > 0

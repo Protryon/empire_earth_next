@@ -183,3 +183,40 @@ on the run directory, output file and paired scores. For direct
 games put `queueguard` opposite `aimtable` on both seats and use
 [classic_generations.py](../../tools/classic_ai/pilots/recovery/classic_generations.py)
 with `--label aimswap --seeds {3920..3927}`.
+
+## Matching the two seats to unchanged controls
+
+Each of the [fresh seats](results/classic_target_controls.csv) now
+has the corresponding earlier-versus-earlier game. Use the same
+setup as the direct games, leave both scripts on `queueguard` and
+score each seat against its counterpart at the last common sample.
+This measures the effect on that seat. Summing two direct opponents'
+scores above measures their head-to-head margin at the end of play.
+
+| Per seat change on the eight new maps | Mean | Median | Improved / tied / worse |
+| --- | ---: | ---: | ---: |
+| Military exchange | −3,185 | +123 | 8 / 3 / 5 |
+| Adjusted exchange less stored wood | −3,161 | 0 | 7 / 3 / 6 |
+| Lead less stored wood | −3,588 | −554 | 5 / 3 / 8 |
+| Lead excluding wood | −3,232 | −146 | 5 / 3 / 8 |
+| Worker count | −6.7 | −2 | 5 / 3 / 8 |
+| Civilian combat deaths | −6.1 | 0 | 7 / 4 / 5 |
+
+The [first attack windows](results/classic_target_control_windows.csv)
+give 13 affected seats. In the next three minutes exchange improved
+by 1,650 total, with one fewer civilian death. Over ten minutes it
+fell by 5,280 while civilian deaths fell by 27. Over twenty minutes
+on the twelve seats with enough follow-up, deaths fell by 90 and
+exchange fell by 4,950. A better early encounter can still change
+which troops stay home and when another raid sets out.
+
+The win on 3925 seat one was previously a time limit. On 3927
+seat one both versions lost with identical tick records. Seat two
+went from a win to a time limit and lost 131,522 in lead excluding
+wood at the common observation. The entire 16-seat panel lost
+51,710 on that measure. Keep 3927 in the
+record. Its first different attack came at 3,197,249 ms in Copper.
+The 23-person raid killed one worker in both versions and brought
+14 back instead of eleven. Its own exchange improved from −120 to
++130. That was enough to send a new raid while the control was
+still gathering troops.

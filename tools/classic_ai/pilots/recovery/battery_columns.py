@@ -14,13 +14,21 @@ log = raid_engines.raid_parties.game_log
 
 def timing(lines, seat):
     requests, releases, parties = {}, {}, {}
-    for at, body, d in march.decisions(lines, seat, prefixes=("army.attack ", "army.release ", "army.raid sent=")):
-        if body.startswith("army.raid "):
+    for at, body, d in march.decisions(lines, seat, prefixes=("army.",)):
+        if body.startswith("army.raid sent="):
             if at in parties:
                 raise ValueError("ambiguous party at departure")
             parties[at] = int(d["sent"])
             continue
-        table = requests if body.startswith("army.attack ") else releases
+        if body.startswith("army.release "):
+            table = releases
+        elif body.startswith("army.attack id=") or {"id", "kind", "mission", "target", "size", "held", "slots"} <= d.keys():
+            # A group raised for defense can be reassigned a territory
+            # attack. Keep its actual origin and original waiting time.
+            table = requests
+            d = dict(d, origin=body.split()[0].removeprefix("army."))
+        else:
+            continue
         if d["id"] in table:
             raise ValueError("duplicate army request or early release")
         table[d["id"]] = at, d
@@ -47,7 +55,8 @@ def columns(lines, seat, end, prices, *, armed_only=True, window_ms=600000, stru
         # The reported end is inclusive. The measurement window is half open.
         stop = min(end+1, at+window_ms)
         result = march.fight(lines, seat, team, at, stop, prices, follow=True, structures=structures)
-        yield dict(seat=seat, at_ms=at, group=group, mission=int(order["mission"]), requested=int(order["size"]),
+        yield dict(seat=seat, at_ms=at, group=group, origin=order["origin"], mission=int(order["mission"]),
+                   requested=int(order["size"]),
                    wait_ms=at-start, early_ms=release, members=len(team), guns=guns, others=len(team)-guns,
                    raid_delta_ms=None if nearest is None else nearest-at, party=parties.get(nearest),
                    observed_ms=stop-at, **result)

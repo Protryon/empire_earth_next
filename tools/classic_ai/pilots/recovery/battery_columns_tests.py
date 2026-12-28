@@ -53,6 +53,18 @@ class Columns(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "partial"):
             self.measure(self.orders[:4])
 
+    def test_defenders_reassigned_to_attack_keep_their_original_request(self):
+        for why, mission in (("counter", 3), ("defend", 1)):
+            lines = [note(95, "army.attack kind=0 target=2 none"),
+                     note(96, "army.wonder attack id=3 player=2 sent=0 race=1"),
+                     note(99, f"army.{why} id=3 kind=1 mission={mission} target=2 size=24 held=0 slots=24"),
+                     note(100, "army.task id=3 mission=2 territory at=21,22 units=2")]
+            column, = self.measure(lines + self.orders[1:])
+            self.assertEqual((column["origin"], column["mission"], column["requested"], column["wait_ms"]),
+                             (why, mission, 24, 21))
+            with self.assertRaisesRegex(ValueError, "duplicate"):
+                self.measure(lines + self.orders)
+
     def test_no_nearby_raid_is_required(self):
         column, = self.measure([s for s in self.orders if "army.raid" not in s and "army.release" not in s])
         self.assertEqual([column[k] for k in ("early_ms", "raid_delta_ms", "party")], [None]*3)

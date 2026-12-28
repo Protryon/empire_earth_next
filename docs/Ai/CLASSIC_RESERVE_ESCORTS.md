@@ -84,3 +84,60 @@ eligible departures found two and zero spare troops before that
 minimum. No one moved and all four [paired games](results/classic_surplus_guards.csv)
 kept identical tick recordings. The next place to look for soldiers
 is in other recruiting formations and the purchasing queue.
+
+## Can income pay for a few escorts?
+
+On 3875 the two Basilisks in group 65 began rallying at 9,953,171 ms.
+The army ordered no infantry in its first nine minutes. The three
+Musketeer purchases in that ten-minute period came in the last
+29 seconds. Spending was protecting 2,376 gold and 2,376 iron for
+the advance from Imperial. The army still had 38 soldiers in a
+defensive group waiting for its own order.
+
+* [Advance payment](../../tools/classic_ai/pilots/campaign/payscreen.patch)
+  covers an existing line infantry request at an idle producer.
+  The group has two guns but fewer than eight companions. The
+  advance must still be at least five minutes away. Pay at most
+  one minute of income from the reserve in that epoch. Recheck
+  each resource separately and keep room for workers.
+* [Release new recruits](../../tools/classic_ai/pilots/campaign/leftguard.patch)
+  lets that battery use new units even if an older guard has
+  unfilled requests. The guard already has 24 active members or
+  more, has reached its post and no longer has a live alert.
+  This pilot alone left all four results unchanged.
+* Run both pilots
+  by adding the second patch to the first. The two policies
+  together changed which group received the Musketeers.
+
+Apply the individual pilots to `066eb7ac23`. The [three comparisons](results/classic_escort_advance.csv)
+use 3875, 3877, 3881 and 3886 for the first and 3875, 3877,
+3882 and 3885 for the others. Only 3875 changed. Both spending
+trials advanced four extra purchases against one minute of income.
+After the first changed order at 10,029,095 ms, ten-minute
+[training receipts](results/classic_escort_advance_windows.csv)
+counted eleven infantry for payment alone and four for both
+policies together, against three originally. Over the same period
+civilian losses were 25 and 28 against 24.
+
+| Group 65, first five minutes from departure | Escorts | Guns lost | Buildings destroyed | Workers killed | Military exchange |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original | 0 | 2 | 1 | 8 | −440 |
+| Pay early | 1 | 0 | 0 | 0 | 0 |
+| Pay early and let recruits join | 2 | 2 | 2 | 0 | −680 |
+
+The combined rules put four recruits with the battery but two
+died before it left. The [sortie ledger](results/classic_escort_advance_sorties.csv)
+also has a six-gun attack on 3878 that took six buildings and
+killed 17 citizens with just six other soldiers. On 3885 three guns
+alone took four buildings and killed three workers without a loss
+during the window. These results give little reason to stop every
+thin battery or pay the premium automatically.
+
+Run [march_panel.py](../../tools/classic_ai/pilots/recovery/march_panel.py)
+with `--seconds 300` on the sixteen `aimtable` rows of the last
+[mixed target panel](results/classic_target_games.csv) and both
+changed 3875 trials. The [column reader](../../tools/classic_ai/pilots/recovery/battery_columns.py)
+now records the original request type and mission. Three groups
+that later received attack orders had originally been raised for
+defense. Keep them in the departure log. A count of scheduled
+attacks uses only rows with `origin=attack`.

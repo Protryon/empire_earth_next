@@ -1,0 +1,88 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1684,6 +1684,77 @@
+     return room
+ end
+
++-- Try to crew the guns of a waiting attack while the age is far off.
++-- Limit the total reserve draw to one minute of income per epoch.
++local function pay_screen(view, memory, um, jobs, room, workers)
++    local line = lines[view.era]
++    if not line or #jobs == 0 or room < 3 or workers < RECOVERY
++        or view.time < (um.screen_at or 0) or not U.hire_for_jobs(memory)
++        or D.home_under_attack(memory) or not (memory.army and memory.army.groups) then return end
++    local spent = um.screen_epoch == view.epoch and um.screen_seconds or 0
++    if spent >= 60 then return end
++    local name = view.gun_infantry or line[1]
++    local order
++    for _, job in ipairs(jobs) do
++        if job.order.class == name and job.order.n > 0 then order = job.order; break end
++    end
++    if not order or U.in_production(view, name) then return end
++    local cost = U.cost(name)
++    local ok, why = P.can_afford(view, memory, cost, 1, name)
++    if ok or not why or why:sub(1,8) ~= "reserve_" then return end
++    local share, goal = P.reserve_share(view, memory)
++    if share ~= 1000 or not goal then return end
++    local stock, seconds = ai.stock(), 0
++    local eta = P.reserve_deadline({stock=stock, income=view.income}, goal)
++    if eta < 300 then return end
++    for _, r in ipairs(RES) do
++        local price = cost[r] or 0
++        if price > 0 then
++            if stock[r] < price + 2 * (U.cost(C.citizen)[r] or 0) then return end
++            if stock[r] - price < (goal[r] or 0) then
++                local income = view.income[r] or 0
++                if income < 2 * price then return end
++                seconds = math.max(seconds, (60 * price + income - 1) // income)
++            end
++        end
++    end
++    if seconds == 0 or spent + seconds > 60 then return end
++    local siege = require("lib.tactics").SIEGE
++    for _, g in ipairs(require("lib.groups").all(memory.army)) do
++        if g.role == "army" and g.mission == 2 and g.phase == "wait" and not g.air and not g.sea
++            and not g.spaceship and not g.space and #g.units >= 2 and g.slots
++            and view.time >= g.phase_t + 60000 and view.time + 60000 < g.deadline then
++            for _, slot in ipairs(g.slots) do
++                if slot.c == name and slot.asked then
++                    local cols = ai.get(g.units, {"id","type","player","inside"})
++                    local guns, ready, seen = 0, 0, {}
++                    for i = 1, #g.units do
++                        local id = cols.id[i]
++                        if id and cols.player[i] == memory.me and not seen[id] and not cols.inside[i] then
++                            seen[id] = true
++                            if siege[cols.type[i]] then guns = guns + 1 else ready = ready + 1 end
++                        end
++                    end
++                    if guns >= 2 and ready < 8 then
++                        if start_production(view, memory, order, 1, true, "raid") ~= 1 then return end
++                        order.n = order.n - 1
++                        if view.deferred and view.deferred[order] then
++                            local d = view.deferred[order]
++                            d.n = d.n - 1
++                            if d.n == 0 then view.deferred[order] = d.previous end
++                        end
++                        um.screen_epoch, um.screen_seconds, um.screen_at = view.epoch, spent + seconds, view.time + 30000
++                        print(string.format("classic_lua fort.escort id=%d name=%s guns=%d ready=%d eta=%d seconds=%d",
++                            g.id, name, guns, ready, eta, um.screen_seconds))
++                        return true
++                    end
++                    break
++                end
++            end
++        end
++    end
++end
++
+ function P.train_units(view, memory)
+     local um = U.state(memory)
+     local inprod = in_production_count()
+@@ -1725,6 +1796,7 @@
+     local save_iron = P.battery_iron(view, memory, jobs.siege, room, workers)
+     room = fund(view, memory, jobs.routine, room, requested, save_iron)
+     room = fund(view, memory, jobs.raid, room, requested, save_iron)
++    if not save_iron and pay_screen(view, memory, um, jobs.raid, room, workers) then room = room - 1 end
+     if #jobs.later > 0 then
+         if start_battery(view, memory, um, room, workers) then room = room - 1 end
+         room = fund(view, memory, P.battery_queue(view.era, jobs.later), room, requested)
