@@ -375,7 +375,9 @@ end
 
 -- the own towers of the epoch's class within a squared distance of a tile (HasTowerNear)
 function M.tower_near(view, x, y, r2)
-    for _, id in ipairs(ai.units{type = T.tower_class(view.era)}) do
+    -- A shore search checks many tiles against the same towers.
+    -- Refresh the list on the next step, after build orders apply.
+    for _, id in ipairs(R.of_type(T.tower_class(view.era))) do
         local u = R.unit(id)
         if u ~= nil and d2(u.x, u.y, x, y) <= r2 then
             return true

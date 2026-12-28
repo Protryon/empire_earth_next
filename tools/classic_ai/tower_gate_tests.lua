@@ -25,6 +25,7 @@ end
 local function reset(dx, dy)
     view = {era=ERA.bronze, time=4000, town_x=20, town_y=28, enemies={{town_x=20, town_y=2}}}
     memory = {walls={gate_x=20}, t={epoch_count=ERA.space+1}, rm={centres={}}}
+    R.begin_step(view)
     records, towers, placements = {}, {}, {}
     class, danger, enemy, blocked = T.tower_class(view.era), false, false, false
     piece("gate", 20, 20)
@@ -143,4 +144,26 @@ assert(x == 23 and y == 17)
 R.find_site = function() return 23, 23 end
 x, y = site(view, memory, class)
 assert(x ~= 20 and y < 20)
+-- On a long shore the placement pass can try hundreds of tiles.
+-- Query the class once per step and see new towers on the next.
+reset(1,0)
+local read, count = ai.units, 0
+ai.units = function(q)
+    if q.type then
+        assert(q.type == class)
+        count = count + 1
+    end
+    return read(q)
+end
+piece("guard_tower", 20, 24)
+for i = 1, 200 do
+    assert(B.tower_near(view, 20, 20, 16))
+    assert(not B.tower_near(view, 20, 20, 15))
+end
+assert(count == 1)
+view.time = view.time + 1000
+towers = {}
+R.begin_step(view)
+assert(not B.tower_near(view, 20, 20, 16))
+assert(count == 2)
 print("Gate approach checks passed")
