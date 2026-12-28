@@ -493,3 +493,100 @@ whose deaths first identified the danger. It cannot establish
 that a ten-minute closure saves workers. The other-mine comparison
 also cannot show whether that other mine was open to the same
 worker. Test an actual choice before changing dispatch.
+
+## Results for first crews and paused mines
+
+**Leave the first crew alone.** Every one of the 30 workers in
+the first affected groups survived five minutes under both
+policies. The smaller first group lost more newly assigned miners
+in seven of eight games. Waiting for two deaths before acting
+saved five of 16 people in the affected groups, but often sent
+them to a different kind of work. Keep the pause as a trial and
+test a second deposit of the same mineral.
+
+The [40 seat comparisons](results/classic_mine_approach.csv)
+cover 50701–50710. Each map used one mirror and two seats for
+each challenger. All 50 games ran again with callback metering.
+The ten mirrors and their repeats are shared. No script errors,
+command or simulation check mismatches in the repeats. The highest
+step charge was 1,580,383 and the highest micro charge was 133,275.
+The four control seats were unchanged for each challenger.
+
+Compare the 16 Standard seats through the earlier finish in each
+pair. With the smaller first group, player two won both trials on
+50705, at 99.2 and 95.6 minutes. Everything else reached 110.
+This is why some totals for the unchanged mirror differ. The
+original is `a` and the challenger is `b` in the file. For each
+trial use a separate checkout of `48db663dad` and apply just
+[the smaller crew patch](../../tools/classic_ai/pilots/recovery/mine_outpost_early.patch)
+or [the pause patch](../../tools/classic_ai/pilots/recovery/mine_outpost_pause.patch).
+Both include their dispatch tests.
+
+| Through common time | Original | Smaller crew | Original | Pause |
+| --- | ---: | ---: | ---: | ---: |
+| Short unpaid mining deaths | 97 | 115 | 97 | 104 |
+| Of those, at least two earlier losses | 75 | 84 | 75 | 81 |
+| Mining deaths | 282 | 299 | 283 | 292 |
+| All worker deaths to the opponent | 755 | 878 | 760 | 737 |
+| Citizen hires ordered | 3,036 | 3,129 | 3,066 | 3,056 |
+| Land workers | 2,241 | 2,201 | 2,265 | 2,281 |
+| Iron and gold delivered | 271,989 | 272,859 | 278,513 | 278,759 |
+| Stone delivered | 69,936 | 70,571 | 71,243 | 69,347 |
+| All nonwood deliveries | 847,271 | 821,740 | 865,692 | 865,368 |
+| Stone spent | 54,947 | 55,151 | 55,517 | 55,901 |
+| Accepted guard tower orders | 234 | 231 | 236 | 237 |
+| Towers in last census | 203 | 198 | 202 | 208 |
+| Army | 843 | 743 | 854 | 822 |
+| Spending on soldiers | 266,015 | 261,782 | 272,703 | 273,563 |
+| Military exchange | +900 | +845 | 0 | −1,910 |
+| Exchange adjusted for gross income | +107 | −2,391 | 0 | −4,868 |
+| Reached Bronze | 13 | 13 | 13 | 13 |
+
+For deaths within three minutes of an order without a delivery
+of that mineral, average the two seat differences within each
+map. Positive means more deaths. The smaller crew added 1.125
+per seat, median 1.25, seven higher, one lower, two-sided sign
+p = 0.070. Dropping one map gave +0.29 to +2.07. For the pause
+it was +0.44, median zero, one higher, six ties, one lower,
+p = 1, range −0.57 to +1.07. The mean change in minutes to
+Bronze, capped at the common time, was −0.90 and +0.14
+respectively. No evidence that the lower stone receipts in the
+pause group cost tower orders. These counts use build receipts
+for guard tower classes. A census includes survivors of earlier
+fighting. There were no accepted wall starts in these games.
+Exchange here uses the older gross credits including refunds.
+The delivery rows are actual deposits.
+
+### Where the first workers went
+
+The first different command was a gather order in all 11 affected
+seats for the smaller group and all three for the pause. All
+five-minute windows were complete. Two other seats logged pause
+checks without changing any commands. The first logged hold can
+follow the changed order because logging is rate limited.
+
+| Same IDs for five minutes | Original | Smaller crew | Original | Pause |
+| --- | ---: | ---: | ---: | ---: |
+| People | 30 | 30 | 16 | 16 |
+| Killed | 0 | 0 | 6 | 1 |
+| Deliveries of originally requested mineral | 255 | 60 | 90 | 0 |
+| All nonwood deliveries | 375 | 375 | 105 | 225 |
+| Wood | 0 | 90 | 15 | 105 |
+| All deliveries | 375 | 465 | 120 | 330 |
+
+With the pause, deaths in the affected crew fell from three to
+zero on 50703 seat two and from three to one on 50705 seat one.
+Nobody died either way in the third crew on 50708. Each crew
+delivered more in total. On 50708 it delivered no stone instead of
+90 and that seat had 25 army instead of 69 at the end.
+
+On 50703 short losses across town fell from nine to one.
+On 50705 they rose from 27 to 42 despite **18 fewer deaths across
+all jobs**. After the first change from gold 238 to iron 310,
+the nearby pair of deposits 309 and 310 accounted for 26 short
+losses instead of 12. The workers could still walk into the same
+fight. Omitting 50705 changes the pause comparison from seven
+more short deaths to eight fewer. A separate concern is that
+the original 90 stone came entirely from the quietest of the three
+crews. The sample is too small to say the pause usually prevents
+useful mining.
