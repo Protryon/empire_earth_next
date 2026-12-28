@@ -1,0 +1,426 @@
+"""Score one Classic release on fixed maps, swapping controllers while keeping the seats intact."""
+import argparse
+import csv
+from collections import Counter
+from hashlib import sha256
+import json
+from math import comb
+from pathlib import Path
+from random import Random
+from statistics import mean, median
+import sys
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE / "pilots/recovery")]
+import classic_generations as generations
+import crew_step
+import defense_reach as reach
+import labor
+import woodline_alerts
+
+panel = generations.panel
+duel = panel.duel
+bank = panel.local_bank
+SLOTS = ((1, "mirror"), (1, "prior"), (2, "prior"), (1, "anchor"), (2, "anchor"))
+MINUTES = (90, 120, 150)
+
+
+def read(path):
+    return json.loads(path.read_text())
+
+
+def write(path, rows):
+    fields = list(dict.fromkeys(key for row in rows for key in row))
+    with path.open("x", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=fields, lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def outcome(report, seat):
+    value = bank.outcome(report)
+    if seat == 2:
+        value = {"win": "loss", "loss": "win"}.get(value, value)
+    return value
+
+
+def expected(root, role, seat):
+    """Recreate the two private namespaces before checking every staged byte."""
+    common = root / ("anchor" if role == "anchor" else "prior")
+    current = root / "current" if role != "mirror" else None
+    with tempfile.TemporaryDirectory() as tmp:
+        scripts = Path(tmp) / "scripts"
+        duel.pair.prepare(scripts, current, candidate_engine=duel.ENGINES[seat - 1], common=common)
+        return duel.pair.fingerprint(common), duel.pair.fingerprint(current), manifest(scripts)
+
+
+def manifest(folder):
+    return {p.relative_to(folder).as_posix(): sha256(p.read_bytes()).hexdigest()
+            for p in folder.rglob("*") if p.is_file()}
+
+
+def settings(folder, seed, seat, spec):
+    cfg = read(folder / "config.json")
+    common, current, scripts = spec
+    if (cfg.pop("candidate_seat", 1) != seat or cfg.pop("common") != common or
+            cfg.pop("candidate") != current or cfg["seeds"] != [seed] or cfg["seconds"] != 18000 or
+            cfg["local_player_limits"] or cfg["civ"] or cfg["opponent_civ"] or
+            cfg.get("switches") != {"EE_AI_EXP": "deposits,spending"}):
+        raise ValueError(f"incorrect settings in {folder}")
+    if manifest(folder / "scripts") != scripts:
+        raise ValueError(f"staged files differ from the declared players in {folder}")
+    return cfg
+
+
+def recent_metal(lines, samples, seat, minute, end):
+    """Compare actual gold and iron receipts at the two sample boundaries."""
+    clock = samples[seat]
+    if minute * 60000 >= end:
+        return None
+    if 2 * minute not in clock:
+        if end < minute * 60000 + 1000:
+            return None
+        raise ValueError("missing metal observation")
+    if clock[2 * minute]["ms"] >= end:
+        return None
+
+    def balance(index):
+        own, other = clock[index], samples[3-seat][index]
+        at = own["ms"]
+        if not 0 <= at - index * 30000 < 1000 or at != other["ms"]:
+            raise ValueError("mismatched metal sample clocks")
+        score = dict(gathered=own["gathered"], enemy_gathered=other["gathered"], net_advantage=0)
+        totals = panel.territory_rows.deliveries(lines, seat, at, score)
+        return sum(totals["deposited_" + k] - totals["enemy_deposited_" + k] for k in ("gold", "iron"))
+
+    return balance(2 * minute) - balance(2 * minute - 20)
+
+
+def failure(folder):
+    with (folder / "log").open(errors="replace") as source:
+        return next((s.strip() for s in source if "SIM next.error" in s or "budget_exceeded" in s), "")
+
+
+def stranded(series):
+    """Lower bound using only consecutive samples with no land workers or buildings."""
+    since = last = None
+    for sample in series:
+        last = sample["ms"]
+        if sample["workers"] or sample["buildings"]:
+            since = None
+        elif since is None:
+            since = sample["ms"]
+    return last - since if since is not None else 0
+
+
+def game(folder, seed, seat, role, config):
+    """A time cap remains unresolved even if one side has only one unit."""
+    row = dict(seed=seed, seat=seat, opponent=role, resources=config.get("resources", "low"))
+    error = failure(folder)
+    if error:
+        return dict(row, result="error", error=error)
+    report = duel.copper.read_result(folder)
+    end = report["game_ms"]
+    result = outcome(report, seat)
+    setup = dict(seed=seed, pt_rate=44, computers=1, game_seconds=18000, cheats="none", sets=[],
+                 personality="balanced", engine="classic_lua", local_ai="classic_alt",
+                 no_human_defeat=False, human_out=False, local_civ="", opponent_civ="")
+    if (not all(report["setup"][k] == v for k, v in setup.items()) or
+            (result == "cap" and not 0 <= end - 18000000 < 1000)):
+        raise ValueError(f"incorrect report in {folder}")
+    ticks = (folder / "ticks").read_bytes()
+    if not ticks.endswith(b"\n") or f" ms={end} ".encode() not in ticks.splitlines()[-1]:
+        raise ValueError(f"recording ended early in {folder}")
+    row.update(result=result, end_ms=end, trajectory=sha256(ticks).hexdigest())
+    path = folder / "game.log"
+    head, players, samples, _ = duel.read(path)
+    if (head["map"] != "Continental" or head["size"] != "1" or head["difficulty"] != "1" or
+            int(head["seed"]) != seed or any(samples[p][0]["epoch"] for p in (1, 2))):
+        raise ValueError(f"wrong map, start or difficulty in {folder}")
+    lines = [s for s in duel.game_log.path_lines(path)
+             if " - deposit " in s or " cp start " in s or s.startswith("EE-GAME ")]
+    for minute in MINUTES:
+        row[f"metal_{minute}"] = recent_metal(lines, samples, seat, minute, end)
+    for side, prefix in ((seat, ""), (3-seat, "enemy_")):
+        timeline = samples[side]
+        if duel.initial(timeline[0]) != duel.STARTING_STOCK[row["resources"]]:
+            raise ValueError(f"wrong starting stock in {folder}")
+        row[prefix + "civilization"] = players[side]["civ"]
+        for minute in (60, 75):
+            sample = timeline.get(2 * minute)
+            for k in ("workers", "army", "epoch"):
+                row[f"{prefix}{k}_{minute}"] = sample[k] if sample and sample["ms"] < end else None
+        final = timeline[max(timeline)]
+        for k in ("workers", "army", "boats", "buildings", "epoch", "strength"):
+            row[prefix + k] = final[k]
+        row[prefix + "stranded_ms"] = stranded(timeline.values())
+    return row
+
+
+def paid_citizens(lines, seat, start, stop):
+    """Measure orders, not requests. Preserve repeated orders in the same callback."""
+    for ms, verb, body in crew_step.cover.events(lines, seat, stop - 1):
+        if ms >= start and verb == "next.cmd" and accepted_hire(body):
+            yield ms, int(crew_step.cover.kv(body)["n"])
+
+
+def accepted_hire(command):
+    if not command.startswith("train "):
+        return False
+    fields = crew_step.cover.kv(command)
+    return fields["result"] == "ok" and fields["a"] in labor.CITIZENS
+
+
+def hire_summary(lines, seat, at, stop):
+    paid = list(paid_citizens(lines, seat, at, stop))
+    return dict(next_hire_ms=paid[0][0]-at if paid else None,
+                orders_1=sum(n for ms, n in paid if ms < at + 60000))
+
+
+def first_change(logs, ticks, seat, end):
+    """Only attribute a rescue to a verified receipt at the first policy command."""
+    delta, commands = reach.first_order(*(reach.target_windows.commands(q, seat, end + 1) for q in logs))
+    crew_step.cover.joined_fights.verify_ticks(*ticks, delta)
+    other, _ = reach.first_order(*(reach.target_windows.commands(q, 3-seat, end + 1) for q in logs))
+    if other is not None and (delta is None or other < delta):
+        raise ValueError("opponent moved first in the matched pair")
+    if delta is None:
+        return None, "same", ()
+    recalls = dict(woodline_alerts.recalls(logs[1], seat, delta))
+    command = commands[1]
+    if delta in recalls and command.startswith("move "):
+        group = recalls[delta]
+        fields = crew_step.cover.kv(command)
+        if (fields["result"] == "ok" and fields["ids"] == crew_step.cover.retreat_audit.fingerprint(group)
+                and int(fields["n"]) == len(group) and int(fields["first"]) == group[0]):
+            return delta, "crew", group
+    if accepted_hire(command):
+        return delta, "hire", ()
+    if accepted_hire(commands[0]):
+        return delta, "prior_hire", ()
+    return delta, "other", ()
+
+
+def effects(base, trial, seed, seat, prices):
+    """Follow one changed seat against its own mirror on the same clock."""
+    rows = bank.paired_folders(base, trial, seed, prices, candidate_seat=seat)
+    paths = (base, trial)
+    logs = [list(duel.game_log.path_lines(f / "game.log")) for f in paths]
+    ticks = [(f / "ticks").read_bytes().splitlines() for f in paths]
+    end = min(x["end_ms"] for x in rows)
+    start, kind, ids = first_change(logs, ticks, seat, end)
+    for folder, label, row, lines in zip(paths, ("previous", "current"), rows, logs, strict=True):
+        score = panel.exchange_row(row, folder, seat, label, prices)
+        score.update(panel.stockpiles.score(score, folder))
+        record = {k: score[k] for k in (
+            "seed", "seat", "policy", "result", "sample_ms", "end_ms", "epoch", "bronze_ms",
+            "workers", "army", "strength", "land_combat_deaths", "military_cost", "enemy_military_cost",
+            "military_exchange", "relative_military_exchange", "relative_exchange_less_stored_wood",
+            "deposit_net_advantage", "net_without_wood",
+        )}
+        record.update(nonwood=score["deposited"] - score["deposited_wood"],
+                      change_ms=start, first=kind, crew=",".join(map(str, ids)))
+        for note in ("labor.priority", "labor.refill", "cutters.pull"):
+            record[note] = sum(f" p{seat} " in line and f" classic_lua {note} " in line for line in lines)
+        record.update(dict.fromkeys(("civilians_10", "enemy_civilians_10", "delivered_no_wood_10",
+                                     "exchange_10", "orders_10", "cancels_10", "crew_dead_10",
+                                     "orders_1", "next_hire_ms", "crew_dead_1")))
+        if start is not None and start + 600000 <= end:
+            stop = start + 600000
+            battle = reach.stops.town.window(lines, seat, start, stop, prices)
+            for key in ("civilians", "enemy_civilians", "delivered_no_wood", "exchange"):
+                record[key + "_10"] = battle[key]
+            hires = labor.measure(lines, seat, start, stop - 1)
+            record.update(orders_10=hires["orders"], cancels_10=hires["cancels"])
+            record.update(hire_summary(lines, seat, start, stop))
+            if ids:
+                for minutes in (1, 10):
+                    losses = crew_step.cover.outcomes(lines, seat, start, start + minutes*60000 - 1, ids)
+                    record[f"crew_dead_{minutes}"] = losses["combat_dead"]
+        yield record
+
+
+def score_map(root, specs, seed, prices):
+    cfgs, starts, rows, cases = [], [], [], []
+    for seat, role in SLOTS:
+        folder = root / f"{seat}-{role}"
+        cfg = settings(folder, seed, seat, specs[seat, role])
+        cfgs.append(cfg)
+        row = game(folder, seed, seat, role, cfg)
+        rows.append(row)
+        if row["result"] == "error":
+            continue
+        meta = read(folder / "economy.json")
+        with (folder / "opening").open() as stream:
+            opening = generations.starting_resources.opening(stream)
+        starts.append((opening, {k: meta[k] for k in
+                                 ("local_civ", "enemy_civ", "upgrades", "enemy_upgrades", "map", "towns")}))
+    if any(x != cfgs[0] for x in cfgs) or any(x != starts[0] for x in starts):
+        raise ValueError(f"settings, opening or civilization mismatch on {seed}")
+    if cfgs[0].get("resources", "low") != ("high" if seed % 4 in (0, 3) else "low"):
+        raise ValueError(f"incorrect resource preset on {seed}")
+    ok = {(r["seat"], r["opponent"]) for r in rows if r["result"] != "error"}
+    for seat in (1, 2):
+        if (1, "mirror") in ok and (seat, "prior") in ok:
+            cases.extend(effects(root / "1-mirror", root / f"{seat}-prior", seed, seat, prices))
+    return rows, cases
+
+
+def result_at(row, minute):
+    if row["result"] == "error":
+        return "error"
+    return row["result"] if row["end_ms"] <= minute * 60000 else "cap"
+
+
+def margins(games, role, minute):
+    """One observation per complete map, even when the same policy wins both seats."""
+    if role not in ("anchor", "prior"):
+        raise ValueError("expected an opposing release")
+    by_seed = {}
+    for row in games:
+        if row["opponent"] != role:
+            continue
+        pair = by_seed.setdefault(row["seed"], {})
+        seat = row["seat"]
+        if seat not in (1, 2) or seat in pair:
+            raise ValueError("duplicate or invalid seat")
+        pair[seat] = result_at(row, minute)
+    value = {"win": 1, "loss": -1, "cap": 0, "draw": 0}
+    return {n: (value[pair[1]] + value[pair[2]]) / 2
+            for n, pair in sorted(by_seed.items()) if len(pair) == 2 and "error" not in pair.values()}
+
+
+def sign_probability(won, lost):
+    """Two-sided sign test on maps with nonzero margins."""
+    n = won + lost
+    if not n:
+        return None
+    return min(1.0, 2 * sum(comb(n, k) for k in range(min(won, lost) + 1)) / 2**n)
+
+
+def describe(data):
+    values = list(data.values())
+    if not values:
+        return dict(maps=0)
+    n = len(values)
+    up = sum(m > 0 for m in values)
+    down = sum(m < 0 for m in values)
+    result = dict(maps=n, mean=mean(values), median=median(values), positive=up, tied=n-up-down,
+                  negative=down, p_sign=sign_probability(up, down))
+    if n > 1:
+        rng = Random(48001)
+        means = sorted(sum(rng.choices(values, k=n)) / n for _ in range(10000))
+        result.update(lower=means[249], upper=means[9749], omit_low=(sum(values) - max(values))/(n-1),
+                      omit_high=(sum(values) - min(values))/(n-1))
+    return result
+
+
+def accuracy(games, role, minute):
+    """Every distinct trajectory counts once. Keep unsettled games and ties in the tally."""
+    seen = set()
+    counts = dict(correct=0, wrong=0, tied=0, unknown=0)
+    for row in games:
+        if row["opponent"] != role or row["result"] == "error":
+            continue
+        gap = row[f"metal_{minute}"]
+        key = row["seed"], row["trajectory"]
+        if gap is None or key in seen:
+            continue
+        seen.add(key)
+        if row["result"] not in ("win", "loss"):
+            counts["unknown"] += 1
+        elif gap == 0:
+            counts["tied"] += 1
+        elif (gap > 0) == (row["result"] == "win"):
+            counts["correct"] += 1
+        else:
+            counts["wrong"] += 1
+    return counts
+
+
+def reversals(games, minute):
+    """Did a different recent-metal leader predict a different winner on the same map?"""
+    mirrors = {r["seed"]: r for r in games if r["opponent"] == "mirror" and r["result"] != "error"}
+    seen = set()
+    tally = Counter()
+    for row in games:
+        base = mirrors.get(row["seed"])
+        if not base or row["opponent"] != "prior" or row["result"] == "error":
+            continue
+        key = row["seed"], row["trajectory"]
+        old, new = base[f"metal_{minute}"], row[f"metal_{minute}"]
+        if old is None or new is None or key in seen:
+            continue
+        seen.add(key)
+        if base["trajectory"] == row["trajectory"]:
+            tally["identical"] += 1
+            continue
+        if any(r["result"] not in ("win", "loss") for r in (base, row)):
+            tally["unknown"] += 1
+            continue
+        # The mirror always reports seat one. Express both margins in the changed seat's terms.
+        old_win = base["result"] == "win"
+        if row["seat"] == 2:
+            old, old_win = -old, not old_win
+        flipped = old_win != (row["result"] == "win")
+        if old == 0 or new == 0:
+            tally["tied"] += 1
+        elif (old > 0) == (new > 0):
+            tally["missed_flip" if flipped else "stable"] += 1
+        elif not flipped:
+            tally["false_flip"] += 1
+        else:
+            tally["correct_flip" if (old > 0) == old_win else "backwards_flip"] += 1
+    return tally
+
+
+def summarize(games):
+    for role in ("prior", "anchor"):
+        for minute in (150, 210, 300):
+            counts = Counter(result_at(r, minute) for r in games if r["opponent"] == role)
+            print(role, minute, dict(counts), describe(margins(games, role, minute)))
+    for role in ("prior", "anchor", "mirror"):
+        for minute in MINUTES:
+            print("recent metal", role, minute, accuracy(games, role, minute))
+
+    for minute in MINUTES:
+        print("metal leader and winner changes", minute, dict(reversals(games, minute)))
+
+
+def collect(root, output, seeds):
+    """Read the five local_duel directories for each seed and verify all policies."""
+    if not seeds or len(set(seeds)) != len(seeds):
+        raise ValueError("expected distinct seeds")
+    specs = {k: expected(root, k[1], k[0]) for k in SLOTS}
+    prices = bank.exchange.prices()
+    all_games, effects_rows = [], []
+    reference = None
+    for n in sorted(seeds):
+        folder = root / "games" / str(n)
+        cfg = read(folder / "1-mirror/config.json")
+        runtime = (cfg["exe"], cfg["overlay"])
+        if reference and reference != runtime:
+            raise ValueError(f"runtime changed on {n}")
+        reference = runtime
+        games, cases = score_map(folder, specs, n, prices)
+        all_games.extend(games)
+        effects_rows.extend(cases)
+    output.mkdir(parents=True)
+    write(output / "games.csv", all_games)
+    if effects_rows:
+        write(output / "effects.csv", effects_rows)
+    summarize(all_games)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", type=Path, help="current, prior and anchor script directories plus games/")
+    parser.add_argument("output", type=Path, help="new directory for games.csv and effects.csv")
+    parser.add_argument("--seeds", nargs="+", required=True, type=int)
+    args = parser.parse_args()
+    collect(args.root, args.output, args.seeds)
+
+
+if __name__ == "__main__":
+    main()
