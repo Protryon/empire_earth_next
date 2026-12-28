@@ -11,6 +11,28 @@ import coverage_check as coverage
 
 
 class CoverageCheck(unittest.TestCase):
+    def test_opening_actions_cannot_change_the_opponent_civilization(self):
+        from types import SimpleNamespace
+        args = SimpleNamespace(output=Path("games"), profile=True)
+        for label, name in (("Ancient_Greece", "Classical Greece"), ("Russia", "Russia"),
+                            ("Kingdom_of_Israel", "Kingdom of Israel")):
+            with patch.object(coverage, "run", return_value=0) as run, patch.object(
+                    coverage.duel.game_log, "read", return_value=({}, {2: {"civ": label}})) as read:
+                self.assertEqual(coverage.matched_pair(args, 48108), 0)
+                read.assert_called_once_with(args.output / "48108/prior/game.log")
+                self.assertEqual([(c.args[2:], c.kwargs) for c in run.call_args_list], [
+                    (("prior", False), {}), (("current", False), {"opponent_civ": name}),
+                    (("prior", True), {}), (("current", True), {"opponent_civ": name})])
+
+    def test_no_fallback_draw_if_a_comparison_cannot_be_matched(self):
+        with self.assertRaisesRegex(ValueError, "two players"):
+            coverage.matched_pair(None, 48102)
+        with self.assertRaisesRegex(ValueError, "missing civilization"):
+            coverage.opponent_file("-")
+        with patch.object(coverage, "run", return_value=2) as run:
+            self.assertEqual(coverage.matched_pair(None, 48108), 2)
+            run.assert_called_once_with(None, 48108, "prior", False)
+
     def test_preparing_both_variants_keeps_json_output_clean(self):
         with tempfile.TemporaryDirectory() as temp, patch("sys.stdout", new_callable=io.StringIO) as out:
             for profile in (False, True):

@@ -259,7 +259,29 @@ def flags(out, seed, start):
     return args
 
 
-def run(args, seed, role, profile):
+def opponent_file(name):
+    """Return the simulator's premade file stem for a civilization from the game log."""
+    if not name or name == "-":
+        raise ValueError("missing civilization for player two")
+    return "Classical Greece" if name == "Ancient_Greece" else name.replace("_", " ")
+
+
+def matched_pair(args, seed):
+    """Player one can consume random draws before player two picks a civilization."""
+    if STARTS[seed].players != 2:
+        raise ValueError("matching the opponent civilization needs two players")
+    if code := run(args, seed, "prior", False):
+        return code
+    prior = args.output / str(seed) / "prior" / "game.log"
+    _, players, *_ = duel.game_log.read(prior)
+    opponent = opponent_file(players[2]["civ"])
+    codes = [run(args, seed, "current", False, opponent_civ=opponent)]
+    if args.profile:
+        codes += [run(args, seed, "prior", True), run(args, seed, "current", True, opponent_civ=opponent)]
+    return next((code for code in codes if code), 0)
+
+
+def run(args, seed, role, profile, *, opponent_civ=None):
     out = args.output / str(seed) / (role + ("-profile" if profile else ""))
     out.mkdir(parents=True)
     seat = getattr(args, "candidate_seat", None)
@@ -271,7 +293,10 @@ def run(args, seed, role, profile):
     with tempfile.TemporaryDirectory() as tmp, (out / "log").open("x") as log:
         tree = sim.stage_tree(sim.data_tree(args.data), Path(tmp) / "stage")
         exe = args.prior_exe if role == "prior" and args.prior_exe else args.exe
-        command = sim.command(exe.resolve(), tree, flags(out, seed, STARTS[seed]))
+        options = flags(out, seed, STARTS[seed])
+        if opponent_civ:
+            options += ["--opponent-civ", opponent_civ]
+        command = sim.command(exe.resolve(), tree, options)
         try:
             return subprocess.run(command, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=1900).returncode
         except subprocess.TimeoutExpired:
@@ -569,6 +594,8 @@ def main():
     parser.add_argument("--seeds", type=int, nargs="+", choices=STARTS, default=list(COVERAGE))
     parser.add_argument("--candidate-seat", type=int, choices=(1, 2),
                         help="vary only this seat against a fixed prior opponent in two-player games")
+    parser.add_argument("--match-opponent-civ", action="store_true",
+                        help="reuse the mirror's second civilization even if the first order consumes a draw")
     parser.add_argument("--profile", action="store_true")
     parser.add_argument("--read", action="store_true", help="score existing games")
     args = parser.parse_args()
@@ -577,12 +604,17 @@ def main():
             parser.error("a fixed opponent needs two-player starts")
         if args.prior_exe and args.prior_exe.resolve() != args.exe.resolve():
             parser.error("a fixed opponent comparison needs the same simulator")
+    if args.match_opponent_civ and any(STARTS[n].players != 2 for n in args.seeds):
+        parser.error("matching the opponent civilization needs two players")
     args.output = args.output.resolve()
     args.sources = args.sources.resolve()
     if not args.read:
         with ThreadPoolExecutor(args.jobs) as pool:
-            cases = [pool.submit(run, args, n, role, profile) for n in args.seeds
-                     for role in ("prior", "current") for profile in ([False, True] if args.profile else [False])]
+            if args.match_opponent_civ:
+                cases = [pool.submit(matched_pair, args, n) for n in args.seeds]
+            else:
+                cases = [pool.submit(run, args, n, role, profile) for n in args.seeds
+                         for role in ("prior", "current") for profile in ([False, True] if args.profile else [False])]
             for task in cases:
                 if code := task.result():
                     print(f"simulator exited with code {code}", file=sys.stderr)
