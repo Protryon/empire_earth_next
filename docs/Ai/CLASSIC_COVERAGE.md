@@ -176,3 +176,67 @@ cutoff. Look up `a` in `dbtechtree.csv` by `mID`, then `mUnitClass`
 in `dbobjects.csv` by `id`. Count category 5 with `mCanMoveOnLand=1`
 and `mCanFly=0` for ground units and the citizen family for workers.
 Use the normal fleet report to verify combat ships in play.
+
+## Repeated beaches on 49409
+
+The [patrol check](CLASSIC_FINAL_TARGETS.md#patrol-results) failed
+on this Small Islands map from the Bronze start (epoch index 3).
+The last call before each interruption suggested builder work or
+resource assignment. Replaying the previous mirror from the
+opening with additional saves matched every check and command.
+From minute 137, group 43 needed a transport for one soldier.
+That group alone used more than 1.13 million instructions. From
+minute 178 the two later spikes each spent over 1.08 million in
+the navy. Both paths rate beaches via
+[the shared navy library](../../data/ai/lib/navy.lua).
+
+On all three calls nine of the 13 origins led to tile (42,17).
+Each rating looked up 154 or 174 remembered objects there, then
+asked for class data again for every object. The first search
+actually visited just three distinct shores, the later ones four.
+Score each distinct tile once and read each attack value once
+per search. Discard both tables after returning, including on a
+miss. No changes to sight, hit points, probe order, tie breaking,
+allowed instructions or the 45% threshold for starting another
+search. Finishing sooner can lead to further decisions that were
+previously deferred.
+
+### Development checks
+
+| Player two step in ms | 8,234,621 | 10,697,021 | 10,707,281 |
+| --- | ---: | ---: | ---: |
+| Previous | interrupted | interrupted | interrupted |
+| Each shore once | 1,416,918 | 1,402,472 | 1,519,326 |
+| Each class once | 1,430,918 | 1,383,482 | 1,500,591 |
+| Both | 1,247,718 | 1,206,572 | 1,323,426 |
+
+These are complete step costs from saved positions, with the
+experimental code loaded in the tested seat. At the first
+interruption the two changes together recovered an accepted move
+for 40 units. The late raid continued to reject the defended
+shore. The [search tests](../../tools/classic_ai/beach_search_tests.lua)
+cover repeated tiles, unavailable classes, changed improvements,
+equal distance and strength, the same column with a different
+row, and absent shores. The original fails the repeated-tile
+check. A development comparison on 12,000 generated combinations
+of remembered defenders and shore returns gave identical tiles
+and scores, with 1,823,143 class queries falling to 93,928.
+
+### Landing registration
+
+Check `771054e8ae` against `1f6df8b642` as mirror games on
+49701–49708 from `LANDINGS` in
+[coverage_check.py](../../tools/classic_ai/coverage_check.py).
+Run the two libraries in private namespaces in both seats to
+isolate the library change. Also play 49409 again with the original
+`76afaa1172` policies on both seats, with and without the library
+change, to minute 180. Use the same PGO executable as for the
+patrol check and repeat every game with callback profiling.
+
+The primary check is removing the three interruptions from 49409.
+Verify the old mirror against the original and inspect the first
+changed order. On the fresh maps check interruptions, step costs,
+orders, ticks and results. Report any newly changed decisions,
+including those made possible by staying under the search limit.
+A faster search on identical positions establishes more room in
+a step. These runs cannot establish a stronger landing policy.
