@@ -146,3 +146,75 @@ or [bowcall](../../tools/classic_ai/pilots/campaign/bowcall.patch)
 separately. Give the runs directory, output CSV and paired scores
 to [bow_windows](../../tools/classic_ai/pilots/recovery/bow_windows.py)
 and [defense_reach](../../tools/classic_ai/pilots/recovery/defense_reach.py).
+
+## With the shipped gun reserve
+
+Use the [reserve from the Middle Ages](CLASSIC_GUN_BUDGET.md)
+in both arms. Apply [the extra bow rule](../../tools/classic_ai/pilots/campaign/midvote.patch)
+to `704fb2105e`. Both panels start in Prehistoric and run to
+victory or 210 minutes. The [twelve old starts](results/classic_bow_vote_gun.csv)
+were selected because the reserve itself had changed their
+trajectories. The [sixteen fresh starts](results/classic_bow_vote_fresh.csv)
+use both seats of 3928 through 3935 against `4140d84d2d`.
+Use high resources for seeds with remainders zero and three
+modulo four, low otherwise. Each game uses one seed and one
+seat. The two seats of a seed share a map.
+
+| At the last common sample | Selected 12 | Fresh 16 |
+| --- | ---: | ---: |
+| Games with different orders | 5 | 4 |
+| Wins / losses / timeouts, normal | 8 / 0 / 4 | 6 / 6 / 4 |
+| Wins / losses / timeouts, larger quota | 7 / 0 / 5 | 6 / 7 / 3 |
+| Mean change in workers | −1.4 | +5.1 |
+| Mean change in military exchange | −1,585 | +676 |
+| Mean change in adjusted exchange less stored wood | −2,148 | +137 |
+| Mean change in lead excluding wood | −4,425 | −1,292 |
+
+All four medians were zero on each panel. On the selected
+starts the [first twenty minutes of fighting](results/classic_bow_vote_gun_orders.csv)
+improved by 1,080 in total military exchange and saved 11
+citizens. [Direct training orders](results/classic_bow_vote_gun_paid.csv)
+show 94 archers instead of 42 and 109 enemy soldiers killed by
+archers instead of 52. On the [fresh starts](results/classic_bow_vote_fresh_orders.csv)
+civilian deaths stayed at 98, exchange fell 215, and military
+deaths close to home rose from 20 to 65. The
+[training records](results/classic_bow_vote_fresh_paid.csv)
+show a Phalanx or Catapult for three of the first four
+different orders in the control. The first intervention can be
+a purchase the new quota prevented. See also the
+[old](results/classic_bow_vote_gun_use.csv) and
+[fresh](results/classic_bow_vote_fresh_use.csv) siege reports.
+
+On 3929 seat one at 5,271,020 ms the control had 11 foot
+soldiers, one rider, one gun and 15 archers including paid
+orders. Income could replace six archers. The control paid for
+a Phalanx. The larger quota left less room for infantry without
+funding more than eight archers. The Phalanx request came
+10.26 seconds later, with six foot soldiers left. The trial
+gained 2,770 in exchange over 20 minutes but eventually lost
+all its workers. The control had 109 left at the same time.
+
+### Shift the next draw
+
+Add the same one, five or ten draws before the first different
+standing purchase in both games. Check the prefix and draw
+sequence. Repeat the [best and worst returns](results/classic_bow_vote_return_rolls.csv)
+on the earlier schedule without a reserve. Then replay the
+[fresh loss](results/classic_bow_vote_new_rolls.csv) with the
+shipped reserve. Entries give the change in lead excluding wood.
+
+| Start and seat | Original | One | Five | Ten |
+| --- | ---: | ---: | ---: | ---: |
+| 3921 second | +105,448 | +2,492 | +38,591 | −13,555 |
+| 3923 second | −63,551 | −7,983 | +22,268 | −4,106 |
+| 3929 first | −69,969 | +60,353 | −74,128 | +22,017 |
+
+The first six shifts averaged +6,285 with a median of −807.
+Over the [first twenty minutes](results/classic_bow_vote_return_use.csv)
+two of six improved military exchange. On 3929 two of three
+[shifted games](results/classic_bow_vote_new_use.csv) lost
+fewer citizens early and all three lost ground excluding wood.
+One loss became a timeout and one timeout became a loss.
+Treat these as sensitivity checks on three maps. The purchase
+issue at the original decision is reproducible even if a single
+battle cannot predict the eventual result.
