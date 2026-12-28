@@ -90,3 +90,18 @@ abandoned ships. When play differs, report the first order, losses,
 activity and outcomes. Keep every start. The primary tactical
 evidence is the original encounter and its follow-through. Treat these games as a
 check for regressions. Win-rate claims would need a separate test.
+
+### Candidate to check
+
+Freeze `3a2ceb794b` for the fresh games. The additional 48008
+diagnosis showed a land scout close enough to intercept a lone
+Emissary. Include armed land scouts that can reach their target.
+After a chase the scout checks its own starting point once. Keep
+the home guard, purchasing rules and population counts fixed. The
+previous release's [ship purchase fix](CLASSIC_COVERAGE.md#space-production-results)
+is present on both sides of the comparison.
+
+```bash
+python3 -IB tools/classic_ai/coverage_check.py "$runs" "$runs/games" \
+    --exe "$exe" --data "$data" --profile --seeds {48301..48308}
+```
