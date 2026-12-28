@@ -99,3 +99,28 @@ To repeat, stage `prior` and `current` from those two revisions with
 their corresponding group and tactics modules under `lib/`. Use
 `--exe "$after" --profile --seeds {48521..48528}` and
 `--candidate-seat 1`, then `--candidate-seat 2` in separate outputs.
+
+### Frozen inputs
+
+The baseline is `4b6c990427` for scripts and simulator. The engine
+change is `222afeded8`. Group selection is `d151d65d9a`, and the
+additional fighter budget is `4fb0cf4c85`. The coverage tool and the
+fixed-opponent plan are frozen at `4628c71038`. For a price-only
+development replay use the baseline scripts with purchasing.lua
+from the last version. The main comparison runs each complete
+version. The second comparison uses the new simulator throughout.
+
+Both Linux simulators used [the guided build](CLASSIC_GUIDED_BUILDS.md#build-notes)
+and the same Rust and Lua profiles, with
+`--config 'profile.release.package.ee_sim.codegen-units=16'` on
+both builds. Keep executable names beginning with `ee-sim` for
+headless mode. Both builds warned about old profile counts for
+a few Lua and interface functions. The baseline matched every
+command and all 1,057 simulation samples from the earlier guided
+simulator over the first 15 minutes of both 48407 and 48308
+with the new scripts.
+
+| Executable | SHA-256 |
+| --- | --- |
+| Before | `4e57620438205061fe0af6e4c20f1188a5246ed7b4cd6345e149ddc5925a4b4d` |
+| After | `9ec10009657fe2480e35bc7dfdbc11a486d7883c516a81bf476b7cc54330019b` |
