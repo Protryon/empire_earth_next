@@ -165,6 +165,17 @@ FIXED_SITES = {
 }
 STARTS.update(FIXED_SITES)
 
+# Standard starts at a Space dock, followed by four controls.
+STANDARD_SHIPS = {
+    **{n: FARMS[48605]._replace(minutes=90, resources="Standard - Low" if n % 2 else "Standard - High")
+       for n in range(50601, 50613)},
+    50613: FARMS[48601],
+    50614: FARMS[48602],
+    50615: FARMS[48606]._replace(minutes=45),
+    50616: FARMS[48606]._replace(minutes=45, resources="Standard - Low"),
+}
+STARTS.update(STANDARD_SHIPS)
+
 
 # Take the reading after the original callback and before logging the charge. Only use in a repeat.
 METER = b"""

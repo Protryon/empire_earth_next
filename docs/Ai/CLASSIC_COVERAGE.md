@@ -328,3 +328,55 @@ audit predates its profiling replay in the archive. The
 a missing interior observation, a missing player, an incorrect
 frame, clock disagreement, a cap and a regular finish.
 Keep an analysis without 49246 in the Space budget results.
+
+## A first combat ship in Standard games
+
+The [Deathmatch budget](#space-production-results) does not cover
+ordinary starts. On the development Planets Earth comparisons from
+49233 to 49256, all 24 seats with the automatic granary budget
+ordered docks. Only five reported a combat ship by minute 90,
+compared with four for the mirror. Between the first dock order
+and the first combat order or finish, only 59 of 4,215 samples had
+200 iron. Just 16 had the 200 iron **and** 200 gold for a corvette.
+
+In four selected trials on the granary branch, protecting the
+first purchase moved the first corvette on 49233 seat two from
+minute 151 to 31. On 49235 seat two and 49239 seat one, the first
+orders arrived by minute 40 instead of never. On 49241 seat two
+the same orders went out. These are examples of timing. Actual
+ships in play are the test.
+
+### Standard ship plan
+
+Freeze `7aadf61d1e` against `87313df88f` without the granary
+experiment in either arm. Run `STANDARD_SHIPS` through
+[the coverage runner](../../tools/classic_ai/coverage_check.py).
+Use 50601–50612, Small Planets Earth, Hard, Space Age, six
+Standard Low and six Standard High. Play to minute 90. Check
+50613–50616 in Deathmatch and on regular Continental maps.
+Expect identical orders there. Use the [fixed opponent procedure](CLASSIC_ROLL_PROTOCOL.md#hold-the-opponent-civilization-constant)
+and repeat all three games on each map with callback metering.
+Compare first decisions, starting advantages, script hashes,
+orders, simulation checks and results. Report any exclusions.
+
+Protect one requested purchase only when there is room, the
+home alarm is clear and a finished, idle producer can train the
+unit. Require the price within three minutes at current income.
+Keep the existing carrier and fighter rule, including release
+when training has started. Leave Deathmatch unchanged. The
+[purchase tests](../../tools/classic_ai/space_purchase_tests.lua)
+cover a busy dock, stalled income, an obsolete class and an alarm
+that arrives during the wait.
+
+Primary measure is the share of seats with a combat ship observed
+by minute 90 or the earlier finish. Count corvettes, capitals and
+fighters. Fleet sightings can include parked fighters. Report
+surface hulls and actual combat separately. A carrier alone
+cannot pass. Compare both seats within map before combining maps.
+Report mean, median, signs and a two-sided sign test. Require more
+maps better than worse, remaining positive after dropping the best
+map. Check for lost hires, resource starvation, increased citizen
+losses and displacement of the army. Compare the raw and
+income-adjusted exchange. This can confirm a production fix.
+A victory claim needs long games and a separate comparison with
+any food changes.
