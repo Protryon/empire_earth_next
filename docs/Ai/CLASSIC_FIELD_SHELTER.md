@@ -118,3 +118,67 @@ Report callback failures and any new pressure on construction or
 defense. A lasting shift of danger to other civilians would defeat
 the purpose. Keep tactical survival distinct from strategic
 strength, especially if few fresh games exercise the rule.
+
+## A group at the plots
+
+### Why require at least two workers?
+
+This distinction came from looking at the first 20 fresh maps
+above. Treat it as exploratory. Among the 22 first moves with
+five minutes of follow-up, ten moved one farmer and 12 moved a
+group. Moving a lone farmer cost time without a single observed
+rescue. It also used the five-minute interval that could otherwise
+cover a group.
+
+| First move | Workers | Deaths without move | With move | Deliveries without move | With move |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| One | 10 | 0 | 1 | 435 | 135 |
+| Two to six | 39 | 20 | 4 | 855 | 539 |
+
+Do not infer the effect of requiring a group just by deleting
+the single-worker rows. The next alarm may cause a different
+move. On the saved 49007 attack, for example, the first move now
+covers two farmers. The [test](../../tools/classic_ai/farm_shelter_tests.lua)
+checks that a lone worker stays at work, the military alarm still
+fires and the second worker can qualify on a later alarm.
+
+### Group confirmation plan
+
+Freeze `c9dcedeb2b` against `3e586b94b2`. Keep the same
+simulator, starting settings, controls and terminal checks as in
+the earlier comparison. The only change in the staged policies
+is `militia.lua` on the seat being tested. This candidate moves
+two to six eligible farmers or leaves them alone. All predictors
+and the cooldown are otherwise unchanged. Keep the previous
+comparison as development data for this new rule.
+
+Use the 64 fresh Prehistoric starts 50101–50164 in `FARM_GROUPS`
+from [coverage_check.py](../../tools/classic_ai/coverage_check.py).
+Run 150 minutes on Small Continental at Medium, with Standard
+Low for remainders one and two modulo four and Standard High
+otherwise. Leave the four different starts 50165–50168 as
+separate checks. Play the original mirror and change each seat
+in turn with `--match-opponent-civ`. Repeat each game with
+callback profiling and compare settings, script hashes, checks,
+orders and outcomes.
+
+**Primary measure.** For each seat's first accepted move, verify
+the exact worker list and command and the unchanged prefix.
+Compare deaths on the map among those workers in the following
+five minutes. Average the paired changes within each active map
+before combining maps. Report the mean, median, counts by sign,
+two-sided sign test and range when omitting one map. Report the
+full panel with quiet seats assigned zero effect separately.
+Do not silently count a missing observation as survival. Show
+short follow-up, unexplained changes, callbacks that exceed the
+budget and off-map removals.
+
+A useful rescue should improve survival on more maps than it
+harms and survive dropping the best map. Check the workers'
+deliveries, where they go next, the other citizens' casualties
+and total military losses before attributing value to a move.
+Report the same one-, five- and ten-minute checks and common
+game windows as above. In particular check for a shift of danger
+to undefended farmers, a food collapse or repeated assignment
+to surplus wood. These tests can justify movement of one crew.
+A change in the broader win rate needs a separate test.
