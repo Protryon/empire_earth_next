@@ -128,8 +128,9 @@ last common sample.
 The [second comparison](results/classic_shore_lethal.csv) changed
 nine games. Five remained identical through the end. Of the 29
 people in the [first crews](results/classic_shore_lethal_crews.csv)
-12 died in five minutes in the original games and seven after
-recall. In that time they delivered 600 wood in the original and
+12 died in combat in five minutes in the original games and five
+after recall. Two more workers entered buildings after the move.
+In that time they delivered 600 wood in the original and
 128 with the new rule. Other deliveries went from zero to 34.
 In the [full games](results/classic_shore_lethal_contacts.csv)
 total enemy kills of workers dropped from 2,642 to 2,532.
@@ -146,6 +147,16 @@ exchange, −152 exchange adjusted for income with stored wood
 discounted and −92 economic margin excluding wood. All five
 median changes were zero. Seat one on 3920 went from timeout to
 loss. Seat two on 3927 went from loss to timeout.
+
+The first crew reader counted removals at coordinates
+`−10000, −10000` as deaths. Some are citizens used for
+building upgrades. Rechecking the eight forest and shore reports
+against the original logs changed five rows. The tables now record
+on-map deaths, confirmed enemy kills and off-map removals
+separately. In the broader watch with a work pause, five-minute
+deaths in the first crews fell from 12 to two. Six other people
+went off the map. This correction leaves the ship kill and
+town combat reports unchanged.
 
 To repeat the pilots apply `shorehit` or `shorerest` after
 `shorescan` on the five starts with a move in the earlier watch

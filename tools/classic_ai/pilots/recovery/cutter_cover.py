@@ -45,17 +45,25 @@ def moves(lines, seat, end):
 def outcomes(lines, seat, start, stop, ids):
     """Only the original IDs count. Track each person's actual credits after the alarm."""
     lost, resumed = {}, {}
+    off_map, combat = set(), set()
     deposits = Counter()
     for ms, verb, body in events(lines, seat, stop):
         if ms < start:
             continue
-        if verb == "next.death" and body.startswith("unit=citizen "):
+        if verb == "next.death" and body.startswith(("unit=citizen ", "unit=female_citizen ")):
             r = kv(body)
             unit = int(r["id"])
             if unit in ids:
-                if unit in lost:
+                if unit in lost or unit in off_map:
                     raise ValueError("repeated cutter death")
-                lost[unit] = ms - start
+                # A citizen who enters a building can be removed from
+                # the map with a stale attacker still on the record.
+                if stone_profile.local_duel.game_log.off_map_citizen(" " + body + " "):
+                    off_map.add(unit)
+                else:
+                    lost[unit] = ms - start
+                    if r.get("killer", "").startswith(f"{3-seat}:"):
+                        combat.add(unit)
         elif verb == "next.cmd" and body.startswith("gather "):
             r = kv(body)
             unit = int(r["first"])
@@ -65,10 +73,11 @@ def outcomes(lines, seat, start, stop, ids):
             r = kv(body)
             unit = int(r["unit"])
             if unit in ids:
-                if unit in lost:
-                    raise ValueError("credit after death")
+                if unit in lost or unit in off_map:
+                    raise ValueError("credit after removal")
                 deposits["wood" if r["res"] == "3" else "other"] += int(r["amount"])
-    return dict(dead=len(lost), first_death_ms=min(lost.values(), default=None), gather_orders=len(resumed),
+    return dict(dead=len(lost), combat_dead=len(combat), off_map=len(off_map),
+                first_death_ms=min(lost.values(), default=None), gather_orders=len(resumed),
                 last_first_gather_ms=max(resumed.values(), default=None), wood=deposits["wood"],
                 other=deposits["other"])
 

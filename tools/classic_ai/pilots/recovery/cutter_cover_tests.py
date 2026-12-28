@@ -29,13 +29,24 @@ class Shelter(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 list(audit.moves(bad, 2, 500))
 
+    def test_separate_garrison_removals_and_combat(self):
+        rows = [line(12, "next next.death unit=citizen x=-10000 y=-10000 killer=1:archer:s id=1"),
+                line(13, "next next.death unit=citizen x=-10000 y=-10000 killer=-1:-:- id=2"),
+                line(14, "next next.death unit=citizen x=1 y=5 killer=1:archer:s id=3"),
+                line(15, "next next.death unit=female_citizen x=7 y=9 killer=1:archer:s id=4")]
+        out = audit.outcomes(rows, 2, 10, 15, {1, 2, 3, 4})
+        self.assertEqual((out["dead"], out["combat_dead"], out["off_map"]), (2, 2, 2))
+        self.assertEqual(out["first_death_ms"], 4)
+        only = audit.outcomes(rows, 2, 10, 13, {1, 2})
+        self.assertIsNone(only["first_death_ms"])
+
     def test_same_workers_on_same_clock(self):
         game = [line(2, "- deposit unit=1 res=3 amount=15"), line(10, "- deposit unit=1 res=3 amount=30"),
                 line(11, "next next.cmd gather n=1 first=2 result=ok"),
                 line(12, "- deposit unit=3 res=3 amount=10"), line(13, "- deposit unit=2 res=5 amount=5"),
                 line(15, "next next.death unit=citizen id=1"), line(16, "- deposit unit=1 res=3 amount=1")]
         result = audit.outcomes(game, 2, 10, 15, {1, 2})
-        self.assertEqual(result, dict(dead=1, first_death_ms=5, gather_orders=1, last_first_gather_ms=1,
+        self.assertEqual(result, dict(dead=1, combat_dead=0, off_map=0, first_death_ms=5, gather_orders=1, last_first_gather_ms=1,
                                       wood=30, other=5))
         with self.assertRaises(ValueError):
             audit.outcomes(game, 2, 10, 16, {1, 2})
