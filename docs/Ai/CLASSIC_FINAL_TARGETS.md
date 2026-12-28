@@ -285,3 +285,45 @@ Require matching command and tick histories outside failures.
 Report any remaining errors, peak charges and how often a shore
 search actually reaches its second site. The check covers the
 builder selection. It cannot show stronger play.
+
+### Builder results
+
+**Use the shared reach test.** On the checkpoint it restored
+an accepted navy yard order at 11,401,370 ms. Worker 16778821
+started foundation 16785107. The first 151 commands matched the
+old replay. The callback used 1,062,838 instructions in a metered
+repeat. Applying the fix to just the old controller, to the tested
+release and to the metered release produced the same 141 tick
+checks and 311 commands through 11,460 seconds.
+
+Each fresh map has five runs. Use `--profile` for the two regular
+versions and their two metered repeats. The fifth uses the fixed
+version with a diagnostic print at the call to `common_shore_crew`
+to record whether it returned a representative. These counts measure
+visits to a second site, including repeated attempts by the same
+town. They do not count sites rejected by the reach test.
+
+| Map | Second-site checks | Dock starts | Navy yard starts |
+| --- | ---: | ---: | ---: |
+| 49301 | 1 | 8 | 0 |
+| 49302 | 0 | 7 | 0 |
+| 49303 | 0 | 4 | 0 |
+| 49304 | 1 | 7 | 0 |
+| 49305 | 2 | 7 | 2 |
+| 49306 | 3 | 4 | 4 |
+| 49307 | 4 | 6 | 8 |
+| 49308 | 467 | 12 | 11 |
+
+All 40 games completed without a script error. Every version,
+profile and diagnostic matched the same 55,430 tick samples and
+84,328 command lines across the eight maps. All 478 second-site
+checks found a common land mass. The first player on 49308
+accounted for 459. Rely on the unit tests for the mixed case.
+
+Checking the workforce adds work when the shore is accessible.
+On 49308, mean step instructions increased from 310,218 to
+311,048. Across 184,766 metered strategy steps the peak increased
+from 1,537,117 to 1,575,117. The peak on 756,356 micro calls was
+135,780 on both versions. The game still retries some searches
+often. A cheaper search is separate from deciding whether to keep
+requesting a navy yard.
