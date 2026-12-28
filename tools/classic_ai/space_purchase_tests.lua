@@ -125,6 +125,8 @@ assert(#output == 4 and view.hull_price == nil, "no carrier and none requested")
 -- Standard starts must be near the requested price before they
 -- hold metal back from a land order. A dock in the queue is not ready.
 local ready, outdated, queue
+-- Obsolete requests release the catalog price from the needs ledger.
+function ai.class(name) return {cost=prices[name]} end
 function U.class_tech(_, name)
     return {epoch=14, producible=name ~= corvette or ready, obsolete=name == corvette and outdated}
 end
