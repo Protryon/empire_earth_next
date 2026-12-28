@@ -45,7 +45,18 @@ SCOUTS = {
     48308: COVERAGE[48108],
 }
 
-STARTS = COVERAGE | SCOUTS | {n: COVERAGE[48108]._replace(minutes=20) for n in range(48203, 48207)}
+FLEETS = {
+    48401: SCOUTS[48301]._replace(minutes=210),
+    48402: SCOUTS[48302]._replace(minutes=210),
+    48403: SCOUTS[48303]._replace(minutes=150),
+    48404: SCOUTS[48304]._replace(minutes=150),
+    48405: SCOUTS[48305]._replace(minutes=120),
+    48406: SCOUTS[48307]._replace(minutes=90),
+    48407: COVERAGE[48108]._replace(minutes=75),
+    48408: COVERAGE[48108]._replace(difficulty="Medium", minutes=75),
+}
+
+STARTS = COVERAGE | SCOUTS | FLEETS | {n: COVERAGE[48108]._replace(minutes=20) for n in range(48203, 48207)}
 
 
 # Take the reading after the original callback and before logging the charge. Only use in a repeat.
@@ -110,6 +121,7 @@ def run(args, seed, role, profile):
 def activity(lines, players, profiled):
     """Track gaps while a seat still has workers and a building. A dead seat cannot stall."""
     stats = {p: dict(order_gap=0, deposit_gap=0, orders=0, deposits=0, ship_ms=None, docks=0,
+                     reported_fleet_retirements=0, fleet_paid_at_cap=0,
                      init_calls=0, step_calls=0, micro_calls=0, init_peak=0, step_peak=0, micro_peak=0)
              for p in players}
     last = {p: dict(orders=0, deposits=0) for p in players}
@@ -146,6 +158,11 @@ def activity(lines, players, profiled):
                 raise ValueError(f"unexpected profile at {ms} for p{p}")
             item[name + "_calls"] += 1
             item[name + "_peak"] = max(item[name + "_peak"], int(fields["used"]))
+        elif " next.print classic_lua army.kill " in event and event.split()[3:5] in (
+                ["army.kill", "naval"], ["army.kill", "space"]):
+            item["reported_fleet_retirements"] += int(duel.game_log.kv(event)["citizens"])
+        elif " next.print classic_lua fleet.paid " in event:
+            item["fleet_paid_at_cap"] += int(duel.game_log.kv(event)["n"])
         elif " next.print classic_lua fleet " in event:
             fleet = duel.game_log.kv(event)
             item["docks"] = max(item["docks"], int(fleet["docks"]))

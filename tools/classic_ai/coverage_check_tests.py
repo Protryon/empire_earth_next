@@ -37,6 +37,16 @@ class CoverageCheck(unittest.TestCase):
         self.assertEqual((rows[1]["orders"], rows[1]["deposits"]), (1, 1))
         self.assertEqual((rows[1]["order_gap"], rows[1]["deposit_gap"]), (629000, 230000))
 
+    def test_distinguish_fleet_reports_from_ordinary_retirement_and_deployment(self):
+        lines = [f"EE-AI 1 p1 next next.print classic_lua {body}" for body in (
+            "army.kill naval citizens=55", "army.kill space citizens=2",
+            "army.kill citizens=6 surplus=6", "fleet.paid class=s10_u_boat n=2")]
+        rows, _ = coverage.activity(lines, [1, 2], False)
+        self.assertEqual(rows[1]["reported_fleet_retirements"], 57)
+        self.assertEqual(rows[1]["fleet_paid_at_cap"], 2)
+        self.assertIsNone(rows[1]["ship_ms"])
+        self.assertEqual(rows[2]["reported_fleet_retirements"], 0)
+
     def test_fleet_requires_a_live_combat_ship(self):
         dock = "p2 next next.print classic_lua fleet docks=3 carriers=1 corvettes=0 fighters=0 capitals=0"
         lines = ["EE-AI 1000 " + dock, "EE-AI 3000 " + dock.replace("fighters=0", "fighters=2")]
