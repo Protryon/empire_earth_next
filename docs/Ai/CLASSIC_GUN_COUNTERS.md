@@ -1,5 +1,8 @@
 # What stops a gun line
 
+[Mixed formations](CLASSIC_LINE_SUPPORT.md) test how many riders
+to bring alongside infantry and when mounted guns beat heavy cavalry.
+
 A Royal Cuirassier is a good answer to a Musketeer when enough riders
 arrive together. In the open, 15 against 30 won 31 of 32 fights on
 the confirmation maps. Twelve won just three. At that lower strength
