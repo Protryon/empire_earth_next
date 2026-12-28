@@ -345,7 +345,9 @@ changed order in all 32 comparisons sent a worker to the logged
 plot, between 31 seconds and 13m49s. The eight control comparisons
 had identical commands, checks and results. The most expensive
 profiled step cost 879,322 instructions. Both sides had normal
-Hard vision and garrison assistance. No match ended early.
+Hard vision and garrison assistance. Each game reached its limit.
+The four control limits were 35, 35, 30 and 25 minutes. For them
+only, the 45-minute columns use the final sample.
 
 There were 287 extra orders to 264 distinct plots. We count a
 plot once per game and follow it for one minute after the first
