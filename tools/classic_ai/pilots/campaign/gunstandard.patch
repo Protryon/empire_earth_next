@@ -1,0 +1,12 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -79,7 +79,8 @@
+ local function old_foot(view, name)
+     if not view.gun_infantry then return false end
+     local family = R.class_of(name).family
+-    return family == 40 or family == 13 or family == 10
++    return family == 40 or family == 13 or family == 10 or family == 45
++        or family == 29 or family == 14 or family == 54 or family == 15 or family == 41
+ end
+
+ function P.worker_target(limit, jobs, boats)

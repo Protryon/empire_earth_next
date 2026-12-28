@@ -1,0 +1,61 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -4330,6 +4330,48 @@
+
+ -- Keep the training queue supplied between strategic orders. A mission
+ -- or a paid trainee already satisfies one opening in this pipeline.
++-- Only count a reported gun line that actually lists our rider as a
++-- counter. Use the largest force belonging to a single opponent.
++function P.counter_riders(view, memory, wanted)
++    if not view.gun_infantry or view.army_count < 12 then return 0 end
++    local name = lines[view.era][2]
++    local t = U.class_tech(view, name)
++    if not t or not t.producible or t.obsolete or #U.producers(view, name, true) == 0 then return 0 end
++    local kind = R.class_of(name).ai_kind
++    local known, most = {}, 0
++    for _, m in ipairs(ai.memory{enemy=true, armed=true}) do
++        local target = R.class_of(m.type)
++        if not m.building and target.family == 12 then
++            for _, counter in ipairs(target.counters or {}) do
++                if counter == kind then
++                    known[m.player] = (known[m.player] or 0) + 1
++                    most = math.max(most, known[m.player])
++                    break
++                end
++            end
++        end
++    end
++    if most < 8 then return 0 end
++    local goal = math.min(20, (most + 1) // 2)
++    local cost = U.cost(name)
++    for _, r in ipairs(RES) do
++        local price = cost[r] or 0
++        if price > 0 then goal = math.min(goal, REPLACEMENT_MINUTES * (view.income[r] or 0) // price) end
++    end
++    local have = U.production(view, name)
++    for _, item in ipairs(view.soldiers) do
++        local c = R.class_of(item.type)
++        if T.mounted[c.family] and (c.range or 0) < T.ranged_reach then have = have + item.count end
++    end
++    local waiting = U.state(memory).waiting[name] or 0
++    local need = math.min(wanted, goal - have - waiting)
++    if need <= 0 then return 0 end
++    P.request_unit(view, memory, name, need, "routine")
++    print(string.format("classic_lua army.counter name=%s seen=%d goal=%d have=%d waiting=%d order=%d",
++        name, most, goal, have, waiting, need))
++    return need
++end
++
+ function P.replenish(view, memory)
+     local name = memory.cp.favorite_land
+     local ratio = memory.t.personality.standing_army_k or 0
+@@ -4337,6 +4379,9 @@
+     local capacity = view.population_cap * (1000 - memory.t.behavior.citizen_percentage_k)
+     local wanted = P.pipeline_need(U.workers(view, memory), ratio, (capacity + 999) // 1000,
+         U.requested_military(memory), U.military_in_production_now(view))
++    if wanted > 0 and view.gun_infantry then
++        wanted = wanted - P.counter_riders(view, memory, wanted)
++    end
+     if wanted > 0 and name == SPEAR and view.era == ERA.stone
+         and memory.spears and memory.spears.mixed and U.hire_for_jobs(memory) then
+         wanted = wanted - stone_support(view, memory, wanted)

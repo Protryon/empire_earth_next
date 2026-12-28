@@ -1,0 +1,50 @@
+--- a/data/ai/classic_lua/strategy.lua
++++ b/data/ai/classic_lua/strategy.lua
+@@ -425,6 +425,39 @@
+     return "sent", sent, o.min
+ end
+
++-- Keep the smaller parties together at home until enough riders are
++-- available. Never take units out of the defense or the siege escort.
++function M.rider_party(view, ids, n, player, minimum)
++    if not view.gun_infantry then return n end
++    local names, riders, rest = ai.get(ids, {"type"}).type, {}, {}
++    local kind
++    for i, id in ipairs(ids) do
++        local c = R.class_of(names[i])
++        if T.mounted[c.family] and (c.range or 0) < T.ranged_reach then
++            riders[#riders+1], kind = id, c.ai_kind
++        else
++            rest[#rest+1] = id
++        end
++    end
++    if not kind then return n end
++    local seen = 0
++    for _, m in ipairs(ai.memory{player=player, armed=true}) do
++        local c = R.class_of(m.type)
++        if not m.building and c.family == 12 then
++            for _, k in ipairs(c.counters or {}) do
++                if k == kind then seen = seen + 1; break end
++            end
++        end
++    end
++    if seen < 8 then return n end
++    local goal = math.min(20, (seen+1)//2)
++    if #riders >= goal or #rest < minimum then return n end
++    print(string.format("classic_lua counter.wait player=%d seen=%d need=%d pool=%d rest=%d",
++            player, seen, goal, #riders, #rest))
++    for k = 1, #rest do ids[k] = rest[k] end
++    return math.min(n, #rest)
++end
++
+ function M.raid(view, memory)
+     local a, o = memory.army, ARMY.RAID
+     if o.min <= 0 or view.town_x < 0 then return "unavailable" end
+@@ -479,6 +512,7 @@
+         if n < o.min - o.keep then return "cover", n, o.min - o.keep end
+     end
+     if n <= 0 then return "cover" end
++    if not x then n = M.rider_party(view, ids, n, e.player, o.min - o.keep) end
+     for k = available, n + 1, -1 do ids[k] = nil end
+     local sent = ARMY.send_raid(view, memory, pool, ids, e, warning, x, y)
+     return "sent", sent, x and 7 or o.min - o.keep
