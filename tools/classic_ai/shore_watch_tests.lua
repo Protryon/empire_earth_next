@@ -241,4 +241,13 @@ R.begin_step(view)
 review()
 assert(moves[#moves]=="2,9,10,11" and not rm.ashore[1])
 units[1].target, units[2].target = nil, nil
+
+-- The tree is beyond range, but a straight walk west would stay
+-- alongside a ship to the south. Avoid giving that gather order.
+ship.x, ship.y, budget = 30, 30, 10
+rm.tree_losses[303].avoid = 900000
+ai.gatherers = function() return {[safe]=4, [305]=6, [old_tree]=4}, {[1]=old_tree} end
+local attempts = #moves
+again(848000)
+assert(#accepted==2 and #moves==attempts+1 and moves[#moves]=="1,9,10,11")
 print("Classic coastal wood crew checks passed")

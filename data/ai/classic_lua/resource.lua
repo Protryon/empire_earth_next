@@ -1361,7 +1361,12 @@ local function sheltered_tree(view, memory, worker, exposed, ship)
         -- walk, provided the same safety checks still pass.
         local current = worker.target == t.id
         local rank = current and -1 or home + walk
+        -- Avoid sending a worker sideways along the shoreline. Keep the
+        -- new heading within 60 degrees of directly away from the gun.
+        local dx, dy = worker.x - ship.x, worker.y - ship.y
+        local away = (t.x - worker.x)*dx + (t.y - worker.y)*dy
         if walk <= 24^2 and (not score or rank < score)
+                and (current or (away > 0 and 4 * away^2 >= (dx^2 + dy^2) * walk))
                 and (current or has_room(memory, t))
                 and ai.reach(worker.x, worker.y, t.x, t.y)
                 and M.travel_clear(memory, worker, t, "gather", true) then
