@@ -484,6 +484,17 @@ function M.raid(view, memory)
     return "sent", sent, x and 7 or o.min - o.keep
 end
 
+-- Once the last opponent has no known buildings left, an armed
+-- scout can finish an exposed survivor without diverting a guard.
+local SCOUT_SCAN_MS = 3000
+function M.sweep(view, memory)
+    if view.era < ERA.bronze or view.threat_strength ~= 0 or not memory.ex or #memory.ex.ids == 0
+            or not view.enemies or #view.enemies ~= 1 or Dispatch.home_under_attack(memory) then return end
+    local e = view.enemies[1]
+    if (e.town_x or -1) < 0 or #ai.memory{player=e.player, buildings=true, limit=1} > 0 then return end
+    EXPLORE.intercept(memory, e.player)
+end
+
 function M.navy(view, memory)
     local s = SEA.move(view, memory)
     if not s or view.time - (s.check_t or 0) < SEA.RAID.check_ms then return end
@@ -630,6 +641,7 @@ function M.step(view, memory)
     P.forecast(view, memory)
     E.update(view, memory)
     EXPLORE.step(view, memory)
+    if view.time % SCOUT_SCAN_MS < 1000 then M.sweep(view, memory) end
     M.direct_forces(view, memory)
     P.step(view, memory)
 

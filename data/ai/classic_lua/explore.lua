@@ -107,6 +107,55 @@ local function canine(view, memory, ex)
     return true
 end
 
+-- A scout can pass an unarmed survivor without fighting. Check a
+-- bounded list in its own sight. Ground scouts must have a route.
+-- See docs/Ai/CLASSIC_FINAL_TARGETS.md for the two approaches.
+local CONTACTS = 8
+local function exposed(memory, u, player)
+    local near = {u.x, u.y, u.sight // 100}
+    for _, id in ipairs(ai.seen{player=player, enemy=true, near=near, limit=CONTACTS}) do
+        local t = R.unit(id)
+        if t and (t.category == "soldier" or t.category == "citizen" or t.category == "priest")
+                and (t.attack or 0) == 0 and D.objective_ready(memory, t.x, t.y)
+                and ai.can_hurt(u.type, t.type) and (u.category == "ship" or ai.reach(u.x, u.y, t.x, t.y)) then
+            return t
+        end
+    end
+end
+
+function M.intercept(memory, player)
+    local ex = memory.ex
+    for _, id in ipairs(ex.ids) do
+        local u = R.unit(id)
+        if u and u.player == memory.me and (u.category == "ship" or u.category == "soldier")
+                and not u.inside and (u.attack or 0) > 0
+                and (u.action == "idle" or u.action == "move" or u.action == "explore") then
+            local t = exposed(memory, u, player)
+            if t then
+                local result = ai.attack({u.id}, t.id)
+                print(string.format("classic_lua sweep.scout id=%d target=%d class=%s at=%d,%d result=%s",
+                    u.id, t.id, t.type, t.x, t.y, result))
+                if result == "ok" then
+                    ex.interrupted = ex.interrupted or {}
+                    ex.interrupted[u.id] = ex.interrupted[u.id] or {u.x, u.y}
+                    R.touch(u.id)
+                end
+            elseif u.action == "idle" and ex.interrupted and ex.interrupted[u.id] then
+                -- After a chase, pass the point where we first fired
+                -- once before exploring elsewhere. Never target fog.
+                local origin = ex.interrupted[u.id]
+                if origin ~= "returning" and (origin[1] ~= u.x or origin[2] ~= u.y)
+                        and ai.move({u.id}, origin[1], origin[2]) == "ok" then
+                    ex.interrupted[u.id] = "returning"
+                else
+                    ex.interrupted[u.id] = nil
+                    ai.explore({u.id})
+                end
+            end
+        end
+    end
+end
+
 function M.step(view, memory)
     local cp = memory.cp
     local ex = memory.ex
@@ -115,17 +164,25 @@ function M.step(view, memory)
         memory.ex = ex
     end
     local opening = memory.spears and view.era == ERA.prehistoric
-    if view.time < ex.next or not (cp.explore_enabled or opening) then
-        return
-    end
-    ex.next = view.time + 30000
-    local keep = {}
+    local active = cp.explore_enabled or opening
+    if view.time < ex.next or (not active and view.time % 30000 >= 1000) then return end
+    -- An upgrade forwards the old ID temporarily. Keep the new one
+    -- before the old lookup expires. A conversion can also forward.
+    local keep, seen, interrupted = {}, {}, nil
     for _, id in ipairs(ex.ids) do
-        if R.unit(id) ~= nil then
-            keep[#keep + 1] = id
+        local u = R.unit(id)
+        if u and u.player == memory.me and not seen[u.id] then
+            seen[u.id] = true
+            keep[#keep + 1] = u.id
+            if ex.interrupted and (ex.interrupted[id] or ex.interrupted[u.id]) then
+                interrupted = interrupted or {}
+                interrupted[u.id] = ex.interrupted[id] or ex.interrupted[u.id]
+            end
         end
     end
-    ex.ids = keep
+    ex.ids, ex.interrupted = keep, interrupted
+    if not active then return end
+    ex.next = view.time + 30000
     local land, sea, air, space = 0, 0, 0, 0
     for _, id in ipairs(ex.ids) do
         local u = R.unit(id)
@@ -185,6 +242,7 @@ function M.step(view, memory)
             if stance ~= nil then
                 ai.stance({id}, stance)
             end
+            if ex.interrupted then ex.interrupted[id] = nil end
             ai.explore({id})
         end
     end
