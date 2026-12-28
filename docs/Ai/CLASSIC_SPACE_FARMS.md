@@ -283,3 +283,11 @@ workers, food balances, gold and iron, military spending and
 civilian losses at 15 and 45 minutes. A safety or dispatch
 failure needs investigation. This is a construction test. A
 strategic claim needs long games with the selected budget.
+
+The profiling replay also reports each robotic plot's ID,
+first observed hit points, progress past one hit point and
+completion or disappearance. Check for progress and completion
+on the same plot within 60 seconds after its first local order.
+Separate plots already in progress and requests too near the
+end to observe. This establishes whether anyone did the work,
+not which citizen finished it.
