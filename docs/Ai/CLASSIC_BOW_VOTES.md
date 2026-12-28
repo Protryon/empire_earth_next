@@ -358,3 +358,6 @@ seen after that initial scan and lost within two minutes of
 appearing. To rerun, give `battle_posts.py` the game directory,
 the earlier 15-game order table, a new output path and the
 mappings `midsteel=rankbase midwhole=rankwhole`.
+
+[Replay the first cannon attack](CLASSIC_SCREENED_GUNS.md) to
+separate the reserve order from the earlier purchase decision.

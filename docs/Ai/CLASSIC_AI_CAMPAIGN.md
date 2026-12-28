@@ -1,5 +1,9 @@
 # Classic AI campaign
 
+[Defending against screened guns](CLASSIC_SCREENED_GUNS.md)
+replays the reserve's first response to a cannon. Follow the
+troops beyond the order boundary and check what survives at home.
+
 [Standing archers](CLASSIC_BOW_LINE.md) and [the local counter
 table](CLASSIC_BOW_VOTES.md) compare spending on infantry,
 bows and riders before the Renaissance. [Paying for a first

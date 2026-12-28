@@ -1,0 +1,14 @@
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -683,8 +683,10 @@
+                 table.remove(cands, i)
+                 for _, u in ipairs(recs) do
+                     local shot = cands.shots and cands.shots[u.id]
++                    local counter = g.role == "pool" and weapons[t.type] and weapons[u.type]
++                    local focus = counter and (g.aims[u.id] or u.target) or u.target
+                     if not M.committed[u.id] and (u.attack or 0) > 0
+-                            and (not shot or u.target ~= shot.u.id)
++                            and (not shot or focus ~= shot.u.id)
+                             and ((u.range or 0) >= 150 or (c.kind ~= "ship" and c.kind ~= "boat"))
+                             and (d2(u.x, u.y, t.x, t.y) * 10000 <= (u.range or 0)^2
+                                 or (g.role == "pool" and weapons[t.type] and weapons[u.type] and true))

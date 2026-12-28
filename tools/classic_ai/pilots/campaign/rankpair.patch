@@ -1,0 +1,32 @@
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -898,6 +898,29 @@
+         ai.move(waiting, tx, ty, {forced=true})
+         g.cover_t = ai.time() + 4000
+     end
++    if home and g.role == "pool" and cands.shots and not guards and (g.counter_step or 0) <= home.time then
++        local guns = require("lib.tactics").SIEGE
++        local front, dist
++        for _, u in ipairs(recs) do
++            local shot = cands.shots[u.id]
++            if shot and guns[shot.u.type] and guns[u.type] then
++                local d = d2(shot.u.x, shot.u.y, u.x, u.y)
++                if not dist or d < dist then front, dist = u, d end
++            end
++        end
++        if front then
++            local walk = {}
++            for _, u in ipairs(recs) do
++                if not g.aims[u.id] and not M.committed[u.id] and not guns[u.type] and (u.attack or 0) > 0
++                        and not near(front.x, front.y, u.x, u.y, 3) and #walk < 6 then walk[#walk+1] = u.id end
++            end
++            if #walk > 0 then
++                ai.move(walk, front.x, front.y, {forced=true})
++                print(string.format("classic_lua counter.guard gun=%d at=%d,%d n=%d", front.id, front.x, front.y, #walk))
++                g.counter_step = home.time + 4000
++            end
++        end
++    end
+     if guards then rally_guards(g, guards, line, home, cands) end
+     return fighting, land, waiting or line
+ end

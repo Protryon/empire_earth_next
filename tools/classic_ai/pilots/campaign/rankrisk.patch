@@ -1,0 +1,31 @@
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -548,18 +548,26 @@
+     -- A reserve can acquire soldiers far from town. Count members
+     -- inside the rally area, including its three-tile assembly margin.
+     local counted, support = {}, 0
++    local needed = (line.guns + 1) // 2
++    if g.role == "pool" and line.guns >= 12 then
++        local exposed = 0
++        for _, u in ipairs(recs) do
++            if not M.committed[u.id] and fire.exposed(line, u) then exposed = exposed + 1 end
++        end
++        if exposed * 2 >= #recs then needed = line.guns end
++    end
+     for _, u in ipairs(recs) do
+         if not M.committed[u.id] and (u.attack or 0) > 0
+                 and near(u.x, u.y, view.town_x, view.town_y, M.ENGAGE + 3) then
+             counted[u.id], support = true, support + 1
+         end
+     end
+-    if 2 * support >= line.guns then return end
++    if support >= needed then return end
+     local front = line.front
+     for _, id in ipairs(ai.units{category="soldier", armed=true, near={front.x, front.y, fire.RADIUS}}) do
+         if not counted[id] then
+             support = support + 1
+-            if 2 * support >= line.guns then return end
++            if support >= needed then return end
+         end
+     end
+     line.support = support

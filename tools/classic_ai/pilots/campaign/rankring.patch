@@ -1,0 +1,44 @@
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -638,6 +638,30 @@
+ -- its post. Neither circle is permission to chase into tower fire.
+ -- Keep shots already in range. Defend an overrun post or the home
+ -- center even when it is covered by a hostile fort.
++-- Military orders stop at the post boundary, but the troops guarding
++-- a gun just inside that boundary can be visible on the other side.
++local function screened_guns(defs, cands, view)
++    local weapons = require("lib.tactics").SIEGE
++    for _, c in ipairs(cands) do
++        local gun = c.u
++        if weapons[gun.type] and not near(gun.x, gun.y, view.town_x, view.town_y, 16)
++                and not defended(defs, gun.x, gun.y) then
++            local area = {gun.x, gun.y, 8}
++            local enemy = ai.seen{enemy=true, armed=true, category="soldier", near=area}
++            if #enemy >= 5 then
++                local n = 0
++                for _, id in ipairs(enemy) do
++                    local u = ai.unit(id)
++                    if u and not u.inside and not weapons[u.type] then n = n + 1 end
++                end
++                if n >= 4 and n > #ai.units{armed=true, category="soldier", near=area} then
++                    defs[#defs+1] = {x=gun.x, y=gun.y, r=8}
++                end
++            end
++        end
++    end
++end
++
+ local function guard_targets(g, recs, cands, view)
+     if g.task ~= "defend" or (g.role ~= "army" and g.role ~= "pool")
+             or g.air or g.sea or g.crossing or g.x < 0 or view.town_x < 0 then return end
+@@ -648,7 +672,9 @@
+         if not near(t.x, t.y, view.town_x, view.town_y, 16) then
+             if not towers then
+                 towers = defences_near(g.cx, g.cy, M.LEASH_SCAN, 2)
+-                if #towers == 0 or defended(towers, g.x, g.y) then return end
++                if defended(towers, g.x, g.y) then towers = {} end
++                if g.role == "pool" then screened_guns(towers, cands, view) end
++                if #towers == 0 then return end
+             end
+             if defended(towers, t.x, t.y) then
+                 cands.protected = cands.protected or {}

@@ -1,0 +1,20 @@
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -665,6 +665,7 @@
+ local function guard_targets(g, recs, cands, view)
+     if g.task ~= "defend" or (g.role ~= "army" and g.role ~= "pool")
+             or g.air or g.sea or g.crossing or g.x < 0 or view.town_x < 0 then return end
++    local weapons = require("lib.tactics").SIEGE
+     local towers
+     for i = #cands, 1, -1 do
+         local c = cands[i]
+@@ -685,7 +686,8 @@
+                     if not M.committed[u.id] and (u.attack or 0) > 0
+                             and (not shot or u.target ~= shot.u.id)
+                             and ((u.range or 0) >= 150 or (c.kind ~= "ship" and c.kind ~= "boat"))
+-                            and d2(u.x, u.y, t.x, t.y) * 10000 <= (u.range or 0)^2
++                            and (d2(u.x, u.y, t.x, t.y) * 10000 <= (u.range or 0)^2
++                                or (g.role == "pool" and weapons[t.type] and weapons[u.type] and true))
+                             and ai.can_hurt(u.type, t.type) then
+                         cands.shots = cands.shots or {}
+                         cands.shots[u.id] = c

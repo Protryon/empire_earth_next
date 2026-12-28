@@ -1,0 +1,31 @@
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -646,11 +646,24 @@
+         local c = cands[i]
+         local t = c.u
+         if not near(t.x, t.y, view.town_x, view.town_y, 16) then
+-            if not towers then
++            if towers == nil then
+                 towers = defences_near(g.cx, g.cy, M.LEASH_SCAN, 2)
+-                if #towers == 0 or defended(towers, g.x, g.y) then return end
+-            end
+-            if defended(towers, t.x, t.y) then
++                if #towers == 0 or defended(towers, g.x, g.y) then towers = false end
++            end
++            local protected = towers and defended(towers, t.x, t.y)
++            if not protected and g.role == "pool" and require("lib.tactics").SIEGE[t.type] then
++                local area = {t.x, t.y, 8}
++                local targets = ai.seen{enemy=true, armed=true, category="soldier", near=area}
++                if #targets >= 5 then
++                    local escort = 0
++                    for _, id in ipairs(targets) do
++                        local u = ai.unit(id)
++                        if u and not u.inside and not require("lib.tactics").SIEGE[u.type] then escort = escort + 1 end
++                    end
++                    protected = escort >= 4 and escort > #ai.units{category="soldier", armed=true, near=area}
++                end
++            end
++            if protected then
+                 cands.protected = cands.protected or {}
+                 cands.protected[t.id] = true
+                 table.remove(cands, i)

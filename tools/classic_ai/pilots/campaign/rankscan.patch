@@ -1,0 +1,21 @@
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -553,6 +553,18 @@
+                 and near(u.x, u.y, view.town_x, view.town_y, M.ENGAGE + 3) then
+             counted[u.id], support = true, support + 1
+         end
++    end
++    if g.role == "pool" and view.time > 10400000 and line.guns >= 6 then
++        local foot, shots, exposed, close = 0, 0, 0, 0
++        for _, u in ipairs(recs) do
++            if not M.committed[u.id] and (u.attack or 0) > 0 then
++                if (u.range or 0) >= 150 then shots = shots + 1 else foot = foot + 1 end
++                if fire.exposed(line, u) then exposed = exposed + 1 end
++                if fire.distance2(u, line.front) <= (line.reach + 100)^2 then close = close+1 end
++            end
++        end
++        print(string.format("classic_lua guard.line id=%d n=%d support=%d guns=%d at=%d,%d front=%d,%d reach=%d foot=%d shots=%d exposed=%d close=%d type=%s",
++            g.id, #recs, support, line.guns, g.x, g.y, line.front.x, line.front.y, line.reach, foot, shots, exposed, close, line.front.type))
+     end
+     if 2 * support >= line.guns then return end
+     local front = line.front
