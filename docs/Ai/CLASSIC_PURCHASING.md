@@ -343,3 +343,51 @@ A focused experiment writes both modules. With `--focus all` only the
 epoch module changes. The scorer reconstructs the overlay from the
 opponent's copies. For an older one-file policy, supply its original
 `main.lua` or `strategy.lua` instead.
+
+## What a construction start means
+
+A successful return from `start_building` removes the request and
+its reserved cost. The old trace counted every removal as a new
+foundation. On 48605 player two actually ordered two granaries in
+the first 90 minutes. The trace reported 42.
+
+Starting at `554362fa6b`, queued construction prints one of three
+messages when a request leaves the queue.
+
+- `build.start` means a builder got an accepted build order.
+- `build.resume` assigns a worker to an existing plot through the
+  repair command.
+- `build.drop` records the reason the request was removed without
+  starting work. A request retained for another attempt has no such
+  marker.
+
+For all accepted builds, including direct storage orders outside
+the queue, count `next.cmd build` with `result=ok` by object row.
+It can still stall or be destroyed. Check the finished building
+separately. For older logs, treat `build.start` as a queue event
+and check the actual command before counting a new building.
+[Local bank](../../tools/classic_ai/local_bank.py) now counts
+temples from commands. [Worker orders](../../tools/classic_ai/worker_orders.py)
+and [territory](../../tools/classic_ai/territory.py) understand the
+old and new plot messages.
+
+### Construction audit
+
+On 48605–48608, the 758 old messages represented 630 new builds,
+43 assignments to existing plots, 69 drops without a builder and
+16 with no plot. Another 74 accepted orders were outside the queue.
+Replaying the new trace preserved all 25,059 checks and 30,242
+commands. The old 49001–49032 release mirrors, excluding interrupted
+49022, had 100 temple messages for 76 orders and 873 granary
+messages for 619 orders. The counts for 181 docks and 18 yards
+held up. So did the 55 docks and 25 yards in the shoreline check
+on 49301–49308. The six human playtests agreed on all 13 temples
+and 67 granaries.
+
+For independent verification use the eight `RECEIPTS` starts
+49601–49608 in [coverage_check.py](../../tools/classic_ai/coverage_check.py).
+Compare mirrors of `6d0514e7b0` and `554362fa6b` both with and
+without profiling. Require identical commands and simulation checks
+and match each new start or resume to the last accepted command
+for that same player and instant, checking the class for new builds.
+Check that drops and resumed plots account for the change in totals.
