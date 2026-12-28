@@ -1143,6 +1143,9 @@ local function select_units(view, memory, kind, target, naval, domain)
     end
     local numLand = count - numSea - numAir
     local held, slots = {}, {}
+    -- Retain the source of a slot through the battery mix. A favorite
+    -- drawn later in the same selection can have the same class.
+    local counter_picks = view.gun_infantry and kind == 0 and {} or nil
     -- AllocateHeldUnits: the most common classes first (up to 9 classes), each domain within its count
     if held_n > 0 then
         local counts = {}
@@ -1291,6 +1294,7 @@ local function select_units(view, memory, kind, target, naval, domain)
                     (b.siege_weapon_percentage_k * numLand + 999) // 1000)
                 for _, name in ipairs(got) do
                     slots[#slots + 1] = name
+                    if counter_picks then counter_picks[#slots] = name end
                 end
             end
         end
@@ -1338,7 +1342,8 @@ local function select_units(view, memory, kind, target, naval, domain)
             end
         end
     end
-    return {count = count, held = held, slots = slots, strength = strength, sea_k = sea_k, air_k = air_k}
+    return {count = count, held = held, slots = slots, strength = strength, sea_k = sea_k, air_k = air_k,
+            counter_picks = counter_picks}
 end
 
 -- CheckNaval's selection: `count` units, all at sea (no sea class: they go to land, as AllocateFavoriteUnits moves
@@ -1569,6 +1574,7 @@ local function create_group(view, memory, kind, mission, target, why, naval, dom
         and not domain and not preset and U.hire_for_jobs(memory) then
         plan_battery(view, target, sel)
     end
+    if mission ~= 2 then sel.counter_picks = nil end
     local needs = M.dispatch.needs(view)
     needs.formations = needs.formations or {}
     needs.formations[#needs.formations+1] = sel
@@ -1596,9 +1602,10 @@ local function create_group(view, memory, kind, mission, target, why, naval, dom
         end
         return d
     end
-    for _, name in ipairs(sel.slots) do
+    for i, name in ipairs(sel.slots) do
         local part = parts[part_of(cls(name))]
-        part.slots[#part.slots + 1] = {c = name, asked = false}
+        local counter = sel.counter_picks and sel.counter_picks[i] == name or nil
+        part.slots[#part.slots + 1] = {c = name, asked = false, counter = counter}
     end
     for _, c in ipairs(sel.held) do
         local part = parts[part_of(cls(c.type))]

@@ -1753,17 +1753,35 @@ end
 -- Matching open orders to dispatch
 ----------------------------------------------------------------------------------
 
+-- Keep a small mounted counter chosen for this enemy. A vacant
+-- favorite or a rider from an obsolete line still becomes infantry.
+local function line_slot(view, name, counter, kept)
+    if not replace_line(view, name) then return name, kept end
+    if counter and kept < 4 and name == lines[view.era][2] then
+        local tech = U.class_tech(view, name)
+        if tech and tech.producible and not tech.obsolete then return name, kept + 1 end
+    end
+    return view.gun_infantry, kept
+end
+
 -- Use any veterans who filled the formation before this pass. Change
 -- only open slots and unpaid routine orders. The ordinary reconciliation
 -- below reprices each mission and credits any paid gun infantry.
 local function modernize(view, memory, groups, um)
     local changed, released = 0, 0
     for _, g in ipairs(groups) do
+        local kept = 0
         for _, slot in ipairs(g.slots or {}) do
-            if replace_line(view, slot.c) then
-                slot.c = view.gun_infantry
+            local name = slot.c
+            slot.c, kept = line_slot(view, name, g.mission == 2 and slot.counter, kept)
+            if name ~= slot.c then
+                slot.counter = nil
                 changed = changed + 1
             end
+        end
+        if kept > 0 and not g.counter_picks then
+            g.counter_picks = kept
+            print(string.format("classic_lua counter.pick id=%d name=%s n=%d", g.id, lines[view.era][2], kept))
         end
     end
     for _, list in ipairs(um.req) do
@@ -4513,9 +4531,11 @@ function P.improve_army(view, memory, sel)
     if not memory.cp.improve_enabled or (memory.t.difficulty or 0) == 0 then
         return
     end
-    local classes, seen = {}, {}
-    for _, name in ipairs(sel.slots) do
-        if replace_line(view, name) then name = view.gun_infantry end
+    local classes, seen, kept = {}, {}, 0
+    for i, original in ipairs(sel.slots) do
+        local counter = sel.counter_picks and sel.counter_picks[i] == original
+        local name
+        name, kept = line_slot(view, original, counter, kept)
         if not seen[name] then
             seen[name] = true
             classes[#classes + 1] = name

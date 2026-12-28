@@ -75,4 +75,28 @@ reconcile(true)
 assert(um.waiting[musket] == 2 and um.waiting[gun] == 0 and rm.needs.iron == 80)
 assert(um.waiting[sharp] == 1 and rm.needs.gold == 150)
 assert(raid.slots[1].c == musket and not raid.slots[1].asked)
+-- Preserve the role of an explicit counter without keeping an old
+-- favorite, spending twice on paid riders or restoring a stale order.
+raid.id, raid.slots = 17, {{c=rider}, {c=pike, counter=true}}
+for i=1,6 do raid.slots[#raid.slots+1] = {c=rider, counter=true} end
+paid[rider] = 1
+wanted = reconcile(false)
+assert(wanted.raid[rider] == 4 and wanted.raid[musket] == 4)
+assert(raid.slots[1].c == musket and raid.slots[2].c == musket)
+assert(raid.counter_picks == 4 and um.waiting[rider] == 3)
+assert(raid.slots[6].counter and not raid.slots[7].counter)
+reconcile(false)
+assert(um.waiting[rider] == 3)
+reconcile(true)
+assert(um.waiting[rider] == 0 and paid[rider] == 1 and raid.slots[3].c == rider)
+reconcile(false)
+assert(um.waiting[rider] == 3)
+tech[rider].obsolete = true
+wanted = reconcile(false)
+assert(wanted.raid[rider] == 0 and um.waiting[rider] == 0 and wanted.raid[musket] == 8)
+tech[rider].obsolete = false
+home.slots = {{c=rider, counter=true}}
+wanted = reconcile(false)
+assert(wanted.defense[musket] == 1 and not wanted.defense[rider])
+
 print("gun infantry order tests passed")
