@@ -70,3 +70,72 @@ for any player gaining zero food through the first 15 minutes despite
 previously gathering some. Investigate later setbacks even if the new
 worker delivered. These starts test the job assignment. They cannot
 establish an improvement in wins.
+
+## Two development replays
+
+Both reruns used Low resources. Only the tested seat's `econ.lua`
+changed in the loaded scripts. The first order difference was a gather
+in both games. All earlier ticks and commands matched. The registered
+outcomes in the [release comparison](CLASSIC_RELEASE_COVERAGE.md)
+stay as played.
+
+| Test seat against December 19 | Food delivered by minute 30 | First Copper census | Result before | Result with the fix |
+| --- | ---: | ---: | --- | --- |
+| 49013 seat one | 0 to 2,350 | Never to 47m | Lost 69m43s | Won 107m26s |
+| 49017 seat two | 1,690 to 1,900 | 72m to 59m30s | Lost 126m29s | Won 177m13s |
+
+On 49013 the first credit came at 196,756 ms. The extended game
+matched all 1,760 tick samples and 561 orders from the 25-minute
+pilot. On 49017 the first 832 orders matched. After 1,524 identical
+tick samples the gather target changed from 202 to 23 at 1,299,592 ms.
+The two wins show that recovery was possible. Both maps came from
+losses and the later fights used different draws. Do not add these
+rematches to the win count.
+
+## Fresh results
+
+Make the correction the default for disconnected workers. It fixed
+the empty food queue. There was no new stall. These openings provide
+little evidence that average income improves.
+
+All 24 duplicate controls matched. Across 48 seat comparisons,
+45 had identical tick and command histories. The other three
+matched up to the first changed command. Every tested
+seat reached Stone and credited food within 302 seconds under both
+policies. These are ordinary deposit credits through the stated
+minute. A census after the cutoff can include a later delivery.
+
+| Across 48 tested seats | Previous | Fixed | Mean change per map after averaging seats |
+| --- | ---: | ---: | ---: |
+| First food, mean seconds | 186.0 | 183.0 | −3.0 |
+| Delivered food by minute 10 | 26,228 | 26,401 | +3.6 |
+| Delivered food by minute 15 | 60,632 | 60,655 | +0.5 |
+| Delivered food by minute 30 | 182,947 | 182,731 | −4.5 |
+| Land workers at last census | 2,797 | 2,793 | −0.08 |
+| Citizen deaths | 110 | 113 | +0.06 |
+
+The median map change was zero on every measure.
+
+* 49118 seat one started a gather at 20,511 ms. The first delivery
+  moved from 267 to 123 seconds. The town reached Stone one census
+  earlier. The food lead fell from 173 at minute ten to 23 at minute
+  fifteen. In the second half it deposited 231 less food and 45 more
+  wood. Both finished with 78 citizens including boats and 18 troops.
+  The new town had ten boats instead of nine and 16 buildings instead
+  of 13.
+* 49107 seat two changed worker 33554544's target from 27 to 538
+  at 1,586,242 ms. A walrus killed that hunter 37 seconds later.
+  Two further deaths came from enemy spearmen near the iron crew.
+  Food fell by eight and land workers by three. The walrus is a
+  reason to study dangerous herds. The other two losses happened
+  after the games diverged and do not establish that hunting
+  caused the raid.
+* 49101 seat two assigned a gather at 1,637,429 ms when the first
+  old command was to explore. Food and land workers were unchanged.
+
+All 96 regular games and their 96 profiled repeats completed without
+a script error. Profiling reproduced every tick and command. Across
+both sides the 337,920 strategy calls peaked at 443,740 instructions
+and the 1,382,592 micro calls at 40,660. The inputs are listed in
+`HUNTS` in the coverage tool. Use separate output directories for
+the two candidate seats.
