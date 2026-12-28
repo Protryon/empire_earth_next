@@ -1,0 +1,17 @@
+seed,seat,control,trial,policy,end_ms,first_ms,stop_ms,guns_paid,guns_defending,alerts,gun_holds_sampled,counter_requested,first_request_ms,max_seen,max_goal,soldiers,line,poles,old,cuirassiers,siege,largest_march,largest_party,observed_riders,riders_lost,soldier_kills,riders_hitting,peak_hitting
+3747,2,riflemetal,riderpickA,riflemetal,10800020,8400035,10800020,16,1,29,9,0,,0,0,174,142,0,0,14,6,0,4,6,6,3,6,4
+3747,2,riflemetal,riderpickA,riderpickA,10800020,8400035,10800020,16,1,28,9,0,,0,0,176,142,0,0,16,6,4,4,10,10,6,10,4
+3748,1,riflemetal,riderpickA,riflemetal,10800020,8370053,10800020,16,3,41,2,0,,0,0,157,114,0,0,19,9,0,3,14,14,15,13,5
+3748,1,riflemetal,riderpickA,riderpickA,10800020,8370053,10800020,13,3,39,3,0,,0,0,130,95,0,0,16,6,4,5,14,14,15,13,4
+3743,2,riflemetal,riderpickA,riflemetal,10800020,7410002,10800020,5,0,32,9,0,,0,0,135,80,0,0,0,1,0,0,0,0,0,0,0
+3743,2,riflemetal,riderpickA,riderpickA,10800020,7410002,10800020,4,0,35,5,0,,0,0,210,139,0,0,8,0,4,1,8,8,4,8,4
+3754,1,riflemetal,riderpickA,riflemetal,10800020,9270026,10800020,12,0,32,2,0,,0,0,126,115,0,0,0,2,0,0,0,0,0,0,0
+3754,1,riflemetal,riderpickA,riderpickA,10800020,9270026,10800020,12,0,32,2,0,,0,0,174,115,0,0,1,2,3,3,4,4,3,4,3
+3800,1,powderline,riderpick,powderline,12600023,8130026,11880056,6,1,55,4,0,,0,0,159,99,0,0,3,3,0,0,1,1,1,1,1
+3800,1,powderline,riderpick,riderpick,12600023,8130026,12150008,10,1,56,2,0,,0,0,235,154,0,0,29,8,4,5,25,22,17,22,4
+3804,1,powderline,riderpick,powderline,9990050,7710050,9990050,6,0,20,1,0,,0,0,140,138,0,0,0,2,0,0,0,0,0,0,0
+3804,1,powderline,riderpick,riderpick,9990050,7710050,9990050,6,0,20,1,0,,0,0,140,138,0,0,0,2,0,0,0,0,0,0,0
+3808,1,powderline,riderpick,powderline,12600023,8700026,12600023,12,1,33,4,0,,0,0,146,86,0,0,18,1,0,4,16,16,7,14,4
+3808,1,powderline,riderpick,riderpick,12600023,8700026,12600023,14,2,29,0,0,,0,0,141,94,0,0,20,3,3,0,17,15,8,17,3
+3813,2,powderline,riderpick,powderline,12060005,7980002,12060005,18,0,11,10,0,,0,0,209,189,0,0,7,10,0,6,12,11,8,12,5
+3813,2,powderline,riderpick,riderpick,12060005,7980002,12060005,17,0,10,7,0,,0,0,197,174,0,0,13,9,4,4,15,10,5,14,5

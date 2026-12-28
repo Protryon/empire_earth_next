@@ -1,0 +1,69 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -4408,6 +4408,56 @@
+
+ -- Keep the training queue supplied between strategic orders. A mission
+ -- or a paid trainee already satisfies one opening in this pipeline.
++-- Use a productive stable or barracks when the main line is waiting
++-- for iron. Count only enemies that name this kind as a counter.
++function P.gold_support(view, memory, wanted)
++    local line = view.gun_infantry
++    if not line or view.army_count < 12 or not U.hire_for_jobs(memory) then return 0 end
++    local price = U.cost(line)
++    local stock = view.stock
++    if stock.gold < 4 * (price.iron or 0) or stock.food < 6 * (price.food or 0)
++        or P.can_afford(view, memory, price, 2, line) then return 0 end
++    local seen = ai.memory{enemy=true, armed=true}
++    local support = {lines[view.era][2],
++        view.era == ERA.industrial and "cav09_dragoon_gun" or "cav07_carabineers_gun",
++        "inf08_hand_cannoneer"}
++    local best, weight, demand, maximum
++    for _, name in ipairs(support) do
++        local t = U.class_tech(view, name)
++        if t and t.producible and not t.obsolete and #U.producers(view, name, true) > 0 then
++            local kind, score, matches = R.class_of(name).ai_kind, 0, 0
++            for _, m in ipairs(seen) do
++                if not m.building then
++                    local point = 0
++                    for i, k in ipairs(R.class_of(m.type).counters or {}) do
++                        if k == kind then point = point + 4 - i end
++                    end
++                    if point > 0 then
++                        score, matches = score + point, matches + 1
++                    end
++                end
++            end
++            local cost = U.cost(name)
++            local goal = math.min(20, view.army_count // 3, (matches + 1)//2)
++            for _, r in ipairs(RES) do
++                if (cost[r] or 0) > 0 then
++                    goal = math.min(goal, REPLACEMENT_MINUTES * (view.income[r] or 0) // cost[r])
++                end
++            end
++            local count = U.count(name) + U.production(view, name) + (U.state(memory).waiting[name] or 0)
++            local n = math.min(wanted, goal - count)
++            while n > 0 and not P.can_afford(view, memory, cost, n, name) do n = n - 1 end
++            if matches >= 6 and n > 0 and (not best or score > weight) then
++                best, weight, demand, maximum = name, score, n, matches
++            end
++        end
++    end
++    if not best then return 0 end
++    P.request_unit(view, memory, best, demand, "routine")
++    print(string.format("classic_lua counter.gold name=%s seen=%d score=%d order=%d",best, maximum, weight, demand))
++    return demand
++end
++
+ function P.replenish(view, memory)
+     local name = memory.cp.favorite_land
+     local ratio = memory.t.personality.standing_army_k or 0
+@@ -4415,6 +4465,9 @@
+     local capacity = view.population_cap * (1000 - memory.t.behavior.citizen_percentage_k)
+     local wanted = P.pipeline_need(U.workers(view, memory), ratio, (capacity + 999) // 1000,
+         U.requested_military(memory), U.military_in_production_now(view))
++    if wanted > 0 and view.gun_infantry then
++        wanted = wanted - P.gold_support(view, memory, wanted)
++    end
+     if wanted > 0 and name == SPEAR and view.era == ERA.stone
+         and memory.spears and memory.spears.mixed and U.hire_for_jobs(memory) then
+         wanted = wanted - stone_support(view, memory, wanted)

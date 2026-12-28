@@ -1,0 +1,60 @@
+--- a/data/ai/classic_lua/army.lua
++++ b/data/ai/classic_lua/army.lua
+@@ -1142,7 +1142,7 @@
+         numAir = 0
+     end
+     local numLand = count - numSea - numAir
+-    local held, slots = {}, {}
++    local held, slots, counter_picks = {}, {}, {}
+     -- AllocateHeldUnits: the most common classes first (up to 9 classes), each domain within its count
+     if held_n > 0 then
+         local counts = {}
+@@ -1291,6 +1291,7 @@
+                     (b.siege_weapon_percentage_k * numLand + 999) // 1000)
+                 for _, name in ipairs(got) do
+                     slots[#slots + 1] = name
++                    counter_picks[#slots] = name
+                 end
+             end
+         end
+@@ -1338,7 +1339,7 @@
+             end
+         end
+     end
+-    return {count = count, held = held, slots = slots, strength = strength, sea_k = sea_k, air_k = air_k}
++    return {count = count, held = held, slots = slots, strength = strength, sea_k = sea_k, air_k = air_k, counter_picks = counter_picks}
+ end
+
+ -- CheckNaval's selection: `count` units, all at sea (no sea class: they go to land, as AllocateFavoriteUnits moves
+@@ -1596,9 +1597,10 @@
+         end
+         return d
+     end
+-    for _, name in ipairs(sel.slots) do
++    for i, name in ipairs(sel.slots) do
+         local part = parts[part_of(cls(name))]
+-        part.slots[#part.slots + 1] = {c = name, asked = false}
++        local counter = sel.counter_picks and sel.counter_picks[i] == name or nil
++        part.slots[#part.slots + 1] = {c = name, asked = false, counter = counter}
+     end
+     for _, c in ipairs(sel.held) do
+         local part = parts[part_of(cls(c.type))]
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1720,8 +1720,15 @@
+ local function modernize(view, memory, groups, um)
+     local changed, released = 0, 0
+     for _, g in ipairs(groups) do
++        local kept = 0
+         for _, slot in ipairs(g.slots or {}) do
+-            if replace_line(view, slot.c) then
++            if g.mission == 2 and kept < 4 and slot.counter and slot.c == lines[view.era][2] then
++                kept = kept + 1
++                if not slot.kept then
++                    slot.kept = true
++                    print(string.format("classic_lua counter.pick id=%d name=%s n=%d", g.id, slot.c, kept))
++                end
++            elseif replace_line(view, slot.c) then
+                 slot.c = view.gun_infantry
+                 changed = changed + 1
+             end

@@ -1,0 +1,67 @@
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -1126,6 +1126,53 @@
+ end
+
+ -- one group's step
++-- Let gun infantry screen a small mounted reserve on the approach.
++-- Once either side reaches firing distance, release the charge.
++local advance_guns = {inf07_arquebus=true, inf08_musketeer=true, inf09_grenadier=true}
++local advance_riders = {cav07_royal_cuirassier_sword=true, cav09_imperial_cuirassier_sword=true}
++local function rear_guard(g, recs, cands, view)
++    if (g.task ~= "attack" and g.task ~= "raid") or #cands == 0 or #recs < 12
++        or g.air or g.sea or view.time < (g.charge_next or 0) then return end
++    local x, y, n, riders = 0, 0, 0, {}
++    for _, u in ipairs(recs) do
++        if not M.committed[u.id] then
++            if advance_guns[u.type] then
++                x, y, n = x+u.x, y+u.y, n+1
++            elseif advance_riders[u.type] then
++                riders[#riders+1] = u
++            end
++        end
++    end
++    if n < 8 or #riders < 3 then return end
++    x, y = (x+n//2)//n, (y+n//2)//n
++    local best, enemy
++    for _, c in ipairs(cands) do
++        if c.kind == "soldier" and (c.u.attack or 0) > 0 then
++            local d = d2(c.u.x, c.u.y, x, y)
++            if not best or d < best then best, enemy = d, c.u end
++        end
++    end
++    if not best then return end
++    if best <= 36 or g.charge_t and view.time - g.charge_t >= 8000 then
++        g.charge_next, g.charge_t = view.time + 30000, nil
++        return
++    end
++    for _, u in ipairs(riders) do
++        if near(u.x, u.y, enemy.x, enemy.y, 2) then return end
++    end
++    local walk = {}
++    for _, u in ipairs(riders) do
++        M.committed[u.id], g.aims[u.id] = true, nil
++        if not near(x, y, u.x, u.y, 2) then walk[#walk+1] = u.id end
++    end
++    if not g.charge_t then
++        print(string.format("classic_lua counter.screen group=%d guns=%d riders=%d walk=%d", g.id, n, #riders, #walk))
++        g.charge_t = view.time
++    end
++    if #walk > 0 then ai.move(walk, x, y, {forced=true}) end
++    return true
++end
++
+ local function group_step(g, view, mem, full_post, siege, eligible)
+     if g.sea or g.air or g.crossing or g.mission == 3 then eligible = nil end
+     local recs, cx, cy, str, sx, sy = members(g)
+@@ -1205,7 +1252,10 @@
+         end
+     end
+     if siege and follow_order(g, siege.escort(g, recs, mem, cands, view)) then return end
++    local screening
++    if siege and full_post then screening = rear_guard(g, recs, cands, view) end
+     local fighting, land, waiting = fight(g, recs, cands, siege, full_post and view)
++    if screening then waiting = true end
+     if fighting > 0 then
+         set_state(g, "fighting")
+         -- Other escorts can still advance to meet the sortie.

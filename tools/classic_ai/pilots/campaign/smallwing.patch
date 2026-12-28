@@ -1,0 +1,74 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -4416,6 +4416,61 @@
+
+ -- Keep the training queue supplied between strategic orders. A mission
+ -- or a paid trainee already satisfies one opening in this pipeline.
++-- Count one opponent at a time. A repeated kind in the counter
++-- table adds weight but a single sighting still represents one unit.
++local function field_support(view, memory, wanted)
++    if view.army_count < 16 or not U.hire_for_jobs(memory) then return 0 end
++    local line = view.gun_infantry
++    local foot = U.count(line)
++    if foot < 8 then return 0 end
++    local seen = ai.memory{enemy=true, armed=true}
++    local mobile = view.era == ERA.industrial and "cav09_dragoon_gun" or "cav07_carabineers_gun"
++    local best
++    for _, name in ipairs({lines[view.era][2], mobile}) do
++        local t = U.class_tech(view, name)
++        local kind = R.class_of(name).ai_kind
++        if t and t.epoch <= view.epoch and t.producible and not t.obsolete
++                and kind and kind > 0 and #U.producers(view, name, true) > 0 then
++            local enemy = {}
++            for _, m in ipairs(seen) do
++                local c = R.class_of(m.type)
++                if m.player and not m.building and c.category == "soldier" and c.domain == "land" then
++                    local points = 0
++                    for i, k in ipairs(c.counters or {}) do
++                        if k == kind then points = points + 4 - i end
++                    end
++                    if points > 0 then
++                        local e = enemy[m.player] or {name=name, seen=0, score=0, player=m.player}
++                        e.seen, e.score = e.seen + 1, e.score + points
++                        enemy[m.player] = e
++                    end
++                end
++            end
++            for _, pid in ipairs(ai.keys(enemy)) do
++                local e = enemy[pid]
++                if e.seen >= 6 and (not best or e.score > best.score) then best = e end
++            end
++        end
++    end
++    if not best then return 0 end
++    local name, matches = best.name, best.seen
++    local cost = U.cost(name)
++    local goal = math.min(8, foot // 3, (matches + 2) // 3)
++    for _, r in ipairs(RES) do
++        if (cost[r] or 0) > 0 then
++            goal = math.min(goal, REPLACEMENT_MINUTES * (view.income[r] or 0) // cost[r])
++        end
++    end
++    local have = U.count(name) + U.production(view, name) + (U.state(memory).waiting[name] or 0)
++    local n = math.min(wanted, goal - have)
++    while n > 0 and not P.can_afford(view, memory, cost, n, name) do n = n - 1 end
++    if n <= 0 then return 0 end
++    P.request_unit(view, memory, name, n, "routine")
++    print(string.format("classic_lua counter.support name=%s player=%d seen=%d score=%d line=%d goal=%d have=%d order=%d",
++        name, best.player, matches, best.score, foot, goal, have, n))
++    return n
++end
++
+ function P.replenish(view, memory)
+     local name = memory.cp.favorite_land
+     local ratio = memory.t.personality.standing_army_k or 0
+@@ -4423,6 +4478,9 @@
+     local capacity = view.population_cap * (1000 - memory.t.behavior.citizen_percentage_k)
+     local wanted = P.pipeline_need(U.workers(view, memory), ratio, (capacity + 999) // 1000,
+         U.requested_military(memory), U.military_in_production_now(view))
++    if wanted > 0 and view.gun_infantry then
++        wanted = wanted - field_support(view, memory, wanted)
++    end
+     if wanted > 0 and name == SPEAR and view.era == ERA.stone
+         and memory.spears and memory.spears.mixed and U.hire_for_jobs(memory) then
+         wanted = wanted - stone_support(view, memory, wanted)

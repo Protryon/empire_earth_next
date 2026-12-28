@@ -12,13 +12,18 @@ class Windows(unittest.TestCase):
                  (5, "next next.print classic_lua counter.support name=m seen=8 order=3"),
                  (6, "next next.print classic_lua counter.screen group=2 guns=12 riders=4 walk=2"),
                  (7, "next next.print classic_lua counter.screening group=2 riders=4"),
-                 (8, "counter.screen group=3")]
+                 (8, "counter.screen group=3"),
+                 (9, "next next.print classic_lua counter.pick id=61 name=cav07 n=3")]
         self.assertEqual(list(report.selections(lines, "screen")),
                          [(6, dict(group="2", guns="12", riders="4", walk="2"))])
         self.assertEqual(list(report.selections(lines, "support")),
                          [(5, dict(name="m", seen="8", order="3"))])
         self.assertEqual(list(report.selections(lines, "gold")),
                          [(4, dict(name="m", seen="6", order="2"))])
+
+        self.assertIn("pick", report.ACTIONS)
+        self.assertEqual(list(report.selections(lines, "pick")),
+                         [(9, dict(id="61", name="cav07", n="3"))])
 
     def test_first_choice_is_one_class_within_all_orders_of_its_role(self):
         first = "cav07_royal_cuirassier_sword"

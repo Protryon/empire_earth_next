@@ -9,7 +9,7 @@ import gun_payments as payments
 rep = payments.rep
 stops = payments.stops
 WING = {"cav07_carabineers_gun", "cav09_dragoon_gun"}
-ACTIONS = ("gold", "support", "screen")
+ACTIONS = ("gold", "support", "screen", "pick")
 
 
 def selections(events, marker):
