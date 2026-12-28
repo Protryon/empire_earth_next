@@ -35,6 +35,12 @@ class ShoreContacts(unittest.TestCase):
         r = audit.contacts(events, 2, 90005)
         self.assertEqual((r["gather_known"], r["gather_recent"], r["matched"]), (2, 1, 0))
 
+    def test_removed_worker_can_retain_a_ship_as_the_last_attacker(self):
+        event = death(40, 44).replace("id=44", "id=44 x=-10000 y=-10000")
+        r = audit.contacts([hit(10, 44), event], 2, 100)
+        self.assertEqual(r.pop("off_map"), 1)
+        self.assertFalse(any(r.values()))
+
     def test_killer_job_and_end(self):
         events = [death(20, 42, "food"), death(30, 43, kind="inf04_phalanx"),
                   hit(40, 44), death(40, 44)]

@@ -61,7 +61,7 @@ Enemy civilian deaths fell from 29 to 21.
 
 Across the [paired games](results/classic_shore_watch.csv)
 the watch reduced ship kills of woodcutters from 198 to 87.
-All enemy kills of land workers rose from 1,656 to 1,706 on
+All enemy kills of land workers rose from 1,634 to 1,680 on
 the same clocks. On 3925 the watch cut naval cutter losses
 from 15 to zero but the town finished with four workers and
 no army, down from 107 and 40. After minute 139.5 enemy Grenadiers
@@ -133,7 +133,7 @@ after recall. Two more workers entered buildings after the move.
 In that time they delivered 600 wood in the original and
 128 with the new rule. Other deliveries went from zero to 34.
 In the [full games](results/classic_shore_lethal_contacts.csv)
-total enemy kills of workers dropped from 2,642 to 2,532.
+total enemy kills of workers dropped from 2,585 to 2,477.
 
 At ten minutes [the nine changed games](results/classic_shore_lethal_windows.csv)
 had 222 civilian deaths versus 347 and military exchange gained
@@ -155,8 +155,15 @@ against the original logs changed five rows. The tables now record
 on-map deaths, confirmed enemy kills and off-map removals
 separately. In the broader watch with a work pause, five-minute
 deaths in the first crews fell from 12 to two. Six other people
-went off the map. This correction leaves the ship kill and
-town combat reports unchanged.
+went off the map.
+
+The contact report could also count a garrison entry if a worker
+still had a named enemy attacker. Rechecking all three contact
+tables changed the totals for workers, woodcutters and ship kills
+across all occupations. Ship kills of woodcutters stayed unchanged
+in every row. The separate land combat score already filtered
+off-map events. The contact tables record the excluded events
+with a named opponent in the `off_map` column.
 
 To repeat the pilots apply `shorehit` or `shorerest` after
 `shorescan` on the five starts with a move in the earlier watch

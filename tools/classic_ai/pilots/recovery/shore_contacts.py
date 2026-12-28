@@ -40,6 +40,9 @@ def contacts(lines, seat, stop):
             parts = r.get("killer", "").split(":")
             if r["unit"] not in CITS or len(parts) < 2 or parts[0] != str(3 - seat):
                 continue
+            if cover.stone_profile.local_duel.game_log.off_map_citizen(" " + body + " "):
+                count["off_map"] += 1
+                continue
             uid = r["id"]
             if uid in dead:
                 raise ValueError("repeated worker death")
@@ -66,7 +69,7 @@ def contacts(lines, seat, stop):
                     count["prior_hit"] += 1
                 if last[2] >= 65:
                     count["lethal_65"] += 1
-    fields = ("workers", "cutters", "naval", "naval_cutters", "gather_known", "gather_recent",
+    fields = ("workers", "off_map", "cutters", "naval", "naval_cutters", "gather_known", "gather_recent",
               "matched", "prior_hit", "lethal_65", "redirect", "defer")
     return dict({k: count[k] for k in fields}, largest_burst=max(bursts.values(), default=0),
                 shared_burst=sum(n for n in bursts.values() if n > 1))
