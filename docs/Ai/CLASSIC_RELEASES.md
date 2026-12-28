@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| Reuse repeated shore and class probes within one landing search | `771054e8ae` | [Three interrupted turns and eight fresh maps](CLASSIC_COVERAGE.md#landing-results) | Default. All three turns recovered. Four fresh maps changed order timing. No change in results. |
 | Separate new construction, plot work and discarded requests | `554362fa6b` | [Human logs, old mirrors and eight fresh maps](CLASSIC_PURCHASING.md#construction-audit) | Default trace and readers. 141 of 1,064 apparent starts on fresh maps were assignments or drops. All commands and checks matched. |
 | Search open water after losing contact with the last town | `a11d0f2037` | [Galleon replay and 12 fresh maps](CLASSIC_FINAL_TARGETS.md#patrol-results) | Default. Closed 49011 at 215m51s. No new patrols on 11 clean maps. All six runs on 49409 hit the same three step limits. |
 | Check a shared land mass before testing every dock builder | `05dcd6f6dc` | [Navy yard replay, eight fresh maps and mixed crews](CLASSIC_FINAL_TARGETS.md#builder-results) | Default. Restored the order on 49022, preserved every command on the eight maps. Most second-site checks came from repeated searches on 49308. |

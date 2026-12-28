@@ -62,7 +62,7 @@ Use the original Prehistoric start on 48017. Check the first changed
 command against the complete baseline. Compare the scout list
 correction alone with the correction plus local fire. Inspect the
 actual kills and result by minute 324. A ship ordered from the
-wrong role or a target unavailable under normal vision invalidates
+wrong role or a target unavailable to the contact queries invalidates
 the test.
 
 For breakage outside the diagnosis, play both sides on the same
@@ -337,8 +337,10 @@ A fishing boat and an Imperial Galleon survived. On a replay from
 the galleon after the last town fell. The battle fleet had four
 guards at the dock, two idle unassigned ships and no scouts. Both
 controllers reported their own vessels on water body 2. These
-positions come from replay diagnostics. Classic must find the
-opponent at sea under normal vision.
+positions come from replay diagnostics. Even with the default
+[Classic privileges](CLASSIC_RELEASE_2026_12_28.md#frozen-games), the sea
+search has to acquire a contact through sight or memory. It cannot
+use the ship's position from the replay.
 
 The release in seat one against the previous release matched all
 15,597 ticks and 22,156 commands through minute 222. Saving at

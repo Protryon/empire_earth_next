@@ -9,8 +9,8 @@ activity check. It cannot rank releases by strength.
 Use the [same simulator and two most recent releases](CLASSIC_RELEASE_2026_12_28.md).
 For each start play twice, once with all seats on `350e18bf74` and
 once with all seats on `3287277b25`. Keep map, civilizations, teams,
-difficulty and starting resources fixed. Use normal privileges with
-no additional cheats. Stop at the first result or the time below.
+difficulty and starting resources fixed. Use the default [Classic privileges](CLASSIC_RELEASE_2026_12_28.md#frozen-games)
+with no additional cheats. Stop at the first result or the time below.
 Save every failure and the first affected callback and time if known.
 Do not tune the scripts, retry a gameplay failure on another seed or
 combine these scores with release wins.
@@ -240,3 +240,60 @@ orders, ticks and results. Report any newly changed decisions,
 including those made possible by staying under the search limit.
 A faster search on identical positions establishes more room in
 a step. These runs cannot establish a stronger landing policy.
+
+### Landing results
+
+**Keep the library change.** All three interruptions on 49409
+reproduced in both original games. With the change all steps
+completed, including the three [saved decisions](#development-checks).
+In the complete games the largest completed step fell from
+1,957,912 to 1,494,324 instructions. A failed call does not
+produce a completion count. Both versions reached the 180-minute
+limit. The number of `sea.raid landed` messages went from one to
+three.
+
+The first 6,930 checks and 11,283 order receipts matched. At
+5,910,731 ms both versions started boarding 12 units for group
+25. The cheaper search left time for group 30 to move five
+units to (47,95) in the same step. Previously that move waited
+1,026 ms. Total step cost fell from 1,677,504 to 1,066,154.
+[Army](../../data/ai/classic_lua/army.lua) checks whether 55%
+of the budget has been used before processing another group.
+The new run diverged long before the original interruption, so
+the checkpoint results are the direct evidence for the fix.
+
+All 36 games produced the same checks, orders and results as
+their respective ordinary or profiled repeat, including the
+interrupted control. On the eight fresh maps neither version
+had an error. All remained open at the cutoff.
+
+| Map | Prior peak | New peak | First change in order timing |
+| --- | ---: | ---: | --- |
+| 49701 | 1,174,433 | 1,149,068 | Identical |
+| 49702 | 1,834,903 | 1,834,903 | One unit moved 1,026 ms earlier |
+| 49703 | 1,779,334 | 1,545,351 | 30 moved 1,026 ms earlier |
+| 49704 | 1,547,832 | 1,299,285 | Nine moved 1,026 ms later |
+| 49705 | 1,485,249 | 1,242,347 | 30 moved 5,130 ms earlier |
+| 49706 | 1,624,317 | 1,478,892 | Identical |
+| 49707 | 1,739,027 | 1,546,942 | Identical |
+| 49708 | 1,491,328 | 1,491,328 | Identical |
+
+Through the last step strictly before each game's first different
+order, 830 of 126,047 paired step costs changed. Of those, 818
+were cheaper and 12 more expensive. Total cost fell by 83,886,834
+instructions, 13.2% of the changed steps and 0.26% overall.
+Fresh `army.cross` landings rose from 113 to 115. Sea raids
+started rose from 34 to 37 while completed landings fell from
+22 to 18. Count these as separate event series. Different
+scheduling can still hurt a raid. This check establishes no
+gain in win rate or overall simulation speed.
+
+To reproduce, use [the coverage command](#reproduce) with
+`--seeds 49701 49702 49703 49704 49705 49706 49707 49708`
+and `--profile`. Populate each source directory with the
+contents of `data/ai/classic_lua` from its registered revision,
+plus `lib/groups.lua`, `lib/tactics.lua` and `lib/navy.lua`
+from that revision's `data/ai/lib`. For `--seeds 49409` use
+`76afaa1172` in both directories, substituting only the new
+`lib/navy.lua` in `current`. Keep the interrupted control in
+the report.

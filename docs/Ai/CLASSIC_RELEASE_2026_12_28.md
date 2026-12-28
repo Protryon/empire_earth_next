@@ -26,6 +26,19 @@ Check the actual scripts, map settings, starting resources, players
 and civilizations. Use the engine defaults for privileges with no
 additional cheats.
 
+These comparisons measure Classic against Classic with the same
+built-in advantages on each side. The [manifest](../../data/ai/ais.json)
+enables `sees_all` and `fills_garrison` independently of `cheats=none`.
+For example, `ai.enemy_force` and `ai.player_file` can include unseen
+troops and `ai.garrison_fill` can increase a garrison without sending
+a citizen inside. The AI manifest flag does not set the player's
+reveal-map flag. Ordinary contact queries such as `ai.seen` still use
+the player's sight. See the [intelligence queries](../../crates/ee_sim/src/ai/units_bind/places.rs),
+[contact queries](../../crates/ee_sim/src/ai/units_bind/reads.rs)
+and [garrison order](../../crates/ee_sim/src/ai/units_more.rs).
+Human matches and local duels with player limits answer different
+questions.
+
 Use all seeds 48001 through 48032. Play Small Continental from
 Prehistoric, two players, Medium, balanced, random civilizations
 held on their original seats, normal draws, 44 physics steps per

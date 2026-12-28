@@ -18,7 +18,8 @@ scripts on one runtime. It cannot isolate the effect of the Rust
 change. Use the [flight trials](CLASSIC_AIRCRAFT.md) for that.
 
 Use 49001 through 49032, with the [same design](CLASSIC_RELEASE_2026_12_28.md#frozen-games).
-Each map gets five games, 160 in all. Use Small Continental, Medium,
+Retain the same [Classic privileges](CLASSIC_RELEASE_2026_12_28.md#frozen-games)
+on both sides. Each map gets five games, 160 in all. Use Small Continental, Medium,
 Prehistoric, normal draws, random civilizations fixed to seats,
 balanced personality and High resources on remainders zero and three
 modulo four, Low otherwise. Keep the previous mirror for both single
