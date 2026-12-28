@@ -11,6 +11,7 @@ import release_panel as report
 
 def game(seed, seat, result, end=1000, gap=1, role="prior", trajectory=None):
     return dict(seed=seed, seat=seat, result=result, end_ms=end, metal_90=gap, opponent=role,
+                metal_120=None, metal_150=None,
                 trajectory=trajectory or f"{seat}-{role}")
 
 
@@ -28,6 +29,19 @@ class ReleaseResults(unittest.TestCase):
             report.margins(games + [games[0]], "prior", 2)
         with self.assertRaisesRegex(ValueError, "opposing"):
             report.margins(games, "mirror", 2)
+
+    def test_a_failed_opponent_excludes_both_seats_only_for_that_matchup(self):
+        fail = dict(seed=7, seat=1, result="error", opponent="anchor", error="budget")
+        cases = [fail, game(7, 2, "win", role="anchor"), game(7, 1, "loss", gap=0), game(7, 2, "win", gap=None)]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "games.csv"
+            report.write(path, cases)
+            saved = report.read_games(path)
+        self.assertEqual(report.complete(saved, "anchor"), [])
+        prior = report.complete(saved, "prior")
+        self.assertEqual(len(prior), 2)
+        self.assertEqual([r["metal_90"] for r in prior], [0, None])
+        self.assertEqual(report.margins(prior, "prior", 300), {7: 0})
 
     def test_outcome_follows_the_policy_seat(self):
         for winners, second in [([1], "loss"), ([2], "win"), ([], "draw")]:

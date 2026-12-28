@@ -72,3 +72,107 @@ players at five and twenty minutes for accepted ground training
 (non-flying soldiers that move on land), citizen training and errors.
 Inspect every new failure. These are production checks. A ship
 leaving a dock cannot establish that the AI knows how to win with it.
+
+## Results on the two releases
+
+All **16 games** reached the scheduled limit. No engine or Lua
+failure occurred. No side went ten minutes without an accepted
+order or a deposit while it had buildings and land workers. The
+longest observed gaps were 274 seconds for orders and 450 for
+deposits. Both versions built up to four space docks per player
+without fielding a combat ship on 48108. That is a production
+failure even though the players kept issuing orders and depositing
+goods. The activity check also cannot detect a shortage of one
+specific resource.
+
+| Seed | Peak step | Peak micro | Naval, previous / current | Air, previous / current |
+| --- | ---: | ---: | ---: | ---: |
+| 48101 | 846,560 | 86,610 | 5 / 11 | 0 / 0 |
+| 48102 | 758,773 | 63,130 | 1 / 9 | 0 / 0 |
+| 48103 | 1,115,929 | 99,595 | 12 / 12 | 0 / 0 |
+| 48104 | 997,750 | 3,300 | 6 / 6 | 0 / 0 |
+| 48105 | 647,325 | 46,710 | 3 / 4 | 0 / 0 |
+| 48106 | 1,484,913 | 71,490 | 32 / 32 | 0 / 0 |
+| 48107 | 705,821 | 49,305 | 26 / 26 | 1 / 1 |
+| 48108 | 1,029,804 | 122,095 | 0 / 0 | 3 / 3 |
+
+Unit counts are the largest single player's count at a regular
+simulator sample. The naval category can include economic vessels.
+The WW2 start produced no sampled air force and the Digital start
+produced very little. We have limited evidence about air combat.
+
+All 16 instrumented repeats matched the original commands and
+65,470 simulation checks. The readings cover 40 initializations,
+137,278 strategy calls and 575,982 micro calls. Peaks across the two
+versions reached 74.2% of the two-million step limit and 40.7% of
+the 300,000 micro limit. The historical controller in the release
+comparison is a different version with its own budget failures.
+
+## Space production results
+
+| Games | Combat ship by minute 20 | Ground orders by minute 5 | Ground orders by minute 20 | Citizen orders by minute 20 |
+| --- | ---: | ---: | ---: | ---: |
+| Development, 2 and 5 across five planets | 19 → 20 of 20 | 1,213 → 1,213 | 2,149 → 2,130 | 690 → 680 |
+| Fresh, 48201 and 48202 across five planets | 20 → 20 of 20 | 1,384 → 1,384 | 2,355 → 2,355 | 590 → 590 |
+| Fresh Earth duels, 48203–48206 | 7 → 8 of 8 | 600 → 599 | 1,108 → 1,094 | 420 → 410 |
+
+Compare the unmodified release with the registered change. Both
+players on each map use the indicated policy. Counts are players
+or accepted units, with two players per game. No carrier-only
+fleet, engine or script error occurred. In the production test the
+latest first observation on the fresh maps was at minute seven.
+The counts do not show a general increase in fleet sizes.
+
+On 48205 seat two the first 292 simulation checks matched. At
+249,080 ms Classic normally paid 180 iron for a Furies mech,
+leaving 90. With the change it kept 270 iron, paid for a corvette
+at 257,261 ms and had it in play at 300,211 ms. The other three
+fresh Earth duels matched the original simulation throughout.
+The new fleet on 48205 cost 14 ground training orders and ten
+citizen orders across both players by minute 20. Those are later
+effects of changing the game. Only the first deferred purchase
+can be priced directly.
+
+The same change reproduced all 46,134 simulation checks and 77,047
+commands outside its intended setting on 48001, 48006 and 48023
+(current seat one against previous), and 48102 and 48106 (all
+current seats). Keep this as a narrow correction to opening
+production on planet maps. Fleet composition, navigation and
+winning with the ships remain separate questions.
+
+## Reproduce
+
+Use the release comparison's `prior` and `current` script directories
+and the same binary. Set `data`, `exe` and `runs` to disk paths.
+The [coverage runner](../../tools/classic_ai/coverage_check.py)
+builds an isolated pair of script namespaces and records the profiles
+only in the repeats. To read a previous run add `--read`.
+
+```sh
+python3 -IB tools/classic_ai/coverage_check.py "$runs" "$runs/coverage" \
+    --exe "$exe" --data "$data" --jobs 2 --profile
+```
+
+For the fresh duels put the December 28 release in
+`$ships/prior` and that same release with the tested
+`purchasing.lua` in `$ships/current`. Run the coverage command
+with `"$ships" "$ships/duels"` as the two positional arguments,
+omit `--profile` and supply `--seeds 48203 48204 48205 48206`.
+For the original production regression use the inactive human seat
+and simulator's default tick rate built into `space.py`.
+
+```sh
+for version in prior current; do
+    python3 -IB tools/classic_ai/pair.py "$ships/$version-scripts" \
+        --common "$ships/$version"
+    EE_AI_SCRIPTS="$ships/$version-scripts" EE_AI_EXP= \
+        python3 -IB tools/classic_ai/space.py "$ships/$version-production" \
+        --exe "$exe" --data "$data" --jobs 2 --seeds 48201 48202
+done
+```
+
+Sum `n` on successful `next.cmd train` events strictly before each
+cutoff. Look up `a` in `dbtechtree.csv` by `mID`, then `mUnitClass`
+in `dbobjects.csv` by `id`. Count category 5 with `mCanMoveOnLand=1`
+and `mCanFly=0` for ground units and the citizen family for workers.
+Use the normal fleet report to verify combat ships in play.

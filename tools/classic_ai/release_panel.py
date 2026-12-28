@@ -375,17 +375,44 @@ def reversals(games, minute):
     return tally
 
 
+def complete(games, role):
+    """Use the same complete maps for both seat counts and map-level statistics."""
+    seeds = margins(games, role, 300)
+    return [r for r in games if r["opponent"] == role and r["seed"] in seeds]
+
+
 def summarize(games):
+    for row in games:
+        if row["result"] == "error":
+            print("excluded", row["opponent"], row["seed"], row["seat"], row["error"])
+    clean = []
     for role in ("prior", "anchor"):
+        rows = complete(games, role)
+        clean.extend(rows)
         for minute in (150, 210, 300):
-            counts = Counter(result_at(r, minute) for r in games if r["opponent"] == role)
-            print(role, minute, dict(counts), describe(margins(games, role, minute)))
+            counts = Counter(result_at(r, minute) for r in rows)
+            print(role, minute, dict(counts), describe(margins(rows, role, minute)))
+    clean.extend(r for r in games if r["opponent"] == "mirror" and r["result"] != "error")
     for role in ("prior", "anchor", "mirror"):
         for minute in MINUTES:
-            print("recent metal", role, minute, accuracy(games, role, minute))
-
+            print("recent metal", role, minute, accuracy(clean, role, minute))
     for minute in MINUTES:
-        print("metal leader and winner changes", minute, dict(reversals(games, minute)))
+        print("metal leader and winner changes", minute, dict(reversals(clean, minute)))
+
+
+def read_games(path):
+    """Read only the fields needed to reproduce the outcome tables from the published CSV."""
+    with path.open(newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    for row in rows:
+        row["seed"], row["seat"] = int(row["seed"]), int(row["seat"])
+        if row["result"] == "error":
+            continue
+        row["end_ms"] = int(row["end_ms"])
+        for minute in MINUTES:
+            name = f"metal_{minute}"
+            row[name] = int(row[name]) if row[name] else None
+    return rows
 
 
 def collect(root, output, seeds):
@@ -415,11 +442,19 @@ def collect(root, output, seeds):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("root", type=Path, help="current, prior and anchor script directories plus games/")
-    parser.add_argument("output", type=Path, help="new directory for games.csv and effects.csv")
-    parser.add_argument("--seeds", nargs="+", required=True, type=int)
+    parser.add_argument("root", type=Path, help="script directories and games/, or games.csv with --read")
+    parser.add_argument("output", nargs="?", type=Path, help="new directory for games.csv and effects.csv")
+    parser.add_argument("--seeds", nargs="+", type=int)
+    parser.add_argument("--read", action="store_true", help="summarize a saved games CSV")
     args = parser.parse_args()
-    collect(args.root, args.output, args.seeds)
+    if args.read:
+        if args.output or args.seeds:
+            parser.error("--read takes a games CSV only")
+        summarize(read_games(args.root))
+    elif not args.output or not args.seeds:
+        parser.error("need an output directory and --seeds to score raw games")
+    else:
+        collect(args.root, args.output, args.seeds)
 
 
 if __name__ == "__main__":

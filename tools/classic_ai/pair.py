@@ -83,5 +83,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--candidate", type=Path, help="replacement modules, omit for identical players")
+    parser.add_argument("--common", type=Path, help="base Classic modules for both seats")
     args = parser.parse_args()
-    prepare(args.output, args.candidate)
+    prepare(args.output, args.candidate, common=args.common)
