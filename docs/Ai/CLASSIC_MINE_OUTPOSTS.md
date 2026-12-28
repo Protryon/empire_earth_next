@@ -394,3 +394,102 @@ on food reserves instead of two. These include repeated checks.
 Military spending was 4,680 versus 9,880. This points to a
 separate budget question. A change to the first mine order
 cannot isolate the reason for an army shortfall 50 minutes later.
+
+## Measuring new assignments
+
+**Check other mines of the same resource before replacing several
+dead workers.** The elevated risk shows up close to home too. A
+recent loss predicts trouble, but it cannot tell us whether switching
+a particular worker to another job will help.
+
+### What we could observe
+
+Use the 64 [farm mirrors](CLASSIC_FIELD_SHELTER.md#group-results)
+at `3e586b94b2`, including 50145 and 50146. Use both towns
+only in the original game on each map. Identify each gold, iron
+and stone deposit from the initial world, since a centre can combine
+several resources. The counts of starting centres by mineral and
+the counts of actual deposits differed on 23 maps.
+
+To reconstruct the [1,135 deposits](results/classic_mine_starting_sites.csv),
+repeat the opening with the same PGO simulator and `--dump-at`
+at 1,000 ms. Record the ID and tile of each placed, live neutral
+with positive amount and resource and class pairs 4/38, 5/50 and
+6/224. Match each AI town position to its starting capital within
+four tiles. Across all 64 repeats, verify both player openings,
+script hashes, the first 36 simulation checks and all 74 commands
+before four seconds. The positions are for scoring. The running
+AI never receives the map dump.
+
+[Mine starts](../../tools/classic_ai/pilots/recovery/mine_starts.py)
+takes a log, the sites file, seed, player and end time in game
+milliseconds. Start at an accepted individual gather order for one
+of these sites. Skip subsequent orders **by the same worker** for
+three minutes so one death cannot count repeatedly. The next
+accepted order after that interval can start another observation.
+Keep the initial job even if the worker switches. The
+[assignment counts](results/classic_mine_starts.csv) split by
+map, seat, distance from the initial town, previous deaths and
+whether a delivery was observed recently. Of 31,491 starts,
+30,959 had a complete window. Of these, 9,833 switched targets,
+328 followed another recent order to that same mineral patch,
+and 26 involved hits that predated the order and ended in death.
+
+Follow the same ID for three minutes. A loss here is an on-map
+death attributed to the enemy with **no delivery of that
+resource** in the interval. A delivery can come from another
+source of the same mineral. Old cargo can also count. This
+question differs from tracing the last job backward from a
+miner's death. Of 1,310 workers killed in complete windows,
+1,273 returned none of the requested mineral.
+
+### How often workers died without delivering
+
+Use only earlier enemy kills linked to the same deposit by the
+mining job at the hit. The middle column has a death within the
+last ten minutes but no recent pair. A pair means two deaths at
+most 90 seconds apart, with the second less than ten minutes old.
+Ignore a death in the same millisecond as the order.
+
+| Distance from town | No recent kill | Recent kill | Recent pair |
+| --- | ---: | ---: | ---: |
+| Up to 16 tiles | 271/16,556 (1.6%) | 76/867 (8.8%) | 148/1,060 (14.0%) |
+| Over 16 to 25 | 176/4,742 (3.7%) | 33/550 (6.0%) | 131/836 (15.7%) |
+| Over 25 | 227/4,779 (4.8%) | 45/467 (9.6%) | 166/1,102 (15.1%) |
+| All | 674/26,077 (2.6%) | 154/1,884 (8.2%) | 445/2,998 (14.8%) |
+
+After a pair within 25 tiles, losses were 178/819 (21.7%) where
+no one had recently delivered and 101/1,077 (9.4%) otherwise.
+At outposts they were 91/612 (14.9%) and 75/490 (15.3%).
+Link a positive delivery in the preceding three minutes to the
+worker's latest solo gather order, requiring the same resource.
+
+### Other assignments at the same time
+
+Compare with another worker in the same town sent to **a
+different mine of the same resource** with no such kill in
+ten minutes. Use the nearest order in time before or after,
+average exact ties, allow reuse and group results by map.
+The [paired counts](results/classic_mine_alternative.csv)
+include fractional comparison totals from ties. Use
+`--match-ms 90000` for the middle row. These intervals are
+exploratory and share data.
+
+| Maximum time apart | Matches | Maps | After pair | Other mine | Mean delivered after pair / other |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Same step | 150 | 41 | 14.7% | 8.0% | 3.61 / 5.49 |
+| 90 seconds | 1,095 | 57 | 14.5% | 3.9% | 3.53 / 6.09 |
+| 180 seconds | 1,392 | 59 | 14.4% | 3.2% | 3.63 / 6.20 |
+
+For 90 seconds the average map difference was 9.8 percentage
+points, median zero, 26 maps higher, 27 tied, four lower. Removing
+the largest difference left 8.8 points. Matching by **site and
+epoch** instead gives a different answer. On 2,170 matched starts
+the loss rate after a pair was 14.1% versus 18.9% among earlier
+or later orders with no recent loss at that same site, weighting
+each site, seat and epoch by its number of paired-risk starts.
+This comparison selects dangerous mines, including the workers
+whose deaths first identified the danger. It cannot establish
+that a ten-minute closure saves workers. The other-mine comparison
+also cannot show whether that other mine was open to the same
+worker. Test an actual choice before changing dispatch.
