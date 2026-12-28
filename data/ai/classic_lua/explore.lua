@@ -70,9 +70,36 @@ local function best_domain_class(view, domain)
     return best
 end
 
+local function aircraft(name)
+    local c = ai.class(name)
+    return c and (c.domain == "air" or c.planet_spaceship)
+end
+
+-- Exploration runs just before army recruitment. Leave a plane that
+-- has already been ordered for a group available to that group.
+local function parked_scout(memory, class)
+    local ids = ai.units{type = class, held = "engine", action = "inside"}
+    if #ids == 0 or not memory.army then return ids end
+    local reserved = 0
+    for _, g in ipairs(require("lib.groups").all(memory.army)) do
+        if g.air then
+            for _, slot in ipairs(g.slots or {}) do
+                if (slot.c or slot) == class then
+                    reserved = reserved + 1
+                    if reserved == #ids then return {} end
+                end
+            end
+        end
+    end
+    return {ids[reserved + 1]}
+end
+
 -- one explorer of a class kept: a free unit of it drafted, else one requested
-local function draft(view, memory, ex, class)
+local function draft(view, memory, ex, class, hangar)
     local free = ai.units{type = class, held = "engine", idle = true}
+    if #free == 0 and hangar and aircraft(class) then
+        free = parked_scout(memory, class)
+    end
     local pooled = #free == 0 and require("classic_lua.army").pool_take(memory, class) or nil   -- (lib.tactics POOL)
     if #free > 0 then
         ex.ids[#ex.ids + 1] = free[1]
@@ -221,7 +248,7 @@ function M.step(view, memory)
             and (memory.t.space_tiles or 0) > 0 then
         local class = best_domain_class(view, "space")
         if class ~= nil then
-            draft(view, memory, ex, class)
+            draft(view, memory, ex, class, true)
         end
     end
     -- the air explorers: once the first attack has started, the airport researched
@@ -230,7 +257,7 @@ function M.step(view, memory)
             and not airport.obsolete then
         local class = best_domain_class(view, "air")
         if class ~= nil then
-            draft(view, memory, ex, class)
+            draft(view, memory, ex, class, true)
         end
     end
     local stance = memory.t.difficulty == 0 and 0 or (memory.t.difficulty == 2 and 3 or nil)
@@ -238,8 +265,8 @@ function M.step(view, memory)
         local u = R.unit(id)
         -- (an aircraft inside its airport or carrier goes out too: the C++'s air traffic type)
         if u ~= nil and (u.action == "idle" and u.inside == nil
-                or u.action == "inside" and ai.class(u.type).domain == "air") then
-            if stance ~= nil then
+                or u.action == "inside" and aircraft(u.type)) then
+            if stance ~= nil and u.inside == nil then
                 ai.stance({id}, stance)
             end
             if ex.interrupted then ex.interrupted[id] = nil end

@@ -129,4 +129,47 @@ X.step(view, m)
 assert(explored == 3, "ordinary exploration is still scheduled")
 sweep()
 assert(explored == 3, "regular orders do not need a second patrol")
+
+-- The engine reports a newly trained plane as parked. The scout planner
+-- runs before the army and must leave its requested aircraft alone.
+local function hangar(domain, fighter, reserved, free, outside)
+    local name = "pilot"
+    local taken, sent
+    local aircraft = {domain=domain, planet_spaceship=fighter, speed=500}
+    local memory = {me=1, cp={explore_enabled=true,attack_started=true},
+        t={behavior={num_sea_explorers=1, num_air_explorers=1}, difficulty=2, space_tiles=1},
+        army={groups={{air=true,slots=reserved and {{c=name}} or {}}}}}
+    local state = {time=100000, era=ERA.space, costs={{military=true,type=name}}}
+    function U.class_tech(_, kind)
+        if kind == "b_space_dock" or kind == "b_airport" then return {researched=true} end
+    end
+    function ai.class() return aircraft end
+    function ai.keys() return {1} end
+    function ai.units(q)
+        assert(q.type == name and q.held == "engine")
+        if q.idle then return outside and {19} or {} end
+        assert((domain == "air" or fighter) and q.action == "inside")
+        return free
+    end
+    function ai.unit(id)
+        local plane = {type=name, player=1, id=id, action="idle"}
+        if id ~= 19 then plane.action, plane.inside = "inside", 44 end
+        return plane
+    end
+    function ai.take(ids) assert(#ids == 1) taken = ids[1] return 1 end
+    function ai.explore(ids) assert(taken == ids[1]) sent = ids[1] return "ok" end
+    function ai.stance(ids) assert(ids[1] == 19) end
+    R.begin_step(state)
+    X.step(state, memory)
+    assert(taken == sent)
+    return sent
+end
+
+assert(hangar("space", true, false, {12}) == 12)
+assert(hangar("air", false, false, {12}) == 12)
+assert(hangar("space", true, true, {12}) == nil)
+assert(hangar("space", true, true, {12,13}) == 13)
+assert(hangar("air", false, true, {12}) == nil)
+assert(hangar("air", false, false, {12}, true) == 19)
+assert(hangar("space", false, false, {12}) == nil)
 print("Classic scout ownership and pursuit ok")
