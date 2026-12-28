@@ -188,6 +188,44 @@ def hire_summary(lines, seat, at, stop):
                 orders_1=sum(n for ms, n in paid if ms < at + 60000))
 
 
+def farm_crew(lines, seat, ms, command):
+    """A note from a different move on the same turn cannot identify the crew."""
+    if not command.startswith("move ") or not any(" classic_lua fields.pull " in line for line in lines):
+        return ()
+    previous = None
+    for at, verb, body in crew_step.cover.events(lines, seat, ms):
+        if at != ms:
+            continue
+        if previous == command and verb == "next.print" and body.startswith("classic_lua fields.pull "):
+            note = crew_step.cover.kv(body)
+            ids = tuple(map(int, note["ids"].split(",")))
+            move = crew_step.cover.kv(command)
+            digest = crew_step.cover.retreat_audit.fingerprint(ids)
+            if (not 1 <= len(ids) <= 6 or len(set(ids)) != len(ids) or int(move["n"]) != len(ids)
+                    or int(move["first"]) != ids[0] or move["ids"] != digest or move["result"] != "ok"
+                    or note["to"] != move["a"] + "," + move["b"]):
+                raise ValueError(f"invalid farm crew or move receipt at {ms}")
+            return ids
+        previous = body if verb == "next.cmd" else None
+    return ()
+
+
+def crew_windows(lines, seat, start, end, ids):
+    """Keep a complete short observation even when the ten-minute window is censored."""
+    result = dict.fromkeys(("crew_dead_1", "crew_dead_5", "crew_dead_10", "crew_lost_5", "crew_off_map_5",
+                            "crew_wood_5", "crew_nonwood_5"))
+    if ids and start is not None:
+        for minutes in (1, 5, 10):
+            stop = start + minutes * 60000
+            if stop <= end:
+                window = crew_step.cover.outcomes(lines, seat, start, stop - 1, ids)
+                result[f"crew_dead_{minutes}"] = window["combat_dead"]
+                if minutes == 5:
+                    result.update(crew_lost_5=window["dead"], crew_off_map_5=window["off_map"],
+                                  crew_wood_5=window["wood"], crew_nonwood_5=window["other"])
+    return result
+
+
 def first_change(logs, ticks, seat, end):
     """Verify the prefix and report both orders, using an empty string for a missing one."""
     delta, commands = reach.first_order(*(reach.target_windows.commands(q, seat, end + 1) for q in logs))
@@ -199,6 +237,8 @@ def first_change(logs, ticks, seat, end):
         return None, "same", (), commands
     recalls = dict(woodline_alerts.recalls(logs[1], seat, delta))
     command = commands[1]
+    if farmers := farm_crew(logs[1], seat, delta, command):
+        return delta, "farm", farmers, commands
     if delta in recalls and command.startswith("move "):
         group = recalls[delta]
         fields = crew_step.cover.kv(command)
@@ -232,11 +272,11 @@ def effects(base, trial, seed, seat, prices):
         )}
         record.update(nonwood=score["deposited"] - score["deposited_wood"],
                       change_ms=start, first=kind, first_order=order, crew=",".join(map(str, ids)))
-        for note in ("labor.priority", "labor.refill", "cutters.pull"):
+        for note in ("labor.priority", "labor.refill", "cutters.pull", "fields.pull"):
             record[note] = sum(f" p{seat} " in line and f" classic_lua {note} " in line for line in lines)
         record.update(dict.fromkeys(("civilians_10", "enemy_civilians_10", "delivered_no_wood_10",
-                                     "exchange_10", "orders_10", "cancels_10", "crew_dead_10",
-                                     "orders_1", "next_hire_ms", "crew_dead_1")))
+                                     "exchange_10", "orders_10", "cancels_10", "orders_1", "next_hire_ms")))
+        record.update(crew_windows(lines, seat, start, end, ids))
         if start is not None and start + 600000 <= end:
             stop = start + 600000
             battle = reach.stops.town.window(lines, seat, start, stop, prices)
@@ -245,10 +285,6 @@ def effects(base, trial, seed, seat, prices):
             hires = labor.measure(lines, seat, start, stop - 1)
             record.update(orders_10=hires["orders"], cancels_10=hires["cancels"])
             record.update(hire_summary(lines, seat, start, stop))
-            if ids:
-                for minutes in (1, 10):
-                    losses = crew_step.cover.outcomes(lines, seat, start, start + minutes*60000 - 1, ids)
-                    record[f"crew_dead_{minutes}"] = losses["combat_dead"]
         yield record
 
 

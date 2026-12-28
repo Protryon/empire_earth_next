@@ -148,7 +148,22 @@ LANDINGS = {
     49708: SCOUTS[48307]._replace(minutes=90),
 }
 
-STARTS = COVERAGE | SCOUTS | FLEETS | FLIGHTS | FARMS | HUNTS | SHORES | PATROLS | RECEIPTS | LANDINGS | {
+# Home farming raids from Prehistoric, then other sizes, ages and coasts.
+SHELTERS = {
+    **{n: SCOUTS[48301 if n % 4 in (1, 2) else 48302] for n in range(49501, 49521)},
+    49521: SCOUTS[48301]._replace(size="Medium", difficulty="Hard"),
+    49522: SCOUTS[48302]._replace(epoch=3),
+    49523: SCOUTS[48303]._replace(minutes=120),
+    49524: SCOUTS[48306]._replace(minutes=120),
+}
+
+# New maps for a group move that leaves single farmers at work.
+FARM_GROUPS = {
+    **{n: SHELTERS[49501 + (n - 50101) % 4] for n in range(50101, 50165)},
+    **{n + 644: SHELTERS[n] for n in range(49521, 49525)},
+}
+
+STARTS = COVERAGE | SCOUTS | FLEETS | FLIGHTS | FARMS | HUNTS | SHORES | PATROLS | RECEIPTS | LANDINGS | SHELTERS | FARM_GROUPS | {
     n: COVERAGE[48108]._replace(minutes=20) for n in range(48203, 48207)
 }
 
@@ -164,6 +179,17 @@ FIXED_SITES = {
     50212: SCOUTS[48304]._replace(minutes=60),
 }
 STARTS.update(FIXED_SITES)
+
+# Robotic plot construction. The last four starts check ordinary
+# farmers, Deathmatch and an epoch before automatic fields.
+PLOT_CREWS = {
+    **{n: FIXED_SITES[50201 + (n - 50401) % 4] for n in range(50401, 50417)},
+    50417: FIXED_SITES[50209]._replace(minutes=35),
+    50418: FIXED_SITES[50211]._replace(minutes=35),
+    50419: COVERAGE[48108],
+    50420: FARMS[48610]._replace(minutes=25),
+}
+STARTS.update(PLOT_CREWS)
 
 # Standard starts at a Space dock, followed by four controls.
 STANDARD_SHIPS = {
@@ -247,7 +273,31 @@ end
 """
 
 
-def prepare(out, overlay, profile, flights=False, opponent=None, seat=1, farms=False):
+# Observe starts and completions by ID after reading the callback charge.
+# Only the profile replay should scan foundations. A worker can be
+# interrupted after accepting an order, before any wood is actually paid.
+PLOT_METER = b"""
+local step, state = M.step, {}
+function M.step(view, memory)
+    local result = step(view, memory)
+    for _, id in ipairs(ai.units{type="b_robotic_farm", built=false}) do
+        if not state[id] then state[id] = "new" end
+    end
+    for _, id in ipairs(ai.keys(state)) do
+        local u = ai.unit(id)
+        local phase = not u and "gone" or u.built and "built" or u.hp > 1 and "working" or "foundation"
+        if phase ~= state[id] then
+            print(string.format("coverage.plot id=%d phase=%s hp=%d", id, phase, u and u.hp or 0))
+            state[id] = phase
+        end
+        if phase == "built" or phase == "gone" then state[id] = nil end
+    end
+    return result
+end
+"""
+
+
+def prepare(out, overlay, profile, flights=False, opponent=None, seat=1, farms=False, plots=False):
     def metered(path, folder):
         if not profile:
             return path
@@ -258,6 +308,8 @@ def prepare(out, overlay, profile, flights=False, opponent=None, seat=1, farms=F
         shutil.copytree(path, wrapper, ignore=lambda _, names: [
             n for n in names if n != "lib" and not n.endswith(".lua")])
         meter = METER + (FLIGHT_METER if flights else b"") + (FARM_METER if farms else b"")
+        if plots:
+            meter += PLOT_METER
         (wrapper / "main.lua").write_bytes(main.removesuffix(b"return M") + meter + b"\nreturn M\n")
         return wrapper
 
@@ -310,7 +362,7 @@ def run(args, seed, role, profile, *, opponent_civ=None):
     out.mkdir(parents=True)
     seat = getattr(args, "candidate_seat", None)
     opponent = args.sources / "prior" if seat and role != "prior" else None
-    prepare(out, args.sources / role, profile, seed in FLIGHTS, opponent, seat, farms=seed in FARMS)
+    prepare(out, args.sources / role, profile, seed in FLIGHTS, opponent, seat, farms=seed in FARMS, plots=seed in PLOT_CREWS)
     env = duel.copper.game_env(out / "scripts")
     env["EE_AI_EXP"] = "deposits,spending"
     sim = duel.sim
