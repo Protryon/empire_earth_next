@@ -1,4 +1,5 @@
 """Coverage checks should distinguish simulated activity, passive survivors and the profiler."""
+import io
 from pathlib import Path
 import sys
 import tempfile
@@ -10,6 +11,14 @@ import coverage_check as coverage
 
 
 class CoverageCheck(unittest.TestCase):
+    def test_preparing_both_variants_keeps_json_output_clean(self):
+        with tempfile.TemporaryDirectory() as temp, patch("sys.stdout", new_callable=io.StringIO) as out:
+            for profile in (False, True):
+                root = Path(temp) / str(profile)
+                root.mkdir()
+                coverage.prepare(root, coverage.duel.pair.AI / "classic_lua", profile)
+            self.assertEqual(out.getvalue(), "")
+
     def test_teams_are_seat_numbers_and_era_uses_the_lobby_index(self):
         flags = coverage.flags(Path("example"), 48102, coverage.STARTS[48102])
         self.assertEqual(flags[flags.index("--ai")+1], "3")

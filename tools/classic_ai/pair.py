@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -76,7 +77,8 @@ def prepare(out, candidate, candidate_engine="classic_alt", *, common=None, cont
         raise ValueError("candidate is identical to Classic")
     (out / "ais.json").write_text(json.dumps(manifest, indent=2) + "\n")
     (out / "sources.json").write_text(json.dumps(dict(changed=changed, hashes=hashes), indent=2) + "\n")
-    print("Changed modules", changed)
+    # Callers write machine-readable results to stdout, including parallel runs.
+    print("Changed modules", changed, file=sys.stderr)
 
 
 if __name__ == "__main__":
