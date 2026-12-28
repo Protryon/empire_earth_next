@@ -1,0 +1,64 @@
+-- A navy yard search on 49022 tested the same unreachable shore
+-- against the entire workforce until the callback ran out of time.
+package.path = "data/ai/?.lua;" .. package.path
+local B = require("classic_lua.build")
+local R = require("classic_lua.resource")
+local T = require("classic_lua.tune")
+local D = require("classic_lua.dispatch")
+local workers, sites, land, shore, checks
+local view = {time=60000, town_x=1, town_y=1}
+ai = {
+    reach = function(x, y, tx, ty)
+        checks = checks + 1
+        return land[x] ~= nil and land[x] == land[tx]
+    end,
+    shore = function(x, y)
+        local tile = shore[x]
+        if tile then return tile, 10, 1, land[tile] end
+    end,
+    water_sites = function() return sites end,
+    can_place = function() return true end,
+    tile = function() return {} end,
+    keys = function() return {} end,
+    units = function() return {} end,
+}
+function R.enemy_near() return false end
+function R.class_of() return {size=1} end
+function B.available_citizens() return workers end
+function D.can_join(id) return id ~= 999 end
+local function search()
+    checks = 0
+    R.begin_step(view)
+    local m = {t={epoch_count=1}}
+    return B.find_site(view, m, T.C.navy_yard)
+end
+
+workers, sites, land, shore = {}, {}, {}, {}
+for i = 1, 208 do
+    workers[i] = {id=i, x=1, y=10, action="idle"}
+end
+land[1], land[2] = 1, 2
+for i = 1, 48 do
+    sites[i] = {10*i, 20}
+    shore[10*i] = 2
+end
+assert(search() == nil)
+assert(checks < 5 * #workers, "one isolated coastline cannot cost 48 workforce scans")
+
+-- The final site can be on the common land or reachable through its
+-- footprint even if the water tile itself belongs to another region.
+land[480] = 1
+assert(search() == 480)
+land[480], shore[480] = 2, 1
+assert(search() == 480)
+shore[480] = 2
+-- A worker on another island may be the only valid builder. The
+-- nearest-worker check must still respect the command reservation.
+shore[10] = nil
+workers[#workers+1] = {id=999, x=2, y=10, action="idle"}
+assert(search() == nil)
+workers[#workers].id = 1000
+assert(search() == 20)
+workers = {}
+assert(search() == nil)
+print("Classic shore builder choice ok")
