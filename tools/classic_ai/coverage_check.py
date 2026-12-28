@@ -157,7 +157,13 @@ SHELTERS = {
     49524: SCOUTS[48306]._replace(minutes=120),
 }
 
-STARTS = COVERAGE | SCOUTS | FLEETS | FLIGHTS | FARMS | HUNTS | SHORES | PATROLS | RECEIPTS | LANDINGS | SHELTERS | {
+# New maps for a group move that leaves single farmers at work.
+FARM_GROUPS = {
+    **{n: SHELTERS[49501 + (n - 50101) % 4] for n in range(50101, 50165)},
+    **{n + 644: SHELTERS[n] for n in range(49521, 49525)},
+}
+
+STARTS = COVERAGE | SCOUTS | FLEETS | FLIGHTS | FARMS | HUNTS | SHORES | PATROLS | RECEIPTS | LANDINGS | SHELTERS | FARM_GROUPS | {
     n: COVERAGE[48108]._replace(minutes=20) for n in range(48203, 48207)
 }
 

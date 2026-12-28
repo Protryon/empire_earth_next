@@ -1363,7 +1363,8 @@ end
 -- One exposed farm crew can leave a losing fight. Keep the army
 -- alarm independent, including when no guarded route is available.
 -- The incidents and draw checks are in docs/Ai/CLASSIC_FIELD_SHELTER.md.
-local FARM_CREW, FARM_RADIUS, GUARD_RADIUS = 6, 4, 16
+local MIN_FARM_CREW, MAX_FARM_CREW = 2, 6
+local FARM_RADIUS, GUARD_RADIUS = 4, 16
 local FARM_RECALL_MS = 300000
 local function shelter_farm(view, memory)
     local mi = memory.militia
@@ -1394,10 +1395,11 @@ local function shelter_farm(view, memory)
                 and ai.reach(u.x, u.y, tower.x, tower.y)
                 and R.travel_clear(memory, u, tower, "return", true) then
             ids[#ids+1] = id
-            if #ids == FARM_CREW then break end
+            if #ids == MAX_FARM_CREW then break end
         end
     end
-    if #ids == 0 then return end
+    -- Leave a lone farmer at work and keep the recall for a crew.
+    if #ids < MIN_FARM_CREW then return end
     local code, _, sent = R.return_crew(memory, ids, tower.x, tower.y)
     if code == "ok" and sent == #ids then
         mi.farm_return = view.time

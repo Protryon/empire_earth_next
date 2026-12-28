@@ -90,6 +90,19 @@ assert(#moves == 1)
 later(5000)
 assert(#moves == 2)
 
+-- A single farmer keeps working. The town alarm stays active, and a
+-- second worker can make the crew eligible on the next alarm.
+reset()
+for i=9,14 do units[i].target = 51 end
+hit()
+step()
+assert(#moves == 0 and not memory.militia.farm_return)
+assert(memory.militia.home_evacuation == view.time)
+units[9].target = 50
+later(5000)
+assert(#moves == 1 and moves[1] == "1,9")
+for i=10,14 do units[i].target = 50 end
+
 -- Keep the alarm even when the player step declines the move.
 for _, change in ipairs({
     function() memory.dispatch.alert = nil end,
