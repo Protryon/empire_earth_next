@@ -13,9 +13,12 @@ BOWS = {"arch03_simple_bowman", "arch05_composite_bow", "arch06_long_bow"}
 def contact(deaths, hits, seat, start, stop, marched=()):
     """Count only IDs whose class is known by the end of this observation."""
     known, dead, kills = set(marched), set(), set()
+    spears = set()
     for own, ms, data in deaths:
         if ms >= stop:
             break
+        if own and ms >= start and data["unit"] in ("inf04_phalanx", "inf06_pikeman"):
+            spears.add(data["id"])
         if own and data["unit"] in BOWS:
             known.add(data["id"])
             if ms >= start:
@@ -31,7 +34,7 @@ def contact(deaths, hits, seat, start, stop, marched=()):
     sources = {uid for _, uid, _, _ in fired}
     return dict(bows_lost=len(dead), soldiers_killed_by_bows=len(kills),
                 bows_hitting=len(sources), peak_hitting=orders.together(fired),
-                bows_lost_no_window_hit=len(dead - sources))
+                bows_lost_no_window_hit=len(dead - sources), spears_lost=len(spears))
 
 
 def receipts(orders, start, stop):

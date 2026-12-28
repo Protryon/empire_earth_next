@@ -29,6 +29,12 @@ class ArcherWindow(unittest.TestCase):
         self.assertEqual((args["bows_lost"], args["bows_lost_no_window_hit"]), (2, 1))
         self.assertEqual(args["soldiers_killed_by_bows"], 1)
 
+    def test_count_own_spears_in_the_same_window(self):
+        events = [(True, 1, dict(id="7", unit=PIKE)), (True, 2, dict(id="9", unit=PIKE)),
+                  (True, 2, dict(id="10", unit="inf04_phalanx")), (False, 2, dict(id="11", unit=PIKE)),
+                  (True, 3, dict(id="12", unit=PIKE))]
+        self.assertEqual(report.contact(events, [], 1, 2, 3)["spears_lost"], 2)
+
     def test_unobserved_or_hostile_sources(self):
         event = dict(id="8", unit=PIKE, killer="2:" + BOW + ":s", last="7")
         hits = [(2, dict(source="7", x="1", y="2"))]
