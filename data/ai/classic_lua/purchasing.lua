@@ -677,17 +677,34 @@ local function first_hull(view, memory, waiting)
     end
     local fighter = (waiting[SPACE_FIGHTER] or 0) > 0 and U.cost(SPACE_FIGHTER)
     if U.count(C.space_carrier) > 0 or U.in_production(view, C.space_carrier) then
-        if fighter then return fighter end
+        if fighter then return fighter, SPACE_FIGHTER end
         return
     end
     if (waiting[C.space_carrier] or 0) > 0 then
         local ship = U.cost(C.space_carrier)
-        if not fighter then return ship end
+        if not fighter then return ship, C.space_carrier end
         local price = {}
         for _, r in ipairs(RES) do price[r] = (ship[r] or 0) + (fighter[r] or 0) end
-        return price
+        return price, C.space_carrier
     end
-    if chosen then return U.cost(chosen) end
+    if chosen then return U.cost(chosen), chosen end
+end
+
+-- Standard starts can spend the iron for a corvette on one more
+-- infantry order every time it arrives. Only hold an order a ready
+-- producer can take within three minutes at the current income.
+local FIRST_SHIP_SECONDS = 180
+local function fleet_budget(view, memory, waiting, room)
+    if memory.t.deathmatch then return first_hull(view, memory, waiting) end
+    if room < 1 or D.home_under_attack(memory) then return end
+    local price, name = first_hull(view, memory, waiting)
+    if not price then return end
+    local tech = U.class_tech(view, name)
+    if not tech or not tech.producible or tech.obsolete then return end
+    if P.reserve_deadline(view, price) > FIRST_SHIP_SECONDS then return end
+    for _, u in ipairs(U.producers(view, name, true)) do
+        if u.queue == 0 then return price end
+    end
 end
 
 -- CanAfford(class or tech cost, n): the stock covers it, and the classic's rules hold
@@ -1872,8 +1889,8 @@ function P.train_units(view, memory)
     end
     local workers = U.workers(view, memory)
     local jobs = payable_units(view, memory, um)
-    if view.era == ERA.space and memory.t.space and memory.t.deathmatch then
-        view.hull_price = first_hull(view, memory, um.waiting)
+    if view.era == ERA.space and memory.t.space then
+        view.hull_price = fleet_budget(view, memory, um.waiting, room)
     end
     room = fund(view, memory, jobs.workers, room, requested)
     room = fund(view, memory, jobs.defense, room, requested)

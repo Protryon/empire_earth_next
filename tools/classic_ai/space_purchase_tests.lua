@@ -122,4 +122,56 @@ reset()
 U.state(memory).waiting[fighter] = 10
 step()
 assert(#output == 4 and view.hull_price == nil, "no carrier and none requested")
+-- Standard starts must be near the requested price before they
+-- hold metal back from a land order. A dock in the queue is not ready.
+local ready, outdated, queue
+function U.class_tech(_, name)
+    return {epoch=14, producible=name ~= corvette or ready, obsolete=name == corvette and outdated}
+end
+function U.producers(_, name)
+    if name == "infantry" then return {{id=1, queue=0}} end
+    if built then return {{id=9, queue=queue}} end
+    return {}
+end
+local function standard()
+    reset(corvette)
+    memory.t.deathmatch = false
+    built, ready, outdated, queue = true, true, false, 0
+    stock.iron = 110
+    view.income = {iron=30}
+end
+standard()
+step()
+assert(view.hull_price == prices[corvette] and #output == 1 and stock.gold == 200)
+stock.iron = 200
+step()
+assert(output[2] == corvette and stock.gold == 0 and stock.iron == 0)
+step()
+assert(not view.hull_price)
+
+for _, change in ipairs({
+    function() built = false end,
+    function() ready = false end,
+    function() outdated = true end,
+    function() queue = 1 end,
+    function() view.income.iron = 0 end,
+    function() view.income.iron = 29 end,
+    function() memory.dispatch = {time=view.time, alert=view.time+10000} end,
+}) do
+    standard()
+    change()
+    step()
+    assert(not view.hull_price and #output == 4, "do not lock gold without a near-term ship")
+end
+
+standard()
+view.population = view.population_cap
+step()
+assert(not view.hull_price and #output == 0)
+
+standard()
+step()
+memory.dispatch = {time=view.time, alert=view.time+4000}
+step()
+assert(not view.hull_price and #output == 4, "a new home alarm releases a live reserve")
 print("space purchases ok")
