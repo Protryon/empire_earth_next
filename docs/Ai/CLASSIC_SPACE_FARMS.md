@@ -330,3 +330,45 @@ Use `--match-opponent-civ` with
 and `--candidate-seat 1` or `--candidate-seat 2`. The same
 mirror can be reused for both, so each seed needs six games
 including the profiling repeats.
+
+### Confirmation with construction fixed
+
+The comparison on 49233–49260 exposed a [stale settlement
+request](CLASSIC_PURCHASING.md#fixed-plots-that-stop-being-available).
+A rule that changes the first building could gain by avoiding
+that mistake or by using the resources released when it is fixed.
+Measure the reserve on the repaired planner before deciding whether
+it belongs in a release. Register this follow-up while the first
+panel is running. The first eleven complete full maps had three
+better margins and none worse. Credit only the new maps here.
+
+Compare `384a2c8005` with `99c7d84e4f`. Each has the fixed-site
+change. Only the candidate has the automatic granary budget.
+Use the [same executable and settings](#confirmation-plan), the
+opponent selected by the original mirror, both seat changes and
+the three matching profiling replays. The `REPAIRED_FOOD` entries
+in [coverage_check.py](../../tools/classic_ai/coverage_check.py)
+repeat the design with fresh seeds. Use 50301–50324 for Hard
+Small, Space Age at Standard High and Low, 300 minutes. Use
+50325–50328 separately to check inactivity in Deathmatch and
+earlier epochs. Report any interruption. Require all six clean
+games for a map, matched opening and scripts, and matched checks,
+commands and outcome on each profiling replay.
+
+Use the same primary outcome and summaries. Treat a zero median
+as evidence that the typical map is unchanged. Report every
+reversal and how much the largest one matters. For the decision
+on the integrated rule, require a positive margin after dropping
+any one map in this panel, identifiable purchases beyond stock
+growth, and no repeated failure to start a ship or hire workers.
+Check the first panel separately, including any disagreement.
+A weak sign test limits confidence even with a favorable mean.
+
+Alongside the 30 and 90 minute comparisons above, check whether
+discounting unused supplies on **both** sides changes the apparent
+ability to replace losses. Count positive stock growth since the
+opening, capped at observed income for each of the five resources.
+Report the exchange after subtracting stored wood, then stored
+wood and food, then growth in all five. This last check is
+deliberately conservative about income saved for future purchases.
+Use actual payments for the spending comparison.

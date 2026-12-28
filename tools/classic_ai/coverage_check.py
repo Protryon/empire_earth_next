@@ -181,6 +181,10 @@ FIXED_SITES = {
 }
 STARTS.update(FIXED_SITES)
 
+# Same terrain and resource rotation on the repaired building queue.
+REPAIRED_FOOD = {n + 1100: start for n, start in AUTO_FOOD.items()}
+STARTS.update(REPAIRED_FOOD)
+
 
 # Take the reading after the original callback and before logging the charge. Only use in a repeat.
 METER = b"""
