@@ -19,6 +19,8 @@ troops beyond the order boundary and check what survives at home.
 by a walk in the same decision and compares deliberate approaches.
 [Reserve pursuit](CLASSIC_RESERVE_PURSUIT.md) follows soldiers
 back from successful raids and into the next battle at home.
+[Raid recalls](CLASSIC_RAID_RECALLS.md) traces why a party
+returns without fighting and tests when to hold a guard back.
 
 [Standing archers](CLASSIC_BOW_LINE.md) and [the local counter
 table](CLASSIC_BOW_VOTES.md) compare spending on infantry,

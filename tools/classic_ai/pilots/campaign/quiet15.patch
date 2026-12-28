@@ -1,0 +1,26 @@
+--- a/data/ai/classic_lua/dispatch.lua
++++ b/data/ai/classic_lua/dispatch.lua
+@@ -91,6 +91,7 @@
+         s.x, s.y, s.alert = x, y, view.time + ALERT_MS
+     elseif s.alert and view.time >= s.alert then
+         s.x, s.y, s.alert = nil, nil, nil
++        s.cleared = view.time
+     end
+     if s.alert and not was then
+         print(string.format("classic_lua dispatch.defend why=%s at=%d,%d", why, x, y))
+--- a/data/ai/classic_lua/strategy.lua
++++ b/data/ai/classic_lua/strategy.lua
+@@ -478,6 +478,13 @@
+         n = math.min(n, available - a.cover_n)
+         if n < o.min - o.keep then return "cover", n, o.min - o.keep end
+     end
++    -- Brief silence can be a gap between volleys. Give a small raid
++    -- a chance to gather reinforcements before stripping the guard.
++    local clear = memory.dispatch and memory.dispatch.cleared
++    if clear and view.time - clear < 15000 and view.era >= ERA.bronze
++            and not memory.t.deathmatch and n < 20 and available - n < 6 then
++        return "regroup", n, 20
++    end
+     if n <= 0 then return "cover" end
+     for k = available, n + 1, -1 do ids[k] = nil end
+     local sent = ARMY.send_raid(view, memory, pool, ids, e, warning, x, y)
