@@ -245,11 +245,75 @@ def first_change(logs, ticks, seat, end):
         if (fields["result"] == "ok" and fields["ids"] == crew_step.cover.retreat_audit.fingerprint(group)
                 and int(fields["n"]) == len(group) and int(fields["first"]) == group[0]):
             return delta, "crew", group, commands
+    if command.startswith("garrison "):
+        fields = crew_step.cover.kv(command)
+        if fields.get("result") == "ok":
+            select = f"EE-AI {delta} p{seat} next next.print classic_lua town.copper store={fields['a']} "
+            if any(line.startswith(select) for line in logs[1]):
+                return delta, "copper", (), commands
     if accepted_hire(command):
         return delta, "hire", (), commands
     if accepted_hire(commands[0]):
         return delta, "prior_hire", (), commands
     return delta, "other", (), commands
+
+
+def worker_flow(lines, seat, score):
+    """Actual metal loads and naval worker losses, ending at the common census."""
+    end = score["sample_ms"]
+    counts = Counter()
+    result = dict(metal_90=None, carried_90=None, bonus_90=None, bronze_90=None)
+    bronze = None
+    owner = f" p{seat} "
+    for line in lines:
+        if owner not in line:
+            continue
+        if line.startswith("EE-GAME ") and (" sample " in line or " epoch to=" in line):
+            _, ms, player, event, body = line.split(maxsplit=4)
+            if player != f"p{seat}":
+                continue
+            at = int(ms)
+            if event == "epoch" and duel.game_log.kv(body)["to"] == "3":
+                bronze = at
+            if event != "sample":
+                continue
+            # A deposit later in this tick belongs to the next interval.
+            if 5400000 <= at < 5401000:
+                if result["metal_90"] is not None:
+                    raise ValueError("duplicate minute 90 observation")
+                paid = counts["gold_credited"] + counts["iron_credited"]
+                carried = counts["gold_carried"] + counts["iron_carried"]
+                result.update(metal_90=paid, carried_90=carried, bonus_90=paid-carried,
+                              bronze_90=int(bronze is not None and bronze <= 5400000))
+            if at == end:
+                break
+        elif (" - deposit " in line or ".death unit=" in line) and (trace := bank.TRACE.match(line)):
+            if int(trace[2]) != seat or int(trace[1]) > end:
+                continue
+            body = trace[3]
+            if body.startswith("- deposit "):
+                bank.pilot_metrics.count_metal_load(counts, body)
+            elif ((death := bank.exchange.DEATH.match(body)) and death[1] in ("citizen", "female_citizen")
+                  and not duel.game_log.off_map_citizen(body)):
+                killer = duel.game_log.kv(body).get("killer", "")
+                if killer.startswith(f"{3-seat}:") and killer.endswith(":n"):
+                    counts["naval"] += 1
+    else:
+        raise ValueError(f"missing common census at {end}")
+    if end >= 5400000 and result["metal_90"] is None:
+        raise ValueError("missing minute 90 observation")
+    for resource in ("gold", "iron"):
+        if counts[resource + "_credited"] != score["deposited_" + resource]:
+            raise ValueError(f"{resource} receipts differ from credited loads")
+    bonus = sum(counts[r + "_credited"] - counts[r + "_carried"] for r in ("gold", "iron"))
+    return dict(result, bonus=bonus, naval=counts["naval"])
+
+
+def exchange_less_stored(score):
+    """Apply the same store allowance to both sides of the military exchange."""
+    return bank.exchange.strategic_exchange(
+        score["deposited"] - score["stored"], score["enemy_deposited"] - score["enemy_stored"],
+        score["military_cost"], score["enemy_military_cost"])["relative_military_exchange"]
 
 
 def effects(base, trial, seed, seat, prices):
@@ -268,11 +332,14 @@ def effects(base, trial, seed, seat, prices):
             "seed", "seat", "policy", "result", "sample_ms", "end_ms", "epoch", "bronze_ms",
             "workers", "army", "strength", "land_combat_deaths", "military_cost", "enemy_military_cost",
             "military_exchange", "relative_military_exchange", "relative_exchange_less_stored_wood",
-            "deposit_net_advantage", "net_without_wood",
+            "deposit_net_advantage", "net_without_wood", "net_less_stored", "stored", "stored_wood",
+            "deposited_gold", "deposited_iron", "deposited_food", "deposited_wood", "deposited_stone",
         )}
+        record.update(worker_flow(lines, seat, score))
+        record.update(relative_less_stored=exchange_less_stored(score))
         record.update(nonwood=score["deposited"] - score["deposited_wood"],
                       change_ms=start, first=kind, first_order=order, crew=",".join(map(str, ids)))
-        for note in ("labor.priority", "labor.refill", "cutters.pull", "fields.pull"):
+        for note in ("labor.priority", "labor.refill", "cutters.pull", "fields.pull", "town.copper"):
             record[note] = sum(f" p{seat} " in line and f" classic_lua {note} " in line for line in lines)
         record.update(dict.fromkeys(("civilians_10", "enemy_civilians_10", "delivered_no_wood_10",
                                      "exchange_10", "orders_10", "cancels_10", "orders_1", "next_hire_ms")))

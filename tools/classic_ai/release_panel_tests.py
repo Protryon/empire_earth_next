@@ -96,6 +96,42 @@ class ReleaseResults(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "clocks"):
             report.recent_metal(lines, samples, 2, 90, 5500000)
 
+    def test_credit_uses_receipts_before_the_sample_and_excludes_garrisons(self):
+        load = "EE-AI 5400020 p2 - deposit unit=9 res=5 carried=15 amount=19 bonus=0.250 store=5"
+        loss = "EE-AI 4100 p2 next next.death unit=citizen x=4 y=6 killer=1:ship:n | f=13"
+        lines = [loss, loss.replace("next next", "cp unit"), loss.replace("x=4 y=6", "x=-10000 y=-10000"),
+                 loss.replace(":n", ":s"), loss.replace("1:ship", "2:ship"), loss.replace("p2", "p1"),
+                 "EE-GAME 5400000 p2 epoch to=3", load, load.replace("p2", "p1"),
+                 "EE-GAME 5400020 p2 sample epoch=3", load.replace("res=5", "res=6"),
+                 "EE-GAME 5430010 p2 sample epoch=3", loss.replace("4100", "5430010")]
+        score = dict(sample_ms=5430010, deposited_gold=19, deposited_iron=19)
+        self.assertEqual(report.worker_flow(lines, 2, score),
+                         dict(metal_90=19, carried_90=15, bonus_90=4, bronze_90=1, bonus=8, naval=2))
+        with self.assertRaisesRegex(ValueError, "iron"):
+            report.worker_flow(lines, 2, dict(score, deposited_iron=0))
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            report.worker_flow([lines[9]] + lines, 2, score)
+        with self.assertRaisesRegex(ValueError, "minute 90"):
+            report.worker_flow(lines[:9]+lines[10:], 2, score)
+
+    def test_end_before_90_is_unobserved_but_an_empty_sample_is_zero(self):
+        lines = ["EE-GAME 5370050 p1 sample epoch=1", "EE-GAME 5400010 p1 epoch to=3",
+                 "EE-GAME 5400050 p1 sample epoch=3"]
+        score = dict(sample_ms=5370050, deposited_gold=0, deposited_iron=0)
+        early = report.worker_flow(lines, 1, score)
+        for field in ("metal_90", "carried_90", "bonus_90", "bronze_90"):
+            self.assertIsNone(early[field])
+        self.assertEqual(report.worker_flow(lines, 1, dict(score, sample_ms=5400050)),
+                         dict(metal_90=0, carried_90=0, bonus_90=0, bronze_90=0, bonus=0, naval=0))
+        with self.assertRaisesRegex(ValueError, "common census"):
+            report.worker_flow(lines, 1, dict(score, sample_ms=5400051))
+
+    def test_subtract_all_stock_growth_before_pricing_losses(self):
+        score = dict(deposited=150, enemy_deposited=350, military_cost=20, enemy_military_cost=30,
+                     stored=50, enemy_stored=250)
+        self.assertEqual(report.exchange_less_stored(score), 10)
+        self.assertIsNone(report.exchange_less_stored(dict(score, stored=150)))
+
     def test_stranded_duration_resets_on_recovery(self):
         rows = [dict(ms=i*30000, workers=w, buildings=b, boats=2)
                 for i, (w, b) in enumerate([(0, 0), (1, 0), (0, 0), (0, 1), (0, 0), (0, 0)])]
@@ -222,6 +258,19 @@ class Attribution(unittest.TestCase):
             report.first_change([[], [self.hire]], [self.ticks]*2, 2, 1100)
         with self.assertRaisesRegex(ValueError, "before"):
             report.first_change([[], [self.hire]], [self.ticks, [b"hash ms=1 bad"]], 1, 1100)
+
+    def test_copper_marker_requires_a_matching_first_accepted_order(self):
+        prefix = "EE-AI 1000 p1 next next."
+        move = prefix + "cmd garrison n=1 a=19 b=0 result=ok | f=1"
+        pick = prefix + "print classic_lua town.copper store=19 workers=8 | f=1"
+
+        def kind(note, order=move):
+            return report.first_change([[], [note, order]], [self.ticks]*2, 1, 1100)[1]
+
+        self.assertEqual(kind(pick), "copper")
+        self.assertEqual(kind(pick.replace("19", "191")), "other")
+        self.assertEqual(kind(pick.replace("p1", "p2")), "other")
+        self.assertEqual(kind(pick, move.replace("ok", "refused")), "other")
 
     def test_first_farm_move_and_other_commands_in_the_same_update(self):
         ids = (42, 43)
