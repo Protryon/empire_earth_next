@@ -1,0 +1,30 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1460,7 +1460,7 @@
+ -- the newest available class until gun infantry takes over.
+ local function need_more_bows(view, kind)
+     local x, y = R.town(view)
+-    if not x then return end
++    if not x or (kind or 0) == 0 then return end
+     local ids = ai.seen{enemy=true, category="soldier", armed=true, near={x, y, 40}}
+     if #ids < 4 then return false end
+     local troops = ai.get(ids, {"type", "inside"})
+@@ -1513,11 +1513,13 @@
+         end
+     end
+     if options[4] then
+-        if need_more_bows(view, R.class_of(bow).ai_kind) then um.more_bows = view.time + 180000 end
+-        if view.time < (um.more_bows or 0) then
+-            options[4].batch = 3
+-            print(string.format("classic_lua flank.bows name=%s batch=%d until=%d", bow, options[4].batch, um.more_bows))
+-        end
++        if need_more_bows(view, R.class_of(bow).ai_kind) then
++            if view.time >= (um.more_bows or 0) then
++                print(string.format("classic_lua army.bows name=%s batch=3", bow))
++            end
++            um.more_bows = view.time + 180000
++        end
++        if view.time < (um.more_bows or 0) then options[4].batch = 3 end
+     end
+     local goals, total = P.force_targets(limit, view.income, options)
+     for i=1, #names do

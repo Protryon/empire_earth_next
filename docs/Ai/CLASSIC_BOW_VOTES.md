@@ -218,3 +218,53 @@ One loss became a timeout and one timeout became a loss.
 Treat these as sensitivity checks on three maps. The purchase
 issue at the original decision is reproducible even if a single
 battle cannot predict the eventual result.
+
+### Only increase a target the economy can support
+
+Run [midwatch](../../tools/classic_ai/pilots/campaign/midwatch.patch)
+on top of `midvote` to exclude missing unit identifiers and
+only log the start of each period of higher demand. The four
+changed fresh starts kept the same simulation ticks. Then apply
+[midfund](../../tools/classic_ai/pilots/campaign/midfund.patch).
+Use the smaller quota if income could replace at most eight
+archers or the town has already filled the larger goal.
+On 3929 seat one this restored the Phalanx order at the
+original tick. Both 3929 seat one and 3935 seat two returned to the
+control trajectory.
+
+Use the [four fresh starts](results/classic_bow_funded_fresh.csv)
+and [fifteen earlier ones](results/classic_bow_funded_old.csv)
+where the extra quota had changed the original play. The old
+set uses the five changes on the selected twelve and the ten
+changes from the other twenty games of the earlier panel.
+Compare both with the shipped reserve. These are deliberately
+selected opportunities to change the mix.
+
+| Change at the common sample | Earlier 15 | Fresh 4 |
+| --- | ---: | ---: |
+| Wins / losses / timeouts, normal | 4 / 8 / 3 | 0 / 2 / 2 |
+| Wins / losses / timeouts, funded | 2 / 8 / 5 | 0 / 2 / 2 |
+| Mean and median workers | −5.2 and 0 | +9.8 and 0 |
+| Mean and median civilian combat deaths | +2.1 and 0 | −20.8 and −16.5 |
+| Mean and median raw exchange | −2,804 and −930 | +3,779 and +2,730 |
+| Mean and median adjusted exchange less stored wood | −4,408 and 0 | +3,588 and +1,712 |
+| Mean and median lead excluding wood | −10,505 and 0 | +3,456 and 0 |
+
+On the [13 earlier starts with different orders](results/classic_bow_funded_old_orders.csv),
+the first 20 minutes had 354 civilian deaths instead of 439
+and a total raw exchange gain of 2,135. The median change
+was −90. [Archers killed 154 enemy soldiers](results/classic_bow_funded_old_paid.csv)
+instead of 118. On [the two changed fresh starts](results/classic_bow_funded_fresh_orders.csv)
+the town lost eight more civilians in that window and 83
+fewer by the last common sample. [Archer kills](results/classic_bow_funded_fresh_paid.csv)
+rose from nine to eleven. The [earlier](results/classic_bow_funded_old_use.csv)
+and [fresh](results/classic_bow_funded_fresh_use.csv) artillery
+records track these encounters from the same change in orders.
+
+On 3875 seat two the first different receipt was a twelfth
+archer with five wood left after payment. The later loss of
+223 more civilians on that game outweighs most of the gains
+elsewhere. On 3923 seat two the town could pay for 39 soldiers
+with the usual mix. With 38 already in the field, the new
+quota still caused it to skip a Phalanx. The next test keeps
+the original headcount and artillery allowance as minimums.
