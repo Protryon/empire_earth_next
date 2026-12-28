@@ -1,0 +1,87 @@
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1179,7 +1179,17 @@
+             if #ids == 4 then break end
+         end
+     end
+-    if #ids == 0 then return end
++    if #ids < 1 then return end
++    local home = {}
++    for _, id in ipairs(ids) do
++        if R.redirect_cutter(view, memory, R.unit(id), exposed, ship) then
++            rm.shore_after = view.time + 12000
++        else
++            home[#home+1] = id
++        end
++    end
++    ids = home
++    if #ids == 0 then return true end
+     local code, _, sent = R.return_crew(memory, ids, tx, ty)
+     -- A partial receipt cannot identify which workers moved. Avoid
+     -- sending another order to the same crew during this review.
+--- a/data/ai/classic_lua/resource.lua
++++ b/data/ai/classic_lua/resource.lua
+@@ -1314,8 +1314,63 @@
+         return nearby_trees(memory, tx, ty, losses, now, first)
+     end)
+     for _, t in ipairs(choices) do
+         if ai.reach(unit.x, unit.y, t.x, t.y) and M.travel_clear(memory, unit, t, "gather", true) then return t end
++    end
++end
++
++local function dry_trees(view, memory, exposed, ship)
++    if require("lib.groups").over_share(650) then return {} end
++    local tx, ty = view.town_x, view.town_y
++    local start = d2(exposed.x, exposed.y, tx, ty)
++    local safe = (ship.range + 350)^2
++    local drops, choices = {}, {}
++    for _, site in ipairs(M.drops(false)) do
++        if site.built and not M.danger_at(memory, site.x, site.y)
++                and d2(ship.x, ship.y, site.x, site.y) * 10000 > safe then
++            drops[#drops+1] = site
++        end
++    end
++    if #drops == 0 then return choices end
++    local middle = {(tx + exposed.x) // 2, (ty + exposed.y) // 2, 32}
++    local losses = memory.rm.tree_losses or {}
++    for _, id in ipairs(ai.resources{kind="wood", near=middle, has_room=true, limit=96}) do
++        local t = M.unit(id)
++        if t and (not losses[id] or view.time >= losses[id].avoid)
++                and d2(exposed.x, exposed.y, t.x, t.y) <= 26^2
++                and d2(t.x, t.y, tx, ty) < start
++                and d2(ship.x, ship.y, t.x, t.y) * 10000 > safe
++                and not M.danger_at(memory, t.x, t.y) then
++            local haul
++            for _, site in ipairs(drops) do
++                local dist = d2(site.x, site.y, t.x, t.y)
++                if dist <= 16^2 and (not haul or dist < haul) then haul = dist end
++            end
++            if haul and #ai.seen{enemy=true, armed=true, near={t.x,t.y,6}, limit=1} == 0 then
++                choices[#choices+1] = {tree=t, cost=2 * haul + d2(exposed.x, exposed.y, t.x, t.y)}
++            end
++        end
++    end
++    table.sort(choices, function(a,b) return a.cost < b.cost or a.cost == b.cost and a.tree.id < b.tree.id end)
++    return choices
++end
++
++local function sheltered_tree(view, memory, worker, exposed, ship)
++    local list = M.memo("dry_trees_" .. exposed.id, function() return dry_trees(view, memory, exposed, ship) end)
++    for _, item in ipairs(list) do
++        local t = item.tree
++        if M.gatherers(t.id) < T.b(memory, "mining_limit")
++                and ai.reach(worker.x, worker.y, t.x, t.y)
++                and M.travel_clear(memory, worker, t, "gather", true) then return t end
++    end
++end
++
++function M.redirect_cutter(view, memory, worker, exposed, ship)
++    local tree = sheltered_tree(view, memory, worker, exposed, ship)
++    if tree and M.send_to_gather(memory, worker.id, tree) then
++        print(string.format("classic_lua cutters.inland worker=%d tree=%d foe=%d from=%d,%d dest=%d,%d",
++            worker.id, tree.id, ship.id, worker.x, worker.y, tree.x, tree.y))
++        return true
+     end
+ end
+
+ -- Try another stand with a working drop point. Leave current crews

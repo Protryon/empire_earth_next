@@ -1,0 +1,11 @@
+seed,seat,control,trial,policy,end_ms,workers,off_map,cutters,naval,naval_cutters,gather_known,gather_recent,matched,prior_hit,lethal_65,redirect,defer,largest_burst,shared_burst
+3882,1,nearhull,quaypair,nearhull,12600023,101,5,14,21,0,0,0,0,0,0,0,0,0,0
+3882,1,nearhull,quaypair,quaypair,12600023,151,5,46,32,9,9,0,9,0,9,0,0,7,9
+3877,2,nearhull,quaypair,nearhull,12600023,301,4,143,91,77,77,33,77,0,68,0,0,6,56
+3877,2,nearhull,quaypair,quaypair,12600023,201,1,84,36,13,13,3,13,0,11,0,0,5,12
+3925,2,hullswap,quaypair,hullswap,12600023,130,3,23,19,15,15,0,15,2,10,0,0,2,4
+3925,2,hullswap,quaypair,quaypair,12600023,133,3,9,6,1,1,0,1,1,0,0,0,1,0
+3923,1,hullswap,quaypair,hullswap,12600023,191,5,124,20,0,0,0,0,0,0,0,0,0,0
+3923,1,hullswap,quaypair,quaypair,12600023,191,5,124,20,0,0,0,0,0,0,0,0,0,0
+3927,1,hullswap,quaypair,hullswap,12600023,308,5,160,35,31,31,3,31,5,17,0,0,5,17
+3927,1,hullswap,quaypair,quaypair,12600023,222,7,100,4,1,1,1,1,1,0,0,0,1,0

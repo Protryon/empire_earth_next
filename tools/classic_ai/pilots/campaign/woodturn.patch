@@ -1,0 +1,43 @@
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1179,7 +1179,17 @@
+             if #ids == 4 then break end
+         end
+     end
+-    if #ids == 0 then return end
++    if #ids < 1 then return end
++    local home = {}
++    for _, id in ipairs(ids) do
++        if R.redirect_cutter(view, memory, R.unit(id), exposed, ship) then
++            rm.shore_after = view.time + 12000
++        else
++            home[#home+1] = id
++        end
++    end
++    ids = home
++    if #ids == 0 then return true end
+     local code, _, sent = R.return_crew(memory, ids, tx, ty)
+     -- A partial receipt cannot identify which workers moved. Avoid
+     -- sending another order to the same crew during this review.
+--- a/data/ai/classic_lua/resource.lua
++++ b/data/ai/classic_lua/resource.lua
+@@ -1314,8 +1314,19 @@
+         return nearby_trees(memory, tx, ty, losses, now, first)
+     end)
+     for _, t in ipairs(choices) do
+         if ai.reach(unit.x, unit.y, t.x, t.y) and M.travel_clear(memory, unit, t, "gather", true) then return t end
++    end
++end
++
++function M.redirect_cutter(view, memory, worker, exposed, ship)
++    local tree = inland_tree(memory, worker, exposed, view.town_x, view.town_y,
++        memory.rm.tree_losses or {}, view.time)
++    if tree and d2(ship.x, ship.y, tree.x, tree.y) * 10000 > (ship.range + 250)^2
++            and M.send_to_gather(memory, worker.id, tree) then
++        print(string.format("classic_lua cutters.inland worker=%d tree=%d foe=%d from=%d,%d dest=%d,%d",
++            worker.id, tree.id, ship.id, worker.x, worker.y, tree.x, tree.y))
++        return true
+     end
+ end
+
+ -- Try another stand with a working drop point. Leave current crews

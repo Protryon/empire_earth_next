@@ -1,0 +1,14 @@
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1182,7 +1182,10 @@
+     if #ids < 1 then return end
+     local home = {}
+     for _, id in ipairs(ids) do
+-        if R.redirect_cutter(view, memory, R.unit(id), exposed, ship) then
++        if not (rm.ashore and (rm.ashore[id] or 0) > view.time)
++                and R.redirect_cutter(view, memory, R.unit(id), exposed, ship) then
++            rm.ashore = rm.ashore or {}
++            rm.ashore[id] = view.time + 180000
+             rm.shore_after = view.time + 12000
+         else
+             home[#home+1] = id

@@ -1,0 +1,11 @@
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1179,7 +1179,7 @@
+             if #ids == 4 then break end
+         end
+     end
+-    if #ids == 0 then return end
++    if #ids < 2 then return end
+     local code, _, sent = R.return_crew(memory, ids, tx, ty)
+     -- A partial receipt cannot identify which workers moved. Avoid
+     -- sending another order to the same crew during this review.

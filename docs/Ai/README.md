@@ -178,6 +178,10 @@ to its own [result tables](results/).
 
 ## Defense and withdrawals
 
+* [Compare a naval withdrawal with a direct move to inland trees](CLASSIC_INLAND_WOOD.md).
+* [Check whether extra archers buy time for the workers](CLASSIC_BOW_VOTES.md).
+* [Trace a siege gun from the standing budget to a hit on a fort](CLASSIC_GUN_BUDGET.md).
+
 * [Check pursuit limits and measure actual returns from raids](CLASSIC_GUARD_AND_RETREAT.md).
 * [Keep enemies threatening nearby workers in the guard's target list](CLASSIC_GUARD_WORKERS.md).
 * [Retest the guard, repair and retreat rules on eight fresh maps](CLASSIC_FRESH_DEFENSE.md).

@@ -1,0 +1,41 @@
+--- a/data/ai/classic_lua/resource.lua
++++ b/data/ai/classic_lua/resource.lua
+@@ -1308,21 +1308,32 @@
+     end)
+ end
+
+-local function inland_tree(memory, unit, first, tx, ty, losses, now)
++local function inland_tree(memory, unit, first, tx, ty, losses, now, ship)
+     local choices = M.memo("inland_" .. first.id, function()
+         if require("lib.groups").over_share(650) then return {} end
+-        return nearby_trees(memory, tx, ty, losses, now, first)
++        local trees = nearby_trees(memory, tx, ty, losses, now, first)
++        if not ship or #trees == 0 then return trees end
++        -- A moving ship can round the headland. Look for trees beyond
++        -- its reach from any explored shore on that body of water.
++        local tile = ai.tile(ship.x, ship.y)
++        local coast = {sea=tile and tile.sea, max=(ship.range + 99) // 100}
++        local inland = {}
++        for _, t in ipairs(trees) do
++            if d2(ship.x, ship.y, t.x, t.y) * 10000 > (ship.range + 250)^2
++                    and not ai.shore(t.x, t.y, coast) then inland[#inland+1] = t end
++        end
++        return inland
+     end)
+     for _, t in ipairs(choices) do
+-        if ai.reach(unit.x, unit.y, t.x, t.y) and M.travel_clear(memory, unit, t, "gather", true) then return t end
++        if (not ship or has_room(memory, t)) and ai.reach(unit.x, unit.y, t.x, t.y)
++                and M.travel_clear(memory, unit, t, "gather", true) then return t end
+     end
+ end
+
+ function M.redirect_cutter(view, memory, worker, exposed, ship)
+     local tree = inland_tree(memory, worker, exposed, view.town_x, view.town_y,
+-        memory.rm.tree_losses or {}, view.time)
+-    if tree and d2(ship.x, ship.y, tree.x, tree.y) * 10000 > (ship.range + 250)^2
+-            and M.send_to_gather(memory, worker.id, tree) then
++        memory.rm.tree_losses or {}, view.time, ship)
++    if tree and M.send_to_gather(memory, worker.id, tree) then
+         print(string.format("classic_lua cutters.inland worker=%d tree=%d foe=%d from=%d,%d dest=%d,%d",
+             worker.id, tree.id, ship.id, worker.x, worker.y, tree.x, tree.y))
+         return true
