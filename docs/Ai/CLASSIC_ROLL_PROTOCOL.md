@@ -30,6 +30,40 @@ independent map to the analysis.
    often a command actually changed. A victory after a rare event says
    little about the event if its first observable effect did not improve.
 
+### Hold the opponent civilization constant
+
+Two games with the same seed can start with different opponents.
+Player one can place an order before player two chooses a civilization.
+On 49201 (Hard, Small Planets Earth, Standard Low, Space) both versions
+started with Japan in seat one and requested a citizen at 56 ms. A test
+policy also started a granary and sent a builder at 56 ms. Seat two
+started at 568 ms with Russia in that game and France in the mirror.
+Both versions reproduced their respective orders and checksums.
+A repeat can reproduce a mismatch perfectly.
+
+For two-player opening changes, use `--match-opponent-civ` with
+[coverage_check.py](../../tools/classic_ai/coverage_check.py). It runs
+the ordinary predecessor mirror first and supplies the resulting
+premade civilization to seat two for both candidate runs. The
+[simulator](../../crates/ee_sim/src/cp/player_game.rs) still makes
+its normal random draw. Continue to compare the recorded civilizations,
+upgrades, starting samples, checks and orders. In a local duel use
+`--opponent-civ` with the premade **file stem**. Of the 23 stock
+files checked, only `Classical Greece` needs a translation beyond
+spaces and case. The log calls it `Ancient_Greece`.
+
+On the two-minute replay the fixed comparison kept France with
+identical upgrades. Naming France in a second control with unchanged
+scripts preserved all 141 checks and 46 command receipts. In the
+[initial](CLASSIC_RELEASE_2026_12_28.md) and
+[follow-up](CLASSIC_RELEASE_COVERAGE.md) release comparisons, checking
+the civilization records again across all 320 games found no mismatch
+on any of the 64 maps, including the interrupted games.
+
+This handles a difference in the opponent's starting bonuses. A real
+order may still shift later draws. Keep both seats, fresh maps and the
+existing sensitivity checks.
+
 ## What to measure
 
 * **Direct effect.** Measure what the rule can plausibly change first.

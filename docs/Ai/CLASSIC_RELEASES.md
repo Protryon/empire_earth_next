@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| Hold the opponent civilization fixed across opening changes | `db9efd1f2f` | [49201 and both release panels](CLASSIC_ROLL_PROTOCOL.md#hold-the-opponent-civilization-constant) | Benchmark option. The same seed produced France and Russia. Neither release panel had a mismatch. |
 | Reuse repeated shore and class probes within one landing search | `771054e8ae` | [Three interrupted turns and eight fresh maps](CLASSIC_COVERAGE.md#landing-results) | Default. All three turns recovered. Four fresh maps changed order timing. No change in results. |
 | Separate new construction, plot work and discarded requests | `554362fa6b` | [Human logs, old mirrors and eight fresh maps](CLASSIC_PURCHASING.md#construction-audit) | Default trace and readers. 141 of 1,064 apparent starts on fresh maps were assignments or drops. All commands and checks matched. |
 | Search open water after losing contact with the last town | `a11d0f2037` | [Galleon replay and 12 fresh maps](CLASSIC_FINAL_TARGETS.md#patrol-results) | Default. Closed 49011 at 215m51s. No new patrols on 11 clean maps. All six runs on 49409 hit the same three step limits. |
