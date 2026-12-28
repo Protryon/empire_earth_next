@@ -129,3 +129,79 @@ two active crew orders (six and five workers) matched all 1,202
 remaining samples after reload with the usual input-count
 normalization. The uninterrupted checkpoint run matched all
 6,661 samples of the corresponding capped-return run.
+
+## Blue at 90 minutes after the dispatch changes
+
+Earlier Bronze and a larger army did not mean Blue had caught up
+economically. This is one new run from the Game 6 start. All three
+players used `87313df88f` on the PGO simulator from
+[the previous release panel](CLASSIC_RELEASE_COVERAGE.md). Only
+Blue had the two restrictions above. The three starting stocks,
+sets of eight, 17 and 16 upgrades, and both opponents' opening
+resource scans matched the playtest. The opponents play differently
+from the original game. The rematch does not hold incoming raids
+or the results of combat constant.
+
+| Blue | Playtest | Classic |
+| --- | ---: | ---: |
+| Reached Stone | 18m12s | 19m40s |
+| Reached Copper | 44m02s | 43m40s |
+| Reached Bronze | 73m52s | 65m01s |
+| Ordered Hardened Chisel | 74m08s | 81m26s |
+| Ordered Metal Working | 74m09s | 88m30s |
+
+Each entry compares the playtest with Classic. Land excludes
+fishing boats. The losses include all worker removals, including
+boats. The last two columns sum positive stock credits through
+that sample.
+
+| Minute | Land | Army | Worker losses | Gold | Iron |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 45 | 82 → 86 | 16 → 26 | 0 → 4 | 1,900 → 1,583 | 2,717 → 1,812 |
+| 60 | 128 → 112 | 31 → 15 | 1 → 21 | 3,971 → 3,755 | 5,643 → 3,313 |
+| 75 | 164 → 152 | 73 → 47 | 1 → 24 | 6,270 → 6,155 | 9,063 → 6,220 |
+| 90 | 179 → 150 | 91 → 119 | 1 → 34 | 9,443 → 8,631 | 13,053 → 9,754 |
+
+All 34 Classic losses were land workers killed by opponents.
+The worker count at minute 90 was 188 → 160 including boats.
+Adding back the losses gives 189 → 194. Keeping workers alive is the priority in this run. Between minutes 30 and 60 the human
+had 23.2 iron miners on average, Classic 15.4. By minutes 75–90
+both averaged about 30. The two sides then earned 3,990 and 3,534
+iron respectively. Half-minute job counts include travel. The
+later upgrades and the disruptions to mining both merit attention.
+
+Classic received 18,385 metal from 976 deliveries including 3,752
+in bonuses. Of these deliveries 938 already received the full
+four extra units. Even an extra four on each remaining delivery
+would cover only 152 of the 4,111 gap. The playtest has no
+per-worker deposit trace for Blue. Every half-minute metal credit
+was a multiple of the boosted load of 19.
+
+One exposed stone deposit at (89,80) drew three waves of six
+workers at about 47, 58 and 86 minutes. Match accepted individual
+gather orders to the worker's next individual order or the end
+of the run. None of the 18 delivered stone in that interval.
+Six from the first wave and six from the third died within three
+minutes of dispatch. One of the last six switched to gold shortly
+before dying. Stone stock at the last dispatches was 371–390.
+A short route warning after the earlier attack left the same
+distant job eligible for a full crew much later.
+
+### Distinguishing food collection from queue refunds
+
+At 30 seconds Blue had asked for 25 citizens costing 50 food
+each. Stock fell by 550. The game recorded the other 700 as
+positive credits. Through 150 seconds the log had counted 1,150
+food before the first delivery. Subtracting just those credits
+reduces the apparent 15-minute lead from 2,560 versus 1,275
+to 1,410 versus 1,275. Later credits can still contain refunds.
+
+For future playtests, [the game log](../../crates/ee_game/src/game_log.rs)
+adds `collected_total` to the half-minute sample. It reads the
+player's running resource statistics in food, wood, stone, gold,
+iron order. Subtract the earlier sample from the later one in the
+same uninterrupted game to measure collection. The series includes drop-off bonuses
+and automated farm food. Other changes to stock, including direct
+automatic mine credits that bypass the statistics, can differ.
+Keep `got` for positive stock credits during the sample interval.
+Neither measure subtracts spending. Older logs lack the new field.

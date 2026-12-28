@@ -409,3 +409,184 @@ instructions.
 Keep the trace correction. The new evidence changes how we should
 read historical reports of too many buildings. Check actual orders
 and completions before changing the purchasing policy.
+
+## Fixed plots that stop being available
+
+**A queued building can remember a plot for an entire game.**
+On 49236 seat two chose a legal settlement at (59,86) after
+5,681 ms. At the first attempt at 583,479 ms, `ai.can_place`
+returned false. The settlement still had (59,86) after the
+refusal. The original order trace shows 963 placement refusals
+involving 118 builders, all at x = 59. A refusal reports the
+x coordinate only. Two diagnostic replays recovered the first
+13 full coordinates and the original 845 checks and 309 commands
+through minute 12. A refusal does not send the citizen to work.
+
+The first 11 completed mirrors of the new Space comparison
+(49233–49241, 49245 and 49247) showed 33,267 settlement
+refusals on nine maps. Separate from that comparison, five of
+the 64 archived release mirrors had 6,426 house refusals at
+one x coordinate per affected player. Examples include 48013
+and 49021. Multiple refusals can come from a single request. Check
+both a late start without the spear opening and houses. The
+earlier patch checks on a new Town Center or an opening
+settlement do not cover every fixed request.
+
+### Check before changing the default
+
+Compare `9ecbe4a1fb` with `3e586b94b2` on the 12 new
+`FIXED_SITES` maps in [the coverage runner](../../tools/classic_ai/coverage_check.py).
+Use the PGO runtime from the [coverage comparison](CLASSIC_RELEASE_COVERAGE.md),
+the previous mirror and the same opponent with only the first
+or second seat changed. Match civilizations and upgrades with
+`--match-opponent-civ`. Repeat with profiling. Compare checks,
+commands, results, script hashes and callback limits. The
+first eight maps cover 45 minutes from Space on Planets Earth
+and Continental at both resource levels. The others cover an
+hour from earlier ages on land and islands. Score them separately.
+
+The primary check is that a fixed order refused with
+`cannot_place` leaves the queue and releases its recorded cost
+once. Keep the next request eligible in the same pass. A new
+request may select a site again. Preserve dynamic searches and
+temporary payment failures. Exercise the queue and its ledger
+directly in [the Lua tests](../../tools/classic_ai/granary_queue_tests.lua).
+For active games verify the receipt, the drop message and the
+identical prefix through the first refusal. Compare total placement
+refusals, repeated attempts, accepted foundations and early
+purchases. Flag any new refusal loop or queue starvation.
+The short comparison tests the repair. It cannot establish a
+change in win rate.
+
+Before launching the new maps, include the coordinates from
+`9ecbe4a1fb` in the drop message. The logic in `da82006933`
+is unchanged. Its short development replays reduced placement
+refusals from 349 to five and increased new foundations from 59
+to 64 across 49236 seat two (22 minutes), 49233 seat two (15)
+and both seats of 49237 (16 each). The fifth refusal was a
+different request on 49237, with x changing from 56 to 69.
+
+### Results with eight Space starts
+
+**Retire a fixed request on the first placement refusal.** In
+eight of 16 seat comparisons the game changed. All eight first
+refusals involved settlements. Every one matched the previous
+command stream through that receipt, with matching simulation
+checks up to the decision. Each recorded the discarded plot. On
+50205 the first player later lost a different plot. No player
+retried the same rejected class and coordinates. On the eight
+quiet seats, all 25,344 checks and 16,412 commands matched.
+
+Compare each player with the same seat in the original mirror at
+45 minutes. For a map difference, average the two seat differences.
+Totals count both seats. Higher military exchange means the enemy
+lost more in replacement costs than the player did.
+
+| Measure | Prior | Release | Mean change | Median change | Up / down / tied maps |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Placement refusals | 3,299 | 9 | −205.6 | −199 | 0 / 6 / 2 |
+| Accepted new foundations | 744 | 799 | +3.4 | +1 | 6 / 0 / 2 |
+| Settlements | 119 | 138 | +1.2 | +0.75 | 5 / 1 / 2 |
+| Citizen orders | 1,451 | 1,530 | +4.9 | +0.25 | 4 / 2 / 2 |
+| Land workers | 1,391 | 1,471 | +5.0 | +0.75 | 5 / 1 / 2 |
+| Citizen combat deaths | 95 | 93 | −0.12 | 0 | 1 / 3 / 4 |
+| Income excluding wood | 245,079 | 254,569 | +593 | +12 | 5 / 1 / 2 |
+| Building payments | 166,921 | 179,412 | +781 | +231 | 5 / 1 / 2 |
+| Soldier payments | 143,245 | 154,860 | +726 | +281 | 4 / 2 / 2 |
+| Army | 415 | 513 | +6.1 | 0 | 3 / 3 / 2 |
+| Military exchange | 0 | +2,365 | +148 | −74 | 2 / 4 / 2 |
+
+The two-sided sign test on new foundations gives 0.031. Leaving
+out any one map leaves a mean gain of 1.6 to 3.9 foundations per
+seat. Individual players still lost ground. The first player on
+50204 placed eight fewer foundations. The second gained 17 but
+lost 21 more civilians to enemy action.
+
+### One slow start
+
+On 50207 the second player gave up a settlement at 83,408 ms.
+Six seconds later it placed another one. Across all construction paths
+the number of accepted settlements rose from two to seven. The new player ordered 91
+citizens against 34, accounting for 57 of the 79 extra orders
+in this comparison.
+
+Both first granaries had eight plots. The prior version began
+its granary sooner, at (53,46) after 289 seconds, but at minute
+20 only one plot was finished. The changed game started at
+(59,29) after 488 seconds and finished all eight plots by minute
+20. By minute 40 the counts were four and 16. Check the
+`EE-GAME fields` line before inferring that low food means bad
+placement or too few farmers. Automatic plots make food only
+after construction. The later choices can depend
+on changed draws.
+
+In a diagnostic replay of the original start, all 845 checks
+and 304 commands matched through minute 12. At 368,727 ms the
+builder review saw eight unfinished plots. It found 16 workers
+for the first. On the next seven it could reach the plots with
+every one of the 15 remaining builders, but none passed the
+dispatch checks. After sending the first distant builder,
+[the route guard](../../data/ai/classic_lua/resource.lua)
+limits extra help to an eight-tile walk. Even the smallest
+squared distance was 104. There was no local enemy or recent
+attack flag on those plots. The same pattern recurred at
+491,442 ms. A short first walk deserves a separate test.
+
+### Houses in older starts
+
+Repeat with the current pair of scripts on the affected seat
+on 49014 (seat one, 38 minutes), 48013 (seat two, 40) and
+49021 (seat one, 66). Use Small Continental, Medium,
+Prehistoric and Standard Low for all three. Replay each with
+profiling. These are selected tests. They do not add maps to
+the Space comparison.
+
+House refusals fell from 74, 76 and 116 to one per game. The
+dropped sites were (62,23), (67,78) and (71,82). Both versions
+started three houses in total, all before the rejection on
+49021. Houses are optional morale purchases. On the first two
+maps, after the drop the highest observed balance on an AI log
+line was 225 wood, below the usual 300 for considering another
+house. The two towns could still order settlements.
+
+Across the three seats, new foundations rose from 69 to 71 and
+settlements from 32 to 34. Citizen combat deaths fell from 41
+to 29. Soldier spending fell from 8,840 to 7,990 and armies from
+50 to 40. The lost spending was all on 49021.
+
+### Earlier starts and decision
+
+The two Prehistoric land maps had identical orders and checks.
+On the two Bronze island maps, three players discarded one
+refused settlement each. Across the eight seats on these four
+maps, placement refusals fell from 1,187 to three. New foundations
+rose from 281 to 298. The change came mostly from seat two on
+50212 with 20 extra foundations and 129 extra citizen orders.
+The first player lost one foundation there. On 50211 the second
+player lost two.
+
+Soldier spending fell from 38,115 to 34,528 and the combined
+army fell from 325 to 258. Land workers rose from 938 to 1,048
+and income excluding wood from 130,062 to 138,310. Each version
+lost 45 citizens to enemy action on the map. An occupied site
+is a poor way to hold money back for soldiers. Watch the balance
+of new workers and army purchases in long island games. The
+earlier short Space trials also spent less on soldiers, 2,775
+against 1,685, despite ordering more buildings.
+
+**Keep the repair.** In the main 12 maps all 12 fixed placement
+refusals logged a drop. None repeated a class and plot. In the
+[seat results](results/classic_fixed_sites.csv), `repeat_x`
+counts later refusals of the same class at the same x and may
+include other plots. Only the new `repeat_plot` check can use
+both coordinates. `common_cmds` and `common_ticks` count the
+identical prefix. `starts` counts accepted build commands across
+all paths. `deaths` excludes off-map removals and losses without
+an opposing killer. Compare the unadjusted military exchange in
+`raw` with the deposit-adjusted exchange in `relative`.
+
+All 36 ordinary games matched their profiled repeats on 126,732
+checks and 86,930 commands. No callback failed. The largest step
+used 1,067,526 instructions. Both players had `sees_all` and
+`fills_garrison` enabled even with `--cheats none`. This is a
+comparison between Classic players under the same game rules.

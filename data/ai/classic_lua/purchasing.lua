@@ -2919,7 +2919,7 @@ local function start_building(view, memory, req, epoch_queue)
         else
             local ids = help and help > 0 and B.help_tower(view, memory, x, y, w.id, help) or {w.id}
             local code, reason, n, id = P.send_crew(view, memory, ids, ai.build, class, x, y)
-            if code ~= "ok" then return false end
+            if code ~= "ok" then return false, reason end
             if #ids > 1 then
                 for i = 2, #ids do B.used(ids[i]) end
                 print(string.format("classic_lua tower.crew id=%d n=%d builders=%s", id, n, table.concat(ids, ",")))
@@ -2937,8 +2937,11 @@ local function start_building(view, memory, req, epoch_queue)
     return drop, "no_builder"
 end
 
--- AssignBuilders: every unfinished own building has a builder (a citizen building it), else the nearest available one
-local function assign_builders(view, memory)
+-- Between ordinary builder passes, finish one nearby automatic plot
+-- at a time. The worker pays for it on arrival. Check the wood before
+-- interrupting a job. See docs/Ai/CLASSIC_SPACE_FARMS.md.
+local PLOT_CHECK_MS, PLOT_WALK = 30000, 8
+local function assign_builders(view, memory, plots)
     local building = {}
     for _, id in ipairs(ai.units{category = "citizen"}) do
         local u = R.unit(id)
@@ -2946,13 +2949,19 @@ local function assign_builders(view, memory)
             building[u.target] = true
         end
     end
-    for _, id in ipairs(ai.units{category = "building", built = false}) do
+    for _, id in ipairs(plots or ai.units{category = "building", built = false}) do
         local b = R.unit(id)
         if b ~= nil and not b.pending and not building[id] and not R.enemy_near(b.x, b.y) then
             local w = B.find_builder(memory, b.x, b.y, b.type, b)
-            if w and B.builder_clear(memory, w, b) and P.send_crew(view, memory, {w.id}, ai.repair, id) == "ok" then
+            if w and (not plots or d2(w.x, w.y, b.x, b.y) <= PLOT_WALK ^ 2) and B.builder_clear(memory, w, b)
+                    and P.send_crew(view, memory, {w.id}, ai.repair, id) == "ok" then
                 B.used(w.id)
                 building[id] = true
+                if plots then
+                    print(string.format("classic_lua fields.help worker=%d plot=%d walk2=%d",
+                        w.id, id, d2(w.x, w.y, b.x, b.y)))
+                    return
+                end
             end
         end
     end
@@ -3142,10 +3151,17 @@ function P.construct(view, memory)
             else
                 tried = tried + 1
                 local done, reason = start_building(view, memory, req, e)
-                if done then
-                    if reason then print(string.format("classic_lua build.drop %s reason=%s", req.class, reason)) end
+                -- A fixed plot can be occupied while the order waits. A new
+                -- builder cannot change it. Release the cost and let the planner
+                -- pick a fresh site. A (0, 0) request already searches on retry.
+                local stale = reason == "cannot_place" and (req.x ~= 0 or req.y ~= 0)
+                if done or stale then
+                    if reason then
+                        local plot = stale and string.format(" at=%d,%d", req.x, req.y) or ""
+                        print(string.format("classic_lua build.drop %s reason=%s%s", req.class, reason, plot))
+                    end
                     P.remove_costs(memory, U.ledger_cost(req.class), 1)
-                    started = true
+                    started = done
                 else
                     list[#list + 1] = req
                     if tried == limit and turn < count then
@@ -3160,6 +3176,14 @@ function P.construct(view, memory)
             assign_builders(view, memory)
         end
         bm.next_builder_check = view.time + 120000
+        bm.next_plot_check = view.time + PLOT_CHECK_MS
+    elseif view.time >= (bm.next_plot_check or 0) and R.automatic_fields(memory) and not memory.t.deathmatch
+            and view.stock.food < PRIORITY_CITIZENS * (U.cost(C.citizen).food or 0) and not G.over_share(800) then
+        bm.next_plot_check = view.time + PLOT_CHECK_MS
+        if view.stock.wood >= (U.cost(C.robotic_farm).wood or 0) then
+            local plots = ai.units{type=C.robotic_farm, built=false}
+            if #plots > 0 then assign_builders(view, memory, plots) end
+        end
     end
     bm.next_update = view.time + 3000
 end

@@ -423,6 +423,13 @@ impl Fields {
     }
 }
 
+// Cumulative player statistics include the drop-off bonus. The interval's
+// positive stock credits ("got") also include refunds, e.g. a full queue.
+fn collected(stats: &ee_sim::units::player_stats::EeUnitsPlayerStats) -> [u32; 5] {
+    use ee_sim::units::player_stats::Statistic;
+    ResourceType::STOCKED.map(|r| stats.last(Statistic::for_resource(r).expect("stocked resource has a series")))
+}
+
 fn sample(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     l: &mut Writer<'_>,
@@ -489,10 +496,12 @@ fn sample(
         let s: [i32; 7] = p.player().saved.resource_caps;
         let population: i32 = p.player().saved.population_count;
         let ee_sim::world::game_log::Sample { income: got, lost, lost_by: by } = l.log.take(i);
+        let [food, wood, stone, gold, iron] = collected(&p.player().stats_store);
         let g = c.gather;
         l.write(&format!(
             "EE-GAME {time} p{i} sample epoch={} pop={population} citizens={} boats={} idle={} gather={}/{}/{}/{}/{} build={} army={} \
-             buildings={} unfinished={} towers={} stock={}/{}/{}/{}/{} got={}/{}/{}/{}/{} lost={}/{}/{} lost_by={}/{}/{} value={value} strength={strength} result={result}\n",
+             buildings={} unfinished={} towers={} stock={}/{}/{}/{}/{} got={}/{}/{}/{}/{} lost={}/{}/{} lost_by={}/{}/{} value={value} strength={strength} result={result} \
+             collected_total={food}/{wood}/{stone}/{gold}/{iron}\n",
             epoch,
             c.citizens,
             c.boats,
@@ -636,6 +645,19 @@ fn message(world: &ee_sim::World, player: PlayerId, kind: &str, bytes: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn collection_totals_use_stock_order_and_survive_sampling() {
+        use ee_sim::units::player_stats::{EeUnitsPlayerStats, Recording, Statistic};
+        let mut stats = EeUnitsPlayerStats::default();
+        assert_eq!(collected(&stats), [0; 5]);
+        stats.set(Statistic::Gold, 19, 1, Recording::On);
+        stats.set(Statistic::Stone, 7, 2, Recording::On);
+        stats.set(Statistic::Food, 15, 3, Recording::On);
+        assert_eq!(collected(&stats), [15, 0, 7, 19, 0]);
+        stats.set(Statistic::Gold, 38, 4, Recording::On);
+        assert_eq!(collected(&stats), [15, 0, 7, 38, 0]);
+    }
 
     #[test]
     fn a_crash_report_quotes_no_chat_and_no_names() {

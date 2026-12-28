@@ -168,6 +168,30 @@ STARTS = COVERAGE | SCOUTS | FLEETS | FLIGHTS | FARMS | HUNTS | SHORES | PATROLS
 }
 
 
+# Fixed plots that can become blocked while the queue waits for a purchase.
+FIXED_SITES = {
+    **{n: FARMS[48605 if n % 2 else 48606]._replace(
+        minutes=45, resources="Standard - High" if n % 4 in (0, 3) else "Standard - Low")
+        for n in range(50201, 50209)},
+    50209: SCOUTS[48301]._replace(minutes=60),
+    50210: SCOUTS[48302]._replace(minutes=60),
+    50211: SCOUTS[48303]._replace(minutes=60),
+    50212: SCOUTS[48304]._replace(minutes=60),
+}
+STARTS.update(FIXED_SITES)
+
+# Robotic plot construction. The last four starts check ordinary
+# farmers, Deathmatch and an epoch before automatic fields.
+PLOT_CREWS = {
+    **{n: FIXED_SITES[50201 + (n - 50401) % 4] for n in range(50401, 50417)},
+    50417: FIXED_SITES[50209]._replace(minutes=35),
+    50418: FIXED_SITES[50211]._replace(minutes=35),
+    50419: COVERAGE[48108],
+    50420: FARMS[48610]._replace(minutes=25),
+}
+STARTS.update(PLOT_CREWS)
+
+
 # Take the reading after the original callback and before logging the charge. Only use in a repeat.
 METER = b"""
 local function instrument(name, callback)
@@ -238,7 +262,31 @@ end
 """
 
 
-def prepare(out, overlay, profile, flights=False, opponent=None, seat=1, farms=False):
+# Observe starts and completions by ID after reading the callback charge.
+# Only the profile replay should scan foundations. A worker can be
+# interrupted after accepting an order, before any wood is actually paid.
+PLOT_METER = b"""
+local step, state = M.step, {}
+function M.step(view, memory)
+    local result = step(view, memory)
+    for _, id in ipairs(ai.units{type="b_robotic_farm", built=false}) do
+        if not state[id] then state[id] = "new" end
+    end
+    for _, id in ipairs(ai.keys(state)) do
+        local u = ai.unit(id)
+        local phase = not u and "gone" or u.built and "built" or u.hp > 1 and "working" or "foundation"
+        if phase ~= state[id] then
+            print(string.format("coverage.plot id=%d phase=%s hp=%d", id, phase, u and u.hp or 0))
+            state[id] = phase
+        end
+        if phase == "built" or phase == "gone" then state[id] = nil end
+    end
+    return result
+end
+"""
+
+
+def prepare(out, overlay, profile, flights=False, opponent=None, seat=1, farms=False, plots=False):
     def metered(path, folder):
         if not profile:
             return path
@@ -249,6 +297,8 @@ def prepare(out, overlay, profile, flights=False, opponent=None, seat=1, farms=F
         shutil.copytree(path, wrapper, ignore=lambda _, names: [
             n for n in names if n != "lib" and not n.endswith(".lua")])
         meter = METER + (FLIGHT_METER if flights else b"") + (FARM_METER if farms else b"")
+        if plots:
+            meter += PLOT_METER
         (wrapper / "main.lua").write_bytes(main.removesuffix(b"return M") + meter + b"\nreturn M\n")
         return wrapper
 
@@ -301,7 +351,7 @@ def run(args, seed, role, profile, *, opponent_civ=None):
     out.mkdir(parents=True)
     seat = getattr(args, "candidate_seat", None)
     opponent = args.sources / "prior" if seat and role != "prior" else None
-    prepare(out, args.sources / role, profile, seed in FLIGHTS, opponent, seat, farms=seed in FARMS)
+    prepare(out, args.sources / role, profile, seed in FLIGHTS, opponent, seat, farms=seed in FARMS, plots=seed in PLOT_CREWS)
     env = duel.copper.game_env(out / "scripts")
     env["EE_AI_EXP"] = "deposits,spending"
     sim = duel.sim
@@ -512,6 +562,32 @@ def activity(lines, players, profiled):
     return stats, commands
 
 
+def samples_reach_finish(report, samples, seats, log_end):
+    """The game log samples every 30s. The driver can finish on the next clock boundary."""
+    end = report["game_ms"]
+    if log_end is not None and log_end != end:
+        return False
+    if any(not samples.get(p) for p in seats):
+        return False
+    last = samples[seats[0]][-1][0]
+    if any(samples[p][-1][0] != last for p in seats):
+        return False
+    period = 30000
+    if 0 <= end - last <= period:
+        return True
+
+    # A natural finish can precede the last EE-GAME sample by one
+    # driver step. Require the driver's terminal frame, every previous
+    # 30s sample on both sides, and no end marker claiming otherwise.
+    bucket, phase = divmod(end, period)
+    if (log_end is not None or report["outcome"] != "game-end" or phase >= 1000
+            or not report["samples"] or report["samples"][-1]["game_ms"] != end):
+        return False
+    times = [t for t, _ in samples[seats[0]]]
+    return (len(times) == bucket and all(0 <= t - i * period < 1000 for i, t in enumerate(times))
+            and all([t for t, _ in samples[p]] == times for p in seats[1:]))
+
+
 def inspect(folder, seed, start, profiled):
     """Read the actual lobby, sampled armies and game events, including every player in a team."""
     report = json.loads((folder / "report.json").read_text())
@@ -529,9 +605,8 @@ def inspect(folder, seed, start, profiled):
             or (report["outcome"] == "time-cap" and not 0 <= end - start.minutes*60000 < 1000)):
         raise ValueError(f"incorrect setup or outcome in {folder}")
     head, players, samples, _, at, *_ = duel.game_log.read(folder / "game.log")
-    # Time caps close the harness before the game can emit its natural end event.
-    if ((at is not None and at != end) or int(head["seed"]) != seed or sorted(players) != seats or
-            not 0 <= end - max(series[-1][0] for series in samples.values()) <= 30000 or
+    if (int(head["seed"]) != seed or sorted(players) != seats or
+            not samples_reach_finish(report, samples, seats, at) or
             any(players[p]["engine"] != ("classic_alt" if p == 1 else "classic_lua") or
                 players[p]["civ"] == "-" or int(samples[p][0][1]["epoch"]) != start.epoch for p in seats)):
         raise ValueError(f"invalid start or game log in {folder}")
