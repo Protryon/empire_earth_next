@@ -109,4 +109,32 @@ check(rider, false)
 reset(ERA.bronze)
 memory.civ.advancing = false
 check(rider, false)
+-- A live defense can spend around a pending age. Do not spend the
+-- limiting resource on a class about to be superseded.
+reset(ERA.bronze)
+view.threat_strength, view.army_count, paid = 1000, 12, 12
+stock.gold = 1150
+check(nil, true)
+assert(lines[1]:find("eta=30"))
+reset(ERA.bronze)
+view.threat_strength, view.army_count, paid = 1000, 11, 13
+stock.gold = 1150
+check(rider, false)
+reset(ERA.bronze)
+memory.dispatch = {alert=view.time + 1, time=view.time}
+stock.gold = 1148
+check(rider, false) -- 31 seconds.
+reset(ERA.bronze)
+memory.dispatch = {alert=view.time + 1, time=view.time}
+stock.gold = 1150
+enabled[gun] = true
+check(gun, true)
+reset(ERA.bronze)
+view.threat_strength, view.income.gold = 1, 150
+stock.gold, stock.iron = 1200, 1120
+check(rider, false) -- Recover gold in 20 s while waiting 24 s for iron.
+reset(ERA.bronze)
+view.threat_strength, view.income.gold = 1, 0
+stock.gold = 1150
+check(rider, false)
 say("Standing replacements and the next unit line passed")

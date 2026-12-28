@@ -1375,14 +1375,17 @@ end
 -- with the next named era. The next slot may use different resources.
 local function wait_for_upgrade(view, memory, field, stock, option, slot)
     local line = lines[view.era + 1]
-    if not line or line[slot] == option.name or field < 24 or not memory.civ or not memory.civ.advancing
-        or view.threat_strength > 0 or D.home_under_attack(memory) then return false end
+    if not line or line[slot] == option.name or field < 24 or not memory.civ or not memory.civ.advancing then return false end
+    -- During an alarm a replacement must not hold up an imminent
+    -- advance. Need a live screen and no slack beyond the bottleneck.
+    local alarm = view.threat_strength > 0 or D.home_under_attack(memory)
+    if alarm and (view.era < ERA.bronze or view.army_count < 12) then return false end
     local share, goal = P.reserve_share(view, memory)
     if share ~= 1000 or not goal or not draws_on(stock, option.price, 1, goal, share) then return false end
     -- Earlier orders on this step may have spent part of the snapshot.
     local budget = {stock=stock, income=view.income}
     local eta = P.reserve_deadline(budget, goal)
-    if eta > 300 or P.can_refill(budget, goal, option.price, eta) then return false end
+    if eta > (alarm and 30 or 300) or P.can_refill(budget, goal, option.price, eta, alarm) then return false end
     print(string.format("classic_lua refill.wait name=%s next=%s age=%d field=%d army=%d eta=%d",
         option.name, line[slot], view.era, field, view.army_count, eta))
     return true
