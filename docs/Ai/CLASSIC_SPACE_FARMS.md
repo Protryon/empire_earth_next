@@ -291,3 +291,69 @@ on the same plot within 60 seconds after its first local order.
 Separate plots already in progress and requests too near the
 end to observe. This establishes whether anyone did the work,
 not which citizen finished it.
+
+### Local builder results
+
+**Default.** Earlier help finished more plots when food was scarce.
+At minute 15 the two versions had ordered the same 32 granaries.
+Both had 251 plots on the map, counting foundations. The extra
+builder moved 38 of that total into the finished column. Across
+the 16 maps the average gain per seat was 1.19 finished plots,
+the median was 0.5 and the mean ranged from 0.97 to 1.27 on
+leaving out one map. Eleven maps improved, five tied, none fell
+(two-sided sign test `p=0.00098`). The totals went from 103 to
+118 on Planets Earth and 99 to 122 on Continental. They went
+from 103 to 121 on Low and 99 to 119 on High.
+
+Each total below covers the same 32 seats. Each median is the
+median of 16 map differences after averaging the two seats.
+[Per-seat results](results/classic_plot_crews.csv) use `a` for
+the mirror and `b` for the changed player.
+
+| Measure | Minute 15 | Median change | Minute 45 | Median change |
+| --- | ---: | ---: | ---: | ---: |
+| Finished plots | 202 → 240 | +0.5 | 547 → 540 | 0 |
+| Unfinished plots | 49 → 11 | −0.5 | 25 → 9 | 0 |
+| Granary orders | 32 → 32 | 0 | 78 → 70 | −0.25 |
+| Food credited | 20,889 → 26,514 | +198 | 180,598 → 197,831 | +552 |
+| Food in store | 719 → 744 | +5.25 | 8,734 → 9,863 | −21.25 |
+| Food spent | 40,450 → 46,090 | +197.5 | 190,104 → 205,774 | +610 |
+| Wood spent | 69,325 → 70,851 | +45.25 | 365,350 → 377,920 | +460.5 |
+| Citizen orders | 845 → 945 | +3.5 | 3,113 → 3,283 | +5.5 |
+| Land workers | 945 → 1,052 | +3.25 | 2,870 → 3,100 | +5.5 |
+| Gold and iron credited | 20,561 → 21,992 | +41.25 | 269,626 → 288,020 | +561.5 |
+| Military spending | 12,195 → 14,160 | +50 | 283,383 → 308,198 | +507.5 |
+| Army | 64 → 86 | +0.5 | 1,029 → 1,179 | +3 |
+| Citizens killed by opponent | 3 → 1 | 0 | 276 → 221 | −1.75 |
+| Military exchange | 0 → 250 | 0 | 0 → 3,855 | +212.5 |
+| Adjusted for income | 0 → 284 | 0 | 0 → 8,991 | +531.75 |
+
+The earlier plots had longer to produce food. Summing finished
+plots at half-minute samples gives about 12,796 → 13,992 plot
+minutes through minute 45, even though the last count fell by
+seven. Robot farms produce food [one unit at a time](../../crates/ee_sim/src/units/classes/update.rs).
+Worker deposits alone show only 5,260 → 5,940 food at 45
+minutes. The table counts positive stock credits, including
+other sources such as refunds. We also measured actual spending.
+Food credits and spending both rose on all 16 maps by minute
+15. At minute 45 credits rose on 14, spending on 13. Low food
+persisted. Among the 2,272 half-minute samples per arm from
+minute ten, 1,976 → 1,869 had less than 50 food in stock.
+
+All 120 runs passed, including the profiled repeats. The first
+changed order in all 32 comparisons sent a worker to the logged
+plot, between 31 seconds and 13m49s. The eight control comparisons
+had identical commands, checks and results. The most expensive
+profiled step cost 879,322 instructions. Both sides had normal
+Hard vision and garrison assistance. No match ended early.
+
+There were 287 extra orders to 264 distinct plots. We count a
+plot once per game and follow it for one minute after the first
+order. One interval ended too soon. Of 263 remaining plots,
+243 progressed and 226 finished in that minute. Work by other
+builders counts too. The longest dispatch was eight tiles.
+No extra builder was killed by the opponent in the following
+minute. Overall, citizen combat losses at minute 45 rose on
+seven maps and fell on nine. This evidence supports the small
+construction change. The effect on long games and the separate
+proposal to reserve wood for more granaries still need testing.
