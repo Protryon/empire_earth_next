@@ -299,3 +299,34 @@ A stockpile gain alone cannot justify the purchasing rule.
 Require stronger results across maps, stable under removing one
 map, together with evidence that the food financed useful work.
 Keep harms to other purchases and any failures visible.
+
+### Opponent selection and restart
+
+**Exclude the first confirmation batch.** On 49201 the first
+player changed an order early enough to
+[change the opponent's starting civilization](CLASSIC_ROLL_PROTOCOL.md#hold-the-opponent-civilization-constant).
+The mirror played Japan against France. Changing player one
+produced Japan against Russia. Changing player two kept France.
+The mirror and the changed first seat both ended in a player-two
+win, while the changed second seat reached the limit. The two
+wins involved different opponents. Do not count a result from
+this batch.
+
+Stop the batch after 34 completed games, including all 24 short
+controls. Retain the partially recorded games on 49202 and 49203
+and leave the rest of this range unused. None of the earlier
+development comparisons on 48605–48608 changed civilization or
+upgrades on either side.
+
+Keep the original scripts, comparison, primary outcome and
+secondary checks. Shift **every** seed by 32 to preserve the
+rotation of terrain and resources. Use 49233–49256 for the full
+games and 49257–49260 for the short controls. In each comparison
+take the premade opponent's name from the ordinary predecessor
+mirror and freeze it for both candidate seats and their repeats.
+Check the full starting state and the first changed command.
+Use `--match-opponent-civ` with
+[the coverage runner](../../tools/classic_ai/coverage_check.py)
+and `--candidate-seat 1` or `--candidate-seat 2`. The same
+mirror can be reused for both, so each seed needs six games
+including the profiling repeats.

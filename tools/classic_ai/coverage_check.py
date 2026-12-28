@@ -160,7 +160,11 @@ AUTO_FOOD = {
     49228: FARMS[48616],
 }
 
-STARTS = COVERAGE | SCOUTS | FLEETS | FLIGHTS | FARMS | AUTO_FOOD | HUNTS | SHORES | PATROLS | RECEIPTS | LANDINGS | {
+# Repeat the complete design on fresh maps after a first-turn order
+# changed the second civilization. Use --match-opponent-civ.
+FIXED_FOOD = {n + 32: start for n, start in AUTO_FOOD.items()}
+
+STARTS = COVERAGE | SCOUTS | FLEETS | FLIGHTS | FARMS | AUTO_FOOD | FIXED_FOOD | HUNTS | SHORES | PATROLS | RECEIPTS | LANDINGS | {
     n: COVERAGE[48108]._replace(minutes=20) for n in range(48203, 48207)
 }
 
