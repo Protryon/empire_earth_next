@@ -297,3 +297,34 @@ from that revision's `data/ai/lib`. For `--seeds 49409` use
 `76afaa1172` in both directories, substituting only the new
 `lib/navy.lua` in `current`. Keep the interrupted control in
 the report.
+
+## When the driver finishes on a sample boundary
+
+A victory can fall just after a 30-second boundary in the
+driver's report. The game log may have its last sample in the
+preceding interval with no end marker. The check in
+[coverage_check.py](../../tools/classic_ai/coverage_check.py)
+previously rejected 49246 at 4,230,086 ms. The last samples
+for both players were at 4,200,047 ms, a gap of 30,039 ms.
+The driver reported first-player victory and second-player
+defeat. Its last player frame, final simulation check and game
+time all agreed. The profile replay produced the same 4,965
+checks and 4,543 commands.
+
+For a gap over 30 seconds accept a natural finish only when
+the terminal driver frame has the exact end time, the time is
+in the first second of the interval, there is no game-log end
+marker and all previous intervals have synchronized samples for
+every seat. A time cap still has the original limit. Check the
+last simulation tick separately. Do not fill in any missing
+income or worker observations. Use only the last common sample
+for those comparisons.
+
+Across 343 archived logs from the fixed-site, Space budget
+and farmer comparisons the new check accepted exactly one
+previously rejected log, the original mirror on 49246. This
+audit predates its profiling replay in the archive. The
+[tests](../../tools/classic_ai/coverage_check_tests.py) cover
+a missing interior observation, a missing player, an incorrect
+frame, clock disagreement, a cap and a regular finish.
+Keep an analysis without 49246 in the Space budget results.
