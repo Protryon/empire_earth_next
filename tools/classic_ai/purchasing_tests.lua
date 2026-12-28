@@ -21,6 +21,9 @@ local function stock(n) return {food=n, wood=n, iron=n, gold=n, stone=n} end
 -- All these decisions must be usable without the game, an RNG or a bank.
 assert(P.worker_target(200, 43, 2) == 57)
 assert(P.worker_target(40, 43, 2) == 40)
+assert(P.land_target(P.worker_target(200, 43, 2), 2) == 55)
+assert(P.land_target(P.worker_target(40, 43, 2), 2) == 38)
+assert(P.land_target(105, 0) == 105 and P.land_target(5, 7) == 0)
 assert(P.pipeline_need(120, 250, 200, 0, 0) == 5)
 assert(P.pipeline_need(120, 250, 200, 21, 7) == 2)
 assert(P.pipeline_need(120, 250, 18, 15, 6) == 0)

@@ -636,12 +636,13 @@ function M.step(view, memory)
     if view.time % 60000 < 1000 then
         local rm = R.state(memory)
         local w = rm.wanted
-        print(string.format("classic_lua t=%d e=%d cit=%d/%d pop=%d/%d gat=%d/%d/%d/%d/%d/%d want=%d/%d/%d/%d/%d stock=%d/%d/%d/%d/%d centres=%d need=%d/%d/%d/%d/%d adv=%s",
-            view.time // 1000, view.epoch, view.citizens, P.wanted_citizens(view, memory), view.population,
+        local land = P.land_target(P.wanted_citizens(view, memory), view.boats)
+        print(string.format("classic_lua t=%d e=%d cit=%d/%d pop=%d/%d gat=%d/%d/%d/%d/%d/%d want=%d/%d/%d/%d/%d stock=%d/%d/%d/%d/%d centres=%d need=%d/%d/%d/%d/%d adv=%s boats=%d",
+            view.time // 1000, view.epoch, view.citizens, land, view.population,
             view.population_cap, #rm.lists.idle, #rm.lists.food, #rm.lists.wood, #rm.lists.stone, #rm.lists.gold,
             #rm.lists.iron, w.food, w.wood, w.stone, w.gold, w.iron, view.stock.food, view.stock.wood, view.stock.stone,
             view.stock.gold, view.stock.iron, #rm.centres, rm.needs.food, rm.needs.wood, rm.needs.stone, rm.needs.gold,
-            rm.needs.iron, tostring(CIV.state(memory).advancing)))
+            rm.needs.iron, tostring(CIV.state(memory).advancing), view.boats))
     end
     if view.time % 30000 < 1000 then R.supply(view, memory) end
     return {}

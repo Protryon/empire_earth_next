@@ -90,7 +90,12 @@ class Food(unittest.TestCase):
         study.staffing(lines, 2, 200000, [ep], 50)
         self.assertEqual((ep["views"], ep["below"], ep["below_and_room"], ep["below_room_food"]), (3, 2, 1, 0))
         self.assertEqual((ep["land_target_delta"], ep["fields_delta"], ep["last_missing"]), (-1, -1, 0))
-        lines[-1] = lines[-1].replace("cit=7/9", "cit=7/10")
+        original = lines[-1]
+        lines[-1] = original.replace("cit=7/9", "cit=7/7") + " boats=2"
+        same = dict(ms=1300, until_ms=200000)
+        study.staffing(lines, 2, 200000, [same], 50)
+        self.assertEqual(same, ep)
+        lines[-1] = original.replace("cit=7/9", "cit=7/10")
         with self.assertRaises(ValueError):
             study.staffing(lines, 2, 200000, [ep], 50)
 

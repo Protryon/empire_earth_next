@@ -10,6 +10,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import copper_casualties as victims
 import copper_recruits as purchases
+import labor
 
 LOG = victims.LOG
 MINUTE = 60000
@@ -171,11 +172,9 @@ def staffing(lines, seat, end, episodes, price):
             if not ep["ms"] < t <= ep["until_ms"]:
                 continue
             state, job = states[t], jobs[t]
-            citizens, total = map(int, state["cit"].split("/"))
+            citizens, _ = labor.worker_counts(state, job)
             pop, cap = map(int, state["pop"].split("/"))
             target = int(job["land_target"])
-            if target + int(job["boats"]) != total:
-                raise ValueError("labor target disagrees with the AI report")
             food = int(state["stock"].split("/")[0])
             gaps.append((target - citizens, cap - pop, food))
         ep.update(views=len(gaps),

@@ -16,6 +16,22 @@ KEYS = ("orders", "under_30", "cancels", "short_steps", "short_orders", "unpaid_
         "workers_deleted", "room_above_50", "targets", "excess_wood", "last_target")
 
 
+def worker_counts(state, budget=None):
+    """Read land citizens and the combined worker target from either log format."""
+    citizens, shown = map(int, state["cit"].split("/"))
+    if budget is None:
+        # Older summaries included fishing boats only in the denominator.
+        return citizens, shown + int(state.get("boats", 0))
+    boats, land = int(budget["boats"]), int(budget["land_target"])
+    total = min(land + boats, int(budget.get("ceiling", land + boats)))
+    if "boats" in state:
+        if (int(state["boats"]), shown) != (boats, land):
+            raise ValueError("land target or boat count disagrees with the job report")
+    elif shown != total:
+        raise ValueError("labor target disagrees with the AI report")
+    return citizens, total
+
+
 def measure(lines, seat, start, end, check_jobs=False):
     """Count queued units, keeping same-step refusals distinct from individual purchases."""
     last_citizen = last_short = last_delete = last_kill = None
@@ -73,20 +89,20 @@ def measure(lines, seat, start, end, check_jobs=False):
                 target = min(slots + boats, ceiling)
                 if land != max(0, target - boats):
                     raise ValueError(f"incorrect land target at {ms}")
-                budget = ms, target, jobs, slots
+                budget = ms, jobs, slots, d
                 goals.append(land)
                 totals["limited"] += slots + boats > ceiling
             elif body.startswith("classic_lua t="):
                 d = game_log.kv(body)
                 totals["targets"] += 1
-                citizens, target = map(int, d["cit"].split("/"))
+                if check_jobs and (budget is None or budget[0] != ms):
+                    raise ValueError(f"missing or mismatched worker target at {ms}")
+                citizens, target = worker_counts(d, budget[3] if budget else None)
                 totals["last_target"] = target
                 if check_jobs:
-                    if budget is None or budget[:2] != (ms, target):
-                        raise ValueError(f"missing or mismatched worker target at {ms}")
                     # The numerator in cit is land citizens. Test against
                     # real jobs and the full reserve before the cap.
-                    _, _, jobs, slots = budget
+                    _, jobs, slots, _ = budget
                     totals["enough_land"] += citizens >= jobs
                     totals["full_reserve"] += citizens >= slots
                     totals["above_target"] += citizens > goals[-1]

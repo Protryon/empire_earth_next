@@ -291,9 +291,22 @@ keep their own hiring rules.
 * Plan food for the next batch even when there are no openings.
   Keep the population guard in `94f63669da` for the army.
 
-The log shows `labor.jobs` alongside `cit` in the regular
-Classic report. The numerator in `cit` and `land_target`
-exclude boats. The denominator in `cit` includes them.
+The minute report now compares land citizens to the land
+target in `cit`. It lists fishing boats separately. For example,
+on 3923 at 4,020 seconds the summary reads `cit=133/105` and
+`boats=12`. The target agrees with `land_target=105` in
+`labor.jobs`. The combined hiring budget is still 117. The
+budget can fall below the number of boats if the population
+ceiling changes. In that case the land target is zero.
+
+In older logs without `boats` on the `classic_lua t=` line,
+the same sample reads `cit=133/117`. Only the denominator
+includes boats. Use the matching `labor.jobs` line to read the
+land target. The labor and food-loss reports accept both formats.
+The labor report preserves the combined `last_target` and
+reports the land target separately as `land_last` with
+`--check-jobs`.
+
 `labor.trim` reports outstanding requests,
 paid units and requests withdrawn. Use `labor.py --check-jobs`
 to check each target against the jobs and boat count and to

@@ -14,12 +14,23 @@ class Labor(unittest.TestCase):
         data = labor.measure([jobs, plan], 1, 0, None, True)
         self.assertEqual((data["limited"], data["land_peak"], data["last_target"]), (1, 55, 61))
         self.assertEqual(data["enough_land"], 0)
+        updated = plan.replace("40/61", "40/55") + " boats=6"
+        self.assertEqual(labor.measure([jobs, updated], 1, 0, None, True), data)
+        self.assertEqual(labor.measure([updated], 1, 0, None)["last_target"], 61)
+        for bad in (updated.replace("40/55", "40/61"), updated.replace("boats=6", "boats=5")):
+            with self.assertRaises(ValueError):
+                labor.measure([jobs, bad], 1, 0, None, True)
         capped = labor.measure([jobs, plan.replace("40/61", "56/61")], 1, 0, None, True)
         self.assertEqual((capped["enough_land"], capped["full_reserve"], capped["above_target"]), (1, 0, 1))
         for bad in ([jobs], [plan], [jobs, jobs], [jobs.replace("55", "59"), plan],
                     [jobs, plan.replace("AI 1", "AI 2")], [jobs, plan.replace("/61", "/55")]):
             with self.assertRaises(ValueError):
                 labor.measure(bad, 1, 0, None, True)
+
+    def test_boats_alone_can_use_the_entire_budget(self):
+        budget = dict(boats="8", ceiling="6", land_target="0")
+        self.assertEqual(labor.worker_counts(dict(cit="1/0", boats="8"), budget), (1, 6))
+        self.assertEqual(labor.worker_counts(dict(cit="1/6"), budget), (1, 6))
 
     def test_land_headcount_excludes_boats_and_paid_training(self):
         lines = []

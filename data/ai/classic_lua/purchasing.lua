@@ -92,6 +92,11 @@ function P.worker_target(limit, jobs, boats)
     return math.min(limit, jobs + boats + SPARE_CITIZENS)
 end
 
+-- The worker budget counts fishing boats. The land census excludes them.
+function P.land_target(total, boats)
+    return math.max(0, total - boats)
+end
+
 -- This baseline keeps replacements coming even with an army in the
 -- field. It is a target for work in progress, capped at five new orders
 -- per review. The faster replacement rule below counts fielded units.
@@ -797,7 +802,7 @@ function P.wanted_citizens_now(view, memory)
         if view.time % 60000 < 1000 then
             print(string.format("classic_lua labor.jobs patches=%d fields=%d hunt=%d wood=%d boats=%d"
                 .. " spare=%d ceiling=%d land_target=%d", patches, fields, hunt, wood, view.boats,
-                SPARE_CITIZENS, share_limit, math.max(0, target - view.boats)))
+                SPARE_CITIZENS, share_limit, P.land_target(target, view.boats)))
         end
         return target
     end
