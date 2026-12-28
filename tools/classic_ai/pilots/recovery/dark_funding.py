@@ -63,6 +63,35 @@ def reports(lines, seat, start, last):
     return totals
 
 
+def missing_gold(lines, seat, start, end):
+    """Use the actual reservation in this game variant. Count discrete samples, not uninterrupted time."""
+    goal = first = None
+    total = ready = samples = 0
+    for line in lines:
+        if " next.print classic_lua demand " not in line and " sample epoch=" not in line:
+            continue
+        fields = line.split(" ", 5)
+        if len(fields) < 6 or fields[2] != f"p{seat}":
+            continue
+        ms = int(fields[1])
+        if not start <= ms <= end:
+            continue
+        d = spending.game_log.kv(line)
+        if fields[0] == "EE-AI" and fields[4] == "next.print":
+            goal = spending.game_log.five(d["t2"])
+            continue
+        if fields[0] != "EE-GAME" or fields[3] != "sample" or d["epoch"] != "3" or goal is None:
+            continue
+        samples += 1
+        stock = spending.game_log.five(d["stock"])
+        short = [i for i, (have, need) in enumerate(zip(stock, goal, strict=True)) if have < need]
+        if short == [3]:
+            first = first or ms
+            total += 1
+            ready += int(d["army"]) >= 24
+    return dict(reserve_samples=samples, only_gold=total, first_missing=first, army24=ready)
+
+
 def record(lines, seat, end, names):
     ordered, paid = interval(lines, seat, end)
     wait = (paid or end) - ordered if ordered else None
@@ -70,12 +99,14 @@ def record(lines, seat, end, names):
     # report at either end is deliberately excluded from both ledgers.
     detail = reports(lines, seat, ordered, paid-1 if paid else end) if wait else None
     header = dict(seat=seat, end_ms=end, ordered_ms=ordered or None, paid_ms=paid or None, wait_ms=wait)
+    if wait:
+        header.update(missing_gold(lines, seat, ordered, paid-1 if paid else end))
     if detail is None:
         return header
-    buys = Counter(item["name"] for item in standing.purchases(lines, seat, names)
+    buys = Counter(item["name"] for item in standing.purchases(lines, seat, names, maintain_guns=True)
                    if detail["start_ms"] < item["ms"] <= detail["through_ms"] and item["age"] == "3")
     counts = dict(refill_pikes=buys["inf04_phalanx"], refill_riders=buys["cav04_bronze_spear_cavalry"],
-                  refill_guns=buys["gun_siege04_catapult"])
+                  refill_guns=buys["gun_siege04_catapult"], refill_bows=buys["arch03_simple_bowman"])
     if sum(counts.values()) != buys.total():
         raise ValueError("unexpected Bronze standing unit")
     return header | detail | counts

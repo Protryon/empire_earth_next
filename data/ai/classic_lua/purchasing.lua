@@ -1372,10 +1372,28 @@ local function start_battery(view, memory, um, room, workers)
     end
 end
 
+-- During a long Bronze campaign a standing bow or rider can spend
+-- every new gold delivery. When food and iron are already covered,
+-- let gold reach the next age. Keep training the infantry screen,
+-- and reopen support if the defense shrinks or the mines go quiet.
+local function save_last_gold(view, memory, field, stock, option, slot)
+    if view.era ~= ERA.bronze or (slot ~= 2 and slot ~= 4) or field < 20 or view.army_count < 12
+            or not memory.rs or memory.rs.pending ~= view.epoch + 1
+            or not memory.civ or not memory.civ.advancing
+            or (option.price.gold or 0) <= 0 or (view.income.gold or 0) <= 0 then return false end
+    local share, goal = P.reserve_share(view, memory)
+    if share ~= 1000 or not goal or stock.food < (goal.food or 0) or stock.iron < (goal.iron or 0)
+            or stock.gold - option.price.gold >= (goal.gold or 0) then return false end
+    print(string.format("classic_lua refill.bank name=%s age=%d field=%d army=%d gold=%d need=%d income=%d",
+        option.name, view.era, field, view.army_count, stock.gold, goal.gold, view.income.gold))
+    return true
+end
+
 -- A healthy army can wait for the next line if replacing an outgoing
 -- class would delay a funded advance. Keep training the classes shared
 -- with the next named era. The next slot may use different resources.
 local function wait_for_upgrade(view, memory, field, stock, option, slot)
+    if save_last_gold(view, memory, field, stock, option, slot) then return true end
     local line = lines[view.era + 1]
     if not line or not line[slot] or line[slot] == option.name or field < 24 or not memory.civ or not memory.civ.advancing then return false end
     -- During an alarm a replacement must not hold up an imminent

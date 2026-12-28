@@ -1,0 +1,21 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1376,6 +1376,18 @@
+ -- class would delay a funded advance. Keep training the classes shared
+ -- with the next named era. The next slot may use different resources.
+ local function wait_for_upgrade(view, memory, field, stock, option, slot)
++    if view.era == ERA.bronze and (slot == 2 or slot == 4) and field >= 18 and view.army_count >= 12
++            and memory.civ and memory.civ.advancing and (option.price.gold or 0) > 0
++            and (view.income.gold or 0) > 0 then
++        local share, goal = P.reserve_share(view, memory)
++        if share == 1000 and goal and stock.gold - option.price.gold < (goal.gold or 0)
++                and stock.food + 2 * (view.income.food or 0) >= (goal.food or 0)
++                and stock.iron + 2 * (view.income.iron or 0) >= (goal.iron or 0) then
++            print(string.format("classic_lua refill.bank name=%s age=%d field=%d army=%d gold=%d need=%d income=%d",
++                option.name, view.era, field, view.army_count, stock.gold, goal.gold, view.income.gold))
++            return true
++        end
++    end
+     local line = lines[view.era + 1]
+     if not line or not line[slot] or line[slot] == option.name or field < 24 or not memory.civ or not memory.civ.advancing then return false end
+     -- During an alarm a replacement must not hold up an imminent

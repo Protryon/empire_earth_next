@@ -137,4 +137,59 @@ reset(ERA.bronze)
 view.threat_strength, view.income.gold = 1, 0
 stock.gold = 1150
 check(rider, false)
+-- Saving the last metal has its own floor. This remains useful
+-- even with five minutes or more left on the gold clock.
+local bow = "arch03_simple_bowman"
+classes[bow], prices[bow] = 5, {wood=40, gold=30}
+function P.force_targets() return {16, 8, 4, 8}, 36 end
+local function gold()
+    reset(ERA.bronze)
+    enabled[bow] = true
+    memory.rs = {pending=view.epoch + 1}
+    view.threat_strength, view.army_count, paid = 1000, 12, 8
+    goal.food, stock.gold = 2000, 60
+end
+gold()
+check(nil, false)
+local holds = table.concat(lines, "\n")
+assert(holds:find("refill.bank name=" .. bow, 1, true) and holds:find("refill.bank name=" .. rider, 1, true))
+gold()
+paid = 7
+check(bow, false)
+gold()
+view.army_count, paid = 11, 9
+check(bow, false)
+gold()
+stock.food = 1999
+check(bow, false)
+gold()
+stock.iron = 1199
+check(bow, false)
+gold()
+stock.gold = 1230
+check(bow, false)
+gold()
+stock.gold = 1229
+check(nil, false)
+gold()
+view.income.gold = 0
+check(bow, false)
+gold()
+memory.civ.advancing = false
+check(bow, false)
+gold()
+memory.rs.pending = nil
+check(bow, false)
+gold()
+share = 999
+check(bow, false)
+gold()
+enabled[pike] = true
+check(pike, false)
+gold()
+enabled[gun] = true
+check(gun, false)
+gold()
+view.threat_strength = 0
+check(nil, false)
 say("Standing replacements and the next unit line passed")
