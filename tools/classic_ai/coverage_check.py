@@ -56,7 +56,19 @@ FLEETS = {
     48408: COVERAGE[48108]._replace(difficulty="Medium", minutes=75),
 }
 
-STARTS = COVERAGE | SCOUTS | FLEETS | {n: COVERAGE[48108]._replace(minutes=20) for n in range(48203, 48207)}
+# Each Earth opening is a new map. Reuse the non-space setups to check launches
+# from airports and sea carriers and include an early era with no aircraft.
+FLIGHTS = {
+    **{n: COVERAGE[48108]._replace(difficulty="Hard" if n % 2 else "Medium")
+       for n in range(48501, 48509)},
+    48509: COVERAGE[48106],
+    48510: COVERAGE[48107],
+    48511: COVERAGE[48106]._replace(epoch=11, kind="Large Islands"),
+    48512: COVERAGE[48106]._replace(epoch=12, kind="Continental"),
+    48513: SCOUTS[48301]._replace(minutes=30),
+}
+
+STARTS = COVERAGE | SCOUTS | FLEETS | FLIGHTS | {n: COVERAGE[48108]._replace(minutes=20) for n in range(48203, 48207)}
 
 
 # Take the reading after the original callback and before logging the charge. Only use in a repeat.
@@ -75,14 +87,51 @@ M.micro = instrument("micro", M.micro)
 """
 
 
-def prepare(out, overlay, profile):
+# Flight observations run after the instruction reading. Keep them out of
+# production scripts and require an identical uninstrumented replay.
+FLIGHT_METER = b"""
+local step = M.step
+function M.step(view, memory)
+    -- Classic passes this list to strategy, appends new events and replaces
+    -- memory.hits. Never call ai.events() from a meter. It drains the queue.
+    local events = memory.hits
+    local result = step(view, memory)
+    if events and events ~= memory.hits then
+        for _, e in ipairs(events) do
+            if e.kind == "attacked" and e.attacker then
+                print(string.format("coverage.hit ms=%d source=%d player=%d target=%d",
+                    e.time, e.attacker, e.player, e.unit))
+            end
+        end
+    end
+    if view.time % 5000 < 1026 then
+        local ids = ai.units{category = "air"}
+        for _, id in ipairs(ai.units{type = "sp15_space_fighter"}) do ids[#ids+1] = id end
+        print("coverage.hangar count=" .. #ids)
+        if #ids > 0 then
+            local u = ai.get(ids, {"x", "y", "type", "inside", "base"})
+            for i, id in ipairs(ids) do
+                if u.type[i] then
+                    print(string.format("coverage.plane id=%d unit=%s inside=%d base=%d x=%d y=%d",
+                        id, u.type[i], u.inside[i] or 0, u.base[i] or 0, u.x[i] or -1, u.y[i] or -1))
+                end
+            end
+        end
+    end
+    return result
+end
+"""
+
+
+def prepare(out, overlay, profile, flights=False):
     if profile:
         main = (overlay / "main.lua").read_bytes().rstrip()
         if not main.endswith(b"\nreturn M"):
             raise ValueError("unexpected Classic entry point")
         wrapper = out / "meter"
         wrapper.mkdir()
-        (wrapper / "main.lua").write_bytes(main.removesuffix(b"return M") + METER + b"\nreturn M\n")
+        meter = METER + (FLIGHT_METER if flights else b"")
+        (wrapper / "main.lua").write_bytes(main.removesuffix(b"return M") + meter + b"\nreturn M\n")
         duel.pair.prepare(out / "scripts", wrapper, common=overlay, control=wrapper, control_engine="classic_lua")
     else:
         duel.pair.prepare(out / "scripts", None, common=overlay)
@@ -104,18 +153,84 @@ def flags(out, seed, start):
 def run(args, seed, role, profile):
     out = args.output / str(seed) / (role + ("-profile" if profile else ""))
     out.mkdir(parents=True)
-    prepare(out, args.sources / role, profile)
+    prepare(out, args.sources / role, profile, seed in FLIGHTS)
     env = duel.copper.game_env(out / "scripts")
     env["EE_AI_EXP"] = "deposits,spending"
     sim = duel.sim
     with tempfile.TemporaryDirectory() as tmp, (out / "log").open("x") as log:
         tree = sim.stage_tree(sim.data_tree(args.data), Path(tmp) / "stage")
-        command = sim.command(args.exe.resolve(), tree, flags(out, seed, STARTS[seed]))
+        exe = args.prior_exe if role == "prior" and args.prior_exe else args.exe
+        command = sim.command(exe.resolve(), tree, flags(out, seed, STARTS[seed]))
         try:
             return subprocess.run(command, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=1900).returncode
         except subprocess.TimeoutExpired:
             print("coverage timeout", file=log)
             return 124
+
+
+class Flights:
+    """Observe transitions with the same player, ID and class. Never sum coalesced damage."""
+
+    def __init__(self):
+        self.waiting = set()
+        self.departures = {}
+        self.moving = set()
+        self.hits = []
+
+    def sample(self, ms, row):
+        actor = (int(row["id"]), row["unit"])
+        pos = int(row["x"]), int(row["y"])
+        if int(row["inside"]) > 0:
+            self.waiting.add(actor)
+        elif actor in self.waiting and min(pos) >= 0:
+            _, first = self.departures.setdefault(actor, (ms, pos))
+            if first != pos:
+                self.moving.add(actor)
+
+    def report(self):
+        by_source = {}
+        for source, time in self.hits:
+            by_source[source] = max(time, by_source.get(source, 0))
+        result = {}
+        for key in ("air", "space"):
+            parked = {actor for actor in self.waiting if (actor[1] == "sp15_space_fighter") == (key == "space")}
+            flights = self.departures.keys() & parked
+            result[key + "_parked"] = len(parked)
+            result[key + "_launched"] = len(flights)
+            result[key + "_moving"] = len(flights & self.moving)
+            result[key + "_first_ms"] = min((self.departures[a][0] for a in flights), default=None)
+            result[key + "_engaged"] = sum(by_source.get(a[0], -1) >= self.departures[a][0] for a in flights)
+        return result
+
+
+def purchases(commands, rows):
+    """Accepted quantities in the first twenty minutes. Keep ground receipts separate from ship orders."""
+    from fisheries import ship_classes
+    units = ship_classes()[2]
+    for row in rows.values():
+        row.update(citizen_20=0, non_space_20=0, fighter_20=0, carrier_20=0, warship_20=0)
+    for line in commands:
+        if " next.cmd train " not in line or " result=ok " not in line:
+            continue
+        _, stamp, seat, _ = line.split(maxsplit=3)
+        if int(stamp) > 1200000:
+            continue
+        cmd = duel.game_log.kv(line)
+        name = units[int(cmd["a"])]
+        row = rows[int(seat[1:])]
+        if name in ("citizen", "female_citizen"):
+            key = "citizen_20"
+        elif name == "sp15_space_fighter":
+            key = "fighter_20"
+        elif name == "sp15_space_carrier":
+            key = "carrier_20"
+        elif name in ("sp15_space_corvette", "sp15_capital_ship"):
+            key = "warship_20"
+        elif name.startswith("sp15_"):
+            continue
+        else:
+            key = "non_space_20"
+        row[key] += int(cmd["n"])
 
 
 def activity(lines, players, profiled):
@@ -124,6 +239,9 @@ def activity(lines, players, profiled):
                      reported_fleet_retirements=0, fleet_paid_at_cap=0,
                      init_calls=0, step_calls=0, micro_calls=0, init_peak=0, step_peak=0, micro_peak=0)
              for p in players}
+    hangars = {p: Flights() for p in players}
+    for p in players:
+        stats[p]["hangar_samples"] = 0
     last = {p: dict(orders=0, deposits=0) for p in players}
     commands = []
     for line in lines:
@@ -151,6 +269,17 @@ def activity(lines, players, profiled):
             for key in ("order", "deposit"):
                 name = key + "_gap"
                 item[name] = max(item[name], ms - last[p][key + "s"])
+        elif " next.print coverage.hangar " in event:
+            item["hangar_samples"] += 1
+        elif " next.print coverage.plane " in event:
+            if not profiled or not item["hangar_samples"]:
+                raise ValueError("unexpected aircraft sample")
+            hangars[p].sample(ms, duel.game_log.kv(event))
+        elif " next.print coverage.hit " in event:
+            row = duel.game_log.kv(event)
+            player = int(row["player"])
+            if player != p and player in hangars:
+                hangars[player].hits.append((int(row["source"]), int(row["ms"])))
         elif " next.print coverage.call " in event:
             name = event.split()[3]
             fields = duel.game_log.kv(event)
@@ -170,6 +299,8 @@ def activity(lines, players, profiled):
                 item["ship_ms"] = ms
     if profiled and any(x["init_calls"] != 1 or not x["step_calls"] or not x["micro_calls"] for x in stats.values()):
         raise ValueError("incomplete profile")
+    for p in players:
+        stats[p].update(hangars[p].report())
     return stats, commands
 
 
@@ -201,6 +332,10 @@ def inspect(folder, seed, start, profiled):
     if not ticks or f" ms={end} ".encode() not in ticks[-1]:
         raise ValueError(f"incomplete recording in {folder}")
     stats, commands = activity(duel.game_log.path_lines(folder / "game.log"), seats, profiled)
+    if seed in FLIGHTS:
+        purchases(commands, stats)
+    if seed in FLIGHTS and profiled and any(not stats[p]["hangar_samples"] for p in seats):
+        raise ValueError("missing aircraft observations")
     for p in seats:
         frames = [r for sample in report["samples"] for r in sample["players"] if r["index"] == p]
         row = stats[p]
@@ -240,8 +375,9 @@ def compare(folder, seed, profile=True):
         for seat, stats in games[0][1].items():
             row = dict(seed=seed, role=role, seat=seat, profile_match=matched)
             for name, value in stats.items():
-                if name.endswith(("_calls", "_peak")):
-                    if matched:
+                flight = name.startswith(("space_", "air_")) or name == "hangar_samples"
+                if flight or name.endswith(("_calls", "_peak")):
+                    if matched and (not flight or seed in FLIGHTS):
                         row[name] = games[1][1][seat][name]
                 else:
                     row[name] = value
@@ -254,6 +390,7 @@ def main():
     parser.add_argument("sources", type=Path, help="prior/ and current/ from the release test")
     parser.add_argument("output", type=Path)
     parser.add_argument("--exe", type=Path, default=Path("build/rust/release/ee-sim"))
+    parser.add_argument("--prior-exe", type=Path, help="use another engine build for the prior scripts")
     parser.add_argument("--data", default="build/data-root")
     parser.add_argument("--jobs", type=int, default=2)
     parser.add_argument("--seeds", type=int, nargs="+", choices=STARTS, default=list(COVERAGE))

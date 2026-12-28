@@ -1023,6 +1023,11 @@ from data, so that a script can make its decisions with the same numbers:
 - The class record has `flight_time` (an aircraft's fuel in ms; 0: no limit) and an own unit's record `base` (the
   airport or carrier an aircraft returns to): the classic air sub-group's reach (EECPASGAir::CanReach, flight seconds
   x speed x 0.9 from the base).
+- `ai.move`, `ai.attack`, `ai.attack_ground` and `ai.explore` can give a parked aircraft its first flight order.
+  The plane must appear in the cargo list of its own working airport or carrier with a matching traffic type.
+  The normal visibility and weapon checks still apply. Acceptance queues a goal on both flight queues.
+  An accepted command alone cannot tell you when the plane took off.
+  See [Classic flight checks](CLASSIC_AIRCRAFT.md) for physical departures.
 - The `attack_player` / `defend_player` events (§ events above) reach a script seat in place of the C++ combat
   manager's AttackPlayer / DefendPlayer, and another player's wonder no longer runs the C++ RespondToUnit for a script
   seat (its C++ combat manager is not run; classic_lua answers from `ai.wonders`).
@@ -1141,8 +1146,7 @@ frigates asks the reserve for it (`memory.priority_spend`, AI_RESEARCH §8.50).
 **Not built yet:**
 - the engine pathfinder overlay (§4.3, step 2);
 - what the port's modules asked for (UPSTREAM's interface gaps): a tribute-received event, an offer channel between
-  AIs, `ai.class`'s damage class, aircraft launched from their
-  airport by `ai.attack`, `ai.resource(id)` (documented, not bound), `ai.tile`'s continent under the fog;
+  AIs, `ai.class`'s damage class, `ai.resource(id)` (documented, not bound), `ai.tile`'s continent under the fog.
 - the per-step command limits are counted per game ms, so a step and a micro in the same tick share them;
 - the deletion of `EECPNextArmy.cpp` once rush and balanced run on lib.groups; the engine's unload fixes (L6's
   gate on an Islands map is in AI_RESEARCH §8.37 once run).

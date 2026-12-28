@@ -1,0 +1,77 @@
+# Can Classic launch what it buys?
+
+The [fleet population check](CLASSIC_FLEET_POPULATION.md#fresh-maritime-games)
+found a new failure on 48407. Italy and Japan paid for carriers,
+then spent the remaining metal on ground units. Both asked for
+fighters but neither had a single armed spacecraft after 75 minutes.
+An empty carrier can do very little for an army.
+
+Reserving the price of one requested fighter through the purchase
+of its carrier produced a fighter for both players. Each stayed
+inside. The simulator reports a space fighter in the soldier list.
+Classic admitted parked planes from the air list only. Including
+parked fighters formed actual groups. Their move requests then
+failed with `cannot_do`. In the old engine, across 48407, 48408
+and 48308 we watched 20 distinct space fighters remain parked.
+On 48108 and 48308 three Nebulas also stayed at their airports.
+
+## Checks before rollout
+
+Separate three questions on those development games.
+
+* **Production.** With the same engine and group logic, does
+  protecting one fighter turn an empty carrier into an equipped one?
+  Price the requested pair once. After carrier payment protect only
+  one fighter. A paid or live combat ship ends the reserve. Limit
+  this to Space Age Deathmatch on a space map with a dock planned.
+* **Recruitment.** Do parked planet fighters join groups? Repeat
+  with the soldier roster change alone and with the new price.
+  Check the selection of land passengers separately.
+* **Execution.** Can an aircraft receive a flight order inside
+  its base and get onto the map? Compare both engines with the
+  same scripts. The group code knows how to set both flight queues.
+  Check the Lua admission rules with the actual game commands
+  for moves, ground attacks, visible targets and exploration.
+  Recheck fog, ordinary cargo, disabled aircraft and invalid bases.
+
+## Fresh starts
+
+Freeze both sides and this plan before opening seeds 48501–48513.
+Play each version against itself with its own engine. Keep the same
+data, AI settings, logging and profiled repeat check as in
+[coverage](CLASSIC_COVERAGE.md#reproduce). Compare 30 game minutes.
+
+| Seeds | Map and players | Difficulty | Starting conditions |
+| --- | --- | --- | --- |
+| 48501–48508 | Small Planets Earth, 2 | Hard on odd seeds, Medium on even | Space Age Deathmatch |
+| 48509 | Small Small Islands, 2 | Hard | Epoch index 10, Deathmatch |
+| 48510 | Medium Continental, 3 | Hard | Epoch index 12, Deathmatch |
+| 48511 | Small Large Islands, 2 | Hard | Epoch index 11, Deathmatch |
+| 48512 | Small Continental, 2 | Hard | Epoch index 12, Deathmatch |
+| 48513 | Small Continental, 2 | Medium | Prehistoric, Standard Low |
+
+Primary question on Earth is how many seats put a fighter on the
+map after it was observed parked. Include all seats. Separately
+show how many fielded a fighter at all, the number of IDs observed
+leaving carriers and the map counts. Report both versions on each
+map. Keep corvettes, capitals and conventional aircraft separate.
+
+Take a sample about every five seconds in the profiled repeat only.
+Require the same owner, ID and class in the hangar and subsequently
+outside with nonnegative coordinates. A unit first seen outside
+cannot earn credit without a later observed departure. Count an ID
+once. This can miss short flights and aircraft that launch on
+delivery. Inspect movement and hit events in the same repeat.
+The defender reports the last visible attacker in a batch of hits.
+Match this ID to a deployed plane. Do not assign it the full damage
+in that batch. The meter reuses the list processed by Classic. It can
+miss events in the first step when there is no previous list.
+Record missing observations, mismatched traces, callback limits,
+order or deposit gaps over ten minutes, and accepted non-space and
+citizen orders by minute 20. Check 48513 as a negative control.
+These checks measure capability. They cannot establish win rates.
+
+```bash
+python3 -IB tools/classic_ai/coverage_check.py "$runs" "$runs/games" \
+    --prior-exe "$before" --exe "$after" --data "$data" --profile --seeds {48501..48513}
+```

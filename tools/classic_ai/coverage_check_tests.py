@@ -67,9 +67,63 @@ class CoverageCheck(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unexpected"):
             coverage.activity([l.replace("300000", "400000") for l in profile], [1], True)
 
+    def test_flights_require_the_same_parked_id_and_an_on_map_position(self):
+        prefix = "p1 next next.print coverage."
+        lines = ["EE-AI 1 " + prefix + f"call {name} used=200 budget={budget}"
+                 for name, budget in [("init", 2000000), ("step", 2000000), ("micro", 300000)]]
+        lines.append("EE-AI 1 " + prefix + "hangar count=4")
+
+        def plane(ms, uid, name, inside, x, y):
+            lines.append(f"EE-AI {ms} {prefix}plane id={uid} unit={name} inside={inside} base=4 x={x} y={y}")
+
+        space = "sp15_space_fighter"
+        plane(1, 1, space, 4, 1, 1)
+        plane(1, 2, "nebula", 5, -10000, -10000)
+        plane(2, 3, space, 0, 7, 8)
+        plane(2, 2, "heli", 0, 7, 8)
+        plane(3, 1, space, 0, 1, -10000)
+        plane(4, 2, "nebula", 0, 8, 8)
+        plane(5, 1, space, 0, 7, 8)
+        plane(6, 1, space, 0, 6, 8)
+        rows, _ = coverage.activity(lines, [1], True)
+        row = rows[1]
+        self.assertEqual((row["air_parked"], row["air_launched"], row["air_first_ms"]), (1, 1, 4))
+        self.assertEqual((row["space_parked"], row["space_launched"], row["space_first_ms"]), (1, 1, 5))
+        with self.assertRaisesRegex(ValueError, "unexpected aircraft"):
+            coverage.activity(lines[4:], [1], True)
+
+    def test_identify_aircraft_after_departure_from_the_opponents_hit_events(self):
+        lines = [f"EE-AI 1 p{s} next next.print coverage.call {name} used=200 budget={limit}"
+                 for s in [1, 2] for name, limit in [("init", 2000000), ("step", 2000000), ("micro", 300000)]]
+        lines += [
+            "EE-AI 1 p1 next next.print coverage.hangar count=2",
+            "EE-AI 1 p1 next next.print coverage.plane id=1 unit=nebula inside=5 x=-10000 y=-10000",
+            "EE-AI 1 p1 next next.print coverage.plane id=2 unit=nebula inside=5 x=-10000 y=-10000",
+            "EE-AI 8 p1 next next.print coverage.plane id=1 unit=nebula inside=0 x=1 y=1",
+            "EE-AI 8 p1 next next.print coverage.plane id=2 unit=nebula inside=0 x=1 y=1",
+            "EE-AI 9 p1 next next.print coverage.plane id=1 unit=nebula inside=0 x=1 y=2",
+            "EE-AI 9 p1 next next.print coverage.hit ms=9 source=2 player=1 target=3",
+            "EE-AI 9 p2 next next.print coverage.hit ms=7 source=2 player=1 target=3",
+            "EE-AI 9 p2 next next.print coverage.hit ms=9 source=1 player=1 target=3",
+            "EE-AI 9 p2 next next.print coverage.hit ms=9 source=1 player=1 target=4",
+        ]
+        rows, _ = coverage.activity(lines, [1, 2], True)
+        self.assertEqual((rows[1]["air_launched"], rows[1]["air_moving"], rows[1]["air_engaged"]), (2, 1, 1))
+        self.assertEqual(rows[2]["air_engaged"], 0)
+
+    def test_paid_queues_use_accepted_quantities_and_the_same_window(self):
+        receipts = []
+        for ms, tech, paid in [(0, 15010, 3), (7, 15005, 1), (12, 15001, 1), (15, 15006, 1),
+                               (1200000, 1074, 2), (1200001, 1074, 3), (220, 13205, 2)]:
+            receipts.append(f"EE-AI {ms} p3 next next.cmd train n={paid} a={tech} b=5 result=ok reason=none")
+        receipts.append("EE-AI 5 p3 next next.cmd train n=0 a=15010 b=5 result=refused reason=cannot_afford")
+        rows = {3: {}}
+        coverage.purchases(receipts, rows)
+        self.assertEqual(rows[3], dict(citizen_20=2, non_space_20=2, fighter_20=3, carrier_20=1, warship_20=1))
+
     def test_profile_must_match_both_commands_and_ticks(self):
         def fake(ticks, orders):
-            return "start", {1: {"step_peak": 123, "orders": 5}}, [ticks], [orders]
+            return "start", {1: {"step_peak": 123, "orders": 5, "air_launched": 0}}, [ticks], [orders]
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -81,6 +135,10 @@ class CoverageCheck(unittest.TestCase):
                 rows = coverage.compare(root, 48101)
             self.assertEqual([r["profile_match"] for r in rows], [False, False])
             self.assertTrue(all("step_peak" not in r for r in rows))
+            with patch.object(coverage, "inspect", return_value=base):
+                self.assertTrue(all("air_launched" not in r for r in coverage.compare(root, 48101)))
+                self.assertTrue(all(r["air_launched"] == 0 for r in coverage.compare(root, 48501)))
+                self.assertTrue(all("air_launched" not in r for r in coverage.compare(root, 48501, profile=False)))
             failure = "SIM next.error p1 t=42000 in=micro status=6 msg=budget_exceeded"
             (root / "current/log").write_text(failure)
             with patch.object(coverage, "inspect", return_value=base):
