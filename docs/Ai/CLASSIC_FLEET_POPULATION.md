@@ -55,3 +55,12 @@ delete commands. Follow the blocked ships to a live fleet or
 failure to appear. Count games with no such request separately.
 Report command changes, instruction limits, gaps in orders and
 deposits, live ships and outcomes. A target is never a victory.
+
+Compare `f38348e4d5` with `8e44a372d5` in the fresh games.
+Run the original saves with their original versions plus only
+the fleet fix so the previous observations remain comparable.
+
+```sh
+python3 -IB tools/classic_ai/coverage_check.py "$runs" "$runs/games" \
+    --exe "$exe" --data "$data" --profile --seeds {48401..48408}
+```
