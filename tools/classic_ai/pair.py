@@ -31,12 +31,12 @@ def prepare(out, candidate, candidate_engine="classic_alt", *, common=None, cont
     hashes = {}
     base = AI / "classic_lua"
     files = {p.name for p in base.glob("*.lua")}
-    # A change to Data/ai/lib would affect both seats. Load the candidate's
-    # groups module in its private Classic namespace instead.
+    # Load combat libraries in the same private namespace as the seat.
+    # Groups reads the siege list too, including during a saved game.
     for overlay in (common, control, candidate):
         if overlay is not None:
             modules = {p.relative_to(overlay).as_posix() for p in overlay.rglob("*.lua")}
-            if not modules or not modules <= files | {"lib/groups.lua"}:
+            if not modules or not modules <= files | {"lib/groups.lua", "lib/tactics.lua"}:
                 raise ValueError("expected a directory of replacement Classic Lua modules")
     for seat in ("classic_lua", "classic_alt"):
         dest = out / seat
@@ -46,16 +46,23 @@ def prepare(out, candidate, candidate_engine="classic_alt", *, common=None, cont
         layers = (candidate if seat == candidate_engine else None,
                   control if seat == control_engine else None, common)
         overlays = [p for p in layers if p is not None]
-        group_file = next((p / "lib/groups.lua" for p in overlays if (p / "lib/groups.lua").is_file()), None)
-        if group_file:
-            groups = group_file.read_bytes().replace(b"\r\n", b"\n")
-            (dest / "trial_groups.lua").write_bytes(groups)
-            hashes[f"{seat}/trial_groups.lua"] = hashlib.sha256(groups).hexdigest()
-        for name in sorted(files):
-            src = next((p / name for p in overlays if (p / name).is_file()), base / name)
+        sources = {name: next((p / name for p in overlays if (p / name).is_file()), base / name)
+                   for name in files}
+        private = {}
+        for module in ("groups", "tactics"):
+            name = f"lib/{module}.lua"
+            src = next((p / name for p in overlays if (p / name).is_file()), None)
+            if src:
+                private[module] = src
+        if "tactics" in private:
+            private.setdefault("groups", AI / "lib/groups.lua")
+        for module, path in private.items():
+            sources[f"trial_{module}.lua"] = path
+        for name, src in sorted(sources.items()):
             data = src.read_bytes().replace(b"\r\n", b"\n")
-            if group_file:
-                data = data.replace(b'require("lib.groups")', b'require("classic_lua.trial_groups")')
+            for module in private:
+                data = data.replace(f'require("lib.{module}")'.encode(),
+                                    f'require("classic_lua.trial_{module}")'.encode())
             hashes[f"{seat}/{name}"] = hashlib.sha256(data).hexdigest()
             (dest / name).write_bytes(data.replace(b"classic_lua.", seat.encode() + b"."))
     modules = {path.split("/", 1)[1] for path in hashes}

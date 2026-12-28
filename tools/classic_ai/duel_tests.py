@@ -52,6 +52,37 @@ class DuelTests(unittest.TestCase):
                     self.assertIn(f'require("{candidate}.trial_groups")'.encode(),
                                   (out / candidate / name).read_bytes())
 
+    def test_private_siege_list_reaches_purchases_and_groups(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "candidate"
+            (src / "lib").mkdir(parents=True)
+            (src / "lib/tactics.lua").write_bytes(b"return {SIEGE={test=true}}\r\n")
+            for seat, other in [("classic_lua", "classic_alt"), ("classic_alt", "classic_lua")]:
+                out = Path(tmp) / seat
+                pair.prepare(out, src, seat)
+                self.assertEqual((out / seat / "trial_tactics.lua").read_bytes(), b"return {SIEGE={test=true}}\n")
+                for name in ("main", "army", "purchasing", "siege", "trial_groups"):
+                    data = (out / seat / f"{name}.lua").read_bytes()
+                    self.assertIn(f'require("{seat}.trial_tactics")'.encode(), data)
+                    self.assertNotIn(b'require("lib.tactics")', data)
+                self.assertIn(b'require("lib.tactics")', (out / other / "main.lua").read_bytes())
+                self.assertFalse((out / other / "trial_tactics.lua").exists())
+                self.assertFalse((out / other / "trial_groups.lua").exists())
+
+    def test_tactics_override_keeps_the_groups_from_the_checkpoint(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base, selected = Path(tmp) / "base", Path(tmp) / "selected"
+            for path, tag in ((base, "old"), (selected, "new")):
+                (path / "lib").mkdir(parents=True)
+                (path / "lib/tactics.lua").write_text(f'return "{tag}"')
+            (base / "lib/groups.lua").write_text('return require("lib.tactics")')
+            out = Path(tmp) / "pair"
+            pair.prepare(out, selected, common=base)
+            for seat, tag in (("classic_lua", "old"), ("classic_alt", "new")):
+                self.assertEqual((out / seat / "trial_tactics.lua").read_text(), f'return "{tag}"')
+                self.assertEqual((out / seat / "trial_groups.lua").read_text(), f'return require("{seat}.trial_tactics")')
+            self.assertEqual(json.loads((out / "sources.json").read_text())["changed"], ["trial_tactics.lua"])
+
     def test_observation_replay_has_same_groups_on_both_sides(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "pair"

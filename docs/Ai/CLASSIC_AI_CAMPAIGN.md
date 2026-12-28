@@ -2909,7 +2909,30 @@ done
 
 ## Run a direct comparison
 
-The two players have distinct catalogue IDs and private copies of every Classic module. The shared engine, data, library scripts and lobby rules stay fixed. The generated `sources.json` hashes source files before renaming module references. Inspect its changed-file list. A candidate directory contains only replacement modules from `classic_lua`. No lobby entry or shipped script changes in these tests.
+Each player has a catalogue ID and a private copy of every Classic module.
+Keep the engine, data and lobby rules fixed. The generated `sources.json`
+hashes the source before renaming the seat. Inspect its changed-file list.
+
+A candidate directory can replace individual modules from `classic_lua`.
+When comparing revisions, copy both combat libraries too. For example,
+prepare a candidate from the current checkout in an empty directory.
+
+```sh
+candidate=build/sim/classic-candidate
+mkdir -p "$candidate/lib"
+cp data/ai/classic_lua/*.lua "$candidate/"
+cp data/ai/lib/groups.lua data/ai/lib/tactics.lua "$candidate/lib/"
+```
+
+[The pairing tool](../../tools/classic_ai/pair.py) gives only the selected
+seat these replacements. Every reference from Classic and its groups uses
+the same private tactics module. With only a tactics replacement, the tool
+uses the groups module from the checkpoint, the common overlay or the
+checkout, in that order. Without a tactics replacement the seat keeps
+the simulator's shared copy. A frozen simulator can have an older siege
+list even if all of Classic's own files are current. On seed 3935 this
+first changed a move order nearly three hours into play. Include the
+same libraries when preparing saved continuations.
 
 ### Verify the control
 
