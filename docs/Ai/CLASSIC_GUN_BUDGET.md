@@ -138,6 +138,39 @@ improved by 7,455 but the median change was zero. Gains in fire
 support and casualties are more convincing than a change in win
 rate on this sample.
 
+## Replaying the two changed results
+
+Repeat both starts with one, five or ten extra draws immediately
+before the different purchase on both policies. Each pair had the
+same pre-decision ticks and draw values. The control and trial
+both timed out in all [six replays](results/classic_gun_budget_middle_rolls.csv).
+
+| Map and seat | Draws | Workers, control and trial | Civilian deaths after the decision | Raw exchange change | Income-adjusted change less stored wood | Lead change excluding wood |
+| --- | ---: | --- | --- | ---: | ---: | ---: |
+| 3920 seat two | 1 | 144 and 142 | 15 and 73 | +4,815 | +3,888 | −9,059 |
+| 3920 seat two | 5 | 145 and 142 | 68 and 73 | +245 | +356 | −1,679 |
+| 3920 seat two | 10 | 145 and 154 | 39 and 20 | +8,930 | +9,846 | +14,129 |
+| 3925 seat one | 1 | 143 and 140 | 11 and 15 | +11,260 | +10,561 | +11,360 |
+| 3925 seat one | 5 | 143 and 148 | 27 and 24 | +4,270 | +2,836 | −3,145 |
+| 3925 seat one | 10 | 124 and 124 | 18 and 31 | +285 | −1,247 | −4,306 |
+
+The [assault records](results/classic_gun_budget_middle_roll_use.csv)
+show 19 of 31 departures with guns in the controls and 28 of 33
+with the reserve. Gun hits on forts rose from 346 to 457. Guns
+finished 14 forts against 25. Across these pairs the median gain in
+raw exchange was 4,543, with a median loss of 2,412 in the lead
+excluding wood.
+
+There are only two maps here. In particular, on 3920 the one-draw
+and five-draw trials had identical recorded ticks. Their logs
+differed on the random draws and two army diagnostics. The controls
+differed substantially. The one-draw pair accounts for the entire
+net increase of 58 in civilian combat deaths. Of 73 in its trial,
+44 were farming and 23 cutting wood. For the same pair enemy
+civilian kills fell from 174 to 71. Retaining the first gun more
+often helped the military exchange but gave no dependable result
+for the economy or winner.
+
 ## Reproduce
 
 The pilots use the [assault survey](CLASSIC_ASSAULT_GUNS.md)
