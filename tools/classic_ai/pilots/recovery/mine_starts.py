@@ -76,8 +76,12 @@ def windows(lines, seat, opponents, sites, town, end):
             band = "core" if distance2 <= 16**2 else "near" if distance2 <= 25**2 else "remote"
             before = bisect_left(credited[patch], start)
             paying = before > 0 and start - credited[patch][before-1] <= WINDOW
+            past = bisect_left(times[patch], start)
+            age = start - times[patch][past-1] if past else None
+            same = i > 0 and jobs[i-1][1] == patch and start - jobs[i-1][0] < WINDOW
             row = dict(seat=seat, worker=worker, patch=patch, kind=kind, start=start, band=band,
-                       risk=risk(times[patch], start), paying=int(paying), complete=int(until <= end),
+                       risk=risk(times[patch], start), since_loss_ms=age, same_recent_order=int(same),
+                       paying=int(paying), complete=int(until <= end),
                        paid=None, all_paid=None, killed=None, hit_before=None, switched=None, unpaid_loss=None)
             if until <= end:
                 loads = [(res, n) for t, res, n in drops[worker] if start <= t < until]
