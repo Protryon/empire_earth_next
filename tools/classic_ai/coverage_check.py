@@ -566,7 +566,7 @@ def activity(lines, players, profiled):
             for key in ("order", "deposit"):
                 name = key + "_gap"
                 item[name] = max(item[name], ms - last[p][key + "s"])
-        elif event.startswith(("next next.death unit=", "cp unit.death unit=")):
+        elif " next.death unit=" in event or event.startswith("cp unit.death unit="):
             casualty(stats, p, event)
         elif " next.print coverage.fields " in event:
             if not profiled:

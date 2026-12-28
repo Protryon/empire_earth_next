@@ -241,7 +241,7 @@ class CoverageCheck(unittest.TestCase):
             "EE-AI 3618220 p2 next next.death unit=citizen x=-10000 y=-10000 killer=1:sp15_space_fighter:o",
             "EE-AI 3618221 p2 next next.death unit=female_citizen x=14 y=21 killer=1:sp15_space_fighter:o",
             "EE-AI 3618222 p2 cp unit.death unit=inf15_watchman killer=1:sp15_space_corvette:s",
-            "EE-AI 3618223 p2 next next.death unit=citizen x=12 y=24 killer=-1:-:-",
+            "EE-AI 3618223 p2 - next.death unit=citizen x=12 y=24 killer=-1:-:-",
             "EE-AI 3618224 p1 cp unit.death unit=sp15_space_fighter killer=2:b_aa15_missile_tower:b",
             "EE-AI 3618225 p1 cp unit.death unit=sp15_space_fighter killer=-1:-:-",
             "EE-AI 3618226 p1 cp unit.death unit=sp15_space_carrier killer=2:sp15_capital_ship:s",
