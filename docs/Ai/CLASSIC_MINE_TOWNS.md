@@ -233,3 +233,53 @@ for row in csv.DictReader(Path(sys.argv[3]).open()):
     assert m and m == markers(b, "town.mine")
 PY
 ```
+
+## One extra promotion in Copper
+
+The existing choice ranks sites once a promotion is due. For four
+personalities the limit of two towns still applies until Bronze.
+That includes the starting center. In the 32 mirror openings
+49001–49032, 11,967 of 12,659 gold and iron deliveries from minute
+60 to 75 earned no bonus. This counts both seats and all ages.
+It does not imply every store could become a center.
+
+At the limit, allow one more promotion in Copper at a settlement
+with at least one mine crew's worth of assigned workers across
+nearby gold and iron. Keep the ordinary safety and hiring gates,
+skip a home alarm and Deathmatch, and make no random draw to pick
+a substitute. Keep paid five-worker promotions at the old limit.
+The standard Classic manifest lets a real worker enter and can
+fill remaining places with a grant. This test cannot establish
+the price of the same decision for a human.
+
+### Confirmation plan
+
+Use 50101 to 50104 only to develop the rule. On 50101 the first
+order at 55m07s went to settlement 16777285. The next full iron
+loads from several of its miners paid 19 for 15 at 16777658.
+An upgrade can change the identifier. Measure actual receipts
+across **all** stores, including unprofitable choices.
+
+Compare `7203580f10` with `87313df88f` in the two seats in
+[the coverage runner](../../tools/classic_ai/coverage_check.py).
+Use 50501–50524 from Prehistoric on Small Continental at Medium
+difficulty, 12 Standard Low and 12 Standard High. Stop at 90
+minutes or the earlier finish. Keep the first opponent civilization
+and check both starting bonuses. Repeat the mirror and both
+challenges with metering. Require identical command streams, checks
+and results within each replay. Report any failed map separately.
+Expect unchanged orders on 50525–50528, two Bronze and two
+Deathmatch controls.
+
+The test is about income. Primary measure is the gold and iron
+drop-off bonus, the sum of credited less carried on those deliveries.
+Average the two seat differences within a map, including zeroes.
+Require positive mean and median, a positive mean after removing
+the best map and a gain in total credited metal. Report both starts,
+signs, number of changed orders, first promotion, the first ten
+minutes of receipts after it and the full window. Check that the
+extra purchases do not repeatedly strand crews or block hiring.
+Keep raw loads, worker deaths, active land workers, spending,
+Bronze timing (including failures to reach it), combat exchange and
+income excluding wood alongside. A claim about winning needs
+separate long games.

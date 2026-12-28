@@ -165,6 +165,18 @@ FIXED_SITES = {
 }
 STARTS.update(FIXED_SITES)
 
+# One additional early town beside a working mine, then four
+# negative controls that should keep the old settlement limit.
+COPPER_TOWNS = {
+    **{n: SCOUTS[48301 if n % 4 in (1, 2) else 48302]._replace(minutes=90)
+       for n in range(50501, 50525)},
+    50525: SCOUTS[48301]._replace(epoch=3, minutes=45),
+    50526: SCOUTS[48302]._replace(epoch=3, minutes=45),
+    50527: SCOUTS[48301]._replace(epoch=2, resources="Deathmatch", minutes=30),
+    50528: SCOUTS[48302]._replace(epoch=2, difficulty="Hard", resources="Deathmatch", minutes=30),
+}
+STARTS.update(COPPER_TOWNS)
+
 
 # Take the reading after the original callback and before logging the charge. Only use in a repeat.
 METER = b"""
