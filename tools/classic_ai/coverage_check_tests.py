@@ -235,6 +235,27 @@ class CoverageCheck(unittest.TestCase):
         rows = coverage.activity(orders, [1, 2], False)[0]
         self.assertEqual((rows[1]["granaries"], rows[2]["granaries"], rows[2]["citizen_deaths"]), (1, 0, 1))
 
+    def test_promoted_worker_with_an_old_fighter_hit_is_not_a_kill(self):
+        # 50608, first seat. The stored attacker survived the garrison transfer.
+        lines = [
+            "EE-AI 3618220 p2 next next.death unit=citizen x=-10000 y=-10000 killer=1:sp15_space_fighter:o",
+            "EE-AI 3618221 p2 next next.death unit=female_citizen x=14 y=21 killer=1:sp15_space_fighter:o",
+            "EE-AI 3618222 p2 cp unit.death unit=inf15_watchman killer=1:sp15_space_corvette:s",
+            "EE-AI 3618223 p2 - next.death unit=citizen x=12 y=24 killer=-1:-:-",
+            "EE-AI 3618224 p1 cp unit.death unit=sp15_space_fighter killer=2:b_aa15_missile_tower:b",
+            "EE-AI 3618225 p1 cp unit.death unit=sp15_space_fighter killer=-1:-:-",
+            "EE-AI 3618226 p1 cp unit.death unit=sp15_space_carrier killer=2:sp15_capital_ship:s",
+            "EE-AI 3618227 p2 cp unit.death unit=sp15_space_corvette killer=2:sp15_capital_ship:s",
+        ]
+        rows, _ = coverage.activity(lines, [1, 2], False)
+        self.assertEqual(rows[2]["citizen_deaths"], 2)
+        self.assertEqual(rows[2]["citizen_combat_deaths"], 1)
+        self.assertEqual(rows[2]["citizens_off_map"], 1)
+        self.assertEqual((rows[1]["space_kills"], rows[1]["space_worker_kills"]), (2, 1))
+        self.assertEqual((rows[1]["space_losses"], rows[1]["space_combat_losses"]), (2, 1))
+        self.assertEqual((rows[2]["space_kills"], rows[2]["space_worker_kills"]), (1, 0))
+        self.assertEqual((rows[2]["space_losses"], rows[2]["space_combat_losses"]), (1, 0))
+
     def test_paid_queues_use_accepted_quantities_and_the_same_window(self):
         receipts = []
         for ms, tech, paid in [(0, 15010, 3), (7, 15005, 1), (12, 15001, 1), (15, 15006, 1),
