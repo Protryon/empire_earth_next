@@ -1208,6 +1208,132 @@ local function shelter_cutters(view, memory, rm, exposed, ship)
     return true
 end
 
+-- Reachability only checks land masses. If the first few tiles of
+-- the walk home cross a solid row of trees, the path around it can
+-- lead straight into the raid. Check the local trees once per crew.
+local function trees_near(x, y)
+    local ids = ai.resources{kind="wood", near={x, y, 9}}
+    local trees = {}
+    if #ids > 0 then
+        local pos = ai.get(ids, {"x", "y"})
+        for i = 1, #ids do
+            if pos.x[i] then trees[pos.x[i] * 65536 + pos.y[i]] = true end
+        end
+    end
+    return trees
+end
+
+local function through_trees(trees, u, tx, ty)
+    local dx, dy = tx - u.x, ty - u.y
+    local steps = math.max(math.abs(dx), math.abs(dy))
+    local across = math.abs(dx) > math.abs(dy) and 1 or 65536
+    for k = 1, math.min(4, steps) do
+        local x = u.x + (k * dx + steps // 2) // steps
+        local y = u.y + (k * dy + steps // 2) // steps
+        local tile = x * 65536 + y
+        if trees[tile] and trees[tile-across] and trees[tile+across] then return true end
+    end
+end
+
+-- Stay on this side of the trees. Take at most two steps away
+-- from the closest visible soldier, using the same offsets as miners.
+local function sidestep_cutters(memory, trees, front, foes)
+    local threat, nearest
+    for _, id in ipairs(foes) do
+        local v = R.unit(id)
+        if v then
+            local dist = R.d2(v.x, v.y, front.x, front.y)
+            if not nearest or dist < nearest then threat, nearest = v, dist end
+        end
+    end
+    if not threat then return end
+    local bx, by, best = nil, nil, nearest
+    for _, step in ipairs(STEPS) do
+        local x, y = front.x + step[1], front.y + step[2]
+        local d = R.d2(x, y, threat.x, threat.y)
+        if d > best and not trees[x * 65536 + y] and not through_trees(trees, front, x, y) then
+            local tile = ai.tile(x, y)
+            if tile and (tile.continent or 0) > 0 and ai.reach(front.x, front.y, x, y)
+                    and R.travel_clear(memory, front, {x=x, y=y}, "return", true) then
+                bx, by, best = x, y, d
+            end
+        end
+    end
+    return bx, by
+end
+
+local function shelter_crew(view, memory, front, foes)
+    local x, y, tx, ty = front.x, front.y, view.town_x, view.town_y
+    if R.d2(x, y, tx, ty) < 7^2 then return end
+    if 4 * #ai.units{category="soldier", armed=true, near={x, y, 8}} >= #foes then return end
+    local crew = {}
+    for _, id in ipairs(ai.units{category="citizen", near={x, y, 4}}) do
+        local u = R.unit(id)
+        if cutter(u) and near(u, x, y, 4) then crew[#crew+1] = u end
+    end
+    if #crew < 4 then return end
+    -- Soldiers seen across the trees can be fighting somewhere else.
+    -- Count only those within two steps of hitting the stand.
+    local ready = 0
+    for _, id in ipairs(foes) do
+        local u = R.unit(id)
+        if u and R.d2(u.x, u.y, x, y) * 10000 <= ((u.range or 0) + 200)^2 then
+            ready = ready + 1
+            if ready >= 4 then break end
+        end
+    end
+    if ready < 4 then return end
+    local trees = trees_near(x, y)
+    local blocked = through_trees(trees, front, tx, ty)
+    if blocked then
+        tx, ty = sidestep_cutters(memory, trees, front, foes)
+        if not tx then return end
+    end
+    local ids = {}
+    for _, u in ipairs(crew) do
+        local close = blocked and near(u, x, y, 1)
+        if (close or (not blocked and R.d2(u.x, u.y, tx, ty) >= 5^2))
+                and not through_trees(trees, u, tx, ty) and ai.reach(u.x, u.y, tx, ty)
+                and R.travel_clear(memory, u, {x=tx, y=ty}, "return", true) then
+            ids[#ids+1] = u.id
+            if #ids == 6 then break end
+        end
+    end
+    if #ids == 0 then return end
+    local code, _, sent = R.return_crew(memory, ids, tx, ty)
+    if code == "ok" and sent == #ids then
+        D.note_cutter_return(memory, x, y)
+        print(string.format("classic_lua cutters.pull at=%d,%d to=%d,%d mode=%s n=%d ids=%s foes=%d nearby=%d",
+            x, y, tx, ty, blocked and "step" or "home", sent, table.concat(ids, ","), #foes, #crew))
+    end
+    -- Even a partial receipt can have moved a worker. End this review.
+    return true
+end
+
+local function wood_watch(view, memory, rm)
+    if not view.era or view.era < ERA.copper or memory.t.deathmatch
+            or not view.town_x or view.town_x < 0 or view.time % MILITIA_MS >= 1050 or #rm.lists.wood < 4 then
+        return
+    end
+    if not D.home_under_attack(memory) or not D.can_recall_cutters(memory) then return end
+    if #ai.seen{enemy=true, category="soldier", armed=true, near={view.town_x, view.town_y, 32}} < 6 then
+        return
+    end
+    -- Check one cutter per four-tile square and send one crew at most.
+    local checked = {}
+    for _, id in ipairs(rm.lists.wood) do
+        local u = R.unit(id)
+        if cutter(u) and near(u, view.town_x, view.town_y, 24) then
+            local key = (u.x // 4) * 65536 + u.y // 4
+            if not checked[key] then
+                checked[key] = true
+                local foes = ai.seen{enemy=true, category="soldier", armed=true, near={u.x, u.y, 11}}
+                if #foes >= 8 and shelter_crew(view, memory, u, foes) then return end
+            end
+        end
+    end
+end
+
 local function shore_watch(view, memory, rm)
     if not view.era or view.era < ERA.bronze or view.time % MILITIA_MS >= 1050
             or view.time < (rm.shore_after or 0) or not view.town_x or view.town_x < 0
@@ -1225,19 +1351,18 @@ local function shore_watch(view, memory, rm)
                 local u = R.unit(uid)
                 if cutter(u) and (u.hp or 0) > 0 and damage >= u.hp * 100
                         and R.d2(u.x, u.y, ship.x, ship.y) * 10000 <= reach^2
-                        and shelter_cutters(view, memory, rm, u, ship) then return end
+                        and shelter_cutters(view, memory, rm, u, ship) then return true end
             end
         end
     end
 end
 
--- Abandon blocked routes and unworkable hunts. Ordinary land raid
--- warnings only influence the choice of new assignments.
+-- Review threatened crews before abandoning blocked routes and unworkable hunts.
 function M.flee(view, memory)
     end_pursuit(view, memory)
     finish_dodges(view, memory)
     local rm = R.state(memory)
-    shore_watch(view, memory, rm)
+    if not shore_watch(view, memory, rm) then wood_watch(view, memory, rm) end
     -- Apply the same tower memory to existing work orders. A safe destination
     -- does not guarantee a safe path or a safe return to the drop site.
     if memory.worker_towers and view.town_x and view.town_x >= 0 then

@@ -118,6 +118,100 @@ local function pending(kind, name)
     return n
 end
 
+-- Exercise the recovery exception through real limits, reserves and receipts.
+do
+    local reserve, jobs, workers = P.reserve_share, R.land_jobs, U.workers
+    local food, vacancies = 1101, 8
+    function P.reserve_share() return 1000, {food=food} end
+    function R.land_jobs() return 60 + vacancies, 0, 0, 0 end
+    function U.workers() return 60 + view.boats end
+    local function prepare()
+        reset()
+        view.era, view.epoch, view.army_count = ERA.copper, 2, 16
+        view.boats, view.population = 5, 81
+        memory.t.behavior = {citizen_percentage_k=450}
+        memory.t.personality.demand_split = true
+        memory.dispatch = {time=view.time, alert=view.time+30000}
+        memory.rm.init = true
+        bank.food, view.stock.food = 500, 500
+        food, vacancies = 1101, 8
+    end
+    local function trained(n)
+        P.train_units(view, memory)
+        assert(#orders == n and view.stock.food == 500 - n * 50)
+        for _, name in ipairs(orders) do assert(name == C.citizen) end
+    end
+    local function reported(text)
+        for _, line in ipairs(logs) do
+            if line:find(text,1,true) then return true end
+        end
+    end
+
+    prepare()
+    trained(1)
+    assert(reported("labor.priority gap=20") and reported("labor.refill paid=1"))
+    assert(ledger.food == 50 and um.waiting[C.citizen] == 0)
+    bank.food, view.stock.food = 500, 500
+    P.train_units(view, memory)
+    assert(#orders == 1 and not U.is_requested(memory, C.citizen))
+    prepare()
+    vacancies = 7
+    trained(0)
+    assert(not U.is_requested(memory, C.citizen))
+    prepare()
+    view.army_count = 15
+    trained(0)
+    memory.dispatch.alert = view.time
+    trained(1)
+    for _, key in ipairs({"island","planets","deathmatch"}) do
+        prepare()
+        memory.t[key] = true
+        trained(0)
+    end
+    prepare()
+    memory.rm.init = false
+    trained(0)
+    prepare()
+    view.era = ERA.stone
+    trained(0)
+    prepare()
+    food = 1100 -- Exactly two minutes away. Protect the payment.
+    trained(0)
+    assert(um.waiting[C.citizen] == 1 and not reported("labor.refill"))
+    prepare()
+    buildings[C.citizen].queue = 1
+    trained(0)
+    assert(um.waiting[C.citizen] == 1)
+    prepare()
+    refused = C.citizen
+    trained(0)
+    assert(view.receipts.refused == 1 and not reported("labor.refill"))
+    prepare()
+    P.request_unit(view, memory, C.citizen, 4)
+    trained(1)
+    assert(um.waiting[C.citizen] == 3 and not reported("labor.priority"))
+    prepare()
+    view.population_cap = view.population
+    trained(0)
+    prepare()
+    bank.food, view.stock.food = 499, 499
+    P.train_units(view, memory)
+    assert(#orders == 0 and not U.is_requested(memory, C.citizen))
+    prepare()
+    view.army_count = 15
+    P.request_unit(view, memory, C.citizen, 3)
+    trained(0)
+    assert(um.waiting[C.citizen] == 3)
+    prepare()
+    view.army_count = 15
+    food = 300
+    um.enabled = true
+    P.request_unit(view, memory, C.citizen, 3)
+    trained(3)
+    assert(not reported("labor.refill"))
+    P.reserve_share, R.land_jobs, U.workers = reserve, jobs, workers
+end
+
 -- We cannot afford to delay a Gold bottleneck. A Phalanx
 -- consuming only Food and Iron can be paid back before it.
 do

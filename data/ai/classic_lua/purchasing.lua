@@ -1707,6 +1707,26 @@ local function gun_reserve(view, memory, um, jobs, room, workers)
     end
 end
 
+-- An overdue attack can disable normal recruitment even while dispatch
+-- keeps the army home. A gap of twenty includes at least eight real
+-- jobs beyond the twelve spare slots. Keep funding defense if overrun.
+local function rebuilding_workers(view, memory)
+    return memory.rm and memory.rm.init and view.era >= ERA.copper
+        and U.hire_for_jobs(memory)
+        and (not D.home_under_attack(memory) or view.army_count >= 16)
+        and view.stock.food >= 500
+        and P.wanted_citizens(view, memory) - U.workers(view, memory) >= 20
+end
+
+-- Only spend reserved food on a hire that can start now. Protect the
+-- last two minutes of saving. Stock and other rules were checked by
+-- can_afford before it returned reserve_food for this single citizen.
+local function release_worker_food(view, memory)
+    if not rebuilding_workers(view, memory) then return false end
+    local share, goal = P.reserve_share(view, memory)
+    return goal and (goal.food or 0) * share // 1000 > view.stock.food + 2 * (view.income.food or 0)
+end
+
 local function fund(view, memory, jobs, room, hiring, gun, metal)
     local civ = memory.civ
     for _, job in ipairs(jobs) do
@@ -1731,7 +1751,7 @@ local function fund(view, memory, jobs, room, hiring, gun, metal)
                 restore_barracks(view, memory, U.class_tech(view, q.class))
             end
             local cost = U.cost(q.class)
-            local count = math.min(due, room)
+            local count, released = math.min(due, room), false
             if not P.can_afford(view, memory, cost, count, q.class) then
                 local keep_food = not workers and hiring and 2 * U.workers(view, memory) < view.population
                 count = 0
@@ -1739,11 +1759,21 @@ local function fund(view, memory, jobs, room, hiring, gun, metal)
                     why = "hiring"
                 else
                     local ok, reason = P.can_afford(view, memory, cost, 1, q.class)
-                    if ok then count = 1 else why = reason or "policy" end
+                    if ok then
+                        count = 1
+                    elseif workers and reason == "reserve_food" and release_worker_food(view, memory) then
+                        count, released = 1, true
+                    else
+                        why = reason or "policy"
+                    end
                 end
             end
             if count > 0 then
-                local made = start_production(view, memory, q, count, false, job.reason)
+                local made = start_production(view, memory, q, count, released, job.reason)
+                if released and made > 0 then
+                    print(string.format("classic_lua labor.refill paid=%d army=%d income=%d",
+                        made, view.army_count, view.income.food or 0))
+                end
                 q.n, room, due = q.n - made, room - made, due - made
                 if due > 0 and view.deferred then
                     why = room < 1 and "cap" or made < count and "producer" or shortage(view, cost)
@@ -1773,16 +1803,14 @@ function P.train_units(view, memory)
         end
     end
     local requested = U.is_requested(memory, C.citizen) or U.is_requested(memory, C.female_citizen)
-    if room > 0 and um.enabled and not requested and paid == 0 then
+    if room > 0 and not requested and paid == 0 and (um.enabled or rebuilding_workers(view, memory)) then
         local missing = P.wanted_citizens(view, memory) - U.workers(view, memory)
         if missing > 0 then
-            local island = memory.t.island
-            if not island then
-                if missing > 9 then
-                    missing = 10
-                end
-            elseif missing > 4 then
-                missing = 5
+            if um.enabled then
+                missing = math.min(missing, memory.t.island and 5 or 10)
+            else
+                print(string.format("classic_lua labor.priority gap=%d army=%d", missing, view.army_count))
+                missing = 1
             end
             P.request_unit(view, memory, C.citizen, missing)
             requested = true

@@ -213,6 +213,18 @@ local function exposed(u, site)
     end
 end
 
+-- Only one nearby crew may leave work in five minutes. Keep the
+-- affected trees closed to new assignments while the crew gets clear.
+function D.can_recall_cutters(memory)
+    local s = memory.dispatch
+    return not s.wood_return or s.time - s.wood_return.time >= 300000
+end
+
+function D.note_cutter_return(memory, x, y)
+    local s = memory.dispatch
+    s.wood_return = {x=x, y=y, time=s.time}
+end
+
 -- Continue producing at home and at other safe patches during an
 -- attack. Do not strip the town to staff a frontier job. A local crew
 -- can still work at a remote settlement or repair a standing defence.
@@ -221,7 +233,11 @@ function D.worker_ready(memory, worker, site, kind)
     if not worker or not site or not site.x then return false, "missing" end
     if worker.category == "boat" then return true end
     local reason
-    if D.home_under_attack(memory) and home(memory, worker.x, worker.y, CORE)
+    local at = memory.dispatch.wood_return
+    if at and kind == "gather" and site.kind == "wood"
+            and memory.dispatch.time - at.time < 30000 and d2(site.x, site.y, at.x, at.y) <= 10^2 then
+        reason = "wood"
+    elseif D.home_under_attack(memory) and home(memory, worker.x, worker.y, CORE)
             and not home(memory, site.x, site.y, FRONT) then
         reason = "home"
     else
