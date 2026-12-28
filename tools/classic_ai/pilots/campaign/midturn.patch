@@ -1,0 +1,13 @@
+--- a/data/ai/classic_lua/resource.lua
++++ b/data/ai/classic_lua/resource.lua
+@@ -1361,7 +1361,10 @@
+         -- walk, provided the same safety checks still pass.
+         local current = worker.target == t.id
+         local rank = current and -1 or home + walk
++        local dx, dy = x - worker.x, y - worker.y
++        local approach = (t.x - worker.x)*dx + (t.y - worker.y)*dy
+         if walk <= 24^2 and (not score or rank < score)
++                and (current or (approach >= 0 and 4 * approach^2 >= (dx^2 + dy^2) * walk))
+                 and (current or has_room(memory, t))
+                 and ai.reach(worker.x, worker.y, t.x, t.y)
+                 and M.travel_clear(memory, worker, t, "gather", true) then

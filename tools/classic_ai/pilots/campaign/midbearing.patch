@@ -1,0 +1,19 @@
+--- a/data/ai/classic_lua/resource.lua
++++ b/data/ai/classic_lua/resource.lua
+@@ -1373,6 +1373,16 @@
+
+ function M.redirect_cutter(view, memory, worker, exposed, ship)
+     local tree = sheltered_tree(view, memory, worker, exposed, ship)
++    if tree then
++        print(string.format("classic_lua cutters.bearing worker=%d foe=%d sx=%d sy=%d range=%d from=%d,%d dest=%d,%d site=%d target=%d holds=%s hp=%d",
++            worker.id, ship.id, ship.x, ship.y, ship.range, worker.x, worker.y, tree.x, tree.y, tree.id, worker.target or -1, worker.gathers or "none", worker.hp))
++        local posts = M.drops(false)
++        for _, p in ipairs(posts) do
++            if p.built and d2(p.x, p.y, tree.x, tree.y) <= 13^2 then
++                print(string.format("classic_lua cutters.haul site=%d dest=%d,%d drop=%d at=%d,%d",tree.id,tree.x,tree.y,p.id,p.x,p.y))
++            end
++        end
++    end
+     if tree and tree.id == worker.target then
+         print(string.format("classic_lua cutters.keep worker=%d tree=%d foe=%d from=%d,%d dest=%d,%d",
+             worker.id, tree.id, ship.id, worker.x, worker.y, tree.x, tree.y))

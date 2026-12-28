@@ -10,11 +10,13 @@ A new tree must be inside the 16-tile core, within 24 tiles
 of the worker and within 13 tiles of a working drop site.
 Seek two tiles more clearance from the nearest known shore,
 or get beyond coastal range. Leave a margin of 3½ tiles
-beyond the attacking ship's reach. Check capacity, enemies,
+beyond the attacking ship's reach. [Head away from the ship](#check-the-direction-of-the-first-steps)
+when starting a new trip. Check capacity, enemies,
 recent losses, land access and the worker dispatch rules.
 Send the remaining workers home together. A second warning
 within three minutes sends someone already moved back to cover.
-See [the current results](#use-the-workers-current-job).
+See [the crew results](#use-the-workers-current-job) and
+[the route test](#check-the-direction-of-the-first-steps).
 
 ## Measuring the original crew
 
@@ -424,3 +426,33 @@ paired results from `dispatch_panel.py`. The `ship_before`,
 alarm only. The `ship_home`, `ship_inland` and `ship_keep` fields
 count deaths within three minutes of the most recent decision for
 that worker across all alarms.
+
+## Check the direction of the first steps
+
+On 3929 seat one at 8,808,668 ms a ship at (39, 92) could
+fire seven tiles. The newly assigned tree at (46, 81) was
+well outside its range. Two cutters at (48, 91) walked past
+(44, 88), where the same ship had already hit the iron crew.
+They died together after 12.369 seconds.
+
+From `96bd743675` apply [midbearing](../../tools/classic_ai/pilots/campaign/midbearing.patch)
+to print ship positions and nearby drop sites. It reproduced
+every tick on [three starts through 9,630 seconds](results/classic_inland_bearing.csv).
+Try [midturn](../../tools/classic_ai/pilots/campaign/midturn.patch)
+separately to require the new tree to lie within 60 degrees
+of the direction home. On 3929 the earlier four workers still
+reached the same two stands. At the later alarm the four went
+home instead. No one died during the first three minutes,
+down from two. [Ten minutes after that alarm](results/classic_inland_bearing_crews.csv)
+they had delivered 90 wood and 90 other resources, up from
+60 wood alone. Two died on land after moving to farms, down
+from three deaths in the original crew.
+
+Returning toward home also changed a useful route on 3931.
+The current rule (`12525924db`) measures the 60 degrees from
+the direction directly away from the ship. Only new assignments
+have that heading requirement. It reproduced the homeward
+trial through the end of the short comparison on 3929 and
+kept the original trips on 3931 and 3935. The angle estimates
+the first steps from the destination. Terrain and drop-off
+choices can still bend the route.
