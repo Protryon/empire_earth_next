@@ -459,3 +459,21 @@ tower and 11 a Gladiator as the last attacker. Replenishing the
 carrier worked, but the town needed a land defense. A change in
 recruitment can shift the entire war. These short games give no
 reliable estimate of the effect on wins.
+
+### Extending the three changed comparisons
+
+After seeing the short results, continue both maps to 300 minutes.
+The two seat comparisons on 48568 share a control. All five longer
+games reproduced the entire original command and tick prefix and
+ran without script errors. Times are rounded to the nearest second.
+
+| Player changed | Previous | Count and cap |
+| --- | --- | --- |
+| 48568 player one | Won at 126m14s | Won at 144m29s |
+| 48568 player two | Lost at 126m14s | Won at 92m27s |
+| 48570 player one | Open at 300m | Lost at 199m06s |
+
+The first town on 48568 recovered from its land losses. The other
+player overturned a defeat. On 48570 the changed player had launched
+no carrier fighters by minute 45. We cannot price a carrier from
+these outcomes. They come from just two maps selected for activation.

@@ -4,6 +4,9 @@ Start with the [release ledger](CLASSIC_RELEASES.md) and
 [December 28 comparison](CLASSIC_RELEASE_2026_12_28.md).
 [Finishing the last opponents](CLASSIC_FINAL_TARGETS.md) follows
 the scouts from two long games and the Large Islands callback fix.
+[Aircraft](CLASSIC_AIRCRAFT.md) covers parked fighters, scouts and
+carrier decks. [Space Age farms](CLASSIC_SPACE_FARMS.md) separates
+automatic plots from field work after advancing from Nano.
 
 [Land raids and worker replacement](CLASSIC_LAND_CREWS.md) covers
 the new defaults, the 41-game comparison and the Game 6 rematch.

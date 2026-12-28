@@ -148,3 +148,54 @@ Report map medians and totals, hold both early controls to the same
 standard and check callback cost. The experiments on expansion,
 wood and additional hiring limits above are **excluded** from this
 correction. Test their value on the corrected baseline.
+
+## Results on fresh maps
+
+The 64 ordinary games and their 64 profiled repeats agreed on orders
+and tick hashes, including both copies of each control. The first
+changed order belonged to the seat under test in all 24 changed
+pairs. Eight pairs were unchanged, including all four early controls.
+No script failed. The largest measured step on the seats under test
+fell from 1,585,715 to 1,129,856 instructions. The largest micro
+callback fell from 95,515 to 88,965.
+
+* In Space starts the wrong class was requested in **1,210 of 1,210**
+  observations before the fix and **zero of 1,210** after it.
+* In Nano starts with a later advance to Space there were 221 samples
+  with ordinary fields and no upgrade on each path. Requests for food
+  workers rose from **0 to 221**. Requests measure demand. An assigned
+  worker still has to reach the plot.
+
+These are totals for the player under test across both seats per map.
+Army, citizens and all unfinished buildings are end counts. Food and
+metal are credited resources. Low food counts active observations
+with a town below 50 food from minute ten. DM means Deathmatch.
+
+| Start | Seats | Granaries ordered | Unfinished | Food | Gold + iron | Army | Citizen deaths | Citizens | Low food |
+| --- | ---: | --- | --- | --- | --- | --- | --- | --- | --- |
+| Space DM | 12 | 256 → 40 | 467 → 40 | 150,011 → 66,235 | 33,316 → 47,632 | 587 → 799 | 173 → 114 | 926 → 962 | 32 → 50 of 492 |
+| Space Standard | 8 | 25 → 15 | 77 → 35 | 24,032 → 22,275 | 31,995 → 33,043 | 118 → 119 | 19 → 23 | 622 → 599 | 315 → 318 of 328 |
+| Nano DM | 8 | 33 → 34 | 39 → 45 | 62,021 → 76,453 | 54,501 → 51,464 | 270 → 248 | 121 → 190 | 860 → 804 | 43 → 20 of 488 |
+| Bronze and Prehistoric | 4 | 2 → 2 | 4 → 4 | 13,211 → 13,211 | 2,607 → 2,607 | 38 → 38 | 7 → 7 | 246 → 246 | 100 → 100 of 164 |
+
+Median changes per map, averaging the two seat differences first.
+
+| Start | Orders | Unfinished | Food | Gold + iron | Army | Deaths | Citizens | Low food |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Space DM | −17 | −36.5 | −6,369.5 | +898.75 | +18 | −3.75 | +6.75 | +1.5 |
+| Space Standard | −1 | −2.75 | −302.25 | +106 | +0.75 | +0.5 | −1.5 | 0 |
+| Nano DM | 0 | 0 | +1,130.5 | −337 | 0 | +2.5 | +0.75 | −2 |
+| Bronze and Prehistoric | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+Correct the class and the jobs by default at `d3b19f8557`. In Space
+Deathmatch the army grew on five of six maps. Even there the previous
+excess of finished automatic fields had been feeding the town.
+Standard still spent almost the entire window below 50 food. Test the
+price and timing of one additional granary on that baseline.
+
+In Nano starts, 56 of the 69 extra citizen deaths came from 48612
+player one. Its food rose from 4,185 to 12,530 while its army fell
+from 33 to 10 and its citizen count from 178 to 93. Inspect the
+attack and the workers' jobs before attributing those deaths to
+farming. These are short operational checks. They cannot establish
+a gain in wins.
