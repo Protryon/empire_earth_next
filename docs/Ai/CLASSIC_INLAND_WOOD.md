@@ -598,3 +598,45 @@ minutes. Check for repeated orders within twelve seconds.
 Need fewer losses beyond one map, no repeated early interruption
 and evidence of resuming work. If few crews encounter this
 situation, collect further evidence on different starts.
+
+### Follow-up with the original trip home
+
+The first eleven independent encounters included 18 workers
+redirected to trees and 17 told to return home. After five
+minutes, deaths fell from 11 to three among the former. There
+was one death either way among the latter and they delivered
+149 resources instead of 456. Assignment type was selected by
+what the game allowed. We cannot tell which policy would have
+worked best by splitting the recipients into groups.
+
+Try `0129849cf8` on the fresh [worker release](CLASSIC_RELEASE_WORKERS.md)
+starts 51001–51032. The additional response after four seconds
+may keep or assign a safe tree. Preserve the original deadline
+for an order home. Wait twelve seconds before interrupting an
+individual again. Give the ordinary land watch a chance if no
+inland job succeeds.
+
+Use each of the two games per seed with the release candidate
+`0d2064827f` facing its predecessor. Screen the candidate seat
+for its first accepted coastal order, including a retained safe
+tree. Select every such seat in the first 210 minutes that still
+has ten minutes of observation after that order. This uses a
+condition before the policies can differ. Record the denominator,
+exclusions, controls and unchanged games. Hold the opponent and
+all other modules fixed. Substitute only the new militia file on
+that seat. Repeat to the first order plus 30 minutes or the
+earlier finish, once normally and once with callback metering.
+Check the civilizations and advantages, previous simulation checks
+and commands, exact source differences, repeated commands,
+repeat checks and script budgets. Include two quiet controls,
+the first two inactive seats on different maps, for 90 minutes.
+
+Require an accepted inland gather at the first changed order.
+Keep other changes visible. Compare the original workers by ID for
+one, three, five and ten minutes. Primary outcome is five-minute
+deaths in that crew. Require fewer deaths across more than one map
+and evidence of returning to work. Average seats within maps.
+Check deliveries, town-wide losses, fresh trips home, supply by
+resource, repeated interruptions and military strength separately.
+Retain games with no response and mark incomplete windows. A small
+number of changed encounters limits any claim of general benefit.
