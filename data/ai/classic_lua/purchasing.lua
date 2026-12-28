@@ -663,6 +663,20 @@ local function draws_on(stock, cost, n, reserved, share)
     end
 end
 
+-- On a planet the opening land army can spend the last gold before
+-- the first dock opens. Protect the price of one requested ship while
+-- the dock is pending. A paid ship releases the reserve.
+local hulls = {C.space_carrier, "sp15_space_corvette", "sp15_capital_ship"}
+local function first_hull(view, memory, waiting)
+    if U.count(C.space_dock) == 0 and not B.is_queued(memory, C.space_dock) then return end
+    local chosen
+    for _, name in ipairs(hulls) do
+        if U.count(name) > 0 or U.in_production(view, name) then return end
+        if not chosen and (waiting[name] or 0) > 0 then chosen = name end
+    end
+    if chosen then return U.cost(chosen) end
+end
+
 -- CanAfford(class or tech cost, n): the stock covers it, and the classic's rules hold
 function P.can_afford(view, memory, cost, n, class, is_epoch)
     if is_epoch and T.cheat(memory, "epochs") then
@@ -675,6 +689,10 @@ function P.can_afford(view, memory, cost, n, class, is_epoch)
     end
     if is_epoch or T.cheat(memory, "epochs") then
         return true
+    end
+    if view.hull_price and class ~= C.space_carrier and class ~= "sp15_space_corvette"
+            and class ~= "sp15_capital_ship" and draws_on(view.stock, cost, n, view.hull_price, 1000) then
+        return false, "first_ship"
     end
     local threshold = RESERVE_FREE_WORKERS
     if memory.spears then
@@ -1818,6 +1836,9 @@ function P.train_units(view, memory)
     end
     local workers = U.workers(view, memory)
     local jobs = payable_units(view, memory, um)
+    if view.era == ERA.space and memory.t.space and memory.t.deathmatch then
+        view.hull_price = first_hull(view, memory, um.waiting)
+    end
     room = fund(view, memory, jobs.workers, room, requested)
     room = fund(view, memory, jobs.defense, room, requested)
     if standing(view, memory, um, room, workers) then room = room - 1 end
