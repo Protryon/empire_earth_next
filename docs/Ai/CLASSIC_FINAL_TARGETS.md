@@ -382,3 +382,31 @@ every command and tick. Report how often the rule fires, any
 changes of winner, earlier or later finishes, and whether other
 starts suffer an early diversion or callback failure. A map with
 no changed decisions is a check on scope, not evidence of a faster win.
+
+### Patrol results
+
+On 49011 the opening replay preserved the first 14,859 checks
+and 22,010 commands. At 211m30s player one sent an idle Bismarck
+(16786700) exploring. At 215m51s the Imperial Galleon (33566320)
+sank. The game ended 57 ms later with the fishing boat still alive.
+On 49008 all 21,096 checks and 32,542 commands matched. That game
+was still open at 300 minutes with buildings left.
+
+The 72 fresh runs included 36 with profiling. Eleven maps completed
+cleanly. Neither tested seat issued a new patrol on any of them.
+All 291,324 checks and 442,734 commands across these 22 comparisons
+matched their respective controls. Six maps finished, five reached
+their caps. No winner or finish time changed. The 33 profiled
+repeats matched their unprofiled games. The highest step on the
+clean maps cost 1,382,921 of the two million allowed instructions.
+
+**Excluded map.** On 49409 all six runs, including both control
+runs, hit the step limit for player two at 8,234,621, 10,697,021
+and 10,707,281 ms. These runs still matched one another on 12,650
+checks and 32,738 commands and never issued a patrol. Keep the
+map as a separate regression case for the expensive army and
+fleet decisions earlier in those steps.
+
+Keep this as a last-contact correction. The direct win shows how
+one game can end sooner. The fresh comparison tells us nothing
+about the typical duration saved when it activates.
