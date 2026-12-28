@@ -1,0 +1,17 @@
+seed,seat,control,trial,policy,end_ms,workers,off_map,cutters,naval,naval_cutters,gather_known,gather_recent,matched,prior_hit,lethal_65,redirect,defer,largest_burst,shared_burst
+3929,2,midvote,warstand,midvote,12600023,158,7,59,10,3,3,0,3,0,3,0,0,2,2
+3929,2,midvote,warstand,warstand,12600023,124,5,61,3,3,3,0,3,0,3,0,0,1,0
+3929,1,midvote,warstand,midvote,10920005,200,15,50,8,1,1,0,1,1,0,0,0,1,0
+3929,1,midvote,warstand,warstand,10920005,259,9,81,43,15,15,15,15,0,8,0,0,7,12
+3928,2,midvote,warstand,midvote,10470047,418,5,113,48,8,8,0,8,0,8,0,0,3,8
+3928,2,midvote,warstand,warstand,10470047,432,5,120,6,0,0,0,0,0,0,0,0,0,0
+3932,2,midvote,warstand,midvote,9420050,101,5,46,3,0,0,0,0,0,0,0,0,0,0
+3932,2,midvote,warstand,warstand,9420050,148,5,47,2,0,0,0,0,0,0,0,0,0,0
+3929,2,midvote,warquiet,midvote,12600023,158,7,59,10,3,3,0,3,0,3,0,0,2,2
+3929,2,midvote,warquiet,warquiet,12600023,160,6,50,0,0,0,0,0,0,0,0,0,0,0
+3929,1,midvote,warquiet,midvote,12180047,269,15,94,8,1,1,0,1,1,0,0,0,1,0
+3929,1,midvote,warquiet,warquiet,12180047,243,7,102,23,0,0,0,0,0,0,0,0,0,0
+3928,2,midvote,warquiet,midvote,10050014,418,5,113,48,8,8,0,8,0,8,0,0,3,8
+3928,2,midvote,warquiet,warquiet,10050014,425,6,94,2,0,0,0,0,0,0,0,0,0,0
+3932,2,midvote,warquiet,midvote,10680035,140,6,55,3,0,0,0,0,0,0,0,0,0,0
+3932,2,midvote,warquiet,warquiet,10680035,238,6,81,2,0,0,0,0,0,0,0,0,0,0

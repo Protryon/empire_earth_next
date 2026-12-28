@@ -94,3 +94,52 @@ for economic strength excluding stored wood gave −1,347 and −493.
 The lead excluding all wood changed by +1,331 and +8. Removing the
 best map gave −1,327. A loss on 3885 became a timeout. On 3886
 a timeout became a loss. The wider margin remains experimental.
+
+## Extra trips during a raid
+
+The economy can give a surplus citizen a wood job when all the
+preferred jobs are full. On 3929 seat one with the
+[larger archer quota](CLASSIC_BOW_VOTES.md), 49 of 69 citizens
+lost between minutes 180 and 191 were woodcutters. Wood stocks
+exceeded 15,000 while the town was losing its army. This is a
+different problem from the [first ship alarm](CLASSIC_SHORE_WATCH.md).
+
+Use the existing warning within ten tiles of a recent attack.
+Apply it only to new jobs from Bronze on, with at least 1,250
+wood and the desired cutter count already filled. Keep the
+four starts and both sides of each [comparison](results/classic_inland_raid_jobs.csv).
+Start from `704fb2105e` with `midvote`. Apply
+[warstand](../../tools/classic_ai/pilots/campaign/warstand.patch)
+to skip the trip or
+[warquiet](../../tools/classic_ai/pilots/campaign/warquiet.patch)
+to try a different stand first. Use the [sixteen-start schedule](CLASSIC_BOW_VOTES.md)
+for resources and opponents. These are selected positions.
+
+| Ten minutes from the first warning | Ordinary | Skip | Try a different stand |
+| --- | ---: | ---: | ---: |
+| Orders to the original tree, all citizens | 82 | 63 | 25 |
+| Deaths among the same seven citizens | 2 | 2 | 1 |
+| Their wood deposits | 135 | 135 | 120 |
+| Their other deposits | 219 | 252 | 165 |
+| All civilian combat deaths | 50 | 76 | 44 |
+| Military exchange | +785 | −3,545 | −1,480 |
+
+The [first seven](results/classic_inland_raid_crews.csv) are
+the people actually assigned to the risky tree in the control
+at the first warning on each start. The experimental log uses
+the same `shore` field for this tree on land. A warning or an
+alternative in that log records a search. Use the accepted
+orders to measure actual trips. On 3929 seat one the first
+three people survived in all cases. The rest of the town sent
+far fewer workers to that patch.
+
+Over [twenty minutes](results/classic_inland_raid_orders.csv)
+the alternate stand saved four citizens and gained 2,575 in
+raw exchange. It turned one loss into a timeout. At each pair's
+last common sample it gained 29.8 workers on average, 27.5 at
+the median. Civilian combat deaths also rose by 20.2 on average
+and 4.5 at the median. Compare within each pair, as the
+[exposure times](results/classic_inland_raid_contacts.csv)
+differ when one side survives longer. Skipping cost 11.2
+workers on average. The alternate stand merits a repeat on the
+current purchasing policy.
