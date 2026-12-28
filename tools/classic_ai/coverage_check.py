@@ -153,6 +153,19 @@ STARTS = COVERAGE | SCOUTS | FLEETS | FLIGHTS | FARMS | HUNTS | SHORES | PATROLS
 }
 
 
+# Fixed plots that can become blocked while the queue waits for a purchase.
+FIXED_SITES = {
+    **{n: FARMS[48605 if n % 2 else 48606]._replace(
+        minutes=45, resources="Standard - High" if n % 4 in (0, 3) else "Standard - Low")
+        for n in range(50201, 50209)},
+    50209: SCOUTS[48301]._replace(minutes=60),
+    50210: SCOUTS[48302]._replace(minutes=60),
+    50211: SCOUTS[48303]._replace(minutes=60),
+    50212: SCOUTS[48304]._replace(minutes=60),
+}
+STARTS.update(FIXED_SITES)
+
+
 # Take the reading after the original callback and before logging the charge. Only use in a repeat.
 METER = b"""
 local function instrument(name, callback)
