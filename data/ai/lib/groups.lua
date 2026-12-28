@@ -1278,7 +1278,9 @@ local function group_step(g, view, mem, full_post, siege, eligible)
             if h and h.task == g.task and M.committed[u.id] and h.waiting[u.id] and g.aims[h.gun] then
                 M.committed[h.gun] = true
             end
-            if g.aims[u.id] == nil then
+            -- A unit reserved by another order cannot join the
+            -- fallback walk. Its empty aim must not cancel our shots.
+            if g.aims[u.id] == nil and not M.committed[u.id] then
                 others = true
             end
         end

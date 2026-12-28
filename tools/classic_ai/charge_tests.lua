@@ -88,6 +88,12 @@ refuse = true
 step(1000)
 assert(not g.charge_t and orders[9]=="fire" and not next(G.committed))
 reset()
+step(1000, {[9]=true})
+assert(not orders[9] and not g.charge_t, "leave reserved units to the other order")
+for i=1,11 do
+    if i~=9 then assert(orders[i]=="fire", "a reserved rider cannot cancel the volley") end
+end
+reset()
 step(1000, nil, false)
 assert(not g.charge_t and orders[9]=="fire", "other group callers retain their own combat")
 reset()
