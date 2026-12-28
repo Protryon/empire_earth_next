@@ -327,3 +327,58 @@ from 1,537,117 to 1,575,117. The peak on 756,356 micro calls was
 135,780 on both versions. The game still retries some searches
 often. A cheaper search is separate from deciding whether to keep
 requesting a navy yard.
+
+## Finding the last warship
+
+In the [second release check](CLASSIC_RELEASE_COVERAGE.md#at-the-time-cap)
+the only town gone for over half an hour at the cap was on 49011.
+A fishing boat and an Imperial Galleon survived. On a replay from
+204 minutes the opponent had no visible or remembered contact with
+the galleon after the last town fell. The battle fleet had four
+guards at the dock, two idle unassigned ships and no scouts. Both
+controllers reported their own vessels on water body 2. These
+positions come from replay diagnostics. Classic must find the
+opponent at sea under normal vision.
+
+The release in seat one against the previous release matched all
+15,597 ticks and 22,156 commands through minute 222. Saving at
+12,240,581 ms reproduced the next 1,263 checks. Sending a spare
+battleship exploring from that save found the ship and ended the
+game at 221m22s. The first patrol ended back near the dock. The
+second found the galleon. The result came earlier in the version
+below, which checks for a missing patrol at the ordinary 30-second
+interval.
+
+### Decision and registration
+
+In `a11d0f2037`, [strategy](../../data/ai/classic_lua/strategy.lua)
+requires one remaining opponent, a previously located town, no
+home alarm or current threat, and no visible or remembered target.
+Use the Bronze threshold for a final search and the existing
+naval maintenance threshold of 50 water tiles. Under those conditions
+[exploration](../../data/ai/classic_lua/explore.lua) can restart
+an idle sea scout even with normal scouting turned off. If it has
+none it can use one idle, armed, unassigned ship. Keep at least
+one other free ship and respect pending army reservations. No
+purchases, target coordinates, search toward hidden units or new
+orders for guards. Rejected orders return the ship to the free
+pool. See the [patrol fixtures](../../tools/classic_ai/scout_patrol_tests.lua).
+
+The direct test is whether the search sinks the galleon on 49011
+and ends that game before the original 300-minute cap. Also replay
+49008 seat two with the opponent still holding buildings. Use the
+original release comparison, changing only the tested player's
+`strategy.lua` and `explore.lua` from the candidate.
+
+For fresh coverage compare `a11d0f2037` to `76afaa1172` on
+**49401–49412**, using `PATROLS` in
+[coverage_check.py](../../tools/classic_ai/coverage_check.py),
+the same PGO runtime, normal draws and both candidate seats. Use
+one shared previous mirror per map. Keep the opposite seat on the
+previous version. Play the first eight maps through 300 minutes
+from Prehistoric, the next three through 180 minutes and the last
+through 90. Repeat each game with callback profiling and check
+every command and tick. Report how often the rule fires, any
+changes of winner, earlier or later finishes, and whether other
+starts suffer an early diversion or callback failure. A map with
+no changed decisions is a check on scope, not evidence of a faster win.

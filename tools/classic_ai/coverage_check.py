@@ -118,7 +118,16 @@ SHORES = {
     49308: FLIGHTS[48511]._replace(minutes=60),
 }
 
-STARTS = COVERAGE | SCOUTS | FLEETS | FLIGHTS | FARMS | HUNTS | SHORES | {
+# Test the last sea contact with a complete Prehistoric game and later starts.
+PATROLS = {
+    **{n: HUNTS[n - 300]._replace(minutes=300) for n in range(49401, 49409)},
+    49409: SCOUTS[48303]._replace(minutes=180),
+    49410: SCOUTS[48304]._replace(minutes=180),
+    49411: SCOUTS[48305]._replace(minutes=180),
+    49412: FLIGHTS[48542]._replace(minutes=90),
+}
+
+STARTS = COVERAGE | SCOUTS | FLEETS | FLIGHTS | FARMS | HUNTS | SHORES | PATROLS | {
     n: COVERAGE[48108]._replace(minutes=20) for n in range(48203, 48207)
 }
 
