@@ -725,6 +725,10 @@ function P.can_afford(view, memory, cost, n, class, is_epoch)
             and class ~= "sp15_capital_ship" and draws_on(view.stock, cost, n, view.hull_price, 1000) then
         return false, "first_ship"
     end
+    if view.granary_wood and class ~= C.granary and class ~= C.robotic_farm
+            and (cost.wood or 0) > 0 and view.stock.wood - cost.wood * n < view.granary_wood then
+        return false, "granary"
+    end
     local threshold = RESERVE_FREE_WORKERS
     if memory.spears then
         -- Bank food for Stone earlier, then grow while saving for Copper.
@@ -2169,6 +2173,28 @@ end
 -- of the build queues
 local PRIORITY_CITIZENS = 15
 
+-- An automated farm has no vacancies. A food shortage needs a build,
+-- even when the employment and building-count passes request nothing.
+local function granary_budget(view, memory, civ)
+    if not R.automatic_fields(memory) or memory.t.deathmatch or R.state(memory).uses_fishing
+            or view.stock.food >= PRIORITY_CITIZENS * (U.cost(C.citizen).food or 0)
+            or #ai.units{type=C.robotic_farm, built=false, limit=1} > 0
+            or #ai.units{type=C.granary, built=false, limit=1} > 0 then
+        civ.granary_until = nil
+        return
+    end
+    local tech = U.class_tech(view, C.granary)
+    if not tech or not tech.producible then return end
+    local wood = U.cost(C.granary).wood or 0
+    if wood <= 0 then return end
+    -- Save for one granary. Even without an income stop after three
+    -- minutes. Once funded allow two ordinary building-count passes.
+    local stop = civ.granary_until or view.time + 180000
+    if view.stock.wood >= wood then stop = math.min(stop, view.time + 65000) end
+    civ.granary_until = stop
+    if view.time < stop then return wood end
+end
+
 function P.demand(view, memory)
     local tiers = {{}, {}, {}}
     for t = 1, 3 do
@@ -2773,6 +2799,9 @@ function P.food_and_mines(view, memory, needs)
         guard_sites(view, memory)
     end
     if needs.employment then granary_demand(view, memory, needs.employment) end
+    if view.granary_wood and view.stock.wood >= view.granary_wood and not B.is_queued(memory, C.granary) then
+        P.request_building(view, memory, C.granary, false, false)
+    end
     if needs.fishing and needs.fishing < 8 and view.time >= rm.next_fish_boat then
         request_boats(view, memory)
         rm.next_fish_boat = view.time + 30000
@@ -4575,6 +4604,7 @@ function P.prepare_age(view, memory, needs)
         P.add_costs(memory, U.ledger_cost(C.citizen), wanted)
         civ.first_done = true
     end
+    view.granary_wood = granary_budget(view, memory, civ)
     if civ.schedule_advance then
         P.set_next_advance(view, memory, view.time, false)
         civ.epoch_t = view.time   -- (the epoch reached: ORDER_AFTER_MS counts from here)

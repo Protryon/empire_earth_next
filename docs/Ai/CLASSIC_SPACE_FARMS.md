@@ -359,3 +359,176 @@ minute. Overall, citizen combat losses at minute 45 rose on
 seven maps and fell on nine. This evidence supports the small
 construction change. The effect on long games and the separate
 proposal to reserve wood for more granaries still need testing.
+
+## The price of a granary
+
+### Development with the corrected class
+
+The automatic plots create no jobs. They can all be complete
+while the town is waiting for food to train workers. Another call
+to staff farms cannot help. In the [purchasing pass](../../data/ai/classic_lua/purchasing.lua),
+try protecting enough wood for one granary when the following
+conditions hold.
+
+* The town uses robotic fields in a regular game, does not rely
+  on fishing, and has less food than the existing budget for 15
+  citizens. Check the local cost, including civilization discounts.
+* No granary or robotic field awaits completion, and another
+  granary can be built. Leave unfinished work to the normal crews.
+* Give the town at most three minutes to save the wood. Once the
+  price is available allow up to 65 seconds for two building passes,
+  within the original deadline. Stop protecting wood if the price
+  cannot be spent. Wait for the shortage to clear or a foundation
+  to appear before starting a new attempt.
+
+Keep orders and payments in the ordinary queues. The reserve can
+delay settlements or other purchases that cost wood. It cannot cause
+a second request while a granary is already queued. Tests cover
+[the spending check, timing and exclusions](../../tools/classic_ai/robotic_farm_tests.lua).
+
+Use 48605–48608 again, a mirror of `dfc83bc86f` and a change
+in one seat at a time. Each comparison stops at the earlier
+finish or report time. First play to 30 minutes. Confirm that
+the orders recur when playing to 90 minutes. These numbers pool
+eight seat comparisons on **four known maps**.
+
+| Measure | 30m original | 30m reserve | 90m original | 90m reserve |
+| --- | ---: | ---: | ---: | ---: |
+| Accepted granaries | 15 | 28 | 18 | 37 |
+| Active samples below 50 food | 316/328 | 268/328 | 543/1,252 | 312/1,252 |
+| Food credited | 22,540 | 35,093 | 124,894 | 220,567 |
+| Food in store | 190 | 1,138 | 16,586 | 83,067 |
+| Recorded food payments | 28,220 | 39,005 | 114,168 | 143,400 |
+| Payments for soldiers, all resources | 28,535 | 38,050 | 270,551 | 320,720 |
+| Gold and iron credited | 32,266 | 34,103 | 196,917 | 211,109 |
+| Workers excluding boats | 603 | 704 | 568 | 647 |
+| Army | 134 | 206 | 505 | 498 |
+| Citizens killed on the map by the opponent | 3 | 7 | 317 | 171 |
+| Opposing citizens killed on the map | 3 | 12 | 318 | 474 |
+| Raw military exchange | 0 | +735 | −490 | −19,480 |
+
+Use `EE-GAME sample got` for credits because automatic food
+does not require a worker deposit. Compare `cp spend` directly.
+The sample and payment clocks can differ by one report. Count
+citizen combat deaths with a named enemy player and a valid
+map position. Count accepted build commands, excluding repair
+orders. Use the [exchange values](../../tools/classic_ai/exchange.py)
+for raw military losses.
+
+Food rose on all four maps. Of 95,673 additional food, 66,481
+remained in store. The income-adjusted military exchange rose
+from −737 to +42,402 in total, but gives the same weight to
+unspent food as to scarce resources. The army advantage at
+minute 30 was gone by the common 90-minute cutoff. In a variant
+allowing more exceptions for other purchases, food reached
+225,770 with 88,870 still in store at its own common cutoffs.
+Take the simpler rule to fresh games.
+
+### Confirmation plan
+
+Compare `0caa021e4f` against `93b5f935b7` with the same PGO
+executable, AI settings and privileges as the
+[second release comparison](CLASSIC_RELEASE_COVERAGE.md#registration).
+Use the `AUTO_FOOD` starts in
+[coverage_check.py](../../tools/classic_ai/coverage_check.py).
+Play 49201–49224, Hard Small Space Age, Planets Earth on odd seeds
+and Continental on even. Use Standard High for remainders zero and
+three modulo four and Low otherwise. For each map play the original
+mirror, then change each seat separately against the fixed opponent.
+Use natural draws. Play to a decision or 300 minutes. Repeat with
+callback profiling. Match opening, scripts, commands and checks,
+preserve interruptions and report incomplete maps. Play the four
+short controls 49225–49228 separately to check Deathmatch,
+earlier epochs and other inactive conditions.
+
+**Primary outcome** is the change in the win margin at 300 minutes
+averaged over both seats per map. Score a victory +1, defeat −1
+and unresolved game zero. Report the counts separately. Use the
+mean and median, two-sided sign test over non-tied maps, worst
+quarter, sensitivity to removing one map and splits by terrain
+and resource level. Any failure in the original or either changed
+game or its repeat excludes that map from the primary comparison.
+
+Check the mechanism at 30 and 90 minutes or the earlier finish
+on each pairing. Compare low food after minute ten, paid food,
+food and wood stock, actual spending on soldiers, gold and iron,
+settlements, ships, workers, armies, civilian casualties and both
+exchange measures. Inspect the largest reversals and the games
+where the opponent won before the purchase could pay back.
+A stockpile gain alone cannot justify the purchasing rule.
+Require stronger results across maps, stable under removing one
+map, together with evidence that the food financed useful work.
+Keep harms to other purchases and any failures visible.
+
+### Opponent selection and restart
+
+**Exclude the first confirmation batch.** On 49201 the first
+player changed an order early enough to
+[change the opponent's starting civilization](CLASSIC_ROLL_PROTOCOL.md#hold-the-opponent-civilization-constant).
+The mirror played Japan against France. Changing player one
+produced Japan against Russia. Changing player two kept France.
+The mirror and the changed first seat both ended in a player-two
+win, while the changed second seat reached the limit. The two
+wins involved different opponents. Do not count a result from
+this batch.
+
+Stop the batch after 34 completed games, including all 24 short
+controls. Retain the partially recorded games on 49202 and 49203
+and leave the rest of this range unused. None of the earlier
+development comparisons on 48605–48608 changed civilization or
+upgrades on either side.
+
+Keep the original scripts, comparison, primary outcome and
+secondary checks. Shift **every** seed by 32 to preserve the
+rotation of terrain and resources. Use 49233–49256 for the full
+games and 49257–49260 for the short controls. In each comparison
+take the premade opponent's name from the ordinary predecessor
+mirror and freeze it for both candidate seats and their repeats.
+Check the full starting state and the first changed command.
+Use `--match-opponent-civ` with
+[the coverage runner](../../tools/classic_ai/coverage_check.py)
+and `--candidate-seat 1` or `--candidate-seat 2`. The same
+mirror can be reused for both, so each seed needs six games
+including the profiling repeats.
+
+### Confirmation with construction fixed
+
+The comparison on 49233–49260 exposed a [stale settlement
+request](CLASSIC_PURCHASING.md#fixed-plots-that-stop-being-available).
+A rule that changes the first building could gain by avoiding
+that mistake or by using the resources released when it is fixed.
+Measure the reserve on the repaired planner before deciding whether
+it belongs in a release. Register this follow-up while the first
+panel is running. The first eleven complete full maps had three
+better margins and none worse. Credit only the new maps here.
+
+Compare `384a2c8005` with `99c7d84e4f`. Each has the fixed-site
+change. Only the candidate has the automatic granary budget.
+Use the [same executable and settings](#confirmation-plan), the
+opponent selected by the original mirror, both seat changes and
+the three matching profiling replays. The `REPAIRED_FOOD` entries
+in [coverage_check.py](../../tools/classic_ai/coverage_check.py)
+repeat the design with fresh seeds. Use 50301–50324 for Hard
+Small, Space Age at Standard High and Low, 300 minutes. Use
+50325–50328 separately to check inactivity in Deathmatch and
+earlier epochs. Report any interruption. Require all six clean
+games for a map, matched opening and scripts, and matched checks,
+commands and outcome on each profiling replay.
+
+Use the same primary outcome and summaries. Treat a zero median
+as evidence that the typical map is unchanged. Report every
+reversal and how much the largest one matters. For the decision
+on the integrated rule, require a positive margin after dropping
+any one map in this panel, identifiable purchases beyond stock
+growth, and no repeated failure to start a ship or hire workers.
+Check the first panel separately, including any disagreement.
+A weak sign test limits confidence even with a favorable mean.
+
+Alongside the 30 and 90 minute comparisons above, check whether
+discounting unused supplies on **both** sides changes the apparent
+ability to replace losses. Count positive stock growth since the
+opening, capped at observed income for each of the five resources.
+Report the exchange after subtracting stored wood, then stored
+wood and food, then growth in all five. This last check is
+deliberately conservative about income saved for future purchases.
+Use actual payments for the spending comparison.

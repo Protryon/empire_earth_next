@@ -163,7 +163,23 @@ FARM_GROUPS = {
     **{n + 644: SHELTERS[n] for n in range(49521, 49525)},
 }
 
-STARTS = COVERAGE | SCOUTS | FLEETS | FLIGHTS | FARMS | HUNTS | SHORES | PATROLS | RECEIPTS | LANDINGS | SHELTERS | FARM_GROUPS | {
+# Space with citizen-free farms. The last four are short checks where
+# the new granary reserve should stay inactive.
+AUTO_FOOD = {
+    **{n: FARMS[48605 if n % 2 else 48606]._replace(
+        minutes=300, resources="Standard - High" if n % 4 in (0, 3) else "Standard - Low")
+        for n in range(49201, 49225)},
+    49225: FARMS[48601],
+    49226: FARMS[48610],
+    49227: FARMS[48615],
+    49228: FARMS[48616],
+}
+
+# Repeat the complete design on fresh maps after a first-turn order
+# changed the second civilization. Use --match-opponent-civ.
+FIXED_FOOD = {n + 32: start for n, start in AUTO_FOOD.items()}
+
+STARTS = COVERAGE | SCOUTS | FLEETS | FLIGHTS | FARMS | AUTO_FOOD | FIXED_FOOD | HUNTS | SHORES | PATROLS | RECEIPTS | LANDINGS | SHELTERS | FARM_GROUPS | {
     n: COVERAGE[48108]._replace(minutes=20) for n in range(48203, 48207)
 }
 
@@ -201,6 +217,10 @@ STANDARD_SHIPS = {
     50616: FARMS[48606]._replace(minutes=45, resources="Standard - Low"),
 }
 STARTS.update(STANDARD_SHIPS)
+
+# Same terrain and resource rotation on the repaired building queue.
+REPAIRED_FOOD = {n + 1100: start for n, start in AUTO_FOOD.items()}
+STARTS.update(REPAIRED_FOOD)
 
 
 # Take the reading after the original callback and before logging the charge. Only use in a repeat.
