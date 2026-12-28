@@ -1,5 +1,8 @@
 # Classic AI campaign
 
+[Emergency spending after Copper](CLASSIC_LATE_ALARMS.md) compares
+what survives an attack with each town's final worker and army counts.
+
 [Bows behind spears](CLASSIC_SPEAR_SUPPORT.md) tests the table's
 counter against massed infantry, mixed groups and cavalry.
 
