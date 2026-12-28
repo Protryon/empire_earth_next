@@ -1,0 +1,10 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1446,6 +1446,7 @@
+             for _, prod in ipairs(U.producers(view, name, true)) do
+                 if prod.queue == 0 then
+                     local bow = {name=name, tech=tech.id, price=U.cost(name), have=have}
++                    if (bow.price.wood or 0) > 0 and ai.stock().wood - bow.price.wood < (U.cost(C.granary).wood or 0) then return end
+                     local goals, total = P.force_targets(limit, view.income, {options[1], bow, options[3]})
+                     if field >= total or have >= goals[2] then return end
+                     bow.goal, bow.total = goals[2], total

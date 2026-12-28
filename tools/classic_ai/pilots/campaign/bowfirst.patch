@@ -1,0 +1,88 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1375,7 +1375,8 @@
+ -- with the next named era. The next slot may use different resources.
+ local function wait_for_upgrade(view, memory, field, stock, option, slot)
+     local line = lines[view.era + 1]
+-    if not line or line[slot] == option.name or field < 24 or not memory.civ or not memory.civ.advancing
++    local next_class = option.next or line and line[slot]
++    if not next_class or next_class == option.name or field < 24 or not memory.civ or not memory.civ.advancing
+         or view.threat_strength > 0 or D.home_under_attack(memory) then return false end
+     local share, goal = P.reserve_share(view, memory)
+     if share ~= 1000 or not goal or not draws_on(stock, option.price, 1, goal, share) then return false end
+@@ -1384,7 +1385,7 @@
+     local eta = P.reserve_deadline(budget, goal)
+     if eta > 300 or P.can_refill(budget, goal, option.price, eta) then return false end
+     print(string.format("classic_lua refill.wait name=%s next=%s age=%d field=%d army=%d eta=%d",
+-        option.name, line[slot], view.era, field, view.army_count, eta))
++        option.name, next_class, view.era, field, view.army_count, eta))
+     return true
+ end
+
+@@ -1432,6 +1433,30 @@
+         return i < j
+     end)
+     return order, have
++end
++
++local function home_archers(view, memory, options, limit, field)
++    if view.era < ERA.bronze or view.era >= ERA.renaissance then return end
++    if view.army_count < 8 then return end
++    for _, name in ipairs({"arch06_long_bow", "arch05_composite_bow", "arch03_simple_bowman"}) do
++        local tech = U.class_tech(view, name)
++        if tech and tech.producible and not tech.obsolete then
++            local have = U.count(name) + U.production(view, name)
++            if have >= 8 then return end
++            for _, prod in ipairs(U.producers(view, name, true)) do
++                if prod.queue == 0 then
++                    local bow = {name=name, tech=tech.id, price=U.cost(name), have=have}
++                    local goals, total = P.force_targets(limit, view.income, {options[1], bow, options[3]})
++                    if field >= total or have >= goals[2] then return end
++                    bow.goal, bow.total = goals[2], total
++                    bow.next = view.era == ERA.bronze and "arch05_composite_bow"
++                        or view.era == ERA.dark and "arch06_long_bow" or lines[ERA.renaissance][1]
++                    return bow
++                end
++            end
++            return
++        end
++    end
+ end
+
+ -- A field force is a standing order independent of group deadlines.
+@@ -1467,12 +1492,16 @@
+         if not breach_pair(view, memory, options[3]) then return end
+         order = {3}
+     elseif field >= total then
+-        return
++        order = {}
+     elseif paid then
+         order, roles = P.replacement_order(view.soldiers, paid, goals)
+         for i, n in ipairs(roles) do
+             if options[i] then options[i].have = n end
+         end
++    end
++    if not full then
++        options[4] = home_archers(view, memory, options, limit, field)
++        if options[4] then table.insert(order, 1, 4) end
+     end
+     local stock = ai.stock()
+     for _, i in ipairs(order) do
+@@ -1497,7 +1526,7 @@
+                     if found then break end
+                 end
+                 if not found then P.add_costs(memory, U.ledger_cost(o.name), 1) end
+-                if roles then
++                if roles and i ~= 4 then
+                     print(string.format("classic_lua army.balance name=%s foot=%d riders=%d guns=%d field=%d want=%d,%d,%d",
+                         o.name, roles[1], roles[2], roles[3], field, goals[1], goals[2], goals[3]))
+                 elseif full then
+@@ -1505,7 +1534,7 @@
+                         o.name, o.tech, field, o.have, o.goal))
+                 end
+                 print(string.format("classic_lua army.refill name=%s tech=%d age=%d have=%d want=%d army=%d field=%d target=%d cap=%d requested=%d",
+-                    o.name, o.tech, view.epoch, o.have, o.goal, view.army_count, field, total, view.population_cap, found and 1 or 0))
++                    o.name, o.tech, view.epoch, o.have, o.goal, view.army_count, field, o.total or total, view.population_cap, found and 1 or 0))
+                 return true
+             end
+         end
