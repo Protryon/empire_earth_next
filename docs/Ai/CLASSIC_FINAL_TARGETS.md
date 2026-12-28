@@ -24,8 +24,10 @@ ten. This describes **finished** games. The 48017 extension above
 begins after the registered cutoff and falls outside these counts.
 
 Inspect both delays over 30 minutes as separate development cases.
-On 48008 the Emissary died to a battleship after 2,004 seconds.
-On 48010 a submarine sank the Copper galley after 4,414 seconds.
+On 48008 a Barbarian killed the Emissary after 2,004 seconds.
+On 48010 a submarine sank the Copper galley after 4,413 seconds.
+Both delays run through the engine result, which falls slightly
+after the final kill.
 
 ## Development on 48017
 
