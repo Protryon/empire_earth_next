@@ -1,0 +1,68 @@
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1161,12 +1161,65 @@
+     end
+ end
+
++local function shelter_shore(memory, victim, ship, time)
++    if not memory.cp or memory.cp.era < ERA.bronze or memory.t.deathmatch or memory.t.island or memory.t.planets
++            or not memory.town_x or memory.town_x < 0 or time < (memory.shore_after or 0)
++            or victim.gathers ~= "wood" or victim.action ~= "gather" then return end
++    local tx, ty = memory.town_x, memory.town_y
++    if R.d2(victim.x, victim.y, tx, ty) < 6^2
++            or R.d2(ship.x, ship.y, tx, ty) <= R.d2(victim.x, victim.y, ship.x, ship.y) then return end
++    local stock = ai.stock().wood
++    if stock < 1250 then return end
++    local ids = {}
++    for _, id in ipairs(ai.units{category="citizen", near={victim.x, victim.y, 3}}) do
++        local u = R.unit(id)
++        if u and u.held == "lua" and u.action == "gather" and u.gathers == "wood" and not u.inside
++                and R.d2(u.x, u.y, victim.x, victim.y) <= 3^2
++                and R.d2(u.x, u.y, tx, ty) >= 5^2 and ai.reach(u.x, u.y, tx, ty)
++                and R.travel_clear(memory, u, {x=tx,y=ty}, "return", true) then
++            ids[#ids+1] = id
++            if #ids >= 4 then break end
++        end
++    end
++    if #ids == 0 then return end
++    local code, _, n = R.return_crew(memory, ids, tx, ty)
++    if code == "ok" and n == #ids then
++        memory.shore_after = time + 12000
++        local rm = memory.rm
++        print(string.format("classic_lua cutters.evade at=%d,%d home=%d,%d foe=%d crew=%d want=%d stock=%d n=%d ids=%s",
++            victim.x, victim.y, tx, ty, ship.id, rm and rm.lists and #rm.lists.wood or 0,
++            rm and rm.wanted and rm.wanted.wood or 0, stock, n, table.concat(ids, ",")))
++        return true
++    end
++end
++
++local function shore_watch(view, memory, rm)
++    if view.era < ERA.bronze or view.time % 4000 >= 1050 or view.time < (memory.shore_after or 0)
++            or not memory.t.personality.naval_flee or memory.t.island or memory.t.planets or memory.t.deathmatch
++            or not view.town_x or view.town_x < 0 or view.stock.wood < 1250 or not rm.lists or not rm.wanted
++            or #rm.lists.wood < (rm.wanted.wood or 0) + 8 then return end
++    local ships = ai.seen{enemy=true, armed=true, category="ship", near={view.town_x, view.town_y, 48}}
++    for _, id in ipairs(ships) do
++        local ship = R.unit(id)
++        if ship and (ship.range or 0) > 0 then
++            local reach = ship.range + 150
++            for _, uid in ipairs(ai.units{category="citizen", near={ship.x, ship.y, (reach + 99) // 100}}) do
++                local u = R.unit(uid)
++                if u and u.held == "lua" and not u.inside and u.gathers == "wood" and u.action == "gather"
++                        and R.d2(u.x, u.y, ship.x, ship.y) * 10000 <= reach^2
++                        and shelter_shore(memory, u, ship, view.time) then return end
++            end
++        end
++    end
++end
++
+ -- Abandon blocked routes and unworkable hunts. Ordinary land and
+ -- coastal raid warnings only influence the choice of new assignments.
+ function M.flee(view, memory)
+     end_pursuit(view, memory)
+     finish_dodges(view, memory)
+     local rm = R.state(memory)
++    shore_watch(view, memory, rm)
+     -- Apply the same tower memory to existing work orders. A safe destination
+     -- does not guarantee a safe path or a safe return to the drop site.
+     if memory.worker_towers and view.town_x and view.town_x >= 0 then

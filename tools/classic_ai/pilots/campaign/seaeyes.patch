@@ -1,0 +1,24 @@
+--- a/data/ai/classic_lua/resource.lua
++++ b/data/ai/classic_lua/resource.lua
+@@ -1321,10 +1321,18 @@
+ -- at work. Decline an exposed trip only if the town has spare wood.
+ local function safer_tree(view, memory, unit, first, tx, ty)
+     local losses = memory.rm and memory.rm.tree_losses
+-    if not losses or not unit or view.era < ERA.copper or memory.t.deathmatch then return first end
++    if not unit or view.era < ERA.copper or memory.t.deathmatch then return first end
+     local now = view.time
+-    local risk = losses[first.id]
+-    if not risk or now >= risk.avoid then return first end
++    local risk = losses and losses[first.id]
++    if not risk or now >= risk.avoid then
++        if view.era < ERA.bronze or view.stock.wood <= memory.t.personality.surplus then return first end
++        local ship = under_fire(first, {avoid=0}, now)
++        if not ship then return first end
++        local inland = inland_tree(memory, unit, first, tx, ty, losses or {}, now)
++        print(string.format("classic_lua cutters.watch worker=%d tree=%d dest=%d ship=%d site=%d,%d",
++            unit.id, first.id, inland and inland.id or 0, ship, first.x, first.y))
++        return inland, not inland
++    end
+     local choices = M.memo("quiet_trees", function()
+         return nearby_trees(memory, tx, ty, losses, now)
+     end)

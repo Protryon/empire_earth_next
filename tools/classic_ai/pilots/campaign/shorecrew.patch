@@ -1,0 +1,51 @@
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -977,6 +977,38 @@
+         if view.time - t.time >= STEP_MS and not follow_miner(memory, id, t, view.time) then active[id] = nil end
+     end
+     if not next(active) then memory.militia.dodging = nil end
++end
++
++
++local function shelter_shore(memory, victim, ship, time)
++    if not memory.cp or memory.cp.era < ERA.bronze or memory.t.deathmatch or memory.t.island or memory.t.planets
++            or not memory.town_x or memory.town_x < 0 or time < (memory.shore_after or 0)
++            or victim.gathers ~= "wood" or victim.action ~= "gather" then return end
++    local tx, ty = memory.town_x, memory.town_y
++    if R.d2(victim.x, victim.y, tx, ty) < 6^2
++            or R.d2(ship.x, ship.y, tx, ty) <= R.d2(victim.x, victim.y, ship.x, ship.y) then return end
++    local stock = ai.stock().wood
++    if stock < 1250 then return end
++    local ids = {}
++    for _, id in ipairs(ai.units{category="citizen", near={victim.x, victim.y, 3}}) do
++        local u = R.unit(id)
++        if u and u.held == "lua" and u.action == "gather" and u.gathers == "wood" and not u.inside
++                and R.d2(u.x, u.y, victim.x, victim.y) <= 3^2
++                and R.d2(u.x, u.y, tx, ty) >= 5^2 and ai.reach(u.x, u.y, tx, ty)
++                and R.travel_clear(memory, u, {x=tx,y=ty}, "return", true) then
++            ids[#ids+1] = id
++            if #ids >= 4 then break end
++        end
++    end
++    if #ids == 0 then return end
++    local code, _, n = R.return_crew(memory, ids, tx, ty)
++    if code == "ok" and n == #ids then
++        memory.shore_after = time + 12000
++        local rm = memory.rm
++        print(string.format("classic_lua cutters.evade at=%d,%d home=%d,%d foe=%d crew=%d want=%d stock=%d n=%d ids=%s",
++            victim.x, victim.y, tx, ty, ship.id, rm and rm.lists and #rm.lists.wood or 0,
++            rm and rm.wanted and rm.wanted.wood or 0, stock, n, table.concat(ids, ",")))
++    end
+ end
+
+ -- The micro step answers hits on citizens and fishing boats.
+@@ -1090,6 +1122,9 @@
+             end
+             if v ~= nil and a ~= nil and v.category == "citizen" and a.player ~= nil and a.player > 0
+                 and a.player ~= memory.me and not (memory.allies or {})[a.player] then
++                if a.category == "ship" and (e.damage or 0) > 0 and personality.naval_flee then
++                    shelter_shore(memory, v, a, time)
++                end
+                 if personality.militia then
+                     militia(memory, v, a.player, time)
+                     mine_hit(memory, v, a, time)
