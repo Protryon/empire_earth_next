@@ -8,7 +8,9 @@ can protect while replacing soldiers.
 generations of Classic with the original map and civilization
 bonuses. [Escaping a land raid](CLASSIC_WOODLINE.md) follows the
 same woodcutters through the attack, their next job and the town's
-later defense.
+later defense. [Warning time for woodcutters](CLASSIC_CUTTER_WARNING.md)
+measures which workers are in reach and follows changes in
+farm jobs, replacements and losses after each rescue.
 
 [Defending against screened guns](CLASSIC_SCREENED_GUNS.md)
 replays the reserve's first response to a cannon. Follow the

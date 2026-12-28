@@ -1,0 +1,29 @@
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1272,6 +1272,17 @@
+         if not called[id] and cutter(u) and near(u, x, y, 4) then crew[#crew+1] = u end
+     end
+     if #crew < 4 then return end
++    -- Soldiers seen across the trees can be fighting somewhere else.
++    -- Count only those within two steps of hitting the stand.
++    local ready = 0
++    for _, id in ipairs(foes) do
++        local u = R.unit(id)
++        if u and R.d2(u.x, u.y, x, y) * 10000 <= ((u.range or 0) + 200)^2 then
++            ready = ready+1
++            if ready >= 4 then break end
++        end
++    end
++    if ready < 4 then return end
+     local trees = trees_near(x, y)
+     local blocked = through_trees(trees, front, tx, ty)
+     if blocked then
+@@ -1317,7 +1328,7 @@
+             if not checked[key] then
+                 checked[key] = true
+                 local foes = ai.seen{enemy=true, category="soldier", armed=true, near={u.x, u.y, 11}}
+-                if #foes >= 8 and shelter_crew(view, memory, u, foes, left, called) then return end
++                if #foes >= 18 and shelter_crew(view, memory, u, foes, left, called) then return end
+             end
+         end
+     end

@@ -1,0 +1,42 @@
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1288,15 +1288,32 @@
+             if #ids >= math.min(6, left) then break end
+         end
+     end
+     if #ids == 0 then return end
+-    local code, _, sent = R.return_crew(memory, ids, tx, ty)
+-    if code == "ok" and sent == #ids then
+-        D.note_cutter_return(memory, ids, x, y)
+-        print(string.format("classic_lua cutters.pull at=%d,%d to=%d,%d mode=%s n=%d ids=%s foes=%d nearby=%d",
+-            x, y, tx, ty, blocked and "step" or "home", sent, table.concat(ids, ","), #foes, #crew))
+-    end
+-    -- Even a partial receipt can have moved a worker. End this review.
++    local closest, threat, attacking, moving = 99999, nil, 0, 0
++    local reach, shots, ready, hits = 99999, 0, 0, 0
++    for _, id in ipairs(foes) do
++        local u = R.unit(id)
++        if u then
++            local d = R.d2(u.x, u.y, x, y)
++            if d < closest then closest, threat = d, u end
++            if u.action == "attack" then attacking = attacking+1 end
++            if u.action == "move" then moving = moving+1 end
++            local r = u.range or 0
++            if r >= 150 then shots = shots+1 end
++            if d*10000 <= (r + 200)^2 then ready = ready+1 end
++            reach = math.min(reach, math.floor(math.sqrt(d * 10000)) - r)
++        end
++    end
++    for _, id in ipairs(ids) do
++        local worker = R.unit(id)
++        if worker.attacked and worker.attacked > 0 and view.time-worker.attacked <= 8000 then hits = hits+1 end
++    end
++    if threat then
++        print(string.format("classic_lua cutters.watch at=%d,%d to=%d,%d blocked=%d n=%d ids=%s foes=%d attack=%d move=%d shots=%d gap=%d ready=%d hits=%d nearest=%d pos=%d,%d state=%s d2=%d",
++            x, y, tx, ty, blocked and 1 or 0, #ids, table.concat(ids, ","), #foes, attacking, moving, shots,
++            reach, ready, hits, threat.id, threat.x, threat.y, threat.action or "?", closest))
++    end
+     return true
+ end
+
+ local function wood_watch(view, memory, rm)

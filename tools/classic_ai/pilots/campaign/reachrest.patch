@@ -1,0 +1,18 @@
+--- a/data/ai/classic_lua/dispatch.lua
++++ b/data/ai/classic_lua/dispatch.lua
+@@ -223,6 +223,7 @@
+ -- may take another job in that minute but cannot be recalled twice.
+ function D.cutter_budget(memory, interval)
+     local s = memory.dispatch
++    if s.time < (s.next_crew or 0) then return 0 end
+     if s.cutters and s.time - s.cutters[#s.cutters].time < interval then return 0 end
+     local left, called = WOOD_LIMIT, {}
+     for _, trip in ipairs(s.cutters or {}) do
+@@ -234,6 +235,7 @@
+
+ function D.note_cutter_return(memory, ids, x, y)
+     local s = memory.dispatch
++    s.next_crew = s.time + 300000
+     s.cutters = s.cutters or {}
+     s.cutters[#s.cutters+1] = {x=x, y=y, time=s.time, ids=ids}
+ end
