@@ -82,7 +82,7 @@ review()
 assert(#moves == 1 and not rm.ashore and not rm.shore_after, "partial receipt cannot identify the moved workers")
 accept = true
 review()
-assert(moves[#moves] == "1,9,10,11" and rm.shore_after == 44000)
+assert(moves[#moves] == "1,9,10,11" and rm.shore_after == 52000 and rm.shore_next == 44000)
 for id=1,12 do
     local recalled = id == 1 or id >= 9 and id <= 11
     assert(rm.ashore[id] == (recalled and 220000 or nil))
@@ -90,13 +90,13 @@ end
 local n = #moves
 view.time = 44000
 review()
-assert(#moves == n+1 and moves[#moves] == "12", "the fifth cutter gets the next review")
-assert(rm.ashore[1] == 220000 and rm.ashore[12] == 224000)
+assert(#moves == n, "no extra trip home on an early review")
+assert(rm.ashore[1] == 220000 and not rm.ashore[12])
 view.time = 48000
 review()
-assert(#moves == n+1, "all five are still moving")
+assert(#moves == n, "a missing tree cannot trigger a second withdrawal")
 -- Use a fresh, unexposed worker for the job assignment below.
-rm.ashore[12], units[12].x = nil, 24
+units[12].x = 24
 
 -- Other jobs are still available, including unfilled wood jobs.
 local jobs, metal = {}, false
@@ -186,17 +186,22 @@ end
 blocked = 10
 again(224000)
 assert(table.concat(accepted,",")=="1,11" and moves[#moves]=="9,10")
-assert(rm.shore_after==228000 and scans==1)
+assert(rm.shore_after==236000 and rm.shore_next==228000 and scans==1)
 assert(rm.cutting[1].tree==safe and rm.cutting[11].tree==safe and not rm.cutting[9])
 assert(R.gatherers(safe)==6 and R.gatherers(old_tree)==0)
 local prior = #moves
+units[12].x = 30
 again(228000)
-assert(#moves==prior and scans==1)
+assert(#moves==prior and scans==2 and accepted[3]==12)
+assert(rm.shore_after==236000 and rm.ashore[12]==408000)
+again(232000)
+assert(#moves==prior and #accepted==3 and scans==2)
+units[12].x, accepted[3] = 24, nil
 again(236000)
 assert(#moves==prior+1 and moves[#moves]=="1,9,10,11" and #accepted==2)
 budget, blocked = 800, nil
 again(440000)
-assert(#moves==prior+2 and scans==1 and #accepted==2)
+assert(#moves==prior+2 and scans==2 and #accepted==2)
 
 -- An inland order must survive the next economy review. A different
 -- cutter can still fill a shortage. The delay ends at exactly 30 s.
