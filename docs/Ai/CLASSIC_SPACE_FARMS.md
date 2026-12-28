@@ -199,3 +199,163 @@ from 33 to 10 and its citizen count from 178 to 93. Inspect the
 attack and the workers' jobs before attributing those deaths to
 farming. These are short operational checks. They cannot establish
 a gain in wins.
+
+## Completing robotic foundations
+
+### What changed on the selected starts
+
+A granary can have room for eight plots and finish very few of
+them. A worker pays for a plot [when starting
+work](../../crates/ee_sim/src/units/goals/build.rs), with
+[affordability checked on site](../../crates/ee_sim/src/units/goals/build_site_check.rs).
+On 49250 seat one, testing an extra local builder every 30 seconds
+sent three different workers to plot 16777224 at 31, 61 and 92
+seconds. The town had zero wood at each order. No plot was
+complete at minute four. A robotic plot normally costs 50 wood.
+The game can accept a repair order even if the worker will have
+to leave without constructing the plot.
+
+Use a separate building pass to help one unclaimed robotic plot
+at most every 30 seconds. Run the ordinary two-minute builder
+pass on its original schedule. Require the current wood price
+and less food than the usual 15-citizen batch. Leave Deathmatch
+alone. Keep the same checks for enemy activity, access and safe
+dispatch. Use a builder within eight tiles, the same distance
+that distinguishes a short trip for [the field crew](../../data/ai/classic_lua/resource.lua).
+Skip the extra search if the step already used 80% of its budget.
+This rule issues an order. It does not reserve wood against
+later purchases or pay for a new granary.
+
+The following development results used the price and interval
+checks before the callback guard. Change one player at a time,
+ending after 21 minutes. On 49250 the tested seat already had
+the granary reserve and neither player had the fixed-site
+repair. On 50203 both had the repair and neither had the reserve.
+The columns count completed plots at 15 minutes, credited food
+and accepted citizen orders at 21 minutes.
+
+| Seat | Plots | Food | Orders |
+| --- | ---: | ---: | ---: |
+| 49250 first | 5 → 13 | 1,176 → 2,325 | 33 → 52 |
+| 49250 second | 4 → 13 | 584 → 2,203 | 21 → 51 |
+| 50203 first | 3 → 8 | 513 → 1,154 | 25 → 36 |
+| 50203 second | 2 → 2 | 528 → 528 | 19 → 19 |
+
+On 50203 seat two the granary at (37,48) was close to home
+(36,52). All 37 checks on unfinished plots in the first 14
+minutes reported enemy influence. An eight-minute replay found
+no visible opposing units or remembered armed units at the
+builder checks. The original 564 checks and 135 orders matched.
+Classic can sense danger through fog even when it sees no
+specific target. This example cannot establish that it would
+be safe to ignore the alarm.
+
+### Local builder confirmation plan
+
+Compare `d2c006a047` against `4f84609720`. Neither has the
+extra granary reserve. Run the 16 fresh `PLOT_CREWS` maps
+50401–50416 in [the coverage runner](../../tools/classic_ai/coverage_check.py).
+Use the same PGO executable and settings as the fixed-site
+comparison, including the mirror's civilization and upgrades
+for both seat changes. These are 45-minute Space starts on
+Hard Small, alternating Planets Earth and Continental. Use
+Standard High on remainders three and zero modulo four and
+Low on the others. Keep 50417–50420 separate. Check for an
+unexpected activation there, including a possible upgrade from
+Digital. Repeat all three games with profiling. Require the
+same openings, scripts, simulation checks, commands and results
+as in the [construction comparison](CLASSIC_PURCHASING.md#check-before-changing-the-default).
+Flag every failure and exclude the map from the comparison.
+
+**Primary measure** is the change in finished plots at minute
+15. Include quiet games. Compare both seats against the same
+mirror, then average their changes per map. Use the last sample
+in the common window through the first second of that minute.
+Flag early finishes. Report the mean, median, sign counts,
+two-sided sign test and range on dropping one map. Check that
+the change starts with an accepted repair to the logged plot
+after an identical prefix. Check repeat visits and the fraction
+of targeted plots that receive work.
+
+Require positive mean after dropping the best map, more maps
+up than down, and evidence of food reaching purchases. Check
+workers, food balances, gold and iron, military spending and
+civilian losses at 15 and 45 minutes. A safety or dispatch
+failure needs investigation. This is a construction test. A
+strategic claim needs long games with the selected budget.
+
+The profiling replay also reports each robotic plot's ID,
+first observed hit points, progress past one hit point and
+completion or disappearance. Check for progress and completion
+on the same plot within 60 seconds after its first local order.
+Separate plots already in progress and requests too near the
+end to observe. This establishes whether anyone did the work,
+not which citizen finished it.
+
+### Local builder results
+
+**Default.** Earlier help finished more plots when food was scarce.
+At minute 15 the two versions had ordered the same 32 granaries.
+Both had 251 plots on the map, counting foundations. The extra
+builder moved 38 of that total into the finished column. Across
+the 16 maps the average gain per seat was 1.19 finished plots,
+the median was 0.5 and the mean ranged from 0.97 to 1.27 on
+leaving out one map. Eleven maps improved, five tied, none fell
+(two-sided sign test `p=0.00098`). The totals went from 103 to
+118 on Planets Earth and 99 to 122 on Continental. They went
+from 103 to 121 on Low and 99 to 119 on High.
+
+Each total below covers the same 32 seats. Each median is the
+median of 16 map differences after averaging the two seats.
+[Per-seat results](results/classic_plot_crews.csv) use `a` for
+the mirror and `b` for the changed player.
+
+| Measure | Minute 15 | Median change | Minute 45 | Median change |
+| --- | ---: | ---: | ---: | ---: |
+| Finished plots | 202 → 240 | +0.5 | 547 → 540 | 0 |
+| Unfinished plots | 49 → 11 | −0.5 | 25 → 9 | 0 |
+| Granary orders | 32 → 32 | 0 | 78 → 70 | −0.25 |
+| Food credited | 20,889 → 26,514 | +198 | 180,598 → 197,831 | +552 |
+| Food in store | 719 → 744 | +5.25 | 8,734 → 9,863 | −21.25 |
+| Food spent | 40,450 → 46,090 | +197.5 | 190,104 → 205,774 | +610 |
+| Wood spent | 69,325 → 70,851 | +45.25 | 365,350 → 377,920 | +460.5 |
+| Citizen orders | 845 → 945 | +3.5 | 3,113 → 3,283 | +5.5 |
+| Land workers | 945 → 1,052 | +3.25 | 2,870 → 3,100 | +5.5 |
+| Gold and iron credited | 20,561 → 21,992 | +41.25 | 269,626 → 288,020 | +561.5 |
+| Military spending | 12,195 → 14,160 | +50 | 283,383 → 308,198 | +507.5 |
+| Army | 64 → 86 | +0.5 | 1,029 → 1,179 | +3 |
+| Citizens killed by opponent | 3 → 1 | 0 | 276 → 221 | −1.75 |
+| Military exchange | 0 → 250 | 0 | 0 → 3,855 | +212.5 |
+| Adjusted for income | 0 → 284 | 0 | 0 → 8,991 | +531.75 |
+
+The earlier plots had longer to produce food. Summing finished
+plots at half-minute samples gives about 12,796 → 13,992 plot
+minutes through minute 45, even though the last count fell by
+seven. Robot farms produce food [one unit at a time](../../crates/ee_sim/src/units/classes/update.rs).
+Worker deposits alone show only 5,260 → 5,940 food at 45
+minutes. The table counts positive stock credits, including
+other sources such as refunds. We also measured actual spending.
+Food credits and spending both rose on all 16 maps by minute
+15. At minute 45 credits rose on 14, spending on 13. Low food
+persisted. Among the 2,272 half-minute samples per arm from
+minute ten, 1,976 → 1,869 had less than 50 food in stock.
+
+All 120 runs passed, including the profiled repeats. The first
+changed order in all 32 comparisons sent a worker to the logged
+plot, between 31 seconds and 13m49s. The eight control comparisons
+had identical commands, checks and results. The most expensive
+profiled step cost 879,322 instructions. Both sides had normal
+Hard vision and garrison assistance. Each game reached its limit.
+The four control limits were 35, 35, 30 and 25 minutes. For them
+only, the 45-minute columns use the final sample.
+
+There were 287 extra orders to 264 distinct plots. We count a
+plot once per game and follow it for one minute after the first
+order. One interval ended too soon. Of 263 remaining plots,
+243 progressed and 226 finished in that minute. Work by other
+builders counts too. The longest dispatch was eight tiles.
+No extra builder was killed by the opponent in the following
+minute. Overall, citizen combat losses at minute 45 rose on
+seven maps and fell on nine. This evidence supports the small
+construction change. The effect on long games and the separate
+proposal to reserve wood for more granaries still need testing.
