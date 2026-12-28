@@ -1,0 +1,11 @@
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -670,7 +670,7 @@
+                         if (u.range or 0) >= fire.RANGE then shooters = shooters + 1 end
+                     end
+                 end
+-                if ((gun and escorts >= 4) or shooters >= 6)
++                if ((gun and escorts >= 4) or (shooters >= 6 and 2 * shooters >= #recs))
+                         and escorts > 2 * #ai.units{armed=true, category="soldier", near=area} then
+                     zones[#zones+1] = {x=t.x, y=t.y, r=fire.RADIUS}
+                 end

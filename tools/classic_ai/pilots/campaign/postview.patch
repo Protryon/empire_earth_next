@@ -1,0 +1,20 @@
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -664,6 +664,17 @@
+                 end
+                 if ((gun and escorts >= 4) or shooters >= 6)
+                         and escorts > #ai.units{armed=true, category="soldier", near=area} then
++                    local crew, counter, hot = 0, 0, 0
++                    for _, r in ipairs(recs) do
++                        if not M.committed[r.id] then
++                            crew = crew + 1
++                            if weapons[r.type] then counter = counter + 1 end
++                            if r.action == "attack" then hot = hot + 1 end
++                        end
++                    end
++                    print(string.format("classic_lua guard.screen id=%d n=%d hot=%d counter=%d options=%d type=%s target=%d pos=%d,%d home=%d,%d line=%d,%d escort=%d guns=%d near=%d work=%d",
++                        g.id,crew,hot,counter,#cands,t.type,t.id,g.cx,g.cy,view.town_x,view.town_y,t.x,t.y,escorts,shooters,
++                        #ai.units{armed=true, category="soldier", near=area},#ai.units{category="citizen", near=area}))
+                     zones[#zones+1] = {x=t.x, y=t.y, r=fire.RADIUS}
+                 end
+             end

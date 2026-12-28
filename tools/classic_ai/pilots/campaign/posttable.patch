@@ -1,0 +1,35 @@
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -662,17 +662,29 @@
+             -- Sample a firing line once per cluster, but check each exposed gun.
+             scanned[#scanned+1] = {x=t.x, y=t.y, r=6}
+             if #enemy >= 5 then
+-                local escorts, shooters = 0, 0
++                local escorts, shooters, ranged = 0, 0, {}
+                 for _, id in ipairs(enemy) do
+                     local u = ai.unit(id)
+                     if u and not u.inside and not weapons[u.type] then
+                         escorts = escorts + 1
+-                        if (u.range or 0) >= fire.RANGE then shooters = shooters + 1 end
++                        if (u.range or 0) >= fire.RANGE then
++                            shooters = shooters + 1
++                            ranged[u.type] = (ranged[u.type] or 0) + 1
++                        end
+                     end
+                 end
+                 if ((gun and escorts >= 4) or shooters >= 6)
+                         and escorts > 2 * #ai.units{armed=true, category="soldier", near=area} then
+-                    zones[#zones+1] = {x=t.x, y=t.y, r=fire.RADIUS}
++                    local line = {counts=ranged, minimum=6, exposed={}}
++                    local exposed = 0
++                    if not gun then
++                        for _, u in ipairs(recs) do
++                            if not M.committed[u.id] and fire.exposed(line, u) then exposed = exposed + 1 end
++                        end
++                    end
++                    if gun or 2 * exposed >= #recs then
++                        zones[#zones+1] = {x=t.x, y=t.y, r=fire.RADIUS}
++                    end
+                 end
+             end
+         end

@@ -1,0 +1,11 @@
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -648,7 +648,7 @@
+         local gun = weapons[t.type]
+         if c.kind == "soldier" and (t.attack or 0) > 0
+                 and (gun or (#recs >= 8 and not defended(scanned, t.x, t.y)))
+-                and not near(t.x, t.y, view.town_x, view.town_y, 16)
++                and not near(t.x, t.y, view.town_x, view.town_y, 19)
+                 and not defended(towers, t.x, t.y) and not defended(zones, t.x, t.y) then
+             local area = {t.x, t.y, fire.RADIUS}
+             local enemy = ai.seen{enemy=true, armed=true, category="soldier", near=area}

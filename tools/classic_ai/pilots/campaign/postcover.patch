@@ -1,0 +1,55 @@
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -680,7 +680,7 @@
+     if g.task ~= "defend" or (g.role ~= "army" and g.role ~= "pool")
+             or g.air or g.sea or g.crossing or g.x < 0 or view.town_x < 0 then return end
+     local weapons = require("lib.tactics").SIEGE
+-    local towers, screens
++    local towers, screens, blocked
+     for i = #cands, 1, -1 do
+         local c = cands[i]
+         local t = c.u
+@@ -690,9 +690,14 @@
+                 if defended(towers, g.x, g.y) then towers = {} end
+                 screens = guard_screens(g, recs, cands, view, towers, weapons)
+                 if #towers == 0 and #screens == 0 then return end
++                if #screens > 0 then
++                    blocked = {}
++                    cands.stand = blocked
++                end
+             end
+             local covered = defended(towers, t.x, t.y)
+             if covered or defended(screens, t.x, t.y) then
++                if blocked then blocked[#blocked+1] = c end
+                 cands.protected = cands.protected or {}
+                 cands.protected[t.id] = true
+                 table.remove(cands, i)
+@@ -760,7 +765,7 @@
+         end
+         if #stop > 0 then ai.stop(stop) end
+     end
+-    if #cands == 0 and not cands.shots then
++    if #cands == 0 and not cands.shots and not cands.stand then
+         return 0, nil
+     end
+     local by_target = {}
+@@ -912,6 +917,19 @@
+         ai.move(waiting, tx, ty, {forced=true})
+         g.cover_t = ai.time() + 4000
+     end
++    if cands.stand and #cands == 0 then
++        local hold = {}
++        for _, u in ipairs(recs) do
++            if not g.aims[u.id] and not M.committed[u.id] and (u.attack or 0) > 0 then
++                hold[#hold+1] = u
++            end
++        end
++        if #hold > 0 then
++            local visible = cands.stand
++            rally_guards(g, hold, {front=visible[#visible].u, support=#recs, guns=#visible}, home, visible)
++            return fighting + #hold, nil, true
++        end
++    end
+     if guards then rally_guards(g, guards, line, home, cands) end
+     return fighting, land, waiting or line
+ end

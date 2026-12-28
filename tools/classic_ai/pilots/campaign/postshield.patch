@@ -1,0 +1,114 @@
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -634,12 +634,44 @@
+     end
+ end
+
+--- The first cannon can cross the post boundary while all its escorts
+--- are still outside. Count visible troops on both sides of that line.
+--- Small detachments already rally against shooters in gun_line.
++-- The first cannon can cross the post boundary while its escorts
++-- are still outside. Count visible soldiers on both sides of the line.
++local function guard_screen(t, recs, weapons, fire)
++    local area = {t.x, t.y, fire.RADIUS}
++    local enemy = ai.seen{enemy=true, armed=true, category="soldier", near=area}
++    if #enemy < 5 then return end
++    local gun = weapons[t.type]
++    local escorts, shooters, counts = 0, 0, {}
++    for _, id in ipairs(enemy) do
++        local u = ai.unit(id)
++        if u and not u.inside and not weapons[u.type] then
++            escorts = escorts + 1
++            if (u.range or 0) >= fire.RANGE then
++                shooters = shooters + 1
++                counts[u.type] = (counts[u.type] or 0) + 1
++            end
++        end
++    end
++    if gun and escorts < 4 or not gun and shooters < 6 then return end
++    local support = #ai.units{armed=true, category="soldier", near=area}
++    if 2 * support >= escorts then return end
++
++    -- An archer line alone need not deter a force that can beat it.
++    -- Check whether at least half the reserve takes extra damage.
++    if not gun then
++        local line = {counts=counts, minimum=6, exposed={}}
++        local exposed = 0
++        for _, u in ipairs(recs) do
++            if not M.committed[u.id] and fire.exposed(line, u) then exposed = exposed + 1 end
++        end
++        if 2 * exposed < #recs then return end
++    end
++    return {x=t.x, y=t.y, r=fire.RADIUS, type=t.type, escorts=escorts, shooters=shooters, support=support}
++end
++
+ local function guard_screens(g, recs, cands, view, towers, weapons)
+     local zones, scanned = {}, {}
+-    if #recs < 8 or g.role ~= "pool" or not near(g.x, g.y, view.town_x, view.town_y, M.ENGAGE) then
++    if g.role ~= "pool" or #recs < 8 or not near(g.x, g.y, view.town_x, view.town_y, M.ENGAGE) then
+         return zones
+     end
+     -- Decide before sending the reserve. A moving soldier can have
+@@ -648,45 +680,18 @@
+     for _, u in ipairs(recs) do
+         if g.aims[u.id] and not M.committed[u.id] then busy = busy + 1 end
+     end
+-    if busy * 2 >= #recs then return zones end
++    if 2 * busy >= #recs then return zones end
+     local fire = require("lib.fire_support")
+     for _, c in ipairs(cands) do
+         local t = c.u
+-        local gun = weapons[t.type]
++        -- Sample a firing line once per cluster, but check each exposed gun.
+         if c.kind == "soldier" and (t.attack or 0) > 0
+-                and (gun or not defended(scanned, t.x, t.y))
++                and (weapons[t.type] or not defended(scanned, t.x, t.y))
+                 and not near(t.x, t.y, view.town_x, view.town_y, 16)
+                 and not defended(towers, t.x, t.y) and not defended(zones, t.x, t.y) then
+-            local area = {t.x, t.y, fire.RADIUS}
+-            local enemy = ai.seen{enemy=true, armed=true, category="soldier", near=area}
+-            -- Sample a firing line once per cluster, but check each exposed gun.
+             scanned[#scanned+1] = {x=t.x, y=t.y, r=6}
+-            if #enemy >= 5 then
+-                local escorts, shooters, ranged = 0, 0, {}
+-                for _, id in ipairs(enemy) do
+-                    local u = ai.unit(id)
+-                    if u and not u.inside and not weapons[u.type] then
+-                        escorts = escorts + 1
+-                        if (u.range or 0) >= fire.RANGE then
+-                            shooters = shooters + 1
+-                            ranged[u.type] = (ranged[u.type] or 0) + 1
+-                        end
+-                    end
+-                end
+-                if ((gun and escorts >= 4) or shooters >= 6)
+-                        and escorts > 2 * #ai.units{armed=true, category="soldier", near=area} then
+-                    local line = {counts=ranged, minimum=6, exposed={}}
+-                    local exposed = 0
+-                    if not gun then
+-                        for _, u in ipairs(recs) do
+-                            if not M.committed[u.id] and fire.exposed(line, u) then exposed = exposed + 1 end
+-                        end
+-                    end
+-                    if gun or 2 * exposed >= #recs then
+-                        zones[#zones+1] = {x=t.x, y=t.y, r=fire.RADIUS}
+-                    end
+-                end
+-            end
++            local screen = guard_screen(t, recs, weapons, fire)
++            if screen then zones[#zones+1] = screen end
+         end
+     end
+     return zones
+@@ -749,6 +754,11 @@
+     if cands.protected and ai.time() >= (g.guard_log or 0) then
+         print(string.format("classic_lua group.guard id=%d n=%d at=%d,%d post=%d,%d targets=%d screens=%d",
+             g.id, #recs, g.cx, g.cy, g.x, g.y, #cands, #screens))
++        local front = screens[1]
++        if front then
++            print(string.format("classic_lua guard.screen id=%d type=%s front=%d,%d escorts=%d shooters=%d support=%d",
++                g.id, front.type, front.x, front.y, front.escorts, front.shooters, front.support))
++        end
+         g.guard_log = ai.time() + 10000
+     end
+ end

@@ -1,0 +1,23 @@
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -672,7 +672,19 @@
+                 end
+                 if ((gun and escorts >= 4) or shooters >= 6)
+                         and escorts > 2 * #ai.units{armed=true, category="soldier", near=area} then
+-                    zones[#zones+1] = {x=t.x, y=t.y, r=fire.RADIUS}
++                    local favorable, ready, factors = 0, 0, {}
++                    if not gun then
++                        for _, u in ipairs(recs) do
++                            if not M.committed[u.id] and not weapons[u.type] then
++                                ready = ready + 1
++                                if not factors[u.type] then factors[u.type] = ai.damage(u.type, t.type) end
++                                if factors[u.type] > 100 then favorable = favorable + 1 end
++                            end
++                        end
++                    end
++                    if gun or ready == 0 or favorable * 3 < ready then
++                        zones[#zones+1] = {x=t.x, y=t.y, r=fire.RADIUS}
++                    end
+                 end
+             end
+         end

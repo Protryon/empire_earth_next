@@ -1,0 +1,41 @@
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -672,6 +672,38 @@
+                 end
+                 if ((gun and escorts >= 4) or shooters >= 6)
+                         and escorts > 2 * #ai.units{armed=true, category="soldier", near=area} then
++                    if (g.probe_front or 0) <= view.time then
++                        g.probe_front = view.time + 10000
++                        local line = {counts={},exposed={},minimum=6}
++                        local us, them, close, edge, ready, best = {}, {}, 0, 0, 0, 0
++                        for _, id in ipairs(enemy) do
++                            local u = ai.unit(id)
++                            if u and not u.inside then
++                                them[u.type] = (them[u.type] or 0) + 1
++                                if not weapons[u.type] and (u.range or 0) >= fire.RANGE then
++                                    line.counts[u.type] = (line.counts[u.type] or 0) + 1
++                                end
++                            end
++                        end
++                        for _, r in ipairs(recs) do
++                            if not M.committed[r.id] and not weapons[r.type] then
++                                us[r.type] = (us[r.type] or 0) + 1
++                                ready = ready + 1
++                                if ai.damage(r.type, t.type) > 100 then best = best + 1 end
++                                if fire.exposed(line,r) then edge = edge + 1 end
++                                if (r.range or 0) < 150 then close = close + 1 end
++                            end
++                        end
++                        print(string.format("classic_lua guard.observe id=%d n=%d moving=%d ready=%d close=%d edge=%d best=%d options=%d type=%s pos=%d,%d home=%d,%d aim=%d,%d escorts=%d guns=%d near=%d work=%d",
++                            g.id,#recs,busy,ready,close,edge,best,#cands,t.type,g.cx,g.cy,view.town_x,view.town_y,t.x,t.y,
++                            escorts,shooters,#ai.units{armed=true,category="soldier",near=area},#ai.units{category="citizen",near=area}))
++                        for _, n in ipairs(ai.keys(us)) do
++                            print(string.format("classic_lua guard.roster own=%s n=%d bonus=%d",n,us[n],ai.damage(n,t.type)))
++                        end
++                        for _, n in ipairs(ai.keys(them)) do
++                            print(string.format("classic_lua guard.roster foe=%s n=%d",n,them[n]))
++                        end
++                    end
+                     zones[#zones+1] = {x=t.x, y=t.y, r=fire.RADIUS}
+                 end
+             end

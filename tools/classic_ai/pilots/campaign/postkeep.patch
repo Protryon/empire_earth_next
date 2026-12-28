@@ -1,0 +1,14 @@
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -642,6 +642,11 @@
+     if #recs < 8 or g.role ~= "pool" or not near(g.x, g.y, view.town_x, view.town_y, M.ENGAGE) then
+         return zones
+     end
++    local busy = 0
++    for _, u in ipairs(recs) do
++        if u.action == "attack" and not M.committed[u.id] then busy = busy + 1 end
++    end
++    if busy * 2 >= #recs then return zones end
+     local fire = require("lib.fire_support")
+     for _, c in ipairs(cands) do
+         local t = c.u

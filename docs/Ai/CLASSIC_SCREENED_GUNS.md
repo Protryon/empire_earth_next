@@ -136,3 +136,188 @@ kills by the gun use the last recorded attacker. Building
 losses include farms and unfinished buildings. The same control
 appears alongside each trial. Count it once when comparing
 several trials at the same position.
+
+## Recheck on the released economy
+
+Apply `ranklive` to `12525924db` for `postlive`. Play the
+[25 coastal starts](CLASSIC_INLAND_WOOD.md) from Prehistoric.
+At the common sample the [sixteen newer games](results/classic_guard_live.csv)
+averaged 11.7 more workers, 7.2 more soldiers and 1,593 better
+military exchange. The income-adjusted gain discounting stored
+wood was 2,381. All four medians were zero. One previous loss and
+one win timed out, both on seed 3931. The mean lead excluding
+wood rose by 5,633. Without 3929 seat two that gain was 388.
+
+The nine earlier stress tests averaged 12.2 fewer workers,
+12.2 more soldiers, 618 worse military exchange and 2,449 worse
+adjusted exchange. The medians were +3 workers, −4 soldiers,
+−3,070 exchange and −7,149 adjusted. The timeout on 3923 seat
+one became a loss.
+
+| First 20 minutes after the change | Newer seats | Earlier seats |
+| --- | ---: | ---: |
+| Changed games | 9 of 16 | 9 of 9 |
+| Civilian deaths | 117 → 163 | 146 → 89 |
+| Enemy civilian deaths | 155 → 122 | 62 → 66 |
+| Military deaths 17–25 tiles out | 196 → 205 | 240 → 166 |
+| Raw military exchange | +1,315 → −5,395 | −8,720 → −9,745 |
+| Lead excluding wood | −6,018 → −16,161 | −35,578 → −31,516 |
+
+These [matched intervals](results/classic_guard_live_windows.csv)
+start at a different time in each game. Also check the
+[gun and attack orders](results/classic_guard_live_artillery.csv).
+Keep the two schedules separate. A common-sample gain in the
+newer games can obscure a poor first defense.
+
+### Did the reserve have a better order already?
+
+On 3929 seat one there were 32 soldiers in reserve, 18 allies
+near the enemy and five workers at risk. The first line
+contained 33 escorts including eight shooters. At 7,014,194 ms
+the original commander ordered all 32 to attack. `postlive`
+held them back. `posthalf` required more than two enemies per
+nearby ally and gave the attack order. At +2,052 ms the local
+count shifted, and at +4,104 ms it sent the 32 back to town.
+The engine still reported movement during the approach.
+
+Check the group's assigned targets to tell whether an attack
+is under way. On 3929 this avoided changing any order during
+the first 15 minutes. Worker deaths over 20 minutes went from
+45 with `postlive` to nine, the original count. Always
+advancing would have recreated the [first cannon charge](#replay-the-first-attack).
+
+On 3928 seat two, four of five defenders were already attacking
+when a Catapult appeared with 19 escorts. On 3935 seat two,
+five of six were attacking when a Trebuchet appeared with 12
+escorts. In both fights the reserve had **no gun**. Ordering
+these small squads to stop contributed to the cases selected
+for replay. On 3931 seat two a reserve with 27 soldiers saw a
+line with fifteen shooters, few current attackers and no local
+support at the front.
+
+### Four fixed positions
+
+Use the same trial procedure on the [four saves](results/classic_guard_replays.csv).
+All use the released rule as the checkpoint control. Give
+`screened_guns.py` the decision time as `--at-ms`, leave
+`--target` unset and use 300, 600 or 1,200 seconds. The
+`postlive` replay matched the full game on every recorded tick
+after normalizing the input count with the standard save
+comparison. The `postview` observer also reproduced every trial
+tick.
+
+| Seed | Seat | End seconds | Requested ms | Actual ms | Decision ms | Matched ticks |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 3928 | 2 | 6,546 | 5,290,000 | 5,290,286 | 5,325,911 | 1,469 |
+| 3929 | 1 | 8,235 | 6,980,000 | 6,980,621 | 7,014,194 | 1,468 |
+| 3931 | 2 | 7,054 | 5,800,000 | 5,800,721 | 5,833,781 | 1,466 |
+| 3935 | 2 | 7,848 | 6,590,000 | 6,590,741 | 6,627,905 | 1,471 |
+
+The next table sums four independent positions over 20 minutes.
+Compare the same interval in each trial, including cases where
+the order never changed. A later fight may be the first one
+affected.
+
+| Order | Soldiers left | Workers left | Civilian deaths | Enemy civilian deaths | Buildings lost | Exchange |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original | 152 | 694 | 96 | 59 | 82 | −6,965 |
+| Broad screen, postlive | 149 | 616 | 149 | 8 | 80 | −7,050 |
+| Wait near a friendly tower, postcover | 128 | 616 | 124 | 9 | 126 | −7,710 |
+| Always defend the inner 19 tiles, postwide | 161 | 620 | 158 | 8 | 98 | −1,660 |
+| At least eight reservists, postcount | 155 | 652 | 122 | 17 | 99 | −9,135 |
+| Stronger lines only, postready | 147 | 555 | 143 | 4 | 92 | −8,700 |
+| Consider exposed workers, postfarm | 146 | 618 | 154 | 12 | 94 | −4,585 |
+| Require local two-to-one disadvantage, posthalf | 184 | 617 | 119 | 19 | 95 | −8,810 |
+| Require a friendly gun, postwith | 156 | 637 | 114 | 41 | 84 | −2,605 |
+| Keep active attacks, postkeep | 150 | 703 | 102 | 43 | 92 | −3,565 |
+| Keep assigned targets, postaim | 142 | 674 | 87 | 34 | 78 | −4,745 |
+| Require one shooter per two reservists, postform | 153 | 647 | 105 | 41 | 116 | −5,320 |
+| Both assignment and shooter checks, postopen | 154 | 704 | 84 | 34 | 95 | −6,705 |
+
+For the [campaign patches](../../tools/classic_ai/pilots/campaign/),
+apply `postview` through `postfarm` separately to `postlive`.
+Apply `posthalf` to `postcount`. Use it as the starting point
+for `postwith`, `postkeep`, `postaim` and `postform`. Apply
+`postopen` to `postform`. `postfire` on `postaim` prioritizes
+a gun over a closer escort entering range. It matched the
+`postaim` scores in these saves. In the [earlier cannon fight](results/classic_guard_cannon.csv)
+it left 44 soldiers and 98 workers, up from 22 and 95. The
+cannon still died in 98 seconds. In that table the same group
+changes use the prefix `rank` on the earlier `midwhole` control.
+
+## Check the damage table before withholding the reserve
+
+The 3923 replay had 15 Phalanxes among 20 reservists. The
+lead Cataphract took 140% damage from them. Seven Composite
+Bowmen behind it had no damage bonus against the Phalanxes.
+On 3927 eight Short Swordsmen dealt 150% to the lead enemy.
+Holding the reserve whenever six shooters appeared missed
+these opportunities.
+
+For each exposed melee type count visible shooters that deal
+more than 100% damage to it. Hold back if at least half the
+reserve faces six such shooters, or if a gun has four escorts.
+Require more than twice as many escorts as local friendlies.
+Keep the earlier rules for active charges and close threats.
+Use the same `fire_support.exposed` check as the worker
+defense. The test counts soldiers assigned to other duties in
+its denominator. That needs a separate check.
+
+| Seed | Seat | End seconds | Requested ms | Actual ms | Decision ms | Matched ticks |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 3923 | 1 | 6,838 | 5,580,000 | 5,580,131 | 5,617,808 | 1,472 |
+| 3927 | 1 | 6,002 | 4,750,000 | 4,750,781 | 4,781,618 | 1,464 |
+| 3886 | 1 | 8,082 | 6,830,000 | 6,830,141 | 6,861,320 | 1,465 |
+| 3925 | 2 | 8,323 | 7,070,000 | 7,070,396 | 7,102,943 | 1,466 |
+
+Use the [four positions](results/classic_guard_counters.csv)
+as above. Count 20 minutes from the decision, even if the
+trial leaves that decision unchanged. Apply `postread`,
+`posttable`, `postmatch` or `postratio` individually to
+`postfire`. The observer `postread` reproduced every
+`postfire` tick. The refactor `postshield` on `posttable`
+also reproduced its parent on all four saves.
+
+| Rule | Soldiers left | Workers left | Civilian deaths | Enemy civilian deaths | Buildings lost | Deaths 17–25 tiles out | Exchange |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original | 172 | 499 | 100 | 12 | 27 | 115 | −2,320 |
+| Count six shooters, postfire | 133 | 487 | 120 | 20 | 29 | 218 | −5,290 |
+| Check damage to the reserve, posttable | 155 | 498 | 92 | 21 | 27 | 107 | −835 |
+| Attack if a third counter the lead soldier, postmatch | 165 | 501 | 96 | 22 | 28 | 137 | −2,790 |
+| One shooter per two reservists, postratio | 134 | 477 | 127 | 26 | 38 | 139 | −2,305 |
+
+The damage check left the orders in the [four coastal replays](results/classic_guard_counter_coast.csv)
+unchanged. In the [original cannon attack](results/classic_guard_counter_gun.csv)
+23 of 25 reservists were exposed to six Arquebusiers after ten
+seconds. At five minutes `rankshield` left 44 soldiers, 98
+workers and 19 civilian deaths. The original had 22, 95 and
+22. Buildings lost rose from 17 to 20.
+
+### Play from Prehistoric
+
+Repeat on the same four earlier games and six later games.
+The [paired census](results/classic_guard_comparison.csv)
+uses the last common sample in each pair. Each entry below
+gives the mean change followed by the median. Adjusted exchange
+accounts for relative income and discounts stored wood.
+
+| Trial | Earlier worker change | Earlier exchange | Earlier adjusted | Later worker change | Later exchange | Later adjusted |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| postaim | −45 / −63 | −1,641 / −2,733 | −7,608 / −9,788 | +42 / +47 | +318 / +3,438 | +2,976 / +5,469 |
+| postfire | −36 / −44 | −1,843 / −2,825 | −7,618 / −10,033 | +42 / +47 | +318 / +3,438 | +2,976 / +5,469 |
+| postshield | −17 / −17 | −535 / +1,565 | −3,717 / −2,948 | −6 / 0 | −473 / 0 | −985 / −950 |
+
+The original lost one earlier game and timed out in three.
+`postaim` lost three, `postfire` two and `postshield` one.
+Each later trial had one win, two losses and three timeouts.
+Compare [order windows](results/classic_guard_comparison_windows.csv)
+and [artillery use](results/classic_guard_comparison_artillery.csv)
+before interpreting the final scores.
+
+In three complete 20-minute windows from the later games,
+`postshield` cut military deaths 17–25 tiles out from 258 to
+101. Exchange improved from −20,440 to −14,310. Civilian
+deaths rose from 194 to 204. In the earlier games those
+military deaths fell from 173 to 106 while civilian deaths
+rose from 160 to 193. A better exchange alone gives no
+assurance that workers are protected.
