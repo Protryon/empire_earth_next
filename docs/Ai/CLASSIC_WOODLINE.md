@@ -178,6 +178,106 @@ interruptions in a long battle. Keep these two broad rules as
 experiments. A smaller intervention should preserve a safe short walk
 without repeatedly emptying the woods.
 
+## Do fewer calls solve the problem?
+
+Test eight thresholds on [the same six heavy
+attacks](results/classic_woodline_small.csv). Apply each patch to
+`groveturn`. Count visible armed enemies around the exposed cutter
+and friendly soldiers within eight tiles. Leave the crew in place
+when the number of guards times the stated factor is at least the
+enemy count. The limit counts individuals over a rolling minute.
+When the trees block the route, either sidestep or skip the move.
+
+| Policy | Enemies within tiles | Guard factor | Limit | Sidestep | Civilian deaths | Wood subset | Calls to individuals | Deposits excluding wood |
+| --- | --- | ---: | ---: | --- | ---: | ---: | ---: | ---: |
+| Control | | | | | 380 | 216 | 0 | 21,073 |
+| `woodfence` | 8 within 8 | 3 | 6 | No | 377 | 194 | 34 | 20,480 |
+| `woodnook` | 6 within 8 | 3 | 6 | Yes | 369 | 185 | 44 | 20,779 |
+| `woodcompact` | 8 within 10 | 3 | 12 | No | 375 | 214 | 67 | 21,818 |
+| `woodsave` | 10 within 11 | 4 | 12 | Yes | 339 | 153 | 108 | 22,146 |
+| `woodstill` | 10 within 11 | 4 | 12 | No | 368 | 195 | 95 | 21,672 |
+| `leaflimit` | 10 within 11 | 4 | 6 | Yes | 351 | 183 | 68 | 21,565 |
+| `leafpress` | 8 within 11 | 4 | 12 | Yes | 288 | 114 | 114 | 21,971 |
+| `leaflight` | 6 within 11 | 3 | 6 | Yes | 299 | 144 | 91 | 21,928 |
+
+Try the two thresholds with the same guard factor and a short
+step on [four more saved starts](results/classic_woodline_thresholds.csv).
+Track the original 24 people, including those left at work.
+In ten minutes six died on the control, one with `woodsave` and
+none with `leafpress`. The same workers delivered 1,680, 1,280 and
+1,287 resources. Total civilian deaths fell from 47 to 31 and 18.
+There were 19, 26 and 20 buildings lost. Use 3945 seat two, 3946
+seat one, 3947 seat two and 3939 seat two. Request saves at
+3,720,000, 5,200,000, 4,310,000 and 3,110,000 ms. Start counting
+at the recorded `at_ms` on each map.
+
+### The first wave and the next hour
+
+Use `leafpress` in full games. The [earlier](results/classic_woodline_heavy_early_crews.csv)
+and [later](results/classic_woodline_heavy_late_crews.csv) first
+crews comprise 148 people over 30 starts. In ten minutes deaths
+in the first crews fell from 31 to 15. The crews delivered
+4,152 wood and 3,117 other resources, compared with 8,099 and
+743. In the same ten minutes wood workers lost across the whole
+town fell from 78 to 26. See the [Game 6
+rematch](CLASSIC_DARK_BALANCE.md#back-on-the-playtest-map)
+for Red's recovery and what happened after adding the gold rule.
+
+| Full games | [Earlier 25](results/classic_woodline_heavy_early.csv) | [Later 16](results/classic_woodline_heavy_late.csv) |
+| --- | ---: | ---: |
+| Civilian deaths, ten minutes | [164 → 144](results/classic_woodline_heavy_early_windows.csv) | [135 → 67](results/classic_woodline_heavy_late_windows.csv) |
+| Civilian deaths, twenty minutes | 348 → 303 | 212 → 173 |
+| Military exchange, twenty minutes | −12,025 → −11,055 | +8,205 → −2,490 |
+| Wins / losses / timeouts | 6 / 9 / 10 → 6 / 11 / 8 | 2 / 6 / 8 → 2 / 9 / 5 |
+| Workers, mean / median change | −7.2 / 0 | −20.4 / −3.5 |
+| Soldiers | +5.4 / 0 | −4 / −0.5 |
+| Military exchange | −1,643 / 0 | −2,456 / −108 |
+| Income-adjusted exchange | −3,054 / 0 | −5,349 / −906 |
+| Lead without wood | −4,709 / 0 | −15,690 / −10,435 |
+
+Follow [the same 25 pairs](results/classic_woodline_heavy_hour.csv)
+with observations for an hour after the first call. Each row is
+the change since just before the call on the trial minus the
+corresponding change on the control. Use the latest census at
+or before each boundary. Half an hour in, the towns together
+had 91 more workers, 188 more soldiers and 7,571 more resources
+delivered. Wood alone was up 10,439. By an hour the towns had
+160 fewer workers, 21 fewer soldiers and 36,666 fewer resources,
+including 23,759 less food. Attributing the whole later decline
+to the initial recall would miss the change in battles.
+
+Five timeouts became losses. On those starts the towns issued
+between 87 and 278 recalls to individuals. Across all 41 the
+total was 2,659. Keep `leafpress` experimental. The immediate
+rescue works, but one worker still received ten recalls. A limit
+per minute lets the same crew leave over and over during a siege.
+
+### One or two crews per home alarm
+
+Apply `leafone` or `leafwave` to `leafpress`. Reset the count only
+when the dispatcher clears the alarm. Keep the limit per minute.
+In [the original six fights](results/classic_woodline_per_alarm.csv)
+one crew reduced calls from 114 to 31. It cost 326 civilian deaths
+against 380 on the control and 288 without the per-alarm limit.
+Two crews made 61 calls and cost 337 deaths. One crew had the
+best total deposits at 32,128, with 21,991 excluding wood.
+
+Use [the gold change](CLASSIC_DARK_BALANCE.md) in both scripts
+for the next [six full games](results/classic_woodline_once.csv).
+`mintfull` is the released control at `5fa4b0bfbd`. `leafbank` adds
+the one-crew rule. Include the five timeouts lost by `leafpress`
+and 3886, its busiest start. This is a test of known failures.
+All [22 first crew members](results/classic_woodline_once_crews.csv)
+would have survived the next ten minutes on the control. One died
+after moving. Their deliveries fell from 1,560 to 1,062. For the
+whole town, [civilian deaths](results/classic_woodline_once_windows.csv)
+fell from 31 to 26 after ten minutes but rose from 56 to 71 after
+twenty. There were still 299 calls, with up to five per person.
+The control lost one and timed out in five. The trial lost three
+and timed out in three. All six had fewer workers at the common
+census. Reducing repeat calls still leaves an important decision
+at the first alarm. Which cutters are actually at risk?
+
 ## Reproduce
 
 Use the [PGO setup](CLASSIC_INLAND_WOOD.md) with simulator SHA-256

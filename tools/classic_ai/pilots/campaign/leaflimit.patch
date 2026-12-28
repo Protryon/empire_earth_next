@@ -1,0 +1,31 @@
+--- a/data/ai/classic_lua/dispatch.lua
++++ b/data/ai/classic_lua/dispatch.lua
+@@ -7,7 +7,7 @@
+ local d2 = R.d2
+ local CORE, FRONT = 16, 25
+ local ALERT_MS = 24000
+-local WOOD_LIMIT, WOOD_REST = 12, 60000
++local WOOD_LIMIT, WOOD_REST = 6, 60000
+
+ -- Reports live for exactly one player step. They may contain live
+ -- unit records. Never put them in memory, which is saved and reloaded.
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1265,7 +1265,7 @@
+ local function shelter_crew(view, memory, front, foes, left, called)
+     local x, y, tx, ty = front.x, front.y, view.town_x, view.town_y
+     if R.d2(x, y, tx, ty) < 7^2 then return end
+-    if 2 * #ai.units{category="soldier", armed=true, near={x, y, 8}} >= #foes then return end
++    if 4 * #ai.units{category="soldier", armed=true, near={x, y, 8}} >= #foes then return end
+     local crew = {}
+     for _, id in ipairs(ai.units{category="citizen", near={x, y, 4}}) do
+         local u = R.unit(id)
+@@ -1317,7 +1317,7 @@
+             if not checked[key] then
+                 checked[key] = true
+                 local foes = ai.seen{enemy=true, category="soldier", armed=true, near={u.x, u.y, 11}}
+-                if #foes >= 6 and shelter_crew(view, memory, u, foes, left, called) then return end
++                if #foes >= 10 and shelter_crew(view, memory, u, foes, left, called) then return end
+             end
+         end
+     end
