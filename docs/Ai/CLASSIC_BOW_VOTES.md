@@ -54,7 +54,90 @@ was a separate test. In the first four starts the rule kept the
 same ticks throughout. The normal alarm order can already try a
 bow first, and a full role has no outstanding need.
 
+## Does the benefit survive a full schedule?
+
+Repeat the [32 starts](CLASSIC_BOW_LINE.md) on two different
+purchasing rules. The first uses [the early gun reserve](CLASSIC_GUN_BUDGET.md)
+from Bronze, the second uses no special gun reserve. All starts use
+the same bow line. Each comparison changes 15 games. The maps
+overlap, so do not add these up as independent games.
+
+| At the last common sample | With early reserve | Without reserve |
+| --- | ---: | ---: |
+| Wins / losses / timeouts, normal | 10 / 11 / 11 | 12 / 11 / 9 |
+| Wins / losses / timeouts, larger quota | 9 / 10 / 13 | 11 / 10 / 11 |
+| Mean worker change | +2.3 | +5.5 |
+| Mean army change | +0.6 | +2.7 |
+| Mean civilian combat deaths change | −4.2 | −3.9 |
+| Mean military exchange change | +272 | −132 |
+| Mean income-adjusted exchange change less stored wood | +679 | +508 |
+| Mean lead change excluding wood | +2,672 | +3,225 |
+| Mean lead change excluding wood without the biggest gain | −160 | −73 |
+
+All medians over 32 starts were zero. Among the 15 changes, median
+military exchange fell 135 in both comparisons. The median lead
+excluding wood fell 1,040 [with the early reserve](results/classic_bow_vote_early.csv)
+and rose 473 [without](results/classic_bow_vote_alone.csv).
+The earlier increase of 74,086 on 3920 seat two is in the latter
+sample. It is no longer the largest. On 3921 seat two, workers
+went from zero to 121 and the lead excluding wood rose 105,448.
+On 3923 seat two, workers fell from 166 to 111 and the lead fell
+63,551. The first different order on both starts was a Phalanx
+that the new rule skipped.
+
+### Twenty minutes of play
+
+Use the [first changed order or tick](results/classic_bow_vote_alone_orders.csv)
+to count fighting and [changed training receipts](results/classic_bow_vote_alone_paid.csv)
+to count the actual units involved. Each pair below gives totals
+for the normal quota followed by the larger quota.
+
+| Across 15 affected starts | With early reserve | Without reserve |
+| --- | ---: | ---: |
+| Own civilian combat deaths | 460 and 338 | 416 and 386 |
+| Enemy civilian combat deaths | 67 and 107 | 113 and 112 |
+| Raw military exchange | −12,445 and −1,260 | −12,820 and −2,705 |
+| Archers paid | 203 and 222 | 207 and 229 |
+| Phalanxes and Pikemen paid | 610 and 501 | 653 and 499 |
+| Workers paid | 296 and 247 | 248 and 255 |
+| Archers lost | 217 and 184 | 231 and 200 |
+| Enemy soldiers killed by archers | 142 and 210 | 132 and 187 |
+
+With [the earlier reserve](results/classic_bow_vote_early_orders.csv)
+12 of 15 towns lost fewer workers. Without it ten lost fewer.
+In both comparisons 11 of 15 improved military exchange with a
+median gain of 655. [The first 10 minutes](results/classic_bow_vote_early_paid.csv)
+are less conclusive. The job of guarding the line still matters,
+and buying fewer spears changes how many can die.
+
+[Gun use with the early reserve](results/classic_bow_vote_early_use.csv)
+and [without it](results/classic_bow_vote_alone_use.csv) include
+all departures from the first changed order or tick. These two
+panels test whether the effect depends on another purchase rule.
+
+### Combining two changes on one map
+
+On 3923 seat one the early reserve alone ended with zero workers
+and adding the larger quota ended with 114. Use a different
+comparison here. Replay the *combination* against the original
+policy with neither rule at the first reserve decision. At one,
+five and ten extra draws, [the lead excluding wood](results/classic_bow_vote_joint_rolls.csv)
+changed by −8,577, −49,210 and −42,452. The combined rule lost
+more citizens on all [three branches](results/classic_bow_vote_joint_use.csv).
+These branches measure the risk of using both rules early. They
+cannot isolate the effect of bows.
+
 ## Reproduce
+
+For the two full panels start at `4140d84d2d`. Apply
+[archvote](../../tools/classic_ai/pilots/campaign/archvote.patch)
+alone for the second panel. For the first panel use
+[metalarch](../../tools/classic_ai/pilots/campaign/metalarch.patch)
+in both arms and then [voteline](../../tools/classic_ai/pilots/campaign/voteline.patch)
+in the trial. For the combination use the first panel's trial
+and the second panel's control. Follow the matching procedure in
+[the gun study](CLASSIC_GUN_BUDGET.md), including the artillery
+report and the standing purchase hook for the extra draws.
 
 Use [the bow quota schedules](CLASSIC_BOW_LINE.md), labels
 `bowquota` and `quotaswap`, as controls. Read seats from the
