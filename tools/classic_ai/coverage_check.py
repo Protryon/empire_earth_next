@@ -3,6 +3,7 @@ import argparse
 import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -66,6 +67,8 @@ FLIGHTS = {
     48511: COVERAGE[48106]._replace(epoch=11, kind="Large Islands"),
     48512: COVERAGE[48106]._replace(epoch=12, kind="Continental"),
     48513: SCOUTS[48301]._replace(minutes=30),
+    **{n: COVERAGE[48108]._replace(difficulty="Hard" if n % 2 else "Medium", minutes=20)
+       for n in range(48521, 48529)},
 }
 
 STARTS = COVERAGE | SCOUTS | FLEETS | FLIGHTS | {n: COVERAGE[48108]._replace(minutes=20) for n in range(48203, 48207)}
@@ -123,18 +126,27 @@ end
 """
 
 
-def prepare(out, overlay, profile, flights=False):
-    if profile:
-        main = (overlay / "main.lua").read_bytes().rstrip()
+def prepare(out, overlay, profile, flights=False, opponent=None, seat=1):
+    def metered(path, folder):
+        if not profile:
+            return path
+        main = (path / "main.lua").read_bytes().rstrip()
         if not main.endswith(b"\nreturn M"):
             raise ValueError("unexpected Classic entry point")
-        wrapper = out / "meter"
-        wrapper.mkdir()
+        wrapper = out / folder
+        shutil.copytree(path, wrapper, ignore=lambda _, names: [
+            n for n in names if n != "lib" and not n.endswith(".lua")])
         meter = METER + (FLIGHT_METER if flights else b"")
         (wrapper / "main.lua").write_bytes(main.removesuffix(b"return M") + meter + b"\nreturn M\n")
-        duel.pair.prepare(out / "scripts", wrapper, common=overlay, control=wrapper, control_engine="classic_lua")
+        return wrapper
+
+    candidate = metered(overlay, "meter")
+    if opponent is None:
+        duel.pair.prepare(out / "scripts", None, common=candidate)
     else:
-        duel.pair.prepare(out / "scripts", None, common=overlay)
+        other = metered(opponent, "control")
+        duel.pair.prepare(out / "scripts", candidate, common=other, control=other,
+                          candidate_engine=duel.ENGINES[seat - 1], control_engine=duel.ENGINES[2 - seat])
 
 
 def flags(out, seed, start):
@@ -153,7 +165,9 @@ def flags(out, seed, start):
 def run(args, seed, role, profile):
     out = args.output / str(seed) / (role + ("-profile" if profile else ""))
     out.mkdir(parents=True)
-    prepare(out, args.sources / role, profile, seed in FLIGHTS)
+    seat = getattr(args, "candidate_seat", None)
+    opponent = args.sources / "prior" if seat and role != "prior" else None
+    prepare(out, args.sources / role, profile, seed in FLIGHTS, opponent, seat)
     env = duel.copper.game_env(out / "scripts")
     env["EE_AI_EXP"] = "deposits,spending"
     sim = duel.sim
@@ -394,9 +408,16 @@ def main():
     parser.add_argument("--data", default="build/data-root")
     parser.add_argument("--jobs", type=int, default=2)
     parser.add_argument("--seeds", type=int, nargs="+", choices=STARTS, default=list(COVERAGE))
+    parser.add_argument("--candidate-seat", type=int, choices=(1, 2),
+                        help="vary only this seat against a fixed prior opponent in two-player games")
     parser.add_argument("--profile", action="store_true")
     parser.add_argument("--read", action="store_true", help="score existing games")
     args = parser.parse_args()
+    if args.candidate_seat:
+        if any(STARTS[seed].players != 2 for seed in args.seeds):
+            parser.error("a fixed opponent needs two-player starts")
+        if args.prior_exe and args.prior_exe.resolve() != args.exe.resolve():
+            parser.error("a fixed opponent comparison needs the same simulator")
     args.output = args.output.resolve()
     args.sources = args.sources.resolve()
     if not args.read:

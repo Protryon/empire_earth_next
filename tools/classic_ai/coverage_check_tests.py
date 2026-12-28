@@ -19,6 +19,27 @@ class CoverageCheck(unittest.TestCase):
                 coverage.prepare(root, coverage.duel.pair.AI / "classic_lua", profile)
             self.assertEqual(out.getvalue(), "")
 
+    def test_only_the_selected_seat_changes_with_a_fixed_opponent(self):
+        import json
+        import shutil
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            prior = coverage.duel.pair.AI / "classic_lua"
+            new = root / "new"
+            shutil.copytree(prior, new)
+            with (new / "purchasing.lua").open("ab") as stream:
+                stream.write(b"\n-- trial\n")
+            for seat in (1, 2):
+                for profile in (False, True):
+                    folder = root / f"{seat}-{profile}"
+                    coverage.prepare(folder, new, profile, True, prior, seat)
+                    scripts = folder / "scripts"
+                    self.assertEqual(json.loads((scripts / "sources.json").read_text())["changed"], ["purchasing.lua"])
+                    for pos, controller in enumerate(coverage.duel.ENGINES, 1):
+                        module = scripts / controller
+                        self.assertEqual(b"-- trial" in (module / "purchasing.lua").read_bytes(), seat == pos)
+                        self.assertEqual(b"coverage.hangar" in (module / "main.lua").read_bytes(), profile)
+
     def test_teams_are_seat_numbers_and_era_uses_the_lobby_index(self):
         flags = coverage.flags(Path("example"), 48102, coverage.STARTS[48102])
         self.assertEqual(flags[flags.index("--ai")+1], "3")

@@ -75,3 +75,27 @@ These checks measure capability. They cannot establish win rates.
 python3 -IB tools/classic_ai/coverage_check.py "$runs" "$runs/games" \
     --prior-exe "$before" --exe "$after" --data "$data" --profile --seeds {48501..48513}
 ```
+
+### Isolate the fighter budget
+
+Control the simulator, recruitment and opponent for a second
+comparison. On 48521–48528 play the same Earth settings as 48501–48508
+to minute 20. Keep the new engine and the script at `d151d65d9a` for
+the opponent and both baseline seats. Change one player at a time to
+`4fb0cf4c85`. Verify the changes are confined to its purchasing module.
+Keep each map together. If the first order, an opponent command
+or a starting condition differs before purchase decisions can change,
+check the cause before attributing the result.
+
+Primary measure is the number of seats with a live combat spacecraft
+by the cutoff. Check the number left with only a carrier, actual
+launches and hit events, and changes to accepted citizen, other and
+ship orders. Count every seat and give the number of maps that
+changed. Do not infer a win advantage from twenty-minute production.
+Keep the two launch mechanisms separate from a decision to protect
+additional metal.
+
+To repeat, stage `prior` and `current` from those two revisions with
+their corresponding group and tactics modules under `lib/`. Use
+`--exe "$after" --profile --seeds {48521..48528}` and
+`--candidate-seat 1`, then `--candidate-seat 2` in separate outputs.
