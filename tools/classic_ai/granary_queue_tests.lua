@@ -204,6 +204,46 @@ assert(step() == 600 and #order == 4 and order[1] == C.granary)
 assert(not started and #memory.bm.q[3] == 1)
 room = true
 assert(step() == 500 and started == C.granary and #order == 1)
+-- A settlement waited for savings at (59,86) on 49236. The site
+-- was legal when queued. The same order failed with 118 builders.
+do
+    local build, output = ai.build, print
+    local refusal, calls, drops
+    ai.build = function(ids, kind, x, y)
+        if kind == C.settlement or kind == C.house or refusal == "search" then
+            if refusal ~= "search" then assert(x == 59 and y == 86) end
+            calls = calls + 1
+            return "refused", refusal == "search" and "cannot_place" or refusal, 0
+        end
+        return build(ids, kind, x, y)
+    end
+    print = function(line)
+        if line:find("^classic_lua build%.drop ") then drops[#drops+1] = line end
+    end
+    for _, kind in ipairs({C.settlement, C.house}) do
+        start(0)
+        refusal, calls, drops = "cannot_place", 0, {}
+        P.request_building(view, memory, kind, true, false, 59, 86)
+        assert(step() == 100 and calls == 1 and not B.is_queued(memory, kind))
+        assert(#drops == 1 and drops[1] == "classic_lua build.drop " .. kind .. " reason=cannot_place at=59,86")
+        assert(started == C.granary, "a rejected plot should not block the next request")
+        assert(step() == 100 and calls == 1 and not started)
+    end
+    -- Keep the same plot through a temporary shortage. Conversely a
+    -- request without coordinates can pick another plot on its next turn.
+    start(0)
+    refusal, calls, drops = "cannot_afford", 0, {}
+    P.request_building(view, memory, C.settlement, true, false, 59, 86)
+    assert(step() == 200 and calls == 1 and B.is_queued(memory, C.settlement) and #drops == 0)
+    refusal = "cannot_place"
+    assert(step() == 100 and calls == 2 and #drops == 1)
+    start(0)
+    refusal, calls, drops = "search", 0, {}
+    assert(step() == 200 and calls == 1 and #drops == 0 and B.is_queued(memory, C.granary))
+    ai.build, print = build, output
+    assert(step() == 100 and started == C.granary)
+end
+
 -- A consumed request does not imply that a foundation was placed.
 -- On 48605 a blocked granary was repeatedly dropped with no builder.
 do

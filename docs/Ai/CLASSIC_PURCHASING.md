@@ -409,3 +409,59 @@ instructions.
 Keep the trace correction. The new evidence changes how we should
 read historical reports of too many buildings. Check actual orders
 and completions before changing the purchasing policy.
+
+## Fixed plots that stop being available
+
+**A queued building can remember a plot for an entire game.**
+On 49236 seat two chose a legal settlement at (59,86) after
+5,681 ms. At the first attempt at 583,479 ms, `ai.can_place`
+returned false. The settlement still had (59,86) after the
+refusal. The original order trace shows 963 placement refusals
+involving 118 builders, all at x = 59. A refusal reports the
+x coordinate only. Two diagnostic replays recovered the first
+13 full coordinates and the original 845 checks and 309 commands
+through minute 12. A refusal does not send the citizen to work.
+
+The first 11 completed mirrors of the new Space comparison
+(49233–49241, 49245 and 49247) showed 33,267 settlement
+refusals on nine maps. Separate from that comparison, five of
+the 64 archived release mirrors had 6,426 house refusals at
+one x coordinate per affected player. Examples include 48013
+and 49021. Multiple refusals can come from a single request. Check
+both a late start without the spear opening and houses. The
+earlier patch checks on a new Town Center or an opening
+settlement do not cover every fixed request.
+
+### Check before changing the default
+
+Compare `9ecbe4a1fb` with `3e586b94b2` on the 12 new
+`FIXED_SITES` maps in [the coverage runner](../../tools/classic_ai/coverage_check.py).
+Use the PGO runtime from the [coverage comparison](CLASSIC_RELEASE_COVERAGE.md),
+the previous mirror and the same opponent with only the first
+or second seat changed. Match civilizations and upgrades with
+`--match-opponent-civ`. Repeat with profiling. Compare checks,
+commands, results, script hashes and callback limits. The
+first eight maps cover 45 minutes from Space on Planets Earth
+and Continental at both resource levels. The others cover an
+hour from earlier ages on land and islands. Score them separately.
+
+The primary check is that a fixed order refused with
+`cannot_place` leaves the queue and releases its recorded cost
+once. Keep the next request eligible in the same pass. A new
+request may select a site again. Preserve dynamic searches and
+temporary payment failures. Exercise the queue and its ledger
+directly in [the Lua tests](../../tools/classic_ai/granary_queue_tests.lua).
+For active games verify the receipt, the drop message and the
+identical prefix through the first refusal. Compare total placement
+refusals, repeated attempts, accepted foundations and early
+purchases. Flag any new refusal loop or queue starvation.
+The short comparison tests the repair. It cannot establish a
+change in win rate.
+
+Before launching the new maps, include the coordinates from
+`9ecbe4a1fb` in the drop message. The logic in `da82006933`
+is unchanged. Its short development replays reduced placement
+refusals from 349 to five and increased new foundations from 59
+to 64 across 49236 seat two (22 minutes), 49233 seat two (15)
+and both seats of 49237 (16 each). The fifth refusal was a
+different request on 49237, with x changing from 56 to 69.

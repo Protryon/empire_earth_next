@@ -2948,7 +2948,7 @@ local function start_building(view, memory, req, epoch_queue)
         else
             local ids = help and help > 0 and B.help_tower(view, memory, x, y, w.id, help) or {w.id}
             local code, reason, n, id = P.send_crew(view, memory, ids, ai.build, class, x, y)
-            if code ~= "ok" then return false end
+            if code ~= "ok" then return false, reason end
             if #ids > 1 then
                 for i = 2, #ids do B.used(ids[i]) end
                 print(string.format("classic_lua tower.crew id=%d n=%d builders=%s", id, n, table.concat(ids, ",")))
@@ -3171,10 +3171,17 @@ function P.construct(view, memory)
             else
                 tried = tried + 1
                 local done, reason = start_building(view, memory, req, e)
-                if done then
-                    if reason then print(string.format("classic_lua build.drop %s reason=%s", req.class, reason)) end
+                -- A fixed plot can be occupied while the order waits. A new
+                -- builder cannot change it. Release the cost and let the planner
+                -- pick a fresh site. A (0, 0) request already searches on retry.
+                local stale = reason == "cannot_place" and (req.x ~= 0 or req.y ~= 0)
+                if done or stale then
+                    if reason then
+                        local plot = stale and string.format(" at=%d,%d", req.x, req.y) or ""
+                        print(string.format("classic_lua build.drop %s reason=%s%s", req.class, reason, plot))
+                    end
                     P.remove_costs(memory, U.ledger_cost(req.class), 1)
-                    started = true
+                    started = done
                 else
                     list[#list + 1] = req
                     if tried == limit and turn < count then
