@@ -1,5 +1,8 @@
 # Classic AI campaign
 
+[Bows behind spears](CLASSIC_SPEAR_SUPPORT.md) tests the table's
+counter against massed infantry, mixed groups and cavalry.
+
 [Sending the next raid](CLASSIC_RAID_RELAUNCHES.md) compares waiting,
 changing goals and passing outside a tower's reach.
 
