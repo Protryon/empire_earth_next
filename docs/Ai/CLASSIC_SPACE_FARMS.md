@@ -199,3 +199,103 @@ from 33 to 10 and its citizen count from 178 to 93. Inspect the
 attack and the workers' jobs before attributing those deaths to
 farming. These are short operational checks. They cannot establish
 a gain in wins.
+
+## The price of a granary
+
+### Development with the corrected class
+
+The automatic plots create no jobs. They can all be complete
+while the town is waiting for food to train workers. Another call
+to staff farms cannot help. In the [purchasing pass](../../data/ai/classic_lua/purchasing.lua),
+try protecting enough wood for one granary when the following
+conditions hold.
+
+* The town uses robotic fields in a regular game, does not rely
+  on fishing, and has less food than the existing budget for 15
+  citizens. Check the local cost, including civilization discounts.
+* No granary or robotic field awaits completion, and another
+  granary can be built. Leave unfinished work to the normal crews.
+* Give the town at most three minutes to save the wood. Once the
+  price is available allow up to 65 seconds for two building passes,
+  within the original deadline. Stop protecting wood if the price
+  cannot be spent. Wait for the shortage to clear or a foundation
+  to appear before starting a new attempt.
+
+Keep orders and payments in the ordinary queues. The reserve can
+delay settlements or other purchases that cost wood. It cannot cause
+a second request while a granary is already queued. Tests cover
+[the spending check, timing and exclusions](../../tools/classic_ai/robotic_farm_tests.lua).
+
+Use 48605–48608 again, a mirror of `dfc83bc86f` and a change
+in one seat at a time. Each comparison stops at the earlier
+finish or report time. First play to 30 minutes. Confirm that
+the orders recur when playing to 90 minutes. These numbers pool
+eight seat comparisons on **four known maps**.
+
+| Measure | 30m original | 30m reserve | 90m original | 90m reserve |
+| --- | ---: | ---: | ---: | ---: |
+| Accepted granaries | 15 | 28 | 18 | 37 |
+| Active samples below 50 food | 316/328 | 268/328 | 543/1,252 | 312/1,252 |
+| Food credited | 22,540 | 35,093 | 124,894 | 220,567 |
+| Food in store | 190 | 1,138 | 16,586 | 83,067 |
+| Recorded food payments | 28,220 | 39,005 | 114,168 | 143,400 |
+| Payments for soldiers, all resources | 28,535 | 38,050 | 270,551 | 320,720 |
+| Gold and iron credited | 32,266 | 34,103 | 196,917 | 211,109 |
+| Workers excluding boats | 603 | 704 | 568 | 647 |
+| Army | 134 | 206 | 505 | 498 |
+| Citizens killed on the map by the opponent | 3 | 7 | 317 | 171 |
+| Opposing citizens killed on the map | 3 | 12 | 318 | 474 |
+| Raw military exchange | 0 | +735 | −490 | −19,480 |
+
+Use `EE-GAME sample got` for credits because automatic food
+does not require a worker deposit. Compare `cp spend` directly.
+The sample and payment clocks can differ by one report. Count
+citizen combat deaths with a named enemy player and a valid
+map position. Count accepted build commands, excluding repair
+orders. Use the [exchange values](../../tools/classic_ai/exchange.py)
+for raw military losses.
+
+Food rose on all four maps. Of 95,673 additional food, 66,481
+remained in store. The income-adjusted military exchange rose
+from −737 to +42,402 in total, but gives the same weight to
+unspent food as to scarce resources. The army advantage at
+minute 30 was gone by the common 90-minute cutoff. In a variant
+allowing more exceptions for other purchases, food reached
+225,770 with 88,870 still in store at its own common cutoffs.
+Take the simpler rule to fresh games.
+
+### Confirmation plan
+
+Compare `0caa021e4f` against `93b5f935b7` with the same PGO
+executable, AI settings and privileges as the
+[second release comparison](CLASSIC_RELEASE_COVERAGE.md#registration).
+Use the `AUTO_FOOD` starts in
+[coverage_check.py](../../tools/classic_ai/coverage_check.py).
+Play 49201–49224, Hard Small Space Age, Planets Earth on odd seeds
+and Continental on even. Use Standard High for remainders zero and
+three modulo four and Low otherwise. For each map play the original
+mirror, then change each seat separately against the fixed opponent.
+Use natural draws. Play to a decision or 300 minutes. Repeat with
+callback profiling. Match opening, scripts, commands and checks,
+preserve interruptions and report incomplete maps. Play the four
+short controls 49225–49228 separately to check Deathmatch,
+earlier epochs and other inactive conditions.
+
+**Primary outcome** is the change in the win margin at 300 minutes
+averaged over both seats per map. Score a victory +1, defeat −1
+and unresolved game zero. Report the counts separately. Use the
+mean and median, two-sided sign test over non-tied maps, worst
+quarter, sensitivity to removing one map and splits by terrain
+and resource level. Any failure in the original or either changed
+game or its repeat excludes that map from the primary comparison.
+
+Check the mechanism at 30 and 90 minutes or the earlier finish
+on each pairing. Compare low food after minute ten, paid food,
+food and wood stock, actual spending on soldiers, gold and iron,
+settlements, ships, workers, armies, civilian casualties and both
+exchange measures. Inspect the largest reversals and the games
+where the opponent won before the purchase could pay back.
+A stockpile gain alone cannot justify the purchasing rule.
+Require stronger results across maps, stable under removing one
+map, together with evidence that the food financed useful work.
+Keep harms to other purchases and any failures visible.

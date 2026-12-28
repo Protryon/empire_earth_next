@@ -105,3 +105,60 @@ for _, split in ipairs({true, false}) do
         assert(rm.wanted.food == (done and 0 or 6), "staffing must follow the upgrade")
     end
 end
+
+-- With automation there is no farm job to create a request. Check
+-- the decision from the purchasing pass through the shared budget.
+local available, queued = true, false
+function U.class_tech(_, class)
+    if class == C.granary then return {producible=available} end
+end
+function B.is_queued(_, class) assert(class == C.granary) return queued end
+function P.reserve_share() return 0 end
+rm.next_dock_check, rm.next_island_food, rm.settle_enabled = math.huge, math.huge, false
+local function prepare(ms)
+    civ.advancing, civ.schedule_advance = false, false
+    requested = {}
+    view.time = ms
+    P.prepare_age(view, memory, {})
+    P.food_and_mines(view, memory, {})
+    assert(#requested <= 1)
+    return requested[1]
+end
+
+memory.t.deathmatch = false
+view.stock.food, view.stock.wood = 0, 149
+assert(not prepare(500000) and not view.granary_wood) -- fishing
+rm.uses_fishing, available = false, false
+assert(not prepare(501000) and not view.granary_wood)
+available = true
+assert(not prepare(502000) and view.granary_wood == 150)
+assert(civ.granary_until == 682000)
+local ok, why = P.can_afford(view, memory, {wood=25}, 1, C.house)
+assert(not ok and why == "granary")
+assert(P.can_afford(view, memory, {iron=0}, 1, C.citizen))
+assert(P.can_afford(view, memory, {wood=50}, 1, C.robotic_farm))
+assert(not P.can_afford(view, memory, {wood=150}, 1, C.granary))
+assert(not prepare(682000) and not view.granary_wood)
+assert(not prepare(683000) and not view.granary_wood)
+view.stock.food = 750
+assert(not prepare(684000) and not civ.granary_until)
+view.stock.food, view.stock.wood = 749, 175
+assert(prepare(685000) == C.granary and civ.granary_until == 750000)
+assert(P.can_afford(view, memory, {wood=150}, 1, C.granary))
+assert(P.can_afford(view, memory, {wood=25}, 1, C.house))
+assert(not P.can_afford(view, memory, {wood=25}, 2, C.house))
+queued = true
+assert(not prepare(686000) and view.granary_wood == 150)
+assert(not prepare(750000) and not view.granary_wood)
+queued = false
+plots[8].built = false
+assert(not prepare(751000) and not civ.granary_until)
+plots[8].type = C.granary
+assert(not prepare(752000) and not view.granary_wood)
+plots[8].built = true
+assert(prepare(753000) == C.granary)
+memory.t.deathmatch = true
+assert(not prepare(754000) and not view.granary_wood)
+memory.t.deathmatch, tree.byId[15036].researched = false, false
+P.forecast(view, memory)
+assert(not prepare(755000) and not view.granary_wood)
