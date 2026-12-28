@@ -89,14 +89,25 @@ that opportunity and cannot estimate how often a random map benefits.
 
 ## Implementation check
 
-The production version only searches for counterfire when it
+The trial at `166c74b378` only searches for counterfire when it
 considers a gun. It schedules ordinary artillery last during an
 alert and checks the normal reserve for a standing gun. Replaying
 all seven `defgp` pairs with this change reproduced all 99,667 tick
-records from the candidate seats. The [purchase
-tests](../../tools/classic_ai/siege_purchase_tests.lua) cover a gun
-in range of a gate, a tower without a wall, a carried enemy gun, an
-expired alarm and a single remaining population slot.
+records from the candidate seats. The purchase tests in that commit
+cover a gun in range of a gate, a tower without a wall, a carried
+enemy gun, an expired alarm and a single remaining population slot.
+
+The broader delay stayed experimental. In the [new
+starts](results/classic_counter_and_siege.csv), the first affected
+purchase was a Catapult on seven maps. Over the first ten minutes
+the change reduced civilian deaths by 12 and improved total military
+exchange by 6,420. Over the common game clocks those seven maps
+averaged 40 more civilian deaths and had a sixth loss. Restricting
+the delay to an active home alarm (`lineclear`) cost a second
+timeout on the same eight-map comparison. The timing of ordinary
+artillery purchases stays unchanged while testing the table choices.
+The [trial](../../tools/classic_ai/pilots/campaign/liveroster.patch)
+can be applied to the table version to reproduce the wider delay.
 
 ## Reproduce
 

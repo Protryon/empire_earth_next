@@ -1,0 +1,12 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1221,8 +1221,7 @@
+ function P.defer_guns(view, memory)
+     if view.delay_guns == nil then
+         view.delay_guns = view.era >= ERA.bronze
+-            and ((view.threat_strength or 0) > 0 or D.home_under_attack(memory))
+-            and not exposed_wall(view)
++            and D.home_under_attack(memory) and not exposed_wall(view)
+     end
+     return view.delay_guns
+ end
