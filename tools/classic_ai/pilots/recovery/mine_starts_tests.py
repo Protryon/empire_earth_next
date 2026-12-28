@@ -25,6 +25,20 @@ def cases(lines, end=400000):
 
 
 class MiningStarts(unittest.TestCase):
+    def test_nearest_separate_patch_and_different_worker_in_same_game(self):
+        def job(t, worker, patch=6, loss=0, kind="iron", seat=1, complete=True):
+            return dict(seat=seat, worker=worker, patch=patch, kind=kind, band="core", complete=complete,
+                        start=t, risk="clear", paid=15 * (1-loss), unpaid_loss=loss)
+
+        issue = dict(job(100, 1, 5, 1), risk="pair")
+        rows = [issue, job(100, 1), job(100, 2, 5), job(100, 3, kind="gold"),
+                job(100, 4, seat=2), job(100, 5, complete=False), job(91, 6), job(109, 7, loss=1), job(112, 8)]
+        self.assertFalse(list(starts.alternatives(rows, 8)))
+        v, = starts.alternatives(rows, 12)
+        self.assertEqual((v["lag"], v["matches"], v["other_loss"], v["other_paid"]), (9, 2, 0.5, 7.5))
+        self.assertEqual((v["unpaid_loss"], v["paid"]), (1, 0))
+        self.assertEqual(list(starts.alternatives(rows, 9)), [v])
+
     def test_include_all_solo_starts_and_censor_the_last_window(self):
         rows = cases([order(1, patch=44), order(2), order(3), order(4, patch=7),
                       drop(50, 1, 5), order(180002, patch=6), drop(180002, 1), order(360002, patch=7)])

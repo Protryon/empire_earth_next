@@ -94,6 +94,32 @@ def windows(lines, seat, opponents, sites, town, end):
             yield row
 
 
+def alternatives(rows, span):
+    """Compare different workers sent to the same mineral at different sites in one game.
+
+    Choose the closest order in time. Average exact ties and allow reuse across
+    comparisons. These observations describe other jobs, not counterfactual trips.
+    """
+    clear = defaultdict(list)
+    for r in rows:
+        if r["complete"] and r["risk"] == "clear":
+            clear[r["seat"], r["kind"]].append(r)
+    for r in rows:
+        if not r["complete"] or r["risk"] != "pair":
+            continue
+        candidates = [(abs(s["start"] - r["start"]), s) for s in clear[r["seat"], r["kind"]]
+                      if s["worker"] != r["worker"] and s["patch"] != r["patch"]
+                      and abs(s["start"] - r["start"]) <= span]
+        if candidates:
+            lag = min(dt for dt, _ in candidates)
+            others = [s for dt, s in candidates if dt == lag]
+            yield dict(seat=r["seat"], worker=r["worker"], patch=r["patch"], kind=r["kind"],
+                       start=r["start"], band=r["band"], lag=lag, matches=len(others),
+                       unpaid_loss=r["unpaid_loss"], paid=r["paid"],
+                       other_loss=sum(s["unpaid_loss"] for s in others) / len(others),
+                       other_paid=sum(s["paid"] for s in others) / len(others))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("log", type=Path, help="one archived Classic duel")
@@ -101,7 +127,10 @@ def main():
     parser.add_argument("seed", type=int)
     parser.add_argument("seat", type=int, choices=(1, 2))
     parser.add_argument("end", type=int, help="last observed simulation millisecond")
+    parser.add_argument("--match-ms", type=int, help="report nearest comparable orders within this interval")
     args = parser.parse_args()
+    if args.match_ms is not None and args.match_ms < 0:
+        parser.error("matching interval must be nonnegative")
     with args.sites.open(newline="") as source:
         rows = [r for r in csv.DictReader(source) if int(r["seed"]) == args.seed]
     if not rows:
@@ -111,7 +140,10 @@ def main():
     writer = None
     with args.log.open(encoding="latin1") as stream:
         lines = [s for s in stream if " - deposit " in s or " next.cmd gather " in s or " next.death " in s]
-    for v in windows(lines, args.seat, {str(3-args.seat)}, sites, town, args.end):
+    rows = windows(lines, args.seat, {str(3-args.seat)}, sites, town, args.end)
+    if args.match_ms is not None:
+        rows = alternatives(list(rows), args.match_ms)
+    for v in rows:
         if writer is None:
             writer = csv.DictWriter(sys.stdout, fieldnames=list(v))
             writer.writeheader()
