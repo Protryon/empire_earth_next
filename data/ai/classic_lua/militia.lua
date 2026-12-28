@@ -413,7 +413,10 @@ local function militia(memory, victim, attacker_player, time)
             -- independent of how many workers actually took damage.
             local alarm = army_only and not remote and #citizens > DEFENDERS
                 and #raiders > DEFENDERS and #raiders > #soldiers
-            if alarm then mi.home_evacuation = time end
+            if alarm then
+                mi.home_evacuation = time
+                if limited_militia(memory) then mi.farm_alarm = {x=x, y=y, time=time} end
+            end
             print(string.format("classic_lua militia.hold at=%d,%d workers=%d soldiers=%d raiders=%d alarm=%d assessed=%d remote=%d",
                 x, y, #citizens, #soldiers, #raiders, alarm and 1 or 0, assessed, remote and 1 or 0))
         end
@@ -1357,10 +1360,59 @@ local function shore_watch(view, memory, rm)
     end
 end
 
+-- One exposed farm crew can leave a losing fight. Keep the army
+-- alarm independent, including when no guarded route is available.
+-- The incidents and draw checks are in docs/Ai/CLASSIC_FIELD_SHELTER.md.
+local MIN_FARM_CREW, MAX_FARM_CREW = 2, 6
+local FARM_RADIUS, GUARD_RADIUS = 4, 16
+local FARM_RECALL_MS = 300000
+local function shelter_farm(view, memory)
+    local mi = memory.militia
+    local hit = mi and mi.farm_alarm
+    if not hit then return end
+    mi.farm_alarm = nil
+    if view.time - hit.time >= MILITIA_MS or not D.home_under_attack(memory)
+            or not view.town_x or view.town_x < 0 or near(hit, view.town_x, view.town_y, 6)
+            or (mi.farm_return and view.time - mi.farm_return < FARM_RECALL_MS) then return end
+    -- A missile tower cannot protect the crew from a ground raid.
+    local tower, best
+    for _, id in ipairs(ai.units{category="building", built=true, near={hit.x, hit.y, GUARD_RADIUS}}) do
+        local u = R.unit(id)
+        if u and (u.attack or 0) > 0 and u.type:find("^b_guard_tower_") then
+            local d = R.d2(hit.x, hit.y, u.x, u.y)
+            if d >= FARM_RADIUS^2 and d <= GUARD_RADIUS^2 and (not best or d < best) then
+                tower, best = u, d
+            end
+        end
+    end
+    if not tower then return end
+    local ids = {}
+    for _, id in ipairs(ai.units{category="citizen", near={hit.x, hit.y, FARM_RADIUS}, limit=24}) do
+        local u = R.unit(id)
+        local plot = u and u.action == "gather" and u.target and R.unit(u.target)
+        if plot and plot.type == T.C.farm and u.held == "lua" and not u.inside
+                and near(u, hit.x, hit.y, FARM_RADIUS) and not near(u, tower.x, tower.y, 2)
+                and ai.reach(u.x, u.y, tower.x, tower.y)
+                and R.travel_clear(memory, u, tower, "return", true) then
+            ids[#ids+1] = id
+            if #ids == MAX_FARM_CREW then break end
+        end
+    end
+    -- Leave a lone farmer at work and keep the recall for a crew.
+    if #ids < MIN_FARM_CREW then return end
+    local code, _, sent = R.return_crew(memory, ids, tower.x, tower.y)
+    if code == "ok" and sent == #ids then
+        mi.farm_return = view.time
+        print(string.format("classic_lua fields.pull at=%d,%d to=%d,%d ids=%s",
+            hit.x, hit.y, tower.x, tower.y, table.concat(ids, ",")))
+    end
+end
+
 -- Review threatened crews before abandoning blocked routes and unworkable hunts.
 function M.flee(view, memory)
     end_pursuit(view, memory)
     finish_dodges(view, memory)
+    shelter_farm(view, memory)
     local rm = R.state(memory)
     if not shore_watch(view, memory, rm) then wood_watch(view, memory, rm) end
     -- Apply the same tower memory to existing work orders. A safe destination

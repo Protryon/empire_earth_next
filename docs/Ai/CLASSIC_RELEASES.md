@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| Move two to six threatened farmers to an existing guard tower | `c9dcedeb2b` | [64 maps, 227 workers](CLASSIC_FIELD_SHELTER.md#group-results) | Default for a local rescue. Five-minute crew deaths fell from 39 to 17, town deaths from 380 to 330. Lost farm time and a smaller late army need follow-up. |
 | Help finish a nearby affordable robotic plot | `d2c006a047` | [16 fresh Space maps and four controls](CLASSIC_SPACE_FARMS.md#local-builder-results) | Default. Finished plots at 15 minutes rose from 202 to 240. Every map spent more food. At 45 minutes there were seven fewer finished plots but 230 more land workers. |
 | Release a fixed construction plot after one placement refusal | `da82006933`, `9ecbe4a1fb` | [Eight Space maps, four earlier starts and three houses](CLASSIC_PURCHASING.md#results-with-eight-space-starts) | Default. Placement refusals fell from 3,299 to nine on Space and 1,187 to three on earlier starts. Watch lower soldier spending on islands. |
 | Hold the opponent civilization fixed across opening changes | `db9efd1f2f` | [49201 and both release panels](CLASSIC_ROLL_PROTOCOL.md#hold-the-opponent-civilization-constant) | Benchmark option. The same seed produced France and Russia. Neither release panel had a mismatch. |
