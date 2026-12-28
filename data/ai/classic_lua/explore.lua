@@ -183,6 +183,45 @@ function M.intercept(memory, player)
     end
 end
 
+-- A late scout may finish exploring one part of the sea while
+-- ordinary exploration is disabled. Resume it or draft a spare.
+-- See docs/Ai/CLASSIC_FINAL_TARGETS.md for the galleon on 49011.
+function M.search_water(memory)
+    local ex = memory.ex
+    for _, id in ipairs(ex.ids) do
+        local u = R.unit(id)
+        if u and u.player == memory.me and u.category == "ship" then
+            if u.action == "idle" and not u.inside and not memory.cp.explore_enabled
+                    and not (ex.interrupted and ex.interrupted[u.id]) then
+                ai.explore({u.id})
+            end
+            return
+        end
+    end
+    local free = ai.units{category="ship", held="engine", idle=true, limit=8}
+    if #free < 2 then return end
+    -- The army fills waiting slots just after this check.
+    if memory.army then
+        for _, g in ipairs(require("lib.groups").all(memory.army)) do
+            if g.sea and g.slots and #g.slots > 0 then return end
+        end
+    end
+    for _, id in ipairs(free) do
+        local u = R.unit(id)
+        if u and (u.attack or 0) > 0 and not u.inside and not ai.class(u.type).is_transport then
+            if ai.take({id}) ~= 1 then return end
+            if ai.explore({id}) == "ok" then
+                ex.ids[#ex.ids + 1] = id
+                print(string.format("classic_lua sweep.water id=%d class=%s", id, u.type))
+            else
+                ai.release({id})
+            end
+            R.touch(id)
+            return
+        end
+    end
+end
+
 function M.step(view, memory)
     local cp = memory.cp
     local ex = memory.ex

@@ -484,14 +484,19 @@ function M.raid(view, memory)
     return "sent", sent, x and 7 or o.min - o.keep
 end
 
--- Once the last opponent has no known buildings left, an armed
--- scout can finish an exposed survivor without diverting a guard.
+-- Finish exposed survivors of the last known town. If contact
+-- is lost, look offshore at the ordinary 30-second patrol interval.
 local SCOUT_SCAN_MS = 3000
 function M.sweep(view, memory)
-    if view.era < ERA.bronze or view.threat_strength ~= 0 or not memory.ex or #memory.ex.ids == 0
+    if view.era < ERA.bronze or view.threat_strength ~= 0 or not memory.ex
             or not view.enemies or #view.enemies ~= 1 or Dispatch.home_under_attack(memory) then return end
+    local water = view.time % 30000 < 1000 and (memory.t.water_tiles or 0) > 50
+    if not water and #memory.ex.ids == 0 then return end
     local e = view.enemies[1]
     if (e.town_x or -1) < 0 or #ai.memory{player=e.player, buildings=true, limit=1} > 0 then return end
+    if water and #ai.memory{player=e.player, limit=1} == 0 and #ai.seen{player=e.player, limit=1} == 0 then
+        EXPLORE.search_water(memory)
+    end
     EXPLORE.intercept(memory, e.player)
 end
 

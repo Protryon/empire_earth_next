@@ -172,4 +172,73 @@ assert(hangar("space", true, true, {12,13}) == 13)
 assert(hangar("air", false, true, {12}) == nil)
 assert(hangar("air", false, false, {12}, true) == 19)
 assert(hangar("space", false, false, {12}) == nil)
+-- There is a ship left to find on 49011. No opponents are in
+-- sight and the ordinary scout budget is off. Only spare hulls
+-- are eligible, even if a building or a guard blocks the patrol.
+do
+    local enemy = {player=2, town_x=37, town_y=48}
+    local v = {era=ERA.bronze, time=660000, threat_strength=0, enemies={enemy}}
+    local r = {me=1, cp={explore_enabled=false}, t={water_tiles=1700}, ex={ids={}}}
+    local state = {id=11, player=1, category="ship", action="idle",
+                   type="frigate", attack=38, x=32, y=44, sight=1220}
+    local ships, memory, contact, sent, accepted, release = {11,12}, {}, {}, 0, false, 0
+    function ai.memory(q) assert(q.player==2 and q.limit==1) return memory end
+    function ai.seen(q) assert(q.player==2) return contact end
+    function ai.units(q)
+        assert(q.category=="ship" and q.held=="engine" and q.idle and q.limit<=8)
+        return ships
+    end
+    function ai.keys() return {1} end
+    function ai.class(name) return {is_transport=name=="ferry"} end
+    function ai.unit(id) if id==11 then return state end end
+    function ai.take(list) assert(#list==1 and list[1]==11) return 1 end
+    function ai.release(list) assert(#list==1 and list[1]==11) release=release+1 end
+    function ai.explore(list)
+        assert(#list==1 and list[1]==11)
+        sent=sent+1
+        return accepted and "ok" or "refused"
+    end
+    local function patrol()
+        R.begin_step(v)
+        S.sweep(v, r)
+    end
+    memory = {{id=41}}
+    patrol()
+    memory, contact = {}, {43}
+    patrol()
+    contact, v.threat_strength = {}, 50
+    patrol()
+    v.threat_strength, v.time = 0, 663000
+    patrol()
+    v.time, enemy.town_x = 690000, -1
+    patrol()
+    enemy.town_x, v.enemies[2] = 37, {player=3}
+    patrol()
+    v.enemies[2], r.dispatch = nil, {time=v.time, alert=v.time+1}
+    patrol()
+    r.dispatch, ships = nil, {11}
+    patrol()
+    ships, r.army = {11,12}, {groups={{sea=true,slots={{c="frigate"}}}}}
+    patrol()
+    r.army, state.type = nil, "ferry"
+    patrol()
+    state.type, state.attack = "frigate", 0
+    patrol()
+    assert(sent==0 and #r.ex.ids==0)
+    state.attack = 38
+    patrol()
+    assert(release==1 and sent==1 and #r.ex.ids==0)
+    accepted = true
+    patrol()
+    assert(sent==2 and #r.ex.ids==1 and r.ex.ids[1]==11)
+    state.action = "move"
+    patrol()
+    state.action, r.cp.explore_enabled = "idle", true
+    patrol()
+    assert(sent==2 and release==1)
+    r.cp.explore_enabled = false
+    patrol()
+    assert(sent==3 and #r.ex.ids==1, "resume just the existing patrol")
+end
+
 print("Classic scout ownership and pursuit ok")
