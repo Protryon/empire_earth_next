@@ -148,7 +148,19 @@ LANDINGS = {
     49708: SCOUTS[48307]._replace(minutes=90),
 }
 
-STARTS = COVERAGE | SCOUTS | FLEETS | FLIGHTS | FARMS | HUNTS | SHORES | PATROLS | RECEIPTS | LANDINGS | {
+# Space with citizen-free farms. The last four are short checks where
+# the new granary reserve should stay inactive.
+AUTO_FOOD = {
+    **{n: FARMS[48605 if n % 2 else 48606]._replace(
+        minutes=300, resources="Standard - High" if n % 4 in (0, 3) else "Standard - Low")
+        for n in range(49201, 49225)},
+    49225: FARMS[48601],
+    49226: FARMS[48610],
+    49227: FARMS[48615],
+    49228: FARMS[48616],
+}
+
+STARTS = COVERAGE | SCOUTS | FLEETS | FLIGHTS | FARMS | AUTO_FOOD | HUNTS | SHORES | PATROLS | RECEIPTS | LANDINGS | {
     n: COVERAGE[48108]._replace(minutes=20) for n in range(48203, 48207)
 }
 
