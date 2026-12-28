@@ -336,3 +336,50 @@ earlier terminal result if a player falls during the window and report
 the incomplete window separately. This checks the mechanism on the
 starts that used it. An eight-map diagnostic cannot establish a win
 rate or justify a new default by itself.
+
+### Removal results
+
+All [16 replays](results/classic_release_20261228_hiring.csv)
+completed the ten minutes. None changed an order before its
+registered trigger. Totals are **exception disabled → enabled**.
+A staffing gap counts one minute sample with at least 20 missing
+workers. Shortfall sums the positive shortages across all samples.
+
+| Ten minutes on eight starts per column | Allow the request | Allow payment |
+| --- | ---: | ---: |
+| Land worker minutes | 3,824.5 → 3,871 | 6,958.5 → 7,378 |
+| Mean / median gain | +5.81 / −6.75 | +52.44 / +37.75 |
+| More / same / fewer worker minutes | 2 / 2 / 4 | 6 / 0 / 2 |
+| Mean gain after omitting one | −9.14 to +12.36 | +34.29 to +61.00 |
+| Workers ordered in first minute | 25 → 32 | 0 → 34 |
+| Workers ordered in ten minutes | 135 → 143 | 141 → 167 |
+| Cancelled | 0 → 0 | 6 → 1 |
+| Large staffing gaps | 32 → 33 of 76 | 36 → 22 of 77 |
+| Shortfall | 1,187 → 1,198 | 1,486 → 1,229 |
+| Civilian deaths, own / enemy | 183 / 7 → 163 / 6 | 60 / 36 → 72 / 45 |
+| Military exchange | −6,400 → −3,000 | +305 → −1,105 |
+| Nonwood deliveries | 24,573 → 24,538 | 36,370 → 39,111 |
+| Age purchases | 1 → 1 | 3 → 2 |
+
+**Payment has the clearer benefit.** It enabled an immediate purchase
+in all eight cases, reduced shortfall in all eight and increased
+deliveries on seven. Nine of the twelve extra deaths came on 48008.
+Seat two on 48006 missed an age purchase within the window. Retain
+the exception and watch for sustained losses and delayed ages.
+
+Reopening requests led to five immediate purchases. Two starts had
+no payment or command change. On 48006 seat one both versions paid
+after 108,756 ms. The first order change came later, when the version
+without the extra request bought a larger batch earlier. The typical
+effect on staffing is uncertain. Keep the current rule for now. Check
+batch size and the subsequent delay before broadening it.
+
+To reproduce, follow the [release run](CLASSIC_RELEASE_2026_12_28.md#reproduce).
+For each `kind`, copy `current` to its own candidate directory. Append
+` and false` once to the corresponding condition in `purchasing.lua`
+shown in [knockout](../../tools/classic_ai/release_panel.py). Keep
+the previous opponent. Use the seat and seed from each pair of rows,
+ending at `ceil((at_ms + 600000) / 1000) + 2` seconds. Run
+`release_panel.knockout(original, trial, seat, kind, release_panel.bank.exchange.prices())`
+on the original and removal game directories as Python paths. It
+verifies the exact edit, the opponent, settings and shared history.

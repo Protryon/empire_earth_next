@@ -121,6 +121,15 @@ class Attribution(unittest.TestCase):
     ticks = [b"hash ms=1 ok", b"hash ms=1100 ok"]
     hire = "EE-AI 1000 p1 next next.cmd train n=1 a=1074 result=ok | f=200"
 
+    def test_worker_minutes_exclude_the_stop_sample_and_require_a_full_interval(self):
+        timeline = {i: dict(ms=i*30000+50, workers=i, army=8, epoch=3) for i in range(24)}
+        self.assertEqual(report.worker_sample(timeline, 60050),
+                         dict(worker_minutes=115.0, workers=21, army=8, epoch=3))
+        self.assertEqual(report.worker_sample(timeline, 60051)["worker_minutes"], 125.0)
+        del timeline[11]
+        with self.assertRaisesRegex(ValueError, "census"):
+            report.worker_sample(timeline, 60051)
+
     def test_only_accepted_citizen_orders_in_the_window(self):
         lines = [self.hire.replace("1000", "999"), self.hire.replace("ok", "failed"),
                  self.hire.replace("1074", "234"), self.hire.replace("p1", "p2"),

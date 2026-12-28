@@ -241,6 +241,65 @@ def effects(base, trial, seed, seat, prices):
         yield record
 
 
+def knockout(original, trial, seat, kind, prices):
+    """Remove one hiring exception and measure the same ten minutes from its first use."""
+    import labor_recovery
+
+    guard = {"priority": b"um.enabled or rebuilding_workers(view, memory)",
+             "refill": b'workers and reason == "reserve_food" and release_worker_food(view, memory)'}[kind]
+    paths = original, trial
+    cfgs = [read(p / "config.json") for p in paths]
+    for cfg in cfgs:
+        cfg.pop("seconds")
+        cfg["candidate"].pop("purchasing.lua")
+    if cfgs[0] != cfgs[1] or cfgs[0].get("candidate_seat", 1) != seat:
+        raise ValueError("knockout settings differ")
+    scripts = [p / "scripts" for p in paths]
+    before, after = [manifest(s) for s in scripts]
+    module = duel.ENGINES[seat-1] + "/purchasing.lua"
+    for files in (before, after):
+        files.pop("sources.json")
+        files.pop(module)
+    body, changed = [(s / module).read_bytes() for s in scripts]
+    if before != after or body.count(guard) != 1 or body.replace(guard, guard+b" and false") != changed:
+        raise ValueError("expected only the specified hiring switch")
+    logs = [list(duel.game_log.path_lines(p / "game.log")) for p in paths]
+    marker = f" p{seat} next next.print classic_lua labor.{kind} "
+    start = next(int(s.split()[1]) for s in logs[0] if marker in s)
+    stop = start + 600000
+    end = min(duel.copper.read_result(p)["game_ms"] for p in paths)
+    until = min(end, stop)
+    delta, commands = reach.first_order(*(reach.target_windows.commands(lines, seat, until) for lines in logs))
+    other, _ = reach.first_order(*(reach.target_windows.commands(lines, 3-seat, until) for lines in logs))
+    ticks = [(p / "ticks").read_bytes().splitlines() for p in paths]
+    crew_step.cover.joined_fights.verify_ticks(*ticks, delta if delta is not None else until)
+    if other is not None and (delta is None or other < delta):
+        raise ValueError("opponent changed play first")
+    header = dict(seed=cfgs[0]["seeds"][0], seat=seat, kind=kind, at_ms=start,
+                  change_ms=delta, complete=end >= stop, early=delta is not None and delta < start)
+    for label, path, lines, cmd in zip(("current", "off"), paths, logs, commands, strict=True):
+        row = dict(header, policy=label, first=cmd.partition(" ")[0])
+        if header["complete"] and not header["early"]:
+            timeline = duel.read(path / "game.log")[2][seat]
+            row.update(worker_sample(timeline, start))
+            row.update(hire_summary(lines, seat, start, stop))
+            row.update(labor_recovery.budget(lines, seat, start, stop))
+            fight = reach.stops.town.window(lines, seat, start, stop, prices)
+            row.update({k: fight[k] for k in ("civilians", "enemy_civilians", "exchange", "delivered_no_wood")})
+        yield row
+
+
+def worker_sample(timeline, start):
+    """Use exactly one census per half-minute interval, excluding boats."""
+    indices = sorted(i for i, row in timeline.items() if start <= row["ms"] < start + 600000)
+    readings = [timeline[i] for i in indices]
+    if (len(indices) != 20 or indices[-1] - indices[0] != 19 or
+            any(not 0 <= timeline[i]["ms"] - i*30000 < 1000 for i in indices)):
+        raise ValueError("missing regular census")
+    return dict(worker_minutes=sum(r["workers"] for r in readings)/2, workers=readings[-1]["workers"],
+                epoch=readings[-1]["epoch"], army=readings[-1]["army"])
+
+
 def score_map(root, specs, seed, prices):
     cfgs, starts, rows, cases = [], [], [], []
     for seat, role in SLOTS:

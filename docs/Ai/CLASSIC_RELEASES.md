@@ -9,10 +9,11 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| December 28 release | `3287277b25` | [32 fresh maps, five games each](CLASSIC_RELEASE_2026_12_28.md#results) and [coverage](CLASSIC_COVERAGE.md) | 28–28, eight open against the previous release. 58–0, four open against December 19. No evidence of a new win advantage over the previous release. |
 | Longer escape under covering fire | Trial only | [11 encounters and a 16-game screen](CLASSIC_CREW_STEP.md) | Hold. Earlier survival did not persist on the fresh starts. |
-| Pull one nearby wood crew out of a land raid | `1d8dd883e0` | [94 workers on 20 starts](CLASSIC_LAND_CREWS.md#did-those-particular-workers-survive) | Default. Ten-minute deaths fell from 48 to 16. Town-wide displacement is still a risk. |
-| Request a replacement when regular hiring is paused | `1d8dd883e0` | [Hiring decisions](CLASSIC_LABOR_RECOVERY.md) and [41 combined starts](CLASSIC_LAND_CREWS.md) | Default. Separate a request from an actual start. General improvement unconfirmed. |
-| Allow one hire against distant age savings in a severe shortage | `1d8dd883e0` | [Hiring and payment](CLASSIC_LABOR_RECOVERY.md) | Default. Combined staffing gaps fell. Age delay needs an independent check. |
+| Pull one nearby wood crew out of a land raid | `1d8dd883e0` | [94 workers on 20 starts](CLASSIC_LAND_CREWS.md#did-those-particular-workers-survive) | Default. [114 more workers](CLASSIC_RELEASE_2026_12_28.md#where-play-changed) on fresh maps. Ten-minute deaths fell from 49 to 26. Watch town losses. |
+| Request a replacement when regular hiring is paused | `1d8dd883e0` | [Hiring decisions](CLASSIC_LABOR_RECOVERY.md) and [41 combined starts](CLASSIC_LAND_CREWS.md) | Default. [Removing this rule](CLASSIC_LABOR_RECOVERY.md#removal-results) gave mixed results. Check the next batch. |
+| Allow one hire against distant age savings in a severe shortage | `1d8dd883e0` | [Hiring and payment](CLASSIC_LABOR_RECOVERY.md) | Default. [Shortfall fell on eight of eight](CLASSIC_LABOR_RECOVERY.md#removal-results). One fewer age purchase in the window. |
 | Separate land workers from fishing boats in reports | `b8bd73272a` | [Job counts](CLASSIC_WORKFORCE.md) | Reporting correction. Retain accurate counts. |
 | Protect the last gold for Dark | `5fa4b0bfbd` | [41 starts](CLASSIC_DARK_BALANCE.md#full-games-from-prehistoric) | Default. Watch for delayed replacement of soldiers. |
 | Redirect coastal workers to inland wood and protect the walk | `96bd743675`, `12525924db` | [Ship contacts and deliveries](CLASSIC_INLAND_WOOD.md) | Default. Applies to a crew facing a lethal ship. |
