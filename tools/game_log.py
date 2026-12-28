@@ -14,7 +14,7 @@ computer players' decision trace (the "EE-AI" lines) is in the same file for too
 """
 import argparse
 import collections
-from itertools import pairwise
+from itertools import pairwise, repeat
 import json
 import math
 import pathlib
@@ -138,6 +138,57 @@ def nearby(path, markers, seconds):
 def path_lines(path):
     with open(path, encoding="utf-8", errors="replace") as stream:
         yield from stream
+
+
+def selection_hash(ids):
+    """Fold one word per ID, in receipt order, as CommandTrace::selection_hash does."""
+    value = 2166136261
+    for uid in ids:
+        value = ((value ^ uid) * 16777619) & 0xffffffff
+    return f"{value:08x}"
+
+
+def _deleted_count(pending, line):
+    """The engine emits the selected workers' deaths before the delete receipt."""
+    if " next next.cmd delete " not in line:
+        return 0
+    fields = kv(line)
+    try:
+        n = int(fields["n"])
+        if fields.get("result") != "ok" or not 0 < n <= len(pending):
+            return 0
+        prefix = line.partition(" next next.cmd ")[0]
+        parts = pending[-n:]
+        if any(event.partition(" next next.death ")[0] != prefix for event in parts):
+            return 0
+        ids = [int(kv(event)["id"]) for event in parts]
+        if min(ids) <= 0 or len(set(ids)) != n or ids[0] != int(fields["first"]):
+            return 0
+        return n if selection_hash(ids) == fields["ids"] else 0
+    except (KeyError, ValueError):
+        return 0
+
+
+def with_deletions(lines):
+    """Pair each original line with proof that this seat deleted that worker.
+
+    A previous attacker can remain in killer=. Timestamp alone cannot
+    disambiguate a combat loss on the same tick. Missing IDs, interrupted
+    batches and older logs without a matching receipt retain their labels.
+    """
+    pending = []
+    for line in lines:
+        if " next next.death unit=" in line and line.startswith("EE-AI "):
+            pending.append(line)
+            continue
+        if pending:
+            keep = len(pending) - _deleted_count(pending, line)
+            for i, event in enumerate(pending):
+                yield event, i >= keep
+            pending.clear()
+        yield line, False
+    for event in pending:
+        yield event, False
 
 
 def off_map_citizen(event):
@@ -318,11 +369,14 @@ def granary_decision(line):
         return {}  # Older logs and incomplete decisions still give a plot count.
 
 
-def read(path, notes=None, fields=None, citizen_losses=None, attacks=None, off_map=None):
+def read(path, notes=None, fields=None, citizen_losses=None, attacks=None, off_map=None, deleted_citizens=None):
     players, samples, epochs = {}, collections.defaultdict(list), collections.defaultdict(dict)
     head, end, ai_lines, chats = {}, None, 0, []
     plans = {}
-    for line in path_lines(path):
+    check_deaths = citizen_losses is not None or off_map is not None or deleted_citizens is not None
+    lines = path_lines(path)
+    events = with_deletions(lines) if check_deaths else zip(lines, repeat(False))
+    for line, deleted in events:
         if line.startswith("EE-AI "):
             ai_lines += 1
             if attacks is not None and "army." in line:
@@ -333,10 +387,13 @@ def read(path, notes=None, fields=None, citizen_losses=None, attacks=None, off_m
             elif fields is not None and "granary.defer" in line and (delay := GRANARY_DEFER.match(line)):
                 t, p, plots = map(int, delay.groups())
                 fields.append(dict(ms=t, player=p, event="granary.defer", plots=plots, **granary_decision(line)))
-            if ((citizen_losses is not None or off_map is not None) and "death unit=citizen " in line
+            if (check_deaths and "death unit=citizen " in line
                     and (loss := CITIZEN_DEATH.match(line))):
                 t, p, killer = map(int, loss.group(1, 2, 3))
-                if off_map_citizen(line):
+                if deleted:
+                    if deleted_citizens is not None:
+                        deleted_citizens.append(dict(ms=t, player=p, unit=int(kv(line)["id"]), last_attacker=killer))
+                elif off_map_citizen(line):
                     if off_map is not None:
                         off_map.append(dict(ms=t, player=p, last_attacker=killer))
                 elif citizen_losses is not None and p and killer > 0 and killer != p:
@@ -515,7 +572,7 @@ def main():
     ap.add_argument("--attacks", action="store_true",
                     help="show Classic training limits, guard orders, raids, town pushes, group assembly and damage")
     ap.add_argument("--citizen-losses", action="store_true",
-                    help="show land citizen kills by location and action, peak losses and the largest recorded incident")
+                    help="show land citizen kills, verified deletions, peak losses and the largest recorded incident")
     ap.add_argument("--around", type=int, metavar="SECONDS",
                     help="include raw AI decisions, orders and samples around chats and local notes")
     a = ap.parse_args()
@@ -537,9 +594,10 @@ def main():
         fields = []
         losses = [] if a.citizen_losses else None
         off_map = [] if a.citizen_losses else None
+        deleted_citizens = [] if a.citizen_losses else None
         attacks = {} if a.attacks else None
         head, players, samples, epochs, end, ai_lines, chats = read(
-            path, notes, fields if a.fields else None, losses, attacks, off_map=off_map)
+            path, notes, fields if a.fields else None, losses, attacks, off_map=off_map, deleted_citizens=deleted_citizens)
         last = max((s[-1][0] for s in samples.values() if s), default=0)
         print(f"== {path.name}: map {head.get('map', '?')} size {head.get('size', '?')} difficulty {head.get('difficulty', '?')}, "
               f"{last / 60000:.1f} game minutes{'' if end is not None else ' (no end line: the game was still running or crashed)'}"
@@ -559,6 +617,9 @@ def main():
             record["citizen_loss_summary"] = {p: citizen_loss_summary(losses, p)
                                               for p in sorted({e["player"] for e in losses})}
             print_citizen_losses(record["citizen_loss_summary"])
+            record["deleted_citizens"] = deleted_citizens
+            for player, total in sorted(collections.Counter(e["player"] for e in deleted_citizens).items()):
+                print(f"p{player} deleted {total} citizen{'s' if total != 1 else ''}. Excluded from combat counts.")
             record["off_map_citizens"] = off_map
             for player, total in sorted(collections.Counter(e["player"] for e in off_map).items()):
                 print(f"p{player} had {total} off-map citizen removal{'s' if total != 1 else ''} excluded from combat counts.")

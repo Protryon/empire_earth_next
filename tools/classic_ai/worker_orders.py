@@ -85,11 +85,7 @@ def recall_reason(body, size):
 def selection(parts, ms, action, receipt):
     """Check the ordered, admitted selection against the next command receipt."""
     members = [unit for _, _, _, ids in parts for unit in ids]
-    # EECPUnitsTraceCmd folds each whole ID into the selection checksum.
-    checksum = 2166136261
-    for unit in members:
-        checksum = ((checksum ^ unit) * 16777619) & 0xffffffff
-    key = f"{checksum:08x}"
+    key = game_log.selection_hash(members)
     if (receipt.get("result") != "ok" or action not in COMMANDS or len(members) < 2
             or len(members) != int(receipt["n"]) or len(set(members)) != len(members)
             or members[0] != int(receipt["first"]) or receipt["ids"] != key
@@ -333,7 +329,7 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
         if worker in active:
             active.pop(worker).update(end=t, reason=kind)
 
-    for line in lines:
+    for line, deleted in game_log.with_deletions(lines):
         event = EVENT.match(line)
         if not event:
             continue
@@ -414,7 +410,7 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
             released = pursuits.workers.pop(worker, None) if pursuits else None
             if released:
                 released["until_ms"] = t
-            if killer > 0 and killer != player and not game_log.off_map_citizen(line):
+            if not deleted and killer > 0 and killer != player and not game_log.off_map_citizen(line):
                 deaths.append((t, killer, death))
                 if released:
                     released["combat_death_ms"] = t

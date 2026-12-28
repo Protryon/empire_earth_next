@@ -27,6 +27,12 @@ DEATH = event(70000, "next next.death unit=citizen x=3 y=4 d=10 epoch=2 killer=2
 
 
 class OrderTests(unittest.TestCase):
+    def test_previous_hits_do_not_turn_worker_deletion_into_combat(self):
+        deaths = [DEATH + f" id={i}" for i in (1, 3, 5)]
+        receipt = command(70000, "delete", 1, 0, 3).replace("ids=dd", "ids=78d1abc8")
+        self.assertEqual(order_summary([*deaths, receipt], 1)["combat_deaths"], 0)
+        self.assertEqual(order_summary([*deaths, receipt.replace("ok", "refused")], 1)["combat_deaths"], 3)
+
     def test_worker_history_includes_late_recall_labels_and_nonleading_members(self):
         lines = [
             command(10, "gather", 3, 42, result="failed"), command(12, "gather", 3, 43),

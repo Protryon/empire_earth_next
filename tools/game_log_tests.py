@@ -13,6 +13,33 @@ import game_log
 
 
 class LogTests(unittest.TestCase):
+    def test_deletes_require_verified_ids_and_preserve_the_raw_death_lines(self):
+        # The first ID died in combat immediately before the AI deleted three others.
+        deaths = [f"EE-AI 300 p2 next next.death unit=citizen x=5 y=3 d=8 killer=1:spear:s now=farm id={i}\n"
+                  for i in (99, 1, 2, 3)]
+        cmd = "EE-AI 300 p2 next next.cmd delete n=3 ids=56cf37ab first=1 result=ok reason=none\n"
+        self.assertEqual(game_log.selection_hash([1, -2, 5]), "a530c209")
+        flagged = list(game_log.with_deletions(iter([*deaths, cmd])))
+        self.assertEqual([line for line, _ in flagged], [*deaths, cmd])
+        self.assertEqual([flag for _, flag in flagged], [False, True, True, True, False])
+        for change in ("p2", "300", "first=1", "ids=56cf37ab", "result=ok", "n=3"):
+            rows = game_log.with_deletions([*deaths, cmd.replace(change, "x")])
+            self.assertFalse(any(flag for _, flag in rows), change)
+        for incomplete in [deaths[1:], deaths[2:] + [cmd], [*deaths[:-1], deaths[-1].replace(" id=3", ""), cmd],
+                           [*deaths, "EE-GAME 300 p1 note text=example\n", cmd]]:
+            self.assertFalse(any(flag for _, flag in game_log.with_deletions(incomplete)))
+        with tempfile.TemporaryDirectory() as root:
+            log, out = Path(root) / "game.log", Path(root) / "report.json"
+            log.write_text("".join([*deaths, cmd]))
+            args = ["game_log.py", str(log), "--citizen-losses", "--json", str(out)]
+            with patch.object(sys, "argv", args), contextlib.redirect_stdout(io.StringIO()) as stdout:
+                self.assertEqual(game_log.main(), 0)
+            report, = json.loads(out.read_text())
+        self.assertEqual(report["ai_lines"], 5)
+        self.assertEqual([row["unit"] for row in report["deleted_citizens"]], [1, 2, 3])
+        self.assertEqual(len(report["citizen_losses"]), 1)
+        self.assertIn("p2 deleted 3 citizens", stdout.getvalue())
+
     def test_peak_losses_use_rolling_windows_and_recorded_incidents(self):
         def event(t, inc, now="move", player=2):
             return (f"EE-AI {t} p{player} next next.death unit=citizen x=1 y=2 d=3 epoch=2 "
