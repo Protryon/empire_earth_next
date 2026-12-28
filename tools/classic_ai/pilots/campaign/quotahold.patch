@@ -1,0 +1,11 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1493,7 +1493,7 @@
+     local stock = ai.stock()
+     for _, i in ipairs(order) do
+         local o = options[i]
+-        if o and o.have < o.goal and (i ~= 3 or view.army_count >= 12)
++        if i ~= 4 and o and o.have < o.goal and (i ~= 3 or view.army_count >= 12)
+             and stock.food - (o.price.food or 0) >= 2 * (U.cost(C.citizen).food or 0) then
+             local live = ai.techs{id=o.tech}[1]
+             if live and live.producible and not live.obsolete and live.affordable
