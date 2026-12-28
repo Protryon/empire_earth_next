@@ -1,0 +1,13 @@
+--- a/data/ai/classic_lua/resource.lua
++++ b/data/ai/classic_lua/resource.lua
+@@ -1315,8 +1315,8 @@
+         if not ship or #trees == 0 then return trees end
+         -- A moving ship can round the headland. Look for trees beyond
+         -- its reach from any explored shore on that body of water.
+-        local tile = ai.tile(ship.x, ship.y)
+-        local coast = {sea=tile and tile.sea, max=(ship.range + 99) // 100}
++        -- A safer job must not face a different coastline.
++        local coast = {max=(ship.range + 99) // 100}
+         local inland = {}
+         for _, t in ipairs(trees) do
+             if d2(ship.x, ship.y, t.x, t.y) * 10000 > (ship.range + 250)^2

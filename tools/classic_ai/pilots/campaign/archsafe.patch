@@ -1,0 +1,30 @@
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1180,6 +1180,7 @@
+         end
+     end
+     if #ids < 1 then return end
++    rm.blockaded = {id=ship.id, x=ship.x, y=ship.y, range=ship.range, until_ms=view.time + 180000}
+     local home = {}
+     for _, id in ipairs(ids) do
+         if not (rm.ashore and (rm.ashore[id] or 0) > view.time)
+--- a/data/ai/classic_lua/resource.lua
++++ b/data/ai/classic_lua/resource.lua
+@@ -1365,6 +1365,17 @@
+ -- Try another stand with a working drop point. Leave current crews
+ -- at work. Decline an exposed trip only if the town has spare wood.
+ local function safer_tree(view, memory, unit, first, tx, ty)
++    local rm = memory.rm
++    local ship = rm and rm.blockaded
++    if ship and view.time < ship.until_ms and unit and view.stock.wood >= M.SHORE_WOOD
++            and #rm.lists.wood >= rm.wanted.wood and d2(first.x, first.y, ship.x, ship.y) * 10000 <= (ship.range + 250)^2 then
++        local tree = sheltered_tree(view, memory, unit, first, ship)
++        M.memo("relief_log_" .. first.id, function()
++            print(string.format("classic_lua cutters.relief worker=%d shore=%d dest=%d", unit.id, first.id, tree and tree.id or 0))
++            return true
++        end)
++        return tree, not tree
++    end
+     local losses = memory.rm and memory.rm.tree_losses
+     if not losses or not unit or view.era < ERA.copper or memory.t.deathmatch then return first end
+     local now = view.time

@@ -1,0 +1,20 @@
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1180,12 +1180,16 @@
+         end
+     end
+     if #ids < 1 then return end
++    -- Give a newly occupied stand time to prove safe. Other crews
++    -- can still return to town immediately if a second ship closes.
++    local inland = view.time >= (rm.inland_after or 0)
+     local home = {}
+     for _, id in ipairs(ids) do
+-        if not (rm.ashore and (rm.ashore[id] or 0) > view.time)
++        if inland and not (rm.ashore and (rm.ashore[id] or 0) > view.time)
+                 and R.redirect_cutter(view, memory, R.unit(id), exposed, ship) then
+             rm.ashore = rm.ashore or {}
+             rm.ashore[id] = view.time + 180000
++            rm.inland_after = view.time + 180000
+             rm.shore_after = view.time + 12000
+         else
+             home[#home+1] = id

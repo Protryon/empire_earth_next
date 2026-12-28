@@ -1,0 +1,79 @@
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1179,7 +1179,20 @@
+             if #ids == 4 then break end
+         end
+     end
+-    if #ids == 0 then return end
++    if #ids < 1 then return end
++    local home = {}
++    for _, id in ipairs(ids) do
++        if not (rm.ashore and (rm.ashore[id] or 0) > view.time)
++                and R.redirect_cutter(view, memory, R.unit(id), exposed, ship) then
++            rm.ashore = rm.ashore or {}
++            rm.ashore[id] = view.time + 180000
++            rm.shore_after = view.time + 12000
++        else
++            home[#home+1] = id
++        end
++    end
++    ids = home
++    if #ids == 0 then return true end
+     local code, _, sent = R.return_crew(memory, ids, tx, ty)
+     -- A partial receipt cannot identify which workers moved. Avoid
+     -- sending another order to the same crew during this review.
+--- a/data/ai/classic_lua/resource.lua
++++ b/data/ai/classic_lua/resource.lua
+@@ -1314,8 +1314,52 @@
+         return nearby_trees(memory, tx, ty, losses, now, first)
+     end)
+     for _, t in ipairs(choices) do
+         if ai.reach(unit.x, unit.y, t.x, t.y) and M.travel_clear(memory, unit, t, "gather", true) then return t end
++    end
++end
++
++local function sheltered_tree(view, memory, worker, exposed, ship)
++    local x, y = view.town_x, view.town_y
++    local choices = M.memo("sheltered_" .. exposed.id, function()
++        if require("lib.groups").over_share(650) then return {} end
++        local tile = ai.tile(ship.x, ship.y)
++        local coast = {sea=tile and tile.sea, max=(ship.range + 99) // 100}
++        local sx, sy = ai.shore(exposed.x, exposed.y, coast)
++        if sx then
++            local shore = math.max(math.abs(sx - exposed.x), math.abs(sy - exposed.y))
++            coast.max = math.min(coast.max, shore + 1)
++        end
++        local safe = {}
++        for _, tree in ipairs(nearby_trees(memory, x, y, memory.rm.tree_losses or {}, view.time)) do
++            if require("classic_lua.dispatch").in_core(memory, tree.x, tree.y)
++                    and d2(tree.x, tree.y, ship.x, ship.y) * 10000 > (ship.range + 350)^2
++                    and not ai.shore(tree.x, tree.y, coast) then safe[#safe + 1] = tree end
++        end
++        return safe
++    end)
++    local best, score
++    local start = d2(exposed.x, exposed.y, x, y)
++    for _, t in ipairs(choices) do
++        local home = d2(t.x, t.y, x, y)
++        local walk = d2(worker.x, worker.y, t.x, t.y)
++        local rank = home + walk
++        if walk <= 20^2 and home < start and (not score or rank < score)
++                and has_room(memory, t)
++                and ai.reach(worker.x, worker.y, t.x, t.y)
++                and M.travel_clear(memory, worker, t, "gather", true) then
++            best, score = t, rank
++        end
++    end
++    return best
++end
++
++function M.redirect_cutter(view, memory, worker, exposed, ship)
++    local tree = sheltered_tree(view, memory, worker, exposed, ship)
++    if tree and M.send_to_gather(memory, worker.id, tree) then
++        print(string.format("classic_lua cutters.inland worker=%d tree=%d foe=%d from=%d,%d dest=%d,%d",
++            worker.id, tree.id, ship.id, worker.x, worker.y, tree.x, tree.y))
++        return true
+     end
+ end
+
+ -- Try another stand with a working drop point. Leave current crews

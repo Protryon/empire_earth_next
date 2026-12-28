@@ -81,6 +81,12 @@ def casualties(lines, seat, start, stop):
     return {"town_lost_" + k: counts[k] for k in ("home", "away", "unknown", "wood", "farm", "gold", "iron", "other")}
 
 
+def ship_kill(record, seat):
+    killer = record.get("killer", "").split(":")
+    return (len(killer) > 1 and killer[0] == str(3 - seat)
+            and orders.roster().get(killer[1], {}).get("mCategory") == "4")
+
+
 def follow_crews(lines, seat, moves, end, seconds=180):
     """Count each worker once from their first alarm in that game.
 
@@ -124,9 +130,7 @@ def follow_crews(lines, seat, moves, end, seconds=180):
                     result["off_map"] += 1
                 else:
                     result["dead"] += 1
-                    killer = r.get("killer", "").split(":")
-                    if (len(killer) > 1 and killer[0] == str(3 - seat)
-                            and orders.roster().get(killer[1], {}).get("mCategory") == "4"):
+                    if ship_kill(r, seat):
                         result["naval"] += 1
             elif int(r["amount"]) > 0:
                 deliveries[uid] += 1

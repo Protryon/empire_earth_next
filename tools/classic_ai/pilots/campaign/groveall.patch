@@ -1,0 +1,13 @@
+--- a/data/ai/classic_lua/resource.lua
++++ b/data/ai/classic_lua/resource.lua
+@@ -1322,8 +1322,8 @@
+     local x, y = view.town_x, view.town_y
+     local choices = M.memo("sheltered_" .. exposed.id, function()
+         if require("lib.groups").over_share(650) then return {} end
+-        local tile = ai.tile(ship.x, ship.y)
+-        local coast = {sea=tile and tile.sea, max=(ship.range + 99) // 100}
++        -- A safer job must not face a different coastline.
++        local coast = {max=(ship.range + 99) // 100}
+         local sx, sy = ai.shore(exposed.x, exposed.y, coast)
+         if sx then
+             local shore = math.max(math.abs(sx - exposed.x), math.abs(sy - exposed.y))
