@@ -1,0 +1,80 @@
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1223,11 +1223,11 @@
+     return trees
+ end
+
+-local function through_trees(trees, u, tx, ty)
++local function through_trees(trees, u, tx, ty, span)
+     local dx, dy = tx - u.x, ty - u.y
+     local steps = math.max(math.abs(dx), math.abs(dy))
+     local across = math.abs(dx) > math.abs(dy) and 1 or 65536
+-    for k = 1, math.min(4, steps) do
++    for k = 1, math.min(span or 4, steps) do
+         local x = u.x + (k * dx + steps // 2) // steps
+         local y = u.y + (k * dy + steps // 2) // steps
+         local tile = x * 65536 + y
+@@ -1235,23 +1235,37 @@
+     end
+ end
+
+--- Stay on this side of the trees. Take at most two steps away
+--- from the closest visible soldier, using the same offsets as miners.
++-- Against a mixed attack, a two-tile step away from the front
++-- soldier can still leave the whole crew in bow range. Try exits
++-- four and six tiles along the main axis, then the short steps.
++local EXITS = {}
++for _, radius in ipairs({6, 4}) do
++    for side = -radius + 2, radius - 2, 2 do
++        for _, sign in ipairs({-1, 1}) do
++            EXITS[#EXITS+1] = {sign * radius, side}
++            EXITS[#EXITS+1] = {side, sign * radius}
++        end
++    end
++end
++for _, step in ipairs(STEPS) do EXITS[#EXITS+1] = step end
++
+ local function sidestep_cutters(memory, trees, front, foes)
+-    local threat, nearest
++    local threat, nearest, ranged
+     for _, id in ipairs(foes) do
+         local v = R.unit(id)
+         if v then
+             local dist = R.d2(v.x, v.y, front.x, front.y)
+             if not nearest or dist < nearest then threat, nearest = v, dist end
++            if (v.range or 0) >= 300 and dist * 10000 <= (v.range + 200)^2 then ranged = true end
+         end
+     end
+     if not threat then return end
+     local bx, by, best = nil, nil, nearest
+-    for _, step in ipairs(STEPS) do
++    local exits = ranged and nearest <= 2^2 and EXITS or STEPS
++    for _, step in ipairs(exits) do
+         local x, y = front.x + step[1], front.y + step[2]
+         local d = R.d2(x, y, threat.x, threat.y)
+-        if d > best and not trees[x * 65536 + y] and not through_trees(trees, front, x, y) then
++        if d > best and not trees[x * 65536 + y] and not through_trees(trees, front, x, y, 6) then
+             local tile = ai.tile(x, y)
+             if tile and (tile.continent or 0) > 0 and ai.reach(front.x, front.y, x, y)
+                     and R.travel_clear(memory, front, {x=x, y=y}, "return", true) then
+@@ -1293,7 +1307,8 @@
+     for _, u in ipairs(crew) do
+         local close = blocked and near(u, x, y, 1)
+         if (close or (not blocked and R.d2(u.x, u.y, tx, ty) >= 5^2))
+-                and not through_trees(trees, u, tx, ty) and ai.reach(u.x, u.y, tx, ty)
++                and not through_trees(trees, u, tx, ty, blocked and 7 or 4)
++                and ai.reach(u.x, u.y, tx, ty)
+                 and R.travel_clear(memory, u, {x=tx, y=ty}, "return", true) then
+             ids[#ids+1] = u.id
+             if #ids == 6 then break end
+@@ -1303,8 +1318,9 @@
+     local code, _, sent = R.return_crew(memory, ids, tx, ty)
+     if code == "ok" and sent == #ids then
+         D.note_cutter_return(memory, x, y)
++        local mode = blocked and (R.d2(x, y, tx, ty) > 2^2 and "run" or "step") or "home"
+         print(string.format("classic_lua cutters.pull at=%d,%d to=%d,%d mode=%s n=%d ids=%s foes=%d nearby=%d",
+-            x, y, tx, ty, blocked and "step" or "home", sent, table.concat(ids, ","), #foes, #crew))
++            x, y, tx, ty, mode, sent, table.concat(ids, ","), #foes, #crew))
+     end
+     -- Even a partial receipt can have moved a worker. End this review.
+     return true

@@ -165,3 +165,20 @@ commands. On 3935 seat two, save at 5,370,000 and 5,821,000 ms
 with the worker hold active, once after a full move and once after
 a sidestep. Reloading matched all 890 and 363 remaining ticks
 through 6,131,606 ms.
+
+I then reran [all 41 starts with the shipped scripts](results/classic_land_recovery_full_verify.csv),
+including the six above. The two batches named `crewtrue` and
+`crewproof` used identical code. The staged code for both players matched the intended
+versions. Two modules in the release differ from the tested files
+only in comments. All 491,273 recorded ticks
+and 807,189 commands matched the trial. Both economic reports
+and all 28 staffing comparisons also matched.
+
+There were 59 special labor requests and 210 hires using reserved
+food. A hire can follow an ordinary request. There were 106 moves
+home and 11 sidesteps, totalling 591 calls to individual workers
+including repeat calls. Five sidesteps were the first change
+from the old policy. Those crews lost eight of 19 cutters in one
+minute, compared with one of 75 for the 15 direct returns. The
+attacks differed. The [blocked route tests](CLASSIC_CREW_STEP.md)
+compare moves from the same saved positions.

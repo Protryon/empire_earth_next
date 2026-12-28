@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| Longer escape under covering fire | Trial only | [11 encounters and a 16-game screen](CLASSIC_CREW_STEP.md) | Hold. Earlier survival did not persist on the fresh starts. |
 | Pull one nearby wood crew out of a land raid | `1d8dd883e0` | [94 workers on 20 starts](CLASSIC_LAND_CREWS.md#did-those-particular-workers-survive) | Default. Ten-minute deaths fell from 48 to 16. Town-wide displacement is still a risk. |
 | Request a replacement when regular hiring is paused | `1d8dd883e0` | [Hiring decisions](CLASSIC_LABOR_RECOVERY.md) and [41 combined starts](CLASSIC_LAND_CREWS.md) | Default. Separate a request from an actual start. General improvement unconfirmed. |
 | Allow one hire against distant age savings in a severe shortage | `1d8dd883e0` | [Hiring and payment](CLASSIC_LABOR_RECOVERY.md) | Default. Combined staffing gaps fell. Age delay needs an independent check. |

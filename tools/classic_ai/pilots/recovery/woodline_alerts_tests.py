@@ -32,6 +32,16 @@ class WoodlineAlerts(unittest.TestCase):
             with self.assertRaises(ValueError):
                 list(audit.recalls([move, bad], 1, 1))
 
+    def test_runs_are_logged_separately_and_match_an_exit(self):
+        move, note = wave(1)
+        for x, y in ((18, 22), (18, 18), (16, 20), (12, 14)):
+            run = note.replace("at=18,25 home=", f"mode=run at={x},{y} to=")
+            self.assertEqual(len(list(audit.recalls([move, run], 1, 1))), 1)
+        for x, y in ((12, 18), (14, 18), (15, 18), (16, 22), (18, 19), (18, 24), (20, 18)):
+            bad = note.replace("at=18,25 home=", f"mode=run at={x},{y} to=")
+            with self.assertRaises(ValueError):
+                list(audit.recalls([move, bad], 1, 1))
+
     def test_require_the_actual_order(self):
         move, note = wave(5)
         for lines in ([note], wave(5, result="failed"), [move.replace("b=18", "b=19"), note],

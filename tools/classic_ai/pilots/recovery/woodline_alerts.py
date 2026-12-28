@@ -9,7 +9,7 @@ import inland_cutters as inland
 cover, stops = inland.cover, inland.stops
 
 
-def recalls(lines, seat, end):
+def recalls(lines, seat, end, *, wide_steps=False):
     """Match each reported crew to its own accepted move. Count people once per trip."""
     receipt = None
     last = {}
@@ -27,12 +27,19 @@ def recalls(lines, seat, end):
             # Early trials logged the destination under "home" even on a short step.
             target = r["to"] if "to" in r else r["home"]
             if "to" in r:
-                if r.get("mode") not in ("home", "step"):
+                mode = r.get("mode")
+                if mode not in ("home", "step", "run"):
                     raise ValueError(f"missing type of return at {ms}")
-                if r["mode"] == "step":
+                if mode != "home":
                     x, y = map(int, r["at"].split(","))
                     tx, ty = map(int, target.split(","))
-                    if not 0 < (tx - x) ** 2 + (ty - y) ** 2 <= 4:
+                    side, radius = sorted((abs(tx - x), abs(ty - y)))
+                    short = 0 < side**2 + radius**2 <= 4
+                    long = radius in (4, 6) and side < radius and side % 2 == 0
+                    # Wider pilots kept the original label until the new move had a name.
+                    if mode == "run" and not long:
+                        raise ValueError(f"invalid run at {ms}")
+                    if mode == "step" and not (short or (wide_steps and long)):
                         raise ValueError(f"invalid step at {ms}")
             key = ms, cover.retreat_audit.fingerprint(ids), ids[0], len(ids), target
             if (receipt != key or not 1 <= len(ids) <= 6 or len(ids) != len(set(ids))

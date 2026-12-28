@@ -2,6 +2,8 @@
 
 [Land raids and worker replacement](CLASSIC_LAND_CREWS.md) covers
 the new defaults, the 41-game comparison and the Game 6 rematch.
+[Escaping around trees](CLASSIC_CREW_STEP.md) follows workers when
+a forest blocks their route home.
 
 [Paying for Dark](CLASSIC_DARK_BALANCE.md) traces which purchases
 keep a Bronze army from advancing and tests how much gold a town
