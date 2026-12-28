@@ -1,0 +1,33 @@
+--- a/data/ai/classic_lua/army.lua
++++ b/data/ai/classic_lua/army.lua
+@@ -1572,6 +1572,30 @@
+     end
+     if view.era >= ERA.bronze and mission == 2 and target and target > 0 and not naval
+         and not domain and not preset and U.hire_for_jobs(memory) then
++        if view.era <= ERA.industrial then
++            local held, missing = 0, 0
++            for _, u in ipairs(sel.held) do
++                if domain_of(cls(u.type)) == "land" then held = held+1 end
++            end
++            for _, name in ipairs(sel.slots) do
++                if domain_of(cls(name)) == "land" then missing = missing+1 end
++            end
++            local room = math.max(0, 36 - held)
++            if missing > room then
++                local slots, marks, part = {}, {}, missing//2
++                for i, name in ipairs(sel.slots) do
++                    local land = domain_of(cls(name)) == "land"
++                    if land then part = part + room end
++                    if not land or part >= missing then
++                        if land then part = part-missing end
++                        slots[#slots+1] = name
++                        if sel.counter_picks then marks[#slots] = sel.counter_picks[i] end
++                    end
++                end
++                print(string.format("classic_lua army.resize held=%d old=%d left=%d", held, missing, room))
++                sel.slots, sel.counter_picks = slots, sel.counter_picks and marks
++            end
++        end
+         plan_battery(view, target, sel)
+     end
+     if mission ~= 2 then sel.counter_picks = nil end

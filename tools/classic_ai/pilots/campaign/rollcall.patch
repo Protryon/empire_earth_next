@@ -1,0 +1,43 @@
+--- a/data/ai/classic_lua/army.lua
++++ b/data/ai/classic_lua/army.lua
+@@ -1763,6 +1763,40 @@
+                 and muster(g) >= 12
+             if release and M.finish_battery(view, memory, g, list, used) then release = false end
+             if release then
++                if view.era >= ERA.bronze then
++                    local need, ids, seen = {}, {}, {}
++                    for _, sl in ipairs(g.slots) do need[sl.c] = (need[sl.c] or 0) + 1 end
++                    for _, u in ipairs(list) do
++                        if not used[u.id] and not G.committed[u.id] and domain_of(cls(u.type)) == "land" then
++                            ids[#ids+1] = u.id
++                        end
++                    end
++                    for _, id in ipairs(g.units) do seen[id] = true end
++                    local free, near, fit, exact, guns = 0, 0, 0, 0, 0
++                    if #ids > 0 then
++                        local c = ai.get(ids, {"id","player","inside","type","x","y","attack","action","hp","hp_max"})
++                        for i = 1, #ids do
++                            local id, name = c.id[i], c.type[i]
++                            if id and c.player[i] == memory.me and not c.inside[i] and not seen[id]
++                                    and (c.attack[i] or 0) > 0 then
++                                seen[id] = true
++                                free = free + 1
++                                if d2(c.x[i], c.y[i], view.town_x, view.town_y) <= 16^2 then
++                                    near = near + 1
++                                    if c.action[i] ~= "attack" and c.hp[i]*2 >= c.hp_max[i] then
++                                        fit = fit + 1
++                                        if TAC.SIEGE[name] then guns = guns + 1 end
++                                        if (need[name] or 0) > 0 then
++                                            exact, need[name] = exact+1, need[name]-1
++                                        end
++                                    end
++                                end
++                            end
++                        end
++                    end
++                    print(string.format("classic_lua army.reserve id=%d ready=%d missing=%d free=%d near=%d fit=%d guns=%d exact=%d alert=%d",
++                        g.id, #g.units, #g.slots, free, near, fit, guns, exact, M.dispatch.home_under_attack(memory) and 1 or 0))
++                end
+                 print(string.format("classic_lua army.release id=%d filled=%d cancelled=%d", g.id, #g.units, #g.slots))
+             end
+             if expired or release then
