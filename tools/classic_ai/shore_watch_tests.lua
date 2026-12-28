@@ -26,6 +26,9 @@ for id=1,12 do
 end
 units[2].gathers, units[3].action, units[4].inside = "gold", "move", 31
 units[5].held, units[6].x, units[7].x, units[8].x = "engine", 24, 28, 29
+-- The original withdrawal cases have no other drop site.
+R.drops = function() return {} end
+local gather = R.send_to_gather
 local moves, accept, visible = {}, false, true
 R.unit = function(id) return units[id] end
 R.travel_clear = function(m, u, site, kind, inspect)
@@ -33,6 +36,7 @@ R.travel_clear = function(m, u, site, kind, inspect)
     return u.id ~= 8
 end
 ai = {
+    shore = function() end,
     damage = function(_, name)
         assert(name == "citizen")
         return 100
@@ -117,6 +121,107 @@ rm.wanted.wood, view.time = 4, 220000
 place()
 assert(not rm.ashore and jobs[1]=="wood")
 
+
+-- Use a real gather receipt for each inland job. Other citizens can
+-- still take the group order home if the stand fills or dispatch objects.
+R.send_to_gather = gather
+memory.town_x, memory.town_y = 10, 20
+memory.t.behavior = {mining_limit=6}
+local checking, accepted, scans, blocked, budget = ai.seen, {}, 0, nil, 10
+local old_tree, safe = 300, 310
+R.drops = function(food)
+    assert(not food)
+    return {{x=10, y=20, built=true}}
+end
+R.danger_at = function(_, x) return x == 16 end
+R.travel_clear = function(_, u, site, kind, inspect)
+    assert(inspect)
+    if kind == "return" then return u.id ~= 8 end
+    assert(kind == "gather" and site.id == safe)
+    return blocked ~= u.id
+end
+ai.seen = function(q)
+    if q.category == "ship" then return checking(q) end
+    assert(q.armed and q.enemy and q.limit == 1)
+    return q.near[1] == 14 and {133} or {}
+end
+ai.resources = function(q)
+    assert(q.kind=="wood")
+    scans = scans + 1
+    return {301,302,303,304,305,safe}
+end
+for i,x in ipairs({13,14,15,16,12,11}) do
+    local id = i==6 and safe or i+300
+    units[id] = {id=id, x=x, y=20, kind="wood"}
+end
+rm.tree_losses = {[303]={avoid=700000}}
+ai.used = function() return budget, 1000 end
+ai.shore = function(x,y,opts)
+    assert(not opts.sea and y==20)
+    if x==30 then assert(opts.max==9) return x+1,y end
+    assert(opts.max==2)
+    if x==13 then return x+2,y end
+end
+ai.gatherers = function(include_workers)
+    assert(include_workers)
+    return {[old_tree]=4,[305]=6,[safe]=4}, {[1]=old_tree,[9]=old_tree,[10]=old_tree,[11]=old_tree}
+end
+ai.gather = function(ids, dest)
+    assert(#ids==1 and dest==safe)
+    if ids[1]==9 then return "busy", "guard", 0 end
+    accepted[#accepted+1] = ids[1]
+    return "ok", "none", 1
+end
+local function again(ms)
+    view.time = ms
+    R.begin_step(view)
+    review()
+end
+blocked = 10
+again(224000)
+assert(table.concat(accepted,",")=="1,11" and moves[#moves]=="9,10")
+assert(rm.shore_after==236000 and scans==1)
+assert(rm.cutting[1].tree==safe and rm.cutting[11].tree==safe and not rm.cutting[9])
+assert(R.gatherers(safe)==6 and R.gatherers(old_tree)==0)
+local prior = #moves
+again(228000)
+assert(#moves==prior and scans==1)
+again(236000)
+assert(#moves==prior+1 and moves[#moves]=="1,9,10,11" and #accepted==2)
+budget, blocked = 800, nil
+again(440000)
+assert(#moves==prior+2 and scans==1 and #accepted==2)
+
+-- An inland order must survive the next economy review. A different
+-- cutter can still fill a shortage. The delay ends at exactly 30 s.
+local rebalance = helper(helper(E.update, "assign_gatherers"), "rebalance")
+local function release(now, crossing)
+    local m = {t={personality={moves_per_cycle=1}}}
+    local state = R.state(m)
+    state.ashore = {[4]=180100}
+    if crossing then state.ashore[3] = 180100 end
+    state.lists.wood = {3, 4}
+    state.wanted.iron = 1
+    local stopped = {}
+    ai.stop = function(ids) stopped[#stopped+1] = ids[1] end
+    rebalance({time=now}, m, {[3]={action="gather"}, [4]={action="gather"}})
+    return table.concat(stopped,",")
+end
+assert(release(30099)=="3")
+assert(release(30099,true)=="")
+assert(release(30100)=="4")
+-- A worker already travelling to a full, safe tree occupies a slot.
+-- Keep that order without reissuing it or taking another place.
+budget = 10
+units[1].target = safe
+ai.gatherers = function()
+    return {[old_tree]=3,[305]=6,[safe]=6}, {[1]=safe,[9]=old_tree,[10]=old_tree,[11]=old_tree}
+end
+again(624000)
+assert(#accepted==2 and moves[#moves]=="9,10,11" and rm.ashore[1]==804000)
+assert(R.gatherers(safe)==6)
+units[1].target, budget = nil, 800
+
 -- Workers may still carry the last resource. Treat the target as
 -- authoritative both ways. A fresh order can also have no cargo.
 units[70] = {id=70, kind="wood"}
@@ -130,7 +235,8 @@ assert(job(71, "wood")=="iron" and job(72, "wood")=="food")
 assert(job(73, "iron")=="iron" and job(nil, "wood")=="wood")
 assert(not R.gather_kind({action="move", target=70, gathers="wood"}))
 units[1].target, units[2].target = 71, 70
-view.time = 224000
+rm.ashore = nil
+view.time = 640000
 R.begin_step(view)
 review()
 assert(moves[#moves]=="2,9,10,11" and not rm.ashore[1])

@@ -15,6 +15,8 @@ local M = {}
 
 M.HUNT_RANGE, M.HUNT_SLOTS = 45, 12
 M.SHORE_WOOD = 1250
+-- Keep surplus jobs on the coast closed longer than the walk to cover.
+M.SHORE_REST_MS, M.SHORE_WALK_MS = 180000, 30000
 
 -- Two full forage crews and enough wood to ease off hiring.
 M.OPENING_FOOD_WORKERS = 12
@@ -1275,10 +1277,10 @@ function M.cutter_lost(rm, id, killer, now)
         id, trip.tree, trip.time, danger[trip.tree].avoid))
 end
 
-local function nearby_trees(memory, tx, ty, losses, now, first)
+local function nearby_trees(memory, tx, ty, losses, now, first, max_haul)
     -- Normally use a stand close to a drop site. When a ship has
     -- closed the only nearby stand, allow the longer inland walk.
-    local radius, count, haul, clear = 30, 60, 8, 8
+    local radius, count, haul, clear = 30, 60, max_haul or 8, 8
     if first then radius, count, haul, clear = 60, 100, 18, 16 end
     local sites, drops = {}, {}
     for _, d in ipairs(M.drops(false)) do
@@ -1327,6 +1329,59 @@ local function inland_tree(memory, unit, first, tx, ty, losses, now)
     end)
     for _, t in ipairs(choices) do
         if ai.reach(unit.x, unit.y, t.x, t.y) and M.travel_clear(memory, unit, t, "gather", true) then return t end
+    end
+end
+
+-- Look for two extra tiles of clearance from the nearest explored
+-- shore, or get beyond coastal range. Keep a short walk to a drop.
+local function sheltered_tree(view, memory, worker, exposed, ship)
+    local x, y = view.town_x, view.town_y
+    local choices = M.memo("sheltered_" .. exposed.id, function()
+        if require("lib.groups").over_share(650) then return {} end
+        -- Check all coasts. A different fleet could face the other side.
+        local coast = {max=(ship.range + 99) // 100}
+        local sx, sy = ai.shore(exposed.x, exposed.y, coast)
+        if sx then
+            local shore = math.max(math.abs(sx - exposed.x), math.abs(sy - exposed.y))
+            coast.max = math.min(coast.max, shore + 1)
+        end
+        local safe, dispatch = {}, require("classic_lua.dispatch")
+        for _, tree in ipairs(nearby_trees(memory, x, y, memory.rm.tree_losses or {}, view.time, nil, 13)) do
+            if dispatch.in_core(memory, tree.x, tree.y)
+                    and d2(tree.x, tree.y, ship.x, ship.y) * 10000 > (ship.range + 350)^2
+                    and not ai.shore(tree.x, tree.y, coast) then safe[#safe + 1] = tree end
+        end
+        return safe
+    end)
+    local best, score
+    for _, t in ipairs(choices) do
+        local home = d2(t.x, t.y, x, y)
+        local walk = d2(worker.x, worker.y, t.x, t.y)
+        -- An active order already uses its slot. Prefer to finish that
+        -- walk, provided the same safety checks still pass.
+        local current = worker.target == t.id
+        local rank = current and -1 or home + walk
+        if walk <= 24^2 and (not score or rank < score)
+                and (current or has_room(memory, t))
+                and ai.reach(worker.x, worker.y, t.x, t.y)
+                and M.travel_clear(memory, worker, t, "gather", true) then
+            best, score = t, rank
+        end
+    end
+    return best
+end
+
+function M.redirect_cutter(view, memory, worker, exposed, ship)
+    local tree = sheltered_tree(view, memory, worker, exposed, ship)
+    if tree and tree.id == worker.target then
+        print(string.format("classic_lua cutters.keep worker=%d tree=%d foe=%d from=%d,%d dest=%d,%d",
+            worker.id, tree.id, ship.id, worker.x, worker.y, tree.x, tree.y))
+        return true
+    end
+    if tree and M.send_to_gather(memory, worker.id, tree) then
+        print(string.format("classic_lua cutters.inland worker=%d tree=%d foe=%d from=%d,%d dest=%d,%d",
+            worker.id, tree.id, ship.id, worker.x, worker.y, tree.x, tree.y))
+        return true
     end
 end
 

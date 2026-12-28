@@ -1167,6 +1167,12 @@ local function cutter(u)
     return u and u.held == "lua" and not u.inside and R.gather_kind(u) == "wood"
 end
 
+local function ashore(rm, id, now)
+    rm.ashore = rm.ashore or {}
+    rm.ashore[id] = now + R.SHORE_REST_MS
+    rm.shore_after = now + 12000
+end
+
 local function shelter_cutters(view, memory, rm, exposed, ship)
     local x, y, tx, ty = exposed.x, exposed.y, view.town_x, view.town_y
     if R.d2(x, y, tx, ty) < 6^2 or R.d2(ship.x, ship.y, tx, ty) <= R.d2(x, y, ship.x, ship.y) then return end
@@ -1180,13 +1186,23 @@ local function shelter_cutters(view, memory, rm, exposed, ship)
         end
     end
     if #ids == 0 then return end
+    -- On a second alarm give the cutter cover instead of another tree.
+    local home = {}
+    for _, id in ipairs(ids) do
+        if not (rm.ashore and (rm.ashore[id] or 0) > view.time)
+                and R.redirect_cutter(view, memory, R.unit(id), exposed, ship) then
+            ashore(rm, id, view.time)
+        else
+            home[#home+1] = id
+        end
+    end
+    ids = home
+    if #ids == 0 then return true end
     local code, _, sent = R.return_crew(memory, ids, tx, ty)
     -- A partial receipt cannot identify which workers moved. Avoid
     -- sending another order to the same crew during this review.
     if code ~= "ok" or sent ~= #ids then return true end
-    rm.shore_after = view.time + 12000
-    rm.ashore = rm.ashore or {}
-    for _, id in ipairs(ids) do rm.ashore[id] = view.time + 180000 end
+    for _, id in ipairs(ids) do ashore(rm, id, view.time) end
     print(string.format("classic_lua cutters.evade at=%d,%d home=%d,%d foe=%d crew=%d want=%d stock=%d n=%d ids=%s",
         x, y, tx, ty, ship.id, #rm.lists.wood, rm.wanted.wood, view.stock.wood, sent, table.concat(ids, ",")))
     return true

@@ -531,7 +531,15 @@ local function rebalance(view, memory, records)
     for _, r in ipairs(RES) do
         local keep_food = memory.spears and view.era == ERA.prehistoric and r == "food"
         while not keep_food and moves < max and #rm.lists[r] > rm.wanted[r] + 1 do
-            local id = rm.lists[r][#rm.lists[r]]
+            local list = rm.lists[r]
+            local k = #list
+            if r == "wood" and rm.ashore then
+                -- Do not stop a cutter in the middle of leaving naval fire.
+                local cutoff = view.time + R.SHORE_REST_MS - R.SHORE_WALK_MS
+                while k > 0 and (rm.ashore[list[k]] or 0) > cutoff do k = k - 1 end
+                if k == 0 then break end
+            end
+            local id = list[k]
             local u = records[id]
             if u == nil or u.category == "boat" or u.action == "build" then
                 break
