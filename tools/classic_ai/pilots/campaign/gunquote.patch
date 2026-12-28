@@ -1,0 +1,31 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1719,6 +1719,28 @@
+     local jobs = payable_units(view, memory, um)
+     room = fund(view, memory, jobs.workers, room, requested)
+     room = fund(view, memory, jobs.defense, room, requested)
++    if view.era >= ERA.bronze and view.era <= ERA.renaissance and view.time % 30000 < 1050 then
++        local name = lines[view.era][3]
++        local t = U.class_tech(view, name)
++        local price = U.cost(name)
++        local sites = U.producers(view, name, false)
++        local built, idle = 0, 0
++        for _, b in ipairs(sites) do
++            if b.built then
++                built = built + 1
++                if b.queue == 0 then idle = idle + 1 end
++            end
++        end
++        local reserve = P.reserve_share(view, memory)
++        local afford = P.can_afford(view, memory, price, 1, name)
++        local inc = view.income
++        print(string.format("classic_lua gun.quote age=%d name=%s army=%d room=%d workers=%d req=%d sites=%d built=%d idle=%d have=%d paid=%d tech=%s obsolete=%s enough=%s afford=%s reserve=%d fort=%s danger=%d price=%d,%d,%d,%d income=%d,%d,%d,%d",
++            view.era, name, view.army_count, room, workers, um.waiting[name] or 0, #sites, built, idle, U.count(name),
++            U.production(view, name), tostring(t and t.producible), tostring(t and t.obsolete), tostring(t and t.affordable),
++            tostring(afford), reserve or -1, tostring(R.known_fortification()), view.threat_strength,
++            price.wood or 0, price.iron or 0, price.gold or 0, price.stone or 0,
++            inc.wood or 0, inc.iron or 0, inc.gold or 0, inc.stone or 0))
++    end
+     if standing(view, memory, um, room, workers) then room = room - 1 end
+     if #jobs.later == 0 and start_battery(view, memory, um, room, workers) then room = room - 1 end
+     room = fund(view, memory, P.battery_queue(view.era, jobs.siege), room, requested)

@@ -1,0 +1,29 @@
+--- a/data/ai/classic_lua/army.lua
++++ b/data/ai/classic_lua/army.lua
+@@ -4633,7 +4633,17 @@
+     elseif #h > o.trend_n and h[1] > 0 and (h[1] - own) * 100 >= h[1] * o.trend_pct and foe * 2 >= own then
+         back = "attrition"
+     elseif own * 100 < (g.push_str or 0) * o.bleed_pct then
+-        back = "bled"
++        local press = view.era >= ERA.bronze and U.hire_for_jobs(memory)
++            and view.threat_strength == 0 and not M.dispatch.home_under_attack(memory)
++            and #g.units >= 12 and #g.units * 2 >= g.push_n
++            and own > 2 * foe and own * 3 >= g.push_str
++            and view.time - g.push_sent < o.out_ms and g.push_lead
++        if press and not g.press_until then
++            g.press_until = view.time + 120000
++            print(string.format("classic_lua push.press id=%d sent=%d alive=%d own=%d foe=%d at=%d,%d",
++                g.id, g.push_n, #g.units, own, foe, g.cx, g.cy))
++        end
++        if not press or view.time >= g.press_until then back = "bled" end
+     elseif view.time - (g.push_sent or 0) >= o.out_ms then
+         back = "time"
+     end
+@@ -4711,6 +4721,7 @@
+         str = str + (cols.hp[k] or 0) * (cols.attack[k] or 0)
+     end
+     g.push_n, g.push_sent, g.push_str = #take, view.time, str
++    g.push_lead = e.epoch and view.epoch >= e.epoch + 2 or nil
+     a.push_judge_t = view.time
+     log_members(g, view.epoch, "push")
+     print(string.format("classic_lua army.push sent=%d enemy=%d at=%d,%d town=%s own=%d army=%d towers=%d cit=%d/%d epoch=%d/%d guns=%d",

@@ -1,0 +1,5 @@
+seed,seat,control,trial,policy,end_ms,at_ms,decisions,departed,group,sent,alive,own,foe,xy,back_ms,reason,dead_120,lost_120,killed_120,exchange_120,citizens_120,buildings_120,towers_120,barriers_120,farms_120,other_buildings_120,by_tower_120,shooters_120,dealt_120,taken_120,dead_300,lost_300,killed_300,exchange_300,citizens_300,buildings_300,towers_300,barriers_300,farms_300,other_buildings_300,by_tower_300,shooters_300,dealt_300,taken_300
+3875,2,bowfirst,bowpress,bowfirst,11310056,7619021,0,7422029,40,26,21,141161,19935,"51,61",7619021,bled,0,0,0,0,0,0,0,0,0,0,0,5,42,60,1,60,300,240,0,0,0,0,0,0,1,10,777,177
+3875,2,bowfirst,bowpress,bowpress,11310056,7619021,4,7422029,40,26,21,141161,19935,"51,61",7680581,bled,5,300,310,10,0,6,0,0,2,4,0,21,3738,979,8,540,490,-50,3,7,0,0,3,4,3,21,5671,2012
+3875,2,bowfirst,bowlead,bowfirst,12600023,12385817,0,11601953,75,48,41,597264,39520,"63,77",12385817,bled,0,0,0,0,0,0,0,0,0,0,0,0,0,79,,,,,,,,,,,,,,
+3875,2,bowfirst,bowlead,bowlead,12600023,12385817,1,11601953,75,48,41,597264,39520,"63,77",12504833,bled,0,0,375,375,0,18,0,0,11,7,0,41,12516,0,,,,,,,,,,,,,,
