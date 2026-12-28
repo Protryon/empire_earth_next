@@ -2,7 +2,10 @@ diff --git a/data/ai/classic_lua/dispatch.lua b/data/ai/classic_lua/dispatch.lua
 index 7ee79c1fc0..f8d9f8c55e 100644
 --- a/data/ai/classic_lua/dispatch.lua
 +++ b/data/ai/classic_lua/dispatch.lua
-@@ -227,0 +228,54 @@ end
+@@ -225,6 +225,60 @@ function D.note_cutter_return(memory, x, y)
+     s.wood_return = {x=x, y=y, time=s.time}
+ end
+
 +-- Several deaths on the same assignment can leave a whole crew's
 +-- worth of vacancies. Do not keep sending replacements to a distant
 +-- patch without cover. A single casualty never closes a mine.
@@ -57,19 +60,37 @@ index 7ee79c1fc0..f8d9f8c55e 100644
 +    return not R.memo("dispatch_mine_" .. site.id, function() return mine_covered(site) end)
 +end
 +
-@@ -244,0 +299 @@ function D.worker_ready(memory, worker, site, kind)
+ -- Continue producing at home and at other safe patches during an
+ -- attack. Do not strip the town to staff a frontier job. A local crew
+ -- can still work at a remote settlement or repair a standing defence.
+@@ -242,6 +296,7 @@ function D.worker_ready(memory, worker, site, kind)
+         reason = "home"
+     else
+         reason = exposed(worker, site)
 +        if not reason and kind == "gather" and paused_mine(memory, worker, site) then reason = "losses" end
+     end
+     if reason then
+         report(memory, kind, reason, site.x, site.y)
 diff --git a/data/ai/classic_lua/militia.lua b/data/ai/classic_lua/militia.lua
 index e00038836f..109d1cb3cf 100644
 --- a/data/ai/classic_lua/militia.lua
 +++ b/data/ai/classic_lua/militia.lua
-@@ -1015,0 +1016 @@ function M.on_events(memory, events, time)
+@@ -1013,6 +1013,7 @@ function M.on_events(memory, events, time)
+             if enemy_guard_tower(memory, a) then
+                 R.note_tower(memory, a, time, e.unit)
+             end
 +            D.lost_miner(memory, e, a, time)
+             if memory.rm and memory.rm.mine_orders then memory.rm.mine_orders[e.unit] = nil end
+         end
+         if e.kind == "died" and memory.tower_hits[e.unit] ~= nil then
 diff --git a/tools/classic_ai/dispatch_tests.lua b/tools/classic_ai/dispatch_tests.lua
 index a30944eb37..ad4226c003 100644
 --- a/tools/classic_ai/dispatch_tests.lua
 +++ b/tools/classic_ai/dispatch_tests.lua
-@@ -374,0 +375,79 @@ print("Classic first-hit citizen alarm checks passed")
+@@ -372,3 +372,82 @@ do
+     assert(not D.offense_ready(state, "raid"))
+ end
+ print("Classic first-hit citizen alarm checks passed")
 +
 +-- Two losses close just the affected outpost to new workers.
 +do

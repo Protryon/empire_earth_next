@@ -2,7 +2,10 @@ diff --git a/data/ai/classic_lua/dispatch.lua b/data/ai/classic_lua/dispatch.lua
 index 7ee79c1fc0..483740a0b3 100644
 --- a/data/ai/classic_lua/dispatch.lua
 +++ b/data/ai/classic_lua/dispatch.lua
-@@ -227,0 +228,33 @@ end
+@@ -225,6 +225,39 @@ function D.note_cutter_return(memory, x, y)
+     s.wood_return = {x=x, y=y, time=s.time}
+ end
+
 +-- On an unprotected outpost, wait for a miner to reach the patch
 +-- before committing a whole crew to the same long walk. Existing
 +-- assignments still count while the miners are en route.
@@ -36,13 +39,25 @@ index 7ee79c1fc0..483740a0b3 100644
 +    return not R.memo("dispatch_mine_" .. site.id, function() return mine_ready(site) end)
 +end
 +
-@@ -244,0 +278 @@ function D.worker_ready(memory, worker, site, kind)
+ -- Continue producing at home and at other safe patches during an
+ -- attack. Do not strip the town to staff a frontier job. A local crew
+ -- can still work at a remote settlement or repair a standing defence.
+@@ -242,6 +275,7 @@ function D.worker_ready(memory, worker, site, kind)
+         reason = "home"
+     else
+         reason = exposed(worker, site)
 +        if not reason and kind == "gather" and wait_for_miners(memory, worker, site) then reason = "miners" end
+     end
+     if reason then
+         report(memory, kind, reason, site.x, site.y)
 diff --git a/tools/classic_ai/dispatch_tests.lua b/tools/classic_ai/dispatch_tests.lua
 index a30944eb37..21c54c2adc 100644
 --- a/tools/classic_ai/dispatch_tests.lua
 +++ b/tools/classic_ai/dispatch_tests.lua
-@@ -374,0 +375,82 @@ print("Classic first-hit citizen alarm checks passed")
+@@ -372,3 +372,85 @@ do
+     assert(not D.offense_ready(state, "raid"))
+ end
+ print("Classic first-hit citizen alarm checks passed")
 +
 +-- Two miners can approach. Only release the rest when the crew or
 +-- the defending force is close enough, even within this same step.
