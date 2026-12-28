@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| Count sea carriers and their free berths | `97074154e1` | [Two development replays and 12 fresh maps](CLASSIC_AIRCRAFT.md#carrier-results) | Default. Three seats launched on each path. All 27 extra launches came from one map, with a major land-defense failure on one side. |
 | Send free parked aircraft to scout after reserving army slots | `b6328be9cc` | [13 maps against a fixed opponent](CLASSIC_AIRCRAFT.md#parked-scout-results) | Default. Twelve seats launched scouts. Conventional shooters fell by ten. Repeated scouting requests had been supplying the Navy by accident. |
 | Launch aircraft from working bases and equip the first requested carrier | `222afeded8`, `d151d65d9a`, `4fb0cf4c85` | [Four replays, thirteen fresh maps and eight fixed-opponent comparisons](CLASSIC_AIRCRAFT.md#results) | Default. Ten of sixteen Earth seats launched a fighter, up from zero. The budget alone added one equipped seat. Some scout aircraft still stayed parked. |
 | Queue affordable ships without retiring workers for fleet targets | `8e44a372d5`, `72d9bedf67` | [Four replays and eight fresh starts](CLASSIC_FLEET_POPULATION.md#results) | Default. Removed 422 mistaken deletions in the replays and 13 on a fresh start. Watch for late army collapse and empty carriers on 48407. |

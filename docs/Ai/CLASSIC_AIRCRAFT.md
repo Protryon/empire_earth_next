@@ -421,3 +421,41 @@ same checks on openings, matched repeats, pauses and callback
 cost. Retain the correct deck count even if carrier availability
 remains too rare to judge the effect in combat. Leave the
 selection of a combat patrol for a separate experiment.
+
+### Carrier results
+
+All 48 ordinary games matched their profiled repeats on simulator
+commands and ticks. The duplicate controls agreed on all
+twelve maps. Twenty-one of 24 seat comparisons had identical
+commands and ticks across policies. Both on 48568 changed, as did
+the first on 48570.
+
+| By 45 minutes, seats under test | Prior | Count and cap |
+| --- | ---: | ---: |
+| Seats launching from a sea carrier | 3 | 3 |
+| Seats with a carrier fighter named in a hit | 1 | 2 |
+| Carrier fighters launched / seen parked | 11/14 | 38/42 |
+| Carrier fighters named in a hit | 4 | 30 |
+| All conventional aircraft launched / seen parked | 51/59 | 80/89 |
+| Conventional shooters after launch | 32 | 58 |
+
+All the increase in carrier launches came from **one map**, 48568.
+On each side the first differing order bought an Avenger. On
+48570 the first player's pending purchases changed at 510 seconds.
+At 624 seconds it chose a different gathering target. It never paid
+for an Avenger. On 48576 player one only one of four parked fighters
+flew on either path. The maximum order and deposit gaps stayed at
+154,360 and 480,023 ms. The step and micro peaks for the changed
+policy were 1,007,321 and 65,650 instructions in the 24 test seats.
+
+| Changed seat | Carrier launches | Citizen deaths | Gold + iron | Ending citizens | Ending army |
+| --- | --- | --- | --- | --- | --- |
+| 48568 p1 | 6 → 15 | 11 → 98 | 8,476 → 7,454 | 210 → 143 | 38 → 53 |
+| 48568 p2 | 4 → 22 | 19 → 19 | 10,712 → 12,376 | 167 → 117 | 64 → 34 |
+| 48570 p1 | 0 → 0 | 42 → 25 | 6,401 → 5,561 | 64 → 40 | 22 → 14 |
+
+For 48568 player one, 51 reports named a Centurion, 20 a guard
+tower and 11 a Gladiator as the last attacker. Replenishing the
+carrier worked, but the town needed a land defense. A change in
+recruitment can shift the entire war. These short games give no
+reliable estimate of the effect on wins.
