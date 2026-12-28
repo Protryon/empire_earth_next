@@ -223,6 +223,18 @@ M.town = town
 -- ---------------------------------------------------------------------------------------------------------------
 -- the gatherer lists (AddGatherer / RemoveGatherer / AddIdleGatherer / CitizenLost)
 
+-- A worker can be carrying the last resource while walking to the
+-- next one. Use the current gathering target when it identifies a job.
+function M.gather_kind(u)
+    if not u or u.action ~= "gather" then return end
+    local site = u.target and M.unit(u.target)
+    if site then
+        if site.kind then return site.kind end
+        if site.type == C.farm or site.type == C.robotic_farm then return "food" end
+    end
+    return u.gathers
+end
+
 function M.remove_gatherer(rm, id)
     if rm.mine_orders then rm.mine_orders[id] = nil end
     for _, list in pairs(rm.lists) do

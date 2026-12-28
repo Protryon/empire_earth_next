@@ -667,17 +667,7 @@ local function assign_gatherers(view, memory)
         local list = rm.lists[key]
         for k = #list, 1, -1 do
             local u = records[list[k]]
-            local kind = u ~= nil and u.action == "gather" and u.gathers or nil
-            if kind ~= nil and u.target ~= nil then
-                local t = R.unit(u.target)
-                if t ~= nil and t.kind ~= nil then
-                    kind = t.kind
-                elseif t ~= nil and (t.type == C.farm or t.type == C.robotic_farm) then
-                    -- A farm is a player building, so it lacks a neutral
-                    -- resource's kind. The worker may still carry wood.
-                    kind = "food"
-                end
-            end
+            local kind = u and u.gathers and R.gather_kind(u)
             if kind ~= nil and kind ~= key then
                 table.remove(list, k)
                 R.add_gatherer(rm, u.id, kind)

@@ -116,4 +116,23 @@ assert(jobs[1]=="wood")
 rm.wanted.wood, view.time = 4, 220000
 place()
 assert(not rm.ashore and jobs[1]=="wood")
+
+-- Workers may still carry the last resource. Treat the target as
+-- authoritative both ways. A fresh order can also have no cargo.
+units[70] = {id=70, kind="wood"}
+units[71] = {id=71, kind="iron"}
+units[72] = {id=72, type=require("classic_lua.tune").C.farm}
+local function job(target, carry)
+    return R.gather_kind({action="gather", target=target, gathers=carry})
+end
+assert(job(70, "iron")=="wood" and job(70)=="wood")
+assert(job(71, "wood")=="iron" and job(72, "wood")=="food")
+assert(job(73, "iron")=="iron" and job(nil, "wood")=="wood")
+assert(not R.gather_kind({action="move", target=70, gathers="wood"}))
+units[1].target, units[2].target = 71, 70
+view.time = 224000
+R.begin_step(view)
+review()
+assert(moves[#moves]=="2,9,10,11" and not rm.ashore[1])
+units[1].target, units[2].target = nil, nil
 print("Classic coastal wood crew checks passed")

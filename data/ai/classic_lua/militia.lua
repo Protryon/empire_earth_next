@@ -1164,7 +1164,7 @@ end
 -- A single naval volley can kill a whole stand before a damage event
 -- reaches us. Move only the local crew, leaving the other cutters at work.
 local function cutter(u)
-    return u and u.held == "lua" and u.action == "gather" and u.gathers == "wood" and not u.inside
+    return u and u.held == "lua" and not u.inside and R.gather_kind(u) == "wood"
 end
 
 local function shelter_cutters(view, memory, rm, exposed, ship)
