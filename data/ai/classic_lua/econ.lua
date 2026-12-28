@@ -348,7 +348,7 @@ local function split_by_demand(view, memory)
     activate_needed(view, memory)
     local gatherers = R.total_gatherers(rm)
     local tiers = view.demand
-    local nofood = view.era > ERA.nano
+    local nofood = R.automatic_fields(memory)
     local weight, total, food_short = {}, 0, false
     for _, r in ipairs(RES) do
         weight[r] = 0
@@ -452,7 +452,7 @@ local function update_wanted(view, memory)
             if need >= 0 then
                 local w = (need * gatherers * 2 + total) // (2 * total)   -- UMFloatToLong: round to nearest
                 if r == "food" then
-                    if view.era > ERA.nano then
+                    if R.automatic_fields(memory) then
                         w, need = 0, 0
                     end
                 elseif r ~= "wood" then
@@ -489,7 +489,7 @@ local function update_wanted(view, memory)
                 w = (w * p.surplus_cut_k + 500) // 1000
             elseif stock < p.low_stock then
                 local floor = ((p.floor_k[r] + (weights[r] or 0)) * gatherers + 500) // 1000
-                if r == "food" and view.era > ERA.nano then
+                if r == "food" and R.automatic_fields(memory) then
                     floor = 0
                 end
                 if w < floor then

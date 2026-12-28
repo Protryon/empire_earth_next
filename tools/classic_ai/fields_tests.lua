@@ -129,12 +129,15 @@ view.stock.food = 3390
 assert(choose(coast, {}) == nil)
 view.time = view.time + 60000
 assert(choose(full) == 55 and #calls == 1, "check for cleared land after the wait")
-farm, share = C.robotic_farm, 500
-memory.civ = {farm_type=farm}
+share = 500
 view.stock.food = 2070
-assert(choose(coast, {}) == nil, "use the current farm type and reserve only the pending share")
+assert(choose(coast, {}) == nil, "reserve only the pending share")
 view.stock.food = 2069
 assert(choose(coast, {}) == 55, "resume if the partial reserve is at risk")
+farm = C.robotic_farm
+memory.civ = {farm_type=farm}
+view.stock.food = 2070
+assert(choose(coast, {}) == 55, "an unstaffed robotic field is already productive")
 memory.civ = nil
 farm = C.farm
 memory.bm = nil

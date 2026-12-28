@@ -23,6 +23,12 @@ M.OPENING_FOOD_WORKERS = 12
 function M.food_limited(view, rm)
     return view.stock.wood >= 400 and #rm.lists.food <= M.OPENING_FOOD_WORKERS
 end
+
+-- The same decision applies to forage, hunt and ordinary field jobs.
+function M.automatic_fields(memory)
+    return memory.civ and memory.civ.farm_type == C.robotic_farm
+end
+
 M.RES = {"food", "wood", "stone", "gold", "iron"}
 local RES = M.RES
 local MINERALS = {stone = true, gold = true, iron = true}
@@ -1698,11 +1704,12 @@ function M.land_jobs(view, memory)
     -- step, before the assignment pass takes its own snapshot.
     local assigned = ai.gatherers()
     local patches, fields, hunt, wood = 0, 0, 0, 0
+    local manual = not M.automatic_fields(memory)
     for _, c in ipairs(rm.centres) do
         if c.active then
             for _, id in ipairs(c.u) do
                 local u = M.unit(id)
-                if u and (u.amount or 0) > 0 and (u.kind ~= "food" or view.era <= ERA.nano) then
+                if u and (u.amount or 0) > 0 and (u.kind ~= "food" or manual) then
                     local n = assigned[id] or 0
                     local open = patch_status(memory, origin, c, u, n, limit) == "open"
                     patches = patches + (open and limit or math.min(n, limit))
@@ -1710,7 +1717,7 @@ function M.land_jobs(view, memory)
             end
         end
     end
-    if view.era <= ERA.nano then
+    if manual then
         local farm = memory.civ and memory.civ.farm_type or C.farm
         for _, id in ipairs(M.of_type(farm)) do
             local u = M.unit(id)
@@ -1749,7 +1756,7 @@ end
 -- warnings the job search uses, without queuing work or consuming its
 -- rate-limited tower log. A route from town is a reference point only.
 function M.supply(view, memory)
-    if view.era < ERA.copper or view.era > ERA.nano or memory.t.deathmatch or view.town_x < 0 then return end
+    if view.era < ERA.copper or M.automatic_fields(memory) or memory.t.deathmatch or view.town_x < 0 then return end
     local over = require("lib.groups").over_share
     if over(750) then return end
     local rm = memory.rm

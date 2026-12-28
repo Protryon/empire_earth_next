@@ -102,7 +102,11 @@ objects[11].x = 30
 assert(target() == goal - 1, "a farm across the water needs a ferry")
 objects[11].x = 61
 view.epoch, view.era = 14, ERA.space
-assert(target() == goal - 10, "food jobs counted after food use ends")
+memory.civ = {farm_type=C.farm}
+assert(target() == goal, "an age change alone cannot fill ordinary farm jobs")
+memory.civ.farm_type = C.robotic_farm
+assert(target() == goal - 10, "food jobs counted after the robotic upgrade")
+memory.civ = nil
 view.epoch, view.era = 3, ERA.bronze
 view.population_cap = 40
 assert(target() == 18, "the small town must leave room for soldiers")

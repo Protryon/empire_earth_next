@@ -2109,7 +2109,15 @@ local function army_weights(view, memory)
     return weights
 end
 
+-- Granaries use the live upgrade when choosing a foundation (farm_type_in).
+-- A player advancing into Space can still depend on manual plots.
+local ROBOTIC_FARM_UPGRADE = 15036
+
 function P.forecast(view, memory)
+    if view.era >= ERA.space then
+        local upgrade = ai.techs{id = ROBOTIC_FARM_UPGRADE}[1]
+        CIV.state(memory).farm_type = upgrade and upgrade.researched and C.robotic_farm or C.farm
+    end
     P.adopt_requests(view, memory)
     local rm, p = R.state(memory), memory.t.personality
     P.spend_income(view, memory)
@@ -2219,6 +2227,8 @@ end
 -- can be nearly 30 seconds old when the builder chooses a site.
 function P.can_wait_for_fields(view, memory)
     local farm = memory.civ and memory.civ.farm_type or C.farm
+    -- A working robotic plot never has a gatherer.
+    if farm == C.robotic_farm then return false, " automatic=1" end
     local empty = 0
     for _, id in ipairs(ai.units{type = farm, built = true}) do
         if R.gatherers(id) == 0 then
@@ -4520,7 +4530,6 @@ function P.prepare_age(view, memory, needs)
         P.add_costs(memory, U.ledger_cost(C.citizen), wanted)
         civ.first_done = true
     end
-    civ.farm_type = C.farm   -- (EEGetFarmType: the robotic farm with its upgrade; not ported, Nano and later)
     if civ.schedule_advance then
         P.set_next_advance(view, memory, view.time, false)
         civ.epoch_t = view.time   -- (the epoch reached: ORDER_AFTER_MS counts from here)
