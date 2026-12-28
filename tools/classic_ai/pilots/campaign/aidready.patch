@@ -1,0 +1,30 @@
+--- a/data/ai/classic_lua/army.lua
++++ b/data/ai/classic_lua/army.lua
+@@ -3555,7 +3555,11 @@
+     local sent = 0
+     for k = #pk.groups, 1, -1 do
+         local g = a.groups[pk.groups[k]]
+-        if g ~= nil and not g.sea and not g.air and #g.units > 0 and g.phase ~= "wait" then
++        local early = g and g.phase == "wait" and g.role == "army" and g.mission == 3
++            and g.pkg == pk.town and g.task_town == pk.town and #g.units >= 12
++            and not g.crossing and not g.spaceship and not g.space and g.state ~= "fighting"
++            and view.era >= ERA.bronze and U.hire_for_jobs(memory)
++        if g ~= nil and not g.sea and not g.air and #g.units > 0 and (g.phase ~= "wait" or early) then
+             local gx, gy = g.cx or g.x, g.cy or g.y
+             local cx, cy = hull_closest(tw, gx, gy)
+             local dist = d2(cx, cy, gx, gy)
+@@ -3574,8 +3578,13 @@
+                     end
+                 end
+             end
+-            local p = not skip and next_post(g)
++            local p = not skip and (not early or muster(g) >= 12) and next_post(g)
+             if p then
++                if early then
++                    print(string.format("classic_lua army.relief id=%d town=%d units=%d cancelled=%d ms=%d at=%d,%d",
++                        g.id, pk.town, #g.units, #g.slots, view.time - g.phase_t, p.x, p.y))
++                    g.slots = {}
++                end
+                 g.combat = true
+                 g.phase = "task"
+                 set_place(g, "defend", p.x, p.y, GUARD_RADIUS + 6, 0)

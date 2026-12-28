@@ -513,6 +513,9 @@ end
 -- ComputeTownThreat: the threat (thousandths, 0..1000), the strongest enemy and, with fill, the threat points
 -- {x, y, enemy, own} on the hull (the Hard range 55 tiles, Medium 30, Easy 15)
 local function town_threat(memory, tw, fill)
+    -- Distance is squared from the closest point on this town. On land from Bronze,
+    -- fade the inside weights to zero at the edge of the response radius.
+    local fade = memory.cp and (memory.cp.era or 0) >= ERA.bronze and U.hire_for_jobs(memory)
     local range = T.by_difficulty(memory, 225, 900, 3025)
     local points = {}
     local function at(x, y)
@@ -542,11 +545,11 @@ local function town_threat(memory, tw, fill)
                     local px, py = hull_closest(tw, a.cx, a.cy)
                     local dist = d2(px, py, a.cx, a.cy)
                     if dist < range then
-                        local v = dist * a.strength // range
-                        sum = sum + v + a.strength
+                        local weight = (fade and range - dist or dist) * a.strength
+                        sum = sum + (fade and 2 * weight // range or a.strength + weight // range)
                         if fill then
                             local p = at(px, py)
-                            p.enemy = p.enemy + v
+                            p.enemy = p.enemy + (fade and 3 * weight // (2 * range) or weight // range)
                         end
                     end
                 end
@@ -564,11 +567,11 @@ local function town_threat(memory, tw, fill)
                 local px, py = hull_closest(tw, a.cx, a.cy)
                 local dist = d2(px, py, a.cx, a.cy)
                 if dist < OWN_ARMY_RANGE2 then
-                    local v = dist * a.strength // OWN_ARMY_RANGE2
-                    sum = sum - v
+                    local weight = (fade and OWN_ARMY_RANGE2 - dist or dist) * a.strength // OWN_ARMY_RANGE2
+                    sum = sum - weight
                     if fill then
                         local p = at(px, py)
-                        p.own = p.own + v
+                        p.own = p.own + weight
                     end
                 end
             end

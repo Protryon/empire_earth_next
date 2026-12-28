@@ -1,0 +1,36 @@
+--- a/data/ai/classic_lua/army.lua
++++ b/data/ai/classic_lua/army.lua
+@@ -513,6 +513,7 @@
+ -- ComputeTownThreat: the threat (thousandths, 0..1000), the strongest enemy and, with fill, the threat points
+ -- {x, y, enemy, own} on the hull (the Hard range 55 tiles, Medium 30, Easy 15)
+ local function town_threat(memory, tw, fill)
++    local near = memory.cp and (memory.cp.era or 0) >= ERA.bronze and U.hire_for_jobs(memory)
+     local range = T.by_difficulty(memory, 225, 900, 3025)
+     local points = {}
+     local function at(x, y)
+@@ -543,10 +544,11 @@
+                     local dist = d2(px, py, a.cx, a.cy)
+                     if dist < range then
+                         local v = dist * a.strength // range
++                        local local_value = near and (range - dist) * a.strength
+                         sum = sum + v + a.strength
+                         if fill then
+                             local p = at(px, py)
+-                            p.enemy = p.enemy + v
++                            p.enemy = p.enemy + (near and 3 * local_value // (2 * range) or v)
+                         end
+                     end
+                 end
+@@ -565,10 +567,11 @@
+                 local dist = d2(px, py, a.cx, a.cy)
+                 if dist < OWN_ARMY_RANGE2 then
+                     local v = dist * a.strength // OWN_ARMY_RANGE2
++                    local cover = near and (OWN_ARMY_RANGE2 - dist) * a.strength // OWN_ARMY_RANGE2 or v
+                     sum = sum - v
+                     if fill then
+                         local p = at(px, py)
+-                        p.own = p.own + v
++                        p.own = p.own + cover
+                     end
+                 end
+             end

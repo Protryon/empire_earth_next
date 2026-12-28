@@ -1,5 +1,8 @@
 # Classic AI campaign
 
+[Where to send defenders](CLASSIC_RELIEF_POSTS.md) compares pressure
+on the town, guard positions and the cost of early relief.
+
 [Choosing targets in a mixed fight](CLASSIC_MIXED_TARGETS.md)
 compares counter recommendations with actual weapon modifiers.
 [Column size](CLASSIC_COLUMN_SIZE.md) and [lending reserves](CLASSIC_RESERVE_ESCORTS.md)

@@ -1,0 +1,18 @@
+--- a/data/ai/classic_lua/army.lua
++++ b/data/ai/classic_lua/army.lua
+@@ -3587,7 +3587,14 @@
+                 end
+                 g.combat = true
+                 g.phase = "task"
+-                set_place(g, "defend", p.x, p.y, GUARD_RADIUS + 6, 0)
++                local radius = GUARD_RADIUS + 6
++                if view.era >= ERA.bronze and U.hire_for_jobs(memory) and view.town_x >= 0
++                        and d2(p.x, p.y, view.town_x, view.town_y) > 16^2 then
++                    radius = 6
++                    print(string.format("classic_lua army.close id=%d town=%d n=%d at=%d,%d home=%d,%d",
++                        g.id, pk.town, #g.units, p.x, p.y, view.town_x, view.town_y))
++                end
++                set_place(g, "defend", p.x, p.y, radius, 0)
+                 sent = sent + 1
+             end
+         end
