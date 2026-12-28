@@ -380,3 +380,94 @@ losses and displacement of the army. Compare the raw and
 income-adjusted exchange. This can confirm a production fix.
 A victory claim needs long games and a separate comparison with
 any food changes.
+
+### Standard ship results
+
+**Keep the purchase rule for Standard Space games.** It put
+a corvette, capital ship or fighter into play for **20 of 24**
+seats, up from four. The difference appeared on both Low and
+High resources. Combat effectiveness still needs work. Most
+extra aircraft died to missile towers.
+
+The [paired results](results/classic_standard_ships.csv)
+follow the plan above. All 48 games repeated with identical
+openings, orders, simulation checks and results under the meter
+(258,917 checks and 331,410 commands in the originals).
+Peak charges were 1,096,370 per strategy step and 106,830
+per micro step. No exclusions. All eight control seats matched
+their mirrors. On 50605 the earlier finish capped both
+comparisons at 78m48s. Every other test reached 90 minutes.
+A count below is **seats**, except where marked.
+
+| Through the common finish | Mirror | Protected purchase |
+| --- | ---: | ---: |
+| Combat ship by 60 minutes | 4 | 16 |
+| Combat ship by finish, Low | 2/12 | 11/12 |
+| Combat ship by finish, High | 2/12 | 9/12 |
+| Surface combat ship | 1 | 4 |
+| Fighter, including parked | 4 | 17 |
+| Carrier | 9 | 21 |
+| Fighter seen outside after parking | 4 | 14 |
+| Surface combat ship or observed fighter departure | 4 | 17 |
+| Space combat ship credited with a kill or lost to the enemy | 3 | 13 |
+| Space combat ship credited with a kill | 3 | 6 |
+
+On the primary measure 11 maps improved, one tied and none
+fell. Mean gain per map was 66.7 percentage points, median
+50, two-sided sign test 0.001. Removing the best map left
+63.6 points. A carrier by itself earned no credit.
+
+A further 21 instrumented replays covered every tested seat
+with a fighter in a fleet census. Each reproduced its original.
+The [flight meter](CLASSIC_AIRCRAFT.md#check-before-rollout)
+saw 11 of 11 parked fighters leave in the mirror and 30 of 37
+with the rule. All observed departures moved. Seven and 26
+respectively appeared in an enemy hit report. An unmetered
+seat has no observed departure. Leave its flight figures blank
+rather than inferring what happened between fleet censuses.
+
+### What the first ship cost
+
+| Combined over the 24 seats | Mirror | Protected purchase |
+| --- | ---: | ---: |
+| Orders for carriers / fighters / corvettes | 13 / 11 / 2 | 28 / 38 / 4 |
+| Catalog price of those orders | 9,850 | 26,100 |
+| Replacement value of units killed by the fleet | 850 | 2,595 |
+| Replacement value of fleet losses | 2,100 | 9,100 |
+| Fighters lost to missile towers / all fighter losses | 5 / 6 | 22 / 26 |
+| Enemy workers killed by the fleet | 1 | 1 |
+| Citizen hires by minute 30 | 1,572 | 1,571 |
+| Land workers alive at minute 30 | 1,593 | 1,593 |
+| Land workers alive at last census | 1,378 | 1,389 |
+| Citizen deaths to the enemy | 910 | 952 |
+| Army at last census | 899 | 808 |
+| Credited gold and iron | 493,953 | 492,700 |
+| Credited resources excluding wood | 586,644 | 588,267 |
+| Wood added to stockpiles | 522,215 | 512,391 |
+
+One of the 26 losses had no credited enemy. The 25 others
+include two to anti-aircraft tanks and one to a fighter as
+well as the 22 to towers. No capital ships were ordered.
+Count active deaths, including engine callbacks outside the
+normal strategy step. On 50608 a worker entered a building
+while still carrying a fighter as the last attacker. Excluding
+that off-map event leaves ten actual fleet kills against eight.
+
+Army size fell on seven maps and rose on five. On Low it fell
+from 516 to 394, on High it rose from 383 to 414. Citizen losses
+fell from 432 to 380 on Low and rose from 478 to 572 on High.
+The raw military exchange across **all** forces rose by 14,410,
+with seven maps up and five down. Weighting it by actual deposits
+gave +14,491. Removing wood accumulation gave +12,298 and
+removing all stockpile growth gave +16,567. Neither the aggregate
+exchange nor the production check establishes a win advantage.
+
+In the table file, `a_` is the mirror and `b_` the changed
+seat. Times are game milliseconds. `through` caps orders and
+deaths. `census_ms` is the last common sample for stock and
+deposit comparisons. Use `credit_metal`, `credit_nonwood`
+and `by_deposits` for delivery-based results. The shorter
+`metal`, `nonwood` and `relative` fields use the old census
+income measure. `fleet_hurt_value` includes citizens.
+`ship_value` counts military victims only. `flight_meter`
+records whether a repeat supplied the five-second observations.
