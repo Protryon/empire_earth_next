@@ -158,4 +158,22 @@ subgroup("space",{"corvette"})
 request("corvette",1)
 train()
 assert(#orders == 1 and view.receipts.defense == 1)
+
+-- Planet fighters appear among soldiers even while parked. Ordinary
+-- passengers and already assigned aircraft stay out of the free pool.
+local free = upvalue(upvalue(create, "select_units"), "free_pool")
+types.fighter.speed, types.infantry.speed, types.corvette.speed = 1, 1, 1
+local reports = {
+    army_own = {
+        {id=1, type="infantry", held="engine", inside=14},
+        {id=2, type="fighter", held="engine", inside=17},
+        {id=3, type="fighter", held="lua", inside=17},
+        {id=4, type="corvette", held="engine", inside=17},
+    },
+    army_ships = {},
+    army_air = {{id=5, type="fighter", held="engine", inside=19}},
+}
+function R.memo(key) return assert(reports[key],key) end
+local pool, ids = free()
+assert(#ids == 2 and pool[2] and pool[5], "only parked planes are available")
 print("Fleet maintenance and population checks passed")

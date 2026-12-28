@@ -158,8 +158,9 @@ local function free_pool(memory)
     local ours = memory ~= nil and pool_set(memory) or nil
     for _, src in ipairs({own_military(), own_ships(), own_air()}) do
         for _, u in ipairs(src) do
-            -- (an aircraft parked in its airport or carrier is free too)
-            if (u.held == "engine" or (ours ~= nil and ours[u.id])) and (u.inside == nil or src == own_air())
+            -- Parked planet fighters come from the soldier roster.
+            if (u.held == "engine" or (ours ~= nil and ours[u.id]))
+                    and (u.inside == nil or src == own_air() or cls(u.type).planet_spaceship)
                     and (cls(u.type).speed or 0) > 0 then
                 pool[u.id] = u
                 list[#list + 1] = u
