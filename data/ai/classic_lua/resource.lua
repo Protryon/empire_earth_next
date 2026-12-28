@@ -14,6 +14,7 @@ local C = T.C
 local M = {}
 
 M.HUNT_RANGE, M.HUNT_SLOTS = 45, 12
+M.SHORE_WOOD = 1250
 
 -- Two full forage crews and enough wood to ease off hiring.
 M.OPENING_FOOD_WORKERS = 12

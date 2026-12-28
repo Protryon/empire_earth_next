@@ -565,6 +565,14 @@ local IDLE_A_PASS = 12   -- the idle citizens placed a pass (every 10 s; the res
 
 local function assign_idle_gatherers(view, memory, idle)
     local rm = R.state(memory)
+    -- Keep recently recalled cutters available for other jobs. Only
+    -- skip surplus wood trips while the stock and crew are sufficient.
+    if rm.ashore then
+        for id, until_ms in pairs(rm.ashore) do
+            if view.time >= until_ms then rm.ashore[id] = nil end
+        end
+        if not next(rm.ashore) then rm.ashore = nil end
+    end
     for k, u in ipairs(idle) do
         if k > IDLE_A_PASS then
             break
@@ -582,7 +590,11 @@ local function assign_idle_gatherers(view, memory, idle)
         for _, r in ipairs(order) do
             local res
             if r == "wood" then
-                res, pause = R.find_forest_target(view, memory, 1, u)
+                if rm.ashore and rm.ashore[u.id] and view.stock.wood >= R.SHORE_WOOD and #rm.lists.wood >= rm.wanted.wood then
+                    pause = true
+                else
+                    res, pause = R.find_forest_target(view, memory, 1, u)
+                end
             end
             if not res and (r ~= "wood" or not pause) then
                 res = R.find_resource_target(view, memory, r, u, false)
