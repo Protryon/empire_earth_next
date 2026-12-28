@@ -1,0 +1,57 @@
+--- a/data/ai/classic_lua/dispatch.lua
++++ b/data/ai/classic_lua/dispatch.lua
+@@ -195,7 +195,7 @@
+
+ -- Check the approach as well as the destination. Do not trap somebody
+ -- already in range by prohibiting a move directly away from the shooter.
+-local function exposed(u, site)
++local function exposed(u, site, space)
+     local dx, dy = site.x - u.x, site.y - u.y
+     local len2 = dx*dx + dy*dy
+     if len2 == 0 then return end
+@@ -203,14 +203,20 @@
+         local ox, oy = foe.x - u.x, foe.y - u.y
+         local along = ox*dx + oy*dy
+         if along > 0 then
++            local r2 = space and foe.land and math.max(foe.r2, space) or foe.r2
+             if along >= len2 then
+-                if d2(foe.x, foe.y, site.x, site.y) <= foe.r2 then return "site" end
++                if d2(foe.x, foe.y, site.x, site.y) <= r2 then return "site" end
+             else
+                 local cross = ox*dy - oy*dx
+-                if cross * cross <= foe.r2 * len2 then return "approach" end
++                if cross * cross <= r2 * len2 then return "approach" end
+             end
+         end
+     end
++end
++
++-- Leave room for land raiders to move while an extra cutter walks.
++function D.extra_cutter(worker, tree)
++    return exposed(worker, tree, 9^2)
+ end
+
+ -- Continue producing at home and at other safe patches during an
+--- a/data/ai/classic_lua/econ.lua
++++ b/data/ai/classic_lua/econ.lua
+@@ -586,6 +586,20 @@
+             end
+             if not res and (r ~= "wood" or not pause) then
+                 res = R.find_resource_target(view, memory, r, u, false)
++            end
++            if res and r == "wood" and view.era >= ERA.bronze and not memory.t.deathmatch
++                    and D.home_under_attack(memory) and view.stock.wood >= memory.t.personality.surplus
++                    and #rm.lists.wood >= rm.wanted.wood then
++                local site = res.x and res or R.unit(res.id)
++                local why = site and D.extra_cutter(u, site)
++                if why then
++                    if rm.held_wood_at ~= view.time then
++                        rm.held_wood_at = view.time
++                        print(string.format("classic_lua wood.hold worker=%d crew=%d want=%d stock=%d why=%s",
++                            u.id, #rm.lists.wood, rm.wanted.wood, view.stock.wood, why))
++                    end
++                    res, pause = nil, true
++                end
+             end
+             if res ~= nil then
+                 sent = R.send_to_gather(memory, u.id, res)

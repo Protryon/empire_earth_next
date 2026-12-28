@@ -1,0 +1,21 @@
+--- a/data/ai/classic_lua/econ.lua
++++ b/data/ai/classic_lua/econ.lua
+@@ -582,7 +582,17 @@
+         for _, r in ipairs(order) do
+             local res
+             if r == "wood" then
+-                res, pause = R.find_forest_target(view, memory, 1, u)
++                if view.era >= ERA.bronze and not memory.t.deathmatch and D.home_under_attack(memory)
++                        and view.stock.wood >= memory.t.personality.surplus and #rm.lists.wood >= rm.wanted.wood then
++                    pause = true
++                    if rm.held_wood_at ~= view.time then
++                        rm.held_wood_at = view.time
++                        print(string.format("classic_lua wood.hold worker=%d crew=%d want=%d stock=%d",
++                            u.id, #rm.lists.wood, rm.wanted.wood, view.stock.wood))
++                    end
++                else
++                    res, pause = R.find_forest_target(view, memory, 1, u)
++                end
+             end
+             if not res and (r ~= "wood" or not pause) then
+                 res = R.find_resource_target(view, memory, r, u, false)

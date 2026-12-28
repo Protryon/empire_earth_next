@@ -1,0 +1,71 @@
+# Extra cutters during a home attack
+
+Classic counts a limited set of forest jobs when deciding how many
+workers to train. A second pass assigns idle workers to any available
+resource. In a rich town with busy or unsafe mines, the last choice
+is often wood. The number already cutting can be several times the
+target. On 3886 the first check found 67 cutters for a target of 15.
+
+## Two pilots
+
+Both started with the same four difficult positions from the broad
+[volley comparison](results/classic_volley_scope.csv). These were
+full Prehistoric starts with the same opening on both sides of each
+pair. The first changed wood decisions came much later. Both trials
+start at Bronze or later during a home alarm, with a surplus of wood
+and the requested cutter count already filled. Neither changes an
+existing job, the worker target, or spending.
+
+* [Hold the fallback](../../tools/classic_ai/pilots/campaign/guardwood.patch)
+  skips the extra trip. The worker can still take a different job.
+* [Check the approach](../../tools/classic_ai/pilots/campaign/guardroom.patch)
+  keeps the normal search and rejects an extra trip toward a visible
+  land threat within nine tiles of the destination or straight route.
+  A longer weapon keeps its normal margin. An escape in the opposite
+  direction remains available. The segment is an estimate of the walk.
+
+[Full results](results/classic_extra_cutter_pilots.csv) and
+[matched windows](results/classic_extra_cutter_windows.csv) include
+both sides. Each trial has a different intervention clock. Compare
+within a row. A new decision is logged once per pass, so its count
+is neither the number of people involved nor actual lost trips.
+
+| First ten minutes | Idle workers per sample | Non-wood deliveries | Civilian combat deaths | Military exchange |
+| --- | ---: | ---: | ---: | ---: |
+| Hold the fallback | 0.81 → 6.93 | 29,017 → 29,868 | 44 → 61 | −2,445 → −2,355 |
+| Check the approach | 1.24 → 1.78 | 25,975 → 26,903 | 69 → 58 | −4,300 → −4,630 |
+
+Across the full games, the fallback hold averaged +17,538 in lead
+without wood with a median of −65. On 3882 alone it gained 91,878.
+It gained military exchange on all four but saved fewer civilians
+on the median map. On 3885 both towns had zero land workers at the
+last common sample. An unfinished game can still be a collapse.
+
+The approach check averaged +12,255 in lead without wood, median
++14,751. Raw exchange gained 9,765 on average and 9,430 at the
+median. Adjusting for both economies excluding stored wood gave
++9,252 and +9,771. Three games had fewer civilian deaths. A loss
+on 3883 became a timeout with 92 land workers still alive at the
+common clock.
+
+## Sending new workers and protecting old ones
+
+Twenty minutes after the first approach check, total civilian deaths
+rose from 101 to 127. On 3886 alone, cutter deaths rose from 30 to
+69. Of those 69, 63 had delivered at least once. Matching the ID to
+a previous delivery or the first ID of an accepted order showed that
+68 were already present when the test began. A missing delivery does
+not establish that a worker was new. Longbows accounted for 21 deaths.
+A change to idle assignments cannot by itself protect an active crew.
+
+For reproduction apply the patches to `guardaim` in the [table
+study](CLASSIC_TABLE_STARTS.md), using 3882, 3883, 3885 and 3886.
+Run [wood_fallback.py](../../tools/classic_ai/pilots/recovery/wood_fallback.py)
+on the run directory, a new output path and the paired results.
+It verifies the ticks up to the first `wood.hold` and uses the
+same end for both seats. Job columns sum observations every 30 game
+seconds. Divide by observations for average headcount. Civilian
+counts exclude off-map deaths and require an enemy killer. A worker
+can change jobs during the interval. These are pilot results on a
+discarded movement rule. The check needs a separate trial with the
+current formation orders.
