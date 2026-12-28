@@ -34,7 +34,18 @@ COVERAGE = {
     48108: Start("Small", "Planets Earth", 2, "Hard", 14, "Deathmatch", 30),
 }
 
-STARTS = COVERAGE | {n: COVERAGE[48108]._replace(minutes=20) for n in range(48203, 48207)}
+SCOUTS = {
+    48301: Start("Small", "Continental", 2, "Medium", 0, "Standard - Low", 150),
+    48302: Start("Small", "Continental", 2, "Medium", 0, "Standard - High", 150),
+    48303: Start("Small", "Small Islands", 2, "Hard", 3, "Standard - High", 90),
+    48304: Start("Medium", "Large Islands", 2, "Medium", 3, "Standard - High", 90),
+    48305: Start("Small", "Large Islands", 2, "Medium", 7, "Standard - High", 75),
+    48306: Start("Small", "Continental", 2, "Hard", 7, "Standard - High", 75),
+    48307: COVERAGE[48106]._replace(minutes=45),
+    48308: COVERAGE[48108],
+}
+
+STARTS = COVERAGE | SCOUTS | {n: COVERAGE[48108]._replace(minutes=20) for n in range(48203, 48207)}
 
 
 # Take the reading after the original callback and before logging the charge. Only use in a repeat.
