@@ -258,6 +258,39 @@ def first_change(logs, ticks, seat, end):
     return delta, "other", (), commands
 
 
+def copper_crew(lines, seat, end):
+    """Follow the first optional Copper site for two minutes in its own game."""
+    start = store = wait = None
+    crew = set()
+    sent = grants = 0
+    for ms, verb, body in crew_step.cover.events(lines, seat, end):
+        if start is None:
+            if verb == "next.print" and body.startswith("classic_lua town.copper "):
+                start, store = ms, crew_step.cover.kv(body)["store"]
+        elif ms >= start + 120000:
+            break
+        elif verb == "next.cmd" and body.startswith("garrison "):
+            order = crew_step.cover.kv(body)
+            if order["a"] == store and order["result"] == "ok":
+                sent += int(order["n"])
+                # Group orders expose only the first ID and a digest.
+                crew.add(int(order["first"]))
+        elif verb == "next.garrison_fill":
+            fill = crew_step.cover.kv(body)
+            if fill["id"] == store and int(fill["done"]):
+                grants += int(fill["n"])
+        elif verb == "next.print" and body.startswith("classic_lua promote.wait "):
+            if crew_step.cover.kv(body)["id"] == store:
+                wait = ms - start
+    fields = dict(copper_start=start, copper_store=store, copper_sent=None, copper_known=None,
+                  copper_grants=None, copper_lost=None, copper_off_map=None, copper_wait_ms=wait)
+    if start is not None and start + 120000 <= end:
+        crew_result = crew_step.cover.outcomes(lines, seat, start, start + 119999, crew)
+        fields.update(copper_sent=sent, copper_known=len(crew), copper_grants=grants,
+                      copper_lost=crew_result["combat_dead"], copper_off_map=crew_result["off_map"])
+    return fields
+
+
 def worker_flow(lines, seat, score):
     """Actual metal loads and naval worker losses, ending at the common census."""
     end = score["sample_ms"]
@@ -336,6 +369,7 @@ def effects(base, trial, seed, seat, prices):
             "deposited_gold", "deposited_iron", "deposited_food", "deposited_wood", "deposited_stone",
         )}
         record.update(worker_flow(lines, seat, score))
+        record.update(copper_crew(lines, seat, row["end_ms"]))
         record.update(relative_less_stored=exchange_less_stored(score))
         record.update(nonwood=score["deposited"] - score["deposited_wood"],
                       change_ms=start, first=kind, first_order=order, crew=",".join(map(str, ids)))

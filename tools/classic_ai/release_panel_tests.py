@@ -259,6 +259,27 @@ class Attribution(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "before"):
             report.first_change([[], [self.hire]], [self.ticks, [b"hash ms=1 bad"]], 1, 1100)
 
+    def test_optional_promotion_counts_only_its_own_orders_and_known_citizens(self):
+        lines = [
+            "EE-AI 1000 p1 next next.print classic_lua town.copper store=10 workers=7",
+            "EE-AI 1000 p1 next next.cmd garrison n=1 a=100 first=5 result=ok",
+            "EE-AI 1000 p1 next next.cmd garrison n=1 a=10 first=2 result=failed",
+            "EE-AI 1000 p1 next next.cmd garrison n=2 a=10 first=3 result=ok",
+            "EE-AI 1000 p1 next next.garrison_fill id=10 n=3 done=1",
+            "EE-AI 1001 p1 next next.garrison_fill id=11 n=4 done=1",
+            "EE-AI 1001 p1 next next.garrison_fill id=10 n=3 done=0",
+            "EE-AI 1002 p1 next next.death unit=citizen x=1 y=2 id=3 killer=2:archer:s",
+            "EE-AI 1003 p1 next next.cmd garrison n=1 a=10 first=4 result=ok",
+            "EE-AI 1003 p1 next next.print classic_lua promote.wait id=10",
+            "EE-AI 1004 p1 next next.death unit=citizen x=-10000 y=-10000 id=4 killer=2:archer:s",
+            "EE-AI 121000 p1 next next.cmd garrison n=1 a=10 first=6 result=ok",
+        ]
+        self.assertEqual(report.copper_crew(lines, 1, 121000),
+                         dict(copper_start=1000, copper_store="10", copper_sent=3, copper_known=2,
+                              copper_grants=3, copper_lost=1, copper_off_map=1, copper_wait_ms=3))
+        self.assertIsNone(report.copper_crew(lines, 2, 121000)["copper_start"])
+        self.assertIsNone(report.copper_crew(lines, 1, 120999)["copper_sent"])
+
     def test_copper_marker_requires_a_matching_first_accepted_order(self):
         prefix = "EE-AI 1000 p1 next next."
         move = prefix + "cmd garrison n=1 a=19 b=0 result=ok | f=1"
