@@ -17,6 +17,21 @@ def note(ms, message, seat=1):
 
 
 class DispatchTests(unittest.TestCase):
+    def test_finish_state_follows_the_candidate_even_after_the_common_cutoff(self):
+        row = dict(seed=7, last_sample_ms=30000, end_ms=60500, result="cap", military_exchange=0,
+                   net_advantage=0, deposit_net_advantage=0, finish_sample_ms=60000, finish_workers=20,
+                   enemy_finish_workers=0, finish_army=17, enemy_finish_army=1)
+        row.update({prefix + key: 8 for key in panel.BOTH for prefix in ("", "enemy_")})
+        with tempfile.TemporaryDirectory() as tmp, patch.object(panel.territory_rows, "deliveries", return_value={}), \
+                patch.object(panel, "strategy_metrics", return_value={}):
+            folder = Path(tmp)
+            (folder / "trace").touch()
+            (folder / "game.log").touch()
+            info = panel.exchange_row(row, folder, 2, "trial", {})
+        self.assertEqual((info["sample_ms"], info["workers"], info["army"]), (30000, 8, 8))
+        self.assertEqual((info["finish_sample_ms"], info["finish_workers"], info["finish_army"]), (60000, 0, 1))
+        self.assertEqual((info["enemy_finish_workers"], info["enemy_finish_army"]), (20, 17))
+
     def test_progress_credits_confirmed_hits_and_observes_expiry(self):
         lines = [
             note(0, "fort.volley group=1 target=24 gun=19"),

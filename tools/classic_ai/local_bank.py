@@ -197,14 +197,19 @@ def row(folder, seed, policy, until, prices):
     _, players, series, epochs = duel.read(folder / "game.log", fields=fields)
     result = position(folder, seed, policy, until, prices, players, series, epochs)
     result.update(first_sample_ms=series[1][0]["ms"], last_sample_ms=series[1][until]["ms"])
-    # A town can collapse after its paired game ends. Record the last
-    # regular sample on timeouts without shifting the shared cutoff.
-    cap = max(series[1]) if result["result"] == "cap" else None
-    result["cap_sample_ms"] = series[1][cap]["ms"] if cap is not None else None
+    # The last regular sample describes the outcome. A town can still
+    # collapse after the shared cutoff. Preserve cap-only columns for
+    # the older reports that summarize timeouts separately.
+    last = max(t for t, sample in series[1].items() if sample["ms"] <= result["end_ms"])
+    capped = result["result"] == "cap"
+    result["finish_sample_ms"] = series[1][last]["ms"]
+    result["cap_sample_ms"] = result["finish_sample_ms"] if capped else None
     has_fields = any(e["event"] in ("granary", "fields") for e in fields)
     for player, prefix in ((1, ""), (2, "enemy_")):
         for key in ("workers", "boats", "buildings", "army", "strength", "epoch"):
-            result[prefix + "cap_" + key] = series[player][cap][key] if cap is not None else None
+            final = series[player][last][key]
+            result[prefix + "finish_" + key] = final
+            result[prefix + "cap_" + key] = final if capped else None
         # Only a full opening has the first planting at each site.
         # Leave these cells blank for logs without field instrumentation.
         counts = duel.game_log.field_summary(fields, player, series[player][until]["ms"])

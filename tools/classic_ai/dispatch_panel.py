@@ -189,6 +189,9 @@ def exchange_row(row, folder, seat, label, prices, *, start_ms=None):
     result = dict(seed=row["seed"], seat=seat, policy=label, sample_ms=end, end_ms=row["end_ms"],
                   result=row["result"], **strategy_metrics(row),
                   deposit_net_advantage=row["deposit_net_advantage"])
+    # These counts describe each game's own finish and stay outside
+    # the paired deltas. Seat orientation was already applied above.
+    result.update({k: v for k, v in row.items() if k.startswith(("finish_", "enemy_finish_"))})
     for prefix in ("", "enemy_"):
         for key in BOTH:
             # Resumed logs lack the first planting at existing granaries.
