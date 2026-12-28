@@ -87,7 +87,21 @@ FLIGHTS[48564] = FLIGHTS[48543]
 FLIGHTS.update({n: FLIGHTS[48540 if n % 2 else 48542]._replace(minutes=45)
                 for n in range(48565, 48577)})
 
-STARTS = COVERAGE | SCOUTS | FLEETS | FLIGHTS | {n: COVERAGE[48108]._replace(minutes=20) for n in range(48203, 48207)}
+# All are two-seat fixtures so the opposing policy can stay fixed.
+FARMS = {
+    **{n: COVERAGE[48108]._replace(difficulty="Hard" if n % 2 else "Medium")
+       for n in range(48601, 48605)},
+    **{n: COVERAGE[48108]._replace(kind="Planets Earth" if n % 2 else "Continental",
+                                  resources="Standard - High") for n in range(48605, 48609)},
+    **{n: COVERAGE[48108]._replace(kind="Planets Earth" if n % 2 else "Continental",
+                                  epoch=13, minutes=40) for n in range(48609, 48613)},
+    48613: COVERAGE[48108]._replace(kind="Continental"),
+    48614: COVERAGE[48108]._replace(kind="Continental", difficulty="Medium"),
+    48615: SCOUTS[48302]._replace(epoch=3, minutes=30),
+    48616: FLIGHTS[48543],
+}
+
+STARTS = COVERAGE | SCOUTS | FLEETS | FLIGHTS | FARMS | {n: COVERAGE[48108]._replace(minutes=20) for n in range(48203, 48207)}
 
 
 # Take the reading after the original callback and before logging the charge. Only use in a repeat.
@@ -142,7 +156,25 @@ end
 """
 
 
-def prepare(out, overlay, profile, flights=False, opponent=None, seat=1):
+# Observe the live upgrade independently of the AI's cached tech tree.
+FARM_METER = b"""
+local step = M.step
+function M.step(view, memory)
+    local result = step(view, memory)
+    if view.time % 30000 < 1026 and memory.civ and memory.rm then
+        local tech = ai.techs{id=15036}[1]
+        print(string.format("coverage.fields era=%d robot=%d plan=%d ordinary=%d automatic=%d want=%d",
+            view.era, tech and tech.researched and 1 or 0,
+            memory.civ.farm_type == "b_robotic_farm" and 1 or 0,
+            #ai.units{type="b_farm", built=true}, #ai.units{type="b_robotic_farm", built=true},
+            memory.rm.wanted.food))
+    end
+    return result
+end
+"""
+
+
+def prepare(out, overlay, profile, flights=False, opponent=None, seat=1, farms=False):
     def metered(path, folder):
         if not profile:
             return path
@@ -152,7 +184,7 @@ def prepare(out, overlay, profile, flights=False, opponent=None, seat=1):
         wrapper = out / folder
         shutil.copytree(path, wrapper, ignore=lambda _, names: [
             n for n in names if n != "lib" and not n.endswith(".lua")])
-        meter = METER + (FLIGHT_METER if flights else b"")
+        meter = METER + (FLIGHT_METER if flights else b"") + (FARM_METER if farms else b"")
         (wrapper / "main.lua").write_bytes(main.removesuffix(b"return M") + meter + b"\nreturn M\n")
         return wrapper
 
@@ -183,7 +215,7 @@ def run(args, seed, role, profile):
     out.mkdir(parents=True)
     seat = getattr(args, "candidate_seat", None)
     opponent = args.sources / "prior" if seat and role != "prior" else None
-    prepare(out, args.sources / role, profile, seed in FLIGHTS, opponent, seat)
+    prepare(out, args.sources / role, profile, seed in FLIGHTS, opponent, seat, farms=seed in FARMS)
     env = duel.copper.game_env(out / "scripts")
     env["EE_AI_EXP"] = "deposits,spending"
     sim = duel.sim
@@ -281,6 +313,32 @@ def purchases(commands, rows):
         row[key] += int(cmd["n"])
 
 
+def field_sample(row, event):
+    f = duel.game_log.kv(event)
+    row["field_samples"] += 1
+    row["field_mismatch"] += int(f["plan"] != f["robot"])
+    row["field_manual"] = int(f["ordinary"])
+    row["field_automatic"] = int(f["automatic"])
+    if int(f["era"]) >= 14 and f["robot"] == "0" and row["field_manual"] > 0:
+        row["field_unupgraded"] += 1
+        row["field_wanted"] += int(int(f["want"]) > 0)
+
+
+def farm_economy(series):
+    # Census credits include automatic income that bypasses the worker deposit log.
+    food = metal = dry = samples = 0
+    for ms, s in series:
+        f, _, _, g, i = map(int, s["got"].split("/"))
+        food += f
+        metal += g + i
+        if ms >= 600000 and not int(s["result"]) and int(s["buildings"]):
+            samples += 1
+            dry += int(int(s["stock"].split("/")[0]) < 50)
+    last = series[-1][1]
+    return dict(food=food, metal=metal, low_food=dry, economy_samples=samples,
+                workers_end=int(last["citizens"]), army_end=int(last["army"]), unfinished=int(last["unfinished"]))
+
+
 def activity(lines, players, profiled):
     """Track gaps while a seat still has workers and a building. A dead seat cannot stall."""
     stats = {p: dict(order_gap=0, deposit_gap=0, orders=0, deposits=0, ship_ms=None, docks=0,
@@ -289,7 +347,8 @@ def activity(lines, players, profiled):
              for p in players}
     hangars = {p: Flights() for p in players}
     for p in players:
-        stats[p]["hangar_samples"] = 0
+        stats[p].update(hangar_samples=0, field_samples=0, field_mismatch=0, field_manual=0,
+                        field_automatic=0, field_unupgraded=0, field_wanted=0, granaries=0, citizen_deaths=0)
     last = {p: dict(orders=0, deposits=0) for p in players}
     commands = []
     for line in lines:
@@ -305,6 +364,8 @@ def activity(lines, players, profiled):
             if " result=ok " in event + " ":
                 last[p]["orders"] = ms
                 item["orders"] += 1
+                if " next.cmd build " in event and " a=52 " in event:
+                    item["granaries"] += 1
                 if " next.cmd explore " in event:
                     order = duel.game_log.kv(event)
                     if order["n"] == "1":
@@ -321,6 +382,12 @@ def activity(lines, players, profiled):
             for key in ("order", "deposit"):
                 name = key + "_gap"
                 item[name] = max(item[name], ms - last[p][key + "s"])
+        elif " next.death unit=" in event:
+            item["citizen_deaths"] += int(duel.game_log.kv(event)["unit"] in ("citizen", "female_citizen"))
+        elif " next.print coverage.fields " in event:
+            if not profiled:
+                raise ValueError("unexpected farm observations")
+            field_sample(item, event)
         elif " next.print coverage.hangar " in event:
             item["hangar_samples"] += 1
         elif " next.print coverage.plane " in event:
@@ -391,6 +458,10 @@ def inspect(folder, seed, start, profiled):
     for p in seats:
         frames = [r for sample in report["samples"] for r in sample["players"] if r["index"] == p]
         row = stats[p]
+        if seed in FARMS:
+            if profiled and not row["field_samples"]:
+                raise ValueError("missing farm observations")
+            row.update(farm_economy(samples[p]))
         row.update(civ=players[p]["civ"], naval=max(x["naval"] for x in frames), air=max(x["air"] for x in frames),
                    army=max(x["army"] for x in frames), epoch=frames[-1]["epoch"], ticks=len(ticks),
                    outcome=report["outcome"], winners=",".join(map(str, report["winners"])), end_ms=end)
@@ -428,8 +499,9 @@ def compare(folder, seed, profile=True):
             row = dict(seed=seed, role=role, seat=seat, profile_match=matched)
             for name, value in stats.items():
                 flight = name.startswith(("space_", "air_", "deck_")) or name == "hangar_samples"
-                if flight or name.endswith(("_calls", "_peak")):
-                    if matched and (not flight or seed in FLIGHTS):
+                field = name.startswith("field_")
+                if field or flight or name.endswith(("_calls", "_peak")):
+                    if matched and (not flight or seed in FLIGHTS) and (not field or seed in FARMS):
                         row[name] = games[1][1][seat][name]
                 else:
                     row[name] = value

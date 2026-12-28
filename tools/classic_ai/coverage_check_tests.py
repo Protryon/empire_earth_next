@@ -157,6 +157,35 @@ class CoverageCheck(unittest.TestCase):
         self.assertEqual((row["air_launched"], row["deck_launched"], row["space_launched"]), (5, 4, 1))
         self.assertEqual((row["air_engaged"], row["deck_engaged"], row["space_engaged"]), (2, 1, 1))
 
+    def test_upgrade_and_field_count_follow_the_actual_seat(self):
+        observations = [
+            "EE-AI 5 p1 next next.print coverage.fields era=13 robot=0 plan=0 ordinary=7 automatic=0 want=5",
+            "EE-AI 6 p1 next next.print coverage.fields era=14 robot=0 plan=0 ordinary=7 automatic=0 want=4",
+            "EE-AI 7 p1 next next.print coverage.fields era=14 robot=0 plan=0 ordinary=7 automatic=0 want=0",
+            "EE-AI 8 p1 next next.print coverage.fields era=14 robot=1 plan=0 ordinary=0 automatic=7 want=0",
+        ]
+        with self.assertRaisesRegex(ValueError, "unexpected farm"):
+            coverage.activity(observations, [1], False)
+        calls = [f"EE-AI 1 p1 next next.print coverage.call {name} used=100 budget={limit}"
+                 for name, limit in (("init", 2000000), ("step", 2000000), ("micro", 300000))]
+        row = coverage.activity(calls + observations, [1], True)[0][1]
+        self.assertEqual((row["field_samples"], row["field_mismatch"]), (4, 1))
+        self.assertEqual((row["field_manual"], row["field_automatic"]), (0, 7))
+        self.assertEqual((row["field_unupgraded"], row["field_wanted"]), (2, 1))
+
+    def test_farm_income_includes_food_credited_outside_deposits(self):
+        sample = dict(result="0", stock="10/99/1/1/1", buildings="2", citizens="5", army="3", unfinished="1")
+        vals = coverage.farm_economy([(30000, dict(sample, got="11/20/10/5/1")),
+                                     (600000, dict(sample, got="90/10/0/4/2"))])
+        self.assertEqual((vals["food"], vals["metal"], vals["low_food"], vals["economy_samples"]), (101, 12, 1, 1))
+        orders = [
+            "EE-AI 56 p1 next next.cmd build n=1 a=52 b=76 result=ok reason=none",
+            "EE-AI 57 p1 next next.cmd build n=1 a=52 b=77 result=failed reason=none",
+            "EE-AI 66 p2 next next.death unit=female_citizen",
+        ]
+        rows = coverage.activity(orders, [1, 2], False)[0]
+        self.assertEqual((rows[1]["granaries"], rows[2]["granaries"], rows[2]["citizen_deaths"]), (1, 0, 1))
+
     def test_paid_queues_use_accepted_quantities_and_the_same_window(self):
         receipts = []
         for ms, tech, paid in [(0, 15010, 3), (7, 15005, 1), (12, 15001, 1), (15, 15006, 1),
