@@ -1,0 +1,151 @@
+diff --git a/data/ai/classic_lua/dispatch.lua b/data/ai/classic_lua/dispatch.lua
+index 7ee79c1fc0..f8d9f8c55e 100644
+--- a/data/ai/classic_lua/dispatch.lua
++++ b/data/ai/classic_lua/dispatch.lua
+@@ -227,0 +228,54 @@ end
++-- Several deaths on the same assignment can leave a whole crew's
++-- worth of vacancies. Do not keep sending replacements to a distant
++-- patch without cover. A single casualty never closes a mine.
++local REPEAT_MS, REST_MS = 90000, 600000
++
++function D.lost_miner(memory, e, enemy, time)
++    local state = memory.dispatch
++    local orders = memory.rm and memory.rm.mine_orders
++    local id = orders and orders[e.unit]
++    if not state or not id or not memory.t or memory.t.deathmatch or not memory.town_x or memory.town_x < 0
++            or not e.x or e.x < 0 or not enemy or not enemy.player or enemy.player <= 0
++            or enemy.player == memory.me or (memory.allies or {})[enemy.player] then return end
++    local site = ai.unit(id)
++    if not site or home(memory, site.x, site.y, FRONT) then return end
++    local losses = state.mine_losses or {}
++    state.mine_losses = losses
++    for _, key in ipairs(ai.keys(losses)) do
++        if time - losses[key].last > REST_MS then losses[key] = nil end
++    end
++    local hit = losses[id] or {}
++    if hit.last and time - hit.last <= REPEAT_MS then
++        if time >= (hit.until_ms or 0) then
++            print(string.format("classic_lua mine.pause patch=%d kind=%s at=%d,%d", id, site.kind, site.x, site.y))
++        end
++        hit.until_ms = time + REST_MS
++    end
++    hit.last = time
++    losses[id] = hit
++end
++
++local function mine_covered(site)
++    for _, id in ipairs(ai.units{category="building", built=true, near={site.x, site.y, 9}}) do
++        local u = R.unit(id)
++        if u and (u.attack or 0) > 0 and (u.range or 0) > 0 and u.type:find("tower")
++                and 10000 * d2(u.x, u.y, site.x, site.y) <= u.range^2 then return true end
++    end
++    local cover = 0
++    for _, u in ipairs(R.memo("dispatch_guards", soldiers)) do
++        if d2(u.x, u.y, site.x, site.y) <= 10^2 and ai.reach(u.x, u.y, site.x, site.y) then
++            cover = cover + 1
++            if cover >= 2 then return true end
++        end
++    end
++    return false
++end
++
++local function paused_mine(memory, worker, site)
++    local state = memory.dispatch
++    local hit = state.mine_losses and state.mine_losses[site.id]
++    if not hit or state.time >= (hit.until_ms or 0) or home(memory, site.x, site.y, FRONT)
++            or d2(worker.x, worker.y, site.x, site.y) <= 4^2 then return false end
++    return not R.memo("dispatch_mine_" .. site.id, function() return mine_covered(site) end)
++end
++
+@@ -244,0 +299 @@ function D.worker_ready(memory, worker, site, kind)
++        if not reason and kind == "gather" and paused_mine(memory, worker, site) then reason = "losses" end
+diff --git a/data/ai/classic_lua/militia.lua b/data/ai/classic_lua/militia.lua
+index e00038836f..109d1cb3cf 100644
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1015,0 +1016 @@ function M.on_events(memory, events, time)
++            D.lost_miner(memory, e, a, time)
+diff --git a/tools/classic_ai/dispatch_tests.lua b/tools/classic_ai/dispatch_tests.lua
+index a30944eb37..ad4226c003 100644
+--- a/tools/classic_ai/dispatch_tests.lua
++++ b/tools/classic_ai/dispatch_tests.lua
+@@ -374,0 +375,79 @@ print("Classic first-hit citizen alarm checks passed")
++
++-- Two losses close just the affected outpost to new workers.
++do
++    local m = {me=1, allies={[3]=true}, town_x=50, town_y=50,
++               t={personality={},behavior={mining_limit=6}}}
++    local site = unit(700,"resource",0,90,50)
++    local other = unit(701,"resource",0,92,53)
++    site.kind,site.amount = "stone",10000
++    other.kind,other.amount = "stone",10000
++    local c = unit(702,"citizen",1,50,52)
++    local tower = unit(703,"building",1,82,50)
++    tower.type, tower.range, tower.built = "b_guard_tower_copper",799,true
++    local g = unit(704,"soldier",1,83,50)
++    local h = unit(705,"soldier",1,84,50)
++    local foe = unit(706,"soldier",2,90,50)
++    local towers = {}
++    seen, guards, jobs, fail = {}, {}, {}, false
++    ai.units = function(q)
++        if q.category == "soldier" then return guards end
++        assert(q.category=="building" and q.built and q.near[1]==90)
++        return towers
++    end
++    local function begin(time)
++        view.time = time
++        R.begin_step(view)
++        D.observe(view,m,{})
++    end
++    local function held(time)
++        begin(time)
++        local ok, why = D.worker_ready(m,c,site,"gather")
++        return not ok and why=="losses"
++    end
++    local function death(time, worker, x)
++        begin(time)
++        local rm = R.state(m)
++        rm.mine_orders = {[worker]=site.id}
++        require("classic_lua.militia").on_events(m,
++            {{kind="died", type="female_citizen", unit=worker, killer=foe.id, x=x or 85, y=51}}, time)
++        assert(not rm.mine_orders[worker])
++    end
++    death(1000,710,-10000)
++    foe.player=3
++    death(2000,711)
++    foe.player=2
++    m.t.deathmatch=true
++    death(3000,712)
++    m.t.deathmatch=false
++    m.town_x=65
++    death(4000,713)
++    m.town_x=50
++    assert(not m.dispatch.mine_losses)
++    death(5000,714)
++    assert(not held(5001))
++    death(95001,715)
++    assert(not held(95002))
++    death(185001,716)
++    assert(held(185002))
++    R.state(m).centres = {{active=true,u={700}}, {active=true,u={701}}}
++    assert(R.find_resource_target(view,m,"stone",c,false)==other)
++    assert(D.worker_ready(m,c,site,"repair"))
++    local prior=orders
++    assert(not R.send_to_gather(m,c.id,site) and orders==prior)
++    c.x,c.y=86,50
++    assert(not held(185003))
++    c.x=85
++    assert(held(185004))
++    towers={tower.id}
++    assert(held(185005))
++    tower.range=800
++    assert(not held(185006))
++    towers,guards={},{g.id,h.id}
++    h.hp=49
++    assert(held(185007))
++    h.hp=50
++    assert(not held(185008))
++    guards={}
++    assert(held(785000))
++    assert(not held(785001) and R.send_to_gather(m,c.id,site))
++end

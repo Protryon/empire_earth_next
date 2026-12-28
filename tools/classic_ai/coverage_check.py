@@ -191,6 +191,15 @@ PLOT_CREWS = {
 }
 STARTS.update(PLOT_CREWS)
 
+# Stage the first workers at a mineral outpost. The final two are
+# Deathmatch controls with different terrain.
+MINE_APPROACH = {
+    **{n: HUNTS[n - 1600]._replace(minutes=110) for n in range(50701, 50709)},
+    50709: COVERAGE[48106],
+    50710: COVERAGE[48108],
+}
+STARTS.update(MINE_APPROACH)
+
 
 # Take the reading after the original callback and before logging the charge. Only use in a repeat.
 METER = b"""

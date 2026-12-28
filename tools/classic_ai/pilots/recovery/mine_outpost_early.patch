@@ -1,0 +1,127 @@
+diff --git a/data/ai/classic_lua/dispatch.lua b/data/ai/classic_lua/dispatch.lua
+index 7ee79c1fc0..483740a0b3 100644
+--- a/data/ai/classic_lua/dispatch.lua
++++ b/data/ai/classic_lua/dispatch.lua
+@@ -227,0 +228,33 @@ end
++-- On an unprotected outpost, wait for a miner to reach the patch
++-- before committing a whole crew to the same long walk. Existing
++-- assignments still count while the miners are en route.
++local function mine_ready(site)
++    for _, id in ipairs(ai.units{category="citizen", near={site.x, site.y, 4}}) do
++        local u = R.unit(id)
++        if u and not u.inside and u.action == "gather" and u.target == site.id
++                and d2(u.x, u.y, site.x, site.y) <= 4^2 then return true end
++    end
++    for _, id in ipairs(ai.units{category="building", built=true, near={site.x, site.y, 9}}) do
++        local u = R.unit(id)
++        if u and (u.attack or 0) > 0 and (u.range or 0) > 0 and u.type:find("tower")
++                and 10000 * d2(u.x, u.y, site.x, site.y) <= u.range^2 then return true end
++    end
++    local cover = 0
++    for _, u in ipairs(R.memo("dispatch_guards", soldiers)) do
++        if d2(u.x, u.y, site.x, site.y) <= 10^2 and ai.reach(u.x, u.y, site.x, site.y) then
++            cover = cover + 1
++            if cover >= 2 then return true end
++        end
++    end
++    return false
++end
++
++local function wait_for_miners(memory, worker, site)
++    if not site.id or (site.kind ~= "stone" and site.kind ~= "gold" and site.kind ~= "iron")
++            or not memory.t or memory.t.deathmatch or not memory.town_x or memory.town_x < 0
++            or home(memory, site.x, site.y, FRONT) or d2(worker.x, worker.y, site.x, site.y) <= 12^2
++            or (worker.action == "gather" and worker.target == site.id)
++            or R.gatherers(site.id) < 2 then return false end
++    return not R.memo("dispatch_mine_" .. site.id, function() return mine_ready(site) end)
++end
++
+@@ -244,0 +278 @@ function D.worker_ready(memory, worker, site, kind)
++        if not reason and kind == "gather" and wait_for_miners(memory, worker, site) then reason = "miners" end
+diff --git a/tools/classic_ai/dispatch_tests.lua b/tools/classic_ai/dispatch_tests.lua
+index a30944eb37..21c54c2adc 100644
+--- a/tools/classic_ai/dispatch_tests.lua
++++ b/tools/classic_ai/dispatch_tests.lua
+@@ -374,0 +375,82 @@ print("Classic first-hit citizen alarm checks passed")
++
++-- Two miners can approach. Only release the rest when the crew or
++-- the defending force is close enough, even within this same step.
++do
++    local m = {me=1, town_x=50, town_y=50, t={personality={},behavior={mining_limit=6}}}
++    local far = unit(700, "resource", 0, 88, 50)
++    far.kind, far.amount = "stone", 10000
++    local home = unit(701, "resource", 0, 53, 54)
++    home.kind, home.amount = "stone", 10000
++    local a = unit(702,"citizen",1,52,50)
++    local b = unit(703,"citizen",1,52,50)
++    local c = unit(704,"citizen",1,52,50)
++    local tower = unit(705,"building",1,80,50)
++    tower.type, tower.range, tower.built = "b_guard_tower_copper", 799, true
++    local g = unit(706,"soldier",1,81,50)
++    local h = unit(707,"soldier",1,82,50)
++    seen, guards, jobs, fail = {}, {}, {}, false
++    local near, towers = {}, {}
++    ai.units = function(q)
++        if q.category == "soldier" then return guards end
++        assert(q.near and q.near[1]==far.x and q.near[2]==far.y)
++        if q.category == "citizen" then return near end
++        assert(q.category=="building" and q.built)
++        return towers
++    end
++    local function begin()
++        view.time = view.time + 15000
++        R.begin_step(view)
++        D.observe(view,m,{})
++    end
++    local function held()
++        begin()
++        local ok, why = D.worker_ready(m,c,far,"gather")
++        return not ok and why=="miners"
++    end
++    begin()
++    R.state(m).centres = {{active=true,u={700}}, {active=true,u={701}}}
++    assert(R.send_to_gather(m,a.id,far))
++    assert(R.send_to_gather(m,b.id,far))
++    local prior = orders
++    assert(not R.send_to_gather(m,c.id,far) and orders==prior)
++    assert(R.gatherers(far.id)==2)
++    assert(R.find_resource_target(view,m,"stone",c,false)==home)
++    assert(D.worker_ready(m,c,far,"repair"))
++    for _,kind in ipairs({"iron","gold","stone"}) do
++        far.kind=kind
++        assert(held())
++    end
++    far.kind="wood"
++    assert(not held())
++    far.kind="stone"
++    m.t.deathmatch=true
++    assert(not held())
++    m.t.deathmatch=false
++    c.x=76
++    assert(not held())
++    c.x=52
++    m.town_x=63
++    assert(not held())
++    m.town_x=50
++    assert(held())
++    near={a.id}
++    a.action,a.target,a.x="gather",home.id,85
++    assert(held())
++    a.target,a.x=far.id,83
++    assert(held())
++    a.x=84
++    assert(not held())
++    near,towers={},{tower.id}
++    assert(held())
++    tower.range=800
++    assert(not held())
++    towers,guards={},{g.id,h.id}
++    h.hp=49
++    assert(held())
++    h.hp=50
++    assert(not held())
++    guards={}
++    assert(held())
++    jobs[b.id]=nil
++    assert(not held() and R.send_to_gather(m,c.id,far))
++end
