@@ -1273,6 +1273,9 @@ local function group_step(g, view, mem, full_post, siege, eligible)
         -- Other escorts can still advance to meet the sortie.
         -- Keep the battery's own attack when one soldier retreats.
         local h = siege and g.shelter
+        -- An escort can still advance on a sortie while its gun is
+        -- sheltered. Keep the normal orders of other group callers.
+        local keep_volley = siege and full_post and not (h and h.task == g.task)
         local others = false
         for _, u in ipairs(recs) do
             if h and h.task == g.task and M.committed[u.id] and h.waiting[u.id] and g.aims[h.gun] then
@@ -1280,7 +1283,7 @@ local function group_step(g, view, mem, full_post, siege, eligible)
             end
             -- A unit reserved by another order cannot join the
             -- fallback walk. Its empty aim must not cancel our shots.
-            if g.aims[u.id] == nil and not M.committed[u.id] then
+            if g.aims[u.id] == nil and not (keep_volley and M.committed[u.id]) then
                 others = true
             end
         end
