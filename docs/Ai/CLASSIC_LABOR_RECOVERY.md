@@ -226,6 +226,50 @@ rescue to the move and judge the later economy separately.
 All of these policies still need testing away from the towns
 that suggested them.
 
+## Can a hire pay back its food before the last resource arrives?
+
+Estimate when the slowest resource will be ready for the next age
+from current stocks and income, capped at ten minutes. Test the cost
+of **one citizen** against that deadline. Keep the ordinary order
+and affordability checks. Allow a hire at an idle center when the
+only refusal is reserved food, the full advance is protected and
+the town is short at least 20 workers. During an alarm require
+at least 16 soldiers.
+
+The `flowsafe` trial requires a minute of slack and enough food
+income to pay twice the price per minute. `flowfast` uses the whole
+time until the payment. `flowmany` lowers the worker gap to 13.
+`flowrest` also reopens disabled recruitment for one person when
+the town has 1,000 food and no alarm. `flowcrew` reopens it at
+1,000 food when the army matches the threat. Each variant changes
+one condition relative to `flowsafe`.
+
+Count the [first 25 minutes after six saves](results/classic_labor_deadline_short.csv).
+Each policy has 146 minute reports. The gap column counts reports
+short by at least 20. Hires and age payments count accepted orders.
+The last column compares deliveries excluding wood, plus the value
+of enemy soldiers killed less our own military losses.
+
+| Policy | Hires | Gaps | Workers | Army | Civilian deaths, own / enemy | Age payments | Lead excluding wood |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control | 246 | 57 | 625 | 98 | 212 / 31 | 2 | −86,280 |
+| `flowsafe` | 253 | 31 | 638 | 122 | 205 / 41 | 3 | −87,154 |
+| `flowfast` | 286 | 38 | 645 | 89 | 226 / 36 | 2 | −86,206 |
+| `flowmany` | 309 | 40 | 622 | 117 | 262 / 49 | 1 | −84,735 |
+| `flowrest` | 279 | 32 | 632 | 134 | 237 / 41 | 3 | −85,547 |
+| `flowcrew` | 262 | 26 | 648 | 133 | 202 / 41 | 3 | −88,337 |
+
+On 3951, `flowsafe` cut the gap count from 14 to five and paid
+for Bronze 10.26 seconds later. On 3945 the town managed an extra
+age payment. In [nine other starts](results/classic_labor_deadline_full.csv)
+only three games changed by the shared census. Charge worker and support losses as well as military losses at
+the common census. The lead excluding wood rose 49,484 on 3935 and fell 24,035 on 3943 and 3,983 on 3949.
+That gives a mean of +2,385 and a median of zero. Dropping the best
+game gives −3,502. Both policies lost four games and reached the
+limit in five. Keep this as an experiment. It can help while a
+town is waiting on metal, but a slow food recovery or disabled
+hiring can still leave empty jobs.
+
 ## Reproduce
 
 The [patches](../../tools/classic_ai/pilots/campaign) apply

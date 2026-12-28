@@ -1,0 +1,58 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1702,6 +1702,23 @@
+     end
+ end
+
++local function catching_up(view, memory)
++    return view.era >= ERA.copper and U.hire_for_jobs(memory)
++        and (not D.home_under_attack(memory) or view.army_count >= 16)
++        and P.wanted_citizens(view, memory) - U.workers(view, memory) >= 20
++end
++
++local function pay_worker(view, memory, class, cost)
++    if not catching_up(view, memory) then return false end
++    local share, bill = P.reserve_share(view, memory)
++    if not bill or share ~= 1000 or not P.can_refill(view, bill, cost,
++            P.reserve_deadline(view, bill), false) then return false end
++    for _, site in ipairs(U.producers(view, class, true)) do
++        if site.queue == 0 then return true end
++    end
++    return false
++end
++
+ local function fund(view, memory, jobs, room, hiring, gun, metal)
+     local civ = memory.civ
+     for _, job in ipairs(jobs) do
+@@ -1734,7 +1751,11 @@
+                     why = "hiring"
+                 else
+                     local ok, reason = P.can_afford(view, memory, cost, 1, q.class)
+-                    if ok then count = 1 else why = reason or "policy" end
++                    if ok or (workers and reason == "reserve_food" and pay_worker(view, memory, q.class, cost)) then
++                        count = 1
++                    else
++                        why = reason or "policy"
++                    end
+                 end
+             end
+             if count > 0 then
+@@ -1768,7 +1789,9 @@
+         end
+     end
+     local requested = U.is_requested(memory, C.citizen) or U.is_requested(memory, C.female_citizen)
+-    if room > 0 and um.enabled and not requested and paid == 0 then
++    if room > 0 and not requested and paid == 0 and (um.enabled
++            or (view.stock.food >= 1000 and catching_up(view, memory)
++                and view.army_strength >= view.threat_strength)) then
+         local missing = P.wanted_citizens(view, memory) - U.workers(view, memory)
+         if missing > 0 then
+             local island = memory.t.island
+@@ -1779,6 +1802,7 @@
+             elseif missing > 4 then
+                 missing = 5
+             end
++            if not um.enabled then missing = 1 end
+             P.request_unit(view, memory, C.citizen, missing)
+             requested = true
+         end
