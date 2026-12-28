@@ -1,0 +1,41 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1576,6 +1576,21 @@
+             end
+         end
+     end
++    if view.defer_artillery then
++        -- Leave all targets intact. Pay the foot and mobile defenders
++        -- first. Any ordinary gun still has to fit the regular reserve.
++        local guns = require("lib.tactics").SIEGE
++        local last = {}
++        for _, name in ipairs({"defense","siege","routine","raid"}) do
++            local rest = {}
++            for _, job in ipairs(buckets[name]) do
++                local to = guns[job.order.class] and last or rest
++                to[#to+1] = job
++            end
++            buckets[name] = rest
++        end
++        buckets.later = last
++    end
+     return buckets
+ end
+
+@@ -1599,8 +1614,6 @@
+             why = "cap"
+         elseif hold then
+             why = "promotion"
+-        elseif view.defer_artillery and require("lib.tactics").SIEGE[q.class] then
+-            why = "defend"
+         elseif due > 0 then
+             if view.era >= ERA.copper and U.hire_for_jobs(memory) then
+                 restore_barracks(view, memory, U.class_tech(view, q.class))
+@@ -1672,6 +1685,7 @@
+     room = fund(view, memory, P.battery_queue(view.era, jobs.siege), room, requested)
+     room = fund(view, memory, jobs.routine, room, requested)
+     room = fund(view, memory, jobs.raid, room, requested)
++    if jobs.later then room = fund(view, memory, P.battery_queue(view.era, jobs.later), room, requested) end
+     for e = 1, view.epoch + 1 do
+         local list = um.req[e]
+         for i = #list, 1, -1 do

@@ -1,0 +1,67 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -29,6 +29,9 @@
+
+     local groups = memory.army and G.all(memory.army) or {}
+     local siege = require("lib.tactics").SIEGE
++    if view.era >= ERA.bronze and (defending or view.threat_strength > 0) then
++        view.defer_artillery = not P.wall_under_fire(view, siege)
++    end
+     -- A new emergency recruit already counts towards a matching slot.
+     P.emergency(view, memory, needs)
+     P.reconcile(view, memory, groups, siege, defending)
+@@ -1176,7 +1179,28 @@
+ -- A remembered wall or gate can justify one ranged weapon once the
+ -- army is large enough. Check idle factories after normal hiring and
+ -- requests. A distant advance can lend a limited share of its income.
++-- An exposed wall can buy time for counter-battery fire. A remembered
++-- enemy wall or a distant friendly outpost is not a reason to delay
++-- infantry while the town needs help.
++function P.wall_under_fire(view, siege)
++    local x, y = R.town(view)
++    if not x then return false end
++    local guns = ai.seen{enemy=true, armed=true, type=ai.keys(siege), near={x, y, T.siege_range}}
++    for _, id in ipairs(guns) do
++        local u = R.unit(id)
++        if u and not u.inside and (u.range or 0) >= T.ranged_reach then
++            local area = {u.x, u.y, u.range // 100 + 1}
++            for _, own in ipairs(ai.units{category="building", built=true, near=area}) do
++                local b = R.unit(own)
++                if b and (b.type:find("^b_wall_") or b.type:find("^b_gate_")) then return true end
++            end
++        end
++    end
++    return false
++end
++
+ local function wall_gun(view, memory, um, room)
++    if view.defer_artillery then return end
+     if view.era < ERA.bronze or view.time % 15000 >= 1050 or view.time < (um.gun_next or 0)
+         or room < 3 or not U.hire_for_jobs(memory) or view.army_count < 32
+         or U.workers(view, memory) < RECOVERY then return end
+@@ -1279,6 +1303,7 @@
+ -- Pay from real stock at an idle factory, never from food. A rejected
+ -- order must keep its place in the queue and leave the allowance intact.
+ local function start_battery(view, memory, um, room, workers)
++    if view.defer_artillery then return end
+     if view.era < ERA.bronze or view.era > ERA.middle or view.army_count < 12 or room < 3
+         or workers < RECOVERY or view.time < (um.prepay_at or 0) or not U.hire_for_jobs(memory) then return end
+     local paid = um.prepay_epoch == view.epoch and um.prepaid or 0
+@@ -1433,7 +1458,7 @@
+     local stock = ai.stock()
+     for _, i in ipairs(order) do
+         local o = options[i]
+-        if o and o.have < o.goal and (i ~= 3 or view.army_count >= 12)
++        if o and o.have < o.goal and (i ~= 3 or view.army_count >= 12 and not view.defer_artillery)
+             and stock.food - (o.price.food or 0) >= 2 * (U.cost(C.citizen).food or 0) then
+             local live = ai.techs{id=o.tech}[1]
+             if live and live.producible and not live.obsolete and live.affordable
+@@ -1574,6 +1599,8 @@
+             why = "cap"
+         elseif hold then
+             why = "promotion"
++        elseif view.defer_artillery and require("lib.tactics").SIEGE[q.class] then
++            why = "defend"
+         elseif due > 0 then
+             if view.era >= ERA.copper and U.hire_for_jobs(memory) then
+                 restore_barracks(view, memory, U.class_tech(view, q.class))

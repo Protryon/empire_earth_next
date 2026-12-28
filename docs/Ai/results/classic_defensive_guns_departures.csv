@@ -1,0 +1,15 @@
+seed,seat,control,trial,policy,end_ms,ordered,extra,marches,armed,guns,firing,hits,struck,forts,towers,gun_kills,request_ms,group,quick,held,held_bombards,want_quick,want_bombards,observed_ms,orders,factories,paid_foot_180,paid_riders_180,paid_guns_180,paid_workers_180,paid_other_180,iron_180,march_ms,members,quick_sent,bombards_sent,guns_sent
+3803,2,powderline,defgp,powderline,12600023,22,0,7,4,12,0,0,0,0,0,0,,,,,,,,,,,,,,,,,,,,,
+3803,2,powderline,defgp,defgp,12600023,15,0,5,3,5,0,0,0,0,0,0,,,,,,,,,,,,,,,,,,,,,
+3805,2,powderline,defgp,powderline,12600023,25,0,7,2,6,1,24,1,1,1,1,,,,,,,,,,,,,,,,,,,,,
+3805,2,powderline,defgp,defgp,12600023,17,0,11,3,9,0,0,0,0,0,0,,,,,,,,,,,,,,,,,,,,,
+3811,2,powderline,defgp,powderline,9270026,8,0,5,2,5,0,0,0,0,0,0,,,,,,,,,,,,,,,,,,,,,
+3811,2,powderline,defgp,defgp,9270026,7,0,4,1,2,0,0,0,0,0,0,,,,,,,,,,,,,,,,,,,,,
+3812,1,powderline,defgp,powderline,12600023,14,0,5,4,5,0,0,0,0,0,0,,,,,,,,,,,,,,,,,,,,,
+3812,1,powderline,defgp,defgp,12600023,6,0,3,2,4,0,0,0,0,0,0,,,,,,,,,,,,,,,,,,,,,
+3814,1,powderline,defgp,powderline,11190014,10,1,3,1,2,2,17,2,2,2,2,,,,,,,,,,,,,,,,,,,,,
+3814,1,powderline,defgp,defgp,11190014,5,1,3,1,2,2,17,2,2,2,2,,,,,,,,,,,,,,,,,,,,,
+3800,1,powderline,defgp,powderline,12600023,6,0,9,5,6,3,75,4,5,5,3,9811070,69,gun_siege07_basilisk_cannon,0,0,3,3,2788953,,0,0,0,0,1,1,551,,,,,
+3800,1,powderline,defgp,defgp,12600023,19,3,10,6,16,10,211,11,9,9,6,10097324,71,gun_siege07_basilisk_cannon,0,0,3,3,211356,QQB,2,3,0,3,1,3,714,10308680,45,2,1,3
+3808,1,powderline,defgp,powderline,12600023,12,0,7,5,10,0,0,0,1,1,0,11048426,57,gun_siege07_basilisk_cannon,0,0,3,3,344736,,0,4,0,0,0,8,410,11393162,12,1,0,1
+3808,1,powderline,defgp,defgp,12600023,12,0,7,4,9,0,0,0,1,1,0,11161286,57,gun_siege07_basilisk_cannon,0,0,3,3,601236,,0,0,0,0,1,0,437,11762522,1,0,0,0
