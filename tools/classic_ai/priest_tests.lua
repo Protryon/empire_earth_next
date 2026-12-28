@@ -51,7 +51,7 @@ ai = {
                     or {food=50, gold=125}}
     end,
     units=function(f)
-        if f.category == "building" then return {1,2} end
+        if f.category == "building" and not f.type then return {1,2} end
         if f.type == temple.type then return {1} end
         if f.type == barracks.type then return {2} end
         if live and f.type == live.type and (not f.held or live.held == f.held)

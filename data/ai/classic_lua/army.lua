@@ -42,6 +42,8 @@ local KIND_SPECIAL, KIND_SIEGE, KIND_ARTILLERY, KIND_HERO, KIND_ANTI_TANK, KIND_
 local KIND_ANTI_SUB_HELICOPTER, KIND_MECH_ZEUS, KIND_SUBMARINE = 0x1c, 0x1e, 0x15
 local KIND_CARRIER = 0xf                -- kAIKindAircraftCarrier
 local CARRIER = "s11_enterprise_aircraft_carrier"
+-- A sea carrier is a mobile flight deck. The engine lists it as a building.
+local DECKS = {CARRIER, "s13_nexus_carrier", "s11_japanese_flattop_carrier"}
 local SPACE_CARRIER = C.space_carrier
 -- EECPUGatherCarrierFightersCount's carrier fighters (the three the data has)
 
@@ -122,6 +124,9 @@ end
 local function own_ships()
     return R.memo("army_ships", function()
         local ids = ai.units{category = "ship"}
+        for _, id in ipairs(ai.units{category = "building", type = DECKS, built = true}) do
+            ids[#ids + 1] = id
+        end
         local out = {}
         if #ids == 0 then
             return out
@@ -3006,13 +3011,12 @@ local function check_naval(view, memory)
                 create_group(view, memory, 5, 1, target, "naval", limit - have)
             end
         end
-        local carriers = 0
+        local capacity = 0
         for _, u in ipairs(own_ships()) do
-            if (cls(u.type).ai_kind or 0) == KIND_CARRIER then
-                carriers = carriers + 1
-            end
+            local c = cls(u.type)
+            if c.ai_kind == KIND_CARRIER then capacity = capacity + (c.transport or 0) end
         end
-        M.dispatch.needs(view).carriers = carriers
+        M.dispatch.needs(view).deck_capacity = capacity
     end
     a.next_naval = view.time + b.ship_maintenance_timer * 60000
 end

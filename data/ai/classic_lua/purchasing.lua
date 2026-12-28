@@ -4899,9 +4899,9 @@ end
 -- Air cover for carriers, independent of transport demand.
 local FIGHTERS = {"a_carrierfighter11_corsair1", "a_carrierfighter12_f_14", "a_carrierfighter13_avenger"}
 
-local function carrier_fighters(view, memory, carriers)
+local function carrier_fighters(view, memory, capacity)
     local t, b = memory.t, memory.t.behavior
-    if view.era >= ERA.atomic_ww2 and carriers > 0 then
+    if view.era >= ERA.atomic_ww2 and capacity > 0 then
         local wanted
         if t.deathmatch then
             wanted = T.by_difficulty(memory, b.carrier_fighters_dm_easy, b.carrier_fighters_dm_medium,
@@ -4910,9 +4910,11 @@ local function carrier_fighters(view, memory, carriers)
             wanted = T.by_difficulty(memory, b.carrier_fighters_easy, b.carrier_fighters_medium,
                 b.carrier_fighters_hard)
         end
-        wanted = (wanted or 0) - #ai.units{type = FIGHTERS}
+        -- All three carrier fighters take one berth. Hard Deathmatch asks
+        -- for twenty aircraft even when the only carrier can hold fifteen.
+        wanted = math.min(wanted or 0, capacity) - #ai.units{type = FIGHTERS}
         for _, name in ipairs(FIGHTERS) do
-            wanted = wanted - (U.state(memory).waiting[name] or 0)
+            wanted = wanted - (U.state(memory).waiting[name] or 0) - U.production(view, name)
         end
         if wanted > 0 then
             local class = view.era == ERA.atomic_ww2 and "a_carrierfighter11_corsair1"
@@ -4934,7 +4936,7 @@ function P.shipping(view, memory, needs)
     if f and f.have < f.size and view.time - (f.state.req_t or 0) >= 20000 then
         if one_missing(view, memory, warship_class(view)) then f.state.req_t = view.time end
     end
-    if needs.carriers then carrier_fighters(view, memory, needs.carriers) end
+    if needs.deck_capacity then carrier_fighters(view, memory, needs.deck_capacity) end
     if needs.space_docks then
         local name = C.space_carrier
         local carriers = U.count(name) + (U.state(memory).waiting[name] or 0) + U.production(view, name)

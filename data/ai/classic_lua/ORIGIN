@@ -324,6 +324,8 @@ Per-file map (C++ file -> module). PORTED / PARTLY (what is missing) / ENGINE / 
                 CheckNaval: PORTED (every ship_maintenance_timer minutes, more than
                 50 water tiles: the warships own and asked for topped up to ships_to_maintain by a sea-only group of
                 kind 5; the carrier fighters from WW2, the difficulty's carrier_fighters_* kept, own and asked for, of the epoch's fighter - DEVIATION: only with an own carrier, AI_RESEARCH 8.78).
+                Sea carriers appear in the building list as mobile airbases. Include finished decks in the
+                naval roster. Limit fighter replenishment to deck capacity and deduct paid training.
                 Both fleet managers request purchases. They no longer delete citizens to provide room for
                 unfilled orders. See docs/Ai/CLASSIC_FLEET_POPULATION.md.
   EECPExplorationManager.cpp    PARTLY -> explore.lua: the land explorers (num_land_explorers, the fastest land
@@ -332,7 +334,8 @@ Per-file map (C++ file -> module). PORTED / PARTLY (what is missing) / ENGINE / 
                 The space explorers (as many as the sea explorers, as the C++ reads them; the fastest space class
                 once the space dock is researched, with space on the map) and the air explorers (num_air_explorers
                 of the fastest air class once the first attack has started and the airport is researched; an
-                aircraft inside its airport goes out too). DEVIATION: the classes trainable now (view.costs), so
+                aircraft inside its airport goes out too). Air and planet scouts can launch parked aircraft
+                after setting aside the planes needed for open army slots. DEVIATION: the classes trainable now (view.costs), so
                 no Corsair without a carrier (the C++ asked for one 52 times in 8 WW2 games and got none); the
                 outdated explorers (two epochs back) are not replaced.
   EECPDiplomacyManager.cpp      empty in the original: nothing to port
