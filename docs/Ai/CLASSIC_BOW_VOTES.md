@@ -268,3 +268,53 @@ elsewhere. On 3923 seat two the town could pay for 39 soldiers
 with the usual mix. With 38 already in the field, the new
 quota still caused it to skip a Phalanx. The next test keeps
 the original headcount and artillery allowance as minimums.
+
+## Preserve the original force size and siege allowance
+
+Apply [midwhole](../../tools/classic_ai/pilots/campaign/midwhole.patch)
+after `midfund`. Compute both affordable armies before committing
+the extra bows. Accept the new mix only when it preserves the
+headcount and the planned number of guns. Compare with the usual
+first-gun reserve on the same [earlier 15](results/classic_bow_fixed_old.csv)
+and [fresh four](results/classic_bow_fixed_fresh.csv).
+
+Eight earlier games changed. The first different training receipt
+and the first different order were on the same tick in every game.
+The first ten minutes look promising even after looking at medians.
+The next ten expose a problem with maintaining the attack.
+
+| Total for eight games | Usual first 10 min | New first 10 min | Usual next 10 min | New next 10 min |
+| --- | ---: | ---: | ---: | ---: |
+| [Archers bought](results/classic_bow_fixed_old_paid.csv) | 33 | 38 | 48 | 39 |
+| Phalanxes and pikemen bought | 144 | 103 | 129 | 140 |
+| Enemy soldiers killed by archers | 27 | 58 | 38 | 25 |
+| Citizens lost | 86 | 75 | 106 | 125 |
+| [Soldiers lost 17–25 tiles from town](results/classic_bow_fixed_old_orders.csv) | 94 | 100 | 122 | 190 |
+| Own military cost lost | 20,305 | 17,020 | 28,495 | 28,795 |
+| Enemy military cost destroyed | 17,645 | 22,045 | 30,460 | 19,170 |
+| Raw exchange | −2,660 | +5,025 | +1,965 | −9,625 |
+| [Artillery hits on forts](results/classic_bow_fixed_old_use.csv) | 4 | 0 | 24 | 0 |
+
+At ten minutes the change in raw exchange averaged +961 with
+a median of +1,335. Six of eight improved. At 20 minutes three
+improved, the mean change was −488 and the median was −800.
+Own losses in the second interval were nearly level in value.
+The much bigger change was the fall in damage done. Nine marches
+including six with guns became five marches including four with
+guns. Only five distinct guns marched across these games, down
+from thirteen. No tower fell in those 20 minutes, down from two.
+A quota protects neither delivery of the guns nor their escorts.
+
+Across the full 15, two wins became timeouts. The win on 3923
+seat two survived the new rule. Of the two former wins, 3875
+seat two lost 223 more citizens and 3920 seat two lost 26 more.
+At the last common sample mean raw exchange fell 2,719,
+income-adjusted exchange discounting stored wood fell 4,203
+and the lead excluding wood fell 10,240. All three median
+changes were zero. On the [fresh starts](results/classic_bow_fixed_fresh_orders.csv)
+only 3928 seat two changed. Its raw exchange fell 4,480.
+The [purchases](results/classic_bow_fixed_fresh_paid.csv)
+and [artillery record](results/classic_bow_fixed_fresh_use.csv)
+are available for those games too. Keep this larger quota as
+an experiment. Follow the assignments of soldiers lost near town
+before changing the purchase targets again.

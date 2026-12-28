@@ -1,0 +1,20 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1522,10 +1522,14 @@
+         if view.time < (um.more_bows or 0) then options[4].batch = 3 end
+     end
+     local goals, total = P.force_targets(limit, view.income, options)
+-    if options[4] and options[4].batch and (goals[4] < 9 or options[4].have >= goals[4]) then
+-        -- Do not give up infantry for bows we already own or cannot supply.
++    if options[4] and options[4].batch then
+         options[4].batch = nil
+-        goals, total = P.force_targets(limit, view.income, options)
++        local base, size = P.force_targets(limit, view.income, options)
++        -- The extra archers must be replacements for infantry. Keep
++        -- the full affordable force and its siege allowance intact.
++        if goals[4] <= math.max(8, options[4].have) or total < size or goals[3] < base[3] then
++            goals, total = base, size
++        end
+     end
+     for i=1, #names do
+         if options[i] then options[i].goal = goals[i] end
