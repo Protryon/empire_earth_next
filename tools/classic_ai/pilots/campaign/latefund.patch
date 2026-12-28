@@ -1,0 +1,77 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1196,6 +1196,37 @@
+     return P.alternate_defender(view, memory, um)
+ end
+
++-- During a home alert, leave the advance reserve and the next
++-- production slot to the defenders. An enemy gun in range of a
++-- finished friendly wall or gate can still justify counterfire.
++local function exposed_wall(view)
++    local x, y = R.town(view)
++    if not x then return false end
++    local guns = require("lib.tactics").SIEGE
++    local seen = ai.seen{enemy=true, armed=true, type=ai.keys(guns), near={x, y, T.siege_range}}
++    for _, id in ipairs(seen) do
++        local u = R.unit(id)
++        if u and not u.inside and (u.range or 0) >= T.ranged_reach then
++            local area = {u.x, u.y, u.range // 100 + 1}
++            for _, own in ipairs(ai.units{category="building", built=true, near=area}) do
++                local b = R.unit(own)
++                if b and (b.type:find("^b_wall_") or b.type:find("^b_gate_")) then return true end
++            end
++        end
++    end
++    return false
++end
++
++-- Only scan for counterfire if a gun is being considered this pass.
++function P.defer_guns(view, memory)
++    if view.delay_guns == nil then
++        view.delay_guns = view.era >= ERA.bronze
++            and ((view.threat_strength or 0) > 0 or D.home_under_attack(memory))
++            and not exposed_wall(view)
++    end
++    return view.delay_guns
++end
++
+ -- A remembered wall or gate can justify one ranged weapon once the
+ -- army is large enough. Check idle factories after normal hiring and
+ -- requests. A distant advance can lend a limited share of its income.
+@@ -1562,7 +1593,8 @@
+ end
+
+ local function payable_units(view, memory, um)
+-    local buckets = {workers={}, defense={}, siege={}, raid={}, routine={}}
++    local guns = require("lib.tactics").SIEGE
++    local buckets = {workers={}, defense={}, siege={}, raid={}, routine={}, later={}}
+     for e = 1, view.epoch + 1 do
+         local list = um.req[e]
+         for _, q in ipairs(list) do
+@@ -1570,6 +1602,9 @@
+             if not t or t.obsolete then
+                 unrequest(memory, um, q, q.n)
+                 q.n = 0
++            elseif q.n > 0 and guns[q.class] and P.defer_guns(view, memory) then
++                local last = buckets.later
++                last[#last+1] = {order=q, n=q.n}
+             elseif q.n > 0 then
+                 schedule(buckets, q, view.coverage and view.coverage[q.class])
+             end
+@@ -1694,11 +1729,15 @@
+     room = fund(view, memory, jobs.workers, room, requested)
+     room = fund(view, memory, jobs.defense, room, requested)
+     if standing(view, memory, um, room, workers) then room = room - 1 end
+-    if start_battery(view, memory, um, room, workers) then room = room - 1 end
++    if #jobs.later == 0 and start_battery(view, memory, um, room, workers) then room = room - 1 end
+     room = fund(view, memory, P.battery_queue(view.era, jobs.siege), room, requested)
+     local save_iron = P.battery_iron(view, memory, jobs.siege, room, workers)
+     room = fund(view, memory, jobs.routine, room, requested, save_iron)
+     room = fund(view, memory, jobs.raid, room, requested, save_iron)
++    if #jobs.later > 0 then
++        if start_battery(view, memory, um, room, workers) then room = room - 1 end
++        room = fund(view, memory, P.battery_queue(view.era, jobs.later), room, requested)
++    end
+     for e = 1, view.epoch + 1 do
+         local list = um.req[e]
+         for i = #list, 1, -1 do

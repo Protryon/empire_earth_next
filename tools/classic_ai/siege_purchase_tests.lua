@@ -330,4 +330,109 @@ for _, change in ipairs({
     assert(not P.battery_iron(v, m, order, 3, workers))
 end
 
+-- With one opening, a shared request for artillery used to take the
+-- last slot ahead of the routine infantry needed during a home alarm.
+local foot = "inf08_musketeer"
+local scans, visible, wall, enemy = 0, {}, nil, nil
+ai.get = get
+function ai.units(q)
+    if q.category == "building" and q.near then
+        assert(q.built and q.near[1]==17 and q.near[2]==14 and q.near[3]==9)
+        return wall and {42} or {}
+    end
+    return units(q)
+end
+function R.unit(id)
+    if id == 41 then return enemy end
+    if id == 42 then return wall end
+    error("unexpected unit")
+end
+function ai.seen(q)
+    assert(q.enemy and q.armed and q.near[1]==10 and q.near[2]==12)
+    local found = false
+    for _, name in ipairs(q.type) do if name == CAT then found = true end end
+    assert(found)
+    scans = scans+1
+    return visible
+end
+local function alarm(room)
+    scans = 0
+    state = mix(room)
+    v.town_x, v.town_y = 10, 12
+    tech[foot] = {id=8094, epoch=7, makes=foot, producible=true}
+    state.req[8][2] = {class=foot, n=1}
+    state.waiting[foot] = 1
+    m.dispatch = {time=v.time, alert=v.time+24000}
+end
+alarm(1)
+update()
+assert(scans==1 and #made==1 and made[1]==foot and state.waiting[foot]==0)
+assert(state.waiting[fast]==3 and state.waiting[long]==2)
+v.time = v.time+24000
+v.population_cap = v.population+2
+-- The next planning pass refreshes the dispatch clock and shared orders.
+m.dispatch.time = v.time
+v.coverage = {[fast]={siege=3}}
+update()
+assert(scans==1 and made[2]==fast and made[3]==long)
+assert(v.receipts.siege==2 and state.waiting[fast]==2 and state.waiting[long]==1)
+
+-- Plenty of room. The three covered requests still count as siege.
+alarm(6)
+update()
+assert(table.concat(made) == foot..fast..long..fast..long..fast)
+assert(scans==1 and v.receipts.siege==5 and v.coverage[fast].siege==0)
+assert(state.waiting[fast]==0 and state.waiting[long]==0 and state.waiting[foot]==0)
+alarm(1)
+m.dispatch.alert = v.time
+v.threat_strength = 15
+update()
+assert(made[1]==fast and scans==0, "a distant threat alone is not a home alert")
+
+-- A visible gun in range of a finished gate or wall can demand
+-- counterfire. A nearby tower or a carried gun cannot.
+visible, enemy = {41}, {x=17, y=14, range=800, type=CAT}
+for _, name in ipairs({"b_guard_tower_bronze", "b_wall_bronze", "b_gate_bronze"}) do
+    alarm(1)
+    wall = {type=name}
+    update()
+    assert(scans==1 and made[1]==(name=="b_guard_tower_bronze" and foot or fast))
+end
+alarm(1)
+enemy.inside = 7
+update()
+assert(made[1]==foot)
+visible, wall, enemy = {}, nil, nil
+
+-- The strategy pass pauses the attack before training. An ordinary
+-- Basilisk can still be filling a real defense slot during an alarm.
+function U.ledger_cost() return costs end
+local siege = require("lib.tactics").SIEGE
+for _, room in ipairs({1, 4}) do
+    alarm(room)
+    local post = {mission=1, slots={{c=fast}, {c=fast}}}
+    local push = {mission=2, slots={{c=long}, {c=long}}}
+    P.reconcile(v, m, {post, push}, siege, true)
+    assert(v.paused==2 and v.coverage[fast].defense==2)
+    assert(state.waiting[long]==0 and state.waiting[fast]==3)
+    update()
+    assert(scans==1 and #made==room and made[1]==foot)
+    assert(state.waiting[fast]==4-room and state.waiting[foot]==0)
+    if room == 4 then
+        assert(v.receipts.defense==2 and v.receipts.ordinary==2)
+    end
+end
+alarm(1)
+local defense = {mission=1, slots={{c=foot}, {c=fast}}}
+P.reconcile(v, m, {defense}, siege, true)
+update()
+assert(made[1]==foot and v.receipts.defense==1)
+
+-- The factory may still use an affordable advance after other orders.
+battery()
+v.town_x, v.town_y = 10, 12
+m.dispatch = {time=v.time, alert=v.time+24000}
+update()
+assert(calls==1 and state.prepaid==1 and state.waiting[CAT]==1)
+
 say("Classic siege purchases and advance checks passed")

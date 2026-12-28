@@ -1196,6 +1196,26 @@ local function relief(view, memory, um)
     return P.alternate_defender(view, memory, um)
 end
 
+-- An enemy gun in range of our finished wall or gate justifies
+-- keeping counterfire in the normal purchase order.
+local function exposed_wall(view)
+    local x, y = R.town(view)
+    if not x then return false end
+    local guns = require("lib.tactics").SIEGE
+    local seen = ai.seen{enemy=true, armed=true, type=ai.keys(guns), near={x, y, T.siege_range}}
+    for _, id in ipairs(seen) do
+        local u = R.unit(id)
+        if u and not u.inside and (u.range or 0) >= T.ranged_reach then
+            local area = {u.x, u.y, u.range // 100 + 1}
+            for _, own in ipairs(ai.units{category="building", built=true, near=area}) do
+                local b = R.unit(own)
+                if b and (b.type:find("^b_wall_") or b.type:find("^b_gate_")) then return true end
+            end
+        end
+    end
+    return false
+end
+
 -- A remembered wall or gate can justify one ranged weapon once the
 -- army is large enough. Check idle factories after normal hiring and
 -- requests. A distant advance can lend a limited share of its income.
@@ -1520,20 +1540,20 @@ end
 
 -- Split priority for this step only. Keep a single underlying order,
 -- so releasing the mission can never withdraw the routine request.
-local function schedule(buckets, q, covered)
+local function schedule(buckets, q, covered, later)
     local kind, n = purpose_of(q), q.n
     if kind == "routine" and covered then
         for _, earlier in ipairs({"defense", "siege"}) do
             local take = math.min(n, covered[earlier] or 0)
             if take > 0 then
-                local jobs = buckets[earlier]
+                local jobs = later or buckets[earlier]
                 jobs[#jobs+1] = {order=q, n=take, reason=earlier}
                 n, covered[earlier] = n - take, covered[earlier] - take
             end
         end
     end
     if n > 0 then
-        local jobs = buckets[kind]
+        local jobs = later or buckets[kind]
         jobs[#jobs+1] = {order=q, n=n}
     end
 end
@@ -1562,7 +1582,9 @@ function P.battery_queue(era, jobs)
 end
 
 local function payable_units(view, memory, um)
-    local buckets = {workers={}, defense={}, siege={}, raid={}, routine={}}
+    local guns = view.era >= ERA.bronze and D.home_under_attack(memory) and require("lib.tactics").SIEGE
+    local buckets = {workers={}, defense={}, siege={}, raid={}, routine={}, later={}}
+    local last
     for e = 1, view.epoch + 1 do
         local list = um.req[e]
         for _, q in ipairs(list) do
@@ -1571,7 +1593,11 @@ local function payable_units(view, memory, um)
                 unrequest(memory, um, q, q.n)
                 q.n = 0
             elseif q.n > 0 then
-                schedule(buckets, q, view.coverage and view.coverage[q.class])
+                local gun = guns and guns[q.class]
+                if gun and last == nil then last = not exposed_wall(view) end
+                -- Move only the payment. Keep its requested role and
+                -- coverage so a shared order still counts exactly once.
+                schedule(buckets, q, view.coverage and view.coverage[q.class], gun and last and buckets.later)
             end
         end
     end
@@ -1694,11 +1720,15 @@ function P.train_units(view, memory)
     room = fund(view, memory, jobs.workers, room, requested)
     room = fund(view, memory, jobs.defense, room, requested)
     if standing(view, memory, um, room, workers) then room = room - 1 end
-    if start_battery(view, memory, um, room, workers) then room = room - 1 end
+    if #jobs.later == 0 and start_battery(view, memory, um, room, workers) then room = room - 1 end
     room = fund(view, memory, P.battery_queue(view.era, jobs.siege), room, requested)
     local save_iron = P.battery_iron(view, memory, jobs.siege, room, workers)
     room = fund(view, memory, jobs.routine, room, requested, save_iron)
     room = fund(view, memory, jobs.raid, room, requested, save_iron)
+    if #jobs.later > 0 then
+        if start_battery(view, memory, um, room, workers) then room = room - 1 end
+        room = fund(view, memory, P.battery_queue(view.era, jobs.later), room, requested)
+    end
     for e = 1, view.epoch + 1 do
         local list = um.req[e]
         for i = #list, 1, -1 do

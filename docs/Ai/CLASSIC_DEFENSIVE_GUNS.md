@@ -109,6 +109,41 @@ artillery purchases stays unchanged while testing the table choices.
 The [trial](../../tools/classic_ai/pilots/campaign/liveroster.patch)
 can be applied to the table version to reproduce the wider delay.
 
+## Defensive orders during a home alarm
+
+The follow-up on [the table version](CLASSIC_TABLE_STARTS.md) changes
+one conflict from Bronze onward. A queued artillery piece can use the
+last place in the population cap before a waiting infantryman. During
+a home alert, other queued recruits get first use of those places.
+Visible enemy artillery in range of a finished friendly wall or gate
+keeps the usual order. A tower by itself does not qualify.
+
+Dispatch already pauses offensive requests during a home alarm.
+The conflict can still happen with ordinary requests or a defensive
+formation that asks for a gun. [The purchase
+test](../../tools/classic_ai/siege_purchase_tests.lua) exercises both
+reconciliation and payment. With one opening the Musketeer trains
+before the Basilisk. With room for all six, a direct payment test
+still funds the Musketeer and five guns, alternating Basilisks and
+Bombards. Two defensive slots shared with three ordinary orders
+still draw from a single queue, and the other payment stays ordinary.
+The standing army target, emergency response and advance allowance
+are unchanged. The advance can fund a waiting battery after the
+other troops if room remains.
+
+[Matched games](results/classic_home_order.csv) use the same opponent,
+settings and seats as the sixteen starts at `aeb969a57e`. The
+[first trial](../../tools/classic_ai/pilots/campaign/latefund.patch)
+also reacted to threat strength alone. It reproduced 146,271 tick
+records over 3873, 3875, 3877, 3878 and 3880–3887, but credited
+only the two direct orders to siege in the six-place test. The
+three shared ones went under ordinary spending. The current version
+moves each payment with its original purpose and requires an active
+home alarm. All 183,060 tick records on 3872–3887 matched the
+control. Both had five wins, six losses and five games at the time
+limit. The targeted queue tests establish priority. These starts
+show no measured battlefield benefit from that change.
+
 ## Reproduce
 
 Use [the PGO Classic procedure](CLASSIC_REPLACEMENT_ORDER.md)
