@@ -223,8 +223,8 @@ saved 36 civilians versus the release. Guarded hiring alone had
 lost 262 extra. The two comparisons include the rest of the game
 after the first different command, so attribute the immediate
 rescue to the move and judge the later economy separately.
-All of these policies still need testing away from the towns
-that suggested them.
+The [full comparison](CLASSIC_LAND_CREWS.md) adds 32 more starts
+and describes the combined rule now enabled in Classic.
 
 ## Can a hire pay back its food before the last resource arrives?
 

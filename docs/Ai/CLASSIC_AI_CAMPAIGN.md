@@ -1,5 +1,8 @@
 # Classic AI campaign
 
+[Land raids and worker replacement](CLASSIC_LAND_CREWS.md) covers
+the new defaults, the 41-game comparison and the Game 6 rematch.
+
 [Paying for Dark](CLASSIC_DARK_BALANCE.md) traces which purchases
 keep a Bronze army from advancing and tests how much gold a town
 can protect while replacing soldiers. [Replacing citizens](CLASSIC_LABOR_RECOVERY.md)
