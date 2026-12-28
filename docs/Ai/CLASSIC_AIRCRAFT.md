@@ -250,3 +250,41 @@ failure or ten-minute gap.
 Keep the price of just one requested fighter, including when
 rebuilding from zero. The important result for combat is getting
 the aircraft already bought into the fight.
+
+## The scout that stayed in the carrier
+
+On 48502 the first player assembled eight corvettes. The scout
+manager asked separately for a fighter. It called for a free,
+idle one every 30 seconds. The simulator reports an aircraft at
+its base as `inside`, so both paid fighters stayed in the carrier
+to minute 30. Planet fighters also lacked the air scout's rule
+for ordering a parked plane to explore.
+
+The first trial let scouts recruit any free parked plane. This
+changed the other player as well. It took fighter 33554583 at
+276,691 ms for scouting while the army was still filling eight
+slots. Reserve the requested number for those slots before
+selecting a scout. On the revised replay scout 16777433 took
+its order at 337,537 ms and appeared outside at 340,605 ms.
+The defender named it in a hit at 433,039 ms. The opposing group
+still launched eight fighters. On 48108 two Nebulas also left
+their airport on exploration orders.
+
+### Check before rollout
+
+Keep the simulator from the flight comparison and the scripts
+at `3873527379` on the opposing side. Change only explore.lua on
+the test side. Use the same settings as 48501–48513 on 48531–48543
+including the Prehistoric control. Change 48540 to two players for
+a fixed opponent. Play each seat and its baseline for 30 minutes
+and repeat with the flight meter. Require matching full controls
+when swapping sides. Run the same coverage command used for the
+fighter price with `--seeds {48531..48543}`.
+
+Count the number of **seats that send out a parked scout**.
+Require a sample inside no more than 6.1 seconds before an accepted
+single-plane explore command and an observation outside within
+30 seconds after it. Check ordinary flight and hit counts separately
+for evidence that the scout planner depleted an existing group.
+Retain the checks on the opening, orders, deposits, and callback
+cost. Report seats and maps that did not change.

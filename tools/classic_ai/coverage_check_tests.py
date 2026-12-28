@@ -132,6 +132,19 @@ class CoverageCheck(unittest.TestCase):
         self.assertEqual((rows[1]["air_launched"], rows[1]["air_moving"], rows[1]["air_engaged"]), (2, 1, 1))
         self.assertEqual(rows[2]["air_engaged"], 0)
 
+    def test_scout_requires_a_recent_parked_observation_before_its_order(self):
+        roster = coverage.Flights()
+        for uid in range(1, 6):
+            def reading(ms, inside):
+                roster.sample(ms, dict(id=uid, unit="nebula", inside=inside, x=7, y=5))
+            reading(100, 77)
+            if uid == 2:
+                reading(420, 0)
+            roster.explore(6201 if uid == 3 else 1000, uid if uid != 5 else 18)
+            reading(31001 if uid == 4 else 6202, 0)
+        row = roster.report()
+        self.assertEqual((row["air_parked"], row["air_launched"], row["air_scouts"]), (5, 5, 1))
+
     def test_paid_queues_use_accepted_quantities_and_the_same_window(self):
         receipts = []
         for ms, tech, paid in [(0, 15010, 3), (7, 15005, 1), (12, 15001, 1), (15, 15006, 1),

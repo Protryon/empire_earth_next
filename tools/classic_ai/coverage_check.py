@@ -69,7 +69,12 @@ FLIGHTS = {
     48513: SCOUTS[48301]._replace(minutes=30),
     **{n: COVERAGE[48108]._replace(difficulty="Hard" if n % 2 else "Medium", minutes=20)
        for n in range(48521, 48529)},
+    **{n: COVERAGE[48108]._replace(difficulty="Hard" if n % 2 else "Medium")
+       for n in range(48531, 48539)},
 }
+
+# Repeat the other five starts with a fixed opponent in both seats.
+FLIGHTS.update({n: FLIGHTS[n - 30]._replace(players=2) for n in range(48539, 48544)})
 
 STARTS = COVERAGE | SCOUTS | FLEETS | FLIGHTS | {n: COVERAGE[48108]._replace(minutes=20) for n in range(48203, 48207)}
 
@@ -190,13 +195,28 @@ class Flights:
         self.departures = {}
         self.moving = set()
         self.hits = []
+        self.inside = {}
+        self.orders = {}
+        self.scouts = set()
+
+    def explore(self, ms, unit):
+        # One interval of the five-second meter plus one game step.
+        if unit in self.inside:
+            actor, when = self.inside[unit]
+            if 0 <= ms - when <= 6100:
+                self.orders[actor] = ms
 
     def sample(self, ms, row):
         actor = (int(row["id"]), row["unit"])
         pos = int(row["x"]), int(row["y"])
         if int(row["inside"]) > 0:
             self.waiting.add(actor)
-        elif actor in self.waiting and min(pos) >= 0:
+            self.inside[actor[0]] = actor, ms
+            return
+        self.inside.pop(actor[0], None)
+        if actor in self.waiting and min(pos) >= 0:
+            if actor in self.orders and 0 <= ms - self.orders.pop(actor) <= 30000:
+                self.scouts.add(actor)
             _, first = self.departures.setdefault(actor, (ms, pos))
             if first != pos:
                 self.moving.add(actor)
@@ -212,6 +232,7 @@ class Flights:
             result[key + "_parked"] = len(parked)
             result[key + "_launched"] = len(flights)
             result[key + "_moving"] = len(flights & self.moving)
+            result[key + "_scouts"] = len(flights & self.scouts)
             result[key + "_first_ms"] = min((self.departures[a][0] for a in flights), default=None)
             result[key + "_engaged"] = sum(by_source.get(a[0], -1) >= self.departures[a][0] for a in flights)
         return result
@@ -271,6 +292,10 @@ def activity(lines, players, profiled):
             if " result=ok " in event + " ":
                 last[p]["orders"] = ms
                 item["orders"] += 1
+                if " next.cmd explore " in event:
+                    order = duel.game_log.kv(event)
+                    if order["n"] == "1":
+                        hangars[p].explore(ms, int(order["first"]))
         elif event.startswith("- deposit "):
             last[p]["deposits"] = ms
             item["deposits"] += 1
