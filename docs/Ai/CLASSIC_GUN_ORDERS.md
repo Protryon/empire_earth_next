@@ -129,6 +129,39 @@ Test gold-paid responses to observed opponents and protect the
 resource that limits the next advance. A large positive stock of
 gold says little about whether another soldier can be replaced.
 
+## Fresh starts with both rules enabled
+
+We replayed 16 consecutive seeds from 3800 to 3815 from Prehistoric
+for up to 210 game minutes. Seat one ran on even seeds and seat two
+on odd seeds. Seeds with remainder 0 or 3 modulo four used high
+resources and the others used low. The opponent and control both
+used Classic at `b847f514aa` (`currentmain`). The trial seat
+(`powderline`) had the gun infantry and iron rules through
+`ec91d51c01`. No change to riders or defensive artillery priority
+was enabled. Both sides used the same PGO simulation.
+
+[Training records](results/classic_gun_line_validation_payments.csv)
+through the shorter game in each pair show 662 → 977 gun infantry
+payments in the gunpowder epochs. Old infantry payments fell from
+429 to zero, including 265 pikes and halberds. Nine of the 16
+trial seats reached Renaissance. Over the full shared intervals,
+[artillery records](results/classic_gun_line_validation_departures.csv)
+show 159 → 169 guns paid for, 49 → 55 armed departures and 42 → 58
+distinct guns hitting identified fortifications. Hits rose from
+604 to 1,026 and total enemy towers destroyed from 81 to 102.
+
+[Full game results](results/classic_gun_line_validation.csv) gave
+each policy six wins, three losses and seven unfinished games. Lead
+excluding wood rose by 3,148 per game on average, up on six maps,
+unchanged on seven and down on three. Removing the largest gain
+leaves +1,448. Counting wood consumed raised the mean difference
+to +3,406. Raw military exchange improved by 1,128 and exchange
+adjusted for the economies by 1,600. Civilian deaths rose by two
+per game, with changes of −73 on 3800, +39 on 3807 and +51 on
+3808. The median paired change on all these measures was zero.
+These runs confirm the intended replacements and more siege fire.
+They provide no evidence of a change in win rate.
+
 ## Reproduce
 
 Use the [same prehistory starts and split PGO engine](CLASSIC_REPLACEMENT_ORDER.md).
