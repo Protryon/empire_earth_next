@@ -94,6 +94,15 @@ for i=1,11 do
     if i~=9 then assert(orders[i]=="fire", "a reserved rider cannot cancel the volley") end
 end
 reset()
+step(1000, {[9]=true, [10]=true})
+assert(not g.charge_t and not orders[9] and not orders[10] and orders[11]=="fire")
+for i=1,8 do assert(orders[i]=="fire") end
+reset()
+add(13, rider, 48, 100)
+step(1000, {[9]=true})
+assert(g.charge_t and not orders[9] and orders[10]=="move" and orders[13]=="move")
+for i=1,8 do assert(orders[i]=="fire") end
+reset()
 step(1000, nil, false)
 assert(not g.charge_t and orders[9]=="fire", "other group callers retain their own combat")
 reset()

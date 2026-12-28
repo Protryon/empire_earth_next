@@ -1134,7 +1134,7 @@ local function rear_guard(g, recs, cands, view)
     if (g.task ~= "attack" and g.task ~= "raid") or #cands == 0 or #recs < 11
             or g.air or g.sea or g.crossing or g.wait_gun or view.time < (g.charge_next or 0) then return end
     if g.charge_t and view.time - g.charge_t >= 30000 then g.charge_t = nil end
-    local x, y, n, riders = 0, 0, 0, {}
+    local x, y, n, riders, reserved = 0, 0, 0, {}, 0
     local weapons = require("lib.tactics").SIEGE
     for _, u in ipairs(recs) do
         if weapons[u.type] then return end
@@ -1144,9 +1144,14 @@ local function rear_guard(g, recs, cands, view)
             elseif cuirassier[u.type] then
                 riders[#riders+1] = u
             end
+        elseif cuirassier[u.type] then
+            reserved = reserved + 1
         end
     end
-    if n < 8 or #riders < 3 then return end
+    if n < 8 then return end
+    -- A separate order can leave too few riders to hold. Its missing
+    -- aim alone should not pull the gun infantry out of their volley.
+    if #riders < 3 then return nil, #riders + reserved >= 3 end
     x, y = (x+n//2)//n, (y+n//2)//n
     local seen, engage = false, g.charge_t and view.time - g.charge_t >= 8000
     for _, c in ipairs(cands) do
@@ -1266,24 +1271,20 @@ local function group_step(g, view, mem, full_post, siege, eligible)
         end
     end
     if siege and follow_order(g, siege.escort(g, recs, mem, cands, view)) then return end
-    local screening = siege and full_post and rear_guard(g, recs, cands, view)
+    local screening, reserved_wing
+    if siege and full_post then screening, reserved_wing = rear_guard(g, recs, cands, view) end
     local fighting, land, waiting = fight(g, recs, cands, siege, full_post and view)
     if fighting > 0 then
         set_state(g, "fighting")
         -- Other escorts can still advance to meet the sortie.
         -- Keep the battery's own attack when one soldier retreats.
         local h = siege and g.shelter
-        -- An escort can still advance on a sortie while its gun is
-        -- sheltered. Keep the normal orders of other group callers.
-        local keep_volley = siege and full_post and not (h and h.task == g.task)
         local others = false
         for _, u in ipairs(recs) do
             if h and h.task == g.task and M.committed[u.id] and h.waiting[u.id] and g.aims[h.gun] then
                 M.committed[h.gun] = true
             end
-            -- A unit reserved by another order cannot join the
-            -- fallback walk. Its empty aim must not cancel our shots.
-            if g.aims[u.id] == nil and not (keep_volley and M.committed[u.id]) then
+            if g.aims[u.id] == nil and not (reserved_wing and M.committed[u.id] and cuirassier[u.type]) then
                 others = true
             end
         end
