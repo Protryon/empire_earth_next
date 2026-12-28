@@ -11,6 +11,33 @@ import coverage_check as coverage
 
 
 class CoverageCheck(unittest.TestCase):
+    def test_terminal_frame_at_the_next_sample_boundary(self):
+        # On 49246, the driver's final tick and report agreed at 4230086.
+        end = 4230086
+        report = dict(game_ms=end, outcome="game-end", samples=[dict(game_ms=end)])
+        series = [(t + 47, {}) for t in range(0, 4200001, 30000)]
+        samples = {1: series, 2: series}
+        check = coverage.samples_reach_finish
+        seats = [1, 2]
+        self.assertTrue(check(report, samples, seats, None))
+        self.assertFalse(check(report, samples, seats, end + 1))
+        self.assertFalse(check(report, samples, seats, end))
+        self.assertFalse(check(dict(report, outcome="time-cap"), samples, seats, None))
+        self.assertFalse(check(dict(report, samples=[]), samples, seats, None))
+        self.assertFalse(check(dict(report, samples=[dict(game_ms=end-1)]), samples, seats, None))
+        self.assertFalse(check(dict(report, game_ms=4231000, samples=[dict(game_ms=4231000)]), samples, seats, None))
+        for bad in (series[:-1], series[1:], series[:-2] + series[-1:], series + [series[-1]]):
+            self.assertFalse(check(report, {1: bad, 2: bad}, seats, None))
+        self.assertFalse(check(report, {1: series}, seats, None))
+        self.assertFalse(check(report, {1: series, 2: series[:-1]}, seats, None))
+        self.assertFalse(check(report, {1: series, 2: [(45, {})] + series[1:]}, seats, None))
+
+        # An ordinary cap with no marker, and a natural final sample.
+        self.assertTrue(check(dict(report, outcome="time-cap", game_ms=4230000), samples, seats, None))
+        final = {p: series + [(end, {})] for p in seats}
+        self.assertTrue(check(report, final, seats, end))
+        self.assertFalse(check(dict(report, game_ms=end-1), final, seats, None))
+
     def test_opening_actions_cannot_change_the_opponent_civilization(self):
         from types import SimpleNamespace
         args = SimpleNamespace(output=Path("games"), profile=True)
