@@ -107,10 +107,12 @@ end
 function P.force_targets(limit, income, options)
     local remaining, target, total = {}, {0, 0, 0}, 0
     for _, r in ipairs(RES) do remaining[r] = REPLACEMENT_MINUTES * (income[r] or 0) end
-    -- Four batches of infantry, two riders and one gun. Leave the
-    -- budget for a missing producer available to the other classes.
+    -- Each of the four batches can exchange two infantry places
+    -- for archers. Pay for all four roles from the same income.
+    local bows = options[4] and 2 or 0
+    if bows > 0 then target[4] = 0 end
     for _ = 1, 4 do
-        for i, n in ipairs({(limit - 12) // 4, 2, 1}) do
+        for i, n in ipairs({(limit - 12) // 4 - bows, 2, 1, bows}) do
             local o = options[i]
             if o and n > 0 then
                 n = math.min(n, limit - total)
@@ -1375,7 +1377,7 @@ end
 -- with the next named era. The next slot may use different resources.
 local function wait_for_upgrade(view, memory, field, stock, option, slot)
     local line = lines[view.era + 1]
-    if not line or line[slot] == option.name or field < 24 or not memory.civ or not memory.civ.advancing then return false end
+    if not line or not line[slot] or line[slot] == option.name or field < 24 or not memory.civ or not memory.civ.advancing then return false end
     -- During an alarm a replacement must not hold up an imminent
     -- advance. Need a live screen and no slack beyond the bottleneck.
     local alarm = view.threat_strength > 0 or D.home_under_attack(memory)
@@ -1413,11 +1415,13 @@ local FOOT_LINE = {[10]=true, [12]=true, [13]=true, [23]=true, [29]=true,
 -- covers its role, as does a replacement that is already paid for.
 function P.replacement_order(soldiers, paid, goals)
     local have, order = {0, 0, 0}, {1, 2, 3}
+    if goals[4] then have[4], order[4] = 0, 4 end
     local guns = require("lib.tactics").SIEGE
     local function add(name, count)
         local c = R.class_of(name)
         local rider = T.mounted[c.family] and (c.range or 0) < T.ranged_reach
-        local i = guns[name] and 3 or rider and 2 or FOOT_LINE[c.family] and 1
+        local i = goals[4] and c.family == 29 and 4
+            or guns[name] and 3 or rider and 2 or FOOT_LINE[c.family] and 1
         if i then have[i] = have[i] + count end
     end
     for _, s in ipairs(soldiers) do add(s.type, s.count) end
@@ -1437,6 +1441,19 @@ function P.replacement_order(soldiers, paid, goals)
     return order, have
 end
 
+-- The first eight soldiers can train before adding a bow line. Use
+-- the newest available class until gun infantry takes over.
+local function standing_bow(view)
+    if view.era < ERA.bronze or view.era >= ERA.renaissance then return end
+    if view.army_count < 8 then return end
+    for _, name in ipairs({"arch06_long_bow", "arch05_composite_bow", "arch03_simple_bowman"}) do
+        local tech = U.class_tech(view, name)
+        if tech and tech.producible and not tech.obsolete then
+            return name
+        end
+    end
+end
+
 -- A field force is a standing order independent of group deadlines.
 -- Allocate six income windows across the whole force, using each
 -- resource only once. Allocate the line before supporting units.
@@ -1453,6 +1470,8 @@ local function standing(view, memory, um, room, workers)
     local field = view.army_count + U.military_in_production_now(view, "land", paid)
     local full = field >= limit
     if full and (view.army_count < 32 or view.threat_strength ~= 0 or not R.known_fortification()) then return end
+    local bow = not full and standing_bow(view)
+    if bow then names = {names[1], names[2], names[3], bow} end
     local options = {}
     for i, name in ipairs(names) do
         if i == 1 and view.gun_infantry then name = view.gun_infantry end
@@ -1465,7 +1484,7 @@ local function standing(view, memory, um, room, workers)
     for i=1, #names do
         if options[i] then options[i].goal = goals[i] end
     end
-    local order, roles = {1, 2, 3}
+    local order, roles = options[4] and {4, 1, 2, 3} or {1, 2, 3}
     if full then
         if not breach_pair(view, memory, options[3]) then return end
         order = {3}
@@ -1500,7 +1519,10 @@ local function standing(view, memory, um, room, workers)
                     if found then break end
                 end
                 if not found then P.add_costs(memory, U.ledger_cost(o.name), 1) end
-                if roles then
+                if roles and goals[4] then
+                    print(string.format("classic_lua army.balance name=%s foot=%d riders=%d guns=%d bows=%d field=%d want=%d,%d,%d,%d",
+                        o.name, roles[1], roles[2], roles[3], roles[4], field, goals[1], goals[2], goals[3], goals[4]))
+                elseif roles then
                     print(string.format("classic_lua army.balance name=%s foot=%d riders=%d guns=%d field=%d want=%d,%d,%d",
                         o.name, roles[1], roles[2], roles[3], field, goals[1], goals[2], goals[3]))
                 elseif full then

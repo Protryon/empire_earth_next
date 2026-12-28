@@ -30,6 +30,15 @@ local goals, total = P.force_targets(36, stock(1000), options)
 assert(total == 36 and goals[1] == 24 and goals[2] == 8 and goals[3] == 4)
 goals, total = P.force_targets(36, {food=15, iron=20, gold=35, wood=100}, options)
 assert(total == 4 and goals[1] == 3 and goals[2] == 0 and goals[3] == 1)
+options[4] = {price={food=30, wood=40}}
+goals, total = P.force_targets(36, stock(1000), options)
+assert(total == 36 and table.concat(goals,",") == "16,8,4,8")
+-- Only the part of the wood budget left after the first gun can buy bows.
+local income = stock(1000)
+income.wood = 35
+goals, total = P.force_targets(36, income, options)
+assert(total == 26 and table.concat(goals,",") == "16,8,1,1")
+options[4] = nil
 assert(P.shortfall(24, 20, 2, 1) == 2)
 assert(P.shortfall(24, 20, 2, 8) == 6)
 assert(P.shortfall(24, 25, 2, 1) == 0)

@@ -62,20 +62,43 @@ check(screen,{[horse]=4,[older]=2}, {28,8,4},"123","14,4,2")
 check(screen,{}, {28,0,4},"312","14,0,0")
 check(screen,{}, {0,0,0},"123","14,0,0")
 
+-- Old and paid foot archers cover the bow role. Mounted archers
+-- do not count. After the switch to guns the foot line reunites.
+local bow, longbow = "arch05_composite_bow", "arch06_long_bow"
+add(bow,29,600)
+add(longbow,29,600)
+local troops = {{type="spear",count=16},{type=bow,count=2},{type="archer",count=6}}
+local queued = {[longbow]=1, [older]=2, [horse]=2}
+check(troops, queued, {16,8,4,8}, "2431", "16,2,2,3")
+check(troops, queued, {24,8,4}, "231", "19,2,2")
+
 -- Give all three classes an idle factory. With a screen in place,
 -- the older cavalry and missing artillery should change the order.
-local function buy(alert, pressure, unavailable)
+local function buy(alert, pressure, unavailable, range)
     local stock={food=800,gold=800,wood=800,iron=800,stone=800}
     local m={t={personality={demand_split=true},epoch_count=15},dispatch=alert and {time=12000,alert=60000} or nil}
     local v={era=ERA.middle,epoch=5,army_count=22,population=145,population_cap=540,time=12000,
              income=stock,stock=stock,threat_strength=pressure,receipts={refused=0},
              soldiers={{type="spear",count=16},{type="lancer",count=6}}}
     local tech, producers, order = {}, {}
-    for id,name in ipairs({pike,horse,gun}) do
+    local names = {pike, horse, gun}
+    if range then
+        names[4], names[5] = bow, longbow
+        if range == "gun" then
+            v.era, v.epoch = ERA.renaissance, 6
+            names[1] = "inf07_arquebus"
+        elseif range == "opening" then
+            v.army_count = 7
+            v.soldiers = {{type="spear", count=7}}
+        end
+    end
+    for id,name in ipairs(names) do
         tech[name]={id=id,producible=true,affordable=true}
         producers[name]={id=id,queue=0}
     end
     if unavailable then producers[gun].queue=1 end
+    if range == "busy" then producers[longbow].queue = 1 end
+    if range == "older" then tech[longbow].obsolete = true end
     U.military_in_production_now=function() return 0 end
     U.workers=function() return 70 end
     U.producers=function(_,name) return {producers[name]} end
@@ -101,4 +124,9 @@ assert(buy(false,0)==gun)
 assert(buy(false,0,true)==pike, "do not stall on a busy artillery workshop")
 assert(buy(false,1)==pike)
 assert(buy(true,0)==pike)
+assert(buy(false,1,false,"ready")==longbow)
+assert(buy(false,1,false,"older")==bow)
+assert(buy(false,1,false,"busy")==pike)
+assert(buy(false,1,false,"opening")==pike)
+assert(buy(false,1,false,"gun")=="inf07_arquebus")
 print("Classic line replacement checks passed")
