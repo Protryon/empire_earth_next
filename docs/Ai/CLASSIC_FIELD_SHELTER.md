@@ -271,3 +271,101 @@ game windows as above. In particular check for a shift of danger
 to undefended farmers, a food collapse or repeated assignment
 to surplus wood. These tests can justify movement of one crew.
 A change in the broader win rate needs a separate test.
+
+### Group results
+
+**Keep the two-to-six-worker move.** The
+[64-map comparison](results/classic_shelter_groups.csv) found a
+local rescue and a cost in lost work. The advantage was still
+visible across town ten minutes later. It disappeared by the end
+of the comparison. Check the army and the return to work again
+on the next release.
+
+Of 128 tested seats, 70 on 56 maps moved a crew. The first changed
+order was the recorded move for those exact workers. All 70 had
+ten minutes of follow-up. The other 58 had the same orders and
+checks throughout. In the five minutes after the first move, 39
+of those 227 workers died without it and 17 with it. All 56
+deaths named the enemy. One off-map removal on each side was
+excluded. The active-map mean was −0.31 deaths, median zero.
+Fifteen maps improved, 36 tied and five worsened. The two-sided
+sign probability was 0.041. Dropping any one map gave −0.35 to
+−0.26. Including inactive seats with zero change gave a mean of
+−0.17 and median zero on all 64 maps, with 44 ties. The sign
+test is descriptive given the earlier work on this rule.
+
+| Measure in 70 first encounters | One minute | Five minutes | Ten minutes |
+| --- | ---: | ---: | ---: |
+| Crew deaths | 35 → 10 | 39 → 17 | 56 → 32 |
+| Other civilian combat deaths | 166 → 153 | 341 → 313 | 672 → 600 |
+| All civilian combat deaths | 201 → 163 | 380 → 330 | 728 → 632 |
+| Crew deliveries | 1,491 → 0 | 7,202 → 3,833 | 14,414 → 11,303 |
+| Town food | 26,174 → 24,731 | 133,918 → 130,085 | 276,857 → 271,517 |
+| All town deliveries | 63,900 → 62,656 | 322,747 → 321,122 | 661,809 → 661,867 |
+| Raw military exchange | +18,205 → +18,725 | +15,840 → +4,265 | +6,250 → +1,465 |
+
+Within five tiles of the hit, crew deaths fell from 34 to six.
+Six more died elsewhere, including three more at the tower.
+On 50163 seat one, six more **other** civilians died in five
+minutes. In the same window the military loss bill rose from
+94,410 to 99,315. Enemy losses fell from 110,250 to 103,580.
+Of the 11,575 drop in exchange, 6,590 came outside twelve
+tiles of both the hit and the tower. These fights can change
+after the first differing order.
+
+#### Where the crew went
+
+Within five minutes 217 of the 227 received a new work order,
+median 18 seconds after the move. Of those, 209 targeted a
+map resource, six a repair and two a gatherable unit. The loss
+of production lasted longer. After five minutes 179 had made
+a delivery against 186 in the original. By ten minutes it was
+206 versus 195.
+
+At five minutes, 53 moved workers had delivered wood with at
+least 1,250 in stock at the last sample, up from 17. Of those
+53, 49 came from towns that already held over 750 food and
+over 1,250 wood before the alarm. Their deliveries need not
+have been useful. Across all first moves, food receipts from
+those 227 workers fell from 6,696 to 1,995. Their receipts of
+gold and iron rose from 79 to 376. Six towns on either side
+held under 100 food at five minutes, four at ten. In the seven
+encounters starting with at most 750 food, crew deaths changed
+from zero to one and overall civilian deaths from 13 to 20.
+This small subgroup deserves a separate test.
+
+Across the full games the rule made 233 moves involving 711
+worker assignments, 35 repeats. Median distance from hit to tower
+was 6.7 tiles. No two orders for a town were within five minutes.
+The later moves do not have a matched starting position.
+
+#### What the rescue did not resolve
+
+Through the earlier finish or minute 150 for all 128 seats,
+civilian combat deaths went from 10,754 to 10,789. Deposits
+excluding wood fell from 10,525,679 to 10,455,061. Army at the
+last common census fell from 9,798 to 9,312. The median change
+per map was zero and the mean −3.8 units per seat. It was still
+−2.6 without the worst map, 50146.
+
+Raw exchange fell from −3,765 to −49,645. The loss persists
+when adjusting for production. At the last common **sample**,
+discounting positive stock growth up to each resource's deliveries
+on both sides, adjusted exchange changed from +3,105 to −51,213.
+Thirty maps improved, eight tied and 26 worsened. The mean
+fell by 424 per seat and the median stayed at zero. The seat
+results changed from 16 wins, 16 losses and 96 unresolved to
+17, 16 and 95. Five outcomes changed, all to or from unresolved.
+There is no evidence here of an improvement in eventual wins.
+
+The four separate settings had three changed seats. Five-minute
+crew deaths changed from four to zero and deliveries from 169 to
+199. All eight seats remained open. Across all settings the 204
+games matched the 204 metered repeats on 2,051,356 simulation
+checks and 3,213,570 commands. There were no failed callbacks.
+The maximum step used 1,513,286 instructions and the maximum
+micro callback 181,035. The release scorer independently
+recovered all 73 first crews and their observed outcomes. In the
+CSV, `sample` ends at the last shared census and `game` includes
+subsequent events to the earlier end. Stock thresholds use the
+preceding sample. A blank window means there was no observation.
