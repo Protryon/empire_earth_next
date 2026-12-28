@@ -25,7 +25,7 @@ function P.step(view, memory)
     local needs = D.needs(view)
     local defending = D.home_under_attack(memory)
     P.prepare_age(view, memory, needs)
-    P.population(view, memory, needs)
+    P.population(view, memory)
 
     local groups = memory.army and G.all(memory.army) or {}
     local siege = require("lib.tactics").SIEGE
@@ -1805,6 +1805,28 @@ local function fund(view, memory, jobs, room, hiring, gun, metal)
     return room
 end
 
+-- A ship can train while the last occupied slot is still in use.
+-- Let one new maintenance request enter the defense queue. Paid
+-- hulls already count, even when launch must wait for population.
+-- Use the normal stock, producer, reserve and receipt checks.
+local function queue_fleet(view, memory, jobs, fleet, hiring)
+    if view.population_cap <= 0 then return end
+    for _, job in ipairs(jobs) do
+        local q = job.order
+        local n = math.min(fleet[q.class] or 0, q.n, job.n)
+        if n > 0 and U.production(view, q.class) == 0 then
+            local tech = U.class_tech(view, q.class)
+            if tech and tech.producible then
+                local left = fund(view, memory, {job}, n, hiring)
+                if left < n then
+                    print(string.format("classic_lua fleet.paid class=%s n=%d", q.class, n - left))
+                    return
+                end
+            end
+        end
+    end
+end
+
 function P.train_units(view, memory)
     local um = U.state(memory)
     local inprod = in_production_count()
@@ -1841,6 +1863,10 @@ function P.train_units(view, memory)
     end
     room = fund(view, memory, jobs.workers, room, requested)
     room = fund(view, memory, jobs.defense, room, requested)
+    local fleet = view.needs and view.needs.fleet_slots
+    if fleet and room < 1 and not (view.receipts and view.receipts.retire) then
+        queue_fleet(view, memory, jobs.defense, fleet, requested)
+    end
     if standing(view, memory, um, room, workers) then room = room - 1 end
     if #jobs.later == 0 and start_battery(view, memory, um, room, workers) then room = room - 1 end
     room = fund(view, memory, P.battery_queue(view.era, jobs.siege), room, requested)
@@ -4952,51 +4978,6 @@ end
 -- Population space
 ----------------------------------------------------------------------------------
 
--- ChooseUnitsToKill for a maintenance group's room (EEAIFOUnitsToKillForNavalMaintenance / ForSpaceMaintenance): n
--- land citizens deleted (they cost population), the idle first, then the waiting gatherers and the gatherers by
--- their resource (KillUnitsForMilitary's order)
-local KILL_ORDER = {wood = 40, stone = 30, iron = 20, gold = 15, food = 10}
-
-local function kill_citizens(view, n, why)
-    if n <= 0 then
-        return
-    end
-    local ids = ai.units{category = "citizen"}
-    if #ids == 0 then
-        return
-    end
-    local cols = ai.get(ids, {"action", "gathers", "waiting", "inside"})
-    local list = {}
-    for k = 1, #ids do
-        if cols.action[k] ~= nil and cols.inside[k] == nil then
-            local score = 10000
-            if cols.action[k] == "idle" then
-                score = 10070
-            elseif cols.action[k] == "gather" then
-                if cols.waiting[k] then
-                    score = 10060
-                end
-                score = score + (KILL_ORDER[cols.gathers[k] or ""] or 0)
-            end
-            list[#list + 1] = {id = ids[k], score = score}
-        end
-    end
-    table.sort(list, function(p, q)
-        if p.score ~= q.score then
-            return p.score > q.score
-        end
-        return p.id < q.id
-    end)
-    local kill = {}
-    for k = 1, math.min(n, #list) do
-        kill[#kill + 1] = list[k].id
-    end
-    if #kill > 0 then
-        issue(view, "retire", ai.delete, kill)
-        print(string.format("classic_lua army.kill %s citizens=%d", why, #kill))
-    end
-end
-
 -- KillUnitsForMilitary (EECPPersonnel::Update, every 30 s) through ChooseUnitsToKill: the citizens over the citizen
 -- share of the population limit (GetCitizenSurplus: the citizens and boats, own and asked for, against
 -- ceil(limit x citizen_percentage)) are deleted, the idle first (10070), then the waiting gatherers (10060) and the
@@ -5062,11 +5043,9 @@ local function kill_for_military(view, memory)
     end
 end
 
-function P.population(view, memory, needs)
+function P.population(view, memory)
     if not memory.army then return end
     kill_for_military(view, memory)
-    if needs.naval_room then kill_citizens(view, needs.naval_room, "naval") end
-    if needs.space_room then kill_citizens(view, needs.space_room, "space") end
 end
 
 return P

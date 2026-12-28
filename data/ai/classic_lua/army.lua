@@ -1635,6 +1635,15 @@ local function create_group(view, memory, kind, mission, target, why, naval, dom
             g.phase, g.phase_t = "wait", view.time
             g.deadline = view.time + REQUEST_MS
             g.slots = part.slots
+            -- Report only unfilled fleet slots. Reused ships and a
+            -- fallback land group need no new berths.
+            if #g.slots > 0 and ((why == "naval" and (d == "sea" or d == "sub"))
+                    or (why == "space" and (d == "spaceship" or d == "space"))) then
+                needs.fleet_slots = needs.fleet_slots or {}
+                for _, slot in ipairs(g.slots) do
+                    needs.fleet_slots[slot.c] = (needs.fleet_slots[slot.c] or 0) + 1
+                end
+            end
             if #part.ids > 0 then
                 G.add(mem, g, part.ids)
             end
@@ -2959,9 +2968,11 @@ end
 -- ---------------------------------------------------------------------------------------------------------------
 -- The defence commander
 
+-- Ship requests use the regular production queue and the town's population rules.
+-- units_available measures a target share and can be negative with free population.
 -- CheckNaval: every ship_maintenance_timer minutes, with more than 50 water tiles on the map, the warships (own and
 -- asked for) topped up to the difficulty's ships_to_maintain by a group of a sea-only strategy (kind 5: a defence
--- group) against a random enemy; the peace rules hold it back as an attack's. ChooseUnitsToKill's room: NOT STARTED.
+-- group) against a random enemy; the peace rules hold it back as an attack's.
 local function check_naval(view, memory)
     local a = army(memory)
     if view.time <= (a.next_naval or 0) then
@@ -2991,8 +3002,6 @@ local function check_naval(view, memory)
             local p = t.personality
             local peace = (view.era <= ERA.prehistoric and not p.prehistoric_attacks) or (view.era == ERA.stone and not p.stone_attacks)
             if target ~= nil and not peace then
-                -- (ChooseUnitsToKill: the room the group needs beyond the unit allowance)
-                M.dispatch.needs(view).naval_room = limit - have - units_available(view, memory)
                 create_group(view, memory, 5, 1, target, "naval", limit - have)
             end
         end
@@ -3010,7 +3019,6 @@ end
 -- CheckSpace: every ship_maintenance_timer minutes on a space map, the space units (own and asked for: armed space
 -- classes, no transport) topped up to ships_to_maintain (the warships' number, as the C++ reads it) by a space-only
 -- group (kind 5) against a random enemy; and a space carrier more while fewer than the space docks and 4.
--- ChooseUnitsToKill's room: NOT STARTED (as CheckNaval's)
 local function check_space(view, memory)
     local a = army(memory)
     if view.time <= (a.next_space or 0) then
@@ -3047,7 +3055,6 @@ local function check_space(view, memory)
         if have < limit then
             local target = random_enemy()
             if target ~= nil then
-                M.dispatch.needs(view).space_room = limit - have - units_available(view, memory)
                 create_group(view, memory, 5, 1, target, "space", limit - have, "space")
             end
         end
