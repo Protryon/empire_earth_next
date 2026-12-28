@@ -1,0 +1,49 @@
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1231,17 +1231,45 @@
+     end
+ end
+
++local function evade_crew(memory, trees, u)
++    local threat, nearest
++    for _, id in ipairs(ai.seen{enemy=true,category="soldier",armed=true,near={u.x,u.y,11}}) do
++        local v = R.unit(id)
++        if v then
++            local dist = R.d2(v.x,v.y,u.x,u.y)
++            if not nearest or dist < nearest then threat,nearest = v,dist end
++        end
++    end
++    if not threat then return end
++    local bx, by, best
++    for _, step in ipairs(STEPS) do
++        local x, y = u.x + step[1]*1, u.y + step[2]*1
++        local d = R.d2(x,y,threat.x,threat.y)
++        if d>nearest and (not best or d>best) and not trees[x*10000+y] and not cut_through(trees,u,x,y)
++                and ai.reach(u.x,u.y,x,y) and R.travel_clear(memory,u,{x=x,y=y},"return",true) then
++            local tile=ai.tile(x,y)
++            if tile and (tile.continent or 0)>0 then bx,by,best = x,y,d end
++        end
++    end
++    return bx,by
++end
++
+ local function shelter_crew(view, memory, front, foes, left, called)
+     local x, y, tx, ty = front.x, front.y, view.town_x, view.town_y
+     if R.d2(x, y, tx, ty) < 7^2 then return end
+     if 2 * #ai.units{category="soldier", armed=true, near={x, y, 8}} >= foes then return end
+     local ids, nearby = {}, 0
+     local trees = grove(x, y)
++    local short = cut_through(trees, front, tx,ty)
++    if short then
++        tx, ty = evade_crew(memory,trees,front)
++        if not tx then return end
++    end
+     for _, id in ipairs(ai.units{category="citizen", near={x, y, 4}}) do
+         local u = R.unit(id)
+         if not called[id] and cutter(u) and near(u, x, y, 4) then
+             nearby = nearby + 1
+-            if #ids < 6 and #ids < left and not cut_through(trees, u, tx, ty) and R.d2(u.x, u.y, tx, ty) >= 5^2
++            if #ids < 6 and #ids < left and not cut_through(trees, u, tx, ty) and ((short and near(u,x,y,1)) or (not short and R.d2(u.x,u.y,tx,ty)>=5^2))
+                     and ai.reach(u.x, u.y, tx, ty) and R.travel_clear(memory, u, {x=tx, y=ty}, "return", true) then
+                 ids[#ids+1] = id
+             end

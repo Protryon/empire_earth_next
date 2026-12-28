@@ -1,0 +1,41 @@
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1208,7 +1208,7 @@
+     return true
+ end
+
+-local function withdraw_crew(view, memory, rm, front, foes)
++local function withdraw_crew(view, memory, rm, front, foes, left)
+     local x, y = front.x, front.y
+     local tx, ty = view.town_x, view.town_y
+     if R.d2(x,y,tx,ty) < 7^2 then return end
+@@ -1228,7 +1228,7 @@
+         if R.d2(u.x,u.y,tx,ty) >= 5^2 and ai.reach(u.x,u.y,tx,ty)
+                 and R.travel_clear(memory, u, {x=tx,y=ty}, "return", true) then
+             ids[#ids+1] = u.id
+-            if #ids >= 6 then break end
++            if #ids >= math.min(6, left) then break end
+         end
+     end
+     if #ids == 0 then return end
+@@ -1250,6 +1250,11 @@
+     if not D.home_under_attack(memory) or not view.era or view.era < ERA.copper or not view.town_x or view.town_x < 0
+             or view.time % MILITIA_MS >= 1050 or view.time < (rm.forest_after or 0)
+             or memory.t.deathmatch or #rm.lists.wood < 4 then return end
++    local left = 18
++    for _, expires in pairs(rm.forest_moved or {}) do
++        if expires > view.time then left = left - 1 end
++    end
++    if left < 1 then return end
+     local foes = ai.seen{enemy=true, category="soldier", armed=true, near={view.town_x,view.town_y,32}}
+     if #foes < 6 then return end
+     local tried = {}
+@@ -1260,7 +1265,7 @@
+             if not tried[key] then
+                 tried[key] = true
+                 local attackers = ai.seen{enemy=true, category="soldier", armed=true, near={u.x,u.y,11}}
+-                if #attackers >= 6 and withdraw_crew(view,memory,rm,u,attackers) then return end
++                if #attackers >= 6 and withdraw_crew(view,memory,rm,u,attackers,left) then return end
+             end
+         end
+     end

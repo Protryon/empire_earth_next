@@ -1,5 +1,11 @@
 # Classic AI campaign
 
+[The Game 6 rematch](CLASSIC_GAME_6_REMATCH.md) compares two
+generations of Classic with the original map and civilization
+bonuses. [Escaping a land raid](CLASSIC_WOODLINE.md) follows the
+same woodcutters through the attack, their next job and the town's
+later defense.
+
 [Defending against screened guns](CLASSIC_SCREENED_GUNS.md)
 replays the reserve's first response to a cannon. Follow the
 troops beyond the order boundary and check what survives at home.

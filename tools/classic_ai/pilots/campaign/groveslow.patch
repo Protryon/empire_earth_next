@@ -1,0 +1,11 @@
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1234,7 +1234,7 @@
+     if #ids == 0 then return end
+     local code, _, sent = R.return_crew(memory, ids, tx, ty)
+     if code ~= "ok" or sent ~= #ids then return true end
+-    rm.forest_after = view.time + 4000
++    rm.forest_after = view.time + 20000
+     rm.forest_moved = rm.forest_moved or {}
+     for id,t in pairs(rm.forest_moved) do
+         if t <= view.time then rm.forest_moved[id]=nil end

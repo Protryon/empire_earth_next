@@ -1,0 +1,26 @@
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1210,6 +1210,14 @@
+
+ -- Move one exposed crew per review, only while the town is on alert.
+ -- Don't pull cutters through a fight or recall them from a covered stand.
++local function cut_through(u, tx, ty)
++    local tree = u.target and R.unit(u.target)
++    if tree and tree.kind == "wood" and near(tree, u.x, u.y, 2) then
++        local dx, dy = tree.x - u.x, tree.y - u.y
++        return dx*(tx-u.x) + dy*(ty-u.y) > 0
++    end
++end
++
+ local function shelter_crew(view, memory, front, foes, left, called)
+     local x, y, tx, ty = front.x, front.y, view.town_x, view.town_y
+     if R.d2(x, y, tx, ty) < 7^2 then return end
+@@ -1219,7 +1227,7 @@
+         local u = R.unit(id)
+         if not called[id] and cutter(u) and near(u, x, y, 4) then
+             nearby = nearby + 1
+-            if #ids < 6 and #ids < left and R.d2(u.x, u.y, tx, ty) >= 5^2
++            if #ids < 6 and #ids < left and not cut_through(u, tx, ty) and R.d2(u.x, u.y, tx, ty) >= 5^2
+                     and ai.reach(u.x, u.y, tx, ty) and R.travel_clear(memory, u, {x=tx, y=ty}, "return", true) then
+                 ids[#ids+1] = id
+             end

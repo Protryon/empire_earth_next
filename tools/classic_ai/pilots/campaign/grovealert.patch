@@ -1,0 +1,11 @@
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1273,7 +1273,7 @@
+ end
+
+ local function forest_watch(view, memory, rm)
+-    if not view.era or view.era < ERA.copper or not view.town_x or view.town_x < 0
++    if not D.home_under_attack(memory) or not view.era or view.era < ERA.copper or not view.town_x or view.town_x < 0
+             or view.time % MILITIA_MS >= 1050 or view.time < (rm.forest_after or 0)
+             or memory.t.deathmatch or #rm.lists.wood < 4 then return end
+     local foes = ai.seen{enemy=true, category="soldier", armed=true, near={view.town_x,view.town_y,32}}

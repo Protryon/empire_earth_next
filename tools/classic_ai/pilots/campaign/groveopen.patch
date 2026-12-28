@@ -1,0 +1,25 @@
+--- a/data/ai/classic_lua/dispatch.lua
++++ b/data/ai/classic_lua/dispatch.lua
+@@ -220,12 +220,6 @@
+     if not memory.dispatch then return true end
+     if not worker or not site or not site.x then return false, "missing" end
+     if worker.category == "boat" then return true end
+-    -- The engine can carry a worker from a nearby tree into the
+-    -- attacked stand. Check every new trip during the warning.
+-    if kind == "gather" and site.kind == "wood" and memory.rm then
+-        local closed = memory.rm.stand
+-        if closed and closed.until_ms > memory.dispatch.time and d2(closed.x,closed.y,site.x,site.y) <= 10^2 then return false,"raid" end
+-    end
+     local reason
+     if D.home_under_attack(memory) and home(memory, worker.x, worker.y, CORE)
+             and not home(memory, site.x, site.y, FRONT) then
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1240,7 +1240,6 @@
+         if t <= view.time then rm.forest_moved[id]=nil end
+     end
+     for _, id in ipairs(ids) do rm.forest_moved[id] = view.time + 60000 end
+-    rm.stand = {x=x, y=y, until_ms=view.time+30000}
+     print(string.format("classic_lua cutters.pull at=%d,%d home=%d,%d n=%d ids=%s foes=%d nearby=%d",
+         x,y,tx,ty,#ids,table.concat(ids,","),#foes,#cutters))
+     return true

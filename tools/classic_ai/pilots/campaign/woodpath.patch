@@ -1,0 +1,11 @@
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1222,7 +1222,7 @@
+ local function cut_through(trees, u, tx, ty)
+     local dx, dy = tx - u.x, ty - u.y
+     local steps = math.max(math.abs(dx), math.abs(dy))
+-    for k = 1, math.min(1, steps) do
++    for k = 1, math.min(4, steps) do
+         local x, y = u.x + (k*dx + steps//2)//steps, u.y + (k*dy + steps//2)//steps
+         if trees[x * 10000 + y] then return true end
+     end

@@ -1,0 +1,18 @@
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -222,13 +222,13 @@
+         if ai.reach(worker.x, worker.y, tx, ty)
+                 and R.travel_clear(memory, worker, {x=tx,y=ty}, "return", true) then
+             ids[#ids+1] = worker.id
+-            if #ids == 4 then break end
++            if #ids == 6 then break end
+         end
+     end
+     if #ids == 0 then return end
+     local code, _, sent = R.return_crew(memory, ids, tx, ty)
+     if code == "ok" and sent == #ids then
+-        rm.forest_after = time + 10000
++        rm.forest_after = time + 4000
+         print(string.format("classic_lua cutters.pull at=%d,%d home=%d,%d n=%d ids=%s",
+             x,y,tx,ty,#ids,table.concat(ids,",")))
+     end

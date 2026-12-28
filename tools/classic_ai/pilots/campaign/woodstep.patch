@@ -1,0 +1,39 @@
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1210,16 +1210,35 @@
+
+ -- Move one exposed crew per review, only while the town is on alert.
+ -- Don't pull cutters through a fight or recall them from a covered stand.
++local function grove(x, y)
++    local trees = {}
++    for _, id in ipairs(ai.resources{kind="wood", near={x, y, 9}, limit=110}) do
++        local t = R.unit(id)
++        if t then trees[t.x * 10000 + t.y] = true end
++    end
++    return trees
++end
++
++local function cut_through(trees, u, tx, ty)
++    local dx, dy = tx - u.x, ty - u.y
++    local steps = math.max(math.abs(dx), math.abs(dy))
++    for k = 1, math.min(1, steps) do
++        local x, y = u.x + (k*dx + steps//2)//steps, u.y + (k*dy + steps//2)//steps
++        if trees[x * 10000 + y] then return true end
++    end
++end
++
+ local function shelter_crew(view, memory, front, foes, left, called)
+     local x, y, tx, ty = front.x, front.y, view.town_x, view.town_y
+     if R.d2(x, y, tx, ty) < 7^2 then return end
+     if 2 * #ai.units{category="soldier", armed=true, near={x, y, 8}} >= foes then return end
+     local ids, nearby = {}, 0
++    local trees = grove(x, y)
+     for _, id in ipairs(ai.units{category="citizen", near={x, y, 4}}) do
+         local u = R.unit(id)
+         if not called[id] and cutter(u) and near(u, x, y, 4) then
+             nearby = nearby + 1
+-            if #ids < 6 and #ids < left and R.d2(u.x, u.y, tx, ty) >= 5^2
++            if #ids < 6 and #ids < left and not cut_through(trees, u, tx, ty) and R.d2(u.x, u.y, tx, ty) >= 5^2
+                     and ai.reach(u.x, u.y, tx, ty) and R.travel_clear(memory, u, {x=tx, y=ty}, "return", true) then
+                 ids[#ids+1] = id
+             end

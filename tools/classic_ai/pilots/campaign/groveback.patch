@@ -1,0 +1,27 @@
+--- a/data/ai/classic_lua/dispatch.lua
++++ b/data/ai/classic_lua/dispatch.lua
+@@ -221,14 +221,6 @@
+     if not worker or not site or not site.x then return false, "missing" end
+     if worker.category == "boat" then return true end
+     local reason
+-    if kind == "gather" and site.kind == "wood" and memory.rm then
+-        for _, zone in ipairs(memory.rm.danger or {}) do
+-            if zone.cut and d2(zone.x, zone.y, site.x, site.y) <= 10^2 then
+-                report(memory, kind, "wood", site.x, site.y)
+-                return false, "wood"
+-            end
+-        end
+-    end
+     if D.home_under_attack(memory) and home(memory, worker.x, worker.y, CORE)
+             and not home(memory, site.x, site.y, FRONT) then
+         reason = "home"
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -214,7 +214,6 @@
+         end
+     end
+     if #crew < 4 then return end
+-    rm.danger[#rm.danger].cut = true
+     print(string.format("classic_lua cutters.alarm at=%d,%d n=%d foes=%d",x,y,#crew,n))
+     if time < (rm.forest_after or 0) or R.d2(tx,ty,x,y) < 6^2 then return end
+     local ids = {}

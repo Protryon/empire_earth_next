@@ -1,0 +1,11 @@
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1243,7 +1243,7 @@
+     if not threat then return end
+     local bx, by, best
+     for _, step in ipairs(STEPS) do
+-        local x, y = u.x + step[1]*1, u.y + step[2]*1
++        local x, y = u.x + step[1]*2, u.y + step[2]*2
+         local d = R.d2(x,y,threat.x,threat.y)
+         if d>nearest and (not best or d>best) and not trees[x*10000+y] and not cut_through(trees,u,x,y)
+                 and ai.reach(u.x,u.y,x,y) and R.travel_clear(memory,u,{x=x,y=y},"return",true) then

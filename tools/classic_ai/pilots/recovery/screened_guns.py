@@ -92,7 +92,7 @@ def validate(control, trial, seat, start, end, target):
     return logs, tick, order
 
 
-def measure(folder, seconds, prices, *, at=None, target=None):
+def measure(folder, seconds, prices, *, at=None, target=None, changed=("trial_groups.lua",)):
     config, seed, first, last = wp.arrivals.source(folder)
     control = wp.territory_rows.control_folder(config)
     source = Path(config["source"])
@@ -100,7 +100,7 @@ def measure(folder, seconds, prices, *, at=None, target=None):
     for pl in (seat, 3 - seat):
         wp.granary_pairs.check_modules(wp.territory_rows.modules(source, pl),
                                        wp.territory_rows.modules(folder, pl),
-                                       ["trial_groups.lua"] if pl == seat else [])
+                                       changed if pl == seat else [])
     save = config["checkpoint"]["at_ms"]
     start = save if at is None else at
     end = start + 1000 * seconds
@@ -125,9 +125,11 @@ if __name__ == "__main__":
     parser.add_argument("--at-ms", type=int, help="default to the actual checkpoint time")
     parser.add_argument("--target", help="enemy unit ID attacked at the selected time")
     parser.add_argument("--seconds", type=int, required=True)
+    parser.add_argument("--changed", nargs="+", default=["trial_groups.lua"],
+                        help="exact set of changed modules in the tested seat, opponent must be unchanged")
     args = parser.parse_args()
     prices = reach.exchange.prices()
     rows = [row for trial in args.trials
-            for row in measure(trial, args.seconds, prices, at=args.at_ms, target=args.target)]
+            for row in measure(trial, args.seconds, prices, at=args.at_ms, target=args.target, changed=args.changed)]
     with args.output.open("x", newline="") as output:
         wp.write(output, rows)

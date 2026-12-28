@@ -1,0 +1,75 @@
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1234,6 +1234,64 @@
+     return true
+ end
+
++local function withdraw_crew(view, memory, rm, front, foes)
++    local x, y = front.x, front.y
++    local tx, ty = view.town_x, view.town_y
++    if R.d2(x,y,tx,ty) < 7^2 then return end
++    local support = ai.units{category="soldier",armed=true,near={x,y,8}}
++    if #support * 2 >= #foes then return end
++    local cutters = {}
++    for _, id in ipairs(ai.units{category="citizen", near={x, y, 4}}) do
++        local u = R.unit(id)
++        if cutter(u) and near(u,x,y,4) and (rm.forest_moved == nil or
++                (rm.forest_moved[u.id] or 0) <= view.time) then
++            cutters[#cutters+1] = u
++        end
++    end
++    if #cutters < 4 then return end
++    local ids = {}
++    for _, u in ipairs(cutters) do
++        if R.d2(u.x,u.y,tx,ty) >= 5^2 and ai.reach(u.x,u.y,tx,ty)
++                and R.travel_clear(memory, u, {x=tx,y=ty}, "return", true) then
++            ids[#ids+1] = u.id
++            if #ids >= 4 then break end
++        end
++    end
++    if #ids == 0 then return end
++    local code, _, sent = R.return_crew(memory, ids, tx, ty)
++    if code ~= "ok" or sent ~= #ids then return true end
++    rm.forest_after = view.time + 8000
++    rm.forest_moved = rm.forest_moved or {}
++    for id,t in pairs(rm.forest_moved) do
++        if t <= view.time then rm.forest_moved[id]=nil end
++    end
++    for _, id in ipairs(ids) do rm.forest_moved[id] = view.time + 60000 end
++
++    print(string.format("classic_lua cutters.pull at=%d,%d home=%d,%d n=%d ids=%s foes=%d nearby=%d",
++        x,y,tx,ty,#ids,table.concat(ids,","),#foes,#cutters))
++    return true
++end
++
++local function forest_watch(view, memory, rm)
++    if not view.era or view.era < ERA.copper or not view.town_x or view.town_x < 0
++            or view.time % MILITIA_MS >= 1050 or view.time < (rm.forest_after or 0)
++            or memory.t.deathmatch or #rm.lists.wood < 4 then return end
++    local foes = ai.seen{enemy=true, category="soldier", armed=true, near={view.town_x,view.town_y,32}}
++    if #foes < 6 then return end
++    local tried = {}
++    for _, id in ipairs(rm.lists.wood) do
++        local u = R.unit(id)
++        if cutter(u) and R.d2(u.x,u.y,view.town_x,view.town_y) <= 24^2 then
++            local key = (u.x // 4) * 10000 + u.y // 4
++            if not tried[key] then
++                tried[key] = true
++                local attackers = ai.seen{enemy=true, category="soldier", armed=true, near={u.x,u.y,11}}
++                if #attackers >= 6 and withdraw_crew(view,memory,rm,u,attackers) then return end
++            end
++        end
++    end
++end
++
+ local function shore_watch(view, memory, rm)
+     if not view.era or view.era < ERA.bronze or view.time % MILITIA_MS >= 1050
+             or view.time < (rm.shore_after or 0) or not view.town_x or view.town_x < 0
+@@ -1263,6 +1321,7 @@
+     finish_dodges(view, memory)
+     local rm = R.state(memory)
+     shore_watch(view, memory, rm)
++    forest_watch(view, memory, rm)
+     -- Apply the same tower memory to existing work orders. A safe destination
+     -- does not guarantee a safe path or a safe return to the drop site.
+     if memory.worker_towers and view.town_x and view.town_x >= 0 then

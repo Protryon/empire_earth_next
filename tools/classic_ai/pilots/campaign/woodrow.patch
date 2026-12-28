@@ -1,0 +1,16 @@
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1223,9 +1223,12 @@
+     local dx, dy = tx - u.x, ty - u.y
+     local steps = math.max(math.abs(dx), math.abs(dy))
+     for k = 1, math.min(4, steps) do
+         local x, y = u.x + (k*dx + steps//2)//steps, u.y + (k*dy + steps//2)//steps
+-        if trees[x * 10000 + y] then return true end
++        if trees[x * 10000 + y] then
++            local side = math.abs(dx) > math.abs(dy) and 1 or 10000
++            if trees[x*10000+y+side] and trees[x*10000+y-side] then return true end
++        end
+     end
+ end
+
+ local function shelter_crew(view, memory, front, foes, left, called)

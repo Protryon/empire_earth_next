@@ -1,0 +1,21 @@
+--- a/data/ai/classic_lua/army.lua
++++ b/data/ai/classic_lua/army.lua
+@@ -4949,6 +4949,7 @@
+     a.step_max = GROUPS_A_STEP
+     a.step_used_k = GROUPS_USED_K
+     local classic_land = view.era >= ERA.copper and not memory.t.deathmatch
++    view.workers_hit = mi and mi.home_evacuation and view.time - mi.home_evacuation < 24000
+     G.step(view, a, U.tree_work(view), classic_land, classic_land and not TAC.opts.siege and SIEGE,
+            M.dispatch.objective_filter(memory))
+     if tactics then
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -674,7 +674,7 @@
+
+ local function guard_screens(g, recs, cands, view, towers, weapons)
+     local zones, scanned = {}, {}
+-    if g.role ~= "pool" or #recs < 8 or not near(g.x, g.y, view.town_x, view.town_y, M.ENGAGE) then
++    if view.workers_hit or g.role ~= "pool" or #recs < 8 or not near(g.x, g.y, view.town_x, view.town_y, M.ENGAGE) then
+         return zones
+     end
+     -- Decide before sending the reserve. A moving soldier can have

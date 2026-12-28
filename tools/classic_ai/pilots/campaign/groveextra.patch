@@ -1,0 +1,20 @@
+--- a/data/ai/classic_lua/dispatch.lua
++++ b/data/ai/classic_lua/dispatch.lua
+@@ -7,7 +7,7 @@
+ local d2 = R.d2
+ local CORE, FRONT = 16, 25
+ local ALERT_MS = 24000
+-local WOOD_LIMIT, WOOD_REST = 12, 60000
++local WOOD_LIMIT, WOOD_REST = 18, 60000
+
+ -- Reports live for exactly one player step. They may contain live
+ -- unit records. Never put them in memory, which is saved and reloaded.
+@@ -219,7 +219,7 @@
+ end
+
+ -- A raid can kill a whole stand before the first hit is reported.
+--- Keep a minute of accepted recalls, at most two full crews. A worker
++-- Keep a minute of accepted recalls, at most three full crews. A worker
+ -- may take another job in that minute but cannot be recalled twice.
+ function D.cutter_budget(memory)
+     local s = memory.dispatch

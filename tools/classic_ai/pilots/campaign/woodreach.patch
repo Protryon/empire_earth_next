@@ -1,0 +1,10 @@
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -655,6 +655,7 @@
+     if (gun and escorts < 4) or (not gun and shooters < 6) then return end
+     local support = #ai.units{armed=true, category="soldier", near=area}
+     if 2 * support >= escorts then return end
++    if #ai.units{category="citizen", near={t.x, t.y, math.max(5, ((t.range or 0)+99)//100)}} > 0 then return end
+
+     -- An archer line alone need not deter a force that can beat it.
+     -- Check whether at least half the reserve takes extra damage.

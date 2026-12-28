@@ -1,0 +1,36 @@
+--- a/data/ai/classic_lua/dispatch.lua
++++ b/data/ai/classic_lua/dispatch.lua
+@@ -223,6 +223,8 @@
+     -- The engine can carry a worker from a nearby tree into the
+     -- attacked stand. Check every new trip during the warning.
+     if kind == "gather" and site.kind == "wood" and memory.rm then
++        local closed = memory.rm.stand
++        if closed and closed.until_ms > memory.dispatch.time and d2(closed.x,closed.y,site.x,site.y) <= 10^2 then return false,"raid" end
+         for _, zone in ipairs(memory.rm.danger or {}) do
+             if zone.wood and d2(zone.x, zone.y, site.x, site.y) <= 10^2 then
+                 report(memory, kind, "wood", site.x, site.y)
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1254,19 +1254,19 @@
+         if R.d2(u.x,u.y,tx,ty) >= 5^2 and ai.reach(u.x,u.y,tx,ty)
+                 and R.travel_clear(memory, u, {x=tx,y=ty}, "return", true) then
+             ids[#ids+1] = u.id
+-            if #ids >= 4 then break end
++            if #ids >= 6 then break end
+         end
+     end
+     if #ids == 0 then return end
+     local code, _, sent = R.return_crew(memory, ids, tx, ty)
+     if code ~= "ok" or sent ~= #ids then return true end
+-    rm.forest_after = view.time + 8000
++    rm.forest_after = view.time + 4000
+     rm.forest_moved = rm.forest_moved or {}
+     for id,t in pairs(rm.forest_moved) do
+         if t <= view.time then rm.forest_moved[id]=nil end
+     end
+     for _, id in ipairs(ids) do rm.forest_moved[id] = view.time + 60000 end
+-
++    rm.stand = {x=x, y=y, until_ms=view.time+30000}
+     print(string.format("classic_lua cutters.pull at=%d,%d home=%d,%d n=%d ids=%s foes=%d nearby=%d",
+         x,y,tx,ty,#ids,table.concat(ids,","),#foes,#cutters))
+     return true

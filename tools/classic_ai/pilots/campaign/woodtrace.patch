@@ -1,0 +1,59 @@
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1210,6 +1210,38 @@
+
+ -- Move one exposed crew per review, only while the town is on alert.
+ -- Don't pull cutters through a fight or recall them from a covered stand.
++local function observe_wood(view, memory, crew)
++    local function positions(ids)
++        local line = {}
++        for _, id in ipairs(ids) do
++            local u = ai.unit(id)
++            if u and u.x then
++                line[#line+1] = string.format("%d:%d,%d/%s/%s/%s,%s/%d/%d", id,u.x,u.y,u.action or "-",u.type or "-",u.tx or -1,u.ty or -1,u.range or 0,u.hp or 0)
++            end
++        end
++        return table.concat(line, " ")
++    end
++    local age = view.time - crew.time
++    print("classic_lua wood.track dt="..age.." from="..crew.x..","..crew.y.." "..positions(crew.ids))
++    if age <= 2000 or age % 8000 <= 1050 then
++        local enemies = ai.seen{enemy=true, armed=true, category="soldier", near={crew.x,crew.y,16}, limit=25}
++        print("classic_lua wood.foes dt="..age.." "..positions(enemies))
++    end
++    if age==0 then
++        local forest = ai.resources{kind="wood", near={crew.x,crew.y,10},limit=60}
++        local trees = {}
++        for _, id in ipairs(forest) do
++            local u = ai.unit(id)
++            if u then trees[#trees+1] = u.x..","..u.y end
++        end
++        print("classic_lua wood.patch "..table.concat(trees," "))
++        local path,cost = ai.route(crew.x,crew.y,view.town_x,view.town_y,{avoid=0})
++        local leg = {}
++        for _, pt in ipairs(path or {}) do leg[#leg+1] = pt[1]..","..pt[2] end
++        print("classic_lua wood.walk cost="..tostring(cost).." "..table.concat(leg," "))
++    end
++end
++
+ local function shelter_crew(view, memory, front, foes, left, called)
+     local x, y, tx, ty = front.x, front.y, view.town_x, view.town_y
+     if R.d2(x, y, tx, ty) < 7^2 then return end
+@@ -1229,6 +1261,7 @@
+     local code, _, sent = R.return_crew(memory, ids, tx, ty)
+     if code == "ok" and sent == #ids then
+         D.recall_cutters(memory, ids, x, y)
++        observe_wood(view, memory, memory.dispatch.cutters[#memory.dispatch.cutters])
+         print(string.format("classic_lua cutters.pull at=%d,%d home=%d,%d n=%d ids=%s foes=%d nearby=%d",
+             x, y, tx, ty, sent, table.concat(ids, ","), foes, nearby))
+     end
+@@ -1236,6 +1269,9 @@
+ end
+
+ local function wood_watch(view, memory, rm)
++    for _, trip in ipairs(memory.dispatch and memory.dispatch.cutters or {}) do
++        if view.time - trip.time < 42000 then observe_wood(view, memory, trip) end
++    end
+     if not D.home_under_attack(memory) or not view.era or view.era < ERA.copper or memory.t.deathmatch
+             or not view.town_x or view.town_x < 0 or #rm.lists.wood < 4 or view.time % MILITIA_MS >= 1050 then
+         return

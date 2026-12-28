@@ -1,0 +1,11 @@
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1259,7 +1259,7 @@
+             local key = (u.x // 4) * 10000 + u.y // 4
+             if not tried[key] then
+                 tried[key] = true
+-                local attackers = ai.seen{enemy=true, category="soldier", armed=true, near={u.x,u.y,11}}
++                local attackers = ai.seen{enemy=true, category="soldier", armed=true, near={u.x,u.y,8}}
+                 if #attackers >= 6 and withdraw_crew(view,memory,rm,u,attackers) then return end
+             end
+         end

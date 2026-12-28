@@ -1,0 +1,31 @@
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1248,28 +1248,10 @@
+             cutters[#cutters+1] = u
+         end
+     end
+     if #cutters < 4 then return end
+-    local ids = {}
+-    for _, u in ipairs(cutters) do
+-        if R.d2(u.x,u.y,tx,ty) >= 5^2 and ai.reach(u.x,u.y,tx,ty)
+-                and R.travel_clear(memory, u, {x=tx,y=ty}, "return", true) then
+-            ids[#ids+1] = u.id
+-            if #ids >= 6 then break end
+-        end
+-    end
+-    if #ids == 0 then return end
+-    local code, _, sent = R.return_crew(memory, ids, tx, ty)
+-    if code ~= "ok" or sent ~= #ids then return true end
+     rm.forest_after = view.time + 4000
+-    rm.forest_moved = rm.forest_moved or {}
+-    for id,t in pairs(rm.forest_moved) do
+-        if t <= view.time then rm.forest_moved[id]=nil end
+-    end
+-    for _, id in ipairs(ids) do rm.forest_moved[id] = view.time + 60000 end
+     rm.stand = {x=x, y=y, until_ms=view.time+30000}
+-    print(string.format("classic_lua cutters.pull at=%d,%d home=%d,%d n=%d ids=%s foes=%d nearby=%d",
+-        x,y,tx,ty,#ids,table.concat(ids,","),#foes,#cutters))
+     return true
+ end
+
+ local function forest_watch(view, memory, rm)

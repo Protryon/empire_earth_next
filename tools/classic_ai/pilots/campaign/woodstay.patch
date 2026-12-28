@@ -1,0 +1,10 @@
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1237,6 +1237,7 @@
+     if 2 * #ai.units{category="soldier", armed=true, near={x, y, 8}} >= foes then return end
+     local ids, nearby = {}, 0
+     local trees = grove(x, y)
++    if cut_through(trees,front,tx,ty) then return end
+     for _, id in ipairs(ai.units{category="citizen", near={x, y, 4}}) do
+         local u = R.unit(id)
+         if not called[id] and cutter(u) and near(u, x, y, 4) then
