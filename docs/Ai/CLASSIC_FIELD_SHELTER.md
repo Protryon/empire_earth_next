@@ -119,6 +119,84 @@ defense. A lasting shift of danger to other civilians would defeat
 the purpose. Keep tactical survival distinct from strategic
 strength, especially if few fresh games exercise the rule.
 
+## First comparison results
+
+**Do not ship the single-worker rule.** [All 48 seat comparisons](results/classic_shelter_games.csv)
+include 24 with a move on 21 maps. Three maps had no moves.
+Every first move matched the accepted workers and destination,
+with identical orders and simulation checks before it. All
+provided at least ten minutes of follow-up. The other 24 seats
+kept exactly the same commands and checks. The 72 games and
+their 72 profiling repeats had the same settings, civilizations,
+outcomes, orders and checks within each repeat pair. There were
+no callback failures. The largest profiled step used 1,532,256
+instructions.
+
+**Five-minute deaths among the first crews fell from 23 to 6
+out of 54 workers.** Average the active seats on each map first.
+The mean difference was −0.76, median zero. Seven maps improved,
+one worsened and 13 tied. The two-sided sign test gave 0.070.
+Leaving out one map gave means from −0.85 to −0.55. On 49511
+alone all five would have died and all five survived. With
+both seats on all 24 maps, assigning zero to quiet seats, the
+mean was −0.35 and median zero. On 49503 one additional citizen
+entered a building before the game logged a removal off the map.
+Counting even that removal as a loss gives 23 versus seven.
+
+Totals below count a seat once at the first move. The mean and
+median use the 21 active maps, with move minus prior. Exchange
+is enemy losses less own losses. Higher is better.
+
+| In the first minutes after the move | Prior | Move | Mean | Median |
+| --- | ---: | ---: | ---: | ---: |
+| Crew deaths at one minute | 15 | 3 | −0.52 | 0 |
+| Crew deliveries at five | 1,380 | 734 | −23 | −15 |
+| All citizen combat deaths at five | 150 | 139 | −0.43 | 0 |
+| Other citizen combat deaths at five | 127 | 133 | +0.33 | +0.5 |
+| Deposits excluding wood at five | 87,944 | 87,364 | −22 | −30 |
+| All deposits at five | 125,972 | 126,639 | +34 | −15 |
+| Army at five | 716 | 747 | +1.29 | +1 |
+| Military exchange at five | −3,000 | 3,090 | +274 | +175 |
+| Income-adjusted exchange at five | −12,002 | −4,901 | +293 | +292 |
+| All citizen combat deaths at ten | 258 | 247 | −0.38 | 0 |
+| Other citizen combat deaths at ten | 231 | 241 | +0.55 | 0 |
+| Deposits excluding wood at ten | 181,668 | 179,413 | −90 | −81 |
+| All deposits at ten | 257,991 | 258,224 | +6 | −30 |
+| Army at ten | 826 | 809 | −0.43 | 0 |
+| Military exchange at ten | −12,785 | 15 | +557 | +105 |
+| Income-adjusted exchange at ten | −26,736 | −13,446 | +537 | +85 |
+
+Food delivered by those workers in five minutes fell from 1,290
+to 135, while wood rose from 90 to 531. Of 54 workers, 50 next
+received a gather order on a map resource, one a repair order
+and three no new work order in five minutes. The median wait
+for a new job among the 51 was 15 seconds. A quick return to
+work can still leave the farms short. At five minutes total
+food deliveries were down 1,028. Accepted build orders went
+from 75 to 72 at five and 151 to 145 at ten. In the five
+minutes before and after the move there were 11 versus 12
+other withdrawal notes, two versus one naming a member of
+the first crew. On 49519 the order saved two farmers but eight
+more other citizens died in five minutes. Keep checking for
+displaced losses.
+
+Through the shorter common game clock, including quiet seats,
+total combat deaths of citizens went from 4,219 to 4,174 and
+nonwood deposits from 4,166,497 to 4,198,705. Wins, losses and
+unresolved games went from 5/5/38 to 5/3/40. Both changes were
+losses still open at the time limit. This gives little evidence
+about eventual wins.
+
+In the tables, `prior` means the same seat in the original
+mirror and `move` means the candidate. Suffixes give minutes
+after the first accepted move, or `game` for the common clock.
+Empty windows are unobserved. `first` is in milliseconds,
+`left` in seconds. The [release scorer](../../tools/classic_ai/release_panel.py)
+independently recovered all 24 crews, combat losses at one,
+five and ten minutes, off-map removals and deposits at five.
+The scorer keeps each complete window even when a longer
+observation would be cut short.
+
 ## A group at the plots
 
 ### Why require at least two workers?
@@ -141,6 +219,17 @@ move. On the saved 49007 attack, for example, the first move now
 covers two farmers. The [test](../../tools/classic_ai/farm_shelter_tests.lua)
 checks that a lone worker stays at work, the military alarm still
 fires and the second worker can qualify on a later alarm.
+
+### Replay of the twelve development attacks
+
+The group rule moved 22 farmers in eight attacks. One-minute
+crew deaths fell from 17 to six, five-minute deaths from 20
+to six and deliveries rose from 30 to 225. Citizen combat deaths
+in the same five minutes rose from 122 to 133. Measured from the
+original alarm on all twelve maps, deaths rose from 213 to 239
+at five minutes and fell from 341 to 323 at ten. Ten-minute
+nonwood deposits changed from 62,886 to 62,835. These attacks
+were chosen for especially bad losses without intervention.
 
 ### Group confirmation plan
 
