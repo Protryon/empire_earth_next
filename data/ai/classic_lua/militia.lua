@@ -1170,7 +1170,14 @@ end
 local function ashore(rm, id, now)
     rm.ashore = rm.ashore or {}
     rm.ashore[id] = now + R.SHORE_REST_MS
-    rm.shore_after = now + 12000
+    rm.shore_after = now + MILITIA_MS
+end
+
+-- The next ship can already be firing at a different crew. Leave
+-- a redirected worker three checks to get away or reach a new tree.
+local function exposed_cutter(view, rm, u)
+    return cutter(u) and (not rm.ashore or not rm.ashore[u.id]
+        or view.time >= rm.ashore[u.id] - R.SHORE_REST_MS + RECALL_MS)
 end
 
 local function shelter_cutters(view, memory, rm, exposed, ship)
@@ -1179,7 +1186,7 @@ local function shelter_cutters(view, memory, rm, exposed, ship)
     local ids = {}
     for _, id in ipairs(ai.units{category="citizen", near={x, y, 3}}) do
         local u = R.unit(id)
-        if cutter(u) and near(u, x, y, 3) and R.d2(u.x, u.y, tx, ty) >= 5^2
+        if exposed_cutter(view, rm, u) and near(u, x, y, 3) and R.d2(u.x, u.y, tx, ty) >= 5^2
                 and ai.reach(u.x, u.y, tx, ty) and R.travel_clear(memory, u, {x=tx, y=ty}, "return", true) then
             ids[#ids+1] = id
             if #ids == 4 then break end
@@ -1349,7 +1356,7 @@ local function shore_watch(view, memory, rm)
             local damage = (ship.attack or 0) * ai.damage(ship.type, "citizen")
             for _, uid in ipairs(ai.units{category="citizen", near={ship.x, ship.y, (reach + 99) // 100}}) do
                 local u = R.unit(uid)
-                if cutter(u) and (u.hp or 0) > 0 and damage >= u.hp * 100
+                if exposed_cutter(view, rm, u) and (u.hp or 0) > 0 and damage >= u.hp * 100
                         and R.d2(u.x, u.y, ship.x, ship.y) * 10000 <= reach^2
                         and shelter_cutters(view, memory, rm, u, ship) then return true end
             end
