@@ -95,3 +95,48 @@ directory, output file and paired scores to
 and [defense_reach](../../tools/classic_ai/pilots/recovery/defense_reach.py).
 The integrated version logs the fourth count and goal and also uses
 [the new age check](CLASSIC_LAST_ORDER.md) for the first three roles.
+
+## Combined release check
+
+Use the same control and opponents for all [32 starts](results/classic_bow_line_combined.csv).
+The tested rules combine the standing bow line, [the age check](CLASSIC_LAST_ORDER.md)
+and [the lethal ship check](CLASSIC_SHORE_WATCH.md). Results moved
+from **11 wins, 12 losses, 9 timeouts** to **12 wins, 11 losses,
+9 timeouts**. Both changes came in the second seat. On 3921 the
+town survived to the time limit. On 3923 it finished a win before
+the time limit.
+
+| Matched sample, change per game | Mean across 32 | Median across 20 changed | Higher / same / lower across 32 |
+| --- | ---: | ---: | ---: |
+| Workers | +14.0 | +6 | 15 / 12 / 5 |
+| Army | +4.8 | 0 | 8 / 15 / 9 |
+| Civilian combat deaths on land | −5.8 | −1 | 9 / 12 / 11 |
+| Military exchange | +2,176 | +3,270 | 14 / 12 / 6 |
+| Exchange adjusted for income less stored wood | +2,003 | +4,000 | 14 / 12 / 6 |
+| Deposits less losses, lead excluding wood | +3,357 | +9,657 | 13 / 12 / 7 |
+
+All six medians across 32 were zero. Own non-wood deposits rose
+by only 51 on average and the opponent's fell by 869. The rest of
+the margin comes from the cost of lost units. Removing the largest
+gain for each metric still leaves +1,862 in net lead excluding wood
+and +1,861 in military exchange on average.
+
+From the [first different order or tick](results/classic_bow_line_windows.csv),
+ten minutes of play cost 180 civilian deaths against 218.
+Military exchange fell by 6,970 in total. At twenty minutes deaths
+were down from 502 to 452 and exchange had improved by 5,705.
+Enemy civilian deaths also fell from 165 to 102. Check offensive
+pressure separately. Across the [remaining matched time](results/classic_bow_line_guns.csv)
+51 of 79 departures had a gun, versus 53 of 76. Orders for guns
+fell from 209 to 161. Confirmed artillery hits on fortifications
+rose from 453 to 494. All attackers together destroyed 68 completed
+towers versus 40. These are totals on diverging paths.
+
+Use the same schedules above with production Lua through
+`1933a43cd4`. The frozen harness uses an equivalent expression for
+town pressure. Replaying 3875, 3886, 3877, 3923 seat one, 3927
+seat one and 3925 seat two with the production expression matched
+every tick. For the gun report pass the runs directory, output CSV
+and paired panel to [artillery_supply](../../tools/classic_ai/pilots/recovery/artillery_supply.py).
+It uses the same intervention clock as the pressure report and
+excludes incomplete windows.
