@@ -1,0 +1,53 @@
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -676,6 +676,17 @@
+
+ -- Keep current targets when possible. Return the number fighting
+ -- and the first land target that the rest of the group can approach.
++local function target_weight(c, kind, class)
++    if not c.weights then
++        local votes = {}
++        for j, k in ipairs(class(c.u.type).counters or {}) do
++            if k ~= 0 then votes[k] = (votes[k] or 0) + 4 - j end
++        end
++        c.weights = votes
++    end
++    return c.weights[kind] or 0
++end
++
+ local function fight(g, recs, cands, siege, home)
+     if home and #cands > 0 then guard_targets(g, recs, cands, home) end
+     -- A target running into cover can still have a live attack order.
+@@ -709,6 +720,10 @@
+     local hurts = {}
+     local tether, tx, ty, weapon = chase_limit(g, recs, siege)
+     local line = home and gun_line(g, recs, cands, home)
++    local voting = siege and home and not g.sea and not g.air and not g.crossing
++        and (g.task == "attack" or g.task == "raid") and ai.class
++    local class = voting and require("classic_lua.resource").class_of
++    local engines = voting and require("lib.tactics").SIEGE
+     local waiting, guards
+     for _, u in ipairs(recs) do
+       local shot, hold = cands.shots and cands.shots[u.id]
+@@ -745,6 +760,8 @@
+             -- [mass.c] TETHER (g.tether, the pack at g.tether_x/y; army_mass 16): no target more than tether tiles
+             -- from the pack unless within the unit's own range + 2; 128: buildings only
+             local treach = (u.range or 0) // 100 + 2
++            local voter = class and not engines[u.type] and class(u.type).ai_kind
++            local close = math.max((u.range or 0) // 100, 3)
+             for _, c in ipairs(cands) do
+                 local skip = c.u.category == "air" and d2(u.x, u.y, c.u.x, c.u.y) > reach * reach
+                 if not skip and tether ~= nil and (g.tether or not weapon[u.type])
+@@ -778,7 +795,11 @@
+                     skip = not h
+                 end
+                 if not skip and (ranged or (c.kind ~= "ship" and c.kind ~= "boat")) then
+-                    local s = c.p * 10000 + isqrt(d2(u.x, u.y, c.u.x, c.u.y)) * 10
++                    local dist = d2(u.x, u.y, c.u.x, c.u.y)
++                    local s = c.p * 10000 + isqrt(dist) * 10
++                    if voter and c.kind == "soldier" and dist <= close*close then
++                        s = s - 5*target_weight(c, voter, class)
++                    end
+                     if g.focus or (weapon and ranged and c.kind == "soldier") then
+                         -- [lib.tactics FOCUS] a target the group already fires at, while that fire is short of
+                         -- FOCUS_HITS x its hit points, first (FOCUS_PULL tiles' worth); then the most hurt

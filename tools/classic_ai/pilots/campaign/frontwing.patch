@@ -1,0 +1,32 @@
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -1154,10 +1154,15 @@
+     if #riders < 3 then return nil, #riders + reserved >= 3 end
+     x, y = (x+n//2)//n, (y+n//2)//n
+     local seen, engage = false, g.charge_t and view.time - g.charge_t >= 8000
++    local nearest, nx, ny
+     for _, c in ipairs(cands) do
+         local enemy = c.u
+         if c.kind == "soldier" and (enemy.attack or 0) > 0 then
+             seen = true
++            local dist = d2(x, y, enemy.x, enemy.y)
++            if not nearest or dist < nearest then
++                nearest, nx, ny = dist, enemy.x - x, enemy.y - y
++            end
+             if near(x, y, enemy.x, enemy.y, 6) then engage = true end
+             if not engage then
+                 for _, u in ipairs(riders) do
+@@ -1174,6 +1179,13 @@
+     if engage then
+         g.charge_next, g.charge_t = view.time + 30000, nil
+         return
++    end
++    if not g.charge_t then
++        local ahead = false
++        for _, u in ipairs(riders) do
++            if (u.x-x)*nx + (u.y-y)*ny > 0 then ahead = true; break end
++        end
++        if not ahead then return end
+     end
+     local walk = {}
+     for _, u in ipairs(riders) do

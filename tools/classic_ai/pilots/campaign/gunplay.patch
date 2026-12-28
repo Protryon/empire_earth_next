@@ -1,0 +1,80 @@
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -20,6 +20,7 @@
+ -- ship or boat as a target, and a group with only ships to fight keeps out of their reach (AI_RESEARCH §8.35).
+ -- Everything stored is an integer, a string or a boolean. Iteration goes through ai.keys (lockstep).
+ local U = require("lib.units")
++local ERA = require("lib.era")
+ local M = {}
+
+ M.ENGAGE = 12          -- attack, raid: the seen enemies this near the group's centre
+@@ -674,6 +675,28 @@
+     end
+ end
+
++-- The same weapon modifier for every opponent should not turn
++-- a firing line toward a new target. Keep batteries and their
++-- escorts under their own orders. Cache each pair for this fight.
++local function matchups(g, recs, cands, view)
++    if not ai.damage or not view.era or view.era < ERA.renaissance or view.era > ERA.industrial
++            or g.sea or g.air or g.crossing or g.wait_gun
++            or (g.task ~= "attack" and g.task ~= "raid") then return end
++    local first
++    for _, c in ipairs(cands) do
++        if c.kind == "soldier" then
++            if first and first ~= c.u.type then
++                local siege = require("lib.tactics").SIEGE
++                for _, u in ipairs(recs) do
++                    if siege[u.type] then return end
++                end
++                return {}
++            end
++            first = c.u.type
++        end
++    end
++end
++
+ -- Keep current targets when possible. Return the number fighting
+ -- and the first land target that the rest of the group can approach.
+ local function fight(g, recs, cands, siege, home)
+@@ -709,6 +732,7 @@
+     local hurts = {}
+     local tether, tx, ty, weapon = chase_limit(g, recs, siege)
+     local line = home and gun_line(g, recs, cands, home)
++    local factors = siege and home and not tether and matchups(g, recs, cands, home)
+     local waiting, guards
+     for _, u in ipairs(recs) do
+       local shot, hold = cands.shots and cands.shots[u.id]
+@@ -745,6 +769,12 @@
+             -- [mass.c] TETHER (g.tether, the pack at g.tether_x/y; army_mass 16): no target more than tether tiles
+             -- from the pack unless within the unit's own range + 2; 128: buildings only
+             local treach = (u.range or 0) // 100 + 2
++            local targets, close
++            if factors then
++                close = math.max(treach - 2, 3)
++                targets = factors[u.type] or {}
++                factors[u.type] = targets
++            end
+             for _, c in ipairs(cands) do
+                 local skip = c.u.category == "air" and d2(u.x, u.y, c.u.x, c.u.y) > reach * reach
+                 if not skip and tether ~= nil and (g.tether or not weapon[u.type])
+@@ -778,7 +808,18 @@
+                     skip = not h
+                 end
+                 if not skip and (ranged or (c.kind ~= "ship" and c.kind ~= "boat")) then
+-                    local s = c.p * 10000 + isqrt(d2(u.x, u.y, c.u.x, c.u.y)) * 10
++                    local dist = d2(u.x, u.y, c.u.x, c.u.y)
++                    local s = c.p * 10000 + isqrt(dist) * 10
++                    -- Ten points per tile. Preserve priority and current
++                    -- attacks. Only new choices at close range use the table.
++                    if targets and c.kind == "soldier" and dist <= close * close then
++                        local bonus = targets[c.u.type]
++                        if bonus == nil then
++                            bonus = math.max(-20, math.min(20, (ai.damage(u.type, c.u.type) - 100) // 3))
++                            targets[c.u.type] = bonus
++                        end
++                        s = s - bonus
++                    end
+                     if g.focus or (weapon and ranged and c.kind == "soldier") then
+                         -- [lib.tactics FOCUS] a target the group already fires at, while that fire is short of
+                         -- FOCUS_HITS x its hit points, first (FOCUS_PULL tiles' worth); then the most hurt

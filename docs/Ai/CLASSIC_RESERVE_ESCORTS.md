@@ -72,3 +72,15 @@ the run directory, a new output CSV and the paired results.
 The [roster check](../../tools/classic_ai/pilots/recovery/march_support.py)
 validates the transfer and the shared simulation prefix. Blank
 periods mark unchanged pairs or insufficient follow-up.
+
+## Recheck on thinner departures
+
+[One more trial](../../tools/classic_ai/pilots/campaign/guardspare.patch)
+on the [mixed targeting](CLASSIC_MIXED_TARGETS.md) version waits
+another 24 seconds after an alarm and only considers borrowing if
+the battery has fewer than two escorts per gun or four escorts in
+total. Four healthy guards still have to stay home. On 3877 the two
+eligible departures found two and zero spare troops before that
+minimum. No one moved and all four [paired games](results/classic_surplus_guards.csv)
+kept identical tick recordings. The next place to look for soldiers
+is in other recruiting formations and the purchasing queue.

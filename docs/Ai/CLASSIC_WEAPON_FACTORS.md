@@ -33,8 +33,10 @@ already tries this query. When it scans a crossing it now gets the
 actual percentage. Remembered ships still contribute half the
 estimated rate. Older builds use the previous ship roles and
 `ai.can_hurt`. The [crossing test](../../tools/classic_ai/battles/crossing_damage_tests.lua)
-checks both paths. This change leaves Classic's orders and recruitment
-rules alone.
+checks both paths. Classic later started using the family modifier for
+[new target choices](CLASSIC_MIXED_TARGETS.md) in mixed land battles.
+[Recruitment](CLASSIC_TABLE_STARTS.md) uses the target's recommended
+counter kinds.
 
 The [binding](../../crates/ee_sim/src/ai/units_more.rs) reads the same
 [base table](../../crates/ee_sim/src/combat/damage_table.rs) as

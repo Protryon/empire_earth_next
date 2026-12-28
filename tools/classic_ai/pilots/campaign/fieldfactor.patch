@@ -1,0 +1,49 @@
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -709,6 +709,15 @@
+     local hurts = {}
+     local tether, tx, ty, weapon = chase_limit(g, recs, siege)
+     local line = home and gun_line(g, recs, cands, home)
++    local field = siege and home and ai.damage and not g.sea and not g.air and not g.crossing
++        and not tether and not g.wait_gun and (g.task == "attack" or g.task == "raid")
++    if field then
++        local engines = require("lib.tactics").SIEGE
++        for _, u in ipairs(recs) do
++            if engines[u.type] then field = false; break end
++        end
++    end
++    local factors = field and {}
+     local waiting, guards
+     for _, u in ipairs(recs) do
+       local shot, hold = cands.shots and cands.shots[u.id]
+@@ -745,6 +754,12 @@
+             -- [mass.c] TETHER (g.tether, the pack at g.tether_x/y; army_mass 16): no target more than tether tiles
+             -- from the pack unless within the unit's own range + 2; 128: buildings only
+             local treach = (u.range or 0) // 100 + 2
++            local close = math.max((u.range or 0) // 100, 3)
++            local targets
++            if factors then
++                targets = factors[u.type] or {}
++                factors[u.type] = targets
++            end
+             for _, c in ipairs(cands) do
+                 local skip = c.u.category == "air" and d2(u.x, u.y, c.u.x, c.u.y) > reach * reach
+                 if not skip and tether ~= nil and (g.tether or not weapon[u.type])
+@@ -778,7 +793,16 @@
+                     skip = not h
+                 end
+                 if not skip and (ranged or (c.kind ~= "ship" and c.kind ~= "boat")) then
+-                    local s = c.p * 10000 + isqrt(d2(u.x, u.y, c.u.x, c.u.y)) * 10
++                    local dist = d2(u.x, u.y, c.u.x, c.u.y)
++                    local s = c.p * 10000 + isqrt(dist) * 10
++                    if targets and c.kind == "soldier" and dist <= close*close then
++                        local bonus = targets[c.u.type]
++                        if bonus == nil then
++                            bonus = math.max(-20, math.min(20, (ai.damage(u.type, c.u.type)-100)//3))
++                            targets[c.u.type] = bonus
++                        end
++                        s = s - bonus
++                    end
+                     if g.focus or (weapon and ranged and c.kind == "soldier") then
+                         -- [lib.tactics FOCUS] a target the group already fires at, while that fire is short of
+                         -- FOCUS_HITS x its hit points, first (FOCUS_PULL tiles' worth); then the most hurt

@@ -1,5 +1,10 @@
 # Classic AI campaign
 
+[Choosing targets in a mixed fight](CLASSIC_MIXED_TARGETS.md)
+compares counter recommendations with actual weapon modifiers.
+[Column size](CLASSIC_COLUMN_SIZE.md) and [lending reserves](CLASSIC_RESERVE_ESCORTS.md)
+follow the soldiers assigned to cover a battery.
+
 [Table-selected cavalry](CLASSIC_TABLE_STARTS.md) follows a counter
 from the target roster to its purchase, the actual march and the
 [charge behind gun infantry](CLASSIC_COUNTER_APPROACH.md). The

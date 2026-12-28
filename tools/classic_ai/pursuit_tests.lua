@@ -185,4 +185,45 @@ assert(target_pair(true,300,function() team[1].type=spear end)==109)
 assert(target_pair(true,300,function() g.tether,g.tether_x,g.tether_y=6,10,9 end)==109)
 assert(target_pair(true,300,function() g.focus=true; siege=nil end)==100)
 
-say("Classic siege pursuit checks passed")
+-- A synthetic +60% modifier can break a close tie. Army orders
+-- still decide which kinds of targets may compete for the shot.
+local ERA = require("lib.era")
+local musket, rider = "inf08_musketeer", "cav07_royal_cuirassier_sword"
+local queries
+local function aim(change)
+    start()
+    local home = {era=ERA.imperial}
+    team = {unit(1, musket, 10, 500)}
+    target.u.x = 13
+    local other = {u=unit(103, rider, 14), p=0, kind="soldier"}
+    queries = 0
+    ai.damage = function(name, enemy)
+        assert(name==musket and (enemy==spear or enemy==rider))
+        queries = queries + 1
+        return enemy == rider and 160 or 100
+    end
+    if change then change(home, other) end
+    fight(g, team, {target,other}, siege, home)
+    return orders[1]
+end
+assert(aim()==103 and queries==2)
+assert(aim(function() team[2]=unit(2, musket, 10, 500) end)==103 and queries==2)
+assert(aim(function(home) home.era=ERA.renaissance; g.task="raid" end)==103)
+assert(aim(function(home) home.era=ERA.copper end)==103)
+assert(aim(function(home) home.era=ERA.industrial end)==103)
+assert(aim(function() g.aims[1]=100 end)==100 and queries==0)
+assert(aim(function(_, b) b.p=1 end)==100)
+assert(aim(function(_, b) b.u.x=16 end)==100)
+assert(aim(function() G.committed[1]=true end)==nil and queries==0)
+for _, change in ipairs({
+    function(home) home.era=ERA.stone end, function(home) home.era=ERA.atomic_ww1 end,
+    function() g.wait_gun=true end, function() g.sea=true end, function() g.air=true end,
+    function() g.task="defend" end, function() g.crossing={} end, function() siege=nil end,
+    function() g.tether,g.tether_x,g.tether_y=8,10,9 end,
+    function() team[2]=unit(2,cat,10,800) end, function() ai.damage=nil end,
+    function(_, b) b.u.type=spear end, function(_, b) b.kind="building" end,
+}) do
+    assert(aim(change)==100 and queries==0)
+end
+
+say("Classic siege pursuit and target selection checks passed")
