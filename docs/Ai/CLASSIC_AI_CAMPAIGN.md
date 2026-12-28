@@ -15,6 +15,8 @@ replays the reserve's first response to a cannon. Follow the
 troops beyond the order boundary and check what survives at home.
 [Reserve orders](CLASSIC_RESERVE_ORDERS.md) tracks attacks cancelled
 by a walk in the same decision and compares deliberate approaches.
+[Reserve pursuit](CLASSIC_RESERVE_PURSUIT.md) follows soldiers
+back from successful raids and into the next battle at home.
 
 [Standing archers](CLASSIC_BOW_LINE.md) and [the local counter
 table](CLASSIC_BOW_VOTES.md) compare spending on infantry,

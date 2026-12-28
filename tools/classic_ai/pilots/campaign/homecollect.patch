@@ -1,0 +1,30 @@
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -641,6 +641,8 @@
+ local function guard_targets(g, recs, cands, view)
+     if g.task ~= "defend" or (g.role ~= "army" and g.role ~= "pool")
+             or g.air or g.sea or g.crossing or g.x < 0 or view.town_x < 0 then return end
++    local reserve = g.role == "pool" and view.era and view.era >= ERA.bronze
++            and near(g.x, g.y, view.town_x, view.town_y, 3) and #recs >= 24
+     local towers
+     for i = #cands, 1, -1 do
+         local c = cands[i]
+@@ -648,9 +650,15 @@
+         if not near(t.x, t.y, view.town_x, view.town_y, 16) then
+             if not towers then
+                 towers = defences_near(g.cx, g.cy, M.LEASH_SCAN, 2)
+-                if #towers == 0 or defended(towers, g.x, g.y) then return end
+-            end
+-            if defended(towers, t.x, t.y) then
++                if #towers == 0 or defended(towers, g.x, g.y) then
++                    if not reserve then return end
++                    towers = {}
++                end
++            end
++            local far = reserve and t.category == "soldier"
++                    and not near(t.x, t.y, view.town_x, view.town_y, 20)
++                    and #ai.units{category="citizen", near={t.x, t.y, 7}} == 0
++            if far or defended(towers, t.x, t.y) then
+                 cands.protected = cands.protected or {}
+                 cands.protected[t.id] = true
+                 table.remove(cands, i)

@@ -1,0 +1,46 @@
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -554,14 +554,21 @@
+             counted[u.id], support = true, support + 1
+         end
+     end
+-    if 2 * support >= line.guns then return end
+     local front = line.front
++    local muster = g.role == "pool" and view.era and view.era >= ERA.bronze
++            and near(g.x, g.y, view.town_x, view.town_y, 3)
++            and not near(front.x, front.y, view.town_x, view.town_y, 12)
++            and #ai.units{category="building", armed=true, built=true,
++                near={view.town_x, view.town_y, M.ENGAGE}, limit=2} >= 2
++    local threshold = muster and 2 * line.guns or line.guns // 2 + line.guns % 2
++    if support >= threshold then return end
+     for _, id in ipairs(ai.units{category="soldier", armed=true, near={front.x, front.y, fire.RADIUS}}) do
+         if not counted[id] then
+             support = support + 1
+-            if 2 * support >= line.guns then return end
+-        end
+-    end
++            if support >= threshold then return end
++        end
++    end
++    line.muster = muster
+     line.support = support
+     for _, c in ipairs(cands) do
+         local t = c.u
+@@ -578,13 +585,15 @@
+ -- already under fire closes the remaining gap instead of turning away.
+ local function return_fire(u, cands, line)
+     local best, dist
+-    local contact = line.urgent or (u.range or 0) > line.reach
++    local contact = line.urgent or (not line.muster and (u.range or 0) > line.reach)
+     local fire = require("lib.fire_support")
+     for _, c in ipairs(cands) do
+         local t = c.u
+         if t.category == "soldier" and (t.attack or 0) > 0 then
+             local d = fire.distance2(u, t)
+-            if d <= ((t.range or 0) + 100)^2 then contact = true end
++            if line.muster and not line.urgent then
++                if d <= ((u.range or 0) + 180)^2 then contact = true end
++            elseif d <= ((t.range or 0) + 100)^2 then contact = true end
+             if (u.range or 0) >= 150 and d <= u.range^2 then
+                 if u.action == "attack" and u.target == t.id then return c end
+                 if (not dist or d < dist) and ai.can_hurt(u.type, t.type) then best, dist = c, d end

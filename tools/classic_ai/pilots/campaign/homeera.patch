@@ -1,0 +1,43 @@
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -534,6 +534,13 @@
+     if guns > 0 then return 6, x // guns, y // guns, weapon end
+ end
+
++local function advanced_contact(view, opponent)
++    for _, enemy in ipairs(view.enemies or {}) do
++        if enemy.player == opponent then return (enemy.epoch or 0) >= view.epoch + 1 end
++    end
++    return false
++end
++
+ -- The home post can see a whole firing line across the town claim.
+ -- Don't use that long search as an order to send each new recruit
+ -- across open ground. Count a single concentration of visible shooters
+@@ -641,6 +648,8 @@
+ local function guard_targets(g, recs, cands, view)
+     if g.task ~= "defend" or (g.role ~= "army" and g.role ~= "pool")
+             or g.air or g.sea or g.crossing or g.x < 0 or view.town_x < 0 then return end
++    local reserve = g.role == "pool" and view.era and view.era >= ERA.bronze
++            and near(g.x, g.y, view.town_x, view.town_y, 3) and #cands <= 4 and #recs >= 12 and near(g.cx, g.cy, g.x, g.y, M.ENGAGE)
+     local towers
+     for i = #cands, 1, -1 do
+         local c = cands[i]
+@@ -648,9 +657,14 @@
+         if not near(t.x, t.y, view.town_x, view.town_y, 16) then
+             if not towers then
+                 towers = defences_near(g.cx, g.cy, M.LEASH_SCAN, 2)
+-                if #towers == 0 or defended(towers, g.x, g.y) then return end
+-            end
+-            if defended(towers, t.x, t.y) then
++                if #towers == 0 or defended(towers, g.x, g.y) then
++                    if not reserve then return end
++                    towers = {}
++                end
++            end
++            local far = reserve and t.category == "soldier"
++                    and not near(t.x, t.y, view.town_x, view.town_y, 20) and advanced_contact(view, t.player)
++            if far or defended(towers, t.x, t.y) then
+                 cands.protected = cands.protected or {}
+                 cands.protected[t.id] = true
+                 table.remove(cands, i)

@@ -1,0 +1,97 @@
+--- a/data/ai/lib/groups.lua
++++ b/data/ai/lib/groups.lua
+@@ -534,6 +534,13 @@
+     if guns > 0 then return 6, x // guns, y // guns, weapon end
+ end
+
++local function advanced_contact(view, opponent)
++    for _, enemy in ipairs(view.enemies or {}) do
++        if enemy.player == opponent then return (enemy.epoch or 0) >= view.epoch + 2 end
++    end
++    return false
++end
++
+ -- The home post can see a whole firing line across the town claim.
+ -- Don't use that long search as an order to send each new recruit
+ -- across open ground. Count a single concentration of visible shooters
+@@ -554,14 +561,22 @@
+             counted[u.id], support = true, support + 1
+         end
+     end
+-    if 2 * support >= line.guns then return end
+     local front = line.front
++    local muster = g.role == "pool" and #recs >= 12 and view.era and view.era >= ERA.bronze
++            and near(g.x, g.y, view.town_x, view.town_y, 3)
++            and advanced_contact(view, front.player)
++            and not near(front.x, front.y, view.town_x, view.town_y, 12)
++            and #ai.units{category="building", armed=true, built=true,
++                near={view.town_x, view.town_y, M.ENGAGE}, limit=2} >= 2
++    local threshold = muster and 2 * line.guns or line.guns // 2 + line.guns % 2
++    if support >= threshold then return end
+     for _, id in ipairs(ai.units{category="soldier", armed=true, near={front.x, front.y, fire.RADIUS}}) do
+         if not counted[id] then
+             support = support + 1
+-            if 2 * support >= line.guns then return end
+-        end
+-    end
++            if support >= threshold then return end
++        end
++    end
++    line.muster = muster
+     line.support = support
+     for _, c in ipairs(cands) do
+         local t = c.u
+@@ -578,13 +593,15 @@
+ -- already under fire closes the remaining gap instead of turning away.
+ local function return_fire(u, cands, line)
+     local best, dist
+-    local contact = line.urgent or (u.range or 0) > line.reach
++    local contact = line.urgent or (not line.muster and (u.range or 0) > line.reach)
+     local fire = require("lib.fire_support")
+     for _, c in ipairs(cands) do
+         local t = c.u
+         if t.category == "soldier" and (t.attack or 0) > 0 then
+             local d = fire.distance2(u, t)
+-            if d <= ((t.range or 0) + 100)^2 then contact = true end
++            if line.muster and not line.urgent then
++                if d <= ((u.range or 0) + 180)^2 then contact = true end
++            elseif d <= ((t.range or 0) + 100)^2 then contact = true end
+             if (u.range or 0) >= 150 and d <= u.range^2 then
+                 if u.action == "attack" and u.target == t.id then return c end
+                 if (not dist or d < dist) and ai.can_hurt(u.type, t.type) then best, dist = c, d end
+@@ -615,7 +632,7 @@
+         if b and (b.range or 0) >= 150 then
+             local d = d2(b.x, b.y, front.x, front.y)
+             if d < best and ai.can_hurt(b.type, front.type) and ai.reach(view.town_x, view.town_y, b.x, b.y)
+-                    and safe_post(b, cands) then
++                    and (line.muster or safe_post(b, cands)) then
+                 x, y, best = b.x, b.y, d
+             end
+         end
+@@ -641,6 +658,8 @@
+ local function guard_targets(g, recs, cands, view)
+     if g.task ~= "defend" or (g.role ~= "army" and g.role ~= "pool")
+             or g.air or g.sea or g.crossing or g.x < 0 or view.town_x < 0 then return end
++    local reserve = g.role == "pool" and view.era and view.era >= ERA.bronze
++            and near(g.x, g.y, view.town_x, view.town_y, 3) and #cands <= 4 and #recs >= 12 and near(g.cx, g.cy, g.x, g.y, M.ENGAGE)
+     local towers
+     for i = #cands, 1, -1 do
+         local c = cands[i]
+@@ -648,9 +667,14 @@
+         if not near(t.x, t.y, view.town_x, view.town_y, 16) then
+             if not towers then
+                 towers = defences_near(g.cx, g.cy, M.LEASH_SCAN, 2)
+-                if #towers == 0 or defended(towers, g.x, g.y) then return end
+-            end
+-            if defended(towers, t.x, t.y) then
++                if #towers == 0 or defended(towers, g.x, g.y) then
++                    if not reserve then return end
++                    towers = {}
++                end
++            end
++            local far = reserve and t.category == "soldier"
++                    and not near(t.x, t.y, view.town_x, view.town_y, 20) and advanced_contact(view, t.player)
++            if far or defended(towers, t.x, t.y) then
+                 cands.protected = cands.protected or {}
+                 cands.protected[t.id] = true
+                 table.remove(cands, i)
