@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| Protect the price of one requested ship on a Deathmatch planet | `98cb189f62` | [Space production](CLASSIC_COVERAGE.md#space-production-results), [purchase test](../../tools/classic_ai/space_purchase_tests.lua) | Default. The eight active seats on new Earth maps fielded ships by minute 20, up from seven. Check ground pressure and ship use separately. |
 | December 28 release | `3287277b25` | [32 fresh maps, five games each](CLASSIC_RELEASE_2026_12_28.md#results) and [coverage](CLASSIC_COVERAGE.md) | 28–28, eight open against the previous release. 58–0, four open against December 19. No evidence of a new win advantage over the previous release. |
 | Longer escape under covering fire | Trial only | [11 encounters and a 16-game screen](CLASSIC_CREW_STEP.md) | Hold. Earlier survival did not persist on the fresh starts. |
 | Pull one nearby wood crew out of a land raid | `1d8dd883e0` | [94 workers on 20 starts](CLASSIC_LAND_CREWS.md#did-those-particular-workers-survive) | Default. [114 more workers](CLASSIC_RELEASE_2026_12_28.md#where-play-changed) on fresh maps. Ten-minute deaths fell from 49 to 26. Watch town losses. |
