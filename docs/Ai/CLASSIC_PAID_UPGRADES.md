@@ -175,3 +175,12 @@ applying the difficulty adjustment. On 53102 the tower range order
 quoted 149 but took 148 stone. That could hold up an affordable order.
 Use the same account for `ai.improve_cost` and payment. The purchase
 rules and actual price stay the same.
+
+The [fractional-price test](../../crates/ee_sim/tests/standalone_ai.rs)
+uses seven wood times 1.125. The old quote failed the script's check
+and the purchase never happened. With shared pricing the Lua quote
+and charge are both seven. In two fresh optimized runs on 52903 and
+52904, both discounted towers quoted and paid 148 stone and both
+regular towers quoted and paid 175. All 8,872 checksum samples matched
+the corresponding prefixes before the correction. Those seats already
+had enough for the rounded quote.
