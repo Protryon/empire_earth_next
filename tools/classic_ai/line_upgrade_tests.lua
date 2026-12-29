@@ -110,7 +110,10 @@ run()
 assert(view.line_cost.stone == 100 and paid[1] == spear)
 run(1000)
 assert(view.line_cost.stone == 100)
-run(479000)
+view.income.stone = 0
+run(45000)
+assert(view.line_cost.stone == 100)
+run(434000)
 assert(not view.line_cost)
 
 -- A bounded hold is per resource. It can coexist with a noncompeting purchase.

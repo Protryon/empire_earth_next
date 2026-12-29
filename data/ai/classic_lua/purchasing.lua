@@ -3718,17 +3718,18 @@ local function save_for_line(view, memory, rs, item)
     local defense = item.rank == 3 and item.count > 0 and (t.cost.stone or 0) > 0
     local seconds = defense and 480 or 90
     if not defense and D.home_under_attack(memory) then return end
-    if P.reserve_deadline(view, t.cost) > seconds then return end
+    -- Estimate once. A quiet minute between two deliveries can show
+    -- zero income while the last load is already on the way.
+    local deadline = rs.line_deadline and rs.line_deadline[t.id]
+    if not deadline and P.reserve_deadline(view, t.cost) > seconds then return end
+    if deadline and view.time >= deadline then return end
     for _, producer in ipairs(t.producers) do
         for _, uid in ipairs(R.of_type(producer)) do
             local u = R.unit(uid)
             if u and u.built then
                 rs.line_deadline = rs.line_deadline or {}
-                local until_ms = rs.line_deadline[t.id] or (view.time + seconds * 1000)
-                rs.line_deadline[t.id] = until_ms
-                if view.time < until_ms then
-                    rs.line, rs.line_defense, view.line_cost = t.id, defense, t.cost
-                end
+                rs.line_deadline[t.id] = deadline or (view.time + seconds * 1000)
+                rs.line, rs.line_defense, view.line_cost = t.id, defense, t.cost
                 return
             end
         end
