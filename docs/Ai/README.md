@@ -137,6 +137,12 @@ their evidence. Each report links to its [result tables](results/).
 
 ## Training and age upgrades
 
+* [See which upgrades cost resources after an advance](CLASSIC_PAID_UPGRADES.md).
+* [Check the first granary's Irrigation order against the player's balance](CLASSIC_FIRST_GRANARY.md).
+* [Measure mining and university research after advancing](CLASSIC_WORKING_TOOLS.md).
+* [Compare Copper defense, fishing and research on the Game 6 start](CLASSIC_COPPER_PRESSURE.md).
+* [Improve the units in the main force](CLASSIC_PRIMARY_UPGRADES.md).
+
 * [Pay for Hand Axe during a Copper wood shortage](CLASSIC_HAND_AXE.md).
 * [Follow the wood gain through to raids, metal income and citizen losses](CLASSIC_HAND_AXE_FULL.md).
 * [Pay for a mining upgrade when gold is scarce](CLASSIC_MINING_BUDGET.md).
