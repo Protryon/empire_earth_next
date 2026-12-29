@@ -17,6 +17,43 @@ def marker(t, tech=3052):
     return f"EE-AI {t} p1 {audit.MARKER}id={tech} workers=14 | f=21 w=15"
 
 
+class TestImprovements(unittest.TestCase):
+    before = "EE-AI 88 p2 next next.event kind=unit_lost | f=169 w=195 s=215 g=247 i=27"
+    receipt = ("EE-AI 88 p2 next next.cmd improve n=1 a=104 b=11 ids=360adb70 first=33554709 "
+               "result=ok reason=none | f=169 w=95 s=215 g=147 i=27")
+    paid = "EE-AI 88 p2 next next.print classic_lua army.primary class=catapult n=3 stat=11 level=1 cost=200"
+
+    def read(self, *lines):
+        return list(audit.improvements(lines, 2, {104: "catapult", 462: "tower"}))
+
+    def test_primary_range_with_observed_payment(self):
+        row, = self.read(self.before, self.receipt.replace("p2", "p1"), self.receipt, self.paid)
+        self.assertEqual((row["source"], row["units"], row["unit"], row["attribute"], row["level"]),
+                         ("primary", 3, 33554709, 11, 1))
+        self.assertEqual((row["debit"], row["quote"]), (200, 200))
+        self.assertIsNone(self.read(self.before.replace("88", "87"), self.receipt, self.paid)[0]["debit"])
+
+    def test_tower_and_unmarked_order(self):
+        tower = f"EE-AI 88 p2 {audit.TOWER}class=tower id=33554709 level=1 price=0/0/175/0/0"
+        one, two = self.read(self.receipt, self.receipt.replace("a=104", "a=462"), tower)
+        self.assertIsNone(one["source"])
+        self.assertEqual((two["source"], two["name"], two["quote"]), ("tower", "tower", 175))
+        with self.assertRaisesRegex(ValueError, "unmatched"):
+            self.read(self.receipt.replace("a=104", "a=462"), tower.replace("33554709", "1"))
+
+    def test_refuse_mismatched_or_duplicate_notices(self):
+        failed = self.receipt.replace("n=1", "n=0").replace("ok reason=none", "refused reason=cannot_afford")
+        self.assertEqual(self.read(failed)[0]["result"], "refused")
+        for lines in ([self.receipt.replace("p2", "p1")], [failed], [self.receipt.replace("88", "87")],
+                      [self.receipt.replace("a=104", "a=462")], [self.receipt.replace("b=11", "b=9")],
+                      [self.receipt, self.paid]):
+            with self.subTest(lines=lines), self.assertRaisesRegex(ValueError, "unmatched"):
+                self.read(*lines, self.paid)
+        for broken in (self.receipt.replace("adb70", "adb71"), self.receipt.replace("n=1", "n=0")):
+            with self.assertRaisesRegex(ValueError, "bad improvement receipt"):
+                self.read(broken)
+
+
 class TestUpgradeOrders(unittest.TestCase):
     def test_payment_uses_entered_age_and_exact_seat(self):
         rows = list(audit.orders([
