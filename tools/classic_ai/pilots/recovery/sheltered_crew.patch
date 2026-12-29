@@ -1,0 +1,213 @@
+diff --git a/data/ai/classic_lua/purchasing.lua b/data/ai/classic_lua/purchasing.lua
+index a1242e8f21..70714fce5c 100644
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1009,4 +1009,9 @@ function P.can_train_priest(view, name)
+ end
+
++local function exposed_exit(u)
++    local half = (R.class_of(u.type).size or 0) // 2
++    return #ai.seen{enemy=true, armed=true, near={u.x+half,u.y+half,8}, limit=1} > 0
++end
++
+ -- StartProduction: the request's units round robin at the least busy built producers (ai.train one at a time);
+ -- -> how many were started
+@@ -1031,12 +1036,8 @@ local function start_production(view, memory, q, count, idle_only, reason)
+     if q.class == C.citizen and view.era >= ERA.bronze and U.hire_for_jobs(memory)
+         and count < #units and units[count+1].queue == 0 then
+-        local function exposed(u)
+-            local half = (R.class_of(u.type).size or 0) // 2
+-            return #ai.seen{enemy=true, armed=true, near={u.x+half,u.y+half,8}, limit=1} > 0
+-        end
+         local j = count + 1
+         for i = count, 1, -1 do
+-            if exposed(units[i]) then
+-                while j <= #units and units[j].queue == 0 and exposed(units[j]) do
++            if exposed_exit(units[i]) then
++                while j <= #units and units[j].queue == 0 and exposed_exit(units[j]) do
+                     j = j + 1
+                 end
+@@ -1768,4 +1769,24 @@ local function rebuilding_workers(view, memory)
+ end
+
++-- Defense can leave the attack timer overdue and normal hiring off.
++-- Use the regular budget for one round at up to four idle centers.
++-- start_production chooses the clear exits first for a partial round.
++local function sheltered_hires(view, memory, room)
++    local due = memory.cp and memory.cp.next_attack
++    if view.era < ERA.bronze or not due or view.time - due < 60000
++        or not D.home_under_attack(memory) or not memory.rm or not memory.rm.init
++        or not U.hire_for_jobs(memory) or view.stock.food < 500
++        or P.wanted_citizens(view, memory) - U.workers(view, memory) < 20
++        or not P.can_afford(view, memory, U.cost(C.citizen), 1, C.citizen) then return end
++    local clear = 0
++    for _, u in ipairs(U.producers(view, C.citizen, true)) do
++        if u.queue == 0 and not exposed_exit(u) then
++            clear = clear + 1
++            if clear == 4 or clear == room then break end
++        end
++    end
++    if clear > 1 or clear == 1 and view.army_count < 16 then return clear end
++end
++
+ -- Only spend reserved food on a hire that can start now. Protect the
+ -- last two minutes of saving. Stock and other rules were checked by
+@@ -1875,5 +1896,8 @@ function P.train_units(view, memory)
+     end
+     local requested = U.is_requested(memory, C.citizen) or U.is_requested(memory, C.female_citizen)
+-    if room > 0 and not requested and paid == 0 and (um.enabled or rebuilding_workers(view, memory)) then
++    local ready = room > 0 and not requested and paid == 0
++    local regular = ready and (um.enabled or rebuilding_workers(view, memory))
++    local sheltered = ready and not um.enabled and sheltered_hires(view, memory, room)
++    if regular or sheltered then
+         local missing = P.wanted_citizens(view, memory) - U.workers(view, memory)
+         if missing > 0 then
+@@ -1882,5 +1906,5 @@ function P.train_units(view, memory)
+             else
+                 print(string.format("classic_lua labor.priority gap=%d army=%d", missing, view.army_count))
+-                missing = 1
++                missing = sheltered or 1
+             end
+             P.request_unit(view, memory, C.citizen, missing)
+@@ -1893,5 +1917,17 @@ function P.train_units(view, memory)
+         view.hull_price = fleet_budget(view, memory, um.waiting, room)
+     end
++    local slots = room
+     room = fund(view, memory, jobs.workers, room, requested)
++    if sheltered then
++        -- Keep the one regular request through a promotion or refusal.
++        -- Only the extra places require a clear exit in this round.
++        local hired = slots - room
++        local keep = regular and hired == 0 and 1 or hired
++        if keep < sheltered then P.cancel_units(memory, C.citizen, sheltered - keep) end
++        requested = keep > 0
++        if hired > 0 then
++            print(string.format("classic_lua labor.sheltered army=%d workers=%d n=%d", view.army_count, workers, hired))
++        end
++    end
+     room = fund(view, memory, jobs.defense, room, requested)
+     local fleet = view.needs and view.needs.fleet_slots
+diff --git a/tools/classic_ai/purchasing_tests.lua b/tools/classic_ai/purchasing_tests.lua
+index 4e9bd9043d..f04116b0d8 100644
+--- a/tools/classic_ai/purchasing_tests.lua
++++ b/tools/classic_ai/purchasing_tests.lua
+@@ -210,4 +210,119 @@ do
+     trained(3)
+     assert(not reported("labor.refill"))
++    -- A delayed attack, an active defense and a clear idle exit.
++    -- One worker can train without releasing reserve food.
++    local citizen_site, class, seen, producers = buildings[C.citizen], R.class_of, ai.seen, U.producers
++    local unsafe, decoy
++    local function safe_center()
++        prepare()
++        view.era, view.epoch, view.army_count = ERA.bronze, 3, 5
++        view.threat_strength, view.army_strength = 100, 200
++        um.next_standing = view.time + 5000
++        food, memory.cp.next_attack = 400, view.time - 60000
++        citizen_site.x, citizen_site.y, citizen_site.type = 10, 12, C.town_center
++        unsafe, decoy = false, nil
++    end
++    function R.class_of(name)
++        if name == C.town_center then return {size=4} end
++        return class(name)
++    end
++    function ai.seen(q)
++        assert(q.enemy and q.armed and q.near[2] == 14 and q.near[3] == 8)
++        return (unsafe or q.near[1] ~= 12) and {11} or {}
++    end
++    function U.producers(v, name, built)
++        if name == C.citizen and decoy then return {decoy, citizen_site} end
++        return producers(v, name, built)
++    end
++    safe_center()
++    decoy = {id=1, x=2, y=12, queue=0, built=true, type=C.town_center}
++    trained(1)
++    assert(reported("labor.sheltered") and not reported("labor.refill"))
++    assert(not U.is_requested(memory, C.citizen))
++    P.train_units(view, memory)
++    assert(#orders == 1)
++    for _, prevent in ipairs({
++        function() unsafe = true end,
++        function() food = 1101 end,
++        function() memory.cp.next_attack = view.time - 59999 end,
++        function() view.era = ERA.copper end,
++        function() vacancies = 7 end,
++        function() citizen_site.queue = 1 end,
++        function() refused = C.citizen end,
++        function() view.population = view.population_cap end,
++        function() production[C.female_citizen] = 1 end,
++        function() memory.civ = {garrison=42, garrison_t=view.time} end,
++        function() memory.t.deathmatch = true end
++    }) do
++        safe_center()
++        prevent()
++        trained(0)
++        assert(not reported("labor.sheltered") and not U.is_requested(memory, C.citizen))
++    end
++    -- One round, at most four workers, each paid at a different idle,
++    -- unexposed center. No unpaid work survives a refusal or split.
++    local normal_train, sites, chosen, fail = ai.train
++    function ai.train(id, name, n)
++        assert(not chosen[id] and sites[id] and sites[id].queue == 0 and sites[id].x == 10)
++        if id == fail then return "failed", "busy", 0 end
++        chosen[id] = true
++        local old = buildings[name]
++        buildings[name] = sites[id]
++        local code, why, paid = normal_train(id, name, n)
++        buildings[name] = old
++        return code, why, paid
++    end
++    function U.producers(v, name, built)
++        if name == C.citizen then return {table.unpack(sites)} end
++        return producers(v, name, built)
++    end
++    local function staffed(army)
++        safe_center()
++        view.army_count, food, chosen, fail = army, 100, {}, nil
++        sites = {}
++        for i=1,7 do
++            sites[i] = {id=i, x=i==1 and 2 or 10, y=12, queue=i==2 and 1 or 0, built=true, type=C.town_center}
++        end
++    end
++    staffed(4)
++    trained(4)
++    assert(reported("workers=65 n=4") and ledger.food == 200)
++    staffed(18)
++    view.population = view.population_cap - 2
++    trained(2)
++    assert(reported("workers=65 n=2") and ledger.food == 100)
++    staffed(12)
++    sites[3].x, sites[4].x, sites[5].queue = 0, 0, 2
++    trained(2)
++    assert(chosen[6] and chosen[7] and ledger.food == 100)
++    staffed(18)
++    food = 449
++    trained(1)
++    assert(ledger.food == 50 and not U.is_requested(memory, C.citizen))
++    staffed(8)
++    fail = 3
++    trained(1)
++    assert(ledger.food == 50 and not U.is_requested(memory, C.citizen))
++    assert(not reported("labor.refill"))
++    -- A delayed worker from the existing recovery rule must survive.
++    staffed(24)
++    memory.civ = {garrison=42, garrison_t=view.time}
++    trained(0)
++    assert(um.waiting[C.citizen] == 1 and ledger.food == 50)
++    memory.civ.garrison = nil
++    vacancies = 6
++    trained(1)
++    assert(not U.is_requested(memory, C.citizen))
++    staffed(22)
++    fail = 6
++    trained(0)
++    assert(um.waiting[C.citizen] == 1 and ledger.food == 50)
++    staffed(5)
++    fail = 6
++    trained(0)
++    assert(not U.is_requested(memory, C.citizen) and ledger.food == 0)
++    ai.train = normal_train
++    R.class_of, ai.seen, U.producers = class, seen, producers
++    citizen_site.x, citizen_site.y, citizen_site.type = nil, nil, nil
+     P.reserve_share, R.land_jobs, U.workers = reserve, jobs, workers
+ end
