@@ -55,6 +55,19 @@ class TestImprovements(unittest.TestCase):
 
 
 class TestUpgradeOrders(unittest.TestCase):
+    def test_irrigation_wait_is_only_attached_to_the_exact_payment(self):
+        paid = "EE-AI 8000 p1 next next.print classic_lua irrigation.paid id=3052 wait=0"
+        order = receipt(8000)
+        rows = list(audit.orders([order, paid, receipt(9001), paid.replace("8000", "9001").replace("wait=0", "wait=44"),
+                                  receipt(10000)], 1, TREE))
+        self.assertEqual([r["irrigation_wait_ms"] for r in rows], [0, 44, None])
+        for lines in ([paid], [order, paid, paid], [order, paid.replace("wait=0", "wait=-1")],
+                      [receipt(8000, player=2), paid], [receipt(7999), paid], [receipt(8000, result="failed"), paid],
+                      [receipt(8000, tech=4092), paid.replace("3052", "4092")],
+                      [order, marker(8000), paid], [order, paid, marker(8000)]):
+            with self.subTest(lines=lines), self.assertRaisesRegex(ValueError, "unmatched"):
+                list(audit.orders(lines, 1, TREE))
+
     def test_university_order_needs_its_own_receipt(self):
         tree = {**TREE, 3055: ("oil_lamp", "0")}
         paid = "EE-AI 42 p1 next next.print classic_lua town.paid id=3055 name=oil_lamp"

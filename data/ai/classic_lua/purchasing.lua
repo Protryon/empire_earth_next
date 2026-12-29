@@ -26,6 +26,7 @@ function P.step(view, memory)
     local defending = D.home_under_attack(memory)
     P.prepare_age(view, memory, needs)
     P.population(view, memory)
+    P.irrigate(view, memory)
 
     local groups = memory.army and G.all(memory.army) or {}
     local siege = require("lib.tactics").SIEGE
@@ -253,6 +254,11 @@ function P.send_crew(view, memory, ids, command, ...)
     else
         kind = command == ai.garrison and "garrison" or "repair"
         if memory.dispatch then site = R.unit(arg) end
+    end
+    -- Plot construction takes wood at the worker's first build tick.
+    -- When only wood is missing give research a short head start.
+    if view.hold_plots and kind == "repair" and site and site.type == C.farm and site.hp == 1 and not site.built then
+        return "failed", "irrigation", 0
     end
     if not R.crew_clear(memory, ids, kind, site, other) then
         return "failed", "unsafe_dispatch", 0
@@ -719,7 +725,7 @@ local function fleet_budget(view, memory, waiting, room)
 end
 
 -- CanAfford(class or tech cost, n): the stock covers it, and the classic's rules hold
-function P.can_afford(view, memory, cost, n, class, is_epoch, research)
+function P.can_afford(view, memory, cost, n, class, is_epoch)
     if is_epoch and T.cheat(memory, "epochs") then
         return true
     end
@@ -730,6 +736,11 @@ function P.can_afford(view, memory, cost, n, class, is_epoch, research)
     end
     if is_epoch or T.cheat(memory, "epochs") then
         return true
+    end
+    if view.irrigation_cost and class ~= C.farm and not (class == C.granary and view.irrigation_cost.granary)
+            and not ((class == C.citizen or class == C.female_citizen) and U.workers(view, memory) - view.boats < RECOVERY)
+            and draws_on(view.stock, cost, n, view.irrigation_cost, 1000) then
+        return false, "irrigation"
     end
     if view.line_cost and draws_on(view.stock, cost, n, view.line_cost, 1000) then
         return false, "line"
@@ -743,9 +754,7 @@ function P.can_afford(view, memory, cost, n, class, is_epoch, research)
             and (cost.wood or 0) > 0 and view.stock.wood - cost.wood * n < view.granary_wood then
         return false, "granary"
     end
-    -- Irrigation can raise the yield of a dozen worked plots before
-    -- adding more fields. Keep the first granary fund.
-    if view.field_wood and class ~= view.field_class and class ~= C.university and research ~= "irrigation"
+    if view.field_wood and class ~= view.field_class and class ~= C.university
             and (cost.wood or 0) > 0
             and view.stock.wood - cost.wood * n < view.field_wood then
         return false, "field"
@@ -3585,7 +3594,7 @@ local function mining_surplus(stock, cost)
 end
 
 local function research_budget(view, memory, t, epoch, investment)
-    local ok, why = P.can_afford(view, memory, t.cost or {}, 1, nil, epoch, investment and t.name)
+    local ok, why = P.can_afford(view, memory, t.cost or {}, 1, nil, epoch)
     if ok or not investment or not view.income or (why ~= "reserve_food" and why ~= "reserve_wood") then
         return ok
     end
@@ -3654,7 +3663,7 @@ local function build_candidates(view, memory)
     local rs = RS.state(memory)
     rs.candidates = {}
     for _, t in ipairs(ai.techs{epoch = view.epoch}) do
-        if is_wanted(t) and not t.researched and not (t.kind == 7 and t.conversions) then
+        if is_wanted(t) and not t.researched and t.name ~= "irrigation" and not (t.kind == 7 and t.conversions) then
             rs.candidates[#rs.candidates + 1] = t.id
         end
     end
@@ -3671,10 +3680,9 @@ local MINING = {
 }
 
 local function queued(rs, t)
-    for _, id in ipairs(rs.ids[t.epoch + 1]) do
-        if id == t.id then return true end
+    for i, id in ipairs(rs.ids[t.epoch + 1]) do
+        if id == t.id then return i end
     end
-    return false
 end
 
 -- Rank the conversions in the installed data by troops already fielded.
@@ -3778,18 +3786,91 @@ function P.upgrade_lines(view, memory)
     end
 end
 
-local CREWS = {irrigation="fields", hardened_chisel_tech="iron", metal_working_tech="gold"}
-local CREW_MINIMUM = 12
+-- When the first granary is ready, take the live price before hiring or
+-- expanding. The request survives refusals and loss of a producer. Only
+-- completed research retires it.
+local IRRIGATION_WINDOW = 90000
 
-local function receiving(memory, crew)
-    if crew ~= "fields" then return #R.state(memory).lists[crew] end
-    if R.automatic_fields(memory) then return 0 end
-    local count = 0
-    for _, id in ipairs(ai.units{type=C.farm, built=true}) do
-        if R.gatherers(id) > 0 then count = count + 1 end
+local function buy_irrigation(view, memory, rs, t, id)
+    if not rs.irrigation_ready then
+        rs.irrigation_ready = view.time
+        print(string.format("classic_lua irrigation.ready food=%d wood=%d cost=%d/%d",
+            view.stock.food, view.stock.wood, t.cost.food or 0, t.cost.wood or 0))
     end
-    return count
+    for _, r in ipairs(RES) do
+        if view.stock[r] < (t.cost[r] or 0) then
+            view.irrigation_cost = t.cost
+            -- Food is checked first. Leave new plots alone only when
+            -- the town already has the food for the upgrade.
+            view.hold_plots = r == "wood" and view.time < rs.irrigation_ready + IRRIGATION_WINDOW
+            return false
+        end
+    end
+    if not order(view, t.id, id, false) then return false end
+    -- An older save can already account for this in its demand ledger.
+    local index = queued(rs, t)
+    if index then
+        table.remove(rs.ids[t.epoch + 1], index)
+    else
+        P.add_costs(memory, t.data_cost or t.cost, 1)
+    end
+    print(string.format("classic_lua irrigation.paid id=%d wait=%d", t.id, view.time - rs.irrigation_ready))
+    rs.irrigation_ready = nil
+    return true
 end
+
+-- The advance has already been paid. Leave room for the granary and
+-- its first technology until work starts. A lost town or canceled
+-- advance must release the money even if a granary never appears.
+local function plan_granary(view, memory, rs, epoch)
+    if view.era ~= ERA.stone or not memory.spears or not U.hire_for_jobs(memory) then return end
+    local t = ai.techs{name="irrigation"}[1]
+    if t and t.epoch == epoch and not t.researched then
+        rs.farm_budget = {food=t.cost.food, wood=(t.cost.wood or 0) + (U.cost(C.granary).wood or 0),
+                          granary=true, until_ms=view.time + 2 * IRRIGATION_WINDOW}
+    end
+end
+
+function P.irrigate(view, memory)
+    local rs = memory.rs
+    if rs and rs.farm_budget and view.time >= rs.farm_budget.until_ms then rs.farm_budget = nil end
+    if view.era < ERA.copper then
+        view.irrigation_cost = rs and rs.farm_budget
+        return
+    end
+    rs = rs or RS.state(memory)
+    if rs.irrigated then return end
+    local t = ai.techs{name="irrigation"}[1]
+    if not t then return end
+    if t.researched then rs.irrigated = true; return end
+    if not t.available or t.obsolete or not ai.tech_allowed(t.id) then return end
+    local building, ready
+    for _, class in ipairs(t.producers) do
+        for _, id in ipairs(R.of_type(class)) do
+            local u = R.unit(id)
+            if u and u.built then
+                rs.farm_budget, rs.irrigation_until = nil, nil
+                ready = true
+                if buy_irrigation(view, memory, rs, t, id) or view.irrigation_cost then return end
+            elseif u then
+                building = true
+            end
+        end
+    end
+    if not ready then rs.irrigation_ready = nil end
+    -- Abandoned work must never hold the price indefinitely.
+    if building and not ready then
+        rs.farm_budget = nil
+        rs.irrigation_until = rs.irrigation_until or view.time + IRRIGATION_WINDOW
+        if view.time < rs.irrigation_until then view.irrigation_cost = t.cost end
+    else
+        rs.irrigation_until = nil
+        view.irrigation_cost = rs.farm_budget
+    end
+end
+
+local CREWS = {hardened_chisel_tech="iron", metal_working_tech="gold"}
+local CREW_MINIMUM = 12
 
 -- One payment for the largest established crew before routine spending.
 -- No reservation. An urgent defense and the first tower upgrade go first.
@@ -3806,7 +3887,7 @@ function P.improve_crews(view, memory)
         local crew = t and CREWS[t.name]
         if crew and t.available and t.producible and not t.researched and not queued(rs, t)
                 and ai.tech_allowed(id) and research_budget(view, memory, t, false, true) then
-            local count = receiving(memory, crew)
+            local count = #R.state(memory).lists[crew]
             if count >= CREW_MINIMUM and (not workers or count > workers) then
                 best, workers = i, count
             end
@@ -4003,6 +4084,7 @@ function P.research(view, memory)
         local list = rs.ids[e]
         for k = 1, #list do
             if try_research(view, memory, list[k]) then
+                if is_epoch(memory, list[k]) then plan_granary(view, memory, rs, list[k]) end
                 if rs.mining_request then rs.mining_request[list[k]] = nil end
                 table.remove(list, k)
                 done = true

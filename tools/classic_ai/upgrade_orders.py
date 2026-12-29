@@ -11,7 +11,9 @@ from town_economy import game_log
 
 MARKER = "next next.print classic_lua crew.paid "
 TOWN = "next next.print classic_lua town.paid "
+IRRIGATION = "next next.print classic_lua irrigation.paid "
 LINE = "next next.print classic_lua line.paid "
+PAYMENTS = (MARKER, LINE, TOWN, IRRIGATION)
 IMPROVE = "next next.cmd improve "
 PRIMARY = "next next.print classic_lua army.primary "
 TOWER = "next next.print classic_lua tower.range "
@@ -28,8 +30,7 @@ def orders(lines, seat, tree):
     epoch = since = None
     previous = None
     for line in lines:
-        if ("next.cmd research " not in line and MARKER not in line and LINE not in line
-                and TOWN not in line and "epoch to=" not in line):
+        if "next.cmd research " not in line and ".paid " not in line and "epoch to=" not in line:
             continue
         if not line.startswith(("EE-AI ", "EE-GAME ")):
             continue
@@ -46,21 +47,32 @@ def orders(lines, seat, tree):
             if msg.startswith("epoch to="):
                 epoch, since = int(game_log.kv(msg)["to"]), ms
             continue
-        if msg.startswith((MARKER, LINE, TOWN)):
+        if msg.startswith(PAYMENTS):
             note = game_log.kv(msg.partition(" |")[0])
             tech = int(note["id"])
             row = pending.get(tech)
-            conversion, town = msg.startswith(LINE), msg.startswith(TOWN)
-            value = None if town else int(note["units" if conversion else "workers"])
-            if (not row or row["result"] != "ok" or row["town"] or row["crew"] is not None or row["units"] is not None
-                    or (not town and value < (0 if conversion else 1)) or (row["kind"] == "7") != conversion
-                    or ((conversion or town) and note.get("name") != row["name"])
-                    or (conversion and epoch is not None and int(note["epoch"]) != epoch)):
-                raise ValueError(f"unmatched payment p{seat} {ms} tech={tech}")
-            if town:
+            error = f"unmatched payment p{seat} {ms} tech={tech}"
+            if (not row or row["result"] != "ok" or row["town"] or row["crew"] is not None
+                    or row["units"] is not None or row["irrigation_wait_ms"] is not None
+                    or (row["kind"] == "7") != msg.startswith(LINE)):
+                raise ValueError(error)
+            if msg.startswith((LINE, TOWN)) and note.get("name") != row["name"]:
+                raise ValueError(error)
+            if msg.startswith(IRRIGATION):
+                wait = int(note["wait"])
+                if row["name"] != "irrigation" or wait < 0:
+                    raise ValueError(error)
+                row["irrigation_wait_ms"] = wait
+            elif msg.startswith(TOWN):
                 row["town"] = True
+            elif msg.startswith(LINE):
+                if int(note["units"]) < 0 or (epoch is not None and int(note["epoch"]) != epoch):
+                    raise ValueError(error)
+                row["units"] = int(note["units"])
             else:
-                row["units" if conversion else "crew"] = value
+                if int(note["workers"]) < 1:
+                    raise ValueError(error)
+                row["crew"] = int(note["workers"])
             continue
         if not msg.startswith("next next.cmd research "):
             continue
@@ -75,7 +87,8 @@ def orders(lines, seat, tree):
             yield pending.pop(tech)
         name, kind = tree[tech]
         pending[tech] = dict(seat=seat, ms=ms, epoch=epoch, entered_ms=since, tech=tech,
-                             name=name, kind=kind, result=result, reason=reason, crew=None, units=None, town=False)
+                             name=name, kind=kind, result=result, reason=reason, crew=None, units=None, town=False,
+                             irrigation_wait_ms=None)
     yield from pending.values()
 
 
