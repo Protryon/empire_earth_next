@@ -4,7 +4,7 @@ use super::more;
 use super::*;
 use crate::game_ids::EEImprovementKind;
 use crate::ids::{ClassId, PlayerHandle};
-use crate::units::player::ImprovementOrder;
+use crate::units::player::{ImprovementOrder, Price};
 
 use crate::ai::units_command::{CommandSlot, CommandStep, RestoreSlot};
 use crate::netmsg::{
@@ -50,25 +50,20 @@ pub(super) fn improve_cost(
     let class = ClassView::from_class(world.unit_classes().at(ty)?);
     let tech = world.tech();
     let node = tech.tree_get(player.objects.technologies?, world.technology_of(Some(player), class.unit_class())?)?;
-    let costs = tech.node_data(node)?.fields.costs;
+    tech.node_data(node)?;
     if !world.tech_available(node) || tech.is_obsolete(node) {
         return None;
     }
     let upgrade = class.links().improvements?.fields(&world.data)?;
-    let slot = player.objects.upgrades.get(ty).copied().flatten();
-    let bought = world.upgrade(slot);
-    let scale = bought.map_or(0.0, |u| u.fields.cost_scale);
-    let modifier = player.computer().map(|cp| cp.fields.cost_scale());
     let cost_factor = upgrade.factors[place.index()].scale;
     let level = match place {
         ImprovementPlace::Kind(kind) => ImprovementOrder { unit_type, kind }.level_in(world, Some(handle)),
-        ImprovementPlace::Unused => bought.map_or(-1, |u| u.levels()[place.index()]),
+        ImprovementPlace::Unused => {
+            let slot = player.objects.upgrades.get(ty).copied().flatten();
+            world.upgrade(slot).map_or(-1, |u| u.levels()[place.index()])
+        }
     };
-    let factor = cost_factor * level as f32;
-    let cost = std::array::from_fn(|i| {
-        let value = ee_base::math::um::lrintf(costs[2 + i] as f32 * scale * factor);
-        modifier.map_or(0, |adjust| adjust.apply(value))
-    });
+    let cost = Price::improvement_cost(world, handle, node, cost_factor * level as f32);
     Some(more::EeAiUnitsImproveCost { level, max: upgrade.max_level, cost })
 }
 

@@ -17,6 +17,19 @@ pub struct Price {
 /// Raw prices do not open an economy capture scope. A caller combining
 /// admission and payment keeps both operations on its current ledger.
 impl Price {
+    /// Quote the same five amounts as PayImprovement, before a player
+    /// with Metallurgy substitutes one metal for the other.
+    pub(crate) fn improvement_cost(
+        world: &crate::World,
+        player: PlayerHandle,
+        node: TechNodeId,
+        scale: f32,
+    ) -> [i32; 5] {
+        let price = Self { node: Some(node), unit_class: None };
+        let mut account = Account::new(world, Some(player), price);
+        ResourceType::STOCKED.map(|resource| account.scaled_cost(resource, scale, 1))
+    }
+
     /// The player, the technology and the producing unit type, as the mods have them.
     fn for_mods(self, world: &crate::World, player: Option<PlayerHandle>) -> [ScriptValue; 3] {
         let data = self.node.and_then(|node| world.tech().node_data(node));
