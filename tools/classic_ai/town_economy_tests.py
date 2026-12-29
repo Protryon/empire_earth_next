@@ -1,5 +1,6 @@
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -56,3 +57,15 @@ class TownEconomy(unittest.TestCase):
     def test_census_gap_is_not_a_zero(self):
         with self.assertRaisesRegex(ValueError, "expected census"):
             list(town.observations([census(0), census(2)], 1, 15, set()))
+
+    def test_pair_uses_each_seat_and_stops_at_the_common_boundary(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name, count in (("1-mirror", 121), ("1-prior", 91), ("2-prior", 121)):
+                path = root / "24" / name
+                path.mkdir(parents=True)
+                lines = [census(i).replace("p1 ", f"p{seat} ") for i in range(count) for seat in (1, 2)]
+                (path / "game.log").write_text("\n".join(lines))
+            rows = list(town.paired_rows(root, 60))
+        self.assertEqual([r["policy"] for r in rows], ["previous", "current"] * 3)
+        self.assertEqual([(r["seat"], r["minute"]) for r in rows[::2]], [(1, 45), (2, 45), (2, 60)])

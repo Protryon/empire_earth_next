@@ -73,7 +73,7 @@ def observations(lines, seat, through, fish):
         if not msg.startswith("sample epoch="):
             continue
         at = int(at)
-        if at // STEP != snapshot:
+        if not 0 <= at - STEP * snapshot < 1000:
             raise ValueError(f"expected census {snapshot} for {player}, got {at} ms")
         snapshot += 1
         d = game_log.kv(msg)
@@ -107,15 +107,41 @@ def observations(lines, seat, through, fish):
         yield pending
 
 
+def paired_rows(folder, through):
+    """Read a scored panel. Only compare a seat at boundaries both games reached."""
+    import release_panel
+
+    fish = local_bank.fishing_classes()
+    for game in sorted(folder.iterdir()):
+        if not game.name.isdecimal() or not game.is_dir():
+            continue
+        with release_panel.map_folder(game, prior_only=True) as root:
+            for seat in (1, 2):
+                before = observations(game_log.path_lines(root / "1-mirror" / "game.log"), seat, through, fish)
+                after = observations(game_log.path_lines(root / f"{seat}-prior" / "game.log"), seat, through, fish)
+                for a, b in zip(before, after):
+                    if a["minute"] != b["minute"]:
+                        raise ValueError("misaligned town censuses")
+                    if a["minute"] >= 45:
+                        yield dict(seed=int(game.name), policy="previous", **a)
+                        yield dict(seed=int(game.name), policy="current", **b)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("log", type=Path)
+    parser.add_argument("path", type=Path, help="game.log or a validated panel's games directory")
+    parser.add_argument("--panel", action="store_true", help="pair mirror and prior games from minute 45")
     parser.add_argument("--seat", type=int, default=1)
     parser.add_argument("--through", type=int, default=90, help="last 15-minute boundary")
     args = parser.parse_args()
     if args.through < 15 or args.through % 15:
         parser.error("choose a positive multiple of 15 minutes")
-    rows = observations(game_log.path_lines(args.log), args.seat, args.through, local_bank.fishing_classes())
+    if args.panel:
+        if args.through < 45:
+            parser.error("panel reporting starts at 45 minutes")
+        rows = paired_rows(args.path, args.through)
+    else:
+        rows = observations(game_log.path_lines(args.path), args.seat, args.through, local_bank.fishing_classes())
     writer = None
     for row in rows:
         if writer is None:
