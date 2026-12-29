@@ -19,7 +19,9 @@ seat when comparing the economy with a human.
 
 [Classic purchasing](../../data/ai/classic_lua/purchasing.lua) checks
 immediately upon entering an age and every five game seconds after
-that. Emergency recruiting goes first. It then tries one line order,
+that. [Irrigation at the first granary](CLASSIC_FIRST_GRANARY.md)
+now gets the first chance to spend. Classic then tries emergency
+recruiting, one line order,
 tower range and [research for active workers](CLASSIC_CREW_UPGRADES.md)
 before regular production. Each acceptance updates the balance seen by
 the next order.

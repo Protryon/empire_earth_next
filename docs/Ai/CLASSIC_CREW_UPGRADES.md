@@ -1,5 +1,9 @@
 # Paying for upgrades while the crews are working
 
+The [first-granary rule](CLASSIC_FIRST_GRANARY.md) has superseded the
+staffing threshold for Irrigation. The description below records the
+earlier comparison.
+
 ## Decision before confirmation
 
 Compare the [outpost release](CLASSIC_OUTPOST_CREWS.md) at
