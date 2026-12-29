@@ -590,3 +590,87 @@ more short deaths to eight fewer. A separate concern is that
 the original 90 stone came entirely from the quietest of the three
 crews. The sample is too small to say the pause usually prevents
 useful mining.
+
+### A second mine for the same order
+
+After [two rapid losses](#measuring-new-assignments) the next
+worker could try a different deposit of the same kind. Leave
+workers on the job, keep the original top priority resource
+and keep the original destination as a fallback. Try this on **new
+maps**. Replacing miners and stopping work have different costs.
+
+Compare `49f915aa2c` against `2e68df45a0`. At two on-map
+deaths with a known enemy, within 90 seconds on one mineral
+assignment, prefer an alternative for ten minutes. Allow the
+original within four tiles and for workers already gathering
+there. Require a spare position on a reachable active patch
+of the same resource with a working drop site within eight tiles
+or someone already assigned. Avoid alternatives with a known
+loss in the last ten minutes. Keep claim, route and threat checks,
+the same home boundaries, and a walk no longer than the original
+or twelve tiles, whichever is greater. Choose the nearest eligible
+alternative. The worker at the head of a batch selects the
+destination. The other workers still pass their individual travel
+checks. Never redirect a ferry search or change purchasing.
+
+Run `MINE_CHOICES` on 51301–51310. Keep the same settings and
+meter checks as 50701–50710, including two Deathmatch controls.
+The first eight are fresh Continental starts for 110 minutes.
+Record the first change, require that a preference led to a
+different gather order and trace the original workers sent within
+30 seconds to the same site. Compare the same people for five
+minutes. Keep every match in the town totals. Report quiet seats,
+changes without an identifiable crew and incomplete windows.
+The primary check is fewer deaths of these workers after the
+change. Also measure the requested mineral, any deliveries,
+unpaid losses across town, population, army and time to Bronze.
+Require improvement on multiple maps and more than one affected
+crew before considering confirmation. A quiet screen is evidence
+about how often a choice exists.
+
+### Results for the second mine
+
+Keep the original assignment rule. On one of eight maps, an
+alternative saved three of five miners in their first five
+minutes. **It saved nobody on the other seven.** On another
+map the original crew worked safely, the switch cost all 75
+of its deliveries, and the town took eleven extra minutes
+to reach Bronze. That last difference includes the rest of
+the game after the first order.
+
+The [replay patch](../../tools/classic_ai/pilots/recovery/mine_redirect.patch)
+changed orders in four of 16 Standard seats. In each, the
+first different command was an accepted order for the same
+worker, at the same time as the preference. All four follow-up
+windows reached five minutes. The other twelve seats and all
+four Deathmatch controls kept their original commands. All
+30 games matched their instrumented repeats. The peaks were
+1,600 instructions at initialization, 1,173,151 in strategy
+and 127,585 in the fast callback.
+
+| Map and seat | Original and alternative | Sent to alternative out of original crew | Deaths | Requested mineral | All deliveries |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 51301 P1 | Gold 227 → 230 | 5 of 5 | 5 → 2 | 0 → 38 | 0 → 53 |
+| 51305 P2 | Gold 224 → 148 | 2 of 5 | 0 → 0 | 57 → 76 | 91 → 76 |
+| 51307 P1 | Stone 232 → 234 | 2 of 4 | 0 → 0 | 30 → 0 | 75 → 0 |
+| 51308 P1 | Gold 218 → 217 | 1 of 5 | 0 → 0 | 75 → 79 | 75 → 79 |
+| Total | | 10 of 19 | 5 → 2 | 162 → 193 | 241 → 208 |
+
+Of the three crews observed for ten minutes, deaths were
+five in each policy. A fourth miner died on 51301 and a first
+on 51308 with the alternative. The 51305 order came too late
+for that check. Across all 16 Standard seats, short unpaid
+losses fell from 135 to 128. Without 51301 the difference was
+one. Credited metal fell on all four affected maps. Its total
+went from 266,515 to 264,914. Final land workers went from
+2,297 to 2,264 and the army from 1,003 to 995.
+
+The [seat table](results/classic_mine_redirect.csv) records
+`a` for the original and `b` for the alternative. For example,
+`b5_asked` is what the same original workers delivered of the
+requested resource in the next five minutes. `to_other` counts
+workers ordered to the alternative within 30 seconds.
+`recent` and `pairs` reconstruct ten minutes of losses and
+consecutive deaths at most 90 seconds apart from the job at
+the fatal hit. Pairs can overlap. The live rule uses the
+assignment at death. A missing window is blank.

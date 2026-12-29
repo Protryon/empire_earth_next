@@ -218,6 +218,10 @@ MINE_APPROACH = {
 }
 STARTS.update(MINE_APPROACH)
 
+# The same starts on fresh maps. Keep an alternative of the same resource.
+MINE_CHOICES = {n: MINE_APPROACH[n - 600] for n in range(51301, 51311)}
+STARTS.update(MINE_CHOICES)
+
 # One additional early town beside a working mine, then four
 # negative controls that should keep the old settlement limit.
 COPPER_TOWNS = {

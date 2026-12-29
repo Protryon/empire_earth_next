@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| Try another mine of the same mineral after two quick losses | Trial patch | [Eight new maps and two controls](CLASSIC_MINE_OUTPOSTS.md#results-for-the-second-mine) | Keep normal assignments. One crew lost three fewer workers at five minutes. The other crews gained no safety and total deliveries fell from 241 to 208. |
 | Launch a spare Space fighter while scout purchases are on hold | Trial patch and count correction `6f9dcc27cf` | [12 planets and four controls](CLASSIC_AIRCRAFT.md#results-for-spare-space-fighters) | Keep normal launches. Scout flights increased from 12 to 20. Missile towers killed eight of the ten fighters receiving a different first order. |
 | Respond to a second crew under ship fire after four seconds | Trial patch | [64 maps and 39 affected workers](CLASSIC_INLAND_WOOD.md#second-crews-under-fire) | Keep twelve seconds. Five-minute crew deaths fell from 12 to four, but workers sent home delivered 164 resources instead of 501. Test the inland orders separately. |
 | Limit a first crew or pause a mine after two rapid deaths | Trial patches | [Eight maps, two controls and a 64-map survey](CLASSIC_MINE_OUTPOSTS.md#results-for-first-crews-and-paused-mines) | Keep normal staffing. A pause saved five workers in three crews but could move losses to the next mine. Test a second site for the same mineral. |
