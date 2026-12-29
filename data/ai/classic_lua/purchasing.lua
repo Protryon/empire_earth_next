@@ -4763,7 +4763,14 @@ function P.upkeep(view, memory)
         -- a nomad/no-capitol start's settlement is the only town: look again soon, not after the behaviour's five
         -- minutes (the first check runs before the bootstrap has built it)
         local no_town = #ai.units{type = C.town_center, built = true} + #ai.units{type = C.capitol, built = true} == 0
-        civ.next_garrison = view.time + (no_town and 20000 or b.town_center_upgrade_timer * 60000)
+        -- A new mining crew can fill a site long before the ordinary
+        -- promotion review. Keep any shorter scenario or first-town delay.
+        local interval = no_town and 20000 or b.town_center_upgrade_timer * 60000
+        if memory.spears and view.era >= ERA.stone and view.era < ERA.bronze
+                and memory.t.fills_garrison and U.hire_for_jobs(memory) then
+            interval = math.min(60000, interval)
+        end
+        civ.next_garrison = view.time + interval
     end
     -- UnitAdded: a new citizen heads for the garrison or the fortress being filled (DEVIATION: every 2 s the idle
     -- citizens go, as fill_garrison takes them)

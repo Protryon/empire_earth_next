@@ -158,9 +158,22 @@ workers[6] = 5
 assert(not extra{opening=true, era=ERA.bronze}, "still require a full crew in Bronze")
 workers[6] = 6
 U.is_requested, U.workers = usual_request, usual_workers
+-- Check the scheduling decision itself before any crew is sent.
+local function delay(era, paid, minutes)
+    local civ = {advancing=true, counts_checked=true, next_garrison=0,
+        next_repair=math.huge, next_fortress=math.huge}
+    local m = {civ=civ, spears={}, t={personality={demand_split=true},
+        behavior={town_center_upgrade_timer=minutes or 5}, fills_garrison=not paid}}
+    P.upkeep({time=1000, era=era}, m)
+    return civ.next_garrison - 1000
+end
+assert(delay(ERA.stone)==60000 and delay(ERA.copper)==60000)
+assert(delay(ERA.stone, true)==300000 and delay(ERA.bronze)==300000)
+assert(delay(ERA.prehistoric)==300000 and delay(ERA.copper, false, 0)==0)
 ai.garrison_fill = nil
 
 towns, enemies, settles = {}, {}, {2}
+assert(delay(ERA.stone)==20000, "preserve the first town schedule")
 U.is_requested = function() return true end
 U.workers = function() return 1 end
 assert(pick(ERA.prehistoric)==2, "a safe first town can still promote with citizens queued")
