@@ -15,7 +15,8 @@ local count, dropped
 local workers, army = 64, 16
 
 ai = {}
-function ai.epoch(id) return {id=id, required_sol=4, current_sol=4} end
+local bill = {food=1584, gold=844, iron=844}
+function ai.epoch(id) return {id=id, required_sol=4, current_sol=4, cost=bill} end
 function T.epoch_timer_span() return 1000000 end
 function R.of_type(name) return home and name == T.C.town_center and {12} or {} end
 function B.has_later_requests() return true end
@@ -33,10 +34,18 @@ end
 
 local function check(due, opts)
     local era = opts.era or ERA.stone
-    local view = {time=opts.now or 1894391, epoch=era, era=era, enemies={{epoch=opts.enemy or era}}}
+    local view = {time=opts.now or 1894391, epoch=era, era=era, enemies={{epoch=opts.enemy or era}},
+        stock=opts.stock or {food=9, wood=450, stone=0, gold=50, iron=0}, income={}, boats=opts.boats or 0,
+        army_count=army, income_total={food=2130, wood=101, stone=0, gold=400, iron=310}}
     local memory = {t={personality={demand_split=true, standing_army_k=250, epoch_pressure_start_k=900},
                        epoch_end=12, behavior={}, cheats={}, deathmatch=opts.dm}}
     if not opts.direct then memory.spears = {} end
+    memory.t.difficulty = opts.difficulty or 1
+    local crew = R.state(memory).lists
+    for _, r in ipairs({"food", "gold", "iron"}) do
+        local count = opts[r] or (r == "food" and 24 or 0)
+        for i=1,count do crew[r][i] = i end
+    end
     local civ = CIV.state(memory)
     civ.next_advance = SCHEDULE
     civ.epoch_t = opts.stone or 1269903
@@ -47,7 +56,15 @@ local function check(due, opts)
     assert(civ.advancing == due, "advance changed at " .. view.time)
     assert(count == (due and 1 or 0) and dropped == count * 2, "unpaid requests changed before the decision")
     if due then
+        if memory.spears and era == ERA.stone and not opts.dm then
+            local limit = memory.spears.save_at
+            assert(limit.food == 2130 + bill.food and limit.iron == 310 + bill.iron and limit.wood == 101)
+            view.income_total.food = 2140
+        end
         P.upkeep(view, memory)
+        if memory.spears and memory.spears.save_at then
+            assert(memory.spears.save_at.food == 2130 + bill.food, "renewed the replacement allowance")
+        end
         assert(count == 1 and dropped == 2, "repeated an outstanding request")
     end
 end
@@ -55,15 +72,37 @@ end
 -- Reproduce 2961 with a quarter as many soldiers as workers.
 check(false, {})
 check(false, {now=2399999})
-check(true, {now=2400000})
+check(false, {now=2400000}) -- no iron crew, even after the old timer
+check(true, {gold=6, iron=6})
+check(false, {gold=6, iron=5})
+check(true, {iron=6, stock={food=50,wood=200,stone=0,gold=844,iron=60}})
+check(false, {gold=6, iron=6, boats=11}) -- 53 land workers
+check(true, {gold=6, iron=6, boats=11, difficulty=2})
+check(true, {food=12})
+check(true, {stock={food=1584,wood=0,stone=0,gold=844,iron=844}})
 check(true, {enemy=ERA.copper})
 check(true, {direct=true})
 check(true, {dm=true})
-check(true, {era=ERA.copper})
-check(false, {era=ERA.copper, stone=1700000})
+check(true, {direct=true, era=ERA.copper})
+check(false, {direct=true, era=ERA.copper, stone=1700000})
 army = 15
 check(false, {direct=true})
-check(true, {now=2400000})
+check(true, {direct=true, now=2400000})
+workers, army = 72, 0
+check(true, {})
+workers = 19
+check(false, {era=ERA.prehistoric, food=12})
+workers = 20
+check(true, {era=ERA.prehistoric, food=12})
+check(false, {era=ERA.prehistoric, food=18})
+workers = 22
+check(true, {era=ERA.prehistoric, food=18})
+workers, army = 85, 21
+check(false, {era=ERA.copper, gold=8, iron=12})
+army = 22
+check(true, {era=ERA.copper, gold=8, iron=12})
+workers, army = 115, 0
+check(true, {era=ERA.copper})
 home = false
 check(false, {now=2400000})
 print("Copper request timing, queues, catch-up, producer and other starts checked")

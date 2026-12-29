@@ -104,9 +104,10 @@ workers = {[6]=6, [7]=4, [8]=3, [9]=30}
 local function extra(args)
     scans, random = 0, 0
     local v={era=args.era or ERA.copper, time=80000}
-    local m={t={personality={early_town_centers=2}, behavior={mining_limit=args.limit or 6},
+    local m={t={personality={early_town_centers=2, demand_split=true}, behavior={mining_limit=args.limit or 6},
                 deathmatch=args.dm, fills_garrison=not args.paid},
              dispatch={time=v.time, alert=args.alert}, civ={}}
+    if args.opening then m.spears = {} end
     R.begin_step(v)
     town(v,m)
     assert(random==0, "no new random draw when asking for a busy mine")
@@ -118,6 +119,9 @@ assert(extra{}==2, "rank active gold and iron together")
 assert(not extra{paid=true} and scans==0)
 assert(not extra{dm=true} and scans==0)
 assert(not extra{era=ERA.stone} and scans==0)
+assert(extra{era=ERA.stone, opening=true}==2, "a full mine can earn its drop-off in Stone")
+assert(not extra{era=ERA.stone, opening=true, alert=80001} and scans==0)
+assert(not extra{era=ERA.stone, opening=true, dm=true} and scans==0)
 assert(not extra{alert=80001} and scans==0)
 assert(not extra{limit=0} and scans==0)
 assert(not extra{limit=8}, "do not count exhausted mines")
