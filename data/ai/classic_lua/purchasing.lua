@@ -738,6 +738,8 @@ function P.can_afford(view, memory, cost, n, class, is_epoch, research)
             and (cost.wood or 0) > 0 and view.stock.wood - cost.wood * n < view.granary_wood then
         return false, "granary"
     end
+    -- Irrigation can raise the yield of a dozen worked plots before
+    -- adding more fields. Keep the first granary fund.
     if view.field_wood and class ~= view.field_class and class ~= C.university and research ~= "irrigation"
             and (cost.wood or 0) > 0
             and view.stock.wood - cost.wood * n < view.field_wood then
@@ -3582,8 +3584,8 @@ local function research_budget(view, memory, t, epoch, investment)
     if ok or not investment or not view.income or (why ~= "reserve_food" and why ~= "reserve_wood") then
         return ok
     end
-    -- An established crew can use the surplus in the other resources
-    -- if it will all be replaced before the age's limiting resource.
+    -- A two-minute bottleneck leaves enough time to replace these
+    -- costs and keep the usual full minute of slack.
     local _, goal = P.reserve_share(view, memory)
     local wait = P.reserve_deadline(view, goal)
     return wait >= 120 and P.can_refill(view, goal, t.cost, wait)
@@ -3671,6 +3673,7 @@ local function queued(rs, t)
 end
 
 local CREWS = {irrigation="fields", hardened_chisel_tech="iron", metal_working_tech="gold"}
+local CREW_MINIMUM = 12
 
 local function receiving(memory, crew)
     if crew ~= "fields" then return #R.state(memory).lists[crew] end
@@ -3691,14 +3694,16 @@ function P.improve_crews(view, memory)
     if view.time < (rs.next_crew or 0) then return end
     rs.next_crew = view.time + 15000
     local by_id = U.tree(view).byId
-    local best, workers = nil, 11
+    local best, workers
     for i, id in ipairs(rs.candidates) do
         local t = by_id[id]
         local crew = t and CREWS[t.name]
-        if crew and t.producible and not t.researched and not queued(rs, t)
+        if crew and t.available and t.producible and not t.researched and not queued(rs, t)
                 and ai.tech_allowed(id) and research_budget(view, memory, t, false, true) then
             local count = receiving(memory, crew)
-            if count > workers then best, workers = i, count end
+            if count >= CREW_MINIMUM and (not workers or count > workers) then
+                best, workers = i, count
+            end
         end
     end
     if best and try_research(view, memory, rs.candidates[best], true) then
