@@ -22,6 +22,39 @@ def load(step, resource=2, worker=35, bonus="0.000", cls="cls=800", store=3):
 
 
 class TownEconomy(unittest.TestCase):
+    def opening(self):
+        return ["EE-GAME 0 p0 start map=Continental size=2 difficulty=1 players=3 seed=42 local=1",
+                "EE-GAME 0 p1 player kind=human upgrades=-", census(0),
+                "EE-GAME 0 p2 player kind=computer upgrades=foo",
+                census(0).replace("p1 ", "p2 "), "EE-AI 500 p2 cp stats cap=540 limit=600",
+                "EE-GAME 30000 p1 civ name=Custom_Civilization upgrades=bar,qux"]
+
+    def test_rematch_accepts_sorted_traits_and_extra_local_stats(self):
+        replay = self.opening()[:-1]
+        replay[1] = "EE-GAME 0 p1 player kind=computer upgrades=qux,bar"
+        replay.extend([trace(0, "cp stats cap=540 limit=600"), "EE-AI 30000 p2 cp stats cap=544 limit=605"])
+        town.check_rematch(self.opening(), replay)
+
+    def test_rematch_compares_initial_limits_even_when_starting_resources_match(self):
+        for stats in ("cap=360 limit=400", "cap=360 limit=600", "cap=540 limit=605"):
+            replay = self.opening()
+            replay[-2] = f"EE-AI 500 p2 cp stats {stats}"
+            with self.assertRaisesRegex(ValueError, "population mismatch"):
+                town.check_rematch(self.opening(), replay)
+
+    def test_rematch_needs_the_real_opponent_and_player_setup(self):
+        for i, field in ((-1, "upgrades"), (-2, "limits"), (2, "stock")):
+            replay = self.opening()
+            del replay[i]
+            with self.assertRaisesRegex(ValueError, field):
+                town.check_rematch(replay, replay)
+        for i, old, new, field in ((0, "42", "41", "seed"), (-1, "bar", "food", "upgrades"),
+                                   (2, "100/", "110/", "towns")):
+            replay = self.opening()
+            replay[i] = replay[i].replace(old, new)
+            with self.assertRaisesRegex(ValueError, field):
+                town.check_rematch(self.opening(), replay)
+
     def test_human_has_no_ai_counts_and_crew_uses_start_of_interval(self):
         rows = list(town.observations(map(census, range(61)), 1, 30, {"800"}))
         self.assertEqual([r["minute"] for r in rows], [15, 30])

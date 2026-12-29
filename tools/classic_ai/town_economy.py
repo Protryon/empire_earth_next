@@ -107,6 +107,51 @@ def observations(lines, seat, through, fish):
         yield pending
 
 
+def rematch_setup(lines):
+    """Compare the logged opening even when an AI replaces the local human."""
+    start = {}
+    towns, upgrades, caps = {}, {}, {}
+    for line in lines:
+        if not line.startswith(("EE-GAME ", "EE-AI ")):
+            continue
+        channel, at, who, msg = line.split(None, 3)
+        if int(at) > STEP:
+            break
+        if channel == "EE-AI":
+            if msg.startswith("cp stats ") and who not in caps:
+                info = game_log.kv(msg)
+                caps[who] = (int(info["limit"]), int(info["cap"]))
+        elif who == "p0" and msg.startswith("start "):
+            start = game_log.kv(msg)
+        elif msg.startswith("sample ") and who not in towns:
+            info = game_log.kv(msg)
+            towns[who] = (info["epoch"], info["stock"])
+        elif msg.startswith(("player ", "civ ")):
+            traits = game_log.kv(msg).get("upgrades", "-")
+            if traits != "-":
+                upgrades[who] = sorted(traits.split(","))
+    keys = ("map", "size", "difficulty", "players", "seed", "local")
+    if not all(k in start for k in keys):
+        raise ValueError("missing game setup")
+    seats = {f"p{i}" for i in range(1, int(start["players"]))}
+    local = "p" + start["local"]
+    if local not in seats or len(seats) < 2 or towns.keys() != seats or upgrades.keys() != seats:
+        raise ValueError("missing opening stock or civilization upgrades")
+    # The local human has no cp stats. Match the opponents' actual
+    # limits and working caps rather than inferring them from map size.
+    caps.pop(local, None)
+    if caps.keys() != seats - {local}:
+        raise ValueError("missing opponent population limits")
+    return {**{k: start[k] for k in keys}, "towns": towns, "upgrades": upgrades, "population": caps}
+
+
+def check_rematch(reference, replay):
+    before, after = rematch_setup(reference), rematch_setup(replay)
+    for key, value in before.items():
+        if after[key] != value:
+            raise ValueError(f"rematch {key} mismatch: {value} vs {after[key]}")
+
+
 def paired_rows(folder, through):
     """Read a scored panel. Only compare a seat at boundaries both games reached."""
     import release_panel
@@ -130,7 +175,9 @@ def paired_rows(folder, through):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", type=Path, help="game.log or a validated panel's games directory")
-    parser.add_argument("--panel", action="store_true", help="pair mirror and prior games from minute 45")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--panel", action="store_true", help="pair mirror and prior games from minute 45")
+    mode.add_argument("--reference", type=Path, help="require a matching playtest opening and opponent limits")
     parser.add_argument("--seat", type=int, default=1)
     parser.add_argument("--through", type=int, default=90, help="last 15-minute boundary")
     args = parser.parse_args()
@@ -141,6 +188,8 @@ def main():
             parser.error("panel reporting starts at 45 minutes")
         rows = paired_rows(args.path, args.through)
     else:
+        if args.reference:
+            check_rematch(game_log.path_lines(args.reference), game_log.path_lines(args.path))
         rows = observations(game_log.path_lines(args.path), args.seat, args.through, local_bank.fishing_classes())
     writer = None
     for row in rows:
