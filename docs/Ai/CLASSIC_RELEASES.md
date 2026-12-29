@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| Respond to a second crew under ship fire after four seconds | Trial patch | [64 maps and 39 affected workers](CLASSIC_INLAND_WOOD.md#second-crews-under-fire) | Keep twelve seconds. Five-minute crew deaths fell from 12 to four, but workers sent home delivered 164 resources instead of 501. Test the inland orders separately. |
 | Limit a first crew or pause a mine after two rapid deaths | Trial patches | [Eight maps, two controls and a 64-map survey](CLASSIC_MINE_OUTPOSTS.md#results-for-first-crews-and-paused-mines) | Keep normal staffing. A pause saved five workers in three crews but could move losses to the next mine. Test a second site for the same mineral. |
 | Protect the first affordable Standard Space ship at a ready dock or carrier | `7aadf61d1e` | [12 maps and four controls](CLASSIC_COVERAGE.md#standard-ship-results) | Default. Combat ships appeared for 20 of 24 seats, up from four. The fleet lost more value than it destroyed. Missile towers killed 22 fighters. |
 | Move two to six threatened farmers to an existing guard tower | `c9dcedeb2b` | [64 maps, 227 workers](CLASSIC_FIELD_SHELTER.md#group-results) | Default for a local rescue. Five-minute crew deaths fell from 39 to 17, town deaths from 380 to 330. Lost farm time and a smaller late army need follow-up. |
