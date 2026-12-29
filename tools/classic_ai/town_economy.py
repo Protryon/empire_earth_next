@@ -15,7 +15,7 @@ STEP = 30_000
 WINDOW = 300_000
 
 
-def observations(lines, seat, through, fish):
+def observations(lines, seat, through, fish, opponents=()):
     """Return cumulative receipts, 15-minute mean crews and point-in-time censuses.
 
     Keep missing AI-only measurements blank. Count each paying boat and
@@ -23,6 +23,12 @@ def observations(lines, seat, through, fish):
     A boosted receipt includes the base load. It isn't the bonus alone.
     """
     player = f"p{seat}"
+    if seat in opponents or any(p <= 0 for p in opponents):
+        raise ValueError("choose opponents other than the measured seat or Gaia")
+    rivals = tuple(f"{p}:" for p in opponents)
+    starting_stock = None
+    kills = mine_deaths = 0
+    has_orders = False
     snapshot = 0
     credits = Counter()
     deliveries = Counter()
@@ -51,6 +57,14 @@ def observations(lines, seat, through, fish):
                 return
             pending = None
         if channel == "EE-AI":
+            if rivals and msg.startswith("next next."):
+                has_orders = True
+                if msg.startswith("next next.death ") and not game_log.off_map_citizen(msg):
+                    death = game_log.kv(msg.partition(" |")[0])
+                    if (death["unit"] in ("citizen", "female_citizen")
+                            and death["killer"].startswith(rivals)):
+                        kills += 1
+                        mine_deaths += death["doing"] in ("gold", "iron", "stone")
             if msg.startswith("- deposit "):
                 d = game_log.kv(msg.partition(" |")[0])
                 resource = int(d["res"])
@@ -77,6 +91,8 @@ def observations(lines, seat, through, fish):
             raise ValueError(f"expected census {snapshot} for {player}, got {at} ms")
         snapshot += 1
         d = game_log.kv(msg)
+        if rivals and starting_stock is None:
+            starting_stock = [int(x) for x in d["stock"].split("/")]
         loads = [int(x) for x in d["got"].split("/")]
         credits.update(dict(zip(RESOURCES, loads, strict=True)))
         losses += int(d["lost"].split("/")[0])
@@ -101,6 +117,12 @@ def observations(lines, seat, through, fish):
                            army=int(d["army"]), towers=int(d["towers"]), worker_losses=losses,
                            strength=int(d["strength"]), stock=d["stock"], **totals, **crew, **traces,
                            granaries=None, plots=None, staffed=None, unfinished=None)
+            if rivals:
+                current = map(int, d["stock"].split("/"))
+                growth = sum(max(0, x - y) for x, y in zip(current, starting_stock, strict=True))
+                pending.update(total_credits=sum(credits.values()), used=sum(credits.values()) - growth,
+                               workers_killed=kills if has_orders else None,
+                               mine_deaths=mine_deaths if has_orders else None)
             gatherers.clear()
         gatherers.append([int(x) for x in d["gather"].split("/")])
     if pending:
@@ -178,19 +200,24 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--panel", action="store_true", help="pair mirror and prior games from minute 45")
     mode.add_argument("--reference", type=Path, help="require a matching playtest opening and opponent limits")
+    parser.add_argument("--opponent", type=int, action="append", default=[],
+                        help="single log only, include stock-adjusted credits and citizen kills by this seat. Repeat for multiple opponents")
     parser.add_argument("--seat", type=int, default=1)
     parser.add_argument("--through", type=int, default=90, help="last 15-minute boundary")
     args = parser.parse_args()
     if args.through < 15 or args.through % 15:
         parser.error("choose a positive multiple of 15 minutes")
     if args.panel:
+        if args.opponent:
+            parser.error("use --opponent with a single log")
         if args.through < 45:
             parser.error("panel reporting starts at 45 minutes")
         rows = paired_rows(args.path, args.through)
     else:
         if args.reference:
             check_rematch(game_log.path_lines(args.reference), game_log.path_lines(args.path))
-        rows = observations(game_log.path_lines(args.path), args.seat, args.through, local_bank.fishing_classes())
+        rows = observations(game_log.path_lines(args.path), args.seat, args.through,
+                            local_bank.fishing_classes(), args.opponent)
     writer = None
     for row in rows:
         if writer is None:

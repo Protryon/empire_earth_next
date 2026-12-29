@@ -22,6 +22,28 @@ def load(step, resource=2, worker=35, bonus="0.000", cls="cls=800", store=3):
 
 
 class TownEconomy(unittest.TestCase):
+    def test_spent_credits_and_hostile_kills_in_a_three_player_game(self):
+        lines = [census(i) for i in range(31)]
+        lines[-1] = lines[-1].replace("stock=100/0/", "stock=20/20/")
+        lines[1:1] = [trace(0, "next next.death unit=citizen x=10 y=2 killer=2:spear doing=iron"),
+                      trace(0, "next next.death unit=female_citizen x=9 y=3 killer=3:bow doing=farm"),
+                      trace(0, "next next.death unit=citizen x=-10000 y=-10000 killer=3:bow doing=iron"),
+                      trace(0, "next next.death unit=citizen x=1 y=2 killer=0:wolf doing=stone"),
+                      trace(0, "next next.death unit=boat killer=2:boat")]
+        row, = town.observations(lines, 1, 15, set(), [2, 3])
+        self.assertEqual((row["workers_killed"], row["mine_deaths"]), (2, 1))
+        self.assertEqual(row["total_credits"], 465 + 31 * 2)
+        self.assertEqual(row["used"], row["total_credits"] - 20)
+        row, = town.observations(lines, 1, 15, set(), [3])
+        self.assertEqual((row["workers_killed"], row["mine_deaths"]), (1, 0))
+        with self.assertRaisesRegex(ValueError, "opponents"):
+            list(town.observations(lines, 1, 15, set(), [1, 3]))
+
+    def test_no_order_trace_keeps_combat_losses_unknown(self):
+        row, = town.observations(map(census, range(31)), 1, 15, set(), [2])
+        self.assertIsNone(row["workers_killed"])
+        self.assertIsNone(row["mine_deaths"])
+
     def opening(self):
         return ["EE-GAME 0 p0 start map=Continental size=2 difficulty=1 players=3 seed=42 local=1",
                 "EE-GAME 0 p1 player kind=human upgrades=-", census(0),
