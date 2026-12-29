@@ -33,6 +33,7 @@ function P.step(view, memory)
     P.emergency(view, memory, needs)
     P.reconcile(view, memory, groups, siege, defending)
     P.tower_range(view, CIV.state(memory))
+    P.improve_crews(view, memory)
 
     -- Baseline workforce, standing force and orders for active objectives.
     P.train_units(view, memory)
@@ -716,7 +717,7 @@ local function fleet_budget(view, memory, waiting, room)
 end
 
 -- CanAfford(class or tech cost, n): the stock covers it, and the classic's rules hold
-function P.can_afford(view, memory, cost, n, class, is_epoch)
+function P.can_afford(view, memory, cost, n, class, is_epoch, research)
     if is_epoch and T.cheat(memory, "epochs") then
         return true
     end
@@ -737,7 +738,8 @@ function P.can_afford(view, memory, cost, n, class, is_epoch)
             and (cost.wood or 0) > 0 and view.stock.wood - cost.wood * n < view.granary_wood then
         return false, "granary"
     end
-    if view.field_wood and class ~= view.field_class and class ~= C.university and (cost.wood or 0) > 0
+    if view.field_wood and class ~= view.field_class and class ~= C.university and research ~= "irrigation"
+            and (cost.wood or 0) > 0
             and view.stock.wood - cost.wood * n < view.field_wood then
         return false, "field"
     end
@@ -3575,7 +3577,19 @@ local function mining_surplus(stock, cost)
     return stock ~= nil and stock.food >= (cost.food or 0) + 150 and stock.wood >= (cost.wood or 0) + 100
 end
 
-local function try_research(view, memory, id)
+local function research_budget(view, memory, t, epoch, investment)
+    local ok, why = P.can_afford(view, memory, t.cost or {}, 1, nil, epoch, investment and t.name)
+    if ok or not investment or not view.income or (why ~= "reserve_food" and why ~= "reserve_wood") then
+        return ok
+    end
+    -- An established crew can use the surplus in the other resources
+    -- if it will all be replaced before the age's limiting resource.
+    local _, goal = P.reserve_share(view, memory)
+    local wait = P.reserve_deadline(view, goal)
+    return wait >= 120 and P.can_refill(view, goal, t.cost, wait)
+end
+
+local function try_research(view, memory, id, investment)
     local t
     local epoch = is_epoch(memory, id)
     if epoch then
@@ -3605,7 +3619,7 @@ local function try_research(view, memory, id)
                 for _, uid in ipairs(units) do
                     local u = R.unit(uid)
                     if u ~= nil and u.built and u.action == "idle" then
-                        if not P.can_afford(view, memory, t.cost or {}, 1, nil, epoch) then
+                        if not research_budget(view, memory, t, epoch, investment) then
                             return false
                         end
                         return order(view, id, uid, epoch)
@@ -3614,7 +3628,7 @@ local function try_research(view, memory, id)
             else
                 local u = R.unit(units[1])
                 if u ~= nil and u.built then
-                    if not P.can_afford(view, memory, t.cost or {}, 1, nil, epoch) then
+                    if not research_budget(view, memory, t, epoch, investment) then
                         return false
                     end
                     return order(view, id, units[1], epoch)
@@ -3654,6 +3668,45 @@ local function queued(rs, t)
         if id == t.id then return true end
     end
     return false
+end
+
+local CREWS = {irrigation="fields", hardened_chisel_tech="iron", metal_working_tech="gold"}
+
+local function receiving(memory, crew)
+    if crew ~= "fields" then return #R.state(memory).lists[crew] end
+    if R.automatic_fields(memory) then return 0 end
+    local count = 0
+    for _, id in ipairs(ai.units{type=C.farm, built=true}) do
+        if R.gatherers(id) > 0 then count = count + 1 end
+    end
+    return count
+end
+
+-- One payment for the largest established crew before routine spending.
+-- No reservation. An urgent defense and the first tower upgrade go first.
+function P.improve_crews(view, memory)
+    if not memory.spears or view.era < ERA.copper or not U.hire_for_jobs(memory)
+            or D.home_under_attack(memory) then return end
+    local rs = RS.state(memory)
+    if view.time < (rs.next_crew or 0) then return end
+    rs.next_crew = view.time + 15000
+    local by_id = U.tree(view).byId
+    local best, workers = nil, 11
+    for i, id in ipairs(rs.candidates) do
+        local t = by_id[id]
+        local crew = t and CREWS[t.name]
+        if crew and t.producible and not t.researched and not queued(rs, t)
+                and ai.tech_allowed(id) and research_budget(view, memory, t, false, true) then
+            local count = receiving(memory, crew)
+            if count > workers then best, workers = i, count end
+        end
+    end
+    if best and try_research(view, memory, rs.candidates[best], true) then
+        local id = table.remove(rs.candidates, best)
+        local t = by_id[id]
+        P.add_costs(memory, t.data_cost or t.cost, 1)
+        print(string.format("classic_lua crew.paid id=%d workers=%d", id, workers))
+    end
 end
 
 local function choose_mining(view, memory, rs)
