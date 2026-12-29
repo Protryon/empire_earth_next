@@ -1,5 +1,5 @@
--- A new town can boost metal deliveries without changing the number
--- of promotions, existing crew orders or random choices.
+-- Mine promotions must respect the workforce, safety checks and
+-- the rules for starts without an established land economy.
 package.path = "data/ai/?.lua;" .. package.path
 local Civ = dofile(arg and arg[1] or "data/ai/classic_lua/civ.lua")
 local R = require("classic_lua.resource")
@@ -95,8 +95,8 @@ settles, drawn = {2}, 1
 assert(pick(ERA.bronze)==2 and scans==0)
 enemies={{player=1, x=20, y=20}}
 assert(not pick(ERA.bronze), "do not hold hiring for a settlement under fire")
--- At the early limit, allow one extra settlement serving at least
--- a full mining crew. Do not draw a site or opt into the paid path.
+-- At the early limit, require a full mining crew. Do not draw a
+-- site or opt into the paid path.
 towns = {4,5}
 settles, enemies = {1,2,3}, {}
 units[6].px = nil
@@ -126,7 +126,12 @@ assert(not extra{alert=80001} and scans==0)
 assert(not extra{limit=0} and scans==0)
 assert(not extra{limit=8}, "do not count exhausted mines")
 towns = {4,5,10}
-assert(not extra{} and scans==0, "at most one above the usual cap")
+assert(not extra{} and scans==0, "other starts get at most one above the usual cap")
+assert(extra{opening=true}==2, "another safe mine in Copper")
+assert(extra{opening=true, era=ERA.stone}==2, "another safe mine in Stone")
+assert(not extra{opening=true, paid=true} and scans==0)
+assert(not extra{opening=true, alert=80001} and scans==0)
+assert(not extra{opening=true, limit=8}, "every new center needs a full crew")
 towns, settles = {4,5}, {1}
 assert(extra{}==1, "a single candidate still has to earn the exception")
 workers[6] = 5

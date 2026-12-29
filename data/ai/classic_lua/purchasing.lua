@@ -4284,7 +4284,7 @@ end
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- the garrison and the fortress (ChooseGarrison / ChooseFortress / FillGarrison): a random settlement connected to the
--- town (early_town_centers limits promotions before Bronze, except one active Copper mine) filled with idle
+-- town (early_town_centers limits promotions before Bronze except at active mines) filled with idle
 -- citizens, its upgrade to a town centre; a random town centre into a capitol (not before the Bronze Age with
 -- early_town_centers). On island and planets maps a town centre hires its garrison (citizens trained for the room)
 -- and any available citizen fills it, a gatherer too
@@ -4525,10 +4525,12 @@ local function choose_garrison(view, memory)
     if early > 0 and view.era < ERA.bronze then
         local count = #ai.units{type = C.town_center} + #ai.units{type = C.capitol}
         if count >= early then
-            local stone = view.era == ERA.stone and memory.spears and U.hire_for_jobs(memory)
-            if count > early or (view.era ~= ERA.copper and not stone)
+            -- In this opening each full mining crew can earn its own
+            -- drop-off. Other starts can still earn one extra in Copper.
+            local opening = memory.spears and U.hire_for_jobs(memory)
+            if (count > early and not opening) or (view.era ~= ERA.copper and not (opening and view.era == ERA.stone))
                     or memory.t.deathmatch or D.home_under_attack(memory) then return end
-            -- A full crew would take five workers off their jobs.
+            -- Paying for the entire garrison would take five workers off their jobs.
             -- Only extend the cap for Classic's usual garrison rule.
             if not memory.t.fills_garrison or not ai.garrison_fill then return end
             extra = T.b(memory, "mining_limit")
