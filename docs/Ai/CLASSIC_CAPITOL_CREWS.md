@@ -1,5 +1,79 @@
 # Getting a crew to the Capitol
 
+## Deferring an upgrade during a collapse
+
+At minute 240 in the 51401 release mirror the first player had
+14 land workers and five fishing boats. It had more than 14,000
+food. During a home alarm, 13 distinct citizens received orders
+to enter Town Center 16778432 in just under 22 seconds. Ten were
+removed off the map within a minute of their last order. The
+building credited 47 on 34 carried in the next five minutes.
+Some of that bonus was already available. A separate Settlement
+received five people. The hiring trial sent 16 to that Town
+Center and also lost ten to the upgrade.
+
+In the existing 64 starts on 51001–51032, group consecutive
+accepted garrison orders by destination while gaps stay at most
+60 seconds. Eighteen groups started with fewer than 50 workers
+in the last census including boats and had orders under a home
+alarm. They account for 67 places and 48 nearby removals in
+time. Link each removed worker to their latest accepted garrison
+order up to 60 seconds earlier. A link alone cannot prove entry.
+
+### Plan for the Capitol delay
+
+Try dropping a Capitol objective from Bronze onward while home
+is under attack and the workforce is below the existing 50-person
+budget threshold. Only use this on land with hiring for jobs.
+Leave earlier orders and Settlement promotions alone. Return to
+the normal selection timer once the emergency ends.
+
+Replay the two largest dispatches from that screen, 51007 P1 and
+51028 P2, through minutes 201 and 261. Include 51015 P2, where
+only four land workers remained at the first order, through 201.
+Check 51026 P2 through 276 for continued Settlement improvements
+and 51018 P2 through 110 as an earlier control. Use the original
+worker benchmark (`0d2064827f` seat against `dfc83bc86f`).
+Also replay 51401 P1 from the `1088815175` mirror through 261.
+These are development games. Keep the same PGO simulator and
+opening. Require matching checks and commands before the change
+and a matching instrumented repeat. Look for the first withheld
+crew, then check surviving workers, receipts, civilian losses,
+armed troops and upgrades after five, ten and twenty minutes.
+Releasing workers can cost a metal bonus or expose them to raids.
+Require evidence on multiple maps before trying a fresh comparison.
+
+### What happened when the workers stayed outside
+
+The [survey](results/classic_capitol_delay_survey.csv) describes orders
+and nearby removals. The [trial](../../tools/classic_ai/pilots/recovery/defer_capitol.patch)
+withheld the first expected garrison order on each of the four selected
+starts. Ordered unit IDs matched the receipts. All six repeats matched
+their simulation checks and commands under profiling. The two control
+comparisons also matched throughout, including the Settlement orders
+on 51026.
+
+| Five minutes after first change | Land workers | Armed land | Worker deaths | Nonwood deliveries | Metal deliveries |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 51007 p1 | 3 → 6 | 0 → 1 | 45 → 46 | 247 → 235 | 14 → 0 |
+| 51028 p2 | 47 → 53 | 4 → 6 | 30 → 16 | 247 → 361 | 128 → 197 |
+| 51015 p2 | 0 → 1 | 12 → 12 | 1 → 2 | 51 → 20 | 0 → 0 |
+| 51401 p1 | 42 → 54 | 2 → 6 | 7 → 5 | 721 → 977 | 562 → 786 |
+
+All four kept more citizens for five minutes. On 51007, the common
+window ended just over seven minutes after the first order. On
+51015, both towns ran out of land workers within twenty minutes.
+On 51028 and 51401, delivery gains lasted the [full twenty minutes](results/classic_capitol_delay.csv).
+Metal receipts rose from 438 to 735 and 3,045 to 4,007 respectively,
+including more bonus metal even without those promotions. Yet at
+twenty minutes 51028 had one worker instead of nine and 51401 had ten
+instead of 75. Both suffered heavier civilian losses.
+
+Keep regular promotions. Holding back citizens did preserve production
+in two severe collapses. By the end neither had a stronger army or a
+larger workforce. This small selected set tells us little about how
+often a delay would help in ordinary games.
+
 Classic promotes Settlements to Town Centers and Town Centers
 to Capitols. A mining crew benefits from a better drop site
 once the promotion succeeds. How many workers have to leave

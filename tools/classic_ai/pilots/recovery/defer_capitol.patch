@@ -1,0 +1,57 @@
+diff --git a/data/ai/classic_lua/purchasing.lua b/data/ai/classic_lua/purchasing.lua
+index bd5a68a12e..5265e0d47a 100644
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -4273,6 +4273,16 @@ local function fill_garrison(view, memory, id)
+     end
+     if #ids == 0 and crew and blocked then release_settlement(memory.civ) end
+     if #ids > 0 then
++        -- A promotion consumes the citizens immediately. During a raid
++        -- even a rich town can take minutes to replace that crew.
++        if u.type == C.town_center and D.home_under_attack(memory)
++                and view.era >= ERA.bronze and U.hire_for_jobs(memory)
++                and U.workers(view, memory) < RESERVE_FREE_WORKERS then
++            memory.civ.fortress = nil
++            print(string.format("classic_lua capital.defer id=%d crew=%d workers=%d",
++                id, #ids, U.workers(view, memory)))
++            return
++        end
+         -- Orders in flight reserve seats, but only arrivals count as
+         -- progress. Otherwise each failed trip restarts the timeout.
+         local trip, wait = promotion_trip(view, memory, u, vacancies)
+diff --git a/tools/classic_ai/garrison_tests.lua b/tools/classic_ai/garrison_tests.lua
+index 3abe188298..fdb07be51e 100644
+--- a/tools/classic_ai/garrison_tests.lua
++++ b/tools/classic_ai/garrison_tests.lua
+@@ -186,4 +186,31 @@ for _, held in ipairs({false, true}) do
+     choose(view, memory)
+     assert(draws == 1 and memory.civ.garrison == 8 and units[8].garrisoned == 4)
+ end
++-- Optional Capitol upgrades must release the routing target during
++-- recovery. A settlement can still become a hiring site.
++function ai.seen() return {} end
++local headcount = 49
++function U.workers() return headcount end
++function ai.garrison(ids, target)
++    orders[#orders+1] = target
++    return "ok", "none", #ids
++end
++local function promote(which, alarm, count)
++    reset()
++    units[1].type = which
++    units[2].action = "idle"
++    memory.dispatch = {time=view.time, alert=alarm and view.time+24000 or nil, logs={}}
++    memory.civ = which == C.town_center and {fortress=1} or memory.civ
++    headcount = count
++    fill(view, memory, 1)
++end
++promote(C.town_center, true, 49)
++assert(not memory.civ.fortress and #orders == 0 and #grants == 0)
++assert(#memory.rm.lists.iron == 3)
++promote(C.town_center, true, 50)
++assert(orders[1] == 1)
++promote(C.town_center, false, 25)
++assert(orders[1] == 1)
++promote(C.settlement, true, 25)
++assert(orders[1] == 1 and grants[1] == 4)
+ print("Settlement crew, routing, danger, grants and replacement checks passed")
