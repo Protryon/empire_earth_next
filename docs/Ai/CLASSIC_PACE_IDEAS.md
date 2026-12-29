@@ -94,8 +94,11 @@ against the Game 6 numbers:
 Full release panels then confirm the result under the
 [strategy rule](CLASSIC_ROLL_PROTOCOL.md#what-can-change-a-default).
 
-## A decision for the owner
+## Decided by the owner (2026-12-29)
 
-A Classic driven by readiness will be much faster and harder at the
-same difficulty label. Either the labels are rescaled, or the old
-timers stay as the Easy setting.
+Classic should be driven by state and should be harder. The current AI
+is trivial for a human to beat. A Classic that is much faster and
+harder at the same difficulty label is the intended result, not a
+risk to avoid. There is no need to preserve the original timers'
+pace. Difficulty can still scale the readiness thresholds so the
+levels stay distinct.
