@@ -234,7 +234,7 @@ do
             local before = #orders
             fleet(17, 6)
             assert(#orders == before)
-            fleet(8, 6)
+            fleet(11, 6)
             assert(#orders == before + 1 and orders[#orders][1] == expected and orders[#orders][2] == 1)
             orders[#orders] = nil
         end
