@@ -17,6 +17,54 @@ def marker(t, tech=3052):
     return f"EE-AI {t} p1 {audit.MARKER}id={tech} workers=14 | f=21 w=15"
 
 
+class TestIrrigationWindows(unittest.TestCase):
+    @staticmethod
+    def ready(ms, player=1, food=104, wood=70):
+        return (f"EE-AI {ms} p{player} {audit.READY}food={food} wood={wood} cost=75/75 "
+                f"| f={food} w={wood} s=49 g=404 i=716")
+
+    @staticmethod
+    def paid(ms, wait):
+        return f"EE-AI {ms} p1 {audit.IRRIGATION}id=3052 wait={wait} | f=39 w=10"
+
+    def read(self, *lines):
+        return list(audit.irrigation_windows(iter(lines), 1, TREE))
+
+    def test_first_affordable_sample_and_same_tick_debit(self):
+        row, = self.read(self.ready(10), self.ready(15, player=2, wood=100), receipt(20, player=2),
+                         "EE-AI 25 p1 next next.view | f=105 w=85",
+                         "EE-AI 30 p1 next next.view | f=114 w=85",
+                         receipt(30).replace("f=21 w=15", "f=39 w=10"), self.paid(30, 20))
+        self.assertEqual((row["ready_ms"], row["affordable_ms"], row["paid_ms"]), (10, 25, 30))
+        self.assertEqual((row["wait_ms"], row["funded_wait_ms"], row["refusals"]), (20, 5, 0))
+        self.assertEqual((row["charged_food"], row["charged_wood"]), (75, 75))
+
+    def test_zero_wait_uses_actual_quote(self):
+        row, = self.read(self.ready(5, food=78, wood=68).replace("75/75", "57/53"),
+                         receipt(5), self.paid(5, 0))
+        self.assertEqual((row["cost_food"], row["cost_wood"]), (57, 53))
+        self.assertEqual((row["charged_food"], row["charged_wood"]), (57, 53))
+        self.assertEqual((row["wait_ms"], row["funded_wait_ms"]), (0, 0))
+
+    def test_refusal_and_new_window_do_not_move_the_first_clock(self):
+        old, new, open_window = self.read(self.ready(10, wood=120), receipt(10, result="refused"),
+                                         self.ready(30), receipt(45, tech=4092), receipt(50),
+                                         self.paid(50, 20), self.ready(70))
+        self.assertEqual((old["refusals"], old["affordable_ms"], old["paid_ms"]), (1, 10, None))
+        self.assertEqual((new["ready_ms"], new["wait_ms"], new["refusals"]), (30, 20, 0))
+        self.assertIsNone(new["charged_food"])
+        self.assertIsNone(new["affordable_ms"])
+        self.assertIsNone(new["funded_wait_ms"])
+        self.assertIsNone(open_window["paid_ms"])
+
+    def test_reject_false_payment_and_wrong_first_clock(self):
+        with self.assertRaisesRegex(ValueError, "unmatched payment"):
+            self.read(self.ready(5), receipt(5, result="refused"), self.paid(5, 0))
+        with self.assertRaisesRegex(ValueError, "wait mismatch"):
+            self.read(self.ready(5), receipt(6), self.paid(6, 0))
+        self.assertEqual(self.read(receipt(5), self.ready(5, player=2)), [])
+
+
 class TestGatherReturns(unittest.TestCase):
     @staticmethod
     def load(ms, player=1, unit=42, store=61, resource=6, carried=15):

@@ -14,6 +14,7 @@ from town_economy import game_log
 MARKER = "next next.print classic_lua crew.paid "
 TOWN = "next next.print classic_lua town.paid "
 IRRIGATION = "next next.print classic_lua irrigation.paid "
+READY = "next next.print classic_lua irrigation.ready "
 LINE = "next next.print classic_lua line.paid "
 PAYMENTS = (MARKER, LINE, TOWN, IRRIGATION)
 IMPROVE = "next next.cmd improve "
@@ -92,6 +93,74 @@ def orders(lines, seat, tree):
                              name=name, kind=kind, result=result, reason=reason, crew=None, units=None, town=False,
                              irrigation_wait_ms=None)
     yield from pending.values()
+
+
+def irrigation_windows(lines, seat, tree):
+    """Show each ready granary, including windows that closed without payment.
+
+    Read only this seat's balances. A log can miss the exact instant the
+    money arrived. Count from the first affordable observation and report
+    a debit only when both snapshots come from the payment tick.
+    """
+    windows = []
+    receipts = []
+    active = previous = None
+    for line in lines:
+        if active is None and READY not in line and IRRIGATION not in line:
+            continue
+        if not line.startswith("EE-AI "):
+            continue
+        parts = line.split(None, 3)
+        if len(parts) != 4 or parts[2] != f"p{seat}":
+            continue
+        ms = int(parts[1])
+        msg, _, bank = parts[3].partition(" | ")
+        if msg.startswith(IRRIGATION):
+            receipts.append(line)
+            continue
+        if msg.startswith(READY):
+            note = game_log.kv(msg)
+            food, wood = int(note["food"]), int(note["wood"])
+            price = tuple(map(int, note["cost"].split("/")))
+            active = dict(seat=seat, ready_ms=ms, food=food, wood=wood,
+                          cost_food=price[0], cost_wood=price[1], affordable_ms=None,
+                          refusals=0, paid_ms=None, wait_ms=None, funded_wait_ms=None,
+                          charged_food=None, charged_wood=None)
+            windows.append(active)
+            previous = None
+            balance = food, wood
+        elif active is None:
+            continue
+        else:
+            stock = game_log.kv(bank)
+            balance = (int(stock["f"]), int(stock["w"])) if "f" in stock and "w" in stock else None
+        if msg.startswith("next next.cmd research "):
+            match = tech_audit.ORDER.match(msg)
+            if not match:
+                raise ValueError(f"malformed research receipt p{seat} {ms}")
+            _, number, result, _ = match.groups()
+            if tree.get(int(number), (None,))[0] == "irrigation":
+                receipts.append(line)
+                if result == "ok":
+                    active.update(paid_ms=ms, wait_ms=ms - active["ready_ms"])
+                    if active["affordable_ms"] is not None:
+                        active["funded_wait_ms"] = ms - active["affordable_ms"]
+                    if balance and previous and previous[0] == ms:
+                        active["charged_food"] = previous[1][0] - balance[0]
+                        active["charged_wood"] = previous[1][1] - balance[1]
+                    active = None
+                    continue
+                active["refusals"] += 1
+        if balance and active["affordable_ms"] is None and balance[0] >= price[0] and balance[1] >= price[1]:
+            active["affordable_ms"] = ms
+        previous = (ms, balance) if balance else None
+
+    # Check the same receipt, technology and timestamp as the general reader.
+    paid = [r for r in orders(receipts, seat, tree) if r["result"] == "ok"]
+    for row, order in zip((w for w in windows if w["paid_ms"] is not None), paid, strict=True):
+        if order["ms"] != row["paid_ms"] or order["irrigation_wait_ms"] != row["wait_ms"]:
+            raise ValueError(f"Irrigation wait mismatch p{seat} {order['ms']}")
+    yield from windows
 
 
 GATHERING = {
@@ -226,6 +295,8 @@ def main():
     source.add_argument("--seat", type=int, help="player in a single log, default 1")
     parser.add_argument("--tree", type=Path, default=tech_audit.exchange.TREE)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--irrigation", action="store_true",
+                      help="show each ready granary, first affordable balance and payment delay")
     mode.add_argument("--improvements", action="store_true",
                       help="show direct class improvements and any observed same-tick debits")
     mode.add_argument("--gather-returns", action="store_true",
@@ -235,6 +306,8 @@ def main():
         extract, tree = improvements, read_classes(args.tree.with_name("dbobjects.csv"))
     else:
         extract = gather_returns if args.gather_returns else orders
+        if args.irrigation:
+            extract = irrigation_windows
         tree = tech_audit.read_tree(args.tree)
     if args.panel:
         rows = panel_orders(args.path, tree, extract)
@@ -249,6 +322,8 @@ def main():
             writer.writeheader()
         writer.writerow(row)
     if writer is None:
+        if args.irrigation:
+            parser.error("no Irrigation readiness notices found")
         if args.gather_returns:
             parser.error("no matched gathering trips found")
         parser.error("no improvement receipts found" if args.improvements else "no non-epoch research receipts found")
