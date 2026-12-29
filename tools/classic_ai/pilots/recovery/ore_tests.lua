@@ -27,6 +27,7 @@ package.loaded["classic_lua.resource"] = {
     unit=function(id) return {id=id,built=true,action="idle"} end
 }
 ai = {
+    tech_allowed=function(id) return data[id] ~= nil end,
     research=function(uid, id)
         assert(uid == 11)
         paid[#paid+1] = id
