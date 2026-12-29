@@ -1,0 +1,50 @@
+--- a/data/ai/classic_lua/main.lua
++++ b/data/ai/classic_lua/main.lua
+@@ -54,6 +54,13 @@
+     local list = ai.events()
+     local now = ai.time()
+     for _, e in ipairs(list) do
++        if now >= 6750000 and e.kind == "created"
++                and (e.type == T.C.citizen or e.type == T.C.female_citizen) then
++            local u = ai.unit(e.unit)
++            local x, y = u and u.x or -1, u and u.y or -1
++            local foes = u and #ai.seen{enemy=true, armed=true, near={x,y,8}} or -1
++            print(string.format("classic_lua arrival.born id=%d t=%d x=%d y=%d foes=%d", e.unit, e.time, x, y, foes))
++        end
+         memory.hits[#memory.hits + 1] = e
+     end
+     MIL.on_events(memory, list, now)
+--- a/data/ai/classic_lua/strategy.lua
++++ b/data/ai/classic_lua/strategy.lua
+@@ -77,6 +77,13 @@
+     memory.hits = {}
+     local fresh = ai.events()
+     for _, e in ipairs(fresh) do
++        if view.time >= 6750000 and e.kind == "created"
++                and (e.type == T.C.citizen or e.type == T.C.female_citizen) then
++            local u = ai.unit(e.unit)
++            local x, y = u and u.x or -1, u and u.y or -1
++            local foes = u and #ai.seen{enemy=true, armed=true, near={x,y,8}} or -1
++            print(string.format("classic_lua arrival.born id=%d t=%d x=%d y=%d foes=%d", e.unit, e.time, x, y, foes))
++        end
+         list[#list + 1] = e
+     end
+     Dispatch.observe(view, memory, list)
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1027,6 +1027,15 @@
+                 units[i], units[j] = units[j], units[i]
+                 j = j + 1
+             end
++        end
++    end
++    if view.time >= 6750000 and q.class == C.citizen then
++        for i, u in ipairs(units) do
++            local half = (R.class_of(u.type).size or 0) // 2
++            local x,y = u.x+half, u.y+half
++            local foes = #ai.seen{enemy=true, armed=true, near={x,y,8}}
++            print(string.format("classic_lua arrival.offer id=%d index=%d count=%d q=%d x=%d y=%d foes=%d",
++                u.id, i, count, u.queue or 0, x,y,foes))
+         end
+     end
+     local made, j = 0, 1

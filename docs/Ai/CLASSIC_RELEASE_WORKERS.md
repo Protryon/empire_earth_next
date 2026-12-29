@@ -302,8 +302,8 @@ Take the first such occurrence per seat. In three the enemy
 threat exceeded the reported land strength. These were player
 two on 51002, 51013 and 51026. The first is the clearest armed
 collapse. On 51026 the town also stopped replacing citizens
-despite ample food. These are selected examples of a potential
-failure, not a measure of the effect of spending sooner.
+despite ample food. The [replays and hiring records](CLASSIC_LATE_ALARMS.md#six-land-defenders-through-industrial)
+separate that hiring gap from the decision to save for an age.
 
 ### Can the last ten minutes of metal replace the result?
 
