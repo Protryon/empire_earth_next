@@ -1,0 +1,209 @@
+diff --git a/data/ai/classic_lua/dispatch.lua b/data/ai/classic_lua/dispatch.lua
+index 7ee79c1fc0..95e1a81595 100644
+--- a/data/ai/classic_lua/dispatch.lua
++++ b/data/ai/classic_lua/dispatch.lua
+@@ -225,6 +225,48 @@ function D.note_cutter_return(memory, x, y)
+     s.wood_return = {x=x, y=y, time=s.time}
+ end
+
++-- A pair of miners dying on the same assignment makes that job a
++-- fallback. Never cancel a trip, move a crew or close the last mine.
++local MINE_PAIR_MS, MINE_WARNING_MS = 90000, 600000
++
++function D.miner_lost(memory, e, attacker, now)
++    local s = memory.dispatch
++    local jobs = memory.rm and memory.rm.mine_orders
++    local id = jobs and jobs[e.unit]
++    if not s or not id or memory.t.deathmatch or not e.x or e.x < 0 or not attacker
++            or not attacker.player or attacker.player <= 0 or attacker.player == memory.me
++            or (memory.allies or {})[attacker.player] then return end
++    local mines = s.mines or {}
++    s.mines = mines
++    for _, key in ipairs(ai.keys(mines)) do
++        if now - mines[key].last >= MINE_WARNING_MS then mines[key] = nil end
++    end
++    local at = mines[id] or {}
++    if at.last and now - at.last <= MINE_PAIR_MS then at.avoid = now + MINE_WARNING_MS end
++    at.last = now
++    mines[id] = at
++end
++
++function D.try_other_mine(memory, worker, site)
++    local s = memory.dispatch
++    local at = s.mines[site.id]
++    return at and at.avoid and s.time < at.avoid and memory.town_x and memory.town_x >= 0
++        and d2(worker.x, worker.y, site.x, site.y) > 4^2
++        and not (worker.action == "gather" and worker.target == site.id)
++end
++
++-- Keep home jobs at home. A replacement for an outpost may be
++-- closer to town. A single recent loss rules out an alternative.
++function D.mine_alternative(memory, site, other)
++    local s = memory.dispatch
++    local at = s.mines[other.id]
++    if at and s.time - at.last < MINE_WARNING_MS then return false end
++    local x, y = memory.town_x, memory.town_y
++    local radius = home(memory, site.x, site.y, CORE) and CORE^2
++        or math.max(FRONT^2, d2(x, y, site.x, site.y))
++    return d2(x, y, other.x, other.y) <= radius
++end
++
+ -- Continue producing at home and at other safe patches during an
+ -- attack. Do not strip the town to staff a frontier job. A local crew
+ -- can still work at a remote settlement or repair a standing defence.
+diff --git a/data/ai/classic_lua/militia.lua b/data/ai/classic_lua/militia.lua
+index d11a4e396d..4c8d17e228 100644
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1016,6 +1016,7 @@ function M.on_events(memory, events, time)
+             if enemy_guard_tower(memory, a) then
+                 R.note_tower(memory, a, time, e.unit)
+             end
++            D.miner_lost(memory, e, a, time)
+             if memory.rm and memory.rm.mine_orders then memory.rm.mine_orders[e.unit] = nil end
+         end
+         if e.kind == "died" and memory.tower_hits[e.unit] ~= nil then
+diff --git a/data/ai/classic_lua/resource.lua b/data/ai/classic_lua/resource.lua
+index 825db1fbe1..e77cc02179 100644
+--- a/data/ai/classic_lua/resource.lua
++++ b/data/ai/classic_lua/resource.lua
+@@ -961,6 +961,46 @@ function M.find_farm(view, memory, needs_drop, near, unit)
+     return nil
+ end
+
++-- When dispatch reports losses, keep the resource and the original
++-- claim. Only divert to a reachable, staffed or serviced alternative.
++local function mine_choice(view, memory, worker, site, claim_pass)
++    local s = memory.dispatch
++    if not site or not worker or not s or not s.mines or not MINERALS[site.kind] then return site end
++    local dispatch = require("classic_lua.dispatch")
++    if not dispatch.try_other_mine(memory, worker, site) then return site end
++    local function established(u)
++        if M.gatherers(u.id) > 0 then return true end
++        for _, d in ipairs(M.drops(false)) do
++            if d.built and d2(d.x, d.y, u.x, u.y) <= 8^2 then return true end
++        end
++        return false
++    end
++    local pick, distance = site, math.max(12^2, d2(worker.x, worker.y, site.x, site.y)) + 1
++    for _, c in ipairs(memory.rm.centres) do
++        if c.active then
++            for _, id in ipairs(c.u) do
++                local u = M.unit(id)
++                if u and u.kind == site.kind and id ~= site.id and (u.amount or 0) > 0 then
++                    local walk = d2(worker.x, worker.y, u.x, u.y)
++                    if walk < distance and dispatch.mine_alternative(memory, site, u)
++                            and has_room(memory, u) and (not claim_pass or M.in_claim(view, memory, u.x, u.y))
++                            and established(u) and not M.enemy_near(u.x, u.y)
++                            and not M.danger_at(memory, u.x, u.y) and ai.reach(worker.x, worker.y, u.x, u.y)
++                            and M.travel_clear(memory, worker, u, "gather") then
++                        pick, distance = u, walk
++                    end
++                end
++            end
++        end
++    end
++    if pick ~= site and (not s.mine_report or s.time - s.mine_report >= 20000) then
++        print(string.format("classic_lua mine.swap worker=%d kind=%s from=%d to=%d",
++            worker.id, site.kind, site.id, pick.id))
++        s.mine_report = s.time
++    end
++    return pick
++end
++
+ -- FindResourceTarget(r, unit, backwards): the active centres' first unit of the resource with room (from the last
+ -- centre with backwards), explored, not by enemies or in a danger zone, not within 10 tiles of another player's land
+ -- (DEVIATION: the port skips the other players' area hull test; its enemy test is fog-honest), on the unit's land;
+@@ -997,7 +1037,7 @@ function M.find_resource_target(view, memory, r, unit, backwards, claim_pass)
+             if u ~= nil and not M.enemy_near(u.x, u.y) and not M.danger_at(memory, u.x, u.y)
+                 and (not claim_pass or M.in_claim(view, memory, u.x, u.y))
+                 and (unit == nil or ai.reach(unit.x, unit.y, u.x, u.y)) then
+-                if not prefer_drop then return u end
++                if not prefer_drop then return mine_choice(view, memory, unit, u, claim_pass) end
+                 for _, d in ipairs(M.drops(false)) do
+                     local dd = d2(d.x, d.y, u.x, u.y)
+                     if d.built and (not distance or dd < distance) then
+@@ -1007,7 +1047,7 @@ function M.find_resource_target(view, memory, r, unit, backwards, claim_pass)
+             end
+         end
+     end
+-    return closest
++    return mine_choice(view, memory, unit, closest, claim_pass)
+ end
+
+ -- Use the same gap as the citizen death log. A worker ordered to repair
+diff --git a/tools/classic_ai/gather_orders_tests.lua b/tools/classic_ai/gather_orders_tests.lua
+index 22d469a976..d8dc624f44 100644
+--- a/tools/classic_ai/gather_orders_tests.lua
++++ b/tools/classic_ai/gather_orders_tests.lua
+@@ -104,6 +104,70 @@ local function finish(id, now, kind, killer)
+     units[id] = nil
+     Militia.on_events(m, {{kind=kind or "died", type="citizen", unit=id, killer=killer}}, now)
+ end
++-- Repeated losses change which mine gets the next order. Keep
++-- the worker in the same trade and never require a second mine.
++if not arg[1] then
++    reset()
++    local gatherers, drops, seen, reach = ai.gatherers, R.drops, ai.seen, ai.reach
++    local assigned, served = 1, false
++    ai.gatherers = function() return {[316]=2, [318]=assigned} end
++    ai.seen = function() return {} end
++    R.drops = function() return {{x=50, y=34, built=served}} end
++    local function lost(id, at, x)
++        begin(at)
++        m.rm.mine_orders = {[id]=316}
++        Militia.on_events(m, {{kind="died", type="citizen", unit=id, killer=90, x=x or 42, y=29}}, at)
++        assert(not m.rm.mine_orders[id])
++    end
++    local view = {era=ERA.bronze, town_x=43, town_y=40}
++    local worker = {id=7, category="citizen", x=43, y=40}
++    m.dispatch = {logs={}}
++    m.town_x, m.town_y = 43, 40
++    m.rm.centres = {{active=true, u={316,317,318}}}
++    units[318] = {id=318, kind="iron", x=49, y=34, amount=2300}
++    local function choose(t, who)
++        begin(t)
++        m.dispatch.time = t
++        return R.find_resource_target(view, m, "iron", who or worker).id
++    end
++    lost(8, 5, -10000)
++    assert(not m.dispatch.mines)
++    m.t.deathmatch = true
++    lost(8, 6)
++    m.t.deathmatch = nil
++    m.allies = {[2]=true}
++    lost(8, 7)
++    m.allies = nil
++    assert(not m.dispatch.mines)
++    lost(8, 1000)
++    assert(choose(1100)==316)
++    lost(9, 91000)
++    assert(choose(91050)==318)
++    assert(choose(91060, {id=20, category="citizen", x=43, y=33})==316)
++    worker.action, worker.target = "gather", 316
++    assert(choose(91065)==316)
++    worker.action, worker.target = nil, nil
++    assert(R.find_resource_target(view, m, "iron").id==316)
++    assigned = 6
++    assert(choose(91100)==316)
++    assigned = 0
++    assert(choose(91110)==316)
++    served = true
++    assert(choose(91120)==318)
++    ai.reach = function(_, _, x) return x ~= 49 end
++    assert(choose(91130)==316)
++    ai.reach = reach
++    m.dispatch.mines[318] = {last=91130}
++    assert(choose(91140)==316)
++    m.dispatch.mines[318] = nil
++    units[318].x = 65
++    assert(choose(91150)==316)
++    units[318].x = 49
++    assert(choose(690999)==318 and choose(691000)==316)
++    assert(#actions==0)
++    ai.gatherers, R.drops, ai.seen = gatherers, drops, seen
++end
++
+ local function risk(site, y, inspect)
+     return R.tower_risk(m, {id=7,x=43,y=y or 46}, units[site or 316], inspect)
+ end

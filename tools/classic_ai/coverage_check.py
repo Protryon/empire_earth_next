@@ -218,6 +218,10 @@ MINE_APPROACH = {
 }
 STARTS.update(MINE_APPROACH)
 
+# The same starts on fresh maps. Keep an alternative of the same resource.
+MINE_CHOICES = {n: MINE_APPROACH[n - 600] for n in range(51301, 51311)}
+STARTS.update(MINE_CHOICES)
+
 
 # Take the reading after the original callback and before logging the charge. Only use in a repeat.
 METER = b"""
