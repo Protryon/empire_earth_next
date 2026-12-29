@@ -166,11 +166,11 @@ end
 local function soldiers()
     local ids = ai.units{category="soldier"}
     if #ids == 0 then return {} end
-    local u = ai.get(ids, {"x","y","inside","hp","hp_max","attack"})
+    local u = ai.get(ids, {"x","y","inside","hp","hp_max","attack","action"})
     local out = {}
     for i = 1, #ids do
         if u.x[i] and not u.inside[i] and (u.attack[i] or 0) > 0 and 2 * u.hp[i] >= u.hp_max[i] then
-            out[#out+1] = {x=u.x[i], y=u.y[i]}
+            out[#out+1] = {x=u.x[i], y=u.y[i], action=u.action[i]}
         end
     end
     return out
@@ -179,8 +179,9 @@ end
 -- Do not send a second crew across the map without a post or
 -- troops on site. Keep the first source of each metal available.
 function D.mine_ready(memory, site)
-    if site.kind ~= "iron" and site.kind ~= "gold" then return true end
-    if not memory.dispatch or not memory.spears or not memory.cp or not memory.cp.era or memory.cp.era > ERA.bronze
+    if site.kind ~= "iron" and site.kind ~= "gold" and site.kind ~= "stone" then return true end
+    if not memory.dispatch or not memory.spears or not memory.cp or not memory.cp.era
+            or site.kind == "stone" and memory.cp.era <= ERA.bronze
             or not memory.town_x or memory.town_x < 0 or home(memory, site.x, site.y, D.MINE_RADIUS)
             or not require("classic_lua.units").hire_for_jobs(memory) then return true end
     local T = require("classic_lua.tune")
@@ -196,7 +197,9 @@ function D.mine_ready(memory, site)
         end
         local cover = 0
         for _, u in ipairs(R.memo("dispatch_guards", soldiers)) do
-            if d2(u.x, u.y, site.x, site.y) <= 10^2 then
+            -- A raiding party fighting its way through the deposit
+            -- will often be gone before the new crew arrives.
+            if (u.action == "idle" or u.action == "patrol") and d2(u.x, u.y, site.x, site.y) <= 10^2 then
                 cover = cover + 1
                 if cover >= 2 then return true end
             end

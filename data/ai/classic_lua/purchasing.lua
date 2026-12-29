@@ -88,6 +88,14 @@ local function replace_line(view, name)
     return view.gun_infantry and RETRAIN[R.class_of(name).family]
 end
 
+-- Allow occupied land jobs to expand into spare population space.
+-- Keep room for a fighting force even when farming is abundant.
+local function worker_share(view, memory)
+    local base = T.b(memory, "citizen_percentage_k")
+    if not memory.spears or view.era < ERA.copper or not U.hire_for_jobs(memory) then return base end
+    return math.max(base, math.min(600, memory.t.personality.max_citizen_share_k or 0))
+end
+
 function P.worker_target(limit, jobs, boats)
     return math.min(limit, jobs + boats + SPARE_CITIZENS)
 end
@@ -874,7 +882,7 @@ end
 
 function P.wanted_citizens_now(view, memory)
     local cap = view.population_cap
-    local share_limit = cap * T.b(memory, "citizen_percentage_k") // 1000
+    local share_limit = cap * worker_share(view, memory) // 1000
     if U.hire_for_jobs(memory) then
         local patches, fields, hunt, wood = R.land_jobs(view, memory)
         local jobs = patches + fields + hunt + wood
@@ -5286,7 +5294,7 @@ local function kill_for_military(view, memory)
     for _, c in ipairs({C.citizen, C.female_citizen}) do
         asked = asked + (um.waiting[c] or 0)
     end
-    local surplus = #ids + asked - (cap * memory.t.behavior.citizen_percentage_k + 999) // 1000
+    local surplus = #ids + asked - (cap * worker_share(view, memory) + 999) // 1000
     if surplus <= 0 or #ids == 0 then
         return
     end
