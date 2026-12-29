@@ -40,6 +40,25 @@ class TestUpgradeOrders(unittest.TestCase):
             with self.subTest(lines=lines), self.assertRaisesRegex(ValueError, "unmatched"):
                 list(audit.orders([*lines, marker(10)], 1, TREE))
 
+    def test_planned_line_with_no_units_is_a_real_order(self):
+        tree = {**TREE, 4082: ("phalanx_upgrade", "7")}
+        paid = f"EE-AI 81 p1 {audit.LINE}id=4082 name=phalanx_upgrade epoch=3 units=0"
+        lines = ["EE-GAME 80 p1 epoch to=3", receipt(81, tech=4082)]
+        row, = audit.orders([*lines, paid], 1, tree)
+        self.assertEqual((row["units"], row["crew"], row["entered_ms"]), (0, None, 80))
+        for wrong in (paid.replace("units=0", "units=-1"), paid.replace("epoch=3", "epoch=4"),
+                      paid.replace("phalanx", "other"), marker(81, tech=4082)):
+            with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, "unmatched"):
+                list(audit.orders([*lines, wrong], 1, tree))
+
+    def test_conversion_notices_require_one_successful_command(self):
+        tree = {3051: ("copper_tower_upgrade", "7")}
+        paid = f"EE-AI 99 p1 {audit.LINE}id=3051 name=copper_tower_upgrade epoch=2 units=4"
+        for lines in ([receipt(98, tech=3051)], [receipt(99, tech=3051, result="failed")],
+                      [receipt(99, tech=3051), paid]):
+            with self.subTest(lines=lines), self.assertRaisesRegex(ValueError, "unmatched"):
+                list(audit.orders([*lines, paid], 1, tree))
+
     def test_reject_unreadable_command(self):
         with self.assertRaisesRegex(ValueError, "malformed"):
             list(audit.orders(["EE-AI 1 p1 next next.cmd research n=1"], 1, TREE))
