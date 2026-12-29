@@ -17,6 +17,33 @@ def marker(t, tech=3052):
     return f"EE-AI {t} p1 {audit.MARKER}id={tech} workers=14 | f=21 w=15"
 
 
+class TestGatherReturns(unittest.TestCase):
+    @staticmethod
+    def load(ms, player=1, unit=42, store=61, resource=6, carried=15):
+        return (f"EE-AI {ms} p{player} - deposit unit={unit} cls=32 res={resource} "
+                f"carried={carried} amount=19 bonus=0.250 store={store} t={ms}")
+
+    def test_same_worker_store_and_full_cargo_on_both_sides(self):
+        before = [self.load(t) for t in (40_000, 140_000, 260_000)]
+        after = [self.load(t) for t in (580_000, 670_000, 750_000)]
+        lines = before + [receipt(400_000, tech=4092), self.load(450_000)] + after
+        row, = audit.gather_returns(iter(lines), 1, TREE)
+        self.assertEqual((row["before"], row["after"]), (2, 2))
+        self.assertEqual((row["before_ms"], row["after_ms"], row["change_ms"]), (110_000, 85_000, -25_000))
+        for change in (dict(player=2), dict(unit=2), dict(store=2), dict(resource=5), dict(carried=12)):
+            different = lines[:-3] + [self.load(580_000, **change)] + after[1:]
+            self.assertEqual(list(audit.gather_returns(different, 1, TREE)), [])
+        for order in (receipt(400_000, tech=4092, result="failed"), receipt(400_000, 2, 4092), receipt(400_000)):
+            self.assertEqual(list(audit.gather_returns(before + [order] + after, 1, TREE)), [])
+
+    def test_unrelated_deposit_interrupts_a_trip_and_another_seat_does_not(self):
+        before = [self.load(t) for t in (50_000, 150_000, 250_000)]
+        after = [self.load(t) for t in (600_000, 690_000, 780_000)]
+        for player in (1, 2):
+            lines = before + [receipt(400_000, tech=4092), after[0], self.load(625_000, player, resource=2)] + after[1:]
+            self.assertEqual(len(list(audit.gather_returns(lines, 1, TREE))), int(player == 2))
+
+
 class TestImprovements(unittest.TestCase):
     before = "EE-AI 88 p2 next next.event kind=unit_lost | f=169 w=195 s=215 g=247 i=27"
     receipt = ("EE-AI 88 p2 next next.cmd improve n=1 a=104 b=11 ids=360adb70 first=33554709 "

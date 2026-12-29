@@ -1,7 +1,9 @@
 """Trace upgrade orders, acceptance and crew or unit counts in Classic game logs."""
 import argparse
+from collections import defaultdict
 import csv
 from pathlib import Path
+from statistics import median
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -92,6 +94,58 @@ def orders(lines, seat, tree):
     yield from pending.values()
 
 
+GATHERING = {
+    "hand_axe_tech_from_town_center": 3,
+    "metal_working_tech": 5,
+    "hardened_chisel_tech": 6,
+    "amalgamation_tech": 5,
+    "shaft_mining_tech": 6,
+}
+
+
+def gather_returns(lines, seat, tree):
+    """Compare full loads at the same store before and after a paid order.
+
+    Use two six-minute windows, leaving three minutes for the producer
+    queue and research. The payment clock cannot prove completion.
+    A different cargo or store breaks the sequence of comparable trips.
+    """
+    last = {}
+    intervals = defaultdict(list)
+
+    def record_loads():
+        for line in lines:
+            if " - deposit " not in line:
+                yield line
+                continue
+            channel, clock, player, msg = line.split(None, 3)
+            if channel != "EE-AI" or player != f"p{seat}" or not msg.startswith("- deposit "):
+                continue
+            load = game_log.kv(msg)
+            worker, ms = int(load["unit"]), int(clock)
+            key = (worker, int(load["store"]), int(load["res"]), int(load["carried"]))
+            if worker in last:
+                old, start = last[worker]
+                if key == old and key[3] == 15 and ms > start:
+                    intervals[key].append((start, ms))
+            last[worker] = key, ms
+
+    payments = [r for r in orders(record_loads(), seat, tree)
+                if r["result"] == "ok" and r["name"] in GATHERING]
+    for order in payments:
+        paid = order["ms"]
+        for (worker, store, resource, _), trips in sorted(intervals.items()):
+            if resource != GATHERING[order["name"]]:
+                continue
+            before = [b - a for a, b in trips if paid - 360_000 <= a and b <= paid]
+            after = [b - a for a, b in trips if paid + 180_000 <= a and b <= paid + 540_000]
+            if min(len(before), len(after)) >= 2:
+                yield dict(seat=seat, tech=order["tech"], name=order["name"], paid_ms=paid,
+                           worker=worker, store=store, resource=resource,
+                           before=len(before), after=len(after), before_ms=median(before),
+                           after_ms=median(after), change_ms=median(after) - median(before))
+
+
 def read_classes(path):
     with path.open() as stream:
         rows = csv.DictReader(line for line in stream if not line.startswith("#"))
@@ -171,13 +225,17 @@ def main():
     source.add_argument("--panel", action="store_true")
     source.add_argument("--seat", type=int, help="player in a single log, default 1")
     parser.add_argument("--tree", type=Path, default=tech_audit.exchange.TREE)
-    parser.add_argument("--improvements", action="store_true",
-                        help="show direct class improvements and any observed same-tick debits")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--improvements", action="store_true",
+                      help="show direct class improvements and any observed same-tick debits")
+    mode.add_argument("--gather-returns", action="store_true",
+                      help="compare delivery times around paid metal and wood tools using deposit logs")
     args = parser.parse_args()
     if args.improvements:
         extract, tree = improvements, read_classes(args.tree.with_name("dbobjects.csv"))
     else:
-        extract, tree = orders, tech_audit.read_tree(args.tree)
+        extract = gather_returns if args.gather_returns else orders
+        tree = tech_audit.read_tree(args.tree)
     if args.panel:
         rows = panel_orders(args.path, tree, extract)
     else:
@@ -191,6 +249,8 @@ def main():
             writer.writeheader()
         writer.writerow(row)
     if writer is None:
+        if args.gather_returns:
+            parser.error("no matched gathering trips found")
         parser.error("no improvement receipts found" if args.improvements else "no non-epoch research receipts found")
 
 
