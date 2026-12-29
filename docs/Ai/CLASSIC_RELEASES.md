@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Improve the main force](CLASSIC_PRIMARY_UPGRADES.md) | `0e5445c51f` | 24 study maps and eight fresh maps on paid rules. Better military exchange on 16 and five. [1,584 fort engagements](CLASSIC_BATTERY_UPGRADES.md) tested range, an extra gun and an escort upgrade. | Default. Win rate unresolved. Watch early army size and citizen deaths under sustained pressure. |
 | [Pay for tower, wall, military and naval upgrades](CLASSIC_PAID_UPGRADES.md) | `70c883bfc6`, `debd29eaef`, `a42fb5d22b` | 10 functional games, 310 accepted conversions. All 37 tower tiers bought across Classic, Age of AI and Boom. | Default. New paid baseline for future comparisons. |
 | [Research for active crews](CLASSIC_CREW_UPGRADES.md) | `03ff358daa`, `fe7867cc35` | 24 maps, both seats, earlier simulator. At 120 minutes food +7.3%, iron +3.9%, spending +2.3%. | Default. Final score 18 wins, 17 losses and 13 time limits. |
 | Raise the job ceiling and require cover for distant crews | `2498f771d3`, `449e2989d7`, `153dd2fa8d` | [24 duel maps and 16 three-player maps](CLASSIC_OUTPOST_CREWS.md#results) | Default. Duels tied with 4.1% less iron. At 400 per player, 6.3% more spending after stock growth. At 600, 11.8 fewer citizens killed per game and 16.8% less total strength. |
