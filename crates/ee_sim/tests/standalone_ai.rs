@@ -3610,6 +3610,9 @@ fn lua_chooses_and_pays_for_an_improvement_from_installed_tech_records() {
             let mut row = upgrade_default();
             row.max_level = 3;
             row.factors[9].offset = 0.1;
+            // The payment truncates 7 * 1.125 to seven. Rounding a
+            // separate Lua quote to eight would suppress the order.
+            row.factors[9].scale = 1.125;
             row.factors[13].scale = 2.;
             data.upgrades.push(Some((1, row)));
             world.install_data(data.into());
