@@ -10,14 +10,17 @@ import game_log
 
 SAMPLE_MS = 30_000
 RESOURCES = ("food", "wood", "stone", "gold", "iron")
+JOBS = ("patches", "fields", "hunt", "wood", "boats", "spare", "ceiling", "land_target")
 PLOTS = ("staffed", "free", "recent", "enemy", "unfinished", "open", "hit", "unsafe", "spare")
 TIMELINE = (["sample_ms", "epoch", "citizens", "boats", "army"]
             + [f"{key}_{kind}" for key in ("gather", "stock", "got") for kind in RESOURCES]
             + ["fields_ms", "granaries", "built", "staffed", "unfinished", "demand_ms", "pool", "unallocated"]
             + ["want_" + kind for kind in RESOURCES]
-            + ["vacant", "granary", "check_ms"] + ["check_" + key for key in PLOTS])
+            + ["vacant", "granary", "check_ms"] + ["check_" + key for key in PLOTS]
+            + ["jobs_ms"] + ["jobs_" + key for key in JOBS]
+            + [f"{metal}_{key}" for metal in ("gold", "iron") for key in ("ms", "omitted", "open")])
 EVENT = re.compile(r"EE-(?:GAME|AI) (\d+) p(\d+) (?:\S+ next\.print classic_lua )?"
-                   r"(sample|fields|granary|demand|supply\.fields|supply\.mines|supply\.plots) (.*)")
+                   r"(sample|fields|granary|demand|labor\.jobs|supply\.fields|supply\.mines|supply\.plots) (.*)")
 STORE_EVENT = re.compile(r"EE-(?:GAME|AI) (\d+) p(\d+) (?:\S+ )?"
                          r"(next\.print classic_lua granary\.site|next\.cmd build|granary|deposit|sample) (.*)")
 
@@ -35,7 +38,7 @@ def timeline(events):
     """Join only within one 30-second interval. Keep each observation's own timestamp."""
     slots = {}
     for ms, event, data in events:
-        if event in ("granary", "supply.mines", "supply.plots"):
+        if event in ("granary", "supply.plots"):
             continue
         row = slots.setdefault(ms // SAMPLE_MS, {})
         if event == "sample":
@@ -57,6 +60,22 @@ def timeline(events):
                 row["vacant"] = int(data["vacant"])
             if "granary" in data:
                 row["granary"] = data["granary"]
+        elif event == "labor.jobs":
+            row["jobs_ms"] = ms
+            for key in JOBS:
+                if key in data:
+                    row["jobs_" + key] = int(data[key])
+        elif event == "supply.mines":
+            metal = data["kind"]
+            row[metal + "_ms"] = ms
+            row[metal + "_omitted"] = int(data.get("omitted", 0))
+            # A partial site list cannot establish a total, even when the
+            # log reports the exact number of active orders.
+            vacancies = None
+            if not row[metal + "_omitted"] and "sites" in data and "limit" in data:
+                vacancies = sum(max(0, int(data["limit"]) - workers)
+                                for _, _, workers, status in _sites(data["sites"]) if status == "open")
+            row[metal + "_open"] = vacancies
         elif event == "supply.fields":
             row["check_ms"] = ms
             row.update(("check_" + key, int(data[key])) for key in PLOTS)
@@ -65,12 +84,19 @@ def timeline(events):
             yield slots[slot]
 
 
+def _sites(encoded):
+    if encoded:
+        for site in encoded.split("/"):
+            patch, xy, count, status = site.split(":")
+            yield int(patch), xy, int(count), status
+
+
 def mines(events):
     """One line per observed patch, including assignments already in progress."""
     for ms, event, data in events:
         if event != "supply.mines" or not data["sites"]:
             continue
-        sites = data["sites"].split("/")
+        sites = list(_sites(data["sites"]))
         omitted = int(data.get("omitted", 0))
         # Old reports only include the per-patch counts. A truncated
         # list gives no exact total unless the game provided one.
@@ -78,11 +104,10 @@ def mines(events):
         if "orders" in data:
             orders = int(data["orders"])
         elif not omitted:
-            orders = sum(int(site.split(":")[2]) for site in sites)
-        for site in sites:
-            patch, xy, n, state = site.split(":")
+            orders = sum(n for _, _, n, _ in sites)
+        for patch, xy, n, state in sites:
             x, y = map(int, xy.split(","))
-            yield dict(ms=ms, kind=data["kind"], patch=int(patch), x=x, y=y, workers=int(n),
+            yield dict(ms=ms, kind=data["kind"], patch=patch, x=x, y=y, workers=n,
                        limit=int(data["limit"]), status=state, origin=data["from"],
                        wanted=int(data["want"]), assigned=int(data["assigned"]),
                        omitted=omitted, orders=orders)

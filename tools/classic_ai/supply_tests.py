@@ -17,6 +17,31 @@ def decision(ms, body):
 
 
 class SupplyTests(unittest.TestCase):
+    def test_jobs_are_distinct_from_active_gatherers_and_requested_assignments(self):
+        jobs = "labor.jobs patches=28 fields=32 hunt=2 wood=60 boats=2 spare=12 ceiling=200 land_target=134"
+        lines = [sample(60000), decision(60011, jobs), decision(60112, "demand wanted=6/15/0/6/0 of=97"),
+                 sample(90000), decision(90001, jobs.replace("wood=60", "wood=15")).replace("p2", "p1")]
+        first, second = supply.timeline(supply.records(lines, 2))
+        self.assertEqual((first["gather_wood"], first["want_wood"], first["jobs_wood"]), (77, 15, 60))
+        self.assertEqual((first["jobs_ms"], first["jobs_land_target"]), (60011, 134))
+        self.assertNotIn("jobs_land_target", second)
+        self.assertFalse(set(first) - set(supply.TIMELINE))
+
+    def test_count_only_vacancies_on_open_mines_in_complete_reports(self):
+        lines = [sample(60000),
+                 decision(60100, "supply.mines kind=iron limit=6 omitted=0 sites=1:12,11:3:open/2:1,2:0:enemy/"
+                                 "3:12,21:6:full/4:15,11:0:unguarded/5:13,0:1:open"),
+                 decision(60101, "supply.mines kind=gold limit=6 omitted=0 sites="),
+                 sample(90000), decision(90100, "supply.mines kind=gold limit=6 omitted=1 sites=7:1,2:0:open"),
+                 sample(120000), decision(120005, "supply.mines kind=gold sites=7:1,2:0:open")]
+        first, partial, legacy = supply.timeline(supply.records(lines, 2))
+        self.assertEqual((first["iron_ms"], first["iron_open"], first["gold_open"]), (60100, 8, 0))
+        self.assertFalse(set(first) - set(supply.TIMELINE))
+        self.assertNotIn("iron_open", partial)
+        self.assertEqual(partial["gold_omitted"], 1)
+        self.assertIsNone(partial["gold_open"])
+        self.assertIsNone(legacy["gold_open"])
+
     def test_deliveries_require_an_accepted_build_and_matching_planting(self):
         def site(ms, x, store, result="ok", delay=400):
             return [decision(ms, f"granary.site x={x} y=25 plots=8"),
