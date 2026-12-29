@@ -1,4 +1,4 @@
-"""Trace what happened to iron in both seats of a scored Classic comparison."""
+"""Account for metal receipts, iron spending and garrisons in a scored Classic comparison."""
 
 import argparse
 from collections import Counter
@@ -12,6 +12,7 @@ import release_panel as panel
 
 PURPOSES = ("citizens", "soldiers", "buildings", "techs", "epochs", "boats", "improve", "other")
 MINUTES = (45, 60, 75, 90)
+MINERALS = {"5": "gold", "6": "iron"}
 
 
 def iron(vector):
@@ -23,9 +24,12 @@ def observe(lines, end):
     """Use the first census at each boundary and only earlier cash flows."""
     totals = {(seat, minute): Counter() for seat in (1, 2) for minute in MINUTES}
     stocks, records = {}, {}
+    crew = {1: set(), 2: set()}
+    sites = {1: set(), 2: set()}
     limit = MINUTES[-1] * 60000
     for line in lines:
-        if " sample epoch=" not in line and " - deposit " not in line and " cp spend " not in line:
+        if (" sample epoch=" not in line and " - deposit " not in line and " cp spend " not in line
+                and " next.cmd garrison " not in line and " next.death unit=" not in line):
             continue
         channel, at, player, body = line.split(maxsplit=3)
         if player not in ("p1", "p2") or channel not in ("EE-GAME", "EE-AI"):
@@ -54,13 +58,43 @@ def observe(lines, end):
                 epoch=int(data["epoch"]), workers=int(data["citizens"]) - int(data["boats"]),
                 army=int(data["army"]), iron_crew=iron(data["gather"]), stock=stock,
                 growth=growth, delivered=ledger["iron"], **payments, spent=spent,
-                residual=ledger["iron"] - spent - growth)
+                residual=ledger["iron"] - spent - growth,
+                carried_iron=ledger["carried_iron"], bonus_iron=ledger["iron"] - ledger["carried_iron"],
+                delivered_gold=ledger["gold"], carried_gold=ledger["carried_gold"],
+                bonus_gold=ledger["gold"] - ledger["carried_gold"], garrison_sites=ledger["sites"],
+                garrison_removals=ledger["known"], other_removals=ledger["unknown"],
+                workers_killed=ledger["killed"])
         elif body.startswith("- deposit "):
             data = panel.duel.game_log.kv(body)
-            if data["res"] == "6":
+            if metal := MINERALS.get(data["res"]):
                 for stop in MINUTES:
                     if minute < stop:
-                        totals[seat, stop]["iron"] += int(data["amount"])
+                        totals[seat, stop][metal] += int(data["amount"])
+                        totals[seat, stop]["carried_" + metal] += int(data["carried"])
+        elif body.startswith("next next.cmd garrison "):
+            data = panel.duel.game_log.kv(body.partition(" |")[0])
+            if data["result"] != "ok" or int(data["n"]) < 1:
+                continue
+            # Only the first member of a group command is identifiable.
+            crew[seat].add(data["first"])
+            if data["a"] not in sites[seat]:
+                sites[seat].add(data["a"])
+                for stop in MINUTES:
+                    if minute < stop:
+                        totals[seat, stop]["sites"] += 1
+        elif body.startswith("next next.death unit="):
+            data = panel.duel.game_log.kv(body.partition(" |")[0])
+            if data["unit"] not in ("citizen", "female_citizen"):
+                continue
+            if int(data["x"]) < 0:
+                key = "known" if data["id"] in crew[seat] else "unknown"
+            elif data["killer"].startswith(f"{3-seat}:"):
+                key = "killed"
+            else:
+                continue
+            for stop in MINUTES:
+                if minute < stop:
+                    totals[seat, stop][key] += 1
         elif body.startswith("cp spend "):
             data = panel.duel.game_log.kv(body.partition(" |")[0])
             paid = {kind: iron(data[kind]) for kind in PURPOSES}
