@@ -1120,7 +1120,8 @@ function M.find_site(view, memory, class)
         -- an unbuilt farm foundation of the granary
         for _, id in ipairs(ai.units{type = class}) do
             local u = R.unit(id)
-            if u ~= nil and not u.built and u.hp == 1 then
+            if u ~= nil and not u.built and u.hp == 1 and (class ~= view.field_class
+                or not R.danger_at(memory, u.x, u.y) and not R.enemy_near(u.x, u.y)) then
                 return u.x, u.y, id
             end
         end

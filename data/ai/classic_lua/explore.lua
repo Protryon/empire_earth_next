@@ -222,6 +222,28 @@ function M.search_water(memory)
     end
 end
 
+-- Cover the near side of the map with the opening dog before
+-- letting it follow the engine's general exploration goal.
+local function survey(view, memory, u)
+    if u.type ~= "domestic_wolf" or not memory.spears or view.era > ERA.stone
+            or not U.hire_for_jobs(memory) then return false end
+    local tx, ty = R.town(view)
+    if not tx then return false end
+    -- A movement order may be accepted without revealing the tile.
+    -- Move on to a different patch when that happens.
+    local ex = memory.ex
+    local skip = ex.survey_skip or {}
+    local x, y = ai.unexplored(tx, ty, {grid = 4, skip = skip})
+    if not x or R.d2(tx, ty, x, y) > D.MINE_RADIUS^2 or R.enemy_near(x, y) or R.danger_at(memory, x, y)
+            or not ai.reach(u.x, u.y, x, y) then return false end
+    if ai.move({u.id}, x, y) ~= "ok" then return false end
+    if #skip == 8 then table.remove(skip, 1) end
+    skip[#skip + 1] = {x, y}
+    ex.survey_skip = skip
+    print(string.format("classic_lua scout.survey id=%d x=%d y=%d", u.id, x, y))
+    return true
+end
+
 function M.step(view, memory)
     local cp = memory.cp
     local ex = memory.ex
@@ -309,7 +331,7 @@ function M.step(view, memory)
                 ai.stance({id}, stance)
             end
             if ex.interrupted then ex.interrupted[id] = nil end
-            ai.explore({id})
+            if not survey(view, memory, u) then ai.explore({id}) end
         end
     end
 end

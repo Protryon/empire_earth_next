@@ -988,7 +988,8 @@ function M.find_resource_target(view, memory, r, unit, backwards, claim_pass)
             for _, id in ipairs(c.u) do
                 local v = M.unit(id)
                 if v ~= nil and v.kind == r and (v.amount or 0) > 0 then
-                    if has_room(memory, v) and M.travel_clear(memory, unit, v, "gather") then
+                    if has_room(memory, v) and require("classic_lua.dispatch").mine_ready(memory, v)
+                            and M.travel_clear(memory, unit, v, "gather") then
                         u = v
                         break
                     end
@@ -1688,6 +1689,7 @@ local function patch_status(memory, origin, c, u, n, limit)
     if M.danger_at(memory, u.x, u.y) then return "recent" end
     if M.enemy_near(u.x, u.y) then return "enemy" end
     if not ai.reach(origin.x, origin.y, u.x, u.y) then return "disconnected" end
+    if not require("classic_lua.dispatch").mine_ready(memory, u) then return "unguarded" end
     return "open"
 end
 

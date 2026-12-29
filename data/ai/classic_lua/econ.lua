@@ -153,7 +153,7 @@ function M.gather_capacity_now(view, memory, which, untapped)
                     local u = R.unit(id)
                     if u ~= nil and u.kind ~= nil and (which == nil or u.kind == which)
                         and (not untapped or u.untapped ~= false)
-                        and not R.enemy_near(u.x, u.y) then
+                        and not R.enemy_near(u.x, u.y) and D.mine_ready(memory, u) then
                         sites[u.kind] = sites[u.kind] + 1
                     end
                 end

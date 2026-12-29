@@ -6,6 +6,8 @@ local ERA = require("lib.era")
 local D = {}
 local d2 = R.d2
 local CORE, FRONT = 16, 25
+-- Search for unescorted mining jobs out to the same distance.
+D.MINE_RADIUS = 40
 local ALERT_MS = 24000
 
 -- Reports live for exactly one player step. They may contain live
@@ -172,6 +174,36 @@ local function soldiers()
         end
     end
     return out
+end
+
+-- Do not send a second crew across the map without a post or
+-- troops on site. Keep the first source of each metal available.
+function D.mine_ready(memory, site)
+    if site.kind ~= "iron" and site.kind ~= "gold" then return true end
+    if not memory.dispatch or not memory.spears or not memory.cp or not memory.cp.era or memory.cp.era > ERA.bronze
+            or not memory.town_x or memory.town_x < 0 or home(memory, site.x, site.y, D.MINE_RADIUS)
+            or not require("classic_lua.units").hire_for_jobs(memory) then return true end
+    local T = require("classic_lua.tune")
+    if #R.state(memory).lists[site.kind] < T.b(memory, "mining_limit") then return true end
+    return R.memo("mine_guard_" .. site.id, function()
+        local class = T.tower_class(memory.cp.era)
+        if class then
+            for _, id in ipairs(R.of_type(class)) do
+                local t = R.unit(id)
+                if t and t.built and (t.attack or 0) > 0
+                        and d2(site.x, site.y, t.x, t.y) * 10000 <= (t.range or 0)^2 then return true end
+            end
+        end
+        local cover = 0
+        for _, u in ipairs(R.memo("dispatch_guards", soldiers)) do
+            if d2(u.x, u.y, site.x, site.y) <= 10^2 then
+                cover = cover + 1
+                if cover >= 2 then return true end
+            end
+        end
+        report(memory, "mine", "unguarded", site.x, site.y)
+        return false
+    end)
 end
 
 -- Require boots on the ground across a forward line. A soldier in a

@@ -468,7 +468,7 @@ end
 ----------------------------------------------------------------------------------
 
 local SPEAR = "inf02_spearman"
-local BOATS = 9
+local BOATS = 12
 
 function P.stone(view, memory)
     memory.spears.stone = view.time
@@ -543,14 +543,14 @@ function P.save_materials(view, memory, class, cost, n)
     return false
 end
 
--- Coast demand is two boats per known fish. Allow a third in the first
--- fleet, in batches of three even if there are no idle land workers.
+-- Coast demand is two boats per known fish. Allow up to four per
+-- shoal in the opening fleet. Keep each order to three or fewer.
 function P.opening_boats(view, memory, coast)
     local plan = memory.spears
     if view.time < (plan.next_boats or 0) then return end
     plan.next_boats = view.time + 10000
     require("classic_lua.spears").clear_launch(view, plan)
-    local wanted = math.min(BOATS, coast(view, memory) * 3 // 2)
+    local wanted = math.min(BOATS, coast(view, memory) * 2)
     if wanted == 0 or #ai.units{type = C.dock, built = true} == 0 then return end
     local boat = T.fishing_boat_class(view.era)
     local n = wanted - view.boats
@@ -728,6 +728,10 @@ function P.can_afford(view, memory, cost, n, class, is_epoch)
     if view.granary_wood and class ~= C.granary and class ~= C.robotic_farm
             and (cost.wood or 0) > 0 and view.stock.wood - cost.wood * n < view.granary_wood then
         return false, "granary"
+    end
+    if view.field_wood and class ~= view.field_class and class ~= C.university and (cost.wood or 0) > 0
+            and view.stock.wood - cost.wood * n < view.field_wood then
+        return false, "field"
     end
     local threshold = RESERVE_FREE_WORKERS
     if memory.spears then
@@ -3195,6 +3199,16 @@ function P.construct(view, memory)
     end
     local priority, index = first_dock(view, memory, bm)
     local retry
+    if not priority and view.field_class then
+        local tech = U.class_tech(view, view.field_class)
+        local list = tech and bm.q[tech.epoch + 1]
+        for i, q in ipairs(list or {}) do
+            if q.class == view.field_class then
+                priority, index, retry = list, i, q
+                break
+            end
+        end
+    end
     if not priority and bm.granary_first then
         priority, index, retry = retry_site(bm, "granary_first", C.granary)
     end
@@ -4698,6 +4712,43 @@ function P.tower_range(view, civ)
     end
 end
 
+-- Budget one Granary or one of its plots at a time. Count completed
+-- jobs towards four full rings. Give the builders a turn before
+-- spending the timber on the next military order.
+local OPENING_PLOTS = 32
+local function next_plot(view, memory, civ)
+    if not memory.spears or view.era < ERA.copper or R.automatic_fields(memory)
+            or not U.hire_for_jobs(memory) or R.state(memory).uses_fishing then return end
+    if view.time >= (civ.next_plot or 0) then
+        civ.next_plot = view.time + 15000
+        local previous = civ.plot
+        civ.plot = nil
+        local count = #ai.units{type=C.farm, built=true, limit=OPENING_PLOTS}
+        if count >= OPENING_PLOTS then return end
+        local plots = R.farms(memory, false, 8)
+        local class
+        for _, f in ipairs(plots) do
+            if f.hp == 1 then class = C.farm; break end
+        end
+        if not class and #plots == 0 and not U.has_unfinished(C.granary) then class = C.granary end
+        local tech = class and U.class_tech(view, class)
+        if not tech or not tech.producible or tech.obsolete then return end
+        if not B.is_queued(memory, class) then P.request_building(view, memory, class, false, true) end
+        if B.is_queued(memory, class) then
+            civ.plot = class
+            -- A blocked site or an unreachable builder cannot tie up
+            -- the timber indefinitely. Only progress renews the hold.
+            if previous ~= class or civ.plot_count ~= count then
+                civ.plot_until = view.time + 90000
+                civ.plot_count = count
+            end
+        end
+    end
+    if civ.plot and view.time < civ.plot_until and B.is_queued(memory, civ.plot) then
+        return civ.plot, U.cost(civ.plot).wood or 0
+    end
+end
+
 function P.prepare_age(view, memory, needs)
     if needs.stone then P.stone(view, memory) end
     local civ = CIV.state(memory)
@@ -4722,6 +4773,7 @@ function P.prepare_age(view, memory, needs)
         civ.first_done = true
     end
     view.granary_wood = granary_budget(view, memory, civ)
+    view.field_class, view.field_wood = next_plot(view, memory, civ)
     if civ.schedule_advance then
         P.set_next_advance(view, memory, view.time, false)
         civ.epoch_t = view.time   -- (the epoch reached: ORDER_AFTER_MS counts from here)

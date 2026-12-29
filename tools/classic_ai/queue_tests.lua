@@ -93,7 +93,7 @@ assert(U.in_production(view, "mace") and R.unit(1).queue == 2)
 
 -- The economy checks the dock just after the production pass. On
 -- 504 p2 one new boat was in training when the opening checked
--- whether to fill the rest of a three-boat fleet.
+-- whether to fill the rest of the opening fleet.
 view.epoch, view.era, view.boats = 1, ERA.stone, 1
 local boat = T.fishing_boat_class(view.era)
 tech[boat] = {epoch=1, id=2000, producers={T.C.dock}}
@@ -106,10 +106,19 @@ P.opening_boats(view, memory, coast)
 assert(#accepted == 1 and U.in_production(view, boat))
 assert(not U.is_requested(memory, boat), "already training a boat at this dock")
 
--- Once it is out, the next pass can request the final boat.
+-- Once it is out, one shoal can take two more of the first four.
 view.time, view.boats = view.time + 40000, 2
 queues[33554504] = {}
 R.begin_step(view)
 P.opening_boats(view, memory, coast)
-assert(memory.um.waiting[boat] == 1)
+assert(memory.um.waiting[boat] == 2)
+
+for _, n in ipairs({8, 10, 12}) do
+    view.time, view.boats = view.time + 40000, n
+    start({33554504})
+    memory.spears = {}
+    P.opening_boats(view, memory, function() return 8 end)
+    assert((memory.um.waiting[boat] or 0) == math.min(3, 12 - n))
+    assert(P.first_boats(view, boat) == (n < 12))
+end
 print("Classic same-step production queue checks passed")
