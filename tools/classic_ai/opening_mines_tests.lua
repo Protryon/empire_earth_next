@@ -54,4 +54,18 @@ v.stock.food = 1750
 assert(buy("guard"))
 v.stock.food = 0
 assert(not buy("guard"))
+-- The ordinary exemption for a small town must not reopen the
+-- reserve after a raid. Count land residents separately from boats.
+v.stock.food, v.boats, workers = 300, 5, 37
+assert(buy(T.C.citizen), "ordinary hiring before the Copper order")
+m.civ = {advancing=true}
+assert(not buy(T.C.citizen), "protect the farm unlock with 32 residents")
+workers = 36
+assert(buy(T.C.citizen), "keep a minimum workforce before farms")
+workers, v.income_total.food = 55, 2099
+assert(buy(T.C.citizen) and not buy(T.C.citizen, 2), "one hire within the refill allowance")
+v.income_total.food = 2100
+assert(not buy(T.C.citizen))
+v.stock.food = bill.food + 50
+assert(buy(T.C.citizen), "surplus can still pay for an actual job")
 print("Opening mine allocation and Copper reserve checks passed")

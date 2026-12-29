@@ -737,7 +737,14 @@ function P.can_afford(view, memory, cost, n, class, is_epoch)
         elseif view.era == ERA.stone then
             if P.save_wood(view, memory, class) then return false, "opening_wood" end
             if P.first_boats(view, class) then return true end
-            threshold = 75
+            -- Keep the crew that can still reach farms. Once Copper is
+            -- ordered, higher staffing must use the one-payment allowance
+            -- below or leave enough food for the transition.
+            if memory.spears.save_at and memory.civ and memory.civ.advancing then
+                threshold = 32 + view.boats
+            else
+                threshold = 75
+            end
         elseif view.era == ERA.copper and P.save_materials(view, memory, class, cost, n) then
             return false, "opening_materials"
         end
