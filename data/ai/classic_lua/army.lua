@@ -4350,9 +4350,9 @@ function M.send_raid(view, memory, pool, ids, e, warning, x, y)
     end
     g.route, g.route_avoid = true, RAID_ROUTE_AVOID   -- (lib.groups: the legs by ai.route round the known towers)
     g.raid_n, g.raid_sent = #g.units, view.time
-    if view.era >= ERA.copper then
-        log_members(g, view.epoch, "party")
-    end
+    -- Stone raids need the accepted roster too. A count of departures
+    -- cannot distinguish kills by the party from fights back home.
+    log_members(g, view.epoch, "party")
     if warning then
         warning.answered, g.same_land = true, true
         print(string.format("classic_lua army.raid response id=%d tower=%d,%d", g.id, warning.x, warning.y))

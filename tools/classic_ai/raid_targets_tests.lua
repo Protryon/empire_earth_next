@@ -161,9 +161,12 @@ end
 -- The small Stone opening still goes directly to the reachable site.
 view.era, view.epoch = ERA.stone, 1
 memory, pool = ready(10)
+notes = {}
 raid(view, memory)
 g = G.role(memory.army, "raid")
 assert(g.same_land and g.x == 20 and #g.units == 7 and #pool.units == 3)
+assert(notes[#notes - 1] == "classic_lua party.sent id=" .. g.id .. " n=7 phase=1 members=" ..
+    table.concat(g.units, ","), "log only the seven Stone raiders, excluding the home guard")
 
 -- A dead or converted soldier can still be listed in the pool.
 -- Neither it nor a garrison can count toward the departure or reserve.
