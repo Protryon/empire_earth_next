@@ -153,7 +153,11 @@ function R.of_type(c)
     if c == C.granary and barns[3] then return {3} end
     return {}
 end
-function U.cost(class) assert(class == C.granary) return {wood=100} end
+function U.cost(class)
+    if class == C.university then return {wood=130, stone=50} end
+    assert(class == C.granary)
+    return {wood=100}
+end
 ai.epoch = function(id) assert(id == 2) return {available=true, cost={food=50}} end
 ai.research = function(id, tech)
     assert(id == 9 and tech == 2)
@@ -172,6 +176,15 @@ balance.wood = 140
 run(1)
 assert(view.irrigation_cost.food == 57 and view.irrigation_cost.wood == 164)
 assert(P.can_afford(view, memory, {wood=100}, 1, C.granary))
+-- Both budgets are active at Copper. The first granary can spend
+-- the reserved wood. A second granary must leave the university fund.
+view.epoch, view.era, view.threat_strength = 2, ERA.copper, 0
+memory.spears.university_until = view.time + 300000
+barns[3] = nil
+run()
+assert(P.can_afford(view, memory, {wood=100}, 1, C.granary))
 run(180000)
 assert(not view.irrigation_cost and not rs.farm_budget)
+local allowed, reason = P.can_afford(view, memory, {wood=100}, 1, C.granary)
+assert(not allowed and reason == "opening_materials")
 print("Classic first granary research tests passed")
