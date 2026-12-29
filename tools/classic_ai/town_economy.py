@@ -29,8 +29,7 @@ def observations(lines, seat, through, fish):
     known_boats = True
     boats = {}
     stores = {"gold": {}, "iron": {}}
-    last_fields = None
-    granaries = 0
+    pending = None
     losses = 0
     gatherers = []
     for line in lines:
@@ -40,6 +39,17 @@ def observations(lines, seat, through, fish):
         if len(parts) != 4 or parts[2] != player:
             continue
         channel, at, _, msg = parts
+        if pending:
+            # The census writes the field census immediately afterwards,
+            # if available. Use that exact observation for either player.
+            if channel == "EE-GAME" and int(at) == pending["sample_ms"] and msg.startswith("fields "):
+                fields = game_log.kv(msg)
+                pending.update(granaries=int(fields["granaries"]), plots=int(fields["built"]),
+                               staffed=int(fields["staffed"]), unfinished=int(fields["unfinished"]))
+            yield pending
+            if pending["minute"] == through:
+                return
+            pending = None
         if channel == "EE-AI":
             if msg.startswith("- deposit "):
                 d = game_log.kv(msg.partition(" |")[0])
@@ -59,12 +69,6 @@ def observations(lines, seat, through, fish):
                     if float(d["bonus"]) >= 0.25:
                         stores[kind][d["store"]] = int(at)
                         deliveries[kind + "_boosted"] += amount
-            elif msg.startswith("next next.print classic_lua supply.fields "):
-                fields = game_log.kv(msg)
-                built = sum(int(fields[k]) for k in ("staffed", "free", "recent", "enemy"))
-                last_fields = int(at), built, int(fields["staffed"]), int(fields["unfinished"])
-            elif msg.startswith("next next.print classic_lua build.start b_granary "):
-                granaries += 1
             continue
         if not msg.startswith("sample epoch="):
             continue
@@ -80,10 +84,6 @@ def observations(lines, seat, through, fish):
         if minute > through:
             break
         if minute and minute % 15 == 0 and at % 60_000 < STEP:
-            jobs = dict(plots=None, staffed=None, unfinished=None, field_age_ms=None)
-            if last_fields and 0 <= at - last_fields[0] < STEP + 2000:
-                when, plots, staffed, unfinished = last_fields
-                jobs.update(plots=plots, staffed=staffed, unfinished=unfinished, field_age_ms=at-when)
             traces = dict(fish=None, boats_paid_5=None)
             if deliveries and known_boats:
                 traces.update(fish=deliveries["fish"],
@@ -96,15 +96,15 @@ def observations(lines, seat, through, fish):
             totals = {key + "_credits": credits[key] for key in RESOURCES}
             crew = {key + "_crew": round(sum(v[i] for v in gatherers) / len(gatherers), 2)
                     for i, key in enumerate(RESOURCES)}
-            yield dict(seat=seat, minute=minute, sample_ms=at, epoch=int(d["epoch"]),
-                       land=int(d["citizens"])-int(d["boats"]), boats=int(d["boats"]),
-                       army=int(d["army"]), towers=int(d["towers"]), worker_losses=losses,
-                       stock=d["stock"], **totals, **crew, **traces, **jobs,
-                       granaries_started=granaries if last_fields else None)
+            pending = dict(seat=seat, minute=minute, sample_ms=at, epoch=int(d["epoch"]),
+                           land=int(d["citizens"]) - int(d["boats"]), boats=int(d["boats"]),
+                           army=int(d["army"]), towers=int(d["towers"]), worker_losses=losses,
+                           strength=int(d["strength"]), stock=d["stock"], **totals, **crew, **traces,
+                           granaries=None, plots=None, staffed=None, unfinished=None)
             gatherers.clear()
-            if minute == through:
-                break
         gatherers.append([int(x) for x in d["gather"].split("/")])
+    if pending:
+        yield pending
 
 
 def main():

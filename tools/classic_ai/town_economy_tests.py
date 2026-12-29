@@ -8,7 +8,7 @@ import town_economy as town
 
 def census(step):
     return (f"EE-GAME {step * 30000} p1 sample epoch=2 citizens=25 boats=4 army=17 towers=2 "
-            f"stock=100/0/0/0/0 got={step}/0/0/0/2 gather=0/0/0/0/{step} lost=1/2/3")
+            f"stock=100/0/0/0/0 got={step}/0/0/0/2 gather=0/0/0/0/{step} lost=1/2/3 strength=64")
 
 
 def trace(step, msg):
@@ -28,7 +28,7 @@ class TownEconomy(unittest.TestCase):
         self.assertEqual([r["food_credits"] for r in rows], [465, 1830])
         self.assertEqual(rows[1]["land"], 21)
         self.assertEqual(rows[1]["worker_losses"], 61)
-        for key in ("fish", "boats_paid_5", "plots", "granaries_started", "iron_boosted"):
+        for key in ("fish", "boats_paid_5", "plots", "granaries", "iron_boosted"):
             self.assertIsNone(rows[1][key])
 
     def test_credits_are_cumulative_but_active_stores_and_boats_expire(self):
@@ -43,15 +43,14 @@ class TownEconomy(unittest.TestCase):
         self.assertEqual((row["iron"], row["iron_carried"]), (60, 48))
         self.assertEqual(row["gold_stores_5"], 0)
 
-    def test_unidentified_source_and_stale_field_observations(self):
-        events = [load(29, cls=""), trace(29, "next next.print classic_lua build.start b_granary"),
-                  trace(29, "next next.print classic_lua supply.fields staffed=7 free=2 recent=1 "
-                            "enemy=2 unfinished=4 open=1 hit=1 unsafe=2 spare=0")]
-        lines = [*map(census, range(30)), *events, *map(census, range(30, 61))]
+    def test_unidentified_source_and_matching_field_census(self):
+        fields = "EE-GAME 900000 p1 fields granaries=2 built=12 unfinished=4 staffed=7"
+        lines = [*map(census, range(30)), load(29, cls=""), census(30), fields,
+                 *map(census, range(31, 61)), fields]
         a, b = town.observations(lines, 1, 30, {"800"})
         self.assertIsNone(a["fish"])
         self.assertEqual((a["plots"], a["staffed"], a["unfinished"]), (12, 7, 4))
-        self.assertEqual(b["granaries_started"], 1)
+        self.assertEqual(a["granaries"], 2)
         self.assertIsNone(b["plots"])
 
     def test_census_gap_is_not_a_zero(self):
