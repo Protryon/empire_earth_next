@@ -1146,9 +1146,10 @@ found no town). `tests/ai_units/types.lua` checks that a list's ids are the unio
 
 **The cost of an improvement (2026-11-12):** `ai.improve_cost(class, what)` -> `{food, wood, stone, gold, iron,
 level, max}`: the next level's cost of a class's improvement (`what`: `attack`, `hit_points`, `range`, `speed` or the
-improvement's number) as the improve verb pays it (PayImprovement: the class's cost x its cost scale x the improvement's
-cost factor x the level; EECPNextImproveCost beside EECPNextImprove), with its level and maximum; nil when the class
-has no node now or no such improvement. A human reads the cost off the improvement's button. Boom's answer to the
+improvement's number). The quote uses the payment account for each resource, including the current class price,
+queued level and difficulty adjustment. The amounts precede any substitution between gold and iron with Metallurgy.
+The value is nil when the class has no current technology or improvement table. A quote alone does not guarantee
+the improvement is legal. A human reads the cost off the improvement's button. Boom's answer to the
 frigates asks the reserve for it (`memory.priority_spend`, AI_RESEARCH §8.50).
 
 **Not built yet:**

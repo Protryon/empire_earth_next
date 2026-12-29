@@ -156,3 +156,22 @@ Stone start and two restricted three-player games reproduced all
 164,551 checksum lines. The only changes to the game logs were the
 222 accepted and 438 refused direct improvement receipts. A refusal
 leaves the price unpaid. See the [receipt fields](AI_LUA_UNITS.md).
+
+## Checking the price
+
+Run `python3 tools/classic_ai/upgrade_orders.py game.log --seat 2 --improvements`
+for direct improvements. This includes refused orders and orders
+outside the priority rules. `source` labels a tower range or primary
+army receipt when Classic also logged the reason. `quote` is the sum
+of the advertised resources. `debit` compares the receipt balance to
+that seat's preceding trace in the same millisecond. Leave it blank
+when no such observation exists. A `cp spend` interval can confirm
+a payment when it contains just one improvement.
+
+The old Lua binding rounded the product of the listed cost and the
+multipliers. The [payment account](../../crates/ee_sim/src/units/players/player/player_payment.rs)
+prices the technology first and truncates the scaled amount before
+applying the difficulty adjustment. On 53102 the tower range order
+quoted 149 but took 148 stone. That could hold up an affordable order.
+Use the same account for `ai.improve_cost` and payment. The purchase
+rules and actual price stay the same.
