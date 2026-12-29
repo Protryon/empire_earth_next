@@ -136,3 +136,23 @@ script overlay and executable and both seat assignments for confirmation.
 The first 16 baseline maps under the final rule are 53101–53116.
 The original 53001–53016 mirrors used the first paid policy, before
 the longer stone hold.
+
+## Direct improvements and comparisons
+
+Use the simulator at `b7daed89b8` or newer for trials that change unit
+improvements. A direct `ai.improve` call previously changed the balance
+and the unit without a `next.cmd` receipt. That could make the first
+different checksum precede the first visible order. Keep the original
+common-prefix check and replay both sides with the same executable.
+
+For example, on 53104 the first different order was a paid range
+improvement for class 207 at 3,402,060 ms. The first different checksum
+came 454 ms later. The [live turn test](../../crates/ee_sim/tests/standalone_ai.rs)
+checks one refused improvement at 40 wood and a successful one at 33
+wood, including the actual unit ID and selection hash.
+
+Replaying eight mirror and eight changed games on 53101–53108, one
+Stone start and two restricted three-player games reproduced all
+164,551 checksum lines. The only changes to the game logs were the
+222 accepted and 438 refused direct improvement receipts. A refusal
+leaves the price unpaid. See the [receipt fields](AI_LUA_UNITS.md).
