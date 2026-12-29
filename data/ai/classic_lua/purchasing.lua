@@ -773,6 +773,23 @@ function P.can_afford(view, memory, cost, n, class, is_epoch)
     if reserved == nil or share <= 0 then
         return true
     end
+    -- Keep enough residents to fill the mines, and a first screen the
+    -- town can replace, even after the order for Copper. Stop using
+    -- reserve resources when the last payment is close.
+    if memory.spears and view.era == ERA.stone and U.hire_for_jobs(memory) and n == 1
+            and memory.spears.save_at and view.income_total
+            and (citizen and U.workers(view, memory) - view.boats < 80
+                or class and view.army_count < 18 and R.class_of(class).category == "soldier")
+            and P.reserve_deadline(view, reserved) >= 240 then
+        local within = true
+        for _, r in ipairs(RES) do
+            if (cost[r] or 0) > 0 and view.stock[r] - cost[r] < (reserved[r] or 0)
+                    and view.income_total[r] >= memory.spears.save_at[r] then
+                within = false
+            end
+        end
+        if within then return true end
+    end
     -- economy.claim_needed: an advance that cannot be reached reserves nothing (a resource short with no gatherer)
     if memory.t.personality.claim_needed then
         local rm = R.state(memory)
@@ -1226,8 +1243,9 @@ function P.alternate_defender(view, memory, um)
 end
 
 local function relief(view, memory, um)
-    if view.era < ERA.copper or not U.hire_for_jobs(memory) then return end
-    local alarm = view.era == ERA.copper and D.home_under_attack(memory)
+    if view.era < ERA.stone or not U.hire_for_jobs(memory) then return end
+    local alarm = view.era <= ERA.copper and D.home_under_attack(memory)
+    if view.era == ERA.stone and not (memory.spears and alarm) then return end
     if not memory.civ or not alarm and not memory.civ.advancing or U.workers(view, memory) < RECOVERY then
         return P.alternate_defender(view, memory, um)
     end
@@ -1775,6 +1793,17 @@ end
 -- last two minutes of saving. Stock and other rules were checked by
 -- can_afford before it returned reserve_food for this single citizen.
 local function release_worker_food(view, memory)
+    -- A single worker for a vacant job may start when the food will
+    -- be back a minute before the slowest payment for the next age.
+    if memory.spears and (view.era == ERA.stone or view.era == ERA.copper) and U.hire_for_jobs(memory)
+            and memory.civ and memory.civ.advancing
+            and (not D.home_under_attack(memory) or view.army_count >= 16)
+            and P.wanted_citizens(view, memory) > U.workers(view, memory) + SPARE_CITIZENS then
+        local share, goal = P.reserve_share(view, memory)
+        if goal and share == 1000 and P.can_refill(view, goal, U.cost(C.citizen), P.reserve_deadline(view, goal)) then
+            return true
+        end
+    end
     if not rebuilding_workers(view, memory) then return false end
     local share, goal = P.reserve_share(view, memory)
     return goal and (goal.food or 0) * share // 1000 > view.stock.food + 2 * (view.income.food or 0)
@@ -2144,6 +2173,8 @@ function P.forecast(view, memory)
     P.spend_income(view, memory)
     if rm.init and view.time >= rm.next_wanted then
         if p.demand_split then
+            view.opening_mines = memory.spears and view.era >= ERA.stone and view.era <= ERA.bronze
+                and U.hire_for_jobs(memory)
             view.demand = P.demand(view, memory)
             local next_age = p.claim_needed and ai.epoch(view.epoch + 1)
             if next_age then
@@ -3858,8 +3889,8 @@ local SAFE_BONUS = false
 -- Copper Age since 71, waited for its epoch timer and stood in the Copper Age to the end
 local CATCH_UP = true
 
--- AI_RESEARCH 8.98 lets a full army request the next epoch after ORDER_AFTER_MS. The Prehistoric land
--- opening waits for the normal Copper schedule or enemy catch-up (docs/Ai/CLASSIC_COPPER_TIMING.md).
+-- AI_RESEARCH 8.98 lets a full army request the next epoch after ORDER_AFTER_MS.
+-- The Prehistoric land opening now uses opening_ready through the Bronze order.
 -- The original trial used the shortcut from Stone onward. The epoch timer's early
 -- start alone made it 6-21 minutes on Hard (measured: 16.9 to the Copper order, 15.6 to the Bronze one), while the
 -- save itself, the whole cost kept once ordered (FULL_ONCE_ORDERED), took 10-11. Without the army rule the
@@ -3893,24 +3924,40 @@ function P.epoch_pressure_k(view, memory)
     return pressure < 0 and 0 or pressure
 end
 
+-- The opening needs fishing in Stone and farms in Copper. A town
+-- short on food jobs can start saving with fewer workers. The upper
+-- thresholds keep a large town from waiting on a missing mine or an
+-- army it is already struggling to replace.
+function P.opening_ready(view, memory, cost)
+    if P.enemy_ahead(view) then return true, "behind" end
+    local funded = true
+    for _, r in ipairs(RES) do
+        if view.stock[r] < (cost[r] or 0) then funded = false; break end
+    end
+    if funded then return true, "funded" end
+    local land = U.workers(view, memory) - view.boats
+    local crew = R.state(memory).lists
+    if view.era == ERA.prehistoric then
+        return land >= math.min(P.free_workers(view, memory), T.by_difficulty(memory, 26, 22, 18)), "forage"
+    end
+    local miners = (view.stock.gold >= (cost.gold or 0) or #crew.gold >= 6)
+        and (view.stock.iron >= (cost.iron or 0) or #crew.iron >= 6)
+    if view.era == ERA.stone then
+        if land >= 32 and #crew.food <= R.OPENING_FOOD_WORKERS then return true, "food" end
+        if land >= 72 then return true, "workers" end
+        return land >= T.by_difficulty(memory, 64, 54, 48) and miners and view.army_count >= 10, "guard"
+    end
+    if land >= 115 then return true, "workers" end
+    return land >= T.by_difficulty(memory, 95, 85, 75) and miners and view.army_count >= 22, "guard"
+end
+
 local function has_epoch_producer()
     return #R.of_type(C.town_center) > 0 or #R.of_type(C.capitol) > 0
 end
 
--- AttemptEpochAdvance: once the advance time (less the personality's early start) has come: the cheapest SOL
--- buildings when the next epoch's SOL is short, else the obsolete requests dropped and the epoch researched (held a
--- minute while ahead of every human with the catchup cheat)
-local function attempt_advance(view, memory)
-    local civ = CIV.state(memory)
+-- The later ages and other openings still use the personality's clock.
+local function advance_due(view, memory, civ)
     local t = memory.t
-    if view.epoch >= t.epoch_end then
-        return
-    end
-    local nxt = view.epoch + 1
-    local e = ai.epoch(nxt)
-    if e == nil then
-        return
-    end
     local due = civ.next_advance
     if not T.cheat(memory, "epochs") then
         local p = t.personality
@@ -3939,7 +3986,24 @@ local function attempt_advance(view, memory)
             due = civ.epoch_t + ORDER_AFTER_MS
         end
     end
-    if view.time < due and not (CATCH_UP and P.enemy_ahead(view)) then
+    return view.time >= due or CATCH_UP and P.enemy_ahead(view)
+end
+
+-- A ready town can commission missing buildings before requesting the
+-- advance. The research queue still has to pay the actual price.
+local function attempt_advance(view, memory)
+    if view.epoch >= memory.t.epoch_end then return end
+    local nxt = view.epoch + 1
+    local e = ai.epoch(nxt)
+    if not e then return end
+    local civ = CIV.state(memory)
+    local opening = view.era <= ERA.copper and memory.spears and U.hire_for_jobs(memory)
+        and not T.cheat(memory, "epochs")
+    local ready, reason
+    if opening then
+        ready, reason = P.opening_ready(view, memory, e.cost)
+        if not ready then return end
+    elseif not advance_due(view, memory, civ) then
         return
     end
     local missing = e.required_sol - e.current_sol
@@ -3947,7 +4011,7 @@ local function attempt_advance(view, memory)
         if memory.spears and view.era == ERA.copper then
             P.prepare_bronze(view, memory)
         end
-        if not civ.sol_requested and civ.enabled_advance then
+        if not civ.sol_requested and (opening or civ.enabled_advance) then
             P.meet_requirements(view, memory, missing)
             civ.sol_requested = true
         end
@@ -3960,6 +4024,21 @@ local function attempt_advance(view, memory)
         else
             P.request_research(view, memory, e.id)
             civ.advancing = true
+            if opening then
+                if view.era == ERA.stone and view.income_total then
+                    -- Borrow for one round of replacement income per
+                    -- resource. A food drought must not fund an endless
+                    -- queue of fresh soldiers at the expense of farms.
+                    local limit = {}
+                    for _, r in ipairs(RES) do
+                        limit[r] = view.income_total[r] + (e.cost[r] or 0)
+                    end
+                    memory.spears.save_at = limit
+                end
+                local crew = R.state(memory).lists
+                print(string.format("classic_lua epoch.ready why=%s land=%d army=%d food=%d gold=%d iron=%d",
+                    reason, U.workers(view, memory) - view.boats, view.army_count, #crew.food, #crew.gold, #crew.iron))
+            end
             print(string.format("classic_lua epoch.advance from=%d to=%d t=%d", view.epoch, nxt, view.time // 1000))
         end
     end
@@ -4370,7 +4449,8 @@ end
 local MINE_RANGE_SQ = 20 * 100 * 100  -- positions in hundredths of a tile
 
 local function mine_site(view, candidates, original, minimum)
-    if view.era < ERA.copper or (#candidates < 2 and not minimum) then return original end
+    if view.era < ERA.copper and not (minimum and view.era == ERA.stone) then return original end
+    if #candidates < 2 and not minimum then return original end
     local mines = {}
     for _, kind in ipairs({"gold", "iron"}) do
         for _, id in ipairs(ai.resources{kind=kind}) do
@@ -4433,7 +4513,9 @@ local function choose_garrison(view, memory)
     if early > 0 and view.era < ERA.bronze then
         local count = #ai.units{type = C.town_center} + #ai.units{type = C.capitol}
         if count >= early then
-            if count > early or view.era ~= ERA.copper or memory.t.deathmatch or D.home_under_attack(memory) then return end
+            local stone = view.era == ERA.stone and memory.spears and U.hire_for_jobs(memory)
+            if count > early or (view.era ~= ERA.copper and not stone)
+                    or memory.t.deathmatch or D.home_under_attack(memory) then return end
             -- A full crew would take five workers off their jobs.
             -- Only extend the cap for Classic's usual garrison rule.
             if not memory.t.fills_garrison or not ai.garrison_fill then return end

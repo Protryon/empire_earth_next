@@ -315,6 +315,24 @@ local function activate_needed(view, memory)
             end
         end
     end
+    -- Take a safe second or third site even with a working mine.
+    -- Dispatch still checks the individual walk before assigning it.
+    if view.opening_mines then
+        for _, centre in ipairs(rm.centres) do
+            if not centre.active then
+                for _, id in ipairs(centre.u) do
+                    local ore = R.unit(id)
+                    if ore and (ore.kind == "iron" or ore.kind == "gold") and (ore.amount or 0) > 0
+                            and R.in_claim(view, memory, ore.x, ore.y) and not R.enemy_near(ore.x, ore.y)
+                            and not R.danger_at(memory, ore.x, ore.y) and ai.reach(tx, ty, ore.x, ore.y)
+                            and not R.tower_risk(memory, {x=tx, y=ty}, ore, true) then
+                        centre.active = true
+                        break
+                    end
+                end
+            end
+        end
+    end
     if not view.epoch_shortage then return end
     for _, r in ipairs({"stone", "gold", "iron"}) do
         if view.epoch_shortage[r] and M.gather_capacity(view, memory, r) <= 0 then
@@ -340,6 +358,29 @@ end
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- the splits
+
+-- Work towards one in four on iron and one in five on gold. Use
+-- unallocated labor first. Leave all food jobs, up to three stone
+-- workers and eight woodcutters alone. Either metal can already be
+-- above its minimum when the ordinary spending plan needs it.
+function M.staff_metals(wanted, room, gatherers, left)
+    for _, metal in ipairs({"iron", "gold"}) do
+        local goal = math.min(room[metal], gatherers // (metal == "iron" and 4 or 5))
+        local need = goal - wanted[metal]
+        if need > 0 then
+            local extra = math.min(need, math.max(left, 0))
+            left = left - extra
+            for _, r in ipairs({"stone", "wood"}) do
+                local keep = r == "stone" and 3 or 8
+                local n = math.min(need - extra, math.max(0, wanted[r] - keep))
+                wanted[r] = wanted[r] - n
+                extra = extra + n
+            end
+            wanted[metal] = wanted[metal] + extra
+        end
+    end
+    return left
+end
 
 -- EECPRMSplitByDemand: half the personality's floors first, the rest by the shortfall (demand less stock) plus a
 -- quarter of the demand, capped by the capacity; what the caps leave goes to the heaviest with room
@@ -394,6 +435,9 @@ local function split_by_demand(view, memory)
             end
             wanted[r] = share
             left = left - share
+        end
+        if view.opening_mines then
+            left = M.staff_metals(wanted, room, gatherers, left)
         end
         while left > 0 do
             local best
