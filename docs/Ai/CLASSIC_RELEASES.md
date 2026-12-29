@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| Recheck the opening against two older generations | `d2b068eebd` | [16 fresh maps per opponent](CLASSIC_PACE_PANEL.md#results) | 32–0 against the campaign start. 17 wins, 11 losses and 4 open against the review. More metal, later farms. | |
 | Promote safe fully worked mines during hiring and protect Copper food | `2b4c11ec80`, `2b327788a1`, `7f5a299617`, `150453bbfa` | [24 fresh maps](CLASSIC_WORKED_MINES.md#results-on-fresh-maps) | Default. 23 wins, 17 losses, 8 capped. At 90 minutes iron +17.2%, gold +18.6%, army +15.2 and citizens killed −9.8 per seat. |
 | Staff additional safe mines, advance on town readiness and fill affordable jobs | `0b66fb7915`, `57dd6f44de`, `116d4d1b97` | [24 fresh maps](CLASSIC_OPENING_MINES.md#second-confirmation) | Default. 23 wins, 20 losses and 5 unresolved. Earlier Bronze and more iron, with a food risk under attack. |
 | Measure idle citizen production and trace iron receipts | Analysis | [Eight unchanged openings and a 16-map budget replay](CLASSIC_OPENING_BUDGET.md) | Keep the scoring tools. The main hold was the age reserve. |
