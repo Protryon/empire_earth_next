@@ -101,11 +101,13 @@ def manifest(scripts, games, controller):
 
 
 def flags(battle, engine, seconds, path):
+    resources = "High" if battle.range_trial else "Low"
     # Both seats otherwise draw premades, which can change range, armor
     # or HP between identical games. Neither choice buffs this roster.
     return ["--seed", battle.seed, "--ai", 1, "--local-ai", engine, "--engine", engine,
             "--local-civ", HERE / "economy.civ", "--opponent-civ", "Germany",
-            "--map-size", "Small", "--map-type", "Plains", "--lobby", "181=Standard - Low", "--lobby", f"183=#{battle.epoch}",
+            "--map-size", "Small", "--map-type", "Plains", "--lobby", f"181=Standard - {resources}",
+            "--lobby", f"183=#{battle.epoch}",
             "--difficulty", "Medium", "--pt-rate", 44, "--cheats", "none", "--personality", "balanced",
             "--game-seconds", seconds, "--sample-seconds", 30, "--wall-timeout", 90, "--ai-trace",
             "--trace", path / "trace", "--report", path / "report.json"]
@@ -204,6 +206,8 @@ def play(args):
         raise ValueError("empty schedule, expected a hunt response for militia or a classic order for siege or groups")
     if any(b.arrivals and b.arrivals[-1] + 3 >= args.seconds for b in games):
         raise ValueError("allow time for the last reinforcement")
+    if args.seconds < 135 and any(b.range_trial for b in games):
+        raise ValueError("allow time for both catapult upgrades")
     if any(b.response == "trial" for b in games) != bool(args.trial_militia):
         raise ValueError("a trial case requires its private militia module")
     if any(b.order == "pilot" for b in games) != bool(args.trial_siege):
@@ -250,7 +254,7 @@ def main():
                                        "escorts", "flank", "relief", "few", "columns", "patrol", "muster",
                                        "escort-size", "town", "town-ages", "town-varied", "town-budget",
                                        "feint", "mixed", "fuzz", "reinforcements", "mixed-relief", "town-relief",
-                                       "stable"),
+                                       "stable", "battery-range", "tower-range", "escort-value"),
                    default="smoke")
     p.add_argument("--arrival-spacing", choices=(1, 2, 3), type=int,
                    help="space reinforcement lanes this many tiles apart on both sides of every comparison")
@@ -272,7 +276,8 @@ def main():
         if root and args.replay.name == "case.json":
             root = root.parent
         setup = root and root / "setup.json"
-        args.seconds = json.loads(setup.read_text())["seconds"] if setup and setup.is_file() else 120
+        default = 365 if args.suite in ("battery-range", "tower-range", "escort-value") else 120
+        args.seconds = json.loads(setup.read_text())["seconds"] if setup and setup.is_file() else default
     if args.jobs < 1 or args.draws < 1 or not 30 <= args.seconds <= 600:
         p.error("use positive job and draw counts and a horizon from 30 to 600 seconds")
     if len(set(args.seeds)) != len(args.seeds):

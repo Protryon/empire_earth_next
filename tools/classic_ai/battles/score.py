@@ -9,7 +9,8 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from scenarios import Battle, BARRACKS, BUILDINGS, COPPER, EARLY, GUNS, TOWERS, WALLS, WINGS, cost, matchup, objects, WEAPONS
+from scenarios import (Battle, BARRACKS, BUILDINGS, COPPER, EARLY, GUN, GUNS, PIKE, TOWER, TOWERS, WALLS,
+                       WINGS, cost, matchup, objects, WEAPONS)
 import counter_orders
 
 
@@ -110,6 +111,11 @@ def trace(lines, battle, engine, end):
     costs = Counter()
     riders, moves, receipt = {}, {}, None
     repair_order = None
+    arm = battle.range_trial
+    launch = 65000 if arm else 3000
+    improvement = paid = battery = None
+    defense = spent = towers = None
+    blades = escort = None
     crew_stats = None
     crew_hp = None
     first_order, contact, unrelated = None, None, []
@@ -170,8 +176,37 @@ def trace(lines, battle, engine, end):
                 require(int(data["hp"]) == starting_hp and stats == expected and
                         int(data["range"]) == round(100*float(base["mRange"])), "unexpected health, attack or range")
                 roster[i] = (seat, name, int(data["x"]), int(data["y"]))
+            elif tag == "battle.defense":
+                require(battle.tower_range and seat != battle.seat and spent is None
+                        and defense == (t, int(data["id"])) and t < 3000 and data["stone"] == "175",
+                        "wrong tower payment")
+                spent = t
+            elif tag == "battle.towers":
+                require(battle.tower_range and seat != battle.seat and towers is None and seat not in orders
+                        and int(data["n"]) == battle.defense.count(TOWER) and data["range"] == "600",
+                        "wrong tower range")
+                towers = t
+            elif tag == "battle.blades":
+                require(arm == "attack" and seat == battle.seat and blades is None and t < 3000
+                        and improvement == (t, int(data["id"])) and data["food"] == data["iron"] == "60",
+                        "wrong escort payment")
+                blades = t
+            elif tag == "battle.escort":
+                require(arm == "attack" and seat == battle.seat and escort is None and seat not in orders
+                        and int(data["n"]) == battle.attack.count(PIKE) and data["attack"] == "28",
+                        "wrong escort attack")
+                escort = t
+            elif tag == "battle.paid":
+                require(arm and seat == battle.seat and paid is None and improvement == (t, int(data["id"]))
+                        and data["wood"] == data["gold"] == "100", "wrong range payment")
+                paid = t
+            elif tag == "battle.battery":
+                require(arm and seat == battle.seat and battery is None and seat not in orders
+                        and int(data["n"]) == battle.attack.count(GUN)
+                        and int(data["range"]) == (805 if arm == "ready" else 700), "wrong launch range")
+                battery = t
             elif tag == "battle.go":
-                require(seat not in orders and 3000 <= t < 4500, "invalid start")
+                require(seat not in orders and launch <= t < launch + 1500, "invalid start")
                 enlist(battle, sites, roster)
                 if not orders:
                     opening = roster.copy()
@@ -210,6 +245,20 @@ def trace(lines, battle, engine, end):
                 items.append(data["units"])
             else:
                 raise ValueError(f"invalid deployment or unexpected marker {tag}")
+        elif code == "next.cmd" and words and words[0] == "improve" and arm:
+            i = int(data["first"])
+            melee = seat == battle.seat and arm == "attack"
+            require(data["b"] == ("1" if melee else "11") and data["result"] == "ok" and data["n"] == "1",
+                    "unexpected improvement")
+            if seat == battle.seat:
+                require(arm in ("late", "ready", "attack") and improvement is None
+                        and roster[i][:2] == (seat, PIKE if melee else GUN),
+                        "unexpected battery order")
+                improvement = t, i
+            else:
+                require(battle.tower_range and defense is None and roster[i][:2] == (seat, TOWER),
+                        "unexpected tower order")
+                defense = t, i
         elif code == "next.cmd" and words and words[0] == "repair":
             require(battle.repair and seat != battle.seat and seat in orders and repair_order is None
                     and roster[int(data["first"])][:2] == (seat, "citizen") and int(data["first"]) not in deaths
@@ -297,6 +346,15 @@ def trace(lines, battle, engine, end):
             events.append(line)
     require(scripts == starts == {1: engine, 2: engine}, "wrong battle scripts")
     require(orders == dict(enumerate(settings["orders"], 1)), "wrong policy in battle")
+    if arm:
+        require(battery == releases[battle.seat], "missing battery at release")
+        if arm == "attack":
+            require(blades is not None and escort == battery, "missing escort upgrade at release")
+        if battle.tower_range:
+            require(spent is not None and towers == releases[3-battle.seat], "missing tower upgrade at release")
+        if arm in ("ready", "late"):
+            require(paid is not None and (paid < 3000 if arm == "ready" else paid == battery),
+                    "missing or mistimed range purchase")
     if battle.arrivals:
         enlist(battle, sites, roster, arrivals)
         for key, existing in present.items():
@@ -326,7 +384,8 @@ def trace(lines, battle, engine, end):
     row["site"] = ",".join(map(str, sites[1]))
     row.update(rider_metrics(battle, roster, hits, deaths, riders))
     row.update(first_contact(battle.seat, roster, hits, deaths, row["engagement_ms"]))
-    row.update(attacker_ms=releases[battle.seat], defender_ms=releases[3-battle.seat],
+    row.update(range_trial=arm, range_paid_ms=paid, tower_paid_ms=spent, attack_paid_ms=blades,
+               attacker_ms=releases[battle.seat], defender_ms=releases[3-battle.seat],
                first_order=first_order, first_hit=contact, orders=costs["orders"], volleys=costs["fort.volley"],
                recalls=costs["fort.withdraw"], counter_orders=costs["counter_orders"],
                formations=costs["formations"], formation_orders=costs["sent"],

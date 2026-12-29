@@ -13,8 +13,67 @@ import scenarios as s
 import score
 
 
-def example(extra=()):
-    case = s.Battle("duel", 1, (s.PIKE,), (s.HORSE,) + extra, response="classic")
+class RangeTrials(unittest.TestCase):
+    def test_payment_and_live_stats_at_release(self):
+        case = replace(s.siege(1, 1, 1), defense=(s.TOWER,), range_trial="ready", tower_range=True)
+        rows, _, live = deployment(case)
+        rows.extend(("EE-AI 2000 p1 next next.cmd improve first=11 n=1 b=11 result=ok",
+                     "EE-AI 2000 p1 next next.print battle.paid id=11 wood=100 gold=100",
+                     "EE-AI 2000 p2 next next.cmd improve first=20 n=1 b=11 result=ok",
+                     "EE-AI 2000 p2 next next.print battle.defense id=20 stone=175"))
+        rows.extend(f"EE-AI {t} p0 sim hash units=3/ab" for t in range(10050, 65000, 10000))
+        rows.extend(("EE-AI 65000 p1 next next.print battle.battery n=1 range=805",
+                     "EE-AI 65000 p1 next next.print battle.go policy=classic",
+                     f"EE-AI 65000 {live(1)}",
+                     "EE-AI 65000 p2 next next.print battle.towers n=1 range=600",
+                     "EE-AI 65000 p2 next next.print battle.go policy=defend",
+                     f"EE-AI 65000 {live(2)}"))
+        row = score.trace(rows, case, "match0", 66000)
+        self.assertEqual((row["range_paid_ms"], row["tower_paid_ms"]), (2000, 2000))
+        for old, new in (("wood=100", "wood=99"), ("stone=175", "stone=0"),
+                         ("range=805", "range=700"), ("range=600", "range=500"),
+                         ("first=11", "first=10"), ("result=ok", "result=refused")):
+            with self.subTest(field=old), self.assertRaises(ValueError):
+                score.trace([s.replace(old, new) for s in rows], case, "match0", 66000)
+        for marker in ("battle.paid", "battle.defense", "battle.battery", "battle.towers", "next.cmd improve"):
+            with self.subTest(missing=marker), self.assertRaises(ValueError):
+                score.trace([line for line in rows if marker not in line], case, "match0", 66000)
+
+    def test_same_escort_price(self):
+        cases = list(s.cases("escort-value", 912))
+        self.assertEqual(len(cases), 18)
+        for i in range(0, 18, 3):
+            base, attack, pikes = cases[i:i+3]
+            self.assertEqual(replace(attack, range_trial="control"), base)
+            self.assertEqual(replace(pikes, range_trial="control", attack=pikes.attack[:-2]), base)
+            self.assertEqual(s.cost(pikes.attack) - s.cost(base.attack), 120)
+
+    def test_matched_batteries(self):
+        cases = list(s.cases("battery-range", 910))
+        self.assertEqual(len(cases), 24)
+        towers = list(s.cases("tower-range", 910))
+        self.assertEqual([replace(b, tower_range=True) for b in cases], towers)
+        self.assertEqual(s.Battle.read(json.loads(json.dumps(towers[0].record()))), towers[0])
+        with self.assertRaises(ValueError):
+            replace(s.siege(910), tower_range=True)
+        self.assertEqual(len({b.encounter() for b in cases}), 24)
+        for offset in range(0, 24, 4):
+            control, ready, late, extra = cases[offset:offset+4]
+            self.assertEqual(replace(ready, range_trial="control"), control)
+            self.assertEqual(replace(late, range_trial="control"), control)
+            self.assertEqual(replace(extra, range_trial="control", attack=extra.attack[1:]), control)
+            self.assertEqual(s.cost(extra.attack) - s.cost(control.attack), 300)
+            for case in cases[offset:offset+4]:
+                self.assertEqual(s.Battle.read(json.loads(json.dumps(case.record()))), case)
+                self.assertEqual(case.range_trial, case.settings()["range_trial"])
+        self.assertNotIn("range_trial", s.siege(910).record())
+        with self.assertRaises(ValueError):
+            replace(ready, attack=(s.PIKE,))
+        with self.assertRaises(ValueError):
+            replace(extra, range_trial="ready", start_epoch=5)
+
+
+def deployment(case):
     token = case.settings()["token"]
     rows = ["EE-AI 50 p0 sim hash pt=15 units=2/ab rng=cd"]
     for p in (1, 2):
@@ -34,6 +93,12 @@ def example(extra=()):
     def live(p):
         return f"p{p} next next.print battle.live total={len(roster[p])} units={','.join(roster[p])}"
 
+    return rows, roster, live
+
+
+def example(extra=()):
+    case = s.Battle("duel", 1, (s.PIKE,), (s.HORSE,) + extra, response="classic")
+    rows, roster, live = deployment(case)
     for p in (1, 2):
         rows.extend((f"EE-AI 3300 p{p} next next.print battle.go policy=classic", f"EE-AI 3300 {live(p)}"))
     roster[2].pop(0)

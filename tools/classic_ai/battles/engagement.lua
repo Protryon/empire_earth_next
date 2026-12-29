@@ -217,6 +217,61 @@ local function group(view, m, policy)
     orders.step(view, m.army, 0, true, policy ~= "rush" and siege)
 end
 
+-- All four arms get the same assembly time. The early order should
+-- take effect before release, the late one during the engagement.
+local function battery(view, m)
+    if m.active then return end
+    local arm = spec.range_trial
+    local launch = view.time >= 65000
+    if m.me ~= spec.attacker then
+        if spec.tower_range and not m.paid then
+            local id = ai.units{type="b_guard_tower_bronze"}[1]
+            local stone = ai.stock().stone
+            assert(ai.improve(id, 11) == "ok", "tower range refused")
+            print(string.format("battle.defense id=%d stone=%d", id, stone - ai.stock().stone))
+            m.paid = true
+        end
+        if launch and spec.tower_range then
+            local towers = ai.units{type="b_guard_tower_bronze"}
+            local range = ai.unit(towers[1]).range
+            for _, id in ipairs(towers) do assert(ai.unit(id).range == range) end
+            print(string.format("battle.towers n=%d range=%d", #towers, range))
+        end
+        return
+    end
+    if arm == "attack" and (not m.paid or launch) then
+        local foot = ai.units{type="inf04_phalanx"}
+        if not m.paid then
+            local before = ai.stock()
+            assert(ai.improve(foot[1], 1) == "ok", "Phalanx attack refused")
+            local after = ai.stock()
+            print(string.format("battle.blades id=%d food=%d iron=%d", foot[1],
+                before.food - after.food, before.iron - after.iron))
+            m.paid = true
+        end
+        if launch then
+            local attack = ai.unit(foot[1]).attack
+            for _, id in ipairs(foot) do assert(ai.unit(id).attack == attack) end
+            print(string.format("battle.escort n=%d attack=%d", #foot, attack))
+        end
+    end
+    if not launch and (arm ~= "ready" or m.paid) then return end
+    local guns = ai.units{type="gun_siege04_catapult"}
+    if not m.paid and (arm == "ready" or arm == "late") then
+        local before = ai.stock()
+        assert(ai.improve(guns[1], 11) == "ok", "catapult range refused")
+        local after = ai.stock()
+        print(string.format("battle.paid id=%d wood=%d gold=%d", guns[1],
+            before.wood - after.wood, before.gold - after.gold))
+        m.paid = true
+    end
+    if launch then
+        local range = ai.unit(guns[1]).range
+        for _, id in ipairs(guns) do assert(ai.unit(id).range == range) end
+        print(string.format("battle.battery n=%d range=%d", #guns, range))
+    end
+end
+
 function M.step(view, m)
     if not m.me then
         m.me = ai.me()
@@ -226,7 +281,8 @@ function M.step(view, m)
     if m.skip then return {} end
     if not m.ids then enlist(m) end
     A.on_events(view, m, ai.events())
-    if view.time < 3000 then return {} end
+    if spec.range_trial then battery(view, m) end
+    if view.time < (spec.range_trial and 65000 or 3000) then return {} end
     arrive(view, m)
     local policy = spec.orders[m.me]
     if not m.active then

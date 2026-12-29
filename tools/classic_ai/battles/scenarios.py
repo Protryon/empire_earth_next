@@ -141,6 +141,8 @@ class Battle:
     arrival_spacing: int = 1
     repair: bool = False
     battery_lag: int = 0
+    range_trial: str = ""
+    tower_range: bool = False
 
     def __post_init__(self):
         if not isinstance(self.label, str) or not self.label or any(
@@ -153,6 +155,14 @@ class Battle:
             raise ValueError(f"expected 1 to {MAX_SIDE} units on each side")
         if set(self.attack) - set(TROOPS) or set(self.defense) - set(WEAPONS) - {"citizen"}:
             raise ValueError("unsupported land roster")
+        if self.range_trial not in ("", "control", "ready", "late", "extra", "attack", "pikes") or (
+                self.range_trial and (self.epoch != 3 or GUN not in self.attack or self.arrivals
+                                      or set(self.attack) - {GUN, PIKE})):
+            raise ValueError("expected a Bronze catapult range comparison")
+        if self.range_trial in ("attack", "pikes") and PIKE not in self.attack:
+            raise ValueError("expected Phalanx escorts")
+        if type(self.tower_range) is not bool or self.tower_range and (not self.range_trial or TOWER not in self.defense):
+            raise ValueError("tower range requires a battery comparison against towers")
         crew = self.defense.count("citizen")
         if type(self.repair) is not bool or (self.repair and not crew):
             raise ValueError("expected a repair crew")
@@ -253,12 +263,17 @@ class Battle:
             row.pop("repair")
         if not self.battery_lag:
             row.pop("battery_lag")
+        if not self.range_trial:
+            row.pop("range_trial")
+        if not self.tower_range:
+            row.pop("tower_range")
         return row
 
     def encounter(self):
         """Labels and unused extra frontage do not give an identical fight another vote."""
         return (self.seed, self.epoch, self.seat, self.gap, self.facing, self.footprint,
-                tuple(self.slots()), self.arrivals, self.order, self.response, self.repair)
+                tuple(self.slots()), self.arrivals, self.order, self.response, self.repair, self.range_trial,
+                self.tower_range)
 
     def settings(self):
         orders = [self.order, self.response]
@@ -269,6 +284,10 @@ class Battle:
             spec["footprint"] = self.footprint
         if self.repair:
             spec["repair"] = 1
+        if self.range_trial:
+            spec["range_trial"] = self.range_trial
+        if self.tower_range:
+            spec["tower_range"] = 1
         if self.arrivals:
             spec["units"] = [(p, u, x, y, t * 1000) for p, u, x, y, t in self.deployment()]
         spec["token"] = hashlib.sha256(json.dumps(self.record(), sort_keys=True).encode()).hexdigest()[:16]
@@ -362,12 +381,41 @@ def relief_cases(seed, large):
                                      arrivals=(0,)*(3+start) + times[:total-start])
 
 
+def battery_range(seed):
+    """Same approach and escort in all four arms, including the extra gun."""
+    rng = random.Random(seed)
+    for guns in (3, 4, 5):
+        for walls in (False, True):
+            guards = (LANCER,)*rng.randint(4, 9) + (SWORD,)*rng.randint(5, 10) + (BOW,)*rng.randint(5, 10)
+            fort = (TOWER,)*rng.randint(2, 3) + (WALL,)*(9 if walls else 0)
+            base = Battle("walled" if walls else "open", seed, army(guns, rng.choice((20, 24, 30, 36))),
+                          fort + guards, gap=rng.randrange(14, 23, 2), width=rng.randint(8, 12),
+                          facing=rng.choice((-1, 1)))
+            extra = replace(base, attack=(GUN,) + base.attack)
+            tiles = tuple(sorted({(x, y) for b in (base, extra) for _, _, x, y in b.slots()}))
+            for arm in ("control", "ready", "late", "extra"):
+                yield replace(extra if arm == "extra" else base, footprint=tiles, range_trial=arm)
+
+
 def cases(suite, seed, draws=12):
     if suite == "smoke":
         base = Battle("smoke", seed, army(2, 6), (TOWER,)+(HORSE,)*4)
         yield base
         yield replace(base, order="rush")
         yield base
+    elif suite == "battery-range":
+        yield from battery_range(seed)
+    elif suite == "tower-range":
+        for battle in battery_range(seed):
+            yield replace(battle, tower_range=True)
+    elif suite == "escort-value":
+        for case in battery_range(seed):
+            if case.range_trial != "control":
+                continue
+            more = replace(case, attack=case.attack + (PIKE,)*2, footprint=())
+            tiles = tuple(sorted({(x, y) for b in (case, more) for _, _, x, y in b.slots()}))
+            for arm in ("control", "attack", "pikes"):
+                yield replace(more if arm == "pikes" else case, range_trial=arm, footprint=tiles, tower_range=True)
     elif suite == "reinforcements":
         # Keep the supply of defenders fixed across the paired orders.
         # A lone defender with no future arrivals tests the cost of waiting.
