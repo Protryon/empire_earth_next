@@ -1173,9 +1173,9 @@ end
 local function ashore(rm, id, now)
     rm.ashore = rm.ashore or {}
     rm.ashore[id] = now + R.SHORE_REST_MS
-    rm.shore_next = now + MILITIA_MS
-    -- An extra job cannot postpone the next ordinary rescue.
     if now >= (rm.shore_after or 0) then rm.shore_after = now + RECALL_MS end
+    -- A late inland job cannot postpone the next ordinary rescue.
+    rm.shore_next = math.min(now + MILITIA_MS, rm.shore_after)
 end
 
 -- The next ship can already be firing at a different crew. Leave

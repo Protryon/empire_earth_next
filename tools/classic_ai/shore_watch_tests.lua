@@ -196,12 +196,18 @@ assert(#moves==prior and scans==2 and accepted[3]==12)
 assert(rm.shore_after==236000 and rm.ashore[12]==408000)
 again(232000)
 assert(#moves==prior and #accepted==3 and scans==2)
-units[12].x, accepted[3] = 24, nil
+-- A late inland job must not delay the ordinary escape. Real checks
+-- can land a fraction of a second after the four-second boundary.
+units[6].x = 30
+again(232920)
+assert(#moves==prior and scans==3 and accepted[4]==6)
+assert(rm.shore_next==236000 and rm.shore_after==236000)
+units[6].x, units[12].x, accepted[3], accepted[4] = 24, 24, nil, nil
 again(236000)
 assert(#moves==prior+1 and moves[#moves]=="1,9,10,11" and #accepted==2)
 budget, blocked = 800, nil
 again(440000)
-assert(#moves==prior+2 and scans==2 and #accepted==2)
+assert(#moves==prior+2 and scans==3 and #accepted==2)
 
 -- An inland order must survive the next economy review. A different
 -- cutter can still fill a shortage. The delay ends at exactly 30 s.
