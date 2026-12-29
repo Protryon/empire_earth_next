@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| Protect wood for one granary during an automatic food shortage | `f92626db38` | [Three 24-map Space comparisons](CLASSIC_SPACE_FARMS.md#results-with-the-ship-reserve-and-corrected-construction) | Default outside Deathmatch and fishing. The integrated test went from 13 wins and 13 losses to 19 and nine, retaining all 23 prior first combat ship orders. |
 | Train at up to four idle centers while a raid is overdue | Trial patch | [Six development seats and 24 new maps](CLASSIC_LABOR_RECOVERY.md#results-on-24-independent-maps) | Keep ordinary hiring. Early worker numbers rose. Twenty-three maps tied and both seats on one map lost a former time limit. |
 | Let a fully staffed wood crew change trees under ship fire | Trial patch | [Six selected games](CLASSIC_INLAND_WOOD.md#staffing-threshold-results) | Keep the earlier inland check for surplus crews. Three later cutters survived the attack on the only changed map. |
 | Give a second crew under ship fire an earlier inland tree order | `0129849cf8`, `78a61d7713` | [64 seats and 13 affected cutters](CLASSIC_INLAND_WOOD.md#results-with-the-original-trip-home) | Default. All 13 made a delivery within five minutes, up from seven. Deaths went from four to one. Watch the lower gold receipts and keep the ordinary schedule for trips home. |

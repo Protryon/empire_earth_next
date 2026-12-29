@@ -1,5 +1,10 @@
 # Space Age farms and workers
 
+**Current rule.** When automatic food runs low, give one granary
+up to three minutes of wood priority. Stop for unfinished plots
+or a granary under construction. [The integrated comparison](#results-with-the-ship-reserve-and-corrected-construction)
+kept combat ships in production and improved match results.
+
 The [fleet check](CLASSIC_FLEET_POPULATION.md#fresh-maritime-games)
 left a puzzle on 48407. Italy had 156 citizens and 15 army units
 after 55 minutes. Of its workers, 127 were cutting wood and 19 were
@@ -571,3 +576,284 @@ availability at those sites before recommending a default.
 Exclude the four controls from scoring and require them to be
 unchanged. The separate fighter launch test is outside this
 comparison.
+
+### Budget results before the fixed-site change
+
+**Six maps improved and 18 tied.** The seat records at 300
+minutes changed from 16 wins, 16 losses and 16 unfinished games
+to 21, 12 and 15. All 48 seats changed orders. The mean change
+in the two-seat result per map was +0.188 on the −1 to +1
+scoring scale. The median and the mean of the weakest quarter
+were both zero. The two-sided sign test on the six non-ties gives
+0.031. Omitting any one map left +0.152 to +0.196. Three maps
+improved in each terrain and three in each starting budget.
+
+| 12 maps each | Mirror W/L/open | Reserve W/L/open | Mean change | Median |
+| --- | ---: | ---: | ---: | ---: |
+| Continental | 8/8/8 | 10/6/8 | +0.167 | 0 |
+| Planets Earth | 8/8/8 | 11/6/7 | +0.208 | 0 |
+| Standard High | 7/7/10 | 12/7/5 | +0.208 | 0 |
+| Standard Low | 9/9/6 | 9/5/10 | +0.167 | 0 |
+
+All 84 games matched their instrumented repeats on 1,069,931
+checks and 2,209,617 commands. The largest step charged 1,685,305
+instructions. All eight control comparisons were identical.
+[The premature timing rejection on 49246](CLASSIC_COVERAGE.md)
+was resolved from the original driver report and repeated game.
+Both changed seats stayed open on that map. Excluding it leaves
+15/15/16 against 21/12/13. The mean is +0.196 across 23 maps,
+with six improvements, 17 ties, median zero and no losses by map.
+
+Read the [paired observations](results/classic_granary_budget.csv)
+as mirror → reserve. Each column sums 48 paired seats, except
+for the percentage of active samples with a building after minute
+ten. Use the earlier of the two finishes and the column horizon.
+Allow the first second after a minute boundary for a sample.
+Orders count accepted requests. Spending uses actual debits
+through the last spending report. Civilian losses count citizen
+kills on the map by the other seat. Ships seen counts seats that
+had a corvette, capital ship or fighter, including parked fighters.
+The last three rows recompute the income adjustment after
+discounting the named stock increases on both sides. The tables
+round from the exported observations.
+
+| Two seats per map | 30 min | 90 min | Common finish |
+| --- | ---: | ---: | ---: |
+| Active samples below 50 food | 96.2% → 88.0% | 52.4% → 30.6% | 32.1% → 15.9% |
+| Granary orders | 93 → 163 | 140 → 241 | 176 → 268 |
+| Settlement orders | 298 → 318 | 581 → 571 | 980 → 928 |
+| Citizen orders | 2,895 → 3,655 | 6,658 → 6,486 | 12,208 → 11,448 |
+| Land workers | 2,970 → 3,612 | 3,668 → 3,846 | 2,725 → 3,135 |
+| Army | 653 → 855 | 2,746 → 4,099 | 3,146 → 5,527 |
+| Food earned | 126,657 → 188,060 | 762,789 → 1,374,389 | 1,687,752 → 2,900,230 |
+| Food in store | 2,217 → 10,205 | 91,517 → 543,640 | 162,630 → 1,122,287 |
+| Food spent | 153,310 → 205,425 | 698,918 → 858,849 | 1,555,762 → 1,808,113 |
+| Food spent on soldiers | 19,640 → 36,590 | 383,526 → 549,580 | 979,629 → 1,262,838 |
+| Wood in store | 6,394 → 12,335 | 664,336 → 830,408 | 894,998 → 1,280,066 |
+| Wood spent | 262,655 → 297,307 | 1,208,547 → 1,269,141 | 2,245,191 → 2,051,341 |
+| Gold earned | 68,570 → 77,126 | 548,863 → 627,641 | 1,278,484 → 1,376,941 |
+| Iron earned | 107,957 → 111,786 | 606,038 → 675,357 | 1,336,824 → 1,475,795 |
+| Gold spent | 51,310 → 54,601 | 471,849 → 516,691 | 1,139,215 → 1,095,582 |
+| Iron spent | 79,040 → 89,127 | 598,408 → 668,865 | 1,331,793 → 1,461,635 |
+| Soldier spending | 139,960 → 168,790 | 1,552,437 → 1,828,926 | 3,727,176 → 3,968,714 |
+| Opponent soldier spending | 139,960 → 133,525 | 1,562,169 → 1,452,475 | 3,976,730 → 3,524,648 |
+| Hulls ordered | 0 → 0 | 17 → 13 | 26 → 24 |
+| Fighters ordered | 0 → 0 | 4 → 5 | 14 → 10 |
+| Seats with combat ships seen | 0 → 0 | 4 → 5 | 8 → 10 |
+| Citizen deaths | 33 → 60 | 2,397 → 1,904 | 8,056 → 6,755 |
+| Opponent citizen deaths | 33 → 72 | 2,348 → 3,264 | 6,422 → 7,569 |
+| Military exchange | 0 → 615 | 8,225 → −75,135 | 168,450 → −252,945 |
+| Adjusted for income | 0 → 4,587 | 3,843 → 279,984 | −37,768 → 354,344 |
+| Discount stored wood | 0 → 4,587 | 5,554 → 247,699 | 10,304 → 318,942 |
+| Discount stored wood and food | 0 → 4,608 | 5,815 → 126,434 | 10,380 → −31,741 |
+| Discount all stored gains | 0 → 4,997 | 6,252 → 111,098 | 66,892 → −23,415 |
+
+**The useful gain came early.** At 30 minutes the new towns
+spent 52,115 more food and hired 760 more citizens. By 90
+minutes about 73% of extra food had accumulated in storage, but
+spending on soldiers was up 18%. The opponent had 848 fewer
+workers and spent 109,694 less on soldiers. The reserve
+armies lost an additional 131,100 in military value and killed
+916 more citizens. The income-adjusted trade was still positive
+after discounting stock gains at 90 minutes. At the common
+finish that no longer held. Across the whole match, opponent
+soldier spending fell by 452,082. There was less enemy military
+investment available to destroy. Keep the worse raw exchange
+visible as a tactical cost.
+
+**Five ties conceal changes of outcome.** On 49241 and 49246
+the old winner and loser both stayed open. On 49251 and 49254
+a pair of open results became a win and a loss. On 49255 the
+winner flipped in each direction. In seat one at the 90-minute
+check the reserve had 158 more citizen deaths, 103 fewer soldiers
+and 11,718 less metal. Seat two killed 207 more citizens while
+losing 39 fewer. The strongest clean turnarounds were 49252 seat
+two and 49253 seat one. The latter went from a loss at minute
+60 to a win at minute 294. On 49235 both open seats became wins.
+
+On 49233 seat one a fighting ship appeared at minute 141 instead
+of 75. On 49235 seat two and 49249 seat one the reserve won
+without matching the earlier ship. It also had fewer hull orders
+in total. Check for lost ships again on the repaired planner.
+
+### Budget results with repaired construction
+
+**Seven maps improved, 15 tied and two declined.** The record
+changed from 12 wins, 12 losses and 24 open games to 16, 10
+and 22. The map mean rose by 0.125. The median stayed at zero.
+The weakest quarter averaged −0.167 and dropping any map
+left +0.087 to +0.152. The two-sided sign probability was 0.180.
+This suggests a benefit with considerable uncertainty. Both
+terrains contributed but on planets the AI also dropped five
+first combat orders.
+
+| 12 maps each | Mirror W/L/open | Reserve W/L/open | Mean change | Median |
+| --- | ---: | ---: | ---: | ---: |
+| Continental | 5/5/14 | 5/2/17 | +0.125 | 0 |
+| Planets Earth | 7/7/10 | 11/8/5 | +0.125 | 0 |
+| Standard High | 4/4/16 | 7/5/12 | +0.083 | 0 |
+| Standard Low | 8/8/8 | 9/5/10 | +0.167 | 0 |
+
+All 48 test seats changed orders. The 84 ordinary games and
+their instrumented repeats agreed on 1,158,580 checks and
+2,333,148 commands. The peak step was 1,608,612 instructions.
+The eight control comparisons were identical. On 50310 seat two
+the old collector rejected the last census. The original
+report and final check give 3,540,416 ms and a win. The census
+was 30,361 ms earlier. The [terminal check](CLASSIC_COVERAGE.md)
+accepted the preserved game and repeat. Dropping the entire
+map gives +0.109 on 23 maps.
+
+| Two seats per map | 30 min | 90 min | Common finish |
+| --- | ---: | ---: | ---: |
+| Active samples below 50 food | 96.7% → 86.9% | 48.0% → 30.4% | 26.2% → 13.1% |
+| Granary orders | 85 → 159 | 143 → 230 | 176 → 241 |
+| Settlement orders | 326 → 333 | 600 → 589 | 1,034 → 1,048 |
+| Citizen orders | 2,961 → 3,665 | 6,047 → 5,969 | 11,696 → 11,922 |
+| Land workers | 2,989 → 3,604 | 3,378 → 3,801 | 2,406 → 3,010 |
+| Army | 585 → 911 | 2,492 → 3,294 | 3,329 → 4,334 |
+| Food earned | 121,842 → 182,035 | 767,041 → 1,363,476 | 1,910,883 → 3,264,022 |
+| Food in store | 1,347 → 8,083 | 102,648 → 558,731 | 244,434 → 1,234,973 |
+| Food spent | 149,025 → 201,802 | 691,913 → 833,725 | 1,695,089 → 2,059,969 |
+| Food spent on soldiers | 15,700 → 36,360 | 414,314 → 554,652 | 1,155,266 → 1,497,826 |
+| Wood in store | 10,748 → 9,367 | 769,144 → 952,819 | 1,107,998 → 1,364,642 |
+| Wood spent | 269,922 → 300,386 | 1,203,896 → 1,288,497 | 2,327,248 → 2,415,584 |
+| Gold earned | 74,193 → 80,305 | 606,668 → 674,849 | 1,609,265 → 1,790,114 |
+| Iron earned | 103,575 → 112,390 | 591,622 → 659,563 | 1,579,032 → 1,722,068 |
+| Gold spent | 57,008 → 55,765 | 518,951 → 567,266 | 1,431,492 → 1,578,663 |
+| Iron spent | 80,285 → 93,130 | 586,574 → 654,203 | 1,575,156 → 1,717,144 |
+| Soldier spending | 143,170 → 180,100 | 1,605,303 → 1,846,816 | 4,398,863 → 5,045,559 |
+| Opponent soldier spending | 143,170 → 145,135 | 1,594,098 → 1,507,316 | 4,603,390 → 4,359,687 |
+| Hulls ordered | 0 → 0 | 10 → 9 | 28 → 28 |
+| Fighters ordered | 0 → 0 | 6 → 2 | 14 → 20 |
+| Seats with combat ships seen | 0 → 0 | 3 → 2 | 9 → 9 |
+| Citizen deaths | 70 → 79 | 1,992 → 1,403 | 7,636 → 7,070 |
+| Opponent citizen deaths | 70 → 44 | 1,987 → 3,112 | 7,108 → 10,180 |
+| Military exchange | 0 → 1,050 | −12,975 → −104,800 | 104,890 → −425,145 |
+| Adjusted for income | 0 → 4,361 | −10,244 → 252,713 | −66,247 → 360,274 |
+| Discount stored wood | 0 → 4,334 | −9,748 → 209,483 | −33,518 → 319,613 |
+| Discount stored wood and food | 0 → 4,317 | −9,966 → 79,882 | −51,714 → −137,927 |
+| Discount all stored gains | 0 → 4,461 | −9,671 → 64,243 | −1,793 → −77,601 |
+
+At minute 90 the reserve produced 596,435 extra food. About
+76% accumulated in stores. The towns also spent 141,812 more
+food and 241,513 more on soldiers. At this point they lost
+589 fewer civilians and killed 1,125 more. At the common finish
+they still had more workers and soldiers. Their armies had
+lost 454,290 more and destroyed 75,745 less in military value.
+Even the income adjustment was worse at the end after subtracting
+stored gains. Part of the difference in targets is visible in
+the opponent’s 243,703 lower spending on soldiers.
+
+**The changes of result on individual seats matter.** The
+second player on 50301 lost a win and the first gained one.
+On 50302 and 50304 both previous decisions became time limits.
+Two open games became wins on 50307. The second seat on 50310,
+50312 and 50313 also converted a time limit into a win. On
+50315, player one went from open to lost. On 50320, player one
+went from a win to a loss and player two from a loss to open.
+On 50321 and 50322 the second player held out to the limit
+instead of losing. On 50323, two open games became a win for
+the first player and a loss for the second. Player one on
+50324 converted an open game to a win.
+
+**Nine first combat orders on each side hid five losses.**
+50301 P2, 50311 P2, 50313 P1, 50315 P1 and 50319 P2 no longer
+reached one by the common finish. The gains were 50301 P1,
+50311 P1, 50315 P2 and both players on 50323. The same seats
+lost and gained an observed combat vessel. The reserve still
+produced the first citizen and barracks orders on every seat.
+The latest barracks order moved from the opening to minute 24.
+Keep the first ship budget in the integrated check.
+
+### Results with the ship reserve and corrected construction
+
+**Use the granary reserve in Standard games with automatic farms.**
+The [new panel](results/classic_granary_budget.csv) has 24 independent
+maps and two candidate seats per map. The mirror produced 13 wins,
+13 losses and 22 time limits across those seats. The trial produced
+19 wins, nine losses and 20 time limits. Twelve maps improved, ten
+tied and two declined. The mean map score rose 0.208, median +0.25,
+with a two-sided sign probability of 0.0129. Leaving out any one map
+gave +0.196 to +0.239. The weakest six averaged −0.167.
+
+| Twelve maps per row | Prior W/L/open | Trial W/L/open | Mean | Median |
+| --- | ---: | ---: | ---: | ---: |
+| Continental | 7/7/10 | 10/7/7 | +0.125 | 0 |
+| Planets Earth | 6/6/12 | 9/2/13 | +0.292 | +0.5 |
+| Standard High | 6/6/12 | 8/4/12 | +0.167 | +0.25 |
+| Standard Low | 7/7/10 | 11/5/8 | +0.250 | +0.25 |
+
+Both map types and both resource settings improved in aggregate.
+Seven time limits became wins and three became losses. Five losses
+and three wins became time limits. Three losses became wins and
+one win became a loss. The remaining 26 results held. All 48
+scored seats changed commands. Eight control seats repeated 18,304
+ticks and 38,782 orders. All 168 runs including instrumented repeats
+completed without a script or budget failure.
+
+The following totals use the same paired cutoffs as the earlier tables.
+All pairs reached minute 30, 42 reached minute 90 and 12 ran together
+to minute 300. Earlier endings stay in the totals at the shared finish.
+
+| Two seats per map | 30 min | 90 min | Common finish |
+| --- | ---: | ---: | ---: |
+| Active samples below 50 food | 95.3% → 57.6% | 48.3% → 16.1% | 28.2% → 6.7% |
+| Granary orders | 89 → 218 | 134 → 245 | 190 → 255 |
+| Settlement orders | 365 → 370 | 637 → 631 | 1,134 → 1,038 |
+| Citizen orders | 3,094 → 4,618 | 6,273 → 6,177 | 12,888 → 12,825 |
+| Land workers | 3,129 → 4,501 | 3,483 → 3,984 | 2,557 → 3,351 |
+| Army | 720 → 1,108 | 2,577 → 3,920 | 3,593 → 7,270 |
+| Food earned | 138,037 → 284,590 | 796,670 → 1,653,807 | 2,013,897 → 3,841,825 |
+| Food in store | 1,742 → 38,341 | 103,246 → 752,806 | 256,079 → 1,657,934 |
+| Food spent | 164,885 → 273,119 | 721,984 → 928,829 | 1,787,948 → 2,214,291 |
+| Food spent on soldiers | 20,585 → 56,670 | 422,577 → 629,544 | 1,170,923 → 1,590,408 |
+| Wood in store | 8,349 → 10,783 | 675,459 → 983,894 | 1,083,251 → 1,535,868 |
+| Wood spent | 272,207 → 335,434 | 1,195,445 → 1,304,823 | 2,302,422 → 2,284,638 |
+| Gold earned | 77,415 → 95,247 | 613,747 → 735,647 | 1,643,662 → 1,956,054 |
+| Iron earned | 105,480 → 118,054 | 624,653 → 704,981 | 1,567,512 → 1,857,594 |
+| Gold spent | 53,399 → 56,214 | 521,576 → 591,241 | 1,327,978 → 1,380,651 |
+| Iron spent | 77,447 → 90,829 | 615,561 → 697,191 | 1,537,647 → 1,691,886 |
+| Soldier spending | 148,420 → 184,770 | 1,660,474 → 2,025,198 | 4,296,145 → 4,905,484 |
+| Opponent soldier spending | 148,420 → 158,405 | 1,698,284 → 1,573,057 | 4,566,163 → 4,108,509 |
+| Hulls ordered | 0 → 1 | 33 → 26 | 55 → 40 |
+| Fighters ordered | 0 → 0 | 25 → 27 | 48 → 51 |
+| Seats with combat ships seen | 0 → 0 | 21 → 22 | 23 → 24 |
+| Citizen deaths | 51 → 79 | 2,153 → 1,377 | 8,632 → 7,640 |
+| Opponent citizen deaths | 51 → 43 | 2,035 → 3,711 | 6,978 → 9,460 |
+| Military exchange | 0 → 2,730 | 22,180 → −140,025 | 171,610 → −358,780 |
+| Adjusted for income | 0 → 11,429 | 36 → 366,773 | −22,204 → 751,510 |
+| Discount stored wood | 0 → 11,429 | 383 → 303,221 | 4,112 → 708,585 |
+| Discount stored wood and food | 0 → 11,051 | −430 → 101,679 | −22,532 → 143,585 |
+| Discount all stored gains | 0 → 10,358 | −3,000 → 66,674 | 43,264 → 89,901 |
+
+At minute 90 the reserve added 857,137 food, of which much remained
+in storage. The actual increase in food spending was 206,845.
+Soldier purchases across all resources rose by 364,724. By the
+common finish, soldiers still lost more value than they killed.
+This is an economic win. The raw exchange remains a warning about
+how those troops fight.
+
+These totals use the economy samples, including food credited
+automatically by robotic farms. The deposit log alone misses most
+of it. As a sensitivity check, counting only logged deliveries
+and discounting all gains in storage gave a worse adjusted
+exchange at the common finish, +23,151 to −98,659. It still
+gave a better net lead after losses, −72,211 to +91,266.
+The actual match outcomes use neither valuation.
+
+All 23 planet seats with a previous combat order kept one by
+the common finish and 51115 p1 gained one. All 24 also showed
+a combat vessel. Median first order fell from 45.3 to 40.4
+minutes, including the additional seat. Three orders slipped by
+at least fifteen minutes. On 51103 p2 and 51123 p2 the delays
+were roughly 45 and 61 minutes and both pairs ran to the limit.
+On 51111 p1 the delay was eighteen minutes and the loss became a
+time limit. The first citizen and first barracks orders survived
+in all 48 comparisons. Eleven barracks orders came later, the
+latest at 32.2 minutes. This is a real opening cost.
+
+The comparison uses Standard Space starts. The rule also applies
+when a town advances into these conditions. The result gives no
+estimate for that transition. Deathmatch, fishing economies
+and ordinary manual farms keep their existing budgets.
