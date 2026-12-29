@@ -137,6 +137,7 @@ enemies = {}
 reached = false
 assert(extra{}==1)
 reached = true
+settles = {1}
 local usual_request, usual_workers = U.is_requested, U.workers
 U.is_requested = function() return true end
 U.workers = function() return 49 end
