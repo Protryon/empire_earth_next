@@ -96,7 +96,7 @@ assert(D.mine_ready(memory, iron))
 records[45].range = 499
 guards = {61,62}
 for _, id in ipairs(guards) do
-    records[id] = {x=61, y=30, hp=50, hp_max=100, attack=10}
+    records[id] = {x=61, y=30, hp=50, hp_max=100, attack=10, action="idle"}
 end
 records[62].inside = 50
 step()
@@ -104,12 +104,27 @@ assert(not D.mine_ready(memory, iron))
 records[62].inside = nil
 step()
 assert(D.mine_ready(memory, iron))
+for _, action in ipairs({"attack", "move"}) do
+    records[62].action = action
+    step()
+    assert(not D.mine_ready(memory, iron))
+end
+records[62].action = "patrol"
+step()
+assert(D.mine_ready(memory, iron))
 records[62].hp = 49
 step()
 assert(not D.mine_ready(memory, iron))
+local stone = {id=40, kind="stone", x=61, y=20}
+rm.lists.stone = {7,8,9,10,11,12}
+assert(D.mine_ready(memory, stone))
 view.era = ERA.dark
 step()
-assert(D.mine_ready(memory, iron))
+assert(not D.mine_ready(memory, iron))
+assert(not D.mine_ready(memory, stone))
+rm.lists.stone = {}
+step()
+assert(D.mine_ready(memory, stone))
 view.era = ERA.copper
 
 -- An outlying iron crew can earn adjacent storage before the ordinary
