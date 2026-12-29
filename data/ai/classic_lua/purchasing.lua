@@ -3686,10 +3686,9 @@ local function planned_lines(view, memory, upgrades)
             if item.n > 0 then wanted[item.class] = true end
         end
     end
-    -- The tree is in epoch order. A requested Pikeman can need the
+    -- The tree starts at the newest epoch. A requested Pikeman can need the
     -- Phalanx upgrade first even with no Spearmen in the field.
-    for i = #upgrades, 1, -1 do
-        local t = upgrades[i]
+    for _, t in ipairs(upgrades) do
         if t.epoch <= view.epoch and not t.researched then
             for _, pair in ipairs(t.conversions) do
                 if wanted[pair.to] then wanted[pair.from] = true end
@@ -3709,6 +3708,31 @@ local function line_value(wanted, t)
     if defense then return 3, count end
     if count > 0 then return 2, count end
     if needed then return 1, count end
+end
+
+-- A single order strengthens every standing tower and wall. Keep the
+-- stone through a home alert so a new foundation cannot take it first.
+-- Other upgrades only reserve a short wait in peacetime.
+local function save_for_line(view, memory, rs, item)
+    local t = item.t
+    local defense = item.rank == 3 and item.count > 0 and (t.cost.stone or 0) > 0
+    local seconds = defense and 480 or 90
+    if not defense and D.home_under_attack(memory) then return end
+    if P.reserve_deadline(view, t.cost) > seconds then return end
+    for _, producer in ipairs(t.producers) do
+        for _, uid in ipairs(R.of_type(producer)) do
+            local u = R.unit(uid)
+            if u and u.built then
+                rs.line_deadline = rs.line_deadline or {}
+                local until_ms = rs.line_deadline[t.id] or (view.time + seconds * 1000)
+                rs.line_deadline[t.id] = until_ms
+                if view.time < until_ms then
+                    rs.line, rs.line_defense, view.line_cost = t.id, defense, t.cost
+                end
+                return
+            end
+        end
+    end
 end
 
 -- One live order per check. Other buildings can keep working while
@@ -3734,30 +3758,22 @@ function P.upgrade_lines(view, memory)
             if a.count ~= b.count then return a.count > b.count end
             return a.t.id < b.t.id
         end)
-        rs.line = nil
+        rs.line, rs.line_defense = nil, nil
         for _, item in ipairs(choices) do
             local t = item.t
             if try_research(view, memory, t.id, true) then
                 P.add_costs(memory, t.data_cost or t.cost, 1)
                 print(string.format("classic_lua line.paid id=%d name=%s epoch=%d units=%d", t.id, t.name, view.epoch, item.count))
                 break
-            elseif not rs.line and item.rank >= 2 and view.income and not D.home_under_attack(memory) then
-                for _, producer in ipairs(t.producers) do
-                    if #R.of_type(producer) > 0 and P.reserve_deadline(view, t.cost) <= 90 then
-                        rs.line_deadline = rs.line_deadline or {}
-                        local until_ms = rs.line_deadline[t.id] or (view.time + 90000)
-                        rs.line_deadline[t.id] = until_ms
-                        if view.time < until_ms then
-                            rs.line, view.line_cost = t.id, t.cost
-                        end
-                        break
-                    end
-                end
+            elseif not rs.line and item.rank >= 2 and view.income then
+                save_for_line(view, memory, rs, item)
             end
         end
     end
     local t = rs.line and tree.byId[rs.line]
-    if t and view.time < rs.line_deadline[t.id] and not D.home_under_attack(memory) then view.line_cost = t.cost end
+    if t and view.time < rs.line_deadline[t.id] and (rs.line_defense or not D.home_under_attack(memory)) then
+        view.line_cost = t.cost
+    end
 end
 
 local CREWS = {irrigation="fields", hardened_chisel_tech="iron", metal_working_tech="gold"}

@@ -13,7 +13,7 @@ local function add(id, epoch, from, to, cost)
     local t = {id=id, epoch=epoch, kind=7, conversions={{from=from,to=to}}, name=to.."_upgrade",
                cost=cost, producers={"producer"}, plain_producer=true, producible=true, available=true}
     tree.byId[id] = t
-    table.insert(tree.lines, t)
+    table.insert(tree.lines, 1, t)
     return t
 end
 local function reset()
@@ -79,6 +79,17 @@ tree.byId[pike].available = true
 run(5000)
 assert(paid[2] == pike)
 
+-- Keep earlier prerequisites of a longer requested chain.
+reset()
+view.epoch, view.era = 7, ERA.imperial
+own.spearman, own.old_boat, denied[tower] = nil, nil, true
+tree.byId[pike].available = false
+local halberd = add(8080, 7, "inf06_pikeman", "halberd", {gold=105, iron=105})
+halberd.available = false
+U.state(memory).req[8] = {{class="halberd", n=1}}
+run()
+assert(#paid == 1 and paid[1] == spear)
+
 -- No money, queue, or receipt gets recorded for a missing or refusing producer.
 reset()
 own.producer = nil
@@ -91,8 +102,20 @@ refused = false
 run(5000)
 assert(#paid == 1 and paid[1] == tower)
 
+-- Protect standing defenses during an alert. Release even this hold after eight minutes.
+reset()
+view.stock.stone, view.income.stone = 5, 15
+memory.dispatch = {time=view.time, alert=view.time+600000}
+run()
+assert(view.line_cost.stone == 100 and paid[1] == spear)
+run(1000)
+assert(view.line_cost.stone == 100)
+run(479000)
+assert(not view.line_cost)
+
 -- A bounded hold is per resource. It can coexist with a noncompeting purchase.
 reset()
+own.wall = nil
 view.stock.stone = 50
 run()
 assert(paid[1] == spear and view.line_cost.stone == 100)
@@ -107,7 +130,7 @@ run(5000)
 assert(paid[#paid] == tower)
 for _, why in ipairs({"alert","income","distant","queued","unavailable","researched","obsolete","disabled"}) do
     reset()
-    view.stock.stone = 50
+    own.wall, view.stock.stone = nil, 50
     if why == "alert" then memory.dispatch = {time=view.time, alert=view.time+1}
     elseif why == "income" then view.income.stone = 0
     elseif why == "distant" then view.income.stone = 32
