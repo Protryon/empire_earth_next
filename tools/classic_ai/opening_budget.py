@@ -4,7 +4,9 @@ import argparse
 from collections import Counter
 from hashlib import sha256
 from pathlib import Path
+import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import release_panel as panel
 
 
