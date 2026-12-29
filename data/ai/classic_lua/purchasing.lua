@@ -550,6 +550,9 @@ function P.prepare_bronze(view, memory)
 end
 
 function P.save_materials(view, memory, class, cost, n)
+    -- The university and first granary can each reserve the same wood.
+    -- Honor the paid Copper plan first, then resume saving for Bronze.
+    if class == C.granary and view.irrigation_cost and view.irrigation_cost.granary then return false end
     local until_ms = memory.spears.university_until
     if not until_ms or view.time >= until_ms or class == C.university or view.threat_strength ~= 0
         or #R.of_type(C.university) > 0 then return false end
