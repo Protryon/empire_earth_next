@@ -108,7 +108,7 @@ def observations(lines, seat, through, fish):
 
 
 def rematch_setup(lines):
-    """Compare the logged opening even when an AI replaces the local human."""
+    """Return the logged opening even when an AI replaces the local human."""
     start = {}
     towns, upgrades, caps = {}, {}, {}
     for line in lines:

@@ -96,6 +96,20 @@ recreates the escape at 4,580,864 ms.
 
 ## Reproduce the comparison
 
+**Population correction.** The historical command below left the
+total population at the runner's default of 1,200. The archived
+`oldciv` log confirms a limit of 400 and a working AI cap of 360
+per player. Both opponents in the original playtest opened at 600
+and 540 respectively. The historical comparisons between policies
+at 400 remain useful. Use `--lobby 187=1800` to match the playtest
+with three players. The [farm comparison](CLASSIC_FARM_TRANSITION.md#blue-in-the-players-seat)
+reports the two settings separately. For new rematches verify the
+logged settings before comparing towns.
+
+```sh
+python3 -IB tools/classic_ai/town_economy.py --reference "$HOME/game-6.log" --through 150 path/to/rematch/game.log
+```
+
 Use the [PGO build and Classic overlays](CLASSIC_INLAND_WOOD.md)
 with `EE_AI_EXP=deposits,spending`. Prepare a restricted
 `classic_alt` copy for Blue with `pair.prepare` as in
