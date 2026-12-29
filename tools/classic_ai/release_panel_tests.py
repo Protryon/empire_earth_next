@@ -48,6 +48,38 @@ class ReleaseResults(unittest.TestCase):
         self.assertEqual([r["metal_90"] for r in prior], [0, None])
         self.assertEqual(report.margins(prior, "prior", 300), {7: 0})
 
+    def test_two_full_seats_per_metric_and_mirror_player_two(self):
+        games, effects = [], []
+        for seed in (1, 2):
+            for role, seat in (("mirror", 1), ("prior", 1), ("prior", 2)):
+                row = game(seed, seat, "cap")
+                row.update(opponent=role, metal_90=-99)
+                for minute in report.PACE_MINUTES:
+                    for name in ("workers", "army", "armed_land", "land_strength"):
+                        row[f"{name}_{minute}"] = "2"
+                        row[f"enemy_{name}_{minute}"] = "8"
+                games.append(row)
+            for seat in (1, 2):
+                for policy in ("previous", "current"):
+                    effects.append(dict(seed=str(seed), seat=str(seat), policy=policy, end_ms=str(row["end_ms"]),
+                                        metal_90="3" if policy == "previous" else "4", carried_90="3",
+                                        bonus_90="0" if policy == "previous" else "1", bronze_90="1",
+                                        land_combat_deaths="0", naval="0", nonwood="4", military_exchange="-1",
+                                        relative_military_exchange="0", relative_less_stored="", net_less_stored="2"))
+        games[-1]["armed_land_75"] = ""
+        values = dict(report.paired_metrics(games, effects))
+        self.assertEqual(values["armed_land_75"]["maps"], 1)
+        self.assertEqual(values["armed_land_75"]["previous"], 10)
+        self.assertEqual(values["armed_land_75"]["mean"], -3)
+        self.assertEqual(values["metal_90"]["mean"], 1)
+        self.assertEqual(values["bonus_90"]["positive"], 2)
+        self.assertEqual(values["relative_less_stored"]["maps"], 0)
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            dict(report.paired_metrics(games, effects + effects[:1]))
+        effects[0]["end_ms"] = "1"
+        with self.assertRaisesRegex(ValueError, "duration"):
+            dict(report.paired_metrics(games, effects))
+
     def test_outcome_follows_the_policy_seat(self):
         for winners, second in [([1], "loss"), ([2], "win"), ([], "draw")]:
             self.assertEqual(report.outcome(dict(winners=winners, outcome="game-end"), 2), second)
@@ -95,6 +127,54 @@ class ReleaseResults(unittest.TestCase):
         samples[1][160]["ms"] += 4
         with self.assertRaisesRegex(ValueError, "clocks"):
             report.recent_metal(lines, samples, 2, 90, 5500000)
+
+    def test_armed_land_count_comes_from_the_players_own_report(self):
+        view = "EE-AI 3600999 p2 next next.view epoch=3 army=1/3870 threat=193180 | f=3150"
+        none = "EE-AI 4500000 p2 next next.view epoch=4 army=0/0 threat=0"
+        lines = ["EE-GAME 3600010 p2 sample epoch=3 army=8", view.replace("p2", "p1"),
+                 view.replace("3600999", "3599999"), view, view.replace("3600999", "3601000"), none]
+        self.assertEqual(report.armed_land(lines, 2, 5400000),
+                         {60: (3600999, 1, 3870), 75: (4500000, 0, 0)})
+        self.assertEqual(report.armed_land(lines, 2, 3600999), {})
+        self.assertEqual(report.armed_land(lines[:2], 2, 5400000), {})
+        with self.assertRaisesRegex(ValueError, "duplicate armed land"):
+            report.armed_land([view, view], 2, 5400000)
+
+    def test_credit_uses_receipts_before_the_sample_and_excludes_garrisons(self):
+        load = "EE-AI 5400020 p2 - deposit unit=9 res=5 carried=15 amount=19 bonus=0.250 store=5"
+        loss = "EE-AI 4100 p2 next next.death unit=citizen x=4 y=6 killer=1:ship:n | f=13"
+        lines = [loss, loss.replace("next next", "cp unit"), loss.replace("x=4 y=6", "x=-10000 y=-10000"),
+                 loss.replace(":n", ":s"), loss.replace("1:ship", "2:ship"), loss.replace("p2", "p1"),
+                 "EE-GAME 5400000 p2 epoch to=3", load, load.replace("p2", "p1"),
+                 "EE-GAME 5400020 p2 sample epoch=3", load.replace("res=5", "res=6"),
+                 "EE-GAME 5430010 p2 sample epoch=3", loss.replace("4100", "5430010")]
+        score = dict(sample_ms=5430010, deposited_gold=19, deposited_iron=19)
+        self.assertEqual(report.worker_flow(lines, 2, score),
+                         dict(metal_90=19, carried_90=15, bonus_90=4, bronze_90=1, bonus=8, naval=2))
+        with self.assertRaisesRegex(ValueError, "iron"):
+            report.worker_flow(lines, 2, dict(score, deposited_iron=0))
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            report.worker_flow([lines[9]] + lines, 2, score)
+        with self.assertRaisesRegex(ValueError, "minute 90"):
+            report.worker_flow(lines[:9]+lines[10:], 2, score)
+
+    def test_end_before_90_is_unobserved_but_an_empty_sample_is_zero(self):
+        lines = ["EE-GAME 5370050 p1 sample epoch=1", "EE-GAME 5400010 p1 epoch to=3",
+                 "EE-GAME 5400050 p1 sample epoch=3"]
+        score = dict(sample_ms=5370050, deposited_gold=0, deposited_iron=0)
+        early = report.worker_flow(lines, 1, score)
+        for field in ("metal_90", "carried_90", "bonus_90", "bronze_90"):
+            self.assertIsNone(early[field])
+        self.assertEqual(report.worker_flow(lines, 1, dict(score, sample_ms=5400050)),
+                         dict(metal_90=0, carried_90=0, bonus_90=0, bronze_90=0, bonus=0, naval=0))
+        with self.assertRaisesRegex(ValueError, "common census"):
+            report.worker_flow(lines, 1, dict(score, sample_ms=5400051))
+
+    def test_subtract_all_stock_growth_before_pricing_losses(self):
+        score = dict(deposited=150, enemy_deposited=350, military_cost=20, enemy_military_cost=30,
+                     stored=50, enemy_stored=250)
+        self.assertEqual(report.exchange_less_stored(score), 10)
+        self.assertIsNone(report.exchange_less_stored(dict(score, stored=150)))
 
     def test_stranded_duration_resets_on_recovery(self):
         rows = [dict(ms=i*30000, workers=w, buildings=b, boats=2)
@@ -222,6 +302,40 @@ class Attribution(unittest.TestCase):
             report.first_change([[], [self.hire]], [self.ticks]*2, 2, 1100)
         with self.assertRaisesRegex(ValueError, "before"):
             report.first_change([[], [self.hire]], [self.ticks, [b"hash ms=1 bad"]], 1, 1100)
+
+    def test_optional_promotion_counts_only_its_own_orders_and_known_citizens(self):
+        lines = [
+            "EE-AI 1000 p1 next next.print classic_lua town.copper store=10 workers=7",
+            "EE-AI 1000 p1 next next.cmd garrison n=1 a=100 first=5 result=ok",
+            "EE-AI 1000 p1 next next.cmd garrison n=1 a=10 first=2 result=failed",
+            "EE-AI 1000 p1 next next.cmd garrison n=2 a=10 first=3 result=ok",
+            "EE-AI 1000 p1 next next.garrison_fill id=10 n=3 done=1",
+            "EE-AI 1001 p1 next next.garrison_fill id=11 n=4 done=1",
+            "EE-AI 1001 p1 next next.garrison_fill id=10 n=3 done=0",
+            "EE-AI 1002 p1 next next.death unit=citizen x=1 y=2 id=3 killer=2:archer:s",
+            "EE-AI 1003 p1 next next.cmd garrison n=1 a=10 first=4 result=ok",
+            "EE-AI 1003 p1 next next.print classic_lua promote.wait id=10",
+            "EE-AI 1004 p1 next next.death unit=citizen x=-10000 y=-10000 id=4 killer=2:archer:s",
+            "EE-AI 121000 p1 next next.cmd garrison n=1 a=10 first=6 result=ok",
+        ]
+        self.assertEqual(report.copper_crew(lines, 1, 121000),
+                         dict(copper_start=1000, copper_store="10", copper_sent=3, copper_known=2,
+                              copper_grants=3, copper_lost=1, copper_off_map=1, copper_wait_ms=3))
+        self.assertIsNone(report.copper_crew(lines, 2, 121000)["copper_start"])
+        self.assertIsNone(report.copper_crew(lines, 1, 120999)["copper_sent"])
+
+    def test_copper_marker_requires_a_matching_first_accepted_order(self):
+        prefix = "EE-AI 1000 p1 next next."
+        move = prefix + "cmd garrison n=1 a=19 b=0 result=ok | f=1"
+        pick = prefix + "print classic_lua town.copper store=19 workers=8 | f=1"
+
+        def kind(note, order=move):
+            return report.first_change([[], [note, order]], [self.ticks]*2, 1, 1100)[1]
+
+        self.assertEqual(kind(pick), "copper")
+        self.assertEqual(kind(pick.replace("19", "191")), "other")
+        self.assertEqual(kind(pick.replace("p1", "p2")), "other")
+        self.assertEqual(kind(pick, move.replace("ok", "refused")), "other")
 
     def test_first_farm_move_and_other_commands_in_the_same_update(self):
         ids = (42, 43)

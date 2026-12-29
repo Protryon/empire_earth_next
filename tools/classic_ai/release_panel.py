@@ -112,6 +112,28 @@ def failure(folder):
         return next((s.strip() for s in source if "SIM next.error" in s or "budget_exceeded" in s), "")
 
 
+PACE_MINUTES = (60, 75, 90)
+
+
+def armed_land(lines, seat, end):
+    """Keep the AI's land count separate from the broader game census."""
+    result = {}
+    for line in lines:
+        if " next next.view " not in line or not (trace := bank.TRACE.match(line)):
+            continue
+        if int(trace[2]) != seat or not trace[3].startswith("next next.view "):
+            continue
+        ms = int(trace[1])
+        minute, offset = divmod(ms, 60000)
+        if minute not in PACE_MINUTES or offset >= 1000 or ms >= end:
+            continue
+        if minute in result:
+            raise ValueError(f"duplicate armed land report for player {seat} at minute {minute}")
+        count, strength = map(int, duel.game_log.kv(trace[3])["army"].split("/"))
+        result[minute] = ms, count, strength
+    return result
+
+
 def stranded(series):
     """Lower bound using only consecutive samples with no land workers or buildings."""
     since = last = None
@@ -149,7 +171,7 @@ def game(folder, seed, seat, role, config):
             int(head["seed"]) != seed or any(samples[p][0]["epoch"] for p in (1, 2))):
         raise ValueError(f"wrong map, start or difficulty in {folder}")
     lines = [s for s in duel.game_log.path_lines(path)
-             if " - deposit " in s or " cp start " in s or s.startswith("EE-GAME ")]
+             if " - deposit " in s or " cp start " in s or " next next.view " in s or s.startswith("EE-GAME ")]
     for minute in MINUTES:
         row[f"metal_{minute}"] = recent_metal(lines, samples, seat, minute, end)
     for side, prefix in ((seat, ""), (3-seat, "enemy_")):
@@ -157,7 +179,12 @@ def game(folder, seed, seat, role, config):
         if duel.initial(timeline[0]) != duel.STARTING_STOCK[row["resources"]]:
             raise ValueError(f"wrong starting stock in {folder}")
         row[prefix + "civilization"] = players[side]["civ"]
-        for minute in (60, 75):
+        land = armed_land(lines, side, end)
+        for minute in PACE_MINUTES:
+            stamp, count, strength = land.get(minute, (None, None, None))
+            row[f"{prefix}armed_ms_{minute}"] = stamp
+            row[f"{prefix}armed_land_{minute}"] = count
+            row[f"{prefix}land_strength_{minute}"] = strength
             sample = timeline.get(2 * minute)
             for k in ("workers", "army", "epoch"):
                 row[f"{prefix}{k}_{minute}"] = sample[k] if sample and sample["ms"] < end else None
@@ -245,11 +272,108 @@ def first_change(logs, ticks, seat, end):
         if (fields["result"] == "ok" and fields["ids"] == crew_step.cover.retreat_audit.fingerprint(group)
                 and int(fields["n"]) == len(group) and int(fields["first"]) == group[0]):
             return delta, "crew", group, commands
+    if command.startswith("garrison "):
+        fields = crew_step.cover.kv(command)
+        if fields.get("result") == "ok":
+            select = f"EE-AI {delta} p{seat} next next.print classic_lua town.copper store={fields['a']} "
+            if any(line.startswith(select) for line in logs[1]):
+                return delta, "copper", (), commands
     if accepted_hire(command):
         return delta, "hire", (), commands
     if accepted_hire(commands[0]):
         return delta, "prior_hire", (), commands
     return delta, "other", (), commands
+
+
+def copper_crew(lines, seat, end):
+    """Follow the first optional Copper site for two minutes in its own game."""
+    start = store = wait = None
+    crew = set()
+    sent = grants = 0
+    for ms, verb, body in crew_step.cover.events(lines, seat, end):
+        if start is None:
+            if verb == "next.print" and body.startswith("classic_lua town.copper "):
+                start, store = ms, crew_step.cover.kv(body)["store"]
+        elif ms >= start + 120000:
+            break
+        elif verb == "next.cmd" and body.startswith("garrison "):
+            order = crew_step.cover.kv(body)
+            if order["a"] == store and order["result"] == "ok":
+                sent += int(order["n"])
+                # Group orders expose only the first ID and a digest.
+                crew.add(int(order["first"]))
+        elif verb == "next.garrison_fill":
+            fill = crew_step.cover.kv(body)
+            if fill["id"] == store and int(fill["done"]):
+                grants += int(fill["n"])
+        elif verb == "next.print" and body.startswith("classic_lua promote.wait "):
+            if crew_step.cover.kv(body)["id"] == store:
+                wait = ms - start
+    fields = dict(copper_start=start, copper_store=store, copper_sent=None, copper_known=None,
+                  copper_grants=None, copper_lost=None, copper_off_map=None, copper_wait_ms=wait)
+    if start is not None and start + 120000 <= end:
+        crew_result = crew_step.cover.outcomes(lines, seat, start, start + 119999, crew)
+        fields.update(copper_sent=sent, copper_known=len(crew), copper_grants=grants,
+                      copper_lost=crew_result["combat_dead"], copper_off_map=crew_result["off_map"])
+    return fields
+
+
+def worker_flow(lines, seat, score):
+    """Actual metal loads and naval worker losses, ending at the common census."""
+    end = score["sample_ms"]
+    counts = Counter()
+    result = dict(metal_90=None, carried_90=None, bonus_90=None, bronze_90=None)
+    bronze = None
+    owner = f" p{seat} "
+    for line in lines:
+        if owner not in line:
+            continue
+        if line.startswith("EE-GAME ") and (" sample " in line or " epoch to=" in line):
+            _, ms, player, event, body = line.split(maxsplit=4)
+            if player != f"p{seat}":
+                continue
+            at = int(ms)
+            if event == "epoch" and duel.game_log.kv(body)["to"] == "3":
+                bronze = at
+            if event != "sample":
+                continue
+            # A deposit later in this tick belongs to the next interval.
+            if 5400000 <= at < 5401000:
+                if result["metal_90"] is not None:
+                    raise ValueError("duplicate minute 90 observation")
+                paid = counts["gold_credited"] + counts["iron_credited"]
+                carried = counts["gold_carried"] + counts["iron_carried"]
+                result.update(metal_90=paid, carried_90=carried, bonus_90=paid-carried,
+                              bronze_90=int(bronze is not None and bronze <= 5400000))
+            if at == end:
+                break
+        elif (" - deposit " in line or ".death unit=" in line) and (trace := bank.TRACE.match(line)):
+            if int(trace[2]) != seat or int(trace[1]) > end:
+                continue
+            body = trace[3]
+            if body.startswith("- deposit "):
+                bank.pilot_metrics.count_metal_load(counts, body)
+            elif ((death := bank.exchange.DEATH.match(body)) and death[1] in ("citizen", "female_citizen")
+                  and not duel.game_log.off_map_citizen(body)):
+                killer = duel.game_log.kv(body).get("killer", "")
+                if killer.startswith(f"{3-seat}:") and killer.endswith(":n"):
+                    counts["naval"] += 1
+    else:
+        raise ValueError(f"missing common census at {end}")
+    if end >= 5400000 and result["metal_90"] is None:
+        raise ValueError("missing minute 90 observation")
+    for resource in ("gold", "iron"):
+        if counts[resource + "_credited"] != score["deposited_" + resource]:
+            raise ValueError(f"{resource} receipts differ from credited loads")
+    bonus = sum(counts[r + "_credited"] - counts[r + "_carried"] for r in ("gold", "iron"))
+    return dict(result, bonus=bonus, naval=counts["naval"])
+
+
+def exchange_less_stored(score):
+    """Apply the same store allowance to both sides of the military exchange."""
+    return bank.exchange.strategic_exchange(
+        score["deposited"] - score["stored"], score["enemy_deposited"] - score["enemy_stored"],
+        score["military_cost"], score["enemy_military_cost"])["relative_military_exchange"]
 
 
 def effects(base, trial, seed, seat, prices):
@@ -268,11 +392,15 @@ def effects(base, trial, seed, seat, prices):
             "seed", "seat", "policy", "result", "sample_ms", "end_ms", "epoch", "bronze_ms",
             "workers", "army", "strength", "land_combat_deaths", "military_cost", "enemy_military_cost",
             "military_exchange", "relative_military_exchange", "relative_exchange_less_stored_wood",
-            "deposit_net_advantage", "net_without_wood",
+            "deposit_net_advantage", "net_without_wood", "net_less_stored", "stored", "stored_wood",
+            "deposited_gold", "deposited_iron", "deposited_food", "deposited_wood", "deposited_stone",
         )}
+        record.update(worker_flow(lines, seat, score))
+        record.update(copper_crew(lines, seat, row["end_ms"]))
+        record.update(relative_less_stored=exchange_less_stored(score))
         record.update(nonwood=score["deposited"] - score["deposited_wood"],
                       change_ms=start, first=kind, first_order=order, crew=",".join(map(str, ids)))
-        for note in ("labor.priority", "labor.refill", "cutters.pull", "fields.pull"):
+        for note in ("labor.priority", "labor.refill", "cutters.pull", "fields.pull", "town.copper"):
             record[note] = sum(f" p{seat} " in line and f" classic_lua {note} " in line for line in lines)
         record.update(dict.fromkeys(("civilians_10", "enemy_civilians_10", "delivered_no_wood_10",
                                      "exchange_10", "orders_10", "cancels_10", "orders_1", "next_hire_ms")))
@@ -487,6 +615,50 @@ def complete(games, role):
     return [r for r in games if r["opponent"] == role and r["seed"] in seeds]
 
 
+def paired_metrics(games, effects):
+    """Compare each seat to itself, then weight each fully observed map once."""
+    effect_fields = ("metal_90", "carried_90", "bonus_90", "bronze_90", "land_combat_deaths",
+                     "naval", "nonwood", "military_exchange", "relative_military_exchange",
+                     "relative_less_stored", "net_less_stored")
+    snapshots = [f"{name}_{minute}" for minute in PACE_MINUTES
+                 for name in ("workers", "army", "armed_land", "land_strength")]
+    sources = {}
+    for g in games:
+        if g["opponent"] == "anchor" or g["result"] == "error":
+            continue
+        mirror = g["opponent"] == "mirror"
+        for seat in ((1, 2) if mirror else (g["seat"],)):
+            key = g["seed"], seat, "previous" if mirror else "current"
+            if key in sources:
+                raise ValueError(f"duplicate game for {key}")
+            sources[key] = g, "" if seat == g["seat"] else "enemy_"
+    rows = {}
+    for row in effects:
+        key = int(row["seed"]), int(row["seat"]), row["policy"]
+        if key in rows or key not in sources:
+            raise ValueError(f"duplicate or unmatched effect for {key}")
+        game_row, prefix = sources[key]
+        if int(row["end_ms"]) != game_row["end_ms"]:
+            raise ValueError(f"incorrect game duration for {key}")
+        # metal_90 in games.csv is a recent lead, not this seat's credited total.
+        rows[key] = {k: row[k] for k in effect_fields}
+        rows[key].update({k: game_row[prefix + k] for k in snapshots})
+    seeds = sorted({n for n, _, _ in sources})
+    for field in snapshots + list(effect_fields):
+        delta = {}
+        previous = current = 0
+        for seed in seeds:
+            a, b = [[rows.get((seed, seat, policy), {}).get(field) for seat in (1, 2)]
+                    for policy in ("previous", "current")]
+            if any(x in (None, "") for x in a + b):
+                continue
+            old, new = sum(map(float, a)), sum(map(float, b))
+            previous += old
+            current += new
+            delta[seed] = (new - old) / 2
+        yield field, dict(previous=previous, current=current, **describe(delta))
+
+
 def summarize(games):
     for row in games:
         if row["result"] == "error":
@@ -587,11 +759,19 @@ def main():
     parser.add_argument("output", nargs="?", type=Path, help="new directory for games.csv and effects.csv")
     parser.add_argument("--seeds", nargs="+", type=int)
     parser.add_argument("--read", action="store_true", help="summarize a saved games CSV")
+    parser.add_argument("--effects", type=Path, help="include paired measures from an effects CSV with --read")
     args = parser.parse_args()
+    if args.effects and not args.read:
+        parser.error("--effects requires --read")
     if args.read:
         if args.output or args.seeds:
-            parser.error("--read takes a games CSV only")
-        summarize(read_games(args.root))
+            parser.error("--read takes a games CSV and optionally --effects")
+        games = read_games(args.root)
+        summarize(games)
+        if args.effects:
+            with args.effects.open(newline="") as stream:
+                for field, stats in paired_metrics(games, csv.DictReader(stream)):
+                    print(field, stats)
     elif not args.output or not args.seeds:
         parser.error("need an output directory and --seeds to score raw or archived games")
     else:

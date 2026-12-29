@@ -233,3 +233,122 @@ for row in csv.DictReader(Path(sys.argv[3]).open()):
     assert m and m == markers(b, "town.mine")
 PY
 ```
+
+## One extra promotion in Copper
+
+The existing choice ranks sites once a promotion is due. For four
+personalities the limit of two towns still applies until Bronze.
+That includes the starting center. In the 32 mirror openings
+49001–49032, 11,967 of 12,659 gold and iron deliveries from minute
+60 to 75 earned no bonus. This counts both seats and all ages.
+It does not imply every store could become a center.
+
+At the limit, allow one more promotion in Copper at a settlement
+with at least one mine crew's worth of assigned workers across
+nearby gold and iron. Keep the ordinary safety and hiring gates,
+skip a home alarm and Deathmatch, and make no random draw to pick
+a substitute. Keep paid five-worker promotions at the old limit.
+The standard Classic manifest lets a real worker enter and can
+fill remaining places with a grant. This test cannot establish
+the price of the same decision for a human.
+
+### Confirmation plan
+
+Use 50101 to 50104 only to develop the rule. On 50101 the first
+order at 55m07s went to settlement 16777285. The next full iron
+loads from several of its miners paid 19 for 15 at 16777658.
+An upgrade can change the identifier. Measure actual receipts
+across **all** stores, including unprofitable choices.
+
+Compare `7203580f10` with `87313df88f` in the two seats in
+[the coverage runner](../../tools/classic_ai/coverage_check.py).
+Use 50501–50524 from Prehistoric on Small Continental at Medium
+difficulty, 12 Standard Low and 12 Standard High. Stop at 90
+minutes or the earlier finish. Keep the first opponent civilization
+and check both starting bonuses. Repeat the mirror and both
+challenges with metering. Require identical command streams, checks
+and results within each replay. Report any failed map separately.
+Expect unchanged orders on 50525–50528, two Bronze and two
+Deathmatch controls.
+
+The test is about income. Primary measure is the gold and iron
+drop-off bonus, the sum of credited less carried on those deliveries.
+Average the two seat differences within a map, including zeroes.
+Require positive mean and median, a positive mean after removing
+the best map and a gain in total credited metal. Report both starts,
+signs, number of changed orders, first promotion, the first ten
+minutes of receipts after it and the full window. Check that the
+extra purchases do not repeatedly strand crews or block hiring.
+Keep raw loads, worker deaths, active land workers, spending,
+Bronze timing (including failures to reach it), combat exchange and
+income excluding wood alongside. A claim about winning needs
+separate long games.
+
+### Copper mine results
+
+**The extra center more than doubled the metal bonus.** Over
+[24 fresh maps](results/classic_copper_centers.csv) the bonus
+rose on 23, tied on one and fell on none. The average gain per
+seat, averaging the two seats within each map, was 287 metal,
+with a median of 317. Omitting any one map left a gain of 277 to
+299. The weakest six maps averaged +93. The two-sided sign
+probability on the 23 non-ties was 0.00000024.
+
+| Gold and iron by minute 90 | Prior | Extra center | Maps up / tied / down |
+| --- | ---: | ---: | ---: |
+| Carried by miners | 536,035 | 540,764 | 11 / 1 / 12 |
+| Bonus at the store | 11,763 | 25,532 | 23 / 1 / 0 |
+| Total credited | 547,798 | 566,296 | 20 / 1 / 3 |
+| Credited on Standard Low | 259,157 | 267,663 | 10 / 0 / 2 |
+| Credited on Standard High | 288,641 | 298,633 | 10 / 1 / 1 |
+| Spent | 477,606 | 485,290 | 13 / 1 / 10 |
+
+Credited metal improved by 3.4%. Three quarters of the gain
+came from the drop-off bonus. The median gain in credited metal
+was 296, versus −1.5 in raw loads. In the 36 complete first
+ten-minute windows after the order, the bonus rose from 438 to
+4,294 and receipts from 73,113 to 78,009. Two orders came too
+late for ten full minutes. All 48 comparisons include the full
+90 minutes.
+
+The first changed command was the expected garrison order in all
+38 changed seats. The next report of a third center came 6 to
+74 seconds later, median 31. Only 25 used a single order for
+one worker plus a grant of four. Eight sent more than one order.
+There was one promotion without a grant. Repeated orders can
+name the same worker. The city totals include the cost of
+replacing workers who entered a building. No chosen store
+triggered the wait for a blocked promotion. The other ten seats
+and all eight control comparisons kept the same commands, checks
+and result.
+
+| Other measures across 48 seats | Prior | Extra center |
+| --- | ---: | ---: |
+| Citizen training orders, counting units | 8,231 | 8,518 |
+| Land workers at the end | 6,726 | 6,989 |
+| Civilian combat losses | 1,595 | 1,538 |
+| Seats in Bronze by the limit | 39 | 41 |
+| Spending on military units | 529,841 | 548,047 |
+| Army at the end | 2,408 | 2,436 |
+| Deliveries excluding wood | 1,747,872 | 1,789,545 |
+| Deliveries after discounting stock growth | 2,032,840 | 2,062,637 |
+
+With missing arrivals charged 90 minutes, Bronze came 0.96
+minutes earlier on average, median 0.46. Raw military exchange
+went from zero to +1,470, split −3,395 on Low and +4,865 on
+High. At the last common sample, exchange adjusted for both
+incomes rose by 10,383 after discounting stored wood, or 7,441
+after discounting increases in every stock, capped at deliveries.
+These are secondary measures. Military results remain mixed.
+
+All 84 games and their 84 profiled repeats agreed on 487,728
+simulation checks and 535,997 commands. No callback failed.
+The largest step used 1,401,652 instructions and the largest
+micro callback 115,565. The CSV uses `a` for the mirror,
+`b` for the changed seat, and milliseconds for times except
+`to_bronze` in minutes. Use `credit`, `carried` and `bonus`
+for metal deliveries. The general `metal` and `nonwood` stock
+credits can include refunds. The [300-minute comparison](CLASSIC_RELEASE_WORKERS.md#results-of-the-long-check)
+confirms the metal bonus in combination with the other worker
+changes. It leaves the win rate uncertain. Keep the additional
+Copper upgrade for the income.

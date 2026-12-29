@@ -1,0 +1,88 @@
+diff --git a/data/ai/classic_lua/purchasing.lua b/data/ai/classic_lua/purchasing.lua
+index bd5a68a12e..7572ed292d 100644
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1081,7 +1081,7 @@ end
+ local function try_defender(view, memory, q, goal, slow, alarm)
+     -- A siege specialist such as a Samson is classified as a soldier.
+     -- Keep the extra training slot for ordinary land combatants.
+-    if q.n <= 0 then return false end
++    if q.n <= 0 or (alarm and alarm.defense_only and q.purpose ~= "defense") then return false end
+     local c = R.class_of(q.class)
+     if c.category ~= "soldier" or c.domain ~= "land"
+         or not require("classic_lua.army").favorite_land_ok(q.class) then return false end
+@@ -1225,14 +1225,26 @@ local function relief(view, memory, um)
+         if field < 6 then return fund_defender(view, memory, um, goal, "breach", {}) end
+         return
+     end
++    -- After Bronze, let a besieged town restore the first six land
++    -- defenders before saving for another age. Count paid trainees
++    -- and leave any request for a raid alone.
++    local last_guard = view.era >= ERA.bronze and view.era <= ERA.industrial
++        and view.army_count < 6 and D.home_under_attack(memory)
++        and view.army_count + U.military_in_production_now(view, "land") < 6
+     for _, r in ipairs(RES) do
+         if (goal[r] or 0) > view.stock[r] + 3 * (view.income[r] or 0) then
+-            if U.military_in_production_now(view, "land") > 0 then return end
+-            if fund_defender(view, memory, um, goal, r) then return true end
++            if U.military_in_production_now(view, "land") > 0 then
++                if not last_guard then return end
++            elseif fund_defender(view, memory, um, goal, r) then
++                return true
++            end
+             break
+         end
+     end
+-    return P.alternate_defender(view, memory, um)
++    if P.alternate_defender(view, memory, um) then return true end
++    if last_guard then
++        return fund_defender(view, memory, um, goal, "last_guard", {defense_only=true})
++    end
+ end
+
+ -- An enemy gun in range of our finished wall or gate justifies
+diff --git a/tools/classic_ai/purchasing_tests.lua b/tools/classic_ai/purchasing_tests.lua
+index 4e9bd9043d..b39390357a 100644
+--- a/tools/classic_ai/purchasing_tests.lua
++++ b/tools/classic_ai/purchasing_tests.lua
+@@ -318,6 +318,40 @@ do
+     P.train_units(view, memory)
+     assert(#orders == 1 and orders[1] == pike and um.waiting[pike] == 1)
+
++    -- During an advance a scarce metal can keep a losing town
++    -- from hiring even one replacement after Copper.
++    local function short_line(purpose)
++        threatened()
++        view.era, view.epoch, view.army_count, view.income.iron = ERA.bronze, 3, 4, 0
++        memory.civ = {advancing=true}
++        production[gun] = 1
++        P.request_unit(view, memory, pike, 2, purpose)
++    end
++    for _, purpose in ipairs({"defense", "raid", "siege"}) do
++        short_line(purpose)
++        P.train_units(view, memory)
++        local n = purpose == "defense" and 1 or 0
++        assert(#orders == n and pending(purpose, pike) == 2 - n and um.waiting[pike] == 2 - n)
++        assert(bank.iron == 2000 - n * 30 and ledger.iron == 60)
++        assert((view.receipts.emergency or 0) == n)
++    end
++    for _, block in ipairs({
++        function() view.army_count = 5 end,
++        function() view.army_count = 6 end,
++        function() view.era = ERA.atomic_ww1 end,
++        function() view.army_strength = view.threat_strength end,
++        function() memory.civ.advancing = false end,
++        function() memory.dispatch.alert = view.time end,
++        function() view.stock.food = 129 end,
++        function() view.population_cap = view.population end,
++        function() buildings[pike].queue = 1 end,
++    }) do
++        short_line("defense")
++        block()
++        P.train_units(view, memory)
++        assert(#orders == 0 and pending("defense", pike) == 2)
++    end
++
+     -- Even below six, use an affordable alternative first.
+     local bow = "arch03_simple_bowman"
+     local classify = R.class_of

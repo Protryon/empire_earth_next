@@ -203,6 +203,37 @@ STANDARD_SHIPS = {
 STARTS.update(STANDARD_SHIPS)
 FLIGHTS.update(STANDARD_SHIPS)
 
+# Hold the first-ship purchase rule fixed and vary only the use of
+# already parked aircraft. The last four starts are negative controls.
+SPARE_FIGHTERS = {n + 600: start for n, start in STANDARD_SHIPS.items()}
+STARTS.update(SPARE_FIGHTERS)
+FLIGHTS.update(SPARE_FIGHTERS)
+
+# Stage the first workers at a mineral outpost. The final two are
+# Deathmatch controls with different terrain.
+MINE_APPROACH = {
+    **{n: HUNTS[n - 1600]._replace(minutes=110) for n in range(50701, 50709)},
+    50709: COVERAGE[48106],
+    50710: COVERAGE[48108],
+}
+STARTS.update(MINE_APPROACH)
+
+# The same starts on fresh maps. Keep an alternative of the same resource.
+MINE_CHOICES = {n: MINE_APPROACH[n - 600] for n in range(51301, 51311)}
+STARTS.update(MINE_CHOICES)
+
+# One additional early town beside a working mine, then four
+# negative controls that should keep the old settlement limit.
+COPPER_TOWNS = {
+    **{n: SCOUTS[48301 if n % 4 in (1, 2) else 48302]._replace(minutes=90)
+       for n in range(50501, 50525)},
+    50525: SCOUTS[48301]._replace(epoch=3, minutes=45),
+    50526: SCOUTS[48302]._replace(epoch=3, minutes=45),
+    50527: SCOUTS[48301]._replace(epoch=2, resources="Deathmatch", minutes=30),
+    50528: SCOUTS[48302]._replace(epoch=2, difficulty="Hard", resources="Deathmatch", minutes=30),
+}
+STARTS.update(COPPER_TOWNS)
+
 
 # Take the reading after the original callback and before logging the charge. Only use in a repeat.
 METER = b"""
@@ -392,8 +423,16 @@ class Flights:
         self.inside = {}
         self.orders = {}
         self.scouts = set()
+        self.order_ms = None
+        self.ordered = set()
 
     def explore(self, ms, unit):
+        # The meter runs after strategy. A newly parked fighter may
+        # first appear later in the log at the exact order timestamp.
+        if ms != self.order_ms:
+            self.ordered.clear()
+            self.order_ms = ms
+        self.ordered.add(unit)
         # One interval of the five-second meter plus one game step.
         if unit in self.inside:
             actor, when = self.inside[unit]
@@ -406,6 +445,8 @@ class Flights:
         if int(row["inside"]) > 0:
             self.waiting.add(actor)
             self.inside[actor[0]] = actor, ms
+            if ms == self.order_ms and actor[0] in self.ordered:
+                self.orders[actor] = ms
             return
         self.inside.pop(actor[0], None)
         if actor in self.waiting and min(pos) >= 0:
