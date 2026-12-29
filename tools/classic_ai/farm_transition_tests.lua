@@ -21,7 +21,8 @@ end
 local survey = helper(X.step, "survey")
 local next_plot = helper(P.prepare_age, "next_plot")
 local close_iron = helper(helper(P.food_and_mines, "settlement_for"), "close_iron")
-local view = {time=0, town_x=20, town_y=20, era=ERA.stone, epoch=1, stock={wood=125}}
+local view = {time=0, town_x=20, town_y=20, era=ERA.stone, epoch=1,
+    stock={food=0, wood=125, stone=0, gold=0, iron=0}}
 local memory = {spears={}, cp={era=ERA.stone}, ex={}, civ={farm_type=C.farm}, town_x=20, town_y=20,
     t={epoch_count=15, personality={demand_split=true}, behavior={mining_limit=6}, cheats={}},
     dispatch={time=0, logs={}}}
