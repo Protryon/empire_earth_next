@@ -209,6 +209,32 @@ do
     P.request_unit(view, memory, C.citizen, 3)
     trained(3)
     assert(not reported("labor.refill"))
+
+    -- One genuine vacancy, a full age reserve and one idle producer.
+    -- Reserved food is replaceable before the iron, with a minute
+    -- to spare. The twelve extra hands alone cannot use this rule.
+    local goal = {food=750, iron=2600}
+    function P.reserve_share() return 1000, goal end
+    local function filling()
+        prepare()
+        memory.spears, memory.civ = {}, {advancing=true}
+        vacancies = 1
+        P.request_unit(view, memory, C.citizen, 3)
+    end
+    filling()
+    trained(1)
+    assert(reported("labor.refill paid=1") and um.waiting[C.citizen] == 2)
+    for _, block in ipairs({
+        function() view.income.food = 299 end,
+        function() vacancies = 0 end,
+        function() view.army_count = 15 end,
+        function() memory.civ.advancing = false end,
+        function() buildings[C.citizen].queue = 1 end,
+    }) do
+        filling()
+        block()
+        trained(0)
+    end
     P.reserve_share, R.land_jobs, U.workers = reserve, jobs, workers
 end
 
@@ -334,6 +360,20 @@ do
     assert(#orders == 1 and orders[1] == bow and view.receipts.emergency == 1)
     assert(um.waiting[pike] == 2 and ledger.iron == 60 and ledger.gold == 30)
     assert(view.stock.gold == 2970 and view.stock.iron == 2000 and bank.food == 2000)
+    -- A Stone settlement can lose access to both nearby iron deposits.
+    -- Use an affordable ranged defender during the alarm only.
+    for _, attack in ipairs({false, true}) do
+        alarm(4, 1, 0)
+        view.epoch, view.era, view.boats = 1, ERA.stone, 0
+        memory.spears = {}
+        if not attack then memory.dispatch.alert = view.time end
+        tech[bow].epoch = 1
+        bank.gold, view.stock.gold = 3000, 3000
+        view.costs = {{type=bow, military=true}}
+        P.train_units(view, memory)
+        assert(#orders == (attack and 1 or 0))
+        if attack then assert(orders[1] == bow and view.receipts.emergency == 1) end
+    end
     tech[bow], buildings[bow], prices[bow] = nil, nil, nil
     P.reserve_share, R.class_of = reserve, class_of
 end
