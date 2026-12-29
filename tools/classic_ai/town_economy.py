@@ -16,7 +16,12 @@ WINDOW = 300_000
 
 
 def observations(lines, seat, through, fish, opponents=()):
-    """Return cumulative receipts, 15-minute mean crews and point-in-time censuses.
+    """Return stock credits, collection, mean crews and point-in-time censuses.
+
+    The interval counter got includes refunds. Keep it for old logs
+    alongside the separate cumulative collection series. Deposit
+    traces identify individual workers and stores, but can be absent
+    and do not cover every automatic source.
 
     Keep missing AI-only measurements blank. Count each paying boat and
     boosted store once in the preceding five minutes, even if now gone.
@@ -110,6 +115,11 @@ def observations(lines, seat, through, fish, opponents=()):
                 traces[kind + "_stores_5"] = (sum(at-WINDOW < t <= at for t in stores[kind].values())
                                              if deliveries else None)
             totals = {key + "_credits": credits[key] for key in RESOURCES}
+            raw = d.get("collected_total")
+            collected = [int(n) for n in raw.split("/")] if raw is not None else [None] * len(RESOURCES)
+            totals.update((key + "_collected", n) for key, n in zip(RESOURCES, collected, strict=True))
+            total = sum(collected) if raw is not None else None
+            totals.update(total_credits=sum(credits.values()), total_collected=total)
             crew = {key + "_crew": round(sum(v[i] for v in gatherers) / len(gatherers), 2)
                     for i, key in enumerate(RESOURCES)}
             pending = dict(seat=seat, minute=minute, sample_ms=at, epoch=int(d["epoch"]),
@@ -120,7 +130,10 @@ def observations(lines, seat, through, fish, opponents=()):
             if rivals:
                 current = map(int, d["stock"].split("/"))
                 growth = sum(max(0, x - y) for x, y in zip(current, starting_stock, strict=True))
-                pending.update(total_credits=sum(credits.values()), used=sum(credits.values()) - growth,
+                # Discount growth resource by resource. A shrinking
+                # food stock cannot make unspent wood productive.
+                pending.update(credits_less_growth=sum(credits.values()) - growth,
+                               used=total - growth if total is not None else None,
                                workers_killed=kills if has_orders else None,
                                mine_deaths=mine_deaths if has_orders else None)
             gatherers.clear()
@@ -201,7 +214,7 @@ def main():
     mode.add_argument("--panel", action="store_true", help="pair mirror and prior games from minute 45")
     mode.add_argument("--reference", type=Path, help="require a matching playtest opening and opponent limits")
     parser.add_argument("--opponent", type=int, action="append", default=[],
-                        help="single log only, include stock-adjusted credits and citizen kills by this seat. Repeat for multiple opponents")
+                        help="single log only, include stock-adjusted collection, credits and kills by the specified opponent. Repeat for multiple opponents")
     parser.add_argument("--seat", type=int, default=1)
     parser.add_argument("--through", type=int, default=90, help="last 15-minute boundary")
     args = parser.parse_args()
