@@ -269,6 +269,12 @@ class ArchivedGames(unittest.TestCase):
             (root / "2-anchor.tar.zst").unlink()
             with self.assertRaisesRegex(ValueError, "missing game"), report.map_folder(root):
                 self.fail("incomplete map was scored")
+            (root / "1-anchor.tar.zst").unlink()
+            with report.map_folder(root, prior_only=True) as games:
+                self.assertEqual(sorted(p.name for p in games.iterdir()), ["1-mirror", "1-prior", "2-prior"])
+            (root / "2-prior.tar.zst").unlink()
+            with self.assertRaisesRegex(ValueError, "missing game"), report.map_folder(root, prior_only=True):
+                self.fail("missing second seat was scored")
 
 
 class Attribution(unittest.TestCase):

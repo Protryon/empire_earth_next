@@ -26,7 +26,8 @@ import woodline_alerts
 panel = generations.panel
 duel = panel.duel
 bank = panel.local_bank
-SLOTS = ((1, "mirror"), (1, "prior"), (2, "prior"), (1, "anchor"), (2, "anchor"))
+PRIOR_SLOTS = ((1, "mirror"), (1, "prior"), (2, "prior"))
+SLOTS = PRIOR_SLOTS + ((1, "anchor"), (2, "anchor"))
 MINUTES = (90, 120, 150)
 
 
@@ -475,9 +476,9 @@ def worker_sample(timeline, start):
                 epoch=readings[-1]["epoch"], army=readings[-1]["army"])
 
 
-def score_map(root, specs, seed, prices):
+def score_map(root, specs, seed, prices, *, prior_only=False):
     cfgs, starts, rows, cases = [], [], [], []
-    for seat, role in SLOTS:
+    for seat, role in PRIOR_SLOTS if prior_only else SLOTS:
         folder = root / f"{seat}-{role}"
         cfg = settings(folder, seed, seat, specs[seat, role])
         cfgs.append(cfg)
@@ -705,9 +706,9 @@ def unpack_game(stream, name, dest):
 
 
 @contextmanager
-def map_folder(folder):
-    """Score one map at a time, from ordinary directories or five .tar.zst files."""
-    slots = [f"{seat}-{role}" for seat, role in SLOTS]
+def map_folder(folder, *, prior_only=False):
+    """Score one map at a time, from ordinary directories or per-game .tar.zst files."""
+    slots = [f"{seat}-{role}" for seat, role in (PRIOR_SLOTS if prior_only else SLOTS)]
     if not any((folder / f"{name}.tar.zst").exists() for name in slots):
         yield folder
         return
@@ -728,22 +729,22 @@ def map_folder(folder):
         yield Path(tmp)
 
 
-def collect(root, output, seeds):
-    """Read the five local_duel directories for each seed and verify all policies."""
+def collect(root, output, seeds, *, prior_only=False):
+    """Read the selected local_duel directories and verify all policies in each game."""
     if not seeds or len(set(seeds)) != len(seeds):
         raise ValueError("expected distinct seeds")
-    specs = {k: expected(root, k[1], k[0]) for k in SLOTS}
+    specs = {k: expected(root, k[1], k[0]) for k in (PRIOR_SLOTS if prior_only else SLOTS)}
     prices = bank.exchange.prices()
     all_games, effects_rows = [], []
     reference = None
     for n in sorted(seeds):
-        with map_folder(root / "games" / str(n)) as folder:
+        with map_folder(root / "games" / str(n), prior_only=prior_only) as folder:
             cfg = read(folder / "1-mirror/config.json")
             runtime = (cfg["exe"], cfg["overlay"])
             if reference and reference != runtime:
                 raise ValueError(f"runtime changed on {n}")
             reference = runtime
-            games, cases = score_map(folder, specs, n, prices)
+            games, cases = score_map(folder, specs, n, prices, prior_only=prior_only)
         all_games.extend(games)
         effects_rows.extend(cases)
     output.mkdir(parents=True)
@@ -758,13 +759,15 @@ def main():
     parser.add_argument("root", type=Path, help="script directories and games/ (raw or .tar.zst), or games.csv with --read")
     parser.add_argument("output", nargs="?", type=Path, help="new directory for games.csv and effects.csv")
     parser.add_argument("--seeds", nargs="+", type=int)
+    parser.add_argument("--prior-only", action="store_true",
+                        help="score a predecessor mirror and both changed seats, without the historical opponent")
     parser.add_argument("--read", action="store_true", help="summarize a saved games CSV")
     parser.add_argument("--effects", type=Path, help="include paired measures from an effects CSV with --read")
     args = parser.parse_args()
     if args.effects and not args.read:
         parser.error("--effects requires --read")
     if args.read:
-        if args.output or args.seeds:
+        if args.output or args.seeds or args.prior_only:
             parser.error("--read takes a games CSV and optionally --effects")
         games = read_games(args.root)
         summarize(games)
@@ -775,7 +778,7 @@ def main():
     elif not args.output or not args.seeds:
         parser.error("need an output directory and --seeds to score raw or archived games")
     else:
-        collect(args.root, args.output, args.seeds)
+        collect(args.root, args.output, args.seeds, prior_only=args.prior_only)
 
 
 if __name__ == "__main__":
