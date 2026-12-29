@@ -1,0 +1,75 @@
+diff --git a/data/ai/classic_lua/militia.lua b/data/ai/classic_lua/militia.lua
+index e00038836f..e050afcbc9 100644
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1170,7 +1170,14 @@ end
+ local function ashore(rm, id, now)
+     rm.ashore = rm.ashore or {}
+     rm.ashore[id] = now + R.SHORE_REST_MS
+-    rm.shore_after = now + 12000
++    rm.shore_after = now + MILITIA_MS
++end
++
++-- The next ship can already be firing at a different crew. Leave
++-- a redirected worker three checks to get away or reach a new tree.
++local function exposed_cutter(view, rm, u)
++    return cutter(u) and (not rm.ashore or not rm.ashore[u.id]
++        or view.time >= rm.ashore[u.id] - R.SHORE_REST_MS + RECALL_MS)
+ end
+
+ local function shelter_cutters(view, memory, rm, exposed, ship)
+@@ -1179,7 +1186,7 @@ local function shelter_cutters(view, memory, rm, exposed, ship)
+     local ids = {}
+     for _, id in ipairs(ai.units{category="citizen", near={x, y, 3}}) do
+         local u = R.unit(id)
+-        if cutter(u) and near(u, x, y, 3) and R.d2(u.x, u.y, tx, ty) >= 5^2
++        if exposed_cutter(view, rm, u) and near(u, x, y, 3) and R.d2(u.x, u.y, tx, ty) >= 5^2
+                 and ai.reach(u.x, u.y, tx, ty) and R.travel_clear(memory, u, {x=tx, y=ty}, "return", true) then
+             ids[#ids+1] = id
+             if #ids == 4 then break end
+@@ -1349,7 +1356,7 @@ local function shore_watch(view, memory, rm)
+             local damage = (ship.attack or 0) * ai.damage(ship.type, "citizen")
+             for _, uid in ipairs(ai.units{category="citizen", near={ship.x, ship.y, (reach + 99) // 100}}) do
+                 local u = R.unit(uid)
+-                if cutter(u) and (u.hp or 0) > 0 and damage >= u.hp * 100
++                if exposed_cutter(view, rm, u) and (u.hp or 0) > 0 and damage >= u.hp * 100
+                         and R.d2(u.x, u.y, ship.x, ship.y) * 10000 <= reach^2
+                         and shelter_cutters(view, memory, rm, u, ship) then return true end
+             end
+diff --git a/tools/classic_ai/shore_watch_tests.lua b/tools/classic_ai/shore_watch_tests.lua
+index 124b7fbcad..cd3bf101f8 100644
+--- a/tools/classic_ai/shore_watch_tests.lua
++++ b/tools/classic_ai/shore_watch_tests.lua
+@@ -82,15 +82,21 @@ review()
+ assert(#moves == 1 and not rm.ashore and not rm.shore_after, "partial receipt cannot identify the moved workers")
+ accept = true
+ review()
+-assert(moves[#moves] == "1,9,10,11" and rm.shore_after == 52000)
++assert(moves[#moves] == "1,9,10,11" and rm.shore_after == 44000)
+ for id=1,12 do
+     local recalled = id == 1 or id >= 9 and id <= 11
+     assert(rm.ashore[id] == (recalled and 220000 or nil))
+ end
+ local n = #moves
++view.time = 44000
++review()
++assert(#moves == n+1 and moves[#moves] == "12", "the fifth cutter gets the next review")
++assert(rm.ashore[1] == 220000 and rm.ashore[12] == 224000)
+ view.time = 48000
+ review()
+-assert(#moves == n)
++assert(#moves == n+1, "all five are still moving")
++-- Use a fresh, unexposed worker for the job assignment below.
++rm.ashore[12], units[12].x = nil, 24
+
+ -- Other jobs are still available, including unfilled wood jobs.
+ local jobs, metal = {}, false
+@@ -180,7 +186,7 @@ end
+ blocked = 10
+ again(224000)
+ assert(table.concat(accepted,",")=="1,11" and moves[#moves]=="9,10")
+-assert(rm.shore_after==236000 and scans==1)
++assert(rm.shore_after==228000 and scans==1)
+ assert(rm.cutting[1].tree==safe and rm.cutting[11].tree==safe and not rm.cutting[9])
+ assert(R.gatherers(safe)==6 and R.gatherers(old_tree)==0)
+ local prior = #moves

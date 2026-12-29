@@ -1173,7 +1173,16 @@ end
 local function ashore(rm, id, now)
     rm.ashore = rm.ashore or {}
     rm.ashore[id] = now + R.SHORE_REST_MS
-    rm.shore_after = now + 12000
+    if now >= (rm.shore_after or 0) then rm.shore_after = now + RECALL_MS end
+    -- A late inland job cannot postpone the next ordinary rescue.
+    rm.shore_next = math.min(now + MILITIA_MS, rm.shore_after)
+end
+
+-- The next ship can already be firing at a different crew. Leave
+-- a redirected worker three checks to get away or reach a new tree.
+local function exposed_cutter(view, rm, u)
+    return cutter(u) and (not rm.ashore or not rm.ashore[u.id]
+        or view.time >= rm.ashore[u.id] - R.SHORE_REST_MS + RECALL_MS)
 end
 
 local function shelter_cutters(view, memory, rm, exposed, ship)
@@ -1182,14 +1191,15 @@ local function shelter_cutters(view, memory, rm, exposed, ship)
     local ids = {}
     for _, id in ipairs(ai.units{category="citizen", near={x, y, 3}}) do
         local u = R.unit(id)
-        if cutter(u) and near(u, x, y, 3) and R.d2(u.x, u.y, tx, ty) >= 5^2
+        if exposed_cutter(view, rm, u) and near(u, x, y, 3) and R.d2(u.x, u.y, tx, ty) >= 5^2
                 and ai.reach(u.x, u.y, tx, ty) and R.travel_clear(memory, u, {x=tx, y=ty}, "return", true) then
             ids[#ids+1] = id
             if #ids == 4 then break end
         end
     end
     if #ids == 0 then return end
-    -- On a second alarm give the cutter cover instead of another tree.
+    -- Between normal rescues, only accept a working tree inland.
+    local extra = view.time < (rm.shore_after or 0)
     local home = {}
     for _, id in ipairs(ids) do
         if not (rm.ashore and (rm.ashore[id] or 0) > view.time)
@@ -1199,6 +1209,8 @@ local function shelter_cutters(view, memory, rm, exposed, ship)
             home[#home+1] = id
         end
     end
+    -- False permits the ordinary land watch when no tree was safe.
+    if extra then return #home < #ids end
     ids = home
     if #ids == 0 then return true end
     local code, _, sent = R.return_crew(memory, ids, tx, ty)
@@ -1339,7 +1351,7 @@ end
 
 local function shore_watch(view, memory, rm)
     if not view.era or view.era < ERA.bronze or view.time % MILITIA_MS >= 1050
-            or view.time < (rm.shore_after or 0) or not view.town_x or view.town_x < 0
+            or view.time < (rm.shore_next or rm.shore_after or 0) or not view.town_x or view.town_x < 0
             or not memory.t.personality.naval_flee or memory.t.island or memory.t.planets or memory.t.deathmatch
             or view.stock.wood < R.SHORE_WOOD or #rm.lists.wood < rm.wanted.wood + 8 then return end
     local ships = ai.seen{enemy=true, armed=true, category="ship", near={view.town_x, view.town_y, 48}}
@@ -1352,9 +1364,11 @@ local function shore_watch(view, memory, rm)
             local damage = (ship.attack or 0) * ai.damage(ship.type, "citizen")
             for _, uid in ipairs(ai.units{category="citizen", near={ship.x, ship.y, (reach + 99) // 100}}) do
                 local u = R.unit(uid)
-                if cutter(u) and (u.hp or 0) > 0 and damage >= u.hp * 100
-                        and R.d2(u.x, u.y, ship.x, ship.y) * 10000 <= reach^2
-                        and shelter_cutters(view, memory, rm, u, ship) then return true end
+                if exposed_cutter(view, rm, u) and (u.hp or 0) > 0 and damage >= u.hp * 100
+                        and R.d2(u.x, u.y, ship.x, ship.y) * 10000 <= reach^2 then
+                    local sent = shelter_cutters(view, memory, rm, u, ship)
+                    if sent ~= nil then return sent end
+                end
             end
         end
     end

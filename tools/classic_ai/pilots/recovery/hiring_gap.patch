@@ -1,0 +1,29 @@
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -1857,6 +1857,26 @@
+         end
+     end
+     local requested = U.is_requested(memory, C.citizen) or U.is_requested(memory, C.female_citizen)
++    if view.time >= 14300000 and view.time % 5000 < 1026 then
++        local idle, clear, total, safe = 0, 0, 0, 0
++        for _, u in ipairs(U.producers(view, C.citizen, true)) do
++            local half = (R.class_of(u.type).size or 0) // 2
++            local x, y = u.x + half, u.y + half
++            local foes = #ai.seen{enemy=true, armed=true, near={x,y,8}, limit=1}
++            total = total + 1
++            if foes == 0 then safe = safe + 1 end
++            if u.queue == 0 then
++                idle = idle + 1
++                if foes == 0 then clear = clear + 1 end
++            end
++        end
++        local left = (memory.cp.next_attack or 0) - view.time
++        print(string.format("classic_lua recovery.check allowed=%d paid=%d requested=%d slots=%d target=%d workers=%d"
++            .. " alarm=%d armed=%d pause=%d sites=%d safe=%d idle=%d clear=%d",
++            um.enabled and 1 or 0, paid, requested and 1 or 0, room,
++            P.wanted_citizens(view, memory), U.workers(view, memory),
++            D.home_under_attack(memory) and 1 or 0, view.army_count, left, total, safe, idle, clear))
++    end
+     if room > 0 and not requested and paid == 0 and (um.enabled or rebuilding_workers(view, memory)) then
+         local missing = P.wanted_citizens(view, memory) - U.workers(view, memory)
+         if missing > 0 then

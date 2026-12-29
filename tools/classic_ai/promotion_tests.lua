@@ -95,7 +95,47 @@ settles, drawn = {2}, 1
 assert(pick(ERA.bronze)==2 and scans==0)
 enemies={{player=1, x=20, y=20}}
 assert(not pick(ERA.bronze), "do not hold hiring for a settlement under fire")
-towns, enemies = {}, {}
+-- At the early limit, allow one extra settlement serving at least
+-- a full mining crew. Do not draw a site or opt into the paid path.
+towns = {4,5}
+settles, enemies = {1,2,3}, {}
+units[6].px = nil
+workers = {[6]=6, [7]=4, [8]=3, [9]=30}
+local function extra(args)
+    scans, random = 0, 0
+    local v={era=args.era or ERA.copper, time=80000}
+    local m={t={personality={early_town_centers=2}, behavior={mining_limit=args.limit or 6},
+                deathmatch=args.dm, fills_garrison=not args.paid},
+             dispatch={time=v.time, alert=args.alert}, civ={}}
+    R.begin_step(v)
+    town(v,m)
+    assert(random==0, "no new random draw when asking for a busy mine")
+    return m.civ.garrison
+end
+assert(not extra{}, "the grant needs the engine hook")
+ai.garrison_fill = function() error("no orders without a crew") end
+assert(extra{}==2, "rank active gold and iron together")
+assert(not extra{paid=true} and scans==0)
+assert(not extra{dm=true} and scans==0)
+assert(not extra{era=ERA.stone} and scans==0)
+assert(not extra{alert=80001} and scans==0)
+assert(not extra{limit=0} and scans==0)
+assert(not extra{limit=8}, "do not count exhausted mines")
+towns = {4,5,10}
+assert(not extra{} and scans==0, "at most one above the usual cap")
+towns, settles = {4,5}, {1}
+assert(extra{}==1, "a single candidate still has to earn the exception")
+workers[6] = 5
+assert(not extra{}, "no fallback to a lightly worked site")
+workers[6], settles, enemies = 6, {1,2,3}, {{player=3, x=20, y=20}}
+assert(extra{}==1, "reject a threatened site before ranking")
+enemies = {}
+reached = false
+assert(extra{}==1)
+reached = true
+ai.garrison_fill = nil
+
+towns, enemies, settles = {}, {}, {2}
 U.is_requested = function() return true end
 U.workers = function() return 1 end
 assert(pick(ERA.prehistoric)==2, "a safe first town can still promote with citizens queued")

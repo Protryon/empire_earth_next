@@ -383,3 +383,174 @@ ending at `ceil((at_ms + 600000) / 1000) + 2` seconds. Run
 `release_panel.knockout(original, trial, seat, kind, release_panel.bank.exchange.prices())`
 on the original and removal game directories as Python paths. It
 verifies the exact edit, the opponent, settings and shared history.
+
+## Hiring while the army stays home
+
+In the worker benchmark reported in `edab2a8d34`,
+five seats had a purchase pause with recent civilian losses
+and fewer than 24 armed troops. One town went about 29 game
+minutes without paying for a citizen. Its attack timer had
+expired, but dispatch kept the army home. Normal hiring waits
+for a later attack timer. In that time it never had **both**
+the twenty missing workers and the sixteen land units needed
+for the [existing exception](#december-28-removal-tests).
+
+Try one citizen at a time on top of `0d2064827f`. Require Bronze
+or later, land jobs, a home alarm and an attack overdue by at
+least a minute. Keep the shortfall of twenty, minimum 500 food,
+ordinary affordability checks and the requirement that nobody
+is training or waiting for a citizen. When the town has fewer
+than sixteen armed land units, require an idle center with no
+visible armed enemy within eight tiles of its center. Use
+the ordinary choice among the clear ones. Discard an unpaid
+request immediately. Leave the reserve release rule unchanged.
+
+Use the same engine, scripts and opponent as that benchmark.
+Replay player two on 51002, 51013, 51026 and 51031 to minute
+146, 195, 276 and 247 respectively. Also play 51026 seat one
+through minute 216. Check 51018 seat two through minute 110
+as a comparison. Repeat with metering. Require unchanged
+checks and commands before the first difference. Keep quiet
+cases and check if the first change is a paid hire. Within
+five and ten minutes, follow new recruits, deliveries, losses
+and strength. At twenty minutes compare remaining workers,
+civilian losses and army. Credit a recovery when actual hires
+lead to more working citizens and deliveries. Check whether
+the new hires die before making any delivery. These starts
+are deliberately hard. Require a useful effect on multiple
+maps before testing more widely.
+
+### Try a short round at several centers
+
+In the single-hire trial on 51013 seat two, the first extra
+order came at 11,025,341 ms. The original alarm cleared for
+eleven seconds just over a minute later. The trial's alarm
+stayed active. In ten minutes the original paid for 108 new
+citizens. The trial paid for 24, including three from the
+new exception. Its other 21 purchases used the one-at-a-time
+recovery rule even after the army passed sixteen. A town
+with many idle centers could work much faster.
+
+Replay the same six cases against the same baseline. Keep the
+same safety, employment, budget and population checks. When
+the alarm keeps an attack overdue and normal hiring is off,
+allow up to four idle centers to accept one worker each, even
+if the town already has sixteen or more troops. Each center
+in this round needs a clear exit. Drop unpaid places, including
+the rest of a round after a refused order. Keep the previous
+reserve exception for individual hires. Never spend a reserve
+on a batch.
+
+Check the first additional orders and the same five, ten and
+twenty minute windows as before. Show the original single-hire
+clock too if the first difference moves. Follow soldiers as
+well as workers and check individual outcomes before using
+the results to select a policy. These are still development
+games.
+
+### Retain the existing hire during a promotion
+
+The first four-center attempt (superseded) had a queue error.
+On 51013 player two, at 4,818,041 ms, a Town Center promotion
+was delaying the ordinary recovery request. The new rule
+withdrew the whole batch. The original kept one place and paid
+for it at 4,837,535 ms. That missing order was the first change,
+over 90 minutes before the trial's first paid batch. Keep the
+failed case separate and repeat the six comparisons. A unit
+test now requires the original place and its 50 food on the
+ledger until it can train. Check a refusal as well as a
+promotion. A request that exists only because of the new rule
+must still expire if it could not be paid immediately.
+
+### Check the corrected round on fresh games
+
+Freeze the [four-center trial](../../tools/classic_ai/pilots/recovery/sheltered_crew.patch) against `1088815175`. The sole script
+difference is the purchasing change. The development runs
+already show that a clear exit does not guarantee a safe job.
+In one town the round kept many more people working. Another
+hired 86 workers during twenty minutes of fighting and suffered
+50 more civilian deaths. Check whether the replacement labor
+pays for itself before making the change standard.
+
+Use maps 51401–51424, Prehistoric on Small Continental at Medium,
+balanced, random civilizations. Use Standard High on remainders
+zero and three modulo four, Standard Low otherwise. Run the
+released mirror and change each seat separately against the same
+release. Use PGO simulator `9ec10009657f`, the [release
+settings](CLASSIC_RELEASE_WORKERS.md) and ordinary random draws.
+Check scripts, opening bonuses, command prefixes and ticks. Keep
+all games through victory or minute 300. Report errors separately
+and keep unchanged starts in the overall count.
+
+The primary measure is the mean of the two seat results on each
+map, scoring a win as +1, a loss as −1 and an unresolved game as
+zero. Show counts, median, mean, sensitivity to any one map,
+and the bottom quarter. Inspect whether a delay in defeat leaves
+a functioning town. At five, ten and twenty minutes from the
+first different order, compare hired citizens, surviving workers,
+military strength, civilian losses, nonwood deliveries, military
+exchange and other spending. Count a window only if both games
+reached it. Also report early finishes. Treat a decline in the
+army or a surge of hires into lethal jobs without added production
+as a reason to refine the rule. Look for recovery in several
+towns and a favorable match result before adopting it.
+
+### What the replacement citizens did
+
+In the six development games, [one hire](results/classic_quiet_hires_single.csv)
+helped 51026 seat two go from twelve to 36 workers in the twenty-minute
+comparison, with 1,556 additional resources delivered excluding wood.
+It was too slow on 51013. The [corrected round](results/classic_quiet_hires_recovery.csv)
+changed four of the six games, each first at a paid worker order.
+Only three pairs lasted twenty minutes beyond it.
+
+| Map and seat | Workers | Armed land units | Combat deaths of workers | Deposits excluding wood |
+| --- | ---: | ---: | ---: | ---: |
+| 51013 p2 | 85 → 127 | 14 → 38 | 109 → 27 | 11,951 → 14,082 |
+| 51026 p2 | 12 → 46 | 1 → 16 | 12 → 62 | 2,831 → 5,298 |
+| 51026 p1 | 55 → 56 | 9 → 20 | 26 → 42 | 5,157 → 5,974 |
+
+The 51013 comparison starts with the first additional purchase at
+10,285,595 ms. The trial kept the ordinary place and paid three more.
+On 51002 p2 the same single order as in the first trial brought defeat
+108 seconds closer. Neither 51031 p2 nor 51018 p2 changed.
+
+The [orders](results/classic_quiet_hires_offers.csv) covered 156 paid
+places. We matched 155 to nearby [births](results/classic_quiet_hires_people.csv)
+within a minute and before the next order. Shared queues mean the
+cohort can include ordinary hires. On 51026 p2, 80 matched workers
+had five minutes of follow-up. Of these, 53 delivered something and
+24 died to enemy fire, including 22 before any delivery. All 22
+started clear of visible threats at the exit. One cutter sent to a
+tree near (71, 45) from (88, 44) actually went through (76, 52)
+into tanks. A safe exit says little about the journey to the job.
+
+### Results on 24 independent maps
+
+The [72 games](results/classic_quiet_hires_games.csv) completed without
+a script or budget failure. Both seats of the released mirror give 21
+wins, 21 losses and six time limits. With one seat changed at a time,
+the trial had 21 wins, 23 losses and four time limits. The [map comparison](results/classic_quiet_hires_effects.csv)
+had zero gains, 23 ties and one loss. Mean change was −0.042,
+median zero, bottom six mean −0.167, range after leaving out one map
+−0.043 to zero. Both former time limits on 51401 turned into losses.
+At 150 minutes the trial had four wins and four losses. At 210 it
+had nineteen of each. The final difference came later.
+
+In sixteen seats the first changed command hired a worker. Thirty-two
+matched throughout. Here are sums across the [paired windows](results/classic_quiet_hires_windows.csv)
+that both games reached after that order. Each row has a different
+population. Eleven pairs ended before twenty minutes of follow-up.
+
+| Minutes | Pairs | Workers | Armed land | Hires | Worker deaths | Nonwood deliveries | Raw exchange | Army spending |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 | 14 | 508 → 613 | 82 → 105 | 196 → 296 | 194 → 201 | 16,589 → 16,427 | −1,140 → +1,955 | 20,935 → 21,325 |
+| 10 | 11 | 384 → 481 | 69 → 79 | 236 → 349 | 298 → 314 | 26,093 → 27,630 | −2,855 → −7,995 | 27,685 → 39,770 |
+| 20 | 5 | 405 → 336 | 49 → 44 | 487 → 350 | 374 → 314 | 40,386 → 42,314 | −5,550 → −9,065 | 34,290 → 36,720 |
+
+Keep this as a trial. The five-minute population increase is repeatable
+but the extra workers often cannot reach useful jobs. The only map
+that moved the final score explains the whole match difference.
+The twenty-minute median was ten fewer workers and 330 fewer nonwood
+deliveries despite the positive delivery total. A better recovery
+needs a reachable workplace, especially after losing the perimeter.

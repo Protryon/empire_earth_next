@@ -181,6 +181,17 @@ class CoverageCheck(unittest.TestCase):
         self.assertEqual((rows[1]["air_launched"], rows[1]["air_moving"], rows[1]["air_engaged"]), (2, 1, 1))
         self.assertEqual(rows[2]["air_engaged"], 0)
 
+    def test_flight_meter_can_first_see_a_parked_plane_on_the_order_tick(self):
+        roster = coverage.Flights()
+        for uid, ms in ((1, 4000), (2, 4000), (3, 4000), (4, 4001)):
+            roster.explore(ms, uid)
+            if uid == 3:
+                roster.explore(ms, 12)
+            row = dict(id=uid, unit="sp15_space_fighter", x=3, y=7)
+            roster.sample(ms + int(uid == 2), dict(row, inside=27))
+            roster.sample(ms + (30001 if uid == 4 else 5000), dict(row, inside=0))
+        self.assertEqual({uid for uid, _ in roster.scouts}, {1, 3})
+
     def test_scout_requires_a_recent_parked_observation_before_its_order(self):
         roster = coverage.Flights()
         for uid in range(1, 6):
@@ -222,6 +233,24 @@ class CoverageCheck(unittest.TestCase):
         self.assertEqual((row["field_manual"], row["field_automatic"]), (0, 7))
         self.assertEqual((row["field_unupgraded"], row["field_wanted"]), (2, 1))
 
+    def test_collection_includes_robotic_food_but_never_sums_the_cumulative_series(self):
+        samples = [
+            (30000, dict(got="30/0/15/5/2", collected_total="10/0/15/5/2")),
+            (60000, dict(got="11/7/0/0/9", collected_total="21/7/15/5/3")),
+        ]
+        values = coverage.resources_at_finish(samples)
+        self.assertEqual(values["credits_food"], 41)
+        self.assertEqual(values["credits_iron"], 11)
+        self.assertEqual([values["collected_" + k] for k in ("food", "wood", "stone", "gold", "iron")],
+                         [21, 7, 15, 5, 3])
+
+    def test_older_matches_have_no_collection_statistic(self):
+        row = coverage.resources_at_finish([(1000, dict(got="37/4/20/0/2"))])
+        self.assertIsNone(row["collected_food"])
+        self.assertEqual(row["credits_food"], 37)
+        with self.assertRaises(ValueError):
+            coverage.resources_at_finish([(1000, dict(got="1/2/3/4/5", collected_total="1/2/3/4"))])
+
     def test_farm_income_includes_food_credited_outside_deposits(self):
         sample = dict(result="0", stock="10/99/1/1/1", buildings="2", citizens="5", army="3", unfinished="1")
         vals = coverage.farm_economy([(30000, dict(sample, got="11/20/10/5/1")),
@@ -234,6 +263,27 @@ class CoverageCheck(unittest.TestCase):
         ]
         rows = coverage.activity(orders, [1, 2], False)[0]
         self.assertEqual((rows[1]["granaries"], rows[2]["granaries"], rows[2]["citizen_deaths"]), (1, 0, 1))
+
+    def test_promoted_worker_with_an_old_fighter_hit_is_not_a_kill(self):
+        # 50608, first seat. The stored attacker survived the garrison transfer.
+        lines = [
+            "EE-AI 3618220 p2 next next.death unit=citizen x=-10000 y=-10000 killer=1:sp15_space_fighter:o",
+            "EE-AI 3618221 p2 next next.death unit=female_citizen x=14 y=21 killer=1:sp15_space_fighter:o",
+            "EE-AI 3618222 p2 cp unit.death unit=inf15_watchman killer=1:sp15_space_corvette:s",
+            "EE-AI 3618223 p2 - next.death unit=citizen x=12 y=24 killer=-1:-:-",
+            "EE-AI 3618224 p1 cp unit.death unit=sp15_space_fighter killer=2:b_aa15_missile_tower:b",
+            "EE-AI 3618225 p1 cp unit.death unit=sp15_space_fighter killer=-1:-:-",
+            "EE-AI 3618226 p1 cp unit.death unit=sp15_space_carrier killer=2:sp15_capital_ship:s",
+            "EE-AI 3618227 p2 cp unit.death unit=sp15_space_corvette killer=2:sp15_capital_ship:s",
+        ]
+        rows, _ = coverage.activity(lines, [1, 2], False)
+        self.assertEqual(rows[2]["citizen_deaths"], 2)
+        self.assertEqual(rows[2]["citizen_combat_deaths"], 1)
+        self.assertEqual(rows[2]["citizens_off_map"], 1)
+        self.assertEqual((rows[1]["space_kills"], rows[1]["space_worker_kills"]), (2, 1))
+        self.assertEqual((rows[1]["space_losses"], rows[1]["space_combat_losses"]), (2, 1))
+        self.assertEqual((rows[2]["space_kills"], rows[2]["space_worker_kills"]), (1, 0))
+        self.assertEqual((rows[2]["space_losses"], rows[2]["space_combat_losses"]), (1, 0))
 
     def test_paid_queues_use_accepted_quantities_and_the_same_window(self):
         receipts = []

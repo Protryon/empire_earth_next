@@ -4198,7 +4198,7 @@ end
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- the garrison and the fortress (ChooseGarrison / ChooseFortress / FillGarrison): a random settlement connected to the
--- town (economy.early_town_centers: none before the Bronze Age while that many centres stand) filled with idle
+-- town (early_town_centers limits promotions before Bronze, except one active Copper mine) filled with idle
 -- citizens, its upgrade to a town centre; a random town centre into a capitol (not before the Bronze Age with
 -- early_town_centers). On island and planets maps a town centre hires its garrison (citizens trained for the room)
 -- and any available citizen fills it, a gatherer too
@@ -4369,8 +4369,8 @@ end
 -- The search includes a mine two tiles across and four along.
 local MINE_RANGE_SQ = 20 * 100 * 100  -- positions in hundredths of a tile
 
-local function mine_site(view, candidates, original)
-    if view.era < ERA.copper or #candidates < 2 then return original end
+local function mine_site(view, candidates, original, minimum)
+    if view.era < ERA.copper or (#candidates < 2 and not minimum) then return original end
     local mines = {}
     for _, kind in ipairs({"gold", "iron"}) do
         for _, id in ipairs(ai.resources{kind=kind}) do
@@ -4398,7 +4398,10 @@ local function mine_site(view, candidates, original)
             if n > score or (n == score and id == original) then best, score = id, n end
         end
     end
-    if best ~= original then
+    if minimum then
+        if not best or score < minimum then return end
+        print(string.format("classic_lua town.copper store=%d workers=%d", best, score))
+    elseif best ~= original then
         print(string.format("classic_lua town.mine store=%d workers=%d original=%d", best, score, original))
     end
     return best
@@ -4426,9 +4429,16 @@ local function choose_garrison(view, memory)
         return
     end
     local early = memory.t.personality.early_town_centers or 0
+    local extra
     if early > 0 and view.era < ERA.bronze then
-        if #ai.units{type = C.town_center} + #ai.units{type = C.capitol} >= early then
-            return
+        local count = #ai.units{type = C.town_center} + #ai.units{type = C.capitol}
+        if count >= early then
+            if count > early or view.era ~= ERA.copper or memory.t.deathmatch or D.home_under_attack(memory) then return end
+            -- A full crew would take five workers off their jobs.
+            -- Only extend the cap for Classic's usual garrison rule.
+            if not memory.t.fills_garrison or not ai.garrison_fill then return end
+            extra = T.b(memory, "mining_limit")
+            if extra < 1 then return end
         end
     end
     local tx, ty = R.town(view)
@@ -4453,7 +4463,14 @@ local function choose_garrison(view, memory)
     end
     -- Try the usual choice first. If the crew cannot approach safely,
     -- try the other sites without drawing again or rescanning the mines.
-    local first = mine_site(view, candidates, candidates[ai.random(1, #candidates)])
+    local first
+    if extra then
+        first = mine_site(view, candidates, nil, extra)
+        if not first then return end
+        candidates = {first}
+    else
+        first = mine_site(view, candidates, candidates[ai.random(1, #candidates)])
+    end
     for k, id in ipairs(candidates) do
         if id == first then
             candidates[1], candidates[k] = id, candidates[1]
