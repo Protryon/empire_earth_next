@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| Staff additional safe mines, advance on town readiness and fill affordable jobs | `0b66fb7915`, `57dd6f44de`, `116d4d1b97` | [24 fresh maps](CLASSIC_OPENING_MINES.md#second-confirmation) | Default. 23 wins, 20 losses and 5 unresolved. Earlier Bronze and more iron, with a food risk under attack. |
 | Measure idle citizen production and trace iron receipts | Analysis | [Eight unchanged openings and a 16-map budget replay](CLASSIC_OPENING_BUDGET.md) | Keep the scoring tools. The main hold was the age reserve. |
 | Dodge a newly blocked walk to a tree | Trial patch | [Four exposed seats](CLASSIC_CUTTER_CROSSINGS.md) | Keep the current orders. One delivery was recovered, with no lasting survival gain. |
 | Measure the cumulative change since the external review | `1088815175` vs `09e4c3a36e` | [16 maps, 48 games](CLASSIC_REVIEW_MATCH.md#results-through-300-minutes) | 14 wins, 12 losses and six time limits. Only four map scores changed. The result remains inconclusive. |
