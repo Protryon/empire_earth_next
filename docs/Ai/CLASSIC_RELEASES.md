@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| Raise the job ceiling and require cover for distant crews | `2498f771d3`, `449e2989d7`, `153dd2fa8d` | [24 duel maps and 16 three-player maps](CLASSIC_OUTPOST_CREWS.md#results) | Default. Duels tied with 4.1% less iron. At 400 per player, 6.3% more spending after stock growth. At 600, 11.8 fewer citizens killed per game and 16.8% less total strength. |
 | Survey home mines, fund fishing and establish four granaries’ worth of farms | `8d67b08240`, `6054b1450c` | [24 fresh maps](CLASSIC_FARM_TRANSITION.md#results) | Default. 27 wins, 14 losses and 7 open. At 90 minutes food +18.3%, staffed plots 39.6 → 52.2 and Bronze 42 → 46 of 48. | |
 | Recheck the opening against two older generations | `d2b068eebd` | [16 fresh maps per opponent](CLASSIC_PACE_PANEL.md#results) | 32–0 against the campaign start. 17 wins, 11 losses and 4 open against the review. More metal, later farms. | |
 | Promote safe fully worked mines during hiring and protect Copper food | `2b4c11ec80`, `2b327788a1`, `7f5a299617`, `150453bbfa` | [24 fresh maps](CLASSIC_WORKED_MINES.md#results-on-fresh-maps) | Default. 23 wins, 17 losses, 8 capped. At 90 minutes iron +17.2%, gold +18.6%, army +15.2 and citizens killed −9.8 per seat. |
