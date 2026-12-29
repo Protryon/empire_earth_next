@@ -1,0 +1,144 @@
+diff --git a/data/ai/classic_lua/explore.lua b/data/ai/classic_lua/explore.lua
+index 202b4141f9..4f5b8a6dbf 100644
+--- a/data/ai/classic_lua/explore.lua
++++ b/data/ai/classic_lua/explore.lua
+@@ -222,6 +222,38 @@ function M.search_water(memory)
+     end
+ end
+
++-- The scout budget can stay closed well after the first fighter is
++-- delivered. Fly a spare from its carrier without recruiting from a
++-- group, taking a field unit or asking strategy to buy anything.
++local function launch_spare(view, memory, ex)
++    if view.era ~= ERA.space or memory.t.deathmatch or (memory.t.space_tiles or 0) == 0 then return end
++    local room = T.b(memory, "num_sea_explorers")
++    if room == 0 then return end
++    local dock = U.class_tech(view, "b_space_dock")
++    if not dock or not dock.researched or dock.obsolete then return end
++    local class = T.C.space_fighter
++    for _, id in ipairs(ex.ids) do
++        local u = R.unit(id)
++        if u and ai.class(u.type).domain == "space" then
++            if u.type == class and u.action == "inside" then
++                ai.explore({id})
++                R.touch(id)
++            end
++            room = room - 1
++        end
++    end
++    if room <= 0 then return end
++    local id = parked_scout(memory, class)[1]
++    if not id or ai.take({id}) ~= 1 then return end
++    if ai.explore({id}) == "ok" then
++        ex.ids[#ex.ids + 1] = id
++        print(string.format("classic_lua scout.launch id=%d", id))
++    else
++        ai.release({id})
++    end
++    R.touch(id)
++end
++
+ function M.step(view, memory)
+     local cp = memory.cp
+     local ex = memory.ex
+@@ -247,7 +279,10 @@ function M.step(view, memory)
+         end
+     end
+     ex.ids, ex.interrupted = keep, interrupted
+-    if not active then return end
++    if not active then
++        launch_spare(view, memory, ex)
++        return
++    end
+     ex.next = view.time + 30000
+     local land, sea, air, space = 0, 0, 0, 0
+     for _, id in ipairs(ex.ids) do
+diff --git a/data/ai/classic_lua/purchasing.lua b/data/ai/classic_lua/purchasing.lua
+index d910efcb01..f389c2f9a9 100644
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -666,7 +666,7 @@ end
+ -- A dock can train a warship or a carrier. A carrier still needs a
+ -- fighter. Protect one requested pair until the carrier is paid for,
+ -- then only the fighter. Stop when a combat ship is paid for or active.
+-local SPACE_FIGHTER = "sp15_space_fighter"
++local SPACE_FIGHTER = C.space_fighter
+ local combat_ships = {"sp15_space_corvette", "sp15_capital_ship", SPACE_FIGHTER}
+ local function first_hull(view, memory, waiting)
+     if U.count(C.space_dock) == 0 and not B.is_queued(memory, C.space_dock) then return end
+diff --git a/data/ai/classic_lua/tune.lua b/data/ai/classic_lua/tune.lua
+index a93fc839e3..7ee00b19b4 100644
+--- a/data/ai/classic_lua/tune.lua
++++ b/data/ai/classic_lua/tune.lua
+@@ -45,6 +45,7 @@ M.C = {
+     cyber_lab = "b_cyber_laboratory",
+     space_dock = "b_space_dock",
+     space_carrier = "sp15_space_carrier",
++    space_fighter = "sp15_space_fighter",
+     fish = "res_fish",                      -- 0x13b
+     robotic_farm = "b_robotic_farm",        -- 0x33a
+     priest_tower = "b_priest_tower",
+diff --git a/tools/classic_ai/scout_patrol_tests.lua b/tools/classic_ai/scout_patrol_tests.lua
+index 56d3f8db9c..0cf30a4345 100644
+--- a/tools/classic_ai/scout_patrol_tests.lua
++++ b/tools/classic_ai/scout_patrol_tests.lua
+@@ -172,6 +172,59 @@ assert(hangar("space", true, true, {12,13}) == 13)
+ assert(hangar("air", false, true, {12}) == nil)
+ assert(hangar("air", false, false, {12}, true) == 19)
+ assert(hangar("space", false, false, {12}) == nil)
++-- Budget closed. Only an unreserved fighter already parked on a
++-- carrier may fly. Refusing the order must return it to the engine.
++do
++    local name = "sp15_space_fighter"
++    local t = {space_tiles=100, behavior={num_sea_explorers=1}}
++    local group = {air=true, slots={{c=name}}}
++    local r = {me=1, cp={explore_enabled=false}, t=t, army={groups={group}}}
++    local s = {time=30000, era=ERA.space}
++    local offers, sent, released, accept, parked = {7}, 0, 0, false, true
++    function ai.class(n) assert(n == name) return {domain="space"} end
++    function ai.units(q)
++        assert(q.type == name and q.held == "engine" and q.action == "inside")
++        return offers
++    end
++    function ai.unit(id)
++        assert(id == 8)
++        return {id=id, type=name, player=1, action=parked and "inside" or "explore"}
++    end
++    function ai.take(ids) assert(#ids == 1 and ids[1] == 8) return 1 end
++    function ai.release(ids) assert(ids[1] == 8) released = released + 1 end
++    function ai.explore(ids)
++        assert(ids[1] == 8)
++        sent = sent + 1
++        return accept and "ok" or "refused"
++    end
++    local function step()
++        R.begin_step(s)
++        X.step(s, r)
++        assert(not s.needs or not s.needs.scouts)
++        s.time = s.time + 30000
++    end
++    step()
++    offers = {7,8}
++    t.deathmatch = true
++    step()
++    t.deathmatch = false
++    t.space_tiles = 0
++    step()
++    assert(sent == 0 and #r.ex.ids == 0)
++    t.space_tiles = 100
++    step()
++    assert(sent == 1 and released == 1 and #r.ex.ids == 0)
++    accept = true
++    step()
++    assert(r.ex.ids[1] == 8 and sent == 2)
++    parked = false
++    step()
++    assert(#r.ex.ids == 1 and sent == 2)
++    parked = true
++    step()
++    assert(#r.ex.ids == 1 and sent == 3)
++end
++
+ -- There is a ship left to find on 49011. No opponents are in
+ -- sight and the ordinary scout budget is off. Only spare hulls
+ -- are eligible, even if a building or a guard blocks the patrol.

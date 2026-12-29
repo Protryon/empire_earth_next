@@ -477,3 +477,143 @@ The first town on 48568 recovered from its land losses. The other
 player overturned a defeat. On 48570 the changed player had launched
 no carrier fighters by minute 45. We cannot price a carrier from
 these outcomes. They come from just two maps selected for activation.
+
+## A paid fighter and a closed scout budget
+
+On Standard Low, 50601 player two bought one fighter. The carrier
+held it for the last 33 minutes of a 90-minute game. Replaying with
+the flight meter gave the original commands and simulation checks.
+In a second repeat, every one of the 66 half-minute observations
+with a fighter showed the same situation. The engine had one spare,
+the army had no matching slot and there was room for one space
+explorer. The scout budget was closed. There was no flight.
+
+In the development replay with `995a36f9c0`, the existing fighter
+first appeared inside at 3,400,527 ms, accepted an explore command
+at 3,420,957 ms and appeared outside at 3,425,043 ms. The enemy
+subsequently named it in a hit report. This one example cannot
+measure how often the problem occurs.
+
+### Standard flight check
+
+Compare **`bc1d4828f5`** against **`d497302689`**. Both have
+the same [Standard ship budget](CLASSIC_COVERAGE.md#standard-ship-plan)
+and the local plot builder. During a scout purchase pause, allow a
+spare parked space fighter to explore. Preserve the existing scout
+cap and army reservations. If the engine refuses, return ownership.
+Leave aircraft in the field, other domains and Deathmatch alone.
+Make no new purchases. Retry with an existing scout that has docked.
+
+Use [the coverage runner](../../tools/classic_ai/coverage_check.py)
+with `--match-opponent-civ`. For 51201–51212 play Hard Small
+Planets Earth for 90 minutes from the Space Age, alternating Standard
+Low and High. Keep both seats of the mirror, swap one at a time and
+repeat all games under the flight meter. Play four controls, 51213–51216,
+on the same Deathmatch and Continental settings as 50613–50616.
+Require equal opening bonuses, verified scripts, commands, simulation
+checks and results between original and profiled repeats. Confirm
+that any changed order first launches an available fighter. Retain
+interrupted games separately. Use the same PGO simulator and tracing
+as the Standard purchase comparison.
+
+Use every valid map and average its two seats. Count seats that
+launch at least one parked **space scout**, using an accepted order
+between an inside sample and an outside sample within the [previous
+limits](#check-before-rollout). Report every launch, movement,
+hits, lingering aircraft and actual losses too. Require improvement
+on more than one map after keeping existing flights in the count,
+no changed orders on the controls, and check that army flights do
+not repeatedly disappear. Show signs, mean, median, sensitivity to
+one map, income and deaths. A better launch rate alone says nothing
+about victories. If too few fighters appear, extend the same check
+on fresh maps before deciding.
+
+### Results for spare Space fighters
+
+The extra order got fighters into the air. **Keep it as a trial**
+while we address the losses to missile towers. Of the ten fighters
+that first received a different order, eight died in the trial,
+up from three in the same positions. Six of the ten also flew
+eventually under the old rule. Some of the new orders simply sent
+a fighter out sooner.
+
+On 51203 and 51207, a newly arrived fighter was first sampled
+inside its carrier at the exact time of the accepted exploration
+order. The flight meter runs after strategy. Reading in file order
+missed both, because the command came first. The
+[report](../../tools/classic_ai/coverage_check.py) now accepts
+an inside sample for the same player and unit at the same game
+timestamp, in either order. It still requires an outside position
+within 30 seconds. Counting only earlier log lines would give
+12 → 18 scout departures and three → five other departures.
+The correction changes neither the number of seats with at least
+one scout nor the total number of departures.
+
+| Across the 24 tested seats | Usual flights | Spare allowed |
+| --- | ---: | ---: |
+| Seats launching a parked Space scout | 8 | 11 |
+| Fighters observed inside | 21 | 24 |
+| Fighters launched and moving | 15 | 23 |
+| Of those, scouts | 12 | 20 |
+| Of those, other flights | 3 | 3 |
+| Fighters with a recorded hit | 14 | 21 |
+| Scouts with a recorded hit | 12 | 19 |
+| Fighter training orders in units | 22 | 25 |
+| Kills by fighters, including workers | 12 | 40 |
+| Of those, workers | 6 | 12 |
+| Military value destroyed by fighters | 1,940 | 4,270 |
+| Fighters lost to enemy fire | 12 | 19 |
+| Military value destroyed less fighter losses | −2,260 | −2,380 |
+| Own civilian deaths to enemy fire | 858 | 755 |
+| Enemy civilian deaths to our fire | 858 | 878 |
+| Stock credits excluding wood | 986,223 | 994,470 |
+| Spending on soldiers | 609,273 | 603,228 |
+| Military exchange, all units | 0 | −9,050 |
+| Exchange adjusted for both incomes | 0 | −5,874 |
+
+Three maps gained a seat launching a scout, nine tied and none
+lost one. The mean change in the fraction of seats was +0.125,
+median zero. Removing one map gives +0.091 to +0.136 and the
+two-sided sign probability is 0.25. Counting individual launched
+fighters, six maps gained and six tied. The mean increase per seat
+was 0.33, the median 0.25 and the sign probability 0.031. There
+was no loss of ordinary departures on any map.
+
+Every fighter death on either side of the comparison was to a
+missile tower. Each replacement costs 350 at list prices. The
+first ten fighters affected by the change destroyed 1,080 → 2,110
+of identifiable military value, leaving +30 → −690 after losses.
+Over the first five minutes, nine had complete observation.
+Two → six died for 680 → 650 of military value destroyed.
+A worker death names the class of the attacker but can lack the
+attacker ID. Count those kills in the full totals only.
+
+The last two maps accounted for 22 of the 28 extra fighter
+kills. On 51211 one town also lost 69 fewer workers. Removing
+that map still saves 34 workers across all the others. The
+whole-army exchange fell on six maps, rose on three and tied on
+three, with a mean of −377 and a median of −87.5 per seat.
+The mean stayed negative on removing any one map. The adjusted
+exchange had a median of zero. Stock credits include automatic
+food and can include refunds. Only 51208 ended with a winner
+and the same seat won all three games. The spare flights are
+worth keeping for a test of how to avoid defended approaches.
+
+Ten first changes were accepted orders to explore. All eight
+control seats were unchanged. All 48 games and 48 metered repeats
+passed the comparison, covering 253,563 checks and 329,886
+commands in ordinary games. Maximum instruction counts for
+initialization, micro and strategy were 1,600, 115,355 and
+887,957 respectively.
+
+The [seats](results/classic_spare_fighters.csv) include controls.
+The [fighter details](results/classic_spare_fighters_pilots.csv)
+exclude controls. Use `a` for the original and `b` for the
+[trial](../../tools/classic_ai/pilots/recovery/spare_fighters.patch).
+The `strict` fields retain the earlier file-order count. A number
+after the prefix in the fighter table measures that many minutes
+from the first different order for the same fighter ID. Zero runs
+to the common finish. With no number the totals cover all fighters.
+The last parked time uses only samples strictly before the order,
+so it is blank for the first changed fighter on 51207. Times are
+in milliseconds.
