@@ -232,20 +232,30 @@ The [matching reports](results/classic_pace_irrigation_restricted_orders.csv)
 use `control` for the paid predecessor and `before_fix` for the first
 Irrigation version. Both compare against the corrected version.
 
+The first report used total positive stock credits in this section.
+These include [queue refunds](CLASSIC_GAME_6_REMATCH.md#distinguishing-food-collection-from-queue-refunds).
+The corrected tables keep these columns and add the simulator's
+cumulative collection series. The duel delivery, command and timing
+results above are unchanged.
+
 * The Game 6 start reached Copper at minute 42.77 on all three.
   Construction began at 47.87 on the control, 52.00 before resolving
   the budget conflict and 43.68 after. Payment came at 63.97, 53.33
   and 44.63 respectively. The corrected policy reached Bronze 3.6
-  minutes later than the control. By 150 it delivered 66,811 food
-  and 32,433 iron, with 203 land citizens, five boats and 63 staffed
-  plots. The human had 66,212 food, 35,808 iron, 247 land citizens,
-  nine boats and 77 staffed plots.
+  minutes later than the control. At 150 minutes, actual food collection
+  rose from 62,169 to 64,576 and iron from 30,167 to 30,918. The
+  corrected policy had 203 land citizens, five boats and 63 staffed
+  plots. The human had 247 land citizens, nine boats and 77 staffed
+  plots. The older human log only shows stock credits of 66,212 food
+  and 35,808 iron. On the same basis the AI received 66,811 and
+  32,433. The human's exact collection is unknown.
 * Across 52401–52408, the [same starting configurations](results/classic_pace_irrigation_restricted.csv)
   gave a median payment time of 70 seconds from Copper instead of
   945. The first granary started earlier on all eight. Bronze came
   0.62 minutes later on average. Compare at minute 150 except on
   52406, where 135 was the last shared 15-minute sample.
-  Food fell 2.0%, iron 7.0%, net spending 2.0% and army size 23.8%.
+  Food collection fell 2.0%, iron 7.6%, gold 9.1% and army size 23.8%.
+  Collection less positive stock growth fell 2.6%.
   Civilian deaths rose from 629 to 1,228. Six of eight seats got worse.
 * In [ten-minute windows](results/classic_pace_irrigation_pressure.csv),
   deaths to players at least one epoch ahead rose from 275 to 859.

@@ -33,11 +33,44 @@ class TownEconomy(unittest.TestCase):
         row, = town.observations(lines, 1, 15, set(), [2, 3])
         self.assertEqual((row["workers_killed"], row["mine_deaths"]), (2, 1))
         self.assertEqual(row["total_credits"], 465 + 31 * 2)
-        self.assertEqual(row["used"], row["total_credits"] - 20)
+        self.assertEqual(row["credits_less_growth"], row["total_credits"] - 20)
+        self.assertIsNone(row["used"])
+        self.assertIsNone(row["iron_collected"])
+        self.assertIsNone(row["total_collected"])
         row, = town.observations(lines, 1, 15, set(), [3])
         self.assertEqual((row["workers_killed"], row["mine_deaths"]), (1, 0))
         with self.assertRaisesRegex(ValueError, "opponents"):
             list(town.observations(lines, 1, 15, set(), [1, 3]))
+
+    def test_refunds_do_not_increase_collection_or_its_spent_share(self):
+        lines = [census(i) + f" collected_total={i}/0/0/0/{i * 2}" for i in range(61)]
+        lines[30] = lines[30].replace("stock=100/0/", "stock=20/20/")
+        a, b = town.observations(lines, 1, 30, set(), [2])
+        self.assertEqual((a["food_credits"], a["food_collected"]), (465, 30))
+        self.assertEqual((a["total_credits"], a["total_collected"]), (527, 90))
+        self.assertEqual((a["credits_less_growth"], a["used"]), (507, 70))
+        self.assertEqual((b["total_collected"], b["used"]), (180, 180))
+        self.assertIsNone(b["iron"])
+        self.assertEqual(b["iron_collected"], 120)
+
+    def test_deposit_trace_and_collection_have_distinct_coverage(self):
+        lines = [*map(census, range(30)), load(29, 6), census(30) + " collected_total=50/0/0/0/19"]
+        row, = town.observations(lines, 1, 15, set())
+        self.assertEqual((row["iron"], row["iron_collected"], row["iron_credits"]), (15, 19, 62))
+        self.assertEqual(row["total_collected"], 69)
+        self.assertNotIn("used", row)
+
+    def test_legacy_logs_with_worker_traces_leave_statistics_missing(self):
+        lines = [*map(census, range(30)), load(29, 6), census(30)]
+        row, = town.observations(lines, 1, 15, set(), [2])
+        self.assertEqual(row["iron"], 15)
+        self.assertIsNone(row["iron_collected"])
+        self.assertIsNone(row["used"])
+
+    def test_incomplete_collection_series_is_an_error(self):
+        lines = [*map(census, range(30)), census(30) + " collected_total=20/30/40/50"]
+        with self.assertRaises(ValueError):
+            list(town.observations(lines, 1, 15, set()))
 
     def test_no_order_trace_keeps_combat_losses_unknown(self):
         row, = town.observations(map(census, range(31)), 1, 15, set(), [2])

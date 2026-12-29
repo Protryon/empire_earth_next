@@ -219,3 +219,18 @@ and automated farm food. Other changes to stock, including direct
 automatic mine credits that bypass the statistics, can differ.
 Keep `got` for positive stock credits during the sample interval.
 Neither measure subtracts spending. Older logs lack the new field.
+
+The [town report](../../tools/classic_ai/town_economy.py) preserves
+both series. The five `*_credits` columns sum positive changes to
+stock, including refunds. The five `*_collected` columns and
+`total_collected` use the running statistics at the census.
+Individual boat and store activity still comes from deposit traces.
+
+With `--opponent`, `used` estimates how much production has left the
+stockpile. It subtracts each resource's positive growth since the first
+census from total collection. It is an estimate of productive use and
+can differ from gross payments. A town might spend its starting stock,
+cancel orders, or receive resources from other sources. The former
+calculation on positive credits remains in `credits_less_growth`.
+For logs without `collected_total`, collection and `used` stay blank.
+See the [updated first-granary comparison](CLASSIC_FIRST_GRANARY.md#restricted-blue-and-the-defense-problem).
