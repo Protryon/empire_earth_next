@@ -257,7 +257,8 @@ function P.send_crew(view, memory, ids, command, ...)
     end
     -- Plot construction takes wood at the worker's first build tick.
     -- When only wood is missing give research a short head start.
-    if view.hold_plots and kind == "repair" and site and site.type == C.farm and site.hp == 1 and not site.built then
+    if view and view.hold_plots and kind == "repair" and site
+            and site.type == C.farm and site.hp == 1 and not site.built then
         return "failed", "irrigation", 0
     end
     if not R.crew_clear(memory, ids, kind, site, other) then
