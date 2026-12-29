@@ -218,6 +218,7 @@ do
     local function filling()
         prepare()
         memory.spears, memory.civ = {}, {advancing=true}
+        view.threat_strength, view.army_strength = 25, 50
         vacancies = 1
         P.request_unit(view, memory, C.citizen, 3)
     end
