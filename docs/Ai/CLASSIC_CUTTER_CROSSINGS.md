@@ -8,7 +8,7 @@ to keep the woodcutters productive.
 ## Selecting the cases
 
 Review the 64 changed seats on 51001–51032 in the
-[December comparison](CLASSIC_RELEASE_2026_12_28.md). During a home
+[worker comparison](CLASSIC_RELEASE_WORKERS.md). During a home
 alarm in Bronze or later, count a citizen killed on the map by an
 enemy soldier while assigned to wood. Require a successful individual
 gather order in the preceding minute, no deposit since that order and

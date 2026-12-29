@@ -12,7 +12,7 @@ Classic scripts from `1088815175` in both seats. Apply the
 [producer trace](../../tools/classic_ai/pilots/recovery/idle_producers.patch)
 to the indicated seat only. Use the same PGO simulation, Medium Balanced
 players, random civilizations, Continental map and Low or High settings
-as the [worker comparison](CLASSIC_RELEASE_WORKERS.md). The eight
+as the [worker recovery comparison](CLASSIC_LABOR_RECOVERY.md). The eight
 [observed seats](results/classic_pace_idle.csv) cover both spawns and
 both resource levels. Each tick file matched the corresponding prefix
 of the uninstrumented mirror, including all 42,248 recorded checks.
