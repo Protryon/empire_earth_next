@@ -55,6 +55,19 @@ class TestImprovements(unittest.TestCase):
 
 
 class TestUpgradeOrders(unittest.TestCase):
+    def test_university_order_needs_its_own_receipt(self):
+        tree = {**TREE, 3055: ("oil_lamp", "0")}
+        paid = "EE-AI 42 p1 next next.print classic_lua town.paid id=3055 name=oil_lamp"
+        order = receipt(42, tech=3055)
+        rows = list(audit.orders([order, paid, receipt(45, tech=3055)], 1, tree))
+        self.assertEqual([(r["town"], r["name"], r["crew"]) for r in rows],
+                         [(True, "oil_lamp", None), (False, "oil_lamp", None)])
+        for lines in ([paid], [order, paid, paid], [order, paid.replace("oil_lamp", "philosophy")],
+                      [order, paid, marker(42, 3055)], [order, marker(42, 3055), paid],
+                      [receipt(42, player=2, tech=3055), paid], [receipt(42, tech=3055, result="failed"), paid]):
+            with self.subTest(lines=lines), self.assertRaisesRegex(ValueError, "unmatched"):
+                list(audit.orders(lines, 1, tree))
+
     def test_payment_uses_entered_age_and_exact_seat(self):
         rows = list(audit.orders([
             receipt(90, tech=2), "EE-GAME 153 p1 epoch to=2",
