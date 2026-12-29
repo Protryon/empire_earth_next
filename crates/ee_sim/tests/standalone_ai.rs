@@ -3660,7 +3660,35 @@ fn lua_chooses_and_pays_for_an_improvement_from_installed_tech_records() {
             p.objects.upgrades = vec![None, Some(upgrade)];
             p.saved.resource_caps[3] = 40;
         });
-        play(store, 1, &mut ReplyReplay::default());
+        if Rc::ptr_eq(store, &live) {
+            use ee_sim::world::game_log::LogRecord;
+            let log = store.inspect(|world| world.shared.log.clone());
+            let records = log.connect().unwrap();
+            // The receiver stays here. No writer consumes the open record.
+            log.open(std::fs::File::open(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")).unwrap());
+            let (end, ai) = turn_with_log(store, 0, true);
+            let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
+            ai.replay(store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
+            store.update(|world| end.finish(0, world));
+            log.close();
+            let receipts: Vec<_> = records
+                .try_iter()
+                .filter_map(|record| {
+                    let LogRecord::Line(line) = record else { return None };
+                    let (_, fields) = line.split_once(" next.cmd improve ")?;
+                    Some(fields.split_once(" | ").unwrap().0.to_owned())
+                })
+                .collect();
+            assert_eq!(
+                receipts,
+                [
+                    "n=0 a=1 b=13 ids=710c5b8c first=16777217 result=refused reason=cannot_afford",
+                    "n=1 a=1 b=9 ids=710c5b8c first=16777217 result=ok reason=none",
+                ]
+            );
+        } else {
+            play(store, 1, &mut ReplyReplay::default());
+        }
         store.inspect(|world| {
             let buyer = world.player(slot).unwrap();
             assert_eq!(buyer.rts.slot, 8);
