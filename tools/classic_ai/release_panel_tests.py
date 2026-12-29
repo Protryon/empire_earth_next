@@ -48,6 +48,38 @@ class ReleaseResults(unittest.TestCase):
         self.assertEqual([r["metal_90"] for r in prior], [0, None])
         self.assertEqual(report.margins(prior, "prior", 300), {7: 0})
 
+    def test_two_full_seats_per_metric_and_mirror_player_two(self):
+        games, effects = [], []
+        for seed in (1, 2):
+            for role, seat in (("mirror", 1), ("prior", 1), ("prior", 2)):
+                row = game(seed, seat, "cap")
+                row.update(opponent=role, metal_90=-99)
+                for minute in report.PACE_MINUTES:
+                    for name in ("workers", "army", "armed_land", "land_strength"):
+                        row[f"{name}_{minute}"] = "2"
+                        row[f"enemy_{name}_{minute}"] = "8"
+                games.append(row)
+            for seat in (1, 2):
+                for policy in ("previous", "current"):
+                    effects.append(dict(seed=str(seed), seat=str(seat), policy=policy, end_ms=str(row["end_ms"]),
+                                        metal_90="3" if policy == "previous" else "4", carried_90="3",
+                                        bonus_90="0" if policy == "previous" else "1", bronze_90="1",
+                                        land_combat_deaths="0", naval="0", nonwood="4", military_exchange="-1",
+                                        relative_military_exchange="0", relative_less_stored="", net_less_stored="2"))
+        games[-1]["armed_land_75"] = ""
+        values = dict(report.paired_metrics(games, effects))
+        self.assertEqual(values["armed_land_75"]["maps"], 1)
+        self.assertEqual(values["armed_land_75"]["previous"], 10)
+        self.assertEqual(values["armed_land_75"]["mean"], -3)
+        self.assertEqual(values["metal_90"]["mean"], 1)
+        self.assertEqual(values["bonus_90"]["positive"], 2)
+        self.assertEqual(values["relative_less_stored"]["maps"], 0)
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            dict(report.paired_metrics(games, effects + effects[:1]))
+        effects[0]["end_ms"] = "1"
+        with self.assertRaisesRegex(ValueError, "duration"):
+            dict(report.paired_metrics(games, effects))
+
     def test_outcome_follows_the_policy_seat(self):
         for winners, second in [([1], "loss"), ([2], "win"), ([], "draw")]:
             self.assertEqual(report.outcome(dict(winners=winners, outcome="game-end"), 2), second)

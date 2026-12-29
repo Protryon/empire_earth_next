@@ -615,6 +615,50 @@ def complete(games, role):
     return [r for r in games if r["opponent"] == role and r["seed"] in seeds]
 
 
+def paired_metrics(games, effects):
+    """Compare each seat to itself, then weight each fully observed map once."""
+    effect_fields = ("metal_90", "carried_90", "bonus_90", "bronze_90", "land_combat_deaths",
+                     "naval", "nonwood", "military_exchange", "relative_military_exchange",
+                     "relative_less_stored", "net_less_stored")
+    snapshots = [f"{name}_{minute}" for minute in PACE_MINUTES
+                 for name in ("workers", "army", "armed_land", "land_strength")]
+    sources = {}
+    for g in games:
+        if g["opponent"] == "anchor" or g["result"] == "error":
+            continue
+        mirror = g["opponent"] == "mirror"
+        for seat in ((1, 2) if mirror else (g["seat"],)):
+            key = g["seed"], seat, "previous" if mirror else "current"
+            if key in sources:
+                raise ValueError(f"duplicate game for {key}")
+            sources[key] = g, "" if seat == g["seat"] else "enemy_"
+    rows = {}
+    for row in effects:
+        key = int(row["seed"]), int(row["seat"]), row["policy"]
+        if key in rows or key not in sources:
+            raise ValueError(f"duplicate or unmatched effect for {key}")
+        game_row, prefix = sources[key]
+        if int(row["end_ms"]) != game_row["end_ms"]:
+            raise ValueError(f"incorrect game duration for {key}")
+        # metal_90 in games.csv is a recent lead, not this seat's credited total.
+        rows[key] = {k: row[k] for k in effect_fields}
+        rows[key].update({k: game_row[prefix + k] for k in snapshots})
+    seeds = sorted({n for n, _, _ in sources})
+    for field in snapshots + list(effect_fields):
+        delta = {}
+        previous = current = 0
+        for seed in seeds:
+            a, b = [[rows.get((seed, seat, policy), {}).get(field) for seat in (1, 2)]
+                    for policy in ("previous", "current")]
+            if any(x in (None, "") for x in a + b):
+                continue
+            old, new = sum(map(float, a)), sum(map(float, b))
+            previous += old
+            current += new
+            delta[seed] = (new - old) / 2
+        yield field, dict(previous=previous, current=current, **describe(delta))
+
+
 def summarize(games):
     for row in games:
         if row["result"] == "error":
@@ -715,11 +759,19 @@ def main():
     parser.add_argument("output", nargs="?", type=Path, help="new directory for games.csv and effects.csv")
     parser.add_argument("--seeds", nargs="+", type=int)
     parser.add_argument("--read", action="store_true", help="summarize a saved games CSV")
+    parser.add_argument("--effects", type=Path, help="include paired measures from an effects CSV with --read")
     args = parser.parse_args()
+    if args.effects and not args.read:
+        parser.error("--effects requires --read")
     if args.read:
         if args.output or args.seeds:
-            parser.error("--read takes a games CSV only")
-        summarize(read_games(args.root))
+            parser.error("--read takes a games CSV and optionally --effects")
+        games = read_games(args.root)
+        summarize(games)
+        if args.effects:
+            with args.effects.open(newline="") as stream:
+                for field, stats in paired_metrics(games, csv.DictReader(stream)):
+                    print(field, stats)
     elif not args.output or not args.seeds:
         parser.error("need an output directory and --seeds to score raw or archived games")
     else:
