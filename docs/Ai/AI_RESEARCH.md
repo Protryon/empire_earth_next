@@ -1657,6 +1657,10 @@ Open:
 
 ### 8.32 The next computer player's towers and the epochs (2026-11-08, EE-SIM)
 
+**Historical measurement.** The [paid upgrade change](CLASSIC_PAID_UPGRADES.md)
+removed the computer-only research pass described below. Later advances now leave
+these technologies for normal research orders.
+
 §8.31 read from the scripts that the next engine's towers stay `b_guard_tower_paleo` all game. Measured, they do not.
 The tower upgrades are techs (`copper_tower_upgrade`, `bronze_wall_and_tower_upgrade` ... `space_wall_and_tower_upgrade`;
 dbtechtree kind 7, at the town centre or capitol, 50-300 of the fourth cost, each after the one before). Each one's

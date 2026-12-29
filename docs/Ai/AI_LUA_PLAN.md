@@ -466,18 +466,12 @@ name or verb is refused `bad_argument` with a `next.order verb=... (why) result=
 
 At most 200 orders a step (the rest are dropped, a `next.orders dropped=` line). No orders: return `{}` or nil.
 
-**Tower upgrades** (2026-11-08): the towers follow the epochs through techs, not a per-building order:
-`copper_tower_upgrade`, then `bronze_`, `middle_`, `imperial_`, `ww1_`, `info_` and `space_wall_and_tower_upgrade`
-(dbtechtree kind 7, researched at the town centre or capitol, 50-300 of the fourth cost; each needs the one before).
-Each one's event turns the player's towers (and walls) of the epoch before into its own class (dbeffects kind 19,
-`Fn1CACB4`: the units, their queued production and upgrade levels), obsoletes the old class's tech and makes the next
-upgrade available. They are `mResearchedWithEpoch`, and `EEComputerPlayer::EnterEpoch` researches an epoch's kind-7
-techs when the epoch is reached, for both engines: a computer player's towers become the new class the moment it
-enters the epoch, and only the new class can be built from then on (EE-SIM: every next-engine tower is
-`b_guard_tower_copper` in the Copper Age and `b_guard_tower_bronze` in the Bronze Age). A script needs no view field
-for it: the newest tower class in `costs` is the one to build, and counting every class equals counting the current
-one. `data/ai/lib/view.lua` `tower_upgrade(view, mem)` still orders each upgrade once its epoch is reached (boom, rush and
-balanced, before the reserve): `done` with n=0 today, a real research where the upgrade is not free.
+**Tower upgrades.** The Copper, Bronze, Middle, Imperial, WWI, Digital and Space upgrades
+form one chain. After the starting epoch, the player orders research at a town center or
+capitol, pays stone and waits for completion. The event converts the earlier towers and
+walls, including their queued production and improvement levels. Use the newest available
+class while research is in progress. The starting roster can already include earlier
+conversions. See [paid upgrades](CLASSIC_PAID_UPGRADES.md) for the order and replay checks.
 
 **Memory.** `memory` is the same table every step: integers, strings, booleans and nested tables (no floats; §3.1).
 The save keeps it, with the RNG (below). A record that a script stores there (classic_lua keeps those of `ai.class`)
