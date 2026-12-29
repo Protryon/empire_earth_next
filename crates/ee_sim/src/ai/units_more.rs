@@ -579,6 +579,9 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 set_str(l, c"makes", name.as_cstr());
             }
             set_bool(l, c"counts_toward_epoch", d.counts_toward_epoch);
+            if d.kind() == Some(crate::tech_tree_ids::EETechKind::kTechKindUpgrade) {
+                push_conversions(l, s, d.researched_event);
+            }
         }
         l.set_fields(&[
             (c"researched", Scalar::Bool(status.is_researched)),
@@ -672,6 +675,39 @@ fn pack_tech(rest: &mut &mut [u8], id: i32, flags: [bool; 5], obsolete_epoch: i3
     let flags = flags.iter().enumerate().fold(0, |all, (bit, &set)| all | i32::from(set) << bit);
     let [food, wood, stone, gold, iron] = cost;
     write!(rest, "{id},{flags},{obsolete_epoch},{food},{wood},{stone},{gold},{iron};").expect("room for a technology");
+}
+
+/// Static effects of a line upgrade. A single research order can convert
+/// several classes (walls and towers). Release the world read before Lua
+/// allocates each entry, just as for the producer list.
+fn push_conversions(l: LuaCtx<'_>, s: StateRef, event_id: i32) {
+    use crate::tech_tree_ids::EETechEffectKind::kTechEffectConvertUnits;
+    let mut next = 0;
+    let mut count = 0;
+    while let Some((index, from, to)) = s.read(|world, _| {
+        let table = &world.tech().events;
+        let event = table.event_by_id(event_id)?;
+        event.effects.iter().take(event.num_effects as usize).enumerate().skip(next).find_map(|(i, &id)| {
+            let effect = table.effect_by_index(id as u32)?;
+            if effect.kind() != Some(kTechEffectConvertUnits) {
+                return None;
+            }
+            Some((i, effect.unit_class?, effect.new_unit_class?))
+        })
+    }) {
+        next = index + 1;
+        if count == 0 {
+            l.create_table(1, 0);
+        }
+        l.create_table(0, 2);
+        set_type_str(l, s, c"from", from.raw().into());
+        set_type_str(l, s, c"to", to.raw().into());
+        count += 1;
+        l.raw_seti(-2, count);
+    }
+    if count != 0 {
+        l.set_field(-2, c"conversions");
+    }
 }
 
 fn push_producers(l: LuaCtx<'_>, s: StateRef, tr: TechTreeId, node: TechNodeId, producers: usize) {

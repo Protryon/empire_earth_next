@@ -32,6 +32,7 @@ function P.step(view, memory)
     -- A new emergency recruit already counts towards a matching slot.
     P.emergency(view, memory, needs)
     P.reconcile(view, memory, groups, siege, defending)
+    P.upgrade_lines(view, memory)
     P.tower_range(view, CIV.state(memory))
     P.improve_crews(view, memory)
 
@@ -505,7 +506,7 @@ end
 function P.defer_building(view, memory, class)
     if class == C.temple then return true end
     if class == C.barracks then return U.workers(view, memory) < 12 end
-    if class == T.tower_class(view.era) then
+    if class == T.guard(view) then
         return U.workers(view, memory) < 10 or #ai.units{type = class} > 0
     end
     return false
@@ -561,7 +562,7 @@ function P.opening_boats(view, memory, coast)
     require("classic_lua.spears").clear_launch(view, plan)
     local wanted = math.min(BOATS, coast(view, memory) * 2)
     if wanted == 0 or #ai.units{type = C.dock, built = true} == 0 then return end
-    local boat = T.fishing_boat_class(view.era)
+    local boat = T.boat(view)
     local n = wanted - view.boats
     if n > 0 and not U.is_requested(memory, boat) and not U.in_production(view, boat) then
         P.request_unit(view, memory, boat, math.min(3, n))
@@ -569,7 +570,7 @@ function P.opening_boats(view, memory, coast)
 end
 
 function P.first_boats(view, class)
-    return class == T.fishing_boat_class(view.era) and view.boats < BOATS
+    return class == T.boat(view) and view.boats < BOATS
 end
 
 -- Unit demand, production and replacement
@@ -729,6 +730,9 @@ function P.can_afford(view, memory, cost, n, class, is_epoch, research)
     if is_epoch or T.cheat(memory, "epochs") then
         return true
     end
+    if view.line_cost and draws_on(view.stock, cost, n, view.line_cost, 1000) then
+        return false, "line"
+    end
     if view.hull_price and class ~= C.space_carrier and class ~= SPACE_FIGHTER
             and class ~= "sp15_space_corvette"
             and class ~= "sp15_capital_ship" and draws_on(view.stock, cost, n, view.hull_price, 1000) then
@@ -774,7 +778,7 @@ function P.can_afford(view, memory, cost, n, class, is_epoch, research)
     -- food: the stock pays them whatever the epoch's reserve holds (with the whole advance kept once it is ordered, a
     -- Large Islands town with a dock had no boat all game)
     if (memory.t.island or memory.t.planets)
-        and (class == C.granary or class == C.farm or class == T.fishing_boat_class(view.era)) then
+        and (class == C.granary or class == C.farm or class == T.boat(view)) then
         return true
     end
     -- military.prehistoric_army: the Prehistoric army cap unless a stronger enemy army is near
@@ -2350,7 +2354,7 @@ end
 
 local function request_boats(view, memory)
     local wanted = E.coast_boats_wanted(view, memory)
-    local boat = T.fishing_boat_class(view.era)
+    local boat = T.boat(view)
     if wanted == 0 then
         -- RequestFishingBoats(1): unless one exists or is requested
         if view.boats == 0 and not U.is_requested(memory, boat) and not U.in_production(view, boat) then
@@ -2432,7 +2436,7 @@ local function guard_sites(view, memory)
     if rm.guard_last ~= nil and view.time - rm.guard_last < GUARD_MS then
         return
     end
-    local tower = T.tower_class(view.era)
+    local tower = T.guard(view)
     local t = U.class_tech(view, tower)
     if t == nil or not t.producible or B.is_queued(memory, tower) or U.has_unfinished(tower) then
         return
@@ -2643,7 +2647,7 @@ local function dock_check(view, memory)
     if #ai.units{type = C.dock, built = true} == 0 or E.fishes(view, memory) then
         return
     end
-    local boat = T.fishing_boat_class(view.era)
+    local boat = T.boat(view)
     if view.boats == 0 and not U.is_requested(memory, boat) and not U.in_production(view, boat) then
         P.request_unit(view, memory, boat, 1)
         print("classic_lua dock.stone scout")
@@ -2675,7 +2679,7 @@ local function island_boats(view, memory)
     if #ai.units{type = C.dock, built = true} == 0 or not E.fishes(view, memory) then
         return
     end
-    local boat = T.fishing_boat_class(view.era)
+    local boat = T.boat(view)
     local um = U.state(memory)
     local wanted = E.coast_boats_wanted(view, memory)
     if (um.waiting[boat] or 0) == 0 and not U.in_production(view, boat) and view.boats < wanted then
@@ -2974,7 +2978,7 @@ local function start_building(view, memory, req, epoch_queue)
         x, y = B.find_granary_site(view, memory, true)
     elseif x == 0 and y == 0 then
         x, y = B.crew_tower_site(view, memory, class, req.guard)
-        if not x and not req.guard and class == T.tower_class(view.era) then
+        if not x and not req.guard and class == T.guard(view) then
             x, y = B.exposed_gate(view, memory, class)
         end
         if not x then x, y, fid = B.find_site(view, memory, class) end
@@ -3606,7 +3610,7 @@ local function try_research(view, memory, id, investment)
         -- The tree refreshes on a timer. A queued upgrade can still
         -- appear available until the next refresh.
         if t == nil or not t.available
-            or ((t.kind == 9 or mining and mining[id]) and not ai.tech_allowed(id)) then
+            or ((t.kind == 7 or t.kind == 9 or mining and mining[id]) and not ai.tech_allowed(id)) then
             return false
         end
         -- Earlier commands may already have spent some of the opening balance.
@@ -3649,7 +3653,7 @@ local function build_candidates(view, memory)
     local rs = RS.state(memory)
     rs.candidates = {}
     for _, t in ipairs(ai.techs{epoch = view.epoch}) do
-        if is_wanted(t) and not t.researched then
+        if is_wanted(t) and not t.researched and not (t.kind == 7 and t.conversions) then
             rs.candidates[#rs.candidates + 1] = t.id
         end
     end
@@ -3670,6 +3674,90 @@ local function queued(rs, t)
         if id == t.id then return true end
     end
     return false
+end
+
+-- Rank the conversions in the installed data by troops already fielded.
+-- Tower and wall research also unlocks new defenses after a loss.
+local function planned_lines(view, memory, upgrades)
+    local wanted = {}
+    for _, name in ipairs(lines[view.era] or {}) do wanted[name] = true end
+    for _, list in ipairs(U.state(memory).req) do
+        for _, item in ipairs(list) do
+            if item.n > 0 then wanted[item.class] = true end
+        end
+    end
+    -- The tree is in epoch order. A requested Pikeman can need the
+    -- Phalanx upgrade first even with no Spearmen in the field.
+    for i = #upgrades, 1, -1 do
+        local t = upgrades[i]
+        if t.epoch <= view.epoch and not t.researched then
+            for _, pair in ipairs(t.conversions) do
+                if wanted[pair.to] then wanted[pair.from] = true end
+            end
+        end
+    end
+    return wanted
+end
+
+local function line_value(wanted, t)
+    local count, defense, needed = 0, false, false
+    for _, pair in ipairs(t.conversions) do
+        count = count + #R.of_type(pair.from)
+        if pair.to:match("^b_guard_tower_") then defense = true end
+        if wanted[pair.to] or wanted[pair.from] then needed = true end
+    end
+    if defense then return 3, count end
+    if count > 0 then return 2, count end
+    if needed then return 1, count end
+end
+
+-- One live order per check. Other buildings can keep working while
+-- a producer is unavailable. Save briefly for an active line, then
+-- release the money even if an order never found a place in the queue.
+function P.upgrade_lines(view, memory)
+    if view.era < ERA.copper then return end
+    local rs = RS.state(memory)
+    local tree = U.tree(view)
+    if view.time >= (rs.line_check or 0) or rs.line_epoch ~= view.epoch then
+        rs.line_epoch, rs.line_check = view.epoch, view.time + 5000
+        local choices = {}
+        local wanted = planned_lines(view, memory, tree.lines)
+        for _, t in ipairs(tree.lines) do
+            if t.epoch <= view.epoch and t.available and not t.researched and not t.obsolete and t.producible
+                    and not queued(rs, t) and ai.tech_allowed(t.id) then
+                local rank, count = line_value(wanted, t)
+                if rank then choices[#choices + 1] = {t=t, rank=rank, count=count} end
+            end
+        end
+        table.sort(choices, function(a, b)
+            if a.rank ~= b.rank then return a.rank > b.rank end
+            if a.count ~= b.count then return a.count > b.count end
+            return a.t.id < b.t.id
+        end)
+        rs.line = nil
+        for _, item in ipairs(choices) do
+            local t = item.t
+            if try_research(view, memory, t.id, true) then
+                P.add_costs(memory, t.data_cost or t.cost, 1)
+                print(string.format("classic_lua line.paid id=%d name=%s epoch=%d units=%d", t.id, t.name, view.epoch, item.count))
+                break
+            elseif not rs.line and item.rank >= 2 and view.income and not D.home_under_attack(memory) then
+                for _, producer in ipairs(t.producers) do
+                    if #R.of_type(producer) > 0 and P.reserve_deadline(view, t.cost) <= 90 then
+                        rs.line_deadline = rs.line_deadline or {}
+                        local until_ms = rs.line_deadline[t.id] or (view.time + 90000)
+                        rs.line_deadline[t.id] = until_ms
+                        if view.time < until_ms then
+                            rs.line, view.line_cost = t.id, t.cost
+                        end
+                        break
+                    end
+                end
+            end
+        end
+    end
+    local t = rs.line and tree.byId[rs.line]
+    if t and view.time < rs.line_deadline[t.id] and not D.home_under_attack(memory) then view.line_cost = t.cost end
 end
 
 local CREWS = {irrigation="fields", hardened_chisel_tech="iron", metal_working_tech="gold"}
@@ -4229,7 +4317,7 @@ local function check_building_counts(view, memory)
     for _, e in ipairs(T.COUNTED) do
         local class = e.key
         if e.tower then
-            class = T.tower_class(view.era)
+            class = T.guard(view)
         elseif e.anti_air then
             class = T.anti_air_class(view.era)
         elseif e.farm then
@@ -4745,12 +4833,12 @@ end
 -- Update
 
 -- A single improvement covers every guard tower and follows the class
--- through automatic epoch upgrades. The quote gives the next level,
+-- through paid line upgrades. The quote gives the next level,
 -- including queued orders. Recheck it in case a purchase was cancelled.
 local RANGE = 11  -- ai.improve takes the numeric index for "range"
 function P.tower_range(view, civ)
     if view.time % 5000 >= 1000 then return end
-    local class = T.tower_class(view.era)
+    local class = T.guard(view)
     if not class then return end
     -- Low starts can pay for three towers or two towers and range.
     -- Protect the first three sites. Stop waiting in Copper or after
@@ -4764,6 +4852,7 @@ function P.tower_range(view, civ)
     if not quote then return end
     local available = quote.level >= 1 and quote.level <= quote.max
     if available then
+        if view.line_cost and draws_on(view.stock, quote, 1, view.line_cost, 1000) then return end
         for _, res in ipairs(R.RES) do
             if view.stock[res] < quote[res] then return end
         end

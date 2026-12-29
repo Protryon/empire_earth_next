@@ -75,14 +75,21 @@ function M.tower_class(era)
     return TOWERS[era]
 end
 
--- Class to order at the dock. The automatic fishing boat upgrades
--- in dbtechtree.csv start in Bronze, Imperial, WWII and Digital.
+-- The fishing boat upgrades start in Bronze, Imperial, WWII and Digital.
 function M.fishing_boat_class(era)
     if era < ERA.bronze then return "s02_fishing_boat_stone" end
     if era < ERA.imperial then return "s04_fishing_boat_bronze" end
     if era < ERA.atomic_ww2 then return "s08_fishing_boat_imperial" end
     if era < ERA.digital then return "s11_fishing_boat_modern" end
     return "s13_digital_fishing_boat"
+end
+
+function M.guard(view)
+    return view.guard_class or M.tower_class(view.era)
+end
+
+function M.boat(view)
+    return view.boat_class or M.fishing_boat_class(view.era)
 end
 
 -- EECPCivilizationManager::GetAntiAirClass (0 before WW1)

@@ -1,0 +1,142 @@
+-- Conversion orders spend at a live producer. Exercise the real budget and receipt paths.
+package.path = "data/ai/?.lua;" .. package.path
+local P = require("classic_lua.purchasing")
+local T = require("classic_lua.tune")
+local R = require("classic_lua.resource")
+local U = require("classic_lua.units")
+local RS = require("classic_lua.research")
+local ERA = require("lib.era")
+local V = require("lib.view")
+local tower, boat, pike, frigate, spear = 4061, 4009, 6082, 4084, 4082
+local tree, view, memory, rs, paid, own, denied, refused
+local function add(id, epoch, from, to, cost)
+    local t = {id=id, epoch=epoch, kind=7, conversions={{from=from,to=to}}, name=to.."_upgrade",
+               cost=cost, producers={"producer"}, plain_producer=true, producible=true, available=true}
+    tree.byId[id] = t
+    table.insert(tree.lines, t)
+    return t
+end
+local function reset()
+    tree = {lines={}, byClass={}, byId={}}
+    paid, denied, refused = {}, {}, false
+    own = {producer={18}, wall={1,2}, old_boat={3,4,5,6}, spearman={7,8,9,10,11}}
+    memory = {cp={}, t={epoch_count=15, cheats={}, personality={}, behavior={}}}
+    view = {time=10000, epoch=3, era=ERA.bronze, boats=4, army_count=20,
+            stock={food=500,wood=600,stone=100,gold=150,iron=200},
+            income={food=400,wood=200,stone=40,gold=120,iron=100}}
+    rs = RS.state(memory)
+    add(boat, 3, "old_boat", T.fishing_boat_class(3), {wood=100, iron=50})
+    local guard = add(tower, 3, "wall", "new_wall", {stone=100})
+    guard.conversions[2] = {from=T.tower_class(2), to=T.tower_class(3)}
+    add(spear, 3, "spearman", "inf04_phalanx", {iron=55, gold=55})
+    add(frigate, 3, "raft", "frigate", {wood=25})
+    add(pike, 5, "inf04_phalanx", "inf06_pikeman", {gold=80, iron=80})
+end
+function U.tree() return tree end
+function U.workers() return 40 end
+function P.reserve_share() return 0, nil end
+function R.of_type(class) return own[class] or {} end
+function R.unit(id) return {id=id, built=true, action="idle"} end
+ai = {
+    units=function(query) return R.of_type(query.type) end,
+    tech_allowed=function(id) return not denied[id] end,
+    research=function(uid,id)
+        assert(uid == 18 and not denied[id])
+        if refused then return "failed", "busy", 0 end
+        paid[#paid+1] = id
+        denied[id] = true
+        return "ok", "none", 1
+    end
+}
+local function run(after)
+    view.time = view.time + (after or 0)
+    view.line_cost = nil
+    R.begin_step(view)
+    P.upgrade_lines(view, memory)
+end
+
+-- A combined tower and wall order goes first. An idle fleet line doesn't crowd out active troops.
+reset()
+run()
+assert(paid[1] == tower and R.state(memory).needs.stone == 100)
+run(4999)
+assert(#paid == 1)
+run(1)
+run(5000)
+run(5000)
+assert(#paid == 3 and paid[2] == spear and paid[3] == boat)
+U.state(memory).req[4] = {{class="frigate", n=1}}
+run(5000)
+assert(paid[4] == frigate)
+
+-- Follow a standing order through an earlier age's prerequisite.
+reset()
+own.spearman, own.old_boat, denied[tower] = nil, nil, true
+view.epoch, view.era, tree.byId[pike].available = 5, ERA.middle, false
+run()
+assert(#paid == 1 and paid[1] == spear)
+tree.byId[pike].available = true
+run(5000)
+assert(paid[2] == pike)
+
+-- No money, queue, or receipt gets recorded for a missing or refusing producer.
+reset()
+own.producer = nil
+run()
+assert(not view.line_cost and #paid == 0)
+own.producer, refused = {18}, true
+run(5000)
+assert(#paid == 0 and R.state(memory).needs.stone == 0)
+refused = false
+run(5000)
+assert(#paid == 1 and paid[1] == tower)
+
+-- A bounded hold is per resource. It can coexist with a noncompeting purchase.
+reset()
+view.stock.stone = 50
+run()
+assert(paid[1] == spear and view.line_cost.stone == 100)
+assert(not P.can_afford(view, memory, {stone=5}, 1))
+assert(P.can_afford(view, memory, {food=20}, 1))
+run(89999)
+assert(view.line_cost)
+run(1)
+assert(not view.line_cost and P.can_afford(view, memory, {stone=5}, 1))
+view.stock.stone = 100
+run(5000)
+assert(paid[#paid] == tower)
+for _, why in ipairs({"alert","income","distant","queued","unavailable","researched","obsolete","disabled"}) do
+    reset()
+    view.stock.stone = 50
+    if why == "alert" then memory.dispatch = {time=view.time, alert=view.time+1}
+    elseif why == "income" then view.income.stone = 0
+    elseif why == "distant" then view.income.stone = 32
+    elseif why == "queued" then rs.ids[4] = {tower}
+    elseif why == "unavailable" then tree.byId[tower].available = false
+    elseif why == "researched" then tree.byId[tower].researched = true
+    elseif why == "obsolete" then tree.byId[tower].obsolete = true
+    else denied[tower] = true end
+    run()
+    assert(not view.line_cost and paid[1] == spear, why)
+end
+-- The old class remains usable until completion. Favor the newest live class even when ages share it.
+reset()
+local classes = tree.byClass
+for _, at in ipairs({T.tower_class, T.fishing_boat_class}) do
+    classes[at(2)], classes[at(3)] = {available=true}, {available=false}
+end
+U.active_lines(view, memory.cp)
+assert(T.guard(view) == T.tower_class(2) and memory.cp.guard_class == T.guard(view))
+assert(T.boat(view) == T.fishing_boat_class(2))
+classes[T.tower_class(3)].available, classes[T.fishing_boat_class(3)].available = true, true
+view.era = ERA.dark
+U.active_lines(view, memory.cp)
+assert(T.guard(view) == T.tower_class(3) and T.boat(view) == T.fishing_boat_class(3))
+
+-- Boom and Age of AI have a separate tower buyer. Only count units a live conversion affects.
+assert(V.upgrade_count(tree.byId[tower]) == 0)
+assert(V.upgrade_count(tree.byId[boat]) == 4)
+assert(V.upgrade_count(tree.byId[frigate]) == 0)
+denied[boat] = true
+assert(V.upgrade_count(tree.byId[boat]) == 0)
+print("Paid line upgrade tests passed")

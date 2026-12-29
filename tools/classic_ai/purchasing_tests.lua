@@ -611,7 +611,7 @@ reset()
 memory.army = {groups={[4]=guard}}
 D.needs(view).artillery = {nearby=1}
 assert(#orders == 0 and #um.req[1] == 0)
-for _, k in ipairs({"prepare_age","population","tower_range","food_and_mines","construct","walls",
+for _, k in ipairs({"prepare_age","population","upgrade_lines","tower_range","food_and_mines","construct","walls",
                     "research","upkeep","scouting","shipping","missile_defense","replenish"}) do
     P[k] = function() end
 end

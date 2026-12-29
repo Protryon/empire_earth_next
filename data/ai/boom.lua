@@ -811,6 +811,19 @@ function M.step(view, memory)
     if upgrade ~= nil and order("tower_upgrade", upgrade) then
         memory.tower_up_at = #orders
     end
+    -- A conversion uses a real research slot. Prefer the largest
+    -- operating fleet or army and retry after the queue has turned.
+    if view.epoch >= 2 and (memory.line_epoch ~= view.epoch or view.time >= memory.line_check) then
+        memory.line_epoch, memory.line_check = view.epoch, view.time + 30000
+        local best, count = nil, 0
+        for _, t in ipairs(ai.techs{epoch=view.epoch}) do
+            local n = V.upgrade_count(t)
+            if n > count and t.producible and t.affordable then
+                best, count = t.name, n
+            end
+        end
+        if best then order("upgrade_" .. best, {verb="research", tech=best}) end
+    end
     -- a resource of the advance the army never spends from the reserve: one nearly paid (70%), or one with no site left
     -- to gather it (a playtest: a raid's scramble spent the Copper Age's iron, 433 to 22, and the last safe iron mine ran
     -- out: the Stone Age for the rest of the game)

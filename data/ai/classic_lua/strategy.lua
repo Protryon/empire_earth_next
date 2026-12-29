@@ -602,6 +602,7 @@ function M.step(view, memory)
         end
     end
     events(view, memory)
+    U.active_lines(view, cp)
     MIL.flee(view, memory)
     -- the combat state (EEPlayer: 1 once another player's unit was seen, 2 under attack; 2 decays to 1 a minute after
     -- the last damage with no attack group out)

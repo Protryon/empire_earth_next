@@ -377,7 +377,7 @@ end
 function M.tower_near(view, x, y, r2)
     -- A shore search checks many tiles against the same towers.
     -- Refresh the list on the next step, after build orders apply.
-    for _, id in ipairs(R.of_type(T.tower_class(view.era))) do
+    for _, id in ipairs(R.of_type(T.guard(view))) do
         local u = R.unit(id)
         if u ~= nil and d2(u.x, u.y, x, y) <= r2 then
             return true
@@ -495,7 +495,7 @@ end
 
 local function forward_tower(view, memory, class, g, tx, ty, old_x, old_y)
     if view.era < ERA.copper or memory.t.deathmatch or memory.t.island or memory.t.planets
-        or class ~= T.tower_class(view.era) or d2(g.x, g.y, tx, ty) > 30*30 then return end
+        or class ~= T.guard(view) or d2(g.x, g.y, tx, ty) > 30*30 then return end
     local dx, dy = wall_normal(g, tx, ty)
     if not dx then return end
     local side = (old_x-g.x)*dx + (old_y-g.y)*dy
@@ -640,7 +640,7 @@ end
 -- crew. A named mine guard or a planned gate still has first choice.
 local function field_tower_site(view, memory, class)
     local alarm = memory.army and memory.army.field_alarm
-    if not alarm or class ~= T.tower_class(view.era) or view.era < ERA.copper
+    if not alarm or class ~= T.guard(view) or view.era < ERA.copper
         or memory.t.deathmatch or memory.t.island or memory.t.planets then return end
     local tx, ty = R.town(view)
     if not tx then return end
@@ -1111,7 +1111,7 @@ function M.find_site(view, memory, class)
         return find_shore_site(view, memory, class)
     elseif class == C.temple or class == C.settlement or class == C.university or class == C.hospital then
         return find_center_site(view, memory, class)
-    elseif class == T.tower_class(view.era) or class == C.priest_tower then
+    elseif class == T.guard(view) or class == C.priest_tower then
         return find_tower_site(view, memory, class)
     elseif class == C.barracks or class == C.archery_range or class == C.siege_factory or class == C.stable
         or class == C.tank_factory or class == C.cyber_factory or class == C.cyber_lab then

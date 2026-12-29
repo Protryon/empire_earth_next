@@ -331,10 +331,6 @@ impl TreeWalk<'_> {
     pub(crate) fn make_available(mut self, node: TechNodeId, sim_world: &mut crate::World) {
         node_make_available(&mut self, node, sim_world);
     }
-    #[cfg(not(test))]
-    pub(crate) fn research_epoch_kind(mut self, epoch: TechNodeId, kind: EETechKind, sim_world: &mut crate::World) {
-        epoch_research_kind(&mut self, epoch, kind, true, sim_world);
-    }
     pub fn research(mut self, id: TechnologyId, researcher: Option<crate::ids::UnitId>, sim_world: &mut crate::World) {
         let t = self.t;
         cap::research(&mut self, t, id, researcher, sim_world);

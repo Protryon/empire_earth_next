@@ -61,7 +61,7 @@ function M.tree(view)
         local before = ai.used()
         -- (the records are kept and brought up to date in place: nothing may hold one past its step)
         local list, packed, same = ai.techs{epoch = view.epoch_count - 1, into = sTree.list}
-        local byClass, byId, time = sTree.byClass, sTree.byId, view.time
+        local byClass, byId, lines, time = sTree.byClass, sTree.byId, sTree.lines, view.time
         local saved = sMemory and sMemory.tree
         if sTree.time == nil and saved and saved.epoch == view.epoch and view.time - saved.time < TREE_MS
                 and unpack_techs(list, saved.techs) then
@@ -70,15 +70,16 @@ function M.tree(view)
             sMemory.tree = {epoch = view.epoch, time = time, techs = packed}
         end
         if not same or byId == nil then
-            byClass, byId = {}, {}
+            byClass, byId, lines = {}, {}, {}
             for _, t in ipairs(list) do
                 byId[t.id] = t
+                if t.kind == 7 and t.conversions and not t.makes then lines[#lines + 1] = t end
                 if t.makes ~= nil and byClass[t.makes] == nil then
                     byClass[t.makes] = t
                 end
             end
         end
-        sTree = {epoch = view.epoch, time = time, built = view.time, byClass = byClass, byId = byId, list = list,
+        sTree = {epoch = view.epoch, time = time, built = view.time, byClass = byClass, byId = byId, list = list, lines = lines,
                  work = ai.used() - before}
     end
     return sTree
@@ -97,6 +98,28 @@ function M.class_tech(view, class)
         return tree.byId[own]
     end
     return tree.byClass[class]
+end
+
+-- A new age unlocks the upgrade order. Until it finishes, keep building
+-- and defending with the previous tower or boat. The micro pass reads the
+-- same tower class between strategy updates.
+function M.active_lines(view, cp)
+    if view.era < ERA.copper then return end
+    local tree = M.tree(view)
+    local function current(at, first)
+        local last
+        for era = view.era, first, -1 do
+            local name = at(era)
+            if name and name ~= last then
+                local tech = tree.byClass[name]
+                if tech and tech.available and not tech.obsolete then return name end
+                last = name
+            end
+        end
+    end
+    view.guard_class = current(T.tower_class, ERA.prehistoric)
+    cp.guard_class = view.guard_class
+    view.boat_class = current(T.fishing_boat_class, ERA.stone)
 end
 
 -- Expansionism replaces the settlement with a directly buildable Town

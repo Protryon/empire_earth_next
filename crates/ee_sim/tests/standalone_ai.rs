@@ -3434,6 +3434,52 @@ fn a_foundation_gets_the_model_of_its_class_with_the_first_work() {
 }
 
 #[test]
+fn computer_advancing_an_epoch_leaves_the_line_upgrade_for_paid_research() {
+    use ee_sim::tech::nodes::BoundTree;
+    use ee_sim::units::player_kind::EeUnitsPlayerKindTag;
+
+    let (store, player) = session(None);
+    let slot = PlayerId::new(1).unwrap();
+    store.update(|world| {
+        let tech = world.tech_mut();
+        let tree = tech.new_tree();
+        let start = tech.prepare_epoch(tree, 0);
+        tech.node_data_mut(start).unwrap().fields.id = TechnologyId::new(0);
+        let age = tech.prepare_epoch(tree, 1);
+        tech.node_data_mut(age).unwrap().fields.id = TechnologyId::new(1);
+        let conversion = tech.prepare_node(age);
+        let upgrade = TechnologyId::new(2051);
+        let data = &mut tech.node_data_mut(conversion).unwrap().fields;
+        data.id = upgrade;
+        data.kind = 7;
+        data.researched_with_epoch = true;
+        data.costs[4] = 50;
+        tech.index_database_node(age, 0, conversion);
+        tech.finish_database(tree, 2);
+        tech.fields_mut(age).is_available = true;
+        tech.fields_mut(conversion).is_available = true;
+        let fields = tech.tree_fields_mut(tree);
+        fields.player = Some(player);
+        fields.player_index = i32::from(slot.raw());
+        fields.current_epoch = 0;
+        fields.end_epoch = 1;
+        let seat = world.player_mut(slot).unwrap();
+        seat.kind.kind = EeUnitsPlayerKindTag::Computer;
+        seat.objects.technologies = Some(tree);
+        seat.computer_mut().unwrap().fields.lists = Some(Box::default());
+        seat.saved.resource_caps[4] = 0;
+        let active = BoundTree::resolve(world, tree).unwrap();
+        active.walk_in(store.as_ref()).research(TechnologyId::new(1), None, world);
+        assert_eq!(world.tech().tree_fields(tree).current_epoch, 1);
+        assert!(world.tech().fields(age).is_researched);
+        assert!(!world.tech().fields(conversion).is_researched);
+        assert!(world.tech_available(conversion));
+        assert_eq!(world.player(slot).unwrap().saved.resource_caps[4], 0);
+    });
+    retire(&store, player);
+}
+
+#[test]
 fn computer_epoch_payment_uses_installed_difficulty_until_the_lobby_is_published() {
     use ee_data::tables::{EeDataGameVariantFields, SimulationData};
     use ee_sim::units::player_kind::{pay, EeUnitsPlayerKindTag};

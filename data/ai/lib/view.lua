@@ -42,9 +42,8 @@ function M.sum(amounts)
 end
 
 -- the wall and tower upgrades (dbtechtree ids) in epoch order, from the Copper Age: each turns the towers and walls
--- of the epoch before into its own (dbeffects kind 19) and makes the next one available. A computer player is given
--- each with its epoch (EEComputerPlayer::EnterEpoch researches the epoch's kind-7 techs), so `research` comes back
--- done; it is ordered for the rules where it is not free (the town centre researches it)
+-- of the epoch before into its own (dbeffects kind 19) and makes the next one available. The town centre researches
+-- it at the normal cost. A later starting epoch can already include one or more of the upgrades.
 M.tower_upgrades = {"copper_tower_upgrade", "bronze_wall_and_tower_upgrade", "middle_wall_and_tower_upgrade",
                     "imperial_wall_and_tower_upgrade", "ww1_wall_and_tower_upgrade", "info_wall_and_tower_upgrade",
                     "space_wall_and_tower_upgrade"}
@@ -72,6 +71,19 @@ function M.tower_upgrade(view, mem)
         return nil
     end
     return {verb = "research", tech = M.tower_upgrades[k]}
+end
+
+-- The tower order above already handles defenses. Score the other
+-- upgrades by the number of units a completed order will convert.
+function M.upgrade_count(t)
+    if t.kind ~= 7 or not t.conversions or t.makes or not t.plain_producer or t.researched
+            or not t.available or t.obsolete or not ai.tech_allowed(t.id) then return 0 end
+    local n = 0
+    for _, pair in ipairs(t.conversions) do
+        if pair.to:match("^b_guard_tower_") then return 0 end
+        n = n + #ai.units{type=pair.from}
+    end
+    return n
 end
 
 return M

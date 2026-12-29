@@ -168,7 +168,7 @@ local function clear_launch(view, plan)
     if waiting and waiting.resume then return end
     plan.launch = nil
     if view.boats ~= 1 or view.population + 2 >= view.population_cap then return end
-    local name = T.fishing_boat_class(view.era)
+    local name = T.boat(view)
     local id = ai.units{type = name}[1]
     local boat = id and ai.unit(id)
     if not boat or boat.action ~= "gather" then return end

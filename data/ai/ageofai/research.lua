@@ -32,11 +32,8 @@
 -- research manager behind the verbs (as docs/Ai/AI_LUA_VERBS.md §6 has it) and only decides what to ask for.
 --
 -- ENGINE DEVIATIONS (the patches of upstream, which this engine does not need):
---   - PAID UPGRADES (rank 2's line upgrades, [ai_base] paid_upgrades): EEComputerPlayer::EnterEpoch researches every
---     kind-7 tech of the epoch for free (EEComputerPlayer.cpp:1731), so the AI never sees an available, unresearched
---     line upgrade: the lines come with the epoch, paid by nothing. settings.paid_upgrades is kept for the record. The
---     "the lines before the epoch" rule therefore never holds an epoch back here (and the engine's advance would not
---     let research spend the epoch's reserve anyway, see below).
+--   - PAID UPGRADES: econ.lua orders the tower and wall upgrades directly. Rank 2 buys the other conversions
+--     for units already in the field. They share the research hold and respect the existing epoch reserve.
 --   - A LOST UPGRADE (marked queued that no building holds at two looks running is set free): the engine's queues are
 --     the engine's own; a tech the AI asked for and nobody took stays available and is asked again.
 --   - "A finished maker, the one with the least in its queue, none that holds a research already or more than
@@ -177,10 +174,11 @@ local function scan_techs(view, rs)
     local cand = {}
     local list = ai.techs{epoch = view.epoch}
     for _, tn in ipairs(list) do
-        if tn.available and not tn.researched and not tn.obsolete and tn.makes == nil and tn.kind == 0
+        local n = S.paid_upgrades and V.upgrade_count(tn) or 0
+        if tn.available and not tn.researched and not tn.obsolete and tn.makes == nil and (tn.kind == 0 or n > 0)
                 and not is_epoch_tech(tn) and not rs.done[tn.name] then
             local cost, sum = costmap(tn.cost)
-            if sum > 0 and maker_finished(view, tn.producers) ~= nil then
+            if (sum > 0 or n > 0) and maker_finished(view, tn.producers) ~= nil then
                 local home, temple = false, false
                 for _, p in ipairs(tn.producers or {}) do
                     if HOME[p] then
@@ -190,7 +188,9 @@ local function scan_techs(view, rs)
                     end
                 end
                 local rank, score
-                if home then
+                if n > 0 then
+                    rank, score = LINE, -n
+                elseif home then
                     rank = ECON
                     score = (GATHER[tn.name] and 0 or 100000) + sum
                 elseif temple then
@@ -336,7 +336,7 @@ function M.step(view, memory, orders)
     else
         rs.imps = {}
     end
-    -- the two lists in one order (rs_cmp): rank 1, the range improvements and the other line upgrades (none here),
+    -- the two lists in one order (rs_cmp): rank 1, the range improvements and the other line upgrades,
     -- the other improvements and techs
     local list = {}
     for _, c in ipairs(rs.cand) do

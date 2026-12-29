@@ -23,8 +23,7 @@
 --             and tower; a building waits for the outpost only with spend_tiers)
 --   fortress  tactics.lua bunkers (memory.army.bunker_wood: the Fortress's wood it cannot pay yet)
 --   forest    econ.lua settlements (memory.eco.wd_want_t: a Settlement at the forest edge wanted within 2 minutes)
---   upgrades  econ.c paid_upgrades' hold: not applicable (the engine gives a computer player the epoch's line upgrades
---             with the epoch; nothing is paid) - the row stays, empty
+--   upgrades  the research row already holds money for fielded lines, so this row stays empty
 --   navy      navy.lua hold (memory.eco.navy_hold: the account, or the warship the mix waits for)
 --   special   tactics.lua siege (memory.army.special: the siege type and count wanted within SP_KEEP; the AA and the
 --             shore guns of defence.c are not ported)
@@ -168,7 +167,7 @@ local ROWS = {
          end
      end},
     {name = "upgrades", skip = M.S_BUILD, only = M.S_MIL | M.S_PLAN, apart = false,
-     hold = function(view, memory, s, r) end},   -- paid_upgrades: the engine's upgrades come with the epoch
+     hold = function(view, memory, s, r) end},   -- counted once in research
     {name = "navy", skip = M.S_SHIP | M.S_REQ | M.S_ORDER | M.S_TR_ECON | M.S_BUILD, only = 0, apart = false,
      hold = function(view, memory, s, r)
          add_map((memory.eco or {}).navy_hold, r)

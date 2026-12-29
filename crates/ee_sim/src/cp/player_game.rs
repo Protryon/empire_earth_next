@@ -1346,21 +1346,15 @@ impl GoalDone {
 // ---------------------------------------------------------------------------------------------------------------
 // The epochs and the civilization
 
-/// Keep the original player and capture across the epoch walk. The tree
-/// and current SOL are resolved before the first reentrant notification.
+/// Keep the original player and capture across the epoch notification.
 pub(crate) struct EpochReached {
     ctx: EeCpPlaceCtx,
     epoch: i32,
-    node: Option<EpochWalk>,
     scope: Option<EeCpPlaceScope>,
 }
 pub(crate) struct EpochComplete {
     player: PlayerHandle,
     scope: Option<EeCpPlaceScope>,
-}
-struct EpochWalk {
-    tree: crate::tech::nodes::BoundTree,
-    node: crate::ids::TechNodeId,
 }
 
 impl EpochReached {
@@ -1378,23 +1372,15 @@ impl EpochReached {
             }
             return None;
         }
-        let node = (|| {
-            let tree = tree?;
-            let loading = WorldView::from_world(world).map_or(world.native_restore, |v| v.loading_saved_game());
+        let loading = WorldView::from_world(world).map_or(world.native_restore, |v| v.loading_saved_game());
+        if let Some(tree) = tree.filter(|_| !loading) {
             let tech = world.tech_mut();
-            if !loading {
-                let current = tech.tree_fields(tree).current_epoch;
-                if let Some(node) = tech.tree_get(tree, TechnologyId::of_epoch(current)) {
-                    tech.fields_mut(node).current_sol = 0;
-                }
+            let current = tech.tree_fields(tree).current_epoch;
+            if let Some(node) = tech.tree_get(tree, TechnologyId::of_epoch(current)) {
+                tech.fields_mut(node).current_sol = 0;
             }
-            let node = tech.tree_get(tree, id)?;
-            if !tech.node(node)?.is_epoch() {
-                return None;
-            }
-            Some(EpochWalk { tree: crate::tech::nodes::BoundTree::of_node(world, node)?, node })
-        })();
-        Some(Self { ctx, epoch: id.raw(), node, scope })
+        }
+        Some(Self { ctx, epoch: id.raw(), scope })
     }
 
     pub(crate) fn enter(
@@ -1407,13 +1393,8 @@ impl EpochReached {
         let cp = Cp { owner, ctx: self.ctx };
         let s = cp.scope_in(owner, EventCall::EnterEpoch, sim_world);
         s.i(self.epoch as i64);
-        if let Some(node) = self.node {
-            node.tree.walk_in(owner).research_epoch_kind(
-                node.node,
-                crate::tech_tree_ids::EETechKind::kTechKindUpgrade,
-                sim_world,
-            );
-        }
+        // Starting technologies are shared by all seats. Later advances
+        // leave line upgrades for each player's production queue.
         choose_favorites(&cp, None, sim_world);
         s.close_in(owner, sim_world);
         EpochComplete { player: cp.me(), scope: guard.s.get_mut().take() }

@@ -112,8 +112,8 @@ C++ helper of this engine stands in, nothing to port) or NOT STARTED.
                 filters, the finished maker, the hold of the next RS_HOLD1 of rank 1 and RS_HOLD2 of rank 2 (M.hold,
                 memory.rs.hold; the priority row "research" spreads it), the units' improvements (unit_improvements:
                 the range ones first in rank 2, the others in rank 4, ai.improve_cost's price and max). ENGINE:
-                paid_upgrades (the engine researches the epoch's kind-7 techs free on EnterEpoch, so there is never a
-                line upgrade to buy), a lost upgrade's retry, RS_QUEUE and the maker's queue load (the verb and the
+                paid_upgrades uses the installed conversion effects and buys fielded lines at rank 2. The economy
+                orders the tower upgrades. A lost upgrade's retry, RS_QUEUE and the maker's queue load (the verb and the
                 runner pick the building). Missing: rank 3 (the epoch is econ.lua's: the engine's requirement is SOL
                 buildings, not techs), the temple's range techs in rank 1 (ai.techs has no effect list), the armour,
                 area-effect, flight, leadership and transport improvements (the improve verb's names four), the

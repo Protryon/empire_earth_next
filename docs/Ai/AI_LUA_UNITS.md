@@ -976,7 +976,11 @@ from data, so that a script can make its decisions with the same numbers:
   `researched`, `available`, `obsolete`, `obsolete_epoch`, `producers` (class names), `plain_producer` (a producer that
   is no citizen and whose own tech is no epoch: the classic research manager's IsWanted), `cost` (as the player pays
   it), `producible` (CanProduce without the cost), `affordable` (with it), `citizen_upgrade` (the researched event
-  improves a citizen's gathering). Never fogged: a human reads the tech tree.
+  improves a citizen's gathering). Line upgrades with unit conversions
+  expose `conversions`, an ordered list of `{from, to}` class names from
+  the research event. These are the base classes in the loaded data,
+  before civilization replacements. A wall upgrade can include towers
+  and gates in the same order. Never fogged: a human reads the tech tree.
   With `into = list`, a list of an earlier call, it brings that list up to date in place and returns `list, packed,
   same`: the records of the same techs keep their tables, others are made anew, `packed` is the list as text
   (`id,flags,obsolete_epoch,food,wood,stone,gold,iron` a tech, `;` between two) and `same` tells that every record was

@@ -188,7 +188,7 @@ function D.mine_ready(memory, site)
     local T = require("classic_lua.tune")
     if #R.state(memory).lists[site.kind] < T.b(memory, "mining_limit") then return true end
     return R.memo("mine_guard_" .. site.id, function()
-        local class = T.tower_class(era)
+        local class = T.guard(memory.cp)
         if class then
             for _, id in ipairs(R.of_type(class)) do
                 local t = R.unit(id)

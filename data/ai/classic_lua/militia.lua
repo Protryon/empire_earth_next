@@ -815,7 +815,7 @@ local function shelter_boat(memory, boat, enemy, time)
     if groups.over_share(350) then return end
     local here = ai.tile(boat.x, boat.y)
     if not here or (here.sea or 0) == 0 then return end
-    local class = require("classic_lua.tune").tower_class(memory.cp.era)
+    local class = require("classic_lua.tune").guard(memory.cp)
     if not class or not ai.can_hurt(class, enemy.type) then return end
     local towers = {}
     for _, id in ipairs(ai.units{type = class, built = true, near = {boat.x, boat.y, DEFEND_RANGE}}) do
