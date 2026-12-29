@@ -118,7 +118,7 @@ for _, n in ipairs({8, 10, 12}) do
     start({33554504})
     memory.spears = {}
     P.opening_boats(view, memory, function() return 8 end)
-    assert((memory.um.waiting[boat] or 0) == math.min(3, 12 - n))
+    assert((U.state(memory).waiting[boat] or 0) == math.min(3, 12 - n))
     assert(P.first_boats(view, boat) == (n < 12))
 end
 print("Classic same-step production queue checks passed")
