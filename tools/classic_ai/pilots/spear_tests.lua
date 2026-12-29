@@ -211,8 +211,8 @@ local function fleet(have, coast)
 end
 fleet(0, 0)
 fleet(0, 6)
-fleet(8, 10)
-fleet(9, 10)
+fleet(11, 10)
+fleet(12, 10)
 assert(#orders == 3 and orders[2][1] == boat and orders[2][2] == 3 and orders[3][2] == 1)
 
 -- On 345 the fleet changed class at Imperial. All 17 boats still

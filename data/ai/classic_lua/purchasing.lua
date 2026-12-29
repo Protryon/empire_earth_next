@@ -2455,7 +2455,10 @@ local SETTLE_FOR_MS, SETTLE_FOR_STALE = 4000, 120000
 local function close_iron(view, memory, storage, res, first_food)
     if not res or res.kind ~= "iron" or R.gatherers(res.id) < 3 then return false end
     if first_food and view.stock.wood < 400 + (U.cost(storage).wood or 0) then return false end
-    return R.in_claim(view, memory, res.x, res.y) and not R.enemy_near(res.x, res.y)
+    local worked = memory.spears and view.era >= ERA.stone and U.hire_for_jobs(memory)
+        and R.gatherers(res.id) >= 5 and memory.town_x and memory.town_x >= 0
+        and R.d2(memory.town_x, memory.town_y, res.x, res.y) <= D.MINE_RADIUS^2
+    return (worked or R.in_claim(view, memory, res.x, res.y)) and not R.enemy_near(res.x, res.y)
         and not R.danger_at(memory, res.x, res.y)
         and not B.is_queued(memory, storage) and not U.has_unfinished(storage)
 end
