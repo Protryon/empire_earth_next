@@ -35,6 +35,7 @@ function P.step(view, memory)
     P.upgrade_lines(view, memory)
     P.tower_range(view, CIV.state(memory))
     P.improve_crews(view, memory)
+    P.arm_main_force(view, memory, siege)
 
     -- Baseline workforce, standing force and orders for active objectives.
     P.train_units(view, memory)
@@ -5078,30 +5079,75 @@ end
 -- Army improvements
 ----------------------------------------------------------------------------------
 
+local ATTACK, HEALTH = 1, 9
+local PRIMARY_STATS = {RANGE, ATTACK, HEALTH}
+
+-- Buy at most one improvement per pass. The cost ceiling is 15% of
+-- replacement cost, or 35% for the range of a siege battery.
+function P.arm_main_force(view, memory, siege)
+    local cp = memory.cp
+    if not cp.improve_enabled or (memory.t.difficulty or 0) == 0 or view.era < ERA.copper
+            or not U.hire_for_jobs(memory) or view.time < (cp.next_arm or 0) then return end
+    cp.next_arm = view.time + 15000
+    -- Catapults are soldiers too. Count the classes actually in service
+    -- while a conversion is pending, separately from their escorts.
+    local ids = ai.units{category="soldier"}
+    if #ids < 3 then return end
+    local types = ai.get(ids, {"type"}).type
+    local counts, battery, line = {}, {n=0}, {n=0}
+    for k, id in ipairs(ids) do
+        local name = types[k]
+        if name then
+            counts[name] = (counts[name] or 0) + 1
+            local group = siege[name] and battery or line
+            if counts[name] > group.n then
+                group.unit, group.class, group.n = id, name, counts[name]
+            end
+        end
+    end
+    local function improve(group)
+        local unit, class, n = group.unit, group.class, group.n
+        local value = sum_cost(U.cost(class)) * n
+        local training = 2 * (U.cost(C.citizen).food or 0)
+        for _, what in ipairs(PRIMARY_STATS) do
+            local q = ai.improve_cost(class, what)
+            local price = q and sum_cost(q) or 0
+            local limit = group == battery and what == RANGE and 35 or 15
+            if price > 0 and q.level >= 1 and q.level <= 2 and q.level <= q.max
+                    and price * 100 <= value * limit and view.stock.food >= training + (q.food or 0)
+                    and P.can_afford(view, memory, q, 1)
+                    and issue(view, "upgrade", ai.improve, unit, what) == "ok" then
+                print(string.format("classic_lua army.primary class=%s n=%d stat=%d level=%d cost=%d",
+                    class, n, what, q.level, price))
+                return true
+            end
+        end
+    end
+    if battery.n >= 3 and improve(battery) then return end
+    if line.n >= 12 then improve(line) end
+end
+
 -- A class may have a quote for an attribute it cannot improve.
 -- After a refusal with no price, try one first level of attack or
 -- health. Value the improvement at 15% of the troops already fielded.
 local function improve_line(view, unit, class, failed, list, count)
-    local function price(cost)
-        return cost.food + cost.wood + cost.stone + cost.gold + cost.iron
-    end
     local quote = ai.improve_cost(class, failed)
-    if not quote or price(quote) ~= 0 then return false end
+    if not quote or sum_cost(quote) ~= 0 then return false end
     local info = ai.class(class)
     if not info or info.category ~= "soldier" or not info.cost then return false end
     local used = {}
     for k = 1, count do used[list[k]] = true end
     local n = #ai.units{type = class}
-    local limit = price(info.cost) * n * 15 // 100
+    local limit = sum_cost(info.cost) * n * 15 // 100
     local citizen = ai.class(C.citizen)
     if not citizen or not citizen.cost then return false end
-    for _, what in ipairs({1, 9}) do
+    for _, what in ipairs({ATTACK, HEALTH}) do
         local q = not used[what] and ai.improve_cost(class, what)
-        if q and q.level == 1 and q.max >= 1 and price(q) > 0 and price(q) <= limit
+        if q and q.level == 1 and q.max >= 1 and sum_cost(q) > 0 and sum_cost(q) <= limit
                 and view.stock.food >= 2 * citizen.cost.food + q.food then
             if issue(view, "upgrade", ai.improve, unit, what) ~= "ok" then return false end
             print(string.format("classic_lua army.upgrade class=%s units=%d attribute=%d replaced=%d price=%d limit=%d",
-                class, n, what, failed, price(q), limit))
+                class, n, what, failed, sum_cost(q), limit))
             return true
         end
     end
