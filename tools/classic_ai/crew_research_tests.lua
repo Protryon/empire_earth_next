@@ -16,7 +16,7 @@ local function ids(n)
     for i = 1, n do all[i] = i end
     return all
 end
-local function reset(farms, miners, smiths)
+local function reset(farms, gold_workers, iron_workers)
     techs, denied, paid, refused, goal = {}, {}, {}, false, nil
     producers, plots, staffed = {11}, ids(32), farms
     for id, name in pairs(names) do
@@ -29,7 +29,7 @@ local function reset(farms, miners, smiths)
             stock={food=400, wood=300, stone=0, gold=100, iron=100},
             income={food=400, wood=300, stone=0, gold=100, iron=100}}
     rm, rs = R.state(memory), RS.state(memory)
-    rm.lists.gold, rm.lists.iron = ids(miners), ids(smiths)
+    rm.lists.gold, rm.lists.iron = ids(gold_workers), ids(iron_workers)
     rs.candidates = {field, gold, iron}
 end
 function U.tree() return {byId=techs} end
