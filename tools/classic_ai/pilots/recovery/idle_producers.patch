@@ -1,0 +1,32 @@
+diff --git a/data/ai/classic_lua/purchasing.lua b/data/ai/classic_lua/purchasing.lua
+index a1242e8f21..172db9d5a2 100644
+--- a/data/ai/classic_lua/purchasing.lua
++++ b/data/ai/classic_lua/purchasing.lua
+@@ -276,6 +276,27 @@ local function counts_text(counts)
+ end
+
+ function P.report(view, memory)
++    if view.time < 4500000 then
++        local sites, idle, pending = 0, 0, 0
++        local t = U.class_tech(view, C.citizen)
++        for _, u in ipairs(U.producers(view, C.citizen, true)) do
++            sites = sites + 1
++            if u.queue == 0 and u.producing == nil then idle = idle + 1 end
++            if u.producing == t.id then pending = pending + 1 end
++            for _, q in ipairs(u.queued or {}) do if q == t.id then pending = pending + 1 end end
++        end
++        local price = U.cost(C.citizen)
++        local allowed, why = P.can_afford(view, memory, price, 1, C.citizen)
++        local share, goal = P.reserve_share(view, memory)
++        local um = U.state(memory)
++        local left = goal and P.reserve_deadline(view, goal) or 0
++        local due = P.wanted_citizens(view, memory)
++        print(string.format("classic_lua site.read epoch=%d sites=%d idle=%d pending=%d workers=%d boats=%d need=%d food=%d price=%d room=%d allow=%d held=%d wait=%d enabled=%d eta=%d income=%d advancing=%d",
++            view.epoch, sites, idle, pending, U.workers(view, memory), view.boats, due,
++            view.stock.food, price.food, view.population_cap - view.population, allowed and 1 or 0,
++            why == "reserve_food" and 1 or 0, um.waiting[C.citizen] or 0, um.enabled and 1 or 0, left,
++            view.income and view.income.food or 0, memory.civ and memory.civ.advancing and 1 or 0))
++    end
+     local um = U.state(memory)
+     local recent = um.spending or {}
+     um.spending = recent

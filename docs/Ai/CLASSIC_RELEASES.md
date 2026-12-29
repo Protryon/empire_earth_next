@@ -9,6 +9,8 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| Measure idle citizen production and trace iron receipts | Analysis | [Eight unchanged openings and a 16-map budget replay](CLASSIC_OPENING_BUDGET.md) | Keep the scoring tools. The main hold was the age reserve. |
+| Dodge a newly blocked walk to a tree | Trial patch | [Four exposed seats](CLASSIC_CUTTER_CROSSINGS.md) | Keep the current orders. One delivery was recovered, with no lasting survival gain. |
 | Measure the cumulative change since the external review | `1088815175` vs `09e4c3a36e` | [16 maps, 48 games](CLASSIC_REVIEW_MATCH.md#results-through-300-minutes) | 14 wins, 12 losses and six time limits. Only four map scores changed. The result remains inconclusive. |
 | Delay a Capitol promotion while the town has fewer than 50 workers under attack | Trial patch | [Four collapses and two controls](CLASSIC_CAPITOL_CREWS.md#what-happened-when-the-workers-stayed-outside) | Keep regular promotions. All four kept extra workers briefly, but neither large recovery survived through twenty minutes. |
 | Protect wood for one granary during an automatic food shortage | `f92626db38` | [Three 24-map Space comparisons](CLASSIC_SPACE_FARMS.md#results-with-the-ship-reserve-and-corrected-construction) | Default outside Deathmatch and fishing. The integrated test went from 13 wins and 13 losses to 19 and nine, retaining all 23 prior first combat ship orders. |
