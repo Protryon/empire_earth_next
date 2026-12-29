@@ -813,3 +813,87 @@ The seat table uses `a` for the original and `b` for the trial.
 command and `gap` the clock of the first different simulation
 check. The worker table uses milliseconds relative to `first`
 for deaths and first deposits.
+
+### Can a fully staffed crew work inland?
+
+In a separate hiring replay, 51013 player two sent three new
+citizens to tree 412. Each left a clear exit. The nearest
+visible armed ship was 19, 21 and 11 tiles from the tree when
+each order was placed. Each nearest ship had eight tiles of
+range. Royal battleships killed all three before any delivery.
+The town had over 8,000 wood. Its crew at those decisions was
+14, 17 and 18 against a target of 15. This suggests a new
+case for the shore watch.
+
+Keep the wood stock requirement and the eight extra cutters for
+a trip home. When the number of cutters reaches the staffing
+target, allow the same inland tree orders. If that fails, do not
+call anyone home unless the original eight extra cutters are
+present. Keep the ordinary timing for all other decisions.
+
+Use the replay with the earlier inland check as the comparison.
+Among the 20 eligible seats, four had a death on a wood job
+attributed to a ship with at least 1,250 wood and fewer than
+eight extra cutters at the last staffing report. On 51015 P2
+only 86 seconds remained. Replay the other three, 51014 P2,
+51026 P1 and 51027 P2, through the same stop. Use 51032 P2
+from the 43 quiet seats, the one with the same signal through
+minute 210 and time for ten minutes of follow-up. Also include
+the other two quiet seats with a loss to a ship on wood with
+the same stock and clock requirements, 51007 P1 and 51012 P1.
+These three originally had no shore response so the earlier
+check could not have applied. End ten minutes after the first
+qualifying loss in the last three seats. Match the PGO build,
+opponent, settings, civilizations and callback repeats used above.
+
+These are selected cases. Look at the first affected crew
+through five and ten minutes. Check the time of the original
+death and the rest of town too. Keep inactive cases and other
+changes. Require the new order to stay on wood and lower
+crew deaths on multiple maps before testing wider.
+
+### Staffing threshold results
+
+Keep the eight extra cutters for now. In the [six replays](results/classic_cutter_surplus_panel.csv)
+only 51027 P2 changed. Its first 25,525 commands matched.
+At 10,432,313 ms two cutters took inland jobs and delivered 51
+wood in five minutes instead of 45. Neither version lost one
+of [these two](results/classic_cutter_surplus_people.csv) in combat
+on the map during the next ten minutes. Both delivered 96 total
+in that time. One worker in each version was removed off the
+map during the ten minutes. Both are excluded from combat deaths.
+
+The important loss was in a later crew. In the original, one
+battleship killed 33556493, 33556628 and 33556647 at 10,488,572 ms.
+In the trial all three took inland jobs 20 seconds before that
+time. Each delivered 75 wood by the ten-minute mark. All three
+were killed by land troops more than 13 minutes after the
+original deaths.
+
+| From the first change on 51027 P2 | Five minutes | Ten minutes |
+| --- | ---: | ---: |
+| Distinct workers sent inland in the trial | 11 | 12 |
+| Killed on the map among those IDs, released → trial | 4 → 1 | 5 → 1 |
+| Removed off map among those IDs | 0 → 1 | 2 → 1 |
+| Wood delivered by those IDs | 150 → 201 | 285 → 471 |
+| All citizen deaths on the map | 31 → 31 | 42 → 45 |
+| Killed by ships | 16 → 14 | 23 → 27 |
+| Other resources delivered by the town | 1,979 → 2,088 | 4,156 → 4,131 |
+| Army | 25 → 20 | 29 → 20 |
+
+The [later groups](results/classic_cutter_surplus_later.csv)
+are exploratory. Membership depends on the trial. One worker
+had already died on the released side by the time the trial
+redirected them. Deliveries and deaths use the shared start
+above. Over the entire replay the town lost 319 citizens instead
+of 354 and 61 to ships instead of 77. One changed map gives
+little evidence about the wider effect.
+
+The [trial patch](../../tools/classic_ai/pilots/recovery/staffed_cutters.patch)
+includes its tests and applies to `1088815175`. All six games
+matched their instrumented repeats on 73,473 checks and 126,703
+commands, with no callback failures. The peak strategy step was
+1,106,330 instructions. The comparison script initially looked
+for three original recordings under the wrong archive prefix.
+After correcting the reader, all staged scripts and openings
+checked out against the preserved games.

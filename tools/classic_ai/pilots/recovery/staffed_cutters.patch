@@ -1,0 +1,57 @@
+diff --git a/data/ai/classic_lua/militia.lua b/data/ai/classic_lua/militia.lua
+index 009305a9e6..8796974df7 100644
+--- a/data/ai/classic_lua/militia.lua
++++ b/data/ai/classic_lua/militia.lua
+@@ -1198,8 +1198,9 @@ local function shelter_cutters(view, memory, rm, exposed, ship)
+         end
+     end
+     if #ids == 0 then return end
+-    -- Between normal rescues, only accept a working tree inland.
+-    local extra = view.time < (rm.shore_after or 0)
++    -- Only a surplus crew on its regular review may go home.
++    -- At the staffing target, keep every cutter on a wood job.
++    local inland_only = view.time < (rm.shore_after or 0) or #rm.lists.wood < rm.wanted.wood + 8
+     local home = {}
+     for _, id in ipairs(ids) do
+         if not (rm.ashore and (rm.ashore[id] or 0) > view.time)
+@@ -1210,7 +1211,7 @@ local function shelter_cutters(view, memory, rm, exposed, ship)
+         end
+     end
+     -- False permits the ordinary land watch when no tree was safe.
+-    if extra then return #home < #ids end
++    if inland_only then return #home < #ids end
+     ids = home
+     if #ids == 0 then return true end
+     local code, _, sent = R.return_crew(memory, ids, tx, ty)
+@@ -1353,7 +1354,7 @@ local function shore_watch(view, memory, rm)
+     if not view.era or view.era < ERA.bronze or view.time % MILITIA_MS >= 1050
+             or view.time < (rm.shore_next or rm.shore_after or 0) or not view.town_x or view.town_x < 0
+             or not memory.t.personality.naval_flee or memory.t.island or memory.t.planets or memory.t.deathmatch
+-            or view.stock.wood < R.SHORE_WOOD or #rm.lists.wood < rm.wanted.wood + 8 then return end
++            or view.stock.wood < R.SHORE_WOOD or #rm.lists.wood < math.max(1, rm.wanted.wood) then return end
+     local ships = ai.seen{enemy=true, armed=true, category="ship", near={view.town_x, view.town_y, 48}}
+     for _, id in ipairs(ships) do
+         local ship = R.unit(id)
+diff --git a/tools/classic_ai/shore_watch_tests.lua b/tools/classic_ai/shore_watch_tests.lua
+index e404974b74..e92e495bc2 100644
+--- a/tools/classic_ai/shore_watch_tests.lua
++++ b/tools/classic_ai/shore_watch_tests.lua
+@@ -267,4 +267,18 @@ ai.gatherers = function() return {[safe]=4, [305]=6, [old_tree]=4}, {[1]=old_tre
+ local attempts = #moves
+ again(848000)
+ assert(#accepted==2 and #moves==attempts+1 and moves[#moves]=="1,9,10,11")
++-- At the staffing target a different tree is still a wood job.
++-- When no such job works, leave the crew at the original stand.
++rm.tree_losses[303].avoid = 1100000
++rm.wanted.wood = 12
++again(1048000)
++assert(#moves==attempts+1 and #accepted==2)
++ship.x, ship.y = 40, 20
++rm.wanted.wood = 13
++again(1052000)
++assert(#moves==attempts+1 and #accepted==2)
++rm.wanted.wood = 12
++again(1056000)
++assert(#moves==attempts+1 and #accepted==4)
++assert(rm.ashore[1]==1236000 and rm.ashore[10]==1236000)
+ print("Classic coastal wood crew checks passed")

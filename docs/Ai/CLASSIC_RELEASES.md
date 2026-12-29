@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| Let a fully staffed wood crew change trees under ship fire | Trial patch | [Six selected games](CLASSIC_INLAND_WOOD.md#staffing-threshold-results) | Keep the earlier inland check for surplus crews. Three later cutters survived the attack on the only changed map. |
 | Give a second crew under ship fire an earlier inland tree order | `0129849cf8`, `78a61d7713` | [64 seats and 13 affected cutters](CLASSIC_INLAND_WOOD.md#results-with-the-original-trip-home) | Default. All 13 made a delivery within five minutes, up from seven. Deaths went from four to one. Watch the lower gold receipts and keep the ordinary schedule for trips home. |
 | Permit six emergency defenders during an age reserve after Copper | Trial patch | [Four selected seats under pressure](CLASSIC_LATE_ALARMS.md#six-land-defenders-through-industrial) | Keep the regular budget. The six orders on 51002 saved workers at ten minutes, but the town still collapsed. No different order on the other three starts. |
 | Allow one additional Copper Town Center at a busy metal mine | `7203580f10` | [24 maps and four controls](CLASSIC_MINE_TOWNS.md#confirmation-plan), then [32 new maps to 300 minutes](CLASSIC_RELEASE_WORKERS.md#results-of-the-long-check) | Default with the usual garrison grant. In the combined test, credited metal rose 2.8% at minute 90. The earlier army was smaller. The 29 wins, 25 losses and ten timeouts leave the win rate uncertain. |
