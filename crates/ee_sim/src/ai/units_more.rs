@@ -1258,14 +1258,20 @@ pub(super) fn lua_improve(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let unit = s.read(|world, state| {
         let unit = g.own_in(world, state, id)?;
         let unit_type = unit.class_in(world)?.unit_type();
-        let case_ops::ImprovementPlace::Kind(kind) = place else { return Some((unit.id(), None)) };
+        let case_ops::ImprovementPlace::Kind(kind) = place else { return Some((unit.id(), unit_type, None)) };
         let economy = crate::units::player_econ::game::EconomyView { world, player: Some(me_handle.0) };
         let order = crate::units::player::ImprovementOrder { unit_type, kind };
-        Some((unit.id(), economy.can_buy(order, None, world).then_some(kind)))
+        Some((unit.id(), unit_type, economy.can_buy(order, None, world).then_some(kind)))
     });
-    let Some((unit_id, affordable)) = unit else { return refuse(l, Refusal::BadArgument) };
-    let Some(kind) = affordable else { return refuse(l, Refusal::CannotAfford) };
+    let Some((unit_id, unit_type, affordable)) = unit else { return refuse(l, Refusal::BadArgument) };
+    let args = [unit_type.raw().into(), int_at(l, 2)];
+    let Some(kind) = affordable else {
+        let trace = CommandTrace::refused("improve", Refusal::CannotAfford, args);
+        admission::trace_selection(&g, s, trace, Some(&[id]));
+        return refuse(l, Refusal::CannotAfford);
+    };
     exec(&g, s, Execution::Borrowed, GameMessageKind::ImproveUnit, &[V::I(i64::from(unit_id)), V::I(kind as i64)]);
+    admission::trace_selection(&g, s, CommandTrace::accepted("improve", 1, args), Some(&[id]));
     accept(l, 1)
 }
 

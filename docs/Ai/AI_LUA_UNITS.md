@@ -451,6 +451,10 @@ These are today's reasons (AI_LUA_PLAN §3.2), plus the per-unit ones.
   - past either, the command is refused `limit`;
   - the charges (§2.1) bound the cost before the limits do.
 - **Command traces** record the result, arguments, count, first ID and a checksum of the selection in `next.cmd`.
+  A unit improvement uses `next.cmd improve` with `a` for the class ID and `b` for the
+  attribute number. The first ID and checksum come from the one unit passed to `ai.improve`.
+  Check the receipt even if the buyer prints a summary. Paying for range can be the first
+  difference between two games with identical movement and training orders.
   In `584845b47a` an accepted group containing a land citizen also emits `next.members` before that receipt
   for moves, attacks, stops, gathering, building, repairs, walls and garrison orders. Each line holds at most
   48 admitted unit IDs in order. Mixed groups include the soldiers. Match the player, time, verb and checksum,

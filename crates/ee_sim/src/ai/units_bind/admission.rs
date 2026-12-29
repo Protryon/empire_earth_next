@@ -137,21 +137,28 @@ fn admit(g: &CommandSeat<'_>, s: StateRef, inside: bool, test: Test) -> Result<(
 
 /// `EECPUnitsTraceCmd`: the `next.cmd` line (the FNV-1a of the units' ids)
 pub(super) fn trace_cmd(g: &CommandSeat<'_>, s: StateRef, trace: CommandTrace<'_>) {
+    trace_selection(g, s, trace, None);
+}
+
+/// Direct orders like ImproveUnit have their own subject. They do not
+/// populate the selection scratch used by group orders.
+pub(super) fn trace_selection(g: &CommandSeat<'_>, s: StateRef, trace: CommandTrace<'_>, direct: Option<&[i32]>) {
     if !s.read(|w, _| g.me.view(w).is_some_and(|p| crate::ai::personality::trace_on(p.player().ai_session()))) {
         return;
     }
     let (hash, first, now, members) = s.read(|world, st| {
-        let hash = CommandTrace::selection_hash(&st.ids2);
+        let ids = direct.unwrap_or(&st.ids2);
+        let hash = CommandTrace::selection_hash(ids);
         let now = if g.t.header().is_none() { world.saved_physics().game_time as u32 } else { 0 };
         // A receipt alone identifies only the first worker. Capture the
         // admitted group (which can be smaller than the Lua request).
-        let group = trace.can_list_workers(&st.ids2)
-            && st.ids2.iter().any(|&id| {
+        let group = trace.can_list_workers(ids)
+            && ids.iter().any(|&id| {
                 g.own_in(world, st, id)
                     .and_then(|u| u.class_in(world))
                     .is_some_and(|c| c.category() == EEUnitCategory::kUnitCategoryLandCitizen)
             });
-        (hash, st.ids2.first().copied().unwrap_or(0), now, group.then(|| st.ids2.clone()))
+        (hash, ids.first().copied().unwrap_or(0), now, group.then(|| ids.to_vec()))
     });
     let text = trace.receipt(hash, first);
     let sample = || {
