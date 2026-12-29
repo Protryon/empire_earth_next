@@ -36,6 +36,7 @@ function P.step(view, memory)
     P.upgrade_lines(view, memory)
     P.tower_range(view, CIV.state(memory))
     P.improve_crews(view, memory)
+    P.reserve_bronze_tool(view, memory)
     P.arm_main_force(view, memory, siege)
 
     -- Baseline workforce, standing force and orders for active objectives.
@@ -3925,6 +3926,44 @@ local function has_store(t)
     return false
 end
 
+-- Bronze is already paid for. Set aside one tool for the larger
+-- working crew while the town advances. Iron wins a tie. Only the
+-- normal research pass can actually buy an upgrade in the new age.
+local function plan_bronze_tool(view, memory, rs, epoch)
+    if view.era ~= ERA.copper or not memory.spears or not U.hire_for_jobs(memory) then return end
+    local covered = 0
+    rs.tool_plan = nil
+    for _, name in ipairs({"hardened_chisel_tech", "metal_working_tech"}) do
+        local crew = MINING[name]
+        local count = #R.state(memory).lists[crew]
+        if count >= MINE_MINIMUM and count > covered then
+            local t = ai.techs{name=name}[1]
+            if t and t.epoch == epoch and not t.researched and not t.obsolete and has_store(t) then
+                rs.tool_plan = {crew=crew, producers=t.producers, until_ms=view.time + 90000,
+                                cost={food=t.cost.food or 0, wood=t.cost.wood or 0}}
+                covered = count
+            end
+        end
+    end
+    local plan = rs.tool_plan
+    if plan then
+        print(string.format("classic_lua crew.plan age=%d food=%d wood=%d crew=%s workers=%d",
+            epoch, plan.cost.food, plan.cost.wood, plan.crew, covered))
+    end
+end
+
+function P.reserve_bronze_tool(view, memory)
+    local rs = memory.rs
+    local plan = rs and rs.tool_plan
+    if not plan then return end
+    if view.era ~= ERA.copper or view.time >= plan.until_ms or not has_store(plan)
+            or #R.state(memory).lists[plan.crew] < MINE_MINIMUM then
+        rs.tool_plan = nil
+    elseif not D.home_under_attack(memory) then
+        view.mining_cost = plan.cost
+    end
+end
+
 -- The first two minutes in an age are a chance to improve existing
 -- crews. Protect at most one new mining tool in a town with a producer.
 -- During a home alert, release that price and focus on defense.
@@ -4169,7 +4208,10 @@ function P.research(view, memory)
         local list = rs.ids[e]
         for k = 1, #list do
             if try_research(view, memory, list[k]) then
-                if is_epoch(memory, list[k]) then plan_granary(view, memory, rs, list[k]) end
+                if is_epoch(memory, list[k]) then
+                    plan_granary(view, memory, rs, list[k])
+                    plan_bronze_tool(view, memory, rs, list[k])
+                end
                 if rs.mining_request then rs.mining_request[list[k]] = nil end
                 table.remove(list, k)
                 done = true

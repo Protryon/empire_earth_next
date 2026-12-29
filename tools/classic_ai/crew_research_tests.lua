@@ -273,4 +273,80 @@ for _, soldiers in ipairs({11,12}) do
     run()
     assert((#paid == 1) == (soldiers == 12) and not view.mining_cost)
 end
+-- Copper may hold one price only after the town accepts Bronze.
+ai.epoch = function(id) assert(id == 3) return {available=true, cost={food=50}} end
+function R.of_type(p)
+    if p == C.town_center then return {11} end
+    if p == "store" then return producers end
+    return {}
+end
+ai.techs = function(q)
+    if q.name == names[gold] then return {techs[gold]} end
+    assert(q.name == names[iron])
+    return {techs[iron]}
+end
+local function copper(g, i)
+    reset(0, g, i)
+    view.epoch, view.era = 2, ERA.copper
+    rs.started, rs.next_time, rs.epoch, rs.ids[3] = true, 900000, 2, {3}
+    rs.candidates = {}
+    techs[gold].cost = {food=113, wood=79}
+    R.begin_step(view)
+end
+local function hold(after)
+    run(after)
+    P.reserve_bronze_tool(view, memory)
+    return view.mining_cost
+end
+copper(7, 6)
+refused = true
+P.research(view, memory)
+assert(not rs.tool_plan and not hold() and #paid == 0)
+refused = false
+P.research(view, memory)
+local bill = hold(1)
+assert(#paid == 1 and paid[1] == 3 and bill.food == 113 and bill.wood == 79)
+assert(not P.can_afford(view, memory, {wood=222}, 1, C.farm))
+assert(P.can_afford(view, memory, {wood=221}, 1, C.farm))
+memory.dispatch = {alert=view.time+10000, time=view.time}
+assert(not hold(1))
+memory.dispatch = nil
+assert(hold(89997) and not hold(1) and not rs.tool_plan)
+
+copper(6, 6)
+P.research(view, memory)
+assert(hold().wood == 100 and rs.tool_plan.crew == "iron")
+rm.lists.iron = ids(5)
+assert(not hold(1) and not rs.tool_plan)
+
+copper(7, 6)
+techs[gold].producers = {"absent"}
+P.research(view, memory)
+assert(hold().food == 150 and rs.tool_plan.crew == "iron")
+producers = {}
+assert(not hold(1) and not rs.tool_plan)
+
+for _, why in ipairs({"done", "old", "wrong_age", "crew", "absent", "water"}) do
+    copper(6, 5)
+    if why == "done" then techs[gold].researched = true
+    elseif why == "old" then techs[gold].obsolete = true
+    elseif why == "wrong_age" then techs[gold].epoch = 4
+    elseif why == "crew" then rm.lists.gold = ids(5)
+    elseif why == "absent" then producers = {}
+    else memory.t.island = true end
+    P.research(view, memory)
+    assert(#paid == 1 and not rs.tool_plan, why)
+end
+
+-- Arrival releases the old hold even if the new age needs its own.
+copper(6, 0)
+P.research(view, memory)
+assert(hold().wood == 79)
+view.epoch, view.era, memory.civ = 3, ERA.bronze, {epoch_t=view.time}
+rs.epoch, rs.candidates, rs.next_crew = 3, {gold}, 0
+view.stock.wood = 22
+assert(hold(1) == techs[gold].cost and not rs.tool_plan)
+view.stock.wood = 79
+assert(not hold(5000) and #paid == 2 and paid[2] == gold)
+
 print("Classic crew research payment tests passed")
