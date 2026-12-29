@@ -348,6 +348,7 @@ micro callback 115,565. The CSV uses `a` for the mirror,
 `b` for the changed seat, and milliseconds for times except
 `to_bronze` in minutes. Use `credit`, `carried` and `bonus`
 for metal deliveries. The general `metal` and `nonwood` stock
-credits can include refunds. Check the combination with the
-other worker changes through minute 300 before claiming a
-strategic gain.
+credits can include refunds. The [300-minute comparison](CLASSIC_RELEASE_WORKERS.md#results-of-the-long-check)
+confirms the metal bonus in combination with the other worker
+changes. It leaves the win rate uncertain. Keep the additional
+Copper upgrade for the income.
