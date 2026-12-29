@@ -103,7 +103,7 @@ units[6].px = nil
 workers = {[6]=6, [7]=4, [8]=3, [9]=30}
 local function extra(args)
     scans, random = 0, 0
-    local v={era=args.era or ERA.copper, time=80000}
+    local v={era=args.era or ERA.copper, time=80000, boats=args.boats or 0}
     local m={t={personality={early_town_centers=2, demand_split=true}, behavior={mining_limit=args.limit or 6},
                 deathmatch=args.dm, fills_garrison=not args.paid},
              dispatch={time=v.time, alert=args.alert}, civ={}}
@@ -137,6 +137,21 @@ enemies = {}
 reached = false
 assert(extra{}==1)
 reached = true
+local usual_request, usual_workers = U.is_requested, U.workers
+U.is_requested = function() return true end
+U.workers = function() return 49 end
+assert(not extra{} and scans==0, "keep the ordinary hiring rule outside this opening")
+assert(extra{opening=true, boats=5}==1, "a fully staffed mine can promote during hiring")
+assert(not extra{opening=true, boats=6} and scans==0, "count workers on land")
+assert(not extra{opening=true, paid=true} and scans==0, "no paid crew during recruitment")
+assert(not extra{opening=true, alert=80001} and scans==0, "do not compete with defense")
+assert(not extra{opening=true, era=ERA.prehistoric} and scans==0)
+assert(not extra{opening=true, era=ERA.dark} and scans==0)
+assert(extra{opening=true, era=ERA.bronze}==1)
+workers[6] = 5
+assert(not extra{opening=true, era=ERA.bronze}, "still require a full crew in Bronze")
+workers[6] = 6
+U.is_requested, U.workers = usual_request, usual_workers
 ai.garrison_fill = nil
 
 towns, enemies, settles = {}, {}, {2}

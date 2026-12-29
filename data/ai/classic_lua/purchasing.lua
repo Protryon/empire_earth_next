@@ -4512,8 +4512,13 @@ local function choose_garrison(view, memory)
     -- A paid promotion takes five workers off food just as we start
     -- saving for Stone. Never delay a townless player's only center.
     if memory.spears and not no_town and not memory.t.fills_garrison and view.era == ERA.prehistoric then return end
-    if not no_town and (U.is_requested(memory, C.citizen) or U.is_requested(memory, C.female_citizen)) then
-        return
+    -- Requests include future ages. A job in that list can otherwise
+    -- postpone every mine promotion while the town is growing.
+    local hiring = not no_town and (U.is_requested(memory, C.citizen) or U.is_requested(memory, C.female_citizen))
+    if hiring then
+        if not (memory.spears and memory.t.fills_garrison and ai.garrison_fill and U.hire_for_jobs(memory)
+                and view.era >= ERA.stone and view.era <= ERA.bronze and not D.home_under_attack(memory)
+                and U.workers(view, memory) - view.boats >= 44) then return end
     end
     local early = memory.t.personality.early_town_centers or 0
     local extra
@@ -4553,6 +4558,10 @@ local function choose_garrison(view, memory)
     -- Try the usual choice first. If the crew cannot approach safely,
     -- try the other sites without drawing again or rescanning the mines.
     local first
+    if hiring and not extra then
+        extra = T.b(memory, "mining_limit")
+        if extra < 1 then return end
+    end
     if extra then
         first = mine_site(view, candidates, nil, extra)
         if not first then return end
