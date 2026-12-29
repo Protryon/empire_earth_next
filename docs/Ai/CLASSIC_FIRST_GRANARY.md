@@ -67,3 +67,19 @@ and the [log reader](../../tools/classic_ai/upgrade_orders.py).
 `irrigation.paid` to an accepted order for the same seat, technology and
 millisecond. A zero `irrigation_wait_ms` means the first opportunity.
 An empty column means the order had no such notice.
+
+## Competing budgets
+
+On the Game 6 start two reservations could each keep the other from
+spending. With the university fund active at Copper, the construction
+queue could reject the first granary even though it had enough wood.
+[The regression case](../../tools/classic_ai/irrigation_tests.lua)
+holds 140 wood and asks for a 100-wood granary. Let that building use
+the fund set aside for it. Keep saving for the university afterwards.
+
+Check the corrected code at `e1133327cd` against the same paid release
+on eight additional maps, 53501–53508, under the same protocol. Report
+separately. Check time from Copper to the start of the granary as well
+as time to pay for Irrigation once it is ready. An earlier granary may
+delay the university and Bronze. The original 24 maps remain a test of
+the first version.
