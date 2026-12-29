@@ -3586,14 +3586,14 @@ local function try_research(view, memory, id)
         t = {id = id, producers = {C.town_center, C.capitol}, cost = e.cost, available = true}
     else
         t = tech(view, id)
-        -- The storage upgrade can stay available while the queue forbids
-        -- another purchase. A garrison or lost building can release it now.
+        local mining = RS.state(memory).mining_request
+        -- The tree refreshes on a timer. A queued upgrade can still
+        -- appear available until the next refresh.
         if t == nil or not t.available
-            or (t.kind == 9 and not ai.tech_allowed(id)) then
+            or ((t.kind == 9 or mining and mining[id]) and not ai.tech_allowed(id)) then
             return false
         end
         -- Earlier commands may already have spent some of the opening balance.
-        local mining = RS.state(memory).mining_request
         if mining and mining[id] and not mining_surplus(ai.stock(), t.cost) then return false end
     end
     for _, p in ipairs(t.producers or {}) do
@@ -3665,7 +3665,7 @@ local function choose_mining(view, memory, rs)
         local resource = t and MINING[t.name]
         local n = resource and #lists[resource] or 0
         if n >= 8 and n > workers and not t.researched and t.producible and not queued(rs, t)
-            and mining_surplus(view.stock, t.cost)
+            and mining_surplus(view.stock, t.cost) and ai.tech_allowed(id)
             and P.can_afford(view, memory, t.cost, 1, nil) then
             for _, p in ipairs(t.producers) do
                 if U.count(p) > 0 then
