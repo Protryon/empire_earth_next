@@ -746,6 +746,11 @@ function P.can_afford(view, memory, cost, n, class, is_epoch)
             and draws_on(view.stock, cost, n, view.irrigation_cost, 1000) then
         return false, "irrigation"
     end
+    if view.mining_cost and draws_on(view.stock, cost, n, view.mining_cost, 1000)
+            and not ((class == C.citizen or class == C.female_citizen)
+                and U.workers(view, memory) - view.boats < RECOVERY) then
+        return false, "mining"
+    end
     if view.line_cost and draws_on(view.stock, cost, n, view.line_cost, 1000) then
         return false, "line"
     end
@@ -3663,8 +3668,10 @@ local function try_research(view, memory, id, investment)
 end
 
 -- BuildCandidates: the wanted techs of the current and earlier epochs not yet researched
-local function build_candidates(view, memory)
-    local rs = RS.state(memory)
+local function refresh_candidates(view, rs)
+    if rs.epoch == view.epoch then return end
+    rs.epoch = view.epoch
+    rs.next_crew = nil
     rs.candidates = {}
     for _, t in ipairs(ai.techs{epoch = view.epoch}) do
         if is_wanted(t) and not t.researched and t.name ~= "irrigation" and not (t.kind == 7 and t.conversions) then
@@ -3873,36 +3880,113 @@ function P.irrigate(view, memory)
     end
 end
 
-local CREWS = {hardened_chisel_tech="iron", metal_working_tech="gold"}
+local CREWS = {
+    wheeled_drawn_plow="fields", enclosure="fields", chemical_pesticides="fields", hydroponics="fields",
+    hand_axe_tech_from_town_center="wood", saw_tech="wood", forestry_tech="wood", mechanized_logging_tech="wood",
+    hafts_tech="stone", windlass_tech="stone", hammer_drilling_rigs_tech="stone",
+    fine_flaked_tools="forage", falconry_tech="forage", land_conservation_tech="forage",
+    enviromental_law_tech="forage", self_sufficiency_tech="forage",
+    oil_lamp="town", bulls_eye_lantern="town", gas_lamp="town",
+    pully="town", concrete="town", building_codes="town",
+    philosophy="town", law_schools="town", scientific_method="town", civil_liberty="town", digital_library="town",
+}
+for name, kind in pairs(MINING) do CREWS[name] = kind end
 local CREW_MINIMUM = 12
+local MINE_MINIMUM = 6
 
--- One payment for the largest established crew before routine spending.
--- No reservation. An urgent defense and the first tower upgrade go first.
+local function receiving(memory, crew)
+    -- Use the university after all qualifying productive crews.
+    if crew == "town" then return 0 end
+    if crew == "forage" then
+        local count = 0
+        for _, id in ipairs(R.state(memory).lists.food) do
+            local u = R.unit(id)
+            local t = u and u.target and R.unit(u.target)
+            if t and (t.type == C.forage_bush or R.is_animal(t.id)) then count = count + 1 end
+        end
+        return count
+    end
+    if crew ~= "fields" then return #R.state(memory).lists[crew] end
+    if R.automatic_fields(memory) then return 0 end
+    local count = 0
+    for _, id in ipairs(ai.units{type=C.farm, built=true}) do
+        if R.gatherers(id) > 0 then count = count + 1 end
+    end
+    return count
+end
+
+local function has_store(t)
+    for _, producer in ipairs(t.producers) do
+        for _, id in ipairs(R.of_type(producer)) do
+            local u = R.unit(id)
+            if u and u.built then return true end
+        end
+    end
+    return false
+end
+
+-- The first two minutes in an age are a chance to improve existing
+-- crews. Protect at most one new mining tool in a town with a producer.
+-- During a home alert, release that price and focus on defense.
 function P.improve_crews(view, memory)
-    if not memory.spears or view.era < ERA.copper or not U.hire_for_jobs(memory)
-            or D.home_under_attack(memory) then return end
+    view.mining_cost = nil
+    if not memory.spears or view.era < ERA.copper or not U.hire_for_jobs(memory) then return end
+    local alert = D.home_under_attack(memory)
+    if alert and view.army_count < 12 then return end
     local rs = RS.state(memory)
-    if view.time < (rs.next_crew or 0) then return end
-    rs.next_crew = view.time + 15000
+    -- The first payment in an age can use the newly unlocked technologies.
+    refresh_candidates(view, rs)
+    local arrival = memory.civ and memory.civ.epoch_t
+    local burst = arrival and view.time < arrival + 120000
+    if view.time < (rs.next_crew or 0) then
+        if burst and not alert then view.mining_cost = rs.mining_cost end
+        return
+    end
+    rs.mining_cost = nil
+    rs.next_crew = view.time + (burst and 5000 or 15000)
     local by_id = U.tree(view).byId
-    local best, workers
+    local ranked, workers, saving = {}, {}, 0
     for i, id in ipairs(rs.candidates) do
         local t = by_id[id]
         local crew = t and CREWS[t.name]
-        if crew and t.available and t.producible and not t.researched and not queued(rs, t)
-                and ai.tech_allowed(id) and research_budget(view, memory, t, false, true) then
-            local count = #R.state(memory).lists[crew]
-            if count >= CREW_MINIMUM and (not workers or count > workers) then
-                best, workers = i, count
+        local mining = crew and MINING[t.name] ~= nil
+        if crew and (not alert or mining and burst) and t.available and t.producible
+                and not t.researched and not t.obsolete and not queued(rs, t) and ai.tech_allowed(id) then
+            workers[crew] = workers[crew] or receiving(memory, crew)
+            local count = workers[crew]
+            local useful = crew == "town" or count >= (mining and MINE_MINIMUM or CREW_MINIMUM)
+            if useful and mining and burst and not alert and t.epoch == view.epoch
+                    and count > saving and has_store(t) then
+                rs.mining_cost, saving = t.cost, count
+            end
+            if useful and research_budget(view, memory, t, false, true) then
+                ranked[#ranked+1] = {i=i, count=count, mining=mining}
             end
         end
     end
-    if best and try_research(view, memory, rs.candidates[best], true) then
-        local id = table.remove(rs.candidates, best)
+    table.sort(ranked, function(a,b)
+        if a.mining ~= b.mining then return a.mining end
+        if a.count ~= b.count then return a.count > b.count end
+        return a.i < b.i
+    end)
+    for _, choice in ipairs(ranked) do
+        local id = rs.candidates[choice.i]
         local t = by_id[id]
-        P.add_costs(memory, t.data_cost or t.cost, 1)
-        print(string.format("classic_lua crew.paid id=%d workers=%d", id, workers))
+        if not (rs.mining_cost and not choice.mining and draws_on(view.stock, t.cost, 1, rs.mining_cost, 1000))
+                and try_research(view, memory, id, true) then
+            table.remove(rs.candidates, choice.i)
+            if choice.mining then rs.mining_cost = nil end
+            view.mining_cost = rs.mining_cost
+            P.add_costs(memory, t.data_cost or t.cost, 1)
+            if choice.count == 0 then
+                print(string.format("classic_lua town.paid id=%d name=%s", id, t.name))
+            else
+                print(string.format("classic_lua crew.paid id=%d workers=%d", id, choice.count))
+            end
+            return
+        end
     end
+    view.mining_cost = rs.mining_cost
 end
 
 local function choose_mining(view, memory, rs)
@@ -4076,10 +4160,7 @@ function P.research(view, memory)
         rs.next_time = view.time + f * 1000
         rs.started = true
     end
-    if rs.epoch ~= view.epoch then
-        rs.epoch = view.epoch
-        build_candidates(view, memory)
-    end
+    refresh_candidates(view, rs)
     local done = false
     for e = 1, rs.epoch + 1 do
         if done then
