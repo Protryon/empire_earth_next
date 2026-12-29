@@ -519,3 +519,145 @@ timeouts on the stress test. All six earlier games with a
 different decision lost ground in military exchange. The early
 benefit is more cutters making repeat deliveries. A gain in
 whole-game strength remains unproven.
+
+## Can a second crew get away from the same ship?
+
+### Development encounters
+
+An order to move inland or to leave the shore originally delayed
+the next response for twelve seconds across the entire town.
+Allowing another crew to leave after four seconds can also
+interrupt the first crew. On 49013 three cutters took inland
+orders and almost immediately received new orders. Try the
+shorter interval for the town while keeping the original twelve
+seconds for each person. A worker can still use an inland tree
+or head home under the original rules. This does not reduce the
+three-minute rest from assigning exposed trees.
+
+The following are development cases from the
+[previous release comparison](CLASSIC_RELEASE_COVERAGE.md).
+Replay the same position with and without the change. For each
+changed pair, identify the people in the first additional order
+and compare those IDs in both games. Check the preceding commands
+and simulation checks. Use the same five-minute interval from the
+order in both games. These are overlapping selections. In
+particular, two episodes came from 49011 and both seats from
+49032. A change to which people go first changes the control
+totals as well.
+
+| Policy | Changed / played | First crew size in total | Killed | Delivered | Town worker deaths |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Shorter interval for everyone | 7 / 7 | 24 | 9 → 6 | 240 → 148 | 211 → 162 |
+| Extra inland orders only | 3 / 7 | 6 | 2 → 0 | 75 → 98 | 115 → 64 |
+| Shorter interval for other workers | 7 / 13 | 24 | 9 → 6 | 176 → 238 | 179 → 168 |
+
+The additional six games were quiet. With the individual rest
+rule, no worker received two of these orders inside twelve
+seconds. Six changed episodes ran at least another ten minutes.
+Of 21 affected people, 12 → 7 died. Their deliveries went from
+417 to 673. These few cases merit a separate test.
+
+Earlier attempts to prevent the initial dispatch did less.
+Diverting a woodcutter who would otherwise enter a warship's
+range plus two tiles changed six cases. Among 14 affected people
+six died in each arm, and deliveries fell from 276 to 214 over
+five minutes. Rejecting approaches to other jobs as well changed
+13 cases. Seven of 33 died instead of six. Looking within 12
+tiles for a safe working tree with a drop within eight tiles
+found five options in 120 offers and changed two cases. One
+worker survived instead of dying and deliveries held at 90.
+Relaxing the wood requirement to cover two Copper encounters
+saved nobody and reduced receipts from 68 to 49.
+
+### Independent check
+
+Use the unmodified `3e586b94b2` mirrors on 50101–50164 from the
+farm study, before checking the outcome of the new response on
+those maps. Replay every seat with an accepted inland or home
+order from the coastal watch. That first order is necessary
+before the delay can affect the next one. Add the first four
+different maps with an inactive seat as controls, taking the
+lower numbered inactive seat on each. Keep the full 64-map
+denominator and report selected seats separately. Retain the
+150-minute limit, original opponent and simulation settings.
+Only change the tested player's `militia.lua` to the version
+from `d399129872`. The original militia code in the mirrors is
+identical to the parent of this change. Keep the mirrors' version
+of purchasing. Repeat with the instruction meter and verify
+the opening bonuses, command and simulation histories, results
+and callback limits. Exclude failures and report them.
+
+Primary measure is civilian deaths among the workers in the
+first additional order over five minutes, comparing the same
+people in both versions. Verify the first changed command and
+the whole preceding sequence. Flag incomplete windows. Average
+seats within maps, report mean, median, signs and the range on
+omitting one map. Also show deliveries, actual kills by ships
+and all civilian combat losses over one, three, five and ten
+minutes. Check for repeated orders within twelve seconds.
+Need fewer losses beyond one map, no repeated early interruption
+and evidence of resuming work. If few crews encounter this
+situation, collect further evidence on different starts.
+
+### Second crews under fire
+
+Keep the twelve-second town delay for now. The earlier response
+saved eight of 39 workers in the first additional orders by five
+minutes, but sent many of them home with no other job. Test the
+earlier response only when the crew can keep working inland.
+
+Of 128 seats on the 64 maps, 29 on 28 maps had a coastal order.
+The command sequence changed for 12 seats on 12 maps. The other
+17 and all four controls reproduced their original commands,
+checks and results. Every first difference was an accepted
+gather (eight) or move (four). The player command sequences agreed
+for 72,380 orders before those differences in total. No one
+received two coastal orders inside twelve seconds, including
+orders to keep a tree. No check redirected more than four people.
+
+| Minutes since the extra order | Maps | Workers | Crew deaths | Of those, killed by ships | Crew deliveries in resources | Workers who delivered | Town civilian deaths | Of those, killed by ships |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 12 | 39 | 4 → 1 | 4 → 1 | 240 → 45 | 16 → 3 | 19 → 19 | 13 → 13 |
+| 3 | 12 | 39 | 7 → 2 | 4 → 1 | 591 → 299 | 29 → 17 | 100 → 86 | 23 → 26 |
+| 5 | 12 | 39 | 12 → 4 | 5 → 1 | 899 → 577 | 30 → 25 | 155 → 164 | 29 → 27 |
+| 10 | 10 | 31 | 12 → 9 | 4 → 1 | 1,239 → 1,359 | 25 → 27 | 220 → 278 | 28 → 38 |
+
+The same worker IDs are followed in both games. The five-minute
+death difference averaged −0.67 per map, median zero. Five maps
+improved, six tied and one worsened. Dropping one map gives
+−0.82 to −0.45. With only six non-ties, a two-sided sign test
+gives 0.219. Maps 50101 and 50143 had 419 and 592 seconds of
+shared time and contribute only through five minutes.
+
+* Among the 20 assigned trees, deaths fell from 11 to three.
+  Sixteen delivered something, up from 13. Deliveries rose from
+  398 to 413 in five minutes, including 379 → 375 wood.
+* Among the 19 sent home, one died in each version. Nine delivered
+  something, down from 17. Deliveries fell from 501 to 164,
+  including 381 → 104 wood.
+
+Two maps had both kinds of orders. Access to a tree depends on
+the position, so these groups are a clue for a separate trial.
+The town losses also warrant caution. On the ten maps with time
+remaining, 85 → 140 civilians died in minutes five to ten alone.
+Land units accounted for 77 → 125 of those deaths. Over the
+shared duration of all 29 selected pairs, the ships killed
+227 → 236 civilians and total enemy kills of civilians went
+from 3,105 to 3,159. Shorter response times did not give the
+town sustained protection.
+
+The 33 ordinary runs and their 33 metered repeats all passed.
+Checks and commands matched within each pair of repeats
+(345,104 checks and 560,916 commands across the ordinary runs).
+Peak initialization, micro and strategy costs were 1,600,
+138,700 and 1,394,406 instructions respectively.
+
+See the [selection](results/classic_cutter_delay_selection.csv),
+[paired cases](results/classic_cutter_delay.csv),
+[workers](results/classic_cutter_delay_people.csv) and
+[trial patch](../../tools/classic_ai/pilots/recovery/cutter_delay.patch).
+Column prefix `a` is the original and `b` the trial. Numbers after
+the prefix are minutes from the first changed order. Empty
+windows have insufficient observation or no changed order.
+In the worker table, death and first delivery times are offsets
+in milliseconds. The patch includes the focused Lua tests.

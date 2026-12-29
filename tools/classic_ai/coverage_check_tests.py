@@ -181,6 +181,17 @@ class CoverageCheck(unittest.TestCase):
         self.assertEqual((rows[1]["air_launched"], rows[1]["air_moving"], rows[1]["air_engaged"]), (2, 1, 1))
         self.assertEqual(rows[2]["air_engaged"], 0)
 
+    def test_flight_meter_can_first_see_a_parked_plane_on_the_order_tick(self):
+        roster = coverage.Flights()
+        for uid, ms in ((1, 4000), (2, 4000), (3, 4000), (4, 4001)):
+            roster.explore(ms, uid)
+            if uid == 3:
+                roster.explore(ms, 12)
+            row = dict(id=uid, unit="sp15_space_fighter", x=3, y=7)
+            roster.sample(ms + int(uid == 2), dict(row, inside=27))
+            roster.sample(ms + (30001 if uid == 4 else 5000), dict(row, inside=0))
+        self.assertEqual({uid for uid, _ in roster.scouts}, {1, 3})
+
     def test_scout_requires_a_recent_parked_observation_before_its_order(self):
         roster = coverage.Flights()
         for uid in range(1, 6):

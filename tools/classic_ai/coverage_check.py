@@ -203,6 +203,12 @@ STANDARD_SHIPS = {
 STARTS.update(STANDARD_SHIPS)
 FLIGHTS.update(STANDARD_SHIPS)
 
+# Hold the first-ship purchase rule fixed and vary only the use of
+# already parked aircraft. The last four starts are negative controls.
+SPARE_FIGHTERS = {n + 600: start for n, start in STANDARD_SHIPS.items()}
+STARTS.update(SPARE_FIGHTERS)
+FLIGHTS.update(SPARE_FIGHTERS)
+
 # Stage the first workers at a mineral outpost. The final two are
 # Deathmatch controls with different terrain.
 MINE_APPROACH = {
@@ -413,8 +419,16 @@ class Flights:
         self.inside = {}
         self.orders = {}
         self.scouts = set()
+        self.order_ms = None
+        self.ordered = set()
 
     def explore(self, ms, unit):
+        # The meter runs after strategy. A newly parked fighter may
+        # first appear later in the log at the exact order timestamp.
+        if ms != self.order_ms:
+            self.ordered.clear()
+            self.order_ms = ms
+        self.ordered.add(unit)
         # One interval of the five-second meter plus one game step.
         if unit in self.inside:
             actor, when = self.inside[unit]
@@ -427,6 +441,8 @@ class Flights:
         if int(row["inside"]) > 0:
             self.waiting.add(actor)
             self.inside[actor[0]] = actor, ms
+            if ms == self.order_ms and actor[0] in self.ordered:
+                self.orders[actor] = ms
             return
         self.inside.pop(actor[0], None)
         if actor in self.waiting and min(pos) >= 0:
