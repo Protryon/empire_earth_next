@@ -1243,8 +1243,9 @@ function P.alternate_defender(view, memory, um)
 end
 
 local function relief(view, memory, um)
-    if view.era < ERA.copper or not U.hire_for_jobs(memory) then return end
-    local alarm = view.era == ERA.copper and D.home_under_attack(memory)
+    if view.era < ERA.stone or not U.hire_for_jobs(memory) then return end
+    local alarm = view.era <= ERA.copper and D.home_under_attack(memory)
+    if view.era == ERA.stone and not (memory.spears and alarm) then return end
     if not memory.civ or not alarm and not memory.civ.advancing or U.workers(view, memory) < RECOVERY then
         return P.alternate_defender(view, memory, um)
     end
