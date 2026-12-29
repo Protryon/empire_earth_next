@@ -1793,6 +1793,17 @@ end
 -- last two minutes of saving. Stock and other rules were checked by
 -- can_afford before it returned reserve_food for this single citizen.
 local function release_worker_food(view, memory)
+    -- A single worker for a vacant job may start when the food will
+    -- be back a minute before the slowest payment for the next age.
+    if memory.spears and (view.era == ERA.stone or view.era == ERA.copper) and U.hire_for_jobs(memory)
+            and memory.civ and memory.civ.advancing
+            and (not D.home_under_attack(memory) or view.army_count >= 16)
+            and P.wanted_citizens(view, memory) > U.workers(view, memory) + SPARE_CITIZENS then
+        local share, goal = P.reserve_share(view, memory)
+        if goal and share == 1000 and P.can_refill(view, goal, U.cost(C.citizen), P.reserve_deadline(view, goal)) then
+            return true
+        end
+    end
     if not rebuilding_workers(view, memory) then return false end
     local share, goal = P.reserve_share(view, memory)
     return goal and (goal.food or 0) * share // 1000 > view.stock.food + 2 * (view.income.food or 0)
