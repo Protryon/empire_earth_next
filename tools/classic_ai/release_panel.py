@@ -112,6 +112,28 @@ def failure(folder):
         return next((s.strip() for s in source if "SIM next.error" in s or "budget_exceeded" in s), "")
 
 
+PACE_MINUTES = (60, 75, 90)
+
+
+def armed_land(lines, seat, end):
+    """Keep the AI's land count separate from the broader game census."""
+    result = {}
+    for line in lines:
+        if " next next.view " not in line or not (trace := bank.TRACE.match(line)):
+            continue
+        if int(trace[2]) != seat or not trace[3].startswith("next next.view "):
+            continue
+        ms = int(trace[1])
+        minute, offset = divmod(ms, 60000)
+        if minute not in PACE_MINUTES or offset >= 1000 or ms >= end:
+            continue
+        if minute in result:
+            raise ValueError(f"duplicate armed land report for player {seat} at minute {minute}")
+        count, strength = map(int, duel.game_log.kv(trace[3])["army"].split("/"))
+        result[minute] = ms, count, strength
+    return result
+
+
 def stranded(series):
     """Lower bound using only consecutive samples with no land workers or buildings."""
     since = last = None
@@ -149,7 +171,7 @@ def game(folder, seed, seat, role, config):
             int(head["seed"]) != seed or any(samples[p][0]["epoch"] for p in (1, 2))):
         raise ValueError(f"wrong map, start or difficulty in {folder}")
     lines = [s for s in duel.game_log.path_lines(path)
-             if " - deposit " in s or " cp start " in s or s.startswith("EE-GAME ")]
+             if " - deposit " in s or " cp start " in s or " next next.view " in s or s.startswith("EE-GAME ")]
     for minute in MINUTES:
         row[f"metal_{minute}"] = recent_metal(lines, samples, seat, minute, end)
     for side, prefix in ((seat, ""), (3-seat, "enemy_")):
@@ -157,7 +179,12 @@ def game(folder, seed, seat, role, config):
         if duel.initial(timeline[0]) != duel.STARTING_STOCK[row["resources"]]:
             raise ValueError(f"wrong starting stock in {folder}")
         row[prefix + "civilization"] = players[side]["civ"]
-        for minute in (60, 75):
+        land = armed_land(lines, side, end)
+        for minute in PACE_MINUTES:
+            stamp, count, strength = land.get(minute, (None, None, None))
+            row[f"{prefix}armed_ms_{minute}"] = stamp
+            row[f"{prefix}armed_land_{minute}"] = count
+            row[f"{prefix}land_strength_{minute}"] = strength
             sample = timeline.get(2 * minute)
             for k in ("workers", "army", "epoch"):
                 row[f"{prefix}{k}_{minute}"] = sample[k] if sample and sample["ms"] < end else None

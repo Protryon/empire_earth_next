@@ -96,6 +96,18 @@ class ReleaseResults(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "clocks"):
             report.recent_metal(lines, samples, 2, 90, 5500000)
 
+    def test_armed_land_count_comes_from_the_players_own_report(self):
+        view = "EE-AI 3600999 p2 next next.view epoch=3 army=1/3870 threat=193180 | f=3150"
+        none = "EE-AI 4500000 p2 next next.view epoch=4 army=0/0 threat=0"
+        lines = ["EE-GAME 3600010 p2 sample epoch=3 army=8", view.replace("p2", "p1"),
+                 view.replace("3600999", "3599999"), view, view.replace("3600999", "3601000"), none]
+        self.assertEqual(report.armed_land(lines, 2, 5400000),
+                         {60: (3600999, 1, 3870), 75: (4500000, 0, 0)})
+        self.assertEqual(report.armed_land(lines, 2, 3600999), {})
+        self.assertEqual(report.armed_land(lines[:2], 2, 5400000), {})
+        with self.assertRaisesRegex(ValueError, "duplicate armed land"):
+            report.armed_land([view, view], 2, 5400000)
+
     def test_credit_uses_receipts_before_the_sample_and_excludes_garrisons(self):
         load = "EE-AI 5400020 p2 - deposit unit=9 res=5 carried=15 amount=19 bonus=0.250 store=5"
         loss = "EE-AI 4100 p2 next next.death unit=citizen x=4 y=6 killer=1:ship:n | f=13"
