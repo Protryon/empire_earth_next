@@ -88,8 +88,8 @@ local function replace_line(view, name)
     return view.gun_infantry and RETRAIN[R.class_of(name).family]
 end
 
--- Allow occupied land jobs to expand into spare population space.
--- Keep room for a fighting force even when farming is abundant.
+-- Jobs set the target. Use the same upper bound for hiring and
+-- retirement so a full town keeps the workers it has just trained.
 local function worker_share(view, memory)
     local base = T.b(memory, "citizen_percentage_k")
     if not memory.spears or view.era < ERA.copper or not U.hire_for_jobs(memory) then return base end

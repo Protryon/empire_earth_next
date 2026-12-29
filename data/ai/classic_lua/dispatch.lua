@@ -176,18 +176,19 @@ local function soldiers()
     return out
 end
 
--- Do not send a second crew across the map without a post or
--- troops on site. Keep the first source of each metal available.
+-- Guard additional distant jobs when a crew already works this mineral.
+-- Allow the opening stone supply for towers through Bronze.
 function D.mine_ready(memory, site)
     if site.kind ~= "iron" and site.kind ~= "gold" and site.kind ~= "stone" then return true end
-    if not memory.dispatch or not memory.spears or not memory.cp or not memory.cp.era
-            or site.kind == "stone" and memory.cp.era <= ERA.bronze
-            or not memory.town_x or memory.town_x < 0 or home(memory, site.x, site.y, D.MINE_RADIUS)
+    local era = memory.cp and memory.cp.era
+    if not memory.dispatch or not memory.spears or not era then return true end
+    if site.kind == "stone" and era <= ERA.bronze then return true end
+    if not memory.town_x or memory.town_x < 0 or home(memory, site.x, site.y, D.MINE_RADIUS)
             or not require("classic_lua.units").hire_for_jobs(memory) then return true end
     local T = require("classic_lua.tune")
     if #R.state(memory).lists[site.kind] < T.b(memory, "mining_limit") then return true end
     return R.memo("mine_guard_" .. site.id, function()
-        local class = T.tower_class(memory.cp.era)
+        local class = T.tower_class(era)
         if class then
             for _, id in ipairs(R.of_type(class)) do
                 local t = R.unit(id)
