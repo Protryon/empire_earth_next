@@ -119,3 +119,75 @@ On the shipped opening the faster departure changed six of the
 first eight games (guard153). They killed nine more workers in ten
 minutes but seven fewer by fifteen, and the fifteen-minute exchange
 fell by 1,160. Keep the current departure and targeting rules.
+
+## Results on fresh maps
+
+Adopt the combined opening. The [72 games](results/classic_pace_town_games.csv)
+completed without a setup or callback failure. The previous policy
+playing itself produced 10 first-seat wins, 9 losses and 5 games
+at the limit. Replacing one seat at a time gave **23 wins, 17 losses
+and 8 at the limit** for the new policy. Mean signed margin per map
+was +0.125, median zero. Six maps improved, two worsened and 16 tied.
+Dropping any one map left +0.087 to +0.152. The weakest six averaged
+−0.167. The paired map bootstrap interval (95%) was −0.021 to +0.271,
+with two-sided sign p = 0.289. The direction and direct effects support
+release, with uncertainty about the size of the win advantage.
+
+| Metric at minute 90 | Previous | New | Median paired change |
+| --- | ---: | ---: | ---: |
+| Iron delivered | 6,490 | 7,604 | +1,145 |
+| Gold delivered | 5,878 | 6,973 | +924 |
+| Food delivered | 20,081 | 20,058 | −110 |
+| Workers on land | 137.5 | 137.7 | −2 |
+| Army | 45.3 | 60.5 | +13.5 |
+| Citizens killed by the opponent | 37.1 | 27.3 | −4 |
+
+Read the [opening comparisons](results/classic_pace_town_rollup.csv)
+and [15 minute windows](results/classic_pace_town_phases.csv) as 48
+seat comparisons on 24 maps. At minutes 60, 75 and 90, Copper or
+later went from 39, 45, 46 to 43, 45, 45. Bronze or later went from
+4, 28, 40 to 4, 30, 44. At 90 the three remaining Stone towns were
+51902 seat 2 and 51917 seat 1 (149 and 111 citizens killed, both
+lost before minute 103), and 51913 seat 2 (25 killed, later reached
+Bronze). The last town also stalled in the control. Two of the 48
+new towns still ended the matched observation in Stone, as before.
+
+### Where the extra iron went
+
+The [budget](results/classic_pace_town_budget.csv) attributes 52,565
+of 53,468 extra iron by minute 90 to the difference between credited
+and carried quantities. For gold the split was 52,131 of 52,535.
+The combined bonus grew on all 48 comparisons. [Mining orders](results/classic_pace_town_iron.csv)
+averaged 18.35 in Copper against 17.73, and 19.51 in Bronze against
+19.59, conditional on both games reaching the measurement. These
+gains mainly reflect better drop-offs at existing crews. There is
+still a separate question of how to secure more mines.
+
+Mean recorded iron payments went up 996 per game, including 642
+on troops and 351 on age changes. Stored iron rose 195. The mean
+unexplained balance changed by −77, so these are observed payments,
+not an exact accounting identity. Distinct sites with accepted
+garrison orders rose from 3.29 to 9.10. The trace can identify the
+first citizen on each group order. It matched 10.12 off-map removals
+per game to those orders, up from 3.90. Other removals including
+unmatched group members rose from 0.58 to 0.73. Keep these separate
+from enemy kills. See the [budget method](CLASSIC_OPENING_BUDGET.md).
+
+Across [matched endpoints](results/classic_pace_town_effects.csv)
+raw military exchange summed to +23,930, up from −3,020. Exchange
+adjusted for income after removing new stock rose from +4,571 to
++70,143. Net deposits after stock changes rose by 306,645. One
+remaining failure was 51905 seat 2. Between minutes 210 and 225
+it lost 105 soldiers, including 73 musketeers, while killing 15.
+A replay matched 15,808 checksums to minute 225. The town had
+waited about 29 minutes while behind with age requirements
+outstanding. Check how those requirements are authorized.
+
+### Stone raid trace
+
+The separate trace change `79021d00c4` now records the members of
+Stone parties as well. Replaying the 16 development seats to minute
+90 matched all 101,344 checksums. Fifteen of the first 16 parties
+scored a hit. Of 119 sent, 99 struck an enemy. The parties killed
+21 citizens, including nine at or recently working metal. These are
+roster observations, distinct from the map-wide comparisons above.
