@@ -68,6 +68,37 @@ and the [log reader](../../tools/classic_ai/upgrade_orders.py).
 millisecond. A zero `irrigation_wait_ms` means the first opportunity.
 An empty column means the order had no such notice.
 
+### Check a playtest
+
+Use the AI's player number in the log. For example, for player two
+in a local game, run
+
+```sh
+python3 tools/classic_ai/upgrade_orders.py --irrigation --seat 2 game.log
+```
+
+Each `irrigation.ready` begins a row. This keeps the first opportunity
+visible even when the player loses a granary and starts over. The
+reader checks the payment notice against an accepted order and the
+reported wait. An unpaid row keeps its initial conditions and refusals.
+
+* `wait_ms` measures the full time from readiness until payment.
+* `funded_wait_ms` starts at the first observed affordable food and
+  wood balance during that window. It can include a later shortfall.
+  A zero means both events happened on the same game tick. A blank
+  means the log lacks one of the observations.
+* `charged_food` and `charged_wood` report the observed balance change
+  only when both snapshots come from the payment tick. A blank
+  requires a separate spending check. It says nothing about the price.
+
+The [working crew comparison](CLASSIC_WORKING_TOOLS.md) also works
+with `--irrigation --panel` and the path to the scored games directory.
+The reader agreed with the archived payment times in all 96 seats.
+In each arm 34 of 48 had same-tick balances, all showing 75 food and
+75 wood. The separate spending check covered the other 14. On the
+restricted Game 6 replay the wait was 17,365 ms in all and 567 ms
+from the first affordable balance.
+
 ## Competing budgets
 
 On the Game 6 start two reservations could each keep the other from
