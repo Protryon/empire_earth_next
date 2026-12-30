@@ -3088,14 +3088,15 @@ local function start_building(view, memory, req, epoch_queue)
     if #avail == 0 then
         return false
     end
-    local x, y, fid, help, post = req.x, req.y, nil, nil, nil
+    local x, y, fid, help, post, covered = req.x, req.y, nil, nil, nil, nil
     if req.backup_of then
         local original = R.unit(req.backup_of)
         if original and (original.built or original.hp > 1) then return true, "original_active" end
         x, y = B.find_granary_site(view, memory, true)
     elseif x == 0 and y == 0 then
         if memory.spears and view.era >= ERA.stone and class == T.guard(view) and U.hire_for_jobs(memory) then
-            x, y, post = B.outpost_site(view, memory, class)
+            local extra = view.era >= ERA.copper and view.stock and view.stock.stone >= 2 * (U.cost(class).stone or 0)
+            x, y, post, covered = B.outpost_site(view, memory, class, extra)
         else
             x = nil
         end
@@ -3150,8 +3151,8 @@ local function start_building(view, memory, req, epoch_queue)
             local code, reason, n, id = P.send_crew(view, memory, ids, ai.build, class, x, y)
             if code ~= "ok" then return false, reason end
             if post then
-                print(string.format("classic_lua tower.outpost id=%d mine=%d site=%d,%d workers=%d",
-                    id, post, x, y, R.gatherers(post)))
+                print(string.format("classic_lua tower.outpost id=%d mine=%d site=%d,%d workers=%d covered=%d",
+                    id, post, x, y, R.gatherers(post), covered))
             elseif id and class:find("^b_guard_tower_") then
                 print(string.format("classic_lua tower.place id=%d site=%d,%d", id, x, y))
             end
