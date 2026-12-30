@@ -4392,13 +4392,14 @@ function P.town_ready(view, memory, cost)
     if view.era >= ERA.bronze then
         if D.home_under_attack(memory) then return false end
         -- Staff productive jobs before banking the price. Leave room
-        -- to hire spare builders while saving. An equipped town can
-        -- start even if one resource currently has no deliveries.
+        -- to hire spare builders while saving. Keep the standing guard
+        -- intact. With enough troops for a second force the town can
+        -- start saving even when one mine has stopped delivering.
         local target = P.land_target(P.wanted_citizens(view, memory), view.boats)
         if land < target - SPARE_CITIZENS then return false end
         local guard = P.army_limit(view.population_cap, view.era)
-        if view.army_count >= guard then return true, "army" end
-        if 2 * view.army_count < guard then return false end
+        if view.army_count >= 2 * guard then return true, "army" end
+        if view.army_count < guard then return false end
         local minutes = T.by_difficulty(memory, 7, 10, 12)
         for _, r in ipairs(RES) do
             if view.stock[r] + minutes * (view.income[r] or 0) < (cost[r] or 0) then return false end

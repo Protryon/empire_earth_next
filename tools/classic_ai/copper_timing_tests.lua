@@ -134,19 +134,19 @@ function P.wanted_citizens(view) return 140 + view.boats end
 function B.has_later_requests() return false end
 function P.future_research() return false end
 function P.future_units() return false end
-workers, army = 138, 36
+workers, army = 138, 72
 check(true, {era=ERA.bronze, boats=10, timer=9900000})
 check(false, {era=ERA.bronze, boats=11, timer=0})
 check(false, {era=ERA.bronze, alert=true, timer=0})
 check(false, {era=ERA.dark, timer=0}) -- the guard grows with the age
-army = 18
+army = 36
 local income = {food=158, gold=80, iron=85}
 check(true, {era=ERA.bronze, income=income, timer=9900000})
 check(false, {era=ERA.bronze, income=income, timer=0, difficulty=0})
 income.gold = 79
 check(false, {era=ERA.bronze, income=income, timer=0})
 check(true, {era=ERA.bronze, income=income, difficulty=2})
-army = 17
+army = 35
 check(false, {era=ERA.bronze, income=income, difficulty=2, timer=0})
 check(true, {era=ERA.bronze, cap=68})
 workers, army = 40, 2
