@@ -62,3 +62,44 @@ map-level result with mean, median, weaker quarter, effect of
 omitting one map and unresolved games. Require an explanation or
 further work if the military shortfall repeats. Keep any follow-up
 edits separate from the registered test.
+
+## Where the troops went in development
+
+Compare [paid training and the last sample](results/classic_pace_transfer_dev.csv)
+and the [first twenty minutes of changed orders](results/classic_pace_transfer_short.csv)
+in the development pairs. Keep the earlier [opponent and seat
+schedule](CLASSIC_JOB_HANDOFF.md#farm-and-hiring-alternatives).
+The control is the corrected crew with hiring reports. The
+[order counts](results/classic_pace_transfer_orders.csv) include
+each worker once per accepted stop, even on a group order.
+
+The [death records](results/classic_pace_transfer_losses.csv) show
+2,963 military deaths in the control and 3,247 in the trial. Deaths
+rose on eleven of sixteen maps. Value each lost unit at its listed
+replacement cost. Spending on soldiers rose by 11,757 across the
+sixteen seats, while military losses rose by 23,215 in list prices.
+The former includes paid trainees and actual discounts. The latter
+includes losses at sea.
+
+Of the extra loss value, 17,360 came from units other than ships
+within 40 tiles of their own town in fights where both players
+were in the same age. That cost rose on ten maps. Losses to towers
+fell by 2,625 across the panel, with a median increase of 115.
+A definitive cause for the difference in fighting remains open.
+
+Distance bands in the file are up to 20, 21–40 and beyond 40 tiles.
+The combat log records the last attacker. The two players' ages
+are the ages when the loss occurred. A unit counts toward a small
+or formed group if it appeared in an assault departure in the last
+ten minutes, split at twenty troops. Other units include local
+defenders and units on raids without that departure trace. The column
+`under20` counts departures and `marched` counts departing troops.
+
+On the [restricted Game 6 start](results/classic_pace_transfer_pressure.csv)
+at 150 minutes both versions had 195 land workers. The trial lost
+two citizens to opponents against 50, reached Atomic WWI against
+Industrial and had 245 military units against 302. Military strength
+was 6.67 million against 6.59 million. Only 55 farms were staffed
+against 78. Production less growth in stores reached 160,298 against
+142,314, despite food collection falling from 77,930 to 63,624.
+This is a single three-player replay.
