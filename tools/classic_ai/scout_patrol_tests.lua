@@ -130,6 +130,33 @@ assert(explored == 3, "ordinary exploration is still scheduled")
 sweep()
 assert(explored == 3, "regular orders do not need a second patrol")
 
+-- A warship in sight can fire on a survivor without leaving its
+-- patrol area. Measure the live range in hundredths of a tile.
+scout.category, scout.type, scout.action = "ship", "s10_dreadnought_battleship", "explore"
+target.category, target.type, target.attack = "ship", "s04_bronze_galley", 12
+target.x, target.y = scout.x + 6, scout.y + 8
+visible, scout.range = true, 999
+sweep()
+assert(attacked == 2, "visible beyond gun range")
+scout.range, hurts = 1000, false
+sweep()
+hurts, knows_town = true, true
+sweep()
+knows_town, visible = false, false
+sweep()
+visible, scout.action = true, "attack"
+sweep()
+assert(attacked == 2, "keep current orders when invalid, busy or still attacking the town")
+scout.action = "explore"
+sweep()
+assert(attacked == 3, "attack a visible galley just in range")
+target.category, target.type, target.attack = "boat", "boat", 0
+sweep()
+assert(attacked == 4, "a fishing boat can be the last survivor too")
+scout.category = "soldier"
+sweep()
+assert(attacked == 4, "do not send land scouts after ships")
+
 -- The engine reports a newly trained plane as parked. The scout planner
 -- runs before the army and must leave its requested aircraft alone.
 local function hangar(domain, fighter, reserved, free, outside)

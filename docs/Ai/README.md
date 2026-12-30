@@ -144,6 +144,9 @@ their evidence. Each report links to its [result tables](results/).
 * [Check worker stops and follow the hiring budget in a playtest](CLASSIC_JOB_HANDOFF.md).
 * [Track fewer repeated tree orders through to farm expansion](CLASSIC_CUTTER_TRANSFERS.md).
 * [Compare what the army and the next age cost together](CLASSIC_TRAINING_FORECAST.md).
+* [Pay for Musketeers and Grenadiers while the next age is pending](CLASSIC_GUN_UPGRADES.md).
+* [Follow 478 land attacks and compare six changes to reinforcements](CLASSIC_REINFORCEMENT_TESTS.md).
+* [Finish visible ships after the enemy town falls](CLASSIC_NAVAL_SURVIVORS.md).
 * [Check what a Bronze mining reserve cost in workers and troops](CLASSIC_BRONZE_TOOL_BUDGET.md).
 * [Compare Copper defense, fishing and research on the Game 6 start](CLASSIC_COPPER_PRESSURE.md).
 * [Improve the units in the main force](CLASSIC_PRIMARY_UPGRADES.md).
