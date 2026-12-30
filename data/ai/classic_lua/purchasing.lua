@@ -1941,7 +1941,9 @@ end
 -- for workers. The stock at the end of the step also reflects all
 -- the military and building purchases that followed it.
 local function hiring_sample(view, memory, room)
-    if view.time % 60000 >= 1000 or view.era < ERA.copper or not U.hire_for_jobs(memory) then return end
+    if not view.deferred or view.time % 60000 >= 1000 or view.era < ERA.copper or not U.hire_for_jobs(memory) then
+        return
+    end
     local sites = U.producers(view, C.citizen, true)
     local free = 0
     for _, u in ipairs(sites) do if u.queue == 0 then free = free + 1 end end
@@ -1952,7 +1954,7 @@ local function report_hiring(view, memory, sample, jobs, training, pending, room
     local why, due = "none", 0
     for _, job in ipairs(jobs) do
         due = due + job.n
-        local held = view.deferred and view.deferred[job.order]
+        local held = view.deferred[job.order]
         if held and why == "none" then why = held.why end
     end
     print(string.format("classic_lua labor.train sites=%d free=%d food=%d price=%d room=%d enabled=%d"
