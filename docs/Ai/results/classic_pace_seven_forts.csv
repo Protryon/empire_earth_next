@@ -1,0 +1,4 @@
+arm,sample_ms,blue_epoch,blue_citizens,blue_army,tower1_hits,tower2_hits,tower3_hits,blue_builders_killed_by_yellow_towers,yellow_epoch,yellow_citizens,yellow_army,yellow_towers,yellow_gather,yellow_gold,yellow_iron,yellow_metal
+prior,4800029,2,85,27,9,14,5,0,3,167,15,10,56/71/6/16/18,4802,5909,10711
+worked,4800029,2,40,1,0,0,0,5,4,192,51,12,67/58/12/24/24,7092,7463,14555
+column,4800029,1,61,0,0,0,0,5,4,196,44,16,71/58/15/22/24,7211,8445,15656

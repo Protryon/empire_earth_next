@@ -1,130 +1,193 @@
-# Guard a working metal outpost
+# Paying for Copper and upgrading worked mines
 
-**Default from `1f3e78d6bf`.** A paid tower can secure both the miners and
-the nearby drop site. In [game seven](CLASSIC_GAME_7.md) Yellow held two
-forward deposits long enough to pay for storage but lost the ground to Blue.
-Which deposits a player holds can change the income available for the next age,
-the army and the defenses for further expansion.
+## Decision recorded before confirmation
 
-## Decision
+A Standard Prehistoric land town can spend its finite food replacing
+workers even after ordering Copper. Meanwhile a citizen request can
+block promotion of every mining settlement. Test a combined change
+against the immediately preceding release, `fd6c0f33b7`.
 
-In a Standard Prehistoric land opening with job-based hiring, keep the first
-tower for the usual defense plan. From Stone, reconsider an unplaced guard
-tower when [purchasing](../../data/ai/classic_lua/purchasing.lua) can actually
-build it. Keep explicit coordinates. [Placement](../../data/ai/classic_lua/build.lua)
-looks for a stocked gold or iron site with workers, a nearby drop, at least
-ten tiles from town, outside the reach of existing towers. The drop can be
-under construction. A worked site qualifies beyond the starting claim radius.
+* Preserve the opening workforce of 32 residents on land when
+  saving for Copper. Above that, use the existing single replacement
+  allowance, ordinary reserve and emergency checks. The old blanket
+  exemption extended to 75 residents including boats.
+* In the opening, let each safe settlement beside a full crew
+  qualify even beyond the normal Town Center count. A pending hire
+  can coexist with that promotion from Stone through Bronze once 44
+  residents remain on land. The town must be free of a home alarm.
+  Use only the standard garrison grant path for these exceptions.
+* Check for promotions at least once a minute in Stone and Copper
+  with the grant. Keep shorter intervals, including the first town.
 
-Prefer the mine nearest a known enemy town. Before contact, prefer one far
-from home. Check up to three candidates, each with eight possible positions
-facing the approach. Require room, reachability and a clear site. Retain
-the regular builder and dispatch checks. If none fits, return to the
-requested crew, gate or routine placement. The [dispatch tests](../../tools/classic_ai/field_tower_tests.lua)
-include the first tower, explicit coordinates, a range upgrade, unworked
-sites and contested ground.
+Freeze scripts at `150453bbfa`. Use 51901–51924, excluding all the
+development and rescue games. Run one previous mirror and both
+seat changes per map from Standard Prehistoric to victory or minute
+300. Use Medium Classic, random civilizations, Small Continental and
+balanced Low and High resources. Keep the same PGO simulator, assets,
+logging and scoring as the [opening confirmation](CLASSIC_OPENING_MINES.md#second-confirmation).
 
-This changes the location of ordinary orders. It cannot guarantee a tower
-before miners arrive. No change to prices, range upgrades, worker assignments
-or the number of tower requests. Early claims, extra stone crews, second towers
-and military reinforcement are separate tests.
+The primary measure is the signed win margin per map. Give a win
++1, a loss −1 and a game at the limit zero, then average the two
+changed seats. Report the median, signs, sign test, weakest quarter
+and range after dropping any one map. A positive mean that survives
+every omission supports a strength improvement. A tie or small lead
+needs a separate decision on the direct improvements, with no
+claim of a win-rate gain.
 
-## First eight comparisons
+To check the mechanism, separate carried metal from drop-off bonuses
+and compare stocks and paid iron. Check civilians consumed by
+garrisoning separately from enemy kills. At 60, 75 and 90 minutes
+look for stalled Copper, early army weakness and food loss. At the
+common endpoint compare raw and income-adjusted combat losses and
+net resources after removing new stock. A material increase in stalls
+or a pattern of defenseless towns warrants a revision even on a higher
+average. Report any setup or callback failure.
 
-[Pilot seats](results/classic_pace_guard_pilots.csv) ·
-[Accepted outpost foundations](results/classic_pace_guard_sites.csv)
+## Development games
 
-Use maps 54501–54508 from the state-based opening pilots. Change seat 1 on
-odd seeds, seat 2 on even seeds, against fixed Classic `9bd3b9ebf7`.
-Apply the placement change to `8597944240` for this comparison. The shipped
-version also has the subsequent Fortress fixes. Measure both games through
-minute 120 or the earlier finish. These development games inform strategy.
-They cannot establish a win rate. One earlier loss stayed open, the other
-seven pairs stayed open both ways.
+The [trial means and medians](results/classic_pace_town_trials.csv)
+use the [same 16 seats](CLASSIC_OPENING_MINES.md#development-runs) as
+the opening study on maps 51401–51416. Each control is now the
+`fd6c0f33b7` opening playing itself. The columns below are changes in
+the mean at minute 90 with one side replaced.
 
-| Change in the tested seat | Mean | Median | Higher / level / lower |
+| Trial | Rule | Metal | Drop-off bonus within metal | Food | Workers on land | Army | Citizens killed by enemy |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| protect154 | Reserve food after the initial allowance | −1 | −10 | −12 | −1.7 | +1.9 | −0.7 |
+| full159 | Let every fully staffed mine qualify | +363 | +252 | −196 | −3.4 | +10.4 | −2.3 |
+| queue160 | Allow promotion while hiring | +499 | +294 | +737 | +14.9 | +7.8 | −5.4 |
+| staff163 | Hiring and reserve | +481 | +301 | +1,032 | +17.6 | +10.4 | −3.4 |
+| fuse162 | All three rules | +1,506 | +1,497 | +245 | −0.6 | +5.4 | −4.4 |
+| window164 | All three plus a one-minute review | +2,437 | +2,169 | +260 | +10.4 | +17.9 | −9.2 |
+
+The two promotion changes interact. An ordinary citizen request can
+sit in any age queue, and hiring can continue for much of the opening.
+Removing the cap does little for a town that still skips its turn
+whenever a request exists. Eligible sites also need a timely review.
+The regular review was five minutes apart. Keep the original review
+interval after Copper. The exception to the hiring veto lasts through
+Bronze and still requires a full crew, including in Bronze.
+
+The selected version improved combined metal on 16 of 16 seats,
+including iron on 14 and gold on 16. It took an extra 6.6 identifiable
+residents per seat for garrisons. The [development ledger](results/classic_pace_town_pilot_budget.csv)
+accounts for the extra 1,080 iron as 766 in purchases, 302 in stock
+and 12 residual. The spending included 413 on ages and 298 on troops.
+Compare the full distributions on fresh maps before estimating the
+size of the gain.
+
+### Copper during a raid
+
+The [rescue cases](results/classic_pace_town_rescue.csv) are selected
+diagnostics. On 51809 seat two, narrowing the food exemption reached
+Copper at 87.78 and cut citizen deaths to 70 from 90 by minute 90.
+On 51817 seat two both attempts collapsed. Two other seats on that
+set were unchanged at minute 90. These games kept the previous
+`01a29fa3f5` opponent.
+
+For the 517xx rows use the seven seats still in Stone or with at
+least 28 citizen deaths by minute 60 of the first mine trial.
+Replay each with the shipped opening, then with the food exemption
+narrowed, against that same older opponent. Both variants in six
+pairs reached minute 90. Copper reach rose from four to six, citizen
+losses fell from 416 to 326, and army size fell from 127 to 105.
+A further trial allowing ten emergency defenders instead of six
+while saving for an age lost one of the two Copper rescues. On
+51716 seat two it left 16 land workers in Stone instead of 46 in
+Copper. Keep the previous emergency limit. In the CSV `to2` and
+`ask2` are capped at the comparison time. Check `epoch` for actual
+reach.
+
+### Two alternatives for the first raid
+
+[First-raid comparisons](results/classic_pace_town_raids.csv)
+measure both sides of the whole map from the earlier departure,
+including fighting at home. The 3, 5, 10 and 15 minute columns are
+changes from the same clock in the control. A missing window means
+the games did not cover it. `exchange` values enemy losses less own
+losses at list price, and `denial` uses that sign for citizen deaths.
+
+On the opening before `fd6c0f33b7`, counting ordered replacements
+toward the reserve brought the first raid forward on 14 of 16 maps
+(fast150). Of those, 13 supplied five minutes of observations.
+The changed towns saved seven citizens but killed five fewer and
+improved the sum of exchanges by 920. Looking for three visible
+miners changed no opening in eight. Using recent sightings instead
+changed the choice in four (scout151). Those four lost another
+480 in exchange and killed five fewer workers in ten minutes.
+On the shipped opening the faster departure changed six of the
+first eight games (guard153). They killed nine more workers in ten
+minutes but seven fewer by fifteen, and the fifteen-minute exchange
+fell by 1,160. Keep the current departure and targeting rules.
+
+## Results on fresh maps
+
+Adopt the combined opening. The [72 games](results/classic_pace_town_games.csv)
+completed without a setup or callback failure. The previous policy
+playing itself produced 10 first-seat wins, 9 losses and 5 games
+at the limit. Replacing one seat at a time gave **23 wins, 17 losses
+and 8 at the limit** for the new policy. Mean signed margin per map
+was +0.125, median zero. Six maps improved, two worsened and 16 tied.
+Dropping any one map left +0.087 to +0.152. The weakest six averaged
+−0.167. The paired map bootstrap interval (95%) was −0.021 to +0.271,
+with two-sided sign p = 0.289. The direction and direct effects support
+release, with uncertainty about the size of the win advantage.
+
+| Metric at minute 90 | Previous | New | Median paired change |
 | --- | ---: | ---: | ---: |
-| Gold + iron deposited | +2,782.6 | +1,726 | 6 / 1 / 1 |
-| Food deposited | +7,214.1 | +6,378.5 | 8 / 0 / 0 |
-| Workers | +21.5 | 0 | 4 / 0 / 4 |
-| Army | −5.1 | +6 | 5 / 0 / 3 |
-| Citizen deaths in combat | −3.25 | +5 | 6 / 0 / 2 |
-| Enemy military losses less our losses, at cost | −281.25 | −130 | 4 / 0 / 4 |
-| Deposits less stock on hand | +8,096 | +2,245 | 6 / 0 / 2 |
+| Iron delivered | 6,490 | 7,604 | +1,145 |
+| Gold delivered | 5,878 | 6,973 | +924 |
+| Food delivered | 20,081 | 20,058 | −110 |
+| Workers on land | 137.5 | 137.7 | −2 |
+| Army | 45.3 | 60.5 | +13.5 |
+| Citizens killed by the opponent | 37.1 | 27.3 | −4 |
 
-The 54501 collapse accounts for 14,155 of 22,261 additional metal and
-116 fewer citizen deaths. Across the other seven, metal still rose by
-8,106 but combat deaths rose by 90. Keep this case in the averages.
-Inspect vulnerable wood and stone crews alongside the new placements.
+Read the [opening comparisons](results/classic_pace_town_rollup.csv)
+and [15 minute windows](results/classic_pace_town_phases.csv) as 48
+seat comparisons on 24 maps. At minutes 60, 75 and 90, Copper or
+later went from 39, 45, 46 to 43, 45, 45. Bronze or later went from
+4, 28, 40 to 4, 30, 44. At 90 the three remaining Stone towns were
+51902 seat 2 and 51917 seat 1 (149 and 111 citizens killed, both
+lost before minute 103), and 51913 seat 2 (25 killed, later reached
+Bronze). The last town also stalled in the control. Two of the 48
+new towns still ended the matched observation in Stone, as before.
 
-* Miners on gold or iron lost to combat fell from 104 to 64. Woodcutters
-  rose from 67 to 95 and stone miners from 16 to 29. Deaths among builders
-  rose from seven to ten. Classification uses the last logged job. A
-  worker may be in transit. Location and movement columns overlap job counts.
-* Across minutes 40–80, seven of eight seats had more metal gatherers,
-  up 3.12 on average and 1.24 at the median. The mean tower count over
-  the shared horizon fell by 0.14. The tests do not isolate the cause
-  of each later raid or loss.
-* 25 of 119 guard starts selected a mine via this rule. Six foundation
-  IDs later registered a hit, 65 hits in total. A tower can cover a
-  quiet approach or change ID on an upgrade. Missing hits are inconclusive.
+### Where the extra iron went
 
-`orders` counts all logged guard starts. `placed` counts those with the new
-`tower.outpost` receipt. The earlier policy has no such receipt. `assigned`
-is read after assigning the builder. `due10` counts starts with another
-ten minutes to observe. `used10` requires an assigned worker at the start
-or a successful gather order in that window. `crew10` samples the first
-available site report ten to eleven minutes later. Empty fields indicate
-no observation. `miners40/80/120` average the assigned crews in successive
-40-minute windows and suffix 0 covers the shared horizon. Time fields
-are in game milliseconds.
+The [budget](results/classic_pace_town_budget.csv) attributes 52,565
+of 53,468 extra iron by minute 90 to the difference between credited
+and carried quantities. For gold the split was 52,131 of 52,535.
+The combined bonus grew on all 48 comparisons. [Mining orders](results/classic_pace_town_iron.csv)
+averaged 18.35 in Copper against 17.73, and 19.51 in Bronze against
+19.59, conditional on both games reaching the measurement. These
+gains mainly reflect better drop-offs at existing crews. There is
+still a separate question of how to secure more mines.
 
-## Follow-up decided before confirmation
+Mean recorded iron payments went up 996 per game, including 642
+on troops and 351 on age changes. Stored iron rose 195. The mean
+unexplained balance changed by −77, so these are observed payments,
+not an exact accounting identity. Distinct sites with accepted
+garrison orders rose from 3.29 to 9.10. The trace can identify the
+first citizen on each group order. It matched 10.12 off-map removals
+per game to those orders, up from 3.90. Other removals including
+unmatched group members rose from 0.58 to 0.73. Keep these separate
+from enemy kills. See the [budget method](CLASSIC_OPENING_BUDGET.md).
 
-Report 54509–54516 separately. Keep the default through adverse outliers
-while checking for regression patterns. On fresh seeds 55101–55124 compare
-this release against `3152361d63`, both seats and a reference mirror, through
-300 minutes. Use the paired map as the unit of comparison. Retain caps and
-collapsed towns. Check the military exchange and its income-adjusted version,
-metal, unspent stocks, per-job casualties and how often the next raid hits
-a different part of the workforce. This is a verification of the change in
-play, with no winner selected from multiple variants on these seeds.
+Across [matched endpoints](results/classic_pace_town_effects.csv)
+raw military exchange summed to +23,930, up from −3,020. Exchange
+adjusted for income after removing new stock rose from +4,571 to
++70,143. Net deposits after stock changes rose by 306,645. One
+remaining failure was 51905 seat 2. Between minutes 210 and 225
+it lost 105 soldiers, including 73 musketeers, while killing 15.
+A replay matched 15,808 checksums to minute 225. The town had
+waited about 29 minutes while behind with age requirements
+outstanding. Check how those requirements are authorized.
 
-## Second eight and combined results
+### Stone raid trace
 
-The same [two tables](results/classic_pace_guard_pilots.csv) now cover
-54501–54516. The second eight used the same opening builds, opponent,
-seat rule and cutoff as the first eight. They all improved metal, army
-size and deposits less stock. The military exchange rose on seven. The
-new policy won on 54515 and 54516 where the original games stayed open.
-Both won 54512. In total, the earlier policy won one, lost one and left
-14 open. The new policy won three with 13 open. The high fraction of
-unfinished games limits conclusions about winning.
-
-| Change | Second eight mean / median | Combined mean / median | Higher / level / lower across 16 |
-| --- | ---: | ---: | ---: |
-| Gold + iron | +3,076 / +2,189 | +2,929 / +1,998.5 | 14 / 1 / 1 |
-| Workers | +23 / +21.5 | +22.25 / +17 | 11 / 0 / 5 |
-| Army | +33.6 / +32 | +14.25 / +19 | 13 / 0 / 3 |
-| Citizen combat deaths | −28.9 / −4 | −16.1 / −1.5 | 7 / 0 / 9 |
-| Military exchange | +3,018 / +3,397.5 | +1,368 / +1,965 | 11 / 0 / 5 |
-| Deposits less stock | +11,433 / +11,048 | +9,764 / +6,488.5 | 14 / 0 / 2 |
-
-Between minutes 40 and 80, metal crews grew in 14 seats. The [53 accepted
-placements](results/classic_pace_guard_sites.csv) include 16 towers with
-recorded hits. Across all 16 pairs, 304 metal miners died in combat before
-the change and 194 after. The largest remaining increases were at stone
-(32 to 62) and wood (130 to 142). Builder losses went from 17 to 24.
-Follow these jobs when testing earlier construction and extra stone crews.
-
-### Matching the location of an order
-
-In a separate comparison of early sites against worked sites on 54504,
-seat 2 used builder 33554495 at 1,212,573 ms for foundation 33554534 in
-both runs. The two coordinates were (41,43) and (45,48). The first
-different simulation sample followed at 1,212,858 ms. The command line
-alone omitted the site. [Release scoring](../../tools/classic_ai/release_panel.py)
-now includes coordinates when the two accepted commands have matching
-foundation receipts on that step. A missing note or a different worker
-count in a note cannot by itself establish a different order. Earlier
-simulation samples and the opponent's orders still have to agree.
+The separate trace change `79021d00c4` now records the members of
+Stone parties as well. Replaying the 16 development seats to minute
+90 matched all 101,344 checksums. Fifteen of the first 16 parties
+scored a hit. Of 119 sent, 99 struck an enemy. The parties killed
+21 citizens, including nine at or recently working metal. These are
+roster observations, distinct from the map-wide comparisons above.

@@ -81,3 +81,54 @@ before the first raid, whether threatened forward sites earn additional support
 or an army, and whether a recovery force can hold the ground after it fires.
 Count deliveries, idle towers, lost builders, mine staffing and home defense
 alongside outcomes. Keep the first check separate from other spending changes.
+
+## Reconstructing the forward tower orders
+
+The old human trace gives the three sites, the order times and the
+five builders. It omits the queue flags, some training recipients and
+some farm assignments. To check whether a tower could protect the approaches
+in time, run the same private Blue script against two Classic seats
+on that map. Use preceding selections to infer training recipients,
+reassign missing unit handles, restore farm jobs after a Granary
+finishes and send idle workers to known deposits. Issue the early
+21-Spearman raid, then the three forward towers at 66.51, 66.57 and
+66.66, assuming the last two were queued. Each run accepted all three orders.
+
+| Policy for Red and Yellow | Hits by Blue's three towers through 84 | Blue builders killed by Yellow towers at 66.5–67.2 | Yellow metal by 80 | Yellow age at 80 |
+| --- | --- | ---: | ---: | --- |
+| Prior placement | 9, 14, 5 | 0 | 10,711 | Bronze |
+| [Guard the worked mine](CLASSIC_OUTPOST_TOWERS.md) | 0, 0, 0 | 5 | 14,555 | Dark |
+| Worked mine and experimental formed attacks | 0, 0, 0 | 5 | 15,656 | Dark |
+
+With the worked-mine rule the five deaths occurred at (50,88)
+through (52,92), before the builders reached the first tower site.
+The attackers were Yellow's Bronze towers. A completed defense can
+stop a land claim on the approach even if a new building order is
+legal. The [samples and hits](results/classic_pace_seven_forts.csv)
+compare the policies at `5303cb261f`, `1f3e78d6bf` and `58ea267b62`.
+Hits use the exact three building IDs from the accepted orders.
+The last policy includes the spare squad experiment.
+
+This is a mechanism check. Blue used earlier tower models, played a
+weaker economy and reacted differently to damage. At minute 80 the
+three Blue armies had 27, one and zero soldiers. The human had
+already reached Dark. These observations do not estimate a rematch
+result or isolate a causal advantage of 3,844 metal.
+
+### What kept the walls out
+
+In the original match Red and Yellow logged 17 and 18 route surveys
+and neither issued a wall. The log recorded three unguarded holds
+for Red and 27 for Yellow. These are reports, not distinct sites.
+In a separate 115-minute run with the worked-mine rule, 469 of
+Yellow's 587 surveyed lines ran too close to a building. Of the 40
+lines checked for payment and access, 32 were unsafe, five too short
+for a gate, one short of stone and two passed. One gate opened at
+(48,89) at 92.8. Red started one line and abandoned the exposed work.
+
+Counting an existing tower's weapon as cover for every tile in range
+kept those orders unchanged. Trying 12, 20 and 30 tile widths closer
+to town first added one Yellow line at 108. It was abandoned under
+fire at 109.6. Keep both experimental. A better test is whether a
+guarded route closes before an enemy reaches the miners, how much
+stone it consumes and whether a gate lets the crew keep working.

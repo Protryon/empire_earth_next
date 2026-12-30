@@ -151,7 +151,9 @@ their evidence. Each report links to its [result tables](results/).
 * [Follow the same workers after two deaths at a tree on 24 fresh maps](CLASSIC_MARKED_TREES.md).
 * [Find decisions that still run on a schedule](CLASSIC_STATE_STRATEGY.md).
 * [Follow the transfer of gold and iron sites in game seven](CLASSIC_GAME_7.md).
-* [Guard working metal sites facing a rival town](CLASSIC_WORKED_MINES.md).
+* [Guard working metal sites facing a rival town](CLASSIC_OUTPOST_TOWERS.md).
+* [Upgrade worked mines while protecting the food needed for Copper](CLASSIC_WORKED_MINES.md).
+* [Test food and iron scouting when a crew needs another patch](CLASSIC_SCOUT_DEMAND.md).
 * [Decide when to advance from the town and its opponents](CLASSIC_TOWN_READINESS.md).
 * [Follow the first paid cannon and its escorts through sixteen matched attacks](CLASSIC_FIRST_CANNON.md).
 * [Follow 478 land attacks and compare six changes to reinforcements](CLASSIC_REINFORCEMENT_TESTS.md).
