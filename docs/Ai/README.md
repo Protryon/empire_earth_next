@@ -154,6 +154,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Guard working metal sites facing a rival town](CLASSIC_OUTPOST_TOWERS.md).
 * [Send a formed army from Copper when the town can cover it](CLASSIC_COLUMN_READINESS.md).
 * [Check quarry staffing, earlier claims and second towers](CLASSIC_QUARRY_GUARDS.md).
+* [Measure changes of crew at contested metal deposits](CLASSIC_MINE_CONTROL.md).
 * [Upgrade worked mines while protecting the food needed for Copper](CLASSIC_WORKED_MINES.md).
 * [Test food and iron scouting when a crew needs another patch](CLASSIC_SCOUT_DEMAND.md).
 * [Decide when to advance from the town and its opponents](CLASSIC_TOWN_READINESS.md).

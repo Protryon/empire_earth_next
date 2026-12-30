@@ -31,6 +31,7 @@ seat. Counts in the second column are seats with a different order.
 | Quarry crew | 16/16 | −1,247 / −1,156 | −23 / −17 | −4 / +7.5 | −3,272 / −4,630 | −1,777 / −1,988 | −2,906 / −3,276 |
 | Both | 16/16 | +429 / +63 | −6 / 0 | +1 / +7.5 | +1,163 / +3,060 | −1,557 / −1,068 | −1,198 / −79 |
 | Include quarries | 7/8 | −1,219 / −450 | +2 / −1.5 | +12 / +9.5 | +960 / +337 | +2,146 / +1,010 | +3,087 / +2,107 |
+| Quarries after metal | 6/8 | −1,053 / −305 | −3 / −1.5 | +4 / +3.5 | +1,081 / +408 | −1,164 / −525 | −933 / −421 |
 
 * **Earlier claim** (`early`) waited for two towers. In Stone it
   allowed the third and fourth to protect an active ore site within 30
@@ -55,8 +56,13 @@ seat. Counts in the second column are seats with a different order.
 * **Include quarries** (`quarry-post`) let a staffed quarry compete
   equally for an outpost. Towers with hits doubled from 6 to 12. Quarry
   deaths went from 29 to 23 and metal worker deaths from 78 to 106.
-  Test quarries after uncovered metal sites, and check whether the
-  mine still has a crew after the fighting.
+* **Quarries after metal** (`last`) repeated the first eight openings
+  with metal first in the list of tower sites. Quarry deaths fell from
+  29 to 14. Stone income gained only 48 on average and 123 at the
+  median. Average gold fell by 776 and iron by 277. Across all jobs
+  there were 120 extra citizen deaths, with a median increase of one
+  per game. Keep the option for a quarry in danger. A shared queue
+  can displace an order protecting another part of town.
 
 Three narrower trials rarely acted. A second guard for a pressured or
 forward site with at least two towers' worth of stone (`second`) changed

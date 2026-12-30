@@ -418,3 +418,7 @@ not isolate the effect of a change in assignments.
   The reference had 351 returns in 384 switches. These are orders,
   not paths. Compare actual results in the first fight before
   changing how the survivors resume their march.
+
+See [who worked the contested deposits](CLASSIC_MINE_CONTROL.md)
+after these attacks and how the result changed when the army aimed
+directly at an enemy drop site.
