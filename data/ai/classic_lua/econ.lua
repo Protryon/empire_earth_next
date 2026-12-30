@@ -627,6 +627,12 @@ local IDLE_A_PASS = 12   -- the idle citizens placed a pass (every 10 s; the res
 
 local function assign_idle_gatherers(view, memory, idle)
     local rm = R.state(memory)
+    -- Large reserves make an extra walk to the forest expendable. Keep
+    -- working crews and explicit wood demand. Only limit fallback jobs.
+    local wood_limit
+    if memory.spears and view.era >= ERA.bronze and view.stock.wood >= 10000 and U().hire_for_jobs(memory) then
+        wood_limit = math.max(memory.t.personality.wood_slots, rm.wanted.wood)
+    end
     -- Keep recently recalled cutters available for other jobs. Only
     -- skip surplus wood trips while the stock and crew are sufficient.
     if rm.ashore then
@@ -652,7 +658,14 @@ local function assign_idle_gatherers(view, memory, idle)
         for _, r in ipairs(order) do
             local res
             if r == "wood" then
-                if rm.ashore and rm.ashore[u.id] and view.stock.wood >= R.SHORE_WOOD and #rm.lists.wood >= rm.wanted.wood then
+                if wood_limit and #rm.lists.wood >= wood_limit then
+                    if not rm.wood_pause then
+                        print(string.format("classic_lua wood.pause worker=%d stock=%d crew=%d want=%d limit=%d",
+                            u.id, view.stock.wood, #rm.lists.wood, rm.wanted.wood, wood_limit))
+                        rm.wood_pause = true
+                    end
+                    pause = true
+                elseif rm.ashore and rm.ashore[u.id] and view.stock.wood >= R.SHORE_WOOD and #rm.lists.wood >= rm.wanted.wood then
                     pause = true
                 else
                     res, pause = R.find_forest_target(view, memory, 1, u)

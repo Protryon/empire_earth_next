@@ -127,6 +127,34 @@ rm.wanted.wood, view.time = 4, 220000
 place()
 assert(not rm.ashore and jobs[1]=="wood")
 
+-- A full wood crew with deep reserves can skip surplus trips. Keep
+-- actual demand, all other jobs and the original openings intact.
+local p = memory.t.personality
+memory.spears, p.demand_split, p.wood_slots = {}, true, 12
+view.stock.wood = 10000
+place()
+assert(not next(jobs))
+metal = true
+place()
+assert(jobs[1]=="iron" and jobs[12]=="iron")
+metal, rm.wanted.wood = false, 13
+place()
+assert(jobs[1]=="wood")
+rm.wanted.wood, p.wood_slots = 4, 15
+place()
+assert(jobs[1]=="wood")
+p.wood_slots, view.stock.wood = 12, 9999
+place()
+assert(jobs[1]=="wood")
+view.stock.wood, view.era = 10000, ERA.copper
+place()
+assert(jobs[1]=="wood")
+view.era, memory.t.island = ERA.bronze, true
+place()
+assert(jobs[1]=="wood")
+memory.spears, p.demand_split, p.wood_slots, memory.t.island = nil, nil, nil, nil
+view.stock.wood = 1250
+
 
 -- Use a real gather receipt for each inland job. Other citizens can
 -- still take the group order home if the stand fills or dispatch objects.
