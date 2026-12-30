@@ -4194,12 +4194,22 @@ function P.meet_requirements(view, memory, n)
         skip[C.navy_yard] = true
     end
     local list = ai.techs{epoch = view.epoch}
+    local civ = CIV.state(memory)
+    local first, stopped = 1, nil
+    if civ.retry_sol and civ.sol_after then
+        for i, t in ipairs(list) do
+            if t.id == civ.sol_after then first = i + 1; break end
+        end
+    end
+    civ.sol_after = nil
     local entries = {}
     for pass = 1, 2 do
-        for _, t in ipairs(list) do
+        for offset = 0, #list - 1 do
+            local t = list[(first + offset - 1) % #list + 1]
             if t.makes ~= nil and not skip[t.makes] and t.counts_toward_epoch and t.kind ~= 4 and t.kind ~= 6
                 and t.producible then   -- (ResearchManager::CanAfford adds the cost to the stock first)
                 local x = B.find_site(view, memory, t.makes)
+                if not stopped and R.site_budget_spent() then stopped = t.id end
                 if x ~= nil then
                     local total = 0
                     if pass == 1 then
@@ -4216,8 +4226,11 @@ function P.meet_requirements(view, memory, n)
         end
     end
     if #entries == 0 then
-        print(string.format("classic_lua sol none epoch=%d n=%d budget=%d", view.epoch, n,
-            R.site_budget_spent() and 1 or 0))
+        -- A blocked site can use every probe on each review. Start
+        -- after that candidate next time, wrapping to retry it too.
+        civ.sol_after = stopped
+        print(string.format("classic_lua sol none epoch=%d n=%d budget=%d after=%d", view.epoch, n,
+            R.site_budget_spent() and 1 or 0, stopped or -1))
         return false
     end
     table.sort(entries, function(a, b)
@@ -4521,7 +4534,7 @@ local function attempt_advance(view, memory)
             civ.retry_sol = not civ.sol_requested or nil
         end
     elseif has_epoch_producer() then
-        civ.sol_requested, civ.retry_sol = false, nil
+        civ.sol_requested, civ.retry_sol, civ.sol_after = false, nil, nil
         P.drop_units(view, memory, nxt)
         P.drop_buildings(view, memory, nxt)
         if T.cheat(memory, "catchup") and view.epoch > max_human_epoch(view) then

@@ -197,5 +197,26 @@ do
     missing = 0
     step(false)
     assert(count == 1 and dropped == 2 and not civ.sol_requested)
+    -- The first building keeps running out of probes. Each search
+    -- gets a fresh budget, so the second building can still succeed.
+    local spent, visits = false, {}
+    function ai.techs()
+        return {
+            {id=10,makes=T.C.stable,counts_toward_epoch=true,producible=true,cost={wood=200}},
+            {id=19,makes=T.C.hospital,counts_toward_epoch=true,producible=false,cost={wood=50}},
+            {id=30,makes=T.C.barracks,counts_toward_epoch=true,producible=true,cost={wood=225}},
+        }
+    end
+    function R.site_budget_spent() return spent end
+    function B.find_site(_, _, name)
+        visits[#visits+1] = name
+        if name == T.C.stable then spent = true end
+        if not spent and name == T.C.barracks then return 4, 5 end
+    end
+    assert(not P.meet_requirements(view, m, 1))
+    assert(civ.sol_after == 10 and visits[1] == T.C.stable)
+    civ.retry_sol, spent, visits = true, false, {}
+    assert(P.meet_requirements(view, m, 1))
+    assert(not civ.sol_after and visits[1] == T.C.barracks and requested == 2)
 end
 print("Copper request timing, queues, catch-up, producer and other starts checked")
