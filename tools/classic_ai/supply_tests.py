@@ -17,6 +17,22 @@ def decision(ms, body):
 
 
 class SupplyTests(unittest.TestCase):
+    def test_training_is_a_separate_decision_in_the_same_interval_only(self):
+        hiring = ("labor.train sites=3 free=2 food=122 price=50 room=9 enabled=0 "
+                  "training=1 pending=5 due=3 paid=1 alert=1 why=reserve_food")
+        events = [sample(60000), decision(60519, hiring), decision(60519, "labor.jobs land_target=124"),
+                  decision(60520, hiring.replace("paid=1", "paid=2")).replace("p2", "p1"),
+                  sample(90000), sample(120000), decision(120010, "labor.train sites=2")]
+        first, second, partial = supply.timeline(supply.records(events, 2))
+        self.assertEqual((first["train_ms"], first["jobs_land_target"], first["stock_food"]), (60519, 124, 8))
+        self.assertEqual([first["train_" + k] for k in supply.TRAIN], [3, 2, 122, 50, 9, 0, 1, 5, 3, 1, 1])
+        self.assertEqual(first["train_why"], "reserve_food")
+        self.assertNotIn("train_ms", second)
+        self.assertEqual(partial["train_sites"], 2)
+        self.assertNotIn("train_paid", partial)
+        self.assertNotIn("train_why", partial)
+        self.assertFalse(first.keys() - set(supply.TIMELINE))
+
     def test_jobs_are_distinct_from_active_gatherers_and_requested_assignments(self):
         jobs = "labor.jobs patches=28 fields=32 hunt=2 wood=60 boats=2 spare=12 ceiling=200 land_target=134"
         lines = [sample(60000), decision(60011, jobs), decision(60112, "demand wanted=6/15/0/6/0 of=97"),

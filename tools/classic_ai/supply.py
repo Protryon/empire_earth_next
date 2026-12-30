@@ -11,6 +11,7 @@ import game_log
 SAMPLE_MS = 30_000
 RESOURCES = ("food", "wood", "stone", "gold", "iron")
 JOBS = ("patches", "fields", "hunt", "wood", "boats", "spare", "ceiling", "land_target")
+TRAIN = ("sites", "free", "food", "price", "room", "enabled", "training", "pending", "due", "paid", "alert")
 PLOTS = ("staffed", "free", "recent", "enemy", "unfinished", "open", "hit", "unsafe", "spare")
 TIMELINE = (["sample_ms", "epoch", "citizens", "boats", "army"]
             + [f"{key}_{kind}" for key in ("gather", "stock", "got") for kind in RESOURCES]
@@ -18,9 +19,10 @@ TIMELINE = (["sample_ms", "epoch", "citizens", "boats", "army"]
             + ["want_" + kind for kind in RESOURCES]
             + ["vacant", "granary", "check_ms"] + ["check_" + key for key in PLOTS]
             + ["jobs_ms"] + ["jobs_" + key for key in JOBS]
+            + ["train_ms"] + ["train_" + key for key in TRAIN] + ["train_why"]
             + [f"{metal}_{key}" for metal in ("gold", "iron") for key in ("ms", "omitted", "open")])
 EVENT = re.compile(r"EE-(?:GAME|AI) (\d+) p(\d+) (?:\S+ next\.print classic_lua )?"
-                   r"(sample|fields|granary|demand|labor\.jobs|supply\.fields|supply\.mines|supply\.plots) (.*)")
+                   r"(sample|fields|granary|demand|labor\.jobs|labor\.train|supply\.fields|supply\.mines|supply\.plots) (.*)")
 STORE_EVENT = re.compile(r"EE-(?:GAME|AI) (\d+) p(\d+) (?:\S+ )?"
                          r"(next\.print classic_lua granary\.site|next\.cmd build|granary|deposit|sample) (.*)")
 
@@ -65,6 +67,13 @@ def timeline(events):
             for key in JOBS:
                 if key in data:
                     row["jobs_" + key] = int(data[key])
+        elif event == "labor.train":
+            row["train_ms"] = ms
+            for key in TRAIN:
+                if key in data:
+                    row["train_" + key] = int(data[key])
+            if "why" in data:
+                row["train_why"] = data["why"]
         elif event == "supply.mines":
             metal = data["kind"]
             row[metal + "_ms"] = ms
