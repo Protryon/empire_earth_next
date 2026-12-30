@@ -1,0 +1,7 @@
+set_name,seed,seat,policy,end_ms,result,first_dock,ordered,failures,cleared,shore,rebuilt,ordered_again,boat,fish,ten,peak,copper,bronze,dark
+comparison,55621,2,previous,5677601,game-end,1531983,1585218,0,,,,,1620026,1627192,,8,,,
+comparison,55621,2,current,5677601,game-end,1531983,1585218,0,,,,,1620026,1627192,,8,,,
+comparison,55622,1,previous,5763101,game-end,1688105,1750554,0,,,,,1800035,1810955,2040048,12,,,
+comparison,55622,1,current,5763101,game-end,1688105,1750554,0,,,,,1800035,1810955,2040048,12,,,
+comparison,55722,2,previous,4596881,game-end,1525841,1591361,0,,,,,1650056,1627192,,8,,,
+comparison,55722,2,current,4596881,game-end,1525841,1591361,0,,,,,1650056,1627192,,8,,,

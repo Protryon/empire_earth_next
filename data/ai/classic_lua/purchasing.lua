@@ -944,7 +944,8 @@ function P.wanted_citizens_now(view, memory)
     local cap = view.population_cap
     local share_limit = cap * worker_share(view, memory) // 1000
     if U.hire_for_jobs(memory) then
-        local patches, fields, hunt, wood, sites = R.land_jobs(view, memory)
+        local patches, fields, hunt, wood, sites, worked = R.land_jobs(view, memory)
+        view.working_outpost = worked and memory.spears and view.era >= ERA.copper
         view.mine_claim = P.mine_to_claim(view, sites)
         local jobs = patches + fields + hunt + wood
         -- workers() includes fishing boats. Losing one must not open a land job.
@@ -2369,6 +2370,15 @@ function P.forecast(view, memory)
     P.adopt_requests(view, memory)
     local rm, p = R.state(memory), memory.t.personality
     P.spend_income(view, memory)
+    -- A waiting guard cannot be funded if the split keeps releasing
+    -- the quarry crew. Keep one working crew while its stone is needed.
+    if rm.init and view.time >= rm.next_assign and memory.spears and view.era >= ERA.copper
+            and view.era <= ERA.bronze and U.hire_for_jobs(memory) then
+        local tower = T.guard(view)
+        if tower and B.is_queued(memory, tower) and view.stock.stone < (U.cost(tower).stone or 0) then
+            view.quarry_floor = T.b(memory, "mining_limit")
+        end
+    end
     if rm.init and view.time >= rm.next_wanted then
         if p.demand_split then
             view.opening_mines = memory.spears and view.era >= ERA.stone and view.era <= ERA.bronze
@@ -2972,7 +2982,7 @@ end
 -- dock_check and island_dock build the next
 local DOCK_STUCK_MS = 300000
 
-local function island_stuck_docks(view, memory)
+local function stuck_docks(view, memory, first_boat)
     local rm = R.state(memory)
     rm.dock_prod = rm.dock_prod or {}
     local seen = {}
@@ -2980,7 +2990,7 @@ local function island_stuck_docks(view, memory)
     for _, id in ipairs(ai.units{type = C.dock, built = true}) do
         local u = R.unit(id)
         local t = u ~= nil and u.producing ~= nil and tree.byId[u.producing] or nil
-        if t ~= nil and t.makes ~= nil then
+        if t and t.makes and (not first_boat or t.makes == T.boat(view)) then
             seen[id] = true
             -- (by the class's category: a unit made is upgraded at once to the epoch's class of it)
             local k = ai.class(t.makes)
@@ -2990,10 +3000,9 @@ local function island_stuck_docks(view, memory)
             local full = view.population + 2 >= view.population_cap
             if p == nil or p.item ~= u.producing or made ~= p.made or full then
                 rm.dock_prod[id] = {item = u.producing, made = made, t = view.time}
-            elseif view.time - p.t >= DOCK_STUCK_MS then
+            elseif view.time - p.t >= DOCK_STUCK_MS and issue(view, "abandon", ai.delete, {id}) == "ok" then
                 rm.dock_prod[id] = nil
                 B.forbid_site(memory, C.dock, u.x, u.y)
-                issue(view, "abandon", ai.delete, {id})
                 print(string.format("classic_lua dock.stuck at=%d,%d item=%s", u.x, u.y, t.makes))
             end
         end
@@ -3011,10 +3020,19 @@ local function island_food(view, memory)
         return
     end
     rm.next_island_food = view.time + ISLAND_FOOD_MS
-    if view.era < ERA.stone or not require("classic_lua.ferry").water_map(memory) then
+    if view.era < ERA.stone then return end
+    if not require("classic_lua.ferry").water_map(memory) then
+        -- A land start can still depend on fish. A dock that never
+        -- launches its first boat can strand the town in Stone.
+        if view.era ~= ERA.stone or not memory.spears or memory.t.waterless or rm.first_launch then return end
+        if view.boats > 0 then
+            rm.first_launch, rm.dock_prod = true, nil
+        else
+            stuck_docks(view, memory, true)
+        end
         return
     end
-    island_stuck_docks(view, memory)
+    stuck_docks(view, memory)
     island_boats(view, memory)
     island_dock(view, memory)
     island_granary(view, memory)
@@ -3142,7 +3160,7 @@ local function start_building(view, memory, req, epoch_queue)
     if #avail == 0 then
         return false
     end
-    local x, y, fid, help, post, covered = req.x, req.y, nil, nil, nil, nil
+    local x, y, fid, help, post, covered = req.x, req.y, nil, nil, req.mine, 0
     if req.backup_of then
         local original = R.unit(req.backup_of)
         if original and (original.built or original.hp > 1) then return true, "original_active" end
@@ -3214,6 +3232,9 @@ local function start_building(view, memory, req, epoch_queue)
             local ids = help and help > 0 and B.help_tower(view, memory, x, y, w.id, help) or {w.id}
             local code, reason, n, id = P.send_crew(view, memory, ids, ai.build, class, x, y)
             if code ~= "ok" then return false, reason end
+            if id and class == C.dock then
+                B.state(memory).last_dock = {id=id, x=x, y=y}
+            end
             if req.claim then
                 print(string.format("classic_lua tower.claim id=%d mine=%d kind=%s patch=%d,%d site=%d,%d builder=%d",
                     id, req.claim.id, req.claim.kind, req.claim.x, req.claim.y, x, y, w.id))
@@ -3361,14 +3382,7 @@ local function cancel_stalled(view, memory)
                 -- New (not the C++'s): the stalled site remembered; one that stalled twice in ten minutes is not
                 -- used again for that class until then (a ship parked on a navy yard's shore site stalled it 33
                 -- times in one game, AI_RESEARCH 8.73)
-                bm.stalls = bm.stalls or {}
-                local key = string.format("%s@%d,%d", b.type, b.x, b.y)
-                local st = bm.stalls[key]
-                if st == nil or view.time - st.t > B.STALL_MEMORY_MS then
-                    st = {n = 0, t = view.time, class = b.type, x = b.x, y = b.y}
-                    bm.stalls[key] = st
-                end
-                st.n = st.n + 1
+                B.record_stall(view, bm, b.type, b.x, b.y)
                 print(string.format("classic_lua build.stalled %s at=%d,%d", b.type, b.x, b.y))
             end
         end
@@ -3406,6 +3420,7 @@ function P.construct(view, memory)
     if view.time <= bm.next_update then
         return
     end
+    B.verify_dock(view, bm)
     R.check_field_trips(memory, view.time, B.check_builder)
     cancel_stalled(view, memory)
     local tried, started = 0, false
@@ -3487,14 +3502,26 @@ function P.construct(view, memory)
     -- A distant crew needs cover before it can be assigned. Try
     -- one paid tower on an otherwise idle pass. A failed attempt
     -- leaves no order behind and no claim on the builder.
-    if view.mine_claim and not started and tried < limit and not G.over_share(780)
+    local settled = view.working_outpost
+    if (view.mine_claim or settled) and not started and tried < limit and not G.over_share(780)
             and not D.home_under_attack(memory) then
         local tower = T.guard(view)
         local tech = U.class_tech(view, tower)
         if tech and tech.producible and not B.is_queued(memory, tower) and not U.has_unfinished(tower)
                 and P.can_afford(view, memory, U.cost(tower), 2, tower) then
-            local x, y = B.claim_site(view, memory, tower, view.mine_claim)
-            if x then start_building(view, memory, {class=tower, x=x, y=y, claim=view.mine_claim}, 0) end
+            local x, y
+            if view.mine_claim then x, y = B.claim_site(view, memory, tower, view.mine_claim) end
+            if x then
+                start_building(view, memory, {class=tower, x=x, y=y, claim=view.mine_claim}, 0)
+            elseif settled and not G.over_share(780) then
+                -- Some working deposits fall outside the town's claim.
+                -- A spare pass can fill the gap even if the town has
+                -- stopped asking for more towers of its own.
+                local a, b, mine = B.outpost_site(view, memory, tower, false, 3)
+                if a and start_building(view, memory, {class=tower, x=a, y=b, mine=mine}, 0) then
+                    print(string.format("classic_lua tower.extra mine=%d site=%d,%d", mine, a, b))
+                end
+            end
         end
     end
     if view.time > bm.next_builder_check then

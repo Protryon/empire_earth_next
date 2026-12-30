@@ -1,0 +1,25 @@
+set_name,seed,seat,policy,equal_prefix,difference,side,command
+stuck,55612,1,previous,405,1380980,p1,garrison n=1 a=16777366 b=0 ids=180bcf71 first=16777390 result=ok reason=none
+stuck,55612,1,current,405,1380980,p1,delete n=1 a=0 b=0 ids=570c329e first=16777327 result=ok reason=none
+comparison,55621,2,previous,9627,,,
+comparison,55621,2,current,9627,,,
+comparison,55622,1,previous,6315,,,
+comparison,55622,1,current,6315,,,
+comparison,55722,2,previous,3703,4018535,p1,move n=24 a=59 b=54 ids=a8f584dc first=16778359 result=ok reason=none
+comparison,55722,2,current,3703,4018535,p2,delete n=1 a=0 b=0 ids=bf0bb31b first=33554588 result=ok reason=none
+stuck,55821,1,previous,461,1749530,p2,gather n=1 a=102 b=0 ids=be0bb188 first=33554589 result=ok reason=none
+stuck,55821,1,current,461,1749530,p1,delete n=1 a=0 b=0 ids=660c4a3b first=16777340 result=ok reason=none
+stuck,55918,1,previous,355,1473118,p1,train n=1 a=2024 b=1 ids=800c7329 first=16777238 result=ok reason=none
+stuck,55918,1,current,355,1473118,p1,delete n=1 a=0 b=0 ids=5b0c38ea first=16777323 result=ok reason=none
+stuck,56004,2,previous,524,1565767,p1,move n=7 a=49 b=59 ids=bb9250be first=16777242 result=ok reason=none
+stuck,56004,2,current,524,1565767,p2,delete n=1 a=0 b=0 ids=050c214d first=33554522 result=ok reason=none
+stuck,56117,2,previous,380,1657904,p1,gather n=1 a=54 b=0 ids=ee0b8d53 first=16777348 result=ok reason=none
+stuck,56117,2,current,380,1657904,p2,delete n=1 a=0 b=0 ids=ff0c17db first=33554524 result=ok reason=none
+stuck,56120,1,previous,637,1626680,p1,attack n=1 a=33554564 b=0 ids=010bab3c first=16777361 result=ok reason=none
+stuck,56120,1,current,637,1626680,p1,delete n=1 a=0 b=0 ids=6c0c53ad first=16777338 result=ok reason=none
+stuck,56201,1,previous,535,1841668,p2,move n=7 a=50 b=45 ids=033d3e82 first=33554509 result=ok reason=none
+stuck,56201,1,current,535,1841668,p1,delete n=1 a=0 b=0 ids=4a0c1e27 first=16777304 result=ok reason=none
+stuck,56206,1,previous,822,1749530,p2,train n=1 a=1074 b=1 ids=2b0c5d1f first=33554432 result=ok reason=none
+stuck,56206,1,current,822,1749530,p1,delete n=1 a=0 b=0 ids=3a0c04f7 first=16777288 result=ok reason=none
+stuck,56323,1,previous,609,1534543,p2,attack n=5 a=16777222 b=0 ids=2d02909a first=33554579 result=ok reason=none
+stuck,56323,1,current,609,1534543,p1,delete n=1 a=0 b=0 ids=420c118f first=16777296 result=ok reason=none

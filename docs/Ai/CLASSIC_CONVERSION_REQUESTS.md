@@ -187,6 +187,36 @@ new one issued none.
   after nominal completion they fell from 476 to 39. Timing alone
   cannot distinguish a queued upgrade from a completed one.
 
+### Rechecking the 173 apparent late orders
+
+**All 173 were legal when issued.** In the renewed version
+(`dfd97227e5`), 20 of the 48 seats contributed these orders.
+We replayed each of those seats through its original finish. The
+[checks by seat](results/classic_pace_convert_readbacks.csv) matched
+all 514,532 command lines and 17,726 sample lines in order, as well
+as the winners, outcome and end time. These are extra observations
+of the same games.
+
+Before sending a train command for a class under review, query
+`ai.techs{id=tech.id}[1]` and record the class, producer, reason,
+cached availability, current availability and current obsolescence.
+Match the next command to that player, millisecond, training
+technology and producer. The two groups of eight and twelve seats
+gave 3,236 live reads. Match the [flagged payments](results/classic_pace_convert_verified.csv)
+to the earlier schedule by seat, old class, upgrade ID, research
+site and research order time. Check multiplicity against the original
+train receipts, since one producer can accept five orders in a tick.
+
+The 173 orders include 96 ordinary, 39 raid, 33 defense, four siege
+and one emergency purchase. The delay past the listed duration was
+74.1 seconds at the median and 418.9 seconds at the maximum. The old
+technology was still available and had not been retired in every
+case, including the 39 in the first 30 seconds. An upgrade can wait
+in a queue. A positive availability check establishes that the AI
+could place the order. It cannot tell us how soon that unit appeared
+or whether it was worth buying. Use the live check when diagnosing
+obsolete requests. Keep the schedule as a way to find cases.
+
 ### How the army and the economy responded
 
 All 47 changed seats have [twenty complete minutes](results/classic_pace_convert_early.csv)

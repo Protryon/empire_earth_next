@@ -148,6 +148,11 @@ their evidence. Each report links to its [result tables](results/).
 * [Track fewer repeated tree orders through to farm expansion](CLASSIC_CUTTER_TRANSFERS.md).
 * [Compare what the army and the next age cost together](CLASSIC_TRAINING_FORECAST.md).
 * [Pay for Musketeers and Grenadiers while the next age is pending](CLASSIC_GUN_UPGRADES.md).
+* [Check the last food reserve before farms](CLASSIC_FINITE_FORAGE.md).
+* [Count a vanished dock against the shore retry limit](CLASSIC_DOCK_RETRIES.md).
+* [Recover a Stone town whose first fishing boat cannot launch](CLASSIC_FIRST_BOAT.md).
+* [Buy a first guard for a working outpost on an idle construction pass](CLASSIC_STAFFED_OUTPOSTS.md).
+* [Keep a working quarry crew until a requested guard can be paid](CLASSIC_QUARRY_STAFFING.md).
 * [Avoid sending idle workers to cut wood for an already full stockpile](CLASSIC_SURPLUS_WOOD.md).
 * [Move one idle worker to a nearby tower after the wood crew fills](CLASSIC_IDLE_COVER.md).
 * [Track the guard left behind when a raid joins a larger army](CLASSIC_FORMATION_COMPLETION.md).
