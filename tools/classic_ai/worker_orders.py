@@ -15,6 +15,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import game_log
+from classic_ai.tower_history import TowerUpgrades
 
 EVENT = re.compile(r"EE-AI (\d+) p(\d+) (\S+) (\S+) (.*)")
 MINERALS = {"4": "stone", "5": "gold", "6": "iron"}
@@ -204,10 +205,14 @@ def target_trips(commands, targets, deaths, through, action="gather"):
 
 
 class Foundations:
-    """Follow accepted construction orders by exact building ID."""
+    """Keep one row per accepted build, following explicit tower upgrades."""
 
-    def __init__(self):
+    def __init__(self, player):
+        self.player = player
         self.sites = {}
+        self.upgrades = TowerUpgrades()
+        self.by_id = {}
+        self.events = []
 
     def receipt(self, ms, action, fields):
         if action == "build" and int(fields["b"]) > 0:
@@ -215,34 +220,52 @@ class Foundations:
             self.sites[target] = dict(id=target, class_id=int(fields["a"]), start_ms=ms,
                                       last_ms=ms, orders=1, recalls=0, deaths=0, tower_deaths=0)
         elif action == "repair":
-            if row := self.sites.get(int(fields["a"])):
+            self.events.append((ms, int(fields["a"]), action))
+        elif action == "delete" and fields.get("n") == "1":
+            self.events.append((ms, int(fields["first"]), action))
+
+    def resolve(self):
+        # A repair can be recorded before the upgrade callback. Follow
+        # the full chain once the reader reaches the end of the trace.
+        seen = set()
+        for target, row in self.sites.items():
+            links = self.upgrades.chain(self.player, target, row["start_ms"], seen)
+            for n, (_, uid) in enumerate(links):
+                self.by_id[uid] = row
+                row.update(last_id=uid, upgrades=n)
+        for ms, uid, action in self.events:
+            row = self.by_id.get(uid)
+            if not row or ms < row["start_ms"]:
+                continue
+            if action == "repair":
                 row["orders"] += 1
                 row["last_ms"] = ms
-        elif action == "delete" and fields.get("n") == "1":
-            if row := self.sites.get(int(fields["first"])):
+            elif action == "recall":
+                row["recalls"] += 1
+            else:
                 row["delete_ms"] = ms
 
-    def site(self, job):
-        if not job or job.action not in ("build", "repair"):
-            return None
-        row = self.sites.get(job.b if job.action == "build" else job.a)
-        return row if row and row["start_ms"] <= job.ms else None
+    @staticmethod
+    def target(job):
+        if job and job.action in ("build", "repair"):
+            return job.b if job.action == "build" else job.a
 
     def recall(self, ms, body, commands):
         history = commands.get(int(game_log.kv(body)["worker"]), ())
         # The builder's move home or stop precedes the recall note.
         # Ignore ambiguous or missing orders in an older trace.
         if len(history) >= 2 and history[-1][0] == ms and history[-1][1].action in ("move", "stop"):
-            if row := self.site(history[-2][1]):
-                row["recalls"] += 1
+            job = history[-2][1]
+            if (uid := self.target(job)) is not None:
+                self.events.append((job.ms, uid, "recall"))
 
     def death(self, job, contact, killer, losses):
         # Count the last known order strictly before first contact.
         # A later repair order or an intervening move cannot inherit a death.
-        row = self.site(job)
-        if not row:
+        row = self.by_id.get(self.target(job))
+        if not row or row["start_ms"] > job.ms:
             return
-        loss = losses.get(row["id"])
+        loss = losses.get(row["last_id"])
         if loss and row["start_ms"] <= loss[0] < contact:
             return
         row["deaths"] += 1
@@ -250,8 +273,8 @@ class Foundations:
             row["tower_deaths"] += 1
 
     def report(self, losses):
-        for target, row in self.sites.items():
-            loss = losses.get(target)
+        for row in self.sites.values():
+            loss = losses.get(row["last_id"])
             if loss and loss[0] >= row["start_ms"]:
                 ms, fields = loss
                 row.update(lost_ms=ms, unit=fields["unit"], x=int(fields["x"]), y=int(fields["y"]),
@@ -372,7 +395,7 @@ class Pursuits:
 def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_death=False, include_interruptions=False,
                   include_evacuations=False, include_returns=False, targets=None, include_transfers=False,
                   include_pursuits=False, history_for=None, include_foundations=False):
-    foundations = Foundations() if include_foundations else None
+    foundations = Foundations(player) if include_foundations else None
     hits = defaultdict(dict)
     struck, commands, jobs, witnesses = (defaultdict(list) for _ in range(4))
     requests, building_losses = defaultdict(list), {}
@@ -417,6 +440,8 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
             continue
         if pursuits:
             pursuits.note(t, verb, body, commands)
+        if foundations and verb == "next.print" and body.startswith("classic_lua tower.swap "):
+            foundations.upgrades.add(player, t, game_log.kv(body))
         if foundations and verb == "next.print" and body.startswith("classic_lua builder.recall "):
             foundations.recall(t, body, commands)
         if last_repair is not None:
@@ -633,6 +658,8 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
     if batch or parts:
         raise ValueError("incomplete group order at end of log")
 
+    if foundations:
+        foundations.resolve()
     hot = set(repairs)
     lost = Counter()
     last_jobs = Counter()
@@ -830,7 +857,7 @@ if __name__ == "__main__":
     parser.add_argument("--capacity-patch", action="store_true", help="the pilot already counted arrivals in J.gather")
     parser.add_argument("--per-mine", action="store_true", help="group orders by patch, current cover and recent losses")
     parser.add_argument("--per-death", action="store_true", help="include orders and building targets for each identified casualty")
-    parser.add_argument("--foundations", action="store_true", help="group accepted builds, later repairs, builder recalls and deaths by building ID")
+    parser.add_argument("--foundations", action="store_true", help="group accepted builds, repairs, recalls and deaths by building ID across tower upgrades")
     parser.add_argument("--interruptions", action="store_true", help="count withdrawals and list recalls within three seconds of a gather order")
     parser.add_argument("--returns", action="store_true", help="trace reopened farms and local mine trips to the next order")
     parser.add_argument("--targets", nargs="+", type=int, help="trace gathers and repairs on these IDs to the next known order")

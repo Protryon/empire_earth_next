@@ -27,6 +27,40 @@ DEATH = event(70000, "next next.death unit=citizen x=3 y=4 d=10 epoch=2 killer=2
 
 
 class OrderTests(unittest.TestCase):
+    def test_unfinished_tower_keeps_repairs_across_upgrades(self):
+        events = [
+            command(10, "build", 5, 62),
+            command(30, "repair", 6, 12),
+            event(31, "- next.print classic_lua tower.swap old=9 new=12 type=b_guard_tower_copper"),
+            event(32, "next next.print classic_lua tower.swap old=12 new=14 type=b_guard_tower_bronze"),
+            command(33, "move", 6, 17),
+            event(33, "next next.print classic_lua builder.recall worker=6 kind=b_guard_tower_bronze at=4,5"),
+            command(34, "repair", 7, 14),
+            command(35, "repair", 8, 14, result="refused"),
+            DEATH.replace("hit=5000", "hit=5000 id=5"),
+            DEATH.replace("hit=5000", "hit=5000 id=7"),
+            command(75000, "delete", 14, 0),
+            event(75000, "cp building.lost unit=b_guard_tower_bronze id=14 x=4 y=5 built=0 hp=1"),
+            command(76000, "build", 11, 62).replace("b=9 ", "b=18 "),
+            event(77000, "cp building.lost unit=b_guard_tower_bronze id=18 x=4 y=5 built=1"),
+        ]
+        row, rebuilt = order_summary(events, 1, include_foundations=True)["foundations"]
+        self.assertEqual((row["id"], row["upgrades"], row["last_id"]), (9, 2, 14))
+        self.assertEqual((row["orders"], row["recalls"], row["last_ms"]), (3, 1, 34))
+        self.assertEqual((row["deaths"], row["lost_ms"], row["delete_ms"]), (2, 75000, 75000))
+        self.assertEqual((rebuilt["id"], rebuilt["built_at_loss"], rebuilt["orders"]), (18, 1, 1))
+
+    def test_upgraded_loss_before_contact_ends_the_original_job(self):
+        events = [command(10, "build", 5, 62),
+                  event(12, "next next.print classic_lua tower.swap old=9 new=12 type=b_guard_tower_copper"),
+                  event(20, "cp building.lost unit=b_guard_tower_copper id=12 x=4 y=5 built=1"),
+                  DEATH.replace("hit=5000", "hit=5000 id=5")]
+        row, = order_summary(events, 1, include_foundations=True)["foundations"]
+        self.assertEqual((row["deaths"], row["lost_ms"]), (0, 20))
+        events.insert(2, event(15, "next next.print classic_lua tower.swap old=12 new=9 type=b_guard_tower_bronze"))
+        with self.assertRaises(ValueError):
+            order_summary(events, 1, include_foundations=True)
+
     def test_foundation_report_tracks_one_site_across_retries_and_lost_workers(self):
         events = [
             command(10, "build", 5, 62), command(12, "repair", 6, 9, result="refused"),
