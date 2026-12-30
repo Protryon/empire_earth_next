@@ -184,6 +184,7 @@ do
     memory.dispatch.time, memory.dispatch.alert = view.time, view.time + 24000
     view.time = view.time + A.PUSH.check_ms
     assert(S.push(view, memory) == "home" and S.raid(view, memory) == "home")
+    view.army_count = 24
     S.navy(view, memory)
     assert(#launched == 1)
     view.time, memory.dispatch.time = view.time + 25000, view.time + 25000
@@ -265,6 +266,7 @@ end
 function A.prepare() return a end
 require("classic_lua.militia").counter_siege = note("counter")
 require("classic_lua.sea").move = note("ships")
+function S.beaten() end   -- (mop_tests.lua)
 m.dispatch.alert = v.time + 24000
 S.direct_forces(v, m)
 assert(cp.next_attack == 50000 and m.dispatch.logs.attack)

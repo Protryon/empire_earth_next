@@ -500,7 +500,44 @@ function M.sweep(view, memory)
     EXPLORE.intercept(memory, e.player)
 end
 
+-- One opponent is left, two ages behind a large army and with few
+-- soldiers known. Fog hides an army but not the age. A ship or fishing
+-- boat can then be the last thing between us and the win.
+function M.beaten(view, memory)
+    local a = memory.army
+    if view.time - (a.beaten_t or -10000) < 10000 then return a.beaten end
+    a.beaten_t = view.time
+    local last
+    if view.era >= ERA.copper and not memory.t.deathmatch and view.army_count >= (a.beaten and 24 or 50) then
+        for _, p in ipairs(ai.players()) do
+            if p.enemy and p.alive and not p.me then
+                if last then last = nil; break end
+                last = p.id
+            end
+        end
+    end
+    local now
+    if last then
+        for _, e in ipairs(view.enemies or {}) do
+            if e.player == last and e.epoch and view.epoch - e.epoch >= 2 then
+                -- Three times what we know of, then half that, so that one sighting does not end it.
+                local foe = ARMY.resistance(view, memory, e, view.town_x, view.town_y)
+                if 2 * view.army_strength >= (a.beaten and 3 or 6) * math.max(foe, view.threat_strength) then
+                    now = last
+                end
+            end
+        end
+    end
+    if now ~= a.beaten then
+        print(string.format("classic_lua sea.%s enemy=%d army=%d strength=%d", now and "mop_up" or "mop_end",
+            now or a.beaten, view.army_count, view.army_strength))
+        a.beaten = now
+    end
+    return now
+end
+
 function M.navy(view, memory)
+    M.beaten(view, memory)
     local s = SEA.move(view, memory)
     if not s or view.time - (s.check_t or 0) < SEA.RAID.check_ms then return end
     s.check_t = view.time

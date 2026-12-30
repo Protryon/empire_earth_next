@@ -483,7 +483,7 @@ end
 -- Trace: `sea.fleet ...` every minute (`sunk` and `docks`: its targets gone from a visible tile, an estimate) and
 -- `sea.kill`.
 M.FLEET = {size = 6, per_epoch = 2, max = 12, hunt_k = 0.5, scout_min = 2, step_ms = 2000, guard_r = 14, reach = 10,
-           tower_r = 8, start = 0, avoid_ms = 180000}
+           tower_r = 8, start = 0, avoid_ms = 180000, mop = 4}
 
 -- the water by the own fishing boats (their centre), else by the dock
 local function home_water(view)
@@ -640,7 +640,9 @@ end
 
 fleet_step = function(view, memory, s)
     local o = M.FLEET
-    if o.size <= 0 or not FERRY().water_map(memory) or view.era < ERA.stone or view.time < o.start then
+    -- On other maps a small fleet hunts what a beaten opponent has afloat.
+    local mop = (army(memory) or {}).beaten
+    if o.size <= 0 or not (mop or FERRY().water_map(memory)) or view.era < ERA.stone or view.time < o.start then
         return
     end
     if #ai.units{type = "b_dock", built = true} == 0 then
@@ -657,6 +659,7 @@ fleet_step = function(view, memory, s)
     f.t = view.time
     -- (FLEET.size from the Stone Age, FLEET.per_epoch more an epoch after it, FLEET.max at most)
     local size = math.min(o.max, o.size + o.per_epoch * (view.era - 1))
+    if not FERRY().water_map(memory) then size = o.mop end
     local g = claim(memory, size)
     -- the fleet kept: one more warship ordered at a time while short
     D.needs(view).fleet = {have=g and #g.units or 0, size=size, state=f}
