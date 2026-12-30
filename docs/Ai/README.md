@@ -142,6 +142,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Check the first granary's Irrigation order against the player's balance](CLASSIC_FIRST_GRANARY.md).
 * [Measure mining and university research after advancing](CLASSIC_WORKING_TOOLS.md).
 * [Check worker stops and follow the hiring budget in a playtest](CLASSIC_JOB_HANDOFF.md).
+* [Track fewer repeated tree orders through to farm expansion](CLASSIC_CUTTER_TRANSFERS.md).
 * [Check what a Bronze mining reserve cost in workers and troops](CLASSIC_BRONZE_TOOL_BUDGET.md).
 * [Compare Copper defense, fishing and research on the Game 6 start](CLASSIC_COPPER_PRESSURE.md).
 * [Improve the units in the main force](CLASSIC_PRIMARY_UPGRADES.md).

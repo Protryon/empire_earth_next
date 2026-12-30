@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Leave cutters at work until reassigned](CLASSIC_CUTTER_TRANSFERS.md) | `3daf66ff1f`, reverted `357e0eb872` | Rapid repeats down 88% on the fresh panel. Food deposits down 9.3%, fewer new fields. 18 wins, 19 losses, 11 open. | Trial only. Keep the earlier correction to worker counts. |
 | [Release a stopped worker’s place and trace hiring](CLASSIC_JOB_HANDOFF.md) | `26051d4499`, `df89a1c712` | A refused stop keeps the job. The new log left commands unchanged on eight maps and the restricted Blue replay. Fresh games gave 19 wins, 20 losses and nine open. | Default correction. Watch the smaller army at minute 120 and repeated wood orders. |
 | [Reserve a mining upgrade during the Bronze advance](CLASSIC_BRONZE_TOOL_BUDGET.md) | `18d12ca742`, withdrawn in `295da65329` | Two tools paid within two minutes on 24 of 45 starts, up from 19. Smaller armies at minute 120 on 13 of 18 complete maps. | Trial only. Keep immediate Irrigation and the paid crew priorities. |
 | [Buy mining tools and fund University research](CLASSIC_WORKING_TOOLS.md) | `5a55144617` | Both mining tools within five minutes of Bronze in 26 of 46 eligible seats, up from 20. All 48 bought Irrigation promptly. Production less stock growth rose 4.0%. | Default for the economy. The final score was 17 wins, 17 losses and 14 open. Nearly all the extra wood went into storage. |
