@@ -3684,8 +3684,22 @@ local function mining_surplus(stock, cost)
     return stock ~= nil and stock.food >= (cost.food or 0) + 150 and stock.wood >= (cost.wood or 0) + 100
 end
 
+-- One barracks order converts the whole line. Saving the last iron
+-- for the next age can leave the army a full generation behind.
+local function upgrades_guns(view, memory, t)
+    if not t.conversions or not view.era or view.era < ERA.imperial or view.era > ERA.industrial
+            or not U.hire_for_jobs(memory) then return false end
+    for _, pair in ipairs(t.conversions) do
+        if (pair.to == lines[ERA.imperial][1] or pair.to == lines[ERA.industrial][1])
+                and #R.of_type(pair.from) > 0 then return true end
+    end
+    return false
+end
+
 local function research_budget(view, memory, t, epoch, investment)
     local ok, why = P.can_afford(view, memory, t.cost or {}, 1, nil, epoch)
+    if investment and (why == "reserve_iron" or why == "reserve_food")
+            and upgrades_guns(view, memory, t) then return true end
     if ok or not investment or not view.income or (why ~= "reserve_food" and why ~= "reserve_wood") then
         return ok
     end
@@ -3814,12 +3828,14 @@ end
 
 -- A single order strengthens every standing tower and wall. Keep the
 -- stone through a home alert so a new foundation cannot take it first.
--- Other upgrades only reserve a short wait in peacetime.
+-- A paid gun conversion also improves the soldiers already fighting.
+-- Keep its short wait during an alarm. Other lines wait in peacetime.
 local function save_for_line(view, memory, rs, item)
     local t = item.t
     local defense = item.rank == 3 and item.count > 0 and (t.cost.stone or 0) > 0
     local seconds = defense and 480 or 90
-    if not defense and D.home_under_attack(memory) then return end
+    local protect = defense or upgrades_guns(view, memory, t)
+    if not protect and D.home_under_attack(memory) then return end
     -- Estimate once. A quiet minute between two deliveries can show
     -- zero income while the last load is already on the way.
     local deadline = rs.line_deadline and rs.line_deadline[t.id]
@@ -3831,7 +3847,7 @@ local function save_for_line(view, memory, rs, item)
             if u and u.built then
                 rs.line_deadline = rs.line_deadline or {}
                 rs.line_deadline[t.id] = deadline or (view.time + seconds * 1000)
-                rs.line, rs.line_defense, view.line_cost = t.id, defense, t.cost
+                rs.line, rs.line_defense, view.line_cost = t.id, protect, t.cost
                 return
             end
         end

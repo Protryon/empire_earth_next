@@ -165,4 +165,76 @@ assert(V.upgrade_count(tree.byId[boat]) == 4)
 assert(V.upgrade_count(tree.byId[frigate]) == 0)
 denied[boat] = true
 assert(V.upgrade_count(tree.byId[boat]) == 0)
+-- Reproduce an Imperial town that is holding all its iron for
+-- Industrial while training and losing more Arquebusiers.
+local reserve
+function P.reserve_share() return 1000, reserve end
+local function guns(age, from, to, id, price)
+    reset()
+    memory.t.personality.demand_split = true
+    view.epoch, view.era = age, age
+    reserve = {iron=3000}
+    own = {producer={18}, [from]={101,102,103}}
+    tree.lines, tree.byId = {}, {}
+    add(id, age, from, to, {food=price,iron=price})
+end
+local function imperial()
+    guns(ERA.imperial, "inf07_arquebus", "inf08_musketeer", 8082, 70)
+end
+imperial()
+memory.dispatch = {time=view.time, alert=view.time+60000}
+view.stock.iron = 69
+run()
+assert(#paid==0, "the upgrade still needs all its iron")
+view.stock.iron = 70
+refused = true
+run(5000)
+assert(#paid==0 and R.state(memory).needs.iron==0, "a refusal spends nothing")
+refused = false
+run(5000)
+run(5000)
+assert(#paid==1 and paid[1]==8082 and R.state(memory).needs.iron==70)
+guns(ERA.industrial, "inf08_musketeer", "inf09_grenadier", 9080, 80)
+reserve={food=3000}
+run()
+assert(#paid==1 and paid[1]==9080)
+-- A small trickle of iron can pay for one soldier at a time and
+-- never reach the price of converting the line during a long siege.
+imperial()
+memory.dispatch = {time=view.time, alert=view.time+120000}
+view.stock.iron, view.income.iron = 10, 40
+run()
+assert(view.line_cost and view.line_cost.iron==70 and #paid==0)
+local _, blocked = P.can_afford(view, memory, {iron=5}, 1)
+assert(blocked=="line", "keep the next delivery for the fielded line")
+view.income.iron=0
+run(89999)
+assert(view.line_cost and view.line_cost.iron==70)
+run(1)
+assert(not view.line_cost and #paid==0, "the same order cannot keep renewing its wait")
+run(5000)
+assert(not view.line_cost)
+imperial()
+memory.dispatch = {time=view.time, alert=view.time+120000}
+view.stock.iron, view.income.iron = 10, 0
+run()
+assert(not view.line_cost, "do not wait for missing income during an attack")
+view.income.iron=80
+run(5000)
+assert(view.line_cost and #paid==0)
+view.stock.iron=70
+run(5000)
+assert(not view.line_cost and paid[1]==8082, "use the delivery at the next review")
+for _, reason in ipairs({"empty","disabled","queued","missing","other","mode","farm"}) do
+    imperial()
+    if reason=="empty" then own.inf07_arquebus=nil
+    elseif reason=="disabled" then denied[8082]=true
+    elseif reason=="queued" then rs.ids[ERA.imperial+1]={8082}
+    elseif reason=="missing" then own.producer=nil
+    elseif reason=="other" then tree.byId[8082].conversions[1].to="ship"
+    elseif reason=="mode" then memory.t.deathmatch=true
+    else view.irrigation_cost={food=500} end
+    run()
+    assert(#paid==0, reason)
+end
 print("Paid line upgrade tests passed")
