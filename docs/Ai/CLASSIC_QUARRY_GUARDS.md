@@ -32,7 +32,7 @@ seat. Counts in the second column are seats with a different order.
 | Both | 16/16 | +429 / +63 | −6 / 0 | +1 / +7.5 | +1,163 / +3,060 | −1,557 / −1,068 | −1,198 / −79 |
 | Include quarries | 7/8 | −1,219 / −450 | +2 / −1.5 | +12 / +9.5 | +960 / +337 | +2,146 / +1,010 | +3,087 / +2,107 |
 
-* **Earlier claim** (`early`) kept two towers at home. In Stone it
+* **Earlier claim** (`early`) waited for two towers. In Stone it
   allowed the third and fourth to protect an active ore site within 30
   tiles, even before workers and a drop were present. There were 32
   accepted outpost foundations against 25 and 201 recorded hits against
