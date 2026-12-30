@@ -37,9 +37,12 @@ local function check(due, opts)
     local view = {time=opts.now or 1894391, epoch=era, era=era, enemies={{epoch=opts.enemy or era}},
         stock=opts.stock or {food=9, wood=450, stone=0, gold=50, iron=0}, income={}, boats=opts.boats or 0,
         army_count=army, income_total={food=2130, wood=101, stone=0, gold=400, iron=310}}
+    view.population_cap = opts.cap or 600
+    view.income = opts.income or {}
     local memory = {t={personality={demand_split=true, standing_army_k=250, epoch_pressure_start_k=900},
                        epoch_end=12, behavior={}, cheats={}, deathmatch=opts.dm}}
     if not opts.direct then memory.spears = {} end
+    if opts.alert then memory.dispatch = {time=view.time, alert=view.time+1} end
     memory.t.difficulty = opts.difficulty or 1
     local crew = R.state(memory).lists
     for _, r in ipairs({"food", "gold", "iron"}) do
@@ -47,7 +50,7 @@ local function check(due, opts)
         for i=1,count do crew[r][i] = i end
     end
     local civ = CIV.state(memory)
-    civ.next_advance = SCHEDULE
+    civ.next_advance = opts.timer or SCHEDULE
     civ.epoch_t = opts.stone or 1269903
     civ.next_garrison, civ.next_repair, civ.next_fortress = 5000000, 5000000, 5000000
     civ.counts_checked = true
@@ -103,6 +106,31 @@ army = 22
 check(true, {era=ERA.copper, gold=8, iron=12})
 workers, army = 115, 0
 check(true, {era=ERA.copper})
+-- A full guard starts saving with productive jobs filled. Leave the
+-- twelve spares out of the count and keep boats out of the land goal.
+function P.wanted_citizens(view) return 140 + view.boats end
+function B.has_later_requests() return false end
+function P.future_research() return false end
+function P.future_units() return false end
+workers, army = 138, 36
+check(true, {era=ERA.bronze, boats=10, timer=9900000})
+check(false, {era=ERA.bronze, boats=11, timer=0})
+check(false, {era=ERA.bronze, alert=true, timer=0})
+check(false, {era=ERA.dark, timer=0}) -- the guard grows with the age
+army = 18
+local income = {food=158, gold=80, iron=85}
+check(true, {era=ERA.bronze, income=income, timer=9900000})
+check(false, {era=ERA.bronze, income=income, timer=0, difficulty=0})
+income.gold = 79
+check(false, {era=ERA.bronze, income=income, timer=0})
+check(true, {era=ERA.bronze, income=income, difficulty=2})
+army = 17
+check(false, {era=ERA.bronze, income=income, difficulty=2, timer=0})
+check(true, {era=ERA.bronze, cap=68})
+workers, army = 40, 2
+check(true, {era=ERA.bronze, enemy=ERA.dark, alert=true})
+check(true, {era=ERA.bronze, stock={food=1584,wood=0,stone=0,gold=844,iron=844}})
+function B.has_later_requests() return true end
 home = false
 check(false, {now=2400000})
 print("Copper request timing, queues, catch-up, producer and other starts checked")

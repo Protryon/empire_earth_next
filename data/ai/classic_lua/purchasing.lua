@@ -383,6 +383,12 @@ local function select_rules(rules, eligible, limit)
     return enabled
 end
 
+-- In the land opening the town itself decides when to commission
+-- prerequisites. It does not need a second place in the manager lottery.
+local function advances_on_state(memory)
+    return memory.spears and U.hire_for_jobs(memory) and not T.cheat(memory, "epochs")
+end
+
 function P.priorities(view, memory)
     local cp, civ, b = memory.cp, CIV.state(memory), memory.t.behavior
     local enabled = {}
@@ -393,6 +399,7 @@ function P.priorities(view, memory)
     else
         local eligible = P.eligible(view.stock, b, math.max(0, cp.next_attack - view.time),
             math.max(0, civ.next_advance - view.time), cp.building_damaged or cp.citizen_damaged)
+        if advances_on_state(memory) then eligible.advance = false end
         enabled = select_rules(priorities[cp.combat_state] or priorities[2], eligible, b.max_enabled_managers + 1)
     end
     civ.enabled_advance = enabled.advance or false
@@ -4325,7 +4332,7 @@ local SAFE_BONUS = false
 local CATCH_UP = true
 
 -- AI_RESEARCH 8.98 lets a full army request the next epoch after ORDER_AFTER_MS.
--- The Prehistoric land opening now uses opening_ready through the Bronze order.
+-- The Prehistoric land opening uses town_ready instead.
 -- The original trial used the shortcut from Stone onward. The epoch timer's early
 -- start alone made it 6-21 minutes on Hard (measured: 16.9 to the Copper order, 15.6 to the Bronze one), while the
 -- save itself, the whole cost kept once ordered (FULL_ONCE_ORDERED), took 10-11. Without the army rule the
@@ -4363,7 +4370,7 @@ end
 -- short on food jobs can start saving with fewer workers. The upper
 -- thresholds keep a large town from waiting on a missing mine or an
 -- army it is already struggling to replace.
-function P.opening_ready(view, memory, cost)
+function P.town_ready(view, memory, cost)
     if P.enemy_ahead(view) then return true, "behind" end
     local funded = true
     for _, r in ipairs(RES) do
@@ -4371,6 +4378,22 @@ function P.opening_ready(view, memory, cost)
     end
     if funded then return true, "funded" end
     local land = U.workers(view, memory) - view.boats
+    if view.era >= ERA.bronze then
+        if D.home_under_attack(memory) then return false end
+        -- Staff productive jobs before banking the price. Leave room
+        -- to hire spare builders while saving. An equipped town can
+        -- start even if one resource currently has no deliveries.
+        local target = P.land_target(P.wanted_citizens(view, memory), view.boats)
+        if land < target - SPARE_CITIZENS then return false end
+        local guard = P.army_limit(view.population_cap, view.era)
+        if view.army_count >= guard then return true, "army" end
+        if 2 * view.army_count < guard then return false end
+        local minutes = T.by_difficulty(memory, 7, 10, 12)
+        for _, r in ipairs(RES) do
+            if view.stock[r] + minutes * (view.income[r] or 0) < (cost[r] or 0) then return false end
+        end
+        return true, "income"
+    end
     local crew = R.state(memory).lists
     if view.era == ERA.prehistoric then
         return land >= math.min(P.free_workers(view, memory), T.by_difficulty(memory, 26, 22, 18)), "forage"
@@ -4390,7 +4413,7 @@ local function has_epoch_producer()
     return #R.of_type(C.town_center) > 0 or #R.of_type(C.capitol) > 0
 end
 
--- The later ages and other openings still use the personality's clock.
+-- Other openings still use the personality's clock.
 local function advance_due(view, memory, civ)
     local t = memory.t
     local due = civ.next_advance
@@ -4432,11 +4455,10 @@ local function attempt_advance(view, memory)
     local e = ai.epoch(nxt)
     if not e then return end
     local civ = CIV.state(memory)
-    local opening = view.era <= ERA.copper and memory.spears and U.hire_for_jobs(memory)
-        and not T.cheat(memory, "epochs")
+    local by_state = advances_on_state(memory)
     local ready, reason
-    if opening then
-        ready, reason = P.opening_ready(view, memory, e.cost)
+    if by_state then
+        ready, reason = P.town_ready(view, memory, e.cost)
         if not ready then return end
     elseif not advance_due(view, memory, civ) then
         return
@@ -4446,7 +4468,7 @@ local function attempt_advance(view, memory)
         if memory.spears and view.era == ERA.copper then
             P.prepare_bronze(view, memory)
         end
-        if not civ.sol_requested and (opening or civ.enabled_advance) then
+        if not civ.sol_requested and (by_state or civ.enabled_advance) then
             P.meet_requirements(view, memory, missing)
             civ.sol_requested = true
         end
@@ -4459,7 +4481,7 @@ local function attempt_advance(view, memory)
         else
             P.request_research(view, memory, e.id)
             civ.advancing = true
-            if opening then
+            if by_state then
                 if view.era == ERA.stone and view.income_total then
                     -- Borrow for one round of replacement income per
                     -- resource. A food drought must not fund an endless
@@ -5208,7 +5230,7 @@ end
 
 function P.upkeep(view, memory)
     local civ = CIV.state(memory)
-    if not civ.advancing and (B.has_later_requests(view, memory) or P.future_research(view, memory)
+    if not civ.advancing and (advances_on_state(memory) or B.has_later_requests(view, memory) or P.future_research(view, memory)
             or P.future_units(view, memory) or view.epoch < max_human_epoch(view)) then
         attempt_advance(view, memory)
     end
