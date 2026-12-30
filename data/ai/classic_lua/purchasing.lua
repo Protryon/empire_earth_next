@@ -1446,10 +1446,13 @@ end
 -- Pay from real stock at an idle factory, never from food. A rejected
 -- order must keep its place in the queue and leave the allowance intact.
 local function start_battery(view, memory, um, room, workers)
-    if view.era < ERA.bronze or view.era > ERA.middle or view.army_count < 12 or room < 3
+    if view.era < ERA.bronze or view.era > ERA.industrial or view.army_count < 12 or room < 3
         or workers < RECOVERY or view.time < (um.prepay_at or 0) or not U.hire_for_jobs(memory) then return end
     local paid = um.prepay_epoch == view.epoch and um.prepaid or 0
     if paid >= 4 then return end
+    local late = view.era >= ERA.renaissance
+    if late and (paid >= 2 or view.army_count < 32 or view.threat_strength > 0
+            or D.home_under_attack(memory)) then return end
 
     local guns = require("lib.tactics").SIEGE
     local classes, pending = ai.keys(guns)
@@ -1463,15 +1466,19 @@ local function start_battery(view, memory, um, room, workers)
         if have >= 4 or U.in_production(view, name) then return end
     end
     local group, requested, count
-    if have >= 2 then
+    if have >= 2 or late then
         group, requested, count = unarmed_column(view, memory, guns)
-        if not group then return end
+        if not group or (late and count < 12) then return end
     elseif paid >= 2 then return end
 
     for e = 1, view.epoch + 1 do
         local list = um.req[e]
         for i, q in ipairs(list) do
             if guns[q.class] and q.n > 0 and (not requested or requested == q.class) then
+                if late then
+                    local _, why = P.can_afford(view, memory, U.cost(q.class), 1, q.class)
+                    if not why or not why:match("^reserve_") then return end
+                end
                 local t = U.class_tech(view, q.class)
                 local live = t and ai.techs{id = t.id}[1]
                 if live and live.producible and not live.obsolete and live.affordable
