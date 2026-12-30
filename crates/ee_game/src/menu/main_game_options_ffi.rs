@@ -27,6 +27,9 @@ impl OptionsHost for Form {
     fn pause(&mut self) {
         game_calls::pause(&mut Ffi);
     }
+    fn resume_pending_pause(&mut self) {
+        game_calls::resume_pending_pause(&mut Ffi);
+    }
     fn return_to_editor(&mut self) {
         let owner = crate::ui_runtime::ui_objects::ui().expect("active menu interface").owner;
         game_calls::go_to_editor(&mut Ffi, owner);

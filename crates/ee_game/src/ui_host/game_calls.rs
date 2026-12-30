@@ -479,6 +479,14 @@ pub(crate) fn pause<C: Cpp + ?Sized>(c: &mut C) {
     c.world_pause(true);
 }
 
+/// HUD activation resumes an acknowledged pause. If Escape closed the menu
+/// before the server applied the pause, queue its matching resume in order.
+pub(crate) fn resume_pending_pause<C: Cpp + ?Sized>(c: &mut C) {
+    if !c.mf_comms_paused() {
+        c.world_pause(false);
+    }
+}
+
 pub(crate) fn texture_resolution<C: Cpp + ?Sized>(c: &mut C, resolution: i32) {
     c.rc_texture_resolution(resolution);
 }

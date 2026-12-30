@@ -28,6 +28,8 @@ const LABELS: [&str; 11] = [
 #[derive(Default)]
 struct FakeOptionsHost {
     paused_on_open: bool,
+    resumed_on_close: bool,
+    closed: bool,
     user_paused: bool,
     is_server: bool,
     multiplayer: bool,
@@ -50,6 +52,9 @@ impl FakeOptionsHost {
 impl OptionsHost for FakeOptionsHost {
     fn pause(&mut self) {
         self.paused_on_open = true;
+    }
+    fn resume_pending_pause(&mut self) {
+        self.resumed_on_close = true;
     }
     fn return_to_editor(&mut self) {
         unreachable!("opening the options form cannot invoke return_to_editor");
@@ -86,7 +91,7 @@ impl OptionsHost for FakeOptionsHost {
         unreachable!("opening the options form cannot invoke open_screen");
     }
     fn close_screen(&mut self, _world: &mut ee_sim::World) {
-        unreachable!("opening the options form cannot invoke close_screen");
+        self.closed = true;
     }
     fn open_settings(&mut self, _: &mut ee_sim::World) {
         unreachable!("opening the options form cannot open the settings");
@@ -98,7 +103,7 @@ impl OptionsHost for FakeOptionsHost {
         unreachable!("opening the options form cannot invoke message");
     }
     fn ticks_processed(&mut self, _world: &ee_sim::World) -> u32 {
-        unreachable!("opening the options form cannot invoke ticks_processed");
+        1
     }
     fn cannot_exit(&mut self, _world: &ee_sim::World) -> bool {
         unreachable!("opening the options form cannot invoke cannot_exit");
@@ -194,6 +199,26 @@ fn set_texts_clears_hover_and_updates_mode() {
     s.set_texts(t);
     assert_eq!(s.help, None);
     assert_eq!(s.event_for_button(10), OptionsEvent::ReturnToEditor);
+}
+
+#[test]
+fn escape_returns_from_the_menu_without_releasing_a_manual_or_multiplayer_pause() {
+    use crate::menu::main_game_options::dispatch;
+    for (is_server, multiplayer, user_paused, should_resume) in [
+        (true, false, false, true),
+        (true, false, true, false),
+        (true, true, false, false),
+        (false, true, false, false),
+    ] {
+        let mut world = ee_sim::World::new();
+        let mut host = FakeOptionsHost { is_server, multiplayer, user_paused, ..Default::default() };
+        dispatch(&mut host, OptionsEvent::Open, &mut world);
+        assert!(host.paused_on_open && !host.closed);
+        assert_eq!(host.model.hot_key(crate::iced_ui::nav::HotKey::Escape), Some(OptionsEvent::ReturnToGame.into()));
+        dispatch(&mut host, OptionsEvent::ReturnToGame, &mut world);
+        assert!(host.closed);
+        assert_eq!(host.resumed_on_close, should_resume);
+    }
 }
 
 #[test]

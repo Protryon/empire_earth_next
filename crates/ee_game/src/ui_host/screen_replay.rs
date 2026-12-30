@@ -404,6 +404,19 @@ mod tests {
     }
 
     #[test]
+    fn fast_menu_return_queues_resume_before_the_server_reports_a_pause() {
+        let mut f = Fake::default();
+        pause(&mut f);
+        resume_pending_pause(&mut f);
+        assert_eq!(f.calls(), "world_pause(true)\nmf_comms_paused()\nworld_pause(false)");
+
+        let mut f = Fake::default();
+        f.answer("mf_comms_paused", &[1]);
+        resume_pending_pause(&mut f);
+        assert_eq!(f.calls(), "mf_comms_paused()", "the HUD already resumes an acknowledged pause");
+    }
+
+    #[test]
     fn cancel_scenario_balances_the_pending_pause_without_overriding_a_user_pause() {
         let sim_world = &mut ee_sim::World::new();
         let mut f = Fake::default();
