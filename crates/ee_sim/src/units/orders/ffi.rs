@@ -282,7 +282,7 @@ pub fn unit_order(
         SetRallyGoal { building, x, y, target, queued } => {
             rally::set_rally_goal(h, player, building, x, y, target, queued, sim_world)
         }
-        SmartFarmers { target } => commands::smart_farmers(h, player, g, target, sim_world),
+        SmartFarmers { target, queued } => commands::smart_farmers(h, player, g, target, queued, sim_world),
         StopActiveGroup => rally::stop_active_group(h, g, sim_world),
         UnloadTransport { x, y } => group::unload_transport(h, player, g, x, y, sim_world),
     }

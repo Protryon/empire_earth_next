@@ -23,7 +23,7 @@ struct Mock {
     site_reads: std::cell::Cell<usize>,
     actions: Vec<(Option<UnitHandle>, EEUnitActionID)>,
     changed: Vec<(Option<UnitClassHandle>, Option<UnitHandle>)>,
-    assigned: Vec<(MaybeUnit, MaybeUnit, Option<Option<PlayerHandle>>)>,
+    assigned: Vec<(MaybeUnit, MaybeUnit, Option<Option<PlayerHandle>>, bool)>,
     attack_goal: Option<GoalId>,
     target: Option<UnitHandle>,
     replacements: Vec<(Option<GoalId>, [Option<UnitHandle>; 2])>,
@@ -295,9 +295,10 @@ impl UbHost for Mock {
         worker: Option<UnitHandle>,
         farm: Option<UnitHandle>,
         repair_owner: Option<Option<PlayerHandle>>,
+        queued: bool,
         _sim_world: &mut crate::World,
     ) {
-        self.assigned.push((worker, farm, repair_owner));
+        self.assigned.push((worker, farm, repair_owner, queued));
     }
 
     fn replace_goal_target(
@@ -1382,15 +1383,25 @@ fn farm_assignment_uses_the_owner_only_for_building_and_repair() {
         v.maximum = 8;
         v.current = 7;
     });
-    work_farm(&mut h, 60, 10, sim_world);
+    work_farm(&mut h, 60, 10, false, sim_world);
+    work_farm(&mut h, 60, 10, true, sim_world);
     h.vitals.get_mut(&u(60)).unwrap().current = 8;
-    work_farm(&mut h, 60, 10, sim_world);
-    assert_eq!(h.assigned, [(UNIT, u(60), Some(Some(PLAYER))), (UNIT, u(60), None)]);
+    work_farm(&mut h, 60, 10, true, sim_world);
+    work_farm(&mut h, 60, 10, false, sim_world);
+    assert_eq!(
+        h.assigned,
+        [
+            (UNIT, u(60), Some(Some(PLAYER)), false),
+            (UNIT, u(60), Some(Some(PLAYER)), true),
+            (UNIT, u(60), None, true),
+            (UNIT, u(60), None, false)
+        ]
+    );
     assert_eq!(
         h.actions,
         [(UNIT, EEUnitActionID::kActionMoveToRepairSite), (UNIT, EEUnitActionID::kActionMoveToResource)]
     );
-    assert_eq!(h.site_reads.get(), 2);
+    assert_eq!(h.site_reads.get(), 4);
     assert_eq!(h.changed.len(), 2);
 }
 

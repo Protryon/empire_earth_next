@@ -66,7 +66,7 @@ pub(crate) enum Call {
     DropSites(u32),
     CanTake(u32, u32),
     DropGathered(u32),
-    WorkFarm(u32, u32),
+    WorkFarm(u32, u32, bool),
     UnitSetGoal(u32, u8),
     Finish(GroupRef),
     CalamityOf(i32),
@@ -670,8 +670,8 @@ impl Host for MockHost {
     fn unit_drop_gathered(&mut self, unit: u32, _sim_world: &mut crate::World) {
         self.calls.push(Call::DropGathered(unit));
     }
-    fn work_farm(&mut self, farm: u32, unit: u32, _sim_world: &mut crate::World) {
-        self.calls.push(Call::WorkFarm(farm, unit));
+    fn work_farm(&mut self, farm: u32, unit: u32, queued: bool, _sim_world: &mut crate::World) {
+        self.calls.push(Call::WorkFarm(farm, unit, queued));
     }
     fn unit_set_goal(&mut self, unit: u32, goal: GoalHandle, sim_world: &mut crate::World) {
         let kind = self.goal_kind(&goal);

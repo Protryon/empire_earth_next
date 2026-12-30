@@ -87,6 +87,36 @@ fn an_attack_on_a_known_and_an_unknown_target() {
 }
 
 #[test]
+fn shifted_build_repair_and_granary_orders_show_the_queue_in_the_log() {
+    let w = World::default();
+    for (kind, verb) in [(Kind::SmartFarmers, "farm"), (Kind::RepairUnit, "repair")] {
+        let line = order_line(kind, &Fake(vec![i(1, 7), b(2, true)]), &w, 1, player(1)).unwrap();
+        assert!(line.contains(&format!("verb={verb} ")), "{line}");
+        assert!(line.ends_with(" target=7:c12:p2@30,40 queued=1\n"), "{line}");
+    }
+    let build = Fake(vec![pt(1, 20.0, 12.0), i(2, 9), b(3, true)]);
+    let line = order_line(Kind::BuildUnit, &build, &w, 1, player(1)).unwrap();
+    assert!(line.ends_with(" at=20,12 queued=1\n"), "{line}");
+}
+
+#[test]
+fn multi_building_training_names_the_selection_and_keeps_the_target() {
+    let mut w = World {
+        group: vec![Some(member(12, 7)), Some(member(3, 11)), Some(member(3, 12))],
+        makes: Some(ClassId::new(44)),
+    };
+    let m = Fake(vec![i(1, 7), i(2, 600), b(3, true)]);
+    let line = order_line(Kind::ResearchTechnology, &m, &w, 2, player(1)).unwrap();
+    assert_eq!(
+        line,
+        "EE-GAME 2 p1 order verb=train units=3 classes=c12:1,c3:2 ids=7,11,12 target=7:c12:p2@30,40 class=c44 times=5\n"
+    );
+    w.makes = None;
+    let line = order_line(Kind::ResearchTechnology, &m, &w, 2, player(1)).unwrap();
+    assert_eq!(line, "EE-GAME 2 p1 order verb=research target=7:c12:p2@30,40 tech=t600 times=5\n");
+}
+
+#[test]
 fn research_of_a_unit_is_training_and_not_the_group() {
     let mut w = World { group: vec![Some(member(1, 9))], makes: Some(ClassId::new(44)) };
     let m = Fake(vec![i(1, 7), i(2, 600), b(3, true)]);

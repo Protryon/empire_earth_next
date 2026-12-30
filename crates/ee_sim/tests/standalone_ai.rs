@@ -2915,6 +2915,62 @@ fn add_field(store: &WorldStore, player: PlayerHandle, id: u32, [x, y]: [u16; 2]
 }
 
 #[test]
+fn shifted_granary_click_waits_for_the_current_move_and_pending_repair() {
+    use ee_sim::{
+        ids::SavedUnitId,
+        netmsg::bodies::Order,
+        units::{ffi::unit_order, gather, group_host::GameGroups, group_obj},
+        world::{GoalKind, GroupKind},
+    };
+    for built in [true, false] {
+        let (store, player, worker) = citizen_session(12, false);
+        add_granary(&store, player, true);
+        let field = add_field(&store, player, 0x0100_0003, [6, 8], built);
+        store.update(|world| {
+            install_order_routes(world);
+            world.units_mut().get_by_handle_mut(worker).unwrap().rts.tile = Some(ee_sim::ids::TilePos::new(2, 2));
+            let mut groups = GameGroups::for_owner(store.as_ref());
+            let group = group_obj::new(&mut groups, GroupKind::Selected, Some(player), 0, world);
+            group_obj::add(&mut groups, group, worker, world);
+            let order = |world: &mut World, command| {
+                unit_order(store.as_ref(), Some(player), Some(group), command, world);
+            };
+            let target = SavedUnitId::new(0x0100_0002);
+            order(
+                world,
+                Order::PathTo {
+                    x: 3.,
+                    y: 5.,
+                    facing: 0.,
+                    forced: true,
+                    rotating: false,
+                    queued: false,
+                    group_movement: true,
+                },
+            );
+            let first = world.units().get_by_handle(worker).unwrap().complex.goal_state;
+            order(world, Order::Repair { target, queued: true });
+            order(world, Order::SmartFarmers { target, queued: true });
+            let actor = world.units().get_by_handle(worker).unwrap();
+            let queue = &actor.owned_goal_queue(0).unwrap().goals;
+            assert!(actor.complex.citizen_build_queue.is_empty());
+            assert_eq!(queue.len(), 3);
+            assert_eq!(actor.complex.goal_state, first);
+            assert_eq!(queue[0], first);
+            let Some(GoalKind::Build(repair)) = world.goals().kind_state(queue[1]) else { panic!("lost repair") };
+            if built {
+                assert_eq!(gather::gather_units_in(world, queue[2].unwrap()), (Some(field), None));
+            } else {
+                let Some(GoalKind::Build(finish)) = world.goals().kind_state(queue[2]) else { panic!("lost field") };
+                assert_ne!(finish, repair);
+            }
+            group_obj::dereference(&mut groups, group, world);
+        });
+        retire(&store, player);
+    }
+}
+
+#[test]
 fn installed_smart_farmers_order_fields_or_return_carried_food() {
     use ee_sim::{units::gather, world::GoalKind};
     enum Plan {

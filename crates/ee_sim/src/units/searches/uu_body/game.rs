@@ -382,6 +382,7 @@ impl UbHost for OwnedGame<'_> {
         worker: Option<UnitHandle>,
         farm: Option<UnitHandle>,
         repair_owner: Option<Option<PlayerHandle>>,
+        queued: bool,
         sim_world: &mut crate::World,
     ) {
         use crate::units::{goal_calls, goals};
@@ -390,7 +391,13 @@ impl UbHost for OwnedGame<'_> {
         } else {
             goal_calls::gather_in(self.owner, false, farm, None, sim_world)
         };
-        goals::unit_set_goal_in(self.owner, worker, goals::QueueEntry { index: 0, goal: Some(goal) }, false, sim_world);
+        let entry = goals::QueueEntry { index: 0, goal: Some(goal) };
+        if queued {
+            let source = crate::units::unit_queries::UnitQueries { unit: worker, class: None };
+            goals::queue_and_refresh(self.owner, source, entry, sim_world);
+        } else {
+            goals::unit_set_goal_in(self.owner, worker, entry, false, sim_world);
+        }
     }
     fn replace_goal_target(
         &mut self,

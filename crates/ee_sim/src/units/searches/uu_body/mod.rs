@@ -598,6 +598,7 @@ pub trait UbHost {
         worker: Option<UnitHandle>,
         farm: Option<UnitHandle>,
         repair_owner: Option<Option<PlayerHandle>>,
+        queued: bool,
         sim_world: &mut crate::World,
     );
     fn replace_goal_target(
@@ -778,7 +779,7 @@ pub fn replace_queued_technology<H: UbHost + ?Sized>(
 }
 
 /// `EEWorkFarm(target, unit)`: the unit gathers from a built, whole farm, else builds or repairs it.
-pub fn work_farm<H: UbHost + ?Sized>(h: &mut H, farm: u32, worker: u32, sim_world: &mut crate::World) {
+pub fn work_farm<H: UbHost + ?Sized>(h: &mut H, farm: u32, worker: u32, queued: bool, sim_world: &mut crate::World) {
     let (target, unit, repair_owner) = h.read_site(
         |r| {
             let (target, unit) = (r.live_unit(farm), r.live_unit(worker));
@@ -788,7 +789,10 @@ pub fn work_farm<H: UbHost + ?Sized>(h: &mut H, farm: u32, worker: u32, sim_worl
         },
         sim_world,
     );
-    h.assign_farm(unit, target, repair_owner, sim_world);
+    h.assign_farm(unit, target, repair_owner, queued, sim_world);
+    if queued {
+        return;
+    }
     h.restart_action(
         unit,
         if repair_owner.is_none() {

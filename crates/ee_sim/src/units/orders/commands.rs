@@ -333,6 +333,7 @@ pub fn smart_farmers(
     player: Option<PlayerHandle>,
     selection: GroupRef,
     target: SavedUnitId,
+    queued: bool,
     sim_world: &mut crate::World,
 ) {
     let mut ids = Vec::new();
@@ -353,10 +354,11 @@ pub fn smart_farmers(
             host.group_ids(group, &mut ids, sim_world);
             // (the original read past a group that shrank: none of these calls takes a unit out of it)
             let Some(&unit) = ids.get(i) else { break };
+            let behind = queued && host.prepare_shifted_work(unit, sim_world);
             let mut farm = host.farm_route(unit, &mut sites, sim_world);
             if farm != EE_UNIT_ID_NONE {
                 if !sites.is_empty() {
-                    if sites.contains(&target) && host.can_take(target, unit, sim_world) {
+                    if !behind && sites.contains(&target) && host.can_take(target, unit, sim_world) {
                         host.unit_drop_gathered(unit, sim_world);
                         host.unit_start_action(unit, EEUnitActionID::kActionMoveToStorage, sim_world);
                         continue;
@@ -370,21 +372,27 @@ pub fn smart_farmers(
                 farm = farms.pop().unwrap_or(EE_UNIT_ID_NONE);
             }
             if farm != EE_UNIT_ID_NONE {
-                host.work_farm(farm, unit, sim_world);
+                host.work_farm(farm, unit, behind, sim_world);
                 continue;
             }
-            let (goal, action) = if host.can_drop_carried(target, unit, sim_world) {
+            let (spec, action) = if host.can_drop_carried(target, unit, sim_world) {
                 let spec = EeGoalSpec::Gather { resource: EE_UNIT_ID_NONE, dropoff: target, b1c: true };
-                (host.goal_new(&spec, sim_world), EEUnitActionID::kActionMoveToStorage)
+                (spec, EEUnitActionID::kActionMoveToStorage)
             } else {
                 let (tx, ty) = tile(host, target, sim_world);
                 let spec = EeGoalSpec::Move { point: [tx as f32, ty as f32], b1c: true };
-                (host.goal_new(&spec, sim_world), EEUnitActionID::kActionPrepareToMove)
+                (spec, EEUnitActionID::kActionPrepareToMove)
             };
-            if let Some(goal) = goal {
-                host.unit_set_goal(unit, goal, sim_world);
+            if let Some(goal) = host.goal_new(&spec, sim_world) {
+                if behind {
+                    host.unit_queue_goal(unit, goal, super::rally::RallySlot::ACTIVE, sim_world);
+                } else {
+                    host.unit_set_goal(unit, goal, sim_world);
+                }
             }
-            host.unit_start_action(unit, action, sim_world);
+            if !behind {
+                host.unit_start_action(unit, action, sim_world);
+            }
         }
         host.acknowledge_group(player, group, sim_world);
     }
@@ -746,7 +754,7 @@ mod tests {
         host.drop_sites.insert(0x0100_0071, vec![0x0100_0090]);
         host.takes = vec![a, d];
         host.specs = true;
-        smart_farmers(&mut host, r(P), r(S), SavedUnitId::new(target), sim_world);
+        smart_farmers(&mut host, r(P), r(S), SavedUnitId::new(target), false, sim_world);
         assert_eq!(
             host.calls,
             vec![
@@ -761,13 +769,13 @@ mod tests {
                 Call::StartAction(a, EEUnitActionID::kActionMoveToStorage),
                 Call::LoadFarm(b),
                 Call::DropSites(0x0100_0071),
-                Call::WorkFarm(0x0100_0071, b),
+                Call::WorkFarm(0x0100_0071, b, false),
                 Call::LoadFarm(c),
                 Call::SortFarms(vec![0x0100_0061, 0x0100_0062], 3, 7, true),
-                Call::WorkFarm(0x0100_0061, c),
+                Call::WorkFarm(0x0100_0061, c, false),
                 Call::LoadFarm(d),
                 Call::SortFarms(vec![0x0100_0062], 4, 7, true),
-                Call::WorkFarm(0x0100_0062, d),
+                Call::WorkFarm(0x0100_0062, d, false),
                 Call::Random(0, 3),
                 Call::Acknowledge(r(P), r(G), 0),
                 Call::Pending(r(P), r(G)),
@@ -789,10 +797,51 @@ mod tests {
         host.load_farms.insert(b, abandoned);
         host.drop_sites.insert(farm, vec![target]);
         host.takes = vec![a, b];
-        smart_farmers(&mut host, r(P), r(S), SavedUnitId::new(target), sim_world);
+        smart_farmers(&mut host, r(P), r(S), SavedUnitId::new(target), false, sim_world);
         assert!(host.calls.contains(&Call::DropGathered(a)));
         assert!(!host.calls.contains(&Call::DropGathered(b)));
-        assert!(host.calls.contains(&Call::WorkFarm(farm, b)));
+        assert!(host.calls.contains(&Call::WorkFarm(farm, b, false)));
+    }
+
+    #[test]
+    fn smart_farmers_shift_preserves_builder_orders_but_starts_idle_workers() {
+        let (builder, idle, target, farm, free) = (0x0100_0001, 0x0100_0002, 0x0100_0040, 0x0100_0061, 0x0100_0062);
+        let mut host = host_with(&[builder, idle]);
+        host.units.insert(target, complex(target));
+        host.units.get_mut(&builder).unwrap().goal_kind = Some(EEUnitGoalKind::kGoalBuildRepair);
+        host.fills.insert(0, vec![builder, idle]);
+        host.citizens = vec![builder, idle];
+        host.free = vec![free];
+        host.load_farms.insert(builder, farm);
+        host.drop_sites.insert(farm, vec![target]);
+        host.takes = vec![builder];
+        smart_farmers(&mut host, r(P), r(S), SavedUnitId::new(target), true, &mut crate::World::new());
+        assert!(host.calls.contains(&Call::WorkFarm(farm, builder, true)));
+        assert!(host.calls.contains(&Call::WorkFarm(free, idle, false)));
+        assert!(!host.calls.contains(&Call::DropGathered(builder)));
+        assert!(!host.calls.iter().any(|call| matches!(call, Call::StartAction(..) | Call::UnitSetGoal(..))));
+    }
+
+    #[test]
+    fn smart_farmers_shift_queues_free_plot_dropoff_and_move_behind_construction() {
+        let builders = [0x0100_0001, 0x0100_0002, 0x0100_0003];
+        let [farmer, carrier, walker] = builders;
+        let (target, farm) = (0x0100_0040, 0x0100_0061);
+        let mut host = host_with(&builders);
+        host.units.insert(target, complex(target));
+        for unit in builders {
+            host.units.get_mut(&unit).unwrap().goal_kind = Some(EEUnitGoalKind::kGoalBuildRepair);
+        }
+        host.units.get_mut(&carrier).unwrap().resource_amount = 5;
+        host.fills.insert(0, builders.to_vec());
+        host.citizens = builders.to_vec();
+        host.takes = vec![carrier];
+        host.free = vec![farm];
+        smart_farmers(&mut host, r(P), r(S), SavedUnitId::new(target), true, &mut crate::World::new());
+        assert!(host.calls.contains(&Call::WorkFarm(farm, farmer, true)));
+        assert!(host.calls.contains(&Call::QueueGoal(carrier, EEUnitGoalKind::kGoalGather as u8, 0)));
+        assert!(host.calls.contains(&Call::QueueGoal(walker, EEUnitGoalKind::kGoalLocation as u8, 0)));
+        assert!(!host.calls.iter().any(|call| matches!(call, Call::StartAction(..) | Call::UnitSetGoal(..))));
     }
 
     #[test]
@@ -808,7 +857,7 @@ mod tests {
         host.citizens = vec![a, b];
         host.takes = vec![a];
         host.specs = true;
-        smart_farmers(&mut host, r(P), r(S), SavedUnitId::new(target), sim_world);
+        smart_farmers(&mut host, r(P), r(S), SavedUnitId::new(target), false, sim_world);
         let none = EE_UNIT_ID_NONE;
         assert_eq!(
             &host.calls[4..],
@@ -838,12 +887,12 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let a = 0x0100_0001;
         let mut host = host_with(&[a]);
-        smart_farmers(&mut host, r(P), r(S), SavedUnitId::new(0x0100_0040), sim_world);
+        smart_farmers(&mut host, r(P), r(S), SavedUnitId::new(0x0100_0040), false, sim_world);
         assert!(host.calls.is_empty());
         // no citizen: the group still goes to the pending groups and finishes
         let mut host = host_with(&[a]);
         host.units.insert(0x0100_0040, complex(0x0100_0040));
-        smart_farmers(&mut host, r(P), r(S), SavedUnitId::new(0x0100_0040), sim_world);
+        smart_farmers(&mut host, r(P), r(S), SavedUnitId::new(0x0100_0040), false, sim_world);
         assert_eq!(&host.calls[2..], &[Call::KeepCitizens(r(G)), Call::Pending(r(P), r(G)), Call::Finish(r(G))]);
     }
 

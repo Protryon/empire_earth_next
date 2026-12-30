@@ -501,6 +501,17 @@ fn build_gate_uses_the_record_player_and_truncates_tile_coordinates() {
 }
 
 #[test]
+fn smart_farmers_forwards_the_shift_bit_to_the_units_lane() {
+    for queued in [false, true] {
+        let mut h = Script::default().on(Question::Sender, 0x50).on(Question::Group, SELECTED);
+        let mut r = record(Kind::SmartFarmers, &[(1, &71_i32.to_le_bytes()), (2, &[u8::from(queued)])]);
+        run(&mut h, Kind::SmartFarmers, &mut r, &[], &mut crate::World::new());
+        let order = Order::SmartFarmers { target: SavedUnitId::new(71), queued };
+        assert_eq!(h.orders, [(0x50, selected(), order)]);
+    }
+}
+
+#[test]
 fn the_orders_go_to_the_units_lane_with_the_members() {
     let sim_world = &mut crate::World::new();
     let mut h = Script::default().on(Question::Sender, 0x50).on(Question::Group, SELECTED);
