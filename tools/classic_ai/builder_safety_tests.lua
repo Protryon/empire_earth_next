@@ -468,7 +468,7 @@ end
 -- A worker reached the shore at (84,62) and kept returning to idle
 -- beside an untouched Dock at (86,61). Only repeated accepted attempts
 -- from the same tile that actually end idle should release this site.
-for _, reason in ipairs({"idle","other","busy","moving","distant","started","refused","active","lost","pending","built"}) do
+for _, reason in ipairs({"idle","other","busy","reserved","moving","distant","started","refused","active","lost","pending","built"}) do
     reset()
     local d = site(403, C.dock, 86, 61)
     local w = worker(1,reason == "distant" and 70 or 84,62)
@@ -483,6 +483,12 @@ for _, reason in ipairs({"idle","other","busy","moving","distant","started","ref
         if reason == "moving" then w.y = w.y+1 end
         if i == 3 then
             if reason == "busy" then worker(4,88,62).target = d.id end
+            if reason == "reserved" then
+                local helper = worker(4,70,60)
+                helper.action = "move"
+                R.remember_builder(m, helper.id, d)
+                assert(m.field_trips[helper.id].site == d.id)
+            end
             if reason == "started" then d.hp = 2 end
             if reason == "lost" then d.player = 4 end
             if reason == "pending" then d.pending = true end
