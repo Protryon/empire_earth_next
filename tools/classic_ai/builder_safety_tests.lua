@@ -85,6 +85,11 @@ ai = {
         return issue("move", ids)
     end,
     stop=function(ids) return issue("idle", ids) end,
+    delete=function(ids)
+        local code = issue("delete", ids)
+        if code == "ok" then units[ids[1]] = nil end
+        return code
+    end,
 }
 function R.enemy_near(x, y) return foe and foe.x == x and foe.y == y or false end
 
@@ -179,6 +184,189 @@ foe = nil
 step(1119000)
 R.check_field_trips(m, view.time)
 assert(B.builder_clear(m, outside, wall) and not m.builder_losses)
+
+-- A distant untouched Archery Range is not a local repair job.
+-- Let a second worker join before a loss. Two failed trips through the
+-- same crossing stop replacements, without stopping work on site.
+reset()
+local range = site(300, "b_archery_range", 68, 76)
+worker(1)
+repair(view, m)
+assert(m.field_trips[1].site == 300 and m.field_trips[1].kind == "foundation")
+local helper2 = worker(2)
+step(15000)
+assert(B.builder_clear(m, helper2, range))
+sample(1, 49, 57, 40000)
+lost(1, 41000)
+repair(view, m)
+assert(m.field_trips[2].site == 300)
+assert(not B.builder_clear(m,worker(8),range), "only one distant replacement after a loss")
+units[8] = nil
+sample(2, 50, 58, 80000)
+lost(2, 81000)
+local fresh = worker(3)
+assert(not B.builder_clear(m, fresh, range))
+assert(B.builder_clear(m, worker(4,67,75), range))
+assert(B.builder_clear(m, fresh, site(301,"b_archery_range",47,53)))
+range.hp = 2
+assert(not R.builder_kind(m,range.type,range), "normal crew once work starts")
+range.hp = 1
+range.built = true
+assert(not R.builder_kind(m,range.type,range), "do not restrict repairs to a live building")
+reset()
+range = site(300, "b_archery_range", 68, 76)
+worker(1)
+repair(view,m)
+range.hp = 4
+lost(1,12000)
+assert(not m.builder_losses, "the builder reached the job")
+
+-- One retreat is a warning. Two interrupted trips to the exact same
+-- unstarted site release it, unless work or a rescue is underway.
+for _, reason in ipairs({"twice", "loss", "busy", "started", "refused", "new", "captured"}) do
+    reset()
+    range = site(300, "b_archery_range", 68, 76)
+    worker(1)
+    repair(view,m)
+    route_safe = false
+    step(31000)
+    P.construct(view,m)
+    assert(#orders == 2 and orders[2].action == "move" and not m.builder_losses[1].hold, reason)
+    if reason == "new" then
+        units[300] = nil
+        range = site(301, "b_archery_range", 68, 76)
+    end
+    route_safe = true
+    worker(2)
+    step(41000)
+    repair(view,m)
+    assert(m.field_trips[2].site == range.id)
+    if reason == "twice" then
+        route_safe = false
+    else
+        lost(2,60000)
+        if reason == "busy" then worker(3,68,75).target = range.id end
+        if reason == "started" then range.hp = 2 end
+        if reason == "refused" then accepted = false end
+        if reason == "captured" then range.player = 4 end
+    end
+    step(71000)
+    P.construct(view,m)
+    local retired = reason == "twice" or reason == "loss"
+    assert((units[range.id] == nil) == retired, reason)
+    assert(B.stalled_site(view,m,range.type,68,76) == retired, reason)
+    if reason == "refused" then
+        accepted = true
+        step(82000)
+        P.construct(view,m)
+        assert(not units[300] and B.stalled_site(view,m,range.type,68,76))
+    end
+end
+
+-- A second failed journey to the same untouched Granary or mineral
+-- drop releases that site. Its individual plots cannot be cancelled.
+for _, class in ipairs({C.granary,C.settlement,C.town_center,C.farm,C.robotic_farm}) do
+    reset()
+    local b = site(311,class,66,71)
+    local withdraw = class ~= C.farm and class ~= C.robotic_farm
+    assert(R.withdrawable(m,b)==withdraw)
+    worker(1)
+    R.remember_builder(m,1,b)
+    lost(1,41000)
+    worker(2)
+    R.remember_builder(m,2,b)
+    lost(2,81000)
+    worker(3)
+    step(85000)
+    P.construct(view,m)
+    assert((units[311]==nil)==withdraw, class)
+end
+reset()
+assert(not R.withdrawable(m,site(301,C.granary,47,51)))
+assert(not R.withdrawable(m,site(302,"b_wall_bronze",68,76)))
+
+-- Builders for two structures in the same street can be on the road
+-- together. Interleaved deaths still count against the correct order.
+reset()
+local range_a, range_b = site(312,C.barracks,68,76), site(313,C.temple,72,76)
+for i, b in ipairs({range_a, range_b, range_a}) do
+    worker(i)
+    assert(P.send_crew(view,m,{i},ai.repair,b.id)=="ok")
+end
+for i = 1,3 do
+    sample(i,57,59,20000*i)
+    lost(i,20000*i+500)
+end
+worker(4)
+step(69000)
+P.construct(view,m)
+assert(not units[312] and units[313])
+
+-- A University selected on top of a lost range would use the same
+-- dangerous approach. Pick a home alternative, allow builders already
+-- in the area and reopen long trips when the army holds the ground.
+reset()
+B.withdraw(m,site(302,"b_archery_range",68,76))
+local planner = helper(B.find_site,"civic_site")
+local function proposed() return 68,76 end
+function ai.find_site(class,x,y,opts)
+    assert(class==C.university and x==47 and y==51 and opts.max==11 and opts.safe)
+    return 51,54
+end
+assert(planner(view,m,C.university,proposed)==51)
+local approach = {type=C.university,x=67,y=77}
+local home, local_builder = worker(1), worker(2,67,75)
+assert(not B.builder_clear(m,home,approach) and B.builder_clear(m,local_builder,approach))
+wall_safe = false
+assert(not B.builder_clear(m,local_builder,{type="wall",x=67,y=77}))
+wall_safe = true
+assert(B.builder_clear(m,home,{type=C.university,x=60,y=74}))
+for i=1,2 do
+    units[i+3]={id=i+3,x=67,y=76,category="soldier",hp=80,hp_max=100,action="idle",attack=5}
+    step(900000+i)
+    assert(B.builder_clear(m,home,approach)==(i==2))
+end
+assert(planner(view,m,C.university,proposed)==68)
+units[4],units[5]=nil,nil
+local tower = site(101,require("classic_lua.tune").guard(m.cp),70,77,true)
+tower.attack, tower.range = 10,600
+step(910000)
+assert(B.builder_clear(m,home,approach))
+
+-- Game 7, Red. Use the reported order and loss times for the first
+-- two builders killed at each site. Approximate the last live samples
+-- with the death coordinates and assume the route looked safe on dispatch.
+-- The next pass must release each one-hit-point site instead of sending
+-- another distant worker. This isolates the policy from later combat.
+for _, record in ipairs({
+    {"b_guard_tower_bronze",63,68, {6191378,6213421,77,55}, {6360171,6428246,77,55}},
+    {C.temple,61,75, {6725730,6766086,82,55}, {6901324,6976716,75,55}},
+    {C.university,58,59, {6669765,6742488,77,55}, {6964575,7041625,76,55}},
+    {C.barracks,55,55, {6922536,6986851,77,55}, {6964575,7050631,76,55}},
+}) do
+    reset()
+    m.town_x, m.town_y, view.town_x, view.town_y = 100,50,100,50
+    m.cp.era, view.era = ERA.bronze, ERA.bronze
+    local class, x, y, a, b = table.unpack(record)
+    worker(1,100,50)
+    step(a[1])
+    assert(P.send_crew(view,m,{1},ai.build,class,x,y)=="ok",class)
+    local function first_loss()
+        sample(1,a[3],a[4],a[2]-100)
+        lost(1,a[2])
+    end
+    if b[1] >= a[2] then first_loss() end
+    worker(2,100,50)
+    step(b[1])
+    assert(P.send_crew(view,m,{2},ai.repair,200)=="ok",class)
+    if b[1] < a[2] then first_loss() end
+    sample(2,b[3],b[4],b[2]-100)
+    lost(2,b[2])
+    worker(3,100,50)
+    step(b[2]+3001)
+    P.construct(view,m)
+    assert(not units[200] and #orders==3 and orders[3].action=="delete",class)
+end
 
 -- A Granary and its farthest plots have different IDs. Two deaths on
 -- a nearly straight approach suppress far builders even without the

@@ -3298,6 +3298,44 @@ local function crowded_foundation(b, ids, targets)
     return near >= 8, near
 end
 
+local function exclude_site(view, bm, b)
+    local key = string.format("%s@%d,%d", b.type, b.x, b.y)
+    bm.stalls = bm.stalls or {}
+    bm.stalls[key] = {n = 2, t = view.time, class = b.type, x = b.x, y = b.y}
+end
+
+-- A distant foundation can keep attracting replacements for an entire
+-- age. After two losses or recalls at that exact ID, let strategy pick
+-- another site. Never tear down work that another builder has reached.
+local function retire_unstarted(view, memory, bm, ids, targets, done)
+    if not memory.builder_losses then return end
+    for _, hit in ipairs(memory.builder_losses) do
+        local id = hit.abandon
+        if id and not done[id] then
+            local b = ai.unit(id)
+            if not R.withdrawable(memory, b) then
+                hit.abandon = nil
+            else
+                local busy = false
+                for k, worker in ipairs(ids) do
+                    local trip = memory.field_trips and memory.field_trips[worker]
+                    if targets[k] == id or (trip and trip.site == id) then
+                        busy = true
+                        break
+                    end
+                end
+                if not busy and issue(view, "abandon", ai.delete, {id}) == "ok" then
+                    done[id], hit.abandon = true, nil
+                    B.withdraw(memory, b)
+                    exclude_site(view, bm, b)
+                    R.touch(id)
+                    print(string.format("classic_lua build.retire id=%d class=%s x=%d y=%d", id, b.type, b.x, b.y))
+                end
+            end
+        end
+    end
+end
+
 -- Require a full minute with eight builders on site and no progress
 -- beyond the initial hit point. Leave normal construction and repairs
 -- alone. Canceling the foundation releases the workers' gather goals.
@@ -3315,9 +3353,7 @@ local function check_storage(view, bm, ids, targets, done)
                 elseif issue(view, "abandon", ai.delete, {id}) == "ok" then
                     -- Reuse the existing ten-minute site exclusion. Let
                     -- the economy choose the next drop beside its patch.
-                    local key = string.format("%s@%d,%d", b.type, b.x, b.y)
-                    bm.stalls = bm.stalls or {}
-                    bm.stalls[key] = {n = 2, t = view.time, class = b.type, x = b.x, y = b.y}
+                    exclude_site(view, bm, b)
                     print(string.format("classic_lua build.blocked id=%d class=%s x=%d y=%d near=%d ms=%d",
                         id, b.type, b.x, b.y, near, view.time - since))
                 end
@@ -3382,6 +3418,7 @@ local function cancel_stalled(view, memory)
             end
         end
     end
+    retire_unstarted(view, memory, bm, ids, cols.target, done)
     check_storage(view, bm, ids, cols.target, done)
 end
 

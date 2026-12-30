@@ -214,6 +214,28 @@ local function soldiers()
     return out
 end
 
+function D.guarded(memory, site)
+    local T = require("classic_lua.tune")
+    local class = T.guard(memory.cp)
+    if class then
+        for _, id in ipairs(R.of_type(class)) do
+            local t = R.unit(id)
+            if t and t.built and (t.attack or 0) > 0
+                    and d2(site.x, site.y, t.x, t.y) * 10000 <= (t.range or 0)^2 then return true end
+        end
+    end
+    local cover = 0
+    for _, u in ipairs(R.memo("dispatch_guards", soldiers)) do
+        -- A raiding party fighting its way through the deposit
+        -- will often be gone before the new crew arrives.
+        if (u.action == "idle" or u.action == "patrol") and d2(u.x, u.y, site.x, site.y) <= 10^2 then
+            cover = cover + 1
+            if cover >= 2 then return true end
+        end
+    end
+    return false
+end
+
 -- Guard additional distant jobs when a crew already works this mineral.
 -- Allow the opening stone supply for towers through Bronze.
 function D.mine_ready(memory, site)
@@ -226,23 +248,7 @@ function D.mine_ready(memory, site)
     local T = require("classic_lua.tune")
     if #R.state(memory).lists[site.kind] < T.b(memory, "mining_limit") then return true end
     return R.memo("mine_guard_" .. site.id, function()
-        local class = T.guard(memory.cp)
-        if class then
-            for _, id in ipairs(R.of_type(class)) do
-                local t = R.unit(id)
-                if t and t.built and (t.attack or 0) > 0
-                        and d2(site.x, site.y, t.x, t.y) * 10000 <= (t.range or 0)^2 then return true end
-            end
-        end
-        local cover = 0
-        for _, u in ipairs(R.memo("dispatch_guards", soldiers)) do
-            -- A raiding party fighting its way through the deposit
-            -- will often be gone before the new crew arrives.
-            if (u.action == "idle" or u.action == "patrol") and d2(u.x, u.y, site.x, site.y) <= 10^2 then
-                cover = cover + 1
-                if cover >= 2 then return true end
-            end
-        end
+        if D.guarded(memory, site) then return true end
         report(memory, "mine", "unguarded", site.x, site.y)
         return false
     end)
