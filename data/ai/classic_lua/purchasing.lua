@@ -242,6 +242,23 @@ local function issue(view, purpose, action, ...)
     return code, reason, count, id
 end
 
+local function untouched_dock(memory, b)
+    return b and b.type == C.dock and b.player == memory.me and not b.built and b.hp == 1 and not b.pending
+end
+
+-- A shore may be accessible without a usable building position.
+-- Remember the worker's tile only for successful nearby assignments.
+local function watch_dock(view, memory, b, worker)
+    if not untouched_dock(memory, b) then return end
+    local u = R.unit(worker)
+    if not u or d2(u.x, u.y, b.x, b.y) > 4^2 then return end
+    local bm = B.state(memory)
+    bm.docks = bm.docks or {}
+    local last = bm.docks[b.id]
+    local same = last and last.worker == worker and last.x == u.x and last.y == u.y
+    bm.docks[b.id] = {worker=worker, x=u.x, y=u.y, sent=view.time, failed=same and last.failed or 0}
+end
+
 -- Dispatch checks the complete route before committing workers. A
 -- partial receipt does not identify which workers were reassigned.
 function P.send_crew(view, memory, ids, command, ...)
@@ -274,7 +291,9 @@ function P.send_crew(view, memory, ids, command, ...)
         R.crew_assigned(memory, ids, command == ai.garrison)
         if sent == 1 and memory.cp then
             if command == ai.repair then
-                R.remember_builder(memory, ids[1], R.unit(...))
+                local b = R.unit(...)
+                R.remember_builder(memory, ids[1], b)
+                watch_dock(view, memory, b, ids[1])
             elseif command == ai.build and foundation then
                 local class, x, y = ...
                 R.remember_builder(memory, ids[1], {type=class, x=x, y=y, id=foundation, hp=1})
@@ -3368,6 +3387,37 @@ end
 -- CancelStalledBuilds: a builder waiting for its foundation's site to clear while another unit holds it (the record's
 -- `stalled`): the foundation is deleted, its request put back at the front of its epoch's queue without a site (the
 -- C++'s: FindSite picks another), the builder sent to the town centre; one builder at a time until none
+-- Count a failure once when a builder returns to idle without moving
+-- or adding a hit point. Leave an active or partly built Dock alone.
+local function check_docks(view, memory, bm, ids, targets, done)
+    if not bm.docks then return end
+    for _, id in ipairs(ai.keys(bm.docks)) do
+        local record = bm.docks[id]
+        local b, u = ai.unit(id), ai.unit(record.worker)
+        if done[id] or not untouched_dock(memory,b) or not u or u.x ~= record.x or u.y ~= record.y
+                or (u.target and u.target ~= id) then
+            bm.docks[id] = nil
+        elseif u.action == "idle" and not u.target then
+            if record.sent and view.time > record.sent then
+                record.failed, record.sent = record.failed + 1, nil
+            end
+            if record.failed >= 3 then
+                local busy = false
+                for i = 1, #ids do
+                    if targets[i] == id then busy = true; break end
+                end
+                if not busy and issue(view, "abandon", ai.delete, {id}) == "ok" then
+                    bm.docks[id], done[id] = nil, true
+                    B.forbid_site(memory, C.dock, b.x, b.y)
+                    R.touch(id)
+                    print(string.format("classic_lua dock.unreachable id=%d x=%d y=%d worker=%d", id,b.x,b.y,u.id))
+                end
+            end
+        end
+    end
+    if not next(bm.docks) then bm.docks = nil end
+end
+
 local function cancel_stalled(view, memory)
     local bm = B.state(memory)
     for _, key in ipairs(ai.keys(bm.stalls or {})) do
@@ -3419,6 +3469,7 @@ local function cancel_stalled(view, memory)
         end
     end
     retire_unstarted(view, memory, bm, ids, cols.target, done)
+    check_docks(view, memory, bm, ids, cols.target, done)
     check_storage(view, bm, ids, cols.target, done)
 end
 

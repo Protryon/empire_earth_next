@@ -465,4 +465,36 @@ for _, reason in ipairs({"wall", "road", "stop", "handoff", "refused"}) do
     end
 end
 
-print("Classic wall, field and drop-site builder safety checks passed")
+-- A worker reached the shore at (84,62) and kept returning to idle
+-- beside an untouched Dock at (86,61). Only repeated accepted attempts
+-- from the same tile that actually end idle should release this site.
+for _, reason in ipairs({"idle","other","busy","moving","distant","started","refused","active","lost","pending","built"}) do
+    reset()
+    local d = site(403, C.dock, 86, 61)
+    local w = worker(1,reason == "distant" and 70 or 84,62)
+    for i=1,3 do
+        step(30000*i)
+        if reason == "other" then w = worker(i,84,62) end
+        if i == 2 and reason == "refused" then accepted = false end
+        local ok = P.send_crew(view,m,{w.id},ai.repair,d.id) == "ok"
+        assert(ok == accepted)
+        accepted = true
+        if i < 3 or reason ~= "active" then w.action, w.target = "idle",nil end
+        if reason == "moving" then w.y = w.y+1 end
+        if i == 3 then
+            if reason == "busy" then worker(4,88,62).target = d.id end
+            if reason == "started" then d.hp = 2 end
+            if reason == "lost" then d.player = 4 end
+            if reason == "pending" then d.pending = true end
+            if reason == "built" then d.built = true end
+        end
+        step(view.time+4000)
+        P.construct(view,m)
+        step(view.time+4000)
+        P.construct(view,m)
+        local retired = (i == 3 and reason == "idle")
+        assert((units[d.id] == nil) == retired,reason)
+        assert(B.stalled_site(view,m,C.dock,86,61) == retired,reason)
+    end
+end
+print("Classic wall, field, Dock and drop-site builder safety checks passed")
