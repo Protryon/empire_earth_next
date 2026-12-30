@@ -923,11 +923,29 @@ function P.wanted_citizens(view, memory)
     end)
 end
 
+-- Consider the most depleted stock first, then the nearest deposit.
+-- This is a candidate for this construction pass only.
+function P.mine_to_claim(view, sites)
+    if not sites or view.era < ERA.bronze then return end
+    local tx, ty = R.town(view)
+    if not tx then return end
+    local best, lowest, nearest = nil, 1500, nil
+    for _, site in ipairs(sites) do
+        local stock = view.stock[site.kind]
+        local distance = d2(tx, ty, site.x, site.y)
+        if stock < lowest or (best and stock == lowest and distance < nearest) then
+            best, lowest, nearest = site, stock, distance
+        end
+    end
+    return best
+end
+
 function P.wanted_citizens_now(view, memory)
     local cap = view.population_cap
     local share_limit = cap * worker_share(view, memory) // 1000
     if U.hire_for_jobs(memory) then
-        local patches, fields, hunt, wood = R.land_jobs(view, memory)
+        local patches, fields, hunt, wood, sites = R.land_jobs(view, memory)
+        view.mine_claim = P.mine_to_claim(view, sites)
         local jobs = patches + fields + hunt + wood
         -- workers() includes fishing boats. Losing one must not open a land job.
         local target = P.worker_target(share_limit, jobs, view.boats)
@@ -1109,6 +1127,13 @@ local function start_production(view, memory, q, count, idle_only, reason)
         return a.id < b.id
     end)
     if idle_only and units[1].queue ~= 0 then return 0 end
+    -- A paid line upgrade can finish between tree reads. Admission can
+    -- still succeed for the old class, which would be refunded as soon
+    -- as it reached the front. Keep this payment for the next request.
+    if U.retired(view, memory, q.class) then
+        print(string.format("classic_lua recruit.changed class=%s orders=%d", q.class, count))
+        return 0
+    end
     -- For a partial round of hires among idle centers, avoid sending
     -- citizens out beside visible enemies. Keep the same number of hires.
     if q.class == C.citizen and view.era >= ERA.bronze and U.hire_for_jobs(memory)
@@ -2111,6 +2136,25 @@ end
 function P.reconcile(view, memory, groups, siege, defending)
     local um = U.state(memory)
     if view.gun_infantry then modernize(view, memory, groups, um) end
+    -- Renew the formation's request before subtracting its paid units
+    -- and repricing its unpaid orders. Leave the mission intact.
+    local renewed
+    for _, g in ipairs(groups) do
+        for _, slot in ipairs(g.slots or {}) do
+            local name = U.successor(slot.c)
+            if name then
+                renewed = renewed or {}
+                renewed[slot.c] = (renewed[slot.c] or 0) + 1
+                slot.c = name
+            end
+        end
+    end
+    if renewed then
+        for _, old in ipairs(ai.keys(renewed)) do
+            print(string.format("classic_lua recruit.renew from=%s to=%s slots=%d",
+                old, U.successor(old), renewed[old]))
+        end
+    end
     local wanted, paused = P.requests(groups, siege, defending)
     view.paused = paused
     local ordinary, pending, paid = {}, {}, {}
@@ -2252,6 +2296,16 @@ local function compare_line(view, memory, current)
 end
 
 function P.prefer_line(view, memory)
+    if memory.cp then
+        for _, key in ipairs({"favorite_land", "favorite_sea", "favorite_space"}) do
+            local previous = memory.cp[key]
+            local name = U.successor(previous)
+            if name then
+                memory.cp[key] = name
+                print(string.format("classic_lua army.favorite from=%s to=%s", previous, name))
+            end
+        end
+    end
     view.gun_infantry = P.gun_infantry(view)
     if view.gun_infantry and memory.cp then
         local previous = memory.cp.favorite_land
@@ -3160,7 +3214,10 @@ local function start_building(view, memory, req, epoch_queue)
             local ids = help and help > 0 and B.help_tower(view, memory, x, y, w.id, help) or {w.id}
             local code, reason, n, id = P.send_crew(view, memory, ids, ai.build, class, x, y)
             if code ~= "ok" then return false, reason end
-            if post then
+            if req.claim then
+                print(string.format("classic_lua tower.claim id=%d mine=%d kind=%s patch=%d,%d site=%d,%d builder=%d",
+                    id, req.claim.id, req.claim.kind, req.claim.x, req.claim.y, x, y, w.id))
+            elseif post then
                 print(string.format("classic_lua tower.outpost id=%d mine=%d site=%d,%d workers=%d covered=%d",
                     id, post, x, y, R.gatherers(post), covered))
             elseif id and class:find("^b_guard_tower_") then
@@ -3425,6 +3482,19 @@ function P.construct(view, memory)
                     end
                 end
             end
+        end
+    end
+    -- A distant crew needs cover before it can be assigned. Try
+    -- one paid tower on an otherwise idle pass. A failed attempt
+    -- leaves no order behind and no claim on the builder.
+    if view.mine_claim and not started and tried < limit and not G.over_share(780)
+            and not D.home_under_attack(memory) then
+        local tower = T.guard(view)
+        local tech = U.class_tech(view, tower)
+        if tech and tech.producible and not B.is_queued(memory, tower) and not U.has_unfinished(tower)
+                and P.can_afford(view, memory, U.cost(tower), 2, tower) then
+            local x, y = B.claim_site(view, memory, tower, view.mine_claim)
+            if x then start_building(view, memory, {class=tower, x=x, y=y, claim=view.mine_claim}, 0) end
         end
     end
     if view.time > bm.next_builder_check then
