@@ -944,7 +944,8 @@ function P.wanted_citizens_now(view, memory)
     local cap = view.population_cap
     local share_limit = cap * worker_share(view, memory) // 1000
     if U.hire_for_jobs(memory) then
-        local patches, fields, hunt, wood, sites = R.land_jobs(view, memory)
+        local patches, fields, hunt, wood, sites, worked = R.land_jobs(view, memory)
+        view.working_outpost = worked and memory.spears and view.era >= ERA.copper
         view.mine_claim = P.mine_to_claim(view, sites)
         local jobs = patches + fields + hunt + wood
         -- workers() includes fishing boats. Losing one must not open a land job.
@@ -3159,7 +3160,7 @@ local function start_building(view, memory, req, epoch_queue)
     if #avail == 0 then
         return false
     end
-    local x, y, fid, help, post, covered = req.x, req.y, nil, nil, nil, nil
+    local x, y, fid, help, post, covered = req.x, req.y, nil, nil, req.mine, 0
     if req.backup_of then
         local original = R.unit(req.backup_of)
         if original and (original.built or original.hp > 1) then return true, "original_active" end
@@ -3504,14 +3505,26 @@ function P.construct(view, memory)
     -- A distant crew needs cover before it can be assigned. Try
     -- one paid tower on an otherwise idle pass. A failed attempt
     -- leaves no order behind and no claim on the builder.
-    if view.mine_claim and not started and tried < limit and not G.over_share(780)
+    local settled = view.working_outpost
+    if (view.mine_claim or settled) and not started and tried < limit and not G.over_share(780)
             and not D.home_under_attack(memory) then
         local tower = T.guard(view)
         local tech = U.class_tech(view, tower)
         if tech and tech.producible and not B.is_queued(memory, tower) and not U.has_unfinished(tower)
                 and P.can_afford(view, memory, U.cost(tower), 2, tower) then
-            local x, y = B.claim_site(view, memory, tower, view.mine_claim)
-            if x then start_building(view, memory, {class=tower, x=x, y=y, claim=view.mine_claim}, 0) end
+            local x, y
+            if view.mine_claim then x, y = B.claim_site(view, memory, tower, view.mine_claim) end
+            if x then
+                start_building(view, memory, {class=tower, x=x, y=y, claim=view.mine_claim}, 0)
+            elseif settled and not G.over_share(780) then
+                -- Some working deposits fall outside the town's claim.
+                -- A spare pass can fill the gap even if the town has
+                -- stopped asking for more towers of its own.
+                local a, b, mine = B.outpost_site(view, memory, tower, false, 3)
+                if a and start_building(view, memory, {class=tower, x=a, y=b, mine=mine}, 0) then
+                    print(string.format("classic_lua tower.extra mine=%d site=%d,%d", mine, a, b))
+                end
+            end
         end
     end
     if view.time > bm.next_builder_check then
