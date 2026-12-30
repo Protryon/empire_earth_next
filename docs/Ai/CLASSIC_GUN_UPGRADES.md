@@ -52,3 +52,20 @@ new class. Count an age that ends without an order separately. For
 the five-minute check require that the player spends at least five
 minutes in the age under observation. Report results on all maps
 alongside the smaller number where an order actually changed.
+
+## When home is under attack
+
+Run the same two seats again with the short hold enabled during
+home alerts. Use identical controls on 54301–54324, reusing verified
+mirror games. The comparisons share maps, so count them once. This
+is a second option on the original panel, after seeing the first
+seven maps for the option that only releases the age reserve.
+
+For a conversion of fielded gun infantry, keep the price against
+other purchases for up to 90 seconds from the first qualifying
+shortfall. Keep the existing income estimate and require a finished
+producer. Let the hold expire even if income dries up. Leave tower
+and farm priorities alone. During an alert the first change can be
+an order the buyer delays, before it pays for the upgrade. Check the
+actual conversion and training records separately from the name of
+the preferred class.

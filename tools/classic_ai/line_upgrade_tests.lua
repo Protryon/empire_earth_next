@@ -198,6 +198,33 @@ guns(ERA.industrial, "inf08_musketeer", "inf09_grenadier", 9080, 80)
 reserve={food=3000}
 run()
 assert(#paid==1 and paid[1]==9080)
+-- A small trickle of iron can pay for one soldier at a time and
+-- never reach the price of converting the line during a long siege.
+imperial()
+memory.dispatch = {time=view.time, alert=view.time+120000}
+view.stock.iron, view.income.iron = 10, 40
+run()
+assert(view.line_cost and view.line_cost.iron==70 and #paid==0)
+local _, blocked = P.can_afford(view, memory, {iron=5}, 1)
+assert(blocked=="line", "keep the next delivery for the fielded line")
+view.income.iron=0
+run(89999)
+assert(view.line_cost and view.line_cost.iron==70)
+run(1)
+assert(not view.line_cost and #paid==0, "the same order cannot keep renewing its wait")
+run(5000)
+assert(not view.line_cost)
+imperial()
+memory.dispatch = {time=view.time, alert=view.time+120000}
+view.stock.iron, view.income.iron = 10, 0
+run()
+assert(not view.line_cost, "do not wait for missing income during an attack")
+view.income.iron=80
+run(5000)
+assert(view.line_cost and #paid==0)
+view.stock.iron=70
+run(5000)
+assert(not view.line_cost and paid[1]==8082, "use the delivery at the next review")
 for _, reason in ipairs({"empty","disabled","queued","missing","other","mode","farm"}) do
     imperial()
     if reason=="empty" then own.inf07_arquebus=nil

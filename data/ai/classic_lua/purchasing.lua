@@ -3818,7 +3818,8 @@ end
 
 -- A single order strengthens every standing tower and wall. Keep the
 -- stone through a home alert so a new foundation cannot take it first.
--- Other upgrades only reserve a short wait in peacetime.
+-- A paid gun conversion also improves the soldiers already fighting.
+-- Keep its short wait during an alarm. Other lines wait in peacetime.
 local function save_for_line(view, memory, rs, item)
     local t = item.t
     local defense = item.rank == 3 and item.count > 0 and (t.cost.stone or 0) > 0
