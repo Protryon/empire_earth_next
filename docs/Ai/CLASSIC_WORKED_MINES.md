@@ -89,3 +89,42 @@ collapsed towns. Check the military exchange and its income-adjusted version,
 metal, unspent stocks, per-job casualties and how often the next raid hits
 a different part of the workforce. This is a verification of the change in
 play, with no winner selected from multiple variants on these seeds.
+
+## Second eight and combined results
+
+The same [two tables](results/classic_pace_guard_pilots.csv) now cover
+54501–54516. The second eight used the same opening builds, opponent,
+seat rule and cutoff as the first eight. They all improved metal, army
+size and deposits less stock. The military exchange rose on seven. The
+new policy won on 54515 and 54516 where the original games stayed open.
+Both won 54512. In total, the earlier policy won one, lost one and left
+14 open. The new policy won three with 13 open. The high fraction of
+unfinished games limits conclusions about winning.
+
+| Change | Second eight mean / median | Combined mean / median | Higher / level / lower across 16 |
+| --- | ---: | ---: | ---: |
+| Gold + iron | +3,076 / +2,189 | +2,929 / +1,998.5 | 14 / 1 / 1 |
+| Workers | +23 / +21.5 | +22.25 / +17 | 11 / 0 / 5 |
+| Army | +33.6 / +32 | +14.25 / +19 | 13 / 0 / 3 |
+| Citizen combat deaths | −28.9 / −4 | −16.1 / −1.5 | 7 / 0 / 9 |
+| Military exchange | +3,018 / +3,397.5 | +1,368 / +1,965 | 11 / 0 / 5 |
+| Deposits less stock | +11,433 / +11,048 | +9,764 / +6,488.5 | 14 / 0 / 2 |
+
+Between minutes 40 and 80, metal crews grew in 14 seats. The [53 accepted
+placements](results/classic_pace_guard_sites.csv) include 16 towers with
+recorded hits. Across all 16 pairs, 304 metal miners died in combat before
+the change and 194 after. The largest remaining increases were at stone
+(32 to 62) and wood (130 to 142). Builder losses went from 17 to 24.
+Follow these jobs when testing earlier construction and extra stone crews.
+
+### Matching the location of an order
+
+In a separate comparison of early sites against worked sites on 54504,
+seat 2 used builder 33554495 at 1,212,573 ms for foundation 33554534 in
+both runs. The two coordinates were (41,43) and (45,48). The first
+different simulation sample followed at 1,212,858 ms. The command line
+alone omitted the site. [Release scoring](../../tools/classic_ai/release_panel.py)
+now includes coordinates when the two accepted commands have matching
+foundation receipts on that step. A missing note or a different worker
+count in a note cannot by itself establish a different order. Earlier
+simulation samples and the opponent's orders still have to agree.
