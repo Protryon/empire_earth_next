@@ -641,6 +641,7 @@ local function assign_idle_gatherers(view, memory, idle)
         end
         if not next(rm.ashore) then rm.ashore = nil end
     end
+    local covered
     for k, u in ipairs(idle) do
         if k > IDLE_A_PASS then
             break
@@ -684,7 +685,9 @@ local function assign_idle_gatherers(view, memory, idle)
         end
         -- In the spear opening one idle citizen checks local patches.
         -- Leave long-range exploration to the dog, even while it trains.
-        if not sent and not pause and u.action ~= "explore"
+        if not sent and pause and wood_limit and not covered then
+            covered = D.cover_idle(view, memory, u)
+        elseif not sent and not pause and u.action ~= "explore"
                 and not (memory.spears and view.era == ERA.prehistoric) then
             D.explore_idle(view, memory, u)
         end

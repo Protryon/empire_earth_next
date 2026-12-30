@@ -106,6 +106,44 @@ function D.home_under_attack(memory)
     return s ~= nil and s.alert ~= nil and s.time < s.alert
 end
 
+-- Wait on the home side of an existing tower after local jobs run
+-- out. Leave workers in cover alone. Never pull an active crew.
+function D.cover_idle(view, memory, worker)
+    local tx, ty = memory.town_x, memory.town_y
+    if not tx or tx < 0 or not memory.dispatch or worker.action ~= "idle"
+            or worker.category ~= "citizen" or worker.inside or D.in_core(memory, worker.x, worker.y) then return end
+    local class = require("classic_lua.tune").guard(view)
+    if not class then return end
+    local best, nearest
+    for _, id in ipairs(R.of_type(class)) do
+        local u = R.unit(id)
+        if u and u.built and (u.attack or 0) > 0 and (u.range or 0) >= 300 then
+            local distance = d2(worker.x, worker.y, u.x, u.y)
+            if distance * 10000 <= u.range^2 then return end
+            if distance <= 16^2 and (not nearest or distance < nearest)
+                    and 2 * u.hp >= u.hp_max and not R.danger_at(memory, u.x, u.y)
+                    and d2(tx, ty, u.x, u.y) < d2(tx, ty, worker.x, worker.y) then
+                nearest, best = distance, u
+            end
+        end
+    end
+    if not best then return end
+    local function side(delta)
+        return math.max(-2, math.min(2, delta))
+    end
+    local x, y = best.x + side(tx - best.x), best.y + side(ty - best.y)
+    local tile = ai.tile(x, y)
+    if not tile or (tile.continent or 0) <= 0 or R.danger_at(memory, x, y)
+            or not ai.reach(worker.x, worker.y, x, y)
+            or not R.travel_clear(memory, worker, {x=x,y=y}, "cover", true) then return end
+    local code, _, count = ai.move({worker.id}, x, y)
+    if code ~= "ok" or count ~= 1 then return end
+    R.touch(worker.id)
+    print(string.format("classic_lua dispatch.cover id=%d tower=%d from=%d,%d to=%d,%d",
+        worker.id, best.id, worker.x, worker.y, x, y))
+    return true
+end
+
 -- A land worker can explore when no job is available. A dog has its
 -- own orders. Only count trips that started away from a fight.
 local SCOUT_TRIP, LOSS_WINDOW, SCOUT_PAUSE = 300000, 90000, 600000
