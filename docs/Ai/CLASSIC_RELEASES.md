@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Send a formed army from Copper](CLASSIC_COLUMN_READINESS.md#copper-on-24-new-maps) | `5a5d686e13`, `7849e33055`, `85ba7457ef`, `ee2a9dd7e9` | 24 fresh maps, 21 wins and 16 losses with 11 open. Median map +14 workers, +1,623 gold and iron, +1,234 raw exchange. | Default for the Prehistoric land opening. Preserve early hiring. The win margin remains uncertain. |
 | [Send a spare ship or pay for one patrol](CLASSIC_NAVAL_SURVIVORS.md#when-there-is-no-spare-patrol) | `7b8aea611d`, `4872c7f13a` | Three selected 300-minute timeouts became wins at 189, 170 and 290. | Default. Only after losing all contact with the last known town. |
 | [Protect a working metal outpost](CLASSIC_OUTPOST_TOWERS.md) | `1f3e78d6bf` | 24 new maps. 20 wins, 19 losses, nine open. Median metal +1,238, mean −400. Median army +10.25. | Default for the land opening. Home losses fell, woodcutter deaths rose. |
 | [Build Fortresses for age requirements](CLASSIC_TOWN_READINESS.md#when-the-retry-succeeds-but-nothing-gets-built) | `545c6e2b41`, `6b37c99684` | Four diagnostic replays. Rotating reduced failed searches from 89 to 36. The construction fix sent four accepted builder orders. | Default. A correction to the order type. No win rate claim. |

@@ -1,5 +1,12 @@
 # Sending a land army when it is ready
 
+**Default from Copper with `ee2a9dd7e9`.** Classic assembles a regular
+army while it can cover home, waits for the escort and checks again
+before leaving. It can withdraw a request if the group stalls, loses
+too many soldiers or faces a home alarm. The opening and its hiring
+schedule stay in place until Copper. See the
+[combined trial](#copper-on-24-new-maps) for the decision.
+
 ## Decision and limits
 
 A town can have enough troops to attack well before the next
@@ -8,7 +15,8 @@ soldiers in place. Test whether the force that can actually leave
 town earns more than the scheduled army.
 
 The candidate at `864caf0aba` applies to the Standard Prehistoric
-land opening with Spearmen and hiring from real jobs. The
+land opening with Spearmen and hiring from real jobs. Access to the
+Spearman is enough. No discount or Expansionism is required. The
 [strategy](../../data/ai/classic_lua/strategy.lua) keeps a regular
 land formation separate from a raid on workers and from a push by a
 town with a large advantage. The clock that scheduled regular
@@ -240,3 +248,173 @@ armies leave, their size, tower kills, losses, paid metal and the two
 exchange measures. Use victory, army still available, workforce and
 control of metal to interpret the tactical result. Report both centers
 of the paired map distribution and inspect the lowest quarter.
+
+## Which parts survived the opening tests
+
+The [16 maps played both ways](results/classic_pace_columns_copper_opening.csv)
+used the same seat against the same opponent up to minute 120.
+Both policies share a reference. Measure to the earlier endpoint
+in each pair. The endpoints differ on 54510 and 54515. The earliest
+changed order was at 26.6 minutes with the early switch and 43.0
+minutes with the Copper switch. The latter's median army was still
+smaller at minute 120. Waiting for larger groups can cost reinforcement
+time. The [age comparison](results/classic_pace_columns_copper_opening_ages.csv)
+adds the time gained from reaching Dark and each subsequent age.
+An advance contributes from the moment it finishes until the common
+endpoint, even if the next age is also reached.
+
+### Finishing orders
+
+The [four selected cases](results/classic_pace_columns_copper_requests.csv)
+show why the guard and the destination both matter. Using a squad
+already available at home stopped short requests, but on 55017
+seat 2 it still left 563 orders. The combined version checks for a
+known building that dispatch will allow. If the ordinary request is
+too small, it can use existing soldiers only when an additional full
+guard is available. Across the four pairs this cut 2,921 land orders
+to 22 and 2,897 short cancellations to zero at common endpoints.
+The two wins and two timeouts stayed the same. The
+[separate patrol test](CLASSIC_NAVAL_SURVIVORS.md) identified what was
+left offshore in both timeouts. The later fix for mixed orders
+preserves ships, aircraft and their counter choices when a land
+contingent is too small.
+
+### Combining changes on main
+
+The comparison below uses the land policy in `ee2a9dd7e9` on the
+earlier release. The version on main also includes quarry reports and
+the separate patrol change. Replaying 55206 seat 1, 55205 seat 2 and
+55213 seat 1 with the combined policy matched every one of 45,362
+simulation checks and 79,973 command records through their endpoints.
+This verifies those runs only. The patrol can change games in which
+an enemy ship survives the fall of the town.
+
+## Copper on 24 new maps
+
+Adopt the Copper policy. Formed attacks lost fewer soldiers per
+departure roster and destroyed more towers. The typical town had a
+larger workforce and delivered more metal. There were fewer direct
+attacks on workers. Retain that loss of pressure as a separate issue.
+
+All [72 games](results/classic_pace_columns_copper_games.csv) ran
+with the same simulator, a Prehistoric start and the ordinary resource
+costs. The comparison uses one reference mirror and both changed
+seats on each map. The [first different command](results/classic_pace_columns_copper_gate.csv)
+came after the recorded Copper transition in all 47 changed seats,
+a median of 8.52 minutes later. On 55218 seat 1 the town never
+reached Copper by the common endpoint and gave the same orders.
+There were no simulation differences before a changed command.
+
+| Minutes | Wins | Losses | Still open | Maps ahead / tied / behind |
+| --- | ---: | ---: | ---: | ---: |
+| 150 | 7 | 7 | 34 | 2 / 20 / 2 |
+| 210 | 12 | 9 | 27 | 4 / 19 / 1 |
+| 300 | 21 | 16 | 11 | 6 / 17 / 1 |
+
+The [final margin](results/classic_pace_columns_copper_outcomes.csv)
+was +10.4 percentage points counting open games as zero. The 95%
+map bootstrap interval runs from zero to +20.8 points. The two-sided
+sign test over the seven nonzero maps gives 0.125. The finish counts
+are encouraging. They leave considerable uncertainty about win rate.
+
+### What changed in battle
+
+The [orders](results/classic_pace_columns_copper_orders.csv) include
+all towns, including nine trial towns with no regular attack against
+two in the reference. Compare each [departure](results/classic_pace_columns_copper_marches.csv)
+with other regular land departures. Count soldiers again if they
+survive and leave again. Follow the roster and its upgrades for the
+first ten minutes only if the common endpoint permits a complete
+window. The two sets of departures can differ in age, enemy and
+opportunity.
+
+| Regular attacks | Scheduled | From Copper |
+| --- | ---: | ---: |
+| Towns sending one or more | 46 | 39 |
+| Departures | 332 | 172 |
+| Soldiers leaving | 5,632 | 5,168 |
+| Median size | 13 | 30 |
+| Median minutes assembling | 4.04 | 5.89 |
+| Fewer than 12 | 71 | 0 |
+| At least 30 | 38 | 121 |
+| With at least two siege weapons | 118 | 135 |
+| Complete ten-minute windows | 316 | 158 |
+| Soldiers in those windows | 5,388 | 4,904 |
+| Soldiers killed | 3,744 (69.5%) | 2,775 (56.6%) |
+| Killed by towers | 746 | 642 |
+| Siege lost | 217 of 343 | 172 of 385 |
+| Towers destroyed | 142 | 155 |
+| Enemy citizens killed | 1,741 | 1,580 |
+| Military exchange | −60,155 | −41,985 |
+
+[Raids](results/classic_pace_columns_copper_operations.csv) went
+from 991 to 950 and killed 2,816 citizens against 3,143. Of those,
+578 versus 650 were currently or recently mining metal. Pushes by a
+stronger army fell from 81 to 59. These counts cover active parties
+and use different windows from the regular attacks. Do not add the
+exchange totals across those windows.
+
+### Towns and production
+
+Measure the [two seats](results/classic_pace_columns_copper_effects.csv)
+through the same last sample as their reference, then take their
+average on each map. Each row's lowest quarter is the mean of its six
+lowest maps. For deaths a high value is worse. The
+[distribution](results/classic_pace_columns_copper_summary.csv) also
+includes individual seat medians, intervals and the mean after dropping
+either extreme map.
+
+| Change | Mean | Median map | Higher / lower | Lowest quarter |
+| --- | ---: | ---: | ---: | ---: |
+| Military exchange at unit cost | +2,021 | +1,234 | 14 / 10 | −6,826 |
+| Exchange adjusted for income less retained wood | +2,275 | +1,239 | 16 / 8 | −6,200 |
+| Workers | +10.7 | +14 | 15 / 9 | −42.9 |
+| Army | +1.25 | +1 | 12 / 12 | −35.1 |
+| Citizen deaths in combat | +1.4 | +0.25 | 12 / 12 | −107.2 |
+| Food delivered | +7,571 | +290 | 14 / 10 | −16,599 |
+| Gold and iron delivered | +1,072 | +1,623 | 15 / 9 | −7,657 |
+| Deliveries excluding wood | +9,150 | +2,795 | 14 / 10 | −24,351 |
+| Wood in store | −2,356 | −1,487 | 10 / 13 | −11,080 |
+| Deliveries less growth in stock | +2,631 | +999 | 14 / 10 | −11,879 |
+
+The mean metal gain came from gold (+1,167). Iron fell by 95 on
+average and rose by 239 on the median map. Even after removing the
+best map, mean combined metal stayed positive at +209. The same
+check gives +1,099 raw and +1,069 adjusted exchange. The intervals
+for all three measures cross zero. On 55213 the two sides moved
+sharply in opposite directions. Metal improved by 60,982 in seat 1
+and fell by 47,211 in seat 2. Citizen deaths fell by 713 in seat 1
+and rose by 549 in seat 2. Keep both observations.
+
+By the matched endpoint [Bronze](results/classic_pace_columns_copper_ages.csv)
+had arrived in 46 towns against 47. Both policies reached Dark in
+42. Summing the time gained from Dark and every subsequent age gave
++40.4 age-minutes on average and +13.1 on the median map, ahead on
+15 and behind on nine.
+
+There were [9,954 citizen combat deaths](results/classic_pace_columns_copper_jobs.csv)
+against 9,887. At home, within 16 tiles, the count fell from 3,403
+to 3,307. Woodcutting fell from 3,817 to 3,558 and mining metal from
+1,513 to 1,471. Idle losses rose from 1,004 to 1,199 and farming
+from 1,431 to 1,645. Jobs describe the worker at death. They do
+not isolate the effect of a change in assignments.
+
+### What to test next
+
+* In the [ten minutes following trial departures](results/classic_pace_columns_copper_exposure.csv)
+  the towns lost 973 citizens, including 97 at home. The same
+  intervals of the reference lost 1,666 including 652 at home.
+  Overlaps count once. The trial controls the timing, so this is
+  a check for obvious gaps in defense.
+* Of 205 cancellations, 124 were stalled and 80 met a home alarm.
+  The only short cancellation started at minute 204.8 with 19
+  requested in seat 1 on 55210. It had 11 of the required 12 at
+  minute 207.1. There was no repeat of the earlier flood of requests.
+  Check whether the nine towns without departures could have sent
+  an effective battery or were right to hold.
+* The same land group sometimes switched [destinations](results/classic_pace_columns_copper_destinations.csv)
+  by at least 12 tiles within 15 seconds. Of 1,009 such orders,
+  930 returned to the place immediately before the last order.
+  The reference had 351 returns in 384 switches. These are orders,
+  not paths. Compare actual results in the first fight before
+  changing how the survivors resume their march.
