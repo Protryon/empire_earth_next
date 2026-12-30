@@ -591,6 +591,9 @@ function M.sweep(view, memory)
     if (e.town_x or -1) < 0 or #ai.memory{player=e.player, buildings=true, limit=1} > 0 then return end
     if water and #ai.memory{player=e.player, limit=1} == 0 and #ai.seen{player=e.player, limit=1} == 0 then
         EXPLORE.search_water(memory)
+        if memory.spears and U.hire_for_jobs(memory) then
+            Dispatch.needs(view).water_scout = true
+        end
     end
     EXPLORE.intercept(memory, e.player)
 end

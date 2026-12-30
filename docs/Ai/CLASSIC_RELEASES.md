@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Send a spare ship or pay for one patrol](CLASSIC_NAVAL_SURVIVORS.md#when-there-is-no-spare-patrol) | `7b8aea611d`, `4872c7f13a` | Three selected 300-minute timeouts became wins at 189, 170 and 290. | Default. Only after losing all contact with the last known town. |
 | [Protect a working metal outpost](CLASSIC_OUTPOST_TOWERS.md) | `1f3e78d6bf` | 24 new maps. 20 wins, 19 losses, nine open. Median metal +1,238, mean −400. Median army +10.25. | Default for the land opening. Home losses fell, woodcutter deaths rose. |
 | [Build Fortresses for age requirements](CLASSIC_TOWN_READINESS.md#when-the-retry-succeeds-but-nothing-gets-built) | `545c6e2b41`, `6b37c99684` | Four diagnostic replays. Rotating reduced failed searches from 89 to 36. The construction fix sent four accepted builder orders. | Default. A correction to the order type. No win rate claim. |
 | [Advance on town readiness](CLASSIC_TOWN_READINESS.md) | `11ba718e26`, `2476f33c0c` | Prehistoric land starts. 21 wins, 16 losses and 11 open through 300 minutes. Median time ahead 10.28 age-minutes across 48 seats. | Default. Retry empty prerequisite searches. The full panel measures the age rule before the retry. |
