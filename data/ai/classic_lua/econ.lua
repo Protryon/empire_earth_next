@@ -683,8 +683,8 @@ local function assign_idle_gatherers(view, memory, idle)
                 end
             end
         end
-        -- In the spear opening one idle citizen checks local patches.
-        -- Leave long-range exploration to the dog, even while it trains.
+        -- One spare worker may wait under an existing tower when
+        -- fallback wood trips are paused. Keep early scouting with the dog.
         if not sent and pause and wood_limit and not covered then
             covered = D.cover_idle(view, memory, u)
         elseif not sent and not pause and u.action ~= "explore"
