@@ -152,6 +152,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Track the guard left behind when a raid joins a larger army](CLASSIC_FORMATION_COMPLETION.md).
 * [Check whether a besieged town can send a worker to a Dock or Navy Yard](CLASSIC_PORT_CREWS.md).
 * [Check the cost of a burst of paid recruits at one building](CLASSIC_PAID_TRAINING.md).
+* [Follow an upgrade from a stale payment to actual replacements](CLASSIC_CONVERSION_REQUESTS.md).
 * [Check whether a town a full age ahead needs a larger home guard](CLASSIC_AGE_LEAD.md).
 * [Measure the metal that reached town after escorting a crew to a distant mine](CLASSIC_MINE_ESCORT.md).
 * [Follow the same workers after two deaths at a tree on 24 fresh maps](CLASSIC_MARKED_TREES.md).
