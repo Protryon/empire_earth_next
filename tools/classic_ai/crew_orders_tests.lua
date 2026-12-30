@@ -162,12 +162,14 @@ do
         assert(stopped==1 and rm.mine_orders[11]==316)
         if ok then
             assert(worker.action=="idle" and R.unit(12).action=="idle")
+            assert(worker.released.kind=="iron" and worker.released.crew==2)
             assert(not rm.mine_orders[12] and not m.field_trips[12])
             assert(rm.lists.idle[1]==12 and #rm.lists.iron==1 and R.gatherers(316)==1)
             assert(R.send_to_gather(m, 12, {kind="food", id=99}))
             assert(R.gatherers(316)==1 and R.gatherers(99)==1)
         else
-            assert(worker.action=="gather" and rm.mine_orders[12]==316 and m.field_trips[12])
+            assert(worker.action=="gather" and not worker.released)
+            assert(rm.mine_orders[12]==316 and m.field_trips[12])
             assert(#rm.lists.idle==0 and #rm.lists.iron==2 and R.gatherers(316)==2)
         end
     end

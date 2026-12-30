@@ -600,15 +600,17 @@ local function rebalance(view, memory, records)
             end
             -- Keep this only on the current scan's worker record.
             -- A miner can move to wood in either assignment pass.
+            local released
             if (r == "gold" or r == "iron") and u.action == "gather" and u.target then
                 local site = R.unit(u.target)
                 if site and site.kind == r then
                     local wood = rm.lists.wood
                     local last = records[wood[#wood]]
-                    u.released = {kind=r, crew=#rm.lists[r], wood=#wood, tail=last and last.action or "none"}
+                    released = {kind=r, crew=#rm.lists[r], wood=#wood, tail=last and last.action or "none"}
                 end
             end
             if not stop_worker(memory, rm, id, u) then break end
+            u.released = released
             moves = moves + 1
         end
     end
