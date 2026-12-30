@@ -165,4 +165,49 @@ assert(V.upgrade_count(tree.byId[boat]) == 4)
 assert(V.upgrade_count(tree.byId[frigate]) == 0)
 denied[boat] = true
 assert(V.upgrade_count(tree.byId[boat]) == 0)
+-- Reproduce an Imperial town that is holding all its iron for
+-- Industrial while training and losing more Arquebusiers.
+local reserve
+function P.reserve_share() return 1000, reserve end
+local function guns(age, from, to, id, price)
+    reset()
+    memory.t.personality.demand_split = true
+    view.epoch, view.era = age, age
+    reserve = {iron=3000}
+    own = {producer={18}, [from]={101,102,103}}
+    tree.lines, tree.byId = {}, {}
+    add(id, age, from, to, {food=price,iron=price})
+end
+local function imperial()
+    guns(ERA.imperial, "inf07_arquebus", "inf08_musketeer", 8082, 70)
+end
+imperial()
+memory.dispatch = {time=view.time, alert=view.time+60000}
+view.stock.iron = 69
+run()
+assert(#paid==0, "the upgrade still needs all its iron")
+view.stock.iron = 70
+refused = true
+run(5000)
+assert(#paid==0 and R.state(memory).needs.iron==0, "a refusal spends nothing")
+refused = false
+run(5000)
+run(5000)
+assert(#paid==1 and paid[1]==8082 and R.state(memory).needs.iron==70)
+guns(ERA.industrial, "inf08_musketeer", "inf09_grenadier", 9080, 80)
+reserve={food=3000}
+run()
+assert(#paid==1 and paid[1]==9080)
+for _, reason in ipairs({"empty","disabled","queued","missing","other","mode","farm"}) do
+    imperial()
+    if reason=="empty" then own.inf07_arquebus=nil
+    elseif reason=="disabled" then denied[8082]=true
+    elseif reason=="queued" then rs.ids[ERA.imperial+1]={8082}
+    elseif reason=="missing" then own.producer=nil
+    elseif reason=="other" then tree.byId[8082].conversions[1].to="ship"
+    elseif reason=="mode" then memory.t.deathmatch=true
+    else view.irrigation_cost={food=500} end
+    run()
+    assert(#paid==0, reason)
+end
 print("Paid line upgrade tests passed")
