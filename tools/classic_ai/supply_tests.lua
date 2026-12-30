@@ -65,19 +65,20 @@ R.supply(view, memory)
 assert(R.gatherers(13) == 2 and R.gatherers(2) == 1)
 R.add_gatherers(13, -1)
 R.add_gatherers(2, -1)
-assert(#out == 3 and not memory.tower_log)
+assert(#out == 4 and not memory.tower_log)
 assert(out[1] == "classic_lua supply.fields staffed=1 free=1 recent=1 enemy=1 unfinished=3 open=1 hit=1 unsafe=1 spare=1", out[1])
 assert(out[2] == "classic_lua supply.mines kind=gold want=1 assigned=0 limit=6 from=30,30 orders=0 omitted=0 sites=21:12,23:0:empty/23:20,28:0:inactive", out[2])
 assert(out[3] == "classic_lua supply.mines kind=iron want=1 assigned=1 limit=6 from=30,30 orders=9 omitted=2 sites="
     .. "11:34,33:0:open/12:46,33:0:tower/13:30,36:1:warning/14:62,30:0:crossing/15:22,28:6:full/"
     .. "16:50,80:0:recent/17:95,90:0:enemy/18:28,20:0:disconnected", out[3])
+assert(out[4] == "classic_lua supply.mines kind=stone want=0 assigned=0 limit=6 from=30,30 orders=0 omitted=0 sites=22:21,24:0:open", out[4])
 assert(R.farms(memory, true, 8)[1].id == 2 and R.farms(memory, false, 8)[1].id == 5)
 assert(R.tower_risk(memory, {x=30,y=30}, units[13]))
-assert(memory.tower_log == view.time and #out == 4 and out[4]:find("tower.skip",1,true))
+assert(memory.tower_log == view.time and #out == 5 and out[5]:find("tower.skip",1,true))
 assert(#R.farms(memory, true, 8, true) == 1)
-assert(out[5] == "classic_lua supply.plots vacant=1 partial=0 omitted=0 sites=2:33,30:free/3:51,79:recent/4:95,90:enemy", out[5])
+assert(out[6] == "classic_lua supply.plots vacant=1 partial=0 omitted=0 sites=2:33,30:free/3:51,79:recent/4:95,90:enemy", out[6])
 assert(#R.farms(memory, true, 1, true) == 1)
-assert(out[6] == "classic_lua supply.plots vacant=1 partial=1 omitted=0 sites=2:33,30:free", out[6])
+assert(out[7] == "classic_lua supply.plots vacant=1 partial=1 omitted=0 sites=2:33,30:free", out[7])
 -- Nine unsafe fields before an open one. Cap the diagnostic without
 -- capping the search, and do not log another scan from an assignment.
 local ids = {}
@@ -89,6 +90,6 @@ end
 ids[#ids+1] = 2
 ai.units = function() return ids end
 assert(R.farms(memory, true, 8, true)[1].id == 2)
-assert(out[7]:find("vacant=1 partial=0 omitted=2", 1, true) and not out[7]:find("38:", 1, true))
-assert(R.farms(memory, true, 8)[1].id == 2 and #out == 7)
+assert(out[8]:find("vacant=1 partial=0 omitted=2", 1, true) and not out[8]:find("38:", 1, true))
+assert(R.farms(memory, true, 8)[1].id == 2 and #out == 8)
 write("Classic supply snapshot tests passed")

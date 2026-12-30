@@ -48,10 +48,12 @@ class SupplyTests(unittest.TestCase):
                  decision(60100, "supply.mines kind=iron limit=6 omitted=0 sites=1:12,11:3:open/2:1,2:0:enemy/"
                                  "3:12,21:6:full/4:15,11:0:unguarded/5:13,0:1:open"),
                  decision(60101, "supply.mines kind=gold limit=6 omitted=0 sites="),
+                 decision(60102, "supply.mines kind=stone limit=6 omitted=0 sites=22:21,24:2:open"),
                  sample(90000), decision(90100, "supply.mines kind=gold limit=6 omitted=1 sites=7:1,2:0:open"),
                  sample(120000), decision(120005, "supply.mines kind=gold sites=7:1,2:0:open")]
         first, partial, legacy = supply.timeline(supply.records(lines, 2))
         self.assertEqual((first["iron_ms"], first["iron_open"], first["gold_open"]), (60100, 8, 0))
+        self.assertEqual((first["stone_ms"], first["stone_open"]), (60102, 4))
         self.assertFalse(set(first) - set(supply.TIMELINE))
         self.assertNotIn("iron_open", partial)
         self.assertEqual(partial["gold_omitted"], 1)

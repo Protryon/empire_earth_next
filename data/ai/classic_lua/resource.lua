@@ -1787,9 +1787,9 @@ function M.supply(view, memory)
     local limit = T.b(memory, "mining_limit")
     -- Centres are ordered by distance to town. Limit each line to
     -- eight sites and indicate when there are more beyond the sample.
-    local sites = {gold = {}, iron = {}}
-    local omitted = {gold = 0, iron = 0}
-    local orders = {gold = 0, iron = 0}
+    local sites = {gold = {}, iron = {}, stone = {}}
+    local omitted = {gold = 0, iron = 0, stone = 0}
+    local orders = {gold = 0, iron = 0, stone = 0}
     for _, c in ipairs(rm.centres) do
         if over(850) then return end
         for _, id in ipairs(c.u) do
@@ -1807,7 +1807,7 @@ function M.supply(view, memory)
             end
         end
     end
-    for _, r in ipairs({"gold", "iron"}) do
+    for _, r in ipairs({"gold", "iron", "stone"}) do
         print(string.format("classic_lua supply.mines kind=%s want=%d assigned=%d limit=%d from=%d,%d orders=%d omitted=%d sites=%s",
             r, rm.wanted[r], #rm.lists[r], limit, origin.x, origin.y, orders[r], omitted[r], table.concat(sites[r], "/")))
     end
