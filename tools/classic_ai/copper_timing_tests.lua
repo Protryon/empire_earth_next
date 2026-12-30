@@ -158,4 +158,44 @@ check(true, {era=ERA.bronze, stock={food=1584,wood=0,stone=0,gold=844,iron=844}}
 function B.has_later_requests() return true end
 home = false
 check(false, {now=2400000})
+-- A site search can run out of work on the first review. A later
+-- review can request one actual building. A new age still needs a
+-- producer and the prerequisite to be complete.
+do
+    home, count, dropped = true, 0, 0
+    local view = {time=60000, era=ERA.bronze, epoch=3, enemies={{epoch=4}},
+        stock={food=9, wood=450, stone=0, gold=0, iron=0}, boats=0, army_count=3}
+    local m = {spears={}, t={personality={demand_split=true}, epoch_end=12, behavior={}, cheats={}}}
+    local civ = CIV.state(m)
+    civ.next_garrison, civ.next_repair, civ.next_fortress = 5000000, 5000000, 5000000
+    local missing, available, searches, requested = 1, false, 0, 0
+    function ai.epoch(id) return {id=id, required_sol=2, current_sol=2-missing, cost=bill} end
+    function ai.techs()
+        return {{id=30,makes=T.C.barracks,counts_toward_epoch=true,producible=true,cost={wood=225}}}
+    end
+    function B.find_site()
+        searches = searches+1
+        if available then return 20, 30 end
+    end
+    function R.class_of() return {building=true} end
+    function P.request_building(_, _, name) assert(name == T.C.barracks) requested = requested+1 end
+    local function step(checked)
+        view.time = view.time+1000
+        civ.counts_checked = checked
+        R.begin_step(view)
+        P.upkeep(view, m)
+    end
+    step(true)
+    assert(civ.retry_sol and not civ.sol_requested and requested == 0)
+    local before = searches
+    available = true
+    step(false)
+    assert(searches == before, "do not spend the site budget every step")
+    step(true)
+    step(true)
+    assert(requested == 1 and civ.sol_requested and not civ.retry_sol and count == 0)
+    missing = 0
+    step(false)
+    assert(count == 1 and dropped == 2 and not civ.sol_requested)
+end
 print("Copper request timing, queues, catch-up, producer and other starts checked")

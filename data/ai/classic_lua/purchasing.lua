@@ -4216,8 +4216,9 @@ function P.meet_requirements(view, memory, n)
         end
     end
     if #entries == 0 then
-        print(string.format("classic_lua sol none epoch=%d n=%d", view.epoch, n))
-        return
+        print(string.format("classic_lua sol none epoch=%d n=%d budget=%d", view.epoch, n,
+            R.site_budget_spent() and 1 or 0))
+        return false
     end
     table.sort(entries, function(a, b)
         if a.total ~= b.total then
@@ -4250,6 +4251,7 @@ function P.meet_requirements(view, memory, n)
             P.request_unit(view, memory, t.makes, 1)
         end
     end
+    return true
 end
 
 function P.future_research(view, memory)
@@ -4506,12 +4508,20 @@ local function attempt_advance(view, memory)
         if memory.spears and view.era == ERA.copper then
             P.prepare_bronze(view, memory)
         end
-        if not civ.sol_requested and (by_state or civ.enabled_advance) then
-            P.meet_requirements(view, memory, missing)
-            civ.sol_requested = true
+        -- A site search may have exhausted this step's work allowance
+        -- before reaching an available building. Resume on a fresh
+        -- building review. Do not duplicate a successful request.
+        if not civ.sol_requested and (by_state or civ.enabled_advance)
+                and (not civ.retry_sol or civ.counts_checked) then
+            local found = P.meet_requirements(view, memory, missing)
+            if found and civ.retry_sol then
+                print(string.format("classic_lua sol retry epoch=%d n=%d", view.epoch, missing))
+            end
+            civ.sol_requested = found or not by_state
+            civ.retry_sol = not civ.sol_requested or nil
         end
     elseif has_epoch_producer() then
-        civ.sol_requested = false
+        civ.sol_requested, civ.retry_sol = false, nil
         P.drop_units(view, memory, nxt)
         P.drop_buildings(view, memory, nxt)
         if T.cheat(memory, "catchup") and view.epoch > max_human_epoch(view) then
