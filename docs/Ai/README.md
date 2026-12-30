@@ -10,6 +10,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Run a local duel](CLASSIC_LOCAL_DUEL.md) from Prehistoric or replay a verified position.
 * [Verify profile-guided builds on matched games](CLASSIC_GUIDED_BUILDS.md).
 * [Compare strategies across maps and rolls](CLASSIC_ROLL_PROTOCOL.md).
+* [Check which economy and tactics ideas already failed](CLASSIC_ECON_TACTICS_TRIALS.md) and play your own version against Classic.
 * [See which conclusions depend on one match](CLASSIC_ROLL_INFLUENCE.md).
 * [See what one extra random draw changes](CLASSIC_RANDOM_DRAWS.md).
 * [Trace Yellow’s last attacks](CLASSIC_GAME_4.md) and [test replacements while saving](CLASSIC_PRESSURE_PILOTS.md).
