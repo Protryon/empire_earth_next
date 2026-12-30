@@ -146,6 +146,8 @@ their evidence. Each report links to its [result tables](results/).
 * [Track fewer repeated tree orders through to farm expansion](CLASSIC_CUTTER_TRANSFERS.md).
 * [Compare what the army and the next age cost together](CLASSIC_TRAINING_FORECAST.md).
 * [Pay for Musketeers and Grenadiers while the next age is pending](CLASSIC_GUN_UPGRADES.md).
+* [Check whether a town a full age ahead needs a larger home guard](CLASSIC_AGE_LEAD.md).
+* [Measure the metal that reached town after escorting a crew to a distant mine](CLASSIC_MINE_ESCORT.md).
 * [Follow the same workers after two deaths at a tree on 24 fresh maps](CLASSIC_MARKED_TREES.md).
 * [Find decisions that still run on a schedule](CLASSIC_STATE_STRATEGY.md).
 * [Follow the transfer of gold and iron sites in game seven](CLASSIC_GAME_7.md).
