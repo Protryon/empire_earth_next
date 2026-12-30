@@ -503,7 +503,7 @@ do
     jobs.wanted.food, jobs.wanted.wood = 1, 1
     records[301], records[308] = {built=false}, {kind="iron"}
     local miner = {id=7, action="gather", target=308}
-    function ai.stop(ids) assert(ids[1] == 7) end
+    function ai.stop(ids) assert(ids[1] == 7); return "ok", "none", 1 end
     release(now, state, {[4]={id=4, action="build", target=301}, [7]=miner})
     assert(jobs.lists.idle[1] == 7)
     function R.find_resource_target() return nil end
@@ -539,7 +539,7 @@ do
             gathers={"iron","iron","iron","iron","iron"}, target={294,294,294,294,294},
             category={}, x={}, y={}, inside={}, waiting={}}
     end
-    function ai.stop() end
+    function ai.stop() return "ok", "none", 1 end
     function ai.gather(_, target) assert(target == 350) return "ok" end
     function R.find_forest_target() return {id=350, kind="wood"} end
     package.loaded["classic_lua.ferry"] = {busy=function() return false end, due=function() return false end}

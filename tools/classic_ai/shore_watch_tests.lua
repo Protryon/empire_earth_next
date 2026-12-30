@@ -220,7 +220,7 @@ local function release(now, crossing)
     state.lists.wood = {3, 4}
     state.wanted.iron = 1
     local stopped = {}
-    ai.stop = function(ids) stopped[#stopped+1] = ids[1] end
+    ai.stop = function(ids) stopped[#stopped+1] = ids[1]; return "ok", "none", 1 end
     rebalance({time=now}, m, {[3]={action="gather"}, [4]={action="gather"}})
     return table.concat(stopped,",")
 end

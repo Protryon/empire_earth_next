@@ -124,4 +124,53 @@ do
     assert(not moved)
 end
 
+-- Use the real resource caches. A stop can happen after the first
+-- occupancy query and before another worker chooses a destination.
+do
+    local function helper(parent, name)
+        for i=1,math.huge do
+            local key, fn = debug.getupvalue(parent, i)
+            assert(key, name)
+            if key == name then return fn end
+        end
+    end
+    local economy = require("classic_lua.econ")
+    local rebalance = helper(helper(economy.update, "assign_gatherers"), "rebalance")
+    local view = {time=9000}
+    for _, result in ipairs({{"refused",0}, {"ok",0}, {"ok",1}}) do
+        local ok = result[2] == 1
+        R.begin_step(view)
+        local m = {t={personality={moves_per_cycle=2}}, field_trips={[12]=316}}
+        local rm = R.state(m)
+        rm.lists.iron, rm.wanted.food = {11,12}, 1
+        rm.mine_orders = {[11]=316,[12]=316}
+        local stopped = 0
+        ai.gatherers = function() return {[316]=2}, {[11]=316,[12]=316} end
+        ai.stop = function(ids)
+            assert(#ids==1 and ids[1]==12)
+            stopped = stopped + 1
+            return result[1], "none", result[2]
+        end
+        ai.unit = function(id)
+            if id==316 then return {id=id, kind="iron"} end
+            if stopped>0 and ok then return {id=id, action="idle"} end
+            return {id=id, action="gather", target=316}
+        end
+        assert(R.gatherers(316)==2 and R.unit(12).action=="gather")
+        local worker = ai.unit(12)
+        rebalance(view, m, {[12]=worker})
+        assert(stopped==1 and rm.mine_orders[11]==316)
+        if ok then
+            assert(worker.action=="idle" and R.unit(12).action=="idle")
+            assert(not rm.mine_orders[12] and not m.field_trips[12])
+            assert(rm.lists.idle[1]==12 and #rm.lists.iron==1 and R.gatherers(316)==1)
+            assert(R.send_to_gather(m, 12, {kind="food", id=99}))
+            assert(R.gatherers(316)==1 and R.gatherers(99)==1)
+        else
+            assert(worker.action=="gather" and rm.mine_orders[12]==316 and m.field_trips[12])
+            assert(#rm.lists.idle==0 and #rm.lists.iron==2 and R.gatherers(316)==2)
+        end
+    end
+end
+
 print("Classic crew and mine handoff checks passed")
