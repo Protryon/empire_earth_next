@@ -263,6 +263,21 @@ for _, reason in ipairs({"twice", "loss", "busy", "started", "refused", "new", "
     end
 end
 
+-- A helper who finished the approach to a University can return to
+-- the Town Center before the next construction survey. The assignment
+-- stays exclusive for the step in which it was issued.
+reset()
+local helper_worker = worker(1)
+local university = site(302,C.university,66,44)
+local center = site(303,C.town_center,70,50,true)
+assert(P.send_crew(view,m,{1},ai.repair,university.id)=="ok")
+assert(not B.builder_clear(m,helper_worker,center))
+step(2000)
+assert(not B.builder_clear(m,helper_worker,center))
+helper_worker.action, helper_worker.target = "idle", nil
+step(3000)
+assert(B.builder_clear(m,helper_worker,center))
+
 -- A second failed journey to the same untouched Granary or mineral
 -- drop releases that site. Its individual plots cannot be cancelled.
 for _, class in ipairs({C.granary,C.settlement,C.town_center,C.farm,C.robotic_farm}) do

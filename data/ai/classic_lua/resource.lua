@@ -1183,6 +1183,17 @@ local function active_site(memory, trip, w)
     return b
 end
 
+function M.builder_busy(memory, worker)
+    local trip = memory.field_trips and memory.field_trips[worker.id]
+    if not trip then return false end
+    -- A helper can finish a short visit between two construction
+    -- surveys. Do not keep an idle citizen out of the next repair.
+    if trip.kind == "foundation" and trip.start < sStep.time then
+        return active_site(memory, trip, worker) ~= nil
+    end
+    return true
+end
+
 function M.check_field_trips(memory, now, check)
     prune_losses(memory, now)
     local trips = memory.field_trips

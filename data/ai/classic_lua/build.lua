@@ -262,7 +262,7 @@ local function builder_range2(memory, b, active)
 end
 
 local function approach_clear(memory, w, b, active)
-    return (active or not memory.field_trips or not memory.field_trips[w.id])
+    return (active or not R.builder_busy(memory, w))
         and R.field_trip_clear(memory, w, b) and not R.tower_risk(memory, w, b, true)
 end
 
