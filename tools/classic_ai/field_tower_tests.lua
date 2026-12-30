@@ -241,6 +241,26 @@ do
     local function choose() return B.outpost_site(view,memory,tower) end
     local x, y, id = choose()
     assert(id==71 and x==38 and y==19, "cover the nearest front from the enemy side")
+    memory.spears, memory.t.personality.demand_split = {}, true
+    ai.build = function(ids, class, bx, by)
+        assert(class==tower and #ids==1)
+        placed={bx,by}
+        return "ok","none",1,77
+    end
+    local function next_order(...)
+        R.begin_step(view)
+        check(...)
+    end
+    crew=true
+    next_order(38,19,17)
+    next_order(4,7,nil,4,7)
+    memory.t.deathmatch=true
+    next_order(6,8,17)
+    memory.t.deathmatch=false
+    local prior=R.of_type
+    R.of_type=function() return {} end
+    next_order(6,8,17)
+    R.of_type=prior
     objects[73].range = 600
     x,y,id=choose()
     assert(id==72, "a range improvement now reaches the gold")
