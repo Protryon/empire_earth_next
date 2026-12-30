@@ -3662,7 +3662,6 @@ function P.walls(view, memory)
         w.next_time = view.time + 30000
         local run, town = W.survey(view, memory, w, line_ready)
         if run and build_wall(view, memory, w, run) then
-            w.size, w.runs = 1, {}
             W.add_walls(view, memory, town)
         end
     else

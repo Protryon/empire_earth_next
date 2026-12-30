@@ -148,15 +148,20 @@ assert(#orders == 0)
 step(90000)
 assert(#orders == 1)
 
+local function pending_alternatives()
+    local queue = memory.walls.queue
+    return #(queue[#queue] and queue[#queue].runs or {})
+end
+
 -- A crossing between two shores can fit a wall with no room for
 -- a gate. A fallback also needs five consecutive level tiles.
 for _, n in ipairs({2, 4, 18}) do
     start()
     length, runs[79] = n, false
     step(30000)
-    assert(#memory.walls.runs == 1, "expected an alternative across the route")
+    assert(pending_alternatives() == 1, "expected an alternative across the route")
     for i = 2, 9 do step(i * 30000) end
-    assert(#orders == 0 and used == 0 and #memory.walls.runs == 0, "closed the town's own crossing")
+    assert(#orders == 0 and used == 0 and pending_alternatives() == 0, "closed the town's own crossing")
 end
 
 start()
@@ -169,12 +174,38 @@ assert(#orders == 1 and remembered == 1, "five level tiles can take a gate")
 start()
 R.state(memory).centres = {{x=104, y=79}}
 step(30000)
-assert(#memory.walls.runs == 1)
+assert(pending_alternatives() == 1)
 covered = function() return false end
 for i = 2, 9 do step(i * 30000) end
-assert(#orders == 0 and #memory.walls.runs == 0)
+assert(#orders == 0 and pending_alternatives() == 0)
 covered = function() return true end
 for i = 10, 18 do step(i * 30000) end
+assert(#orders == 1 and orders[1] == 79)
+
+-- A line near a resource can still be safe when the preferred stretch
+-- beside it is under attack. Do not discard it until a crew commits.
+start()
+R.state(memory).centres = {{x=104,y=75}}
+runs[80] = true
+danger = {x=114,y=80}
+for i=1,9 do step(i*30000) end
+assert(#orders == 1 and orders[1] == 79, "lost a safe alternative to an unsafe preferred line")
+
+-- An interrupted plan keeps both its progress and its alternatives.
+-- A new route to another enemy starts at its own first width.
+start()
+R.state(memory).centres = {{x=104,y=75}}
+for i=1,3 do step(i*30000) end
+local queue = memory.walls.queue
+local pending = queue[#queue]
+assert(pending.size == 4 and #pending.runs == 1)
+view.enemies[2] = {player=2,town_x=105,town_y=91}
+queue[#queue+1] = {unit=1,enemy=2}
+step(120000)
+assert(queue[#queue].size == 2 and pending_alternatives() == 0)
+for i=5,12 do step(i*30000) end
+assert(#orders == 0 and queue[#queue] == pending and pending.size == 4)
+for i=13,18 do step(i*30000) end
 assert(#orders == 1 and orders[1] == 79)
 
 -- If fighting shifts after placement, a replacement worker at the far

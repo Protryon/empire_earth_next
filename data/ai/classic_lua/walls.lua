@@ -65,7 +65,7 @@ end
 local function state(memory)
     local w = memory.walls
     if w == nil then
-        w = {queue = {}, next_time = 0, size = 1, runs = {}, plan = nil, gate_x = 0, gate_y = 0, seen = {}}
+        w = {queue = {}, next_time = 0, plan = nil, gate_x = 0, gate_y = 0, seen = {}}
         memory.walls = w
     end
     return w
@@ -329,7 +329,6 @@ local function plan_wall(view, memory, w, way, ux, uy, line_ready)
             end
             if best ~= nil then
                 runs[#runs + 1] = best
-                w.runs = {}
             else
                 for _, st in ipairs(stretches) do
                     local key = run_key(st)
@@ -366,7 +365,7 @@ local function plan_wall(view, memory, w, way, ux, uy, line_ready)
     return nil
 end
 
--- ChooseRunNearGates: the affordable run nearest a gate, else nearest the town
+-- Choose the affordable alternative nearest a gate, else nearest the town.
 local function run_near_gates(view, memory, w, line_ready)
     local runs = w.runs
     local tx, ty = R.town(view)
@@ -388,18 +387,8 @@ local function run_near_gates(view, memory, w, line_ready)
         end
         return a.ax * 65536 + a.ay < b.ax * 65536 + b.ay
     end)
-    local i = 1
-    while i <= #runs do
-        local r = runs[i]
-        local ready, why = line_ready(view, memory, r)
-        if ready then return r end
-        if why == "unsafe" then
-            -- A new survey can find it again once the fighting moves on.
-            w.seen[run_key(r)] = nil
-            table.remove(runs, i)
-        else
-            i = i + 1
-        end
+    for _, r in ipairs(runs) do
+        if line_ready(view, memory, r) then return r end
     end
     return nil
 end
@@ -468,7 +457,12 @@ function M.survey(view, memory, w, line_ready)
         way = the_way(q.unit, u.x, u.y, ex, ey)
         src = "cells"
     end
-    if w.size == 1 then
+    -- Another town can add a request while this one is in progress.
+    -- Keep the next width and the unused stretches with their route.
+    if not q.size then
+        q.size, q.runs, q.seen = 1, {}, {}
+    end
+    if q.size == 1 then
         print(string.format("classic_lua wall.way %s tiles=%d", src, #way))
     end
     if #way < 10 then
@@ -479,15 +473,13 @@ function M.survey(view, memory, w, line_ready)
         w.next_time = view.time + 5000
         return
     end
-    local r = plan_wall(view, memory, w, way, u.x, u.y, line_ready)
+    local r = plan_wall(view, memory, q, way, u.x, u.y, line_ready)
     if r ~= nil then
-
         return r, q.unit
     end
-    w.size = w.size + 1
-    if w.size > 9 then
-        w.size = 1
-        return run_near_gates(view, memory, w, line_ready), q.unit
+    q.size = q.size + 1
+    if q.size > 9 then
+        return run_near_gates(view, memory, q, line_ready), q.unit
     end
     q.way = way
     w.queue[#w.queue + 1] = q
