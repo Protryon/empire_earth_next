@@ -144,3 +144,17 @@ stone it consumes and whether a gate lets the crew keep working.
 shows four regular attack requests from each computer player. Red
 marched twice with a combined 22 soldier appearances, Yellow four
 times with 62. Count raids and other missions separately.
+
+### Repeating the three forward orders with the second tower rule
+
+With `c6a24df36b` the same Blue script got all three orders accepted.
+Yellow's towers killed the five builders between minutes 66.5 and 67.2.
+The foundations at (64,105), (67,102) and (70,99) fell unfinished at
+73.57, 66.59 and 73.39. At 80 Yellow had collected 13,704 metal and
+was in Bronze. At 100 Yellow had 56 assigned miners and 15 towers.
+Blue's script stalled at Copper, so compare the opening and the
+construction response only. The script cannot stand in for a human
+who can change the attack after losing those builders.
+
+[New tower traces](CLASSIC_TOWER_HISTORY.md) make it possible to
+follow upgraded guards in future playtests.
