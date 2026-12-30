@@ -550,15 +550,25 @@ M.update_wanted = update_wanted
 -- RebalanceGatherers: the builders done with their building freed; up to moves_per_cycle gatherers of a resource
 -- more than one over its wanted count freed while another resource is short
 
+-- A worker stays on the current job until the engine accepts the stop.
+-- Release the placement, trip and cached record together so the next
+-- assignment in this pass can see the newly available place.
+local function stop_worker(memory, rm, id, u)
+    local code, _, sent = R.return_crew(memory, {id})
+    if code ~= "ok" or sent ~= 1 then return false end
+    R.touch(id)
+    R.add_idle(rm, id)
+    u.action = "idle"
+    return true
+end
+
 local function rebalance(view, memory, records)
     local rm = R.state(memory)
     for id, u in pairs(records) do
         if u.action == "build" and u.target ~= nil then
             local b = R.unit(u.target)
             if b == nil or (b.built and (b.hp or 0) >= (b.hp_max or 0)) then
-                ai.stop({id})
-                R.add_idle(rm, id)
-                u.action = "idle"
+                stop_worker(memory, rm, id, u)
             end
         end
     end
@@ -598,9 +608,7 @@ local function rebalance(view, memory, records)
                     u.released = {kind=r, crew=#rm.lists[r], wood=#wood, tail=last and last.action or "none"}
                 end
             end
-            ai.stop({id})
-            R.add_idle(rm, id)
-            u.action = "idle"
+            if not stop_worker(memory, rm, id, u) then break end
             moves = moves + 1
         end
     end
