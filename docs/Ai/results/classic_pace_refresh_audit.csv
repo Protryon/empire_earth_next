@@ -1,0 +1,17 @@
+seed,seat,policy,swaps,buildings,retired,stale_queue,valid,rejected
+56001,2,previous,6,57,18,1,21,0
+56001,2,current,3,26,0,0,13,0
+56002,2,previous,7,88,17,4,16,0
+56002,2,current,6,75,0,0,12,0
+56006,2,previous,6,59,17,1,14,0
+56006,2,current,7,78,0,0,12,0
+56007,1,previous,5,64,17,2,13,0
+56007,1,current,5,63,0,0,13,0
+56009,2,previous,7,79,20,1,22,0
+56009,2,current,2,11,0,0,18,0
+56012,1,previous,5,57,17,0,13,0
+56012,1,current,4,44,0,0,10,0
+56014,2,previous,5,70,16,4,13,0
+56014,2,current,5,70,0,0,18,0
+56019,2,previous,5,67,18,4,13,0
+56019,2,current,5,63,0,0,16,0

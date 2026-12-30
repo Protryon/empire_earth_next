@@ -163,6 +163,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Follow tower completions and hits through age upgrades](CLASSIC_TOWER_HISTORY.md).
 * [Cover an empty mine and follow both towns’ deliveries from the same patch](CLASSIC_EMPTY_MINES.md).
 * [Read tower range, crew exposure and the stone to cover a mine](CLASSIC_GUARD_REPORTS.md).
+* [Refresh the tower plan when a guard changes class](CLASSIC_TOWER_REFRESH.md).
 * [Send a formed army from Copper when the town can cover it](CLASSIC_COLUMN_READINESS.md).
 * [Check when a land army should keep moving after a fight](CLASSIC_ATTACK_ROUTES.md).
 * [Check quarry staffing, earlier claims and second towers](CLASSIC_QUARRY_GUARDS.md).
