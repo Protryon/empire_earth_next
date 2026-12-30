@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Open a distant mine with a paid tower](CLASSIC_EMPTY_MINES.md) | `58919375b5`, `dcbaf5c0b1` | 24 maps. At the first sites, attributed metal rose from 594 to 8,199 and the opponent’s fell from 3,670 to zero. Nearby citizen deaths rose from zero to 20. | Default on a spare construction pass. Eleven of 12 changed seats already won. No change in final results. |
 | [Limit surplus wood trips](CLASSIC_SURPLUS_WOOD.md) | `7b859b91ac` | 24 maps. Woodcutter deaths 4,561 → 1,636. Idle deaths 1,598 → 2,298. Net spending +990 mean and +437 median. | Default at 10,000 wood. Keep working on idle safety. 18 wins, 19 losses and 11 open. |
 | [Stay on the nearer attack route](CLASSIC_NEAR_TARGETS.md) | `eff3196c5f` | 24 new maps. Rapid reversals 213 → 107. First matched groups lost 84 fewer soldiers in ten minutes. All departures lost 126 more. | Default for regular land attacks. Four maps improved, two worse, 18 tied. |
 | [Reinforce a worked frontier mine](CLASSIC_SECOND_TOWERS.md) | `4c0945e255`, `a19c9d83ca` | In 19 full forty-minute windows, nearby deaths fell from 126 to 90 including miners from 39 to 21. The 24-map comparison ended one better, 19 tied and four worse. | Default after regular sites fail. Watch lost opportunities for ordinary towers and military exchange. |

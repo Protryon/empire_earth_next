@@ -160,6 +160,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Guard working metal sites facing a rival town](CLASSIC_OUTPOST_TOWERS.md).
 * [Reinforce forward or repeatedly attacked metal deposits after ordinary tower sites fail](CLASSIC_SECOND_TOWERS.md).
 * [Follow tower completions and hits through age upgrades](CLASSIC_TOWER_HISTORY.md).
+* [Cover an empty mine and follow both towns’ deliveries from the same patch](CLASSIC_EMPTY_MINES.md).
 * [Send a formed army from Copper when the town can cover it](CLASSIC_COLUMN_READINESS.md).
 * [Check when a land army should keep moving after a fight](CLASSIC_ATTACK_ROUTES.md).
 * [Check quarry staffing, earlier claims and second towers](CLASSIC_QUARRY_GUARDS.md).

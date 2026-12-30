@@ -241,6 +241,16 @@ do
     ai.find_site = function(_,x,y,o) assert(o.max==0 and o.margin); return x,y end
     view.enemies={{town_x=92,town_y=20}}
     local function choose() return B.outpost_site(view,memory,tower) end
+    do
+        assert(not B.claim_site(view,memory,tower,target), "crew already working")
+        local prev=R.gatherers
+        R.gatherers=function()return 0 end
+        assert(B.claim_site(view,memory,tower,target))
+        B.tower_near=function()return true end
+        assert(not B.claim_site(view,memory,tower,target), "avoid a second foundation")
+        B.tower_near=function()return false end
+        R.gatherers=prev
+    end
     local x, y, id = choose()
     assert(id==71 and x==38 and y==19, "cover the nearest front from the enemy side")
     memory.spears, memory.t.personality.demand_split = {}, true
