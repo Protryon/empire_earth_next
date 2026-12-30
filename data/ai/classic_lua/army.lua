@@ -1433,6 +1433,7 @@ end
 
 local function set_place(g, task, x, y, radius, target)
     g.patrol_left = nil
+    g.approach = nil
     g.task = task
     g.x, g.y = x, y
     g.radius = radius or 0
@@ -2341,7 +2342,7 @@ end
 
 -- AssignLandTask: an attack (mission 0 or 2) goes for the target's territory (the weakest region first); else the
 -- defence ladder; else back to the rally point. A sea sub-group: AssignSeaTask
-local function assign_task(view, memory, g)
+local function assign_task(view, memory, g, fought)
     if M.home_task(view, memory, g) then return end
     if M.peace_task(view, memory, g) then return end
     if g.sea and g.goto_x ~= nil and not fleet_can_reach(g, g.goto_x, g.goto_y) then
@@ -2383,7 +2384,9 @@ local function assign_task(view, memory, g)
             end
         end
         if pick ~= nil then
+            if fought and M.reversal(g, pick) and M.on_course(memory, g) then return end
             g.mission = 2
+            g.previous_x, g.previous_y = g.last_x, g.last_y
             g.last_x, g.last_y = pick.x, pick.y
             set_place(g, "attack", pick.x, pick.y, 0, g.enemy)
             why = "territory"
@@ -2942,6 +2945,36 @@ local function record_march(g)
     end
 end
 
+-- A re-evaluation that simply alternates between the same two
+-- regions should respect a living objective the group is closing on.
+function M.reversal(g, pick)
+    -- Let the army turn back to a nearer target. Keep its course only
+    -- when the same two destinations would pull it farther away.
+    return g.last_x == g.x and g.last_y == g.y and g.previous_x == pick.x and g.previous_y == pick.y
+        and g.cx ~= nil and d2(g.cx, g.cy, g.x, g.y) < d2(g.cx, g.cy, pick.x, pick.y)
+end
+
+-- A skirmish on the road can end before the formation reaches
+-- its objective. Keep the route the group has just resumed. Give
+-- up if successive engagements leave it no closer, the site is
+-- cleared, or the commander has paused the operation.
+function M.on_course(memory, g)
+    if g.mission ~= 2 or g.task ~= "attack" or g.state ~= "moving"
+            or g.sea or g.air or g.cover_landing or g.wonder_id or not g.cx
+            or (g.enemy or 0) <= 0 or not memory.spears or not U.hire_for_jobs(memory)
+            or M.dispatch.home_under_attack(memory)
+            or not M.dispatch.objective_ready(memory, g.x, g.y) then return false end
+    local dist = d2(g.cx, g.cy, g.x, g.y)
+    if dist <= G.ARRIVE^2 then return false end
+    local prior = g.approach
+    if prior and g.x == prior.x and g.y == prior.y and dist >= prior.distance then return false end
+    if #ai.memory{player=g.enemy, buildings=true, near={g.x,g.y,4}, limit=1} == 0 then return false end
+    g.approach = {x=g.x,y=g.y,distance=dist}
+    print(string.format("classic_lua army.continue id=%d from=%d,%d at=%d,%d units=%d",
+        g.id,g.cx,g.cy,g.x,g.y,#g.units))
+    return true
+end
+
 local function update_groups(view, memory)
     local mem = army(memory)
     local returned
@@ -3012,7 +3045,7 @@ local function update_groups(view, memory)
                 if g.task == "attack" and M.made_peace(view, g.enemy) then
                     assign_task(view, memory, g)
                 elseif fought and not g.sea and g.mission ~= 3 then
-                    assign_task(view, memory, g)
+                    assign_task(view, memory, g, true)
                 elseif g.task == "attack" and g.state == "arrived" then
                     assign_task(view, memory, g)
                 elseif g.task == "defend" and g.mission ~= 3 and g.state ~= "fighting"
