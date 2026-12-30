@@ -44,3 +44,60 @@ a lost win, and new stalls after the opponent's town falls. Compare
 orders to the mirror. Record the time of the first changed command
 and who attacked whom when an order changes. A game with the same
 orders checks scope only. Keep the selected previous games separate.
+
+## Replays of earlier games
+
+The [six comparisons](results/classic_pace_patrol_cases.csv) start
+from Prehistoric. The `engage` rows use the patrol order. The
+`extra` rows try a wider search on its own. That version
+(`7bed7e4a35`) allows up to three exploring ships if enough idle
+warships are available. It keeps the normal attack behavior.
+
+| Map and changed seat | Original finish in minutes | Engage in range | Wider search |
+| --- | ---: | ---: | ---: |
+| 54002 second | 266.65 win | 174.10 win | 233.49 win |
+| 53822 first | 300 cap | 228.63 win | 300 cap |
+| 53812 second | 169.90 win | Same orders | |
+| 53824 second | 181.75 win | Same orders | |
+
+The original 53822 opponent spent at least its final 95.5 minutes
+without a land worker or building. There were still three Renaissance
+galleons when the patrol found them at 226.31. In the original game
+the first died at 226.41, a tower sank the second at 265.02, and one
+was still alive at the cap. In the replay the first changed order
+sent a Royal Galleon after 33563351. It sank all three between 226.38
+and 228.63. The wider search left the orders unchanged here. A ship
+was already close enough to shoot.
+
+For 54002 the two original players used `110c871f15` and
+`e654584445` in seat order. For the three 538xx games they used
+`cd72942ed4` and `80aaccac61`. Only the indicated player's
+`explore.lua` changed. On 53822 this means changing the older
+opponent in seat one of a saved comparison. Its staged script
+hashes differed in that one file. The executable, map, civilizations,
+upgrades and other player's scripts matched. Check simulation ticks
+up to the command change and reject a game where the other player
+moved differently first. The two patrols with a new order both
+survived. The kill count uses the victim's recorded last attacker
+after the patrol order, including following shots the ship took on
+its own. The first command and the end of each game are in simulation
+milliseconds. Selection for long finishes makes these games unsuitable
+for estimating how often the patrol helps.
+
+## Decision
+
+**Give the patrol the firing order.** Keep the current number of
+scouts. In both replays with several ships in reach, the patrol
+finished the job with one accepted attack order. These two selected
+games give direct evidence for a rare situation.
+
+All 36 fresh games completed without controller errors or differences
+in the frozen game inputs. In [all 24 seat comparisons](results/classic_pace_patrol_fresh.csv)
+the commands, finish times and results stayed identical. Nine maps
+ended in a win for one side. The other three reached the cap with at
+least 103 land workers on each side. None had a long naval search.
+The longest final run of consecutive half-minute samples with no
+land workers or buildings was six minutes on 54105. The
+`stranded_ms` fields give the time between the first and last such
+samples, a lower bound. The fresh games check scope and give no
+estimate of how well the new order works in a fight.

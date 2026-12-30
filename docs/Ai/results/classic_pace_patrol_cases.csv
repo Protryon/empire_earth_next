@@ -1,0 +1,7 @@
+variant,seed,seat,previous,current,previous_end_ms,current_end_ms,change_ms,previous_order,current_order,scout,scout_type,target,target_type,first_kill_ms,last_kill_ms,last_hit_count,losses
+engage,54002,2,win,win,15999161,10445936,10305089,move n=1 a=48 b=28 ids=36355c70 first=33565205 result=ok reason=none,attack n=1 a=16779732 b=0 ids=0d3388e5 first=33565538 result=ok reason=none,33565538,s10_dreadnought_battleship,16779732,s04_bronze_galley,10330568,10445765,7,0
+engage,53822,1,cap,win,18000252,13718021,13578542,,attack n=1 a=33563351 b=0 ids=ed4111c0 first=16786053 result=ok reason=none,16786053,s09_royal_galleon,33563351,s07_renaissance_battleship_galleon,13583045,13717964,3,0
+engage,53812,2,win,win,10193711,10193711,,,,,,,,,,,
+engage,53824,2,win,win,10905071,10905071,,,,,,,,,,,
+extra,54002,2,win,win,15999161,14009576,10710359,,explore n=1 a=0 b=0 ids=0a33842c first=33565537 result=ok reason=none,,,,,,,,
+extra,53822,1,cap,cap,18000252,18000252,,,,,,,,,,,
