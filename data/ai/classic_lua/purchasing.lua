@@ -3283,7 +3283,7 @@ local function retire_unstarted(view, memory, bm, ids, targets, done)
         local id = hit.abandon
         if id and not done[id] then
             local b = ai.unit(id)
-            if not b or b.player ~= memory.me or b.pending or R.builder_kind(memory, b.type, b) ~= "foundation" then
+            if not R.withdrawable(memory, b) then
                 hit.abandon = nil
             else
                 local busy = false

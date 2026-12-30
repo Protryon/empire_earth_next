@@ -890,7 +890,7 @@ local function find_granary_site(view, memory, backup)
         -- An older executable can accept the options and return only x,y.
         -- Keep its first valid site without reporting a made-up plot count.
         if sx and (not x or (n or 0) > (plots or 0)) and not R.danger_at(memory, sx, sy)
-                and not M.stalled_site(view, memory, C.granary, sx, sy) then
+                and not M.stalled_site(view, memory, C.granary, sx, sy) and not remote_blocked(memory,sx,sy) then
             if R.enemy_near(sx, sy) and (backup or fields_blocked(sx, sy)) then
                 blocked = true
                 return

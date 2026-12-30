@@ -1042,6 +1042,11 @@ local function unstarted(b)
     return b and b.id and not b.built and b.hp == 1
 end
 
+local function remote_site(memory, b)
+    return unstarted(b) and memory.town_x and memory.town_x >= 0
+        and not require("classic_lua.dispatch").in_core(memory, b.x, b.y)
+end
+
 function M.builder_kind(memory, class, site)
     if not class or not memory.cp or (memory.cp.era or 0) < ERA.copper then return end
     if class == "wall" or class:find("^b_wall_") or class:find("^b_gate_") then return "wall" end
@@ -1051,10 +1056,15 @@ function M.builder_kind(memory, class, site)
     -- A remote foundation that nobody has reached can draw an
     -- unlimited stream of replacement builders from home. Use the
     -- same trip and repeat-loss checks as a distant drop site.
-    if unstarted(site) and memory.town_x and memory.town_x >= 0
-            and not require("classic_lua.dispatch").in_core(memory, site.x, site.y) then
-        return "foundation"
-    end
+    if remote_site(memory, site) then return "foundation" end
+end
+
+-- Farm plots come with their Granary. A wall order covers a run of
+-- pieces. Only release a separately ordered, untouched foundation.
+function M.withdrawable(memory, b)
+    if not remote_site(memory, b) or b.pending or b.player ~= memory.me then return false end
+    local kind = M.builder_kind(memory, b.type, b)
+    return kind == "foundation" or kind == "drop" or (kind == "field" and b.type == C.granary)
 end
 
 function M.remember_builder(memory, id, b)
@@ -1108,7 +1118,7 @@ local function prune_losses(memory, now)
     if #losses == 0 then memory.builder_losses = nil end
 end
 
-local function failed_approach(memory, trip, now, recalled)
+local function failed_approach(memory, trip, now, site, recalled)
     local losses = memory.builder_losses or {}
     memory.builder_losses = losses
     local kind = trip.kind or "field"
@@ -1116,7 +1126,7 @@ local function failed_approach(memory, trip, now, recalled)
     -- through the first retry after the pause.
     local first_retry = now + (trip.detour and FIELD_REST_MS or 0)
     local hit = {site={kind=kind, x=trip.x, y=trip.y}, x=trip.px, y=trip.py, expires=first_retry + REPEAT_MS}
-    if kind == "foundation" then
+    if M.withdrawable(memory, site) then
         hit.site.id = trip.site
         -- A successful recall counts against this site only. It
         -- gives no evidence that other jobs use a dangerous road.
@@ -1127,7 +1137,7 @@ local function failed_approach(memory, trip, now, recalled)
         local same = same_work(kind, trip.x, trip.y, prev.site)
         local road = hit.x and prev.x and d2(hit.x, hit.y, prev.x, prev.y) <= 6 ^ 2
         if now < prev.expires and (same or road) then
-            if same and kind == "foundation" and prev.site.id == trip.site then
+            if same and hit.site.id and prev.site.id == trip.site then
                 hit.abandon = trip.site
             end
             hit.hold, prev.hold = true, true
@@ -1180,8 +1190,8 @@ function M.check_field_trips(memory, now, check)
                     -- A first shot can kill the worker between samples.
                     trip.px, trip.py = w.x, w.y
                     if trip.limit then trip.detour = d2(w.x, w.y, trip.x, trip.y) > trip.limit end
-                    if check and check(memory, w, b) and trip.kind == "foundation" then
-                        failed_approach(memory, trip, now, true)
+                    if check and check(memory, w, b) and M.withdrawable(memory, b) then
+                        failed_approach(memory, trip, now, b, true)
                     end
                 end
             end
@@ -1201,9 +1211,10 @@ function M.end_field_trip(memory, e, now)
     local trip = memory.field_trips[e.unit]
     memory.field_trips[e.unit] = nil
     if not trip or not e.killer or e.kind ~= "died" or now - trip.start > duration(trip) then return end
-    if trip.limit and not untouched_field(ai.unit(trip.site)) then return end
-    if trip.kind == "foundation" and not unstarted(ai.unit(trip.site)) then return end
-    failed_approach(memory, trip, now)
+    local b = trip.site and trip.kind ~= "wall" and ai.unit(trip.site)
+    if trip.limit and not untouched_field(b) then return end
+    if trip.kind == "foundation" and not unstarted(b) then return end
+    failed_approach(memory, trip, now, b)
     if not trip.detour then return end
     local delays = memory.field_delays or {}
     memory.field_delays = delays

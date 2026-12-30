@@ -261,6 +261,28 @@ for _, reason in ipairs({"twice", "loss", "busy", "started", "refused", "new", "
     end
 end
 
+-- A second failed journey to the same untouched Granary or mineral
+-- drop releases that site. Its individual plots cannot be cancelled.
+for _, class in ipairs({C.granary,C.settlement,C.town_center,C.farm,C.robotic_farm}) do
+    reset()
+    local b = site(311,class,66,71)
+    local withdraw = class ~= C.farm and class ~= C.robotic_farm
+    assert(R.withdrawable(m,b)==withdraw)
+    worker(1)
+    R.remember_builder(m,1,b)
+    lost(1,41000)
+    worker(2)
+    R.remember_builder(m,2,b)
+    lost(2,81000)
+    worker(3)
+    step(85000)
+    P.construct(view,m)
+    assert((units[311]==nil)==withdraw, class)
+end
+reset()
+assert(not R.withdrawable(m,site(301,C.granary,47,51)))
+assert(not R.withdrawable(m,site(302,"b_wall_bronze",68,76)))
+
 -- A University selected on top of a lost range would use the same
 -- dangerous approach. Pick a home alternative, allow builders already
 -- in the area and reopen long trips when the army holds the ground.
