@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Renew unpaid orders after a class upgrade](CLASSIC_CONVERSION_REQUESTS.md) | `adb6b8b308` | In eight selected replays 249 payments for retired classes fell to zero. On 24 new maps the median worker gain was 14.8 and average spending rose 1.4%. Food deposits fell 4%. | Default correction. Twenty wins, 21 losses, seven open. Check worker and field replacement during the next 20 minutes. |
 | [Open a distant mine with a paid tower](CLASSIC_EMPTY_MINES.md) | `58919375b5`, `dcbaf5c0b1` | 24 maps. At the first sites, attributed metal rose from 594 to 8,199 and the opponent’s fell from 3,670 to zero. Nearby citizen deaths rose from zero to 20. | Default on a spare construction pass. Eleven of 12 changed seats already won. No change in final results. |
 | [Limit surplus wood trips](CLASSIC_SURPLUS_WOOD.md) | `7b859b91ac` | 24 maps. Woodcutter deaths 4,561 → 1,636. Idle deaths 1,598 → 2,298. Net spending +990 mean and +437 median. | Default at 10,000 wood. Keep working on idle safety. 18 wins, 19 losses and 11 open. |
 | [Stay on the nearer attack route](CLASSIC_NEAR_TARGETS.md) | `eff3196c5f` | 24 new maps. Rapid reversals 213 → 107. First matched groups lost 84 fewer soldiers in ten minutes. All departures lost 126 more. | Default for regular land attacks. Four maps improved, two worse, 18 tied. |
