@@ -125,3 +125,115 @@ both substitutions produced the same observations. At minute
 town had 229 troops against 302, with 8.93 million strength
 against 6.59 million. It lost nine more citizens and 37 more
 troops. This three-player game is a separate check.
+
+## Decision on the fresh maps
+
+**Use the forecast for the ordinary land recruit.** It put a stronger
+army in the field during the next twenty minutes, raised production
+after removing growth in stores, and left the typical military
+exchange ahead. It did not consistently bring forward the next
+advance. Several towns suffered large late reversals. Do not read the
+one extra win as proof of a higher win rate.
+
+All [72 games](results/classic_pace_forecast_games.csv) at
+`e654584445` finished without a simulation error or a settings
+mismatch. At [150, 210 and 300 minutes](results/classic_pace_forecast_outcomes.csv)
+the two changed seats together recorded 8–10 with 30 open, 14–15
+with 19 open and 18–17 with 13 open. The final margin per map averaged
++2.1 percentage points. Three maps favored the candidate and two
+favored control, with a zero median. Omit any one map and the mean
+ranges from −2.2 to +6.5 points. The weakest six averaged −25 points.
+
+### More troops soon after the decision
+
+[First substitution](results/classic_pace_forecast_orders.csv)
+uses the same timing and payment conventions as the development
+games. Forty towns had five minutes of follow-up and 39 had twenty.
+
+| Time | Troops, mean / median change | Strength, mean / median change | Higher / lower strength | Gold paid for troops | Iron paid for troops |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 5 min | +2.5 / +1.5 | +12,917 / +1,778 | 22 / 3 | −28 | +170 |
+| 20 min | +10.9 / +7 | +107,559 / +70,913 | 27 / 10 | −20 | +277 |
+
+After twenty minutes the towns averaged 30 more gold in stock
+and 376 less iron. Both groups had the same number of towns in
+a later age. The typical effect was to put idle iron to work.
+[From the first changed order](results/classic_pace_forecast_windows.csv),
+mean troop count rose by 3.4 at five minutes and 11.6 at twenty.
+
+[Measured from game start](results/classic_pace_forecast_towns.csv),
+the army grew by 5.4 at minute 90 across 46 seats, and by 12.1 at
+minute 120 across 37 seats. The median difference at both times
+was zero. At 120, 16 had larger armies and 16 smaller ones. Land
+workers rose by 1.6 on average and deaths rose by 1.5.
+
+### Funding progress and military exposure
+
+Count [arrival at each age](results/classic_pace_forecast_advances.csv)
+at its first census through the common endpoint. The final column
+compares the mean elapsed minutes across all 48 pairs, counting each
+missing age at the pair's cutoff. Negative values mean earlier.
+A town can lose before either policy gets there.
+
+| Age | Control reached | Forecast reached | Time change |
+| --- | ---: | ---: | ---: |
+| Bronze | 44 | 44 | 0.00 |
+| Dark | 37 | 35 | +1.28 |
+| Middle | 31 | 32 | −1.64 |
+| Renaissance | 24 | 26 | −1.70 |
+| Imperial | 19 | 23 | −3.08 |
+| Industrial | 14 | 17 | −3.00 |
+
+Both missed Dark advances occurred in seats that lost under both
+policies. The 35 towns that reached Dark both ways averaged less
+than five seconds' difference. Individual reversals matter.
+On 54001 seat one the forecast replaced spear cavalry with phalanxes
+for an estimated 22 seconds' saving. Dark arrived two minutes earlier.
+Renaissance arrived 19.5 minutes later and the win became a loss.
+On 54009 seat two the first substitution also came while gold
+exceeded iron. A control win became an open game. These are reasons
+to test a separate iron surplus requirement.
+
+[Across fresh maps](results/classic_pace_forecast_summary.csv),
+food deposits rose 3.4%, gold 4.0% and iron 1.6%, while wood fell
+0.3%. Production less growth in stores rose 4.0%, up on 17 maps,
+flat on one and down on six. The mean gain was 4,797 and the median
+1,586. Omitting one map gave means from 3,748 to 5,572 and the
+weakest quarter averaged −4,396. [Actual payments](results/classic_pace_forecast_payments.csv)
+rose 3.8% across all items, 4.4% for soldiers, 5.7% for technology,
+7.1% for improvements and 6.8% for advances.
+
+[At the last common census](results/classic_pace_forecast_effects.csv)
+land workers rose 4.7% and citizen deaths fell 2.0%. The army
+was down 7.2% on average, with a median map difference of half
+a soldier lost. Strength fell 6.3% on average but rose on 15
+maps, with a median gain of 122,454. The mean change ranged from
+−367,773 to +66,496 after removing one map. On 54014 seat two the
+army fell from 15.01 million to 0.59 million strength at the cap.
+On 54009 seat two it fell from 363 troops to 36 at minute 245.
+
+The extra spending bought [more attacks](results/classic_pace_forecast_forces.csv).
+Departures rose from 288 to 305 and the troops sent from 4,652
+to 5,497, including soldiers who marched multiple times. The count
+of groups under twenty barely changed, 204 to 203. Military deaths
+rose from 16,109 to 17,680. Own losses at list prices rose 6.2%
+and enemy losses rose 8.0%. Raw exchange improved 639 on average
+and 748 at the median. Exchange relative to production after stock
+growth improved 313 on average and 835 at the median. Both mean
+gains can disappear when removing one map.
+
+[Worker order counts](results/classic_pace_forecast_stops.csv)
+use the same definitions as the [cutter study](CLASSIC_CUTTER_TRANSFERS.md).
+There were no open games at the cap where a player had neither
+workers nor buildings. In a completed game on 54002, seat two needed
+at least 102 minutes to finish an opponent in that state. Investigate
+how the winning force searches for survivors.
+
+### Other starts
+
+Use the same frozen scripts on Small Continental with Standard High
+resources, Medium difficulty and the candidate in seat one with
+visibility and garrison privileges disabled. For seeds 61421–61424
+start in Bronze, Middle, Renaissance and Nano respectively. All four
+games ran for sixty minutes without controller errors, with both
+players advancing by one age in each. These runs check compatibility.
