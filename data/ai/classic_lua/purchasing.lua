@@ -242,6 +242,23 @@ local function issue(view, purpose, action, ...)
     return code, reason, count, id
 end
 
+local function untouched_dock(memory, b)
+    return b and b.type == C.dock and b.player == memory.me and not b.built and b.hp == 1 and not b.pending
+end
+
+-- A shore may be accessible without a usable building position.
+-- Remember the worker's tile only for successful nearby assignments.
+local function watch_dock(view, memory, b, worker)
+    if not untouched_dock(memory, b) then return end
+    local u = R.unit(worker)
+    if not u or d2(u.x, u.y, b.x, b.y) > 4^2 then return end
+    local bm = B.state(memory)
+    bm.docks = bm.docks or {}
+    local last = bm.docks[b.id]
+    local same = last and last.worker == worker and last.x == u.x and last.y == u.y
+    bm.docks[b.id] = {worker=worker, x=u.x, y=u.y, sent=view.time, failed=same and last.failed or 0}
+end
+
 -- Dispatch checks the complete route before committing workers. A
 -- partial receipt does not identify which workers were reassigned.
 function P.send_crew(view, memory, ids, command, ...)
@@ -274,7 +291,9 @@ function P.send_crew(view, memory, ids, command, ...)
         R.crew_assigned(memory, ids, command == ai.garrison)
         if sent == 1 and memory.cp then
             if command == ai.repair then
-                R.remember_builder(memory, ids[1], R.unit(...))
+                local b = R.unit(...)
+                R.remember_builder(memory, ids[1], b)
+                watch_dock(view, memory, b, ids[1])
             elseif command == ai.build and foundation then
                 local class, x, y = ...
                 R.remember_builder(memory, ids[1], {type=class, x=x, y=y, id=foundation, hp=1})
@@ -3146,7 +3165,9 @@ function P.drop_buildings(view, memory, epoch)
     end
 end
 
--- StartBuilding: a site and a builder; -> whether the request is done
+-- Keep construction helpers local to P.construct. Lua limits the number
+-- of simultaneously active locals in the module.
+do
 
 local DROP_WITHOUT_BUILDER = {}
 -- A true result retires the request, including requests resolved
@@ -3310,6 +3331,46 @@ local function crowded_foundation(b, ids, targets)
     return near >= 8, near
 end
 
+local function exclude_site(view, bm, b)
+    local key = string.format("%s@%d,%d", b.type, b.x, b.y)
+    bm.stalls = bm.stalls or {}
+    bm.stalls[key] = {n = 2, t = view.time, class = b.type, x = b.x, y = b.y}
+end
+
+-- A builder travelling to a site can still be moving to a waypoint.
+-- Check reserved trips as well as current repair targets.
+local function release_foundation(view, memory, id, ids, targets, done)
+    for k, worker in ipairs(ids) do
+        local trip = memory.field_trips and memory.field_trips[worker]
+        if targets[k] == id or (trip and trip.site == id) then return false end
+    end
+    if issue(view, "abandon", ai.delete, {id}) ~= "ok" then return false end
+    done[id] = true
+    R.touch(id)
+    return true
+end
+
+-- A distant foundation can keep attracting replacements for an entire
+-- age. After two losses or recalls at that exact ID, let strategy pick
+-- another site. Never tear down work that another builder has reached.
+local function retire_unstarted(view, memory, bm, ids, targets, done)
+    if not memory.builder_losses then return end
+    for _, hit in ipairs(memory.builder_losses) do
+        local id = hit.abandon
+        if id and not done[id] then
+            local b = ai.unit(id)
+            if not R.withdrawable(memory, b) then
+                hit.abandon = nil
+            elseif release_foundation(view, memory, id, ids, targets, done) then
+                hit.abandon = nil
+                B.withdraw(memory, b)
+                exclude_site(view, bm, b)
+                print(string.format("classic_lua build.retire id=%d class=%s x=%d y=%d", id, b.type, b.x, b.y))
+            end
+        end
+    end
+end
+
 -- Require a full minute with eight builders on site and no progress
 -- beyond the initial hit point. Leave normal construction and repairs
 -- alone. Canceling the foundation releases the workers' gather goals.
@@ -3327,9 +3388,7 @@ local function check_storage(view, bm, ids, targets, done)
                 elseif issue(view, "abandon", ai.delete, {id}) == "ok" then
                     -- Reuse the existing ten-minute site exclusion. Let
                     -- the economy choose the next drop beside its patch.
-                    local key = string.format("%s@%d,%d", b.type, b.x, b.y)
-                    bm.stalls = bm.stalls or {}
-                    bm.stalls[key] = {n = 2, t = view.time, class = b.type, x = b.x, y = b.y}
+                    exclude_site(view, bm, b)
                     print(string.format("classic_lua build.blocked id=%d class=%s x=%d y=%d near=%d ms=%d",
                         id, b.type, b.x, b.y, near, view.time - since))
                 end
@@ -3339,11 +3398,32 @@ local function check_storage(view, bm, ids, targets, done)
     bm.blocked = waiting
 end
 
--- Update: every 3 s the first buildable request of each epoch to the current one (up to 4 tried; one started),
--- the builders every 2 minutes
--- CancelStalledBuilds: a builder waiting for its foundation's site to clear while another unit holds it (the record's
--- `stalled`): the foundation is deleted, its request put back at the front of its epoch's queue without a site (the
--- C++'s: FindSite picks another), the builder sent to the town centre; one builder at a time until none
+-- Count a failure once when a builder returns to idle without moving
+-- or adding a hit point. Leave an active or partly built Dock alone.
+local function check_docks(view, memory, bm, ids, targets, done)
+    if not bm.docks then return end
+    for _, id in ipairs(ai.keys(bm.docks)) do
+        local record = bm.docks[id]
+        local b, u = ai.unit(id), ai.unit(record.worker)
+        if done[id] or not untouched_dock(memory, b) or not u or u.x ~= record.x or u.y ~= record.y
+                or (u.target and u.target ~= id) then
+            bm.docks[id] = nil
+        elseif u.action == "idle" and not u.target then
+            if record.sent and view.time > record.sent then
+                record.failed, record.sent = record.failed + 1, nil
+            end
+            if not record.sent and record.failed >= 3 and release_foundation(view, memory, id, ids, targets, done) then
+                bm.docks[id] = nil
+                B.forbid_site(memory, C.dock, b.x, b.y)
+                print(string.format("classic_lua dock.unreachable id=%d x=%d y=%d worker=%d", id, b.x, b.y, u.id))
+            end
+        end
+    end
+    if not next(bm.docks) then bm.docks = nil end
+end
+
+-- A citizen can stall while another unit occupies a foundation.
+-- Cancel the order, let strategy pick a fresh site and send the worker home.
 local function cancel_stalled(view, memory)
     local bm = B.state(memory)
     for _, key in ipairs(ai.keys(bm.stalls or {})) do
@@ -3387,6 +3467,8 @@ local function cancel_stalled(view, memory)
             end
         end
     end
+    retire_unstarted(view, memory, bm, ids, cols.target, done)
+    check_docks(view, memory, bm, ids, cols.target, done)
     check_storage(view, bm, ids, cols.target, done)
 end
 
@@ -3540,6 +3622,7 @@ function P.construct(view, memory)
     end
     bm.next_update = view.time + 3000
 end
+end -- P.construct
 
 -- Walls and gates
 ----------------------------------------------------------------------------------

@@ -1038,16 +1038,37 @@ local function untouched_field(b)
         and (b.type == C.granary or b.type == C.farm or b.type == C.robotic_farm)
 end
 
-function M.builder_kind(memory, class)
+local function unstarted(b)
+    return b and b.id and not b.built and b.hp == 1
+end
+
+local function remote_site(memory, b)
+    return unstarted(b) and memory.town_x and memory.town_x >= 0
+        and not require("classic_lua.dispatch").in_core(memory, b.x, b.y)
+end
+
+function M.builder_kind(memory, class, site)
     if not class or not memory.cp or (memory.cp.era or 0) < ERA.copper then return end
     if class == "wall" or class:find("^b_wall_") or class:find("^b_gate_") then return "wall" end
     if memory.t.deathmatch then return end
     if class == C.granary or class == C.farm or class == C.robotic_farm then return "field" end
     if class == C.settlement or class == C.town_center then return "drop" end
+    -- A remote foundation that nobody has reached can draw an
+    -- unlimited stream of replacement builders from home. Use the
+    -- same trip and repeat-loss checks as a distant drop site.
+    if remote_site(memory, site) then return "foundation" end
+end
+
+-- Farm plots come with their Granary. A wall order covers a run of
+-- pieces. Only release a separately ordered, untouched foundation.
+function M.withdrawable(memory, b)
+    if not remote_site(memory, b) or b.pending or b.player ~= memory.me then return false end
+    local kind = M.builder_kind(memory, b.type, b)
+    return kind == "foundation" or kind == "drop" or (kind == "field" and b.type == C.granary)
 end
 
 function M.remember_builder(memory, id, b)
-    local kind = b and M.builder_kind(memory, b.type)
+    local kind = b and M.builder_kind(memory, b.type, b)
     if not kind or b.pending or (kind == "field" and not untouched_field(b)) then return end
     local w = M.unit(id)
     if not w then return end
@@ -1073,16 +1094,20 @@ local function same_work(kind, x, y, trip)
 end
 
 function M.builder_wait(memory, b, kind, active)
-    -- One distant helper at a time for nearby jobs. Extra citizens can
-    -- join from the site itself, including after a successful approach.
-    if not active and memory.field_trips then
-        for _, id in ipairs(ai.keys(memory.field_trips)) do
-            if same_work(kind, b.x, b.y, memory.field_trips[id]) then return true end
-        end
-    end
+    -- Keep normal crews for production buildings and towers until
+    -- a builder has actually had to turn back or died on approach.
+    local single = kind ~= "foundation"
     if memory.builder_losses then
         for _, hit in ipairs(memory.builder_losses) do
-            if hit.hold and same_work(kind, b.x, b.y, hit.site) and loss_active(hit, sStep.time) then return true end
+            if same_work(kind, b.x, b.y, hit.site) and loss_active(hit, sStep.time) then
+                if hit.hold then return true end
+                single = true
+            end
+        end
+    end
+    if single and not active and memory.field_trips then
+        for _, id in ipairs(ai.keys(memory.field_trips)) do
+            if same_work(kind, b.x, b.y, memory.field_trips[id]) then return true end
         end
     end
     return false
@@ -1097,7 +1122,7 @@ local function prune_losses(memory, now)
     if #losses == 0 then memory.builder_losses = nil end
 end
 
-local function note_builder_loss(memory, trip, now)
+local function failed_approach(memory, trip, now, site, recalled)
     local losses = memory.builder_losses or {}
     memory.builder_losses = losses
     local kind = trip.kind or "field"
@@ -1105,15 +1130,28 @@ local function note_builder_loss(memory, trip, now)
     -- through the first retry after the pause.
     local first_retry = now + (trip.detour and FIELD_REST_MS or 0)
     local hit = {site={kind=kind, x=trip.x, y=trip.y}, x=trip.px, y=trip.py, expires=first_retry + REPEAT_MS}
+    if M.withdrawable(memory, site) then
+        hit.site.id = trip.site
+        -- A successful recall counts against this site only. It
+        -- gives no evidence that other jobs use a dangerous road.
+        if recalled then hit.x, hit.y = nil, nil end
+    end
     for i = #losses, 1, -1 do
         local prev = losses[i]
         local same = same_work(kind, trip.x, trip.y, prev.site)
         local road = hit.x and prev.x and d2(hit.x, hit.y, prev.x, prev.y) <= 6 ^ 2
         if now < prev.expires and (same or road) then
+            if same and hit.site.id and prev.site.id == trip.site then
+                hit.abandon = trip.site
+            end
             hit.hold, prev.hold = true, true
             hit.expires, prev.expires = now + FIELD_REST_MS, now + FIELD_REST_MS
             if road then hit.road, prev.road = now + 120000, now + 120000 end
-            if same and road then table.remove(losses, i) end
+            -- Preserve the evidence for a different foundation on the
+            -- same road until we know whether its own crew succeeded.
+            if same and road and (not prev.site.id or prev.site.id == hit.site.id) then
+                table.remove(losses, i)
+            end
         end
     end
     if hit.hold then
@@ -1140,8 +1178,20 @@ local function active_site(memory, trip, w)
         return {x=trip.x, y=trip.y, type="wall"}
     end
     if not b or (b.built and b.hp == b.hp_max) or (b.player and b.player ~= memory.me) then return end
+    if trip.kind == "foundation" and not unstarted(b) then return end
     if trip.limit and not untouched_field(b) then return end
     return b
+end
+
+function M.builder_busy(memory, worker)
+    local trip = memory.field_trips and memory.field_trips[worker.id]
+    if not trip then return false end
+    -- A helper can finish a short visit between two construction
+    -- surveys. Do not keep an idle citizen out of the next repair.
+    if trip.kind == "foundation" and trip.start < sStep.time then
+        return active_site(memory, trip, worker) ~= nil
+    end
+    return true
 end
 
 function M.check_field_trips(memory, now, check)
@@ -1159,7 +1209,9 @@ function M.check_field_trips(memory, now, check)
                     -- A first shot can kill the worker between samples.
                     trip.px, trip.py = w.x, w.y
                     if trip.limit then trip.detour = d2(w.x, w.y, trip.x, trip.y) > trip.limit end
-                    if check then check(memory, w, b) end
+                    if check and check(memory, w, b) and M.withdrawable(memory, b) then
+                        failed_approach(memory, trip, now, b, true)
+                    end
                 end
             end
         end
@@ -1178,8 +1230,10 @@ function M.end_field_trip(memory, e, now)
     local trip = memory.field_trips[e.unit]
     memory.field_trips[e.unit] = nil
     if not trip or not e.killer or e.kind ~= "died" or now - trip.start > duration(trip) then return end
-    if trip.limit and not untouched_field(ai.unit(trip.site)) then return end
-    note_builder_loss(memory, trip, now)
+    local b = trip.site and trip.kind ~= "wall" and ai.unit(trip.site)
+    if trip.limit and not untouched_field(b) then return end
+    if trip.kind == "foundation" and not unstarted(b) then return end
+    failed_approach(memory, trip, now, b)
     if not trip.detour then return end
     local delays = memory.field_delays or {}
     memory.field_delays = delays
