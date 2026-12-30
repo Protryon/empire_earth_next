@@ -34,8 +34,8 @@ end
 function R.class_of(name) return assert(roster[name]) end
 function U.class_tech(_, name) return tech[name] end
 local tune = {epoch_count=15,personality={demand_split=true}}
-local function choose(favorite)
-    local memory = {cp={favorite_land=favorite}, t=tune}
+local function choose(favorite, plan)
+    local memory = {cp={favorite_land=favorite}, t=tune, spears=plan}
     logs = {}
     P.prefer_line(view, memory)
     assert(#logs == (memory.cp.favorite_land == favorite and 0 or 1))
@@ -87,4 +87,54 @@ for i, name in ipairs({"inf07_arquebus", "inf08_musketeer", "inf09_grenadier"}) 
     tech[name].producible, tech[name].obsolete = true, true
     assert(choose(culverin) == pikeman, "skip obsolete classes")
 end
+-- A batch costs 120 food either way. Use the spare iron if that
+-- brings the combined batch and advance forward at least 15 seconds.
+tune.epoch_end, tune.cheats = 14, {}
+view.era, view.epoch = ERA.bronze, 3
+view.stock = {food=220, wood=0, stone=0, gold=205, iron=220}
+view.income = {food=60, iron=60, gold=60}
+local goal = {cost={food=100, gold=100, iron=100}}
+local sites = {123}
+function U.producers(v, name, built)
+    assert(v == view and built and (name == pike or name == pikeman))
+    return sites
+end
+function ai.class(name) return roster[name] end
+function ai.epoch(e) assert(e == view.epoch + 1) return goal end
+roster[bow].cost = {food=30, gold=30}
+roster[pike].cost = {food=30, iron=30}
+roster[pikeman].cost = roster[pike].cost
+local function preferred() return choose(bow, {}) end
+assert(preferred() == pike and logs[1]:find("old=15 new=0", 1, true))
+view.stock.gold = 206
+assert(preferred() == bow, "no change for 14 seconds")
+view.stock.gold = 100
+view.stock.iron = 119
+assert(preferred() == bow, "cannot pay for four replacements")
+view.stock.iron = 220
+view.stock.food = 119
+assert(preferred() == bow, "food is also required")
+view.stock.food = 120
+view.income.food = 30
+assert(preferred() == bow, "waiting for food either way")
+view.income.food, view.income.gold = 0, 0
+assert(preferred() == bow, "neither plan can finish")
+view.stock.food = 220
+assert(preferred() == pike, "do not depend on income from a lost mine")
+view.stock.gold = 99
+assert(preferred() == bow, "still need gold with either recruit")
+view.stock.gold = 100
+sites = {}
+assert(preferred() == bow, "no finished producer")
+sites = {123}
+tech[pike].obsolete = true
+assert(preferred() == bow)
+tech[pike].obsolete = false
+tune.cheats.epochs = true
+assert(preferred() == bow)
+tune.cheats.epochs = false
+view.era, view.epoch = ERA.middle, 5
+assert(preferred() == pikeman)
+tune.epoch_end = view.epoch
+assert(preferred() == bow)
 say("Classic land recruit tests passed")
