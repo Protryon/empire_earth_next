@@ -594,28 +594,21 @@ local function choke_tower_site(view, memory, class)
     return nil
 end
 
--- A tower requested by the economy has a particular crew to protect.
--- A different drop site can become the builder's first choice while the
--- order waits, and the original crew may have moved on.
-local function crew_tower_site(view, memory, class, request)
-    if not request or view.era < ERA.copper or memory.t.deathmatch then return end
-    local tx, ty = R.town(view)
-    local u = R.unit(request)
-    if not tx or not u or R.gatherers(request) == 0 or not R.in_claim(view, memory, u.x, u.y)
-        or R.danger_at(memory, u.x, u.y) or not ai.reach(tx, ty, u.x, u.y) then
-        return
-    end
+local function guard_ring(view, memory, class, u, tx, ty, front)
     local info = R.class_of(class)
     local range = tower_layout_range(info)
     if range < 3 then return end
     local offset = (info.size or 0) // 2
     local spacing = T.b(memory, "tower_spacing_k") * range // 1000
-    -- Leave room for the miners. Prefer the town side of the patch.
+    -- Leave room for the miners. A tower facing the approach may
+    -- overlap an older tower that does not reach the mine itself.
+    if front then spacing = math.min(spacing, range) end
     local sites = {}
     for i, delta in ipairs({{3, 0}, {-3, 0}, {0, 3}, {0, -3}, {2, 2}, {-2, 2}, {2, -2}, {-2, -2}}) do
         local x, y = u.x + delta[1], u.y + delta[2]
         if x >= offset and y >= offset then
-            sites[#sites + 1] = {x = x - offset, y = y - offset, distance = d2(tx, ty, x, y), order = i}
+            local distance = front and d2(front.x, front.y, x, y) or d2(tx, ty, x, y)
+            sites[#sites + 1] = {x = x - offset, y = y - offset, distance = distance, order = i}
         end
     end
     table.sort(sites, function(a, b)
@@ -629,10 +622,82 @@ local function crew_tower_site(view, memory, class, request)
         if not M.tower_near(view, x, y, spacing * spacing) and not R.enemy_near(x, y)
             and not R.danger_at(memory, x, y) and ai.reach(tx, ty, x, y)
             and ai.find_site(class, x, y, {max = 0, margin = true}) then
-            print(string.format("classic_lua tower.guard target=%d site=%d,%d workers=%d", request, x, y,
-                R.gatherers(request)))
             return x, y
         end
+    end
+end
+
+-- A tower requested by the economy has a particular crew to protect.
+-- A different drop site can become the builder's first choice while the
+-- order waits, and the original crew may have moved on.
+local function crew_tower_site(view, memory, class, request)
+    if not request or view.era < ERA.copper or memory.t.deathmatch then return end
+    local tx, ty = R.town(view)
+    local u = R.unit(request)
+    if not tx or not u or R.gatherers(request) == 0 or not R.in_claim(view, memory, u.x, u.y)
+        or R.danger_at(memory, u.x, u.y) or not ai.reach(tx, ty, u.x, u.y) then
+        return
+    end
+    local x, y = guard_ring(view, memory, class, u, tx, ty)
+    if x then
+        print(string.format("classic_lua tower.guard target=%d site=%d,%d workers=%d", request, x, y,
+            R.gatherers(request)))
+        return x, y
+    end
+end
+
+local function covers_mine(towers, ore, offset)
+    for _, id in ipairs(towers) do
+        local tower = R.unit(id)
+        if tower and d2(ore.x, ore.y, tower.x + offset, tower.y + offset) * 10000 <= (tower.range or 0)^2 then
+            return true
+        end
+    end
+    return false
+end
+
+-- Protect a real investment even if the settlement was built beyond
+-- the initial claim. Prefer a mine close to a known enemy town. Before
+-- contact, put the tower on the side away from our own town.
+function M.outpost_site(view, memory, class)
+    local tx, ty = R.town(view)
+    if not tx then return end
+    local towers = R.of_type(class)
+    if #towers == 0 then return end
+    local offset = (R.class_of(class).size or 0) // 2
+    local sites = {}
+    for _, center in ipairs(R.state(memory).centres) do
+        if center.active then
+            for _, id in ipairs(center.u) do
+                local ore = R.unit(id)
+                if ore and (ore.kind == "gold" or ore.kind == "iron") and (ore.amount or 0) > 0
+                        and R.gatherers(id) > 0 and d2(tx, ty, ore.x, ore.y) >= 10^2
+                        and not covers_mine(towers, ore, offset) and R.drop_near(ore.x, ore.y, 3)
+                        and not R.danger_at(memory, ore.x, ore.y) and not R.enemy_near(ore.x, ore.y)
+                        and ai.reach(tx, ty, ore.x, ore.y) then
+                    local front = {id=id, ore=ore, x=2*ore.x-tx, y=2*ore.y-ty, home=d2(tx, ty, ore.x, ore.y)}
+                    for _, enemy in ipairs(view.enemies or {}) do
+                        if enemy.town_x and enemy.town_x >= 0 then
+                            local d = d2(enemy.town_x, enemy.town_y, ore.x, ore.y)
+                            if not front.distance or d < front.distance then
+                                front.x, front.y, front.distance = enemy.town_x, enemy.town_y, d
+                            end
+                        end
+                    end
+                    sites[#sites + 1] = front
+                end
+            end
+        end
+    end
+    table.sort(sites, function(a,b)
+        if a.distance ~= b.distance then return a.distance < b.distance end
+        if a.home ~= b.home then return a.home > b.home end
+        return a.id < b.id
+    end)
+    for i = 1, math.min(3, #sites) do
+        local site = sites[i]
+        local x, y = guard_ring(view, memory, class, site.ore, tx, ty, site)
+        if x then return x, y, site.id end
     end
 end
 

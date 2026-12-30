@@ -3084,13 +3084,18 @@ local function start_building(view, memory, req, epoch_queue)
     if #avail == 0 then
         return false
     end
-    local x, y, fid, help = req.x, req.y, nil, nil
+    local x, y, fid, help, post = req.x, req.y, nil, nil, nil
     if req.backup_of then
         local original = R.unit(req.backup_of)
         if original and (original.built or original.hp > 1) then return true, "original_active" end
         x, y = B.find_granary_site(view, memory, true)
     elseif x == 0 and y == 0 then
-        x, y = B.crew_tower_site(view, memory, class, req.guard)
+        if memory.spears and view.era >= ERA.stone and class == T.guard(view) and U.hire_for_jobs(memory) then
+            x, y, post = B.outpost_site(view, memory, class)
+        else
+            x = nil
+        end
+        if not x then x, y = B.crew_tower_site(view, memory, class, req.guard) end
         if not x and not req.guard and class == T.guard(view) then
             x, y = B.exposed_gate(view, memory, class)
         end
@@ -3140,6 +3145,10 @@ local function start_building(view, memory, req, epoch_queue)
             local ids = help and help > 0 and B.help_tower(view, memory, x, y, w.id, help) or {w.id}
             local code, reason, n, id = P.send_crew(view, memory, ids, ai.build, class, x, y)
             if code ~= "ok" then return false, reason end
+            if post then
+                print(string.format("classic_lua tower.outpost id=%d mine=%d site=%d,%d workers=%d",
+                    id, post, x, y, R.gatherers(post)))
+            end
             if #ids > 1 then
                 for i = 2, #ids do B.used(ids[i]) end
                 print(string.format("classic_lua tower.crew id=%d n=%d builders=%s", id, n, table.concat(ids, ",")))

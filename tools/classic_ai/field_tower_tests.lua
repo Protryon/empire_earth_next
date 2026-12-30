@@ -222,4 +222,37 @@ end
 assert(start(view, memory, {class=tower, x=0, y=0}, 1))
 assert(orders == 1 and #candidates == 3)
 assert(candidates[1].id == 23 and candidates[2].id == 24 and candidates[3].id == 25)
-print("Classic staffed farm tower site checks passed")
+-- Outposts use the actual tower range and the live crew. An occupied
+-- mine and nearby storage can lie outside the town's initial claim.
+do
+    local target = {id=71, kind="gold", amount=4000, x=36, y=20}
+    local second = {id=72, kind="iron", amount=3000, x=10, y=53}
+    objects[71], objects[72] = target, second
+    objects[73] = {id=73, x=29, y=19, range=500}
+    R.state(memory).centres = {{active=true, u={72,71}}}
+    R.of_type = function(c) assert(c==tower); return {73} end
+    R.gatherers = function(id) return id == 71 and 6 or 2 end
+    R.drop_near = function() return true end
+    R.enemy_near, R.danger_at = function() return false end, function() return false end
+    R.in_claim = function() return false end
+    B.tower_near = function() return false end
+    ai.find_site = function(_,x,y,o) assert(o.max==0 and o.margin); return x,y end
+    view.enemies={{town_x=92,town_y=20}}
+    local function choose() return B.outpost_site(view,memory,tower) end
+    local x, y, id = choose()
+    assert(id==71 and x==38 and y==19, "cover the nearest front from the enemy side")
+    objects[73].range = 600
+    x,y,id=choose()
+    assert(id==72, "a range improvement now reaches the gold")
+    view.enemies={}
+    x,y,id=choose()
+    assert(id==72 and x==9 and y==55, "before contact prefer the far side of the mine")
+    R.danger_at=function(_,_,sy) return sy==53 end
+    assert(not choose(), "no builders at an active fight")
+    objects[73].range, target.amount = 500, 0
+    assert(not choose(), "depleted mine")
+    target.amount=3000
+    R.drop_near=function() return false end
+    assert(not choose(), "no outpost yet")
+end
+print("Classic staffed farm and metal tower site checks passed")
