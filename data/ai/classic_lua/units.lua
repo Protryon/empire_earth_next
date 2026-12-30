@@ -35,13 +35,6 @@ function M.bind_tree(memory)
     sMemory = memory
 end
 
--- Discard both copies together. Keep the current decision on its
--- original tree. Reloading before the next step must get a fresh one.
-function M.refresh_tree(memory, view)
-    memory.tree = nil
-    sTree.refresh = view.time
-end
-
 -- (the copy as ai.techs packs it; false when it is not of this list of techs: the tables changed since the save)
 local function unpack_techs(list, saved)
     local rows = {}
@@ -87,19 +80,36 @@ function M.tree(view)
                 end
             end
         end
-        local upgrade = {}
+        local upgrade, changing = {}, {}
         for _, line in ipairs(lines) do
-            if line.researched then
+            if line.epoch <= view.epoch then
                 for _, pair in ipairs(line.conversions) do
                     local old, new = byClass[pair.from], byClass[pair.to]
-                    if old and old.obsolete and new then upgrade[pair.from] = pair.to end
+                    if line.researched and old and old.obsolete and new then
+                        upgrade[pair.from] = pair.to
+                    elseif not line.researched and old and not old.obsolete then
+                        changing[pair.from] = old.id
+                    end
                 end
             end
         end
-        sTree = {epoch = view.epoch, time = time, built = view.time, byClass = byClass, byId = byId, list = list, lines = lines, upgrade = upgrade,
-                 work = ai.used() - before}
+        sTree = {epoch = view.epoch, time = time, built = view.time, byClass = byClass, byId = byId,
+                 list = list, lines = lines, upgrade = upgrade, changing = changing, work = ai.used() - before}
     end
     return sTree
+end
+
+-- Only lines that can still change in this age need a live check.
+-- Keep this decision on a single tree. Expire the saved copy too so
+-- a reload before the next step will also see the finished upgrade.
+function M.retired(view, memory, name)
+    local id = sTree.changing and sTree.changing[name]
+    if not id then return false end
+    local live = ai.techs{id=id}[1]
+    if live and not live.obsolete then return false end
+    memory.tree = nil
+    sTree.refresh = view.time
+    return true
 end
 
 -- Follow only researched conversions to a trainable successor. A

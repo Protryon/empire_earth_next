@@ -1112,16 +1112,9 @@ local function start_production(view, memory, q, count, idle_only, reason)
     -- A paid line upgrade can finish between tree reads. Admission can
     -- still succeed for the old class, which would be refunded as soon
     -- as it reached the front. Keep this payment for the next request.
-    local tech = U.class_tech(view, q.class)
-    if tech and tech.id then
-        local now = ai.techs{id=tech.id}[1]
-        if not now or now.obsolete or now.available == false then
-            if not tech.obsolete and tech.available then
-                U.refresh_tree(memory, view)
-                print(string.format("classic_lua recruit.changed class=%s tech=%d orders=%d", q.class, tech.id, count))
-            end
-            return 0
-        end
+    if U.retired(view, memory, q.class) then
+        print(string.format("classic_lua recruit.changed class=%s orders=%d", q.class, count))
+        return 0
     end
     -- For a partial round of hires among idle centers, avoid sending
     -- citizens out beside visible enemies. Keep the same number of hires.
@@ -2277,6 +2270,16 @@ local function compare_line(view, memory, current)
 end
 
 function P.prefer_line(view, memory)
+    if memory.cp then
+        for _, key in ipairs({"favorite_land", "favorite_sea", "favorite_space"}) do
+            local previous = memory.cp[key]
+            local name = U.successor(previous)
+            if name then
+                memory.cp[key] = name
+                print(string.format("classic_lua army.favorite from=%s to=%s", previous, name))
+            end
+        end
+    end
     view.gun_infantry = P.gun_infantry(view)
     if view.gun_infantry and memory.cp then
         local previous = memory.cp.favorite_land
