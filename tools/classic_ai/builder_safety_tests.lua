@@ -468,6 +468,7 @@ end
 -- A worker reached the shore at (84,62) and kept returning to idle
 -- beside an untouched Dock at (86,61). Only repeated accepted attempts
 -- from the same tile that actually end idle should release this site.
+function ai.class() return {size=3} end
 for _, reason in ipairs({"idle","other","busy","reserved","moving","distant","started","refused","active","lost","pending","built"}) do
     reset()
     local d = site(403, C.dock, 86, 61)
@@ -503,4 +504,30 @@ for _, reason in ipairs({"idle","other","busy","reserved","moving","distant","st
         assert(B.stalled_site(view,m,C.dock,86,61) == retired,reason)
     end
 end
-print("Classic wall, field, Dock and drop-site builder safety checks passed")
+
+-- 56711 P1 sent the same worker repeatedly from (61,15) to a Navy
+-- Yard at (60,11). The worker was less than four tiles from the
+-- footprint. Keep ships, other classes and progressing sites intact.
+for _, test in ipairs({
+    {C.navy_yard, 61,15,1,true}, {C.navy_yard, 58,10,1,true},
+    {C.navy_yard, 61,15,2,false}, {C.navy_yard, 61,18,1,false},
+    {C.dock, 61,15,1,true}, {"s11_enterprise_aircraft_carrier",61,15,1,false},
+}) do
+    reset()
+    local class,x,y,hp,retired = table.unpack(test)
+    local b = site(403,class,60,11)
+    local u = worker(1,x,y)
+    for i=1,3 do
+        step(i*30000)
+        assert(P.send_crew(view,m,{u.id},ai.repair,b.id) == "ok")
+        u.target, u.action = nil,"idle"
+        if i == 3 then b.hp = hp end
+        step(view.time + 4000)
+        P.construct(view,m)
+        assert((units[b.id] == nil) == (retired and i == 3))
+    end
+    assert(B.stalled_site(view,m,class,60,11) == retired)
+    local other = class == C.navy_yard and C.dock or C.navy_yard
+    assert(not B.stalled_site(view,m,other,60,11))
+end
+print("Classic wall, field, port and drop-site builder safety checks passed")

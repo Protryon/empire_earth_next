@@ -243,7 +243,8 @@ local function issue(view, purpose, action, ...)
 end
 
 local function untouched_dock(memory, b)
-    return b and b.type == C.dock and b.player == memory.me and not b.built and b.hp == 1 and not b.pending
+    return b and (b.type == C.dock or b.type == C.navy_yard) and b.player == memory.me
+        and not b.built and b.hp == 1 and not b.pending
 end
 
 -- A shore may be accessible without a usable building position.
@@ -251,7 +252,13 @@ end
 local function watch_dock(view, memory, b, worker)
     if not untouched_dock(memory, b) then return end
     local u = R.unit(worker)
-    if not u or d2(u.x, u.y, b.x, b.y) > 4^2 then return end
+    if not u then return end
+    -- The location is the corner. A worker on the opposite shore
+    -- can stand next to a large yard and still be far from that tile.
+    local span = math.max(0, (R.class_of(b.type).size or 1) - 1)
+    local dx = math.max(b.x - u.x, u.x - b.x - span, 0)
+    local dy = math.max(b.y - u.y, u.y - b.y - span, 0)
+    if dx*dx + dy*dy > 4^2 then return end
     local bm = B.state(memory)
     bm.docks = bm.docks or {}
     local last = bm.docks[b.id]
@@ -3399,7 +3406,7 @@ local function check_storage(view, bm, ids, targets, done)
 end
 
 -- Count a failure once when a builder returns to idle without moving
--- or adding a hit point. Leave an active or partly built Dock alone.
+-- or adding a hit point. Leave active and partly built ports alone.
 local function check_docks(view, memory, bm, ids, targets, done)
     if not bm.docks then return end
     for _, id in ipairs(ai.keys(bm.docks)) do
@@ -3414,8 +3421,9 @@ local function check_docks(view, memory, bm, ids, targets, done)
             end
             if not record.sent and record.failed >= 3 and release_foundation(view, memory, id, ids, targets, done) then
                 bm.docks[id] = nil
-                B.forbid_site(memory, C.dock, b.x, b.y)
-                print(string.format("classic_lua dock.unreachable id=%d x=%d y=%d worker=%d", id, b.x, b.y, u.id))
+                B.forbid_site(memory, b.type, b.x, b.y)
+                print(string.format("classic_lua dock.unreachable id=%d x=%d y=%d worker=%d class=%s",
+                    id, b.x, b.y, u.id, b.type))
             end
         end
     end
