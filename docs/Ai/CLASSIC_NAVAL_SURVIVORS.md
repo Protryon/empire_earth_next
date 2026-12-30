@@ -139,8 +139,8 @@ Times are simulation minutes. The last row still needed over three
 hours of searching. For these [three targeted checks](results/classic_pace_search_ship.csv),
 use the same game inputs and opponent that produced the timeout. Compare
 `1088815175` with `9751d596b9` on the [older map](CLASSIC_REVIEW_MATCH.md)
-and `8a36485dd9` with `4e5c645e71` on the two
-[column trials](CLASSIC_COLUMN_READINESS.md). These are separate
+and `8a36485dd9` with `4e5c645e71` on the two land column trials.
+These are separate
 experiments on two simulator builds. Each changed only patrol behavior
 in the tested seat. The first different command on each map was either
 the training order or the patrol itself. All earlier simulation checks
