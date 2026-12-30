@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Build Fortresses for age requirements](CLASSIC_TOWN_READINESS.md#when-the-retry-succeeds-but-nothing-gets-built) | `545c6e2b41`, `6b37c99684` | Four diagnostic replays. Rotating reduced failed searches from 89 to 36. The construction fix sent four accepted builder orders. | Default. A correction to the order type. No win rate claim. |
 | [Advance on town readiness](CLASSIC_TOWN_READINESS.md) | `11ba718e26`, `2476f33c0c` | Prehistoric land starts. 21 wins, 16 losses and 11 open through 300 minutes. Median time ahead 10.28 age-minutes across 48 seats. | Default. Retry empty prerequisite searches. The full panel measures the age rule before the retry. |
 | [Include a cannon in a prepared attack](CLASSIC_FIRST_CANNON.md) | `a6b0bbfc83` | Sixteen matched attacks took 19 towers against six. Deaths to towers fell from 103 to 38. The 24-map margin stayed level and exchange fell in long games. | Default from Renaissance through Industrial. Keep the two-payment limit and the home alarm. |
 | [Pay for fielded gun infantry](CLASSIC_GUN_UPGRADES.md) | `bc5164b452`, `5c92e1dbdf` | Nine earlier purchases on 24 maps. Median wait 3.17 to 0.18 minutes. Three losses stayed open, one open game was lost. | Default through Industrial. Keep normal costs and a short hold during alarms. |

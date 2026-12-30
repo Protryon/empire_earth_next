@@ -295,3 +295,65 @@ request still suppresses duplicates. In the 54512 seat 1 replay,
 the search exhausted its work allowance at minute 90.43 and
 succeeded at 90.79. The comparison above predates this fix and the
 [paid cannon change](CLASSIC_FIRST_CANNON.md).
+
+## When the retry succeeds but nothing gets built
+
+On 54513 seat 1 the Renaissance town had to build two qualifying
+structures. At minute 159.52 the log said the retry had succeeded.
+There was no matching order for a citizen. A trace of the selected
+technology showed two attempts to train a Fortress. The producer
+list for technology 3072 names the two citizen classes. Fortresses
+have their own class category, so the ordinary building flag missed
+them. The [construction command](../../crates/ee_sim/src/ai/units_bind/orders.rs)
+accepts them through the land building check.
+
+Two changes to [purchasing](../../data/ai/classic_lua/purchasing.lua)
+are enabled together.
+
+* At `545c6e2b41`, when the site search runs out of probes without
+  finding a building, start the next review after the technology
+  that spent the last probe. Wrap around so every option gets a turn.
+  Clear that position after success or when the requirement is met.
+* At `6b37c99684`, include the citizen producers when choosing
+  between the construction and training queues. Keep the ordinary
+  building fallback. The [tests](../../tools/classic_ai/copper_timing_tests.lua)
+  cover repeat construction, blocked searches and a trained unit.
+
+### Selected replays
+
+Repeat four seats with known empty searches from the start of the
+game. The three rows in the [order counts](results/classic_pace_permits_orders.csv)
+are separate runs for each seat. All three use the original town
+readiness comparison with the same opponent. They isolate the fix
+before adding the paid cannon rule. The release includes both.
+Compare only through the earlier end of the three runs on each map.
+
+* `retry` restarts at the beginning of the list.
+* `rotate` resumes after the blocked candidate.
+* `build` also corrects construction routing.
+
+The [event times](results/classic_pace_permits_events.csv) are in
+milliseconds. An empty search tried to fill a missing requirement.
+A retry records which search produced an order. The queue, start
+and lost events cover Fortresses specifically. A start is an
+accepted build command. The train events come from a separate trace
+at minute 159.52 of the rotating search on 54513. Its preceding
+events agree with the uninstrumented run. Blank training counts
+indicate no such trace. An order, payment and arrival for the next
+age are three different events.
+
+Rotating the search reduced empty reviews from 89 to 36 across the
+four seats. All 105 age order, payment and arrival timestamps matched
+the original retry rule. Changing the queue then produced five
+Fortress requests and four accepted construction commands. On
+54512 the game ended before construction began.
+
+On 54513 the builders started at minutes 159.70 and 164.17. The town
+requested Imperial at 165.52 instead of 180.33 and arrived at 175.19
+instead of 192.29. Both structures were complete when lost at 166.94
+and 170.18. The early advantage lasted through the first Atomic age.
+By the end the corrected town was an age behind and had lost 43
+more citizens. The [four selected comparisons](results/classic_pace_permits_seats.csv)
+include a different map, 54511, that changed from open to won.
+These cases establish that the requests are now executable. They
+do not estimate a change in win rate.
