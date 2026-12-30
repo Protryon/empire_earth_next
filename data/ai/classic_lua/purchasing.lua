@@ -3674,8 +3674,22 @@ local function mining_surplus(stock, cost)
     return stock ~= nil and stock.food >= (cost.food or 0) + 150 and stock.wood >= (cost.wood or 0) + 100
 end
 
+-- One barracks order converts the whole line. Saving the last iron
+-- for the next age can leave the army a full generation behind.
+local function upgrades_guns(view, memory, t)
+    if not t.conversions or not view.era or view.era < ERA.imperial or view.era > ERA.industrial
+            or not U.hire_for_jobs(memory) then return false end
+    for _, pair in ipairs(t.conversions) do
+        if (pair.to == lines[ERA.imperial][1] or pair.to == lines[ERA.industrial][1])
+                and #R.of_type(pair.from) > 0 then return true end
+    end
+    return false
+end
+
 local function research_budget(view, memory, t, epoch, investment)
     local ok, why = P.can_afford(view, memory, t.cost or {}, 1, nil, epoch)
+    if investment and (why == "reserve_iron" or why == "reserve_food")
+            and upgrades_guns(view, memory, t) then return true end
     if ok or not investment or not view.income or (why ~= "reserve_food" and why ~= "reserve_wood") then
         return ok
     end
