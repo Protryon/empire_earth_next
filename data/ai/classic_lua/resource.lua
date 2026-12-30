@@ -1787,9 +1787,16 @@ local function report_guards(view, memory, over)
             end
         end
     end
-    print(string.format("classic_lua supply.guards class=%s price=%d stone=%d queued=%d count=%d towers=%s",
-        class, info.cost.stone or 0, ai.stock().stone, queued, #entries,
-        #entries == 0 and "-" or table.concat(entries, "/")))
+    -- The trace keeps 400 bytes of each line. Split the list even
+    -- when the current IDs and positions would fit a longer batch.
+    local size = 6
+    local parts = math.max(1, (#entries + size - 1) // size)
+    local stone = ai.stock().stone
+    for i = 1, parts do
+        local list = table.concat(entries, "/", (i-1)*size+1, math.min(i*size, #entries))
+        print(string.format("classic_lua supply.guards class=%s price=%d stone=%d queued=%d count=%d part=%d/%d towers=%s",
+            class, info.cost.stone or 0, stone, queued, #entries, i, parts, list ~= "" and list or "-"))
+    end
 end
 
 -- End-of-step snapshot. Read the same field exclusions and tower

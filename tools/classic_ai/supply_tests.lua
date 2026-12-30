@@ -94,21 +94,35 @@ assert(out[8]:find("vacant=1 partial=0 omitted=2", 1, true) and not out[8]:find(
 assert(R.farms(memory, true, 8)[1].id == 2 and #out == 8)
 view.guard_class = "tower"
 local plots = ai.units
-local ids = {21,22,23}
+local tower_ids = {21,22,23}
 ai.stock = function() return {stone=51} end
 ai.class = function(c) assert(c=="tower"); return {cost={stone=148}} end
-ai.units = function(q) if q.type=="tower" then return ids end return plots(q) end
+ai.units = function(q) if q.type=="tower" then return tower_ids end return plots(q) end
 ai.get = function(list)
-    assert(list==ids)
+    assert(list==tower_ids)
     return {x={25,30,26}, y={22,26,18}, built={true,false,true}, range={500,600,500}, attack={1,1,0}}
 end
 memory.bm={q={{},{ {class="tower"}, {class="other"} }}}
 R.supply(view,memory)
-assert(out[#out]=="classic_lua supply.guards class=tower price=148 stone=51 queued=1 count=3 towers="
+assert(out[#out]=="classic_lua supply.guards class=tower price=148 stone=51 queued=1 count=3 part=1/1 towers="
     .."21:25,22:500:armed/22:30,26:600:pending/23:26,18:500:idle",out[#out])
-ids={}
+tower_ids={}
 memory.bm=nil
 R.supply(view,memory)
-assert(out[#out]=="classic_lua supply.guards class=tower price=148 stone=51 queued=0 count=0 towers=-")
+assert(out[#out]=="classic_lua supply.guards class=tower price=148 stone=51 queued=0 count=0 part=1/1 towers=-")
 assert(not memory.bm)
+for i=1,13 do tower_ids[i]=1000000000+i end
+ai.get=function(list)
+    local a={x={},y={},built={},range={},attack={}}
+    for i in ipairs(list) do
+        a.x[i],a.y[i],a.built[i],a.range[i],a.attack[i]=999,999,false,1100,0
+    end
+    return a
+end
+R.supply(view,memory)
+for i=1,3 do
+    local line=out[#out-3+i]
+    assert(#line<400 and line:find("count=13 part="..i.."/3",1,true))
+end
+assert(out[#out]:find("1000000013:999,999:1100:pending",1,true))
 write("Classic supply snapshot tests passed")
