@@ -281,6 +281,25 @@ class Attribution(unittest.TestCase):
     ticks = [b"hash ms=1 ok", b"hash ms=1100 ok"]
     hire = "EE-AI 1000 p1 next next.cmd train n=1 a=1074 result=ok | f=200"
 
+    def test_tower_placement_can_change_with_the_same_builder_and_id(self):
+        order = "EE-AI 1000 p1 next next.cmd build n=1 a=47 b=102 first=17 result=ok | f=200"
+        first = "EE-AI 1000 p1 next next.print classic_lua tower.outpost id=102 mine=15 site=41,43 workers=1 | f=200"
+        second = first.replace("41,43", "45,48")
+        tick = [self.ticks[0], b"hash ms=1100 changed"]
+        logs = [[order, first], [order, second]]
+        ms, kind, _, commands = report.first_change(logs, [self.ticks, tick], 1, 1100)
+        self.assertEqual((ms, kind), (1000, "other"))
+        self.assertTrue(commands[0].endswith(" site=41,43"))
+        self.assertTrue(commands[1].endswith(" site=45,48"))
+        with self.assertRaisesRegex(ValueError, "opponent"):
+            report.first_change(logs, [self.ticks]*2, 2, 1100)
+        for note in ("", second.replace("1000", "1001"), second.replace("102", "103"),
+                     second.replace("p1", "p2"), first.replace("workers=1", "workers=2")):
+            with self.subTest(note=note):
+                self.assertIsNone(report.first_change([[order, first], [order, note]], [self.ticks]*2, 1, 1100)[0])
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            report.first_change([[order, first], [order, first, second]], [self.ticks]*2, 1, 1100)
+
     def test_worker_minutes_exclude_the_stop_sample_and_require_a_full_interval(self):
         timeline = {i: dict(ms=i*30000+50, workers=i, army=8, epoch=3) for i in range(24)}
         self.assertEqual(report.worker_sample(timeline, 60050),

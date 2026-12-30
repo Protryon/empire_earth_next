@@ -254,11 +254,50 @@ def crew_windows(lines, seat, start, end, ids):
     return result
 
 
+def tower_sites(lines, seat, end):
+    """Pair the post-build note with the issued foundation on the same tick."""
+    sites = {}
+    for line in lines:
+        if " classic_lua tower.outpost " not in line:
+            continue
+        row = line.partition(" |")[0].split(None, 6)
+        if (len(row) != 7 or row[0] != "EE-AI" or row[2] != f"p{seat}"
+                or row[3:6] != ["next", "next.print", "classic_lua"]
+                or not row[6].startswith("tower.outpost ") or int(row[1]) > end):
+            continue
+        note = crew_step.cover.kv(row[6])
+        x, y = map(int, note["site"].split(","))
+        key = int(row[1]), note["id"]
+        if key in sites:
+            raise ValueError("duplicate tower placement receipt")
+        sites[key] = f"{x},{y}"
+    return sites
+
+
+def first_order(logs, seat, end):
+    # The two arguments of a build command are class and foundation ID.
+    # The same builder can place that ID on a different tile. A note on
+    # only one side cannot prove that the destination actually changed.
+    left, right = (tower_sites(lines, seat, end) for lines in logs)
+    shared = left.keys() & right.keys()
+
+    def orders(lines, sites):
+        for ms, order in reach.target_windows.commands(lines, seat, end + 1):
+            if shared and order.startswith("build "):
+                fields = crew_step.cover.kv(order)
+                key = ms, fields.get("b")
+                if fields.get("result") == "ok" and key in shared:
+                    order += " site=" + sites[key]
+            yield ms, order
+
+    return reach.first_order(orders(logs[0], left), orders(logs[1], right))
+
+
 def first_change(logs, ticks, seat, end):
     """Verify the prefix and report both orders, using an empty string for a missing one."""
-    delta, commands = reach.first_order(*(reach.target_windows.commands(q, seat, end + 1) for q in logs))
+    delta, commands = first_order(logs, seat, end)
     crew_step.cover.joined_fights.verify_ticks(*ticks, delta)
-    other, _ = reach.first_order(*(reach.target_windows.commands(q, 3-seat, end + 1) for q in logs))
+    other, _ = first_order(logs, 3-seat, end)
     if other is not None and (delta is None or other < delta):
         raise ValueError("opponent moved first in the matched pair")
     if delta is None:
