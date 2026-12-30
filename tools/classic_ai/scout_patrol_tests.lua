@@ -266,6 +266,82 @@ do
     r.cp.explore_enabled = false
     patrol()
     assert(sent==3 and #r.ex.ids==1, "resume just the existing patrol")
+
+    -- A missing enemy may justify paying for one patrol. It cannot
+    -- commandeer a lone guard ship or displace an existing sea task.
+    local P = require("classic_lua.purchasing")
+    r.spears, r.t.personality = {}, {demand_split=true}
+    r.ex, state.action, ships = {ids={}}, "idle", {}
+    v.costs = {{type="frigate", military=true}, {type="other", military=true}}
+    local built, requested, training, attempts, allow = false, nil, nil, 0, false
+    function ai.class(name)
+        return {category="ship", domain="sea", attack=name=="frigate" and 50 or 30, speed=20}
+    end
+    function ai.units(q)
+        assert(q.category=="ship" and (q.held=="engine" or q.limit==1))
+        return ships
+    end
+    function U.is_requested(_, name) return requested==name end
+    function U.in_production(_, name) return training==name end
+    function U.producers(_, name, done)
+        assert(done and name=="frigate")
+        return built and {{id=21}} or {}
+    end
+    function P.request_unit(_, _, name, n)
+        assert(name=="frigate" and n==1)
+        attempts=attempts+1
+        if allow then requested=name end
+    end
+    local function check()
+        v.needs = {}
+        patrol()
+        P.shipping(v, r, v.needs)
+    end
+    check()
+    assert(v.needs.water_scout and attempts==0)
+    built, contact = true, {43}
+    check()
+    assert(not v.needs.water_scout)
+    contact, training = {}, "other"
+    check()
+    training, requested = nil, "frigate"
+    check()
+    requested, ships = nil, {11}
+    check()
+    assert(attempts==0 and sent==3)
+    ships = {}
+    check()
+    assert(attempts==1 and not r.ex.patrol)
+    allow = true
+    check()
+    check()
+    assert(attempts==2 and r.ex.patrol=="frigate")
+    requested, ships, state.type = nil, {11}, "other"
+    check()
+    state.type, r.army = "frigate", {groups={{sea=true, slots={{c="frigate"}}}}}
+    check()
+    assert(sent==3)
+    r.army = nil
+    check()
+    assert(sent==4 and r.ex.ids[1]==11 and not r.ex.patrol and attempts==2)
+    r.ex.ids = {}
+    local guard = {sea=true,mission=1,task="defend",slots={{c="frigate"}},units={12,13}}
+    r.army = {groups={guard}}
+    local duplicate = true
+    function ai.unit(id)
+        if id==11 then return state end
+        return {id=duplicate and 12 or id,player=1,type="other",category="ship",attack=10}
+    end
+    guard.slots[1].c="other"
+    check()
+    duplicate,guard.slots[1].c=false,"frigate"
+    check()
+    guard.mission,guard.slots[1].c=2,"other"
+    check()
+    assert(sent==4, "count real guards and honor claims")
+    guard.mission=1
+    check()
+    assert(sent==5 and r.ex.ids[1]==11, "two other guards leave a spare patrol")
 end
 
 print("Classic scout ownership and pursuit ok")

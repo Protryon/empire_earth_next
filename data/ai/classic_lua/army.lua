@@ -1563,7 +1563,55 @@ local function plan_battery(view, target, sel)
     end
 end
 
-local function create_group(view, memory, kind, mission, target, why, naval, domain, preset)
+local function part_of(c)
+    local d = domain_of(c)
+    if d == "space" then
+        if c.is_transport then
+            return "land"
+        end
+        return c.planet_spaceship and "space" or "spaceship"
+    end
+    if d == "sea" and (c.ai_kind or 0) == KIND_SUBMARINE then
+        return "sub"
+    end
+    return d
+end
+
+-- A weakened opponent can warrant a single soldier according to the
+-- strength estimate. Do not commission a force that would immediately
+-- disband. Take an existing squad only if the guard can stay in town.
+function M.spare_column(sel, reserve)
+    if not sel or not reserve then return sel end
+    local land = 0
+    for _, u in ipairs(sel.held) do
+        if part_of(cls(u.type)) == "land" then land = land + 1 end
+    end
+    for _, name in ipairs(sel.slots) do
+        if part_of(cls(name)) == "land" then land = land + 1 end
+    end
+    if land == 0 or land >= reserve.minimum then return sel end
+
+    -- A ship or plane has its own controller. Keep those orders even
+    -- if the land contingent cannot go, and retain the counter flags.
+    local held, slots, counters = {}, {}, {}
+    for _, u in ipairs(sel.held) do
+        if part_of(cls(u.type)) ~= "land" then held[#held+1] = u end
+    end
+    for i, name in ipairs(sel.slots) do
+        if part_of(cls(name)) ~= "land" then
+            slots[#slots+1] = name
+            if sel.counter_picks then counters[#slots] = sel.counter_picks[i] end
+        end
+    end
+    if reserve.available >= reserve.minimum then
+        for i=1,reserve.minimum do held[#held+1] = reserve[i] end
+    end
+    if #slots + #held == 0 then return end
+    return {count=#held+#slots, strength=sel.strength, held=held, slots=slots, counter_picks=counters,
+            sea_k=sel.sea_k or 0, air_k=sel.air_k or 0}
+end
+
+local function create_group(view, memory, kind, mission, target, why, naval, domain, preset, reserve)
     local mem = army(memory)
     -- EECPACPrehistoricPeace (CreateGroup / CreateGroupFromStrategy): with the personality's Prehistoric or Stone
     -- Age peace no group against an enemy is made, a counter-attack's or a naval one's too; only CreateDefendGroup's
@@ -1575,6 +1623,7 @@ local function create_group(view, memory, kind, mission, target, why, naval, dom
         return nil
     end
     local sel = preset or select_units(view, memory, kind, target, naval, domain)
+    if reserve then sel = M.spare_column(sel, reserve) end
     if sel == nil or (#sel.held == 0 and #sel.slots == 0) then
         print(string.format("classic_lua army.%s kind=%d target=%d none", why, kind, target or 0))
         return nil
@@ -1598,19 +1647,6 @@ local function create_group(view, memory, kind, mission, target, why, naval, dom
     -- fighter does) and spaceship (the other space units: EECPASGSpaceship, a sea sub-group of the space region)
     local parts = {land = {slots = {}, ids = {}}, sea = {slots = {}, ids = {}}, air = {slots = {}, ids = {}},
                    space = {slots = {}, ids = {}}, sub = {slots = {}, ids = {}}, spaceship = {slots = {}, ids = {}}}
-    local function part_of(c)
-        local d = domain_of(c)
-        if d == "space" then
-            if c.is_transport then
-                return "land"
-            end
-            return c.planet_spaceship and "space" or "spaceship"
-        end
-        if d == "sea" and (c.ai_kind or 0) == KIND_SUBMARINE then
-            return "sub"
-        end
-        return d
-    end
     for i, name in ipairs(sel.slots) do
         local part = parts[part_of(cls(name))]
         local counter = sel.counter_picks and sel.counter_picks[i] == name or nil
@@ -1720,7 +1756,7 @@ function M.finish_battery(view, memory, g, list, used)
         end
     end
     -- Keep the full request. Only the first pair can delay departure.
-    if guns < 2 and (view.time - g.phase_t < 240000 or view.time < (g.gun_collect_until or 0)) then
+    if guns < 2 and (g.march_size or view.time - g.phase_t < 240000 or view.time < (g.gun_collect_until or 0)) then
         local function wait(name, reason)
             if not g.waited_for_gun then
                 print(string.format("classic_lua army.wait_gun id=%d ready=%d guns=%d need=%s reason=%s",
@@ -1762,6 +1798,41 @@ function M.finish_battery(view, memory, g, list, used)
         end
     end
     if #take > 0 then G.add(army(memory), g, take) end
+    -- A fortified town warrants a pair even if the queued engines are
+    -- still unpaid. Only hold for a gun that can actually be built.
+    -- The formation's progress check abandons a stalled request.
+    if g.breach and guns < 2 and #take == 0 then
+        local checked = {}
+        for _, name in ipairs(missing) do
+            if not checked[name] then
+                local tech = U.class_tech(view, name)
+                if tech and tech.producible and not tech.obsolete
+                        and #U.producers(view, name, true) > 0 then
+                    if not g.waited_for_pair then
+                        print(string.format("classic_lua army.pair id=%d n=%d need=%s guns=%d",
+                            g.id, ready, name, guns + #take))
+                        g.waited_for_pair = true
+                    end
+                    return true
+                end
+                checked[name] = true
+            end
+        end
+    end
+end
+
+-- Refresh the abandonment deadline only for a larger deployable
+-- formation. A timer can cancel a failed request, never start a march.
+function M.assembling(view, g)
+    local n = muster(g)
+    if n > (g.peak_ready or 0) then
+        g.peak_ready, g.deadline = n, view.time + REQUEST_MS
+    end
+    if view.time >= g.deadline then
+        g.stalled = true
+        return true, false
+    end
+    return false, n >= g.march_size
 end
 
 -- Personnel's FillRequest: each open slot takes a free unit of its class, else one is ordered (once); the
@@ -1773,12 +1844,19 @@ local function fill_requests(view, memory)
     for _, g in ipairs(G.all(mem)) do
         if g.slots ~= nil and #g.slots > 0 then
             -- A formed land attack need not wait ten minutes for every requested class.
-            local expired = view.time >= (g.deadline or 0)
-            local release = not expired and view.era >= ERA.copper and g.role == "army" and g.mission == 2
-                and not g.air and not g.sea and g.phase == "wait" and #g.units >= 12
-                and view.time - g.phase_t >= 180000 and g.state ~= "fighting" and view.town_x >= 0
-                and #ai.seen{enemy = true, armed = true, near = {view.town_x, view.town_y, GUARD_RADIUS}} == 0
-                and muster(g) >= 12
+            local expired, release
+            if g.march_size and g.mission == 2 then
+                expired, release = M.assembling(view, g)
+                release = release and g.state ~= "fighting" and view.town_x >= 0
+                    and #ai.seen{enemy = true, armed = true, near = {view.town_x, view.town_y, GUARD_RADIUS}} == 0
+            else
+                expired = view.time >= (g.deadline or 0)
+                release = not expired and view.era >= ERA.copper and g.role == "army" and g.mission == 2
+                    and not g.air and not g.sea and g.phase == "wait" and #g.units >= 12
+                    and view.time - g.phase_t >= 180000 and g.state ~= "fighting" and view.town_x >= 0
+                    and #ai.seen{enemy = true, armed = true, near = {view.town_x, view.town_y, GUARD_RADIUS}} == 0
+                    and muster(g) >= 12
+            end
             if release and M.finish_battery(view, memory, g, list, used) then release = false end
             if release then
                 print(string.format("classic_lua army.release id=%d filled=%d cancelled=%d", g.id, #g.units, #g.slots))
@@ -4094,9 +4172,10 @@ function M.support_towns(view, memory)
     end
 end
 
-function M.attack_player(view, memory, target)
-    create_group(view, memory, 0, 2, target, "attack")
+function M.attack_player(view, memory, target, reserve)
+    local formed = create_group(view, memory, 0, 2, target, "attack", nil, nil, nil, reserve)
     icbm_at_player(memory, target)
+    return formed
 end
 
 -- NoteThreat: the own citizens lost per 9-tile region (where they were last hit); past 20 the nearest army group

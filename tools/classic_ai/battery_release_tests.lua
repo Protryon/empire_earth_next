@@ -14,6 +14,34 @@ local function capture(fn, name, substitute)
     end
 end
 local fill = Army.fill_requests
+do
+    ai = {class=function(name)
+        if name == "ship" then return {domain="sea"} end
+        if name == "plane" then return {domain="air"} end
+        return {domain="land"}
+    end}
+    local short = {held={},slots={"archer"},strength=1}
+    local spare = {minimum=12,available=11}
+    for i=1,12 do spare[i]={id=i,type="archer"} end
+    assert(not Army.spare_column(short, spare), "keep the home guard")
+    spare.available = 12
+    local group = Army.spare_column(short, spare)
+    assert(#group.slots == 0 and #group.held == 12 and group.held[12].id == 12)
+    assert(Army.spare_column(group, spare) == group)
+    assert(Army.spare_column(short, nil) == short)
+    local ship = {id=30,type="ship"}
+    local naval = {held={ship},slots={}}
+    assert(Army.spare_column(naval, spare) == naval)
+    local joint = {held={ship},slots={"archer","plane"},counter_picks={[2]="plane"},sea_k=150,air_k=100}
+    local ready = Army.spare_column(joint, spare)
+    assert(#ready.held == 13 and ready.held[1] == ship and ready.held[13].id == 12)
+    assert(#ready.slots == 1 and ready.slots[1] == "plane" and ready.counter_picks[1] == "plane")
+    assert(ready.count == 14 and ready.air_k == 100 and ready.sea_k == 150)
+    spare.available = 11
+    local flotilla = Army.spare_column(joint, spare)
+    assert(#flotilla.held == 1 and flotilla.held[1] == ship and flotilla.count == 2)
+    assert(#joint.slots == 2 and #joint.held == 1, "retain the original selection")
+end
 local cat, treb, cannon = "gun_siege04_catapult", "gun_siege06_trebuchet", "gun_siege07_basilisk_cannon"
 local age = {[cat]=3, [treb]=5, [cannon]=6}
 local queue, taken, pool, cancelled, orders, blocked, inside
@@ -228,4 +256,30 @@ for _, change in ipairs({
     assert(#g.slots==0 and cancelled==1)
 end
 
+-- A fortified target with a live factory can hold for unpaid siege.
+-- Do not keep the army waiting for a destroyed producer or old class.
+local factory, obsolete = true, false
+function U.class_tech(_, name)
+    assert(name == cat)
+    return {producible=true, obsolete=obsolete}
+end
+function U.producers(_, name, built)
+    assert(name == cat and built)
+    return factory and {{id=77}} or {}
+end
+for _, tick in ipairs({20000, 1200000}) do
+    for _, case in ipairs({"fort", "open", "pair", "lost", "old"}) do
+        reset()
+        factory, obsolete, view.time = case ~= "lost", case == "old", tick
+        g = group(1, {cat,cat}, case == "pair" and 2 or 1)
+        g.breach, g.march_size = case ~= "open", 12
+        recruit()
+        assert(#g.slots == (case == "fort" and 2 or 0), case)
+        if case == "fort" then
+            view.time = g.deadline
+            recruit()
+            assert(g.stalled and #g.slots == 0, "cancel the stalled formation")
+        end
+    end
+end
 print("Classic siege release checks passed")

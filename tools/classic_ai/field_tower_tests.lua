@@ -266,6 +266,34 @@ do
     objects[73].range = 600
     x,y,id=choose()
     assert(id==72, "a range improvement now reaches the gold")
+    local function spare() return B.outpost_site(view,memory,tower,true) end
+    assert(select(3,spare())==72, "cover other crews before doubling up")
+    second.amount=0
+    assert(not choose() and select(4,spare())==1, "reinforce when the reserve can afford it")
+    local U = require("classic_lua.units")
+    local old, stock = U.cost, view.stock
+    U.cost = function() return {stone=100} end
+    view.stock = {stone=200}
+    next_order(6,8,17) -- keep an existing crew order
+    crew,gate,routine=false,true,true
+    next_order(9,10)
+    gate=false
+    next_order(7,9,17)
+    routine=false
+    next_order(38,19,17)
+    view.stock.stone=199
+    assert(not start(view,memory,{class=tower,x=0,y=0,guard=17},1))
+    U.cost,view.stock,crew=old,stock,true
+    view.enemies={{town_x=1,town_y=20}}
+    assert(not spare(), "one tower suffices in the rear")
+    memory.army.deaths={[4002]=2}
+    assert(select(3,spare())==71, "repeated attacks on a rear patch")
+    R.of_type=function() return {73,74} end
+    objects[74]={id=74, x=38,y=19,range=500}
+    assert(not spare(), "two already cover it")
+    R.of_type=prior
+    memory.army.deaths=nil
+    second.amount=3000
     view.enemies={}
     x,y,id=choose()
     assert(id==72 and x==9 and y==55, "before contact prefer the far side of the mine")

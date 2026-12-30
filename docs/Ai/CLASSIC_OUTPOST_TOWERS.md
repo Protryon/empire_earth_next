@@ -198,3 +198,6 @@ The tower at 1,488,986 ms went to (88,69) in the mirror and (88,70)
 in the trial. Only the verified coordinate receipts were added to the
 temporary scoring input. The recordings and checks for earlier differences
 were unchanged.
+
+See [earlier claims and quarry guards](CLASSIC_QUARRY_GUARDS.md)
+for the tests of extra coverage and stone supply.

@@ -1,0 +1,171 @@
+"""Measure metal vacancies and changes of crew at known deposits in Classic games."""
+
+import argparse
+from bisect import bisect_right
+import csv
+import sys
+from collections import defaultdict
+from itertools import groupby
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import supply
+
+# The game reports jobs about every 30 seconds. Require positive
+# observations from both players. A missing patch has unknown staffing.
+GAP = 45_000
+STABLE = 90_000
+RECENT = 20 * 60_000
+FIELDS = ("kind", "patch", "x", "y", "previous", "current", "previous_ms",
+          "start_ms", "confirmed_ms", "workers", "remaining")
+ACCESS = ("ms", "kind", "sample_ms", "epoch", "stock", "wood_stock", "cutters",
+          "orders", "wanted", "reported", "omitted", "vacancies", "open", "enemy",
+          "enemy_sites", "rival_crew", "rival_unknown")
+
+
+def control(series, players):
+    """Require observations spanning the change on both players' clocks."""
+    latest = {}
+    holding = {}
+    replacing = {}
+    incumbent = last = None
+    for ms, reports in groupby(sorted(series), key=lambda r: r[0]):
+        now = {p: n for _, p, n in reports}
+        for p, n in now.items():
+            if p in latest and ms - latest[p][0] > GAP:
+                holding.pop(p, None)
+                replacing.clear()
+            latest[p] = ms, n
+            if n < 3:
+                holding.pop(p, None)
+            else:
+                holding.setdefault(p, ms)
+        live = {p: n for p, (at, n) in latest.items() if ms - at <= GAP}
+        working = [p for p, n in live.items() if n >= 3]
+        if len(working) != 1:
+            replacing.clear()
+            continue
+        player = working[0]
+        other = players[1] if player == players[0] else players[0]
+        replacing.pop(other, None)
+        peer = live.get(other)
+        if peer is None or peer > 1:
+            replacing.clear()
+        else:
+            replacing.setdefault(player, ms)
+        staffed_ms = latest[player][0]
+        if staffed_ms - holding[player] < STABLE:
+            continue
+        if incumbent is None or incumbent == player:
+            incumbent, last = player, staffed_ms
+        elif player in replacing and min(staffed_ms, latest[other][0]) - replacing[player] >= STABLE:
+            # Either player's report can close the window. Never extend
+            # one player's last observation to the end of the other's.
+            start = replacing[player]
+            if last < start <= last + RECENT:
+                yield dict(previous=incumbent, current=player, previous_ms=last,
+                           start_ms=start, confirmed_ms=ms, workers=live[player], remaining=peer)
+            incumbent, last = player, staffed_ms
+
+
+def switches(lines, players=(1, 2), stop=None):
+    """Read one duel once. Keep only supply reports needed by this comparison."""
+    if len(players) != 2 or players[0] == players[1]:
+        raise ValueError("provide two different seats")
+    logs = [line for line in lines if "supply.mines " in line]
+    sites = defaultdict(list)
+    for p in players:
+        count = 0
+        for v in supply.mines(supply.records(logs, p, stop=stop)):
+            if v["kind"] in ("gold", "iron"):
+                key = v["kind"], v["patch"], v["x"], v["y"]
+                sites[key].append((v["ms"], p, v["workers"]))
+                count += 1
+        if not count:
+            raise ValueError(f"no metal site reports for player {p}")
+    rows = []
+    for (kind, patch, x, y), series in sorted(sites.items()):
+        for change in control(series, players):
+            rows.append(dict(kind=kind, patch=patch, x=x, y=y, **change))
+    return sorted(rows, key=lambda v: v["confirmed_ms"])
+
+
+def access(lines, players=(1, 2), stop=None):
+    """Explain each metal report from the first seat. The rival can be human."""
+    if len(players) != 2 or players[0] == players[1]:
+        raise ValueError("provide two different seats")
+    player, rival = players
+    logs = [line for line in lines if "supply.mines " in line or " sample " in line]
+    other = defaultdict(list)
+    for site in supply.mines(supply.records(logs, rival, stop=stop)):
+        key = site["kind"], site["patch"], site["x"], site["y"]
+        other[key].append((site["ms"], site["workers"]))
+
+    # Use the last sample at or before this report. A future sample
+    # could already include a purchase made after the staffing decision.
+    sample = None
+    rows = []
+    for ms, event, data in supply.records(logs, player, stop=stop):
+        if event == "sample":
+            sample = ms, data
+            continue
+        if event != "supply.mines" or data["kind"] not in ("gold", "iron"):
+            continue
+        kind = data["kind"]
+        sites = list(supply.mines([(ms, event, data)]))
+        row = dict.fromkeys(ACCESS)
+        row.update(ms=ms, kind=kind, wanted=int(data["want"]), reported=len(sites),
+                   omitted=int(data.get("omitted", 0)), vacancies=0, open=0, enemy=0,
+                   enemy_sites=0, rival_crew=0, rival_unknown=0)
+        if sites:
+            row["orders"] = sites[0]["orders"]
+        elif "orders" in data:
+            row["orders"] = int(data["orders"])
+        if sample and 0 <= ms - sample[0] <= 2 * supply.SAMPLE_MS:
+            at, s = sample
+            stocks = dict(zip(supply.RESOURCES, map(int, s["stock"].split("/")), strict=True))
+            row.update(sample_ms=at, epoch=int(s["epoch"]), stock=stocks[kind],
+                       wood_stock=stocks["wood"], cutters=int(s["gather"].split("/")[1]))
+        for site in sites:
+            free = site["limit"] - site["workers"]
+            if free <= 0 or site["status"] in ("empty", "full"):
+                continue
+            row["vacancies"] += free
+            if site["status"] == "open":
+                row["open"] += free
+            if site["status"] != "enemy":
+                continue
+            row["enemy"] += free
+            row["enemy_sites"] += 1
+            series = other.get((kind, site["patch"], site["x"], site["y"]), ())
+            i = bisect_right(series, ms, key=lambda entry: entry[0]) - 1
+            if i < 0 or ms - series[i][0] > GAP:
+                row["rival_unknown"] += 1
+            elif series[i][1] >= 3:
+                row["rival_crew"] += 1
+        rows.append(row)
+    if not rows:
+        raise ValueError(f"no metal site reports for player {player}")
+    return rows
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("log", type=Path)
+    parser.add_argument("--players", type=int, nargs=2, default=(1, 2))
+    parser.add_argument("--through-ms", type=int)
+    parser.add_argument("--access", action="store_true",
+                        help="show vacancies, enemy influence and rival staffing from the first seat")
+    args = parser.parse_args()
+    read, fields = (access, ACCESS) if args.access else (switches, FIELDS)
+    try:
+        rows = read(supply.game_log.path_lines(args.log), args.players, args.through_ms)
+    except ValueError as err:
+        parser.error(str(err))
+    out = csv.DictWriter(sys.stdout, fieldnames=fields)
+    out.writeheader()
+    out.writerows(rows)
+
+
+if __name__ == "__main__":
+    main()

@@ -193,14 +193,47 @@ function M.intercept(memory, player)
     end
 end
 
+-- One idle hull is spare when two other armed ships are already
+-- on guard. Only count distinct, live defenders. An unfilled slot
+-- for a different class in a defensive patrol cannot use this hull.
+local function spare_ship(memory, id, groups)
+    if not memory.spears or not U.hire_for_jobs(memory) then return end
+    local ship = R.unit(id)
+    if not ship then return end
+    local guards, seen = 0, {}
+    for _, g in ipairs(groups) do
+        if g.sea then
+            local defending = g.mission == 1 and g.task == "defend"
+            for _, slot in ipairs(g.slots or {}) do
+                if not defending or slot.c == ship.type then return end
+            end
+            if defending and guards < 2 then
+                for _, held in ipairs(g.units) do
+                    local u = R.unit(held)
+                    if u and u.player == memory.me and u.category == "ship" and u.id ~= id
+                            and not seen[u.id] and not u.inside and (u.attack or 0) > 0
+                            and not ai.class(u.type).is_transport then
+                        seen[u.id] = true
+                        guards = guards + 1
+                        if guards == 2 then break end
+                    end
+                end
+            end
+        end
+    end
+    return guards >= 2
+end
+
 -- A late scout may finish exploring one part of the sea while
 -- ordinary exploration is disabled. Resume it or draft a spare.
+-- The single ship ordered for an empty fleet is itself the patrol.
 -- See docs/Ai/CLASSIC_FINAL_TARGETS.md for the galleon on 49011.
 function M.search_water(memory)
     local ex = memory.ex
     for _, id in ipairs(ex.ids) do
         local u = R.unit(id)
         if u and u.player == memory.me and u.category == "ship" then
+            ex.patrol = nil
             if u.action == "idle" and not u.inside and not memory.cp.explore_enabled
                     and not (ex.interrupted and ex.interrupted[u.id]) then
                 ai.explore({u.id})
@@ -209,18 +242,23 @@ function M.search_water(memory)
         end
     end
     local free = ai.units{category="ship", held="engine", idle=true, limit=8}
-    if #free < 2 then return end
+    if #free == 0 then return end
+    local groups = memory.army and require("lib.groups").all(memory.army) or {}
+    local spare = #free == 1 and spare_ship(memory, free[1], groups)
+    if #free < 2 and not ex.patrol and not spare then return end
     -- The army fills waiting slots just after this check.
-    if memory.army then
-        for _, g in ipairs(require("lib.groups").all(memory.army)) do
+    if not spare then
+        for _, g in ipairs(groups) do
             if g.sea and g.slots and #g.slots > 0 then return end
         end
     end
     for _, id in ipairs(free) do
         local u = R.unit(id)
-        if u and (u.attack or 0) > 0 and not u.inside and not ai.class(u.type).is_transport then
+        if u and (#free >= 2 or u.type == ex.patrol or spare)
+                and (u.attack or 0) > 0 and not u.inside and not ai.class(u.type).is_transport then
             if ai.take({id}) ~= 1 then return end
             if ai.explore({id}) == "ok" then
+                ex.patrol = nil
                 ex.ids[#ex.ids + 1] = id
                 print(string.format("classic_lua sweep.water id=%d class=%s", id, u.type))
             else

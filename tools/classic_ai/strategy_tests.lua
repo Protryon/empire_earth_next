@@ -93,6 +93,9 @@ function A.attack_player(_, _, target) commands[#commands+1] = target end
 files[5], files[3] = {{x=7,y=10}}, {{x=10,y=13}}
 rolls = {700}
 assert(S.attack_target(v, m, a) == 3, "a tied site must pick the lower player id")
+assert(not S.attack_target(v, m, a, function() return false end), "no target should consume no roll")
+rolls = {700}
+assert(S.attack_target(v, m, a, function(id) return id == 5 end) == 5)
 a.damage[5], rolls = 20, {300}
 assert(S.attack_target(v, m, a) == 5)
 players[2].human, rolls = true, {700, 700}
@@ -281,4 +284,103 @@ S.direct_forces(v, m)
 assert(table.concat(commands, " ") == "counter push raid fill_requests update_groups protect_wonders move_groups ships")
 a.was_attacked = true
 assert(S.order_attack(v, m, a) and commands[#commands] == "attack_wonder_racer")
+-- Orders on land depend on the formation and the reserve. Observed
+-- strength across the map does not make an empty home safe.
+do
+    local P = require("classic_lua.purchasing")
+    local stock = {food=200, wood=0, iron=0, gold=0, stone=0}
+    assert(P.eligible(stock, {}, nil, nil, false).workers)
+    local ranks = {}
+    for i = 1, 24 do ranks[i] = i end
+    local g = {role="army", mission=2, phase="wait", units=ranks}
+    local view = {era=ERA.copper, population_cap=600, town_x=2, town_y=1, army_count=40}
+    assert(not S.column_need(view, {g}))
+    g.phase = "gather"
+    assert(not S.column_need(view, {g}))
+    g.phase = "task"
+    assert(S.column_need(view, {g}) == 24)
+    assert(not S.column_need(view, {g, g}))
+    g.sea = true
+    assert(S.column_need(view, {g}) == 12)
+    g.sea = nil
+    assert(S.column_need({population_cap=50}, {}) == 5)
+    local count, result = 0, false
+    local structures
+    function A.enemy_file(_, id) assert(id==5);return {buildings=structures} end
+    function A.push_candidates() return ranks end
+    local fort = true
+    function R.known_fortification(id) return id == 5 and fort end
+    function S.attack_target(_, _, _, filter)
+        if not filter or filter(5) then return 5 end
+    end
+    function A.attack_player(_, _, target)
+        assert(target == 5)
+        count = count + 1
+        return result
+    end
+    local healthy = 11
+    function ai.get(ids)
+        local u = {x={},y={},hp={},hp_max={},attack={}}
+        for i = 1, #ids do
+            u.x[i], u.y[i] = i == 13 and 23 or 22, 1
+            u.hp[i], u.hp_max[i] = (i <= healthy or i == 13) and 50 or 49, 100
+            u.attack[i] = i == 14 and 0 or 3
+        end
+        return u
+    end
+    for _, t in ipairs({1200000, 4800000}) do
+        view.time, count, healthy, result = t, 0, 11, false
+        local town = {cp={next_attack=t*2}, t={personality={demand_split=true}}, spears={},
+                      dispatch={time=t, logs={}, alert=t+1}}
+        local army = {groups={}}
+        assert(S.plan_column(view, town, army) == "home")
+        town.dispatch.alert, army.inspect_column = nil, nil
+        assert(S.plan_column(view, town, army) == "guard")
+        assert(count == 0)
+        healthy, army.inspect_column = 12, nil
+        structures, view.enemies = {}, {{player=5,town_x=20,town_y=30}}
+        assert(S.plan_column(view, town, army) == "target" and count == 0)
+        structures, army.inspect_column = {{x=20,y=30}}, nil
+        assert(S.plan_column(view, town, army) == "capacity")
+        assert(not town.cp.attack_started and count == 1)
+        assert(S.march_size(12, 50) == 30 and S.march_size(12, 12) == 12)
+        view.era, army.inspect_column = ERA.stone, nil
+        S.order_attack(view, town, army)
+        assert(town.cp.next_attack == t*2 and count == 1 and not army.inspect_column,
+            "keep the established opening until Copper")
+        view.era = ERA.copper
+        town.t.era_end, army.inspect_column = ERA.bronze, nil
+        assert(S.plan_column(view, town, army) == "target" and count == 1)
+        town.t.era_end = ERA.copper
+        result, army.inspect_column = {slots=ranks, units={}}, nil
+        S.order_attack(view, town, army)
+        assert(result.minimum == 12)
+        assert(result.march_size == 16)
+        assert(not result.breach, "a Copper end date cannot wait for a catapult")
+        assert(army.operations.column.state == "ordered" and town.cp.attack_started)
+        assert(town.cp.next_attack == 0 and count == 2)
+        army.groups[1], army.inspect_column = g, nil
+        healthy = 24
+        assert(S.plan_column(view, town, army) == "guard" and count == 2)
+        assert(S.guard_count(view, ranks) == 22)
+        local calls, freed = 0, 0
+        function ai.stop() calls = calls+1 end
+        function ai.release() freed = freed+1 end
+        function A.muster(g) return #g.units end
+        local function release(n, phase, alarm)
+            local units = {}
+            for i = 1, n do units[i] = i end
+            army.groups[2] = {id=2, mission=2, minimum=12, phase=phase, units=units, slots={}}
+            town.army, town.dispatch.alert = army, alarm and t+1 or nil
+            S.review_columns(view, town)
+            assert(army.groups[1] == g)
+            return army.groups[2] == nil
+        end
+        assert(release(3, "wait") and release(11, "gather"))
+        assert(not release(12, "wait") and not release(12, "gather"))
+        assert(release(24, "gather", true))
+        assert(not release(3, "task", true))
+        assert(calls == 3 and freed == 3)
+    end
+end
 print("Classic target selection, combat scheduling, home alert and recovery passed")

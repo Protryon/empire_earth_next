@@ -345,7 +345,7 @@ local priorities = {
 -- limits and tie breaks. Urgent responses and previously accepted orders do
 -- not have to win another place in this list to continue.
 function P.eligible(stock, b, until_attack, until_advance, damaged)
-    local peace = until_attack > b.manager_attack_wait * 1000
+    local peace = not until_attack or until_attack > b.manager_attack_wait * 1000
     local equipment = math.min(stock.food, stock.gold, stock.iron)
     return {
         workers = peace and stock.food >= (b.enable_stock_production or 0),
@@ -399,7 +399,11 @@ function P.priorities(view, memory)
     else
         local until_advance
         if not advances_on_state(memory) then until_advance = math.max(0, civ.next_advance - view.time) end
-        local eligible = P.eligible(view.stock, b, math.max(0, cp.next_attack - view.time),
+        local until_attack
+        if not (memory.spears and U.hire_for_jobs(memory) and view.era >= ERA.copper) then
+            until_attack = math.max(0, cp.next_attack - view.time)
+        end
+        local eligible = P.eligible(view.stock, b, until_attack,
             until_advance, cp.building_damaged or cp.citizen_damaged)
         enabled = select_rules(priorities[cp.combat_state] or priorities[2], eligible, b.max_enabled_managers + 1)
     end
@@ -3084,14 +3088,22 @@ local function start_building(view, memory, req, epoch_queue)
     if #avail == 0 then
         return false
     end
-    local x, y, fid, help, post = req.x, req.y, nil, nil, nil
+    local x, y, fid, help, post, covered = req.x, req.y, nil, nil, nil, nil
     if req.backup_of then
         local original = R.unit(req.backup_of)
         if original and (original.built or original.hp > 1) then return true, "original_active" end
         x, y = B.find_granary_site(view, memory, true)
     elseif x == 0 and y == 0 then
+        local fallback
         if memory.spears and view.era >= ERA.stone and class == T.guard(view) and U.hire_for_jobs(memory) then
-            x, y, post = B.outpost_site(view, memory, class)
+            local extra = view.era >= ERA.copper and view.stock and view.stock.stone >= 2 * (U.cost(class).stone or 0)
+            x, y, post, covered = B.outpost_site(view, memory, class, extra)
+            -- A second tower at a forward mine must not displace
+            -- the first guard at a gate, another crew or a farm.
+            if covered == 1 then
+                fallback = {x, y, post}
+                x, y, post, covered = nil, nil, nil, nil
+            end
         else
             x = nil
         end
@@ -3101,6 +3113,9 @@ local function start_building(view, memory, req, epoch_queue)
         end
         if not x then x, y, fid = B.find_site(view, memory, class) end
         if not x and not req.guard then x, y, help = B.field_tower_site(view, memory, class) end
+        if not x and fallback then
+            x, y, post, covered = fallback[1], fallback[2], fallback[3], 1
+        end
     end
     if x == nil then
         -- New (AI_RESEARCH 8.88): a farm request with no farm foundation left is done. Its foundation was built by
@@ -3146,8 +3161,8 @@ local function start_building(view, memory, req, epoch_queue)
             local code, reason, n, id = P.send_crew(view, memory, ids, ai.build, class, x, y)
             if code ~= "ok" then return false, reason end
             if post then
-                print(string.format("classic_lua tower.outpost id=%d mine=%d site=%d,%d workers=%d",
-                    id, post, x, y, R.gatherers(post)))
+                print(string.format("classic_lua tower.outpost id=%d mine=%d site=%d,%d workers=%d covered=%d",
+                    id, post, x, y, R.gatherers(post), covered))
             elseif id and class:find("^b_guard_tower_") then
                 print(string.format("classic_lua tower.place id=%d site=%d,%d", id, x, y))
             end
@@ -5698,13 +5713,16 @@ end
 -- Transport and naval support
 ----------------------------------------------------------------------------------
 
-local function warship_class(view)
+local function warship_class(view, empty_fleet)
     local best, bs
     for _, c in ipairs(view.costs or {}) do
         if c.military and not c.building then
             local k = ai.class(c.type)
             if k ~= nil and k.domain == "sea" and k.category == "ship" and not k.is_transport and (k.attack or 0) > 0
                     and (k.speed or 0) > 0 then
+                if empty_fleet and (U.is_requested(empty_fleet, c.type) or U.in_production(view, c.type)) then
+                    return nil
+                end
                 local cost = 0
                 for _, v in pairs(k.cost or {}) do
                     cost = cost + v
@@ -5717,6 +5735,20 @@ local function warship_class(view)
         end
     end
     return best
+end
+
+-- With no fleet there will never be a spare hull. Use a working
+-- dock and the normal purchasing queue. A scout or fleet request
+-- for another warship already covers this need.
+local function search_ship(view, memory)
+    if #ai.units{category="ship",limit=1} > 0 then return end
+    local name = warship_class(view, memory)
+    if not name or #U.producers(view, name, true) == 0 then return end
+    P.request_unit(view, memory, name, 1)
+    if U.is_requested(memory, name) then
+        memory.ex.patrol = name
+        print(string.format("classic_lua sweep.order class=%s", name))
+    end
 end
 
 -- Air cover for carriers, independent of transport demand.
@@ -5748,6 +5780,7 @@ local function carrier_fighters(view, memory, capacity)
 end
 
 function P.shipping(view, memory, needs)
+    if needs.water_scout then search_ship(view, memory) end
     -- One transport can satisfy several reports. Never issue a separate
     -- order from each group, raid or worker stranded this step.
     if needs.crossing or needs.stranded or needs.landing then
