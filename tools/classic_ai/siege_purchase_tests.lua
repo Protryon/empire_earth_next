@@ -265,6 +265,45 @@ assert(calls==0 and state.prepaid==2)
 -- ordinary job keeps its original ledger and the siege reason.
 local T = require("classic_lua.tune")
 local fast, long = T.bombard_partner[ERA.imperial], T.BOMBARD
+-- A later army can use the same factory but has a narrower claim
+-- on the age reserve. Only a group ready to march can make it.
+local budget, reason = P.can_afford
+local function assembled()
+    column()
+    live, v.epoch, v.era, v.threat_strength = 0, 6, ERA.renaissance, 0
+    state.req[4], state.waiting[CAT] = {}, nil
+    state.req[7][1], state.waiting[fast] = {class=fast,n=2,purpose="siege"}, 2
+    tech[fast] = {id=7000,epoch=6,makes=fast,producible=true}
+    g.slots={{c=fast,asked=true}}
+    for i=9,12 do
+        g.units[i],roster.id[i],roster.player[i],roster.type[i]=i,i,m.me,"foot"
+    end
+    costs,reason = {wood=170,iron=170},"reserve_iron"
+    function P.can_afford() return false, reason end
+end
+for _, change in ipairs({
+    function() v.era=ERA.atomic_ww1 end, function() v.army_count=31 end,
+    function() v.threat_strength=1 end, function() m.dispatch={time=v.time,alert=v.time+10000} end,
+    function() roster.inside[12]=41 end, function() roster.id[12]=roster.id[1] end,
+    function() roster.type[1]=TREB end, function() live=4 end, function() g.slots[1].asked=false end,
+    function() state.prepay_epoch,state.prepaid=v.epoch,2 end, function() reason="line" end,
+    function() reason="iron" end, function() reason="granary" end, function() factory.queue=1 end,
+}) do
+    assembled()
+    change()
+    update()
+    assert(calls==0 and not g.gun_collect_until and state.waiting[fast]==2)
+end
+assembled()
+accept=false
+update()
+assert(calls==1 and not g.gun_collect_until and state.waiting[fast]==2)
+accept=true
+update()
+assert(calls==2 and made[1]==fast and state.prepaid==1 and g.gun_collect_until==360000)
+assert(logs[1]:find("fort.next id=5 n=12 name="..fast.." have=0 paid=1"))
+assert(state.waiting[fast]==1 and state.req[7][1].n==1)
+P.can_afford=budget
 local function mix(room)
     local u = start()
     v.epoch, v.era, v.population_cap = 7, ERA.imperial, v.population + room
