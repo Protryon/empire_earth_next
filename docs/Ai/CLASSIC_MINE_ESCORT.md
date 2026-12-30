@@ -22,7 +22,7 @@ hostile warship within 30 tiles disqualifies a coastal post. Recall
 the guard for a home alarm, a depleted or unused site, a tower taking
 over, too few guards, an approaching fleet, five visible attackers,
 or after ten minutes. Allow at least three minutes between posts.
-[Tests](../../tools/classic_ai/mine_post_tests.lua) exercise the
+Tests in the experimental branch exercise the
 arrival and recall rules. A post places no order for a worker, unit
 or building.
 
