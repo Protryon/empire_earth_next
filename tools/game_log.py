@@ -9,7 +9,9 @@ With no LOG, the newest log under --data's Logs (default: data/, then build/boot
 it is (human or computer, the AI's personality, cheats and engine), the minute it reached every epoch, and a timeline every
 --every minutes (default 2): epoch, citizens (the boats among them, idle, gatherers per resource f/w/s/g/i, builders), army, buildings and
 towers, stock, income per minute and losses (citizens/army/buildings, and by a human's or a computer's units), and
-every chat line with its game minute (notes typed while playing). The
+every chat line with its game minute (notes typed while playing). Income uses the change in
+collected_total when available. Older logs only have positive stock credits, which include refunds.
+The initial timeline row establishes the baseline and has no income interval. The
 computer players' decision trace (the "EE-AI" lines) is in the same file for tools/harness/ai_trace.py and grep.
 """
 import argparse
@@ -72,36 +74,52 @@ def clock(ms):
     return f"{minutes:02d}:{rest // 1000:02d}.{rest % 1000:03d}"
 
 
+def window_income(first, last, credits):
+    """Prefer deliveries. Positive stock credits also include refunds on canceled orders."""
+    if "collected_total" not in first or "collected_total" not in last:
+        return credits, "got"
+    start, stop = (five(sample["collected_total"]) for sample in (first, last))
+    if len(start) != 5 or len(stop) != 5 or any(a > b for a, b in zip(start, stop)):
+        raise ValueError("expected five nondecreasing collection counters")
+    return [b - a for a, b in zip(start, stop)], "collected_total"
+
+
 def workforce_summary(samples, start_ms, stop_ms):
-    """Measure staffing and credited income between two game samples."""
+    """Measure staffing and income between two game samples."""
     rows = []
+    credits = [0] * 5
     for t, sample in samples:
         if t < start_ms:
             continue
         if rows and t <= rows[-1][0]:
             raise ValueError("workforce samples must be in game-time order")
-        rows.append((t, five(sample["gather"]), five(sample["got"])))
+        if rows:
+            credits = [x + y for x, y in zip(credits, five(sample["got"]), strict=True)]
+        rows.append((t, five(sample["gather"]), sample))
         if t >= stop_ms:
             break
     if len(rows) < 2:
         return None
     start, stop = rows[0][0], rows[-1][0]
     # Each 'got' ends at its sample. The first sample is our baseline.
-    summary = dict(start_ms=start, end_ms=stop, intervals=len(rows) - 1,
+    gathered, source = window_income(rows[0][2], rows[-1][2], credits)
+    summary = dict(start_ms=start, end_ms=stop, intervals=len(rows) - 1, income_source=source,
                    no_metal_samples=sum(g[3] == g[4] == 0 for _, g, _ in rows[1:]), resources={})
     for i, resource in enumerate(("food", "wood", "stone", "gold", "iron")):
-        labor_ms = rises = falls = income = 0
-        for (a, before, _), (b, after, got) in pairwise(rows):
+        labor_ms = rises = falls = 0
+        for (a, before, _), (b, after, _) in pairwise(rows):
             labor_ms += (b - a) * (before[i] + after[i]) / 2
             rises += max(0, after[i] - before[i])
             falls += max(0, before[i] - after[i])
-            income += got[i]
+        income = gathered[i]
         summary["resources"][resource] = dict(
             first=rows[0][1][i], last=rows[-1][1][i], rises=rises, falls=falls,
             mean_gatherers=round(labor_ms / (stop - start), 2),
             empty_samples=sum(g[i] == 0 for _, g, _ in rows[1:]),
             gathered=income, per_min=round(income * 60000 / (stop - start), 2),
             per_gatherer_min=round(income * 60000 / labor_ms, 2) if labor_ms else None)
+        if source == "collected_total":
+            summary["resources"][resource]["credited"] = credits[i]
     return summary
 
 
@@ -113,8 +131,11 @@ def print_workforce(player, summary):
           f"· neither metal staffed for {summary['no_metal_samples']}/{summary['intervals']} samples")
     for resource, row in summary["resources"].items():
         rate = row["per_gatherer_min"]
+        measure = "gathered" if "credited" in row else "credited"
+        extra = row.get("credited", row["gathered"]) - row["gathered"]
+        note = f" · other credits {extra}" if extra else ""
         print(f"  {resource:5} {row['first']} to {row['last']} (+{row['rises']} −{row['falls']}) "
-              f"· mean {row['mean_gatherers']} · gathered {row['gathered']} "
+              f"· mean {row['mean_gatherers']} · {measure} {row['gathered']}{note} "
               f"· {row['per_min']}/min · {rate if rate is not None else 'n/a'} per gatherer per minute")
 
 
@@ -650,9 +671,12 @@ def main():
             print(f"\np{p} {color} {who} civ={info.get('civ', '-')}: epochs {reached}")
             if info.get("upgrades", "-") != "-":
                 print(f"  upgrades {info['upgrades']}")
-            print("   min ep  cit boat idle  gather f/w/s/g/i  bld  army  bldg tow  stock f/w/s/g/i           income/min f/w/s/g/i  lost c/a/b by h/c")
+            sources = {"deposits" if "collected_total" in s else "credits" for _, s in samples[p]}
+            measure = next(iter(sources)) if len(sources) == 1 else "income"
+            print(f"   min ep  cit boat idle  gather f/w/s/g/i  bld  army  bldg tow  stock f/w/s/g/i           {measure}/min f/w/s/g/i  lost c/a/b by h/c")
             step = a.every * 60000
             next_t, window = 0.0, collections.Counter()
+            previous = None
             lost, by = [0, 0, 0], [0, 0, 0]
             rows = []
             for t, s in samples[p]:
@@ -661,13 +685,21 @@ def main():
                 lost = [x + y for x, y in zip(lost, five(s["lost"]))]
                 by = [x + y for x, y in zip(by, five(s["lost_by"]))]
                 if t + 1 >= next_t:
-                    span = max(step, 30000) / 60000 if next_t > 0 else 0.5
-                    inc = [round(window[r] / span) for r in range(5)]
+                    if previous is None:
+                        income, source = [0] * 5, "baseline"
+                        span = 1
+                    else:
+                        start, before = previous
+                        income, source = window_income(before, s, [window[i] for i in range(5)])
+                        span = (t - start) / 60000
+                    previous = t, s
+                    inc = [round(value / span) for value in income]
                     g = s["gather"]
                     print(f"  {t / 60000:4.0f} {s['epoch']:>2} {s['citizens']:>4} {s.get('boats', '-'):>4} {s['idle']:>4}  {g:<17} {s['build']:>4} {s['army']:>5} "
                           f"{s['buildings']:>5} {s['towers']:>3}  {s['stock']:<26} {'/'.join(map(str, inc)):<21} "
                           f"{'/'.join(map(str, lost))} {by[0]}/{by[1]}")
-                    rows.append({**s, "ms": t, "min": round(t / 60000, 1), "income_per_min": inc, "lost": list(lost), "lost_by": list(by)})
+                    rows.append({**s, "ms": t, "min": round(t / 60000, 1), "income_per_min": inc,
+                                 "income_source": source, "lost": list(lost), "lost_by": list(by)})
                     window.clear()
                     lost, by = [0, 0, 0], [0, 0, 0]
                     next_t = (t // step + 1) * step

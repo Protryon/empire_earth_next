@@ -95,6 +95,36 @@ class LogTests(unittest.TestCase):
         self.assertEqual(result["2"]["resources"]["iron"]["gathered"], 60)
         self.assertIn("neither metal staffed for 0/2 samples", stdout.getvalue())
 
+    def test_refunds_cannot_raise_mining_rates_or_timeline_income(self):
+        with tempfile.TemporaryDirectory() as root:
+            log, out = Path(root) / "game.log", Path(root) / "report.json"
+            fields = ("epoch=3 citizens=10 idle=0 build=0 army=3 buildings=2 towers=1 "
+                      "stock=0/0/0/0/0 gather=0/0/0/3/0 lost=0/0/0 lost_by=0/0/0")
+            log.write_text("".join(
+                f"EE-GAME {ms} p1 sample {fields} got=0/0/0/{credit}/0 collected_total=0/0/0/{total}/0\n"
+                for ms, credit, total in [(100, 45, 300), (30000, 74, 309), (75100, 21, 330)]))
+            args = ["game_log", str(log), "--workforce", "0", "1", "--every", "1", "--json", str(out)]
+            with patch.object(sys, "argv", args), contextlib.redirect_stdout(io.StringIO()) as stdout:
+                self.assertEqual(game_log.main(), 0)
+            report = json.loads(out.read_text())[0]
+        workforce = report["workforce"]["1"]
+        gold = workforce["resources"]["gold"]
+        self.assertEqual(workforce["income_source"], "collected_total")
+        self.assertEqual((gold["credited"], gold["gathered"], gold["per_gatherer_min"]), (95, 30, 8))
+        self.assertIn("other credits 65", stdout.getvalue())
+        rows = report["players"]["1"]["timeline"]
+        self.assertEqual(rows[0]["income_source"], "baseline")
+        self.assertEqual(rows[1]["income_per_min"][3], 24)
+
+    def test_no_collection_counter_in_older_logs(self):
+        samples = [(0, dict(gather="0/0/0/2/0", got="0/0/0/85/0")),
+                   (60000, dict(gather="0/0/0/2/0", got="0/0/0/17/0"))]
+        self.assertEqual(game_log.workforce_summary(samples, 0, 60000)["income_source"], "got")
+        samples[0][1]["collected_total"] = "0/0/0/100/0"
+        samples[1][1]["collected_total"] = "0/0/0/20/0"
+        with self.assertRaisesRegex(ValueError, "collection counters"):
+            game_log.workforce_summary(samples, 0, 60000)
+
     def test_training_limit_samples_do_not_count_as_attacks(self):
         attacks = {}
 

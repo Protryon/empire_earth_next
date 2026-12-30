@@ -39,9 +39,9 @@ def economy(samples, start, end):
     if any(len(log.five(d["got"])) != 5 or len(log.five(d["gather"])) != 5 for t,d in span):
         raise ValueError("expected five resource columns")
     survey = log.workforce_summary(span, start, end)["resources"]
-    # Ordinary logs count positive stock credits, including refunds.
-    # In a benchmark, the separate deposit counter tracks delivered loads.
-    credits = {k:v["gathered"] for k,v in survey.items()}
+    # This comparison keeps its historical stock-credit columns.
+    # The separate deposit counter tracks delivered loads.
+    credits = {k:v.get("credited", v["gathered"]) for k,v in survey.items()}
     roles = {f"mean_{k}":v["mean_gatherers"] for k,v in survey.items()}
     loss = [log.five(d["lost"]) for t,d in span[1:]]
     deaths, soldiers, structures = map(sum, zip(*loss, strict=True))
