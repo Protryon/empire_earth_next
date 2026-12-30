@@ -158,3 +158,43 @@ who can change the attack after losing those builders.
 
 [New tower traces](CLASSIC_TOWER_HISTORY.md) make it possible to
 follow upgraded guards in future playtests.
+
+## Red's two distant universities
+
+At 111.16 minutes Red ordered a University at (58,59). Red still
+had its first one near home. At 115.43 Red ordered another three
+tiles away at (58,56). Both new sites were 42 tiles from home.
+Both had one hit point when Red lost them at 139.85. Their list
+prices add up to 350 wood and 100 stone. The base conversion
+protection extends eight tiles. See
+[the University template](../../data/db/dbobjects.csv),
+[its effect](../../data/db/dbareaeffect.csv) and
+[the listed building costs](../../data/db/dbtechtree.csv).
+
+Blue's Bronze towers killed all three citizens whose last known
+orders before contact were to build or finish the first of those
+two foundations. They died along the same approach on row 55.
+
+| Worker | Order | Minute | Death at | Minute |
+| --- | --- | ---: | --- | ---: |
+| 33556776 | Build | 111.16 | (77,55) | 112.37 |
+| 33556994 | Repair | 116.08 | (76,55) | 117.36 |
+| 33556843 | Repair | 116.60 | (75,55) | 117.88 |
+
+To find similar jobs in a playtest, use the
+[worker order report](../../tools/classic_ai/worker_orders.py).
+For this example, look for building 33556808 in `foundations`.
+
+```sh
+python3 tools/classic_ai/worker_orders.py ~/game-7.log --player 2 --foundations
+```
+
+The report sorts by the number of accepted build and repair commands
+for the original ID. A group counts as one order. An explicit builder
+recall needs a matching move or stop and an identified prior building
+order. A death needs a known job before first contact. A later move can
+still save the builder or change the fight. An unlisted group order
+can leave gaps in the history. Use `--per-death` to check individual
+cases. A missing loss record leaves completion and position unknown.
+A building that fell at one hit point may also have taken damage.
+Keep the deletion receipt separate from enemy action.

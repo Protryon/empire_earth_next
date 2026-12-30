@@ -124,7 +124,9 @@ deaths rose from 1,598 to 2,298. Deaths while moving fell from
 4,785 to 3,512. Movement overlaps the job counts. Among deaths on
 wood with 10,000 already in stock from Bronze onward, the
 [subset with a recently oversized crew](results/classic_pace_wood_crews.csv)
-fell from 3,272 to 266. These are observed occupations at death.
+fell from 3,272 to 266. The log records the occupation at first
+contact when available and otherwise uses the current occupation.
+The separate movement field describes the action at death.
 One cannot infer that every person in that subset had just received
 a fallback assignment.
 

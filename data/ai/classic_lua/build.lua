@@ -619,17 +619,23 @@ local function choke_tower_site(view, memory, class)
     return nil
 end
 
-local function guard_ring(view, memory, class, u, tx, ty, front)
+local guard_sites = {{3, 0}, {-3, 0}, {0, 3}, {0, -3}, {2, 2}, {-2, 2}, {2, -2}, {-2, -2}}
+local outer_sites = {
+    {4, 0}, {-4, 0}, {0, 4}, {0, -4}, {3, 2}, {3, -2}, {-3, 2}, {-3, -2},
+    {2, 3}, {2, -3}, {-2, 3}, {-2, -3},
+}
+
+local function guard_ring(view, memory, class, u, tx, ty, front, outer)
     local info = R.class_of(class)
     local range = tower_layout_range(info)
-    if range < 3 then return end
+    if range < 3 or (outer and (info.range or info.base_range or 0) < 400) then return end
     local offset = (info.size or 0) // 2
     local spacing = T.b(memory, "tower_spacing_k") * range // 1000
     -- Leave room for the miners. A tower facing the approach may
     -- overlap an older tower that does not reach the mine itself.
     if front then spacing = math.min(spacing, front.covered == 1 and 3 or range) end
     local sites = {}
-    for i, delta in ipairs({{3, 0}, {-3, 0}, {0, 3}, {0, -3}, {2, 2}, {-2, 2}, {2, -2}, {-2, -2}}) do
+    for i, delta in ipairs(outer and outer_sites or guard_sites) do
         local x, y = u.x + delta[1], u.y + delta[2]
         if x >= offset and y >= offset then
             local distance = front and d2(front.x, front.y, x, y) or d2(tx, ty, x, y)
@@ -642,11 +648,11 @@ local function guard_ring(view, memory, class, u, tx, ty, front)
     end)
     for _, site in ipairs(sites) do
         local x, y = site.x, site.y
-        -- These eight single-tile checks do not use up the general
-        -- ring searches that other construction requests rely on.
+        -- At the outer sites the tower is already clear of the mine.
+        -- The footprint must fit, but it may border trees or cliffs.
         if not M.tower_near(view, x, y, spacing * spacing) and not R.enemy_near(x, y)
             and not R.danger_at(memory, x, y) and ai.reach(tx, ty, x, y)
-            and ai.find_site(class, x, y, {max = 0, margin = true}) then
+            and ai.find_site(class, x, y, {max = 0, margin = not outer}) then
             return x, y
         end
     end
@@ -669,6 +675,14 @@ local function crew_tower_site(view, memory, class, request)
             R.gatherers(request)))
         return x, y
     end
+end
+
+-- Face out from town and leave room at the mine for a settlement.
+function M.claim_site(view, memory, tower, ore)
+    local tx, ty = R.town(view)
+    if not tx or R.gatherers(ore.id) > 0 or M.tower_near(view, ore.x, ore.y, 8^2)
+            or not Dispatch.objective_ready(memory, ore.x, ore.y) then return end
+    return guard_ring(view, memory, tower, ore, tx, ty, {x=2*ore.x-tx,y=2*ore.y-ty})
 end
 
 local function covers_mine(towers, ore, offset)
@@ -734,6 +748,11 @@ function M.outpost_site(view, memory, class, reinforce)
     for i = 1, math.min(3, #sites) do
         local site = sites[i]
         local x, y = guard_ring(view, memory, class, site.ore, tx, ty, site)
+        -- Storage, trees or terrain can block every close site. Give
+        -- the first unprotected mine one more ring inside firing range.
+        if not x and i == 1 and site.covered == 0 then
+            x, y = guard_ring(view, memory, class, site.ore, tx, ty, site, true)
+        end
         if x then return x, y, site.id, site.covered end
     end
 end

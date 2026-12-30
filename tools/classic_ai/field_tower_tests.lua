@@ -241,8 +241,43 @@ do
     ai.find_site = function(_,x,y,o) assert(o.max==0 and o.margin); return x,y end
     view.enemies={{town_x=92,town_y=20}}
     local function choose() return B.outpost_site(view,memory,tower) end
+    do
+        assert(not B.claim_site(view,memory,tower,target), "crew already working")
+        local prev=R.gatherers
+        R.gatherers=function()return 0 end
+        assert(B.claim_site(view,memory,tower,target))
+        B.tower_near=function()return true end
+        assert(not B.claim_site(view,memory,tower,target), "avoid a second foundation")
+        B.tower_near=function()return false end
+        R.gatherers=prev
+    end
     local x, y, id = choose()
     assert(id==71 and x==38 and y==19, "cover the nearest front from the enemy side")
+    do
+        local find, class=ai.find_site,R.class_of
+        local tries=0
+        ai.find_site=function(_,sx,sy,o)
+            assert(o.max==0)
+            tries=tries+1
+            if sx==39 and sy==19 then assert(not o.margin);return sx,sy end
+        end
+        x,y,id=choose()
+        assert(x==39 and y==19 and id==71 and tries==9)
+        R.class_of=function()return {size=2,range=300}end
+        assert(not choose(),"the outer site must be in range")
+        R.class_of=class
+        local outer=0
+        ai.find_site=function(_,sx,sy,o)
+            if not o.margin then
+                outer=outer+1
+                local d=(sx+1-target.x)^2 + (sy+1-target.y)^2
+                assert(d==13 or d==16, "only the first patch gets a wider search")
+            end
+        end
+        assert(not choose(),"blocked sites stay blocked")
+        assert(outer==12)
+        ai.find_site=find
+    end
     memory.spears, memory.t.personality.demand_split = {}, true
     ai.build = function(ids, class, bx, by)
         assert(class==tower and #ids==1)

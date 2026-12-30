@@ -99,4 +99,28 @@ P.train_units(now,memory)
 assert(#paid==1 and memory.um.waiting.sword==0 and reads==2)
 step()
 assert(not U.is_requested(memory,"sword") and calls==4)
+-- On a tower upgrade, resolve the active line in the first decision
+-- that receives the events, even when many towers changed together.
+local copper, bronze = "b_guard_tower_copper", "b_guard_tower_bronze"
+local finished = false
+ai.techs = function()
+    calls = calls + 1
+    return {{id=461,makes=copper,available=not finished,obsolete=finished},
+            {id=462,makes=bronze,available=finished,obsolete=false}}, "packed", false
+end
+now.time = now.time + 30001
+U.active_lines(now,memory.cp)
+assert(calls==5 and now.guard_class==copper)
+now.time,finished = now.time+1000,true
+U.tower_changed(memory,"inf04_phalanx")
+U.tower_changed(memory,copper)
+U.active_lines(now,memory.cp)
+assert(calls==5 and now.guard_class==copper and memory.tree)
+for _=1,8 do U.tower_changed(memory,bronze) end
+assert(not memory.tree)
+U.active_lines(now,memory.cp)
+assert(calls==6 and now.guard_class==bronze and memory.cp.guard_class==bronze and memory.tree)
+U.tower_changed(memory,bronze)
+U.active_lines(now,memory.cp)
+assert(calls==6)
 print("Classic conversion, reservation, reload and reinforcement checks passed")
