@@ -5,6 +5,40 @@ sending a formed army to the nearest known enemy metal store took fewer
 deposits away from the opponent. The best takeover in the comparison came
 from several raids and an ordinary army attacking the same defenses.
 
+## What did each mine deliver?
+
+For a Classic seat, read the game log with the
+[delivery reader](../../tools/classic_ai/mine_deliveries.py).
+For example, to inspect minutes 68 through 100 for player 3, run
+
+```sh
+python3 -IB tools/classic_ai/mine_deliveries.py game.log --player 3 --from-ms 4080000 --through-ms 6000000
+```
+
+The reader uses ordinary mine reports and successful worker
+commands. A repeated order to the same patch counts only in
+`repeats`. A new task ends the link. Accepted group commands
+with named members apply to each member. A worker can make several
+trips during the window after receiving an order before it began.
+The output includes known patches even if they had no orders.
+
+The optional `EE_AI_EXP=deposits` trace records each delivery for
+computer players. Without it, the delivery columns stay blank.
+Game seven has no such trace. Yellow reported gold 54 at (81,107)
+and issued 25 assignments to 22 workers over the game. The exact
+amount they brought back from that patch is unknown.
+
+The trace identifies the worker, mineral and store. Credit a load
+only when its mineral matches the latest observed gather order.
+The game can redirect a worker automatically and the first load may
+already be on the way from another mine. The `later_credited`
+column therefore skips the first matching load after an assignment
+or a change of cargo. Use the difference as a sensitivity check.
+Both estimates can miss receipts when orders or membership are
+missing. Compare with the town's total deliveries and the opposing
+seat's returns to distinguish extra income from a shift between
+patches.
+
 ## Measuring a takeover
 
 Run this on a Classic mirror or a duel between two versions of Classic.

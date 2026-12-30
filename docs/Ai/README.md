@@ -152,6 +152,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Track the guard left behind when a raid joins a larger army](CLASSIC_FORMATION_COMPLETION.md).
 * [Check whether a besieged town can send a worker to a Dock or Navy Yard](CLASSIC_PORT_CREWS.md).
 * [Check the cost of a burst of paid recruits at one building](CLASSIC_PAID_TRAINING.md).
+* [Follow an upgrade from a stale payment to actual replacements](CLASSIC_CONVERSION_REQUESTS.md).
 * [Check whether a town a full age ahead needs a larger home guard](CLASSIC_AGE_LEAD.md).
 * [Measure the metal that reached town after escorting a crew to a distant mine](CLASSIC_MINE_ESCORT.md).
 * [Follow the same workers after two deaths at a tree on 24 fresh maps](CLASSIC_MARKED_TREES.md).
@@ -160,6 +161,8 @@ their evidence. Each report links to its [result tables](results/).
 * [Guard working metal sites facing a rival town](CLASSIC_OUTPOST_TOWERS.md).
 * [Reinforce forward or repeatedly attacked metal deposits after ordinary tower sites fail](CLASSIC_SECOND_TOWERS.md).
 * [Follow tower completions and hits through age upgrades](CLASSIC_TOWER_HISTORY.md).
+* [Cover an empty mine and follow both towns’ deliveries from the same patch](CLASSIC_EMPTY_MINES.md).
+* [Read tower range, crew exposure and the stone to cover a mine](CLASSIC_GUARD_REPORTS.md).
 * [Send a formed army from Copper when the town can cover it](CLASSIC_COLUMN_READINESS.md).
 * [Check when a land army should keep moving after a fight](CLASSIC_ATTACK_ROUTES.md).
 * [Check quarry staffing, earlier claims and second towers](CLASSIC_QUARRY_GUARDS.md).
