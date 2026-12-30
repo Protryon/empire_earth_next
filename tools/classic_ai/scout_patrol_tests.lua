@@ -324,6 +324,24 @@ do
     r.army = nil
     check()
     assert(sent==4 and r.ex.ids[1]==11 and not r.ex.patrol and attempts==2)
+    r.ex.ids = {}
+    local guard = {sea=true,mission=1,task="defend",slots={{c="frigate"}},units={12,13}}
+    r.army = {groups={guard}}
+    local duplicate = true
+    function ai.unit(id)
+        if id==11 then return state end
+        return {id=duplicate and 12 or id,player=1,type="other",category="ship",attack=10}
+    end
+    guard.slots[1].c="other"
+    check()
+    duplicate,guard.slots[1].c=false,"frigate"
+    check()
+    guard.mission,guard.slots[1].c=2,"other"
+    check()
+    assert(sent==4, "count real guards and honor claims")
+    guard.mission=1
+    check()
+    assert(sent==5 and r.ex.ids[1]==11, "two other guards leave a spare patrol")
 end
 
 print("Classic scout ownership and pursuit ok")
