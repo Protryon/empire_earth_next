@@ -74,3 +74,8 @@ fields. The same `--mines` output shows each deposit's location, assigned
 workers and reason for being closed. The playtest log gives at most eight
 sites per resource. A missing or truncated report leaves total openings
 unknown. The logging change leaves job targets and purchases alone.
+
+On 55101 seat 1 and 55113 seat 2 the reader recovered 417 quarry
+reports with 1,645 individual site observations. Through both games
+all 21,409 simulation samples and all 34,844 recorded AI commands
+matched the runs before the extra reporting.
