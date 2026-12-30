@@ -2981,7 +2981,7 @@ end
 -- dock_check and island_dock build the next
 local DOCK_STUCK_MS = 300000
 
-local function island_stuck_docks(view, memory)
+local function stuck_docks(view, memory, first_boat)
     local rm = R.state(memory)
     rm.dock_prod = rm.dock_prod or {}
     local seen = {}
@@ -2989,7 +2989,7 @@ local function island_stuck_docks(view, memory)
     for _, id in ipairs(ai.units{type = C.dock, built = true}) do
         local u = R.unit(id)
         local t = u ~= nil and u.producing ~= nil and tree.byId[u.producing] or nil
-        if t ~= nil and t.makes ~= nil then
+        if t and t.makes and (not first_boat or view.boats == 0 and t.makes == T.boat(view)) then
             seen[id] = true
             -- (by the class's category: a unit made is upgraded at once to the epoch's class of it)
             local k = ai.class(t.makes)
@@ -2999,10 +2999,9 @@ local function island_stuck_docks(view, memory)
             local full = view.population + 2 >= view.population_cap
             if p == nil or p.item ~= u.producing or made ~= p.made or full then
                 rm.dock_prod[id] = {item = u.producing, made = made, t = view.time}
-            elseif view.time - p.t >= DOCK_STUCK_MS then
+            elseif view.time - p.t >= DOCK_STUCK_MS and issue(view, "abandon", ai.delete, {id}) == "ok" then
                 rm.dock_prod[id] = nil
                 B.forbid_site(memory, C.dock, u.x, u.y)
-                issue(view, "abandon", ai.delete, {id})
                 print(string.format("classic_lua dock.stuck at=%d,%d item=%s", u.x, u.y, t.makes))
             end
         end
@@ -3020,10 +3019,17 @@ local function island_food(view, memory)
         return
     end
     rm.next_island_food = view.time + ISLAND_FOOD_MS
-    if view.era < ERA.stone or not require("classic_lua.ferry").water_map(memory) then
+    if view.era < ERA.stone then return end
+    if not require("classic_lua.ferry").water_map(memory) then
+        -- A land start can still depend on fish. A dock that never
+        -- launches its first boat can strand the town in Stone.
+        if view.era == ERA.stone and memory.spears and not memory.t.waterless
+                and (view.boats == 0 or rm.dock_prod) then
+            stuck_docks(view, memory, true)
+        end
         return
     end
-    island_stuck_docks(view, memory)
+    stuck_docks(view, memory)
     island_boats(view, memory)
     island_dock(view, memory)
     island_granary(view, memory)
