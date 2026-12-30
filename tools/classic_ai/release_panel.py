@@ -258,12 +258,12 @@ def tower_sites(lines, seat, end):
     """Pair the post-build note with the issued foundation on the same tick."""
     sites = {}
     for line in lines:
-        if " classic_lua tower.outpost " not in line:
+        if " classic_lua tower." not in line:
             continue
         row = line.partition(" |")[0].split(None, 6)
         if (len(row) != 7 or row[0] != "EE-AI" or row[2] != f"p{seat}"
                 or row[3:6] != ["next", "next.print", "classic_lua"]
-                or not row[6].startswith("tower.outpost ") or int(row[1]) > end):
+                or not row[6].startswith(("tower.outpost ", "tower.place ")) or int(row[1]) > end):
             continue
         note = crew_step.cover.kv(row[6])
         x, y = map(int, note["site"].split(","))

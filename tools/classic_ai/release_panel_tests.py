@@ -291,6 +291,11 @@ class Attribution(unittest.TestCase):
         self.assertEqual((ms, kind), (1000, "other"))
         self.assertTrue(commands[0].endswith(" site=41,43"))
         self.assertTrue(commands[1].endswith(" site=45,48"))
+        plain = "EE-AI 1000 p1 next next.print classic_lua tower.place id=102 site=41,43 | f=200"
+        self.assertEqual(report.first_order([[order, plain], [order, second]], 1, 1100), (ms, commands))
+        self.assertIsNone(report.first_order([[order, plain], [order, first]], 1, 1100)[0])
+        with self.assertRaisesRegex(ValueError, "duplicate tower"):
+            report.first_order([[order, plain, first], [order, second]], 1, 1100)
         with self.assertRaisesRegex(ValueError, "opponent"):
             report.first_change(logs, [self.ticks]*2, 2, 1100)
         for note in ("", second.replace("1000", "1001"), second.replace("102", "103"),
