@@ -323,4 +323,52 @@ do
     R.drop_near=function() return false end
     assert(not choose(), "no outpost yet")
 end
+-- The builder may protect a working crew only after normal work,
+-- including an eligible empty mine, and only on a genuine spare pass.
+do
+    local U = require("classic_lua.units")
+    local D = require("classic_lua.dispatch")
+    local G = require("lib.groups")
+    local seen, unfinished, queued, alert, busy, empty
+    local function ignore() end
+    find(P.construct, "first_dock", ignore)
+    find(P.construct, "cancel_stalled", ignore)
+    find(P.construct, "start_building", function(_,_,req)
+        assert(not seen)
+        seen = req
+        return true
+    end)
+    R.check_field_trips = ignore
+    G.over_share = function() return busy end
+    D.home_under_attack = function() return alert end
+    U.class_tech = function() return {producible=true} end
+    U.cost = function() return {stone=148} end
+    U.has_unfinished = function() return unfinished end
+    B.is_queued = function(_,class) return class==tower and queued end
+    P.can_afford = function(v,_,cost,n) return v.stock.stone >= n*cost.stone end
+    B.outpost_site = function(_,_,class,extra,n)
+        assert(class==tower and not extra and n==3)
+        return 20,32,71
+    end
+    B.claim_site = function()
+        if empty then return 30,24 end
+    end
+    local function order(stone,case)
+        local m = {t={epoch_count=4}}
+        local bm = B.state(m)
+        bm.next_builder_check, bm.next_plot_check = 100000, 100000
+        seen,unfinished,queued,alert,busy,empty = nil,case=="building",case=="queued",case=="alert",
+            case=="busy",case=="claim"
+        if case=="work" then bm.q[1][1]={class=C.barracks,x=7,y=9} end
+        P.construct({era=ERA.bronze,epoch=3,time=10000,stock={stone=stone},
+            mine_claim={id=89}, working_outpost=case~="none"},m)
+        return seen
+    end
+    assert(order(296).mine==71 and not order(295))
+    assert(order(296,"claim").claim.id==89)
+    assert(order(296,"work").class==C.barracks)
+    for _,case in ipairs({"none","alert","building","queued","busy"}) do
+        assert(not order(296,case),case)
+    end
+end
 print("Classic staffed farm and metal tower site checks passed")
