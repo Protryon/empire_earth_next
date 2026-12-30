@@ -5719,6 +5719,18 @@ local function warship_class(view)
     return best
 end
 
+-- An empty town can leave the entire fleet search waiting for a
+-- spare ship. Staff one patrol from a working dock.
+function P.search_ship(view, memory)
+    if #ai.units{category="ship",limit=1} > 0 then return end
+    local name = warship_class(view)
+    if not name or U.in_production(view, name) or #U.producers(view, name, true) == 0 then return end
+    if one_missing(view, memory, name) then
+        memory.ex.patrol = name
+        print(string.format("classic_lua sweep.order class=%s", name))
+    end
+end
+
 -- Air cover for carriers, independent of transport demand.
 local FIGHTERS = {"a_carrierfighter11_corsair1", "a_carrierfighter12_f_14", "a_carrierfighter13_avenger"}
 
@@ -5748,6 +5760,7 @@ local function carrier_fighters(view, memory, capacity)
 end
 
 function P.shipping(view, memory, needs)
+    if needs.water_scout then P.search_ship(view, memory) end
     -- One transport can satisfy several reports. Never issue a separate
     -- order from each group, raid or worker stranded this step.
     if needs.crossing or needs.stranded or needs.landing then

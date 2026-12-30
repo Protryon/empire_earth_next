@@ -209,7 +209,7 @@ function M.search_water(memory)
         end
     end
     local free = ai.units{category="ship", held="engine", idle=true, limit=8}
-    if #free < 2 then return end
+    if #free < 2 and not ex.patrol then return end
     -- The army fills waiting slots just after this check.
     if memory.army then
         for _, g in ipairs(require("lib.groups").all(memory.army)) do
@@ -218,9 +218,11 @@ function M.search_water(memory)
     end
     for _, id in ipairs(free) do
         local u = R.unit(id)
-        if u and (u.attack or 0) > 0 and not u.inside and not ai.class(u.type).is_transport then
+        if u and (#free >= 2 or u.type == ex.patrol)
+                and (u.attack or 0) > 0 and not u.inside and not ai.class(u.type).is_transport then
             if ai.take({id}) ~= 1 then return end
             if ai.explore({id}) == "ok" then
+                ex.patrol = nil
                 ex.ids[#ex.ids + 1] = id
                 print(string.format("classic_lua sweep.water id=%d class=%s", id, u.type))
             else
