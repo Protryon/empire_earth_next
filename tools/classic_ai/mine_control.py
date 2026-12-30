@@ -1,6 +1,7 @@
-"""Measure changes of crew at known metal deposits in Classic duels."""
+"""Measure metal vacancies and changes of crew at known deposits in Classic games."""
 
 import argparse
+from bisect import bisect_right
 import csv
 import sys
 from collections import defaultdict
@@ -17,6 +18,9 @@ STABLE = 90_000
 RECENT = 20 * 60_000
 FIELDS = ("kind", "patch", "x", "y", "previous", "current", "previous_ms",
           "start_ms", "confirmed_ms", "workers", "remaining")
+ACCESS = ("ms", "kind", "sample_ms", "epoch", "stock", "wood_stock", "cutters",
+          "orders", "wanted", "reported", "omitted", "vacancies", "open", "enemy",
+          "enemy_sites", "rival_crew", "rival_unknown")
 
 
 def control(series, players):
@@ -86,17 +90,79 @@ def switches(lines, players=(1, 2), stop=None):
     return sorted(rows, key=lambda v: v["confirmed_ms"])
 
 
+def access(lines, players=(1, 2), stop=None):
+    """Explain each metal report from the first seat. The rival can be human."""
+    if len(players) != 2 or players[0] == players[1]:
+        raise ValueError("provide two different seats")
+    player, rival = players
+    logs = [line for line in lines if "supply.mines " in line or " sample " in line]
+    other = defaultdict(list)
+    for site in supply.mines(supply.records(logs, rival, stop=stop)):
+        key = site["kind"], site["patch"], site["x"], site["y"]
+        other[key].append((site["ms"], site["workers"]))
+
+    # Use the last sample at or before this report. A future sample
+    # could already include a purchase made after the staffing decision.
+    sample = None
+    rows = []
+    for ms, event, data in supply.records(logs, player, stop=stop):
+        if event == "sample":
+            sample = ms, data
+            continue
+        if event != "supply.mines" or data["kind"] not in ("gold", "iron"):
+            continue
+        kind = data["kind"]
+        sites = list(supply.mines([(ms, event, data)]))
+        row = dict.fromkeys(ACCESS)
+        row.update(ms=ms, kind=kind, wanted=int(data["want"]), reported=len(sites),
+                   omitted=int(data.get("omitted", 0)), vacancies=0, open=0, enemy=0,
+                   enemy_sites=0, rival_crew=0, rival_unknown=0)
+        if sites:
+            row["orders"] = sites[0]["orders"]
+        elif "orders" in data:
+            row["orders"] = int(data["orders"])
+        if sample and 0 <= ms - sample[0] <= 2 * supply.SAMPLE_MS:
+            at, s = sample
+            stocks = dict(zip(supply.RESOURCES, map(int, s["stock"].split("/")), strict=True))
+            row.update(sample_ms=at, epoch=int(s["epoch"]), stock=stocks[kind],
+                       wood_stock=stocks["wood"], cutters=int(s["gather"].split("/")[1]))
+        for site in sites:
+            free = site["limit"] - site["workers"]
+            if free <= 0 or site["status"] in ("empty", "full"):
+                continue
+            row["vacancies"] += free
+            if site["status"] == "open":
+                row["open"] += free
+            if site["status"] != "enemy":
+                continue
+            row["enemy"] += free
+            row["enemy_sites"] += 1
+            series = other.get((kind, site["patch"], site["x"], site["y"]), ())
+            i = bisect_right(series, ms, key=lambda entry: entry[0]) - 1
+            if i < 0 or ms - series[i][0] > GAP:
+                row["rival_unknown"] += 1
+            elif series[i][1] >= 3:
+                row["rival_crew"] += 1
+        rows.append(row)
+    if not rows:
+        raise ValueError(f"no metal site reports for player {player}")
+    return rows
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("log", type=Path)
     parser.add_argument("--players", type=int, nargs=2, default=(1, 2))
     parser.add_argument("--through-ms", type=int)
+    parser.add_argument("--access", action="store_true",
+                        help="show vacancies, enemy influence and rival staffing from the first seat")
     args = parser.parse_args()
+    read, fields = (access, ACCESS) if args.access else (switches, FIELDS)
     try:
-        rows = switches(supply.game_log.path_lines(args.log), args.players, args.through_ms)
+        rows = read(supply.game_log.path_lines(args.log), args.players, args.through_ms)
     except ValueError as err:
         parser.error(str(err))
-    out = csv.DictWriter(sys.stdout, fieldnames=FIELDS)
+    out = csv.DictWriter(sys.stdout, fieldnames=fields)
     out.writeheader()
     out.writerows(rows)
 

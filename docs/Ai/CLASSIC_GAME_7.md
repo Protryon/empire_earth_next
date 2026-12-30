@@ -17,6 +17,11 @@ Deliveries per assigned miner per minute were close for Blue and Yellow. Gold wa
 rates would account for about 5,500 of the 6,137 metal gap. That's a scale estimate.
 It assumes enough safe sites and says nothing about the cost of securing them.
 
+Yellow reported an open gold job in only two of 62 checks over those
+32 minutes. At 99.5 its two working sites were full and enemy influence
+blocked every other listed gold deposit. One site was omitted.
+See [the supply reports and the matched duels](CLASSIC_MINE_CONTROL.md#was-the-town-leaving-mines-empty).
+
 ## How the border moved
 
 * Yellow ordered a gold drop at (60,99) at 22.5 and an iron drop at (55,93) at 42.2.
