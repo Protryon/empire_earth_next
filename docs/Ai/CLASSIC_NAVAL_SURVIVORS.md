@@ -101,3 +101,55 @@ land workers or buildings was six minutes on 54105. The
 `stranded_ms` fields give the time between the first and last such
 samples, a lower bound. The fresh games check scope and give no
 estimate of how well the new order works in a fight.
+
+## When there is no spare patrol
+
+Three more games ended at the time limit with no enemy buildings or
+land workers. Two towns had lost their entire navy. The third kept
+two ships on guard. One more sat idle under engine control.
+
+The change in `7b8aea611d` and `4872c7f13a` applies to the Standard
+Prehistoric land opening with the ordinary job planner. Use existing
+[search conditions](../../data/ai/classic_lua/strategy.lua). From Bronze,
+the AI must know the last opponent's town location, have no buildings
+or other enemy units in sight or memory, face no home alarm or current
+threat and have more than 50 water tiles. Check at the normal patrol
+interval. There is no access to the position of an unseen survivor.
+
+* With no ships, the [purchasing rules](../../data/ai/classic_lua/purchasing.lua)
+  may put one warship in the ordinary queue of a built dock. Another
+  current warship request or training order takes priority. A successful
+  request lets the patrol use a single hull of that class. It still has
+  to be paid for, finished, idle and unassigned.
+* With an idle ship, [exploration](../../data/ai/classic_lua/explore.lua)
+  can leave two distinct armed ships on guard and take the spare.
+  An outstanding request for the ship, or an unfilled naval attack
+  group, blocks the transfer. Guards retain their orders. The
+  [ownership tests](../../tools/classic_ai/scout_patrol_tests.lua) cover
+  rival sightings, alarms, a rejected request, busy docks, duplicate
+  handles and a ship reserved for naval defense.
+
+| Map, seat | First change | Patrol sent | Last kill | Result before | Result after |
+| --- | --- | ---: | ---: | --- | --- |
+| 51613, 1 | Send the spare Dreadnought | 162.0 | 188.9 | Open at 300 | Win |
+| 55013, 2 | Pay for an Imperial Battleship | 168.0 | 170.1 | Open at 300 | Win |
+| 55017, 2 | Pay for a Byzantine Battleship | 104.5 | 289.7 | Open at 300 | Win |
+
+Times are simulation minutes. The last row still needed over three
+hours of searching. For these [three targeted checks](results/classic_pace_search_ship.csv),
+use the same game inputs and opponent that produced the timeout. Compare
+`1088815175` with `9751d596b9` on the [older map](CLASSIC_REVIEW_MATCH.md)
+and `8a36485dd9` with `4e5c645e71` on the two
+[column trials](CLASSIC_COLUMN_READINESS.md). These are separate
+experiments on two simulator builds. Each changed only patrol behavior
+in the tested seat. The first different command on each map was either
+the training order or the patrol itself. All earlier simulation checks
+agree.
+
+The final hit on each galley came from that patrol. On 55013 the
+original hull ID is on the hit. On 51613 and 55017 the hull changed
+with upgrades. Extra traces followed the forwarded IDs. The reruns
+matched every recorded command and simulation check. The table lists
+the hulls in order and the galleys they killed. These cases were
+chosen for a specific failure. They establish that a patrol can
+finish a stranded ship, with no estimate of the general win rate.
