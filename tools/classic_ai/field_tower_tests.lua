@@ -174,9 +174,10 @@ B.find_site = function() if routine then return 7,9 end end
 ai.build = function(ids,class,bx,by)
     assert(ids[1]==21 and class==tower)
     placed={bx,by}
-    return "ok"
+    return "ok", "none", #ids, 31
 end
 local function order(guard,x,y)
+    R.begin_step(view)
     placed=nil
     assert(start(view,memory,{class=tower, x=x or 0, y=y or 0, guard=guard},1))
     return placed[1],placed[2]
@@ -211,6 +212,7 @@ assert(table.concat(help(view,memory,20,20,21,1),",") == "21,24")
 -- The same request must not charge the town for a second tower or
 -- leave its builders available for another job on this update.
 local candidates = B.available_citizens()
+R.begin_step(view)
 B.available_citizens = function() return candidates end
 local orders = 0
 ai.build = function(ids, class, bx, by)

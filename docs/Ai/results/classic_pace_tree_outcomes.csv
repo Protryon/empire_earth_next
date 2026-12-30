@@ -1,0 +1,4 @@
+variant,minute,wins,losses,open,draws,maps,mean,median,positive,tied,negative,p_sign,lower,upper,omit_low,omit_high,lowest_quarter
+inland,150,4,4,40,0,24,0.0,0.0,0,24,0,,0.0,0.0,0.0,0.0,0.0
+inland,210,14,14,20,0,24,0.0,0.0,0,24,0,,0.0,0.0,0.0,0.0,0.0
+inland,300,18,18,12,0,24,0.0,0.0,0,24,0,,0.0,0.0,0.0,0.0,0.0
