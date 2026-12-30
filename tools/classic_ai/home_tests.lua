@@ -495,7 +495,7 @@ do
     local assign = helper(E.update, "assign_gatherers")
     local release = helper(assign, "rebalance")
     local fallback = helper(assign, "assign_idle_gatherers")
-    local now, state = {time=4912410, epoch=3, era=ERA.bronze}, fresh()
+    local now, state = {time=4912410, epoch=3, era=ERA.bronze, stock={wood=600}}, fresh()
     R.begin_step(now)
     state.t.personality.moves_per_cycle = 1
     local jobs = R.state(state)
