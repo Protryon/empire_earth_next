@@ -195,3 +195,47 @@ accumulated time ahead from Dark. Report all starts including any
 that never reach Bronze. Check growth, production net of stock
 changes, military strength, both measures of exchange and citizen
 deaths. Keep selected longer replays of the pilot maps separate.
+
+### Longer replays of the development maps
+
+Keep the old opponents on five [selected maps](results/classic_pace_readiness_selected.csv).
+The time column adds the difference in minutes since reaching each age
+from Dark through the shared cutoff. Count zero before arrival. See the
+[age decisions](results/classic_pace_readiness_selected_ages.csv)
+and [first changed orders](results/classic_pace_readiness_selected_lead.csv).
+Production is cumulative deliveries less the change in stock.
+The following changes compare inventories and casualties at the last
+shared sample, even when the games finished at different times.
+
+| Seed and seat | Original result and minute | Income result and minute | Time ahead | Production | Workers | Army | Citizen deaths | Military exchange |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 54001 / 1 | Loss 246.5 | Win 189.4 | +35.9 | +3,878 | +56 | +43 | −148 | +12,360 |
+| 54007 / 1 | Loss 206.7 | Open 300 | +177.2 | +39,700 | +112 | +38 | +39 | +21,520 |
+| 54011 / 1 | Win 112.1 | Win 182.6 | +7.5 | +3,241 | +7 | −11 | +2 | +5,760 |
+| 54015 / 1 | Win 239.1 | Loss 144.3 | −19.9 | −24,496 | −141 | −54 | +167 | −1,725 |
+| 54016 / 2 | Win 123.6 | Win 141.1 | +49.4 | +2,182 | +1 | −183 | 0 | −4,410 |
+
+The slower finishes involved towns that could still fight back.
+Follow [each land attack](results/classic_pace_readiness_selected_attacks.csv)
+for ten minutes, leaving the outcome blank for attacks cut short by
+the comparison. On 54011 at minute 81 the old army of 16 with two
+engines destroyed five towers. Income sent 14 with two engines and
+took one. On 54016 the control launched 44 with five guns at 85.1,
+then 50 with six guns at 101.6. Those two attacks took ten towers
+and killed 69 citizens. Income sent 12 with two guns at 86.7 and
+14 without guns at 101.1. Those attacks took two towers and killed
+17 citizens. This is a reason to check how much of the army a town
+can afford to divert when it already has the lead.
+
+On 54015, [the alarm record](results/classic_pace_readiness_selected_alerts.csv)
+shows two catch-up orders in danger. At 112.94 Income set aside
+the Middle price with 147 land workers but one land soldier.
+In the next ten minutes 87 citizens died. During the unpaid order
+ten hiring samples showed an alarm, food, a free producer and a
+reservation blocking another citizen. These are samples of a
+decision, not a count of lost hires. At `75410fb702`,
+[delay catch-up](results/classic_pace_readiness_alarm.csv) under
+attack with fewer than twelve troops unless the money is already
+available. This changed the earlier order for Dark as well. Dark
+came 1.6 minutes later, and the town lost at 130.5. Leave that
+exception out. The replay does not isolate the second decision.
