@@ -13,8 +13,8 @@ after it had built another dock. The town never reached Copper.
 
 The food ledger was a real secondary problem. The last forage
 crews ran out of work. The town spent a stock of 1,050 food
-while still waiting to advance. Releasing food when the thirteenth
-gatherer reappeared spent another 750 in ten seconds on a test run.
+while still waiting to advance. On a separate test run, releasing
+food when a thirteenth gatherer reappeared spent 750 in ten seconds.
 Holding the available food through the advance worked better. By
 minute 100 the town reached Copper with 53 citizens and no soldiers.
 Reopening fishing instead took it to Bronze with 176 citizens, 12

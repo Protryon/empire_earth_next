@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Replace a blocked opening dock](CLASSIC_FIRST_BOAT.md) | `28082a1dc0`, `c6301a7870` | Nine delayed launches in 384 earlier starts. Four selected full replays reached Bronze by minute 78. Four losses became two losses, one win and a time limit. | Default before the first launch in a mainland Stone opening. |
 | [Guard existing metal crews](CLASSIC_STAFFED_OUTPOSTS.md) | `dcd9c0cc01` | 24 maps. Seven complete 20-minute windows had 13 → 6 local miner deaths. Two longer games lost substantial metal. All final results unchanged. | Default on spare construction passes. Check replacement safety during late collapses. |
 | [Hold quarry crews for guard towers](CLASSIC_QUARRY_STAFFING.md) | `6a8ab8a6a3` | 24 maps. First new tower finished a median 60 seconds sooner on 20 affected seats. Twenty-minute land citizen deaths rose 170 to 185. | Default in Copper and Bronze. Monitor quarry raids. |
 | [Wait under an existing tower](CLASSIC_IDLE_COVER.md) | `688cd1781b`, `ed349f239e` | 24 maps. The first moved citizen survived five minutes in 33 of 33 cases versus 24 of 33. All land losses rose by 5.7 on average and the median change was zero. | Default for spare workers. Monitor late idle time and metal income. |
