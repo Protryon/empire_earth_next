@@ -3094,9 +3094,16 @@ local function start_building(view, memory, req, epoch_queue)
         if original and (original.built or original.hp > 1) then return true, "original_active" end
         x, y = B.find_granary_site(view, memory, true)
     elseif x == 0 and y == 0 then
+        local fallback
         if memory.spears and view.era >= ERA.stone and class == T.guard(view) and U.hire_for_jobs(memory) then
             local extra = view.era >= ERA.copper and view.stock and view.stock.stone >= 2 * (U.cost(class).stone or 0)
             x, y, post, covered = B.outpost_site(view, memory, class, extra)
+            -- A second tower at a forward mine must not displace
+            -- the first guard at a gate, another crew or a farm.
+            if covered == 1 then
+                fallback = {x, y, post}
+                x, y, post, covered = nil, nil, nil, nil
+            end
         else
             x = nil
         end
@@ -3106,6 +3113,9 @@ local function start_building(view, memory, req, epoch_queue)
         end
         if not x then x, y, fid = B.find_site(view, memory, class) end
         if not x and not req.guard then x, y, help = B.field_tower_site(view, memory, class) end
+        if not x and fallback then
+            x, y, post, covered = fallback[1], fallback[2], fallback[3], 1
+        end
     end
     if x == nil then
         -- New (AI_RESEARCH 8.88): a farm request with no farm foundation left is done. Its foundation was built by
