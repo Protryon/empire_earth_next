@@ -3160,7 +3160,10 @@ local function start_building(view, memory, req, epoch_queue)
             local ids = help and help > 0 and B.help_tower(view, memory, x, y, w.id, help) or {w.id}
             local code, reason, n, id = P.send_crew(view, memory, ids, ai.build, class, x, y)
             if code ~= "ok" then return false, reason end
-            if post then
+            if req.claim then
+                print(string.format("classic_lua tower.claim id=%d mine=%d kind=%s patch=%d,%d site=%d,%d builder=%d",
+                    id, req.claim.id, req.claim.kind, req.claim.x, req.claim.y, x, y, w.id))
+            elseif post then
                 print(string.format("classic_lua tower.outpost id=%d mine=%d site=%d,%d workers=%d covered=%d",
                     id, post, x, y, R.gatherers(post), covered))
             elseif id and class:find("^b_guard_tower_") then
@@ -3425,6 +3428,19 @@ function P.construct(view, memory)
                     end
                 end
             end
+        end
+    end
+    -- A distant crew needs cover before it can be assigned. Try
+    -- one paid tower on an otherwise idle pass. A failed attempt
+    -- leaves no order behind and no claim on the builder.
+    if view.mine_claim and not started and tried < limit and not G.over_share(780)
+            and not D.home_under_attack(memory) then
+        local tower = T.guard(view)
+        local tech = U.class_tech(view, tower)
+        if tech and tech.producible and not B.is_queued(memory, tower) and not U.has_unfinished(tower)
+                and P.can_afford(view, memory, U.cost(tower), 2, tower) then
+            local x, y = B.claim_site(view, memory, tower, view.mine_claim)
+            if x then start_building(view, memory, {class=tower, x=x, y=y, claim=view.mine_claim}, 0) end
         end
     end
     if view.time > bm.next_builder_check then

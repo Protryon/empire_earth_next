@@ -1713,8 +1713,19 @@ function M.land_jobs(view, memory)
                 local u = M.unit(id)
                 if u and (u.amount or 0) > 0 and (u.kind ~= "food" or manual) then
                     local n = assigned[id] or 0
-                    local open = patch_status(memory, origin, c, u, n, limit) == "open"
-                    patches = patches + (open and limit or math.min(n, limit))
+                    local state = patch_status(memory, origin, c, u, n, limit)
+                    patches = patches + (state == "open" and limit or math.min(n, limit))
+                    -- Report the empty mine that needs protection. Do not
+                    -- count its jobs until the guard can actually fire.
+                    if state == "unguarded" and n == 0 and view.era >= ERA.bronze
+                            and (u.kind == "gold" or u.kind == "iron") and view.stock[u.kind] < 1500 then
+                        local old = view.mine_claim
+                        local d = d2(tx, ty, u.x, u.y)
+                        if not old or view.stock[u.kind] < view.stock[old.kind]
+                                or view.stock[u.kind] == view.stock[old.kind] and d < d2(tx, ty, old.x, old.y) then
+                            view.mine_claim = u
+                        end
+                    end
                 end
             end
         end

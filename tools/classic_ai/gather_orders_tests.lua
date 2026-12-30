@@ -202,6 +202,22 @@ if not arg[1] then
     m.t.personality.surplus, m.t.personality.wood_slots = 100, 4
     m.rm.centres = {{active=true, u={316}}}
     assert(R.land_jobs(town, m)==6)
+    do
+        local D=require("classic_lua.dispatch")
+        local ready,assigned=D.mine_ready,ai.gatherers
+        D.mine_ready=function() return false end
+        town.stock.iron=1499
+        assert(R.land_jobs(town,m)==2 and not town.mine_claim)
+        ai.gatherers=function()return {} end
+        assert(R.land_jobs(town, m)==0 and town.mine_claim.id==316)
+        town.mine_claim=nil
+        town.stock.iron=1500
+        assert(R.land_jobs(town, m)==0 and not town.mine_claim)
+        town.stock.iron,town.era=0,ERA.copper
+        assert(R.land_jobs(town, m)==0 and not town.mine_claim)
+        town.stock.iron,town.era=nil,ERA.bronze
+        D.mine_ready,ai.gatherers=ready,assigned
+    end
     local far = {id=7, category="citizen", x=43, y=56}
     local local_job = {id=8, category="citizen", x=43, y=39}
     local blocked, why = R.tower_risk(m, far, units[316], true)

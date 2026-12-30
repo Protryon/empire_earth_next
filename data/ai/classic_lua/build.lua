@@ -646,6 +646,14 @@ local function crew_tower_site(view, memory, class, request)
     end
 end
 
+-- Face out from town and leave room at the mine for a settlement.
+function M.claim_site(view, memory, tower, ore)
+    local tx, ty = R.town(view)
+    if not tx or R.gatherers(ore.id) > 0 or M.tower_near(view, ore.x, ore.y, 8^2)
+            or not Dispatch.objective_ready(memory, ore.x, ore.y) then return end
+    return guard_ring(view, memory, tower, ore, tx, ty, {x=2*ore.x-tx,y=2*ore.y-ty})
+end
+
 local function covers_mine(towers, ore, offset)
     local count = 0
     for _, id in ipairs(towers) do
