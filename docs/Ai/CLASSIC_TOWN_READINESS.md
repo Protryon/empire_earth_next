@@ -239,3 +239,59 @@ attack with fewer than twelve troops unless the money is already
 available. This changed the earlier order for Dark as well. Dark
 came 1.6 minutes later, and the town lost at 130.5. Leave that
 exception out. The replay does not isolate the second decision.
+
+## Release comparison
+
+Use Income at `11ba718e26` on 54501–54524. The
+[72 games](results/classic_pace_readiness_games.csv) include 24 control
+mirrors and 48 single-seat changes. An open game scores zero.
+
+| Minute | Wins | Losses | Open | Mean map margin | Median | Maps ahead / even / behind |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 150 | 5 | 8 | 35 | −0.063 | 0 | 1 / 19 / 4 |
+| 210 | 12 | 12 | 24 | 0 | 0 | 2 / 20 / 2 |
+| 300 | 21 | 16 | 11 | +0.104 | 0 | 5 / 18 / 1 |
+
+Dropping the best map leaves +0.065. Only six maps had a nonzero
+margin. The [outcomes](results/classic_pace_readiness_outcomes.csv)
+give weak evidence about win rate, especially for shorter games.
+
+The [first different command](results/classic_pace_readiness_lead.csv)
+came in 42 seats. All Bronze arrival records matched, including one
+seat that never got there. In 54513 seat 1 a move for twelve units
+preceded the Bronze log entry by 912 ms. All other commands first
+differed at or after the recorded arrival. At the last common sample
+42 seats reached Dark in each version. For these seats the new rule
+advanced 3.44 minutes earlier on average and 1.77 earlier at the
+median. Middle went from 35 to 39 arrivals and Renaissance from 23
+to 28. Sum [time spent at or above each age](results/classic_pace_readiness_ages.csv)
+from Dark through the shared sample. The mean gain across all 48
+seats was 22.70 age-minutes, median 10.28. There were 28 gains, 14
+losses and six ties.
+
+The [paired samples](results/classic_pace_readiness_effects.csv)
+and [map summaries](results/classic_pace_readiness_summary.csv)
+show the trade. Production less stock growth rose 1.4%, workers
+rose 4.3% and citizen combat deaths fell 5.2%. Army numbers fell
+10.6% even as aggregate strength rose 30.6%. Strength includes
+ships. Military exchange improved by 691 on average and 260 at
+the map median. Adjusting for relative production less stock growth
+gave +1,603 and −88 respectively. Large gains on a few maps
+warrant caution. Adopt the state rule for these starts and track
+whether leading towns send enough troops to finish.
+
+### A separate fix for missing buildings
+
+In [19 searches](results/classic_pace_readiness_sites.csv) across
+eleven seats the new rule tried to commission a prerequisite and
+found no site. The old code marked even an empty search complete.
+Seventeen towns met the requirement through other orders before the
+cutoff. Median time with a missing requirement after the empty search
+was 5.3 minutes, including the two censored intervals.
+
+At `2476f33c0c`, retry on a fresh building review until an order
+can be made or the town satisfies the requirement. A successful
+request still suppresses duplicates. In the 54512 seat 1 replay,
+the search exhausted its work allowance at minute 90.43 and
+succeeded at 90.79. The comparison above predates this fix and the
+[paid cannon change](CLASSIC_FIRST_CANNON.md).

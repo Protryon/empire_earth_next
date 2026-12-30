@@ -145,6 +145,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Track fewer repeated tree orders through to farm expansion](CLASSIC_CUTTER_TRANSFERS.md).
 * [Compare what the army and the next age cost together](CLASSIC_TRAINING_FORECAST.md).
 * [Pay for Musketeers and Grenadiers while the next age is pending](CLASSIC_GUN_UPGRADES.md).
+* [Decide when to advance from the town and its opponents](CLASSIC_TOWN_READINESS.md).
 * [Follow the first paid cannon and its escorts through sixteen matched attacks](CLASSIC_FIRST_CANNON.md).
 * [Follow 478 land attacks and compare six changes to reinforcements](CLASSIC_REINFORCEMENT_TESTS.md).
 * [Finish visible ships after the enemy town falls](CLASSIC_NAVAL_SURVIVORS.md).
