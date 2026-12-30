@@ -1,6 +1,7 @@
 """Show actual gathering, desired jobs, field availability and mineral sites in a playtest."""
 import argparse
 import csv
+from itertools import groupby
 from pathlib import Path
 import re
 import sys
@@ -22,7 +23,7 @@ TIMELINE = (["sample_ms", "epoch", "citizens", "boats", "army"]
             + ["train_ms"] + ["train_" + key for key in TRAIN] + ["train_why"]
             + [f"{ore}_{key}" for ore in ("gold", "iron", "stone") for key in ("ms", "omitted", "open")])
 EVENT = re.compile(r"EE-(?:GAME|AI) (\d+) p(\d+) (?:\S+ next\.print classic_lua )?"
-                   r"(sample|fields|granary|demand|labor\.jobs|labor\.train|supply\.fields|supply\.mines|supply\.plots) (.*)")
+                   r"(sample|fields|granary|demand|labor\.jobs|labor\.train|supply\.fields|supply\.mines|supply\.plots|supply\.guards) (.*)")
 STORE_EVENT = re.compile(r"EE-(?:GAME|AI) (\d+) p(\d+) (?:\S+ )?"
                          r"(next\.print classic_lua granary\.site|next\.cmd build|granary|deposit|sample) (.*)")
 
@@ -120,6 +121,54 @@ def mines(events):
                        limit=int(data["limit"]), status=state, origin=data["from"],
                        wanted=int(data["want"]), assigned=int(data["assigned"]),
                        omitted=omitted, orders=orders)
+
+
+def guarded_mines(events):
+    """Join one player's mine and tower reports only at the same instant."""
+    extra = ("guard_class", "price", "stone", "queued", "armed", "unfinished",
+             "cover", "planned", "nearest", "distance_sq", "range")
+    for ms, group in groupby(events, key=lambda row: row[0]):
+        batch = list(group)
+        reports = [data for _, kind, data in batch if kind == "supply.guards"]
+        if not reports:
+            for patch in mines(batch):
+                yield dict(patch, **dict.fromkeys(extra))
+            continue
+        report, towers = reports[0], {}
+        for i, part in enumerate(reports, 1):
+            if part.get("part") != f"{i}/{len(reports)}" or any(
+                part.get(k) != report.get(k) for k in ("class", "price", "stone", "queued", "count")
+            ):
+                raise ValueError(f"inconsistent guard report at {ms}")
+            if part.get("towers") == "-" and len(reports) == 1:
+                continue
+            if not part.get("towers"):
+                raise ValueError(f"missing tower list at {ms}")
+            for uid, site, reach, status in _sites(part["towers"]):
+                if uid in towers or status not in ("armed", "idle", "pending"):
+                    raise ValueError(f"invalid tower {uid} at {ms}")
+                x, y = map(int, site.split(","))
+                towers[uid] = x, y, reach, status
+        if len(towers) != int(report["count"]):
+            raise ValueError(f"incomplete guard report at {ms}")
+        armed = sum(status == "armed" for _, _, _, status in towers.values())
+        unfinished = sum(status == "pending" for _, _, _, status in towers.values())
+        for patch in mines(batch):
+            cover = planned = 0
+            closest = None
+            for uid, (x, y, reach, status) in towers.items():
+                d2 = (patch["x"] - x) ** 2 + (patch["y"] - y) ** 2
+                inside = reach > 0 and d2 * 10_000 <= reach ** 2
+                if status == "armed":
+                    cover += inside
+                    if closest is None or (d2, uid) < closest[:2]:
+                        closest = d2, uid, reach
+                elif status == "pending":
+                    planned += inside
+            distance, tower, radius = closest or (None, None, None)
+            yield dict(patch, guard_class=report["class"], price=int(report["price"]), stone=int(report["stone"]),
+                       queued=int(report["queued"]), armed=armed, unfinished=unfinished, cover=cover, planned=planned,
+                       nearest=tower, distance_sq=distance, range=radius)
 
 
 def plots(events):
@@ -232,6 +281,7 @@ def main():
     parser.add_argument("--through-ms", type=int)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--mines", action="store_true", help="read per-patch supply.mines diagnostics")
+    mode.add_argument("--guards", action="store_true", help="match mineral sites to current tower ranges and orders")
     mode.add_argument("--plots", action="store_true", help="show empty fields checked in each logged demand pass")
     mode.add_argument("--granaries", action="store_true", help="show new plantings isolated between two field checks")
     mode.add_argument("--stores", action="store_true", help="sum food delivered to each new Granary with deposit events")
@@ -240,6 +290,11 @@ def main():
     events = records(game_log.path_lines(args.log), args.player, args.from_ms, args.through_ms)
     if args.mines:
         rows, kind = list(mines(events)), "supply.mines diagnostics"
+    elif args.guards:
+        try:
+            rows, kind = list(guarded_mines(events)), "supply.mines diagnostics"
+        except ValueError as err:
+            parser.error(str(err))
     elif args.plots:
         rows, kind = list(plots(events)), "supply.plots diagnostics"
     elif args.granaries:
@@ -253,7 +308,8 @@ def main():
         parser.error(f"no matching {kind}")
     if args.summary:
         rows = [pressure(rows)]
-    columns = rows[0].keys() if args.mines or args.plots or args.granaries or args.stores or args.summary else TIMELINE
+    columns = rows[0].keys() if (args.mines or args.guards or args.plots or args.granaries
+                                or args.stores or args.summary) else TIMELINE
     writer = csv.DictWriter(sys.stdout, fieldnames=columns, lineterminator="\n")
     writer.writeheader()
     writer.writerows(rows)
