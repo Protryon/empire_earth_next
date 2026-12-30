@@ -287,9 +287,34 @@ local function run_key(st)
     return st.ax .. "," .. st.ay .. "," .. st.bx .. "," .. st.by
 end
 
+local function earlier(a, b)
+    if a.ax ~= b.ax then return a.ax < b.ax end
+    if a.ay ~= b.ay then return a.ay < b.ay end
+    if a.bx ~= b.bx then return a.bx < b.bx end
+    return a.by < b.by
+end
+
+-- The previous pairwise distance tolerance could rank A before B,
+-- B before C and C before A. Group by distance from a common minimum
+-- so the shorter crossing wins within each band for every sort order.
+local function rank_runs(runs, ux, uy, width)
+    local nearest = math.huge
+    for _, r in ipairs(runs) do
+        r.distance = d2((r.ax + r.bx) // 2, (r.ay + r.by) // 2, ux, uy)
+        nearest = math.min(nearest, r.distance)
+    end
+    local band = width * width + 1
+    table.sort(runs, function(a, b)
+        local da, db = (a.distance - nearest) // band, (b.distance - nearest) // band
+        if da ~= db then return da < db end
+        if a.len ~= b.len then return a.len < b.len end
+        return earlier(a, b)
+    end)
+end
+
 -- PlanWall: the way's stretch of this size looked at across, step by step
-local function plan_wall(view, memory, w, way, ux, uy, line_ready)
-    local sz = sizes(memory)[w.size]
+local function plan_wall(view, memory, q, way, ux, uy, line_ready)
+    local sz = sizes(memory)[q.size]
     local half = sz.len // 2
     local way_set = {}
     for _, t in ipairs(way) do
@@ -332,10 +357,12 @@ local function plan_wall(view, memory, w, way, ux, uy, line_ready)
             else
                 for _, st in ipairs(stretches) do
                     local key = run_key(st)
-                    if run_clear(memory, st.ax, st.ay, st.bx, st.by, way_set, true) and not w.seen[key]
+                    if not q.seen[key] and st.level and st.len >= 5
+                            and run_clear(memory, st.ax, st.ay, st.bx, st.by, way_set, true)
                             and not wall_near(st.ax, st.ay, 100) and not gate_near(st.ax, st.ay, 10) then
-                        w.seen[key] = true
-                        w.runs[#w.runs + 1] = st
+                        q.seen[key] = true
+                        st.survey = {sx, sy, ex, ey}
+                        q.runs[#q.runs + 1] = st
                     end
                 end
             end
@@ -344,19 +371,7 @@ local function plan_wall(view, memory, w, way, ux, uy, line_ready)
     if #runs == 0 then
         return nil
     end
-    -- ChooseRun: nearest the unit first (similar distances: shorter first), the first affordable
-    local len2 = sz.len * sz.len
-    table.sort(runs, function(a, b)
-        local da = d2((a.ax + a.bx) // 2, (a.ay + a.by) // 2, ux, uy)
-        local db = d2((b.ax + b.bx) // 2, (b.ay + b.by) // 2, ux, uy)
-        if math.abs(da - db) > len2 then
-            return da < db
-        end
-        if a.len ~= b.len then
-            return a.len < b.len
-        end
-        return a.ax * 65536 + a.ay < b.ax * 65536 + b.ay
-    end)
+    rank_runs(runs, ux, uy, sz.len)
     for _, r in ipairs(runs) do
         if line_ready(view, memory, r) then
             return r
@@ -366,8 +381,8 @@ local function plan_wall(view, memory, w, way, ux, uy, line_ready)
 end
 
 -- Choose the affordable alternative nearest a gate, else nearest the town.
-local function run_near_gates(view, memory, w, line_ready)
-    local runs = w.runs
+local function run_near_gates(view, memory, q, line_ready)
+    local runs = q.runs
     local tx, ty = R.town(view)
     local px, py = tx, ty
     for _, id in ipairs(ai.units{category = "building", built = true}) do
@@ -385,10 +400,20 @@ local function run_near_gates(view, memory, w, line_ready)
         if da ~= db then
             return da < db
         end
-        return a.ax * 65536 + a.ay < b.ax * 65536 + b.ay
+        return earlier(a, b)
     end)
     for _, r in ipairs(runs) do
-        if line_ready(view, memory, r) then return r end
+        if line_ready(view, memory, r) then
+            -- A new building can block an alternative while the other
+            -- widths are being tried. Require the same open crossing.
+            local s = r.survey
+            local blocked, stretches = ai.wall_stretches(s[1], s[2], s[3], s[4])
+            if not blocked then
+                for _, st in ipairs(stretches) do
+                    if st.level and run_key(st) == run_key(r) then return st end
+                end
+            end
+        end
     end
     return nil
 end

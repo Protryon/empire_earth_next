@@ -153,13 +153,35 @@ local function pending_alternatives()
     return #(queue[#queue] and queue[#queue].runs or {})
 end
 
+-- At width 20, both neighboring pairs used to prefer the shorter
+-- crossing while the extreme pair preferred the nearer one. With a
+-- shared distance band the answer is independent of input order.
+do
+    local function upvalue(fn, name)
+        for i = 1, math.huge do
+            local k, value = debug.getupvalue(fn, i)
+            assert(k, name)
+            if k == name then return value end
+        end
+    end
+    local rank = upvalue(upvalue(W.survey, "plan_wall"), "rank_runs")
+    local function run(y, half)
+        return {ax=105-half, bx=105+half, ay=y, by=y, len=2*half+1}
+    end
+    local a, b, c = run(82,8), run(85,6), run(88,4)
+    for _, list in ipairs({{a,b,c}, {a,c,b}, {b,a,c}, {b,c,a}, {c,b,a}, {c,a,b}}) do
+        rank(list, 105,51,20)
+        assert(list[1] == b and list[2] == a and list[3] == c)
+    end
+end
+
 -- A crossing between two shores can fit a wall with no room for
 -- a gate. A fallback also needs five consecutive level tiles.
 for _, n in ipairs({2, 4, 18}) do
     start()
     length, runs[79] = n, false
     step(30000)
-    assert(pending_alternatives() == 1, "expected an alternative across the route")
+    assert(pending_alternatives() == 0, "kept a crossing that cannot take a gate")
     for i = 2, 9 do step(i * 30000) end
     assert(#orders == 0 and used == 0 and pending_alternatives() == 0, "closed the town's own crossing")
 end
@@ -190,6 +212,15 @@ runs[80] = true
 danger = {x=114,y=80}
 for i=1,9 do step(i*30000) end
 assert(#orders == 1 and orders[1] == 79, "lost a safe alternative to an unsafe preferred line")
+
+-- A building placed during the survey can close the old crossing.
+start()
+R.state(memory).centres = {{x=104,y=75}}
+step(30000)
+assert(pending_alternatives() == 1)
+runs[79] = nil
+for i=2,9 do step(i*30000) end
+assert(#orders == 0 and pending_alternatives() == 0)
 
 -- An interrupted plan keeps both its progress and its alternatives.
 -- A new route to another enemy starts at its own first width.
