@@ -35,6 +35,13 @@ function M.bind_tree(memory)
     sMemory = memory
 end
 
+-- Discard both copies together. Keep the current decision on its
+-- original tree. Reloading before the next step must get a fresh one.
+function M.refresh_tree(memory, view)
+    memory.tree = nil
+    sTree.refresh = view.time
+end
+
 -- (the copy as ai.techs packs it; false when it is not of this list of techs: the tables changed since the save)
 local function unpack_techs(list, saved)
     local rows = {}
@@ -57,7 +64,8 @@ local function unpack_techs(list, saved)
 end
 
 function M.tree(view)
-    if sTree.epoch ~= view.epoch or sTree.time == nil or view.time - sTree.time >= TREE_MS then
+    if sTree.epoch ~= view.epoch or sTree.time == nil or view.time - sTree.time >= TREE_MS
+            or sTree.refresh and sTree.refresh ~= view.time then
         local before = ai.used()
         -- (the records are kept and brought up to date in place: nothing may hold one past its step)
         local list, packed, same = ai.techs{epoch = view.epoch_count - 1, into = sTree.list}

@@ -1109,6 +1109,20 @@ local function start_production(view, memory, q, count, idle_only, reason)
         return a.id < b.id
     end)
     if idle_only and units[1].queue ~= 0 then return 0 end
+    -- A paid line upgrade can finish between tree reads. Admission can
+    -- still succeed for the old class, which would be refunded as soon
+    -- as it reached the front. Keep this payment for the next request.
+    local tech = U.class_tech(view, q.class)
+    if tech and tech.id then
+        local now = ai.techs{id=tech.id}[1]
+        if not now or now.obsolete or now.available == false then
+            if not tech.obsolete and tech.available then
+                U.refresh_tree(memory, view)
+                print(string.format("classic_lua recruit.changed class=%s tech=%d orders=%d", q.class, tech.id, count))
+            end
+            return 0
+        end
+    end
     -- For a partial round of hires among idle centers, avoid sending
     -- citizens out beside visible enemies. Keep the same number of hires.
     if q.class == C.citizen and view.era >= ERA.bronze and U.hire_for_jobs(memory)
