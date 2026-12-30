@@ -167,3 +167,105 @@ in progress without a new offer. The remaining 29 had ordinary hiring
 disabled and a home alert. Twenty of those 29 came from 53103 alone.
 Median food during those 29 checks was 6,852. Giving a town another
 production site would rarely resolve these shortages.
+
+## Results on fresh maps
+
+All [72 games](results/classic_pace_handoff_games.csv) completed
+without a callback error or setup discrepancy. The correction changed
+orders in 35 of 48 seats. Both versions paid for Irrigation in every
+seat reaching Copper (46 of 46). The other two towns, 53805 and
+53823 in seat one, fell before Copper. The training log also left
+the restricted Blue replay unchanged through 150 minutes.
+
+### Did a new job stick?
+
+Count [orders](results/classic_pace_handoff_stops.csv) from the first
+Copper sample to each pair's earlier last sample. The
+[order reader](../../tools/classic_ai/pilots/recovery/job_reassignments.py)
+checks the sum of deposits against the release score for every seat.
+A rapid repeat means the same worker got another order for the same
+target within twelve seconds of the last one, immediately after a stop
+in the same tick, without an intervening deposit. This identifies
+avoidable orders to investigate. It cannot tell how much the worker
+would have delivered.
+
+| Orders across 48 seats | Previous | Corrected |
+| --- | ---: | ---: |
+| Gather by one worker | 78,936 | 73,701 |
+| Stop followed by gather in the same tick | 29,835 | 27,139 |
+| Back to the same target | 17,880 | 15,091 |
+| Rapid repeat | 14,565 | 11,860 |
+| Fourth and later repeat in a run | 5,368 | 4,004 |
+
+Rapid repeats fell in 18 seats, rose in 17 and held in 13. The median
+change was zero. A few long runs explain much of the aggregate fall.
+Check woodcutters separately before crediting the correction for the
+lower total.
+
+The [first changed command](results/classic_pace_handoff_windows.csv)
+gives a common starting point with matching censuses just before the
+change. Take the first sample at or after the requested interval.
+Each cell gives the average difference followed by the median.
+
+| Minutes later | Pairs | Land workers | Staffed farms | Army | Food collected | Metals collected |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 | 35 | +0.6 / +1 | −0.6 / 0 | −1.1 / −1 | −6 / −15 | +7 / 0 |
+| 20 | 33 | +0.1 / −2 | −0.6 / −1 | +2.3 / +3 | −64 / −37 | −32 / +38 |
+
+### Towns and fighting
+
+The [censuses](results/classic_pace_handoff_towns.csv) include
+unchanged seats. Compare aggregate totals within the pairs that
+reach each time. The shared endpoint is the earlier last sample
+for each pair, including early defeats. Citizen losses count workers
+killed by the opponent on land. A missing fields line means no granary
+or farm, as specified by the [logger](../../crates/ee_game/src/game_log.rs).
+
+| Time | Pairs | Land workers | Staffed | Army | Citizen deaths | Food | Iron | Gold |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 90 | 48 | −0.7% | −2.5% | −4.7% | +0.7% | −1.7% | −0.5% | −1.3% |
+| 120 | 38 | −3.5% | −3.1% | −4.0% | +6.4% | −2.0% | +0.1% | −2.6% |
+| Shared | 48 | +4.4% | +2.2% | −1.0% | −8.0% | −2.1% | +1.0% | −1.5% |
+
+At the shared endpoint the [seat scores](results/classic_pace_handoff_effects.csv)
+give a mean change in raw military exchange of +127 and a map median
+of −158. Adjusting for production after stock growth gives −1,019
+and −103. The [map summaries](results/classic_pace_handoff_summary.csv)
+use equal weights for the two seats. Ignore percentage changes for
+exchange because a signed balance can pass through zero.
+
+Deposits less growth in stores rose 0.3%. This measure subtracts
+positive stock growth in each resource up to the amount deposited.
+Wood left over fell by 524 per seat. The [payments](results/classic_pace_handoff_payments.csv)
+averaged 118,531 against 118,609. The town table uses the simulation's
+collection totals. On 53804 seat one, robotic farms added 5,336 food
+in the previous game and 3,136 in the corrected game beyond the
+worker deposits used for the release scores. All other totals matched.
+
+### Decision
+
+The [results](results/classic_pace_handoff_outcomes.csv) through
+300 minutes were **19 wins, 20 losses and nine unresolved** against
+the earlier scripts. The mirror gave 22 wins, 22 losses and four
+unresolved seat results. Three maps improved, three declined and
+18 tied. The mean margin was −0.021, median zero, bottom six −0.333,
+and the range after omitting one map was −0.043 to +0.022. The
+two-sided sign test gives 1.0. On 53822 seat two the corrected town
+had no land workers or buildings for the last 95 minutes. The game
+stayed unresolved.
+
+On 53814 seat one, a win became a loss. At minute 75 the corrected
+town had 46 troops against the previous 28 and 51 staffed farms
+against 44. By minute 90 it had six gold workers left, down from 18.
+The previous town retained 30. Pressure shut down the other mines.
+The corrected town requested Dark at 79.6 minutes, spent another
+3,795 gold on soldiers by minute 130 and never paid for Dark.
+Rapid repeats fell from 914 to 466. Omitting this map changes the
+mean army difference from −1.0% to +9.2% and the adjusted exchange
+from −1,019 to +39. Keep the loss in the result. It gives a test case
+for military purchases when a mine becomes unsafe.
+
+**Keep the assignment correction and hiring trace.** The order test
+establishes why the correction is needed. These games leave overall
+strength unresolved. Test repeated wood orders and purchases during
+a gold shortage independently.
