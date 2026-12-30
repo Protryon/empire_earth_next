@@ -1108,7 +1108,7 @@ local function prune_losses(memory, now)
     if #losses == 0 then memory.builder_losses = nil end
 end
 
-local function note_builder_loss(memory, trip, now)
+local function failed_approach(memory, trip, now, recalled)
     local losses = memory.builder_losses or {}
     memory.builder_losses = losses
     local kind = trip.kind or "field"
@@ -1116,11 +1116,20 @@ local function note_builder_loss(memory, trip, now)
     -- through the first retry after the pause.
     local first_retry = now + (trip.detour and FIELD_REST_MS or 0)
     local hit = {site={kind=kind, x=trip.x, y=trip.y}, x=trip.px, y=trip.py, expires=first_retry + REPEAT_MS}
+    if kind == "foundation" then
+        hit.site.id = trip.site
+        -- A successful recall counts against this site only. It
+        -- gives no evidence that other jobs use a dangerous road.
+        if recalled then hit.x, hit.y = nil, nil end
+    end
     for i = #losses, 1, -1 do
         local prev = losses[i]
         local same = same_work(kind, trip.x, trip.y, prev.site)
         local road = hit.x and prev.x and d2(hit.x, hit.y, prev.x, prev.y) <= 6 ^ 2
         if now < prev.expires and (same or road) then
+            if same and kind == "foundation" and prev.site.id == trip.site then
+                hit.abandon = trip.site
+            end
             hit.hold, prev.hold = true, true
             hit.expires, prev.expires = now + FIELD_REST_MS, now + FIELD_REST_MS
             if road then hit.road, prev.road = now + 120000, now + 120000 end
@@ -1171,7 +1180,9 @@ function M.check_field_trips(memory, now, check)
                     -- A first shot can kill the worker between samples.
                     trip.px, trip.py = w.x, w.y
                     if trip.limit then trip.detour = d2(w.x, w.y, trip.x, trip.y) > trip.limit end
-                    if check then check(memory, w, b) end
+                    if check and check(memory, w, b) and trip.kind == "foundation" then
+                        failed_approach(memory, trip, now, true)
+                    end
                 end
             end
         end
@@ -1192,7 +1203,7 @@ function M.end_field_trip(memory, e, now)
     if not trip or not e.killer or e.kind ~= "died" or now - trip.start > duration(trip) then return end
     if trip.limit and not untouched_field(ai.unit(trip.site)) then return end
     if trip.kind == "foundation" and not unstarted(ai.unit(trip.site)) then return end
-    note_builder_loss(memory, trip, now)
+    failed_approach(memory, trip, now)
     if not trip.detour then return end
     local delays = memory.field_delays or {}
     memory.field_delays = delays

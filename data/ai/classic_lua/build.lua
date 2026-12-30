@@ -271,6 +271,7 @@ local function check_builder(memory, w, b)
         R.add_idle(R.state(memory), w.id)
         R.touch(w.id)
         print(string.format("classic_lua builder.recall worker=%d kind=%s at=%d,%d", w.id, b.type, b.x, b.y))
+        return true
     end
 end
 

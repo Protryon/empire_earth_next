@@ -85,6 +85,11 @@ ai = {
         return issue("move", ids)
     end,
     stop=function(ids) return issue("idle", ids) end,
+    delete=function(ids)
+        local code = issue("delete", ids)
+        if code == "ok" then units[ids[1]] = nil end
+        return code
+    end,
 }
 function R.enemy_near(x, y) return foe and foe.x == x and foe.y == y or false end
 
@@ -213,6 +218,48 @@ repair(view,m)
 range.hp = 4
 lost(1,12000)
 assert(not m.builder_losses, "the builder reached the job")
+
+-- One retreat is a warning. Two interrupted trips to the exact same
+-- unstarted site release it, unless work or a rescue is underway.
+for _, reason in ipairs({"twice", "loss", "busy", "started", "refused", "new", "captured"}) do
+    reset()
+    range = site(300, "b_archery_range", 68, 76)
+    worker(1)
+    repair(view,m)
+    route_safe = false
+    step(31000)
+    P.construct(view,m)
+    assert(#orders == 2 and orders[2].action == "move" and not m.builder_losses[1].hold, reason)
+    if reason == "new" then
+        units[300] = nil
+        range = site(301, "b_archery_range", 68, 76)
+    end
+    route_safe = true
+    worker(2)
+    step(41000)
+    repair(view,m)
+    assert(m.field_trips[2].site == range.id)
+    if reason == "twice" then
+        route_safe = false
+    else
+        lost(2,60000)
+        if reason == "busy" then worker(3,68,75).target = range.id end
+        if reason == "started" then range.hp = 2 end
+        if reason == "refused" then accepted = false end
+        if reason == "captured" then range.player = 4 end
+    end
+    step(71000)
+    P.construct(view,m)
+    local retired = reason == "twice" or reason == "loss"
+    assert((units[range.id] == nil) == retired, reason)
+    assert(B.stalled_site(view,m,range.type,68,76) == retired, reason)
+    if reason == "refused" then
+        accepted = true
+        step(82000)
+        P.construct(view,m)
+        assert(not units[300] and B.stalled_site(view,m,range.type,68,76))
+    end
+end
 
 -- A Granary and its farthest plots have different IDs. Two deaths on
 -- a nearly straight approach suppress far builders even without the
