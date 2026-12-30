@@ -35,6 +35,16 @@ function M.bind_tree(memory)
     sMemory = memory
 end
 
+-- The engine replaces every tower together. Expire the cached
+-- class before this step checks coverage or pays for another one.
+-- A single refreshed tree serves all the replacements in the batch.
+function M.tower_changed(memory, name)
+    if name and name ~= memory.cp.guard_class and name:find("^b_guard_tower_") then
+        memory.tree = nil
+        sTree.time = nil
+    end
+end
+
 -- (the copy as ai.techs packs it; false when it is not of this list of techs: the tables changed since the save)
 local function unpack_techs(list, saved)
     local rows = {}

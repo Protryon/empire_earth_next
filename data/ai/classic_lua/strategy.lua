@@ -82,7 +82,9 @@ local function events(view, memory)
     Dispatch.observe(view, memory, list)
     MIL.on_events(memory, fresh, view.time)   -- (the micro step answered the others)
     for _, e in ipairs(list) do
-        if e.kind == "attacked" then
+        if e.kind == "swapped" then
+            U.tower_changed(memory, e.type)
+        elseif e.kind == "attacked" then
             cp.last_damaged = view.time
             local u = ai.unit(e.unit)
             if u ~= nil then
