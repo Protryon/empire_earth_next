@@ -88,5 +88,5 @@ give the underlying checks. Times are in game milliseconds.
 `worst` counts immediate losses at the most affected coordinate.
 `missing` counts receipts absent on the following pass.
 `blocked` counts exits flagged by the separate first-boat check.
-`used` is total deposits less stocks. The change in this proxy
-includes refunds and changes to the starting stock.
+`used` is total deposits less stocks. Both towns start with the
+same resources in each pair. Refunds can affect this measure.
