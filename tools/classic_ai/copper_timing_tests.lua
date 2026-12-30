@@ -72,6 +72,28 @@ local function check(due, opts)
     end
 end
 
+-- No personal countdown or manager slot on land. Keep the random
+-- stream aligned when an age starts. A scheduled override has no draw.
+do
+    local m = {spears={}, t={personality={demand_split=true}, cheats={},
+        behavior={epoch_frequency_min=50,epoch_frequency_max=70}}}
+    local civ = CIV.state(m)
+    local drawn = 0
+    function ai.random(lo, hi)
+        assert(lo == 50000 and hi == 70000)
+        drawn = drawn+1
+        return 60000
+    end
+    P.set_next_advance({}, m, 500, false)
+    P.set_next_advance({}, m, 1000, true)
+    assert(civ.next_advance == 0 and drawn == 1)
+    m.rs = {pending=4}
+    local share, cost = P.reserve_share({}, m)
+    assert(share == 1000 and cost == bill)
+    assert(not P.eligible({food=1,wood=1,stone=1,gold=1,iron=1},
+        {manager_attack_wait=1}, 5000, nil, false).advance)
+end
+
 -- Reproduce 2961 with a quarter as many soldiers as workers.
 check(false, {})
 check(false, {now=2399999})

@@ -350,7 +350,7 @@ function P.eligible(stock, b, until_attack, until_advance, damaged)
     return {
         workers = peace and stock.food >= (b.enable_stock_production or 0),
         settle = stock.wood >= (b.enable_stock_resource or 0),
-        advance = peace and until_advance < b.manager_epoch_advance_wait * 1000,
+        advance = peace and until_advance ~= nil and until_advance < b.manager_epoch_advance_wait * 1000,
         defense = damaged or equipment >= (b.enable_stock_defense or 0),
         build = math.max(stock.wood, stock.stone) >= (b.enable_stock_build or 0),
         scout = equipment >= (b.enable_stock_exploration or 0),
@@ -397,9 +397,10 @@ function P.priorities(view, memory)
             for _, name in ipairs(names) do enabled[name] = true end
         end
     else
+        local until_advance
+        if not advances_on_state(memory) then until_advance = math.max(0, civ.next_advance - view.time) end
         local eligible = P.eligible(view.stock, b, math.max(0, cp.next_attack - view.time),
-            math.max(0, civ.next_advance - view.time), cp.building_damaged or cp.citizen_damaged)
-        if advances_on_state(memory) then eligible.advance = false end
+            until_advance, cp.building_damaged or cp.citizen_damaged)
         enabled = select_rules(priorities[cp.combat_state] or priorities[2], eligible, b.max_enabled_managers + 1)
     end
     civ.enabled_advance = enabled.advance or false
@@ -658,6 +659,10 @@ end
 function P.reserve_share(view, memory)
     if memory.rs == nil or memory.rs.pending == nil or T.cheat(memory, "epochs") then
         return 0, nil
+    end
+    if advances_on_state(memory) then
+        local e = ai.epoch(memory.rs.pending)
+        return 1000, e and e.cost
     end
     local p = memory.t.personality
     local pressure = P.epoch_pressure_k(view, memory)
@@ -4298,11 +4303,17 @@ end
 function P.set_next_advance(view, memory, t, actual)
     local civ = CIV.state(memory)
     if actual then
-        civ.next_advance = t
+        civ.next_advance = advances_on_state(memory) and 0 or t
         return
     end
+    -- The original schedule shared a random stream with scouting,
+    -- the opening and combat. Keep their draw order on existing maps.
     local b = memory.t.behavior
     local minutes_k = T.random(b.epoch_frequency_min * 1000, b.epoch_frequency_max * 1000)
+    if advances_on_state(memory) then
+        civ.next_advance = 0
+        return
+    end
     minutes_k = minutes_k * T.epoch_frequency_modifier_k(memory) // 1000
     if T.cheat(memory, "catchup") then
         local scale = b.epoch_advance_time_scale_k
@@ -5213,7 +5224,7 @@ function P.prepare_age(view, memory, needs)
     view.field_class, view.field_wood = next_plot(view, memory, civ)
     if civ.schedule_advance then
         P.set_next_advance(view, memory, view.time, false)
-        civ.epoch_t = view.time   -- (the epoch reached: ORDER_AFTER_MS counts from here)
+        civ.epoch_t = view.time   -- The first wave of upgrades uses the time of arrival.
         civ.schedule_advance = false
     end
     catch_up(view, memory)
