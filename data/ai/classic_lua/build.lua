@@ -1092,16 +1092,42 @@ local function launch_room(x, y)
        and ai.tile(x - 3, y + 3) ~= nil and ai.tile(x + 3, y - 3) ~= nil
 end
 
--- Once a shoreline fails, a crew on one land mass can test the
--- next sites with one worker. ai.reach compares land mass IDs,
--- including the same nearest-land rule for the water tile.
-local function common_shore_crew()
-    local workers = M.available_citizens()
+-- Only check whether a worker could get to the proposed port. The
+-- final assignment still uses the nearest free citizen. Workers on
+-- the same tile have the same approach, even under a home alarm.
+local function shore_crew()
+    local workers, seen = {}, {}
+    for _, u in ipairs(M.available_citizens()) do
+        local col = seen[u.x]
+        if not col then
+            col = {}
+            seen[u.x] = col
+        end
+        if not col[u.y] and Dispatch.can_join(u.id, "repair", nil) then
+            col[u.y] = true
+            workers[#workers+1] = u
+        end
+    end
+    -- ai.reach compares land mass IDs. On one land mass, a single
+    -- representative can reject an inaccessible island for everyone.
     for i = 2, #workers do
         local a, b = workers[1], workers[i]
-        if not ai.reach(a.x, a.y, b.x, b.y) then return end
+        if not ai.reach(a.x, a.y, b.x, b.y) then return workers end
     end
-    return workers[1]
+    return workers, workers[1]
+end
+
+local function can_reach_port(memory, class, x, y, crew, lead)
+    local lands = footprint_lands(x, y, class)
+    if lead and not reaches(lead, x, y, lands) then return false end
+    local site = {type=class, x=x, y=y}
+    for _, u in ipairs(crew) do
+        if (lead or reaches(u, x, y, lands))
+                and (not memory.dispatch or R.travel_clear(memory, u, site, "build", true)) then
+            return true
+        end
+    end
+    return false
 end
 
 local function find_shore_site(view, memory, class)
@@ -1122,7 +1148,7 @@ local function find_shore_site(view, memory, class)
     -- existing docks if the wider spacing leaves only edge sites.
     local first_yard = class == C.navy_yard and #ai.units{type = C.navy_yard} == 0
     local asked, fallback, compact = 0, nil, nil
-    local lead
+    local crew, lead
     for _, s in ipairs(sites) do
         local x, y = s[1], s[2]
         local clearance = 76
@@ -1136,9 +1162,9 @@ local function find_shore_site(view, memory, class)
         if not near and ai.can_place(class, x, y) and not R.enemy_near(x, y) and not stalled_site(view, memory, class, x, y) then
             -- (the classic asks FindBuilderForTile at every site; the port at the first 48 placeable sites, for the
             -- step's budget)
-            if asked == 1 then lead = common_shore_crew() end
-            if (not lead or reaches(lead, x, y, footprint_lands(x, y, class)))
-                    and M.find_builder(memory, x, y, class) ~= nil then
+            if not crew then crew, lead = shore_crew() end
+            if #crew == 0 then break end
+            if can_reach_port(memory, class, x, y, crew, lead) then
                 if launch_room(x, y) then
                     if clearance > 75 then
                         return x, y
