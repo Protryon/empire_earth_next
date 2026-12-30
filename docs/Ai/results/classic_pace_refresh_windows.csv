@@ -1,0 +1,65 @@
+seed,seat,policy,at_ms,converted,active,first_change_ms,first_command,minutes,end_ms,rejected,retired,paid,completed,first_ms,built_ms,lost,fired
+56001,2,previous,2718165,5,b_guard_tower_copper,2721230,gather n=1 a=26 b=0 ids=c60bbe20 first=33554597 result=ok reason=none,1,2778165,0,0,0,0,,,0,0
+56001,2,previous,2718165,5,b_guard_tower_copper,2721230,gather n=1 a=26 b=0 ids=c60bbe20 first=33554597 result=ok reason=none,5,3018165,0,0,0,0,,,0,0
+56001,2,previous,2718165,5,b_guard_tower_copper,2721230,gather n=1 a=26 b=0 ids=c60bbe20 first=33554597 result=ok reason=none,10,3318165,0,0,0,0,,,0,0
+56001,2,previous,2718165,5,b_guard_tower_copper,2721230,gather n=1 a=26 b=0 ids=c60bbe20 first=33554597 result=ok reason=none,300,7980002,0,6,6,6,672147,822251,0,3
+56001,2,current,2718165,5,b_guard_tower_copper,2721230,stop n=1 a=0 b=0 ids=c80bc146 first=33554599 result=ok reason=none,1,2778165,0,0,0,0,,,0,0
+56001,2,current,2718165,5,b_guard_tower_copper,2721230,stop n=1 a=0 b=0 ids=c80bc146 first=33554599 result=ok reason=none,5,3018165,0,0,1,0,200214,,0,0
+56001,2,current,2718165,5,b_guard_tower_copper,2721230,stop n=1 a=0 b=0 ids=c80bc146 first=33554599 result=ok reason=none,10,3318165,0,0,1,1,200214,333747,0,0
+56001,2,current,2718165,5,b_guard_tower_copper,2721230,stop n=1 a=0 b=0 ids=c80bc146 first=33554599 result=ok reason=none,300,7980002,0,0,13,12,200214,333747,0,2
+56002,2,previous,3076712,4,b_guard_tower_copper,3099185,stop n=1 a=0 b=0 ids=3a0c74bc first=33554449 result=ok reason=none,1,3136712,0,0,0,0,,,0,0
+56002,2,previous,3076712,4,b_guard_tower_copper,3099185,stop n=1 a=0 b=0 ids=3a0c74bc first=33554449 result=ok reason=none,5,3376712,0,0,0,0,,,0,0
+56002,2,previous,3076712,4,b_guard_tower_copper,3099185,stop n=1 a=0 b=0 ids=3a0c74bc first=33554449 result=ok reason=none,10,3676712,0,0,1,1,436180,585206,0,0
+56002,2,previous,3076712,4,b_guard_tower_copper,3099185,stop n=1 a=0 b=0 ids=3a0c74bc first=33554449 result=ok reason=none,300,18000028,0,17,16,16,436180,585206,3,12
+56002,2,current,3076712,4,b_guard_tower_copper,3099185,stop n=1 a=0 b=0 ids=370c7003 first=33554452 result=ok reason=none,1,3136712,0,0,0,0,,,0,0
+56002,2,current,3076712,4,b_guard_tower_copper,3099185,stop n=1 a=0 b=0 ids=370c7003 first=33554452 result=ok reason=none,5,3376712,0,0,0,0,,,0,0
+56002,2,current,3076712,4,b_guard_tower_copper,3099185,stop n=1 a=0 b=0 ids=370c7003 first=33554452 result=ok reason=none,10,3676712,0,0,1,1,374890,488958,0,0
+56002,2,current,3076712,4,b_guard_tower_copper,3099185,stop n=1 a=0 b=0 ids=370c7003 first=33554452 result=ok reason=none,300,18000028,0,0,12,12,374890,488958,0,5
+56006,2,previous,2879562,4,b_guard_tower_copper,2884670,gather n=1 a=28 b=0 ids=340c6b4a first=33554443 result=ok reason=none,1,2939562,0,0,0,0,,,0,0
+56006,2,previous,2879562,4,b_guard_tower_copper,2884670,gather n=1 a=28 b=0 ids=340c6b4a first=33554443 result=ok reason=none,5,3179562,0,0,0,0,,,0,0
+56006,2,previous,2879562,4,b_guard_tower_copper,2884670,gather n=1 a=28 b=0 ids=340c6b4a first=33554443 result=ok reason=none,10,3479562,0,0,1,1,388170,512339,0,0
+56006,2,previous,2879562,4,b_guard_tower_copper,2884670,gather n=1 a=28 b=0 ids=340c6b4a first=33554443 result=ok reason=none,300,18000028,0,17,14,13,388170,512339,5,11
+56006,2,current,2879562,4,b_guard_tower_copper,2884670,gather n=1 a=21 b=0 ids=340c6b4a first=33554443 result=ok reason=none,1,2939562,0,0,0,0,,,0,0
+56006,2,current,2879562,4,b_guard_tower_copper,2884670,gather n=1 a=21 b=0 ids=340c6b4a first=33554443 result=ok reason=none,5,3179562,0,0,0,0,,,0,0
+56006,2,current,2879562,4,b_guard_tower_copper,2884670,gather n=1 a=21 b=0 ids=340c6b4a first=33554443 result=ok reason=none,10,3479562,0,0,2,1,418815,530840,0,0
+56006,2,current,2879562,4,b_guard_tower_copper,2884670,gather n=1 a=21 b=0 ids=340c6b4a first=33554443 result=ok reason=none,300,18000028,0,0,12,12,418815,530840,1,8
+56007,1,previous,2800396,5,b_guard_tower_copper,2812654,stop n=1 a=0 b=0 ids=6f0c5866 first=16777223 result=ok reason=none,1,2860396,0,0,0,0,,,0,0
+56007,1,previous,2800396,5,b_guard_tower_copper,2812654,stop n=1 a=0 b=0 ids=6f0c5866 first=16777223 result=ok reason=none,5,3100396,0,0,0,0,,,0,0
+56007,1,previous,2800396,5,b_guard_tower_copper,2812654,stop n=1 a=0 b=0 ids=6f0c5866 first=16777223 result=ok reason=none,10,3400396,0,0,2,1,414729,563017,0,0
+56007,1,previous,2800396,5,b_guard_tower_copper,2812654,stop n=1 a=0 b=0 ids=6f0c5866 first=16777223 result=ok reason=none,300,9150041,0,17,13,13,414729,563017,0,4
+56007,1,current,2800396,5,b_guard_tower_copper,2812654,move n=13 a=70 b=48 ids=dfdb410f first=16777420 result=ok reason=none,1,2860396,0,0,0,0,,,0,0
+56007,1,current,2800396,5,b_guard_tower_copper,2812654,move n=13 a=70 b=48 ids=dfdb410f first=16777420 result=ok reason=none,5,3100396,0,0,0,0,,,0,0
+56007,1,current,2800396,5,b_guard_tower_copper,2812654,move n=13 a=70 b=48 ids=dfdb410f first=16777420 result=ok reason=none,10,3400396,0,0,2,1,307472,433003,0,0
+56007,1,current,2800396,5,b_guard_tower_copper,2812654,move n=13 a=70 b=48 ids=dfdb410f first=16777420 result=ok reason=none,300,9150041,0,0,13,13,307472,433003,2,4
+56009,2,previous,3135959,4,b_guard_tower_copper,3140045,gather n=1 a=21 b=0 ids=4b0afc7f first=33554720 result=ok reason=none,1,3195959,0,0,0,0,,,0,0
+56009,2,previous,3135959,4,b_guard_tower_copper,3140045,gather n=1 a=21 b=0 ids=4b0afc7f first=33554720 result=ok reason=none,5,3435959,0,0,1,1,174676,299697,0,0
+56009,2,previous,3135959,4,b_guard_tower_copper,3140045,gather n=1 a=21 b=0 ids=4b0afc7f first=33554720 result=ok reason=none,10,3735959,0,0,1,1,174676,299697,0,0
+56009,2,previous,3135959,4,b_guard_tower_copper,3140045,gather n=1 a=21 b=0 ids=4b0afc7f first=33554720 result=ok reason=none,300,10980026,0,4,15,14,174676,299697,4,8
+56009,2,current,3135959,4,b_guard_tower_copper,3140045,gather n=1 a=28 b=0 ids=4b0afc7f first=33554720 result=ok reason=none,1,3195959,0,0,0,0,,,0,0
+56009,2,current,3135959,4,b_guard_tower_copper,3140045,gather n=1 a=28 b=0 ids=4b0afc7f first=33554720 result=ok reason=none,5,3435959,0,0,1,0,174676,,0,0
+56009,2,current,3135959,4,b_guard_tower_copper,3140045,gather n=1 a=28 b=0 ids=4b0afc7f first=33554720 result=ok reason=none,10,3735959,0,0,2,2,174676,300207,0,1
+56009,2,current,3135959,4,b_guard_tower_copper,3140045,gather n=1 a=28 b=0 ids=4b0afc7f first=33554720 result=ok reason=none,300,10980026,0,0,18,15,174676,300207,18,13
+56012,1,previous,2653300,6,b_guard_tower_copper,2694160,,1,2713300,0,0,0,0,,,0,0
+56012,1,previous,2653300,6,b_guard_tower_copper,2694160,,5,2953300,0,0,1,1,108279,224844,0,0
+56012,1,previous,2653300,6,b_guard_tower_copper,2694160,,10,3253300,0,0,3,2,108279,224844,0,0
+56012,1,previous,2653300,6,b_guard_tower_copper,2694160,,300,8340014,0,6,10,10,108279,224844,2,6
+56012,1,current,2653300,6,b_guard_tower_copper,2694160,build n=1 a=461 b=16777577 ids=390c0364 first=16777289 result=ok reason=none,1,2713300,0,0,1,0,40860,,0,0
+56012,1,current,2653300,6,b_guard_tower_copper,2694160,build n=1 a=461 b=16777577 ids=390c0364 first=16777289 result=ok reason=none,5,2953300,0,0,1,1,40860,167526,0,0
+56012,1,current,2653300,6,b_guard_tower_copper,2694160,build n=1 a=461 b=16777577 ids=390c0364 first=16777289 result=ok reason=none,10,3253300,0,0,3,2,40860,167526,0,0
+56012,1,current,2653300,6,b_guard_tower_copper,2694160,build n=1 a=461 b=16777577 ids=390c0364 first=16777289 result=ok reason=none,300,8340014,0,0,10,10,40860,167526,0,4
+56014,2,previous,3402570,6,b_guard_tower_copper,3405635,stop n=1 a=0 b=0 ids=d80bda76 first=33554615 result=ok reason=none,1,3462570,0,0,0,0,,,0,0
+56014,2,previous,3402570,6,b_guard_tower_copper,3405635,stop n=1 a=0 b=0 ids=d80bda76 first=33554615 result=ok reason=none,5,3702570,0,0,1,1,119516,242834,0,0
+56014,2,previous,3402570,6,b_guard_tower_copper,3405635,stop n=1 a=0 b=0 ids=d80bda76 first=33554615 result=ok reason=none,10,4002570,0,0,3,2,119516,242834,0,0
+56014,2,previous,3402570,6,b_guard_tower_copper,3405635,stop n=1 a=0 b=0 ids=d80bda76 first=33554615 result=ok reason=none,300,18000028,0,16,13,13,119516,242834,2,13
+56014,2,current,3402570,6,b_guard_tower_copper,3405635,gather n=1 a=211 b=0 ids=c80bc146 first=33554599 result=ok reason=none,1,3462570,0,0,0,0,,,0,0
+56014,2,current,3402570,6,b_guard_tower_copper,3405635,gather n=1 a=211 b=0 ids=c80bc146 first=33554599 result=ok reason=none,5,3702570,0,0,1,1,116451,247601,0,0
+56014,2,current,3402570,6,b_guard_tower_copper,3405635,gather n=1 a=211 b=0 ids=c80bc146 first=33554599 result=ok reason=none,10,4002570,0,0,3,2,116451,247601,0,0
+56014,2,current,3402570,6,b_guard_tower_copper,3405635,gather n=1 a=211 b=0 ids=c80bc146 first=33554599 result=ok reason=none,300,18000028,0,0,18,17,116451,247601,8,15
+56019,2,previous,2515908,5,b_guard_tower_copper,2645639,build n=1 a=461 b=33555087 ids=d30bd297 first=33554600 result=ok reason=none,1,2575908,0,0,0,0,,,0,0
+56019,2,previous,2515908,5,b_guard_tower_copper,2645639,build n=1 a=461 b=33555087 ids=d30bd297 first=33554600 result=ok reason=none,5,2815908,0,0,1,1,129731,236478,0,0
+56019,2,previous,2515908,5,b_guard_tower_copper,2645639,build n=1 a=461 b=33555087 ids=d30bd297 first=33554600 result=ok reason=none,10,3115908,0,0,3,3,129731,236478,0,0
+56019,2,previous,2515908,5,b_guard_tower_copper,2645639,build n=1 a=461 b=33555087 ids=d30bd297 first=33554600 result=ok reason=none,300,13170023,0,18,13,13,129731,236478,0,9
+56019,2,current,2515908,5,b_guard_tower_copper,2645639,,1,2575908,0,0,0,0,,,0,0
+56019,2,current,2515908,5,b_guard_tower_copper,2645639,,5,2815908,0,0,2,1,132795,239485,0,0
+56019,2,current,2515908,5,b_guard_tower_copper,2645639,,10,3115908,0,0,3,3,132795,239485,0,0
+56019,2,current,2515908,5,b_guard_tower_copper,2645639,,300,13170023,0,0,12,12,132795,239485,2,10

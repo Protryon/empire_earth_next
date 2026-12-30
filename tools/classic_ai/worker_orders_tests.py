@@ -27,6 +27,45 @@ DEATH = event(70000, "next next.death unit=citizen x=3 y=4 d=10 epoch=2 killer=2
 
 
 class OrderTests(unittest.TestCase):
+    def test_foundation_report_tracks_one_site_across_retries_and_lost_workers(self):
+        events = [
+            command(10, "build", 5, 62), command(12, "repair", 6, 9, result="refused"),
+            command(20, "move", 5, 14),
+            event(20, "next next.print classic_lua builder.recall worker=5 kind=b_hospital at=4,5"),
+            command(2000, "repair", 3, 9), command(66000, "move", 3, 12),
+            DEATH.replace("hit=5000", "hit=5000 id=3").replace("spear:s", "b_guard_tower_bronze:t"),
+            event(75000, "cp building.lost unit=b_hospital id=9 x=4 y=5 hp=1 built=0"),
+            command(75000, "delete", 9, 0),
+            command(76000, "build", 6, 60).replace("b=9 ", "b=18 "),
+            event(77000, "cp building.lost unit=b_university id=18 x=4 y=5 built=1"),
+        ]
+        self.assertNotIn("foundations", order_summary(events, 1))
+        a, b = order_summary(events, 1, include_foundations=True)["foundations"]
+        self.assertEqual((a["id"], a["orders"], a["recalls"], a["last_ms"]), (9, 2, 1, 2000))
+        self.assertEqual((a["hp_at_loss"], a["built_at_loss"], a["delete_ms"]), (1, 0, 75000))
+        self.assertEqual((a["deaths"], a["tower_deaths"]), (1, 1))
+        self.assertEqual((b["id"], b["orders"], b["deaths"], b["built_at_loss"]), (18, 1, 0, 1))
+        self.assertNotIn("hp_at_loss", b)
+
+    def test_foundations_only_count_accepted_receipts_and_identified_precontact_jobs(self):
+        events = [
+            command(1, "build", 4, 62, result="failed"),
+            command(3, "build", 4, 62, n=3),
+            command(4, "repair", 5, 9, n=2), command(5, "gather", 3, 19),
+            command(6, "build", 3, 60).replace("b=9 ", "b=11 "),
+            command(7, "gather", 3, 17),
+            command(9, "repair", 7, 9), event(12, "cp building.lost unit=b_hospital id=9 x=4 y=5 built=1"),
+            command(3000, "move", 4, 28),
+            event(3000, "next next.print classic_lua builder.recall worker=4 kind=b_hospital at=4,5"),
+            command(66000, "repair", 3, 11),
+            DEATH.replace("hit=5000", "hit=5000 id=3"),
+            DEATH.replace("hit=5000", "hit=5000 id=7"),
+        ]
+        a, b = order_summary(events, 1, include_foundations=True)["foundations"]
+        self.assertEqual((a["orders"], a["start_ms"], a["deaths"], a["recalls"]), (3, 3, 0, 0))
+        self.assertEqual((b["orders"], b["deaths"]), (2, 0))
+        self.assertNotIn("built_at_loss", b)
+
     def test_previous_hits_do_not_turn_worker_deletion_into_combat(self):
         deaths = [DEATH + f" id={i}" for i in (1, 3, 5)]
         receipt = command(70000, "delete", 1, 0, 3).replace("ids=dd", "ids=78d1abc8")

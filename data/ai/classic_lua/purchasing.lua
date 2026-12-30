@@ -1127,6 +1127,13 @@ local function start_production(view, memory, q, count, idle_only, reason)
         return a.id < b.id
     end)
     if idle_only and units[1].queue ~= 0 then return 0 end
+    -- A paid line upgrade can finish between tree reads. Admission can
+    -- still succeed for the old class, which would be refunded as soon
+    -- as it reached the front. Keep this payment for the next request.
+    if U.retired(view, memory, q.class) then
+        print(string.format("classic_lua recruit.changed class=%s orders=%d", q.class, count))
+        return 0
+    end
     -- For a partial round of hires among idle centers, avoid sending
     -- citizens out beside visible enemies. Keep the same number of hires.
     if q.class == C.citizen and view.era >= ERA.bronze and U.hire_for_jobs(memory)
@@ -2129,6 +2136,25 @@ end
 function P.reconcile(view, memory, groups, siege, defending)
     local um = U.state(memory)
     if view.gun_infantry then modernize(view, memory, groups, um) end
+    -- Renew the formation's request before subtracting its paid units
+    -- and repricing its unpaid orders. Leave the mission intact.
+    local renewed
+    for _, g in ipairs(groups) do
+        for _, slot in ipairs(g.slots or {}) do
+            local name = U.successor(slot.c)
+            if name then
+                renewed = renewed or {}
+                renewed[slot.c] = (renewed[slot.c] or 0) + 1
+                slot.c = name
+            end
+        end
+    end
+    if renewed then
+        for _, old in ipairs(ai.keys(renewed)) do
+            print(string.format("classic_lua recruit.renew from=%s to=%s slots=%d",
+                old, U.successor(old), renewed[old]))
+        end
+    end
     local wanted, paused = P.requests(groups, siege, defending)
     view.paused = paused
     local ordinary, pending, paid = {}, {}, {}
@@ -2270,6 +2296,16 @@ local function compare_line(view, memory, current)
 end
 
 function P.prefer_line(view, memory)
+    if memory.cp then
+        for _, key in ipairs({"favorite_land", "favorite_sea", "favorite_space"}) do
+            local previous = memory.cp[key]
+            local name = U.successor(previous)
+            if name then
+                memory.cp[key] = name
+                print(string.format("classic_lua army.favorite from=%s to=%s", previous, name))
+            end
+        end
+    end
     view.gun_infantry = P.gun_infantry(view)
     if view.gun_infantry and memory.cp then
         local previous = memory.cp.favorite_land

@@ -22,7 +22,7 @@ end
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- the tech tree as the classic reads it (EETechTreeNode): a class -> its tech's epoch, producers and cost; a tech id ->
--- its record. Rebuilt every epoch and every 30 s (ai.techs; the availability changes). The scripts decide on this copy,
+-- its record. Rebuilt every epoch, every 30 s and after a stale conversion. The scripts decide on this copy,
 -- so memory.tree keeps what can change in it (the flags and the price): a reload reads the same copy until its turn to
 -- be rebuilt, not a newer one.
 
@@ -33,6 +33,16 @@ local sMemory = nil
 
 function M.bind_tree(memory)
     sMemory = memory
+end
+
+-- The engine replaces every tower together. Expire the cached
+-- class before this step checks coverage or pays for another one.
+-- A single refreshed tree serves all the replacements in the batch.
+function M.tower_changed(memory, name)
+    if name and name ~= memory.cp.guard_class and name:find("^b_guard_tower_") then
+        memory.tree = nil
+        sTree.time = nil
+    end
 end
 
 -- (the copy as ai.techs packs it; false when it is not of this list of techs: the tables changed since the save)
@@ -57,7 +67,8 @@ local function unpack_techs(list, saved)
 end
 
 function M.tree(view)
-    if sTree.epoch ~= view.epoch or sTree.time == nil or view.time - sTree.time >= TREE_MS then
+    if sTree.epoch ~= view.epoch or sTree.time == nil or view.time - sTree.time >= TREE_MS
+            or (sTree.refresh and sTree.refresh ~= view.time) then
         local before = ai.used()
         -- (the records are kept and brought up to date in place: nothing may hold one past its step)
         local list, packed, same = ai.techs{epoch = view.epoch_count - 1, into = sTree.list}
@@ -79,10 +90,49 @@ function M.tree(view)
                 end
             end
         end
-        sTree = {epoch = view.epoch, time = time, built = view.time, byClass = byClass, byId = byId, list = list, lines = lines,
-                 work = ai.used() - before}
+        local upgrade, changing = {}, {}
+        for _, line in ipairs(lines) do
+            if line.epoch <= view.epoch then
+                for _, pair in ipairs(line.conversions) do
+                    local old, new = byClass[pair.from], byClass[pair.to]
+                    if line.researched and old and old.obsolete and new then
+                        upgrade[pair.from] = pair.to
+                    elseif not line.researched and old and not old.obsolete then
+                        changing[pair.from] = old.id
+                    end
+                end
+            end
+        end
+        sTree = {epoch = view.epoch, time = time, built = view.time, byClass = byClass, byId = byId,
+                 list = list, lines = lines, upgrade = upgrade, changing = changing, work = ai.used() - before}
     end
     return sTree
+end
+
+-- Only lines that can still change in this age need a live check.
+-- Keep this decision on a single tree. Expire the saved copy too so
+-- a reload before the next step will also see the finished upgrade.
+function M.retired(view, memory, name)
+    local id = sTree.changing and sTree.changing[name]
+    if not id then return false end
+    local live = ai.techs{id=id}[1]
+    if live and not live.obsolete then return false end
+    memory.tree = nil
+    sTree.refresh = view.time
+    return true
+end
+
+-- Follow only researched conversions to a trainable successor. A
+-- malformed cycle or a missing link leaves the original slot alone.
+function M.successor(name)
+    local upgrade = sTree.upgrade
+    if not upgrade or not upgrade[name] then return end
+    for _ = 1, #sTree.lines do
+        name = upgrade[name]
+        if not name then return end
+        local t = sTree.byClass[name]
+        if t.available and not t.obsolete and t.producible then return name end
+    end
 end
 
 -- A reload rebuilds the tree in a different step. Charging those reads to
