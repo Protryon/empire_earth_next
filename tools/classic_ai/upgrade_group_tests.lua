@@ -169,4 +169,23 @@ memory.army.groups[9] = {role="army", units={3, 15}}
 local used, groups, live, slots = pop(memory, true)
 assert(used == 6 and groups == 3 and live == 4 and slots == 1)
 assert(pop(memory) == 6 and #extra.units == 6)
+-- Garrisoning, duplicate handles and converted soldiers cannot make a
+-- formation ready. A stall can only cancel it, even in a late game.
+for _, t in ipairs({1200000, 4800000}) do
+    local group = waiting({1, 2, 4, 11, 15})
+    group.march_size, view.time, inside[15] = 2, t, true
+    local cancel, send = Army.assembling(view, group)
+    assert(not cancel and not send and group.peak_ready == 1)
+    local check = group.deadline
+    view.time = check-1
+    cancel, send = Army.assembling(view, group)
+    assert(not cancel and not send and group.deadline == check)
+    inside[15] = nil
+    cancel, send = Army.assembling(view, group)
+    assert(not cancel and send and group.peak_ready == 2 and group.deadline > check)
+    group.march_size = 3
+    view.time = group.deadline
+    cancel, send = Army.assembling(view, group)
+    assert(cancel and not send and group.stalled)
+end
 print("Classic live release and departure counts passed")

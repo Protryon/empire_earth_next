@@ -345,7 +345,7 @@ local priorities = {
 -- limits and tie breaks. Urgent responses and previously accepted orders do
 -- not have to win another place in this list to continue.
 function P.eligible(stock, b, until_attack, until_advance, damaged)
-    local peace = until_attack > b.manager_attack_wait * 1000
+    local peace = not until_attack or until_attack > b.manager_attack_wait * 1000
     local equipment = math.min(stock.food, stock.gold, stock.iron)
     return {
         workers = peace and stock.food >= (b.enable_stock_production or 0),
@@ -399,7 +399,11 @@ function P.priorities(view, memory)
     else
         local until_advance
         if not advances_on_state(memory) then until_advance = math.max(0, civ.next_advance - view.time) end
-        local eligible = P.eligible(view.stock, b, math.max(0, cp.next_attack - view.time),
+        local until_attack
+        if not (memory.spears and U.hire_for_jobs(memory) and view.era >= ERA.copper) then
+            until_attack = math.max(0, cp.next_attack - view.time)
+        end
+        local eligible = P.eligible(view.stock, b, until_attack,
             until_advance, cp.building_damaged or cp.citizen_damaged)
         enabled = select_rules(priorities[cp.combat_state] or priorities[2], eligible, b.max_enabled_managers + 1)
     end

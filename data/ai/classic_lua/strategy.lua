@@ -241,9 +241,19 @@ end
 -- Decide who to fight before asking for a formation. Prefer the nearest
 -- known building. A sustained threat can redirect the attack to the
 -- player that dealt the most damage. Break distance ties by player ID.
-function M.attack_target(view, memory, a)
+function M.attack_target(view, memory, a, eligible)
     local b = memory.t.behavior
     local humans, computers = ARMY.enemies()
+    if eligible then
+        local function filter(players)
+            local out = {}
+            for _, id in ipairs(players) do
+                if eligible(id) then out[#out+1] = id end
+            end
+            return out
+        end
+        humans, computers = filter(humans), filter(computers)
+    end
     local list = computers
     if #humans > 0 and not (#computers > 0 and T.random_k() < b.computer_aggression_k // 100) then
         list = humans
@@ -278,10 +288,105 @@ function M.attack_target(view, memory, a)
     return near or list[ai.random(1, #list)]
 end
 
--- Emergency defense keeps the attack timer due. A delayed attack can
--- resume immediately after the alert clears. Renew the timer only after
--- a normal evaluation or a wonder response.
+local function town_orders(view, memory)
+    return memory.spears and U.hire_for_jobs(memory) and view.era >= ERA.copper
+end
+
+-- A normal order commissions a formation. A raid uses the existing
+-- pool instead. Only one land column can recruit at once. A second
+-- can follow a deployed column if the town has twice the guard.
+local function column_guard(view)
+    return math.min(12, math.max(4, view.population_cap // 10))
+end
+
+function M.column_need(view, groups)
+    local guard = column_guard(view)
+    local deployed = 0
+    for _, g in ipairs(groups) do
+        if g.role == "army" and not g.air and not g.sea and g.mission == 2 then
+            if g.phase == "wait" or g.phase == "gather" then return nil, "forming" end
+            if g.phase == "task" and #g.units >= guard then deployed = deployed + 1 end
+        end
+    end
+    if deployed >= 2 then return nil, "field" end
+    return (deployed + 1) * guard
+end
+
+function M.march_size(guard, requested)
+    return math.max(guard, math.min(30, (requested * 2 + 2) // 3))
+end
+
+function M.guard_count(view, ids, classes, reserve)
+    if #ids == 0 then return 0 end
+    local u = ai.get(ids, {"x", "y", "hp", "hp_max", "attack"})
+    local count = 0
+    for k = 1, #ids do
+        if (u.attack[k] or 0) > 0 and u.x[k] and u.y[k] and u.hp[k] and u.hp_max[k]
+                and 2 * u.hp[k] >= u.hp_max[k]
+                and R.d2(u.x[k], u.y[k], view.town_x, view.town_y) <= 20^2 then
+            count = count + 1
+            if reserve and count <= reserve.minimum then
+                reserve[count] = {id=ids[k], type=classes and classes[k]}
+            end
+        end
+    end
+    return count
+end
+
+-- Review free soldiers at the same cadence as the army pool. No
+-- random target roll until there is a real formation to commission.
+function M.plan_column(view, memory, a)
+    if view.era < ERA.copper then return "era" end
+    if view.time < (a.inspect_column or 0) then return end
+    a.inspect_column = view.time + ARMY.RAID.check_ms
+    if not Dispatch.offense_ready(memory, "attack") then return "home" end
+    local need, reason = M.column_need(view, G.all(a))
+    if not need then return reason end
+    if view.army_count < need then return "army", view.army_count, need end
+    local ids, _, classes = ARMY.push_candidates(view, a)
+    local reserve = {minimum=column_guard(view)}
+    local ready = M.guard_count(view, ids, classes, reserve)
+    if ready < need then return "guard", ready, need end
+    reserve.available = ready - need
+    -- Until ranged siege is available, leave a fortified opponent
+    -- to the raids against exposed gatherers. A Copper end date
+    -- cannot wait for an age the game forbids.
+    local screen = view.era == ERA.copper and (memory.t.era_end or ERA.copper) > ERA.copper
+    -- The controller chooses a building region at departure. A former
+    -- town coordinate cannot launch a column if no such target remains.
+    local target = M.attack_target(view, memory, a, function(player)
+        if screen and R.known_fortification(player) then return false end
+        for _, site in ipairs(ARMY.enemy_file(memory, player).buildings or {}) do
+            if Dispatch.objective_ready(memory, site.x, site.y) then return true end
+        end
+        return false
+    end)
+    if not target then return "target" end
+    local formed = ARMY.attack_player(view, memory, target, reserve)
+    if not formed then return "capacity" end
+    if not formed.sea and not formed.air then
+        formed.minimum = column_guard(view)
+        formed.march_size = M.march_size(formed.minimum, #formed.slots + #formed.units)
+        if view.era >= ERA.bronze and view.era <= ERA.industrial and R.known_fortification(target) then
+            formed.breach = true
+        end
+    end
+    memory.cp.attack_started = true
+    return "ordered", ready, need
+end
+
+-- A wonder response can interrupt either ordinary plan.
 function M.order_attack(view, memory, a)
+    if town_orders(view, memory) then
+        memory.cp.next_attack = 0
+        if R.town(view) == nil then return end
+        if a.was_attacked then
+            if Dispatch.offense_ready(memory, "attack") then ARMY.attack_wonder_racer(view, memory) end
+        else
+            M.note_operation(view, a, "column", M.plan_column(view, memory, a))
+        end
+        return
+    end
     if R.town(view) == nil or view.time < memory.cp.next_attack and not a.was_attacked then return end
     if not Dispatch.offense_ready(memory, "attack") then return end
     if a.was_attacked then
@@ -330,17 +435,7 @@ local function cover_home(view, ids, n)
     if #ids - n < 12 then return false end
     local stay = {}
     for i = n + 1, #ids do stay[#stay+1] = ids[i] end
-    local units = ai.get(stay, {"x", "y", "hp", "hp_max", "attack"})
-    local count = 0
-    for k = 1, #stay do
-        if (units.attack[k] or 0) > 0 and units.x[k] and units.y[k]
-                and units.hp[k] and units.hp_max[k] and units.hp[k] * 2 >= units.hp_max[k]
-                and R.d2(units.x[k], units.y[k], view.town_x, view.town_y) <= 20^2 then
-            count = count + 1
-            if count >= 12 then return true end
-        end
-    end
-    return false
+    return M.guard_count(view, stay) >= 12
 end
 
 -- Check the large assault first. An active push or a force being held
@@ -511,7 +606,7 @@ end
 
 -- A transition identifies the blocking condition. A repeated minute
 -- sample distinguishes a long wait from a brief interruption.
-local function record(view, a, kind, state, available, needed)
+function M.note_operation(view, a, kind, state, available, needed)
     if not state then return end
     a.operations = a.operations or {}
     local last = a.operations[kind]
@@ -523,7 +618,26 @@ end
 
 -- A successful withdrawal buys time to replace the escort. Hold that
 -- many at home while a new raid forms. A timeout buys no extra cover.
+function M.review_columns(view, memory)
+    local a = memory.army
+    for _, g in ipairs(G.all(a)) do
+        -- A request can expire or lose soldiers while assembling.
+        -- Send survivors back to the free pool instead of marching a
+        -- depleted detachment. Check again at the rally point.
+        if g.minimum and g.mission == 2 and (g.phase == "gather"
+                or g.phase == "wait" and #g.slots == 0) then
+            local n = ARMY.muster(g)
+            if g.stalled or n < g.minimum or Dispatch.home_under_attack(memory) then
+                print(string.format("classic_lua strategy.cancel id=%d have=%d need=%d why=%s",
+                    g.id, n, g.minimum, g.stalled and "stalled" or n < g.minimum and "short" or "home"))
+                G.disband(a, g, g.state == "fighting")
+            end
+        end
+    end
+end
+
 function M.regroup(view, memory)
+    if town_orders(view, memory) then M.review_columns(view, memory) end
     local returned = ARMY.update_groups(view, memory)
     if returned then
         local a = memory.army
@@ -538,8 +652,8 @@ function M.direct_forces(view, memory)
     MIL.counter_siege(view, memory)
     P.prefer_line(view, memory)
     local a = ARMY.prepare(view, memory)
-    record(view, a, "push", M.push(view, memory))
-    record(view, a, "raid", M.raid(view, memory))
+    M.note_operation(view, a, "push", M.push(view, memory))
+    M.note_operation(view, a, "raid", M.raid(view, memory))
     if memory.t.deathmatch and not a.built_up then
         a.built_up = true
         for _ = 1, 3 do ARMY.form_reserve(view, memory) end
@@ -579,6 +693,9 @@ function M.step(view, memory)
         if view.era == ERA.prehistoric then
             require("classic_lua.spears").start(view, memory)
         end
+        -- The opening keeps its ordinary schedule through Stone.
+        -- Once the town reaches Copper, strength controls departure.
+        if town_orders(view, memory) then cp.next_attack = 0 end
         cp.started = true
     end
     -- a settlement can stand while the transport that brought the citizens is still loaded: with no Town Center or
