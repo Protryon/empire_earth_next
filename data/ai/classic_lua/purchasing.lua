@@ -3232,6 +3232,9 @@ local function start_building(view, memory, req, epoch_queue)
             local ids = help and help > 0 and B.help_tower(view, memory, x, y, w.id, help) or {w.id}
             local code, reason, n, id = P.send_crew(view, memory, ids, ai.build, class, x, y)
             if code ~= "ok" then return false, reason end
+            if id and class == C.dock then
+                B.state(memory).last_dock = {id=id, x=x, y=y}
+            end
             if req.claim then
                 print(string.format("classic_lua tower.claim id=%d mine=%d kind=%s patch=%d,%d site=%d,%d builder=%d",
                     id, req.claim.id, req.claim.kind, req.claim.x, req.claim.y, x, y, w.id))
@@ -3379,14 +3382,7 @@ local function cancel_stalled(view, memory)
                 -- New (not the C++'s): the stalled site remembered; one that stalled twice in ten minutes is not
                 -- used again for that class until then (a ship parked on a navy yard's shore site stalled it 33
                 -- times in one game, AI_RESEARCH 8.73)
-                bm.stalls = bm.stalls or {}
-                local key = string.format("%s@%d,%d", b.type, b.x, b.y)
-                local st = bm.stalls[key]
-                if st == nil or view.time - st.t > B.STALL_MEMORY_MS then
-                    st = {n = 0, t = view.time, class = b.type, x = b.x, y = b.y}
-                    bm.stalls[key] = st
-                end
-                st.n = st.n + 1
+                B.record_stall(view, bm, b.type, b.x, b.y)
                 print(string.format("classic_lua build.stalled %s at=%d,%d", b.type, b.x, b.y))
             end
         end
@@ -3424,6 +3420,7 @@ function P.construct(view, memory)
     if view.time <= bm.next_update then
         return
     end
+    B.verify_dock(view, bm)
     R.check_field_trips(memory, view.time, B.check_builder)
     cancel_stalled(view, memory)
     local tried, started = 0, false

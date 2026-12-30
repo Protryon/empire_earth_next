@@ -1078,6 +1078,32 @@ M.water_sites = water_sites
 
 local STALL_MEMORY_MS = 600000
 
+-- Share the two-failure limit with builders who explicitly report
+-- a blocked site. Keep the original window while retries continue.
+function M.record_stall(view, bm, class, x, y)
+    bm.stalls = bm.stalls or {}
+    local key = string.format("%s@%d,%d", class, x, y)
+    local st = bm.stalls[key]
+    if st and st.forever then return end
+    if not st or view.time - st.t > STALL_MEMORY_MS then
+        st = {n=0, t=view.time, class=class, x=x, y=y}
+        bm.stalls[key] = st
+    end
+    st.n = st.n + 1
+end
+
+-- A dock can disappear before the builder gets a chance to report
+-- a blocked site. Inspect each receipt once, before cancelling any
+-- orders. A surviving foundation needs no special handling.
+function M.verify_dock(view, bm)
+    local order = bm.last_dock
+    if not order then return end
+    bm.last_dock = nil
+    if ai.unit(order.id) then return end
+    M.record_stall(view, bm, C.dock, order.x, order.y)
+    print(string.format("classic_lua dock.missing id=%d at=%d,%d", order.id, order.x, order.y))
+end
+
 -- New (AI_RESEARCH 8.97): a site never used again for the class, within 4 tiles (econ.lua: a dock whose ships could
 -- not get out)
 function M.forbid_site(memory, class, x, y)

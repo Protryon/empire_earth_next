@@ -86,4 +86,30 @@ m = start()
 m.spears = nil
 check(m, 0)
 assert(not check(m, 300000) and deleted == 0)
-print("First boat, blocked exit, cap, rejected deletion and fleet losses checked")
+
+-- A missing foundation and a blocked builder count toward the same
+-- site limit. One failure still allows another attempt at that site.
+m = start()
+local bm = B.state(m)
+local function receipt(id) bm.last_dock = {id=id, x=36, y=32} end
+function ai.unit(id) if id == 7 then return dock end end
+view.time = 800000
+receipt(7)
+B.verify_dock(view, bm)
+assert(not bm.last_dock and not bm.stalls)
+receipt(8)
+B.verify_dock(view, bm)
+B.verify_dock(view, bm)
+assert(not B.stalled_site(view, m, T.C.dock, 36, 32))
+B.record_stall(view, bm, T.C.dock, 36, 32)
+assert(B.stalled_site(view, m, T.C.dock, 36, 32))
+assert(not B.stalled_site(view, m, T.C.dock, 39, 32))
+assert(not B.stalled_site(view, m, T.C.navy_yard, 36, 32))
+view.time = view.time + B.STALL_MEMORY_MS + 1
+receipt(9)
+B.verify_dock(view, bm)
+assert(not B.stalled_site(view, m, T.C.dock, 36, 32))
+receipt(10)
+B.verify_dock(view, bm)
+assert(B.stalled_site(view, m, T.C.dock, 36, 32))
+print("Dock receipts, blocked exits, population room and fleet losses checked")
