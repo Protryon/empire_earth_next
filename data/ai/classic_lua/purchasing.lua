@@ -3296,6 +3296,7 @@ local function retire_unstarted(view, memory, bm, ids, targets, done)
                 end
                 if not busy and issue(view, "abandon", ai.delete, {id}) == "ok" then
                     done[id], hit.abandon = true, nil
+                    B.withdraw(memory, b)
                     exclude_site(view, bm, b)
                     R.touch(id)
                     print(string.format("classic_lua build.retire id=%d class=%s x=%d y=%d", id, b.type, b.x, b.y))

@@ -223,10 +223,34 @@ local function reaches(u, x, y, lands)
     return false
 end
 
+-- Two interrupted approaches are evidence about the ground. A change
+-- of building plan alone cannot make a new crossing safe. Permit a new
+-- long walk once a tower or a pair of soldiers holds the destination.
+local function remote_blocked(memory, x, y)
+    local sites = memory.bm and memory.bm.withdrawn
+    if not sites or Dispatch.in_core(memory, x, y) then return false end
+    for _, site in ipairs(sites) do
+        if d2(x, y, site.x, site.y) <= 6^2 then
+            return not Dispatch.guarded(memory, {x=x, y=y})
+        end
+    end
+    return false
+end
+
+function M.withdraw(memory, b)
+    local bm = M.state(memory)
+    bm.withdrawn = bm.withdrawn or {}
+    for _, site in ipairs(bm.withdrawn) do
+        if site.x == b.x and site.y == b.y then return end
+    end
+    bm.withdrawn[#bm.withdrawn+1] = {x=b.x, y=b.y}
+end
+
 -- Decide once per site, before scanning a town's full workforce.
 -- Ordinary buildings keep their original selection rules. A recent
 -- ambush on the way to a distant job still permits short local trips.
 local function builder_range2(memory, b, active)
+    if not b.id and remote_blocked(memory, b.x, b.y) then return 8^2 end
     local kind = R.builder_kind(memory, b.type, b)
     if not kind then return end
     if kind == "wall" then
@@ -1207,19 +1231,35 @@ function M.house_site(memory, d)
     return R.find_site(C.house, d.x, d.y, {min = d.size // 2 + 2, max = 8, margin = true})
 end
 
+-- Look for a replacement on safe ground before sending more workers
+-- across a lost approach. Keep the original request if town is full.
+local function civic_site(view, memory, class, search)
+    local x, y = search(view, memory, class)
+    if x and remote_blocked(memory, x, y) then
+        local tx, ty = R.town(view)
+        if tx then
+            local ax, ay = R.find_site(class, tx, ty, {min=2, max=11, safe=true, margin=true})
+            if ax then return ax, ay end
+        end
+    end
+    return x, y
+end
+
 -- FindSite
 function M.find_site(view, memory, class)
     if class == C.granary then
         return find_granary_site(view, memory)
     elseif class == C.dock or class == C.navy_yard then
         return find_shore_site(view, memory, class)
-    elseif class == C.temple or class == C.settlement or class == C.university or class == C.hospital then
+    elseif class == C.settlement then
         return find_center_site(view, memory, class)
+    elseif class == C.temple or class == C.university or class == C.hospital then
+        return civic_site(view, memory, class, find_center_site)
     elseif class == T.guard(view) or class == C.priest_tower then
         return find_tower_site(view, memory, class)
     elseif class == C.barracks or class == C.archery_range or class == C.siege_factory or class == C.stable
         or class == C.tank_factory or class == C.cyber_factory or class == C.cyber_lab then
-        return find_production_site(view, memory, class)
+        return civic_site(view, memory, class, find_production_site)
     elseif class == C.farm or class == C.robotic_farm then
         -- an unbuilt farm foundation of the granary
         for _, id in ipairs(ai.units{type = class}) do

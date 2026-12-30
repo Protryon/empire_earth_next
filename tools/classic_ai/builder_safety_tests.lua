@@ -261,6 +261,34 @@ for _, reason in ipairs({"twice", "loss", "busy", "started", "refused", "new", "
     end
 end
 
+-- A University selected on top of a lost range would use the same
+-- dangerous approach. Pick a home alternative, allow builders already
+-- in the area and reopen long trips when the army holds the ground.
+reset()
+B.withdraw(m,site(302,"b_archery_range",68,76))
+local planner = helper(B.find_site,"civic_site")
+local function proposed() return 68,76 end
+function ai.find_site(class,x,y,opts)
+    assert(class==C.university and x==47 and y==51 and opts.max==11 and opts.safe)
+    return 51,54
+end
+assert(planner(view,m,C.university,proposed)==51)
+local approach = {type=C.university,x=67,y=77}
+local home, local_builder = worker(1), worker(2,67,75)
+assert(not B.builder_clear(m,home,approach) and B.builder_clear(m,local_builder,approach))
+assert(B.builder_clear(m,home,{type=C.university,x=60,y=74}))
+for i=1,2 do
+    units[i+3]={id=i+3,x=67,y=76,category="soldier",hp=80,hp_max=100,action="idle",attack=5}
+    step(900000+i)
+    assert(B.builder_clear(m,home,approach)==(i==2))
+end
+assert(planner(view,m,C.university,proposed)==68)
+units[4],units[5]=nil,nil
+local tower = site(101,require("classic_lua.tune").guard(m.cp),70,77,true)
+tower.attack, tower.range = 10,600
+step(910000)
+assert(B.builder_clear(m,home,approach))
+
 -- A Granary and its farthest plots have different IDs. Two deaths on
 -- a nearly straight approach suppress far builders even without the
 -- old six-tile detour signal.
