@@ -198,3 +198,19 @@ can leave gaps in the history. Use `--per-death` to check individual
 cases. A missing loss record leaves completion and position unknown.
 A building that fell at one hit point may also have taken damage.
 Keep the deletion receipt separate from enemy action.
+
+In the foundation report, `id` and `class_id` identify the initial
+build. `last_id` follows all explicit `tower.swap` links for that
+player and `upgrades` counts the links. Repairs, recalls and deaths
+follow the same chain even if a callback arrives after a command.
+The final loss and deletion can be under a later ID. A rebuild on
+the same tile starts a new row. Without a logged link, no connection
+is inferred from the position. Individual order records keep the
+ID used on the command.
+
+This playtest predates the upgrade trace. Rereading it still
+identifies Red's tower at (63,68) as 33556650, with 26 orders and
+19 linked deaths. Nine of those citizens died to guard towers.
+On later map 56722, player 1 ordered tower 16784454. It became
+16786090 before the AI released the untouched site at (57,18).
+The final repair and removal now appear under the original order.
