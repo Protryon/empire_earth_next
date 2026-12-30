@@ -581,12 +581,13 @@ local function rebalance(view, memory, records)
     if not short then
         return
     end
+    local offers
     local moves, max = 0, memory.t.personality.moves_per_cycle or 0
     for _, r in ipairs(RES) do
         local keep_food = memory.spears and view.era == ERA.prehistoric and r == "food"
-        while not keep_food and moves < max and #rm.lists[r] > rm.wanted[r] + 1 do
-            local list = rm.lists[r]
-            local k = #list
+        local list = rm.lists[r]
+        local held, k = 0, #list
+        while not keep_food and k > 0 and moves < max and #list - held > rm.wanted[r] + 1 do
             if r == "wood" and rm.ashore then
                 -- Do not stop a cutter in the middle of leaving naval fire.
                 local cutoff = view.time + R.SHORE_REST_MS - R.SHORE_WALK_MS
@@ -598,22 +599,35 @@ local function rebalance(view, memory, records)
             if u == nil or u.category == "boat" or u.action == "build" then
                 break
             end
-            -- Keep this only on the current scan's worker record.
-            -- A miner can move to wood in either assignment pass.
-            local released
-            if (r == "gold" or r == "iron") and u.action == "gather" and u.target then
-                local site = R.unit(u.target)
-                if site and site.kind == r then
-                    local wood = rm.lists.wood
-                    local last = records[wood[#wood]]
-                    released = {kind=r, crew=#rm.lists[r], wood=#wood, tail=last and last.action or "none"}
+            if r == "wood" and memory.spears and view.era >= ERA.copper and U().hire_for_jobs(memory)
+                    and u.action == "gather" and not u.waiting and not u.inside and u.target
+                    and R.gather_kind(u) == "wood" then
+                -- This cutter can fill a vacancy without first losing
+                -- the current job. Count the offer against both the
+                -- spare crew and the usual limit on moves per pass.
+                offers = offers or {}
+                u.offered = true
+                offers[#offers+1] = u
+                held = held + 1
+            else
+                -- A miner can move to wood in either assignment pass.
+                local released
+                if (r == "gold" or r == "iron") and u.action == "gather" and u.target then
+                    local site = R.unit(u.target)
+                    if site and site.kind == r then
+                        local wood = rm.lists.wood
+                        local last = records[wood[#wood]]
+                        released = {kind=r, crew=#list, wood=#wood, tail=last and last.action or "none"}
+                    end
                 end
+                if not stop_worker(memory, rm, id, u) then break end
+                u.released = released
             end
-            if not stop_worker(memory, rm, id, u) then break end
-            u.released = released
+            k = k - 1
             moves = moves + 1
         end
     end
+    return offers
 end
 
 local function log_wood_order(rm, u, tree, pass)
@@ -743,7 +757,7 @@ local function assign_gatherers(view, memory)
         end
     end
     D.review_scouts(memory, records, view.time)
-    rebalance(view, memory, records)
+    local offers = rebalance(view, memory, records)
     -- the listed gatherers that gather something else are moved to its list (the theMoved pass); idle ones collected
     local idle, boats = {}, {}
     for _, key in ipairs({"idle", "food", "wood", "stone", "gold", "iron"}) do
@@ -785,6 +799,10 @@ local function assign_gatherers(view, memory)
     end
     if memory.spears and view.era == ERA.prehistoric then
         require("classic_lua.spears").home(view, memory, ids, records, idle)
+    end
+    -- Let idle citizens take the first available jobs.
+    if offers then
+        for _, w in ipairs(offers) do idle[#idle+1] = w end
     end
     local function take()
         return table.remove(idle, 1)
@@ -920,6 +938,11 @@ local function assign_gatherers(view, memory)
                     end
                 end
             end
+        end
+        -- Only actual idle workers need a fallback job. The offers
+        -- still have a tree to work, even after a refused order.
+        while #idle > 0 and idle[#idle].offered do
+            idle[#idle] = nil
         end
         if #idle > 0 then
             assign_idle_gatherers(view, memory, idle)
