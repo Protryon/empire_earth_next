@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Finish ships already in patrol range](CLASSIC_NAVAL_SURVIVORS.md) | `c5b94c1a82` | Two selected finishes moved from 266.65 minutes to 174.10 and from the 300-minute cap to a win at 228.63. All 24 fresh seat comparisons kept identical orders. | Default for a final search. No claim about overall win rate. |
 | [Forecast the army and the next age together](CLASSIC_TRAINING_FORECAST.md) | `ec5db3effe`, tested at `e654584445` | Bronze to Middle. Strength rose in 27 of 39 towns with twenty minutes after the decision. Production less stock growth rose 4.0%. Average late strength fell 6.3%. 18 wins, 17 losses and 13 open. | Default for the stronger early army and productive use of resources. Win rate uncertain. |
 | [Leave cutters at work until reassigned](CLASSIC_CUTTER_TRANSFERS.md) | `3daf66ff1f`, reverted `357e0eb872` | Rapid repeats down 88% on the fresh panel. Food deposits down 9.3%, fewer new fields. 18 wins, 19 losses, 11 open. | Trial only. Keep the earlier correction to worker counts. |
 | [Release a stopped worker’s place and trace hiring](CLASSIC_JOB_HANDOFF.md) | `26051d4499`, `df89a1c712` | A refused stop keeps the job. The new log left commands unchanged on eight maps and the restricted Blue replay. Fresh games gave 19 wins, 20 losses and nine open. | Default correction. Watch the smaller army at minute 120 and repeated wood orders. |

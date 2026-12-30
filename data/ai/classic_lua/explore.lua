@@ -142,6 +142,16 @@ local function exposed(memory, u, player)
     local near = {u.x, u.y, u.sight // 100}
     for _, id in ipairs(ai.seen{player=player, enemy=true, near=near, limit=CONTACTS}) do
         local t = R.unit(id)
+        -- Exploring ships can keep sailing after the first kill,
+        -- leaving a second ship alive on the same patch of water.
+        -- Finish visible targets already in gun range. The land
+        -- search and the player's other fleets keep their orders.
+        if u.category == "ship" and t and (t.category == "ship" or t.category == "boat")
+                and (u.range or 0) > 0
+                and R.d2(u.x, u.y, t.x, t.y) * 10000 <= u.range^2
+                and D.objective_ready(memory, t.x, t.y) and ai.can_hurt(u.type, t.type) then
+            return t
+        end
         if t and (t.category == "soldier" or t.category == "citizen" or t.category == "priest")
                 and (t.attack or 0) == 0 and D.objective_ready(memory, t.x, t.y)
                 and ai.can_hurt(u.type, t.type) and (u.category == "ship" or ai.reach(u.x, u.y, t.x, t.y)) then
