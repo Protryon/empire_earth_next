@@ -42,7 +42,7 @@ See [the supply reports and the matched duels](CLASSIC_MINE_CONTROL.md#was-the-t
 
 ## Spending and combat
 
-Yellow bought eight Horsemen and eight War Elephants through one Stable in
+Yellow [bought eight Horsemen and eight War Elephants](CLASSIC_PAID_TRAINING.md) through one Stable in
 7.2 seconds around minute 75. That committed 1,120 gold and 1,440 food. Yellow
 requested Dark at 78.9 and paid at 95.8 with three gold left. At 102.1 it requested
 Middle holding just 13 gold and 17 iron. It never made that purchase.
