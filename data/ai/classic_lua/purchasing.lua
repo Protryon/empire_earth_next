@@ -1937,6 +1937,30 @@ local function queue_fleet(view, memory, jobs, fleet, hiring)
     end
 end
 
+-- Sample the balance and usable sites just before this pass pays
+-- for workers. The stock at the end of the step also reflects all
+-- the military and building purchases that followed it.
+local function hiring_sample(view, memory, room)
+    if view.time % 60000 >= 1000 or view.era < ERA.copper or not U.hire_for_jobs(memory) then return end
+    local sites = U.producers(view, C.citizen, true)
+    local free = 0
+    for _, u in ipairs(sites) do if u.queue == 0 then free = free + 1 end end
+    return {sites=#sites, free=free, food=view.stock.food, room=room}
+end
+
+local function report_hiring(view, memory, sample, jobs, training, pending, room, enabled)
+    local why, due = "none", 0
+    for _, job in ipairs(jobs) do
+        due = due + job.n
+        local held = view.deferred and view.deferred[job.order]
+        if held and why == "none" then why = held.why end
+    end
+    print(string.format("classic_lua labor.train sites=%d free=%d food=%d price=%d room=%d enabled=%d"
+        .. " training=%d pending=%d due=%d paid=%d alert=%d why=%s", sample.sites, sample.free,
+        sample.food, U.cost(C.citizen).food or 0, sample.room, enabled and 1 or 0, training, pending,
+        due, sample.room - room, D.home_under_attack(memory) and 1 or 0, why))
+end
+
 function P.train_units(view, memory)
     local um = U.state(memory)
     local inprod = in_production_count()
@@ -1971,7 +1995,11 @@ function P.train_units(view, memory)
     if view.era == ERA.space and memory.t.space then
         view.hull_price = fleet_budget(view, memory, um.waiting, room)
     end
+    local sample = hiring_sample(view, memory, room)
     room = fund(view, memory, jobs.workers, room, requested)
+    if sample then
+        report_hiring(view, memory, sample, jobs.workers, paid, pending, room, um.enabled)
+    end
     room = fund(view, memory, jobs.defense, room, requested)
     local fleet = view.needs and view.needs.fleet_slots
     if fleet and room < 1 and not (view.receipts and view.receipts.retire) then
