@@ -3823,7 +3823,8 @@ local function save_for_line(view, memory, rs, item)
     local t = item.t
     local defense = item.rank == 3 and item.count > 0 and (t.cost.stone or 0) > 0
     local seconds = defense and 480 or 90
-    if not defense and D.home_under_attack(memory) then return end
+    local protect = defense or upgrades_guns(view, memory, t)
+    if not protect and D.home_under_attack(memory) then return end
     -- Estimate once. A quiet minute between two deliveries can show
     -- zero income while the last load is already on the way.
     local deadline = rs.line_deadline and rs.line_deadline[t.id]
@@ -3835,7 +3836,7 @@ local function save_for_line(view, memory, rs, item)
             if u and u.built then
                 rs.line_deadline = rs.line_deadline or {}
                 rs.line_deadline[t.id] = deadline or (view.time + seconds * 1000)
-                rs.line, rs.line_defense, view.line_cost = t.id, defense, t.cost
+                rs.line, rs.line_defense, view.line_cost = t.id, protect, t.cost
                 return
             end
         end
