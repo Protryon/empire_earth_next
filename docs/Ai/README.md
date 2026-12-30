@@ -147,6 +147,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Track fewer repeated tree orders through to farm expansion](CLASSIC_CUTTER_TRANSFERS.md).
 * [Compare what the army and the next age cost together](CLASSIC_TRAINING_FORECAST.md).
 * [Pay for Musketeers and Grenadiers while the next age is pending](CLASSIC_GUN_UPGRADES.md).
+* [Check whether a besieged town can send a worker to a Dock or Navy Yard](CLASSIC_PORT_CREWS.md).
 * [Check the cost of a burst of paid recruits at one building](CLASSIC_PAID_TRAINING.md).
 * [Check whether a town a full age ahead needs a larger home guard](CLASSIC_AGE_LEAD.md).
 * [Measure the metal that reached town after escorting a crew to a distant mine](CLASSIC_MINE_ESCORT.md).
