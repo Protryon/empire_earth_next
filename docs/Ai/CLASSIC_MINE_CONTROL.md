@@ -166,3 +166,77 @@ Confirmed mine gains fell from 18 to 13 and losses from three to two.
 Mean military exchange fell by 4,399, including a drop of 28,240
 on 55203. The median change was zero. Keep the independent orders.
 The stronger next test is to coordinate during assembly.
+
+## Was the town leaving mines empty?
+
+**Usually the safe jobs were already taken.** From minute 68 to 100
+in [Game 7](CLASSIC_GAME_7.md), Yellow had a reported opening for
+a gold miner in two of 62 reports. At minute 99.5 the two working
+gold sites had six assignments each. All six other reported sites
+were marked `enemy`, including the mine at (77,102) where Blue had
+pushed the workers off. There were 18 orders at three iron mines and
+the other five visible entries carried the same warning. Yellow had
+58 cutters on the median sample used for those reports.
+
+That is a reason to regain safe **ground**. The warning covers a box
+of influence regions and includes remembered armed enemies. It does
+not prove the enemy is standing at the deposit or able to shoot it.
+The other player can have a tower covering a mine without working it.
+
+### Reading the evidence
+
+```sh
+python3 -I tools/classic_ai/mine_control.py game-7.log --players 3 1 --access
+```
+
+The [access report](../../tools/classic_ai/mine_control.py) gives one
+row per gold or iron supply check for the first seat. Use a game sample
+already reported at most 60 seconds earlier for stock and woodcutters.
+Leave missing samples blank. Count unfilled jobs up to the mining limit,
+excluding depleted sites. Split out jobs the planner considers open and
+those blocked by enemy influence. Other reasons include recent damage,
+route warnings, lack of guards or an inactive claim. Even an open job
+still needs a safe walk from a particular worker.
+
+Count an enemy site once per report even when all six jobs are vacant.
+Use a second seat's latest report at most 45 seconds old with the same
+resource, ID and coordinates. Count at least three assignments there as
+a rival crew. A missing or stale report is unknown. Humans do not issue
+Classic supply reports, so all of Blue's counts are unknown. In a game
+with several rivals the warning can come from any of them. The other
+seat's assignments are used only after the game.
+
+### What the duels say
+
+Use the [48 tested seats](results/classic_pace_access_duels.csv) of the
+[Copper comparison](CLASSIC_COLUMN_READINESS.md#copper-on-24-new-maps).
+Check from minute 80 up to 150, stopping at the earlier shared sample.
+For each resource take checks with less than 500 of it in store,
+at least 1,000 wood in store and at least 20 woodcutters. These cutoffs
+describe one recurring situation. They have no role in the AI.
+
+| Short resource | Reports | With an opening | Vacant jobs | Open jobs | Jobs marked enemy | Enemy sites | Rival crew there | Unknown |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Gold | 1,468 | 127 | 25,270 | 292 | 24,067 | 4,100 | 3,573 | 167 |
+| Iron | 1,447 | 126 | 26,446 | 309 | 25,119 | 4,209 | 3,701 | 146 |
+| Total | 2,915 | 253 | 51,716 | 601 | 49,186 | 8,309 | 7,274 | 313 |
+
+There were 44 seats with at least one qualifying report. The median
+seat had an opening in 6.3% of its reports. Repeated samples can count
+the same mine for a long time. None of the 2,915 reported an omitted
+site. The 11,302 checks without the stock and workforce filters had
+1,232 reports of open jobs and 27,172 rival crews in 31,989 sites
+marked enemy. Rival staffing was common even without the shortage.
+
+In the [playtest](results/classic_pace_access_playtest.csv), apply
+the same filter over minutes 68 to 100. All 11 qualifying gold reports
+and both qualifying iron reports from Yellow had zero visible openings.
+There was one omitted gold site and two omitted iron sites per report.
+The evidence cannot tell us their condition. Red had no checks meeting
+the shortage filter in that period.
+
+For both tables, use `filter=all` or `filter=scarce` separately. Times
+in the start and stop columns are minutes, including the start and
+excluding the stop. A vacancy can recur in successive rows. These totals
+measure how often a constraint was present. They do not count distinct
+deposits or show that any individual attack would pay for itself.
