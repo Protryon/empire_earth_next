@@ -149,6 +149,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Compare what the army and the next age cost together](CLASSIC_TRAINING_FORECAST.md).
 * [Pay for Musketeers and Grenadiers while the next age is pending](CLASSIC_GUN_UPGRADES.md).
 * [Avoid sending idle workers to cut wood for an already full stockpile](CLASSIC_SURPLUS_WOOD.md).
+* [Move one idle worker to a nearby tower after the wood crew fills](CLASSIC_IDLE_COVER.md).
 * [Track the guard left behind when a raid joins a larger army](CLASSIC_FORMATION_COMPLETION.md).
 * [Check whether a besieged town can send a worker to a Dock or Navy Yard](CLASSIC_PORT_CREWS.md).
 * [Check the cost of a burst of paid recruits at one building](CLASSIC_PAID_TRAINING.md).

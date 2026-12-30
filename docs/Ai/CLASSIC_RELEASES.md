@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Wait under an existing tower](CLASSIC_IDLE_COVER.md) | `688cd1781b`, `ed349f239e` | 24 maps. The first moved citizen survived five minutes in 33 of 33 cases versus 24 of 33. All land losses rose by 5.7 on average and the median change was zero. | Default for spare workers. Monitor late idle time and metal income. |
 | [Fit a first guard around a blocked mine](CLASSIC_MINE_SITES.md) | `46098f4291` | On 24 fresh maps, 29 of 31 towers finished. At the selected sites, miner deaths fell from 152 to 78 and credited metal rose 14.2%. | Default. Mean spending +2,946, median +975. Two maps improved and one worsened at 300 minutes. |
 | [Refresh converted guard towers](CLASSIC_TOWER_REFRESH.md) | `f3ab2814b7` | Eight selected replays. Obsolete tower orders 101 → 0 and completions 98 → 103 after the first conversion at equal time. | Default correction. Smaller armies in seven replays. Check separate effects of the technology refresh. |
 | [Renew unpaid orders after a class upgrade](CLASSIC_CONVERSION_REQUESTS.md) | `adb6b8b308` | In eight selected replays 249 payments for retired classes fell to zero. On 24 new maps the median worker gain was 14.8 and average spending rose 1.4%. Food deposits fell 4%. | Default correction. Twenty wins, 21 losses, seven open. Check worker and field replacement during the next 20 minutes. |
