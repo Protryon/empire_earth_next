@@ -2369,6 +2369,15 @@ function P.forecast(view, memory)
     P.adopt_requests(view, memory)
     local rm, p = R.state(memory), memory.t.personality
     P.spend_income(view, memory)
+    -- A waiting guard cannot be funded if the split keeps releasing
+    -- the quarry crew. Keep one working crew while its stone is needed.
+    if rm.init and view.time >= rm.next_assign and memory.spears and view.era >= ERA.copper
+            and view.era <= ERA.bronze and U.hire_for_jobs(memory) then
+        local tower = T.guard(view)
+        if tower and B.is_queued(memory, tower) and view.stock.stone < (U.cost(tower).stone or 0) then
+            view.quarry_floor = T.b(memory, "mining_limit")
+        end
+    end
     if rm.init and view.time >= rm.next_wanted then
         if p.demand_split then
             view.opening_mines = memory.spears and view.era >= ERA.stone and view.era <= ERA.bronze

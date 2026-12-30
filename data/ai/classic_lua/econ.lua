@@ -585,6 +585,11 @@ local function rebalance(view, memory, records)
     for _, r in ipairs(RES) do
         local keep_food = memory.spears and view.era == ERA.prehistoric and r == "food"
         while not keep_food and moves < max and #rm.lists[r] > rm.wanted[r] + 1 do
+            if r == "stone" and view.quarry_floor and #rm.lists[r] <= view.quarry_floor then
+                print(string.format("classic_lua quarry.keep assigned=%d wanted=%d stock=%d",
+                    #rm.lists[r],rm.wanted[r],view.stock.stone))
+                break
+            end
             local list = rm.lists[r]
             local k = #list
             if r == "wood" and rm.ashore then
