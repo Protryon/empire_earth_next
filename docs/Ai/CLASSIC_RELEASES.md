@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Wall survey fixes](CLASSIC_WALL_SURVEYS.md) | `7a41241cb0`, `efe7eca598`, `ee1963717e` | 18 survey gaps → 0 over 105 approaches. In four selected games gate orders went from three to zero. | Default survey corrections. Guard duration still limits construction. |
 | [Recall exposed builders](CLASSIC_REMOTE_BUILDERS.md) | `640124de7c`, `25dfdd8153`, `5cb9b0adab`, `5944e128fa` | 24 fresh maps for the crew rule. Construction deaths 578 → 467, repeated sites 23 → 4, completed towers 883 → 867. Final 19 wins, 19 losses, 10 open. | Default. Idle helpers and repeated Dock repairs tested separately. |
 | [Stop repeated dock failures](CLASSIC_DOCK_RETRIES.md) | `fea4b0d390` | Four selected starts on the current policy. Early losses at 1 HP fell from 15 to five. One first boat arrived 11½ minutes sooner. | Default retry check. Smaller armies on two maps. No general win claim. |
 | [Replace a blocked opening dock](CLASSIC_FIRST_BOAT.md) | `28082a1dc0`, `c6301a7870` | Nine delayed launches in 384 earlier starts. Four selected full replays reached Bronze by minute 78. Four losses became two losses, one win and a time limit. | Default before the first launch in a mainland Stone opening. |
