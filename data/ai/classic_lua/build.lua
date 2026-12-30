@@ -669,7 +669,7 @@ end
 -- Protect a real investment even if the settlement was built beyond
 -- the initial claim. Prefer a mine close to a known enemy town. Before
 -- contact, put the tower on the side away from our own town.
-function M.outpost_site(view, memory, class, reinforce)
+function M.outpost_site(view, memory, class, reinforce, minimum)
     local tx, ty = R.town(view)
     if not tx then return end
     local towers = R.of_type(class)
@@ -681,7 +681,8 @@ function M.outpost_site(view, memory, class, reinforce)
             for _, id in ipairs(center.u) do
                 local ore = R.unit(id)
                 if ore and (ore.kind == "gold" or ore.kind == "iron") and (ore.amount or 0) > 0
-                        and R.gatherers(id) > 0 and d2(tx, ty, ore.x, ore.y) >= 10^2
+                        and R.gatherers(id) >= (minimum or 1) and d2(tx, ty, ore.x, ore.y) >= 10^2
+                        and (not minimum or Dispatch.objective_ready(memory, ore.x, ore.y))
                         and R.drop_near(ore.x, ore.y, 3)
                         and not R.danger_at(memory, ore.x, ore.y) and not R.enemy_near(ore.x, ore.y)
                         and ai.reach(tx, ty, ore.x, ore.y) then

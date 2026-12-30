@@ -242,6 +242,14 @@ do
     view.enemies={{town_x=92,town_y=20}}
     local function choose() return B.outpost_site(view,memory,tower) end
     do
+        local _,_,crew = B.outpost_site(view, memory, tower, false, 3)
+        assert(crew == 71)
+        assert(not B.outpost_site(view, memory, tower, false, 7))
+        objects[73].x = 34
+        assert(not B.outpost_site(view, memory, tower, false, 3), "no spare tower for two workers")
+        objects[73].x = 29
+    end
+    do
         assert(not B.claim_site(view,memory,tower,target), "crew already working")
         local prev=R.gatherers
         R.gatherers=function()return 0 end
