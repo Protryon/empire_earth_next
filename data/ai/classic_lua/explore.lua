@@ -195,12 +195,14 @@ end
 
 -- A late scout may finish exploring one part of the sea while
 -- ordinary exploration is disabled. Resume it or draft a spare.
+-- The single ship ordered for an empty fleet is itself the patrol.
 -- See docs/Ai/CLASSIC_FINAL_TARGETS.md for the galleon on 49011.
 function M.search_water(memory)
     local ex = memory.ex
     for _, id in ipairs(ex.ids) do
         local u = R.unit(id)
         if u and u.player == memory.me and u.category == "ship" then
+            ex.patrol = nil
             if u.action == "idle" and not u.inside and not memory.cp.explore_enabled
                     and not (ex.interrupted and ex.interrupted[u.id]) then
                 ai.explore({u.id})

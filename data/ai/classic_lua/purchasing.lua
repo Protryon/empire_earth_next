@@ -5698,13 +5698,16 @@ end
 -- Transport and naval support
 ----------------------------------------------------------------------------------
 
-local function warship_class(view)
+local function warship_class(view, empty_fleet)
     local best, bs
     for _, c in ipairs(view.costs or {}) do
         if c.military and not c.building then
             local k = ai.class(c.type)
             if k ~= nil and k.domain == "sea" and k.category == "ship" and not k.is_transport and (k.attack or 0) > 0
                     and (k.speed or 0) > 0 then
+                if empty_fleet and (U.is_requested(empty_fleet, c.type) or U.in_production(view, c.type)) then
+                    return nil
+                end
                 local cost = 0
                 for _, v in pairs(k.cost or {}) do
                     cost = cost + v
@@ -5719,13 +5722,15 @@ local function warship_class(view)
     return best
 end
 
--- An empty town can leave the entire fleet search waiting for a
--- spare ship. Staff one patrol from a working dock.
-function P.search_ship(view, memory)
+-- With no fleet there will never be a spare hull. Use a working
+-- dock and the normal purchasing queue. A scout or fleet request
+-- for another warship already covers this need.
+local function search_ship(view, memory)
     if #ai.units{category="ship",limit=1} > 0 then return end
-    local name = warship_class(view)
-    if not name or U.in_production(view, name) or #U.producers(view, name, true) == 0 then return end
-    if one_missing(view, memory, name) then
+    local name = warship_class(view, memory)
+    if not name or #U.producers(view, name, true) == 0 then return end
+    P.request_unit(view, memory, name, 1)
+    if U.is_requested(memory, name) then
         memory.ex.patrol = name
         print(string.format("classic_lua sweep.order class=%s", name))
     end
@@ -5760,7 +5765,7 @@ local function carrier_fighters(view, memory, capacity)
 end
 
 function P.shipping(view, memory, needs)
-    if needs.water_scout then P.search_ship(view, memory) end
+    if needs.water_scout then search_ship(view, memory) end
     -- One transport can satisfy several reports. Never issue a separate
     -- order from each group, raid or worker stranded this step.
     if needs.crossing or needs.stranded or needs.landing then
