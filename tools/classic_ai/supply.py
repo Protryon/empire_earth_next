@@ -134,11 +134,17 @@ def guarded_mines(events):
             for patch in mines(batch):
                 yield dict(patch, **dict.fromkeys(extra))
             continue
-        if len(reports) != 1:
-            raise ValueError(f"multiple guard reports at {ms}")
         report, towers = reports[0], {}
-        if report["towers"] != "-":
-            for uid, site, reach, status in _sites(report["towers"]):
+        for i, part in enumerate(reports, 1):
+            if part.get("part") != f"{i}/{len(reports)}" or any(
+                part.get(k) != report.get(k) for k in ("class", "price", "stone", "queued", "count")
+            ):
+                raise ValueError(f"inconsistent guard report at {ms}")
+            if part.get("towers") == "-" and len(reports) == 1:
+                continue
+            if not part.get("towers"):
+                raise ValueError(f"missing tower list at {ms}")
+            for uid, site, reach, status in _sites(part["towers"]):
                 if uid in towers or status not in ("armed", "idle", "pending"):
                     raise ValueError(f"invalid tower {uid} at {ms}")
                 x, y = map(int, site.split(","))
