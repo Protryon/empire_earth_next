@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Recall exposed builders](CLASSIC_REMOTE_BUILDERS.md) | `640124de7c`, `25dfdd8153`, `5cb9b0adab`, `5944e128fa` | 24 fresh maps for the crew rule. Construction deaths 578 → 467, repeated sites 23 → 4, completed towers 883 → 867. Final 19 wins, 19 losses, 10 open. | Default. Idle helpers and repeated Dock repairs tested separately. |
 | [Stop repeated dock failures](CLASSIC_DOCK_RETRIES.md) | `fea4b0d390` | Four selected starts on the current policy. Early losses at 1 HP fell from 15 to five. One first boat arrived 11½ minutes sooner. | Default retry check. Smaller armies on two maps. No general win claim. |
 | [Replace a blocked opening dock](CLASSIC_FIRST_BOAT.md) | `28082a1dc0`, `c6301a7870` | Nine delayed launches in 384 earlier starts. Four selected full replays reached Bronze by minute 78. Four losses became two losses, one win and a time limit. | Default before the first launch in a mainland Stone opening. |
 | [Guard existing metal crews](CLASSIC_STAFFED_OUTPOSTS.md) | `dcd9c0cc01` | 24 maps. Seven complete 20-minute windows had 13 → 6 local miner deaths. Two longer games lost substantial metal. All final results unchanged. | Default on spare construction passes. Check replacement safety during late collapses. |

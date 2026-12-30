@@ -167,3 +167,102 @@ all 26,287 commands and 903 samples of the combined version.
 It had no demonstrated effect here. See the
 [site counts](results/classic_pace_builders_map_totals.csv)
 and [economies](results/classic_pace_builders_map_samples.csv).
+
+## Fresh result and default
+
+The 24 scheduled maps completed all 72 games. The comparison isolates
+the distant crew rule (`90740eba6c` with the original policy change
+`640124de7c`). The default also includes the separately tested idle
+helper and Dock fixes above. The comparison does not measure their
+combined effect on win rate.
+
+The orders changed in 44 of 48 seats on 22 maps. In 36 seats the
+first change recalled the recorded builder, 35 by moving and one by
+stopping. Eleven had been heading to an Archery Range, nine to
+Barracks, six to a University, six to a Stable, three to a Siege
+Factory and one to a Tank Factory. In the other eight cases the
+first difference was a missing or changed repair order.
+
+The [assignment counts](results/classic_pace_builders_fresh_assignments.csv)
+link repairs and deaths through 4,373 changes of tower ID on upgrade.
+The earlier tables above use the older reader. Compare policies
+within each table. A recall can leave the worker exposed and a repair
+can be to a completed structure. Neither a recall nor a linked death
+proves a site was impossible to reach.
+
+| Through the last common sample | Earlier | Crew rule |
+| --- | ---: | ---: |
+| Distinct construction jobs by original building ID | 5,367 | 5,304 |
+| Accepted orders on those jobs | 11,329 | 11,035 |
+| Recalls linked to those jobs | 38 | 420 |
+| Deaths linked to those jobs | 578 | 467 |
+| Of those, killed by towers | 14 | 12 |
+| Unfinished sites recorded lost at 1 HP | 253 | 307 |
+| Builder deaths linked to those sites | 42 | 13 |
+| Such sites with at least three orders | 16 | 5 |
+| Orders on those repeated sites | 150 | 26 |
+| Builder deaths linked to those repeated sites | 23 | 4 |
+| Paid tower starts | 917 | 899 |
+| Towers completed from those starts | 883 | 867 |
+| Towers observed firing | 589 | 568 |
+| Land citizens killed in combat across all jobs | 7,952 | 7,074 |
+
+Builder deaths fell on 15 maps, rose on seven and tied on two.
+The mean change per seat was −2.31, median −1.50. Dropping any one
+map gives −2.85 to −1.85. See the [repeated sites](results/classic_pace_builders_fresh_lost_sites.csv).
+One hit point at loss alone does not show progress before the loss.
+
+The price was more unfinished work. At 18,215 samples per policy,
+the mean unfinished count rose from 2.66 to 3.07 and the fraction
+of completed farm plots staffed went from 606,001 / 715,513 (84.7%)
+to 602,489 / 716,392 (84.1%). These are pooled counts over time,
+so long games count more. Only [17 sites](results/classic_pace_builders_fresh_released.csv)
+were explicitly released under the new rule. Fourteen had another
+start of the same class, nine within five minutes. These could
+include independent orders. The next jobs took 34 orders with two
+linked deaths. [Jobs with at least 50 orders](results/classic_pace_builders_fresh_retries.csv)
+include completed structures and ships that can receive repairs.
+They need checking against the actual job history.
+
+### Economy and combat
+
+These are changes at the same clock within each seat, averaged
+across both seats before computing the map summaries. The range
+omits one map at a time.
+
+| Per seat | Mean | Median | Range of means |
+| --- | ---: | ---: | ---: |
+| Live land workers | +6.5 | +4.2 | +3.3 to +9.3 |
+| Land citizen combat deaths | −18.3 | −5.2 | −23.4 to −12.0 |
+| Army count | +6.3 | +7.0 | +4.3 to +9.5 |
+| Army strength | −195,416 | +1,146 | −851,318 to +298,534 |
+| Military exchange | +602 | +259 | +252 to +980 |
+| Exchange adjusted for income excluding stored wood | +1,478 | +668 | +656 to +1,883 |
+| Iron and gold delivered | +855 | 0 | +98 to +1,255 |
+| Total delivered | +2,442 | −246 | +838 to +3,578 |
+| Stored wood | +1,133 | +788 | +521 to +1,431 |
+| Deliveries less closing stock | +843 | +228 | −19 to +1,571 |
+
+A larger army did not reliably mean more strength. Much of the
+extra gathering stayed in stock. Deliveries less stock only estimate
+use, including the effect of refunds. The large swings matter.
+56718 P2 had 322 fewer civilian deaths but nine more linked to
+construction. On 56723 P1, 228 more civilians died and the workforce
+ended 110 smaller.
+
+| Minute | Wins | Losses | Open | Better / tied / worse maps |
+| --- | ---: | ---: | ---: | ---: |
+| 150 | 5 | 5 | 38 | 1 / 22 / 1 |
+| 210 | 14 | 13 | 21 | 4 / 17 / 3 |
+| 300 | 19 | 19 | 10 | 3 / 18 / 3 |
+
+Ten individual outcomes changed. Both mean and median final score
+change were zero, with a paired interval of −0.104 to +0.104 and a
+range of −0.022 to +0.022 after omitting one map. Keep the rule for
+cutting repeated trips and worker losses. Watch delayed construction,
+especially at defended resources. A win advantage remains unproven.
+
+See [games](results/classic_pace_builders_fresh_games.csv),
+[matched clocks](results/classic_pace_builders_fresh_effects.csv),
+[map summaries](results/classic_pace_builders_fresh_summary.csv)
+and [outcomes](results/classic_pace_builders_fresh_outcomes.csv).

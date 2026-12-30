@@ -148,6 +148,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Track fewer repeated tree orders through to farm expansion](CLASSIC_CUTTER_TRANSFERS.md).
 * [Compare what the army and the next age cost together](CLASSIC_TRAINING_FORECAST.md).
 * [Pay for Musketeers and Grenadiers while the next age is pending](CLASSIC_GUN_UPGRADES.md).
+* [Stop repeated builder losses at distant sites](CLASSIC_REMOTE_BUILDERS.md).
 * [Check the last food reserve before farms](CLASSIC_FINITE_FORAGE.md).
 * [Count a vanished dock against the shore retry limit](CLASSIC_DOCK_RETRIES.md).
 * [Recover a Stone town whose first fishing boat cannot launch](CLASSIC_FIRST_BOAT.md).
