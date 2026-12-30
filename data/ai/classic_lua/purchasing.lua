@@ -4182,6 +4182,15 @@ local function choose_research(view, memory)
     end
 end
 
+-- The simulation gives Fortresses their own class category. They
+-- still need a citizen and a construction site to earn age credit.
+local function built_by_citizens(t)
+    for _, p in ipairs(t.producers or {}) do
+        if p == C.citizen or p == C.female_citizen then return true end
+    end
+    return R.class_of(t.makes).building
+end
+
 -- ResearchCheapest(n): the cheapest affordable buildings that count toward the epoch and have a site (no town
 -- centre, capitol, farm, settlement or granary; no dock without water), repeating the list when short; with none
 -- affordable, the same without the cost. (With none at all the classic adds to the next epoch's SOL count itself:
@@ -4258,7 +4267,7 @@ function P.meet_requirements(view, memory, n)
         end
     end
     for _, t in ipairs(chosen) do
-        if R.class_of(t.makes).building then
+        if built_by_citizens(t) then
             P.request_building(view, memory, t.makes, again, false)
         else
             P.request_unit(view, memory, t.makes, 1)

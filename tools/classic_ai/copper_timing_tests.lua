@@ -218,5 +218,25 @@ do
     civ.retry_sol, spent, visits = true, false, {}
     assert(P.meet_requirements(view, m, 1))
     assert(not civ.sol_after and visits[1] == T.C.barracks and requested == 2)
+    -- A Fortress has a separate category in the engine but is built
+    -- by either citizen. A real unit still goes to its trainer.
+    local tech = {id=3072,makes="b_fortress",producers={T.C.citizen,T.C.female_citizen},
+        counts_toward_epoch=true,producible=true,cost={wood=350},researched=true}
+    function ai.techs() return {tech} end
+    function B.find_site() return 4, 5 end
+    function R.class_of() return {building=false} end
+    local buildings, units = 0, 0
+    function P.request_building(_, _, name, append)
+        assert(name == "b_fortress" and append)
+        buildings = buildings+1
+        return {}
+    end
+    function P.request_unit(_, _, name, n)
+        assert(name == "soldier" and n == 1)
+        units = units+n
+    end
+    assert(P.meet_requirements(view, m, 2) and buildings == 2 and units == 0)
+    tech.makes, tech.producers = "soldier", {T.C.barracks}
+    assert(P.meet_requirements(view, m, 1) and buildings == 2 and units == 1)
 end
 print("Copper request timing, queues, catch-up, producer and other starts checked")
