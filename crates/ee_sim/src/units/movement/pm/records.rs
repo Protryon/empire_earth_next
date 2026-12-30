@@ -527,6 +527,69 @@ impl PushInputs {
         &contacts[contacts.iter().take_while(|&peer| near(peer)).count()..]
     }
 
+    /// Small soldiers can push a neighbour long after it reached the right
+    /// place. Let the last ranks file through the first ones only where the
+    /// two final slots leave room for both units.
+    fn crossing_line_slots(
+        world: &crate::World,
+        own: &crate::world::Unit,
+        peer: &crate::world::Unit,
+        spacing: f32,
+    ) -> bool {
+        use crate::formations::{preset, units::formation_fields_in, Preset};
+        use crate::world::GoalKind;
+        let Some(group_id) = own.complex.active_group else { return false };
+        if own.rts.player != peer.rts.player
+            || own.unit.unit_class != peer.unit.unit_class
+            || peer.complex.collision_radius >= MINIMUM_SPEED
+            || Self::near_miss(own, peer)
+            || !own.rts.player.and_then(|id| world.player(id)).is_some_and(|p| p.is_human())
+        {
+            return false;
+        }
+        let Some(group) = world.groups().get(group_id) else { return false };
+        let Some(formation) = group.formation else { return false };
+        let formation = formation_fields_in(world, formation);
+        if !matches!(preset(formation.kind), Preset::Line(..))
+            || !matches!(world.goals().kind_state(group.goal), Some(GoalKind::Location(_)))
+        {
+            return false;
+        }
+        let destination = |u: &crate::world::Unit| match world.goals().kind_state(u.complex.goal_state) {
+            Some(GoalKind::Location(g)) if !g.auto_waypoint && g.group_path_state != 0 => Some(g.location),
+            _ => None,
+        };
+        let Some(goal) = destination(own) else { return false };
+        let distance = |u: &crate::world::Unit, target: [f32; 3]| {
+            let at = &u.physical_model.location;
+            let (dx, dy) = (at.x() - target[0], at.y() - target[1]);
+            dx * dx + dy * dy
+        };
+        let reach = (own.complex.collision_radius + peer.complex.collision_radius) * 0.5;
+        let other_goal = if peer.complex.active_group == Some(group_id) {
+            let Some(other) = destination(peer) else { return false };
+            let near = reach * 2.;
+            if distance(own, goal).min(distance(peer, other)) > near * near {
+                return false;
+            }
+            other
+        } else {
+            // Arriving removes a member from its active group. Its slot
+            // number survives. Accept it only at that slot of this line.
+            if peer.complex.active_group.is_some() || peer.complex.goal_state.is_some() {
+                return false;
+            }
+            let Some(other) = formation.human_line_slot(peer.complex.formation_slot, spacing) else { return false };
+            let tolerance = reach * 0.25;
+            if distance(peer, other) > tolerance * tolerance {
+                return false;
+            }
+            other
+        };
+        let (dx, dy) = (goal[0] - other_goal[0], goal[1] - other_goal[1]);
+        dx * dx + dy * dy >= reach * reach
+    }
+
     fn contact_allowed(
         mover: &super::super::unit_queries::Target<'_>,
         peer: &super::super::unit_queries::Target<'_>,
@@ -542,6 +605,13 @@ impl PushInputs {
             }
         }
         let Some(class) = peer.unit().and_then(|u| peer.world.class(u.unit.unit_class?)) else { return allowed };
+        if class.fields.category == EEUnitCategory::kUnitCategoryLand {
+            if let (Some(own), Some(other)) = (mover.unit(), peer.unit()) {
+                if Self::crossing_line_slots(mover.world, own, other, class.fields.outer_collision_sphere) {
+                    return false;
+                }
+            }
+        }
         if class.fields.category != EEUnitCategory::kUnitCategoryGate {
             return allowed;
         }

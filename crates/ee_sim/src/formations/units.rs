@@ -165,6 +165,16 @@ impl EeFormationFields {
             })
     }
 
+    pub(crate) fn human_line_slot(&self, slot: u32, radius: f32) -> Option<Vec3> {
+        use super::{line_columns, preset, EeFormationLine, Preset};
+        let Preset::Line(spacing, depth, count, rows) = preset(self.kind) else { return None };
+        let rows = if self.kind == FormationKind::ShortLine { 0 } else { rows + 1 };
+        let line = EeFormationLine { count, rows, spacing, depth };
+        let frame = frame_of(&GeTransformation { m: self.orientation }, self.center, self.heading);
+        let offset = line_columns(spacing, count).nth(slot as usize % count as usize)?;
+        Some(line.position(&frame, radius, slot as usize, offset))
+    }
+
     fn movement_shape(&self, world: &crate::World, units: &[UnitHandle]) -> Shape {
         let mut shape = shape_of(self.kind, self.min_radius);
         if let Shape::Line(line, _) = &mut shape {
@@ -703,6 +713,21 @@ mod tests {
         };
         for i in 5..members.len() {
             assert!((distance(path[i], path[i - 5]) - 0.625).abs() < 1e-4, "slot {i}");
+        }
+        // Check all line shapes, including rotated and skipped rows, with
+        // no membership list needed once a soldier has reached its slot.
+        for kind in
+            [FormationKind::ShortLine, FormationKind::LongLine, FormationKind::StaggeredLine, FormationKind::LooseLine]
+        {
+            let id = formation_new_in(&mut w, kind);
+            let orientation = formation_fields_in(&w, f).orientation;
+            let fields = formation_fields_mut_in(&mut w, id);
+            fields.center = center;
+            fields.orientation = orientation;
+            let slots = formation_place_in(&w, id, &members);
+            for (i, slot) in slots.iter().enumerate() {
+                assert_eq!(formation_fields_in(&w, id).human_line_slot(i as u32, 0.625), Some(slot.position));
+            }
         }
         // Other formations still use their own spacing, as do non-human groups.
         let loose = formation_new_in(&mut w, FormationKind::LooseLine);

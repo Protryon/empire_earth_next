@@ -39,6 +39,93 @@ fn collision_motion_samples_live_fields_and_does_not_cache_contacts() {
 }
 
 #[test]
+fn final_line_crossings_only_protect_disjoint_slots_for_one_human_order() {
+    use crate::{
+        formations::{units::formation_new_in, FormationKind},
+        ids::{ClassId, PlayerId},
+        units::{location::EeUnitsLocationGoal, player_kind::EeUnitsPlayerKindTag, unit_queries::UnitQueries},
+        world::{GoalKind, Group, Player, Unit, UnitClass},
+    };
+    let mut world = crate::World::new();
+    let me = PlayerId::new(1).unwrap();
+    let mut owner = Box::new(Player::new());
+    owner.kind.kind = EeUnitsPlayerKindTag::Human;
+    owner.saved.enemies[2] = 1;
+    world.set_player(me, owner);
+    let class_id = ClassId::new(25);
+    let mut class = UnitClass::new();
+    class.fields.category = EEUnitCategory::kUnitCategoryLand;
+    class.fields.outer_collision_sphere = 0.625;
+    world.unit_classes_mut().insert(class_id, class);
+    let formation = formation_new_in(&mut world, FormationKind::ShortLine);
+    let center = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
+    world.goals_mut().set_kind_state(center, GoalKind::Location(Default::default()));
+    let group =
+        world.groups_mut().alloc(Group { formation: Some(formation), goal: Some(center), ..Default::default() });
+    let mut add = |x: f32, slot: u32| {
+        let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
+        world.goals_mut().set_kind_state(
+            goal,
+            GoalKind::Location(EeUnitsLocationGoal {
+                location: [x, 0., 0.],
+                group_path_state: 3,
+                ..Default::default()
+            }),
+        );
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.player = Some(me);
+        unit.unit.unit_class = Some(class_id);
+        unit.complex.active_group = Some(group);
+        unit.complex.formation_slot = slot;
+        unit.complex.collision_radius = 0.5;
+        unit.complex.goal_state = Some(goal);
+        world.units_mut().insert(unit, false)
+    };
+    let (moving, unit) = add(0.625, 2);
+    let (arrived, peer) = add(0., 0);
+    let mover = UnitQueries { unit, class: None };
+    let allowed = |w: &crate::World, source| PushInputs::read(mover.resolve(w), peer, source).is_some();
+    assert!(!allowed(&world, PushSource::Contact));
+    assert!(allowed(&world, PushSource::Direct));
+
+    // Separate right clicks can share a formation preset and a destination.
+    // Their movers still collide, as do two members far from their slots.
+    let another =
+        world.groups_mut().alloc(Group { formation: Some(formation), goal: Some(center), ..Default::default() });
+    world.units_mut().get_mut(arrived).unwrap().complex.active_group = Some(another);
+    assert!(allowed(&world, PushSource::Contact));
+    world.units_mut().get_mut(arrived).unwrap().complex.active_group = Some(group);
+    for id in [moving, arrived] {
+        world.units_mut().get_mut(id).unwrap().physical_model.location.m[0][3] = 8.;
+    }
+    assert!(allowed(&world, PushSource::Contact));
+    for id in [moving, arrived] {
+        world.units_mut().get_mut(id).unwrap().physical_model.location.m[0][3] = 0.;
+    }
+
+    // A finished move drops its active group and goal but retains the slot.
+    let unit = world.units_mut().get_mut(arrived).unwrap();
+    let center_slot = unit.complex.goal_state.take();
+    unit.complex.active_group = None;
+    assert!(!allowed(&world, PushSource::Contact));
+    world.units_mut().get_mut(arrived).unwrap().complex.formation_slot = 1;
+    assert!(allowed(&world, PushSource::Contact));
+    world.units_mut().get_mut(arrived).unwrap().complex.formation_slot = 0;
+    world.units_mut().get_mut(arrived).unwrap().physical_model.location.m[0][3] = 0.375;
+    assert!(allowed(&world, PushSource::Contact));
+    world.units_mut().get_mut(arrived).unwrap().physical_model.location.m[0][3] = 0.;
+    world.units_mut().get_mut(arrived).unwrap().rts.player = PlayerId::new(2);
+    assert!(allowed(&world, PushSource::Contact));
+    world.units_mut().get_mut(arrived).unwrap().rts.player = Some(me);
+    world.player_mut(me).unwrap().kind.kind = EeUnitsPlayerKindTag::Computer;
+    assert!(allowed(&world, PushSource::Contact));
+    world.player_mut(me).unwrap().kind.kind = EeUnitsPlayerKindTag::Human;
+    // Both units now want the same slot. This order still has to resolve contact.
+    world.units_mut().get_mut(moving).unwrap().complex.goal_state = center_slot;
+    assert!(allowed(&world, PushSource::Contact));
+}
+
+#[test]
 fn contact_push_filters_workers_and_gates_but_direct_pushes_keep_the_selected_pair() {
     let mut world = crate::World::new();
     let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalGather, false, 0);
