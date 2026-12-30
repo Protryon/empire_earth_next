@@ -173,6 +173,40 @@ do
             assert(#rm.lists.idle==0 and #rm.lists.iron==2 and R.gatherers(316)==2)
         end
     end
+    -- Exercise the spending signal with the actual transfer pass.
+    -- Never add miners or exceed the capacity to pay for a tower.
+    local ERA = require("lib.era")
+    local U = require("classic_lua.units")
+    P.spend_income, P.adopt_requests = function() end, function() end
+    U.class_tech = function() end
+    U.cost = function(name) assert(name=="guard"); return {stone=148} end
+    B.is_queued = function(m, name) assert(name=="guard"); return m.waiting end
+    local function stone(era, n, stock, pending, sea)
+        local v = {era=era, guard_class="guard", time=10000, stock={stone=stock}}
+        R.begin_step(v)
+        local m = {spears={}, waiting=pending, t={behavior={mining_limit=6}, island=sea,
+            personality={demand_split=true,moves_per_cycle=3}}}
+        local rm = R.state(m)
+        rm.init, rm.wanted.food, rm.wanted.stone, rm.next_wanted = true, 1, 1, 20000
+        local people = {}
+        for i=1,n do
+            rm.lists.stone[i] = i
+            people[i] = {action="gather",target=317}
+        end
+        ai.stop = function() return "ok", "none", 1 end
+        ai.gatherers = function() return {},{} end
+        P.forecast(v, m)
+        rebalance(v, m, people)
+        assert(rm.wanted.stone==1 and #rm.lists.idle + #rm.lists.stone == n)
+        return #rm.lists.stone
+    end
+    assert(stone(ERA.copper,4,147,true)==4)
+    assert(stone(ERA.bronze,8,147,true)==6)
+    assert(stone(ERA.bronze,5,148,true)==2)
+    assert(stone(ERA.bronze,5,120,false)==2)
+    assert(stone(ERA.stone,5,120,true)==2)
+    assert(stone(ERA.dark,5,120,true)==2)
+    assert(stone(ERA.copper,5,120,true,true)==2)
 end
 
 print("Classic crew and mine handoff checks passed")
