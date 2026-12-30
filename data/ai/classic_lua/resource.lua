@@ -1761,6 +1761,37 @@ function M.land_jobs(view, memory)
     return patches, fields, hunt, wood, unguarded
 end
 
+-- Capture the live ranges once for all three mineral surveys. A
+-- foundation and an armed tower have different jobs in the report.
+-- Avoid the planning cache here. This pass may have just placed one.
+local function report_guards(view, memory, over)
+    if over(850) then return end
+    local class = T.guard(view)
+    local info = class and ai.class(class)
+    if not info then return end
+    local ids = ai.units{type=class}
+    local entries, queued = {}, 0
+    for _, list in ipairs(memory.bm and memory.bm.q or {}) do
+        for _, req in ipairs(list) do
+            if req.class == class then queued = queued + 1 end
+        end
+    end
+    if #ids > 0 then
+        local towers = ai.get(ids, {"x", "y", "built", "range", "attack"})
+        for i, id in ipairs(ids) do
+            if i % 8 == 0 and over(900) then return end
+            if towers.x[i] then
+                local status = not towers.built[i] and "pending" or (towers.attack[i] or 0) > 0 and "armed" or "idle"
+                entries[#entries+1] = string.format("%d:%d,%d:%d:%s",
+                    id, towers.x[i], towers.y[i], towers.range[i] or 0, status)
+            end
+        end
+    end
+    print(string.format("classic_lua supply.guards class=%s price=%d stone=%d queued=%d count=%d towers=%s",
+        class, info.cost.stone or 0, ai.stock().stone, queued, #entries,
+        #entries == 0 and "-" or table.concat(entries, "/")))
+end
+
 -- End-of-step snapshot. Read the same field exclusions and tower
 -- warnings the job search uses, without queuing work or consuming its
 -- rate-limited tower log. A route from town is a reference point only.
@@ -1818,6 +1849,7 @@ function M.supply(view, memory)
         print(string.format("classic_lua supply.mines kind=%s want=%d assigned=%d limit=%d from=%d,%d orders=%d omitted=%d sites=%s",
             r, rm.wanted[r], #rm.lists[r], limit, origin.x, origin.y, orders[r], omitted[r], table.concat(sites[r], "/")))
     end
+    report_guards(view, memory, over)
 end
 
 return M

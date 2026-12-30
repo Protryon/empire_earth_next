@@ -2,7 +2,7 @@
 -- the job search and its rate-limited warning untouched.
 package.path = "data/ai/?.lua;" .. package.path
 local ERA = require("lib.era")
-package.loaded["classic_lua.tune"] = {C = {farm = "farm"}, b = function(_, k)
+package.loaded["classic_lua.tune"] = {C = {farm = "farm"}, guard = function(v) return v.guard_class end, b = function(_, k)
     assert(k == "mining_limit")
     return 6
 end}
@@ -92,4 +92,23 @@ ai.units = function() return ids end
 assert(R.farms(memory, true, 8, true)[1].id == 2)
 assert(out[8]:find("vacant=1 partial=0 omitted=2", 1, true) and not out[8]:find("38:", 1, true))
 assert(R.farms(memory, true, 8)[1].id == 2 and #out == 8)
+view.guard_class = "tower"
+local plots = ai.units
+local ids = {21,22,23}
+ai.stock = function() return {stone=51} end
+ai.class = function(c) assert(c=="tower"); return {cost={stone=148}} end
+ai.units = function(q) if q.type=="tower" then return ids end return plots(q) end
+ai.get = function(list)
+    assert(list==ids)
+    return {x={25,30,26}, y={22,26,18}, built={true,false,true}, range={500,600,500}, attack={1,1,0}}
+end
+memory.bm={q={{},{ {class="tower"}, {class="other"} }}}
+R.supply(view,memory)
+assert(out[#out]=="classic_lua supply.guards class=tower price=148 stone=51 queued=1 count=3 towers="
+    .."21:25,22:500:armed/22:30,26:600:pending/23:26,18:500:idle",out[#out])
+ids={}
+memory.bm=nil
+R.supply(view,memory)
+assert(out[#out]=="classic_lua supply.guards class=tower price=148 stone=51 queued=0 count=0 towers=-")
+assert(not memory.bm)
 write("Classic supply snapshot tests passed")
