@@ -1769,8 +1769,20 @@ local function report_guards(view, memory, over)
     local class = T.guard(view)
     local info = class and ai.class(class)
     if not info then return end
-    local ids = ai.units{type=class}
-    local entries, queued = {}, 0
+    -- The planned class can lag a conversion until the next tree
+    -- refresh. Count the actual buildings, including replacements.
+    local ids, entries, queued = {}, {}, 0
+    local buildings = ai.units{category="building"}
+    if #buildings > 0 then
+        local types = ai.get(buildings, {"type"}).type
+        for i, id in ipairs(buildings) do
+            local name = types[i]
+            if name == class or (name and name:find("^b_guard_tower_")) then
+                ids[#ids+1] = id
+            end
+        end
+        if over(875) then return end
+    end
     for _, list in ipairs(memory.bm and memory.bm.q or {}) do
         for _, req in ipairs(list) do
             if req.class == class then queued = queued + 1 end

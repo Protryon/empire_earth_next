@@ -97,9 +97,20 @@ local plots = ai.units
 local tower_ids = {21,22,23}
 ai.stock = function() return {stone=51} end
 ai.class = function(c) assert(c=="tower"); return {cost={stone=148}} end
-ai.units = function(q) if q.type=="tower" then return tower_ids end return plots(q) end
-ai.get = function(list)
-    assert(list==tower_ids)
+ai.units = function(q)
+    if q.category=="building" then return {30,table.unpack(tower_ids)} end
+    return plots(q)
+end
+local function types(list)
+    local names = {}
+    for i, id in ipairs(list) do
+        names[i] = id == 30 and "b_barracks" or (id == 21 and "b_guard_tower_bronze" or "tower")
+    end
+    return {type=names}
+end
+ai.get = function(list, fields)
+    if fields[1]=="type" then return types(list) end
+    assert(table.concat(list,",")=="21,22,23")
     return {x={25,30,26}, y={22,26,18}, built={true,false,true}, range={500,600,500}, attack={1,1,0}}
 end
 memory.bm={q={{},{ {class="tower"}, {class="other"} }}}
@@ -112,7 +123,8 @@ R.supply(view,memory)
 assert(out[#out]=="classic_lua supply.guards class=tower price=148 stone=51 queued=0 count=0 part=1/1 towers=-")
 assert(not memory.bm)
 for i=1,13 do tower_ids[i]=1000000000+i end
-ai.get=function(list)
+ai.get=function(list,fields)
+    if fields[1]=="type" then return types(list) end
     local a={x={},y={},built={},range={},attack={}}
     for i in ipairs(list) do
         a.x[i],a.y[i],a.built[i],a.range[i],a.attack[i]=999,999,false,1100,0
