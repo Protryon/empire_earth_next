@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Reinforce a worked frontier mine](CLASSIC_SECOND_TOWERS.md) | `4c0945e255`, `a19c9d83ca` | In 19 full forty-minute windows, nearby deaths fell from 126 to 90 including miners from 39 to 21. The 24-map comparison ended one better, 19 tied and four worse. | Default after regular sites fail. Watch lost opportunities for ordinary towers and military exchange. |
 | [Check a port from each available worker tile](CLASSIC_PORT_CREWS.md) | `199e0c58ae` | 23,068 identical command receipts before the failure on 55418. The fixed replay finished without errors. | Default. Keep nearest-worker dispatch. |
 | [Send a formed army from Copper](CLASSIC_COLUMN_READINESS.md#copper-on-24-new-maps) | `5a5d686e13`, `7849e33055`, `85ba7457ef`, `ee2a9dd7e9` | 24 fresh maps, 21 wins and 16 losses with 11 open. Median map +14 workers, +1,623 gold and iron, +1,234 raw exchange. | Default for the Prehistoric land opening. Preserve early hiring. The win margin remains uncertain. |
 | [Send a spare ship or pay for one patrol](CLASSIC_NAVAL_SURVIVORS.md#when-there-is-no-spare-patrol) | `7b8aea611d`, `4872c7f13a` | Three selected 300-minute timeouts became wins at 189, 170 and 290. | Default. Only after losing all contact with the last known town. |
