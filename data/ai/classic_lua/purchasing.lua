@@ -1431,9 +1431,10 @@ end
 -- even while an upgraded ID still forwards to its replacement.
 local function unarmed_column(view, memory, guns)
     if view.army_count < 32 or not memory.army or not memory.army.groups then return end
+    local need = view.era >= ERA.renaissance and 12 or 8
     for _, g in ipairs(require("lib.groups").all(memory.army)) do
         if g.role == "army" and g.phase == "wait" and g.mission == 2 and not g.sea and not g.air
-                and not g.spaceship and #g.units >= 8 and g.slots then
+                and not g.spaceship and #g.units >= need and g.slots then
             for _, sl in ipairs(g.slots) do
                 if sl.asked and guns[sl.c] then
                     local cols = ai.get(g.units, {"id", "player", "type", "inside"})
@@ -1445,7 +1446,7 @@ local function unarmed_column(view, memory, guns)
                             seen[id], ready = true, ready + 1
                         end
                     end
-                    if ready >= 8 then return g, sl.c, ready end
+                    if ready >= need then return g, sl.c, ready end
                     break
                 end
             end
@@ -1457,11 +1458,16 @@ end
 -- Two more can serve another attack when the first two are in the field.
 -- Pay from real stock at an idle factory, never from food. A rejected
 -- order must keep its place in the queue and leave the allowance intact.
+-- From Renaissance on, only lift the age reserve for an unarmed
+-- attack with enough soldiers to march. Home defense keeps priority.
 local function start_battery(view, memory, um, room, workers)
-    if view.era < ERA.bronze or view.era > ERA.middle or view.army_count < 12 or room < 3
+    if view.era < ERA.bronze or view.era > ERA.industrial or view.army_count < 12 or room < 3
         or workers < RECOVERY or view.time < (um.prepay_at or 0) or not U.hire_for_jobs(memory) then return end
     local paid = um.prepay_epoch == view.epoch and um.prepaid or 0
     if paid >= 4 then return end
+    local late = view.era >= ERA.renaissance
+    if late and (paid >= 2 or view.army_count < 32 or view.threat_strength > 0
+            or D.home_under_attack(memory)) then return end
 
     local guns = require("lib.tactics").SIEGE
     local classes, pending = ai.keys(guns)
@@ -1475,7 +1481,7 @@ local function start_battery(view, memory, um, room, workers)
         if have >= 4 or U.in_production(view, name) then return end
     end
     local group, requested, count
-    if have >= 2 then
+    if have >= 2 or late then
         group, requested, count = unarmed_column(view, memory, guns)
         if not group then return end
     elseif paid >= 2 then return end
@@ -1484,6 +1490,10 @@ local function start_battery(view, memory, um, room, workers)
         local list = um.req[e]
         for i, q in ipairs(list) do
             if guns[q.class] and q.n > 0 and (not requested or requested == q.class) then
+                if late then
+                    local _, why = P.can_afford(view, memory, U.cost(q.class), 1, q.class)
+                    if not why or why:sub(1, 8) ~= "reserve_" then return end
+                end
                 local t = U.class_tech(view, q.class)
                 local live = t and ai.techs{id = t.id}[1]
                 if live and live.producible and not live.obsolete and live.affordable
