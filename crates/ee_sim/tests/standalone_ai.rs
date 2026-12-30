@@ -1796,11 +1796,8 @@ fn citizen_fixture(
 ) -> (Rc<WorldStore>, PlayerHandle, UnitHandle) {
     use ee_sim::{
         ids::ClassId,
-        units::{
-            kinds::ObjectKind,
-            player::{refs_of, with_ref},
-        },
-        world::{Map, Unit, UnitClass, UnitClassUpgrade},
+        units::player::{refs_of, with_ref},
+        world::{Map, UnitClass, UnitClassUpgrade},
     };
     let (store, player) = session_with_micro(None, micro, test_spawn);
     let me = PlayerId::new(1).unwrap();
@@ -1898,30 +1895,36 @@ fn citizen_fixture(
             }
             world.unit_classes_mut().insert(ClassId::new(class as u16), row);
         }
-        let mut unit = Box::new(Unit::new(true));
-        unit.rts.player = Some(me);
-        unit.rts.object_kind = ObjectKind::ComplexUnit;
-        unit.rts.unit_id = 0x0100_0001;
-        unit.rts.is_valid = true;
-        unit.rts.tile_xy = Some([2, 2]);
-        unit.unit.hit_points = 50;
-        unit.unit.unit_class = Some(ClassId::new(17));
-        unit.unit.stats = Some(worker_stats);
-        unit.complex.is_commandable = true;
-        unit.complex.is_built = true;
-        let queued = world.units_mut().name(&mut unit);
-        unit.push_owned_goal_queue(Box::new(ee_sim::units::goals::EeUnitsGoalQueue {
-            unit: Some(queued),
-            ..Default::default()
-        }));
-        let (key, worker) = world.units_mut().insert(unit, false);
-        world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
-        worker
+        spawn_walker(world, 1)
     });
     with_ref(&refs_of(store.as_ref(), Some(player)).unwrap(), |p| {
         store.update(|sim_world| p.add_unit(store.as_ref(), worker, true, sim_world))
     });
     (store, player, worker)
+}
+
+fn spawn_walker(world: &mut World, serial: u32) -> UnitHandle {
+    use ee_sim::{units::kinds::ObjectKind, world::Unit};
+    let me = PlayerId::new(1).unwrap();
+    let mut unit = Box::new(Unit::new(true));
+    unit.rts.player = Some(me);
+    unit.rts.object_kind = ObjectKind::ComplexUnit;
+    unit.rts.unit_id = 0x0100_0000 + serial;
+    unit.rts.is_valid = true;
+    unit.rts.tile_xy = Some([2, 2]);
+    unit.unit.hit_points = 50;
+    unit.unit.unit_class = Some(ClassId::new(17));
+    unit.unit.stats = world.player(me).unwrap().objects.upgrades[17];
+    unit.complex.is_commandable = true;
+    unit.complex.is_built = true;
+    let queued = world.units_mut().name(&mut unit);
+    unit.push_owned_goal_queue(Box::new(ee_sim::units::goals::EeUnitsGoalQueue {
+        unit: Some(queued),
+        ..Default::default()
+    }));
+    let (key, worker) = world.units_mut().insert(unit, false);
+    world.units_mut().get_mut(key).unwrap().unit.complex_unit = Some(key);
+    worker
 }
 
 #[test]
@@ -2424,7 +2427,7 @@ fn install_order_routes(world: &mut World) {
     StormTerrain {
         continents: &[StormContinent { category: ContinentCategory::Land, tiles: &[TilePoint { x: 2, y: 2 }] }],
         sectors: &[StormSector { center: [2, 2], location: [2, 2], kind: TileKind::Land, neighbors: &[] }],
-        grid: &[1; 144],
+        grid: &vec![1; (world.map().unwrap().size() as usize).pow(2)],
     }
     .install(world)
     .unwrap();
@@ -4238,9 +4241,9 @@ fn loaded_selection_and_roster_repair_match_with_and_without_a_hud_notice() {
     }
 }
 
-fn prepare_walker(world: &mut World, worker: UnitHandle) {
+fn install_walk_script(world: &mut World) {
     use ee_sim::units::{pm, script};
-    // Start with no orders or waypoints. Only the Lua order can enter
+    // Start with no orders or waypoints. Only the order can enter
     // PrepareToMove, and only a delivered path can enable Advance.
     let mut script = Box::new(script::Script::default());
     let mut action = |name: &[u8], trigger: &[u8], yes: &[u8], no: &[u8]| {
@@ -4264,18 +4267,130 @@ fn prepare_walker(world: &mut World, worker: UnitHandle) {
     row.fields.inner_collision_sphere = 0.25;
     row.links.ai_script = Some(movement);
     row.links.physics_model = Some(pm::Kind::Land);
+}
+fn place_walker(world: &mut World, worker: UnitHandle, at: ee_sim::ids::TilePos) {
     let unit = world.units_mut().get_by_handle_mut(worker).unwrap();
     unit.complex.current_physics_action = 3;
     unit.waypoints = Some(Box::default());
-    unit.rts.tile_xy = Some([5, 1]);
-    unit.rts.tile = Some(ee_sim::ids::TilePos::new(5, 1));
-    unit.physical_model.location.m[0][3] = 5.5;
-    unit.physical_model.location.m[1][3] = 1.5;
+    unit.rts.tile_xy = Some([i32::from(at.x), i32::from(at.y)]);
+    unit.rts.tile = Some(at);
+    unit.physical_model.location.m[0][3] = f32::from(at.x) + 0.5;
+    unit.physical_model.location.m[1][3] = f32::from(at.y) + 0.5;
     let key = unit.unit.complex_unit.unwrap();
     unit.rts.tile_node = Some(key);
     unit.tile_node = Some(Default::default());
     world.units_mut().add_holder(key);
-    world.map_mut().unwrap().tile_mut(5, 1).unwrap().add_unit_raw(worker);
+    world.map_mut().unwrap().tile_at_pos_mut(at).unwrap().add_unit_raw(worker);
+}
+
+fn prepare_walker(world: &mut World, worker: UnitHandle) {
+    install_walk_script(world);
+    place_walker(world, worker, ee_sim::ids::TilePos::new(5, 1));
+}
+
+#[test]
+fn human_long_line_reaches_assigned_slots_without_pushing_earlier_arrivals() {
+    use ee_sim::{
+        formations::FormationKind,
+        ids::TilePos,
+        netmsg::bodies::Order,
+        units::{
+            ffi::unit_order,
+            group_host::GameGroups,
+            group_obj,
+            player::{refs_of, with_ref},
+            player_kind::EeUnitsPlayerKindTag,
+        },
+        world::{map::GridHeader, GoalKind},
+    };
+
+    let (store, player, first) = citizen_with_micro(32, false, Some(""));
+    let mut army = vec![first];
+    store.update(|world| {
+        let map = world.map_mut().unwrap();
+        map.configure_dimensions(GridHeader { width: 16, height: 16, players: map.rts.u19561c });
+        install_order_routes(world);
+        // Group speed is capped by the slowest member times this world setting.
+        let mut data = ee_data::tables::SimulationData::default();
+        data.world_entries.resize(50, Default::default());
+        data.world_entries[49].float_value = 2.;
+        world.install_data(data.into());
+        world.set_standalone_rate(20, 1.);
+        install_walk_script(world);
+        // Use the spearman's speeds and collision spacing for all 23 walkers.
+        let stats = world.units().get_by_handle(first).unwrap().unit.stats;
+        let fields = &mut world.upgrade_mut(stats).unwrap().fields;
+        fields.max_velocity = 0.6;
+        fields.max_angular_velocity = 13.962634;
+        fields.angular_acceleration = 12.217305;
+        fields.inverse_angular_acceleration = 1. / fields.angular_acceleration;
+        let class = &mut world.unit_classes_mut().get_mut(ClassId::new(17)).unwrap().fields;
+        class.category = EEUnitCategory::kUnitCategoryLand;
+        class.inner_collision_sphere = 0.5;
+        class.outer_collision_sphere = 0.625;
+        class.max_velocity = 0.6;
+        army.extend((2..=23).map(|n| spawn_walker(world, n)));
+        for (i, &unit) in army.iter().enumerate() {
+            let cx = &mut world.units_mut().get_by_handle_mut(unit).unwrap().complex;
+            cx.is_collidable = 1;
+            cx.collision_radius = 0.5;
+            let i = i as u16;
+            place_walker(world, unit, TilePos::new(14 + i % 5, 14 + i / 5));
+        }
+    });
+    with_ref(&refs_of(store.as_ref(), Some(player)).unwrap(), |p| {
+        store.update(|w| {
+            for &unit in &army[1..] {
+                p.add_unit(store.as_ref(), unit, true, w);
+            }
+        })
+    });
+    let slots = store.update(|world| {
+        let owner = world.player_by_handle_mut(player).unwrap();
+        owner.kind.kind = EeUnitsPlayerKindTag::Human;
+        let group = owner.objects.active_group.unwrap();
+        let mut host = GameGroups::for_owner(store.as_ref());
+        for &unit in &army {
+            group_obj::add(&mut host, group, unit, world);
+        }
+        let formation = group_obj::FormationOrder::Network { kind: FormationKind::LongLine, b5c: true };
+        group_obj::set_player_formation_in(player, formation, world);
+        let order = Order::PathTo {
+            x: 20.5,
+            y: 12.5,
+            facing: 0.,
+            forced: true,
+            rotating: false,
+            queued: false,
+            group_movement: false,
+        };
+        unit_order(store.as_ref(), Some(player), Some(group), order, world);
+        army.iter()
+            .map(|&id| {
+                let actor = world.units().get_by_handle(id).unwrap();
+                let Some(GoalKind::Location(goal)) = world.goals().kind_state(actor.complex.goal_state) else {
+                    panic!("missing formation slot")
+                };
+                goal.location
+            })
+            .collect::<Vec<_>>()
+    });
+
+    let mut replies = ReplyReplay::default();
+    for tick in 1..=480 {
+        play(&store, tick, &mut replies);
+    }
+    store.update(|w| {
+        for (&id, [x, y, _]) in army.iter().zip(slots) {
+            let unit = w.units().get_by_handle(id).unwrap();
+            assert!(unit.complex.goal_state.is_none());
+            let at = unit.physical_model.location.m;
+            let drift = (at[0][3] - x).hypot(at[1][3] - y);
+            assert!(drift < 0.15, "unit {id:?} finished {drift} tiles from its slot");
+        }
+        w.player_by_handle_mut(player).unwrap().kind.kind = EeUnitsPlayerKindTag::Computer;
+    });
+    retire(&store, player);
 }
 
 #[path = "support/graph.rs"]

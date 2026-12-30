@@ -162,32 +162,34 @@ fn add(a: Vec3, b: Vec3) -> Vec3 {
 /// `EEFLine`'s constructor: the column offsets (in spacings), the centre column first, then out to the left and right
 /// in turn. An even count starts half a spacing either side of the centre.
 pub fn line_offsets(spacing: f32, count: i32) -> Vec<f32> {
-    let mut offsets = vec![0.0f32; count.max(0) as usize];
-    let (mut offset, mut left, mut right, mut index);
-    if count % 2 == 0 {
-        offset = spacing * -0.5;
-        left = count / 2 - 1;
-        right = count / 2;
-        index = 0usize;
-    } else {
-        offset = 0.0;
-        offsets[0] = 0.0;
-        left = count / 2 - 1;
-        right = count / 2 + 1;
-        index = 1;
-    }
-    while left >= 0 && right < count {
-        offset += spacing;
-        if left >= 0 {
-            offsets[index] = -offset;
-            left -= 1;
-            index += 1;
+    line_columns(spacing, count).collect()
+}
+
+fn line_columns(spacing: f32, count: i32) -> impl Iterator<Item = f32> {
+    let mut offset = if count % 2 == 0 { spacing * -0.5 } else { 0.0 };
+    (0..count).map(move |column| {
+        if column % 2 == count % 2 {
+            offset += spacing;
+            -offset
+        } else {
+            offset
         }
-        offsets[index] = offset;
-        right += 1;
-        index += 1;
+    })
+}
+
+impl EeFormationLine {
+    /// Use the same spacing and skipped rows for a full formation and for
+    /// checking the slot of a member that has already finished its move.
+    fn position(self, frame: &EeFormationFrame, radius: f32, index: usize, offset: f32) -> Vec3 {
+        let row = index / self.count as usize;
+        let depth = if self.rows == 0 { row } else { row + row / (self.rows - 1).max(1) as usize };
+        let mut x = radius * offset;
+        if depth % 2 == 1 {
+            x += self.depth;
+        }
+        let y = -(depth as f32 * self.spacing * radius);
+        add(frame.center, Rotation(frame.orientation).apply([x, y, 0.0]))
     }
-    offsets
 }
 
 /// `EEFLine::Place`: rows of `count` behind the centre, spaced by the largest collision radius; every row but the
@@ -198,34 +200,17 @@ pub fn line_place(
     offsets: &[f32],
     radii: &[f32],
 ) -> Vec<EeFormationSlot> {
-    let rotation = Rotation(frame.orientation);
     let mut radius = 0.0f32;
     for &r in radii {
         radius = max(r, radius);
     }
-    let mut slots = Vec::with_capacity(radii.len());
-    let mut row: i32 = 1;
-    let mut depth: i32 = 0;
-    for j in 0..radii.len() {
-        let column = (j as i32) % line.count;
-        let mut x = radius * offsets[column as usize];
-        if row % 2 != 1 {
-            x += line.depth;
-        }
-        let y = -(depth as f32 * line.spacing * radius);
-        let moved = rotation.apply([x, y, 0.0]);
-        slots.push(EeFormationSlot { position: add(frame.center, moved), heading: frame.heading, unit: j as u32 });
-        if column != line.count - 1 {
-            continue;
-        }
-        row += 1;
-        depth += 1;
-        if line.rows != 0 && row % line.rows == 0 {
-            row += 1;
-            depth += 1;
-        }
-    }
-    slots
+    (0..radii.len())
+        .map(|index| {
+            let offset = offsets[index % line.count as usize];
+            let position = line.position(frame, radius, index, offset);
+            EeFormationSlot { position, heading: frame.heading, unit: index as u32 }
+        })
+        .collect()
 }
 
 /// `EEFWedge`'s constructor: arms opening at `angle` with `spacing` between units; the depth to the next wedge is
