@@ -20,7 +20,7 @@ unpaid order use the requested amounts, then the unique price observed
 elsewhere for that age under the same rules if available. Confirm the
 request matches the price wherever both exist.
 
-The [order and payment history](results/classic_pace_town_wait.csv)
+The [order and payment history](results/classic_pace_readiness_wait.csv)
 has 235 ages entered, with 193 observed payments, 31 prices from
 pending requests and nine prices inferred from other games. Two
 entries into Space have no later age. Times in the table below are
@@ -88,3 +88,110 @@ one extra minute for each age of lead sustained for a minute. Check
 workforce, field strength, losses, exchange and production after
 changes in stored resources on that same cutoff. Short games are
 development evidence only.
+
+## What can the guard spare?
+
+The [first eight games](results/classic_pace_readiness_pilot.csv)
+use a fresh 120-minute replay of the old rules at `e654584445` in
+each seat. The opponent is the previous player at `110c871f15`
+from the training comparison. The simulator, map, civilizations
+and other scripts stay fixed. Two games ended before Bronze. In
+every version the first changed order was at or after Bronze.
+No test changed the time of Bronze. Compare each proposal directly
+with these controls.
+
+* **Early** (`ccbabacd46`) uses the guard thresholds above.
+* **Guard** (`2f878ce893`) doubles both thresholds. Save on adequate
+  income with a full guard, or with troops for two forces at any rate.
+* **Jobs** (`9208051c28`) also lets an idle training center fill
+  one real vacancy from the food reserve after Copper when it can
+  replace the food a minute before the slowest resource arrives.
+* **Income** (`696134a29e`) keeps the two-force exception. With
+  enough income it accepts half the guard, as in Early.
+
+The [orders and payments](results/classic_pace_readiness_pilot_ages.csv)
+and [time spent ahead](results/classic_pace_readiness_pilot_lead.csv)
+show how much time each version gains. Changes below are per seat
+including unchanged games. Each pair is mean / median. Positive age
+time means more time in higher ages. Exchange is the list price of
+enemy military losses less our own. Production is total deposits
+less the increase in stock. See also the [first twenty minutes](results/classic_pace_readiness_pilot_local.csv)
+after the first differing command.
+
+| Rule | Changed | Age time | Workers | Army | Military exchange | Production |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Early | 6 | +7.82 / +2.53 | −9.6 / −12.5 | −0.8 / 0 | +1,181 / 0 | −435 / −345 |
+| Guard | 5 | +6.14 / +3.25 | −8.0 / −2.5 | +0.4 / 0 | +1,579 / +113 | −37 / 0 |
+| Jobs | 5 | +6.05 / +3.25 | −6.8 / −2.5 | −1.1 / 0 | +1,117 / +113 | −16 / 0 |
+| Income | 6 | +7.90 / +2.53 | −6.5 / −4.5 | +3.6 / 0 | +1,139 / +113 | −597 / −1,442 |
+
+All four reached Dark in six and Middle in three, versus five and
+two in the control. On 54001 Early saved again as soon as the
+requirements were ready. It reached Renaissance but had 16 military
+units at minute 120 versus 97 in Middle. Guard retained the seven
+minutes gained into Dark and built to 80 land troops before ordering
+Middle. It ended with 87 military units. Jobs only changed 54001
+against Guard. There were ten extra workers and six fewer citizen
+combat deaths, but twelve fewer troops.
+
+On 54007 the control had still not paid for Dark at minute 120.
+Early reached it at 92.2 and Guard at 101.3. The first differing
+order under Early was a frigate. The control usually had its iron
+covered while its gold was being spent on archer, rider and
+catapult replacements. The opening change alone cannot distinguish
+the effect of a particular vessel from the course of subsequent
+fights.
+
+### Another eight maps
+
+Use the opposite seat on adjacent maps again, this time on
+54009–54016. Only Guard and Income enter the second comparison.
+The [same-clock positions](results/classic_pace_readiness_check.csv)
+use the same 120-minute setup. Track the [individual ages](results/classic_pace_readiness_check_ages.csv),
+[lead](results/classic_pace_readiness_check_lead.csv) and
+[early effects](results/classic_pace_readiness_check_local.csv).
+These maps are still development data.
+
+| Rule | Changed | Age time | Workers | Army | Military exchange | Production |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Guard | 7 | +5.10 / +4.51 | −7.4 / +3 | −22.3 / −2 | +437 / +560 | +633 / +742 |
+| Income | 7 | +13.71 / +6.25 | −8.3 / +5 | −32.1 / −7.5 | +2,157 / +3,363 | +2,883 / +2,037 |
+
+Both reached Middle six times against three. Income reached
+Renaissance three times against one. It led on raw and adjusted
+exchange in five pairs, lost both comparisons in two and matched
+in one. It added 1,404 food, 62 iron, 158 gold and 243 wood per
+seat on average. The median gain in military exchange adjusted for
+relative production after stock changes was 2,668.
+
+The army trade is substantial. On 54016 the control had 275 units
+in Renaissance against 97 in Industrial with Income. Their strength
+scores were 1.78 and 1.86 million respectively. On 54015, both
+proposals left 80 workers and nine military units against 183 and
+40. The Income town ordered Dark **later**, at 92.2 minutes when
+a rival went ahead. It was still short of workers after being
+attacked in Bronze. Those are two separate risks of the new rule.
+Check the outcome at a longer horizon before interpreting either.
+
+## Full comparison plan
+
+Take Income into the full games. It combines the earlier advance
+on both groups of maps with better production and exchange in the
+second group. Watch for fewer troops, a delayed finish, a stalled
+worker recovery and extra citizen deaths. Keep Jobs out. Its one
+changed position is insufficient to choose the extra hiring rule.
+
+Use 54501–54524 against `9bd3b9ebf7`, with the [paid gun upgrades](CLASSIC_GUN_UPGRADES.md)
+available to both sides. Apply the [release protocol](CLASSIC_ROLL_PROTOCOL.md)
+with one control mirror and both single-seat replacements. Keep the
+PGO simulator, Standard, Medium, Small Continental, 600 population,
+random civilizations, Prehistoric start and the twelve Low and twelve
+High starts. Use ordinary random draws. Count results at 150, 210
+and 300 minutes. Keep unfinished games in the comparison.
+
+The primary outcome is the mean map margin at minute 300. Check
+the first different command, the age at the earlier finish and
+accumulated time ahead from Dark. Report all starts including any
+that never reach Bronze. Check growth, production net of stock
+changes, military strength, both measures of exchange and citizen
+deaths. Keep selected longer replays of the pilot maps separate.
