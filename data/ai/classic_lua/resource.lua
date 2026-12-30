@@ -1038,16 +1038,27 @@ local function untouched_field(b)
         and (b.type == C.granary or b.type == C.farm or b.type == C.robotic_farm)
 end
 
-function M.builder_kind(memory, class)
+local function unstarted(b)
+    return b and b.id and not b.built and b.hp == 1
+end
+
+function M.builder_kind(memory, class, site)
     if not class or not memory.cp or (memory.cp.era or 0) < ERA.copper then return end
     if class == "wall" or class:find("^b_wall_") or class:find("^b_gate_") then return "wall" end
     if memory.t.deathmatch then return end
     if class == C.granary or class == C.farm or class == C.robotic_farm then return "field" end
     if class == C.settlement or class == C.town_center then return "drop" end
+    -- A remote foundation that nobody has reached can draw an
+    -- unlimited stream of replacement builders from home. Use the
+    -- same trip and repeat-loss checks as a distant drop site.
+    if unstarted(site) and memory.town_x and memory.town_x >= 0
+            and not require("classic_lua.dispatch").in_core(memory, site.x, site.y) then
+        return "foundation"
+    end
 end
 
 function M.remember_builder(memory, id, b)
-    local kind = b and M.builder_kind(memory, b.type)
+    local kind = b and M.builder_kind(memory, b.type, b)
     if not kind or b.pending or (kind == "field" and not untouched_field(b)) then return end
     local w = M.unit(id)
     if not w then return end
@@ -1140,6 +1151,7 @@ local function active_site(memory, trip, w)
         return {x=trip.x, y=trip.y, type="wall"}
     end
     if not b or (b.built and b.hp == b.hp_max) or (b.player and b.player ~= memory.me) then return end
+    if trip.kind == "foundation" and not unstarted(b) then return end
     if trip.limit and not untouched_field(b) then return end
     return b
 end
@@ -1179,6 +1191,7 @@ function M.end_field_trip(memory, e, now)
     memory.field_trips[e.unit] = nil
     if not trip or not e.killer or e.kind ~= "died" or now - trip.start > duration(trip) then return end
     if trip.limit and not untouched_field(ai.unit(trip.site)) then return end
+    if trip.kind == "foundation" and not unstarted(ai.unit(trip.site)) then return end
     note_builder_loss(memory, trip, now)
     if not trip.detour then return end
     local delays = memory.field_delays or {}

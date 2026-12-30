@@ -180,6 +180,40 @@ step(1119000)
 R.check_field_trips(m, view.time)
 assert(B.builder_clear(m, outside, wall) and not m.builder_losses)
 
+-- A distant untouched Archery Range is not a local repair job.
+-- Give the first worker time to arrive. Two failed trips through the
+-- same crossing stop replacements, without stopping work on site.
+reset()
+local range = site(300, "b_archery_range", 68, 76)
+worker(1)
+repair(view, m)
+assert(m.field_trips[1].site == 300 and m.field_trips[1].kind == "foundation")
+local helper2 = worker(2)
+step(15000)
+assert(not B.builder_clear(m, helper2, range))
+sample(1, 49, 57, 40000)
+lost(1, 41000)
+repair(view, m)
+assert(m.field_trips[2].site == 300)
+sample(2, 50, 58, 80000)
+lost(2, 81000)
+local fresh = worker(3)
+assert(not B.builder_clear(m, fresh, range))
+assert(B.builder_clear(m, worker(4,67,75), range))
+assert(B.builder_clear(m, fresh, site(301,"b_archery_range",47,53)))
+range.hp = 2
+assert(not R.builder_kind(m,range.type,range), "normal crew once work starts")
+range.hp = 1
+range.built = true
+assert(not R.builder_kind(m,range.type,range), "do not restrict repairs to a live building")
+reset()
+range = site(300, "b_archery_range", 68, 76)
+worker(1)
+repair(view,m)
+range.hp = 4
+lost(1,12000)
+assert(not m.builder_losses, "the builder reached the job")
+
 -- A Granary and its farthest plots have different IDs. Two deaths on
 -- a nearly straight approach suppress far builders even without the
 -- old six-tile detour signal.

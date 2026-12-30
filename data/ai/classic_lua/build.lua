@@ -227,7 +227,7 @@ end
 -- Ordinary buildings keep their original selection rules. A recent
 -- ambush on the way to a distant job still permits short local trips.
 local function builder_range2(memory, b, active)
-    local kind = R.builder_kind(memory, b.type)
+    local kind = R.builder_kind(memory, b.type, b)
     if not kind then return end
     if kind == "wall" then
         if not require("classic_lua.walls").safe_site(memory, b.x, b.y) then return -1 end
