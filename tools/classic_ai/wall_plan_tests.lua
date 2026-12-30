@@ -113,6 +113,45 @@ local function wall(id, x, hp, built)
     pieces[id] = {id=id, x=x, y=79, hp=hp, built=built or false, type="b_wall_bronze"}
 end
 
+-- A bounded search from the far waypoint can stop short of the
+-- previous waypoint. Both survey sources need a continuous line,
+-- including a partial segment immediately before a bend.
+local function survey_gap(route)
+    start()
+    runs = {}
+    local w = {queue={{unit=town.id, enemy=1}}}
+    local fallback = ai.route
+    if route then
+        function ai.wall_route() return 47 end
+        function ai.wall_route_result(q)
+            assert(q == 47)
+            return {{105,110}, {105,78}, {105,51}}
+        end
+        W.survey(view, memory, w, function() return false end)
+    else
+        function ai.route() return {{105,78}} end
+    end
+    function ai.wall_path(uid, bx, by, ax, ay)
+        assert(uid == town.id and by > ay)
+        if ay == 78 then return ai.wall_line(107, 86, bx, by) end
+        return ai.wall_line(ax, ay, bx, by)
+    end
+    W.survey(view, memory, w, function() return false end)
+    local way = assert(w.queue[1].way)
+    assert(way[1][2] == 51 and way[#way][2] == 110)
+    local kept = false
+    for i = 2, #way do
+        local a, b = way[i - 1], way[i]
+        local step = math.max(math.abs(a[1]-b[1]), math.abs(a[2]-b[2]))
+        assert(step == 1, "gap between wall survey segments")
+        if b[1] == 107 and b[2] == 86 then kept = true end
+    end
+    assert(kept, "discarded the usable part of the route")
+    ai.wall_path, ai.wall_route, ai.wall_route_result, ai.route = nil, nil, nil, fallback
+end
+survey_gap(false)
+survey_gap(true)
+
 -- A quiet frontier still needs a military presence. Neither endpoint
 -- alone is proof that the crew can safely extend the wall.
 start()

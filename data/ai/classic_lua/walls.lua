@@ -6,8 +6,7 @@
 -- size, the 9th size the stretch nearest a gate. A finished wall gets its gate in the middle (ai.gate).
 -- require("classic_lua.walls").
 --
--- DEVIATIONS: the way's points are ai.route's (8-tile cells), not the wall planner path's (each step refined as the
--- classic's, ai.wall_path); the enemy's
+-- DEVIATIONS: ai.route (8-tile cells) supplies the waypoints if the wall route is unavailable. The enemy's
 -- centre is the town the view knows (its capitol in the original); a wall piece lost is not queued again
 -- (UnitLost's QueueBuildingAt); a stretch with units on it is not left out (EEGetUnitsOn).
 -- Before starting or extending a line, check military support along its entire length. A minute
@@ -127,26 +126,38 @@ local function add_walls(view, memory, uid)
     w.next_time = view.time + 30000
 end
 
--- the way from the unit to the enemy's centre, in tiles: ai.route's waypoints, each step refined as the classic
--- refines its wall planner path (ai.wall_path: the path manager's FindPath with the wall pather, searched from the
--- later point back to the earlier one; a step it cannot path is a straight line)
-local function the_way(uid, fx, fy, tx, ty)
-    local pts = ai.route(fx, fy, tx, ty, {}) or {}
+-- Search each segment from the later waypoint back towards the
+-- town. FindPath returns the reached tile first. A partial result
+-- can begin many tiles short of the preceding segment. Keep its
+-- usable steps and draw only the missing part of the survey line.
+-- This line estimates the approach. Builders still need clearance.
+local function refine_way(uid, pts)
     local way = {}
-    table.insert(pts, 1, {fx, fy})
-    pts[#pts + 1] = {tx, ty}
     for k = 2, #pts do
         local a, b = pts[k - 1], pts[k]
         local seg = ai.wall_path ~= nil and ai.wall_path(uid, b[1], b[2], a[1], a[2]) or {}
         if #seg < 2 then
             seg = ai.wall_line(a[1], a[2], b[1], b[2])
+        else
+            local prev, first = way[#way] or a, seg[1]
+            if d2(prev[1], prev[2], first[1], first[2]) > 2 then
+                local line = ai.wall_line(a[1], a[2], first[1], first[2])
+                for j = 1, #line - 1 do way[#way + 1] = line[j] end
+            end
         end
         for j = 1, #seg - 1 do
             way[#way + 1] = seg[j]
         end
     end
-    way[#way + 1] = {tx, ty}
+    way[#way + 1] = pts[#pts]
     return way
+end
+
+local function the_way(uid, fx, fy, tx, ty)
+    local pts = ai.route(fx, fy, tx, ty, {}) or {}
+    table.insert(pts, 1, {fx, fy})
+    pts[#pts + 1] = {tx, ty}
+    return refine_way(uid, pts)
 end
 
 -- the way from the wall planner's own path (ai.wall_route: the path manager's coarse request with the planner's
@@ -162,19 +173,7 @@ local function route_way(uid, path, fx, fy, tx, ty)
     end
     pts[1] = {fx, fy}
     pts[#pts] = {tx, ty}
-    local way = {}
-    for k = 2, #pts do
-        local a, b = pts[k - 1], pts[k]
-        local seg = ai.wall_path(uid, b[1], b[2], a[1], a[2])
-        if #seg < 2 then
-            seg = ai.wall_line(a[1], a[2], b[1], b[2])
-        end
-        for j = 1, #seg - 1 do
-            way[#way + 1] = seg[j]
-        end
-    end
-    way[#way + 1] = {tx, ty}
-    return way
+    return refine_way(uid, pts)
 end
 
 -- HasEnemyNear can miss an idle guard tower. Check its last known
