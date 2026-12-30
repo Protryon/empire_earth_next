@@ -186,7 +186,7 @@ R.check_field_trips(m, view.time)
 assert(B.builder_clear(m, outside, wall) and not m.builder_losses)
 
 -- A distant untouched Archery Range is not a local repair job.
--- Give the first worker time to arrive. Two failed trips through the
+-- Let a second worker join before a loss. Two failed trips through the
 -- same crossing stop replacements, without stopping work on site.
 reset()
 local range = site(300, "b_archery_range", 68, 76)
@@ -195,11 +195,13 @@ repair(view, m)
 assert(m.field_trips[1].site == 300 and m.field_trips[1].kind == "foundation")
 local helper2 = worker(2)
 step(15000)
-assert(not B.builder_clear(m, helper2, range))
+assert(B.builder_clear(m, helper2, range))
 sample(1, 49, 57, 40000)
 lost(1, 41000)
 repair(view, m)
 assert(m.field_trips[2].site == 300)
+assert(not B.builder_clear(m,worker(8),range), "only one distant replacement after a loss")
+units[8] = nil
 sample(2, 50, 58, 80000)
 lost(2, 81000)
 local fresh = worker(3)

@@ -1094,16 +1094,20 @@ local function same_work(kind, x, y, trip)
 end
 
 function M.builder_wait(memory, b, kind, active)
-    -- One distant helper at a time for nearby jobs. Extra citizens can
-    -- join from the site itself, including after a successful approach.
-    if not active and memory.field_trips then
-        for _, id in ipairs(ai.keys(memory.field_trips)) do
-            if same_work(kind, b.x, b.y, memory.field_trips[id]) then return true end
-        end
-    end
+    -- Keep normal crews for production buildings and towers until
+    -- a builder has actually had to turn back or died on approach.
+    local single = kind ~= "foundation"
     if memory.builder_losses then
         for _, hit in ipairs(memory.builder_losses) do
-            if hit.hold and same_work(kind, b.x, b.y, hit.site) and loss_active(hit, sStep.time) then return true end
+            if same_work(kind, b.x, b.y, hit.site) and loss_active(hit, sStep.time) then
+                if hit.hold then return true end
+                single = true
+            end
+        end
+    end
+    if single and not active and memory.field_trips then
+        for _, id in ipairs(ai.keys(memory.field_trips)) do
+            if same_work(kind, b.x, b.y, memory.field_trips[id]) then return true end
         end
     end
     return false
