@@ -51,3 +51,77 @@ after growth in stores and matched results by map. Record both the
 mean and median, sensitivity to one map, the weak end of the
 distribution and the cost in unused resources. Keep development
 games separate from these results.
+
+## Development games
+
+Use [the previous opponent and seat schedule](CLASSIC_JOB_HANDOFF.md#farm-and-hiring-alternatives).
+The control includes the crew count correction and the hiring trace.
+The first two trials use 53101–53116. The others use 53101–53108.
+Run from Prehistoric for up to 120 minutes. The
+[paired endpoints](results/classic_pace_forecast_dev.csv) use the
+last common sample. For age times count a missed advance at the
+common cutoff.
+
+* **Rate** uses projected income as described above.
+* **Price** requires a surplus of iron over gold sufficient to pay
+  the iron cost of four soldiers, along with their food. Ignore
+  rates of collection.
+* **Mix** keeps the original favorite but reduces support slots
+  in the standing force when paying for an advance in scarce gold.
+* **Earlier** lets an established town ask for the next age sooner
+  when it has 96 land workers, at least 32 troops on Medium, the
+  strength to cover visible threats and at most twelve minutes to
+  fund the advance at current income.
+
+| Trial | Workers | Troops | Citizen deaths | Dark time | Military exchange, mean / median | Adjusted exchange, mean / median |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Rate | +3.8% | +3.5% | −10.1% | −1.6 min | +723 / +40 | +935 / −272 |
+| Price | +1.6% | +10.9% | −9.6% | −1.4 min | −41 / −120 | +80 / 0 |
+| Mix | +4.7% | −12.3% | +5.7% | +0.2 min | −855 / 0 | −1,051 / −381 |
+| Earlier | +0.4% | −21.7% | +2.8% | −2.4 min | −593 / −78 | −1,335 / −163 |
+
+Adjusted exchange accounts for the two economies after setting
+aside production left in stock. The mean advance time for Rate
+hides a split. Dark came earlier on eight maps and later on four,
+with a median change of less than a minute. Total production less
+stock growth fell 1.1%. The estimated value of the army was nearly
+flat, down 0.2% despite the extra soldiers.
+
+### What the barracks bought
+
+The [ordinary command comparison](results/classic_pace_forecast_short.csv)
+starts at the first changed order. For the
+[payment comparison](results/classic_pace_forecast_recruits.csv)
+start at the first change of recruit instead, which may happen
+before the first changed command. Use the last matching census
+by five or twenty minutes, and sum spending reports between the
+decision and that census. These reports cover successive payment
+intervals. A payment near the boundary can fall on either side.
+`stock2`, `stock5`, `stock6` are food, gold and iron.
+
+Fifteen towns produced both observations. After five minutes
+they spent 71 less gold, 171 more iron and 196 more food on
+soldiers on average. Seven spent less gold and one spent more.
+The median change was zero. Troop count improved by 3.9 on
+average and two at the median. At twenty minutes the army
+averaged 11.1 more troops and 131,669 more strength. Strength
+rose in twelve of fifteen towns and fell in one. Only one
+additional town had advanced. Paying with iron sometimes let
+a town train more soldiers without saving gold.
+
+### Replaying the lost mine and the player's opening
+
+In [the original failure](results/classic_pace_forecast_cases.csv)
+both Rate and Price switched from javelins to phalanxes at minute
+68.35. Both reached Dark at 87.26 and won. Rate switched again
+in Dark, reached Middle at 109.31 and won at 199.62. The control,
+Mix and Earlier lost while still in Bronze. This is a selected
+case. It does not estimate the change in win rate.
+
+On [the restricted Game 6 opening](results/classic_pace_forecast_pressure.csv)
+both substitutions produced the same observations. At minute
+120 the changed town reached Renaissance against Middle and had
+177 troops against 149. At 150 both reached Industrial. The new
+town had 229 troops against 302, with 8.93 million strength
+against 6.59 million. It lost nine more citizens and 37 more
+troops. This three-player game is a separate check.
