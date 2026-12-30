@@ -1,0 +1,10 @@
+origin,seat,area,deaths,alone,many,outside,missing,edge,inside
+duels,all,core,560,186,324,184,14,42,334
+duels,all,near,900,397,592,403,5,80,417
+duels,all,outside,185,140,82,69,0,6,110
+game-7,2,core,23,21,8,8,0,5,10
+game-7,2,near,3,3,0,1,1,0,2
+game-7,2,outside,0,0,0,0,0,0,0
+game-7,3,core,30,3,24,17,0,4,9
+game-7,3,near,9,2,5,2,0,0,7
+game-7,3,outside,1,1,1,1,1,0,0

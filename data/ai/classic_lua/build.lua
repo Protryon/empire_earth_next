@@ -602,7 +602,7 @@ local function guard_ring(view, memory, class, u, tx, ty, front)
     local spacing = T.b(memory, "tower_spacing_k") * range // 1000
     -- Leave room for the miners. A tower facing the approach may
     -- overlap an older tower that does not reach the mine itself.
-    if front then spacing = math.min(spacing, range) end
+    if front then spacing = math.min(spacing, front.covered == 1 and 3 or range) end
     local sites = {}
     for i, delta in ipairs({{3, 0}, {-3, 0}, {0, 3}, {0, -3}, {2, 2}, {-2, 2}, {2, -2}, {-2, -2}}) do
         local x, y = u.x + delta[1], u.y + delta[2]
@@ -647,19 +647,21 @@ local function crew_tower_site(view, memory, class, request)
 end
 
 local function covers_mine(towers, ore, offset)
+    local count = 0
     for _, id in ipairs(towers) do
         local tower = R.unit(id)
         if tower and d2(ore.x, ore.y, tower.x + offset, tower.y + offset) * 10000 <= (tower.range or 0)^2 then
-            return true
+            count = count + 1
+            if count == 2 then break end
         end
     end
-    return false
+    return count
 end
 
 -- Protect a real investment even if the settlement was built beyond
 -- the initial claim. Prefer a mine close to a known enemy town. Before
 -- contact, put the tower on the side away from our own town.
-function M.outpost_site(view, memory, class)
+function M.outpost_site(view, memory, class, reinforce)
     local tx, ty = R.town(view)
     if not tx then return end
     local towers = R.of_type(class)
@@ -672,10 +674,11 @@ function M.outpost_site(view, memory, class)
                 local ore = R.unit(id)
                 if ore and (ore.kind == "gold" or ore.kind == "iron") and (ore.amount or 0) > 0
                         and R.gatherers(id) > 0 and d2(tx, ty, ore.x, ore.y) >= 10^2
-                        and not covers_mine(towers, ore, offset) and R.drop_near(ore.x, ore.y, 3)
+                        and R.drop_near(ore.x, ore.y, 3)
                         and not R.danger_at(memory, ore.x, ore.y) and not R.enemy_near(ore.x, ore.y)
                         and ai.reach(tx, ty, ore.x, ore.y) then
                     local front = {id=id, ore=ore, x=2*ore.x-tx, y=2*ore.y-ty, home=d2(tx, ty, ore.x, ore.y)}
+                    front.covered = covers_mine(towers, ore, offset)
                     for _, enemy in ipairs(view.enemies or {}) do
                         if enemy.town_x and enemy.town_x >= 0 then
                             local d = d2(enemy.town_x, enemy.town_y, ore.x, ore.y)
@@ -684,12 +687,21 @@ function M.outpost_site(view, memory, class)
                             end
                         end
                     end
-                    sites[#sites + 1] = front
+                    -- A forward patch shortens the opponent's approach.
+                    -- A rear patch can still become a frequent raid target.
+                    local deaths = memory.army and memory.army.deaths
+                    local lost = deaths and deaths[(ore.x // 9)*1000 + ore.y // 9] or 0
+                    local close = front.distance and front.home >= 16^2
+                        and front.distance * 4 <= d2(tx, ty, front.x, front.y) * 3
+                    if front.covered == 0 or (reinforce and front.covered == 1 and (lost >= 2 or close)) then
+                        sites[#sites + 1] = front
+                    end
                 end
             end
         end
     end
     table.sort(sites, function(a,b)
+        if a.covered ~= b.covered then return a.covered < b.covered end
         if a.distance ~= b.distance then return a.distance < b.distance end
         if a.home ~= b.home then return a.home > b.home end
         return a.id < b.id
@@ -697,7 +709,7 @@ function M.outpost_site(view, memory, class)
     for i = 1, math.min(3, #sites) do
         local site = sites[i]
         local x, y = guard_ring(view, memory, class, site.ore, tx, ty, site)
-        if x then return x, y, site.id end
+        if x then return x, y, site.id, site.covered end
     end
 end
 
@@ -1092,16 +1104,42 @@ local function launch_room(x, y)
        and ai.tile(x - 3, y + 3) ~= nil and ai.tile(x + 3, y - 3) ~= nil
 end
 
--- Once a shoreline fails, a crew on one land mass can test the
--- next sites with one worker. ai.reach compares land mass IDs,
--- including the same nearest-land rule for the water tile.
-local function common_shore_crew()
-    local workers = M.available_citizens()
+-- Only check whether a worker could get to the proposed port. The
+-- final assignment still uses the nearest free citizen. Workers on
+-- the same tile have the same approach, even under a home alarm.
+local function shore_crew()
+    local workers, seen = {}, {}
+    for _, u in ipairs(M.available_citizens()) do
+        local col = seen[u.x]
+        if not col then
+            col = {}
+            seen[u.x] = col
+        end
+        if not col[u.y] and Dispatch.can_join(u.id, "repair", nil) then
+            col[u.y] = true
+            workers[#workers+1] = u
+        end
+    end
+    -- ai.reach compares land mass IDs. On one land mass, a single
+    -- representative can reject an inaccessible island for everyone.
     for i = 2, #workers do
         local a, b = workers[1], workers[i]
-        if not ai.reach(a.x, a.y, b.x, b.y) then return end
+        if not ai.reach(a.x, a.y, b.x, b.y) then return workers end
     end
-    return workers[1]
+    return workers, workers[1]
+end
+
+local function can_reach_port(memory, class, x, y, crew, lead)
+    local lands = footprint_lands(x, y, class)
+    if lead and not reaches(lead, x, y, lands) then return false end
+    local site = {type=class, x=x, y=y}
+    for _, u in ipairs(crew) do
+        if (lead or reaches(u, x, y, lands))
+                and (not memory.dispatch or R.travel_clear(memory, u, site, "build", true)) then
+            return true
+        end
+    end
+    return false
 end
 
 local function find_shore_site(view, memory, class)
@@ -1122,7 +1160,7 @@ local function find_shore_site(view, memory, class)
     -- existing docks if the wider spacing leaves only edge sites.
     local first_yard = class == C.navy_yard and #ai.units{type = C.navy_yard} == 0
     local asked, fallback, compact = 0, nil, nil
-    local lead
+    local crew, lead
     for _, s in ipairs(sites) do
         local x, y = s[1], s[2]
         local clearance = 76
@@ -1136,9 +1174,9 @@ local function find_shore_site(view, memory, class)
         if not near and ai.can_place(class, x, y) and not R.enemy_near(x, y) and not stalled_site(view, memory, class, x, y) then
             -- (the classic asks FindBuilderForTile at every site; the port at the first 48 placeable sites, for the
             -- step's budget)
-            if asked == 1 then lead = common_shore_crew() end
-            if (not lead or reaches(lead, x, y, footprint_lands(x, y, class)))
-                    and M.find_builder(memory, x, y, class) ~= nil then
+            if not crew then crew, lead = shore_crew() end
+            if #crew == 0 then break end
+            if can_reach_port(memory, class, x, y, crew, lead) then
                 if launch_room(x, y) then
                     if clearance > 75 then
                         return x, y

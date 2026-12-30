@@ -3088,14 +3088,22 @@ local function start_building(view, memory, req, epoch_queue)
     if #avail == 0 then
         return false
     end
-    local x, y, fid, help, post = req.x, req.y, nil, nil, nil
+    local x, y, fid, help, post, covered = req.x, req.y, nil, nil, nil, nil
     if req.backup_of then
         local original = R.unit(req.backup_of)
         if original and (original.built or original.hp > 1) then return true, "original_active" end
         x, y = B.find_granary_site(view, memory, true)
     elseif x == 0 and y == 0 then
+        local fallback
         if memory.spears and view.era >= ERA.stone and class == T.guard(view) and U.hire_for_jobs(memory) then
-            x, y, post = B.outpost_site(view, memory, class)
+            local extra = view.era >= ERA.copper and view.stock and view.stock.stone >= 2 * (U.cost(class).stone or 0)
+            x, y, post, covered = B.outpost_site(view, memory, class, extra)
+            -- A second tower at a forward mine must not displace
+            -- the first guard at a gate, another crew or a farm.
+            if covered == 1 then
+                fallback = {x, y, post}
+                x, y, post, covered = nil, nil, nil, nil
+            end
         else
             x = nil
         end
@@ -3105,6 +3113,9 @@ local function start_building(view, memory, req, epoch_queue)
         end
         if not x then x, y, fid = B.find_site(view, memory, class) end
         if not x and not req.guard then x, y, help = B.field_tower_site(view, memory, class) end
+        if not x and fallback then
+            x, y, post, covered = fallback[1], fallback[2], fallback[3], 1
+        end
     end
     if x == nil then
         -- New (AI_RESEARCH 8.88): a farm request with no farm foundation left is done. Its foundation was built by
@@ -3150,8 +3161,8 @@ local function start_building(view, memory, req, epoch_queue)
             local code, reason, n, id = P.send_crew(view, memory, ids, ai.build, class, x, y)
             if code ~= "ok" then return false, reason end
             if post then
-                print(string.format("classic_lua tower.outpost id=%d mine=%d site=%d,%d workers=%d",
-                    id, post, x, y, R.gatherers(post)))
+                print(string.format("classic_lua tower.outpost id=%d mine=%d site=%d,%d workers=%d covered=%d",
+                    id, post, x, y, R.gatherers(post), covered))
             elseif id and class:find("^b_guard_tower_") then
                 print(string.format("classic_lua tower.place id=%d site=%d,%d", id, x, y))
             end

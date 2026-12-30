@@ -1,7 +1,9 @@
 # Fifty economy and tactics trials that did not hold up
 
-**No change to Classic came out of these trials.** On 30 December 2026
-we played about 50 versions of the scripts against the current ones.
+**None of these economy and tactics trials changed Classic.** One later
+fix did: [a fleet now hunts a beaten opponent's last ships](#finishing-a-won-game).
+On 30 December 2026 we played about 50 versions of the scripts against
+the current ones.
 The best lead was 0.54 to 0.55 after 100 minutes on the first new
 maps. It was gone on the next maps and in 150-minute games. Read this
 before trying one of these ideas again.
@@ -144,12 +146,48 @@ towers 7%.
 
 ## Still open
 
-* **Finishing a won game.** In one traced game (`timing`, seed 2) Classic
-  led 133 soldiers to 1 at minute 100 and had not won. At minute 83 the
-  assault was held back by remembered towers and the limit of 48
-  soldiers. `close` relaxes both, and scores hardly moved on eight maps.
+* **Clearing a beaten town faster.** See the next section.
 * **The weaker army around minute 60** that comes with `hire`. A
   minimum army did not change it.
+
+## Finishing a won game
+
+In the saved games a side with five times the army strength and three
+times the citizens never went on to lose. But the wins took a median of
+21 more minutes, and 21 of the first 58 such 150-minute games were
+still open at the end. Nine of these positions replayed with traces
+show two causes.
+
+* **The army keeps stopping.** The main assault was out 43% of the
+  time. It spent the rest gathering 20 soldiers (18%), in the pause
+  between assaults (11%), walking home (9%) or waiting for a raid (7%).
+* **The last enemy can be afloat.** In 11 of 100
+  dominated 150-minute games the opponent lived at least four minutes
+  with no buildings and no workers on land, up to 32 minutes.
+
+**In the game now (`hunt`).** `M.beaten` in `strategy.lua` holds when one
+opponent is left, at least two ages behind an army of 50 or more, and
+the soldiers we know of have a third of our strength at most. The fleet of the island
+maps then works on every map, with four warships. In saved games a
+two-age lead with 50 soldiers came up in all 39 dominated games, and
+the leader had less than 1.5 times the strength in 5 of 70 cases.
+
+| Version | Maps | Score | Won / lost |
+| --- | ---: | ---: | ---: |
+| `hunt` | 20 | 0.501 ± 0.003 | 5 / 4 |
+| `mop`: `hunt`, and assaults without the pauses | 40 | 0.505 ± 0.004 | 6 / 6 |
+
+`hunt` does not make Classic stronger. It ends games that otherwise
+might not end: two replayed positions with only ships or boats left at
+minute 150 were won at 135 and 127. They were picked as the worst
+cases. `mop` led on its first 20 maps (0.511) and not on the next 20
+(0.499), so it stayed out. A first trigger based on the soldiers in
+sight fired in even games, because fog hides the rest.
+
+Clearing a town is still slow. One column of 20 to 30 soldiers does the
+work while 50 to 150 are in the field or at home. Several small parties
+with separate targets are the next thing to try. One quick version sent
+them out too early.
 
 ## Limits
 

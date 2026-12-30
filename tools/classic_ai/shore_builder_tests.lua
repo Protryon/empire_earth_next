@@ -61,4 +61,33 @@ workers[#workers].id = 1000
 assert(search() == 20)
 workers = {}
 assert(search() == nil)
+
+-- An alarm can make a reachable coast unsafe. Screen every starting
+-- tile once per candidate, even when many idle citizens share it.
+land[2] = 1
+for i = 1, 48 do land[10*i] = 1 end
+workers[1] = {id=999, x=1, y=10, action="idle"}
+for i = 2, 208 do
+    workers[i] = {id=i, x=1, y=10, action="idle"}
+end
+workers[209] = {id=1001, x=1, y=11, action="idle"}
+local routes, allow = 0, 0
+function R.travel_clear(_, w, b, kind, inspect)
+    assert(w.id ~= 999 and kind == "build" and inspect)
+    routes = routes + 1
+    return w.y == 11 and b.x == allow
+end
+local m = {t={epoch_count=1}, dispatch={}}
+R.begin_step(view)
+assert(B.find_site(view, m, T.C.dock) == nil)
+assert(routes == 96, "two distinct origins across 48 rejected sites")
+allow, routes = 480, 0
+assert(B.find_site(view, m, T.C.navy_yard) == 480 and routes == 96)
+assert(B.find_builder(m, 480, 20, T.C.navy_yard).id == 1001)
+-- Reservation of one worker must not hide a free worker on the tile.
+workers[2].y = 11
+workers[1].y = 11
+workers[209] = nil
+assert(B.find_site(view, m, T.C.navy_yard) == 480)
+assert(B.find_builder(m, 480, 20, T.C.navy_yard).id == 2)
 print("Classic shore builder choice ok")

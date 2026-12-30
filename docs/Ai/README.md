@@ -127,6 +127,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Stop sending replacement builders past an ambush on the road to a farm](CLASSIC_FIELD_ROUTES.md).
 * [Check whether unfinished fields can actually be staffed and when new granaries receive food](CLASSIC_FARM_CAPACITY.md).
 * [Test guard tower placement near busy granaries after a raid](CLASSIC_FIELD_TOWERS.md).
+* [Compare an early tower with sending the army to an outer worksite](CLASSIC_OUTER_FARMS.md).
 * [Follow berry settlements from the building order to the first food delivery](CLASSIC_BERRY_SETTLEMENTS.md).
 * [Check granary planting across two simulator builds](CLASSIC_FIELD_REPLAY.md).
 * [Diagnose a dock stuck on one fishing boat](CLASSIC_DOCK_LAUNCH.md).
@@ -146,13 +147,18 @@ their evidence. Each report links to its [result tables](results/).
 * [Track fewer repeated tree orders through to farm expansion](CLASSIC_CUTTER_TRANSFERS.md).
 * [Compare what the army and the next age cost together](CLASSIC_TRAINING_FORECAST.md).
 * [Pay for Musketeers and Grenadiers while the next age is pending](CLASSIC_GUN_UPGRADES.md).
+* [Track the guard left behind when a raid joins a larger army](CLASSIC_FORMATION_COMPLETION.md).
+* [Check whether a besieged town can send a worker to a Dock or Navy Yard](CLASSIC_PORT_CREWS.md).
+* [Check the cost of a burst of paid recruits at one building](CLASSIC_PAID_TRAINING.md).
 * [Check whether a town a full age ahead needs a larger home guard](CLASSIC_AGE_LEAD.md).
 * [Measure the metal that reached town after escorting a crew to a distant mine](CLASSIC_MINE_ESCORT.md).
 * [Follow the same workers after two deaths at a tree on 24 fresh maps](CLASSIC_MARKED_TREES.md).
 * [Find decisions that still run on a schedule](CLASSIC_STATE_STRATEGY.md).
 * [Follow the transfer of gold and iron sites in game seven](CLASSIC_GAME_7.md).
 * [Guard working metal sites facing a rival town](CLASSIC_OUTPOST_TOWERS.md).
+* [Reinforce forward or repeatedly attacked metal deposits after ordinary tower sites fail](CLASSIC_SECOND_TOWERS.md).
 * [Send a formed army from Copper when the town can cover it](CLASSIC_COLUMN_READINESS.md).
+* [Check when a land army should keep moving after a fight](CLASSIC_ATTACK_ROUTES.md).
 * [Check quarry staffing, earlier claims and second towers](CLASSIC_QUARRY_GUARDS.md).
 * [Measure changes of crew at contested metal deposits](CLASSIC_MINE_CONTROL.md).
 * [Upgrade worked mines while protecting the food needed for Copper](CLASSIC_WORKED_MINES.md).

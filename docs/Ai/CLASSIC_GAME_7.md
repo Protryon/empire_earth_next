@@ -17,6 +17,11 @@ Deliveries per assigned miner per minute were close for Blue and Yellow. Gold wa
 rates would account for about 5,500 of the 6,137 metal gap. That's a scale estimate.
 It assumes enough safe sites and says nothing about the cost of securing them.
 
+Yellow reported an open gold job in only two of 62 checks over those
+32 minutes. At 99.5 its two working sites were full and enemy influence
+blocked every other listed gold deposit. One site was omitted.
+See [the supply reports and the matched duels](CLASSIC_MINE_CONTROL.md#was-the-town-leaving-mines-empty).
+
 ## How the border moved
 
 * Yellow ordered a gold drop at (60,99) at 22.5 and an iron drop at (55,93) at 42.2.
@@ -37,7 +42,7 @@ It assumes enough safe sites and says nothing about the cost of securing them.
 
 ## Spending and combat
 
-Yellow bought eight Horsemen and eight War Elephants through one Stable in
+Yellow [bought eight Horsemen and eight War Elephants](CLASSIC_PAID_TRAINING.md) through one Stable in
 7.2 seconds around minute 75. That committed 1,120 gold and 1,440 food. Yellow
 requested Dark at 78.9 and paid at 95.8 with three gold left. At 102.1 it requested
 Middle holding just 13 gold and 17 iron. It never made that purchase.
