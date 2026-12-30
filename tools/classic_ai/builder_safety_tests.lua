@@ -285,6 +285,23 @@ reset()
 assert(not R.withdrawable(m,site(301,C.granary,47,51)))
 assert(not R.withdrawable(m,site(302,"b_wall_bronze",68,76)))
 
+-- Builders for two structures in the same street can be on the road
+-- together. Interleaved deaths still count against the correct order.
+reset()
+local range_a, range_b = site(312,C.barracks,68,76), site(313,C.temple,72,76)
+for i, b in ipairs({range_a, range_b, range_a}) do
+    worker(i)
+    assert(P.send_crew(view,m,{i},ai.repair,b.id)=="ok")
+end
+for i = 1,3 do
+    sample(i,57,59,20000*i)
+    lost(i,20000*i+500)
+end
+worker(4)
+step(69000)
+P.construct(view,m)
+assert(not units[312] and units[313])
+
 -- A University selected on top of a lost range would use the same
 -- dangerous approach. Pick a home alternative, allow builders already
 -- in the area and reopen long trips when the army holds the ground.
@@ -300,6 +317,9 @@ assert(planner(view,m,C.university,proposed)==51)
 local approach = {type=C.university,x=67,y=77}
 local home, local_builder = worker(1), worker(2,67,75)
 assert(not B.builder_clear(m,home,approach) and B.builder_clear(m,local_builder,approach))
+wall_safe = false
+assert(not B.builder_clear(m,local_builder,{type="wall",x=67,y=77}))
+wall_safe = true
 assert(B.builder_clear(m,home,{type=C.university,x=60,y=74}))
 for i=1,2 do
     units[i+3]={id=i+3,x=67,y=76,category="soldier",hp=80,hp_max=100,action="idle",attack=5}
@@ -312,6 +332,41 @@ local tower = site(101,require("classic_lua.tune").guard(m.cp),70,77,true)
 tower.attack, tower.range = 10,600
 step(910000)
 assert(B.builder_clear(m,home,approach))
+
+-- Game 7, Red. Use the reported order and loss times for the first
+-- two builders killed at each site. Approximate the last live samples
+-- with the death coordinates and assume the route looked safe on dispatch.
+-- The next pass must release each one-hit-point site instead of sending
+-- another distant worker. This isolates the policy from later combat.
+for _, record in ipairs({
+    {"b_guard_tower_bronze",63,68, {6191378,6213421,77,55}, {6360171,6428246,77,55}},
+    {C.temple,61,75, {6725730,6766086,82,55}, {6901324,6976716,75,55}},
+    {C.university,58,59, {6669765,6742488,77,55}, {6964575,7041625,76,55}},
+    {C.barracks,55,55, {6922536,6986851,77,55}, {6964575,7050631,76,55}},
+}) do
+    reset()
+    m.town_x, m.town_y, view.town_x, view.town_y = 100,50,100,50
+    m.cp.era, view.era = ERA.bronze, ERA.bronze
+    local class, x, y, a, b = table.unpack(record)
+    worker(1,100,50)
+    step(a[1])
+    assert(P.send_crew(view,m,{1},ai.build,class,x,y)=="ok",class)
+    local function first_loss()
+        sample(1,a[3],a[4],a[2]-100)
+        lost(1,a[2])
+    end
+    if b[1] >= a[2] then first_loss() end
+    worker(2,100,50)
+    step(b[1])
+    assert(P.send_crew(view,m,{2},ai.repair,200)=="ok",class)
+    if b[1] < a[2] then first_loss() end
+    sample(2,b[3],b[4],b[2]-100)
+    lost(2,b[2])
+    worker(3,100,50)
+    step(b[2]+3001)
+    P.construct(view,m)
+    assert(not units[200] and #orders==3 and orders[3].action=="delete",class)
+end
 
 -- A Granary and its farthest plots have different IDs. Two deaths on
 -- a nearly straight approach suppress far builders even without the

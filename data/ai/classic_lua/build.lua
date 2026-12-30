@@ -250,8 +250,8 @@ end
 -- Ordinary buildings keep their original selection rules. A recent
 -- ambush on the way to a distant job still permits short local trips.
 local function builder_range2(memory, b, active)
-    if not b.id and remote_blocked(memory, b.x, b.y) then return 8^2 end
     local kind = R.builder_kind(memory, b.type, b)
+    if kind ~= "wall" and not b.id and remote_blocked(memory, b.x, b.y) then return 8 ^ 2 end
     if not kind then return end
     if kind == "wall" then
         if not require("classic_lua.walls").safe_site(memory, b.x, b.y) then return -1 end

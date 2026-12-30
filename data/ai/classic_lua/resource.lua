@@ -1147,7 +1147,11 @@ local function failed_approach(memory, trip, now, site, recalled)
             hit.hold, prev.hold = true, true
             hit.expires, prev.expires = now + FIELD_REST_MS, now + FIELD_REST_MS
             if road then hit.road, prev.road = now + 120000, now + 120000 end
-            if same and road then table.remove(losses, i) end
+            -- Preserve the evidence for a different foundation on the
+            -- same road until we know whether its own crew succeeded.
+            if same and road and (not prev.site.id or prev.site.id == hit.site.id) then
+                table.remove(losses, i)
+            end
         end
     end
     if hit.hold then
