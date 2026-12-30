@@ -1760,7 +1760,7 @@ function M.land_jobs(view, memory)
     -- step, before the assignment pass takes its own snapshot.
     local assigned = ai.gatherers()
     local patches, fields, hunt, wood = 0, 0, 0, 0
-    local unguarded
+    local unguarded, worked
     local manual = not M.automatic_fields(memory)
     for _, c in ipairs(rm.centres) do
         if c.active then
@@ -1775,6 +1775,8 @@ function M.land_jobs(view, memory)
                     if state == "unguarded" and n == 0 and (u.kind == "gold" or u.kind == "iron") then
                         unguarded = unguarded or {}
                         unguarded[#unguarded+1] = u
+                    elseif n >= 3 and (u.kind == "gold" or u.kind == "iron") and d2(tx, ty, u.x, u.y) >= 10^2 then
+                        worked = true
                     end
                 end
             end
@@ -1812,7 +1814,7 @@ function M.land_jobs(view, memory)
             wood = math.max(wood, math.min(#rm.lists.wood, 4 * p.wood_slots))
         end
     end
-    return patches, fields, hunt, wood, unguarded
+    return patches, fields, hunt, wood, unguarded, worked
 end
 
 -- Capture the live ranges once for all three mineral surveys. A

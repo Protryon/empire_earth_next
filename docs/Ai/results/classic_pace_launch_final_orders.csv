@@ -1,0 +1,9 @@
+set_name,seed,seat,policy,equal_prefix,difference,side,command
+stuck,56004,2,previous,537,1565767,p2,garrison n=1 a=33554521 b=0 ids=160c3c10 first=33554549 result=ok reason=none
+stuck,56004,2,current,537,1565767,p2,delete n=1 a=0 b=0 ids=050c214d first=33554522 result=ok reason=none
+stuck,56117,2,previous,380,1657904,p1,gather n=1 a=54 b=0 ids=ee0b8d53 first=16777348 result=ok reason=none
+stuck,56117,2,current,380,1657904,p2,delete n=1 a=0 b=0 ids=ff0c17db first=33554524 result=ok reason=none
+stuck,56120,1,previous,637,1626680,p1,attack n=1 a=33554564 b=0 ids=010bab3c first=16777361 result=ok reason=none
+stuck,56120,1,current,637,1626680,p1,delete n=1 a=0 b=0 ids=6c0c53ad first=16777338 result=ok reason=none
+stuck,56323,1,previous,554,1534543,p2,gather n=1 a=101 b=0 ids=d00bcdde first=33554607 result=ok reason=none
+stuck,56323,1,current,554,1534543,p1,delete n=1 a=0 b=0 ids=420c118f first=16777296 result=ok reason=none

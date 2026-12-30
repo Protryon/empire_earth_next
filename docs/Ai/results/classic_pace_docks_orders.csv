@@ -1,0 +1,21 @@
+run,seed,seat,policy,equal_prefix,difference,side,command
+earlier,55808,1,previous,5109,3877057,p1,build n=1 a=36 b=16779406 ids=140eef25 first=16777890 result=ok reason=none
+earlier,55808,1,current,5109,3877057,p1,build n=1 a=36 b=16779406 ids=7f049296 first=16778519 result=ok reason=none
+earlier,55810,2,previous,6571,5695271,p2,build n=1 a=36 b=33557053 ids=7e0b4cc8 first=33554653 result=ok reason=none
+earlier,55810,2,current,6571,5695271,p2,build n=1 a=36 b=33557053 ids=850b57cd first=33554650 result=ok reason=none
+builders,55716,1,previous,4025,3972057,p1,build n=1 a=36 b=16778275 ids=810628bc first=16778257 result=ok reason=none
+builders,55716,1,current,4025,3972057,p1,build n=1 a=36 b=16778275 ids=f60ebfeb first=16777868 result=ok reason=none
+builders,55808,1,previous,9938,,,
+builders,55808,1,current,9938,,,
+builders,55810,2,previous,5767,5328989,p2,delete n=1 a=0 b=0 ids=7f0ce15b first=33555420 result=ok reason=none
+builders,55810,2,current,5767,5328989,p2,build n=1 a=36 b=33555422 ids=bd0baff5 first=33554578 result=ok reason=none
+builders,56120,1,previous,336,1104568,p1,build n=1 a=36 b=16777310 ids=730c5eb2 first=16777219 result=ok reason=none
+builders,56120,1,current,336,1104568,p1,build n=1 a=36 b=16777310 ids=740c6045 first=16777218 result=ok reason=none
+main,55716,1,previous,4025,3972057,p1,build n=1 a=36 b=16778275 ids=810628bc first=16778257 result=ok reason=none
+main,55716,1,current,4025,3972057,p1,build n=1 a=36 b=16778275 ids=f60ebfeb first=16777868 result=ok reason=none
+main,55808,1,previous,9676,5932790,p2,move n=1 a=65 b=83 ids=a2fd5c07 first=33556984 result=ok reason=none
+main,55808,1,current,9676,5932790,p1,repair n=1 a=16779862 b=0 ids=0d0bbe20 first=16777381 result=ok reason=none
+main,55810,2,previous,5767,5328989,p2,delete n=1 a=0 b=0 ids=7f0ce15b first=33555420 result=ok reason=none
+main,55810,2,current,5767,5328989,p2,build n=1 a=36 b=33555422 ids=bd0baff5 first=33554578 result=ok reason=none
+main,56120,1,previous,336,1104568,p1,build n=1 a=36 b=16777310 ids=730c5eb2 first=16777219 result=ok reason=none
+main,56120,1,current,336,1104568,p1,build n=1 a=36 b=16777310 ids=740c6045 first=16777218 result=ok reason=none
