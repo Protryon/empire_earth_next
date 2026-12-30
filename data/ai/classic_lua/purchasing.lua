@@ -2989,7 +2989,7 @@ local function stuck_docks(view, memory, first_boat)
     for _, id in ipairs(ai.units{type = C.dock, built = true}) do
         local u = R.unit(id)
         local t = u ~= nil and u.producing ~= nil and tree.byId[u.producing] or nil
-        if t and t.makes and (not first_boat or view.boats == 0 and t.makes == T.boat(view)) then
+        if t and t.makes and (not first_boat or t.makes == T.boat(view)) then
             seen[id] = true
             -- (by the class's category: a unit made is upgraded at once to the epoch's class of it)
             local k = ai.class(t.makes)
@@ -3023,8 +3023,10 @@ local function island_food(view, memory)
     if not require("classic_lua.ferry").water_map(memory) then
         -- A land start can still depend on fish. A dock that never
         -- launches its first boat can strand the town in Stone.
-        if view.era == ERA.stone and memory.spears and not memory.t.waterless
-                and (view.boats == 0 or rm.dock_prod) then
+        if view.era ~= ERA.stone or not memory.spears or memory.t.waterless or rm.first_launch then return end
+        if view.boats > 0 then
+            rm.first_launch, rm.dock_prod = true, nil
+        else
             stuck_docks(view, memory, true)
         end
         return
