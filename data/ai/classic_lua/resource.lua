@@ -1706,6 +1706,7 @@ function M.land_jobs(view, memory)
     -- step, before the assignment pass takes its own snapshot.
     local assigned = ai.gatherers()
     local patches, fields, hunt, wood = 0, 0, 0, 0
+    local unguarded
     local manual = not M.automatic_fields(memory)
     for _, c in ipairs(rm.centres) do
         if c.active then
@@ -1715,16 +1716,11 @@ function M.land_jobs(view, memory)
                     local n = assigned[id] or 0
                     local state = patch_status(memory, origin, c, u, n, limit)
                     patches = patches + (state == "open" and limit or math.min(n, limit))
-                    -- Report the empty mine that needs protection. Do not
-                    -- count its jobs until the guard can actually fire.
-                    if state == "unguarded" and n == 0 and view.era >= ERA.bronze
-                            and (u.kind == "gold" or u.kind == "iron") and view.stock[u.kind] < 1500 then
-                        local old = view.mine_claim
-                        local d = d2(tx, ty, u.x, u.y)
-                        if not old or view.stock[u.kind] < view.stock[old.kind]
-                                or view.stock[u.kind] == view.stock[old.kind] and d < d2(tx, ty, old.x, old.y) then
-                            view.mine_claim = u
-                        end
+                    -- Report empty metal patches separately. Their jobs
+                    -- stay closed until the site actually has cover.
+                    if state == "unguarded" and n == 0 and (u.kind == "gold" or u.kind == "iron") then
+                        unguarded = unguarded or {}
+                        unguarded[#unguarded+1] = u
                     end
                 end
             end
@@ -1762,7 +1758,7 @@ function M.land_jobs(view, memory)
             wood = math.max(wood, math.min(#rm.lists.wood, 4 * p.wood_slots))
         end
     end
-    return patches, fields, hunt, wood
+    return patches, fields, hunt, wood, unguarded
 end
 
 -- End-of-step snapshot. Read the same field exclusions and tower

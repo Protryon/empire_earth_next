@@ -204,17 +204,25 @@ if not arg[1] then
     assert(R.land_jobs(town, m)==6)
     do
         local D=require("classic_lua.dispatch")
+        local P=require("classic_lua.purchasing")
         local ready,assigned=D.mine_ready,ai.gatherers
         D.mine_ready=function() return false end
         town.stock.iron=1499
-        assert(R.land_jobs(town,m)==2 and not town.mine_claim)
+        local jobs,_,_,_,sites = R.land_jobs(town,m)
+        assert(jobs==2 and not sites)
         ai.gatherers=function()return {} end
-        assert(R.land_jobs(town, m)==0 and town.mine_claim.id==316)
-        town.mine_claim=nil
+        jobs,_,_,_,sites=R.land_jobs(town,m)
+        assert(jobs==0 and P.mine_to_claim(town,sites).id==316)
+        local gold={kind="gold",x=43,y=58}
+        town.stock.gold=1499
+        assert(P.mine_to_claim(town,{sites[1],gold})==gold)
+        town.stock.gold=1500
+        assert(P.mine_to_claim(town,{gold,sites[1]}).id==316)
+        town.stock.gold=nil
         town.stock.iron=1500
-        assert(R.land_jobs(town, m)==0 and not town.mine_claim)
+        assert(not P.mine_to_claim(town,sites))
         town.stock.iron,town.era=0,ERA.copper
-        assert(R.land_jobs(town, m)==0 and not town.mine_claim)
+        assert(not P.mine_to_claim(town,sites))
         town.stock.iron,town.era=nil,ERA.bronze
         D.mine_ready,ai.gatherers=ready,assigned
     end

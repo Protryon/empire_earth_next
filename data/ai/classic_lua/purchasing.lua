@@ -923,11 +923,29 @@ function P.wanted_citizens(view, memory)
     end)
 end
 
+-- Consider the most depleted stock first, then the nearest deposit.
+-- This is a candidate for this construction pass only.
+function P.mine_to_claim(view, sites)
+    if not sites or view.era < ERA.bronze then return end
+    local tx, ty = R.town(view)
+    if not tx then return end
+    local best, lowest, nearest = nil, 1500, nil
+    for _, site in ipairs(sites) do
+        local stock = view.stock[site.kind]
+        local distance = d2(tx, ty, site.x, site.y)
+        if stock < lowest or (best and stock == lowest and distance < nearest) then
+            best, lowest, nearest = site, stock, distance
+        end
+    end
+    return best
+end
+
 function P.wanted_citizens_now(view, memory)
     local cap = view.population_cap
     local share_limit = cap * worker_share(view, memory) // 1000
     if U.hire_for_jobs(memory) then
-        local patches, fields, hunt, wood = R.land_jobs(view, memory)
+        local patches, fields, hunt, wood, sites = R.land_jobs(view, memory)
+        view.mine_claim = P.mine_to_claim(view, sites)
         local jobs = patches + fields + hunt + wood
         -- workers() includes fishing boats. Losing one must not open a land job.
         local target = P.worker_target(share_limit, jobs, view.boats)
