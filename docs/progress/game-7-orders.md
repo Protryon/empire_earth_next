@@ -36,4 +36,3 @@ and `ids`. These fields describe the order's recipients. A building can
 still decline training if it cannot produce the requested unit.
 
 Run `cargo test -p ee_sim --lib -- multi_building_training` for the trace test.
-
