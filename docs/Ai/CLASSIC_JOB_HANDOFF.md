@@ -143,9 +143,10 @@ the eight development duels.
 
 Low had 184 land workers against 152 at 75 minutes. By minute 150
 it had spent 59,030 on military training against 49,186 for the
-unchanged town. It was still in Renaissance while the unchanged town
-had reached Imperial. The correction ended in Imperial with 177
-military losses against 272. Both the extra force and the amount
+unchanged town. It was still in Imperial while the unchanged town
+had reached Industrial. The correction ended in Industrial with 177
+military losses against 272. The [epoch numbers](../../data/db/epochs.yaml)
+start at zero for Prehistoric. Both the extra force and the amount
 left unused in stock are worth checking on more maps.
 
 ## Why hiring waited
