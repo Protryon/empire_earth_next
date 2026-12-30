@@ -132,3 +132,10 @@ to town first added one Yellow line at 108. It was abandoned under
 fire at 109.6. Keep both experimental. A better test is whether a
 guarded route closes before an enemy reaches the miners, how much
 stone it consumes and whether a gate lets the crew keep working.
+
+### Requested and departing soldiers
+
+[The land order trace](CLASSIC_COLUMN_READINESS.md#checking-a-playtest)
+shows four regular attack requests from each computer player. Red
+marched twice with a combined 22 soldier appearances, Yellow four
+times with 62. Count raids and other missions separately.

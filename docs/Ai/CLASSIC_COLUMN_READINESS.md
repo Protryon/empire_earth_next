@@ -422,3 +422,45 @@ not isolate the effect of a change in assignments.
 See [who worked the contested deposits](CLASSIC_MINE_CONTROL.md)
 after these attacks and how the result changed when the army aimed
 directly at an enemy drop site.
+
+## Checking a playtest
+
+The [column reader](../../tools/classic_ai/pilots/recovery/column_orders.py)
+follows each regular land attack with a commission in the log. Run it
+once per computer player. Omit the time limit to read to the end.
+
+```sh
+python3 -I tools/classic_ai/pilots/recovery/column_orders.py game.log --player 2 --through-ms 7200000
+```
+
+* `requested` is the size of the subgroup at the time of the order.
+  `held` counts soldiers already assigned and `slots` counts vacancies.
+  If the policy transfers spare troops later, `transferred` gives their
+  total and `guard` gives the minimum nearby reserve at transfer.
+* `wait_gun_ms` is the first report of a wait for artillery.
+  `release_ms` marks the end of recruitment when pending slots were
+  dropped. A filled group can still go back to defend home.
+* Count only a `sent` row as a departure. `soldiers` is the number
+  on the first actual march. The roster can span multiple log lines.
+  An open row lacks a recorded departure or cancellation by the cutoff.
+  A request already active before logging started cannot be reconstructed.
+* `orders` counts recorded attacks on a territory or location.
+  `rapid` counts changes of at least 12 tiles in at most 15 seconds.
+  `returns` counts those changes that immediately restore the preceding
+  target. A new order alone gives no measure of distance walked.
+
+For the [paired Copper comparison](results/classic_pace_columns_commissions.csv),
+the reader matched the independent roster and order checks for all
+788 requests in 96 seat observations. It recovered 504 departures with
+10,800 soldier appearances. The earlier policy sent 332 groups from
+398 requests. The new one sent 172 from 390, released 124 stalled
+formations, recalled 80 for home defense and released one with too
+few troops. Thirteen had no final decision observed. These counts
+exclude independent raids and pushes.
+
+See [the eight requests in Game 7](results/classic_pace_columns_playtest.csv)
+for an example from the older policy. Red ordered 79 and 90 soldiers
+and sent 12 and ten. Its two later orders have no recorded departure.
+Yellow ordered 52, 65, 93 and 121, then sent five, 12, 12 and 33.
+Red had three territory or location orders from two marching groups.
+Neither player produced a rapid reversal in this sample.
