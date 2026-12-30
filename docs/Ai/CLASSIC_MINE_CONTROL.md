@@ -118,16 +118,51 @@ The new crew was confirmed at 194.02, and orders for a settlement
 and a tower followed. The new settlement received its first reported
 delivery at 196.03.
 
-With ordinary orders, raid 43 had attacked a tower at (44, 44) at
-145.79. Raid 44 fired on its replacement. Group 40 marched toward
-(38, 45) at 152.49, then fired on the replacement together with
-raid 45. The enemy store fell at 155.6 and the tower at 155.9.
+With ordinary orders, raid 43 targeted a tower at (44, 44) at
+145.79 and first hit it at 146.13. Raid 44 hit its replacement four
+times. Group 40 marched toward (38, 45) at 152.49 and shared a
+target with raid 45 at 153.16. The enemy store fell at 155.6 and
+the tower at 155.9. The army landed 20 hits on the tower in the
+ten-minute window from raid 45's departure. The raid landed two.
 The new crew was confirmed at 159.52, **34.5 minutes earlier**.
 
-[Across 181 marches](results/classic_pace_control_overlap.csv), only
-five had newly dispatched raiders with artillery fire on the same
-fortification as the regular army within ten minutes. All six shared
-targets fell in those windows. The count is per march and can include
-overlapping windows. Test whether giving an already approved siege
-raid the regular army's first destination makes this happen more often.
-Keep the same checks on defense, reachability and withdrawal.
+## Does the second party get there in time?
+
+The `fort.volley` trace records a target selection. Check `combat hit`
+for damage credited to the departing soldiers. [Across 181 marches](results/classic_pace_control_overlap.csv),
+32 had a new siege raid in the next ten minutes. In five marches the
+groups selected the same fortification. All six such targets fell,
+but [both groups hit only three](results/classic_pace_control_damage.csv).
+Measure hits by original roster, including observed ID changes during
+upgrades. Start with departure, stop counting the raid on its release,
+and end the window ten minutes after the regular army marched or at
+the common sample. Windows from consecutive marches can overlap.
+
+Repeat the [eight seats with the most overlapping siege raids](results/classic_pace_control_rendezvous.csv)
+with one change. If a Bronze through Industrial raid already has
+artillery, try sending it to the destination of a land army with at
+least twelve troops and a gun attacking the same opponent. Preserve
+home checks, pauses, reachable terrain, independent retreats and
+worker tower responses. Prefer a column already firing or advancing
+through a breach. No extra soldiers are hired for this decision.
+
+The test produced [ten orders](results/classic_pace_control_orders.csv)
+in five seats. Four changed actual commands. Compare the first
+[matching rosters](results/classic_pace_control_pairs.csv) in those
+five games for ten minutes from the **raid's** departure. Both groups
+selected three common targets with ordinary orders and one with
+the change. They [both hit](results/classic_pace_control_impacts.csv)
+two and zero, respectively. The two groups together killed 103
+citizens and destroyed ten towers before the change, 105 and seven
+after. They lost 123 versus 126 soldiers. Raw exchange moved from
++4,705 to +4,140.
+
+On 55201 the original raiders first hit the replacement tower 180
+seconds after leaving. With the shared destination the tower was
+already gone at 149 seconds. Improving the army's own attack can
+reduce shared fire. Judge the whole operation too. The tested seats
+went from seven wins and one open game to six wins and two open.
+Confirmed mine gains fell from 18 to 13 and losses from three to two.
+Mean military exchange fell by 4,399, including a drop of 28,240
+on 55203. The median change was zero. Keep the independent orders.
+The stronger next test is to coordinate during assembly.
