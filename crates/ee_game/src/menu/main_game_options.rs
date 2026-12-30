@@ -85,6 +85,8 @@ impl Button {
 #[cfg(not(target_os = "unknown"))]
 pub trait OptionsHost {
     fn pause(&mut self);
+    /// Asynchronous hosts must balance a menu pause still in flight.
+    fn resume_pending_pause(&mut self) {}
     fn return_to_editor(&mut self);
     fn toggle_user_pause(&mut self);
     fn request_pause(&mut self);
@@ -207,7 +209,12 @@ fn load_scenario<H: OptionsHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::Wor
 #[cfg(not(target_os = "unknown"))]
 pub fn dispatch<H: OptionsHost + ?Sized>(h: &mut H, event: OptionsEvent, sim_world: &mut ee_sim::World) {
     match event {
-        OptionsEvent::ReturnToGame => h.close_screen(sim_world),
+        OptionsEvent::ReturnToGame => {
+            if single_player_host(h, sim_world) && !h.user_paused(sim_world) {
+                h.resume_pending_pause();
+            }
+            h.close_screen(sim_world);
+        }
         OptionsEvent::Resign => ask(h, event, sim_world),
         OptionsEvent::ResignYes => {
             h.resign();

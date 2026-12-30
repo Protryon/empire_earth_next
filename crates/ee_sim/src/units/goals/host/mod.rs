@@ -616,8 +616,12 @@ pub trait Host {
     }
     /// `unit->SetGatheredResource(NULL)`
     fn unit_drop_gathered(&mut self, unit: u32, sim_world: &mut crate::World);
+    /// A Shift order waits for any running goal or pending construction.
+    fn prepare_shifted_work(&mut self, unit: u32, sim_world: &mut crate::World) -> bool {
+        self.unit(unit, sim_world).is_some_and(|u| u.goal_kind.is_some())
+    }
     /// `EEWorkFarm(farm, unit)`
-    fn work_farm(&mut self, farm: u32, unit: u32, sim_world: &mut crate::World);
+    fn work_farm(&mut self, farm: u32, unit: u32, queued: bool, sim_world: &mut crate::World);
     /// `unit->SetGoal(goal, false, 0)`: the unit takes the goal
     fn unit_set_goal(&mut self, unit: u32, goal: GoalHandle, sim_world: &mut crate::World);
     /// Queue the group before retiring its goal and publishing completion.

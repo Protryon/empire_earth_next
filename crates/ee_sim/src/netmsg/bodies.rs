@@ -252,7 +252,7 @@ pub enum Order {
     Research { building: SavedUnitId, technology: TechnologyId, five: bool },
     SetAirportCommand { x: f32, y: f32, command: i32, target: Option<SavedUnitId>, queued: bool },
     SetRallyGoal { building: SavedUnitId, x: f32, y: f32, target: Option<SavedUnitId>, queued: bool },
-    SmartFarmers { target: SavedUnitId },
+    SmartFarmers { target: SavedUnitId, queued: bool },
     StopActiveGroup,
     UnloadTransport { x: i64, y: i64 },
 }
@@ -654,7 +654,7 @@ pub fn decode_order(m: &Record<'_>, message_type: Kind) -> Option<Order> {
             let (x, y) = m.point(1);
             Order::SetAirportCommand { x, y, command: m.i32(2), target: m.unit_or_none(3), queued: m.bool(4) }
         }
-        Kind::SmartFarmers => Order::SmartFarmers { target: m.unit(1) },
+        Kind::SmartFarmers => Order::SmartFarmers { target: m.unit(1), queued: m.bool(2) },
         Kind::StopActiveGroup => Order::StopActiveGroup,
         Kind::UnloadTransport => Order::UnloadTransport { x: m.i32(2) as i64, y: m.i32(3) as i64 },
         Kind::BuildGate => Order::BuildGate(m.gate_order()),

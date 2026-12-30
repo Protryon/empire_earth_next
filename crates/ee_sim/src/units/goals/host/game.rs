@@ -585,11 +585,24 @@ impl Host for GameHost<&dyn GameWorld> {
             sim_world,
         );
     }
-    fn work_farm(&mut self, farm: u32, unit: u32, sim_world: &mut crate::World) {
+    fn prepare_shifted_work(&mut self, unit: u32, sim_world: &mut crate::World) -> bool {
+        let handle = crate::units::ffi::UnitLookup::Live.resolve_in(sim_world, unit);
+        let Some(worker) = sim_world.units_mut().get_by_handle_mut(handle) else { return false };
+        let cx = &mut worker.complex;
+        // The first repair can still be waiting for the idle action, even
+        // before the worker has a goal. Include it in queue_and_refresh.
+        if !cx.citizen_build_queue.is_empty() {
+            cx.has_shift_queued_build = true;
+            return true;
+        }
+        cx.goal_state.is_some()
+    }
+    fn work_farm(&mut self, farm: u32, unit: u32, queued: bool, sim_world: &mut crate::World) {
         crate::units::uu_body::work_farm(
             &mut crate::units::uu_body::game::Game::for_owner(self.owner),
             farm,
             unit,
+            queued,
             sim_world,
         );
     }

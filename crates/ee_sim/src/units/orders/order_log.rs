@@ -102,7 +102,10 @@ fn tech(line: &mut String, w: &dyn OrderWorld, tech: TechnologyId, verb: &mut &'
 
 /// `EEPhysicsLogUnits`: " units=<n> classes=<name>:<count>,... ids=<id>,..." (the first 24 ids, then ",...").
 fn units(w: &dyn OrderWorld) -> String {
-    let all = w.group_units();
+    selection(w, &w.group_units())
+}
+
+fn selection(w: &dyn OrderWorld, all: &[Option<GroupUnit>]) -> String {
     let mut classes: BTreeMap<Vec<u8>, i64> = BTreeMap::new();
     let mut ids = String::new();
     for (i, u) in all.iter().enumerate() {
@@ -152,8 +155,12 @@ fn order_line(kind: Kind, m: &dyn OrderRecord, w: &dyn OrderWorld, time: u32, pl
                 rest.push_str(" queued=1");
             }
         }
-        Kind::GatherResource => {
-            verb = "gather";
+        Kind::GatherResource | Kind::SmartFarmers | Kind::RepairUnit => {
+            verb = match kind {
+                Kind::SmartFarmers => "farm",
+                Kind::RepairUnit => "repair",
+                _ => "gather",
+            };
             target(&mut rest, w, m.i32(1));
             if m.bool(2) {
                 rest.push_str(" queued=1");
@@ -164,10 +171,9 @@ fn order_line(kind: Kind, m: &dyn OrderRecord, w: &dyn OrderWorld, time: u32, pl
             tech(&mut rest, w, TechnologyId::new(m.i32(2)), &mut verb);
             let (x, y) = m.point(1);
             at(&mut rest, x, y);
-        }
-        Kind::RepairUnit => {
-            verb = "repair";
-            target(&mut rest, w, m.i32(1));
+            if m.bool(3) {
+                rest.push_str(" queued=1");
+            }
         }
         Kind::HaltSelectedGroup | Kind::StopActiveGroup => verb = "stop",
         Kind::LoadGarrison => {
@@ -288,6 +294,13 @@ fn order_line(kind: Kind, m: &dyn OrderRecord, w: &dyn OrderWorld, time: u32, pl
     let mut line = format!("EE-GAME {time} p{} order verb={verb}", player.raw());
     if group {
         line.push_str(&units(w));
+    } else if verb == "train" {
+        // The target identifies the production class. Training can visit
+        // multiple selected producers, including compatible building types.
+        let all = w.group_units();
+        if all.len() > 1 {
+            line.push_str(&selection(w, &all));
+        }
     }
     line.push_str(&rest);
     line.push('\n');

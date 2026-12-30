@@ -1089,8 +1089,12 @@ impl<G: SweepReads> Host for DryHost<'_, G> {
     fn unit_drop_gathered(&mut self, unit: u32, _sim_world: &mut crate::World) {
         self.log(DryEvent::DropGathered, &[unit]);
     }
-    fn work_farm(&mut self, farm: u32, unit: u32, _sim_world: &mut crate::World) {
-        self.log(DryEvent::WorkFarm, &[farm, unit]);
+    fn work_farm(&mut self, farm: u32, unit: u32, queued: bool, _sim_world: &mut crate::World) {
+        if queued {
+            self.log(DryEvent::WorkFarm, &[farm, unit, 1]);
+        } else {
+            self.log(DryEvent::WorkFarm, &[farm, unit]);
+        }
     }
     fn unit_set_goal(&mut self, unit: u32, goal: GoalHandle, _sim_world: &mut crate::World) {
         self.log(DryEvent::UnitSetGoal, &[unit, self.goal_of(goal.index()).constructor as u32]);

@@ -607,7 +607,7 @@ fn run_body(
             commands::build_unit(host, player, selection, c.technology, x as i64, y as i64, c.queued, sim_world)
         }
         SweepBody::SmartFarmers => {
-            commands::smart_farmers(host, player, selection, SavedUnitId::new(c.target as u32), sim_world)
+            commands::smart_farmers(host, player, selection, SavedUnitId::new(c.target as u32), c.queued, sim_world)
         }
         SweepBody::CastCalamity => commands::cast_calamity(
             host,
