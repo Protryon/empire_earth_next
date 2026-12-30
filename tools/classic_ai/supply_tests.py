@@ -17,6 +17,32 @@ def decision(ms, body):
 
 
 class SupplyTests(unittest.TestCase):
+    def test_guards_use_the_range_of_each_completed_armed_tower(self):
+        mine = "supply.mines kind=iron want=12 assigned=8 limit=6 from=10,12 sites=23:10,20:6:full/24:11,21:2:open"
+        cover = ("supply.guards class=tower price=148 stone=44 queued=1 count=5 "
+                 "towers=6:10,25:500:armed/7:7,16:500:armed/8:10,21:600:pending/9:11,20:500:idle/10:12,20:125:armed")
+        lines = [decision(30000, mine), decision(30000, cover)]
+        a, b = supply.guarded_mines(supply.records(lines, 2))
+        self.assertEqual((a["armed"], a["unfinished"], a["cover"], a["planned"]), (3, 1, 2, 1))
+        self.assertEqual((a["nearest"], a["distance_sq"], a["range"]), (10, 4, 125))
+        self.assertEqual((b["cover"], b["planned"]), (1, 1))
+        self.assertEqual((b["price"], b["stone"], b["queued"]), (148, 44, 1))
+
+    def test_missing_guard_trace_is_distinct_from_an_empty_tower_list(self):
+        mine = "supply.mines kind=gold want=6 assigned=2 limit=6 from=10,12 sites=19:10,20:2:open"
+        empty = "supply.guards class=tower price=175 stone=255 queued=0 count=0 towers=-"
+        lines = [decision(10, mine), decision(10, empty), decision(11, mine),
+                 decision(11, empty).replace("p2 ", "p1 ")]
+        empty_row, old = supply.guarded_mines(supply.records(lines, 2))
+        self.assertEqual(empty_row["cover"], 0)
+        self.assertEqual(list(empty_row), list(old))
+        self.assertIsNone(old["cover"])
+        self.assertIsNone(old["price"])
+        self.assertEqual(len(list(supply.mines(supply.records(lines, 2)))), 2)
+        for bad in [empty.replace("count=0", "count=1"), empty.replace("towers=-", "towers=1:2,3:500:unknown")]:
+            with self.assertRaises(ValueError):
+                list(supply.guarded_mines(supply.records([decision(10, mine), decision(10, bad)], 2)))
+
     def test_training_is_a_separate_decision_in_the_same_interval_only(self):
         hiring = ("labor.train sites=3 free=2 food=122 price=50 room=9 enabled=0 "
                   "training=1 pending=5 due=3 paid=1 alert=1 why=reserve_food")
