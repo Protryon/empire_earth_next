@@ -20,11 +20,35 @@ FIELDS = ("player", "order_ms", "order", "foundation", "site", "mine", "covered"
           "lost_ms", "built_at_loss")
 
 
+class TowerUpgrades:
+    """Only a logged swap can continue an order under a different ID."""
+
+    def __init__(self):
+        self.successors = {}
+        self.predecessors = set()
+
+    def add(self, seat, ms, data):
+        key = seat, int(data["old"])
+        new = seat, int(data["new"])
+        if key in self.successors or new in self.predecessors or key == new:
+            raise ValueError(f"conflicting tower upgrade for player {seat} at {ms}")
+        self.successors[key] = new
+        self.predecessors.add(new)
+
+    def chain(self, seat, uid, start, seen):
+        key = seat, uid
+        while key is not None:
+            if key in seen:
+                raise ValueError(f"repeated tower ID for player {seat} at {start}")
+            seen.add(key)
+            yield key
+            key = self.successors.get(key)
+
+
 def towers(lines, *, player=None, through_ms=None):
     """Use only explicit ID links. A rebuild on the same tile is a separate order."""
     orders = []
-    successors = {}
-    predecessors = set()
+    upgrades = TowerUpgrades()
     built = {}
     lost = {}
     hits = defaultdict(list)
@@ -42,12 +66,7 @@ def towers(lines, *, player=None, through_ms=None):
         if name == "combat hit":
             hits[seat, int(data["source"])].append(ms)
         elif name == "swap":
-            key = seat, int(data["old"])
-            new = seat, int(data["new"])
-            if key in successors or new in predecessors or key == new:
-                raise ValueError(f"conflicting tower upgrade for player {seat} at {ms}")
-            successors[key] = new
-            predecessors.add(new)
+            upgrades.add(seat, ms, data)
         elif name == "built":
             built.setdefault((seat, int(data["id"])), ms)
         elif name == "cp building.lost":
@@ -61,13 +80,9 @@ def towers(lines, *, player=None, through_ms=None):
     seen = set()
     for start, seat, name, data in orders:
         uid = int(data["id"])
-        key = seat, uid
         completed = first = loss = was_built = None
-        count = later = swaps = 0
-        while True:
-            if key in seen:
-                raise ValueError(f"repeated tower ID for player {seat} at {start}")
-            seen.add(key)
+        count = later = 0
+        for swaps, key in enumerate(upgrades.chain(seat, uid, start, seen)):
             if key in built and completed is None:
                 completed = built[key]
             if key in lost:
@@ -78,10 +93,6 @@ def towers(lines, *, player=None, through_ms=None):
                     later += int(key[1] != uid)
                     if first is None or at < first:
                         first = at
-            if key not in successors:
-                break
-            key = successors[key]
-            swaps += 1
         yield dict(player=seat, order_ms=start, order=name, foundation=uid, site=data["site"],
                    mine=data.get("mine"), covered=data.get("covered"), builder=data.get("builder"),
                    built_ms=completed, upgrades=swaps, last_id=key[1], first_hit_ms=first,
