@@ -215,6 +215,24 @@ run()
 assert(paid[1] == iron)
 run(15000)
 assert(paid[2] == gold)
+-- A full quarry can use Hafts even if no other stone patch is known.
+-- Do not reserve it ahead of iron, gold or emergency defense.
+for _, count in ipairs({5,6}) do
+    reset(0,0,0)
+    techs[iron].name, rm.lists.stone = "hafts_tech", ids(count)
+    run()
+    assert(#paid == (count == 6 and 1 or 0) and view.mining_cost == nil)
+end
+reset(0,6,0)
+techs[iron].name, rm.lists.stone = "hafts_tech", ids(9)
+run()
+assert(#paid == 1 and paid[1] == gold)
+run(15000)
+assert(paid[2] == iron)
+reset(0,0,0)
+techs[iron].name, rm.lists.stone = "windlass_tech", ids(6)
+run()
+assert(#paid == 0)
 local function bronze()
     reset(0,6,0)
     view.epoch, view.era, memory.civ = 3, ERA.bronze, {epoch_t=view.time}
