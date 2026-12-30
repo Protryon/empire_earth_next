@@ -1,0 +1,382 @@
+seed,seat,policy,sample_ms,group,order_ms,requested,age,enemy,release_ms,forming_ms,n,guns,composition,dead,lost,killed,exchange,citizens,towers,by_tower,guns_lost,gun_damage
+55401,2,current,6360005,29,4573853,35,4,1,5178167,604314,24,2,inf04_phalanx*9 gun_siege04_catapult*2 arch04_chariot_archer*4 inf04_short_sword*5 cav03_horseman*4,1,105,960,855,3,4,1,0,7118
+55402,2,previous,18000028,17,5153543,77,4,3,5282819,129276,30,2,inf04_javelin*17 gun_siege04_catapult*2 inf04_phalanx*11,30,2450,2220,-230,5,1,1,2,4279
+55402,2,previous,18000028,19,5297183,73,4,4,5797871,500688,39,2,inf04_phalanx*14 cav05_persian_cavalry*4 inf05_viking*13 inf05_barbarian*6 gun_siege04_catapult*2,39,3210,3130,-80,4,0,3,2,1879
+55402,2,previous,18000028,23,5799923,92,5,5,7170659,1370736,46,1,inf06_pikeman*17 gun_siege06_trebuchet*1 inf05_viking*12 inf05_pilum*16,14,980,880,-100,4,1,1,0,10409
+55402,2,previous,18000028,31,7954523,80,7,6,8862533,908010,30,3,arch06_long_bow*5 inf05_viking*1 inf07_arquebus*21 gun_siege06_trebuchet*3,30,3000,2205,-795,0,0,0,3,4429
+55402,2,previous,18000028,52,11273633,68,10,7,11967209,693576,30,1,gun_artillery10_artillery*1 inf11_marine*12 inf10_sniper*4 field_medic_11*3 inf10_machine_gun*10,13,2060,600,-1460,6,0,1,0,2773
+55402,2,previous,18000028,57,12340673,57,10,8,12613589,272916,29,6,inf11_marine*13 gun_artillery10_artillery*6 tank11_sherman*1 inf10_machine_gun*9,20,2620,5760,3140,8,3,4,0,53635
+55402,2,previous,18000028,78,14095133,38,11,9,14590691,495558,26,6,inf11_marine*14 tank12_m1a1*1 inf11_flame_thrower*5 gun_artillery10_artillery*6,14,1820,580,-1240,15,1,8,1,56167
+55402,2,previous,18000028,83,14690213,36,11,9,15027767,337554,24,0,a_helicopter_sea_king_12*6 inf11_bazooka_infantry*6 gun_at12_120mm_at_gun*1 tank12_m1a1*6 inf11_flame_thrower*5,18,2620,700,-1920,8,1,18,0,0
+55402,2,previous,18000028,88,15239123,22,11,9,15338645,99522,15,0,gun_at12_120mm_at_gun*3 tank12_m1a1*4 inf11_marine*3 a_helicopter_sea_king_12*3 inf11_flame_thrower*2,15,2305,180,-2125,44,0,12,0,0
+55402,2,previous,18000028,92,15362243,16,11,9,15435089,72846,12,2,inf11_marine*6 inf11_flame_thrower*3 a_helicopter_sea_king_12*1 gun_artillery10_artillery*2,6,675,890,215,7,0,4,0,11544
+55402,2,previous,18000028,96,15526403,14,11,9,15611561,85158,12,0,inf11_flame_thrower*2 inf11_marine*6 gun_at12_120mm_at_gun*2 a_helicopter_sea_king_12*2,9,940,0,-940,0,0,9,0,0
+55402,2,previous,18000028,100,15726473,23,11,9,15809579,83106,16,2,inf11_flame_thrower*3 inf11_marine*5 gun_artillery10_artillery*2 a_helicopter_sea_king_12*3 gun_at12_120mm_at_gun*3,10,1370,1700,330,15,0,6,0,5533
+55402,2,previous,18000028,105,16054793,24,11,9,16157393,102600,16,3,gun_artillery10_artillery*3 a_helicopter_sea_king_12*3 tank12_m1a1*2 inf11_marine*4 gun_at12_120mm_at_gun*1 inf11_flame_thrower*3,6,920,0,-920,2,1,4,1,32530
+55402,2,previous,18000028,108,16177913,17,11,9,16258967,81054,12,2,inf11_marine*5 gun_artillery10_artillery*2 tank12_m1a1*1 a_helicopter_sea_king_12*3 gun_at12_120mm_at_gun*1,0,0,180,180,31,0,0,0,6580
+55402,2,previous,18000028,111,16572923,24,11,9,16645769,72846,18,2,gun_artillery10_artillery*2 inf11_marine*6 tank12_m1a1*2 gun_at12_120mm_at_gun*1 a_helicopter_sea_king_12*3 inf11_flame_thrower*4,11,1745,720,-1025,108,0,0,1,18071
+55402,2,previous,18000028,114,17030108,19,11,9,17101676,71568,13,0,gun_at12_120mm_at_gun*5 inf11_marine*3 a_helicopter_sea_king_12*3 inf11_flame_thrower*2,12,1555,0,-1555,0,0,0,0,0
+55402,2,previous,18000028,118,17206508,24,11,9,17296220,89712,16,0,gun_at12_120mm_at_gun*5 inf11_marine*4 a_helicopter_sea_king_12*3 inf11_flame_thrower*4,13,1525,1040,-485,37,0,9,0,0
+55402,2,previous,18000028,121,17433308,22,11,10,17509916,76608,15,1,inf11_marine*8 gun_at12_120mm_at_gun*3 gun_artillery10_artillery*1 a_helicopter_sea_king_12*2 inf11_flame_thrower*1,,,,,,,,,
+55402,2,previous,18000028,124,17735708,28,11,10,17860700,124992,19,0,inf11_marine*10 tank12_m1a1*1 gun_at12_120mm_at_gun*3 a_helicopter_sea_king_12*2 inf11_flame_thrower*3,,,,,,,,,
+55402,2,current,18000028,17,5153543,77,4,3,5282819,129276,30,2,inf04_javelin*17 gun_siege04_catapult*2 inf04_phalanx*11,30,2450,2220,-230,5,1,1,2,4279
+55402,2,current,18000028,19,5297183,73,4,4,5797871,500688,39,2,inf04_phalanx*14 cav05_persian_cavalry*4 inf05_viking*13 inf05_barbarian*6 gun_siege04_catapult*2,39,3210,3130,-80,4,0,3,2,1879
+55402,2,current,18000028,23,5799923,92,5,5,7170659,1370736,46,1,inf06_pikeman*17 gun_siege06_trebuchet*1 inf05_viking*12 inf05_pilum*16,14,980,880,-100,4,1,1,0,10409
+55402,2,current,18000028,31,7954523,80,7,6,8824571,870048,30,2,arch06_long_bow*6 inf05_viking*5 inf07_arquebus*14 gun_siege06_trebuchet*2 cav07_royal_cuirassier_sword*3,25,2460,3800,1340,10,1,3,2,9148
+55402,2,current,18000028,35,8980523,78,8,6,9869039,888516,33,3,inf09_grenadier*18 gun_artillery08_bombard*2 inf08_hand_cannoneer*5 cav09_imperial_cuirassier_sword*3 inf08_sharpshooter*4 gun_siege09_serpentine_cannon*1,25,3950,3820,-130,8,1,0,3,14719
+55402,2,current,18000028,49,11263373,41,10,7,12033899,770526,28,1,inf11_marine*9 inf10_machine_gun*17 tank11_panzer*1 gun_artillery10_artillery*1,15,2380,6555,4175,11,1,5,0,12045
+55402,2,current,18000028,59,12540743,39,10,8,12727475,186732,26,0,inf10_machine_gun*7 inf11_marine*14 tank11_panzer*2 inf11_flame_thrower*3,26,3335,665,-2670,25,1,4,0,0
+55402,2,current,18000028,63,12730553,45,10,8,12930623,200070,29,0,inf11_marine*19 inf10_machine_gun*8 inf11_flame_thrower*2,8,1170,300,-870,29,1,3,0,0
+55402,2,current,18000028,71,13802723,51,11,8,14062301,259578,30,0,inf11_marine*19 inf11_flame_thrower*1 inf10_machine_gun*10,30,3465,2720,-745,8,0,4,0,0
+55402,2,current,18000028,78,14392673,37,11,9,14641991,249318,24,0,a_helicopter_sea_king_12*5 inf11_marine*18 inf11_flame_thrower*1,4,385,3385,3000,23,1,4,0,0
+55403,1,current,13170023,19,4730318,90,3,5,5583950,853632,30,4,gun_siege04_catapult*4 inf04_phalanx*25 arch03_simple_bowman*1,28,2640,780,-1860,8,0,4,4,4494
+55403,1,current,13170023,23,5658848,62,3,5,5691680,32832,42,4,gun_siege04_catapult*4 inf04_phalanx*38,41,3420,1080,-2340,8,0,9,4,4494
+55403,2,previous,13170023,17,3447516,71,3,3,4375835,928319,30,0,inf04_phalanx*4 inf02_sampson*2 arch03_simple_bowman*20 cav03_horseman*4,28,2250,625,-1625,14,0,16,0,0
+55403,2,previous,13170023,53,8481887,51,8,6,8625527,143640,40,2,inf09_grenadier*34 gun_siege09_serpentine_cannon*2 cav09_imperial_cuirassier_sword*4,0,0,3370,3370,9,2,0,0,18943
+55403,2,previous,13170023,60,9605357,21,9,6,10115279,509922,14,0,inf10_doughboy*6 inf10_machine_gun*8,7,1060,0,-1060,7,1,7,0,0
+55403,2,previous,13170023,63,10133747,29,9,6,10529783,396036,20,0,inf10_doughboy*9 inf10_machine_gun*11,20,2700,4305,1605,56,1,18,0,0
+55403,2,previous,13170023,66,10533887,27,10,6,10627253,93366,18,0,inf11_marine*5 inf10_machine_gun*12 inf11_flame_thrower*1,10,1565,80,-1485,9,0,10,0,0
+55403,2,previous,13170023,76,10913507,12,10,6,10921715,8208,12,0,inf10_machine_gun*7 inf11_marine*5,12,1660,350,-1310,43,0,11,0,0
+55403,2,previous,13170023,79,11010977,15,10,6,11120759,109782,12,0,inf10_machine_gun*3 inf11_marine*7 inf11_flame_thrower*2,12,1390,0,-1390,8,1,4,0,0
+55403,2,previous,13170023,123,11385467,18,11,6,12184721,799254,12,0,inf10_machine_gun*3 inf11_marine*7 inf11_flame_thrower*2,10,1130,1880,750,13,0,1,0,0
+55403,2,previous,13170023,130,12185747,20,11,6,12517145,331398,14,2,inf11_marine*7 inf11_flame_thrower*3 tank12_m1a1*2 gun_siege10_howitzer_cannon*2,0,0,1680,1680,31,3,0,0,23302
+55403,2,previous,13170023,135,12519197,16,11,6,12687461,168264,12,3,gun_siege10_howitzer_cannon*3 inf11_marine*3 inf11_flame_thrower*6,,,,,,,,,
+55403,2,current,13170023,17,3447516,71,3,3,4375835,928319,30,0,inf04_phalanx*4 inf02_sampson*2 arch03_simple_bowman*20 cav03_horseman*4,28,2250,625,-1625,14,0,16,0,0
+55403,2,current,13170023,24,4562567,43,5,4,5901497,1338930,29,3,gun_siege06_trebuchet*3 cav05_persian_cavalry*15 inf05_barbarian*7 inf06_pikeman*4,19,1800,4705,2905,9,1,7,1,13841
+55403,2,current,13170023,49,9451457,65,9,7,9934703,483246,32,4,inf09_grenadier*17 gun_siege09_serpentine_cannon*3 cav09_dragoon_gun*11 gun_artillery08_bombard*1,17,2170,3920,1750,30,2,8,1,50593
+55403,2,current,13170023,69,12826997,34,11,8,12979871,152874,25,0,a_helicopter_sea_king_12*4 inf12_heavy_mortar*15 inf11_flame_thrower*6,,,,,,,,,
+55403,2,current,13170023,76,12980897,30,11,8,13139927,159030,22,0,a_helicopter_sea_king_12*6 inf12_heavy_mortar*12 inf11_flame_thrower*3 tank12_leopard*1,,,,,,,,,
+55404,2,previous,9030056,17,4403537,28,3,2,5419277,1015740,24,2,arch04_chariot_archer*13 inf04_phalanx*6 inf04_javelin*2 arch04_elephant_archer*1 gun_siege04_catapult*2,14,1745,60,-1685,9,2,13,2,8840
+55404,2,previous,9030056,28,6106697,24,4,3,6438095,331398,18,2,arch04_elephant_archer*1 gun_siege04_catapult*2 inf04_phalanx*15,13,1260,600,-660,17,0,13,2,1729
+55404,2,previous,9030056,45,8050967,34,5,3,8083799,32832,27,2,inf06_pikeman*22 gun_siege04_catapult*2 arch06_long_bow*3,20,1710,600,-1110,9,1,16,2,117
+55404,2,current,9030056,17,4403537,28,3,2,5419277,1015740,24,2,arch04_chariot_archer*13 inf04_phalanx*6 inf04_javelin*2 arch04_elephant_archer*1 gun_siege04_catapult*2,14,1745,60,-1685,9,2,13,2,8840
+55404,2,current,9030056,28,6106697,24,4,3,6438095,331398,18,2,arch04_elephant_archer*1 gun_siege04_catapult*2 inf04_phalanx*15,13,1260,600,-660,17,0,13,2,1729
+55404,2,current,9030056,33,6450407,29,5,3,7369703,919296,20,1,inf05_barbarian*10 inf06_pikeman*7 gun_siege06_trebuchet*1 arch06_long_bow*1 cav05_cataphract*1,0,0,420,420,4,2,0,0,8320
+55404,2,current,9030056,38,7373807,18,5,3,8006849,633042,17,2,inf06_pikeman*15 gun_siege06_trebuchet*2,1,300,305,5,7,2,0,1,13734
+55405,1,previous,17340012,12,4222448,73,4,4,5590106,1367658,30,2,inf05_pilum*25 gun_siege04_catapult*2 arch04_elephant_archer*3,30,2950,465,-2485,1,0,0,2,565
+55405,1,previous,17340012,30,6079508,81,4,5,6354476,274968,30,3,inf05_pilum*17 inf04_phalanx*10 gun_siege04_catapult*3,30,2690,1510,-1180,0,0,0,3,1944
+55405,1,previous,17340012,34,6500168,67,4,5,6582248,82080,30,4,inf05_pilum*18 arch05_composite_bow*1 inf04_phalanx*7 gun_siege04_catapult*4,30,2950,1320,-1630,0,0,0,4,1517
+55405,1,previous,17340012,37,6700238,62,6,6,8224874,1524636,31,1,inf06_pikeman*6 gun_siege06_trebuchet*1 cav07_royal_cuirassier_sword*12 gun_spear06_balistae*4 inf07_arquebus*8,31,4020,2080,-1940,0,0,0,1,3150
+55405,1,previous,17340012,61,10229678,72,7,8,10405124,175446,35,3,inf08_musketeer*21 field_medic_imperial*1 inf08_hand_cannoneer*10 gun_siege07_basilisk_cannon*3,35,3725,1880,-1845,5,0,0,3,7247
+55405,1,current,17340012,12,4222448,73,3,4,4849334,626886,33,2,inf04_javelin*18 gun_siege04_catapult*2 inf04_phalanx*8 cav03_horseman*4 arch03_simple_bowman*1,33,2890,1990,-900,0,0,3,2,2498
+55405,1,current,17340012,18,4868828,75,4,4,5630120,761292,35,2,inf04_phalanx*30 gun_siege04_catapult*2 inf05_pilum*1 arch04_elephant_archer*2,0,0,250,250,0,0,0,0,85
+55405,1,current,17340012,41,7341488,94,6,6,7619534,278046,30,6,inf05_barbarian*4 arch06_long_bow*4 gun_siege06_trebuchet*6 inf07_arquebus*16,30,3640,2370,-1270,8,1,1,6,10432
+55405,1,current,17340012,47,7669808,82,6,6,8374670,704862,30,3,inf07_arquebus*27 gun_siege07_basilisk_cannon*3,30,3180,920,-2260,0,0,0,3,5057
+55405,2,previous,17340012,30,5606009,97,5,4,6306767,700758,30,0,inf05_pilum*2 cav05_persian_cavalry*9 inf05_viking*17 arch05_cross_bow*2,22,1750,1630,-120,0,0,10,0,0
+55405,2,previous,17340012,81,11905649,52,8,8,11926169,20520,39,4,gun_siege09_serpentine_cannon*3 gun_artillery08_bombard*1 inf09_grenadier*35,32,3660,1695,-1965,17,2,0,4,14693
+55405,2,previous,17340012,92,13034249,38,9,8,13101965,67716,26,1,inf10_machine_gun*6 inf10_doughboy*15 field_medic_11*3 inf09_partisan*1 gun_artillery10_artillery*1,25,3010,5175,2165,26,0,1,1,14657
+55405,2,previous,17340012,96,13131719,30,9,8,13176863,45144,20,0,inf10_machine_gun*14 inf10_doughboy*5 field_medic_11*1,20,3045,680,-2365,0,0,2,0,0
+55405,2,previous,17340012,107,13613939,27,9,8,13677551,63612,18,0,inf10_doughboy*4 inf10_machine_gun*12 field_medic_11*1 inf09_partisan*1,18,2685,0,-2685,0,0,5,0,0
+55405,2,previous,17340012,112,13680629,35,9,8,13765787,85158,24,0,inf10_doughboy*10 inf10_machine_gun*13 field_medic_11*1,24,3265,1320,-1945,20,0,6,0,0
+55405,2,previous,17340012,118,13819139,31,9,8,13968935,149796,21,0,inf10_doughboy*11 inf10_machine_gun*6 field_medic_11*1 inf09_partisan*3,21,2325,2320,-5,31,0,11,0,0
+55405,2,previous,17340012,125,14121809,23,9,8,14312645,190836,16,0,inf10_doughboy*11 inf10_machine_gun*5,16,1780,960,-820,5,1,6,0,0
+55405,2,previous,17340012,131,14337269,38,9,8,14514767,177498,26,0,inf10_doughboy*14 inf10_machine_gun*10 inf09_partisan*2,26,3080,2085,-995,27,1,16,0,0
+55405,2,previous,17340012,139,14768189,25,9,8,14865659,97470,17,1,inf10_machine_gun*10 field_medic_11*1 inf10_doughboy*5 gun_artillery10_artillery*1,0,0,2560,2560,21,0,0,0,12708
+55405,2,previous,17340012,143,14891309,27,9,8,15029819,138510,18,2,gun_artillery10_artillery*2 inf10_machine_gun*11 field_medic_11*4 tank10_a7v*1,2,360,940,580,5,4,0,0,21815
+55405,2,previous,17340012,153,15917309,16,9,8,16085573,168264,12,0,inf10_machine_gun*7 inf10_doughboy*5,12,1660,0,-1660,34,0,11,0,0
+55405,2,previous,17340012,158,16368749,12,10,8,16381061,12312,12,0,inf11_marine*1 inf10_machine_gun*11,12,2060,0,-2060,5,0,0,0,0
+55405,2,previous,17340012,162,16579079,12,10,8,16583183,4104,12,0,inf10_machine_gun*12,10,1800,0,-1800,29,0,10,0,0
+55405,2,previous,17340012,166,16763759,12,10,8,16765811,2052,12,0,inf10_machine_gun*11 tank10_mk_v*1,,,,,,,,,
+55405,2,current,17340012,30,5606009,97,5,4,6306767,700758,30,0,inf05_pilum*2 cav05_persian_cavalry*9 inf05_viking*17 arch05_cross_bow*2,22,1750,1630,-120,0,0,10,0,0
+55405,2,current,17340012,67,9576629,82,8,7,10528757,952128,30,3,cav09_imperial_cuirassier_sword*5 inf09_grenadier*22 gun_siege09_serpentine_cannon*3,22,2580,5115,2535,13,0,8,3,4633
+55405,2,current,17340012,70,10602629,111,8,7,10635461,32832,36,3,cav09_dragoon_gun*1 inf09_grenadier*32 gun_siege09_serpentine_cannon*3,30,3235,5805,2570,13,0,13,3,4248
+55405,2,current,17340012,72,10864259,86,8,7,11052017,187758,30,2,inf09_grenadier*23 gun_siege09_serpentine_cannon*2 inf08_halberdier*2 arch06_long_bow*1 arch05_cross_bow*1 cav09_imperial_cuirassier_sword*1,30,3030,3090,60,7,0,4,2,9229
+55405,2,current,17340012,110,15676199,68,11,11,16395425,719226,30,0,tank12_m1a1*20 inf11_flame_thrower*10,30,5450,585,-4865,20,1,11,0,0
+55405,2,current,17340012,120,16399529,62,11,11,16612937,213408,31,0,inf11_flame_thrower*10 inf11_marine*21,31,3130,1775,-1355,3,0,4,0,0
+55406,1,previous,4860050,35,4253228,12,4,1,4255280,2052,12,1,cav03_horseman*4 inf05_pilum*1 gun_siege04_catapult*1 inf04_phalanx*6,0,0,180,180,5,1,0,0,7061
+55406,1,current,4860050,35,4253228,12,4,1,4255280,2052,12,1,cav03_horseman*4 inf05_pilum*1 gun_siege04_catapult*1 inf04_phalanx*6,0,0,180,180,5,1,0,0,7061
+55407,1,previous,12420017,24,5444414,95,4,3,5460830,16416,35,2,inf05_pilum*24 arch05_composite_bow*2 gun_siege04_catapult*2 inf04_phalanx*7,35,2840,2490,-350,1,1,6,2,6467
+55407,1,previous,12420017,26,5464934,98,5,4,6502220,1037286,29,0,inf06_pikeman*12 cav05_persian_cavalry*7 arch05_cross_bow*10,16,1160,120,-1040,18,1,13,0,0
+55407,1,previous,12420017,37,6834644,79,6,5,7489232,654588,28,4,inf06_pikeman*4 gun_siege06_trebuchet*4 inf07_arquebus*20,16,1480,3480,2000,41,4,1,1,25061
+55407,1,previous,12420017,64,11574764,63,9,7,11756366,181602,29,2,inf09_grenadier*14 gun_siege09_serpentine_cannon*2 inf10_machine_gun*13,3,440,960,520,0,0,0,0,0
+55407,1,current,12420017,13,4110981,66,3,3,4594886,483905,30,0,inf04_javelin*24 arch03_simple_bowman*2 inf04_phalanx*1 cav03_horseman*3,16,1220,0,-1220,0,0,16,0,0
+55407,1,current,12420017,22,5110964,83,4,4,5479298,368334,30,2,gun_siege04_catapult*2 inf05_pilum*13 inf05_barbarian*11 inf04_phalanx*4,6,390,2280,1890,1,0,0,0,218
+55407,1,current,12420017,26,5480324,116,5,4,6069248,588924,30,2,inf05_barbarian*16 gun_siege04_catapult*2 arch06_long_bow*8 cav05_cataphract*2 inf06_pikeman*2,18,1810,3960,2150,4,3,6,2,9580
+55407,1,current,12420017,29,6070274,100,5,4,6289838,219564,29,0,inf06_pikeman*5 inf05_barbarian*15 arch06_long_bow*7 cav05_cataphract*2,18,1320,1860,540,12,0,11,0,0
+55407,1,current,12420017,35,6516584,72,5,4,6655094,138510,30,2,arch06_long_bow*20 inf05_barbarian*8 gun_siege06_trebuchet*2,15,1510,4420,2910,14,1,14,2,6590
+55407,1,current,12420017,38,7142444,66,6,4,7444088,301644,30,3,inf05_barbarian*5 inf06_pikeman*1 arch06_long_bow*7 gun_siege06_trebuchet*3 inf07_arquebus*14,18,1770,5870,4100,4,1,2,2,13358
+55407,1,current,12420017,64,11148974,34,8,4,11373668,224694,31,3,inf09_grenadier*28 gun_artillery08_bombard*3,0,0,860,860,13,3,0,0,29411
+55407,1,current,12420017,92,11995424,12,9,4,11997476,2052,12,0,inf10_doughboy*12,,,,,,,,,
+55407,1,current,12420017,97,12308354,12,9,4,12310406,2052,12,0,inf10_machine_gun*9 inf10_doughboy*3,,,,,,,,,
+55407,2,previous,18000028,23,4575905,98,3,4,5184323,608418,30,3,gun_siege04_catapult*3 inf04_phalanx*27,30,2520,1980,-540,6,0,5,3,1103
+55407,2,previous,18000028,66,11296205,94,7,8,11526029,229824,30,4,inf08_musketeer*26 gun_artillery08_bombard*2 gun_siege07_basilisk_cannon*2,9,720,280,-440,4,1,2,0,13085
+55407,2,previous,18000028,70,11680955,99,7,9,11713787,32832,37,4,inf08_musketeer*33 gun_siege07_basilisk_cannon*2 gun_artillery08_bombard*2,12,960,120,-840,4,1,1,0,13085
+55407,2,previous,18000028,72,11809205,79,7,9,11841011,31806,38,4,inf08_musketeer*31 cav07_royal_cuirassier_sword*1 field_medic_imperial*2 gun_artillery08_bombard*2 gun_siege07_basilisk_cannon*2,1,80,0,-80,5,1,1,0,12977
+55407,2,previous,18000028,110,16436465,58,11,11,17051276,614811,30,4,inf11_bazooka_infantry*4 tank12_m1a1*5 inf11_marine*15 gun_artillery10_artillery*4 inf11_flame_thrower*2,30,4470,815,-3655,13,2,4,4,25855
+55407,2,previous,18000028,118,17052284,65,11,11,17623820,571536,30,2,gun_at12_120mm_at_gun*5 gun_artillery10_artillery*2 aa10_stinger_soldier*5 tank12_m1a1*15 inf11_flame_thrower*3,,,,,,,,,
+55407,2,current,18000028,23,4575905,98,3,4,5184323,608418,30,3,gun_siege04_catapult*3 inf04_phalanx*27,30,2520,1980,-540,6,0,5,3,1103
+55407,2,current,18000028,66,11296205,94,7,8,11526029,229824,30,4,inf08_musketeer*26 gun_artillery08_bombard*2 gun_siege07_basilisk_cannon*2,9,720,280,-440,4,1,2,0,13085
+55407,2,current,18000028,70,11680955,99,7,9,11713787,32832,37,4,inf08_musketeer*33 gun_siege07_basilisk_cannon*2 gun_artillery08_bombard*2,12,960,120,-840,4,1,1,0,13085
+55407,2,current,18000028,72,11809205,79,7,9,11841011,31806,38,4,inf08_musketeer*31 cav07_royal_cuirassier_sword*1 field_medic_imperial*2 gun_artillery08_bombard*2 gun_siege07_basilisk_cannon*2,1,80,0,-80,5,1,1,0,12977
+55407,2,current,18000028,110,16436465,58,11,11,17051276,614811,30,4,inf11_bazooka_infantry*4 tank12_m1a1*5 inf11_marine*15 gun_artillery10_artillery*4 inf11_flame_thrower*2,30,4470,815,-3655,13,2,4,4,25855
+55407,2,current,18000028,118,17052284,65,11,11,17623820,571536,30,2,gun_at12_120mm_at_gun*5 gun_artillery10_artillery*2 aa10_stinger_soldier*5 tank12_m1a1*15 inf11_flame_thrower*3,,,,,,,,,
+55408,2,previous,7740032,22,4255793,71,3,2,4659011,403218,30,0,inf04_phalanx*18 inf04_javelin*12,27,1710,360,-1350,6,2,14,0,0
+55408,2,previous,7740032,27,4907303,62,5,4,6443225,1535922,30,2,gun_siege06_trebuchet*2 inf05_barbarian*14 arch05_cross_bow*14,2,270,2140,1870,82,6,1,0,26719
+55408,2,current,7740032,22,4255793,71,3,2,4659011,403218,30,0,inf04_phalanx*18 inf04_javelin*12,27,1710,360,-1350,6,2,14,0,0
+55408,2,current,7740032,27,4907303,62,5,4,6105671,1198368,30,2,gun_siege06_trebuchet*2 inf05_barbarian*14 arch05_cross_bow*6 inf04_javelin*4 cav04_war_elephant*2 arch04_chariot_archer*2,1,70,980,910,17,3,1,0,25599
+55408,2,current,7740032,36,6241103,76,5,4,6508889,267786,30,2,arch06_cavalry_archer*17 cav05_cataphract*11 gun_siege06_trebuchet*2,0,0,0,0,24,2,0,0,21625
+55409,1,previous,16740047,29,5663978,93,6,5,6512480,848502,30,3,inf05_barbarian*18 gun_siege04_catapult*3 inf05_viking*6 inf07_arquebus*3,28,2450,3460,1010,11,2,5,2,21885
+55409,1,previous,16740047,65,9270368,42,10,8,10528244,1257876,28,0,tank11_sherman*8 inf10_machine_gun*20,28,5200,2840,-2360,0,2,23,0,0
+55409,1,previous,16740047,72,10532348,34,10,8,10569284,36936,26,0,inf11_marine*19 tank11_sherman*6 tank11_panzer*1,26,2980,2520,-460,17,0,20,0,0
+55409,1,previous,16740047,77,10763198,29,10,8,10918124,154926,20,0,inf11_marine*19 inf11_flame_thrower*1,19,1585,840,-745,31,1,4,0,0
+55409,1,previous,16740047,81,10922228,24,10,8,11070998,148770,16,1,inf11_marine*11 tank11_panzer*2 gun_siege10_howitzer_cannon*1 inf11_flame_thrower*2,15,1770,1620,-150,11,0,4,1,2250
+55409,1,previous,16740047,85,11240288,44,10,8,11485502,245214,30,0,tank11_sherman*2 inf11_marine*22 inf11_flame_thrower*6,30,3030,240,-2790,2,0,1,0,0
+55409,1,previous,16740047,93,12435578,58,11,8,12636674,201096,42,1,inf11_marine*30 inf11_flame_thrower*9 a_helicopter_sea_king_12*2 gun_siege10_howitzer_cannon*1,28,3085,3685,600,21,2,14,1,16807
+55409,1,previous,16740047,101,12640778,37,11,8,12869576,228798,25,0,inf11_marine*16 inf11_flame_thrower*4 a_helicopter_sea_king_12*5,20,1860,885,-975,24,0,6,0,0
+55409,1,previous,16740047,105,13005008,49,11,8,13209182,204174,30,0,inf11_flame_thrower*6 a_helicopter_sea_king_12*5 inf11_marine*19,25,2390,600,-1790,45,1,14,0,0
+55409,1,previous,16740047,108,13251248,28,11,8,13444136,192888,19,0,inf11_marine*12 a_helicopter_sea_king_12*5 inf11_flame_thrower*1 tank12_leopard*1,14,1365,440,-925,22,0,5,0,0
+55409,1,previous,16740047,111,13446188,27,11,8,13601114,154926,18,1,tank12_leopard*2 a_helicopter_sea_king_12*5 inf11_marine*10 gun_siege10_howitzer_cannon*1,4,580,1500,920,15,1,3,1,17175
+55409,1,previous,16740047,114,13605218,28,11,8,13730390,125172,19,0,inf11_marine*12 a_helicopter_sea_king_12*5 inf11_flame_thrower*2,14,1250,1755,505,3,0,8,0,0
+55409,1,previous,16740047,117,14005358,26,12,8,14661998,656640,18,1,inf13_sentinel*8 a_helicopter_sea_king_12*5 inf11_flame_thrower*4 gun_siege10_howitzer_cannon*1,13,1560,3120,1560,16,0,2,1,21124
+55409,1,previous,16740047,120,14661998,20,12,8,15366860,704862,14,0,mech_hyperion*4 inf13_sentinel*6 mech_furies*4,14,3760,1395,-2365,16,0,7,0,0
+55409,1,previous,16740047,122,15369938,28,12,8,15690050,320112,19,4,inf13_sentinel*12 gun_siege13_paladin_cannon*4 mech_furies*1 mech_hyperion*2,2,160,2160,2000,32,4,0,0,84820
+55409,1,previous,16740047,125,15693128,29,12,8,15883964,190836,20,2,mech_hyperion*3 gun_siege13_paladin_cannon*2 inf13_sentinel*15,1,80,480,400,13,3,0,0,65094
+55409,1,current,16740047,16,4232708,59,4,3,4804190,571482,32,2,inf04_phalanx*15 inf05_pilum*3 arch04_chariot_archer*9 gun_siege04_catapult*2 cav03_horseman*2 inf05_barbarian*1,21,1750,3060,1310,7,1,2,0,5746
+55409,1,current,16740047,20,4853438,46,5,4,5770682,917244,31,2,inf05_barbarian*29 gun_siege04_catapult*2,0,0,0,0,0,0,0,0,0
+55409,1,current,16740047,38,6489908,69,6,5,6522740,32832,44,2,inf05_barbarian*38 inf06_pikeman*4 gun_siege04_catapult*2,44,3500,3200,-300,0,0,0,2,4122
+55409,1,current,16740047,47,7126028,60,7,6,7377398,251370,33,2,cav07_royal_cuirassier_sword*4 inf07_arquebus*14 cav06_knight*1 inf05_barbarian*10 arch04_chariot_archer*1 inf06_pikeman*1 gun_siege07_basilisk_cannon*2,33,3265,5435,2170,8,2,1,2,12527
+55409,1,current,16740047,58,8018648,70,7,6,8060714,42066,30,6,inf08_musketeer*4 inf09_elite_guard*13 gun_artillery08_bombard*3 gun_siege07_basilisk_cannon*3 inf05_barbarian*7,28,4435,3405,-1030,31,0,0,4,34557
+55409,1,current,16740047,61,8064818,73,7,6,8322344,257526,37,3,inf08_sharpshooter*12 inf08_musketeer*8 field_medic_imperial*1 inf08_hand_cannoneer*13 gun_siege07_basilisk_cannon*3,17,3955,5580,1625,21,3,0,3,18216
+55409,1,current,16740047,88,10911968,49,9,8,10946852,34884,30,0,inf10_machine_gun*11 inf10_doughboy*19,29,3420,2195,-1225,4,0,5,0,0
+55409,1,current,16740047,91,10947878,59,9,8,11119220,171342,30,1,inf10_doughboy*14 inf10_trench_mortar*11 inf10_machine_gun*4 gun_artillery10_artillery*1,29,3040,3920,880,4,1,2,1,12066
+55409,1,current,16740047,103,12020048,49,10,8,12233456,213408,30,2,gun_artillery10_artillery*2 inf10_machine_gun*8 inf11_marine*17 inf11_flame_thrower*3,17,1755,2380,625,1,1,0,0,10287
+55409,1,current,16740047,122,12497138,40,10,8,12529970,32832,31,5,inf11_marine*16 gun_artillery10_artillery*5 inf11_flame_thrower*2 tank11_panzer*1 inf10_machine_gun*7,31,5090,5860,770,2,1,0,5,32918
+55409,1,current,16740047,126,12533048,34,10,8,12962942,429894,23,0,inf10_machine_gun*9 inf10_trench_mortar*5 inf11_marine*8 inf10_sniper*1,23,2960,2580,-380,21,0,4,0,0
+55409,1,current,16740047,131,12963968,36,11,8,13281002,317034,24,0,inf11_marine*13 inf11_flame_thrower*4 tank12_leopard*1 inf10_machine_gun*6,24,2960,520,-2440,14,1,7,0,0
+55409,1,current,16740047,142,13282028,45,11,8,13564178,282150,30,3,tank12_leopard*7 gun_artillery10_artillery*3 inf12_heavy_mortar*17 inf11_flame_thrower*3,29,4735,5340,605,17,0,6,3,11780
+55409,1,current,16740047,146,13564178,37,11,8,13740650,176472,25,2,gun_artillery10_artillery*2 tank12_leopard*6 inf12_heavy_mortar*14 inf11_flame_thrower*3,10,1365,6380,5015,5,0,1,1,11171
+55409,1,current,16740047,150,13954058,32,12,8,14940044,985986,22,4,gun_artillery13_colossus*4 tank12_leopard*4 inf12_heavy_mortar*8 a_helicopter_sea_king_12*6,10,1340,4000,2660,24,0,1,0,40666
+55409,1,current,16740047,159,14944148,42,13,8,16353872,1409724,28,4,mech_furies*4 inf14_guardian*20 gun_artillery13_colossus*4,,,,,,,,,
+55409,2,previous,13590056,29,6089255,119,5,6,6450407,361152,31,1,inf06_pikeman*16 cav05_persian_cavalry*7 inf05_barbarian*3 inf05_viking*4 gun_siege06_trebuchet*1,31,2520,1050,-1470,1,0,0,1,2117
+55409,2,previous,13590056,36,7320455,123,6,7,7640567,320112,30,2,gun_siege06_trebuchet*2 inf06_pikeman*18 arch06_long_bow*3 inf07_arquebus*7,30,2450,860,-1590,10,0,8,2,16038
+55409,2,previous,13590056,44,8423405,99,6,8,8513693,90288,32,2,inf07_arquebus*26 cav07_royal_cuirassier_sword*4 gun_siege07_basilisk_cannon*2,11,920,0,-920,10,1,8,0,21154
+55409,2,current,13590056,20,5442875,120,4,4,5614217,171342,30,1,gun_siege04_catapult*1 inf04_phalanx*19 cav05_cataphract*1 arch04_elephant_archer*2 arch04_chariot_archer*3 arch05_composite_bow*2 arch05_cross_bow*2,29,2755,980,-1775,0,0,0,1,1606
+55409,2,current,13590056,25,5930225,122,4,5,5989733,59508,30,2,arch05_composite_bow*7 gun_siege04_catapult*2 cav05_cataphract*4 inf04_phalanx*17,17,1220,525,-695,0,0,0,0,85
+55409,2,current,13590056,28,6048215,119,4,5,6409367,361152,30,3,gun_siege04_catapult*3 inf04_phalanx*23 cav05_cataphract*3 arch05_composite_bow*1,21,1320,430,-890,0,0,3,0,235
+55409,2,current,13590056,39,7181945,79,6,8,8280791,1098846,30,3,gun_siege06_trebuchet*3 arch06_long_bow*10 inf05_viking*1 inf07_arquebus*16,30,2950,800,-2150,0,0,0,3,1983
+55410,1,previous,18000028,70,9708470,81,7,7,9711548,3078,32,2,inf07_arquebus*30 gun_siege07_basilisk_cannon*2,18,1960,1390,-570,6,1,0,2,11445
+55410,1,current,18000028,70,9708470,81,7,7,9711548,3078,32,2,inf07_arquebus*30 gun_siege07_basilisk_cannon*2,18,1960,1390,-570,6,1,0,2,11445
+55410,2,previous,9810044,40,7282493,82,5,5,7743167,460674,30,3,inf05_barbarian*18 inf06_pikeman*9 gun_siege06_trebuchet*3,2,140,0,-140,0,0,1,0,1251
+55410,2,current,9810044,6,2738595,36,3,3,5193557,2454962,24,0,inf02_sampson*15 cav03_horseman*7 inf04_phalanx*2,18,2230,260,-1970,0,1,2,0,0
+55410,2,current,9810044,38,7395353,69,6,4,7651853,256500,30,6,inf05_barbarian*6 arch06_long_bow_flaming*10 gun_siege06_trebuchet*6 cav07_royal_cuirassier_sword*1 inf07_arquebus*7,4,290,3580,3290,47,7,0,0,53472
+55411,1,previous,9900047,14,3530769,51,3,3,4553846,1023077,30,5,arch04_elephant_archer*4 arch04_chariot_archer*4 inf04_javelin*6 gun_siege04_catapult*5 cav03_horseman*11,2,210,610,400,0,0,2,0,0
+55411,1,previous,9900047,29,6087716,68,5,4,6694082,606366,30,5,arch06_long_bow*18 gun_spear06_balistae*1 inf05_barbarian*6 gun_siege06_trebuchet*5,19,1330,3700,2370,16,4,2,0,48822
+55411,1,current,9900047,14,3530769,51,3,3,4553846,1023077,30,5,arch04_elephant_archer*4 arch04_chariot_archer*4 inf04_javelin*6 gun_siege04_catapult*5 cav03_horseman*11,2,210,610,400,0,0,2,0,0
+55411,1,current,9900047,25,5846606,79,5,4,5873282,26676,35,5,arch06_long_bow*8 arch06_cavalry_archer*2 inf05_barbarian*9 inf05_pilum*1 cav05_cataphract*10 gun_siege06_trebuchet*5,15,1450,1790,340,11,3,5,0,31603
+55411,1,current,9900047,28,6021026,51,5,4,6112340,91314,27,6,arch06_long_bow*10 arch06_cavalry_archer*4 gun_siege06_trebuchet*6 gun_spear06_balistae*1 inf05_barbarian*5 cav06_knight*1,9,930,3600,2670,17,5,0,0,51523
+55411,1,current,9900047,30,6113366,54,6,4,6988544,875178,39,2,arch06_cavalry_archer*10 gun_spear06_balistae*2 inf05_barbarian*5 gun_siege06_trebuchet*2 arch06_long_bow*9 cav06_knight*5 inf06_longsword*2 inf07_arquebus*4,0,0,3710,3710,8,2,0,0,12122
+55411,1,current,9900047,62,9878786,12,10,4,9894176,15390,12,0,inf10_machine_gun*5 inf11_marine*4 inf05_barbarian*2 arch06_cavalry_archer*1,,,,,,,,,
+55411,2,current,11550026,18,3959288,85,3,3,4285547,326259,30,0,inf04_javelin*20 arch03_simple_bowman*1 cav03_horseman*5 inf04_phalanx*4,18,1470,1175,-295,2,0,4,0,0
+55411,2,current,11550026,25,4425083,97,4,4,5505461,1080378,30,2,gun_siege04_catapult*2 inf04_phalanx*13 arch04_chariot_archer*4 inf05_pilum*8 arch05_composite_bow*3,28,2395,840,-1555,0,2,1,2,9904
+55411,2,current,11550026,57,7892963,52,6,7,8384417,491454,21,2,inf07_arquebus*19 gun_siege07_basilisk_cannon*2,21,2200,550,-1650,0,0,0,2,3988
+55412,2,previous,7020008,17,4304015,66,3,2,4336847,32832,33,0,cav03_horseman*13 inf04_phalanx*20,27,2100,2130,30,4,0,7,0,0
+55412,2,previous,7020008,21,4437395,61,4,3,5154569,717174,30,2,inf04_phalanx*13 gun_siege04_catapult*2 inf04_short_sword*9 inf04_javelin*4 arch04_chariot_archer*2,1,300,945,645,10,2,0,1,7187
+55412,2,previous,7020008,28,5170985,35,5,3,6087203,916218,24,1,inf05_barbarian*7 inf06_pikeman*7 gun_siege06_trebuchet*1 cav05_persian_cavalry*6 arch05_cross_bow*3,5,460,865,405,14,1,3,0,7382
+55412,2,current,7020008,17,4304015,66,3,2,4336847,32832,33,0,cav03_horseman*13 inf04_phalanx*20,28,2160,2680,520,10,0,10,0,0
+55412,2,current,7020008,21,4437395,61,3,2,4660037,222642,30,2,inf04_phalanx*21 gun_siege04_catapult*2 cav03_horseman*6 inf01_rock_thrower*1,10,840,1540,700,1,1,9,1,5536
+55412,2,current,7020008,30,5725025,26,4,3,5874821,149796,18,2,gun_siege04_catapult*2 inf04_phalanx*7 arch05_composite_bow*8 cav05_cataphract*1,0,0,480,480,8,3,0,0,11026
+55412,2,current,7020008,33,6058475,23,5,3,6698699,640224,16,0,inf06_pikeman*11 arch06_cavalry_archer*5,,,,,,,,,
+55413,1,previous,11130050,16,4746734,70,4,4,5644484,897750,31,2,cav05_cataphract*8 inf04_phalanx*17 cav04_bronze_spear_cavalry*4 gun_siege04_catapult*2,31,3060,1485,-1575,1,0,1,2,1513
+55413,1,previous,11130050,21,5700914,75,4,4,6527870,826956,30,2,inf05_pilum*1 inf04_phalanx*15 gun_siege04_catapult*2 arch05_composite_bow*1 inf05_barbarian*8 inf05_viking*3,30,2410,480,-1930,2,0,1,2,2465
+55413,1,previous,11130050,34,6767954,88,5,4,7652366,884412,30,2,inf05_barbarian*28 gun_siege04_catapult*2,30,2560,3285,725,3,0,11,2,1187
+55413,1,previous,11130050,42,7758044,76,6,5,8117144,359100,54,1,arch06_long_bow*26 cav07_royal_cuirassier_sword*2 inf06_pikeman*18 gun_siege06_trebuchet*1 inf07_arquebus*7,45,3370,3630,260,20,2,30,1,4337
+55413,1,previous,11130050,50,8794304,47,6,5,9071324,277020,35,2,inf07_arquebus*33 gun_siege07_basilisk_cannon*2,10,800,3300,2500,11,3,2,0,21047
+55413,1,current,11130050,16,4746734,70,4,3,5516234,769500,30,0,cav05_cataphract*9 inf04_phalanx*17 cav04_bronze_spear_cavalry*4,27,2220,3395,1175,23,0,7,0,0
+55413,1,current,11130050,20,5516234,74,4,4,5818904,302670,30,2,cav05_cataphract*12 inf05_pilum*1 inf04_phalanx*15 gun_siege04_catapult*2,28,2770,2450,-320,10,0,9,2,2700
+55413,1,current,11130050,25,6080534,68,5,4,6674588,594054,30,1,inf06_pikeman*24 gun_siege06_trebuchet*1 inf05_viking*5,30,2090,1880,-210,6,0,3,1,1467
+55413,1,current,11130050,39,7116794,60,5,4,7339436,222642,30,3,arch06_cavalry_archer*3 gun_siege06_trebuchet*3 inf05_viking*20 arch06_long_bow*3 gun_spear06_balistae*1,30,3145,2595,-550,12,2,10,3,10306
+55413,1,current,11130050,43,7342514,57,5,5,7924256,581742,39,2,inf05_viking*35 arch06_cavalry_archer*2 gun_siege06_trebuchet*2,39,3260,280,-2980,0,0,9,2,4810
+55413,1,current,11130050,49,7927334,56,6,5,8249498,322164,41,2,inf06_pikeman*17 inf05_viking*17 inf05_barbarian*5 gun_siege06_trebuchet*2,41,3160,1750,-1410,1,0,10,2,1504
+55413,1,current,11130050,52,8250524,71,6,5,8847656,597132,30,4,inf07_arquebus*26 gun_siege07_basilisk_cannon*4,28,3280,4690,1410,34,4,1,4,23457
+55413,1,current,11130050,54,8850734,60,6,5,9394514,543780,30,5,inf07_arquebus*25 gun_siege07_basilisk_cannon*5,7,560,4230,3670,20,1,0,0,56782
+55413,1,current,11130050,62,10861694,12,7,6,10863746,2052,12,1,cav07_royal_cuirassier_sword*4 inf08_musketeer*7 gun_siege07_basilisk_cannon*1,,,,,,,,,
+55413,2,current,11430041,25,5672699,92,4,4,5978447,305748,30,2,gun_siege04_catapult*2 inf05_viking*11 inf05_pilum*7 arch04_chariot_archer*9 inf04_phalanx*1,5,420,480,60,2,0,0,0,0
+55413,2,current,11430041,37,6944939,124,4,5,6997265,52326,42,2,arch04_chariot_archer*22 inf05_viking*17 gun_siege04_catapult*2 inf05_pilum*1,7,735,1090,355,0,0,1,0,0
+55414,1,previous,12930053,26,5972804,97,4,5,6556598,583794,27,2,inf05_viking*24 cav05_cataphract*1 gun_siege04_catapult*2,27,2400,540,-1860,0,0,11,2,3419
+55414,1,previous,12930053,33,6732044,110,5,5,6875684,143640,29,0,inf05_viking*11 arch06_cavalry_archer*17 inf05_barbarian*1,17,1365,3060,1695,0,0,8,0,0
+55414,1,previous,12930053,36,7014194,88,5,6,7407152,392958,30,2,inf05_barbarian*15 gun_siege06_trebuchet*2 inf05_viking*13,19,1790,720,-1070,5,1,17,2,8876
+55414,1,previous,12930053,41,7409204,76,6,6,7772408,363204,50,2,inf05_viking*30 inf05_barbarian*7 gun_siege06_trebuchet*2 inf07_arquebus*11,50,4070,1060,-3010,1,1,2,2,20663
+55414,1,previous,12930053,94,12549464,87,9,9,12581270,31806,35,0,inf10_doughboy*35,,,,,,,,,
+55414,1,previous,12930053,99,12585374,73,9,9,12617180,31806,67,5,inf10_doughboy*35 inf10_machine_gun*13 field_medic_11*11 gun_siege10_howitzer_cannon*5 inf08_sharpshooter*2 gun_cannon09_bronze_cannon*1,,,,,,,,,
+55414,1,current,12930053,26,5972804,97,4,5,6453998,481194,30,2,inf05_viking*16 cav05_cataphract*1 gun_siege04_catapult*2 inf04_short_sword*3 arch04_chariot_archer*5 inf04_javelin*3,30,2755,1005,-1750,3,0,1,2,5563
+55414,1,current,12930053,33,6685874,100,5,5,6843878,158004,41,0,inf05_viking*27 inf05_pilum*12 arch05_cross_bow*1 cav05_persian_cavalry*1,41,3040,2060,-980,2,0,15,0,0
+55414,1,current,12930053,44,7711874,86,6,6,7987868,275994,26,2,inf07_arquebus*18 gun_siege07_basilisk_cannon*2 gun_cannon07_culverin_cannon*1 inf05_viking*4 inf06_pikeman*1,19,1980,2495,515,2,1,0,2,6314
+55414,1,current,12930053,57,9343214,62,8,6,9529946,186732,30,3,inf09_grenadier*10 field_medic_imperial*3 inf08_hand_cannoneer*4 gun_cannon09_bronze_cannon*1 inf05_viking*2 inf08_halberdier*2 cav09_imperial_cuirassier_sword*4 gun_siege09_serpentine_cannon*3 arch06_cavalry_archer*1,22,2470,520,-1950,67,0,0,1,16241
+55414,1,current,12930053,66,10830914,39,9,8,11022776,191862,26,6,inf10_doughboy*14 gun_artillery10_artillery*6 field_medic_11*2 inf10_machine_gun*4,12,1060,1660,600,28,1,1,0,59278
+55414,1,current,12930053,70,11025854,50,10,9,11724560,698706,30,6,field_medic_11*4 gun_artillery10_artillery*6 inf11_marine*13 inf10_sniper*2 inf10_machine_gun*5,20,2540,2250,-290,16,2,6,0,56206
+55414,1,current,12930053,73,11728664,43,10,9,11921552,192888,29,6,inf11_marine*20 inf11_flame_thrower*3 gun_artillery10_artillery*6,12,960,1540,580,19,1,11,0,62807
+55414,1,current,12930053,76,12144194,23,10,9,12450968,306774,16,1,inf11_marine*14 inf11_flame_thrower*1 gun_artillery10_artillery*1,,,,,,,,,
+55414,2,previous,13140041,14,4454837,61,3,3,5332067,877230,30,2,inf04_phalanx*21 arch04_chariot_archer*2 inf04_javelin*5 gun_siege04_catapult*2,9,635,1135,500,5,1,2,0,5777
+55414,2,previous,13140041,48,8666567,97,6,7,8699399,32832,34,3,gun_siege07_basilisk_cannon*3 cav07_royal_cuirassier_sword*3 inf07_arquebus*28,19,1560,3910,2350,12,1,0,0,26450
+55414,2,previous,13140041,59,9861857,103,7,7,9929573,67716,36,2,inf08_sharpshooter*1 cav07_royal_cuirassier_sword*4 gun_artillery08_bombard*1 inf08_musketeer*29 gun_siege07_basilisk_cannon*1,25,2000,2215,215,2,1,0,0,20148
+55414,2,previous,13140041,61,10010627,107,7,7,10022939,12312,35,2,gun_siege07_basilisk_cannon*1 cav07_royal_cuirassier_sword*4 gun_artillery08_bombard*1 inf08_musketeer*29,25,2000,2215,215,6,1,0,0,24673
+55414,2,current,13140041,14,4454837,61,3,3,5198687,743850,30,2,inf04_phalanx*21 arch04_chariot_archer*2 inf04_javelin*4 gun_siege04_catapult*2 cav03_horseman*1,3,180,360,180,6,0,3,0,4105
+55414,2,current,13140041,20,5598827,73,5,4,6332417,733590,30,1,cav05_cataphract*5 inf04_phalanx*17 gun_siege04_catapult*1 inf05_pilum*4 cav05_persian_cavalry*2 arch06_cavalry_archer*1,24,2105,1775,-330,5,1,1,1,4789
+55414,2,current,13140041,25,6563267,120,5,5,6891587,328320,36,2,inf04_phalanx*24 arch06_cavalry_archer*6 cav05_cataphract*4 gun_siege06_trebuchet*2,36,3150,1150,-2000,10,1,3,2,13644
+55414,2,current,13140041,34,7917587,134,7,8,9225737,1308150,30,3,inf07_arquebus*27 gun_siege07_basilisk_cannon*3,25,2520,6285,3765,12,0,0,2,22222
+55415,1,previous,8520020,26,5638328,76,6,4,6401672,763344,30,3,inf05_pilum*14 inf04_phalanx*9 gun_siege06_trebuchet*3 cav05_persian_cavalry*3 inf05_viking*1,30,2820,4980,2160,9,3,3,3,12158
+55415,1,previous,8520020,46,8439308,38,8,4,8464958,25650,30,3,cav09_imperial_cuirassier_sword*4 inf09_grenadier*23 gun_siege09_serpentine_cannon*3,,,,,,,,,
+55415,1,current,8520020,26,5638328,76,5,4,5856866,218538,30,3,inf05_pilum*14 inf04_phalanx*9 gun_siege06_trebuchet*3 cav05_cataphract*4,24,2020,6685,4665,8,2,2,1,15051
+55415,1,current,8520020,29,6182108,51,6,4,6865424,683316,30,2,cav07_royal_cuirassier_sword*11 inf04_phalanx*9 gun_siege06_trebuchet*2 inf07_arquebus*7 arch06_cavalry_archer*1,4,345,2950,2605,12,2,3,0,12493
+55415,2,previous,9540035,21,5060177,92,4,5,5669621,609444,30,2,gun_siege04_catapult*2 inf04_phalanx*24 cav03_horseman*3 arch04_chariot_archer*1,26,1845,850,-995,1,1,1,1,4860
+55415,2,current,9540035,21,5060177,92,4,5,5669621,609444,30,2,gun_siege04_catapult*2 inf04_phalanx*24 cav03_horseman*3 arch04_chariot_archer*1,26,1845,850,-995,1,1,1,1,4860
+55416,1,previous,18000028,36,6377048,63,4,4,6592508,215460,30,4,inf05_pilum*15 gun_siege04_catapult*4 cav05_cataphract*11,30,3570,1330,-2240,9,3,1,4,10196
+55416,1,previous,18000028,40,6613028,54,5,4,7261460,648432,43,1,cav05_cataphract*19 inf05_pilum*3 arch06_long_bow_flaming*9 gun_siege06_trebuchet*1 cav05_persian_cavalry*7 inf05_barbarian*4,7,660,1790,1130,0,0,0,0,3972
+55416,1,previous,18000028,50,7264538,38,5,4,8213588,949050,26,2,inf05_barbarian*7 arch06_cavalry_archer*13 inf05_pilum*4 gun_siege06_trebuchet*2,12,1475,1650,175,8,2,3,2,11121
+55416,1,previous,18000028,55,8213588,48,6,4,8648612,435024,43,2,arch06_cavalry_archer*33 inf05_barbarian*8 gun_siege06_trebuchet*2,14,1525,980,-545,5,0,6,1,423
+55416,1,previous,18000028,77,10747808,71,7,6,10895552,147744,30,2,gun_siege07_basilisk_cannon*2 inf08_musketeer*24 cav07_royal_cuirassier_sword*4,30,3080,1730,-1350,0,1,1,2,14717
+55416,1,current,18000028,26,4838048,51,3,3,5157134,319086,30,4,inf04_javelin*16 gun_siege04_catapult*4 inf04_phalanx*2 cav03_horseman*8,30,3400,2205,-1195,3,2,5,4,11917
+55416,1,current,18000028,45,6459128,39,5,4,7288136,829008,26,2,gun_siege06_trebuchet*2 cav05_cataphract*14 inf05_viking*1 arch05_cross_bow*9,26,4150,4055,-95,4,2,2,2,16064
+55416,1,current,18000028,48,7290188,62,5,4,8154080,863892,30,2,inf05_viking*9 arch06_cavalry_archer*8 arch06_long_bow_flaming*11 gun_siege06_trebuchet*2,17,1755,1265,-490,7,2,6,2,13329
+55416,1,current,18000028,58,9157508,45,7,6,10540556,1383048,30,5,inf08_musketeer*10 cav07_royal_cuirassier_sword*4 gun_siege07_basilisk_cannon*5 inf05_viking*1 arch06_cavalry_archer*9 cav06_knight*1,30,4115,1070,-3045,4,2,0,5,18035
+55416,1,current,18000028,70,10542608,57,7,6,10761146,218538,35,2,inf08_musketeer*14 field_medic_imperial*4 inf08_hand_cannoneer*15 gun_siege07_basilisk_cannon*2,14,1380,3470,2090,8,0,1,1,11498
+55416,1,current,18000028,75,10783718,68,7,6,11026880,243162,32,2,cav07_carabineers_gun*8 inf08_musketeer*22 gun_siege07_basilisk_cannon*2,32,3520,2770,-750,10,0,3,2,11132
+55416,2,previous,18000028,28,5110451,104,4,4,6253415,1142964,30,2,cav03_horseman*10 arch04_chariot_archer*8 inf04_javelin*10 gun_siege04_catapult*2,25,2560,3345,785,1,0,0,1,134
+55416,2,previous,18000028,71,13092731,79,7,7,13315373,222642,33,1,inf08_musketeer*23 gun_siege07_basilisk_cannon*1 inf08_sharpshooter*9,33,4880,2895,-1985,5,0,0,1,590
+55416,2,current,18000028,28,5110451,104,4,4,6253415,1142964,30,2,cav03_horseman*10 arch04_chariot_archer*8 inf04_javelin*10 gun_siege04_catapult*2,25,2560,3345,785,1,0,0,1,134
+55416,2,current,18000028,71,13092731,79,7,7,13315373,222642,33,1,inf08_musketeer*23 gun_siege07_basilisk_cannon*1 inf08_sharpshooter*9,33,4880,2895,-1985,5,0,0,1,590
+55417,1,previous,8310032,28,5806592,93,3,7,7003934,1197342,30,4,gun_siege04_catapult*4 cav03_horseman*2 inf04_phalanx*24,30,2880,80,-2800,0,0,0,4,1404
+55417,1,current,8310032,28,5806592,93,3,7,7003934,1197342,30,4,gun_siege04_catapult*4 cav03_horseman*2 inf04_phalanx*24,30,2880,80,-2800,0,0,0,4,1404
+55417,2,previous,8310032,17,4134986,63,3,2,4535891,400905,34,2,inf04_phalanx*23 arch04_chariot_archer*7 arch04_elephant_archer*2 gun_siege04_catapult*2,28,2430,3350,920,9,0,1,2,1322
+55417,2,previous,8310032,31,6089255,61,7,3,6926471,837216,30,5,inf05_barbarian*6 gun_siege06_trebuchet*5 inf07_arquebus*19,5,360,7015,6655,26,9,4,0,22902
+55417,2,previous,8310032,42,7274285,49,7,3,7572851,298566,36,2,inf08_musketeer*29 inf08_hand_cannoneer*5 gun_siege07_basilisk_cannon*2,0,0,640,640,6,1,0,0,17378
+55417,2,current,8310032,17,4134986,63,3,2,4535891,400905,34,2,inf04_phalanx*23 arch04_chariot_archer*7 arch04_elephant_archer*2 gun_siege04_catapult*2,28,2430,3350,920,9,0,1,2,1322
+55417,2,current,8310032,31,6089255,61,7,3,6926471,837216,30,5,inf05_barbarian*6 gun_siege06_trebuchet*5 inf07_arquebus*19,5,360,7015,6655,26,9,4,0,22902
+55417,2,current,8310032,42,7274285,49,7,3,7572851,298566,36,2,inf08_musketeer*29 inf08_hand_cannoneer*5 gun_siege07_basilisk_cannon*2,0,0,640,640,6,1,0,0,17378
+55418,1,previous,12210029,18,4352750,48,3,4,5811722,1458972,30,2,inf04_javelin*21 arch04_chariot_archer*7 gun_siege04_catapult*2,30,2805,865,-1940,0,0,0,2,8836
+55418,1,previous,12210029,30,5860970,74,4,4,6212888,351918,65,2,inf04_phalanx*50 inf04_short_sword*11 gun_siege04_catapult*2 inf05_pilum*2,20,1200,245,-955,3,0,4,0,0
+55418,1,previous,12210029,47,7671860,86,6,7,7755992,84132,30,2,gun_siege06_trebuchet*2 inf06_pikeman*10 inf05_barbarian*17 inf07_arquebus*1,0,0,0,0,0,0,0,0,0
+55418,1,previous,12210029,60,8908190,85,7,8,8941022,32832,48,2,inf08_musketeer*35 gun_siege07_basilisk_cannon*2 cav07_carabineers_gun*10 field_medic_imperial*1,48,4955,5320,365,5,1,0,2,17429
+55418,1,previous,12210029,73,10016270,73,8,8,10031660,15390,40,2,cav09_dragoon_gun*1 cav09_imperial_cuirassier_sword*2 inf09_grenadier*35 gun_siege09_serpentine_cannon*1 gun_artillery08_bombard*1,26,2795,5550,2755,7,0,0,2,53880
+55418,1,current,12210029,18,4352750,48,3,4,5577794,1225044,30,2,inf04_javelin*16 arch04_chariot_archer*5 gun_siege04_catapult*2 cav03_horseman*5 inf04_phalanx*2,30,2965,2030,-935,1,1,0,2,10020
+55418,1,current,12210029,38,6533000,80,4,5,6992648,459648,30,2,cav05_cataphract*1 inf05_pilum*8 inf04_phalanx*15 gun_siege04_catapult*2 inf05_viking*1 inf05_barbarian*2 arch05_composite_bow*1,30,2460,840,-1620,0,0,0,2,512
+55418,1,current,12210029,44,7030610,82,5,5,7323020,292410,32,0,inf06_pikeman*15 arch06_long_bow*7 arch05_cross_bow*1 inf05_pilum*8 inf05_barbarian*1,26,1800,2190,390,3,0,10,0,0
+55418,1,current,12210029,51,7553870,84,5,6,8128430,574560,30,2,gun_siege06_trebuchet*2 inf06_pikeman*14 arch06_long_bow*3 inf05_barbarian*11,30,2420,1200,-1220,4,0,8,2,932
+55418,2,previous,18000028,21,5153543,61,4,3,5948693,795150,34,2,inf04_phalanx*12 inf04_javelin*6 arch04_chariot_archer*14 gun_siege04_catapult*2,21,1800,2340,540,3,0,0,0,0
+55418,2,previous,18000028,23,6005123,109,5,4,6636113,630990,30,3,gun_siege04_catapult*3 inf05_viking*21 arch05_cross_bow*5 inf05_barbarian*1,2,270,60,-210,0,0,0,0,0
+55418,2,previous,18000028,45,10488743,74,9,8,10888883,400140,32,1,inf09_grenadier*31 gun_artillery08_bombard*1,23,1840,1330,-510,8,0,12,0,11053
+55418,2,previous,18000028,84,14603003,83,11,11,14635835,32832,48,6,a_helicoptergunship12_gun_ship*1 inf11_marine*26 gun_at12_120mm_at_gun*2 gun_artillery10_artillery*6 tank11_sherman*4 inf11_flame_thrower*9,17,1600,505,-1095,32,0,4,0,51374
+55418,2,previous,18000028,90,14746643,77,11,11,14857451,110808,30,5,inf11_flame_thrower*11 gun_at12_120mm_at_gun*12 a_helicoptergunship12_gun_ship*2 gun_artillery10_artillery*5,5,645,2685,2040,8,1,1,0,56275
+55418,2,previous,18000028,93,14859503,82,11,11,14892335,32832,40,6,tank11_sherman*7 inf11_flame_thrower*10 gun_artillery10_artillery*6 gun_at12_120mm_at_gun*3 inf11_marine*14,25,2930,3225,295,39,1,5,0,87013
+55418,2,previous,18000028,106,16326683,34,13,12,16573949,247266,23,2,inf13_sentinel*15 gun_artillery13_colossus*2 gun_at13_thor_at_gun*1 a_helicoptergunship13_reaper*1 mech_pandora*1 field_medic_13*1 aa10_stinger_soldier*2,1,110,600,490,43,0,0,0,32163
+55418,2,current,18000028,21,5153543,61,4,3,5948693,795150,34,2,inf04_phalanx*12 inf04_javelin*6 arch04_chariot_archer*14 gun_siege04_catapult*2,21,1800,2340,540,3,0,0,0,0
+55418,2,current,18000028,23,6005123,109,5,4,6578657,573534,30,3,gun_siege04_catapult*3 inf05_viking*19 arch05_cross_bow*4 inf05_barbarian*1 arch05_composite_bow*2 cav05_cataphract*1,30,3360,2170,-1190,10,2,9,3,15491
+55418,2,current,18000028,29,7272233,103,7,6,8440847,1168614,30,3,gun_siege07_basilisk_cannon*3 cav07_royal_cuirassier_sword*5 inf08_musketeer*19 arch05_cross_bow*1 inf06_pikeman*1 cav06_knight*1,30,3520,4540,1020,10,1,6,3,23253
+55418,2,current,18000028,35,8647073,87,8,7,9521225,874152,42,2,cav09_imperial_cuirassier_sword*4 gun_siege09_serpentine_cannon*2 inf09_grenadier*23 inf08_hand_cannoneer*7 field_medic_imperial*1 inf08_sharpshooter*5,17,1360,2655,1295,13,0,0,0,23539
+55418,2,current,18000028,39,9601253,89,8,7,9634085,32832,39,2,inf09_grenadier*28 cav09_dragoon_gun*9 gun_siege09_serpentine_cannon*2,31,2975,3015,40,14,0,0,0,30347
+55418,2,current,18000028,41,9637163,88,8,8,10021913,384750,30,2,inf09_grenadier*17 cav09_dragoon_gun*11 gun_siege09_serpentine_cannon*2,13,1315,1110,-205,6,1,0,0,36540
+55418,2,current,18000028,53,11566043,47,11,8,12152915,586872,30,1,gun_artillery10_artillery*1 inf11_marine*11 inf10_machine_gun*9 tank11_sherman*7 inf11_flame_thrower*2,21,2720,6450,3730,7,0,0,0,12266
+55418,2,current,18000028,58,12155993,54,11,9,12400181,244188,30,0,inf11_flame_thrower*10 tank12_m1a1*2 inf11_marine*18,30,3290,2110,-1180,0,0,2,0,0
+55418,2,current,18000028,63,12597173,42,11,9,12946013,348840,28,6,inf11_flame_thrower*5 gun_artillery10_artillery*6 tank12_m1a1*17,3,1200,240,-960,3,4,3,3,54119
+55418,2,current,18000028,75,13038353,16,12,9,13786307,747954,12,1,inf11_marine*5 tank12_m1a1*2 inf11_flame_thrower*4 gun_artillery10_artillery*1,8,945,520,-425,9,0,6,0,12375
+55418,2,current,18000028,105,17176268,13,14,9,17389964,213696,13,5,mech_zeus*2 gun_siege10_howitzer_cannon*5 gun_at10_57mm_at_gun*6,0,0,635,635,23,4,0,0,111533
+55419,1,previous,18000028,23,4637978,86,4,3,4932440,294462,30,2,cav05_cataphract*9 inf04_phalanx*15 gun_siege04_catapult*2 cav04_bronze_spear_cavalry*4,30,3060,2230,-830,4,1,3,2,4997
+55419,1,previous,18000028,27,5002208,89,5,4,6036416,1034208,30,2,arch06_long_bow*6 inf06_pikeman*16 gun_siege04_catapult*2 inf05_barbarian*5 cav05_persian_cavalry*1,30,2440,3045,605,4,0,2,2,11106
+55419,1,previous,18000028,32,6125678,98,6,5,6999830,874152,30,2,inf05_barbarian*23 arch06_long_bow*5 gun_siege06_trebuchet*2,6,420,1530,1110,4,1,0,0,17969
+55419,1,previous,18000028,61,9367838,81,8,8,10018322,650484,30,2,gun_siege09_serpentine_cannon*1 inf08_hand_cannoneer*23 inf09_grenadier*4 inf09_elite_guard*1 gun_artillery08_bombard*1,20,2085,2070,-15,7,1,1,1,13368
+55419,1,previous,18000028,66,10019348,71,8,8,10397942,378594,35,2,inf09_grenadier*29 cav09_imperial_cuirassier_sword*4 gun_siege09_serpentine_cannon*2,35,3480,1400,-2080,24,2,0,2,22591
+55419,1,previous,18000028,75,11486528,88,9,8,11902058,415530,57,1,inf09_grenadier*54 cav09_imperial_cuirassier_sword*2 gun_siege09_serpentine_cannon*1,7,560,1140,580,25,0,7,0,0
+55419,1,previous,18000028,91,13312808,109,10,9,13807340,494532,30,1,inf10_trench_mortar*25 gun_artillery10_artillery*1 inf10_machine_gun*2 tank10_a7v*2,30,3280,4200,920,18,0,0,1,7151
+55419,1,previous,18000028,94,13887368,87,10,9,14319314,431946,30,1,tank11_panzer*11 inf10_machine_gun*4 inf11_bazooka_infantry*8 gun_artillery10_artillery*1 inf11_flame_thrower*6,9,1570,1330,-240,9,0,2,0,7090
+55419,1,previous,18000028,121,16601138,51,11,11,17578964,977826,30,6,inf11_marine*12 inf10_machine_gun*1 gun_artillery10_artillery*6 tank11_panzer*1 inf11_bazooka_infantry*7 inf11_flame_thrower*3,,,,,,,,,
+55419,1,current,18000028,15,3767757,34,3,3,4572314,804557,23,2,cav03_horseman*14 arch04_chariot_archer*2 inf04_javelin*5 gun_siege04_catapult*2,23,2840,2680,-160,1,1,3,2,3028
+55419,1,current,18000028,40,7315838,104,6,6,8431100,1115262,30,3,gun_siege06_trebuchet*3 inf05_barbarian*3 cav07_royal_cuirassier_sword*1 inf07_arquebus*23,21,2350,3425,1075,1,0,1,3,9988
+55419,1,current,18000028,57,9998828,64,8,7,10393838,395010,31,3,inf09_grenadier*28 gun_artillery08_bombard*2 gun_siege09_serpentine_cannon*1,28,3140,1950,-1190,10,0,0,3,3082
+55419,1,current,18000028,64,10516958,60,8,7,10549790,32832,41,3,cav09_dragoon_gun*2 inf09_grenadier*36 gun_siege09_serpentine_cannon*1 gun_artillery08_bombard*2,38,4050,2590,-1460,15,0,2,3,3082
+55419,1,current,18000028,66,10552868,60,8,8,10888370,335502,39,2,inf09_grenadier*20 cav09_dragoon_gun*13 cav09_imperial_cuirassier_sword*4 gun_siege09_serpentine_cannon*2,38,4380,4715,335,8,0,5,2,7675
+55419,1,current,18000028,68,10891448,57,8,8,11130506,239058,30,2,inf09_grenadier*17 cav09_dragoon_gun*11 gun_siege09_serpentine_cannon*2,17,2375,2630,255,3,0,11,2,6724
+55419,1,current,18000028,72,11373668,52,8,8,11595284,221616,30,2,inf09_grenadier*28 gun_siege09_serpentine_cannon*2,30,2920,400,-2520,18,1,0,2,9310
+55419,1,current,18000028,75,11753288,62,8,8,11974904,221616,34,2,inf09_grenadier*32 gun_siege09_serpentine_cannon*2,34,3240,1760,-1480,23,0,0,2,2478
+55419,1,current,18000028,84,12456098,80,8,8,12488930,32832,37,2,inf09_grenadier*23 gun_siege09_serpentine_cannon*2 cav09_dragoon_gun*12,37,4140,2920,-1220,20,0,0,2,11423
+55419,1,current,18000028,101,14508098,63,9,10,15582320,1074222,30,0,inf10_grenade_launcher*4 tank10_mk_v*11 tank10_a7v*5 inf10_machine_gun*10,30,5680,4880,-800,0,0,12,0,0
+55419,2,previous,18000028,30,6160049,97,4,5,6163127,3078,30,2,inf05_pilum*26 cav05_cataphract*1 gun_siege04_catapult*2 inf04_phalanx*1,5,390,1620,1230,0,0,0,0,354
+55419,2,previous,18000028,37,7611839,100,6,6,7888859,277020,36,2,cav07_royal_cuirassier_sword*1 inf05_barbarian*11 arch06_long_bow*15 gun_siege06_trebuchet*2 inf07_arquebus*7,18,1280,2180,900,7,1,5,0,21568
+55419,2,previous,18000028,63,11131019,68,8,8,11425481,294462,40,2,cav09_dragoon_gun*10 inf09_grenadier*25 cav09_imperial_cuirassier_sword*3 gun_siege09_serpentine_cannon*2,40,4390,3295,-1095,25,0,2,2,2586
+55419,2,previous,18000028,65,11428559,74,9,9,12709007,1280448,30,2,inf09_grenadier*24 gun_siege10_howitzer_cannon*2 cav09_imperial_cuirassier_sword*4,0,0,0,0,0,0,0,0,0
+55419,2,previous,18000028,86,14373179,56,10,10,14446025,72846,29,0,inf11_bazooka_infantry*4 tank11_panzer*7 inf11_marine*14 inf10_machine_gun*4,5,880,1060,180,10,0,0,0,0
+55419,2,previous,18000028,90,14450129,52,10,10,14726123,275994,31,0,inf11_bazooka_infantry*24 tank11_panzer*7,28,3815,2415,-1400,2,0,11,0,0
+55419,2,previous,18000028,96,15301709,54,10,10,15917309,615600,30,0,inf11_bazooka_infantry*29 tank11_panzer*1,30,3015,340,-2675,1,0,5,0,0
+55419,2,current,18000028,16,3909234,75,3,4,5079671,1170437,29,2,inf04_short_sword*6 inf04_javelin*14 gun_siege04_catapult*2 cav03_horseman*3 inf04_phalanx*3 arch03_simple_bowman*1,12,990,1260,270,2,0,0,0,1662
+55419,2,current,18000028,25,5082749,106,3,4,5462369,379620,30,2,inf04_short_sword*15 inf04_phalanx*8 gun_siege04_catapult*2 arch04_chariot_archer*5,20,1725,670,-1055,2,0,5,2,3632
+55420,1,previous,18000028,27,5779916,84,4,4,6587378,807462,30,2,cav05_persian_cavalry*18 gun_siege04_catapult*2 arch05_composite_bow*5 inf05_pilum*5,30,3280,2200,-1080,6,4,3,2,17091
+55420,1,previous,18000028,35,6739226,88,5,5,7183484,444258,30,0,inf06_pikeman*14 arch06_long_bow*7 inf05_viking*9,19,1210,670,-540,0,0,2,0,0
+55420,1,previous,18000028,40,7241966,73,6,5,7752914,510948,30,2,cav07_royal_cuirassier_sword*2 arch06_cavalry_archer*7 gun_siege06_trebuchet*2 arch06_long_bow*12 inf05_viking*5 inf07_arquebus*2,0,0,300,300,0,0,0,0,78
+55420,1,previous,18000028,79,11715326,56,9,9,12702338,987012,30,1,gun_artillery10_artillery*1 inf10_machine_gun*20 tank10_a7v*9,15,2780,4120,1340,9,0,8,0,11113
+55420,1,previous,18000028,92,12813146,69,9,9,13930460,1117314,30,1,tank10_a7v*1 inf10_grenade_launcher*9 inf10_machine_gun*6 gun_at10_57mm_at_gun*13 gun_artillery10_artillery*1,0,0,1620,1620,0,0,0,0,2620
+55420,1,previous,18000028,97,13931486,54,10,9,14447564,516078,30,2,inf11_marine*14 inf11_bazooka_infantry*8 inf10_machine_gun*4 tank11_sherman*2 gun_artillery10_artillery*2,0,0,0,0,2,0,0,0,19285
+55420,1,previous,18000028,104,14449616,47,10,10,14698934,249318,30,0,tank11_panzer*1 inf11_marine*4 inf11_bazooka_infantry*4 inf10_machine_gun*6 inf11_flame_thrower*9 tank11_sherman*6,30,4545,2920,-1625,9,0,11,0,0
+55420,1,current,18000028,26,5785046,84,4,4,6520688,735642,30,2,cav05_persian_cavalry*21 gun_siege04_catapult*2 arch05_composite_bow*7,29,3100,1750,-1350,1,1,2,1,5811
+55420,1,current,18000028,34,7344566,78,6,5,7642106,297540,28,2,arch06_cavalry_archer*3 gun_siege06_trebuchet*2 inf05_barbarian*6 arch06_long_bow*8 inf06_pikeman*6 inf07_arquebus*3,28,2495,2580,85,9,0,0,2,15433
+55420,1,current,18000028,53,10314836,76,8,7,10589804,274968,46,2,inf09_grenadier*30 cav09_dragoon_gun*12 cav09_imperial_cuirassier_sword*2 gun_siege09_serpentine_cannon*2,46,4940,2350,-2590,19,1,8,2,10399
+55420,1,current,18000028,57,10863746,40,8,7,11261834,398088,36,2,inf09_grenadier*25 cav09_dragoon_gun*5 cav09_imperial_cuirassier_sword*4 gun_siege09_serpentine_cannon*2,32,3515,3540,25,25,1,6,2,8481
+55420,1,current,18000028,66,11628116,43,8,7,11888720,260604,35,2,inf09_grenadier*33 gun_siege09_serpentine_cannon*2,35,3320,3220,-100,26,1,0,2,11408
+55420,1,current,18000028,71,12525866,54,8,8,12706442,180576,48,2,cav09_imperial_cuirassier_sword*4 inf09_grenadier*42 gun_siege09_serpentine_cannon*2,43,4120,2440,-1680,0,0,0,2,770
+55420,1,current,18000028,77,12951656,72,8,8,13445162,493506,35,2,inf09_grenadier*13 cav09_dragoon_gun*16 cav09_imperial_cuirassier_sword*4 gun_siege09_serpentine_cannon*2,26,3585,935,-2650,4,1,1,2,4563
+55420,1,current,18000028,80,13674986,81,8,8,13996124,321138,30,2,inf09_grenadier*24 cav09_dragoon_gun*4 gun_siege09_serpentine_cannon*2,29,3060,1520,-1540,2,0,0,2,17726
+55420,2,previous,18000028,9,2854025,33,2,2,2888756,34731,22,0,inf02_spearman*14 arch02_slinger*8,22,1400,2060,660,19,0,0,0,0
+55420,2,previous,18000028,12,3451602,36,2,3,4067567,615965,24,0,inf03_maceman*9 inf02_sampson*3 inf02_spearman*9 cav03_horseman*3,24,1830,0,-1830,0,0,0,0,0
+55420,2,previous,18000028,44,7608761,87,6,6,8336195,727434,30,4,arch06_long_bow*10 cav07_royal_cuirassier_sword*2 gun_siege06_trebuchet*4 inf05_barbarian*5 inf07_arquebus*9,19,1500,2775,1275,14,2,2,0,30522
+55420,2,previous,18000028,64,10763711,103,7,8,10805777,42066,34,3,gun_siege07_basilisk_cannon*3 inf08_musketeer*31,31,3260,2910,-350,15,2,4,3,25060
+55420,2,previous,18000028,66,10809881,103,7,8,11129993,320112,31,3,inf08_musketeer*13 cav07_royal_cuirassier_sword*4 gun_siege07_basilisk_cannon*3 inf08_hand_cannoneer*3 cav07_carabineers_gun*8,29,3210,3175,-35,2,1,0,1,26871
+55420,2,previous,18000028,81,13364621,57,9,9,13662161,297540,29,1,inf10_machine_gun*10 inf10_doughboy*14 gun_artillery10_artillery*1 gun_at10_57mm_at_gun*4,6,980,700,-280,5,1,5,1,10570
+55420,2,previous,18000028,104,15673121,69,10,10,15825995,152874,30,2,inf11_marine*11 inf11_flame_thrower*1 gun_artillery10_artillery*2 inf10_machine_gun*9 inf11_bazooka_infantry*7,30,4110,4615,505,10,1,0,2,25141
+55420,2,current,18000028,9,2854025,33,2,2,2888756,34731,22,0,inf02_spearman*14 arch02_slinger*8,22,1400,2060,660,19,0,0,0,0
+55420,2,current,18000028,12,3451602,36,2,3,4067567,615965,24,0,inf03_maceman*9 inf02_sampson*3 inf02_spearman*9 cav03_horseman*3,24,1830,0,-1830,0,0,0,0,0
+55420,2,current,18000028,44,7608761,87,6,6,8336195,727434,30,4,arch06_long_bow*10 cav07_royal_cuirassier_sword*2 gun_siege06_trebuchet*4 inf05_barbarian*5 inf07_arquebus*9,19,1500,2775,1275,14,2,2,0,30522
+55420,2,current,18000028,55,9091331,82,7,8,10241477,1150146,30,6,cav07_royal_cuirassier_sword*5 inf08_musketeer*6 gun_siege07_basilisk_cannon*6 cav07_carabineers_gun*13,28,4195,1400,-2795,15,3,0,4,57282
+55420,2,current,18000028,69,10773971,92,8,8,11961053,1187082,33,2,inf09_grenadier*9 inf08_hand_cannoneer*16 field_medic_imperial*6 gun_artillery08_bombard*1 gun_siege09_serpentine_cannon*1,32,3525,3425,-100,5,2,2,2,26672
+55420,2,current,18000028,87,14298281,69,10,10,15134471,836190,30,2,tank11_sherman*4 inf11_marine*1 inf11_bazooka_infantry*2 field_medic_11*1 inf10_trench_mortar*14 gun_at10_57mm_at_gun*6 gun_artillery10_artillery*2,8,1225,180,-1045,11,1,6,0,22617
+55420,2,current,18000028,98,17799212,61,11,11,17988716,189504,31,5,a_helicopter_sea_king_12*6 gun_artillery10_artillery*5 inf11_marine*13 inf11_flame_thrower*4 aa10_stinger_soldier*3,,,,,,,,,
+55421,1,previous,5760023,24,4365062,18,4,2,4596938,231876,15,0,inf04_phalanx*15,7,420,0,-420,18,0,7,0,0
+55421,1,previous,5760023,28,4698512,17,5,2,5269994,571482,12,0,inf05_pilum*11 cav05_persian_cavalry*1,,,,,,,,,
+55421,1,previous,5760023,37,5750162,12,6,2,5752214,2052,12,0,inf05_pilum*1 inf06_pikeman*1 cav05_persian_cavalry*8 inf06_longsword*2,,,,,,,,,
+55421,1,current,5760023,24,4365062,18,4,2,4596938,231876,15,0,inf04_phalanx*15,7,420,0,-420,18,0,7,0,0
+55421,1,current,5760023,28,4698512,17,5,2,5269994,571482,12,0,inf05_pilum*11 cav05_persian_cavalry*1,,,,,,,,,
+55421,1,current,5760023,37,5750162,12,6,2,5752214,2052,12,0,inf05_pilum*1 inf06_pikeman*1 cav05_persian_cavalry*8 inf06_longsword*2,,,,,,,,,
+55422,1,previous,11700050,12,4225526,60,3,3,4820606,595080,31,6,inf04_phalanx*6 inf04_short_sword*13 inf04_javelin*6 gun_siege04_catapult*6,31,3360,1845,-1515,2,0,0,6,4799
+55422,1,previous,11700050,16,5046326,81,5,4,5837372,791046,30,2,gun_siege04_catapult*2 inf05_viking*20 cav05_persian_cavalry*8,20,1640,3490,1850,20,4,5,0,14239
+55422,1,previous,11700050,21,5969726,76,6,5,6679718,709992,30,2,inf05_viking*9 inf06_longsword*10 gun_siege06_trebuchet*2 arch05_cross_bow*3 inf06_pikeman*6,30,2790,3320,530,1,0,1,2,10468
+55422,1,previous,11700050,49,8883566,48,8,6,8916398,32832,34,3,cav09_imperial_cuirassier_sword*4 inf09_grenadier*27 gun_siege09_serpentine_cannon*2 gun_artillery08_bombard*1,10,1120,5935,4815,41,6,1,1,32648
+55422,1,previous,11700050,65,9627416,12,9,6,9638702,11286,12,1,gun_siege09_serpentine_cannon*1 inf10_trench_mortar*4 inf08_sharpshooter*1 cav09_imperial_cuirassier_sword*1 cav09_dragoon_gun*1 inf10_doughboy*2 inf05_pilum*1 cav06_knight*1,1,70,440,370,33,1,1,0,17474
+55422,1,current,11700050,12,4225526,60,3,3,4820606,595080,31,6,inf04_phalanx*6 inf04_short_sword*13 inf04_javelin*6 gun_siege04_catapult*6,31,3360,1845,-1515,2,0,0,6,4799
+55422,1,current,11700050,16,5046326,81,5,4,5837372,791046,30,2,gun_siege04_catapult*2 inf05_viking*20 cav05_persian_cavalry*8,18,1420,3430,2010,23,4,5,0,14150
+55422,1,current,11700050,21,5969726,76,5,5,6542234,572508,31,2,inf05_viking*11 inf06_longsword*6 gun_siege06_trebuchet*2 arch05_cross_bow*3 inf06_pikeman*6 inf05_pilum*3,9,570,2300,1730,0,0,0,0,356
+55422,1,current,11700050,43,8365436,53,8,6,8727614,362178,36,2,inf09_grenadier*29 cav09_imperial_cuirassier_sword*2 cav09_dragoon_gun*1 cav05_persian_cavalry*2 gun_artillery08_bombard*1 gun_siege09_serpentine_cannon*1,15,1835,6150,4315,20,3,0,2,17597
+55422,1,current,11700050,51,9422216,36,10,6,10197872,775656,24,1,inf10_doughboy*15 gun_siege09_serpentine_cannon*1 inf10_machine_gun*8,8,1040,9365,8325,29,2,0,0,14983
+55422,1,current,11700050,64,11068946,22,10,6,11205404,136458,15,2,inf11_marine*7 gun_siege10_howitzer_cannon*2 inf10_machine_gun*4 inf11_flame_thrower*2,,,,,,,,,
+55422,2,previous,11700050,20,4281443,60,4,4,4920641,639198,30,2,inf04_phalanx*21 inf04_javelin*6 gun_siege04_catapult*2 arch04_chariot_archer*1,21,1260,980,-280,0,0,0,0,1141
+55422,2,previous,11700050,32,5646023,76,5,6,6689465,1043442,30,1,gun_siege06_trebuchet*1 arch06_long_bow*6 inf04_phalanx*14 arch05_cross_bow*8 cav05_persian_cavalry*1,17,2250,2100,-150,0,0,0,0,490
+55422,2,current,11700050,20,4281443,60,4,4,4920641,639198,30,2,inf04_phalanx*21 inf04_javelin*6 gun_siege04_catapult*2 arch04_chariot_archer*1,21,1260,980,-280,0,0,0,0,1141
+55422,2,current,11700050,32,5646023,76,5,6,6689465,1043442,30,1,gun_siege06_trebuchet*1 arch06_long_bow*6 inf04_phalanx*14 arch05_cross_bow*8 cav05_persian_cavalry*1,17,2250,2100,-150,0,0,0,0,490
+55423,1,current,11040047,44,8285408,121,4,8,8830214,544806,30,3,arch05_composite_bow*7 inf04_phalanx*18 gun_siege04_catapult*3 cav05_cataphract*2,30,2710,80,-2630,0,0,0,3,2390
+55423,2,previous,8970035,29,4888835,88,4,3,5389523,500688,30,0,inf04_phalanx*19 inf04_short_sword*5 inf04_javelin*6,17,1040,2460,1420,4,0,1,0,0
+55423,2,previous,8970035,31,5391575,94,4,4,6281117,889542,30,2,arch05_cross_bow*8 gun_siege04_catapult*2 inf05_viking*20,2,140,1050,910,5,3,0,0,12042
+55423,2,previous,8970035,38,6284195,76,5,4,6977771,693576,56,2,inf05_viking*48 inf05_pilum*1 gun_siege04_catapult*2 cav05_persian_cavalry*5,42,3560,3130,-430,3,0,24,2,1553
+55423,2,current,8970035,29,4888835,88,4,3,5389523,500688,30,0,inf04_phalanx*19 inf04_short_sword*5 inf04_javelin*6,17,1040,2460,1420,4,0,1,0,0
+55423,2,current,8970035,31,5391575,94,4,4,6281117,889542,30,2,arch05_cross_bow*8 gun_siege04_catapult*2 inf05_viking*20,6,650,3080,2430,12,2,2,1,8279
+55423,2,current,8970035,48,6838235,67,5,4,7084475,246240,31,2,gun_siege04_catapult*2 inf06_pikeman*5 inf05_viking*12 arch05_composite_bow*4 inf05_pilum*5 cav05_persian_cavalry*3,22,2030,2960,930,1,0,11,2,2073
+55423,2,current,8970035,52,7146035,64,6,4,7583111,437076,55,1,inf06_longsword*7 inf06_pikeman*4 inf05_viking*21 inf05_pilum*3 cav05_persian_cavalry*1 gun_siege06_trebuchet*1 arch06_long_bow*9 inf07_arquebus*9,1,70,1910,1840,10,2,0,0,10604
+55423,2,current,8970035,57,7587215,58,7,4,8334143,746928,30,3,inf08_musketeer*23 cav07_royal_cuirassier_sword*4 gun_siege07_basilisk_cannon*3,0,0,0,0,48,4,0,0,27061
+55424,1,previous,14340005,27,4473818,41,3,3,5498792,1024974,34,2,cav03_horseman*19 arch04_chariot_archer*11 inf04_javelin*2 gun_siege04_catapult*2,17,2065,3305,1240,3,2,9,1,6862
+55424,1,previous,14340005,44,6464258,78,4,4,6516584,52326,30,6,gun_siege04_catapult*6 inf05_pilum*15 inf04_phalanx*9,30,3390,3260,-130,5,3,6,6,11575
+55424,1,previous,14340005,47,6520688,82,5,4,7140392,619704,45,1,cav05_cataphract*13 cav05_persian_cavalry*19 inf05_pilum*7 inf06_pikeman*5 gun_siege06_trebuchet*1,9,1180,1580,400,1,0,0,1,12563
+55424,1,previous,14340005,51,7936568,111,6,6,8871254,934686,30,3,gun_siege06_trebuchet*3 cav06_knight*3 arch06_long_bow_flaming*4 arch06_cavalry_archer*2 inf06_pikeman*1 inf07_arquebus*17,2,240,1200,960,1,0,1,0,0
+55424,1,current,14340005,27,4473818,41,3,3,4957064,483246,28,0,cav03_horseman*19 arch04_chariot_archer*4 inf04_javelin*5,15,1490,415,-1075,13,1,12,0,0
+55424,1,current,14340005,33,4961168,55,3,3,5366438,405270,30,0,inf04_javelin*15 inf04_phalanx*5 arch04_elephant_archer*1 arch04_chariot_archer*1 cav03_horseman*8,19,1585,720,-865,6,1,11,0,0
+55424,1,current,14340005,35,5366438,63,3,3,5663978,297540,32,2,arch04_chariot_archer*16 inf04_phalanx*3 gun_siege04_catapult*2 cav03_horseman*10 cav04_bronze_spear_cavalry*1,20,2415,630,-1785,21,2,19,2,3412
+55424,1,current,14340005,37,5663978,49,5,4,7066520,1402542,30,2,arch04_chariot_archer*13 cav04_war_elephant*6 inf04_phalanx*8 gun_siege04_catapult*2 inf05_pilum*1,23,2980,3330,350,0,1,5,2,9905
+55424,1,current,14340005,61,10132208,94,7,8,10299446,167238,33,2,inf08_musketeer*31 gun_siege07_basilisk_cannon*2,33,3160,620,-2540,14,1,0,2,15937
+55424,2,previous,17100052,27,7486667,102,5,5,7873469,386802,30,4,inf05_viking*19 inf05_barbarian*7 gun_siege06_trebuchet*4,30,3020,1150,-1870,5,0,0,4,3097
+55424,2,previous,17100052,37,8430587,59,7,6,9421703,991116,35,2,inf08_musketeer*25 cav07_carabineers_gun*4 cav07_royal_cuirassier_sword*4 gun_siege07_basilisk_cannon*2,21,2525,2080,-445,19,1,4,2,12411
+55424,2,previous,17100052,53,10344077,59,8,7,10376909,32832,30,2,inf09_grenadier*28 gun_siege09_serpentine_cannon*1 gun_artillery08_bombard*1,25,2580,6885,4305,35,0,7,2,11269
+55424,2,previous,17100052,55,10503107,51,9,7,11386493,883386,34,1,inf09_grenadier*33 gun_siege09_serpentine_cannon*1,30,2660,5000,2340,43,1,12,1,11024
+55424,2,previous,17100052,76,12924467,31,11,8,13324607,400140,21,5,gun_siege10_howitzer_cannon*5 inf11_marine*8 inf10_machine_gun*6 inf11_flame_thrower*2,21,3710,3355,-355,7,1,0,5,32493
+55424,2,previous,17100052,107,15735707,20,14,8,16248707,513000,14,3,gun_artillery13_colossus*3 inf15_watchman*8 tank11_sherman*1 mech_zeus*2,4,960,1290,330,20,5,4,0,36004
+55424,2,previous,17100052,114,16535987,16,14,8,16670393,134406,12,0,inf15_watchman*6 mech_zeus*2 tank14_centurion*4,,,,,,,,,
+55424,2,current,17100052,27,7486667,102,4,5,7614917,128250,30,2,inf05_viking*26 inf05_barbarian*1 gun_siege04_catapult*2 arch05_cross_bow*1,29,2490,670,-1820,6,0,1,2,2999
+55424,2,current,17100052,30,7614917,100,5,5,7707257,92340,30,2,inf05_viking*20 gun_siege04_catapult*2 inf05_barbarian*1 arch05_cross_bow*7,30,3470,760,-2710,11,1,0,2,8226
+55424,2,current,17100052,32,7707257,102,5,5,7779077,71820,43,0,inf05_viking*41 inf05_barbarian*1 cav05_cataphract*1,43,3060,530,-2530,4,0,3,0,0
+55424,2,current,17100052,51,10944287,56,8,7,11343401,399114,31,2,inf09_grenadier*10 inf08_sharpshooter*14 gun_artillery08_bombard*1 cav07_royal_cuirassier_sword*5 gun_siege09_serpentine_cannon*1,31,6340,1580,-4760,6,0,4,2,16326
+55424,2,current,17100052,72,15391997,35,12,10,15420725,28728,26,0,a_helicopter_sea_king_12*26,0,0,0,0,0,0,0,0,0
+55424,2,current,17100052,76,15422777,28,13,10,15766487,343710,19,0,inf13_sentinel*11 inf10_grenade_launcher*8,19,1640,1350,-290,22,0,8,0,0
+55424,2,current,17100052,92,16852700,28,14,11,16855724,3024,25,2,a_helicopter_sea_king_ii_13*23 gun_artillery13_colossus*2,,,,,,,,,
