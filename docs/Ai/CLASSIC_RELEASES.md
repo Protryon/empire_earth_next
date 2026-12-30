@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Guard existing metal crews](CLASSIC_STAFFED_OUTPOSTS.md) | `dcd9c0cc01` | 24 maps. Seven complete 20-minute windows had 13 → 6 local miner deaths. Two longer games lost substantial metal. All final results unchanged. | Default on spare construction passes. Check replacement safety during late collapses. |
 | [Hold quarry crews for guard towers](CLASSIC_QUARRY_STAFFING.md) | `6a8ab8a6a3` | 24 maps. First new tower finished a median 60 seconds sooner on 20 affected seats. Twenty-minute land citizen deaths rose 170 to 185. | Default in Copper and Bronze. Monitor quarry raids. |
 | [Wait under an existing tower](CLASSIC_IDLE_COVER.md) | `688cd1781b`, `ed349f239e` | 24 maps. The first moved citizen survived five minutes in 33 of 33 cases versus 24 of 33. All land losses rose by 5.7 on average and the median change was zero. | Default for spare workers. Monitor late idle time and metal income. |
 | [Fit a first guard around a blocked mine](CLASSIC_MINE_SITES.md) | `46098f4291` | On 24 fresh maps, 29 of 31 towers finished. At the selected sites, miner deaths fell from 152 to 78 and credited metal rose 14.2%. | Default. Mean spending +2,946, median +975. Two maps improved and one worsened at 300 minutes. |
