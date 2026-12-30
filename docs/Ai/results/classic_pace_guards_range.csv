@@ -1,0 +1,6 @@
+seed,seat,ms,kind,patch,x,y,workers,limit,status,origin,wanted,assigned,omitted,orders,guard_class,price,stone,queued,armed,unfinished,cover,planned,nearest,distance_sq,range,estimated,estimate_range
+55901,2,3900041,gold,114,50,76,6,6,full,"53,88",18,18,0,18,b_guard_tower_copper,175,205,1,8,0,2,0,33555066,20,600,1,5.0
+55901,2,8280791,gold,114,50,76,6,6,full,"53,88",4,18,0,18,b_guard_tower_middle,175,2861,1,15,0,4,0,33560687,20,700,3,6.0
+55901,2,8280791,iron,115,52,75,6,6,full,"53,88",18,18,0,18,b_guard_tower_middle,175,2861,1,15,0,4,0,33560687,9,700,2,6.0
+55910,2,16440569,gold,114,63,75,6,6,full,"76,72",24,24,0,24,b_guard_tower_ww1,175,19419,1,17,0,6,0,33570771,8,920,5,8.05
+55910,2,16440569,gold,41,65,54,6,6,full,"76,72",24,24,0,24,b_guard_tower_ww1,175,19419,1,17,0,3,0,33570774,45,920,2,8.05

@@ -39,7 +39,8 @@ class SupplyTests(unittest.TestCase):
         self.assertIsNone(old["cover"])
         self.assertIsNone(old["price"])
         self.assertEqual(len(list(supply.mines(supply.records(lines, 2)))), 2)
-        for bad in [empty.replace("count=0", "count=1"), empty.replace("towers=-", "towers=1:2,3:500:unknown")]:
+        for bad in [empty.replace("count=0", "count=1"), empty.replace("towers=-", "towers=1:2,3:500:unknown"),
+                    empty.replace("price=175 ", ""), empty.replace("count=0 ", ""), empty.replace("stone=255", "stone=")]:
             with self.assertRaises(ValueError):
                 list(supply.guarded_mines(supply.records([decision(10, mine), decision(10, bad)], 2)))
 

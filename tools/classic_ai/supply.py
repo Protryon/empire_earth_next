@@ -135,9 +135,12 @@ def guarded_mines(events):
                 yield dict(patch, **dict.fromkeys(extra))
             continue
         report, towers = reports[0], {}
+        keys = ("class", "price", "stone", "queued", "count")
+        if not all(report.get(k) for k in keys):
+            raise ValueError(f"missing guard details at {ms}")
         for i, part in enumerate(reports, 1):
             if part.get("part") != f"{i}/{len(reports)}" or any(
-                part.get(k) != report.get(k) for k in ("class", "price", "stone", "queued", "count")
+                part.get(k) != report[k] for k in keys
             ):
                 raise ValueError(f"inconsistent guard report at {ms}")
             if part.get("towers") == "-" and len(reports) == 1:
