@@ -150,10 +150,13 @@ do
     prepare()
     trained(1)
     assert(reported("labor.priority gap=20") and reported("labor.refill paid=1"))
+    assert(reported("labor.train sites=1 free=1 food=500 price=50 room=159 enabled=0"
+        .. " training=0 pending=0 due=1 paid=1 alert=1 why=none"))
     assert(ledger.food == 50 and um.waiting[C.citizen] == 0)
     bank.food, view.stock.food = 500, 500
     P.train_units(view, memory)
     assert(#orders == 1 and not U.is_requested(memory, C.citizen))
+    assert(reported("labor.train sites=1 free=0") and reported("training=1 pending=0 due=0 paid=0"))
     prepare()
     vacancies = 7
     trained(0)
@@ -174,10 +177,16 @@ do
     prepare()
     view.era = ERA.stone
     trained(0)
+    assert(not reported("labor.train"))
+    prepare()
+    view.time, memory.dispatch.time = 90000, 90000
+    trained(1)
+    assert(not reported("labor.train"))
     prepare()
     food = 1100 -- Exactly two minutes away. Protect the payment.
     trained(0)
     assert(um.waiting[C.citizen] == 1 and not reported("labor.refill"))
+    assert(reported("due=1 paid=0 alert=1 why=reserve_food"))
     prepare()
     buildings[C.citizen].queue = 1
     trained(0)
