@@ -153,6 +153,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Follow the transfer of gold and iron sites in game seven](CLASSIC_GAME_7.md).
 * [Guard working metal sites facing a rival town](CLASSIC_OUTPOST_TOWERS.md).
 * [Send a formed army from Copper when the town can cover it](CLASSIC_COLUMN_READINESS.md).
+* [Check when a land army should keep moving after a fight](CLASSIC_ATTACK_ROUTES.md).
 * [Check quarry staffing, earlier claims and second towers](CLASSIC_QUARRY_GUARDS.md).
 * [Measure changes of crew at contested metal deposits](CLASSIC_MINE_CONTROL.md).
 * [Upgrade worked mines while protecting the food needed for Copper](CLASSIC_WORKED_MINES.md).
