@@ -1,4 +1,4 @@
-"""Show actual gathering, desired jobs, field availability and metal sites in a playtest."""
+"""Show actual gathering, desired jobs, field availability and mineral sites in a playtest."""
 import argparse
 import csv
 from pathlib import Path
@@ -20,7 +20,7 @@ TIMELINE = (["sample_ms", "epoch", "citizens", "boats", "army"]
             + ["vacant", "granary", "check_ms"] + ["check_" + key for key in PLOTS]
             + ["jobs_ms"] + ["jobs_" + key for key in JOBS]
             + ["train_ms"] + ["train_" + key for key in TRAIN] + ["train_why"]
-            + [f"{metal}_{key}" for metal in ("gold", "iron") for key in ("ms", "omitted", "open")])
+            + [f"{ore}_{key}" for ore in ("gold", "iron", "stone") for key in ("ms", "omitted", "open")])
 EVENT = re.compile(r"EE-(?:GAME|AI) (\d+) p(\d+) (?:\S+ next\.print classic_lua )?"
                    r"(sample|fields|granary|demand|labor\.jobs|labor\.train|supply\.fields|supply\.mines|supply\.plots) (.*)")
 STORE_EVENT = re.compile(r"EE-(?:GAME|AI) (\d+) p(\d+) (?:\S+ )?"
