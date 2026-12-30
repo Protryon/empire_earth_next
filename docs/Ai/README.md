@@ -29,6 +29,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Choose who should turn back after an enemy hits a siege weapon](CLASSIC_BATTERY_RESCUE.md).
 * [Follow the original escorts and test interception before the first hit](CLASSIC_FIRST_HIT.md).
 * [Keep a town push moving after changing targets across a wall](CLASSIC_PUSH_OPENINGS.md).
+* [Keep the nearer objective when a skirmish would turn an army back](CLASSIC_NEAR_TARGETS.md).
 * [Use current tower ranges and read the odds behind a militia response](CLASSIC_TOWER_SIGHT.md).
 * [Trace metal income and test saving for Dark while replacing the army](CLASSIC_DARK_FUNDING.md).
 * [Measure which settlement should become a Town Center](CLASSIC_MINE_TOWNS.md).
