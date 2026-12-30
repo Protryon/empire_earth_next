@@ -2125,6 +2125,17 @@ end
 function P.reconcile(view, memory, groups, siege, defending)
     local um = U.state(memory)
     if view.gun_infantry then modernize(view, memory, groups, um) end
+    -- Renew the formation's request before subtracting its paid units
+    -- and repricing its unpaid orders. Leave the mission intact.
+    for _, g in ipairs(groups) do
+        for _, slot in ipairs(g.slots or {}) do
+            local name = U.successor(slot.c)
+            if name then
+                print(string.format("classic_lua recruit.renew from=%s to=%s", slot.c, name))
+                slot.c = name
+            end
+        end
+    end
     local wanted, paused = P.requests(groups, siege, defending)
     view.paused = paused
     local ordinary, pending, paid = {}, {}, {}

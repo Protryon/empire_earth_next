@@ -87,10 +87,32 @@ function M.tree(view)
                 end
             end
         end
-        sTree = {epoch = view.epoch, time = time, built = view.time, byClass = byClass, byId = byId, list = list, lines = lines,
+        local upgrade = {}
+        for _, line in ipairs(lines) do
+            if line.researched then
+                for _, pair in ipairs(line.conversions) do
+                    local old, new = byClass[pair.from], byClass[pair.to]
+                    if old and old.obsolete and new then upgrade[pair.from] = pair.to end
+                end
+            end
+        end
+        sTree = {epoch = view.epoch, time = time, built = view.time, byClass = byClass, byId = byId, list = list, lines = lines, upgrade = upgrade,
                  work = ai.used() - before}
     end
     return sTree
+end
+
+-- Follow only researched conversions to a trainable successor. A
+-- malformed cycle or a missing link leaves the original slot alone.
+function M.successor(name)
+    local upgrade = sTree.upgrade
+    if not upgrade or not upgrade[name] then return end
+    for _ = 1, #sTree.lines do
+        name = upgrade[name]
+        if not name then return end
+        local t = sTree.byClass[name]
+        if t.available and not t.obsolete and t.producible then return name end
+    end
 end
 
 -- A reload rebuilds the tree in a different step. Charging those reads to
