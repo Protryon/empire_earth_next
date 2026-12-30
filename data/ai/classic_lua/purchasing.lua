@@ -2188,6 +2188,43 @@ function P.choose_favorites(view, memory)
     cp.favorite_space = choose_favorite(view, "space", ARMY.favorite_space_ok) or cp.favorite_space
 end
 
+-- Compare the time to fund one batch of ordinary reinforcements
+-- and the next age. A scarce resource can be spent when another
+-- mine or the food supply is still the obstacle to advancing.
+local function funding_time(view, goal, price)
+    local seconds = 0
+    for _, r in ipairs(RES) do
+        local gap = (goal[r] or 0) + 4 * (price[r] or 0) - view.stock[r]
+        if gap > 0 then
+            local rate = view.income[r] or 0
+            if rate <= 0 then return math.maxinteger end
+            seconds = math.max(seconds, (60 * gap + rate - 1) // rate)
+        end
+    end
+    return seconds
+end
+
+local function compare_line(view, memory, current)
+    if not memory.spears or view.era < ERA.bronze or view.era > ERA.middle
+            or not U.hire_for_jobs(memory) or view.time % 10000 >= 1000
+            or view.epoch >= memory.t.epoch_end or T.cheat(memory, "epochs") then return end
+    local old = U.cost(current)
+    if (old.gold or 0) <= 0 then return end
+    local line = lines[view.era][1]
+    local tech = U.class_tech(view, line)
+    if not tech or not tech.producible or tech.obsolete then return end
+    local cost, s = U.cost(line), view.stock
+    if (cost.iron or 0) <= 0 or (cost.gold or 0) > 0
+            or s.food < 4 * (cost.food or 0) or s.iron < 4 * cost.iron then return end
+    local e = ai.epoch(view.epoch + 1)
+    if not e or not e.cost then return end
+    local now, alternative = funding_time(view, e.cost, old), funding_time(view, e.cost, cost)
+    if now - alternative < 15 or #U.producers(view, line, true) == 0 then return end
+    print(string.format("classic_lua army.substitute from=%s to=%s gold=%d iron=%d food=%d old=%d new=%d",
+        current, line, s.gold, s.iron, s.food, now, alternative))
+    return line
+end
+
 function P.prefer_line(view, memory)
     view.gun_infantry = P.gun_infantry(view)
     if view.gun_infantry and memory.cp then
@@ -2203,6 +2240,11 @@ function P.prefer_line(view, memory)
     -- can put the whole order on one siege factory. Explicit requests
     -- for field weapons and the separate siege slots are unchanged.
     local favorite = memory.cp and memory.cp.favorite_land
+    local alternative = favorite and compare_line(view, memory, favorite)
+    if alternative then
+        memory.cp.favorite_land = alternative
+        return
+    end
     local field_weapon = 0x0a
     if favorite and view.era >= ERA.bronze and view.era <= ERA.industrial
             and R.class_of(favorite).ai_kind == field_weapon and U.hire_for_jobs(memory) then
