@@ -101,6 +101,41 @@ from Copper through epoch 13 in standard play, with a known town.
 They can stop early when the decision budget is tight. Probing a
 route does not consume the normal tower warning for the step.
 
+### Why did a town with food leave jobs open?
+
+Use the first command above on a recent Classic game. Look for
+`labor.train` once a minute from Copper in Standard land games
+using the job target. The [supply reader](../../tools/classic_ai/supply.py)
+joins it to the census in the same 30-second interval. A blank cell
+means the game supplied no value in that interval. Older logs can
+still provide jobs, demand and collection.
+
+* Compare `jobs_land_target` with `citizens - boats` at the census
+  plus `train_training`. That last number includes active and queued
+  paid land citizens at the decision, just before the new payments.
+  The target normally includes twelve places for work such as repairs.
+  A smaller gap can be entirely within this allowance.
+* `train_sites` counts completed buildings in the citizen's producer
+  list. `train_free` is the number with neither active production nor
+  a queue. An empty queue says nothing about danger outside the exit.
+  `train_room` is remaining population room after paid production.
+* `train_food` is the balance at the worker payment step. Earlier
+  orders on the same update can change it. Compare it with
+  `train_price`, the quoted food price for a citizen.
+  `train_enabled` records whether ordinary hiring is enabled and
+  `train_alert` the local defense alert. Existing requests and
+  recovery orders can still be paid with ordinary hiring disabled.
+* `train_pending` counts unpaid ordinary citizen requests before
+  trimming. `train_due` counts citizen places offered for payment
+  after updating demand. `train_paid` counts new purchases in that
+  pass. `train_why` is the first recorded reason for deferring a
+  place, including a partial batch. With no offer there may be no
+  reason to report. A sampled zero cannot rule out purchases
+  elsewhere in the minute. Use `cp spend` for spending totals.
+
+The [worker handoff study](CLASSIC_JOB_HANDOFF.md) gives examples
+of these checks and compares the same starts with logging off and on.
+
 ### Did a new Granary open usable fields?
 
 ```bash
