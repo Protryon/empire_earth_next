@@ -22,7 +22,7 @@ end
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- the tech tree as the classic reads it (EETechTreeNode): a class -> its tech's epoch, producers and cost; a tech id ->
--- its record. Rebuilt every epoch and every 30 s (ai.techs; the availability changes). The scripts decide on this copy,
+-- its record. Rebuilt every epoch, every 30 s and after a stale conversion. The scripts decide on this copy,
 -- so memory.tree keeps what can change in it (the flags and the price): a reload reads the same copy until its turn to
 -- be rebuilt, not a newer one.
 
@@ -58,7 +58,7 @@ end
 
 function M.tree(view)
     if sTree.epoch ~= view.epoch or sTree.time == nil or view.time - sTree.time >= TREE_MS
-            or sTree.refresh and sTree.refresh ~= view.time then
+            or (sTree.refresh and sTree.refresh ~= view.time) then
         local before = ai.used()
         -- (the records are kept and brought up to date in place: nothing may hold one past its step)
         local list, packed, same = ai.techs{epoch = view.epoch_count - 1, into = sTree.list}
