@@ -214,7 +214,7 @@ Replay 56801 P1, 56802 P2, 56807 P2 and 56810 P1 through 135
 minutes on the pinned data with the local hunting policy in both
 tested seats. Compare `b648213685` and `e04fb1f5dd` against the same
 opponent. Three changed. In all three, the first tower price arrived
-sooner and so did the first tower order, by 16, 55 and 139 seconds
+sooner and so did the first tower order, by 15, 55 and 139 seconds
 respectively. In 40 minutes the number of new towers completed in
 those three seats went from 17 to 21, short reports from 58 to 42,
 and deaths while mining gold or iron from seven to six. All land
