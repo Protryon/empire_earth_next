@@ -259,3 +259,46 @@ opponents. Existing guard and emergency orders still apply.
 [Common endpoints](results/classic_pace_advance_guard_effects.csv) ·
 [Map comparisons](results/classic_pace_advance_guard_summary.csv) ·
 [Outcomes](results/classic_pace_advance_guard_outcomes.csv)
+
+### Shorter move on six difficult starts
+
+The buffer (`866e2e46f1`) protected some workers in the first two
+minutes. It still left the economy exposed. Use the original forward
+order time and contact in all three histories, including starts
+where the buffer rule declined the move. All six have the full ten
+minutes. Sum the counts over the six seats.
+
+| Rule | Civilian losses, 2 min | Within 12 of the contact | Civilian losses, 10 min | Within 12 of the contact | Army after 10 min | Military exchange, 10 min |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original defense | 22 | 19 | 68 | 55 | 343 | −8,330 |
+| Forward | 19 | 16 | 120 | 71 | 344 | −13,505 |
+| Buffer | 14 | 11 | 105 | 63 | 295 | −14,460 |
+
+Follow the actual group numbers.
+
+* **59502 P1** moved the first post from (36,48) to (34,48).
+  In the original defense the same twelve guards received a relief
+  order at 2 seconds and returned to rally at 19. With the buffer,
+  group 25 did not get that first relief order. Its next rally was
+  at 69 seconds. Civilian losses were 45, 77 and 63 in table order.
+* **59508 P2** retained the same forward post in both experiments.
+  Group 21 moved toward (53,33) and received relief at (43,42)
+  at 28 seconds. At 49 seconds the rally changed to (61,25).
+  The next move was toward (62,33) at 80 seconds and a different
+  contact at (65,47) at 89 seconds. The original defense sent that
+  group to (47,43) at 58 seconds and again to the same front at
+  (44,42) at 208 seconds. Civilian losses were 9, 27 and 27.
+
+In these two starts alone the buffer lost 36 extra citizens. Keep
+the existing defense. Check the handoff from preparing the reserve
+to responding to a real threat. A waiting order can occupy the
+group that would otherwise take the next relief order. The order
+history shows destinations, without proving arrival.
+
+[Proposed and actual posts](results/classic_pace_buffer_posts.csv) ·
+[Orders to the original group](results/classic_pace_buffer_route.csv) ·
+[Windows](results/classic_pace_buffer_windows.csv)
+
+The `near_guard` column uses the original forward post for all three
+runs. `nearby` uses the contact. Both use twelve tiles. The groups
+and starting points come from the original forward trial.

@@ -354,3 +354,19 @@ this would save the quick finish on 59418 but would miss the
 opportunity on 58715. Check isolated towers separately. Hits in the
 record measure gross damage, while the proposed rule measures net
 health change including repairs.
+
+## Check an isolated tower and a fast finish separately
+
+Freeze `839fabaad1` against `d590fc1589` for 60001–60024. Run the
+ordinary 24 maps from Prehistoric through minute 300. Use the mirror
+and both seat changes with the PGO simulator. Keep the 150, 210 and
+300 outcomes and the matched economic and military summaries. Use
+each map once.
+
+At the first different decision, compare the next two minutes of
+the original attack. Count completed objectives and the losses and
+damage of the original party. Check costs at listed prices and
+civilian losses in both armies over the next two and ten minutes.
+Inspect the shooters in the worst losses. A general increase in damage
+does not by itself justify staying. Keep the distinction between a
+fast finish and taking fire only from the tower under attack.
