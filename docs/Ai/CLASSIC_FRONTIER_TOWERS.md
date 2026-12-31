@@ -123,3 +123,68 @@ On 57903 P1, 14 of the 15 additional deaths were miners. Keep
 the current Stone restriction while investigating safe routes
 and local cover. This remains a separate test from the Copper
 tower comparison.
+
+## Keeping a guard at its post through an upgrade
+
+A town's key is the lowest building ID in the cluster. An upgrade
+can retire that ID while leaving the very same buildings in place.
+The aid manager would consider the old assignment lost. It could
+request a new defense group for that post while sending the existing
+one away. This also happened at a site with a tower and a town center.
+
+In `d7f68dfbf9` the manager follows a building replacement to its
+actual cluster, including any other buildings that joined it.
+It carries the existing assignment, its review schedule and its
+groups across the change. If the destination already has an
+assignment the two groups share it. An unrelated nearby building
+cannot inherit it. Destruction and abandoned foundations still
+release their guards. [Tests](../../tools/classic_ai/aid_tests.lua)
+cover replacement, merging, repeated reports and loss of the site.
+
+The [replay of 57914 P1](results/classic_pace_frontier_detour.csv)
+with early Copper towers provides a concrete example. All 5,313
+tick records, 5,046 orders and 302 player samples before the
+upgrade at 75:28 matched. The old version opened two new counter
+groups and changed training two seconds later. At 76:59 an alarm
+at home then pulled eighteen soldiers off the iron mine. The
+group received three accepted move commands. Forty-two seconds
+after leaving, it was assigned to the same mine again.
+
+With the fix the soldiers kept their orders. The last group
+report before minute 83 found 17 defenders instead of nine.
+Both groups were wiped out by 85:17. The tower lasted ten
+seconds longer, the town center 189 seconds longer. Deliveries
+from minute 75 to 120 at this mine rose from 551 to 608 and
+enemy deliveries fell from 1,622 to 1,520. Six workers died
+near the mine in both runs. This example isolates the invalid
+reassignment. The change in recruitment prevents attributing
+every difference after the upgrade to movement alone.
+
+### Which games changed
+
+We isolated the guard fix both on the playtest build and on the
+additional Copper tower trial. [Every recorded tick, command and
+player sample](results/classic_pace_post_prefix.csv) matched up
+to the first [handover](results/classic_pace_post_changes.csv)
+or the last complete second on starts without a handover.
+
+On the playtest rules only 57921 P1 changed. The same site saw
+two upgrades. The number of workers at minute 120 rose by eight,
+the army fell by three and the military exchange improved by
+6,460. The town lost seven citizens and six completed buildings
+after the first order changed, against 15 citizens and 20
+buildings in the control. This was also one of the three changed
+starts with the additional towers. Count this example only once.
+
+Across those three [affected starts](results/classic_pace_post_windows.csv),
+in the first 20 minutes after the first different command,
+military deaths fell from 174 to 151, civilian combat deaths
+from 39 to 36 and completed structures lost from 23 to 12.
+The original version paid for 238 units from its four kinds
+of land military building, the fix for 209. At minute 120 the
+[seven starts](results/classic_pace_post_pairs.csv) averaged
+3.4 fewer civilian deaths, 310 more metal, 1,243 less spending
+and 1,294 better military exchange. All median differences were
+zero. These starts show how obsolete assignments affected orders.
+They give little evidence about winning other maps. Ship the
+assignment fix separately so it works with either tower policy.

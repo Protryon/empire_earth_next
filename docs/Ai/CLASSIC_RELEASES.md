@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Keep the guard at a post through a building upgrade](CLASSIC_FRONTIER_TOWERS.md#keeping-a-guard-at-its-post-through-an-upgrade) | `d7f68dfbf9` | Seven starts with each tower policy. One changed with existing towers, three with the trial including the same start. The observed 18-person detour disappeared. | Default. Treat the correction separately from ordering new towers. |
 | [Move a gun hit in melee behind a nearby escort](CLASSIC_GUN_SCREEN.md) | `aeb58e22dc` | 144 tactical pairs. Positions cleared rose from 96 to 106. Four of six ordinary games changed with +15 troops on average across all six. | Default for land assaults. Check the full 24 maps for lost pressure and citizen deaths. |
 | [Let nearby troops answer a worker alarm](CLASSIC_WORKER_RELIEF.md#result-on-the-24-new-maps) | `1e9d55f35d` | 24 maps. Land citizen combat deaths fell 26% and metal deliveries rose 5.7%. Raw exchange fell 872. | Default from Copper. Check renewed assaults after the formation goes home. |
 | [Offer surplus cutters real jobs before interrupting their trips](CLASSIC_CUTTER_ORDER.md#result-on-all-24-maps) | `5db434d842` | 24 maps. Short repeats without delivery fell from 2,484 to 362. Deposits less stores +2,651 mean, +2,804 median. End army −5.7. | Default on the Prehistoric land plan from Copper. Wins 19 vs 19, losses 18 vs 19. Watch defense during age saving. |
