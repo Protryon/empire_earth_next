@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Keep a boat on course](CLASSIC_FISHING_TRIPS.md) | `b20b17f295` | In eight selected starts rapid returns to a fishing school fell from 326 to 28. Fishing food rose 7.4%. Military losses rose in seven starts. | Default. Keep a live approach while it makes progress. Offer closer fish to an idle boat repeating the same job. |
 | [Skip a stalled tree](CLASSIC_STALLED_CUTTERS.md) | `e0f0698bf9` | Six selected starts, one changed. On 59308 the tree received 13 orders instead of 2,071. Wood credited by 105 rose from 4,500 to 21,117. The game still ended in a loss, 51 minutes later. | Default. Direct recovery with narrow checks. |
 | [Recruit an available defender in Copper](CLASSIC_COPPER_GUARD.md) | `057ecf0ade` | Seven seats changed on 24 maps. Two minutes after the order, 13 more troops. At the common end average spending rose 761. No change in results. | Default below six with a distant savings goal. Monitor the loss of new units in long fights. |
 | [Get workers out of a blocked town](CLASSIC_BLOCKED_HIRES.md) | `5f10bbed5b`, `d07deaa3c7` | Seven selected starts. Gather and garrison assignments fell from 16,649 to 9,476 and deliveries rose from 36,043 to 39,334. | Default. Check narrow exits where repeat orders can still persist. |

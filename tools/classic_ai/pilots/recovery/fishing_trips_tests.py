@@ -20,6 +20,28 @@ def trip(ms, sea=1, water=2, ok=1):
 
 
 class FishingTests(unittest.TestCase):
+    def test_confirm_a_boat_from_an_approach_or_retry_without_counting_the_trace_as_an_order(self):
+        lines = [gather(1), gather(2, 42), gather(3, 43),
+                 "EE-AI 4 p2 next next.print classic_lua fishing.keep boat=41 site=8",
+                 "EE-AI 5 p2 next next.print classic_lua fishing.retry boat=42 from=8 to=9",
+                 "EE-AI 6 p2 next next.print classic_lua fishing.keep boat=43 site=8"]
+        self.assertEqual(list(trips.boats(lines, 5)),
+                         [(2, 41, [(1, "gather", 8)]), (2, 42, [(2, "gather", 8)])])
+
+    def test_count_overlapping_returns_and_distinguish_a_switch_from_a_return(self):
+        orders = [(i * 15_000, target) for i, target in enumerate([1, 2, 1, 2, 1, 3, 2, 3])]
+        self.assertEqual(trips.changes(orders), dict(switches=7, returns=4, alternating=5))
+        self.assertEqual(trips.changes([(0, 1), (100, 2), (200, 2), (300, 1), (15_301, 2)]),
+                         dict(switches=2, returns=0, alternating=0))
+
+    def test_keep_receipts_between_accepted_orders_and_exclude_rejections(self):
+        boat_class = min(trips.local_bank.fishing_classes())
+        lines = [gather(1), gather(2, fish=9), gather(3, fish=10, result="refused"),
+                 f"EE-AI 4 p2 - deposit unit=41 cls={boat_class} res=2 amount=12 carried=12 bonus=0.000",
+                 gather(5)]
+        row = trips.trips(next(trips.boats(lines, 5))[2])
+        self.assertEqual((row["food"], row["switches"], row["returns"], row["alternating"]), (12, 2, 1, 3))
+
     def test_identify_a_boat_from_its_later_delivery_or_death(self):
         boat_class = min(trips.local_bank.fishing_classes())
         lines = [gather(2), gather(4, boat=13), gather(5, boat=42), gather(9),
@@ -66,7 +88,8 @@ class FishingTests(unittest.TestCase):
     def test_paired_counts_require_the_same_seat_and_cutoff(self):
         score = dict(seed="10", seat="1", last_sample_ms="60000", policy="control", fishing_food="12")
         trial = dict(score, policy="fishsea")
-        boats = [dict(seed=10, seat=s, food=12, gather_orders=n, repeats=n-1, orders=n)
+        boats = [dict(seed=10, seat=s, food=12, gather_orders=n, repeats=n-1, orders=n,
+                      switches=0, returns=0, alternating=0)
                  for s, n in [(1, 30), (2, 120)]]
         with patch.object(trips, "read", return_value=boats) as reader:
             def compare(*inputs):

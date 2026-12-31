@@ -185,6 +185,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Upgrade mining settlements with real citizens while hiring continues](CLASSIC_MINE_CREWS.md).
 * [Get new workers out of blocked town exits](CLASSIC_BLOCKED_HIRES.md).
 * [Redirect idle cutters when the same tree stays untouched](CLASSIC_STALLED_CUTTERS.md).
+* [Keep working fishing boats on course and redirect idle ones](CLASSIC_FISHING_TRIPS.md).
 * [Share a long archery queue before the first attack](CLASSIC_RANGE_QUEUES.md).
 * [Choose a mounted reserve against a column of bows or heavy infantry](CLASSIC_COLUMN_DEFENSE.md).
 * [Check whether to continue a damaged but dominant push](CLASSIC_PRESSURE_FINISH.md).

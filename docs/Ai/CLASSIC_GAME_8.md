@@ -441,3 +441,7 @@ retries. A worker has to arrive for the request to count as progress.
 
 [Follow the paid promotions](CLASSIC_MINE_CREWS.md) to see why Yellow
 recovered much more of the lost income than Red did.
+
+[Trace the fishing boats](CLASSIC_FISHING_TRIPS.md) for a separate
+look at repeated orders in the playtest and actual deliveries in
+a controlled rerun.
