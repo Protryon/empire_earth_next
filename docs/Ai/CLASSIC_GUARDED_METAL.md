@@ -198,6 +198,28 @@ Eight died within three minutes. A tower should give a local
 force time to respond. It is risky to count on the tower alone
 when the defending force is already gone.
 
+### How often the warning picked out a dangerous trip
+
+Log nearby strength at the accepted order. Replay the 12 earlier
+games with the broader rule unchanged. All 109,720 state checks
+and 161,694 commands and samples matched a second time.
+
+| Local conditions at assignment | Workers | Stopped first | Delivered before another order | Died in five minutes | Died without delivering first |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Alarm and outnumbered against two or more | 39 | 28 | 12 | 16 | 16 |
+| Other assignments | 113 | 22 | 61 | 14 | 12 |
+
+The warning identified 39 of 152 workers and 16 of the 28
+deaths without an earlier delivery. Outside 61107 it still
+identified eight such deaths in 23 orders. It would also have
+delayed 12 workers who delivered 342 metal. These observations
+come from four towns. Several workers traveled together, so
+each worker is not an independent trial.
+
+[Strength at the mine](results/classic_pace_guarded_exposure.csv) ·
+[Exact replay checks](results/classic_pace_guarded_traces.csv) ·
+[Counts and receipts](results/classic_pace_guarded_danger.csv)
+
 ### Repeat with the alarm check
 
 On the same 12 starts, add only the alarm check to the
