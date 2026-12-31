@@ -106,3 +106,5 @@ stall in that age. These are 59607 and 59625 in seat two and 59632,
 `6ac293e400` against the original in the same seat. Independently
 check whether a formation can reach its full marching size with
 nearby soldiers while keeping a home guard and two siege weapons.
+
+See [the seven replays and transfers from the reserve](CLASSIC_RESERVE_COLUMNS.md).

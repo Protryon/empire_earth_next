@@ -1,0 +1,161 @@
+seed,seat,policy,ms,group,event,formed,detail
+59607,2,previous,2714079,8,army.attack,2714079,id=8 kind=0 mission=2 target=1 size=26 held=0 slots=26 str=51 sea=415 air=0 airslots=0 goal=44 carriers=0
+59607,2,previous,3636494,8,strategy.cancel,2714079,id=8 have=13 need=12 why=stalled
+59607,2,previous,3638537,12,army.attack,3638537,id=12 kind=0 mission=2 target=1 size=30 held=0 slots=30 str=59 sea=415 air=0 airslots=0 goal=51 carriers=0
+59607,2,previous,3900041,12,army.release,3638537,id=12 filled=20 cancelled=10
+59607,2,previous,3930686,12,army.march,3638537,"id=12 n=20 at=1 ids=33555107:inf03_maceman,33555134:arch03_simple_bowman,33555122:inf02_sampson,33554596:inf02_spearman,33555135:arch03_simple_bowman,33555136:arch03_simple_bowman"
+59607,2,previous,4503059,18,army.attack,4503059,id=18 kind=0 mission=2 target=1 size=40 held=0 slots=40 str=71 sea=360 air=0 airslots=0 goal=61 carriers=0
+59607,2,previous,5339249,18,army.release,4503059,id=18 filled=27 cancelled=13
+59607,2,previous,5346431,18,army.march,4503059,"id=18 n=27 at=1 ids=33555898:inf04_short_sword,33555927:inf04_phalanx,33555928:inf04_phalanx,33555931:inf04_phalanx,33555932:inf04_phalanx,33555939:arch04_chariot_archer"
+59607,2,previous,5349509,23,army.attack,5349509,id=23 kind=0 mission=2 target=1 size=70 held=0 slots=70 str=97 sea=173 air=0 airslots=0 goal=84 carriers=0
+59607,2,previous,7651853,23,strategy.cancel,5349509,id=23 have=21 need=12 why=stalled
+59607,2,previous,7652879,35,army.attack,7652879,id=35 kind=0 mission=2 target=1 size=128 held=0 slots=128 str=149 sea=19 air=0 airslots=0 goal=130 carriers=0
+59607,2,previous,7724699,35,army.release,7652879,id=35 filled=30 cancelled=98
+59607,2,previous,7745219,35,army.march,7652879,"id=35 n=30 at=1 ids=33557396:inf06_pikeman,33557400:inf06_pikeman,33557408:inf06_pikeman,33557409:inf06_pikeman,33557410:inf06_pikeman,33557411:inf06_pikeman"
+59607,2,previous,7811909,38,army.attack,7811909,id=38 kind=0 mission=2 target=1 size=92 held=0 slots=92 str=150 sea=306 air=0 airslots=0 goal=132 carriers=0
+59607,2,previous,8088929,38,army.release,7811909,id=38 filled=30 cancelled=61
+59607,2,previous,8097137,38,army.march,7811909,"id=38 n=30 at=1 ids=33557941:inf06_pikeman,33557942:inf06_pikeman,33557943:inf06_pikeman,33557944:inf06_pikeman,33557945:inf06_pikeman,33557946:inf06_pikeman"
+59607,2,current,2714079,8,army.attack,2714079,id=8 kind=0 mission=2 target=1 size=26 held=0 slots=26 str=51 sea=415 air=0 airslots=0 goal=44 carriers=0
+59607,2,current,3636494,8,strategy.cancel,2714079,id=8 have=13 need=12 why=stalled
+59607,2,current,3638537,12,army.attack,3638537,id=12 kind=0 mission=2 target=1 size=30 held=0 slots=30 str=59 sea=415 air=0 airslots=0 goal=51 carriers=0
+59607,2,current,3900041,12,army.release,3638537,id=12 filled=20 cancelled=10
+59607,2,current,3930686,12,army.march,3638537,"id=12 n=20 at=1 ids=33555107:inf03_maceman,33555134:arch03_simple_bowman,33555122:inf02_sampson,33554596:inf02_spearman,33555135:arch03_simple_bowman,33555136:arch03_simple_bowman"
+59607,2,current,4503059,18,army.attack,4503059,id=18 kind=0 mission=2 target=1 size=40 held=0 slots=40 str=71 sea=360 air=0 airslots=0 goal=61 carriers=0
+59607,2,current,5339249,18,army.release,4503059,id=18 filled=27 cancelled=13
+59607,2,current,5346431,18,army.march,4503059,"id=18 n=27 at=1 ids=33555898:inf04_short_sword,33555927:inf04_phalanx,33555928:inf04_phalanx,33555931:inf04_phalanx,33555932:inf04_phalanx,33555939:arch04_chariot_archer"
+59607,2,current,5349509,23,army.attack,5349509,id=23 kind=0 mission=2 target=1 size=70 held=0 slots=70 str=97 sea=173 air=0 airslots=0 goal=84 carriers=0
+59607,2,current,6694595,23,recruit.expired,5349509,group=23 name=cav04_war_elephant removed=28 left=28 have=13
+59607,2,current,7651853,23,strategy.cancel,5349509,id=23 have=21 need=12 why=stalled
+59607,2,current,7652879,35,army.attack,7652879,id=35 kind=0 mission=2 target=1 size=128 held=0 slots=128 str=149 sea=19 air=0 airslots=0 goal=130 carriers=0
+59607,2,current,7724699,35,army.release,7652879,id=35 filled=30 cancelled=98
+59607,2,current,7745219,35,army.march,7652879,"id=35 n=30 at=1 ids=33557396:inf06_pikeman,33557400:inf06_pikeman,33557408:inf06_pikeman,33557409:inf06_pikeman,33557410:inf06_pikeman,33557411:inf06_pikeman"
+59607,2,current,7811909,38,army.attack,7811909,id=38 kind=0 mission=2 target=1 size=92 held=0 slots=92 str=150 sea=306 air=0 airslots=0 goal=132 carriers=0
+59607,2,current,8088929,38,army.release,7811909,id=38 filled=30 cancelled=61
+59607,2,current,8097137,38,army.march,7811909,"id=38 n=30 at=1 ids=33557941:inf06_pikeman,33557942:inf06_pikeman,33557943:inf06_pikeman,33557944:inf06_pikeman,33557945:inf06_pikeman,33557946:inf06_pikeman"
+59608,1,previous,3371415,16,army.attack,3371415,id=16 kind=0 mission=2 target=2 size=56 held=0 slots=56 str=71 sea=82 air=0 airslots=0 goal=61 carriers=0
+59608,1,previous,4952960,16,strategy.cancel,3371415,id=16 have=10 need=12 why=stalled
+59608,1,previous,4952960,29,army.attack,4952960,id=29 kind=0 mission=2 target=2 size=64 held=0 slots=64 str=98 sea=250 air=0 airslots=0 goal=85 carriers=0
+59608,1,previous,5464934,29,army.release,4952960,id=29 filled=30 cancelled=34
+59608,1,previous,5481350,29,army.march,4952960,"id=29 n=30 at=1 ids=16777957:arch05_composite_bow_flaming,16777958:arch05_composite_bow_flaming,16778547:inf05_barbarian,16778564:inf05_barbarian,16778591:inf05_barbarian,16778617:inf05_barbarian"
+59608,1,current,3371415,16,army.attack,3371415,id=16 kind=0 mission=2 target=2 size=56 held=0 slots=56 str=71 sea=82 air=0 airslots=0 goal=61 carriers=0
+59608,1,current,4798034,16,recruit.expired,3371415,group=16 name=arch04_elephant_archer removed=24 left=0 have=10
+59608,1,current,4798034,16,recruit.expired,3371415,group=16 name=cav04_war_elephant removed=21 left=0 have=10
+59608,1,current,4799060,16,strategy.cancel,3371415,id=16 have=10 need=12 why=short
+59608,1,current,4799060,29,army.attack,4799060,id=29 kind=0 mission=2 target=2 size=61 held=0 slots=61 str=95 sea=274 air=0 airslots=0 goal=83 carriers=0
+59608,1,current,5688602,29,army.release,4799060,id=29 filled=30 cancelled=31
+59608,1,current,5689628,29,army.march,4799060,"id=29 n=30 at=1 ids=16778547:inf05_barbarian,16778564:inf05_barbarian,16779153:arch06_long_bow_flaming,16779154:arch06_long_bow_flaming,16778673:gun_siege06_trebuchet,16778674:gun_siege06_trebuchet"
+59608,1,current,5707070,37,army.attack,5707070,id=37 kind=0 mission=2 target=2 size=59 held=0 slots=59 str=99 sea=318 air=0 airslots=0 goal=86 carriers=0
+59608,1,current,6323696,37,strategy.cancel,5707070,id=37 have=3 need=12 why=stalled
+59608,1,current,6327800,41,army.attack,6327800,id=41 kind=0 mission=2 target=2 size=25 held=0 slots=25 str=51 sea=449 air=0 airslots=0 goal=44 carriers=0
+59608,1,current,7097300,41,army.wait_gun,6327800,id=41 ready=17 guns=1 need=gun_artillery08_bombard reason=paid
+59608,1,current,7099352,41,army.release,6327800,id=41 filled=19 cancelled=6
+59608,1,current,7130132,41,army.march,6327800,"id=41 n=19 at=1 ids=16781801:inf09_grenadier,16781803:inf09_grenadier,16781799:inf09_grenadier,16781873:gun_siege09_serpentine_cannon,16781794:inf09_grenadier,16781795:inf09_grenadier"
+59608,1,current,7533350,51,army.attack,7533350,id=51 kind=0 mission=2 target=2 size=12 held=12 slots=0 str=1 sea=733 air=0 airslots=0 goal=12 carriers=0
+59608,1,current,7535402,51,army.march,7533350,"id=51 n=12 at=1 ids=16777994:inf05_pilum,16777996:inf05_pilum,16782395:inf09_grenadier,16782282:gun_artillery08_bombard,16779471:arch06_long_bow_flaming,16777995:inf05_pilum"
+59617,1,previous,3992487,14,army.attack,3992487,id=14 kind=0 mission=2 target=2 size=28 held=0 slots=28 str=46 sea=293 air=0 airslots=0 goal=39 carriers=0
+59617,1,previous,4973480,14,strategy.cancel,3992487,id=14 have=12 need=12 why=stalled
+59617,1,previous,4976558,23,army.attack,4976558,id=23 kind=0 mission=2 target=2 size=26 held=0 slots=26 str=56 sea=469 air=0 airslots=0 goal=48 carriers=0
+59617,1,previous,5090444,23,army.release,4976558,id=23 filled=20 cancelled=6
+59617,1,previous,5121224,23,army.march,4976558,"id=23 n=20 at=1 ids=16778155:gun_siege04_catapult,16778165:gun_siege04_catapult,16778105:inf04_phalanx,16778417:inf04_phalanx,16778418:inf04_phalanx,16778419:inf04_phalanx"
+59617,1,previous,5458778,31,army.attack,5458778,id=31 kind=0 mission=2 target=2 size=37 held=0 slots=37 str=54 sea=213 air=0 airslots=0 goal=47 carriers=0
+59617,1,previous,7175276,31,strategy.cancel,5458778,id=31 have=9 need=12 why=stalled
+59617,1,previous,7356878,46,army.attack,7356878,id=46 kind=0 mission=2 target=2 size=72 held=0 slots=72 str=92 sea=111 air=0 airslots=0 goal=80 carriers=0
+59617,1,current,3992487,14,army.attack,3992487,id=14 kind=0 mission=2 target=2 size=28 held=0 slots=28 str=46 sea=293 air=0 airslots=0 goal=39 carriers=0
+59617,1,current,4973480,14,strategy.cancel,3992487,id=14 have=12 need=12 why=stalled
+59617,1,current,4976558,23,army.attack,4976558,id=23 kind=0 mission=2 target=2 size=26 held=0 slots=26 str=56 sea=469 air=0 airslots=0 goal=48 carriers=0
+59617,1,current,5090444,23,army.release,4976558,id=23 filled=20 cancelled=6
+59617,1,current,5121224,23,army.march,4976558,"id=23 n=20 at=1 ids=16778155:gun_siege04_catapult,16778165:gun_siege04_catapult,16778105:inf04_phalanx,16778417:inf04_phalanx,16778418:inf04_phalanx,16778419:inf04_phalanx"
+59617,1,current,5458778,31,army.attack,5458778,id=31 kind=0 mission=2 target=2 size=37 held=0 slots=37 str=54 sea=213 air=0 airslots=0 goal=47 carriers=0
+59617,1,current,7175276,31,strategy.cancel,5458778,id=31 have=9 need=12 why=stalled
+59617,1,current,7356878,46,army.attack,7356878,id=46 kind=0 mission=2 target=2 size=72 held=0 slots=72 str=92 sea=111 air=0 airslots=0 goal=80 carriers=0
+59625,2,previous,4111491,18,army.attack,4111491,id=18 kind=0 mission=2 target=1 size=46 held=0 slots=46 str=74 sea=293 air=0 airslots=0 goal=64 carriers=0
+59625,2,previous,5611139,18,strategy.cancel,4111491,id=18 have=26 need=12 why=stalled
+59625,2,previous,5757857,24,army.attack,5757857,id=24 kind=0 mission=2 target=1 size=81 held=0 slots=81 str=109 sea=148 air=0 airslots=0 goal=95 carriers=0
+59625,2,previous,6612515,24,strategy.cancel,5757857,id=24 have=15 need=12 why=stalled
+59625,2,previous,6717167,28,army.attack,6717167,id=28 kind=0 mission=2 target=1 size=67 held=0 slots=67 str=94 sea=195 air=0 airslots=0 goal=82 carriers=0
+59625,2,previous,6991109,28,army.release,6717167,id=28 filled=30 cancelled=37
+59625,2,previous,7021889,28,army.march,6717167,"id=28 n=30 at=1 ids=33556308:inf04_phalanx,33557206:inf04_phalanx,33557212:inf04_phalanx,33557214:inf04_phalanx,33557216:inf04_phalanx,33557217:inf04_phalanx"
+59625,2,previous,7117307,33,army.attack,7117307,id=33 kind=0 mission=2 target=1 size=63 held=0 slots=63 str=90 sea=213 air=0 airslots=0 goal=79 carriers=0
+59625,2,previous,7717517,33,strategy.cancel,7117307,id=33 have=0 need=12 why=stalled
+59625,2,previous,7717517,36,army.attack,7717517,id=36 kind=0 mission=2 target=1 size=72 held=0 slots=72 str=91 sea=93 air=0 airslots=0 goal=79 carriers=0
+59625,2,current,4111491,18,army.attack,4111491,id=18 kind=0 mission=2 target=1 size=46 held=0 slots=46 str=74 sea=293 air=0 airslots=0 goal=64 carriers=0
+59625,2,current,5611139,18,strategy.cancel,4111491,id=18 have=26 need=12 why=stalled
+59625,2,current,5757857,24,army.attack,5757857,id=24 kind=0 mission=2 target=1 size=81 held=0 slots=81 str=109 sea=148 air=0 airslots=0 goal=95 carriers=0
+59625,2,current,6612515,24,strategy.cancel,5757857,id=24 have=15 need=12 why=stalled
+59625,2,current,6717167,28,army.attack,6717167,id=28 kind=0 mission=2 target=1 size=67 held=0 slots=67 str=94 sea=195 air=0 airslots=0 goal=82 carriers=0
+59625,2,current,6991109,28,army.release,6717167,id=28 filled=30 cancelled=37
+59625,2,current,7021889,28,army.march,6717167,"id=28 n=30 at=1 ids=33556308:inf04_phalanx,33557206:inf04_phalanx,33557212:inf04_phalanx,33557214:inf04_phalanx,33557216:inf04_phalanx,33557217:inf04_phalanx"
+59625,2,current,7117307,33,army.attack,7117307,id=33 kind=0 mission=2 target=1 size=63 held=0 slots=63 str=90 sea=213 air=0 airslots=0 goal=79 carriers=0
+59625,2,current,7717517,33,strategy.cancel,7117307,id=33 have=0 need=12 why=stalled
+59625,2,current,7717517,36,army.attack,7717517,id=36 kind=0 mission=2 target=1 size=72 held=0 slots=72 str=91 sea=93 air=0 airslots=0 goal=79 carriers=0
+59626,1,previous,4145712,13,army.attack,4145712,id=13 kind=0 mission=2 target=2 size=54 held=0 slots=54 str=75 sea=190 air=0 airslots=0 goal=66 carriers=0
+59626,1,previous,4547690,13,army.release,4145712,id=13 filled=30 cancelled=24
+59626,1,previous,4555898,13,army.march,4145712,"id=13 n=30 at=1 ids=16778159:arch04_chariot_archer,16778196:inf04_phalanx,16778183:arch04_chariot_archer,16778192:arch04_chariot_archer,16778202:arch04_chariot_archer,16778208:inf04_phalanx"
+59626,1,previous,4704668,15,army.attack,4704668,id=15 kind=0 mission=2 target=2 size=68 held=0 slots=68 str=83 sea=69 air=0 airslots=0 goal=72 carriers=0
+59626,1,previous,5874308,15,strategy.cancel,4704668,id=15 have=28 need=12 why=stalled
+59626,1,previous,5874308,24,army.attack,5874308,id=24 kind=0 mission=2 target=2 size=61 held=0 slots=61 str=86 sea=177 air=0 airslots=0 goal=74 carriers=0
+59626,1,previous,6728966,24,strategy.cancel,5874308,id=24 have=29 need=12 why=stalled
+59626,1,previous,6813098,31,army.attack,6813098,id=31 kind=0 mission=2 target=2 size=79 held=0 slots=79 str=106 sea=150 air=0 airslots=0 goal=92 carriers=0
+59626,1,previous,7780616,31,army.release,6813098,id=31 filled=30 cancelled=48
+59626,1,previous,7811396,31,army.march,6813098,"id=31 n=30 at=1 ids=16780682:cav07_royal_cuirassier_sword,16780684:cav07_royal_cuirassier_sword,16780676:cav07_royal_cuirassier_sword,16780949:inf08_halberdier,16780935:inf08_musketeer,16780936:inf08_musketeer"
+59626,1,previous,7813448,36,army.attack,7813448,id=36 kind=0 mission=2 target=2 size=87 held=0 slots=87 str=109 sea=88 air=0 airslots=0 goal=95 carriers=0
+59626,1,current,4145712,13,army.attack,4145712,id=13 kind=0 mission=2 target=2 size=54 held=0 slots=54 str=75 sea=190 air=0 airslots=0 goal=66 carriers=0
+59626,1,current,4547690,13,army.release,4145712,id=13 filled=30 cancelled=24
+59626,1,current,4555898,13,army.march,4145712,"id=13 n=30 at=1 ids=16778159:arch04_chariot_archer,16778196:inf04_phalanx,16778183:arch04_chariot_archer,16778192:arch04_chariot_archer,16778202:arch04_chariot_archer,16778208:inf04_phalanx"
+59626,1,current,4704668,15,army.attack,4704668,id=15 kind=0 mission=2 target=2 size=68 held=0 slots=68 str=83 sea=69 air=0 airslots=0 goal=72 carriers=0
+59626,1,current,5874308,15,strategy.cancel,4704668,id=15 have=28 need=12 why=stalled
+59626,1,current,5874308,24,army.attack,5874308,id=24 kind=0 mission=2 target=2 size=61 held=0 slots=61 str=86 sea=177 air=0 airslots=0 goal=74 carriers=0
+59626,1,current,6728966,24,strategy.cancel,5874308,id=24 have=29 need=12 why=stalled
+59626,1,current,6813098,31,army.attack,6813098,id=31 kind=0 mission=2 target=2 size=79 held=0 slots=79 str=106 sea=150 air=0 airslots=0 goal=92 carriers=0
+59626,1,current,7780616,31,army.release,6813098,id=31 filled=30 cancelled=48
+59626,1,current,7811396,31,army.march,6813098,"id=31 n=30 at=1 ids=16780682:cav07_royal_cuirassier_sword,16780684:cav07_royal_cuirassier_sword,16780676:cav07_royal_cuirassier_sword,16780949:inf08_halberdier,16780935:inf08_musketeer,16780936:inf08_musketeer"
+59626,1,current,7813448,36,army.attack,7813448,id=36 kind=0 mission=2 target=2 size=87 held=0 slots=87 str=109 sea=88 air=0 airslots=0 goal=95 carriers=0
+59631,1,previous,3758563,14,army.attack,3758563,id=14 kind=0 mission=2 target=2 size=47 held=0 slots=47 str=61 sea=99 air=0 airslots=0 goal=52 carriers=0
+59631,1,previous,4677992,14,army.release,3758563,id=14 filled=30 cancelled=17
+59631,1,previous,4682096,14,army.march,3758563,"id=14 n=30 at=1 ids=16777846:inf04_phalanx,16777847:inf04_phalanx,16777848:inf04_phalanx,16777895:arch04_chariot_archer,16777909:arch04_chariot_archer,16777914:arch04_chariot_archer"
+59631,1,previous,4874984,18,army.attack,4874984,id=18 kind=0 mission=2 target=2 size=54 held=0 slots=54 str=79 sea=227 air=0 airslots=0 goal=69 carriers=0
+59631,1,previous,5106860,18,army.wait_gun,4874984,id=18 ready=30 guns=0 need=gun_siege04_catapult reason=paid
+59631,1,previous,5152004,18,army.pair,4874984,id=18 n=32 need=gun_siege04_catapult guns=1
+59631,1,previous,5235110,18,army.release,4874984,id=18 filled=33 cancelled=21
+59631,1,previous,5265890,18,army.march,4874984,"id=18 n=33 at=1 ids=16778453:cav05_cataphract,16777878:inf04_phalanx,16777901:inf04_phalanx,16777932:inf04_phalanx,16777939:inf04_phalanx,16777943:inf04_phalanx"
+59631,1,previous,5300774,20,army.attack,5300774,id=20 kind=0 mission=2 target=2 size=57 held=0 slots=57 str=86 sea=235 air=0 airslots=0 goal=74 carriers=0
+59631,1,previous,5903036,20,strategy.cancel,5300774,id=20 have=5 need=12 why=stalled
+59631,1,previous,5906114,24,army.attack,5906114,id=24 kind=0 mission=2 target=2 size=59 held=0 slots=59 str=103 sea=353 air=0 airslots=0 goal=90 carriers=0
+59631,1,previous,6884918,24,strategy.cancel,5906114,id=24 have=19 need=12 why=stalled
+59631,1,previous,6906464,33,army.attack,6906464,id=33 kind=0 mission=2 target=2 size=80 held=0 slots=80 str=129 sea=299 air=0 airslots=0 goal=113 carriers=0
+59631,1,previous,7196822,33,army.release,6906464,id=33 filled=30 cancelled=50
+59631,1,previous,7196822,33,strategy.cancel,6906464,id=33 have=30 need=12 why=home
+59631,1,previous,7373294,38,army.attack,7373294,id=38 kind=0 mission=2 target=2 size=93 held=0 slots=93 str=136 sea=212 air=0 airslots=0 goal=118 carriers=0
+59631,1,previous,8137664,38,strategy.cancel,7373294,id=38 have=20 need=12 why=stalled
+59631,1,previous,8158184,45,army.attack,8158184,id=45 kind=0 mission=2 target=2 size=99 held=0 slots=99 str=151 sea=252 air=0 airslots=0 goal=132 carriers=0
+59631,1,current,3758563,14,army.attack,3758563,id=14 kind=0 mission=2 target=2 size=47 held=0 slots=47 str=61 sea=99 air=0 airslots=0 goal=52 carriers=0
+59631,1,current,4677992,14,army.release,3758563,id=14 filled=30 cancelled=17
+59631,1,current,4682096,14,army.march,3758563,"id=14 n=30 at=1 ids=16777846:inf04_phalanx,16777847:inf04_phalanx,16777848:inf04_phalanx,16777895:arch04_chariot_archer,16777909:arch04_chariot_archer,16777914:arch04_chariot_archer"
+59631,1,current,4874984,18,army.attack,4874984,id=18 kind=0 mission=2 target=2 size=54 held=0 slots=54 str=79 sea=227 air=0 airslots=0 goal=69 carriers=0
+59631,1,current,5106860,18,army.wait_gun,4874984,id=18 ready=30 guns=0 need=gun_siege04_catapult reason=paid
+59631,1,current,5152004,18,army.pair,4874984,id=18 n=32 need=gun_siege04_catapult guns=1
+59631,1,current,5235110,18,army.release,4874984,id=18 filled=33 cancelled=21
+59631,1,current,5265890,18,army.march,4874984,"id=18 n=33 at=1 ids=16778453:cav05_cataphract,16777878:inf04_phalanx,16777901:inf04_phalanx,16777932:inf04_phalanx,16777939:inf04_phalanx,16777943:inf04_phalanx"
+59631,1,current,5300774,20,army.attack,5300774,id=20 kind=0 mission=2 target=2 size=57 held=0 slots=57 str=86 sea=235 air=0 airslots=0 goal=74 carriers=0
+59631,1,current,5903036,20,strategy.cancel,5300774,id=20 have=5 need=12 why=stalled
+59631,1,current,5906114,24,army.attack,5906114,id=24 kind=0 mission=2 target=2 size=59 held=0 slots=59 str=103 sea=353 air=0 airslots=0 goal=90 carriers=0
+59631,1,current,6884918,24,strategy.cancel,5906114,id=24 have=19 need=12 why=stalled
+59631,1,current,6906464,33,army.attack,6906464,id=33 kind=0 mission=2 target=2 size=80 held=0 slots=80 str=129 sea=299 air=0 airslots=0 goal=113 carriers=0
+59631,1,current,7196822,33,army.release,6906464,id=33 filled=30 cancelled=50
+59631,1,current,7196822,33,strategy.cancel,6906464,id=33 have=30 need=12 why=home
+59631,1,current,7373294,38,army.attack,7373294,id=38 kind=0 mission=2 target=2 size=93 held=0 slots=93 str=136 sea=212 air=0 airslots=0 goal=118 carriers=0
+59631,1,current,8137664,38,strategy.cancel,7373294,id=38 have=20 need=12 why=stalled
+59631,1,current,8158184,45,army.attack,8158184,id=45 kind=0 mission=2 target=2 size=99 held=0 slots=99 str=151 sea=252 air=0 airslots=0 goal=132 carriers=0
+59632,1,previous,3930175,7,army.attack,3930175,id=7 kind=0 mission=2 target=2 size=48 held=0 slots=48 str=87 sea=360 air=0 airslots=0 goal=75 carriers=0
+59632,1,previous,6799760,7,strategy.cancel,3930175,id=7 have=29 need=12 why=stalled
+59632,1,previous,6801812,25,army.attack,6801812,id=25 kind=0 mission=2 target=2 size=50 held=0 slots=50 str=80 sea=287 air=0 airslots=0 goal=70 carriers=0
+59632,1,previous,7665704,25,army.release,6801812,id=25 filled=30 cancelled=20
+59632,1,previous,7666730,25,army.march,6801812,"id=25 n=30 at=1 ids=16780643:arch06_cavalry_archer,16780644:arch06_cavalry_archer,16780645:arch06_cavalry_archer,16780646:arch06_cavalry_archer,16780647:arch06_cavalry_archer,16780684:gun_siege06_trebuchet"
+59632,1,previous,7668782,33,army.attack,7668782,id=33 kind=0 mission=2 target=2 size=60 held=0 slots=60 str=72 sea=39 air=0 airslots=0 goal=62 carriers=0
+59632,1,current,3930175,7,army.attack,3930175,id=7 kind=0 mission=2 target=2 size=48 held=0 slots=48 str=87 sea=360 air=0 airslots=0 goal=75 carriers=0
+59632,1,current,5890724,7,recruit.expired,3930175,group=7 name=cav04_war_elephant removed=15 left=2 have=26
+59632,1,current,6196472,7,army.march,3930175,"id=7 n=28 at=1 ids=16777810:inf04_short_sword,16777832:inf04_short_sword,16780135:inf05_pilum,16780124:inf05_pilum,16780128:inf05_pilum,16780129:inf05_pilum"
+59632,1,current,6391412,18,army.attack,6391412,id=18 kind=0 mission=2 target=2 size=71 held=0 slots=71 str=89 sea=102 air=0 airslots=0 goal=78 carriers=0
+59632,1,current,7168094,18,army.wait_gun,6391412,id=18 ready=31 guns=1 need=gun_siege06_trebuchet reason=paid
+59632,1,current,7213238,18,army.release,6391412,id=18 filled=35 cancelled=36
+59632,1,current,7244018,18,army.march,6391412,"id=18 n=35 at=1 ids=16780583:arch06_long_bow,16781414:inf06_pikeman,16781415:inf06_pikeman,16781423:inf06_pikeman,16781425:inf06_pikeman,16781432:inf06_pikeman"

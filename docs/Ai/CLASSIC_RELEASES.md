@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Complete a waiting attack](CLASSIC_RESERVE_COLUMNS.md) | `1a739fec0e` | Six changed seats marched earlier. Seventeen groups kept the guard and two or more siege weapons. | Default. Track later army losses on fresh maps. |
 | [Retire expired military requests](CLASSIC_RECRUIT_EXPIRY.md) | `5b507d2ebc` | On 59608 keep eleven soldiers and drop 45 impossible positions. The next column of 30 marched 162 seconds earlier. | Default. Respect the last legal age, existing troops, upgrades and paid orders. Other stalls remain under study. |
 | [Where raids end](CLASSIC_RELEASED_RAIDS.md#when-a-party-reaches-its-last-target) | `b61335e8de`, `17645446e8` | Reconstruct 394 additional handoffs. Of 465 deaths after parties ran out of targets, 181 were to towers. | Reporting only. Test withdrawals and the handoff after reaching the last target separately. |
 | [Island port search](CLASSIC_TURN_BUDGET.md#an-island-port-search-on-60409) | `f6fdc158a4` | On 60409 both failed steps completed. All 9,281 checksums agreed through minute 132. | Default. Keep route safety per worker. |

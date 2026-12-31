@@ -1,0 +1,29 @@
+case,ms,seat,event,detail
+priorline,5822324,2,dispatch.clear,
+priorline,5839766,2,dispatch.defend,"why=hit at=78,55"
+priorline,5839766,2,dispatch.release,"id=33 task=raid why=home at=53,44 n=19"
+priorline,5867468,2,dispatch.relief,"id=25 n=29 at=83,51 foe=50333803 phase=wait"
+priorline,5909534,2,dispatch.clear,
+priorline,5909534,2,dispatch.rally,"id=25 n=29 at=101,52"
+priorline,5992640,2,dispatch.defend,"why=hit at=80,55"
+priorline,6263504,2,strategy.cancel,id=25 have=24 need=12 why=stalled
+marchnow,5822324,2,dispatch.clear,
+marchnow,5822324,2,column.spare,id=25 have=29 add=1 guard=12 guns=2 left=20
+marchnow,5822324,2,army.release,id=25 filled=30 cancelled=26
+marchnow,5823350,2,army.task,"id=25 mission=2 territory at=71,126 units=30"
+marchnow,5823350,2,army.march,"id=25 n=30 at=1 ids=33558103:inf04_phalanx,33558105:inf04_phalanx,33558120:inf04_phalanx,33558122:inf04_phalanx,33558127:inf04_phalanx,33558170:inf04_phalanx"
+marchnow,5823350,2,army.march,"id=25 n=30 at=7 ids=33558171:inf04_phalanx,33558178:inf04_phalanx,33557879:inf04_phalanx,33557908:arch04_chariot_archer,33557757:inf04_short_sword,33558076:arch04_chariot_archer"
+marchnow,5823350,2,army.march,"id=25 n=30 at=13 ids=33559033:inf05_pilum,33557882:inf04_phalanx,33557943:inf04_phalanx,33557949:inf04_phalanx,33557960:inf04_phalanx,33558102:inf04_phalanx"
+marchnow,5823350,2,army.march,"id=25 n=30 at=19 ids=33558290:inf04_phalanx,33558371:gun_siege04_catapult,33558449:inf04_short_sword,33558451:inf04_short_sword,33558455:inf04_short_sword,33558527:inf04_short_sword"
+marchnow,5823350,2,army.march,"id=25 n=30 at=25 ids=33558528:inf04_short_sword,33558930:arch04_chariot_archer,33558943:arch04_chariot_archer,33558956:arch04_chariot_archer,33559191:gun_siege04_catapult,33558920:inf04_phalanx"
+marchnow,5839766,2,dispatch.defend,"why=hit at=78,55"
+marchnow,5839766,2,dispatch.release,"id=25 task=attack why=home at=71,126 n=30"
+marchnow,5839766,2,dispatch.release,"id=33 task=raid why=home at=53,44 n=18"
+marchnow,5839766,2,dispatch.response,"id=33 n=18 at=78,55"
+marchnow,5840792,2,army.returned,id=25 n=30 ms=1026 home=1
+marchnow,5909534,2,dispatch.clear,
+marchnow,5981354,2,dispatch.defend,"why=hit at=85,53"
+marchnow,6003926,2,army.release,id=34 filled=30 cancelled=108
+marchnow,6003926,2,strategy.cancel,id=34 have=30 need=12 why=home
+marchnow,6328142,2,dispatch.clear,
+marchnow,6345584,2,dispatch.defend,"why=hit at=82,60"

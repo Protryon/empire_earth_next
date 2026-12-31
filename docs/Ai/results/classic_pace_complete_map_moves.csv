@@ -1,0 +1,199 @@
+case,ms,seat,group,event,detail
+priorline,351513,3,1,army.task,"id=1 mission=1 forest at=65,67 units=1"
+priorline,406735,3,1,army.task,"id=1 mission=1 choke at=72,85 units=1"
+priorline,438436,3,1,army.task,"id=1 mission=1 choke at=77,31 units=1"
+priorline,2401671,3,5,army.task,"id=5 mission=1 workers at=42,69 units=24"
+priorline,2404735,3,11,army.attack,id=11 kind=0 mission=2 target=1 size=36 held=0 slots=36 str=51 sea=191 air=0 airslots=0 goal=44 carriers=0
+priorline,2414950,3,5,army.task,"id=5 mission=1 workers at=45,65 units=24"
+priorline,2416993,3,5,army.task,"id=5 mission=1 workers at=45,65 units=24"
+priorline,2728551,3,5,army.task,"id=5 mission=1 workers at=54,45 units=4"
+priorline,2775199,2,5,army.task,"id=5 mission=3 town at=107,46 units=6"
+priorline,2926722,3,8,army.task,"id=8 mission=3 aid at=61,51 units=12"
+priorline,2978818,3,5,army.task,"id=5 mission=1 workers at=55,50 units=4"
+priorline,3124893,3,11,recruit.expired,group=11 name=inf02_sampson removed=16 left=7 have=13
+priorline,3313870,3,5,army.task,"id=5 mission=1 forest at=59,59 units=4"
+priorline,3347580,3,5,army.task,"id=5 mission=1 workers at=45,65 units=4"
+priorline,3597166,1,9,army.task,"id=9 mission=3 aid at=91,92 units=12"
+priorline,3615553,1,11,army.task,"id=11 mission=3 aid at=71,102 units=3"
+priorline,3678546,3,11,strategy.cancel,id=11 have=6 need=12 why=stalled
+priorline,3681610,3,21,army.attack,id=21 kind=0 mission=2 target=2 size=55 held=0 slots=55 str=75 sea=169 air=0 airslots=0 goal=66 carriers=0
+priorline,3771502,3,5,army.task,"id=5 mission=1 forest at=59,60 units=4"
+priorline,4333598,2,17,army.task,"id=17 mission=3 aid at=88,61 units=7"
+priorline,4334624,2,23,army.attack,id=23 kind=0 mission=2 target=1 size=44 held=0 slots=44 str=63 sea=207 air=0 airslots=0 goal=55 carriers=0
+priorline,4423202,3,21,strategy.cancel,id=21 have=16 need=12 why=stalled
+priorline,4578128,3,5,army.task,"id=5 mission=1 workers at=54,45 units=3"
+priorline,4607882,3,5,army.task,"id=5 mission=1 workers at=55,50 units=3"
+priorline,4609934,3,5,army.task,"id=5 mission=1 workers at=55,50 units=3"
+priorline,4649948,3,5,army.task,"id=5 mission=1 workers at=55,50 units=3"
+priorline,4650974,3,5,army.task,"id=5 mission=1 workers at=45,65 units=3"
+priorline,4678676,3,5,army.task,"id=5 mission=1 forest at=47,79 units=3"
+priorline,4812740,2,23,army.release,id=23 filled=37 cancelled=7
+priorline,4819922,2,23,army.task,"id=23 mission=2 territory at=99,86 units=37"
+priorline,4819922,2,23,army.march,"id=23 n=37 at=1 ids=33557317:inf04_short_sword,33557318:inf04_short_sword,33557319:inf04_short_sword,33557403:inf04_phalanx,33557414:inf04_phalanx,33557445:inf04_phalanx"
+priorline,4871222,2,23,army.task,"id=23 mission=2 territory at=84,89 units=37"
+priorline,4879430,2,21,army.task,"id=21 mission=3 aid at=104,82 units=10"
+priorline,4880456,2,23,army.task,"id=23 mission=2 territory at=99,86 units=37"
+priorline,4892768,2,23,army.task,"id=23 mission=2 territory at=84,89 units=37"
+priorline,4899950,2,23,army.task,"id=23 mission=2 territory at=99,86 units=37"
+priorline,4910210,2,23,army.task,"id=23 mission=2 territory at=84,89 units=37"
+priorline,4914314,2,23,army.task,"id=23 mission=2 territory at=99,86 units=37"
+priorline,4986134,2,23,army.task,"id=23 mission=2 territory at=84,89 units=37"
+priorline,4991264,2,25,army.attack,id=25 kind=0 mission=2 target=1 size=55 held=0 slots=55 str=80 sea=219 air=0 airslots=0 goal=70 carriers=0
+priorline,5001524,2,23,army.task,"id=23 mission=2 territory at=89,93 units=37"
+priorline,5067872,1,17,army.attack,id=17 kind=0 mission=2 target=2 size=66 held=0 slots=66 str=87 sea=129 air=0 airslots=0 goal=75 carriers=0
+priorline,5088734,2,23,army.task,"id=23 mission=2 territory at=80,128 units=37"
+priorline,5093864,2,23,army.task,"id=23 mission=2 territory at=83,116 units=37"
+priorline,5259392,3,5,army.task,"id=5 mission=1 workers at=54,45 units=3"
+priorline,5259392,3,32,army.attack,id=32 kind=0 mission=2 target=2 size=115 held=0 slots=115 str=153 sea=149 air=0 airslots=0 goal=134 carriers=0
+priorline,5290172,3,25,army.task,"id=25 mission=3 town at=29,54 units=22"
+priorline,5388668,3,5,army.task,"id=5 mission=1 workers at=45,65 units=3"
+priorline,5469722,3,5,army.task,"id=5 mission=1 workers at=45,65 units=3"
+priorline,5470748,3,5,army.task,"id=5 mission=1 workers at=45,65 units=3"
+priorline,5471774,3,5,army.task,"id=5 mission=1 workers at=45,65 units=3"
+priorline,5535386,3,5,army.task,"id=5 mission=1 workers at=45,65 units=3"
+priorline,5536412,3,5,army.task,"id=5 mission=1 workers at=45,65 units=3"
+priorline,5660558,3,32,army.release,id=32 filled=57 cancelled=55
+priorline,5671844,3,32,strategy.cancel,id=32 have=57 need=12 why=home
+priorline,5731352,3,35,army.attack,id=35 kind=0 mission=2 target=2 size=109 held=0 slots=109 str=135 sea=79 air=0 airslots=0 goal=118 carriers=0
+priorline,5731694,1,17,strategy.cancel,id=17 have=12 need=12 why=stalled
+priorline,5733404,3,35,army.release,id=35 filled=52 cancelled=57
+priorline,5734772,1,22,army.attack,id=22 kind=0 mission=2 target=2 size=64 held=0 slots=64 str=82 sea=108 air=0 airslots=0 goal=71 carriers=0
+priorline,5761106,3,35,army.task,"id=35 mission=2 territory at=108,79 units=52"
+priorline,5761106,3,35,army.march,"id=35 n=52 at=1 ids=50334560:gun_siege06_trebuchet,50332976:cav05_cataphract,50333958:cav05_cataphract,50334975:gun_siege06_trebuchet,50333978:cav05_cataphract,50334271:cav05_catap"
+priorline,5762132,3,37,army.attack,id=37 kind=0 mission=2 target=2 size=108 held=5 slots=103 str=134 sea=83 air=0 airslots=0 goal=117 carriers=0
+priorline,5832926,3,5,army.task,"id=5 mission=1 workers at=45,65 units=3"
+priorline,5833952,3,5,army.task,"id=5 mission=1 workers at=45,65 units=3"
+priorline,5858576,3,35,army.task,"id=35 mission=2 territory at=105,44 units=52"
+priorline,5881148,3,35,army.task,"id=35 mission=2 territory at=108,79 units=51"
+priorline,5893460,3,35,army.task,"id=35 mission=2 territory at=105,44 units=50"
+priorline,5924240,3,35,army.task,"id=35 mission=2 territory at=108,79 units=46"
+priorline,5945786,3,5,army.task,"id=5 mission=1 forest at=44,77 units=3"
+priorline,5962202,3,5,army.task,"id=5 mission=1 workers at=45,65 units=3"
+priorline,5966306,3,5,army.task,"id=5 mission=1 workers at=45,65 units=3"
+priorline,6084296,3,5,army.task,"id=5 mission=1 workers at=45,65 units=3"
+priorline,6189974,3,5,army.task,"id=5 mission=1 forest at=46,78 units=3"
+priorline,6263504,2,25,strategy.cancel,id=25 have=24 need=12 why=stalled
+priorline,6266924,3,37,army.release,id=37 filled=49 cancelled=59
+priorline,6297704,3,37,army.task,"id=37 mission=2 territory at=108,79 units=49"
+priorline,6297704,3,37,army.march,"id=37 n=49 at=1 ids=50333795:inf05_pilum,50333796:inf05_pilum,50333797:inf05_pilum,50333799:inf05_pilum,50333800:inf05_pilum,50333874:arch05_cross_bow"
+priorline,6300782,3,41,army.attack,id=41 kind=0 mission=2 target=2 size=78 held=0 slots=78 str=94 sea=60 air=0 airslots=0 goal=82 carriers=0
+priorline,6315146,3,5,army.task,"id=5 mission=1 workers at=45,65 units=3"
+priorline,6434504,1,22,strategy.cancel,id=22 have=9 need=12 why=stalled
+priorline,6437582,1,29,army.attack,id=29 kind=0 mission=2 target=2 size=63 held=0 slots=63 str=81 sea=104 air=0 airslots=0 goal=70 carriers=0
+priorline,6802496,3,5,army.task,"id=5 mission=1 workers at=45,65 units=3"
+priorline,6909542,1,27,army.task,"id=27 mission=3 aid at=68,109 units=8"
+priorline,6970760,3,5,army.task,"id=5 mission=1 workers at=45,65 units=3"
+priorline,6971786,3,5,army.task,"id=5 mission=1 workers at=45,65 units=3"
+priorline,6972812,3,5,army.task,"id=5 mission=1 workers at=45,65 units=3"
+priorline,6973838,3,5,army.task,"id=5 mission=1 workers at=45,65 units=3"
+priorline,7085672,3,5,army.task,"id=5 mission=1 workers at=45,65 units=3"
+priorline,7285742,3,5,army.task,"id=5 mission=1 workers at=45,65 units=3"
+priorline,7300106,3,5,army.task,"id=5 mission=1 workers at=45,65 units=3"
+priorline,7301132,3,5,army.task,"id=5 mission=1 forest at=51,58 units=3"
+priorline,7310366,3,5,army.task,"id=5 mission=1 workers at=45,65 units=3"
+priorline,7311392,3,5,army.task,"id=5 mission=1 workers at=45,65 units=3"
+priorline,7312418,3,5,army.task,"id=5 mission=1 workers at=45,65 units=3"
+priorline,7386290,3,5,army.task,"id=5 mission=1 workers at=45,65 units=3"
+priorline,7387316,3,5,army.task,"id=5 mission=1 workers at=45,65 units=3"
+priorline,7388342,3,5,army.task,"id=5 mission=1 workers at=45,65 units=3"
+priorline,7389368,3,5,army.task,"id=5 mission=1 workers at=45,65 units=3"
+priorline,7430408,3,5,army.task,"id=5 mission=1 workers at=45,65 units=3"
+priorline,7494020,3,5,army.task,"id=5 mission=1 workers at=55,50 units=3"
+priorline,7571996,3,41,strategy.cancel,id=41 have=9 need=12 why=stalled
+priorline,7593542,3,47,army.attack,id=47 kind=0 mission=2 target=2 size=46 held=0 slots=46 str=69 sea=237 air=0 airslots=0 goal=60 carriers=0
+priorline,7622954,2,56,army.attack,id=56 kind=0 mission=2 target=3 size=105 held=0 slots=105 str=144 sea=173 air=0 airslots=0 goal=126 carriers=0
+priorline,7663652,1,29,strategy.cancel,id=29 have=14 need=12 why=stalled
+priorline,7679384,2,41,army.march,"id=41 n=3 at=1 ids=33560549:cav05_persian_cavalry,33560693:cav05_persian_cavalry,33560719:cav05_persian_cavalry"
+priorline,7704692,1,35,army.attack,id=35 kind=0 mission=2 target=2 size=63 held=0 slots=63 str=79 sea=100 air=0 airslots=0 goal=69 carriers=0
+priorline,7757702,3,47,army.release,id=47 filled=30 cancelled=16
+priorline,7757702,3,47,strategy.cancel,id=47 have=30 need=12 why=home
+priorline,7814132,3,51,army.attack,id=51 kind=0 mission=2 target=1 size=66 held=0 slots=66 str=80 sea=69 air=0 airslots=0 goal=70 carriers=0
+priorline,7823366,3,51,army.release,id=51 filled=38 cancelled=28
+priorline,7823366,3,51,strategy.cancel,id=51 have=38 need=12 why=home
+priorline,7844912,3,54,army.attack,id=54 kind=0 mission=2 target=1 size=67 held=0 slots=67 str=79 sea=36 air=0 airslots=0 goal=69 carriers=0
+marchnow,351513,3,1,army.task,"id=1 mission=1 forest at=65,67 units=1"
+marchnow,406735,3,1,army.task,"id=1 mission=1 choke at=72,85 units=1"
+marchnow,438436,3,1,army.task,"id=1 mission=1 choke at=77,31 units=1"
+marchnow,2401671,3,5,army.task,"id=5 mission=1 workers at=42,69 units=24"
+marchnow,2404735,3,11,army.attack,id=11 kind=0 mission=2 target=1 size=36 held=0 slots=36 str=51 sea=191 air=0 airslots=0 goal=44 carriers=0
+marchnow,2414950,3,5,army.task,"id=5 mission=1 workers at=45,65 units=24"
+marchnow,2416993,3,5,army.task,"id=5 mission=1 workers at=45,65 units=24"
+marchnow,2728551,3,5,army.task,"id=5 mission=1 workers at=54,45 units=4"
+marchnow,2775199,2,5,army.task,"id=5 mission=3 town at=107,46 units=6"
+marchnow,2926722,3,8,army.task,"id=8 mission=3 aid at=61,51 units=12"
+marchnow,2978818,3,5,army.task,"id=5 mission=1 workers at=55,50 units=4"
+marchnow,3124893,3,11,recruit.expired,group=11 name=inf02_sampson removed=16 left=7 have=13
+marchnow,3313870,3,5,army.task,"id=5 mission=1 forest at=59,59 units=4"
+marchnow,3347580,3,5,army.task,"id=5 mission=1 workers at=45,65 units=4"
+marchnow,3597166,1,9,army.task,"id=9 mission=3 aid at=91,92 units=12"
+marchnow,3615553,1,11,army.task,"id=11 mission=3 aid at=71,102 units=3"
+marchnow,3678546,3,11,strategy.cancel,id=11 have=6 need=12 why=stalled
+marchnow,3681610,3,21,army.attack,id=21 kind=0 mission=2 target=2 size=55 held=0 slots=55 str=75 sea=169 air=0 airslots=0 goal=66 carriers=0
+marchnow,3771502,3,5,army.task,"id=5 mission=1 forest at=59,60 units=4"
+marchnow,4333598,2,17,army.task,"id=17 mission=3 aid at=88,61 units=7"
+marchnow,4334624,2,23,army.attack,id=23 kind=0 mission=2 target=1 size=44 held=0 slots=44 str=63 sea=207 air=0 airslots=0 goal=55 carriers=0
+marchnow,4423202,3,21,strategy.cancel,id=21 have=16 need=12 why=stalled
+marchnow,4578128,3,5,army.task,"id=5 mission=1 workers at=54,45 units=3"
+marchnow,4607882,3,5,army.task,"id=5 mission=1 workers at=55,50 units=3"
+marchnow,4609934,3,5,army.task,"id=5 mission=1 workers at=55,50 units=3"
+marchnow,4649948,3,5,army.task,"id=5 mission=1 workers at=55,50 units=3"
+marchnow,4650974,3,5,army.task,"id=5 mission=1 workers at=45,65 units=3"
+marchnow,4678676,3,5,army.task,"id=5 mission=1 forest at=47,79 units=3"
+marchnow,4812740,2,23,army.release,id=23 filled=37 cancelled=7
+marchnow,4819922,2,23,army.task,"id=23 mission=2 territory at=99,86 units=37"
+marchnow,4819922,2,23,army.march,"id=23 n=37 at=1 ids=33557317:inf04_short_sword,33557318:inf04_short_sword,33557319:inf04_short_sword,33557403:inf04_phalanx,33557414:inf04_phalanx,33557445:inf04_phalanx"
+marchnow,4871222,2,23,army.task,"id=23 mission=2 territory at=84,89 units=37"
+marchnow,4879430,2,21,army.task,"id=21 mission=3 aid at=104,82 units=10"
+marchnow,4880456,2,23,army.task,"id=23 mission=2 territory at=99,86 units=37"
+marchnow,4892768,2,23,army.task,"id=23 mission=2 territory at=84,89 units=37"
+marchnow,4899950,2,23,army.task,"id=23 mission=2 territory at=99,86 units=37"
+marchnow,4910210,2,23,army.task,"id=23 mission=2 territory at=84,89 units=37"
+marchnow,4914314,2,23,army.task,"id=23 mission=2 territory at=99,86 units=37"
+marchnow,4986134,2,23,army.task,"id=23 mission=2 territory at=84,89 units=37"
+marchnow,4991264,2,25,army.attack,id=25 kind=0 mission=2 target=1 size=55 held=0 slots=55 str=80 sea=219 air=0 airslots=0 goal=70 carriers=0
+marchnow,5001524,2,23,army.task,"id=23 mission=2 territory at=89,93 units=37"
+marchnow,5067872,1,17,army.attack,id=17 kind=0 mission=2 target=2 size=66 held=0 slots=66 str=87 sea=129 air=0 airslots=0 goal=75 carriers=0
+marchnow,5088734,2,23,army.task,"id=23 mission=2 territory at=80,128 units=37"
+marchnow,5093864,2,23,army.task,"id=23 mission=2 territory at=83,116 units=37"
+marchnow,5259392,3,5,army.task,"id=5 mission=1 workers at=54,45 units=3"
+marchnow,5259392,3,32,army.attack,id=32 kind=0 mission=2 target=2 size=115 held=0 slots=115 str=153 sea=149 air=0 airslots=0 goal=134 carriers=0
+marchnow,5290172,3,25,army.task,"id=25 mission=3 town at=29,54 units=22"
+marchnow,5388668,3,5,army.task,"id=5 mission=1 workers at=45,65 units=3"
+marchnow,5469722,3,5,army.task,"id=5 mission=1 workers at=45,65 units=3"
+marchnow,5470748,3,5,army.task,"id=5 mission=1 workers at=45,65 units=3"
+marchnow,5471774,3,5,army.task,"id=5 mission=1 workers at=45,65 units=3"
+marchnow,5535386,3,5,army.task,"id=5 mission=1 workers at=45,65 units=3"
+marchnow,5536412,3,5,army.task,"id=5 mission=1 workers at=45,65 units=3"
+marchnow,5660558,3,32,army.release,id=32 filled=57 cancelled=55
+marchnow,5671844,3,32,strategy.cancel,id=32 have=57 need=12 why=home
+marchnow,5731352,3,35,army.attack,id=35 kind=0 mission=2 target=2 size=109 held=0 slots=109 str=135 sea=79 air=0 airslots=0 goal=118 carriers=0
+marchnow,5731694,1,17,strategy.cancel,id=17 have=12 need=12 why=stalled
+marchnow,5733404,3,35,army.release,id=35 filled=52 cancelled=57
+marchnow,5734772,1,22,army.attack,id=22 kind=0 mission=2 target=2 size=64 held=0 slots=64 str=82 sea=108 air=0 airslots=0 goal=71 carriers=0
+marchnow,5761106,3,35,army.task,"id=35 mission=2 territory at=108,79 units=52"
+marchnow,5761106,3,35,army.march,"id=35 n=52 at=1 ids=50334560:gun_siege06_trebuchet,50332976:cav05_cataphract,50333958:cav05_cataphract,50334975:gun_siege06_trebuchet,50333978:cav05_cataphract,50334271:cav05_catap"
+marchnow,5762132,3,37,army.attack,id=37 kind=0 mission=2 target=2 size=108 held=5 slots=103 str=134 sea=83 air=0 airslots=0 goal=117 carriers=0
+marchnow,5822324,2,25,column.spare,id=25 have=29 add=1 guard=12 guns=2 left=20
+marchnow,5822324,2,25,army.release,id=25 filled=30 cancelled=26
+marchnow,5823350,2,25,army.task,"id=25 mission=2 territory at=71,126 units=30"
+marchnow,5823350,2,25,army.march,"id=25 n=30 at=1 ids=33558103:inf04_phalanx,33558105:inf04_phalanx,33558120:inf04_phalanx,33558122:inf04_phalanx,33558127:inf04_phalanx,33558170:inf04_phalanx"
+marchnow,5832926,3,5,army.task,"id=5 mission=1 workers at=45,65 units=3"
+marchnow,5833952,3,5,army.task,"id=5 mission=1 workers at=45,65 units=3"
+marchnow,5856524,3,35,army.task,"id=35 mission=2 territory at=105,44 units=52"
+marchnow,5864732,3,35,army.task,"id=35 mission=2 territory at=108,79 units=52"
+marchnow,5870888,3,35,army.task,"id=35 mission=2 territory at=105,44 units=52"
+marchnow,5879096,3,35,army.task,"id=35 mission=2 territory at=108,79 units=50"
+marchnow,5881148,3,35,army.task,"id=35 mission=2 territory at=105,44 units=50"
+marchnow,5945444,2,34,army.attack,id=34 kind=0 mission=2 target=3 size=138 held=0 slots=138 str=186 sea=154 air=0 airslots=0 goal=162 carriers=0
+marchnow,5945786,3,5,army.task,"id=5 mission=1 forest at=44,77 units=3"
+marchnow,6003926,2,34,army.release,id=34 filled=30 cancelled=108
+marchnow,6003926,2,34,strategy.cancel,id=34 have=30 need=12 why=home
+marchnow,6301808,3,37,army.release,id=37 filled=51 cancelled=57
+marchnow,6332588,3,37,army.task,"id=37 mission=2 territory at=108,79 units=51"
+marchnow,6332588,3,37,army.march,"id=37 n=51 at=1 ids=50333795:inf05_pilum,50333796:inf05_pilum,50333797:inf05_pilum,50333799:inf05_pilum,50333800:inf05_pilum,50333874:arch05_cross_bow"
+marchnow,6434504,1,22,strategy.cancel,id=22 have=5 need=12 why=stalled
+marchnow,6476228,3,37,army.task,"id=37 mission=2 territory at=105,44 units=51"
+marchnow,6483752,1,28,army.attack,id=28 kind=0 mission=2 target=2 size=63 held=0 slots=63 str=79 sea=93 air=0 airslots=0 goal=69 carriers=0
+marchnow,6906464,1,26,army.task,"id=26 mission=3 aid at=68,114 units=4"
+marchnow,7013852,3,41,army.task,"id=41 mission=3 aid at=32,48 units=14"
+marchnow,7013852,3,45,army.attack,id=45 kind=0 mission=2 target=2 size=66 held=0 slots=66 str=80 sea=59 air=0 airslots=0 goal=70 carriers=0
