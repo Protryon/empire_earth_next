@@ -13,7 +13,7 @@ MESSAGES = ("party.sent ", "party.release ", "army.raid ", "group id=", "group g
             "party.swap ", "army.swap ", "push.swap ", "push.sent ")
 
 
-def released(lines, seat, end=None):
+def released(lines, seat, end=None, *, all_handoffs=False):
     """Charge deaths once to the most recent raid. Do not infer arrival from back."""
     active = escape = place = roster = None
     watch, reports = {}, []
@@ -84,18 +84,22 @@ def released(lines, seat, end=None):
             if roster and (ms != roster.at or len(roster.members) != roster.expected
                            or roster.expected != int(d["back"])):
                 raise ValueError(f"incomplete release at {ms}")
-            if escape is not None and d.get("task") == "retreat":
+            withdrawing = escape is not None and d.get("task") == "retreat"
+            if withdrawing or all_handoffs:
                 members = roster.members if roster else active.members
                 gap = None
-                if place:
+                if withdrawing and place:
                     gap = round(math.hypot(int(place["tx"]) - int(place["x"]),
                                            int(place["ty"]) - int(place["y"])), 2)
                 row = dict(seat=seat, group=active.group, age=active.phase, sent_ms=active.at,
-                           departed=active.sent, escape_ms=escape, released_ms=ms, retreat_ms=ms-escape,
+                           departed=active.sent, escape_ms=escape, released_ms=ms,
+                           retreat_ms=ms-escape if withdrawing else None,
                            reported=int(d["back"]), inferred=len(active.members), tracked=len(members),
                            roster="recorded" if roster else "inferred", last_distance=gap,
                            another_raid=0, reassigned=set(), lost=0, first_minute=0, towers=0,
                            attacking=0, after_assignment=0)
+                if all_handoffs:
+                    row.update(task=d.get("task"), reason=d.get("why"))
                 reports.append(row)
                 for uid in members:
                     watch[uid] = row
@@ -128,10 +132,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("log", type=Path)
     parser.add_argument("seat", type=int)
+    parser.add_argument("--all-handoffs", action="store_true",
+                        help="also follow parties disbanded without a withdrawal and include the reason")
     args = parser.parse_args()
     with args.log.open(encoding="latin1") as stream:
         writer = None
-        for row in released(stream, args.seat):
+        for row in released(stream, args.seat, all_handoffs=args.all_handoffs):
             if writer is None:
                 writer = csv.DictWriter(sys.stdout, fieldnames=list(row))
                 writer.writeheader()
