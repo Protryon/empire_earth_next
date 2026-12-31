@@ -100,20 +100,23 @@ Web Worker, starting the world at tick zero. The site contains no starting saves
 Open [the hosted client](https://play.eenext.workers.dev/) or the matching desktop version. Choose **Multiplayer**.
 Select **Play as Guest** for a temporary name. Enter a nickname first or leave the username blank
 to get one automatically. Guest names start with `~`. You can also create an account or log in.
-One player chooses **Host Game**. If hosting on desktop, check **Browser crossplay (1 vs 1)**.
+One player chooses **Host Game**. If hosting on desktop, check **Browser crossplay**.
 A desktop player joining a browser game can join directly. The host and game names appear in the public list
-even for password-protected games. Share any password privately. The second player selects the game,
+even for password-protected games. Share any password privately. Each guest selects the game,
 joins and clicks **Ready**. The host then clicks **Start Game**.
 
 The game list and staging room use the desktop Iced screens. Choose the random map, size,
 resources, epochs, speed, population limit, starting citizens and player colours there.
-The clients derive the same seed from the game ID and check that the settings match.
-Each player generates the map locally. Crossplay supports two human players.
-Both players run the same Rust simulation. They compare simulation checksums, tick numbers and
-input counts before processing each six-tick turn in host-then-joiner order. The binary relay
-forwards these messages unchanged.
-F3 pauses or resumes both players. Quitting or disconnecting ends the session. To concede, use
-**Resign**. These matches have no saves or reconnect.
+Crossplay supports 2 to 16 human players. The host can fill remaining seats with computers.
+Use **Players 1–8** and **Players 9–16** to switch pages. Try **Huge** or **Gigantic** for a full room.
+Crossplay has no observer slots, saves or reconnect.
+
+Each client generates the map locally from the same game ID and checks the initial settings.
+All run the same Rust simulation. Before each six-tick turn the host collects every player's orders,
+simulation checksum, tick number and input count. Once the checks match, the host sends the orders
+to everyone in the same seat order. The binary relay forwards these messages unchanged.
+F3 pauses or resumes everyone. Quitting or disconnecting ends the session. Use **Resign** to
+concede and stay connected until the other players finish.
 
 ### Desktop Internet lobby
 
@@ -137,17 +140,24 @@ The game list checks crate version, Git commit, simulation content and active si
 including their settings. The browser checks the simulation packs.
 The desktop game checks its local simulation files against the browser release when opening the
 Internet lobby. The crossplay option appears when that check succeeds and simulation mods are off.
-Both players need the same commit. Texture quality can differ. A desktop host can leave the box
+All players need the same commit. Texture quality can differ. A desktop host can leave the box
 unchecked to play standard desktop matches with the full desktop setup options.
 
-Crossplay uses the same two-player rules, Rust simulation and Iced HUD on both machines. The desktop
+Crossplay uses the same random-map rules, Rust simulation and Iced HUD on all machines. The desktop
 client reads the media index from the play service and uses its own installation for simulation.
 The same `ee-aoc` binary runs one local match in a child process, isolated from the lobby.
 The relay forwards orders, pause state and checksums.
 
+When updating an installation for 16 players, rebuild the Worker lobby module, simulation worker,
+page, setup catalog and desktop client from the same commit. Publish the complete web bundle together.
+Earlier v1 lobby servers reject rooms above eight players. Crossplay identities include the
+`ee-lockstep-3` protocol name and simulation data hash, so older two-player clients cannot join.
+Desktop LAN games use the host's embedded server and require no hosted service.
+
 To test a matching local build with Wrangler running, use the desktop fixture and Playwright.
-Run a second time with `--native-host` to swap the host. Each test creates a temporary private game
-and checks both simulations at pause and after resignation.
+Run a second time with `--native-host` to swap the host. Add `--ai-players 14` to the desktop-hosted
+run to fill all 16 seats. Each test creates a temporary private game and compares both simulations
+at pause and after resignation.
 
 ```powershell
 python -I tools/wasm/crossplay_test.py http://127.0.0.1:8795/ --exe build/rust/release/ee-aoc.exe --data build/sim/stage/web-ci --slot 7
@@ -155,7 +165,9 @@ python -I tools/wasm/crossplay_test.py http://127.0.0.1:8795/ --exe build/rust/r
 
 For a local server on port 8795, run `cargo test --locked -p ee_lobby_edge --test desktop -- --ignored`.
 The tests run desktop clients through account and guest sign-in, SSE, private staging, scenario transfer,
-launch, both binary relay channels, ticket reuse, disconnect and cleanup. It only connects to loopback.
+launch, both binary relay channels, ticket reuse, disconnect and cleanup. A full room test connects
+16 desktop clients and exchanges game frames between the host and every guest. These tests connect
+only to loopback.
 
 For local multiplayer, use Wrangler in place of `client.py serve` after building the client.
 The Python server only handles static files.
@@ -175,7 +187,7 @@ when it hosts a game.
 | Package | Responsibility |
 | --- | --- |
 | [ee_match](../../crates/ee_match/src) | Runs the same game session in a browser worker and a desktop child process. Standalone simulation tests load only `ee_match::catalog` with default features disabled. |
-| [ee_match_api](../../crates/ee_match_api/src) | Defines requests, orders, snapshots and the two-player protocol. |
+| [ee_match_api](../../crates/ee_match_api/src) | Defines requests, orders, snapshots and the multiplayer lockstep protocol. |
 | [ee_play](../../crates/ee_play/src) | Handles input, the camera, world rendering and texture upgrades on both clients. |
 | [ee_web](../../crates/ee_web/src) | Connects the shared game and Iced UI to browser APIs, including texture downloads, caching and decoding. |
 | [ee_web_probe](../../crates/ee_web_probe/src) | Exercises graphics, keys and downloads in a separate test page. |
@@ -194,12 +206,15 @@ python -I tools/wasm/client.py test --all-maps
 The default test drives commands, economy, age advancement, AI, fog, game results and checkpoint
 recovery in Chromium. It exercises deployment changes, corrupt and missing assets, retries and
 compressed WASM. It clicks the actual interface with both graphics backends, tests all three texture resolutions,
-saves, reloads and continues. `--all-maps` exercises every installed generator and checks seed
-reproducibility. Pass `--exe` with the path to `ee-sim` and the same `--data` as the build
+saves, reloads and continues. `--all-maps` checks seed reproducibility and runs every installed
+generator with both 2 and 16 players. Each player must start with population and a distinct color.
+Pass `--exe` with the path to `ee-sim` and the same `--data` as the build
 to compare the setup and first five and a half minutes of a seeded Classic game against the desktop simulator.
 CI checks each turn, including the AI's civilization upgrades, movement and the civilization timer.
+The default test also restores a 16-player checkpoint with both Classic and Age of AI opponents.
 Add `--full-matches` to play through victory and defeat and check autosave rotation.
-The desktop runner generates each test game locally, including both seats of a duel. It replays
+The desktop runner generates each test game locally, including both seats of a duel and players
+1, 9 and 16 of a full human roster. It replays
 the same orders and checks ticks, clock, inputs, checksum and outcome after every batch.
 Screenshots and generated data stay in `build/wasm-client`.
 

@@ -60,26 +60,45 @@ impl Recipient {
     }
 }
 
-/// A lobby game message is visible to the whole room. The two-player
-/// relay can carry it only when the other seat is a recipient. Treat
-/// missing or unexpected seats as private.
+/// The simulation decides which humans can hear each channel. In crossplay
+/// the human player IDs are 1 through the peer count, ahead of all computers.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct Audience([bool; 4]);
+pub struct Audience {
+    channels: [u16; 4],
+    others: u16,
+    local: u8,
+}
 
 impl Audience {
     pub fn duel(frame: &ee_match_api::Frame) -> Self {
-        let mut others = frame.players.iter().filter(|player| player.id != frame.local && player.human);
-        let Some(remote) = others.next() else { return Self::default() };
-        if others.next().is_some() || !frame.players.iter().any(|p| p.human && p.id == frame.local) {
+        let mut audience = Self { local: frame.local, ..Default::default() };
+        let mut found_local = false;
+        for (i, player) in frame.players.iter().filter(|player| player.human).enumerate() {
+            if i >= 16 || usize::from(player.id) != i + 1 {
+                return Self::default();
+            }
+            if player.id == frame.local {
+                found_local = true;
+                continue;
+            }
+            audience.others |= 1 << i;
+            for (mask, include) in audience.channels.iter_mut().zip(player.chat_channels) {
+                if include {
+                    *mask |= 1 << i;
+                }
+            }
+        }
+        if !found_local {
             return Self::default();
         }
-        Self(remote.chat_channels)
+        audience
     }
 }
 
 pub enum MatchLine {
     Local(String),
     Room(String),
+    Selected { text: String, peers: u16, local: u8, humans: usize },
 }
 
 impl Recipient {
@@ -284,10 +303,18 @@ impl ChatInputDialog {
         if text.is_empty() {
             return None;
         }
-        Some(if audience.0[self.recipient().chat_type() as usize] {
+        let peers = audience.channels[self.recipient().chat_type() as usize];
+        Some(if peers == 0 {
+            MatchLine::Local(text)
+        } else if peers == audience.others {
             MatchLine::Room(text)
         } else {
-            MatchLine::Local(text)
+            MatchLine::Selected {
+                text,
+                peers,
+                local: audience.local,
+                humans: audience.others.count_ones() as usize + 1,
+            }
         })
     }
 

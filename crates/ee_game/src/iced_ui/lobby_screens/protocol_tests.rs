@@ -389,6 +389,7 @@ fn games_host_join_password_and_identity_mismatch() {
         password: "pw".into(),
         skill: 2,
         crossplay: None,
+        capacity: Some(Default::default()),
     };
     l.dialogs_action(lobby_dialogs::Action::CreateGame(form));
     assert_eq!(
@@ -399,7 +400,7 @@ fn games_host_join_password_and_identity_mismatch() {
             LobbyAction::HostGame(HostGame {
                 name: "Mine".into(),
                 password: Some("pw".into()),
-                max_players: 8,
+                max_players: 16,
                 skill: Some(SkillLevel::Intermediate),
             }),
         ]
@@ -457,6 +458,132 @@ fn staging(b: &mut FakeBackend, host: &UserSummary) {
 }
 
 #[test]
+fn match_chat_merges_selected_recipients_and_public_lines_once_in_service_order() {
+    let mut backend = signed_in();
+    staging(&mut backend, &user("Max"));
+    let line = |seq, sender, scope, to| Chat {
+        seq,
+        line: ChatLine {
+            from: UserSummary { presence: Presence::InGame, ..user(sender) },
+            text: format!("line {seq}"),
+            at: OffsetDateTime::UNIX_EPOCH,
+            scope,
+        },
+        to,
+    };
+    backend.state.staging_chat = vec![line(0, "Ann", ChatScope::Game, None), line(3, "Max", ChatScope::Game, None)];
+    backend.state.chat = vec![
+        line(1, "Eve", ChatScope::Whisper, None),
+        line(2, "Ann", ChatScope::Whisper, None),
+        line(4, "Max", ChatScope::Whisper, Some(user("Ann"))),
+    ];
+    let mut next = 1;
+    let mut lines = Vec::new();
+    backend.state.match_chat(&mut next, &mut lines);
+    backend.state.match_chat(&mut next, &mut lines);
+    assert_eq!(lines, [("Ann".into(), "line 2".into(), false), ("Max".into(), "line 3".into(), true)]);
+}
+
+#[test]
+fn crossplay_joins_sixteen_humans_and_packs_computers_after_the_relay_peers() {
+    use crate::iced_ui::{lobby_screens::duel::Profile, random_map as setup};
+    use crate::lobby::setup::Seat;
+    use ee_data::player::{ComputerEngine, PlayerKind};
+    let colors = std::array::from_fn(|i| setup::player_rgb(i as u32));
+    let slots = Seat::all()
+        .map(|seat| {
+            let local = seat.place() == 0;
+            setup::PlayerSlot {
+                seat,
+                is_local: local,
+                name: String::new(),
+                kind: if local { PlayerKind::Human } else { PlayerKind::Closed },
+                type_selected: if local { 0 } else { 2 },
+                show_team: local,
+                team: 0,
+                show_citizens: local,
+                citizens: 4,
+                show_color: local,
+                color_rgb: colors[seat.place()],
+                show_engine: false,
+                engine: 0,
+            }
+        })
+        .collect();
+    let snapshot = setup::Snapshot::from_options(
+        |id| id.to_string(),
+        slots,
+        vec!["Classic".into(), "Age of AI".into()],
+        std::array::from_fn(|_| ((0..=100).map(|i| i.to_string()).collect(), 0)),
+        [false; 5],
+    );
+    let defaults = setup::selection::Defaults {
+        snapshot,
+        colors,
+        speeds: vec![1.0; 101],
+        engines: vec![Some("classic_lua".into()), Some("ageofai".into())],
+        network_ais: vec![(
+            1,
+            ws::ComputerAi { engine: ComputerEngine::Listed(1), name: "Age of AI".into(), difficulties: vec![2] },
+        )],
+    };
+    let profile = Profile::new(ee_match_api::catalog::Catalog {
+        parts: Vec::new(),
+        setup: serde_json::to_value(&defaults).unwrap(),
+    })
+    .unwrap();
+    let mut backend = signed_in();
+    staging(&mut backend, &user("Max"));
+    let room = backend.state.staging.as_mut().unwrap();
+    room.settings.mode = Some(ApiMode::RandomMap);
+    room.game.identity = Some(profile.identity.clone());
+    room.game.max_players = 16;
+    room.game.players = 16;
+    let template = room.slots[0].clone();
+    room.slots = (0u8..16)
+        .map(|index| Slot {
+            index,
+            team: index % 8 + 1,
+            color: Some(index),
+            user: if index == 0 { template.user.clone() } else { Some(user(&format!("Seat{index}"))) },
+            ..template.clone()
+        })
+        .collect();
+    let direct = DirectRoute { host: std::net::Ipv4Addr::LOCALHOST.into(), game_port: 33334, transfer_port: 33335 };
+    let mut launch = Launch { game_id: room.game.id.clone(), peer: 0, route: LaunchRoute::Direct { direct } };
+    let (start, _) = profile.seat(room, &launch, Some(&room.game.host.id)).unwrap();
+    assert_eq!(start.guests.len(), 15);
+    assert!(!start.has_computers());
+    assert_eq!(start.guests[14].name, "Seat15");
+    assert_eq!(start.selection.players[15].team, 8);
+    assert!(defaults.apply_network(&start.selection).unwrap().check_start().is_ok());
+    launch.peer = 15;
+    let last = room.slots[15].user.as_ref().unwrap().id.clone();
+    assert_eq!(profile.seat(room, &launch, Some(&last)).unwrap().0, start);
+    assert!(profile.seat(room, &launch, Some(&room.game.host.id)).is_err());
+    room.slots[1].kind = ApiSlotKind::Computer;
+    room.slots[1].user = None;
+    room.slots[1].computer_engine = Some(3);
+    room.slots[1].computer_difficulty = Some(2);
+    room.slots[1].starting_citizens = Some(12);
+    launch.peer = 14;
+    let (mixed, _) = profile.seat(room, &launch, Some(&last)).unwrap();
+    assert!(mixed.has_computers());
+    assert_eq!(mixed.guests[13].name, "Seat15");
+    assert_eq!(mixed.selection.players[15].engine, 1);
+    assert_eq!(mixed.selection.players[15].citizens, 12);
+    assert_eq!(mixed.computer_difficulties[15], Some(2));
+    assert_eq!(mixed.computer_colors[15], Some(1));
+    assert!(mixed.computer_colors[..15].iter().all(Option::is_none));
+    assert_eq!(backend.state.match_recipients(1 << 14, 1, 15), [last]);
+    assert!(backend.state.match_recipients(1 << 14, 1, 16).is_empty());
+    assert!(backend.state.match_recipients(1, 1, 15).is_empty());
+    assert!(backend.state.match_recipients(1 << 14, 2, 15).is_empty());
+    backend.state.account = None;
+    assert!(backend.state.match_recipients(1 << 14, 16, 15).is_empty());
+}
+
+#[test]
 fn staging_maps_slots_teams_colours_ready_and_settings() {
     let mut b = signed_in();
     staging(&mut b, &user("Max"));
@@ -464,7 +591,7 @@ fn staging_maps_slots_teams_colours_ready_and_settings() {
     assert!(l.in_staging());
     let snap = l.staging_snapshot(ws::Texts::default(), vec!["Continental".into()], vec![[255, 0, 0]]).unwrap();
     assert!(snap.is_host && snap.internet);
-    assert_eq!(snap.slots.len(), ws::MAX_PLAYER_SLOTS);
+    assert_eq!(snap.slots.len(), 8, "a smaller room stays at its advertised capacity");
     assert!(
         matches!(&snap.slots[0].kind, ws::SlotKind::Human { name, is_local: true, is_host: true, .. } if name == "Max")
     );

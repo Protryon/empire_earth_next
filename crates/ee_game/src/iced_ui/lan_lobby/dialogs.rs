@@ -139,6 +139,22 @@ impl LanLobbyScreen {
             ProbeWrap::new("lan_create_password", String::new(), pw_field),
         ));
 
+        layers.push(place_design(
+            [383.0, 437.0, 466.0, 459.0],
+            size,
+            container(text(t.players.clone()).size(lbl_px).font(normal()).color(Color::WHITE))
+                .height(Length::Fill)
+                .align_y(alignment::Vertical::Center),
+        ));
+        for (key, capacity, x) in
+            [("lan_create_8", PlayerCapacity::Eight, 470.0), ("lan_create_16", PlayerCapacity::Sixteen, 554.0)]
+        {
+            let label = capacity.players().to_string();
+            let choice = LobbyCheck::new(skin.radio.clone(), f.capacity == capacity, label.clone(), lbl_px, sx, sy)
+                .on_press_maybe(Some(Message::SetCapacity(capacity)));
+            layers.push(place_design([x, 437.0, x + 79.0, 459.0], size, ProbeWrap::new(key, label, choice)));
+        }
+
         // Bottom centered buttons (`OptionButtons.png`): Create Game / Cancel
         let can_create = !f.game_name.trim().is_empty();
         let create_btn: Element<'_, Message, R> = self

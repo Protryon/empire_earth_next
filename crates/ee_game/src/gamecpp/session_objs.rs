@@ -372,9 +372,8 @@ pub fn server_members(t: &mut EeGamecppServerTail) {
 /// ResetFastSelection: no selection executing, id 0, empty table.
 pub fn server_reset_fast(t: &mut EeGamecppServerTail) {
     t.is_executing_selection = false;
-    t.u348 = 0;
     t.fast_selection_id = 0;
-    t.fast_selection = [0; 16];
+    t.fast_selection.fill(0);
 }
 
 /// The client's constructor's members: no lobby slot yet, server migration allowed.
@@ -395,9 +394,8 @@ pub fn client_members(t: &mut EeGamecppClientTail) {
 /// EEClient::ResetFastSelection.
 pub fn client_reset_fast(t: &mut EeGamecppClientTail) {
     t.is_executing_selection = false;
-    t.uf2 = 0;
     t.fast_selection_id = 0;
-    t.fast_selection = [0; 16];
+    t.fast_selection.fill(0);
 }
 
 /// The first player index below `max` whose world player is NULL (`present(i)` false), else 0xff.
@@ -455,7 +453,8 @@ pub fn server_new(network: Option<NetworkGame>, ct: u32, pt: u32, world_cell: &'
         Role::Server(Box::new(server_record()), LoadingReplies::default(), Seats::default()),
     );
     let args = super::global_objects::with_settings(|p| ServerArgs {
-        max_players: 16,
+        // Broadcast and removal iterate world IDs below this bound, including Gaia.
+        max_players: PlayerId::MAX_SLOTS as u8,
         default_send_interval: 350,
         pts_per_ct: 60,
         max_pts_per_second: p.max_pts_per_second as u32,
@@ -1005,7 +1004,7 @@ mod tests {
         let sockets: Box<dyn ee_net::tcp::host::Host> =
             Box::new(ee_net::net::tokio_host::TokioHost::new(runtime.net_handle()));
         let args = ServerArgs {
-            max_players: 16,
+            max_players: PlayerId::MAX_SLOTS as u8,
             default_send_interval: 350,
             pts_per_ct: 60,
             max_pts_per_second: 20,
@@ -1080,9 +1079,12 @@ mod tests {
     }
 
     #[test]
-    fn the_client_tail_has_the_cpp_offsets() {
+    fn fast_selection_includes_player_sixteen_without_moving_the_other_members() {
+        assert_eq!(std::mem::offset_of!(EeGamecppServerTail, fast_selection), 5);
+        assert_eq!(std::mem::offset_of!(EeGamecppServerTail, fast_selection_id), 22);
         assert_eq!(std::mem::offset_of!(EeGamecppClientTail, ui_slot_number), 1);
-        assert_eq!(std::mem::offset_of!(EeGamecppClientTail, uf2), 18);
+        assert_eq!(std::mem::offset_of!(EeGamecppClientTail, fast_selection), 2);
+        assert_eq!(std::mem::offset_of!(EeGamecppClientTail, fast_selection_id), 19);
         assert_eq!(std::mem::offset_of!(EeGamecppClientTail, is_executing_selection), 20);
         assert_eq!(std::mem::offset_of!(EeGamecppClientTail, was_booted), 27);
         // (the engine's client had this one)
@@ -1384,19 +1386,21 @@ mod tests {
         t.load_state = 2;
         t.lag_mask = 3;
         t.has_left_game = true;
-        t.fast_selection[15] = 9;
+        t.fast_selection[16] = 9;
         t.is_executing_selection = true;
         server_members(&mut t);
         server_reset_fast(&mut t);
         assert_eq!(
             (t.load_state, t.lag_mask, t.has_left_game, t.fast_selection, t.is_executing_selection),
-            (0, 0, false, [0; 16], false)
+            (0, 0, false, [0; PlayerId::MAX_SLOTS], false)
         );
         let mut c = client_record();
         c.was_booted = true;
         c.fast_selection_id = 4;
+        c.fast_selection[16] = 9;
         client_members(&mut c);
         client_reset_fast(&mut c);
+        assert_eq!(c.fast_selection, [0; PlayerId::MAX_SLOTS]);
         assert_eq!(
             (c.ui_slot_number, c.allow_server_migration, c.was_booted, c.fast_selection_id),
             (0xff, true, false, 0)

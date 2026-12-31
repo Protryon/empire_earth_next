@@ -48,7 +48,9 @@ The original textures work without further downloads. For higher resolution, ext
 or 4x Upscale in Game Settings and restart.
 
 For multiplayer, use the same build, game data and mods. BUILD.txt lists the version and commit.
-Choose Multiplayer > Play as Guest. A desktop host playing with a browser must select Browser crossplay (1 vs 1).
+Choose Multiplayer > Play as Guest. A desktop host playing with browsers must select Browser crossplay.
+Random maps support up to 16 players. Use Players 9–16 to reach the second page and choose a Huge or
+Gigantic map for a full room. A crossplay match requires at least two human players.
 The included Empire Earth Classic mod starts disabled.
 
 The game creates config.yaml in the game data root. You can also set EE_DATA_ROOT to an absolute

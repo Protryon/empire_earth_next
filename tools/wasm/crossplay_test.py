@@ -35,8 +35,12 @@ def main():
     parser.add_argument('--slot', type=int)
     parser.add_argument('--out', type=Path)
     parser.add_argument('--native-host', action='store_true')
+    parser.add_argument('--ai-players', type=int, choices=range(15), default=0,
+                        help='with --native-host, fill up to 14 more seats with computer players')
     parser.set_defaults(time_factor=None, seed=None, pt_rate=None, no_render=False, timeout=300, out_kind='crossplay')
     a = parser.parse_args()
+    if a.ai_players and not a.native_host:
+        parser.error('--ai-players needs --native-host')
     fixture_game.use_slot(a)
     a.config = ['audio.music.enabled=false']
     if urlsplit(a.url).hostname in ('localhost', '127.0.0.1'):
@@ -47,7 +51,7 @@ def main():
     name = 'Duel ' + secrets.token_hex(4)
     nickname = 'Local' + secrets.token_hex(3)
     password = secrets.token_hex(5)
-    params = dict(name=name, password=password, nickname=nickname, host=not a.native_host)
+    params = dict(name=name, password=password, nickname=nickname, host=not a.native_host, computers=a.ai_players)
     proc = subprocess.Popen(['node', HERE / 'client/crossplay-test.cjs', a.url, out], stdin=subprocess.PIPE,
                             env=dict(os.environ, NODE_PATH=str(ROOT / 'build/wasm-tools/node_modules'),
                                      PLAYWRIGHT_BROWSERS_PATH=str(ROOT / 'build/wasm-tools/browsers')))
@@ -115,6 +119,19 @@ def main():
             click('lobby_create_crossplay')
             click('lobby_create_ok')
             lobby(lambda s: s.get('staging') == 1)
+            if a.ai_players:
+                # Leave slot two for the browser. Require a live colour control
+                # for every added computer before inviting the second player.
+                game.ichoose('ws_map_size', 4, 'Huge map')
+                rows = lan_game.computer_menu_rows()
+                for seat in range(2, a.ai_players + 2):
+                    if seat == 8:
+                        click('ws_players_9_16')
+                    lan_game.choose_mp_row(game, f'slot_kind_{seat}', rows, 0, 1)
+                    game.iced_widget(f'ws_slot_color_{seat}', f'active seat {seat+1}', 15)
+                if a.ai_players > 6:
+                    game.capture('staging-second-page')
+                    click('ws_players_1_8')
             send('hosted')
             receive('ready')
             lobby(lambda s: s.get('staging') == 2 and s.get('ready', 0) > 0)
@@ -149,8 +166,17 @@ def main():
         assert native['inputs'] >= 6
         game.capture('paused')
         send('resume')
+        if a.ai_players:
+            # A defeated player stays in lockstep while other armies fight.
+            # After the browser resigns, the remaining human also concedes.
+            first = receive('resigned')
+            frame(lambda s: not s['result'] and s['pt'] >= first['pt'] + 6)
+            click('hud_options')
+            click('resign')
+            click('ok')
         result = receive('result')
-        compare(frame(lambda s: s['result'] == 'Victory'), result)
+        expected = 'Defeat' if a.ai_players else 'Victory'
+        compare(frame(lambda s: s['result'] == expected), result)
         assert result['result'] == 'Defeat'
         game.iced_widget('tab_summary', 'post-game summary', 30)
         game.capture('result')

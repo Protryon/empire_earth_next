@@ -64,7 +64,8 @@ pub struct Message<'a> {
     pub list: &'a [u8],
 }
 
-const SEATS: usize = 16;
+// Indexed by world player ID. Gaia occupies index zero.
+const SEATS: usize = crate::ids::PlayerId::MAX_SLOTS;
 
 #[derive(Clone, Default, Debug, PartialEq, Eq)]
 pub struct Cursor {

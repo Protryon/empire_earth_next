@@ -86,8 +86,8 @@ sys.path.insert(0, str(HERE))
 import config_yaml
 import fixture_driver
 import slot as harness_slot
-from ai_game import GAME, LOBBY, VISIBLE_SLOTS
-from fixture_driver import MAIN, SETTINGS, SINGLE, WINDOWS
+from ai_game import GAME, LOBBY
+from fixture_driver import MAIN, SETTINGS, SETUP_SLOTS, SINGLE, WINDOWS
 
 STAGE = ROOT / 'build' / 'fixture_game' / 'stage'
 EXE = 'EE-AOC.exe' if WINDOWS else 'ee-aoc'
@@ -2910,8 +2910,8 @@ def main():
     a = ap.parse_args()
     if a.exercise == 'iced' and not a.pt_rate:
         a.pt_rate = ICED_PT_RATE
-    if not 1 <= a.ai_players < VISIBLE_SLOTS:
-        ap.error('--ai-players must be 1..7')
+    if not 1 <= a.ai_players < SETUP_SLOTS:
+        ap.error(f'--ai-players must be 1..{SETUP_SLOTS - 1}')
     if a.seed is not None and not 0 <= a.seed <= 0xffffffff:
         ap.error('--seed must fit in 32 bits')
     if a.time_factor:

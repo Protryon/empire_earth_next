@@ -212,15 +212,19 @@ export function multiplayer(ui, config, art, hooks) {
 function connect({launch, start, rules, opponent}, hooks, fail) {
     const endpoint = new URL("/v1/games/" + launch.gameId + "/relay", location.href);
     endpoint.protocol = location.protocol === "https:" ? "wss:" : "ws:";
-    if (!start?.guest || !rules || !launch.ticket || new URL(launch.relay).href !== endpoint.href) {
+    if (!Array.isArray(start?.guests) || start.guests.length < 1 || start.guests.length > 15
+        || !Number.isInteger(launch.peer) || launch.peer < 0 || launch.peer > start.guests.length
+        || !rules || !launch.ticket || new URL(launch.relay).href !== endpoint.href) {
         throw Error("Invalid game launch.");
     }
     endpoint.searchParams.set("ticket", launch.ticket);
     const socket = new WebSocket(endpoint);
     socket.binaryType = "arraybuffer";
-    const driver = new RelayDuel(launch.peer, rules);
+    const peers = start.guests.length + 1;
+    const computers = start.selection.players.slice(peers).some(p => p.line === 1);
+    const driver = new RelayDuel(launch.peer, peers, rules, computers);
     let closed = false, finished = false, paused = false, turn, next = 0, timer;
-    const timeout = setTimeout(() => fail("Timed out waiting for the other player."), 45000);
+    const timeout = setTimeout(() => fail("Timed out waiting for players to join."), 120000);
     const keep = setInterval(() => guard(() => {
         if (socket.readyState === WebSocket.OPEN) socket.send(driver.keep_alive());
     }), 15000);

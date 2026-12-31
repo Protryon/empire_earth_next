@@ -68,7 +68,7 @@ impl Driver {
         self.wait_for("the lobby's combos", 60.0, || {
             // set up by the local server's updates, each combo there and filled
             self.game.lobby_ready()
-                && LobbySeat::all().take(VISIBLE_SEATS).all(|seat| filled(LobbyControl::PlayerType(seat)))
+                && LobbySeat::all().all(|seat| filled(LobbyControl::PlayerType(seat)))
                 && [LobbyControl::MapSize, LobbyControl::MapType, LobbyControl::Difficulty].into_iter().all(filled)
         });
         #[cfg(not(test))]
@@ -105,7 +105,7 @@ impl Driver {
             Err(e) => self.fail(&e),
         };
         self.select(LobbyControl::PlayerType(LobbySeat::HOST), "#0", "slot 0 human", session_cell);
-        for seat in LobbySeat::all().take(VISIBLE_SEATS).skip(1) {
+        for seat in LobbySeat::all().skip(1) {
             let slot = seat.index();
             let id = if slot as i32 <= options.computers {
                 ee_base::string_ids::IDS_COMPUTER

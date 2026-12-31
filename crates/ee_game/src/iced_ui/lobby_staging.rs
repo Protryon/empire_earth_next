@@ -1,5 +1,5 @@
 //! The EE multiplayer game room (staging) in iced (Phase 2.4d, `docs/progress/iced-migration-plan.md`):
-//! - **The eight player slots (+ observers when the lobby has them)**: the host sets an empty slot open, to a
+//! - **The player slots (+ observers when the lobby has them)**: the host sets an empty slot open, to a
 //!   computer player or closed (`PlayerOptionsCtrl.UserNameCombo*`), and each player's team and colour (the lobby's
 //!   palette, unique per slot); ready marks; the host's kick and ban.
 //! - **The game's options** (the host edits them, the others read them): the game type and its file, the map type
@@ -20,6 +20,7 @@ mod texts;
 mod update;
 
 use super::lobby_screens::chat::{parse_chat_commands, with_history, ChatInput, ParsedChat, Recall};
+use super::random_map::seat_keys;
 use crate::computer_menu;
 use crate::lobby::types::{GameWhisper, JoinRequest, LanTab, StagingBrowser, WhisperTarget};
 use ee_iced::{Element, ProbeWrap, UiRenderer};
@@ -40,10 +41,12 @@ pub use room::{
 pub use snapshot::Snapshot;
 pub use texts::{chat_text, chat_text_with, Texts};
 
-/// Number of playable slots in Empire Earth multiplayer (`EELobbyGame::mSlots[8]`).
-pub const MAX_PLAYER_SLOTS: usize = 8;
-/// Number of dedicated observer slots shown below the player matrix (when the lobby reports any).
-pub const MAX_OBSERVER_SLOTS: usize = 2;
+/// Playable seats and the rows in the original player panel.
+pub const MAX_PLAYER_SLOTS: usize = crate::lobby::setup::Seat::COUNT;
+const PLAYER_ROWS: usize = 8;
+/// The original room panel fits two observers below its eight players.
+/// Larger groups share the paged list of up to sixteen total seats.
+const INLINE_OBSERVER_ROWS: usize = 2;
 /// The network lobby uses the stock game-wide unit limits.
 pub const UNIT_LIMIT_STEP: u32 = 50;
 pub const UNIT_LIMIT_COUNT: usize = (ee_data::player::MAX_UNIT_LIMIT / UNIT_LIMIT_STEP) as usize;
@@ -65,99 +68,19 @@ pub fn unit_limit_from_index(idx: usize) -> u32 {
     ((idx.min(UNIT_LIMIT_COUNT - 1) + 1) as u32) * UNIT_LIMIT_STEP
 }
 
-const USER_KEYS: [&str; MAX_PLAYER_SLOTS + MAX_OBSERVER_SLOTS] = [
-    "ws_user_0",
-    "ws_user_1",
-    "ws_user_2",
-    "ws_user_3",
-    "ws_user_4",
-    "ws_user_5",
-    "ws_user_6",
-    "ws_user_7",
-    "ws_user_8",
-    "ws_user_9",
-];
-const SLOT_KIND_KEYS: [&str; MAX_PLAYER_SLOTS] = [
-    "ws_slot_kind_0",
-    "ws_slot_kind_1",
-    "ws_slot_kind_2",
-    "ws_slot_kind_3",
-    "ws_slot_kind_4",
-    "ws_slot_kind_5",
-    "ws_slot_kind_6",
-    "ws_slot_kind_7",
-];
+const USER_KEYS: [&str; MAX_PLAYER_SLOTS] = seat_keys!("ws_user");
+const SLOT_KIND_KEYS: [&str; MAX_PLAYER_SLOTS] = seat_keys!("ws_slot_kind");
+const SLOT_TEAM_KEYS: [&str; MAX_PLAYER_SLOTS] = seat_keys!("ws_slot_team");
+const SLOT_COLOR_KEYS: [&str; MAX_PLAYER_SLOTS] = seat_keys!("ws_slot_color");
+const SLOT_OBSERVE_KEYS: [&str; MAX_PLAYER_SLOTS] = seat_keys!("ws_slot_observe");
+const SLOT_KICK_KEYS: [&str; MAX_PLAYER_SLOTS] = seat_keys!("ws_slot_kick");
+const SLOT_BAN_KEYS: [&str; MAX_PLAYER_SLOTS] = seat_keys!("ws_slot_ban");
+const SLOT_CITIZENS_KEYS: [&str; MAX_PLAYER_SLOTS] = seat_keys!("ws_slot_citizens");
 
-const SLOT_TEAM_KEYS: [&str; MAX_PLAYER_SLOTS] = [
-    "ws_slot_team_0",
-    "ws_slot_team_1",
-    "ws_slot_team_2",
-    "ws_slot_team_3",
-    "ws_slot_team_4",
-    "ws_slot_team_5",
-    "ws_slot_team_6",
-    "ws_slot_team_7",
-];
-
-const SLOT_COLOR_KEYS: [&str; MAX_PLAYER_SLOTS] = [
-    "ws_slot_color_0",
-    "ws_slot_color_1",
-    "ws_slot_color_2",
-    "ws_slot_color_3",
-    "ws_slot_color_4",
-    "ws_slot_color_5",
-    "ws_slot_color_6",
-    "ws_slot_color_7",
-];
-
-const SLOT_OBSERVE_KEYS: [&str; MAX_PLAYER_SLOTS] = [
-    "ws_slot_observe_0",
-    "ws_slot_observe_1",
-    "ws_slot_observe_2",
-    "ws_slot_observe_3",
-    "ws_slot_observe_4",
-    "ws_slot_observe_5",
-    "ws_slot_observe_6",
-    "ws_slot_observe_7",
-];
-
-const SLOT_KICK_KEYS: [&str; MAX_PLAYER_SLOTS] = [
-    "ws_slot_kick_0",
-    "ws_slot_kick_1",
-    "ws_slot_kick_2",
-    "ws_slot_kick_3",
-    "ws_slot_kick_4",
-    "ws_slot_kick_5",
-    "ws_slot_kick_6",
-    "ws_slot_kick_7",
-];
-
-const SLOT_BAN_KEYS: [&str; MAX_PLAYER_SLOTS] = [
-    "ws_slot_ban_0",
-    "ws_slot_ban_1",
-    "ws_slot_ban_2",
-    "ws_slot_ban_3",
-    "ws_slot_ban_4",
-    "ws_slot_ban_5",
-    "ws_slot_ban_6",
-    "ws_slot_ban_7",
-];
-
-const SLOT_CITIZENS_KEYS: [&str; MAX_PLAYER_SLOTS] = [
-    "ws_slot_citizens_0",
-    "ws_slot_citizens_1",
-    "ws_slot_citizens_2",
-    "ws_slot_citizens_3",
-    "ws_slot_citizens_4",
-    "ws_slot_citizens_5",
-    "ws_slot_citizens_6",
-    "ws_slot_citizens_7",
-];
-
-const OBS_KIND_KEYS: [&str; MAX_OBSERVER_SLOTS] = ["ws_obs_kind_0", "ws_obs_kind_1"];
-const OBS_KICK_KEYS: [&str; MAX_OBSERVER_SLOTS] = ["ws_obs_kick_0", "ws_obs_kick_1"];
-const OBS_BAN_KEYS: [&str; MAX_OBSERVER_SLOTS] = ["ws_obs_ban_0", "ws_obs_ban_1"];
-const OBS_READY_KEYS: [&str; MAX_OBSERVER_SLOTS] = ["ws_obs_ready_0", "ws_obs_ready_1"];
+const OBS_KIND_KEYS: [&str; MAX_PLAYER_SLOTS] = seat_keys!("ws_obs_kind");
+const OBS_KICK_KEYS: [&str; MAX_PLAYER_SLOTS] = seat_keys!("ws_obs_kick");
+const OBS_BAN_KEYS: [&str; MAX_PLAYER_SLOTS] = seat_keys!("ws_obs_ban");
+const OBS_READY_KEYS: [&str; MAX_PLAYER_SLOTS] = seat_keys!("ws_obs_ready");
 
 /// Bottom tab of the staging room (`GameStagingCtrl.cfg`'s `BottomTabCtrl`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -245,6 +168,7 @@ pub trait LobbyStagingHost {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Message {
     // Player & observer slot controls
+    PlayerPage(usize),
     CycleSlotKind(usize),
     SetSlotKind(usize, SlotKind),
     CycleSlotTeam(usize),
@@ -407,6 +331,7 @@ impl Assets {
 pub struct LobbyStagingScreen {
     assets: Assets,
     snapshot: Snapshot,
+    player_page: usize,
     chat_input: ChatInput,
     team_chat_input: ChatInput,
     selected_user: Option<WhisperTarget>,
@@ -439,6 +364,7 @@ impl LobbyStagingScreen {
     pub fn new(assets: Assets, snapshot: Snapshot) -> Self {
         LobbyStagingScreen {
             assets,
+            player_page: snapshot.local_page(),
             snapshot,
             chat_input: ChatInput::default(),
             team_chat_input: ChatInput::default(),
@@ -449,6 +375,7 @@ impl LobbyStagingScreen {
 
     /// Replaces the snapshot on (re)open.
     pub fn set_snapshot(&mut self, snapshot: Snapshot) {
+        self.player_page = snapshot.local_page();
         self.snapshot = snapshot;
         self.chat_input = ChatInput::default();
         self.team_chat_input = ChatInput::default();
@@ -457,6 +384,12 @@ impl LobbyStagingScreen {
 
     /// Live refresh from the UI thread: preserves local chat drafts.
     pub fn refresh_snapshot(&mut self, snapshot: Snapshot) {
+        if self.snapshot.settings.game_name != snapshot.settings.game_name
+            || self.snapshot.local_page() != snapshot.local_page()
+            || self.player_page >= snapshot.paged_rows().div_ceil(PLAYER_ROWS)
+        {
+            self.player_page = snapshot.local_page();
+        }
         // Routing IDs can be recycled after a disconnect. Keep a selection only for the same person.
         if self.snapshot.settings.game_name != snapshot.settings.game_name
             || self.snapshot.is_host != snapshot.is_host
@@ -753,7 +686,7 @@ impl LobbyStagingScreen {
         } else {
             // 6. Bottom-left GameOptionsCtrl (exact 3-column layout matching `GameOptionsCtrl.cfg`)
             self.push_game_options_layers(&mut layers, size, sx, sy, font_bold);
-            // 7. Bottom-right PlayerOptionsCtrl (exact 8-row layout matching `PlayerOptionsCtrl.cfg`)
+            // 7. The player panel keeps the original eight rows on each page.
             self.push_player_options_layers(&mut layers, size, sx, sy, st.bottom_frame[3], font_norm);
         }
 

@@ -5,9 +5,6 @@ use super::options::{c_atol, Options};
 use crate::lobby::lobby_form::Control;
 use ee_sim::ids::LobbySeat;
 
-/// The seats the lobby shows.
-pub const VISIBLE_SEATS: usize = 8;
-
 const LAST_LINE: &str = "#last";
 
 /// The text trimmed of blanks and tabs, in lower case (ASCII).

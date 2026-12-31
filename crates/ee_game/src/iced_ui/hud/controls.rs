@@ -164,8 +164,10 @@ impl Control {
             Self::BriefingAlert => 235,
             Self::Formation(formation) => 236 + formation as u32,
             Self::CancelMode => 244,
-            // Player 1's icon is the last.
-            Self::LagIcon(player) => 252 - player,
+            // Preserve the original row's control numbers. A second row
+            // lives past the form's last database control.
+            Self::LagIcon(player) if player < 8 => 252 - player,
+            Self::LagIcon(player) => 256 + (player - 8),
             Self::PreviousMessages => 253,
             Self::Unused(number) => number,
             Self::Mod(button) => FIRST_MOD_BUTTON + button as u32,
@@ -227,6 +229,7 @@ impl Control {
             244 => Self::CancelMode,
             245..=252 => Self::LagIcon(252 - number),
             253 => Self::PreviousMessages,
+            256..=263 => Self::LagIcon(8 + (number - 256)),
             FIRST_MOD_BUTTON.. => Self::Mod((number - FIRST_MOD_BUTTON) as usize),
             _ => Self::Unused(number),
         }

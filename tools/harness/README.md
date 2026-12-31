@@ -173,7 +173,7 @@ python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/
 - `--check-citizens` adds two computers and sets the host, joiner and first computer to 12, 7 and 8 citizens.
   The other computer keeps 5. Both logs must show those four counts in the first second of play.
   This also enables `--checksums 1` by default.
-- `--ai-players N`: the host adds N computers through the staging room's slot lists. `--time-factor F` runs both ends
+- `--ai-players N` adds up to 14 computers alongside the host and joiner. `--time-factor F` runs both ends
   F x real time, `--max-game-seconds S` plays to that game time.
 - `--checksums`: both ends write the simulation's checksums after every physics tick (`EE_TEST_CHECKSUMS=<file>`, taken
   only with `EE_TEST_UI`; `EE_TEST_CHECKSUMS_EVERY=<n>`: every nth tick), the fields of EE-SIM's `--checksum-trace`:
@@ -228,7 +228,7 @@ python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/
   standstill (`stalls`), also when the run fails. If the new host makes a survivor an observer, the run
   fails immediately and records the lost seats and any first checksum difference.
   `--lost-client` and `--lost-host` read the fixture's `seats server <0/1> state <n> <kind>:<connected>:<name>...`:
-  the eight seats of the game's own network session as this end has them (kind 1 human, 2 observer; state 0 open),
+  the sixteen seats of the game's own network session as this end has them (kind 1 human, 2 observer, state 0 open),
   absent without a session.
 - The lobby's page and its own dialogs (the LAN name and port dialogs): the `lobby shown <0/1> screen <n>
   lan <0/1> login <0/1> modal <0/1>` and `lobbyview subview <page> dialog <kind>` lines. The screens' keys are the LAN

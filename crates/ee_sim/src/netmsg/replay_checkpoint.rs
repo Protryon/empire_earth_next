@@ -3,11 +3,11 @@
 use super::{Cursor, DaylightCommand};
 
 impl Cursor {
-    /// EERC v1 stores the wrapping input count, all player selection IDs
-    /// and a byte per queued daylight action, in delivery order.
+    /// EERC v2 adds the last player's selection ID after the original
+    /// entries for Gaia and players 1..=15. Keep reading v1 checkpoints.
     pub fn checkpoint(&self) -> Result<Vec<u8>, &'static str> {
         let count = u32::try_from(self.pending_daylight.len()).map_err(|_| "daylight queue too long")?;
-        let mut bytes = b"EERC\x01".to_vec();
+        let mut bytes = b"EERC\x02".to_vec();
         bytes.extend(self.processed.to_le_bytes());
         bytes.extend(self.selection);
         bytes.extend(count.to_le_bytes());
@@ -19,9 +19,15 @@ impl Cursor {
     }
 
     pub fn restore(bytes: &[u8]) -> Result<Self, &'static str> {
-        let body = bytes.strip_prefix(b"EERC\x01").ok_or("unknown replay cursor version")?;
+        let (size, body) = match bytes {
+            [b'E', b'E', b'R', b'C', 1, body @ ..] => (16, body),
+            [b'E', b'E', b'R', b'C', 2, body @ ..] => (super::SEATS, body),
+            _ => return Err("unknown replay cursor version"),
+        };
         let (count, body) = body.split_first_chunk::<4>().ok_or("missing command count")?;
-        let (selection, body) = body.split_first_chunk::<16>().ok_or("missing selection IDs")?;
+        let (saved, body) = body.split_at_checked(size).ok_or("missing selection IDs")?;
+        let mut selection = [0; super::SEATS];
+        selection[..size].copy_from_slice(saved);
         let (length, queue) = body.split_first_chunk::<4>().ok_or("missing queue length")?;
         if u32::from_le_bytes(*length) as usize != queue.len() {
             return Err("wrong daylight queue length");
@@ -34,6 +40,6 @@ impl Cursor {
                 _ => Err("unknown daylight action"),
             })
             .collect::<Result<_, _>>()?;
-        Ok(Self { processed: i32::from_le_bytes(*count), selection: *selection, pending_daylight })
+        Ok(Self { processed: i32::from_le_bytes(*count), selection, pending_daylight })
     }
 }

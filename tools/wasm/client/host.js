@@ -49,7 +49,7 @@ function compatibleMap(record) {
     }
     try {
         const {start, title, opponent, difficulty} = JSON.parse(record.start);
-        if (!start?.selection || start.guest || !Number.isInteger(start.seed) || typeof title !== "string") return;
+        if (!start?.selection || start.guest || start.guests?.length || !Number.isInteger(start.seed) || typeof title !== "string") return;
         return {start, selection:start.selection, title, opponent, difficulty};
     } catch {
         return;
@@ -423,7 +423,8 @@ async function begin(map, save, duel = false) {
             resize();
             if (duel) {
                 busy = true;
-                worker.postMessage(JSON.stringify({ticks:0, draw:true, map:true, players:[[],[]]}));
+                const players = Array.from({length: scenario.start.guests.length + 1}, () => []);
+                worker.postMessage(JSON.stringify({ticks:0, draw:true, map:true, players}));
             } else send(0);
         }
         const local = worker = new Worker("worker.js");

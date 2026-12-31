@@ -21,7 +21,7 @@ mod messages;
 mod texts;
 mod update;
 
-use crate::lobby::types::{CreateGame, GameAccess};
+use crate::lobby::types::{CreateGame, GameAccess, PlayerCapacity};
 use ee_iced::{ButtonSkin, Element, FlatButton, KeyShortcuts, ProbeWrap, SkinnedButton, UiRenderer};
 use iced_core::keyboard::key::Named;
 use iced_core::{alignment, Border, Color, Font, Length, Size};
@@ -54,18 +54,7 @@ pub const MIN_LAN_PORT: u16 = 5000;
 pub const MAX_LAN_PORT: u16 = 65535;
 
 const MAX_LIST_PROBES: usize = 16;
-const MAX_CONNECT_PROBES: usize = 8;
-
-const CONNECT_ROW_KEYS: [&str; MAX_CONNECT_PROBES] = [
-    "lobby_connect_row_0",
-    "lobby_connect_row_1",
-    "lobby_connect_row_2",
-    "lobby_connect_row_3",
-    "lobby_connect_row_4",
-    "lobby_connect_row_5",
-    "lobby_connect_row_6",
-    "lobby_connect_row_7",
-];
+const CONNECT_ROW_KEYS: [&str; crate::lobby::setup::Seat::COUNT] = super::random_map::seat_keys!("lobby_connect_row");
 
 const FILE_ROW_KEYS: [&str; MAX_LIST_PROBES] = [
     "lobby_file_row_0",
@@ -114,6 +103,7 @@ pub enum Message {
     GamePasswordChanged(String),
     GameAccessChanged(GameAccess),
     ToggleCrossplay,
+    SetCapacity(PlayerCapacity),
     ToggleGameSkills,
     SelectGameSkill(u8),
     ConfirmGame,

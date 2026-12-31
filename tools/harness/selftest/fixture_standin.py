@@ -88,7 +88,7 @@ while True:
              'mouseover -1', 'window 800 600']
     if form == 26:
         lines += [f'combo {30 + k} sel 0 lines 2 Open|Computer' if k else 'combo 30 sel 0 lines 2 Me|OBSERVE'
-                  for k in range(8)]
+                  for k in range(16)]
     lines.append(f'game ms {game_ms} ticks {ticks} over 0 players {4 if form in (11, 7) else 0} map '
                  f'{int(form in (11, 7))} local 1')
     lines.append(f'comm ct {ct} last {ct} paused {int(form == 7)} multiplayer 0')
@@ -110,6 +110,10 @@ while True:
                      f'0.000 queued {int(order["kind"] == 2)} units {len(order["units"])} ok {len(order["units"])} bad 0 '
                      f'skip 0 note {order["note"]}')
         lines += [f'orderunit {order["seq"]} {u} ok gather:7 gather:7' for u in order['units']]
+        if order['kind'] == 5:
+            # The driver checks actual displacement between polls after the move verdict.
+            x = min(60, (ticks - order['start']) / 50)
+            lines += [f'orderwatch {order["seq"]} {u} {x:.2f} {u - 100} kActionMove' for u in order['units']]
     (ui / 'ui-state.tmp').write_text('\n'.join(lines) + '\n')
     for attempt in range(20):   # Windows refuses the rename while the driver reads the file
         try:
@@ -168,7 +172,7 @@ while True:
             else:
                 refused = b == 4
                 order = dict(seq=seq, kind=b, phase=9 if refused else 3, note='no-unit' if refused else '-',
-                             units=[] if refused else [101, 102])
+                             units=[] if refused else [101, 102], start=ticks)
                 print(f'TEST UI order-{"refused" if refused else "done"} order control {b} value 0 on form 0 (seq '
                       f'{seq}, top form 0)', file=sys.stderr, flush=True)
         else:

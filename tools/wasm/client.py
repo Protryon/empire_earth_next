@@ -136,10 +136,16 @@ def language_assets(stage, exe, defaults):
             continue
         setup = desktop_setup(stage, exe, tag)
         snapshot = setup.pop("snapshot")
+        # Classic has a localized name in the LAN/crossplay computer menu.
+        # Keep checking the actual engines, ordering and difficulty rules.
+        ai_names = []
+        for (_, ai), (_, default) in zip(setup["network_ais"], defaults["network_ais"], strict=True):
+            ai_names.append(ai["name"])
+            ai["name"] = default["name"]
         if setup != {k: v for k, v in defaults.items() if k != "snapshot"}:
             raise SystemExit(f"{tag} changed the game setup data")
         lobby = folder / "lobby.csv"
-        pack = dict(snapshot=snapshot, strings=(folder / "strings.csv").read_text(encoding="utf-8"),
+        pack = dict(snapshot=snapshot, aiNames=ai_names, strings=(folder / "strings.csv").read_text(encoding="utf-8"),
                     lobby=lobby.read_text(encoding="utf-8") if lobby.is_file() else None)
         translations[tag] = language_asset(json.dumps(pack, ensure_ascii=False, separators=(",", ":")).encode())
     fonts = {}
@@ -188,6 +194,8 @@ def compare_matches(stage, exe):
         compare_trace(stage, exe, key)
     for seat in (0, 1):
         compare_trace(stage, exe, "duel", seat)
+    for seat in (0, 8, 15):
+        compare_trace(stage, exe, "sixteen", seat)
 
 
 def compare_trace(stage, exe, key, seat=None):
@@ -299,7 +307,7 @@ def main():
         verify()
         if args.exe:
             compare_defaults(sim.prepare(args.data, "web-client"), args.exe.resolve(strict=True))
-        tests = [("worker", []), ("duel", []), ("network", []), ("controls", []), ("commands", []),
+        tests = [("worker", []), ("duel", []), ("sixteen", []), ("network", []), ("controls", []), ("commands", []),
                  ("age", []), ("civilization", []), ("diplomacy", []), ("save", ["--timers"] if args.full_matches else []), ("setup", []), ("preferences", []), ("cheats", []),
                  ("mobile", []), ("language", []), ("settings", ["--autosave"] if args.full_matches else []),
                  ("audio", []), ("play", []), ("play", ["--gl"]), ("library", [])]

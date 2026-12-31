@@ -105,7 +105,6 @@ fn udp_datagram_exchange_and_readiness_event_rearm() {
 fn a_game_plays_over_the_loopback() {
     let rt = NetRuntime::new().expect("NetRuntime::new");
     let data_ev = native::event_new();
-    let client_ev = native::event_new();
 
     // 1. Publish the server. Both peers need the same offset. Spread the
     // attempts below Windows' ephemeral range and let publish bind the port directly, so another process cannot claim it
@@ -127,50 +126,48 @@ fn a_game_plays_over_the_loopback() {
         let server = published.unwrap_or_else(|error| panic!("publish failed at port offset {offset}: {error}"));
         break (tcp, server, offset);
     };
-    let client_tcp = Arc::new(Tcp::new(TokioHost::with_port_offset(rt.net_handle(), port_offset)));
-    assert_eq!(client_tcp.activate(), OK);
-
-    // 2. Client connects to 127.0.0.1
-    let client_conn = client_tcp.connect(b"127.0.0.1", &client_ev, 0).expect("client connection");
-
-    // 3. Client sends initial handshake packet (byte[1] == 0x22 registers the client slot on the server)
-    let mut hello = vec![0u8, 0x22, 0x01, 0x02, 0x03, 0x04];
-    assert_eq!(client_tcp.send(&client_conn, &mut hello), OK);
-
-    assert_eq!(
-        native::event_wait(&data_ev, Some(Duration::from_millis(2_000))),
-        Wait::Set,
-        "server data_ev should fire on client UDP packet"
-    );
-    native::event_clear(&data_ev);
-
+    // 2. Keep all fifteen client sockets open until every reply arrives.
+    let mut clients = Vec::new();
     let mut recv_buf = [0u8; 0x200];
-    assert_eq!(server_tcp.receive_from(&server, &mut recv_buf), Ok((6, 0)));
-    assert_eq!(&recv_buf[1..6], &[0x22, 0x01, 0x02, 0x03, 0x04]);
-
-    // 4. Server replies to client slot 0 over UDP
-    let mut tick_pkt = vec![0u8, 0x77, 0xAA, 0xBB, 0xCC];
-    assert_eq!(server_tcp.send_to(&server, 0, &mut tick_pkt), OK);
-
-    assert_eq!(
-        native::event_wait(&client_ev, Some(Duration::from_millis(2_000))),
-        Wait::Set,
-        "client_ev should fire on server UDP reply"
-    );
-    native::event_clear(&client_ev);
-    assert_eq!(client_tcp.receive(&client_conn, &mut recv_buf), Ok(5));
-    assert_eq!(&recv_buf[1..5], &[0x77, 0xAA, 0xBB, 0xCC]);
-
-    // No more packets
-    assert_eq!(client_tcp.receive(&client_conn, &mut recv_buf), Err(ProtocolError::WouldBlock));
-
-    // 5. Clean teardown
-    let _ = client_tcp.close_connection(client_conn);
+    for slot in 0..15u8 {
+        let event = native::event_new();
+        let client = Tcp::new(TokioHost::with_port_offset(rt.net_handle(), port_offset));
+        assert_eq!(client.activate(), OK);
+        let connection = client.connect(b"127.0.0.1", &event, 0).expect("client connection");
+        // A handshake (byte[1] == 0x22) registers the client with the server.
+        assert_eq!(client.send(&connection, &mut [0, 0x22, slot, 2, 3, 4]), OK);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            // An event can still be signalled for the previous datagram.
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            assert!(!remaining.is_zero(), "waiting for client {slot}");
+            assert_eq!(native::event_wait(&data_ev, Some(remaining)), Wait::Set);
+            native::event_clear(&data_ev);
+            let result = server_tcp.receive_from(&server, &mut recv_buf);
+            if result != Err(ProtocolError::WouldBlock) {
+                assert_eq!(result, Ok((6, u32::from(slot))));
+                break;
+            }
+        }
+        assert_eq!(recv_buf[1..6], [0x22, slot, 2, 3, 4]);
+        clients.push((client, connection, event));
+    }
+    assert_eq!(server.client_count(), 15);
+    // 3. Send in reverse order and check the reply at every destination.
+    for slot in (0..15u8).rev() {
+        assert_eq!(server_tcp.send_to(&server, slot.into(), &mut [0, 0x77, slot, 0xBB, 0xCC]), OK);
+    }
+    for (slot, (client, connection, event)) in clients.into_iter().enumerate() {
+        assert_eq!(native::event_wait(&event, Some(Duration::from_secs(2))), Wait::Set);
+        native::event_clear(&event);
+        assert_eq!(client.receive(&connection, &mut recv_buf), Ok(5));
+        assert_eq!(recv_buf[1..5], [0x77, slot as u8, 0xBB, 0xCC]);
+        assert_eq!(client.receive(&connection, &mut recv_buf), Err(ProtocolError::WouldBlock));
+        let _ = client.close_connection(connection);
+        assert_eq!(client.deactivate(), OK);
+    }
     assert_eq!(server_tcp.close_server(&server), OK);
-    assert_eq!(client_tcp.deactivate(), OK);
     assert_eq!(server_tcp.deactivate(), OK);
-
-    drop(client_ev);
     drop(data_ev);
 }
 

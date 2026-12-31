@@ -306,18 +306,40 @@ fn scenario_seats(
     Ok(seats)
 }
 
+/// Human colours take precedence. LAN, Internet and the isolated crossplay
+/// worker also carry the host's chosen computer colours. Solo computers
+/// and observers take the remaining colours in ascending order.
+fn player_colors(options: &GameOptions) -> [u32; LobbySeat::COUNT] {
+    let mut used = [false; LobbySeat::COUNT];
+    let mut assigned = [None; LobbySeat::COUNT];
+    let network = options.fields.is_multiplayer
+        || options.players.iter().filter(|p| p.fields.kind() == PlayerKind::Human).count() > 1;
+    for kind in [PlayerKind::Human, PlayerKind::Computer] {
+        if kind == PlayerKind::Computer && !network {
+            break;
+        }
+        for (slot, choice) in options.players.iter().zip(&mut assigned) {
+            let color = slot.fields.color;
+            if slot.fields.kind() == kind && used.get(color as usize) == Some(&false) {
+                used[color as usize] = true;
+                *choice = Some(color);
+            }
+        }
+    }
+    let mut free = (0..LobbySeat::COUNT).filter(|&i| !used[i]).map(|i| i as u32);
+    std::array::from_fn(|index| match options.players[index].fields.kind() {
+        PlayerKind::Human | PlayerKind::Computer | PlayerKind::Observer => {
+            assigned[index].unwrap_or_else(|| free.next().expect("one colour per occupied seat"))
+        }
+        _ => 0,
+    })
+}
+
 /// A new game's players, teams, managers and (for a random map) map made from the options (`load_type` 0, 3).
 fn create_new(owner: &'static crate::sim_world::WorldCell, options: &GameOptions, sim_world: &mut ee_sim::World) {
     crate::ui_runtime::ui_objects::ui_set_load_progress(0.1);
     crate::ui_runtime::ui_objects::ui_set_loading_text(string_ids::IDS_CREATING_WORLD);
-    let mut used = [false; 16];
-    for slot in &options.players {
-        if slot.fields.kind() == PlayerKind::Human {
-            if let Some(u) = used.get_mut(slot.fields.color as usize) {
-                *u = true;
-            }
-        }
-    }
+    let colors = player_colors(options);
     sim_world.staged_game.players.resize(1, None);
     sim_world.staged_game.fields.num_players_made = 1;
     player_set(
@@ -331,7 +353,6 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, options: &GameOptions
         None,
         sim_world,
     );
-    let mut color: u32 = 0;
     let mut engines = [None; LobbySeat::COUNT];
     // (a changed colour or team is this copy's only)
     let occupied = LobbySeat::all().zip(&options.players).filter(|(_, slot)| {
@@ -340,6 +361,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, options: &GameOptions
     // Closed and empty seats don't consume a player number.
     for ((place, slot), player_id) in occupied.zip(LobbySeat::all().map(LobbySeat::player)) {
         let mut slot = slot.clone();
+        slot.fields.color = colors[place.index()];
         let kind = slot.fields.kind();
         let pl;
         let local_engine = if kind == PlayerKind::Human && slot.fields.is_local {
@@ -354,11 +376,6 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, options: &GameOptions
                 sim_world.staged_game.fields.local_player = player_id.raw().into();
                 slot.name.bytes_vec()
             } else {
-                while used.get(color as usize).copied().unwrap_or(false) {
-                    color += 1;
-                }
-                slot.fields.color = color;
-                color += 1;
                 wstr::resource_text(string_ids::IDS_COMPUTER.into()).unwrap_or_default()
             };
             let computer = super::player_alloc::new(
@@ -392,13 +409,6 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, options: &GameOptions
             }
             pl = computer;
         } else {
-            if kind == PlayerKind::Observer {
-                while used.get(color as usize).copied().unwrap_or(false) {
-                    color += 1;
-                }
-                slot.fields.color = color;
-                color += 1;
-            }
             pl = super::player_alloc::new(
                 owner,
                 super::player_alloc::NewKind::Human,
@@ -615,6 +625,28 @@ pub(crate) fn create(
 mod tests {
     use super::*;
     use std::mem::offset_of;
+
+    #[test]
+    fn network_colors_follow_the_full_roster_and_solo_computers_stay_automatic() {
+        let mut options = GameOptions::default();
+        for (i, slot) in options.players.iter_mut().enumerate() {
+            slot.fields.set_kind(if i == 0 { PlayerKind::Human } else { PlayerKind::Computer });
+            slot.fields.color = 15 - i as u32;
+        }
+        let colors = std::array::from_fn(|i| 15 - i as u32);
+        assert_eq!(player_colors(&options), [15, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+        options.fields.is_multiplayer = true;
+        assert_eq!(player_colors(&options), colors);
+        options.fields.is_multiplayer = false;
+        options.players[15].fields.set_kind(PlayerKind::Human);
+        assert_eq!(player_colors(&options), colors);
+        options.players[8].fields.color = 0;
+        options.players[12].fields.set_kind(PlayerKind::Observer);
+        let mut assigned = player_colors(&options);
+        assert_eq!(assigned[15], 0);
+        assigned.sort_unstable();
+        assert_eq!(assigned, std::array::from_fn(|i| i as u32));
+    }
 
     #[test]
     fn the_game_s_file_is_named_by_a_plain_name_only() {
