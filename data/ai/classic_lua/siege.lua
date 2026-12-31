@@ -208,10 +208,10 @@ local function post(gun, t, range, opening)
     end
 end
 
--- A single arrow can be in flight when the gun stops. Reposition a
--- lone gun only under sustained fire at half health or less. Let the
+-- A single arrow can be in flight when a gun stops. Reposition
+-- only the gun taking sustained fire at half health or less. Let the
 -- next attack order bring it back to the edge of its own range.
-local function pull_gun(line, u, t, hits, now)
+local function pull_gun(line, u, t, hits, now, count)
     local step = line.pull and line.pull[u.id]
     if step then
         if now < step.until_ms and u.action == "move" and u.tx and near(u.tx, u.ty, step.x, step.y, 1) then
@@ -224,6 +224,20 @@ local function pull_gun(line, u, t, hits, now)
     line.incoming = line.incoming or {}
     local prior = line.incoming[u.id]
     line.incoming[u.id] = now
+    if count > 1 then
+        -- Compare the damage taken by this gun with the tower's
+        -- losses to the whole battery over the same span. Keep firing
+        -- if the tower should fall for less than half our remaining HP.
+        line.exposure = line.exposure or {}
+        local first = line.exposure[u.id]
+        if not first or not prior or now-prior > 8500 then
+            line.exposure[u.id] = {gun=u.hp, tower=t.hp}
+            return false
+        end
+        local dealt = first.tower - t.hp
+        local lost = math.max(0, first.gun - u.hp)
+        if dealt > 0 and dealt * u.hp > 2 * lost * t.hp then return false end
+    end
     if not prior or now-prior > 8500 or u.hp*2 > u.hp_max then return false end
     if not u.px or not t.px then return false end
     local dx, dy = u.px-t.px, u.py-t.py
@@ -235,15 +249,15 @@ local function pull_gun(line, u, t, hits, now)
     if ai.move({u.id}, x, y, {forced=true}) ~= "ok" then return false end
     line.pull = line.pull or {}
     line.pull[u.id] = {x=x, y=y, until_ms=now+7500, ready=now+30000}
-    print(string.format("classic_lua fort.adjust gun=%d tower=%d range=%d reply=%d at=%d,%d dist=%d hp=%d",
-        u.id, t.id, u.range, t.range, x, y, round(dist), u.hp))
+    print(string.format("classic_lua fort.adjust gun=%d tower=%d range=%d reply=%d at=%d,%d dist=%d hp=%d guns=%d",
+        u.id, t.id, u.range, t.range, x, y, round(dist), u.hp, count))
     return true
 end
 
 local function aim(line, guns, t, range, now, opening, hits)
     local forward, fire = {}, {}
     for _, u in ipairs(guns) do
-        local back = #guns == 1 and pull_gun(line, u, t, hits, now)
+        local back = pull_gun(line, u, t, hits, now, #guns)
         local outside = not back and not (line.pull and line.pull[u.id]) and t.armed
             and d2(u.x, u.y, t.x, t.y)*10000 > u.range*u.range
         if outside and not line.px and now >= (line.check or 0) then

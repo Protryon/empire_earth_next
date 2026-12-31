@@ -253,6 +253,56 @@ gun.x, gun.action, gun.tx = gun.tx, "idle", nil
 struck(55, 3000)
 assert(orders[1].command == "attack" and orders[1].target == guard.id)
 
+-- A second gun can keep firing. Hits on two different guns do not
+-- count as repeated fire, and each has its own move and cooldown.
+reset()
+guard = tower(20, 17)
+guard.px, guard.py = 1750, 1050
+army[2].type, army[2].range, army[2].x = army[1].type, 800, 10
+for i=1,2 do
+    army[i].px, army[i].py, army[i].hp_max = 1050, 1050, 140
+end
+gun = army[2]
+struck(70, 1000)
+assert(orders[2].command == "attack" and orders[2].target == guard.id)
+gun = army[1]
+struck(60, 2000)
+assert(orders[1].command == "attack")
+gun = army[2]
+struck(55, 2000)
+assert(orders[2].forced and orders[2].target < gun.x)
+assert(orders[1].command == "attack" and orders[1].target == guard.id)
+gun.action, gun.tx, gun.ty = "move", orders[2].target, orders[2].y
+gun = army[1]
+struck(50, 2000)
+assert(orders[1].forced and orders[1].target < gun.x)
+assert(not orders[2])
+gun = army[2]
+gun.x, gun.action, gun.tx = gun.tx, "idle", nil
+struck(45, 2000)
+assert(orders[2].command == "attack" and orders[2].target == guard.id)
+
+-- Keep firing at a rapidly falling tower. A gap in the incoming
+-- fire starts a new observation, and a repaired tower can force a
+-- withdrawal. Leave the other gun on its existing target.
+reset()
+guard = tower(20, 17)
+guard.px, guard.py = 1750, 1050
+gun = army[1]
+gun.px, gun.py, gun.hp_max = 1050, 1050, 140
+army[2].type, army[2].range, army[2].x = gun.type, 800, 10
+army[2].action, army[2].target = "attack", guard.id
+struck(70, 1000)
+gun.action, gun.target = "attack", guard.id
+guard.hp = 90
+struck(60, 4000)
+assert(not orders[1] and not orders[2])
+struck(55, 9000)
+assert(not orders[1])
+guard.hp = 100
+struck(50, 4000)
+assert(orders[1].forced and orders[1].target < gun.x and not orders[2])
+
 -- Normal combat retains control in these cases.
 for _, change in ipairs({
     function() g.task = "defend" end,
