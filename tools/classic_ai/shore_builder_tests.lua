@@ -90,4 +90,35 @@ workers[1].y = 11
 workers[209] = nil
 assert(B.find_site(view, m, T.C.navy_yard) == 480)
 assert(B.find_builder(m, 480, 20, T.C.navy_yard).id == 2)
+-- Like map 60409, use many distinct worker tiles, with one smaller
+-- community on another island and a third, uninhabited shoreline.
+-- The first 47 sites are unreachable. The last one is reachable from
+-- island two, but only its second worker has a safe walk.
+workers, land, shore = {}, {}, {}
+for i = 1, 208 do
+    local x = 500 + i
+    land[x] = i % 10 == 0 and 2 or 1
+    workers[i] = {id=i, x=x, y=10, action="idle"}
+end
+land[1], land[2], land[3] = 1, 2, 3
+for i = 1, 48 do shore[10*i] = 3 end
+assert(search() == nil)
+assert(checks < 5 * #workers, "two islands must not restore a full worker scan per site")
+shore[480] = 2
+checks, routes = 0, 0
+function R.travel_clear(_, w, b)
+    routes = routes + 1
+    assert(b.x == 480 and w.id == routes * 10)
+    return w.id == 20
+end
+R.begin_step(view)
+assert(B.find_site(view,m,T.C.navy_yard) == 480)
+assert(checks < 5 * #workers and routes == 2)
+-- An unconnected origin compares unequal even to itself. It cannot
+-- stand in for a worker with a real route through the footprint.
+land[510] = nil
+function R.travel_clear(_, w) return w.id == 20 end
+R.begin_step(view)
+assert(B.find_site(view,m,T.C.navy_yard) == 480)
+
 print("Classic shore builder choice ok")
