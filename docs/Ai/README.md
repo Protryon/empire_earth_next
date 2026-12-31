@@ -155,6 +155,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Compare idle workers and surplus cutters for new jobs](CLASSIC_CUTTER_ORDER.md).
 * [Compare what the army and the next age cost together](CLASSIC_TRAINING_FORECAST.md).
 * [Pay for Musketeers and Grenadiers while the next age is pending](CLASSIC_GUN_UPGRADES.md).
+* [Keep batteries firing when a tower is about to fall](CLASSIC_TOWER_FIRE.md).
 * [Keep control of faraway raiders until they break contact](CLASSIC_RAID_CONTACT.md).
 * [Follow workers born under attack and track losses before the first deposit](CLASSIC_REPLACEMENT_WORKERS.md).
 * [Compare fishing, paid advances and formed attacks with the defended metal release](CLASSIC_RELEASE_COLUMNS.md).
