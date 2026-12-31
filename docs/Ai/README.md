@@ -167,6 +167,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Find decisions that still run on a schedule](CLASSIC_STATE_STRATEGY.md).
 * [Follow the transfer of gold and iron sites in game seven](CLASSIC_GAME_7.md).
 * [Compare the newer economy and defense with the Game 7 reference across 24 maps](CLASSIC_GAME_7_CHECK.md).
+* [Follow a siege column and both sides’ metal deliveries after the first mine order](CLASSIC_SIEGE_AT_MINES.md).
 * [Guard working metal sites facing a rival town](CLASSIC_OUTPOST_TOWERS.md).
 * [Fit the first tower around a mine when storage or trees block the close sites](CLASSIC_MINE_SITES.md).
 * [Reinforce forward or repeatedly attacked metal deposits after ordinary tower sites fail](CLASSIC_SECOND_TOWERS.md).
