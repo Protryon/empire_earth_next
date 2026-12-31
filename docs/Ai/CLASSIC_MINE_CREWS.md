@@ -79,6 +79,18 @@ idle or waiting workers from the existing wider recruitment area.
 Only arrivals complete a seat. Leave active miners working.
 See the [promotion checks](../../tools/classic_ai/promotion_tests.lua).
 
+### Replay checks
+
+Run [six starts](results/classic_pace_unassisted_verify.csv) to
+minute 91. In four games without grants, compare the cleaned-up
+rule on the same frozen parent (`000db01400`) to the tested
+`06be6ebc17`. For both seats on 61401 with the usual Classic
+permissions, compare `85f6dc56c4` with the previous factory
+budget build. All 38,424 state checks and 45,358 command and
+sample records match their respective references. The four
+frozen replays check the implementation change. The two regular
+games check that the new exception stays inactive with grants.
+
 ## Game eight
 
 Use the [same setup and Blue replacement](CLASSIC_GAME_8.md) with
