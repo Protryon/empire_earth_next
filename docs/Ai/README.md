@@ -63,6 +63,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Separate solo charges from reinforcements and replay a siege under heavy escort](CLASSIC_SCREENED_SIEGE.md).
 * [Buy two riders to protect a town when enemy artillery arrives](CLASSIC_SIEGE_RELIEF.md).
 * [Replay battles, compare counters and keep surviving Catapults firing on one wall](CLASSIC_BATTLES.md).
+* [Compare actual raid rosters, available reserves and the cost of returning to town](CLASSIC_RAID_ROSTERS.md).
 * [Which tactics from the Age of AI port and upstream could help Classic?](CLASSIC_AGE_OF_AI_TACTICS.md)
 * [Choose a town reserve against scouted siege escorts at a fixed price](CLASSIC_RESERVE_CHOICE.md).
 * [When should Sampsons and their escort stay under tower fire?](CLASSIC_SAMPSONS.md)

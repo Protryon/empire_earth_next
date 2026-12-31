@@ -1,0 +1,51 @@
+diff --git data/ai/classic_lua/purchasing.lua data/ai/classic_lua/purchasing.lua
+index fcf31e0b7b..b440c0c43c 100644
+--- data/ai/classic_lua/purchasing.lua
++++ data/ai/classic_lua/purchasing.lua
+@@ -2158,6 +2158,38 @@ local function modernize(view, memory, groups, um)
+     end
+ end
+
++-- Do not let a call for one counter fill the entire field force.
++-- Match a Viking with a bowman at an idle archery range when the
++-- current producers can pay for it. Troops in training keep their slots.
++local function support_bows(view, memory, groups, defending)
++    if view.era ~= ERA.dark and view.era ~= ERA.middle then return end
++    local old, slots, ranged = "inf05_viking", {}, 0
++    for _, g in ipairs(groups) do
++        if not defending or g.mission ~= 2 or g.wonder_defend then
++            for _, slot in ipairs(g.slots or {}) do
++                if slot.c == old then slots[#slots+1] = slot
++                elseif slot.c == "arch05_composite_bow" or slot.c == "arch06_long_bow" then
++                    ranged = ranged + 1
++                end
++            end
++        end
++    end
++    if #slots < 1 or #slots <= U.production(view, old) then return end
++    local bow = standing_bow(view)
++    if not bow or bow == "arch03_simple_bowman" then return end
++    local foot = U.count(old) + #slots
++    local cover = U.count("arch05_composite_bow") + U.count("arch06_long_bow")
++        + math.max(ranged, U.production(view, bow))
++    if foot < 6 or foot - cover < 2 or not P.can_afford(view, memory, U.cost(bow), 1, bow) then return end
++    for _, producer in ipairs(U.producers(view, bow, true)) do
++        if producer.queue == 0 then
++            slots[#slots].c = bow
++            print(string.format("classic_lua army.balance from=%s to=%s melee=%d ranged=%d", old, bow, foot, cover))
++            return
++        end
++    end
++end
++
+ -- The engine owns accepted training. Reconcile only the unpaid orders
+ -- tagged with a purpose. An expired attack cannot cancel a scout or a
+ -- defensive request for the same class.
+@@ -2183,6 +2215,7 @@ function P.reconcile(view, memory, groups, siege, defending)
+                 old, U.successor(old), renewed[old]))
+         end
+     end
++    support_bows(view, memory, groups, defending)
+     local wanted, paused = P.requests(groups, siege, defending)
+     view.paused = paused
+     local ordinary, pending, paid = {}, {}, {}
