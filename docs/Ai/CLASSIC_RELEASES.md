@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Leave siege factory exits open beside hospitals](CLASSIC_FACTORY_EXIT.md) | `0e9c1517e3` | On 61027 the same 45-unit attack brought both guns into action. First ten minutes, tower deaths 41 → 7 and gun damage 0 → 14,076. | Default for tight hospital sites. One selected failure. |
 | [Fishing, paid advances and formed attacks](CLASSIC_RELEASE_COLUMNS.md#result-on-the-frozen-maps) | `3098eb7f38` | 160 games, one map excluded. Against `2b8e411853`, 30 wins, 25 losses and seven open. Against the fixed opponent, 32 wins, 11 losses and 19 open. | Uncertain incremental gain. Greater pressure and more tower casualties. |
 | [Wait at the rally when Middle is close](CLASSIC_MARCH_TIMING.md#ten-more-starts-on-four-later-policies) | `a2c3e6b0c6` | In six further changed starts, extended damage rose from 41,680 to 72,581 and buildings destroyed from 22 to 48. Five more deaths to towers. Whole-army exchange mixed across the two samples. | Default for two or more Catapults in a formed Dark Age attack. No change to purchasing. |
 | [One war raft for a working fishery](CLASSIC_WAR_RAFT.md) | `7f9721b1e7` | Across six vulnerable starts and ten additional coasts, 13 gained fish. Median Copper cost 27 and 33 seconds respectively. Seven confirmed priority payments delivered seven rafts. | Default after workers and defense. Fresh comparison pending. |
