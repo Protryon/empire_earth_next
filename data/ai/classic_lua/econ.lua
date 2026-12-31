@@ -838,12 +838,16 @@ local function assign_gatherers(view, memory)
             local worker = idle[i]
             if worker.action == "idle" and D.can_join(worker.id, "gather") then
                 local old = previous[worker.id]
-                local site = old and old.x == worker.x and old.y == worker.y and R.clear_exit(memory, worker)
+                local site
+                if old and old.x == worker.x and old.y == worker.y then
+                    R.check_cutter(rm, worker, old.time)
+                    site = R.clear_exit(memory, worker)
+                end
                 if site then
                     D.claim_crew({worker.id}, "gather", site)
                     table.remove(idle, i)
                 else
-                    rm.idle_tiles[worker.id] = {x=worker.x, y=worker.y}
+                    rm.idle_tiles[worker.id] = {x=worker.x, y=worker.y, time=view.time}
                 end
             end
         end

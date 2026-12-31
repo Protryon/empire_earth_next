@@ -67,6 +67,7 @@ end
 function ai.stop() error("interrupted an exit cutter") end
 function R.travel_clear() return option ~= "danger" end
 function R.find_resource_target() end
+local forest = R.find_forest_target
 function R.find_forest_target() return nil,true end
 function D.explore_idle() end
 local function setup(setting)
@@ -142,3 +143,48 @@ units[13]={id=13,x=95,y=57,amount=500}
 crew=3
 assert(R.clear_exit(m,worker)==13 and rally==1)
 print("Blocked hire, rally point, cutting crew and dispatch checks passed")
+
+-- On 59308 the economy kept sending its crew to a tree with
+-- unchanged wood. A worker returned idle on the adjoining tile.
+R.find_forest_target = forest
+for _, id in ipairs({10,11,12}) do units[id].kind = "wood" end
+v,m,rm = setup("open")
+v.town_x,v.town_y = 94,60
+units[1] = worker
+scan(v,m)
+assert(orders[1] == 12 and not rm.stalled_trees)
+orders = {}
+scan(v,m)
+assert(orders[1] == 11 and rm.stalled_trees[12] == 500)
+assert(forest(v,m,1,worker,true).id == 12, "inspecting jobs must leave the evidence intact")
+assert(forest(v,m,1,worker).id == 11)
+ai.reach = function(_,_,x) return x == 96 end
+assert(forest(v,m,1,worker).id == 12, "retry if the alternative is unreachable")
+ai.reach = function() return true end
+units[12].amount = 485
+assert(forest(v,m,1,worker).id == 12 and not rm.stalled_trees[12])
+units[12].amount = 500
+
+-- Receipts from older saves have neither the time of the idle
+-- scan nor the amount of wood when the order was accepted.
+for _, change in ipairs({
+    function() rm.idle_tiles[1].time = nil end,
+    function() rm.cutting[1].amount = nil end,
+    function() rm.cutting[1].reassigned = true end,
+    function() rm.cutting[1].exit = true end,
+    function() rm.cutting[1].hit = v.time end,
+    function() units[12].amount = 470 end,
+    function() worker.y = 58 end,
+    function() crew = 1 end,
+}) do
+    v,m,rm = setup("open")
+    v.town_x,v.town_y = 94,60
+    units[1],units[12].amount = worker,500
+    scan(v,m)
+    assert(orders[1] == 12)
+    change()
+    orders = {}
+    scan(v,m)
+    assert(not rm.stalled_trees and orders[1] == 12)
+end
+print("Idle cutter reassignment checks passed")

@@ -1631,6 +1631,23 @@ local function safer_tree(view, memory, unit, first, tx, ty)
     return best or first
 end
 
+-- A cutter has accepted a job beside this tree and is back idle on
+-- the same tile at the next employment scan. A crowded or interrupted
+-- job is not enough evidence to divert the rest of the crew.
+function M.check_cutter(rm, worker, since)
+    local trip = rm.cutting and rm.cutting[worker.id]
+    if not trip or not trip.amount or trip.time ~= since or trip.exit or trip.reassigned
+            or (trip.hit and trip.hit >= trip.time) then return end
+    local tree = M.unit(trip.tree)
+    if not tree or tree.amount ~= trip.amount or d2(worker.x, worker.y, tree.x, tree.y) > 2
+            or M.gatherers(tree.id) > 0 then return end
+    rm.stalled_trees = rm.stalled_trees or {}
+    if rm.stalled_trees[tree.id] == tree.amount then return end
+    rm.stalled_trees[tree.id] = tree.amount
+    print(string.format("classic_lua cutters.stall worker=%d at=%d,%d tree=%d site=%d,%d left=%d",
+        worker.id, worker.x, worker.y, tree.id, tree.x, tree.y, tree.amount))
+end
+
 -- FindForestTarget: a tree of the forest nearest the town centre on the unit's land. DEVIATION: the port takes the
 -- explored tree nearest the town (the original walks the continent manager's forests nearest first, single trees
 -- only for fewer than 8 gatherers)
@@ -1639,13 +1656,22 @@ function M.find_forest_target(view, memory, count, unit, inspect)
     if tx == nil then
         return nil
     end
+    local stalled = memory.rm and memory.rm.stalled_trees
+    local retry
     for _, id in ipairs(ai.resources{kind = "wood", near = {tx, ty, 60}, limit = 12}) do
         local u = M.unit(id)
         if u ~= nil and (unit == nil or ai.reach(unit.x, unit.y, u.x, u.y)) and M.travel_clear(memory, unit, u, "gather", inspect) then
             if inspect then return u end
-            return safer_tree(view, memory, unit, u, tx, ty)
+            if not stalled or not stalled[id] or stalled[id] ~= u.amount then
+                if stalled then stalled[id] = nil end
+                return safer_tree(view, memory, unit, u, tx, ty)
+            end
+            -- Try this tree again if all alternatives fail, or when
+            -- another worker has actually taken wood from it.
+            retry = retry or u
         end
     end
+    if retry then return safer_tree(view, memory, unit, retry, tx, ty) end
     return nil
 end
 
@@ -1858,7 +1884,7 @@ function M.send_to_gather(memory, id, res)
         -- Refreshing the same order during an attack preserves the hit.
         -- Never transfer it to another tree or across a change of jobs.
         local hit = trip and trip.tree == res.id and not trip.reassigned and trip.hit or nil
-        rm.cutting[id] = {tree = res.id, time = sStep.time, hit = hit}
+        rm.cutting[id] = {tree = res.id, time = sStep.time, hit = hit, amount = res.amount}
     elseif rm.cutting then
         rm.cutting[id] = nil
     end
