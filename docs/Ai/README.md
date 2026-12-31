@@ -167,6 +167,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Keep the returning army together while its town is under attack](CLASSIC_ALARM_RECALL.md).
 * [Stop waiting for troops that can no longer be trained](CLASSIC_RECRUIT_EXPIRY.md).
 * [Complete a waiting attack while keeping a home guard](CLASSIC_RESERVE_COLUMNS.md).
+* [Check whether waiting guns should get the next raid's infantry](CLASSIC_MARCH_TIMING.md).
 * [Price a marching force against actual gold and iron income](CLASSIC_GUARD_PRICES.md).
 * [Buy more siege while the escort forms](CLASSIC_ESCORT_PURCHASES.md).
 * [Compare bow upgrades, another four recruits and a full barracks queue](CLASSIC_BOW_LINES.md).
