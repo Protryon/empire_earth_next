@@ -92,6 +92,48 @@ class TestGatherReturns(unittest.TestCase):
             self.assertEqual(len(list(audit.gather_returns(lines, 1, TREE))), int(player == 2))
 
 
+class TestCatapults(unittest.TestCase):
+    def test_count_each_weapon_once_even_across_multiple_marches(self):
+        log = [
+            "EE-GAME 1 p1 epoch to=5",
+            "EE-AI 2 p1 next next.print classic_lua army.march id=23 ids=10:gun_siege04_catapult,11:inf04_phalanx",
+            "EE-AI 3 p1 next next.print classic_lua army.march id=24 ids=10:gun_siege04_catapult",
+            receipt(4, tech=6090, result="refused"), receipt(5, player=2, tech=6090),
+            receipt(6, tech=6090),
+            "EE-GAME 7 p1 epoch to=6",
+            "EE-AI 7 p1 combat hit source=12 victim=80 owner=2 hp=130",
+            "EE-AI 7 p2 combat hit source=80 victim=12 owner=1 hp=20",
+            "EE-AI 8 p1 next next.print classic_lua army.march id=25 ids=20:gun_siege04_catapult",
+            "EE-AI 9 p1 next next.print classic_lua army.swap id=24 old=10 new=12 type=gun_siege06_trebuchet",
+            "EE-AI 10 p1 combat hit source=10 victim=80 owner=2 hp=45",
+            "EE-AI 11 p1 combat hit source=12 victim=80 owner=2 hp=220",
+            "EE-AI 12 p1 combat hit source=12 victim=11 owner=1 hp=20",
+            "EE-AI 13 p3 combat hit source=85 victim=12 owner=1 hp=40",
+            "EE-AI 14 p1 next next.print classic_lua party.swap old=12 new=13",
+            "EE-AI 15 p1 combat hit source=13 victim=85 owner=3 hp=12",
+            "EE-AI 16 p1 cp unit.death unit=pathpoint id=13",
+            "EE-AI 17 p1 cp unit.death unit=cannon id=13 killer=3:cavalry:s",
+        ]
+        row, = audit.catapults(log, 1, {6090: ("trebuchet_upgrade", "7")})
+        self.assertEqual((row["unit"], row["group"], row["marches"]), (10, 23, 2))
+        self.assertEqual((row["paid"], row["advance"], row["swap"], row["replacement"]), (6, 7, 9, 12))
+        self.assertEqual((row["first"], row["as_cat"], row["after"]), (7, 45, 362))
+        self.assertEqual((row["hit"], row["death"], row["enemy"]), (7, 17, "3:cavalry:s"))
+
+    def test_observed_payment_does_not_infer_conversion_or_death(self):
+        log = [
+            "EE-GAME 1 p2 epoch to=5", receipt(2, player=2, tech=6090),
+            "EE-AI 3 p2 next next.print classic_lua army.march id=9 ids=50:gun_siege04_catapult",
+            "EE-AI 4 p1 next next.print classic_lua army.swap old=50 new=51",
+            "EE-AI 5 p2 cp unit.death unit=pathpoint id=50",
+        ]
+        row, = audit.catapults(log, 2, {6090: ("trebuchet_upgrade", "7")})
+        self.assertEqual(row["paid"], 2)
+        for field in ("advance", "first", "swap", "death"):
+            self.assertIsNone(row[field])
+        self.assertEqual(list(audit.catapults(log, 1, TREE)), [])
+
+
 class TestImprovements(unittest.TestCase):
     before = "EE-AI 88 p2 next next.event kind=unit_lost | f=169 w=195 s=215 g=247 i=27"
     receipt = ("EE-AI 88 p2 next next.cmd improve n=1 a=104 b=11 ids=360adb70 first=33554709 "

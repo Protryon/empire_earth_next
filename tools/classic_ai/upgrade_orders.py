@@ -221,6 +221,94 @@ def read_classes(path):
         return {int(r["row"]): r["id"] for r in rows}
 
 
+def catapults(lines, seat, tree):
+    """Follow individual Catapults that marched during the Middle Ages.
+
+    Research payments, roster replacements and combat hits are separate
+    events. Keep the original ID for shots still in flight. A second march
+    of the same weapon adds a departure, without duplicating its damage.
+    """
+    side = f"p{seat}"
+    start = advance = paid = None
+    guns, changes, deaths = {}, {}, {}
+    combat = defaultdict(list)
+    for line in lines:
+        if not line.startswith(("EE-GAME ", "EE-AI ")):
+            continue
+        parts = line.split(None, 3)
+        if len(parts) != 4:
+            continue
+        clock, player, text = parts[1:]
+        ours = player == side
+        ms = int(clock)
+        msg = text.partition(" |")[0].strip().removeprefix("next next.print classic_lua ")
+        if ours and msg.startswith("epoch to="):
+            age = int(game_log.kv(msg)["to"])
+            if age == 5 and start is None:
+                start = ms
+            elif age > 5 and start is not None and advance is None:
+                advance = ms
+        elif ours and msg.startswith("next next.cmd research ") and paid is None:
+            fields = game_log.kv(msg)
+            tech = tree.get(int(fields["a"]))
+            if tech and tech[0] == "trebuchet_upgrade" and fields.get("result") == "ok":
+                paid = ms
+        elif ours and msg.startswith("army.march ") and start is not None and advance is None:
+            fields = game_log.kv(msg)
+            for item in fields["ids"].split(","):
+                unit, name = item.split(":")
+                if name != "gun_siege04_catapult":
+                    continue
+                unit = int(unit)
+                if unit not in guns:
+                    guns[unit] = dict(first_march=ms, group=int(fields["id"]), unit=unit,
+                                      marches=0, swap=None, replacement=None, new_class=None,
+                                      first=None, as_cat=0, after=0, hit=None,
+                                      death=None, final_class=None, enemy=None)
+                guns[unit]["marches"] += 1
+        elif not guns:
+            continue
+        elif ours and msg.startswith(("army.swap ", "party.swap ", "push.swap ")):
+            fields = game_log.kv(msg)
+            changes[int(fields["old"])] = (ms, int(fields["new"]), fields.get("type"))
+        elif msg.startswith("combat hit "):
+            fields = game_log.kv(msg)
+            if fields["owner"] == player[1:]:
+                continue
+            unit = int(fields["source" if ours else "victim"])
+            combat[unit].append((ms, int(fields["hp"]) if ours else None))
+        elif ours and ".death unit=" in msg:
+            fields = game_log.kv(msg)
+            if "id" in fields and fields["unit"] != "pathpoint":
+                deaths[int(fields["id"])] = (ms, fields["unit"], fields.get("killer"))
+
+    # A replacement can already be firing when the next formation review
+    # notices its new ID. Attribute earlier hits after resolving the chain.
+    for unit, row in guns.items():
+        seen = set()
+        while unit not in seen:
+            seen.add(unit)
+            for ms, damage in combat.get(unit, ()):
+                if ms < row["first_march"]:
+                    continue
+                field = "hit" if damage is None else "first"
+                if row[field] is None or ms < row[field]:
+                    row[field] = ms
+                if damage is not None:
+                    row["as_cat" if unit == row["unit"] else "after"] += damage
+            if unit in deaths:
+                row["death"], row["final_class"], row["enemy"] = deaths[unit]
+            if unit not in changes:
+                break
+            ms, new, name = changes[unit]
+            if unit == row["unit"]:
+                row.update(swap=ms, replacement=new, new_class=name)
+            unit = new
+        else:
+            raise ValueError(f"cycle in weapon replacements for {row['unit']}")
+        yield dict(seat=seat, start=start, advance=advance, paid=paid, **row)
+
+
 def improvements(lines, seat, classes):
     """Each paid notice belongs to the preceding direct improvement.
 
@@ -299,6 +387,8 @@ def main():
                       help="show each ready granary, first affordable balance and payment delay")
     mode.add_argument("--improvements", action="store_true",
                       help="show direct class improvements and any observed same-tick debits")
+    mode.add_argument("--catapults", action="store_true",
+                      help="follow Middle Age Catapults from departure through conversions and combat")
     mode.add_argument("--gather-returns", action="store_true",
                       help="compare delivery times around paid metal and wood tools using deposit logs")
     args = parser.parse_args()
@@ -308,6 +398,8 @@ def main():
         extract = gather_returns if args.gather_returns else orders
         if args.irrigation:
             extract = irrigation_windows
+        if args.catapults:
+            extract = catapults
         tree = tech_audit.read_tree(args.tree)
     if args.panel:
         rows = panel_orders(args.path, tree, extract)
@@ -326,6 +418,8 @@ def main():
             parser.error("no Irrigation readiness notices found")
         if args.gather_returns:
             parser.error("no matched gathering trips found")
+        if args.catapults:
+            parser.error("no Middle Age Catapult departures found")
         parser.error("no improvement receipts found" if args.improvements else "no non-epoch research receipts found")
 
 
