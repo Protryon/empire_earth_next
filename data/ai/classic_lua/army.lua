@@ -4473,8 +4473,19 @@ function M.follow_raid(view, memory, g)
             print(string.format("classic_lua army.raid escape id=%d units=%d", g.id, #g.units))
         end
         local elapsed = view.time - g.escape_t
-        if elapsed < G.MOVE_MS or (elapsed < o.gap_ms and g.cx and
-            #ai.seen{enemy = true, armed = true, near = {g.cx, g.cy, G.ENGAGE}, limit = 1} > 0) then
+        if elapsed < G.MOVE_MS then return end
+        -- A routed retreat only orders the next waypoint. While still
+        -- in contact far from the rally, give the engine the destination
+        -- and keep command until the group has broken contact. Release
+        -- a trapped group after two more raid intervals.
+        local far = elapsed >= o.gap_ms and elapsed < 3 * o.gap_ms
+            and g.cx and g.x and g.x >= 0 and d2(g.cx, g.cy, g.x, g.y) > G.LEG^2
+        if (elapsed < o.gap_ms or far) and g.cx and
+                #ai.seen{enemy=true, armed=true, near={g.cx,g.cy,G.ENGAGE}, limit=1} > 0 then
+            if far and (not g.direct_home_t or g.direct_home_t > view.time) then
+                g.direct_home_t, g.way_t = view.time, 0
+                print(string.format("classic_lua raid.hold id=%d n=%d at=%d,%d", g.id, #g.units, g.cx, g.cy))
+            end
             return
         end
     end

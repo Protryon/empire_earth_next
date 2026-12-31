@@ -71,6 +71,53 @@ do
     ai.stop, ai.release, ai.time = nil, nil, nil
 end
 
+-- A retreat in contact still needs a commander for the way home.
+-- The raid cooldown starts once, even if the handoff takes longer.
+do
+    local G = require("lib.groups")
+    local start, gap = 3000000, A.RAID.gap_ms
+    local view = {time=start, town_x=10, town_y=12, era=ERA.bronze}
+    local seen, released = true, 0
+    function ai.time() return view.time end
+    function ai.stop() error("cancelled the retreat") end
+    function ai.release(ids) released = released + #ids end
+    function ai.seen(q)
+        assert(q.enemy and q.armed and q.limit == 1 and q.near[3] == G.ENGAGE)
+        return seen and {99} or {}
+    end
+    local function encounter(distance)
+        local a = {}
+        local g = G.create(a, {task="retreat", role="raid", target=2})
+        g.units, g.raid_n, g.raid_sent = {1,2,3}, 4, start-90000
+        g.x, g.y, g.cx, g.cy, g.way_t = 10, 12, 10+distance, 12, start
+        local function review(elapsed)
+            view.time, a.spots_t = start+elapsed, start+elapsed
+            local status = S.raid(view, {army=a})
+            assert(a.next_raid == start+gap)
+            return status
+        end
+        seen, released = true, 0
+        assert(review(0) == "returning" and not g.direct_home_t)
+        return g, review
+    end
+    local g, review = encounter(G.LEG+1)
+    assert(review(gap) == "returning" and released == 0)
+    assert(g.direct_home_t == start+gap and g.way_t == 0)
+    g.way_t = start+gap
+    assert(review(gap+10000) == "returning" and g.way_t == start+gap)
+    seen = false
+    assert(review(gap+20000) == "released" and released == 3)
+    g, review = encounter(G.LEG)
+    assert(review(gap) == "released" and not g.direct_home_t)
+    g, review = encounter(30)
+    seen = false
+    assert(review(G.MOVE_MS) == "released" and not g.direct_home_t)
+    g, review = encounter(30)
+    assert(review(gap) == "returning" and review(3*gap) == "released")
+    assert(released == 3)
+    ai.stop, ai.release, ai.time, ai.seen = nil, nil, nil, nil
+end
+
 local v = {time=100000, era=ERA.bronze, enemies={}}
 local a = {damage={}, next_defense=0}
 local b = {computer_aggression_k=0, attack_enemy_chance=0, attack_to_claim_resource_chance=0,
