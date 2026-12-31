@@ -167,3 +167,80 @@ within 31 seconds and none delivered there during those five minutes.
 The `300` rows in the pilot tables denote the available end,
 which was at most 135 minutes. The worker follow-up uses the trial's
 own log. Its five-minute cases all end by the paired cutoff.
+
+## Check the defenders as well as the tower
+
+**Default** from `c0f2ec216e` together with `17fbd6a950`.
+During a home alarm, count armed land enemies within 16 tiles of
+the mine. If there are at least two and they outnumber the
+healthy soldiers there, keep the warning in force. Count only
+armed soldiers outside buildings with at least half health.
+The check decides whether to make the mine available again.
+Demand can change and the labor review can still stop a crew.
+A lone rider within ten tiles
+or an enemy already in range still closes it.
+
+The [orders after each assignment](results/classic_pace_guarded_orders.csv)
+explain why this matters. In the broad test, 75 workers delivered
+nothing at their assigned site in five minutes. For 39 the next
+change was a stop, for 15 a repair, for eight another gathering
+job, for one a move and for one construction. Ten died before
+another order and one had neither a new order nor a recorded death.
+Of all first assignments, 73 delivered before changing jobs.
+Four more returned to deliver at the same mine later.
+
+On 61107 the group at 104:35 already had an active alarm.
+Within 16 tiles, three land enemies faced one defender at the
+gold mine. Four faced one at the iron mine. The closest land
+enemies were just outside ten tiles at both. The ten workers
+all received stop orders between 10.26 and 61.56 seconds later.
+Eight died within three minutes. A tower should give a local
+force time to respond. It is risky to count on the tower alone
+when the defending force is already gone.
+
+### Repeat with the alarm check
+
+On the same 12 starts, add only the alarm check to the
+instrumented rule above (`8e8d6424f3` and `15ebd2bccf`).
+Seven games changed. Across those seven, a median of 22 fewer
+citizens died. Median metal was 178 lower. Three gained metal
+and four lost some. In total the seven gained 4,156 metal and
+lost 93 fewer workers. The 115 first orders with five minutes
+to follow yielded 62 deliveries before the next job and 19
+deaths. The earlier rule had 73 and 30 respectively across
+152 orders. These are different sets of workers.
+
+[Alarm observations](results/classic_pace_guarded_alarms.csv) ·
+[Changes from the first test](results/classic_pace_guarded_alarm_checks.csv) ·
+[Effects of the alarm check](results/classic_pace_guarded_alarm_effects.csv) ·
+[Workers on the revised rule](results/classic_pace_guarded_final_orders.csv)
+
+### Compare the combined rule to original play
+
+Recompute the [first changed decision and common cutoff](results/classic_pace_guarded_final_checks.csv)
+against the original references. A different decision can change
+both endpoints. Use those matched intervals instead of subtracting
+the two previous sets of totals.
+
+| Measure | Earlier policy | New policy | Mean change | Median change | Higher / lower |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Credited metal | 181,585 | 229,972 | +4,032 | +3,672 | 12 / 0 |
+| Spending including existing stock | 588,317 | 676,999 | +7,390 | +5,469 | 12 / 0 |
+| Wood stock growth | 77,069 | 97,245 | +1,681 | −46 | 6 / 6 |
+| Citizens killed by the enemy | 2,115 | 1,591 | −44 | −14 | 4 / 8 |
+| Surviving troops | 164 | 287 | +10 | +1 | 6 / 3 |
+| Raw military exchange | −76,080 | −86,910 | −903 | +30 | 6 / 6 |
+| Income-adjusted exchange | −190,601 | −175,137 | +1,289 | +2,049 | 7 / 5 |
+
+The first ten minutes were close. Only five of 12 gained metal
+and the median change was −19. At 30 minutes nine had gained,
+with a median of +1,340. At the common ends even the smallest
+metal gain was 159. On 61102 the gain came with 63 more worker
+deaths. Treat the resource result as evidence on selected maps
+with this problem. It cannot establish how often it matters or
+whether the AI wins more games. The 24-map comparison at the
+top was frozen before the alarm check and measures only the
+broader rule.
+
+[Matched samples](results/classic_pace_guarded_final_effects.csv) ·
+[Means and medians for both comparisons](results/classic_pace_guarded_final_measures.csv)
