@@ -281,6 +281,53 @@ class Attribution(unittest.TestCase):
     ticks = [b"hash ms=1 ok", b"hash ms=1100 ok"]
     hire = "EE-AI 1000 p1 next next.cmd train n=1 a=1074 result=ok | f=200"
 
+    def test_repeat_can_supply_only_the_missing_control_coordinate(self):
+        order = "EE-AI 1000 p1 next next.cmd build n=1 a=47 b=102 first=17 result=ok | f=200\n"
+        site = "EE-AI 1000 p1 next next.print classic_lua tower.place id=102 site=95,56 | f=200\n"
+        after = "EE-AI 1010 p2 sample epoch=3\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            base, replay = (Path(tmp) / name for name in ("old", "marked"))
+            for path in (base, replay):
+                path.mkdir()
+                (path / "ticks").write_bytes(b"CT 1 ms=1100 recorded\n")
+            (base / "game.log").write_text(order + after)
+            (replay / "game.log").write_text(order + site + after)
+            extra = report.tower_receipts(base, replay)
+            self.assertEqual(extra, [site])
+            logs = [[order, after, *extra], [order, site.replace("95,56", "95,55")]]
+            ms, orders = report.first_order(logs, 1, 1100)
+            self.assertEqual(ms, 1000)
+            self.assertTrue(orders[0].endswith(" site=95,56"))
+            self.assertTrue(orders[1].endswith(" site=95,55"))
+            self.assertEqual((base / "game.log").read_text(), order + after)
+            for log in (site + order, order + site * 2, order + site.replace("p1", "p2"),
+                        order + site.replace("1000", "1001"), order + site.replace("id=102", "id=103")):
+                with self.subTest(log=log), self.assertRaisesRegex(ValueError, "matching accepted build"):
+                    (replay / "game.log").write_text(log + after)
+                    report.tower_receipts(base, replay)
+            (base / "game.log").write_text(order + site + after)
+            (replay / "game.log").write_text(order + site + after)
+            self.assertEqual(report.tower_receipts(base, replay), [])
+
+    def test_reject_drift_in_control_replay(self):
+        record = b"EE-AI 1000 p1 next next.cmd build n=1 a=47 b=102 first=17 result=ok\n"
+        site = b"EE-AI 1000 p1 next next.print classic_lua tower.place id=102 site=95,56\n"
+        tick = b"CT 1 ms=1100 recorded\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            base, replay = (Path(tmp) / name for name in ("old", "marked"))
+            base.mkdir()
+            replay.mkdir()
+            (base / "ticks").write_bytes(tick)
+            (base / "game.log").write_bytes(record)
+            for ticks, log in ((tick + b"extra", record + site), (tick, site),
+                               (tick, record + record), (tick, record.replace(b"17", b"18") + site),
+                               (tick, record + site.replace(b"next.print", b"next.cmd")),
+                               (tick, record + site.replace(b"site=95,56", b"site=95"))):
+                with self.subTest(ticks=ticks, log=log), self.assertRaisesRegex(ValueError, "tower replay"):
+                    (replay / "ticks").write_bytes(ticks)
+                    (replay / "game.log").write_bytes(log)
+                    report.tower_receipts(base, replay)
+
     def test_tower_placement_can_change_with_the_same_builder_and_id(self):
         order = "EE-AI 1000 p1 next next.cmd build n=1 a=47 b=102 first=17 result=ok | f=200"
         first = "EE-AI 1000 p1 next next.print classic_lua tower.outpost id=102 mine=15 site=41,43 workers=1 | f=200"
