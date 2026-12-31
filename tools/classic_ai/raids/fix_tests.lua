@@ -243,7 +243,29 @@ do
     check(G.MOVE_MS)
     assert(not released)
     check(A.RAID.gap_ms)
-    assert(released and not stopped and not a.groups[g.id])
+    -- (10,10) to the origin is just outside a fourteen-tile leg.
+    -- An enemy is still in reach. Keep the original cooldown and
+    -- issue the final retreat order before the pool takes over.
+    assert(not released and not stopped and a.groups[g.id] == g)
+    assert(g.direct_home_t == view.time and a.next_raid == 121000)
+    moved = nil
+    G.step(view, a)
+    assert(moved and moved.forced and g.way_x == 0 and g.way_y == 0)
+    soldier.x = 9
+    check(A.RAID.gap_ms + A.RAID.check_ms)
+    G.step(view, a)
+    check(A.RAID.gap_ms + 2 * A.RAID.check_ms)
+    assert(released and not stopped and not a.groups[g.id] and a.next_raid == 121000)
+    soldier.x = 10
+end
+do
+    soldier.x = 9
+    local a, g, check = retreat()
+    check(G.MOVE_MS)
+    assert(not released)
+    check(A.RAID.gap_ms)
+    assert(released and not stopped and not a.groups[g.id] and a.next_raid == 121000)
+    soldier.x = 10
 end
 do
     local a, g, check = retreat()

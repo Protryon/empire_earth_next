@@ -329,8 +329,8 @@ end
 local TOWN_REACH2 = 256
 
 -- the clustering of a list of buildings (ids, and cols with x, y, type)
-local function cluster_towns(ids, cols)
-    local out = {}
+local function cluster_towns(ids, cols, watch)
+    local out, site = {}, nil
     for k = 1, #ids do
         local x, y = cols.x[k], cols.y[k]
         local ty = cols.type[k]
@@ -348,19 +348,22 @@ local function cluster_towns(ids, cols)
                             joined.t, joined.b = math.min(joined.t, tw.t), math.max(joined.b, tw.b)
                             joined.value = joined.value + tw.value
                             joined.id = math.min(joined.id, tw.id)
+                            if tw == site then site = joined end
                             tw.dead = true
                         end
                     end
                 end
             end
             if joined == nil then
-                out[#out + 1] = {id = ids[k], l = x, r = x, t = y, b = y, value = 1}
+                joined = {id = ids[k], l = x, r = x, t = y, b = y, value = 1}
+                out[#out + 1] = joined
             else
                 joined.l, joined.r = math.min(joined.l, x), math.max(joined.r, x)
                 joined.t, joined.b = math.min(joined.t, y), math.max(joined.b, y)
                 joined.value = joined.value + 1
                 joined.id = math.min(joined.id, ids[k])
             end
+            if watch == ids[k] then site = joined end
         end
     end
     local keep = {}
@@ -371,7 +374,7 @@ local function cluster_towns(ids, cols)
         end
     end
     table.sort(keep, function(p, q) return p.id < q.id end)
-    return keep
+    return keep, site
 end
 
 local function towns()
@@ -3002,7 +3005,18 @@ local function update_groups(view, memory)
                 g.direct_home_t = view.time + 3 * 60000
                 G.retreat(view, mem, g)
             elseif g.phase == "recover" then
-                if g.task ~= "retreat" or view.time >= g.phase_t + 5 * 60000 then
+                -- A column recalled for a home alarm arrives as a
+                -- formed guard. A stop here would break it up while
+                -- the threat is still active. Keep the same deadline.
+                local timeout = view.time >= g.phase_t + 5 * 60000
+                if g.cover_alarm and not timeout and g.task == "defend" and #g.units > 0
+                        and M.dispatch.home_under_attack(memory) then
+                    if not g.stand_logged then
+                        print(string.format("classic_lua dispatch.stand id=%d n=%d at=%d,%d",
+                            g.id, #g.units, g.x, g.y))
+                        g.stand_logged = true
+                    end
+                elseif g.task ~= "retreat" or timeout then
                     print(string.format("classic_lua army.returned id=%d n=%d ms=%d home=%d",
                         g.id, #g.units, view.time - g.phase_t, g.task == "defend" and 1 or 0))
                     if g.task == "defend" then
@@ -4287,10 +4301,41 @@ local function note_deaths(view, memory, events)
     end
 end
 
+-- Towns are keyed by their lowest building ID. Upgrading that building
+-- can leave the same post under another key (often a different building).
+-- Follow the replacement through the actual cluster, never a nearby town.
+function M.repost(memory, old, new)
+    local a = memory.army
+    local pk = a and a.packages and a.packages[old]
+    if not pk or not new then return end
+    local u = ai.unit(new)
+    if not u then return end
+    local ids = ai.units{category = "building"}
+    local _, tw = cluster_towns(ids, ai.get(ids, {"x", "y", "type"}), u.id)
+    if not tw or tw.id == old then return end
+    local target = a.packages[tw.id]
+    a.packages[old] = nil
+    if not target then
+        pk.town = tw.id
+        a.packages[tw.id] = pk
+    end
+    for _, id in ipairs(pk.groups) do
+        if target then target.groups[#target.groups + 1] = id end
+        local g = a.groups[id]
+        if g and g.pkg == old then
+            g.pkg = tw.id
+            if g.task_town == old then g.task_town = tw.id end
+        end
+    end
+    print(string.format("classic_lua army.repost old=%d new=%d town=%d groups=%d", old, u.id, tw.id, #pk.groups))
+end
+
 function M.on_events(view, memory, events)
     note_deaths(view, memory, events)
     for _, e in ipairs(events) do
-        if e.kind == "flare" then
+        if e.kind == "swapped" then
+            M.repost(memory, e.unit, e.new)
+        elseif e.kind == "flare" then
             -- FlareReceived: an ally's flare, CombatManager::Attack at its tile with every kind and a new group
             M.attack_at(view, memory, e.x, e.y, {land = true, air = true, sea = true, space = true, allow_new = true,
                                                  why = "flare"})
@@ -4428,8 +4473,20 @@ function M.follow_raid(view, memory, g)
             print(string.format("classic_lua army.raid escape id=%d units=%d", g.id, #g.units))
         end
         local elapsed = view.time - g.escape_t
-        if elapsed < G.MOVE_MS or (elapsed < o.gap_ms and g.cx and
-            #ai.seen{enemy = true, armed = true, near = {g.cx, g.cy, G.ENGAGE}, limit = 1} > 0) then
+        if elapsed < G.MOVE_MS then return end
+        -- A routed retreat only orders the next waypoint. While still
+        -- in contact far from the rally, give the engine the destination
+        -- and keep command until the group has broken contact. Release
+        -- a trapped group after two more raid intervals.
+        local far = elapsed >= o.gap_ms and elapsed < 3 * o.gap_ms
+            and g.cx and g.x and g.x >= 0 and d2(g.cx, g.cy, g.x, g.y) > G.LEG^2
+        if (elapsed < o.gap_ms or far) and g.cx and
+                #ai.seen{enemy=true, armed=true, near={g.cx,g.cy,G.ENGAGE}, limit=1} > 0 then
+            if far and (not g.direct_home_t or g.direct_home_t > view.time) then
+                g.direct_home_t, g.way_t = view.time, 0
+                print(string.format("classic_lua raid.hold id=%d n=%d at=%d,%d", g.id, #g.units, g.cx, g.cy))
+                log_members(g, view.epoch or view.era or 0, "cover")
+            end
             return
         end
     end
@@ -4443,6 +4500,17 @@ function M.follow_raid(view, memory, g)
         print(string.format("classic_lua fort.extend group=%d target=%d at=%d,%d", g.id, fort.id or 0, fort.x, fort.y))
     end
     if over then
+        -- "back" is the number handed off, even far from home.
+        -- Log the actual roster before another group takes over.
+        if alive > 0 then
+            local tx, ty = g.home_x, g.home_y
+            if g.task == "retreat" then tx, ty = g.x, g.y end
+            for k = 1, alive, 20 do
+                print(string.format("classic_lua party.release id=%d n=%d x=%d y=%d tx=%d ty=%d members=%s",
+                    g.id, alive, g.cx or -1, g.cy or -1, tx or -1, ty or -1,
+                    table.concat(g.units, ",", k, math.min(k + 19, alive))))
+            end
+        end
         print(string.format("classic_lua army.raid done ms=%d sent=%d back=%d why=%s task=%s", view.time - (g.raid_sent or 0),
             g.raid_n or 0, alive, g.respond_until and "defended" or g.task ~= o.task and "fled" or (g.state == "arrived" and "nowhere"
             or (alive * 3 < (g.raid_n or 0) and "spent" or "time")), g.task))
@@ -5012,6 +5080,8 @@ function M.review_dispatch(view, memory, a)
                     g.id, g.task, reason, g.x, g.y, #g.units))
                 if g.role == "army" then
                     g.phase, g.phase_t = "recover", view.time
+                    -- Dispatch returns "home" only for land groups.
+                    g.cover_alarm = reason == "home" and g.mission == 2 and #g.units >= 12 or nil
                 end
                 local x, y
                 if reason == "home" then x, y = M.dispatch.response_post(view, memory, g) end

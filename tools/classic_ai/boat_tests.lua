@@ -66,6 +66,7 @@ R.refresh_lists = function(m)
     R.state(m).lists.idle = ids
     return ids
 end
+local select_fish = R.find_fish
 R.nearest_dock = function(b) return {id=9} end
 R.find_fish = function(m, dock) return {id=10} end
 R.send_to_gather = function(m, id, target)
@@ -171,4 +172,96 @@ stays("unsafe firing line", function()
     -- stop outside the guard tower's range and keep shooting.
     water = function(x,y) return x >= 13 and 1 or 0 end
 end)
+
+-- A fishing boat in game 8 repeatedly went idle beside good fish
+-- while being sent to a school on the far side of the coast.
+R.find_fish = select_fish
+R.nearest_dock = function() return {id=9,x=34,y=54} end
+local ships, capacity
+function ai.class() return {category="ship"} end
+function ai.memory() return ships end
+function ai.gatherers() return {[11]=capacity} end
+function R.send_to_gather(m, id, fish)
+    assert(id == boat.id)
+    sent[#sent + 1] = fish.id
+    return status == "ok"
+end
+local function check_boat(change, expected)
+    reset()
+    ships, capacity = {}, 0
+    boat.action, boat.x, boat.y = "idle", 57, 36
+    units[10] = {id=10,x=59,y=54,amount=234}
+    units[11] = {id=11,x=60,y=40,amount=450}
+    memory.spears, memory.t.behavior = {}, {mining_limit=6}
+    R.state(memory).fish = {11,10}
+    local function employ(t)
+        R.begin_step{time=t}
+        step(t)
+    end
+    change("first")
+    employ(10000)
+    assert(#sent == 1 and sent[1] == 10)
+    change("again")
+    employ(20000)
+    assert(sent[2] == expected, "check closer fish after a failed assignment")
+    if expected == nil then
+        memory.spears.launch = nil
+        employ(30000)
+        assert(sent[2] == 10, "a trip interrupted by the launch expired")
+    end
+end
+check_boat(function() end, 11)
+check_boat(function(when) if when == "again" then units[10].amount = 214 end end, 10)
+check_boat(function() boat.action = "move" end, 10)
+check_boat(function() status = "refused" end, 10)
+check_boat(function() ships = {{type="frigate",x=59,y=39}} end, 10)
+check_boat(function() capacity = 6 end, 10)
+check_boat(function() water = function(x) return x == 60 and 2 or 1 end end, 10)
+check_boat(function() boat.y = 51 end, 10)
+check_boat(function(when)
+    if when == "again" then memory.spears.launch = {boat=boat.id,resume=25000} end
+end, nil)
+-- The internal gather goal is authoritative even though the unit
+-- columns can say "move" with no target. A competing free slot at
+-- the dock should not turn an approaching boat around.
+local function sail()
+    reset()
+    ships, capacity = {}, 0
+    boat.action, boat.x, boat.y = "idle", 57, 36
+    units[10] = {id=10,x=59,y=54,amount=234}
+    units[11] = {id=11,x=60,y=40,amount=450}
+    memory.spears, memory.t.behavior = {}, {mining_limit=6}
+    R.state(memory).fish = {11,10}
+    ai.gatherers = function() return {[10]=6}, {} end
+    step(10000)
+    assert(sent[1] == 11)
+    boat.action, boat.y = "move", 38
+    ai.gatherers = function() return {[11]=6}, {[1]=11} end
+end
+local function update()
+    R.begin_step{time=20000}
+    step(20000)
+end
+sail()
+update()
+assert(#sent == 1 and R.gatherers(11) == 6, "leave an approaching boat in its reserved place")
+assert(memory.rm.fishing_orders[1].y == 38, "measure the next leg from here")
+R.begin_step{time=30000}
+step(30000)
+assert(sent[2] == 10, "a boat that stopped closing is eligible again")
+for _,change in ipairs({
+    function() ai.gatherers = function() return {} end end,
+    function() ai.gatherers = function() return {[10]=1}, {[1]=10} end end,
+    function() units[11].amount = 0 end,
+    function() units[11] = nil end,
+    function() boat.y = 34 end,
+    function() ships = {{type="frigate",x=60,y=39}} end,
+    function() water = function(x) return x == 60 and 2 or 1 end end,
+    function() memory.rm.fishing_orders[1].x = nil end,
+}) do
+    sail()
+    change()
+    update()
+    assert(sent[2] == 10, "a stale or unsafe approach must release the boat")
+end
 print("Classic boat withdrawal and fishing checks passed")

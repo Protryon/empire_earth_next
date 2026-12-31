@@ -43,7 +43,9 @@ def charge(side, name, costs):
         return
     if not costs.get(name):
         raise ValueError(f"missing or ambiguous replacement cost for {name}")
-    if name in ("citizen", "boat"):
+    # Accept both full class names from orders and the condensed
+    # labels used by the worker death trace.
+    if name in ("citizen", "female_citizen", "boat") or "fishing_boat" in name:
         kind = "worker"
     elif name in ("priest", "prophet", "emissary"):
         kind = "support"

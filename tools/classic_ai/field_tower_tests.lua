@@ -34,6 +34,7 @@ for dx=-2,2,2 do
     end
 end
 ai = {
+    tile = function() return {continent=1} end,
     class=function() return {size=2, base_range=4*100, range=5*100} end,
     units=function(d) assert(d.type==C.farm);return plots end,
     reach=function() return true end,
@@ -194,6 +195,43 @@ check(9,10)
 check(7,9,17)
 gate=false
 check(7,9)
+do
+    local G = require("lib.groups")
+    local D = require("classic_lua.dispatch")
+    local current, units, budget, ready = tower, ai.units, G.over_share, D.home_under_attack
+    local claim, builder, outpost = B.claim_site, B.find_builder, B.outpost_site
+    local alert, short, blocked, stall
+    memory.spears, memory.t.personality.demand_split = {}, true
+    view.mine_claim = {id=81, kind="iron", x=54, y=27}
+    tower, view.era = T.tower_class(ERA.copper), ERA.copper
+    ai.units = function(q)
+        assert(q.type == tower and q.built and q.limit == 4)
+        return short and {4,5,6} or {4,5,6,7}
+    end
+    B.outpost_site = function() end
+    B.stalled_site = function(_,_,_,x) return stall and x==56 end
+    G.over_share = function() return false end
+    D.home_under_attack = function() return alert end
+    B.claim_site = function() return 56,26 end
+    B.find_builder = function(_,x) if not blocked or x~=56 then return {id=21} end end
+    check(56,26)
+    check(7,9,17)
+    gate=true
+    check(9,10)
+    gate,alert=false,true
+    check(7,9)
+    alert,short=false,true
+    check(7,9)
+    short,blocked=false,true
+    check(7,9)
+    blocked,stall=false,true
+    check(7,9)
+    memory.spears, memory.t.personality.demand_split = nil, nil
+    tower, ai.units, G.over_share, D.home_under_attack = current, units, budget, ready
+    B.claim_site, B.find_builder, B.outpost_site = claim, builder, outpost
+    B.stalled_site = function() return false end
+    view.era, view.mine_claim = ERA.bronze, nil
+end
 routine=false
 assert(not start(view,memory,{class=tower, x=0, y=0, guard=17},1))
 local fx,fy=locate()
@@ -262,6 +300,62 @@ do
     local x, y, id = choose()
     assert(id==71 and x==38 and y==19, "cover the nearest front from the enemy side")
     do
+        -- The eastern site on the outer ring would leave the tile
+        -- south of it between a tree and the shore (59207 P2).
+        local find, class, tile = ai.find_site, R.class_of, ai.tile
+        R.class_of=function() return {size=1,base_range=600,range=800} end
+        local blocked, alternate = true, true
+        ai.tile=function(i,j)
+            if blocked and ((i==38 and j==19) or (i==40 and j==19) or (i==39 and j==20)) then
+                return {continent=0}
+            end
+            return {continent=1}
+        end
+        ai.find_site=function(_,i,j,o)
+            if i==39 and j==18 or (alternate and i==36 and j==16) then
+                assert(not o.margin)
+                return i,j
+            end
+        end
+        local a,b,mine=choose()
+        assert(mine==71 and a==36 and b==16, "keep the tower and a way out")
+        alternate=false
+        a,b,mine=choose()
+        assert(mine==71 and a==39 and b==18, "cover the outpost when there is only one site")
+        alternate,blocked=true,false
+        a,b,mine=choose()
+        assert(mine==71 and a==39 and b==18, "preserve enemy-facing order on open ground")
+        ai.find_site, R.class_of, ai.tile = find, class, tile
+    end
+    do
+        -- On 59212 the four-tile pocket looks open until the
+        -- settlement on the opposite side is included.
+        local find, class, tile, units, enemies = ai.find_site, R.class_of, ai.tile, ai.units, view.enemies
+        view.enemies={{town_x=36,town_y=100}}
+        R.class_of=function(t) return {size=t==C.settlement and 2 or 1,base_range=600,range=800} end
+        objects[76]={id=76,type=C.settlement,x=37,y=20}
+        local present, scans = true,0
+        ai.units=function(q)
+            assert(q.category=="building" and q.near[1]==36 and q.near[2]==20)
+            scans=scans+1
+            return present and {76} or {}
+        end
+        ai.tile=function(i,j)
+            local rock=j==23 and (i==35 or i==38) or j==22 and (i==36 or i==39) or j==24 and i==37
+            return {continent=rock and 0 or 1}
+        end
+        ai.find_site=function(_,i,j)
+            if i==36 and j==24 or i==39 and j==18 then return i,j end
+        end
+        local a,b,mine=B.outpost_site(view,memory,tower,false,3)
+        assert(mine==71 and a==39 and b==18 and scans==1)
+        present=false
+        a,b,mine=B.outpost_site(view,memory,tower,false,3)
+        assert(mine==71 and a==36 and b==24 and scans==2)
+        objects[76]=nil
+        ai.find_site, R.class_of, ai.tile, ai.units, view.enemies = find, class, tile, units, enemies
+    end
+    do
         local find, class=ai.find_site,R.class_of
         local tries=0
         ai.find_site=function(_,sx,sy,o)
@@ -322,6 +416,19 @@ do
     next_order(9,10)
     gate=false
     next_order(7,9,17)
+    local units, prior_era, saved_tower = ai.units, view.era, tower
+    view.era, tower = ERA.copper, T.tower_class(ERA.copper)
+    ai.units = function(q)
+        assert(q.type == tower and q.built and q.limit == 4)
+        return {73,81,82,83}
+    end
+    view.stock.stone=100
+    next_order(7,9) -- keep the town order ahead of a second tower
+    gate=true
+    next_order(9,10)
+    gate=false
+    ai.units, view.era, tower = units, prior_era, saved_tower
+    view.stock.stone=200
     routine=false
     next_order(38,19,17)
     view.stock.stone=199
@@ -378,20 +485,32 @@ do
     B.claim_site = function()
         if empty then return 30,24 end
     end
-    local function order(stone,case)
+    local function order(stone,case,era)
         local m = {t={epoch_count=4}}
         local bm = B.state(m)
         bm.next_builder_check, bm.next_plot_check = 100000, 100000
         seen,unfinished,queued,alert,busy,empty = nil,case=="building",case=="queued",case=="alert",
             case=="busy",case=="claim"
         if case=="work" then bm.q[1][1]={class=C.barracks,x=7,y=9} end
-        P.construct({era=ERA.bronze,epoch=3,time=10000,stock={stone=stone},
+        P.construct({era=era or ERA.bronze,epoch=era or 3,time=10000,stock={stone=stone},
             mine_claim={id=89}, working_outpost=case~="none"},m)
         return seen
     end
     assert(order(296).mine==71 and not order(295))
     assert(order(296,"claim").claim.id==89)
     assert(order(296,"work").class==C.barracks)
+    local units, bronze, ring = ai.units, tower, {11,12,13,14}
+    tower = T.tower_class(ERA.copper)
+    ai.units = function(q)
+        assert(q.type == tower and q.built and q.limit == 4)
+        return ring
+    end
+    assert(order(148,"claim",ERA.copper).claim.id==89)
+    assert(not order(147,"claim",ERA.copper))
+    assert(not order(148,nil,ERA.copper), "spare cover still requires a reserve")
+    ring[4] = nil
+    assert(not order(148,"claim",ERA.copper))
+    ai.units, tower = units, bronze
     for _,case in ipairs({"none","alert","building","queued","busy"}) do
         assert(not order(296,case),case)
     end

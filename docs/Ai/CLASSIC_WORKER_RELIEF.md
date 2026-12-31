@@ -189,3 +189,169 @@ and use rose 897 per seat. The short result is a warning about follow-up
 attacks. Recheck the interaction on new maps 58301–58324 against
 the matching cutter control. Keep both the unchanged seat and the
 bad outcomes in the report.
+
+## How far do the guards get?
+
+Replay the six waiting cases with an extra observation at dispatch
+review. The [identity checks](results/classic_pace_worker_watch_observer.csv)
+match 59,058 ticks, 407,049 events and 88,218 commands after removing
+1,137 observer messages. The [38 dispatches](results/classic_pace_worker_watch_arrivals.csv)
+include 35 waiting formations and three patrols. At some point in
+25 dispatches the number of troops within twelve tiles reached
+half the original headcount. At eight tiles that happened in 16
+dispatches. These counts can include reinforcements.
+
+The assignment ended in under 25 seconds in 19 of the 38 cases.
+For example, at minute 81 in 57920 seat 2, 15 members of a 16-unit
+group targeted the shooter. Only two got within twelve tiles of
+the workers before the recall 24.6 seconds later. One of two
+nearby citizen deaths to that shooter came after recall. Five-minute
+windows overlap across dispatches, so use one incident per seat
+when comparing casualty counts.
+
+## What if the guard stays while the raiders are visible?
+
+In `2277406162` let waiting guards hold their site after the alarm
+clears if a ground enemy remains within eight tiles or weapon range.
+End the assignment if the town needs them, the route becomes exposed
+or there are fewer than six defenders or fewer defenders than nearby
+opponents. Normal training and town alert decisions continue.
+
+Across the same six selected seats, [five first holds](results/classic_pace_worker_watch_first.csv)
+coincided with the first changed order. One seat played identically.
+Count losses from that decision, which can come well after the army
+first moves.
+
+| Time after hold | Pairs | Nearby deaths | Elsewhere | Total | To first shooter | Enemy citizen deaths |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 minute | 5 | 2 → 2 | 0 → 1 | 2 → 3 | 1 → 3 | 0 → 0 |
+| 5 minutes | 5 | 30 → 18 | 11 → 16 | 41 → 34 | 3 → 4 | 10 → 3 |
+| 20 minutes | 3 | 36 → 13 | 17 → 13 | 53 → 26 | 1 → 1 | 32 → 34 |
+| Through minute 140 | 5 | 75 → 50 | 58 → 36 | 133 → 86 | 3 → 4 | 88 → 106 |
+
+At the [common finish](results/classic_pace_worker_watch_effects.csv),
+all five changed seats lost fewer citizens. Including the unchanged
+seat, workers rose 9.5 on average and military exchange improved by
+2,335, but deposits less stores fell 1,928. The [short windows](results/classic_pace_worker_watch_windows.csv)
+show the risk of tying up the guard. Count both the other work
+left undone and the worker losses prevented.
+
+Run `59bdef42ea` against the same `e04fb1f5dd` reference on
+58101–58124. Apply the registration above to both. Compare them
+directly at the first hold as well as against the common reference.
+Check the reference games agree and count untouched seats. Look for
+fewer deaths within ten tiles after five minutes and across the town
+after twenty, plus any loss in army, income and exchange.
+
+## Result for the extra hold
+
+Keep the original recall. In [72 games](results/classic_pace_worker_watch_games.csv)
+the version that stayed put won 23, lost 17 and timed out eight
+times. The [scores against the mirror](results/classic_pace_worker_watch_outcomes.csv)
+include the benefit of sending troops in the first place. To isolate
+staying longer, compare against the version that already sends troops.
+
+Verify that both sets of reference games match and use the earlier
+finish of the two candidate games for each seat. Count one first
+hold per affected seat. All 21 [first holds](results/classic_pace_worker_watch_firsts.csv)
+on 17 maps coincide with the first changed command. The other 27
+seats played identically. The [direct comparison](results/classic_pace_worker_watch_pairs.csv)
+changed four results. One loss became a win. Three unfinished games
+became one win and two losses. The margin rose from +5 to +6.
+
+| Minutes after order | Deaths within ten tiles | Elsewhere | Total |
+| --- | ---: | ---: | ---: |
+| 1 | 22 → 22 | 11 → 6 | 33 → 28 |
+| 5 | 84 → 96 | 48 → 46 | 132 → 142 |
+| 10 | 154 → 175 | 130 → 134 | 284 → 309 |
+| 20 | 213 → 242 | 365 → 271 | 578 → 513 |
+
+These [windows](results/classic_pace_worker_watch_comparison.csv)
+start after the hold order and include the last tick of each interval.
+The row labeled 300 runs to the earlier finish. At five minutes the
+mean change in nearby deaths across all seats was +0.25. At twenty
+minutes deaths across the map fell by 1.35 per seat. Resampling maps
+gave intervals of −0.44 to +0.96 and −4.00 to +0.90 respectively.
+Dropping either extreme map preserves both directions. The apparent
+savings were away from the people the guards were sent to protect.
+At twenty minutes 13 of the 21 sites lost more people, eight fewer.
+
+| Change at common sample | Mean | Median | 95% interval |
+| --- | ---: | ---: | ---: |
+| Land citizen combat deaths | −3.0 | 0 | −21.1 to +15.4 |
+| Workers | −7.3 | 0 | −19.6 to +3.9 |
+| Troops | +1.6 | 0 | −7.4 to +10.3 |
+| Iron and gold | +561 | 0 | −1,982 to +3,087 |
+| Deposits less stock growth | −1,534 | 0 | −5,824 to +1,805 |
+| Military exchange | +730 | 0 | −2,120 to +3,488 |
+| Exchange adjusted for income less stored wood | −94 | 0 | −4,192 to +3,791 |
+
+See the [map summary](results/classic_pace_worker_watch_summary.csv)
+for all 24 maps. Use differences for signed values such as exchange.
+The [six repeats](results/classic_pace_worker_watch_repeat.csv) with
+the newer cutter policy compare `397ba5bd88` to `65681ca4ee`. All
+hit the minute 120 limit. Only three had a hold. [Twenty minutes
+later](results/classic_pace_worker_watch_repeat_windows.csv), nearby
+deaths rose from six to 16, total deaths from 44 to 56. Final army
+size rose 10.5 per seat, with three fewer citizen deaths in total.
+Visible enemies alone tell us little about whether the same workers
+are still exposed. Keep the responder eligible for a new assignment.
+
+## Repeat with the newer economy
+
+Keep the cutter changes on both sides. Compare `65681ca4ee` with
+`056916279f` on seeds 58301–58324, before the gun screen and the
+guard assignment fix. These are the maps used for
+[emergency recruitment](CLASSIC_EMERGENCY_RECRUITS.md). The policy
+under test here only redirects existing soldiers. No emergency
+recruitment was enabled.
+
+Of 48 seats, 46 had a different command. All 46 first changes were
+attacks. Each [first response](results/classic_pace_worker_second_attacks.csv)
+followed a verified hit shared by both games. Forty-three responders
+were waiting for recruits. The first command differed immediately in
+45 cases and 20.43 seconds later in one. Across all
+[346 responses](results/classic_pace_worker_second_dispatch.csv),
+314 were by waiting groups.
+
+| Since first response | Land worker deaths | Within ten tiles | Enemy worker deaths |
+| --- | ---: | ---: | ---: |
+| Five minutes | 190 → 141 | 91 → 72 | 82 → 79 |
+| Ten minutes | 365 → 290 | 165 → 128 | 191 → 158 |
+| Twenty minutes | 746 → 613 | 298 → 244 | 391 → 382 |
+
+The [same 46 seats](results/classic_pace_worker_second_windows.csv)
+lost fewer workers in the first two windows. At ten minutes only
+four of the 75 fewer deaths were directly credited to the original
+shooter. Other attackers, later raids and changing work assignments
+matter. By twenty minutes military exchange across those seats fell
+from +17,220 to +5,050 and net use fell by 42,844. Later gains in
+use came after that initial cost.
+
+| At the common finish | Mean change per seat | Median of map changes | 95% map interval |
+| --- | ---: | ---: | ---: |
+| Land worker deaths | −11.8 | −27.2 | −39.4 to +16.8 |
+| Workers | +6.6 | +9 | −8.6 to +21.5 |
+| Army | −0.4 | −2.5 | −13.6 to +13.1 |
+| Metal deliveries | +1,915 | +2,320 | +334 to +3,560 |
+| Deposits less stock growth | +6,274 | +5,522 | +2,698 to +10,205 |
+| Military exchange | −1,918 | −1,091 | −5,200 to +1,694 |
+| Income-adjusted exchange, discounting stored wood | −854 | −511 | −4,328 to +2,868 |
+
+The two seats without a change count as zero in the
+[map estimates](results/classic_pace_worker_second_impact.csv).
+Net use improved on 18 of 24 maps. The gain survived leaving out
+any single map. Stored wood grew by only 146 more per seat. Logged
+[payments](results/classic_pace_worker_second_payments.csv) rose by
+5,704, including 3,790 for epochs and 740 for technologies. Soldier
+spending rose by 1,018 on average and fell by 608 on the median map.
+At 300 minutes the responder had 20 wins, 19 losses and nine open
+games. The repeat supports keeping the response for worker survival
+and economic use. Military exchange and the chance of winning remain
+uncertain.
+
+[Game list](results/classic_pace_worker_second_games.csv) ·
+[Seat pairs](results/classic_pace_worker_second_effects.csv) ·
+[Map estimates at finish](results/classic_pace_worker_second_summary.csv) ·
+[Outcomes](results/classic_pace_worker_second_outcomes.csv) ·
+[Loss attribution](results/classic_pace_worker_second_finish.csv)

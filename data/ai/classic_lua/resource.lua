@@ -1065,7 +1065,9 @@ local function unstarted(b)
 end
 
 local function remote_site(memory, b)
-    return unstarted(b) and memory.town_x and memory.town_x >= 0
+    -- A training site has no ID until we pay for it. The first
+    -- builder faces the same approach as a replacement builder.
+    return (unstarted(b) or b and b.planned_trainer) and memory.town_x and memory.town_x >= 0
         and not require("classic_lua.dispatch").in_core(memory, b.x, b.y)
 end
 
@@ -1205,7 +1207,15 @@ local function active_site(memory, trip, w)
     return b
 end
 
+-- Leave the only worker cutting a way out of a blocked town exit
+-- in place until the tree comes down or the trip is interrupted.
+function M.clearing_exit(rm, worker)
+    local trip = worker and rm and rm.cutting and rm.cutting[worker.id]
+    return trip and trip.exit and worker.action == "gather" and worker.target == trip.tree
+end
+
 function M.builder_busy(memory, worker)
+    if M.clearing_exit(memory.rm, worker) then return true end
     local trip = memory.field_trips and memory.field_trips[worker.id]
     if not trip then return false end
     -- A helper can finish a short visit between two construction
@@ -1459,6 +1469,151 @@ local function sheltered_tree(view, memory, worker, exposed, ship)
     return best
 end
 
+-- Inspect only a repeatedly idle worker's immediate surroundings.
+-- Stop at the first open side. Some town exits are a single square
+-- between trees, others a strip of land between a mine and a dock.
+local STEPS = {{1,0}, {0,1}, {-1,0}, {0,-1}}
+local function dry_ground(x, y)
+    local tile = ai.tile(x, y)
+    return tile and (tile.continent or 0) > 0 and (tile.sea or 0) == 0
+end
+
+-- The search visits cells up to three tiles from the worker and
+-- looks one step beyond them. A town more than four tiles away
+-- cannot be an edge of the pocket. Share these bounds across the
+-- idle workers released when farms automate.
+local function exit_bounds()
+    local boxes = {}
+    for _, name in ipairs({C.town_center, C.capitol}) do
+        for _, id in ipairs(M.of_type(name)) do
+            local u = M.unit(id)
+            if u and u.built then
+                local far = (class_of(name).size or 1) + 3
+                boxes[#boxes+1] = {u.x-4, u.x+far, u.y-4, u.y+far}
+            end
+        end
+    end
+    return boxes
+end
+
+local function possible_exit(x, y)
+    for _, b in ipairs(M.memo("exit_bounds", exit_bounds)) do
+        if x >= b[1] and x <= b[2] and y >= b[3] and y <= b[4] then return true end
+    end
+    return false
+end
+
+local function town_exit(x, y)
+    if not possible_exit(x, y) then return false end
+    local function key(i, j) return i .. "," .. j end
+    local blocked, town = {}, false
+    for _, id in ipairs(ai.units{category="building", near={x,y,8}}) do
+        local b = M.unit(id)
+        if b then
+            local n = class_of(b.type).size or 1
+            local producer = b.built and (b.type == C.town_center or b.type == C.capitol)
+            if producer then town = true end
+            for i = b.x, b.x+n-1 do
+                for j = b.y, b.y+n-1 do blocked[key(i,j)] = producer and b or true end
+            end
+        end
+    end
+    if not town then return false end
+    -- Each resource query scans the map. All four blocking kinds
+    -- use the same radius, so read the kind from each result.
+    for _, id in ipairs(ai.resources{near={x,y,6}}) do
+        local t = M.unit(id)
+        local kind = t and t.kind
+        if (kind == "wood" or kind == "iron" or kind == "gold" or kind == "stone")
+                and (t.amount or 0) > 0 then
+            blocked[key(t.x,t.y)] = {id=id, x=t.x, y=t.y, kind=kind}
+        end
+    end
+    local function open(i, j)
+        return not blocked[key(i,j)] and dry_ground(i,j)
+    end
+    local seen = {[key(x,y)]=true}
+    local cells = {{x,y}}
+    local edge, mine
+    local trees = {}
+    -- Stop as soon as we could be in open country. At most nine
+    -- cells, all within three squares of the worker.
+    for k = 1, 9 do
+        local cell = cells[k]
+        if not cell then break end
+        for _, step in ipairs(STEPS) do
+            local i, j = cell[1]+step[1], cell[2]+step[2]
+            local at = key(i,j)
+            local item = blocked[at]
+            if item and item ~= true then
+                if item.kind == "wood" then
+                    trees[#trees+1] = {site=item, clear=open(i+step[1],j+step[2])}
+                elseif item.kind then
+                    mine = mine or item
+                elseif not edge then
+                    edge = {town=item, x=cell[1], y=cell[2]}
+                end
+            elseif not seen[at] and open(i,j) then
+                if #cells == 9 or math.abs(i-x) >= 4 or math.abs(j-y) >= 4 then return false end
+                seen[at] = true
+                cells[#cells+1] = {i,j}
+            end
+        end
+    end
+    if not edge then return false end
+    edge.trees, edge.mine = trees, mine
+    return edge
+end
+
+-- New citizens appear on the side closest to the producer's rally
+-- point. Move it one tile outside the opposite face when clear.
+local function open_rally(memory, worker, edge)
+    local rm = M.state(memory)
+    local b = edge.town
+    if rm.exits and rm.exits[b.id] then return end
+    local span = (class_of(b.type).size or 1)-1
+    local x, y = edge.x, edge.y
+    local dx = x < b.x and 1 or x > b.x + span and -1 or 0
+    local dy = y < b.y and 1 or y > b.y + span and -1 or 0
+    x, y = x + dx*(span+2), y + dy*(span+2)
+    if not dry_ground(x, y) or not dry_ground(x+dx, y+dy) then return end
+    if not ai.reach(x, y, x+dx, y+dy) or not M.travel_clear(memory, worker, {x=x,y=y}, "gather", true) then return end
+    local ok, _, n = ai.rally({b.id}, x, y)
+    if ok == "ok" and n == 1 then
+        rm.exits = rm.exits or {}
+        rm.exits[b.id] = true
+        print(string.format("classic_lua cutters.rally town=%d at=%d,%d to=%d,%d", b.id, worker.x, worker.y, x, y))
+    end
+end
+
+function M.clear_exit(memory, worker)
+    if worker.action ~= "idle" or worker.inside or worker.category ~= "citizen" then return end
+    local x, y = worker.x, worker.y
+    local edge = M.memo("exit:" .. x .. "," .. y, function() return town_exit(x,y) end)
+    if not edge then return end
+    open_rally(memory, worker, edge)
+    local best, site
+    -- Up to three can open a path together. Prefer a tree with
+    -- land behind it, then share work across other boundary trees.
+    for _, item in ipairs(edge.trees) do
+        local t = item.site
+        local n = M.gatherers(t.id)
+        local rank = n + (item.clear and 0 or 3)
+        if n < 3 and (not best or rank < best or (rank == best and t.id < site.id)) then
+            site, best = t, rank
+        end
+    end
+    local mine = edge.mine
+    if not site and mine and M.gatherers(mine.id) < T.b(memory,"mining_limit") then site = mine end
+    if site and M.send_to_gather(memory, worker.id, site) then
+        local trip = memory.rm.cutting and memory.rm.cutting[worker.id]
+        if trip then trip.exit = true end
+        print(string.format("classic_lua cutters.exit worker=%d at=%d,%d site=%d kind=%s to=%d,%d",
+            worker.id, worker.x, worker.y, site.id, site.kind, site.x, site.y))
+        return site.id
+    end
+end
+
 function M.redirect_cutter(view, memory, worker, exposed, ship)
     local tree = sheltered_tree(view, memory, worker, exposed, ship)
     if tree and tree.id == worker.target then
@@ -1506,6 +1661,23 @@ local function safer_tree(view, memory, unit, first, tx, ty)
     return best or first
 end
 
+-- A cutter has accepted a job beside this tree and is back idle on
+-- the same tile at the next employment scan. A crowded or interrupted
+-- job is not enough evidence to divert the rest of the crew.
+function M.check_cutter(rm, worker, since)
+    local trip = rm.cutting and rm.cutting[worker.id]
+    if not trip or not trip.amount or trip.time ~= since or trip.exit or trip.reassigned
+            or (trip.hit and trip.hit >= trip.time) then return end
+    local tree = M.unit(trip.tree)
+    if not tree or tree.amount ~= trip.amount or d2(worker.x, worker.y, tree.x, tree.y) > 2
+            or M.gatherers(tree.id) > 0 then return end
+    rm.stalled_trees = rm.stalled_trees or {}
+    if rm.stalled_trees[tree.id] == tree.amount then return end
+    rm.stalled_trees[tree.id] = tree.amount
+    print(string.format("classic_lua cutters.stall worker=%d at=%d,%d tree=%d site=%d,%d left=%d",
+        worker.id, worker.x, worker.y, tree.id, tree.x, tree.y, tree.amount))
+end
+
 -- FindForestTarget: a tree of the forest nearest the town centre on the unit's land. DEVIATION: the port takes the
 -- explored tree nearest the town (the original walks the continent manager's forests nearest first, single trees
 -- only for fewer than 8 gatherers)
@@ -1514,13 +1686,22 @@ function M.find_forest_target(view, memory, count, unit, inspect)
     if tx == nil then
         return nil
     end
+    local stalled = memory.rm and memory.rm.stalled_trees
+    local retry
     for _, id in ipairs(ai.resources{kind = "wood", near = {tx, ty, 60}, limit = 12}) do
         local u = M.unit(id)
         if u ~= nil and (unit == nil or ai.reach(unit.x, unit.y, u.x, u.y)) and M.travel_clear(memory, unit, u, "gather", inspect) then
             if inspect then return u end
-            return safer_tree(view, memory, unit, u, tx, ty)
+            if not stalled or not stalled[id] or stalled[id] ~= u.amount then
+                if stalled then stalled[id] = nil end
+                return safer_tree(view, memory, unit, u, tx, ty)
+            end
+            -- Try this tree again if all alternatives fail, or when
+            -- another worker has actually taken wood from it.
+            retry = retry or u
         end
     end
+    if retry then return safer_tree(view, memory, unit, retry, tx, ty) end
     return nil
 end
 
@@ -1568,9 +1749,32 @@ local function same_sea(sea, u)
     return other == 0 or sea == other
 end
 
+-- A sailing boat can report move with no target. Changing schools
+-- whenever one slot opens can turn it around every employment scan.
+-- Keep the last accepted job only while the boat is closing on it.
+function M.continue_fishing(boat, trip)
+    if boat.action ~= "move" or not trip.site or not trip.x or not trip.y then return false end
+    -- The active gather goal also reserves the boat's place at the
+    -- school. Preserve that assignment even when the school is full.
+    assignments()
+    if sStep.jobs[boat.id] ~= trip.site then return false end
+    local u = M.unit(trip.site)
+    if not u or (u.amount or 0) <= 0 or not same_sea(fishing_sea(boat), u)
+            or exposed_fish(u) or d2(boat.x, boat.y, u.x, u.y) >= d2(trip.x, trip.y, u.x, u.y) then
+        return false
+    end
+    if not trip.sailing then
+        print(string.format("classic_lua fishing.keep boat=%d at=%d,%d site=%d to=%d,%d",
+            boat.id, boat.x, boat.y, u.id, u.x, u.y))
+        trip.sailing = true
+    end
+    trip.x, trip.y, trip.left = boat.x, boat.y, u.amount
+    return true
+end
+
 -- The spear opening minimizes the return trip. Other openings prefer
 -- fish outside the eight-tile radius of all docks, then any with room.
-function M.find_fish(memory, dock, boat)
+function M.find_fish(memory, dock, boat, previous)
     local sea = boat and fishing_sea(boat) or 0
     local rm = M.state(memory)
     local list = {}
@@ -1591,6 +1795,24 @@ function M.find_fish(memory, dock, boat)
     local ds = not memory.spears and docks()
     for _, u in ipairs(list) do
         if has_room(memory, u) then
+            -- A school near the dock may be a long sail around a
+            -- headland. An idle boat with an unchanged order gets a
+            -- closer option from the same safe list, if one exists.
+            if previous and boat and boat.action == "idle"
+                    and previous.site == u.id and previous.left == u.amount then
+                local best, dist = u, d2(boat.x, boat.y, u.x, u.y)
+                for _, other in ipairs(list) do
+                    local gap = d2(boat.x, boat.y, other.x, other.y)
+                    if gap < dist and has_room(memory, other) then
+                        best, dist = other, gap
+                    end
+                end
+                if best ~= u then
+                    print(string.format("classic_lua fishing.retry boat=%d at=%d,%d from=%d to=%d left=%d", boat.id,
+                        boat.x, boat.y, u.id, best.id, u.amount))
+                    return best
+                end
+            end
             if memory.spears then return u end
             local free = true
             for _, d in ipairs(ds) do
@@ -1733,7 +1955,7 @@ function M.send_to_gather(memory, id, res)
         -- Refreshing the same order during an attack preserves the hit.
         -- Never transfer it to another tree or across a change of jobs.
         local hit = trip and trip.tree == res.id and not trip.reassigned and trip.hit or nil
-        rm.cutting[id] = {tree = res.id, time = sStep.time, hit = hit}
+        rm.cutting[id] = {tree = res.id, time = sStep.time, hit = hit, amount = res.amount}
     elseif rm.cutting then
         rm.cutting[id] = nil
     end

@@ -1,0 +1,44 @@
+diff --git data/ai/classic_lua/army.lua data/ai/classic_lua/army.lua
+index ff40fbc056..c3e81036a2 100644
+--- data/ai/classic_lua/army.lua
++++ data/ai/classic_lua/army.lua
+@@ -4532,8 +4532,9 @@ end
+ -- - Judged every PUSH.judge_ms: home (lib.groups retreat: a forced move; disbanded there, the next push no sooner than
+ --   PUSH.gap_ms) when the armed enemies it sees within PUSH.judge_r tiles (soldiers hp x attack, towers / tower_k) are
+ --   above PUSH.back_pct percent of its strength twice running, when it lost PUSH.trend_pct of its strength in the
+---   last trend_n looks with that enemy at half its strength or more, when it is under PUSH.bleed_pct of what it left
+---   with, or after PUSH.out_ms. At an empty destination the pool takes them home. An intact party may first
++--   last trend_n looks with that enemy at half its strength or more, or after PUSH.out_ms. Below PUSH.bleed_pct
++--   of its starting strength it needs continuing contact and local superiority to stay. At an empty destination
++--   the pool takes them home. An intact party may first
+ --   search in pairs for the last opponent for up to PUSH.search_ms if home is quiet and it has no other leads.
+ -- Unit-level commands only (lib.groups: ai.move, ai.attack); the memory and the seen units only (no fog deviation).
+ M.PUSH = {start = 30 * 60000, check_ms = 10000, min = 20, max = 48, ratio = 200, keep_pct = 20, keep_min = 4,
+@@ -4793,10 +4794,25 @@ function M.follow_push(view, memory, g)
+         back = "losing"
+     elseif #h > o.trend_n and h[1] > 0 and (h[1] - own) * 100 >= h[1] * o.trend_pct and foe * 2 >= own then
+         back = "attrition"
+-    elseif own * 100 < (g.push_str or 0) * o.bleed_pct then
+-        back = "bled"
+     elseif view.time - (g.push_sent or 0) >= o.out_ms then
+         back = "time"
++    elseif own * 100 < (g.push_str or 0) * o.bleed_pct then
++        -- A damaged column can still win the local fight. Keep the
++        -- ordinary recall for a threatened home, a lost target, a
++        -- depleted force or a substantial local defense.
++        local press = view.era >= ERA.bronze and view.era <= ERA.industrial
++            and U.hire_for_jobs(memory) and view.threat_strength == 0
++            and not M.dispatch.home_under_attack(memory)
++            and #g.units >= 12 and #g.units * 2 >= g.push_n
++            and own * 5 >= g.push_str * 2 and own > 2 * foe
++            and (foe > 0 or #ai.seen{player = g.target, near = {g.cx, g.cy, o.judge_r}, limit = 1} > 0)
++        if not press then
++            back = "bled"
++        elseif not g.pressing then
++            g.pressing = true
++            print(string.format("classic_lua push.press id=%d sent=%d alive=%d own=%d foe=%d at=%d,%d",
++                g.id, g.push_n, #g.units, own, foe, g.cx, g.cy))
++        end
+     end
+     if back ~= nil then
+         print(string.format("classic_lua army.push back why=%s ms=%d sent=%d alive=%d own=%d foe=%d at=%d,%d", back,

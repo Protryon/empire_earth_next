@@ -11,6 +11,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Verify profile-guided builds on matched games](CLASSIC_GUIDED_BUILDS.md).
 * [Compare strategies across maps and rolls](CLASSIC_ROLL_PROTOCOL.md).
 * [Compare the actual build tiles of military trainers and mine towers](CLASSIC_TRAINING_SITES.md).
+* [Check the first builder before paying for a remote training building](CLASSIC_TRAINER_APPROACH.md).
 * [Check which economy and tactics ideas already failed](CLASSIC_ECON_TACTICS_TRIALS.md) and play your own version against Classic.
 * [See which conclusions depend on one match](CLASSIC_ROLL_INFLUENCE.md).
 * [See what one extra random draw changes](CLASSIC_RANDOM_DRAWS.md).
@@ -35,6 +36,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Trace metal income and test saving for Dark while replacing the army](CLASSIC_DARK_FUNDING.md).
 * [Measure which settlement should become a Town Center](CLASSIC_MINE_TOWNS.md).
 * [Measure Classic's default siege purchases, tower damage and gun losses](CLASSIC_SIEGE_RELEASE.md).
+* [Check whether a threatened gun can move behind its escort](CLASSIC_GUN_SCREEN.md).
 * [Track the same raiders under tower fire through ten minutes of combat](CLASSIC_COUNTERFIRE.md).
 * [Separate a withdrawal from the rest of the army's orders and test when to bring the gun home](CLASSIC_SIEGE_RETURNS.md).
 * [Follow the original assault party through a retreat and a second attempt](CLASSIC_SIEGE_SORTIES.md).
@@ -62,6 +64,8 @@ their evidence. Each report links to its [result tables](results/).
 * [Separate solo charges from reinforcements and replay a siege under heavy escort](CLASSIC_SCREENED_SIEGE.md).
 * [Buy two riders to protect a town when enemy artillery arrives](CLASSIC_SIEGE_RELIEF.md).
 * [Replay battles, compare counters and keep surviving Catapults firing on one wall](CLASSIC_BATTLES.md).
+* [Compare actual raid rosters, available reserves and the cost of returning to town](CLASSIC_RAID_ROSTERS.md).
+* [Follow a withdrawing party through its next orders and casualties](CLASSIC_RELEASED_RAIDS.md).
 * [Which tactics from the Age of AI port and upstream could help Classic?](CLASSIC_AGE_OF_AI_TACTICS.md)
 * [Choose a town reserve against scouted siege escorts at a fixed price](CLASSIC_RESERVE_CHOICE.md).
 * [When should Sampsons and their escort stay under tower fire?](CLASSIC_SAMPSONS.md)
@@ -150,6 +154,20 @@ their evidence. Each report links to its [result tables](results/).
 * [Compare idle workers and surplus cutters for new jobs](CLASSIC_CUTTER_ORDER.md).
 * [Compare what the army and the next age cost together](CLASSIC_TRAINING_FORECAST.md).
 * [Pay for Musketeers and Grenadiers while the next age is pending](CLASSIC_GUN_UPGRADES.md).
+* [Keep control of faraway raiders until they break contact](CLASSIC_RAID_CONTACT.md).
+* [Follow workers born under attack and track losses before the first deposit](CLASSIC_REPLACEMENT_WORKERS.md).
+* [Compare fishing, paid advances and formed attacks with the defended metal release](CLASSIC_RELEASE_COLUMNS.md).
+* [Keep the returning army together while its town is under attack](CLASSIC_ALARM_RECALL.md).
+* [Stop waiting for troops that can no longer be trained](CLASSIC_RECRUIT_EXPIRY.md).
+* [Complete a waiting attack while keeping a home guard](CLASSIC_RESERVE_COLUMNS.md).
+* [Price a marching force against actual gold and iron income](CLASSIC_GUARD_PRICES.md).
+* [Buy more siege while the escort forms](CLASSIC_ESCORT_PURCHASES.md).
+* [Compare bow upgrades, another four recruits and a full barracks queue](CLASSIC_BOW_LINES.md).
+* [Protect a working frontier mine before claiming new metal](CLASSIC_FRONTIER_TOWERS.md).
+* [Send an available scout through local fog when a metal crew is short](CLASSIC_SCOUT_METAL.md).
+* [Compare three ways to pay for Pikemen during the Middle Ages](CLASSIC_PIKE_RESERVE.md).
+* [Pay requested defenders during an age purchase when a town is losing its army](CLASSIC_EMERGENCY_RECRUITS.md).
+* [Rebuild a Copper guard with the producer that survived](CLASSIC_COPPER_GUARD.md).
 * [Measure the response to artillery that kills workers beyond the normal guard radius](CLASSIC_WORKER_BATTERIES.md).
 * [Use a nearby patrol or waiting formation when a worker is hit](CLASSIC_WORKER_RELIEF.md).
 * [Follow a siege column to a worked enemy mine and measure who collects the metal](CLASSIC_MINE_COLUMNS.md).
@@ -174,6 +192,19 @@ their evidence. Each report links to its [result tables](results/).
 * [Follow the same workers after two deaths at a tree on 24 fresh maps](CLASSIC_MARKED_TREES.md).
 * [Find decisions that still run on a schedule](CLASSIC_STATE_STRATEGY.md).
 * [Follow the transfer of gold and iron sites in game seven](CLASSIC_GAME_7.md).
+* [See how Yellow held nine metal deposits and broke through in game eight](CLASSIC_GAME_8.md).
+* [Upgrade mining settlements with real citizens while hiring continues](CLASSIC_MINE_CREWS.md).
+* [Fund Bronze mining upgrades from the deposits of a working town](CLASSIC_BRONZE_TOOLS.md).
+* [Leave a way out for builders who fortify a mine](CLASSIC_TOWER_EXITS.md).
+* [Get new workers out of blocked town exits](CLASSIC_BLOCKED_HIRES.md).
+* [Redirect idle cutters when the same tree stays untouched](CLASSIC_STALLED_CUTTERS.md).
+* [Keep working fishing boats on course and redirect idle ones](CLASSIC_FISHING_TRIPS.md).
+* [Share a long archery queue before the first attack](CLASSIC_RANGE_QUEUES.md).
+* [Choose a mounted reserve against a column of bows or heavy infantry](CLASSIC_COLUMN_DEFENSE.md).
+* [Check whether to continue a damaged but dominant push](CLASSIC_PRESSURE_FINISH.md).
+* [Test foot archers while a town is losing its first eight soldiers](CLASSIC_HOME_ARCHERS.md).
+* [Protect the slowest resource before the other two fill up](CLASSIC_SAVING_GOLD.md).
+* [Check why an order to defend a farm lasts one second](CLASSIC_RELIEF_POSTS.md).
 * [Compare the newer economy and defense with the Game 7 reference across 24 maps](CLASSIC_GAME_7_CHECK.md).
 * [Follow a siege column and both sides’ metal deliveries after the first mine order](CLASSIC_SIEGE_AT_MINES.md).
 * [Guard working metal sites facing a rival town](CLASSIC_OUTPOST_TOWERS.md).
@@ -270,6 +301,9 @@ their evidence. Each report links to its [result tables](results/).
 
 ## Playtests and release checks
 
+* [Measure the combined gains since game seven](CLASSIC_RELEASE_CLAIMS.md).
+* [Recover paid age research when another town survives](CLASSIC_INTERRUPTED_ADVANCE.md).
+* [Keep large towns within the Classic turn budget](CLASSIC_TURN_BUDGET.md).
 * [Read the third playtest](CLASSIC_GAME_3.md) and [what changed afterward](CLASSIC_SINCE_GAME3.md).
 * [Review decisions with JEV](JEV.md).
 * [Repeat the guard and fishing changes on the newer simulator and reload around each order](CLASSIC_ROLL_RELEASE.md).

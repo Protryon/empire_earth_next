@@ -61,6 +61,37 @@ for _, class in ipairs({C.barracks, C.archery_range, C.stable, C.siege_factory, 
     find(class, ERA.bronze, true, nil)
 end
 
+-- A failed probe at the limit ends the search. The last allowed
+-- probe may still succeed. Further trainers skip the centre list
+-- until a new step provides a fresh allowance.
+do
+    local drop, town = B.centre_drop, R.town
+    local probes, scans, visits = 0, 0, 0
+    function B.centre_drop(m, c)
+        scans = scans + 1
+        return drop(m, c)
+    end
+    function R.town(v)
+        visits = visits + 1
+        return town(v)
+    end
+    function ai.find_site(name, x, y)
+        probes = probes + 1
+        if probes == 16 then return x, y end
+    end
+    R.begin_step(view)
+    for _ = 1, 15 do assert(not R.find_site(C.barracks, 0, 0, {})) end
+    assert(B.find_site(view, memory, C.barracks) == 16)
+    assert(probes == 16 and not R.site_budget_spent())
+    local before = visits
+    assert(not B.find_site(view, memory, C.stable) and R.site_budget_spent())
+    assert(visits == before + 1, "do not retry the town after the budget runs out")
+    assert(not B.find_site(view, memory, C.tank_factory))
+    assert(probes == 16 and scans == 4 and visits == before + 1)
+    B.centre_drop, R.town = drop, town
+    find(C.stable, ERA.bronze, true, 1)
+end
+
 -- The first factory can fit in a crowded town. Reject the corner
 -- outside the radius, both sites overlapping a blocked corner, and
 -- the one closing a pocket with three trees below the foundation.

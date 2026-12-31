@@ -1,4 +1,4 @@
-"""Find repeated orders to the same fishing spot between deliveries."""
+"""Find repeated fishing orders and rapid changes of fishing spot."""
 import argparse
 from collections import defaultdict
 import csv
@@ -13,13 +13,15 @@ import local_bank
 
 
 def boats(lines, end):
-    """Recognize boats by deposits, deaths or a naval rescue. Keep earlier orders too."""
+    """Use receipts, deaths and boat-specific traces to identify earlier orders."""
     events = defaultdict(list)
     known = set()
     fishing = local_bank.fishing_classes()
     for line in lines:
         if not any(mark in line for mark in ("- deposit ", "next.cmd ", "next.death unit=boat ",
-                                              "next.print classic_lua sea.withdraw ")):
+                                              "next.print classic_lua sea.withdraw ",
+                                              "next.print classic_lua fishing.keep ",
+                                              "next.print classic_lua fishing.retry ")):
             continue
         event = fisheries.TRACE.match(line)
         if not event or (ms := int(event[1])) > end:
@@ -45,10 +47,36 @@ def boats(lines, end):
             key = seat, int(data["id"])
             known.add(key)
             events[key].append((ms, "death", "removed" if game_log.off_map_citizen(line) else data["killer"]))
-        elif text.startswith(("next next.print classic_lua sea.withdraw ", "- next.print classic_lua sea.withdraw ")):
+        elif text.startswith(("next next.print classic_lua ", "- next.print classic_lua ")) and (
+                text.split()[3] in ("sea.withdraw", "fishing.keep", "fishing.retry")):
             known.add((seat, int(game_log.kv(text)["boat"])))
     for key in sorted(known):
         yield *key, events[key]
+
+
+def changes(orders):
+    """Compare consecutive accepted gathers. Count overlapping A-B-A triples.
+
+    This measures orders given. An intervening delivery can make a switch
+    reasonable. Movement and deposits need separate evidence.
+    """
+    switches = returns = longest = length = 0
+    prior = previous = last = None
+    for ms, target in orders:
+        if last is not None and 0 <= ms - last <= 15_000 and target != previous:
+            switches += 1
+            if target == prior:
+                returns += 1
+                length += 1
+                longest = max(longest, length)
+            else:
+                length = 2
+            prior = previous
+        else:
+            length = 1
+            prior = None
+        last, previous = ms, target
+    return dict(switches=switches, returns=returns, alternating=longest)
 
 
 def trips(events):
@@ -56,6 +84,7 @@ def trips(events):
     start = last = target = first = removed = None
     cause = ""
     count = repeats = requests = food = deliveries = 0
+    orders = []
     longest = dict(orders=0, resource=None, begin_ms=None, last_ms=None, span_ms=0)
     for ms, kind, value in events:
         if removed is not None:
@@ -64,6 +93,7 @@ def trips(events):
             first = ms
         if kind == "gather":
             requests += 1
+            orders.append((ms, value))
             if value == target and last is not None and 0 <= ms - last <= 15_000:
                 repeats += 1
                 count += 1
@@ -80,7 +110,7 @@ def trips(events):
             if kind == "death":
                 removed, cause = ms, value
     return dict(first_event_ms=first, removed_ms=removed, cause=cause, food=food, deliveries=deliveries,
-                gather_orders=requests, repeats=repeats, **longest)
+                gather_orders=requests, repeats=repeats, **longest, **changes(orders))
 
 
 def read(folder, stop=None):
@@ -103,6 +133,8 @@ def read(folder, stop=None):
 def totals(rows):
     return dict(boats=len(rows), food=sum(r["food"] for r in rows),
                 gather_orders=sum(r["gather_orders"] for r in rows), repeats=sum(r["repeats"] for r in rows),
+                switches=sum(r["switches"] for r in rows), returns=sum(r["returns"] for r in rows),
+                alternating=max((r["alternating"] for r in rows), default=0),
                 ten=sum(r["orders"] >= 10 for r in rows), thirty=sum(r["orders"] >= 30 for r in rows),
                 hundred=sum(r["orders"] >= 100 for r in rows), peak=max((r["orders"] for r in rows), default=0))
 

@@ -135,6 +135,14 @@ function M.successor(name)
     end
 end
 
+-- The age can retire a class without an upgrade path. A missing
+-- producer or an unfinished conversion alone is not a retirement.
+function M.expired_slot(view, name)
+    local t = sTree.byClass and sTree.byClass[name]
+    return t and t.obsolete and t.obsolete_epoch and t.obsolete_epoch < view.epoch
+        and not (sTree.upgrade and sTree.upgrade[name])
+end
+
 -- A reload rebuilds the tree in a different step. Charging those reads to
 -- the group scheduler can drop an order and change the next group cursor.
 function M.tree_work(view)

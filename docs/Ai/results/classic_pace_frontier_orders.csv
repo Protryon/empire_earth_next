@@ -1,0 +1,7 @@
+variant,seed,seat,when,end,command,order,mine,previous,replaced
+both,57908,1,3751413,7200014,build n=1 a=461 b=16778665 ids=ad0e4d00 first=16777925 result=ok reason=none,claim,37,,
+both,57914,1,3696252,7200014,build n=1 a=461 b=16777809 ids=b809a551 first=16777678 result=ok reason=none,claim,118,,
+both,57914,2,3592569,7200014,"build n=1 a=461 b=33555085 ids=680b2a26 first=33554631 result=ok reason=none site=56,52",outpost,51,place,
+current,57914,1,3696252,7200014,build n=1 a=461 b=16777809 ids=b809a551 first=16777678 result=ok reason=none,claim,118,,
+current,57914,2,3519021,7200014,build n=1 a=461 b=33555058 ids=c30a2667 first=33554840 result=ok reason=none,claim,118,,
+current,57919,2,3770310,7200014,build n=1 a=461 b=33555554 ids=af0a06eb first=33554828 result=ok reason=none,claim,118,,

@@ -1,0 +1,37 @@
+case,seat,attacker,start,end,citizens,boats,military,cost,structures,killers
+paid,1,2,0,75,15,0,52,3310,1,7*inf02_spearman 6*arch02_slinger 2*inf01_rock_thrower
+paid,1,2,75,112.5,2,3,18,1850,0,2*arch03_simple_bowman
+paid,1,2,112.5,135,0,0,3,430,0,
+paid,1,3,0,75,16,5,56,3350,0,7*inf02_spearman 4*arch03_simple_bowman 2*inf04_phalanx
+paid,1,3,75,112.5,34,1,61,5125,13,18*gun_siege06_trebuchet 6*cav04_bronze_spear_cavalry 6*inf05_pilum
+paid,1,3,112.5,135,17,14,48,5060,11,6*s08_imperial_battleship 5*inf05_pilum 4*s09_royal_battleship
+paid,2,1,0,75,18,0,53,3170,1,15*inf02_spearman 3*arch02_slinger
+paid,2,1,75,112.5,1,0,18,1455,2,1*b_guard_tower_copper
+paid,2,1,112.5,135,4,1,2,420,4,1*b_guard_tower_bronze 1*cav04_bronze_spear_cavalry 1*cav05_cataphract
+paid,2,3,0,75,9,6,17,2600,1,3*inf04_phalanx 3*cav04_bronze_spear_cavalry 2*inf01_clubman
+paid,2,3,75,112.5,30,4,118,9815,21,9*cav05_cataphract 7*gun_siege06_trebuchet 5*cav04_bronze_spear_cavalry
+paid,2,3,112.5,135,55,2,157,11690,49,29*gun_siege06_trebuchet 9*inf09_grenadier 4*inf08_musketeer
+paid,3,1,0,75,3,0,16,1010,0,2*inf02_spearman 1*arch02_slinger
+paid,3,1,75,112.5,3,0,23,2190,0,2*inf02_spearman 1*arch03_simple_bowman
+paid,3,1,112.5,135,1,0,24,2155,4,1*cav05_cataphract
+paid,3,2,0,75,7,6,11,730,0,5*s03_copper_battleship_galley 2*inf01_clubman
+paid,3,2,75,112.5,8,0,55,5220,1,4*inf04_phalanx 3*b_guard_tower_bronze 1*gun_siege04_catapult
+paid,3,2,112.5,135,0,0,30,2370,0,
+rescue,1,2,0,75,15,0,52,3310,1,7*inf02_spearman 6*arch02_slinger 2*inf01_rock_thrower
+rescue,1,2,75,112.5,2,3,18,1850,0,2*arch03_simple_bowman
+rescue,1,2,112.5,135,0,0,2,370,0,
+rescue,1,3,0,75,16,5,56,3350,0,7*inf02_spearman 4*arch03_simple_bowman 2*inf04_phalanx
+rescue,1,3,75,112.5,34,1,61,5125,13,18*gun_siege06_trebuchet 6*cav04_bronze_spear_cavalry 6*inf05_pilum
+rescue,1,3,112.5,135,19,3,9,1750,2,15*inf09_grenadier 3*gun_siege06_trebuchet 1*inf08_musketeer
+rescue,2,1,0,75,18,0,53,3170,1,15*inf02_spearman 3*arch02_slinger
+rescue,2,1,75,112.5,1,0,18,1455,2,1*b_guard_tower_copper
+rescue,2,1,112.5,135,2,0,2,420,1,2*cav04_bronze_spear_cavalry
+rescue,2,3,0,75,9,6,17,2600,1,3*inf04_phalanx 3*cav04_bronze_spear_cavalry 2*inf01_clubman
+rescue,2,3,75,112.5,30,4,118,9815,21,9*cav05_cataphract 7*gun_siege06_trebuchet 5*cav04_bronze_spear_cavalry
+rescue,2,3,112.5,135,51,1,180,12780,26,22*gun_siege06_trebuchet 15*inf09_grenadier 8*cav07_royal_cuirassier_sword
+rescue,3,1,0,75,3,0,16,1010,0,2*inf02_spearman 1*arch02_slinger
+rescue,3,1,75,112.5,3,0,23,2190,0,2*inf02_spearman 1*arch03_simple_bowman
+rescue,3,1,112.5,135,13,0,13,1110,11,5*cav05_cataphract 4*inf04_phalanx 2*arch03_simple_bowman
+rescue,3,2,0,75,7,6,11,730,0,5*s03_copper_battleship_galley 2*inf01_clubman
+rescue,3,2,75,112.5,8,0,55,5220,1,4*inf04_phalanx 3*b_guard_tower_bronze 1*gun_siege04_catapult
+rescue,3,2,112.5,135,0,0,44,3600,0,

@@ -452,6 +452,61 @@ function M.battery(g, recs, view)
     return "hold"
 end
 
+-- When a melee attacker has reached a gun, cross the screen. A
+-- withdrawal needs a real escort on this side and a safe landing.
+local function cross_screen(g, recs, gun, attacker)
+    if (attacker.range or 1000) > 100 or not near(gun.x, gun.y, attacker.x, attacker.y, 3) then return end
+    local ax, ay = gun.x-attacker.x, gun.y-attacker.y
+    -- A second weapon may already cover the other side of the
+    -- formation. Check the landing against both guns and troops.
+    local fire = G.defences_near(gun.x, gun.y, 30, 1)
+    for _, id in ipairs(ai.seen{enemy=true, armed=true, near={gun.x, gun.y, 30}}) do
+        local foe = ai.unit(id)
+        if foe and foe.armed and foe.category ~= "building" then
+            fire[#fire+1] = {x=foe.x, y=foe.y, r=math.max(2, (foe.range or 0)//100+1)}
+        end
+    end
+    local best, dist, x, y
+    for _, u in ipairs(recs) do
+        local dx, dy = u.x-gun.x, u.y-gun.y
+        local delta = dx*dx + dy*dy
+        if delta >= 1 and delta <= 4^2 and (not dist or delta < dist)
+                and dx*ax+dy*ay >= 0 and not weapon[u.type] and (u.attack or 0) > 0
+                and ai.can_hurt(u.type, attacker.type) then
+            local len = math.sqrt(delta)
+            local tx, ty = u.x + round(2*dx/len), u.y + round(2*dy/len)
+            if not G.defended(fire, tx, ty) then
+                local tile = ai.tile(tx, ty)
+                if tile and tile.explored and ai.reach(gun.x, gun.y, tx, ty) then
+                    best, dist, x, y = u, delta, tx, ty
+                end
+            end
+        end
+    end
+    if not best then return end
+    if ai.move({gun.id}, x, y, {forced=true}) == "ok" then
+        G.committed[gun.id], g.aims[gun.id] = true, nil
+        g.gun_cover = {gun=gun.id, x=x, y=y, task=g.task, gx=g.x, gy=g.y}
+        print(string.format("classic_lua fort.screen group=%d gun=%d foe=%d guard=%d at=%d,%d",
+            g.id, gun.id, attacker.id, best.id, x, y))
+    end
+end
+
+local function crossing_screen(g, recs)
+    local step = g.gun_cover
+    if not step then return end
+    if same_goal(g, step) then
+        for _, u in ipairs(recs) do
+            if u.id == step.gun and not G.committed[u.id] and u.action == "move" and u.tx
+                    and near(u.tx, u.ty, step.x, step.y, 1) and not near(u.x, u.y, step.x, step.y, 1) then
+                G.committed[u.id] = true
+                return
+            end
+        end
+    end
+    g.gun_cover = nil
+end
+
 -- A civilian or building should not hold the entire attack's
 -- attention while an enemy strikes an unprotected gun.
 local function rescue(g, recs, view)
@@ -471,6 +526,7 @@ local function rescue(g, recs, view)
                             g.id, u.id, t.id, u.x, u.y, t.x, t.y))
                     end
                     g.rescue = {gun=u.id, target=t.id, expires=view.time+8000}
+                    if not g.gun_cover then cross_screen(g, recs, u, t) end
                 end
                 intercept(recs, t, u.x, u.y)
                 return
@@ -570,6 +626,7 @@ end
 -- target before or after its battery receives this step's orders.
 function M.escort(g, recs, mem, cands, view)
     if not offensive(g) then return end
+    crossing_screen(g, recs)
     shelter(g, recs, view)
     -- If the battery handed back a close fight, use the whole
     -- escort. A separate rescue would split the response.

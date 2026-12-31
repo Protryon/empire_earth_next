@@ -41,6 +41,9 @@ local function site()
         for i = -spec.gap//2, (spec.gap+1)//2 do
             if not check(i, 0) then return false end
         end
+        for i = 1, spec.retreat_tiles or 0 do
+            if not check(-spec.facing * (spec.gap//2 + i), 0) then return false end
+        end
         if spec.footprint then
             for _, p in ipairs(spec.footprint) do
                 if not check(p[1], p[2]) then return false end
@@ -77,6 +80,13 @@ local function deploy(m)
                 reserves = reserves or {}
                 reserves[#reserves+1] = {kind=p[2], x=u, y=v, at=p[5]}
             end
+        elseif spec.guard_upgrades and p[1] == spec.attacker then
+            -- Give the defenders time to finish the queue before any
+            -- artillery can acquire the barracks on its own.
+            if m.me == 1 then
+                m.late = m.late or {}
+                m.late[#m.late+1] = {kind=p[2], x=u, y=v}
+            end
         elseif m.me == 1 then
             assert(ai.test_spawn(p[2], u, v, p[1]), "failed to spawn " .. p[2])
         end
@@ -106,6 +116,21 @@ local function enlist(m)
     if #army > 0 then ai.take(army) end
     if m.crew then ai.take(m.crew) end
     m.ids, m.all = army, all
+    if spec.guard_upgrades and m.me ~= spec.attacker then
+        -- Spend the same amount on the Phalanx line whether or not
+        -- part of the replacement budget went to a mounted reserve.
+        m.line = {}
+        for _, id in ipairs(army) do
+            if ai.unit(id).type == "inf04_phalanx" then m.line[#m.line+1] = id end
+        end
+        local who = assert(m.line[1])
+        local plan = spec.guard_upgrades == "line" and {1,1,9,9,14}
+            or spec.guard_upgrades == "attack" and {1,1} or {}
+        for _, attribute in ipairs(plan) do
+            local result = ai.improve(who, attribute)
+            assert(result == "ok", "guard improvement refused " .. attribute .. " " .. tostring(result))
+        end
+    end
     m.sign = (m.me == spec.attacker and 1 or -1) * spec.facing
     m.along = m.sign * (spec.gap//2)
     m.gx, m.gy = m.x + m.dx*m.along, m.y + m.dy*m.along
@@ -183,10 +208,60 @@ local function arrive(view, m)
     end
 end
 
+-- Reproduce a player selecting all of the infantry and sending them
+-- after the same visible siege unit. Return to ordinary defense if
+-- contact is lost. The order never uses the hidden starting roster.
+local function charge_gun(m)
+    local weapons = require("lib.tactics").SIEGE
+    local target, best
+    for _, id in ipairs(ai.seen{enemy=true, armed=true, near={m.hx, m.hy, 24}}) do
+        local u = ai.unit(id)
+        if u and weapons[u.type] and not u.inside then
+            local d = id == m.mark and -1 or (u.x-m.hx)^2 + (u.y-m.hy)^2
+            if not best or d < best or (d == best and id < target) then
+                target, best = id, d
+            end
+        end
+    end
+    m.mark = target
+    if not target then return end
+    local send = {}
+    for _, id in ipairs(m.ids) do
+        local u = ai.unit(id)
+        if u and u.hp > 0 and u.player == m.me and not u.inside then
+            if u.action == "attack" and u.target == target then
+                G.committed[id] = true
+            else
+                send[#send+1] = id
+            end
+        end
+    end
+    if #send > 0 and ai.attack(send, target) == "ok" then
+        for _, id in ipairs(send) do G.committed[id] = true end
+        print(string.format("classic_lua test.charge gun=%d n=%d", target, #send))
+    end
+end
+
 local function group(view, m, policy)
     local orders = policy == "groups" and require("trial_groups") or G
     local attack = policy == "classic" or policy == "rush" or policy == "pilot" or policy == "groups"
-    if not m.group then
+    if spec.raid and attack then
+        -- Use Classic's actual land raid lifecycle. There is no pool at
+        -- home to accept survivors or start another party in this fixture.
+        if not m.group then
+            local back = (spec.retreat_tiles or 0) * m.sign
+            local home = {town_x=m.hx-m.dx*back, town_y=m.hy-m.dy*back, time=view.time,
+                          era=view.era, epoch=view.epoch}
+            local target = {player=3-m.me, town_x=m.gx, town_y=m.gy}
+            A.send_raid(home, m, {units={}}, m.ids, target, nil, m.gx, m.gy)
+            m.group = G.role(m.army, "raid").id
+            m.raid_check = view.time + A.RAID.check_ms
+        elseif view.time >= m.raid_check then
+            m.raid_check = view.time + A.RAID.check_ms
+            local g = G.get(m.army, m.group)
+            if not g or A.follow_raid(view, m, g) then return end
+        end
+    elseif not m.group then
         local hold = not attack
         local g = orders.create(m.army, {role="army", task=hold and "defend" or "attack",
             x=hold and m.hx or m.gx, y=hold and m.hy or m.gy, radius=10, target=3-m.me,
@@ -209,6 +284,8 @@ local function group(view, m, policy)
         for _, id in ipairs(ai.keys(fighting)) do
             if view.time < fighting[id] then G.committed[id] = true end
         end
+    elseif policy == "charge_gun" then
+        charge_gun(m)
     elseif not attack and policy ~= "defend" then
         R.begin_step(view)
         require("wings").step(view, m, policy, G.committed)
@@ -272,6 +349,32 @@ local function battery(view, m)
     end
 end
 
+-- Give the two targets exactly the same approach. At the first
+-- endpoint one stops and the other crosses the tower's line of fire.
+local function cross(view, m, policy)
+    local u = ai.unit(m.ids[1])
+    if not u or u.hp <= 0 then return end
+    if not m.leg then
+        ai.stance(m.ids, 1)
+        m.leg = -2
+    end
+    local ax, ay = m.gx - m.dx*m.sign*3, m.gy - m.dy*m.sign*3
+    local tx, ty = ax - m.dy*m.leg, ay + m.dx*m.leg
+    if u.x == tx and u.y == ty then
+        if not m.cross then
+            m.cross = view.time
+            print("battle.cross type=" .. u.type)
+        end
+        if policy == "tower_cross" then m.leg = -m.leg end
+        tx, ty = ax - m.dy*m.leg, ay + m.dx*m.leg
+    end
+    if m.lastx ~= tx or m.lasty ~= ty then
+        assert(ai.move(m.ids, tx, ty, {forced=true}) == "ok", "tower lane order refused")
+        m.lastx, m.lasty = tx, ty
+    end
+    print(string.format("battle.motion x=%d y=%d hp=%d action=%s",u.x,u.y,u.hp,u.action))
+end
+
 function M.step(view, m)
     if not m.me then
         m.me = ai.me()
@@ -279,18 +382,45 @@ function M.step(view, m)
         return {}
     end
     if m.skip then return {} end
+    if spec.guard_upgrades then
+        if view.time < 300000 then
+            if m.me ~= spec.attacker and not m.ids then enlist(m) end
+            return {}
+        end
+        if m.late then
+            for _, u in ipairs(m.late) do
+                assert(ai.test_spawn(u.kind, u.x, u.y, spec.attacker), "failed to deploy " .. u.kind)
+            end
+            m.late = nil
+        end
+        if view.time < 301000 then return {} end
+    end
     if not m.ids then enlist(m) end
     A.on_events(view, m, ai.events())
     if spec.range_trial then battery(view, m) end
-    if view.time < (spec.range_trial and 65000 or 3000) then return {} end
+    if view.time < (spec.range_trial and 65000 or spec.guard_upgrades and 303000 or 3000) then return {} end
     arrive(view, m)
     local policy = spec.orders[m.me]
     if not m.active then
+        if spec.guard_upgrades and m.me ~= spec.attacker then
+            local first = ai.unit(m.line[1])
+            for _, id in ipairs(m.line) do
+                local u = ai.unit(id)
+                assert(u.attack == first.attack and u.hp_max == first.hp_max
+                    and u.speed == first.speed and u.hp == u.hp_max, "inconsistent guard upgrades")
+            end
+            print(string.format("classic_lua test.equipment hp=%d max=%d attack=%d speed=%d n=%d",
+                first.hp, first.hp_max, first.attack, first.speed, #m.line))
+        end
         print("battle.go policy=" .. policy)
         m.active = true
     end
     if spec.repair and m.crew then mend(view, m) end
-    if #m.ids > 0 then group(view, m, policy) end
+    if policy == "tower_stop" or policy == "tower_cross" then
+        cross(view, m, policy)
+    elseif #m.ids > 0 then
+        group(view, m, policy)
+    end
     if not m.pulse or view.time >= m.pulse then
         local alive = {}
         for _, id in ipairs(m.all) do

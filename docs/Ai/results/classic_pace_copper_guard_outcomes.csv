@@ -1,0 +1,4 @@
+variant,minute,wins,losses,open,draws,maps,mean,median,positive,tied,negative,p_sign,lower,upper,omit_low,omit_high,lowest_quarter
+recruit,150,10,10,28,0,24,0.0,0.0,0,24,0,,0.0,0.0,0.0,0.0,0.0
+recruit,210,18,18,12,0,24,0.0,0.0,0,24,0,,0.0,0.0,0.0,0.0,0.0
+recruit,300,22,22,4,0,24,0.0,0.0,0,24,0,,0.0,0.0,0.0,0.0,0.0

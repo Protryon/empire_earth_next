@@ -1,0 +1,541 @@
+seed,response,attacker,gap,width,facing,site,epoch,threat,count,choice,attacking,defending,cost,win,loss,outcome,lost,lost_value,killed_value,exchange
+2261,defend,1,16,6,-1,"58,58,1,0",4,bows,2,keep,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,120,-140
+2261,defend,1,16,6,-1,"58,58,1,0",4,bows,2,upgrade,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,1,0,lost,1,60,260,200
+2261,defend,1,16,6,-1,"58,58,1,0",4,bows,2,recruit,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,1,0,lost,2,130,260,130
+2261,defend,2,16,6,-1,"58,58,1,0",4,bows,2,keep,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,120,-140
+2261,defend,2,16,6,-1,"58,58,1,0",4,bows,2,upgrade,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,1,0,lost,0,0,260,260
+2261,defend,2,16,6,-1,"58,58,1,0",4,bows,2,recruit,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,1,0,lost,2,130,260,130
+2261,defend,1,16,6,-1,"58,58,1,0",5,long,2,keep,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,0,-260
+2261,defend,1,16,6,-1,"58,58,1,0",5,long,2,upgrade,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,0,1,clear,4,260,120,-140
+2261,defend,1,16,6,-1,"58,58,1,0",5,long,2,recruit,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,0,1,clear,6,400,120,-280
+2261,defend,2,16,6,-1,"58,58,1,0",5,long,2,keep,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,60,-200
+2261,defend,2,16,6,-1,"58,58,1,0",5,long,2,upgrade,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,0,1,clear,4,260,120,-140
+2261,defend,2,16,6,-1,"58,58,1,0",5,long,2,recruit,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,0,1,clear,6,400,60,-340
+2261,defend,1,16,6,-1,"58,58,1,0",4,charge,2,keep,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*2,260,1,0,lost,2,140,240,100
+2261,defend,1,16,6,-1,"58,58,1,0",4,charge,2,upgrade,cav05_cataphract*2,inf04_phalanx*2 arch05_composite_bow*2,260,1,0,lost,2,140,240,100
+2261,defend,1,16,6,-1,"58,58,1,0",4,charge,2,recruit,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*4,400,1,0,lost,2,140,240,100
+2261,defend,2,16,6,-1,"58,58,1,0",4,charge,2,keep,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*2,260,1,0,lost,2,140,240,100
+2261,defend,2,16,6,-1,"58,58,1,0",4,charge,2,upgrade,cav05_cataphract*2,inf04_phalanx*2 arch05_composite_bow*2,260,1,0,lost,1,70,240,170
+2261,defend,2,16,6,-1,"58,58,1,0",4,charge,2,recruit,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*4,400,1,0,lost,2,140,240,100
+2261,defend,1,16,6,-1,"58,58,1,0",4,bows,4,keep,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,240,-280
+2261,defend,1,16,6,-1,"58,58,1,0",4,bows,4,upgrade,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,0,1,clear,8,520,380,-140
+2261,defend,1,16,6,-1,"58,58,1,0",4,bows,4,recruit,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,240,-420
+2261,defend,2,16,6,-1,"58,58,1,0",4,bows,4,keep,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,310,-210
+2261,defend,2,16,6,-1,"58,58,1,0",4,bows,4,upgrade,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,0,1,clear,8,520,240,-280
+2261,defend,2,16,6,-1,"58,58,1,0",4,bows,4,recruit,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,240,-420
+2261,defend,1,16,6,-1,"58,58,1,0",5,long,4,keep,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,120,-400
+2261,defend,1,16,6,-1,"58,58,1,0",5,long,4,upgrade,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,0,1,clear,8,520,240,-280
+2261,defend,1,16,6,-1,"58,58,1,0",5,long,4,recruit,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,180,-480
+2261,defend,2,16,6,-1,"58,58,1,0",5,long,4,keep,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,60,-460
+2261,defend,2,16,6,-1,"58,58,1,0",5,long,4,upgrade,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,0,1,clear,8,520,240,-280
+2261,defend,2,16,6,-1,"58,58,1,0",5,long,4,recruit,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,120,-540
+2261,defend,1,16,6,-1,"58,58,1,0",4,charge,4,keep,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*4,520,1,0,lost,4,250,480,230
+2261,defend,1,16,6,-1,"58,58,1,0",4,charge,4,upgrade,cav05_cataphract*4,inf04_phalanx*4 arch05_composite_bow*4,520,1,0,lost,2,140,480,340
+2261,defend,1,16,6,-1,"58,58,1,0",4,charge,4,recruit,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*6,660,1,0,lost,1,60,480,420
+2261,defend,2,16,6,-1,"58,58,1,0",4,charge,4,keep,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*4,520,1,0,lost,5,320,480,160
+2261,defend,2,16,6,-1,"58,58,1,0",4,charge,4,upgrade,cav05_cataphract*4,inf04_phalanx*4 arch05_composite_bow*4,520,1,0,lost,5,340,480,140
+2261,defend,2,16,6,-1,"58,58,1,0",4,charge,4,recruit,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*6,660,1,0,lost,4,270,480,210
+2261,defend,1,16,6,-1,"58,58,1,0",4,bows,8,keep,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,480,-560
+2261,defend,1,16,6,-1,"58,58,1,0",4,bows,8,upgrade,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,1,0,lost,12,760,1040,280
+2261,defend,1,16,6,-1,"58,58,1,0",4,bows,8,recruit,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,480,-700
+2261,defend,2,16,6,-1,"58,58,1,0",4,bows,8,keep,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,550,-490
+2261,defend,2,16,6,-1,"58,58,1,0",4,bows,8,upgrade,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,1,0,lost,11,690,1040,350
+2261,defend,2,16,6,-1,"58,58,1,0",4,bows,8,recruit,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,550,-630
+2261,defend,1,16,6,-1,"58,58,1,0",5,long,8,keep,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,240,-800
+2261,defend,1,16,6,-1,"58,58,1,0",5,long,8,upgrade,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,0,1,clear,16,1040,480,-560
+2261,defend,1,16,6,-1,"58,58,1,0",5,long,8,recruit,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,300,-880
+2261,defend,2,16,6,-1,"58,58,1,0",5,long,8,keep,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,180,-860
+2261,defend,2,16,6,-1,"58,58,1,0",5,long,8,upgrade,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,0,1,clear,16,1040,420,-620
+2261,defend,2,16,6,-1,"58,58,1,0",5,long,8,recruit,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,300,-880
+2261,defend,1,16,6,-1,"58,58,1,0",4,charge,8,keep,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,600,-440
+2261,defend,1,16,6,-1,"58,58,1,0",4,charge,8,upgrade,cav05_cataphract*8,inf04_phalanx*8 arch05_composite_bow*8,1040,1,0,lost,4,260,960,700
+2261,defend,1,16,6,-1,"58,58,1,0",4,charge,8,recruit,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,1,0,lost,7,430,960,530
+2261,defend,2,16,6,-1,"58,58,1,0",4,charge,8,keep,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,1,0,lost,7,440,960,520
+2261,defend,2,16,6,-1,"58,58,1,0",4,charge,8,upgrade,cav05_cataphract*8,inf04_phalanx*8 arch05_composite_bow*8,1040,1,0,lost,8,500,960,460
+2261,defend,2,16,6,-1,"58,58,1,0",4,charge,8,recruit,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,1,0,lost,14,910,960,50
+2263,defend,1,12,9,1,"58,58,1,0",4,bows,2,keep,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,70,-190
+2263,defend,1,12,9,1,"58,58,1,0",4,bows,2,upgrade,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,0,1,clear,4,260,60,-200
+2263,defend,1,12,9,1,"58,58,1,0",4,bows,2,recruit,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,1,0,lost,5,330,260,-70
+2263,defend,2,12,9,1,"58,58,1,0",4,bows,2,keep,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,70,-190
+2263,defend,2,12,9,1,"58,58,1,0",4,bows,2,upgrade,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,1,0,lost,1,70,260,190
+2263,defend,2,12,9,1,"58,58,1,0",4,bows,2,recruit,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,1,0,lost,5,330,260,-70
+2263,defend,1,12,9,1,"58,58,1,0",5,long,2,keep,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,0,-260
+2263,defend,1,12,9,1,"58,58,1,0",5,long,2,upgrade,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,0,1,clear,4,260,60,-200
+2263,defend,1,12,9,1,"58,58,1,0",5,long,2,recruit,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,0,1,clear,6,400,120,-280
+2263,defend,2,12,9,1,"58,58,1,0",5,long,2,keep,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,0,-260
+2263,defend,2,12,9,1,"58,58,1,0",5,long,2,upgrade,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,0,1,clear,4,260,60,-200
+2263,defend,2,12,9,1,"58,58,1,0",5,long,2,recruit,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,0,1,clear,6,400,120,-280
+2263,defend,1,12,9,1,"58,58,1,0",4,charge,2,keep,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*2,260,1,0,lost,2,130,240,110
+2263,defend,1,12,9,1,"58,58,1,0",4,charge,2,upgrade,cav05_cataphract*2,inf04_phalanx*2 arch05_composite_bow*2,260,1,0,lost,1,60,240,180
+2263,defend,1,12,9,1,"58,58,1,0",4,charge,2,recruit,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*4,400,1,0,lost,1,70,240,170
+2263,defend,2,12,9,1,"58,58,1,0",4,charge,2,keep,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*2,260,1,0,lost,1,60,240,180
+2263,defend,2,12,9,1,"58,58,1,0",4,charge,2,upgrade,cav05_cataphract*2,inf04_phalanx*2 arch05_composite_bow*2,260,1,0,lost,1,60,240,180
+2263,defend,2,12,9,1,"58,58,1,0",4,charge,2,recruit,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*4,400,1,0,lost,1,70,240,170
+2263,defend,1,12,9,1,"58,58,1,0",4,bows,4,keep,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,250,-270
+2263,defend,1,12,9,1,"58,58,1,0",4,bows,4,upgrade,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,1,0,lost,4,240,520,280
+2263,defend,1,12,9,1,"58,58,1,0",4,bows,4,recruit,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,240,-420
+2263,defend,2,12,9,1,"58,58,1,0",4,bows,4,keep,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,180,-340
+2263,defend,2,12,9,1,"58,58,1,0",4,bows,4,upgrade,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,1,0,lost,5,310,520,210
+2263,defend,2,12,9,1,"58,58,1,0",4,bows,4,recruit,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,1,0,lost,9,590,520,-70
+2263,defend,1,12,9,1,"58,58,1,0",5,long,4,keep,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,0,-520
+2263,defend,1,12,9,1,"58,58,1,0",5,long,4,upgrade,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,0,1,clear,8,520,180,-340
+2263,defend,1,12,9,1,"58,58,1,0",5,long,4,recruit,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,60,-600
+2263,defend,2,12,9,1,"58,58,1,0",5,long,4,keep,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,0,-520
+2263,defend,2,12,9,1,"58,58,1,0",5,long,4,upgrade,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,0,1,clear,8,520,120,-400
+2263,defend,2,12,9,1,"58,58,1,0",5,long,4,recruit,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,60,-600
+2263,defend,1,12,9,1,"58,58,1,0",4,charge,4,keep,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*4,520,1,0,lost,2,130,480,350
+2263,defend,1,12,9,1,"58,58,1,0",4,charge,4,upgrade,cav05_cataphract*4,inf04_phalanx*4 arch05_composite_bow*4,520,1,0,lost,3,200,480,280
+2263,defend,1,12,9,1,"58,58,1,0",4,charge,4,recruit,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*6,660,1,0,lost,3,200,480,280
+2263,defend,2,12,9,1,"58,58,1,0",4,charge,4,keep,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*4,520,1,0,lost,3,200,480,280
+2263,defend,2,12,9,1,"58,58,1,0",4,charge,4,upgrade,cav05_cataphract*4,inf04_phalanx*4 arch05_composite_bow*4,520,1,0,lost,4,270,480,210
+2263,defend,2,12,9,1,"58,58,1,0",4,charge,4,recruit,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*6,660,1,0,lost,3,200,480,280
+2263,defend,1,12,9,1,"58,58,1,0",4,bows,8,keep,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,480,-560
+2263,defend,1,12,9,1,"58,58,1,0",4,bows,8,upgrade,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,1,0,lost,13,830,1040,210
+2263,defend,1,12,9,1,"58,58,1,0",4,bows,8,recruit,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,480,-700
+2263,defend,2,12,9,1,"58,58,1,0",4,bows,8,keep,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,480,-560
+2263,defend,2,12,9,1,"58,58,1,0",4,bows,8,upgrade,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,0,1,clear,16,1040,830,-210
+2263,defend,2,12,9,1,"58,58,1,0",4,bows,8,recruit,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,480,-700
+2263,defend,1,12,9,1,"58,58,1,0",5,long,8,keep,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,60,-980
+2263,defend,1,12,9,1,"58,58,1,0",5,long,8,upgrade,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,0,1,clear,16,1040,420,-620
+2263,defend,1,12,9,1,"58,58,1,0",5,long,8,recruit,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,180,-1000
+2263,defend,2,12,9,1,"58,58,1,0",5,long,8,keep,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,60,-980
+2263,defend,2,12,9,1,"58,58,1,0",5,long,8,upgrade,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,0,1,clear,16,1040,360,-680
+2263,defend,2,12,9,1,"58,58,1,0",5,long,8,recruit,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,120,-1060
+2263,defend,1,12,9,1,"58,58,1,0",4,charge,8,keep,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,720,-320
+2263,defend,1,12,9,1,"58,58,1,0",4,charge,8,upgrade,cav05_cataphract*8,inf04_phalanx*8 arch05_composite_bow*8,1040,1,0,lost,8,480,960,480
+2263,defend,1,12,9,1,"58,58,1,0",4,charge,8,recruit,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,1,0,lost,4,240,960,720
+2263,defend,2,12,9,1,"58,58,1,0",4,charge,8,keep,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,600,-440
+2263,defend,2,12,9,1,"58,58,1,0",4,charge,8,upgrade,cav05_cataphract*8,inf04_phalanx*8 arch05_composite_bow*8,1040,1,0,lost,7,420,960,540
+2263,defend,2,12,9,1,"58,58,1,0",4,charge,8,recruit,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,1,0,lost,7,430,960,530
+2273,defend,1,22,6,-1,"58,58,1,0",4,bows,2,keep,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,120,-140
+2273,defend,1,22,6,-1,"58,58,1,0",4,bows,2,upgrade,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,1,0,lost,1,60,260,200
+2273,defend,1,22,6,-1,"58,58,1,0",4,bows,2,recruit,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,1,0,lost,3,200,260,60
+2273,defend,2,22,6,-1,"58,58,1,0",4,bows,2,keep,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,120,-140
+2273,defend,2,22,6,-1,"58,58,1,0",4,bows,2,upgrade,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,1,0,lost,1,70,260,190
+2273,defend,2,22,6,-1,"58,58,1,0",4,bows,2,recruit,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,1,0,lost,1,60,260,200
+2273,defend,1,22,6,-1,"58,58,1,0",5,long,2,keep,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,60,-200
+2273,defend,1,22,6,-1,"58,58,1,0",5,long,2,upgrade,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,0,1,clear,4,260,120,-140
+2273,defend,1,22,6,-1,"58,58,1,0",5,long,2,recruit,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,0,1,clear,6,400,120,-280
+2273,defend,2,22,6,-1,"58,58,1,0",5,long,2,keep,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,60,-200
+2273,defend,2,22,6,-1,"58,58,1,0",5,long,2,upgrade,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,0,1,clear,4,260,120,-140
+2273,defend,2,22,6,-1,"58,58,1,0",5,long,2,recruit,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,0,1,clear,6,400,120,-280
+2273,defend,1,22,6,-1,"58,58,1,0",4,charge,2,keep,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*2,260,1,0,lost,2,140,240,100
+2273,defend,1,22,6,-1,"58,58,1,0",4,charge,2,upgrade,cav05_cataphract*2,inf04_phalanx*2 arch05_composite_bow*2,260,1,0,lost,2,140,240,100
+2273,defend,1,22,6,-1,"58,58,1,0",4,charge,2,recruit,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*4,400,1,0,lost,2,140,240,100
+2273,defend,2,22,6,-1,"58,58,1,0",4,charge,2,keep,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*2,260,1,0,lost,2,140,240,100
+2273,defend,2,22,6,-1,"58,58,1,0",4,charge,2,upgrade,cav05_cataphract*2,inf04_phalanx*2 arch05_composite_bow*2,260,1,0,lost,1,60,240,180
+2273,defend,2,22,6,-1,"58,58,1,0",4,charge,2,recruit,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*4,400,1,0,lost,2,140,240,100
+2273,defend,1,22,6,-1,"58,58,1,0",4,bows,4,keep,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,180,-340
+2273,defend,1,22,6,-1,"58,58,1,0",4,bows,4,upgrade,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,0,1,clear,8,520,450,-70
+2273,defend,1,22,6,-1,"58,58,1,0",4,bows,4,recruit,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,380,-280
+2273,defend,2,22,6,-1,"58,58,1,0",4,bows,4,keep,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,240,-280
+2273,defend,2,22,6,-1,"58,58,1,0",4,bows,4,upgrade,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,1,0,lost,6,380,520,140
+2273,defend,2,22,6,-1,"58,58,1,0",4,bows,4,recruit,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,380,-280
+2273,defend,1,22,6,-1,"58,58,1,0",5,long,4,keep,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,60,-460
+2273,defend,1,22,6,-1,"58,58,1,0",5,long,4,upgrade,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,0,1,clear,8,520,240,-280
+2273,defend,1,22,6,-1,"58,58,1,0",5,long,4,recruit,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,180,-480
+2273,defend,2,22,6,-1,"58,58,1,0",5,long,4,keep,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,60,-460
+2273,defend,2,22,6,-1,"58,58,1,0",5,long,4,upgrade,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,0,1,clear,8,520,240,-280
+2273,defend,2,22,6,-1,"58,58,1,0",5,long,4,recruit,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,180,-480
+2273,defend,1,22,6,-1,"58,58,1,0",4,charge,4,keep,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*4,520,1,0,lost,2,130,480,350
+2273,defend,1,22,6,-1,"58,58,1,0",4,charge,4,upgrade,cav05_cataphract*4,inf04_phalanx*4 arch05_composite_bow*4,520,1,0,lost,4,270,480,210
+2273,defend,1,22,6,-1,"58,58,1,0",4,charge,4,recruit,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*6,660,1,0,lost,2,140,480,340
+2273,defend,2,22,6,-1,"58,58,1,0",4,charge,4,keep,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*4,520,1,0,lost,3,200,480,280
+2273,defend,2,22,6,-1,"58,58,1,0",4,charge,4,upgrade,cav05_cataphract*4,inf04_phalanx*4 arch05_composite_bow*4,520,1,0,lost,3,200,480,280
+2273,defend,2,22,6,-1,"58,58,1,0",4,charge,4,recruit,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*6,660,1,0,lost,5,330,480,150
+2273,defend,1,22,6,-1,"58,58,1,0",4,bows,8,keep,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,480,-560
+2273,defend,1,22,6,-1,"58,58,1,0",4,bows,8,upgrade,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,1,0,lost,10,620,1040,420
+2273,defend,1,22,6,-1,"58,58,1,0",4,bows,8,recruit,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,480,-700
+2273,defend,2,22,6,-1,"58,58,1,0",4,bows,8,keep,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,420,-620
+2273,defend,2,22,6,-1,"58,58,1,0",4,bows,8,upgrade,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,1,0,lost,10,620,1040,420
+2273,defend,2,22,6,-1,"58,58,1,0",4,bows,8,recruit,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,620,-560
+2273,defend,1,22,6,-1,"58,58,1,0",5,long,8,keep,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,180,-860
+2273,defend,1,22,6,-1,"58,58,1,0",5,long,8,upgrade,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,0,1,clear,16,1040,480,-560
+2273,defend,1,22,6,-1,"58,58,1,0",5,long,8,recruit,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,120,-1060
+2273,defend,2,22,6,-1,"58,58,1,0",5,long,8,keep,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,240,-800
+2273,defend,2,22,6,-1,"58,58,1,0",5,long,8,upgrade,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,0,1,clear,16,1040,480,-560
+2273,defend,2,22,6,-1,"58,58,1,0",5,long,8,recruit,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,240,-940
+2273,defend,1,22,6,-1,"58,58,1,0",4,charge,8,keep,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,1,0,lost,7,450,960,510
+2273,defend,1,22,6,-1,"58,58,1,0",4,charge,8,upgrade,cav05_cataphract*8,inf04_phalanx*8 arch05_composite_bow*8,1040,1,0,lost,4,250,960,710
+2273,defend,1,22,6,-1,"58,58,1,0",4,charge,8,recruit,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,1,0,lost,7,440,960,520
+2273,defend,2,22,6,-1,"58,58,1,0",4,charge,8,keep,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,1,0,lost,6,380,960,580
+2273,defend,2,22,6,-1,"58,58,1,0",4,charge,8,upgrade,cav05_cataphract*8,inf04_phalanx*8 arch05_composite_bow*8,1040,1,0,lost,6,370,960,590
+2273,defend,2,22,6,-1,"58,58,1,0",4,charge,8,recruit,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,1,0,lost,3,180,960,780
+2279,defend,1,18,11,1,"58,58,1,0",4,bows,2,keep,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,60,-200
+2279,defend,1,18,11,1,"58,58,1,0",4,bows,2,upgrade,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,1,0,lost,3,200,260,60
+2279,defend,1,18,11,1,"58,58,1,0",4,bows,2,recruit,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,1,0,lost,1,70,260,190
+2279,defend,2,18,11,1,"58,58,1,0",4,bows,2,keep,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,120,-140
+2279,defend,2,18,11,1,"58,58,1,0",4,bows,2,upgrade,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,0,1,clear,4,260,190,-70
+2279,defend,2,18,11,1,"58,58,1,0",4,bows,2,recruit,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,1,0,lost,4,260,260,0
+2279,defend,1,18,11,1,"58,58,1,0",5,long,2,keep,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,60,-200
+2279,defend,1,18,11,1,"58,58,1,0",5,long,2,upgrade,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,0,1,clear,4,260,60,-200
+2279,defend,1,18,11,1,"58,58,1,0",5,long,2,recruit,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,0,1,clear,6,400,120,-280
+2279,defend,2,18,11,1,"58,58,1,0",5,long,2,keep,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,60,-200
+2279,defend,2,18,11,1,"58,58,1,0",5,long,2,upgrade,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,0,1,clear,4,260,60,-200
+2279,defend,2,18,11,1,"58,58,1,0",5,long,2,recruit,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,0,1,clear,6,400,120,-280
+2279,defend,1,18,11,1,"58,58,1,0",4,charge,2,keep,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*2,260,1,0,lost,2,130,240,110
+2279,defend,1,18,11,1,"58,58,1,0",4,charge,2,upgrade,cav05_cataphract*2,inf04_phalanx*2 arch05_composite_bow*2,260,1,0,lost,1,70,240,170
+2279,defend,1,18,11,1,"58,58,1,0",4,charge,2,recruit,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*4,400,1,0,lost,4,280,240,-40
+2279,defend,2,18,11,1,"58,58,1,0",4,charge,2,keep,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*2,260,1,0,lost,1,70,240,170
+2279,defend,2,18,11,1,"58,58,1,0",4,charge,2,upgrade,cav05_cataphract*2,inf04_phalanx*2 arch05_composite_bow*2,260,1,0,lost,2,140,240,100
+2279,defend,2,18,11,1,"58,58,1,0",4,charge,2,recruit,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*4,400,1,0,lost,2,140,240,100
+2279,defend,1,18,11,1,"58,58,1,0",4,bows,4,keep,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,240,-280
+2279,defend,1,18,11,1,"58,58,1,0",4,bows,4,upgrade,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,1,0,lost,7,450,520,70
+2279,defend,1,18,11,1,"58,58,1,0",4,bows,4,recruit,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,380,-280
+2279,defend,2,18,11,1,"58,58,1,0",4,bows,4,keep,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,240,-280
+2279,defend,2,18,11,1,"58,58,1,0",4,bows,4,upgrade,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,1,0,lost,4,240,520,280
+2279,defend,2,18,11,1,"58,58,1,0",4,bows,4,recruit,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,450,-210
+2279,defend,1,18,11,1,"58,58,1,0",5,long,4,keep,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,60,-460
+2279,defend,1,18,11,1,"58,58,1,0",5,long,4,upgrade,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,0,1,clear,8,520,120,-400
+2279,defend,1,18,11,1,"58,58,1,0",5,long,4,recruit,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,180,-480
+2279,defend,2,18,11,1,"58,58,1,0",5,long,4,keep,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,60,-460
+2279,defend,2,18,11,1,"58,58,1,0",5,long,4,upgrade,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,0,1,clear,8,520,240,-280
+2279,defend,2,18,11,1,"58,58,1,0",5,long,4,recruit,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,120,-540
+2279,defend,1,18,11,1,"58,58,1,0",4,charge,4,keep,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,240,-280
+2279,defend,1,18,11,1,"58,58,1,0",4,charge,4,upgrade,cav05_cataphract*4,inf04_phalanx*4 arch05_composite_bow*4,520,1,0,lost,3,200,480,280
+2279,defend,1,18,11,1,"58,58,1,0",4,charge,4,recruit,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*6,660,1,0,lost,5,330,480,150
+2279,defend,2,18,11,1,"58,58,1,0",4,charge,4,keep,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*4,520,1,0,lost,4,260,480,220
+2279,defend,2,18,11,1,"58,58,1,0",4,charge,4,upgrade,cav05_cataphract*4,inf04_phalanx*4 arch05_composite_bow*4,520,1,0,lost,2,130,480,350
+2279,defend,2,18,11,1,"58,58,1,0",4,charge,4,recruit,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*6,660,1,0,lost,4,260,480,220
+2279,defend,1,18,11,1,"58,58,1,0",4,bows,8,keep,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,480,-560
+2279,defend,1,18,11,1,"58,58,1,0",4,bows,8,upgrade,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,1,0,lost,13,830,1040,210
+2279,defend,1,18,11,1,"58,58,1,0",4,bows,8,recruit,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,620,-560
+2279,defend,2,18,11,1,"58,58,1,0",4,bows,8,keep,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,480,-560
+2279,defend,2,18,11,1,"58,58,1,0",4,bows,8,upgrade,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,1,0,lost,10,620,1040,420
+2279,defend,2,18,11,1,"58,58,1,0",4,bows,8,recruit,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,480,-700
+2279,defend,1,18,11,1,"58,58,1,0",5,long,8,keep,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,60,-980
+2279,defend,1,18,11,1,"58,58,1,0",5,long,8,upgrade,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,0,1,clear,16,1040,300,-740
+2279,defend,1,18,11,1,"58,58,1,0",5,long,8,recruit,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,180,-1000
+2279,defend,2,18,11,1,"58,58,1,0",5,long,8,keep,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,120,-920
+2279,defend,2,18,11,1,"58,58,1,0",5,long,8,upgrade,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,0,1,clear,16,1040,300,-740
+2279,defend,2,18,11,1,"58,58,1,0",5,long,8,recruit,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,240,-940
+2279,defend,1,18,11,1,"58,58,1,0",4,charge,8,keep,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,1,0,lost,7,450,960,510
+2279,defend,1,18,11,1,"58,58,1,0",4,charge,8,upgrade,cav05_cataphract*8,inf04_phalanx*8 arch05_composite_bow*8,1040,1,0,lost,7,460,960,500
+2279,defend,1,18,11,1,"58,58,1,0",4,charge,8,recruit,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,1,0,lost,16,1040,960,-80
+2279,defend,2,18,11,1,"58,58,1,0",4,charge,8,keep,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,1,0,lost,11,700,960,260
+2279,defend,2,18,11,1,"58,58,1,0",4,charge,8,upgrade,cav05_cataphract*8,inf04_phalanx*8 arch05_composite_bow*8,1040,1,0,lost,7,450,960,510
+2279,defend,2,18,11,1,"58,58,1,0",4,charge,8,recruit,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,720,-460
+2293,defend,1,20,11,1,"58,58,1,0",4,bows,2,keep,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,190,-70
+2293,defend,1,20,11,1,"58,58,1,0",4,bows,2,upgrade,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,1,0,lost,1,70,260,190
+2293,defend,1,20,11,1,"58,58,1,0",4,bows,2,recruit,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,1,0,lost,4,260,260,0
+2293,defend,2,20,11,1,"58,58,1,0",4,bows,2,keep,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,120,-140
+2293,defend,2,20,11,1,"58,58,1,0",4,bows,2,upgrade,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,1,0,lost,0,0,260,260
+2293,defend,2,20,11,1,"58,58,1,0",4,bows,2,recruit,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,1,0,lost,1,70,260,190
+2293,defend,1,20,11,1,"58,58,1,0",5,long,2,keep,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,60,-200
+2293,defend,1,20,11,1,"58,58,1,0",5,long,2,upgrade,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,0,1,clear,4,260,120,-140
+2293,defend,1,20,11,1,"58,58,1,0",5,long,2,recruit,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,0,1,clear,6,400,60,-340
+2293,defend,2,20,11,1,"58,58,1,0",5,long,2,keep,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,60,-200
+2293,defend,2,20,11,1,"58,58,1,0",5,long,2,upgrade,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,0,1,clear,4,260,120,-140
+2293,defend,2,20,11,1,"58,58,1,0",5,long,2,recruit,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,0,1,clear,6,400,120,-280
+2293,defend,1,20,11,1,"58,58,1,0",4,charge,2,keep,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*2,260,1,0,lost,3,200,240,40
+2293,defend,1,20,11,1,"58,58,1,0",4,charge,2,upgrade,cav05_cataphract*2,inf04_phalanx*2 arch05_composite_bow*2,260,1,0,lost,2,140,240,100
+2293,defend,1,20,11,1,"58,58,1,0",4,charge,2,recruit,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*4,400,1,0,lost,3,200,240,40
+2293,defend,2,20,11,1,"58,58,1,0",4,charge,2,keep,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*2,260,1,0,lost,2,130,240,110
+2293,defend,2,20,11,1,"58,58,1,0",4,charge,2,upgrade,cav05_cataphract*2,inf04_phalanx*2 arch05_composite_bow*2,260,1,0,lost,1,70,240,170
+2293,defend,2,20,11,1,"58,58,1,0",4,charge,2,recruit,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*4,400,1,0,lost,3,200,240,40
+2293,defend,1,20,11,1,"58,58,1,0",4,bows,4,keep,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,240,-280
+2293,defend,1,20,11,1,"58,58,1,0",4,bows,4,upgrade,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,0,0,mutual,8,520,520,0
+2293,defend,1,20,11,1,"58,58,1,0",4,bows,4,recruit,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,380,-280
+2293,defend,2,20,11,1,"58,58,1,0",4,bows,4,keep,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,240,-280
+2293,defend,2,20,11,1,"58,58,1,0",4,bows,4,upgrade,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,1,0,lost,7,450,520,70
+2293,defend,2,20,11,1,"58,58,1,0",4,bows,4,recruit,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,1,0,lost,7,450,520,70
+2293,defend,1,20,11,1,"58,58,1,0",5,long,4,keep,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,0,-520
+2293,defend,1,20,11,1,"58,58,1,0",5,long,4,upgrade,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,0,1,clear,8,520,240,-280
+2293,defend,1,20,11,1,"58,58,1,0",5,long,4,recruit,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,120,-540
+2293,defend,2,20,11,1,"58,58,1,0",5,long,4,keep,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,0,-520
+2293,defend,2,20,11,1,"58,58,1,0",5,long,4,upgrade,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,0,1,clear,8,520,240,-280
+2293,defend,2,20,11,1,"58,58,1,0",5,long,4,recruit,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,120,-540
+2293,defend,1,20,11,1,"58,58,1,0",4,charge,4,keep,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*4,520,1,0,lost,3,200,480,280
+2293,defend,1,20,11,1,"58,58,1,0",4,charge,4,upgrade,cav05_cataphract*4,inf04_phalanx*4 arch05_composite_bow*4,520,1,0,lost,3,210,480,270
+2293,defend,1,20,11,1,"58,58,1,0",4,charge,4,recruit,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*6,660,1,0,lost,3,210,480,270
+2293,defend,2,20,11,1,"58,58,1,0",4,charge,4,keep,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,120,-400
+2293,defend,2,20,11,1,"58,58,1,0",4,charge,4,upgrade,cav05_cataphract*4,inf04_phalanx*4 arch05_composite_bow*4,520,1,0,lost,2,140,480,340
+2293,defend,2,20,11,1,"58,58,1,0",4,charge,4,recruit,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*6,660,1,0,lost,5,330,480,150
+2293,defend,1,20,11,1,"58,58,1,0",4,bows,8,keep,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,550,-490
+2293,defend,1,20,11,1,"58,58,1,0",4,bows,8,upgrade,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,1,0,lost,10,620,1040,420
+2293,defend,1,20,11,1,"58,58,1,0",4,bows,8,recruit,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,550,-630
+2293,defend,2,20,11,1,"58,58,1,0",4,bows,8,keep,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,480,-560
+2293,defend,2,20,11,1,"58,58,1,0",4,bows,8,upgrade,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,1,0,lost,10,620,1040,420
+2293,defend,2,20,11,1,"58,58,1,0",4,bows,8,recruit,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,550,-630
+2293,defend,1,20,11,1,"58,58,1,0",5,long,8,keep,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,180,-860
+2293,defend,1,20,11,1,"58,58,1,0",5,long,8,upgrade,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,0,1,clear,16,1040,480,-560
+2293,defend,1,20,11,1,"58,58,1,0",5,long,8,recruit,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,240,-940
+2293,defend,2,20,11,1,"58,58,1,0",5,long,8,keep,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,180,-860
+2293,defend,2,20,11,1,"58,58,1,0",5,long,8,upgrade,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,0,1,clear,16,1040,550,-490
+2293,defend,2,20,11,1,"58,58,1,0",5,long,8,recruit,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,240,-940
+2293,defend,1,20,11,1,"58,58,1,0",4,charge,8,keep,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,600,-440
+2293,defend,1,20,11,1,"58,58,1,0",4,charge,8,upgrade,cav05_cataphract*8,inf04_phalanx*8 arch05_composite_bow*8,1040,0,1,clear,16,1040,480,-560
+2293,defend,1,20,11,1,"58,58,1,0",4,charge,8,recruit,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,1,0,lost,7,450,960,510
+2293,defend,2,20,11,1,"58,58,1,0",4,charge,8,keep,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,600,-440
+2293,defend,2,20,11,1,"58,58,1,0",4,charge,8,upgrade,cav05_cataphract*8,inf04_phalanx*8 arch05_composite_bow*8,1040,1,0,lost,8,500,960,460
+2293,defend,2,20,11,1,"58,58,1,0",4,charge,8,recruit,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,720,-460
+2261,classic,1,16,6,-1,"58,58,1,0",4,bows,2,keep,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,120,-140
+2261,classic,1,16,6,-1,"58,58,1,0",4,bows,2,upgrade,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,1,0,lost,2,120,260,140
+2261,classic,1,16,6,-1,"58,58,1,0",4,bows,2,recruit,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,0,1,clear,6,400,120,-280
+2261,classic,2,16,6,-1,"58,58,1,0",4,bows,2,keep,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,120,-140
+2261,classic,2,16,6,-1,"58,58,1,0",4,bows,2,upgrade,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,1,0,lost,3,190,260,70
+2261,classic,2,16,6,-1,"58,58,1,0",4,bows,2,recruit,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,1,0,lost,3,200,260,60
+2261,classic,1,16,6,-1,"58,58,1,0",5,long,2,keep,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,60,-200
+2261,classic,1,16,6,-1,"58,58,1,0",5,long,2,upgrade,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,0,1,clear,4,260,60,-200
+2261,classic,1,16,6,-1,"58,58,1,0",5,long,2,recruit,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,0,1,clear,6,400,120,-280
+2261,classic,2,16,6,-1,"58,58,1,0",5,long,2,keep,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,0,-260
+2261,classic,2,16,6,-1,"58,58,1,0",5,long,2,upgrade,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,0,1,clear,4,260,60,-200
+2261,classic,2,16,6,-1,"58,58,1,0",5,long,2,recruit,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,0,1,clear,6,400,120,-280
+2261,classic,1,16,6,-1,"58,58,1,0",4,charge,2,keep,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*2,260,1,0,lost,2,130,240,110
+2261,classic,1,16,6,-1,"58,58,1,0",4,charge,2,upgrade,cav05_cataphract*2,inf04_phalanx*2 arch05_composite_bow*2,260,0,1,clear,4,260,120,-140
+2261,classic,1,16,6,-1,"58,58,1,0",4,charge,2,recruit,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*4,400,1,0,lost,2,130,240,110
+2261,classic,2,16,6,-1,"58,58,1,0",4,charge,2,keep,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,0,-260
+2261,classic,2,16,6,-1,"58,58,1,0",4,charge,2,upgrade,cav05_cataphract*2,inf04_phalanx*2 arch05_composite_bow*2,260,0,1,clear,4,260,120,-140
+2261,classic,2,16,6,-1,"58,58,1,0",4,charge,2,recruit,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*4,400,1,0,lost,2,130,240,110
+2261,classic,1,16,6,-1,"58,58,1,0",4,bows,4,keep,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,60,-460
+2261,classic,1,16,6,-1,"58,58,1,0",4,bows,4,upgrade,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,0,1,clear,8,520,310,-210
+2261,classic,1,16,6,-1,"58,58,1,0",4,bows,4,recruit,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,310,-350
+2261,classic,2,16,6,-1,"58,58,1,0",4,bows,4,keep,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,180,-340
+2261,classic,2,16,6,-1,"58,58,1,0",4,bows,4,upgrade,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,0,1,clear,8,520,450,-70
+2261,classic,2,16,6,-1,"58,58,1,0",4,bows,4,recruit,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,310,-350
+2261,classic,1,16,6,-1,"58,58,1,0",5,long,4,keep,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,0,-520
+2261,classic,1,16,6,-1,"58,58,1,0",5,long,4,upgrade,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,0,1,clear,8,520,240,-280
+2261,classic,1,16,6,-1,"58,58,1,0",5,long,4,recruit,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,60,-600
+2261,classic,2,16,6,-1,"58,58,1,0",5,long,4,keep,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,60,-460
+2261,classic,2,16,6,-1,"58,58,1,0",5,long,4,upgrade,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,0,1,clear,8,520,240,-280
+2261,classic,2,16,6,-1,"58,58,1,0",5,long,4,recruit,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,120,-540
+2261,classic,1,16,6,-1,"58,58,1,0",4,charge,4,keep,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,240,-280
+2261,classic,1,16,6,-1,"58,58,1,0",4,charge,4,upgrade,cav05_cataphract*4,inf04_phalanx*4 arch05_composite_bow*4,520,1,0,lost,4,250,480,230
+2261,classic,1,16,6,-1,"58,58,1,0",4,charge,4,recruit,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*6,660,1,0,lost,2,120,480,360
+2261,classic,2,16,6,-1,"58,58,1,0",4,charge,4,keep,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,120,-400
+2261,classic,2,16,6,-1,"58,58,1,0",4,charge,4,upgrade,cav05_cataphract*4,inf04_phalanx*4 arch05_composite_bow*4,520,1,0,lost,1,60,480,420
+2261,classic,2,16,6,-1,"58,58,1,0",4,charge,4,recruit,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*6,660,1,0,lost,3,180,480,300
+2261,classic,1,16,6,-1,"58,58,1,0",4,bows,8,keep,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,480,-560
+2261,classic,1,16,6,-1,"58,58,1,0",4,bows,8,upgrade,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,0,1,clear,16,1040,900,-140
+2261,classic,1,16,6,-1,"58,58,1,0",4,bows,8,recruit,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,480,-700
+2261,classic,2,16,6,-1,"58,58,1,0",4,bows,8,keep,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,480,-560
+2261,classic,2,16,6,-1,"58,58,1,0",4,bows,8,upgrade,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,1,0,lost,12,760,1040,280
+2261,classic,2,16,6,-1,"58,58,1,0",4,bows,8,recruit,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,480,-700
+2261,classic,1,16,6,-1,"58,58,1,0",5,long,8,keep,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,120,-920
+2261,classic,1,16,6,-1,"58,58,1,0",5,long,8,upgrade,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,0,1,clear,16,1040,480,-560
+2261,classic,1,16,6,-1,"58,58,1,0",5,long,8,recruit,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,360,-820
+2261,classic,2,16,6,-1,"58,58,1,0",5,long,8,keep,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,120,-920
+2261,classic,2,16,6,-1,"58,58,1,0",5,long,8,upgrade,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,0,1,clear,16,1040,480,-560
+2261,classic,2,16,6,-1,"58,58,1,0",5,long,8,recruit,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,360,-820
+2261,classic,1,16,6,-1,"58,58,1,0",4,charge,8,keep,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,1,0,lost,6,380,960,580
+2261,classic,1,16,6,-1,"58,58,1,0",4,charge,8,upgrade,cav05_cataphract*8,inf04_phalanx*8 arch05_composite_bow*8,1040,0,1,clear,16,1040,480,-560
+2261,classic,1,16,6,-1,"58,58,1,0",4,charge,8,recruit,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,480,-700
+2261,classic,2,16,6,-1,"58,58,1,0",4,charge,8,keep,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,720,-320
+2261,classic,2,16,6,-1,"58,58,1,0",4,charge,8,upgrade,cav05_cataphract*8,inf04_phalanx*8 arch05_composite_bow*8,1040,1,0,lost,4,240,960,720
+2261,classic,2,16,6,-1,"58,58,1,0",4,charge,8,recruit,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,1,0,lost,5,300,960,660
+2263,classic,1,12,9,1,"58,58,1,0",4,bows,2,keep,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,60,-200
+2263,classic,1,12,9,1,"58,58,1,0",4,bows,2,upgrade,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,0,1,clear,4,260,190,-70
+2263,classic,1,12,9,1,"58,58,1,0",4,bows,2,recruit,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,0,1,clear,6,400,130,-270
+2263,classic,2,12,9,1,"58,58,1,0",4,bows,2,keep,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,0,-260
+2263,classic,2,12,9,1,"58,58,1,0",4,bows,2,upgrade,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,0,1,clear,4,260,190,-70
+2263,classic,2,12,9,1,"58,58,1,0",4,bows,2,recruit,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,1,0,lost,3,190,260,70
+2263,classic,1,12,9,1,"58,58,1,0",5,long,2,keep,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,0,-260
+2263,classic,1,12,9,1,"58,58,1,0",5,long,2,upgrade,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,0,1,clear,4,260,0,-260
+2263,classic,1,12,9,1,"58,58,1,0",5,long,2,recruit,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,0,1,clear,6,400,0,-400
+2263,classic,2,12,9,1,"58,58,1,0",5,long,2,keep,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,0,-260
+2263,classic,2,12,9,1,"58,58,1,0",5,long,2,upgrade,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,0,1,clear,4,260,0,-260
+2263,classic,2,12,9,1,"58,58,1,0",5,long,2,recruit,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,0,1,clear,6,400,0,-400
+2263,classic,1,12,9,1,"58,58,1,0",4,charge,2,keep,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,120,-140
+2263,classic,1,12,9,1,"58,58,1,0",4,charge,2,upgrade,cav05_cataphract*2,inf04_phalanx*2 arch05_composite_bow*2,260,1,0,lost,3,190,240,50
+2263,classic,1,12,9,1,"58,58,1,0",4,charge,2,recruit,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*4,400,1,0,lost,1,70,240,170
+2263,classic,2,12,9,1,"58,58,1,0",4,charge,2,keep,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,120,-140
+2263,classic,2,12,9,1,"58,58,1,0",4,charge,2,upgrade,cav05_cataphract*2,inf04_phalanx*2 arch05_composite_bow*2,260,1,0,lost,2,120,240,120
+2263,classic,2,12,9,1,"58,58,1,0",4,charge,2,recruit,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*4,400,1,0,lost,1,70,240,170
+2263,classic,1,12,9,1,"58,58,1,0",4,bows,4,keep,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,250,-270
+2263,classic,1,12,9,1,"58,58,1,0",4,bows,4,upgrade,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,0,1,clear,8,520,450,-70
+2263,classic,1,12,9,1,"58,58,1,0",4,bows,4,recruit,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,310,-350
+2263,classic,2,12,9,1,"58,58,1,0",4,bows,4,keep,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,0,-520
+2263,classic,2,12,9,1,"58,58,1,0",4,bows,4,upgrade,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,1,0,lost,5,310,520,210
+2263,classic,2,12,9,1,"58,58,1,0",4,bows,4,recruit,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,240,-420
+2263,classic,1,12,9,1,"58,58,1,0",5,long,4,keep,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,0,-520
+2263,classic,1,12,9,1,"58,58,1,0",5,long,4,upgrade,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,0,1,clear,8,520,0,-520
+2263,classic,1,12,9,1,"58,58,1,0",5,long,4,recruit,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,120,-540
+2263,classic,2,12,9,1,"58,58,1,0",5,long,4,keep,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,0,-520
+2263,classic,2,12,9,1,"58,58,1,0",5,long,4,upgrade,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,0,1,clear,8,520,0,-520
+2263,classic,2,12,9,1,"58,58,1,0",5,long,4,recruit,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,0,-660
+2263,classic,1,12,9,1,"58,58,1,0",4,charge,4,keep,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,360,-160
+2263,classic,1,12,9,1,"58,58,1,0",4,charge,4,upgrade,cav05_cataphract*4,inf04_phalanx*4 arch05_composite_bow*4,520,1,0,lost,6,380,480,100
+2263,classic,1,12,9,1,"58,58,1,0",4,charge,4,recruit,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*6,660,1,0,lost,4,250,480,230
+2263,classic,2,12,9,1,"58,58,1,0",4,charge,4,keep,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*4,520,1,0,lost,4,260,480,220
+2263,classic,2,12,9,1,"58,58,1,0",4,charge,4,upgrade,cav05_cataphract*4,inf04_phalanx*4 arch05_composite_bow*4,520,1,0,lost,2,130,480,350
+2263,classic,2,12,9,1,"58,58,1,0",4,charge,4,recruit,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*6,660,1,0,lost,2,120,480,360
+2263,classic,1,12,9,1,"58,58,1,0",4,bows,8,keep,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,480,-560
+2263,classic,1,12,9,1,"58,58,1,0",4,bows,8,upgrade,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,1,0,lost,12,760,1040,280
+2263,classic,1,12,9,1,"58,58,1,0",4,bows,8,recruit,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,480,-700
+2263,classic,2,12,9,1,"58,58,1,0",4,bows,8,keep,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,480,-560
+2263,classic,2,12,9,1,"58,58,1,0",4,bows,8,upgrade,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,1,0,lost,12,760,1040,280
+2263,classic,2,12,9,1,"58,58,1,0",4,bows,8,recruit,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,550,-630
+2263,classic,1,12,9,1,"58,58,1,0",5,long,8,keep,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,180,-860
+2263,classic,1,12,9,1,"58,58,1,0",5,long,8,upgrade,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,0,1,clear,16,1040,480,-560
+2263,classic,1,12,9,1,"58,58,1,0",5,long,8,recruit,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,240,-940
+2263,classic,2,12,9,1,"58,58,1,0",5,long,8,keep,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,120,-920
+2263,classic,2,12,9,1,"58,58,1,0",5,long,8,upgrade,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,0,1,clear,16,1040,480,-560
+2263,classic,2,12,9,1,"58,58,1,0",5,long,8,recruit,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,240,-940
+2263,classic,1,12,9,1,"58,58,1,0",4,charge,8,keep,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,360,-680
+2263,classic,1,12,9,1,"58,58,1,0",4,charge,8,upgrade,cav05_cataphract*8,inf04_phalanx*8 arch05_composite_bow*8,1040,1,0,lost,7,430,960,530
+2263,classic,1,12,9,1,"58,58,1,0",4,charge,8,recruit,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,360,-820
+2263,classic,2,12,9,1,"58,58,1,0",4,charge,8,keep,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,1,0,lost,11,690,960,270
+2263,classic,2,12,9,1,"58,58,1,0",4,charge,8,upgrade,cav05_cataphract*8,inf04_phalanx*8 arch05_composite_bow*8,1040,1,0,lost,2,130,960,830
+2263,classic,2,12,9,1,"58,58,1,0",4,charge,8,recruit,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,1,0,lost,17,1110,960,-150
+2273,classic,1,22,6,-1,"58,58,1,0",4,bows,2,keep,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,120,-140
+2273,classic,1,22,6,-1,"58,58,1,0",4,bows,2,upgrade,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,1,0,lost,2,120,260,140
+2273,classic,1,22,6,-1,"58,58,1,0",4,bows,2,recruit,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,1,0,lost,3,190,260,70
+2273,classic,2,22,6,-1,"58,58,1,0",4,bows,2,keep,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,60,-200
+2273,classic,2,22,6,-1,"58,58,1,0",4,bows,2,upgrade,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,1,0,lost,3,190,260,70
+2273,classic,2,22,6,-1,"58,58,1,0",4,bows,2,recruit,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,1,0,lost,4,260,260,0
+2273,classic,1,22,6,-1,"58,58,1,0",5,long,2,keep,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,60,-200
+2273,classic,1,22,6,-1,"58,58,1,0",5,long,2,upgrade,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,0,1,clear,4,260,60,-200
+2273,classic,1,22,6,-1,"58,58,1,0",5,long,2,recruit,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,0,1,clear,6,400,120,-280
+2273,classic,2,22,6,-1,"58,58,1,0",5,long,2,keep,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,0,-260
+2273,classic,2,22,6,-1,"58,58,1,0",5,long,2,upgrade,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,0,1,clear,4,260,60,-200
+2273,classic,2,22,6,-1,"58,58,1,0",5,long,2,recruit,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,0,1,clear,6,400,120,-280
+2273,classic,1,22,6,-1,"58,58,1,0",4,charge,2,keep,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*2,260,1,0,lost,1,60,240,180
+2273,classic,1,22,6,-1,"58,58,1,0",4,charge,2,upgrade,cav05_cataphract*2,inf04_phalanx*2 arch05_composite_bow*2,260,1,0,lost,2,130,240,110
+2273,classic,1,22,6,-1,"58,58,1,0",4,charge,2,recruit,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*4,400,0,1,clear,6,400,120,-280
+2273,classic,2,22,6,-1,"58,58,1,0",4,charge,2,keep,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,0,-260
+2273,classic,2,22,6,-1,"58,58,1,0",4,charge,2,upgrade,cav05_cataphract*2,inf04_phalanx*2 arch05_composite_bow*2,260,0,1,clear,4,260,120,-140
+2273,classic,2,22,6,-1,"58,58,1,0",4,charge,2,recruit,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*4,400,0,1,clear,6,400,120,-280
+2273,classic,1,22,6,-1,"58,58,1,0",4,bows,4,keep,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,240,-280
+2273,classic,1,22,6,-1,"58,58,1,0",4,bows,4,upgrade,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,0,1,clear,8,520,380,-140
+2273,classic,1,22,6,-1,"58,58,1,0",4,bows,4,recruit,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,240,-420
+2273,classic,2,22,6,-1,"58,58,1,0",4,bows,4,keep,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,240,-280
+2273,classic,2,22,6,-1,"58,58,1,0",4,bows,4,upgrade,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,1,0,lost,4,240,520,280
+2273,classic,2,22,6,-1,"58,58,1,0",4,bows,4,recruit,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,310,-350
+2273,classic,1,22,6,-1,"58,58,1,0",5,long,4,keep,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,0,-520
+2273,classic,1,22,6,-1,"58,58,1,0",5,long,4,upgrade,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,0,1,clear,8,520,240,-280
+2273,classic,1,22,6,-1,"58,58,1,0",5,long,4,recruit,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,180,-480
+2273,classic,2,22,6,-1,"58,58,1,0",5,long,4,keep,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,0,-520
+2273,classic,2,22,6,-1,"58,58,1,0",5,long,4,upgrade,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,0,1,clear,8,520,240,-280
+2273,classic,2,22,6,-1,"58,58,1,0",5,long,4,recruit,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,240,-420
+2273,classic,1,22,6,-1,"58,58,1,0",4,charge,4,keep,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,240,-280
+2273,classic,1,22,6,-1,"58,58,1,0",4,charge,4,upgrade,cav05_cataphract*4,inf04_phalanx*4 arch05_composite_bow*4,520,1,0,lost,4,240,480,240
+2273,classic,1,22,6,-1,"58,58,1,0",4,charge,4,recruit,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*6,660,1,0,lost,1,60,480,420
+2273,classic,2,22,6,-1,"58,58,1,0",4,charge,4,keep,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,360,-160
+2273,classic,2,22,6,-1,"58,58,1,0",4,charge,4,upgrade,cav05_cataphract*4,inf04_phalanx*4 arch05_composite_bow*4,520,1,0,lost,3,190,480,290
+2273,classic,2,22,6,-1,"58,58,1,0",4,charge,4,recruit,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,240,-420
+2273,classic,1,22,6,-1,"58,58,1,0",4,bows,8,keep,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,480,-560
+2273,classic,1,22,6,-1,"58,58,1,0",4,bows,8,upgrade,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,0,1,clear,16,1040,900,-140
+2273,classic,1,22,6,-1,"58,58,1,0",4,bows,8,recruit,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,550,-630
+2273,classic,2,22,6,-1,"58,58,1,0",4,bows,8,keep,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,480,-560
+2273,classic,2,22,6,-1,"58,58,1,0",4,bows,8,upgrade,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,0,1,clear,16,1040,830,-210
+2273,classic,2,22,6,-1,"58,58,1,0",4,bows,8,recruit,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,480,-700
+2273,classic,1,22,6,-1,"58,58,1,0",5,long,8,keep,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,120,-920
+2273,classic,1,22,6,-1,"58,58,1,0",5,long,8,upgrade,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,0,1,clear,16,1040,480,-560
+2273,classic,1,22,6,-1,"58,58,1,0",5,long,8,recruit,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,240,-940
+2273,classic,2,22,6,-1,"58,58,1,0",5,long,8,keep,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,120,-920
+2273,classic,2,22,6,-1,"58,58,1,0",5,long,8,upgrade,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,0,1,clear,16,1040,480,-560
+2273,classic,2,22,6,-1,"58,58,1,0",5,long,8,recruit,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,120,-1060
+2273,classic,1,22,6,-1,"58,58,1,0",4,charge,8,keep,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,480,-560
+2273,classic,1,22,6,-1,"58,58,1,0",4,charge,8,upgrade,cav05_cataphract*8,inf04_phalanx*8 arch05_composite_bow*8,1040,1,0,lost,5,300,960,660
+2273,classic,1,22,6,-1,"58,58,1,0",4,charge,8,recruit,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,600,-580
+2273,classic,2,22,6,-1,"58,58,1,0",4,charge,8,keep,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,1,0,lost,7,440,960,520
+2273,classic,2,22,6,-1,"58,58,1,0",4,charge,8,upgrade,cav05_cataphract*8,inf04_phalanx*8 arch05_composite_bow*8,1040,1,0,lost,4,240,960,720
+2273,classic,2,22,6,-1,"58,58,1,0",4,charge,8,recruit,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,720,-460
+2279,classic,1,18,11,1,"58,58,1,0",4,bows,2,keep,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,120,-140
+2279,classic,1,18,11,1,"58,58,1,0",4,bows,2,upgrade,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,1,0,lost,2,120,260,140
+2279,classic,1,18,11,1,"58,58,1,0",4,bows,2,recruit,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,1,0,lost,3,190,260,70
+2279,classic,2,18,11,1,"58,58,1,0",4,bows,2,keep,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,60,-200
+2279,classic,2,18,11,1,"58,58,1,0",4,bows,2,upgrade,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,1,0,lost,3,190,260,70
+2279,classic,2,18,11,1,"58,58,1,0",4,bows,2,recruit,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,1,0,lost,4,260,260,0
+2279,classic,1,18,11,1,"58,58,1,0",5,long,2,keep,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,60,-200
+2279,classic,1,18,11,1,"58,58,1,0",5,long,2,upgrade,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,0,1,clear,4,260,120,-140
+2279,classic,1,18,11,1,"58,58,1,0",5,long,2,recruit,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,0,1,clear,6,400,60,-340
+2279,classic,2,18,11,1,"58,58,1,0",5,long,2,keep,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,0,-260
+2279,classic,2,18,11,1,"58,58,1,0",5,long,2,upgrade,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,0,1,clear,4,260,60,-200
+2279,classic,2,18,11,1,"58,58,1,0",5,long,2,recruit,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,0,1,clear,6,400,60,-340
+2279,classic,1,18,11,1,"58,58,1,0",4,charge,2,keep,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,0,-260
+2279,classic,1,18,11,1,"58,58,1,0",4,charge,2,upgrade,cav05_cataphract*2,inf04_phalanx*2 arch05_composite_bow*2,260,1,0,lost,1,60,240,180
+2279,classic,1,18,11,1,"58,58,1,0",4,charge,2,recruit,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*4,400,1,0,lost,2,130,240,110
+2279,classic,2,18,11,1,"58,58,1,0",4,charge,2,keep,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,120,-140
+2279,classic,2,18,11,1,"58,58,1,0",4,charge,2,upgrade,cav05_cataphract*2,inf04_phalanx*2 arch05_composite_bow*2,260,0,1,clear,4,260,120,-140
+2279,classic,2,18,11,1,"58,58,1,0",4,charge,2,recruit,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*4,400,1,0,lost,3,200,240,40
+2279,classic,1,18,11,1,"58,58,1,0",4,bows,4,keep,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,120,-400
+2279,classic,1,18,11,1,"58,58,1,0",4,bows,4,upgrade,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,1,0,lost,5,310,520,210
+2279,classic,1,18,11,1,"58,58,1,0",4,bows,4,recruit,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,310,-350
+2279,classic,2,18,11,1,"58,58,1,0",4,bows,4,keep,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,240,-280
+2279,classic,2,18,11,1,"58,58,1,0",4,bows,4,upgrade,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,0,1,clear,8,520,380,-140
+2279,classic,2,18,11,1,"58,58,1,0",4,bows,4,recruit,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,310,-350
+2279,classic,1,18,11,1,"58,58,1,0",5,long,4,keep,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,60,-460
+2279,classic,1,18,11,1,"58,58,1,0",5,long,4,upgrade,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,0,1,clear,8,520,240,-280
+2279,classic,1,18,11,1,"58,58,1,0",5,long,4,recruit,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,120,-540
+2279,classic,2,18,11,1,"58,58,1,0",5,long,4,keep,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,60,-460
+2279,classic,2,18,11,1,"58,58,1,0",5,long,4,upgrade,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,0,1,clear,8,520,120,-400
+2279,classic,2,18,11,1,"58,58,1,0",5,long,4,recruit,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,180,-480
+2279,classic,1,18,11,1,"58,58,1,0",4,charge,4,keep,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*4,520,1,0,lost,4,250,480,230
+2279,classic,1,18,11,1,"58,58,1,0",4,charge,4,upgrade,cav05_cataphract*4,inf04_phalanx*4 arch05_composite_bow*4,520,1,0,lost,1,60,480,420
+2279,classic,1,18,11,1,"58,58,1,0",4,charge,4,recruit,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*6,660,1,0,lost,6,410,480,70
+2279,classic,2,18,11,1,"58,58,1,0",4,charge,4,keep,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*4,520,1,0,lost,7,460,480,20
+2279,classic,2,18,11,1,"58,58,1,0",4,charge,4,upgrade,cav05_cataphract*4,inf04_phalanx*4 arch05_composite_bow*4,520,1,0,lost,5,310,480,170
+2279,classic,2,18,11,1,"58,58,1,0",4,charge,4,recruit,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,240,-420
+2279,classic,1,18,11,1,"58,58,1,0",4,bows,8,keep,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,480,-560
+2279,classic,1,18,11,1,"58,58,1,0",4,bows,8,upgrade,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,0,1,clear,16,1040,970,-70
+2279,classic,1,18,11,1,"58,58,1,0",4,bows,8,recruit,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,480,-700
+2279,classic,2,18,11,1,"58,58,1,0",4,bows,8,keep,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,420,-620
+2279,classic,2,18,11,1,"58,58,1,0",4,bows,8,upgrade,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,0,1,clear,16,1040,830,-210
+2279,classic,2,18,11,1,"58,58,1,0",4,bows,8,recruit,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,550,-630
+2279,classic,1,18,11,1,"58,58,1,0",5,long,8,keep,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,120,-920
+2279,classic,1,18,11,1,"58,58,1,0",5,long,8,upgrade,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,0,1,clear,16,1040,480,-560
+2279,classic,1,18,11,1,"58,58,1,0",5,long,8,recruit,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,180,-1000
+2279,classic,2,18,11,1,"58,58,1,0",5,long,8,keep,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,60,-980
+2279,classic,2,18,11,1,"58,58,1,0",5,long,8,upgrade,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,0,1,clear,16,1040,480,-560
+2279,classic,2,18,11,1,"58,58,1,0",5,long,8,recruit,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,180,-1000
+2279,classic,1,18,11,1,"58,58,1,0",4,charge,8,keep,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,600,-440
+2279,classic,1,18,11,1,"58,58,1,0",4,charge,8,upgrade,cav05_cataphract*8,inf04_phalanx*8 arch05_composite_bow*8,1040,1,0,lost,5,300,960,660
+2279,classic,1,18,11,1,"58,58,1,0",4,charge,8,recruit,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,480,-700
+2279,classic,2,18,11,1,"58,58,1,0",4,charge,8,keep,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,1,0,lost,4,240,960,720
+2279,classic,2,18,11,1,"58,58,1,0",4,charge,8,upgrade,cav05_cataphract*8,inf04_phalanx*8 arch05_composite_bow*8,1040,1,0,lost,7,440,960,520
+2279,classic,2,18,11,1,"58,58,1,0",4,charge,8,recruit,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,360,-820
+2293,classic,1,20,11,1,"58,58,1,0",4,bows,2,keep,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,120,-140
+2293,classic,1,20,11,1,"58,58,1,0",4,bows,2,upgrade,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,1,0,lost,2,120,260,140
+2293,classic,1,20,11,1,"58,58,1,0",4,bows,2,recruit,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,0,1,clear,6,400,190,-210
+2293,classic,2,20,11,1,"58,58,1,0",4,bows,2,keep,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,120,-140
+2293,classic,2,20,11,1,"58,58,1,0",4,bows,2,upgrade,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,0,1,clear,4,260,120,-140
+2293,classic,2,20,11,1,"58,58,1,0",4,bows,2,recruit,inf04_phalanx*2 arch05_composite_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,1,0,lost,2,130,260,130
+2293,classic,1,20,11,1,"58,58,1,0",5,long,2,keep,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,0,-260
+2293,classic,1,20,11,1,"58,58,1,0",5,long,2,upgrade,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,0,1,clear,4,260,60,-200
+2293,classic,1,20,11,1,"58,58,1,0",5,long,2,recruit,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,0,1,clear,6,400,120,-280
+2293,classic,2,20,11,1,"58,58,1,0",5,long,2,keep,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,0,-260
+2293,classic,2,20,11,1,"58,58,1,0",5,long,2,upgrade,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch05_composite_bow*2,260,0,1,clear,4,260,60,-200
+2293,classic,2,20,11,1,"58,58,1,0",5,long,2,recruit,inf06_pikeman*2 arch06_long_bow*2,inf04_phalanx*2 arch03_simple_bowman*4,400,0,1,clear,6,400,120,-280
+2293,classic,1,20,11,1,"58,58,1,0",4,charge,2,keep,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*2,260,0,1,clear,4,260,120,-140
+2293,classic,1,20,11,1,"58,58,1,0",4,charge,2,upgrade,cav05_cataphract*2,inf04_phalanx*2 arch05_composite_bow*2,260,0,1,clear,4,260,120,-140
+2293,classic,1,20,11,1,"58,58,1,0",4,charge,2,recruit,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*4,400,1,0,lost,1,70,240,170
+2293,classic,2,20,11,1,"58,58,1,0",4,charge,2,keep,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*2,260,1,0,lost,3,190,240,50
+2293,classic,2,20,11,1,"58,58,1,0",4,charge,2,upgrade,cav05_cataphract*2,inf04_phalanx*2 arch05_composite_bow*2,260,0,1,clear,4,260,120,-140
+2293,classic,2,20,11,1,"58,58,1,0",4,charge,2,recruit,cav05_cataphract*2,inf04_phalanx*2 arch03_simple_bowman*4,400,1,0,lost,1,70,240,170
+2293,classic,1,20,11,1,"58,58,1,0",4,bows,4,keep,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,120,-400
+2293,classic,1,20,11,1,"58,58,1,0",4,bows,4,upgrade,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,0,1,clear,8,520,450,-70
+2293,classic,1,20,11,1,"58,58,1,0",4,bows,4,recruit,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,310,-350
+2293,classic,2,20,11,1,"58,58,1,0",4,bows,4,keep,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,190,-330
+2293,classic,2,20,11,1,"58,58,1,0",4,bows,4,upgrade,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,1,0,lost,6,380,520,140
+2293,classic,2,20,11,1,"58,58,1,0",4,bows,4,recruit,inf04_phalanx*4 arch05_composite_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,380,-280
+2293,classic,1,20,11,1,"58,58,1,0",5,long,4,keep,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,0,-520
+2293,classic,1,20,11,1,"58,58,1,0",5,long,4,upgrade,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,0,1,clear,8,520,120,-400
+2293,classic,1,20,11,1,"58,58,1,0",5,long,4,recruit,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,60,-600
+2293,classic,2,20,11,1,"58,58,1,0",5,long,4,keep,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,120,-400
+2293,classic,2,20,11,1,"58,58,1,0",5,long,4,upgrade,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch05_composite_bow*4,520,0,1,clear,8,520,240,-280
+2293,classic,2,20,11,1,"58,58,1,0",5,long,4,recruit,inf06_pikeman*4 arch06_long_bow*4,inf04_phalanx*4 arch03_simple_bowman*6,660,0,1,clear,10,660,120,-540
+2293,classic,1,20,11,1,"58,58,1,0",4,charge,4,keep,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,240,-280
+2293,classic,1,20,11,1,"58,58,1,0",4,charge,4,upgrade,cav05_cataphract*4,inf04_phalanx*4 arch05_composite_bow*4,520,1,0,lost,4,250,480,230
+2293,classic,1,20,11,1,"58,58,1,0",4,charge,4,recruit,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*6,660,1,0,lost,2,140,480,340
+2293,classic,2,20,11,1,"58,58,1,0",4,charge,4,keep,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*4,520,0,1,clear,8,520,240,-280
+2293,classic,2,20,11,1,"58,58,1,0",4,charge,4,upgrade,cav05_cataphract*4,inf04_phalanx*4 arch05_composite_bow*4,520,0,1,clear,8,520,240,-280
+2293,classic,2,20,11,1,"58,58,1,0",4,charge,4,recruit,cav05_cataphract*4,inf04_phalanx*4 arch03_simple_bowman*6,660,1,0,lost,4,260,480,220
+2293,classic,1,20,11,1,"58,58,1,0",4,bows,8,keep,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,480,-560
+2293,classic,1,20,11,1,"58,58,1,0",4,bows,8,upgrade,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,0,1,clear,16,1040,620,-420
+2293,classic,1,20,11,1,"58,58,1,0",4,bows,8,recruit,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,480,-700
+2293,classic,2,20,11,1,"58,58,1,0",4,bows,8,keep,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,550,-490
+2293,classic,2,20,11,1,"58,58,1,0",4,bows,8,upgrade,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,1,0,lost,14,900,1040,140
+2293,classic,2,20,11,1,"58,58,1,0",4,bows,8,recruit,inf04_phalanx*8 arch05_composite_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,620,-560
+2293,classic,1,20,11,1,"58,58,1,0",5,long,8,keep,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,240,-800
+2293,classic,1,20,11,1,"58,58,1,0",5,long,8,upgrade,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,0,1,clear,16,1040,480,-560
+2293,classic,1,20,11,1,"58,58,1,0",5,long,8,recruit,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,180,-1000
+2293,classic,2,20,11,1,"58,58,1,0",5,long,8,keep,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,180,-860
+2293,classic,2,20,11,1,"58,58,1,0",5,long,8,upgrade,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch05_composite_bow*8,1040,0,1,clear,16,1040,480,-560
+2293,classic,2,20,11,1,"58,58,1,0",5,long,8,recruit,inf06_pikeman*8 arch06_long_bow*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,240,-940
+2293,classic,1,20,11,1,"58,58,1,0",4,charge,8,keep,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,240,-800
+2293,classic,1,20,11,1,"58,58,1,0",4,charge,8,upgrade,cav05_cataphract*8,inf04_phalanx*8 arch05_composite_bow*8,1040,1,0,lost,9,550,960,410
+2293,classic,1,20,11,1,"58,58,1,0",4,charge,8,recruit,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,0,1,clear,18,1180,600,-580
+2293,classic,2,20,11,1,"58,58,1,0",4,charge,8,keep,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*8,1040,0,1,clear,16,1040,600,-440
+2293,classic,2,20,11,1,"58,58,1,0",4,charge,8,upgrade,cav05_cataphract*8,inf04_phalanx*8 arch05_composite_bow*8,1040,1,0,lost,6,360,960,600
+2293,classic,2,20,11,1,"58,58,1,0",4,charge,8,recruit,cav05_cataphract*8,inf04_phalanx*8 arch03_simple_bowman*10,1180,1,0,lost,11,690,960,270

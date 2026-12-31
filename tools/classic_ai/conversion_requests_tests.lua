@@ -99,6 +99,36 @@ P.train_units(now,memory)
 assert(#paid==1 and memory.um.waiting.sword==0 and reads==2)
 step()
 assert(not U.is_requested(memory,"sword") and calls==4)
+-- On 59608 the siege escort waited for 45 elephants after their
+-- final age. Paid training, live soldiers and other classes stay.
+do
+    local tree = U.tree(now)
+    classes.elephant = {tech=4040, cost={food=120, gold=80}}
+    local old = {id=4040, makes="elephant", epoch=2, obsolete_epoch=now.epoch,
+        producers={"yard"}, available=true, cost={}, obsolete=false, producible=false}
+    tree.byId[4040], tree.byClass.elephant = old, old
+    local guard = {c="mace"}
+    local g = {id=16, mission=2, units={99}, minimum=12, slots={{c="elephant"},guard,{c="elephant"}}}
+    local m = {t=memory.t}
+    P.reconcile(now,m,{g},{},false)
+    assert(#g.slots==3 and guard.c=="sword" and m.um.waiting.elephant==2)
+    assert(m.rm.needs.gold==160 and m.rm.needs.food==240)
+    old.obsolete = true
+    -- A conversion before age expiry and a known upgrade path must
+    -- both keep the request for normal reconciliation.
+    assert(not U.expired_slot(now, "elephant") and not U.expired_slot(now, "unknown"))
+    old.obsolete_epoch = now.epoch-1
+    tree.upgrade.elephant = "boat"
+    assert(not U.expired_slot(now, "elephant"))
+    tree.upgrade.elephant = nil
+    assert(U.expired_slot(now, "elephant"))
+    P.reconcile(now,m,{g},{},false)
+    assert(#g.slots==1 and g.slots[1]==guard and g.units[1]==99 and g.minimum==12)
+    assert(m.um.waiting.elephant==0 and m.rm.needs.gold==0 and m.rm.needs.food==0)
+    assert(not U.is_requested(m,"sword") and U.production(now, "sword")==2)
+    P.reconcile(now,m,{g},{},false)
+    assert(m.rm.needs.gold==0 and m.rm.needs.food==0)
+end
 -- On a tower upgrade, resolve the active line in the first decision
 -- that receives the events, even when many towers changed together.
 local copper, bronze = "b_guard_tower_copper", "b_guard_tower_bronze"

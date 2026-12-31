@@ -1,0 +1,4 @@
+control,trial,before_ms,identical,ticks,orders,samples
+reference,queued,5400001,1,6333,9372,540
+reference,alternate,3655392,1,4290,5050,366
+diagnostic,alternate,5200000,1,6099,10080,522

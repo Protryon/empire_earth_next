@@ -318,14 +318,18 @@ function M.march_size(guard, requested)
     return math.max(guard, math.min(30, (requested * 2 + 2) // 3))
 end
 
+local function healthy_guard(view, u, k)
+    return (u.attack[k] or 0) > 0 and u.x[k] and u.y[k] and u.hp[k] and u.hp_max[k]
+        and 2 * u.hp[k] >= u.hp_max[k]
+        and R.d2(u.x[k], u.y[k], view.town_x, view.town_y) <= 20^2
+end
+
 function M.guard_count(view, ids, classes, reserve)
     if #ids == 0 then return 0 end
     local u = ai.get(ids, {"x", "y", "hp", "hp_max", "attack"})
     local count = 0
     for k = 1, #ids do
-        if (u.attack[k] or 0) > 0 and u.x[k] and u.y[k] and u.hp[k] and u.hp_max[k]
-                and 2 * u.hp[k] >= u.hp_max[k]
-                and R.d2(u.x[k], u.y[k], view.town_x, view.town_y) <= 20^2 then
+        if healthy_guard(view, u, k) then
             count = count + 1
             if reserve and count <= reserve.minimum then
                 reserve[count] = {id=ids[k], type=classes and classes[k]}
@@ -333,6 +337,57 @@ function M.guard_count(view, ids, classes, reserve)
         end
     end
     return count
+end
+
+-- Review the waiting column at the same time as the reserve. Borrow
+-- from the pool only if the column can march in full, and only with
+-- its first pair of siege weapons already outside. The normal muster
+-- immediately follows, before the remaining requests are priced.
+function M.complete_column(view, memory, a)
+    if view.era < ERA.bronze or view.era > ERA.industrial or not town_orders(view, memory)
+            or view.time < (a.inspect_column or 0) or view.town_x < 0 or a.was_attacked
+            or Dispatch.home_under_attack(memory) then return end
+    local g, pool, deployed = nil, nil, 0
+    local guard = column_guard(view)
+    for _, other in ipairs(G.all(a)) do
+        if other.role == "pool" then pool = other end
+        if other.role == "army" and other.mission == 2 and not other.air and not other.sea then
+            if other.phase == "task" and #other.units >= guard then deployed = deployed + 1 end
+            if other.phase == "wait" and other.march_size and other.minimum then g = other end
+        end
+    end
+    if not g or not pool or g.state == "fighting" or pool.state == "fighting" or deployed >= 2
+            or not g.slots or #g.slots == 0 or #g.units < g.minimum or #g.units >= g.march_size
+            or #g.units + #pool.units < g.march_size then return end
+    local siege, guns, n = require("lib.tactics").SIEGE, 0, 0
+    local team, me = ai.get(g.units, {"id", "player", "type", "inside"}), ai.me()
+    for i, id in ipairs(g.units) do
+        -- Let the regular roster update reconcile upgrades and losses first.
+        if team.id[i] ~= id or team.player[i] ~= me then return end
+        if not team.inside[i] then
+            n = n + 1
+            if siege[team.type[i]] then guns = guns + 1 end
+        end
+    end
+    local missing = g.march_size - n
+    if guns < 2 or n < g.minimum or #pool.units < missing
+            or #ai.seen{enemy=true, armed=true, near={view.town_x, view.town_y, 12}, limit=1} > 0 then return end
+    local ids, _, classes, upgrades = ARMY.push_candidates(view, a)
+    guard = guard * (deployed + 1)
+    if upgrades or #ids < guard + missing then return end
+    local free, add, ready = {}, {}, 0
+    for _, id in ipairs(pool.units) do free[id] = true end
+    local u = ai.get(ids, {"x", "y", "hp", "hp_max", "attack", "action"})
+    for i, id in ipairs(ids) do
+        if not siege[classes[i]] and healthy_guard(view, u, i) then
+            ready = ready + 1
+            if #add < missing and free[id] and u.action[i] ~= "attack" then add[#add+1] = id end
+        end
+    end
+    if ready < guard + missing or #add < missing then return end
+    G.add(a, g, add)
+    print(string.format("classic_lua column.spare id=%d have=%d add=%d guard=%d guns=%d left=%d",
+        g.id, n, missing, guard, guns, ready - missing))
 end
 
 -- Review free soldiers at the same cadence as the army pool. No
@@ -700,6 +755,7 @@ function M.direct_forces(view, memory)
         a.built_up = true
         for _ = 1, 3 do ARMY.form_reserve(view, memory) end
     end
+    M.complete_column(view, memory, a)
     ARMY.fill_requests(view, memory)
     M.regroup(view, memory)
     M.reinforce(view, memory, a)

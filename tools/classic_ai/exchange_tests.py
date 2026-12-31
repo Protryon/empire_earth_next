@@ -54,6 +54,24 @@ class ExchangeTests(unittest.TestCase):
             "debugstring EE-AI 10 p3 cp income got=100/0/0/0/0 gatherers=1/0/0/0/0",
         ]
 
+    def test_worker_class_names_and_short_death_labels_agree(self):
+        # Training receipts carry full class names. Deaths may use the
+        # generic worker label instead. Include the late boat suffix.
+        names = ["citizen", "female_citizen", "boat"]
+        names.extend(k for k in self.costs if "fishing_boat" in k)
+        self.assertIn("s04_fishing_boat_bronze", names)
+        self.assertIn("s13_digital_fishing_boat", names)
+        warship = "s04_bronze_catapult_ship"
+        self.lines.extend(
+            f"debugstring EE-AI 11 p2 cp unit.death unit={name} x=1"
+            for name in names + [warship]
+        )
+        own = exchange.inspect(self.lines, 11, self.costs)[2]
+        workers = sum(self.costs[k] for k in names)
+        self.assertEqual(own["worker"], workers)
+        self.assertEqual(own["military"], self.costs[warship])
+        self.assertEqual(own["loss"], workers + self.costs[warship])
+
     def test_two_sides_and_cutoff(self):
         self.lines += [
             "debugstring EE-AI 11 p2 cp unit.death unit=inf03_maceman x=1",

@@ -953,7 +953,7 @@ end
 -- Consider the most depleted stock first, then the nearest deposit.
 -- This is a candidate for this construction pass only.
 function P.mine_to_claim(view, sites)
-    if not sites or view.era < ERA.bronze then return end
+    if not sites or view.era < ERA.copper then return end
     local tx, ty = R.town(view)
     if not tx then return end
     local best, lowest, nearest = nil, 1500, nil
@@ -1306,7 +1306,7 @@ end
 -- Under immediate threat the preferred class may be waiting on a
 -- scarce metal. Try one affordable alternative at an idle building
 -- after ordinary requests have had a chance to spend.
-local function available_defender(view, memory, name, goal, deadline, food)
+local function available_defender(view, memory, name, goal, deadline, food, rebuild)
     local record = R.class_of(name)
     if replace_line(view, name) and record.family ~= LANCER then return end
     if record.category ~= "soldier" or record.domain ~= "land"
@@ -1318,7 +1318,16 @@ local function available_defender(view, memory, name, goal, deadline, food)
     local allowed, why = P.can_afford(view, memory, cost, 1, name)
     local draw = draws_on(view.stock, cost, 1, goal, 1000)
     if not allowed and (not draw or why ~= "reserve_" .. draw) then return end
-    if draw and not P.can_refill(view, goal, cost, deadline) then return end
+    if draw and not P.can_refill(view, goal, cost, deadline) then
+        if not rebuild then return end
+        -- A missing home guard can cost some time to Bronze. Limit a
+        -- replacement to half a minute of income for each reserve it uses.
+        for _, resource in ipairs(RES) do
+            local price = cost[resource] or 0
+            if view.stock[resource] - price < (goal[resource] or 0)
+                    and price * 2 > (view.income[resource] or 0) then return end
+        end
+    end
     for _, producer in ipairs(U.producers(view, name, true)) do
         if producer.queue == 0 then
             local now = ai.techs{id = tech.id}[1]
@@ -1330,12 +1339,12 @@ local function available_defender(view, memory, name, goal, deadline, food)
     end
 end
 
-local function choose_defender(view, memory, um, goal, deadline)
+local function choose_defender(view, memory, um, goal, deadline, rebuild)
     local food = 2 * (U.cost(C.citizen).food or 0)
     local best, score, draw
     for _, spec in ipairs(view.costs or {}) do
         if spec.military and not spec.building and (um.waiting[spec.type] or 0) == 0 then
-            local rank, resource = available_defender(view, memory, spec.type, goal, deadline, food)
+            local rank, resource = available_defender(view, memory, spec.type, goal, deadline, food, rebuild)
             if rank and (not score or rank > score) then
                 best, score, draw = spec.type, rank, resource
             end
@@ -1343,8 +1352,8 @@ local function choose_defender(view, memory, um, goal, deadline)
     end
     if not best or start_production(view, memory, {class=best}, 1, true, "emergency") == 0 then return end
     P.add_costs(memory, U.ledger_cost(best), 1)
-    print(string.format("classic_lua relief.alternate army=%d class=%s horizon=%d draw=%s",
-        view.army_count, best, deadline, draw or "none"))
+    print(string.format("classic_lua relief.alternate army=%d class=%s horizon=%d draw=%s%s",
+        view.army_count, best, deadline, draw or "none", rebuild and " rebuild=1" or ""))
     return true
 end
 
@@ -1361,6 +1370,19 @@ local function relief(view, memory, um)
     if view.era < ERA.stone or not U.hire_for_jobs(memory) then return end
     local alarm = view.era <= ERA.copper and D.home_under_attack(memory)
     if view.era == ERA.stone and not (memory.spears and alarm) then return end
+    -- A lost guard still needs replacements after the attackers leave.
+    -- A request for a Slinger cannot use the surviving Barracks.
+    if memory.spears and view.era == ERA.copper and view.army_count and view.army_count < 6
+            and U.workers(view, memory) >= RECOVERY then
+        local share, goal = P.reserve_share(view, memory)
+        if share == 1000 and goal then
+            local due = P.reserve_deadline(view, goal)
+            if due >= 180 and view.army_count + U.military_in_production_now(view, "land") < 6 then
+                if fund_defender(view, memory, um, goal, "guard", {deadline=due}) then return true end
+                if choose_defender(view, memory, um, goal, due, true) then return true end
+            end
+        end
+    end
     if not memory.civ or not alarm and not memory.civ.advancing or U.workers(view, memory) < RECOVERY then
         return P.alternate_defender(view, memory, um)
     end
@@ -1483,10 +1505,11 @@ local function wall_gun(view, memory, um, room)
         goal and goal.iron or 0))
 end
 
--- A formed attack can be waiting for its first gun while other
--- groups hold the town's first two. Count each surviving unit once,
--- even while an upgraded ID still forwards to its replacement.
-local function unarmed_column(view, memory, guns)
+-- Fund a waiting battery when its escort is already in the field.
+-- Count each surviving escort once, even during an upgrade. Earlier
+-- armies may complete the battery in a quiet town. Later armies
+-- may borrow from the age reserve only for an unarmed column.
+local function waiting_battery(view, memory, guns)
     if view.army_count < 32 or not memory.army or not memory.army.groups then return end
     local need = view.era >= ERA.renaissance and 12 or 8
     for _, g in ipairs(require("lib.groups").all(memory.army)) do
@@ -1495,15 +1518,18 @@ local function unarmed_column(view, memory, guns)
             for _, sl in ipairs(g.slots) do
                 if sl.asked and guns[sl.c] then
                     local cols = ai.get(g.units, {"id", "player", "type", "inside"})
-                    local ready, seen = 0, {}
+                    local ready, seen, field = 0, {}, 0
                     for i = 1, #g.units do
                         local id = cols.id[i]
                         if id and not seen[id] and cols.player[i] == memory.me and not cols.inside[i] then
-                            if guns[cols.type[i]] then ready = 0; break end
-                            seen[id], ready = true, ready + 1
+                            if guns[cols.type[i]] then field = field + 1 else ready = ready + 1 end
+                            seen[id] = true
                         end
                     end
-                    if ready >= need then return g, sl.c, ready end
+                    if ready >= need and (field == 0 or (view.era < ERA.renaissance and field < 4
+                            and not D.home_under_attack(memory))) then
+                        return g, sl.c, ready, field
+                    end
                     break
                 end
             end
@@ -1512,7 +1538,7 @@ local function unarmed_column(view, memory, guns)
 end
 
 -- Let the first two requested engines compete with the age reserve.
--- Two more can serve another attack when the first two are in the field.
+-- Two more can equip a formed attack when the first two are in the field.
 -- Pay from real stock at an idle factory, never from food. A rejected
 -- order must keep its place in the queue and leave the allowance intact.
 -- From Renaissance on, only lift the age reserve for an unarmed
@@ -1537,9 +1563,9 @@ local function start_battery(view, memory, um, room, workers)
         have = have + #ai.units{type = name, limit = 4}
         if have >= 4 or U.in_production(view, name) then return end
     end
-    local group, requested, count
+    local group, requested, count, field
     if have >= 2 or late then
-        group, requested, count = unarmed_column(view, memory, guns)
+        group, requested, count, field = waiting_battery(view, memory, guns)
         if not group then return end
     elseif paid >= 2 then return end
 
@@ -1561,8 +1587,8 @@ local function start_battery(view, memory, um, room, workers)
                     um.gun_next = view.time + 180000
                     if group then
                         group.gun_collect_until = view.time + 60000
-                        print(string.format("classic_lua fort.next id=%d n=%d name=%s have=%d paid=%d",
-                            group.id, count, q.class, have, paid + 1))
+                        print(string.format("classic_lua fort.next id=%d n=%d name=%s have=%d paid=%d in_group=%d",
+                            group.id, count, q.class, have, paid + 1, field))
                     end
                     print(string.format("classic_lua fort.prepaid name=%s age=%d paid=%d have=%d army=%d",
                         q.class, view.epoch, paid + 1, have, view.army_count))
@@ -2168,12 +2194,30 @@ function P.reconcile(view, memory, groups, siege, defending)
     -- and repricing its unpaid orders. Leave the mission intact.
     local renewed
     for _, g in ipairs(groups) do
-        for _, slot in ipairs(g.slots or {}) do
+        -- Never cancel a paid order or remove a soldier. Drop only open
+        -- positions that are past their last age with no conversion.
+        local expired
+        local kept = 0
+        for i, slot in ipairs(g.slots or {}) do
             local name = U.successor(slot.c)
             if name then
                 renewed = renewed or {}
                 renewed[slot.c] = (renewed[slot.c] or 0) + 1
                 slot.c = name
+            end
+            if not name and U.expired_slot(view, slot.c) then
+                expired = expired or {}
+                expired[slot.c] = (expired[slot.c] or 0) + 1
+            else
+                kept = kept + 1
+                if kept ~= i then g.slots[kept] = slot end
+            end
+        end
+        if expired then
+            for i = kept + 1, #g.slots do g.slots[i] = nil end
+            for _, old in ipairs(ai.keys(expired)) do
+                print(string.format("classic_lua recruit.expired group=%d name=%s removed=%d left=%d have=%d",
+                    g.id or 0, old, expired[old], kept, g.units and #g.units or 0))
             end
         end
     end
@@ -3177,6 +3221,18 @@ end
 -- of simultaneously active locals in the module.
 do
 
+-- Allow a Copper outpost to use a single tower price once there
+-- are four finished guards. A foundation gives no protection yet.
+local function copper_guards(view, tower)
+    return view.era == ERA.copper and #ai.units{type=tower, built=true, limit=4} >= 4
+end
+
+local function outpost_builder(view, memory, tower, x, y)
+    if x and not B.stalled_site(view, memory, tower, x, y) then
+        return B.find_builder(memory, x, y, tower)
+    end
+end
+
 local DROP_WITHOUT_BUILDER = {}
 -- A true result retires the request, including requests resolved
 -- without a builder. Report a start only for an accepted new build.
@@ -3190,17 +3246,18 @@ local function start_building(view, memory, req, epoch_queue)
         return false
     end
     local x, y, fid, help, post, covered = req.x, req.y, nil, nil, req.mine, 0
+    local claim, builder = req.claim
     if req.backup_of then
         local original = R.unit(req.backup_of)
         if original and (original.built or original.hp > 1) then return true, "original_active" end
         x, y = B.find_granary_site(view, memory, true)
     elseif x == 0 and y == 0 then
-        local fallback
+        local fallback, explore
         if memory.spears and view.era >= ERA.stone and class == T.guard(view) and U.hire_for_jobs(memory) then
             local extra = view.era >= ERA.copper and view.stock and view.stock.stone >= 2 * (U.cost(class).stone or 0)
+            explore = not req.guard and view.mine_claim and copper_guards(view, class) and not D.home_under_attack(memory)
             x, y, post, covered = B.outpost_site(view, memory, class, extra)
-            -- A second tower at a forward mine must not displace
-            -- the first guard at a gate, another crew or a farm.
+            -- A gate and an explicit crew request keep priority.
             if covered == 1 then
                 fallback = {x, y, post}
                 x, y, post, covered = nil, nil, nil, nil
@@ -3211,6 +3268,13 @@ local function start_building(view, memory, req, epoch_queue)
         if not x then x, y = B.crew_tower_site(view, memory, class, req.guard) end
         if not x and not req.guard and class == T.guard(view) then
             x, y = B.exposed_gate(view, memory, class)
+            -- A second tower price rarely sits idle during Copper.
+            -- Give an otherwise unassigned tower a reachable mine.
+            if not x and explore and not G.over_share(780) then
+                local sx, sy = B.claim_site(view, memory, class, view.mine_claim)
+                builder = outpost_builder(view, memory, class, sx, sy)
+                if builder then x, y, claim = sx, sy, view.mine_claim end
+            end
         end
         if not x then x, y, fid = B.find_site(view, memory, class) end
         if not x and not req.guard then x, y, help = B.field_tower_site(view, memory, class) end
@@ -3252,7 +3316,15 @@ local function start_building(view, memory, req, epoch_queue)
         return false
     end
     local field = fid and R.unit(fid)
-    local w = B.find_builder(memory, x, y, class, field)
+    local w = builder or B.find_builder(memory, x, y, class, field)
+    -- Keep fixed plots and work on an existing foundation in place.
+    if not w and not fid and req.x == 0 and req.y == 0 then
+        local sx, sy = B.trainer_fallback(view, memory, class, x, y)
+        if sx and not B.stalled_site(view, memory, class, sx, sy) then
+            x, y = sx, sy
+            w = B.find_builder(memory, x, y, class)
+        end
+    end
     if w and fid and not B.builder_clear(memory, w, field) then return false end
     if w ~= nil then
         if fid ~= nil then
@@ -3264,9 +3336,9 @@ local function start_building(view, memory, req, epoch_queue)
             if id and class == C.dock then
                 B.state(memory).last_dock = {id=id, x=x, y=y}
             end
-            if req.claim then
+            if claim then
                 print(string.format("classic_lua tower.claim id=%d mine=%d kind=%s patch=%d,%d site=%d,%d builder=%d",
-                    id, req.claim.id, req.claim.kind, req.claim.x, req.claim.y, x, y, w.id))
+                    id, claim.id, claim.kind, claim.x, claim.y, x, y, w.id))
             elseif post then
                 print(string.format("classic_lua tower.outpost id=%d mine=%d site=%d,%d workers=%d covered=%d",
                     id, post, x, y, R.gatherers(post), covered))
@@ -3604,13 +3676,19 @@ function P.construct(view, memory)
             and not D.home_under_attack(memory) then
         local tower = T.guard(view)
         local tech = U.class_tech(view, tower)
-        if tech and tech.producible and not B.is_queued(memory, tower) and not U.has_unfinished(tower)
-                and P.can_afford(view, memory, U.cost(tower), 2, tower) then
+        if tech and tech.producible and not B.is_queued(memory, tower) and not U.has_unfinished(tower) then
+            -- With a basic ring in place, the first guard at a vacant
+            -- metal deposit can use its own price in Copper. Keep the
+            -- extra reserve for follow-up towers at staffed patches.
+            local spare = P.can_afford(view, memory, U.cost(tower), 2, tower)
             local x, y
-            if view.mine_claim then x, y = B.claim_site(view, memory, tower, view.mine_claim) end
+            if view.mine_claim and (spare or (copper_guards(view, tower)
+                    and P.can_afford(view, memory, U.cost(tower), 1, tower))) then
+                x, y = B.claim_site(view, memory, tower, view.mine_claim)
+            end
             if x then
                 start_building(view, memory, {class=tower, x=x, y=y, claim=view.mine_claim}, 0)
-            elseif settled and not G.over_share(780) then
+            elseif spare and settled and not G.over_share(780) then
                 -- Some working deposits fall outside the town's claim.
                 -- A spare pass can fill the gap even if the town has
                 -- stopped asking for more towers of its own.
@@ -3835,6 +3913,8 @@ function P.request_research(view, memory, id)
     if rs.mining_request and rs.mining_request[id] then return end
     local t = tech(view, id)
     if is_epoch(memory, id) then
+        -- Advances are always first in their own age's list.
+        if rs.ids[id] and rs.ids[id][1] == id then return end
         local e = ai.epoch(id)
         if e == nil then
             return
@@ -3942,6 +4022,26 @@ local function research_budget(view, memory, t, epoch, investment)
     return wait >= 120 and P.can_refill(view, goal, t.cost, wait)
 end
 
+-- Losing a researching town destroys a paid advance. Only move the
+-- order when the normal town is damaged and enemy influence reaches
+-- it. Keep its place in the queue if no intact idle refuge exists.
+local function epoch_town(memory, producers, uid, u)
+    if not u.hp_max or not u.hp or u.hp >= u.hp_max or not R.enemy_near(u.x, u.y) then
+        return uid
+    end
+    for _, class in ipairs(producers) do
+        for _, id in ipairs(R.of_type(class)) do
+            local town = R.unit(id)
+            if town and town.built and town.action == "idle" and town.hp_max and town.hp == town.hp_max
+                and D.in_core(memory, town.x, town.y) and not R.enemy_near(town.x, town.y) then
+                print(string.format("classic_lua epoch.shelter from=%d to=%d", uid, id))
+                return id
+            end
+        end
+    end
+    return uid
+end
+
 local function try_research(view, memory, id, investment)
     local t
     local epoch = is_epoch(memory, id)
@@ -3975,7 +4075,8 @@ local function try_research(view, memory, id, investment)
                         if not research_budget(view, memory, t, epoch, investment) then
                             return false
                         end
-                        return order(view, id, uid, epoch)
+                        local site = epoch and epoch_town(memory, t.producers, uid, u) or uid
+                        return order(view, id, site, epoch)
                     end
                 end
             else
@@ -3984,7 +4085,8 @@ local function try_research(view, memory, id, investment)
                     if not research_budget(view, memory, t, epoch, investment) then
                         return false
                     end
-                    return order(view, id, units[1], epoch)
+                    local uid = epoch and epoch_town(memory, t.producers, units[1], u) or units[1]
+                    return order(view, id, uid, epoch)
                 end
             end
         elseif t.makes ~= nil then
@@ -4255,9 +4357,16 @@ local function has_store(t)
     return false
 end
 
--- The first two minutes in an age are a chance to improve existing
--- crews. Protect at most one new mining tool in a town with a producer.
--- During a home alert, release that price and focus on defense.
+-- A second full mine can justify protecting a Bronze tool beyond the
+-- initial upgrade window. Ordinary purchases may wait only while the
+-- town can replace the whole price with one minute of deposits.
+local function mining_income(view, cost, miners)
+    return miners >= 2 * MINE_MINIMUM and view.income
+        and (view.income.food or 0) >= (cost.food or 0)
+        and (view.income.wood or 0) >= (cost.wood or 0)
+end
+
+-- Protect at most one new mining tool. Release its price during an alert.
 function P.improve_crews(view, memory)
     view.mining_cost = nil
     if not memory.spears or view.era < ERA.copper or not U.hire_for_jobs(memory) then return end
@@ -4268,10 +4377,23 @@ function P.improve_crews(view, memory)
     refresh_candidates(view, rs)
     local arrival = memory.civ and memory.civ.epoch_t
     local burst = arrival and view.time < arrival + 120000
+    local working = not burst and not alert and view.era == ERA.bronze and not rs.pending
+        and view.army_count >= 12
     if view.time < (rs.next_crew or 0) then
-        if burst and not alert then view.mining_cost = rs.mining_cost end
+        if burst and not alert and not rs.working_mine then
+            view.mining_cost = rs.mining_cost
+        elseif working and rs.mining_cost and rs.working_mine then
+            local t = U.tree(view).byId[rs.working_mine]
+            if t and t.epoch == view.epoch and t.available and t.producible
+                    and not t.researched and not t.obsolete and not queued(rs, t)
+                    and mining_income(view, t.cost, receiving(memory, MINING[t.name]))
+                    and ai.tech_allowed(t.id) and has_store(t) then
+                view.mining_cost = t.cost
+            end
+        end
         return
     end
+    rs.working_mine = nil
     rs.mining_cost = nil
     rs.next_crew = view.time + (burst and 5000 or 15000)
     local by_id = U.tree(view).byId
@@ -4289,14 +4411,20 @@ function P.improve_crews(view, memory)
             -- Keep the budget and priority for gold and iron separate.
             local one_mine = mining or t.name == "hafts_tech"
             local useful = crew == "town" or count >= (one_mine and MINE_MINIMUM or CREW_MINIMUM)
-            if useful and mining and burst and not alert and t.epoch == view.epoch
+            local sustain = working and mining and mining_income(view, t.cost, count)
+            if useful and mining and (burst or sustain) and not alert and t.epoch == view.epoch
                     and count > saving and has_store(t) then
+                if sustain then rs.working_mine = id end
                 rs.mining_cost, saving = t.cost, count
             end
             if useful and research_budget(view, memory, t, false, true) then
                 ranked[#ranked+1] = {i=i, count=count, mining=mining}
             end
         end
+    end
+    if rs.working_mine then
+        print(string.format("classic_lua crew.save id=%d miners=%d income=%d/%d food=%d wood=%d",
+            rs.working_mine, saving, view.income.food, view.income.wood, view.stock.food, view.stock.wood))
     end
     table.sort(ranked, function(a,b)
         if a.mining ~= b.mining then return a.mining end
@@ -4309,7 +4437,7 @@ function P.improve_crews(view, memory)
         if not (rs.mining_cost and not choice.mining and draws_on(view.stock, t.cost, 1, rs.mining_cost, 1000))
                 and try_research(view, memory, id, true) then
             table.remove(rs.candidates, choice.i)
-            if choice.mining then rs.mining_cost = nil end
+            if choice.mining then rs.mining_cost, rs.working_mine = nil, nil end
             view.mining_cost = rs.mining_cost
             P.add_costs(memory, t.data_cost or t.cost, 1)
             if choice.count == 0 then
@@ -4699,6 +4827,49 @@ local function has_epoch_producer()
     return #R.of_type(C.town_center) > 0 or #R.of_type(C.capitol) > 0
 end
 
+local function still_advancing(id)
+    for _, class in ipairs({C.town_center, C.capitol}) do
+        for _, uid in ipairs(R.of_type(class)) do
+            local u = R.unit(uid)
+            if u then
+                if u.producing == id then return true end
+                for _, item in ipairs(u.queued or {}) do
+                    if item == id then return true end
+                end
+            end
+        end
+    end
+    return false
+end
+
+-- An interrupted order can finish after a replacement is requested.
+-- Retire the unpaid copy and any duplicate age requests in old saves.
+-- Leave ordinary research and the engine's paid queue alone.
+local function clear_finished_advances(view, memory, rs)
+    if not rs or not rs.pending then return end
+    if rs.pending > view.epoch then
+        local active = rs.ids and rs.ids[rs.pending]
+        if not active or active[2] ~= rs.pending then return end
+    end
+    for age, list in ipairs(rs.ids) do
+        if list[1] == age then
+            local keep = age > view.epoch and 1 or 0
+            local n = keep
+            while list[n + 1] == age do n = n + 1 end
+            local drop = n - keep
+            if drop > 0 then
+                local last = #list
+                for i = keep + 1, last - drop do list[i] = list[i + drop] end
+                for i = last, last - drop + 1, -1 do list[i] = nil end
+                local e = ai.epoch(age)
+                if e and not T.cheat(memory, "epochs") then P.remove_costs(memory, e.cost, drop) end
+                print(string.format("classic_lua epoch.retired to=%d removed=%d", age, drop))
+            end
+        end
+    end
+    update_pending(memory, rs)
+end
+
 -- Other openings still use the personality's clock.
 local function advance_due(view, memory, civ)
     local t = memory.t
@@ -4839,7 +5010,7 @@ end
 -- the counts (AdjustUnitCount over the own units): a non-building counts for the farm, university, temple, hospital,
 -- tower, space turret and priest tower; a non-citizen non-building for the building that trains it; a building (not
 -- a farm or anti-air) for the anti-air
-local function unit_counts(view, memory)
+local function unit_counts(view, farm_type)
     local counts = {}
     for _, e in ipairs(T.COUNTED) do
         counts[e.key] = 0
@@ -4847,11 +5018,14 @@ local function unit_counts(view, memory)
     local tree = U.tree(view)
     local population = {b_farm = true, b_university = true, b_temple = true, b_hospital = true, tower = true,
                         space_turret = true, b_priest_tower = true}
-    local byType = {}
+    -- Read the roster once. Scanning the whole player for each
+    -- building class can exhaust the turn in a large town.
+    local byType, plots = {}, 0
     for _, id in ipairs(ai.units{}) do
         local u = R.unit(id)
         if u ~= nil then
             byType[u.type] = (byType[u.type] or 0) + 1
+            if u.type == farm_type and not u.built then plots = plots + 1 end
         end
     end
     for ty, n in pairs(byType) do
@@ -4875,7 +5049,7 @@ local function unit_counts(view, memory)
             end
         end
     end
-    return counts
+    return counts, byType, plots
 end
 
 local function check_building_counts(view, memory)
@@ -4884,7 +5058,7 @@ local function check_building_counts(view, memory)
     if not civ.counts_enabled then
         return
     end
-    local counts = unit_counts(view, memory)
+    local counts, owned, unfinished = unit_counts(view, civ.farm_type)
     local d = t.difficulty
     local b = t.behavior
     for _, e in ipairs(T.COUNTED) do
@@ -4917,22 +5091,13 @@ local function check_building_counts(view, memory)
                 if class == C.dock and wanted > 2 and t.personality.coast_fishing then
                     wanted = 2
                 end
-                local have, other = 0, 0
+                local have, other = owned[class] or 0, 0
                 if e.farm then
                     if R.state(memory).uses_fishing then
                         have = wanted
                     else
-                        for _, id in ipairs(ai.units{type = class}) do
-                            local u = R.unit(id)
-                            if u ~= nil and u.built then
-                                have = have + 1
-                            else
-                                other = other + 1
-                            end
-                        end
+                        have, other = have - unfinished, unfinished
                     end
-                else
-                    have = #ai.units{type = class}
                 end
                 local build = 0
                 if e.military then
@@ -5116,6 +5281,7 @@ local function fill_garrison(view, memory, id)
     local ids, blocked = {}, false
     local function can_enter(c)
         if not D.can_join(c.id, "garrison", id) then return false end
+        if R.clearing_exit(memory.rm, c) then return false end
         if not ai.reach(c.x, c.y, u.x, u.y) then return false end
         if not R.travel_clear(memory, c, u, "garrison", true) then
             blocked = true
@@ -5511,12 +5677,16 @@ function P.prepare_age(view, memory, needs)
         civ.schedule_advance = false
     end
     catch_up(view, memory)
+    clear_finished_advances(view, memory, memory.rs)
     -- An unpaid advance survives loss of the town. The research pass
     -- can start it at a new producer without reserving its cost again.
-    -- Only a paid order went away with the last producer.
+    -- Permission can reopen while a town is still producing the age.
+    -- Retry only when no producer has the order left.
     if memory.rs and memory.rs.pending == view.epoch + 1 then
         civ.advancing = true
-    elseif civ.advancing and not has_epoch_producer() then
+    elseif civ.advancing and (not has_epoch_producer() or ai.tech_allowed(view.epoch + 1)
+            and not still_advancing(view.epoch + 1)) then
+        print(string.format("classic_lua epoch.interrupted to=%d", view.epoch + 1))
         civ.advancing = false
         civ.schedule_advance = true
     end

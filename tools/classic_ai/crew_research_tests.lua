@@ -282,6 +282,56 @@ for _, why in ipairs({"gone", "expired", "old", "alert", "obsolete"}) do
     assert(not view.mining_cost and #paid == 0, why)
 end
 
+-- Outside the initial window a second full crew, a standing guard
+-- and enough of both deposits can still protect one purchase.
+local function working_mines()
+    bronze()
+    memory.civ.epoch_t = view.time - 120000
+    rm.lists.gold, view.army_count = ids(12), 12
+    view.income.food, view.income.wood = 150, 100
+end
+working_mines()
+run()
+assert(view.mining_cost == techs[gold].cost and #paid == 0)
+run(14999)
+assert(view.mining_cost == techs[gold].cost)
+view.stock.wood = 100
+run(1)
+assert(#paid == 1 and paid[1] == gold and not view.mining_cost)
+run(1)
+assert(not view.mining_cost)
+
+-- A cached price from the first two minutes cannot roll over into a
+-- longer hold without a fresh review.
+working_mines()
+memory.civ.epoch_t = view.time - 119000
+run()
+assert(view.mining_cost)
+run(1000)
+assert(not view.mining_cost)
+run(4000)
+assert(view.mining_cost)
+
+for _, why in ipairs({"food", "wood", "crew", "guard", "advance", "alert", "store", "queued", "paid", "denied"}) do
+    working_mines()
+    run()
+    assert(view.mining_cost)
+    if why == "food" then view.income.food = 149
+    elseif why == "wood" then view.income.wood = 99
+    elseif why == "crew" then rm.lists.gold[12] = nil
+    elseif why == "guard" then view.army_count = 11
+    elseif why == "advance" then rs.pending = view.epoch + 1
+    elseif why == "alert" then memory.dispatch = {alert=view.time+20000, time=view.time}
+    elseif why == "store" then producers = {}
+    elseif why == "queued" then rs.ids[4][1] = gold
+    elseif why == "paid" then techs[gold].researched = true
+    elseif why == "denied" then denied[gold] = true end
+    run(1)
+    assert(not view.mining_cost, why)
+    run(15000)
+    assert(not view.mining_cost and #paid == 0, why)
+end
+
 -- With defenders in place, allow a paid metal tool even under
 -- pressure. No savings or lower-priority spending during the alert.
 for _, soldiers in ipairs({11,12}) do

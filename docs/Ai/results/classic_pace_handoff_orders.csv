@@ -1,0 +1,311 @@
+variant,ms,message
+went1413,6710498,next next.cmd move n=38 a=70 b=73 ids=a8b7db70 first=16780125 result=ok reason=none
+went1413,6710498,"army.raid sent=38 enemy=2 town=65,33 pool=2 guns=0"
+went1413,6731018,next next.cmd move n=38 a=66 b=58 ids=a8b7db70 first=16780125 result=ok reason=none
+went1413,6741278,next next.cmd move n=38 a=66 b=58 ids=a8b7db70 first=16780125 result=ok reason=none
+went1413,6744356,next next.cmd move n=38 a=70 b=54 ids=a8b7db70 first=16780125 result=ok reason=none
+went1413,6754616,next next.cmd move n=38 a=70 b=50 ids=a8b7db70 first=16780125 result=ok reason=none
+went1413,6759746,next next.cmd move n=38 a=66 b=44 ids=a8b7db70 first=16780125 result=ok reason=none
+went1413,6772058,next next.cmd move n=38 a=70 b=54 ids=a8b7db70 first=16780125 result=ok reason=none
+went1413,6774110,next next.cmd move n=38 a=74 b=50 ids=a8b7db70 first=16780125 result=ok reason=none
+went1413,6781292,next next.cmd move n=38 a=74 b=42 ids=a8b7db70 first=16780125 result=ok reason=none
+went1413,6790526,next next.cmd move n=38 a=65 b=33 ids=a8b7db70 first=16780125 result=ok reason=none
+went1413,6797708,next next.cmd move n=38 a=56 b=29 ids=a8b7db70 first=16780125 result=ok reason=none
+went1413,6807968,next next.cmd move n=38 a=54 b=27 ids=a8b7db70 first=16780125 result=ok reason=none
+went1413,6828488,next next.cmd move n=38 a=55 b=18 ids=a8b7db70 first=16780125 result=ok reason=none
+went1413,6837722,next next.cmd move n=38 a=70 b=34 ids=a8b7db70 first=16780125 result=ok reason=none
+went1413,6838748,army.raid escape id=25 units=38
+went1413,6847982,next next.cmd move n=38 a=70 b=34 ids=a8b7db70 first=16780125 result=ok reason=none
+went1413,6858242,next next.cmd move n=38 a=70 b=34 ids=a8b7db70 first=16780125 result=ok reason=none
+went1413,6868502,next next.cmd move n=37 a=70 b=34 ids=1d0e4864 first=16780125 result=ok reason=none
+went1413,6878762,next next.cmd move n=36 a=70 b=34 ids=0cdf1c23 first=16780125 result=ok reason=none
+went1413,6889022,next next.cmd move n=34 a=70 b=34 ids=aeea42da first=16780125 result=ok reason=none
+went1413,6899282,next next.cmd move n=33 a=70 b=34 ids=3716608b first=16780125 result=ok reason=none
+went1413,6900308,army.raid done ms=189810 sent=38 back=33 why=fled task=retreat
+went1413,6900308,next next.cmd move n=24 a=69 b=76 ids=ddab824a first=16781315 result=ok reason=none
+went1413,6905438,next next.cmd move n=38 a=67 b=73 ids=bf6ebf2a first=16778400 result=ok reason=none
+went1413,6905438,"army.raid sent=38 enemy=2 town=55,18 pool=2 guns=0"
+went1413,6910568,next next.cmd move n=24 a=68 b=75 ids=ddab824a first=16781315 result=ok reason=none
+went1413,6920828,next next.cmd move n=24 a=68 b=75 ids=ddab824a first=16781315 result=ok reason=none
+went1413,6925958,next next.cmd move n=38 a=66 b=54 ids=bf6ebf2a first=16778400 result=ok reason=none
+went1413,6931088,next next.cmd move n=24 a=68 b=74 ids=ddab824a first=16781315 result=ok reason=none
+went1413,6936218,next next.cmd move n=38 a=66 b=54 ids=bf6ebf2a first=16778400 result=ok reason=none
+went1413,6940322,next next.cmd move n=38 a=74 b=46 ids=bf6ebf2a first=16778400 result=ok reason=none
+went1413,6941348,next next.cmd move n=23 a=68 b=75 ids=7ad752da first=16781315 result=ok reason=none
+went1413,6950582,next next.cmd move n=38 a=74 b=46 ids=bf6ebf2a first=16778400 result=ok reason=none
+went1413,6951608,next next.cmd move n=22 a=68 b=77 ids=30391fbc first=16781315 result=ok reason=none
+went1413,6956738,next next.cmd move n=38 a=69 b=40 ids=bf6ebf2a first=16778400 result=ok reason=none
+went1413,6961868,next next.cmd move n=21 a=69 b=79 ids=a09428f5 first=16781315 result=ok reason=none
+went1413,6966998,next next.cmd move n=38 a=70 b=38 ids=bf6ebf2a first=16778400 result=ok reason=none
+went1413,6972128,next next.cmd move n=21 a=69 b=79 ids=a09428f5 first=16781315 result=ok reason=none
+went1413,6977258,next next.cmd move n=29 a=56 b=85 ids=41d5ab34 first=16780747 result=ok reason=none
+went1413,6977258,next next.cmd move n=38 a=70 b=38 ids=bf6ebf2a first=16778400 result=ok reason=none
+went1413,6982388,next next.cmd move n=21 a=69 b=79 ids=a09428f5 first=16781315 result=ok reason=none
+went1413,6984440,next next.cmd move n=35 a=70 b=38 ids=acd57335 first=16778400 result=ok reason=none
+went1413,6985466,next next.cmd move n=29 a=52 b=87 ids=41d5ab34 first=16780747 result=ok reason=none
+went1413,6992648,next next.cmd move n=29 a=48 b=89 ids=41d5ab34 first=16780747 result=ok reason=none
+went1413,6992648,next next.cmd move n=21 a=69 b=79 ids=a09428f5 first=16781315 result=ok reason=none
+went1413,6999830,next next.cmd move n=29 a=44 b=91 ids=41d5ab34 first=16780747 result=ok reason=none
+went1413,6999830,next next.cmd move n=35 a=70 b=42 ids=acd57335 first=16778400 result=ok reason=none
+went1413,7002908,next next.cmd move n=21 a=69 b=79 ids=a09428f5 first=16781315 result=ok reason=none
+went1413,7010090,next next.cmd move n=29 a=44 b=92 ids=41d5ab34 first=16780747 result=ok reason=none
+went1413,7013168,next next.cmd move n=20 a=69 b=79 ids=949d1561 first=16781315 result=ok reason=none
+went1413,7023428,next next.cmd move n=20 a=69 b=79 ids=949d1561 first=16781315 result=ok reason=none
+went1413,7030610,next next.cmd move n=34 a=66 b=50 ids=b5296fb9 first=16778400 result=ok reason=none
+went1413,7033688,army.raid escape id=28 units=34
+went1413,7033688,next next.cmd move n=19 a=69 b=79 ids=d1e5bbb9 first=16781315 result=ok reason=none
+went1413,7040870,next next.cmd move n=32 a=66 b=50 ids=7d2caa5f first=16778400 result=ok reason=none
+went1413,7043948,next next.cmd move n=19 a=69 b=79 ids=d1e5bbb9 first=16781315 result=ok reason=none
+went1413,7044974,next next.cmd move n=32 a=65 b=60 ids=7d2caa5f first=16778400 result=ok reason=none
+went1413,7055234,next next.cmd move n=32 a=65 b=65 ids=7d2caa5f first=16778400 result=ok reason=none
+went1413,7064468,next next.cmd move n=32 a=65 b=70 ids=7d2caa5f first=16778400 result=ok reason=none
+went1413,7072676,next next.cmd move n=32 a=66 b=74 ids=7d2caa5f first=16778400 result=ok reason=none
+went1413,7082936,next next.cmd move n=32 a=66 b=74 ids=7d2caa5f first=16778400 result=ok reason=none
+went1413,7093196,next next.cmd move n=32 a=66 b=74 ids=7d2caa5f first=16778400 result=ok reason=none
+went1413,7095248,army.raid done ms=189810 sent=38 back=32 why=fled task=retreat
+went1413,7100378,next next.cmd move n=38 a=67 b=70 ids=297159a1 first=16781750 result=ok reason=none
+went1413,7100378,"army.raid sent=38 enemy=2 town=55,18 pool=2 guns=0"
+went1413,7106534,next next.cmd move n=38 a=66 b=54 ids=297159a1 first=16781750 result=ok reason=none
+went1413,7116794,next next.cmd move n=38 a=66 b=50 ids=297159a1 first=16781750 result=ok reason=none
+went1413,7127054,next next.cmd move n=38 a=66 b=50 ids=297159a1 first=16781750 result=ok reason=none
+went1413,7136288,next next.cmd move n=38 a=70 b=46 ids=297159a1 first=16781750 result=ok reason=none
+went1413,7154756,next next.cmd move n=38 a=68 b=32 ids=297159a1 first=16781750 result=ok reason=none
+went1413,7197848,next next.cmd move n=35 a=66 b=50 ids=499356f8 first=16781750 result=ok reason=none
+last1413,6710498,next next.cmd move n=38 a=70 b=73 ids=a8b7db70 first=16780125 result=ok reason=none
+last1413,6710498,"army.raid sent=38 enemy=2 town=65,33 pool=2 guns=0"
+last1413,6731018,next next.cmd move n=38 a=66 b=58 ids=a8b7db70 first=16780125 result=ok reason=none
+last1413,6741278,next next.cmd move n=38 a=66 b=58 ids=a8b7db70 first=16780125 result=ok reason=none
+last1413,6744356,next next.cmd move n=38 a=70 b=54 ids=a8b7db70 first=16780125 result=ok reason=none
+last1413,6754616,next next.cmd move n=38 a=70 b=50 ids=a8b7db70 first=16780125 result=ok reason=none
+last1413,6759746,next next.cmd move n=38 a=66 b=44 ids=a8b7db70 first=16780125 result=ok reason=none
+last1413,6772058,next next.cmd move n=38 a=70 b=54 ids=a8b7db70 first=16780125 result=ok reason=none
+last1413,6774110,next next.cmd move n=38 a=74 b=50 ids=a8b7db70 first=16780125 result=ok reason=none
+last1413,6781292,next next.cmd move n=38 a=74 b=42 ids=a8b7db70 first=16780125 result=ok reason=none
+last1413,6790526,next next.cmd move n=38 a=65 b=33 ids=a8b7db70 first=16780125 result=ok reason=none
+last1413,6797708,next next.cmd move n=38 a=56 b=29 ids=a8b7db70 first=16780125 result=ok reason=none
+last1413,6807968,next next.cmd move n=38 a=54 b=27 ids=a8b7db70 first=16780125 result=ok reason=none
+last1413,6828488,next next.cmd move n=38 a=55 b=18 ids=a8b7db70 first=16780125 result=ok reason=none
+last1413,6837722,next next.cmd move n=38 a=70 b=34 ids=a8b7db70 first=16780125 result=ok reason=none
+last1413,6838748,army.raid escape id=25 units=38
+last1413,6847982,next next.cmd move n=38 a=70 b=34 ids=a8b7db70 first=16780125 result=ok reason=none
+last1413,6858242,next next.cmd move n=38 a=70 b=34 ids=a8b7db70 first=16780125 result=ok reason=none
+last1413,6868502,next next.cmd move n=37 a=70 b=34 ids=1d0e4864 first=16780125 result=ok reason=none
+last1413,6878762,next next.cmd move n=36 a=70 b=34 ids=0cdf1c23 first=16780125 result=ok reason=none
+last1413,6889022,next next.cmd move n=34 a=70 b=34 ids=aeea42da first=16780125 result=ok reason=none
+last1413,6899282,next next.cmd move n=33 a=70 b=34 ids=3716608b first=16780125 result=ok reason=none
+last1413,6900308,army.raid done ms=189810 sent=38 back=33 why=fled task=retreat
+last1413,6900308,next next.cmd move n=33 a=69 b=79 ids=3716608b first=16780125 result=ok reason=none
+last1413,6900308,"raid.home id=25 n=33 at=67,28 home=69,79 result=ok"
+last1413,6900308,next next.cmd move n=24 a=69 b=76 ids=ddab824a first=16781315 result=ok reason=none
+last1413,6905438,next next.cmd move n=38 a=67 b=73 ids=e9480032 first=16778400 result=ok reason=none
+last1413,6905438,"army.raid sent=38 enemy=2 town=55,18 pool=2 guns=0"
+last1413,6910568,next next.cmd move n=24 a=68 b=75 ids=ddab824a first=16781315 result=ok reason=none
+last1413,6920828,next next.cmd move n=24 a=68 b=75 ids=ddab824a first=16781315 result=ok reason=none
+last1413,6925958,next next.cmd move n=38 a=66 b=50 ids=e9480032 first=16778400 result=ok reason=none
+last1413,6931088,next next.cmd move n=24 a=68 b=74 ids=ddab824a first=16781315 result=ok reason=none
+last1413,6936218,next next.cmd move n=37 a=66 b=50 ids=29e5bb01 first=16778400 result=ok reason=none
+last1413,6941348,next next.cmd move n=24 a=68 b=75 ids=ddab824a first=16781315 result=ok reason=none
+last1413,6946478,next next.cmd move n=37 a=66 b=50 ids=29e5bb01 first=16778400 result=ok reason=none
+last1413,6950582,next next.cmd move n=37 a=70 b=46 ids=29e5bb01 first=16778400 result=ok reason=none
+last1413,6951608,next next.cmd move n=24 a=68 b=74 ids=ddab824a first=16781315 result=ok reason=none
+last1413,6960842,next next.cmd move n=37 a=70 b=46 ids=29e5bb01 first=16778400 result=ok reason=none
+last1413,6961868,next next.cmd move n=24 a=68 b=74 ids=ddab824a first=16781315 result=ok reason=none
+last1413,6968024,next next.cmd move n=37 a=70 b=38 ids=29e5bb01 first=16778400 result=ok reason=none
+last1413,6972128,next next.cmd move n=24 a=68 b=74 ids=ddab824a first=16781315 result=ok reason=none
+last1413,6977258,next next.cmd move n=29 a=56 b=85 ids=41d5ab34 first=16780747 result=ok reason=none
+last1413,6982388,next next.cmd move n=22 a=68 b=77 ids=d2fe7ee5 first=16781315 result=ok reason=none
+last1413,6985466,next next.cmd move n=29 a=52 b=87 ids=41d5ab34 first=16780747 result=ok reason=none
+last1413,6987518,next next.cmd move n=36 a=70 b=42 ids=9a77586f first=16778400 result=ok reason=none
+last1413,6992648,next next.cmd move n=22 a=68 b=78 ids=d2fe7ee5 first=16781315 result=ok reason=none
+last1413,6993674,next next.cmd move n=29 a=47 b=89 ids=41d5ab34 first=16780747 result=ok reason=none
+last1413,6997778,next next.cmd move n=36 a=70 b=38 ids=9a77586f first=16778400 result=ok reason=none
+last1413,6998804,next next.cmd move n=36 a=65 b=33 ids=9a77586f first=16778400 result=ok reason=none
+last1413,7002908,next next.cmd move n=29 a=44 b=92 ids=41d5ab34 first=16780747 result=ok reason=none
+last1413,7002908,next next.cmd move n=22 a=69 b=79 ids=d2fe7ee5 first=16781315 result=ok reason=none
+last1413,7009064,next next.cmd move n=36 a=65 b=33 ids=9a77586f first=16778400 result=ok reason=none
+last1413,7013168,army.raid done ms=107730 sent=38 back=36 why=nowhere task=raid
+last1413,7013168,next next.cmd move n=29 a=44 b=92 ids=41d5ab34 first=16780747 result=ok reason=none
+last1413,7013168,next next.cmd move n=22 a=69 b=79 ids=d2fe7ee5 first=16781315 result=ok reason=none
+last1413,7018298,next next.cmd move n=40 a=68 b=56 ids=20d17c98 first=16780136 result=ok reason=none
+last1413,7023428,next next.cmd move n=22 a=69 b=79 ids=d2fe7ee5 first=16781315 result=ok reason=none
+last1413,7028558,next next.cmd move n=40 a=68 b=57 ids=20d17c98 first=16780136 result=ok reason=none
+last1413,7033688,next next.cmd move n=22 a=69 b=79 ids=d2fe7ee5 first=16781315 result=ok reason=none
+last1413,7038818,next next.cmd move n=40 a=68 b=58 ids=20d17c98 first=16780136 result=ok reason=none
+last1413,7043948,next next.cmd move n=22 a=69 b=79 ids=d2fe7ee5 first=16781315 result=ok reason=none
+last1413,7049078,next next.cmd move n=40 a=67 b=59 ids=20d17c98 first=16780136 result=ok reason=none
+last1413,7054208,next next.cmd move n=22 a=69 b=79 ids=d2fe7ee5 first=16781315 result=ok reason=none
+last1413,7059338,next next.cmd move n=40 a=67 b=60 ids=20d17c98 first=16780136 result=ok reason=none
+last1413,7064468,next next.cmd move n=22 a=69 b=79 ids=d2fe7ee5 first=16781315 result=ok reason=none
+last1413,7074728,next next.cmd move n=38 a=68 b=48 ids=fa070d4d first=16780136 result=ok reason=none
+last1413,7074728,"army.raid sent=38 enemy=2 town=55,18 pool=2 guns=0"
+last1413,7074728,next next.cmd move n=22 a=69 b=79 ids=d2fe7ee5 first=16781315 result=ok reason=none
+last1413,7077806,next next.cmd move n=38 a=70 b=42 ids=fa070d4d first=16780136 result=ok reason=none
+last1413,7079858,next next.cmd move n=38 a=69 b=32 ids=fa070d4d first=16780136 result=ok reason=none
+last1413,7084988,next next.cmd move n=23 a=69 b=79 ids=c480ef51 first=16781315 result=ok reason=none
+last1413,7090118,next next.cmd move n=38 a=69 b=28 ids=fa070d4d first=16780136 result=ok reason=none
+last1413,7095248,next next.cmd move n=22 a=69 b=79 ids=bb7de0d6 first=16781315 result=ok reason=none
+last1413,7097300,next next.cmd move n=38 a=70 b=26 ids=fa070d4d first=16780136 result=ok reason=none
+last1413,7105508,next next.cmd move n=21 a=69 b=79 ids=0b244886 first=16781315 result=ok reason=none
+last1413,7115768,next next.cmd move n=21 a=69 b=79 ids=0b244886 first=16781315 result=ok reason=none
+last1413,7125002,next next.cmd move n=38 a=70 b=34 ids=fa070d4d first=16780136 result=ok reason=none
+last1413,7133210,next next.cmd move n=38 a=70 b=38 ids=fa070d4d first=16780136 result=ok reason=none
+last1413,7136288,army.raid escape id=29 units=37
+last1413,7137314,next next.cmd move n=37 a=68 b=49 ids=cd4e761f first=16780136 result=ok reason=none
+last1413,7147574,next next.cmd move n=37 a=69 b=52 ids=cd4e761f first=16780136 result=ok reason=none
+last1413,7157834,next next.cmd move n=37 a=70 b=54 ids=cd4e761f first=16780136 result=ok reason=none
+last1413,7167068,army.raid done ms=92340 sent=38 back=37 why=fled task=retreat
+last1413,7172198,next next.cmd move n=40 a=69 b=73 ids=760e29a5 first=16777810 result=ok reason=none
+last1413,7182458,next next.cmd move n=40 a=69 b=76 ids=760e29a5 first=16777810 result=ok reason=none
+last1413,7192718,next next.cmd move n=40 a=69 b=79 ids=760e29a5 first=16777810 result=ok reason=none
+last1413,7197848,next next.cmd move n=38 a=69 b=67 ids=5d21c3d6 first=16777810 result=ok reason=none
+last1413,7197848,"army.raid sent=38 enemy=2 town=55,18 pool=2 guns=0"
+hold1419,6710498,next next.cmd move n=38 a=70 b=73 ids=a8b7db70 first=16780125 result=ok reason=none
+hold1419,6710498,"army.raid sent=38 enemy=2 town=65,33 pool=2 guns=0"
+hold1419,6731018,next next.cmd move n=38 a=66 b=58 ids=a8b7db70 first=16780125 result=ok reason=none
+hold1419,6741278,next next.cmd move n=38 a=66 b=58 ids=a8b7db70 first=16780125 result=ok reason=none
+hold1419,6744356,next next.cmd move n=38 a=70 b=54 ids=a8b7db70 first=16780125 result=ok reason=none
+hold1419,6754616,next next.cmd move n=38 a=70 b=50 ids=a8b7db70 first=16780125 result=ok reason=none
+hold1419,6759746,next next.cmd move n=38 a=66 b=44 ids=a8b7db70 first=16780125 result=ok reason=none
+hold1419,6772058,next next.cmd move n=38 a=70 b=54 ids=a8b7db70 first=16780125 result=ok reason=none
+hold1419,6774110,next next.cmd move n=38 a=74 b=50 ids=a8b7db70 first=16780125 result=ok reason=none
+hold1419,6781292,next next.cmd move n=38 a=74 b=42 ids=a8b7db70 first=16780125 result=ok reason=none
+hold1419,6790526,next next.cmd move n=38 a=65 b=33 ids=a8b7db70 first=16780125 result=ok reason=none
+hold1419,6797708,next next.cmd move n=38 a=56 b=29 ids=a8b7db70 first=16780125 result=ok reason=none
+hold1419,6807968,next next.cmd move n=38 a=54 b=27 ids=a8b7db70 first=16780125 result=ok reason=none
+hold1419,6828488,next next.cmd move n=38 a=55 b=18 ids=a8b7db70 first=16780125 result=ok reason=none
+hold1419,6837722,next next.cmd move n=38 a=70 b=34 ids=a8b7db70 first=16780125 result=ok reason=none
+hold1419,6838748,army.raid escape id=25 units=38
+hold1419,6847982,next next.cmd move n=38 a=70 b=34 ids=a8b7db70 first=16780125 result=ok reason=none
+hold1419,6858242,next next.cmd move n=38 a=70 b=34 ids=a8b7db70 first=16780125 result=ok reason=none
+hold1419,6868502,next next.cmd move n=37 a=70 b=34 ids=1d0e4864 first=16780125 result=ok reason=none
+hold1419,6878762,next next.cmd move n=36 a=70 b=34 ids=0cdf1c23 first=16780125 result=ok reason=none
+hold1419,6889022,next next.cmd move n=34 a=70 b=34 ids=aeea42da first=16780125 result=ok reason=none
+hold1419,6899282,next next.cmd move n=33 a=70 b=34 ids=3716608b first=16780125 result=ok reason=none
+hold1419,6900308,"raid.hold id=25 n=33 at=67,28"
+hold1419,6900308,next next.cmd move n=33 a=69 b=79 ids=3716608b first=16780125 result=ok reason=none
+hold1419,6910568,next next.cmd move n=32 a=69 b=79 ids=94b5e0bc first=16780125 result=ok reason=none
+hold1419,6920828,next next.cmd move n=32 a=69 b=79 ids=94b5e0bc first=16780125 result=ok reason=none
+hold1419,6931088,next next.cmd move n=32 a=69 b=79 ids=94b5e0bc first=16780125 result=ok reason=none
+hold1419,6941348,next next.cmd move n=32 a=69 b=79 ids=94b5e0bc first=16780125 result=ok reason=none
+hold1419,6951608,next next.cmd move n=32 a=69 b=79 ids=94b5e0bc first=16780125 result=ok reason=none
+hold1419,6961868,next next.cmd move n=32 a=69 b=79 ids=94b5e0bc first=16780125 result=ok reason=none
+hold1419,6972128,army.raid done ms=261630 sent=38 back=32 why=fled task=retreat
+hold1419,6977258,next next.cmd move n=38 a=69 b=74 ids=74672a46 first=16778400 result=ok reason=none
+hold1419,6977258,"army.raid sent=38 enemy=2 town=55,18 pool=2 guns=0"
+hold1419,6977258,next next.cmd move n=29 a=56 b=71 ids=41d5ab34 first=16780747 result=ok reason=none
+hold1419,6987518,next next.cmd move n=29 a=53 b=69 ids=41d5ab34 first=16780747 result=ok reason=none
+hold1419,6997778,next next.cmd move n=29 a=55 b=67 ids=41d5ab34 first=16780747 result=ok reason=none
+hold1419,6997778,next next.cmd move n=38 a=62 b=62 ids=74672a46 first=16778400 result=ok reason=none
+hold1419,7008038,next next.cmd move n=29 a=51 b=66 ids=41d5ab34 first=16780747 result=ok reason=none
+hold1419,7008038,next next.cmd move n=38 a=62 b=62 ids=74672a46 first=16778400 result=ok reason=none
+hold1419,7010090,next next.cmd move n=38 a=52 b=62 ids=74672a46 first=16778400 result=ok reason=none
+hold1419,7017272,next next.cmd move n=29 a=47 b=65 ids=41d5ab34 first=16780747 result=ok reason=none
+hold1419,7018298,next next.cmd move n=17 a=69 b=79 ids=eb443ce1 first=16781099 result=ok reason=none
+hold1419,7020350,next next.cmd move n=38 a=50 b=62 ids=74672a46 first=16778400 result=ok reason=none
+hold1419,7027532,next next.cmd move n=29 a=44 b=66 ids=41d5ab34 first=16780747 result=ok reason=none
+hold1419,7028558,next next.cmd move n=17 a=69 b=79 ids=eb443ce1 first=16781099 result=ok reason=none
+hold1419,7030610,next next.cmd move n=38 a=50 b=62 ids=74672a46 first=16778400 result=ok reason=none
+hold1419,7040870,next next.cmd move n=38 a=50 b=62 ids=74672a46 first=16778400 result=ok reason=none
+hold1419,7051130,next next.cmd move n=37 a=50 b=62 ids=41251ed4 first=16778400 result=ok reason=none
+hold1419,7059338,next next.cmd move n=37 a=62 b=58 ids=41251ed4 first=16778400 result=ok reason=none
+hold1419,7070624,next next.cmd move n=37 a=54 b=62 ids=41251ed4 first=16778400 result=ok reason=none
+hold1419,7074728,army.raid escape id=28 units=37
+hold1419,7080884,next next.cmd move n=37 a=54 b=62 ids=41251ed4 first=16778400 result=ok reason=none
+hold1419,7091144,next next.cmd move n=36 a=54 b=62 ids=b31a7164 first=16778400 result=ok reason=none
+hold1419,7101404,next next.cmd move n=33 a=54 b=62 ids=7c1615b0 first=16778400 result=ok reason=none
+hold1419,7103456,next next.cmd move n=32 a=62 b=69 ids=dd7b8080 first=16778400 result=ok reason=none
+hold1419,7112690,next next.cmd move n=31 a=65 b=72 ids=da277ae5 first=16778400 result=ok reason=none
+hold1419,7120898,army.raid done ms=143640 sent=38 back=31 why=fled task=retreat
+hold1419,7126028,next next.cmd move n=40 a=69 b=79 ids=65232297 first=16781099 result=ok reason=none
+hold1419,7136288,next next.cmd move n=38 a=69 b=73 ids=7cd29f64 first=16781099 result=ok reason=none
+hold1419,7136288,"army.raid sent=38 enemy=2 town=45,55 pool=2 guns=0"
+hold1419,7137314,next next.cmd move n=38 a=58 b=62 ids=7cd29f64 first=16781099 result=ok reason=none
+hold1419,7146548,next next.cmd move n=19 a=69 b=79 ids=8b1a8aca first=16781235 result=ok reason=none
+hold1419,7147574,next next.cmd move n=38 a=58 b=62 ids=7cd29f64 first=16781099 result=ok reason=none
+hold1419,7156808,next next.cmd move n=19 a=69 b=79 ids=8b1a8aca first=16781235 result=ok reason=none
+hold1419,7157834,next next.cmd move n=38 a=58 b=62 ids=7cd29f64 first=16781099 result=ok reason=none
+hold1419,7165016,next next.cmd move n=38 a=48 b=61 ids=7cd29f64 first=16781099 result=ok reason=none
+hold1419,7167068,next next.cmd move n=19 a=69 b=79 ids=8b1a8aca first=16781235 result=ok reason=none
+hold1419,7168094,next next.cmd move n=38 a=54 b=62 ids=7cd29f64 first=16781099 result=ok reason=none
+hold1419,7178354,next next.cmd move n=38 a=54 b=62 ids=7cd29f64 first=16781099 result=ok reason=none
+hold1419,7187588,next next.cmd move n=38 a=54 b=62 ids=7cd29f64 first=16781099 result=ok reason=none
+hold1419,7191692,next next.cmd move n=35 a=54 b=62 ids=ba1ad4e5 first=16781099 result=ok reason=none
+relay1433,6710498,next next.cmd move n=38 a=70 b=73 ids=a8b7db70 first=16780125 result=ok reason=none
+relay1433,6710498,"army.raid sent=38 enemy=2 town=65,33 pool=2 guns=0"
+relay1433,6731018,next next.cmd move n=38 a=66 b=58 ids=a8b7db70 first=16780125 result=ok reason=none
+relay1433,6741278,next next.cmd move n=38 a=66 b=58 ids=a8b7db70 first=16780125 result=ok reason=none
+relay1433,6744356,next next.cmd move n=38 a=70 b=54 ids=a8b7db70 first=16780125 result=ok reason=none
+relay1433,6754616,next next.cmd move n=38 a=70 b=50 ids=a8b7db70 first=16780125 result=ok reason=none
+relay1433,6759746,next next.cmd move n=38 a=66 b=44 ids=a8b7db70 first=16780125 result=ok reason=none
+relay1433,6772058,next next.cmd move n=38 a=70 b=54 ids=a8b7db70 first=16780125 result=ok reason=none
+relay1433,6774110,next next.cmd move n=38 a=74 b=50 ids=a8b7db70 first=16780125 result=ok reason=none
+relay1433,6781292,next next.cmd move n=38 a=74 b=42 ids=a8b7db70 first=16780125 result=ok reason=none
+relay1433,6790526,next next.cmd move n=38 a=65 b=33 ids=a8b7db70 first=16780125 result=ok reason=none
+relay1433,6797708,next next.cmd move n=38 a=56 b=29 ids=a8b7db70 first=16780125 result=ok reason=none
+relay1433,6807968,next next.cmd move n=38 a=54 b=27 ids=a8b7db70 first=16780125 result=ok reason=none
+relay1433,6828488,next next.cmd move n=38 a=55 b=18 ids=a8b7db70 first=16780125 result=ok reason=none
+relay1433,6837722,next next.cmd move n=38 a=70 b=34 ids=a8b7db70 first=16780125 result=ok reason=none
+relay1433,6838748,army.raid escape id=25 units=38
+relay1433,6847982,next next.cmd move n=38 a=70 b=34 ids=a8b7db70 first=16780125 result=ok reason=none
+relay1433,6858242,next next.cmd move n=38 a=70 b=34 ids=a8b7db70 first=16780125 result=ok reason=none
+relay1433,6868502,next next.cmd move n=37 a=70 b=34 ids=1d0e4864 first=16780125 result=ok reason=none
+relay1433,6878762,next next.cmd move n=36 a=70 b=34 ids=0cdf1c23 first=16780125 result=ok reason=none
+relay1433,6889022,next next.cmd move n=34 a=70 b=34 ids=aeea42da first=16780125 result=ok reason=none
+relay1433,6899282,next next.cmd move n=33 a=70 b=34 ids=3716608b first=16780125 result=ok reason=none
+relay1433,6900308,"raid.hold id=25 n=33 at=67,28"
+relay1433,6900308,army.raid done ms=189810 sent=38 back=33 why=fled task=retreat
+relay1433,6900308,next next.cmd move n=33 a=69 b=79 ids=3716608b first=16780125 result=ok reason=none
+relay1433,6905438,next next.cmd move n=23 a=68 b=77 ids=02dc9564 first=16778400 result=ok reason=none
+relay1433,6905438,"army.raid sent=23 enemy=2 town=55,18 pool=2 guns=0"
+relay1433,6905438,next next.cmd move n=23 a=66 b=62 ids=02dc9564 first=16778400 result=ok reason=none
+relay1433,6910568,next next.cmd move n=32 a=69 b=79 ids=94b5e0bc first=16780125 result=ok reason=none
+relay1433,6915698,next next.cmd move n=23 a=66 b=57 ids=02dc9564 first=16778400 result=ok reason=none
+relay1433,6920828,next next.cmd move n=32 a=69 b=79 ids=94b5e0bc first=16780125 result=ok reason=none
+relay1433,6925958,next next.cmd move n=23 a=66 b=53 ids=02dc9564 first=16778400 result=ok reason=none
+relay1433,6931088,next next.cmd move n=32 a=69 b=79 ids=94b5e0bc first=16780125 result=ok reason=none
+relay1433,6936218,next next.cmd move n=23 a=52 b=62 ids=02dc9564 first=16778400 result=ok reason=none
+relay1433,6941348,next next.cmd move n=32 a=69 b=79 ids=94b5e0bc first=16780125 result=ok reason=none
+relay1433,6946478,next next.cmd move n=23 a=50 b=62 ids=02dc9564 first=16778400 result=ok reason=none
+relay1433,6951608,next next.cmd move n=31 a=69 b=79 ids=3a610c4b first=16780125 result=ok reason=none
+relay1433,6959816,next next.cmd move n=23 a=50 b=62 ids=02dc9564 first=16778400 result=ok reason=none
+relay1433,6961868,next next.cmd move n=31 a=69 b=79 ids=3a610c4b first=16780125 result=ok reason=none
+relay1433,6970076,next next.cmd move n=23 a=50 b=62 ids=02dc9564 first=16778400 result=ok reason=none
+relay1433,6972128,next next.cmd move n=26 a=69 b=79 ids=29af1827 first=16780125 result=ok reason=none
+relay1433,6974180,next next.cmd move n=23 a=50 b=62 ids=02dc9564 first=16778400 result=ok reason=none
+relay1433,6977258,next next.cmd move n=29 a=56 b=85 ids=41d5ab34 first=16780747 result=ok reason=none
+relay1433,6977258,next next.cmd move n=26 a=69 b=79 ids=417db5c9 first=16781470 result=ok reason=none
+relay1433,6984440,next next.cmd move n=23 a=50 b=62 ids=02dc9564 first=16778400 result=ok reason=none
+relay1433,6985466,next next.cmd move n=29 a=52 b=87 ids=41d5ab34 first=16780747 result=ok reason=none
+relay1433,6987518,next next.cmd move n=26 a=69 b=79 ids=b46b86d2 first=16781470 result=ok reason=none
+relay1433,6992648,next next.cmd move n=29 a=48 b=89 ids=41d5ab34 first=16780747 result=ok reason=none
+relay1433,6993674,next next.cmd move n=23 a=58 b=66 ids=02dc9564 first=16778400 result=ok reason=none
+relay1433,6997778,army.raid escape id=28 units=23
+relay1433,6999830,next next.cmd move n=29 a=44 b=91 ids=41d5ab34 first=16780747 result=ok reason=none
+relay1433,7003934,next next.cmd move n=23 a=65 b=73 ids=02dc9564 first=16778400 result=ok reason=none
+relay1433,7008038,army.raid done ms=102600 sent=23 back=23 why=fled task=retreat
+relay1433,7010090,next next.cmd move n=29 a=44 b=92 ids=41d5ab34 first=16780747 result=ok reason=none
+relay1433,7013168,next next.cmd move n=40 a=69 b=79 ids=f8be0b0c first=16781470 result=ok reason=none
+relay1433,7023428,next next.cmd move n=40 a=69 b=79 ids=f8be0b0c first=16781470 result=ok reason=none
+relay1433,7059338,next next.cmd move n=38 a=70 b=75 ids=4b4a8731 first=16781470 result=ok reason=none
+relay1433,7059338,"army.raid sent=38 enemy=2 town=65,33 pool=2 guns=0"
+relay1433,7059338,next next.cmd move n=38 a=70 b=62 ids=4b4a8731 first=16781470 result=ok reason=none
+relay1433,7069598,next next.cmd move n=38 a=70 b=62 ids=4b4a8731 first=16781470 result=ok reason=none
+relay1433,7069598,next next.cmd move n=19 a=69 b=79 ids=6f5ad1e7 first=16777832 result=ok reason=none
+relay1433,7075754,next next.cmd move n=38 a=74 b=58 ids=4b4a8731 first=16781470 result=ok reason=none
+relay1433,7079858,next next.cmd move n=21 a=69 b=79 ids=d75969d8 first=16777832 result=ok reason=none
+relay1433,7083962,next next.cmd move n=38 a=73 b=48 ids=4b4a8731 first=16781470 result=ok reason=none
+relay1433,7090118,next next.cmd move n=21 a=69 b=79 ids=d75969d8 first=16777832 result=ok reason=none
+relay1433,7094222,next next.cmd move n=38 a=74 b=46 ids=4b4a8731 first=16781470 result=ok reason=none
+relay1433,7104482,next next.cmd move n=38 a=74 b=46 ids=4b4a8731 first=16781470 result=ok reason=none
+relay1433,7107560,next next.cmd move n=38 a=70 b=42 ids=4b4a8731 first=16781470 result=ok reason=none
+relay1433,7117820,next next.cmd move n=38 a=70 b=38 ids=4b4a8731 first=16781470 result=ok reason=none
+relay1433,7121924,next next.cmd move n=38 a=65 b=33 ids=4b4a8731 first=16781470 result=ok reason=none
+relay1433,7137314,next next.cmd move n=38 a=65 b=33 ids=4b4a8731 first=16781470 result=ok reason=none
+relay1433,7144496,next next.cmd move n=38 a=65 b=33 ids=4b4a8731 first=16781470 result=ok reason=none
+relay1433,7169120,next next.cmd move n=37 a=66 b=46 ids=6346d90b first=16781470 result=ok reason=none
+relay1433,7170146,next next.cmd move n=36 a=63 b=57 ids=b3746527 first=16781470 result=ok reason=none
+relay1433,7172198,army.raid escape id=29 units=35
+relay1433,7177328,next next.cmd move n=33 a=64 b=61 ids=a443faef first=16781470 result=ok reason=none
+relay1433,7184510,next next.cmd move n=33 a=65 b=65 ids=a443faef first=16781470 result=ok reason=none
+relay1433,7192718,next next.cmd move n=32 a=65 b=70 ids=d9a2e4ac first=16781470 result=ok reason=none
+relay1433,7197848,army.raid done ms=138510 sent=38 back=32 why=fled task=retreat

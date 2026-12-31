@@ -1,0 +1,37 @@
+case,seat,attacker,start,end,citizens,boats,military,cost,structures,killers
+priorline,1,2,0,75,19,2,40,2540,2,13*inf02_spearman 3*inf01_rock_thrower 2*arch03_simple_bowman
+priorline,1,2,75,112.5,15,1,37,2740,6,9*inf04_short_sword 3*s04_bronze_frigate 2*b_guard_tower_bronze
+priorline,1,2,112.5,135,0,0,0,0,0,
+priorline,1,3,0,75,1,0,22,1890,1,1*inf02_spearman
+priorline,1,3,75,112.5,1,0,13,1660,1,1*cav05_cataphract
+priorline,1,3,112.5,135,1,2,1,500,15,1*s08_imperial_frigate
+priorline,2,1,0,75,2,0,47,3460,0,2*inf02_spearman
+priorline,2,1,75,112.5,12,0,36,2860,3,6*cav04_bronze_spear_cavalry 3*s04_bronze_battleship_pentakonter 3*inf04_phalanx
+priorline,2,1,112.5,135,1,0,1,250,1,1*cav04_bronze_spear_cavalry
+priorline,2,3,0,75,7,9,19,2140,0,5*inf04_phalanx 2*inf02_spearman
+priorline,2,3,75,112.5,67,8,235,18510,39,27*inf05_pilum 16*arch05_cross_bow 6*cav05_persian_cavalry
+priorline,2,3,112.5,135,165,3,218,17610,13,117*arch05_cross_bow 16*inf05_pilum 9*gun_siege06_trebuchet
+priorline,3,1,0,75,1,0,28,1760,1,1*inf02_spearman
+priorline,3,1,75,112.5,0,0,12,1510,2,
+priorline,3,1,112.5,135,0,0,3,750,1,
+priorline,3,2,0,75,10,3,19,1210,0,5*s04_bronze_battleship_pentakonter 3*inf01_clubman 2*b_guard_tower_paleo
+priorline,3,2,75,112.5,1,1,104,8990,0,1*inf04_phalanx
+priorline,3,2,112.5,135,0,0,61,7320,0,
+marchnow,1,2,0,75,19,2,40,2540,2,13*inf02_spearman 3*inf01_rock_thrower 2*arch03_simple_bowman
+marchnow,1,2,75,112.5,14,1,40,3100,6,9*inf04_short_sword 2*b_guard_tower_bronze 2*s04_bronze_frigate
+marchnow,1,2,112.5,135,0,0,2,620,0,
+marchnow,1,3,0,75,1,0,22,1890,1,1*inf02_spearman
+marchnow,1,3,75,112.5,8,2,33,3320,5,3*s06_middle_age_galley 2*inf05_pilum 1*cav05_cataphract
+marchnow,1,3,112.5,135,0,0,14,1350,1,
+marchnow,2,1,0,75,2,0,47,3460,0,2*inf02_spearman
+marchnow,2,1,75,112.5,15,0,36,2860,3,9*cav04_bronze_spear_cavalry 3*s04_bronze_battleship_pentakonter 3*inf04_phalanx
+marchnow,2,1,112.5,135,3,0,0,0,1,2*cav04_bronze_spear_cavalry 1*cav05_cataphract
+marchnow,2,3,0,75,7,9,19,2140,0,5*inf04_phalanx 2*inf02_spearman
+marchnow,2,3,75,112.5,54,7,241,19130,38,12*arch05_cross_bow 7*cav05_persian_cavalry 7*inf04_phalanx
+marchnow,2,3,112.5,135,105,6,189,13130,52,61*arch05_cross_bow 16*inf05_pilum 7*gun_siege06_trebuchet
+marchnow,3,1,0,75,1,0,28,1760,1,1*inf02_spearman
+marchnow,3,1,75,112.5,0,0,37,3230,2,
+marchnow,3,1,112.5,135,0,0,8,970,0,
+marchnow,3,2,0,75,10,3,19,1210,0,5*s04_bronze_battleship_pentakonter 3*inf01_clubman 2*b_guard_tower_paleo
+marchnow,3,2,75,112.5,3,1,78,7100,0,1*inf04_phalanx 1*b_guard_tower_bronze 1*inf05_pilum
+marchnow,3,2,112.5,135,0,0,24,3460,0,

@@ -21,6 +21,27 @@ def game(seed, seat, result, end=1000, gap=1, role="prior", trajectory=None):
 
 
 class ReleaseResults(unittest.TestCase):
+    def test_declared_starting_resources_are_required_in_every_seat(self):
+        def score(seed, presets, **kw):
+            specs = dict.fromkeys(report.PRIOR_SLOTS)
+            with patch.object(report, "settings", side_effect=[dict(resources=x) for x in presets]), \
+                    patch.object(report, "game", return_value={"result": "error"}):
+                return report.score_map(Path("."), specs, seed, {}, prior_only=True, **kw)
+
+        low, high = ["low"] * 3, ["high"] * 3
+        score(60601, low)
+        score(60603, high)
+        score(60603, low, resources="low")
+        score(60601, high, resources="high")
+        with self.assertRaisesRegex(ValueError, "resource preset"):
+            score(60603, low)
+        with self.assertRaisesRegex(ValueError, "expected low"):
+            score(60603, high, resources="low")
+        with self.assertRaisesRegex(ValueError, "expected high"):
+            score(60601, low, resources="high")
+        with self.assertRaisesRegex(ValueError, "settings"):
+            score(60603, ["low", "low", "high"], resources="low")
+
     def test_one_margin_per_complete_map_and_cutoff(self):
         games = [game(1, 1, "win", 60000), game(1, 2, "loss", 60001),
                  game(2, 1, "loss"), game(2, 2, "loss"),

@@ -60,6 +60,69 @@ def history(lines, seat, stop, classes):
     return list(sites.values())
 
 
+def placements(lines, seat, stop, classes):
+    """Match a producer's first builder and subsequent recalls to its orders and loss.
+
+    Record the placement note only for the accepted build on that tick.
+    The same worker can try a replacement on the same tile after a loss.
+    """
+    builders, notes, trips, owners, deleted = {}, {}, {}, {}, set()
+
+    def commands():
+        for line in lines:
+            if not any(k in line for k in (" next.cmd ", " building.lost ", " trainer.site ", " builder.recall ")):
+                continue
+            event = economy.orders.EVENT.match(line)
+            if not event or int(event[2]) != seat or int(event[1]) > stop:
+                continue
+            ms, verb = int(event[1]), event[4]
+            body = event[5].partition(" | ")[0].removeprefix("classic_lua ")
+            if verb == "next.cmd":
+                if body.startswith(("build ", "delete ")):
+                    d = economy.log.kv(body)
+                    if d["result"] == "ok":
+                        if body.startswith("build ") and d["a"] in classes:
+                            builders[ms, int(d["b"])] = classes[d["a"]], d["first"]
+                        elif body.startswith("delete ") and d.get("n") == "1":
+                            deleted.add((ms, int(d["first"])))
+                yield line
+            elif verb == "building.lost":
+                d = economy.log.kv(body)
+                uid = int(d["id"])
+                owners[uid] = d.get("last_owner")
+                if uid in notes:
+                    trips.pop(notes[uid]["trip"], None)
+                yield line
+            elif verb == "next.print" and body.startswith("trainer.site "):
+                d = economy.log.kv(body)
+                if d["class"] not in classes.values():
+                    continue
+                uid = int(d["id"])
+                if uid in notes or builders.get((ms, uid)) != (d["class"], d["worker"]):
+                    raise ValueError(f"unmatched placement at {ms} for {uid}")
+                x, y = map(int, d["at"].split(","))
+                tx, ty = map(int, d["home"].split(","))
+                key = d["worker"], d["class"], d["at"]
+                trips[key] = uid
+                notes[uid] = dict(trip=key, worker=int(d["worker"]), site_x=x, site_y=y,
+                                  home_x=tx, home_y=ty, recall_ms=None)
+            elif verb == "next.print" and body.startswith("builder.recall "):
+                d = economy.log.kv(body)
+                uid = trips.get((d["worker"], d["kind"], d["at"]))
+                if uid is not None and notes[uid]["recall_ms"] is None:
+                    notes[uid]["recall_ms"] = ms
+
+    for row in history(commands(), seat, stop, classes):
+        uid = row["id"]
+        note = notes.get(uid)
+        if not note:
+            continue
+        note.pop("trip")
+        cancel = (row["lost_ms"], uid) in deleted
+        owner = owners.get(uid)
+        yield dict(**row, **note, canceled=int(cancel), last_owner=owner, observed_ms=stop-row["build_ms"])
+
+
 def study(roots, games):
     classes, seen = factories(), set()
     for a, b in zip(games[::2], games[1::2], strict=True):

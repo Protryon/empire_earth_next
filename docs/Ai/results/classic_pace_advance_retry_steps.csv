@@ -1,0 +1,104 @@
+case,side,ms,event
+yards1455,1,14401394,next next.cmd garrison n=10 a=16777594 b=0 ids=a9cfaac7 first=16782794 result=ok reason=none
+yards1455,1,14402420,next next.cmd garrison n=8 a=16777594 b=0 ids=353edb37 first=16780954 result=ok reason=none
+yards1455,1,14404472,next next.cmd research n=1 a=9 b=1 ids=6c0ac0ad first=16777594 result=ok reason=none
+yards1455,1,14404472,next next.cmd garrison n=5 a=16777594 b=0 ids=41be9bdb first=16781161 result=ok reason=none
+yards1455,1,14406524,next next.cmd garrison n=2 a=16777594 b=0 ids=2f470984 first=16780342 result=ok reason=none
+yards1455,1,14407550,epoch.interrupted to=9
+yards1455,1,14407550,epoch.advance from=8 to=9 t=14407
+yards1455,1,14442434,next next.cmd garrison n=3 a=16782846 b=0 ids=aa828be7 first=16780792 result=ok reason=none
+yards1455,1,14444486,next next.cmd garrison n=1 a=16782846 b=0 ids=bdea32c3 first=16782804 result=ok reason=none
+yards1455,1,14487122,epoch to=9
+yards1455,1,14487578,next next.cmd research n=1 a=10053 b=1 ids=140a3625 first=16777634 result=ok reason=none
+yards1455,1,14487578,next next.cmd research n=1 a=10066 b=1 ids=140a3625 first=16777634 result=ok reason=none
+yards1455,1,14608646,epoch.advance from=9 to=10 t=14608
+yards1455,1,14609672,epoch.interrupted to=10
+yards1455,1,14609672,epoch.advance from=9 to=10 t=14609
+yards1455,1,14610698,epoch.interrupted to=10
+yards1455,1,14610698,epoch.advance from=9 to=10 t=14610
+yards1455,1,17214068,next next.error in=step status=budget_exceeded msg=classic_alt.main.step: ai/classic_alt/resource.lua:65: instruction budget exceeded (2000000 instructions)
+yards1455,1,17496308,next next.error in=step status=budget_exceeded msg=classic_alt.main.step: ai/classic_alt/resource.lua:65: instruction budget exceeded (2000000 instructions)
+yards1455,1,17516468,next next.error in=step status=budget_exceeded msg=classic_alt.main.step: ai/classic_alt/purchasing.lua:4607: instruction budget exceeded (2000000 instructions)
+yards1455,1,17546708,next next.error in=step status=budget_exceeded msg=classic_alt.main.step: ai/classic_alt/purchasing.lua:4025: instruction budget exceeded (2000000 instructions)
+yards1455,1,17576948,next next.error in=step status=budget_exceeded msg=classic_alt.main.step: ai/classic_alt/purchasing.lua:4607: instruction budget exceeded (2000000 instructions)
+yards1455,1,17607188,next next.error in=step status=budget_exceeded msg=classic_alt.main.step: ai/classic_alt/purchasing.lua:4025: instruction budget exceeded (2000000 instructions)
+yards1455,1,17637428,next next.error in=step status=budget_exceeded msg=classic_alt.main.step: ai/classic_alt/purchasing.lua:4025: instruction budget exceeded (2000000 instructions)
+yards1455,1,17667668,next next.error in=step status=budget_exceeded msg=classic_alt.main.step: ai/classic_alt/purchasing.lua:3988: instruction budget exceeded (2000000 instructions)
+yards1455,1,17677748,next next.error in=step status=budget_exceeded msg=classic_alt.main.step: ai/classic_alt/purchasing.lua:4025: instruction budget exceeded (2000000 instructions)
+yards1455,1,17697908,next next.error in=step status=budget_exceeded msg=classic_alt.main.step: ai/classic_alt/purchasing.lua:4025: instruction budget exceeded (2000000 instructions)
+yards1455,1,17728148,next next.error in=step status=budget_exceeded msg=classic_alt.main.step: ai/classic_alt/purchasing.lua:4607: instruction budget exceeded (2000000 instructions)
+yards1455,1,17758388,next next.error in=step status=budget_exceeded msg=classic_alt.main.step: ai/classic_alt/purchasing.lua:4607: instruction budget exceeded (2000000 instructions)
+yards1455,1,17789580,epoch to=10
+yards1455,1,17789636,next next.error in=step status=budget_exceeded msg=classic_alt.main.step: ai/classic_alt/build.lua:1281: instruction budget exceeded (2000000 instructions)
+ports1547,1,14401394,next next.cmd garrison n=10 a=16777594 b=0 ids=a9cfaac7 first=16782794 result=ok reason=none
+ports1547,1,14402420,next next.cmd garrison n=8 a=16777594 b=0 ids=353edb37 first=16780954 result=ok reason=none
+ports1547,1,14404472,next next.cmd research n=1 a=9 b=1 ids=6c0ac0ad first=16777594 result=ok reason=none
+ports1547,1,14404472,next next.cmd garrison n=5 a=16777594 b=0 ids=41be9bdb first=16781161 result=ok reason=none
+ports1547,1,14406524,next next.cmd garrison n=2 a=16777594 b=0 ids=2f470984 first=16780342 result=ok reason=none
+ports1547,1,14407550,epoch.interrupted to=9
+ports1547,1,14407550,epoch.advance from=8 to=9 t=14407
+ports1547,1,14442434,next next.cmd garrison n=3 a=16782846 b=0 ids=aa828be7 first=16780792 result=ok reason=none
+ports1547,1,14444486,next next.cmd garrison n=1 a=16782846 b=0 ids=bdea32c3 first=16782804 result=ok reason=none
+ports1547,1,14487122,epoch to=9
+ports1547,1,14487578,next next.cmd research n=1 a=10053 b=1 ids=140a3625 first=16777634 result=ok reason=none
+ports1547,1,14487578,next next.cmd research n=1 a=10066 b=1 ids=140a3625 first=16777634 result=ok reason=none
+ports1547,1,14608646,epoch.advance from=9 to=10 t=14608
+ports1547,1,14609672,epoch.interrupted to=10
+ports1547,1,14609672,epoch.advance from=9 to=10 t=14609
+ports1547,1,14610698,epoch.interrupted to=10
+ports1547,1,14610698,epoch.advance from=9 to=10 t=14610
+ports1547,1,17214068,next next.error in=step status=budget_exceeded msg=classic_alt.main.step: ai/classic_alt/resource.lua:65: instruction budget exceeded (2000000 instructions)
+ports1547,1,17496308,next next.error in=step status=budget_exceeded msg=classic_alt.main.step: ai/classic_alt/resource.lua:65: instruction budget exceeded (2000000 instructions)
+ports1547,1,17516468,next next.error in=step status=budget_exceeded msg=classic_alt.main.step: ai/classic_alt/purchasing.lua:4607: instruction budget exceeded (2000000 instructions)
+ports1547,1,17546708,next next.error in=step status=budget_exceeded msg=classic_alt.main.step: ai/classic_alt/purchasing.lua:4025: instruction budget exceeded (2000000 instructions)
+ports1547,1,17576948,next next.error in=step status=budget_exceeded msg=classic_alt.main.step: ai/classic_alt/purchasing.lua:4607: instruction budget exceeded (2000000 instructions)
+ports1547,1,17607188,next next.error in=step status=budget_exceeded msg=classic_alt.main.step: ai/classic_alt/purchasing.lua:4025: instruction budget exceeded (2000000 instructions)
+ports1547,1,17637428,next next.error in=step status=budget_exceeded msg=classic_alt.main.step: ai/classic_alt/purchasing.lua:4025: instruction budget exceeded (2000000 instructions)
+ports1547,1,17667668,next next.error in=step status=budget_exceeded msg=classic_alt.main.step: ai/classic_alt/purchasing.lua:3988: instruction budget exceeded (2000000 instructions)
+ports1547,1,17677748,next next.error in=step status=budget_exceeded msg=classic_alt.main.step: ai/classic_alt/purchasing.lua:4025: instruction budget exceeded (2000000 instructions)
+ports1547,1,17697908,next next.error in=step status=budget_exceeded msg=classic_alt.main.step: ai/classic_alt/purchasing.lua:4025: instruction budget exceeded (2000000 instructions)
+ports1547,1,17728148,next next.error in=step status=budget_exceeded msg=classic_alt.main.step: ai/classic_alt/purchasing.lua:4607: instruction budget exceeded (2000000 instructions)
+ports1547,1,17758388,next next.error in=step status=budget_exceeded msg=classic_alt.main.step: ai/classic_alt/purchasing.lua:4607: instruction budget exceeded (2000000 instructions)
+ports1547,1,17789580,epoch to=10
+ports1547,1,17789636,next next.error in=step status=budget_exceeded msg=classic_alt.main.step: ai/classic_alt/build.lua:1299: instruction budget exceeded (2000000 instructions)
+pace121/quickwatch1608,1,14401394,next next.cmd garrison n=10 a=16777594 b=0 ids=a9cfaac7 first=16782794 result=ok reason=none
+pace121/quickwatch1608,1,14402420,next next.cmd garrison n=8 a=16777594 b=0 ids=353edb37 first=16780954 result=ok reason=none
+pace121/quickwatch1608,1,14404472,next next.cmd research n=1 a=9 b=1 ids=6c0ac0ad first=16777594 result=ok reason=none
+pace121/quickwatch1608,1,14404472,next next.cmd garrison n=5 a=16777594 b=0 ids=41be9bdb first=16781161 result=ok reason=none
+pace121/quickwatch1608,1,14406524,next next.cmd garrison n=2 a=16777594 b=0 ids=2f470984 first=16780342 result=ok reason=none
+pace121/quickwatch1608,1,14407550,epoch.interrupted to=9
+pace121/quickwatch1608,1,14407550,epoch.advance from=8 to=9 t=14407
+pace121/quickwatch1608,1,14442434,next next.cmd garrison n=3 a=16782846 b=0 ids=aa828be7 first=16780792 result=ok reason=none
+pace121/quickwatch1608,1,14444486,next next.cmd garrison n=1 a=16782846 b=0 ids=bdea32c3 first=16782804 result=ok reason=none
+pace121/quickwatch1608,1,14487122,epoch to=9
+pace121/quickwatch1608,1,14487578,next next.cmd research n=1 a=10053 b=1 ids=140a3625 first=16777634 result=ok reason=none
+pace121/quickwatch1608,1,14487578,next next.cmd research n=1 a=10066 b=1 ids=140a3625 first=16777634 result=ok reason=none
+pace121/quickwatch1608,1,14608646,epoch.advance from=9 to=10 t=14608
+pace121/quickwatch1608,1,14609672,epoch.interrupted to=10
+pace121/quickwatch1608,1,14609672,epoch.advance from=9 to=10 t=14609
+pace121/quickwatch1608,1,14610698,epoch.interrupted to=10
+pace121/quickwatch1608,1,14610698,epoch.advance from=9 to=10 t=14610
+pace121/quickwatch1608,1,17214068,next next.error in=step status=budget_exceeded msg=classic_alt.main.step: ai/classic_alt/resource.lua:65: instruction budget exceeded (2000000 instructions)
+pace121/quickwatch1608,1,17395508,next next.error in=step status=budget_exceeded msg=classic_alt.main.step: ai/classic_alt/purchasing.lua:4031: instruction budget exceeded (2000000 instructions)
+pace121/quickwatch1608,1,17455988,next next.error in=step status=budget_exceeded msg=classic_alt.main.step: ai/classic_alt/purchasing.lua:4031: instruction budget exceeded (2000000 instructions)
+pace121/quickwatch1608,1,17486228,next next.error in=step status=budget_exceeded msg=classic_alt.main.step: ai/classic_alt/purchasing.lua:4031: instruction budget exceeded (2000000 instructions)
+pace121/quickwatch1608,1,17496308,next next.error in=step status=budget_exceeded msg=classic_alt.main.step: ai/classic_alt/resource.lua:65: instruction budget exceeded (2000000 instructions)
+pace121/quickwatch1608,1,17516468,next next.error in=step status=budget_exceeded msg=classic_alt.main.step: ai/classic_alt/purchasing.lua:4057: instruction budget exceeded (2000000 instructions)
+pace121/quickwatch1608,1,17546708,next next.error in=step status=budget_exceeded msg=classic_alt.main.step: ai/classic_alt/purchasing.lua:4031: instruction budget exceeded (2000000 instructions)
+pace121/quickwatch1608,1,17576948,next next.error in=step status=budget_exceeded msg=classic_alt.main.step: ai/classic_alt/purchasing.lua:4031: instruction budget exceeded (2000000 instructions)
+pace121/quickage1621,1,14401394,next next.cmd garrison n=10 a=16777594 b=0 ids=a9cfaac7 first=16782794 result=ok reason=none
+pace121/quickage1621,1,14402420,next next.cmd garrison n=8 a=16777594 b=0 ids=353edb37 first=16780954 result=ok reason=none
+pace121/quickage1621,1,14404472,next next.cmd research n=1 a=9 b=1 ids=6c0ac0ad first=16777594 result=ok reason=none
+pace121/quickage1621,1,14404472,next next.cmd garrison n=5 a=16777594 b=0 ids=41be9bdb first=16781161 result=ok reason=none
+pace121/quickage1621,1,14406524,next next.cmd garrison n=2 a=16777594 b=0 ids=2f470984 first=16780342 result=ok reason=none
+pace121/quickage1621,1,14426018,next next.cmd research n=1 a=9081 b=1 ids=48f7a594 first=16780633 result=ok reason=none
+pace121/quickage1621,1,14442434,next next.cmd garrison n=3 a=16782846 b=0 ids=ac828f0d first=16780792 result=ok reason=none
+pace121/quickage1621,1,14444486,next next.cmd garrison n=1 a=16782846 b=0 ids=bdea32c3 first=16782804 result=ok reason=none
+pace121/quickage1621,1,14482448,next next.cmd research n=1 a=6085 b=1 ids=32f45cf2 first=16782147 result=ok reason=none
+pace121/quickage1621,1,14487122,epoch to=9
+pace121/quickage1621,1,14487578,next next.cmd research n=1 a=10053 b=1 ids=eb09f59a first=16777723 result=ok reason=none
+pace121/quickage1621,1,14487578,next next.cmd research n=1 a=10066 b=1 ids=eb09f59a first=16777723 result=ok reason=none
+pace121/quickage1621,1,14497838,next next.cmd research n=1 a=10041 b=1 ids=840c7975 first=16777234 result=ok reason=none
+pace121/quickage1621,1,15516599,epoch to=10
+pace121/quickage1621,1,16600511,epoch to=11
+pace121/quickage1621,1,17961780,epoch to=12

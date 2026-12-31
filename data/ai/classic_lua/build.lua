@@ -36,7 +36,7 @@ end
 -- Bound the search so a site check never walks the whole continent.
 local MAX_POCKET_TILES = 12
 
-function M.blocks_cutters(view, memory, class, x, y)
+function M.blocks_cutters(view, memory, class, x, y, occupied)
     local origin = ai.tile(x, y)
     local land = origin and origin.continent
     if not land or land == 0 then return false end
@@ -45,6 +45,7 @@ function M.blocks_cutters(view, memory, class, x, y)
     local function visit(a, b, area)
         if a >= x and a < x + size and b >= y and b < y + size then return end
         local key = a * 65536 + b
+        if occupied and occupied[key] then return end
         if seen[key] ~= nil then
             -- An earlier closed area was searched completely. Reaching
             -- another search from an unvisited tile means it was open.
@@ -299,11 +300,15 @@ local function check_builder(memory, w, b)
     end
 end
 
+local function trainer(class)
+    return class == C.barracks or class == C.archery_range or class == C.stable or class == C.siege_factory
+end
+
 -- FindBuilder: nearest available citizen on the site's land. The
 -- civilization manager supplies its own idle list and dock exception.
 function M.find_builder(memory, x, y, class, b, idle)
     local best, bd, index
-    b = b or {x=x, y=y, type=class}
+    b = b or {x=x, y=y, type=class, planned_trainer=trainer(class)}
     local limit = builder_range2(memory, b)
     if limit == -1 then return end
     local farm = memory.civ ~= nil and memory.civ.farm_type or C.farm
@@ -625,6 +630,22 @@ local outer_sites = {
     {2, 3}, {2, -3}, {-2, 3}, {-2, -3},
 }
 
+-- Continent membership can still include the floor of a settlement.
+-- Check the nearby footprints when reserving a tower for the mine.
+local function mine_buildings(x, y)
+    local occupied = {}
+    for _, id in ipairs(ai.units{category="building", near={x,y,10}}) do
+        local b = R.unit(id)
+        if b then
+            local n = R.class_of(b.type).size or 1
+            for i = b.x,b.x+n-1 do
+                for j = b.y,b.y+n-1 do occupied[i*65536+j] = true end
+            end
+        end
+    end
+    return occupied
+end
+
 local function guard_ring(view, memory, class, u, tx, ty, front, outer)
     local info = R.class_of(class)
     local range = tower_layout_range(info)
@@ -646,6 +667,7 @@ local function guard_ring(view, memory, class, u, tx, ty, front, outer)
         if a.distance ~= b.distance then return a.distance < b.distance end
         return a.order < b.order
     end)
+    local fallback, occupied
     for _, site in ipairs(sites) do
         local x, y = site.x, site.y
         -- At the outer sites the tower is already clear of the mine.
@@ -653,9 +675,16 @@ local function guard_ring(view, memory, class, u, tx, ty, front, outer)
         if not M.tower_near(view, x, y, spacing * spacing) and not R.enemy_near(x, y)
             and not R.danger_at(memory, x, y) and ai.reach(tx, ty, x, y)
             and ai.find_site(class, x, y, {max = 0, margin = not outer}) then
-            return x, y
+            -- The builder can finish the tower from the short side
+            -- of a narrow shore and end up trapped. Prefer a site in
+            -- the same ring that leaves a route back to the mine.
+            if not front then return x, y end
+            occupied = occupied or mine_buildings(u.x, u.y)
+            if not M.blocks_cutters(view, memory, class, x, y, occupied) then return x, y end
+            fallback = fallback or site
         end
     end
+    if fallback then return fallback.x, fallback.y end
 end
 
 -- A tower requested by the economy has a particular crew to protect.
@@ -1044,8 +1073,41 @@ local function first_factory(view, memory, class)
         and #ai.units{type = class, limit = 1} == 0
 end
 
+-- If a distant trainer needs a builder already on site, try to keep
+-- the order in town. Examine twelve anchors per attempt. Stepping
+-- by 101 visits all 625 positions before repeating, even if the same
+-- unsafe tile wins the normal search on every attempt.
+local function spare_trainer(view, memory, class, tx, ty)
+    local bm = M.state(memory)
+    for _ = 1, 12 do
+        local i = bm.trainer_probe or 0
+        bm.trainer_probe = (i + 101) % 625
+        local dx, dy = i % 25 - 12, i // 25 - 12
+        local r = dx * dx + dy * dy
+        local x, y = tx + dx, ty + dy
+        if r >= 4^2 and r <= 12^2 and ai.can_place(class, x, y) and ai.danger(x, y) == 0
+                and ai.reach(tx, ty, x, y) and M.drop_footprint_fits(class, x, y)
+                and not R.danger_at(memory, x, y) and not R.enemy_near(x, y)
+                and not M.blocks_cutters(view, memory, class, x, y) then
+            return x, y
+        end
+    end
+end
+
+function M.trainer_fallback(view, memory, class, x, y)
+    if not trainer(class) then return end
+    local limit = builder_range2(memory, {type=class, x=x, y=y, planned_trainer=true})
+    if not limit or limit > 8^2 or require("lib.groups").over_share(780) then return end
+    local tx, ty = R.town(view)
+    if tx then return spare_trainer(view, memory, class, tx, ty) end
+end
+
 -- FindProductionSite: the active centres nearest the town centre first
 local function find_production_site(view, memory, class)
+    -- All trainer sites use R.find_site. Once it has declined a
+    -- probe, scanning every centre again cannot turn up another
+    -- candidate on this step. Other site types have their own rules.
+    if R.site_budget_spent() then return nil end
     -- A distant site can leave the first battery behind at departure.
     if first_factory(view, memory, class) then
         local tx, ty = R.town(view)
@@ -1066,9 +1128,7 @@ local function find_production_site(view, memory, class)
     nearest_home_first(view, list)
     for _, c in ipairs(list) do
         local x, y = centre_production_site(view, memory, c, class)
-        if x ~= nil then
-            return x, y
-        end
+        if x ~= nil or R.site_budget_spent() then return x, y end
     end
     -- (the town centre's own centre when no centre has a drop site yet)
     local tx, ty = R.town(view)
@@ -1191,21 +1251,39 @@ local function shore_crew()
             workers[#workers+1] = u
         end
     end
-    -- ai.reach compares land mass IDs. On one land mass, a single
-    -- representative can reject an inaccessible island for everyone.
-    for i = 2, #workers do
-        local a, b = workers[1], workers[i]
-        if not ai.reach(a.x, a.y, b.x, b.y) then return workers end
+    -- ai.reach compares nonzero land mass IDs. A single worker on
+    -- another island should add one shore check per site, not one
+    -- for every worker in town. Bound the grouping work as well.
+    local leads, origin = {}, {}
+    for i, u in ipairs(workers) do
+        for j = 1, math.min(8, #leads) do
+            local a = leads[j]
+            if ai.reach(a.x, a.y, u.x, u.y) then
+                origin[i] = j
+                break
+            end
+        end
+        if not origin[i] then
+            leads[#leads+1] = u
+            origin[i] = #leads
+        end
     end
-    return workers, workers[1]
+    return workers, leads, origin
 end
 
-local function can_reach_port(memory, class, x, y, crew, lead)
+local function can_reach_port(memory, class, x, y, crew, leads, origin)
     local lands = footprint_lands(x, y, class)
-    if lead and not reaches(lead, x, y, lands) then return false end
+    local connected, any = {}, false
+    for j, u in ipairs(leads) do
+        connected[j] = reaches(u, x, y, lands)
+        any = any or connected[j]
+    end
+    if not any then return false end
+    -- Workers on the same land mass can face different threats.
+    -- Keep the original order of route and reservation checks.
     local site = {type=class, x=x, y=y}
-    for _, u in ipairs(crew) do
-        if (lead or reaches(u, x, y, lands))
+    for i, u in ipairs(crew) do
+        if connected[origin[i]]
                 and (not memory.dispatch or R.travel_clear(memory, u, site, "build", true)) then
             return true
         end
@@ -1231,7 +1309,7 @@ local function find_shore_site(view, memory, class)
     -- existing docks if the wider spacing leaves only edge sites.
     local first_yard = class == C.navy_yard and #ai.units{type = C.navy_yard} == 0
     local asked, fallback, compact = 0, nil, nil
-    local crew, lead
+    local crew, leads, origin
     for _, s in ipairs(sites) do
         local x, y = s[1], s[2]
         local clearance = 76
@@ -1245,9 +1323,9 @@ local function find_shore_site(view, memory, class)
         if not near and ai.can_place(class, x, y) and not R.enemy_near(x, y) and not stalled_site(view, memory, class, x, y) then
             -- (the classic asks FindBuilderForTile at every site; the port at the first 48 placeable sites, for the
             -- step's budget)
-            if not crew then crew, lead = shore_crew() end
+            if not crew then crew, leads, origin = shore_crew() end
             if #crew == 0 then break end
-            if can_reach_port(memory, class, x, y, crew, lead) then
+            if can_reach_port(memory, class, x, y, crew, leads, origin) then
                 if launch_room(x, y) then
                     if clearance > 75 then
                         return x, y

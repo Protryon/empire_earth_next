@@ -102,11 +102,12 @@ def manifest(scripts, games, controller):
 
 def flags(battle, engine, seconds, path):
     resources = "High" if battle.range_trial else "Low"
+    preset = "Deathmatch" if battle.guard_upgrades else f"Standard - {resources}"
     # Both seats otherwise draw premades, which can change range, armor
     # or HP between identical games. Neither choice buffs this roster.
     return ["--seed", battle.seed, "--ai", 1, "--local-ai", engine, "--engine", engine,
             "--local-civ", HERE / "economy.civ", "--opponent-civ", "Germany",
-            "--map-size", "Small", "--map-type", "Plains", "--lobby", f"181=Standard - {resources}",
+            "--map-size", "Small", "--map-type", "Plains", "--lobby", f"181={preset}",
             "--lobby", f"183=#{battle.epoch}",
             "--difficulty", "Medium", "--pt-rate", 44, "--cheats", "none", "--personality", "balanced",
             "--game-seconds", seconds, "--sample-seconds", 30, "--wall-timeout", 90, "--ai-trace",
@@ -206,6 +207,8 @@ def play(args):
         raise ValueError("empty schedule, expected a hunt response for militia or a classic order for siege or groups")
     if any(b.arrivals and b.arrivals[-1] + 3 >= args.seconds for b in games):
         raise ValueError("allow time for the last reinforcement")
+    if args.seconds < 305 and any(b.guard_upgrades for b in games):
+        raise ValueError("allow time for the guard upgrades and attacker deployment")
     if args.seconds < 135 and any(b.range_trial for b in games):
         raise ValueError("allow time for both catapult upgrades")
     if any(b.response == "trial" for b in games) != bool(args.trial_militia):

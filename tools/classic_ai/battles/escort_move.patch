@@ -1,0 +1,53 @@
+diff --git a/data/ai/classic_lua/siege.lua b/data/ai/classic_lua/siege.lua
+index 5979f0554c..bf9619269d 100644
+--- a/data/ai/classic_lua/siege.lua
++++ b/data/ai/classic_lua/siege.lua
+@@ -454,0 +455,44 @@ end
++-- When a melee attacker has reached a gun, cross the screen. A
++-- withdrawal needs a real escort on this side and a safe landing.
++local function cross_screen(g, recs, gun, attacker)
++    if (attacker.range or 1000) > 100 or not near(gun.x, gun.y, attacker.x, attacker.y, 3) then return end
++    local ax, ay = gun.x-attacker.x, gun.y-attacker.y
++    local best, dist
++    for _, u in ipairs(recs) do
++        local dx, dy = u.x-gun.x, u.y-gun.y
++        local delta = dx*dx + dy*dy
++        if delta >= 1 and delta <= 4^2 and (not dist or delta < dist)
++                and dx*ax+dy*ay >= 0 and not weapon[u.type] and (u.attack or 0) > 0
++                and ai.can_hurt(u.type, attacker.type) then
++            best, dist = u, delta
++        end
++    end
++    if not best then return end
++    local x, y = best.x + round(2*(best.x-gun.x)/math.sqrt(dist)),
++                 best.y + round(2*(best.y-gun.y)/math.sqrt(dist))
++    local tile = ai.tile(x, y)
++    if not tile or not tile.explored or G.defended(G.defences_near(x, y, 24, 1), x, y)
++            or not ai.reach(gun.x, gun.y, x, y) then return end
++    if ai.move({gun.id}, x, y, {forced=true}) == "ok" then
++        G.committed[gun.id], g.aims[gun.id] = true, nil
++        g.gun_cover = {gun=gun.id, x=x, y=y, task=g.task, gx=g.x, gy=g.y}
++        print(string.format("classic_lua fort.screen group=%d gun=%d foe=%d guard=%d at=%d,%d",
++            g.id, gun.id, attacker.id, best.id, x, y))
++    end
++end
++
++local function crossing_screen(g, recs)
++    local step = g.gun_cover
++    if not step then return end
++    if same_goal(g, step) then
++        for _, u in ipairs(recs) do
++            if u.id == step.gun and not G.committed[u.id] and u.action == "move" and u.tx
++                    and near(u.tx, u.ty, step.x, step.y, 1) and not near(u.x, u.y, step.x, step.y, 1) then
++                G.committed[u.id] = true
++                return
++            end
++        end
++    end
++    g.gun_cover = nil
++end
++
+@@ -473,0 +518 @@ local function rescue(g, recs, view)
++                    if not g.gun_cover then cross_screen(g, recs, u, t) end
+@@ -572,0 +618 @@ function M.escort(g, recs, mem, cands, view)
++    crossing_screen(g, recs)

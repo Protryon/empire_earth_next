@@ -359,3 +359,42 @@ same 72-game design. Repeat the order checks, farm and job counts,
 deposits less stores, raw and adjusted exchange, army and outcome
 scores. Pay particular attention to age reserves during a losing
 defense.
+
+### Follow-up on 58201–58224
+
+The command fix held up. Of [48 seat pairs](results/classic_pace_cutter_final_effects.csv),
+47 changed. In those 47, the [short repeats](results/classic_pace_cutter_final_commands.csv)
+fell from 7,019 to 2,205. Fourth or later repeats fell from 1,544
+to 67. Each short repeat issues the same gather order again within
+12 seconds of the previous one, with an intervening stop and no deposit.
+
+At 150 minutes the candidate had four wins, six losses and 38 open
+games. At 210 that was 16, 18 and 14. At 300 it was **22, 20 and six**.
+[Three maps improved and two worsened](results/classic_pace_cutter_final_outcomes.csv)
+by the last cutoff. The match results give little evidence either way.
+
+| Measure at the paired end | Mean per map | Median per map |
+| --- | ---: | ---: |
+| Metal collected | +1,742 | +742 |
+| Wood left in storage | +726 | +698 |
+| Resources used | +3,824 | −176 |
+| Land workers | −0.6 | +6 |
+| Army | −6.7 | −5.8 |
+| Civilian combat deaths | +5.6 | +8.8 |
+| Military exchange | −1,215 | −676 |
+| Exchange adjusted for resources used | −282 | −1,027 |
+
+Count both seats on a map before taking the mean or median.
+At minute 120 the 45 seats still comparable averaged 6.9 fewer
+troops and 0.4 fewer staffed plots. At minute 150 only 34 remained.
+Keep the [farm readings](results/classic_pace_cutter_final_fields.csv)
+at their own horizons. The later survivors were a different group.
+
+[The same alarm screen](results/classic_pace_cutter_final_alarms.csv)
+found 260 qualifying reviews in 22 candidate seats on 19 maps.
+Only two of those seats had fewer than six troops at the first
+qualifying review. These are repeated opportunities during alarms,
+not 260 distinct emergencies. Keep the job assignment fix and assess
+reserve spending separately. See the [first orders](results/classic_pace_cutter_final_orders.csv),
+[games](results/classic_pace_cutter_final_games.csv) and
+[all paired statistics](results/classic_pace_cutter_final_summary.csv).

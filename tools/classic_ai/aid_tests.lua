@@ -215,4 +215,49 @@ team.x = 105
 march(team)
 assert(#messages == 3)
 print = report
+
+-- The oldest tower is replaced during an alert. The surviving town
+-- centre is now the lowest ID. A nearer but separate post stays separate.
+local function post(id, group)
+    return {town=id, groups={group}, next_send=800000, next_update=760000, state="gathering"}
+end
+local first = post(10, 21)
+local a = {packages={[10]=first}, groups={[21]={mission=3, task_town=10, pkg=10}}}
+local m = {army=a}
+local buildings, xs = {14, 16, 31}, {28, 47, 26}
+ai.unit = function(id) return id ~= 70 and {id=id} or nil end
+ai.units = function(q) assert(q.category=="building") return buildings end
+ai.get = function(ids)
+    assert(ids == buildings)
+    return {x=xs, y={69,69,69}, type={"b_town_center","b_settlement","b_guard_tower_bronze"}}
+end
+local function swap(id, replacement)
+    Army.on_events(view, m, {{kind="swapped", unit=id, new=replacement}})
+end
+swap(10, 31)
+assert(a.packages[10]==nil and a.packages[14]==first and first.town==14)
+assert(first.next_send==800000 and first.next_update==760000 and first.state=="gathering")
+assert(a.groups[21].pkg==14 and a.groups[21].task_town==14 and a.groups[21].mission==3)
+-- A dead replacement or a building no longer ours cannot retain the post.
+swap(14, 70)
+swap(14, 71)
+assert(a.packages[14]==first and a.groups[21].pkg==14)
+-- A third building bridges two formerly distinct clusters. Keep both
+-- teams on the one live site, even if the upgrade event is replayed.
+a.packages[16] = post(16, 22)
+a.groups[22] = {mission=3, pkg=16}
+buildings, xs = {16, 38, 40}, {47, 26, 36}
+swap(14, 38)
+swap(14, 38)
+assert(not a.packages[14] and table.concat(a.packages[16].groups, ",")=="22,21")
+assert(a.groups[21].task_town==16 and a.groups[21].pkg==16 and a.groups[22].pkg==16)
+-- Losing the buildings for real returns both teams to ordinary duties.
+m.t = memory.t
+buildings = {}
+view.time = 810000
+functions.update_packages(view, m)
+assert(not next(a.packages))
+for _, team in pairs(a.groups) do
+    assert(team.mission==1 and not team.pkg)
+end
 print("Frontier defense checks passed")

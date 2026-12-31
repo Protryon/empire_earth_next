@@ -676,4 +676,59 @@ next_step(9000)
 S.escort(g, army, mem, {}, view)
 assert(not next(orders))
 
+-- The threatened gun can cross behind an escort that will meet
+-- the rider. Keep its current trip without replacing the order.
+reset()
+do
+    local horse = enemy(25, 11, "soldier", "cav03_horseman", 60)
+    local gun = army[1]
+    army[2].x = 8
+    view.guard_hits = {[1]=horse.id}
+    S.escort(g, army, mem, {}, view)
+    assert(orders[1].command == "move" and orders[1].target == 6 and orders[1].forced)
+    assert(orders[2].target == horse.id and G.committed[1])
+    gun.action, gun.tx, gun.ty = "move", 6, 10
+    next_step(1000)
+    S.escort(g, army, mem, {}, view)
+    assert(not orders[1] and G.committed[1])
+    gun.x = 6
+    next_step(1000)
+    S.escort(g, army, mem, {}, view)
+    assert(not G.committed[1] and not g.gun_cover)
+end
+
+-- Keep the intercept if a gun cannot move. The screen must be
+-- behind the gun, accessible and safe from other visible weapons.
+for _, check in ipairs({"range", "archer", "tower", "path", "fog", "ahead", "rejected", "unarmed"}) do
+    reset()
+    local move, reach, tile = ai.move, ai.reach, ai.tile
+    local horse = enemy(25, 11, "soldier", "cav03_horseman", check == "range" and 600 or 60)
+    army[2].x = check == "ahead" and 12 or 8
+    view.guard_hits = {[1]=horse.id}
+    if check == "archer" then enemy(52, 3, "soldier", "arch03_simple_bowman", 400) end
+    if check == "tower" then tower(51, 4) end
+    if check == "unarmed" then army[2].attack = 0 end
+    if check == "path" then ai.reach = function() return false end end
+    if check == "fog" then ai.tile = function() return {explored=false} end end
+    if check == "rejected" then ai.move = function() return "blocked" end end
+    S.escort(g, army, mem, {}, view)
+    assert(not orders[1] and not g.gun_cover and not G.committed[1], check)
+    if check == "rejected" then assert(orders[2].target == horse.id) end
+    ai.move, ai.reach, ai.tile = move, reach, tile
+end
+
+-- Use another escort when a rider covers the nearest exit.
+reset()
+army[2].x, army[3].y, army[3].x = 8, 13, 10
+enemy(25, 11, "soldier", "cav03_horseman", 60)
+enemy(26, 5, "soldier", "cav03_horseman", 60)
+view.guard_hits = {[1]=25}
+S.escort(g, army, mem, {}, view)
+assert(orders[1].target == 10 and orders[1].y == 15 and G.committed[1])
+army[1].action, army[1].tx, army[1].ty = "move", 10,15
+g.x = g.x + 4
+next_step(1000)
+S.escort(g, army, mem, {}, view)
+assert(not G.committed[1] and not g.gun_cover)
+
 print("Classic siege checks passed")

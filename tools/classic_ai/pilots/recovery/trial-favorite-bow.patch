@@ -1,0 +1,21 @@
+diff --git data/ai/classic_lua/purchasing.lua data/ai/classic_lua/purchasing.lua
+index fcf31e0b7b..d5e4869e5f 100644
+--- data/ai/classic_lua/purchasing.lua
++++ data/ai/classic_lua/purchasing.lua
+@@ -2348,6 +2348,16 @@ function P.prefer_line(view, memory)
+     -- can put the whole order on one siege factory. Explicit requests
+     -- for field weapons and the separate siege slots are unchanged.
+     local favorite = memory.cp and memory.cp.favorite_land
++    -- Try a bow line in place of a single melee favorite. The
++    -- army can still ask for Vikings to meet a specific counter.
++    if favorite == "inf05_viking" and (view.era == ERA.dark or view.era == ERA.middle) then
++        local bow = standing_bow(view)
++        if bow and #U.producers(view, bow, true) > 0 then
++            memory.cp.favorite_land = bow
++            print(string.format("classic_lua army.bows from=%s to=%s age=%d", favorite, bow, view.epoch))
++            return
++        end
++    end
+     local alternative = favorite and compare_line(view, memory, favorite)
+     if alternative then
+         memory.cp.favorite_land = alternative

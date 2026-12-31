@@ -1,0 +1,40 @@
+diff --git data/ai/classic_lua/purchasing.lua data/ai/classic_lua/purchasing.lua
+index 1915fae31a..fea130a8ba 100644
+--- data/ai/classic_lua/purchasing.lua
++++ data/ai/classic_lua/purchasing.lua
+@@ -5285,8 +5285,14 @@ local function choose_garrison(view, memory)
+     -- Requests include future ages. A job in that list can otherwise
+     -- postpone every mine promotion while the town is growing.
+     local hiring = not no_town and (U.is_requested(memory, C.citizen) or U.is_requested(memory, C.female_citizen))
++    -- A working mine can take a real crew even with new hires due.
++    -- Count workers on land. The normal routing checks still apply
++    -- and only citizens who arrive contribute to a paid promotion.
++    local paid = not memory.t.fills_garrison and memory.spears and not no_town
++        and view.era >= ERA.stone and view.era <= ERA.bronze and U.hire_for_jobs(memory)
++        and U.workers(view, memory) - view.boats >= 44
+     if hiring then
+-        if not (memory.spears and memory.t.fills_garrison and ai.garrison_fill and U.hire_for_jobs(memory)
++        if not (memory.spears and (paid or memory.t.fills_garrison and ai.garrison_fill) and U.hire_for_jobs(memory)
+                 and view.era >= ERA.stone and view.era <= ERA.bronze and not D.home_under_attack(memory)
+                 and U.workers(view, memory) - view.boats >= 44) then return end
+     end
+@@ -5300,9 +5306,7 @@ local function choose_garrison(view, memory)
+             local opening = memory.spears and U.hire_for_jobs(memory)
+             if (count > early and not opening) or (view.era ~= ERA.copper and not (opening and view.era == ERA.stone))
+                     or memory.t.deathmatch or D.home_under_attack(memory) then return end
+-            -- Paying for the entire garrison would take five workers off their jobs.
+-            -- Only extend the cap for Classic's usual garrison rule.
+-            if not memory.t.fills_garrison or not ai.garrison_fill then return end
++            if not (paid or memory.t.fills_garrison and ai.garrison_fill) then return end
+             extra = T.b(memory, "mining_limit")
+             if extra < 1 then return end
+         end
+@@ -5576,7 +5580,7 @@ function P.upkeep(view, memory)
+         -- promotion review. Keep any shorter scenario or first-town delay.
+         local interval = no_town and 20000 or b.town_center_upgrade_timer * 60000
+         if memory.spears and view.era >= ERA.stone and view.era < ERA.bronze
+-                and memory.t.fills_garrison and U.hire_for_jobs(memory) then
++                and U.hire_for_jobs(memory) then
+             interval = math.min(60000, interval)
+         end
+         civ.next_garrison = view.time + interval

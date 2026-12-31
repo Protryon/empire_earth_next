@@ -1,0 +1,5 @@
+control,variant,records,checksums,last,first,control_order,variant_order
+fair1211,gold1236,10337,6190,5277461,5277518,EE-AI 5277518 p2 next next.cmd train n=1 a=4036 b=1 ids=c3ff22fa first=33556635 result=ok reason=none,EE-AI 5277860 p3 next next.cmd attack n=13 a=33557320 b=0 ids=b5a40349 first=50333348 result=ok reason=none
+gold1236,pair1243,12429,6796,5795591,5795648,EE-AI 5795648 p2 next next.cmd train n=1 a=4028 b=1 ids=cbf8e392 first=33557667 result=ok reason=none,EE-AI 5795990 p3 next next.cmd move n=27 a=102 b=85 ids=0767003b first=50333973 result=ok reason=none
+pair1243,armed1249,16149,8056,6872891,6872948,EE-AI 6873290 p3 next next.cmd move n=12 a=84 b=97 ids=930b2c7b first=50336883 result=ok reason=none,EE-AI 6872948 p2 next next.cmd train n=1 a=3018 b=1 ids=290f7ff9 first=33554950 result=ok reason=none
+armed1249,probe1300,19791,9492,8100671,,,

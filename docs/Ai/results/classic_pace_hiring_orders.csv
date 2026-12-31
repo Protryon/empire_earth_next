@@ -1,0 +1,7 @@
+test,policy,seat,ms,event
+rushgold,postcrew,2,3607722,"settlement.order resource=iron x=104 y=83 patch=104,85 workers=5"
+rushgold,postcrew,2,3705786,"settlement.order resource=iron x=91 y=85 patch=91,87 workers=5"
+rushgold,rushgold,2,3607722,"settlement.order resource=iron x=104 y=83 patch=104,85 workers=5"
+rushgold,rushgold,2,3705786,"settlement.order resource=gold x=99 y=83 patch=99,85 workers=5"
+rushgold,rushgold,2,3754818,"settlement.order resource=iron x=91 y=85 patch=91,87 workers=5"
+stafftrial,stafftrial,2,7320284,labor.defer slots=5 idle=17 plan=8603 stock=20512

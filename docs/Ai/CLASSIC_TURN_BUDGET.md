@@ -1,0 +1,239 @@
+# Keeping a Space Age turn within the instruction limit
+
+On 60007 P1 at 225:48.788 the Classic step exceeded its allowance
+of two million instructions. This happened in all three games of
+the tower attack comparison, including the original mirror. The
+player resumed issuing commands 5.130 seconds later and won the
+mirror. Exclude all three results from the strategy test. Keep
+the map for a separate rerun with the correction in both seats.
+
+## What happened
+
+The last pre-failure sample had 197 buildings, 180 citizens including
+nine boats, and 92 military units. When the farms automated, the food
+crew dropped from 64 to nine and the idle count climbed from 35 to 91.
+The last stack frame was inside the farm census. Two costs coincided.
+
+* Every ten seconds Classic checks whether a stationary worker needs
+  help to leave a town blocked by trees, mines or other buildings.
+  The old test looked up buildings for each distinct idle tile and,
+  where a town was near, queried the map separately for each of four
+  resource kinds. On the failing turn worker assignment used
+  1,421,615 instructions. By the end of the economic pass the meter
+  read 1,548,950.
+* The building planner counted the whole player by class, then asked
+  the engine to scan the whole player again for each building type.
+  After the first count the meter already read 1,987,300.
+
+## Changes
+
+`3244a717c5` reuses the existing census and counts unfinished plots of
+the active farm class separately. The census alone gave this player
+enough room to finish the game at 250:10.781. The first 15,864
+checksums and the first 20,184 commands and 904 samples agreed with
+the original through the failing turn.
+
+`5828e0a04d` bounds the rescue search. Only a completed own Town
+Center or Capitol can form the town edge of the pocket. The search
+can visit a tile three steps away and inspect its neighbor, so a
+worker more than four tiles beyond the footprint cannot need this
+rescue. Share those bounds for one step. Within them, read all
+resources in the same radius once and keep only trees, iron, gold and
+stone. The rescue still checks dry land, access to the tree or mine,
+existing jobs, mine capacity and rally safety.
+
+## Matched replay
+
+Use the same [paid PGO runner](CLASSIC_RELEASE_CLAIMS.md) and the
+`d590fc1589` mirror on the original High start. Compare simulation
+checksums, both players' accepted and rejected commands, including their
+resource balances, and both players' population samples. Ignore the extra
+print statements. The counter reports the cumulative charge at each
+marker, including instrumentation. It measures the Lua budget, not
+elapsed time.
+
+| Policy | Checks through trigger | End of economic pass | End of purchasing | Result |
+| --- | ---: | ---: | ---: | --- |
+| Trace original | 15,864 | 1,548,950 | exceeded limit | interrupted |
+| Census only | 15,864 | | | completed game |
+| Exit search enabled at the failed turn | 15,864 | 914,280 | 1,484,215 | completed turn |
+| Exit search from start | 15,804 | 912,540 | 1,491,840 | completed turn |
+| Both changes from start | 15,804 | | | completed game |
+| Additional shared area cache | 15,804 | 855,630 | 1,433,440 | completed turn |
+
+The first differing record when the narrower search runs throughout is
+at 224:57.488, 51.300 seconds before the failure. An earlier command
+changes the ensuing fight. Measure the saving with the search first
+enabled at the failure itself. It saved 634,670 instructions through
+the economic pass and left about 26% of the allowance at the end of
+purchasing. The full corrected mirror finished at 252:39.551. P1 won.
+The optional larger area cache required filtering each site back to
+the original radius for a further 58,400 instructions on a different
+state from the failure. Leave it out.
+
+The [blocked hire tests](../../tools/classic_ai/cutter_exit_tests.lua)
+cover the edge of the search, a Capitol, a mixed resource site, and
+workers well away from a town. Also run the
+[home](../../tools/classic_ai/home_tests.lua) and
+[robotic farm](../../tools/classic_ai/robotic_farm_tests.lua) checks.
+See [replay comparisons](results/classic_pace_budget_replays.csv)
+and [instruction readings](results/classic_pace_budget_profile.csv).
+
+## An island port search on 60409
+
+On the Low start, P2 exceeded the same allowance at 123:07.145
+and again 1.026 seconds later in all three games of the bow comparison.
+Keep the failed games out of that comparison. Replay both policies
+with the port fix on both sides.
+
+At the first failure Classic considered a dock twice in one purchase
+review. The 132 distinct eligible worker tiles were on two land masses.
+The shortcut for a single island stopped working as soon as any worker
+lived on a second island. The planner then compared every origin
+with every inaccessible site.
+
+In `f6fdc158a4` each distinct worker tile is grouped with an earlier
+one when `ai.reach` says they share a nonzero land mass. Compare
+against at most the first eight representatives. Unmatched origins
+get a separate check. For each site test the representatives against
+the dock and land around its footprint. Walk the original list in
+order for the danger check. Two workers on the same island may have
+very different routes. Reservations, the 48-site limit and the final
+nearest builder selection are unchanged.
+
+In the [two-island fixture](../../tools/classic_ai/shore_builder_tests.lua)
+208 origins and 48 inaccessible sites took 10,201 reach calls before
+and 324 after. On a second pass, only the last site is reachable and
+only the second worker on the smaller island can safely approach it.
+The test also covers a worker with no land connection.
+
+On the original turn, the first dock review cost 739,825 instructions
+including the temporary trace. Grouping cut that to 215,025. The old
+second review hit the limit. With grouping both completed and purchasing
+finished at 1,279,309. The clean replay agreed with the original through
+minute 132 on all 9,281 checksums and 10,604 command and population
+records, with no script errors. The baseline also matched through the
+two interrupted callbacks, so this is evidence about reliability.
+It does not establish any change in match strength.
+
+See the [replays](results/classic_pace_islands_replays.csv),
+[site readings](results/classic_pace_islands_sites.csv) and
+[step readings](results/classic_pace_islands_profile.csv). The
+limits in the replay table count records through the first failure.
+The longer counts cover the shared replay duration.
+
+### Full replays
+
+The [three rematches](results/classic_pace_islands_complete.csv)
+on 60409 completed without script errors. Use the original PGO
+executable, Low start, a mirror and both seats. Compare
+`caeb469a24` and `b9ffdc61ed` with their port-corrected versions
+`f6fdc158a4` and `f937118f8f`. The original mirror and corrected
+mirror agree through 10,635 checksums and 13,289 commands and
+population samples. The first changed command is P2's foundation
+at 151:17.993, a Tank Factory in place of an Airport. Matching the
+immediate replay does not imply every subsequent decision is the same.
+P2 won at 273:53.501 in all three corrected games. The originals
+ended at 274:15.731 with two script interruptions apiece.
+
+## A repeated advance on 60503
+
+The training site comparison hit the same instruction limit with
+2,547 outstanding research entries. See [the production check and
+correction](CLASSIC_INTERRUPTED_ADVANCE.md#when-permission-reopens-during-research).
+The isolated replay ran to minute 300 without a lost turn.
+
+## Replaying the four interrupted maps
+
+Repeat each affected mirror and both substitutions on the same
+PGO simulator with both policies corrected. These are separate
+diagnostics. Keep the original games and exclude each interrupted
+map as a whole from the corresponding strength comparison.
+In twelve games, the ten wins stayed with the same players and
+both unfinished games stayed open. All 535 interrupted turns
+disappeared. Timing and army size can still change substantially.
+
+| Seed | Change applied to both scripts | Interrupted turns before | After | Timing |
+| --- | --- | ---: | ---: | --- |
+| 60313 | Building census, trapped worker scan and shared port checks | 6 | 0 | Seat one substitution ended 46 seconds earlier |
+| 60409 | Shared port checks | 6 | 0 | All three ended 22 seconds earlier |
+| 60503 | Paid advance check | 13 | 0 | No change to finish times |
+| 60603 | Paid advance check | 510 | 0 | Mirror ended 34 minutes 49 seconds earlier |
+
+The [comparisons](results/classic_pace_budget_maps_checks.csv)
+also include three additional games on 60503 with only the
+port change. Those matched all commands, samples and checks,
+including the same 13 interruptions. The [corrected runs](results/classic_pace_budget_maps_results.csv)
+on that map changed only the age logic against the original
+policies. On 60313 the first command changed before the
+instruction limit, so the earlier finish cannot be attributed
+solely to the six recovered turns.
+
+On 60603 a second issue of the already paid Middle Ages order
+preceded 3,256 requests for Renaissance, 1,031 for Imperial and
+78 for Industrial. Each age was paid for once. The corrected
+mirror requested each of those three ages once. Renaissance
+arrived at 137:08 instead of 182:22. The two games against the
+other policy matched all commands and checks. The
+[age receipts](results/classic_pace_budget_maps_bills.csv)
+include every seat on 60503 and 60603. The causes and policy
+are in [the advance study](CLASSIC_INTERRUPTED_ADVANCE.md#when-permission-reopens-during-research).
+
+## Stop looking for training sites after the final probe
+
+At 268:03.521 in the Low mirror on 60802, the second town exceeded
+the two million instruction limit while looking for a building to
+qualify for the next age. It had 203 buildings, 172 civilians
+including three boats, and 68 troops at the preceding sample.
+
+Training buildings share a limit of 16 site probes per turn.
+A refused probe sets a flag. Even with the flag set, the AI was
+still looking for drop sites near every active resource centre,
+sorting the centres and checking sites one by one. Each of those
+calls was guaranteed to return no position.
+
+In `d60c414289` the trainer search returns when the flag is set,
+including after a failure partway through the list. The final
+allowed probe still gets its chance. The next step can search from
+the start. Leave the other building searches alone. For example,
+support buildings remember which centre to try next.
+
+[Repeat the original mirror](results/classic_pace_spent_check.csv)
+with only this change on both sides of `dec522ef8a`. The test uses
+the same PGO build, opening and orders as the
+[escort comparison](CLASSIC_ESCORT_PURCHASES.md). The first 18,829
+checks and 35,242 events matched, including 34,168 commands and
+1,074 town samples. The interruption count went from one to zero.
+At 268:04.547 the corrected town trained a battleship. The first
+changed checksum followed 114 milliseconds later. Both reached
+minute 300 without a winner. Keep this recovery separate from
+the strategy score.
+
+The [production site tests](../../tools/classic_ai/production_site_tests.lua)
+exercise the last legal placement, a search exhausting its probes,
+another class in that same step and fresh capacity on the next.
+
+## Verify both seats on the two affected siege maps
+
+Replayed the mirror and both substitutions from the
+[extra siege comparison](CLASSIC_ESCORT_PURCHASES.md) through minute
+300 or game end. Apply one correction to both Classic copies per
+map. The original policies were `dec522ef8a` and `e2f38e1c85`.
+On 60802 use only the production probe limit (`fe766abfc5`,
+`923c295725`). On 60815 use only the
+[age request correction](CLASSIC_INTERRUPTED_ADVANCE.md)
+(`9f65d7b798`, `638a7f74db`).
+
+The [six pairs](results/classic_pace_fieldrepair_checks.csv)
+have 1,306 interruptions before and zero after. Four unaffected
+games match through every checksum and command, including both
+wins by seat two. The other two games reached the limit both
+times. The production change first diverged after its interruption,
+as above. The age fix acted before the later instruction failure.
+In the seat-two substitution on 60815 the opponent ordered age
+seven 3,407 times with one payment. After correction it placed
+one order, paid once and arrived 2,196.666 seconds earlier. For
+age eight the [order and payment history](results/classic_pace_fieldrepair_ages.csv)
+shows 1,623 orders reduced to one, still unpaid at the limit.
+Do not score either original map or its repair as independent
+evidence for buying siege.

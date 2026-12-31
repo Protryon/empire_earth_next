@@ -1,0 +1,5 @@
+trial,ms,errors,result,matched,checks_limit,commands,samples,checks,records,change
+original,16455731,2,game-end,1,8657,9021,494,19264,44014,
+grouped,7920266,0,time-cap,1,8657,9021,494,9281,10604,
+original_trace,7440611,2,time-cap,1,8657,9021,494,8720,9694,
+grouped_trace,7440611,0,time-cap,1,8657,9021,494,8720,9694,

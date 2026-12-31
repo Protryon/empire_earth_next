@@ -1,0 +1,13 @@
+diff --git data/ai/lib/groups.lua data/ai/lib/groups.lua
+index a589448c7e..6e4bbc5bb3 100644
+--- data/ai/lib/groups.lua
++++ data/ai/lib/groups.lua
+@@ -1277,7 +1277,7 @@ local function group_step(g, view, mem, full_post, siege, eligible)
+     end
+     if siege and follow_order(g, siege.battery(g, recs, view)) then return end
+     -- a raid that meets more than it can fight goes home
+-    if g.task == "raid" and home_x >= 0 then
++    if false and g.task == "raid" and home_x >= 0 then
+         local foes = ai.seen{enemy = true, armed = true, near = {cx, cy, 10}}
+         local enemy = 0
+         for _, id in ipairs(foes) do

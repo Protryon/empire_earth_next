@@ -1,0 +1,18 @@
+diff --git data/ai/classic_lua/purchasing.lua data/ai/classic_lua/purchasing.lua
+index fea130a8ba..0ad30138b8 100644
+--- data/ai/classic_lua/purchasing.lua
++++ data/ai/classic_lua/purchasing.lua
+@@ -1940,9 +1940,12 @@ local function fund(view, memory, jobs, room, hiring, gun, metal)
+         if room < 1 and not view.deferred then break end
+         local q, why = job.order
+         local due = math.min(q.n, job.n)
+-        -- A promotion can open another training slot within 30 seconds.
++        -- The instant grant can open a second training queue shortly.
++        -- A real crew consumes workers while the town is promoting.
++        -- Keep replacing them as they go inside.
+         local workers = purpose_of(q) == "workers"
+         local hold = workers and civ and civ.garrison and view.time < (civ.garrison_t or 0) + 30000
++            and (memory.t.fills_garrison or not (memory.spears and U.hire_for_jobs(memory)))
+         if room < 1 then
+             why = "cap"
+         elseif hold then

@@ -1,0 +1,12 @@
+trial,class,workers,crews,index,used
+original_trace,b_dock,132,132,0,1035009
+original_trace,b_dock,132,132,9,1273273
+original_trace,b_dock,132,132,19,1538633
+original_trace,b_dock,132,132,0,1757509
+original_trace,b_dock,132,132,9,1935709
+grouped_trace,b_dock,132,2,0,1037209
+grouped_trace,b_dock,132,2,9,1080473
+grouped_trace,b_dock,132,2,19,1127833
+grouped_trace,b_dock,132,2,0,1235909
+grouped_trace,b_dock,132,2,9,1247109
+grouped_trace,b_dock,132,2,19,1258109
