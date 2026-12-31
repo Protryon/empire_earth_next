@@ -109,3 +109,90 @@ the first ten and twenty minutes of recruitment and worker changes,
 then compare army, economy and both exchanges at equal time. Keep
 both directions of large swings and the 150, 210 and 300 minute
 results.
+
+## Findings on 56501–56524
+
+Retain the conversion fix. It removed obsolete orders and 35 more
+towers hit enemies. Two outcomes got worse and none improved. The [72 games](results/classic_pace_conversion_games.csv)
+ran at `007df07ec8`, which has the same Classic scripts as the
+registered `82eef932e5`, against `0bddae5c01`. The first conversion
+matched in time, class and number of towers on all 48 paired seats.
+All first order changes followed it.
+
+### Which orders went through
+
+[Through the earlier finish](results/classic_pace_conversion_receipts.csv),
+the reference sent 322 obsolete orders in 36 seats. The new policy
+sent zero. It had 18 refusals on current classes, all
+`cannot_place` on 56506 P2. Counting each [whole game](results/classic_pace_conversion_whole_games.csv)
+instead gives 372 obsolete orders over 39 seats and 73 stale queue
+entries on the reference, zero of each after the fix.
+
+Count towers ordered after the first conversion. Track a structure
+through later age changes. A hit counts when the tower inflicted
+damage. A lost foundation can be incomplete.
+
+| Time after conversion | Paid | Finished | Hit an enemy | Lost |
+| --- | ---: | ---: | ---: | ---: |
+| 5 minutes | 38 → 37 | 20 → 18 | 0 → 0 | 0 → 0 |
+| 10 minutes | 93 → 91 | 64 → 64 | 3 → 2 | 0 → 0 |
+| Earlier finish | 572 → 670 | 543 → 600 | 319 → 354 | 238 → 304 |
+
+### Did the extra towers displace recruitment?
+
+[Spending and strength](results/classic_pace_conversion_recruiting.csv)
+show little evidence of that in the opening twenty minutes.
+There was almost no difference in completed tower count early.
+Soldier spending actually rose. More soldiers died and the army
+was smaller. These averages include every seat. A spending entry
+counts what the player paid in the periodic category log. The
+military loss calculation uses list prices.
+
+| Difference per seat | Ten minutes | Twenty minutes |
+| --- | ---: | ---: |
+| Land workers | +1.40 | +3.25 |
+| Soldier spending | +16 | +178 |
+| Military deaths | +0.90 | +1.60 |
+| Army count | −1.12 | −1.90 |
+| Military exchange | −92 | −209 |
+
+At twenty minutes the corresponding map medians were +0.5 workers,
++127.5 spending, +0.25 deaths, −2.75 army and −180 exchange.
+Read stocks and units at the sample nearest each horizon. The
+opening row is the last sample at or before conversion. Spending
+and losses accumulate from conversion to the closing sample.
+
+### Later costs
+
+At [equal time](results/classic_pace_conversion_effects.csv) each
+seat spent an estimated 924 more on average, including the effect
+of refunds. It lost an additional 1,211 in military replacement
+cost and inflicted an additional 170. The [map summaries](results/classic_pace_conversion_summary.csv)
+give the full range of tradeoffs.
+
+| Difference per seat | Mean | Median of maps | Mean leaving out one map |
+| --- | ---: | ---: | ---: |
+| Army count | −8.1 | −6 | −9.7 to −4.5 |
+| Military exchange | −1,041 | −973 | −1,483 to −128 |
+| Exchange adjusted for income excluding stored wood | −1,327 | −864 | −1,874 to −178 |
+| Land citizen combat deaths | +10.2 | +0.25 | +4.5 to +14.2 |
+| Iron and gold delivered | −700 | +44.5 | −1,026 to −197 |
+| Deliveries less stock | +924 | +1,902 | +138 to +2,267 |
+
+[Results](results/classic_pace_conversion_outcomes.csv) at 150,
+210 and 300 minutes were 11–11 with 26 open, 21–20 with seven open,
+and 22–24 with two open. The reference ended 23–23 with two open.
+The final map score change averaged −0.042, median zero, paired
+interval −0.104 to zero, sign test p = 0.5. Two changes account for it.
+
+* On 56516 P1 a win became an unfinished game. At the earlier
+  finish the town still had 154 workers. The exchange lead fell
+  from 44,990 to 910, with 31 fewer army units.
+* On 56521 P1 an unfinished game became a loss. At minute 200 the
+  town had lost all its land workers and had one army unit left.
+  The reference still had 140 workers and 119 in its army.
+
+Refreshing the technology snapshot also changes when other purchases
+see new information. Compare a narrower check separately. The
+smaller armies deserve investigation even though reverting to
+invalid orders would mask the problem.
