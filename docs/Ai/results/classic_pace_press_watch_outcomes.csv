@@ -1,0 +1,10 @@
+rule,opponent,resources,minute,wins,losses,open,draws,maps,mean,median,positive,tied,negative,p_sign,lower,upper,omit_low,omit_high,lowest_quarter
+stay,prior,both,150,3,3,40,0,23,0.0,0.0,0,23,0,,0.0,0.0,0.0,0.0,0.0
+stay,prior,both,210,14,14,18,0,23,0.0,0.0,0,23,0,,0.0,0.0,0.0,0.0,0.0
+stay,prior,both,300,17,17,12,0,23,0.0,0.0,0,23,0,,0.0,0.0,0.0,0.0,0.0
+stay,prior,low,150,3,3,18,0,12,0.0,0.0,0,12,0,,0.0,0.0,0.0,0.0,0.0
+stay,prior,low,210,8,8,8,0,12,0.0,0.0,0,12,0,,0.0,0.0,0.0,0.0,0.0
+stay,prior,low,300,9,9,6,0,12,0.0,0.0,0,12,0,,0.0,0.0,0.0,0.0,0.0
+stay,prior,high,150,0,0,22,0,11,0.0,0.0,0,11,0,,0.0,0.0,0.0,0.0,0.0
+stay,prior,high,210,6,6,10,0,11,0.0,0.0,0,11,0,,0.0,0.0,0.0,0.0,0.0
+stay,prior,high,300,8,8,6,0,11,0.0,0.0,0,11,0,,0.0,0.0,0.0,0.0,0.0
