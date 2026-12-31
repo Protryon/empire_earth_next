@@ -151,6 +151,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Compare idle workers and surplus cutters for new jobs](CLASSIC_CUTTER_ORDER.md).
 * [Compare what the army and the next age cost together](CLASSIC_TRAINING_FORECAST.md).
 * [Pay for Musketeers and Grenadiers while the next age is pending](CLASSIC_GUN_UPGRADES.md).
+* [Protect a working frontier mine before claiming new metal](CLASSIC_FRONTIER_TOWERS.md).
 * [Compare three ways to pay for Pikemen during the Middle Ages](CLASSIC_PIKE_RESERVE.md).
 * [Pay requested defenders during an age purchase when a town is losing its army](CLASSIC_EMERGENCY_RECRUITS.md).
 * [Measure the response to artillery that kills workers beyond the normal guard radius](CLASSIC_WORKER_BATTERIES.md).
