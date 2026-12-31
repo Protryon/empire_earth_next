@@ -294,3 +294,17 @@ Keep counting tower losses and the time until another attack.
 [Matched totals](results/classic_pace_march_other_total.csv) ·
 [Distributions](results/classic_pace_march_other_measures.csv) ·
 [Whole town](results/classic_pace_march_other_outcomes.csv)
+
+## Decision
+
+Use the revised departure at `a2c3e6b0c6`. Strategy checks the
+price only when a formed land assault is ready to leave the
+rally during Dark. Require a breach mission with at least two
+fielded Catapults. Keep ordinary home cancellations and the
+existing assembly deadline. Do not change scouting, raid
+recruitment, age spending or which units qualify for upgrades.
+The army passes the actual roster to strategy after checking
+ownership and removing duplicate and missing units. In playtest
+logs `column.upgrade` marks a hold and `column.depart` gives
+the elapsed wait and release condition. A formation canceled
+by strategy can instead end with `strategy.cancel`.
