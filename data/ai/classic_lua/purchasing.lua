@@ -4010,6 +4010,23 @@ end
 
 local function research_budget(view, memory, t, epoch, investment)
     local ok, why = P.can_afford(view, memory, t.cost or {}, 1, nil, epoch)
+    -- Convert a pair already in the field if one minute of deliveries
+    -- covers the gold drawn from the age reserve. The normal budget
+    -- has already checked stock and any higher-priority commitments.
+    if investment and why == "reserve_gold" and view.era == ERA.middle and t.conversions
+            and view.income and (view.income.gold or 0) >= (t.cost.gold or 0)
+            and U.hire_for_jobs(memory) then
+        for _, pair in ipairs(t.conversions) do
+            if pair.to == lines[ERA.middle][3] then
+                local count = #R.of_type(pair.from)
+                if count >= 2 then
+                    print(string.format("classic_lua siege.convert tech=%d have=%d price=%d rate=%d",
+                        t.id, count, t.cost.gold, view.income.gold))
+                    return true
+                end
+            end
+        end
+    end
     if investment and (why == "reserve_iron" or why == "reserve_food")
             and upgrades_guns(view, memory, t) then return true end
     if ok or not investment or not view.income or (why ~= "reserve_food" and why ~= "reserve_wood") then
