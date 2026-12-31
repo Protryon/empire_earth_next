@@ -139,7 +139,17 @@ metal observations were virtually unchanged at 7,590 and 7,588.
 Uncovered sites without a planned tower fell from 334 to 263.
 Mean assigned quarry workers per report rose from 8.87 to 9.02.
 Reports with a funded guard still pending rose from 300 to 400.
-That leaves room to improve site selection and the trip to build it.
+These are town requests. Only four of those 400 reports had any
+staffed metal site without a guard or foundation in range. Do not
+count the other 396 as stalled work on exposed mines.
+
+Among the 263 uncovered site observations with no planned tower,
+247 had less stone in store than one tower cost, down from 315 of
+334. Of those 247, 203 were in Copper. Of the remaining 16 with
+enough stone, 11 had no town request and five had a request.
+Three of the five received an outpost order within four seconds.
+The next question is how early a town can staff a quarry and which
+purchases compete for that first tower.
 
 | Minutes | Food delivered | Metal delivered | Land workers | Army | New infantry, archers and cavalry | New siege units |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -190,7 +200,9 @@ At minutes 150, 210 and 300 the trial had 5/5/38, 16/13/19 and
   and [time to stone](results/classic_pace_hafts_stone.csv).
 * [Quarry and mine observations](results/classic_pace_hafts_quarries.csv)
   at 5, 10, 20 and 40 minutes. The row marked 300 uses the common
-  finish. [Combat losses by job](results/classic_pace_hafts_jobs.csv).
+  finish. [Combat losses by job](results/classic_pace_hafts_jobs.csv),
+  [uncovered sites](results/classic_pace_hafts_missing.csv) and
+  [town requests](results/classic_pace_hafts_requests.csv).
 * [Games](results/classic_pace_hafts_games.csv),
   [paired seats](results/classic_pace_hafts_effects.csv),
   [outcomes](results/classic_pace_hafts_outcomes.csv)
