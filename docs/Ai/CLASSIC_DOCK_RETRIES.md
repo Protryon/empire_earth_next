@@ -153,3 +153,8 @@ a strength gain or whether further naval production was worthwhile.
 [whole games](results/classic_pace_ports_effects.csv) use
 `quickturn821` for the class-specific rule and `quickquay838`
 for the second check. The two variants share controls.
+
+With the final ownership and boarding checks (`ef362d6a64`), both
+300-minute reruns matched the class-specific trial on every one of
+42,192 tick records, 62,265 command records and 2,404 samples.
+Both outcomes and end times matched.
