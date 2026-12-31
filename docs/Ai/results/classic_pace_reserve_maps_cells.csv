@@ -1,0 +1,4 @@
+seed,seat,matched,ms,worker,at,buildings,resources,terrain
+59207,2,13611,3976653,33555205,"94,65","b_guard_tower_copper@94,64 b_settlement@89,66 b_guard_tower_copper@88,63 b_archery_range@89,60 b_barracks@86,65","wood@93,65 wood@93,64 wood@93,63 wood@92,63 wood@91,63 wood@90,63 iron@91,66",....~~~/###.~~~/..#x~~~/..#.~~~/...~~~~/...~~~~/..~~~~~
+59212,1,12572,6381152,16777418,"92,56","b_guard_tower_middle@92,57 b_settlement@93,53 b_farm@90,53 b_farm@88,55 b_granary@88,53 b_farm@90,51 b_farm@91,62 b_farm@89,62 b_farm@87,62","wood@91,56 wood@92,55 wood@90,56 wood@90,57 wood@89,57 iron@92,53",......./......./...#..~/.##..~~/##.x~~~/...~~~~/..~~~~~
+59212,1,12572,7530272,16777418,"93,55","b_settlement@93,53 b_guard_tower_middle@92,57 b_farm@90,53 b_farm@88,55 b_farm@90,51 b_granary@88,53 b_farm@91,62","wood@92,55 wood@91,56 wood@90,56 wood@90,57 wood@89,57 iron@92,53",......./......./......./..#..~~/##..~~~/#.x~~~~/..~~~~~
