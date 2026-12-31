@@ -1017,7 +1017,8 @@ function M.find_resource_target(view, memory, r, unit, backwards, claim_pass)
                     end
                 end
             end
-            if u ~= nil and not M.enemy_near(u.x, u.y) and not M.danger_at(memory, u.x, u.y)
+            if u ~= nil and not require("classic_lua.dispatch").mining_risk(memory, u)
+                and not M.danger_at(memory, u.x, u.y)
                 and (not claim_pass or M.in_claim(view, memory, u.x, u.y))
                 and (unit == nil or ai.reach(unit.x, unit.y, u.x, u.y)) then
                 if not prefer_drop then return u end
@@ -1967,6 +1968,7 @@ function M.send_to_gather(memory, id, res)
     if MINERALS[res.kind] then
         rm.mine_orders = rm.mine_orders or {}
         rm.mine_orders[id] = res.id
+        require("classic_lua.dispatch").miner_sent(id, res)
         for _, t in ipairs(memory.worker_towers or {}) do
             if mine_blocked(t, res.id) then
                 print(string.format("classic_lua tower.local worker=%d patch=%d kind=%s tower=%d,%d",
@@ -1985,7 +1987,7 @@ local function patch_status(memory, origin, c, u, n, limit)
     local blocked, why = M.tower_risk(memory, origin, u, true)
     if blocked then return why end
     if M.danger_at(memory, u.x, u.y) then return "recent" end
-    if M.enemy_near(u.x, u.y) then return "enemy" end
+    if require("classic_lua.dispatch").mining_risk(memory, u) then return "enemy" end
     if not ai.reach(origin.x, origin.y, u.x, u.y) then return "disconnected" end
     if not require("classic_lua.dispatch").mine_ready(memory, u) then return "unguarded" end
     return "open"

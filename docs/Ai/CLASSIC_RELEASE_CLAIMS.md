@@ -130,8 +130,10 @@ The worker census excludes boats.
 | Exchange adjusted for receipts less stock | −2,193 | +6,142 | +8,334 | +4,173 | 24 / 8 |
 
 The increase survives removing stockpiles. Wood receipts actually fell.
-The proxy subtracts each side's current stock from all its deliveries.
-Equal opening stock cancels in a paired change. The raw exchange uses
+For each resource, the [stockpile calculation](../../tools/classic_ai/stockpiles.py)
+subtracts positive growth above the starting bank, capped at the
+amount delivered. It gives no extra credit for spending down
+opening stock. The raw exchange uses
 enemy replacement cost lost minus friendly cost lost. The adjusted
 version weights each loss by twice the opposing share of receipts less
 stock. See [the scoring implementation](../../tools/classic_ai/release_panel.py).

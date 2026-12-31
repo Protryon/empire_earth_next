@@ -994,6 +994,9 @@ function M.on_events(memory, events, time)
     -- even if a soldier also hits the same worker.
     memory.tower_hits = memory.tower_hits or {}
     for _, e in ipairs(events) do
+        if (e.kind == "created" or e.kind == "swapped") and e.type and e.type:match("^s%d%d?_") then
+            print(string.format("classic_lua vessel.%s id=%d name=%s", e.kind, e.new or e.unit, e.type))
+        end
         -- An epoch upgrade replaces even an unfinished tower. Keep the
         -- original foundation linked to later shots and building losses.
         if (e.kind == "swapped" or e.kind == "built") and e.type

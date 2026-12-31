@@ -95,8 +95,8 @@ settles, drawn = {2}, 1
 assert(pick(ERA.bronze)==2 and scans==0)
 enemies={{player=1, x=20, y=20}}
 assert(not pick(ERA.bronze), "do not hold hiring for a settlement under fire")
--- At the early limit, require a full mining crew. Do not draw a
--- site or opt into the paid path.
+-- At the early limit, require a full mining crew. Keep the
+-- ordinary promotion cap outside the standard opening.
 towns = {4,5}
 settles, enemies = {1,2,3}, {}
 units[6].px = nil
@@ -149,7 +149,45 @@ U.workers = function() return 49 end
 assert(not extra{} and scans==0, "keep the ordinary hiring rule outside this opening")
 assert(extra{opening=true, boats=5}==1, "a fully staffed mine can promote during hiring")
 assert(not extra{opening=true, boats=6} and scans==0, "count workers on land")
-assert(not extra{opening=true, paid=true} and scans==0, "no paid crew during recruitment")
+assert(not extra{opening=true, paid=true}, "leave hiring open without a nearby spare crew")
+do
+    local previous, travel, seen = ai.units, R.travel_clear, ai.seen
+    local pool, orders, blocked = {21,22,23,24}, {}, nil
+    function ai.units(q)
+        if q.category ~= "citizen" then return previous(q) end
+        assert(q.near[1] == 0 and (q.near[3] == 16 or q.near[3] == 60))
+        return pool
+    end
+    function ai.seen() return {} end
+    function R.travel_clear(memory, c, ...)
+        return c.id ~= blocked and travel(memory, c, ...)
+    end
+    function ai.garrison(ids, target)
+        assert(target == 1)
+        orders[#orders+1] = table.concat(ids, ",")
+        return "ok", "none", #ids
+    end
+    for _, id in ipairs(pool) do
+        units[id] = {id=id, type=C.citizen, category="citizen", x=3, y=2, action="idle"}
+    end
+    units[23].action, units[24].action = "gather", "gather"
+    assert(not extra{opening=true, paid=true}, "two free workers are insufficient for five seats")
+    units[23].waiting = true
+    assert(not extra{opening=true, paid=true, boats=6}, "43 land workers")
+    assert(not extra{opening=true, paid=true, alert=80001})
+    assert(not extra{opening=true, paid=true, era=ERA.prehistoric})
+    blocked = 23
+    assert(not extra{opening=true, paid=true}, "the third worker needs a safe route")
+    blocked = nil
+    assert(extra{opening=true, paid=true, boats=5} == 1)
+    assert(#orders == 1 and orders[1] == "21,22,23", "spare workers only, no free seats")
+    units[1].garrisoned = 3
+    units[23].waiting = nil
+    assert(extra{opening=true, paid=true, era=ERA.stone} == 1)
+    assert(#orders == 2 and orders[2] == "21,22", "only two seats left")
+    units[1].garrisoned = nil
+    ai.units, R.travel_clear, ai.seen, ai.garrison = previous, travel, seen, nil
+end
 assert(not extra{opening=true, alert=80001} and scans==0, "do not compete with defense")
 assert(not extra{opening=true, era=ERA.prehistoric} and scans==0)
 assert(not extra{opening=true, era=ERA.dark} and scans==0)
@@ -168,7 +206,8 @@ local function delay(era, paid, minutes)
     return civ.next_garrison - 1000
 end
 assert(delay(ERA.stone)==60000 and delay(ERA.copper)==60000)
-assert(delay(ERA.stone, true)==300000 and delay(ERA.bronze)==300000)
+assert(delay(ERA.stone, true)==60000 and delay(ERA.copper, true)==60000)
+assert(delay(ERA.bronze, true)==300000 and delay(ERA.bronze)==300000)
 assert(delay(ERA.prehistoric)==300000 and delay(ERA.copper, false, 0)==0)
 ai.garrison_fill = nil
 

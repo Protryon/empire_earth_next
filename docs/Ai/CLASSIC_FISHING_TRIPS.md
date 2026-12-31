@@ -147,3 +147,93 @@ medians over maps. Track first interventions, reversals, fish
 credited, sunk boats, deposits, spending, civilians, army, military
 exchange at base prices and relative to production, and outcomes.
 Check the two difficult starts above separately from this panel.
+
+## Results across all 24 maps
+
+All 72 games were valid. The version with both fixes won
+**22 games, lost 15 and had 11 open** at minute 300. Six maps
+favored it across seats, two favored the old version and 16
+were level. The two-sided sign test gives 0.289. The strongest
+evidence for keeping it is how often the repeated orders disappeared.
+
+| Through the common end in each of 48 pairs | Previous | Current | Mean change | Median change |
+| --- | ---: | ---: | ---: | ---: |
+| Accepted gathers | 21,002 | 11,607 | −195.7 | −110 |
+| Rapid repeats to the same school | 10,510 | 2,191 | −173.3 | −84.3 |
+| Rapid changes of school | 3,107 | 740 | −49.3 | −27 |
+| Rapid A–B–A returns | 1,581 | 243 | −27.9 | −12.3 |
+| Boats with ten or more consecutive orders to a school | 141 | 15 | −2.6 | −1.5 |
+| Boats sunk by enemies | 718 | 751 | +0.7 | 0 |
+| Loads delivered | 22,764 | 24,127 | +28.4 | +29.8 |
+| Fishing food | 454,300 | 481,549 | +568 | +624 |
+
+Before and after are totals. Changes average both seats on
+each map first. Use the [trip reader](../../tools/classic_ai/pilots/recovery/fishing_trips.py)
+and the same 15-second limits as above. An accepted order,
+a delivery, a death or a fishing diagnostic can appear before
+we learn a unit's class. Use the full history up to the common
+end for boats identified by a delivery, loss or diagnostic.
+The diagnostic can identify additional boats only on the new side.
+Compare absolute receipts and deaths. Order reversals measure
+changes of orders and do not prove that a boat sailed in both
+directions. Switches fell on all 24 maps and A–B–A returns on 22.
+Fishing receipts rose on 18. Twelve maps lost more boats and
+twelve lost fewer.
+
+### The first intervention
+
+All 48 first order differences involved an old gather command.
+They happened between minutes 19.8 and 69.4, median 34.5. Track
+that same boat from that moment in each game. Of 40 preserved
+approaches, 29 avoided a repeat and 11 avoided an immediate
+switch. The eight other cases sent an idle boat to another school.
+The first ten minutes show the limits of the effect.
+
+| Original boat over ten minutes | Cases | Gathers | Fishing food | Deaths |
+| --- | ---: | ---: | ---: | ---: |
+| Suppress a repeat | 29 | 95 → 36 | 1,840 → 1,760 | 4 → 4 |
+| Continue to the original school | 11 | 20 → 22 | 660 → 560 | 3 → 3 |
+| Divert an idle boat | 8 | 32 → 23 | 660 → 680 | 0 → 0 |
+
+In each version 42 of the 48 boats made at least one delivery in
+those ten minutes. The first boats combined lost eight loads.
+The whole fleet gained 55 loads in that period, with 59 boats
+sunk before and 46 after. The fleet table includes the common
+history up to the first change. Its paired differences subtract
+that common prefix. Over the full game there is no convincing
+reduction in boat deaths. Fleet protection remains a separate issue.
+
+[First boats](results/classic_pace_creel_boats.csv) ·
+[Fleets](results/classic_pace_creel_fleet.csv) ·
+[Paired changes](results/classic_pace_creel_paired.csv) ·
+[Map distributions](results/classic_pace_creel_metrics.csv)
+
+### Whole game at matched times
+
+Use the same [matched comparisons](CLASSIC_RELEASE_CLAIMS.md#all-maps-at-matched-times)
+as the release. Positive and negative refer to the numerical
+direction of the change, including deaths.
+
+| Current less previous | Mean | Median | Positive / negative maps |
+| --- | ---: | ---: | ---: |
+| Land workers | +16.3 | +34.8 | 17 / 7 |
+| Land workers killed in combat | −40.2 | −48.5 | 7 / 17 |
+| Army size | +10.7 | +10.5 | 13 / 11 |
+| Gold and iron | +2,836 | +2,328 | 18 / 6 |
+| Deposits excluding wood | +7,318 | +5,399 | 18 / 6 |
+| Total deposits | +10,462 | +7,600 | 17 / 7 |
+| Stored wood | +1,547 | +1,334 | 12 / 12 |
+| Deposits less positive stock growth | +3,317 | +3,355 | 16 / 8 |
+| Raw military exchange | +4,624 | +2,185 | 18 / 6 |
+| Exchange adjusted for receipts less stock | +7,744 | +3,756 | 17 / 7 |
+
+The direct increase in fishing was much smaller than the wider
+economic differences. Several later systems changed course with
+the first few commands. Use these matches as a check on playing
+strength. They cannot tell us how much of the additional army
+came from fish.
+
+[Games](results/classic_pace_creel_games.csv) ·
+[Outcomes](results/classic_pace_creel_outcomes.csv) ·
+[Common times](results/classic_pace_creel_effects.csv) ·
+[Map results](results/classic_pace_creel_summary.csv)

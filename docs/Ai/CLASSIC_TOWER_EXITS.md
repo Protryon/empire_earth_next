@@ -127,3 +127,49 @@ distinct citizens met the screen. Four orders were for towers.
 [Orders that met the screen](results/classic_pace_tower_exits_flags.csv)
 include four other building classes. The screen alone does not
 establish that a site trapped the builder.
+
+## Independent placement check
+
+On 59901–59924 compare `7b08625c12` with `bd60024877`, with a
+mirror and each substitution on every map. All 72 games were
+valid. Five seats changed, on four maps. The first order always
+built a tower at the intended mine, sometimes with a different
+builder. Each new site was within four tiles of the mine. Both
+versions finished all five towers.
+
+| Map and seat | Old site | New site | Seconds to arm | Hits | Builder deliveries |
+| --- | --- | --- | ---: | ---: | ---: |
+| 59909 P1 | 31,57 | 29,54 | 139 → 151 | 9 → 8 | 45 → 60 |
+| 59914 P1 | 69,81 | 71,88 | 149 → 151 | 0 → 16 | 57 → 15 |
+| 59914 P2 | 69,81 | 71,88 | 101 → 101 | 0 → 0 | 0 → 0 |
+| 59915 P1 | 58,46 | 54,46 | 115 → 109 | 120 → 121 | 0 → 0 |
+| 59924 P2 | 29,64 | 26,62 | 97 → 100 | 0 → 0 | 60 → 45 |
+
+Count shots that hit and resources delivered in the ten minutes
+from placing the order. The [worker table](results/classic_pace_exittower_builders.csv)
+follows both candidate IDs in both games. Use just the chosen row
+to count each tower once. Their combined deliveries, including
+the alternate workers, fell from 440 to 323. No assigned builder
+died in those ten minutes. The earlier builder on 59909 died
+during a different assignment in the changed game.
+
+Two builders in each policy delivered nothing within ten minutes.
+On 59915 the same worker entered a building in both games, at
+2.4 and 12.4 minutes. On 59914 P2 the first worker delivered after
+16.2 minutes. The replacement had no further recorded order or
+delivery for thirty minutes. Neither received repeated assignments
+in the ten-minute window. The safety check can prevent a known
+trap, but it cannot guarantee a quick return to work.
+
+At minute 300 the new policy had 21 wins, 19 losses and eight
+open games. A cap became a win on 59909 P1 and a loss became a
+cap on 59914 P1. The other outcomes stayed the same. Across
+maps, two improved, 22 tied and none declined. The two-sided
+sign test gives 0.5. The four changed maps all improved raw and
+production-adjusted exchange. Average differences across all
+24 were +454 and +811, respectively. The medians were both zero.
+
+[Games](results/classic_pace_exittower_games.csv) ·
+[Common samples](results/classic_pace_exittower_effects.csv) ·
+[Map results](results/classic_pace_exittower_summary.csv) ·
+[Outcomes](results/classic_pace_exittower_outcomes.csv)

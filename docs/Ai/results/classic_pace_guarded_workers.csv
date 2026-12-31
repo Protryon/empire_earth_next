@@ -1,0 +1,5 @@
+minutes,workers,delivered,repeat_load,metal,alive_after_job,entered,died,enemy,died_near,died_with_no_load,nothing
+2,161,14,0,266,14,0,18,18,10,18,141
+5,152,77,24,1905,75,1,30,30,13,28,52
+10,138,78,59,3904,61,1,54,54,22,37,34
+300,161,83,64,10709,32,5,115,115,47,67,52

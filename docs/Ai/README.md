@@ -155,6 +155,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Compare idle workers and surplus cutters for new jobs](CLASSIC_CUTTER_ORDER.md).
 * [Compare what the army and the next age cost together](CLASSIC_TRAINING_FORECAST.md).
 * [Pay for Musketeers and Grenadiers while the next age is pending](CLASSIC_GUN_UPGRADES.md).
+* [Compare the price of a Stone war raft with the food the fishery keeps](CLASSIC_WAR_RAFT.md).
 * [Keep batteries firing when a tower is about to fall](CLASSIC_TOWER_FIRE.md).
 * [Pay for Trebuchets while saving for Renaissance](CLASSIC_TREBUCHETS.md).
 * [Protect wood for the first siege factory when an attack needs guns](CLASSIC_FACTORY_WOOD.md).
@@ -201,6 +202,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Follow the transfer of gold and iron sites in game seven](CLASSIC_GAME_7.md).
 * [See how Yellow held nine metal deposits and broke through in game eight](CLASSIC_GAME_8.md).
 * [Upgrade mining settlements with real citizens while hiring continues](CLASSIC_MINE_CREWS.md).
+* [Trace each returning miner and count losses by job and location](CLASSIC_GUARDED_METAL.md).
 * [Fund Bronze mining upgrades from the deposits of a working town](CLASSIC_BRONZE_TOOLS.md).
 * [Leave a way out for builders who fortify a mine](CLASSIC_TOWER_EXITS.md).
 * [Get new workers out of blocked town exits](CLASSIC_BLOCKED_HIRES.md).

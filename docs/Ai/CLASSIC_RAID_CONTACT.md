@@ -20,6 +20,89 @@ released. This applies to a group that is already retreating.
 It leaves the choice to retreat and the size of the next raid
 unchanged. See the [strategy tests](../../tools/classic_ai/strategy_tests.lua).
 
+## Completed Low comparison
+
+Keep control through contact. Fewer troops died during the next
+raid, and the rest of the army gained in exchange. **The match
+result was close to even**. Classic also lost more workers in
+aggregate during the next ten minutes. This is a reason to look
+at local defense alongside withdrawal.
+
+Use the [registered comparison](CLASSIC_RELEASED_RAIDS.md#independent-test)
+of `33198034a5` against `a464b0efb3`, with the
+[resource correction](CLASSIC_RELEASED_RAIDS.md#resource-settings-in-the-independent-comparison).
+There were 108 distinct games across both schedules. Exclude
+the full three games on [Low 60616](CLASSIC_TURN_BUDGET.md#blocked-coastal-crews-on-low-60616)
+and [High 60603](CLASSIC_TURN_BUDGET.md#replaying-the-four-interrupted-maps)
+from their respective schedules after script interruptions.
+Leave repaired versions out. Each result includes 23 mirrors
+and 46 substitutions. Twelve maps are common to both schedules.
+
+| At minute 300 or game end | Low | Original mix |
+| --- | ---: | ---: |
+| Wins / losses / still open | 21 / 20 / 5 | 22 / 21 / 3 |
+| Maps ahead / even / behind | 2 / 20 / 1 | 1 / 21 / 1 |
+| Two-sided map sign test | 1.00 | 1.00 |
+| First holds / unchanged seats | 32 / 14 | 31 / 15 |
+| Troops in those holds | 334 | 287 |
+| Original group deaths by two minutes | 87 → 34 | 97 → 38 |
+| Of those, before joining another raid | 39 → 24 | 37 → 30 |
+| Original group deaths by ten minutes | 164 → 112 | 156 → 117 |
+| Of those, before joining another raid | 51 → 44 | 49 → 52 |
+| Joined another raid within ten minutes | 236 → 221 | 216 → 207 |
+| Damage dealt by ten minutes | 39,757 → 38,760 | 40,228 → 38,886 |
+| Enemies killed by ten minutes | 169 → 172 | 173 → 178 |
+| Of those, workers | 43 → 56 | 50 → 62 |
+
+Count the first hold per seat. In each pair, the old commander
+released that group at the same moment. Use those explicit IDs in
+both games and follow upgrades. Orders and population samples agreed
+up to the hold. The departure lists minus known deaths also agreed
+between policies but included four extra IDs per schedule. Keep
+them out of the analysis. The [roster checks](results/classic_pace_contact_proof.csv)
+show the differences.
+
+Repeat the explicit-roster check below on Low 60623 and 60624 in
+seat one. The [two replays](results/classic_pace_contact_replays.csv)
+matched all 10,422 state checks and 10,419 commands and samples
+through minute 74. All 22 original IDs matched. The
+[recorded holds](results/classic_pace_contact_recorded.csv) also
+show why the release field can be blank.
+
+For 31 Low holds the median time to release was 15.3 seconds
+(range 5.1–61.3). On 60624 P1 all three died and group 7 disappeared
+in 23.5 seconds. A subsequent release belonged to group 10.
+Match the original launch timestamp when measuring this delay.
+In 28 pairs with another land raid launched within ten minutes in
+both games, the next raid left a median 7.7 seconds later and a
+mean 8.4 seconds earlier. On 60607 and 60608 an earlier raid by
+several minutes pulled down the mean. The mixed comparison had 29
+such pairs and delays of 10.2 seconds median and 17.3 seconds mean.
+
+Across all troops in the 32 Low cases, ten-minute exchange improved
+in 20, fell in ten and tied in two. Mean gain was 428 and median
+300. Scaling losses by production after subtracting bank growth
+gave mean +465 and median +145. Army size at ten minutes rose
+from 1,020 to 1,118 in total. Worker deaths went from 93 to 112
+on our side and 207 to 249 on theirs. In the mixed schedule the
+same counts were 102 to 126 and 247 to 241. The worker trade
+depends on the maps. The [whole armies](results/classic_pace_contact_whole.csv)
+use the shared sample before contact and the latest common
+sample up to each limit. The [original troops](results/classic_pace_contact_party.csv)
+use exact event times and count enemy kills of those troops.
+
+At matched ends on all Low maps, including unchanged seats,
+raw military exchange gained 1,920 on average and 993 at the
+map median. Adjusted exchange after subtracting positive stock growth
+gained 1,961 and 286. Land worker deaths fell by 14.7 on average
+and one at the median. In the mixed comparison they rose by 11.6
+on average with no median change.
+
+[Games](results/classic_pace_contact_games.csv) ·
+[Outcomes](results/classic_pace_contact_outcomes.csv) ·
+[Common times](results/classic_pace_contact_effects.csv) ·
+[Map results](results/classic_pace_contact_summary.csv)
+
 ## First 18 maps of the mixed run
 
 This is an **interim** report on 60601–60618 from the
