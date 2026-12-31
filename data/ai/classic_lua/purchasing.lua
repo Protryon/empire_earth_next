@@ -2190,12 +2190,30 @@ function P.reconcile(view, memory, groups, siege, defending)
     -- and repricing its unpaid orders. Leave the mission intact.
     local renewed
     for _, g in ipairs(groups) do
-        for _, slot in ipairs(g.slots or {}) do
+        -- Never cancel a paid order or remove a soldier. Drop only open
+        -- positions that are past their last age with no conversion.
+        local expired
+        local kept = 0
+        for i, slot in ipairs(g.slots or {}) do
             local name = U.successor(slot.c)
             if name then
                 renewed = renewed or {}
                 renewed[slot.c] = (renewed[slot.c] or 0) + 1
                 slot.c = name
+            end
+            if not name and U.expired_slot(view, slot.c) then
+                expired = expired or {}
+                expired[slot.c] = (expired[slot.c] or 0) + 1
+            else
+                kept = kept + 1
+                if kept ~= i then g.slots[kept] = slot end
+            end
+        end
+        if expired then
+            for i = kept + 1, #g.slots do g.slots[i] = nil end
+            for _, old in ipairs(ai.keys(expired)) do
+                print(string.format("classic_lua recruit.expired group=%d name=%s removed=%d left=%d have=%d",
+                    g.id or 0, old, expired[old], kept, g.units and #g.units or 0))
             end
         end
     end
