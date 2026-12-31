@@ -186,7 +186,19 @@ end
 local function group(view, m, policy)
     local orders = policy == "groups" and require("trial_groups") or G
     local attack = policy == "classic" or policy == "rush" or policy == "pilot" or policy == "groups"
-    if not m.group then
+    if spec.raid and attack then
+        -- Use Classic's actual land raid lifecycle. There is no pool at
+        -- home to accept survivors or start another party in this fixture.
+        if not m.group then
+            local home = {town_x=m.hx, town_y=m.hy, time=view.time, era=view.era, epoch=view.epoch}
+            local target = {player=3-m.me, town_x=m.gx, town_y=m.gy}
+            A.send_raid(home, m, {units={}}, m.ids, target, nil, m.gx, m.gy)
+            m.group = G.role(m.army, "raid").id
+        else
+            local g = G.get(m.army, m.group)
+            if not g or A.follow_raid(view, m, g) then return end
+        end
+    elseif not m.group then
         local hold = not attack
         local g = orders.create(m.army, {role="army", task=hold and "defend" or "attack",
             x=hold and m.hx or m.gx, y=hold and m.hy or m.gy, radius=10, target=3-m.me,

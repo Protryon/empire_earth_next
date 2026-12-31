@@ -143,6 +143,7 @@ class Battle:
     battery_lag: int = 0
     range_trial: str = ""
     tower_range: bool = False
+    raid: bool = False
 
     def __post_init__(self):
         if not isinstance(self.label, str) or not self.label or any(
@@ -164,9 +165,14 @@ class Battle:
         if type(self.tower_range) is not bool or self.tower_range and (not self.range_trial or TOWER not in self.defense):
             raise ValueError("tower range requires a battery comparison against towers")
         crew = self.defense.count("citizen")
+        if type(self.raid) is not bool or self.raid and (
+                self.order not in ("classic", "groups") or self.response != "hunt"
+                or self.repair or self.arrivals or self.range_trial or set(self.defense).intersection(BUILDINGS)
+                or not set(self.defense).intersection(TROOPS)):
+            raise ValueError("expected an open raid against a field guard")
         if type(self.repair) is not bool or (self.repair and not crew):
             raise ValueError("expected a repair crew")
-        if crew:
+        if crew and not self.raid:
             field = [u for u in self.defense if u not in BUILDINGS]
             if (self.response != "hunt" or not set(self.defense).intersection(TOWERS)
                     or not set(field).intersection(TROOPS)
@@ -267,13 +273,15 @@ class Battle:
             row.pop("range_trial")
         if not self.tower_range:
             row.pop("tower_range")
+        if not self.raid:
+            row.pop("raid")
         return row
 
     def encounter(self):
         """Labels and unused extra frontage do not give an identical fight another vote."""
         return (self.seed, self.epoch, self.seat, self.gap, self.facing, self.footprint,
                 tuple(self.slots()), self.arrivals, self.order, self.response, self.repair, self.range_trial,
-                self.tower_range)
+                self.tower_range, self.raid)
 
     def settings(self):
         orders = [self.order, self.response]
@@ -288,6 +296,8 @@ class Battle:
             spec["range_trial"] = self.range_trial
         if self.tower_range:
             spec["tower_range"] = 1
+        if self.raid:
+            spec["raid"] = 1
         if self.arrivals:
             spec["units"] = [(p, u, x, y, t * 1000) for p, u, x, y, t in self.deployment()]
         spec["token"] = hashlib.sha256(json.dumps(self.record(), sort_keys=True).encode()).hexdigest()[:16]
