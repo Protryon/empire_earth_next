@@ -149,6 +149,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Compare idle workers and surplus cutters for new jobs](CLASSIC_CUTTER_ORDER.md).
 * [Compare what the army and the next age cost together](CLASSIC_TRAINING_FORECAST.md).
 * [Pay for Musketeers and Grenadiers while the next age is pending](CLASSIC_GUN_UPGRADES.md).
+* [Follow a siege column to a worked enemy mine and measure who collects the metal](CLASSIC_MINE_COLUMNS.md).
 * [Compare quoted savings with orders, actual gold payments and army size](CLASSIC_COLUMN_BUDGET.md).
 * [Find a continuous approach and keep wall surveys separate](CLASSIC_WALL_SURVEYS.md).
 * [Stop repeated builder losses at distant sites](CLASSIC_REMOTE_BUILDERS.md).
