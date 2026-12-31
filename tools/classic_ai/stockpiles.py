@@ -80,6 +80,7 @@ class Spending:
         self.enabled = set()
         self.clocks = {1: [], 2: []}
         self.totals = {1: Counter(), 2: Counter()}
+        self.by_kind = {1: Counter(), 2: Counter()}
 
     def observe(self, lines):
         """Share a pass with the order audit. Each spending report covers one period."""
@@ -99,8 +100,19 @@ class Spending:
         fields = hospital.SPEND.findall(body.partition(" |")[0])
         if tuple(k for k, _ in fields) != self.KINDS:
             raise ValueError(f"invalid spending record at {ms}")
-        for _, costs in fields:
-            self.totals[player].update(dict(zip(duel.RESOURCES, duel.game_log.five(costs), strict=True)))
+        for kind, costs in fields:
+            amounts = duel.game_log.five(costs)
+            self.totals[player].update(dict(zip(duel.RESOURCES, amounts, strict=True)))
+            self.by_kind[player][kind] += sum(amounts)
+
+    def purchases(self, seat):
+        """Actual payments through the last complete report, summed across resources."""
+        end = self.summary(seat)["paid_through_ms"]
+        if end is None:
+            raise ValueError(f"no payments recorded for p{seat}")
+        return dict(paid_through_ms=end, **{
+            "paid_" + kind: self.by_kind[seat][kind] for kind in self.KINDS
+        })
 
     def summary(self, seat):
         """The last period can trail the sample. Leave payments blank for uninstrumented logs."""

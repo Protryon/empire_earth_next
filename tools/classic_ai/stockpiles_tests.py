@@ -31,6 +31,26 @@ def receipt(ms, seat, wood):
 
 
 class Stockpiles(unittest.TestCase):
+    def test_category_totals_follow_the_selected_player_and_period(self):
+        book = sp.Spending(30_100)
+        records = [receipt(50, 1, 350), receipt(57, 2, 70),
+                   receipt(30_000, 2, 60).replace("citizens=0/0/0/0/0", "citizens=80/10/0/0/0"),
+                   receipt(30_120, 2, 100)]
+        list(book.observe(records))
+        summary = book.purchases(2)
+        self.assertEqual(summary["paid_through_ms"], 30_000)
+        self.assertEqual(summary["paid_boats"], 130)
+        self.assertEqual(summary["paid_citizens"], 90)
+        self.assertEqual(summary["paid_soldiers"], 0)
+        self.assertEqual(sum(summary["paid_" + k] for k in book.KINDS), sum(book.totals[2].values()))
+
+    def test_no_payments_is_distinct_from_zero_spending(self):
+        book = sp.Spending(25_000)
+        list(book.observe([receipt(60, 1, 0)]))
+        self.assertEqual(book.purchases(1)["paid_boats"], 0)
+        with self.assertRaisesRegex(ValueError, "no payments"):
+            book.purchases(2)
+
     def setUp(self):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
