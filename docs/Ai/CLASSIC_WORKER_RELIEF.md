@@ -296,3 +296,62 @@ deaths rose from six to 16, total deaths from 44 to 56. Final army
 size rose 10.5 per seat, with three fewer citizen deaths in total.
 Visible enemies alone tell us little about whether the same workers
 are still exposed. Keep the responder eligible for a new assignment.
+
+## Repeat with the newer economy
+
+Keep the cutter changes on both sides. Compare `65681ca4ee` with
+`056916279f` on seeds 58301–58324, before the gun screen and the
+guard assignment fix. These are the maps used for
+[emergency recruitment](CLASSIC_EMERGENCY_RECRUITS.md). The policy
+under test here only redirects existing soldiers. No emergency
+recruitment was enabled.
+
+Of 48 seats, 46 had a different command. All 46 first changes were
+attacks. Each [first response](results/classic_pace_worker_second_attacks.csv)
+followed a verified hit shared by both games. Forty-three responders
+were waiting for recruits. The first command differed immediately in
+45 cases and 20.43 seconds later in one. Across all
+[346 responses](results/classic_pace_worker_second_dispatch.csv),
+314 were by waiting groups.
+
+| Since first response | Land worker deaths | Within ten tiles | Enemy worker deaths |
+| --- | ---: | ---: | ---: |
+| Five minutes | 190 → 141 | 91 → 72 | 82 → 79 |
+| Ten minutes | 365 → 290 | 165 → 128 | 191 → 158 |
+| Twenty minutes | 746 → 613 | 298 → 244 | 391 → 382 |
+
+The [same 46 seats](results/classic_pace_worker_second_windows.csv)
+lost fewer workers in the first two windows. At ten minutes only
+four of the 75 fewer deaths were directly credited to the original
+shooter. Other attackers, later raids and changing work assignments
+matter. By twenty minutes military exchange across those seats fell
+from +17,220 to +5,050 and net use fell by 42,844. Later gains in
+use came after that initial cost.
+
+| At the common finish | Mean change per seat | Median of map changes | 95% map interval |
+| --- | ---: | ---: | ---: |
+| Land worker deaths | −11.8 | −27.2 | −39.4 to +16.8 |
+| Workers | +6.6 | +9 | −8.6 to +21.5 |
+| Army | −0.4 | −2.5 | −13.6 to +13.1 |
+| Metal deliveries | +1,915 | +2,320 | +334 to +3,560 |
+| Deposits less stock growth | +6,274 | +5,522 | +2,698 to +10,205 |
+| Military exchange | −1,918 | −1,091 | −5,200 to +1,694 |
+| Income-adjusted exchange, discounting stored wood | −854 | −511 | −4,328 to +2,868 |
+
+The two seats without a change count as zero in the
+[map estimates](results/classic_pace_worker_second_impact.csv).
+Net use improved on 18 of 24 maps. The gain survived leaving out
+any single map. Stored wood grew by only 146 more per seat. Logged
+[payments](results/classic_pace_worker_second_payments.csv) rose by
+5,704, including 3,790 for epochs and 740 for technologies. Soldier
+spending rose by 1,018 on average and fell by 608 on the median map.
+At 300 minutes the responder had 20 wins, 19 losses and nine open
+games. The repeat supports keeping the response for worker survival
+and economic use. Military exchange and the chance of winning remain
+uncertain.
+
+[Game list](results/classic_pace_worker_second_games.csv) ·
+[Seat pairs](results/classic_pace_worker_second_effects.csv) ·
+[Map estimates at finish](results/classic_pace_worker_second_summary.csv) ·
+[Outcomes](results/classic_pace_worker_second_outcomes.csv) ·
+[Loss attribution](results/classic_pace_worker_second_finish.csv)
