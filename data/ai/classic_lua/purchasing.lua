@@ -759,6 +759,7 @@ end
 -- infantry order every time it arrives. Only hold an order a ready
 -- producer can take within three minutes at the current income.
 local FIRST_SHIP_SECONDS = 180
+local WAR_RAFT = "s02_stone_frigate_war_raft"
 local function fleet_budget(view, memory, waiting, room)
     if memory.t.deathmatch then return first_hull(view, memory, waiting) end
     if room < 1 or D.home_under_attack(memory) then return end
@@ -825,6 +826,10 @@ function P.can_afford(view, memory, cost, n, class, is_epoch)
             and not ((class == C.citizen or class == C.female_citizen) and U.workers(view, memory) - view.boats < RECOVERY)
             and draws_on(view.stock, cost, n, view.irrigation_cost, 1000) then
         return false, "irrigation"
+    end
+    if view.coast_price and class ~= WAR_RAFT
+            and draws_on(view.stock, cost, n, view.coast_price, 1000) then
+        return false, "raft"
     end
     if view.mining_cost and draws_on(view.stock, cost, n, view.mining_cost, 1000)
             and not ((class == C.citizen or class == C.female_citizen)
@@ -2105,6 +2110,52 @@ local function report_hiring(view, memory, sample, jobs, training, pending, room
         due, sample.room - room, D.home_under_attack(memory) and 1 or 0, why))
 end
 
+-- An exploration order can wait behind the army until the fishery
+-- is gone. Give one war raft priority after workers and home defense.
+-- A partial reserve lives only on this view. Recheck the dock, fleet,
+-- alarm and income before protecting the price again.
+local function first_raft(view, memory, room)
+    local plan = memory.spears
+    if view.era ~= ERA.stone or not plan or plan.paid_raft or room < 1
+            or (view.boats or 0) < 4 or view.army_count < 8 or view.threat_strength > 0
+            or not U.hire_for_jobs(memory) or D.home_under_attack(memory) then return end
+    if #ai.units{category="ship", limit=1} > 0 or U.in_production(view, WAR_RAFT) then return end
+    local tech = U.class_tech(view, WAR_RAFT)
+    if not tech or not tech.producible or tech.obsolete then return end
+    local dock
+    for _, producer in ipairs(U.producers(view, WAR_RAFT, true)) do
+        if (producer.queue or 0) <= 2 then dock = producer.id break end
+    end
+    if not dock then return end
+    local price = U.cost(WAR_RAFT)
+    local ok, why = P.can_afford(view, memory, price, 1, WAR_RAFT)
+    if not ok then
+        if (why == "wood" or why == "iron") and not (memory.rs and memory.rs.pending)
+                and P.reserve_deadline(view, price) <= 240 then
+            view.coast_price = price
+            if not plan.raft_due then
+                print(string.format("classic_lua raft.reserve army=%d boats=%d iron=%d wood=%d",
+                    view.army_count, view.boats, view.stock.iron, view.stock.wood))
+                plan.raft_due = true
+            end
+        end
+        return
+    end
+    -- Training debits the class total. Consume the outstanding
+    -- request as well so the later pass cannot buy another copy.
+    local order
+    for _, q in ipairs(U.state(memory).req[tech.epoch + 1]) do
+        if q.class == WAR_RAFT and q.n > 0 then order = q break end
+    end
+    if start_production(view, memory, order or {class=WAR_RAFT}, 1, false, "fishery") == 1 then
+        if order then order.n = order.n - 1 end
+        plan.paid_raft = view.time
+        print(string.format("classic_lua raft.train army=%d boats=%d iron=%d wood=%d",
+            view.army_count, view.boats, view.stock.iron, view.stock.wood))
+        return true
+    end
+end
+
 function P.train_units(view, memory)
     local um = U.state(memory)
     local inprod = in_production_count()
@@ -2145,6 +2196,7 @@ function P.train_units(view, memory)
         report_hiring(view, memory, sample, jobs.workers, paid, pending, room, um.enabled)
     end
     room = fund(view, memory, jobs.defense, room, requested)
+    if first_raft(view, memory, room) then room = room - 1 end
     local fleet = view.needs and view.needs.fleet_slots
     if fleet and room < 1 and not (view.receipts and view.receipts.retire) then
         queue_fleet(view, memory, jobs.defense, fleet, requested)

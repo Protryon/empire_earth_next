@@ -156,6 +156,8 @@ their evidence. Each report links to its [result tables](results/).
 * [Compare what the army and the next age cost together](CLASSIC_TRAINING_FORECAST.md).
 * [Pay for Musketeers and Grenadiers while the next age is pending](CLASSIC_GUN_UPGRADES.md).
 * [Track surplus miners and the food their town lost when workers kept mining](CLASSIC_MINER_HANDOFF.md).
+* [Compare the combined artillery, mine and fishing changes with the previous release](CLASSIC_RELEASE_BATTERIES.md).
+* [Compare the price of a Stone war raft with the food the fishery keeps](CLASSIC_WAR_RAFT.md).
 * [Keep batteries firing when a tower is about to fall](CLASSIC_TOWER_FIRE.md).
 * [Pay for Trebuchets while saving for Renaissance](CLASSIC_TREBUCHETS.md).
 * [Protect wood for the first siege factory when an attack needs guns](CLASSIC_FACTORY_WOOD.md).
@@ -167,6 +169,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Keep the returning army together while its town is under attack](CLASSIC_ALARM_RECALL.md).
 * [Stop waiting for troops that can no longer be trained](CLASSIC_RECRUIT_EXPIRY.md).
 * [Complete a waiting attack while keeping a home guard](CLASSIC_RESERVE_COLUMNS.md).
+* [Check whether waiting guns should get the next raid's infantry](CLASSIC_MARCH_TIMING.md).
 * [Price a marching force against actual gold and iron income](CLASSIC_GUARD_PRICES.md).
 * [Buy more siege while the escort forms](CLASSIC_ESCORT_PURCHASES.md).
 * [Compare bow upgrades, another four recruits and a full barracks queue](CLASSIC_BOW_LINES.md).

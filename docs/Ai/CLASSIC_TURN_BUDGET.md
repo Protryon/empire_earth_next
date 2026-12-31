@@ -321,3 +321,24 @@ All 21 interruptions cleared. These repairs show why an unchanged
 winner is insufficient to establish identical play and why the
 [release comparison](CLASSIC_RELEASE_COLUMNS.md) keeps the map
 outside the original sample.
+
+## A second interruption in the bow comparison
+
+On 60419 the original player one script ran out of instructions at
+16,596,008 ms during the seat two substitution. The port change that
+worked on [60409](#an-island-port-search-on-60409) reproduced the
+same failure. It left all three games unchanged through minute 300.
+
+Instead apply the [training site limit](#stop-looking-for-training-sites-after-the-final-probe)
+alone to the original scripts. First patch only the previous player
+(`8fbfe46873` on `b9ffdc61ed`). Then also patch the current player
+(`d08293e923` on `caeb469a24`) and replay all three games. Both
+runs of the interrupted game reproduced 19,483 state checks,
+26,355 commands and 1,110 samples. Both finished without errors.
+The first changed command or sample was 47.196 seconds after the
+old interruption. The other two games reproduced completely with
+both players patched. All three remained open at minute 300.
+
+Keep [these seven replays](results/classic_pace_turn_training_60419.csv)
+separate from the original bow comparison. The changed instruction
+budget alone can change the order of subsequent commands.
