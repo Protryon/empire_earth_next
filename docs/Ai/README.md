@@ -159,6 +159,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Pay for Trebuchets while saving for Renaissance](CLASSIC_TREBUCHETS.md).
 * [Upgrade deployed Phalanxes before Renaissance](CLASSIC_PIKEMEN.md).
 * [Keep control of faraway raiders until they break contact](CLASSIC_RAID_CONTACT.md).
+* [Find a route when a raid's center falls on disconnected ground](CLASSIC_RAID_ORIGIN.md).
 * [Follow workers born under attack and track losses before the first deposit](CLASSIC_REPLACEMENT_WORKERS.md).
 * [Compare fishing, paid advances and formed attacks with the defended metal release](CLASSIC_RELEASE_COLUMNS.md).
 * [Keep the returning army together while its town is under attack](CLASSIC_ALARM_RECALL.md).
