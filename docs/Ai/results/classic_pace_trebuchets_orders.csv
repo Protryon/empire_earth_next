@@ -1,0 +1,709 @@
+panel,policy,seed,seat,ms,tag,text
+first,previous,60702,1,5702966,line.paid,line.paid id=6051 name=middle_wall_and_tower_upgrade epoch=5 units=15
+first,previous,60702,1,5708096,research,next next.cmd research n=1 a=6082 b=1 ids=47fc5d01 first=16780894 result=ok reason=none
+first,previous,60702,1,5708096,line.paid,line.paid id=6082 name=pikeman_upgrade epoch=5 units=43
+first,previous,60702,1,5713226,line.paid,line.paid id=6063 name=super_fire_trireme_upgrade epoch=5 units=11
+first,previous,60702,1,5723486,line.paid,line.paid id=4083 name=pentakonter_04_upgrade epoch=5 units=0
+first,previous,60702,1,5759396,line.paid,line.paid id=5082 name=pilum_upgrade epoch=5 units=9
+first,previous,60702,1,5764526,line.paid,line.paid id=6080 name=long_bow_upgrade epoch=5 units=6
+first,previous,60702,1,5769656,line.paid,line.paid id=6085 name=decereme_frigate_06_upgrade epoch=5 units=1
+first,previous,60702,1,5778890,epoch.advance,epoch.advance from=5 to=6 t=5778
+first,previous,60702,1,5800436,train,next next.cmd train n=1 a=4028 b=1 ids=5c09147d first=16778858 result=ok reason=none
+first,previous,60702,1,6395516,line.paid,line.paid id=6081 name=longsword_upgrade epoch=5 units=1
+first,previous,60702,1,6424244,research,next next.cmd research n=1 a=6 b=1 ids=7f0c7196 first=16777239 result=ok reason=none
+first,previous,60702,1,6492986,line.paid,line.paid id=5083 name=trireme_05_upgrade epoch=5 units=0
+first,previous,60702,1,6515558,line.paid,line.paid id=7063 name=explosive_galleon_upgrade epoch=6 units=12
+first,previous,60702,1,6520688,research,next next.cmd research n=1 a=6090 b=1 ids=5c09147d first=16778858 result=ok reason=none
+first,previous,60702,1,6520688,line.paid,line.paid id=6090 name=trebuchet_upgrade epoch=6 units=1
+first,previous,60702,1,6541208,line.paid,line.paid id=6083 name=cavalry_archer_upgrade epoch=6 units=2
+first,previous,60702,1,6551468,line.paid,line.paid id=7081 name=galleon_frig_07_upgrade epoch=6 units=1
+first,previous,60702,1,6566858,line.paid,line.paid id=7082 name=royal_cuirassier_upgrade epoch=6 units=1
+first,previous,60702,1,6578144,epoch.advance,epoch.advance from=6 to=7 t=6578
+first,previous,60702,1,7138340,research,next next.cmd research n=1 a=7 b=1 ids=7f0c7196 first=16777239 result=ok reason=none
+first,previous,60702,1,7151678,line.paid,line.paid id=6084 name=decereme_06_upgrade epoch=6 units=0
+first,previous,60702,1,7216316,line.paid,line.paid id=8070 name=imperial_wall_and_tower_upgrade epoch=7 units=16
+first,previous,60702,1,7221446,line.paid,line.paid id=8091 name=fishing_boat_08_upgrade epoch=7 units=12
+first,previous,60702,1,7226576,line.paid,line.paid id=8063 name=super_explosive_galleon_upgrade epoch=7 units=12
+first,previous,60702,1,7252226,line.paid,line.paid id=8080 name=halbardier_upgrade epoch=7 units=50
+first,previous,60702,1,7272746,line.paid,line.paid id=8082 name=musketeer_upgrade epoch=7 units=17
+first,previous,60702,1,7276850,epoch.advance,epoch.advance from=7 to=8 t=7276
+first,current,60702,1,5702966,line.paid,line.paid id=6051 name=middle_wall_and_tower_upgrade epoch=5 units=15
+first,current,60702,1,5708096,research,next next.cmd research n=1 a=6082 b=1 ids=47fc5d01 first=16780894 result=ok reason=none
+first,current,60702,1,5708096,line.paid,line.paid id=6082 name=pikeman_upgrade epoch=5 units=43
+first,current,60702,1,5713226,line.paid,line.paid id=6063 name=super_fire_trireme_upgrade epoch=5 units=11
+first,current,60702,1,5723486,line.paid,line.paid id=4083 name=pentakonter_04_upgrade epoch=5 units=0
+first,current,60702,1,5759396,line.paid,line.paid id=5082 name=pilum_upgrade epoch=5 units=9
+first,current,60702,1,5764526,line.paid,line.paid id=6080 name=long_bow_upgrade epoch=5 units=6
+first,current,60702,1,5769656,line.paid,line.paid id=6085 name=decereme_frigate_06_upgrade epoch=5 units=1
+first,current,60702,1,5778890,epoch.advance,epoch.advance from=5 to=6 t=5778
+first,current,60702,1,5800436,siege.convert,siege.convert tech=6090 have=2 price=70 rate=209
+first,current,60702,1,5800436,research,next next.cmd research n=1 a=6090 b=1 ids=5c09147d first=16778858 result=ok reason=none
+first,current,60702,1,5800436,line.paid,line.paid id=6090 name=trebuchet_upgrade epoch=5 units=2
+first,current,60702,1,5902010,train,next next.cmd train n=1 a=6029 b=1 ids=5c09147d first=16778858 result=ok reason=none
+first,current,60702,1,6374996,line.paid,line.paid id=6081 name=longsword_upgrade epoch=5 units=1
+first,current,60702,1,6435530,research,next next.cmd research n=1 a=6 b=1 ids=7f0c7196 first=16777239 result=ok reason=none
+first,current,60702,1,6457076,line.paid,line.paid id=5083 name=trireme_05_upgrade epoch=5 units=0
+first,current,60702,1,6511454,line.paid,line.paid id=7063 name=explosive_galleon_upgrade epoch=6 units=12
+first,current,60702,1,6516584,line.paid,line.paid id=7081 name=galleon_frig_07_upgrade epoch=6 units=1
+first,current,60702,1,6531974,line.paid,line.paid id=7082 name=royal_cuirassier_upgrade epoch=6 units=2
+first,current,60702,1,6547364,line.paid,line.paid id=6083 name=cavalry_archer_upgrade epoch=6 units=1
+first,current,60702,1,6567884,line.paid,line.paid id=6087 name=knight_upgrade epoch=6 units=1
+first,current,60702,1,6601742,train,next next.cmd train n=1 a=6029 b=1 ids=5c09147d first=16778858 result=ok reason=none
+first,current,60702,1,6634574,line.paid,line.paid id=6084 name=decereme_06_upgrade epoch=6 units=0
+first,current,60702,1,6643808,epoch.advance,epoch.advance from=6 to=7 t=6643
+first,current,60702,1,7189640,research,next next.cmd research n=1 a=7 b=1 ids=7f0c7196 first=16777239 result=ok reason=none
+first,current,60702,1,7198874,line.paid,line.paid id=7080 name=galleon_07_upgrade epoch=6 units=0
+first,current,60702,1,7267616,line.paid,line.paid id=8070 name=imperial_wall_and_tower_upgrade epoch=7 units=18
+first,current,60702,1,7272746,line.paid,line.paid id=8091 name=fishing_boat_08_upgrade epoch=7 units=12
+first,current,60702,1,7277876,line.paid,line.paid id=8063 name=super_explosive_galleon_upgrade epoch=7 units=10
+first,current,60702,1,7293266,line.paid,line.paid id=8080 name=halbardier_upgrade epoch=7 units=43
+first,current,60702,1,7308656,line.paid,line.paid id=8082 name=musketeer_upgrade epoch=7 units=38
+first,current,60702,1,7329176,line.paid,line.paid id=8084 name=henri_frig_08_upgrade epoch=7 units=1
+first,previous,60703,1,7448192,line.paid,line.paid id=6051 name=middle_wall_and_tower_upgrade epoch=5 units=14
+first,previous,60703,1,7489232,line.paid,line.paid id=6083 name=cavalry_archer_upgrade epoch=5 units=37
+first,previous,60703,1,7504622,line.paid,line.paid id=6080 name=long_bow_upgrade epoch=5 units=35
+first,previous,60703,1,7530272,line.paid,line.paid id=6084 name=decereme_06_upgrade epoch=5 units=4
+first,previous,60703,1,7540532,research,next next.cmd research n=1 a=6082 b=1 ids=7d0c6e70 first=16777237 result=ok reason=none
+first,previous,60703,1,7540532,line.paid,line.paid id=6082 name=pikeman_upgrade epoch=5 units=16
+first,previous,60703,1,7553870,epoch.advance,epoch.advance from=5 to=6 t=7553
+first,previous,60703,1,7578494,train,next next.cmd train n=1 a=4028 b=1 ids=f6054deb first=16778380 result=ok reason=none
+first,previous,60703,1,7883216,train,next next.cmd train n=1 a=4028 b=1 ids=f6054deb first=16778380 result=ok reason=none
+first,previous,60703,1,8171522,line.paid,line.paid id=5085 name=cataphract_upgrade epoch=5 units=11
+first,previous,60703,1,8207432,research,next next.cmd research n=1 a=6090 b=1 ids=f6054deb first=16778380 result=ok reason=none
+first,previous,60703,1,8207432,line.paid,line.paid id=6090 name=trebuchet_upgrade epoch=5 units=2
+first,previous,60703,1,8253602,line.paid,line.paid id=6087 name=knight_upgrade epoch=5 units=0
+first,previous,60703,1,8595260,research,next next.cmd research n=1 a=6 b=1 ids=7f0c7196 first=16777239 result=ok reason=none
+first,previous,60703,1,8671184,line.paid,line.paid id=7082 name=royal_cuirassier_upgrade epoch=6 units=11
+first,previous,60703,1,8676314,line.paid,line.paid id=7080 name=galleon_07_upgrade epoch=6 units=1
+first,previous,60703,1,8681444,line.paid,line.paid id=6063 name=super_fire_trireme_upgrade epoch=6 units=0
+first,previous,60703,1,8814824,line.paid,line.paid id=7063 name=explosive_galleon_upgrade epoch=6 units=0
+first,current,60703,1,7448192,line.paid,line.paid id=6051 name=middle_wall_and_tower_upgrade epoch=5 units=14
+first,current,60703,1,7489232,line.paid,line.paid id=6083 name=cavalry_archer_upgrade epoch=5 units=37
+first,current,60703,1,7504622,line.paid,line.paid id=6080 name=long_bow_upgrade epoch=5 units=35
+first,current,60703,1,7530272,line.paid,line.paid id=6084 name=decereme_06_upgrade epoch=5 units=4
+first,current,60703,1,7540532,research,next next.cmd research n=1 a=6082 b=1 ids=7d0c6e70 first=16777237 result=ok reason=none
+first,current,60703,1,7540532,line.paid,line.paid id=6082 name=pikeman_upgrade epoch=5 units=16
+first,current,60703,1,7553870,epoch.advance,epoch.advance from=5 to=6 t=7553
+first,current,60703,1,7555922,siege.convert,siege.convert tech=6090 have=2 price=70 rate=247
+first,current,60703,1,7555922,research,next next.cmd research n=1 a=6090 b=1 ids=f6054deb first=16778380 result=ok reason=none
+first,current,60703,1,7555922,line.paid,line.paid id=6090 name=trebuchet_upgrade epoch=5 units=2
+first,current,60703,1,7597988,train,next next.cmd train n=1 a=4028 b=1 ids=3af78f8a first=16780619 result=ok reason=none
+first,current,60703,1,7882190,train,next next.cmd train n=1 a=6029 b=1 ids=f6054deb first=16778380 result=ok reason=none
+first,current,60703,1,8217692,line.paid,line.paid id=5085 name=cataphract_upgrade epoch=5 units=11
+first,current,60703,1,8238212,line.paid,line.paid id=6087 name=knight_upgrade epoch=5 units=0
+first,current,60703,1,8334656,train,next next.cmd train n=1 a=6029 b=1 ids=f6054deb first=16778380 result=ok reason=none
+first,current,60703,1,8595260,research,next next.cmd research n=1 a=6 b=1 ids=7f0c7196 first=16777239 result=ok reason=none
+first,current,60703,1,8671184,line.paid,line.paid id=7082 name=royal_cuirassier_upgrade epoch=6 units=11
+first,current,60703,1,8686574,line.paid,line.paid id=6063 name=super_fire_trireme_upgrade epoch=6 units=0
+first,current,60703,1,8794304,line.paid,line.paid id=7063 name=explosive_galleon_upgrade epoch=6 units=0
+first,current,60703,1,8973854,line.paid,line.paid id=7080 name=galleon_07_upgrade epoch=6 units=2
+first,previous,60712,2,7361495,line.paid,line.paid id=6051 name=middle_wall_and_tower_upgrade epoch=5 units=15
+first,previous,60712,2,7382015,line.paid,line.paid id=6063 name=super_fire_trireme_upgrade epoch=5 units=14
+first,previous,60712,2,7428185,line.paid,line.paid id=6080 name=long_bow_upgrade epoch=5 units=12
+first,previous,60712,2,7448705,research,next next.cmd research n=1 a=6082 b=1 ids=370c7003 first=33554452 result=ok reason=none
+first,previous,60712,2,7448705,line.paid,line.paid id=6082 name=pikeman_upgrade epoch=5 units=4
+first,previous,60712,2,7453835,line.paid,line.paid id=6085 name=decereme_frigate_06_upgrade epoch=5 units=0
+first,previous,60712,2,7479485,line.paid,line.paid id=6083 name=cavalry_archer_upgrade epoch=5 units=4
+first,previous,60712,2,7492823,epoch.advance,epoch.advance from=5 to=6 t=7492
+first,previous,60712,2,7871417,train,next next.cmd train n=1 a=4028 b=1 ids=c503dd8d first=33555866 result=ok reason=none
+first,previous,60712,2,7921691,train,next next.cmd train n=1 a=4028 b=1 ids=c503dd8d first=33555866 result=ok reason=none
+first,previous,60712,2,8295155,research,next next.cmd research n=1 a=6 b=1 ids=970b7423 first=33554676 result=ok reason=none
+first,previous,60712,2,8315675,research,next next.cmd research n=1 a=6090 b=1 ids=c503dd8d first=33555866 result=ok reason=none
+first,previous,60712,2,8315675,line.paid,line.paid id=6090 name=trebuchet_upgrade epoch=5 units=2
+first,previous,60712,2,8341325,line.paid,line.paid id=6087 name=knight_upgrade epoch=5 units=0
+first,previous,60712,2,8371079,line.paid,line.paid id=7082 name=royal_cuirassier_upgrade epoch=6 units=0
+first,previous,60712,2,8386469,line.paid,line.paid id=7063 name=explosive_galleon_upgrade epoch=6 units=14
+first,current,60712,2,7361495,line.paid,line.paid id=6051 name=middle_wall_and_tower_upgrade epoch=5 units=15
+first,current,60712,2,7382015,line.paid,line.paid id=6063 name=super_fire_trireme_upgrade epoch=5 units=14
+first,current,60712,2,7428185,line.paid,line.paid id=6080 name=long_bow_upgrade epoch=5 units=12
+first,current,60712,2,7448705,research,next next.cmd research n=1 a=6082 b=1 ids=370c7003 first=33554452 result=ok reason=none
+first,current,60712,2,7448705,line.paid,line.paid id=6082 name=pikeman_upgrade epoch=5 units=4
+first,current,60712,2,7453835,line.paid,line.paid id=6085 name=decereme_frigate_06_upgrade epoch=5 units=0
+first,current,60712,2,7479485,line.paid,line.paid id=6083 name=cavalry_archer_upgrade epoch=5 units=4
+first,current,60712,2,7492823,epoch.advance,epoch.advance from=5 to=6 t=7492
+first,current,60712,2,7494875,siege.convert,siege.convert tech=6090 have=2 price=70 rate=266
+first,current,60712,2,7494875,research,next next.cmd research n=1 a=6090 b=1 ids=c503dd8d first=33555866 result=ok reason=none
+first,current,60712,2,7494875,line.paid,line.paid id=6090 name=trebuchet_upgrade epoch=5 units=2
+first,current,60712,2,8057123,train,next next.cmd train n=1 a=6029 b=1 ids=c503dd8d first=33555866 result=ok reason=none
+first,current,60712,2,8112527,train,next next.cmd train n=1 a=6029 b=1 ids=c503dd8d first=33555866 result=ok reason=none
+first,current,60712,2,8305415,research,next next.cmd research n=1 a=6 b=1 ids=67099593 first=33554884 result=ok reason=none
+first,current,60712,2,8381339,line.paid,line.paid id=7063 name=explosive_galleon_upgrade epoch=6 units=15
+first,current,60712,2,8422379,line.paid,line.paid id=7082 name=royal_cuirassier_upgrade epoch=6 units=1
+first,current,60712,2,8469575,train,next next.cmd train n=1 a=6029 b=1 ids=c503dd8d first=33555866 result=ok reason=none
+first,current,60712,2,8704529,epoch.advance,epoch.advance from=6 to=7 t=8704
+first,current,60712,2,9302687,research,next next.cmd research n=1 a=7 b=1 ids=730b3b77 first=33554632 result=ok reason=none
+first,current,60712,2,9380663,line.paid,line.paid id=8070 name=imperial_wall_and_tower_upgrade epoch=7 units=15
+first,current,60712,2,9385793,line.paid,line.paid id=8063 name=super_explosive_galleon_upgrade epoch=7 units=11
+first,current,60712,2,9390923,line.paid,line.paid id=8091 name=fishing_boat_08_upgrade epoch=7 units=2
+first,current,60712,2,9406313,line.paid,line.paid id=8082 name=musketeer_upgrade epoch=7 units=10
+first,previous,60713,2,7094735,line.paid,line.paid id=6051 name=middle_wall_and_tower_upgrade epoch=5 units=17
+first,previous,60713,2,7125515,line.paid,line.paid id=6083 name=cavalry_archer_upgrade epoch=5 units=14
+first,previous,60713,2,7146035,line.paid,line.paid id=6063 name=super_fire_trireme_upgrade epoch=5 units=3
+first,previous,60713,2,7147061,epoch.advance,epoch.advance from=5 to=6 t=7147
+first,previous,60713,2,7173737,train,next next.cmd train n=1 a=4028 b=1 ids=87050ef3 first=33555684 result=ok reason=none
+first,previous,60713,2,7240427,train,next next.cmd train n=1 a=4028 b=1 ids=87050ef3 first=33555684 result=ok reason=none
+first,previous,60713,2,7874495,research,next next.cmd research n=1 a=6090 b=1 ids=87050ef3 first=33555684 result=ok reason=none
+first,previous,60713,2,7874495,line.paid,line.paid id=6090 name=trebuchet_upgrade epoch=5 units=1
+first,previous,60713,2,8176139,research,next next.cmd research n=1 a=6 b=1 ids=af0b99eb first=33554572 result=ok reason=none
+first,previous,60713,2,8262323,line.paid,line.paid id=6085 name=decereme_frigate_06_upgrade epoch=6 units=0
+first,previous,60713,2,8267453,line.paid,line.paid id=5085 name=cataphract_upgrade epoch=6 units=0
+first,previous,60713,2,8316701,epoch.advance,epoch.advance from=6 to=7 t=8316
+first,previous,60713,2,8816363,line.paid,line.paid id=7082 name=royal_cuirassier_upgrade epoch=6 units=0
+first,current,60713,2,7094735,line.paid,line.paid id=6051 name=middle_wall_and_tower_upgrade epoch=5 units=17
+first,current,60713,2,7125515,line.paid,line.paid id=6083 name=cavalry_archer_upgrade epoch=5 units=14
+first,current,60713,2,7146035,line.paid,line.paid id=6063 name=super_fire_trireme_upgrade epoch=5 units=3
+first,current,60713,2,7147061,epoch.advance,epoch.advance from=5 to=6 t=7147
+first,current,60713,2,7173737,train,next next.cmd train n=1 a=4028 b=1 ids=87050ef3 first=33555684 result=ok reason=none
+first,current,60713,2,7228115,siege.convert,siege.convert tech=6090 have=2 price=70 rate=266
+first,current,60713,2,7228115,research,next next.cmd research n=1 a=6090 b=1 ids=87050ef3 first=33555684 result=ok reason=none
+first,current,60713,2,7228115,line.paid,line.paid id=6090 name=trebuchet_upgrade epoch=5 units=2
+first,current,60713,2,7324559,train,next next.cmd train n=1 a=6029 b=1 ids=87050ef3 first=33555684 result=ok reason=none
+first,current,60713,2,8202815,line.paid,line.paid id=6087 name=knight_upgrade epoch=5 units=0
+first,current,60713,2,8243855,research,next next.cmd research n=1 a=6 b=1 ids=af0b99eb first=33554572 result=ok reason=none
+first,current,60713,2,8259245,line.paid,line.paid id=6085 name=decereme_frigate_06_upgrade epoch=5 units=0
+first,current,60713,2,8319779,line.paid,line.paid id=7063 name=explosive_galleon_upgrade epoch=6 units=2
+first,current,60713,2,8335169,line.paid,line.paid id=5085 name=cataphract_upgrade epoch=6 units=0
+first,current,60713,2,8384417,epoch.advance,epoch.advance from=6 to=7 t=8384
+first,current,60713,2,8848169,line.paid,line.paid id=6088 name=ballistae_upgrade epoch=6 units=0
+first,current,60713,2,8863559,line.paid,line.paid id=7082 name=royal_cuirassier_upgrade epoch=6 units=0
+first,previous,60716,2,5318729,line.paid,line.paid id=6051 name=middle_wall_and_tower_upgrade epoch=5 units=17
+first,previous,60716,2,5323859,line.paid,line.paid id=6063 name=super_fire_trireme_upgrade epoch=5 units=2
+first,previous,60716,2,5339249,line.paid,line.paid id=6083 name=cavalry_archer_upgrade epoch=5 units=17
+first,previous,60716,2,5344379,line.paid,line.paid id=6080 name=long_bow_upgrade epoch=5 units=3
+first,previous,60716,2,5354639,research,next next.cmd research n=1 a=6082 b=1 ids=b0054f7e first=33555599 result=ok reason=none
+first,previous,60716,2,5354639,line.paid,line.paid id=6082 name=pikeman_upgrade epoch=5 units=11
+first,previous,60716,2,5364899,line.paid,line.paid id=6087 name=knight_upgrade epoch=5 units=4
+first,previous,60716,2,5378237,epoch.advance,epoch.advance from=5 to=6 t=5378
+first,previous,60716,2,5590619,train,next next.cmd train n=1 a=4028 b=1 ids=2e0df4d8 first=33555213 result=ok reason=none
+first,previous,60716,2,5640893,train,next next.cmd train n=1 a=4028 b=1 ids=2e0df4d8 first=33555213 result=ok reason=none
+first,previous,60716,2,6114905,research,next next.cmd research n=1 a=6 b=1 ids=380c7196 first=33554455 result=ok reason=none
+first,previous,60716,2,6129269,line.paid,line.paid id=5083 name=trireme_05_upgrade epoch=5 units=0
+first,previous,60716,2,6149789,research,next next.cmd research n=1 a=6090 b=1 ids=2e0df4d8 first=33555213 result=ok reason=none
+first,previous,60716,2,6149789,line.paid,line.paid id=6090 name=trebuchet_upgrade epoch=5 units=2
+first,previous,60716,2,6226739,line.paid,line.paid id=7063 name=explosive_galleon_upgrade epoch=6 units=2
+first,previous,60716,2,6236999,line.paid,line.paid id=7082 name=royal_cuirassier_upgrade epoch=6 units=3
+first,previous,60716,2,6270857,train,next next.cmd train n=1 a=6029 b=1 ids=2e0df4d8 first=33555213 result=ok reason=none
+first,previous,60716,2,6283169,line.paid,line.paid id=6084 name=decereme_06_upgrade epoch=6 units=0
+first,previous,60716,2,6348833,train,next next.cmd train n=1 a=6029 b=1 ids=2e0df4d8 first=33555213 result=ok reason=none
+first,previous,60716,2,6377561,epoch.advance,epoch.advance from=6 to=7 t=6377
+first,previous,60716,2,6919289,line.paid,line.paid id=7080 name=galleon_07_upgrade epoch=6 units=0
+first,previous,60716,2,7000343,research,next next.cmd research n=1 a=7 b=1 ids=380c7196 first=33554455 result=ok reason=none
+first,previous,60716,2,7078319,line.paid,line.paid id=8070 name=imperial_wall_and_tower_upgrade epoch=7 units=18
+first,previous,60716,2,7083449,line.paid,line.paid id=8091 name=fishing_boat_08_upgrade epoch=7 units=6
+first,previous,60716,2,7088579,line.paid,line.paid id=8063 name=super_explosive_galleon_upgrade epoch=7 units=2
+first,previous,60716,2,7093709,line.paid,line.paid id=8082 name=musketeer_upgrade epoch=7 units=23
+first,previous,60716,2,7098839,line.paid,line.paid id=8083 name=henri_08_upgrade epoch=7 units=1
+first,previous,60716,2,7109099,line.paid,line.paid id=8080 name=halbardier_upgrade epoch=7 units=19
+first,previous,60716,2,7149113,epoch.advance,epoch.advance from=7 to=8 t=7149
+first,previous,60716,2,7828325,line.paid,line.paid id=9081 name=victory_09_upgrade epoch=8 units=3
+first,previous,60716,2,7833455,line.paid,line.paid id=9083 name=imperial_cuirassier_upgrade epoch=8 units=1
+first,previous,60716,2,7848845,line.paid,line.paid id=9080 name=grenadier_upgrade epoch=8 units=35
+first,previous,60716,2,7859105,line.paid,line.paid id=9064 name=explosive_victory_upgrade epoch=8 units=2
+first,previous,60716,2,7966835,epoch.advance,epoch.advance from=8 to=9 t=7966
+first,previous,60716,2,8643995,line.paid,line.paid id=6085 name=decereme_frigate_06_upgrade epoch=8 units=0
+first,previous,60716,2,8711711,line.paid,line.paid id=10053 name=ww1_wall_and_tower_upgrade epoch=9 units=18
+first,previous,60716,2,8721971,line.paid,line.paid id=10001 name=cruiser_10_upgrade epoch=9 units=6
+first,previous,60716,2,8727101,line.paid,line.paid id=10041 name=doughboy_upgrade epoch=9 units=33
+first,previous,60716,2,8737361,line.paid,line.paid id=10030 name=dreadnought_upgrade epoch=9 units=3
+first,previous,60716,2,8814311,line.paid,line.paid id=7081 name=galleon_frig_07_upgrade epoch=9 units=0
+first,previous,60716,2,8856377,epoch.advance,epoch.advance from=9 to=10 t=8856
+first,current,60716,2,5318729,line.paid,line.paid id=6051 name=middle_wall_and_tower_upgrade epoch=5 units=17
+first,current,60716,2,5323859,line.paid,line.paid id=6063 name=super_fire_trireme_upgrade epoch=5 units=2
+first,current,60716,2,5339249,line.paid,line.paid id=6083 name=cavalry_archer_upgrade epoch=5 units=17
+first,current,60716,2,5344379,line.paid,line.paid id=6080 name=long_bow_upgrade epoch=5 units=3
+first,current,60716,2,5354639,research,next next.cmd research n=1 a=6082 b=1 ids=b0054f7e first=33555599 result=ok reason=none
+first,current,60716,2,5354639,line.paid,line.paid id=6082 name=pikeman_upgrade epoch=5 units=11
+first,current,60716,2,5364899,line.paid,line.paid id=6087 name=knight_upgrade epoch=5 units=4
+first,current,60716,2,5378237,epoch.advance,epoch.advance from=5 to=6 t=5378
+first,current,60716,2,5385419,siege.convert,siege.convert tech=6090 have=2 price=70 rate=266
+first,current,60716,2,5385419,research,next next.cmd research n=1 a=6090 b=1 ids=2e0df4d8 first=33555213 result=ok reason=none
+first,current,60716,2,5385419,line.paid,line.paid id=6090 name=trebuchet_upgrade epoch=5 units=2
+first,current,60716,2,5499305,train,next next.cmd train n=1 a=6029 b=1 ids=2e0df4d8 first=33555213 result=ok reason=none
+first,current,60716,2,5560865,train,next next.cmd train n=1 a=6029 b=1 ids=2e0df4d8 first=33555213 result=ok reason=none
+first,current,60716,2,5617295,train,next next.cmd train n=1 a=6029 b=1 ids=2e0df4d8 first=33555213 result=ok reason=none
+first,current,60716,2,6217505,research,next next.cmd research n=1 a=6 b=1 ids=380c7196 first=33554455 result=ok reason=none
+first,current,60716,2,6339599,line.paid,line.paid id=7082 name=royal_cuirassier_upgrade epoch=6 units=5
+first,current,60716,2,6344729,line.paid,line.paid id=5083 name=trireme_05_upgrade epoch=6 units=0
+first,current,60716,2,6354989,line.paid,line.paid id=7063 name=explosive_galleon_upgrade epoch=6 units=2
+first,current,60716,2,6370379,line.paid,line.paid id=6088 name=ballistae_upgrade epoch=6 units=0
+first,current,60716,2,6374483,epoch.advance,epoch.advance from=6 to=7 t=6374
+first,current,60716,2,7001369,line.paid,line.paid id=6084 name=decereme_06_upgrade epoch=6 units=0
+first,current,60716,2,7001369,research,next next.cmd research n=1 a=7 b=1 ids=380c7196 first=33554455 result=ok reason=none
+first,current,60716,2,7079345,line.paid,line.paid id=8070 name=imperial_wall_and_tower_upgrade epoch=7 units=18
+first,current,60716,2,7084475,line.paid,line.paid id=8091 name=fishing_boat_08_upgrade epoch=7 units=10
+first,current,60716,2,7089605,line.paid,line.paid id=8080 name=halbardier_upgrade epoch=7 units=13
+first,current,60716,2,7110125,line.paid,line.paid id=8082 name=musketeer_upgrade epoch=7 units=11
+first,current,60716,2,7130645,line.paid,line.paid id=8063 name=super_explosive_galleon_upgrade epoch=7 units=2
+first,current,60716,2,7166555,line.paid,line.paid id=7080 name=galleon_07_upgrade epoch=7 units=1
+first,current,60716,2,7249661,epoch.advance,epoch.advance from=7 to=8 t=7249
+first,current,60716,2,7807805,line.paid,line.paid id=8083 name=henri_08_upgrade epoch=7 units=2
+first,current,60716,2,7937081,line.paid,line.paid id=9080 name=grenadier_upgrade epoch=8 units=27
+first,current,60716,2,7942211,line.paid,line.paid id=9083 name=imperial_cuirassier_upgrade epoch=8 units=5
+first,current,60716,2,7947341,line.paid,line.paid id=9081 name=victory_09_upgrade epoch=8 units=2
+first,current,60716,2,7967861,line.paid,line.paid id=9064 name=explosive_victory_upgrade epoch=8 units=2
+first,current,60716,2,8008901,line.paid,line.paid id=9086 name=sepentine_upgrade epoch=8 units=0
+first,current,60716,2,8017109,epoch.advance,epoch.advance from=8 to=9 t=8017
+first,current,60716,2,8983601,line.paid,line.paid id=6085 name=decereme_frigate_06_upgrade epoch=8 units=0
+first,current,60716,2,9029771,line.paid,line.paid id=9084 name=dragoon_upgrade epoch=8 units=1
+first,current,60716,2,9057473,line.paid,line.paid id=10053 name=ww1_wall_and_tower_upgrade epoch=9 units=27
+first,current,60716,2,9067733,line.paid,line.paid id=10041 name=doughboy_upgrade epoch=9 units=59
+first,current,60716,2,9072863,line.paid,line.paid id=10030 name=dreadnought_upgrade epoch=9 units=6
+first,current,60716,2,9077993,line.paid,line.paid id=10001 name=cruiser_10_upgrade epoch=9 units=1
+first,current,60716,2,9083123,line.paid,line.paid id=10058 name=gun10_howitzer_upgrade epoch=9 units=4
+first,current,60716,2,9134423,line.paid,line.paid id=7081 name=galleon_frig_07_upgrade epoch=9 units=0
+first,current,60716,2,9138527,epoch.advance,epoch.advance from=9 to=10 t=9138
+first,previous,60710,1,7521038,line.paid,line.paid id=6051 name=middle_wall_and_tower_upgrade epoch=5 units=13
+first,previous,60710,1,7526168,line.paid,line.paid id=6080 name=long_bow_upgrade epoch=5 units=7
+first,previous,60710,1,7541558,line.paid,line.paid id=6084 name=decereme_06_upgrade epoch=5 units=0
+first,previous,60710,1,7546688,line.paid,line.paid id=6063 name=super_fire_trireme_upgrade epoch=5 units=5
+first,previous,60710,1,7573364,epoch.advance,epoch.advance from=5 to=6 t=7573
+first,previous,60710,1,7615430,train,next next.cmd train n=1 a=4028 b=1 ids=ec053e2d first=16778490 result=ok reason=none
+first,previous,60710,1,7686224,train,next next.cmd train n=1 a=4028 b=1 ids=ec053e2d first=16778490 result=ok reason=none
+first,previous,60710,1,8485478,line.paid,line.paid id=6085 name=decereme_frigate_06_upgrade epoch=5 units=0
+first,previous,60710,1,8988218,research,next next.cmd research n=1 a=6 b=1 ids=ee0b8d53 first=16777348 result=ok reason=none
+first,previous,60710,1,9089792,line.paid,line.paid id=7063 name=explosive_galleon_upgrade epoch=6 units=1
+first,previous,60710,1,9107234,epoch.advance,epoch.advance from=6 to=7 t=9107
+first,current,60710,1,7521038,line.paid,line.paid id=6051 name=middle_wall_and_tower_upgrade epoch=5 units=13
+first,current,60710,1,7526168,line.paid,line.paid id=6080 name=long_bow_upgrade epoch=5 units=7
+first,current,60710,1,7541558,line.paid,line.paid id=6084 name=decereme_06_upgrade epoch=5 units=0
+first,current,60710,1,7546688,line.paid,line.paid id=6063 name=super_fire_trireme_upgrade epoch=5 units=5
+first,current,60710,1,7573364,epoch.advance,epoch.advance from=5 to=6 t=7573
+first,current,60710,1,7615430,train,next next.cmd train n=1 a=4028 b=1 ids=ec053e2d first=16778490 result=ok reason=none
+first,current,60710,1,7686224,train,next next.cmd train n=1 a=4028 b=1 ids=ec053e2d first=16778490 result=ok reason=none
+first,current,60710,1,7736498,siege.convert,siege.convert tech=6090 have=2 price=70 rate=114
+first,current,60710,1,7736498,research,next next.cmd research n=1 a=6090 b=1 ids=ec053e2d first=16778490 result=ok reason=none
+first,current,60710,1,7736498,line.paid,line.paid id=6090 name=trebuchet_upgrade epoch=5 units=2
+first,current,60710,1,8341838,line.paid,line.paid id=6085 name=decereme_frigate_06_upgrade epoch=5 units=0
+first,current,60710,1,9485828,research,next next.cmd research n=1 a=6 b=1 ids=ee0b8d53 first=16777348 result=ok reason=none
+first,current,60710,1,9587402,line.paid,line.paid id=7080 name=galleon_07_upgrade epoch=6 units=0
+first,current,60710,1,9633572,line.paid,line.paid id=7063 name=explosive_galleon_upgrade epoch=6 units=1
+first,current,60710,1,9731042,line.paid,line.paid id=6088 name=ballistae_upgrade epoch=6 units=0
+first,current,60710,1,9915722,line.paid,line.paid id=7082 name=royal_cuirassier_upgrade epoch=6 units=1
+first,current,60710,1,10427696,epoch.advance,epoch.advance from=6 to=7 t=10427
+second,previous,60801,2,5280767,line.paid,line.paid id=6051 name=middle_wall_and_tower_upgrade epoch=5 units=14
+second,previous,60801,2,5311547,line.paid,line.paid id=6078 name=long_bow_flaming_upgrade epoch=5 units=11
+second,previous,60801,2,5332067,line.paid,line.paid id=6063 name=super_fire_trireme_upgrade epoch=5 units=1
+second,previous,60801,2,5347457,line.paid,line.paid id=6083 name=cavalry_archer_upgrade epoch=5 units=9
+second,previous,60801,2,5373107,line.paid,line.paid id=6087 name=knight_upgrade epoch=5 units=0
+second,previous,60801,2,5378237,line.paid,line.paid id=6085 name=decereme_frigate_06_upgrade epoch=5 units=1
+second,previous,60801,2,5532137,epoch.advance,epoch.advance from=5 to=6 t=5532
+second,previous,60801,2,5620373,train,next next.cmd train n=1 a=4028 b=1 ids=89005919 first=33557478 result=ok reason=none
+second,previous,60801,2,5670647,research,next next.cmd research n=1 a=6082 b=1 ids=acfd6bc5 first=33556866 result=ok reason=none
+second,previous,60801,2,5670647,line.paid,line.paid id=6082 name=pikeman_upgrade epoch=5 units=7
+second,previous,60801,2,5675777,train,next next.cmd train n=1 a=4028 b=1 ids=89005919 first=33557478 result=ok reason=none
+second,previous,60801,2,5726051,train,next next.cmd train n=1 a=4028 b=1 ids=89005919 first=33557478 result=ok reason=none
+second,previous,60801,2,5778377,train,next next.cmd train n=1 a=4028 b=1 ids=89005919 first=33557478 result=ok reason=none
+second,previous,60801,2,6150815,research,next next.cmd research n=1 a=6 b=1 ids=370c7003 first=33554452 result=ok reason=none
+second,previous,60801,2,6231869,line.paid,line.paid id=7063 name=explosive_galleon_upgrade epoch=6 units=1
+second,previous,60801,2,6236999,line.paid,line.paid id=4083 name=pentakonter_04_upgrade epoch=6 units=0
+second,previous,60801,2,6247259,research,next next.cmd research n=1 a=6090 b=1 ids=89005919 first=33557478 result=ok reason=none
+second,previous,60801,2,6247259,line.paid,line.paid id=6090 name=trebuchet_upgrade epoch=6 units=2
+second,previous,60801,2,6257519,line.paid,line.paid id=6088 name=ballistae_upgrade epoch=6 units=0
+second,previous,60801,2,6303689,line.paid,line.paid id=7082 name=royal_cuirassier_upgrade epoch=6 units=0
+second,previous,60801,2,6319079,line.paid,line.paid id=7081 name=galleon_frig_07_upgrade epoch=6 units=0
+second,previous,60801,2,6334469,epoch.advance,epoch.advance from=6 to=7 t=6334
+second,previous,60801,2,6903899,line.paid,line.paid id=5083 name=trireme_05_upgrade epoch=6 units=0
+second,previous,60801,2,7041383,research,next next.cmd research n=1 a=7 b=1 ids=370c7003 first=33554452 result=ok reason=none
+second,previous,60801,2,7073189,line.paid,line.paid id=6084 name=decereme_06_upgrade epoch=6 units=1
+second,previous,60801,2,7119359,line.paid,line.paid id=8070 name=imperial_wall_and_tower_upgrade epoch=7 units=15
+second,previous,60801,2,7124489,line.paid,line.paid id=8091 name=fishing_boat_08_upgrade epoch=7 units=14
+second,previous,60801,2,7129619,line.paid,line.paid id=8063 name=super_explosive_galleon_upgrade epoch=7 units=0
+second,previous,60801,2,7150139,line.paid,line.paid id=8082 name=musketeer_upgrade epoch=7 units=8
+second,previous,60801,2,7175789,line.paid,line.paid id=8080 name=halbardier_upgrade epoch=7 units=1
+second,previous,60801,2,7227089,line.paid,line.paid id=7080 name=galleon_07_upgrade epoch=7 units=1
+second,previous,60801,2,7319429,line.paid,line.paid id=8083 name=henri_08_upgrade epoch=7 units=1
+second,previous,60801,2,8384417,epoch.advance,epoch.advance from=7 to=8 t=8384
+second,previous,60801,2,9341675,line.paid,line.paid id=9084 name=dragoon_upgrade epoch=8 units=11
+second,previous,60801,2,9346805,line.paid,line.paid id=9083 name=imperial_cuirassier_upgrade epoch=8 units=7
+second,previous,60801,2,9351935,line.paid,line.paid id=9081 name=victory_09_upgrade epoch=8 units=1
+second,previous,60801,2,9357065,line.paid,line.paid id=9080 name=grenadier_upgrade epoch=8 units=14
+second,previous,60801,2,9408365,line.paid,line.paid id=9086 name=sepentine_upgrade epoch=8 units=1
+second,current,60801,2,5280767,line.paid,line.paid id=6051 name=middle_wall_and_tower_upgrade epoch=5 units=14
+second,current,60801,2,5311547,line.paid,line.paid id=6078 name=long_bow_flaming_upgrade epoch=5 units=11
+second,current,60801,2,5332067,line.paid,line.paid id=6063 name=super_fire_trireme_upgrade epoch=5 units=1
+second,current,60801,2,5347457,line.paid,line.paid id=6083 name=cavalry_archer_upgrade epoch=5 units=9
+second,current,60801,2,5373107,line.paid,line.paid id=6087 name=knight_upgrade epoch=5 units=0
+second,current,60801,2,5378237,line.paid,line.paid id=6085 name=decereme_frigate_06_upgrade epoch=5 units=1
+second,current,60801,2,5532137,epoch.advance,epoch.advance from=5 to=6 t=5532
+second,current,60801,2,5620373,train,next next.cmd train n=1 a=4028 b=1 ids=89005919 first=33557478 result=ok reason=none
+second,current,60801,2,5670647,research,next next.cmd research n=1 a=6082 b=1 ids=acfd6bc5 first=33556866 result=ok reason=none
+second,current,60801,2,5670647,line.paid,line.paid id=6082 name=pikeman_upgrade epoch=5 units=7
+second,current,60801,2,5675777,train,next next.cmd train n=1 a=4028 b=1 ids=89005919 first=33557478 result=ok reason=none
+second,current,60801,2,5726051,train,next next.cmd train n=1 a=4028 b=1 ids=89005919 first=33557478 result=ok reason=none
+second,current,60801,2,5727077,siege.convert,siege.convert tech=6090 have=2 price=70 rate=266
+second,current,60801,2,5727077,research,next next.cmd research n=1 a=6090 b=1 ids=89005919 first=33557478 result=ok reason=none
+second,current,60801,2,5727077,line.paid,line.paid id=6090 name=trebuchet_upgrade epoch=5 units=2
+second,current,60801,2,5870717,train,next next.cmd train n=1 a=6029 b=1 ids=89005919 first=33557478 result=ok reason=none
+second,current,60801,2,6163127,research,next next.cmd research n=1 a=6 b=1 ids=370c7003 first=33554452 result=ok reason=none
+second,current,60801,2,6249311,line.paid,line.paid id=7063 name=explosive_galleon_upgrade epoch=6 units=1
+second,current,60801,2,6254441,line.paid,line.paid id=7082 name=royal_cuirassier_upgrade epoch=6 units=0
+second,current,60801,2,6333443,epoch.advance,epoch.advance from=6 to=7 t=6333
+second,current,60801,2,6952121,line.paid,line.paid id=4083 name=pentakonter_04_upgrade epoch=6 units=0
+second,current,60801,2,7041383,research,next next.cmd research n=1 a=7 b=1 ids=370c7003 first=33554452 result=ok reason=none
+second,current,60801,2,7049591,line.paid,line.paid id=7081 name=galleon_frig_07_upgrade epoch=6 units=0
+second,current,60801,2,7119359,line.paid,line.paid id=8070 name=imperial_wall_and_tower_upgrade epoch=7 units=16
+second,current,60801,2,7124489,line.paid,line.paid id=8091 name=fishing_boat_08_upgrade epoch=7 units=14
+second,current,60801,2,7129619,line.paid,line.paid id=5083 name=trireme_05_upgrade epoch=7 units=1
+second,current,60801,2,7139879,line.paid,line.paid id=8063 name=super_explosive_galleon_upgrade epoch=7 units=0
+second,current,60801,2,7160399,line.paid,line.paid id=8082 name=musketeer_upgrade epoch=7 units=15
+second,current,60801,2,7165529,line.paid,line.paid id=8080 name=halbardier_upgrade epoch=7 units=1
+second,current,60801,2,7189127,epoch.advance,epoch.advance from=7 to=8 t=7189
+second,current,60801,2,7632359,line.paid,line.paid id=6084 name=decereme_06_upgrade epoch=7 units=1
+second,current,60801,2,7811909,line.paid,line.paid id=7080 name=galleon_07_upgrade epoch=7 units=1
+second,current,60801,2,7891937,line.paid,line.paid id=9083 name=imperial_cuirassier_upgrade epoch=8 units=7
+second,current,60801,2,7917587,line.paid,line.paid id=9080 name=grenadier_upgrade epoch=8 units=20
+second,current,60801,2,7922717,line.paid,line.paid id=8083 name=henri_08_upgrade epoch=8 units=2
+second,current,60801,2,7927847,line.paid,line.paid id=9086 name=sepentine_upgrade epoch=8 units=5
+second,current,60801,2,7986329,epoch.advance,epoch.advance from=8 to=9 t=7986
+second,current,60801,2,8415197,line.paid,line.paid id=9081 name=victory_09_upgrade epoch=8 units=3
+second,current,60801,2,8497277,line.paid,line.paid id=4072 name=hannibal_upgrade epoch=8 units=0
+second,current,60801,2,8522927,line.paid,line.paid id=9084 name=dragoon_upgrade epoch=8 units=6
+second,current,60801,2,9009251,line.paid,line.paid id=10053 name=ww1_wall_and_tower_upgrade epoch=9 units=17
+second,current,60801,2,9024641,line.paid,line.paid id=10041 name=doughboy_upgrade epoch=9 units=28
+second,current,60801,2,9040031,line.paid,line.paid id=10001 name=cruiser_10_upgrade epoch=9 units=10
+second,current,60801,2,9060551,line.paid,line.paid id=10030 name=dreadnought_upgrade epoch=9 units=1
+second,current,60801,2,9070811,line.paid,line.paid id=10058 name=gun10_howitzer_upgrade epoch=9 units=1
+second,current,60801,2,9109799,epoch.advance,epoch.advance from=9 to=10 t=9109
+second,previous,60805,1,7062416,line.paid,line.paid id=6051 name=middle_wall_and_tower_upgrade epoch=5 units=11
+second,previous,60805,1,7093196,research,next next.cmd research n=1 a=6082 b=1 ids=17fa7e71 first=16781230 result=ok reason=none
+second,previous,60805,1,7093196,line.paid,line.paid id=6082 name=pikeman_upgrade epoch=5 units=40
+second,previous,60805,1,7103456,line.paid,line.paid id=6080 name=long_bow_upgrade epoch=5 units=4
+second,previous,60805,1,7108586,line.paid,line.paid id=6063 name=super_fire_trireme_upgrade epoch=5 units=7
+second,previous,60805,1,7185536,line.paid,line.paid id=6085 name=decereme_frigate_06_upgrade epoch=5 units=6
+second,previous,60805,1,7244018,epoch.advance,epoch.advance from=5 to=6 t=7244
+second,previous,60805,1,7300448,train,next next.cmd train n=1 a=4028 b=1 ids=810e07bc first=16778001 result=ok reason=none
+second,previous,60805,1,7350722,train,next next.cmd train n=1 a=4028 b=1 ids=810e07bc first=16778001 result=ok reason=none
+second,previous,60805,1,7400996,train,next next.cmd train n=1 a=4028 b=1 ids=810e07bc first=16778001 result=ok reason=none
+second,previous,60805,1,8104832,research,next next.cmd research n=1 a=6 b=1 ids=650c48a8 first=16777341 result=ok reason=none
+second,previous,60805,1,8119196,line.paid,line.paid id=6087 name=knight_upgrade epoch=5 units=0
+second,previous,60805,1,8129456,research,next next.cmd research n=1 a=6090 b=1 ids=810e07bc first=16778001 result=ok reason=none
+second,previous,60805,1,8129456,line.paid,line.paid id=6090 name=trebuchet_upgrade epoch=5 units=0
+second,previous,60805,1,8180756,line.paid,line.paid id=7082 name=royal_cuirassier_upgrade epoch=6 units=3
+second,previous,60805,1,8185886,line.paid,line.paid id=7063 name=explosive_galleon_upgrade epoch=6 units=5
+second,previous,60805,1,8196146,line.paid,line.paid id=7081 name=galleon_frig_07_upgrade epoch=6 units=3
+second,previous,60805,1,8225900,epoch.advance,epoch.advance from=6 to=7 t=8225
+second,previous,60805,1,8789174,research,next next.cmd research n=1 a=7 b=1 ids=650c48a8 first=16777341 result=ok reason=none
+second,previous,60805,1,8867150,line.paid,line.paid id=8070 name=imperial_wall_and_tower_upgrade epoch=7 units=13
+second,previous,60805,1,8872280,line.paid,line.paid id=8091 name=fishing_boat_08_upgrade epoch=7 units=11
+second,previous,60805,1,8882540,line.paid,line.paid id=8063 name=super_explosive_galleon_upgrade epoch=7 units=4
+second,previous,60805,1,8887670,line.paid,line.paid id=8080 name=halbardier_upgrade epoch=7 units=39
+second,previous,60805,1,8938970,line.paid,line.paid id=8082 name=musketeer_upgrade epoch=7 units=24
+second,previous,60805,1,8949230,line.paid,line.paid id=8084 name=henri_frig_08_upgrade epoch=7 units=3
+second,previous,60805,1,9171872,epoch.advance,epoch.advance from=7 to=8 t=9171
+second,current,60805,1,7062416,line.paid,line.paid id=6051 name=middle_wall_and_tower_upgrade epoch=5 units=11
+second,current,60805,1,7093196,research,next next.cmd research n=1 a=6082 b=1 ids=17fa7e71 first=16781230 result=ok reason=none
+second,current,60805,1,7093196,line.paid,line.paid id=6082 name=pikeman_upgrade epoch=5 units=40
+second,current,60805,1,7103456,line.paid,line.paid id=6080 name=long_bow_upgrade epoch=5 units=4
+second,current,60805,1,7108586,line.paid,line.paid id=6063 name=super_fire_trireme_upgrade epoch=5 units=7
+second,current,60805,1,7185536,line.paid,line.paid id=6085 name=decereme_frigate_06_upgrade epoch=5 units=6
+second,current,60805,1,7244018,epoch.advance,epoch.advance from=5 to=6 t=7244
+second,current,60805,1,7300448,train,next next.cmd train n=1 a=4028 b=1 ids=810e07bc first=16778001 result=ok reason=none
+second,current,60805,1,7350722,train,next next.cmd train n=1 a=4028 b=1 ids=810e07bc first=16778001 result=ok reason=none
+second,current,60805,1,7400996,siege.convert,siege.convert tech=6090 have=2 price=70 rate=209
+second,current,60805,1,7400996,research,next next.cmd research n=1 a=6090 b=1 ids=810e07bc first=16778001 result=ok reason=none
+second,current,60805,1,7400996,line.paid,line.paid id=6090 name=trebuchet_upgrade epoch=5 units=2
+second,current,60805,1,8095598,research,next next.cmd research n=1 a=6 b=1 ids=bc0b3e9d first=16777418 result=ok reason=none
+second,current,60805,1,8108936,line.paid,line.paid id=6087 name=knight_upgrade epoch=5 units=0
+second,current,60805,1,8130482,train,next next.cmd train n=1 a=6029 b=1 ids=810e07bc first=16778001 result=ok reason=none
+second,current,60805,1,8181782,line.paid,line.paid id=7063 name=explosive_galleon_upgrade epoch=6 units=7
+second,current,60805,1,8192042,line.paid,line.paid id=7081 name=galleon_frig_07_upgrade epoch=6 units=5
+second,current,60805,1,8202302,line.paid,line.paid id=7082 name=royal_cuirassier_upgrade epoch=6 units=3
+second,current,60805,1,8225900,train,next next.cmd train n=1 a=6029 b=1 ids=810e07bc first=16778001 result=ok reason=none
+second,current,60805,1,8254628,epoch.advance,epoch.advance from=6 to=7 t=8254
+second,current,60805,1,8901008,research,next next.cmd research n=1 a=7 b=1 ids=650c48a8 first=16777341 result=ok reason=none
+second,current,60805,1,8978984,line.paid,line.paid id=8070 name=imperial_wall_and_tower_upgrade epoch=7 units=17
+second,current,60805,1,8984114,line.paid,line.paid id=8091 name=fishing_boat_08_upgrade epoch=7 units=12
+second,current,60805,1,8994374,line.paid,line.paid id=8063 name=super_explosive_galleon_upgrade epoch=7 units=6
+second,current,60805,1,9025154,line.paid,line.paid id=8082 name=musketeer_upgrade epoch=7 units=34
+second,current,60805,1,9030284,line.paid,line.paid id=8080 name=halbardier_upgrade epoch=7 units=31
+second,current,60805,1,9035414,line.paid,line.paid id=8084 name=henri_frig_08_upgrade epoch=7 units=3
+second,current,60805,1,9118520,epoch.advance,epoch.advance from=7 to=8 t=9118
+second,previous,60808,2,5204843,line.paid,line.paid id=6084 name=decereme_06_upgrade epoch=5 units=0
+second,previous,60808,2,5209973,line.paid,line.paid id=6085 name=decereme_frigate_06_upgrade epoch=5 units=0
+second,previous,60808,2,5240753,line.paid,line.paid id=6078 name=long_bow_flaming_upgrade epoch=5 units=18
+second,previous,60808,2,5302313,line.paid,line.paid id=5050 name=fire_trireme_upgrade epoch=5 units=0
+second,previous,60808,2,5308469,epoch.advance,epoch.advance from=5 to=6 t=5308
+second,previous,60808,2,5317703,line.paid,line.paid id=6087 name=knight_upgrade epoch=5 units=0
+second,previous,60808,2,5363873,line.paid,line.paid id=6051 name=middle_wall_and_tower_upgrade epoch=5 units=8
+second,previous,60808,2,5748623,line.paid,line.paid id=6083 name=cavalry_archer_upgrade epoch=5 units=2
+second,previous,60808,2,5764013,research,next next.cmd research n=1 a=6090 b=1 ids=c50d4f8d first=33555354 result=ok reason=none
+second,previous,60808,2,5764013,line.paid,line.paid id=6090 name=trebuchet_upgrade epoch=5 units=0
+second,previous,60808,2,5871743,train,next next.cmd train n=1 a=6029 b=1 ids=c50d4f8d first=33555354 result=ok reason=none
+second,previous,60808,2,5927147,train,next next.cmd train n=1 a=6029 b=1 ids=c50d4f8d first=33555354 result=ok reason=none
+second,previous,60808,2,5982551,train,next next.cmd train n=1 a=6029 b=1 ids=c50d4f8d first=33555354 result=ok reason=none
+second,previous,60808,2,6009227,research,next next.cmd research n=1 a=6 b=1 ids=b10b9d11 first=33554574 result=ok reason=none
+second,previous,60808,2,6085151,line.paid,line.paid id=7082 name=royal_cuirassier_upgrade epoch=6 units=10
+second,previous,60808,2,6090281,line.paid,line.paid id=7080 name=galleon_07_upgrade epoch=6 units=1
+second,previous,60808,2,6162101,line.paid,line.paid id=6063 name=super_fire_trireme_upgrade epoch=6 units=0
+second,previous,60808,2,6199037,epoch.advance,epoch.advance from=6 to=7 t=6199
+second,previous,60808,2,6927497,research,next next.cmd research n=1 a=7 b=1 ids=b10b9d11 first=33554574 result=ok reason=none
+second,previous,60808,2,6952121,research,next next.cmd research n=1 a=6082 b=1 ids=3e0c7b08 first=33554461 result=ok reason=none
+second,previous,60808,2,6952121,line.paid,line.paid id=6082 name=pikeman_upgrade epoch=6 units=7
+second,previous,60808,2,7005473,line.paid,line.paid id=8083 name=henri_08_upgrade epoch=7 units=7
+second,previous,60808,2,7010603,line.paid,line.paid id=8091 name=fishing_boat_08_upgrade epoch=7 units=5
+second,previous,60808,2,7020863,line.paid,line.paid id=8082 name=musketeer_upgrade epoch=7 units=8
+second,previous,60808,2,7072163,line.paid,line.paid id=8080 name=halbardier_upgrade epoch=7 units=6
+second,previous,60808,2,7183997,epoch.advance,epoch.advance from=7 to=8 t=7183
+second,previous,60808,2,7231193,line.paid,line.paid id=8070 name=imperial_wall_and_tower_upgrade epoch=7 units=13
+second,previous,60808,2,8083799,line.paid,line.paid id=9081 name=victory_09_upgrade epoch=8 units=8
+second,previous,60808,2,8088929,line.paid,line.paid id=9083 name=imperial_cuirassier_upgrade epoch=8 units=7
+second,previous,60808,2,8094059,line.paid,line.paid id=9084 name=dragoon_upgrade epoch=8 units=7
+second,previous,60808,2,8104319,line.paid,line.paid id=9080 name=grenadier_upgrade epoch=8 units=16
+second,previous,60808,2,8124839,line.paid,line.paid id=9086 name=sepentine_upgrade epoch=8 units=2
+second,previous,60808,2,8165879,line.paid,line.paid id=7081 name=galleon_frig_07_upgrade epoch=8 units=0
+second,current,60808,2,5204843,line.paid,line.paid id=6084 name=decereme_06_upgrade epoch=5 units=0
+second,current,60808,2,5209973,line.paid,line.paid id=6085 name=decereme_frigate_06_upgrade epoch=5 units=0
+second,current,60808,2,5240753,line.paid,line.paid id=6078 name=long_bow_flaming_upgrade epoch=5 units=18
+second,current,60808,2,5302313,line.paid,line.paid id=5050 name=fire_trireme_upgrade epoch=5 units=0
+second,current,60808,2,5308469,epoch.advance,epoch.advance from=5 to=6 t=5308
+second,current,60808,2,5312573,siege.convert,siege.convert tech=6090 have=2 price=70 rate=323
+second,current,60808,2,5312573,research,next next.cmd research n=1 a=6090 b=1 ids=c50d4f8d first=33555354 result=ok reason=none
+second,current,60808,2,5312573,line.paid,line.paid id=6090 name=trebuchet_upgrade epoch=5 units=2
+second,current,60808,2,5327963,line.paid,line.paid id=6087 name=knight_upgrade epoch=5 units=0
+second,current,60808,2,5363873,line.paid,line.paid id=6051 name=middle_wall_and_tower_upgrade epoch=5 units=8
+second,current,60808,2,5764013,line.paid,line.paid id=6083 name=cavalry_archer_upgrade epoch=5 units=1
+second,current,60808,2,5951771,train,next next.cmd train n=1 a=6029 b=1 ids=c50d4f8d first=33555354 result=ok reason=none
+second,current,60808,2,5951771,train,next next.cmd train n=1 a=6029 b=1 ids=c50d4f8d first=33555354 result=ok reason=none
+second,current,60808,2,5984603,research,next next.cmd research n=1 a=6 b=1 ids=b10b9d11 first=33554574 result=ok reason=none
+second,current,60808,2,6015383,train,next next.cmd train n=1 a=6029 b=1 ids=c50d4f8d first=33555354 result=ok reason=none
+second,current,60808,2,6040007,train,next next.cmd train n=1 a=6029 b=1 ids=c50d4f8d first=33555354 result=ok reason=none
+second,current,60808,2,6060527,line.paid,line.paid id=7080 name=galleon_07_upgrade epoch=6 units=2
+second,current,60808,2,6065657,line.paid,line.paid id=7082 name=royal_cuirassier_upgrade epoch=6 units=1
+second,current,60808,2,6070787,line.paid,line.paid id=6063 name=super_fire_trireme_upgrade epoch=6 units=0
+second,current,60808,2,6075917,line.paid,line.paid id=7081 name=galleon_frig_07_upgrade epoch=6 units=0
+second,current,60808,2,6199037,epoch.advance,epoch.advance from=6 to=7 t=6199
+second,current,60808,2,6945965,research,next next.cmd research n=1 a=7 b=1 ids=b10b9d11 first=33554574 result=ok reason=none
+second,current,60808,2,7023941,line.paid,line.paid id=8070 name=imperial_wall_and_tower_upgrade epoch=7 units=11
+second,current,60808,2,7029071,line.paid,line.paid id=8083 name=henri_08_upgrade epoch=7 units=8
+second,current,60808,2,7034201,line.paid,line.paid id=8091 name=fishing_boat_08_upgrade epoch=7 units=4
+second,current,60808,2,7059851,line.paid,line.paid id=8082 name=musketeer_upgrade epoch=7 units=14
+second,current,60808,2,7136801,research,next next.cmd research n=1 a=6082 b=1 ids=3e0c7b08 first=33554461 result=ok reason=none
+second,current,60808,2,7136801,line.paid,line.paid id=6082 name=pikeman_upgrade epoch=7 units=4
+second,current,60808,2,7172711,epoch.advance,epoch.advance from=7 to=8 t=7172
+second,current,60808,2,7824221,line.paid,line.paid id=8080 name=halbardier_upgrade epoch=7 units=1
+second,current,60808,2,7831403,line.paid,line.paid id=9080 name=grenadier_upgrade epoch=8 units=22
+second,current,60808,2,7836533,line.paid,line.paid id=9081 name=victory_09_upgrade epoch=8 units=11
+second,current,60808,2,7841663,line.paid,line.paid id=9083 name=imperial_cuirassier_upgrade epoch=8 units=8
+second,current,60808,2,7862183,line.paid,line.paid id=9086 name=sepentine_upgrade epoch=8 units=1
+second,current,60808,2,7940159,epoch.advance,epoch.advance from=8 to=9 t=7940
+second,previous,60809,2,6425783,line.paid,line.paid id=6051 name=middle_wall_and_tower_upgrade epoch=5 units=12
+second,previous,60809,2,6451433,line.paid,line.paid id=6063 name=super_fire_trireme_upgrade epoch=5 units=11
+second,previous,60809,2,6482213,line.paid,line.paid id=4083 name=pentakonter_04_upgrade epoch=5 units=0
+second,previous,60809,2,6502733,research,next next.cmd research n=1 a=6082 b=1 ids=450c860d first=33554458 result=ok reason=none
+second,previous,60809,2,6502733,line.paid,line.paid id=6082 name=pikeman_upgrade epoch=5 units=10
+second,previous,60809,2,6543773,line.paid,line.paid id=5085 name=cataphract_upgrade epoch=5 units=0
+second,previous,60809,2,6615593,line.paid,line.paid id=5084 name=super_pentakonter_frigate_05_upgrade epoch=5 units=0
+second,previous,60809,2,6672023,line.paid,line.paid id=5083 name=trireme_05_upgrade epoch=5 units=0
+second,previous,60809,2,6877223,line.paid,line.paid id=5080 name=composite_bow_upgrade epoch=5 units=2
+second,previous,60809,2,6933653,line.paid,line.paid id=6080 name=long_bow_upgrade epoch=5 units=2
+second,previous,60809,2,6954173,line.paid,line.paid id=6087 name=knight_upgrade epoch=5 units=6
+second,previous,60809,2,6990083,research,next next.cmd research n=1 a=6090 b=1 ids=28093266 first=33555975 result=ok reason=none
+second,previous,60809,2,6990083,line.paid,line.paid id=6090 name=trebuchet_upgrade epoch=5 units=2
+second,previous,60809,2,7707257,train,next next.cmd train n=1 a=6029 b=1 ids=28093266 first=33555975 result=ok reason=none
+second,previous,60809,2,7707257,train,next next.cmd train n=1 a=6029 b=1 ids=28093266 first=33555975 result=ok reason=none
+second,previous,60809,2,7707257,train,next next.cmd train n=1 a=6029 b=1 ids=28093266 first=33555975 result=ok reason=none
+second,previous,60809,2,7707257,train,next next.cmd train n=1 a=6029 b=1 ids=28093266 first=33555975 result=ok reason=none
+second,previous,60809,2,7707257,train,next next.cmd train n=1 a=6029 b=1 ids=28093266 first=33555975 result=ok reason=none
+second,previous,60809,2,7707257,train,next next.cmd train n=1 a=6029 b=1 ids=28093266 first=33555975 result=ok reason=none
+second,previous,60809,2,7707257,epoch.advance,epoch.advance from=5 to=6 t=7707
+second,previous,60809,2,8943587,research,next next.cmd research n=1 a=6 b=1 ids=b10b9d11 first=33554574 result=ok reason=none
+second,previous,60809,2,9019511,line.paid,line.paid id=7063 name=explosive_galleon_upgrade epoch=6 units=2
+second,previous,60809,2,9029771,line.paid,line.paid id=6084 name=decereme_06_upgrade epoch=6 units=1
+second,previous,60809,2,9055421,line.paid,line.paid id=6088 name=ballistae_upgrade epoch=6 units=0
+second,previous,60809,2,9059525,epoch.advance,epoch.advance from=6 to=7 t=9059
+second,previous,60809,2,9120059,train,next next.cmd train n=1 a=6029 b=1 ids=e1ec6e34 first=33559737 result=ok reason=none
+second,current,60809,2,6425783,line.paid,line.paid id=6051 name=middle_wall_and_tower_upgrade epoch=5 units=12
+second,current,60809,2,6451433,line.paid,line.paid id=6063 name=super_fire_trireme_upgrade epoch=5 units=11
+second,current,60809,2,6482213,line.paid,line.paid id=4083 name=pentakonter_04_upgrade epoch=5 units=0
+second,current,60809,2,6502733,research,next next.cmd research n=1 a=6082 b=1 ids=450c860d first=33554458 result=ok reason=none
+second,current,60809,2,6502733,line.paid,line.paid id=6082 name=pikeman_upgrade epoch=5 units=10
+second,current,60809,2,6543773,line.paid,line.paid id=5085 name=cataphract_upgrade epoch=5 units=0
+second,current,60809,2,6615593,line.paid,line.paid id=5084 name=super_pentakonter_frigate_05_upgrade epoch=5 units=0
+second,current,60809,2,6672023,line.paid,line.paid id=5083 name=trireme_05_upgrade epoch=5 units=0
+second,current,60809,2,6877223,line.paid,line.paid id=5080 name=composite_bow_upgrade epoch=5 units=2
+second,current,60809,2,6933653,line.paid,line.paid id=6080 name=long_bow_upgrade epoch=5 units=2
+second,current,60809,2,6954173,line.paid,line.paid id=6087 name=knight_upgrade epoch=5 units=6
+second,current,60809,2,6990083,research,next next.cmd research n=1 a=6090 b=1 ids=28093266 first=33555975 result=ok reason=none
+second,current,60809,2,6990083,line.paid,line.paid id=6090 name=trebuchet_upgrade epoch=5 units=2
+second,current,60809,2,7707257,train,next next.cmd train n=1 a=6029 b=1 ids=28093266 first=33555975 result=ok reason=none
+second,current,60809,2,7707257,train,next next.cmd train n=1 a=6029 b=1 ids=28093266 first=33555975 result=ok reason=none
+second,current,60809,2,7707257,train,next next.cmd train n=1 a=6029 b=1 ids=28093266 first=33555975 result=ok reason=none
+second,current,60809,2,7707257,train,next next.cmd train n=1 a=6029 b=1 ids=28093266 first=33555975 result=ok reason=none
+second,current,60809,2,7707257,train,next next.cmd train n=1 a=6029 b=1 ids=28093266 first=33555975 result=ok reason=none
+second,current,60809,2,7707257,train,next next.cmd train n=1 a=6029 b=1 ids=28093266 first=33555975 result=ok reason=none
+second,current,60809,2,7707257,epoch.advance,epoch.advance from=5 to=6 t=7707
+second,current,60809,2,8943587,research,next next.cmd research n=1 a=6 b=1 ids=b10b9d11 first=33554574 result=ok reason=none
+second,current,60809,2,9019511,line.paid,line.paid id=7063 name=explosive_galleon_upgrade epoch=6 units=2
+second,current,60809,2,9029771,line.paid,line.paid id=6084 name=decereme_06_upgrade epoch=6 units=1
+second,current,60809,2,9055421,line.paid,line.paid id=6088 name=ballistae_upgrade epoch=6 units=0
+second,current,60809,2,9059525,epoch.advance,epoch.advance from=6 to=7 t=9059
+second,current,60809,2,9120059,train,next next.cmd train n=1 a=6029 b=1 ids=e1ec6e34 first=33559737 result=ok reason=none
+second,previous,60810,1,7197848,line.paid,line.paid id=6051 name=middle_wall_and_tower_upgrade epoch=5 units=11
+second,previous,60810,1,7246070,epoch.advance,epoch.advance from=5 to=6 t=7246
+second,previous,60810,1,7530272,train,next next.cmd train n=1 a=4028 b=1 ids=dd052690 first=16778485 result=ok reason=none
+second,previous,60810,1,7736498,train,next next.cmd train n=1 a=4028 b=1 ids=dd052690 first=16778485 result=ok reason=none
+second,previous,60810,1,8039168,line.paid,line.paid id=4083 name=pentakonter_04_upgrade epoch=5 units=0
+second,previous,60810,1,8198198,line.paid,line.paid id=5083 name=trireme_05_upgrade epoch=5 units=0
+second,previous,60810,1,8273096,research,next next.cmd research n=1 a=6 b=1 ids=7f0c7196 first=16777239 result=ok reason=none
+second,previous,60810,1,8364410,research,next next.cmd research n=1 a=6090 b=1 ids=dd052690 first=16778485 result=ok reason=none
+second,previous,60810,1,8364410,line.paid,line.paid id=6090 name=trebuchet_upgrade epoch=6 units=2
+second,previous,60810,1,8384930,line.paid,line.paid id=7082 name=royal_cuirassier_upgrade epoch=6 units=2
+second,previous,60810,1,8425970,line.paid,line.paid id=6083 name=cavalry_archer_upgrade epoch=6 units=1
+second,previous,60810,1,8446490,line.paid,line.paid id=6084 name=decereme_06_upgrade epoch=6 units=0
+second,previous,60810,1,8467010,line.paid,line.paid id=6063 name=super_fire_trireme_upgrade epoch=6 units=0
+second,previous,60810,1,8482400,line.paid,line.paid id=6085 name=decereme_frigate_06_upgrade epoch=6 units=0
+second,previous,60810,1,8484452,train,next next.cmd train n=1 a=6029 b=1 ids=dd052690 first=16778485 result=ok reason=none
+second,previous,60810,1,8529596,train,next next.cmd train n=1 a=6029 b=1 ids=dd052690 first=16778485 result=ok reason=none
+second,previous,60810,1,8908190,line.paid,line.paid id=7063 name=explosive_galleon_upgrade epoch=6 units=0
+second,previous,60810,1,8934866,epoch.advance,epoch.advance from=6 to=7 t=8934
+second,current,60810,1,7197848,line.paid,line.paid id=6051 name=middle_wall_and_tower_upgrade epoch=5 units=11
+second,current,60810,1,7246070,epoch.advance,epoch.advance from=5 to=6 t=7246
+second,current,60810,1,7274798,siege.convert,siege.convert tech=6090 have=4 price=70 rate=128
+second,current,60810,1,7274798,research,next next.cmd research n=1 a=6090 b=1 ids=dd052690 first=16778485 result=ok reason=none
+second,current,60810,1,7274798,line.paid,line.paid id=6090 name=trebuchet_upgrade epoch=5 units=4
+second,current,60810,1,7649288,train,next next.cmd train n=1 a=6029 b=1 ids=dd052690 first=16778485 result=ok reason=none
+second,current,60810,1,8039168,line.paid,line.paid id=6087 name=knight_upgrade epoch=5 units=0
+second,current,60810,1,8141768,line.paid,line.paid id=6080 name=long_bow_upgrade epoch=5 units=1
+second,current,60810,1,8171522,train,next next.cmd train n=1 a=6029 b=1 ids=dd052690 first=16778485 result=ok reason=none
+second,current,60810,1,8336708,research,next next.cmd research n=1 a=6 b=1 ids=7f0c7196 first=16777239 result=ok reason=none
+second,current,60810,1,8357228,line.paid,line.paid id=6063 name=super_fire_trireme_upgrade epoch=5 units=0
+second,current,60810,1,8484452,line.paid,line.paid id=7082 name=royal_cuirassier_upgrade epoch=6 units=2
+second,current,60810,1,8494712,epoch.advance,epoch.advance from=6 to=7 t=8494
+second,previous,60812,1,6765902,line.paid,line.paid id=6051 name=middle_wall_and_tower_upgrade epoch=5 units=12
+second,previous,60812,1,6883892,line.paid,line.paid id=6080 name=long_bow_upgrade epoch=5 units=2
+second,previous,60812,1,6903386,epoch.advance,epoch.advance from=5 to=6 t=6903
+second,previous,60812,1,7102430,train,next next.cmd train n=1 a=4028 b=1 ids=690f74f4 first=16777849 result=ok reason=none
+second,previous,60812,1,7704692,line.paid,line.paid id=5083 name=trireme_05_upgrade epoch=5 units=0
+second,previous,60812,1,7755992,research,next next.cmd research n=1 a=6090 b=1 ids=690f74f4 first=16777849 result=ok reason=none
+second,previous,60812,1,7755992,line.paid,line.paid id=6090 name=trebuchet_upgrade epoch=5 units=2
+second,previous,60812,1,7776512,line.paid,line.paid id=6087 name=knight_upgrade epoch=5 units=0
+second,previous,60812,1,7924256,train,next next.cmd train n=1 a=6029 b=1 ids=690f74f4 first=16777849 result=ok reason=none
+second,previous,60812,1,7991972,research,next next.cmd research n=1 a=6 b=1 ids=1f0bda76 first=16777399 result=ok reason=none
+second,previous,60812,1,8007362,line.paid,line.paid id=6085 name=decereme_frigate_06_upgrade epoch=5 units=0
+second,previous,60812,1,8067896,line.paid,line.paid id=7082 name=royal_cuirassier_upgrade epoch=6 units=12
+second,previous,60812,1,8094572,train,next next.cmd train n=1 a=6029 b=1 ids=690f74f4 first=16777849 result=ok reason=none
+second,previous,60812,1,8103806,line.paid,line.paid id=7081 name=galleon_frig_07_upgrade epoch=6 units=0
+second,previous,60812,1,8433152,epoch.advance,epoch.advance from=6 to=7 t=8433
+second,previous,60812,1,9155456,line.paid,line.paid id=6084 name=decereme_06_upgrade epoch=6 units=0
+second,previous,60812,1,9591506,line.paid,line.paid id=7080 name=galleon_07_upgrade epoch=6 units=1
+second,current,60812,1,6765902,line.paid,line.paid id=6051 name=middle_wall_and_tower_upgrade epoch=5 units=12
+second,current,60812,1,6883892,line.paid,line.paid id=6080 name=long_bow_upgrade epoch=5 units=2
+second,current,60812,1,6903386,epoch.advance,epoch.advance from=5 to=6 t=6903
+second,current,60812,1,7102430,train,next next.cmd train n=1 a=4028 b=1 ids=690f74f4 first=16777849 result=ok reason=none
+second,current,60812,1,7155782,siege.convert,siege.convert tech=6090 have=2 price=70 rate=233
+second,current,60812,1,7155782,research,next next.cmd research n=1 a=6090 b=1 ids=690f74f4 first=16777849 result=ok reason=none
+second,current,60812,1,7155782,line.paid,line.paid id=6090 name=trebuchet_upgrade epoch=5 units=2
+second,current,60812,1,7761122,line.paid,line.paid id=6087 name=knight_upgrade epoch=5 units=0
+second,current,60812,1,7776512,line.paid,line.paid id=5083 name=trireme_05_upgrade epoch=5 units=0
+second,current,60812,1,7918100,train,next next.cmd train n=1 a=6029 b=1 ids=690f74f4 first=16777849 result=ok reason=none
+second,current,60812,1,7973504,train,next next.cmd train n=1 a=6029 b=1 ids=690f74f4 first=16777849 result=ok reason=none
+second,current,60812,1,7991972,research,next next.cmd research n=1 a=6 b=1 ids=1f0bda76 first=16777399 result=ok reason=none
+second,current,60812,1,7997102,line.paid,line.paid id=4057 name=super_fire_galley_upgrade epoch=5 units=0
+second,current,60812,1,8002232,line.paid,line.paid id=6085 name=decereme_frigate_06_upgrade epoch=5 units=0
+second,current,60812,1,8067896,line.paid,line.paid id=7082 name=royal_cuirassier_upgrade epoch=6 units=1
+second,current,60812,1,8089442,train,next next.cmd train n=1 a=6029 b=1 ids=690f74f4 first=16777849 result=ok reason=none
+second,current,60812,1,8103806,line.paid,line.paid id=5050 name=fire_trireme_upgrade epoch=6 units=0
+second,current,60812,1,8119196,line.paid,line.paid id=7081 name=galleon_frig_07_upgrade epoch=6 units=0
+second,current,60812,1,8136638,train,next next.cmd train n=1 a=6029 b=1 ids=690f74f4 first=16777849 result=ok reason=none
+second,current,60812,1,8242316,line.paid,line.paid id=6063 name=super_fire_trireme_upgrade epoch=6 units=0
+second,current,60812,1,8401346,line.paid,line.paid id=6084 name=decereme_06_upgrade epoch=6 units=0
+second,current,60812,1,8421866,epoch.advance,epoch.advance from=6 to=7 t=8421
+second,current,60812,1,9376046,line.paid,line.paid id=7080 name=galleon_07_upgrade epoch=6 units=1
+second,previous,60813,2,6762311,line.paid,line.paid id=6051 name=middle_wall_and_tower_upgrade epoch=5 units=13
+second,previous,60813,2,6767441,line.paid,line.paid id=4083 name=pentakonter_04_upgrade epoch=5 units=0
+second,previous,60813,2,6787961,research,next next.cmd research n=1 a=6082 b=1 ids=be0d4488 first=33555357 result=ok reason=none
+second,previous,60813,2,6787961,line.paid,line.paid id=6082 name=pikeman_upgrade epoch=5 units=21
+second,previous,60813,2,6798221,line.paid,line.paid id=6063 name=super_fire_trireme_upgrade epoch=5 units=1
+second,previous,60813,2,6895691,line.paid,line.paid id=6083 name=cavalry_archer_upgrade epoch=5 units=7
+second,previous,60813,2,6914159,epoch.advance,epoch.advance from=5 to=6 t=6914
+second,previous,60813,2,6923393,train,next next.cmd train n=1 a=4028 b=1 ids=01fdf194 first=33556825 result=ok reason=none
+second,previous,60813,2,6973667,train,next next.cmd train n=1 a=4028 b=1 ids=01fdf194 first=33556825 result=ok reason=none
+second,previous,60813,2,7023941,train,next next.cmd train n=1 a=4028 b=1 ids=01fdf194 first=33556825 result=ok reason=none
+second,previous,60813,2,7074215,train,next next.cmd train n=1 a=4028 b=1 ids=01fdf194 first=33556825 result=ok reason=none
+second,previous,60813,2,7587215,research,next next.cmd research n=1 a=6 b=1 ids=c70bbfb3 first=33554596 result=ok reason=none
+second,previous,60813,2,7613891,line.paid,line.paid id=5083 name=trireme_05_upgrade epoch=5 units=0
+second,previous,60813,2,7673399,line.paid,line.paid id=5080 name=composite_bow_upgrade epoch=6 units=3
+second,previous,60813,2,7704179,line.paid,line.paid id=7082 name=royal_cuirassier_upgrade epoch=6 units=4
+second,previous,60813,2,7709309,research,next next.cmd research n=1 a=6090 b=1 ids=01fdf194 first=33556825 result=ok reason=none
+second,previous,60813,2,7709309,line.paid,line.paid id=6090 name=trebuchet_upgrade epoch=6 units=1
+second,previous,60813,2,7714439,line.paid,line.paid id=6088 name=ballistae_upgrade epoch=6 units=0
+second,previous,60813,2,7719569,line.paid,line.paid id=7063 name=explosive_galleon_upgrade epoch=6 units=1
+second,previous,60813,2,7740089,line.paid,line.paid id=6080 name=long_bow_upgrade epoch=6 units=3
+second,previous,60813,2,7781129,train,next next.cmd train n=1 a=4028 b=1 ids=01fdf194 first=33556825 result=ok reason=none
+second,previous,60813,2,7806779,line.paid,line.paid id=6084 name=decereme_06_upgrade epoch=6 units=0
+second,previous,60813,2,7846793,epoch.advance,epoch.advance from=6 to=7 t=7846
+second,previous,60813,2,8381339,line.paid,line.paid id=7080 name=galleon_07_upgrade epoch=6 units=0
+second,previous,60813,2,8710685,research,next next.cmd research n=1 a=7 b=1 ids=c70bbfb3 first=33554596 result=ok reason=none
+second,previous,60813,2,8788661,line.paid,line.paid id=8070 name=imperial_wall_and_tower_upgrade epoch=7 units=15
+second,previous,60813,2,8793791,line.paid,line.paid id=8091 name=fishing_boat_08_upgrade epoch=7 units=6
+second,previous,60813,2,8798921,line.paid,line.paid id=8083 name=henri_08_upgrade epoch=7 units=4
+second,previous,60813,2,8804051,line.paid,line.paid id=8063 name=super_explosive_galleon_upgrade epoch=7 units=0
+second,previous,60813,2,8824571,line.paid,line.paid id=8080 name=halbardier_upgrade epoch=7 units=13
+second,previous,60813,2,8845091,line.paid,line.paid id=8082 name=musketeer_upgrade epoch=7 units=10
+second,previous,60813,2,8901521,line.paid,line.paid id=6085 name=decereme_frigate_06_upgrade epoch=7 units=0
+second,previous,60813,2,8945639,epoch.advance,epoch.advance from=7 to=8 t=8945
+second,previous,60813,2,9558161,line.paid,line.paid id=7081 name=galleon_frig_07_upgrade epoch=7 units=0
+second,previous,60813,2,9579707,line.paid,line.paid id=9083 name=imperial_cuirassier_upgrade epoch=8 units=8
+second,previous,60813,2,9589967,line.paid,line.paid id=9080 name=grenadier_upgrade epoch=8 units=22
+second,previous,60813,2,9600227,line.paid,line.paid id=9081 name=victory_09_upgrade epoch=8 units=4
+second,current,60813,2,6762311,line.paid,line.paid id=6051 name=middle_wall_and_tower_upgrade epoch=5 units=13
+second,current,60813,2,6767441,line.paid,line.paid id=4083 name=pentakonter_04_upgrade epoch=5 units=0
+second,current,60813,2,6787961,research,next next.cmd research n=1 a=6082 b=1 ids=be0d4488 first=33555357 result=ok reason=none
+second,current,60813,2,6787961,line.paid,line.paid id=6082 name=pikeman_upgrade epoch=5 units=21
+second,current,60813,2,6798221,line.paid,line.paid id=6063 name=super_fire_trireme_upgrade epoch=5 units=1
+second,current,60813,2,6895691,line.paid,line.paid id=6083 name=cavalry_archer_upgrade epoch=5 units=7
+second,current,60813,2,6914159,epoch.advance,epoch.advance from=5 to=6 t=6914
+second,current,60813,2,6916211,siege.convert,siege.convert tech=6090 have=4 price=70 rate=215
+second,current,60813,2,6916211,research,next next.cmd research n=1 a=6090 b=1 ids=01fdf194 first=33556825 result=ok reason=none
+second,current,60813,2,6916211,line.paid,line.paid id=6090 name=trebuchet_upgrade epoch=5 units=4
+second,current,60813,2,7022915,train,next next.cmd train n=1 a=6029 b=1 ids=01fdf194 first=33556825 result=ok reason=none
+second,current,60813,2,7078319,train,next next.cmd train n=1 a=6029 b=1 ids=01fdf194 first=33556825 result=ok reason=none
+second,current,60813,2,7133723,train,next next.cmd train n=1 a=6029 b=1 ids=01fdf194 first=33556825 result=ok reason=none
+second,current,60813,2,7408691,train,next next.cmd train n=1 a=6029 b=1 ids=01fdf194 first=33556825 result=ok reason=none
+second,current,60813,2,7594397,research,next next.cmd research n=1 a=6 b=1 ids=c70bbfb3 first=33554596 result=ok reason=none
+second,current,60813,2,7639541,line.paid,line.paid id=5083 name=trireme_05_upgrade epoch=5 units=0
+second,current,60813,2,7680581,line.paid,line.paid id=5080 name=composite_bow_upgrade epoch=6 units=5
+second,current,60813,2,7701101,line.paid,line.paid id=7082 name=royal_cuirassier_upgrade epoch=6 units=2
+second,current,60813,2,7731881,line.paid,line.paid id=6080 name=long_bow_upgrade epoch=6 units=5
+second,current,60813,2,7772921,line.paid,line.paid id=7063 name=explosive_galleon_upgrade epoch=6 units=1
+second,current,60813,2,7870391,line.paid,line.paid id=6084 name=decereme_06_upgrade epoch=6 units=1
+second,current,60813,2,8039681,line.paid,line.paid id=7080 name=galleon_07_upgrade epoch=6 units=3
+second,current,60813,2,8279765,epoch.advance,epoch.advance from=6 to=7 t=8279
+second,current,60813,2,8840987,research,next next.cmd research n=1 a=7 b=1 ids=c70bbfb3 first=33554596 result=ok reason=none
+second,current,60813,2,8850221,line.paid,line.paid id=6085 name=decereme_frigate_06_upgrade epoch=6 units=0
+second,current,60813,2,8918963,line.paid,line.paid id=8070 name=imperial_wall_and_tower_upgrade epoch=7 units=16
+second,current,60813,2,8924093,line.paid,line.paid id=8083 name=henri_08_upgrade epoch=7 units=8
+second,current,60813,2,8939483,line.paid,line.paid id=8082 name=musketeer_upgrade epoch=7 units=54
+second,current,60813,2,8944613,line.paid,line.paid id=8091 name=fishing_boat_08_upgrade epoch=7 units=8
+second,current,60813,2,8975393,line.paid,line.paid id=8063 name=super_explosive_galleon_upgrade epoch=7 units=1
+second,current,60813,2,9014381,epoch.advance,epoch.advance from=7 to=8 t=9014
+second,previous,60816,2,6961355,line.paid,line.paid id=6051 name=middle_wall_and_tower_upgrade epoch=5 units=17
+second,previous,60816,2,6971615,line.paid,line.paid id=6084 name=decereme_06_upgrade epoch=5 units=0
+second,previous,60816,2,6992135,line.paid,line.paid id=6080 name=long_bow_upgrade epoch=5 units=8
+second,previous,60816,2,7013681,epoch.advance,epoch.advance from=5 to=6 t=7013
+second,previous,60816,2,7715465,line.paid,line.paid id=4057 name=super_fire_galley_upgrade epoch=5 units=0
+second,previous,60816,2,7717517,research,next next.cmd research n=1 a=6 b=1 ids=420c8154 first=33554457 result=ok reason=none
+second,previous,60816,2,7735985,line.paid,line.paid id=6085 name=decereme_frigate_06_upgrade epoch=5 units=0
+second,previous,60816,2,7741115,research,next next.cmd research n=1 a=6090 b=1 ids=90f0a7b1 first=33559022 result=ok reason=none
+second,previous,60816,2,7741115,line.paid,line.paid id=6090 name=trebuchet_upgrade epoch=5 units=4
+second,previous,60816,2,7766765,line.paid,line.paid id=6087 name=knight_upgrade epoch=5 units=0
+second,previous,60816,2,7803701,line.paid,line.paid id=7082 name=royal_cuirassier_upgrade epoch=6 units=0
+second,previous,60816,2,7838585,epoch.advance,epoch.advance from=6 to=7 t=7838
+second,previous,60816,2,8680931,line.paid,line.paid id=7080 name=galleon_07_upgrade epoch=6 units=0
+second,current,60816,2,6961355,line.paid,line.paid id=6051 name=middle_wall_and_tower_upgrade epoch=5 units=17
+second,current,60816,2,6971615,line.paid,line.paid id=6084 name=decereme_06_upgrade epoch=5 units=0
+second,current,60816,2,6992135,line.paid,line.paid id=6080 name=long_bow_upgrade epoch=5 units=8
+second,current,60816,2,7013681,epoch.advance,epoch.advance from=5 to=6 t=7013
+second,current,60816,2,7028045,siege.convert,siege.convert tech=6090 have=4 price=70 rate=152
+second,current,60816,2,7028045,research,next next.cmd research n=1 a=6090 b=1 ids=bf088d1b first=33556124 result=ok reason=none
+second,current,60816,2,7028045,line.paid,line.paid id=6090 name=trebuchet_upgrade epoch=5 units=4
+second,current,60816,2,7572851,train,next next.cmd train n=1 a=6029 b=1 ids=bf088d1b first=33556124 result=ok reason=none
+second,current,60816,2,7673399,train,next next.cmd train n=1 a=6029 b=1 ids=eaf1355f first=33558848 result=ok reason=none
+second,current,60816,2,7715465,line.paid,line.paid id=4057 name=super_fire_galley_upgrade epoch=5 units=0
+second,current,60816,2,7735985,line.paid,line.paid id=6085 name=decereme_frigate_06_upgrade epoch=5 units=0
+second,current,60816,2,7812935,line.paid,line.paid id=5050 name=fire_trireme_upgrade epoch=5 units=0
+second,current,60816,2,7946315,line.paid,line.paid id=6063 name=super_fire_trireme_upgrade epoch=5 units=0
+second,current,60816,2,8171009,research,next next.cmd research n=1 a=6 b=1 ids=420c8154 first=33554457 result=ok reason=none
+second,current,60816,2,8267453,line.paid,line.paid id=7080 name=galleon_07_upgrade epoch=6 units=0
+second,current,60816,2,8287973,line.paid,line.paid id=6088 name=ballistae_upgrade epoch=6 units=0
+second,current,60816,2,8322857,epoch.advance,epoch.advance from=6 to=7 t=8322
