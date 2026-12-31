@@ -4357,9 +4357,16 @@ local function has_store(t)
     return false
 end
 
--- The first two minutes in an age are a chance to improve existing
--- crews. Protect at most one new mining tool in a town with a producer.
--- During a home alert, release that price and focus on defense.
+-- A second full mine can justify protecting a Bronze tool beyond the
+-- initial upgrade window. Ordinary purchases may wait only while the
+-- town can replace the whole price with one minute of deposits.
+local function mining_income(view, cost, miners)
+    return miners >= 2 * MINE_MINIMUM and view.income
+        and (view.income.food or 0) >= (cost.food or 0)
+        and (view.income.wood or 0) >= (cost.wood or 0)
+end
+
+-- Protect at most one new mining tool. Release its price during an alert.
 function P.improve_crews(view, memory)
     view.mining_cost = nil
     if not memory.spears or view.era < ERA.copper or not U.hire_for_jobs(memory) then return end
@@ -4371,15 +4378,18 @@ function P.improve_crews(view, memory)
     local arrival = memory.civ and memory.civ.epoch_t
     local burst = arrival and view.time < arrival + 120000
     local working = not burst and not alert and view.era == ERA.bronze and not rs.pending
-        and view.army_count >= 12 and view.income
+        and view.army_count >= 12
     if view.time < (rs.next_crew or 0) then
-        local price, kind = rs.mining_cost, rs.working_mine
-        if burst and not alert then
-            view.mining_cost = price
-        elseif price and kind and working and receiving(memory, kind) >= 2 * MINE_MINIMUM
-                and (view.income.food or 0) >= (price.food or 0)
-                and (view.income.wood or 0) >= (price.wood or 0) then
-            view.mining_cost = price
+        if burst and not alert and not rs.working_mine then
+            view.mining_cost = rs.mining_cost
+        elseif working and rs.mining_cost and rs.working_mine then
+            local t = U.tree(view).byId[rs.working_mine]
+            if t and t.epoch == view.epoch and t.available and t.producible
+                    and not t.researched and not t.obsolete and not queued(rs, t)
+                    and mining_income(view, t.cost, receiving(memory, MINING[t.name]))
+                    and ai.tech_allowed(t.id) and has_store(t) then
+                view.mining_cost = t.cost
+            end
         end
         return
     end
@@ -4401,22 +4411,20 @@ function P.improve_crews(view, memory)
             -- Keep the budget and priority for gold and iron separate.
             local one_mine = mining or t.name == "hafts_tech"
             local useful = crew == "town" or count >= (one_mine and MINE_MINIMUM or CREW_MINIMUM)
-            local sustain = working and mining and count >= 2 * MINE_MINIMUM
-                and (view.income.food or 0) >= (t.cost.food or 0)
-                and (view.income.wood or 0) >= (t.cost.wood or 0)
+            local sustain = working and mining and mining_income(view, t.cost, count)
             if useful and mining and (burst or sustain) and not alert and t.epoch == view.epoch
                     and count > saving and has_store(t) then
-                if sustain then
-                    rs.working_mine = crew
-                    print(string.format("classic_lua crew.save id=%d miners=%d income=%d/%d food=%d wood=%d",
-                        id,count,view.income.food,view.income.wood,view.stock.food,view.stock.wood))
-                end
+                if sustain then rs.working_mine = id end
                 rs.mining_cost, saving = t.cost, count
             end
             if useful and research_budget(view, memory, t, false, true) then
                 ranked[#ranked+1] = {i=i, count=count, mining=mining}
             end
         end
+    end
+    if rs.working_mine then
+        print(string.format("classic_lua crew.save id=%d miners=%d income=%d/%d food=%d wood=%d",
+            rs.working_mine, saving, view.income.food, view.income.wood, view.stock.food, view.stock.wood))
     end
     table.sort(ranked, function(a,b)
         if a.mining ~= b.mining then return a.mining end
@@ -4429,7 +4437,7 @@ function P.improve_crews(view, memory)
         if not (rs.mining_cost and not choice.mining and draws_on(view.stock, t.cost, 1, rs.mining_cost, 1000))
                 and try_research(view, memory, id, true) then
             table.remove(rs.candidates, choice.i)
-            if choice.mining then rs.mining_cost = nil end
+            if choice.mining then rs.mining_cost, rs.working_mine = nil, nil end
             view.mining_cost = rs.mining_cost
             P.add_costs(memory, t.data_cost or t.cost, 1)
             if choice.count == 0 then
