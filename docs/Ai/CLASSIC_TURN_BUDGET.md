@@ -121,3 +121,17 @@ See the [replays](results/classic_pace_islands_replays.csv),
 [step readings](results/classic_pace_islands_profile.csv). The
 limits in the replay table count records through the first failure.
 The longer counts cover the shared replay duration.
+
+### Full replays
+
+The [three rematches](results/classic_pace_islands_complete.csv)
+on 60409 completed without script errors. Use the original PGO
+executable, Low start, a mirror and both seats. Compare
+`caeb469a24` and `b9ffdc61ed` with their port-corrected versions
+`f6fdc158a4` and `f937118f8f`. The original mirror and corrected
+mirror agree through 10,635 checksums and 13,289 commands and
+population samples. The first changed command is P2's foundation
+at 151:17.993, a Tank Factory in place of an Airport. Matching the
+immediate replay does not imply every subsequent decision is the same.
+P2 won at 273:53.501 in all three corrected games. The originals
+ended at 274:15.731 with two script interruptions apiece.

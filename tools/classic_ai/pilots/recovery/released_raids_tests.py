@@ -28,6 +28,19 @@ def done(n=2):
 
 
 class ReleasedRaidTests(unittest.TestCase):
+    def test_out_of_targets_is_a_handoff_without_a_withdrawal(self):
+        log = origin()[:3] + [note(30, "army.raid done ms=20 sent=2 back=2 task=raid why=nowhere"),
+                              loss(50, 60), note(60, "party.sent id=5 n=1 phase=5 members=61"),
+                              loss(70, 61)]
+        self.assertEqual(list(released(log, 3)), [])
+        row, = released(log, 3, all_handoffs=True)
+        self.assertEqual((row["task"], row["reason"], row["retreat_ms"]), ("raid", "nowhere", None))
+        self.assertEqual((row["lost"], row["towers"], row["another_raid"]), (1, 1, 1))
+        log.insert(3, note(30, "party.release id=4 n=2 x=3 y=4 tx=0 ty=0 members=60,61"))
+        row, = released(log, 3, all_handoffs=True)
+        self.assertEqual((row["roster"], row["last_distance"]), ("recorded", 5))
+        self.assertEqual(list(released(log, 3)), [])
+
     def test_recorded_roster_replaces_the_launch_estimate(self):
         prefix = "party.release id=4 n=2 x=3 y=4 tx=6 ty=8 members="
         log = origin() + [note(30, prefix+"61"), note(30, prefix+"97"), done(),
