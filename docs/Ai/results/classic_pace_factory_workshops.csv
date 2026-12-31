@@ -1,0 +1,35 @@
+seed,seat,queued,first_req,first_march,factory,delay,paid,starts,granary,university,zero,troops,samples,enough,peak,list
+61001,1,3613510,3614532,,4494338,880.828,4567184,9,4,0,0,0,29,0,243,b_guard_tower_bronze b_guard_tower_bronze b_granary b_stable b_granary b_guard_tower_bronze b_granary b_guard_tower_bronze b_granary
+61001,2,4535891,4535891,,4642595,106.704,4720571,3,0,1,0,0,3,0,80,b_archery_range b_university b_hospital
+61002,1,4481000,,,5054534,573.534,5119172,7,4,1,0,0,19,0,170,b_granary b_university b_guard_tower_bronze b_granary b_granary b_stable b_granary
+61002,2,4047137,4047137,,5255117,1207.98,5328989,17,4,6,0,0,41,0,260,b_guard_tower_bronze b_guard_tower_bronze b_settlement b_guard_tower_bronze b_granary b_granary b_university b_barracks b_university b_granary b_university b_university b_granary b_archery_range b_university b_stable b_university
+61003,1,5360282,,,5371568,11.286,6053858,2,0,0,0,0,1,1,436,b_hospital b_guard_tower_bronze
+61003,2,3510849,3510849,,3764181,253.332,3810149,3,1,0,0,0,8,0,209,b_dock b_granary b_house
+61004,1,3845391,3845391,,4358906,513.515,4408154,8,3,1,0,0,17,0,205,b_guard_tower_bronze b_granary b_temple b_granary b_dock b_university b_stable b_granary
+61004,2,4029771,,,4049180,19.409,4117620,0,0,0,0,0,0,0,,
+61005,1,3697273,3697273,4902686,4937570,1240.297,5100704,10,3,0,1,30,41,0,217,b_guard_tower_bronze b_guard_tower_bronze b_settlement b_granary b_granary b_guard_tower_bronze b_temple b_granary b_guard_tower_bronze b_stable
+61005,2,4361471,4391225,,4467149,105.678,4607711,4,1,1,0,0,3,0,139,b_barracks b_university b_hospital b_granary
+61006,1,5415686,6318566,,6559676,1143.99,6670484,14,3,4,0,0,38,0,253,b_granary b_guard_tower_bronze b_guard_tower_bronze b_archery_range b_university b_university b_guard_tower_bronze b_granary b_granary b_university b_stable b_guard_tower_bronze b_guard_tower_bronze b_university
+61006,2,3780525,3780525,,4223987,443.462,4299911,14,3,2,0,0,14,0,262,b_guard_tower_copper b_granary b_guard_tower_bronze b_university b_guard_tower_bronze b_stable b_dock b_guard_tower_bronze b_university b_granary b_archery_range b_guard_tower_bronze b_granary b_hospital
+61007,1,4168185,4168185,,4386608,218.423,4589756,2,0,0,0,0,8,0,247,b_guard_tower_bronze b_guard_tower_bronze
+61007,2,3904127,3904127,,4642595,738.468,,9,5,0,0,0,24,0,151,b_granary b_granary b_guard_tower_bronze b_granary b_settlement b_granary b_guard_tower_bronze b_stable b_granary
+61008,1,4036411,4146733,4437908,4928336,891.925,4997078,5,2,0,2,52,30,0,129,b_granary b_guard_tower_bronze b_granary b_guard_tower_bronze b_stable
+61008,2,5182271,5182271,,5421329,239.058,7393301,4,2,0,0,0,8,0,164,b_guard_tower_bronze b_granary b_granary b_guard_tower_bronze
+61009,1,3432705,3432705,,4885244,1452.539,4959116,14,4,1,0,0,48,0,209,b_granary b_guard_tower_bronze b_granary b_guard_tower_bronze b_guard_tower_bronze b_guard_tower_bronze b_granary b_guard_tower_bronze b_dock b_guard_tower_bronze b_temple b_university b_granary b_stable
+61009,2,4691843,,,4762637,70.794,4861133,1,0,0,0,0,2,0,156,b_dock
+61011,1,4040497,4040497,4663628,4839074,798.577,5004260,9,2,0,1,30,27,0,239,b_guard_tower_bronze b_granary b_settlement b_guard_tower_bronze b_guard_tower_bronze b_granary b_guard_tower_bronze b_guard_tower_bronze b_stable
+61011,2,4236299,4264001,,4608737,372.438,4668245,3,2,0,0,0,12,0,220,b_granary b_guard_tower_bronze b_granary
+61012,1,4105873,4105873,4431752,4706720,600.847,5248448,7,1,1,1,17,20,0,218,b_guard_tower_bronze b_guard_tower_bronze b_granary b_temple b_stable b_university b_guard_tower_bronze
+61012,2,4241429,4241429,,5233571,992.142,5335145,11,1,2,0,0,33,0,196,b_guard_tower_bronze b_guard_tower_bronze b_guard_tower_bronze b_temple b_archery_range b_granary b_guard_tower_bronze b_guard_tower_bronze b_stable b_university b_university
+61013,1,3768778,3768778,,4334282,565.504,4393790,8,1,0,0,0,19,0,210,b_guard_tower_bronze b_guard_tower_bronze b_guard_tower_bronze b_granary b_temple b_archery_range b_stable b_guard_tower_bronze
+61013,2,4478435,4526657,,5064281,585.846,5189453,12,2,1,0,0,19,0,203,b_barracks b_priest_tower b_guard_tower_bronze b_granary b_guard_tower_bronze b_university b_archery_range b_guard_tower_bronze b_hospital b_granary b_guard_tower_bronze b_guard_tower_bronze
+61014,1,4505624,,,4509728,4.104,4867802,1,0,0,0,0,0,0,,b_house
+61014,2,3714128,3714128,,3984825,270.697,4035900,4,2,0,0,0,9,0,228,b_guard_tower_bronze b_granary b_granary b_guard_tower_bronze
+61015,1,4414310,4623614,4942700,5679368,1265.058,5890724,15,5,5,2,60,42,1,278,b_granary b_guard_tower_bronze b_granary b_guard_tower_bronze b_granary b_granary b_stable b_university b_archery_range b_university b_university b_hospital b_granary b_university b_university
+61015,2,3943965,3943965,,3944987,1.022,4117620,0,0,0,0,0,0,0,,
+61016,1,4233734,,,4235786,2.052,4778540,0,0,0,0,0,0,0,,
+61016,2,3515957,3541494,,3715149,199.192,3758052,4,2,1,0,0,6,0,216,b_granary b_university b_hospital b_granary
+61017,1,4774436,4806242,,5485454,711.018,5559326,7,2,0,0,0,23,1,295,b_guard_tower_bronze b_guard_tower_bronze b_guard_tower_bronze b_granary b_hospital b_guard_tower_bronze b_granary
+61017,2,4315301,,,4319405,4.104,4719545,0,0,0,0,0,0,0,,
+61019,1,4403024,,,4795982,392.958,5001182,9,3,3,0,0,13,0,215,b_university b_granary b_barracks b_archery_range b_granary b_university b_stable b_university b_granary
+61019,2,4211675,4211675,,4522553,310.878,4863185,5,1,1,0,0,10,0,119,b_university b_guard_tower_bronze b_granary b_stable b_guard_tower_bronze

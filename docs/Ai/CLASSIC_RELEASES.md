@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Keep wood for a siege factory](CLASSIC_FACTORY_WOOD.md) | `32e5134a2e`, `b3af92afa2` | First gun bought earlier in all six selected cases by a median 172 seconds. Formations with two guns rose from 8 of 16 to 12 of 17. | Default if recent production covers the price and the town is safe. Fresh comparison pending. |
 | [Route a raid from a member when its center is stranded](CLASSIC_RAID_ORIGIN.md) | `a618bcc258` | Twelve empty departures fell to zero in four changed replays. Later raids killed 72 more workers and lost 43 more soldiers. | Default route correction. Attacking towers still needs review. |
 | [Pay for Pikemen from recent deliveries](CLASSIC_PIKEMEN.md) | `eb72ba62aa` | For 49 Phalanxes already on the march, 25,222 → 48,358 damage. Median 26 seconds later to Renaissance. | Default with eight or more convertible infantry. No queue change. |
 | [Fund two or more Trebuchets](CLASSIC_TREBUCHETS.md) | `42edf84a83` | 13 full-price payments across 14 selected games. Earlier conversions, better final exchange in 12 changed games, two long Renaissance delays. | Default in Middle Ages when one minute covers the gold. Fresh games pending. |
