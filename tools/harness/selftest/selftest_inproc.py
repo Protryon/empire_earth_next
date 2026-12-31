@@ -290,6 +290,10 @@ def fixture(arch, d):
         if g.verdict(seq) != "rejected":
             problems.append(f"rejected verdict {g.verdict(seq)}")
         g.click(6, 1, 26, "random map setup")
+        slots = [fixture_driver.PLAYER_TYPE + i for i in range(fixture_driver.SETUP_SLOTS)]
+        lobby = fixture_driver.lobby_settled(g, slots, timeout=10, quiet=0.25)
+        if len(slots) != 16 or "Computer" not in lobby["combos"][slots[-1]]["lines"]:
+            problems.append("the last of 16 player slots cannot be assigned to a computer")
         g.click(26, 10, 11, "start")
         pre = fixture_driver.civ_preempt(g)
         if pre["form"] != 7 or pre["civ_chosen"] != 1:
