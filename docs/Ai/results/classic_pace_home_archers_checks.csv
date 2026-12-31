@@ -1,0 +1,7 @@
+rule,seed,seat,base,test,through,checks,records,first,all_match,previous_end_ms,previous_outcome,previous_winners,current_end_ms,current_outcome,current_winners
+repeat,60103,1,quickpre2204,quickpost2204,6245321,7322,8003,,1,6245321,game-end,2,6245321,game-end,2
+repeat,60105,2,quickpre2204,quickpost2204,8400776,6757,7722,5762987,0,8400776,time-cap,,8400776,time-cap,
+repeat,60111,1,quickpre2204,quickpost2204,6075176,7123,9443,,1,6075176,game-end,2,6075176,game-end,2
+repeat,60114,2,quickpre2204,quickpost2204,8400776,7750,9918,6611489,0,8400776,time-cap,,8400776,time-cap,
+repeat,60115,2,quickpre2204,quickpost2204,6744641,5259,5510,4481513,0,6928466,game-end,1,6744641,game-end,1
+repeat,60121,2,quickpre2204,quickpost2204,8400776,8508,13516,7259921,0,8400776,time-cap,,8400776,time-cap,

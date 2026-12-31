@@ -1,0 +1,58 @@
+rule,seed,seat,policy,ms,ms_after,verb,name,detail
+home,60103,1,previous,5159186,0,train,citizen,train n=1 a=1074 b=1 ids=b30e5672 first=16777923 result=ok reason=none
+home,60103,1,current,5159186,0,train,citizen,train n=1 a=1074 b=1 ids=b30e5672 first=16777923 result=ok reason=none
+home,60103,1,current,5159186,0,train,arch03_simple_bowman,train n=1 a=3018 b=1 ids=480c1b01 first=16777310 result=ok reason=none
+home,60103,1,current,5159186,0,army.refill,arch03_simple_bowman,name=arch03_simple_bowman tech=3018 age=3 have=1 want=8 army=3 field=7 target=24 cap=540 requested=0
+home,60103,1,current,5159186,0,defense.bow,arch03_simple_bowman,name=arch03_simple_bowman army=3 field=7
+home,60105,2,current,5900471,0,train,arch03_simple_bowman,train n=1 a=3018 b=1 ids=d00d60de first=33555375 result=ok reason=none
+home,60105,2,current,5900471,0,army.refill,arch03_simple_bowman,name=arch03_simple_bowman tech=3018 age=3 have=1 want=2 army=5 field=9 target=16 cap=540 requested=0
+home,60105,2,current,5900471,0,defense.bow,arch03_simple_bowman,name=arch03_simple_bowman army=5 field=9
+home,60106,2,previous,6767441,0,train,inf04_phalanx,train n=1 a=4029 b=1 ids=3a0c74bc first=33554449 result=ok reason=none
+home,60106,2,previous,6767441,0,army.refill,inf04_phalanx,name=inf04_phalanx tech=4029 age=4 have=4 want=28 army=7 field=14 target=32 cap=540 requested=0
+home,60106,2,current,6767441,0,train,arch05_composite_bow,train n=1 a=5031 b=1 ids=9109d7b1 first=33554926 result=ok reason=none
+home,60106,2,current,6767441,0,army.refill,arch05_composite_bow,name=arch05_composite_bow tech=5031 age=4 have=1 want=8 army=7 field=14 target=32 cap=540 requested=1
+home,60106,2,current,6767441,0,defense.bow,arch05_composite_bow,name=arch05_composite_bow army=7 field=14
+home,60109,1,current,10339460,0,train,arch06_long_bow,train n=1 a=6020 b=1 ids=820ae34f first=16777488 result=ok reason=none
+home,60109,1,current,10339460,0,army.refill,arch06_long_bow,name=arch06_long_bow tech=6020 age=5 have=0 want=3 army=1 field=4 target=28 cap=540 requested=0
+home,60109,1,current,10339460,0,defense.bow,arch06_long_bow,name=arch06_long_bow army=1 field=4
+home,60110,2,current,7378937,0,train,arch03_simple_bowman,train n=1 a=3018 b=1 ids=a50b8a2d first=33554682 result=ok reason=none
+home,60110,2,current,7378937,0,army.refill,arch03_simple_bowman,name=arch03_simple_bowman tech=3018 age=4 have=3 want=7 army=5 field=7 target=30 cap=540 requested=0
+home,60110,2,current,7378937,0,defense.bow,arch03_simple_bowman,name=arch03_simple_bowman army=5 field=7
+home,60111,1,current,6274448,0,train,arch03_simple_bowman,train n=1 a=3018 b=1 ids=380c01d1 first=16777294 result=ok reason=none
+home,60111,1,current,6274448,0,army.refill,arch03_simple_bowman,name=arch03_simple_bowman tech=3018 age=4 have=0 want=2 army=3 field=10 target=24 cap=540 requested=0
+home,60111,1,current,6274448,0,defense.bow,arch03_simple_bowman,name=arch03_simple_bowman army=3 field=10
+home,60114,2,current,6334469,0,train,arch03_simple_bowman,train n=1 a=3018 b=1 ids=c20d4ad4 first=33555353 result=ok reason=none
+home,60114,2,current,6334469,0,army.refill,arch03_simple_bowman,name=arch03_simple_bowman tech=3018 age=3 have=2 want=4 army=7 field=9 target=15 cap=540 requested=0
+home,60114,2,current,6334469,0,defense.bow,arch03_simple_bowman,name=arch03_simple_bowman army=7 field=9
+home,60115,2,current,5880977,0,train,arch03_simple_bowman,train n=1 a=3018 b=1 ids=3d0f9f75 first=33554962 result=ok reason=none
+home,60115,2,current,5880977,0,army.refill,arch03_simple_bowman,name=arch03_simple_bowman tech=3018 age=3 have=1 want=3 army=7 field=9 target=21 cap=540 requested=0
+home,60115,2,current,5880977,0,defense.bow,arch03_simple_bowman,name=arch03_simple_bowman army=7 field=9
+home,60119,1,previous,7381502,0,train,inf04_phalanx,train n=1 a=4029 b=1 ids=230d73c2 first=16778163 result=ok reason=none
+home,60119,1,previous,7381502,0,army.refill,inf04_phalanx,name=inf04_phalanx tech=4029 age=4 have=2 want=28 army=6 field=9 target=32 cap=540 requested=0
+home,60119,1,current,7381502,0,train,arch05_composite_bow,train n=1 a=5031 b=1 ids=4a0c1e27 first=16777304 result=ok reason=none
+home,60119,1,current,7381502,0,army.refill,arch05_composite_bow,name=arch05_composite_bow tech=5031 age=4 have=1 want=2 army=6 field=9 target=25 cap=540 requested=0
+home,60119,1,current,7381502,0,defense.bow,arch05_composite_bow,name=arch05_composite_bow army=6 field=9
+home,60120,2,previous,7709309,0,train,cav05_cataphract,train n=1 a=5025 b=1 ids=a20d1874 first=33555449 result=ok reason=none
+home,60120,2,previous,7709309,0,army.refill,cav05_cataphract,name=cav05_cataphract tech=5025 age=4 have=1 want=8 army=4 field=31 target=38 cap=540 requested=0
+home,60120,2,current,7709309,0,train,arch05_composite_bow,train n=1 a=5031 b=1 ids=8209c014 first=33554905 result=ok reason=none
+home,60120,2,current,7709309,0,army.refill,arch05_composite_bow,name=arch05_composite_bow tech=5031 age=4 have=0 want=4 army=4 field=31 target=32 cap=540 requested=0
+home,60120,2,current,7709309,0,defense.bow,arch05_composite_bow,name=arch05_composite_bow army=4 field=31
+home,60121,2,current,6454511,0,train,arch03_simple_bowman,train n=1 a=3018 b=1 ids=1d0ab415 first=33554802 result=ok reason=none
+home,60121,2,current,6454511,0,army.refill,arch03_simple_bowman,name=arch03_simple_bowman tech=3018 age=4 have=1 want=4 army=7 field=10 target=27 cap=540 requested=0
+home,60121,2,current,6454511,0,defense.bow,arch03_simple_bowman,name=arch03_simple_bowman army=7 field=10
+repeat,60105,2,previous,5762987,0,train,inf04_phalanx,train n=1 a=4029 b=1 ids=67099593 first=33554884 result=ok reason=none
+repeat,60105,2,previous,5762987,0,army.refill,inf04_phalanx,name=inf04_phalanx tech=4029 age=3 have=3 want=24 army=7 field=10 target=34 cap=540 requested=1
+repeat,60105,2,current,5762987,0,train,arch03_simple_bowman,train n=1 a=3018 b=1 ids=f10d94d1 first=33555278 result=ok reason=none
+repeat,60105,2,current,5762987,0,army.refill,arch03_simple_bowman,name=arch03_simple_bowman tech=3018 age=3 have=2 want=6 army=7 field=10 target=31 cap=540 requested=0
+repeat,60105,2,current,5762987,0,defense.bow,arch03_simple_bowman,name=arch03_simple_bowman army=7 field=10
+repeat,60114,2,previous,6611489,0,train,inf04_phalanx,train n=1 a=4029 b=1 ids=3d0c7975 first=33554450 result=ok reason=none
+repeat,60114,2,previous,6611489,0,army.refill,inf04_phalanx,name=inf04_phalanx tech=4029 age=4 have=7 want=15 army=6 field=13 target=21 cap=540 requested=1
+repeat,60114,2,current,6611489,0,train,arch05_composite_bow,train n=1 a=5031 b=1 ids=5d07f2d5 first=33556274 result=ok reason=none
+repeat,60114,2,current,6611489,0,army.refill,arch05_composite_bow,name=arch05_composite_bow tech=5031 age=4 have=3 want=4 army=6 field=13 target=25 cap=540 requested=0
+repeat,60114,2,current,6611489,0,defense.bow,arch05_composite_bow,name=arch05_composite_bow army=6 field=13
+repeat,60115,2,current,4481513,0,train,arch03_simple_bowman,train n=1 a=3018 b=1 ids=3d0f9f75 first=33554962 result=ok reason=none
+repeat,60115,2,current,4481513,0,army.refill,arch03_simple_bowman,name=arch03_simple_bowman tech=3018 age=3 have=0 want=8 army=1 field=1 target=19 cap=540 requested=0
+repeat,60115,2,current,4481513,0,defense.bow,arch03_simple_bowman,name=arch03_simple_bowman army=1 field=1
+repeat,60121,2,current,7259921,0,train,arch03_simple_bowman,train n=1 a=3018 b=1 ids=d408ae2a first=33556139 result=ok reason=none
+repeat,60121,2,current,7259921,0,army.refill,arch03_simple_bowman,name=arch03_simple_bowman tech=3018 age=4 have=5 want=6 army=6 field=10 target=29 cap=540 requested=0
+repeat,60121,2,current,7259921,0,defense.bow,arch03_simple_bowman,name=arch03_simple_bowman army=6 field=10
