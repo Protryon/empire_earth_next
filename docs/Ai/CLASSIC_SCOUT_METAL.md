@@ -88,3 +88,23 @@ means, medians, intervals and the effect of leaving out one map.
 Use the common cutoff for citizen deaths, military strength and
 exchange, resource use and exchange adjusted for income. Do not
 preselect on the presence of a late deposit in this comparison.
+
+## Follow the difficult start to the result
+
+Repeat 58618 P2 through 300 minutes. The [short and long
+replays](results/classic_pace_scan_verified.csv) match through
+minute 120 on both sides. The control and the new scout match
+for the first 4,745 recorded ticks, 3,403 commands and 270 player
+samples before the move at 67:23.
+
+The [control](results/classic_pace_scan_replay.csv) timed out.
+The new scout won at 250:39. At 250:30 it had 64 more workers,
+three more troops, 99 fewer civilian combat deaths and 8,228 more
+metal. Deposits rose 56,722, but most of that remained in storage.
+Resources used rose only 1,035. Military exchange rose from −2,560
+to +21,145. Exchange adjusted for usable income rose 31,687.
+
+The two versions in this comparison both include the experimental
+second tower on working mines. The [vacant mine decision](CLASSIC_FRONTIER_TOWERS.md)
+retains the reference priority for working mines. Recheck the scout
+on that policy before combining them.

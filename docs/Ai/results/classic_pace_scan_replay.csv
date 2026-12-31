@@ -1,0 +1,3 @@
+seed,seat,policy,result,end_ms,sample_ms,change_ms,first_order,workers,army,strength,epoch,land_combat_deaths,military_cost,enemy_military_cost,military_exchange,relative_less_stored,deposited_food,deposited_wood,deposited_iron,deposited_gold,deposited_stone,stored,stored_wood,used,total
+58618,2,previous,cap,18000252,15030047,4043051,explore n=1 a=0 b=0 ids=560fc6d0 first=33554997 result=ok reason=none,124,100,2144828,9,149,63380,60820,-2560,5576.011938689853,111939,60800,34957,43035,18264,63367,18301,205628,268995
+58618,2,current,win,15038996,15030047,4043051,move n=1 a=62 b=74 ids=560fc6d0 first=33554997 result=ok reason=none,188,103,6953160,9,50,62330,83475,21145,37263.02558150157,156662,61114,36194,50026,21721,119054,15834,206663,325717

@@ -188,3 +188,139 @@ and 1,294 better military exchange. All median differences were
 zero. These starts show how obsolete assignments affected orders.
 They give little evidence about winning other maps. Ship the
 assignment fix separately so it works with either tower policy.
+
+## The two kinds of order on 58601–58624
+
+All [72 games](results/classic_pace_frontier_check_games.csv) finished or
+reached the cap. Six of the 48 [seat comparisons](results/classic_pace_frontier_check_effects.csv)
+changed an order. The [first difference](results/classic_pace_frontier_check_orders.csv)
+was always a tower. Five moved a routine order to a working deposit that
+already had one guard. The sixth took a vacant iron site. All six towers
+[cost 175 stone](results/classic_pace_frontier_check_prices.csv), finished
+in 107–211 seconds and together recorded 130 hits, including hits by the
+replacement IDs after upgrades. Bronze finished 7–83 seconds earlier
+on these six seats.
+
+Within 20 minutes of the order, reports of at least three workers and
+two guards at the [chosen site](results/classic_pace_frontier_check_sites.csv)
+rose from 82 to 175. At [all other mines](results/classic_pace_frontier_check_other.csv)
+that count fell from 697 to 580. Reports of a working crew with at
+least one guard rose from 195 to 213 at these six sites and fell from
+1,221 to 1,220 elsewhere. In this table `selected=1` means the deposit
+of the first different order. Each report counts a staffed location
+at an observation, so the same workers can appear many times.
+
+Totals below are from [mine deliveries](results/classic_pace_frontier_check_area.csv)
+at the six selected sites after the first difference. They pair
+reported work orders with deposits from the same worker. Loads
+without a known source cannot be allocated to a mine. Near losses
+count citizen combat deaths within eight tiles, whatever their job.
+
+| Through | Own credited metal | Rival credited metal | Near losses |
+| --- | ---: | ---: | ---: |
+| Next 20 minutes | 4,769 → 5,035 | 0 → 0 | 0 → 8 |
+| Next 40 minutes | 9,006 → 10,393 | 721 → 0 | 34 → 24 |
+| Game minute 120 | 13,604 → 15,481 | 1,598 → 0 | 39 → 40 |
+| Common finish | 40,584 → 38,884 | 10,542 → 1,232 | 50 → 142 |
+
+Across the six towns the [minute 90 window](results/classic_pace_frontier_check_windows.csv)
+had 537 more metal and 18 more civilian losses. At 120 there were
+3,527 more metal, 82 more land workers, 12 more troops, 117 fewer
+civilian losses and 8,639 more resources used. The sum of age indices
+fell by two and military exchange fell 7,285. These windows use the
+last common town samples before the order and cutoff. Markers with
+`m` are game minutes. Bare numbers are minutes after the change.
+
+| Minute | Wins | Losses | Open | Better / tied / worse maps |
+| ---: | ---: | ---: | ---: | ---: |
+| 150 | 6 | 6 | 36 | 1 / 22 / 1 |
+| 210 | 12 | 11 | 25 | 1 / 23 / 0 |
+| 300 | 21 | 20 | 7 | 1 / 22 / 1 |
+
+At 300 the [mean outcome difference](results/classic_pace_frontier_check_outcomes.csv)
+was +0.021 with a 95% interval of −0.063 to +0.125 and median zero.
+Omitting one map at a time gave −0.022 to +0.043. Both seats on
+58609 changed from an open game to a win. On 58618 P2 a win became
+an open game. No other result changed.
+
+At the common finish, across [all 24 maps](results/classic_pace_frontier_check_summary.csv),
+mean workers including boats rose 2.5, army size rose 0.3, civilian
+combat deaths rose 0.4, metal rose 62 and resources used rose 1,032.
+Stored wood fell 194. Military exchange fell 229 while exchange
+adjusted for usable income rose 158. The medians were all zero.
+
+## After fixing guard assignments
+
+[Repeat the same six starts](results/classic_pace_frontier_check_repeat.csv)
+with the guard assignment fix in both versions, leaving the opponent
+at `e01b328c62`. Compare `762aeef39a` with `675c534a40` for the
+combined policy. Then compare `03e2403af2` with the same control,
+permitting an early claim on a vacant mine and retaining the previous
+priority for second towers. The table variants are `combined` for
+the original test, `guard_fix` for the integrated repeat and
+`vacant` for the single rule. The six starts were selected by the
+first comparison. They cannot estimate frequency or a win rate.
+
+* On 58608 P1 the integrated trial moved the tower from (80,45)
+  to the gold at (67,48). It hit six times and fell at 87:10.
+  Ten minutes after the order the trial still had 31 troops to
+  13 in the control. After 40 minutes it had one to 45. By then
+  155 citizens had died in the trial and 39 in the control since
+  the order. Both sides eventually lost their separate games.
+  The difference at their common cutoff was 246 extra citizen
+  deaths, after the original comparison showed 163 fewer. The
+  original town tower recorded no hits in the integrated control.
+  There is no direct evidence that moving that tower caused the collapse.
+* On 58618 P2 the second guard went to gold 46. Iron 114 appeared
+  much later. By minute 120 that iron deposit had returned 2,033
+  less and there had been no citizen deaths close to the displaced
+  town order. By the shared finish deaths near gold rose from six
+  to 99. A [scouting test](CLASSIC_SCOUT_METAL.md) follows that
+  separate vulnerability.
+* After the assignment fix the combined rule on the six starts
+  lost 5,729 metal and 114 troops by minute 120 and suffered
+  196 more civilian deaths. At the common finish resource use
+  was down 7,155 on average. The claim at 58609 P2 still worked.
+
+### Claim the empty mine first
+
+On 58609 both seats can reach the same iron, deposit 101 at (41,85).
+In separate replays either player could build at (39,83) first
+and keep the opponent off it. The other four starts reproduced
+every [recorded tick, command and sample](results/classic_pace_frontier_check_prefix.csv)
+through the end. The two changed starts matched up to the tower order.
+
+| Seat | First order | First crew of three | First credited iron | Iron at that mine through minute 120 | Rival iron there through minute 120 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 62:28 | 94:00 → 66:01 | 98:01 → 69:40 | 1,538 → 3,325 | 0 → 0 |
+| 2 | 69:07 | None → 73:01 | None → 87:30 | 0 → 1,330 | 1,538 → 0 |
+
+Both claims used one worker and 175 stone. Bronze arrived 21 and
+13 seconds earlier. In the second game the rival's credited iron
+at this mine went from 11,893 to zero by the paired finish and
+the trial took 10,241. The open game became a win at 249:51.
+In the first, both timed out. The first player had 65 fewer troops
+and 7,760 worse military exchange at the end despite more metal.
+Across both seats the earlier claims added 3,648 metal by minute
+120 while costing 23 more civilian losses, five close to the mine.
+Treat this as evidence of taking land, with a separate question
+about defending the income.
+
+Keep the earlier claim. Keep routine town defense and the previous
+priority for a second tower. An unprotected crew or gate still
+comes first. For a routine tower the claim requires four finished
+guards and a quiet home. In an idle pass keep the two-price reserve
+unless a Copper town already has four guards and can afford one tower.
+A stalled placement with no suitable worker leaves the town order
+available. No jobs open from the proposal alone.
+
+### Independent check on 59001–59024
+
+Use the same 72-game design with the assignment fix on both sides,
+`9ce63cb1f4` as the reference and `03e2403af2` for the vacant mine.
+Freeze the opponent at the reference. Identify changes out of all
+48 seats. Check whether crews arrive, how much of the contested
+mine each side uses, losses near both the mine and the original
+site and the paired ages, army, income and exchange at minutes
+75, 90 and 120 and the common finish. Report map-level means,
+medians and leave-one-map results at 150, 210 and 300 minutes.
