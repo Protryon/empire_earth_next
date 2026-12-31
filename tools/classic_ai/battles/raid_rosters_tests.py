@@ -38,8 +38,25 @@ class RosterTests(unittest.TestCase):
                         self.assertEqual(after, before)
 
     def test_replay_roundtrip(self):
-        for b in r.schedule():
+        for b in r.schedule() + r.schedule(extended=True):
             self.assertEqual(r.s.Battle.read(b.record()), b)
+
+    def test_new_opponents_and_split_lines(self):
+        games = r.schedule(extended=True)
+        self.assertEqual(120, len(games))
+        self.assertEqual(len({g.encounter() for g in games}), len(games))
+        self.assertFalse({b.seed for b in games} & {b.seed for b in r.schedule()})
+        for i in range(0, len(games), 5):
+            block = games[i:i+5]
+            self.assertEqual(block[0].attack, r.MOUNTED)
+            self.assertEqual(block[0].defense[-6:], ("citizen",) * 6)
+            for b in block:
+                self.assertEqual(b, replace(block[0], attack=b.attack))
+                self.assertEqual(3150, r.s.cost(b.attack))
+                self.assertEqual(36, len(b.attack))
+            partial = Counter(block[4].attack)
+            self.assertEqual(partial, {r.raid.V: 7, r.raid.C: 7, r.s.KNIGHT: 7,
+                                       r.s.LONGBOW: 8, r.s.PIKEMAN: 7})
 
 
 if __name__ == "__main__":
