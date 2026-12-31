@@ -255,22 +255,25 @@ def crew_windows(lines, seat, start, end, ids):
     return result
 
 
-def tower_sites(lines, seat, end):
+def foundation_sites(lines, seat, end):
     """Pair the post-build note with the issued foundation on the same tick."""
     sites = {}
     for line in lines:
-        if " classic_lua tower." not in line:
+        if " classic_lua tower." not in line and " classic_lua trainer.site " not in line:
             continue
         row = line.partition(" |")[0].split(None, 6)
         if (len(row) != 7 or row[0] != "EE-AI" or row[2] != f"p{seat}"
                 or row[3:6] != ["next", "next.print", "classic_lua"]
-                or not row[6].startswith(("tower.outpost ", "tower.place ")) or int(row[1]) > end):
+                or not row[6].startswith(("tower.outpost ", "tower.place ", "tower.claim ", "trainer.site "))
+                or int(row[1]) > end):
             continue
         note = crew_step.cover.kv(row[6])
-        x, y = map(int, note["site"].split(","))
+        trainer = row[6].startswith("trainer.site ")
+        x, y = map(int, note["at" if trainer else "site"].split(","))
         key = int(row[1]), note["id"]
         if key in sites:
-            raise ValueError("duplicate tower placement receipt")
+            kind = "trainer" if trainer else "tower"
+            raise ValueError(f"duplicate {kind} placement receipt")
         sites[key] = f"{x},{y}"
     return sites
 
@@ -279,7 +282,7 @@ def first_order(logs, seat, end):
     # The two arguments of a build command are class and foundation ID.
     # The same builder can place that ID on a different tile. A note on
     # only one side cannot prove that the destination actually changed.
-    left, right = (tower_sites(lines, seat, end) for lines in logs)
+    left, right = (foundation_sites(lines, seat, end) for lines in logs)
     shared = left.keys() & right.keys()
 
     def orders(lines, sites):

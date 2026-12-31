@@ -328,6 +328,24 @@ class Attribution(unittest.TestCase):
                     (replay / "game.log").write_bytes(log)
                     report.tower_receipts(base, replay)
 
+    def test_training_site_is_part_of_an_accepted_build(self):
+        order = "EE-AI 1000 p1 next next.cmd build n=1 a=64 b=106 first=17 result=ok | f=200"
+        note = "EE-AI 1000 p1 next next.print classic_lua trainer.site id=106 class=b_stable at=51,42 home=35,24 worker=17"
+        moved = note.replace("51,42", "36,39")
+        logs = [[order, note], [order, moved]]
+        tick = [self.ticks[0], b"hash ms=1100 changed"]
+        ms, _, _, commands = report.first_change(logs, [self.ticks, tick], 1, 1100)
+        self.assertEqual(ms, 1000)
+        self.assertTrue(commands[0].endswith(" site=51,42"))
+        self.assertTrue(commands[1].endswith(" site=36,39"))
+        for absent in ("", moved.replace("1000", "1010"), moved.replace("p1", "p2"),
+                       moved.replace("106", "107"), note.replace("worker=17", "worker=19")):
+            self.assertIsNone(report.first_order([[order, note], [order, absent]], 1, 1100)[0])
+        refused = order.replace("ok", "failed")
+        self.assertIsNone(report.first_order([[refused, note], [refused, moved]], 1, 1100)[0])
+        with self.assertRaisesRegex(ValueError, "duplicate trainer"):
+            report.first_order([[order, note, moved], [order, moved]], 1, 1100)
+
     def test_tower_placement_can_change_with_the_same_builder_and_id(self):
         order = "EE-AI 1000 p1 next next.cmd build n=1 a=47 b=102 first=17 result=ok | f=200"
         first = "EE-AI 1000 p1 next next.print classic_lua tower.outpost id=102 mine=15 site=41,43 workers=1 | f=200"
@@ -340,6 +358,8 @@ class Attribution(unittest.TestCase):
         self.assertTrue(commands[1].endswith(" site=45,48"))
         plain = "EE-AI 1000 p1 next next.print classic_lua tower.place id=102 site=41,43 | f=200"
         self.assertEqual(report.first_order([[order, plain], [order, second]], 1, 1100), (ms, commands))
+        claim = "EE-AI 1000 p1 next next.print classic_lua tower.claim id=102 mine=15 kind=iron patch=41,45 site=41,43 builder=17"
+        self.assertEqual(report.first_order([[order, claim], [order, second]], 1, 1100), (ms, commands))
         self.assertIsNone(report.first_order([[order, plain], [order, first]], 1, 1100)[0])
         with self.assertRaisesRegex(ValueError, "duplicate tower"):
             report.first_order([[order, plain, first], [order, second]], 1, 1100)

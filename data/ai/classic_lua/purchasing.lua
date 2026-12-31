@@ -3272,6 +3272,9 @@ local function start_building(view, memory, req, epoch_queue)
                     id, post, x, y, R.gatherers(post), covered))
             elseif id and class:find("^b_guard_tower_") then
                 print(string.format("classic_lua tower.place id=%d site=%d,%d", id, x, y))
+            elseif id and (class == C.barracks or class == C.archery_range or class == C.stable or class == C.siege_factory) then
+                print(string.format("classic_lua trainer.site id=%d class=%s at=%d,%d home=%d,%d worker=%d",
+                    id, class, x, y, view.town_x or -1, view.town_y or -1, w.id))
             end
             if #ids > 1 then
                 for i = 2, #ids do B.used(ids[i]) end
