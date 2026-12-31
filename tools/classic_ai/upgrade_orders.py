@@ -222,7 +222,15 @@ def read_classes(path):
 
 
 def catapults(lines, seat, tree):
-    """Follow individual Catapults that marched during the Middle Ages.
+    yield from marching_line(lines, seat, tree, "gun_siege04_catapult", "trebuchet_upgrade", "as_cat")
+
+
+def phalanxes(lines, seat, tree):
+    yield from marching_line(lines, seat, tree, "inf04_phalanx", "pikeman_upgrade", "as_phalanx")
+
+
+def marching_line(lines, seat, tree, original, upgrade, damage_field):
+    """Follow individual units of a class that marched during the Middle Ages.
 
     Research payments, roster replacements and combat hits are separate
     events. Keep the original ID for shots still in flight. A second march
@@ -230,7 +238,7 @@ def catapults(lines, seat, tree):
     """
     side = f"p{seat}"
     start = advance = paid = None
-    guns, changes, deaths = {}, {}, {}
+    troops, changes, deaths = {}, {}, {}
     combat = defaultdict(list)
     for line in lines:
         if not line.startswith(("EE-GAME ", "EE-AI ")):
@@ -251,22 +259,22 @@ def catapults(lines, seat, tree):
         elif ours and msg.startswith("next next.cmd research ") and paid is None:
             fields = game_log.kv(msg)
             tech = tree.get(int(fields["a"]))
-            if tech and tech[0] == "trebuchet_upgrade" and fields.get("result") == "ok":
+            if tech and tech[0] == upgrade and fields.get("result") == "ok":
                 paid = ms
         elif ours and msg.startswith("army.march ") and start is not None and advance is None:
             fields = game_log.kv(msg)
             for item in fields["ids"].split(","):
                 unit, name = item.split(":")
-                if name != "gun_siege04_catapult":
+                if name != original:
                     continue
                 unit = int(unit)
-                if unit not in guns:
-                    guns[unit] = dict(first_march=ms, group=int(fields["id"]), unit=unit,
-                                      marches=0, swap=None, replacement=None, new_class=None,
-                                      first=None, as_cat=0, after=0, hit=None,
-                                      death=None, final_class=None, enemy=None)
-                guns[unit]["marches"] += 1
-        elif not guns:
+                if unit not in troops:
+                    troops[unit] = dict(first_march=ms, group=int(fields["id"]), unit=unit,
+                                        marches=0, swap=None, replacement=None, new_class=None,
+                                        first=None, **{damage_field: 0}, after=0, hit=None,
+                                        death=None, final_class=None, enemy=None)
+                troops[unit]["marches"] += 1
+        elif not troops:
             continue
         elif ours and msg.startswith(("army.swap ", "party.swap ", "push.swap ")):
             fields = game_log.kv(msg)
@@ -284,7 +292,7 @@ def catapults(lines, seat, tree):
 
     # A replacement can already be firing when the next formation review
     # notices its new ID. Attribute earlier hits after resolving the chain.
-    for unit, row in guns.items():
+    for unit, row in troops.items():
         seen = set()
         while unit not in seen:
             seen.add(unit)
@@ -295,7 +303,7 @@ def catapults(lines, seat, tree):
                 if row[field] is None or ms < row[field]:
                     row[field] = ms
                 if damage is not None:
-                    row["as_cat" if unit == row["unit"] else "after"] += damage
+                    row[damage_field if unit == row["unit"] else "after"] += damage
             if unit in deaths:
                 row["death"], row["final_class"], row["enemy"] = deaths[unit]
             if unit not in changes:
@@ -389,6 +397,8 @@ def main():
                       help="show direct class improvements and any observed same-tick debits")
     mode.add_argument("--catapults", action="store_true",
                       help="follow Middle Age Catapults from departure through conversions and combat")
+    mode.add_argument("--phalanxes", action="store_true",
+                      help="follow Middle Age Phalanxes from departure through conversions and combat")
     mode.add_argument("--gather-returns", action="store_true",
                       help="compare delivery times around paid metal and wood tools using deposit logs")
     args = parser.parse_args()
@@ -400,6 +410,8 @@ def main():
             extract = irrigation_windows
         if args.catapults:
             extract = catapults
+        if args.phalanxes:
+            extract = phalanxes
         tree = tech_audit.read_tree(args.tree)
     if args.panel:
         rows = panel_orders(args.path, tree, extract)
@@ -420,6 +432,8 @@ def main():
             parser.error("no matched gathering trips found")
         if args.catapults:
             parser.error("no Middle Age Catapult departures found")
+        if args.phalanxes:
+            parser.error("no Middle Age Phalanx departures found")
         parser.error("no improvement receipts found" if args.improvements else "no non-epoch research receipts found")
 
 

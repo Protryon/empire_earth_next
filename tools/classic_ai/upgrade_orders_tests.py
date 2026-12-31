@@ -120,6 +120,20 @@ class TestCatapults(unittest.TestCase):
         self.assertEqual((row["first"], row["as_cat"], row["after"]), (7, 45, 362))
         self.assertEqual((row["hit"], row["death"], row["enemy"]), (7, 17, "3:cavalry:s"))
 
+    def test_follow_phalanx_and_separate_the_two_technologies(self):
+        log = [
+            "EE-GAME 1 p1 epoch to=5", receipt(2, tech=6090),
+            "EE-AI 3 p1 next next.print classic_lua army.march id=9 ids=10:inf04_phalanx,11:gun_siege04_catapult",
+            "EE-AI 4 p1 combat hit source=10 victim=20 owner=3 hp=12", receipt(5, tech=6082),
+            "EE-AI 6 p1 next next.print classic_lua army.swap old=10 new=22 type=inf06_pikeman",
+            "EE-AI 7 p1 combat hit source=22 victim=21 owner=3 hp=36",
+        ]
+        tree = {6090: ("trebuchet_upgrade", "7"), 6082: ("pikeman_upgrade", "7")}
+        foot, = audit.phalanxes(log, 1, tree)
+        gun, = audit.catapults(log, 1, tree)
+        self.assertEqual((foot["unit"], foot["paid"], foot["as_phalanx"], foot["after"]), (10, 5, 12, 36))
+        self.assertEqual((gun["unit"], gun["paid"], gun["as_cat"], gun["after"]), (11, 2, 0, 0))
+
     def test_observed_payment_does_not_infer_conversion_or_death(self):
         log = [
             "EE-GAME 1 p2 epoch to=5", receipt(2, player=2, tech=6090),
