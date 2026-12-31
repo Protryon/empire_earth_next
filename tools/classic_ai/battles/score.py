@@ -68,12 +68,14 @@ def crew_start(battle, seat, data):
     return current
 
 
-def heartbeat(total, parts, seat, roster, dead, epoch, crew_hp=None):
+def heartbeat(total, parts, seat, roster, dead, epoch, crew_hp=None, guard_hp=None):
     live = {i for i, u in roster.items() if u[0] == seat and i not in dead}
     units = [tuple(map(int, item.split(":"))) for part in parts for item in part.split(",") if item]
     require(len(units) == total == len(live) and {u[0] for u in units} == live, "death log and roster disagree")
     def limit(i):
         name = roster[i][1]
+        if name == PIKE and guard_hp:
+            return guard_hp
         return crew_hp if name == "citizen" and crew_hp else max_hp(name, epoch)
     require(all(len(u) == 4 and 0 < u[1] <= limit(u[0]) for u in units),
             "invalid survivor state")
@@ -101,6 +103,15 @@ def crossings(battle, site, roster, samples, until):
                 beyond_guns=sum(roster[i][1] in GUNS for i in crossed), beyond_ms=min(crossed.values(), default=None))
 
 
+# Normal prices in food and iron, followed by the completed Phalanx
+# profile at release. The scenario is limited to the Middle Ages.
+GUARD_PROFILE = {
+    "stock": ((), (155, 24, 60)),
+    "attack": (((1, 60), (1, 120)), (155, 31, 60)),
+    "line": (((1, 60), (1, 120), (9, 60), (9, 120), (14, 60)), (201, 31, 66)),
+}
+
+
 def trace(lines, battle, engine, end):
     settings = battle.settings()
     scripts, starts, sites, orders, roster, deaths, pulses = {}, {}, {}, {}, {}, {}, {}
@@ -112,7 +123,10 @@ def trace(lines, battle, engine, end):
     riders, moves, receipt = {}, {}, None
     repair_order = None
     arm = battle.range_trial
-    launch = 65000 if arm else 3000
+    launch = 65000 if arm else 303000 if battle.guard_upgrades else 3000
+    purchases, profile = GUARD_PROFILE.get(battle.guard_upgrades, ((), ()))
+    guard_paid, guard_count, guard_launch = 0, 0, None
+    charges = []
     improvement = paid = battery = None
     defense = spent = towers = None
     blades = escort = None
@@ -249,6 +263,17 @@ def trace(lines, battle, engine, end):
                 items.append(data["units"])
             else:
                 raise ValueError(f"invalid deployment or unexpected marker {tag}")
+        elif code == "next.cmd" and words[:1] == ["improve"] and battle.guard_upgrades:
+            require(seat != battle.seat and t < 3000 and guard_count < len(purchases)
+                    and roster[int(data["first"])][:2] == (seat, PIKE), "unexpected guard purchase")
+            attribute, price = purchases[guard_count]
+            guard_count += 1
+            guard_paid += price
+            stock = fields(raw.partition(" |")[2])
+            require(data["b"] == str(attribute) and data["n"] == "1" and data["result"] == "ok"
+                    and int(stock["f"]) == 15000-guard_paid and int(stock["i"]) == 10000-guard_paid,
+                    "wrong Phalanx upgrade or price")
+            events.append(line)
         elif code == "next.cmd" and words and words[0] == "improve" and arm:
             i = int(data["first"])
             melee = seat == battle.seat and arm == "attack"
@@ -263,6 +288,8 @@ def trace(lines, battle, engine, end):
                 require(battle.tower_range and defense is None and roster[i][:2] == (seat, TOWER),
                         "unexpected tower order")
                 defense = t, i
+        elif code == "next.cmd" and words[:1] == ["improve"]:
+            raise ValueError("unrequested improvement")
         elif code == "next.cmd" and words and words[0] == "repair":
             require(battle.repair and seat != battle.seat and seat in orders and repair_order is None
                     and roster[int(data["first"])][:2] == (seat, "citizen") and int(data["first"]) not in deaths
@@ -282,6 +309,25 @@ def trace(lines, battle, engine, end):
                 costs["orders"] += 1
             events.append(line)
         elif code == "next.print" and words[:1] == ["classic_lua"]:
+            if words[1:2] == ["test.equipment"]:
+                require(profile and seat != battle.seat and guard_launch is None and seat not in orders
+                        and guard_count == len(purchases) and int(data["n"]) == battle.defense.count(PIKE)
+                        and int(data["hp"]) == profile[0]
+                        and tuple(int(data[k]) for k in ("max", "attack", "speed")) == profile,
+                        "missing or unfinished Phalanx upgrades")
+                guard_launch = t
+                events.append(line)
+            if words[1:2] == ["test.charge"]:
+                target, n = int(data["gun"]), int(data["n"])
+                require(orders.get(seat) == "charge_gun" and seat != battle.seat
+                        and receipt and receipt[:2] == (t, "attack") and receipt[2]["result"] == "ok"
+                        and int(receipt[2]["a"]) == target and int(receipt[2]["n"]) == n
+                        and roster[target][0] == battle.seat and roster[target][1] in GUNS and target not in deaths
+                        and 0 < n <= sum(u[0] == seat and u[1] not in BUILDINGS and i not in deaths
+                                        for i, u in roster.items()), "invalid charge order")
+                receipt = None
+                charges.append((target, n))
+                events.append(line)
             if seat == battle.seat and len(words) > 1 and words[1].startswith("fort."):
                 costs[words[1]] += 1
             if words[1:2] in (["siege.respond"], ["siege.form"]):
@@ -350,6 +396,8 @@ def trace(lines, battle, engine, end):
             events.append(line)
     require(scripts == starts == {1: engine, 2: engine}, "wrong battle scripts")
     require(orders == dict(enumerate(settings["orders"], 1)), "wrong policy in battle")
+    if profile:
+        require(guard_launch == releases[3-battle.seat], "missing defenders at release")
     if arm:
         require(battery == releases[battle.seat], "missing battery at release")
         if arm == "attack":
@@ -365,7 +413,7 @@ def trace(lines, battle, engine, end):
             live_before[key].update(roster.keys()-existing)
     require(len(pulses) == 2 and all(0 <= end-t < 6500 for t in pulses.values()), "missing final pulse")
     sample = [(key[0], heartbeat(count, items, key[1], roster, live_before[key], battle.epoch,
-                                crew_hp))
+                                crew_hp, profile[0] if profile and key[1] != battle.seat else None))
               for key, (count, items) in chunks.items()]
     require(checks and 0 <= checks[0][0] < 1000 and 0 <= end-checks[-1][0] < 11000, "incomplete hash trace")
     # The death record retains the last hostile attacker or zero. A
@@ -378,6 +426,9 @@ def trace(lines, battle, engine, end):
         deaths[victim] = (stamp, source)
     require(repair_order is None, "missing repair marker")
     row = summarize(battle, roster, hits, deaths, unrelated, end)
+    row.update(guard_upgrades=battle.guard_upgrades, improved_cost=guard_paid*2,
+               charged=len(charges), guns_targeted=len({i for i, _ in charges}),
+               first_charge=charges[0][1] if charges else None)
     if "citizen" in battle.defense:
         row["repair_orders"] = costs["repairs"]
         opening = opening, crew_stats

@@ -80,6 +80,13 @@ local function deploy(m)
                 reserves = reserves or {}
                 reserves[#reserves+1] = {kind=p[2], x=u, y=v, at=p[5]}
             end
+        elseif spec.guard_upgrades and p[1] == spec.attacker then
+            -- Give the defenders time to finish the queue before any
+            -- artillery can acquire the barracks on its own.
+            if m.me == 1 then
+                m.late = m.late or {}
+                m.late[#m.late+1] = {kind=p[2], x=u, y=v}
+            end
         elseif m.me == 1 then
             assert(ai.test_spawn(p[2], u, v, p[1]), "failed to spawn " .. p[2])
         end
@@ -109,6 +116,15 @@ local function enlist(m)
     if #army > 0 then ai.take(army) end
     if m.crew then ai.take(m.crew) end
     m.ids, m.all = army, all
+    if spec.guard_upgrades and m.me ~= spec.attacker then
+        local who = assert(army[1])
+        local plan = spec.guard_upgrades == "line" and {1,1,9,9,14}
+            or spec.guard_upgrades == "attack" and {1,1} or {}
+        for _, attribute in ipairs(plan) do
+            local result = ai.improve(who, attribute)
+            assert(result == "ok", "guard improvement refused " .. attribute .. " " .. tostring(result))
+        end
+    end
     m.sign = (m.me == spec.attacker and 1 or -1) * spec.facing
     m.along = m.sign * (spec.gap//2)
     m.gx, m.gy = m.x + m.dx*m.along, m.y + m.dy*m.along
@@ -186,6 +202,40 @@ local function arrive(view, m)
     end
 end
 
+-- Reproduce a player selecting all of the infantry and sending them
+-- after the same visible siege unit. Return to ordinary defense if
+-- contact is lost. The order never uses the hidden starting roster.
+local function charge_gun(m)
+    local weapons = require("lib.tactics").SIEGE
+    local target, best
+    for _, id in ipairs(ai.seen{enemy=true, armed=true, near={m.hx, m.hy, 24}}) do
+        local u = ai.unit(id)
+        if u and weapons[u.type] and not u.inside then
+            local d = id == m.mark and -1 or (u.x-m.hx)^2 + (u.y-m.hy)^2
+            if not best or d < best or (d == best and id < target) then
+                target, best = id, d
+            end
+        end
+    end
+    m.mark = target
+    if not target then return end
+    local send = {}
+    for _, id in ipairs(m.ids) do
+        local u = ai.unit(id)
+        if u and u.hp > 0 and u.player == m.me and not u.inside then
+            if u.action == "attack" and u.target == target then
+                G.committed[id] = true
+            else
+                send[#send+1] = id
+            end
+        end
+    end
+    if #send > 0 and ai.attack(send, target) == "ok" then
+        for _, id in ipairs(send) do G.committed[id] = true end
+        print(string.format("classic_lua test.charge gun=%d n=%d", target, #send))
+    end
+end
+
 local function group(view, m, policy)
     local orders = policy == "groups" and require("trial_groups") or G
     local attack = policy == "classic" or policy == "rush" or policy == "pilot" or policy == "groups"
@@ -228,6 +278,8 @@ local function group(view, m, policy)
         for _, id in ipairs(ai.keys(fighting)) do
             if view.time < fighting[id] then G.committed[id] = true end
         end
+    elseif policy == "charge_gun" then
+        charge_gun(m)
     elseif not attack and policy ~= "defend" then
         R.begin_step(view)
         require("wings").step(view, m, policy, G.committed)
@@ -324,13 +376,35 @@ function M.step(view, m)
         return {}
     end
     if m.skip then return {} end
+    if spec.guard_upgrades then
+        if view.time < 300000 then
+            if m.me ~= spec.attacker and not m.ids then enlist(m) end
+            return {}
+        end
+        if m.late then
+            for _, u in ipairs(m.late) do
+                assert(ai.test_spawn(u.kind, u.x, u.y, spec.attacker), "failed to deploy " .. u.kind)
+            end
+            m.late = nil
+        end
+        if view.time < 301000 then return {} end
+    end
     if not m.ids then enlist(m) end
     A.on_events(view, m, ai.events())
     if spec.range_trial then battery(view, m) end
-    if view.time < (spec.range_trial and 65000 or 3000) then return {} end
+    if view.time < (spec.range_trial and 65000 or spec.guard_upgrades and 303000 or 3000) then return {} end
     arrive(view, m)
     local policy = spec.orders[m.me]
     if not m.active then
+        if spec.guard_upgrades and m.me ~= spec.attacker then
+            local first = ai.unit(m.ids[1])
+            for _, id in ipairs(m.ids) do
+                local u = ai.unit(id)
+                assert(u.attack == first.attack and u.hp_max == first.hp_max, "inconsistent guard upgrades")
+            end
+            print(string.format("classic_lua test.equipment hp=%d max=%d attack=%d speed=%d n=%d",
+                first.hp, first.hp_max, first.attack, first.speed, #m.ids))
+        end
         print("battle.go policy=" .. policy)
         m.active = true
     end

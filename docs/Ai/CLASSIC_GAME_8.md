@@ -235,3 +235,146 @@ python3 -IB "$b/tower_motion.py" "$out.csv" --score "$out"
   effect and whether it was replaced or the target became unreachable.
 * At 84:16 Blue reported an intermittent missing attack sound. The log
   alone does not establish which warning should have played.
+
+## Why the first column kept fighting
+
+Blue's [orders](results/classic_pace_charge_orders.csv) sent 44 Phalanxes
+after one Trebuchet at 104:46, redirected them to the other twice, then
+sent 31 after the survivor at 105:15. Five different attackers hit each
+gun. The ten attackers were all distinct. The guns died eight and five
+seconds after the first hit on each. The Phalanxes killed another four
+Barbarians and three bowmen. Blue's towers killed five more of the
+column and Red's towers killed four. Twelve of Yellow's 30 remained.
+
+For the [damage table](results/classic_pace_charge_column.csv), take
+the five march records for group 23 at 102:08. Replace both Catapult
+IDs at 103:07 with the Trebuchet IDs in the two swap records. Count
+combat hits by these units on Blue and hits on them by owner. Follow
+them until the group disbands. Blue's longer selection lists are cut
+short in the log. To identify Phalanxes, pool the printed IDs of Blue
+orders containing only that unit type through the second gun's death.
+Of those identified, 35 took damage from this column from 104:46
+onward. Each target contributes once to that count even if several
+bowmen hit it.
+
+| Yellow's soldiers | Sent | Killed | Damage to Blue | To identified Phalanxes after the first order | Of that, after both guns fell |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Composite Bow | 14 | 5 | 5,426 | 3,919 | 1,868 |
+| Crossbow | 8 | 5 | 4,447 | 2,124 | 1,110 |
+| Barbarian | 6 | 6 | 459 | 374 | 68 |
+| Trebuchet | 2 | 2 | 6,973 | 206 | 0 |
+
+Yellow's archers inflicted **6,043 of 6,623** damage to these 35
+Phalanxes, including 2,978 after both guns fell. Damage gives no
+individual kill credit. Other groups and players could also hit Blue.
+The column table uses milliseconds. `after_order` covers all of Blue
+from the first charge and `until_arms` covers all of Blue before
+the second Trebuchet died. `identified_hp` and `after_battery_hp`
+restrict the targets to known Phalanxes.
+
+### How much does concentrating on the guns buy?
+
+Use the [battle runner](../../tools/classic_ai/battles/gun_charge.py)
+to isolate the charge. Give Yellow the same class counts and slot
+order at contact, including the upgraded guns. Compare the usual
+defensive gun hunt with a single order for all available infantry
+against one visible gun. Keep that target while visible. Take a
+second if available, then return to ordinary defense. The charge
+uses normal sight. The attacking force still uses Classic orders.
+
+Each set below pairs 12 deployments. Try 22, 32 or 44 Phalanxes,
+a Barracks with zero or two Bronze towers, and two approaches with
+the seats reversed. In the regular approach start the front ranks
+16 or 18 tiles apart with guns behind the escort. In the close
+approach start 12 or 14 tiles apart with the guns four or five
+tiles ahead. Changing both distance and formation makes these
+separate conditions. The formation test below changes just the guns.
+
+Use Middle for both sides. Both have full-price purchases and no
+cheats. Use the same Deathmatch starting resources in every fight
+to fund the improvements. Buy two attack increases for 180 food
+and 180 iron. For the full line also buy two health and one speed
+increase, bringing the total to 420 of each. Wait five game minutes
+before deploying the attackers. Release both sides around 303
+seconds and end at 480. Check the price after each order and the
+completed profile at release. The upgraded line has 201 HP, 31
+attack and 66 speed against 155, 24 and 60. Its hit on an undamaged
+Trebuchet costs 27 HP, as in the log. The playtest records extra
+health requests without showing which succeeded. These are controlled
+encounters on Plains with fixed civilizations, separate from the
+playtest terrain and upgrade history.
+
+Each pair of values shows **ordinary hunt → concentrated attack**.
+Count losses from Yellow's side. Exchange is the sum of opposing
+military losses at list prices less Yellow's military losses across
+the 12 fights. The upgrade cost is constant within each pair and
+excluded from unit replacement costs.
+
+| Approach | Phalanx upgrades | Guns lost of 24 | All troops lost | Exchange | Barracks destroyed of 12 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Regular | None | 0 → 1 | 10 → 1 | +21,910 → +23,220 | 12 → 12 |
+| Regular | Attack | 0 → 5 | 15 → 5 | +21,300 → +22,020 | 11 → 10 |
+| Regular | Full | 0 → 6 | 22 → 8 | +20,550 → +21,450 | 11 → 9 |
+| Close | None | 0 → 4 | 16 → 5 | +22,270 → +22,250 | 12 → 12 |
+| Close | Attack | 0 → 7 | 16 → 11 | +22,270 → +21,140 | 12 → 12 |
+| Close | Full | 2 → 13 | 27 → 36 | +20,780 → +17,880 | 11 → 12 |
+
+Yellow killed all 392 Phalanxes and all 12 towers in each arm.
+`clear` means no armed defenders remain. The Barracks is a separate
+objective. The charge hurt the forward battery most when the infantry
+had upgrades. Against the regular formation it often spared the
+escorts. Keep Classic's regular defense and test a mixed guard against
+this much ranged fire.
+
+### Moving the battery back
+
+In the close formation with full improvements and a concentrated
+charge, put only the guns behind the same escort. Keep both sets of
+tiles in the terrain check. Match the map, orientation, infantry
+positions and all unit types.
+
+| Phalanxes | Fights | Guns lost ahead → behind | All troops lost | Gun damage to towers | Barracks destroyed |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 22 | 4 | 0 → 0 | 1 → 0 | 6,678 → 6,760 | 4 → 4 |
+| 32 | 4 | 5 → 2 | 7 → 2 | 4,397 → 7,000 | 4 → 3 |
+| 44 | 4 | 8 → 8 | 28 → 25 | 1,800 → 0 | 4 → 3 |
+
+In all four largest fights both guns died even behind their escort.
+With more distance, the 44-soldier defense also killed five of eight
+guns in the regular formation with the charge. A larger gap gives
+archers more time to shoot.
+
+Two further trials kept the guns out front. One [moved an exposed
+gun](../../tools/classic_ai/pilots/recovery/exposed-battery.patch)
+before the first hit if a melee enemy was within three tiles and
+closer to the gun than to any escort that could fight it. The other
+[sent interceptors](../../tools/classic_ai/pilots/recovery/intercept-melee.patch)
+within five tiles. Both lost 13 guns and 35 total soldiers against
+13 and 36 in the reference. The 12 reference fights reproduced
+identical recorded actions and checksums across all three comparisons.
+
+The [same decisions on three other marching
+forces](results/classic_pace_charge_other.csv) also left 32 of 36
+positions cleared in each arm. Gun losses rose from 76 to 77 with
+the early move and to 79 with interception. Total military losses
+rose from 597 to 613 and 606. Leave both changes out of Classic.
+The [individual fights](results/classic_pace_charge_fights.csv) include
+the time of release, first accepted charge size, number of gun
+targets, losses, damage and replay checks. When a defender already
+had the target, the next accepted order could use a smaller group.
+
+```sh
+b=tools/classic_ai/battles
+python3 -IB "$b/gun_charge.py" "$out.json" --equipment line --screen
+python3 -IB "$b/run.py" "$out" --replay "$out.json" --seconds 480 --exe "$exe" --data "$data" --jobs 1
+python3 -IB "$b/gun_charge.py" "$out.csv" --score "$out" --equipment line --screen
+```
+
+Use a fresh output path per panel. Drop `--screen` in both calls to
+test targeting at regular distance. Replace it with `--forward` at
+close range. Use `stock`, `attack` or `line` for equipment. For either
+experimental reaction apply its patch separately to `675c534a40`
+with `git apply -p0` in a separate worktree. Add `--trial` beside
+`--forward` in both calls and pass the patched `siege.lua` to the
+runner with `--trial-siege`. For the other marching forces use
+`escort_screen.py charge` with the same patch and 300 seconds.
