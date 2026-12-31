@@ -469,7 +469,10 @@ do
     local miner = unit(84, "citizen", 1, 50, 50)
     R.state(state).centres = {{active=true, u={81}}}
     R.enemy_near = function() return true end
-    ai.units = function(q) return q.type == "tower" and {82} or {} end
+    ai.units = function(q)
+        if q.category == "soldier" then return guards end
+        return q.type == "tower" and {82} or {}
+    end
     local gatherers = ai.gatherers
     ai.gatherers = function(with_workers)
         if with_workers then return gatherers(true) end
@@ -517,6 +520,28 @@ do
     state.rm.danger = {{x=68, y=52}}
     check(0)
     state.rm.danger = {}
+    -- An active alert and two advancing riders. An unarmed or
+    -- severely hurt soldier cannot hold the mine for the next crew.
+    local rider = unit(85, "soldier", 2, 84, 50)
+    local first = unit(86, "soldier", 1, 68, 53)
+    local second = unit(87, "soldier", 1, 68, 54)
+    seen, guards = {83,85}, {86}
+    check(6)
+    state.dispatch.alert = 1000
+    check(0)
+    guards = {86,87}
+    second.hp = 49
+    check(0)
+    second.hp, second.attack = 50, 0
+    check(0)
+    second.attack = 15
+    check(6)
+    guards = {}
+    rider.x = 85
+    check(6)
+    foe.x = 78
+    check(0)
+    seen, state.dispatch.alert = {83}, nil
     -- The mine is covered but this worker would walk through the enemy.
     foe.x = 55
     R.begin_step(v)

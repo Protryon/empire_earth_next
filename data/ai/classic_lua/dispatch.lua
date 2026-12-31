@@ -235,8 +235,29 @@ local function protected_mine(memory, site)
     if R.danger_at(memory, site.x, site.y) or R.tower_risk(memory, nil, site, true) then return false end
     local id = covering_tower(memory, site)
     if not id then return false end
+    -- A tower buys time for a response. During an alarm a larger
+    -- group outside weapon range can reach the mine before help.
+    local threats = 0
     for _, foe in ipairs(enemies()) do
-        if d2(foe.x, foe.y, site.x, site.y) <= math.max(10^2, foe.r2) then return false end
+        local dist = d2(foe.x, foe.y, site.x, site.y)
+        if dist <= math.max(10^2, foe.r2) then return false end
+        if foe.land and dist <= CORE^2 then threats = threats + 1 end
+    end
+    if threats >= 2 and D.home_under_attack(memory) then
+        local defenders = 0
+        for _, u in ipairs(R.memo("dispatch_guards", soldiers)) do
+            if d2(u.x, u.y, site.x, site.y) <= CORE^2 then defenders = defenders + 1 end
+        end
+        if threats > defenders then
+            local logs, time = memory.dispatch.logs, memory.dispatch.time
+            local key = "metal_hold_" .. site.id
+            if time >= (logs[key] or 0) then
+                logs[key] = time + 30000
+                print(string.format("classic_lua metal.hold patch=%d kind=%s tower=%d own=%d enemy=%d",
+                    site.id, site.kind, id, defenders, threats))
+            end
+            return false
+        end
     end
     return id
 end
