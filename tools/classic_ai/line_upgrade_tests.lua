@@ -275,4 +275,44 @@ for _, reason in ipairs({"one","income","rate","gold","wood","other","earlier","
     run()
     assert(#paid == 0 and R.state(memory).needs.gold == 0, reason)
 end
+-- Cover both costs at the edge of a minute's income. The discount
+-- from having a large escort is per unit and never changes the bill.
+local function escort()
+    guns(ERA.middle, "inf04_phalanx", "inf06_pikeman", pike, 80)
+    own.inf04_phalanx = {101,102,103,104,105,106,107,108}
+    view.stock.iron, view.income.iron = 80, 80
+    view.stock.food, view.income.food = 80, 80
+end
+for _, resource in ipairs({"iron", "food"}) do
+    escort()
+    reserve = {[resource]=3000}
+    refused = true
+    run()
+    assert(#paid == 0 and R.state(memory).needs.iron == 0)
+    refused = false
+    run(5000)
+    run(5000)
+    assert(#paid == 1 and paid[1] == pike)
+    assert(R.state(memory).needs.food == 80 and R.state(memory).needs.iron == 80)
+end
+for _, reason in ipairs({"small","food","iron","stock","late","early","other","mode",
+        "no_rate","queued","disabled","irrigation","pending","island"}) do
+    escort()
+    if reason=="small" then own.inf04_phalanx[8] = nil
+    elseif reason=="food" then view.income.food = 79
+    elseif reason=="iron" then view.income.iron = 79
+    elseif reason=="stock" then view.stock.iron = 79
+    elseif reason=="late" then view.era, view.epoch = ERA.renaissance, ERA.renaissance
+    elseif reason=="early" then view.era = ERA.dark
+    elseif reason=="other" then tree.byId[pike].conversions[1].to = "ship"
+    elseif reason=="mode" then memory.t.deathmatch = true
+    elseif reason=="no_rate" then view.income.food = nil
+    elseif reason=="queued" then rs.ids[ERA.middle+1] = {pike}
+    elseif reason=="disabled" then denied[pike] = true
+    elseif reason=="irrigation" then view.irrigation_cost = {food=80}
+    elseif reason=="pending" then own.producer = nil
+    else memory.t.island = true end
+    run()
+    assert(#paid == 0 and R.state(memory).needs.food == 0, reason)
+end
 print("Paid line upgrade tests passed")

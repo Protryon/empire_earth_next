@@ -4008,25 +4008,39 @@ local function upgrades_guns(view, memory, t)
     return false
 end
 
-local function research_budget(view, memory, t, epoch, investment)
-    local ok, why = P.can_afford(view, memory, t.cost or {}, 1, nil, epoch)
-    -- Convert a pair already in the field if one minute of deliveries
-    -- covers the gold drawn from the age reserve. The normal budget
-    -- has already checked stock and any higher-priority commitments.
-    if investment and why == "reserve_gold" and view.era == ERA.middle and t.conversions
-            and view.income and (view.income.gold or 0) >= (t.cost.gold or 0)
-            and U.hire_for_jobs(memory) then
-        for _, pair in ipairs(t.conversions) do
-            if pair.to == lines[ERA.middle][3] then
-                local count = #R.of_type(pair.from)
-                if count >= 2 then
-                    print(string.format("classic_lua siege.convert tech=%d have=%d price=%d rate=%d",
-                        t.id, count, t.cost.gold, view.income.gold))
-                    return true
-                end
+-- One research order converts the whole line, including units on a
+-- march. Only draw from the age reserve for troops already present.
+-- The regular budget checked stock and higher-priority commitments.
+local function middle_conversion(view, memory, t, why)
+    if view.era ~= ERA.middle or not t.conversions or not view.income
+            or not U.hire_for_jobs(memory) then return false end
+    local income = view.income
+    for _, pair in ipairs(t.conversions) do
+        if why == "reserve_gold" and pair.to == lines[ERA.middle][3]
+                and (income.gold or 0) >= (t.cost.gold or 0) then
+            local count = #R.of_type(pair.from)
+            if count >= 2 then
+                print(string.format("classic_lua siege.convert tech=%d have=%d price=%d rate=%d",
+                    t.id, count, t.cost.gold, income.gold))
+                return true
+            end
+        elseif (why == "reserve_food" or why == "reserve_iron") and pair.to == lines[ERA.middle][1]
+                and (income.food or 0) >= (t.cost.food or 0)
+                and (income.iron or 0) >= (t.cost.iron or 0) then
+            local count = #R.of_type(pair.from)
+            if count >= 8 then
+                print(string.format("classic_lua escort.convert tech=%d have=%d iron=%d food=%d",
+                    t.id, count, income.iron or 0, income.food or 0))
+                return true
             end
         end
     end
+    return false
+end
+
+local function research_budget(view, memory, t, epoch, investment)
+    local ok, why = P.can_afford(view, memory, t.cost or {}, 1, nil, epoch)
+    if not ok and investment and middle_conversion(view, memory, t, why) then return true end
     if investment and (why == "reserve_iron" or why == "reserve_food")
             and upgrades_guns(view, memory, t) then return true end
     if ok or not investment or not view.income or (why ~= "reserve_food" and why ~= "reserve_wood") then
