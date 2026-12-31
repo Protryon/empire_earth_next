@@ -212,3 +212,28 @@ the strategy score.
 The [production site tests](../../tools/classic_ai/production_site_tests.lua)
 exercise the last legal placement, a search exhausting its probes,
 another class in that same step and fresh capacity on the next.
+
+## Verify both seats on the two affected siege maps
+
+Replayed the mirror and both substitutions from the
+[extra siege comparison](CLASSIC_ESCORT_PURCHASES.md) through minute
+300 or game end. Apply one correction to both Classic copies per
+map. The original policies were `dec522ef8a` and `e2f38e1c85`.
+On 60802 use only the production probe limit (`fe766abfc5`,
+`923c295725`). On 60815 use only the
+[age request correction](CLASSIC_INTERRUPTED_ADVANCE.md)
+(`9f65d7b798`, `638a7f74db`).
+
+The [six pairs](results/classic_pace_fieldrepair_checks.csv)
+have 1,306 interruptions before and zero after. Four unaffected
+games match through every checksum and command, including both
+wins by seat two. The other two games reached the limit both
+times. The production change first diverged after its interruption,
+as above. The age fix acted before the later instruction failure.
+In the seat-two substitution on 60815 the opponent ordered age
+seven 3,407 times with one payment. After correction it placed
+one order, paid once and arrived 2,196.666 seconds earlier. For
+age eight the [order and payment history](results/classic_pace_fieldrepair_ages.csv)
+shows 1,623 orders reduced to one, still unpaid at the limit.
+Do not score either original map or its repair as independent
+evidence for buying siege.

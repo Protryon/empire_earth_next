@@ -1,0 +1,209 @@
+trial,seed,seat,ms,event
+route1710,60612,2,7454861,labor.reroute from=33554432 to=33554615 queue=0 n=10 slot=10
+route1710,60612,2,7511291,labor.reroute from=33554432 to=33554615 queue=0 n=10 slot=10
+route1710,60612,2,7567721,labor.reroute from=33554456 to=33554615 queue=0 n=10 slot=10
+route1710,60612,2,7624151,labor.reroute from=33554456 to=33554615 queue=0 n=10 slot=10
+route1710,60612,2,7680581,labor.reroute from=33554554 to=33554615 queue=0 n=4 slot=3
+route1710,60612,2,7737011,labor.reroute from=33554456 to=33554615 queue=0 n=9 slot=9
+route1710,60612,2,7793441,labor.reroute from=33554432 to=33554600 queue=0 n=4 slot=1
+route1710,60612,2,7793441,labor.reroute from=33554456 to=33554615 queue=0 n=4 slot=2
+route1710,60612,2,7849871,labor.reroute from=33554432 to=33554615 queue=0 n=7 slot=6
+route1710,60612,2,7849871,labor.reroute from=33554456 to=33554600 queue=0 n=7 slot=7
+route1710,60612,2,7906301,labor.reroute from=33554554 to=33554615 queue=0 n=5 slot=2
+route1710,60612,2,7906301,labor.reroute from=33554456 to=33554600 queue=0 n=5 slot=5
+route1710,60616,2,3677354,labor.reroute from=33554551 to=33554432 queue=1 n=1 slot=1
+route1710,60616,2,3680418,labor.reroute from=33554551 to=33554455 queue=1 n=1 slot=1
+route1710,60616,2,3685526,labor.reroute from=33554551 to=33554695 queue=1 n=1 slot=1
+route1710,60616,2,3694719,labor.reroute from=33554654 to=33554551 queue=1 n=1 slot=1
+route1710,60616,2,4676453,labor.reroute from=33554455 to=33554432 queue=1 n=1 slot=1
+route1710,60616,2,4725701,labor.reroute from=33554551 to=33554432 queue=1 n=1 slot=1
+route1710,60616,2,4764689,labor.reroute from=33554551 to=33554432 queue=1 n=1 slot=1
+route1710,60616,2,4765715,labor.reroute from=33554551 to=33554455 queue=1 n=1 slot=1
+route1710,60616,2,5753753,labor.reroute from=33554695 to=33555565 queue=0 n=10 slot=4
+route1710,60616,2,5753753,labor.reroute from=33554709 to=33555028 queue=0 n=10 slot=5
+route1710,60616,2,5753753,labor.reroute from=33555680 to=33554551 queue=0 n=10 slot=8
+route1710,60616,2,5810183,labor.reroute from=33555680 to=33554551 queue=0 n=10 slot=8
+route1710,60616,2,5970239,labor.reroute from=33554551 to=33554709 queue=0 n=10 slot=3
+route1710,60616,2,6295481,labor.reroute from=33554455 to=33555680 queue=0 n=5 slot=2
+route1710,60616,2,6295481,labor.reroute from=33555028 to=33554709 queue=0 n=5 slot=4
+urgent1710,60612,2,5415173,relief.center field=6 paid=5
+urgent1710,60612,2,5675777,relief.center field=6 paid=2
+urgent1710,60612,2,5695271,relief.center field=3 paid=4
+urgent1710,60612,2,5700401,relief.center field=4 paid=4
+urgent1710,60612,2,5725025,relief.center field=4 paid=3
+urgent1710,60612,2,5735285,relief.center field=3 paid=3
+urgent1710,60612,2,5820443,relief.center field=3 paid=2
+urgent1710,60612,2,5825573,relief.center field=2 paid=3
+urgent1710,60612,2,5830703,relief.center field=2 paid=3
+urgent1710,60612,2,5850197,relief.center field=2 paid=4
+urgent1710,60612,2,6915185,relief.center field=5 paid=4
+urgent1710,60612,2,6960329,relief.center field=3 paid=2
+urgent1710,60612,2,7005473,relief.center field=4 paid=1
+urgent1710,60612,2,7030097,relief.center field=2 paid=1
+urgent1710,60612,2,7050617,relief.center field=2 paid=1
+urgent1710,60612,2,7066007,relief.center field=1 paid=1
+urgent1710,60612,2,7185023,relief.center field=1 paid=1
+urgent1710,60612,2,7195283,relief.center field=1 paid=1
+urgent1710,60612,2,7215803,relief.center field=1 paid=2
+urgent1710,60612,2,7230167,relief.center field=2 paid=1
+urgent1710,60612,2,7275311,relief.center field=2 paid=0
+urgent1710,60616,2,6055397,relief.center field=4 paid=5
+urgent1710,60616,2,6060527,relief.center field=5 paid=6
+urgent1710,60616,2,6075917,relief.center field=6 paid=5
+urgent1710,60616,2,6110801,relief.center field=3 paid=6
+urgent1710,60616,2,6135425,relief.center field=5 paid=6
+urgent1710,60616,2,6140555,relief.center field=3 paid=5
+urgent1710,60616,2,6240077,relief.center field=5 paid=4
+urgent1710,60616,2,6245207,relief.center field=4 paid=4
+urgent1710,60616,2,6250337,relief.center field=5 paid=5
+urgent1710,60616,2,6270857,relief.center field=4 paid=5
+urgent1710,60616,2,6275987,relief.center field=3 paid=5
+urgent1710,60616,2,6280091,relief.center field=3 paid=5
+urgent1710,60616,2,6285221,relief.center field=3 paid=5
+urgent1710,60616,2,6305741,relief.center field=2 paid=5
+urgent1710,60616,2,6310871,relief.center field=4 paid=4
+urgent1710,60616,2,6316001,relief.center field=3 paid=4
+urgent1710,60616,2,6320105,relief.center field=4 paid=3
+urgent1710,60616,2,6340625,relief.center field=2 paid=3
+urgent1710,60616,2,6345755,relief.center field=2 paid=3
+urgent1710,60616,2,6350885,relief.center field=3 paid=3
+urgent1710,60616,2,6356015,relief.center field=4 paid=3
+urgent1710,60616,2,6375509,relief.center field=2 paid=3
+urgent1710,60616,2,6385769,relief.center field=3 paid=3
+urgent1710,60616,2,6390899,relief.center field=4 paid=3
+urgent1710,60616,2,6395003,relief.center field=3 paid=4
+urgent1710,60616,2,6396029,relief.center field=1 paid=5
+urgent1710,60616,2,6405263,relief.center field=1 paid=6
+urgent1710,60616,2,6445277,relief.center field=6 paid=4
+urgent1710,60616,2,6450407,relief.center field=7 paid=3
+urgent1710,60616,2,6455537,relief.center field=7 paid=3
+urgent1710,60616,2,6465797,relief.center field=6 paid=5
+urgent1710,60616,2,6470927,relief.center field=5 paid=6
+urgent1710,60616,2,6500681,relief.center field=5 paid=2
+urgent1710,60616,2,6515045,relief.center field=4 paid=2
+urgent1710,60616,2,6520175,relief.center field=4 paid=2
+urgent1710,60616,2,6545825,relief.center field=2 paid=3
+urgent1710,60616,2,6555059,relief.center field=2 paid=5
+urgent1710,60616,2,6565319,relief.center field=3 paid=4
+urgent1710,60616,2,6570449,relief.center field=4 paid=4
+urgent1710,60616,2,6675101,relief.center field=1 paid=0
+option1712,60612,2,5415173,relief.center field=6 paid=5
+option1712,60612,2,5650127,relief.free field=6 paid=5
+option1712,60612,2,5665517,relief.free field=7 paid=3
+option1712,60612,2,5670647,relief.free field=5 paid=3
+option1712,60612,2,5675777,relief.free field=6 paid=3
+option1712,60612,2,5695271,relief.center field=4 paid=4
+option1712,60612,2,5720921,relief.free field=5 paid=3
+option1712,60612,2,5725025,relief.free field=5 paid=4
+option1712,60612,2,5735285,relief.center field=4 paid=5
+option1712,60612,2,5750675,relief.free field=3 paid=4
+option1712,60612,2,5760935,relief.center field=4 paid=4
+option1712,60612,2,5780429,relief.free field=5 paid=4
+option1712,60612,2,6940835,relief.center field=5 paid=4
+option1712,60612,2,6950069,relief.center field=6 paid=5
+option1712,60612,2,6995213,relief.free field=4 paid=4
+option1712,60612,2,7005473,relief.center field=4 paid=3
+option1712,60612,2,7015733,relief.center field=4 paid=3
+option1712,60612,2,7020863,relief.center field=5 paid=3
+option1712,60612,2,7035227,relief.center field=3 paid=4
+option1712,60612,2,7040357,relief.center field=3 paid=4
+option1712,60612,2,7050617,relief.center field=3 paid=4
+option1712,60612,2,7055747,relief.center field=3 paid=4
+option1712,60612,2,7066007,relief.center field=3 paid=4
+option1712,60612,2,7075241,relief.free field=4 paid=4
+option1712,60612,2,7106021,relief.center field=3 paid=4
+option1712,60612,2,7120385,relief.free field=5 paid=3
+option1712,60612,2,7145009,relief.free field=3 paid=4
+option1712,60612,2,7155269,relief.center field=2 paid=4
+option1712,60612,2,7160399,relief.free field=3 paid=4
+option1712,60612,2,7186049,relief.center field=3 paid=4
+option1712,60612,2,7190153,relief.center field=4 paid=4
+option1712,60612,2,7195283,relief.center field=3 paid=4
+option1712,60612,2,7200413,relief.free field=3 paid=4
+option1712,60612,2,7210673,relief.center field=3 paid=4
+option1712,60612,2,7225037,relief.center field=3 paid=4
+option1712,60612,2,7230167,relief.center field=4 paid=3
+option1712,60612,2,7240427,relief.free field=4 paid=3
+option1712,60612,2,7245557,relief.center field=3 paid=3
+option1712,60612,2,7265051,relief.free field=3 paid=4
+option1712,60612,2,7280441,relief.center field=4 paid=3
+option1712,60612,2,7285571,relief.free field=3 paid=4
+option1712,60612,2,7290701,relief.center field=3 paid=4
+option1712,60612,2,7295831,relief.center field=4 paid=4
+option1712,60612,2,7315325,relief.center field=3 paid=3
+option1712,60612,2,7320455,relief.center field=2 paid=4
+option1712,60612,2,7325585,relief.free field=4 paid=4
+option1712,60612,2,7355339,relief.center field=3 paid=4
+option1712,60612,2,7360469,relief.center field=4 paid=3
+option1712,60612,2,7365599,relief.center field=5 paid=2
+option1712,60612,2,7375859,relief.free field=4 paid=3
+option1712,60612,2,7405613,relief.center field=3 paid=1
+option1712,60612,2,7415873,relief.free field=2 paid=1
+option1712,60612,2,7450757,relief.center field=1 paid=2
+option1712,60612,2,7461017,relief.free field=0 paid=2
+option1712,60612,2,7500005,relief.free field=3 paid=0
+option1712,60612,2,7525655,relief.free field=0 paid=1
+option1712,60612,2,7540019,relief.free field=1 paid=2
+option1712,60612,2,7580033,relief.free field=3 paid=1
+option1712,60612,2,7610813,relief.free field=1 paid=1
+option1712,60612,2,7690841,relief.free field=0 paid=0
+option1712,60612,2,7730855,relief.free field=1 paid=0
+option1712,60612,2,7770869,relief.free field=1 paid=0
+option1712,60612,2,7820117,relief.free field=0 paid=0
+option1712,60616,2,6050267,relief.free field=6 paid=5
+option1712,60616,2,6055397,relief.center field=4 paid=6
+option1712,60616,2,6110801,relief.center field=5 paid=6
+option1712,60616,2,6135425,relief.center field=4 paid=6
+option1712,60616,2,6140555,relief.center field=3 paid=5
+option1712,60616,2,6145685,relief.free field=5 paid=5
+option1712,60616,2,6165179,relief.free field=5 paid=6
+option1712,60616,2,6195959,relief.free field=6 paid=4
+option1712,60616,2,6205193,relief.free field=3 paid=5
+option1712,60616,2,6210323,relief.free field=2 paid=8
+option1712,60616,2,6235973,relief.free field=3 paid=7
+option1712,60616,2,6240077,relief.center field=4 paid=6
+option1712,60616,2,6245207,relief.center field=2 paid=6
+option1712,60616,2,6250337,relief.center field=3 paid=5
+option1712,60616,2,6255467,relief.free field=3 paid=6
+option1712,60616,2,6270857,relief.center field=4 paid=5
+option1712,60616,2,6275987,relief.center field=4 paid=6
+option1712,60616,2,6280091,relief.center field=4 paid=6
+option1712,60616,2,6285221,relief.center field=4 paid=6
+option1712,60616,2,6305741,relief.center field=4 paid=4
+option1712,60616,2,6310871,relief.center field=5 paid=4
+option1712,60616,2,6345755,relief.center field=3 paid=3
+option1712,60616,2,6350885,relief.center field=2 paid=3
+option1712,60616,2,6365249,relief.free field=1 paid=4
+option1712,60616,2,6380639,relief.center field=4 paid=4
+option1712,60616,2,6385769,relief.center field=5 paid=4
+option1712,60616,2,6390899,relief.free field=3 paid=5
+option1712,60616,2,6410393,relief.center field=2 paid=4
+option1712,60616,2,6415523,relief.center field=4 paid=3
+option1712,60616,2,6420653,relief.center field=4 paid=4
+option1712,60616,2,6430913,relief.free field=4 paid=4
+option1712,60616,2,6445277,relief.center field=2 paid=4
+option1712,60616,2,6450407,relief.center field=3 paid=4
+option1712,60616,2,6455537,relief.center field=4 paid=3
+option1712,60616,2,6470927,relief.free field=3 paid=4
+option1712,60616,2,6480161,relief.center field=4 paid=4
+option1712,60616,2,6485291,relief.center field=5 paid=4
+option1712,60616,2,6490421,relief.center field=7 paid=3
+option1712,60616,2,6505811,relief.free field=5 paid=5
+option1712,60616,2,6545825,relief.center field=2 paid=0
+option1712,60616,2,6550955,relief.free field=2 paid=2
+option1712,60616,2,6590969,relief.free field=2 paid=1
+option1712,60616,2,6630983,relief.free field=1 paid=1
+option1712,60616,2,6711011,relief.free field=1 paid=0
+rest1719,60611,1,13456448,cutters.rest worker=16784065 tree=346 until_ms=13570292 wood=10086
+rest1719,60611,1,13518008,cutters.rest worker=16784058 tree=346 until_ms=13570292 wood=10036
+rest1719,60611,1,13538528,cutters.rest worker=16784058 tree=346 until_ms=13570292 wood=9736
+rest1719,60611,1,13825808,cutters.rest worker=16784097 tree=346 until_ms=13943756 wood=8651
+rest1719,60611,1,13836068,cutters.rest worker=16784198 tree=346 until_ms=13943756 wood=8651
+rest1719,60611,1,13897628,cutters.rest worker=16784207 tree=346 until_ms=13943756 wood=8696
+rest1720,60612,2,8542421,cutters.rest worker=33557240 tree=514 until_ms=8659913 wood=8715
+rest1720,60612,2,8552681,cutters.rest worker=33557224 tree=514 until_ms=8659913 wood=8712
+rest1720,60612,2,8593721,cutters.rest worker=33557224 tree=514 until_ms=8659913 wood=8757
+rest1720,60612,2,8603981,cutters.rest worker=33557224 tree=514 until_ms=8659913 wood=8787
+rest1720,60612,2,8634761,cutters.rest worker=33557224 tree=514 until_ms=8659913 wood=8832
+rest1720,60612,2,8645021,cutters.rest worker=33557266 tree=514 until_ms=8659913 wood=8845
+rest1720,60612,2,8655281,cutters.rest worker=33557266 tree=514 until_ms=8659913 wood=8866

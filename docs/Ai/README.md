@@ -155,10 +155,12 @@ their evidence. Each report links to its [result tables](results/).
 * [Compare what the army and the next age cost together](CLASSIC_TRAINING_FORECAST.md).
 * [Pay for Musketeers and Grenadiers while the next age is pending](CLASSIC_GUN_UPGRADES.md).
 * [Keep control of faraway raiders until they break contact](CLASSIC_RAID_CONTACT.md).
+* [Follow workers born under attack and track losses before the first deposit](CLASSIC_REPLACEMENT_WORKERS.md).
 * [Compare fishing, paid advances and formed attacks with the defended metal release](CLASSIC_RELEASE_COLUMNS.md).
 * [Keep the returning army together while its town is under attack](CLASSIC_ALARM_RECALL.md).
 * [Stop waiting for troops that can no longer be trained](CLASSIC_RECRUIT_EXPIRY.md).
 * [Complete a waiting attack while keeping a home guard](CLASSIC_RESERVE_COLUMNS.md).
+* [Price a marching force against actual gold and iron income](CLASSIC_GUARD_PRICES.md).
 * [Buy more siege while the escort forms](CLASSIC_ESCORT_PURCHASES.md).
 * [Compare bow upgrades, another four recruits and a full barracks queue](CLASSIC_BOW_LINES.md).
 * [Protect a working frontier mine before claiming new metal](CLASSIC_FRONTIER_TOWERS.md).
