@@ -36,7 +36,7 @@ end
 -- Bound the search so a site check never walks the whole continent.
 local MAX_POCKET_TILES = 12
 
-function M.blocks_cutters(view, memory, class, x, y)
+function M.blocks_cutters(view, memory, class, x, y, occupied)
     local origin = ai.tile(x, y)
     local land = origin and origin.continent
     if not land or land == 0 then return false end
@@ -45,6 +45,7 @@ function M.blocks_cutters(view, memory, class, x, y)
     local function visit(a, b, area)
         if a >= x and a < x + size and b >= y and b < y + size then return end
         local key = a * 65536 + b
+        if occupied and occupied[key] then return end
         if seen[key] ~= nil then
             -- An earlier closed area was searched completely. Reaching
             -- another search from an unvisited tile means it was open.
@@ -625,6 +626,22 @@ local outer_sites = {
     {2, 3}, {2, -3}, {-2, 3}, {-2, -3},
 }
 
+-- Continent membership can still include the floor of a settlement.
+-- Check the nearby footprints when reserving a tower for the mine.
+local function mine_buildings(x, y)
+    local occupied = {}
+    for _, id in ipairs(ai.units{category="building", near={x,y,10}}) do
+        local b = R.unit(id)
+        if b then
+            local n = R.class_of(b.type).size or 1
+            for i = b.x,b.x+n-1 do
+                for j = b.y,b.y+n-1 do occupied[i*65536+j] = true end
+            end
+        end
+    end
+    return occupied
+end
+
 local function guard_ring(view, memory, class, u, tx, ty, front, outer)
     local info = R.class_of(class)
     local range = tower_layout_range(info)
@@ -646,6 +663,7 @@ local function guard_ring(view, memory, class, u, tx, ty, front, outer)
         if a.distance ~= b.distance then return a.distance < b.distance end
         return a.order < b.order
     end)
+    local fallback, occupied
     for _, site in ipairs(sites) do
         local x, y = site.x, site.y
         -- At the outer sites the tower is already clear of the mine.
@@ -653,9 +671,16 @@ local function guard_ring(view, memory, class, u, tx, ty, front, outer)
         if not M.tower_near(view, x, y, spacing * spacing) and not R.enemy_near(x, y)
             and not R.danger_at(memory, x, y) and ai.reach(tx, ty, x, y)
             and ai.find_site(class, x, y, {max = 0, margin = not outer}) then
-            return x, y
+            -- The builder can finish the tower from the short side
+            -- of a narrow shore and end up trapped. Prefer a site in
+            -- the same ring that leaves a route back to the mine.
+            if not front then return x, y end
+            occupied = occupied or mine_buildings(u.x, u.y)
+            if not M.blocks_cutters(view, memory, class, x, y, occupied) then return x, y end
+            fallback = fallback or site
         end
     end
+    if fallback then return fallback.x, fallback.y end
 end
 
 -- A tower requested by the economy has a particular crew to protect.

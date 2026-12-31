@@ -34,6 +34,7 @@ for dx=-2,2,2 do
     end
 end
 ai = {
+    tile = function() return {continent=1} end,
     class=function() return {size=2, base_range=4*100, range=5*100} end,
     units=function(d) assert(d.type==C.farm);return plots end,
     reach=function() return true end,
@@ -298,6 +299,62 @@ do
     end
     local x, y, id = choose()
     assert(id==71 and x==38 and y==19, "cover the nearest front from the enemy side")
+    do
+        -- The eastern site on the outer ring would leave the tile
+        -- south of it between a tree and the shore (59207 P2).
+        local find, class, tile = ai.find_site, R.class_of, ai.tile
+        R.class_of=function() return {size=1,base_range=600,range=800} end
+        local blocked, alternate = true, true
+        ai.tile=function(i,j)
+            if blocked and ((i==38 and j==19) or (i==40 and j==19) or (i==39 and j==20)) then
+                return {continent=0}
+            end
+            return {continent=1}
+        end
+        ai.find_site=function(_,i,j,o)
+            if i==39 and j==18 or (alternate and i==36 and j==16) then
+                assert(not o.margin)
+                return i,j
+            end
+        end
+        local a,b,mine=choose()
+        assert(mine==71 and a==36 and b==16, "keep the tower and a way out")
+        alternate=false
+        a,b,mine=choose()
+        assert(mine==71 and a==39 and b==18, "cover the outpost when there is only one site")
+        alternate,blocked=true,false
+        a,b,mine=choose()
+        assert(mine==71 and a==39 and b==18, "preserve enemy-facing order on open ground")
+        ai.find_site, R.class_of, ai.tile = find, class, tile
+    end
+    do
+        -- On 59212 the four-tile pocket looks open until the
+        -- settlement on the opposite side is included.
+        local find, class, tile, units, enemies = ai.find_site, R.class_of, ai.tile, ai.units, view.enemies
+        view.enemies={{town_x=36,town_y=100}}
+        R.class_of=function(t) return {size=t==C.settlement and 2 or 1,base_range=600,range=800} end
+        objects[76]={id=76,type=C.settlement,x=37,y=20}
+        local present, scans = true,0
+        ai.units=function(q)
+            assert(q.category=="building" and q.near[1]==36 and q.near[2]==20)
+            scans=scans+1
+            return present and {76} or {}
+        end
+        ai.tile=function(i,j)
+            local rock=j==23 and (i==35 or i==38) or j==22 and (i==36 or i==39) or j==24 and i==37
+            return {continent=rock and 0 or 1}
+        end
+        ai.find_site=function(_,i,j)
+            if i==36 and j==24 or i==39 and j==18 then return i,j end
+        end
+        local a,b,mine=B.outpost_site(view,memory,tower,false,3)
+        assert(mine==71 and a==39 and b==18 and scans==1)
+        present=false
+        a,b,mine=B.outpost_site(view,memory,tower,false,3)
+        assert(mine==71 and a==36 and b==24 and scans==2)
+        objects[76]=nil
+        ai.find_site, R.class_of, ai.tile, ai.units, view.enemies = find, class, tile, units, enemies
+    end
     do
         local find, class=ai.find_site,R.class_of
         local tries=0
