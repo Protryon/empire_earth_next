@@ -45,20 +45,48 @@ impl LobbyStagingScreen {
             self.heading_label::<R>(&t.observe, LobbyFontId::Bold, sy, Color::WHITE),
         ));
 
-        // Keep all eight seats and any observer rows inside the panel above the banner.
-        let observers = self.snapshot.observers.len().min(MAX_OBSERVER_SLOTS);
-        let rows = MAX_PLAYER_SLOTS + observers;
+        // The controls above this panel are outside its scroll and popup areas.
+        let paged_rows = self.snapshot.paged_rows();
+        if paged_rows > PLAYER_ROWS {
+            for (page, key) in ["ws_players_1_8", "ws_players_9_16"].into_iter().enumerate() {
+                let x = name_x0 + 201.0 * page as f32;
+                let first = page * PLAYER_ROWS;
+                let last = (first + PLAYER_ROWS).min(paged_rows);
+                let label = if first >= self.snapshot.slots.len() {
+                    let offset = self.snapshot.slots.len();
+                    format!("{} {}–{}", t.observe, first + 1 - offset, last - offset)
+                } else {
+                    format!("{} {}–{}", t.players_heading, first + 1, last)
+                };
+                let button = self
+                    .option_button(label.clone(), sx, sy)
+                    .active(page == self.player_page)
+                    .single_line(true)
+                    .on_press_maybe((page != self.player_page).then_some(Message::PlayerPage(page)));
+                // The stock planet artwork is bright behind the second page.
+                let backed = container(button).width(Length::Fill).height(Length::Fill).style(|_| container::Style {
+                    background: Some(Color::from_rgba(0., 0., 0., 0.75).into()),
+                    ..Default::default()
+                });
+                layers.push(place_design([x, 357.0, x + 194.0, 385.0], size, ProbeWrap::new(key, label, backed)));
+            }
+        }
+
+        // Keep one page of seats and any observer rows above the banner.
+        let inline = self.snapshot.observers.len() <= INLINE_OBSERVER_ROWS;
+        let observers = if inline { self.snapshot.observers.len() } else { 0 };
+        let rows = PLAYER_ROWS + observers;
         let last_height = if observers == 0 { 24.0 } else { 20.0 };
         let step = st.player_row_step.min((bottom - 5.0 - last_height - st.player_row_y0) / (rows - 1) as f32);
-        // 8 player slot rows (`PlayerOptionsCtrl.cfg`)
-        for (idx, slot) in self.snapshot.slots.iter().take(MAX_PLAYER_SLOTS).enumerate() {
-            let y0 = st.player_row_y0 + idx as f32 * step;
+        let first = self.player_page * PLAYER_ROWS;
+        for (idx, slot) in self.snapshot.slots.iter().enumerate().skip(first).take(PLAYER_ROWS) {
+            let y0 = st.player_row_y0 + (idx - first) as f32 * step;
             let y1 = y0 + 23.0;
             let active = slot.is_playing();
             let can_edit = self.can_edit_slot(idx);
             let can_edit_citizens = is_host && is_random_map;
 
-            // Row number (`1.` .. `8.`)
+            // Row number is absolute, as are the probe keys and slot commands.
             layers.push(place_design(
                 [580.0, y0, 602.0, y1],
                 size,
@@ -201,8 +229,17 @@ impl LobbyStagingScreen {
         }
 
         // Optional observer rows (only rendered when host provides observers)
-        for (idx, obs) in self.snapshot.observers.iter().take(MAX_OBSERVER_SLOTS).enumerate() {
-            let y0 = st.player_row_y0 + (MAX_PLAYER_SLOTS + idx) as f32 * step;
+        for (idx, obs) in self.snapshot.observers.iter().take(MAX_PLAYER_SLOTS).enumerate() {
+            let row = if inline {
+                PLAYER_ROWS + idx
+            } else {
+                let absolute = self.snapshot.slots.len() + idx;
+                if !(first..first + PLAYER_ROWS).contains(&absolute) {
+                    continue;
+                }
+                absolute - first
+            };
+            let y0 = st.player_row_y0 + row as f32 * step;
             let label = t.observer_label(&obs.kind);
             let is_human_obs = matches!(obs.kind, ObserverKind::Human { .. });
             let kind_msg = if is_host && !is_human_obs { Some(Message::CycleObserverKind(idx)) } else { None };

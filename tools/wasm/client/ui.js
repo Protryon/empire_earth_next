@@ -14,8 +14,8 @@ async function locale(root, languages, tag) {
                 return [name, new Uint8Array(await blob.arrayBuffer())];
             })),
         ]);
-        const {snapshot, strings, lobby} = pack;
-        return {snapshot, translation:{tag, strings, lobby}, fonts};
+        const {snapshot, aiNames, strings, lobby} = pack;
+        return {snapshot, aiNames, translation:{tag, strings, lobby}, fonts};
     } catch (error) {
         console.warn("Could not load the selected language. Using English.", error);
         return {};
@@ -33,10 +33,11 @@ async function openDisplay() {
 }
 
 export async function menus(canvas, assets, config, root, player, action, failed, tag) {
-    const [graphics, {snapshot, translation, fonts}] = await Promise.all([
+    const [graphics, {snapshot, aiNames, translation, fonts}] = await Promise.all([
         openDisplay(), locale(root, config.languages, tag),
     ]);
     if (snapshot) config.setup.snapshot = snapshot;
+    aiNames?.forEach((name, index) => {config.setup.network_ais[index][1].name = name;});
     const catalog = {...assets.ui, metadata:config.languages.metadata, translation};
     const ui = new BrowserUi(canvas.getContext("2d"), graphics, JSON.stringify(catalog), JSON.stringify(config.setup), player);
     for (const [name, bytes] of fonts ?? []) ui.load_font(name, bytes);

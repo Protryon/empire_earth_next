@@ -86,7 +86,7 @@ fn seats(sim_world: &ee_sim::World) -> String {
     if !net.is_server() && !net.is_client() {
         return String::new();
     }
-    let seats = sim_world.lobby_options.players[..8].iter();
+    let seats = sim_world.lobby_options.players.iter();
     let seats = seats.map(|player| (player.fields.kind, player.fields.is_ready, player.name.bytes_vec()));
     seats_line(net.is_server(), net.game_state() as u32, seats)
 }

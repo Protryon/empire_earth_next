@@ -51,5 +51,5 @@ window.fixture = async function ({age = 0, difficulty = 1, map = 0, seed = 2, du
     if (!duel && !classic) players[1].engine = setup.engines.indexOf("ageofai");
     const choices = [0, map, 3, age, 14-age, 23, 0, 1, difficulty, 3];
     const selection = {players, name:"Scout", color:0, choices, checks:[false, true, false, false, false]};
-    return {selection, seed, ...(duel ? {guest:{name:"Guest", color:1}} : {})};
+    return {selection, seed, ...(duel ? {guests:[{name:"Guest", color:1}]} : {})};
 };

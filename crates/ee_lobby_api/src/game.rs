@@ -145,7 +145,7 @@ pub struct CreateGame {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false, max_length = 32, write_only)]
     pub password: Option<String>,
-    #[schema(minimum = 2, maximum = 8)]
+    #[schema(minimum = 2, maximum = 16)]
     pub max_players: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
@@ -272,10 +272,10 @@ pub struct SlotPatch {
     #[schema(nullable = false)]
     pub computer_engine: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
+    #[schema(nullable = false, maximum = 8)]
     pub team: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
+    #[schema(nullable = false, maximum = 15)]
     pub color: Option<u8>,
     /// Null: back to the default civilization.
     #[serde(default, skip_serializing_if = "Option::is_none", with = "crate::patch::nullable")]
@@ -517,7 +517,11 @@ mod tests {
             settings: GameSettings::default(),
         };
         assert_eq!(game.validate(), Ok(()));
-        game.max_players = 9;
+        for max in [9, 15, 16] {
+            game.max_players = max;
+            assert_eq!(game.validate(), Ok(()));
+        }
+        game.max_players = 17;
         assert_eq!(game.validate().unwrap_err().field, "maxPlayers");
         game.max_players = 1;
         assert!(game.validate().is_err());

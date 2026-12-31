@@ -55,7 +55,7 @@ pub struct PocketConfig {
     pub host_name: String,
     /// The game's password; `None` or empty: none.
     pub password: Option<String>,
-    /// 2 to 8.
+    /// 2 to 16. Unused capacity is available to observers.
     pub max_players: u8,
     /// What a joiner's build, data and mods must match.
     pub identity: Identity,
@@ -73,7 +73,7 @@ impl Default for PocketConfig {
             game_name: "LAN game".to_owned(),
             host_name: "Host".to_owned(),
             password: None,
-            max_players: 8,
+            max_players: ee_lobby_api::validate::limits::MAX_PLAYERS_MAX,
             identity: Identity { build: String::new(), data: String::new(), mods: None },
             settings: GameSettings::default(),
             game_ports: GAME_PORTS,

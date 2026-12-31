@@ -25,8 +25,13 @@ async function main(url, out, expectedBuild) {
             host.click("lobby_create_ok"),
         ]);
         const {build} = create.postDataJSON().identity;
+        assert.equal(create.postDataJSON().maxPlayers, 16);
         if (expectedBuild) assert.equal(build, expectedBuild, "Browser and desktop lobby builds differ");
         await host.wait("ws_launch");
+        await host.click("ws_players_9_16");
+        await host.wait("ws_slot_kind_15");
+        await host.click("ws_players_1_8");
+        await host.wait("ws_slot_kind_1");
         console.log("Hosted a private game with", build);
         const guest = await player("Red");
         clients.push(guest);

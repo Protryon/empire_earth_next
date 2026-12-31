@@ -18,12 +18,13 @@ use super::backend::{LobbyAction, LobbyBackend, LobbyNotice, LobbyState};
 use super::service_backend::{map_action, map_notice, map_state, Local};
 
 /// The most players a LAN game takes (the staging screen's slots).
-pub const LAN_MAX_PLAYERS: u8 = 8;
+pub const LAN_MAX_PLAYERS: u8 = super::super::lobby_staging::MAX_PLAYER_SLOTS as u8;
 
 /// A LAN game to host, from the LAN screen's form.
 #[derive(Clone, PartialEq, Eq)]
 pub struct LanHostForm {
     pub game_name: String,
+    pub max_players: u8,
     /// Empty: open to all.
     pub password: String,
     /// The host's LAN name.
@@ -154,7 +155,7 @@ impl LanSession for LanBackend {
         self.name = form.player_name;
         let password = (!form.password.is_empty()).then_some(form.password);
         let game =
-            super::backend::HostGame { name: form.game_name, password, max_players: LAN_MAX_PLAYERS, skill: None };
+            super::backend::HostGame { name: form.game_name, password, max_players: form.max_players, skill: None };
         self.send(LobbyAction::HostGame(game));
     }
 

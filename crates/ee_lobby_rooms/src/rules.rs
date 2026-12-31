@@ -37,6 +37,21 @@ pub struct Joined {
 }
 
 impl Game {
+    /// In a new map an omitted color defaults to the seat index. A player
+    /// can have claimed that color before the seat was occupied.
+    fn color_owner(&self, index: usize, color: u8) -> Option<usize> {
+        self.slots.iter().enumerate().position(|(i, slot)| {
+            i != index
+                && matches!(slot.occupant, Occupant::Human(_) | Occupant::Computer)
+                && slot.color.unwrap_or(i as u8) == color
+        })
+    }
+
+    fn free_color(&self, index: usize) -> Option<u8> {
+        self.color_owner(index, index as u8)?;
+        (0..limits::SLOTS).find(|&color| self.color_owner(index, color).is_none())
+    }
+
     /// Why `member` may not join this game (in the order a player can do something about it last).
     pub fn join_refusal(&self, member: &Member, join: &JoinGame) -> Option<ProblemCode> {
         if self.phase != Phase::Staging {
@@ -133,9 +148,15 @@ impl Game {
             return Err(RoomError::with_detail(ProblemCode::Invalid, "startingCitizens: 1 to 20"));
         }
         if let Some(team) = patch.team {
+            if team > 8 {
+                return Err(RoomError::with_detail(ProblemCode::Invalid, "team: 0 to 8"));
+            }
             slot.team = team;
         }
         if let Some(color) = patch.color {
+            if color >= limits::SLOTS {
+                return Err(RoomError::with_detail(ProblemCode::Invalid, "color: 0 to 15"));
+            }
             slot.color = Some(color);
         }
         if let Some(difficulty) = patch.computer_difficulty {
@@ -149,6 +170,20 @@ impl Game {
         }
         if let Some(citizens) = patch.starting_citizens {
             slot.starting_citizens = Some(citizens);
+        }
+        if self.settings.mode != Some(ee_lobby_api::GameMode::SavedGame)
+            && matches!(slot.occupant, Occupant::Human(_) | Occupant::Computer)
+        {
+            if let Some(owner) = patch.color.and_then(|color| self.color_owner(index, color)) {
+                if !host {
+                    return Err(RoomError::with_detail(ProblemCode::Invalid, "color: already taken"));
+                }
+                // A host can swap two players' colors even in a full room.
+                let previous = self.slots[index].color.or_else(|| self.free_color(index)).unwrap_or(index as u8);
+                self.slots[owner].color = Some(previous);
+            } else if slot.color.is_none() {
+                slot.color = self.free_color(index);
+            }
         }
         self.slots[index] = slot;
         Ok(())
@@ -268,6 +303,7 @@ impl Games {
         out.place(&joiner, Some(GamePlace::Staging(game.clone())));
         let id = joiner.id.clone();
         let occupant = if join.observer { Occupant::Observer(joiner) } else { Occupant::Human(joiner) };
+        let color = if join.observer { None } else { current.free_color(index) };
         let slot = &mut current.slots[index];
         match std::mem::replace(&mut slot.occupant, Occupant::Open) {
             // a saved game's seat keeps its team and colour, and is kept for the player again when they leave
@@ -276,7 +312,10 @@ impl Games {
                 slot.reserved = Some(name);
                 slot.ready = false;
             }
-            _ => *slot = SlotState::new(occupant),
+            _ => {
+                *slot = SlotState::new(occupant);
+                slot.color = color;
+            }
         }
         current.slots[index].has_files = !current.files_needed();
         self.member_of.insert(id, game.clone());

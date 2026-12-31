@@ -167,6 +167,11 @@ pub trait ChatHost {
 }
 
 pub(crate) trait StatusHost: FormHost {
+    /// The live form provides one icon for each bit in the lag status.
+    fn lag_icon_count(&self) -> u8 {
+        u16::BITS as u8
+    }
+
     /// Winner handles and seconds left for the teams with a countdown.
     fn wonder_countdowns(&mut self, world: &mut World) -> Vec<(PlayerHandle, u32)>;
 }
@@ -668,11 +673,11 @@ pub(crate) fn refresh_status(h: &mut impl StatusHost, world: &mut World) {
         h.set_elapsed(0);
     }
     let mask = h.lag_status(world);
-    for bit in 0..8u8 {
+    for bit in 0..h.lag_icon_count() {
         let icon = Control::LagIcon(bit.into());
         let lagging = mask & (1 << bit) != 0;
         if lagging {
-            h.color_lag_icon(icon, PlayerId::new(bit + 1).expect("one of the eight players"), world);
+            h.color_lag_icon(icon, PlayerId::new(bit + 1).expect("a playing seat"), world);
         }
         h.set_shown(icon, lagging);
     }

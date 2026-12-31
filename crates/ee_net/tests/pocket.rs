@@ -231,6 +231,42 @@ async fn names_passwords_and_what_is_not_served() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sixteen_people_join_ready_and_launch_on_lan() {
+    let max_players = PocketConfig::default().max_players;
+    assert_eq!(max_players, 16);
+    let (lobby, host) = start(PocketConfig { max_players, ..config() });
+    let game = lobby.game_id().clone();
+    let mut players = vec![host];
+    for peer in 1..16 {
+        players.push(joined(&lobby, &format!("Player{peer}")).await);
+    }
+    assert_eq!(client(&lobby).lan_join("Overflow", None).await.unwrap_err().code(), Some(ProblemCode::GameFull));
+    let staging = players[15].staging(&game).await.unwrap();
+    assert_eq!((staging.game.players, staging.game.max_players), (16, 16));
+    assert!(staging.slots.iter().all(|slot| slot.kind == ee_lobby_api::SlotKind::Human));
+    let mut streams = Vec::new();
+    for player in &players {
+        streams.push(live(player, &game).await);
+    }
+    for player in &players[1..15] {
+        player.set_ready(&game, true).await.unwrap();
+    }
+    assert_eq!(players[0].launch_game(&game).await.unwrap_err().code(), Some(ProblemCode::NotReady));
+    players[15].set_ready(&game, true).await.unwrap();
+    players[0].launch_game(&game).await.unwrap();
+    for (peer, events) in streams.iter_mut().enumerate() {
+        let launch = next_event(events, |event| match event {
+            Event::Launch(launch) => Some(launch.launch.clone()),
+            _ => None,
+        })
+        .await;
+        assert_eq!(launch.game_id, game);
+        assert_eq!(usize::from(launch.peer), peer);
+        assert_eq!(launch.direct().unwrap().game_port, 40334);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ready_and_launch_give_every_player_the_hosts_address() {
     let (lobby, host) = start(config());
     let game = lobby.game_id().clone();

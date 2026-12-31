@@ -55,6 +55,26 @@ pub(super) fn entry(list: &[String], idx: usize) -> &str {
 }
 
 impl Snapshot {
+    pub(super) fn paged_rows(&self) -> usize {
+        let observers = if self.observers.len() > INLINE_OBSERVER_ROWS { self.observers.len() } else { 0 };
+        (self.slots.len() + observers).min(MAX_PLAYER_SLOTS)
+    }
+
+    /// Show the joining player's own seat when opening a room.
+    pub(super) fn local_page(&self) -> usize {
+        if let Some(index) = self.slots.iter().position(|slot| slot.kind.is_local()) {
+            return index / PLAYER_ROWS;
+        }
+        if self.observers.len() > INLINE_OBSERVER_ROWS {
+            if let Some(index) =
+                self.observers.iter().position(|slot| matches!(slot.kind, ObserverKind::Human { is_local: true, .. }))
+            {
+                return (self.slots.len() + index) / PLAYER_ROWS;
+            }
+        }
+        0
+    }
+
     pub(super) fn roster(&self) -> impl Iterator<Item = WhisperTarget> + '_ {
         let players = self.slots.iter().filter_map(|slot| match &slot.kind {
             SlotKind::Human { player_id, name, .. } => Some((*player_id, name)),
@@ -91,13 +111,13 @@ impl Snapshot {
     /// Builds a [`Snapshot`] by querying `host`.
     pub fn read(host: &mut impl LobbyStagingHost) -> Snapshot {
         let mut slots = host.slots();
-        while slots.len() < MAX_PLAYER_SLOTS {
+        let mut observers = host.observers();
+        observers.truncate(MAX_PLAYER_SLOTS);
+        let capacity = MAX_PLAYER_SLOTS - observers.len();
+        while slots.len() < capacity {
             slots.push(PlayerSlot::open(slots.len() as u8));
         }
-        slots.truncate(MAX_PLAYER_SLOTS);
-
-        let mut observers = host.observers();
-        observers.truncate(MAX_OBSERVER_SLOTS);
+        slots.truncate(capacity);
 
         Snapshot {
             texts: host.texts(),

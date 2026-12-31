@@ -29,7 +29,10 @@ async function load({ start, resume, revision, seat, translation }) {
         throw Error("The game was updated. Refresh the page before starting this match.");
     }
     const { assets, parts } = config;
-    if (seat !== undefined && ((seat !== 0 && seat !== 1) || resume)) throw Error("Invalid duel seat");
+    if (seat !== undefined && (resume || !Number.isInteger(seat) || !Array.isArray(start?.guests)
+        || start.guests.length < 1 || start.guests.length > 15 || seat < 0 || seat > start.guests.length)) {
+        throw Error("Invalid multiplayer seat");
+    }
     const base = new URL(assets, location.href);
     const total = parts.reduce((n, p) => n + p.bytes, 0);
     let loaded = 0;

@@ -32,6 +32,12 @@ impl LobbyDialogsScreen {
                 }
                 Vec::new()
             }
+            (LobbyDialog::CreateGame { form, .. }, Message::SetCapacity(capacity)) => {
+                if form.capacity.is_some() && form.crossplay != Some(true) {
+                    form.capacity = Some(capacity);
+                }
+                Vec::new()
+            }
             (LobbyDialog::CreateGame { .. }, Message::ToggleGameSkills) => {
                 self.skills_open = !self.skills_open;
                 Vec::new()

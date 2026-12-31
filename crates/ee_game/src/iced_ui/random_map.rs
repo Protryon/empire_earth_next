@@ -1,5 +1,5 @@
 //! The single-player Random Map Setup screen (form 26, `multi_single_setup_screen_lobby` when `!multiplayer`)
-//! in iced: the Caesar battle background, title, 8 player rows (name/type, team, color swatch, citizens, AI engine),
+//! in iced: the Caesar battle background, title, pages of player rows (name/type, team, color, citizens, AI engine),
 //! the Game Options panel (Game Type, 10 option combo boxes, 5 checkboxes), and the Start Game / Cancel buttons.
 //!
 //! The graphics thread emits typed setup commands for the UI thread,
@@ -27,33 +27,43 @@ pub use crate::lobby::setup::Command as Action;
 use crate::lobby::setup::{Choice, Flag, Seat};
 pub use ee_data::player::PlayerKind;
 
-/// Number of player rows shown on the Random Map Setup screen (`lobby.rs`: `slot < 8`).
-pub const VISIBLE_SLOTS: usize = Seat::COUNT;
+/// The same eight rows on both pages. A command always carries the absolute seat.
+pub const VISIBLE_SLOTS: usize = 8;
 
 const TITLE_COLOR: Color = Color::from_rgb8(130, 20, 0);
 const BOX_BG: Color = Color::BLACK;
 const BOX_READONLY_BG: Color = Color::from_rgba8(0, 0, 0, 0.5);
 const BOX_HOVER_BORDER: Color = Color::from_rgb8(236, 201, 8);
 
-/// Probe keys for the 8 player slots (static strings for [`ProbeWrap`]).
-const TYPE_KEYS: [&str; VISIBLE_SLOTS] = [
-    "player_type_0",
-    "player_type_1",
-    "player_type_2",
-    "player_type_3",
-    "player_type_4",
-    "player_type_5",
-    "player_type_6",
-    "player_type_7",
-];
-const TEAM_KEYS: [&str; VISIBLE_SLOTS] =
-    ["team_0", "team_1", "team_2", "team_3", "team_4", "team_5", "team_6", "team_7"];
-const COLOR_KEYS: [&str; VISIBLE_SLOTS] =
-    ["color_0", "color_1", "color_2", "color_3", "color_4", "color_5", "color_6", "color_7"];
-const CITIZENS_KEYS: [&str; VISIBLE_SLOTS] =
-    ["citizens_0", "citizens_1", "citizens_2", "citizens_3", "citizens_4", "citizens_5", "citizens_6", "citizens_7"];
-const ENGINE_KEYS: [&str; VISIBLE_SLOTS] =
-    ["engine_0", "engine_1", "engine_2", "engine_3", "engine_4", "engine_5", "engine_6", "engine_7"];
+/// Stable probe names even when a different set of seats occupies the same rows.
+macro_rules! seat_keys {
+    ($prefix:literal) => {
+        [
+            concat!($prefix, "_0"),
+            concat!($prefix, "_1"),
+            concat!($prefix, "_2"),
+            concat!($prefix, "_3"),
+            concat!($prefix, "_4"),
+            concat!($prefix, "_5"),
+            concat!($prefix, "_6"),
+            concat!($prefix, "_7"),
+            concat!($prefix, "_8"),
+            concat!($prefix, "_9"),
+            concat!($prefix, "_10"),
+            concat!($prefix, "_11"),
+            concat!($prefix, "_12"),
+            concat!($prefix, "_13"),
+            concat!($prefix, "_14"),
+            concat!($prefix, "_15"),
+        ]
+    };
+}
+pub(super) use seat_keys;
+const TYPE_KEYS: [&str; Seat::COUNT] = seat_keys!("player_type");
+const TEAM_KEYS: [&str; Seat::COUNT] = seat_keys!("team");
+const COLOR_KEYS: [&str; Seat::COUNT] = seat_keys!("color");
+const CITIZENS_KEYS: [&str; Seat::COUNT] = seat_keys!("citizens");
+const ENGINE_KEYS: [&str; Seat::COUNT] = seat_keys!("engine");
 
 /// Metadata for one Game Options combo box (in toolkit control order).
 #[derive(Clone, Copy, Debug)]
@@ -189,7 +199,7 @@ pub const CANCEL_RECT: [f32; 4] = [790.0, 710.0, 990.0, 750.0];
 
 /// Top and bottom of a player row in the design.
 pub fn row_y(seat: Seat) -> (f32, f32) {
-    let top = 80.0 + seat.index() as f32 * 30.0;
+    let top = 80.0 + (seat.place() % VISIBLE_SLOTS) as f32 * 30.0;
     let bottom = top + 20.0;
     (top, bottom)
 }
@@ -332,15 +342,23 @@ pub(crate) fn player_rgb(color_index: u32) -> [u8; 3] {
     }
     #[cfg(test)]
     {
-        let palette: [[u8; 3]; 8] = [
+        let palette: [[u8; 3]; Seat::COUNT] = [
             [0, 0, 255],
             [255, 0, 0],
             [255, 255, 0],
-            [0, 180, 0],
-            [255, 128, 0],
-            [0, 220, 220],
-            [180, 0, 220],
-            [180, 180, 180],
+            [225, 0, 225],
+            [255, 153, 17],
+            [0, 170, 0],
+            [0, 255, 255],
+            [156, 0, 0],
+            [80, 80, 80],
+            [111, 0, 111],
+            [170, 170, 170],
+            [210, 210, 210],
+            [255, 255, 128],
+            [158, 226, 0],
+            [128, 128, 255],
+            [255, 145, 200],
         ];
         palette[(color_index as usize) % palette.len()]
     }
@@ -352,6 +370,25 @@ fn option_place(choice: Choice) -> Option<usize> {
 }
 
 impl Snapshot {
+    /// As in gamecpp::state::create_new, reserve human colors first, then assign
+    /// the remaining colors to occupied seats in order. Closed rows use none.
+    pub fn assign_computer_colors(&mut self, colors: [[u8; 3]; Seat::COUNT]) {
+        if self.slots.len() <= VISIBLE_SLOTS {
+            return;
+        }
+        let mut palette = colors.map(Some);
+        for slot in self.slots.iter().filter(|slot| slot.kind == PlayerKind::Human) {
+            if let Some(color) = palette.iter_mut().find(|color| **color == Some(slot.color_rgb)) {
+                *color = None;
+            }
+        }
+        let assigned =
+            self.slots.iter_mut().filter(|slot| matches!(slot.kind, PlayerKind::Computer | PlayerKind::Observer));
+        for (slot, rgb) in assigned.zip(palette.into_iter().flatten()) {
+            slot.color_rgb = rgb;
+        }
+    }
+
     /// The line a combo box shows.
     pub fn selected(&self, choice: Choice) -> Option<usize> {
         let slot = |seat: Seat| self.slots.get(seat.place());
@@ -408,6 +445,8 @@ impl Snapshot {
                     return None;
                 }
                 row.set_kind(TypeMenu::Free.kind_of(line)?, &self.player_type_options);
+                #[cfg(not(target_os = "unknown"))]
+                self.assign_computer_colors(std::array::from_fn(|i| player_rgb(i as u32)));
             }
             _ => {}
         }
@@ -482,7 +521,7 @@ impl Snapshot {
         }
     }
 
-    /// Reads all localized strings, option lists, current option values, and the 8 player slots from `host`.
+    /// Reads all localized strings, option lists, current option values, and both pages of seats from `host`.
     #[cfg(not(target_os = "unknown"))]
     pub fn read(host: &mut impl SetupValues, sim_world: &ee_sim::World) -> Snapshot {
         Self::read_with_engines(host, sim_world, host.engine_choices())
@@ -499,7 +538,7 @@ impl Snapshot {
         let player_type_options = Self::player_types(|id| utf8(host.string(id)));
         let engine_options: Vec<String> = engines.iter().map(|&choice| utf8(host.engine_name(choice))).collect();
 
-        let mut slots = Vec::with_capacity(VISIBLE_SLOTS);
+        let mut slots = Vec::with_capacity(Seat::COUNT);
         for seat in Seat::all() {
             let p = host.player(LobbySource::Lobby, seat.into(), sim_world);
             let kind = p.r.kind;
@@ -605,7 +644,10 @@ impl Snapshot {
             (speeds, o.speed as usize),
         ];
         let check_values = [o.reveal_map, o.custom_civs, o.lock_teams, o.lock_speed, o.cheat_codes];
-        Self::from_options(|id| utf8(host.string(id)), slots, engine_options, combo_data, check_values)
+        let mut snapshot =
+            Self::from_options(|id| utf8(host.string(id)), slots, engine_options, combo_data, check_values);
+        snapshot.assign_computer_colors(std::array::from_fn(|i| player_rgb(i as u32)));
+        snapshot
     }
 }
 
@@ -657,6 +699,8 @@ impl Assets {
 /// Messages produced by Random Map Setup widgets.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Message {
+    /// Display a different page without touching any of the seat assignments.
+    PlayerPage(usize),
     /// Start Game button clicked (control 10).
     StartGame,
     /// Cancel button clicked (control 11).
@@ -675,6 +719,7 @@ pub enum Message {
 pub struct RandomMap {
     assets: Assets,
     snapshot: Snapshot,
+    player_page: usize,
     open_combo: Option<Choice>,
     /// The toolkit's fonts for the labels (`toolkit_text`).
     fonts: FontCache,
@@ -775,17 +820,22 @@ impl RandomMap {
     }
 
     pub fn new(assets: Assets, snapshot: Snapshot) -> RandomMap {
-        RandomMap { assets, snapshot, open_combo: None, fonts: FontCache::default() }
+        RandomMap { assets, snapshot, player_page: 0, open_combo: None, fonts: FontCache::default() }
     }
 
     /// Resets the screen with a fresh snapshot when (re)opened.
     pub fn set_snapshot(&mut self, snapshot: Snapshot) {
         self.snapshot = snapshot;
+        self.player_page = 0;
         self.open_combo = None;
     }
 
     /// Updates live lobby data without disturbing an open dropdown.
     pub fn refresh_snapshot(&mut self, snapshot: Snapshot) {
+        if self.player_page >= snapshot.slots.len().div_ceil(VISIBLE_SLOTS) {
+            self.set_snapshot(snapshot);
+            return;
+        }
         self.snapshot = snapshot;
     }
 
@@ -799,6 +849,13 @@ impl RandomMap {
 
     pub fn update(&mut self, message: Message) -> Option<Action> {
         match message {
+            Message::PlayerPage(page) => {
+                if page < self.snapshot.slots.len().div_ceil(VISIBLE_SLOTS) {
+                    self.open_combo = None;
+                    self.player_page = page;
+                }
+                None
+            }
             Message::StartGame => {
                 self.open_combo = None;
                 Some(Action::Start)
@@ -1001,7 +1058,7 @@ impl RandomMap {
         ));
         let cancel_r = theme::scale_rect(CANCEL_RECT, size);
         layers.push(theme::place(
-            FlatButton::new(btn_skin, "cancel", self.snapshot.cancel_label.clone())
+            FlatButton::new(btn_skin.clone(), "cancel", self.snapshot.cancel_label.clone())
                 .placed_label(tk.button(
                     &self.snapshot.cancel_label,
                     cancel_r,
@@ -1016,8 +1073,25 @@ impl RandomMap {
             Length::Fixed(cancel_r.height),
         ));
 
-        // Controls 30..37: Player Name / Type combos (slot 0 is read-only name box in SP)
-        for slot in &self.snapshot.slots {
+        let slots = self.snapshot.slots.chunks(VISIBLE_SLOTS).nth(self.player_page).unwrap_or_default();
+        let paged = self.snapshot.slots.len() > VISIBLE_SLOTS;
+        // Controls 30..45: Player Name / Type combos (slot 0 is read-only name box in SP)
+        for slot in slots {
+            if paged {
+                let (top, bottom) = row_y(slot.seat);
+                let number = theme::scale_rect([24.0, top, 54.0, bottom], size);
+                let text = (slot.seat.index() + 1).to_string();
+                let label =
+                    tk.label(&text, number, self.font(Control::Players), 0.0, Align::Center, false, Color::WHITE);
+                let badge = Stack::new().push(BevelRect::new(BOX_READONLY_BG, 1.0, false)).push(placed(label));
+                layers.push(theme::place(
+                    badge,
+                    number.x,
+                    number.y,
+                    Length::Fixed(number.width),
+                    Length::Fixed(number.height),
+                ));
+            }
             let r = player_type_rect(slot.seat, size);
             if slot.is_local {
                 let box_el = Stack::new()
@@ -1033,8 +1107,8 @@ impl RandomMap {
             }
         }
 
-        // Controls 62..69: Team combos
-        for slot in &self.snapshot.slots {
+        // Controls 62..77: Team combos
+        for slot in slots {
             if !slot.show_team {
                 continue;
             }
@@ -1044,13 +1118,18 @@ impl RandomMap {
             layers.push(theme::place(combo, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
         }
 
-        // Controls 78..85: Player color swatch buttons (2px raised bevel matching toolkit)
-        for slot in &self.snapshot.slots {
-            if !slot.show_color {
-                continue;
-            }
+        // Controls 78..93: only the human can change color. Computer swatches
+        // show the game's automatic assignments without providing a button.
+        for slot in slots {
             let r = color_rect(slot.seat, size);
             let [cr, cg, cb] = slot.color_rgb;
+            if !slot.show_color {
+                if paged && slot.kind == PlayerKind::Computer {
+                    let swatch = BevelRect::new(Color::from_rgb8(cr, cg, cb), 1.0, false);
+                    layers.push(theme::place(swatch, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
+                }
+                continue;
+            }
             let swatch = button(BevelRect::new(Color::from_rgb8(cr, cg, cb), 2.0, true))
                 .on_press(Message::CycleColor { seat: slot.seat, back: false })
                 .padding(0)
@@ -1071,8 +1150,8 @@ impl RandomMap {
             layers.push(theme::place(probed, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
         }
 
-        // Controls 126..133: Citizens combos
-        for slot in &self.snapshot.slots {
+        // Controls 126..141: Citizens combos
+        for slot in slots {
             if !slot.show_citizens {
                 continue;
             }
@@ -1169,8 +1248,8 @@ impl RandomMap {
             layers.push(theme::place(probed, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
         }
 
-        // Controls 275..282: AI Engine combos
-        for slot in &self.snapshot.slots {
+        // Controls 275..290: AI Engine combos
+        for slot in slots {
             if !slot.show_engine {
                 continue;
             }
@@ -1178,6 +1257,27 @@ impl RandomMap {
             let val = self.snapshot.engine_options.get(slot.engine).cloned().unwrap_or_default();
             let combo = self.combo_box(Choice::Engine(slot.seat), ENGINE_KEYS[slot.seat.place()], val, r, size);
             layers.push(theme::place(combo, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
+        }
+
+        if paged {
+            let pages = [("players_1_8", [60.0, 326.0, 279.0, 362.0]), ("players_9_16", [290.0, 326.0, 509.0, 362.0])];
+            for (page, (key, rect)) in pages.into_iter().enumerate() {
+                let r = theme::scale_rect(rect, size);
+                let first = page * VISIBLE_SLOTS;
+                let last = (first + VISIBLE_SLOTS).min(self.snapshot.slots.len());
+                let label = format!("{} {}–{}", self.snapshot.header_players, first + 1, last);
+                let mut skin = btn_skin.clone();
+                if page == self.player_page {
+                    skin.text_color = BOX_HOVER_BORDER;
+                    skin.background = Color::from_rgba(0.0, 0.0, 0.0, 0.8);
+                }
+                let text = tk.button(&label, r, self.font(Control::StartGame), 2.0, skin.text_color);
+                let mut tab = FlatButton::new(skin, key, label).placed_label(text);
+                if page != self.player_page {
+                    tab = tab.on_press(Message::PlayerPage(page));
+                }
+                layers.push(theme::place(tab, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
+            }
         }
 
         // Floating dropdown popup on top of everything when a combo box is open

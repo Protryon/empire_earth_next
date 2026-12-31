@@ -529,6 +529,8 @@ impl BrowserUi {
                     Command::Start => return Some(self.new_game()),
                     Command::Select { .. } | Command::Set { .. } => {
                         self.setup.snapshot.clone_from(forms.setup.snapshot());
+                        self.setup.snapshot.assign_computer_colors(self.setup.colors);
+                        forms.setup.refresh_snapshot(self.setup.snapshot.clone());
                     }
                     Command::CycleColor { seat, back } => {
                         if seat.place() == 0 {

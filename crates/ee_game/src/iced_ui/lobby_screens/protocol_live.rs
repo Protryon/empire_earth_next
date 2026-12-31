@@ -87,6 +87,16 @@ pub(in super::super) fn poll() {
                 for line in outgoing {
                     use crate::iced_ui::chat_input::MatchLine;
                     match line {
+                        MatchLine::Selected { text, peers, local, humans } => {
+                            for to in service.lobby.state().match_recipients(peers, local, humans) {
+                                service
+                                    .lobby
+                                    .backend_mut()
+                                    .send(super::backend::LobbyAction::Whisper { to, text: text.clone() });
+                            }
+                            let name = service.lobby.state().my_name().unwrap_or_default().to_owned();
+                            session.chat.lock().incoming.push((name, text, true));
+                        }
                         MatchLine::Local(text) => {
                             let name = service.lobby.state().my_name().unwrap_or_default().to_owned();
                             session.chat.lock().incoming.push((name, text, true));

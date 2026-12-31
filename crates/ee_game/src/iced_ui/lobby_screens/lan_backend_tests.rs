@@ -45,7 +45,7 @@ fn actions() {
     let local = Local { identity: Some(identity()), ..Local::default() };
     let map = |action| map_lan_action(action, &state, &local, "Max");
 
-    let host = HostGame { name: "Friday".into(), password: Some(String::new()), max_players: 12, skill: None };
+    let host = HostGame { name: "Friday".into(), password: Some(String::new()), max_players: 17, skill: None };
     match map(LobbyAction::HostGame(host)) {
         Some(service::LobbyAction::HostLan(host)) => {
             assert_eq!((host.game_name.as_str(), host.name.as_str()), ("Friday", "Max"));
@@ -131,6 +131,7 @@ fn a_hosted_lan_game_joined_on_the_staging_screen_and_launched_direct() {
 
     host.backend_mut().host(LanHostForm {
         game_name: "Friday".into(),
+        max_players: 16,
         password: String::new(),
         player_name: "Max".into(),
     });
@@ -178,6 +179,7 @@ fn a_protected_game_asks_for_its_password_and_a_saved_game_reaches_the_joiner() 
     let mut launches = Vec::new();
     host.backend_mut().host(LanHostForm {
         game_name: "Locked".into(),
+        max_players: 8,
         password: "pw".into(),
         player_name: "Max".into(),
     });
@@ -227,7 +229,7 @@ fn a_protected_game_asks_for_its_password_and_a_saved_game_reaches_the_joiner() 
     use ee_lobby_api::SlotKind as K;
     assert_eq!(
         seats,
-        [(K::Human, 1, Some(3)), (K::Human, 2, Some(5)), (K::Computer, 2, None), (K::Closed, 0, None)],
+        [(K::Human, 1, Some(3)), (K::Human, 2, Some(5)), (K::Computer, 2, Some(0)), (K::Closed, 0, None)],
         "the seated players keep their slots with their saved teams and colours, the others fill the free ones"
     );
     let snapshot = bob.staging_snapshot(Default::default(), Vec::new(), Vec::new()).unwrap();

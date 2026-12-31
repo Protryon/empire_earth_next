@@ -233,7 +233,7 @@ fn the_host_form_hosts_by_name_and_password() {
     assert_eq!(s.create_form().password.len(), MAX_PASSWORD);
     assert_eq!(
         s.update(Message::ConfirmCreateGame),
-        vec![Action::HostGame { name: "Battle of Zama".into(), password: "p".repeat(MAX_PASSWORD) }]
+        vec![Action::HostGame { name: "Battle of Zama".into(), password: "p".repeat(MAX_PASSWORD), max_players: 16 }]
     );
     assert_eq!(s.mode(), ViewMode::Browser);
     s.update(Message::OpenCreateModal);
@@ -317,7 +317,20 @@ fn the_forms_send_their_messages() {
     let msgs: Vec<Message> = ui.into_messages().collect();
     assert_eq!(msgs, vec![Message::ConfirmCreateGame, Message::CancelCreateGame]);
     let keys = probe_keys(&s);
-    assert!(keys.ends_with(&["lan_create_name", "lan_create_password", "lan_create_confirm", "lan_create_cancel"]));
+    assert!(keys.ends_with(&[
+        "lan_create_name",
+        "lan_create_password",
+        "lan_create_8",
+        "lan_create_16",
+        "lan_create_confirm",
+        "lan_create_cancel"
+    ]));
+    assert_eq!(s.create_form().capacity.players(), 16);
+    let mut ui = simulator(&s);
+    ui.click("8").expect("eight-player LAN room");
+    assert_eq!(ui.into_messages().collect::<Vec<_>>(), [Message::SetCapacity(PlayerCapacity::Eight)]);
+    s.update(Message::SetCapacity(PlayerCapacity::Eight));
+    assert!(matches!(s.update(Message::ConfirmCreateGame).as_slice(), [Action::HostGame { max_players: 8, .. }]));
 
     let mut p = LanLobbyScreen::new(Assets::synthetic(), browser());
     p.update(Message::SelectGame(key(11)));

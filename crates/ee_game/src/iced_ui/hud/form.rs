@@ -72,7 +72,7 @@ pub enum ControlRole {
     MiniMap,
     /// Selected-units icon strip (`222`, `EEUICUnitIconBar`).
     UnitIconBar,
-    /// Static/dynamic bitmap (`223, 245..=252`).
+    /// Static/dynamic bitmap (portrait and both rows of lag icons).
     Bitmap,
 }
 
@@ -352,6 +352,21 @@ impl Form11Db {
                 fit_text: csv_col(&ch, row, "mFitRectToText") == "1",
                 blocks_world_clicks: blocks_world_clicks(control, role),
             });
+        }
+        // The database supplies one row of eight. Repeat the same artwork
+        // immediately below it for players 9..16, respecting the current skin.
+        for i in 0..8 {
+            let Some(mut icon) = controls.iter().find(|c| c.control == Control::LagIcon(i)).cloned() else {
+                continue;
+            };
+            icon.control = Control::LagIcon(i + 8);
+            if !controls.iter().any(|c| c.control == icon.control) {
+                let pitch = (icon.rect_frac[3] - icon.rect_frac[1]) * 1.1;
+                icon.rect_frac[1] += pitch;
+                icon.rect_frac[3] += pitch;
+                icon.default_visible = false;
+                controls.push(icon);
+            }
         }
         controls.sort_by_key(|c| c.control);
         if backgrounds.is_empty() || controls.is_empty() {

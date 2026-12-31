@@ -41,26 +41,39 @@ fn configure(world: &mut World, start: &NewGame) -> Result<(), String> {
     single_player(world);
     let settings = &start.selection;
     let setup = Defaults::read(world);
-    let view = setup.apply(settings).ok_or("Invalid game settings")?;
-    let guest = start.guest.as_ref();
-    // The setup represents the second human by an occupied opponent row.
-    // Promote it before creating either player, so no AI logic runs for it.
-    if let Some(guest) = guest {
-        if guest.name.len() > 128
+    let guests = &start.guests;
+    let view = if guests.is_empty() { setup.apply(settings) } else { setup.apply_network(settings) }
+        .ok_or("Invalid game settings")?;
+    let levels = &start.computer_difficulties;
+    let ai_colors = &start.computer_colors;
+    if guests.len() >= view.slots.len()
+        || settings.color as usize >= setup.colors.len()
+        || !levels.is_empty() && (guests.is_empty() || levels.len() != view.slots.len())
+        || !ai_colors.is_empty() && (guests.is_empty() || ai_colors.len() != view.slots.len())
+    {
+        return Err("Invalid network setup".into());
+    }
+    // Each occupied guest row is promoted before any computer is initialized.
+    // Closed rows never consume a peer, and everyone uses the host's perspective
+    // for generating the map. Only the presentation follows the local peer.
+    let mut colors = vec![settings.color];
+    for (guest, row) in guests.iter().zip(&view.slots[1..]) {
+        if guest.name.is_empty()
+            || guest.name.len() > 128
             || guest.name.contains(char::is_control)
             || guest.color as usize >= setup.colors.len()
-            || guest.color == settings.color
-            || view.slots[1].kind != PlayerKind::Computer
-            || view.slots[2..].iter().any(|p| p.kind == PlayerKind::Computer)
+            || colors.contains(&guest.color)
+            || row.kind != PlayerKind::Computer
         {
-            return Err("Invalid duel seats".into());
+            return Err("Invalid network seats".into());
         }
+        colors.push(guest.color);
     }
     view.check_start().map_err(|e| format!("Invalid player setup: {e:?}"))?;
     lobby_form::apply_rules(settings, world);
     let engines = crate::cp_engine::EngineMenu::new(crate::cp_engine::ais());
     for (i, (p, slot)) in view.slots.iter().zip(&mut world.lobby_options.players).enumerate() {
-        let opponent = guest.filter(|_| i == 1);
+        let opponent = i.checked_sub(1).and_then(|index| guests.get(index));
         let kind = if opponent.is_some() { PlayerKind::Human } else { p.kind };
         slot.fields.set_kind(kind);
         slot.fields.is_ready = matches!(kind, PlayerKind::Human | PlayerKind::Computer);
@@ -71,6 +84,19 @@ fn configure(world: &mut World, start: &NewGame) -> Result<(), String> {
         }
         if let Some(other) = opponent {
             slot.fields.color = other.color;
+        }
+        if let Some(color) = ai_colors.get(i).copied().flatten().map(u32::from) {
+            if kind != PlayerKind::Computer || color as usize >= setup.colors.len() || colors.contains(&color) {
+                return Err("Invalid computer color".into());
+            }
+            slot.fields.color = color;
+            colors.push(color);
+        }
+        if let Some(level) = levels.get(i).copied().flatten() {
+            if kind != PlayerKind::Computer || level > 3 {
+                return Err("Invalid computer difficulty".into());
+            }
+            slot.fields.computer_difficulty = Some(level);
         }
         if kind == PlayerKind::Computer {
             slot.fields.engine = *engines.choices.get(p.engine).ok_or("Unavailable AI")?;
@@ -209,8 +235,8 @@ pub fn open(
     language: Option<&str>,
 ) -> Result<Game, String> {
     if (start.is_none() && checkpoint.is_none())
-        || seat.is_some() != start.is_some_and(|s| s.guest.is_some())
-        || seat.is_some_and(|i| i > 1 || checkpoint.is_some())
+        || seat.is_some() != start.is_some_and(|s| !s.guests.is_empty())
+        || seat.is_some_and(|i| start.is_none_or(|s| usize::from(i) > s.guests.len()) || checkpoint.is_some())
     {
         return Err("Invalid seat or saved game".into());
     }

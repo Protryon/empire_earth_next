@@ -164,11 +164,11 @@ fn join_a_found_game_or_a_saved_address_by_the_lan_name() {
 #[test]
 fn host_from_the_form_and_the_other_actions() {
     let mut lan = lan(Vec::new());
-    let host = lan_lobby::Action::HostGame { name: "Friday".into(), password: "pw".into() };
+    let host = lan_lobby::Action::HostGame { name: "Friday".into(), password: "pw".into(), max_players: 8 };
     assert_eq!(lan.action(host, "Max"), LanCommand::None);
     assert_eq!(
         lan.backend().hosted,
-        [LanHostForm { game_name: "Friday".into(), password: "pw".into(), player_name: "Max".into() }]
+        [LanHostForm { game_name: "Friday".into(), password: "pw".into(), player_name: "Max".into(), max_players: 8 }]
     );
     assert_eq!(lan.action(lan_lobby::Action::RefreshGames, "Max"), LanCommand::Refresh);
     let tab = lan_lobby::Action::SelectTab(LanTab::DirectConnect);

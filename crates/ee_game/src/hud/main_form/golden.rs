@@ -325,6 +325,11 @@ impl<T: Trace> ChatHost for T {
 }
 
 impl<T: Trace> StatusHost for T {
+    fn lag_icon_count(&self) -> u8 {
+        // The recorded form only had one row of eight lag icons.
+        8
+    }
+
     fn wonder_countdowns(&mut self, _: &mut World) -> Vec<(PlayerHandle, u32)> {
         // The recording queried each team separately, including those without a winner.
         let teams = self.a(Op::NumTeams, 0) as u32;

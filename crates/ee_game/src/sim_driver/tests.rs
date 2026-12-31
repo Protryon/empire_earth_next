@@ -156,7 +156,7 @@ fn a_games_line() {
     assert_eq!(g.sample_seconds, 10.0);
     assert_eq!(game_of_line("# a comment", 0, &base, &mut |_| {}), Ok(None));
     assert_eq!(game_of_line("", 0, &base, &mut |_| {}), Ok(None));
-    assert_eq!(game_of_line("--ai 9", 0, &base, &mut |_| {}), Err("an option is out of range".into()));
+    assert_eq!(game_of_line("--ai 16", 0, &base, &mut |_| {}), Err("an option is out of range".into()));
     assert_eq!(
         game_of_line("--pt-rate 9", 0, &base, &mut |_| {}),
         Err("--pt-rate is not a game's option (--help)".into())
@@ -165,6 +165,32 @@ fn a_games_line() {
     let g = game_of_line("--out dir", 0, &base, &mut |d| made.push(d.to_string())).unwrap().unwrap();
     assert_eq!(made.len(), 1);
     assert!(g.report.ends_with("report.json") && g.trace.ends_with("trace.txt") && g.err.ends_with("err.txt"));
+}
+
+#[test]
+fn a_full_random_map_has_fifteen_opponents_and_a_local_seat() {
+    let mut o = Options::default();
+    let result = parse_command_line(
+        &s(&["--ai", "15", "--local-ai", "classic", "--engine", "classic,ageofai"]),
+        &mut o,
+        &mut Process::default(),
+        &mut |_| Ok(()),
+        &mut |_| {},
+    );
+    assert_eq!(result, Command::Run);
+    assert_eq!(o.computers as usize + 1, LobbySeat::COUNT);
+    assert_eq!(o.local_ai, "classic");
+    let choices = lobby_options(&o, &mut |name| Ok(i32::from(name == "ageofai"))).unwrap();
+    let last = LobbySeat::from_index(15).unwrap();
+    assert!(choices.contains(&(LobbyControl::Team(last), "-".into())));
+    assert!(choices.contains(&(LobbyControl::Citizens(last), "5".into())));
+    assert!(choices.contains(&(LobbyControl::Engine(last), "#0".into())));
+    assert_eq!(choices.iter().filter(|(c, _)| matches!(c, LobbyControl::Engine(_))).count(), 15);
+    for opponents in ["0", "16"] {
+        let result =
+            parse_command_line(&s(&["--ai", opponents]), &mut o, &mut Process::default(), &mut |_| Ok(()), &mut |_| {});
+        assert!(matches!(result, Command::Bad(_, 64)));
+    }
 }
 
 #[test]

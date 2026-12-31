@@ -65,6 +65,7 @@ async function main(url, ...args) {
         // the test uses the installed game data and no archived world.
         const migration = await page.evaluate(async () => {
             const start = await fixture({classic:true});
+            start.selection.players.length = 8; // The original browser setup stored just the first eight seats.
             const save = async (resume, ticks, orders = []) => {
                 const game = window.connectSimulation();
                 try {

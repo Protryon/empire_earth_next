@@ -2,6 +2,7 @@
 //! the C library's number parsing the C++ driver used (`atol`, `atof`, `strtoul(.., 0)`).
 
 use crate::lobby::lobby_form::Control as LobbyControl;
+use ee_sim::ids::LobbySeat;
 
 /// One game's options (the C++ driver's `Options`; the defaults are the oracle's game).
 #[derive(Clone, Debug, PartialEq)]
@@ -416,9 +417,9 @@ fn local_seat(o: &mut Options) -> Result<(), String> {
     Ok(())
 }
 
-/// The options' ranges (the computers 1..7, positive game and sample seconds).
+/// The local seat is reserved even when --local-ai takes control of it.
 pub fn in_range(o: &Options) -> bool {
-    o.computers >= 1 && o.computers <= 7 && o.game_seconds > 0.0 && o.sample_seconds > 0.0
+    (1..LobbySeat::COUNT as i32).contains(&o.computers) && o.game_seconds > 0.0 && o.sample_seconds > 0.0
 }
 
 /// A line of the `--games` file -> its words (blanks between them; "..." keeps blanks, \" a quote).
@@ -676,7 +677,7 @@ pub const USAGE: &str =
     "EE-SIM.exe: the headless simulation (TEST ONLY). Runs a seeded computer-vs-computer random-map game of the game's
 own code without window, rendering or sound, as fast as the CPU allows, and writes a JSON report.
   --seed N               the start seed (default 2)
-  --ai N                 computer opponents, 1..7 (default 2)
+  --ai N                 computer opponents, 1..15 (default 2). With --local-ai, up to 16 computers play.
   --export-setup FILE    write the desktop Random Map form before applying driver settings
   --desktop-defaults     use the desktop presets with only --engine and --lobby overrides
   --two-humans           create a two-human opening for a lockstep game, without starting a computer player

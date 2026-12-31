@@ -30,7 +30,7 @@ fn saved(kind: SavedSeat, name: &str, team: u32, color: u32) -> SavedPlayer {
 fn seated_players_keep_their_slots_and_the_rest_fill_the_free_ones_in_order() {
     let players = [
         saved(SavedSeat::Human, "Ann", 1, 4),
-        saved(SavedSeat::Computer, "", 2, 0),
+        saved(SavedSeat::Computer, "", 2, 14),
         saved(SavedSeat::Human, "bea", 2, 6),
         saved(SavedSeat::Human, "Host", 1, 2),
         saved(SavedSeat::Open, "", 0, 0),
@@ -59,7 +59,7 @@ fn seated_players_keep_their_slots_and_the_rest_fill_the_free_ones_in_order() {
             // the free slots 1 and 3 take the saved players 0 and 1 (2 and 3 are seated)
             (1, reserved("Ann", 1, 4)),
             (2, seated("bea", 2, 6)),
-            (3, SlotPatch { kind: Some(SlotKind::Computer), team: Some(2), ..SlotPatch::default() }),
+            (3, SlotPatch { kind: Some(SlotKind::Computer), team: Some(2), color: Some(14), ..SlotPatch::default() }),
         ]
     );
 }
@@ -82,6 +82,55 @@ fn empty_saved_names_close_and_observers_are_reserved_without_a_colour() {
     assert_eq!(patches[1].1.kind, Some(SlotKind::Reserved));
     assert_eq!((patches[1].1.team, patches[1].1.color), (Some(3), None));
     assert_eq!(patches[3].1.kind, Some(SlotKind::Closed), "a nameless human's seat closes");
+}
+
+#[test]
+fn observers_can_return_outside_the_saved_games_playing_seats() {
+    let mut room = room();
+    let mut players = vec![saved(SavedSeat::Computer, "", 0, 0); 4];
+    players[0] = saved(SavedSeat::Human, "Host", 1, 0);
+    players[2] = saved(SavedSeat::Human, "Bea", 2, 1);
+    players.push(saved(SavedSeat::Observer, "Watch", 0, 0));
+    let expected = seat_patches(&players, &room).unwrap();
+    assert_eq!(expected[3].1.kind, Some(SlotKind::Computer));
+
+    // The observer has joined their own slot, so they need no reserved
+    // playing seat even if the save lists them before one of the computers.
+    room.slots.push(
+        serde_json::from_value(json!({"index": 4, "kind": "observer", "user": user("user_obs", "Watch")})).unwrap(),
+    );
+    players.swap(1, 4);
+    assert_eq!(seat_patches(&players, &room).unwrap(), expected);
+}
+
+#[test]
+fn a_sixteen_player_save_keeps_the_last_seat_and_refuses_a_smaller_room() {
+    let mut players: Vec<_> = (0..16).map(|i| saved(SavedSeat::Computer, "", 1, i)).collect();
+    players[0] = saved(SavedSeat::Human, "Host", 1, 0);
+    players[2] = saved(SavedSeat::Human, "Bea", 3, 2);
+    players[15] = saved(SavedSeat::Human, "Sixteen", 8, 15);
+    let mut room = room();
+    assert_eq!(seat_patches(&players, &room), Err(SeatError::RoomTooSmall { required: 16, available: 4 }));
+
+    room.game.max_players = 16;
+    let patches = seat_patches(&players, &room).unwrap();
+    assert_eq!(patches.len(), 16);
+    assert!(patches.iter().all(|(slot, patch)| patch.color == Some(*slot)));
+    let (index, patch) = &patches[15];
+    assert_eq!((*index, patch.kind, patch.team, patch.color), (15, Some(SlotKind::Reserved), Some(8), Some(15)));
+    assert_eq!(patch.reserved_name.as_deref(), Some("Sixteen"));
+
+    room.slots.push(
+        serde_json::from_value(json!({
+            "index": 15, "kind": "human", "user": user("user_0016", "Sixteen")
+        }))
+        .unwrap(),
+    );
+    let rejoined = seat_patches(&players, &room).unwrap();
+    assert_eq!(rejoined[15].1.kind, None);
+    assert_eq!(rejoined[15].1.color, Some(15));
+    assert_eq!(scenario_people(&room), 3);
+    assert_eq!(scenario_patches(2, &room), Err(SeatError::TooMany(2)));
 }
 
 #[test]

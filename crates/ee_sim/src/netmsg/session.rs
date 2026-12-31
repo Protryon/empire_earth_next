@@ -39,7 +39,7 @@ pub fn reset_slot(
     fields.is_ready = false;
     fields.ping = 0.;
     fields.team = 0;
-    if seat.index() >= if multiplayer_game { 8 } else { 2 } {
+    if !multiplayer_game && seat.index() >= 2 {
         fields.set_kind(PlayerKind::Closed);
     } else if seat.index() != 1 || multiplayer_game {
         fields.set_kind(PlayerKind::Open);
@@ -127,8 +127,7 @@ pub fn server_record() -> EeServerFields {
         num_load_responses: 0,
         load_state: 0,
         num_dropped_loaders: 0,
-        fast_selection: [0; 16],
-        u348: 0,
+        fast_selection: [0; PlayerId::MAX_SLOTS],
         fast_selection_id: 0,
         is_executing_selection: false,
         is_migrating: false,
@@ -140,8 +139,7 @@ pub fn client_record() -> EeClientFields {
     EeClientFields {
         has_left_game: false,
         ui_slot_number: 0,
-        fast_selection: [0; 16],
-        uf2: 0,
+        fast_selection: [0; PlayerId::MAX_SLOTS],
         fast_selection_id: 0,
         is_executing_selection: false,
         is_migrating: false,
@@ -410,9 +408,6 @@ fn seat_of(player: &LobbyPlayer) -> Option<LobbySeat> {
 
 // ---- the server (EEServer.cpp) ----
 
-/// The seats of a launched match's players; its observers sit after them.
-const LAUNCHED_PLAYERS: usize = 8;
-
 /// `EEServer::ProcessConnectionRequest`: refuses a wrong version or checksum, a closed game, a name in use or a full
 /// game; else gives the client a slot and sends it the options and players (the join request's player is
 /// `SessHost::incoming`).
@@ -552,8 +547,13 @@ pub fn connection_request<H: SessHost + ?Sized>(
             }
         } else {
             if s.player.fields.kind() == PlayerKind::Open {
-                let plays = seat.index() < LAUNCHED_PLAYERS;
-                s.player.fields.set_kind(if plays { PlayerKind::Human } else { PlayerKind::Observer });
+                // The same seat can hold a player or an observer depending on
+                // the room size. Restore the role kept when the connection dropped.
+                let observer = s.player.fields.loaded_type == PlayerKind::Observer as i32;
+                s.player.fields.set_kind(if observer { PlayerKind::Observer } else { PlayerKind::Human });
+                if s.h.load_type(sim_world) == 0 {
+                    s.player.fields.loaded_type = PlayerKind::Open as i32;
+                }
             }
             s.player.fields.is_ready = true;
         }
@@ -622,9 +622,10 @@ pub fn boot<H: SessHost + ?Sized>(
             s.player = s.h.load_slot(seat, sim_world);
             s.player.fields.is_ready = false;
             s.player.fields.is_local = false;
-            s.player.fields.set_kind(PlayerKind::Open);
             // (a launched match keeps the seat for a client that comes back: `connection_request`)
-            if s.h.load_type(sim_world) == 0 && !(s.multiplayer(sim_world) && booted) {
+            if s.h.load_type(sim_world) == 0 && s.multiplayer(sim_world) && booted {
+                s.player.fields.loaded_type = s.player.fields.kind() as i32;
+            } else if s.h.load_type(sim_world) == 0 {
                 s.player.fields.loaded_type = PlayerKind::Open as i32;
                 s.player.name.clear();
                 s.player.fields.ping = 0.;
@@ -637,6 +638,7 @@ pub fn boot<H: SessHost + ?Sized>(
                 s.player.fields.engine = ComputerEngine::Classic;
                 s.player.fields.computer_difficulty = None;
             }
+            s.player.fields.set_kind(PlayerKind::Open);
             s.h.send_player(&s.player, None, true);
             if let Some(line) = seat_of(&s.player) {
                 s.h.lobby_player(line);
@@ -1164,10 +1166,9 @@ pub fn reconnect_wait_timed_out<H: SessHost + ?Sized>(s: &mut Session<H>, sim_wo
     s.h.start_game();
 }
 
-/// A lagging player's bit (`(unsigned char)(1 << ((unsigned char)id - 1))`: the shift count as x86 masks it)
+/// One bit per player in the wire message's 16-bit status. Gaia has no bit.
 pub fn lag_bit(player: PlayerId) -> u16 {
-    let shift = i32::from(player.raw()) - 1;
-    1u32.wrapping_shl(shift as u32) as u8 as u16
+    player.raw().checked_sub(1).map_or(0, |bit| 1u16 << bit)
 }
 
 /// `EEServer::ReportLaggers`: in multiplayer on the main game form the lagging players as a bit mask (when it changed
@@ -1811,6 +1812,8 @@ mod tests {
         game.playing = true;
         report_laggers(&mut game, &[net(4), net(7), net(4)], false, sim_world);
         assert_eq!(game.records, [(Kind::LagStatus, vec![0x48, 0])]);
+        report_laggers(&mut game, &[net(1), net(9), net(16)], true, sim_world);
+        assert_eq!(game.records.last(), Some(&(Kind::LagStatus, vec![0x8101, 1])));
     }
 
     #[test]
@@ -1825,8 +1828,9 @@ mod tests {
         assert_eq!(ping_quality(751), 0.0);
         assert_eq!(lag_bit(PlayerId::new(1).unwrap()), 1);
         assert_eq!(lag_bit(PlayerId::new(8).unwrap()), 0x80);
-        assert_eq!(lag_bit(PlayerId::new(9).unwrap()), 0); // the byte cast drops the bit
-        assert_eq!(lag_bit(PlayerId::new(0).unwrap()), 0); // a shift of -1 is x86's 31
+        assert_eq!(lag_bit(PlayerId::new(9).unwrap()), 0x100);
+        assert_eq!(lag_bit(PlayerId::new(16).unwrap()), 0x8000);
+        assert_eq!(lag_bit(PlayerId::GAIA), 0);
         assert_eq!(refusal(CONNECTION_NAME_IN_USE, true), Some((IDS_PLAYER_NAME_ALREADY_EXIST_IN_GAME, Leave::Show)));
         assert_eq!(refusal(CONNECTION_GAME_IN_PROGRESS_AS_SENT, true), Some((IDS_GAME_IS_IN_PROGRESS, Leave::Show)));
         assert_eq!(refusal(CONNECTION_GAME_IN_PROGRESS, false), Some((IDS_GAME_IS_IN_PROGRESS, Leave::Versions)));
@@ -1966,6 +1970,34 @@ mod tests {
         connection_request(&mut Session::new(h, true), slot, 0, &mut crate::World::new());
     }
 
+    #[test]
+    fn a_full_match_maps_all_fifteen_clients_by_name_before_the_host_arrives() {
+        let mut h = launched();
+        for i in (1..LobbySeat::COUNT).rev() {
+            let peer = net((LobbySeat::COUNT - 1 - i) as u8);
+            asks(&mut h, &format!("Player {i}"), peer);
+            assert_eq!(h.responses.last().unwrap().seat, Some(seat(i)));
+        }
+        asks(&mut h, "Player 0", NetSlot::Host);
+        let full =
+            std::array::from_fn(|i| Some(if i == 0 { NetSlot::Host } else { net((LobbySeat::COUNT - 1 - i) as u8) }));
+        assert_eq!(h.slots, full);
+        asks(&mut h, "Uninvited", net(15));
+        assert_eq!(h.responses.last().unwrap().error, CONNECTION_GAME_FULL as i32);
+        assert_eq!(h.slots, full);
+    }
+
+    #[test]
+    fn resetting_a_network_lobby_opens_every_seat() {
+        for seat in LobbySeat::all() {
+            let mut player = EeAppOptionsPlayerFields::default();
+            player.set_kind(PlayerKind::Closed);
+            reset_slot(&mut player, seat, seat.raw() as u32, 5, true);
+            assert_eq!(player.kind(), PlayerKind::Open);
+            assert_eq!(player.slot, seat.raw() as u32);
+        }
+    }
+
     /// The answer to a client's first request was lost, and it connects again.
     #[test]
     fn a_client_that_connects_again_gets_its_seat() {
@@ -1997,9 +2029,19 @@ mod tests {
     /// The host gave the silent connection up before the client connected again.
     #[test]
     fn a_client_that_was_given_up_can_come_back() {
-        for (name, line, kind) in [("Player 1", 1, PlayerKind::Human), ("Player 8", 8, PlayerKind::Observer)] {
+        for (line, kind) in [
+            (1, PlayerKind::Human),
+            (3, PlayerKind::Observer),
+            (8, PlayerKind::Observer),
+            (15, PlayerKind::Human),
+            (15, PlayerKind::Observer),
+        ] {
             let mut h = launched();
-            asks(&mut h, name, net(7));
+            let name = format!("Player {line}");
+            let mut player = h.load_slot(seat(line), &crate::World::new());
+            player.fields.set_kind(kind);
+            h.saved_player = Some((seat(line), player));
+            asks(&mut h, &name, net(7));
             boot(&mut Session::new(&mut h, true), net(7), true, false, Some(&mut crate::World::new()));
             assert_eq!(h.slots, [None; 16]);
             assert_eq!(
@@ -2007,8 +2049,8 @@ mod tests {
                 PlayerKind::Open,
                 "the game can start without it"
             );
-            asks(&mut h, name, net(8));
-            assert_eq!(h.slots[line], Some(net(8)), "{name}");
+            asks(&mut h, &name, net(8));
+            assert_eq!(h.slots[seat(line).index()], Some(net(8)), "{name}");
             let (_, player) = h.saved_player.unwrap();
             assert_eq!((player.fields.kind(), player.fields.is_ready, player.name), (kind, true, name.into()));
         }
