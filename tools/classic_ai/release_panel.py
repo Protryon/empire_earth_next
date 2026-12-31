@@ -557,7 +557,7 @@ def worker_sample(timeline, start):
                 epoch=readings[-1]["epoch"], army=readings[-1]["army"])
 
 
-def score_map(root, specs, seed, prices, *, prior_only=False, tower_replay=None):
+def score_map(root, specs, seed, prices, *, prior_only=False, tower_replay=None, resources=None):
     cfgs, starts, rows, cases = [], [], [], []
     for seat, role in PRIOR_SLOTS if prior_only else SLOTS:
         folder = root / f"{seat}-{role}"
@@ -574,8 +574,9 @@ def score_map(root, specs, seed, prices, *, prior_only=False, tower_replay=None)
                                  ("local_civ", "enemy_civ", "upgrades", "enemy_upgrades", "map", "towns")}))
     if any(x != cfgs[0] for x in cfgs) or any(x != starts[0] for x in starts):
         raise ValueError(f"settings, opening or civilization mismatch on {seed}")
-    if cfgs[0].get("resources", "low") != ("high" if seed % 4 in (0, 3) else "low"):
-        raise ValueError(f"incorrect resource preset on {seed}")
+    expected_preset = ("high" if seed % 4 in (0, 3) else "low") if resources is None else resources
+    if expected_preset not in ("low", "high") or cfgs[0].get("resources", "low") != expected_preset:
+        raise ValueError(f"incorrect resource preset on {seed}, expected {expected_preset}")
     placements = []
     if tower_replay is not None:
         replay, spec = tower_replay
@@ -821,7 +822,7 @@ def game_folders(folder, slots):
         yield Path(tmp)
 
 
-def collect(root, output, seeds, *, prior_only=False, tower_replays=None):
+def collect(root, output, seeds, *, prior_only=False, tower_replays=None, resources=None):
     """Read the selected local_duel directories and verify all policies in each game."""
     if not seeds or len(set(seeds)) != len(seeds):
         raise ValueError("expected distinct seeds")
@@ -841,7 +842,8 @@ def collect(root, output, seeds, *, prior_only=False, tower_replays=None):
                       if tower_replays else nullcontext())
             with mirror as marked:
                 replay = (marked / "1-mirror", replay_spec) if marked else None
-                games, cases = score_map(folder, specs, n, prices, prior_only=prior_only, tower_replay=replay)
+                games, cases = score_map(folder, specs, n, prices, prior_only=prior_only,
+                                         tower_replay=replay, resources=resources)
         all_games.extend(games)
         effects_rows.extend(cases)
     output.mkdir(parents=True)
@@ -856,6 +858,8 @@ def main():
     parser.add_argument("root", type=Path, help="script directories and games/ (raw or .tar.zst), or games.csv with --read")
     parser.add_argument("output", nargs="?", type=Path, help="new directory for games.csv and effects.csv")
     parser.add_argument("--seeds", nargs="+", type=int)
+    parser.add_argument("--resources", choices=("low", "high"),
+                        help="require one starting preset on all maps (default follows the paired Low/High schedule)")
     parser.add_argument("--tower-replays", type=Path,
                         help="control mirror reruns with legacy tower coordinates logged, identical ticks and events")
     parser.add_argument("--prior-only", action="store_true",
@@ -866,7 +870,7 @@ def main():
     if args.effects and not args.read:
         parser.error("--effects requires --read")
     if args.read:
-        if args.output or args.seeds or args.prior_only or args.tower_replays:
+        if args.output or args.seeds or args.prior_only or args.tower_replays or args.resources:
             parser.error("--read takes a games CSV and optionally --effects")
         games = read_games(args.root)
         summarize(games)
@@ -877,7 +881,8 @@ def main():
     elif not args.output or not args.seeds:
         parser.error("need an output directory and --seeds to score raw or archived games")
     else:
-        collect(args.root, args.output, args.seeds, prior_only=args.prior_only, tower_replays=args.tower_replays)
+        collect(args.root, args.output, args.seeds, prior_only=args.prior_only,
+                tower_replays=args.tower_replays, resources=args.resources)
 
 
 if __name__ == "__main__":
