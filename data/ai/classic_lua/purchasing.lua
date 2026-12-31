@@ -4370,8 +4370,10 @@ function P.improve_crews(view, memory)
     refresh_candidates(view, rs)
     local arrival = memory.civ and memory.civ.epoch_t
     local burst = arrival and view.time < arrival + 120000
+    local working = not burst and not alert and view.era == ERA.bronze and not rs.pending
+        and view.army_count >= 12 and view.income
     if view.time < (rs.next_crew or 0) then
-        if burst and not alert then view.mining_cost = rs.mining_cost end
+        if (burst or working) and not alert then view.mining_cost = rs.mining_cost end
         return
     end
     rs.mining_cost = nil
@@ -4391,8 +4393,15 @@ function P.improve_crews(view, memory)
             -- Keep the budget and priority for gold and iron separate.
             local one_mine = mining or t.name == "hafts_tech"
             local useful = crew == "town" or count >= (one_mine and MINE_MINIMUM or CREW_MINIMUM)
-            if useful and mining and burst and not alert and t.epoch == view.epoch
+            local sustain = working and mining and count >= 2 * MINE_MINIMUM
+                and (view.income.food or 0) >= (t.cost.food or 0)
+                and (view.income.wood or 0) >= (t.cost.wood or 0)
+            if useful and mining and (burst or sustain) and not alert and t.epoch == view.epoch
                     and count > saving and has_store(t) then
+                if sustain then
+                    print(string.format("classic_lua crew.save id=%d miners=%d income=%d/%d food=%d wood=%d",
+                        id,count,view.income.food,view.income.wood,view.stock.food,view.stock.wood))
+                end
                 rs.mining_cost, saving = t.cost, count
             end
             if useful and research_budget(view, memory, t, false, true) then
