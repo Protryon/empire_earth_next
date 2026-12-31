@@ -348,11 +348,10 @@ pub(super) fn queue_and_refresh<U: super::unit_queries::UnitAddress>(
     // holders. Each build goal takes over one live site reference.
     if entry.index == 0 {
         if let Some(worker) = source.unit.handle(sim_world).filter(|&u| {
-            sim_world.units().get_by_handle(u).is_some_and(|u| {
-                u.complex.has_shift_queued_build
-                    && !u.complex.citizen_build_queue.is_empty()
-                    && u.owned_goal_queue(0).is_some()
-            })
+            sim_world
+                .units()
+                .get_by_handle(u)
+                .is_some_and(|u| !u.complex.citizen_build_queue.is_empty() && u.owned_goal_queue(0).is_some())
         }) {
             use super::{cu_world, step::StepUnit};
             while let Some(site) = cu_world::drain_build_targets(
