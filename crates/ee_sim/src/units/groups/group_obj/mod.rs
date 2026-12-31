@@ -953,6 +953,7 @@ impl PlayerMutation for Arrange {
                     position: super::unit_geom::position(&view),
                     max_velocity: class.map_or(0.0, |c| c.unit_class().fields.max_velocity),
                     inner_sphere: class.map_or(0.0, |c| c.unit_class().fields.inner_collision_sphere),
+                    range: view.stats().map_or(0.0, |s| s.upgrade().fields.range),
                 }
             })
             .collect();

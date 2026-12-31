@@ -229,12 +229,15 @@ pub struct Arrangement {
 
 /// The group's complex-unit anchor can differ from the virtual GetPosition
 /// used to rank slots, especially for simple units.
+#[derive(Clone, Copy)]
 pub struct FormationMember {
     pub unit: UnitHandle,
     pub location: [f32; 3],
     pub position: [f32; 3],
     pub max_velocity: f32,
     pub inner_sphere: f32,
+    /// The attack range, which orders a mixed group from front to rear.
+    pub range: f32,
 }
 
 /// The new location goal's arguments (`EEUGRust::NewLocation(point, b1c, forced, face, yaw, auto, group state)`).
