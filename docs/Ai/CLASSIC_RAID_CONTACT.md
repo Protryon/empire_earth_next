@@ -93,7 +93,7 @@ use exact event times and count enemy kills of those troops.
 
 At matched ends on all Low maps, including unchanged seats,
 raw military exchange gained 1,920 on average and 993 at the
-map median. Adjusted exchange after removing stored resources
+map median. Adjusted exchange after subtracting positive stock growth
 gained 1,961 and 286. Land worker deaths fell by 14.7 on average
 and one at the median. In the mixed comparison they rose by 11.6
 on average with no median change.

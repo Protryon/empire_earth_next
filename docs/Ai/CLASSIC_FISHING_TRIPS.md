@@ -223,7 +223,7 @@ direction of the change, including deaths.
 | Deposits excluding wood | +7,318 | +5,399 | 18 / 6 |
 | Total deposits | +10,462 | +7,600 | 17 / 7 |
 | Stored wood | +1,547 | +1,334 | 12 / 12 |
-| Deposits less all stored resources | +3,317 | +3,355 | 16 / 8 |
+| Deposits less positive stock growth | +3,317 | +3,355 | 16 / 8 |
 | Raw military exchange | +4,624 | +2,185 | 18 / 6 |
 | Exchange adjusted for receipts less stock | +7,744 | +3,756 | 17 / 7 |
 
