@@ -70,3 +70,72 @@ The corrected runs continued to minute 235 or victory, so the later
 finish in the timing table has a different observation window.
 The default corrects the roster count. Whether to hold a later tank
 attack for artillery requires separate evidence.
+
+## Are repeated requests for support actually spending resources?
+
+A request for a town attack can yield only air or naval groups. Land
+troops are still available for a later review. This can produce many
+more nominal slots than units the town ever buys. We tried two ways of
+combining requests. **Neither is enabled.** Keep the specialist count
+correction above independent of these trials.
+
+* By arm, omit open slots for the same opponent and supporting arm
+  while a previous town group still waits for that arm. Keep the
+  available troops, the land part and other missions.
+* By class, take only a pure support proposal with no troops assigned.
+  Subtract overlapping slots of the same class on unfilled groups for
+  that opponent, preserving the rest.
+
+The first four by-arm pairs and three additional pairs use
+`1a739fec0e` against `b3e1a46c8b` and the settings above. The four
+by-class trials reuse the first four controls. The second set of four
+by-arm pairs applied the same policy to `e2f38e1c85` against
+`dec522ef8a`, with [funding for escorted guns](CLASSIC_ESCORT_PURCHASES.md).
+All games start in Prehistoric. The first and by-class trials ran to
+minute 222, the additional pairs to 265 and the funded pairs to 202,
+or until the game ended. We chose examples with repeated proposals.
+Many controls are clear victories already.
+
+The table starts at the first omission and stops at the earlier
+endpoint in each pair. The order columns count slots requested for town
+attacks and actual successful training orders in units, respectively.
+Purchases cover military units at the naval and air producers, including
+other missions. They exclude transports, fishing boats and workers.
+Exchange is the value of enemy military losses minus our own.
+
+| Trial | Games | Support groups | Requested slots | Support units bought | Exchange at 10 minutes | Exchange through common end |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| By arm | 4 | 136 → 18 | 862 → 207 | 90 → 74 | 5,370 → 3,060 | 18,195 → 30,270 |
+| Additional | 3 | 102 → 15 | 356 → 88 | 11 → 8 | 6,025 → 5,220 | 12,830 → 16,610 |
+| Funded | 4 | 39 → 13 | 404 → 201 | 36 → 44 | 9,655 → 6,430 | 48,970 → 10,815 |
+| By class | 4 | 181 → 63 | 1,066 → 194 | 54 → 32 | 4,500 → 1,640 | 11,255 → 12,425 |
+
+A small number of purchases can be useful. In the funded games the
+first ten minutes cost 35 troops in aggregate relative to the controls,
+and the three wins took 604, 2,202 and 525 seconds longer. The fourth
+game was unfinished. Part of the final exchange gap reflects opponents
+still alive at the control's victory. The earlier measurements also give
+little reason to remove the requests. Across the eleven distinct by-arm
+games, **1,126 fewer slots** translated to only **11 fewer purchases**.
+Tracking the paid units and their targets is more useful than a goal
+of minimizing the request count.
+
+### Checking the time limit and the roster correction
+
+The first by-arm trial on 60709 P2 missed a victory by just 20.52
+seconds at the minute-222 limit. Extending both arms to minute 235
+reproduced every recorded command, sample and state check in the shorter
+runs. The by-arm trial won at 13,340,966 ms with the old roster and
+13,386,281 ms with the corrected one. Both by-class trials were still
+unfinished. The correction alone on the original policy kept the same
+winner on 60709 and 60711. It delayed victory on 60709 by 394 seconds
+and matched 60711 through the end. These are outcomes of the counted
+formations. Keep the count accurate while investigating what to do with
+the last few empty places.
+
+* [Campaign pairs and first differences](results/classic_pace_support_checks.csv)
+  and [extensions with and without the correction](results/classic_pace_support_links.csv)
+* [Group requests and actual purchases](results/classic_pace_support_requests.csv)
+  and [individual support orders](results/classic_pace_support_orders.csv)
+* [Matched towns](results/classic_pace_support_towns.csv) with both raw
+  and economy-adjusted exchanges. The 300 row marks the common endpoint.

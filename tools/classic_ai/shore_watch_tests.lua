@@ -78,6 +78,29 @@ ship.range, view.town_x = 850, 32
 review()
 view.town_x = 10
 assert(#moves == 0 and not rm.ashore)
+-- Two ships can threaten several members of the same crew. A blocked
+-- trip home is the same for each overlap, including a failed safety check.
+do
+    local seen, reach, clear = ai.seen, ai.reach, R.travel_clear
+    local paths, risks = 0, {}
+    units[98] = {id=98, x=39, y=20, range=850, attack=65}
+    ai.seen = function() return {98, 99} end
+    ai.reach = function(x)
+        paths = paths + 1
+        return x ~= 28
+    end
+    R.travel_clear = function(_, u)
+        assert(not risks[u.id], "checked the same blocked return twice")
+        risks[u.id] = true
+        return false
+    end
+    review()
+    assert(paths == 7 and risks[1] and risks[8] and risks[12] and not risks[7])
+    assert(#moves == 0 and not rm.ashore and not rm.shore_next)
+    ai.seen, ai.reach, R.travel_clear = seen, reach, clear
+    units[98] = nil
+end
+-- A fresh review must retry the route and handle the partial result.
 review()
 assert(#moves == 1 and not rm.ashore and not rm.shore_after, "partial receipt cannot identify the moved workers")
 accept = true

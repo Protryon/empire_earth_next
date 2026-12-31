@@ -237,3 +237,50 @@ age eight the [order and payment history](results/classic_pace_fieldrepair_ages.
 shows 1,623 orders reduced to one, still unpaid at the limit.
 Do not score either original map or its repair as independent
 evidence for buying siege.
+
+## Blocked coastal crews on Low 60616
+
+In both the previous mirror and the second replacement game, seat 2
+ran out of instructions at 7,252,739 ms. The stack ended in a tower
+check while counting land jobs. Earlier in the same turn, the militia
+had already done more than a thousand route checks under ship fire.
+
+Two probes on seat 2 counted calls by phase at that instant. The
+withdrawal phase made 1,071 calls to `ai.reach`. After the change it
+made 37, a 96.5% reduction in this particular decision. Both versions
+made 52 calls to `ai.units`, ten to `ai.seen` and 88 to `ai.unit`.
+These are [instrumented call counts](results/classic_pace_shore_calls.csv).
+The probes themselves cost instructions. Use the clean replays below
+to check behavior.
+
+`07b7116d85` keeps a local set in `shore_watch`. Each exposed
+woodcutter can be part of several overlapping crews near several
+ships. For a given worker the home tile and the danger along that
+trip are the same for all those crews. Once reachability or safety
+rules out the trip, skip just that worker until the next review.
+A reachable worker still gets the usual inland tree check. Keep the
+first four suitable workers in order. An attempted move ends the
+review even if only part of the group received the order. The set
+never persists between turns. `shore_watch_tests.lua` covers two
+overlapping threats, both kinds of refusal and a fresh attempt.
+
+### Complete replays
+
+Use the same Low start and seed as the
+[raid contact test](CLASSIC_RAID_CONTACT.md). Apply only this fix
+to `a464b0efb3` and `33198034a5`. All three games ended with
+player one winning. Across the two interrupted runs the first failure
+and all the counts below are identical. They describe the same
+incident twice.
+
+| Game | Interruptions | Identical checks | Identical commands | Identical samples | First differing command or sample |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Previous mirror | 1 → 0 | 8,507 | 14,860 | 484 | 7,258,895 ms |
+| Changed seat 1 | 0 → 0 | 14,143 | 23,159 | 806 | None |
+| Changed seat 2 | 1 → 0 | 8,507 | 14,860 | 484 | 7,258,895 ms |
+
+The [replays](results/classic_pace_shore_games.csv) that recovered the
+turn finished 2,560.725 seconds sooner. The clean control still ended
+at exactly 12,077,276 ms. Exclude this map from the original Low
+comparison and keep its repair separate. The recovery measures a
+failure in the shared economy and defense code.
