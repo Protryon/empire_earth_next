@@ -501,7 +501,7 @@ local function cross_screen(g, recs, gun, attacker)
     if ai.move({gun.id}, x, y, {forced=true}) == "ok" then
         G.committed[gun.id], g.aims[gun.id] = true, nil
         g.gun_cover = g.gun_cover or {task=g.task, gx=g.x, gy=g.y}
-        g.gun_cover[gun.id] = {x=x,y=y}
+        g.gun_cover[gun.id] = {x=x, y=y}
         print(string.format("classic_lua fort.screen group=%d gun=%d foe=%d guard=%d at=%d,%d",
             g.id, gun.id, attacker.id, best.id, x, y))
     end
@@ -513,12 +513,13 @@ local function crossing_screen(g, recs)
     local retained
     if same_goal(g, step) then
         for _, u in ipairs(recs) do
+            -- Older saved groups have one destination on the record itself.
             local dest = step[u.id] or (step.gun == u.id and step)
             if dest and not G.committed[u.id] and u.action == "move" and u.tx
                     and near(u.tx, u.ty, dest.x, dest.y, 1) and not near(u.x, u.y, dest.x, dest.y, 1) then
                 G.committed[u.id] = true
-                retained = retained or {task=g.task,gx=g.x,gy=g.y}
-                retained[u.id] = {x=dest.x,y=dest.y}
+                retained = retained or {task=g.task, gx=g.x, gy=g.y}
+                retained[u.id] = {x=dest.x, y=dest.y}
             end
         end
     end
@@ -531,6 +532,8 @@ local function rescue(g, recs, view)
     local help = g.rescue
     if help and view.time >= help.expires then g.rescue, help = nil, nil end
     if not help and not view.guard_hits then return end
+    -- Keep the escort on one target. A second gun can still move on
+    -- its own hit while the first one is getting behind the line.
     local assigned
     for _, u in ipairs(recs) do
         if weapon[u.type] and not G.committed[u.id] then
