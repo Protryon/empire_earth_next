@@ -1,0 +1,4 @@
+seed,lobby,prior,replay,errors,new_errors,budget,checks,commands,samples,control_checks,control_records,change,first_check,old_ms,new_ms,old_winners,new_winners
+60503,1-prior,ports1547,yards1455,13,13,17214068,21096,33833,1202,21096,35035,,,18000252,18000252,,
+60503,1-prior,ports1547,pace121/quickwatch1608,13,8,17214068,20503,31997,1168,21096,35035,17496308,17502972,18000252,17580252,,
+60503,1-prior,ports1547,pace121/quickage1621,13,0,17214068,16869,26233,962,21096,35035,14408576,14408861,18000252,18000252,,

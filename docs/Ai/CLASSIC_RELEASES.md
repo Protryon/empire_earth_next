@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Keep a paid advance through a permission change](CLASSIC_INTERRUPTED_ADVANCE.md#when-permission-reopens-during-research) | `d06be52c8a` | On 60503 World War II requests fell from 3,028 to one and interrupted turns from 13 to zero. | Default. Check living town queues and repair older saves. |
 | [Complete a waiting attack](CLASSIC_RESERVE_COLUMNS.md) | `1a739fec0e` | Six changed seats marched earlier. Seventeen groups kept the guard and two or more siege weapons. | Default. Track later army losses on fresh maps. |
 | [Retire expired military requests](CLASSIC_RECRUIT_EXPIRY.md) | `5b507d2ebc` | On 59608 keep eleven soldiers and drop 45 impossible positions. The next column of 30 marched 162 seconds earlier. | Default. Respect the last legal age, existing troops, upgrades and paid orders. Other stalls remain under study. |
 | [Where raids end](CLASSIC_RELEASED_RAIDS.md#when-a-party-reaches-its-last-target) | `b61335e8de`, `17645446e8` | Reconstruct 394 additional handoffs. Of 465 deaths after parties ran out of targets, 181 were to towers. | Reporting only. Test withdrawals and the handoff after reaching the last target separately. |

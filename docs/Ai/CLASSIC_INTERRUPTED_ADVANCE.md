@@ -10,11 +10,10 @@ advancing. The remaining towns never tried again. Classic spent
 ## Decision
 
 `99013d455f` keeps the single unpaid request and checks the live
-technology flag for a paid order. The engine disables the age on
-payment, including time spent waiting behind another item. When a
-town is destroyed the engine releases that order. If the flag opens
-again before the age changes, Classic clears the stale state and can
-request the advance again. Losing the last producer still releases
+technology flag for a paid order. A producer loss can reopen the
+flag. [A later correction](#when-permission-reopens-during-research)
+checks all surviving town queues before requesting a replacement.
+Losing the last producer still releases
 the stale state even before another town is ready. The normal purchase
 rules apply. No new data has to be present in a save.
 
@@ -126,3 +125,79 @@ and [the towns available at payment](results/classic_pace_advance_sites.csv).
 The `isolate` rows switch the site only for the affected age, `full`
 uses the default rule and `broad` includes the two exploratory games.
 The loss timestamps in the comparison refer to the original games.
+
+## When permission reopens during research
+
+On map 60503 the age permission reopened while a town still had the
+paid order. There was no second payment. The same order completed.
+An unpaid replacement remained at the front of the research queue,
+so the AI kept losing track of which age it was saving for.
+
+| Seat one, high resources | Game time |
+| --- | ---: |
+| Paid for the first Atomic Age at 16777594 | 240:04.472 |
+| Issued garrison orders to that town for five and then two citizens | 240:04.472 and 240:06.524 |
+| Reported an interruption and ordered that age again | 240:07.550 |
+| Reached the first Atomic Age | 241:27.122 |
+| Requested the World War II age | 243:28.646 |
+| Mistook that request for another interruption | 243:29.672 |
+
+The [timeline](results/classic_pace_advance_retry_steps.csv) puts
+the garrison orders in the same window. It does not establish what
+reopened the flag. Each new age request added its cost to the AI's
+demand calculation. The original game logged **3,028 requests and
+one payment** for World War II and then 133 requests without a
+payment for Modern. See [requests, payments and arrivals](results/classic_pace_advance_retry_progress.csv).
+
+At 286:54.068 the [diagnostic run](results/classic_pace_advance_retry_cost.csv)
+saw 2,547 entries in the age-ten list. From the first entry to the
+end of research the count rose from 802,771 to 1,976,871 instructions
+out of two million. The budget expired later in the turn. The
+instrumented run matches commands and samples until 291:36.308.
+Ignore its later outcome.
+
+### Correction in d06be52c8a
+
+On a reopened permission check both the current production and
+waiting queue of every Town Center and Capitol. If any still holds
+the paid advance, leave it alone. If the original town is lost and
+no other queue has the order, retry normally. A second request
+for the same pending age cannot add another bill.
+
+If a save contains obsolete or duplicate age requests, remove the
+unpaid copies from the front of the corresponding lists and reverse
+only their recorded needs. Keep one copy of a future advance and
+preserve the order of the other technologies. No stockpile refund
+or change to a paid queue. Look for `epoch.retired` in the log.
+[Regression cases](../../tools/classic_ai/epoch_request_tests.lua)
+cover permission reopening with active or queued research, a real
+producer loss, and 2,547 copies ahead of ordinary technologies.
+
+### Isolated replay
+
+Run 60503 in seat one on the same PGO simulator and data as the
+[training site trial](CLASSIC_TRAINER_APPROACH.md). The original
+`yards1455` and the port correction `ports1547` agreed on all
+21,096 checks. The latter used `a464b0efb3` against `8ea4fa8605`.
+Add the production check and retirement of completed requests to
+seat one (`28b276bebd`, `quickage1621`). The release also handles a
+duplicate pending age when there is no older request. That case was
+tested separately. The [paired checks](results/classic_pace_advance_retry_replay.csv)
+match 16,869 state checks and 27,195 commands and samples before
+the first change at 240:08.576.
+
+| Through minute 300 | Previous | Corrected |
+| --- | ---: | ---: |
+| Paid first Atomic Age | 240:04.472 | 240:04.472 |
+| Reached World War II | 296:29.580 | 258:36.599 |
+| Reached Modern | — | 276:40.511 |
+| Reached Digital | — | 299:21.780 |
+| Turns cut short | 13 | 0 |
+| Land workers | 104 | 93 |
+| Army | 64 | 9 |
+
+Both games hit the time limit. [Five-minute samples for both seats](results/classic_pace_advance_retry_town.csv)
+show the later military cost. Restoring one bill per age and
+keeping turns within budget are the reasons for the correction.
+This pair cannot show that earlier advancement alone makes the AI
+stronger. Keep the affected block separate from the original score.
