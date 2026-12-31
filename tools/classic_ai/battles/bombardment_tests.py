@@ -84,6 +84,18 @@ class Bombardment(unittest.TestCase):
             with self.assertRaises(ValueError):
                 b.activity(lines, 1)
 
+    def test_escort_filter_does_not_confirm_a_covered_shot(self):
+        prefix = "debugstring EE-AI 24602 p1 next next.print classic_lua "
+        skip = prefix + "fort.cover id=1 gun_at=58,54 member=17 target=39 at=64,55 | f=500 w=400"
+        cmd = "EE-AI 25000 p1 next next.cmd attack a=34"
+        self.assertEqual(b.activity([skip, cmd], 1), ([(25000, "attack a=34")], []))
+        volley = prefix + "fort.volley group=1 target=34 type=b_guard_tower_middle"
+        cover = prefix + "fort.cover group=1 gun=17 tower=34 hp=10 guard=9"
+        self.assertEqual(b.activity([volley, skip, cover, cmd], 1), ([(25000, "attack a=34")], [24602]))
+        for bad in (skip.replace(" member=17", ""), cover.replace(" group=1", ""), volley.replace(" target=34", "")):
+            with self.assertRaisesRegex(ValueError, "incomplete fort"):
+                b.activity([bad], 1)
+
     def test_first_changed_order_can_be_an_insertion_or_omission(self):
         old = [(1, "move"), (2, "attack")]
         self.assertIsNone(b.difference(old, old))

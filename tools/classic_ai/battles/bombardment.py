@@ -117,6 +117,14 @@ def activity(lines, seat):
             orders.append((ms, " ".join(line[5:])))
         elif line[4:6] == ["next.print", "classic_lua"] and line[6:7] in (["fort.volley"], ["fort.cover"]):
             fields = dict(v.split("=", 1) for v in line[7:])
+            # The group controller also logs fort.cover when it rules out
+            # a distant target for an escort. Only the bombardment pilot
+            # reports the gun and the guarded tower after a volley.
+            if line[6] == "fort.cover" and fields.keys() == {"id", "gun_at", "member", "target", "at"}:
+                continue
+            expected = {"group", "type", "target"} if line[6] == "fort.volley" else {"group", "tower", "guard", "hp"}
+            if not expected <= fields.keys():
+                raise ValueError(f"incomplete {line[6]} at {ms}")
             group = fields["group"]
             if line[6] == "fort.volley":
                 shots[group] = fields["target"], fields["type"]
