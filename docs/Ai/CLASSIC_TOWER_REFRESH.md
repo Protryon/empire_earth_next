@@ -196,3 +196,50 @@ Refreshing the technology snapshot also changes when other purchases
 see new information. Compare a narrower check separately. The
 smaller armies deserve investigation even though reverting to
 invalid orders would mask the problem.
+
+## Does refreshing only the towers protect the army?
+
+Keep the full refresh. The two problem games still had the same
+outcomes when only the old and new tower classes got fresh answers.
+The narrower check improved production soon after orders diverged,
+but those gains did not consistently survive another attack.
+
+Compare `007df07ec8` (previous) with `9e33c6b570` (current). Use
+the same opponent as above and eight selected seats on seven maps,
+including both losses of ground. These starts include both seats
+on 56521. Here each seat has one vote. The earlier 24-map comparison
+remains the independent test of the full refresh.
+
+* [Order receipts](results/classic_pace_tower_timing_orders.csv)
+  show zero obsolete orders and zero stale queue entries in both
+  versions across 30 and 32 conversions through individual finishes.
+* For twenty minutes [from the first conversion](results/classic_pace_tower_timing_conversion.csv)
+  just one pair diverged. On 56516 P1 the narrow policy had one
+  more worker and one more soldier despite spending 260 less on
+  training troops. Six pairs eventually diverged, 16 to 69 minutes
+  after conversion.
+* Five pairs still had twenty minutes [after their first different
+  order](results/classic_pace_tower_timing_after.csv). In those
+  five the narrow version gained 13 land workers on average
+  (median 14) and delivered 1,192 more resources (median 941).
+  All five gained on both measures. The army grew by 11.8 on
+  average (median 12), with four gains and one loss.
+
+| At the [common finish](results/classic_pace_tower_timing_finish.csv) across all eight | Mean change | Median |
+| --- | ---: | ---: |
+| Workers | −23.4 | 0 |
+| Army | −2.8 | 0 |
+| Land citizen combat deaths | +22.4 | 0 |
+| Iron and gold delivered | +2,161 | +42 |
+| Deliveries less stores | +3,809 | −263 |
+| Military exchange | −1,514 | −2,710 |
+| Exchange adjusted for income less stores | +1,049 | −76 |
+
+On 56509 P2 a loss became an unfinished game. Every other result
+held. The full refresh had left 56516 P1 unfinished and lost
+56521 P1. The narrow policy had 37 fewer troops in the first and
+never changed an order in the second. On 56502 P1 and 56520 P1
+it lost another 180 and 112 citizens respectively. Checking only
+the towers cannot account for both earlier reversals. Compare
+reinforcement and defense in the affected towns before changing
+when the rest of the plans learn about research.
