@@ -1,0 +1,13 @@
+seed,seat,policy,ms,event,group,detail
+59608,1,previous,3371415,army.attack,16,id=16 kind=0 mission=2 target=2 size=56 held=0 slots=56 str=71 sea=82 air=0 airslots=0 goal=61 carriers=0
+59608,1,previous,4952960,strategy.cancel,16,id=16 have=11 need=12 why=stalled
+59608,1,previous,4952960,army.attack,25,id=25 kind=0 mission=2 target=2 size=68 held=0 slots=68 str=87 sea=102 air=0 airslots=0 goal=75 carriers=0
+59608,1,previous,5376698,army.release,25,id=25 filled=30 cancelled=38
+59608,1,previous,5377724,army.march,25,"id=25 n=30 at=1 ids=16778803:arch05_cross_bow,16778754:gun_siege06_trebuchet,16778809:arch05_cross_bow,16778755:gun_siege06_trebuchet,16778756:gun_siege06_trebuchet,16778757:gun_siege06_trebuchet"
+59608,1,current,3371415,army.attack,16,id=16 kind=0 mission=2 target=2 size=56 held=0 slots=56 str=71 sea=82 air=0 airslots=0 goal=61 carriers=0
+59608,1,current,4780592,recruit.expired,16,group=16 name=arch04_elephant_archer removed=24 left=0 have=11
+59608,1,current,4780592,recruit.expired,16,group=16 name=cav04_war_elephant removed=21 left=0 have=11
+59608,1,current,4781618,strategy.cancel,16,id=16 have=11 need=12 why=short
+59608,1,current,4783670,army.attack,25,id=25 kind=0 mission=2 target=2 size=68 held=0 slots=68 str=88 sea=118 air=0 airslots=0 goal=77 carriers=0
+59608,1,current,5186888,army.release,25,id=25 filled=30 cancelled=38
+59608,1,current,5215616,army.march,25,"id=25 n=30 at=1 ids=16778175:inf05_pilum,16778176:inf05_pilum,16778835:gun_siege06_trebuchet,16778833:gun_siege06_trebuchet,16778177:inf05_pilum,16778178:inf05_pilum"

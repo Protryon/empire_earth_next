@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Retire expired military requests](CLASSIC_RECRUIT_EXPIRY.md) | `5b507d2ebc` | On 59608 keep eleven soldiers and drop 45 impossible positions. The next column of 30 marched 162 seconds earlier. | Default. Respect the last legal age, existing troops, upgrades and paid orders. Other stalls remain under study. |
 | [Island port search](CLASSIC_TURN_BUDGET.md#an-island-port-search-on-60409) | `f6fdc158a4` | On 60409 both failed steps completed. All 9,281 checksums agreed through minute 132. | Default. Keep route safety per worker. |
 | [First builder and alternative training sites](CLASSIC_TRAINER_APPROACH.md) | `4a38a6d634`, `e3abb09719` | In seven selected replays the first ten minutes saw 15 immediate recalls fall to zero and 5 new training sites taking orders rise to 13. | Default. The test on 24 new maps measures broader effects. |
 | [Where withdrawing parties went](CLASSIC_RELEASED_RAIDS.md) | `59c78956c2` | Log IDs when the commander hands off a raid. Track 950 historical releases in 64 games and 21 in game eight. | Telemetry only. The old count includes survivors still in enemy territory. |
