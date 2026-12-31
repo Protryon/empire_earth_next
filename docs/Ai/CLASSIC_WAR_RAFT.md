@@ -174,3 +174,49 @@ after the first different command and exclude unchanged games.
 A 300 label selects the common end, minute 90 in this sample.
 Boat and ship totals count paid orders. Losses count kills
 by the opposing player. All timestamps inside games are in ms.
+
+## Does saving part of the price help?
+
+On the first 14 complete maps of the new comparison, the
+priority changed 22 seats. Fifteen got a priority payment and
+seven did not. Replay those seven misses and the first seven
+payments in seed and seat order, against the same opponents.
+Compare the current rule to paying only when the full price is
+on hand (`82100c5b85`). Keep all the ordinary ship requests.
+
+The table gives the change when removing the partial reserve.
+Ship timing uses **any armed ship order**, including ordinary
+orders. All 28 games had one by minute 90. Timing uses the median.
+Fish and losses are sums through minute 90.
+
+| Outcome under the existing rule | Paid through priority with full price only | First ship | Fish | Own boats lost | Enemy boats lost |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Seven paid | 3 | 17.43 min later | −5,764 | +8 | −11 |
+| Seven missed | 4 | 11.90 min earlier | +1,831 | −18 | +25 |
+
+In all seven successes the partial reserve got a warship ordered
+earlier. In six of the misses it delayed the first ship and the
+other was unchanged. An order can change what gets explored,
+where troops are sent, and whether a dock survives. This split
+uses the outcome of the control and cannot be used as a decision
+rule in a new game.
+
+With the full price requirement, 35-minute fishing receipts rose
+by 460 and warship orders fell from eight to one. By minute 90
+the town had 3,933 less fish, median −254.5. Its lead over the
+opposing fishery rose by 1,913, median +288. Copper was 14 seconds
+later at the median. Ten fewer fishing boats died but 156 fewer
+land workers were alive across the 14 towns. Keep the partial
+reserve while diagnosing the missed payments. Treat these
+replays as development data in any further experiment.
+
+[Initial agreement](results/classic_pace_war_cash_checks.csv) ·
+[Changed orders and times](results/classic_pace_war_cash_pairs.csv) ·
+[Both fisheries](results/classic_pace_war_cash_boats.csv) ·
+[Army and town windows](results/classic_pace_war_cash_effects.csv)
+
+In the pairs file `priority` and `immediate` are timestamps of the
+special payment under each rule. Other timing differences use
+milliseconds, with any missing age replaced by the common endpoint.
+`advantage` is the difference in the two players' fishing receipts
+under the new rule less that same difference under the control.
