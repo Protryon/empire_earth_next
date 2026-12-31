@@ -589,16 +589,17 @@ local function rebalance(view, memory, records)
         return
     end
     local moves, max = 0, memory.t.personality.moves_per_cycle or 0
+    local cutters
     for _, r in ipairs(RES) do
         local keep_food = memory.spears and view.era == ERA.prehistoric and r == "food"
-        while not keep_food and moves < max and #rm.lists[r] > rm.wanted[r] + 1 do
+        local list = rm.lists[r]
+        local k, offered = #list, 0
+        while k > 0 and not keep_food and moves < max and #list - offered > rm.wanted[r] + 1 do
             if r == "stone" and view.quarry_floor and #rm.lists[r] <= view.quarry_floor then
                 print(string.format("classic_lua quarry.keep assigned=%d wanted=%d stock=%d",
                     #rm.lists[r],rm.wanted[r],view.stock.stone))
                 break
             end
-            local list = rm.lists[r]
-            local k = #list
             if r == "wood" and rm.ashore then
                 -- Do not stop a cutter in the middle of leaving naval fire.
                 local cutoff = view.time + R.SHORE_REST_MS - R.SHORE_WALK_MS
@@ -621,11 +622,25 @@ local function rebalance(view, memory, records)
                     released = {kind=r, crew=#rm.lists[r], wood=#wood, tail=last and last.action or "none"}
                 end
             end
-            if not stop_worker(memory, rm, id, u) then break end
-            u.released = released
+            -- A missing miner or farmer need not have a reachable
+            -- vacancy. Let a productive cutter take a real job on
+            -- this pass without interrupting the current trip first.
+            if r == "wood" and memory.spears and view.era >= ERA.copper and U().hire_for_jobs(memory)
+                    and u.action == "gather" and u.target and not u.inside and not u.waiting
+                    and R.gather_kind(u) == "wood" and not F().busy(memory, id) then
+                cutters = cutters or {}
+                cutters[#cutters+1] = u
+                u.cutting = true
+                offered = offered + 1
+            else
+                if not stop_worker(memory, rm, id, u) then break end
+                u.released = released
+            end
+            k = k - 1
             moves = moves + 1
         end
     end
+    return cutters
 end
 
 local function log_wood_order(rm, u, tree, pass)
@@ -771,7 +786,7 @@ local function assign_gatherers(view, memory)
         end
     end
     D.review_scouts(memory, records, view.time)
-    rebalance(view, memory, records)
+    local cutters = rebalance(view, memory, records)
     -- the listed gatherers that gather something else are moved to its list (the theMoved pass); idle ones collected
     local idle, boats = {}, {}
     for _, key in ipairs({"idle", "food", "wood", "stone", "gold", "iron"}) do
@@ -813,6 +828,11 @@ local function assign_gatherers(view, memory)
     end
     if memory.spears and view.era == ERA.prehistoric then
         require("classic_lua.spears").home(view, memory, ids, records, idle)
+    end
+    -- Give surplus cutters first choice of a real vacancy. Leave
+    -- idle workers available to build and fill unfinished plots.
+    if cutters then
+        for i = #cutters, 1, -1 do table.insert(idle, 1, cutters[i]) end
     end
     local function take()
         return table.remove(idle, 1)
@@ -865,13 +885,15 @@ local function assign_gatherers(view, memory)
                     if wanted > 0 and not rm.uses_fishing then
                         -- the unfinished farms: the citizens build them
                         for _, f in ipairs(R.farms(memory, false, math.min(wanted, #idle))) do
-                            local u = idle[1]
-                            if u == nil then break end
+                            local i = 1
+                            while idle[i] and idle[i].cutting do i = i + 1 end
+                            local u = idle[i]
+                            if not u then break end
                             if R.travel_clear(memory, u, f, "gather") and B().builder_clear(memory, u, f) then
                                 local needs = D.needs(view)
                                 needs.fields = needs.fields or {}
                                 needs.fields[#needs.fields+1] = {worker=u.id, field=f.id}
-                                take()
+                                table.remove(idle, i)
                                 wanted = wanted - 1
                             end
                         end
@@ -931,7 +953,7 @@ local function assign_gatherers(view, memory)
                         if far ~= nil and tx ~= nil then
                             local stranded = {}
                             for _, u in ipairs(idle) do
-                                if ai.reach(tx, ty, u.x, u.y) and not ai.reach(u.x, u.y, far.x, far.y) then
+                                if not u.cutting and ai.reach(tx, ty, u.x, u.y) and not ai.reach(u.x, u.y, far.x, far.y) then
                                     stranded[#stranded + 1] = u
                                 end
                             end
@@ -949,9 +971,12 @@ local function assign_gatherers(view, memory)
                 end
             end
         end
-        if #idle > 0 then
-            assign_idle_gatherers(view, memory, idle)
+        if cutters then
+            for i = #idle, 1, -1 do
+                if idle[i].cutting then table.remove(idle, i) end
+            end
         end
+        if #idle > 0 then assign_idle_gatherers(view, memory, idle) end
     end
     -- AssignIdleBoats
     for _, b in ipairs(boats) do
