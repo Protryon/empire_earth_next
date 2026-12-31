@@ -38,8 +38,49 @@ class RosterTests(unittest.TestCase):
                         self.assertEqual(after, before)
 
     def test_replay_roundtrip(self):
-        for b in r.schedule() + r.schedule(extended=True):
+        for b in r.schedule() + r.schedule(extended=True) + r.schedule(mixed=True) + r.schedule(reserve=True):
             self.assertEqual(r.s.Battle.read(b.record()), b)
+
+    def test_mixed_defense(self):
+        games = r.schedule(mixed=True)
+        self.assertEqual(len(games), 128)
+        earlier = r.schedule() + r.schedule(extended=True)
+        self.assertFalse({b.seed for b in earlier} & {b.seed for b in games})
+        self.assertEqual(len({b.encounter() for b in games}), len(games))
+        for i in range(0, len(games), 4):
+            old, bows, knights, split = games[i:i+4]
+            self.assertEqual(r.MOUNTED, old.attack)
+            self.assertEqual(("citizen",) * 6, old.defense[-6:])
+            self.assertIn(len(old.defense) - 6, (28, 40))
+            self.assertEqual(15, bows.attack.count(r.s.LONGBOW))
+            self.assertEqual(14, knights.attack.count(r.s.KNIGHT))
+            self.assertEqual(7, split.attack.count(r.raid.V))
+            for case in (bows, knights, split):
+                self.assertEqual(case, replace(old, attack=case.attack))
+                self.assertEqual(r.s.cost(case.attack), 3150)
+
+    def test_last_slots(self):
+        games = r.schedule(reserve=True)
+        self.assertEqual(128, len(games))
+        self.assertEqual(len({b.encounter() for b in games}), len(games))
+        self.assertFalse({b.seed for b in games} & {b.seed for b in r.schedule(mixed=True)})
+        for i in range(0, len(games), 4):
+            block = games[i:i+4]
+            self.assertEqual(block[0].attack, r.MOUNTED)
+            for case, foot, horse in zip(block, (0, 2, 0, 7), (0, 0, 2, 0), strict=True):
+                self.assertEqual(case, replace(block[0], attack=case.attack))
+                self.assertEqual(3150, r.s.cost(case.attack))
+                self.assertEqual(14 - foot, case.attack.count(r.raid.V))
+                self.assertEqual(14 - horse, case.attack.count(r.raid.C))
+                self.assertEqual(foot + 1, case.attack.count(r.s.LONGBOW))
+                self.assertEqual(horse, case.attack.count(r.s.KNIGHT))
+                for unit, count in ((r.raid.V, foot), (r.raid.C, horse)):
+                    line = [new for old, new in zip(r.MOUNTED, case.attack, strict=True) if old == unit]
+                    self.assertEqual(line[:14-count], [unit] * (14-count))
+        with self.assertRaises(ValueError):
+            r.last_slots(-1)
+        with self.assertRaises(ValueError):
+            r.last_slots(horse=15)
 
     def test_new_opponents_and_split_lines(self):
         games = r.schedule(extended=True)
