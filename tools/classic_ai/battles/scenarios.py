@@ -145,6 +145,8 @@ class Battle:
     tower_range: bool = False
     raid: bool = False
     retreat_tiles: int = 0
+    battery_lead: int = 0
+    guard_upgrades: str = ""
 
     def __post_init__(self):
         if not isinstance(self.label, str) or not self.label or any(
@@ -188,8 +190,17 @@ class Battle:
         if self.defense.count(BARRACKS) > 1 or not set(self.defense)-{*WALLS, BARRACKS}:
             raise ValueError("expected an armed defense and at most one rear objective")
         if (self.order not in ("classic", "rush", "pilot", "groups", "tower_stop", "tower_cross")
-                or self.response not in ("classic", "defend", "hunt", "trial", *WINGS)):
+                or self.response not in ("classic", "defend", "hunt", "trial", "charge_gun", *WINGS)):
             raise ValueError("unsupported orders")
+        if self.response == "charge_gun" and (
+                self.order not in ("classic", "pilot") or not set(self.attack).intersection(GUNS)
+                or set(self.defense) - {*BUILDINGS, PIKE, PIKEMAN} or not set(self.defense).intersection((PIKE, PIKEMAN))):
+            raise ValueError("expected an infantry charge against siege weapons")
+        if self.guard_upgrades not in ("", "stock", "attack", "line") or self.guard_upgrades and (
+                self.response not in ("hunt", "charge_gun") or self.order not in ("classic", "pilot")
+                or self.epoch != 5 or set(self.defense) - {*BUILDINGS, PIKE} or PIKE not in self.defense
+                or self.range_trial or self.arrivals):
+            raise ValueError("expected a Phalanx defense for the technology comparison")
         if self.order in ("tower_stop", "tower_cross") and (
                 len(self.attack) != 1 or self.attack[0] in (*GUNS, RAM) or len(self.defense) != 1
                 or self.defense[0] not in TOWERS or self.response != "defend" or self.range_trial):
@@ -203,6 +214,10 @@ class Battle:
         if (type(self.battery_lag) is not int or not 0 <= self.battery_lag <= 32
                 or self.battery_lag and not set(self.attack).intersection(GUNS)):
             raise ValueError("invalid battery lag for this attack")
+        if (type(self.battery_lead) is not int or not 0 <= self.battery_lead <= 5
+                or self.battery_lead and (self.battery_lag or self.order not in ("classic", "pilot")
+                    or not 0 < sum(u in GUNS for u in self.attack) <= self.width)):
+            raise ValueError("expected one forward row of guns")
         if self.arrivals:
             guards = [u for u in self.defense if u not in BUILDINGS]
             if (self.response not in ("hunt", "trial") or self.order not in ("classic", "pilot")
@@ -243,7 +258,7 @@ class Battle:
                 yield seat, name, sign*x, sign*y
             depth = max(3, (len(front)+self.width-1)//self.width + 1)
             if seat == self.seat:
-                depth += self.battery_lag
+                depth = -self.battery_lead if self.battery_lead else depth + self.battery_lag
             for name, row, y in ranks([u for u in troops if u in GUNS], self.width):
                 yield seat, name, sign*(line-depth-row), sign*y
 
@@ -286,13 +301,17 @@ class Battle:
             row.pop("raid")
         if not self.retreat_tiles:
             row.pop("retreat_tiles")
+        if not self.battery_lead:
+            row.pop("battery_lead")
+        if not self.guard_upgrades:
+            row.pop("guard_upgrades")
         return row
 
     def encounter(self):
         """Labels and unused extra frontage do not give an identical fight another vote."""
         return (self.seed, self.epoch, self.seat, self.gap, self.facing, self.footprint,
                 tuple(self.slots()), self.arrivals, self.order, self.response, self.repair, self.range_trial,
-                self.tower_range, self.raid, self.retreat_tiles)
+                self.tower_range, self.raid, self.retreat_tiles, self.guard_upgrades)
 
     def settings(self):
         orders = [self.order, self.response]
@@ -309,6 +328,8 @@ class Battle:
             spec["tower_range"] = 1
         if self.raid:
             spec["raid"] = 1
+        if self.guard_upgrades:
+            spec["guard_upgrades"] = self.guard_upgrades
         if self.retreat_tiles:
             spec["retreat_tiles"] = self.retreat_tiles
         if self.arrivals:

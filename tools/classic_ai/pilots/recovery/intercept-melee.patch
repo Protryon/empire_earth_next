@@ -1,0 +1,56 @@
+diff --git data/ai/classic_lua/siege.lua data/ai/classic_lua/siege.lua
+index c5f18b253d..cb3992f71e 100644
+--- data/ai/classic_lua/siege.lua
++++ data/ai/classic_lua/siege.lua
+@@ -529,12 +529,41 @@ local function rescue(g, recs, view)
+                     if not g.gun_cover then cross_screen(g, recs, u, t) end
+                 end
+                 intercept(recs, t, u.x, u.y)
+-                return
++                return true
+             end
+         end
+     end
+ end
+
++-- A gun at the head of the column may die on the first swing.
++-- React to a visible melee soldier only when it is closer to a
++-- gun than to any fighter that can intercept it.
++local function exposed(g, recs, cands)
++    if g.gun_cover or #cands == 0 or #recs < 2 then return end
++    local gun, target, closest
++    for _, u in ipairs(recs) do
++        if weapon[u.type] and not G.committed[u.id] then
++            for _, c in ipairs(cands) do
++                local t = c.u
++                if c.kind == "soldier" and t and t.armed and (t.range or 1000) <= 100 and t.player == g.target then
++                    local dist = d2(u.x, u.y, t.x, t.y)
++                    if dist <= 25 and (not closest or dist < closest) then
++                        gun, target, closest = u, t, dist
++                    end
++                end
++            end
++        end
++    end
++    if not gun or not ai.can_hurt(target.type, gun.type) then return end
++    for _, u in ipairs(recs) do
++        if not weapon[u.type] and (u.attack or 0) > 0
++                and d2(target.x, target.y, u.x, u.y) <= closest and ai.can_hurt(u.type, target.type) then
++            return
++        end
++    end
++    intercept(recs, target, gun.x, gun.y)
++end
++
+ -- Keep the group movement and target picker from immediately
+ -- sending a wounded escort back. A rejected move commits nobody.
+ local function shelter_move(g, recs, h, gun, id, post, hit)
+@@ -630,7 +659,7 @@ function M.escort(g, recs, mem, cands, view)
+     shelter(g, recs, view)
+     -- If the battery handed back a close fight, use the whole
+     -- escort. A separate rescue would split the response.
+-    if not g.line then rescue(g, recs, view) end
++    if not g.line and not rescue(g, recs, view) then exposed(g, recs, cands) end
+     if g.task == "raid" then return end
+     local now, towers = view.time, nil
+     for _, c in ipairs(cands) do
