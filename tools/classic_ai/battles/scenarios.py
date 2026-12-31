@@ -198,7 +198,8 @@ class Battle:
             raise ValueError("expected an infantry charge against siege weapons")
         if self.guard_upgrades not in ("", "stock", "attack", "line") or self.guard_upgrades and (
                 self.response not in ("hunt", "charge_gun") or self.order not in ("classic", "pilot")
-                or self.epoch != 5 or set(self.defense) - {*BUILDINGS, PIKE} or PIKE not in self.defense
+                or self.epoch != 5 or set(self.defense) - {*BUILDINGS, PIKE, HORSE, LANCER, CATAPHRACT, KNIGHT}
+                or PIKE not in self.defense
                 or self.range_trial or self.arrivals):
             raise ValueError("expected a Phalanx defense for the technology comparison")
         if self.order in ("tower_stop", "tower_cross") and (

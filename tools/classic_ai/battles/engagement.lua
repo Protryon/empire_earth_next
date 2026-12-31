@@ -117,7 +117,13 @@ local function enlist(m)
     if m.crew then ai.take(m.crew) end
     m.ids, m.all = army, all
     if spec.guard_upgrades and m.me ~= spec.attacker then
-        local who = assert(army[1])
+        -- Spend the same amount on the Phalanx line whether or not
+        -- part of the replacement budget went to a mounted reserve.
+        m.line = {}
+        for _, id in ipairs(army) do
+            if ai.unit(id).type == "inf04_phalanx" then m.line[#m.line+1] = id end
+        end
+        local who = assert(m.line[1])
         local plan = spec.guard_upgrades == "line" and {1,1,9,9,14}
             or spec.guard_upgrades == "attack" and {1,1} or {}
         for _, attribute in ipairs(plan) do
@@ -397,13 +403,14 @@ function M.step(view, m)
     local policy = spec.orders[m.me]
     if not m.active then
         if spec.guard_upgrades and m.me ~= spec.attacker then
-            local first = ai.unit(m.ids[1])
-            for _, id in ipairs(m.ids) do
+            local first = ai.unit(m.line[1])
+            for _, id in ipairs(m.line) do
                 local u = ai.unit(id)
-                assert(u.attack == first.attack and u.hp_max == first.hp_max, "inconsistent guard upgrades")
+                assert(u.attack == first.attack and u.hp_max == first.hp_max
+                    and u.speed == first.speed and u.hp == u.hp_max, "inconsistent guard upgrades")
             end
             print(string.format("classic_lua test.equipment hp=%d max=%d attack=%d speed=%d n=%d",
-                first.hp, first.hp_max, first.attack, first.speed, #m.ids))
+                first.hp, first.hp_max, first.attack, first.speed, #m.line))
         end
         print("battle.go policy=" .. policy)
         m.active = true

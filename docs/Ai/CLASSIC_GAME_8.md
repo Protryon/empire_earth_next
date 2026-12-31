@@ -140,14 +140,22 @@ the number who returned home.
 Game eight was a three-way Continental match, seed 1370106640, Medium,
 Standard High. Seat 1 was the human Blue with Expansionism and six
 spear cavalry bonuses. Seats 2 and 3 were balanced Classic with Byzantine
-Rome and Carthage, both with cheats off. The player ran from main. The
+Rome and Carthage, both with the lobby setting `cheats=none`.
+Their [separate permissions](CLASSIC_RELEASE_2026_12_28.md) for
+enemy reports and garrison filling were active. Red received nine
+successful grants requesting 34 garrison places. Yellow received 13
+requesting 51. These grants count towards a building upgrade without
+taking that many citizens off their jobs. They give no extra gatherers.
+The player ran from main. The
 log does not contain a revision. The raw log and private chat stay local.
 
 ## Replacing Blue with Classic
 
 For an independent check use the PGO simulator with the playtest AI
 from `e01b328c62`, identical to `f0f41e24b2` under `data/ai`. Run
-three balanced Classic seats without cheats to minute 135. Keep the
+three balanced Classic seats with the same lobby setting to minute 135.
+Give Blue ordinary sight and require real garrison occupants. Keep
+Red and Yellow on the same permissions as in the human match. Keep the
 same map seed, lobby, stocks, team sizes and upgrades including Blue's
 cavalry discounts. The simulator drew Assyria for Yellow. Load Carthage's
 civilization data in that slot in the isolated test copy. Verify all

@@ -1,0 +1,40 @@
+diff --git data/ai/classic_lua/purchasing.lua data/ai/classic_lua/purchasing.lua
+index df9eb2b93e..ac6a907ef1 100644
+--- data/ai/classic_lua/purchasing.lua
++++ data/ai/classic_lua/purchasing.lua
+@@ -1137,6 +1137,25 @@ function P.can_train_priest(view, name)
+         and not U.in_production(view, "priest") and not U.in_production(view, "emissary")
+ end
+
++-- Orders already paid for cannot move to a new range. Leave further
++-- requests in the planner until another producer or a queue slot opens.
++-- The first range keeps training even if construction stalls.
++function P.range_orders(view, memory, ranges, count)
++    if #ranges ~= 1 or ranges[1].type ~= C.archery_range
++            or not memory.spears or view.era < ERA.bronze or view.era >= ERA.renaissance
++            or not U.hire_for_jobs(memory) then return count end
++    local paid = ranges[1].queue or 0
++    if paid + count <= 4 then return count end
++    local tech = U.class_tech(view, C.archery_range)
++    if not tech or not tech.producible or D.home_under_attack(memory) then return count end
++    local n = math.max(0, 4 - paid)
++    if P.request_building(view, memory, C.archery_range, false, false) then
++        print(string.format("classic_lua production.capacity site=%d kind=%s paid=%d batch=%d now=%d",
++            ranges[1].id, C.archery_range, paid, count, n))
++    end
++    return n
++end
++
+ -- StartProduction: the request's units round robin at the least busy built producers (ai.train one at a time);
+ -- -> how many were started
+ local function start_production(view, memory, q, count, idle_only, reason)
+@@ -1162,6 +1181,9 @@ local function start_production(view, memory, q, count, idle_only, reason)
+         print(string.format("classic_lua recruit.changed class=%s orders=%d", q.class, count))
+         return 0
+     end
++    if not idle_only then
++        count = P.range_orders(view, memory, units, count)
++    end
+     -- For a partial round of hires among idle centers, avoid sending
+     -- citizens out beside visible enemies. Keep the same number of hires.
+     if q.class == C.citizen and view.era >= ERA.bronze and U.hire_for_jobs(memory)
