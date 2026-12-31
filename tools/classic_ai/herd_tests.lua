@@ -87,4 +87,30 @@ assert(R.herd_banned(m, 46, 30) and not m.rm.herd_bans[1].mobile)
 m.rm.herd_bans = {{x=48, y=30, t=3000}}
 M.flee({town_x=30, town_y=30, time=3001}, m)
 assert(#moves==1 and moves[1]=="4,5")
+do
+    local era = require("lib.era")
+    local v = {time=2500, era=era.copper, stock={food=750}}
+    local town = {spears={}, rm={}, town_x=30, town_y=30, t={}}
+    local ids, jobs = {}, {}
+    ai.gatherers = function() return jobs end
+    ai.units = function() return ids end
+    for i=1,12 do
+        local id = 100+i
+        units[id] = {id=id, built=true}
+        ids[i], jobs[id] = id, 1
+    end
+    R.begin_step(v)
+    assert(not R.local_hunts(v,town,751))
+    jobs[112] = 0
+    assert(not R.local_hunts(v,town,750))
+    jobs[112], units[112].built = 1, false
+    assert(not R.local_hunts(v,town,750))
+    units[112].built = true
+    town.rm.local_hunts = R.local_hunts(v,town,750)
+    assert(town.rm.local_hunts and R.hunt_allowed(town,{x=46,y=30}))
+    assert(not R.hunt_allowed(town,{x=47,y=30}))
+    v.era = era.stone
+    town.rm.local_hunts = R.local_hunts(v,town,750)
+    assert(not town.rm.local_hunts and R.hunt_allowed(town,{x=47,y=30}))
+end
 print("Classic outlying hunter checks passed")

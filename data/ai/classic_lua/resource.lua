@@ -898,6 +898,28 @@ function M.refresh_resources(view, memory)
     end
 end
 
+-- Replace risky long hunts with staffed fields once those fields
+-- cover a full hunting crew and the food plan is already funded.
+function M.local_hunts(view, memory, food)
+    if not memory.spears or view.era < ERA.copper or memory.t.deathmatch or not memory.town_x
+            or memory.town_x < 0 or view.stock.food < food then return false end
+    local fields, assigned = 0, ai.gatherers()
+    for _, id in ipairs(M.of_type(memory.civ and memory.civ.farm_type or C.farm)) do
+        if (assigned[id] or 0) > 0 then
+            local plot = M.unit(id)
+            if plot and plot.built then
+                fields = fields + 1
+                if fields >= M.HUNT_SLOTS then return true end
+            end
+        end
+    end
+    return false
+end
+
+function M.hunt_allowed(memory, u)
+    return not memory.rm.local_hunts or require("classic_lua.dispatch").in_core(memory, u.x, u.y)
+end
+
 -- FindMines(n, near): live animals on the town's land within 2 (near) or 6 drop-off distances of a town centre
 function M.find_mines(view, memory, n, near)
     local rm = M.state(memory)
@@ -917,7 +939,7 @@ function M.find_mines(view, memory, n, near)
         end
         local u = M.unit(id)
         if u ~= nil and (u.amount or 0) > 0 and (tx == nil or ai.reach(tx, ty, u.x, u.y)) and not M.enemy_near(u.x, u.y)
-            and not M.herd_banned(memory, u.x, u.y) then
+            and M.hunt_allowed(memory, u) and not M.herd_banned(memory, u.x, u.y) then
             local best
             for _, d in ipairs(centres) do
                 local dd = d2(d.x, d.y, u.x, u.y)
@@ -1797,7 +1819,7 @@ function M.land_jobs(view, memory)
         for _, id in ipairs(rm.mines) do
             local u = M.unit(id)
             if u and (u.amount or 0) > 0 and d2(tx, ty, u.x, u.y) <= M.HUNT_RANGE * M.HUNT_RANGE
-                and not M.herd_banned(memory, u.x, u.y) and not M.danger_at(memory, u.x, u.y)
+                and M.hunt_allowed(memory, u) and not M.herd_banned(memory, u.x, u.y) and not M.danger_at(memory, u.x, u.y)
                 and not M.enemy_near(u.x, u.y) and ai.reach(tx, ty, u.x, u.y) then
                 hunt = hunt + 1
                 if hunt == M.HUNT_SLOTS then break end

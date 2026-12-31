@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Limit new hunts when farms and food cover demand](CLASSIC_LOCAL_HUNTS.md) | `5c1e11a228` | 24 maps. Only eight seats changed. In the first 20 minutes rapid repeat orders without a deposit fell from 931 to 177. Both versions lost 137 hunters. Two losses became unfinished. | Default for well-fed towns. Watch for fewer food deliveries and a weaker army. |
 | [Stop stalled Navy Yard repairs](CLASSIC_DOCK_RETRIES.md#stop-returning-an-idle-builder-to-an-untouched-port) | `ba10ea4d92`, `1a732a9d6b`, `ef362d6a64` | Two selected port failures. 473 orders → 60. Both replacement yards took research and training orders. Two wins became unfinished. | Default. Fix repeated idle returns at 1 HP. |
 | [Compare with the Game 7 reference](CLASSIC_GAME_7_CHECK.md) | `5303cb261f` → `3e3e92b977` | 24 maps. 17 wins, 17 losses and 14 open seats became 24 wins, 15 losses and nine open. Metal +4,340 per seat. More idle workers died at home. | Combined comparison. No change to the default. |
 | [Wall survey fixes](CLASSIC_WALL_SURVEYS.md) | `7a41241cb0`, `efe7eca598`, `ee1963717e` | 18 survey gaps → 0 over 105 approaches. In four selected games gate orders went from three to zero. | Default survey corrections. Guard duration still limits construction. |

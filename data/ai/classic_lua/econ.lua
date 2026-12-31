@@ -57,7 +57,8 @@ local function food_outside(view, memory)
     if tx ~= nil then
         for _, id in ipairs(rm.mines) do
             local u = R.unit(id)
-            if u ~= nil and (u.amount or 0) > 0 and R.d2(u.x, u.y, tx, ty) <= HUNT_RANGE * HUNT_RANGE then
+            if u ~= nil and (u.amount or 0) > 0 and R.d2(u.x, u.y, tx, ty) <= HUNT_RANGE * HUNT_RANGE
+                    and R.hunt_allowed(memory, u) then
                 game = game + 1
             end
         end
@@ -390,6 +391,12 @@ local function split_by_demand(view, memory)
     local gatherers = R.total_gatherers(rm)
     local tiers = view.demand
     local nofood = R.automatic_fields(memory)
+    local plan = tiers[1].food + tiers[2].food + tiers[3].food
+    local local_only = not nofood and R.local_hunts(view, memory, plan)
+    if (rm.local_hunts or false) ~= local_only then
+        print(string.format("classic_lua hunt.local active=%d stock=%d plan=%d",local_only and 1 or 0,view.stock.food,plan))
+        rm.local_hunts = local_only
+    end
     local weight, total, food_short = {}, 0, false
     for _, r in ipairs(RES) do
         weight[r] = 0

@@ -159,6 +159,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Buy Hafts for one full stone crew and measure time to a tower](CLASSIC_HAFTS.md).
 * [Avoid sending idle workers to cut wood for an already full stockpile](CLASSIC_SURPLUS_WOOD.md).
 * [Move one idle worker to a nearby tower after the wood crew fills](CLASSIC_IDLE_COVER.md).
+* [Keep well-supplied hunters near home when farms are staffed](CLASSIC_LOCAL_HUNTS.md).
 * [Track the guard left behind when a raid joins a larger army](CLASSIC_FORMATION_COMPLETION.md).
 * [Check whether a besieged town can send a worker to a Dock or Navy Yard](CLASSIC_PORT_CREWS.md).
 * [Check the cost of a burst of paid recruits at one building](CLASSIC_PAID_TRAINING.md).
