@@ -258,3 +258,99 @@ recorded.
 [Home response](results/classic_pace_finish_one_home.csv) ·
 [Civilian losses](results/classic_pace_finish_one_deaths.csv) ·
 [Relief orders](results/classic_pace_finish_one_relief.csv)
+
+## What happened on 59401–59424
+
+Seven of 48 assignments changed an order. All seven first differed
+at the decision to keep fighting. A second replay recorded the target
+and how many survivors were aiming at it. The replay's commands and
+population samples matched the trial through the earlier of game end
+and minute 195.
+
+The party delivered the last hit on four of its seven targets within
+two minutes, up from zero on immediate recall. **Both town centers
+also fell on immediate recall**, 191 and 176 seconds later. Getting
+the centers earlier and removing two towers are the main benefits.
+Compare the costs before assuming the new attack won the battle.
+
+| Map | Building | Aiming / alive | Health at decision | Time to finish | Party lost in two minutes | Change in party loss cost |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 59403 | Town center | 11 / 20 | 3,966 / 6,000 | 54.9 s | 4 | +240 |
+| 59405 | Granary | 20 / 20 | 1,812 / 4,000 | Other group | 1 | +80 |
+| 59407 | Tower | 14 / 15 | 1,264 / 3,125 | Survived | 6 | +400 |
+| 59410 | Town center | 11 / 17 | 2,816 / 6,000 | Survived | 3 | +60 |
+| 59418 | Tower | 16 / 31 | 488 / 3,125 | 5.2 s | 0 | 0 |
+| 59419 | Tower | 15 / 26 | 1,324 / 1,750 | 25.9 s | 9 | +560 |
+| 59421 | Town center | 21 / 22 | 2,975 / 6,000 | 27.2 s | 3 | +320 |
+
+On 59407 the attrition rule called the party back after eight
+seconds. On 59419 it lost nine soldiers while taking a tower and
+a farm. The two buildings cost 225 in total at base prices. A tower
+worth 175 can protect a lot more than 175 in income. The target
+table records the extra time the enemy retained or lost each
+building so that this value can be investigated separately.
+
+| Total | Recall | Stay |
+| --- | ---: | ---: |
+| Party damage over two minutes | 178 | 14,773 |
+| Party losses by count / by price | 3 / 260 | 26 / 1,920 |
+| Party deaths to towers | 1 | 9 |
+| Side military exchange over two minutes | +2,510 | +1,115 |
+| Civilian losses, ours / theirs, two minutes | 4 / 32 | 6 / 47 |
+| Side military exchange over ten full minutes | +14,455 | +11,660 |
+| Civilian losses, ours / theirs, ten full minutes | 10 / 254 | 11 / 229 |
+| Building losses, ours / theirs, ten full minutes | 1 / 141 | 2 / 102 |
+
+All seven had two full minutes. The ten-minute rows cover six.
+Only 305 seconds were available on 59405, where another party
+took the granary in both games.
+
+At the last common sample across all 24 maps, mean raw military
+exchange improved by 335 and exchange relative to production less
+stock growth by 435. The adjusted measure rose on six maps and fell
+on one. Both medians were zero. Average spending fell 44, the army
+was 1.94 smaller and civilian losses increased 0.33. No result
+changed at 150, 210 or 300. The final margin was 22 wins, 22 losses
+and four unfinished games.
+
+Keep this version available for comparison. A shared target alone
+still accepts multi-unit losses under tower fire. For the next test
+check the time needed to finish against the losses while closing.
+59418 and 59419 are particularly useful together. Both destroyed
+the tower, with very different costs.
+
+[First orders](results/classic_pace_press_maps_orders.csv) ·
+[Parties and windows](results/classic_pace_press_maps_party.csv) ·
+[Target health](results/classic_pace_press_maps_targets.csv) ·
+[Building losses](results/classic_pace_press_maps_losses.csv) ·
+[Games](results/classic_pace_press_maps_games.csv) ·
+[Matched seats](results/classic_pace_press_maps_effects.csv) ·
+[Outcomes](results/classic_pace_press_maps_outcomes.csv) ·
+[Map changes](results/classic_pace_press_maps_summary.csv)
+
+### How much fire can a retreat avoid
+
+Compare the original attackers' incoming damage for 20.52 seconds
+before recall with the next two minutes in each branch. Check the
+source ID against the shared target. There is a useful difference
+between trying to break an isolated tower and attacking into crossfire.
+
+* On 58715 the tower alone dealt the 508 damage in the lead-up.
+  On retreat it went on to deal 1,043, killing seven. On staying
+  it dealt 281, killing two.
+* On 59407 the tower dealt 541 of 2,344. Retreat took the group
+  away from the ships. On staying they lost four troops to a
+  battleship and another to a frigate.
+* On 59419 a second attacker was involved before the decision.
+  The tower accounted for 351 of 403. Afterward a chariot archer
+  killed five of the nine soldiers lost by staying.
+
+Test a shorter exception (`feadf1f8be`). Require the same visible
+building and a majority targeting it on two consecutive assessments.
+Compare its remaining health to twice the health actually lost
+since the previous assessment. Recheck while continuing. The
+[damage records](results/classic_pace_press_maps_fire.csv) suggest
+this would save the quick finish on 59418 but would miss the
+opportunity on 58715. Check isolated towers separately. Hits in the
+record measure gross damage, while the proposed rule measures net
+health change including repairs.

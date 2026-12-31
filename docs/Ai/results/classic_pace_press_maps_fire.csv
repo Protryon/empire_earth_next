@@ -1,0 +1,19 @@
+seed,seat,policy,target,others,attacking,earlier,hurt,hurt_by_target,incoming,main,next_by_target,other,victims,worst,losses,after
+58714,1,previous,33555500,1,196,193,72,0,218,0,0,23,2,146,1*2:inf04_phalanx:s,23
+58714,1,current,33555500,1,196,193,72,0,218,0,0,276,2,146,2*2:inf04_phalanx:s,276
+58715,1,previous,33555661,0,154,154,28,28,508,508,1043,0,4,180,7*2:b_guard_tower_bronze:t,1043
+58715,1,current,33555661,0,154,154,28,28,508,508,281,0,4,180,2*2:b_guard_tower_bronze:t,281
+59403,2,previous,16779357,2,281,296,125,0,500,0,0,0,3,275,,0
+59403,2,current,16779357,2,281,296,125,0,500,0,0,345,3,275,3*1:b_guard_tower_bronze:t 1*1:inf04_phalanx:s,345
+59405,2,previous,16777478,6,215,228,296,0,747,0,0,92,9,180,,92
+59405,2,current,16777478,6,215,228,296,0,747,0,0,1008,9,180,1*1:b_guard_tower_bronze:t,1008
+59407,1,previous,33564447,2,306,368,1532,168,2344,541,55,0,11,373,1*2:b_guard_tower_middle:t,55
+59407,1,current,33564447,2,306,368,1532,168,2344,541,157,1127,11,373,4*2:s07_renaissance_battleship_galleon:n 1*2:s07_renaissance_frigate:n 1*2:b_guard_tower_middle:t,1284
+59410,2,previous,16777517,13,154,147,164,0,712,0,0,322,8,194,2*1:arch03_simple_bowman:s,322
+59410,2,current,16777517,13,154,147,164,0,712,0,0,474,8,194,2*1:arch03_simple_bowman:s 1*1:cav03_horseman:s,474
+59418,1,previous,33559836,1,380,399,112,84,1002,638,84,0,4,364,,84
+59418,1,current,33559836,1,380,399,112,84,1002,638,84,694,4,364,,778
+59419,2,previous,16777970,1,167,152,111,75,403,351,150,84,8,77,,234
+59419,2,current,16777970,1,167,152,111,75,403,351,401,559,8,77,5*1:arch04_chariot_archer:s 4*1:b_guard_tower_bronze:t,960
+59421,2,previous,16777561,7,463,467,152,0,447,0,0,298,8,325,,298
+59421,2,current,16777561,7,463,467,152,0,447,0,0,2118,8,325,2*1:inf04_phalanx:s 1*1:gun_siege04_catapult:s,2118

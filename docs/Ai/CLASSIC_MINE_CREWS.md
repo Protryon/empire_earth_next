@@ -173,3 +173,84 @@ both exchanges. Keep every game.
 [Progress by time](results/classic_pace_reserve_crew_samples.csv) ·
 [Endpoints](results/classic_pace_reserve_crew_ends.csv) ·
 [Map summaries](results/classic_pace_reserve_crew_stats.csv)
+
+## Eight unseen starts with no grants
+
+On 59205–59212, the local crew rule produced more metal in six
+games and a larger army in seven. Five games had a larger bonus.
+Most of the increase in metal came from gathering more of it.
+Compare `06be6ebc17` with `6d2f73561a`, one seat on each map,
+using the same opponent. Both sides paid for garrisons and played
+without the extra reports. Use the last common sample through minute
+135. On 59206 that was minute 125 and on 59212 it was minute 126.
+
+| Change per map | Mean | Median | Higher / lower |
+| --- | ---: | ---: | ---: |
+| Metal before bonus | +2,486 | +1,897 | 6 / 2 |
+| Drop-off bonus | +458 | +696.5 | 5 / 3 |
+| Metal credited | +2,944 | +2,812 | 6 / 2 |
+| Accepted garrison orders | +74.6 | +23.5 | 5 / 2 |
+| Arrivals in garrison | +2.5 | +2 | 5 / 3 |
+| Citizen hires | +12.9 | +6.5 | 5 / 3 |
+| Army | +27.6 | +28.5 | 7 / 1 |
+| Resources spent | +7,053 | +7,050.5 | 5 / 3 |
+| Civilian combat deaths | −16.2 | −5 | 2 / 6 |
+| Military exchange | +1,472.5 | +1,145 | 5 / 3 |
+| Exchange relative to production less stock growth | +3,238 | +1,858.5 | 5 / 3 |
+
+Each side lost on 59206. The local rule won 59212 where the
+reference reached the limit. Six other games reached the limit
+with both policies. Check the same scripts in both seats on
+59701–59724. Use a reference mirror and two substitutions per map,
+a 300-minute limit, ordinary prices and the same two permissions
+disabled. Keep outcomes, raw metal, bonus, both exchanges and losses
+even on maps with no early promotions. Leave the live permissions
+unchanged during this test.
+
+[Progress](results/classic_pace_reserve_maps_samples.csv) ·
+[Endpoints](results/classic_pace_reserve_maps_ends.csv) ·
+[Map comparisons](results/classic_pace_reserve_maps_stats.csv)
+
+### Two trapped builders
+
+On 59207 P2 the local rule generated 404 extra garrison orders for
+two extra arrivals. The count includes repeat orders for the same
+worker. We recorded the worker position each time in new runs of
+59207 P2 and 59212 P1. All 13,611 and 12,572 command and sample
+records, respectively, matched through the limit or game end.
+
+* On 59207 the worker who built a tower at (94,64) got **463**
+  orders to enter the settlement at (84,70). All came while idle at
+  (94,65). A tree blocked the west, the tower the north and the sea
+  the other two sides. The worker never delivered anything.
+* On 59212 the builder of the tower at (92,57) had already delivered
+  315. It then received 77 of its 78 orders to one building from
+  (92,56). Neither position was at a recruiting town.
+
+A trial extended [the town exit check](CLASSIC_BLOCKED_HIRES.md)
+to small pockets beside buildings with a tree at the edge. On
+59212 one clearing order sufficed. Lifetime deliveries increased
+from 21 to 53 and the worker's garrison orders fell from 137 to zero.
+On 59207, 149 clearing orders still brought no deliveries. Repeating
+an accepted gather order can leave the same worker unavailable.
+
+To estimate how common this is, follow the first builder for ten
+minutes after each recorded tower placement with a full window.
+Flag 20 or more gather, build, repair or garrison orders before a
+receipt, garrison entry or recorded death. Both cases above passed
+that screen among 40 mine and 75 ordinary placements in these eight
+starts. On the 48 trial seats of the [exit comparison](CLASSIC_BLOCKED_HIRES.md),
+one of 276 mine placements and three of 616 ordinary placements
+passed. These four need individual confirmation. Check the site
+before construction as well as ways out afterward.
+
+[Repeated requests](results/classic_pace_reserve_maps_visits.csv) ·
+[Nearby objects](results/classic_pace_reserve_maps_cells.csv) ·
+[Attempted exits](results/classic_pace_reserve_maps_exits.csv) ·
+[Flagged builders](results/classic_pace_reserve_maps_builders.csv)
+
+The terrain field shows a seven by seven area centered on the worker,
+row by row. A tilde is water, a hash is missing land access and an
+x is another land region. Check the building footprints and remaining
+resources separately. A land connection alone cannot establish that
+a worker can get around a building.

@@ -179,3 +179,83 @@ above test whether this transfers to ordinary play.
 [Orders](results/classic_pace_patrol_orders.csv) ·
 [Advance windows](results/classic_pace_patrol_advance.csv) ·
 [Common endpoints](results/classic_pace_patrol_ends.csv)
+
+## The 24-map check of early staging
+
+In 43 of 48 seats the army tried an advance. Orders and samples
+matched through the point before the first advance. In 39 the
+first different order or dispatch record came on that very step.
+Four groups changed their plan before their first different command.
+Measure from the decision in all 43. Both games in each pair ran
+for at least another ten minutes.
+
+| Total from the first advance | Two minutes, rally → advance | Ten minutes, rally → advance |
+| --- | ---: | ---: |
+| Citizen deaths within twelve tiles of first contact | 97 → 89 | 203 → 220 |
+| Within twelve tiles of the proposed post | 15 → 14 | 94 → 123 |
+| Near home | 3 → 1 | 22 → 35 |
+| Anywhere on the map | 121 → 106 | 347 → 362 |
+| Enemy citizen deaths | 39 → 32 | 287 → 249 |
+| Military losses at base prices | 25,895 → 28,940 | 120,475 → 110,030 |
+| Military exchange | −2,840 → −2,005 | −1,735 → −585 |
+| Marches of at least twenty troops | 2 → 2 | 15 → 15 |
+
+The three geographic counts overlap. Over two minutes the advantage
+near contact persisted after dropping any single map. At ten minutes
+the sign reversed there. The difference in total deaths at ten minutes
+was sensitive to one map. The mean rose 0.31 per seat and the median
+fell 0.25 after averaging within each map and giving unchanged seats
+zero change. Dropping any one map put the mean between −0.37 and
++0.76. At 59502 P1 and 59508 P2 civilian losses rose by 32 and 18.
+
+Of 328 advances, 69 led to an explicit relief order for the same
+group before the next restoration of the original rally. There were
+103 returns within 15 seconds. Two included a relief order. Twenty-two
+advances left the destination at least as far from contact as the
+soldiers already were. Across the full shared intervals, departures
+of twenty or more troops fell from 148 to 144, with 4,768 troops
+sent before and 4,487 after.
+
+| At the common endpoint | Mean change | Median change |
+| --- | ---: | ---: |
+| Land citizen combat deaths | +23.0 | +11.5 |
+| Army | +7.3 | +2.8 |
+| Metal | −401 | −164 |
+| Spending | −287 | −7 |
+| Military exchange | −1,506 | −779 |
+| Exchange relative to production less stock growth | −970 | −73 |
+
+The candidate recorded 7 wins, 9 losses and 32 open games by 150
+minutes. By 210 it was 15, 14 and 19. By 300 it was **21, 20 and
+7**, with three positive maps, nineteen ties and two negative maps.
+The early response is useful. Keep the existing default while
+checking why the protection faded. At the common endpoint the mean
+increase in civilian losses and both exchange declines persisted
+after removing any single map.
+
+### Keep the post outside pursuit range
+
+On three starts the proposed post was within twelve tiles of the
+first enemy. In those three, citizen deaths rose 38 in ten minutes.
+In the other forty they fell 23. This split was found after examining
+losses. The distance itself has a reason in the game. A guard can
+pursue an enemy already within its radius.
+
+Try `866e2e46f1` on those three starts, the two where the proposed
+point was farther from the contact, and 59508 P2 as a check on
+the other large loss. Use the first 186 minutes of 59502 P1,
+59506 P1, 59511 P2, 59513 P2, 59523 P1 and 59508 P2. Require
+the new rally to be closer to the enemy than the actual group
+center and outside pursuit range of all the visible armed land
+opponents. Existing guard and emergency orders still apply.
+
+[Matched records](results/classic_pace_advance_guard_matches.csv) ·
+[Advances](results/classic_pace_advance_guard_alarms.csv) ·
+[Responses](results/classic_pace_advance_guard_response.csv) ·
+[Full windows](results/classic_pace_advance_guard_paired.csv) ·
+[Departures](results/classic_pace_advance_guard_marches.csv) ·
+[Paired summaries](results/classic_pace_advance_guard_stats.csv) ·
+[All games](results/classic_pace_advance_guard_games.csv) ·
+[Common endpoints](results/classic_pace_advance_guard_effects.csv) ·
+[Map comparisons](results/classic_pace_advance_guard_summary.csv) ·
+[Outcomes](results/classic_pace_advance_guard_outcomes.csv)

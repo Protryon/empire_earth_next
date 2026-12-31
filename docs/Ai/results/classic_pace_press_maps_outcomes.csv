@@ -1,0 +1,4 @@
+variant,minute,wins,losses,open,draws,maps,mean,median,positive,tied,negative,p_sign,lower,upper,omit_low,omit_high,lowest_quarter
+one_target,150,7,7,34,0,24,0.0,0.0,0,24,0,,0.0,0.0,0.0,0.0,0.0
+one_target,210,18,18,12,0,24,0.0,0.0,0,24,0,,0.0,0.0,0.0,0.0,0.0
+one_target,300,22,22,4,0,24,0.0,0.0,0,24,0,,0.0,0.0,0.0,0.0,0.0
