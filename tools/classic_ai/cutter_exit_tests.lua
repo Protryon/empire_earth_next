@@ -26,7 +26,12 @@ function ai.units(q)
 end
 function ai.unit(id) return units[id] end
 function ai.class(name) assert(name == "b_town_center") return {size=2} end
-function ai.resources(q) assert(q.kind == "wood") return {10, 12, 11} end
+function ai.resources(q)
+    if option=="coast" then return q.kind=="iron" and {11} or {} end
+    if option=="passage" then return q.kind=="wood" and {12,11,13} or {} end
+    if option=="open" then return q.kind=="wood" and {12,11} or {} end
+    return q.kind=="wood" and {10, 12, 11} or {}
+end
 function ai.get()
     local cols = {id=ids, inside={}, waiting={}, gathers={}, category={}, target={}, action={}, x={}, y={}}
     for k, id in ipairs(ids) do
@@ -38,6 +43,10 @@ function ai.get()
     return cols
 end
 function ai.tile(x,y)
+    if option=="coast" and (x==96 or y==58) then return {continent=1,sea=1} end
+    if option=="passage" and y==58 and x~=95 then return {continent=0} end
+    if option=="open" then return {continent=1} end
+    if y==57 and option=="passage" then return {continent=1} end
     if (x == 93 or y == 57) or (option=="water" and y == 63) then return {continent=0} end
     return {continent=1}
 end
@@ -48,7 +57,7 @@ function ai.rally(who, x, y)
     if option=="no_rally" then return "failed","blocked",0 end
     return "ok","none",1
 end
-function ai.gatherers() return {[12]=crew},{} end
+function ai.gatherers() return {[option=="coast" and 11 or 12]=crew},{} end
 function ai.gather(who, tree)
     assert(#who==1 and not orders[who[1]])
     orders[who[1]] = tree
@@ -114,4 +123,22 @@ v, m, rm = setup("no_rally")
 assert(R.clear_exit(m,worker)==12 and not rm.exits)
 option, orders = nil,{}
 assert(R.clear_exit(m,worker)==12 and rally==2 and rm.exits[30])
+-- Ordinary open land with a nearby town needs no intervention.
+v,m,rm=setup("open")
+assert(not R.clear_exit(m,worker) and rally==0 and not next(orders))
+-- A coastal mine borders the pocket. Redirect hires even with a
+-- full mine, but never send a seventh worker to it.
+v,m,rm=setup("coast")
+crew=6
+assert(not R.clear_exit(m,worker) and rally==1 and not next(orders))
+v,m,rm=setup("coast")
+crew=5
+assert(R.clear_exit(m,worker)==11 and #rm.lists.iron==1)
+worker.id=2
+assert(not R.clear_exit(m,worker) and not orders[2] and rally==1)
+-- A short passage has an open side beyond its far tree.
+v,m,rm=setup("passage")
+units[13]={id=13,x=95,y=57,amount=500}
+crew=3
+assert(R.clear_exit(m,worker)==13 and rally==1)
 print("Blocked hire, rally point, cutting crew and dispatch checks passed")
