@@ -372,3 +372,84 @@ do
     assert(not D.offense_ready(state, "raid"))
 end
 print("Classic first-hit citizen alarm checks passed")
+
+do
+    -- A lone archer is outside the guard radius of the town centre.
+    local patrol = group("army","defend",56)
+    patrol.cx,patrol.mission,patrol.units = 57,1,{5,6,7,8,9,10}
+    local crew = unit(920,"citizen",1,71,50)
+    local shooter = unit(921,"soldier",2,78,50)
+    local hostile = unit(922,"building",2,64,50)
+    hostile.range = 500
+    local original = ai.reach
+    local function post(list)
+        seen=list
+        tick(810000,{hit(crew.id,shooter.id,20)})
+        return D.relief_group(view,m,{patrol},12)
+    end
+    assert(not post({}),"unseen shooter")
+    assert(not post({921,922}),"exposed approach")
+    hostile.x = 84
+    assert(not post({921,922}),"shooter next to a tower")
+    unit(923,"soldier",2,49,50)
+    assert(not post({921,923}),"closer threat at home")
+    ai.reach = function() return false end
+    assert(not post({921}),"unreachable")
+    ai.reach=original
+    patrol.mission=2
+    assert(not post({921}),"outbound army")
+    patrol.mission=1
+    local second = group("army","defend",55)
+    second.mission,second.cx,second.units=1,57,patrol.units
+    second.cx = 56
+    local troops = {groups={[second.id]=second, [patrol.id]=patrol}}
+    second.radius, second.x = 12, 70
+    assert(not D.relief_group(view,m,{patrol,second},12), "another patrol covers the shooter")
+    second.x=50
+    A.review_dispatch(view,m,troops)
+    assert(m.dispatch.responder==patrol.id and patrol.x==71 and patrol.y==50 and second.x==50)
+    assert(A.home_task(view,m,patrol) and patrol.x==71 and patrol.y==50)
+    assert(A.home_task(view,m,second) and second.x==50,"one group per alarm")
+    seen={}
+    patrol.state="fighting"
+    tick(816000)
+    assert(A.home_task(view,m,patrol) and patrol.x==71,"hold the work site between shots")
+    seen={923}
+    tick(821000)
+    assert(not D.covering(m,patrol,12),"yield to an attack in the core")
+    seen={921}
+    tick(823000)
+    assert(D.covering(m,patrol,12))
+    seen={921,922}
+    hostile.x=70
+    tick(824000)
+    assert(not D.covering(m,patrol,12),"yield to a new tower")
+    seen={}
+    tick(835000)
+    assert(not m.dispatch.responder and not m.dispatch.worker_attacker)
+    assert(not D.relief_group(view,m,{patrol},12))
+    local waiting = group("army","defend",50)
+    waiting.cx, waiting.phase, waiting.radius = 50,"wait",12
+    waiting.units, waiting.slots = {20,21,22,23,24,25},{{c="archer"}}
+    local pending = {groups={[waiting.id]=waiting}}
+    seen={921}
+    tick(841000,{hit(crew.id,shooter.id,20)})
+    for _, flag in ipairs({"wonder_defend", "wonder_id", "crossing", "air", "sea", "combat", "cover_landing"}) do
+        waiting[flag]=true
+        assert(not D.relief_group(view,m,{waiting},12),flag)
+        waiting[flag]=nil
+    end
+    waiting.units[6]=nil
+    assert(not D.relief_group(view,m,{waiting},12),"wait for at least six")
+    waiting.units[6]=25
+    A.review_dispatch(view,m,pending)
+    assert(waiting.x==71 and waiting.relief_rally.x==50)
+    seen={}
+    tick(851000)
+    A.review_dispatch(view,m,pending)
+    assert(waiting.x==71 and waiting.phase=="wait")
+    tick(867000)
+    A.review_dispatch(view,m,pending)
+    assert(waiting.x==50 and #waiting.slots==1 and not waiting.relief_rally)
+end
+print("Classic guard response checks passed")

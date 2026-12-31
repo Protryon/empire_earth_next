@@ -2317,6 +2317,7 @@ function M.home_task(view, memory, g)
     if not M.dispatch.home_under_attack(memory) or g.mission == 3 or g.wonder_defend or g.crossing
             or g.cover_landing or view.town_x < 0 then return false end
     local x, y = rally_point(view)
+    if M.dispatch.covering(memory, g, GUARD_RADIUS) then x, y = g.x, g.y end
     if g.sea then
         local sites = not g.spaceship and ai.water_sites(x, y, {max=1}) or {}
         if #sites > 0 and fleet_can_reach(g, sites[1][1], sites[1][2]) then
@@ -3606,7 +3607,9 @@ local function send_best(view, memory, pk, tw)
     best.mission = 3
     best.pkg = pk.town
     pk.groups[#pk.groups + 1] = best.id
-    set_place(best, "defend", tw.cx, tw.cy, GUARD_RADIUS, 0)
+    if not M.dispatch.in_core(memory, tw.cx, tw.cy) or not M.dispatch.covering(memory, best, GUARD_RADIUS) then
+        set_place(best, "defend", tw.cx, tw.cy, GUARD_RADIUS, 0)
+    end
     print(string.format("classic_lua army.aid id=%d town=%d units=%d", best.id, pk.town, #best.units))
     return true
 end
@@ -4981,8 +4984,28 @@ end
 
 function M.review_dispatch(view, memory, a)
     if not memory.dispatch or view.town_x < 0 then return end
-    for _, g in ipairs(G.all(a)) do
-        if g.role == "raid" or g.role == "push" or (g.role == "army" and g.phase == "task") then
+    local groups = G.all(a)
+    -- Keep the recruitment request intact. Once the alert has passed
+    -- the new soldiers can catch up at the original rally point.
+    for _, g in ipairs(groups) do
+        local old = g.relief_rally
+        if old and (g.phase ~= "wait" or not M.dispatch.covering(memory, g, GUARD_RADIUS)) then
+            if (g.phase == "wait" or g.phase == "gather") and g.task == "defend" then
+                set_place(g, "defend", old.x, old.y, old.radius, 0)
+                print(string.format("classic_lua dispatch.rally id=%d n=%d at=%d,%d", g.id, #g.units, g.x, g.y))
+            end
+            g.relief_rally = nil
+        end
+    end
+    local guard, x, y = M.dispatch.relief_group(view, memory, groups, GUARD_RADIUS)
+    for _, g in ipairs(groups) do
+        if g == guard then
+            if g.phase == "wait" then
+                g.relief_rally = {x=g.x,y=g.y,radius=g.radius}
+            end
+            set_place(g, "defend", x, y, GUARD_RADIUS, 0)
+            g.task_t, g.task_check = view.time, view.time + 15000
+        elseif g.role == "raid" or g.role == "push" or (g.role == "army" and g.phase == "task") then
             local reason = M.dispatch.review(memory, g)
             if reason then
                 print(string.format("classic_lua dispatch.release id=%d task=%s why=%s at=%d,%d n=%d",

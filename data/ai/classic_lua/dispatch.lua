@@ -36,7 +36,7 @@ local function contacts()
         if u.x[i] and not u.inside[i] and (k == "soldier" or k == "hero" or k == "siege"
                 or k == "ship" or k == "building") then
             local reach = math.max(4, (u.range[i] or 0) // 100 + 2)
-            out[#out+1] = {x=u.x[i], y=u.y[i], r2=reach*reach, land=k=="soldier" or k=="hero" or k=="siege"}
+            out[#out+1] = {id=ids[i], x=u.x[i], y=u.y[i], r2=reach*reach, land=k=="soldier" or k=="hero" or k=="siege"}
         end
     end
     return out
@@ -66,7 +66,9 @@ local function strike(memory, e)
     if not a or not a.player or a.player <= 0 or a.player == memory.me or (memory.allies or {})[a.player] then return end
     if death or v.category == "citizen" or v.category == "building" or
             (home(memory, v.x, v.y, CORE) and a.category ~= "building") then
-        return v.x, v.y
+        local attacker
+        if death or v.category == "citizen" then attacker = death and e.killer or e.attacker end
+        return v.x, v.y, attacker
     end
 end
 
@@ -74,9 +76,9 @@ function D.observe(view, memory, events)
     local s = memory.dispatch or {logs={}}
     memory.dispatch = s
     s.time = view.time
-    local x, y, why
+    local x, y, why, attacker
     for _, e in ipairs(events) do
-        x, y = strike(memory, e)
+        x, y, attacker = strike(memory, e)
         if x then why = "hit" break end
     end
     if not x then
@@ -91,8 +93,10 @@ function D.observe(view, memory, events)
     local was = s.alert
     if x then
         s.x, s.y, s.alert = x, y, view.time + ALERT_MS
+        s.worker_attacker = attacker
     elseif s.alert and view.time >= s.alert then
         s.x, s.y, s.alert = nil, nil, nil
+        s.worker_attacker, s.responder = nil, nil
     end
     if s.alert and not was then
         print(string.format("classic_lua dispatch.defend why=%s at=%d,%d", why, x, y))
@@ -275,14 +279,14 @@ end
 
 -- Check the approach as well as the destination. Do not trap somebody
 -- already in range by prohibiting a move directly away from the shooter.
-local function exposed(u, site)
+local function exposed(u, site, guards)
     local dx, dy = site.x - u.x, site.y - u.y
     local len2 = dx*dx + dy*dy
     if len2 == 0 then return end
     for _, foe in ipairs(enemies()) do
         local ox, oy = foe.x - u.x, foe.y - u.y
         local along = ox*dx + oy*dy
-        if along > 0 then
+        if along > 0 and (not guards or not foe.land) then
             if along >= len2 then
                 if d2(foe.x, foe.y, site.x, site.y) <= foe.r2 then return "site" end
             else
@@ -379,6 +383,78 @@ local function damage(g, watch)
     end
     watch.hp = targets
     return progress
+end
+
+-- A gunner can disappear between shots. Stay at the last confirmed
+-- work site while the same alarm continues, without pursuing into fog.
+function D.covering(memory, g, radius)
+    local s = memory.dispatch
+    if not s or s.responder ~= g.id or not D.home_under_attack(memory)
+            or not g.cx or g.task ~= "defend" or not g.x or g.x < 0
+            or home(memory, s.x, s.y, radius) or d2(g.x, g.y, s.x, s.y) > 6^2 then return false end
+    for _, foe in ipairs(enemies()) do
+        if foe.land then
+            if home(memory, foe.x, foe.y, radius) and d2(foe.x, foe.y, g.x, g.y) > radius^2 then
+                return false
+            end
+        elseif d2(foe.x, foe.y, g.x, g.y) <= foe.r2 then return false end
+    end
+    return not exposed({x=g.cx,y=g.cy}, g, true)
+end
+
+-- Send one available patrol before it next picks a task. A group
+-- that already covers this shooter can finish its existing order.
+function D.relief_group(view, memory, groups, radius)
+    local s = memory.dispatch
+    if not s or not s.worker_attacker or not D.home_under_attack(memory)
+            or (view.era or -1) < ERA.copper or memory.t.deathmatch
+            or home(memory, s.x, s.y, radius) then return end
+    if s.responder then
+        for _, g in ipairs(groups) do
+            if g.id == s.responder and #g.units > 0 then return end
+        end
+        s.responder = nil
+    end
+    local shooter, count = nil, 0
+    for _, foe in ipairs(enemies()) do
+        if foe.land then
+            if d2(foe.x, foe.y, s.x, s.y) <= radius^2 then
+                count = count + 1
+                if foe.id == s.worker_attacker then shooter = foe end
+            elseif home(memory, foe.x, foe.y, radius) then return end
+        end
+    end
+    if not shooter or home(memory, shooter.x, shooter.y, radius) then return end
+    for _, foe in ipairs(enemies()) do
+        if not foe.land and (d2(foe.x, foe.y, s.x, s.y) <= foe.r2
+                or d2(foe.x, foe.y, shooter.x, shooter.y) <= foe.r2) then return end
+    end
+
+    local best, nearest
+    for _, g in ipairs(groups) do
+        local reserve = g.phase == "wait" and not g.combat and home(memory, g.x, g.y, CORE)
+        if g.role == "army" and (reserve or g.phase == "task") and g.task == "defend"
+                and g.cx and not g.sea and not g.air and not g.crossing
+                and not g.cover_landing and not g.wonder_id and not g.wonder_defend
+                and (reserve or g.mission == 1 or (g.mission == 3 and not g.combat and home(memory, g.x, g.y, CORE)))
+                and #g.units >= math.max(6, count) then
+            local dist = d2(g.cx, g.cy, s.x, s.y)
+            if dist <= (reserve and FRONT or CORE)^2 then
+                if d2(g.x, g.y, shooter.x, shooter.y) <= (g.radius or 0)^2 then return end
+                if (not nearest or dist < nearest) and (g.state == "arrived" or g.state == "moving")
+                        and not exposed({x=g.cx, y=g.cy}, s, true)
+                        and ai.reach(g.cx, g.cy, s.x, s.y) then
+                    best, nearest = g, dist
+                end
+            end
+        end
+    end
+    if best then
+        print(string.format("classic_lua dispatch.relief id=%d n=%d at=%d,%d foe=%d phase=%s",
+            best.id, #best.units, s.x, s.y, shooter.id, best.phase))
+        s.responder = best.id
+        return best, s.x, s.y
+    end
 end
 
 -- A departing land raid can intercept an attack close by. Do not
