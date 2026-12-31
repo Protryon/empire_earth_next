@@ -1,0 +1,144 @@
+-- A worker still idle in the same pocket on two employment scans.
+package.path = "data/ai/?.lua;" .. package.path
+local E = require("classic_lua.econ")
+local D = require("classic_lua.dispatch")
+local R = require("classic_lua.resource")
+local ERA = require("lib.era")
+local assign
+for i=1,100 do
+    local name, f = debug.getupvalue(E.update, i)
+    if name == "assign_gatherers" then assign = f break end
+end
+assert(assign)
+
+local units = {
+    [10]={id=10, x=95, y=58, amount=500},
+    [11]={id=11, x=94, y=59, amount=500},
+    [12]={id=12, x=96, y=59, amount=500},
+    [30]={id=30, x=94, y=60, type="b_town_center", built=true},
+}
+local option, orders, worker, rally, ids, crew
+ai = {}
+function ai.units(q)
+    if q.category == "citizen" then return ids end
+    if q.category == "building" and option ~= "gap" then return {30} end
+    return {}
+end
+function ai.unit(id) return units[id] end
+function ai.class(name) assert(name == "b_town_center") return {size=2} end
+function ai.resources(q)
+    if option=="coast" then return q.kind=="iron" and {11} or {} end
+    if option=="passage" then return q.kind=="wood" and {12,11,13} or {} end
+    if option=="open" then return q.kind=="wood" and {12,11} or {} end
+    return q.kind=="wood" and {10, 12, 11} or {}
+end
+function ai.get()
+    local cols = {id=ids, inside={}, waiting={}, gathers={}, category={}, target={}, action={}, x={}, y={}}
+    for k, id in ipairs(ids) do
+        cols.x[k],cols.y[k] = worker.x,worker.y
+        cols.action[k],cols.target[k] = worker.action,worker.target
+        cols.category[k] = "citizen"
+        if worker.target then cols.gathers[k] = "wood" end
+    end
+    return cols
+end
+function ai.tile(x,y)
+    if option=="coast" and (x==96 or y==58) then return {continent=1,sea=1} end
+    if option=="passage" and y==58 and x~=95 then return {continent=0} end
+    if option=="open" then return {continent=1} end
+    if y==57 and option=="passage" then return {continent=1} end
+    if (x == 93 or y == 57) or (option=="water" and y == 63) then return {continent=0} end
+    return {continent=1}
+end
+function ai.reach() return true end
+function ai.rally(who, x, y)
+    assert(#who==1 and who[1]==30 and x==95 and y==62)
+    rally = rally + 1
+    if option=="no_rally" then return "failed","blocked",0 end
+    return "ok","none",1
+end
+function ai.gatherers() return {[option=="coast" and 11 or 12]=crew},{} end
+function ai.gather(who, tree)
+    assert(#who==1 and not orders[who[1]])
+    orders[who[1]] = tree
+    if option=="refused" then return "failed","blocked",0 end
+    return "ok","none",1
+end
+function ai.stop() error("interrupted an exit cutter") end
+function R.travel_clear() return option ~= "danger" end
+function R.find_resource_target() end
+function R.find_forest_target() return nil,true end
+function D.explore_idle() end
+local function setup(setting)
+    option,orders,rally,ids,crew = setting,{},0,{1},0
+    worker = {id=1, action="idle", category="citizen", x=95, y=59}
+    local view = {time=10000, era=ERA.copper, stock={wood=750}}
+    local memory = {spears={}, t={behavior={mining_limit=6},
+        personality={demand_split=true, moves_per_cycle=3}}}
+    R.begin_step(view)
+    return view, memory, R.state(memory)
+end
+local function scan(view, memory)
+    view.time = view.time + 10000
+    R.begin_step(view)
+    assign(view, memory)
+end
+
+local v, m, rm = setup()
+ids={1,2,3,4}
+scan(v,m)
+assert(rally == 0 and not next(orders))
+scan(v,m)
+assert(rally == 1 and #rm.lists.wood == 4 and #rm.lists.idle == 0)
+assert(orders[4]==12 and orders[3]==12 and orders[2]==12 and orders[1]==10)
+assert(not D.can_join(1, "garrison", 33))
+worker.action,worker.target = "gather",12
+worker.id = 2
+assert(R.builder_busy(m,worker))
+rm.wanted.gold = 2
+-- One of these workers is cutting a second tree. Leave that
+-- worker out of the next scan to check the three at the exit.
+ids={2,3,4}
+scan(v,m)
+assert(#rm.lists.wood==3)
+R.crew_assigned(m,{2},true)
+assert(not R.builder_busy(m,worker))
+
+v, m, rm = setup()
+scan(v,m)
+worker.x=96
+scan(v,m)
+assert(rally == 0 and not next(orders))
+v, m, rm = setup("gap")
+assert(not R.clear_exit(m,worker) and not next(orders))
+v, m, rm = setup("water")
+assert(R.clear_exit(m,worker)==12 and rally==0)
+v, m, rm = setup("refused")
+assert(not R.clear_exit(m,worker) and #rm.lists.wood==0 and not rm.cutting)
+v, m, rm = setup("danger")
+m.dispatch = {}
+units[1] = worker
+assert(not R.clear_exit(m,worker) and not next(orders) and rally==0)
+v, m, rm = setup("no_rally")
+assert(R.clear_exit(m,worker)==12 and not rm.exits)
+option, orders = nil,{}
+assert(R.clear_exit(m,worker)==12 and rally==2 and rm.exits[30])
+-- Ordinary open land with a nearby town needs no intervention.
+v,m,rm=setup("open")
+assert(not R.clear_exit(m,worker) and rally==0 and not next(orders))
+-- A coastal mine borders the pocket. Redirect hires even with a
+-- full mine, but never send a seventh worker to it.
+v,m,rm=setup("coast")
+crew=6
+assert(not R.clear_exit(m,worker) and rally==1 and not next(orders))
+v,m,rm=setup("coast")
+crew=5
+assert(R.clear_exit(m,worker)==11 and #rm.lists.iron==1)
+worker.id=2
+assert(not R.clear_exit(m,worker) and not orders[2] and rally==1)
+-- A short passage has an open side beyond its far tree.
+v,m,rm=setup("passage")
+units[13]={id=13,x=95,y=57,amount=500}
+crew=3
+assert(R.clear_exit(m,worker)==13 and rally==1)
+print("Blocked hire, rally point, cutting crew and dispatch checks passed")

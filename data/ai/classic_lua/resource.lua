@@ -1205,7 +1205,15 @@ local function active_site(memory, trip, w)
     return b
 end
 
+-- Leave the only worker cutting a way out of a blocked town exit
+-- in place until the tree comes down or the trip is interrupted.
+function M.clearing_exit(rm, worker)
+    local trip = worker and rm and rm.cutting and rm.cutting[worker.id]
+    return trip and trip.exit and worker.action == "gather" and worker.target == trip.tree
+end
+
 function M.builder_busy(memory, worker)
+    if M.clearing_exit(memory.rm, worker) then return true end
     local trip = memory.field_trips and memory.field_trips[worker.id]
     if not trip then return false end
     -- A helper can finish a short visit between two construction
@@ -1457,6 +1465,123 @@ local function sheltered_tree(view, memory, worker, exposed, ship)
         end
     end
     return best
+end
+
+-- Inspect only a repeatedly idle worker's immediate surroundings.
+-- Stop at the first open side. Some town exits are a single square
+-- between trees, others a strip of land between a mine and a dock.
+local STEPS = {{1,0}, {0,1}, {-1,0}, {0,-1}}
+local function dry_ground(x, y)
+    local tile = ai.tile(x, y)
+    return tile and (tile.continent or 0) > 0 and (tile.sea or 0) == 0
+end
+
+local function town_exit(x, y)
+    local function key(i, j) return i .. "," .. j end
+    local blocked, town = {}, false
+    for _, id in ipairs(ai.units{category="building", near={x,y,8}}) do
+        local b = M.unit(id)
+        if b then
+            local n = class_of(b.type).size or 1
+            local producer = b.built and (b.type == C.town_center or b.type == C.capitol)
+            if producer then town = true end
+            for i = b.x, b.x+n-1 do
+                for j = b.y, b.y+n-1 do blocked[key(i,j)] = producer and b or true end
+            end
+        end
+    end
+    if not town then return false end
+    for _, kind in ipairs({"wood","iron","gold","stone"}) do
+        for _, id in ipairs(ai.resources{kind=kind, near={x,y,6}}) do
+            local t = M.unit(id)
+            if t and (t.amount or 0) > 0 then
+                blocked[key(t.x,t.y)] = {id=id, x=t.x, y=t.y, kind=kind}
+            end
+        end
+    end
+    local function open(i, j)
+        return not blocked[key(i,j)] and dry_ground(i,j)
+    end
+    local seen = {[key(x,y)]=true}
+    local cells = {{x,y}}
+    local edge, mine
+    local trees = {}
+    -- Stop as soon as we could be in open country. At most nine
+    -- cells, all within three squares of the worker.
+    for k = 1, 9 do
+        local cell = cells[k]
+        if not cell then break end
+        for _, step in ipairs(STEPS) do
+            local i, j = cell[1]+step[1], cell[2]+step[2]
+            local at = key(i,j)
+            local item = blocked[at]
+            if item and item ~= true then
+                if item.kind == "wood" then
+                    trees[#trees+1] = {site=item, clear=open(i+step[1],j+step[2])}
+                elseif item.kind then
+                    mine = mine or item
+                elseif not edge then
+                    edge = {town=item, x=cell[1], y=cell[2]}
+                end
+            elseif not seen[at] and open(i,j) then
+                if #cells == 9 or math.abs(i-x) >= 4 or math.abs(j-y) >= 4 then return false end
+                seen[at] = true
+                cells[#cells+1] = {i,j}
+            end
+        end
+    end
+    if not edge then return false end
+    edge.trees, edge.mine = trees, mine
+    return edge
+end
+
+-- New citizens appear on the side closest to the producer's rally
+-- point. Move it one tile outside the opposite face when clear.
+local function open_rally(memory, worker, edge)
+    local rm = M.state(memory)
+    local b = edge.town
+    if rm.exits and rm.exits[b.id] then return end
+    local span = (class_of(b.type).size or 1)-1
+    local x, y = edge.x, edge.y
+    local dx = x < b.x and 1 or x > b.x + span and -1 or 0
+    local dy = y < b.y and 1 or y > b.y + span and -1 or 0
+    x, y = x + dx*(span+2), y + dy*(span+2)
+    if not dry_ground(x, y) or not dry_ground(x+dx, y+dy) then return end
+    if not ai.reach(x, y, x+dx, y+dy) or not M.travel_clear(memory, worker, {x=x,y=y}, "gather", true) then return end
+    local ok, _, n = ai.rally({b.id}, x, y)
+    if ok == "ok" and n == 1 then
+        rm.exits = rm.exits or {}
+        rm.exits[b.id] = true
+        print(string.format("classic_lua cutters.rally town=%d at=%d,%d to=%d,%d", b.id, worker.x, worker.y, x, y))
+    end
+end
+
+function M.clear_exit(memory, worker)
+    if worker.action ~= "idle" or worker.inside or worker.category ~= "citizen" then return end
+    local x, y = worker.x, worker.y
+    local edge = M.memo("exit:" .. x .. "," .. y, function() return town_exit(x,y) end)
+    if not edge then return end
+    open_rally(memory, worker, edge)
+    local best, site
+    -- Up to three can open a path together. Prefer a tree with
+    -- land behind it, then share work across other boundary trees.
+    for _, item in ipairs(edge.trees) do
+        local t = item.site
+        local n = M.gatherers(t.id)
+        local rank = n + (item.clear and 0 or 3)
+        if n < 3 and (not best or rank < best or (rank == best and t.id < site.id)) then
+            site, best = t, rank
+        end
+    end
+    local mine = edge.mine
+    if not site and mine and M.gatherers(mine.id) < T.b(memory,"mining_limit") then site = mine end
+    if site and M.send_to_gather(memory, worker.id, site) then
+        local trip = memory.rm.cutting and memory.rm.cutting[worker.id]
+        if trip then trip.exit = true end
+        print(string.format("classic_lua cutters.exit worker=%d at=%d,%d site=%d kind=%s to=%d,%d",
+            worker.id, worker.x, worker.y, site.id, site.kind, site.x, site.y))
+        return site.id
+    end
 end
 
 function M.redirect_cutter(view, memory, worker, exposed, ship)
