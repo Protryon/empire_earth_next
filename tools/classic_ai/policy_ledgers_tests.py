@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import matched_spending as ledger
+import policy_ledgers as ledger
 
 
 class MatchedSpending(unittest.TestCase):
