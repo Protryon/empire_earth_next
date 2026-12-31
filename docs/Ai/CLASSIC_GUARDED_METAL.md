@@ -27,7 +27,7 @@ the boundaries and a safe mine with a dangerous approach.
 
 Freeze `17fbd6a950` against `a171b22889` for 61501–61524. Start
 both players in Prehistoric with ordinary Classic permissions.
-Alternate Low on odd seeds and High on even seeds. Play the
+Repeat Low, Low, High, High from the first seed. Play the
 previous policy against itself and replace one seat at a time.
 Stop at defeat or minute 300. Publish interrupted maps separately.
 Use the last common sample per seat, then average the two seat
