@@ -5562,10 +5562,12 @@ function P.prepare_age(view, memory, needs)
     catch_up(view, memory)
     -- An unpaid advance survives loss of the town. The research pass
     -- can start it at a new producer without reserving its cost again.
-    -- Only a paid order went away with the last producer.
+    -- The engine disables this technology from payment to completion.
+    -- A lost producer can release it while other towns still stand.
     if memory.rs and memory.rs.pending == view.epoch + 1 then
         civ.advancing = true
-    elseif civ.advancing and not has_epoch_producer() then
+    elseif civ.advancing and (not has_epoch_producer() or ai.tech_allowed(view.epoch + 1)) then
+        print(string.format("classic_lua epoch.interrupted to=%d", view.epoch + 1))
         civ.advancing = false
         civ.schedule_advance = true
     end
