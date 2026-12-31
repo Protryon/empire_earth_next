@@ -93,25 +93,26 @@ A repeated order counts each time it happens to the same worker.
 
 | Minutes from change | Food delivered | Food in store | Staffed fields | Workers | Army |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 5 | +13 | −74 | −0.1 | +1.1 | +3.8 |
-| 10 | +28 | −636 | −0.6 | +1.2 | +3.1 |
-| 20 | −450 | +561 | −0.6 | −1.6 | +2.6 |
-| 30 | −736 | +754 | −0.4 | −6.6 | −4.8 |
+| 5 | +13 | −74 | −0.1 | −0.25 | +3.8 |
+| 10 | +28 | −636 | −0.6 | +1 | +3.1 |
+| 20 | −450 | +561 | −0.6 | −0.75 | +2.6 |
+| 30 | −736 | +754 | −0.4 | −4.88 | −4.8 |
 
-Means over the eight changed seats. At 30 minutes the median differences
-were −804 delivered, −58 in store, zero staffed fields, −0.5 workers
+Means over the eight changed seats. Subtract fishing boats from the
+citizen count for land workers throughout. At 30 minutes the median
+differences were −804 delivered, −58 in store, zero staffed fields, +4 workers
 and −5 troops. The food and army costs warrant attention.
 
 ### A town fell with food still in store
 
-On 56609 seat 1, both towns had 195 workers, 58 troops, 75 staffed
+On 56609 seat 1, both towns had 188 workers, seven boats, 58 troops, 75 staffed
 fields and 6,490 food when orders first differed at 110.05 minutes.
 The old orders stopped three woodcutters. Neither town sent anyone on
 a new hunt over the next 20 minutes. After five minutes the new side
 had three more workers and six more troops.
 
-Thirty minutes after the change the reference had 121 workers, 46
-troops, 45 staffed fields and 9,727 food. The new side had 54 workers,
+Thirty minutes after the change the reference had 120 workers, 46
+troops, 45 staffed fields and 9,727 food. The new side had 53 workers,
 two troops, ten staffed fields and **11,349 food**. Enemy attacks
 destroyed 19 versus 59 completed farms, four versus twelve granaries
 and zero versus nine towers. Citizen combat losses rose from 89 to 136,
@@ -167,3 +168,27 @@ decision.
   [matched seats](results/classic_pace_local_hunts_effects.csv),
   [outcomes](results/classic_pace_local_hunts_outcomes.csv)
   and [map statistics](results/classic_pace_local_hunts_summary.csv).
+
+### Recheck on the shipping policy
+
+Repeat the first seat of 56602, 56608 and 56609 through minute 145.
+Use the same pinned engine and data as the panel with the scripts
+from `217362a01e` and `b648213685`. They match the gameplay code at
+`e9e7a40b6a` and `5c1e11a228`, respectively. No command changed on the
+first two maps. The first change on 56609 came at 113.12 minutes.
+That town again lost more workers. At the last common sample it had
+20,038 food. In a separate check add `aa86984b01` to let defenders
+target visible siege firing at workers beyond the town search radius.
+
+| 56609 seat 1 at minute 145 | Land workers | Fishing boats | Army | Land citizen combat deaths | Military exchange |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Reference | 204 | 18 | 57 | 58 | −5,120 |
+| Local hunts | 161 | 2 | 62 | 106 | −4,695 |
+| Local hunts plus artillery response | 182 | 2 | 30 | 83 | −6,710 |
+
+After the first new artillery order, 47 worker deaths became 24.
+The army suffered in this replay. Keep that experiment separate.
+The two losses at sea and on land need distinct follow-up.
+These are [selected replays](results/classic_pace_local_hunts_replays.csv)
+and [response windows](results/classic_pace_local_hunts_response.csv).
+They do not add three new independent maps to the study above.
