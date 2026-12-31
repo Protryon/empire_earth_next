@@ -3990,6 +3990,26 @@ local function research_budget(view, memory, t, epoch, investment)
     return wait >= 120 and P.can_refill(view, goal, t.cost, wait)
 end
 
+-- Losing a researching town destroys a paid advance. Only move the
+-- order when the normal town is damaged and enemy influence reaches
+-- it. Keep its place in the queue if no intact idle refuge exists.
+local function epoch_town(memory, producers, uid, u)
+    if not u.hp_max or not u.hp or u.hp >= u.hp_max or not R.enemy_near(u.x, u.y) then
+        return uid
+    end
+    for _, class in ipairs(producers) do
+        for _, id in ipairs(R.of_type(class)) do
+            local town = R.unit(id)
+            if town and town.built and town.action == "idle" and town.hp_max and town.hp == town.hp_max
+                and D.in_core(memory, town.x, town.y) and not R.enemy_near(town.x, town.y) then
+                print(string.format("classic_lua epoch.shelter from=%d to=%d", uid, id))
+                return id
+            end
+        end
+    end
+    return uid
+end
+
 local function try_research(view, memory, id, investment)
     local t
     local epoch = is_epoch(memory, id)
@@ -4023,7 +4043,8 @@ local function try_research(view, memory, id, investment)
                         if not research_budget(view, memory, t, epoch, investment) then
                             return false
                         end
-                        return order(view, id, uid, epoch)
+                        local site = epoch and epoch_town(memory, t.producers, uid, u) or uid
+                        return order(view, id, site, epoch)
                     end
                 end
             else
@@ -4032,7 +4053,8 @@ local function try_research(view, memory, id, investment)
                     if not research_budget(view, memory, t, epoch, investment) then
                         return false
                     end
-                    return order(view, id, units[1], epoch)
+                    local uid = epoch and epoch_town(memory, t.producers, units[1], u) or units[1]
+                    return order(view, id, uid, epoch)
                 end
             end
         elseif t.makes ~= nil then

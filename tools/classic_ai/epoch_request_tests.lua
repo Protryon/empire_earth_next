@@ -169,4 +169,45 @@ end
 step()
 step()
 assert(attempts == 2 and restored == 1 and paid == 1 and queued[1] == 28)
-output("Classic epoch requests survived producer loss, rebuilding and a mixed queue")
+
+-- Only the site of the paid order changes. Try the other class too.
+local function choose(hp, attacked, other, expected, same_class)
+    reset()
+    town, affordable = C.town_center, true
+    memory.town_x, memory.town_y = 9, 9
+    function R.of_type(class)
+        if class == town then return same_class and {40,41} or {40} end
+        if class == C.capitol and not same_class then return {41} end
+        return {}
+    end
+    function R.unit(id)
+        assert(id == 40 or id == 41)
+        if id == 40 then
+            return {id=id, type=town, action="idle", queue=0, built=true,
+                x=62, y=31, hp=hp, hp_max=4000}
+        end
+        return {id=id, type=same_class and town or C.capitol, built=other ~= "building",
+            action=other == "busy" and "production" or "idle", queue=0,
+            x=other == "outside" and 55 or 10, y=10, hp=other == "damaged" and 3800 or 4000, hp_max=4000}
+    end
+    function R.enemy_near(x)
+        if x == 62 then return attacked end
+        return other == "unsafe"
+    end
+    function ai.research(id, advance)
+        assert(id == expected and advance == 3 and allowed)
+        allowed, paid = false, paid + 1
+        return "ok"
+    end
+    step()
+    step()
+    assert(notices == 1 and bills == 1 and paid == 1 and civ.advancing)
+end
+choose(1955, true, "safe", 41)
+choose(1955, true, "safe", 41, true)
+choose(4000, true, "safe", 40)
+choose(1955, false, "safe", 40)
+for _, other in ipairs({"building", "busy", "outside", "damaged", "unsafe"}) do
+    choose(1955, true, other, 40)
+end
+output("Classic epoch requests survived producer loss, rebuilding, a mixed queue and exposed towns")
