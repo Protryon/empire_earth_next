@@ -600,10 +600,13 @@ local function rebalance(view, memory, records)
                     #rm.lists[r],rm.wanted[r],view.stock.stone))
                 break
             end
-            if r == "wood" and rm.ashore then
-                -- Do not stop a cutter in the middle of leaving naval fire.
+            if r == "wood" and (rm.ashore or rm.cutting) then
+                -- Keep the exit crew cutting and let coastal workers get clear.
                 local cutoff = view.time + R.SHORE_REST_MS - R.SHORE_WALK_MS
-                while k > 0 and (rm.ashore[list[k]] or 0) > cutoff do k = k - 1 end
+                while k > 0 and ((rm.ashore and (rm.ashore[list[k]] or 0) > cutoff)
+                        or R.clearing_exit(rm, records[list[k]])) do
+                    k = k - 1
+                end
                 if k == 0 then break end
             end
             local id = list[k]
@@ -822,6 +825,25 @@ local function assign_gatherers(view, memory)
                     -- (an exploring citizen: one with nothing known to gather; a gatherer waiting for room at its
                     -- resource, as the classic's idle list takes it)
                     idle[#idle + 1] = u
+                end
+            end
+        end
+    end
+    if memory.spears and U().hire_for_jobs(memory) then
+        -- A single idle scan is ordinary between jobs. Revisit a
+        -- worker who still has no job on the same tile next time.
+        local previous = rm.idle_tiles or {}
+        rm.idle_tiles = {}
+        for i = #idle, 1, -1 do
+            local worker = idle[i]
+            if worker.action == "idle" and D.can_join(worker.id, "gather") then
+                local old = previous[worker.id]
+                local tree = old and old.x == worker.x and old.y == worker.y and R.clear_exit(memory, worker)
+                if tree then
+                    D.claim_crew({worker.id}, "gather", tree)
+                    table.remove(idle, i)
+                else
+                    rm.idle_tiles[worker.id] = {x=worker.x, y=worker.y}
                 end
             end
         end

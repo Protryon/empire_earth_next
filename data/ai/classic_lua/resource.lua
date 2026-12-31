@@ -1205,7 +1205,15 @@ local function active_site(memory, trip, w)
     return b
 end
 
+-- Leave the only worker cutting a way out of a blocked town exit
+-- in place until the tree comes down or the trip is interrupted.
+function M.clearing_exit(rm, worker)
+    local trip = worker and rm and rm.cutting and rm.cutting[worker.id]
+    return trip and trip.exit and worker.action == "gather" and worker.target == trip.tree
+end
+
 function M.builder_busy(memory, worker)
+    if M.clearing_exit(memory.rm, worker) then return true end
     local trip = memory.field_trips and memory.field_trips[worker.id]
     if not trip then return false end
     -- A helper can finish a short visit between two construction
@@ -1457,6 +1465,78 @@ local function sheltered_tree(view, memory, worker, exposed, ship)
         end
     end
     return best
+end
+
+-- New citizens appear on the side closest to the producer's rally
+-- point. Move it one tile outside the opposite face when clear.
+local function open_rally(memory, worker, b, span)
+    if b.type ~= C.town_center and b.type ~= C.capitol then return end
+    local rm = M.state(memory)
+    if rm.exits and rm.exits[b.id] then return end
+    local x, y = worker.x, worker.y
+    local dx = x < b.x and 1 or x > b.x + span and -1 or 0
+    local dy = y < b.y and 1 or y > b.y + span and -1 or 0
+    x, y = x + dx*(span+2), y + dy*(span+2)
+    local tile, beyond = ai.tile(x, y), ai.tile(x+dx, y+dy)
+    if not tile or (tile.continent or 0) == 0 or not beyond or (beyond.continent or 0) == 0 then return end
+    if not ai.reach(x, y, x+dx, y+dy) or not M.travel_clear(memory, worker, {x=x,y=y}, "gather", true) then return end
+    local ok, _, n = ai.rally({b.id}, x, y)
+    if ok == "ok" and n == 1 then
+        rm.exits = rm.exits or {}
+        rm.exits[b.id] = true
+        print(string.format("classic_lua cutters.rally town=%d at=%d,%d to=%d,%d", b.id, worker.x, worker.y, x, y))
+    end
+end
+
+-- An exit from a town center can be one tile wide and surrounded
+-- on the other three sides by trees. Clear the side with land beyond.
+function M.clear_exit(memory, worker)
+    if worker.action ~= "idle" or worker.inside or worker.category ~= "citizen" then return end
+    local x, y = worker.x, worker.y
+    local trees = ai.resources{kind="wood", near={x,y,2}}
+    if #trees < 3 then return end
+    local count, exit, best = 0
+    for _, id in ipairs(trees) do
+        local t = M.unit(id)
+        if t and (t.amount or 0) > 0 and d2(x, y, t.x, t.y) == 1 then
+            count = count + 1
+            -- Several hires can emerge on the same tile. After three
+            -- cutters on one side, open space on the other sides too.
+            local n = M.gatherers(id)
+            if n < 3 then
+                local far = ai.tile(2*t.x-x, 2*t.y-y)
+                local rank = n + (far and (far.continent or 0) > 0 and 0 or 3)
+                if not best or rank < best or (rank == best and id < exit.id) then
+                    exit, best = t, rank
+                end
+            end
+        end
+    end
+    if count < 3 or not exit then return end
+    if count == 3 then
+        local adjacent = false
+        for _, id in ipairs(ai.units{category="building", near={x,y,4}}) do
+            local b = M.unit(id)
+            if b then
+                local span = (class_of(b.type).size or 1)-1
+                local dx = math.max(b.x-x, x-b.x-span, 0)
+                local dy = math.max(b.y-y, y-b.y-span, 0)
+                if dx + dy == 1 then
+                    open_rally(memory, worker, b, span)
+                    adjacent = true
+                    break
+                end
+            end
+        end
+        if not adjacent then return end
+    end
+    if M.send_to_gather(memory, worker.id, {id=exit.id,kind="wood",x=exit.x,y=exit.y}) then
+        local trip = memory.rm.cutting and memory.rm.cutting[worker.id]
+        if trip then trip.exit = true end
+        print(string.format("classic_lua cutters.exit worker=%d at=%d,%d tree=%d to=%d,%d",
+            worker.id, x, y, exit.id, exit.x, exit.y))
+        return exit.id
+    end
 end
 
 function M.redirect_cutter(view, memory, worker, exposed, ship)

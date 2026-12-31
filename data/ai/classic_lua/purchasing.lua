@@ -5142,6 +5142,7 @@ local function fill_garrison(view, memory, id)
     local ids, blocked = {}, false
     local function can_enter(c)
         if not D.can_join(c.id, "garrison", id) then return false end
+        if R.clearing_exit(memory.rm, c) then return false end
         if not ai.reach(c.x, c.y, u.x, u.y) then return false end
         if not R.travel_clear(memory, c, u, "garrison", true) then
             blocked = true
