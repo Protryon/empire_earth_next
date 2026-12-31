@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Shelter an advance](CLASSIC_INTERRUPTED_ADVANCE.md#avoiding-the-second-bill) | `85107c3cb5` | All three previously interrupted research orders completed at the original price. Two players still lost. | Default when a damaged, threatened town has an intact idle alternative in the core. |
 | [Space Age turn cost](CLASSIC_TURN_BUDGET.md) | `3244a717c5`, `5828e0a04d` | 60007 failed three times. The same turn completed at 1.48M instructions with the narrower worker search. | Default. Keep invalid games out of strategy comparisons. |
 | [Combined release since game seven](CLASSIC_RELEASE_CLAIMS.md#results) | `2b8e411853` | 32 fresh maps, 160 games. 32 wins, 14 losses and 18 open against game seven. 39 wins, 12 losses and 13 open against the fixed paid baseline. | Clear gain for the combined release. Fishing trips and tower exits came later. |
 | [Leave an exit at a mine tower](CLASSIC_TOWER_EXITS.md) | `7b08625c12` | In two reproduced closures, garrison orders to the trapped builders fell from 753 to zero. Both towers finished earlier. Fewer troops at the common endpoints. | Default. Keep the first legal site if there is no better exit on that ring. |

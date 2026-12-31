@@ -87,3 +87,42 @@ row. See the [reader tests](../../tools/classic_ai/advance_orders_tests.py).
 [Five-minute samples and last common sample](results/classic_pace_advance_samples.csv).
 Times in the tables are simulator milliseconds. The result number
 is the winning seat. Stock order is food, wood, stone, gold and iron.
+
+## Avoiding the second bill
+
+The original producer was already damaged and under enemy influence
+in all three interruptions. In each case an intact idle core town was
+available. `85107c3cb5` checks these conditions at payment. Keep the
+normal producer when it has full health or no nearby threat. Otherwise
+look through completed Town Centers and Capitols for an intact idle
+site inside the core without enemy influence. If there is none, issue
+the original order immediately. Use the existing enemy reports or fog
+memory for the player's settings. The retry remains useful if danger
+arrives later.
+
+| Map | Age | Old location and health | New location | Paid | Reached | Old town fell this long before completion |
+| --- | --- | --- | --- | --- | --- | ---: |
+| 59631 | Bronze | (48,46) 1,955/4,000 | (32,55) | 69:38.910 | 70:46.445 | 32.433 s |
+| 59507 | Dark | (58,41) 3,840/6,000 | (27,53) | 106:22.691 | 107:32.801 | 14.136 s |
+| 59508 | Industrial | (54,31) 7,432/10,000 | (71,28) | 185:04.343 | 186:24.428 | 2.736 s |
+
+First change only the order for the affected age. Then replay with
+the rule enabled throughout, using the earlier policies and retry
+above. In both passes, 4,940, 7,564 and 13,098 simulation checksums
+agreed respectively. The first difference in the command and sample
+log was the selected producer. Time, research ID, acceptance and
+balances all matched. All three advances finished on the original
+payment. On 59631 this saved 485.298 seconds relative to the retry.
+
+In the full replays 59631 remained open at minute 196. The other two
+players still lost, at 152:03 and 201:30, earlier than the original
+162:40 and 206:43. These are three selected orders. The evidence is
+that the change protected those investments. A broader preference for
+the core changed two games as early as Copper, before any of the
+failures. We left that version out.
+
+See [the three comparisons](results/classic_pace_advance_choice.csv)
+and [the towns available at payment](results/classic_pace_advance_sites.csv).
+The `isolate` rows switch the site only for the affected age, `full`
+uses the default rule and `broad` includes the two exploratory games.
+The loss timestamps in the comparison refer to the original games.
