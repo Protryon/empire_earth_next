@@ -271,6 +271,7 @@ class Foundations:
         row["deaths"] += 1
         if ":b_guard_tower_" in killer:
             row["tower_deaths"] += 1
+        return row["id"]
 
     def report(self, losses):
         for row in self.sites.values():
@@ -675,8 +676,9 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
             victim = int(death["id"])
             possible = [victim]
             initial = last_before(commands[victim], t - age) if age >= 0 else None
+            foundation = None
             if foundations and initial:
-                foundations.death(initial, t - age, death.get("killer", ""), building_losses)
+                foundation = foundations.death(initial, t - age, death.get("killer", ""), building_losses)
             final = last_before(commands[victim], t)
             if initial and initial.evacuation is not None:
                 evacuations[initial.evacuation]["before_contact"] += 1
@@ -712,6 +714,10 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
                                        before_recall=prior.record() if prior else None,
                                        before_contact=initial.record() if initial else None,
                                        before_death=final.record() if final else None))
+                if foundation is not None:
+                    # site.id remains the actual order target, which can be an
+                    # intermediate tower ID in a chain of upgrades.
+                    casualties[-1]["foundation"] = foundation
         elif witnesses:
             # Older instrumented replays have an attacker/victim pair
             # in the script event received a few ticks after the hit.
