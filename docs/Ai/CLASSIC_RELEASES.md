@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Blocked routes under naval fire](CLASSIC_TURN_BUDGET.md#blocked-coastal-crews-on-low-60616) | `07b7116d85` | Two interrupted replays recovered. In one decision the withdrawal phase checked 37 paths instead of 1,071. | Default. Recheck every review. |
 | [Withdraw the exposed gun](CLASSIC_TOWER_FIRE.md) | `e09c8e0a20` | Three fewer guns lost in 19 selected pairs. One extra tower in two changed campaign attacks. | Default for batteries losing the exchange. Whole-game evidence mixed. |
 | [Count specialist escorts](CLASSIC_SPECIALIST_ESCORTS.md) | `ae2ed1df47` | In two versions of one map, formations of 12 and 15 each counted as 11. Revised gun requests fell from nine and eight to two and three. Both groups marched. | Default roster correction. One left without guns. |
 | [Fund Bronze mining from current income](CLASSIC_BRONZE_TOOLS.md) | `c0416bb97a` | Two full crews, one minute of income, a guard, and no alarm or pending age. Nine earlier payments, two unchanged, one later. One town dominates the metal gain. | Default for purchase timing. Fresh comparison pending. |

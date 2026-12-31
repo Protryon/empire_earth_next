@@ -1,0 +1,4 @@
+seed,lobby,prior,replay,errors,new_errors,budget,checks,commands,samples,control_checks,control_records,change,first_check,old_ms,new_ms,old_winners,new_winners
+60616,1-mirror,low1703,lowfix1846,1,0,7252739,8507,14860,484,12770,20028,7258895,7259351,10903361,8342636,1,1
+60616,1-prior,low1703,lowfix1846,0,0,,14143,23159,806,14143,23965,,,12077276,12077276,1,1
+60616,2-prior,low1703,lowfix1846,1,0,7252739,8507,14860,484,12770,20028,7258895,7259351,10903361,8342636,1,1
