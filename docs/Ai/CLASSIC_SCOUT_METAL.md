@@ -108,3 +108,65 @@ The two versions in this comparison both include the experimental
 second tower on working mines. The [vacant mine decision](CLASSIC_FRONTIER_TOWERS.md)
 retains the reference priority for working mines. Recheck the scout
 on that policy before combining them.
+
+## Fresh results
+
+Leave this particular survey off. It changed three of 48 seats.
+Four destinations were accepted. Each point became explored 9–50
+seconds later, with the scout getting within four tiles. The log
+cannot tell which unit revealed the point. The rule discarded
+one further destination because of an enemy. The extra position
+traces matched all commands and samples through minute 120 on
+those three starts.
+
+At minutes 90 and 120 the trial had **four more reported deposits**
+across the changed seats. None had a paying crew or a tower by
+minute 120. The four that were absent from the reference by then
+were at least 30 tiles from any of that player's new destinations.
+Even the nearest deposit first reported after a survey order was
+17 tiles away. This evidence does not attribute a discovery to
+the scout.
+
+| Seat at minute 120 | Reported mines | Mines delivering | Metal change | Wood in storage change | Resources used change |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 58901 P1 | 7 → 8 | 5 → 5 | +205 | +15 | −4,377 |
+| 58905 P2 | 8 → 11 | 6 → 6 | +650 | +1,586 | +1,048 |
+| 58908 P2 | 11 → 11 | 7 → 7 | +15 | +13 | +4,244 |
+
+Totals use all metal receipts. The unassigned portion, 37 to 69
+per seat, was identical in each pair. Through minute 90 the metal
+differences were +72, −129 and zero in the same order.
+
+| Cutoff | Wins | Losses | Unresolved | Mean change in win rate | Median |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 150 | 5 | 5 | 38 | 0 | 0 |
+| 210 | 18 | 20 | 10 | −4.2 points | 0 |
+| 300 | 24 | 23 | 1 | +2.1 points | 0 |
+
+At 300 the interval for the paired win rate change spans −6.25 to
++12.5 points. 58908 P2 went from a loss at 297:12 to a win at
+293:22, with no new paying mine at 120. On 58905 P2 an open
+game became a loss at 170:06. On 58901 P1 a loss at 254:35
+became a loss at 171:29.
+
+The common-end map means were +102 metal, +181 used, −421 wood
+stored, −1.9 workers, +1 military, +3.8 civilian combat deaths,
+−233 military exchange and +218 for exchange adjusted for
+production after stock growth. All medians were zero. Removing
+one map gives a mean metal change between −364 and +301 and
+a mean use change between −635 and +541. This is weak evidence
+for the exploration rule. A better test would ask which reachable
+and defensible jobs are still unknown and whether the scout can
+reveal one soon enough to put a crew there.
+
+[Decisions and discards](results/classic_pace_scout_recheck_destinations.csv) ·
+[Survey orders](results/classic_pace_scout_recheck_orders.csv) ·
+[Receipts](results/classic_pace_scout_recheck_timing.csv) ·
+[Site history](results/classic_pace_scout_recheck_sites.csv) ·
+[First changes](results/classic_pace_scout_recheck_starts.csv) ·
+[Short windows](results/classic_pace_scout_recheck_windows.csv) ·
+[Final reports](results/classic_pace_scout_recheck_endpoints.csv) ·
+[Games](results/classic_pace_scout_recheck_games.csv) ·
+[Matched seats](results/classic_pace_scout_recheck_effects.csv) ·
+[Outcomes](results/classic_pace_scout_recheck_outcomes.csv) ·
+[Estimates](results/classic_pace_scout_recheck_summary.csv)
