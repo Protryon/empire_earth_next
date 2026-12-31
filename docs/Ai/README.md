@@ -290,6 +290,7 @@ their evidence. Each report links to its [result tables](results/).
 ## Playtests and release checks
 
 * [Measure the combined gains since game seven](CLASSIC_RELEASE_CLAIMS.md).
+* [Recover paid age research when another town survives](CLASSIC_INTERRUPTED_ADVANCE.md).
 * [Read the third playtest](CLASSIC_GAME_3.md) and [what changed afterward](CLASSIC_SINCE_GAME3.md).
 * [Review decisions with JEV](JEV.md).
 * [Repeat the guard and fishing changes on the newer simulator and reload around each order](CLASSIC_ROLL_RELEASE.md).

@@ -4,7 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from advance_orders import stages
+from advance_orders import paid_advances, stages
 
 
 def sample(t, age=3, p=1):
@@ -16,6 +16,29 @@ def order(t, event, p=1):
 
 
 class AdvanceOrders(unittest.TestCase):
+    def test_loss_and_retry_match_the_paid_producer_and_player(self):
+        lines = [
+            order(1, "cmd research n=1 a=3 first=40 result=ok"),
+            "EE-AI 2 p1 cp building.lost unit=b_town_center id=41",
+            "EE-AI 3 p2 cp building.lost unit=b_town_center id=40",
+            "EE-GAME 4 p2 epoch to=3",
+            "EE-AI 5 p1 cp building.lost unit=b_town_center id=40",
+            order(6, "print classic_lua epoch.interrupted to=3"),
+            order(7, "cmd research n=1 a=3052 first=12 result=ok"),
+            order(8, "cmd research n=0 a=3 first=42 result=refused"),
+            order(9, "cmd research n=1 a=3 first=42 result=ok"),
+            "EE-GAME 10 p1 epoch to=3",
+            "EE-AI 11 p1 cp building.lost unit=b_town_center id=42",
+        ]
+        first, retry = paid_advances(lines, 1, 11)
+        self.assertEqual(first, dict(target=3, paid_ms=1, producer=40, lost_ms=5,
+                                     interrupted_ms=6, repaid_ms=9, reached_ms=None))
+        self.assertEqual((retry["producer"], retry["reached_ms"], retry["lost_ms"]), (42, 10, None))
+        early, = paid_advances(lines, 1, 4)
+        self.assertIsNone(early["repaid_ms"])
+        self.assertIsNone(early["lost_ms"])
+        self.assertIsNone(early["reached_ms"])
+
     def test_filters_seats_technology_completions_and_failed_attempts(self):
         lines = [
             sample(1, age=2), sample(10), order(76, "view epoch=3 sol=2 adv=0"),
