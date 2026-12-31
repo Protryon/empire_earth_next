@@ -469,7 +469,8 @@ end
 -- beside an untouched Dock at (86,61). Only repeated accepted attempts
 -- from the same tile that actually end idle should release this site.
 function ai.class() return {size=3} end
-for _, reason in ipairs({"idle","other","busy","reserved","moving","distant","started","refused","active","lost","pending","built"}) do
+for _, reason in ipairs({"idle","other","busy","reserved","moving","distant","started","refused","active","lost",
+        "pending","built","captured","inside"}) do
     reset()
     local d = site(403, C.dock, 86, 61)
     local w = worker(1,reason == "distant" and 70 or 84,62)
@@ -492,6 +493,8 @@ for _, reason in ipairs({"idle","other","busy","reserved","moving","distant","st
             end
             if reason == "started" then d.hp = 2 end
             if reason == "lost" then d.player = 4 end
+            if reason == "captured" then w.player = 4 end
+            if reason == "inside" then w.inside = 901 end
             if reason == "pending" then d.pending = true end
             if reason == "built" then d.built = true end
         end

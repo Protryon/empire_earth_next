@@ -3414,7 +3414,8 @@ local function check_docks(view, memory, bm, ids, targets, done)
     for _, id in ipairs(ai.keys(bm.docks)) do
         local record = bm.docks[id]
         local b, u = ai.unit(id), ai.unit(record.worker)
-        if done[id] or not untouched_dock(memory, b) or not u or (u.target and u.target ~= id) then
+        if done[id] or not untouched_dock(memory, b) or not u or u.player ~= memory.me
+                or u.inside or (u.target and u.target ~= id) then
             bm.docks[id] = nil
         elseif u.action == "idle" and not u.target then
             if record.sent and view.time > record.sent then
