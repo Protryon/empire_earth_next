@@ -37,6 +37,7 @@ function P.step(view, memory)
     P.tower_range(view, CIV.state(memory))
     P.improve_crews(view, memory)
     P.arm_main_force(view, memory, siege)
+    view.factory_budget = P.factory_budget(view, memory, groups, siege, defending)
 
     -- Baseline workforce, standing force and orders for active objectives.
     P.train_units(view, memory)
@@ -771,6 +772,30 @@ local function fleet_budget(view, memory, waiting, room)
     end
 end
 
+-- A forming attack can keep buying cheap wood units until it
+-- marches without its guns. Protect one queued factory only if
+-- a minute of deliveries can pay for it. A foundation suffices.
+function P.factory_budget(view, memory, groups, siege, defending)
+    if defending or view.era < ERA.bronze or view.era > ERA.industrial
+            or view.threat_strength > 0 or view.army_count < 16 or not U.hire_for_jobs(memory) then return end
+    for _, g in ipairs(groups) do
+        if g.march_size and g.role == "army" and g.phase == "wait" and g.mission == 2
+                and not g.air and not g.sea and not g.spaceship then
+            for _, slot in ipairs(g.slots or {}) do
+                if siege[slot.c] then
+                    local factory = C.siege_factory
+                    if not B.is_queued(memory, factory) or #ai.units{type=factory, limit=1} > 0 then return end
+                    local tech = U.class_tech(view, factory)
+                    if not tech or not tech.producible or tech.obsolete then return end
+                    local wood = U.cost(factory).wood or 0
+                    if wood > 0 and (view.income.wood or 0) >= wood then return {wood=wood, group=g} end
+                    return
+                end
+            end
+        end
+    end
+end
+
 -- CanAfford(class or tech cost, n): the stock covers it, and the classic's rules hold
 function P.can_afford(view, memory, cost, n, class, is_epoch)
     if is_epoch and T.cheat(memory, "epochs") then
@@ -783,6 +808,18 @@ function P.can_afford(view, memory, cost, n, class, is_epoch)
     end
     if is_epoch or T.cheat(memory, "epochs") then
         return true
+    end
+    local factory = view.factory_budget
+    if factory and (cost.wood or 0) > 0 and view.stock.wood - cost.wood * n < factory.wood
+            and class ~= C.siege_factory and class ~= C.farm and class ~= C.granary
+            and class ~= C.settlement and class ~= C.citizen and class ~= C.female_citizen then
+        local g = factory.group
+        if not g.saved_wood then
+            print(string.format("classic_lua factory.save id=%d need=%d have=%d income=%d defer=%s use=%d",
+                g.id, factory.wood, view.stock.wood, view.income.wood, class or "-", cost.wood * n))
+            g.saved_wood = true
+        end
+        return false, "factory"
     end
     if view.irrigation_cost and class ~= C.farm and not (class == C.granary and view.irrigation_cost.granary)
             and not ((class == C.citizen or class == C.female_citizen) and U.workers(view, memory) - view.boats < RECOVERY)
