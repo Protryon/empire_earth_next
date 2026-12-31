@@ -342,6 +342,45 @@ fn an_immediate_order_drops_the_waiting_ones() {
 }
 
 #[test]
+fn a_planes_waiting_orders_outlive_its_landing() {
+    use crate::units::player_kind::EeUnitsPlayerKindTag::{Computer, Human};
+    use EEUnitGoalKind::{kGoalAttackGround, kGoalExplore, kGoalLocation};
+    let mut world = crate::World::new();
+    let player = crate::ids::PlayerId::new(1).unwrap();
+    world.set_player(player, Box::new(crate::world::Player::new()));
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let u = world.units_mut().get_mut(id).unwrap();
+    u.rts.player = Some(player);
+    grow_unit_goal_queues(u, 2);
+    let mut goal = |kind, ordered| Some(world.goals_mut().alloc(kind, ordered, 0));
+    let landing = goal(kGoalLocation, false);
+    let [bomb, next, last] = [kGoalAttackGround, kGoalLocation, kGoalAttackGround].map(|kind| goal(kind, true));
+    let explore = goal(kGoalExplore, true);
+    for (kind, queue, waits, stay, rally) in [
+        (Human, vec![bomb], false, vec![bomb], vec![]),
+        (Human, vec![landing, next, last], true, vec![landing], vec![next, last]),
+        // the landing is over and the next order has started already
+        (Human, vec![next, last], true, vec![], vec![next, last]),
+        (Human, vec![explore, next], false, vec![explore, next], vec![]),
+        (Computer, vec![landing, next], false, vec![landing, next], vec![]),
+    ] {
+        world.player_mut(player).unwrap().kind.kind = kind;
+        let u = world.units_mut().get_mut(id).unwrap();
+        u.owned_goal_queue_mut(0).unwrap().goals = queue;
+        *u.owned_goal_queue_mut(1).unwrap() = Default::default();
+        assert_eq!(waits_for_refuel(&world, Some(unit)), waits);
+        if stay == [bomb] {
+            continue; // still flying
+        }
+        OrdersAfterRefuel.apply(&mut world, Some(unit));
+        let u = world.units().get(id).unwrap();
+        assert_eq!(u.owned_goal_queue(0).unwrap().goals, stay);
+        assert_eq!(u.owned_goal_queue(1).unwrap().goals, rally);
+        assert_eq!(u.owned_goal_queue(1).unwrap().timer.started, !rally.is_empty());
+    }
+}
+
+#[test]
 fn host_append_refreshes_the_main_queue_when_a_secondary_slot_is_missing() {
     let mut world = crate::World::new();
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);

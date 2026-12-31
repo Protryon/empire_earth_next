@@ -475,6 +475,8 @@ pub(crate) fn board_carrier<H: UcaRust + ?Sized>(
     h.remove_plane(field, unit, sim_world);
     h.load_at_home(unit, sim_world);
     h.set_home(unit, None, sim_world);
+    #[cfg(not(test))]
+    super::dop_records::RecordUpdate::commit_in(super::goals::OrdersAfterRefuel, h.action_owner(), unit, sim_world);
     h.edit_unit(unit, UnitEdit::Commandable(true), sim_world);
     h.edit_unit(unit, UnitEdit::FlightHeight(0.), sim_world);
 }
