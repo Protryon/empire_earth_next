@@ -792,6 +792,16 @@ local function assign_gatherers(view, memory)
     local cutters = rebalance(view, memory, records)
     -- the listed gatherers that gather something else are moved to its list (the theMoved pass); idle ones collected
     local idle, boats = {}, {}
+    -- Only compare consecutive employment scans. A launch, retreat
+    -- or normal fishing trip lets the previous order expire.
+    local fishing = rm.fishing_orders
+    rm.fishing_orders = nil
+    local function send_boat(b, fish)
+        if R.send_to_gather(memory, b.id, fish) and memory.spears then
+            rm.fishing_orders = rm.fishing_orders or {}
+            rm.fishing_orders[b.id] = {site=fish.id, left=fish.amount, x=b.x, y=b.y}
+        end
+    end
     for _, key in ipairs({"idle", "food", "wood", "stone", "gold", "iron"}) do
         local list = rm.lists[key]
         for k = #list, 1, -1 do
@@ -817,7 +827,13 @@ local function assign_gatherers(view, memory)
                     local launch = memory.spears and memory.spears.launch
                     local leaving = launch and launch.boat == id and view.time < (launch.resume or 0)
                     if key == "idle" and not leaving and not (memory.boat_escape and memory.boat_escape[id]) then
-                        boats[#boats + 1] = u
+                        local trip = fishing and fishing[id]
+                        if trip and R.continue_fishing(u, trip) then
+                            rm.fishing_orders = rm.fishing_orders or {}
+                            rm.fishing_orders[id] = trip
+                        else
+                            boats[#boats + 1] = u
+                        end
                     end
                 elseif F().busy(memory, u.id) then
                     -- (on a ferry trip: the landing has them)
@@ -930,11 +946,11 @@ local function assign_gatherers(view, memory)
                             if dock == nil then
                                 break
                             end
-                            local fish = R.find_fish(memory, dock, b)
+                            local fish = R.find_fish(memory, dock, b, fishing and fishing[b.id])
                             if fish == nil then
                                 break
                             end
-                            R.send_to_gather(memory, b.id, fish)
+                            send_boat(b, fish)
                             b.sent = true
                         end
                         local left = {}
@@ -1008,9 +1024,9 @@ local function assign_gatherers(view, memory)
     for _, b in ipairs(boats) do
         local dock = R.nearest_dock(b)
         if dock ~= nil then
-            local fish = R.find_fish(memory, dock, b)
+            local fish = R.find_fish(memory, dock, b, fishing and fishing[b.id])
             if fish ~= nil then
-                R.send_to_gather(memory, b.id, fish)
+                send_boat(b, fish)
             elseif b.action == "idle" then
                 -- New (AI_RESEARCH 8.89; DEVIATION, fog): no fish known, the boat explores the water (the scout)
                 ai.explore({b.id})

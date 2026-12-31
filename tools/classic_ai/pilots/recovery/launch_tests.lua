@@ -61,7 +61,12 @@ local function step(ms, reassign)
     if reassign then
         assign(view, memory)
     else
-        S.boats(view, memory, function() return 0 end)
+        if S.clear_launch then
+            S.clear_launch(view, memory.spears)
+        else
+            -- Historical overlays still combine launching and purchasing.
+            S.boats(view, memory, function() return 0 end)
+        end
     end
 end
 

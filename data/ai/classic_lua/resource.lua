@@ -1719,9 +1719,32 @@ local function same_sea(sea, u)
     return other == 0 or sea == other
 end
 
+-- A sailing boat can report move with no target. Changing schools
+-- whenever one slot opens can turn it around every employment scan.
+-- Keep the last accepted job only while the boat is closing on it.
+function M.continue_fishing(boat, trip)
+    if boat.action ~= "move" or not trip.site or not trip.x or not trip.y then return false end
+    -- The active gather goal also reserves the boat's place at the
+    -- school. Preserve that assignment even when the school is full.
+    assignments()
+    if sStep.jobs[boat.id] ~= trip.site then return false end
+    local u = M.unit(trip.site)
+    if not u or (u.amount or 0) <= 0 or not same_sea(fishing_sea(boat), u)
+            or exposed_fish(u) or d2(boat.x, boat.y, u.x, u.y) >= d2(trip.x, trip.y, u.x, u.y) then
+        return false
+    end
+    if not trip.sailing then
+        print(string.format("classic_lua fishing.keep boat=%d at=%d,%d site=%d to=%d,%d",
+            boat.id, boat.x, boat.y, u.id, u.x, u.y))
+        trip.sailing = true
+    end
+    trip.x, trip.y, trip.left = boat.x, boat.y, u.amount
+    return true
+end
+
 -- The spear opening minimizes the return trip. Other openings prefer
 -- fish outside the eight-tile radius of all docks, then any with room.
-function M.find_fish(memory, dock, boat)
+function M.find_fish(memory, dock, boat, previous)
     local sea = boat and fishing_sea(boat) or 0
     local rm = M.state(memory)
     local list = {}
@@ -1742,6 +1765,24 @@ function M.find_fish(memory, dock, boat)
     local ds = not memory.spears and docks()
     for _, u in ipairs(list) do
         if has_room(memory, u) then
+            -- A school near the dock may be a long sail around a
+            -- headland. An idle boat with an unchanged order gets a
+            -- closer option from the same safe list, if one exists.
+            if previous and boat and boat.action == "idle"
+                    and previous.site == u.id and previous.left == u.amount then
+                local best, dist = u, d2(boat.x, boat.y, u.x, u.y)
+                for _, other in ipairs(list) do
+                    local gap = d2(boat.x, boat.y, other.x, other.y)
+                    if gap < dist and has_room(memory, other) then
+                        best, dist = other, gap
+                    end
+                end
+                if best ~= u then
+                    print(string.format("classic_lua fishing.retry boat=%d at=%d,%d from=%d to=%d left=%d", boat.id,
+                        boat.x, boat.y, u.id, best.id, u.amount))
+                    return best
+                end
+            end
             if memory.spears then return u end
             local free = true
             for _, d in ipairs(ds) do
