@@ -32,7 +32,8 @@ The original plan below used the desktop branch at `f4dc066251` as the reference
 - Local saves in IndexedDB include a portable checkpoint when the engine can encode it, plus an
   input history for recovery. The loader checks the restored state before resuming.
 - [The Cloudflare lobby](../tools/wasm/lobby/index.js) serves the desktop [v1 protocol](lobby/openapi.yaml).
-  Two browsers or a browser and a compatible desktop client can host or join a 1v1 match.
+  Compatible browser and desktop clients can host or join random maps for 2 to 16 humans,
+  with computers optionally filling the remaining seats.
   Each device simulates the game locally. The [clients](../crates/ee_match_api/src/duel.rs)
   check the previous state before processing the next turn through the WebSocket relay.
 - The [deployment workflow](../.github/workflows/wasm.yml) builds from `main`, exercises both

@@ -187,6 +187,28 @@ class TownPatrol(unittest.TestCase):
 
 
 class FixtureRoutes(unittest.TestCase):
+    def test_full_random_map_includes_the_second_page(self):
+        from types import SimpleNamespace
+
+        args = SimpleNamespace(ai_players=15, map_size='Huge', map_type='Continental', difficulty='Hard',
+                               game_speed='Very Fast')
+        g = MagicMock()
+        combos = {}
+
+        def select(control, value, label):
+            combos[control] = dict(sel=0)
+            return dict(control=control, value=value, index=0)
+
+        g.select.side_effect = select
+        g.state.return_value = dict(combos=combos)
+        with patch.object(fixture_driver, 'lobby_settled') as ready, patch.object(fixture_driver.time, 'sleep'):
+            chosen = fixture_driver.setup_lobby(g, args)
+        self.assertIn(fixture_driver.PLAYER_TYPE + 15, ready.call_args.args[1])
+        values = {c['control']: c['value'] for c in chosen}
+        self.assertEqual([values[fixture_driver.PLAYER_TYPE + i] for i in range(16)], ['#0'] + ['Computer'] * 15)
+        self.assertEqual(values[fixture_driver.CITIZENS + 15], '5')
+        self.assertEqual(values[fixture_driver.TEAM + 15], '-')
+
     def test_scenario_cancel_waits_out_delayed_pause_and_checks_server_progress(self):
         def hud(ct, paused, server_pt):
             return dict(state(fg.GAME), telemetry=dict(ct=ct, paused=paused, server_pt=server_pt))

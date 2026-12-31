@@ -54,6 +54,25 @@ async function stream(person, last) {
 }
 
 describe("Desktop v1 contract", () => {
+    it("accepts a full sixteen-seat room and keeps the seventeenth seat out of range", async () => {
+        const host = await (await call(null,"POST","guests",{name:"FullHost"})).json();
+        const first = await (await call(host,"POST","games",{...create,maxPlayers:16})).json();
+        expect(first.game.maxPlayers).toBe(16);
+        const path = "games/" + first.game.id;
+        const computer = {kind:"computer",team:8,computerDifficulty:2};
+        for (let i = 1; i < 16; ++i) {
+            const patch = await call(host,"PATCH",path + "/slots/" + i,computer);
+            expect(patch.ok).toBe(true);
+        }
+        const room = await (await call(host,"GET",path)).json();
+        expect(room.game).toMatchObject({players:1,maxPlayers:16,status:"full"});
+        expect(room.slots.filter(s => s.kind === "computer")).toHaveLength(15);
+        expect(room.slots[15]).toMatchObject({...computer,index:15});
+        await expectCode(call(host,"PATCH",path + "/slots/16",computer),422,"invalid");
+        expect((await call(host,"DELETE",path)).status).toBe(204);
+        await expectCode(call(host,"POST","games",{...create,maxPlayers:17}),422,"invalid");
+    });
+
     it("advertises guest play, marks names and never issues a renewable guest session", async () => {
         expect(await (await call(null,"GET","info")).json()).toMatchObject({guestLogin:true});
         const guest = await (await call(null,"POST","guests",{name:"GuestOne"})).json();

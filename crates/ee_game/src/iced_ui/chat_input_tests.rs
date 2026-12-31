@@ -71,12 +71,28 @@ fn duel_chat_only_uses_the_room_when_the_live_recipient_is_included() {
             match form.match_line(Audience::duel(&frame)).unwrap() {
                 MatchLine::Room(text) => assert_eq!((room, text.as_str()), (true, "hello")),
                 MatchLine::Local(text) => assert_eq!((room, text.as_str()), (false, "hello")),
+                MatchLine::Selected { .. } => panic!("one remote player cannot form a subgroup"),
             }
         }
     }
     form.update(Message::SelectRecipient(Recipient::All));
     frame.players.push(Seat { id: 3, human: true, ..Default::default() });
-    assert!(matches!(form.match_line(Audience::duel(&frame)), Some(MatchLine::Local(_))));
+    assert!(matches!(form.match_line(Audience::duel(&frame)), Some(MatchLine::Selected { peers: 2, .. })));
+    frame.players[2].chat_channels[0] = true;
+    for id in 4..=16 {
+        frame.players.push(Seat {
+            id,
+            human: true,
+            chat_channels: [true, id == 16, false, false],
+            ..Default::default()
+        });
+    }
+    assert!(matches!(form.match_line(Audience::duel(&frame)), Some(MatchLine::Room(_))));
+    form.update(Message::SelectRecipient(Recipient::Allies));
+    assert!(matches!(
+        form.match_line(Audience::duel(&frame)),
+        Some(MatchLine::Selected { peers: 0x8002, local: 1, humans: 16, .. })
+    ));
     frame.players.clear();
     assert!(matches!(form.match_line(Audience::duel(&frame)), Some(MatchLine::Local(_))));
     form.update(Message::EditText(" ".into()));

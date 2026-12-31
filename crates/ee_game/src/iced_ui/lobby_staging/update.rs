@@ -94,20 +94,23 @@ impl LobbyStagingScreen {
             .find(|(i, s)| *i != slot_idx && s.is_playing() && s.color_idx == color)
             .map(|(i, _)| i);
 
+        if conflict.is_some() && !self.snapshot.is_host {
+            return Vec::new();
+        }
         self.snapshot.slots[slot_idx].color_idx = color;
-        let mut actions = vec![Action::SetSlotColor { slot: slot_idx, color_idx: color }];
+        // The room swaps both colours in one patch. Preview both here without
+        // sending a second edit that could clear readiness again.
         if let Some(other) = conflict {
             self.snapshot.slots[other].color_idx = old_color;
-            actions.push(Action::SetSlotColor { slot: other, color_idx: old_color });
         }
-        actions
+        vec![Action::SetSlotColor { slot: slot_idx, color_idx: color }]
     }
 
     /// Picks the next color for `slot_idx`, preferring an unused color and swapping if all are taken.
     fn next_unique_color(&self, slot_idx: usize) -> u8 {
         let n = self.snapshot.color_count();
         let current = self.snapshot.slots[slot_idx].color_idx % n;
-        for step in 1..=n {
+        for step in 1..n {
             let candidate = ((u16::from(current) + u16::from(step)) % u16::from(n)) as u8;
             let taken = self
                 .snapshot
@@ -158,6 +161,12 @@ impl LobbyStagingScreen {
             self.snapshot.map_types.len(),
         );
         match msg {
+            Message::PlayerPage(page) => {
+                if page < self.snapshot.paged_rows().div_ceil(PLAYER_ROWS) {
+                    self.player_page = page;
+                }
+                Vec::new()
+            }
             Message::CycleSlotKind(idx) => {
                 if !self.snapshot.is_host {
                     return Vec::new();

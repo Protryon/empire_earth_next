@@ -22,8 +22,8 @@ use ee_lobby_client::client::{ClientError, LobbyClient};
 #[cfg(not(target_arch = "wasm32"))]
 use super::LobbyProblem;
 
-/// The room's player slots a launch maps to game players (the original lobby's eight).
-pub const ROOM_PLAYERS: usize = 8;
+/// Every room slot can be a player. Slots beyond the room's limit are for observers.
+pub const ROOM_PLAYERS: usize = ee_lobby_api::validate::limits::MAX_PLAYERS_MAX as usize;
 
 /// Who had a seat of a saved game.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -36,7 +36,7 @@ pub enum SavedSeat {
     Closed,
 }
 
-/// A game player of a saved game's options (`EEGameOptionsPlayer`, the eight lobby seats).
+/// A game player of a saved game's options (`EEGameOptionsPlayer`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SavedPlayer {
     pub kind: SavedSeat,
@@ -48,7 +48,7 @@ pub struct SavedPlayer {
 /// What a shared file says about the room's seats.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FileSeats {
-    /// A saved game's eight lobby seats ([`seat_patches`]).
+    /// A saved game's lobby seats ([`seat_patches`]).
     Saved(Vec<SavedPlayer>),
     /// A multiplayer scenario's people at most ([`scenario_patches`]).
     Scenario(usize),
@@ -61,6 +61,8 @@ pub enum SeatError {
     NotInGame(String),
     /// More people in the room than the scenario has players for (its count).
     TooMany(usize),
+    /// A saved player would be omitted by a room with too few playing seats.
+    RoomTooSmall { required: usize, available: usize },
 }
 
 impl std::fmt::Display for SeatError {
@@ -68,6 +70,9 @@ impl std::fmt::Display for SeatError {
         match self {
             Self::NotInGame(name) => write!(f, "{name} is not in the saved game"),
             Self::TooMany(count) => write!(f, "the scenario has {count} players, fewer than the room's people"),
+            Self::RoomTooSmall { required, available } => {
+                write!(f, "The saved game needs {required} player slots. This room has {available}.")
+            }
         }
     }
 }
@@ -203,11 +208,30 @@ pub fn seat_patches(saved: &[SavedPlayer], staging: &Staging) -> Result<Vec<(u8,
         free_players.retain(|&free| free != at);
         let patch = SlotPatch {
             team: Some(team(player)),
-            color: (player.kind == SavedSeat::Human).then(|| color(player)),
+            color: color(player),
             reserved_name: Some(player.name.clone()),
             ..SlotPatch::default()
         };
         patches.push((index, patch));
+    }
+    // An observer who is already watching must not also be required in a
+    // reserved playing seat. A saved observer can rejoin as an observer
+    // even when all playing seats are full.
+    for user in staging.slots.iter().filter(|slot| slot.kind == SlotKind::Observer).filter_map(|s| s.user.as_ref()) {
+        if let Some(at) = place(&user.name).filter(|&at| saved[at].kind == SavedSeat::Observer) {
+            free_players.retain(|&free| free != at);
+        }
+    }
+    // Do not silently omit a human or computer when sharing a large save
+    // with a smaller room.
+    if let Some(last) = free_players.iter().rposition(|&at| match saved[at].kind {
+        SavedSeat::Computer => true,
+        SavedSeat::Human => !saved[at].name.is_empty(),
+        SavedSeat::Observer | SavedSeat::Closed | SavedSeat::Open => false,
+    }) {
+        if last >= free_slots.len() {
+            return Err(SeatError::RoomTooSmall { required: patches.len() + last + 1, available: rooms.into() });
+        }
     }
     for (index, at) in free_slots.iter().zip(free_players) {
         patches.push((*index, seat_patch(&saved[at])));
@@ -221,19 +245,19 @@ fn team(player: &SavedPlayer) -> u8 {
     u8::try_from(player.team).unwrap_or(0)
 }
 
-fn color(player: &SavedPlayer) -> u8 {
-    player.color as u8
+fn color(player: &SavedPlayer) -> Option<u8> {
+    (player.kind != SavedSeat::Observer && player.color < ROOM_PLAYERS as u32).then_some(player.color as u8)
 }
 
 /// A free slot from a saved player (`EELobbySetSlot`).
 fn seat_patch(player: &SavedPlayer) -> SlotPatch {
     let kind = |kind| SlotPatch { kind: Some(kind), ..SlotPatch::default() };
     match player.kind {
-        SavedSeat::Computer => SlotPatch { team: Some(team(player)), ..kind(SlotKind::Computer) },
+        SavedSeat::Computer => SlotPatch { team: Some(team(player)), color: color(player), ..kind(SlotKind::Computer) },
         SavedSeat::Human | SavedSeat::Observer if !player.name.is_empty() => SlotPatch {
             reserved_name: Some(player.name.clone()),
             team: Some(team(player)),
-            color: (player.kind == SavedSeat::Human).then(|| color(player)),
+            color: color(player),
             ..kind(SlotKind::Reserved)
         },
         SavedSeat::Open => kind(SlotKind::Open),

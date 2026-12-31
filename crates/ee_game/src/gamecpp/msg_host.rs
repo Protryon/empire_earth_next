@@ -9,7 +9,7 @@ use super::message::*;
 use crate::lle::nemsg::NetMessage;
 
 /// Borrow only the live role's fast-selection IDs. The edit must not re-enter the session table.
-fn with_selection_ids<R>(edit: impl FnOnce(u8, &mut [u8; 16]) -> R) -> R {
+fn with_selection_ids<R>(edit: impl FnOnce(u8, &mut [u8; PlayerId::MAX_SLOTS]) -> R) -> R {
     if super::net::global().is_server() {
         super::session_objs::with_current_server(|t| edit(t.fast_selection_id, &mut t.fast_selection))
     } else {

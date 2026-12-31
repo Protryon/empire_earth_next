@@ -90,7 +90,7 @@ impl TeamChoice {
     }
 }
 
-/// One row of the 8-player staging matrix.
+/// One player slot, independent of the visible page.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlayerSlot {
     pub slot_index: u8,
@@ -148,7 +148,7 @@ impl ObserverKind {
     }
 }
 
-/// One observer slot below the 8 player slots.
+/// One observer slot below the visible players.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ObserverSlot {
     pub slot_index: u8,

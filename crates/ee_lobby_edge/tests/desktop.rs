@@ -153,6 +153,93 @@ async fn desktop_to_desktop() -> Result<()> {
 }
 
 #[tokio::test]
+#[ignore = "requires a local play Worker at 127.0.0.1:8795"]
+async fn sixteen_clients_connect_and_exchange_game_frames() -> Result<()> {
+    tokio::time::timeout(Duration::from_secs(180), async {
+        let mut clients = Vec::<LobbyClient>::new();
+        for _ in 0..16 {
+            let player = client();
+            match player.sign_in_guest("").await {
+                // The normal per-address guest limit can span two minutes
+                // when all sixteen clients run on the same machine.
+                Err(e) if e.code() == Some(ProblemCode::RateLimited) => {
+                    // Keep existing guests present during the cooldown. The
+                    // local Worker expires disconnected players after 60s.
+                    tokio::time::sleep(Duration::from_secs(31)).await;
+                    for client in &clients {
+                        client.rooms().await?;
+                    }
+                    tokio::time::sleep(Duration::from_secs(30)).await;
+                    player.sign_in_guest("").await?;
+                }
+                result => {
+                    result?;
+                }
+            }
+            clients.push(player);
+        }
+        let host = &clients[0];
+        let identity = Identity { build: "local".into(), data: "sixteen".into(), mods: None };
+        let game = host
+            .host_game(&CreateGame {
+                name: "Full relay".into(),
+                max_players: 16,
+                password: None,
+                room_id: None,
+                skill: None,
+                settings: GameSettings::default(),
+                identity: identity.clone(),
+            })
+            .await?
+            .game
+            .id;
+        let join = JoinGame { identity, password: None, observer: false };
+        for player in &clients[1..] {
+            player.join_game(&game, &join).await?;
+            player.set_ready(&game, true).await?;
+        }
+        assert_eq!(host.staging(&game).await?.game.players, 16);
+        // Start all event subscriptions together after any rate-limit wait.
+        // No connection has to idle while the other guests sign in.
+        let mut events = Vec::new();
+        for player in &clients {
+            let mut stream = player.events();
+            assert!(matches!(stream.next().await, Some(EventItem::Opened)));
+            events.push(stream);
+        }
+        host.launch_game(&game).await?;
+        let mut hub = RelayConnection::open(&launched(&mut events[0]).await, RelayOptions::default()).await?;
+        let mut peers = Vec::new();
+        for (i, stream) in events[1..].iter_mut().enumerate() {
+            let id = (i + 1) as u16;
+            let launch = launched(stream).await;
+            assert_eq!(launch.peer, id);
+            let mut peer = RelayConnection::open(&launch, RelayOptions::default()).await?;
+            assert_eq!(hub.recv().await, Some(RelayEvent::PeerJoined(id)));
+            assert_eq!(peer.recv().await, Some(RelayEvent::PeerJoined(0)));
+            peers.push(peer);
+        }
+        for (i, peer) in peers.iter_mut().enumerate() {
+            let id = (i + 1) as u16;
+            let bytes = vec![id as u8; 12];
+            peer.send(StreamChannel::Game, 0, &bytes).await?;
+            assert_eq!(
+                hub.recv().await,
+                Some(RelayEvent::Data { channel: StreamChannel::Game, peer: id, bytes: bytes.clone() })
+            );
+            hub.send(StreamChannel::Game, id, &bytes).await?;
+            assert_eq!(peer.recv().await, Some(RelayEvent::Data { channel: StreamChannel::Game, peer: 0, bytes }));
+        }
+        host.dissolve_game(&game).await?;
+        for player in clients {
+            player.sign_out().await?;
+        }
+        Ok(())
+    })
+    .await?
+}
+
+#[tokio::test]
 #[ignore = "needs the local play Worker"]
 async fn temporary_players_use_the_same_desktop_client() -> Result<()> {
     let a = client();

@@ -531,6 +531,8 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             Dialog::CreateGame => lobby_dialogs::LobbyDialog::CreateGame {
                 internet: true,
                 form: crate::lobby::types::CreateGame {
+                    capacity: (!self.state().identity.as_ref().is_some_and(super::duel::is_duel))
+                        .then_some(Default::default()),
                     crossplay: (self.state().duel.is_some()
                         && self
                             .state()
@@ -597,7 +599,11 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                 let game = HostGame {
                     name: form.name,
                     password,
-                    max_players: if duel { 2 } else { ws::MAX_PLAYER_SLOTS as u8 },
+                    max_players: if duel {
+                        ws::MAX_PLAYER_SLOTS as u8
+                    } else {
+                        form.capacity.unwrap_or_default().players()
+                    },
                     skill: skill_level(form.skill),
                 };
                 self.send(if duel { LobbyAction::HostDuel(game) } else { LobbyAction::HostGame(game) });
@@ -687,6 +693,9 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             ),
             ShareRefusal::Seats(game_files::SeatError::TooMany(count)) => {
                 (get("Service", "TooManyPlayers"), game_files::too_many_players_text(count))
+            }
+            ShareRefusal::Seats(error @ game_files::SeatError::RoomTooSmall { .. }) => {
+                (get("Service", "TooManyPlayers"), error.to_string())
             }
             ShareRefusal::RoomChanged => (get("Service", "FileNotShared"), get("Service", "RoomChanged")),
             ShareRefusal::Problem { code, .. } => (get("Service", "FileNotShared"), self.problem_text(code)),
@@ -841,15 +850,15 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             chat_peers,
             ..Default::default()
         };
-        while snap.slots.len() < ws::MAX_PLAYER_SLOTS {
-            let mut slot = ws::PlayerSlot::open(snap.slots.len() as u8);
-            if state.in_duel() {
-                slot.kind = ws::SlotKind::Closed;
-            }
-            snap.slots.push(slot);
+        let capacity = usize::from(staging.game.max_players).min(ws::MAX_PLAYER_SLOTS);
+        if let Some(profile) = state.duel.as_ref().filter(|_| state.in_duel()) {
+            snap.computer_ais = profile.network_ais.iter().map(|(_, ai)| ai.clone()).collect();
         }
-        snap.slots.truncate(ws::MAX_PLAYER_SLOTS);
-        snap.observers.truncate(ws::MAX_OBSERVER_SLOTS);
+        while snap.slots.len() < capacity {
+            snap.slots.push(ws::PlayerSlot::open(snap.slots.len() as u8));
+        }
+        snap.slots.truncate(capacity);
+        snap.observers.truncate(ws::MAX_PLAYER_SLOTS - capacity);
         Some(snap)
     }
 
@@ -859,9 +868,11 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
         use ws::Action as A;
         if self.state().in_duel() {
             let reason = if !super::duel::allowed(&action) {
-                Some("Crossplay requires a random map with two human players.")
+                Some("Crossplay supports random maps with 2–16 human players and optional computers.")
             } else if matches!(action, A::LaunchGame)
-                && self.state().staging.as_ref().is_none_or(|s| s.game.players != 2)
+                && self.state().staging.as_ref().is_none_or(|s| {
+                    s.slots.iter().filter(|slot| slot.kind == ApiSlotKind::Human && slot.user.is_some()).count() < 2
+                })
             {
                 Some("Wait for another player to join.")
             } else {

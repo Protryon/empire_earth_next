@@ -1,12 +1,13 @@
 //! Commands from the single-player random map screen. The UI can choose a
 //! setting or player row, but cannot pair it with an unrelated event number.
 
-/// One of the rows shown in the single-player lobby.
+/// One player in the single-player lobby, independent of the page on screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Seat(u8);
 
 impl Seat {
-    pub const COUNT: usize = 8;
+    /// The world also reserves player zero for Gaia.
+    pub const COUNT: usize = ee_data::ids::PlayerId::MAX_SLOTS - 1;
 
     pub fn new(index: usize) -> Option<Self> {
         (index < Self::COUNT).then_some(Self(index as u8))

@@ -484,10 +484,7 @@ fn color_conflict_handling_swaps_and_skips_taken() {
     // Slot 0 = Blue (0), Slot 1 = Red (1), Slot 2 = Yellow (2)
     // Setting Slot 0 directly to Red (1) swaps Slot 0 <-> Slot 1
     let actions = host.update(Message::SetSlotColor(0, 1));
-    assert_eq!(
-        actions,
-        vec![Action::SetSlotColor { slot: 0, color_idx: 1 }, Action::SetSlotColor { slot: 1, color_idx: 0 }]
-    );
+    assert_eq!(actions, [Action::SetSlotColor { slot: 0, color_idx: 1 }]);
     assert_eq!(host.snapshot().slots[0].color_idx, 1);
     assert_eq!(host.snapshot().slots[1].color_idx, 0);
 
@@ -558,12 +555,16 @@ fn launch_starts_directly_and_unit_limit_and_wonders_update() {
     // Keep existing choices at their original indices when extending the limit.
     assert_eq!(unit_limit_options().len(), UNIT_LIMIT_COUNT);
     assert_eq!(unit_limit_options().first().map(String::as_str), Some("50"));
-    assert_eq!(unit_limit_options().last().map(String::as_str), Some("5000"));
+    assert_eq!(unit_limit_options().last().map(String::as_str), Some("10000"));
     assert_eq!(unit_limit_from_index(23), 1200);
     assert_eq!(unit_limit_index(2000), 39);
-    assert_eq!(unit_limit_index(u32::MAX), 99);
+    assert_eq!(unit_limit_index(u32::MAX), 199);
+    assert_eq!(unit_limit_index(10_000), 199);
     assert_eq!(host.update(Message::UnitLimitSelected(99)), vec![Action::SetUnitLimit(5000)]);
     assert_eq!(host.snapshot().settings.unit_limit, 5000);
+    assert_eq!(host.update(Message::UnitLimitSelected(199)), vec![Action::SetUnitLimit(10_000)]);
+    assert_eq!(host.snapshot().settings.unit_limit, 10_000);
+    assert!(host.update(Message::UnitLimitSelected(200)).is_empty());
     assert_eq!(host.update(Message::UnitLimitSelected(15)), vec![Action::SetUnitLimit(800)]);
     assert_eq!(host.snapshot().settings.unit_limit, 800);
     assert_eq!(unit_limit_index(800), 15);
@@ -709,6 +710,64 @@ fn the_launch_summary_says_why_in_the_lobbys_words() {
 // ---- Level 2: Interaction & Probes
 
 #[test]
+fn full_room_color_changes_are_host_only() {
+    let mut room = sample_client_snapshot(false, None);
+    for slot in room.slots.iter_mut().skip(2) {
+        slot.kind = SlotKind::Computer(ComputerChoice::default());
+    }
+    let mut client = LobbyStagingScreen::new(Assets::synthetic(), room.clone());
+    assert!(client.update(Message::CycleSlotColor(1)).is_empty());
+    assert!(client.update(Message::SetSlotColor(1, 15)).is_empty());
+    assert_eq!(client.snapshot().slots, room.slots);
+    room.is_host = true;
+    let mut host = LobbyStagingScreen::new(Assets::synthetic(), room);
+    assert_eq!(host.update(Message::CycleSlotColor(15)), [Action::SetSlotColor { slot: 15, color_idx: 0 }]);
+    assert_eq!(host.snapshot().slots[15].color_idx, 0);
+    assert_eq!(host.snapshot().slots[0].color_idx, 15);
+}
+
+#[test]
+fn second_page_edits_the_last_player_and_opens_on_the_joining_clients_seat() {
+    theme::load_test_fonts();
+    let mut host = LobbyStagingScreen::new(Assets::synthetic(), sample_host_snapshot(false, true));
+    let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
+    let find = |screen: &LobbyStagingScreen, renderer: &mut Cpu, key: &str| {
+        ee_iced::probe::probe(screen.view::<Cpu>(SIZE_1024), SIZE_1024, renderer)
+            .into_iter()
+            .find(|p| p.key == key)
+            .map(|p| p.bounds)
+    };
+    let second = find(&host, &mut renderer, "ws_players_9_16").unwrap().center();
+    let mut ui = simulator(&host, SIZE_1024);
+    ui.point_at(second);
+    ui.simulate(ee_iced::events::click_at(second));
+    let messages: Vec<_> = ui.into_messages().collect();
+    assert_eq!(messages, [Message::PlayerPage(1)]);
+    assert!(host.update(messages.into_iter().next().unwrap()).is_empty());
+    assert!(find(&host, &mut renderer, "ws_slot_kind_7").is_none());
+    assert!(find(&host, &mut renderer, "ws_slot_kind_15").is_some());
+    let kind = SlotKind::Computer(ComputerChoice::default());
+    assert_eq!(host.update(Message::CycleSlotKind(15)), [Action::SetSlotKind { slot: 15, kind }]);
+    assert_eq!(host.update(Message::SetSlotCitizens(15, 19)), [Action::SetSlotCitizens { slot: 15, citizens: 19 }]);
+    host.refresh_snapshot(host.snapshot().clone());
+    assert_eq!(host.player_page, 1);
+    assert_eq!(host.snapshot().slots[7].kind, SlotKind::Open);
+    for key in ["ws_slot_team_15", "ws_slot_color_15", "ws_slot_citizens_15"] {
+        assert!(find(&host, &mut renderer, key).is_some(), "{key}");
+    }
+    let mut joined = sample_client_snapshot(false, None);
+    joined.slots[15].kind = joined.slots[1].kind.clone();
+    joined.slots[1].kind = SlotKind::Open;
+    let mut client = LobbyStagingScreen::new(Assets::synthetic(), joined);
+    assert_eq!(client.player_page, 1);
+    assert_eq!(client.update(Message::ToggleReady), [Action::SetReady(true)]);
+    assert!(client.snapshot().slots[15].ready);
+    assert!(client.update(Message::PlayerPage(0)).is_empty());
+    client.refresh_snapshot(client.snapshot().clone());
+    assert_eq!(client.player_page, 0);
+}
+
+#[test]
 fn host_view_interaction_and_probes() {
     theme::load_test_fonts();
     let host = LobbyStagingScreen::new(Assets::synthetic(), sample_host_snapshot(true, true));
@@ -826,24 +885,29 @@ fn check(ui: &mut Simulator<'_, Message, Theme, Cpu>, name: &str) -> String {
 #[test]
 fn pixels_host_and_client_at_800x600_and_1024x768() {
     theme::load_test_fonts();
+    // Rooms with at most eight seats retain the original layout.
+    let small_room = |mut snapshot: Snapshot| {
+        snapshot.slots.truncate(PLAYER_ROWS);
+        LobbyStagingScreen::new(Assets::synthetic(), snapshot)
+    };
 
     let host_1024 = {
-        let s = LobbyStagingScreen::new(Assets::synthetic(), sample_host_snapshot(true, true));
+        let s = small_room(sample_host_snapshot(true, true));
         let mut ui = simulator(&s, SIZE_1024);
         check(&mut ui, "lobby_staging_host_1024x768")
     };
     let host_800 = {
-        let s = LobbyStagingScreen::new(Assets::synthetic(), sample_host_snapshot(true, true));
+        let s = small_room(sample_host_snapshot(true, true));
         let mut ui = simulator(&s, SIZE_800);
         check(&mut ui, "lobby_staging_host_800x600")
     };
     let client_1024 = {
-        let s = LobbyStagingScreen::new(Assets::synthetic(), sample_client_snapshot(false, None));
+        let s = small_room(sample_client_snapshot(false, None));
         let mut ui = simulator(&s, SIZE_1024);
         check(&mut ui, "lobby_staging_client_1024x768")
     };
     let client_800 = {
-        let s = LobbyStagingScreen::new(Assets::synthetic(), sample_client_snapshot(false, None));
+        let s = small_room(sample_client_snapshot(false, None));
         let mut ui = simulator(&s, SIZE_800);
         check(&mut ui, "lobby_staging_client_800x600")
     };
@@ -852,6 +916,64 @@ fn pixels_host_and_client_at_800x600_and_1024x768() {
     assert_ne!(host_1024, client_1024);
     assert_ne!(client_1024, client_800);
     assert_ne!(host_800, client_800);
+}
+
+#[test]
+fn eight_observers_fit_the_second_page_without_hiding_their_controls() {
+    theme::load_test_fonts();
+    let mut snapshot = sample_host_snapshot(false, true);
+    snapshot.slots.truncate(PLAYER_ROWS);
+    snapshot.observers = (0..8)
+        .map(|slot_index| ObserverSlot {
+            slot_index,
+            kind: ObserverKind::Human {
+                player_id: 9 + u16::from(slot_index),
+                name: format!("Observer {}", slot_index + 1),
+                ping_ms: 10,
+                is_local: false,
+                ready: true,
+            },
+        })
+        .collect();
+    let mut host = LobbyStagingScreen::new(Assets::synthetic(), snapshot);
+    host.update(Message::PlayerPage(1));
+    assert_eq!(host.player_page, 1);
+    for size in [SIZE_800, SIZE_1024] {
+        let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
+        let probes = ee_iced::probe::probe(host.view::<Cpu>(size), size, &mut renderer);
+        let mut rects = Vec::new();
+        for key in
+            OBS_KIND_KEYS[..8].iter().chain(&OBS_READY_KEYS[..8]).chain(&OBS_KICK_KEYS[..8]).chain(&OBS_BAN_KEYS[..8])
+        {
+            let bounds = probes.iter().find(|p| p.key == *key).unwrap_or_else(|| panic!("missing {key}")).bounds;
+            assert!(
+                bounds.x >= 0.0
+                    && bounds.y >= 0.0
+                    && bounds.x + bounds.width <= size.width
+                    && bounds.y + bounds.height <= size.height
+            );
+            assert!(rects.iter().all(|r| bounds.intersection(r).is_none()), "overlap at {key}");
+            rects.push(bounds);
+        }
+    }
+    let mut ui = simulator(&host, SIZE_800);
+    crate::iced_ui::golden::check(&mut ui, "lobby_staging_observers");
+}
+
+#[test]
+fn pixels_full_network_room() {
+    theme::load_test_fonts();
+    let mut snapshot = sample_host_snapshot(false, true);
+    snapshot.observers.clear();
+    for slot in snapshot.slots.iter_mut().skip(2) {
+        slot.kind = SlotKind::Computer(ComputerChoice::default());
+    }
+    let mut host = LobbyStagingScreen::new(Assets::synthetic(), snapshot);
+    for (page, name) in ["lobby_staging_first_page", "lobby_staging_second_page"].into_iter().enumerate() {
+        host.update(Message::PlayerPage(page));
+        let mut ui = simulator(&host, SIZE_800);
+        crate::iced_ui::golden::check(&mut ui, name);
+    }
 }
 
 #[test]

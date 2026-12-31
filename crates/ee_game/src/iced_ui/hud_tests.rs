@@ -1736,8 +1736,25 @@ fn lag_indicators_take_each_players_colour_and_reuse_their_texture() {
     assert_ne!(make(7, [1.0, 0.0, 0.0]).id(), blue.id());
     assert_ne!(make(0, [1.0, 0.0, 0.0]).id(), blue.id());
     assert_eq!(assets.button_cache.lock().unwrap().network.len(), 2);
-    for player in 0..8 {
-        assert!(crate::iced_ui::hud_model::owns_control(Control::LagIcon(player)));
+    let db = Form11Db::parse_bytes(
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuiback.csv")),
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuicontrols.csv")),
+    )
+    .unwrap();
+    let icon = |i| db.controls.iter().find(|c| c.control == Control::LagIcon(i)).unwrap();
+    for player in 0..16 {
+        let control = Control::LagIcon(player);
+        assert!(crate::iced_ui::hud_model::owns_control(control));
+        assert_eq!(Control::from_number(control.number()), control);
+        assert!(!icon(player).default_visible);
+        if player >= 8 {
+            let first = icon(player - 8);
+            let next = icon(player);
+            assert_eq!(next.normal, first.normal);
+            assert_eq!(next.rect_frac[0], first.rect_frac[0]);
+            assert!(next.rect_frac[1] >= first.rect_frac[3]);
+            assert!(next.rect_frac[3] <= 1.0);
+        }
     }
 }
 

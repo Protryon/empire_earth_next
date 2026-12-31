@@ -310,6 +310,30 @@ fn settings_clear_ready_and_a_new_file_resets_who_has_it() {
 }
 
 #[test]
+fn a_full_room_keeps_distinct_colors_as_people_join_and_swap() {
+    let mut games = Games::default();
+    let game = id("game0016");
+    let host = member("host");
+    let mut out = Outbox::default();
+    games.host(game.clone(), host.clone(), create("Full Room", 16, None), &mut out);
+    let patch = |team, color| SlotPatch { team: Some(team), color: Some(color), ..SlotPatch::default() };
+    games.update_slot(&game, &host.id, 0, &patch(8, 15), &mut out).unwrap();
+    for i in 1..16 {
+        joined(&mut games, &game, &member(&format!("guest{i}")));
+    }
+    let last = member("guest15");
+    let before = games.find(&game).unwrap().staging();
+    assert_eq!(before.slots[15].color, Some(0));
+    assert_eq!(code(games.update_slot(&game, &last.id, 15, &patch(1, 15), &mut out)), ProblemCode::Invalid);
+    assert_eq!(code(games.update_slot(&game, &host.id, 15, &patch(9, 2), &mut out)), ProblemCode::Invalid);
+    assert_eq!(code(games.update_slot(&game, &host.id, 15, &patch(1, 16), &mut out)), ProblemCode::Invalid);
+    assert_eq!(games.find(&game).unwrap().staging(), before);
+    let after = games.update_slot(&game, &host.id, 15, &patch(8, 15), &mut out).unwrap();
+    assert_eq!(after.slots[15].team, 8);
+    assert!(after.slots.iter().all(|slot| slot.color.unwrap_or(slot.index) == slot.index));
+}
+
+#[test]
 fn slots_follow_who_may_change_what() {
     let (mut games, game) = hosted();
     let host = member("host");

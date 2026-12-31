@@ -175,7 +175,7 @@ pub fn map_action(action: LobbyAction, state: &service::LobbyState, local: &Loca
         LobbyAction::HostDuel(game) => S::Host(CreateGame {
             name: game.name,
             password: game.password,
-            max_players: 2,
+            max_players: game.max_players,
             skill: game.skill,
             room_id: state.room_id().cloned(),
             identity: local.duel.as_ref()?.identity.clone(),

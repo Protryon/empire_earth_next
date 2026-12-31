@@ -149,8 +149,9 @@ impl Session {
         mut rx: mpsc::Receiver<Input>,
     ) -> Result<(), String> {
         let seat = launch.peer;
-        let peer = 1 - seat;
-        let mut duel = Duel::new(seat, ee_match_api::duel::fingerprint(&start))?;
+        let peers = (start.guests.len() + 1) as u16;
+        let mut duel =
+            Duel::new(seat, peers, ee_match_api::duel::fingerprint(&start))?.with_computers(start.has_computers());
         let connect =
             async { RelayConnection::open(&launch, RelayOptions::default()).await.map_err(|e| e.to_string()) };
         let (mut relay, assets) = tokio::try_join!(connect, files::load(server))?;
@@ -165,9 +166,9 @@ impl Session {
             let due = turn.as_ref().is_some_and(|t| !paused || !t.result.is_empty());
             let update = tokio::select! {
                 event=relay.recv() => match event {
-                    Some(RelayEvent::PeerJoined(id)) if id==peer => duel.joined()?,
-                    Some(RelayEvent::Data {channel:StreamChannel::Game,peer:id,bytes}) if id==peer => duel.receive(&bytes)?,
-                    Some(RelayEvent::PeerLeft(_)) => return Err("The other player disconnected.".into()),
+                    Some(RelayEvent::PeerJoined(id)) => duel.joined(id)?,
+                    Some(RelayEvent::Data {channel:StreamChannel::Game,peer,bytes}) => duel.receive(peer, &bytes)?,
+                    Some(RelayEvent::PeerLeft(_)) => return Err("A player disconnected.".into()),
                     Some(RelayEvent::Closed(_)) | None => return Err("Connection to the game closed.".into()),
                     _ => return Err("Unexpected game connection.".into()),
                 },
@@ -195,10 +196,10 @@ impl Session {
                     now=Instant::now()+TURN;
                     duel.propose(proposal)?
                 }
-                _=sleep_until(deadline),if !paused=>return Err("Timed out waiting for the other player.".into()),
+                _=sleep_until(deadline),if !paused=>return Err("Timed out waiting for the other players.".into()),
             };
             let Update { packets, start, advance, pause, finished } = update;
-            for bytes in packets {
+            for (peer, bytes) in packets {
                 relay.send(StreamChannel::Game, peer, &bytes).await.map_err(|e| e.to_string())?;
             }
             if let Some(value) = pause {
@@ -212,7 +213,12 @@ impl Session {
                 return Ok(());
             }
             let request = if start {
-                Some(Request { players: Some(Default::default()), map: true, draw: true, ..Default::default() })
+                Some(Request {
+                    players: Some(vec![vec![]; peers as usize]),
+                    map: true,
+                    draw: true,
+                    ..Default::default()
+                })
             } else {
                 advance
             };

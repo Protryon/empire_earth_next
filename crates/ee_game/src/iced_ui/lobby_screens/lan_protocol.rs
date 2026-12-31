@@ -280,9 +280,10 @@ impl<B: LobbyBackend + LanSession> LanLobby<B> {
                     None => self.show_message(ProblemCode::NotFound, None),
                 }
             }
-            A::HostGame { name, password } => {
+            A::HostGame { name, password, max_players } => {
                 if !self.in_staging() {
-                    let form = LanHostForm { game_name: name, password, player_name: player_name.to_owned() };
+                    let form =
+                        LanHostForm { game_name: name, password, max_players, player_name: player_name.to_owned() };
                     self.lobby.backend_mut().host(form);
                 }
             }

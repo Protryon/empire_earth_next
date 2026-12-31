@@ -1,5 +1,5 @@
 //! `ee_net::net::relay_host::RelayHost` under the real TCP plug-in (`ee_net::tcp::plugin::Tcp`), through an
-//! in-process lobby server's relay: a host and two clients exchange game datagrams both ways, in order;
+//! in-process lobby server's relay: a host and up to fifteen clients exchange game datagrams both ways, in order;
 //! a client leaves mid-way, the other goes on.
 //!
 //! The relay keeps no durable state, so no database is needed (the server's pool is never connected).
@@ -108,19 +108,28 @@ fn client_receive(tcp: &Tcp<RelayHost>, connection: &Connection, event: &Event) 
 
 #[test]
 fn a_host_and_two_clients_play_over_the_relay() {
+    play_over_relay(2);
+}
+
+#[test]
+fn a_host_and_fifteen_clients_play_over_the_relay() {
+    play_over_relay(15);
+}
+
+fn play_over_relay(count: u16) {
     let rt = NetRuntime::new().expect("NetRuntime::new");
     let relay = Relay::start(&rt);
     let game = ids::new_id();
     let data_ev = event_new(true);
-    let client_evs = [(); 2].map(|()| event_new(true));
+    let client_evs: Vec<_> = (0..count).map(|_| event_new(true)).collect();
 
     // The host publishes as the game does.
     let host = relay.plugin(&rt, &game, HOST_PEER);
     let server = host.publish(&data_ev, 0).expect("a published server");
     assert_eq!(host.get_local_address(0), b"10.88.0.1");
 
-    // Two clients connect their datagram game sockets to whatever address the lobby showed.
-    let clients = [relay.plugin(&rt, &game, 1), relay.plugin(&rt, &game, 2)];
+    // Each client connects its datagram game socket to whatever address the lobby showed.
+    let mut clients: Vec<_> = (1..=count).map(|peer| relay.plugin(&rt, &game, peer)).collect();
     let connections: Vec<Connection> = clients
         .iter()
         .zip(&client_evs)
@@ -139,6 +148,7 @@ fn a_host_and_two_clients_play_over_the_relay() {
         assert_eq!((index, bytes.len()), (i as u32, 6));
         assert_eq!(bytes[1..3], [0x22, i as u8]);
     }
+    assert_eq!(server.client_count(), usize::from(count));
     assert_eq!(host.get_client_address(&server, 1), Ok(b"10.88.0.3".to_vec()));
 
     // Game datagrams both ways, in order, each to its own client.
@@ -150,8 +160,8 @@ fn a_host_and_two_clients_play_over_the_relay() {
             assert_eq!(host.send_to(&server, slot as u32, &mut down), OK);
         }
     }
-    let mut next_round = [0u8; 2];
-    for _ in 0..40 {
+    let mut next_round = vec![0u8; clients.len()];
+    for _ in 0..20 * clients.len() {
         let (index, bytes) = host_receive(&host, &server, &data_ev);
         assert_eq!(bytes[1..3], [0x40, index as u8]);
         assert_eq!(bytes[3], next_round[index as usize], "client {index}'s datagrams in order");
@@ -167,8 +177,8 @@ fn a_host_and_two_clients_play_over_the_relay() {
     }
 
     // Client 2 leaves mid-game; client 1 plays on.
-    let [one, two] = clients;
-    drop(two);
+    drop(clients.remove(1));
+    let one = &clients[0];
     // Datagrams to a client that left go nowhere, as with UDP.
     assert_eq!(host.send_to(&server, 1, &mut [0, 0x41, 9, 9]), OK);
 
@@ -178,7 +188,7 @@ fn a_host_and_two_clients_play_over_the_relay() {
     assert_eq!((index, &bytes[1..]), (0, &[0x40, 0, 99][..]));
     let mut down = vec![0, 0x41, 0, 99];
     assert_eq!(host.send_to(&server, 0, &mut down), OK);
-    assert_eq!(client_receive(&one, &connections[0], &client_evs[0])[1..], [0x41, 0, 99]);
+    assert_eq!(client_receive(one, &connections[0], &client_evs[0])[1..], [0x41, 0, 99]);
     assert_eq!(host.close_server(&server), OK);
 }
 

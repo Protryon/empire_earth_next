@@ -31,6 +31,7 @@ fn defaults_are_the_staging_screens() {
     assert_eq!(o.speed, Some(d.game_speed_idx as u32));
     assert_eq!(o.unit_limit, d.unit_limit);
     assert_eq!(o.unit_limit, 2_000);
+    assert_eq!(options(&serde_json::from_str(r#"{"unitLimit":10000}"#).unwrap()).unit_limit, 10_000);
     assert_eq!(options(&serde_json::from_str(r#"{"unitLimit":5000}"#).unwrap()).unit_limit, 5_000);
     assert_eq!((o.custom_civs, o.reveal_map), (d.custom_civs_allowed, d.reveal_map));
 }
@@ -153,11 +154,11 @@ fn players_host_first_by_name() {
     let joiner = &plan.players[2];
     assert_eq!((joiner.name.as_str(), joiner.is_local, joiner.color, joiner.team), ("Joiner", true, Some(4), Some(2)));
     assert_eq!(plan.players[1].team, Some(1));
-    assert!(plan.players[3..ROOM_PLAYERS].iter().all(|p| p.kind == Closed));
-    let looker = &plan.players[ROOM_PLAYERS];
+    assert!(plan.players[3..8].iter().all(|p| p.kind == Closed));
+    let looker = &plan.players[8];
     assert_eq!((looker.kind, looker.name.as_str(), looker.is_local), (Observer, "Looker", false), "the observer at 8");
     assert_eq!((looker.color, looker.team), (None, None), "an observer has no colour or team of the room's");
-    assert!(plan.players[ROOM_PLAYERS + 1..].iter().all(|p| p.kind == Closed));
+    assert!(plan.players[9..].iter().all(|p| p.kind == Closed));
 
     assert!(super::plan(&s, &id("user_none")).is_none(), "not seated: no session");
 }
@@ -198,14 +199,73 @@ fn observers_follow_the_seats_and_connect() {
     let plan = plan(&s, &id("user_two")).unwrap();
     assert_eq!(plan.name, "Second", "an observer is seated by name too");
     assert_eq!(plan.humans, 3);
-    let observers: Vec<_> = plan.players[ROOM_PLAYERS..ROOM_PLAYERS + 3].iter().map(|p| (p.kind, &*p.name)).collect();
+    let observers: Vec<_> = plan.players[8..11].iter().map(|p| (p.kind, &*p.name)).collect();
     assert_eq!(
         observers,
         [(PlayerKind::Observer, "First"), (PlayerKind::Observer, "Second"), (PlayerKind::Closed, "")],
         "slot order; an open observer slot is none"
     );
-    assert!(plan.players[ROOM_PLAYERS + 1].is_local);
-    assert_eq!(plan.players[ROOM_PLAYERS].team, None, "an observer slot's team is not carried");
+    assert!(plan.players[9].is_local);
+    assert_eq!(plan.players[8].team, None, "an observer slot's team is not carried");
+}
+
+#[test]
+fn every_room_size_can_use_all_sixteen_connections() {
+    for limit in 2..=16 {
+        let mut slots = Vec::new();
+        for i in (0..16).rev() {
+            let person =
+                if i == 0 { user("user_host", "Host") } else { user(&format!("account_{i}"), &format!("Player {i}")) };
+            let kind = if i < limit { "human" } else { "observer" };
+            slots.push(json!({"index": i, "kind": kind, "user": person, "team": 8, "startingCitizens": 19}));
+        }
+        let mut room = staging(json!(slots), json!({}));
+        room.game.max_players = limit;
+        for account in ["user_host", "account_15"] {
+            let setup = plan(&room, &id(account)).unwrap();
+            assert_eq!(setup.humans, 16);
+            assert_eq!(setup.players.iter().filter(|p| p.is_local).count(), 1);
+            assert_eq!(setup.players[15].is_local, account == "account_15");
+            for (index, p) in setup.players.iter().enumerate() {
+                if index < usize::from(limit) {
+                    assert_eq!(
+                        (p.kind, p.color, p.team, p.citizens),
+                        (PlayerKind::Human, Some(index as u32), Some(8), Some(19))
+                    );
+                } else {
+                    assert_eq!((p.kind, p.color, p.team, p.citizens), (PlayerKind::Observer, None, None, None));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_sparse_high_seat_keeps_its_number_and_computer_settings() {
+    let mut room = staging(
+        json!([
+            {"index": 15, "kind": "computer", "computerDifficulty": 2, "computerEngine": 2, "team": 7, "startingCitizens": 18},
+            {"index": 0, "kind": "human", "user": user("user_host", "Host")}
+        ]),
+        json!({}),
+    );
+    room.game.max_players = 16;
+    let me = id("user_host");
+    let setup = plan(&room, &me).unwrap();
+    assert!(setup.players[1..15].iter().all(|p| p.kind == PlayerKind::Closed));
+    let cpu = &setup.players[15];
+    assert_eq!(
+        (cpu.kind, cpu.engine, cpu.computer_difficulty),
+        (PlayerKind::Computer, ComputerEngine::Listed(0), Some(2))
+    );
+    assert_eq!((cpu.team, cpu.citizens, cpu.color), (Some(7), Some(18), Some(15)));
+    room.game.max_players = 15;
+    assert!(plan(&room, &me).is_none(), "the last seat is reserved for observers");
+    room.game.max_players = 16;
+    room.slots[0].index = 16;
+    assert!(plan(&room, &me).is_none(), "out-of-range room slot");
+    room.slots[0].index = 0;
+    assert!(plan(&room, &me).is_none(), "duplicate room slot");
 }
 
 #[test]
@@ -214,7 +274,7 @@ fn a_computer_s_ai_and_own_difficulty_and_the_lock_are_carried_a_civilization_is
         json!([
             {"index": 0, "kind": "human", "user": user("user_host", "Host"), "team": 1, "civilization": "Rome",
              "ready": true, "hasFiles": true},
-            {"index": 1, "kind": "computer", "computerDifficulty": 3, "computerEngine": 2, "team": 2,
+            {"index": 1, "kind": "computer", "computerDifficulty": 3, "computerEngine": 2, "team": 2, "color": 14,
              "civilization": "Greece", "ready": true, "hasFiles": true},
             {"index": 2, "kind": "computer", "ready": true, "hasFiles": true}
         ]),
@@ -224,7 +284,7 @@ fn a_computer_s_ai_and_own_difficulty_and_the_lock_are_carried_a_civilization_is
     assert_eq!(plan.options.difficulty, 1, "the game's difficulty is the room's");
     assert!(plan.options.lock_difficulty);
     let computer = &plan.players[1];
-    assert_eq!((computer.kind, computer.team, computer.color), (PlayerKind::Computer, Some(2), None));
+    assert_eq!((computer.kind, computer.team, computer.color), (PlayerKind::Computer, Some(2), Some(14)));
     assert_eq!((computer.engine, computer.computer_difficulty), (ComputerEngine::Listed(0), Some(3)));
     let plain = &plan.players[2];
     assert_eq!(

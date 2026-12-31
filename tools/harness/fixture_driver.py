@@ -29,9 +29,10 @@ import time
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from ai_game import CITIZENS, DEFAULTS, DISMISS, LOBBY, GAME, NAMED, PLAYER_TYPE, TEAM, VISIBLE_SLOTS, parse_state, resolve
+from ai_game import CITIZENS, DEFAULTS, DISMISS, LOBBY, GAME, NAMED, PLAYER_TYPE, TEAM, parse_state, resolve
 
 MAIN, SINGLE, SETTINGS = 12, 6, 5
+SETUP_SLOTS = 16  # The desktop lobby model exposes both pages of eight players.
 GAME_SPEED = 209
 WINDOWS = sys.platform == 'win32'
 
@@ -457,11 +458,11 @@ def lobby_settled(g, wanted, timeout=60, quiet=1.0):
 def setup_lobby(g, a):
     """The lobby set up as ai_game.py does: the human idles in slot 0, a.ai_players computers, every option absolute
     (a.map_size, a.map_type, a.difficulty, a.game_speed; a.lobby CONTROL=VALUE; a.lobby_check CONTROL=0|1)."""
-    wanted = [PLAYER_TYPE + k for k in range(VISIBLE_SLOTS)] + list(NAMED.values())
+    wanted = [PLAYER_TYPE + k for k in range(SETUP_SLOTS)] + list(NAMED.values())
     lobby_settled(g, wanted)
     (g.out / 'lobby_before.txt').write_text(g.raw(), encoding='latin-1')
     chosen = [g.select(PLAYER_TYPE, '#0', 'slot 0 human')]
-    for k in range(1, VISIBLE_SLOTS):
+    for k in range(1, SETUP_SLOTS):
         chosen.append(g.select(PLAYER_TYPE + k, 'Computer' if k <= a.ai_players else 'Open', f'slot {k}'))
     options = dict(DEFAULTS)
     options[NAMED['map_size']] = a.map_size

@@ -134,7 +134,7 @@ impl Control {
 #[cfg(not(target_os = "unknown"))]
 impl From<Seat> for LobbySeat {
     fn from(seat: Seat) -> Self {
-        Self::from_index(seat.place()).expect("the setup shows fewer seats than the lobby has")
+        Self::from_index(seat.place()).expect("each setup seat has a lobby slot")
     }
 }
 

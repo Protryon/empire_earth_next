@@ -317,6 +317,7 @@ impl fmt::Display for LobbyProblem {
             Self::Seats(super::seats::SeatError::TooMany(count)) => {
                 write!(f, "more people than the scenario's {count} players")
             }
+            Self::Seats(error @ super::seats::SeatError::RoomTooSmall { .. }) => error.fmt(f),
             Self::SeatsChanged => f.write_str("the room changed while the file was shared"),
         }
     }

@@ -259,6 +259,15 @@ impl BrowserUi {
                 if event == ee_game::menu::chat::ChatEvent::Send {
                     use chat_input::MatchLine;
                     match form.match_line(forms.audience.unwrap_or_default()) {
+                        Some(MatchLine::Selected { text, peers, local, humans }) => {
+                            let lobby = self.lobby.as_mut()?;
+                            for to in lobby.model.state().match_recipients(peers, local, humans) {
+                                lobby.model.backend_mut().send(LobbyAction::Whisper { to, text: text.clone() });
+                            }
+                            return Some(
+                                json!({"open":"resume","localLine":text,"player":lobby.model.state().my_name(),"lobby":true}),
+                            );
+                        }
                         Some(MatchLine::Room(text)) => {
                             self.lobby
                                 .as_mut()?

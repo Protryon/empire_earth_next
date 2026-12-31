@@ -78,7 +78,7 @@ pub struct LobbyState {
     pub staging_chat: Vec<Chat>,
     /// This client's build and data (what a joined game must match).
     pub identity: Option<Identity>,
-    /// Present when local game files support the two-player online starts.
+    /// Present when the local game files support crossplay.
     pub duel: Option<std::sync::Arc<super::duel::Profile>>,
     /// The staging room's scenario or saved game once this client holds it (shared or fetched): its name and bytes.
     pub game_file: Option<(String, ee_net::lobby::FileData)>,
@@ -89,11 +89,46 @@ pub struct LobbyState {
 }
 
 impl LobbyState {
+    /// Convert the simulation's human peers into account IDs. A partial or
+    /// mismatched room must never cause a private line to become a broadcast.
+    pub fn match_recipients(&self, peers: u16, local: u8, humans: usize) -> Vec<Id> {
+        let (Some(room), Some(me)) = (&self.staging, self.me()) else { return Vec::new() };
+        let mut players: Vec<_> = room
+            .slots
+            .iter()
+            .filter(|s| s.kind == ee_lobby_api::SlotKind::Human)
+            .filter_map(|slot| slot.user.as_ref())
+            .collect();
+        players.sort_by_key(|u| u.id != room.game.host.id);
+        if players.len() != humans
+            || humans > 16
+            || local == 0
+            || players.get(usize::from(local - 1)).map(|u| &u.id) != Some(me)
+        {
+            return Vec::new();
+        }
+        players
+            .into_iter()
+            .enumerate()
+            .filter(|&(peer, user)| peers & (1 << peer) != 0 && &user.id != me)
+            .map(|(_, user)| user.id.clone())
+            .collect()
+    }
+
     /// Deliver each lobby game line to the HUD once. A staging-room conversation
     /// from before the launch stays in staging, including after a reconnect.
     pub fn match_chat(&self, next: &mut u64, lines: &mut Vec<(String, String, bool)>) {
         let before = *next;
-        for line in self.staging_chat.iter().filter(|line| line.seq >= before) {
+        let incoming = self.chat.iter().filter(|entry| {
+            entry.line.scope == ee_lobby_api::ChatScope::Whisper
+                && entry.to.is_none()
+                && self.staging.as_ref().is_some_and(|room| {
+                    room.slots.iter().any(|slot| slot.user.as_ref().is_some_and(|user| user.id == entry.line.from.id))
+                })
+        });
+        let mut recent: Vec<_> = self.staging_chat.iter().chain(incoming).filter(|line| line.seq >= before).collect();
+        recent.sort_by_key(|line| line.seq);
+        for line in recent {
             *next = line.seq.saturating_add(1);
             let from = &line.line.from;
             if from.presence == ee_lobby_api::Presence::InGame && lines.len() < 32 {
