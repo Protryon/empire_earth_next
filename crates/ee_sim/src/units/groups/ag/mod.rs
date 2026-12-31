@@ -681,12 +681,12 @@ pub(super) fn plan_from<H: AgHost + ?Sized>(h: &mut H, mut cursor: Plan, sim_wor
             MemberOrder::Heal { location, commandable, mobile } => {
                 if commandable && h.suits(goal, u, sim_world) {
                     let c = h.clone_goal(goal, sim_world);
-                    h.set_goal(u, QueueEntry { goal: c, index: 0 }, sim_world);
+                    replace_work(h, u, c, sim_world);
                     h.act(u, EEUnitActionID::kActionTurnToFaceHealee, sim_world);
                     healing = true;
                 } else if mobile {
                     let l = h.new_location(NewLocation::plain(location, false), sim_world);
-                    h.set_goal(u, QueueEntry { goal: Some(l), index: 0 }, sim_world);
+                    replace_work(h, u, Some(l), sim_world);
                     h.act(u, EEUnitActionID::kActionPrepareToMove, sim_world);
                 }
             }
@@ -701,7 +701,7 @@ pub(super) fn plan_from<H: AgHost + ?Sized>(h: &mut H, mut cursor: Plan, sim_wor
                 } else {
                     h.clear_goals(u, 0, sim_world);
                     let c = h.clone_goal(goal, sim_world);
-                    h.set_goal(u, QueueEntry { goal: c, index: 0 }, sim_world);
+                    replace_work(h, u, c, sim_world);
                 }
                 h.act(u, EEUnitActionID::kActionFindUnexploredArea, sim_world);
                 if airport.is_some() {
@@ -715,12 +715,12 @@ pub(super) fn plan_from<H: AgHost + ?Sized>(h: &mut H, mut cursor: Plan, sim_wor
             }
             MemberOrder::Move(location) => {
                 let next = h.new_location(NewLocation::plain(location, true), sim_world);
-                h.set_goal(u, QueueEntry { goal: Some(next), index: 0 }, sim_world);
+                replace_work(h, u, Some(next), sim_world);
                 h.act(u, EEUnitActionID::kActionPrepareToMove, sim_world);
             }
             MemberOrder::Follow => {
                 let next = h.clone_goal(goal, sim_world);
-                h.set_goal(u, QueueEntry { goal: next, index: 0 }, sim_world);
+                replace_work(h, u, next, sim_world);
                 h.act(u, EEUnitActionID::kActionGetNextPatrolPoint, sim_world);
             }
         }

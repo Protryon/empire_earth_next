@@ -280,10 +280,10 @@ pub fn plan<H: AgHost + ?Sized>(h: &mut H, g: crate::ids::GroupId, sim_world: &m
     plan_from(h, cursor, sim_world);
 }
 
-/// A hunt puts a temporary attack in front of its gather order. SetGoal alone
-/// replaces only the attack, so finishing a different job (or just walking to
-/// an unreachable resource) would resume the hunt. Only a Shift order should
-/// leave the worker's pending orders in place.
+/// A hunt puts a temporary attack in front of its gather order, and Shift
+/// leaves further waypoints or jobs behind the current one. SetGoal alone
+/// replaces only the front goal, so the rest would resume after this order.
+/// Only a Shift order should leave a unit's pending orders in place.
 pub(super) fn replace_work<H: AgHost + ?Sized>(
     h: &mut H,
     unit: UnitHandle,

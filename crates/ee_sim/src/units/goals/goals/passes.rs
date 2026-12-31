@@ -55,26 +55,54 @@ impl End {
 /// describes what remains after it returns, without retaining arena records.
 pub(super) enum Phase {
     RequireQueue,
-    RequireListed { complex_only: bool },
+    RequireListed {
+        complex_only: bool,
+    },
     Missing,
     Abandon(usize),
     Cancel,
     RemoveCancelled,
     Reselect,
     Clear,
-    Clearing { pass: ClearPass, tick: Option<u32> },
+    Clearing {
+        pass: ClearPass,
+        tick: Option<u32>,
+    },
     Tick,
     Scan(u32),
-    Set { goal: Option<GoalId>, keep: bool },
+    Set {
+        goal: Option<GoalId>,
+        keep: bool,
+    },
     Replace(Option<GoalId>),
-    Insert { goal: Option<GoalId>, end: End, refresh_missing: bool },
+    /// Drop every order behind the front one, newest first, then replace the
+    /// front with `goal` or, without one, leave it running.
+    Truncate {
+        goal: Option<GoalId>,
+    },
+    DropTail {
+        goal: Option<GoalId>,
+    },
+    Insert {
+        goal: Option<GoalId>,
+        end: End,
+        refresh_missing: bool,
+    },
     ForcedMove([f32; 3]),
     Pop(End),
-    Check { popped: bool },
+    Check {
+        popped: bool,
+    },
     DropUnsuited,
-    Finished { start_all: bool },
-    DropFinished { start_all: bool },
-    Advance { start_all: bool },
+    Finished {
+        start_all: bool,
+    },
+    DropFinished {
+        start_all: bool,
+    },
+    Advance {
+        start_all: bool,
+    },
     Relink(LinkUpdate),
     Done,
 }
@@ -400,6 +428,8 @@ impl<U: UnitAddress> goal_obj::GoalMutation for (U, &mut QueuePass) {
     }
 }
 
+/// Install a player's immediate order. It replaces the whole queue: without
+/// a Shift key, the waypoints of the previous order must not resume after it.
 #[cfg(not(test))]
 pub(in crate::units) fn set_order_goal(
     owner: &dyn crate::world::game_hooks::GameWorld,
@@ -407,11 +437,7 @@ pub(in crate::units) fn set_order_goal(
     goal: GoalId,
     sim_world: &mut crate::World,
 ) {
-    QueuePass::new(0, Phase::Set { goal: Some(goal), keep: false }).run_for(
-        owner,
-        UnitQueries::order(id).unit,
-        sim_world,
-    );
+    QueuePass::new(0, Phase::Truncate { goal: Some(goal) }).run_for(owner, UnitQueries::order(id).unit, sim_world);
 }
 
 #[cfg(not(test))]
@@ -656,6 +682,32 @@ impl QueuePass {
                     } else {
                         Phase::Insert { goal, end: End::Front, refresh_missing: true }
                     }
+                }
+                Phase::Truncate { goal } => {
+                    let queue = queue?;
+                    if queue.len() > 1 {
+                        self.phase = Phase::DropTail { goal };
+                        let last = queue.goal(queue.len() - 1).flatten();
+                        if let Some(last) = last {
+                            return Some(Callback::Abandon(goal_obj::GoalCall::from_record(
+                                Some(last),
+                                GoalAction::Abandon,
+                                world.goals().get(last),
+                            )));
+                        }
+                        continue;
+                    }
+                    match goal {
+                        Some(_) => Phase::Set { goal, keep: false },
+                        None => Phase::Relink(LinkUpdate::Both),
+                    }
+                }
+                Phase::DropTail { goal } => {
+                    // Abandon can change the queue. Never pop its only order.
+                    if queue?.len() > 1 {
+                        remove = Some(End::Back);
+                    }
+                    Phase::Truncate { goal }
                 }
                 Phase::Replace(goal) => {
                     if let Some(old) = front {

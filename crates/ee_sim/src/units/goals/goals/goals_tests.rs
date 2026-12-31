@@ -278,6 +278,28 @@ fn shift_gather_follows_all_the_earlier_worksites() {
 }
 
 #[test]
+fn an_immediate_order_drops_the_waiting_ones() {
+    let mut world = crate::World::new();
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let mut goal = || world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
+    let [a, b, c, order] = [goal(), goal(), goal(), goal()];
+    let owner = crate::world::game_hooks::TestOwner::default();
+    for (new, left) in [(None, a), (Some(order), order)] {
+        let u = world.units_mut().get_mut(id).unwrap();
+        u.owned_goal_queue_mut(0);
+        if u.goal_queue_count() == 0 {
+            grow_unit_goal_queues(u, 1);
+        }
+        u.owned_goal_queue_mut(0).unwrap().goals =
+            if new.is_none() { vec![Some(a), Some(b), None, Some(c)] } else { vec![Some(a)] };
+        QueuePass::new(0, Phase::Truncate { goal: new }).run(&owner, unit, &mut world);
+        let u = world.units().get(id).unwrap();
+        assert_eq!(u.owned_goal_queue(0).unwrap().goals, [Some(left)]);
+        assert_eq!(u.complex.goal_state, Some(left));
+    }
+}
+
+#[test]
 fn host_append_refreshes_the_main_queue_when_a_secondary_slot_is_missing() {
     let mut world = crate::World::new();
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
