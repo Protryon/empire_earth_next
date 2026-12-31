@@ -32,35 +32,42 @@ pub struct NativeSample {
     pub ai: u32,
 }
 
-/// The host remains the scenario's local player on both peers. Only the
-/// presentation follows the guest's perspective.
-fn duel_seats(world: &mut World, host: PlayerId) -> Result<[PlayerId; 2], &'static str> {
-    let mut guest = None;
+/// The host remains the scenario's local player in every simulation. The
+/// other humans are numbered in the same order as the relay's guests.
+fn network_seats(world: &mut World, host: PlayerId) -> Result<Vec<PlayerId>, &'static str> {
+    if world.player(host).is_none_or(|p| !p.is_human() || p.rts.observer_mode || p.rts.slot != NetSlot::Host.raw()) {
+        return Err("missing match host");
+    }
+    let mut seats = vec![host];
     for (id, player) in world.players() {
-        if id == PlayerId::GAIA {
+        if id == PlayerId::GAIA || id == host {
             continue;
         }
-        if !player.is_human() || player.rts.observer_mode || (id != host && guest.replace(id).is_some()) {
-            return Err("duel requires exactly two active human players");
+        if player.rts.observer_mode {
+            return Err("a network worker needs active players");
+        }
+        if player.is_human() {
+            seats.push(id);
         }
     }
-    let guest = guest.ok_or("missing duel opponent")?;
-    if world.player(host).is_none_or(|p| p.rts.slot != NetSlot::Host.raw()) {
-        return Err("missing duel host");
+    if !(2..PlayerId::MAX_SLOTS).contains(&seats.len()) {
+        return Err("a network match needs two to sixteen humans");
     }
-    world.player_mut(guest).ok_or("missing duel guest")?.rts.slot = NetSlot::Client(0).raw();
-    Ok([host, guest])
+    for (i, &guest) in seats[1..].iter().enumerate() {
+        world.player_mut(guest).ok_or("missing match guest")?.rts.slot = NetSlot::Client(i as u8).raw();
+    }
+    Ok(seats)
 }
 
 impl NativeSession {
     /// Take ownership of the world immediately after the native random-map
     /// startup. Its players, strategies, effects and scenario are already
     /// installed. No saved-game repair or replay belongs on this path.
-    pub fn from_generated(mut world: World, duel: bool) -> Result<(Self, Option<[PlayerId; 2]>), &'static str> {
+    pub fn from_generated(mut world: World, network: bool) -> Result<(Self, Option<Vec<PlayerId>>), &'static str> {
         use crate::units::{game_over::OfflineVictory, tick_driver::WeatherManager};
         let options = world.game_options.fields;
         let player = PlayerId::from_index(world.world_record.current_player as usize).ok_or("missing local player")?;
-        let seats = duel.then(|| duel_seats(&mut world, player)).transpose()?;
+        let seats = network.then(|| network_seats(&mut world, player)).transpose()?;
         let victory = OfflineVictory {
             manager: world.world_record.scenario_manager.ok_or("missing scenario")?,
             enabled: options.victory,
@@ -367,7 +374,10 @@ impl NativeSetup {
     /// the presentation follows the guest.
     pub fn into_duel(mut self) -> Result<(NativeSession, [PlayerId; 2]), &'static str> {
         let host = self.pending.seats.local;
-        let seats = duel_seats(&mut self.world, host)?;
+        if self.world.players().any(|(id, p)| id != PlayerId::GAIA && !p.is_human()) {
+            return Err("duel requires exactly two active human players");
+        }
+        let seats = network_seats(&mut self.world, host)?.try_into().map_err(|_| "expected exactly two humans")?;
         Ok((self.into_session(Default::default())?, seats))
     }
 

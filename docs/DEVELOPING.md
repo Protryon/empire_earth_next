@@ -229,6 +229,21 @@ python -I tools/sim_bench.py --name base --seeds 2-33 --engine boom,classic --ca
 python -I tools/sim_bench.py --name v1 --seeds 2-33 --engine boom,classic --ai-scripts X --screen 2-17 --screen-baseline build/sim/bench/base
 ```
 
+`--ai` sets the number of computer opponents from 1 to 15. The local player normally idles. To have all
+16 players compete, give the local seat to an AI as well. This example sets the shared unit limit to 5,000.
+
+```
+python -I tools/sim.py -- --seed 7 --map-size Huge --map-type Continental --ai 15 --local-ai classic --lobby 187=5000 --game-seconds 2700 --report sixteen.json
+```
+
+To exercise the same capacity over LAN, build `ee-aoc` with `test_profile` and run
+`python -I tools/harness/lan_game.py --ai-players 14 --checksums`. Add `--share-file saved` for
+a second game from the transferred save. The two clients use separate writable folders.
+The [web client guide](../tools/wasm/README.md#desktop-internet-lobby) covers desktop/browser
+play and the 16-client relay test against a local Worker. Rebuild the Worker, browser shell,
+setup catalog and desktop game together when changing multiplayer rules. The crossplay
+identifier `ee-lockstep-3` prevents older two-seat clients from joining these matches.
+
 `--cache` keeps every finished game (report, gzipped trace, progress) in the main checkout's `build/sim/cache`, keyed
 by everything the game depends on: the EE-SIM exe's bytes, the data tree, the rules documents, the AI scripts'
 contents (`--ai-scripts` by content, not by path), every option and `EE_*` variable, the seed. A commit builds

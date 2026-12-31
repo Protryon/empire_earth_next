@@ -629,6 +629,12 @@ fn cursor_rejects_partial_or_unknown_state_and_preserves_pending_order() {
     };
     let mut bytes = cursor.checkpoint().unwrap();
     assert_eq!(Cursor::restore(&bytes).unwrap(), cursor);
+    let mut legacy = bytes.clone();
+    legacy[4] = 1;
+    legacy.remove(9 + 16);
+    let mut expected = cursor.clone();
+    expected.selection[16] = 0;
+    assert_eq!(Cursor::restore(&legacy).unwrap(), expected);
     for end in 0..bytes.len() {
         assert!(Cursor::restore(&bytes[..end]).is_err());
     }

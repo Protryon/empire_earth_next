@@ -1,6 +1,6 @@
 //! The player-facing form and its underlying game choices. A worker receives
 //! indices into the same choices as Iced. No localized text identifies a rule.
-use super::{PlayerKind, Snapshot, OPTION_CHECKS, OPTION_COMBOS, VISIBLE_SLOTS};
+use super::{PlayerKind, Seat, Snapshot, OPTION_CHECKS, OPTION_COMBOS};
 use crate::lobby::{
     setup::{Choice, Flag},
     start::{start_check, EeScreensLobbyStartSlot, StartProblem},
@@ -20,6 +20,9 @@ pub struct DesktopSetup {
 pub struct Defaults {
     pub snapshot: Snapshot,
     pub engines: Vec<Option<String>>,
+    /// Public lobby engines and their corresponding rows in the random map menu.
+    #[serde(default)]
+    pub network_ais: Vec<(u32, crate::computer_menu::ComputerAi)>,
     pub speeds: Vec<f32>,
     pub colors: [[u8; 3]; 16],
 }
@@ -34,11 +37,22 @@ pub struct Player {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Selection {
-    pub players: [Player; VISIBLE_SLOTS],
+    #[serde(deserialize_with = "read_players")]
+    pub players: [Player; Seat::COUNT],
     pub name: String,
     pub color: u32,
     pub choices: [u32; OPTION_COMBOS.len()],
     pub checks: [bool; OPTION_CHECKS.len()],
+}
+
+/// Existing browser saves contain eight player records. Append closed seats
+/// so loading a saved setup never adds opponents.
+fn read_players<'de, D: serde::Deserializer<'de>>(reader: D) -> Result<[Player; Seat::COUNT], D::Error> {
+    let mut players = Vec::<Player>::deserialize(reader)?;
+    if players.len() == 8 {
+        players.resize(Seat::COUNT, Player { line: 2, team: 0, citizens: 5, engine: 0 });
+    }
+    players.try_into().map_err(|_| serde::de::Error::custom("expected 8 or 16 player records"))
 }
 
 /// Everything required to create a fresh match from the installed game
@@ -48,14 +62,27 @@ pub struct Selection {
 pub struct NewGame {
     pub selection: Selection,
     pub seed: u32,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub guest: Option<Guest>,
+    /// One entry per additional human, in relay peer order after the host.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub guests: Vec<Guest>,
+    /// In selection order, including empty entries for humans and closed seats.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub computer_difficulties: Vec<Option<u8>>,
+    /// Staging colour for each computer, in the same order as the difficulties.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub computer_colors: Vec<Option<u8>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Guest {
     pub name: String,
     pub color: u32,
+}
+
+impl NewGame {
+    pub fn has_computers(&self) -> bool {
+        self.selection.players.iter().skip(self.guests.len() + 1).any(|p| p.line == 1)
+    }
 }
 
 impl Selection {
@@ -116,13 +143,20 @@ impl Defaults {
         let speeds =
             (0..options::option_rules().speeds.len()).map(|i| options::speed_factor(i as u32)).collect::<Vec<_>>();
         let colors = std::array::from_fn(|i| crate::iced_ui::random_map::player_rgb(i as u32));
-        Self { snapshot, engines, speeds, colors }
+        let network_ais = crate::computer_menu::ais()
+            .into_iter()
+            .filter_map(|ai| {
+                let line = choices.iter().position(|c| *c == ai.engine)?;
+                Some((line as u32, ai))
+            })
+            .collect();
+        Self { snapshot, engines, network_ais, speeds, colors }
     }
 
     /// Reject malformed metadata before it reaches the form or the game.
     pub fn validate(&self) -> bool {
         let view = &self.snapshot;
-        view.slots.len() == VISIBLE_SLOTS
+        view.slots.len() == Seat::COUNT
             && view.slots.iter().enumerate().all(|(i, p)| {
                 p.seat.place() == i
                     && p.is_local == (i == 0)
@@ -134,6 +168,7 @@ impl Defaults {
             && view.checks.len() == OPTION_CHECKS.len()
             && view.combos.iter().all(|c| c.selected < c.options.len())
             && self.engines.len() == view.engine_options.len()
+            && self.network_ais.iter().all(|(line, _)| (*line as usize) < self.engines.len())
             && view.option(Choice::Speed).is_some_and(|c| c.options.len() == self.speeds.len())
             && self.speeds.iter().all(|s| s.is_finite() && *s > 0.)
     }
@@ -141,10 +176,22 @@ impl Defaults {
     /// Apply a saved choice or room assignment through the exact same combo
     /// bounds as an interactive change. Start epoch precedes its dependent end.
     pub fn apply(&self, selection: &Selection) -> Option<Snapshot> {
+        self.apply_with_teams(selection, false)
+    }
+
+    /// Network staging offers numbered teams 1–8. The local form offers 1–4.
+    pub fn apply_network(&self, selection: &Selection) -> Option<Snapshot> {
+        self.apply_with_teams(selection, true)
+    }
+
+    fn apply_with_teams(&self, selection: &Selection, network: bool) -> Option<Snapshot> {
         if !self.validate() || selection.name.len() > 128 || selection.name.contains(char::is_control) {
             return None;
         }
         let mut view = self.snapshot.clone();
+        if network {
+            view.team_options = std::iter::once("-".to_owned()).chain((1..=8).map(|i| i.to_string())).collect();
+        }
         for spec in OPTION_COMBOS {
             view.select_line(spec.choice, selection.option(spec.choice))?;
         }
@@ -162,6 +209,7 @@ impl Defaults {
             view.select_line(Choice::Citizens(seat), p.citizens.checked_sub(1)?)?;
             view.select_line(Choice::Engine(seat), p.engine)?;
         }
+        view.assign_computer_colors(self.colors);
         Some(view)
     }
 
@@ -173,6 +221,7 @@ impl Defaults {
     pub fn cycle(&mut self, back: bool) {
         let next = crate::lobby::setup::next_colour(self.color(), back);
         self.snapshot.slots[0].color_rgb = self.colors[next as usize];
+        self.snapshot.assign_computer_colors(self.colors);
     }
 }
 

@@ -27,7 +27,7 @@ async function main(url, out) {
     try {
         const config = await (await page.request.get(url + "match.json")).json();
         assert.ok(!config.maps && !config.duels);
-        assert.equal(config.setup.snapshot.slots.length, 8);
+        assert.equal(config.setup.snapshot.slots.length, 16);
         assert.ok(config.setup.snapshot.combos[1].options.length > 4);
         await page.goto(url + "?renderer=gl");
         assert.deepEqual(await iced.widget(page, "single_player"), ["single_player", "Single Player", 312, 225, 400, 84]);
@@ -44,6 +44,20 @@ async function main(url, out) {
         await click("cancel");
         await click("random_map");
         await iced.widget(page, "map_type", "Continental");
+        await click("players_9_16");
+        await iced.widget(page, "player_type_15", "Closed");
+        await click("player_type_15");
+        const [, , px, py, pw, ph] = await iced.widget(page, "combo_popup");
+        await page.mouse.click(px + pw / 2, py + ph / 2);
+        await iced.widget(page, "player_type_15", "Computer");
+        await iced.widget(page, "engine_15", "Classic");
+        await shot("setup-second-page");
+        await click("players_1_8");
+        await iced.widget(page, "engine_1", "Classic");
+        await click("players_9_16");
+        await iced.widget(page, "player_type_15", "Computer");
+        await lastOption("player_type_15", "Closed", false);
+        await click("players_1_8");
         await iced.widget(page, "engine_1", "Classic");
         await lastOption("engine_1", "Age of AI", false);
         await click("engine_1");

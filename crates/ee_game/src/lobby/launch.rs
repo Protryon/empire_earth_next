@@ -4,8 +4,8 @@
 //! `fill_players` and `slot_to_player`). The settings hold the staging screen's indexes (a missing one is the
 //! screen's default); [`session`] writes the game's options and players from them and makes the network objects.
 //!
-//! Carried: the options, the player slots (humans with their colour and team, computers with their team), and the
-//! observers: an observer slot's player is a game player of type 2 after the room's eight (the game makes them a
+//! Carried: the options, the player slots (humans and computers with their colour and team), and the
+//! observers: an observer slot's player is a game player of type 2 after the room's playing seats (the game makes them a
 //! player who sees all, with no team; the host's server seats them by name as the humans). A scenario or saved game:
 //! the room's file (shared by the host, fetched by every other player's service before the launch) is written where
 //! the game loads it (`lobby_launch`), and its name is the game's map type, with each player's loaded type set
@@ -29,8 +29,9 @@ use crate::iced_ui::lobby_staging::GameSettings as ScreenSettings;
 use ee_sim::app::options_fields::PlayerKind;
 
 /// The game's player slots (`EEGameOptions::mPlayers`) and the staging room's player slots.
-pub const GAME_PLAYERS: usize = 16;
+pub const GAME_PLAYERS: usize = ee_sim::ids::LobbySeat::COUNT;
 pub const ROOM_PLAYERS: usize = ee_net::lobby::seats::ROOM_PLAYERS;
+const _: () = assert!(ROOM_PLAYERS == GAME_PLAYERS);
 
 /// The game's options (`EEGameOptions`' fields the lobby sets).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -68,7 +69,7 @@ pub struct Player {
     /// [`PlayerKind::Closed`]: nobody (open, closed, past the room's slots).
     pub kind: PlayerKind,
     pub name: String,
-    /// A human's colour (the others keep the default).
+    /// A human's or computer's colour.
     pub color: Option<u32>,
     /// The team and starting citizens of a human or computer (`None` citizens: the game's default).
     pub team: Option<u32>,
@@ -226,26 +227,37 @@ fn numbered_name(name: &str, n: u32) -> String {
     }
 }
 
-/// The session of `staging` for the account `me` (`None`: `me` is not seated). The room's player slots in index
-/// order become the game's players 0..8 (`slot_to_player`), the host's first: the game's server seats the host
-/// from player 0 and the clients from player 1, by name. The observers follow, from player 8, in slot order.
+/// The session of `staging` for the account `me`. Staging omits free observer seats.
+/// Preserve each room index, then swap the host into the game's first seat.
 pub fn plan(staging: &Staging, me: &Id) -> Option<Plan> {
-    let mut seats: Vec<_> = staging.slots.iter().filter(|slot| slot.kind != SlotKind::Observer).collect();
-    seats.sort_by_key(|slot| slot.index);
-    seats.truncate(ROOM_PLAYERS);
-    let host = &staging.game.host.id;
-    if let Some(at) = seats.iter().position(|slot| slot.user.as_ref().is_some_and(|user| &user.id == host)) {
-        seats.swap(0, at);
+    let limit = usize::from(staging.game.max_players);
+    if limit > ROOM_PLAYERS {
+        return None;
     }
-    let mut observers: Vec<_> =
-        staging.slots.iter().filter(|slot| slot.kind == SlotKind::Observer && slot.user.is_some()).collect();
-    observers.sort_by_key(|slot| slot.index);
-    observers.truncate(GAME_PLAYERS - ROOM_PLAYERS);
-    let mut players: Vec<Player> = seats
-        .iter()
-        .map(|slot| match (slot.kind, &slot.user) {
+    let host = &staging.game.host.id;
+    let mut host_slot = None;
+    let mut seen = [false; GAME_PLAYERS];
+    let mut players = vec![Player::none(); GAME_PLAYERS];
+    for slot in &staging.slots {
+        let index = usize::from(slot.index);
+        if std::mem::replace(seen.get_mut(index)?, true) {
+            return None;
+        }
+        if slot.user.as_ref().is_some_and(|user| &user.id == host) {
+            host_slot = Some(index);
+        }
+        players[index] = match (slot.kind, &slot.user) {
+            (SlotKind::Observer, Some(user)) if index >= limit => Player {
+                kind: PlayerKind::Observer,
+                name: user.name.clone(),
+                is_local: &user.id == me,
+                ..Player::none()
+            },
+            (SlotKind::Observer, Some(_)) => return None,
+            (SlotKind::Computer | SlotKind::Human, _) if index >= limit => return None,
             (SlotKind::Computer, _) => Player {
                 kind: PlayerKind::Computer,
+                color: Some(u32::from(slot.color.unwrap_or(slot.index))),
                 team: Some(u32::from(slot.team)),
                 engine: slot
                     .computer_engine
@@ -265,17 +277,9 @@ pub fn plan(staging: &Staging, me: &Id) -> Option<Plan> {
                 ..Player::none()
             },
             _ => Player::none(),
-        })
-        .collect();
-    players.resize(ROOM_PLAYERS, Player::none());
-    // an observer: no colour, team or citizens (the game gives them its own colour and team 0)
-    players.extend(observers.iter().filter_map(|slot| slot.user.as_ref()).map(|user| Player {
-        kind: PlayerKind::Observer,
-        name: user.name.clone(),
-        is_local: &user.id == me,
-        ..Player::none()
-    }));
-    players.resize(GAME_PLAYERS, Player::none());
+        };
+    }
+    players.swap(0, host_slot?);
     let name = players.iter().find(|player| player.is_local).map(|player| player.name.clone())?;
     let humans = players.iter().filter(|player| player.connects()).count();
     Some(Plan { options: options(&staging.settings), players, name, humans })

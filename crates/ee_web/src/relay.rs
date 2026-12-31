@@ -15,8 +15,12 @@ pub struct RelayDuel {
 #[wasm_bindgen]
 impl RelayDuel {
     #[wasm_bindgen(constructor)]
-    pub fn new(seat: u16, rules: String) -> Result<Self, JsValue> {
-        Ok(Self { match_state: Duel::new(seat, rules)?, seat, to_send: VecDeque::new() })
+    pub fn new(seat: u16, peers: u16, rules: String, computers: bool) -> Result<Self, JsValue> {
+        Ok(Self {
+            match_state: Duel::new(seat, peers, rules)?.with_computers(computers),
+            seat,
+            to_send: VecDeque::new(),
+        })
     }
 
     pub fn interval(&self) -> u32 {
@@ -36,11 +40,12 @@ impl RelayDuel {
         let reply = match frame.channel {
             Channel::Control => match frame.control_message().map_err(|e| e.to_string())? {
                 Control::KeepAlive => Update::default(),
-                Control::PeerJoined if frame.peer == 1 - self.seat => self.match_state.joined()?,
-                Control::PeerLeft => return Err("The other player disconnected.".into()),
-                _ => return Err("Unexpected relay peer".into()),
+                Control::PeerJoined => self.match_state.joined(frame.peer)?,
+                Control::PeerLeft => return Err("A player disconnected.".into()),
             },
-            Channel::Game if frame.peer == 1 => self.match_state.receive(&frame.payload)?,
+            // Data frames always name the guest endpoint of this host/guest link.
+            Channel::Game if self.seat == 0 => self.match_state.receive(frame.peer, &frame.payload)?,
+            Channel::Game if frame.peer == self.seat => self.match_state.receive(0, &frame.payload)?,
             _ => return Err("Unexpected relay channel".into()),
         };
         self.encode(reply)
@@ -60,8 +65,9 @@ impl RelayDuel {
 impl RelayDuel {
     fn encode(&mut self, reply: Update) -> Result<String, JsValue> {
         let result = serde_json::to_string(&reply).map_err(|e| e.to_string())?;
-        for data in reply.packets {
-            self.to_send.push_back(Frame::new(Channel::Game, 1, data).encode().map_err(|e| e.to_string())?);
+        for (peer, data) in reply.packets {
+            let endpoint = if self.seat == 0 { peer } else { self.seat };
+            self.to_send.push_back(Frame::new(Channel::Game, endpoint, data).encode().map_err(|e| e.to_string())?);
         }
         Ok(result)
     }

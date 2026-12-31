@@ -7,7 +7,9 @@ mod lists;
 mod model;
 mod options;
 
-use crate::lobby::types::{GameKey, HelpAction, HelpBrowserState, LanTab, LobbyOptionFlag, LobbyOptionsState};
+use crate::lobby::types::{
+    GameKey, HelpAction, HelpBrowserState, LanTab, LobbyOptionFlag, LobbyOptionsState, PlayerCapacity,
+};
 use ee_iced::{Element, ProbeWrap, UiRenderer};
 use iced_core::{alignment, Border, Color, Font, Length, Size};
 use iced_widget::{button, container, image, row, scrollable, text, text_input, Space};
@@ -77,6 +79,7 @@ pub enum Message {
     ConfirmJoin,
     CancelJoin,
     CreateGameNameChanged(String),
+    SetCapacity(PlayerCapacity),
     CreatePasswordChanged(String),
     ConfirmCreateGame,
     CancelCreateGame,
@@ -113,7 +116,7 @@ pub enum Action {
     RefreshGames,
     StopRefresh,
     JoinGame { target: info::Target, password: String },
-    HostGame { name: String, password: String },
+    HostGame { name: String, password: String, max_players: u8 },
     SetOptionFlag { flag: LobbyOptionFlag, value: bool },
     SetConnectionSpeed(usize),
     AddLanUsername,
@@ -154,6 +157,7 @@ impl Assets {
 pub struct CreateGameForm {
     pub game_name: String,
     pub password: String,
+    pub capacity: PlayerCapacity,
 }
 
 /// The LAN lobby screen (graphics thread).
@@ -192,7 +196,7 @@ impl LanLobbyScreen {
     }
 
     pub fn new(assets: Assets, snapshot: Snapshot) -> Self {
-        let create_form = CreateGameForm { game_name: snapshot.player_name.clone(), password: String::new() };
+        let create_form = CreateGameForm { game_name: snapshot.player_name.clone(), ..Default::default() };
         LanLobbyScreen {
             assets,
             game_menu: Default::default(),
@@ -387,13 +391,21 @@ impl LanLobbyScreen {
                 self.create_form.password = p.chars().take(MAX_PASSWORD).collect();
                 Vec::new()
             }
+            Message::SetCapacity(capacity) => {
+                self.create_form.capacity = capacity;
+                Vec::new()
+            }
             Message::ConfirmCreateGame => {
                 let name = self.create_form.game_name.trim().to_owned();
                 if name.is_empty() {
                     return Vec::new();
                 }
                 self.snapshot.mode = ViewMode::Browser;
-                vec![Action::HostGame { name, password: std::mem::take(&mut self.create_form.password) }]
+                vec![Action::HostGame {
+                    name,
+                    password: std::mem::take(&mut self.create_form.password),
+                    max_players: self.create_form.capacity.players(),
+                }]
             }
             Message::CancelCreateGame => {
                 self.snapshot.mode = ViewMode::Browser;

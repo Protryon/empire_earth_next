@@ -42,8 +42,8 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 import config_yaml
 import fixture_driver
-from ai_game import LOBBY, GAME, VISIBLE_SLOTS
-from fixture_driver import MAIN, PARK, SETTINGS, SINGLE, pointer, setup_lobby, window_state
+from ai_game import LOBBY, GAME
+from fixture_driver import MAIN, PARK, SETTINGS, SETUP_SLOTS, SINGLE, pointer, setup_lobby, window_state
 from fixture_game import press, widget
 
 
@@ -241,8 +241,8 @@ def main():
     a = ap.parse_args()
     if a.exercise == 'random-game' and a.play_seconds is None:
         a.play_seconds = 0
-    if not 1 <= a.ai_players < VISIBLE_SLOTS:
-        ap.error('--ai-players must be 1..7')
+    if not 1 <= a.ai_players < SETUP_SLOTS:
+        ap.error(f'--ai-players must be 1..{SETUP_SLOTS - 1}')
     if not a.exe.exists():
         ap.error(f'{a.exe} does not exist: python -I tools/xbuild.py game')
     return 0 if run(a)['result'] == 'PASS' else 1

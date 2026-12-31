@@ -16,9 +16,9 @@ in-game controls. On a phone, rotate to landscape for more room.
 - **Play solo** by choosing **Single Player**, **Play Random Map**, then **Start Game**.
   The browser generates the map on your device using the desktop map scripts and setup rules.
   Classic is the default computer opponent.
-- **Play a friend** in a second browser or the desktop game. In **Multiplayer**, select **Play as Guest**
-  or log in. One player chooses **Host Game**. A desktop host checks **Browser crossplay (1 vs 1)**.
-  The other player joins and selects **Ready**. Both need [matching builds and game data](tools/wasm/README.md#desktop-internet-lobby).
+- **Play with friends** on desktop or in a browser. In **Multiplayer**, select **Play as Guest**
+  or log in. One player chooses **Host Game**. A desktop host checks **Browser crossplay**.
+  Each guest joins and selects **Ready**. Everyone needs [matching builds and game data](tools/wasm/README.md#desktop-internet-lobby).
   Game and host names are public, even for password-protected games.
 - **Go fullscreen** with Alt+Enter or select **Display: Full Screen** in **Game Settings**.
   Esc leaves fullscreen. F11 toggles fullscreen in menus. In a match, F11 cycles through the game clock, FPS and hidden clock.
@@ -51,7 +51,7 @@ what it needs as you play.
    (1.3 GB) to the same location. Look for `Data/Textures-4x`, select the texture size in **Game Settings** and restart.
 
 The [package guide](.github/release/README.txt) includes commands for Linux and macOS, graphics requirements and
-instructions for the unsigned Mac app. For multiplayer, compare `BUILD.txt` in each package. Both players need
+instructions for the unsigned Mac app. For multiplayer, compare `BUILD.txt` in each package. All players need
 the same commit, data and mods. To update, back up your saves and extract the new package into a fresh folder.
 
 ## Goals
@@ -85,7 +85,7 @@ There is no aim to stay compatible with the original's data files, saved games o
 
 | Platform | State |
 |---|---|
-| Browser (WebAssembly) | Two-player online games with browsers or desktop players and skirmishes against Classic or Age of AI. 13 random map generators, 15 starting epochs and 11 interface languages. |
+| Browser (WebAssembly) | Up to 16 players online with browsers or desktop clients. Solo and multiplayer games can include Classic or Age of AI opponents. 13 random map generators, 15 starting epochs and 11 interface languages. |
 | Windows x86_64 | Plays: the menus, random maps, games against computer players, LAN games through the lobby, the scenario and campaign editors, the civilization builder. |
 | macOS (Apple Silicon) | Plays: the menus, the lobby, games against computer players. |
 | Linux x86_64 | Builds and runs; it runs the headless test games. Play with the real data is less tried. |
@@ -109,6 +109,16 @@ There is no aim to stay compatible with the original's data files, saved games o
   screens, for example, still show parts of the old 4:3 layout in places.
 
 ## Playing it
+
+Random maps support **16 players** on desktop and in the browser. Try **Huge** or **Gigantic** and
+raise the **Game Unit Limit** to give each player room to grow.
+
+- In **Single Player > Play Random Map**, use **Players 1–8** and **Players 9–16** to set up to
+  15 computer opponents. Click your color swatch to change it. Computers get the remaining colors.
+- In **Multiplayer**, leave seats open for friends or set them to computer players on either page.
+  Desktop LAN and Internet hosts can choose 16 player seats, or 8 with room for observers.
+  [Browser crossplay](tools/wasm/README.md#play-another-browser-or-desktop-player) supports
+  2 to 16 human players, with computers filling any remaining seats you choose.
 
 Choose **Settings > Interface > Language**, click **OK**, then restart. You can also set the top-level
 `language` key in `config.yaml` (for example, `language: de`). Missing translations use English.

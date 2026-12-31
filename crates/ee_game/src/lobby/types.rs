@@ -280,6 +280,23 @@ pub enum GameAccess {
     AskToJoin,
 }
 
+/// The smaller native room retains the original space for observer clients.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PlayerCapacity {
+    Eight,
+    #[default]
+    Sixteen,
+}
+
+impl PlayerCapacity {
+    pub const fn players(self) -> u8 {
+        match self {
+            Self::Eight => 8,
+            Self::Sixteen => 16,
+        }
+    }
+}
+
 /// The Create Game form (`CreateGameDialog.cfg`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CreateGame {
@@ -290,6 +307,8 @@ pub struct CreateGame {
     pub skill: u8,
     /// Only offered when the client can host both kinds of Internet game.
     pub crossplay: Option<bool>,
+    /// Crossplay-only clients always use a full room.
+    pub capacity: Option<PlayerCapacity>,
 }
 
 impl CreateGame {

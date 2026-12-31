@@ -60,7 +60,7 @@ pub struct LanHost {
     pub password: Option<Secret>,
     /// The host's LAN name.
     pub name: String,
-    /// 2 to 8.
+    /// 2 to 16. Unused capacity is available to observers.
     pub max_players: u8,
     pub identity: Identity,
     /// The first settings.

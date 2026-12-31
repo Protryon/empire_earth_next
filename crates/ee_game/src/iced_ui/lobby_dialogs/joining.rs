@@ -22,7 +22,8 @@ impl LobbyDialogsScreen {
         let skin = &self.assets.skin;
         let font = self.assets.fonts.get(LobbyFontId::Default);
         let px = font.px(sy) as f32;
-        let extra = if form.crossplay.is_some() { 32. } else { 0. };
+        let crossplay_height = if form.crossplay.is_some() { 32. } else { 0. };
+        let extra = crossplay_height + if form.capacity.is_some() { 32. } else { 0. };
         self.push_lobby_frame(
             layers,
             [332., 248., 692., 520. + extra],
@@ -99,6 +100,21 @@ impl LobbyDialogsScreen {
                 size,
                 ProbeWrap::new("lobby_create_crossplay", t.crossplay.clone(), choice),
             ));
+        }
+        if let Some(native) = form.capacity {
+            let enabled = form.crossplay != Some(true);
+            let selected = if enabled { native } else { PlayerCapacity::Sixteen };
+            let y = 449.0 + crossplay_height;
+            self.push_lobby_label(layers, &t.players_heading, [352., y, 444., y + 22.], size, sy);
+            for (key, capacity, x) in
+                [("lobby_create_8", PlayerCapacity::Eight, 448.0), ("lobby_create_16", PlayerCapacity::Sixteen, 560.0)]
+            {
+                let label = capacity.players().to_string();
+                let choice = LobbyCheck::new(skin.radio.clone(), selected == capacity, label.clone(), px, sx, sy)
+                    .lobby_font(&self.fonts, font, sy)
+                    .on_press_maybe(enabled.then_some(Message::SetCapacity(capacity)));
+                layers.push(place_design([x, y, x + 104., y + 22.], size, ProbeWrap::new(key, label, choice)));
+            }
         }
         self.push_lobby_button(
             layers,

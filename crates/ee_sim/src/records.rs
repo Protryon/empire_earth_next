@@ -207,9 +207,9 @@ pub struct EeServerFields {
     pub load_state: u8,
     /// `BootPlayer` counts the dropped loaders
     pub num_dropped_loaders: u8,
-    /// the last selection id of each player (indexed by player id)
-    pub fast_selection: [u8; 16],
-    pub u348: u8,
+    /// Indexed by world player ID (Gaia and players 1..=16). The final
+    /// entry occupies the original trailing byte at +0x348.
+    pub fast_selection: [u8; crate::ids::PlayerId::MAX_SLOTS],
     /// the local player's
     pub fast_selection_id: u8,
     /// some selection messages execute twice when set
@@ -227,9 +227,8 @@ pub struct EeClientFields {
     pub has_left_game: bool,
     /// 0xff
     pub ui_slot_number: u8,
-    /// the last selection id of each player (indexed by player id)
-    pub fast_selection: [u8; 16],
-    pub uf2: u8,
+    /// Indexed by world player ID, including the entry at +0xf2 for player 16.
+    pub fast_selection: [u8; crate::ids::PlayerId::MAX_SLOTS],
     /// the local player's
     pub fast_selection_id: u8,
     /// some selection messages execute twice when set

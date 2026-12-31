@@ -1611,20 +1611,40 @@ def share_saved_game(a, host, joiner, ends, out, summary, saves):
 COMPUTER_ROW = 3     # the slot list's row of the computers added: after Open, the first AI's easy and medium
 
 
+def computer_menu_rows():
+    """Open, one row per available lobby AI difficulty and Closed."""
+    ais = json.loads((ROOT / 'data/ai/ais.json').read_bytes())['ais']
+    return 2 + sum(len(ai.get('lobby_difficulties', [])) for ai in ais)
+
+
 def add_computers(host, joiner, count):
     """Computers in the staging room's slots 3 and up (the joiner has the second), each through the slot's own list."""
+    rows = computer_menu_rows()
+    if count > 6:
+        size = host.wait_net(lambda s: 'map_size' in s, 'the current map size', 30)['map_size']
+        if size != 4:
+            choose_mp_row(host, 'map_size', MP_ROWS['map_size'], size, 4)
+            host.wait_net(lambda s: s.get('map_size') == 4, 'Huge map for a full room', 30)
     for n in range(count):
+        if n + 2 == 8:
+            host.iclick('ws_players_9_16', 'the second page of players')
+            fixture_game.wait_iced_synced(host, 'the second page of players drawn')
         key = f'ws_slot_kind_{n + 2}'
         host.iclick(key, f'the list of slot {n + 3}')
         fixture_game.wait_iced_synced(host, f'the list of slot {n + 3} drawn')
         host.capture(f'slot-list-{n + 3}')
         st = host.state()
-        x, y, w, h = next(widget['rect'] for widget in st['iced'].values() if widget['key'] == key)
-        fixture_game.lclick(host, st['form'], x + w // 2, y + h + 1 + h * COMPUTER_ROW + h // 2, f'a computer in slot {n + 3}')
+        rect = next(widget['rect'] for widget in st['iced'].values() if widget['key'] == key)
+        height = fixture_driver.window_state(host)['window'][1]
+        x, y = mp_row_center(rect, height, rows, 0, COMPUTER_ROW)
+        fixture_game.lclick(host, st['form'], x, y, f'a computer in slot {n + 3}')
         for g in (host, joiner):
             g.wait_net(lambda s, n=n: s.get('computers') == n + 1, f'{n + 1} computers in the room', 30)
         fixture_game.wait_iced_synced(host, f'slot {n + 3} drawn')
     host.capture('staging-computers')
+    if count > 6:
+        host.iclick('ws_players_1_8', 'the first page of players')
+        fixture_game.wait_iced_synced(host, 'the first page of players drawn')
 
 
 # Edit both human slots and the first computer. The second computer keeps the default.
@@ -2316,8 +2336,8 @@ def main():
     ap.add_argument('--pt-rate', type=int, help='pin the PT rate (network.pt_rate.min = max = N)')
     ap.add_argument('--check-citizens', action='store_true',
                     help='set starting citizens for each human and one of two computers and check both game logs')
-    ap.add_argument('--ai-players', type=int, default=0, choices=range(7), metavar='N',
-                    help='the host adds N computers in the staging room')
+    ap.add_argument('--ai-players', type=int, default=0, choices=range(15), metavar='N',
+                    help='the host adds up to 14 computers alongside the two humans')
     ap.add_argument('--time-factor', help='the harness clock at both ends: the game runs F x real time')
     ap.add_argument('--max-game-seconds', type=float,
                     help='play to this game time; --play-seconds is then the most it may take')
@@ -2327,6 +2347,10 @@ def main():
     ap.add_argument('--desync-check', action='store_true',
                     help='with --checksums: after the play one end alone changes a unit, and the comparison must find it')
     a = ap.parse_args()
+    if a.ai_players > 12 and a.lost_client:
+        ap.error('four-human tests allow at most 12 computer players')
+    if a.ai_players > 13 and a.lost_host:
+        ap.error('three-human tests allow at most 13 computer players')
     if a.dialogue:
         if (a.scenario or a.ai_players or a.computer or a.mod_map or a.lobby_only or a.lost_client or a.lost_host
                 or a.joiner_without_mods or a.host_only_mods or a.desync_check):

@@ -7,7 +7,7 @@ const {chromium} = require("playwright-core");
 const iced = require("./iced.cjs");
 
 async function main(url, out) {
-    const {name, password, host, nickname} = JSON.parse(fs.readFileSync(0, "utf8"));
+    const {name, password, host, nickname, computers} = JSON.parse(fs.readFileSync(0, "utf8"));
     const browser = await chromium.launch({args:["--enable-unsafe-swiftshader", "--use-angle=swiftshader"]});
     const {player, errors, cleanup} = require("./online.cjs")(browser, url, out);
     function signal(key, data=true) {
@@ -74,6 +74,10 @@ async function main(url, out) {
         await c.p.keyboard.press("Escape");
         await c.click("resign");
         await c.click("ok");
+        if (computers) {
+            await c.at((await c.state()).pt + 12);
+            signal("resigned", await c.state());
+        }
         await iced.message(c.p,"Defeat");
         await c.wait("tab_summary");
         signal("result", await c.state());

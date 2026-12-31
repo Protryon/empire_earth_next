@@ -10,9 +10,9 @@ pub mod duel;
 pub struct Request {
     pub ticks: u8,
     pub orders: Vec<Order>,
-    /// In a duel the relay supplies both lists, always in host, guest order.
+    /// In a network game there is one order list per human, in relay peer order.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub players: Option<[Vec<Order>; 2]>,
+    pub players: Option<Vec<Vec<Order>>>,
     pub map: bool,
     pub draw: bool,
     pub save: bool,
@@ -21,7 +21,7 @@ pub struct Request {
     pub interface: Option<serde_json::Value>,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Order {
     pub kind: String,
@@ -69,7 +69,7 @@ impl Diplomacy {
 
 /// An untrusted selection. Only the simulation supplies the purchasing
 /// player, localized name, price and permissions.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Civilization {
     pub name: String,

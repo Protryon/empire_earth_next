@@ -88,7 +88,7 @@ while True:
              'mouseover -1', 'window 800 600']
     if form == 26:
         lines += [f'combo {30 + k} sel 0 lines 2 Open|Computer' if k else 'combo 30 sel 0 lines 2 Me|OBSERVE'
-                  for k in range(8)]
+                  for k in range(16)]
     lines.append(f'game ms {game_ms} ticks {ticks} over 0 players {4 if form in (11, 7) else 0} map '
                  f'{int(form in (11, 7))} local 1')
     lines.append(f'comm ct {ct} last {ct} paused {int(form == 7)} multiplayer 0')

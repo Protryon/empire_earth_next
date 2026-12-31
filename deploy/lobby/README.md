@@ -11,6 +11,17 @@ docs/progress/lobby-protocol-plan.md has the design and the owner's decisions.
 The server applies its migrations at start-up, then releases the file references of the previous run's games (games
 live in memory) and starts the maintenance task.
 
+## Upgrading for 16 players
+
+Rebuild the lobby server with the updated `ee_lobby_api` and `ee_lobby_rooms` crates before hosting
+larger games. The v1 API now accepts `maxPlayers` from 2 to 16. Older servers reject rooms above
+8 players. Players and observers share 16 slots, so a 16-player room has no observer slots.
+No schema change is needed. Let active games finish before restarting the server.
+
+All players in a game need a matching client build, game data and simulation mods. The embedded LAN
+server ships with the desktop game. For browser crossplay, publish the matching Worker, web client
+and setup catalog together, following the [web client guide](../../tools/wasm/README.md#continuous-deployment).
+
 ## Endpoints for operators
 
 - `GET /healthz`: the process answers (always 200).

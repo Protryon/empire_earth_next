@@ -69,7 +69,7 @@ pub struct Game {
     models: models::Library,
     session: NativeSession,
     viewer: PlayerId,
-    duel: Option<[PlayerId; 2]>,
+    peers: Option<Vec<PlayerId>>,
     replies: ReplyReplay,
     pending: Vec<CivNotice>,
     flare: Option<[i32; 2]>,
@@ -92,8 +92,8 @@ impl Game {
         generate: impl FnOnce() -> Result<ee_sim::World, String>,
         host: Host,
     ) -> Result<Self, String> {
-        if seat.is_some_and(|n| n > 1 || checkpoint.is_some()) {
-            return Err("A duel needs two valid seats and a new game".into());
+        if seat.is_some_and(|n| u16::from(n) >= ee_match_api::duel::MAX_PEERS || checkpoint.is_some()) {
+            return Err("A network match needs a valid seat and a new game".into());
         }
         let saved = checkpoint.map(Save::read).transpose()?;
         let mut restore_note = None;
@@ -114,7 +114,7 @@ impl Game {
             .ok()
         });
         let replay = restored.is_none();
-        let (session, duel) = if let Some(session) = restored {
+        let (session, peers) = if let Some(session) = restored {
             (session, None)
         } else {
             NativeSession::from_generated(generate()?, seat.is_some())?
@@ -122,8 +122,8 @@ impl Game {
         // Both peers and restored humans verify presets against the exact
         // catalog used by the AI, including the mod's ordered upgrades.
         let civilizations = session.inspect(host.civilizations);
-        let me = match (duel, seat) {
-            (Some(players), Some(index)) => players[usize::from(index)],
+        let me = match (&peers, seat) {
+            (Some(players), Some(index)) => *players.get(usize::from(index)).ok_or("Invalid network player")?,
             _ => session.local_player().ok_or("No local seat")?,
         };
         if !session.inspect(|world| world.player(me).is_some_and(|p| p.is_human() && !p.rts.observer_mode)) {
@@ -137,7 +137,7 @@ impl Game {
             civilizations,
             session,
             viewer: me,
-            duel,
+            peers,
             replies: ReplyReplay::default(),
             pending: Vec::new(),
             restore_note,
@@ -206,7 +206,7 @@ impl Game {
     }
 
     fn cheats_enabled(&self) -> bool {
-        self.duel.is_none() && self.session.inspect(|world| rules(world).cheat_codes)
+        self.peers.is_none() && self.session.inspect(|world| rules(world).cheat_codes)
     }
 
     fn advance(&mut self, ticks: u8, batches: &[(PlayerId, &[Order])]) -> Result<Vec<String>, String> {
@@ -215,15 +215,20 @@ impl Game {
         let mut next_speed = None;
         self.flare = None;
         let cheats_enabled = self.cheats_enabled();
-        // Both copies resolve the same commands against the same pre-turn
+        // Each copy resolves the same commands against the same pre-turn
         // world. Neither an order nor the viewing perspective can set its sender.
         for &(player, orders) in batches {
+            if self.peers.is_some()
+                && self.session.inspect(|world| world.player(player).is_none_or(|p| p.saved.game_result != 0))
+            {
+                continue;
+            }
             let mut chose = false;
             for order in orders {
                 self.sequence = self.sequence % 254 + 1;
                 if order.kind == "diplomacy" {
                     if let Some(action) = order.diplomacy {
-                        if self.duel.is_some() && matches!(action, ee_match_api::Diplomacy::Computer { .. }) {
+                        if self.peers.is_some() && matches!(action, ee_match_api::Diplomacy::Computer { .. }) {
                             continue;
                         }
                         match self.session.inspect(|world| {
@@ -236,7 +241,7 @@ impl Game {
                     }
                     continue;
                 }
-                if self.duel.is_some() && matches!(order.kind.as_str(), "attack-all" | "attack-enemies") {
+                if self.peers.is_some() && matches!(order.kind.as_str(), "attack-all" | "attack-enemies") {
                     continue;
                 }
                 if order.kind == "cheat" && !cheats_enabled {
@@ -245,7 +250,7 @@ impl Game {
                 if matches!(order.kind.as_str(), "speed-up" | "speed-down") {
                     // The operating system clock continues at 40 Hz. Only a verified simulation
                     // message changes the game clock. Never accept speed edits from a relay peer.
-                    if self.duel.is_none() {
+                    if self.peers.is_none() {
                         self.session.inspect(|world| {
                             use ee_sim::netmsg::bodies::GameSpeed;
                             if rules(world).lock_speed {
@@ -321,17 +326,10 @@ impl Game {
                 let result = self.session.inspect(|world| {
                     let outcome = |id| world.player(id).map_or(0, |p| p.saved.game_result);
                     let mine = outcome(self.viewer);
-                    if let Some([first, second]) = self.duel {
-                        // Victory can be recorded one tick after defeat. Both
-                        // copies stop on the first decisive simulation tick.
-                        if mine == 0 {
-                            return match outcome(if self.viewer == first { second } else { first }) {
-                                0 => 0,
-                                1 => 2,
-                                2 => 1,
-                                _ => 3,
-                            };
-                        }
+                    // An eliminated human keeps running lockstep while the
+                    // remaining teams fight. All peers stop on the same tick.
+                    if self.peers.as_ref().is_some_and(|peers| peers.iter().any(|&id| outcome(id) == 0)) {
+                        return 0;
                     }
                     mine
                 });
@@ -355,7 +353,7 @@ impl Game {
         if let Some(frame) = &self.final_frame {
             return Ok(Response { frame: (**frame).clone(), ..Default::default() });
         }
-        let mut notes = match (self.duel, request.players) {
+        let mut notes = match (&self.peers, request.players) {
             (None, None) => {
                 request.orders.truncate(64);
                 let notes = self.advance(request.ticks, &[(self.viewer, &request.orders)])?;
@@ -364,10 +362,14 @@ impl Game {
                 }
                 notes
             }
-            (Some([host, guest]), Some([first, second]))
-                if request.orders.is_empty() && first.len() <= 64 && second.len() <= 64 && !request.save =>
+            (Some(seats), Some(players))
+                if request.orders.is_empty()
+                    && players.len() == seats.len()
+                    && players.iter().all(|orders| orders.len() <= 64)
+                    && !request.save =>
             {
-                self.advance(request.ticks, &[(host, &first), (guest, &second)])?
+                let batches = seats.iter().copied().zip(players.iter().map(Vec::as_slice)).collect::<Vec<_>>();
+                self.advance(request.ticks, &batches)?
             }
             _ => return Err("Incorrect command batch for this match".into()),
         };

@@ -377,6 +377,16 @@ fn simulator_connect_wait_host_and_client_and_probes() {
     assert!(host_keys.contains(&"lobby_connect_row_0"));
     assert!(host_keys.contains(&"lobby_connect_row_3"));
 
+    let mut full = sample_connect_wait(true);
+    full.players.extend((4..16).map(|slot| ConnectPlayerRow {
+        slot,
+        name: format!("Player {}", slot + 1),
+        ping_ms: None,
+        state: ConnectPlayerState::Connecting,
+    }));
+    let full = screen(LobbyDialog::ConnectWait(full));
+    assert!(probe_keys(&full).contains(&"lobby_connect_row_15"));
+
     let client = screen(LobbyDialog::ConnectWait(sample_connect_wait(false)));
     let mut ui = sim(&client);
     ui.click("Leave Game").expect("Leave Game button");
@@ -566,6 +576,32 @@ fn the_port_prompt_stands_where_the_lobby_lays_it_out() {
 }
 
 #[test]
+fn native_internet_room_size_can_be_reduced_for_observers() {
+    theme::load_test_fonts();
+    let mut s = screen(LobbyDialog::CreateGame {
+        internet: true,
+        form: CreateGame {
+            name: "Friday".into(),
+            capacity: Some(PlayerCapacity::default()),
+            crossplay: Some(false),
+            ..Default::default()
+        },
+    });
+    for key in ["lobby_create_8", "lobby_create_16", "lobby_create_crossplay"] {
+        assert!(probe_keys(&s).contains(&key));
+    }
+    let mut ui = sim(&s);
+    crate::iced_ui::golden::check(&mut ui, "lobby_create_capacity");
+    ui.click("8").unwrap();
+    assert_eq!(ui.into_messages().collect::<Vec<_>>(), [Message::SetCapacity(PlayerCapacity::Eight)]);
+    s.update(Message::SetCapacity(PlayerCapacity::Eight));
+    assert!(matches!(
+        s.update(Message::ConfirmGame).as_slice(),
+        [Action::CreateGame(CreateGame { capacity: Some(PlayerCapacity::Eight), .. })]
+    ));
+}
+
+#[test]
 fn host_form_tracks_access_skill_password_and_input_limits() {
     theme::load_test_fonts();
     let mut s = screen(LobbyDialog::CreateGame { internet: true, form: CreateGame::default() });
@@ -597,6 +633,7 @@ fn host_form_tracks_access_skill_password_and_input_limits() {
             password: "p".repeat(32),
             skill: 4,
             crossplay: None,
+            capacity: None,
         })]
     );
     s.update(Message::SelectGameSkill(0));
@@ -610,6 +647,7 @@ fn host_form_tracks_access_skill_password_and_input_limits() {
             password: String::new(),
             skill: 0,
             crossplay: None,
+            capacity: None,
         })]
     );
     assert_eq!(s.update(Message::CancelGame), vec![Action::DismissDialog]);

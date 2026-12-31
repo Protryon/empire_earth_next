@@ -37,10 +37,10 @@ pub mod limits {
     pub const GAME_QUERY_MAX: usize = 32;
     /// The fewest players a game can be created for.
     pub const MAX_PLAYERS_MIN: u8 = 2;
-    /// The most players a game can be created for.
-    pub const MAX_PLAYERS_MAX: u8 = 8;
     /// The staging room's slots (players, computers and observers): indexes `0..SLOTS`.
     pub const SLOTS: u8 = 16;
+    /// Any slot can be a player. The remaining slots are available to observers.
+    pub const MAX_PLAYERS_MAX: u8 = SLOTS;
 }
 
 /// The spec's patterns, as written in the document.
