@@ -1,0 +1,4 @@
+minute,unknown,stable,correct_flip,missed_flip,false_flip,backwards_flip
+90,31,24,6,1,,
+120,31,16,6,,1,1
+150,30,9,2,1,,
