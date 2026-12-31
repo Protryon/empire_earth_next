@@ -155,6 +155,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Compare idle workers and surplus cutters for new jobs](CLASSIC_CUTTER_ORDER.md).
 * [Compare what the army and the next age cost together](CLASSIC_TRAINING_FORECAST.md).
 * [Pay for Musketeers and Grenadiers while the next age is pending](CLASSIC_GUN_UPGRADES.md).
+* [Track surplus miners and the food their town lost when workers kept mining](CLASSIC_MINER_HANDOFF.md).
 * [Keep batteries firing when a tower is about to fall](CLASSIC_TOWER_FIRE.md).
 * [Pay for Trebuchets while saving for Renaissance](CLASSIC_TREBUCHETS.md).
 * [Protect wood for the first siege factory when an attack needs guns](CLASSIC_FACTORY_WOOD.md).

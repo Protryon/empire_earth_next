@@ -1,0 +1,5 @@
+set,workers,stopped,within31,loaded,delivered,any_five,died,died_unpaid
+earlier,152,50,24,73,1829,2434,30,28
+at_risk,39,28,9,12,342,421,16,16
+other,113,22,15,61,1487,2013,14,12
+current,115,27,16,62,1615,1984,19,13
