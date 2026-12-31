@@ -4373,9 +4373,17 @@ function P.improve_crews(view, memory)
     local working = not burst and not alert and view.era == ERA.bronze and not rs.pending
         and view.army_count >= 12 and view.income
     if view.time < (rs.next_crew or 0) then
-        if (burst or working) and not alert then view.mining_cost = rs.mining_cost end
+        local price, kind = rs.mining_cost, rs.working_mine
+        if burst and not alert then
+            view.mining_cost = price
+        elseif price and kind and working and receiving(memory, kind) >= 2 * MINE_MINIMUM
+                and (view.income.food or 0) >= (price.food or 0)
+                and (view.income.wood or 0) >= (price.wood or 0) then
+            view.mining_cost = price
+        end
         return
     end
+    rs.working_mine = nil
     rs.mining_cost = nil
     rs.next_crew = view.time + (burst and 5000 or 15000)
     local by_id = U.tree(view).byId
@@ -4399,6 +4407,7 @@ function P.improve_crews(view, memory)
             if useful and mining and (burst or sustain) and not alert and t.epoch == view.epoch
                     and count > saving and has_store(t) then
                 if sustain then
+                    rs.working_mine = crew
                     print(string.format("classic_lua crew.save id=%d miners=%d income=%d/%d food=%d wood=%d",
                         id,count,view.income.food,view.income.wood,view.stock.food,view.stock.wood))
                 end
