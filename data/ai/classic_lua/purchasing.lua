@@ -1372,7 +1372,7 @@ local function relief(view, memory, um)
     if view.era == ERA.stone and not (memory.spears and alarm) then return end
     -- A lost guard still needs replacements after the attackers leave.
     -- A request for a Slinger cannot use the surviving Barracks.
-    if view.era == ERA.copper and view.army_count < 6 and memory.spears
+    if memory.spears and view.era == ERA.copper and view.army_count and view.army_count < 6
             and U.workers(view, memory) >= RECOVERY then
         local share, goal = P.reserve_share(view, memory)
         if share == 1000 and goal then
