@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Count specialist escorts](CLASSIC_SPECIALIST_ESCORTS.md) | `ae2ed1df47` | In two versions of one map, formations of 12 and 15 each counted as 11. Revised gun requests fell from nine and eight to two and three. Both groups marched. | Default roster correction. One left without guns. |
 | [Fund Bronze mining from current income](CLASSIC_BRONZE_TOOLS.md) | `c0416bb97a` | Two full crews, one minute of income, a guard, and no alarm or pending age. Nine earlier payments, two unchanged, one later. One town dominates the metal gain. | Default for purchase timing. Fresh comparison pending. |
 | [Workers in a lost defense](CLASSIC_REPLACEMENT_WORKERS.md) | `e6a831c81f` observation | 465 workers died before delivering. 252 first appeared outside visible danger. Tested another training location, two defense purchases and a wood veto. | All four trials off. |
 | [Price the reserve column](CLASSIC_GUARD_PRICES.md) | `050f30ceee` trial | Six expensive attacks. A larger guard saved five guns at ten minutes but killed twelve fewer workers. [Two more repaired maps](CLASSIC_TURN_BUDGET.md#verify-both-seats-on-the-two-affected-siege-maps) had zero interruptions. | Keep ordinary guard. Count repairs separately. |

@@ -44,6 +44,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Follow infantry out of tower fire and measure what happens to the siege gun](CLASSIC_ESCORT_COVER.md).
 * [Track who takes the next shot when one soldier retreats](CLASSIC_ESCORT_REACH.md).
 * [Trace the requests behind an attack with twelve Catapults and no escort](CLASSIC_BATTERY_ESCORTS.md).
+* [Count specialist infantry in the artillery plan](CLASSIC_SPECIALIST_ESCORTS.md).
 * [Compare the playtest economies and trace repeated worker retreats](CLASSIC_GAME_5.md).
 * [Follow the university budget from Copper to Bronze in the player seat](CLASSIC_BRONZE_MATERIALS.md).
 * [Trace replacement spearmen and the citizens they defended in Stone](CLASSIC_STONE_DEFENDERS.md).
