@@ -1306,7 +1306,7 @@ end
 -- Under immediate threat the preferred class may be waiting on a
 -- scarce metal. Try one affordable alternative at an idle building
 -- after ordinary requests have had a chance to spend.
-local function available_defender(view, memory, name, goal, deadline, food)
+local function available_defender(view, memory, name, goal, deadline, food, rebuild)
     local record = R.class_of(name)
     if replace_line(view, name) and record.family ~= LANCER then return end
     if record.category ~= "soldier" or record.domain ~= "land"
@@ -1318,7 +1318,16 @@ local function available_defender(view, memory, name, goal, deadline, food)
     local allowed, why = P.can_afford(view, memory, cost, 1, name)
     local draw = draws_on(view.stock, cost, 1, goal, 1000)
     if not allowed and (not draw or why ~= "reserve_" .. draw) then return end
-    if draw and not P.can_refill(view, goal, cost, deadline) then return end
+    if draw and not P.can_refill(view, goal, cost, deadline) then
+        if not rebuild then return end
+        -- A missing home guard can cost some time to Bronze. Limit a
+        -- replacement to half a minute of income for each reserve it uses.
+        for _, resource in ipairs(RES) do
+            local price = cost[resource] or 0
+            if view.stock[resource] - price < (goal[resource] or 0)
+                    and price * 2 > (view.income[resource] or 0) then return end
+        end
+    end
     for _, producer in ipairs(U.producers(view, name, true)) do
         if producer.queue == 0 then
             local now = ai.techs{id = tech.id}[1]
@@ -1330,12 +1339,12 @@ local function available_defender(view, memory, name, goal, deadline, food)
     end
 end
 
-local function choose_defender(view, memory, um, goal, deadline)
+local function choose_defender(view, memory, um, goal, deadline, rebuild)
     local food = 2 * (U.cost(C.citizen).food or 0)
     local best, score, draw
     for _, spec in ipairs(view.costs or {}) do
         if spec.military and not spec.building and (um.waiting[spec.type] or 0) == 0 then
-            local rank, resource = available_defender(view, memory, spec.type, goal, deadline, food)
+            local rank, resource = available_defender(view, memory, spec.type, goal, deadline, food, rebuild)
             if rank and (not score or rank > score) then
                 best, score, draw = spec.type, rank, resource
             end
@@ -1343,8 +1352,8 @@ local function choose_defender(view, memory, um, goal, deadline)
     end
     if not best or start_production(view, memory, {class=best}, 1, true, "emergency") == 0 then return end
     P.add_costs(memory, U.ledger_cost(best), 1)
-    print(string.format("classic_lua relief.alternate army=%d class=%s horizon=%d draw=%s",
-        view.army_count, best, deadline, draw or "none"))
+    print(string.format("classic_lua relief.alternate army=%d class=%s horizon=%d draw=%s%s",
+        view.army_count, best, deadline, draw or "none", rebuild and " rebuild=1" or ""))
     return true
 end
 
@@ -1361,6 +1370,19 @@ local function relief(view, memory, um)
     if view.era < ERA.stone or not U.hire_for_jobs(memory) then return end
     local alarm = view.era <= ERA.copper and D.home_under_attack(memory)
     if view.era == ERA.stone and not (memory.spears and alarm) then return end
+    -- A lost guard still needs replacements after the attackers leave.
+    -- A request for a Slinger cannot use the surviving Barracks.
+    if view.era == ERA.copper and view.army_count < 6 and memory.spears
+            and U.workers(view, memory) >= RECOVERY then
+        local share, goal = P.reserve_share(view, memory)
+        if share == 1000 and goal then
+            local due = P.reserve_deadline(view, goal)
+            if due >= 180 and view.army_count + U.military_in_production_now(view, "land") < 6 then
+                if fund_defender(view, memory, um, goal, "guard", {deadline=due}) then return true end
+                if choose_defender(view, memory, um, goal, due, true) then return true end
+            end
+        end
+    end
     if not memory.civ or not alarm and not memory.civ.advancing or U.workers(view, memory) < RECOVERY then
         return P.alternate_defender(view, memory, um)
     end

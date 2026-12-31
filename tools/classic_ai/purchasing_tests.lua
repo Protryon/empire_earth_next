@@ -370,6 +370,36 @@ do
     assert(#orders == 1 and orders[1] == bow and view.receipts.emergency == 1)
     assert(um.waiting[pike] == 2 and ledger.iron == 60 and ledger.gold == 30)
     assert(view.stock.gold == 2970 and view.stock.iron == 2000 and bank.food == 2000)
+
+    -- With the assault over and the main order blocked, a spare
+    -- producer can replace a guard several minutes before Bronze.
+    local function rebuild()
+        alarm(4, 1, 0)
+        memory.spears = {}
+        memory.dispatch.alert = view.time
+        view.threat_strength = 0
+        goal.gold = 2900
+        view.costs = {{type=bow, military=true}}
+    end
+    rebuild()
+    P.train_units(view, memory)
+    assert(#orders == 1 and orders[1] == bow and table.concat(logs, " "):find("rebuild=1", 1, true))
+    assert(um.waiting[pike] == 2 and bank.gold == 1970 and ledger.gold == 30)
+    for _, block in ipairs({
+        function() production[gun] = 2 end,
+        function() goal.gold = 2899 end,
+        function() buildings[bow].queue = 1 end,
+        function() view.income.gold = 59 end,
+        function() view.stock.food = 99 end,
+        function() view.era = ERA.bronze end,
+        function() memory.t.deathmatch = true end,
+    }) do
+        rebuild()
+        block()
+        P.train_units(view, memory)
+        assert(#orders == 0 and ledger.gold == 0)
+    end
+    goal.gold = 2600
     -- A Stone settlement can lose access to both nearby iron deposits.
     -- Use an affordable ranged defender during the alarm only.
     for _, attack in ipairs({false, true}) do
