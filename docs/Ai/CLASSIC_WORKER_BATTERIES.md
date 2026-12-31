@@ -127,3 +127,65 @@ The full trial uses scripts from `d0fa5f122f`, verified identical
 under `data/ai` to the registered candidate `143690a479`. This
 keeps the original benchmark database and language files after an
 upstream multiplayer change. The pilot scripts above predate it.
+
+## What changed on the 24 fresh maps
+
+**Keep the normal search for now.** Responding to a confirmed gun
+saved workers in the first minute. By the fifth minute both sides
+had lost about the same number near the alarm, while more workers
+had died elsewhere. Check the attackers that take over after a
+defender leaves its post. The narrow search still misses guns.
+
+Of 48 candidate seats, 22 had a [gun report](results/classic_pace_battery_reports.csv).
+All 22 had the same source and victim on the earlier hit in both
+games. In 12 the first changed command attacked that exact gun.
+In four others the first difference came later on a move or training
+order. Six never issued a different order. Use the first 12 for the
+immediate response and keep all 16 changed games for total effects.
+
+| [From the first order](results/classic_pace_battery_windows.csv) | Gun hit in reply, pairs out of 12 | Killed by that gun | By any ranged artillery | Within ten tiles | All citizen combat deaths |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 minute | 3 → 8 | 9 → 6 | 32 → 21 | 40 → 23 | 41 → 25 |
+| 2 minutes | 7 → 8 | 16 → 11 | 51 → 56 | 61 → 67 | 75 → 80 |
+| 5 minutes | 11 → 10 | 23 → 25 | 103 → 97 | 111 → 110 | 165 → 194 |
+| 10 minutes | 11 → 12 | 35 → 48 | 172 → 149 | 159 → 143 | 375 → 346 |
+| 20 minutes | 11 → 12 | 41 → 51 | 232 → 185 | 205 → 170 | 598 → 578 |
+| Common finish | 12 → 12 | 42 → 52 | 577 → 596 | 949 → 790 | 3,075 → 3,337 |
+
+The columns overlap. Only a matched last hit identifies an individual
+gun. All 12 pairs have the entire 20 minutes. Seven lost fewer workers
+nearby at one minute and one lost more. At five minutes three lost
+fewer workers anywhere and eight lost more. The median change in all
+deaths at five minutes was +2.5. No single map explains the reversal.
+
+Across the [16 changed seats](results/classic_pace_battery_turn.csv),
+20-minute citizen deaths fell from 855 to 799, including 299 to 245
+from ranged artillery. The other side lost 100 then 147. The army
+lost 115,205 then 127,495 in list prices and inflicted 93,985 then
+98,715. Workers at the 20-minute sample totaled 1,833 then 1,825.
+Troops fell from 708 to 651. Metal rose from 98,959 to 100,175,
+while deposits less stores fell from 307,898 to 305,501. At the
+common finish, the 16 changed seats had lost 239 more citizens.
+[Job counts](results/classic_pace_battery_jobs.csv) across all 48
+include 269 more idle deaths and 250 more cutting wood. Other jobs
+fell. These totals cannot tell which defenders would have prevented
+the later attacks.
+
+| [Paired change](results/classic_pace_battery_summary.csv) | Mean per seat | Median map | Maps up / down | Mean range leaving one map out |
+| --- | ---: | ---: | ---: | ---: |
+| Workers | −1.2 | 0 | 6 / 6 | −3.0 to +1.2 |
+| Army | −0.5 | 0 | 5 / 5 | −2.0 to +1.4 |
+| Citizen combat deaths | +5.0 | 0 | 7 / 6 | −1.8 to +8.9 |
+| Deposits less stores | −312 | 0 | 7 / 6 | −726 to −39 |
+| Metal | −340 | 0 | 6 / 7 | −538 to −46 |
+| Own military cost lost | +1,517 | 0 | 10 / 3 | +1,102 to +1,673 |
+| Military exchange | −558 | 0 | 4 / 9 | −1,084 to +115 |
+| Exchange adjusted for income less stores | −1,367 | 0 | 4 / 9 | −1,911 to −518 |
+
+Average the two [seat differences](results/classic_pace_battery_effects.csv)
+within a map first. Only 13 maps changed. The [72 games](results/classic_pace_battery_games.csv)
+gave the same [scores](results/classic_pace_battery_outcomes.csv)
+at minutes 150 and 210, 8 wins and 8 losses then 14 each. At the
+limit the reference had 18 wins, 18 losses and 12 unfinished.
+The trial had 17 wins, 17 losses and 14 unfinished. Two wins and
+one loss became unfinished, and one unfinished game became a win.
