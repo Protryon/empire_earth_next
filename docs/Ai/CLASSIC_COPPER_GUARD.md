@@ -52,7 +52,9 @@ fix in both. Keep the new Copper towers, scout and sustained push
 experiments off. Use a reference mirror and play each trial seat
 against the reference on 24 new maps from Prehistoric. Use the
 [frontier settings](CLASSIC_FRONTIER_TOWERS.md) with both resource
-levels. No cheats. Score at 150, 210 and 300 game minutes. Pair
+levels. The lobby uses `cheats=none`. Both players retain the
+usual [report and garrison permissions](CLASSIC_GAME_8.md).
+Score at 150, 210 and 300 game minutes. Pair
 within seat, then average both seats on each map. Count changes,
 report mean and median, intervals and results with individual maps
 removed. Include the unchanged seats.
@@ -75,3 +77,98 @@ removed. Include the unchanged seats.
   reaching each window. Also use the last common sample for every
   changed pair. Check for concentrating losses at a single base
   and sending new soldiers alone into an overwhelming defense.
+
+## The first seven replacements
+
+Seven seats out of 48 changed, all on separate maps. The first
+payment in each was for an alternative class. The original player
+bought a Horseman in one of those steps and bought no emergency
+unit on the other six. The new player chose two Spearmen, three
+Macemen and two Simple Bowmen. Five first orders used food below
+the savings target, one used gold and one stayed entirely above
+the target. Each payment has a matching accepted training receipt.
+
+Sum the changes over those seven seats. Positive deaths and
+structures lost mean harm to the player making the change.
+For spending use the samples immediately before each boundary.
+Deaths and lost structures use exact events.
+
+| Minutes after the first change | Soldiers | Workers | Citizens killed | Structures lost | Metal | Spend | Military exchange |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | +13 | −7 | +5 | 0 | +76 | +1,324 | −490 |
+| 5 | +12 | +6 | +7 | −10 | −38 | −3,863 | +20 |
+| 10 | +4 | +11 | +1 | 0 | +398 | +2,027 | −525 |
+| 20 | +7 | +13 | +11 | −7 | +520 | −155 | −2,065 |
+| 40 | −12 | +112 | −20 | +13 | +146 | +36,631 | +2,725 |
+
+Bronze came a median 15 seconds later in the six pairs where
+both players reached it. On 58811 the reference never did. The
+trial got there at 95:30, lost 76 fewer citizens through the common
+end and still lost the game. On 58818 the trial had lost 22 fewer
+citizens ten minutes after the order and 91 more at the common
+end. A quick increase in the guard gave no assurance of a
+lasting recovery.
+
+## Did the new soldiers die alone
+
+Replay the seven changes on both policies. During the first ten
+minutes after the order, compare each soldier first observed
+outside a building with the other soldiers and the visible armed
+land opponents at each player step. Carry the identity across
+a class conversion. The logs matched the originals through
+these windows on **42,400 and 42,623 command and sample records**
+respectively. New observations can include a unit that has left
+a building. This check covers all soldiers entering the field,
+including those already in production.
+
+| First ten minutes | Original | Replacement rule |
+| --- | ---: | ---: |
+| Newly observed | 98 | 117 |
+| With an enemy within eight tiles at least once | 45 | 68 |
+| With a recorded hit on a target | 26 | 47 |
+| Killed | 18 | 31 |
+| List cost of those deaths | 1,680 | 2,470 |
+| Alone against at least three at the last observation before death | 10 | 14 |
+| First observed with at least a full minute left | 77 | 105 |
+| Died in that first minute | 7 | 9 |
+| Died alone against at least three in the first minute | 5 | 2 |
+
+For the isolation count, require an observation within 2.1 seconds
+before death with zero other own soldiers and at least three
+visible hostile soldiers, heroes or siege within eight tiles.
+This misses friendly towers and support just outside the radius.
+First-minute deaths barely changed as a fraction of those observed
+early enough. More soldiers fought and more died over ten minutes.
+Keep group movement and concentration on the defense worklist.
+
+## Decision
+
+Use the replacement rule in the default opening. It put an extra
+13 troops in the field in the first two minutes across seven
+depleted armies. Keeping the economy working still matters when
+the army falls. On all 24 maps the mean worker difference was
++2.6, metal +228, net spending +761 and citizen deaths −0.2.
+The median map change was zero for each. Omitting any one map
+left the mean spending gain between +459 and +859.
+
+Raw exchange averaged −378 and exchange adjusted for resources
+used averaged −352, both with median zero. On 58824 the changes
+were −20,220 and −20,049. The other 23 maps averaged +45 and
++68. Keep that game in the headline. The exchange risk is large
+even where enough units are being replaced.
+
+No game changed result at 150, 210 or 300 minutes. The trial had
+10 wins, 10 losses and 28 open at 150, then 18, 18 and 12, then
+22, 22 and four. The case for the change is the speed and cost
+of rebuilding, with no demonstrated gain in wins. Check these
+seven starts again after combining the change with the newer
+mine and worker rules.
+
+[Games](results/classic_pace_copper_guard_games.csv) ·
+[Matched seats](results/classic_pace_copper_guard_effects.csv) ·
+[Map statistics](results/classic_pace_copper_guard_summary.csv) ·
+[Outcomes](results/classic_pace_copper_guard_outcomes.csv) ·
+[Matched windows](results/classic_pace_copper_guard_windows.csv) ·
+[Payments](results/classic_pace_copper_guard_orders.csv) ·
+[Contact totals](results/classic_pace_copper_guard_contact.csv) ·
+[Individual soldiers](results/classic_pace_copper_guard_fighters.csv)
