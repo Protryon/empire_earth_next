@@ -4479,10 +4479,12 @@ function M.follow_raid(view, memory, g)
     if over then
         -- "back" is the number handed off, even far from home.
         -- Log the actual roster before another group takes over.
-        if g.task == "retreat" then
+        if alive > 0 then
+            local tx, ty = g.home_x, g.home_y
+            if g.task == "retreat" then tx, ty = g.x, g.y end
             for k = 1, alive, 20 do
                 print(string.format("classic_lua party.release id=%d n=%d x=%d y=%d tx=%d ty=%d members=%s",
-                    g.id, alive, g.cx or -1, g.cy or -1, g.x or -1, g.y or -1,
+                    g.id, alive, g.cx or -1, g.cy or -1, tx or -1, ty or -1,
                     table.concat(g.units, ",", k, math.min(k + 19, alive))))
             end
         end

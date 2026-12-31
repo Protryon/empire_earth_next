@@ -36,6 +36,10 @@ class ReleasedRaidTests(unittest.TestCase):
         row, = released(log, 3, all_handoffs=True)
         self.assertEqual((row["task"], row["reason"], row["retreat_ms"]), ("raid", "nowhere", None))
         self.assertEqual((row["lost"], row["towers"], row["another_raid"]), (1, 1, 1))
+        log.insert(3, note(30, "party.release id=4 n=2 x=3 y=4 tx=0 ty=0 members=60,61"))
+        row, = released(log, 3, all_handoffs=True)
+        self.assertEqual((row["roster"], row["last_distance"]), ("recorded", 5))
+        self.assertEqual(list(released(log, 3)), [])
 
     def test_recorded_roster_replaces_the_launch_estimate(self):
         prefix = "party.release id=4 n=2 x=3 y=4 tx=6 ty=8 members="

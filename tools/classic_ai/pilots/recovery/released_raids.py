@@ -88,7 +88,7 @@ def released(lines, seat, end=None, *, all_handoffs=False):
             if withdrawing or all_handoffs:
                 members = roster.members if roster else active.members
                 gap = None
-                if withdrawing and place:
+                if place and (withdrawing or roster):
                     gap = round(math.hypot(int(place["tx"]) - int(place["x"]),
                                            int(place["ty"]) - int(place["y"])), 2)
                 row = dict(seat=seat, group=active.group, age=active.phase, sent_ms=active.at,
