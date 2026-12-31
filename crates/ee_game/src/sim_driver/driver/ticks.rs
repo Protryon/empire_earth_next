@@ -151,6 +151,9 @@ impl Driver {
         self.checksum_line(owner, physics.pt, sim_world);
         let time = physics.game_ms;
         let options = self.opt().clone();
+        if let Some(probe) = &self.probe {
+            lock(probe).tick(time, sim_world);
+        }
         if let Some(trace) = &self.path_trace {
             lock(trace).sample(time, sim_world);
         }
