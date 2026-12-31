@@ -12,11 +12,14 @@ async function main(url, out) {
         await page.goto(url);
         await page.addScriptTag({path: path.join(__dirname, "test-worker.js")});
         const {rounds, tape} = await page.evaluate(async () => {
-            const {revision} = await (await fetch("match.json")).json();
+            const {revision, setup} = await (await fetch("match.json")).json();
             const start = await fixture({classic:true});
             const {selection} = start;
             if (selection.players.length !== 16) throw Error("Expected 16 slots in the match catalog");
             selection.choices[0] = 4; // Huge
+            const limits = setup.snapshot.combos[5].options;
+            if (limits.at(-1) !== "10000") throw Error("Expected a shared population cap of 10,000");
+            selection.choices[5] = limits.length - 1;
             start.guests = selection.players.slice(1).map((_, i) => ({name:"Player " + (i+2), color:i+1}));
             for (const row of selection.players.slice(1)) row.line = 1;
             const seats = [0, 8, 15];

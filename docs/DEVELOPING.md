@@ -230,10 +230,11 @@ python -I tools/sim_bench.py --name v1 --seeds 2-33 --engine boom,classic --ai-s
 ```
 
 `--ai` sets the number of computer opponents from 1 to 15. The local player normally idles. To have all
-16 players compete, give the local seat to an AI as well. This example sets the shared unit limit to 5,000.
+16 players compete, give the local seat to an AI as well. This example selects the maximum shared
+unit limit of 10,000. A fresh game in the desktop or browser menu defaults to 2,000.
 
 ```
-python -I tools/sim.py -- --seed 7 --map-size Huge --map-type Continental --ai 15 --local-ai classic --lobby 187=5000 --game-seconds 2700 --report sixteen.json
+python -I tools/sim.py -- --seed 7 --map-size Huge --map-type Continental --ai 15 --local-ai classic --lobby 187=10000 --game-seconds 2700 --report sixteen.json
 ```
 
 To exercise the same capacity over LAN, build `ee-aoc` with `test_profile` and run

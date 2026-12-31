@@ -29,6 +29,10 @@ async function main(url, out) {
         assert.ok(!config.maps && !config.duels);
         assert.equal(config.setup.snapshot.slots.length, 16);
         assert.ok(config.setup.snapshot.combos[1].options.length > 4);
+        const limit = config.setup.snapshot.combos[5];
+        assert.equal(limit.options[limit.selected], "2000");
+        assert.equal(limit.options.at(-1), "10000");
+        assert.equal(limit.options[99], "5000");
         await page.goto(url + "?renderer=gl");
         assert.deepEqual(await iced.widget(page, "single_player"), ["single_player", "Single Player", 312, 225, 400, 84]);
         await shot("title");
@@ -44,6 +48,7 @@ async function main(url, out) {
         await click("cancel");
         await click("random_map");
         await iced.widget(page, "map_type", "Continental");
+        await iced.widget(page, "unit_limit", "2000");
         await click("players_9_16");
         await iced.widget(page, "player_type_15", "Closed");
         await click("player_type_15");

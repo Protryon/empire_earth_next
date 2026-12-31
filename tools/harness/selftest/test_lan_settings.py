@@ -82,20 +82,24 @@ class LanSettings(unittest.TestCase):
 
     @patch.object(lan_game.fixture_game, 'lclick')
     @patch.object(lan_game.fixture_game, 'wait_iced_synced')
-    def test_unit_limit_from_2000_reopens_at_each_selected_row(self, synced, pick):
-        host = self.host()
-        # The first visible row of the popup moves as the selection changes.
-        limits = iter([2000, 1400, 800, 500, 500])
+    def test_unit_limit_reopens_at_each_selected_row_from_default_and_maximum(self, synced, pick):
+        # The last page shows 24 rows, then each click advances half a page.
+        for initial, pages in [(2000, [1400, 800]), (10000, list(range(8850, 1000, -600)))]:
+            with self.subTest(initial=initial):
+                host = self.host()
+                pick.reset_mock()
+                limits = iter([initial, *pages, 500, 500])
 
-        def wait(predicate, what, timeout):
-            state = dict(lan_game.MP_SETTINGS, unit_limit=next(limits))
-            self.assertTrue(predicate(state), what)
-            return state
+                def wait(predicate, what, timeout):
+                    state = dict(lan_game.MP_SETTINGS, unit_limit=next(limits))
+                    self.assertTrue(predicate(state), what)
+                    return state
 
-        host.wait_net.side_effect = wait
-        lan_game.configure_mp_capture(host)
-        self.assertEqual([c.args[2:4] for c in pick.call_args_list], [(123, 22), (123, 22), (123, 229)])
-        self.assertEqual(host.iclick.call_count, 3)
+                host.wait_net.side_effect = wait
+                lan_game.configure_mp_capture(host)
+                coords = [c.args[2:4] for c in pick.call_args_list]
+                self.assertEqual(coords, [(123, 22)] * len(pages) + [(123, 229)])
+                self.assertEqual(host.iclick.call_count, len(pages) + 1)
 
     def test_scroll_offset_follows_a_selection_near_the_end(self):
         # Only 20 rows fit above this control, so the last four push the first four out.
