@@ -234,3 +234,30 @@ check defense separately on new maps.
 [stone](results/classic_pace_hafts_replay_stone.csv),
 [guard observations](results/classic_pace_hafts_replay_guards.csv)
 and [jobs](results/classic_pace_hafts_replay_jobs.csv).
+
+## Can Hafts start while Copper is already paid for?
+
+Try the same six workers in Stone only after Copper is paid
+(`c0451e091d`), then try three (`60dc65001d`). Compare each with
+`e04fb1f5dd` through minute 95 on six selected seats from the
+same maps. The three and six worker versions played
+[identically](results/classic_pace_hafts_early_identity.csv).
+Extra logging reproduced each game after dropping the observer lines.
+
+Of [27 budget reviews](results/classic_pace_hafts_early_quotes.csv),
+19 protected Irrigation, six lacked food and one lacked wood.
+These are repeated observations. Even a crew of one can appear
+in the log because the quote is checked separately from eligibility.
+
+Only 56802 P1 [changed an order](results/classic_pace_hafts_early_effects.csv).
+Hafts moved 345 seconds earlier, just eight seconds before
+[Copper](results/classic_pace_hafts_early_ages.csv). The town gathered
+190 stone in five minutes instead of 133. Its next
+[tower order](results/classic_pace_hafts_early_stone.csv) came
+104 seconds earlier and construction finished 88 seconds earlier.
+Both versions completed six towers in 40 minutes and gathered
+2,185 stone by the last shared sample. Bronze arrived 80 seconds
+later and the final army fell from 82 to 60.
+
+Keep the six-worker rule from Copper. The earlier window had little
+room to help without competing with Irrigation.
