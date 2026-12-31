@@ -115,6 +115,41 @@ local function lost(id, ms)
     MIL.on_events(m, {{kind="died", unit=id, type=C.citizen, killer=999}}, ms)
 end
 
+-- A remote producer can be unsafe before a foundation ID exists. A
+-- distant worker should never be sent only to be recalled on the
+-- next review. Keep local workers eligible.
+for _, class in ipairs({C.barracks, C.archery_range, C.siege_factory, C.stable}) do
+    reset()
+    local far = worker(1,58,61)
+    foe = {x=67, y=61}
+    assert(not B.find_builder(m,67,61,class,nil,{far}))
+    assert(not B.builder_clear(m,far,site(300,class,67,61,false),true))
+    local nearby = worker(2,59,61)
+    assert(B.find_builder(m,67,61,class,nil,{far,nearby}) == nearby)
+    assert(B.builder_clear(m,nearby,units[300],true))
+    foe = nil
+    assert(B.find_builder(m,67,61,class,nil,{far}) == far)
+    foe = {x=63,y=51}  -- core boundary
+    assert(B.find_builder(m,63,51,class,nil,{far}) == far)
+    foe.x = 64
+    assert(not B.find_builder(m,64,51,class,nil,{far}))
+    m.t.deathmatch = true
+    assert(B.find_builder(m,64,51,class,nil,{far}) == far)
+    m.t.deathmatch, m.cp.era = false, ERA.stone
+    assert(B.find_builder(m,64,51,class,nil,{far}) == far)
+end
+reset()
+do
+    local far = worker(1,47,51)
+    foe = {x=67,y=61}
+    assert(B.find_builder(m,67,61,C.house,nil,{far}) == far)
+    assert(not start(view,m,{class=C.barracks,x=67,y=61},1))
+    assert(#orders == 0 and not units[200])
+    foe = nil
+    assert(start(view,m,{class=C.barracks,x=67,y=61},1))
+    assert(#orders == 1 and units[200].type == C.barracks)
+end
+
 -- A dangerous end of the active wall also bars the opposite end, the
 -- completed gate and a second initial order. A quieter road stays open.
 reset()

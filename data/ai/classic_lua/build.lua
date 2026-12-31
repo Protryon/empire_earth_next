@@ -300,11 +300,15 @@ local function check_builder(memory, w, b)
     end
 end
 
+local function trainer(class)
+    return class == C.barracks or class == C.archery_range or class == C.stable or class == C.siege_factory
+end
+
 -- FindBuilder: nearest available citizen on the site's land. The
 -- civilization manager supplies its own idle list and dock exception.
 function M.find_builder(memory, x, y, class, b, idle)
     local best, bd, index
-    b = b or {x=x, y=y, type=class}
+    b = b or {x=x, y=y, type=class, planned_trainer=trainer(class)}
     local limit = builder_range2(memory, b)
     if limit == -1 then return end
     local farm = memory.civ ~= nil and memory.civ.farm_type or C.farm

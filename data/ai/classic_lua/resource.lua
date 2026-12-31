@@ -1065,7 +1065,9 @@ local function unstarted(b)
 end
 
 local function remote_site(memory, b)
-    return unstarted(b) and memory.town_x and memory.town_x >= 0
+    -- A training site has no ID until we pay for it. The first
+    -- builder faces the same approach as a replacement builder.
+    return (unstarted(b) or b and b.planned_trainer) and memory.town_x and memory.town_x >= 0
         and not require("classic_lua.dispatch").in_core(memory, b.x, b.y)
 end
 
