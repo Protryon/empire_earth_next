@@ -141,3 +141,64 @@ long those orders take to complete.
   [exchanges](results/classic_pace_archery_exchange.csv) cover
   the three-player rematch through 135. The last table records
   each pair once per interval from the lower seat's perspective.
+
+## The second range opened earlier on new maps
+
+There were 25 new range requests. The trial changed 28 of the 48
+seats. The cap on paid orders also applies when another range is
+already requested or being built. Those three other changed seats
+have no new request.
+
+| Through the earlier end in each pair | Original | Trial |
+| --- | ---: | ---: |
+| Average peak seconds of orders at one site in two minutes | 460 | 380 |
+| Seats with at least two productive ranges | 45 | 46 |
+| Ranges observed at least ten minutes without any orders | 65 of 249 | 71 of 258 |
+| Seats sending at least one land army of 20 or more | 37 | 37 |
+| Land armies of at least 20 starting an attack | 154 | 138 |
+| Soldiers in those armies at first attack | 4,945 | 4,469 |
+| Smaller armies starting an attack | 21 | 24 |
+
+In the 22 pairs with a new request and at least two productive
+ranges on both sides of the comparison, a second site took its
+first order a median **12:43 earlier**. In the 21 pairs with a
+request and a large army leaving in both games, the first large
+attack came a median **five seconds earlier**. Across all 36
+matched departures the mean improvement was 3:33 and the median
+was zero. The first departure counts the roster at the first
+attack task, even if the group had already defended home. A
+soldier can serve in several armies. Raiding parties and sea
+crossings have separate orders.
+
+The army size and spending results from the six selected starts
+did not carry over. Average the seat differences within each map.
+Values below include all 24 maps and use the common cutoff.
+
+| Change | Mean | Median |
+| --- | ---: | ---: |
+| Workers | −6.7 | −0.2 |
+| Military | −6.4 | −1.8 |
+| Civilian combat deaths | +23.7 | 0 |
+| Metal deposited | −1,678 | 0 |
+| Resources used | −2,499 | −432 |
+| Military exchange | +169 | −654 |
+| Exchange adjusted for resources used | −683 | 0 |
+
+At 150 minutes the trial had three wins, four losses and 41 open.
+At 210 it had 15, 18 and 15. At 300 it had **18 wins, 22 losses
+and eight open**, with one map better, 19 tied and four worse.
+Removing any one map still gives a decline in resources used and
+in military size. Keep the existing payment policy. To separate
+the request from the payment limit, try requesting the second
+site while continuing to fund units at the first on the original
+six starts.
+
+[Work and departure times](results/classic_pace_second_range_work.csv)
+include both the narrower formation measure used in the pilot
+and all first attack rosters (`any_march`, `major`,
+`troops_sent`, `minor`, `other_sent`). Distinct sites are
+identified by the training building, including replacements.
+[Games](results/classic_pace_second_range_games.csv) ·
+[Seat comparisons](results/classic_pace_second_range_effects.csv) ·
+[Map statistics](results/classic_pace_second_range_summary.csv) ·
+[Outcomes](results/classic_pace_second_range_outcomes.csv)
