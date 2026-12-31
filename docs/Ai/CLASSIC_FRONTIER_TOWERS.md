@@ -46,3 +46,80 @@ each map before reporting mean, median, uncertainty and sensitivity
 to single maps. The first question is whether a working mine stays
 productive while the town takes more ground. Inspect the losses even
 if one outlier changes the sign of a late result.
+
+## How the choices changed
+
+The [first screen](results/classic_pace_frontier_pilot.csv) used
+seven starts from four maps in the earlier 57901–57924 series.
+In each, an unguarded deposit had appeared on the player's supply
+report after Copper and before Bronze. Neither side had assigned a
+worker at that point. These were selected opportunities. We replayed
+the games from Prehistoric for 120 minutes. The [control
+replays](results/classic_pace_frontier_replay.csv) matched the
+original simulation ticks, orders and player samples. We ran a
+second control and the final version with worker relief and the
+siege screen enabled, on the same seven starts.
+
+The table shows changes per start against the corresponding
+control. Count all seven starts each time. Every median is zero.
+Metal is iron plus gold. Spending is deposits less growth in stores.
+The last two columns give the difference in resources lost by
+the opposing armies and the same comparison adjusted for income,
+discounting wood left in storage.
+
+| Change | Starts affected | Metal | Civilian deaths | Workers | Troops | Spending | Exchange | Adjusted |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Reserve two tower prices for an idle pass | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Use a routine tower for a vacant mine | 1 | −74 | +3.0 | +0.6 | +1.9 | −747 | −823 | −982 |
+| Give a working mine priority on that order | 1 | +125 | +0.4 | +2.1 | +2.4 | +363 | −55 | +76 |
+| Spend one tower price at a vacant mine on an idle pass | 3 | +175 | −0.7 | +4.3 | +1.1 | +452 | −1,070 | −1,025 |
+| Also protect a working mine first on the idle pass | 3 | −149 | −5.1 | +6.1 | +14.3 | −1,546 | −895 | −962 |
+| Working mine on routine orders, vacant on idle orders | 3 | +556 | −3.0 | +6.0 | +2.0 | +1,355 | −21 | +154 |
+| Final version on the newer control | 3 | +449 | +7.3 | +4.4 | −2.9 | +3,461 | +105 | +1,282 |
+
+The [first orders](results/classic_pace_frontier_orders.csv)
+explain why both uses matter. On 57914 P2 a routine tower for
+iron 118 gained 703 iron there, while gold 51 lost 1,121 gold.
+Putting the same order on the working gold mine first gained 874
+iron at 118 and lost 399 gold at 51 instead. The player delivered
+873 more metal across all deposits. On the opposite side of the
+same map the combined policy produced 1,329 iron from a previously
+unused mine while [enemy deliveries](results/classic_pace_frontier_sites.csv)
+there fell from 2,840 to 540. Eight local miners died. The player
+lost 32 fewer citizens in total.
+
+## Repeat on the playtest build
+
+All three [new towers](results/classic_pace_frontier_guards.csv)
+finished within 184 seconds of their order and fired at least four
+times. Check the foundation and its successor after any upgrade.
+A vacancy is only useful if workers deliver resources. Across the
+three [affected locations](results/classic_pace_frontier_deposits.csv)
+the first 40 minutes yielded 3,908 metal instead of 1,316 for us
+and 482 instead of 1,572 for the opponent. The local death toll
+went from zero to seven. At minute 120 those totals were 6,112
+against 2,627 for us, 1,622 against 2,655 for the opponent, and
+seven deaths against six. Each death counted here happened within
+eight tiles of the mine. The report counts a crew as active at
+three workers and protected when reported under tower cover.
+
+One start explains the rise in [civilian deaths](results/classic_pace_frontier_jobs.csv).
+On 57914 P1 they rose by 55, including 38 additional farm deaths.
+The other changes were +11 and −15. The extra farm deaths occurred
+in a game that delivered 7,036 more food. Count both results.
+The new comparison also revealed a separate loss of orders when
+a tower upgraded at a mine under attack.
+
+## Trying to get there in Stone
+
+We also tested earlier activation of a visible deposit within 40
+tiles of town, outside the current building claim. We retained
+the ordinary checks for danger and blocked it during a home alarm.
+There were nine [60-minute starts](results/classic_pace_frontier_early.csv).
+Collecting the reports earlier had no effect on the controls.
+Only two starts changed with the rule. They lost 51 and 14 workers
+relative to the control and delivered 1,858 and 962 less metal.
+On 57903 P1, 14 of the 15 additional deaths were miners. Keep
+the current Stone restriction while investigating safe routes
+and local cover. This remains a separate test from the Copper
+tower comparison.

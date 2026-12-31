@@ -251,4 +251,13 @@ swap(14, 38)
 swap(14, 38)
 assert(not a.packages[14] and table.concat(a.packages[16].groups, ",")=="22,21")
 assert(a.groups[21].task_town==16 and a.groups[21].pkg==16 and a.groups[22].pkg==16)
+-- Losing the buildings for real returns both teams to ordinary duties.
+m.t = memory.t
+buildings = {}
+view.time = 810000
+functions.update_packages(view, m)
+assert(not next(a.packages))
+for _, team in pairs(a.groups) do
+    assert(team.mission==1 and not team.pkg)
+end
 print("Frontier defense checks passed")
