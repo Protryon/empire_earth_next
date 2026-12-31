@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Stop scanning after the last trainer site probe](CLASSIC_TURN_BUDGET.md#stop-looking-for-training-sites-after-the-final-probe) | `d60c414289` | 60802 mirror completed without interruption. First difference one turn after the original error. | Default. Retain the existing limit and the next turn’s retry. |
 | [Keep control of a retreating party](CLASSIC_RAID_CONTACT.md) | `31a417aa13` | In 25 changed cases from the first 17 valid maps, 29 of 219 died at two minutes against 86. The whole force improved ten-minute exchange in 17. | Default while in contact far from the rally. Mixed match results. Finish the Low comparison separately. |
 | [Keep the recalled army together](CLASSIC_ALARM_RECALL.md) | `844b774adb` | In ten selected returns, 15 original soldiers died within ten minutes against 99. More soldiers survived in all ten towns. Later exchange was mixed. | Default during a live home alarm, bounded by the existing return deadline. |
 | [Buy siege during assembly](CLASSIC_ESCORT_PURCHASES.md) | `e2f38e1c85` | Five affected games sent 63 siege weapons instead of 44. A median 81 seconds later to Dark and 18 later to Renaissance. | Default through Middle. Keep the existing departure rule. |

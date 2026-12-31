@@ -178,3 +178,37 @@ other policy matched all commands and checks. The
 [age receipts](results/classic_pace_budget_maps_bills.csv)
 include every seat on 60503 and 60603. The causes and policy
 are in [the advance study](CLASSIC_INTERRUPTED_ADVANCE.md#when-permission-reopens-during-research).
+
+## Stop looking for training sites after the final probe
+
+At 268:03.521 in the Low mirror on 60802, the second town exceeded
+the two million instruction limit while looking for a building to
+qualify for the next age. It had 203 buildings, 172 civilians
+including three boats, and 68 troops at the preceding sample.
+
+Training buildings share a limit of 16 site probes per turn.
+A refused probe sets a flag. Even with the flag set, the AI was
+still looking for drop sites near every active resource centre,
+sorting the centres and checking sites one by one. Each of those
+calls was guaranteed to return no position.
+
+In `d60c414289` the trainer search returns when the flag is set,
+including after a failure partway through the list. The final
+allowed probe still gets its chance. The next step can search from
+the start. Leave the other building searches alone. For example,
+support buildings remember which centre to try next.
+
+[Repeat the original mirror](results/classic_pace_spent_check.csv)
+with only this change on both sides of `dec522ef8a`. The test uses
+the same PGO build, opening and orders as the
+[escort comparison](CLASSIC_ESCORT_PURCHASES.md). The first 18,829
+checks and 35,242 events matched, including 34,168 commands and
+1,074 town samples. The interruption count went from one to zero.
+At 268:04.547 the corrected town trained a battleship. The first
+changed checksum followed 114 milliseconds later. Both reached
+minute 300 without a winner. Keep this recovery separate from
+the strategy score.
+
+The [production site tests](../../tools/classic_ai/production_site_tests.lua)
+exercise the last legal placement, a search exhausting its probes,
+another class in that same step and fresh capacity on the next.
