@@ -1,0 +1,15 @@
+diff --git data/ai/ais.json data/ai/ais.json
+index fec0361dec..ce9cb35f01 100644
+--- data/ai/ais.json
++++ data/ai/ais.json
+@@ -23,8 +23,8 @@
+       "random": false,
+       "lobby_difficulties": ["easy", "medium", "hard"],
+       "classic": true,
+-      "sees_all": true,
+-      "fills_garrison": true,
++      "sees_all": false,
++      "fills_garrison": false,
+       "description": "A port of the classic computer player's managers to Lua (ai/classic_lua/ORIGIN): the resource centres and the gatherer split, the request queues of units, buildings and research, the epoch timer, the building counts, the garrisons; the personality and difficulty from the rules data as the C++ classic reads them."
+     }
+   ]

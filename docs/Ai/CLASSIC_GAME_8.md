@@ -386,3 +386,58 @@ with `git apply -p0` in a separate worktree. Add `--trial` beside
 `--forward` in both calls and pass the patched `siege.lua` to the
 runner with `--trial-siege`. For the other marching forces use
 `escort_screen.py charge` with the same patch and 300 seconds.
+
+## What the optional permissions were worth
+
+Yellow's first grant arrived at 5:01. It ordered a citizen into a
+settlement and requested four more places from
+[`ai.garrison_fill`](../../crates/ee_sim/src/ai/units_more.rs).
+All 22 [successful orders](results/classic_pace_seat_rules_fills.csv)
+in the player's match were at settlement sites. The separate
+`sees_all` permission supplies some reports on hidden enemy forces.
+Ordinary sight queries still depend on visibility. See the
+[manifest and query distinction](CLASSIC_RELEASE_2026_12_28.md).
+
+Repeat the same replacement of Blue with Classic. In each game
+keep Blue on the player limits. Change the two permissions for
+Red and Yellow together. Keep lobby cheats off, listed cost at
+100%, all three civilizations, map, upgrades and every AI script
+fixed. Verify their startup records and traces against the match
+setup. Compare at **112:30**, just before the player conceded.
+These are four runs on one map. Each starts from Prehistoric and
+can develop very differently.
+
+| Permissions for Red and Yellow | Yellow Bronze | Yellow land workers | Raw gold and iron carried | Drop-off bonus | Metal credited | Blue metal | Red metal |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Both | 53:58 | 219 | 27,595 | 7,706 | 35,301 | 21,327 | 16,123 |
+| Garrison only | 55:20 | 205 | 26,890 | 7,459 | 34,349 | 21,853 | 14,990 |
+| Enemy reports only | 75:50 | 145 | 22,170 | 652 | 22,822 | 16,501 | 18,249 |
+| Neither | 66:24 | 157 | 23,170 | 2,465 | 25,635 | 18,974 | 19,402 |
+
+Both runs using garrison credits reached Bronze sooner and
+collected considerably more metal. When both permissions were
+enabled, 1,816 of Yellow's 1,847 metal deliveries went to a building
+paying at least 25% extra. With neither, that happened on 573 of
+1,548 trips. The paths had already separated by minute 60. With
+both permissions, 1,862 of 9,193 metal came from bonuses. With
+neither the bonus was 126 of 6,521. Removing the extra enemy
+reports alone showed no consistent direction for metal.
+
+At the 135-minute cap, Yellow led both other economies on metal
+in all four games. In the run with neither permission Yellow had
+38,334 to Blue's 25,021 and Red's 25,960. These comparisons measure
+the AI in the three seats. They cannot tell us the outcome of a
+human game under other rules.
+
+See the [age times](results/classic_pace_seat_rules_ages.csv)
+and [economic samples](results/classic_pace_seat_rules_census.csv).
+In the AI rows, sum `carried` and `amount` separately for gold
+and iron up to each sample, in log order. The difference is the
+realized bonus, including rounding. The credited totals match the
+cumulative resource counters at all 180 observations. The player's
+log lacks the individual delivery trace. Leave those columns blank.
+Garrison commands in the samples count accepted requests, including
+retries. A worker has to arrive for the request to count as progress.
+
+[Follow the paid promotions](CLASSIC_MINE_CREWS.md) to see why Yellow
+recovered much more of the lost income than Red did.

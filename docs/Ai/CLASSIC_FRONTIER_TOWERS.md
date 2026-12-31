@@ -324,3 +324,35 @@ mine each side uses, losses near both the mine and the original
 site and the paired ages, army, income and exchange at minutes
 75, 90 and 120 and the common finish. Report map-level means,
 medians and leave-one-map results at 150, 210 and 300 minutes.
+
+### More opportunities on previously studied maps
+
+Keep seven starts from 57908, 57914, 57919 and 57921 separate
+from the fresh panel. Use both seats on the first three maps and
+P1 on the last. Compare `675c534a40` and `0a7198ab75` against
+`e14da131e0` with the same reference runner in each pair through
+minute 120. Only the vacant claim differs in the two script sets.
+All games remained open. Only three starts changed, each at iron
+118 on its own map. Count deposits credited to that site from the
+first changed order through the cutoff. For local losses count
+citizens killed by the opponent within eight tiles in the same
+window. The two seats on 57914 play separate games.
+
+| Start | Own iron there | Opponent's iron there | Own civilian deaths nearby | Own civilian deaths across the map, change |
+| --- | ---: | ---: | ---: | ---: |
+| 57914 P1 | 0 → 741 | 2,655 → 1,520 | 0 → 7 | +40 |
+| 57914 P2 | 2,507 → 3,211 | 0 → 0 | 0 → 0 | +4 |
+| 57919 P2 | 120 → 2,578 | 0 → 0 | 6 → 0 | −16 |
+
+The new tower on 57914 P1 was destroyed at 86:35. That seat
+finished with 27 fewer troops, even though exchange improved
+by 2,330. The large civilian loss was mostly elsewhere. Watch
+for pressure on the original defenses after committing to a
+contested site. Across the seven starts mean metal rose 459,
+resources used rose 1,661 and military exchange rose 1,375.
+Mean civilian deaths also rose four. Each median was zero.
+
+See the [mine deliveries](results/classic_pace_claim_follow_sites.csv),
+[tower orders](results/classic_pace_claim_follow_guards.csv),
+[civilian losses](results/classic_pace_claim_follow_deaths.csv) and
+[seat results](results/classic_pace_claim_follow_seats.csv).
