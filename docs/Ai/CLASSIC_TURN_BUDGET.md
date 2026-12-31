@@ -135,3 +135,10 @@ at 151:17.993, a Tank Factory in place of an Airport. Matching the
 immediate replay does not imply every subsequent decision is the same.
 P2 won at 273:53.501 in all three corrected games. The originals
 ended at 274:15.731 with two script interruptions apiece.
+
+## A repeated advance on 60503
+
+The training site comparison hit the same instruction limit with
+2,547 outstanding research entries. See [the production check and
+correction](CLASSIC_INTERRUPTED_ADVANCE.md#when-permission-reopens-during-research).
+The isolated replay ran to minute 300 without a lost turn.
