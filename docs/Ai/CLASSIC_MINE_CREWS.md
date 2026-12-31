@@ -254,3 +254,6 @@ row by row. A tilde is water, a hash is missing land access and an
 x is another land region. Check the building footprints and remaining
 resources separately. A land connection alone cannot establish that
 a worker can get around a building.
+
+[Replay the two tower placements](CLASSIC_TOWER_EXITS.md) to compare
+recovery by cutting a tree with prevention at construction time.

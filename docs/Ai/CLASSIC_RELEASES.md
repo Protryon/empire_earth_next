@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Leave an exit at a mine tower](CLASSIC_TOWER_EXITS.md) | `7b08625c12` | In two reproduced closures, garrison orders to the trapped builders fell from 753 to zero. Both towers finished earlier. Fewer troops at the common endpoints. | Default. Keep the first legal site if there is no better exit on that ring. |
 | [Keep a boat on course](CLASSIC_FISHING_TRIPS.md) | `b20b17f295` | In eight selected starts rapid returns to a fishing school fell from 326 to 28. Fishing food rose 7.4%. Military losses rose in seven starts. | Default. Keep a live approach while it makes progress. Offer closer fish to an idle boat repeating the same job. |
 | [Skip a stalled tree](CLASSIC_STALLED_CUTTERS.md) | `e0f0698bf9` | Six selected starts, one changed. On 59308 the tree received 13 orders instead of 2,071. Wood credited by 105 rose from 4,500 to 21,117. The game still ended in a loss, 51 minutes later. | Default. Direct recovery with narrow checks. |
 | [Recruit an available defender in Copper](CLASSIC_COPPER_GUARD.md) | `057ecf0ade` | Seven seats changed on 24 maps. Two minutes after the order, 13 more troops. At the common end average spending rose 761. No change in results. | Default below six with a distant savings goal. Monitor the loss of new units in long fights. |

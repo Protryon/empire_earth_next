@@ -183,6 +183,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Follow the transfer of gold and iron sites in game seven](CLASSIC_GAME_7.md).
 * [See how Yellow held nine metal deposits and broke through in game eight](CLASSIC_GAME_8.md).
 * [Upgrade mining settlements with real citizens while hiring continues](CLASSIC_MINE_CREWS.md).
+* [Leave a way out for builders who fortify a mine](CLASSIC_TOWER_EXITS.md).
 * [Get new workers out of blocked town exits](CLASSIC_BLOCKED_HIRES.md).
 * [Redirect idle cutters when the same tree stays untouched](CLASSIC_STALLED_CUTTERS.md).
 * [Keep working fishing boats on course and redirect idle ones](CLASSIC_FISHING_TRIPS.md).
