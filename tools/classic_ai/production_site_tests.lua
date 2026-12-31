@@ -159,6 +159,51 @@ memory.t.deathmatch = true
 find(C.siege_factory, ERA.bronze, true, 1)
 memory.t.deathmatch = false
 
+-- A hospital tucked between shoreline and barracks can close a
+-- three-cell strip along one face of an otherwise accessible factory.
+do
+    local town = {time=130000, era=ERA.dark, town_x=25, town_y=55}
+    local buildings = {
+        [1] = {type=C.siege_factory, x=19, y=50},
+        [2] = {type=C.barracks, x=23, y=48},
+    }
+    local gap, scans = false, 0
+    function ai.tile(x, y)
+        if gap and x == 20 and y == 47 then return {continent=1} end
+        return {continent=x+y >= 68 and 1 or 0}
+    end
+    function ai.units(opts)
+        if opts.type == C.hospital then return {} end
+        if opts.type == C.siege_factory then
+            assert(opts.near[3] == 6)
+            if opts.near[1] ~= 21 then return {} end
+            return buildings[3] and {3} or {1}
+        end
+        assert(opts.category == "building" and opts.near[3] == 10)
+        scans = scans + 1
+        return buildings[3] and {1, 2, 3} or {1, 2}
+    end
+    function ai.find_site(class, x, y, opts)
+        assert(class == C.hospital and opts.safe)
+        if not opts.margin and opts.min == 7 then return 21, 48 end
+        if not opts.margin and opts.min == 8 then return 26, 47 end
+    end
+    function ai.can_place() return true end
+    function R.unit(id) return buildings[id] end
+    function R.class_of() return {size=2} end
+    R.begin_step(town)
+    local x, y = B.find_site(town, memory, C.hospital)
+    assert(x == 26 and y == 47 and scans == 1)
+    gap = true
+    R.begin_step(town)
+    assert(B.find_site(town, memory, C.hospital) == 21, "an open route still fits")
+    gap = false
+    buildings[1].type = C.university
+    buildings[3] = {type=C.siege_factory, x=19, y=53}
+    R.begin_step(town)
+    assert(B.find_site(town, memory, C.hospital) == 21, "a separate pocket does not seal this factory")
+end
+
 -- A settlement stays attached to its resource cluster.
 B.centre_drop = function() return nil end
 ai.find_site = function(class, x, y, opts)
