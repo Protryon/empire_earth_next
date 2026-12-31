@@ -356,3 +356,46 @@ See the [mine deliveries](results/classic_pace_claim_follow_sites.csv),
 [tower orders](results/classic_pace_claim_follow_guards.csv),
 [civilian losses](results/classic_pace_claim_follow_deaths.csv) and
 [seat results](results/classic_pace_claim_follow_seats.csv).
+
+### Results on the 24 new maps
+
+Both players used the ordinary Classic permissions. The earlier
+claim changed just two of the 48 seats. Each tower cost 175
+stone, took roughly three minutes to build and covered every
+sample with three or more assigned miners at the contested site.
+In each reference game the same site first paid the opponent.
+
+| Map and deposit | Own metal at 120 | Rival at 120 | Own through the common end | Rival through the common end |
+| --- | ---: | ---: | ---: | ---: |
+| 59010 P2, gold (71, 61) | 0 → 2,861 | 1,129 → 0 | 0 → 11,697 | 12,149 → 2,920 |
+| 59013 P2, iron (77, 76) | 0 → 2,285 | 933 → 0 | 0 → 7,776 | 5,056 → 0 |
+
+* **59013** went from unresolved at 300 to a win at 203:28.
+  Bronze took another 68 seconds. The new tower was still standing
+  at the common end. One citizen died within eight tiles on each
+  policy, with no miners among those deaths. Overall exchange
+  improved by 5,985 before and 15,238 after the spending adjustment.
+* **59010** still lost, almost nine minutes later. After 102
+  recorded hits across the tower and its upgrades, the tower fell
+  at 235:44. Local deaths rose from two to 36 including ten miners,
+  but across the map deaths fell from 440 to 256. Through the
+  common end, spending rose 60,665 and military capital lost rose
+  44,685, while enemy losses rose just 390. The exchange got worse
+  by 44,295, or 28,363 after accounting for spending. This game
+  warrants a separate look at late attacks.
+
+Average changes across the 24 maps were +861 metal, +1,536 spent,
+four fewer citizen deaths, −798 raw exchange and −273 adjusted
+exchange. All medians were zero. At 150 minutes the trial had
+two wins, two losses and 44 open. At 210 it had 13, 12 and 23.
+At 300 it had **19 wins, 18 losses and 11 open**. Keep the claim
+for the extra income and denial. One changed outcome cannot
+establish a general win advantage.
+
+[First change](results/classic_pace_vacant_mine_first.csv) ·
+[Towers](results/classic_pace_vacant_mine_post.csv) ·
+[Local deliveries and deaths](results/classic_pace_vacant_mine_local.csv) ·
+[Games](results/classic_pace_vacant_mine_games.csv) ·
+[Matched seats](results/classic_pace_vacant_mine_effects.csv) ·
+[Map differences](results/classic_pace_vacant_mine_summary.csv) ·
+[Outcomes](results/classic_pace_vacant_mine_outcomes.csv)
