@@ -5312,6 +5312,28 @@ local function settlement_crew(civ, id, time)
     return crew
 end
 
+-- Use the same route for reserving a mine and sending the actual
+-- crew. A rejected dispatch can also cancel an existing reservation.
+local function garrison_route(memory, c, u, id)
+    if not D.can_join(c.id, "garrison", id) or R.clearing_exit(memory.rm, c)
+            or not ai.reach(c.x, c.y, u.x, u.y) then return false end
+    if not R.travel_clear(memory, c, u, "garrison", true) then return false, true end
+    return true
+end
+
+local function local_crew(memory, u, id, room)
+    local need = math.min(3, room)
+    for _, worker in ipairs(ai.units{category="citizen", near={u.x, u.y, 16}}) do
+        local c = R.unit(worker)
+        if c and not c.inside and (c.action == "idle" or c.action == "gather" and c.waiting)
+                and garrison_route(memory, c, u, id) then
+            need = need - 1
+            if need == 0 then return true end
+        end
+    end
+    return false
+end
+
 local function fill_garrison(view, memory, id)
     local u = R.unit(id)
     if u == nil then
@@ -5348,14 +5370,9 @@ local function fill_garrison(view, memory, id)
     end
     local ids, blocked = {}, false
     local function can_enter(c)
-        if not D.can_join(c.id, "garrison", id) then return false end
-        if R.clearing_exit(memory.rm, c) then return false end
-        if not ai.reach(c.x, c.y, u.x, u.y) then return false end
-        if not R.travel_clear(memory, c, u, "garrison", true) then
-            blocked = true
-            return false
-        end
-        return true
+        local ok, unsafe = garrison_route(memory, c, u, id)
+        if unsafe then blocked = true end
+        return ok
     end
     for _, cid in ipairs(ai.units{category = "citizen", near = {u.x, u.y, 60}}) do
         if #ids >= room then
@@ -5493,11 +5510,15 @@ local function choose_garrison(view, memory)
     -- Requests include future ages. A job in that list can otherwise
     -- postpone every mine promotion while the town is growing.
     local hiring = not no_town and (U.is_requested(memory, C.citizen) or U.is_requested(memory, C.female_citizen))
-    if hiring then
-        if not (memory.spears and memory.t.fills_garrison and ai.garrison_fill and U.hire_for_jobs(memory)
-                and view.era >= ERA.stone and view.era <= ERA.bronze and not D.home_under_attack(memory)
-                and U.workers(view, memory) - view.boats >= 44) then return end
-    end
+    -- A working mine can take a real crew even with new hires due.
+    -- Count workers on land. The normal routing checks still apply
+    -- and only citizens who arrive contribute to a paid promotion.
+    local grant = memory.t.fills_garrison and ai.garrison_fill
+    local ready = (hiring or not memory.t.fills_garrison) and memory.spears and not no_town
+        and view.era >= ERA.stone and view.era <= ERA.bronze and U.hire_for_jobs(memory)
+        and not D.home_under_attack(memory) and U.workers(view, memory) - view.boats >= 44
+    local paid = not memory.t.fills_garrison and ready
+    if hiring and not (ready and (paid or grant)) then return end
     local early = memory.t.personality.early_town_centers or 0
     local extra
     if early > 0 and view.era < ERA.bronze then
@@ -5508,9 +5529,7 @@ local function choose_garrison(view, memory)
             local opening = memory.spears and U.hire_for_jobs(memory)
             if (count > early and not opening) or (view.era ~= ERA.copper and not (opening and view.era == ERA.stone))
                     or memory.t.deathmatch or D.home_under_attack(memory) then return end
-            -- Paying for the entire garrison would take five workers off their jobs.
-            -- Only extend the cap for Classic's usual garrison rule.
-            if not memory.t.fills_garrison or not ai.garrison_fill then return end
+            if not (paid or grant) then return end
             extra = T.b(memory, "mining_limit")
             if extra < 1 then return end
         end
@@ -5559,6 +5578,9 @@ local function choose_garrison(view, memory)
         if k > 1 and require("lib.groups").over_share(700) then return end
         local u = R.unit(id)
         local room = (R.class_of(C.settlement).garrison or 0) - (u.garrisoned or 0)
+        -- A reservation pauses hiring. Require spare workers nearby
+        -- before taking that pause for an additional paid promotion.
+        if paid and extra and room > 0 and not local_crew(memory, u, id, room) then return end
         local needed = room * 5 // 2
         if not no_town and U.workers(view, memory) < needed
                 and not P.can_afford(view, memory, U.cost(C.citizen), room, C.citizen) then
@@ -5788,7 +5810,7 @@ function P.upkeep(view, memory)
         -- promotion review. Keep any shorter scenario or first-town delay.
         local interval = no_town and 20000 or b.town_center_upgrade_timer * 60000
         if memory.spears and view.era >= ERA.stone and view.era < ERA.bronze
-                and memory.t.fills_garrison and U.hire_for_jobs(memory) then
+                and U.hire_for_jobs(memory) then
             interval = math.min(60000, interval)
         end
         civ.next_garrison = view.time + interval
