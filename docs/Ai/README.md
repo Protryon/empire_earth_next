@@ -151,6 +151,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Compare what the army and the next age cost together](CLASSIC_TRAINING_FORECAST.md).
 * [Pay for Musketeers and Grenadiers while the next age is pending](CLASSIC_GUN_UPGRADES.md).
 * [Measure the response to artillery that kills workers beyond the normal guard radius](CLASSIC_WORKER_BATTERIES.md).
+* [Use a nearby patrol or waiting formation when a worker is hit](CLASSIC_WORKER_RELIEF.md).
 * [Follow a siege column to a worked enemy mine and measure who collects the metal](CLASSIC_MINE_COLUMNS.md).
 * [Compare quoted savings with orders, actual gold payments and army size](CLASSIC_COLUMN_BUDGET.md).
 * [Find a continuous approach and keep wall surveys separate](CLASSIC_WALL_SURVEYS.md).

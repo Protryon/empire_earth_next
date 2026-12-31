@@ -26,6 +26,26 @@ def death(t, unit=70, x=50, kind="gun_siege06_trebuchet"):
 
 
 class BatteryTests(unittest.TestCase):
+    def test_first_dispatch_and_later_command_are_distinct(self):
+        first = "EE-AI 20 p1 next next.print classic_lua dispatch.relief id=6 n=14 at=50,50 foe=91 phase=wait"
+        other = first.replace("p1 ", "p2 ").replace("id=6", "id=2")
+        later = first.replace("20 ", "450 ").replace("id=6", "id=5")
+        old = [shot(), shot(40, citizen=71), death(40, 71, 60, "inf04_phalanx")]
+        new = [shot(), other, note(), first, later, shot(85, 94, 77), death(85, 77, 61)]
+        event, rows = battery.compare(old, new, 1, stop=60_020, change=63, relief=True)
+        self.assertEqual((event["group"], event["start_ms"], event["delay_ms"], event["victim"]),
+                         (6, 20, 43, 70))
+        self.assertEqual([r["minutes"] for r in rows], [1, "end"] * 2)
+        self.assertEqual([(r["deaths"], r["nearby_deaths"], r["source_deaths"]) for r in rows[::2]],
+                         [(1, 1, 1), (1, 0, 0)])
+
+    def test_dispatch_without_matching_hit_is_reported_without_losses(self):
+        source = "EE-AI 20 p1 next next.print classic_lua dispatch.relief id=6 n=14 at=50,50 foe=91 phase=task"
+        event, rows = battery.compare([shot(citizen=77)], [shot(), source], 1, stop=50, relief=True)
+        self.assertEqual((event["shared_hit"], event["delay_ms"], rows), (0, None, []))
+        self.assertEqual(battery.compare([], [source], 2, stop=50, relief=True), (None, []))
+        self.assertEqual(battery.compare([], [source], 1, stop=19, relief=True), (None, []))
+
     def test_original_shot_and_return_hit(self):
         start = [shot(), death(19)]
         old = start + [shot(40, citizen=71), death(40, 71)]

@@ -1,4 +1,4 @@
-"""Measure the first response to artillery identified by a worker's alarm."""
+"""Measure return fire and citizen losses after a worker calls for help."""
 
 import argparse
 import csv
@@ -58,7 +58,23 @@ def first_response(lines, seat, stop, change):
                 start_ms=change if direct else first["ms"])
 
 
-def evidence(lines, seat, event):
+def relief_dispatch(lines, seat, stop, change):
+    """Anchor at the first reassignment, even if the first command is later."""
+    for line in lines:
+        if " dispatch.relief " not in line or not (m := fire.orders.EVENT.match(line)):
+            continue
+        time = int(m[1])
+        if (time > stop or int(m[2]) != seat or m[3] != "next" or m[4] != "next.print"
+                or not m[5].startswith("classic_lua dispatch.relief ")):
+            continue
+        fields = fire.game_log.kv(m[5])
+        x, y = point(fields["at"])
+        return dict(ms=time, start_ms=time, x=x, y=y, source=int(fields["foe"]),
+                    group=int(fields["id"]), units=int(fields["n"]), phase=fields["phase"],
+                    change_ms=change, delay_ms=change - time if change is not None else None)
+
+
+def evidence(lines, seat, event, source):
     """Use the damage receipt, including its victim ID, to check the same threat exists in both games."""
     shots = []
     for line in lines:
@@ -68,19 +84,19 @@ def evidence(lines, seat, event):
         if not 0 <= event["ms"] - time <= ALERT_MS or enemy in (0, seat):
             continue
         hit = fire.game_log.kv(m[5])
-        if int(hit["owner"]) == seat and int(hit["source"]) == event["gun"] and int(hit["hp"]) > 0:
+        if int(hit["owner"]) == seat and int(hit["source"]) == source and int(hit["hp"]) > 0:
             shots.append((time, enemy, int(hit["victim"]), int(hit["x"]), int(hit["y"])))
     return shots
 
 
-def measure(lines, seat, event, enemy, stops):
-    """Start after the order tick. Distinguish new losses to the named gun from all local losses."""
+def measure(lines, seat, event, enemy, stops, attacker):
+    """Count deaths after the alarm, including deaths to a different attacker nearby."""
     hits, deaths, _ = fire.read(lines, max(stops))
     start = event["start_ms"]
-    fire_at = hits.get((seat, enemy, event["gun"]), ())
+    fire_at = hits.get((seat, enemy, attacker), ())
     reply = next((t for t, _ in fire_at if t > start), None)
     for stop in stops:
-        total = nearby = gun = siege = unmatched = 0
+        total = nearby = attributed = siege = unmatched = 0
         for t, owner, player, data in deaths:
             if owner != seat or not start < t <= stop:
                 continue
@@ -92,19 +108,22 @@ def measure(lines, seat, event, enemy, stops):
             key = player, owner, int(data.get("id", -1))
             source = fire.source_at(hits.get(key, ()), t)
             unmatched += not source
-            gun += player == enemy and source == event["gun"]
+            attributed += player == enemy and source == attacker
+        label = "source_deaths" if "source" in event else "gun_deaths"
         yield dict(stop_ms=stop, reply_ms=reply - start if reply is not None and reply <= stop else None,
-                   gun_deaths=gun, siege_deaths=siege, nearby_deaths=nearby, deaths=total, unmatched=unmatched)
+                   **{label: attributed}, siege_deaths=siege, nearby_deaths=nearby, deaths=total, unmatched=unmatched)
 
 
-def compare(previous, current, seat, *, stop, change=None):
-    """Keep unmatched alarms in the report. Only an exact prior hit and a direct order support an intervention."""
+def compare(previous, current, seat, *, stop, change=None, relief=False):
+    """Keep unmatched alarms in the report and measure only those with a shared attack."""
     previous, current = list(previous), list(current)
-    event = first_response(current, seat, stop, change)
+    select = relief_dispatch if relief else first_response
+    event = select(current, seat, stop, change)
     if event is None:
         return None, []
-    incoming = evidence(current, seat, event)
-    old = set(evidence(previous, seat, event))
+    attacker = event["source" if relief else "gun"]
+    incoming = evidence(current, seat, event, attacker)
+    old = set(evidence(previous, seat, event, attacker))
     hit = next((shot for shot in reversed(incoming) if shot in old), None)
     event["shared_hit"] = int(hit is not None)
     if not hit:
@@ -115,7 +134,8 @@ def compare(previous, current, seat, *, stop, change=None):
     windows["end"] = stop
     rows = []
     for policy, lines in (("previous", previous), ("current", current)):
-        for minutes, outcome in zip(windows, measure(lines, seat, event, enemy, windows.values()), strict=True):
+        measures = measure(lines, seat, event, enemy, windows.values(), attacker)
+        for minutes, outcome in zip(windows, measures, strict=True):
             rows.append(dict(policy=policy, minutes=minutes, **outcome))
     return event, rows
 
@@ -127,10 +147,11 @@ def main():
     parser.add_argument("--seat", type=int, required=True)
     parser.add_argument("--through-ms", type=int, required=True)
     parser.add_argument("--change-ms", type=int, help="simulation time of the first changed command")
+    parser.add_argument("--relief", action="store_true", help="start at the first dispatch to protect a worker")
     args = parser.parse_args()
     event, results = compare(fire.game_log.path_lines(args.previous), fire.game_log.path_lines(args.current),
-                             args.seat, stop=args.through_ms, change=args.change_ms)
-    print(event or "no worker battery report", file=sys.stderr)
+                             args.seat, stop=args.through_ms, change=args.change_ms, relief=args.relief)
+    print(event or "no matching alarm", file=sys.stderr)
     if results:
         writer = csv.DictWriter(sys.stdout, results[0], lineterminator="\n")
         writer.writeheader()

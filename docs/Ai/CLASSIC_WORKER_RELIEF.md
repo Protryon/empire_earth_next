@@ -75,3 +75,117 @@ seats and one reference mirror per map, through victory or minute 300.
    150, 210 and 300-minute results, means, medians, uncertainty and
    sensitivity to either extreme. Separate raw military cost from
    exchange adjusted for relative production.
+
+## Result on the 24 new maps
+
+**Use the nearby defender.** The clearest gain was keeping a working
+economy through a long game. A quick response helped in the first
+ten minutes. A later raid could still wipe out the crew.
+
+Of 48 tested seats, 47 had a [first response](results/classic_pace_relief_attacks.csv).
+Each had a prior hit with the same time, source, victim and position
+in both games. In 36 the formation was still recruiting. In 11 it
+was on duty. In 46 cases the first different order was an attack
+on the dispatch tick. On 58106 seat 2 the first changed attack
+came 16.344 seconds later. No decision changed on 58107 seat 1.
+Of [270 dispatches](results/classic_pace_relief_dispatch.csv), 243
+used a waiting army and 236 recorded a return to the old rally
+point. A change of mission can end the assignment without a return.
+
+| From the first dispatch | Deaths within ten tiles | Elsewhere | All citizen deaths | To the named attacker |
+| --- | ---: | ---: | ---: | ---: |
+| One minute | 84 → 78 | 18 → 20 | 102 → 98 | 11 → 10 |
+| Five minutes | 131 → 111 | 95 → 88 | 226 → 199 | 12 → 12 |
+| Ten minutes | 179 → 136 | 237 → 189 | 416 → 325 | 15 → 12 |
+| Twenty minutes | 231 → 257 | 500 → 458 | 731 → 715 | 16 → 16 |
+| Last common sample | 1,484 → 1,052 | 4,881 → 3,468 | 6,365 → 4,520 | 16 → 16 |
+
+Totals count combat deaths of land citizens after the alarm tick.
+All 47 alarms have the full [twenty minutes of follow-up](results/classic_pace_relief_windows.csv).
+The [final window](results/classic_pace_relief_finish.csv) stops at
+the last common census. For an unknown or ambiguous killing blow,
+count the death and leave its source unmatched. Recheck one pair
+with `tools/classic_ai/worker_batteries.py OLD NEW --relief --seat 1 --through-ms T`,
+using the two game logs and the pair's sample time in milliseconds.
+
+The [two planned comparisons](results/classic_pace_relief_impact.csv)
+were less certain than the long-game result. Including zero for the
+unchanged seat, the five-minute local mean was −0.42 deaths, median
+zero, 95% interval −1.08 to +0.19. Across town at twenty minutes
+the mean was −0.33, median +0.25, interval −3.67 to +3.08. At five
+minutes the army was 0.8 larger on average, metal was down 6, net
+use up 23 and military losses down 57 in resource cost. At twenty
+minutes the corresponding changes were −1.1, +16, −253 and −173.
+
+The late reversal near the first alarm deserves attention. On 58101
+seat 1 the first army went back to rally after 27 seconds. More than
+thirteen minutes later the same area came under attack from Catapults
+and Cataphracts. By minute twenty the local death count was 37 versus
+9. On 58102 seat 2 it was 32 versus 15 after Phalanxes joined the
+attack. The first attacker alone explains little of the difference.
+Check who is still available to cover the **next** attack.
+
+## Whole games and spending
+
+| Minute | Wins | Losses | Unresolved |
+| --- | ---: | ---: | ---: |
+| 150 | 8 | 3 | 37 |
+| 210 | 16 | 13 | 19 |
+| 300 | 21 | 16 | 11 |
+
+The [72 games](results/classic_pace_relief_games.csv) give
+[48 paired comparisons](results/classic_pace_relief_effects.csv).
+The mirror contributes two opposite perspectives. Its final counts
+are 22 wins, 22 losses and four unresolved. The new rule reduced
+losses, and more games reached the limit. The [result margin](results/classic_pace_relief_outcomes.csv)
+at minute 300 improved on six maps and fell on two, with 16 ties.
+The interval on the mean includes zero.
+
+| Change at shared finish | Mean | Median | 95% interval | Mean after removing either extreme |
+| --- | ---: | ---: | ---: | ---: |
+| Land citizen combat deaths | −38.4 | −50.3 | −59.8 to −15.4 | −44.2 to −34.3 |
+| Land workers | +24.3 | +24.8 | +9.3 to +39.0 | +21.6 to +27.4 |
+| Troops | +3.4 | +4.5 | −9.6 to +15.6 | +1.0 to +7.5 |
+| Iron and gold delivered | +2,435 | +2,352 | +1,251 to +3,692 | +2,039 to +2,699 |
+| Deliveries less stock growth | +4,857 | +2,780 | +664 to +9,396 | +3,454 to +5,795 |
+| Military exchange | −872 | −1,174 | −2,273 to +590 | −1,189 to −640 |
+| Exchange adjusted for income less stored wood | +105 | −684 | −1,790 to +2,087 | −287 to +460 |
+
+The [summary](results/classic_pace_relief_summary.csv) weights each
+map equally after averaging the two seat changes. Intervals resample
+maps 10,000 times. Citizen losses fell on 20 of 24 maps and metal
+rose on 19. Our military losses fell 1,087 in resource cost. The
+other side lost 1,959 less, so raw exchange worsened. The better
+economy offsets that on average, with a negative median.
+
+The [spending records](results/classic_pace_relief_payments.csv) show
+where the resources went. At the shared finish the mean increase in
+gross spending was 4,962. Age payments rose 4,857 and research 1,065.
+Citizen payments fell 744 and troop payments fell 232. The median
+troop change was +1,324. These are recorded payments, including
+replacements. Refunds, passive income and stock changes make this a
+different measure from deliveries less stock growth. On 58116 seat 1
+the new side collected 8,890 food from automated farms beyond the
+worker receipts. The table marks the shared finish with 300 and the
+two shorter windows with minutes after the first changed order.
+
+Most of the improvement came [close to home](results/classic_pace_relief_jobs.csv).
+Deaths within 16 tiles fell from 3,760 to 2,219. Across the whole map
+deaths while mining metal fell from 1,167 to 910 and deaths while
+cutting wood from 1,425 to 958. Jobs and locations overlap.
+
+## Interaction with surplus woodcutters
+
+Repeat 57901–57906 with alternating seats, starting with player one,
+through minute 120. Compare the later cutter change `056916279f`
+against the same scripts plus the defender rule `65681ca4ee`, facing
+the fixed reference from the cutter study. All six had a reassignment.
+In the [first ten minutes](results/classic_pace_relief_repeat_windows.csv)
+citizen deaths fell from 52 to 31. Only five pairs had twenty minutes
+after the alarm. The [whole games](results/classic_pace_relief_repeat.csv)
+all hit the limit, with 51 more deaths in total, 21 fewer soldiers
+per seat and raw exchange down 1,878. Metal was almost unchanged
+and use rose 897 per seat. The short result is a warning about follow-up
+attacks. Recheck the interaction on new maps 58301–58324 against
+the matching cutter control. Keep both the unchanged seat and the
+bad outcomes in the report.
