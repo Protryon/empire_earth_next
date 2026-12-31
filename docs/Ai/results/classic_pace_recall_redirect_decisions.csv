@@ -1,0 +1,19 @@
+seed,seat,policy,first,ms,event
+59631,1,previous,6193394,6164666,"dispatch.stand id=24 n=30 at=87,50"
+59631,1,previous,6193394,6193394,"dispatch.relief id=28 n=17 at=69,64 foe=33556848 phase=wait"
+59631,1,previous,6193394,6199550,"dispatch.rally id=28 n=18 at=87,50"
+59631,1,previous,6193394,6227252,dispatch.clear
+59631,1,previous,6193394,6227252,army.returned id=24 n=30 ms=66690 home=1
+59631,1,previous,6193394,6323696,dispatch.clear
+59631,1,current,6193394,6164666,"dispatch.stand id=24 n=30 at=87,50"
+59631,1,current,6193394,6227252,dispatch.clear
+59631,1,current,6193394,6227252,army.returned id=24 n=30 ms=66690 home=1
+59615,2,previous,5906627,5870717,"dispatch.stand id=25 n=30 at=66,82"
+59615,2,previous,5906627,5907653,"dispatch.relief id=30 n=11 at=54,62 foe=16779629 phase=wait"
+59615,2,previous,5906627,5911757,dispatch.clear
+59615,2,previous,5906627,5911757,"dispatch.rally id=30 n=11 at=66,82"
+59615,2,previous,5906627,5911757,army.returned id=25 n=30 ms=42066 home=1
+59615,2,current,5906627,5870717,"dispatch.stand id=25 n=30 at=66,82"
+59615,2,current,5906627,5906627,"dispatch.relief id=25 n=30 at=54,62 foe=16779629 phase=recover"
+59615,2,current,5906627,5911757,dispatch.clear
+59615,2,current,5906627,5911757,army.returned id=25 n=30 ms=42066 home=1

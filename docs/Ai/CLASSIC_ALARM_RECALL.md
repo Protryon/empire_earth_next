@@ -129,3 +129,32 @@ and both substitutions to minute 300. Count both seats by
 map including unchanged games, keep unfinished outcomes
 visible and separate invalid maps. Check actual arrivals,
 losses, departures, defense and exchange alongside wins.
+
+## Should a recalled army count as a relief patrol?
+
+Keep this experiment off. On the three maps with a worker death
+during the extra guard period, repeat the stand policy with
+`80bf42a1e4` for the first set and `4c436bb5b8` for the second.
+Allow the group to take a relief order after it reaches its post
+using the existing requirements for an idle reserve. Compare the
+first difference in actual commands. An order that disappears
+is as important as a new order.
+
+* 59632 reproduced every command and check.
+* 59631 skipped an assignment of 17 troops to (69, 64).
+  The extra eligible formation already had the attacker within
+  its assigned defense radius. In the control the 17 received a
+  new rally order six seconds later. After ten minutes both
+  versions had lost 25 workers. By minute 136 it was 26 in
+  the control and 50 with the experiment.
+* 59615 sent the recalled 30 instead of a patrol of 11, about a
+  second earlier. The alarm ended five seconds after dispatch.
+  Neither side of this comparison lost workers within ten
+  minutes. By minute 131, deaths were down from 32 to zero but
+  the army was smaller by 46 and exchange was worse by 6,400.
+
+The opposite late results have little support in the immediate
+worker outcomes. Keep the response separate. See the
+[checks](results/classic_pace_recall_redirect_checks.csv),
+[orders](results/classic_pace_recall_redirect_decisions.csv) and
+[comparisons](results/classic_pace_recall_redirect_outcomes.csv).

@@ -142,3 +142,39 @@ The training site comparison hit the same instruction limit with
 2,547 outstanding research entries. See [the production check and
 correction](CLASSIC_INTERRUPTED_ADVANCE.md#when-permission-reopens-during-research).
 The isolated replay ran to minute 300 without a lost turn.
+
+## Replaying the four interrupted maps
+
+Repeat each affected mirror and both substitutions on the same
+PGO simulator with both policies corrected. These are separate
+diagnostics. Keep the original games and exclude each interrupted
+map as a whole from the corresponding strength comparison.
+In twelve games, the ten wins stayed with the same players and
+both unfinished games stayed open. All 535 interrupted turns
+disappeared. Timing and army size can still change substantially.
+
+| Seed | Change applied to both scripts | Interrupted turns before | After | Timing |
+| --- | --- | ---: | ---: | --- |
+| 60313 | Building census, trapped worker scan and shared port checks | 6 | 0 | Seat one substitution ended 46 seconds earlier |
+| 60409 | Shared port checks | 6 | 0 | All three ended 22 seconds earlier |
+| 60503 | Paid advance check | 13 | 0 | No change to finish times |
+| 60603 | Paid advance check | 510 | 0 | Mirror ended 34 minutes 49 seconds earlier |
+
+The [comparisons](results/classic_pace_budget_maps_checks.csv)
+also include three additional games on 60503 with only the
+port change. Those matched all commands, samples and checks,
+including the same 13 interruptions. The [corrected runs](results/classic_pace_budget_maps_results.csv)
+on that map changed only the age logic against the original
+policies. On 60313 the first command changed before the
+instruction limit, so the earlier finish cannot be attributed
+solely to the six recovered turns.
+
+On 60603 a second issue of the already paid Middle Ages order
+preceded 3,256 requests for Renaissance, 1,031 for Imperial and
+78 for Industrial. Each age was paid for once. The corrected
+mirror requested each of those three ages once. Renaissance
+arrived at 137:08 instead of 182:22. The two games against the
+other policy matched all commands and checks. The
+[age receipts](results/classic_pace_budget_maps_bills.csv)
+include every seat on 60503 and 60603. The causes and policy
+are in [the advance study](CLASSIC_INTERRUPTED_ADVANCE.md#when-permission-reopens-during-research).
