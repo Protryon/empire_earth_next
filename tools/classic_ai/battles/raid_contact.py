@@ -46,8 +46,26 @@ def panel():
                                    response="hunt", seat=p, facing=facing, start_epoch=age, raid=True)
 
 
-def schedule(remote=False):
-    cases = panel()
+def artillery_panel():
+    """Check a second field against guards with and without a battery."""
+    for name, attackers in PARTIES.items():
+        for share in (75, 100):
+            n = len(attackers) * share // 100
+            k = max(2, n // 7)
+            for arm, gun in (("pikes", None), ("catapults", s.GUN), ("trebuchets", T)):
+                guns = (gun,) * k if gun else ()
+                for escort in ("infantry", "combined"):
+                    line = (P,) if escort == "infantry" else (P, L, s.KNIGHT)
+                    guards = (line * n)[:n-len(guns)] + guns + ("citizen",) * 6
+                    for seat, seed, width in ((1, 2412, 8), (2, 2437, 11)):
+                        label = f"{name}_{arm}_{escort}_{share}"
+                        yield s.Battle(label, seed, attackers, guards, gap=16, width=width, response="hunt",
+                                       seat=seat, facing=1 if seat == 1 else -1,
+                                       start_epoch=6 if name == "battery" else 5, raid=True)
+
+
+def schedule(remote=False, artillery=False):
+    cases = artillery_panel() if artillery else panel()
     if remote:
         # Keep the first encounter fixed. Give both versions the
         # same extra ground to withdraw across after contact.
@@ -88,6 +106,8 @@ def withdrawal(lines, seat, size):
     if (sent != [size] or len(roster) != size or len(set(roster)) != size
             or max(len(fled), len(changed), len(back)) > 1):
         raise ValueError("expected one raiding party")
+    if fled and sum(count for (ms, _), count in moves.items() if ms == fled[0]) != 1:
+        raise ValueError("missing or duplicate move for the surviving raiders")
     if changed:
         ms, n = changed[0]
         if fled != [ms] or moves[ms, n] != 1 or not 0 < n < size:
@@ -96,8 +116,42 @@ def withdrawal(lines, seat, size):
                 left=changed[0][1] if changed else None, at_disband=next(iter(back), None))
 
 
-def compare(root, remote=False):
-    cases = schedule(remote)
+def delayed(lines, seat):
+    """One marker when the group first decides to keep fighting."""
+    seen = []
+    for line in lines:
+        fields = line.removeprefix("debugstring ").split()
+        if (fields and fields[0] == "EE-AI" and
+                fields[2:7] == [f"p{seat}", "next", "next.print", "classic_lua", "raid.hold"]):
+            seen.append(int(fields[1]))
+    if len(seen) > 1:
+        raise ValueError("duplicate hold decision")
+    return next(iter(seen), None)
+
+
+def validate_change(old, new, change, hold=False, defer=False):
+    if old["initial"] != new["initial"] or old["recalled_ms"] is not None:
+        raise ValueError("incorrect reference or deployment")
+    if hold and defer:
+        raise ValueError("choose one policy")
+    if defer:
+        if old["deferred_ms"] is not None or new["recalled_ms"] is not None or change != new["deferred_ms"]:
+            raise ValueError("a delayed withdrawal must explain the first different order")
+        if change is None:
+            if new["fled_ms"] != old["fled_ms"]:
+                raise ValueError("withdrawals disagree without an order change")
+        elif old["fled_ms"] != change or (new["fled_ms"] is not None and new["fled_ms"] <= change):
+            raise ValueError("the trial must postpone the original withdrawal")
+        return
+    if hold:
+        if new["fled_ms"] is not None or change != old["fled_ms"]:
+            raise ValueError("the first changed order must be the omitted withdrawal")
+    elif change != new["recalled_ms"]:
+        raise ValueError("the first changed order must be the early recall")
+
+
+def compare(root, remote=False, hold=False, defer=False, artillery=False):
+    cases = schedule(remote, artillery)
     actual = [s.Battle.read(row) for row in json.loads((root / "cases.json").read_text())]
     setup = json.loads((root / "setup.json").read_text())
     if actual != cases or setup["seconds"] != SECONDS:
@@ -113,12 +167,14 @@ def compare(root, remote=False):
             lines = (root / f"{j:05d}" / "trace").read_text().splitlines()
             orders.append(bombardment.activity(lines, b.seat)[0])
             records[j].update(withdrawal(lines, b.seat, len(b.attack)))
+            if defer:
+                records[j]["deferred_ms"] = delayed(lines, b.seat)
         old, new = records[i:i+2]
-        if old["initial"] != new["initial"] or old["recalled_ms"] is not None:
-            raise ValueError("incorrect reference or deployment")
         change = bombardment.difference(*orders)
-        if change != new["recalled_ms"]:
-            raise ValueError(f"first changed order at {change} inconsistent with recall in {i+1}")
+        try:
+            validate_change(old, new, change, hold, defer)
+        except ValueError as exc:
+            raise ValueError(f"raid {i+1} at {change}: {exc}") from exc
         old["changed"] = new["changed"] = change
     return records
 
@@ -127,12 +183,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)
     parser.add_argument("--score", type=Path)
+    policy = parser.add_mutually_exclusive_group()
+    policy.add_argument("--hold", action="store_true", help="check a trial that removes only the raid strength retreat")
+    policy.add_argument("--defer", action="store_true", help="check a trial that can postpone a strength retreat")
     parser.add_argument("--remote", action="store_true", help="send survivors 18 tiles beyond their starting line")
+    parser.add_argument("--artillery", action="store_true", help="use the second field with siege crews")
     args = parser.parse_args()
     if args.score:
-        score.csv_file(args.out, compare(args.score, args.remote))
+        score.csv_file(args.out, compare(args.score, args.remote, args.hold, args.defer, args.artillery))
     else:
-        args.out.write_text(json.dumps([g.record() for g in schedule(args.remote)]))
+        if args.hold or args.defer:
+            parser.error("a policy check requires --score")
+        args.out.write_text(json.dumps([g.record() for g in schedule(args.remote, args.artillery)]))
 
 
 if __name__ == "__main__":

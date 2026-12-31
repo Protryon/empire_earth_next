@@ -1,0 +1,35 @@
+diff --git data/ai/classic_lua/purchasing.lua data/ai/classic_lua/purchasing.lua
+index fcf31e0b7b..03402e23f9 100644
+--- data/ai/classic_lua/purchasing.lua
++++ data/ai/classic_lua/purchasing.lua
+@@ -2164,6 +2164,30 @@ end
+ function P.reconcile(view, memory, groups, siege, defending)
+     local um = U.state(memory)
+     if view.gun_infantry then modernize(view, memory, groups, um) end
++    -- A Knight and a Cataphract use the same food, gold and stable.
++    -- Give the paid Cataphracts places before changing open requests.
++    if view.era == ERA.middle then
++        local old, new = "cav05_cataphract", "cav06_knight"
++        local t = U.class_tech(view, new)
++        if t and t.producible and not t.obsolete then
++            local held, changed = U.production(view, old), 0
++            for _, g in ipairs(groups) do
++                for _, slot in ipairs(g.slots or {}) do
++                    if slot.c == old then
++                        if held > 0 then
++                            held = held - 1
++                        else
++                            slot.c = new
++                            changed = changed + 1
++                        end
++                    end
++                end
++            end
++            if changed > 0 then
++                print(string.format("classic_lua army.knights slots=%d", changed))
++            end
++        end
++    end
+     -- Renew the formation's request before subtracting its paid units
+     -- and repricing its unpaid orders. Leave the mission intact.
+     local renewed

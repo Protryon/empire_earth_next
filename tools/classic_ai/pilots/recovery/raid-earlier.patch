@@ -1,0 +1,82 @@
+diff --git data/ai/lib/groups.lua data/ai/lib/groups.lua
+index a589448c7e..8efdfc930a 100644
+--- data/ai/lib/groups.lua
++++ data/ai/lib/groups.lua
+@@ -1232,6 +1232,58 @@ local function rear_guard(g, recs, cands, view)
+     return true
+ end
+
++-- A raid can lose its front while the rest are still approaching.
++-- Compare soldiers close enough to fight, including ranged support.
++local function in_contact(units, others)
++    local active = {}
++    for _, u in ipairs(units) do
++        local radius = math.max(M.RAID_SOLDIER, (u.range or 0)//100 + 1)
++        for _, foe in ipairs(others) do
++            if near(u.x, u.y, foe.x, foe.y, radius) then
++                active[#active+1] = u
++                break
++            end
++        end
++    end
++    return active
++end
++
++-- Compare sustained fire against the force in sight. A Basilisk
++-- typically fires once while a Pikeman can strike four times.
++-- ai.class estimates reload in ms with our own upgrades.
++local function field_power(active, opposition)
++    local total, bonus = 0, {}
++    for _, u in ipairs(active) do
++        local factor = bonus[u.type]
++        if not factor then
++            local weight, known = 0, {}
++            for _, t in ipairs(opposition) do
++                known[t.type] = known[t.type] or ai.damage(u.type, t.type)
++                weight = weight + known[t.type]
++            end
++            local weapon = ai.class(u.type)
++            local reload = weapon and weapon.reload or 0
++            factor = weight * 2000 // (#opposition * (reload > 0 and reload or 2000))
++            bonus[u.type] = factor
++        end
++        total = total + u.hp * (u.attack or 0) * factor
++    end
++    return total
++end
++
++local function losing_contact(g, recs, foes)
++    if not foes or #foes < 3 then return false end
++    local front, enemy = in_contact(recs, foes), in_contact(foes, recs)
++    -- A skirmish involving only a straggler should not recall
++    -- the rest of the raid from a productive attack.
++    if #enemy < 3 or #front * 2 < #recs then return false end
++    local own, threat = field_power(front, foes), field_power(enemy, recs)
++    if threat <= own then return false end
++    print(string.format("classic_lua raid.break id=%d sent=%d left=%d front=%d foes=%d power=%d threat=%d",
++        g.id, g.raid_n, #g.units, #front, #enemy, own, threat))
++    return true
++end
++
+ -- one group's step
+ local function group_step(g, view, mem, full_post, siege, eligible)
+     if g.sea or g.air or g.crossing or g.mission == 3 then eligible = nil end
+@@ -1280,13 +1332,17 @@ local function group_step(g, view, mem, full_post, siege, eligible)
+     if g.task == "raid" and home_x >= 0 then
+         local foes = ai.seen{enemy = true, armed = true, near = {cx, cy, 10}}
+         local enemy = 0
++        local assess = siege and ai.damage and g.raid_n and view.era and view.era >= ERA.bronze
++            and view.era <= ERA.industrial and g.raid_n - #g.units >= 3 and 5 * #g.units <= 4 * g.raid_n
++        local soldiers = assess and {} or nil
+         for _, id in ipairs(foes) do
+             local u = ai.unit(id)
+             if u ~= nil and (u.category == "soldier" or u.category == "building") then
+                 enemy = enemy + u.hp * (u.attack or 0)
++                if soldiers and u.category == "soldier" then soldiers[#soldiers+1] = u end
+             end
+         end
+-        if enemy * 2 > str * 3 then
++        if enemy * 2 > str * 3 or losing_contact(g, recs, soldiers) then
+             g.task = "retreat"
+             g.x, g.y = home_x, home_y
+             g.way_t = 0

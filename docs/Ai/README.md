@@ -63,6 +63,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Separate solo charges from reinforcements and replay a siege under heavy escort](CLASSIC_SCREENED_SIEGE.md).
 * [Buy two riders to protect a town when enemy artillery arrives](CLASSIC_SIEGE_RELIEF.md).
 * [Replay battles, compare counters and keep surviving Catapults firing on one wall](CLASSIC_BATTLES.md).
+* [Compare actual raid rosters, available reserves and the cost of returning to town](CLASSIC_RAID_ROSTERS.md).
 * [Which tactics from the Age of AI port and upstream could help Classic?](CLASSIC_AGE_OF_AI_TACTICS.md)
 * [Choose a town reserve against scouted siege escorts at a fixed price](CLASSIC_RESERVE_CHOICE.md).
 * [When should Sampsons and their escort stay under tower fire?](CLASSIC_SAMPSONS.md)
@@ -154,6 +155,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Protect a working frontier mine before claiming new metal](CLASSIC_FRONTIER_TOWERS.md).
 * [Compare three ways to pay for Pikemen during the Middle Ages](CLASSIC_PIKE_RESERVE.md).
 * [Pay requested defenders during an age purchase when a town is losing its army](CLASSIC_EMERGENCY_RECRUITS.md).
+* [Rebuild a Copper guard with the producer that survived](CLASSIC_COPPER_GUARD.md).
 * [Measure the response to artillery that kills workers beyond the normal guard radius](CLASSIC_WORKER_BATTERIES.md).
 * [Use a nearby patrol or waiting formation when a worker is hit](CLASSIC_WORKER_RELIEF.md).
 * [Follow a siege column to a worked enemy mine and measure who collects the metal](CLASSIC_MINE_COLUMNS.md).
