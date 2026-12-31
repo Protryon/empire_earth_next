@@ -123,3 +123,13 @@ the emergency to understand that part of the defeat.
 As in the [original comparison](CLASSIC_GAME_8.md), the last defense
 row for each seat combines the two preceding windows. The `built`
 and `staffed` counts in the economy file refer to farm plots.
+
+### Worker accounting
+
+Training orders use full class names, including the boat's era.
+The death records usually use `boat` or `citizen`. The first order
+count treated full fishing-boat class names as military. Use the
+[worker classification](../../tools/classic_ai/exchange.py) on both
+forms. Include the generic boat label in the separate by-attacker
+count. The revised order and boat columns leave the six selections,
+land citizen losses and military exchange unchanged.
