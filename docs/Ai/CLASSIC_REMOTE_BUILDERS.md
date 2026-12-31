@@ -266,3 +266,55 @@ See [games](results/classic_pace_builders_fresh_games.csv),
 [matched clocks](results/classic_pace_builders_fresh_effects.csv),
 [map summaries](results/classic_pace_builders_fresh_summary.csv)
 and [outcomes](results/classic_pace_builders_fresh_outcomes.csv).
+
+## When did the worker come under fire?
+
+The last construction order may have been minutes before the first
+hit. Add `--per-death` to `--foundations`. In a casualty record,
+`site.id` is the target of that order. `foundation` is the original
+accepted build credited with that death, including work on any
+intermediate tower upgrade. This preserves the ID that can be
+matched to damage on the building at the time of the order.
+
+On [the paired clocks](results/classic_pace_contact_matched.csv),
+count a job as prompt if first contact with the worker followed
+the order by at most 30 seconds. Recent damage means a hit on
+that target ID less than 30 seconds before the order. These are
+diagnostic windows. No timer was added to dispatch. The first
+comparison uses all 48 seats from the registered panel.
+
+| Worker deaths with a building order | Previous | Candidate |
+| --- | ---: | ---: |
+| All linked | 578 | 467 |
+| Repair was last | 357 | 303 |
+| Reported building at contact | 265 | 217 |
+| Contact within 30 seconds | 122 | 118 |
+| Contact within 60 seconds | 242 | 218 |
+| Target had recent damage | 70 | 81 |
+| Recent damage and prompt contact | 24 | 33 |
+| Of those, at a guard tower | 10 | 16 |
+
+Most of the reduction came from workers first hit more than a minute
+after the order. The overall change was −2.31 per seat, with map
+median −1.5 and a range of −2.85 to −1.85 when leaving out one map.
+For prompt contact the change was −0.08 and the median zero.
+The narrower case of repairing under fire got worse. Inspect whether
+those repairs kept a tower alive before suppressing them.
+
+The second comparison replays six selected seats on the newer
+policy. Replace `95f159311c` with `0b361fca34` against `fa18467cc0`.
+Builder deaths rose from 84 to 110, prompt contact from 19 to 36,
+and the overlap with recent damage from seven to ten. At 56718 P2
+alone the prompt count went from six to 26. Orders from minute
+200 on accounted for four and 25 of those respectively. On the
+other five seats prompt deaths fell from 13 to ten. The six seats
+averaged +7,055 in military exchange, median +7,355. Civilian
+combat deaths rose by 191 in total, including +228 at 56723 P1.
+The worst overall worker loss and the worst construction loss
+occurred in different games.
+
+The table also gives `burning` for prompt contact with a hit on
+the building in the preceding five seconds, and `done` for linked
+deaths on buildings recorded as complete at their later loss.
+That status cannot tell us whether the building was already
+complete when the citizen was sent.
