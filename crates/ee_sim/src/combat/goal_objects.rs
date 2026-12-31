@@ -319,7 +319,7 @@ impl GroundGoal {
         GoalRecord::in_world(w, goal).ground()
     }
 
-    pub(super) fn point(self) -> ee_base::math::types::Ge3DPoint {
+    pub(crate) fn point(self) -> ee_base::math::types::Ge3DPoint {
         let [x, y, z] = self.target.map(f32::from_bits);
         ee_base::math::types::Ge3DPoint { x, y, z }
     }

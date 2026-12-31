@@ -589,11 +589,15 @@ pub fn path_to(
             continue;
         };
         host.group_keep_mobile(group, sim_world);
+        // A click faces the way from the group to it. By the time a Shift
+        // order runs the group comes from its last waypoint instead. Only a
+        // drag names the facing itself.
+        let leg = if o.queued && !o.rotating { host.queued_heading(group, [x, y], sim_world) } else { None };
         let spec = EeGoalSpec::Location {
             point: [x, y, z],
             forced: o.forced,
             rotating: o.rotating,
-            facing: o.facing,
+            facing: leg.unwrap_or(o.facing),
             group_movement: o.group_movement,
         };
         let goal = host.goal_new(&spec, sim_world);
