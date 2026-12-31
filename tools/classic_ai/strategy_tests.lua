@@ -383,4 +383,65 @@ do
         assert(calls == 3 and freed == 3)
     end
 end
+-- Complete the first field army from the pool only if the entire
+-- group can depart and the healthy local guard still covers home.
+do
+    local function ids(lo, hi)
+        local out = {}
+        for i=lo,hi do out[#out+1]=i end
+        return out
+    end
+    local gun = "gun_siege04_catapult"
+    local g = {id=1, role="army", mission=2, phase="wait", state="arrived", units=ids(1,21),
+        minimum=12, march_size=30, slots={{c="inf04_phalanx"}}}
+    local pool = {id=2, role="pool", units=ids(101,110), aims={}}
+    local guard = {id=3, role="army", mission=1, units=ids(111,122), aims={}}
+    local a = {groups={g,pool,guard}}
+    local view = {time=100, era=ERA.bronze, population_cap=600, town_x=10, town_y=10}
+    local m = {spears=true, t={personality={demand_split=true}},dispatch={time=100},army=a}
+    local guns, healthy, alarm, forwarded, injured, hidden, calls = 2, 122, false, false, false, false, 0
+    function ai.me() return 1 end
+    function ai.seen() return alarm and {700} or {} end
+    function ai.get(units)
+        local z = {id={},player={},type={},inside={},x={},y={},attack={},hp={},hp_max={},action={}}
+        for i,id in ipairs(units) do
+            z.id[i],z.player[i] = id,1
+            z.type[i] = id <= guns and gun or "inf04_phalanx"
+            z.inside[i] = hidden and id == 2 and 987 or nil
+            z.x[i],z.y[i] = id>healthy and 31 or 30,10
+            z.hp[i],z.hp_max[i],z.attack[i] = injured and id==105 and 49 or 50,100,10
+            z.action[i] = id==101 and "attack" or "idle"
+        end
+        return z
+    end
+    local reserve_gun = false
+    function A.push_candidates()
+        local list,classes=ids(101,122),{}
+        for i,id in ipairs(list) do classes[i]=reserve_gun and id==110 and gun or "inf04_phalanx" end
+        return list,{},classes,forwarded and {[99]=101} or nil
+    end
+    function ai.take(t)
+        calls = calls + 1
+        assert(#t==9 and t[1]==102 and t[9]==110)
+    end
+    local function blocked()
+        S.complete_column(view,m,a)
+        assert(calls==0 and #pool.units==10 and #g.units==21)
+    end
+    m.dispatch.alert=110; blocked(); m.dispatch.alert=nil
+    alarm=true; blocked(); alarm=false
+    g.state="fighting"; blocked(); g.state="arrived"
+    guns=1; blocked(); guns=2
+    hidden=true; blocked(); hidden=false
+    healthy=120; blocked(); healthy=122
+    reserve_gun=true; blocked(); reserve_gun=false
+    injured=true; blocked(); injured=false
+    forwarded=true; blocked(); forwarded=false
+    guard.mission,guard.phase=2,"task"; blocked(); guard.mission=1
+    S.complete_column(view,m,a)
+    assert(calls==1 and #g.units==30 and #pool.units==1 and pool.units[1]==101)
+    assert(#guard.units==12 and #g.slots==1, "preserve assignments for the muster")
+    S.complete_column(view,m,a)
+    assert(calls==1)
+end
 print("Classic target selection, combat scheduling, home alert and recovery passed")
