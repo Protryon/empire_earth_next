@@ -115,8 +115,9 @@ There is no aim to stay compatible with the original's data files, saved games o
 Random maps support **16 players** on desktop and in the browser. Try **Huge** or **Gigantic** and
 raise the **Game Unit Limit** to give each player room to grow.
 
-- In **Single Player > Play Random Map**, use **Players 1–8** and **Players 9–16** to set up to
-  15 computer opponents. Click your color swatch to change it. Computers get the remaining colors.
+- In **Single Player > Play Random Map**, all 16 slots are visible at once. Change **Closed** to
+  **Computer** to play against up to 15 opponents. Click your color swatch to choose a color.
+  Computers get the remaining colors.
 - In **Multiplayer**, leave seats open for friends or set them to computer players on either page.
   Desktop LAN and Internet hosts can choose 16 player seats, or 8 with room for observers.
   [Browser crossplay](tools/wasm/README.md#play-another-browser-or-desktop-player) supports

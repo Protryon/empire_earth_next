@@ -548,7 +548,7 @@ fn audit_every_screen(
     a.screen("settings", s.view::<AuditR>(SIZE), 10);
     a.audited += 1;
 
-    // 4. random_map (real English string-table texts + 8 player slots + 10 combos + 5 checkboxes)
+    // 4. random_map (real English string-table texts + 16 player slots + 10 combos + 5 checkboxes)
     let s =
         random_map::RandomMap::new(random_map::Assets::synthetic(), random_map::Snapshot::read(&mut *host, sim_world));
     a.screen("random_map", s.view::<AuditR>(SIZE), 15);
