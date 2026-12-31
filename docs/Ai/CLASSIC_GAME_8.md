@@ -530,3 +530,6 @@ standing orders, `under` the subset with fewer than eight troops.
 under the final ID, including all classes. Earlier IDs can change
 on upgrade. `order_gold` lists nominal training costs for the five
 largest users of gold. Deposits and reserves use actual amounts.
+
+[Give Red foot archers in the emergency](CLASSIC_HOME_ARCHERS.md#red-on-the-game-eight-map)
+to compare the damage in the same town from 113:10 onward.
