@@ -329,8 +329,8 @@ end
 local TOWN_REACH2 = 256
 
 -- the clustering of a list of buildings (ids, and cols with x, y, type)
-local function cluster_towns(ids, cols)
-    local out = {}
+local function cluster_towns(ids, cols, watch)
+    local out, site = {}, nil
     for k = 1, #ids do
         local x, y = cols.x[k], cols.y[k]
         local ty = cols.type[k]
@@ -348,19 +348,22 @@ local function cluster_towns(ids, cols)
                             joined.t, joined.b = math.min(joined.t, tw.t), math.max(joined.b, tw.b)
                             joined.value = joined.value + tw.value
                             joined.id = math.min(joined.id, tw.id)
+                            if tw == site then site = joined end
                             tw.dead = true
                         end
                     end
                 end
             end
             if joined == nil then
-                out[#out + 1] = {id = ids[k], l = x, r = x, t = y, b = y, value = 1}
+                joined = {id = ids[k], l = x, r = x, t = y, b = y, value = 1}
+                out[#out + 1] = joined
             else
                 joined.l, joined.r = math.min(joined.l, x), math.max(joined.r, x)
                 joined.t, joined.b = math.min(joined.t, y), math.max(joined.b, y)
                 joined.value = joined.value + 1
                 joined.id = math.min(joined.id, ids[k])
             end
+            if watch == ids[k] then site = joined end
         end
     end
     local keep = {}
@@ -371,7 +374,7 @@ local function cluster_towns(ids, cols)
         end
     end
     table.sort(keep, function(p, q) return p.id < q.id end)
-    return keep
+    return keep, site
 end
 
 local function towns()
@@ -4287,10 +4290,41 @@ local function note_deaths(view, memory, events)
     end
 end
 
+-- Towns are keyed by their lowest building ID. Upgrading that building
+-- can leave the same post under another key (often a different building).
+-- Follow the replacement through the actual cluster, never a nearby town.
+function M.repost(memory, old, new)
+    local a = memory.army
+    local pk = a and a.packages and a.packages[old]
+    if not pk or not new then return end
+    local u = ai.unit(new)
+    if not u then return end
+    local ids = ai.units{category = "building"}
+    local _, tw = cluster_towns(ids, ai.get(ids, {"x", "y", "type"}), u.id)
+    if not tw or tw.id == old then return end
+    local target = a.packages[tw.id]
+    a.packages[old] = nil
+    if not target then
+        pk.town = tw.id
+        a.packages[tw.id] = pk
+    end
+    for _, id in ipairs(pk.groups) do
+        if target then target.groups[#target.groups + 1] = id end
+        local g = a.groups[id]
+        if g and g.pkg == old then
+            g.pkg = tw.id
+            if g.task_town == old then g.task_town = tw.id end
+        end
+    end
+    print(string.format("classic_lua army.repost old=%d new=%d town=%d groups=%d", old, u.id, tw.id, #pk.groups))
+end
+
 function M.on_events(view, memory, events)
     note_deaths(view, memory, events)
     for _, e in ipairs(events) do
-        if e.kind == "flare" then
+        if e.kind == "swapped" then
+            M.repost(memory, e.unit, e.new)
+        elseif e.kind == "flare" then
             -- FlareReceived: an ally's flare, CombatManager::Attack at its tile with every kind and a new group
             M.attack_at(view, memory, e.x, e.y, {land = true, air = true, sea = true, space = true, allow_new = true,
                                                  why = "flare"})
