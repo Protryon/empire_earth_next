@@ -118,6 +118,73 @@ def released(lines, seat, end=None, *, all_handoffs=False):
         yield row
 
 
+def held(lines, seat, end=None):
+    """Track the explicit roster for two minutes from the decision to keep control."""
+    reports = []
+    active = []
+    last = 0
+    for line in lines:
+        event = raid.worker_orders.EVENT.match(line)
+        if not event:
+            continue
+        ms = int(event[1])
+        if end is not None and ms > end:
+            continue
+        last = max(last, ms)
+        if int(event[2]) != seat:
+            continue
+        verb = event[4]
+        note = verb == "next.print"
+        body = event[5].partition(" | ")[0].removeprefix("classic_lua ")
+        if note:
+            if not body.startswith(MESSAGES + ("cover.sent ",)):
+                continue
+        elif verb not in ("unit.death", "next.death"):
+            continue
+        d = raid.game_log.kv(body)
+        active = [item for item in active if ms - item[0].at <= WINDOW]
+        if note and body.startswith("cover.sent "):
+            if not active or active[-1][0].group != d["id"]:
+                party = raid.Party(ms, d, "")
+                row = dict(seat=seat, group=party.group, age=party.phase, held_ms=ms,
+                           held=party.expected, released_ms=None, back=None, lost=0,
+                           before_release=0, after_release=0, after_raid=0, towers=0)
+                active.append((party, row, set(), set()))
+                reports.append((party, row))
+            active[-1][0].add(ms, d)
+            active[-1][2].update(d["members"].split(","))
+            continue
+        for party, row, live, reused in active:
+            if note and body.startswith(("party.swap ", "army.swap ", "push.swap ")):
+                for ids in (live, reused):
+                    if d["old"] in ids:
+                        ids.remove(d["old"])
+                        ids.add(d["new"])
+            elif note and body.startswith("party.sent "):
+                reused.update(live.intersection(d["members"].split(",")))
+            elif note and body.startswith("army.raid done "):
+                if row["released_ms"] is None and row["held_ms"] >= ms - int(d["ms"]):
+                    row.update(released_ms=ms, back=int(d["back"]))
+            elif not note and d.get("id") in live:
+                live.remove(d["id"])
+                owner, _, source = d.get("killer", "").partition(":")
+                if owner.isdecimal() and int(owner) not in (0, seat):
+                    row["lost"] += 1
+                    row["towers"] += source.startswith("b_guard_tower")
+                    if d["id"] in reused:
+                        row["after_raid"] += 1
+                    elif row["released_ms"] is None:
+                        row["before_release"] += 1
+                    else:
+                        row["after_release"] += 1
+
+    for party, row in reports:
+        if len(party.members) != party.expected:
+            raise ValueError(f"incomplete held roster at {party.at}")
+        row["observed_ms"] = min(WINDOW, (last if end is None else end) - party.at)
+        yield row
+
+
 def death(row, seat, ms, fields):
     owner, _, source = fields.get("killer", "").partition(":")
     if owner.isdecimal() and int(owner) not in (0, seat):
@@ -132,12 +199,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("log", type=Path)
     parser.add_argument("seat", type=int)
-    parser.add_argument("--all-handoffs", action="store_true",
-                        help="also follow parties disbanded without a withdrawal and include the reason")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--all-handoffs", action="store_true",
+                      help="also follow parties disbanded without a withdrawal and include the reason")
+    mode.add_argument("--holds", action="store_true",
+                      help="follow the explicit cover.sent roster from an extended withdrawal")
     args = parser.parse_args()
     with args.log.open(encoding="latin1") as stream:
         writer = None
-        for row in released(stream, args.seat, all_handoffs=args.all_handoffs):
+        rows = (held(stream, args.seat) if args.holds else
+                released(stream, args.seat, all_handoffs=args.all_handoffs))
+        for row in rows:
             if writer is None:
                 writer = csv.DictWriter(sys.stdout, fieldnames=list(row))
                 writer.writeheader()

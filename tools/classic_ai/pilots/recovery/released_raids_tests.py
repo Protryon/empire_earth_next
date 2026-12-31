@@ -4,7 +4,7 @@ from pathlib import Path
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from released_raids import released
+from released_raids import held, released
 
 
 def note(ms, body):
@@ -25,6 +25,47 @@ def origin():
 
 def done(n=2):
     return note(30, f"army.raid done ms=20 sent=2 back={n} task=retreat why=fled")
+
+
+class HeldRaidTests(unittest.TestCase):
+    def test_death_before_release_and_after_raid(self):
+        events = origin() + [
+            note(23, "cover.sent id=4 n=2 phase=5 members=60"),
+            note(23, "cover.sent id=4 n=2 phase=5 members=61"),
+            loss(24, 60), done(1),
+            note(30, "party.sent id=5 n=1 phase=5 members=61"),
+            note(31, "party.swap old=61 new=81"),
+            loss(33, 61), loss(33, 81)]
+        row, = held(events, 3, end=150000)
+        self.assertEqual((row["held_ms"], row["released_ms"], row["back"]), (23, 30, 1))
+        self.assertEqual((row["lost"], row["towers"], row["held"]), (2, 2, 2))
+        self.assertEqual((row["before_release"], row["after_release"], row["after_raid"]), (1, 0, 1))
+        self.assertEqual(row["observed_ms"], 120000)
+
+    def test_short_log_and_second_party(self):
+        events = [note(23, "cover.sent id=4 n=1 phase=5 members=60"),
+                  done(1), note(41, "cover.sent id=7 n=2 phase=6 members=61,77"),
+                  loss(42, 60), loss(44, 61, "0:animal"), loss(45, 77)]
+        first, second = held(events, 3)
+        self.assertEqual((first["lost"], first["after_release"]), (1, 1))
+        self.assertEqual((second["lost"], second["before_release"]), (1, 1))
+        self.assertEqual(second["observed_ms"], 4)
+        self.assertIsNone(second["released_ms"])
+        self.assertEqual(list(held(events, 2)), [])
+        self.assertEqual(list(held(origin() + [done()], 3)), [])
+
+    def test_missing_or_repeated_member(self):
+        event = note(23, "cover.sent id=4 n=2 phase=5 members=60")
+        for events in ([event], [event, event]):
+            with self.assertRaises(ValueError):
+                list(held(events, 3))
+
+    def test_elapsed_limit_and_timestamp_boundary(self):
+        events = [note(50, "cover.sent id=5 n=3 phase=5 members=60,61,62"),
+                  loss(120050, 61), loss(120051, 60), loss(120052, 62)]
+        row, = held(events, 3)
+        self.assertEqual(row["lost"], 1)
+        self.assertEqual(next(held(events, 3, end=120049))["lost"], 0)
 
 
 class ReleasedRaidTests(unittest.TestCase):

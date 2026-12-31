@@ -4485,6 +4485,7 @@ function M.follow_raid(view, memory, g)
             if far and (not g.direct_home_t or g.direct_home_t > view.time) then
                 g.direct_home_t, g.way_t = view.time, 0
                 print(string.format("classic_lua raid.hold id=%d n=%d at=%d,%d", g.id, #g.units, g.cx, g.cy))
+                log_members(g, view.epoch or view.era or 0, "cover")
             end
             return
         end
