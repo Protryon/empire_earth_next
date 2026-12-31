@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Pay for Pikemen from recent deliveries](CLASSIC_PIKEMEN.md) | `eb72ba62aa` | For 49 Phalanxes already on the march, 25,222 → 48,358 damage. Median 26 seconds later to Renaissance. | Default with eight or more convertible infantry. No queue change. |
 | [Fund two or more Trebuchets](CLASSIC_TREBUCHETS.md) | `42edf84a83` | 13 full-price payments across 14 selected games. Earlier conversions, better final exchange in 12 changed games, two long Renaissance delays. | Default in Middle Ages when one minute covers the gold. Fresh games pending. |
 | [Blocked routes under naval fire](CLASSIC_TURN_BUDGET.md#blocked-coastal-crews-on-low-60616) | `07b7116d85` | Two interrupted replays recovered. In one decision the withdrawal phase checked 37 paths instead of 1,071. | Default. Recheck every review. |
 | [Withdraw the exposed gun](CLASSIC_TOWER_FIRE.md) | `e09c8e0a20` | Three fewer guns lost in 19 selected pairs. One extra tower in two changed campaign attacks. | Default for batteries losing the exchange. Whole-game evidence mixed. |

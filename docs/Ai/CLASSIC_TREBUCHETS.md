@@ -212,3 +212,16 @@ wins more games. The fresh comparison covers that question.
   and [individual orders](results/classic_pace_trebuchets_orders.csv)
 * [Gun histories on both policies](results/classic_pace_trebuchets_guns.csv)
   and [matched economy and army observations](results/classic_pace_trebuchets_effects.csv)
+
+### Extending the late Renaissance case
+
+Repeat 60816 P2 with only a longer time limit. All 11,246 state
+checks and 19,145 recorded commands and samples matched through
+minute 160. The two versions then [both lost](results/classic_pace_pikemen_long.csv).
+The original lost at 10,173,191 ms. The earlier payment kept the
+town in the game to 10,708,421 ms, another 8 minutes 55 seconds.
+At 7,876,547 ms the trial dispatched one more column of 30 troops. Neither side of the comparison had a standing army
+left by the original loss. The
+[extended window](results/classic_pace_pikemen_long_towns.csv)
+is a follow-up to the original paired table. It does not change the
+fixed endpoint used above.

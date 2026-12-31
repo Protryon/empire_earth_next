@@ -284,3 +284,40 @@ turn finished 2,560.725 seconds sooner. The clean control still ended
 at exactly 12,077,276 ms. Exclude this map from the original Low
 comparison and keep its repair separate. The recovery measures a
 failure in the shared economy and defense code.
+
+## Two additional interrupted maps
+
+We kept the following corrections out of their original comparisons.
+See the [eight complete reruns](results/classic_pace_interruptions_games.csv)
+and [research histories](results/classic_pace_interruptions_ages.csv).
+
+* **60319, home relief.** In the first switched seat the old policy
+  issued the age 12 request 1,882 times and age 13 another 25 times.
+  Only one payment for each was accepted. The turn failed twice.
+  Repeating all three games with the
+  [existing order fix](CLASSIC_INTERRUPTED_ADVANCE.md) on each policy
+  cleared the errors. The two clean games matched throughout. The
+  affected game stayed unfinished at minute 300. The new game issued
+  one request for each age. Age 12 arrived 480 seconds later and the
+  next request did not get paid. A training command changed at
+  14,412,680 ms, before the repeated age orders or the failure at
+  16,421,588 ms. This comparison cannot isolate the effect of the
+  duplicate requests on the later economy.
+* **61010, release comparison.** Apply the earlier Space Age building
+  and worker search changes to `2b8e411853`. They are already in
+  `3098eb7f38`. Leave the fixed opponent alone. The interrupted game
+  matched 19,056 checks and 35,086 commands before the first error
+  at 16,278,461 ms. The replay removed 19 errors. The earlier release
+  won as player two in a game that previously timed out. Both games
+  against the fixed opponent and the second switched seat reproduced
+  exactly. The previous-policy mirror timed out both times but
+  diverged at 13,513,391 ms. Two move commands for groups of 38 and
+  one switched order across successive reviews. Group processing
+  uses a soft 55% instruction threshold, so even changing the work
+  done before the group review can affect scheduling. That is one
+  possible explanation for the swap.
+
+All 21 interruptions cleared. These repairs show why an unchanged
+winner is insufficient to establish identical play and why the
+[release comparison](CLASSIC_RELEASE_COLUMNS.md) keeps the map
+outside the original sample.
