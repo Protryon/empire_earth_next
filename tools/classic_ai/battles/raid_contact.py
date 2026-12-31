@@ -88,6 +88,8 @@ def withdrawal(lines, seat, size):
     if (sent != [size] or len(roster) != size or len(set(roster)) != size
             or max(len(fled), len(changed), len(back)) > 1):
         raise ValueError("expected one raiding party")
+    if fled and sum(count for (ms, _), count in moves.items() if ms == fled[0]) != 1:
+        raise ValueError("missing or duplicate move for the surviving raiders")
     if changed:
         ms, n = changed[0]
         if fled != [ms] or moves[ms, n] != 1 or not 0 < n < size:
@@ -96,7 +98,17 @@ def withdrawal(lines, seat, size):
                 left=changed[0][1] if changed else None, at_disband=next(iter(back), None))
 
 
-def compare(root, remote=False):
+def validate_change(old, new, change, hold):
+    if old["initial"] != new["initial"] or old["recalled_ms"] is not None:
+        raise ValueError("incorrect reference or deployment")
+    if hold:
+        if new["fled_ms"] is not None or change != old["fled_ms"]:
+            raise ValueError("the first changed order must be the omitted withdrawal")
+    elif change != new["recalled_ms"]:
+        raise ValueError("the first changed order must be the early recall")
+
+
+def compare(root, remote=False, hold=False):
     cases = schedule(remote)
     actual = [s.Battle.read(row) for row in json.loads((root / "cases.json").read_text())]
     setup = json.loads((root / "setup.json").read_text())
@@ -114,11 +126,11 @@ def compare(root, remote=False):
             orders.append(bombardment.activity(lines, b.seat)[0])
             records[j].update(withdrawal(lines, b.seat, len(b.attack)))
         old, new = records[i:i+2]
-        if old["initial"] != new["initial"] or old["recalled_ms"] is not None:
-            raise ValueError("incorrect reference or deployment")
         change = bombardment.difference(*orders)
-        if change != new["recalled_ms"]:
-            raise ValueError(f"first changed order at {change} inconsistent with recall in {i+1}")
+        try:
+            validate_change(old, new, change, hold)
+        except ValueError as exc:
+            raise ValueError(f"raid {i+1} at {change}: {exc}") from exc
         old["changed"] = new["changed"] = change
     return records
 
@@ -127,11 +139,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)
     parser.add_argument("--score", type=Path)
+    parser.add_argument("--hold", action="store_true", help="check a trial that removes only the raid strength retreat")
     parser.add_argument("--remote", action="store_true", help="send survivors 18 tiles beyond their starting line")
     args = parser.parse_args()
     if args.score:
-        score.csv_file(args.out, compare(args.score, args.remote))
+        score.csv_file(args.out, compare(args.score, args.remote, args.hold))
     else:
+        if args.hold:
+            parser.error("--hold requires --score")
         args.out.write_text(json.dumps([g.record() for g in schedule(args.remote)]))
 
 

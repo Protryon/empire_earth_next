@@ -85,3 +85,19 @@ class ContactTests(unittest.TestCase):
                     START + [DEATH, BREAK, FLEE, FLEE, MOVE]]:
             with self.assertRaises(ValueError):
                 r.withdrawal(log, 1, 4)
+
+    def test_measuring_omitted_withdrawal(self):
+        base = dict(initial="deployment", **r.withdrawal(START + [DEATH, FLEE, MOVE], 1, 4))
+        held = dict(initial="deployment", **r.withdrawal(START + [DEATH], 1, 4))
+        r.validate_change(base, held, 200, hold=True)
+        r.validate_change(held, held, None, hold=True)
+        for after, ms in [(base, 200), (held, None), (held, 199), (dict(held, initial="other"), 200)]:
+            with self.subTest(after=after, ms=ms), self.assertRaises(ValueError):
+                r.validate_change(base, after, ms, hold=True)
+        with self.assertRaises(ValueError):
+            r.validate_change(base, held, 200, hold=False)
+
+    def test_original_withdrawal_also_requires_one_move(self):
+        for log in [[], [MOVE, MOVE], [MOVE.replace("ok", "blocked")]]:
+            with self.subTest(moves=log), self.assertRaises(ValueError):
+                r.withdrawal(START + [DEATH, FLEE] + log, 1, 4)
