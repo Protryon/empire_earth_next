@@ -202,3 +202,26 @@ identified by the training building, including replacements.
 [Seat comparisons](results/classic_pace_second_range_effects.csv) ·
 [Map statistics](results/classic_pace_second_range_summary.csv) ·
 [Outcomes](results/classic_pace_second_range_outcomes.csv)
+
+## Keep paying while the second range is requested
+
+Tried removing the four-order restriction on the same six diagnostic
+starts through 120 minutes. Keep the second range request. This
+makes it possible to pay for as many archers as before at the first
+range. Hold the opening and the opponent fixed.
+
+The sum of the six peak loads fell only from 4,294 to 4,180 listed
+seconds. Across these games the AI had 37 sites instead of 33, but
+only 24 took an order, down from 26. Ten were unused over the
+measured exposure window, up from seven. Range orders fell from
+389 to 375. The army grew on two starts, shrank on two and tied on
+two. The two declines were large, 72 on 58601 P1 and 38 on 58619 P2.
+Deposits used fell a median 2,407.5 and mean 3,488 per seat.
+Civilian combat deaths fell a median 0.5 and mean 3.8.
+The five unfinished pairs and one pair of losses give no evidence
+of a better finish. Leave the normal training rule in place. Check
+when the new building can actually take the next paid order before
+adding construction to the queue.
+
+[Training sites](results/classic_pace_pay_range_orders.csv) ·
+[Matched games](results/classic_pace_pay_range_games.csv)

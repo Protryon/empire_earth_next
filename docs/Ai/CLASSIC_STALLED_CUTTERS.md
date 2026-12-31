@@ -82,3 +82,18 @@ of win rate. The changes in the released script also include the
   measure from the last common snapshot before the order. Event
   counts use the exact order time.
 * [Long match and common endpoint](results/classic_pace_stranded_tree_end.csv)
+
+## Check with the new guard in place
+
+On the same 59308 seat, compare `99241b1768` with `2b8e411853`
+against the original fixed opponent. The guard alone reproduced all
+10,676 commands and samples. After the redirect, the new guard
+ordered a defender at 64:44.208. The combined run therefore differs
+from the isolated fix. It also cut orders to the tree from 2,071 to
+13 and cleared all 22 high retry counts. By 105, wood credits went
+from 4,500 to **23,988**, total credits from 35,057 to **80,302**.
+The army stood at 10 instead of one at the common sample. This
+repeats the recovery on the shipping build on one known map.
+
+[Orders and deposits](results/classic_pace_live_tree_orders.csv) ·
+[First intervention](results/classic_pace_live_tree_windows.csv)

@@ -127,3 +127,49 @@ the comparison and keeps the paid hiring pause.
 [Matched endpoints](results/classic_pace_earned_town_ends.csv) ·
 [Map statistics](results/classic_pace_earned_town_stats.csv) ·
 [Repeated orders](results/classic_pace_earned_town_approaches.csv)
+
+## Reserve only when a crew is nearby
+
+Repeat the same six seats across four maps through 135 minutes,
+giving each test policy the new [blocked exit
+handling](CLASSIC_BLOCKED_HIRES.md). Keep both optional permissions
+off, prices unchanged, and the hiring pause in place. Compare
+both variants with the same reference. In the second, only reserve
+an optional mine during ongoing recruitment if at least three
+spare workers are within 16 tiles, or fewer if that fills the town.
+Count idle or waiting workers available for this task. Keep workers
+cutting an exit on that job. This tests the decision to start.
+The existing dispatch still chooses who walks to the town.
+
+| Change from reference | Paid, mean | Paid, median | Local crew, mean | Local crew, median |
+| --- | ---: | ---: | ---: | ---: |
+| Garrison orders | +75.9 | +56 | +27.6 | +26 |
+| Arrivals | +23 | +19.2 | +7.8 | +9.2 |
+| Raw metal | −2,820 | −3,510 | +493 | −658 |
+| Metal bonus | +2,326 | +1,965 | +524 | +513 |
+| Metal credited | −494 | −1,631 | +1,017 | −89 |
+| Spending | +4,302 | +1,616 | +3,830 | +3,428 |
+| Land workers | +15 | +17 | +11.4 | +11.2 |
+| Army | +1.6 | −1 | −6.9 | −12 |
+| Civilian combat deaths | +19 | +27.5 | −16.4 | −15 |
+| Military exchange | −1,119 | −199 | +1,731 | +1,726 |
+| Exchange relative to production less stock growth | +46 | +710 | +3,588 | +1,897 |
+
+Each map gets the same weight. The narrower rule increased the
+bonus and reduced civilian losses on all four maps after averaging
+seats. The average credit gain is sensitive to one map. At 59204 P1
+the reference lost 90 citizens in combat, the ordinary paid rule
+222 and the local rule 121. All six local trials hit the limit.
+The reference had a win and a loss, the ordinary paid rule one win.
+Repeated orders still outnumber extra arrivals. No permissions or
+default behavior changed in this experiment.
+
+For a fresh check, take one seat each on 59205–59212 in the order
+1, 2, 2, 1, 1, 2, 2, 1. Keep the unassisted reference, the same
+opponent and the same horizon. Check the raw metal and bonus
+separately, hiring, civilian losses, spending, available army and
+both exchanges. Keep every game.
+
+[Progress by time](results/classic_pace_reserve_crew_samples.csv) ·
+[Endpoints](results/classic_pace_reserve_crew_ends.csv) ·
+[Map summaries](results/classic_pace_reserve_crew_stats.csv)
