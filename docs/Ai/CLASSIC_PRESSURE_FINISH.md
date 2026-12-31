@@ -127,3 +127,79 @@ each pair. Keep the two-minute damage and cost of the original
 party and ten-minute military exchange and civilian deaths for each
 side. Average within each start first. These repeats test sensitivity
 to later draws. The number of independent maps stays at three.
+
+## What four sets of draws changed
+
+All 12 choices produced more damage in the next two minutes. Which
+target the party was already attacking made the difference between
+spending more soldiers and saving them. Damage, cost and deaths below
+come from the original roster. The ten-minute figures cover both
+armies, including events elsewhere on the map.
+
+| Initial target | Party attacking it | Extra damage | Extra cost | Extra deaths | Military exchange over ten minutes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 58714 barracks | 21 of 22 | +761 | +60 | +1 | −328 |
+| 58715 guard tower | 10 of 14 | +4,318 | −240 | −4 | −383 |
+| 58724 two granaries | 13 each of 36 | +5,179 | +838 | +9.75 | +68 |
+
+The barracks had 694 of 1,500 HP left. The force brought it down
+in about 17 seconds on all four draws. The Bronze tower still had
+1,070 of 1,750 HP. It fell after 20.52 seconds on all four draws.
+Two of the fourteen died to tower fire each time. Three to seven
+died turning back. At the granaries, the original party got the
+last hit on one, one, two and zero completed buildings in two
+minutes. Tower fire killed four to six each time.
+
+| Change when staying | Mean of the three starts | Median |
+| --- | ---: | ---: |
+| Damage in two minutes | +3,419 | +4,318 |
+| Replacement cost in two minutes | +219 | +60 |
+| Ten-minute military exchange | −214 | −328 |
+| Own civilian deaths | +1.42 | +0.25 |
+| Enemy civilian deaths | +7.75 | +2 |
+| Remaining army | −5.58 | −5.5 |
+| Own buildings lost | +0.42 | −0.25 |
+| Enemy buildings lost | +2.33 | +1.75 |
+
+As an exploratory check, completed buildings lost to the other side
+had mean listed costs of **424 more for the enemy and 58 less for
+our side**. These costs omit repairs, downtime and position. We
+keep them separate from the military balance.
+
+The zero-draw replays matched the original commands and samples
+through minute 105. All four offset pairs matched through the
+decision and consumed the same last draw per pair. A second pass
+that read each soldier's current target reproduced those commands
+and samples on all three starts. It also matched the earlier seven
+through minute 165. Only 57914 P2 already had a majority on a
+damaged building at the first opportunity in those seven.
+
+[Matched decisions](results/classic_pace_push_repeat_checked.csv) ·
+[Visible targets](results/classic_pace_push_repeat_target.csv) ·
+[Each continuation](results/classic_pace_push_repeat_draws.csv) ·
+[Changes per start](results/classic_pace_push_repeat_starts.csv) ·
+[Completed buildings](results/classic_pace_push_repeat_losses.csv)
+
+## Try finishing one building
+
+Keep the same strength, headcount and home defense tests. Also
+require over half the surviving party to be targeting the same
+visible, damaged building. Recheck on every push decision. If it
+falls, disappears or loses the majority, take the ordinary retreat.
+Do not carry permission over to another target. Check the two
+qualifying starts at all four draw counts and the earlier seven
+starts at zero. This is a refinement chosen after seeing the
+targets. A separate set of games is needed for strategy outcomes.
+
+## Fresh check for the narrower rule
+
+Compare `02a8ed41b6` to `973d991d80` on 59401–59424, before
+combining any changes to worker exits or Copper defense. Use the
+same runner, three games per map, 300 minute limit and permissions
+as above. Include every unchanged seat. At the first changed order
+match the original retreat decision and verify the roster. Check
+whether that building falls to this party within two minutes. Report
+the party's damage, cost and deaths to towers. Also give two and
+ten minute results for both sides, including home losses. Retain
+the end results and flag narrow or rare effects rather than
+extrapolating a win rate from a few towers.
