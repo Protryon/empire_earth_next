@@ -119,3 +119,104 @@ cannot be credited to an early launch.
 [Replay checks](results/classic_pace_raft_verification.csv) ·
 [Payment and launch times](results/classic_pace_raft_arrivals.csv) ·
 [Creation and replacement IDs](results/classic_pace_raft_vessels.csv)
+
+## Who should command the first ship?
+
+Leave the scout free for now. Compare the six priority starts
+on `4ce392df14` and four of the later starts on `9748b5fe62` through
+minute 90. Use the same purchase rule in every arm. Compare with
+the same control for each map. The four later starts are 61007,
+61008, 61020 and 61023. These ten tests revisit selected fisheries.
+They do not enter the new-map results.
+
+| Orders for the first ship | Seats changed | Fishing orders | Own boats lost | Enemy boats lost | Food fished | Own fish less enemy fish |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Existing scout | — | 224 | 96 | 73 | 61,979 | +3,764 |
+| Guard the fishing boats | 9 | 199 | 52 | 52 | 60,205 | +2,245 |
+| Answer a boat in danger | 1 | 226 | 99 | 73 | 61,879 | +3,684 |
+| Scout first, then guard | 9 | 194 | 79 | 25 | 62,646 | +1,686 |
+
+* Guard (`2124533187`, `542ff9e22d`) used the fleet orders on the
+  mainland in Stone and Copper with at least four boats. Take an
+  existing ship, leave hunting off and make no additional fleet
+  request. Keeping boats alive mattered, but the town had also
+  ordered fewer. By minute 35 both sides of the comparison had
+  lost three boats. The guards already had 12 fewer fishing orders
+  and 520 less food from fish. Four fisheries account for the
+  early order gap. The scout may be revealing fishing grounds.
+* Answer (`29ba1cf63b`, `9e01c828cc`) checked the scout list when
+  a boat sought cover. A responding warship needed half health,
+  a safe target it could hit, the same sea and at most 32 tiles
+  to go. Of 573 logged checks, 541 found no armed scout and 31
+  found none eligible. One order went through, on 59824 at 84:40.
+  Several checks can refer to the same fight.
+* Recall (`bcaf867985`, `91580c6b16`) let the ship explore until
+  it took damage, passed 26 tiles from town or had 14 boats to
+  protect. It preserved early fishing orders, 137 versus 138 by
+  minute 35. It saved 17 boats by minute 90 but the opponent
+  saved 48. The median change in the food lead was −220.5.
+
+The first guard also had 132 fewer citizen combat deaths and 83
+more troops at the end across nine changed towns. Net income
+after stock growth fell by 364 in total and raw military exchange
+by 4,545. These are secondary observations after a change in
+orders and exploration. They leave room for an experiment that
+keeps scouting while covering a specific known threat.
+
+[First changes](results/classic_pace_war_watch_checks.csv) ·
+[Both coasts](results/classic_pace_war_watch_boats.csv) ·
+[Calls for help](results/classic_pace_war_watch_calls.csv) ·
+[Towns after the first change](results/classic_pace_war_watch_towns.csv) ·
+[Totals and medians](results/classic_pace_war_watch_total.csv)
+
+Sea rows use elapsed game minutes. Army rows measure windows
+after the first different command and exclude unchanged games.
+A 300 label selects the common end, minute 90 in this sample.
+Boat and ship totals count paid orders. Losses count kills
+by the opposing player. All timestamps inside games are in ms.
+
+## Does saving part of the price help?
+
+On the first 14 complete maps of the new comparison, the
+priority changed 22 seats. Fifteen got a priority payment and
+seven did not. Replay those seven misses and the first seven
+payments in seed and seat order, against the same opponents.
+Compare the current rule to paying only when the full price is
+on hand (`82100c5b85`). Keep all the ordinary ship requests.
+
+The table gives the change when removing the partial reserve.
+Ship timing uses **any armed ship order**, including ordinary
+orders. All 28 games had one by minute 90. Timing uses the median.
+Fish and losses are sums through minute 90.
+
+| Outcome under the existing rule | Paid through priority with full price only | First ship | Fish | Own boats lost | Enemy boats lost |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Seven paid | 3 | 17.43 min later | −5,764 | +8 | −11 |
+| Seven missed | 4 | 11.90 min earlier | +1,831 | −18 | +25 |
+
+In all seven successes the partial reserve got a warship ordered
+earlier. In six of the misses it delayed the first ship and the
+other was unchanged. An order can change what gets explored,
+where troops are sent, and whether a dock survives. This split
+uses the outcome of the control and cannot be used as a decision
+rule in a new game.
+
+With the full price requirement, 35-minute fishing receipts rose
+by 460 and warship orders fell from eight to one. By minute 90
+the town had 3,933 less fish, median −254.5. Its lead over the
+opposing fishery rose by 1,913, median +288. Copper was 14 seconds
+later at the median. Ten fewer fishing boats died but 156 fewer
+land workers were alive across the 14 towns. Keep the partial
+reserve while diagnosing the missed payments. Treat these
+replays as development data in any further experiment.
+
+[Initial agreement](results/classic_pace_war_cash_checks.csv) ·
+[Changed orders and times](results/classic_pace_war_cash_pairs.csv) ·
+[Both fisheries](results/classic_pace_war_cash_boats.csv) ·
+[Army and town windows](results/classic_pace_war_cash_effects.csv)
+
+In the pairs file `priority` and `immediate` are timestamps of the
+special payment under each rule. Other timing differences use
+milliseconds, with any missing age replaced by the common endpoint.
+`advantage` is the difference in the two players' fishing receipts
+under the new rule less that same difference under the control.
