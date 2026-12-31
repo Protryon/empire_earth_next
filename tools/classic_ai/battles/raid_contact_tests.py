@@ -21,6 +21,18 @@ DONE = PREFIX.replace("100", "500") + "army.raid done ms=400 sent=4 back=2 why=f
 
 
 class ContactTests(unittest.TestCase):
+    def test_holding_against_a_different_battery(self):
+        panel = r.schedule(remote=True, artillery=True)
+        self.assertEqual(144, len(panel))
+        self.assertEqual(len(panel), len(set(b.encounter() for b in panel)))
+        self.assertFalse({b.seed for b in panel} & {b.seed for b in r.schedule()})
+        for original, trial in zip(panel[::2], panel[1::2], strict=True):
+            self.assertEqual(replace(original, order="groups"), trial)
+            self.assertEqual(original.retreat_tiles, 18)
+            self.assertEqual(original.defense[-6:], ("citizen",) * 6)
+            self.assertEqual(original, r.s.Battle.read(original.record()))
+            self.assertLessEqual(original.minimum_epoch, original.epoch)
+
     def test_pairs_change_one_policy(self):
         games = r.schedule()
         self.assertEqual(144, len(games))
@@ -101,3 +113,18 @@ class ContactTests(unittest.TestCase):
         for log in [[], [MOVE, MOVE], [MOVE.replace("ok", "blocked")]]:
             with self.subTest(moves=log), self.assertRaises(ValueError):
                 r.withdrawal(START + [DEATH, FLEE] + log, 1, 4)
+
+    def test_delayed_withdrawal_can_still_retreat_later(self):
+        note = PREFIX + "raid.hold id=1 left=4 foes=5 power=1300 threat=1400"
+        self.assertEqual(r.delayed([note], 1), 100)
+        self.assertIsNone(r.delayed([note], 2))
+        with self.assertRaises(ValueError):
+            r.delayed([note, note], 1)
+        old = dict(initial="same", fled_ms=100, recalled_ms=None, deferred_ms=None)
+        after = dict(old, fled_ms=1200, deferred_ms=100)
+        r.validate_change(old, after, 100, defer=True)
+        r.validate_change(old, dict(after, fled_ms=None), 100, defer=True)
+        r.validate_change(old, old, None, defer=True)
+        for changed in (dict(after, fled_ms=100), dict(after, deferred_ms=900), dict(after, recalled_ms=1200)):
+            with self.subTest(record=changed), self.assertRaises(ValueError):
+                r.validate_change(old, changed, 100, defer=True)
