@@ -445,3 +445,88 @@ recovered much more of the lost income than Red did.
 [Trace the fishing boats](CLASSIC_FISHING_TRIPS.md) for a separate
 look at repeated orders in the playtest and actual deliveries in
 a controlled rerun.
+
+## Can Yellow afford the army with no free garrison credit?
+
+Yes in this rerun. Keep Classic in Blue's seat with the playtest
+script and no extra permissions. Use `083edbdde5` for Red and Yellow.
+This includes the fishing change. Run to 135 minutes on the same
+PGO simulator, map and lobby as the earlier three-Classic check.
+
+* **Both** allows Red and Yellow the usual extra reports and free
+  garrison credit.
+* **Neither** disables both permissions.
+* **Paid** also disables both, with [local paid mine promotions](CLASSIC_MINE_CREWS.md)
+  from `793684669a` for Red and Yellow. Allow the order during active
+  hiring if there are enough workers nearby.
+
+Compare at 112:30, just before the time the player conceded in the
+original game. The metal column sums gold and iron delivered. It
+includes the bonus. Land workers exclude fishing boats.
+
+| Seat | Rule | Land workers | Army | Metal | Of which bonus | Deposits less reserves |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Yellow | Both | 213 | 109 | 35,881 | 7,856 | 98,478 |
+| Yellow | Neither | 160 | 91 | 29,244 | 2,030 | 89,972 |
+| Yellow | Paid | 194 | 113 | 31,634 | 4,311 | 88,847 |
+| Red | Both | 141 | 13 | 25,209 | 4,696 | 73,270 |
+| Red | Neither | 148 | 52 | 14,887 | 1,534 | 55,962 |
+| Red | Paid | 117 | 22 | 15,244 | 2,433 | 52,469 |
+
+Paid gave Yellow 2,390 more metal than Neither. Of that, 2,281
+came from the additional drop-off bonus. Yellow was still short of
+the Both income and had put 1,125 fewer resources to use than in
+Neither. By minute 135 it had used 16,061 more than in Neither.
+
+| Yellow | Bronze | Renaissance | Imperial | Industrial | Metal by 135 | Military by 135 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Both | 52:05 | 104:58 | 116:33 | 128:32 | 49,387 | 105 |
+| Neither | 61:10 | 111:45 | 125:26 | Beyond cap | 41,922 | 141 |
+| Paid | 59:37 | 104:27 | 115:43 | 128:47 | 45,613 | 131 |
+
+The late fight changed direction. Count last hits by Yellow on
+citizens on land and on completed structures from 112:30 to 135:00.
+
+| Rule | Blue citizens | Blue buildings | Red citizens | Red buildings |
+| --- | ---: | ---: | ---: | ---: |
+| Both | 45 | 36 | 1 | 7 |
+| Neither | 0 | 0 | 114 | 63 |
+| Paid | 17 | 11 | 55 | 49 |
+
+In Neither and Paid, Yellow's trebuchets killed 36 and 29 of Red's
+citizens respectively. Red started taking these attacks before
+112:30. Counts exclude deletions and off-map entries. Moving both
+opponents to the new rule changes the pressure on each economy.
+A difference between runs cannot by itself tell us what an individual
+promotion was worth. [The paired trials](CLASSIC_MINE_CREWS.md)
+separate one opponent at a time. The lobby defaults have stayed the same.
+
+### What happened to Red
+
+In Paid, Red stayed in Bronze with a food balance of 18,790 at the
+cap. In the last fifteen minutes Red placed 75 Phalanx orders and
+lost 73 Phalanxes. **55 of the 73** had no recorded damage to a rival
+under their final ID. The leading last hits came from Musketeers
+(29), Grenadiers (12) and trebuchets (11). There was enough gold
+for the listed 30 cost of a Simple Bowman in 30 of 31 samples.
+This cannot establish that a trainer was idle, or that the purchase
+could clear every reservation.
+
+Red had fewer than eight soldiers at every sample in that window.
+The regular standing army rule required eight before offering foot
+archers. Test a purchase during a home attack that preserves the
+ordinary order when the range cannot train. Compare actual losses,
+income and the survival of the town and its workers.
+
+[Age times](results/classic_pace_crew_return_steps.csv) ·
+[Economies](results/classic_pace_crew_return_balance.csv) ·
+[Attacker and victim](results/classic_pace_crew_return_combat.csv) ·
+[Defense windows](results/classic_pace_crew_return_pressure.csv)
+
+The defense rows include a 112:30–135:00 summary and its two
+subintervals. Avoid summing all three. `standing` counts accepted
+standing orders, `under` the subset with fewer than eight troops.
+`silent` counts military losses with no recorded outgoing damage
+under the final ID, including all classes. Earlier IDs can change
+on upgrade. `order_gold` lists nominal training costs for the five
+largest users of gold. Deposits and reserves use actual amounts.

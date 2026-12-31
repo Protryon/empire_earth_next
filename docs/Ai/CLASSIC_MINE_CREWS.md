@@ -257,3 +257,6 @@ a worker can get around a building.
 
 [Replay the two tower placements](CLASSIC_TOWER_EXITS.md) to compare
 recovery by cutting a tree with prevention at construction time.
+
+See [the rerun with improved fishing](CLASSIC_GAME_8.md#can-yellow-afford-the-army-with-no-free-garrison-credit)
+for the income, attacks and late army sizes in all three seats.
