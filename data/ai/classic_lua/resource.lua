@@ -1476,7 +1476,33 @@ local function dry_ground(x, y)
     return tile and (tile.continent or 0) > 0 and (tile.sea or 0) == 0
 end
 
+-- The search visits cells up to three tiles from the worker and
+-- looks one step beyond them. A town more than four tiles away
+-- cannot be an edge of the pocket. Share these bounds across the
+-- idle workers released when farms automate.
+local function exit_bounds()
+    local boxes = {}
+    for _, name in ipairs({C.town_center, C.capitol}) do
+        for _, id in ipairs(M.of_type(name)) do
+            local u = M.unit(id)
+            if u and u.built then
+                local far = (class_of(name).size or 1) + 3
+                boxes[#boxes+1] = {u.x-4, u.x+far, u.y-4, u.y+far}
+            end
+        end
+    end
+    return boxes
+end
+
+local function possible_exit(x, y)
+    for _, b in ipairs(M.memo("exit_bounds", exit_bounds)) do
+        if x >= b[1] and x <= b[2] and y >= b[3] and y <= b[4] then return true end
+    end
+    return false
+end
+
 local function town_exit(x, y)
+    if not possible_exit(x, y) then return false end
     local function key(i, j) return i .. "," .. j end
     local blocked, town = {}, false
     for _, id in ipairs(ai.units{category="building", near={x,y,8}}) do
@@ -1491,12 +1517,14 @@ local function town_exit(x, y)
         end
     end
     if not town then return false end
-    for _, kind in ipairs({"wood","iron","gold","stone"}) do
-        for _, id in ipairs(ai.resources{kind=kind, near={x,y,6}}) do
-            local t = M.unit(id)
-            if t and (t.amount or 0) > 0 then
-                blocked[key(t.x,t.y)] = {id=id, x=t.x, y=t.y, kind=kind}
-            end
+    -- Each resource query scans the map. All four blocking kinds
+    -- use the same radius, so read the kind from each result.
+    for _, id in ipairs(ai.resources{near={x,y,6}}) do
+        local t = M.unit(id)
+        local kind = t and t.kind
+        if (kind == "wood" or kind == "iron" or kind == "gold" or kind == "stone")
+                and (t.amount or 0) > 0 then
+            blocked[key(t.x,t.y)] = {id=id, x=t.x, y=t.y, kind=kind}
         end
     end
     local function open(i, j)

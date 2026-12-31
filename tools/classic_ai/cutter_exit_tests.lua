@@ -18,15 +18,26 @@ local units = {
     [30]={id=30, x=94, y=60, type="b_town_center", built=true},
 }
 local option, orders, worker, rally, ids, crew
+local searches = 0
 ai = {}
 function ai.units(q)
     if q.category == "citizen" then return ids end
-    if q.category == "building" and option ~= "gap" then return {30} end
+    if (q.category == "building" or q.type == "b_town_center") and option ~= "gap" then return {30} end
     return {}
 end
 function ai.unit(id) return units[id] end
 function ai.class(name) assert(name == "b_town_center") return {size=2} end
 function ai.resources(q)
+    if q.kind == nil then
+        searches = searches + 1
+        for _, id in ipairs({10,11,12,13}) do
+            if units[id] then units[id].kind = "wood" end
+        end
+        if option == "coast" then units[11].kind = "iron" return {11} end
+        if option == "passage" then return {12,11,13} end
+        if option == "open" then return {12,11} end
+        return {10,12,11}
+    end
     if option=="coast" then return q.kind=="iron" and {11} or {} end
     if option=="passage" then return q.kind=="wood" and {12,11,13} or {} end
     if option=="open" then return q.kind=="wood" and {12,11} or {} end
@@ -92,6 +103,11 @@ assert(rally == 0 and not next(orders))
 scan(v,m)
 assert(rally == 1 and #rm.lists.wood == 4 and #rm.lists.idle == 0)
 assert(orders[4]==12 and orders[3]==12 and orders[2]==12 and orders[1]==10)
+assert(searches == 1, "workers on one tile share a single resource query")
+for x=1,89 do
+    R.clear_exit(m, {id=100+x, x=x, y=60, category="citizen", action="idle"})
+end
+assert(searches == 1, "a distant idle crew cannot be at a town exit")
 assert(not D.can_join(1, "garrison", 33))
 worker.action,worker.target = "gather",12
 worker.id = 2
