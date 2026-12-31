@@ -200,6 +200,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Follow the transfer of gold and iron sites in game seven](CLASSIC_GAME_7.md).
 * [See how Yellow held nine metal deposits and broke through in game eight](CLASSIC_GAME_8.md).
 * [Upgrade mining settlements with real citizens while hiring continues](CLASSIC_MINE_CREWS.md).
+* [Trace each returning miner and count losses by job and location](CLASSIC_GUARDED_METAL.md).
 * [Fund Bronze mining upgrades from the deposits of a working town](CLASSIC_BRONZE_TOOLS.md).
 * [Leave a way out for builders who fortify a mine](CLASSIC_TOWER_EXITS.md).
 * [Get new workers out of blocked town exits](CLASSIC_BLOCKED_HIRES.md).
