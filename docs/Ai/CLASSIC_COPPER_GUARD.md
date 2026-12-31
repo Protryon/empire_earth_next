@@ -172,3 +172,28 @@ mine and worker rules.
 [Payments](results/classic_pace_copper_guard_orders.csv) ·
 [Contact totals](results/classic_pace_copper_guard_contact.csv) ·
 [Individual soldiers](results/classic_pace_copper_guard_fighters.csv)
+
+### Recheck with the new mine and town exits
+
+Replay the seven selected seats through minute 95 against
+`fb6b881bd4` on both sides, then enable the new purchases for
+just the test player (`057ecf0ade`, with the missing-count check
+in `63585860e8`). Five still changed. Two minutes after those
+decisions there were ten extra soldiers. At twenty minutes there
+were **24 fewer soldiers and 94 more workers**, with 76 fewer
+civilian deaths.
+
+Through 95 the seven seats lost 449 citizens instead of 543.
+Of the 94 saved, 65 were on 58811. The median difference was
+four fewer per seat. Net military exchange was worse by 900 on
+average and 1,185 at the median. Adjusting for the economy still
+leaves a mean decline of 745. All fourteen games were still going.
+Keep checking whether the replacements are sent out too soon.
+
+The [seat totals](results/classic_pace_copper_guard_combined.csv)
+count receipts used after subtracting positive stockpile growth
+in each resource up to the amount deposited. The
+[windows](results/classic_pace_copper_guard_combined_windows.csv)
+include the use of initial stock and start at the last sample
+before the decision. In the window tables, 300 labels the last
+common sample even if it comes earlier. Check `stop` for its time.
