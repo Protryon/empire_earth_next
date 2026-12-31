@@ -12,6 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bombardment
 import scenarios as s
 import score
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+import game_log
 
 SECONDS = 180
 # Order in the unit lists matters for deployment and for movement receipts.
@@ -52,14 +54,23 @@ def withdrawal(lines, seat, size):
     """Distinguish an early break from the original raw strength test."""
     sent, fled, changed, back = [], [], [], []
     moves = Counter()
+    roster = []
+    dead = set()
     for line in lines:
         parts = line.removeprefix("debugstring ").partition(" |")[0].split()
         if len(parts) < 7 or parts[0] != "EE-AI" or parts[2] != f"p{seat}":
             continue
         ms = int(parts[1])
         fields = dict(x.split("=", 1) for x in parts[6:] if "=" in x)
-        if parts[4:6] == ["next.cmd", "move"] and fields.get("result") == "ok":
-            moves[ms, int(fields["n"])] += 1
+        if parts[3:5] == ["cp", "unit.death"]:
+            dead.add(int(fields["id"]))
+        elif parts[4:7] == ["next.print", "classic_lua", "party.sent"]:
+            roster.extend(int(n) for n in fields["members"].split(","))
+        elif parts[4:6] == ["next.cmd", "move"] and fields.get("result") == "ok":
+            alive = [n for n in roster if n not in dead]
+            if alive and int(fields["n"]) == len(alive) and int(fields["first"]) == alive[0] and (
+                    fields.get("ids") == game_log.selection_hash(alive)):
+                moves[ms, len(alive)] += 1
         elif parts[4:7] == ["next.print", "group", "flee"]:
             fled.append(ms)
         elif parts[4:7] == ["next.print", "classic_lua", "raid.break"]:
@@ -69,7 +80,8 @@ def withdrawal(lines, seat, size):
                 back.append(int(fields["back"]))
             elif "sent" in fields:
                 sent.append(int(fields["sent"]))
-    if sent != [size] or max(len(fled), len(changed), len(back)) > 1:
+    if (sent != [size] or len(roster) != size or len(set(roster)) != size
+            or max(len(fled), len(changed), len(back)) > 1):
         raise ValueError("expected one raiding party")
     if changed:
         ms, n = changed[0]
