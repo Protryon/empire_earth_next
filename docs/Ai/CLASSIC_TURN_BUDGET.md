@@ -78,3 +78,46 @@ workers well away from a town. Also run the
 [robotic farm](../../tools/classic_ai/robotic_farm_tests.lua) checks.
 See [replay comparisons](results/classic_pace_budget_replays.csv)
 and [instruction readings](results/classic_pace_budget_profile.csv).
+
+## An island port search on 60409
+
+On the Low start, P2 exceeded the same allowance at 123:07.145
+and again 1.026 seconds later in all three games of the bow comparison.
+Keep the failed games out of that comparison. Replay both policies
+with the port fix on both sides.
+
+At the first failure Classic considered a dock twice in one purchase
+review. The 132 distinct eligible worker tiles were on two land masses.
+The shortcut for a single island stopped working as soon as any worker
+lived on a second island. The planner then compared every origin
+with every inaccessible site.
+
+In `f6fdc158a4` each distinct worker tile is grouped with an earlier
+one when `ai.reach` says they share a nonzero land mass. Compare
+against at most the first eight representatives. Unmatched origins
+get a separate check. For each site test the representatives against
+the dock and land around its footprint. Walk the original list in
+order for the danger check. Two workers on the same island may have
+very different routes. Reservations, the 48-site limit and the final
+nearest builder selection are unchanged.
+
+In the [two-island fixture](../../tools/classic_ai/shore_builder_tests.lua)
+208 origins and 48 inaccessible sites took 10,201 reach calls before
+and 324 after. On a second pass, only the last site is reachable and
+only the second worker on the smaller island can safely approach it.
+The test also covers a worker with no land connection.
+
+On the original turn, the first dock review cost 739,825 instructions
+including the temporary trace. Grouping cut that to 215,025. The old
+second review hit the limit. With grouping both completed and purchasing
+finished at 1,279,309. The clean replay agreed with the original through
+minute 132 on all 9,281 checksums and 10,604 command and population
+records, with no script errors. The baseline also matched through the
+two interrupted callbacks, so this is evidence about reliability.
+It does not establish any change in match strength.
+
+See the [replays](results/classic_pace_islands_replays.csv),
+[site readings](results/classic_pace_islands_sites.csv) and
+[step readings](results/classic_pace_islands_profile.csv). The
+limits in the replay table count records through the first failure.
+The longer counts cover the shared replay duration.
