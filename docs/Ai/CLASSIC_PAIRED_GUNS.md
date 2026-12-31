@@ -112,3 +112,61 @@ and 300 minute outcomes. Identify the first different order and the
 original column, then check losses, damage, completed buildings and
 military exchange two, five and ten minutes later. Separate the
 short tactical effect from the later economy and war.
+
+## Decision and campaign pilot
+
+Enable the independent moves. The single-gun return in the rescue
+scan dropped valid movement opportunities even when a different
+weapon needed cover. The tests show fewer gun losses under each
+battle setup and better early survival in campaign fighting.
+The full 24-map test above is still running.
+
+For a direct comparison use the earlier
+[release columns](CLASSIC_RELEASE_COLUMNS.md). Look for full
+ten-minute observations starting before minute 133 with at least
+two guns and at least two guns lost. Of 106 matching columns on
+47 seats, 50 had already crossed behind an escort at least once.
+Rank by distinct guns moved, then number of moves, then guns lost.
+Take the first eight distinct maps and replay from Prehistoric to
+minute 136. This selects a problem on purpose. Do not use the
+success rate to estimate the average over maps.
+
+Use `19f2858516` against `3098eb7f38` with the opponent fixed at
+`2b8e411853`. The normal paid PGO simulator ran all eight cleanly.
+Five changed. On all five the first different tick had an extra
+accepted one-gun move. Check unit ID, selection hash and destination.
+The column had the same roster at departure in both games.
+Count from that decision, including members who later changed
+assignments. Track replacements on upgrade.
+
+| Minutes | Gun losses | Total losses | Gun damage | Completed buildings destroyed | Raw exchange |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2 | 12 → 8 | 38 → 37 | 6,096 → 10,464 | 1 → 2 | −1,880 → −255 |
+| 5 | 12 → 14 | 44 → 61 | 24,405 → 22,187 | 1 → 5 | −2,350 → −2,760 |
+| 10 | 16 → 16 | 70 → 71 | 25,186 → 23,084 | 1 → 6 | −4,460 → −2,660 |
+
+At ten minutes the exchange improved for all five columns, by
+260 at the median. Gun damage fell in three, with a median change
+of −56. None destroyed a tower. They killed 21 enemy land workers,
+down from 28. Three of the five individual guns that received the
+first extra move were dead at two minutes, down from four. All five
+were dead on both policies by ten minutes. Their own two-minute
+damage rose from 1,893 to 2,827.
+
+Over the whole battlefront the attacking side lost five land workers
+in the ten-minute windows, down from 26. Other troops were fighting
+elsewhere, so keep those totals separate from the original column.
+Additional survival at two minutes does not guarantee that the gun
+gets home. Look at disengagement once it has crossed the escort.
+
+[Order checks](results/classic_pace_paired_guns_checks.csv) ·
+[Crossings](results/classic_pace_paired_guns_moves.csv) ·
+[First extra move](results/classic_pace_paired_guns_direct.csv) ·
+[Original columns](results/classic_pace_paired_guns_departures.csv) ·
+[Buildings](results/classic_pace_paired_guns_buildings.csv) ·
+[All units](results/classic_pace_paired_guns_windows.csv)
+
+The `300` follow-up uses the earlier game end or pilot limit.
+The `alarm` field in this shared window format records the first
+difference in milliseconds. The baseline and trial labels are
+`previous` and `current`.
