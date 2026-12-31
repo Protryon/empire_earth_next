@@ -262,8 +262,9 @@ local function watch_dock(view, memory, b, worker)
     local bm = B.state(memory)
     bm.docks = bm.docks or {}
     local last = bm.docks[b.id]
-    local same = last and last.worker == worker and last.x == u.x and last.y == u.y
-    bm.docks[b.id] = {worker=worker, x=u.x, y=u.y, sent=view.time, failed=same and last.failed or 0}
+    local same = last and last.worker == worker
+    bm.docks[b.id] = {worker=worker, x=u.x, y=u.y, sent=view.time, failed=same and last.failed or 0,
+        prior_x=same and last.x or nil, prior_y=same and last.y or nil}
 end
 
 -- Dispatch checks the complete route before committing workers. A
@@ -3405,19 +3406,21 @@ local function check_storage(view, bm, ids, targets, done)
     bm.blocked = waiting
 end
 
--- Count a failure once when a builder returns to idle without moving
--- or adding a hit point. Leave active and partly built ports alone.
+-- Count a failure once when a builder returns to idle at either
+-- of the last two shore tiles without adding a hit point. A worker
+-- can alternate between two positions and still never reach the site.
 local function check_docks(view, memory, bm, ids, targets, done)
     if not bm.docks then return end
     for _, id in ipairs(ai.keys(bm.docks)) do
         local record = bm.docks[id]
         local b, u = ai.unit(id), ai.unit(record.worker)
-        if done[id] or not untouched_dock(memory, b) or not u or u.x ~= record.x or u.y ~= record.y
-                or (u.target and u.target ~= id) then
+        if done[id] or not untouched_dock(memory, b) or not u or (u.target and u.target ~= id) then
             bm.docks[id] = nil
         elseif u.action == "idle" and not u.target then
             if record.sent and view.time > record.sent then
-                record.failed, record.sent = record.failed + 1, nil
+                local returned = u.x == record.x and u.y == record.y
+                    or u.x == record.prior_x and u.y == record.prior_y
+                record.failed, record.sent = returned and record.failed + 1 or 0, nil
             end
             if not record.sent and record.failed >= 3 and release_foundation(view, memory, id, ids, targets, done) then
                 bm.docks[id] = nil

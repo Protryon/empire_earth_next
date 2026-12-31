@@ -505,6 +505,27 @@ for _, reason in ipairs({"idle","other","busy","reserved","moving","distant","st
     end
 end
 
+-- 56718 P1 alternates between the same two shore positions.
+-- Let the builder approach and wait for three failed returns.
+for _, class in ipairs({C.dock,C.navy_yard}) do
+    reset()
+    local b = site(403,class,92,72)
+    local u = worker(1,92,68)
+    for i=1,4 do
+        step(i*30000)
+        assert(P.send_crew(view,m,{u.id},ai.repair,b.id) == "ok")
+        if i % 2 == 1 then u.x,u.y = 91,69 else u.x,u.y = 92,68 end
+        u.action,u.target = "move",b.id
+        step(view.time + 4000)
+        P.construct(view,m)
+        assert(units[b.id], "leave the worker moving")
+        u.action,u.target = "idle",nil
+        step(view.time + 4000)
+        P.construct(view,m)
+        assert((not units[b.id]) == (i == 4))
+    end
+end
+
 -- 56711 P1 sent the same worker repeatedly from (61,15) to a Navy
 -- Yard at (60,11). The worker was less than four tiles from the
 -- footprint. Keep ships, other classes and progressing sites intact.
