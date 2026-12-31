@@ -150,3 +150,5 @@ Keep both seats together when comparing results, retain unfinished
 games, report unused opportunities and separate any simulator errors.
 Track actual departures and home losses alongside map results, metal,
 raw and production-adjusted exchange, and income after storage.
+
+See [buying more siege during assembly](CLASSIC_ESCORT_PURCHASES.md) for the follow-up.

@@ -1,0 +1,134 @@
+seed,seat,policy,ms,event,detail
+59607,2,previous,4639517,fort.prepaid,name=gun_siege04_catapult age=3 paid=1 have=0 army=71
+59607,2,previous,4689791,fort.prepaid,name=gun_siege04_catapult age=3 paid=2 have=1 army=71
+59607,2,previous,5664491,fort.prepaid,name=gun_siege04_catapult age=4 paid=1 have=0 army=76
+59607,2,previous,5714765,fort.prepaid,name=gun_siege04_catapult age=4 paid=2 have=1 army=76
+59607,2,previous,6787961,fort.prepaid,name=gun_siege04_catapult age=5 paid=1 have=0 army=76
+59607,2,previous,6838235,fort.prepaid,name=gun_siege04_catapult age=5 paid=2 have=1 army=68
+59607,2,current,4639517,fort.prepaid,name=gun_siege04_catapult age=3 paid=1 have=0 army=71
+59607,2,current,4689791,fort.prepaid,name=gun_siege04_catapult age=3 paid=2 have=1 army=71
+59607,2,current,4745195,fort.extra,id=18 n=21 name=gun_siege04_catapult have=2 in_group=2 paid=3
+59607,2,current,4745195,fort.next,id=18 n=21 name=gun_siege04_catapult have=2 paid=3
+59607,2,current,4745195,fort.prepaid,name=gun_siege04_catapult age=3 paid=3 have=2 army=76
+59607,2,current,4795469,fort.extra,id=18 n=24 name=gun_siege04_catapult have=3 in_group=3 paid=4
+59607,2,current,4795469,fort.next,id=18 n=24 name=gun_siege04_catapult have=3 paid=4
+59607,2,current,4795469,fort.prepaid,name=gun_siege04_catapult age=3 paid=4 have=3 army=80
+59607,2,current,5919965,fort.prepaid,name=gun_siege04_catapult age=4 paid=1 have=0 army=88
+59607,2,current,5970239,fort.prepaid,name=gun_siege04_catapult age=4 paid=2 have=1 army=89
+59607,2,current,6068735,fort.next,id=32 n=17 name=gun_siege04_catapult have=2 paid=3
+59607,2,current,6068735,fort.prepaid,name=gun_siege04_catapult age=4 paid=3 have=2 army=88
+59607,2,current,6140555,fort.extra,id=32 n=17 name=gun_siege04_catapult have=3 in_group=1 paid=4
+59607,2,current,6140555,fort.next,id=32 n=17 name=gun_siege04_catapult have=3 paid=4
+59607,2,current,6140555,fort.prepaid,name=gun_siege04_catapult age=4 paid=4 have=3 army=88
+59607,2,current,7032149,fort.extra,id=32 n=23 name=gun_siege06_trebuchet have=2 in_group=2 paid=1
+59607,2,current,7032149,fort.next,id=32 n=23 name=gun_siege06_trebuchet have=2 paid=1
+59607,2,current,7032149,fort.prepaid,name=gun_siege06_trebuchet age=5 paid=1 have=2 army=45
+59607,2,current,7330715,fort.extra,id=39 n=8 name=gun_siege06_trebuchet have=3 in_group=2 paid=2
+59607,2,current,7330715,fort.next,id=39 n=8 name=gun_siege06_trebuchet have=3 paid=2
+59607,2,current,7330715,fort.prepaid,name=gun_siege06_trebuchet age=5 paid=2 have=3 army=36
+59608,1,previous,4051734,fort.prepaid,name=gun_siege04_catapult age=3 paid=1 have=0 army=27
+59608,1,current,4051734,fort.prepaid,name=gun_siege04_catapult age=3 paid=1 have=0 army=27
+59617,1,previous,4249124,fort.prepaid,name=gun_siege04_catapult age=3 paid=1 have=0 army=49
+59617,1,previous,4305554,fort.prepaid,name=gun_siege04_catapult age=3 paid=2 have=1 army=54
+59617,1,previous,4726214,fort.next,id=19 n=11 name=gun_siege04_catapult have=2 paid=3
+59617,1,previous,4726214,fort.prepaid,name=gun_siege04_catapult age=3 paid=3 have=2 army=61
+59617,1,previous,5390036,fort.prepaid,name=gun_siege04_catapult age=4 paid=1 have=1 army=57
+59617,1,previous,5968700,fort.prepaid,name=gun_siege04_catapult age=4 paid=2 have=1 army=50
+59617,1,previous,6937244,fort.next,id=37 n=17 name=gun_siege06_trebuchet have=2 paid=1
+59617,1,previous,6937244,fort.prepaid,name=gun_siege06_trebuchet age=5 paid=1 have=2 army=65
+59617,1,current,4249124,fort.prepaid,name=gun_siege04_catapult age=3 paid=1 have=0 army=49
+59617,1,current,4305554,fort.prepaid,name=gun_siege04_catapult age=3 paid=2 have=1 army=54
+59617,1,current,4370192,fort.extra,id=14 n=9 name=gun_siege04_catapult have=2 in_group=2 paid=3
+59617,1,current,4370192,fort.next,id=14 n=9 name=gun_siege04_catapult have=2 paid=3
+59617,1,current,4370192,fort.prepaid,name=gun_siege04_catapult age=3 paid=3 have=2 army=54
+59617,1,current,4427648,fort.extra,id=14 n=10 name=gun_siege04_catapult have=3 in_group=3 paid=4
+59617,1,current,4427648,fort.next,id=14 n=10 name=gun_siege04_catapult have=3 paid=4
+59617,1,current,4427648,fort.prepaid,name=gun_siege04_catapult age=3 paid=4 have=3 army=58
+59617,1,current,5400296,fort.prepaid,name=gun_siege04_catapult age=4 paid=1 have=0 army=76
+59617,1,current,5456726,fort.prepaid,name=gun_siege04_catapult age=4 paid=2 have=1 army=71
+59617,1,current,6676640,fort.prepaid,name=gun_siege06_trebuchet age=5 paid=1 have=0 army=97
+59617,1,current,6732044,fort.prepaid,name=gun_siege06_trebuchet age=5 paid=2 have=1 army=95
+59617,1,current,6787448,fort.extra,id=36 n=25 name=gun_siege06_trebuchet have=2 in_group=2 paid=3
+59617,1,current,6787448,fort.next,id=36 n=25 name=gun_siege06_trebuchet have=2 paid=3
+59617,1,current,6787448,fort.prepaid,name=gun_siege06_trebuchet age=5 paid=3 have=2 army=95
+59617,1,current,6842852,fort.extra,id=36 n=25 name=gun_siege06_trebuchet have=3 in_group=3 paid=4
+59617,1,current,6842852,fort.next,id=36 n=25 name=gun_siege06_trebuchet have=3 paid=4
+59617,1,current,6842852,fort.prepaid,name=gun_siege06_trebuchet age=5 paid=4 have=3 army=95
+59626,1,previous,4262462,fort.prepaid,name=gun_siege04_catapult age=3 paid=1 have=0 army=51
+59626,1,previous,4321970,fort.prepaid,name=gun_siege04_catapult age=3 paid=2 have=1 army=55
+59626,1,previous,4785722,fort.next,id=15 n=8 name=gun_siege04_catapult have=2 paid=3
+59626,1,previous,4785722,fort.prepaid,name=gun_siege04_catapult age=3 paid=3 have=2 army=73
+59626,1,previous,5222798,fort.prepaid,name=gun_siege04_catapult age=4 paid=1 have=1 army=61
+59626,1,previous,5835320,fort.prepaid,name=gun_siege04_catapult age=4 paid=2 have=1 army=28
+59626,1,previous,6250850,fort.prepaid,name=gun_siege06_trebuchet age=5 paid=1 have=1 army=69
+59626,1,previous,6886970,fort.next,id=31 n=8 name=gun_siege06_trebuchet have=2 paid=2
+59626,1,previous,6886970,fort.prepaid,name=gun_siege06_trebuchet age=5 paid=2 have=2 army=77
+59626,1,current,4262462,fort.prepaid,name=gun_siege04_catapult age=3 paid=1 have=0 army=51
+59626,1,current,4321970,fort.prepaid,name=gun_siege04_catapult age=3 paid=2 have=1 army=55
+59626,1,current,4372244,fort.extra,id=13 n=23 name=gun_siege04_catapult have=2 in_group=2 paid=3
+59626,1,current,4372244,fort.next,id=13 n=23 name=gun_siege04_catapult have=2 paid=3
+59626,1,current,4372244,fort.prepaid,name=gun_siege04_catapult age=3 paid=3 have=2 army=60
+59626,1,current,4422518,fort.extra,id=13 n=23 name=gun_siege04_catapult have=3 in_group=3 paid=4
+59626,1,current,4422518,fort.next,id=13 n=23 name=gun_siege04_catapult have=3 paid=4
+59626,1,current,4422518,fort.prepaid,name=gun_siege04_catapult age=3 paid=4 have=3 army=63
+59626,1,current,5397218,fort.prepaid,name=gun_siege04_catapult age=4 paid=1 have=0 army=68
+59626,1,current,5461856,fort.prepaid,name=gun_siege04_catapult age=4 paid=2 have=1 army=63
+59626,1,current,6549416,fort.prepaid,name=gun_siege04_catapult age=5 paid=1 have=0 army=91
+59626,1,current,6775136,fort.prepaid,name=gun_siege04_catapult age=5 paid=2 have=1 army=68
+59626,1,current,6871580,fort.extra,id=26 n=20 name=gun_siege04_catapult have=2 in_group=2 paid=3
+59626,1,current,6871580,fort.next,id=26 n=20 name=gun_siege04_catapult have=2 paid=3
+59626,1,current,6871580,fort.prepaid,name=gun_siege04_catapult age=5 paid=3 have=2 army=69
+59626,1,current,6921854,fort.extra,id=26 n=20 name=gun_siege04_catapult have=3 in_group=3 paid=4
+59626,1,current,6921854,fort.next,id=26 n=20 name=gun_siege04_catapult have=3 paid=4
+59626,1,current,6921854,fort.prepaid,name=gun_siege04_catapult age=5 paid=4 have=3 army=70
+59631,1,previous,4409180,fort.prepaid,name=gun_siege04_catapult age=3 paid=1 have=0 army=52
+59631,1,previous,4469714,fort.prepaid,name=gun_siege04_catapult age=3 paid=2 have=1 army=55
+59631,1,previous,5123276,fort.prepaid,name=gun_siege04_catapult age=4 paid=1 have=1 army=86
+59631,1,previous,5211512,fort.prepaid,name=gun_siege04_catapult age=4 paid=2 have=1 army=79
+59631,1,previous,5409530,fort.next,id=24 n=11 name=gun_siege04_catapult have=2 paid=3
+59631,1,previous,5409530,fort.prepaid,name=gun_siege04_catapult age=4 paid=3 have=2 army=76
+59631,1,previous,6362684,fort.prepaid,name=gun_siege06_trebuchet age=5 paid=1 have=1 army=87
+59631,1,previous,6461180,fort.next,id=32 n=12 name=gun_siege06_trebuchet have=2 paid=2
+59631,1,previous,6461180,fort.prepaid,name=gun_siege06_trebuchet age=5 paid=2 have=2 army=77
+59631,1,previous,6602768,fort.next,id=32 n=23 name=gun_siege06_trebuchet have=2 paid=3
+59631,1,previous,6602768,fort.prepaid,name=gun_siege06_trebuchet age=5 paid=3 have=2 army=75
+59631,1,current,4409180,fort.prepaid,name=gun_siege04_catapult age=3 paid=1 have=0 army=52
+59631,1,current,4469714,fort.prepaid,name=gun_siege04_catapult age=3 paid=2 have=1 army=55
+59631,1,current,4522040,fort.extra,id=14 n=24 name=gun_siege04_catapult have=2 in_group=2 paid=3
+59631,1,current,4522040,fort.next,id=14 n=24 name=gun_siege04_catapult have=2 paid=3
+59631,1,current,4522040,fort.prepaid,name=gun_siege04_catapult age=3 paid=3 have=2 army=58
+59631,1,current,4572314,fort.extra,id=14 n=24 name=gun_siege04_catapult have=3 in_group=3 paid=4
+59631,1,current,4572314,fort.next,id=14 n=24 name=gun_siege04_catapult have=3 paid=4
+59631,1,current,4572314,fort.prepaid,name=gun_siege04_catapult age=3 paid=4 have=3 army=59
+59631,1,current,5210486,fort.next,id=18 n=29 name=gun_siege04_catapult have=3 paid=1
+59631,1,current,5210486,fort.prepaid,name=gun_siege04_catapult age=4 paid=1 have=3 army=76
+59631,1,current,5476220,fort.extra,id=18 n=29 name=gun_siege04_catapult have=3 in_group=1 paid=2
+59631,1,current,5476220,fort.next,id=18 n=29 name=gun_siege04_catapult have=3 paid=2
+59631,1,current,5476220,fort.prepaid,name=gun_siege04_catapult age=4 paid=2 have=3 army=71
+59631,1,current,5526494,fort.extra,id=18 n=29 name=gun_siege04_catapult have=2 in_group=2 paid=3
+59631,1,current,5526494,fort.next,id=18 n=29 name=gun_siege04_catapult have=2 paid=3
+59631,1,current,5526494,fort.prepaid,name=gun_siege04_catapult age=4 paid=3 have=2 army=67
+59631,1,current,6092846,fort.prepaid,name=gun_siege06_trebuchet age=5 paid=1 have=1 army=76
+59631,1,current,6148250,fort.extra,id=20 n=18 name=gun_siege06_trebuchet have=2 in_group=2 paid=2
+59631,1,current,6148250,fort.next,id=20 n=18 name=gun_siege06_trebuchet have=2 paid=2
+59631,1,current,6148250,fort.prepaid,name=gun_siege06_trebuchet age=5 paid=2 have=2 army=76
+59631,1,current,6297020,fort.extra,id=27 n=17 name=gun_siege06_trebuchet have=3 in_group=1 paid=3
+59631,1,current,6297020,fort.next,id=27 n=17 name=gun_siege06_trebuchet have=3 paid=3
+59631,1,current,6297020,fort.prepaid,name=gun_siege06_trebuchet age=5 paid=3 have=3 army=66
+59631,1,current,6438608,fort.extra,id=27 n=17 name=gun_siege06_trebuchet have=3 in_group=2 paid=4
+59631,1,current,6438608,fort.next,id=27 n=17 name=gun_siege06_trebuchet have=3 paid=4
+59631,1,current,6438608,fort.prepaid,name=gun_siege06_trebuchet age=5 paid=4 have=3 army=66
+59632,1,previous,4809320,fort.prepaid,name=gun_siege04_catapult age=3 paid=1 have=0 army=25
+59632,1,previous,4859594,fort.prepaid,name=gun_siege04_catapult age=3 paid=2 have=1 army=29
+59632,1,previous,5124302,fort.prepaid,name=gun_siege04_catapult age=4 paid=1 have=0 army=35
+59632,1,previous,5258708,fort.prepaid,name=gun_siege04_catapult age=4 paid=2 have=1 army=37
+59632,1,current,4809320,fort.prepaid,name=gun_siege04_catapult age=3 paid=1 have=0 army=25
+59632,1,current,4859594,fort.prepaid,name=gun_siege04_catapult age=3 paid=2 have=1 army=29
+59632,1,current,5124302,fort.prepaid,name=gun_siege04_catapult age=4 paid=1 have=0 army=35
+59632,1,current,5258708,fort.prepaid,name=gun_siege04_catapult age=4 paid=2 have=1 army=37
+59632,1,current,5356178,fort.extra,id=7 n=19 name=gun_siege04_catapult have=2 in_group=2 paid=3
+59632,1,current,5356178,fort.next,id=7 n=19 name=gun_siege04_catapult have=2 paid=3
+59632,1,current,5356178,fort.prepaid,name=gun_siege04_catapult age=4 paid=3 have=2 army=45
+59632,1,current,5413634,fort.extra,id=7 n=20 name=gun_siege04_catapult have=3 in_group=3 paid=4
+59632,1,current,5413634,fort.next,id=7 n=20 name=gun_siege04_catapult have=3 paid=4
+59632,1,current,5413634,fort.prepaid,name=gun_siege04_catapult age=4 paid=4 have=3 army=48
