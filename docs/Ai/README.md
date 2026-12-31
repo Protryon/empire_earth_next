@@ -161,6 +161,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Keep batteries firing when a tower is about to fall](CLASSIC_TOWER_FIRE.md).
 * [Pay for Trebuchets while saving for Renaissance](CLASSIC_TREBUCHETS.md).
 * [Protect wood for the first siege factory when an attack needs guns](CLASSIC_FACTORY_WOOD.md).
+* [Check whether new catapults can get past a hospital beside the factory](CLASSIC_FACTORY_EXIT.md).
 * [Upgrade deployed Phalanxes before Renaissance](CLASSIC_PIKEMEN.md).
 * [Keep control of faraway raiders until they break contact](CLASSIC_RAID_CONTACT.md).
 * [Find a route when a raid's center falls on disconnected ground](CLASSIC_RAID_ORIGIN.md).

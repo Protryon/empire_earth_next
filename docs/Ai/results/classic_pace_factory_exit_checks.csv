@@ -1,0 +1,13 @@
+seed,seat,base,test,through,checks,records,first,all_match
+61004,2,release,positions,9000131,10544,15168,,1
+61024,2,release,positions,9000131,10544,15456,,1
+61027,1,release,positions,9000131,10544,14528,,1
+61027,1,release,map,6720701,7878,9588,,1
+61027,1,release,all pockets,9000131,7502,9024,6399620,0
+61004,2,release,factory only,9000131,10544,15168,,1
+61014,1,release,factory only,9000131,10544,14127,,1
+61021,2,release,factory only,9000131,10544,11741,,1
+61024,2,release,factory only,9000131,10544,15456,,1
+61027,1,release,factory only,9000131,7502,9024,6399620,0
+61027,1,factory only,factory only without tracing,9000131,10544,14090,,1
+61027,1,all pockets,factory only,9000131,10544,14090,,1
