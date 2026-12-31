@@ -4385,7 +4385,8 @@ fn human_long_line_reaches_assigned_slots_without_pushing_earlier_arrivals() {
             let unit = w.units().get_by_handle(id).unwrap();
             assert!(unit.complex.goal_state.is_none());
             let at = unit.physical_model.location.m;
-            let drift = (at[0][3] - x).hypot(at[1][3] - y);
+            let (dx, dy) = (at[0][3] - x, at[1][3] - y);
+            let drift = (dx * dx + dy * dy).sqrt();
             assert!(drift < 0.15, "unit {id:?} finished {drift} tiles from its slot");
         }
         w.player_by_handle_mut(player).unwrap().kind.kind = EeUnitsPlayerKindTag::Computer;
