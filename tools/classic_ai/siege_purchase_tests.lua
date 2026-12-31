@@ -256,10 +256,26 @@ update()
 assert(calls==3 and made[2]==CAT and state.prepaid==4 and g.gun_collect_until==400000)
 assert(#state.req[4]==0 and state.waiting[CAT]==0)
 column()
--- A unit already supporting this attack need not be bought again.
+-- An escort of eight can fund two more open siege requests for
+-- the same attack. Existing guns do not count as escorts.
 g.units[9], roster.id[9], roster.player[9], roster.type[9]=101,101,1,CAT
+g.units[10], roster.id[10], roster.player[10], roster.type[10]=102,102,1,CAT
+m.dispatch={time=v.time,alert=v.time+10000}
 update()
 assert(calls==0 and state.prepaid==2)
+m.dispatch.alert = v.time
+accept = false
+update()
+assert(calls==1 and state.prepaid==2 and state.waiting[CAT]==2 and not g.gun_collect_until)
+accept = true
+update()
+assert(calls==2 and state.prepaid==3 and state.waiting[CAT]==1 and made[1]==CAT)
+assert(logs[1]:find("n=8 name="..CAT.." have=2 paid=3 in_group=2") and logs[2]:find("fort.prepaid"))
+factory.queue, factory.producing, live, v.time = 0, nil, 3, 340000
+g.units[11], roster.id[11], roster.player[11], roster.type[11]=103,103,1,CAT
+update()
+assert(calls==3 and state.prepaid==4 and state.waiting[CAT]==0 and #state.req[4]==0)
+assert(logs[3]:find("have=3 paid=4 in_group=3") and logs[4]:find("fort.prepaid"))
 
 -- On a single factory the order of paid guns matters. A promoted
 -- ordinary job keeps its original ledger and the siege reason.
@@ -286,6 +302,7 @@ for _, change in ipairs({
     function() v.threat_strength=1 end, function() m.dispatch={time=v.time,alert=v.time+10000} end,
     function() roster.inside[12]=41 end, function() roster.id[12]=roster.id[1] end,
     function() roster.type[1]=TREB end, function() live=4 end, function() g.slots[1].asked=false end,
+    function() g.units[13],roster.id[13],roster.player[13],roster.type[13]=13,13,1,TREB end,
     function() state.prepay_epoch,state.prepaid=v.epoch,2 end, function() reason="line" end,
     function() reason="iron" end, function() reason="granary" end, function() factory.queue=1 end,
 }) do

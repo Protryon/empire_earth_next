@@ -1505,10 +1505,11 @@ local function wall_gun(view, memory, um, room)
         goal and goal.iron or 0))
 end
 
--- A formed attack can be waiting for its first gun while other
--- groups hold the town's first two. Count each surviving unit once,
--- even while an upgraded ID still forwards to its replacement.
-local function unarmed_column(view, memory, guns)
+-- Fund a waiting battery when its escort is already in the field.
+-- Count each surviving escort once, even during an upgrade. Earlier
+-- armies may complete the battery in a quiet town. Later armies
+-- may borrow from the age reserve only for an unarmed column.
+local function waiting_battery(view, memory, guns)
     if view.army_count < 32 or not memory.army or not memory.army.groups then return end
     local need = view.era >= ERA.renaissance and 12 or 8
     for _, g in ipairs(require("lib.groups").all(memory.army)) do
@@ -1517,15 +1518,18 @@ local function unarmed_column(view, memory, guns)
             for _, sl in ipairs(g.slots) do
                 if sl.asked and guns[sl.c] then
                     local cols = ai.get(g.units, {"id", "player", "type", "inside"})
-                    local ready, seen = 0, {}
+                    local ready, seen, field = 0, {}, 0
                     for i = 1, #g.units do
                         local id = cols.id[i]
                         if id and not seen[id] and cols.player[i] == memory.me and not cols.inside[i] then
-                            if guns[cols.type[i]] then ready = 0; break end
-                            seen[id], ready = true, ready + 1
+                            if guns[cols.type[i]] then field = field + 1 else ready = ready + 1 end
+                            seen[id] = true
                         end
                     end
-                    if ready >= need then return g, sl.c, ready end
+                    if ready >= need and (field == 0 or (view.era < ERA.renaissance and field < 4
+                            and not D.home_under_attack(memory))) then
+                        return g, sl.c, ready, field
+                    end
                     break
                 end
             end
@@ -1534,7 +1538,7 @@ local function unarmed_column(view, memory, guns)
 end
 
 -- Let the first two requested engines compete with the age reserve.
--- Two more can serve another attack when the first two are in the field.
+-- Two more can equip a formed attack when the first two are in the field.
 -- Pay from real stock at an idle factory, never from food. A rejected
 -- order must keep its place in the queue and leave the allowance intact.
 -- From Renaissance on, only lift the age reserve for an unarmed
@@ -1559,9 +1563,9 @@ local function start_battery(view, memory, um, room, workers)
         have = have + #ai.units{type = name, limit = 4}
         if have >= 4 or U.in_production(view, name) then return end
     end
-    local group, requested, count
+    local group, requested, count, field
     if have >= 2 or late then
-        group, requested, count = unarmed_column(view, memory, guns)
+        group, requested, count, field = waiting_battery(view, memory, guns)
         if not group then return end
     elseif paid >= 2 then return end
 
@@ -1583,8 +1587,8 @@ local function start_battery(view, memory, um, room, workers)
                     um.gun_next = view.time + 180000
                     if group then
                         group.gun_collect_until = view.time + 60000
-                        print(string.format("classic_lua fort.next id=%d n=%d name=%s have=%d paid=%d",
-                            group.id, count, q.class, have, paid + 1))
+                        print(string.format("classic_lua fort.next id=%d n=%d name=%s have=%d paid=%d in_group=%d",
+                            group.id, count, q.class, have, paid + 1, field))
                     end
                     print(string.format("classic_lua fort.prepaid name=%s age=%d paid=%d have=%d army=%d",
                         q.class, view.epoch, paid + 1, have, view.army_count))
