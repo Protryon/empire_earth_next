@@ -49552,3 +49552,33 @@ The test `numeric_elements_stay_between_their_neighbors` fills the record with `
 writes only the middle element of a three-element field and checks every other byte.
 It also checks the low bytes of narrow integers and the exact bits of a floating-point
 pair, including negative zero.
+
+## A sweep for behaviour bugs in orders, crowds and formations (2026-12-31)
+
+About 150 scripted cases in `EE-SIM` sent real player orders through the input queue and read back each unit's
+queue, place and hit points. Eight bugs came out. Most have one cause: an order replaced only part of what a unit
+still had to do.
+
+- **An immediate order must replace the whole queue.** `SetGoal` replaces only the front goal. Old Shift waypoints
+  therefore came back after boarding, healing, exploring and patrolling, and a hunting citizen returned to its hunt
+  instead of building. Use `replace_work` (groups) or `set_order_goal` (single units). `drop_waiting_orders` drops
+  only the tail. An interrupted citizen gets the paid sites of its queue back in its own list
+  (`worksites.rs WaitingTargets`).
+- **A citizen without a goal can still have work.** A build click leaves the site in `citizen_build_queue` until the
+  next idle action. A Shift order of the same turn saw no goal and ran first, so the paid house was never built, and
+  a wall was split into pieces. Ask `EeUnitsAgUnit::has_work`, not `goal_state`. `queue_and_refresh` moves the sites
+  into the main queue and starts the first one.
+- **A landing is not a new order.** The runway goal cleared the queue, so a bomber forgot everything behind its
+  first target. The landing now ends only the current order. `OrdersAfterRefuel` moves the rest to the rally queue,
+  from which a held plane starts. The landing goal is not player-initiated (`b1c`), and it may be gone already when
+  the plane boards. An order to return to base drops the waiting orders.
+- **A crowd is not an unreachable target.** After 25 path attempts, or a failed detour, a melee unit gave up a
+  player's attack order. It then ignored the target for up to 30 seconds. `obeys_attack_order` now keeps the order,
+  and the unit starts it afresh. Computer players' units and targets that units picked themselves are unchanged.
+  Making blocked units wait 5 to 10 seconds instead was worse: the target died up to 26% later.
+  Trying again at once costs up to 8% there, because the extra attackers push others out of their places.
+- **Formations:** a Shift leg faces from the last waypoints (`queued_heading`), not from where the group stands when
+  the player clicks. Units exchange places only with units of the same attack range (`by_range`). Before, the
+  shortest walks put archers in front of the melee units.
+
+Shift orders behind a gather order still wait for ever. That is right: gathering never ends.
