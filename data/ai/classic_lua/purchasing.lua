@@ -3909,6 +3909,8 @@ function P.request_research(view, memory, id)
     if rs.mining_request and rs.mining_request[id] then return end
     local t = tech(view, id)
     if is_epoch(memory, id) then
+        -- Advances are always first in their own age's list.
+        if rs.ids[id] and rs.ids[id][1] == id then return end
         local e = ai.epoch(id)
         if e == nil then
             return
@@ -4795,6 +4797,49 @@ local function has_epoch_producer()
     return #R.of_type(C.town_center) > 0 or #R.of_type(C.capitol) > 0
 end
 
+local function still_advancing(id)
+    for _, class in ipairs({C.town_center, C.capitol}) do
+        for _, uid in ipairs(R.of_type(class)) do
+            local u = R.unit(uid)
+            if u then
+                if u.producing == id then return true end
+                for _, item in ipairs(u.queued or {}) do
+                    if item == id then return true end
+                end
+            end
+        end
+    end
+    return false
+end
+
+-- An interrupted order can finish after a replacement is requested.
+-- Retire the unpaid copy and any duplicate age requests in old saves.
+-- Leave ordinary research and the engine's paid queue alone.
+local function clear_finished_advances(view, memory, rs)
+    if not rs or not rs.pending then return end
+    if rs.pending > view.epoch then
+        local active = rs.ids and rs.ids[rs.pending]
+        if not active or active[2] ~= rs.pending then return end
+    end
+    for age, list in ipairs(rs.ids) do
+        if list[1] == age then
+            local keep = age > view.epoch and 1 or 0
+            local n = keep
+            while list[n + 1] == age do n = n + 1 end
+            local drop = n - keep
+            if drop > 0 then
+                local last = #list
+                for i = keep + 1, last - drop do list[i] = list[i + drop] end
+                for i = last, last - drop + 1, -1 do list[i] = nil end
+                local e = ai.epoch(age)
+                if e and not T.cheat(memory, "epochs") then P.remove_costs(memory, e.cost, drop) end
+                print(string.format("classic_lua epoch.retired to=%d removed=%d", age, drop))
+            end
+        end
+    end
+    update_pending(memory, rs)
+end
+
 -- Other openings still use the personality's clock.
 local function advance_due(view, memory, civ)
     local t = memory.t
@@ -5602,13 +5647,15 @@ function P.prepare_age(view, memory, needs)
         civ.schedule_advance = false
     end
     catch_up(view, memory)
+    clear_finished_advances(view, memory, memory.rs)
     -- An unpaid advance survives loss of the town. The research pass
     -- can start it at a new producer without reserving its cost again.
-    -- The engine disables this technology from payment to completion.
-    -- A lost producer can release it while other towns still stand.
+    -- Permission can reopen while a town is still producing the age.
+    -- Retry only when no producer has the order left.
     if memory.rs and memory.rs.pending == view.epoch + 1 then
         civ.advancing = true
-    elseif civ.advancing and (not has_epoch_producer() or ai.tech_allowed(view.epoch + 1)) then
+    elseif civ.advancing and (not has_epoch_producer() or ai.tech_allowed(view.epoch + 1)
+            and not still_advancing(view.epoch + 1)) then
         print(string.format("classic_lua epoch.interrupted to=%d", view.epoch + 1))
         civ.advancing = false
         civ.schedule_advance = true

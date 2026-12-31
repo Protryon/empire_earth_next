@@ -141,6 +141,57 @@ assert(civ.advancing and not allowed and not rs.pending)
 Civ.epoch_reached(view, memory)
 assert(not civ.advancing and civ.schedule_advance)
 
+-- Permission alone can reopen after garrisoning a town. A paid
+-- advance on a surviving producer still owns the order.
+local unit_before = R.unit
+for _, queue in ipairs({false, true}) do
+    reset()
+    town, affordable = C.town_center, true
+    step()
+    P.request_research(view, memory, 3)
+    assert(#rs.ids[3] == 1 and bills == 1)
+    step()
+    assert(paid == 1 and not rs.pending)
+    town, affordable, allowed = C.capitol, false, true
+    function R.unit(id)
+        local u = unit_before(id)
+        u.action = "production"
+        u.producing, u.queued = queue and 17 or 3, queue and {17, 3} or {}
+        return u
+    end
+    for _ = 1, 35 do step() end
+    assert(civ.advancing and notices == 1 and bills == 1 and interrupted == 0 and not rs.pending)
+    R.unit = unit_before
+    step()
+    assert(civ.advancing and notices == 2 and bills == 2 and interrupted == 1 and rs.pending == 3)
+end
+
+-- Load a save with a completed age still blocking the pending one.
+-- The next age has accumulated thousands of copies ahead of two
+-- ordinary technologies. Remove only costs for redundant requests.
+reset()
+local old_epoch = ai.epoch
+function ai.epoch(id)
+    if id == 2 then return {id=2, cost={food=500}} end
+    return old_epoch(id)
+end
+rs.pending, rs.ids[2] = 2, {2, 65}
+for i = 1, 2547 do rs.ids[3][i] = 3 end
+rs.ids[3][2548], rs.ids[3][2549] = 71, 72
+local need = R.state(memory).needs
+need.food, need.gold = 524, 2547 * 1320 + 43
+town = C.capitol
+for _ = 1, 50 do P.prepare_age(view, memory, {}) end
+assert(civ.advancing and rs.pending == 3 and interrupted == 0 and bills == 0)
+assert(#rs.ids[2] == 1 and rs.ids[2][1] == 65 and #rs.ids[3] == 3)
+assert(rs.ids[3][1] == 3 and rs.ids[3][2] == 71 and rs.ids[3][3] == 72)
+assert(need.food == 24 and need.gold == 1363)
+rs.ids[3][1], rs.ids[3][2] = 3, 3
+need.gold = need.gold + 1320
+P.prepare_age(view, memory, {})
+assert(rs.pending == 3 and #rs.ids[3] == 2 and rs.ids[3][2] == 72 and need.gold == 1363)
+ai.epoch = old_epoch
+
 -- A town may have non-citizens in its queue. A cancel receipt only
 -- acknowledges the selection. Restore exactly the citizens removed.
 reset()
