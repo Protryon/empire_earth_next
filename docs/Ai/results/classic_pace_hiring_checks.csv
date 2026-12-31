@@ -1,0 +1,12 @@
+trial,seed,seat,base,test,through,checks,records,first,all_match,previous_defer,current_defer,first_store,first_hires
+gold,59608,2,mines1190,quicktrialgold1514,5460431,6404,7481,,1,,,,
+gold,59611,1,mines1190,quicktrialgold1514,5460431,2971,2203,2532763,0,,,"settlement.order resource=gold x=58 y=70 patch=60,70 workers=5",
+gold,59618,1,mines1190,quicktrialgold1514,5460431,6404,7851,,1,,,,
+gold,59620,1,mines1190,quicktrialgold1514,5460431,6404,8668,,1,,,,
+gold,59629,1,mines1190,quicktrialgold1514,5460431,6404,7635,,1,,,,
+hire,59604,1,mines1190,quicktrialhire1514,11100011,10119,12061,8637326,0,,7208108,,5
+hire,59611,2,mines1190,quicktrialhire1514,11100011,9869,12745,8423405,0,,8080721,,1
+hire,59624,1,mines1190,quicktrialhire1514,11100011,11996,18193,10241990,0,,9998828,,7
+hire,59625,2,mines1190,quicktrialhire1514,11100011,10735,15388,9164177,0,,8993861,,1
+hire,59630,2,mines1190,quicktrialhire1514,11100011,9106,11050,7770869,0,,6613541,,1
+hire,59631,1,mines1190,quicktrialhire1514,11100011,12717,21373,10858616,0,,7208108,,3

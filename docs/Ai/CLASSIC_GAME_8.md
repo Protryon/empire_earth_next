@@ -533,3 +533,123 @@ largest users of gold. Deposits and reserves use actual amounts.
 
 [Give Red foot archers in the emergency](CLASSIC_HOME_ARCHERS.md#red-on-the-game-eight-map)
 to compare the damage in the same town from 113:10 onward.
+
+## Red's gold drop and idle workers
+
+Two orders changed Red's position in separate runs of the game-eight
+map. Both are experiments. The wider tests gave little reason to
+change the defaults.
+
+Use the same Classic replacement for Blue, seed 1370106640, Standard
+High, 1,800 total population and the original civilisations. Change
+Red and Yellow together and run to minute 135. The control
+(`postcrew`, `e3abb09719`) and the version with the island port
+search (`portcontrol`, `a464b0efb3`) matched on all 9,492 checks
+and 25,601 events. A separate observer (`idleview`) gave the same
+result. Use the first changed command in each experiment as the
+start of the comparison. This is a rerun with three AIs. Blue's moves
+in the original match were the player's own.
+
+### Two mining crews used one settlement
+
+At 60:07 Red ordered a settlement at (104, 83) for the iron at
+(104, 85). Gold miners at (99, 85) also walked there.
+Over the whole run, store 33556892 credited 3,070 iron for 2,423
+carried. All 138 gold loads at the same store earned exactly the
+2,045 carried. Upgrading the building alone could never give that
+second crew a bonus at this distance.
+
+Try a close settlement for gold from Copper on the standard land
+opening when at least five miners are working within 40 tiles of
+home. Keep existing storage if it is within the bonus radius.
+Respect the local threat, outstanding construction and builder checks.
+
+* Red changed the order at 61:45.786. It placed the gold drop at
+  (99, 83), then ordered the other iron drop 49 seconds later.
+* In five minutes gold rose by 71 and iron fell by 21. In ten
+  minutes gold rose by 58 and iron fell by 135.
+* At 135 minutes Red had 36 troops against 11, but deposits since
+  the change were up 1,724 gold and down 2,286 iron. The trade
+  depends on which metal holds up the army and the next age.
+
+In the 64 candidate games of the [mine release](CLASSIC_RELEASE_CLAIMS.md),
+1,179 gold and 1,253 iron deliveries received no bonus between the
+first and last payments with a bonus at the same building. This
+screen finds possible shared drops. It cannot prove the cause of
+a missing bonus for each trip. The denominator is 221,713 metal
+deliveries across those games.
+
+Repeat on five selected seats from that release through minute 91.
+Only 59611 P1 changed. The new order there at 42:12.763 earned 131
+more gold after ten minutes, 313 more after twenty. The final
+differences were +548 gold, +469 iron, +18 soldiers and −17 land
+workers. Military exchange fell by 3,010. Keep this as a candidate
+for a direct placement test. Count both crews and the opportunity
+cost of delaying other storage.
+
+### Vacant farms and emergency hiring
+
+Red had 17 idle citizens, five vacant fields and 20,512 food against
+8,603 planned. From Bronze, try excluding reachable empty fields
+from the hiring target when idle workers cover the 12 spares and
+food exceeds twice the positive three-tier plan. Continue to count
+staffed farms. The first change in actual commands was at 122:04.388.
+
+| Red through minute 135 | Previous | Exclude empty fields |
+| --- | ---: | ---: |
+| New citizen orders | 134 | 84 |
+| Mean idle after change | 30.15 | 8.00 |
+| Peak idle | 69 | 33 |
+| Final idle | 42 | 1 |
+| Final land workers | 125 | 138 |
+| Final soldiers | 11 | 28 |
+| Gold and iron delivered | 3,708 | 4,087 |
+| Wood delivered | 675 | 3,600 |
+| Change in wood stock | −769 | +1,964 |
+
+The last two rows show why gross deposits overstate the gain. Also
+count the other armies. Yellow finished with 142 troops against 115.
+
+In 35 of the same 64 games there was at least one minute from
+Bronze when the first hire saw at least 12 idle people, six empty
+fields and food above twice the reported plan. Allow at most 36
+seconds of lag in the town, demand and field reports. This screen
+uses sampled reports. The actual rule checks the live hiring pass.
+
+Six selected games ran through minute 185. All six changed. The
+table shows changes per game from the first difference until the
+last common sample.
+
+| Measure | Mean | Median |
+| --- | ---: | ---: |
+| Citizen orders | −10.3 | −7.5 |
+| Average idle | −3.46 | −4.08 |
+| Final land workers | −15.7 | −14 |
+| Worker deaths | +5 | +5.5 |
+| Soldiers | −10.7 | −9 |
+| Metal delivered | −696.5 | −317 |
+| Military exchange | −1,122 | +178 |
+
+All six ended with fewer workers and five ended with fewer troops.
+Reducing the target makes the idle count look better even when the
+town ends up short of workers. Retain the hiring target. Inspect
+exposed orders and assignments individually.
+
+### Data for both comparisons
+
+[Control checks](results/classic_pace_hiring_game.csv) ·
+[Decisions](results/classic_pace_hiring_orders.csv) ·
+[Stores](results/classic_pace_hiring_stores.csv) ·
+[Town windows](results/classic_pace_hiring_towns.csv) ·
+[64-game screen](results/classic_pace_hiring_survey.csv) ·
+[Repeat checks](results/classic_pace_hiring_checks.csv) ·
+[Placement and hiring logs](results/classic_pace_hiring_sites.csv) ·
+[Paired differences and inputs](results/classic_pace_hiring_effects.csv)
+
+The repeats start from `2b8e411853` against the same opposing
+policy as the mine release. `gold` and `hire` are separate Lua
+changes. In the window tables, 300 selects the common endpoint,
+which depends on the test. Each row describes one side of a
+comparison. Subtract previous from current before averaging.
+`gold_paid` and `iron_paid` include bonuses. `growth_wood` and
+`wood_growth` include spending as well as deliveries.
