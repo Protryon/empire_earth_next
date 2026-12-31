@@ -11,6 +11,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Verify profile-guided builds on matched games](CLASSIC_GUIDED_BUILDS.md).
 * [Compare strategies across maps and rolls](CLASSIC_ROLL_PROTOCOL.md).
 * [Compare the actual build tiles of military trainers and mine towers](CLASSIC_TRAINING_SITES.md).
+* [Check the first builder before paying for a remote training building](CLASSIC_TRAINER_APPROACH.md).
 * [Check which economy and tactics ideas already failed](CLASSIC_ECON_TACTICS_TRIALS.md) and play your own version against Classic.
 * [See which conclusions depend on one match](CLASSIC_ROLL_INFLUENCE.md).
 * [See what one extra random draw changes](CLASSIC_RANDOM_DRAWS.md).
