@@ -370,3 +370,64 @@ civilian losses in both armies over the next two and ten minutes.
 Inspect the shooters in the worst losses. A general increase in damage
 does not by itself justify staying. Keep the distinction between a
 fast finish and taking fire only from the tower under attack.
+
+### Start measuring before the majority arrives
+
+On 59418 the earlier estimate used information from the next
+assessment. At recall time the damaged tower had just become the
+target of a majority. There was no prior majority measurement.
+The quick-finish experiment therefore missed the opportunity.
+Keep measuring the leading building already targeted by the group.
+Still require a majority to stay. Compare net health changes,
+including repairs, across consecutive assessments.
+
+| Time from recall | Tower health | Aiming | Survivors |
+| ---: | ---: | ---: | ---: |
+| −8.208 s | 1,267 | 14 | 32 |
+| −4.104 s | 868 | 16 | 32 |
+| Decision | 488 | 16 | 31 |
+| +4.104 s | 127 | 16 | 31 |
+
+In the replay (`696d08403e`) the preceding loss of 380 health
+justified staying. The tower fell in 5.187 seconds. No one in the
+party died over the next two minutes. On 59419 the preceding loss
+was 166 with 1,324 still to go. The force was also taking fire
+from a second attacker. The group went home and lost nobody in
+that window, compared with nine when staying.
+
+Of seven previously affected assignments on 59401–59424 only
+59418 now stayed. The new order and sample histories matched the
+preferred branch in each case through the shorter available horizon,
+up to ten minutes after recall. This includes pulling back on 59403
+and 59421, where the town centers also fell later on recall. The
+experiment has not tested a separate price for finishing town centers.
+
+### A tower firing alone
+
+For a guard tower, also test continuing while health is falling and
+only the tower has recently hit the column. Require at least one hit
+from it. Any other source or a hit with unknown attacker blocks the
+exception. Keep the strength, home alert, live count and attrition
+checks and stop on loss of the original target. The recent fire
+window covers the last five assessments.
+
+Before the earlier measurement change, repeat the decision with the
+isolated tower check on older histories. On 57914 P2 the party
+continued with just 220 health left on a tower that lost 272 at the
+previous step. In 58715 P1 the drop was only 154 with 1,070 remaining.
+The isolated shooter check kept the attack there. On the same map,
+draw 0, 1, 5 and 10 random values just before deciding. Immediate
+recall lost 7, 7, 7 and 3 attackers in two minutes. Each continuation
+lost two. On 58714 P1 all four cases withdrew. Count the four draws
+as sensitivity checks on each fight, never as independent maps.
+
+[Visible health](results/classic_pace_aim_health.csv) ·
+[Checks against both earlier branches](results/classic_pace_aim_decisions.csv)
+
+The decision rows use `quick_finish` for `feadf1f8be`,
+`single_shooter` for `bf06a7929e` and the earlier-base replays, and
+`watch_early` for `696d08403e`. The `_records` fields count equal
+orders and samples until a difference or the common cutoff. A blank
+change time indicates agreement through the cutoff. The large new
+test removes only the temporary health print from the last rule
+and uses the current worker and defense policy.
