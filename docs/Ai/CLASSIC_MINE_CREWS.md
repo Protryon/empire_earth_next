@@ -62,3 +62,68 @@ improves. Include seats where the order never changes. Average
 within a map before comparing means and medians. These four maps
 are a screen for the mechanism. Changing the default permissions
 would need broader evidence.
+
+## The hiring pause matters
+
+With both optional permissions off, the ordinary paid promotion
+increased the bonus on all four maps. Carrying less metal back to
+the store erased most of that gain. Two maps finished with more
+metal and two with less. The same starts with the hiring pause
+removed lost metal on three maps. Keep the pause for the next
+comparison.
+
+Each column compares the given rule with the unassisted reference
+at their last common sample. Average the two seats on a shared
+map first. The typical change is the median of four map estimates.
+There were six seats overall. All 18 player runs, including the six
+controls, used the same permissions and normal prices for both
+sides.
+
+| Change from reference | Paid, mean | Paid, median | Paid without pause, mean | Paid without pause, median |
+| --- | ---: | ---: | ---: | ---: |
+| Citizens consumed by garrisons | +24 | +21 | +12 | +8 |
+| Citizen hires ordered | +33 | +47 | +13 | +16 |
+| Gold and iron carried | −1,942 | −1,837 | −3,108 | −4,731 |
+| Drop-off bonus | +2,474 | +2,434 | +2,135 | +1,443 |
+| Gold and iron credited | +532 | +428 | −973 | −3,288 |
+| Resources used | +4,211 | +5,372 | −3,486 | −4,336 |
+| Workers on land | +5.4 | +4.5 | −29.0 | −7.0 |
+| Army | +4.8 | +3.25 | −23.1 | −26.0 |
+| Civilian combat deaths | +6.8 | +6.5 | +31.5 | +18.0 |
+| Military exchange | −431 | +324 | −5,424 | −7,649 |
+| Exchange relative to production less stock growth | +1,841 | +2,029 | −6,407 | −3,907 |
+
+Reference outcomes were one win, one loss and four games still
+running. Paid promotions kept the win, and the loss remained
+unresolved at 135. Removing the pause gave one loss and five
+unresolved games. Spending uses receipts less the stockpile change,
+including initial stock. The tables separate initial stock from
+the matched differences.
+
+The largest warning was 59204 seat one. Paid promotions raised
+civilian combat deaths from 90 to 222 in that game and metal
+credited fell from 27,337 to 16,343. This deserves a defense
+review even though the other three maps raised spending.
+
+### Why so many orders
+
+At 50:12 on 59202 seat two, four idle workers were at (25, 51).
+All four kept receiving orders to enter the settlement eleven tiles
+away. That tile accounts for 308 assignments to the same building.
+On 59204 seat two, workers at (83, 40) drew orders for several
+settlements and a town center. Of 582 assignments, 419 were at
+least the third attempt by the same worker from the same tile for
+the same building. This counts repeats across the game. It does not
+assume the worker stayed still between every pair of attempts.
+
+The same diagnostics found no third attempts for 59204 seat one.
+Repeated garrison requests do not explain that collapse. The
+additional position logs matched all commands and samples in all
+three cases. The next comparison adds the
+[blocked exit fix](CLASSIC_BLOCKED_HIRES.md) to both sides of
+the comparison and keeps the paid hiring pause.
+
+[Resources and orders](results/classic_pace_earned_town_samples.csv) ·
+[Matched endpoints](results/classic_pace_earned_town_ends.csv) ·
+[Map statistics](results/classic_pace_earned_town_stats.csv) ·
+[Repeated orders](results/classic_pace_earned_town_approaches.csv)

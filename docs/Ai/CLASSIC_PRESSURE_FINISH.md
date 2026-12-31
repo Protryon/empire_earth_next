@@ -203,3 +203,58 @@ the party's damage, cost and deaths to towers. Also give two and
 ten minute results for both sides, including home losses. Retain
 the end results and flag narrow or rare effects rather than
 extrapolating a win rate from a few towers.
+
+## Finishing one building in the same fights
+
+Across the eight paired replays on **two maps**, the original
+party finished its building every time and then turned for home.
+The order to retreat came 20.52 seconds after the original decision
+in all eight. In the split granary fight, all orders stayed the same
+through minute 105. On the seven earlier starts, only 57914 P2
+changed through minute 165. The tower there fell in 3.135 seconds.
+The party withdrew after 4.104 seconds with no additional loss.
+
+| Totals on 58714 and 58715, four draws each | Leave | Finish one |
+| --- | ---: | ---: |
+| Original party damage in two minutes | 2,085 | 9,168 |
+| Original party losses | 28 | 16 |
+| Listed cost of those losses | 1,680 | 960 |
+| Whole side military exchange in two minutes | −2,770 | −590 |
+| Civilian deaths, ours / theirs, two minutes | 0 / 12 | 0 / 36 |
+| Whole side military exchange in ten minutes | +2,800 | +785 |
+| Civilian deaths, ours / theirs, ten minutes | 16 / 96 | 59 / 125 |
+
+The immediate gain came mainly from stopping tower fire on
+58715. The barracks cost an extra soldier in every replay.
+Keep the longer results in view. On both starts the first
+civilian death came after the original party had returned.
+That timing leaves open an indirect effect of the change.
+
+* On 58714 the survivors took 115–127 seconds to get back, up
+  from 94–98. The first citizen death in the trial came at
+  133–142 seconds. Civilian losses rose from 16 to 31 in total.
+* On 58715 the trial force was home **earlier** in all four.
+  Its opponent marched 30 soldiers after 257 seconds on both
+  sides of each comparison. The first civilian loss came after
+  412–471 seconds in the trials. In total, 23 of the 28 civilian
+  deaths were farmers and 26 had at least twelve enemies nearby.
+  All four immediate-retreat replays had zero civilian deaths.
+  On draw one a 20-unit patrol left its rally for the workers
+  and went back 1.026 seconds later during the same alarm.
+
+The evidence supports a specific tactical benefit and identifies a
+defensive risk. It does not settle the overall strategic trade.
+The prior and revised orders matched before the decision, including
+the final draw on the perturbed runs. The party tables count losses
+only for the original members over two minutes. In the home table
+the release is the first recorded completion of the corresponding
+push. Garrison entries are excluded even if a prior attacker was
+recorded.
+
+[Orders and costs](results/classic_pace_finish_one_results.csv) ·
+[Confirmed building losses](results/classic_pace_finish_one_losses.csv) ·
+[Offset checks](results/classic_pace_finish_one_offsets.csv) ·
+[Earlier starts](results/classic_pace_finish_one_earlier.csv) ·
+[Home response](results/classic_pace_finish_one_home.csv) ·
+[Civilian losses](results/classic_pace_finish_one_deaths.csv) ·
+[Relief orders](results/classic_pace_finish_one_relief.csv)
