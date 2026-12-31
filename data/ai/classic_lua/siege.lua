@@ -500,7 +500,8 @@ local function cross_screen(g, recs, gun, attacker)
     if not best then return end
     if ai.move({gun.id}, x, y, {forced=true}) == "ok" then
         G.committed[gun.id], g.aims[gun.id] = true, nil
-        g.gun_cover = {gun=gun.id, x=x, y=y, task=g.task, gx=g.x, gy=g.y}
+        g.gun_cover = g.gun_cover or {task=g.task, gx=g.x, gy=g.y}
+        g.gun_cover[gun.id] = {x=x,y=y}
         print(string.format("classic_lua fort.screen group=%d gun=%d foe=%d guard=%d at=%d,%d",
             g.id, gun.id, attacker.id, best.id, x, y))
     end
@@ -509,16 +510,19 @@ end
 local function crossing_screen(g, recs)
     local step = g.gun_cover
     if not step then return end
+    local retained
     if same_goal(g, step) then
         for _, u in ipairs(recs) do
-            if u.id == step.gun and not G.committed[u.id] and u.action == "move" and u.tx
-                    and near(u.tx, u.ty, step.x, step.y, 1) and not near(u.x, u.y, step.x, step.y, 1) then
+            local dest = step[u.id] or (step.gun == u.id and step)
+            if dest and not G.committed[u.id] and u.action == "move" and u.tx
+                    and near(u.tx, u.ty, dest.x, dest.y, 1) and not near(u.x, u.y, dest.x, dest.y, 1) then
                 G.committed[u.id] = true
-                return
+                retained = retained or {task=g.task,gx=g.x,gy=g.y}
+                retained[u.id] = {x=dest.x,y=dest.y}
             end
         end
     end
-    g.gun_cover = nil
+    g.gun_cover = retained
 end
 
 -- A civilian or building should not hold the entire attack's
@@ -527,23 +531,26 @@ local function rescue(g, recs, view)
     local help = g.rescue
     if help and view.time >= help.expires then g.rescue, help = nil, nil end
     if not help and not view.guard_hits then return end
+    local assigned
     for _, u in ipairs(recs) do
         if weapon[u.type] and not G.committed[u.id] then
             local hit = view.guard_hits and view.guard_hits[u.id]
-            local id = hit or (help and help.gun == u.id and help.target)
+            local id = hit or (not assigned and help and help.gun == u.id and help.target)
             local t = id and ai.unit(id)
             if t and t.armed and t.category == "soldier" and t.player == g.target
                     and near(u.x, u.y, t.x, t.y, 9) then
-                if hit then
+                if hit and not assigned then
                     if not help or help.gun ~= u.id or help.target ~= t.id then
                         print(string.format("classic_lua fort.rescue group=%d gun=%d target=%d at=%d,%d near=%d,%d",
                             g.id, u.id, t.id, u.x, u.y, t.x, t.y))
                     end
                     g.rescue = {gun=u.id, target=t.id, expires=view.time+8000}
-                    if not g.gun_cover then cross_screen(g, recs, u, t) end
                 end
-                intercept(recs, t, u.x, u.y)
-                return
+                if hit then cross_screen(g, recs, u, t) end
+                if not assigned then
+                    intercept(recs, t, u.x, u.y)
+                    assigned = true
+                end
             end
         end
     end
