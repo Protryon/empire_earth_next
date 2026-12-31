@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Price the reserve column](CLASSIC_GUARD_PRICES.md) | `050f30ceee` trial | Six expensive attacks. A larger guard saved five guns at ten minutes but killed twelve fewer workers. [Two more repaired maps](CLASSIC_TURN_BUDGET.md#verify-both-seats-on-the-two-affected-siege-maps) had zero interruptions. | Keep ordinary guard. Count repairs separately. |
 | [Stop scanning after the last trainer site probe](CLASSIC_TURN_BUDGET.md#stop-looking-for-training-sites-after-the-final-probe) | `d60c414289` | 60802 mirror completed without interruption. First difference one turn after the original error. | Default. Retain the existing limit and the next turn’s retry. |
 | [Keep control of a retreating party](CLASSIC_RAID_CONTACT.md) | `31a417aa13` | In 25 changed cases from the first 17 valid maps, 29 of 219 died at two minutes against 86. The whole force improved ten-minute exchange in 17. | Default while in contact far from the rally. Mixed match results. Finish the Low comparison separately. |
 | [Keep the recalled army together](CLASSIC_ALARM_RECALL.md) | `844b774adb` | In ten selected returns, 15 original soldiers died within ten minutes against 99. More soldiers survived in all ten towns. Later exchange was mixed. | Default during a live home alarm, bounded by the existing return deadline. |
