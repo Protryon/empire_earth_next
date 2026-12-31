@@ -115,4 +115,32 @@ v.epoch, v.era = 8, ERA.industrial
 quick = T.bombard_partner[ERA.industrial]
 add(quick, 39, 20, "land", 8)
 expect({quick, long, quick, long}, {})
+-- A mixed column includes the specialist infantry. Their slots are
+-- already committed, so replace only excess guns with escorts.
+v.epoch, v.era = 10, ERA.atomic_ww2
+local fire, how, tank = "inf11_flame_thrower", "gun_siege10_howitzer_cannon", "tank11_sherman"
+add(fire, 14, 3, "land", 10)
+add(how, 39, 20, "land", 9)
+add(tank, 15, 5, "land", 10)
+data[fire].category = "soldier"
+local first = {fire, fire, fire, fire, tank, tank, tank}
+for i=8,15 do first[i] = how end
+n, list = choose(15, first)
+assert(n == 3)
+for i=1,4 do assert(list[i] == fire) end
+n, list = choose(12, {tank, tank, fire, how, how, how, how, how, how, how, how, how})
+assert(n == 2 and list[3] == fire)
+local four = {{type=fire}, {type=fire}, {type=fire}, {type=fire}}
+n, list = choose(8, {how, how, how, how, how}, four)
+assert(n == 2)
+local at = "inf11_bazooka_infantry"
+add(at, 14, 1, "land", 10)
+data[at].category = "soldier"
+n, list = choose(12, {at, how, how, how, how})
+assert(n == 2 and list[1] == at)
+-- Neither a citizen nor an unarmed specialist fills an escort slot.
+data[fire].category = "citizen"
+assert(choose(8, {how, how, how, how, how}, four) == 5)
+data[fire].category, data[fire].attack = "soldier", 0
+assert(choose(8, {how, how, how, how, how}, four) == 5)
 print("Classic battery formation checks passed")

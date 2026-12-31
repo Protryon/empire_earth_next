@@ -1491,17 +1491,25 @@ end
 
 M.escort_class = escort_class
 
+-- Specialists already chosen for this fight count towards the size
+-- of the escort. Keep their slots even though they are not candidates
+-- to replace with a gun or the default recruit.
+local function specialist(c)
+    return (c.ai_kind == KIND_SPECIAL or c.ai_kind == KIND_ANTI_TANK)
+        and c.category == "soldier" and (c.attack or 0) > 0 and (c.speed or 0) > 0
+end
+
 -- Preserve the requested land strength in slots and keep every held
 -- fighter. For a fortified target, give part of that order to ranged
 -- siege. Too many requests for engines can leave them without an escort.
 local function plan_battery(view, target, sel)
-    local held, guns, bombards = 0, 0, 0
+    local held, guns, bombards, dedicated = 0, 0, 0, 0
     local ranged, other, fighters = {}, {}, {}
     for _, u in ipairs(sel.held) do
         if TAC.SIEGE[u.type] then
             guns, held = guns + 1, held + 1
             if u.type == T.BOMBARD then bombards = bombards + 1 end
-        elseif domain_of(cls(u.type)) == "land" and favorite_land_ok(u.type) then
+        elseif domain_of(cls(u.type)) == "land" and (favorite_land_ok(u.type) or specialist(cls(u.type))) then
             held = held + 1
         end
     end
@@ -1510,10 +1518,11 @@ local function plan_battery(view, target, sel)
         if domain_of(c) == "land" then
             if TAC.SIEGE[name] then ranged[#ranged+1] = i
             elseif c.ai_kind == KIND_SIEGE then other[#other+1] = i
+            elseif specialist(c) then dedicated = dedicated + 1
             elseif favorite_land_ok(name) then fighters[#fighters+1] = i end
         end
     end
-    local strength = held + #ranged + #other + #fighters
+    local strength = held + dedicated + #ranged + #other + #fighters
     if strength < 12 or (guns + #ranged + #other == 0 and not R.known_fortification(target)) then return end
     local weapon, epoch
     local partner, use_long = T.bombard_partner[view.era], false
