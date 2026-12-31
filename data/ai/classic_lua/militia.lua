@@ -1195,16 +1195,20 @@ local function exposed_cutter(view, rm, u)
         or view.time >= rm.ashore[u.id] - R.SHORE_REST_MS + RECALL_MS)
 end
 
-local function shelter_cutters(view, memory, rm, exposed, ship)
+local function shelter_cutters(view, memory, rm, exposed, ship, blocked)
     local x, y, tx, ty = exposed.x, exposed.y, view.town_x, view.town_y
     if R.d2(x, y, tx, ty) < 6^2 or R.d2(ship.x, ship.y, tx, ty) <= R.d2(x, y, ship.x, ship.y) then return end
     local ids = {}
     for _, id in ipairs(ai.units{category="citizen", near={x, y, 3}}) do
         local u = R.unit(id)
-        if exposed_cutter(view, rm, u) and near(u, x, y, 3) and R.d2(u.x, u.y, tx, ty) >= 5^2
-                and ai.reach(u.x, u.y, tx, ty) and R.travel_clear(memory, u, {x=tx, y=ty}, "return", true) then
-            ids[#ids+1] = id
-            if #ids == 4 then break end
+        if not blocked[id] and exposed_cutter(view, rm, u) and near(u, x, y, 3)
+                and R.d2(u.x, u.y, tx, ty) >= 5^2 then
+            if ai.reach(u.x, u.y, tx, ty) and R.travel_clear(memory, u, {x=tx, y=ty}, "return", true) then
+                ids[#ids+1] = id
+                if #ids == 4 then break end
+            else
+                blocked[id] = true
+            end
         end
     end
     if #ids == 0 then return end
@@ -1365,6 +1369,10 @@ local function shore_watch(view, memory, rm)
             or not memory.t.personality.naval_flee or memory.t.island or memory.t.planets or memory.t.deathmatch
             or view.stock.wood < R.SHORE_WOOD or #rm.lists.wood < rm.wanted.wood + 8 then return end
     local ships = ai.seen{enemy=true, armed=true, category="ship", near={view.town_x, view.town_y, 48}}
+    -- Overlapping crews can include the same worker under several ships.
+    -- Every approach leads to the same home tile. A move ends this review,
+    -- and the next review starts with a fresh route check.
+    local blocked = {}
     for _, id in ipairs(ships) do
         local ship = R.unit(id)
         if ship and (ship.range or 0) > 0 then
@@ -1376,7 +1384,7 @@ local function shore_watch(view, memory, rm)
                 local u = R.unit(uid)
                 if exposed_cutter(view, rm, u) and (u.hp or 0) > 0 and damage >= u.hp * 100
                         and R.d2(u.x, u.y, ship.x, ship.y) * 10000 <= reach^2 then
-                    local sent = shelter_cutters(view, memory, rm, u, ship)
+                    local sent = shelter_cutters(view, memory, rm, u, ship, blocked)
                     if sent ~= nil then return sent end
                 end
             end
