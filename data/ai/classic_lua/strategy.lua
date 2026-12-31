@@ -733,9 +733,53 @@ function M.review_columns(view, memory)
     end
 end
 
+-- A formed battery can lose its catapults during the paid
+-- transition to Trebuchets. Wait at the rally only if current
+-- deposits put Middle within reach. Once committed, tolerate a
+-- dip in deliveries. Never extend the original muster deadline.
+local function delay_for_middle(view, memory, g)
+    if view.era ~= ERA.dark or not g.breach or not g.march_size or g.mission ~= 2
+            or g.sea or not U.hire_for_jobs(memory) then return false, "mission" end
+    if not memory.rs or memory.rs.pending ~= view.epoch + 1 then return false, "research" end
+    if not g.deadline or view.time >= g.deadline then return false, "deadline" end
+    if g.state == "fighting" or view.threat_strength > 0 then return false, "contact" end
+    local age = ai.epoch(view.epoch + 1)
+    if not age or not age.cost then return false, "price" end
+    local minutes = g.waiting_for_middle and 4 or 2
+    for r, price in pairs(age.cost) do
+        if price > (view.stock[r] or 0) + minutes * (view.income[r] or 0) then
+            return false, "income"
+        end
+    end
+
+    -- Army has just removed missing, converted and duplicate IDs.
+    local guns, units = 0, ai.get(g.units, {"type", "inside"})
+    for i in ipairs(g.units) do
+        if units.type[i] == "gun_siege04_catapult" and not units.inside[i] then guns = guns + 1 end
+    end
+    if guns < 2 then return false, "guns" end
+    if not g.waiting_for_middle then
+        g.waiting_for_middle = view.time
+        print(string.format("classic_lua column.upgrade id=%d n=%d guns=%d gold=%d iron=%d food=%d",
+            g.id, #g.units, guns, view.stock.gold, view.stock.iron, view.stock.food))
+    end
+    return true
+end
+
+function M.column_ready(view, memory, g)
+    local waiting, why = delay_for_middle(view, memory, g)
+    if waiting then return false end
+    if g.waiting_for_middle then
+        print(string.format("classic_lua column.depart id=%d elapsed=%d why=%s",
+            g.id, view.time - g.waiting_for_middle, why))
+        g.waiting_for_middle = nil
+    end
+    return true
+end
+
 function M.regroup(view, memory)
     if town_orders(view, memory) then M.review_columns(view, memory) end
-    local returned = ARMY.update_groups(view, memory)
+    local returned = ARMY.update_groups(view, memory, M.column_ready)
     if returned then
         local a = memory.army
         a.cover_n, a.cover_until = returned, view.time + 10 * 60000

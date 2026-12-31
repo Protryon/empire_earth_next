@@ -491,4 +491,66 @@ do
     S.complete_column(view,m,a)
     assert(calls==1)
 end
+-- Only strategy can hold a column at a completed rally. There is no
+-- extra purchase and no second timer. An existing alarm cancels it
+-- in review_columns before a departure decision.
+do
+    local epoch, get = ai.epoch, ai.get
+    local now = 527000
+    local v = {time=now, era=ERA.dark, epoch=4, threat_strength=0,
+        stock={food=4000, gold=1800, iron=1900}, income={food=0, gold=100, iron=50}}
+    local m = {rs={pending=5}, t={personality={demand_split=true}}}
+    local gun = "gun_siege04_catapult"
+    local types, inside = {gun, gun, "inf04_phalanx"}, {}
+    local g = {id=12, units={101,102,103}, mission=2, march_size=30,
+        state="arrived", breach=true, deadline=now+200000}
+    local function ready() return S.column_ready(v, m, g) end
+    function ai.epoch(n)
+        assert(n==5)
+        return {cost={food=4000, gold=2000, iron=2000}}
+    end
+    function ai.get(ids)
+        assert(ids==g.units)
+        return {type=types, inside=inside}
+    end
+    v.stock.gold = 1799
+    assert(ready() and not g.waiting_for_middle)
+    v.stock.gold = 1800
+    assert(not ready() and g.waiting_for_middle==now)
+    v.time, v.income.gold = now+5000, 50
+    assert(not ready() and g.waiting_for_middle==now)
+    v.income.gold = 49
+    assert(ready() and not g.waiting_for_middle)
+    v.income.gold = 50
+    assert(ready(), "do not begin waiting with only four-minute coverage")
+    v.income.gold = 100
+    assert(not ready())
+    m.rs.pending = nil
+    assert(ready() and not g.waiting_for_middle)
+    m.rs.pending = 5
+    for k, x in pairs({state="fighting", deadline=v.time, sea=true, breach=false, mission=1}) do
+        local old = g[k]
+        g[k] = x
+        assert(ready() and not g.waiting_for_middle)
+        g[k] = old
+    end
+    inside[1] = 16
+    assert(ready())
+    inside[1], types[2] = nil, "gun_siege06_trebuchet"
+    assert(ready())
+    types[2] = gun
+    v.stock.iron, v.income.iron = 1999, 0
+    assert(ready())
+    v.stock.iron = 2000
+    assert(not ready())
+    v.threat_strength = 1
+    assert(ready())
+    v.threat_strength, v.era = 0, ERA.bronze
+    assert(ready())
+    v.era, m.t.island = ERA.dark, true
+    assert(ready())
+    m.t.island, m.t.deathmatch = false, true
+    assert(ready())
+    ai.epoch, ai.get = epoch, get
+end
 print("Classic target selection, combat scheduling, home alert and recovery passed")

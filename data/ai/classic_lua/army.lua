@@ -2988,7 +2988,7 @@ function M.on_course(memory, g)
     return true
 end
 
-local function update_groups(view, memory)
+local function update_groups(view, memory, column_ready)
     local mem = army(memory)
     local returned
     -- (the transports the crossings hold, for the ferries)
@@ -3050,7 +3050,8 @@ local function update_groups(view, memory)
                         all = false
                     end
                 end
-                if (all or view.time - g.phase_t >= GATHER_MS) and muster(g) > 0 then
+                if (all or view.time - g.phase_t >= GATHER_MS) and muster(g) > 0
+                        and (not column_ready or column_ready(view, memory, g)) then
                     g.phase = "task"
                     assign_task(view, memory, g)
                 end
