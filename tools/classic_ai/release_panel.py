@@ -2,12 +2,13 @@
 import argparse
 import csv
 from collections import Counter
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from hashlib import sha256
 import json
 from math import comb
 from pathlib import Path
 from random import Random
+import re
 import shutil
 from statistics import mean, median
 import subprocess
@@ -416,14 +417,52 @@ def exchange_less_stored(score):
         score["military_cost"], score["enemy_military_cost"])["relative_military_exchange"]
 
 
-def effects(base, trial, seed, seat, prices):
+def tower_receipts(base, replay):
+    """Recover missing coordinates only from an otherwise identical control game."""
+    ticks = (base / "ticks").read_bytes()
+    if not ticks or ticks != (replay / "ticks").read_bytes():
+        raise ValueError("tower replay has different ticks")
+    added = []
+    builds = set()
+    placement = re.compile(rb"EE-AI (\d+) (p[12]) next next\.print classic_lua tower\.place "
+                           rb"id=(\d+) site=\d+,\d+(?: \|[^\r\n]*)?\r?\n?")
+    # Keep the original log untouched. Require all its lines in order, including
+    # resource samples, both seats' commands and any existing placement notes.
+    with (base / "game.log").open("rb") as old, (replay / "game.log").open("rb") as new:
+        line = next(old, None)
+        for record in new:
+            if record == line:
+                if b" next next.cmd build " in record and b" result=ok" in record:
+                    fields = record.partition(b" |")[0].split()
+                    if (fields[0] == b"EE-AI" and fields[3:6] == [b"next", b"next.cmd", b"build"]
+                            and b"result=ok" in fields):
+                        for field in fields[6:]:
+                            if field.startswith(b"b="):
+                                builds.add((fields[1], fields[2], field[2:]))
+                line = next(old, None)
+            elif match := placement.fullmatch(record):
+                if match.groups() not in builds:
+                    raise ValueError("tower replay lacks a matching accepted build")
+                builds.remove(match.groups())
+                added.append(record.decode("utf-8"))
+            else:
+                raise ValueError("tower replay changed an existing event")
+        if line is not None:
+            raise ValueError("tower replay omitted events")
+    return added
+
+
+def effects(base, trial, seed, seat, prices, *, placements=()):
     """Follow one changed seat against its own mirror on the same clock."""
     rows = bank.paired_folders(base, trial, seed, prices, candidate_seat=seat)
     paths = (base, trial)
     logs = [list(duel.game_log.path_lines(f / "game.log")) for f in paths]
     ticks = [(f / "ticks").read_bytes().splitlines() for f in paths]
     end = min(x["end_ms"] for x in rows)
-    start, kind, ids, orders = first_change(logs, ticks, seat, end)
+    # first_order joins placements by time, seat and accepted foundation ID.
+    # Only the order comparison needs the supplemental notes.
+    comparison = [logs[0] + placements, logs[1]] if placements else logs
+    start, kind, ids, orders = first_change(comparison, ticks, seat, end)
     labels = ("previous", "current")
     for folder, label, row, lines, order in zip(paths, labels, rows, logs, orders, strict=True):
         score = panel.exchange_row(row, folder, seat, label, prices)
@@ -515,7 +554,7 @@ def worker_sample(timeline, start):
                 epoch=readings[-1]["epoch"], army=readings[-1]["army"])
 
 
-def score_map(root, specs, seed, prices, *, prior_only=False):
+def score_map(root, specs, seed, prices, *, prior_only=False, tower_replay=None):
     cfgs, starts, rows, cases = [], [], [], []
     for seat, role in PRIOR_SLOTS if prior_only else SLOTS:
         folder = root / f"{seat}-{role}"
@@ -534,10 +573,17 @@ def score_map(root, specs, seed, prices, *, prior_only=False):
         raise ValueError(f"settings, opening or civilization mismatch on {seed}")
     if cfgs[0].get("resources", "low") != ("high" if seed % 4 in (0, 3) else "low"):
         raise ValueError(f"incorrect resource preset on {seed}")
+    placements = []
+    if tower_replay is not None:
+        replay, spec = tower_replay
+        if settings(replay, seed, 1, spec) != cfgs[0]:
+            raise ValueError(f"tower replay settings mismatch on {seed}")
+        placements = tower_receipts(root / "1-mirror", replay)
     ok = {(r["seat"], r["opponent"]) for r in rows if r["result"] != "error"}
     for seat in (1, 2):
         if (1, "mirror") in ok and (seat, "prior") in ok:
-            cases.extend(effects(root / "1-mirror", root / f"{seat}-prior", seed, seat, prices))
+            cases.extend(effects(root / "1-mirror", root / f"{seat}-prior", seed, seat, prices,
+                                 placements=placements))
     return rows, cases
 
 
@@ -744,10 +790,14 @@ def unpack_game(stream, name, dest):
             archive.extract(entry, dest, filter="data")
 
 
-@contextmanager
 def map_folder(folder, *, prior_only=False):
     """Score one map at a time, from ordinary directories or per-game .tar.zst files."""
     slots = [f"{seat}-{role}" for seat, role in (PRIOR_SLOTS if prior_only else SLOTS)]
+    return game_folders(folder, slots)
+
+
+@contextmanager
+def game_folders(folder, slots):
     if not any((folder / f"{name}.tar.zst").exists() for name in slots):
         yield folder
         return
@@ -768,11 +818,12 @@ def map_folder(folder, *, prior_only=False):
         yield Path(tmp)
 
 
-def collect(root, output, seeds, *, prior_only=False):
+def collect(root, output, seeds, *, prior_only=False, tower_replays=None):
     """Read the selected local_duel directories and verify all policies in each game."""
     if not seeds or len(set(seeds)) != len(seeds):
         raise ValueError("expected distinct seeds")
     specs = {k: expected(root, k[1], k[0]) for k in (PRIOR_SLOTS if prior_only else SLOTS)}
+    replay_spec = expected(tower_replays, "mirror", 1) if tower_replays else None
     prices = bank.exchange.prices()
     all_games, effects_rows = [], []
     reference = None
@@ -783,7 +834,11 @@ def collect(root, output, seeds, *, prior_only=False):
             if reference and reference != runtime:
                 raise ValueError(f"runtime changed on {n}")
             reference = runtime
-            games, cases = score_map(folder, specs, n, prices, prior_only=prior_only)
+            mirror = (game_folders(tower_replays / "games" / str(n), ["1-mirror"])
+                      if tower_replays else nullcontext())
+            with mirror as marked:
+                replay = (marked / "1-mirror", replay_spec) if marked else None
+                games, cases = score_map(folder, specs, n, prices, prior_only=prior_only, tower_replay=replay)
         all_games.extend(games)
         effects_rows.extend(cases)
     output.mkdir(parents=True)
@@ -798,6 +853,8 @@ def main():
     parser.add_argument("root", type=Path, help="script directories and games/ (raw or .tar.zst), or games.csv with --read")
     parser.add_argument("output", nargs="?", type=Path, help="new directory for games.csv and effects.csv")
     parser.add_argument("--seeds", nargs="+", type=int)
+    parser.add_argument("--tower-replays", type=Path,
+                        help="control mirror reruns with legacy tower coordinates logged, identical ticks and events")
     parser.add_argument("--prior-only", action="store_true",
                         help="score a predecessor mirror and both changed seats, without the historical opponent")
     parser.add_argument("--read", action="store_true", help="summarize a saved games CSV")
@@ -806,7 +863,7 @@ def main():
     if args.effects and not args.read:
         parser.error("--effects requires --read")
     if args.read:
-        if args.output or args.seeds or args.prior_only:
+        if args.output or args.seeds or args.prior_only or args.tower_replays:
             parser.error("--read takes a games CSV and optionally --effects")
         games = read_games(args.root)
         summarize(games)
@@ -817,7 +874,7 @@ def main():
     elif not args.output or not args.seeds:
         parser.error("need an output directory and --seeds to score raw or archived games")
     else:
-        collect(args.root, args.output, args.seeds, prior_only=args.prior_only)
+        collect(args.root, args.output, args.seeds, prior_only=args.prior_only, tower_replays=args.tower_replays)
 
 
 if __name__ == "__main__":
