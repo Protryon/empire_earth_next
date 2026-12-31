@@ -229,6 +229,10 @@ def trace(lines, battle, engine, end):
                         and side in (-1, 0, 1), "invalid mounted sortie")
                 riders[i] = (t, side)
                 events.append(line)
+            elif tag in ("battle.cross", "battle.motion"):
+                require(seat == battle.seat and orders.get(seat) in ("tower_stop", "tower_cross"),
+                        "unexpected tower lane data")
+                events.append(line)
             elif tag == "battle.live":
                 require(seat in orders and t >= pulses.get(seat, 0), "out-of-order pulse")
                 if seat not in pulses:

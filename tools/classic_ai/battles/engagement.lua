@@ -291,6 +291,32 @@ local function battery(view, m)
     end
 end
 
+-- Give the two targets exactly the same approach. At the first
+-- endpoint one stops and the other crosses the tower's line of fire.
+local function cross(view, m, policy)
+    local u = ai.unit(m.ids[1])
+    if not u or u.hp <= 0 then return end
+    if not m.leg then
+        ai.stance(m.ids, 1)
+        m.leg = -2
+    end
+    local ax, ay = m.gx - m.dx*m.sign*3, m.gy - m.dy*m.sign*3
+    local tx, ty = ax - m.dy*m.leg, ay + m.dx*m.leg
+    if u.x == tx and u.y == ty then
+        if not m.cross then
+            m.cross = view.time
+            print("battle.cross type=" .. u.type)
+        end
+        if policy == "tower_cross" then m.leg = -m.leg end
+        tx, ty = ax - m.dy*m.leg, ay + m.dx*m.leg
+    end
+    if m.lastx ~= tx or m.lasty ~= ty then
+        assert(ai.move(m.ids, tx, ty, {forced=true}) == "ok", "tower lane order refused")
+        m.lastx, m.lasty = tx, ty
+    end
+    print(string.format("battle.motion x=%d y=%d hp=%d action=%s",u.x,u.y,u.hp,u.action))
+end
+
 function M.step(view, m)
     if not m.me then
         m.me = ai.me()
@@ -309,7 +335,11 @@ function M.step(view, m)
         m.active = true
     end
     if spec.repair and m.crew then mend(view, m) end
-    if #m.ids > 0 then group(view, m, policy) end
+    if policy == "tower_stop" or policy == "tower_cross" then
+        cross(view, m, policy)
+    elseif #m.ids > 0 then
+        group(view, m, policy)
+    end
     if not m.pulse or view.time >= m.pulse then
         local alive = {}
         for _, id in ipairs(m.all) do

@@ -183,3 +183,56 @@ python3 -IB "$b/run.py" "$out/battles" --exe "$exe" --data "$data" \
   --replay "$out/approaches.json" --trial-siege "$out/trial.lua" --seconds 300 --jobs 1
 python3 -IB "$b/escort_screen.py" approaches "$out/results.csv" --score "$out/battles"
 ```
+
+## Full game result
+
+[All 72 games](results/classic_pace_guns_full_games.csv) finished.
+There were [54 accepted withdrawals](results/classic_pace_guns_full_moves.csv)
+by 41 distinct guns. In the 22 of 48 seats with a change, the
+[first changed order](results/classic_pace_guns_full_first.csv)
+matched a withdrawal by unit, position and time. All 22 guns had a
+confirmed hit from the specified attacker within the preceding second.
+The median delay since that hit was 342 ms.
+
+| Time since the decision | Pairs | First gun lost | Damage by that gun | All our guns lost | All our military lost | Enemy military lost | Raw exchange |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| One minute | 22 | 13 → 12 | 8,662 → 6,656 | 19 → 18 | 190 → 189 | 174 → 181 | −4,555 → −3,455 |
+| Five minutes | 21 | 16 → 18 | 24,114 → 23,638 | 36 → 37 | 412 → 389 | 416 → 440 | −4,780 → −4,185 |
+| Ten minutes | 21 | 17 → 19 | 42,612 → 31,888 | 46 → 42 | 754 → 678 | 732 → 810 | −6,705 → −2,805 |
+| Twenty minutes | 19 | 17 → 18 | 62,771 → 35,025 | 59 → 51 | 1,246 → 1,249 | 1,263 → 1,283 | −18,325 → −16,250 |
+
+Each row totals just the [pairs with that much time remaining](results/classic_pace_guns_full_windows.csv).
+At one minute the same gun died in both versions on 11 seats and was
+still present in both on eight. The move saved two and lost one.
+Eight guns died in the first ten seconds with the new rule, up from
+five. The recorded attackers did 1,202 damage in the first minute
+instead of 1,690. The guns had 205 hit receipts, up from 62, but
+156 of those did just one damage. Use actual damage. After ten
+minutes the guns had been credited with 12 building kills against
+14 previously. Over the same ten minutes the whole side lost 40
+completed buildings against 21 and 131 workers against 76.
+
+The [full results](results/classic_pace_guns_full_outcomes.csv)
+were 10 wins, nine losses and 29 open games at minute 150. At 210
+the counts were 15, 18 and 15. At 300 they were 21, 22 and five.
+Only 58423 seat 2 changed its final result, from a win to a timeout.
+
+| Common finish | Mean change | Median map change | 95% map interval |
+| --- | ---: | ---: | ---: |
+| Workers | −3.5 | 0 | −10.6 to +2.2 |
+| Army | +3.6 | +0.25 | −1.6 to +8.7 |
+| Land worker deaths | +11.0 | 0 | −11.2 to +34.6 |
+| Military exchange | −764 | −110 | −2,045 to +505 |
+| Exchange adjusted for income less stored wood | −1,134 | 0 | −2,685 to +356 |
+| Metal | −534 | −32 | −1,331 to +240 |
+| Deposits less stock growth | −94 | 0 | −952 to +719 |
+
+See the [seat pairs](results/classic_pace_guns_full_effects.csv)
+and [map estimates](results/classic_pace_guns_full_summary.csv).
+Removing any single map leaves the mean changes in worker deaths
+positive and both measures of exchange negative. The intervals
+are wide. The controlled battle gains did not clearly carry to the
+first gun under pressure in a full game. In [game eight](CLASSIC_GAME_8.md)
+both Trebuchets died within six seconds of their accepted moves.
+Test the moment of contact, the path through the escort and
+who intercepts the attacker before extending this rule.

@@ -112,10 +112,18 @@ force can stay engaged while it has contact, local superiority and a safe
 home. [Earlier trials](CLASSIC_ASSAULT_GUNS.md) found faster finishes
 and extra losses under towers.
 
-At 111:28 [the new screen](CLASSIC_GUN_SCREEN.md) moved one Arquebus
-behind its Basilisk after a tower hit. The gun dealt seven further hits of
-218 damage each. The soldier attacked again at 111:39 and was still
-dealing damage at 112:31. This is one verified use of the order.
+The [new gun withdrawal](CLASSIC_GUN_SCREEN.md) triggered twice in
+the first column. At 105:02 and 105:17 both Trebuchets received
+accepted moves behind their escorts. They had already lost 81 and
+27 of 215 HP. Blue's Phalanxes finished both during the move, 5.20
+and 4.56 seconds later. The two guns dealt only 86 of their 6,973
+damage after those orders. Keeping an escort between a gun and
+approaching melee units before contact deserves a separate test.
+
+At 111:28 the older escort rule moved one Arquebus behind its
+Basilisk after a tower hit. The gun dealt seven further hits of 218
+damage each. The soldier attacked again at 111:39 and was still
+dealing damage at 112:31.
 
 [Attack receipts](results/classic_pace_eight_attacks.csv) follow each
 Yellow roster through ID changes on upgrades. Count damage to each side
@@ -163,9 +171,11 @@ Classic Blue sent 16 of its soldiers towards Yellow at 49:51.
 Its force fell from 22 at 52:00 to two at 53:00. It recovered to six,
 then had zero at every whole minute from 58 through 70. By 64 it had
 825 food, 1,945 gold and 1,338 iron. The purchase log shows repeated
-food reserve refusals before paying for Bronze at 70:44. This exposes
-a gap between emergency training under attack and replacing a lost
-guard when no enemy is currently in sight.
+food reserve refusals before paying for Bronze at 70:44. Those
+refusals need a closer look. They include citizen requests. The
+soldiers in the queue also needed training buildings Blue lacked.
+One Barracks fell at 57:40. The other could train Spearmen but could
+not fill the open Slinger or Horseman requests.
 
 By 112:30 simulated Yellow was already in Imperial, and simulated Red
 had just two military units. Yellow reached Industrial at 123:56.
@@ -173,3 +183,55 @@ The rematch hit its time limit. Check the `sim` rows in the tables above.
 Changing who played Blue changes both opponents' decisions. This
 checks the opening and the opportunity on the map, without replaying
 the player's orders or establishing a win rate.
+
+## Do towers miss a moving target?
+
+A lone tower fired on the same unit from the same approach twice.
+Once the unit reached one end of a four-tile lane, it either stopped
+or ran back and forth across the line of fire. The lane runs three
+tiles from the tower center. Both members of each pair entered
+at the same simulated millisecond with the same HP. All 1,207
+moving-side position samples were within the listed tower range.
+
+| Tower | Pairs | Hits on stopped unit | Hits on runner | Stopped survived | Runners survived |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Prehistoric | 12 | 42 | 11 | 0 | 12 |
+| Copper | 12 | 36 | 10 | 0 | 12 |
+| Bronze | 18 | 55 | 37 | 0 | 11 |
+
+Count hits and survival over the 30 seconds starting at entry.
+The first two towers faced a Spearman or Horseman. The Bronze
+tower faced a Phalanx, Bronze Spear Cavalry or Horseman. Each
+matchup used three approach distances in both directions with
+seats reversed. Repeating all 84 encounters reproduced every
+[measurement and replay hash](results/classic_pace_eight_motion.csv).
+
+The early towers launch high-velocity stone balls. The Bronze
+tower fires high-velocity arrows. These are projectiles. The
+[flight code](../../crates/ee_sim/src/combat/flight.rs) moves them
+after release and the [contact check](../../crates/ee_sim/src/combat/reads.rs)
+uses the victim's current position and size. A moving target can
+dodge a shot this way. The test counts damage events. It does
+not count shots fired or compare accuracy to the original game.
+A unit attacking a worker or building would also have to stop.
+This leaves the historical balance question open.
+
+```sh
+b=tools/classic_ai/battles
+python3 -IB "$b/tower_motion.py" "$out.json"
+python3 -IB "$b/run.py" "$out" --replay "$out.json" --seconds 65 --exe "$exe" --data "$data" --jobs 1
+python3 -IB "$b/tower_motion.py" "$out.csv" --score "$out"
+```
+
+## Other observations for reproduction
+
+* At 13:30 Blue reported a route into a dead end. Check the path
+  and sight map at the fork before changing search or steering.
+* A worker assigned to the town center at (79,107) at 21:58.645
+  received a queued order to mine stone at (80,106) at 22:01.204.
+  Another town center started at (78,104) at 25:29. Blue gave the
+  worker direct mining orders at 26:12.876 and 26:16.289 and reported
+  it returning to construction. Check which order actually took
+  effect and whether it was replaced or the target became unreachable.
+* At 84:16 Blue reported an intermittent missing attack sound. The log
+  alone does not establish which warning should have played.
