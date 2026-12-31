@@ -11,6 +11,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Verify profile-guided builds on matched games](CLASSIC_GUIDED_BUILDS.md).
 * [Compare strategies across maps and rolls](CLASSIC_ROLL_PROTOCOL.md).
 * [Compare the actual build tiles of military trainers and mine towers](CLASSIC_TRAINING_SITES.md).
+* [Check the first builder before paying for a remote training building](CLASSIC_TRAINER_APPROACH.md).
 * [Check which economy and tactics ideas already failed](CLASSIC_ECON_TACTICS_TRIALS.md) and play your own version against Classic.
 * [See which conclusions depend on one match](CLASSIC_ROLL_INFLUENCE.md).
 * [See what one extra random draw changes](CLASSIC_RANDOM_DRAWS.md).
@@ -64,6 +65,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Buy two riders to protect a town when enemy artillery arrives](CLASSIC_SIEGE_RELIEF.md).
 * [Replay battles, compare counters and keep surviving Catapults firing on one wall](CLASSIC_BATTLES.md).
 * [Compare actual raid rosters, available reserves and the cost of returning to town](CLASSIC_RAID_ROSTERS.md).
+* [Follow a withdrawing party through its next orders and casualties](CLASSIC_RELEASED_RAIDS.md).
 * [Which tactics from the Age of AI port and upstream could help Classic?](CLASSIC_AGE_OF_AI_TACTICS.md)
 * [Choose a town reserve against scouted siege escorts at a fixed price](CLASSIC_RESERVE_CHOICE.md).
 * [When should Sampsons and their escort stay under tower fire?](CLASSIC_SAMPSONS.md)
@@ -152,6 +154,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Compare idle workers and surplus cutters for new jobs](CLASSIC_CUTTER_ORDER.md).
 * [Compare what the army and the next age cost together](CLASSIC_TRAINING_FORECAST.md).
 * [Pay for Musketeers and Grenadiers while the next age is pending](CLASSIC_GUN_UPGRADES.md).
+* [Compare bow upgrades, another four recruits and a full barracks queue](CLASSIC_BOW_LINES.md).
 * [Protect a working frontier mine before claiming new metal](CLASSIC_FRONTIER_TOWERS.md).
 * [Send an available scout through local fog when a metal crew is short](CLASSIC_SCOUT_METAL.md).
 * [Compare three ways to pay for Pikemen during the Middle Ages](CLASSIC_PIKE_RESERVE.md).

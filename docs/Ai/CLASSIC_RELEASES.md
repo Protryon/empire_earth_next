@@ -9,6 +9,8 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [First builder and alternative training sites](CLASSIC_TRAINER_APPROACH.md) | `4a38a6d634`, `e3abb09719` | In seven selected replays the first ten minutes saw 15 immediate recalls fall to zero and 5 new training sites taking orders rise to 13. | Default. The test on 24 new maps measures broader effects. |
+| [Where withdrawing parties went](CLASSIC_RELEASED_RAIDS.md) | `59c78956c2` | Log IDs when the commander hands off a raid. Track 950 historical releases in 64 games and 21 in game eight. | Telemetry only. The old count includes survivors still in enemy territory. |
 | [Shelter an advance](CLASSIC_INTERRUPTED_ADVANCE.md#avoiding-the-second-bill) | `85107c3cb5` | All three previously interrupted research orders completed at the original price. Two players still lost. | Default when a damaged, threatened town has an intact idle alternative in the core. |
 | [Space Age turn cost](CLASSIC_TURN_BUDGET.md) | `3244a717c5`, `5828e0a04d` | 60007 failed three times. The same turn completed at 1.48M instructions with the narrower worker search. | Default. Keep invalid games out of strategy comparisons. |
 | [Combined release since game seven](CLASSIC_RELEASE_CLAIMS.md#results) | `2b8e411853` | 32 fresh maps, 160 games. 32 wins, 14 losses and 18 open against game seven. 39 wins, 12 losses and 13 open against the fixed paid baseline. | Clear gain for the combined release. Fishing trips and tower exits came later. |

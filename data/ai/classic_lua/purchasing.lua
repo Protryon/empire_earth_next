@@ -3295,6 +3295,14 @@ local function start_building(view, memory, req, epoch_queue)
     end
     local field = fid and R.unit(fid)
     local w = builder or B.find_builder(memory, x, y, class, field)
+    -- Keep fixed plots and work on an existing foundation in place.
+    if not w and not fid and req.x == 0 and req.y == 0 then
+        local sx, sy = B.trainer_fallback(view, memory, class, x, y)
+        if sx and not B.stalled_site(view, memory, class, sx, sy) then
+            x, y = sx, sy
+            w = B.find_builder(memory, x, y, class)
+        end
+    end
     if w and fid and not B.builder_clear(memory, w, field) then return false end
     if w ~= nil then
         if fid ~= nil then

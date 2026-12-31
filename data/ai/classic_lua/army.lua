@@ -4477,6 +4477,15 @@ function M.follow_raid(view, memory, g)
         print(string.format("classic_lua fort.extend group=%d target=%d at=%d,%d", g.id, fort.id or 0, fort.x, fort.y))
     end
     if over then
+        -- "back" is the number handed off, even far from home.
+        -- Log the actual roster before another group takes over.
+        if g.task == "retreat" then
+            for k = 1, alive, 20 do
+                print(string.format("classic_lua party.release id=%d n=%d x=%d y=%d tx=%d ty=%d members=%s",
+                    g.id, alive, g.cx or -1, g.cy or -1, g.x or -1, g.y or -1,
+                    table.concat(g.units, ",", k, math.min(k + 19, alive))))
+            end
+        end
         print(string.format("classic_lua army.raid done ms=%d sent=%d back=%d why=%s task=%s", view.time - (g.raid_sent or 0),
             g.raid_n or 0, alive, g.respond_until and "defended" or g.task ~= o.task and "fled" or (g.state == "arrived" and "nowhere"
             or (alive * 3 < (g.raid_n or 0) and "spent" or "time")), g.task))

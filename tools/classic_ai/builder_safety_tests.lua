@@ -115,6 +115,84 @@ local function lost(id, ms)
     MIL.on_events(m, {{kind="died", unit=id, type=C.citizen, killer=999}}, ms)
 end
 
+-- A remote producer can be unsafe before a foundation ID exists. A
+-- distant worker should never be sent only to be recalled on the
+-- next review. Keep local workers eligible.
+for _, class in ipairs({C.barracks, C.archery_range, C.siege_factory, C.stable}) do
+    reset()
+    local far = worker(1,58,61)
+    foe = {x=67, y=61}
+    assert(not B.find_builder(m,67,61,class,nil,{far}))
+    assert(not B.builder_clear(m,far,site(300,class,67,61,false),true))
+    local nearby = worker(2,59,61)
+    assert(B.find_builder(m,67,61,class,nil,{far,nearby}) == nearby)
+    assert(B.builder_clear(m,nearby,units[300],true))
+    foe = nil
+    assert(B.find_builder(m,67,61,class,nil,{far}) == far)
+    foe = {x=63,y=51}  -- core boundary
+    assert(B.find_builder(m,63,51,class,nil,{far}) == far)
+    foe.x = 64
+    assert(not B.find_builder(m,64,51,class,nil,{far}))
+    m.t.deathmatch = true
+    assert(B.find_builder(m,64,51,class,nil,{far}) == far)
+    m.t.deathmatch, m.cp.era = false, ERA.stone
+    assert(B.find_builder(m,64,51,class,nil,{far}) == far)
+end
+reset()
+do
+    local far = worker(1,47,51)
+    foe = {x=67,y=61}
+    assert(B.find_builder(m,67,61,C.house,nil,{far}) == far)
+    assert(not start(view,m,{class=C.barracks,x=67,y=61},1))
+    assert(#orders == 0 and not units[200])
+    foe = nil
+    assert(start(view,m,{class=C.barracks,x=67,y=61},1))
+    assert(#orders == 1 and units[200].type == C.barracks)
+end
+
+-- A mobile order can use a free site in town if nobody can safely
+-- open the first one. Check positions across more than one review.
+do
+    local old_find, old_cuts = B.find_site, B.blocks_cutters
+    local old_place, old_danger, old_used = ai.can_place, ai.danger, ai.used
+    local old_class = R.class_of
+    local function prepare()
+        reset()
+        worker(1)
+        foe = {x=67, y=61}
+    end
+    prepare()
+    B.find_site = function() return foe.x, foe.y end
+    B.blocks_cutters = function() return false end
+    R.class_of = function() return {size=2} end
+    ai.can_place = function() return true end
+    ai.danger = function() return 0 end
+    local req = {class=C.barracks, x=0, y=0}
+    assert(start(view,m,req,1))
+    local dx, dy = units[200].x - view.town_x, units[200].y - view.town_y
+    assert(dx*dx+dy*dy >= 16 and dx*dx+dy*dy <= 144)
+    assert(#orders == 1 and orders[1].id == 1)
+    prepare()
+    ai.used = function() return 790,1000 end
+    assert(not B.trainer_fallback(view,m,C.stable,foe.x,foe.y))
+    ai.used = old_used
+    ai.danger = function() return 1 end
+    assert(not B.trainer_fallback(view,m,C.archery_range,foe.x,foe.y))
+    local first = m.bm.trainer_probe
+    ai.danger = old_danger or function() return 0 end
+    B.blocks_cutters = function() return true end
+    assert(not B.trainer_fallback(view,m,C.siege_factory,foe.x,foe.y))
+    assert(first ~= m.bm.trainer_probe and #orders == 0)
+    assert(not B.trainer_fallback(view,m,C.house,foe.x,foe.y))
+    assert(not B.trainer_fallback(view,m,C.stable,view.town_x,view.town_y))
+    prepare()
+    worker(2,60,61)
+    assert(start(view,m,req,1))
+    assert(units[200].x == foe.x and orders[1].id == 2)
+    ai.can_place, ai.danger, R.class_of = old_place, old_danger, old_class
+    B.find_site, B.blocks_cutters = old_find, old_cuts
+end
+
 -- A dangerous end of the active wall also bars the opposite end, the
 -- completed gate and a second initial order. A quieter road stays open.
 reset()

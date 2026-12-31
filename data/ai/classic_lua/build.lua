@@ -300,11 +300,15 @@ local function check_builder(memory, w, b)
     end
 end
 
+local function trainer(class)
+    return class == C.barracks or class == C.archery_range or class == C.stable or class == C.siege_factory
+end
+
 -- FindBuilder: nearest available citizen on the site's land. The
 -- civilization manager supplies its own idle list and dock exception.
 function M.find_builder(memory, x, y, class, b, idle)
     local best, bd, index
-    b = b or {x=x, y=y, type=class}
+    b = b or {x=x, y=y, type=class, planned_trainer=trainer(class)}
     local limit = builder_range2(memory, b)
     if limit == -1 then return end
     local farm = memory.civ ~= nil and memory.civ.farm_type or C.farm
@@ -1067,6 +1071,35 @@ end
 local function first_factory(view, memory, class)
     return class == C.siege_factory and view.era >= ERA.bronze and U().hire_for_jobs(memory)
         and #ai.units{type = class, limit = 1} == 0
+end
+
+-- If a distant trainer needs a builder already on site, try to keep
+-- the order in town. Examine twelve anchors per attempt. Stepping
+-- by 101 visits all 625 positions before repeating, even if the same
+-- unsafe tile wins the normal search on every attempt.
+local function spare_trainer(view, memory, class, tx, ty)
+    local bm = M.state(memory)
+    for _ = 1, 12 do
+        local i = bm.trainer_probe or 0
+        bm.trainer_probe = (i + 101) % 625
+        local dx, dy = i % 25 - 12, i // 25 - 12
+        local r = dx * dx + dy * dy
+        local x, y = tx + dx, ty + dy
+        if r >= 4^2 and r <= 12^2 and ai.can_place(class, x, y) and ai.danger(x, y) == 0
+                and ai.reach(tx, ty, x, y) and M.drop_footprint_fits(class, x, y)
+                and not R.danger_at(memory, x, y) and not R.enemy_near(x, y)
+                and not M.blocks_cutters(view, memory, class, x, y) then
+            return x, y
+        end
+    end
+end
+
+function M.trainer_fallback(view, memory, class, x, y)
+    if not trainer(class) then return end
+    local limit = builder_range2(memory, {type=class, x=x, y=y, planned_trainer=true})
+    if not limit or limit > 8^2 or require("lib.groups").over_share(780) then return end
+    local tx, ty = R.town(view)
+    if tx then return spare_trainer(view, memory, class, tx, ty) end
 end
 
 -- FindProductionSite: the active centres nearest the town centre first
