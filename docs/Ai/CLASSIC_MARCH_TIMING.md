@@ -308,3 +308,10 @@ ownership and removing duplicate and missing units. In playtest
 logs `column.upgrade` marks a hold and `column.depart` gives
 the elapsed wait and release condition. A formation canceled
 by strategy can instead end with `strategy.cancel`.
+
+Move the decision from the experimental army loop to strategy.
+Repeat two rally decisions on `3098eb7f38` and two on `42edf84a83`
+with only the final departure change. The [four replays](results/classic_pace_march_verification.csv)
+matched all 36,564 checks and 52,002 commands and samples, including
+the release on contact. The combined release has a separate
+[32-map comparison](CLASSIC_RELEASE_BATTERIES.md).
