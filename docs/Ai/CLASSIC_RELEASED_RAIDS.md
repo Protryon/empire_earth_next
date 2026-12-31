@@ -307,3 +307,31 @@ include a case where the old reconstruction missed a survivor. Party
 34 on 60501 released 25 soldiers, one more than inferred. All eleven
 casualty totals agree in these three replays. Use the explicit lists
 when available and keep the source column for older logs.
+
+### Resource settings in the independent comparison
+
+The plan above specifies **Low** for every seed. The first run
+used the usual mixed preset. Seeds with remainder 0 or 3 modulo
+four started on High in all three games. Preserve those records.
+Treat that 12 Low / 12 High comparison as supplementary. Any
+interrupted maps and their repairs remain separate, including
+[60603 on High](CLASSIC_TURN_BUDGET.md#replaying-the-four-interrupted-maps).
+This discrepancy was identified after results from 18 maps,
+including one interrupted map, were available.
+
+Complete the stated Low comparison with the original 12 Low
+maps and all 12 missing Low maps. Run the missing 36 games on
+60603–04, 60607–08, 60611–12, 60615–16, 60619–20 and 60623–24.
+Change only starting resources. Keep the same scripts,
+seat order, engine and end conditions. These two comparisons
+share 12 maps exactly and use the same seeds on the rest.
+Never pool them as independent trials.
+
+For a single preset, pass `--resources low` or `--resources high`
+to the [panel reader](../../tools/classic_ai/release_panel.py)
+when scoring the games. The reader verifies the starting bank
+and checks the declared preset against the saved settings. With
+no option it still requires the mixed schedule. On the first
+run, requesting Low accepted all three games on 60601 and
+rejected 60607. This check uses the games themselves, before
+writing a score table.
