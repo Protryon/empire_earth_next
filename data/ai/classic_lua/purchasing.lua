@@ -4281,7 +4281,11 @@ function P.improve_crews(view, memory)
                 and not t.researched and not t.obsolete and not queued(rs, t) and ai.tech_allowed(id) then
             workers[crew] = workers[crew] or receiving(memory, crew)
             local count = workers[crew]
-            local useful = crew == "town" or count >= (mining and MINE_MINIMUM or CREW_MINIMUM)
+            -- Hafts benefits one full quarry. A town waiting for its
+            -- first guard may have no second stone deposit to staff.
+            -- Keep the budget and priority for gold and iron separate.
+            local one_mine = mining or t.name == "hafts_tech"
+            local useful = crew == "town" or count >= (one_mine and MINE_MINIMUM or CREW_MINIMUM)
             if useful and mining and burst and not alert and t.epoch == view.epoch
                     and count > saving and has_store(t) then
                 rs.mining_cost, saving = t.cost, count

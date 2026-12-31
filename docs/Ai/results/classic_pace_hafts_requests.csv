@@ -1,0 +1,7 @@
+policy,request,reports,any_missing,uncovered,short,workers
+previous,funded,300,6,8,0,46
+previous,short,431,149,215,215,1252
+previous,none,917,83,111,100,655
+current,funded,400,4,5,0,27
+current,short,268,88,155,155,914
+current,none,980,75,103,92,610

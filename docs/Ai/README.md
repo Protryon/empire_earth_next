@@ -156,6 +156,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Recover a Stone town whose first fishing boat cannot launch](CLASSIC_FIRST_BOAT.md).
 * [Buy a first guard for a working outpost on an idle construction pass](CLASSIC_STAFFED_OUTPOSTS.md).
 * [Keep a working quarry crew until a requested guard can be paid](CLASSIC_QUARRY_STAFFING.md).
+* [Buy Hafts for one full stone crew and measure time to a tower](CLASSIC_HAFTS.md).
 * [Avoid sending idle workers to cut wood for an already full stockpile](CLASSIC_SURPLUS_WOOD.md).
 * [Move one idle worker to a nearby tower after the wood crew fills](CLASSIC_IDLE_COVER.md).
 * [Keep well-supplied hunters near home when farms are staffed](CLASSIC_LOCAL_HUNTS.md).
