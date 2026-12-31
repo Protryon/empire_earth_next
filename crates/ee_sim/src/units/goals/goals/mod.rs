@@ -14,6 +14,8 @@ use crate::units::rust_goal::GoalAction;
 use crate::units::unit_queries::{UnitAddress, UnitQueries};
 use ee_base::fs::ResultCode as _;
 
+#[cfg(not(test))]
+pub(crate) use passes::drop_waiting_orders;
 #[cfg(test)]
 use passes::AfterQueue;
 #[cfg(not(test))]

@@ -440,6 +440,16 @@ pub(in crate::units) fn set_order_goal(
     QueuePass::new(0, Phase::Truncate { goal: Some(goal) }).run_for(owner, UnitQueries::order(id).unit, sim_world);
 }
 
+/// Drop the orders waiting behind the current one.
+#[cfg(not(test))]
+pub(crate) fn drop_waiting_orders(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: Option<UnitHandle>,
+    sim_world: &mut crate::World,
+) {
+    QueuePass::new(0, Phase::Truncate { goal: None }).run(owner, unit, sim_world);
+}
+
 #[cfg(not(test))]
 pub(in crate::units) fn clear_order_queue(
     owner: &dyn crate::world::game_hooks::GameWorld,
