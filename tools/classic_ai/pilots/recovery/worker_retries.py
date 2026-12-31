@@ -1,7 +1,8 @@
 """Find repeated gather or garrison orders before the worker's first delivery.
 
-Use a Prehistoric start with EE_AI_EXP=deposits. A new order is not
-evidence the worker is stuck. Check the job, movement and exit traces.
+Use a Prehistoric start with EE_AI_EXP=deposits. The all-worker ledger
+includes fishing boats. Look at kind before attributing a retry to a
+land exit. A new order alone cannot show that the worker is stuck.
 """
 import argparse
 import csv
@@ -11,6 +12,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import worker_orders
+from local_bank import fishing_classes
 
 game_log = worker_orders.game_log
 
@@ -32,10 +34,13 @@ class Worker:
     metal: int = 0
     combat_death_ms: int | None = None
     entered_ms: int | None = None
+    kind: str = "unknown"
 
 
 def ledger(lines, player, through_ms):
     records = {}
+    boats = set()
+    gathering = {}
     parts = []
     traced = False
 
@@ -75,16 +80,29 @@ def ledger(lines, player, through_ms):
                 row.before_first_delivery += int(row.first_delivery_ms is None)
                 if action == "gather":
                     row.gather += 1
+                    gathering.setdefault(uid, set()).add(int(receipt["a"]))
                 else:
                     row.garrison += 1
+                    row.kind = "citizen"
+        elif verb == "next.print" and body.startswith("classic_lua fishing.retry "):
+            boats.add(int(game_log.kv(body)["boat"]))
+        elif verb == "next.print" and body.startswith("classic_lua cutters.stall "):
+            worker(int(game_log.kv(body)["worker"])).kind = "citizen"
         elif verb == "next.print" and body.startswith("classic_lua cutters.exit "):
             data = game_log.kv(body)
             row = worker(int(data["worker"]))
+            row.kind = "citizen"
             if row.exit_ms is None:
-                row.exit_ms, row.at, row.exit_site = ms, data["at"], int(data["site"])
+                # Early trials only sent cutters to trees.
+                site = data["site"] if "site" in data else data["tree"]
+                row.exit_ms, row.at, row.exit_site = ms, data["at"], int(site)
         elif verb == "deposit":
             data = game_log.kv(body)
             row = worker(int(data["unit"]))
+            if data.get("cls") in fishing_classes():
+                boats.add(row.worker)
+            elif "cls" in data or data["res"] != "2":
+                row.kind = "citizen"
             if row.first_delivery_ms is None:
                 row.first_delivery_ms = ms
             row.deliveries += 1
@@ -94,9 +112,13 @@ def ledger(lines, player, through_ms):
                 row.metal += amount
         elif verb in ("next.death", "unit.death"):
             data = game_log.kv(body)
+            if data.get("unit") == "boat" and "id" in data:
+                boats.add(int(data["id"]))
+                continue
             if data.get("unit") not in ("citizen", "female_citizen") or "id" not in data:
                 continue
             row = worker(int(data["id"]))
+            row.kind = "citizen"
             if game_log.off_map_citizen(line):
                 row.entered_ms = ms
             elif int(data["killer"].partition(":")[0]) not in (-1, 0, player):
@@ -105,6 +127,15 @@ def ledger(lines, player, through_ms):
         raise ValueError("use a game log with deposit tracing from the start")
     if parts:
         raise ValueError("missing final command receipt")
+    # Unit IDs can change on upgrade. An old ID may have no deposit or
+    # death record. Keep evidence from a shared target separate from
+    # the explicit boat class, and leave unrelated IDs unclassified.
+    schools = {site for uid in boats for site in gathering.get(uid, ())}
+    for uid, row in records.items():
+        if uid in boats:
+            row.kind = "boat"
+        elif row.kind == "unknown" and not schools.isdisjoint(gathering.get(uid, ())):
+            row.kind = "fish_order"
     return sorted(records.values(), key=lambda entry: (-entry.before_first_delivery, entry.worker))
 
 

@@ -45,14 +45,22 @@ orders and delivered 540 wood in 36 trips.
 
 | Red through 112:30 | Original | With exits |
 | --- | ---: | ---: |
-| Workers receiving at least 20 orders before first delivery | 8 | 0 |
-| Orders to those workers before first delivery | 708 | 0 |
-| Workers in that group with zero deliveries | 6 | 0 |
+| Citizens receiving at least 20 orders before first delivery | 3 | 0 |
+| Orders to those citizens before first delivery | 476 | 0 |
+| Citizens in that group with zero deliveries | 1 | 0 |
+| Boats receiving at least 20 orders before first delivery | 5 | 0 |
+| Orders to those boats before first delivery | 232 | 0 |
+| Boats in that group with zero deliveries | 5 | 0 |
 | Most orders before first delivery | 243 | 11 |
 | All successful gather and garrison assignments | 1,754 | 1,014 |
 | All deliveries | 4,859 | 5,618 |
 | Total credited | 77,408 | 88,970 |
 | Gold and iron credited | 16,123 | 17,147 |
+
+The original eight counted everyone with a gather or garrison
+order. Five of them were fishing boats. Their outcomes changed
+later in the game. The exit rule only gives jobs to citizens.
+Land receipts improved by 11,231 and fishing by 331.
 
 The table cuts receipts off at exactly 6,750,000 ms. The next
 half-minute sample is 56 ms later and includes another 15 wood.
@@ -96,7 +104,8 @@ member of a selection. In the following results we count **every**
 member of each accepted order, including orders in a group. A
 worker whose first delivery falls beyond the cutoff counts as
 having made no delivery by then. All seven comparisons run through
-105 minutes. Three matched through the cutoff.
+105 minutes. Three matched through the cutoff. The original screen
+and table include fishing boats.
 
 | Mirror seed and seat | Workers with 20+ orders before first delivery | Assignments to these workers before delivery | Total receipts change | Metal receipts change |
 | --- | ---: | ---: | ---: | ---: |
@@ -105,6 +114,13 @@ having made no delivery by then. All seven comparisons run through
 | 59109 P1 | 4 → 1 | 81 → 20 | −3,979 | −608 |
 | 59110 P2 | 8 → 0 | 912 → 0 | +15,692 | +2,597 |
 | All seven | 75 → 35 | 8,088 → 983 | +51,809 | +5,204 |
+
+Separating land jobs, 70 citizens became 33 with high retry counts.
+Their assignments before delivery fell from 7,927 to 883. Five
+boats became two. Citizens accounted for 51,800 of the 51,809
+additional credits. The [breakdown by worker
+kind](results/classic_pace_worker_exits_jobs.csv) reconciles to
+every assignment, delivery and receipt in the original tables.
 
 In the group with 20 or more assignments the number making no
 delivery fell from four to zero. For **all** workers, assignments
@@ -143,6 +159,14 @@ recorded with `EE_AI_EXP=deposits`, run
 ```sh
 python3 tools/classic_ai/pilots/recovery/worker_retries.py --player 2 --minutes 105 game.log
 ```
+
+The report's `kind` separates citizens from fishing boats.
+A class on a deposit, a death record or a specific boat or cutter
+trace can identify a worker. Garrison jobs also identify a citizen.
+Where a gather order shares a target with a known fishing boat but
+lacks a direct identification, it is marked `fish_order`.
+Unidentified workers remain `unknown`. Keep these rows when
+reconstructing totals.
 
 The selected trials compare `d07deaa3c7` against the prior policy
 from the range study. Its Classic scripts match `973d991d80`.

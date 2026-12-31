@@ -12,6 +12,30 @@ JOB = "EE-AI 41 p2 next next.cmd gather n=1 a=55 first=17 result=ok"
 
 
 class WorkerRetries(unittest.TestCase):
+    def test_split_fishing_from_land_retries_without_losing_unidentified_workers(self):
+        rows = wr.ledger([
+            START, JOB,
+            JOB.replace("first=17", "first=18"),
+            JOB.replace("first=17", "first=19").replace("a=55", "a=57"),
+            JOB.replace("first=17", "first=20").replace("a=55", "a=58"),
+            "EE-AI 42 p2 - deposit unit=17 cls=109 res=2 amount=20",
+            "EE-AI 43 p2 - deposit unit=20 cls=480 res=2 amount=15",
+            "EE-AI 44 p1 next next.death unit=boat id=19",
+            "EE-AI 80 p2 next next.death unit=boat id=19",
+        ], 2, 60)
+        self.assertEqual([r.kind for r in rows], ["boat", "fish_order", "unknown", "citizen"])
+        self.assertEqual([r.credited for r in rows], [20, 0, 0, 15])
+
+    def test_boat_without_a_return_trip(self):
+        rows = wr.ledger([
+            START, JOB,
+            JOB.replace("first=17", "first=18"),
+            "EE-AI 42 p2 next next.death unit=boat id=17 killer=3:frigate:n",
+            "EE-AI 43 p2 next next.print classic_lua fishing.retry boat=18 from=55 to=57",
+        ], 2, 60)
+        self.assertEqual([r.kind for r in rows], ["boat", "boat"])
+        self.assertTrue(all(r.first_delivery_ms is None for r in rows))
+
     def test_refusals_do_not_count_and_bonus_counts_once(self):
         rows = wr.ledger([
             START, JOB,
@@ -44,6 +68,15 @@ class WorkerRetries(unittest.TestCase):
     def test_do_not_guess_an_omitted_worker(self):
         with self.assertRaisesRegex(ValueError, "membership"):
             wr.ledger([START, JOB.replace("n=1", "n=2")], 2, 60)
+
+    def test_old_exit_trace_and_current_idle_cutter_are_both_land_jobs(self):
+        rows = wr.ledger([
+            START, JOB, JOB.replace("first=17", "first=18"),
+            "EE-AI 42 p2 next next.print classic_lua cutters.exit worker=17 at=1,4 tree=55 to=2,4",
+            "EE-AI 43 p2 next next.print classic_lua cutters.stall worker=18 tree=55 left=500",
+        ], 2, 60)
+        self.assertEqual([r.kind for r in rows], ["citizen", "citizen"])
+        self.assertEqual([r.exit_site for r in rows], [55, None])
 
     def test_do_not_count_missing_receipts_as_zero(self):
         with self.assertRaisesRegex(ValueError, "deposit tracing"):
