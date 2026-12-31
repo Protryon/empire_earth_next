@@ -776,8 +776,8 @@ end
 -- marches without its guns. Protect one queued factory only if
 -- a minute of deliveries can pay for it. A foundation suffices.
 function P.factory_budget(view, memory, groups, siege, defending)
-    if defending or view.era < ERA.bronze or view.era > ERA.industrial
-            or view.threat_strength > 0 or view.army_count < 16 or not U.hire_for_jobs(memory) then return end
+    if defending or #groups == 0 or view.era < ERA.bronze or view.era > ERA.industrial
+            or view.army_count < 16 or not U.hire_for_jobs(memory) or view.threat_strength > 0 then return end
     for _, g in ipairs(groups) do
         if g.march_size and g.role == "army" and g.phase == "wait" and g.mission == 2
                 and not g.air and not g.sea and not g.spaceship then
