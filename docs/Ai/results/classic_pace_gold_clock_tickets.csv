@@ -1,0 +1,43 @@
+seed,seat,comparison,policy,ms,verb,unit,detail
+60201,1,mirror,previous,4300424,train,inf04_phalanx,train n=1 a=4029 b=1 ids=650ddba8 first=16778109 result=ok reason=none
+60201,1,mirror,previous,4300424,army.refill,inf04_phalanx,name=inf04_phalanx tech=4029 age=3 have=19 want=24 army=22 field=24 target=32 cap=540 requested=1
+60201,1,mirror,current,4300424,refill.rate,inf04_phalanx,name=inf04_phalanx age=3 army=22 field=24 slow=iron gap=828 income=190 charged=iron need=858 price=30 rate=190
+60201,1,gold,previous,4300424,train,inf04_phalanx,train n=1 a=4029 b=1 ids=650ddba8 first=16778109 result=ok reason=none
+60201,1,gold,previous,4300424,army.refill,inf04_phalanx,name=inf04_phalanx tech=4029 age=3 have=19 want=24 army=22 field=24 target=32 cap=540 requested=1
+60201,1,gold,current,4300424,refill.rate,inf04_phalanx,name=inf04_phalanx age=3 army=22 field=24 slow=iron gap=828 income=190 charged=iron need=858 price=30 rate=190
+60204,1,mirror,previous,5711174,train,arch03_simple_bowman,train n=1 a=3018 b=1 ids=d609d48b first=16777708 result=ok reason=none
+60204,1,mirror,previous,5711174,army.refill,arch03_simple_bowman,name=arch03_simple_bowman tech=3018 age=3 have=6 want=8 army=15 field=20 target=36 cap=540 requested=0
+60204,1,mirror,current,5711174,refill.bank,arch03_simple_bowman,name=arch03_simple_bowman age=3 field=20 army=15 gold=567 need=1650 income=285
+60204,1,mirror,current,5711174,refill.bank,cav04_bronze_spear_cavalry,name=cav04_bronze_spear_cavalry age=3 field=20 army=15 gold=567 need=1650 income=285
+60205,2,mirror,previous,5252039,train,arch03_simple_bowman,train n=1 a=3018 b=1 ids=c10edc41 first=33555102 result=ok reason=none
+60205,2,mirror,previous,5252039,army.refill,arch03_simple_bowman,name=arch03_simple_bowman tech=3018 age=3 have=2 want=4 army=23 field=24 target=26 cap=540 requested=0
+60205,2,mirror,current,5252039,refill.bank,arch03_simple_bowman,name=arch03_simple_bowman age=3 field=24 army=23 gold=840 need=1650 income=114
+60205,2,mirror,current,5252039,train,inf04_phalanx,train n=1 a=4029 b=1 ids=460c87a0 first=33554469 result=ok reason=none
+60205,2,mirror,current,5252039,army.refill,inf04_phalanx,name=inf04_phalanx tech=4029 age=3 have=0 want=16 army=23 field=24 target=26 cap=540 requested=1
+60209,1,mirror,previous,5630120,train,arch03_simple_bowman,train n=1 a=3018 b=1 ids=c80b5181 first=16777438 result=ok reason=none
+60209,1,mirror,previous,5630120,army.refill,arch03_simple_bowman,name=arch03_simple_bowman tech=3018 age=3 have=1 want=6 army=29 field=29 target=31 cap=540 requested=0
+60209,1,mirror,current,5630120,refill.bank,cav04_bronze_spear_cavalry,name=cav04_bronze_spear_cavalry age=3 field=29 army=29 gold=1153 need=1650 income=152
+60209,1,mirror,current,5630120,refill.bank,arch03_simple_bowman,name=arch03_simple_bowman age=3 field=29 army=29 gold=1153 need=1650 income=152
+60213,2,mirror,previous,4726727,train,arch03_simple_bowman,train n=1 a=3018 b=1 ids=d60a4450 first=33554869 result=ok reason=none
+60213,2,mirror,previous,4726727,army.refill,arch03_simple_bowman,name=arch03_simple_bowman tech=3018 age=3 have=0 want=6 army=29 field=29 target=31 cap=540 requested=0
+60213,2,mirror,current,4726727,refill.bank,arch03_simple_bowman,name=arch03_simple_bowman age=3 field=29 army=29 gold=1248 need=1650 income=152
+60213,2,mirror,current,4726727,refill.bank,cav04_bronze_spear_cavalry,name=cav04_bronze_spear_cavalry age=3 field=29 army=29 gold=1248 need=1650 income=152
+60214,2,mirror,previous,5906627,train,cav04_bronze_spear_cavalry,train n=1 a=4036 b=1 ids=c70d52b3 first=33555364 result=ok reason=none
+60214,2,mirror,previous,5906627,army.refill,cav04_bronze_spear_cavalry,name=cav04_bronze_spear_cavalry tech=4036 age=3 have=0 want=4 army=13 field=20 target=21 cap=540 requested=0
+60214,2,mirror,current,5906627,refill.bank,cav04_bronze_spear_cavalry,name=cav04_bronze_spear_cavalry age=3 field=20 army=13 gold=737 need=1650 income=114
+60216,1,mirror,previous,4478948,train,cav04_bronze_spear_cavalry,train n=1 a=4036 b=1 ids=f0054479 first=16778374 result=ok reason=none
+60216,1,mirror,previous,4478948,army.refill,cav04_bronze_spear_cavalry,name=cav04_bronze_spear_cavalry tech=4036 age=3 have=0 want=8 army=25 field=28 target=35 cap=540 requested=1
+60216,1,mirror,current,4478948,refill.bank,cav04_bronze_spear_cavalry,name=cav04_bronze_spear_cavalry age=3 field=28 army=25 gold=427 need=1650 income=209
+60216,1,gold,previous,4632848,train,inf04_phalanx,train n=1 a=4029 b=1 ids=f60ebfeb first=16777868 result=ok reason=none
+60216,1,gold,previous,4632848,army.refill,inf04_phalanx,name=inf04_phalanx tech=4029 age=3 have=8 want=16 army=29 field=34 target=35 cap=540 requested=1
+60216,1,gold,current,4632848,refill.rate,inf04_phalanx,name=inf04_phalanx age=3 army=29 field=34 slow=iron gap=1069 income=114 charged=iron need=1099 price=30 rate=114
+60222,2,mirror,previous,5040683,train,inf04_phalanx,train n=1 a=4029 b=1 ids=450c860d first=33554458 result=ok reason=none
+60222,2,mirror,previous,5040683,army.refill,inf04_phalanx,name=inf04_phalanx tech=4029 age=3 have=4 want=16 army=13 field=24 target=36 cap=540 requested=1
+60222,2,mirror,current,5040683,refill.rate,inf04_phalanx,name=inf04_phalanx age=3 army=13 field=24 slow=iron gap=116 income=152 charged=iron need=146 price=30 rate=152
+60222,2,mirror,current,5040683,train,arch03_simple_bowman,train n=1 a=3018 b=1 ids=280f7e66 first=33554951 result=ok reason=none
+60222,2,mirror,current,5040683,army.refill,arch03_simple_bowman,name=arch03_simple_bowman tech=3018 age=3 have=3 want=8 army=13 field=24 target=36 cap=540 requested=0
+60222,2,gold,previous,5040683,train,inf04_phalanx,train n=1 a=4029 b=1 ids=450c860d first=33554458 result=ok reason=none
+60222,2,gold,previous,5040683,army.refill,inf04_phalanx,name=inf04_phalanx tech=4029 age=3 have=4 want=16 army=13 field=24 target=36 cap=540 requested=1
+60222,2,gold,current,5040683,refill.rate,inf04_phalanx,name=inf04_phalanx age=3 army=13 field=24 slow=iron gap=116 income=152 charged=iron need=146 price=30 rate=152
+60222,2,gold,current,5040683,train,arch03_simple_bowman,train n=1 a=3018 b=1 ids=280f7e66 first=33554951 result=ok reason=none
+60222,2,gold,current,5040683,army.refill,arch03_simple_bowman,name=arch03_simple_bowman tech=3018 age=3 have=3 want=8 army=13 field=24 target=36 cap=540 requested=0

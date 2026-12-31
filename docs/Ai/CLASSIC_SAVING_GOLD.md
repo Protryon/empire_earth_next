@@ -191,3 +191,120 @@ command. The `waiting` and `end` rows start at the original
 request and stop after 25 minutes and at the earlier end
 respectively. Stocks and populations use the latest common
 sample. `dark_delay` is in minutes. Event times are milliseconds.
+
+## Fresh maps and the actual bills
+
+Keep the existing standing orders. The first eight starts overstated
+the effect on Dark. The trial did buy more later advances, which is
+worth following separately from how it protected gold.
+
+All 72 games ran cleanly. In 39 of the 48 seat comparisons the order
+stream and measured state agreed through the cutoff. The other nine
+came from nine different maps. The change omitted four Bronze Spear
+Cavalry and five Simple Bowmen. In two of those decisions the trial
+paid for a Phalanx instead. Check the actual orders on that tick, since
+the planner can consider more than one candidate.
+
+| Cutoff in minutes | Wins | Losses | Unfinished | Maps up / tied / down |
+| --- | ---: | ---: | ---: | ---: |
+| 150 | 5 | 5 | 38 | 1 / 22 / 1 |
+| 210 | 12 | 11 | 25 | 1 / 23 / 0 |
+| 300 | 19 | 19 | 10 | 0 / 24 / 0 |
+
+At 300 minutes every changed seat kept the same outcome as its mirror.
+One won later, seven still lost and one reached the limit. Five of
+the seven losses came later. At a matched clock these games can have
+a better surviving army and more workers without ever recovering.
+
+| Age | Seats reaching it, old → trial | Mean seconds earlier, all 48 | Mean among both completions | Median among both |
+| --- | ---: | ---: | ---: | ---: |
+| Dark | 43 → 43 | −0.53 | −0.60 | 0 |
+| Middle | 39 → 40 | +54.25 | +27.18 | 0 |
+| Renaissance | 35 → 37 | +103.41 | +17.71 | 0 |
+
+Use the earlier end for a missing completion. Among the nine changed
+seats, four reached Dark sooner, three later, one at exactly the same
+time and one never reached it in either run. The eight common
+completions averaged 3.2 seconds later with a median 5.6 seconds
+earlier. On seven of those eight starts the standing order paid for
+the same class within 5 to 46 seconds of the hold.
+
+At the last shared sample before either successful Dark order, the
+eight pairs held **50 more gold in total** with a median change of
+−9.5. While still waiting, the seven pairs observed two minutes after
+the change held 150 more in total. At five minutes six eligible
+pairs held 565 less. The population changes as the earlier side
+pays. The table uses the accepted research command for this boundary.
+A later spending report can already include the advance.
+
+### What the extra spending bought
+
+Over all 24 maps, the paired means at the matched endpoint were
++6.85 workers, +3.35 troops, +503 metal, +928 deposits less growth
+in storage and −8.19 land citizen deaths. Raw military exchange rose
+506, income-adjusted exchange 1,247 and exchange adjusted after
+removing stored wood growth 941. All these medians were zero.
+Deposits less stock growth increased on eight maps and fell on one.
+The two-sided sign test gives 0.039 on that measure alone across
+many correlated comparisons.
+
+Use the separate purchase records to see how that happened. Sum the
+nine changed seats from the last common report before the first
+different order through the last shared report in each window.
+
+| Minutes from the change | All charges | Epochs | All other charges | Median other charges |
+| --- | ---: | ---: | ---: | ---: |
+| 2 | −645 | 0 | −645 | 0 |
+| 5 | +961 | 0 | +961 | +150 |
+| 10 | −7,089 | −6,468 | −621 | −355 |
+| 30 | +12,904 | +7,656 | +5,248 | +1,061 |
+| Matched end | +43,080 | +53,724 | −10,644 | +414 |
+
+At 30 minutes eight seats invested more in buildings. At the end
+the largest other shifts were −10,855 for soldiers and +8,900 for
+techs. Five spent more on soldiers, so the aggregate drop came from
+the other four. These are recorded charges. Credits, stock movements
+and report boundaries can make deposits less stock growth differ.
+
+### Extending the rule to the last input
+
+Try `238db374b6` on the first eight changed seats available before
+60224 finished. Keep the gold rule and also protect food or iron
+when paying would lengthen the longest projected wait. Require a
+calm home and a full reserve. Leave guns and emergencies available.
+Compare with both earlier policies through minute 147.
+
+Only three decisions changed relative to gold alone. All three
+withheld a Phalanx over iron. Dark came 78 and 67 seconds earlier
+on two starts and 17 seconds later on the third. At two minutes
+all three had fewer troops. At ten minutes they had five fewer
+troops and four more land citizen deaths combined. These eight
+starts were selected for a previous gold decision. A test of iron
+constraints needs its own starts. Keep both changes off.
+
+### Records for 60201–60224
+
+[Panel](results/classic_pace_gold_clock_panel.csv) ·
+[Games](results/classic_pace_gold_clock_games.csv) ·
+[Outcomes](results/classic_pace_gold_clock_outcomes.csv) ·
+[Map scores](results/classic_pace_gold_clock_maps.csv) ·
+[Seat pairs](results/classic_pace_gold_clock_matched.csv) ·
+[Measures](results/classic_pace_gold_clock_measures.csv)
+
+[Order checks](results/classic_pace_gold_clock_orders.csv) ·
+[First transactions](results/classic_pace_gold_clock_events.csv) ·
+[Refills](results/classic_pace_gold_clock_payments.csv) ·
+[Age times](results/classic_pace_gold_clock_ages.csv) ·
+[Balances](results/classic_pace_gold_clock_flow.csv) ·
+[Purchases](results/classic_pace_gold_clock_bills.csv) ·
+[Follow-up](results/classic_pace_gold_clock_windows.csv)
+
+[Three-way checks](results/classic_pace_gold_clock_arms.csv) ·
+[Changed orders](results/classic_pace_gold_clock_tickets.csv) ·
+[Age orders and completions](results/classic_pace_gold_clock_arrivals.csv) ·
+[Follow-up against both policies](results/classic_pace_gold_clock_later.csv)
+
+Times are game milliseconds except the columns for seconds saved.
+In the follow-up and purchase tables, 300 denotes the matched end.
+In the three-way comparison, `gold` means the single-resource trial
+and `both` includes the additional constraint.
