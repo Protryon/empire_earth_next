@@ -27,6 +27,22 @@ DEATH = event(70000, "next next.death unit=citizen x=3 y=4 d=10 epoch=2 killer=2
 
 
 class OrderTests(unittest.TestCase):
+    def test_contact_during_intermediate_upgrade_points_to_original_build(self):
+        events = [
+            command(10, "build", 5, 62),
+            event(31, "next next.print classic_lua tower.swap old=9 new=12 type=b_guard_tower_copper"),
+            command(32, "repair", 6, 12),
+            event(34, "next next.print classic_lua tower.swap old=12 new=14 type=b_guard_tower_bronze"),
+            DEATH.replace("hit=5000", "hit=5000 id=6"),
+        ]
+        result = order_summary(events, 1, per_death=True, include_foundations=True)
+        row, = result["foundations"]
+        loss, = result["casualties"]
+        self.assertEqual((row["id"], row["last_id"], row["deaths"]), (9, 14, 1))
+        self.assertEqual((loss["site"]["id"], loss["foundation"]), (12, 9))
+        plain, = order_summary(events, 1, per_death=True)["casualties"]
+        self.assertNotIn("foundation", plain)
+
     def test_unfinished_tower_keeps_repairs_across_upgrades(self):
         events = [
             command(10, "build", 5, 62),
