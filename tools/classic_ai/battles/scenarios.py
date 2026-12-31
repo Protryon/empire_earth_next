@@ -144,6 +144,7 @@ class Battle:
     range_trial: str = ""
     tower_range: bool = False
     raid: bool = False
+    retreat_tiles: int = 0
 
     def __post_init__(self):
         if not isinstance(self.label, str) or not self.label or any(
@@ -170,6 +171,9 @@ class Battle:
                 or self.repair or self.arrivals or self.range_trial or set(self.defense).intersection(BUILDINGS)
                 or not set(self.defense).intersection(TROOPS)):
             raise ValueError("expected an open raid against a field guard")
+        if (type(self.retreat_tiles) is not int or not 0 <= self.retreat_tiles <= 24
+                or self.retreat_tiles and not self.raid):
+            raise ValueError("expected a short return lane for raiders")
         if type(self.repair) is not bool or (self.repair and not crew):
             raise ValueError("expected a repair crew")
         if crew and not self.raid:
@@ -275,13 +279,15 @@ class Battle:
             row.pop("tower_range")
         if not self.raid:
             row.pop("raid")
+        if not self.retreat_tiles:
+            row.pop("retreat_tiles")
         return row
 
     def encounter(self):
         """Labels and unused extra frontage do not give an identical fight another vote."""
         return (self.seed, self.epoch, self.seat, self.gap, self.facing, self.footprint,
                 tuple(self.slots()), self.arrivals, self.order, self.response, self.repair, self.range_trial,
-                self.tower_range, self.raid)
+                self.tower_range, self.raid, self.retreat_tiles)
 
     def settings(self):
         orders = [self.order, self.response]
@@ -298,6 +304,8 @@ class Battle:
             spec["tower_range"] = 1
         if self.raid:
             spec["raid"] = 1
+        if self.retreat_tiles:
+            spec["retreat_tiles"] = self.retreat_tiles
         if self.arrivals:
             spec["units"] = [(p, u, x, y, t * 1000) for p, u, x, y, t in self.deployment()]
         spec["token"] = hashlib.sha256(json.dumps(self.record(), sort_keys=True).encode()).hexdigest()[:16]

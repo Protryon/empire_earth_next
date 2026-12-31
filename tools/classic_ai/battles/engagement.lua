@@ -41,6 +41,9 @@ local function site()
         for i = -spec.gap//2, (spec.gap+1)//2 do
             if not check(i, 0) then return false end
         end
+        for i = 1, spec.retreat_tiles or 0 do
+            if not check(-spec.facing * (spec.gap//2 + i), 0) then return false end
+        end
         if spec.footprint then
             for _, p in ipairs(spec.footprint) do
                 if not check(p[1], p[2]) then return false end
@@ -190,11 +193,15 @@ local function group(view, m, policy)
         -- Use Classic's actual land raid lifecycle. There is no pool at
         -- home to accept survivors or start another party in this fixture.
         if not m.group then
-            local home = {town_x=m.hx, town_y=m.hy, time=view.time, era=view.era, epoch=view.epoch}
+            local back = (spec.retreat_tiles or 0) * m.sign
+            local home = {town_x=m.hx-m.dx*back, town_y=m.hy-m.dy*back, time=view.time,
+                          era=view.era, epoch=view.epoch}
             local target = {player=3-m.me, town_x=m.gx, town_y=m.gy}
             A.send_raid(home, m, {units={}}, m.ids, target, nil, m.gx, m.gy)
             m.group = G.role(m.army, "raid").id
-        else
+            m.raid_check = view.time + A.RAID.check_ms
+        elseif view.time >= m.raid_check then
+            m.raid_check = view.time + A.RAID.check_ms
             local g = G.get(m.army, m.group)
             if not g or A.follow_raid(view, m, g) then return end
         end

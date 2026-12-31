@@ -46,8 +46,13 @@ def panel():
                                    response="hunt", seat=p, facing=facing, start_epoch=age, raid=True)
 
 
-def schedule():
-    return [b for original in panel() for b in (original, replace(original, order="groups"))]
+def schedule(remote=False):
+    cases = panel()
+    if remote:
+        # Keep the first encounter fixed. Give both versions the
+        # same extra ground to withdraw across after contact.
+        cases = (replace(b, retreat_tiles=18) for b in cases)
+    return [b for original in cases for b in (original, replace(original, order="groups"))]
 
 
 def withdrawal(lines, seat, size):
@@ -91,8 +96,8 @@ def withdrawal(lines, seat, size):
                 left=changed[0][1] if changed else None, at_disband=next(iter(back), None))
 
 
-def compare(root):
-    cases = schedule()
+def compare(root, remote=False):
+    cases = schedule(remote)
     actual = [s.Battle.read(row) for row in json.loads((root / "cases.json").read_text())]
     setup = json.loads((root / "setup.json").read_text())
     if actual != cases or setup["seconds"] != SECONDS:
@@ -122,11 +127,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)
     parser.add_argument("--score", type=Path)
+    parser.add_argument("--remote", action="store_true", help="send survivors 18 tiles beyond their starting line")
     args = parser.parse_args()
     if args.score:
-        score.csv_file(args.out, compare(args.score))
+        score.csv_file(args.out, compare(args.score, args.remote))
     else:
-        args.out.write_text(json.dumps([g.record() for g in schedule()]))
+        args.out.write_text(json.dumps([g.record() for g in schedule(args.remote)]))
 
 
 if __name__ == "__main__":

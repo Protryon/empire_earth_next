@@ -53,6 +53,20 @@ class ContactTests(unittest.TestCase):
         self.assertEqual(14, r.PARTIES["mounted"].count(r.C))
         self.assertEqual(5, r.PARTIES["battery"].count(r.T))
 
+    def test_return_lane_changes_only_home_and_required_ground(self):
+        for local, far in zip(r.schedule(), r.schedule(True), strict=True):
+            self.assertEqual(local, replace(far, retreat_tiles=0))
+            self.assertEqual(tuple(local.deployment()), tuple(far.deployment()))
+            self.assertEqual(far, r.s.Battle.read(far.record()))
+            self.assertNotIn("retreat_tiles", local.record())
+            self.assertEqual(18, far.settings()["retreat_tiles"])
+            self.assertNotEqual(local.encounter(), far.encounter())
+        for distance in (-1, 25, True, 3.5):
+            with self.subTest(distance=distance), self.assertRaises(ValueError):
+                replace(local, retreat_tiles=distance)
+        with self.assertRaises(ValueError):
+            replace(far, defense=(r.P,), raid=False)
+
     def test_separate_raw_flight_from_changed_decision(self):
         original = r.withdrawal(START + [DEATH, FLEE, MOVE, DONE], 1, 4)
         self.assertEqual((200, None, None, 2), tuple(original.values()))
