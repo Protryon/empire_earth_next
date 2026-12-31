@@ -35,6 +35,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Trace metal income and test saving for Dark while replacing the army](CLASSIC_DARK_FUNDING.md).
 * [Measure which settlement should become a Town Center](CLASSIC_MINE_TOWNS.md).
 * [Measure Classic's default siege purchases, tower damage and gun losses](CLASSIC_SIEGE_RELEASE.md).
+* [Check whether a threatened gun can move behind its escort](CLASSIC_GUN_SCREEN.md).
 * [Track the same raiders under tower fire through ten minutes of combat](CLASSIC_COUNTERFIRE.md).
 * [Separate a withdrawal from the rest of the army's orders and test when to bring the gun home](CLASSIC_SIEGE_RETURNS.md).
 * [Follow the original assault party through a retreat and a second attempt](CLASSIC_SIEGE_SORTIES.md).
