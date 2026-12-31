@@ -577,6 +577,10 @@ fn crossplay_joins_sixteen_humans_and_packs_computers_after_the_relay_peers() {
     assert!(mixed.computer_colors[..15].iter().all(Option::is_none));
     assert_eq!(backend.state.match_recipients(1 << 14, 1, 15), [last]);
     assert!(backend.state.match_recipients(1 << 14, 1, 16).is_empty());
+    assert!(backend.state.match_recipients(1, 1, 15).is_empty());
+    assert!(backend.state.match_recipients(1 << 14, 2, 15).is_empty());
+    backend.state.account = None;
+    assert!(backend.state.match_recipients(1 << 14, 16, 15).is_empty());
 }
 
 #[test]

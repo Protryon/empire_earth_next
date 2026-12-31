@@ -92,7 +92,7 @@ impl LobbyState {
     /// Convert the simulation's human peers into account IDs. A partial or
     /// mismatched room must never cause a private line to become a broadcast.
     pub fn match_recipients(&self, peers: u16, local: u8, humans: usize) -> Vec<Id> {
-        let Some(room) = &self.staging else { return Vec::new() };
+        let (Some(room), Some(me)) = (&self.staging, self.me()) else { return Vec::new() };
         let mut players: Vec<_> = room
             .slots
             .iter()
@@ -103,16 +103,15 @@ impl LobbyState {
         if players.len() != humans
             || humans > 16
             || local == 0
-            || players.get(usize::from(local - 1)).map(|u| &u.id) != self.me()
+            || players.get(usize::from(local - 1)).map(|u| &u.id) != Some(me)
         {
             return Vec::new();
         }
         players
             .into_iter()
             .enumerate()
-            .filter_map(|(peer, user)| {
-                (peers & (1 << peer) != 0 && Some(&user.id) != self.me()).then(|| user.id.clone())
-            })
+            .filter(|&(peer, user)| peers & (1 << peer) != 0 && &user.id != me)
+            .map(|(_, user)| user.id.clone())
             .collect()
     }
 
