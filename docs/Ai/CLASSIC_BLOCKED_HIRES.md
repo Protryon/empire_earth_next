@@ -200,3 +200,116 @@ start files and 300 minute cap as the [range queue test](CLASSIC_RANGE_QUEUES.md
 Repeated orders are a screen. Short jobs, recalls, worker deaths
 and garrison entries can all interrupt a productive trip. The
 specific failure here requires the extra position and terrain checks.
+
+## Results on 59301–59324
+
+All 72 games completed the protocol. With the original opponent
+fixed, compare each changed seat to the same seat in the mirror.
+The table counts workers through minute 105 or the earlier end.
+One map ended sooner. Fourteen of the 48 seats had a changed
+order by this point.
+
+| Both seats from all 24 maps | Original | Exit handling |
+| --- | ---: | ---: |
+| Workers with 20+ orders before a first delivery | 54 | 40 |
+| Of these, confirmed citizens / boats / unknown | 37 / 4 / 13 | 25 / 5 / 10 |
+| Still no delivery by the cutoff | 32 | 17 |
+| Of these, confirmed citizens | 18 | 6 |
+| Orders before first delivery for the 20+ group | 5,193 | 1,320 |
+| Highest count for one worker | 445 | 62 |
+| All gather and garrison assignments | 60,152 | 55,880 |
+| All deliveries | 244,942 | 246,206 |
+| Credited resources | 3,956,447 | 3,976,701 |
+| Credited gold and iron | 967,385 | 971,224 |
+| Metal miners at the common sample | 1,695 | 1,714 |
+| Civilian combat deaths | 2,201 | 1,966 |
+
+Two starts account for the entire change in the 20+ group. P1 on
+59301 dropped from five workers to zero. P1 on 59303 dropped from
+ten to one. That last worker was a fishing boat. The median change
+in this count across maps is zero. The mean resource gain per seat is
+422, with eight maps higher and three lower. The other 13 tied.
+
+In nine seats, an identified worker received the first exit order.
+The same 13 workers on the two sides made 281 versus 347 deliveries
+and earned 4,343 versus 5,385. Eight earned more, five less.
+They got 822 versus 178 gather and garrison orders. The other five
+first interventions changed a rally without naming a worker.
+Do not match subsequent hires by ID after the games split.
+
+### What happened after the first order
+
+By game end 35 seats had a different order. All 377,873 command
+and sample records before those interventions matched their
+corresponding mirror. Twenty starts first moved only the rally,
+ten changed the rally and gave a worker an exit job, and five
+gave just the job. Count only workers known at that first event.
+The following windows start at that moment in each game. They
+include late attacks after minute 105, so they answer a different
+question from the table above.
+
+| First intervention | First two minutes | First ten minutes | First twenty minutes |
+| --- | ---: | ---: | ---: |
+| Complete pairs | 35 | 35 | 33 |
+| Identified workers making a delivery | 4 → 11 | 13 → 17 | 13 → 16 |
+| Resources they credited | 60 → 188 | 776 → 1,313 | 1,618 → 2,438 |
+| Their combat deaths | 2 → 3 | 8 → 7 | 6 → 6 |
+| Civilian combat deaths within 12 tiles | 50 → 48 | 272 → 333 | 460 → 480 |
+| All civilian combat deaths | 136 → 122 | 637 → 725 | 1,158 → 1,133 |
+
+Two raids accounted for more than the 61 additional nearby deaths
+at ten minutes. At **59308 P1**, deaths near the exit rose from
+three to 43. Of the 43, only four had received an exit job,
+34 made deliveries after the intervention and 41 had no friendly
+soldier recorded when they died. Vikings killed 25. This game
+also had the [tree that stayed untouched](CLASSIC_STALLED_CUTTERS.md).
+The frozen panel predates that fix.
+
+At **59311 P1**, local losses rose from 30 to 60. Three were
+assigned exit jobs. They received 31 such orders between them.
+38 of the 60 died idle and 25 had yet to deliver. A recent gather
+order was the last recorded worker command in three of the 60
+cases, counting orders within thirty seconds. Neither raid shows
+that the first cutters themselves explain the loss of the workforce.
+Watch the army's ability to protect the crew, lost production and
+the availability of safe jobs as separate problems.
+
+### Later results
+
+| Current against previous | Wins | Losses | Open | Maps ahead / tied / behind |
+| --- | ---: | ---: | ---: | ---: |
+| Minute 150 | 10 | 8 | 30 | 2 / 22 / 0 |
+| Minute 210 | 15 | 15 | 18 | 2 / 20 / 2 |
+| Minute 300 | 20 | 21 | 7 | 0 / 23 / 1 |
+
+Only 59318 P2 changed final category, from a win to unfinished.
+The two-sided sign test has one non-tie. The effect of clearing
+exits on the chance of winning remains uncertain.
+
+| Change at the last common sample, averaged within map | Mean | Median |
+| --- | ---: | ---: |
+| Land workers | −1.3 | −0.5 |
+| Army | +1.4 | 0 |
+| Gold and iron | +558 | +24 |
+| Deposits used | +2,410 | +680 |
+| Wood put into stock | −268 | −70 |
+| Civilian combat deaths | +9.0 | +2.2 |
+| Military exchange | +116 | −135 |
+| Exchange relative to production less stock growth | +338 | −491 |
+
+Keep the worker fix. It specifically improved the two severe
+blockages and reduced the number of repeated orders. Losses later
+in the games deserve their own check. In particular, there were
+231 extra civilian losses on 59323 P2, whose first changed order
+came after minute 191. The release comparison includes the later
+woodcutting and Copper changes.
+
+[All jobs](results/classic_pace_passage_jobs.csv) ·
+[Worker categories](results/classic_pace_passage_types.csv) ·
+[Named workers](results/classic_pace_passage_members.csv) ·
+[First decisions](results/classic_pace_passage_first.csv) ·
+[Nearby deaths](results/classic_pace_passage_risk.csv) ·
+[Games](results/classic_pace_passage_games.csv) ·
+[Paired samples](results/classic_pace_passage_effects.csv) ·
+[Map changes](results/classic_pace_passage_summary.csv) ·
+[Outcomes](results/classic_pace_passage_outcomes.csv)
