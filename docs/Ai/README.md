@@ -215,6 +215,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Choose a mounted reserve against a column of bows or heavy infantry](CLASSIC_COLUMN_DEFENSE.md).
 * [Check whether to continue a damaged but dominant push](CLASSIC_PRESSURE_FINISH.md).
 * [Test foot archers while a town is losing its first eight soldiers](CLASSIC_HOME_ARCHERS.md).
+* [Compare land raids after a home alarm by player, map and age](CLASSIC_RAID_ALERTS.md).
 * [Protect the slowest resource before the other two fill up](CLASSIC_SAVING_GOLD.md).
 * [Check why an order to defend a farm lasts one second](CLASSIC_RELIEF_POSTS.md).
 * [Compare the newer economy and defense with the Game 7 reference across 24 maps](CLASSIC_GAME_7_CHECK.md).
