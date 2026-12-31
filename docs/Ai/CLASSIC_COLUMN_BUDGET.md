@@ -80,3 +80,115 @@ unchanged seats. End at victory or minute 300.
 3. Report 150-, 210- and 300-minute outcomes, means and medians
    across maps, paired uncertainty and leave-one-map sensitivity.
    Keep the playtest and the pilot out of this estimate.
+
+## Result on 57501–57524
+
+**Keep the existing purchase rule.** The planner proposed saving
+34,190 gold across all 72 quotes, in return for 13,980 more iron.
+At the first 20-minute check, the 30 affected seats together had
+spent just **74 less gold** on military units. They had 197 fewer
+soldiers in the field by the army count. The new plan shifted spending
+between units. It rarely left more gold for advancing.
+
+Of 48 replacement seats, 30 on 20 maps received a quote. The other
+18 kept the same orders. A quote changed 466 requested slots in total.
+Seven first quotes coincided with a changed order. At the median the
+order changed 1.54 seconds later. In one case it took almost 17 minutes.
+All 30 had complete 30-minute follow-up.
+
+### Orders, payments and units in the field
+
+These are totals across those 30 seats, reference followed by the
+new plan. Line orders count the infantry class proposed at the first
+quote in both runs. An age counts once if the player reached the next
+one by that sample.
+
+| Minutes after quote | Line orders | Military gold paid | Army | Next age |
+| --- | ---: | ---: | ---: | ---: |
+| 5 | 155 → 176 | 11,849 → 11,714 | 1,627 → 1,668 | 2 → 2 |
+| 10 | 267 → 322 | 20,610 → 19,910 | 1,639 → 1,679 | 8 → 8 |
+| 20 | 792 → 800 | 34,973 → 34,899 | 1,866 → 1,669 | 24 → 22 |
+| 30 | 1,187 → 1,253 | 51,774 → 50,849 | 1,911 → 1,668 | 29 → 26 |
+
+At twenty minutes the mean change in paid gold was −2.47 per seat,
+median +3.5. The army change was −6.57, median −6. Strength fell
+30,722 on average, median −9,283. Paid military iron fell 5,270 in
+total. Two seats missed the 20-minute age cutoff, 57520 P2 and
+57523 P1. Both reached that age in the reference game.
+
+| Orders accepted by minute 20 | Number of units | Standard gold price of those orders |
+| --- | ---: | ---: |
+| Infantry, archers and cavalry | 1,705 → 1,567 | 24,395 → 22,425 |
+| Catapults and other siege | 69 → 81 | 10,350 → 12,150 |
+| Ships excluding fishing boats | 101 → 86 | 0 → 250 |
+| Stone Thrower | 1 → 0 | 160 → 0 |
+| Total | 1,876 → 1,735 | 34,905 → 34,825 |
+
+Count each accepted training receipt by the actual number admitted.
+Use the technology table's standard price for this breakdown. The
+spending reports above capture actual charges in the intervals ending
+inside the window. A report can cover a purchase just before the quote
+or miss one at the end. The common economy sample is the closest one
+to each horizon, within 15 seconds. The last spending report can be
+another 31 seconds earlier. Keep the quoted price, order value,
+actual spending and deployable force separate.
+
+### A failed defense
+
+57516 P2 went from a win to a loss. It reached Dark 46 seconds
+earlier. At the 20-minute sample its army fell from 54 to 13 and
+its land workforce from 181 to 154. The replacement trained almost
+one class exclusively. Its 72 infantry, archer and cavalry orders
+included 70 Phalanxes. The reference issued 134 orders in those three
+categories, 52 of them Phalanxes. Each version sent all its Phalanx
+orders to **one Barracks**, building 33554453. Paid units in its queue
+could take time to reach the field.
+
+The replacement lost four unfinished Barracks in this window, each
+with one or two hit points remaining, 26 to 34 tiles from home.
+The reference lost one unfinished Barracks. At minute 97½, the
+replacement still had 11,083 food and 5,196 iron but just ten soldiers.
+Test whether locating additional production buildings closer to town
+lets the builders finish and the army replace casualties. This case
+cannot identify how much of the loss came from the purchase rule,
+the sites or the timing of attacks.
+
+### All 24 maps
+
+| Minute | Reference wins / losses / open | New plan wins / losses / open | Maps better / tied / worse |
+| --- | ---: | ---: | ---: |
+| 150 | 5 / 5 / 38 | 6 / 5 / 37 | 1 / 23 / 0 |
+| 210 | 15 / 15 / 18 | 14 / 12 / 22 | 4 / 18 / 2 |
+| 300 | 20 / 20 / 8 | 20 / 19 / 9 | 3 / 18 / 3 |
+
+At the limit, score change averaged +0.021 with median zero. A
+paired 95% bootstrap interval spans −0.146 to +0.188. Removing
+one extreme map puts the mean between −0.022 and +0.065. The
+two reversals from loss to win were 57504 P2 and 57523 P1.
+
+Pair both seats through the earlier finish and give each map equal
+weight. These longer comparisons show a mixed result. The gains in
+workers and military exchange held up when the best map was removed,
+while army size stayed lower without the worst one.
+
+| Change per seat | Map mean | Map median | Range of means omitting one map |
+| --- | ---: | ---: | ---: |
+| Land workers | +8.25 | +6.25 | +5.67 to +12.15 |
+| Army | −7.48 | 0 | −10.09 to −3.74 |
+| Citizens killed in combat | −27.46 | −14.50 | −35.35 to −19.30 |
+| Gold and iron delivered | +856 | +503 | +349 to +1,391 |
+| Deposits less stores | −490 | 0 | −1,419 to +689 |
+| Military exchange at cost | +1,021 | 0 | +216 to +1,531 |
+| Exchange adjusted for usable income | +1,151 | 0 | +107 to +1,816 |
+
+The [first differences](results/classic_pace_column_budget_changes.csv)
+and [quotes](results/classic_pace_column_budget_quotes.csv) identify
+the seats and time origins. Join [orders](results/classic_pace_column_budget_orders.csv)
+to [windows](results/classic_pace_column_budget_windows.csv) by
+seed, seat, policy and minutes. The value 300 denotes the last common
+sample. See the [20-minute unit breakdown](results/classic_pace_column_budget_units20.csv),
+[games](results/classic_pace_column_budget_games.csv),
+[paired samples](results/classic_pace_column_budget_effects.csv),
+[citizen losses](results/classic_pace_column_budget_jobs.csv),
+[map statistics](results/classic_pace_column_budget_summary.csv)
+and [outcomes](results/classic_pace_column_budget_outcomes.csv).
