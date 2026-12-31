@@ -1,0 +1,63 @@
+case,ms,event,detail
+priorline,5822324,dispatch.clear,
+priorline,5839766,dispatch.defend,"why=hit at=78,55"
+priorline,5839766,dispatch.release,"id=33 task=raid why=home at=53,44 n=19"
+priorline,5867468,dispatch.relief,"id=25 n=29 at=83,51 foe=50333803 phase=wait"
+priorline,5909534,dispatch.clear,
+priorline,5909534,dispatch.rally,"id=25 n=29 at=101,52"
+priorline,5992640,dispatch.defend,"why=hit at=80,55"
+priorline,6263504,strategy.cancel,id=25 have=24 need=12 why=stalled
+marchnow,5822324,dispatch.clear,
+marchnow,5822324,column.spare,id=25 have=29 add=1 guard=12 guns=2 left=20
+marchnow,5822324,army.release,id=25 filled=30 cancelled=26
+marchnow,5823350,army.task,"id=25 mission=2 territory at=71,126 units=30"
+marchnow,5839766,dispatch.defend,"why=hit at=78,55"
+marchnow,5839766,dispatch.release,"id=25 task=attack why=home at=71,126 n=30"
+marchnow,5839766,dispatch.release,"id=33 task=raid why=home at=53,44 n=18"
+marchnow,5839766,dispatch.response,"id=33 n=18 at=78,55"
+marchnow,5840792,army.returned,id=25 n=30 ms=1026 home=1
+marchnow,5909534,dispatch.clear,
+marchnow,5945444,army.attack,id=34 kind=0 mission=2 target=3 size=138 held=0 slots=138 str=186 sea=154 air=0 airslots=0 goal=162 carriers=0
+marchnow,5945444,army.attack,id=35 kind=0 mission=2 target=3 size=24 held=0 slots=24 str=186 sea=154 air=0 airslots=0 goal=162 carriers=0 navy
+marchnow,5981354,dispatch.defend,"why=hit at=85,53"
+marchnow,6003926,army.release,id=34 filled=30 cancelled=108
+marchnow,6003926,strategy.cancel,id=34 have=30 need=12 why=home
+marchnow,6328142,dispatch.clear,
+marchnow,6345584,dispatch.defend,"why=hit at=82,60"
+marchnow,6405092,dispatch.clear,
+marchnow,6409196,dispatch.defend,"why=hit at=82,60"
+marchnow,6526160,dispatch.clear,
+marchnow,6533342,dispatch.defend,"why=hit at=82,64"
+redguard,5822324,dispatch.clear,
+redguard,5822324,column.spare,id=25 have=29 add=1 guard=12 guns=2 left=20
+redguard,5822324,army.release,id=25 filled=30 cancelled=26
+redguard,5823350,army.task,"id=25 mission=2 territory at=71,126 units=30"
+redguard,5839766,dispatch.defend,"why=hit at=78,55"
+redguard,5839766,dispatch.release,"id=25 task=attack why=home at=71,126 n=30"
+redguard,5839766,dispatch.release,"id=33 task=raid why=home at=53,44 n=18"
+redguard,5839766,dispatch.response,"id=33 n=18 at=78,55"
+redguard,5840792,dispatch.stand,"id=25 n=30 at=101,52"
+redguard,5923898,dispatch.clear,
+redguard,5923898,army.returned,id=25 n=29 ms=84132 home=1
+redguard,5924924,army.attack,id=34 kind=0 mission=2 target=3 size=136 held=0 slots=136 str=186 sea=162 air=0 airslots=0 goal=162 carriers=0
+redguard,5924924,army.attack,id=35 kind=0 mission=2 target=3 size=26 held=0 slots=26 str=186 sea=162 air=0 airslots=0 goal=162 carriers=0 navy
+redguard,5926976,army.release,id=34 filled=30 cancelled=106
+redguard,5957756,army.task,"id=34 mission=2 territory at=55,42 units=26"
+redguard,5959808,army.task,"id=34 mission=2 territory at=53,44 units=26"
+redguard,5997770,dispatch.defend,"why=hit at=78,57"
+redguard,6092162,dispatch.clear,
+redguard,6112682,dispatch.defend,"why=hit at=85,53"
+redguard,6140384,dispatch.clear,
+redguard,6142436,dispatch.defend,"why=hit at=82,53"
+redguard,6239906,dispatch.clear,
+redguard,6242984,army.attack,id=36 kind=0 mission=2 target=3 size=128 held=0 slots=128 str=180 sea=190 air=0 airslots=0 goal=158 carriers=0
+redguard,6242984,army.attack,id=37 kind=0 mission=2 target=3 size=30 held=0 slots=30 str=180 sea=190 air=0 airslots=0 goal=158 carriers=0 navy
+redguard,6272738,dispatch.defend,"why=hit at=80,55"
+redguard,6299414,dispatch.clear,
+redguard,6337376,dispatch.defend,"why=hit at=87,59"
+redguard,6337376,dispatch.relief,"id=36 n=24 at=87,59 foe=50334560 phase=wait"
+redguard,6362000,dispatch.clear,
+redguard,6362000,dispatch.rally,"id=36 n=24 at=101,52"
+redguard,6435872,dispatch.defend,"why=hit at=80,55"
+redguard,6446132,army.release,id=36 filled=30 cancelled=91
+redguard,6446132,strategy.cancel,id=36 have=30 need=12 why=home

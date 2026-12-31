@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Keep the recalled army together](CLASSIC_ALARM_RECALL.md) | `844b774adb` | In ten selected returns, 15 original soldiers died within ten minutes against 99. More soldiers survived in all ten towns. Later exchange was mixed. | Default during a live home alarm, bounded by the existing return deadline. |
 | [Buy siege during assembly](CLASSIC_ESCORT_PURCHASES.md) | `e2f38e1c85` | Five affected games sent 63 siege weapons instead of 44. A median 81 seconds later to Dark and 18 later to Renaissance. | Default through Middle. Keep the existing departure rule. |
 | [Keep a paid advance through a permission change](CLASSIC_INTERRUPTED_ADVANCE.md#when-permission-reopens-during-research) | `d06be52c8a` | On 60503 World War II requests fell from 3,028 to one and interrupted turns from 13 to zero. | Default. Check living town queues and repair older saves. |
 | [Complete a waiting attack](CLASSIC_RESERVE_COLUMNS.md) | `1a739fec0e` | Six changed seats marched earlier. Seventeen groups kept the guard and two or more siege weapons. | Default. Track later army losses on fresh maps. |
