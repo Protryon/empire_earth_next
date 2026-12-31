@@ -58,3 +58,140 @@ Report mean and median of the map pairs and the change after
 omitting each extreme, including both raw exchange and exchange
 relative to usable production. Report a local gain separately
 from any evidence of a stronger opening or stronger game.
+
+## Decision on 24 fresh maps
+
+Buy Hafts with one working quarry. The most repeatable result was
+time to stone. **All 21 changed seats delivered a tower price sooner.**
+The median saving was 37.8 seconds. Over the next 40 minutes, completed
+towers rose from 129 to 142 and losses while mining gold or iron fell
+from 80 to 30. The game results were close. A stronger army overall
+and fewer exposed miners matter more for this decision than the single
+win margin.
+
+### What was paid for
+
+Of 48 seats, 21 on 15 maps issued a different order. In every one the
+first different trial command was successful research of Hafts (2050).
+The median order was at 58.3 minutes. Fourteen crews had six workers,
+three had seven, two had eight and the last two had ten and eleven.
+Nineteen reference players also bought it, a median 14.5 minutes later.
+Two never bought it. Across all 48 seats, purchases in Copper rose
+from 24 to 36.
+
+In 20 pairs the first technology spending report after the decision
+showed 75 more food and 50 more wood spent. In the other pair, 56808
+seat 1, the reference bought Hafts about ten seconds later in the
+same accounting interval. This is an ordinary purchase.
+
+* At the first change, two reference seats also trained a soldier
+  missing from the trial orders. On 56818 seat 2 the same producer
+  queued a Phalanx 10.2 seconds later. On 56802 seat 2 no equivalent
+  Javelin order appeared before the common finish.
+* On 56823 seat 1 an improvement also disappeared. A command with
+  the same first parameter came 564 seconds later on a different
+  object. That does not establish that the original order was filled.
+* All 21 changed pairs reached Bronze. The mean arrival was 1.5
+  seconds earlier and the median 12.3 seconds earlier. Twelve were
+  earlier, seven later and two unchanged. The extremes were 63
+  seconds earlier and 158 later.
+
+### Funding and coverage
+
+Take the last quoted tower price before research. Seventeen cost
+175 stone, four cost 148. Start counting fresh stone at the research
+order and ignore earlier stores for the first two rows below. The
+balance row uses the first logged stock at or above the price. A
+build is the first accepted order for a new tower anywhere. For
+completion, follow new orders through changes in tower class.
+
+| First event | Pairs | Mean seconds before / after | Median change in seconds | Earlier / tied / later |
+| --- | ---: | ---: | ---: | ---: |
+| One price delivered | 21 | 259.4 / 220.7 | −37.8 | 21 / 0 / 0 |
+| Two prices delivered | 21 | 490.0 / 421.6 | −52.7 | 19 / 0 / 2 |
+| Balance reaches price, starting short | 19 | 176.2 / 125.9 | −9.4 | 17 / 2 / 0 |
+| First order | 21 | 234.0 / 239.4 | −9.2 | 16 / 2 / 3 |
+| First completion | 21 | 370.4 / 362.7 | −17.8 | 14 / 2 / 5 |
+
+The first order was later on average. In the largest delay, 56802
+seat 2, the player already had 331 stone and needed 175. There
+were armed towers at all six metal sites and both quarries. The
+next towers were at farms after an alarm. On 56813 seat 2, the
+reference ordered a tower after 58 seconds. The trial paid 175 for
+range after 55 seconds, improving four existing towers, then ordered
+a guard for five miners after 460 seconds. Keep the range purchase.
+
+Every pair had 40 minutes of follow-up. Count a staffed metal site
+when at least three workers are assigned to a deposit at least ten
+tiles from home. Each report samples the current sites and records
+whether any pending guard is short of stone. A single mine can appear
+in several reports. Sum counts over seats in each arm.
+
+| Minutes | Stone delivered | New orders | Completed | Reports short | Uncovered site observations | Enemy kills of land workers | Of which metal miners |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 | 4,636 → 5,323 | 21 → 27 | 15 → 14 | 85 → 77 | 231 → 224 | 17 → 8 | 2 → 0 |
+| 10 | 10,675 → 11,633 | 43 → 46 | 32 → 39 | 161 → 132 | 339 → 323 | 46 → 27 | 12 → 0 |
+| 20 | 23,081 → 25,492 | 83 → 86 | 72 → 75 | 264 → 207 | 433 → 370 | 174 → 105 | 26 → 8 |
+| 40 | 52,638 → 56,989 | 135 → 147 | 129 → 142 | 431 → 268 | 461 → 385 | 492 → 283 | 80 → 30 |
+
+The 40-minute totals come from 1,648 reports in each arm. Staffed
+metal observations were virtually unchanged at 7,590 and 7,588.
+Uncovered sites without a planned tower fell from 334 to 263.
+Mean assigned quarry workers per report rose from 8.87 to 9.02.
+Reports with a funded guard still pending rose from 300 to 400.
+That leaves room to improve site selection and the trip to build it.
+
+| Minutes | Food delivered | Metal delivered | Land workers | Army | New infantry, archers and cavalry | New siege units |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 | 38,595 → 38,767 | 27,474 → 27,599 | 2,688 → 2,697 | 645 → 660 | 71 → 64 | 2 → 2 |
+| 10 | 83,259 → 83,016 | 55,763 → 56,110 | 2,954 → 2,967 | 681 → 695 | 235 → 202 | 2 → 2 |
+| 20 | 192,367 → 191,969 | 117,422 → 118,626 | 3,490 → 3,462 | 969 → 976 | 1,024 → 832 | 16 → 31 |
+| 40 | 478,439 → 484,341 | 253,672 → 255,394 | 3,552 → 3,641 | 1,244 → 1,323 | 2,405 → 2,041 | 68 → 70 |
+
+Workers exclude boats. The army columns count living forces at the
+last sample. New orders count accepted units by class using the
+queue increase. The 40-minute army grew in 14 of the 21 pairs while
+16 queued fewer ordinary troops. A standing force and the number
+trained over a period answer different questions.
+
+### Full games
+
+Compare each seat to the same side of the mirror at the last common
+sample, then average both seats per map. Intervals resample 24 maps
+10,000 times. The last column shows the range of means obtained by
+dropping any one map. Later fights can change every measure.
+
+| Per seat | Mean change | Median | Higher / lower maps | 95% interval | Drop one map |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Land workers | +14.5 | 0 | 10 / 5 | +2.3 to +27.6 | +11.3 to +17.4 |
+| Army | +8.8 | +0.8 | 13 / 2 | +0.6 to +17.3 | +6.7 to +11.2 |
+| Land citizen combat deaths | −38.6 | −3.2 | 2 / 12 | −63.3 to −17.4 | −41.0 to −31.1 |
+| Iron and gold | +1,545 | +127 | 12 / 3 | −247 to +3,573 | +828 to +2,067 |
+| Deposits less stock growth | +635 | 0 | 10 / 5 | −3,172 to +5,174 | −1,063 to +1,650 |
+| Military exchange | +1,169 | 0 | 8 / 7 | −1,440 to +3,961 | +328 to +1,772 |
+| Production-adjusted exchange | +1,302 | 0 | 8 / 7 | −2,359 to +4,970 | +370 to +2,285 |
+
+Mean stone deliveries rose by 572. Stored wood fell by 510. Own
+military losses at list price fell by 758 and enemy losses rose
+by 412. The two seats on 56816 moved in opposite directions.
+Seat 1 lost a win, 138 workers and 99 troops. Seat 2 gained a win,
+152 workers and 101 troops. On 56802 and 56807 the second seat went
+from defeat to unfinished. On 56813 seat 1 a win became unfinished.
+
+At minutes 150, 210 and 300 the trial had 5/5/38, 16/13/19 and
+20/19/9 wins, losses and unfinished seats. The reference finished
+21/21/6. There is no clear improvement in wins.
+
+### Evidence
+
+* [Research and crew](results/classic_pace_hafts_research.csv),
+  [first command lists](results/classic_pace_hafts_orders.csv),
+  [payments and later orders](results/classic_pace_hafts_payment.csv)
+  and [time to stone](results/classic_pace_hafts_stone.csv).
+* [Quarry and mine observations](results/classic_pace_hafts_quarries.csv)
+  at 5, 10, 20 and 40 minutes. The row marked 300 uses the common
+  finish. [Combat losses by job](results/classic_pace_hafts_jobs.csv).
+* [Games](results/classic_pace_hafts_games.csv),
+  [paired seats](results/classic_pace_hafts_effects.csv),
+  [outcomes](results/classic_pace_hafts_outcomes.csv)
+  and [map statistics](results/classic_pace_hafts_summary.csv).
