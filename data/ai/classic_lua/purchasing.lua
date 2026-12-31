@@ -4909,7 +4909,7 @@ end
 -- the counts (AdjustUnitCount over the own units): a non-building counts for the farm, university, temple, hospital,
 -- tower, space turret and priest tower; a non-citizen non-building for the building that trains it; a building (not
 -- a farm or anti-air) for the anti-air
-local function unit_counts(view, memory)
+local function unit_counts(view, farm_type)
     local counts = {}
     for _, e in ipairs(T.COUNTED) do
         counts[e.key] = 0
@@ -4917,11 +4917,14 @@ local function unit_counts(view, memory)
     local tree = U.tree(view)
     local population = {b_farm = true, b_university = true, b_temple = true, b_hospital = true, tower = true,
                         space_turret = true, b_priest_tower = true}
-    local byType = {}
+    -- Read the roster once. Scanning the whole player for each
+    -- building class can exhaust the turn in a large town.
+    local byType, plots = {}, 0
     for _, id in ipairs(ai.units{}) do
         local u = R.unit(id)
         if u ~= nil then
             byType[u.type] = (byType[u.type] or 0) + 1
+            if u.type == farm_type and not u.built then plots = plots + 1 end
         end
     end
     for ty, n in pairs(byType) do
@@ -4945,7 +4948,7 @@ local function unit_counts(view, memory)
             end
         end
     end
-    return counts
+    return counts, byType, plots
 end
 
 local function check_building_counts(view, memory)
@@ -4954,7 +4957,7 @@ local function check_building_counts(view, memory)
     if not civ.counts_enabled then
         return
     end
-    local counts = unit_counts(view, memory)
+    local counts, owned, unfinished = unit_counts(view, civ.farm_type)
     local d = t.difficulty
     local b = t.behavior
     for _, e in ipairs(T.COUNTED) do
@@ -4987,22 +4990,13 @@ local function check_building_counts(view, memory)
                 if class == C.dock and wanted > 2 and t.personality.coast_fishing then
                     wanted = 2
                 end
-                local have, other = 0, 0
+                local have, other = owned[class] or 0, 0
                 if e.farm then
                     if R.state(memory).uses_fishing then
                         have = wanted
                     else
-                        for _, id in ipairs(ai.units{type = class}) do
-                            local u = R.unit(id)
-                            if u ~= nil and u.built then
-                                have = have + 1
-                            else
-                                other = other + 1
-                            end
-                        end
+                        have, other = have - unfinished, unfinished
                     end
-                else
-                    have = #ai.units{type = class}
                 end
                 local build = 0
                 if e.military then

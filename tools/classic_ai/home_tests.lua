@@ -303,8 +303,17 @@ local function temples(t, expected, deathmatch)
     m.t.deathmatch = deathmatch
     V.state(m).counts_enabled = true
     units[C.temple], records[5], orders = t and {5} or {}, t, 0
+    local filtered, scans = ai.units, 0
+    function ai.units(q)
+        if next(q) then return filtered(q) end
+        scans = scans + 1
+        if t then t.type = C.temple end
+        return t and {1,2,3,5} or {1,2,3}
+    end
     R.begin_step(view)
     counts(view, m)
+    ai.units = filtered
+    assert(scans == 1)
     assert(orders == expected)
 end
 temples(nil, 1)
