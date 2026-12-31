@@ -170,6 +170,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Compare the newer economy and defense with the Game 7 reference across 24 maps](CLASSIC_GAME_7_CHECK.md).
 * [Follow a siege column and both sides’ metal deliveries after the first mine order](CLASSIC_SIEGE_AT_MINES.md).
 * [Guard working metal sites facing a rival town](CLASSIC_OUTPOST_TOWERS.md).
+* [Check whether a waiting army reaches a mine before the next alarm](CLASSIC_RALLY_MINES.md).
 * [Fit the first tower around a mine when storage or trees block the close sites](CLASSIC_MINE_SITES.md).
 * [Reinforce forward or repeatedly attacked metal deposits after ordinary tower sites fail](CLASSIC_SECOND_TOWERS.md).
 * [Follow tower completions and hits through age upgrades](CLASSIC_TOWER_HISTORY.md).
