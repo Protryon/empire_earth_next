@@ -146,6 +146,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Measure mining and university research after advancing](CLASSIC_WORKING_TOOLS.md).
 * [Check worker stops and follow the hiring budget in a playtest](CLASSIC_JOB_HANDOFF.md).
 * [Track fewer repeated tree orders through to farm expansion](CLASSIC_CUTTER_TRANSFERS.md).
+* [Compare idle workers and surplus cutters for new jobs](CLASSIC_CUTTER_ORDER.md).
 * [Compare what the army and the next age cost together](CLASSIC_TRAINING_FORECAST.md).
 * [Pay for Musketeers and Grenadiers while the next age is pending](CLASSIC_GUN_UPGRADES.md).
 * [Find a continuous approach and keep wall surveys separate](CLASSIC_WALL_SURVEYS.md).
