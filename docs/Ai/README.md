@@ -156,6 +156,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Pay for Musketeers and Grenadiers while the next age is pending](CLASSIC_GUN_UPGRADES.md).
 * [Stop waiting for troops that can no longer be trained](CLASSIC_RECRUIT_EXPIRY.md).
 * [Complete a waiting attack while keeping a home guard](CLASSIC_RESERVE_COLUMNS.md).
+* [Buy more siege while the escort forms](CLASSIC_ESCORT_PURCHASES.md).
 * [Compare bow upgrades, another four recruits and a full barracks queue](CLASSIC_BOW_LINES.md).
 * [Protect a working frontier mine before claiming new metal](CLASSIC_FRONTIER_TOWERS.md).
 * [Send an available scout through local fog when a metal crew is short](CLASSIC_SCOUT_METAL.md).
