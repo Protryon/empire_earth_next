@@ -207,3 +207,30 @@ At minutes 150, 210 and 300 the trial had 5/5/38, 16/13/19 and
   [paired seats](results/classic_pace_hafts_effects.csv),
   [outcomes](results/classic_pace_hafts_outcomes.csv)
   and [map statistics](results/classic_pace_hafts_summary.csv).
+
+## Check with local hunting enabled
+
+Replay 56801 P1, 56802 P2, 56807 P2 and 56810 P1 through 135
+minutes on the pinned data with the local hunting policy in both
+tested seats. Compare `b648213685` and `e04fb1f5dd` against the same
+opponent. Three changed. In all three, the first tower price arrived
+sooner and so did the first tower order, by 16, 55 and 139 seconds
+respectively. In 40 minutes the number of new towers completed in
+those three seats went from 17 to 21, short reports from 58 to 42,
+and deaths while mining gold or iron from seven to six. All land
+worker losses in those windows rose from 59 to 67.
+
+All four games in each version remained open at the cap. The three
+changed seats finished with 21, five and 73 fewer workers. In 56810
+the first 40 minutes saw just three additional deaths but by the cap
+there were 53 more. The army in the four pairs was smaller by 8.5
+on average. Mean military exchange improved by 3,338. These cases
+were selected from the earlier comparison for their first-tower
+timings. The stone and tower effect held on the new policy. The
+large gains in surviving workers did not. Retain the purchase and
+check defense separately on new maps.
+
+[Paired replays](results/classic_pace_hafts_replay.csv),
+[stone](results/classic_pace_hafts_replay_stone.csv),
+[guard observations](results/classic_pace_hafts_replay_guards.csv)
+and [jobs](results/classic_pace_hafts_replay_jobs.csv).
