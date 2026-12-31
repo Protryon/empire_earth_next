@@ -1743,11 +1743,11 @@ function P.replacement_order(soldiers, paid, goals)
     return order, have
 end
 
--- The first eight soldiers can train before adding a bow line. Use
--- the newest available class until gun infantry takes over.
-local function standing_bow(view)
+-- Protect the first melee screen in a quiet town. If it is being
+-- overrun, the army may never reach eight while replacing losses.
+local function standing_bow(view, memory)
     if view.era < ERA.bronze or view.era >= ERA.renaissance then return end
-    if view.army_count < 8 then return end
+    if view.army_count < 8 and not D.home_under_attack(memory) then return end
     for _, name in ipairs({"arch06_long_bow", "arch05_composite_bow", "arch03_simple_bowman"}) do
         local tech = U.class_tech(view, name)
         if tech and tech.producible and not tech.obsolete then
@@ -1772,7 +1772,7 @@ local function standing(view, memory, um, room, workers)
     local field = view.army_count + U.military_in_production_now(view, "land", paid)
     local full = field >= limit
     if full and (view.army_count < 32 or view.threat_strength ~= 0 or not R.known_fortification()) then return end
-    local bow = not full and standing_bow(view)
+    local bow = not full and standing_bow(view, memory)
     if bow then names = {names[1], names[2], names[3], bow} end
     local options = {}
     for i, name in ipairs(names) do
@@ -1783,6 +1783,14 @@ local function standing(view, memory, um, room, workers)
         end
     end
     local goals, total = P.force_targets(limit, view.income, options)
+    -- Under eight, try a bow without displacing the original quota
+    -- if the range is busy or the purchase cannot be made.
+    local ordinary
+    if options[4] and view.army_count < 8 then
+        local base
+        base, ordinary = P.force_targets(limit, view.income, {options[1], options[2], options[3]})
+        for i = 1, 3 do goals[i] = base[i] end
+    end
     for i=1, #names do
         if options[i] then options[i].goal = goals[i] end
     end
@@ -1790,7 +1798,7 @@ local function standing(view, memory, um, room, workers)
     if full then
         if not breach_pair(view, memory, options[3], um) then return end
         order = {3}
-    elseif field >= total then
+    elseif field >= total and (not ordinary or field >= ordinary) then
         return
     elseif paid then
         order, roles = P.replacement_order(view.soldiers, paid, goals)
@@ -1801,7 +1809,8 @@ local function standing(view, memory, um, room, workers)
     local stock = ai.stock()
     for _, i in ipairs(order) do
         local o = options[i]
-        if o and o.have < o.goal and (i ~= 3 or view.army_count >= 12)
+        local quota = i ~= 4 and ordinary or total
+        if o and (full or field < quota) and o.have < o.goal and (i ~= 3 or view.army_count >= 12)
             and stock.food - (o.price.food or 0) >= 2 * (U.cost(C.citizen).food or 0) then
             local live = ai.techs{id=o.tech}[1]
             if live and live.producible and not live.obsolete and live.affordable
@@ -1832,7 +1841,10 @@ local function standing(view, memory, um, room, workers)
                         o.name, o.tech, field, o.have, o.goal))
                 end
                 print(string.format("classic_lua army.refill name=%s tech=%d age=%d have=%d want=%d army=%d field=%d target=%d cap=%d requested=%d",
-                    o.name, o.tech, view.epoch, o.have, o.goal, view.army_count, field, total, view.population_cap, found and 1 or 0))
+                    o.name, o.tech, view.epoch, o.have, o.goal, view.army_count, field, quota, view.population_cap, found and 1 or 0))
+                if i == 4 and view.army_count < 8 then
+                    print(string.format("classic_lua defense.bow name=%s army=%d field=%d", o.name, view.army_count, field))
+                end
                 return true
             end
         end

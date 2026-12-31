@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Pay for foot archers during a losing defense](CLASSIC_HOME_ARCHERS.md#decision-after-72-games) | `8861d95864` | Across 24 maps the first order changed in 11 seats. After ten minutes 27 fewer buildings and 17 fewer citizens lost, at a cost of 2,085 in military exchange. All 11 still lost. | Default from Bronze to Middle during a home alarm. Final outcomes unchanged. |
 | [Leave siege factory exits open beside hospitals](CLASSIC_FACTORY_EXIT.md) | `0e9c1517e3` | On 61027 the same 45-unit attack brought both guns into action. First ten minutes, tower deaths 41 → 7 and gun damage 0 → 14,076. | Default for tight hospital sites. One selected failure. |
 | [Fishing, paid advances and formed attacks](CLASSIC_RELEASE_COLUMNS.md#result-on-the-frozen-maps) | `3098eb7f38` | 160 games, one map excluded. Against `2b8e411853`, 30 wins, 25 losses and seven open. Against the fixed opponent, 32 wins, 11 losses and 19 open. | Uncertain incremental gain. Greater pressure and more tower casualties. |
 | [Wait at the rally when Middle is close](CLASSIC_MARCH_TIMING.md#ten-more-starts-on-four-later-policies) | `a2c3e6b0c6` | In six further changed starts, extended damage rose from 41,680 to 72,581 and buildings destroyed from 22 to 48. Five more deaths to towers. Whole-army exchange mixed across the two samples. | Default for two or more Catapults in a formed Dark Age attack. No change to purchasing. |
