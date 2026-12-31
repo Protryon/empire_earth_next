@@ -1104,6 +1104,10 @@ end
 
 -- FindProductionSite: the active centres nearest the town centre first
 local function find_production_site(view, memory, class)
+    -- All trainer sites use R.find_site. Once it has declined a
+    -- probe, scanning every centre again cannot turn up another
+    -- candidate on this step. Other site types have their own rules.
+    if R.site_budget_spent() then return nil end
     -- A distant site can leave the first battery behind at departure.
     if first_factory(view, memory, class) then
         local tx, ty = R.town(view)
@@ -1124,9 +1128,7 @@ local function find_production_site(view, memory, class)
     nearest_home_first(view, list)
     for _, c in ipairs(list) do
         local x, y = centre_production_site(view, memory, c, class)
-        if x ~= nil then
-            return x, y
-        end
+        if x ~= nil or R.site_budget_spent() then return x, y end
     end
     -- (the town centre's own centre when no centre has a drop site yet)
     local tx, ty = R.town(view)
