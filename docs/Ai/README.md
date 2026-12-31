@@ -186,6 +186,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Share a long archery queue before the first attack](CLASSIC_RANGE_QUEUES.md).
 * [Choose a mounted reserve against a column of bows or heavy infantry](CLASSIC_COLUMN_DEFENSE.md).
 * [Check whether to continue a damaged but dominant push](CLASSIC_PRESSURE_FINISH.md).
+* [Check why an order to defend a farm lasts one second](CLASSIC_RELIEF_POSTS.md).
 * [Compare the newer economy and defense with the Game 7 reference across 24 maps](CLASSIC_GAME_7_CHECK.md).
 * [Follow a siege column and both sides’ metal deliveries after the first mine order](CLASSIC_SIEGE_AT_MINES.md).
 * [Guard working metal sites facing a rival town](CLASSIC_OUTPOST_TOWERS.md).
