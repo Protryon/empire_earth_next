@@ -1,0 +1,13 @@
+sample,reason,task,parties,reported,tracked,lost,towers,another_raid,first_minute,attacking,after_assignment
+all,defended,defend,31,652,648,130,6,276,101,122,1
+all,fled,defend,182,3378,3381,421,15,1325,224,410,2
+all,fled,retreat,950,16870,16892,820,71,9078,478,780,42
+all,nowhere,raid,109,2429,2427,465,181,933,367,453,22
+all,spent,raid,43,209,205,155,3,9,137,155,3
+all,time,raid,29,515,517,46,14,161,22,45,2
+complete,defended,defend,27,557,557,78,6,247,49,76,1
+complete,fled,defend,176,3256,3256,407,12,1313,216,397,2
+complete,fled,retreat,926,16476,16476,793,68,8974,456,755,38
+complete,nowhere,raid,101,2167,2167,440,166,852,346,428,19
+complete,spent,raid,39,179,179,131,3,9,118,131,3
+complete,time,raid,26,461,461,37,9,147,18,37,2

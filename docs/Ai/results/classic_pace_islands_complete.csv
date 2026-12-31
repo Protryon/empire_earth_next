@@ -1,0 +1,7 @@
+seed,match,policy,end_ms,result,winner,errors,checks,records,changed
+60409,1-mirror,before,16455731,game-end,2,2,10635,13289,9077993
+60409,1-mirror,after,16433501,game-end,2,0,10635,13289,9077993
+60409,1-prior,before,16455731,game-end,2,2,10635,13289,9077993
+60409,1-prior,after,16433501,game-end,2,0,10635,13289,9077993
+60409,2-prior,before,16455731,game-end,2,2,10635,13289,9077993
+60409,2-prior,after,16433501,game-end,2,0,10635,13289,9077993

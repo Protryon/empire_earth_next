@@ -1,0 +1,12 @@
+seed,seat,group,released_ms,task,reason,reported,inferred,tracked,roster,distance,lost,previous
+60501,1,5,2771794,raid,spent,2,2,2,recorded,56.22,2,2
+60501,1,25,4468688,defend,fled,15,15,15,recorded,8.0,0,0
+60501,1,29,4966298,defend,fled,24,24,24,recorded,2.24,0,0
+60501,1,34,5330528,raid,nowhere,25,24,25,recorded,36.35,11,11
+60501,1,35,5443388,raid,nowhere,11,11,11,recorded,39.46,5,5
+60501,1,38,5592158,raid,nowhere,28,28,28,recorded,36.35,8,8
+60501,1,40,5710148,raid,nowhere,18,18,18,recorded,36.12,10,10
+60502,2,3,2368812,defend,fled,3,3,3,recorded,7.21,0,0
+60502,2,18,4243481,raid,nowhere,15,15,15,recorded,22.09,7,7
+60502,2,19,4679531,raid,nowhere,14,14,14,recorded,34.37,7,7
+60513,2,16,3926600,raid,nowhere,19,19,19,recorded,7.81,0,0
