@@ -3005,7 +3005,18 @@ local function update_groups(view, memory)
                 g.direct_home_t = view.time + 3 * 60000
                 G.retreat(view, mem, g)
             elseif g.phase == "recover" then
-                if g.task ~= "retreat" or view.time >= g.phase_t + 5 * 60000 then
+                -- A column recalled for a home alarm arrives as a
+                -- formed guard. A stop here would break it up while
+                -- the threat is still active. Keep the same deadline.
+                local timeout = view.time >= g.phase_t + 5 * 60000
+                if g.cover_alarm and not timeout and g.task == "defend" and #g.units > 0
+                        and M.dispatch.home_under_attack(memory) then
+                    if not g.stand_logged then
+                        print(string.format("classic_lua dispatch.stand id=%d n=%d at=%d,%d",
+                            g.id, #g.units, g.x, g.y))
+                        g.stand_logged = true
+                    end
+                elseif g.task ~= "retreat" or timeout then
                     print(string.format("classic_lua army.returned id=%d n=%d ms=%d home=%d",
                         g.id, #g.units, view.time - g.phase_t, g.task == "defend" and 1 or 0))
                     if g.task == "defend" then
@@ -5057,6 +5068,8 @@ function M.review_dispatch(view, memory, a)
                     g.id, g.task, reason, g.x, g.y, #g.units))
                 if g.role == "army" then
                     g.phase, g.phase_t = "recover", view.time
+                    -- Dispatch returns "home" only for land groups.
+                    g.cover_alarm = reason == "home" and g.mission == 2 and #g.units >= 12 or nil
                 end
                 local x, y
                 if reason == "home" then x, y = M.dispatch.response_post(view, memory, g) end

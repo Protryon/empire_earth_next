@@ -150,4 +150,44 @@ assert(a.groups[g.id] and g.task=="retreat" and not a.cover_until)
 view.time=view.time+1
 update(view,mem)
 assert(not a.groups[g.id] and releases==28 and stops==12 and not a.cover_until)
-print("Classic return under tower fire and replacement guard checks passed")
+-- Dispatch recalls a departing attack while the alarm is active.
+-- Keep the returned guard intact until clear or the original deadline.
+view.guard_hits = nil
+local function recalled(n)
+    local m, ar, party = mission(n)
+    m.town_x, m.town_y = view.town_x, view.town_y
+    m.dispatch = {time=view.time,alert=view.time+600000}
+    party.cx, party.cy = 17, 5
+    A.review_dispatch(view, m, ar)
+    assert(party.phase=="recover" and party.task=="retreat")
+    for i=1,n do records[i].x,records[i].y=6,7 end
+    G.step(view,ar)
+    assert(party.task=="defend")
+    return m, ar, party
+end
+local before = stops
+mem,a,g=recalled(11)
+update(view,mem)
+assert(not a.groups[g.id] and stops==before+11 and a.cover_n==11)
+before = stops
+mem,a,g=recalled(12)
+local arrived = view.time
+for i=1,3 do
+    view.time = arrived + i*1026
+    update(view,mem)
+    assert(a.groups[g.id]==g and #g.units==12 and g.task=="defend" and not a.cover_until)
+    assert(g.stand_logged and stops==before)
+end
+mem.dispatch.alert = nil
+update(view,mem)
+assert(not a.groups[g.id] and stops==before+12 and a.cover_n==12)
+assert(a.cover_until==view.time+600000)
+before = stops
+mem,a,g=recalled(28)
+view.time=view.time+299999
+update(view,mem)
+assert(a.groups[g.id] and stops==before)
+view.time=view.time+1
+update(view,mem)
+assert(not a.groups[g.id] and a.cover_n==28 and stops==before+28)
+print("Classic return, home alarm and replacement guard checks passed")
