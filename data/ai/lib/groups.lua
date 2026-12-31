@@ -1064,6 +1064,26 @@ function M.raid_place(view, mem, player, not_x, not_y, from, eligible)
     return nil
 end
 
+-- A formation around a bay or blocked ground can have its center
+-- on a different land mass from every soldier. Retry from the
+-- nearest actual member, keeping all the usual destination filters.
+local function raid_from_member(view, mem, g, recs, cx, cy, ahead)
+    local here, best
+    for _, u in ipairs(recs) do
+        local d = d2(u.x, u.y, cx, cy)
+        if not best or d < best then here, best = u, d end
+    end
+    if best == 0 or ai.reach(cx, cy, here.x, here.y) then return end
+    local x, y = M.raid_place(view, mem, g.target, g.x, g.y, {here.x, here.y}, ahead)
+    if not x then return end
+    for _, u in ipairs(recs) do
+        if u ~= here and not ai.reach(u.x, u.y, x, y) then return end
+    end
+    print(string.format("classic_lua raid.origin id=%d n=%d center=%d,%d from=%d,%d to=%d,%d",
+        g.id, #recs, cx, cy, here.x, here.y, x, y))
+    return x, y, here
+end
+
 -- a push's next place: the target's known building (the memory) within PUSH_SCAN tiles nearest the group, a tower
 -- or its town centre counting PUSH_PULL tiles nearer than the rest, walls left out, and with g.cover_max those more
 -- known defences cover left out too; not the place just reached (nil: none known)
@@ -1417,6 +1437,13 @@ local function group_step(g, view, mem, full_post, siege, eligible)
                 return not near(cx, cy, x, y, M.ARRIVE) and (not eligible or eligible(x, y))
             end
             nx, ny = M.raid_place(view, mem, g.target, g.x, g.y, g.same_land and {cx, cy} or nil, ahead)
+            if not nx and g.same_land and g.role == "raid" then
+                local origin
+                nx, ny, origin = raid_from_member(view, mem, g, recs, cx, cy, ahead)
+                -- Plan this first leg from the same reachable tile.
+                -- Keep the actual center for combat and arrival checks.
+                if origin then cx, cy = origin.x, origin.y end
+            end
         end
         if g.task == "push" then
             nx, ny = push_place(g, cx, cy, false, eligible)

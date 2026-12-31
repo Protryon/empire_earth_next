@@ -150,6 +150,43 @@ do
     assert(overlap(true).x == 25, "skip both reached sites before choosing the next one")
     assert(overlap(false).state == "arrived", "no target remains outside the arrival circle")
 
+    -- A blocked tile between the soldiers is not their shoreline.
+    -- The center still governs arrival, but cannot start a route.
+    do
+        local unit, reach, route = ai.unit, ai.reach, ai.route
+        local function across(split, blocked, role)
+            local m = paused(town)
+            local a = m.army
+            G.role(a, "pool").manual = true
+            local g = G.create(a, {task="raid", role=role or "raid", target=2})
+            g.units, g.same_land, g.route, g.state = {101,102,103}, true, true, "moving"
+            local pos, start = {[101]=2, [102]=4, [103]=15}
+            ai.unit = function(id)
+                local u = unit(id)
+                u.x = pos[id] or u.x
+                return u
+            end
+            ai.reach = function(x, _, goal)
+                return x ~= 7 and goal ~= 30 and not (split and x == 15 and goal == 20)
+            end
+            ai.route = function(x, y, tx, ty)
+                start = {x,y,tx,ty}
+                return {{tx,ty}}
+            end
+            G.step(view, a, nil, true, nil, function(x)
+                return x ~= 65 and not (blocked and x == 20)
+            end)
+            return g, start
+        end
+        local party, leg = across()
+        assert(party.cx == 7 and party.cy == 7 and party.x == 20)
+        assert(table.concat(leg, ",") == "4,7,20,9", "route from the nearest soldier")
+        assert(across(true).state == "arrived", "one member cannot walk there")
+        assert(across(false, true).state == "arrived", "respect the paused objective and known tower")
+        assert(across(false, false, "searaid").state == "arrived", "keep the landing controller's checks")
+        ai.unit, ai.reach, ai.route = unit, reach, route
+    end
+
     local previous = ai.memory
     ai.memory = function()
         return {{id=71, type="hut", x=20, y=9}, {id=90, type="hut", x=32, y=13}}
