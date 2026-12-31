@@ -3208,14 +3208,14 @@ local function start_building(view, memory, req, epoch_queue)
         if original and (original.built or original.hp > 1) then return true, "original_active" end
         x, y = B.find_granary_site(view, memory, true)
     elseif x == 0 and y == 0 then
-        local fallback, reinforce
+        local fallback, explore
         if memory.spears and view.era >= ERA.stone and class == T.guard(view) and U.hire_for_jobs(memory) then
             local extra = view.era >= ERA.copper and view.stock and view.stock.stone >= 2 * (U.cost(class).stone or 0)
-            reinforce = not req.guard and copper_guards(view, class) and not D.home_under_attack(memory)
-            x, y, post, covered = B.outpost_site(view, memory, class, extra or reinforce)
+            explore = not req.guard and view.mine_claim and copper_guards(view, class) and not D.home_under_attack(memory)
+            x, y, post, covered = B.outpost_site(view, memory, class, extra)
             -- A gate and an explicit crew request keep priority.
             if covered == 1 then
-                fallback = {x, y, post, extra=extra}
+                fallback = {x, y, post}
                 x, y, post, covered = nil, nil, nil, nil
             end
         else
@@ -3224,19 +3224,9 @@ local function start_building(view, memory, req, epoch_queue)
         if not x then x, y = B.crew_tower_site(view, memory, class, req.guard) end
         if not x and not req.guard and class == T.guard(view) then
             x, y = B.exposed_gate(view, memory, class)
-            -- A working forward mine can fall as soon as its first
-            -- guard falls. Keep another tower there before extending
-            -- the town ring or opening an empty deposit.
-            if not x and reinforce and fallback and R.gatherers(fallback[3]) >= 3
-                    and D.objective_ready(memory, fallback[1], fallback[2]) then
-                builder = outpost_builder(view, memory, class, fallback[1], fallback[2])
-                if builder then x, y, post, covered = fallback[1], fallback[2], fallback[3], 1 end
-                fallback = nil
-            end
-            if fallback and not fallback.extra then fallback = nil end
             -- A second tower price rarely sits idle during Copper.
             -- Give an otherwise unassigned tower a reachable mine.
-            if not x and reinforce and view.mine_claim and not G.over_share(780) then
+            if not x and explore and not G.over_share(780) then
                 local sx, sy = B.claim_site(view, memory, class, view.mine_claim)
                 builder = outpost_builder(view, memory, class, sx, sy)
                 if builder then x, y, claim = sx, sy, view.mine_claim end

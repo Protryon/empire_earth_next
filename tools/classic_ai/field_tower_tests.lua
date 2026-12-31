@@ -366,11 +366,7 @@ do
         return {73,81,82,83}
     end
     view.stock.stone=100
-    next_order(38,19)
-    local find_builder = B.find_builder
-    B.find_builder = function(_,x) if x~=38 then return {id=21} end end
-    next_order(7,9)
-    B.find_builder = find_builder
+    next_order(7,9) -- keep the town order ahead of a second tower
     gate=true
     next_order(9,10)
     gate=false
