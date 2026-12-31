@@ -192,4 +192,51 @@ check(gun, false)
 gold()
 view.threat_strength = 0
 check(nil, false)
+-- In an overrun town, a paid bow is useful even if the first
+-- eight soldiers do not survive. Preserve the usual queue if the
+-- range cannot train or adding a bow would exceed its budget.
+local function exposed(live)
+    reset(ERA.bronze)
+    enabled[bow], view.army_count, view.threat_strength = true, live, 800
+    view.army_strength = 800 -- Keep the separate relief pass idle.
+    memory.dispatch = {time=view.time, alert=view.time + 1}
+end
+exposed(7)
+check(bow, false)
+assert(table.concat(lines, "\n"):find("defense.bow name=" .. bow, 1, true))
+exposed(7)
+memory.dispatch.alert = view.time
+check(rider, false)
+exposed(8)
+memory.dispatch = nil
+check(bow, false)
+assert(not table.concat(lines, "\n"):find("defense.bow", 1, true))
+local normal, mixed = 21, 19
+function P.force_targets(_, _, options)
+    if options[4] then return {11, 0, 0, 8}, mixed end
+    return {15, 6, 0}, normal
+end
+exposed(7)
+paid = 13
+check(rider, false)
+exposed(7)
+paid = 14
+check(nil, false)
+exposed(5)
+local query = ai.techs
+ai.techs = function(q)
+    local item = tech(q.id)
+    item.affordable = q.id ~= classes[bow]
+    return {item}
+end
+check(rider, false)
+exposed(5)
+normal = 5
+check(nil, false)
+ai.techs = query
+exposed(5)
+check(bow, false)
+exposed(5)
+stock.food = 99
+check(nil, false)
 say("Standing replacements and the next unit line passed")
