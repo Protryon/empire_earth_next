@@ -12,25 +12,30 @@ end
 assert(assign)
 
 local units = {
-    [10]={id=10, x=95, y=58, amount=500},
-    [11]={id=11, x=94, y=59, amount=500},
-    [12]={id=12, x=96, y=59, amount=500},
+    [10]={id=10, kind="wood", x=95, y=58, amount=500},
+    [11]={id=11, kind="wood", x=94, y=59, amount=500},
+    [12]={id=12, kind="wood", x=96, y=59, amount=500},
+    [14]={id=14, kind="food", x=95, y=58, amount=500},
     [30]={id=30, x=94, y=60, type="b_town_center", built=true},
 }
 local option, orders, worker, rally, ids, crew
+local searches = 0
 ai = {}
 function ai.units(q)
     if q.category == "citizen" then return ids end
-    if q.category == "building" and option ~= "gap" then return {30} end
+    if (q.category == "building" or q.type == units[30].type) and option ~= "gap" then return {30} end
     return {}
 end
 function ai.unit(id) return units[id] end
-function ai.class(name) assert(name == "b_town_center") return {size=2} end
+function ai.class(name) assert(name == "b_town_center" or name == "b_capitol") return {size=2} end
 function ai.resources(q)
-    if option=="coast" then return q.kind=="iron" and {11} or {} end
-    if option=="passage" then return q.kind=="wood" and {12,11,13} or {} end
-    if option=="open" then return q.kind=="wood" and {12,11} or {} end
-    return q.kind=="wood" and {10, 12, 11} or {}
+    if not q.kind then searches = searches + 1 end
+    local nearby = ({coast={11}, passage={12,11,13}, open={12,11,14}})[option] or {10,12,11}
+    local match = {}
+    for _, id in ipairs(nearby) do
+        if not q.kind or units[id].kind == q.kind then match[#match+1] = id end
+    end
+    return match
 end
 function ai.get()
     local cols = {id=ids, inside={}, waiting={}, gathers={}, category={}, target={}, action={}, x={}, y={}}
@@ -72,6 +77,7 @@ function R.find_forest_target() return nil,true end
 function D.explore_idle() end
 local function setup(setting)
     option,orders,rally,ids,crew = setting,{},0,{1},0
+    units[11].kind = option == "coast" and "iron" or "wood"
     worker = {id=1, action="idle", category="citizen", x=95, y=59}
     local view = {time=10000, era=ERA.copper, stock={wood=750}}
     local memory = {spears={}, t={behavior={mining_limit=6},
@@ -92,6 +98,11 @@ assert(rally == 0 and not next(orders))
 scan(v,m)
 assert(rally == 1 and #rm.lists.wood == 4 and #rm.lists.idle == 0)
 assert(orders[4]==12 and orders[3]==12 and orders[2]==12 and orders[1]==10)
+assert(searches == 1, "workers on one tile share a single resource query")
+for x=1,89 do
+    R.clear_exit(m, {id=100+x, x=x, y=60, category="citizen", action="idle"})
+end
+assert(searches == 1, "a distant idle crew cannot be at a town exit")
 assert(not D.can_join(1, "garrison", 33))
 worker.action,worker.target = "gather",12
 worker.id = 2
@@ -112,6 +123,12 @@ scan(v,m)
 assert(rally == 0 and not next(orders))
 v, m, rm = setup("gap")
 assert(not R.clear_exit(m,worker) and not next(orders))
+v, m, rm = setup("open")
+assert(not R.clear_exit(m,worker) and rally == 0, "a food patch must not close the passage")
+v, m, rm = setup()
+units[30].type = "b_capitol"
+assert(R.clear_exit(m,worker) == 12 and rally == 1)
+units[30].type = "b_town_center"
 v, m, rm = setup("water")
 assert(R.clear_exit(m,worker)==12 and rally==0)
 v, m, rm = setup("refused")
@@ -139,7 +156,7 @@ worker.id=2
 assert(not R.clear_exit(m,worker) and not orders[2] and rally==1)
 -- A short passage has an open side beyond its far tree.
 v,m,rm=setup("passage")
-units[13]={id=13,x=95,y=57,amount=500}
+units[13]={id=13,kind="wood",x=95,y=57,amount=500}
 crew=3
 assert(R.clear_exit(m,worker)==13 and rally==1)
 print("Blocked hire, rally point, cutting crew and dispatch checks passed")
@@ -147,7 +164,6 @@ print("Blocked hire, rally point, cutting crew and dispatch checks passed")
 -- On 59308 the economy kept sending its crew to a tree with
 -- unchanged wood. A worker returned idle on the adjoining tile.
 R.find_forest_target = forest
-for _, id in ipairs({10,11,12}) do units[id].kind = "wood" end
 v,m,rm = setup("open")
 v.town_x,v.town_y = 94,60
 units[1] = worker

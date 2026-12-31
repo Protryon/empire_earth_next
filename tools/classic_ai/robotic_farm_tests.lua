@@ -25,7 +25,10 @@ function ai.techs(query)
 end
 function ai.units(query)
     local ids = {}
-    if query.type == nil then return {1,2,3,4,5,6,7,8} end
+    if query.type == nil then
+        for i = 1, 8 + #plots do ids[i] = i end
+        return ids
+    end
     for id, plot in ipairs(plots) do
         if plot.type == query.type and (query.built == nil or plot.built == query.built) then
             ids[#ids+1] = id + 8

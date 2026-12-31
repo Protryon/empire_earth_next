@@ -65,12 +65,55 @@ def stages(lines, seat, end):
                    buildings="/".join(name for _, name in work))
 
 
-def report(root, panel):
+def paid_advances(lines, seat, end):
+    """Track the producing building for each accepted age order through the cutoff."""
+    who = f"p{seat} "
+    payment = "next next.cmd research "
+    notice = "next next.print classic_lua epoch.interrupted "
+    active = None
+    for line in lines:
+        if not line.startswith(("EE-GAME ", "EE-AI ")):
+            continue
+        _, ms, text = line.split(" ", 2)
+        if not text.startswith(who):
+            continue
+        body = text[len(who):]
+        if not body.startswith((payment, notice, "cp building.lost ", "epoch to=")):
+            continue
+        t = int(ms)
+        if t > end:
+            continue
+        fields = duel.game_log.kv(body.partition(" |")[0])
+        if body.startswith(payment):
+            # The standard game uses technology IDs 1 (Stone) through 14 (Space).
+            age = int(fields["a"])
+            if fields["result"] != "ok" or not 1 <= age <= 14:
+                continue
+            if active is not None:
+                if age == active["target"]:
+                    active["repaid_ms"] = t
+                yield active
+            active = dict(target=age, paid_ms=t, producer=int(fields["first"]),
+                          lost_ms=None, interrupted_ms=None, repaid_ms=None, reached_ms=None)
+        elif active is not None:
+            if body.startswith("cp building.lost ") and int(fields["id"]) == active["producer"]:
+                active["lost_ms"] = t
+            elif body.startswith(notice) and int(fields["to"]) == active["target"]:
+                active["interrupted_ms"] = t
+            elif body.startswith("epoch to=") and int(fields["to"]) == active["target"]:
+                active["reached_ms"] = t
+                yield active
+                active = None
+    if active is not None:
+        yield active
+
+
+def report(root, panel, reader=stages):
     for row in panel:
         seed, seat = row["seed"], int(row["seat"])
         policy, end = row["policy"], int(row["sample_ms"])
         path = root / seed / f"{seat}-{policy}" / "game.log"
-        for stage in stages(duel.game_log.path_lines(path), seat, end):
+        for stage in reader(duel.game_log.path_lines(path), seat, end):
             yield dict(policy=policy, seed=seed, seat=seat, sample_ms=end, **stage)
 
 
@@ -79,11 +122,12 @@ def main():
     parser.add_argument("runs", type=Path)
     parser.add_argument("panel", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--payments", action="store_true", help="track each paid age, producer loss and retry")
     args = parser.parse_args()
     with args.panel.open(newline="") as src:
-        rows = list(report(args.runs, csv.DictReader(src)))
+        rows = list(report(args.runs, csv.DictReader(src), paid_advances if args.payments else stages))
     if not rows:
-        parser.error("no observations from Bronze through Industrial")
+        parser.error("no paid advances" if args.payments else "no observations from Bronze through Industrial")
     with args.output.open("x", newline="") as dest:
         writer = csv.DictWriter(dest, fieldnames=rows[0], lineterminator="\n")
         writer.writeheader()

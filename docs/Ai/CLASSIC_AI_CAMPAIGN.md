@@ -672,7 +672,9 @@ The research manager still held an unpaid request and
 could start it after a rebuild. A new request now waits
 for a producer. An existing unpaid request retains its
 place and its single reservation. A paid order lost with
-the last town can still be requested again.
+[the researching town](CLASSIC_INTERRUPTED_ADVANCE.md) can be
+requested again even when another town survives. Classic reports
+the interruption with `epoch.interrupted`.
 
 The [regression test](../../tools/classic_ai/epoch_request_tests.lua)
 covers all three states. For playtest logs, `epoch.advance`

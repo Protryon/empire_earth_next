@@ -1,0 +1,10 @@
+opponent,minute,correct,wrong,tied,unknown
+prior,90,41,5,0,18
+prior,120,38,2,0,18
+prior,150,28,3,0,18
+anchor,90,43,8,0,13
+anchor,120,40,3,1,13
+anchor,150,28,6,0,13
+mirror,90,19,0,0,12
+mirror,120,16,1,0,12
+mirror,150,12,0,0,12
