@@ -346,6 +346,7 @@ pub(super) fn queue_and_refresh<U: super::unit_queries::UnitAddress>(
     // Move the earlier orders into the main queue, in click order, before
     // appending this one. Popping skips invalid sites and releases their
     // holders. Each build goal takes over one live site reference.
+    let mut waiting_worker = None;
     if entry.index == 0 {
         if let Some(worker) = source.unit.handle(sim_world).filter(|&u| {
             sim_world
@@ -354,6 +355,10 @@ pub(super) fn queue_and_refresh<U: super::unit_queries::UnitAddress>(
                 .is_some_and(|u| !u.complex.citizen_build_queue.is_empty() && u.owned_goal_queue(0).is_some())
         }) {
             use super::{cu_world, step::StepUnit};
+            // The worker has not taken its first site yet when this order
+            // arrives in the same turn. It then has to be sent there.
+            waiting_worker =
+                with_queue_in(sim_world, worker, 0, EeUnitsGoalQueue::is_empty).filter(|&idle| idle).map(|_| worker);
             while let Some(site) = cu_world::drain_build_targets(
                 owner,
                 StepUnit::Handle(Some(worker)),
@@ -366,6 +371,9 @@ pub(super) fn queue_and_refresh<U: super::unit_queries::UnitAddress>(
         }
     }
     QueuePass::append(entry, true).run(owner, source.unit, sim_world);
+    if let Some(worker) = waiting_worker {
+        QueuePass::new(0, Phase::Reselect).run(owner, worker, sim_world);
+    }
 }
 
 impl InsertGoal {

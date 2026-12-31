@@ -29,7 +29,7 @@ fn drop_off(
     queued: bool,
 ) -> DropOff {
     let (unit, s) = member;
-    if queued && s.goal_state.is_some() {
+    if queued && s.has_work() {
         return DropOff::Queue;
     }
     if let Some(storage) = storage.filter(|&u| s.resource_amount > 0 && records.can_take(u, s.resource_type)) {
@@ -68,14 +68,37 @@ pub(super) enum GroupTask {
 
 pub(super) enum MemberOrder {
     DropOff(DropOff),
-    Gather { resource: Option<UnitHandle>, tile: (i32, i32), current_goal: Option<GoalId>, reachable: Option<bool> },
-    GatherOrder { clear: bool, behind: bool },
-    Ground { behind: bool },
-    Attack { behind: bool, plan: AttackPlan },
-    Heal { location: [f32; 3], commandable: bool, mobile: bool },
-    HeldGoal { behind: bool },
+    Gather {
+        resource: Option<UnitHandle>,
+        tile: (i32, i32),
+        current_goal: Option<GoalId>,
+        behind: bool,
+        reachable: Option<bool>,
+    },
+    GatherOrder {
+        clear: bool,
+        behind: bool,
+    },
+    Ground {
+        behind: bool,
+    },
+    Attack {
+        behind: bool,
+        plan: AttackPlan,
+    },
+    Heal {
+        location: [f32; 3],
+        commandable: bool,
+        mobile: bool,
+    },
+    HeldGoal {
+        behind: bool,
+    },
     HeldLocation(NewLocation),
-    Explore { airport: Option<(i32, i32)>, takeoff: bool },
+    Explore {
+        airport: Option<(i32, i32)>,
+        takeoff: bool,
+    },
     Move([f32; 3]),
     Follow,
 }
@@ -83,19 +106,18 @@ pub(super) enum MemberOrder {
 /// Decisions that depend on records a reachability or conversion callback
 /// can change. If the callback leaves no order, scan the next member in place.
 pub(super) enum AfterCheck {
-    Reachable { unit: UnitHandle, resource: Option<UnitHandle>, current_goal: Option<GoalId> },
+    Reachable { unit: UnitHandle, resource: Option<UnitHandle>, current_goal: Option<GoalId>, behind: bool },
     Conversion { unit: UnitHandle, class: Option<UnitClassHandle>, behind: bool, converts: bool },
 }
 
 impl AfterCheck {
     fn resolve(self, r: &impl AgRecords, state: EeUnitsAgGroup) -> Option<(UnitHandle, MemberOrder)> {
         match self {
-            Self::Reachable { unit, resource, current_goal } => {
+            Self::Reachable { unit, resource, current_goal, behind } => {
                 let current = r.gather_targets(current_goal).map(|(resource, _)| resource);
                 if current == Some(resource) {
                     return None;
                 }
-                let behind = state.queued != 0 && current_goal.is_some();
                 let clear = !behind
                     && current.flatten().is_some_and(|id| {
                         let old = r.unit(id);
@@ -170,12 +192,18 @@ impl Orders {
                 continue;
             }
             let held = s.flies() && s.container.is_some();
-            let behind = queued && s.goal_state.is_some();
+            let behind = queued && s.has_work();
             let order = match self.task {
                 GroupTask::DropOff(storage) => MemberOrder::DropOff(drop_off(r, (u, s), storage, queued)),
                 GroupTask::Gather(resource) => {
                     let t = r.unit(resource);
-                    MemberOrder::Gather { resource, tile: t.tile_or_far(), current_goal: s.goal_state, reachable: None }
+                    MemberOrder::Gather {
+                        resource,
+                        tile: t.tile_or_far(),
+                        current_goal: s.goal_state,
+                        behind,
+                        reachable: None,
+                    }
                 }
                 GroupTask::AttackLocation if s.can_attack_ground == 0 => continue,
                 GroupTask::AttackLocation if held => MemberOrder::HeldGoal { behind },

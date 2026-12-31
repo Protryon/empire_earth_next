@@ -203,7 +203,7 @@ fn give_slot_goals<H: AgHost + ?Sized>(
         let rank = (index as f32 / slot_count * 4.0) as i32;
         let (FormationPlace { member: s, unload, .. }, location) =
             h.place_member(u, *slot, gs, (index, rank), sim_world);
-        if s.goal_state.is_none() {
+        if !s.has_work() {
             free += 1;
         }
         let at_slot = NewLocation::plain(slot.position, false);
@@ -225,7 +225,7 @@ fn give_slot_goals<H: AgHost + ?Sized>(
             }
             _ => continue,
         };
-        let behind = queued && s.goal_state.is_some();
+        let behind = queued && s.has_work();
         let carrier_queue = if on_water { 0 } else { 1 };
         let carrier = (queued && s.carrier()).then_some((u, carrier_queue));
         let start_carrier = h.prepare_formation_goal(goal, behind, carrier, sim_world);
