@@ -194,6 +194,43 @@ check(9,10)
 check(7,9,17)
 gate=false
 check(7,9)
+do
+    local G = require("lib.groups")
+    local D = require("classic_lua.dispatch")
+    local current, units, budget, ready = tower, ai.units, G.over_share, D.home_under_attack
+    local claim, builder, outpost = B.claim_site, B.find_builder, B.outpost_site
+    local alert, short, blocked, stall
+    memory.spears, memory.t.personality.demand_split = {}, true
+    view.mine_claim = {id=81, kind="iron", x=54, y=27}
+    tower, view.era = T.tower_class(ERA.copper), ERA.copper
+    ai.units = function(q)
+        assert(q.type == tower and q.built and q.limit == 4)
+        return short and {4,5,6} or {4,5,6,7}
+    end
+    B.outpost_site = function() end
+    B.stalled_site = function(_,_,_,x) return stall and x==56 end
+    G.over_share = function() return false end
+    D.home_under_attack = function() return alert end
+    B.claim_site = function() return 56,26 end
+    B.find_builder = function(_,x) if not blocked or x~=56 then return {id=21} end end
+    check(56,26)
+    check(7,9,17)
+    gate=true
+    check(9,10)
+    gate,alert=false,true
+    check(7,9)
+    alert,short=false,true
+    check(7,9)
+    short,blocked=false,true
+    check(7,9)
+    blocked,stall=false,true
+    check(7,9)
+    memory.spears, memory.t.personality.demand_split = nil, nil
+    tower, ai.units, G.over_share, D.home_under_attack = current, units, budget, ready
+    B.claim_site, B.find_builder, B.outpost_site = claim, builder, outpost
+    B.stalled_site = function() return false end
+    view.era, view.mine_claim = ERA.bronze, nil
+end
 routine=false
 assert(not start(view,memory,{class=tower, x=0, y=0, guard=17},1))
 local fx,fy=locate()
@@ -322,6 +359,19 @@ do
     next_order(9,10)
     gate=false
     next_order(7,9,17)
+    local units, prior_era, saved_tower = ai.units, view.era, tower
+    view.era, tower = ERA.copper, T.tower_class(ERA.copper)
+    ai.units = function(q)
+        assert(q.type == tower and q.built and q.limit == 4)
+        return {73,81,82,83}
+    end
+    view.stock.stone=100
+    next_order(7,9) -- keep the town order ahead of a second tower
+    gate=true
+    next_order(9,10)
+    gate=false
+    ai.units, view.era, tower = units, prior_era, saved_tower
+    view.stock.stone=200
     routine=false
     next_order(38,19,17)
     view.stock.stone=199
@@ -378,20 +428,32 @@ do
     B.claim_site = function()
         if empty then return 30,24 end
     end
-    local function order(stone,case)
+    local function order(stone,case,era)
         local m = {t={epoch_count=4}}
         local bm = B.state(m)
         bm.next_builder_check, bm.next_plot_check = 100000, 100000
         seen,unfinished,queued,alert,busy,empty = nil,case=="building",case=="queued",case=="alert",
             case=="busy",case=="claim"
         if case=="work" then bm.q[1][1]={class=C.barracks,x=7,y=9} end
-        P.construct({era=ERA.bronze,epoch=3,time=10000,stock={stone=stone},
+        P.construct({era=era or ERA.bronze,epoch=era or 3,time=10000,stock={stone=stone},
             mine_claim={id=89}, working_outpost=case~="none"},m)
         return seen
     end
     assert(order(296).mine==71 and not order(295))
     assert(order(296,"claim").claim.id==89)
     assert(order(296,"work").class==C.barracks)
+    local units, bronze, ring = ai.units, tower, {11,12,13,14}
+    tower = T.tower_class(ERA.copper)
+    ai.units = function(q)
+        assert(q.type == tower and q.built and q.limit == 4)
+        return ring
+    end
+    assert(order(148,"claim",ERA.copper).claim.id==89)
+    assert(not order(147,"claim",ERA.copper))
+    assert(not order(148,nil,ERA.copper), "spare cover still requires a reserve")
+    ring[4] = nil
+    assert(not order(148,"claim",ERA.copper))
+    ai.units, tower = units, bronze
     for _,case in ipairs({"none","alert","building","queued","busy"}) do
         assert(not order(296,case),case)
     end

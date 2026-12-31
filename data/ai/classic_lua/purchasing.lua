@@ -953,7 +953,7 @@ end
 -- Consider the most depleted stock first, then the nearest deposit.
 -- This is a candidate for this construction pass only.
 function P.mine_to_claim(view, sites)
-    if not sites or view.era < ERA.bronze then return end
+    if not sites or view.era < ERA.copper then return end
     local tx, ty = R.town(view)
     if not tx then return end
     local best, lowest, nearest = nil, 1500, nil
@@ -3177,6 +3177,18 @@ end
 -- of simultaneously active locals in the module.
 do
 
+-- Allow a Copper outpost to use a single tower price once there
+-- are four finished guards. A foundation gives no protection yet.
+local function copper_guards(view, tower)
+    return view.era == ERA.copper and #ai.units{type=tower, built=true, limit=4} >= 4
+end
+
+local function outpost_builder(view, memory, tower, x, y)
+    if x and not B.stalled_site(view, memory, tower, x, y) then
+        return B.find_builder(memory, x, y, tower)
+    end
+end
+
 local DROP_WITHOUT_BUILDER = {}
 -- A true result retires the request, including requests resolved
 -- without a builder. Report a start only for an accepted new build.
@@ -3190,17 +3202,18 @@ local function start_building(view, memory, req, epoch_queue)
         return false
     end
     local x, y, fid, help, post, covered = req.x, req.y, nil, nil, req.mine, 0
+    local claim, builder = req.claim
     if req.backup_of then
         local original = R.unit(req.backup_of)
         if original and (original.built or original.hp > 1) then return true, "original_active" end
         x, y = B.find_granary_site(view, memory, true)
     elseif x == 0 and y == 0 then
-        local fallback
+        local fallback, explore
         if memory.spears and view.era >= ERA.stone and class == T.guard(view) and U.hire_for_jobs(memory) then
             local extra = view.era >= ERA.copper and view.stock and view.stock.stone >= 2 * (U.cost(class).stone or 0)
+            explore = not req.guard and view.mine_claim and copper_guards(view, class) and not D.home_under_attack(memory)
             x, y, post, covered = B.outpost_site(view, memory, class, extra)
-            -- A second tower at a forward mine must not displace
-            -- the first guard at a gate, another crew or a farm.
+            -- A gate and an explicit crew request keep priority.
             if covered == 1 then
                 fallback = {x, y, post}
                 x, y, post, covered = nil, nil, nil, nil
@@ -3211,6 +3224,13 @@ local function start_building(view, memory, req, epoch_queue)
         if not x then x, y = B.crew_tower_site(view, memory, class, req.guard) end
         if not x and not req.guard and class == T.guard(view) then
             x, y = B.exposed_gate(view, memory, class)
+            -- A second tower price rarely sits idle during Copper.
+            -- Give an otherwise unassigned tower a reachable mine.
+            if not x and explore and not G.over_share(780) then
+                local sx, sy = B.claim_site(view, memory, class, view.mine_claim)
+                builder = outpost_builder(view, memory, class, sx, sy)
+                if builder then x, y, claim = sx, sy, view.mine_claim end
+            end
         end
         if not x then x, y, fid = B.find_site(view, memory, class) end
         if not x and not req.guard then x, y, help = B.field_tower_site(view, memory, class) end
@@ -3252,7 +3272,7 @@ local function start_building(view, memory, req, epoch_queue)
         return false
     end
     local field = fid and R.unit(fid)
-    local w = B.find_builder(memory, x, y, class, field)
+    local w = builder or B.find_builder(memory, x, y, class, field)
     if w and fid and not B.builder_clear(memory, w, field) then return false end
     if w ~= nil then
         if fid ~= nil then
@@ -3264,9 +3284,9 @@ local function start_building(view, memory, req, epoch_queue)
             if id and class == C.dock then
                 B.state(memory).last_dock = {id=id, x=x, y=y}
             end
-            if req.claim then
+            if claim then
                 print(string.format("classic_lua tower.claim id=%d mine=%d kind=%s patch=%d,%d site=%d,%d builder=%d",
-                    id, req.claim.id, req.claim.kind, req.claim.x, req.claim.y, x, y, w.id))
+                    id, claim.id, claim.kind, claim.x, claim.y, x, y, w.id))
             elseif post then
                 print(string.format("classic_lua tower.outpost id=%d mine=%d site=%d,%d workers=%d covered=%d",
                     id, post, x, y, R.gatherers(post), covered))
@@ -3604,13 +3624,19 @@ function P.construct(view, memory)
             and not D.home_under_attack(memory) then
         local tower = T.guard(view)
         local tech = U.class_tech(view, tower)
-        if tech and tech.producible and not B.is_queued(memory, tower) and not U.has_unfinished(tower)
-                and P.can_afford(view, memory, U.cost(tower), 2, tower) then
+        if tech and tech.producible and not B.is_queued(memory, tower) and not U.has_unfinished(tower) then
+            -- With a basic ring in place, the first guard at a vacant
+            -- metal deposit can use its own price in Copper. Keep the
+            -- extra reserve for follow-up towers at staffed patches.
+            local spare = P.can_afford(view, memory, U.cost(tower), 2, tower)
             local x, y
-            if view.mine_claim then x, y = B.claim_site(view, memory, tower, view.mine_claim) end
+            if view.mine_claim and (spare or (copper_guards(view, tower)
+                    and P.can_afford(view, memory, U.cost(tower), 1, tower))) then
+                x, y = B.claim_site(view, memory, tower, view.mine_claim)
+            end
             if x then
                 start_building(view, memory, {class=tower, x=x, y=y, claim=view.mine_claim}, 0)
-            elseif settled and not G.over_share(780) then
+            elseif spare and settled and not G.over_share(780) then
                 -- Some working deposits fall outside the town's claim.
                 -- A spare pass can fill the gap even if the town has
                 -- stopped asking for more towers of its own.

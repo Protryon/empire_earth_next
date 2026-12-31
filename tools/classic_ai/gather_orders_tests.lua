@@ -222,6 +222,8 @@ if not arg[1] then
         town.stock.iron=1500
         assert(not P.mine_to_claim(town,sites))
         town.stock.iron,town.era=0,ERA.copper
+        assert(P.mine_to_claim(town,sites).id==316)
+        town.era=ERA.stone
         assert(not P.mine_to_claim(town,sites))
         town.stock.iron,town.era=nil,ERA.bronze
         D.mine_ready,ai.gatherers=ready,assigned
