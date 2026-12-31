@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Space Age turn cost](CLASSIC_TURN_BUDGET.md) | `3244a717c5`, `5828e0a04d` | 60007 failed three times. The same turn completed at 1.48M instructions with the narrower worker search. | Default. Keep invalid games out of strategy comparisons. |
 | [Combined release since game seven](CLASSIC_RELEASE_CLAIMS.md#results) | `2b8e411853` | 32 fresh maps, 160 games. 32 wins, 14 losses and 18 open against game seven. 39 wins, 12 losses and 13 open against the fixed paid baseline. | Clear gain for the combined release. Fishing trips and tower exits came later. |
 | [Leave an exit at a mine tower](CLASSIC_TOWER_EXITS.md) | `7b08625c12` | In two reproduced closures, garrison orders to the trapped builders fell from 753 to zero. Both towers finished earlier. Fewer troops at the common endpoints. | Default. Keep the first legal site if there is no better exit on that ring. |
 | [Keep a boat on course](CLASSIC_FISHING_TRIPS.md) | `b20b17f295` | In eight selected starts rapid returns to a fishing school fell from 326 to 28. Fishing food rose 7.4%. Military losses rose in seven starts. | Default. Keep a live approach while it makes progress. Offer closer fish to an idle boat repeating the same job. |
