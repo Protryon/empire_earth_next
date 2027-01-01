@@ -185,3 +185,105 @@ Two games alone (64011 seat 1 and 64013 seat 2) contributed 78 extra
 citizen deaths. The selected games establish the impact on the
 first target. The subsequent town losses and varying follow-up
 lengths warrant a separate check on fresh maps.
+
+## What happens after both sides learn the attack order?
+
+Install `abc9b8e8cd` for both armies. Both now answer guns in
+the field. At a fort the holding side still uses its usual defense.
+Test two changes on the attacking side.
+
+* Split fire once the attacks assigned on this pass would inflict
+  at least the visible target's health. Estimate each shot from
+  attack and family damage. A gun can still shoot at that target if
+  it has no alternative. This estimate ignores missed or late shots.
+* Recall an attacking column more than four tiles from home after
+  losing at least half the group. Require at most two escorts per
+  surviving gun plus two more escorts, and at least four armed enemy
+  soldiers other than artillery within ten tiles, outnumbering
+  escorts by two or more. Use the existing group retreat order.
+
+| Order | Seeds | Pairs | Clears | Attacking guns lost | Defending guns lost | Towers down | Mean attack exchange gain | Median |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Split | 5879 | 72 | 44 → 47 | 156 → 144 | 174 → 179 | 46 → 46 | +91 | 0 |
+| Split | 5881–83 | 216 | 135 → 132 | 478 → 481 | 514 → 512 | 106 → 102 | −1 | 0 |
+| Recall | 5879 | 72 | 44 → 35 | 156 → 156 | 174 → 116 | 46 → 32 | −268 | 0 |
+
+[Paired fights](results/classic_pace_return_variants.csv).
+The benefit from splitting did not carry to the next three seeds.
+The early retreat saved no guns overall and cost nine clears. Leave
+both out. These fights end at 365 seconds. A gun that gets home can
+still be pursued, and this test has no second friendly army waiting
+to receive it.
+
+## Can defenders make the same shot?
+
+Keep the attacking controller fixed. Test the defending controller
+with the harness at `696ee5ffb2`. Only include forts. The new order
+uses the same priority and range checks for a land guard or reserve
+on defend duty. An uncommitted gun can take a shot even when it is
+the last one left. The rest of the guard keeps its usual orders.
+
+```sh
+git show 1af1bb131f:data/ai/classic_lua/siege.lua > build/sim/post.lua
+python3 -IB tools/classic_ai/battles/run.py build/sim/defending-guns \
+    --data build/data-root --exe "$EE_SIM" --jobs 1 \
+    --suite counterbattery --seeds 5879 5880 5881 5882 5883 5884 \
+    --both-seats --seconds 365 --trial-guard-siege "$PWD/build/sim/post.lua"
+```
+
+[All 432 fights](results/classic_pace_return_forts.csv). In this
+table **the defense plays the new order**. A clear is still a win
+for the attack. The two gains are for the defender, first counting
+only military units then also including towers. In the data file
+the signs of both exchange columns remain the attacker's.
+
+| Seeds | Pairs | Attack clears | Attacking guns lost | Defending guns lost | Towers down | Mean military gain | With towers | Military better / worse |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5879–80 | 72 | 41 → 35 | 149 → 172 | 169 → 158 | 82 → 71 | +158 | +185 | 34 / 15 |
+| 5881–84 | 144 | 67 → 64 | 356 → 379 | 302 → 284 | 138 → 131 | +64 | +72 | 56 / 35 |
+
+The median gain was zero in each set. Mean military gain by seed
+was +184, +131, +99, +41, +94 and +22. The effect is smaller than
+the first attack change. The 216 controls reproduce the earlier
+fort fights with the new attack and the old guard. The initial 144
+fights, including both policies, also reproduce the defensive pilot.
+
+### Repeat the 15 full games with a changing defender
+
+Keep the experimental attack in place. Add just the new defense
+to the **other** seat in the 15 historical comparisons above. The
+defending versions for the three series are `a2c3e6b0c6`,
+`6c4e5e7d48` and `82d0246caf`. Follow the guns given the first
+new orders and their targets from the first changed command. Six
+games played out identically. In the nine affected games, 12
+defending guns received orders to fire on nine targets.
+
+| From the first changed command | Usual guard | Answer in range |
+| --- | ---: | ---: |
+| Targets dead by one minute | 5 | 9 |
+| Direct damage from the ordered guns to those targets | 133 | 759 |
+| All damage done by the targets within a minute | 2,138 | 1,104 |
+| Replying guns lost within a minute | 4 | 5 |
+| Targets dead by five minutes | 8 | 9 |
+| All damage by the targets within five minutes | 5,619 | 1,104 |
+| All damage by the ordered guns within five minutes | 11,588 | 13,445 |
+
+In 63205 and 63207 the target promptly died under either policy.
+The ordered guns did no direct damage to it. Credit the first target's
+death to the whole defense. At five minutes the change in military
+exchange totaled +1,240 (median +330). After adjusting for income
+used, it was +3,107 (median +66). The town lost three more citizens.
+Only four pairs allowed a full twenty minutes. Their military exchange
+change was −3,795 (median +45) and the adjusted change was +2,963
+(median +2,417).
+
+At the common end of all nine pairs, the towns had 19 more workers
+and 21 more troops. Military exchange was +6,635 (median −130),
+adjusted +18,758 (median +783). There were 32 extra citizen deaths
+(median zero), including 28 on 64011 seat 2. Keep the in-range
+defensive order for its direct effect on the opposing battery.
+Track the later civilian outcome separately on fresh starts.
+
+[Replays](results/classic_pace_return_pairs.csv) ·
+[First targets and orders](results/classic_pace_return_targets.csv) ·
+[Outcomes for the defending towns](results/classic_pace_return_towns.csv)
