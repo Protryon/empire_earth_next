@@ -160,6 +160,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Check worker stops and follow the hiring budget in a playtest](CLASSIC_JOB_HANDOFF.md).
 * [Track fewer repeated tree orders through to farm expansion](CLASSIC_CUTTER_TRANSFERS.md).
 * [Compare idle workers and surplus cutters for new jobs](CLASSIC_CUTTER_ORDER.md).
+* [Follow woodcutters who receive the same tree order twice](CLASSIC_WALKING_CUTTERS.md).
 * [Compare what the army and the next age cost together](CLASSIC_TRAINING_FORECAST.md).
 * [Pay for Musketeers and Grenadiers while the next age is pending](CLASSIC_GUN_UPGRADES.md).
 * [Trace a Game 8 assault from recruiting escorts to using captured metal](CLASSIC_GAME_8_COLUMNS.md).
