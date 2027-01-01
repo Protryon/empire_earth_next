@@ -1,0 +1,47 @@
+pilot,ms,side,event
+count0517,14749721,2,next next.cmd attack n=3 a=16786108 b=0 ids=b4166343 first=33566765 result=ok reason=none
+count0517,14749721,2,next next.cmd research n=1 a=14028 b=1 ids=370c7003 first=33554452 result=ok reason=none
+count0517,14749721,2,sol.cost age=13 first=1597810 listed=1820910 last=1840032 kind=b_cyber_factory
+count0517,14749721,2,sol.cost age=13 first=1597810 listed=1820910 last=1859154 kind=b_cyber_laboratory
+count0517,14749721,2,sol.cost age=13 first=1597810 listed=1820910 last=1879276 kind=b_tank_factory
+count0517,14749721,2,sol.cost age=13 first=1597810 listed=1820910 last=1902691 kind=b_navy_yard
+count0517,14749721,2,sol.cost age=13 first=1597810 listed=1820910 last=1912977 kind=b_airport
+count0517,14749721,2,sol.cost age=13 first=1597810 listed=1820910 last=1937564 kind=b_siege_factory
+count0517,14749721,2,sol.cost age=13 first=1597810 listed=1820910 last=1956686 kind=b_university
+count0517,14749721,2,sol.cost age=13 first=1597810 listed=1820910 last=1957686 kind=b_fortress
+count0517,14749721,2,sol.cost age=13 first=1597810 listed=1820910 last=1968111 kind=b_hospital
+count0517,14749721,2,sol.cost age=13 first=1597810 listed=1820910 last=1989081 kind=b_dock
+count0517,14749721,2,sol.cost age=13 first=1597810 listed=1820910 last=1989081 kind=b_barracks
+count0517,14749721,2,sol.cost age=13 first=1597810 listed=1820910 last=1998081 kind=b_temple
+count0517,14749721,2,build.queue b_university e=2
+count0517,14749721,2,build.queue b_siege_factory e=3
+count0517,14749721,2,ships.limit used=1999081 time=14749721 demand=1
+count0517,14750747,2,next next.cmd attack n=3 a=16786108 b=0 ids=b4166343 first=33566765 result=ok reason=none
+count0517,14750747,2,next next.cmd build n=1 a=60 b=33566842 ids=8b09ce3f first=33554912 result=ok reason=none
+count0517,14829749,2,epoch.advance from=13 to=14 t=14829
+count0517,14911829,2,build.queue b_tank_factory e=9
+less0517,14749721,2,next next.cmd attack n=3 a=16786108 b=0 ids=b4166343 first=33566765 result=ok reason=none
+less0517,14749721,2,next next.cmd research n=1 a=14028 b=1 ids=370c7003 first=33554452 result=ok reason=none
+less0517,14749721,2,sol none epoch=13 n=2 budget=0 after=13029
+less0517,14750747,2,next next.cmd attack n=3 a=16786108 b=0 ids=b4166343 first=33566765 result=ok reason=none
+less0517,14911829,2,build.queue b_siege_factory e=3
+less0517,14911829,2,build.queue b_tank_factory e=9
+less0517,14912855,2,build.queue b_university e=2
+less0517,14912855,2,sol retry epoch=13 n=1
+less0517,14987753,2,epoch.advance from=13 to=14 t=14987
+fleet0518,14749721,2,next next.cmd attack n=3 a=16786108 b=0 ids=b4166343 first=33566765 result=ok reason=none
+fleet0518,14749721,2,next next.cmd research n=1 a=14028 b=1 ids=370c7003 first=33554452 result=ok reason=none
+fleet0518,14749721,2,build.queue b_university e=2
+fleet0518,14749721,2,build.queue b_siege_factory e=3
+fleet0518,14750747,2,next next.cmd attack n=3 a=16786108 b=0 ids=b4166343 first=33566765 result=ok reason=none
+fleet0518,14750747,2,next next.cmd build n=1 a=60 b=33566842 ids=8b09ce3f first=33554912 result=ok reason=none
+fleet0518,14829749,2,epoch.advance from=13 to=14 t=14829
+fleet0518,14911829,2,build.queue b_tank_factory e=9
+short0525,14749721,2,next next.cmd attack n=3 a=16786108 b=0 ids=b4166343 first=33566765 result=ok reason=none
+short0525,14749721,2,next next.cmd research n=1 a=14028 b=1 ids=370c7003 first=33554452 result=ok reason=none
+short0525,14749721,2,build.queue b_university e=2
+short0525,14749721,2,build.queue b_siege_factory e=3
+short0525,14750747,2,next next.cmd attack n=3 a=16786108 b=0 ids=b4166343 first=33566765 result=ok reason=none
+short0525,14750747,2,next next.cmd build n=1 a=60 b=33566842 ids=8b09ce3f first=33554912 result=ok reason=none
+short0525,14829749,2,epoch.advance from=13 to=14 t=14829
+short0525,14911829,2,build.queue b_tank_factory e=9
