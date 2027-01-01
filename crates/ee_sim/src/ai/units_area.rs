@@ -8,6 +8,7 @@ use crate::astar::continent::EeAStarContinentList as List;
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::kinds::ContinentCategory;
 use crate::astar::{area_ops, cm_queries, objects};
+use crate::game_ids::TerrainType;
 use crate::ids::{AreaHandle, MapHandle};
 use crate::units::uu_tiles::{wrapping_distance_squared, Tile};
 
@@ -121,7 +122,14 @@ impl<'w> Areas<'w> {
                     if tx < 0 || ty < 0 || tx >= w || ty >= h {
                         continue;
                     }
-                    if !map.tile(tx as i64, ty as i64).is_some_and(|t| t.visibility(player) > 0 || sees_all) {
+                    let Some(tile) = map.tile(tx as i64, ty as i64) else { continue };
+                    if !sees_all && tile.visibility(player) == 0 {
+                        continue;
+                    }
+                    // Path areas can label open water with the nearby
+                    // island's region. Passengers still need dry ground.
+                    let kind = tile.terrain_type();
+                    if kind.is_water() || matches!(kind, TerrainType::CLIFF | TerrainType::SPACE) {
                         continue;
                     }
                     let mass = i32::from(self.region([tx, ty], false));
@@ -138,7 +146,10 @@ impl<'w> Areas<'w> {
                             continue;
                         }
                         let b = i32::from(self.region([nx, ny], true));
-                        if b != 0 && (sea == 0 || b == sea) {
+                        if b != 0
+                            && (sea == 0 || b == sea)
+                            && map.tile(nx as i64, ny as i64).is_some_and(|t| t.terrain_type().is_water())
+                        {
                             water = b;
                         }
                     }
@@ -346,7 +357,6 @@ pub(super) fn lookup(entries: &[Option<AreaHandle>], id: i64) -> Option<AreaHand
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game_ids::TerrainType;
 
     #[test]
     fn reserved_and_invalid_ids_are_not_continents() {
@@ -472,18 +482,22 @@ mod tests {
         let mut map = Box::new(crate::world::Map::new(1.));
         let handle = world.name_map(&mut map);
         map.rts.size = 2;
-        map.reserve_tiles(2);
+        map.reserve_tiles(4);
         map.reset_grid(4);
         let mut terrain = EeAStarCmRecord::new();
         terrain.width = 2;
         terrain.height = 2;
-        terrain.sub_sector_ids = Some(Box::new([1, 0, 2, 0]));
+        terrain.sub_sector_ids = Some(Box::new([1, 1, 2, 2]));
         let tables = &mut terrain.tables_mut().tables;
         tables[Table::PathSubSectors as usize].push(None);
         tables[Table::PathAreas as usize].push(None);
-        for (x, land, sea) in [(0, 4, 0), (1, 0, 9)] {
+        // A water tile can carry the island's land id. Even when
+        // it borders more water, it cannot receive land passengers.
+        for (x, land, sea) in [(0, 4, 0), (1, 4, 9)] {
             let (tile, _) = map.take_next_tile(0.).unwrap();
             map.set_grid_slot(x, 0, Some(tile));
+            let kind = if x == 0 { TerrainType::SAND } else { TerrainType::DEEP_WATER };
+            map.tile_mut(x as i64, 0).unwrap().set_terrain_type(kind);
             let (key, area) = world.areas_mut().alloc(Table::PathAreas);
             let record = &mut world.areas_mut().path_area_mut(key).unwrap().rec;
             record.land_mass = land;
@@ -495,11 +509,20 @@ mod tests {
             tables[Table::PathSubSectors as usize].push(Some(sub));
             tables[Table::PathAreas as usize].push(Some(area));
         }
+        // Both tiles in the second row are dry, even though one
+        // carries a water body id. Neither can act as a sea neighbor.
+        for x in 0..2 {
+            let (dry, _) = map.take_next_tile(0.).unwrap();
+            map.set_grid_slot(x, 1, Some(dry));
+            map.tile_mut(x as i64, 1).unwrap().set_terrain_type(TerrainType::LAND);
+        }
         world.install_map(map);
         crate::astar::pm::install_standalone(&mut world, terrain);
         let areas = Areas::in_world(&world).unwrap();
         let pick = |all, filters| areas.shore(handle, (1, all), [1, 0], filters, 1);
         assert_eq!(pick(false, [0, 0]), None);
+        assert_eq!(areas.shore(handle, (1, true), [1, 0], [0, 0], 0), None);
+        assert_eq!(areas.shore(handle, (1, true), [0, 1], [9, 4], 0), None);
         assert_eq!(pick(true, [9, 4]), Some([0, 0, 9, 4]));
         assert_eq!(pick(true, [8, 4]), None);
         assert_eq!(pick(true, [9, 3]), None);

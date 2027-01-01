@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Dry landing sites](CLASSIC_LANDINGS.md#a-beach-requires-dry-ground) | `71dec9666a` | A transport tried to unload in open water 235 times. Explicit terrain checks fix both sides of the shoreline. One of 24 convoy pairs delivered seven fewer tanks, the other 23 were unchanged. | Default simulator correction for `ai.shore`. |
 | [Unload a large convoy together](CLASSIC_LANDINGS.md) | `7fa27cb504` | Across eight defended crossings, survivors on the target island rose from 188 to 383 of 400 against a tower, and 112 to 187 against two submarines. | Default for four or more ships in `lib.navy`. Helicopter and mixed tactics tested in the simulator. |
 | [Buy the transport the dock can train](CLASSIC_COVERAGE.md#buying-ships-after-a-dock-upgrade) | `4dfeba5537` | In two Modern island games the first changed command was payment for the newly available Digital ship. Paid transports went from 2 to 10 in 42 minutes, with only two troops confirmed ashore. | Default conversion fix. Convoy size and protection still matter. |
 | [Fill the right transports and land on the target island](CLASSIC_COVERAGE.md#getting-the-whole-force-ashore) | `1ac2c9967a` | Across 40 paired crossings with the same unloading logic, allocating real cargo space raised arrivals from 260 to 520 out of 520 heavy units. Eight fresh maps reproduced the result. | Default in Classic. Shared unload fixes also apply to other users of `lib.navy`. |
