@@ -55,6 +55,20 @@ class Crossings(unittest.TestCase):
         with self.assertRaises(ValueError):
             report(START, AIR, "230 embark.roster id=7 at=2 ids=31", END)
 
+    def test_confirmed_losses_on_a_short_recording(self):
+        partial = (START, AIR, ROSTER, END,
+                   "EE-AI 231 p1 cp unit.death id=30 unit=enemy",
+                   "EE-AI 500 p2 cp unit.death id=30 unit=tank killer=1:thor:s",
+                   "EE-AI 510 p2 cp unit.death id=30 unit=tank killer=1:thor:s")
+        first, = report(*partial)
+        self.assertEqual((first["observed_lost"], first["wiped_ms"], first["lost_60"]), (1, "", ""))
+        complete, = report(*partial, "EE-AI 725 p2 cp unit.death id=31 unit=marine killer=1:thor:s")
+        self.assertEqual((complete["observed_lost"], complete["wiped_ms"]), (2, 495))
+        self.assertEqual((complete["killers"], complete["casualties"]), ("2*thor", "1*tank 1*marine"))
+        self.assertEqual((complete["lost_60"], complete["lost_300"]), ("", ""))
+        later, = report(*partial, "EE-AI 301000 p2 cp unit.death id=31 unit=marine", SAMPLE)
+        self.assertEqual((later["observed_lost"], later["wiped_ms"], later["lost_300"]), (1, "", 1))
+
     def test_reinforcements_close_the_old_crossing(self):
         main, other = report(START, START.replace("id=7", "id=9"),
             "180 embark.join id=7 from=9 n=5 added=3", "190 embark.guns id=7 began=0 added=1 ids=87",

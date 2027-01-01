@@ -587,3 +587,142 @@ screen_games first --cruisers
 screen_games review --cruisers --recheck
 screen_games jets --recheck
 ```
+
+## Combined landings during a game
+
+Starting in Modern on island Deathmatch maps, Classic can now
+commission one crossing at a time. [Strategy](../../data/ai/classic_lua/strategy.lua)
+chooses the objective and the route. [Purchasing](../../data/ai/classic_lua/purchasing.lua)
+pays for transports, helicopters, fighters, cruisers and missile
+submarines through the ordinary economy. No scenario units are
+granted in the game runs below.
+
+* Give a complete convoy a clear sea lane even if the air is contested.
+  Check the actual channel for threats. A gun on the coast can be a
+  target for supporting fire before the transports leave.
+* To fly, require a visible landing zone, at least two covering aircraft
+  and no known enemy that could shoot down the helicopters along the
+  route. Check again while airborne. A complete flight can look for an
+  alternative beach on the same island.
+* If neither can carry the force alone, use both when both routes
+  qualify. Assign each passenger once. Both groups aim for the same
+  beach. If conditions change, recall endangered transports without
+  pulling troops already ashore back across the water.
+* A destroyer screens the approach. Do not commit cruisers to a
+  known submarine contact just to get more air cover. On land,
+  available missile submarines can engage visible anti-tank guns or
+  artillery near the troops. A home emergency can reclaim the escort.
+
+### Ten Modern island games per version
+
+Both seats play the same version of Classic. Use Hard, Small, Large
+Islands, Modern, Deathmatch, two players, 45 game minutes, no lobby
+cheats, no profiler. Keep the same ten maps across all four versions.
+The results measure what Classic actually organizes and lands. Both
+sides changed together, so this cannot give a head-to-head win rate.
+
+| Version | Maps with army landings | Orders to board | Troops assigned | Waves ashore | Troops ashore | By helicopter | Separate sea raid troops |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `cccb322ebd` before | 3 | 8 | 38 | 4 | 19 | 0 | 9 |
+| `ba3907e5e6` route planning | 1 | 16 | 172 | 3 | 31 | 10 | 22 |
+| `dc46c04303` naval screen and fire support | 2 | 20 | 216 | 3 | 36 | 24 | 11 |
+| `d1b75465b9` yard placement and arrival tracking | 4 | 17 | 181 | 5 | 60 | 17 | 0 |
+
+The last version paid for 43 transport helicopters, 30 fighters and
+20 missile submarines. Five of the 12 missile submarine losses were
+to towers. Ship and passenger orders can recur after a recall. Count
+confirmed landings separately. A force can still be crossing at the
+cutoff. The independent sea raid controller reports its own arrivals.
+
+At minute 22, the yard placement test on these maps (`1f2213abc5`
+and `fbfb2860f2`) had 17 of 20 towns start yards in each version.
+Median first site time was 8:53 in both, counting missing starts at
+the cutoff. Orders and actual launches were 128 and 121 before,
+135 and 133 after. Trident orders and launches rose from 18 and 16
+to 20 and 20. Count new hulls only, excluding swaps and fishing boats.
+The number of towns still waiting for their first battery four minutes
+after payment fell from three to one.
+
+### What happened to those sixty troops
+
+| Seed and player | Force | Losses | Enemy combat units / completed buildings in five minutes |
+| --- | --- | --- | --- |
+| 48517 second | 16 marines, 5 Leopards by sea | All in 48 seconds | 0 / 0 |
+| 48517 second | 8 heavy mortars, 1 Furies by sea | All in 35 seconds | Recording ended after 44 seconds |
+| 48525 second | 9 by air, including 4 heavy mortars | All in 65 seconds | 1 / 0 |
+| 48528 second | 8 by air | 5 in five minutes | 12 / 3 |
+| 48532 first | 10 Minotaurs and 3 Gladiators by sea | All in 159 seconds | 34 / 0 |
+
+The first beach on 48517 had no covering fighters when the ships
+left. Leopards killed nine attackers and Spectres killed eight.
+A tower and a Trident killed all nine on 48525. On 48532 the
+Minotaurs and tanks killed 17 Thors, 16 marines and one tank before
+they were wiped out. On 48528, one early arrival fought and died
+before the last aircraft unloaded. Retain the IDs reported by each
+aircraft to avoid losing that arrival from the roster.
+
+Of the 51 soldiers with a full five minutes of follow-up, 48 died.
+The last nine on 48517 died before recording ended, bringing the
+confirmed total to **57 of 60**. This is the next tactical problem.
+A safe approach can still leave the army exposed to a counterattack.
+
+[Individual games](results/classic_pace_island_modern.csv) ·
+[Crossings including holds and recalls](results/classic_pace_island_orders.csv) ·
+[Shipbuilding](results/classic_pace_island_yards.csv) ·
+[Order and casualty reader](../../tools/classic_ai/crossings.py)
+
+The reader follows actual passenger IDs through equipment swaps.
+For old logs it only uses the march roster when the counts match
+and there were no attachments or escorts. A blank field means the
+log lacks that observation. The fixed windows require a sample at
+or beyond the boundary. `observed_lost`, `wiped_ms`, `casualties`
+and `killers` retain confirmed deaths in the first five minutes even
+on shorter recordings. `wiped_ms` is elapsed time since the landing.
+For enemy losses use the last attacker in combat death and completed
+building records. Do not credit the offshore escort or infer citizen
+kills from a nearby battle.
+
+### Check the choice of route with fifty tanks
+
+[Controlled battles](results/classic_pace_island_choices.csv) use
+the movement controllers in `d1b75465b9` with supplied units.
+On 3621 and 3622 all fifty tanks went by ship against fighters
+and all fifty went by ten Chinooks against submarines. Both small
+fleets landed all fifty using both routes on an open coast and
+after the strike aircraft cleared. Against fighters, one small
+fleet held and one recalled. The small fleets also held against
+submarines and anti-aircraft guns. Of twenty trials, fourteen
+delivered all fifty, one recalled and five held. No transport was
+lost. Five cruisers and eleven fighter escorts were lost. Seed 3620
+had no suitable pair of beaches and is retained in the file.
+None of the ten ordinary games showed a mixed landing yet.
+
+Use the earlier `waves` helper with these arguments.
+
+```sh
+waves choices --seeds 3620 3621 3622 --sizes 50 --routes choice limited \
+    --defenses none subs fighters strike guns --cover relay --sweep --reserve --cruisers --recheck
+python3 tools/classic_ai/crossings.py game.log > crossings.csv
+```
+
+For the ordinary matches, run the snippet below from
+`tools/classic_ai` with the selected version's `classic_lua`
+directory at `sources/prior`. Provide the simulator and the staged
+game data as in [coverage testing](CLASSIC_COVERAGE.md).
+The original PGO simulator SHA-256 was
+`99086226702a0fcb841e9db03b45f05c494c5eaa8ec4c7d2720df1d2ed2f8586`.
+Some of these seed numbers also have unrelated presets in that
+tool, so the explicit game settings matter.
+
+```python
+from pathlib import Path
+from types import SimpleNamespace
+import coverage_check as cc
+
+opt = SimpleNamespace(sources=Path("sources").resolve(), output=Path("results").resolve(),
+                      exe=Path("ee-sim").resolve(), prior_exe=None, data=Path("data-root").resolve())
+for seed in (48516, 48517, 48520, 48521, 48524, 48525, 48528, 48529, 48532, 48533):
+    cc.STARTS[seed] = cc.FLIGHTS[48511]._replace(minutes=45, resources="Deathmatch")
+    if cc.run(opt, seed, "prior", False):
+        raise RuntimeError(seed)
+```

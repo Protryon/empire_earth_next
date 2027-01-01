@@ -1,5 +1,6 @@
 """Report each Classic army crossing in one or more simulator or playtest game logs."""
 import argparse
+from collections import Counter
 import csv
 from pathlib import Path
 import sys
@@ -37,7 +38,9 @@ def rows(lines):
             continue
         if msg.startswith("cp "):
             if "id" in f and msg.startswith("cp unit.death "):
-                deaths.append((ms, player, f["id"]))
+                killer = f.get("killer", "").split(":")
+                deaths.append((ms, player, f["id"], f.get("unit", "-"),
+                               killer[1] if len(killer) > 1 else "-"))
             if f.get("last", "0") != "0" and f.get("built", "1") == "1":
                 hits.append((ms, player, f["last"], msg.startswith("cp building.lost ")))
             continue
@@ -127,12 +130,24 @@ def rows(lines):
         if members:
             trip["roster"] = "arrived" if roster else "march"
         landed = trip["end_ms"]
+        # A log may end soon after the last landing. Keep the confirmed
+        # losses even then. Leave the fixed windows blank when truncated.
+        casualties = {}
+        if members:
+            for t, p, u, name, killer in deaths:
+                if p == trip["player"] and landed <= t <= landed + 300000 and root(u) in members:
+                    casualties.setdefault(root(u), (t - landed, name, killer))
+        trip["observed_lost"] = len(casualties) if members else ""
+        trip["wiped_ms"] = (max(v[0] for v in casualties.values())
+                            if members and len(casualties) == len(members) else "")
+        for column, i in (("casualties", 1), ("killers", 2)):
+            tally = Counter(v[i] for v in casualties.values())
+            trip[column] = " ".join(f"{n}*{name}" for name, n in tally.most_common())
         for seconds in (60, 300):
             field = f"lost_{seconds}"
             trip[field] = ""
             if members and end >= landed + seconds*1000:
-                trip[field] = len({root(u) for t,p,u in deaths if p == trip["player"]
-                                   and landed <= t <= landed + seconds*1000 and root(u) in members})
+                trip[field] = sum(v[0] <= seconds*1000 for v in casualties.values())
         trip["units_300"], trip["buildings_300"] = "", ""
         if trip["lost_300"] != "":
             by_group = [building for t,p,u,building in hits if p != trip["player"]
