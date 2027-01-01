@@ -1,0 +1,123 @@
+-- Keep a paid first dock when there is no second qualifying site.
+package.path = "data/ai/?.lua;" .. package.path
+local ERA = require("lib.era")
+local C = require("classic_lua.tune").C
+local R = require("classic_lua.resource")
+local U = require("classic_lua.units")
+local B = require("classic_lua.build")
+local P = require("classic_lua.purchasing")
+local CIV = require("classic_lua.civ")
+local fort = "b_fortress"
+local view, memory, civ, docks, inland, spent, busy, no_builder, credits, started, advances, obsolete
+ai = {keys=function() return {} end, memory=function() return {} end}
+function ai.epoch(id) return {id=id, required_sol=2, current_sol=credits, cost={food=2000}} end
+function ai.techs()
+    local function tech(id, class)
+        return {id=id, makes=class, producers={C.citizen}, counts_toward_epoch=true, researched=true,
+                producible=true, cost=U.cost(class)}
+    end
+    return {tech(2023, C.dock), tech(3072, fort)}
+end
+function ai.units(q) return q.type == C.dock and docks == 0 and {9} or {} end
+function ai.used() return busy and 800 or 0, 1000 end
+function ai.build(ids, class)
+    assert(ids[1] == 23)
+    started[#started+1] = class
+    if class == C.dock then docks = docks - 1 end
+    return "ok"
+end
+function U.class_tech(_, kind)
+    return {producible=true, obsolete=obsolete, epoch=kind == C.dock and 1 or 2}
+end
+function U.cost(kind) return {wood=kind == C.dock and 100 or 250} end
+U.ledger_cost = U.cost
+function U.has_unfinished() return false end
+function U.workers() return 50 end
+function B.available_citizens_now() return {{id=23}} end
+function B.find_builder() if not no_builder then return B.available_citizens()[1] end end
+function B.find_site(_, _, class)
+    if class == C.dock and docks > 0 then return 12, 40 end
+    if class == fort and inland then return 50, 24 end
+end
+function R.site_budget_spent() return spent end
+function R.of_type(kind) return kind == C.town_center and {30} or {} end
+function P.can_afford() return true end
+function P.drop_units() end
+function P.drop_buildings() end
+function P.request_research(_, _, id)
+    assert(id == view.epoch + 1 and credits == 2)
+    advances = advances + 1
+end
+local function start()
+    view = {time=9000000, era=ERA.bronze, epoch=3, town_x=52, town_y=24, enemies={{epoch=4}},
+            stock={food=100, wood=500, stone=0, gold=0, iron=0}, army_count=30, boats=0}
+    memory = {spears={},t={epoch_count=15, epoch_end=12, personality={demand_split=true}, behavior={}, cheats={}}}
+    civ = CIV.state(memory)
+    civ.next_garrison, civ.next_repair, civ.next_fortress = 10000000, 10000000, 10000000
+    docks, inland, spent, busy, no_builder, credits, started, advances, obsolete = 1, false, false, false, false, 0, {}, 0, false
+    R.begin_step(view)
+end
+local function step(review)
+    view.time = view.time+4000
+    R.begin_step(view)
+    if review == nil then
+        P.construct(view, memory)
+    else
+        civ.counts_checked = review
+        P.upkeep(view, memory)
+    end
+    return R.state(memory).needs.wood
+end
+
+start()
+assert(step(true) == 200 and civ.sol_requested)
+assert(step() == 100 and started[1] == C.dock)
+spent = true
+assert(step() == 100 and civ.sol_requested)
+spent, busy = false, true
+assert(step() == 100 and civ.sol_requested)
+busy = false
+assert(step() == 0 and not civ.sol_requested and civ.retry_sol and civ.sol_after == 2023)
+assert(step(true) == 0 and civ.retry_sol)
+inland = true
+assert(step(false) == 0)
+-- Nothing has finished yet. Reserve just one replacement.
+assert(step(true) == 250 and civ.sol_requested and not civ.retry_sol)
+assert(step() == 0 and started[2] == fort)
+credits = 1
+assert(step(true) == 0 and advances == 0)
+credits = 2
+step(true)
+assert(advances == 1 and not civ.replace_sol and not civ.sol_requested)
+
+-- An ordinary dock keeps its place even when there is no site.
+start()
+P.request_building(view, memory, C.dock)
+docks = 0
+assert(step() == 100 and not civ.retry_sol)
+-- An obsolete request and an existing port without a builder are
+-- both removed by the queue. Stop counting them toward advancement.
+start()
+credits = 1
+assert(step(true) == 100)
+obsolete = true
+assert(step() == 0 and civ.retry_sol)
+start()
+credits = 1
+assert(step(true) == 100)
+no_builder = true
+local units = ai.units
+function ai.units(q) return q.type == C.dock and {9} or {} end
+assert(step() == 0 and civ.retry_sol)
+ai.units = units
+-- A different building can meet the requirement before this retry.
+credits = 2
+step(true)
+assert(advances == 1 and not civ.replace_sol and not civ.retry_sol)
+-- Old requests must never open a slot for the next age.
+start()
+credits = 1
+assert(step(true) == 100)
+view.epoch, obsolete = 4, true
+assert(step() == 0 and not civ.retry_sol)
+print("Classic age requirement order and replacement checks passed")

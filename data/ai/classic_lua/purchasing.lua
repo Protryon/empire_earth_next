@@ -3385,6 +3385,12 @@ local function start_building(view, memory, req, epoch_queue)
         end
     end
     if x == nil then
+        -- An age order can be placed twice on the strength of a
+        -- single site. Keep the first foundation and let another
+        -- building earn the missing credit. A short search can retry.
+        if req.for_advance and req.for_advance == view.epoch + 1 and not R.site_budget_spent() and not G.over_share(780) then
+            return true, "no_qualifying_plot"
+        end
         -- New (AI_RESEARCH 8.88): a farm request with no farm foundation left is done. Its foundation was built by
         -- the gatherers (AssignBuilders) before the queue reached it, and the request waited for one forever: the
         -- building counts queue the next granary (whose foundations are the next farms) only while no farm is queued,
@@ -3696,6 +3702,19 @@ local function retry_site(bm, key, class)
     end
 end
 
+-- Only the planner's own unstarted orders can reopen an age request.
+-- Other credits may already be under construction or in a trainer.
+local function retire_order(view, memory, req, reason)
+    P.remove_costs(memory, U.ledger_cost(req.class), 1)
+    if not reason or not req.for_advance or req.for_advance ~= view.epoch + 1 then return end
+    local civ = CIV.state(memory)
+    if civ.advancing then return end
+    civ.sol_requested, civ.retry_sol, civ.sol_after = false, true, req.sol_id
+    civ.replace_sol = (civ.replace_sol or 0) + 1
+    print(string.format("classic_lua sol.replace epoch=%d class=%s id=%d why=%s",
+        view.epoch, req.class, req.sol_id, reason))
+end
+
 function P.construct(view, memory)
     local bm = B.state(memory)
     if view.time <= bm.next_update then
@@ -3743,9 +3762,9 @@ function P.construct(view, memory)
             local req = table.remove(list, e == 0 and index or 1)
             local t = U.class_tech(view, req.class)
             if t ~= nil and t.obsolete then
-                P.remove_costs(memory, U.ledger_cost(req.class), 1)
+                retire_order(view, memory, req, "obsolete")
             elseif req.class == C.temple and not P.temple_needed(memory) then
-                P.remove_costs(memory, U.ledger_cost(req.class), 1)
+                retire_order(view, memory, req, "surplus_temple")
             elseif B.patch_drop(memory, req.class) and (req.x ~= 0 or req.y ~= 0)
                 and (B.stalled_site(view, memory, req.class, req.x, req.y) or not ai.can_place(req.class, req.x, req.y)
                     or not B.drop_footprint_fits(req.class, req.x, req.y)) then
@@ -3769,7 +3788,7 @@ function P.construct(view, memory)
                         local plot = stale and string.format(" at=%d,%d", req.x, req.y) or ""
                         print(string.format("classic_lua build.drop %s reason=%s%s", req.class, reason, plot))
                     end
-                    P.remove_costs(memory, U.ledger_cost(req.class), 1)
+                    retire_order(view, memory, req, reason)
                     started = done
                 else
                     list[#list + 1] = req
@@ -4763,7 +4782,10 @@ function P.meet_requirements(view, memory, n)
     end
     for _, t in ipairs(chosen) do
         if built_by_citizens(t) then
-            P.request_building(view, memory, t.makes, again, false)
+            local req = P.request_building(view, memory, t.makes, again, false)
+            if req and view.era >= ERA.copper and advances_on_state(memory) then
+                req.for_advance, req.sol_id = view.epoch + 1, t.id
+            end
         else
             P.request_unit(view, memory, t.makes, 1)
         end
@@ -5073,15 +5095,18 @@ local function attempt_advance(view, memory)
         -- building review. Do not duplicate a successful request.
         if not civ.sol_requested and (by_state or civ.enabled_advance)
                 and (not civ.retry_sol or civ.counts_checked) then
-            local found = P.meet_requirements(view, memory, missing)
+            local count = math.min(missing, civ.replace_sol or missing)
+            local found = P.meet_requirements(view, memory, count)
+            if found then civ.replace_sol = nil end
             if found and civ.retry_sol then
-                print(string.format("classic_lua sol retry epoch=%d n=%d", view.epoch, missing))
+                print(string.format("classic_lua sol retry epoch=%d n=%d", view.epoch, count))
             end
             civ.sol_requested = found or not by_state
             civ.retry_sol = not civ.sol_requested or nil
         end
     elseif has_epoch_producer() then
         civ.sol_requested, civ.retry_sol, civ.sol_after = false, nil, nil
+        civ.replace_sol = nil
         P.drop_units(view, memory, nxt)
         P.drop_buildings(view, memory, nxt)
         if T.cheat(memory, "catchup") and view.epoch > max_human_epoch(view) then
