@@ -518,10 +518,74 @@ available. The test also checks the landing party and army crossing.
 The shared query still returns every domain for existing callers
 such as Age of AI.
 
-This fixes an assignment error. Sea crossings still count passengers
-by head. Test the space each unit occupies and its boarding eligibility
-before extending the planner to airlifts. Classic still has no policy
-to choose a helicopter landing.
+### Getting the whole force ashore
+
+In `1ac2c9967a`, Classic uses the passenger's actual boarding flags
+and transport size for army crossings, sea raids, pickup and worker
+ferries. Build the new simulator for these class fields. On older
+hosts the scripts can still run with the old one-place estimate.
+Ships with cargo are left alone. Load the largest passengers first
+and retain their places when a boarding order needs to be repeated.
+A ship listed as capacity 14 can carry fourteen Marines or seven
+M1A1s. A successful `ai.load` for fourteen tanks previously hid the
+seven left behind.
+
+The shared landing routine now unloads on the chosen island. It
+prefers a point just inland because the adjoining shallows can belong
+to a disconnected land mass. A full ship can remain in the unload
+action indefinitely. Check each ship's progress and retry on that
+same island if necessary. Clear empty ships out of the way and check
+which troops can reach the beach before issuing orders on land.
+The group releases the soldiers left at home.
+
+In a first manual test on 12 maps, all 168 tanks boarded but nine
+reached the wrong land mass. Keeping retries on the selected island
+left six tanks in disconnected shallows. Two tiles inland resolved
+the shallows but one ship repeated an order 117 times with seven
+tanks still on board. Checking progress and moving the empty ship
+away fixed the last blockage.
+
+The [crossing trials](results/classic_pace_crossing_trials.csv)
+compare both allocations with the **same corrected unload routine**
+on the new simulator. Each seed contributes two unopposed crossings,
+one with twelve Bronze catapults and one with fourteen modern tanks.
+Each has two transports available and a scout on the destination
+island. Count actual surviving passengers on the destination land
+mass independently of the landing report. Times are game seconds
+from the start, including loading and any wait for stragglers.
+
+| Panel | Allocation | Delivered | Median seconds | Mean seconds |
+| --- | --- | ---: | ---: | ---: |
+| 12 development maps | Head count | 156 / 312 | 246.5 | 248.4 |
+| 12 development maps | Reserved places | 312 / 312 | 94.7 | 94.6 |
+| 8 fresh maps | Head count | 104 / 208 | 242.9 | 245.2 |
+| 8 fresh maps | Reserved places | 208 / 208 | 89.5 | 91.5 |
+
+On fresh maps the median interval between first and last arrivals
+was 4.6 seconds with two ships. Seeds 3531, 3536, 3539 and 3540
+lacked two suitable beaches on the same sea and appear as `no_pair`.
+The map and simulator are unchanged between arms. The fixture uses
+test access to place units and count outcomes. The planner uses the
+ordinary player view. These trials cannot measure losses under fire
+or tell us when an invasion is worth funding.
+
+To reproduce with the [landing runner](../../tools/classic_ai/battles/landings.py)
+and the matching EE-SIM binary, run each panel in a new output directory.
+
+```sh
+python3 -IB tools/classic_ai/battles/landings.py --heads --exe "$SIM" --out build/landing-dev \
+  --seeds 3501 3502 3504 3505 3506 3507 3509 3510 3511 3513 3514 3516
+python3 -IB tools/classic_ai/battles/landings.py --heads --exe "$SIM" --out build/landing-check \
+  --seeds 3530 3531 3532 3533 3534 3535 3536 3537 3538 3539 3540 3541
+```
+
+`peak` counts the most passengers observed on board together.
+`first` and `last` give the first arrival and the time of the
+highest delivered count in milliseconds. `reported` is the planner's
+claim. `delivered`, `left`, `other`, `aboard` and `lost` partition
+the starting force at the last observation. The [unit tests](../../tools/classic_ai/transport_capacity_tests.lua)
+cover mixed troops, loading retries, a blocked ship and a partial
+arrival after a passenger changes sides.
 
 ### Route and timing
 
