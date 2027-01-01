@@ -249,3 +249,9 @@ join the `army.roster` IDs for group 29 to `combat hit source`,
 filter to the opposing owner and sum `hp`. For the citizen count
 use first-seat `next.death` events with on-map coordinates and
 split at 7,732,142 ms.
+
+## Defenders arriving during an attack
+
+[Return fire during an assault](CLASSIC_RELIEF_COLUMNS.md) adds paired
+barracks attacks, explosive mechs and anti-air screens. The generator
+varies arrival times, formation width and seat with fixed starting forces.

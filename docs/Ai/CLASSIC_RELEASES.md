@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Return fire during an assault](CLASSIC_RELIEF_COLUMNS.md) | `4bce5c817c` | Barracks destroyed 27 → 71 in 90 paired battles. In six selected game replays military exchange gained 5,075, with four more citizen deaths. | Default. Check the fresh maps and air cover separately. |
 | [Independent game 8 repeat](CLASSIC_GAME_8_REMATCHES.md#independent-repeat) | `8b98ac7243` | 18 wins, 14 losses. The two panels together give 35 wins, 21 losses and eight open. Metal and spending improved on both. | Repeat completed. The larger survival gain did not repeat. |
 | [Storage and defense release](CLASSIC_RELEASE_POSTS.md) | `0f79ddd6b2` | 27 wins, 27 losses and ten open against the previous version. 43 wins, 11 losses and ten open against fixed paid Classic. | Historical comparison. Investigate late worker losses. |
 | [Fleet destinations](CLASSIC_GAME_8_FLEETS.md#check-the-water-at-the-destination) | `d4150bb4d9` | Six late games. Two open games became wins, one win became open. Fewer orders and better exchange, more submarine losses to towers. | Default for the free fleet. Track patrol routes separately. |
