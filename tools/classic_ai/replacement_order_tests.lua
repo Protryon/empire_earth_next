@@ -84,7 +84,10 @@ local function buy(alert, pressure, unavailable, range)
     local names = {pike, horse, gun}
     if range then
         names[4], names[5] = bow, longbow
-        if range == "gun" then
+        if range == "flaming" or range == "composite" or range == "simple" then
+            names[4] = (range == "simple" and "arch03_simple_bowman" or bow).."_flaming"
+            names[5] = range == "flaming" and longbow.."_flaming" or nil
+        elseif range == "gun" then
             v.era, v.epoch = ERA.renaissance, 6
             names[1] = "inf07_arquebus"
         elseif range == "opening" then
@@ -125,6 +128,9 @@ assert(buy(false,0,true)==pike, "do not stall on a busy artillery workshop")
 assert(buy(false,1)==pike)
 assert(buy(true,0)==pike)
 assert(buy(false,1,false,"ready")==longbow)
+assert(buy(false,1,false,"flaming")==longbow.."_flaming")
+assert(buy(false,1,false,"composite")==bow.."_flaming")
+assert(buy(false,1,false,"simple")=="arch03_simple_bowman_flaming")
 assert(buy(false,1,false,"older")==bow)
 assert(buy(false,1,false,"busy")==pike)
 assert(buy(false,1,false,"opening")==pike)

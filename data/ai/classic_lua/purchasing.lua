@@ -1753,12 +1753,20 @@ function P.replacement_order(soldiers, paid, goals)
     return order, have
 end
 
+-- Flaming Arrows has separate recruitment and upgrade orders.
+-- Check both variants at each tier before trying an older weapon.
+local FOOT_BOWS = {
+    "arch06_long_bow", "arch06_long_bow_flaming",
+    "arch05_composite_bow", "arch05_composite_bow_flaming",
+    "arch03_simple_bowman", "arch03_simple_bowman_flaming",
+}
+
 -- Protect the first melee screen in a quiet town. If it is being
 -- overrun, the army may never reach eight while replacing losses.
 local function standing_bow(view, memory)
     if view.era < ERA.bronze or view.era >= ERA.renaissance then return end
     if view.army_count < 8 and not D.home_under_attack(memory) then return end
-    for _, name in ipairs({"arch06_long_bow", "arch05_composite_bow", "arch03_simple_bowman"}) do
+    for _, name in ipairs(FOOT_BOWS) do
         local tech = U.class_tech(view, name)
         if tech and tech.producible and not tech.obsolete then
             return name
@@ -4218,7 +4226,8 @@ local function protect_bows(view, memory, t)
     if not t.conversions or (view.era ~= ERA.dark and view.era ~= ERA.middle)
             or not U.hire_for_jobs(memory) or not D.home_under_attack(memory) then return false end
     for _, pair in ipairs(t.conversions) do
-        if pair.to == "arch05_composite_bow" or pair.to == "arch06_long_bow" then
+        if pair.to == "arch05_composite_bow" or pair.to == "arch05_composite_bow_flaming"
+                or pair.to == "arch06_long_bow" or pair.to == "arch06_long_bow_flaming" then
             local count = #R.of_type(pair.from)
             if count >= 4 then
                 print(string.format("classic_lua bow.convert tech=%d have=%d gold=%d need=%d",

@@ -318,11 +318,15 @@ end
 
 -- A paid conversion upgrades the whole line on the field. Test the
 -- gold hold separately from actual stock, farm reserves and admission.
-local function archers(age)
+local function archers(age, flaming)
     local dark = age == ERA.dark
     local from = dark and "arch03_simple_bowman" or "arch05_composite_bow"
     local to = dark and "arch05_composite_bow" or "arch06_long_bow"
     local id = dark and 5080 or 6080
+    if flaming then
+        id = dark and 5081 or 6078
+        from, to = from.."_flaming", to.."_flaming"
+    end
     guns(age, from, to, id, 65)
     own[from][4] = 104
     tree.byId[id].cost = {wood=65, gold=65}
@@ -341,6 +345,11 @@ for _, age in ipairs({ERA.dark, ERA.middle}) do
     run(5000)
     assert(#paid==1 and paid[1]==id)
     assert(R.state(memory).needs.gold==65 and R.state(memory).needs.wood==65)
+end
+for _, age in ipairs({ERA.dark, ERA.middle}) do
+    local _, id = archers(age, true)
+    run()
+    assert(#paid==1 and paid[1]==id)
 end
 for _, reason in ipairs({"three","quiet","expired","gold","wood","producer","queued","farm",
         "disabled","island","deathmatch","planets","normal","other","earlier","later"}) do
