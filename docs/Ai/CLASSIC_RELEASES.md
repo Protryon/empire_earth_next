@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Home recalls on fresh maps](CLASSIC_ALARM_RECALL.md#results-on-the-independent-maps) | `844b774adb` | 19–20 with seven open and one interrupted map. The original rosters gained 3,920 exchange in ten minutes. One map accounted for 89% of the eventual loss across all units. | Keep the guard order. Investigate repeated assaults separately. |
 | [Review random sea patrols](CLASSIC_FLEET_PATROL.md) | `8148bb39f4` | Counter fleets waited at a patrol point at least five minutes in 41 of 96 games. Both first replays resumed on the first due review. More fishing boats died later. | Fix the skipped review by default. Check fresh maps. |
 | [Recall after the last tower gun falls](CLASSIC_TOWER_RECALL.md#after-the-last-gun-falls) | `06fedef598` | Four of 20 assaults changed. Two-minute escort deaths fell from 66 to 11. Ten-minute raids reused 26 soldiers instead of 12. | Keep the narrow recall. Check 62601–62624 for effects on later attacks. |
 | [Covered mines across 24 maps](CLASSIC_GUARDED_METAL.md#results-across-24-fresh-maps) | `17fbd6a950` | Median +1,501 metal and −7.25 citizen deaths. Miner deaths increased. Nearly all exchange losses came later. | 18–17 with 13 open. Keep the later alarm check and trace immediate stops. |
