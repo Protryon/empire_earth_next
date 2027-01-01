@@ -141,4 +141,13 @@ function R.travel_clear(_, w) return w.id == 20 end
 R.begin_step(view)
 assert(B.find_site(view,m,T.C.navy_yard) == 480)
 
+-- A crowded coast can reject all 128 sites before reaching the
+-- builder check. The scan must still respect the turn budget.
+local denied = 0
+ai.can_place = function() denied = denied + 1 return false end
+ai.used = function() return denied < 3 and 0 or 1700000, 2000000 end
+R.begin_step(view)
+assert(B.find_site(view,m,T.C.navy_yard) == nil)
+assert(denied == 8, "do not scan every unusable tile on a busy turn")
+
 print("Classic shore builder choice ok")
