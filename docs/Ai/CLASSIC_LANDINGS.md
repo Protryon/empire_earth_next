@@ -389,3 +389,80 @@ the trade and do not estimate overall strength. On 48516 a submarine
 and a tower both destroyed transports. Suppression and the fleet
 budget remain important. These checks do not enable the experimental
 budget or helicopter purchases.
+
+## Choosing a crossing from sightings
+
+[Paired ten-map results](results/classic_pace_island_routes.csv) · [Development runs](results/classic_pace_island_sweep.csv)
+
+The [crossing controller](../../data/ai/classic_lua/lift.lua) in
+`f2092a4909` takes a real passenger list, available transports, visible
+terrain and the player's enemy memory. It asks three questions in order.
+
+1. Can all the troops sail without passing a known threat to transports?
+   If so, take ships, including under hostile air cover that cannot hit ships.
+2. Can all the troops fly? Require sight of the destination, two friendly
+   units in position to fight aircraft, and no known threat to the airlift
+   along the corridor. Use this route to bypass a submarine screen.
+3. Can both fleets together take everyone? Reserve shipping for units
+   that cannot fly. Hold both parties until both have boarded. Recheck
+   before departure, and recall aircraft when cover fails. Keep a beachhead
+   already unloading. Otherwise wait with the army home.
+
+An early version chose at a fixed time. Against two Nautilus submarines
+it sent ships twice in nine tries. Those two trips lost 57 tanks and
+13 ships. On 3592 and 3593 contact came about 7 and 12 seconds after
+the decision. In `4e2bc76909` wait for contact or a close pass within
+four tiles before deciding, with a 90 second limit. On four development
+maps this got 200 of 200 tanks across the submarines by air. On one
+unopposed mixed crossing 29 tanks had to turn back after the first
+patrol ran out of time. Send a relief flight during loading. In
+`962ebd39c2` allow an already arriving helicopter to finish while a
+single fighter covers the last 14 tiles. With no cover this exception
+extends only eight tiles. The beach must still be visible and free of
+known threats.
+
+### One or two relief fighters
+
+Each column covers the same ten maps, 50 M1A1s per attempt. Both sides
+train aircraft at real airports. Tanks, transports, airfields, defensive
+guns and submarines are fixture units. The first two fighters scout.
+The airport trains one or two more for relief. The fourth F-15 costs
+100 gold and 100 iron. A full fleet has eight sea transports and ten
+Chinooks available. A limited fleet has three ships and six Chinooks,
+enough for 21 by sea and 29 by air. The controller cannot see the
+scenario label.
+
+| Fleet | Known defense | Outcome | Ashore with three fighters | Ashore with four | Friendly fighters lost, three / four |
+| --- | --- | --- | ---: | ---: | ---: |
+| Full | None | Sail | 498 | 500 | 0 / 0 |
+| Full | Three F-15s | Sail | 498 | 497 | 27 / 33 |
+| Full | Three 88 mm guns | Sail | 498 | 500 | 3 / 3 |
+| Full | Two Nautilus | Fly | 450 | 500 | 0 / 0 |
+| Full | Three stealth strike fighters | Hold | 0 | 0 | 6 / 6 |
+| Limited | None | Mixed | 442 | 500 | 0 / 0 |
+| Limited | Three F-15s | Hold seven times and recall three | 0 | 0 | 24 / 24 |
+| Limited | Three 88 mm guns | Hold | 0 | 0 | 2 / 2 |
+| Limited | Two Nautilus | Hold | 0 | 0 | 0 / 0 |
+| Limited | Three stealth strike fighters | Hold | 0 | 0 | 8 / 8 |
+
+No tanks or ships were lost. Across 100 tests per column 2,608 and
+2,500 tanks stayed home or returned. Six and three living tanks were
+on neither dry island at the count, including tanks in shallow water.
+We give no credit for these. Two Chinooks were lost on a four-fighter
+sea operation. Even if the army survives, an unnecessary fight for
+the skies can cost more than the extra escort. On 3611 the fixture's
+first dock position failed. The scenario now tries the opposite side
+once and verifies the fleet before accepting a run.
+
+Use the `waves` shell function above with the same PGO simulator and
+separate output directories. The relay panel includes a paid fourth jet.
+
+```sh
+waves air_choice --seeds 3610 3611 3612 3613 3614 3615 3616 3617 3618 3619 \
+    --sizes 50 --routes choice limited --defenses none subs guns fighters strike \
+    --cover airport relay --sweep
+```
+
+These are controlled operations. This step tests route selection and
+coordination. Production, defense of the home island, and the ability
+to win after landing need separate full games.
