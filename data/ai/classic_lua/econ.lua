@@ -507,7 +507,7 @@ local function split_by_demand(view, memory)
         end
     end
     if memory.spears and view.era == ERA.prehistoric then
-        wanted = require("classic_lua.spears").wanted(gatherers)
+        wanted = require("classic_lua.spears").wanted(gatherers, view.opening_food)
     end
     rm.wanted = wanted
     D.needs(view).employment = {workers=gatherers, vacancies=vacancies, food_short=food_short, log=log_demand}

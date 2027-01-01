@@ -24,8 +24,8 @@ function M.start(view, memory)
     end
 end
 
-function M.wanted(n)
-    local wood = math.max(0, math.min(6, (n - 7) // 2))
+function M.wanted(n, opening_food)
+    local wood = math.max(0, math.min(opening_food and 2 or 6, (n - 7) // 2))
     local iron = math.max(0, math.min(4, (n - 11) // 4))
     return {food = n - wood - iron, wood = wood, stone = 0, gold = 0, iron = iron}
 end

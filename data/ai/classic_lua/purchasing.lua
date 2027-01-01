@@ -571,6 +571,18 @@ function P.save_wood(view, memory, class)
         and (class == C.temple or class == C.archery_range or class == C.town_center or class == C.settlement or class == C.house)
 end
 
+-- While there is still a long food shortage, spare cutters can help
+-- pay for Stone. Leave enough wood for a dock and three fishing boats
+-- at the player's prices. Payment clears the pending request.
+function P.opening_food(view, memory, next_age)
+    if not memory.spears or view.era ~= ERA.prehistoric or not memory.rs
+            or memory.rs.pending ~= view.epoch + 1 then return false end
+    if view.stock.food + 2 * (view.income.food or 0) >= (next_age.cost.food or 0) then return false end
+    local dock = U.cost(C.dock).wood
+    local boat = U.cost(T.fishing_boat_class(ERA.stone)).wood
+    return dock and boat and view.stock.wood >= dock + 3 * boat
+end
+
 -- With room for only one or two crews on food, extra citizens usually
 -- end up cutting wood. Bank the food for Stone when wood is plentiful.
 function P.free_workers(view, memory)
@@ -2847,6 +2859,7 @@ function P.forecast(view, memory)
             view.demand = P.demand(view, memory)
             local next_age = p.claim_needed and ai.epoch(view.epoch + 1)
             if next_age then
+                view.opening_food = P.opening_food(view, memory, next_age)
                 view.epoch_shortage = {}
                 for _, r in ipairs({"stone", "gold", "iron"}) do
                     view.epoch_shortage[r] = (next_age.cost[r] or 0) > view.stock[r]

@@ -106,6 +106,31 @@ for n = 0, 40 do
     assert(w.gold == 0 and w.stone == 0 and w.iron <= 4 and w.wood <= 6 and w.food >= math.min(n, 7))
 end
 assert(S.wanted(30).food == 20 and S.wanted(30).iron == 4)
+do
+    local plan = {spears={}, rs={pending=1}}
+    local v = {epoch=0, era=ERA.prehistoric, stock={wood=324, food=500}, income={food=200}}
+    local stone = {cost={food=1000}}
+    local function can_switch() return P.opening_food(v, plan, stone) end
+    classes[C.dock], classes[boat] = {cost={wood=175}}, {cost={wood=50}}
+    assert(not can_switch(), "keep cutting for the first boats")
+    v.stock.wood = 325
+    assert(can_switch())
+    for n=0,40 do
+        local a,b = S.wanted(n), S.wanted(n, true)
+        assert(b.food+b.wood+b.iron==n and b.iron==a.iron)
+        assert(b.wood==math.min(2,a.wood) and b.food>=a.food)
+    end
+    v.income.food=250
+    assert(not can_switch(), "do not pull workers if food is nearly ready")
+    v.income.food, v.stock.wood = 200, 295
+    classes[boat].cost.wood=40
+    assert(can_switch(), "respect the actual boat discount")
+    plan.rs.pending=nil
+    assert(not can_switch(), "the Stone research is already paid")
+    plan.rs.pending, v.era, v.epoch = 2, ERA.stone, 1
+    assert(not can_switch())
+    classes[C.dock], classes[boat] = nil,nil
+end
 local rm = R.state(m)
 assert(P.free_workers(view, m) == 20)
 for i = 1, 13 do rm.lists.food[i] = i end
