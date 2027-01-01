@@ -69,6 +69,62 @@ local function reset()
     mem = {groups={[1]=g}}
 end
 
+-- The guns can answer a battery without ordering a chase or pulling
+-- their whole escort out of the ordinary fight.
+reset()
+local function artillery(id, x, hp)
+    local u = enemy(id, x, "soldier", "gun_siege04_catapult", 800)
+    u.hp = hp
+    return u
+end
+artillery(21, 17, 90)
+artillery(22, 18, 20)
+artillery(23, 19, 1)  -- outside this gun's reach
+artillery(24, 15, 1).inside = true
+artillery(25, 18, 10).y = 11 -- diagonally outside
+assert(not S.battery(g, army, view))
+assert(orders[1] and orders[1].command == "attack" and orders[1].target == 22)
+assert(g.aims[1] == 22 and G.committed[1] and not G.committed[2])
+next_step(1000)
+army[1].action, army[1].target = "attack", 22
+G.step(view, mem, nil, true, S)
+assert(G.committed[1] and not orders[1])
+assert(not G.committed[2] and orders[2])
+next_step(1000)
+actors[22].hp = 0
+G.committed[1] = true
+S.battery(g, army, view)
+assert(not orders[1])
+next_step(1000)
+army[1].range = 700
+S.battery(g, army, view)
+assert(orders[1].target == 21)
+next_step(1000)
+army[1].range = 699
+S.battery(g, army, view)
+assert(not orders[1] and not G.committed[1])
+
+-- Respect the live ranges of individual guns. Keep the ordinary
+-- decision for a gun whose shot the simulator declines.
+reset()
+artillery(22, 18, 150)
+artillery(21, 17, 150)
+army[2].type, army[2].range, army[2].x = army[1].type, 700, 9
+S.battery(g, army, view)
+assert(orders[1].target == 21 and not G.committed[2] and not orders[2])
+next_step(1000)
+local attack_order = ai.attack
+ai.attack = function() return "refused" end
+g.aims[1] = nil
+S.battery(g, army, view)
+assert(not G.committed[1] and not g.aims[1])
+ai.attack = attack_order
+for _, task in ipairs({"push", "raid", "defend", "retreat"}) do
+    g.task = task
+    S.battery(g, army, view)
+    assert(not orders[1] and not G.committed[1])
+end
+
 -- The hit on an escort takes priority over a closer tower. A militia
 -- commitment is untouched. An armed worker does not cancel the volley.
 reset()

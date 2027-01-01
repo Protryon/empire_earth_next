@@ -379,6 +379,41 @@ local function rally_point(x, y, t)
     return x+round(dx*back/dist), y+round(dy*back/dist)
 end
 
+-- A gun already within reach can dismantle the battery while the
+-- usual assignment keeps firing at a tower or an escort. Concentrate
+-- on the weakest exposed gun, using distance to break ties. Do not
+-- close a range disadvantage by sending artillery ahead of its screen.
+local function counterfire(g, guns, x, y)
+    local targets = {}
+    for _, id in ipairs(ai.seen{enemy=true, type=ai.keys(weapon), near={x, y, 14}}) do
+        local t = ai.unit(id)
+        if t and weapon[t.type] and not t.inside and t.hp > 0 then targets[#targets+1] = t end
+    end
+    if #targets == 0 then return end
+    local firing = false
+    for _, u in ipairs(guns) do
+        local aim, best
+        for _, t in ipairs(targets) do
+            local distance = d2(u.x, u.y, t.x, t.y)
+            if distance*10000 <= u.range*u.range and ai.can_hurt(u.type, t.type)
+                    and (not aim or t.hp < aim.hp or t.hp == aim.hp and distance < best) then
+                aim, best = t, distance
+            end
+        end
+        if aim then
+            local firing_now = u.action == "attack" and u.target == aim.id
+            if firing_now or ai.attack({u.id}, aim.id) == "ok" then
+                g.aims[u.id], G.committed[u.id], firing = aim.id, true, true
+                if not firing_now then
+                    print(string.format("classic_lua battery.reply group=%d gun=%d target=%d hp=%d",
+                        g.id, u.id, aim.id, aim.hp))
+                end
+            end
+        end
+    end
+    return firing
+end
+
 -- Called before the ordinary raid strength check. Towers the
 -- battery can shell safely need not send the whole force home.
 function M.battery(g, recs, view)
@@ -403,6 +438,8 @@ function M.battery(g, recs, view)
     end
     if #guns == 0 or range < 300 then return end
     sx, sy = sx // #guns, sy // #guns
+    -- Keep the escort and any other guns in the ordinary group fight.
+    if g.task == "attack" and counterfire(g, guns, sx, sy) then return end
     local escorts = 0
     for _, u in ipairs(recs) do
         if not G.committed[u.id] and not weapon[u.type] and (u.attack or 0) > 0 and near(u.x, u.y, sx, sy, 12) then
