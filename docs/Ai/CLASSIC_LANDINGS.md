@@ -466,3 +466,40 @@ waves air_choice --seeds 3610 3611 3612 3613 3614 3615 3616 3617 3618 3619 \
 These are controlled operations. This step tests route selection and
 coordination. Production, defense of the home island, and the ability
 to win after landing need separate full games.
+
+## Give the runway room
+
+A terminal could fit while its runway overlapped another building.
+On 48517 player 2 started at (69,79). The three runway anchors were
+(69,77), (69,75) and (69,73). The last overlapped a working tank
+factory at (70,73). Leaving the stalled foundation in place in a
+diagnostic replay kept the airport at one hit point for over 20
+game minutes. Cancelling it normally let Classic pick the very same
+site again.
+
+Lua site search, placement checks and actual orders now check all
+four sections using the same geometry as construction. A friendly
+factory is a blocker even when idle. The ring search keeps looking
+after a failed candidate. This is shared AI placement code. The
+comparisons below are Classic against Classic.
+
+[Paired airport orders and losses by seat](results/classic_pace_island_airports.csv)
+on Small Large Islands, Deathmatch, Hard, Atomic Age Modern to Space,
+no cheats. Four 25-minute games used the default scripts (48516,
+48520, 48524, 48525). Two 30-minute games used an experimental landing
+purchase policy (48517, 48521). Each pair used the same setup and
+byte-identical script manifests on two PGO builds. Every pair's
+first differing tick sample brackets the first airport order.
+
+| Policy | Check | Starts | Stalls | Lost unfinished | Seats with orders | Orders accepted |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Default | Terminal | 69 | 55 | 57 | 5/8 | 97 |
+| Default | Whole strip | 10 | 0 | 0 | 8/8 | 121 |
+| Pilot | Terminal | 24 | 20 | 21 | 2/4 | 11 |
+| Pilot | Whole strip | 6 | 0 | 0 | 4/4 | 27 |
+
+Stalls count log events. Losses include deliberate cancellations.
+Refunds make starts a poor estimate of spending. Orders are accepted
+training requests tied to an airport ID. They do not prove takeoff,
+delivery or a win. The pilot placed only one transport order even
+with the fix, so we still need to check how the strategy spends.
