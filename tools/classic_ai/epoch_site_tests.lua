@@ -77,6 +77,7 @@ assert(step() == 100 and civ.sol_requested)
 spent, busy = false, true
 assert(step() == 100 and civ.sol_requested)
 busy = false
+assert(step() == 100 and civ.sol_requested)
 assert(step() == 0 and not civ.sol_requested and civ.retry_sol and civ.sol_after == 2023)
 assert(step(true) == 0 and civ.retry_sol)
 inland = true
@@ -126,11 +127,82 @@ assert(step() == 0 and not civ.retry_sol)
 start()
 assert(step(true) == 200)
 docks = 0
+assert(step() == 200 and not civ.replace_sol)
 assert(step() == 100 and civ.replace_sol == 1)
 assert(step() == 0 and civ.replace_sol == 2)
 credits, inland = 1, true
 assert(step(true) == 250 and civ.sol_requested)
 assert(step() == 0 and #started == 1)
+
+-- An incomplete search does not establish that a site is gone. If a
+-- building fits again, keep that class and do not reopen the order.
+start()
+credits = 1
+assert(step(true) == 100)
+docks = 0
+assert(step() == 100 and not civ.retry_sol)
+docks = 1
+assert(step() == 0 and not civ.retry_sol and started[1] == C.dock)
+
+-- 61714. Losing a stalled foundation starts another construction
+-- request at full cost. The order still belongs to this advance.
+local original_build, original_units = ai.build, ai.units
+local sites, stalled
+function ai.keys(map)
+    local keys = {}
+    for key in pairs(map) do keys[#keys+1] = key end
+    table.sort(keys)
+    return keys
+end
+function ai.build(ids, class)
+    original_build(ids, class)
+    local id = 400 + #started
+    sites[id] = {id=id, player=1, type=class, hp=1, built=false, x=12, y=40}
+    return "ok", "none", 1, id
+end
+function ai.unit(id) return sites[id] end
+function ai.units(q)
+    if q.category == "citizen" and stalled then return {23} end
+    return original_units(q)
+end
+function ai.get() return {stalled={true}, target={stalled}} end
+function ai.move(ids, x, y)
+    assert(ids[1] == 23 and x == view.town_x and y == view.town_y)
+    return "ok", "none", 1
+end
+function ai.delete(ids)
+    assert(stalled and ids[1] == stalled)
+    sites[stalled], stalled = nil, nil
+    return "ok"
+end
+local function foundation()
+    start()
+    sites, memory.me, credits = {}, 1, 1
+    assert(step(true) == 100 and step() == 0)
+    assert(memory.bm.credits[401].for_advance == 4)
+end
+foundation()
+stalled = 401
+assert(step() == 100 and not civ.retry_sol)
+assert(step() == 0 and civ.replace_sol == 1)
+inland = true
+assert(step(true) == 250 and step() == 0)
+assert(started[2] == fort)
+-- A foundation destroyed while unfinished has already left the
+-- construction ledger. Do not remove its cost again.
+foundation()
+sites[401] = nil
+assert(step() == 0 and civ.replace_sol == 1)
+assert(step() == 0 and civ.replace_sol == 1 and not memory.bm.credits)
+foundation()
+sites[401].built = true
+assert(step() == 0 and not memory.bm.credits)
+sites[401] = nil
+assert(step() == 0 and not civ.retry_sol)
+foundation()
+view.epoch, sites[401] = 4, nil
+assert(step() == 0 and not civ.retry_sol and not memory.bm.credits)
+ai.build, ai.units = original_build, original_units
 
 -- A second temple would be discarded by construction. Find another
 -- building on the next review instead of ordering it again.

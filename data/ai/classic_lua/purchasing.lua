@@ -3389,7 +3389,8 @@ local function start_building(view, memory, req, epoch_queue)
         -- single site. Keep the first foundation and let another
         -- building earn the missing credit. A short search can retry.
         if req.for_advance and req.for_advance == view.epoch + 1 and not R.site_budget_spent() and not G.over_share(780) then
-            return true, "no_qualifying_plot"
+            if req.tried_site then return true, "no_qualifying_plot" end
+            req.tried_site = true
         end
         -- New (AI_RESEARCH 8.88): a farm request with no farm foundation left is done. Its foundation was built by
         -- the gatherers (AssignBuilders) before the queue reached it, and the request waited for one forever: the
@@ -3441,6 +3442,11 @@ local function start_building(view, memory, req, epoch_queue)
             local ids = help and help > 0 and B.help_tower(view, memory, x, y, w.id, help) or {w.id}
             local code, reason, n, id = P.send_crew(view, memory, ids, ai.build, class, x, y)
             if code ~= "ok" then return false, reason end
+            if id and req.for_advance and req.for_advance == view.epoch + 1 then
+                local bm = B.state(memory)
+                bm.credits = bm.credits or {}
+                bm.credits[id] = {class=class, for_advance=req.for_advance, sol_id=req.sol_id}
+            end
             if id and class == C.dock then
                 B.state(memory).last_dock = {id=id, x=x, y=y}
             elseif class == C.university and view.era == ERA.copper then
@@ -3655,7 +3661,13 @@ local function cancel_stalled(view, memory)
                     local t = U.class_tech(view, b.type)
                     local e = t ~= nil and (t.epoch or 0) + 1 or 1
                     bm.q[e] = bm.q[e] or {}
-                    table.insert(bm.q[e], 1, {class = b.type, x = 0, y = 0})
+                    local replacement = {class=b.type, x=0, y=0}
+                    local credit = bm.credits and bm.credits[target]
+                    if credit then
+                        replacement.for_advance, replacement.sol_id = credit.for_advance, credit.sol_id
+                        bm.credits[target] = nil
+                    end
+                    table.insert(bm.q[e], 1, replacement)
                     -- Starting the old site already removed its cost. This
                     -- replacement has its own unpaid request.
                     P.add_costs(memory, U.ledger_cost(b.type), 1)
@@ -3702,10 +3714,9 @@ local function retry_site(bm, key, class)
     end
 end
 
--- Only the planner's own unstarted orders can reopen an age request.
--- Other credits may already be under construction or in a trainer.
-local function retire_order(view, memory, req, reason)
-    P.remove_costs(memory, U.ledger_cost(req.class), 1)
+-- A failed order can reopen its own slot. Other credits may
+-- already be under construction or in a trainer.
+local function replace_credit(view, memory, req, reason)
     if not reason or not req.for_advance or req.for_advance ~= view.epoch + 1 then return end
     local civ = CIV.state(memory)
     if civ.advancing then return end
@@ -3715,12 +3726,35 @@ local function retire_order(view, memory, req, reason)
         view.epoch, req.class, req.sol_id, reason))
 end
 
+local function retire_order(view, memory, req, reason)
+    P.remove_costs(memory, U.ledger_cost(req.class), 1)
+    replace_credit(view, memory, req, reason)
+end
+
+-- Once the foundation exists the queue has already released its
+-- cost. Losing that site must never subtract the price a second time.
+local function review_credits(view, memory, bm)
+    if not bm.credits then return end
+    for _, id in ipairs(ai.keys(bm.credits)) do
+        local req = bm.credits[id]
+        local u = ai.unit(id)
+        if req.for_advance ~= view.epoch + 1 or u and u.built then
+            bm.credits[id] = nil
+        elseif not u or u.type ~= req.class or u.player ~= memory.me then
+            bm.credits[id] = nil
+            replace_credit(view, memory, req, "lost_foundation")
+        end
+    end
+    if not next(bm.credits) then bm.credits = nil end
+end
+
 function P.construct(view, memory)
     local bm = B.state(memory)
     if view.time <= bm.next_update then
         return
     end
     B.verify_dock(view, bm)
+    review_credits(view, memory, bm)
     R.check_field_trips(memory, view.time, B.check_builder)
     cancel_stalled(view, memory)
     local tried, started = 0, false
