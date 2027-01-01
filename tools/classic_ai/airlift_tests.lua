@@ -52,6 +52,15 @@ local function board()
     return f
 end
 
+-- Both the transport's ID and the passenger's inside ID change
+-- on a helicopter upgrade while loading. Keep this assignment.
+local converted = board()
+units[90], units[80].id = units[80], 90
+units[1].inside, units[2].inside = 90, 90
+assert(not A.step(converted, "go") and converted.state == "fly")
+assert(#calls.drop == 2 and calls.drop[1].id == 90)
+units[90] = nil
+
 -- A clear beach is a separate decision from boarding.
 local flight = board()
 A.step(flight,"go")
@@ -83,6 +92,17 @@ units[80].cargo,units[81].cargo = 0,0
 for i=1,3 do units[i].inside=nil end
 local status,why=A.step(flight,"go")
 assert(status=="aborted" and why=="recalled")
+
+-- A late threat only recalls the passengers still in the air.
+flight=board()
+A.step(flight,"go")
+units[1].inside,units[1].x,units[80].cargo=nil,53,1
+assert(not A.step(flight,"recall"))
+units[80].cargo,units[81].cargo=0,0
+units[2].inside,units[3].inside=nil,nil
+status,ids=A.step(flight,"go")
+assert(status=="landed" and #ids==1 and ids[1]==1)
+assert(calls.move[1].x==61 and not calls.move[2] and not calls.move[3])
 
 flight=setup()
 A.step(flight,"go")

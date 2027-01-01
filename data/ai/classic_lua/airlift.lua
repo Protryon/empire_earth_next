@@ -62,6 +62,20 @@ local function recall(f, now, reason)
     for _, a in ipairs(f.aircraft) do a.x, a.attempt = nil, 0 end
 end
 
+-- A recall brings back the passengers still in flight. Keep an
+-- accurate roster on the far side even if the last craft turns back.
+local function ashore(f)
+    local arrived = {}
+    for _, id in ipairs(f.ids) do
+        local u = ai.unit(id)
+        if u and u.player == ai.me() and not u.inside
+                and N.same_island(u.x, u.y, f.zone.x, f.zone.y) then
+            arrived[#arrived+1] = id
+        end
+    end
+    return arrived
+end
+
 function M.step(f, order)
     local now, me = ai.time(), ai.me()
     local aboard, waiting, lost, invalid = 0, 0, false, false
@@ -70,6 +84,10 @@ function M.step(f, order)
     for i, a in ipairs(f.aircraft) do
         local ship = ai.unit(a.id)
         if ship and ship.player == me then
+            -- An upgrade can replace the helicopter during loading.
+            -- The manifest still resolves through the old ID, while
+            -- passengers already report the replacement as their carrier.
+            a.id = ship.id or a.id
             planes[i] = ship
             aboard = aboard + (ship.cargo or 0)
             if loading and order ~= "recall" then
@@ -108,7 +126,7 @@ function M.step(f, order)
         elseif aboard == 0 then
             return "aborted", "no_passengers"
         elseif order == "go" then
-            f.state, f.since = "fly", now
+            f.state, f.since, f.departed = "fly", now, true
         else
             f.state = "ready"
             return
@@ -130,17 +148,15 @@ function M.step(f, order)
     end
     -- Give each passenger room to disembark. Waiting until the last
     -- person is out can leave half the force circling a full beach.
-    local arrived = {}
-    for _, id in ipairs(f.ids) do
-        local u = ai.unit(id)
-        if u and u.player == me and not u.inside and N.same_island(u.x, u.y, zone.x, zone.y) then
-            arrived[#arrived+1] = id
-            if zone.rx and not f.sent[id] then
-                local code = ai.move({id}, zone.rx, zone.ry, {forced=true})
-                f.sent[id] = code == "ok"
-            end
+    if back and aboard > 0 and now - f.since < 180000 then return end
+    local arrived = (not back or f.departed) and ashore(f) or {}
+    for _, id in ipairs(arrived) do
+        if f.zone.rx and not f.sent[id] then
+            local code = ai.move({id}, f.zone.rx, f.zone.ry, {forced=true})
+            f.sent[id] = code == "ok"
         end
     end
+    if back and #arrived > 0 then return "landed", arrived end
     if aboard == 0 then
         if back then return "aborted", f.reason end
         if #arrived == 0 then return "aborted", "no_landing" end

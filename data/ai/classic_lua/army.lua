@@ -2539,7 +2539,23 @@ local function needs_crossing(view, memory, g)
     -- If this force has already landed for that attack and can still
     -- walk back to its beach, let it fight rather than board again.
     local beach = g.landing
-    if beach and beach.x == g.x and beach.y == g.y and NAVY.same_island(cx, cy, beach.sx, beach.sy) then return false end
+    if beach and beach.x == g.x and beach.y == g.y then
+        if NAVY.same_island(cx, cy, beach.sx, beach.sy) then return false end
+        -- A line along a bay can have its centre in the water.
+        -- Check where the actual members disembarked.
+        for _, id in ipairs(g.units) do
+            local u = R.unit(id)
+            if u and not u.inside and (NAVY.same_island(u.x, u.y, beach.sx, beach.sy)
+                    or NAVY.same_island(u.x, u.y, g.x, g.y)) then
+                if not beach.checked then
+                    print(string.format("classic_lua embark.ashore id=%d centre=%d,%d member=%d at=%d,%d beach=%d,%d",
+                        g.id,cx,cy,id,u.x,u.y,beach.sx,beach.sy))
+                    beach.checked = true
+                end
+                return false
+            end
+        end
+    end
     return #FERRY.passengers(g.units) > 0
 end
 
@@ -2564,24 +2580,112 @@ function M.cover_landing(view, memory, L)
     end
 end
 
+function M.free_transports(memory)
+    local used, ships = ships_in_use(memory), {}
+    for _, t in ipairs(NAVY.transports("sea")) do
+        if not used[t.id] and t.cargo == 0 then ships[#ships+1] = t end
+    end
+    return ships
+end
+
 function M.cross_back(c, g, why)
-    local L = c.L
     c.home = true
-    L.site_x, L.site_y, L.water_x, L.water_y = L.board_x, L.board_y, L.board_wx, L.board_wy
-    L.state, L.state_t, L.order_t = "sail", ai.time(), 0
-    L.unloading = nil
+    if c.L and not c.sea_done then NAVY.return_home(c.L) end
     print(string.format("classic_lua army.cross id=%d back why=%s", g.id, why))
+end
+
+local routes = require("classic_lua.lift")
+local airlift = require("classic_lua.airlift")
+
+function M.board_air(c, g, plan, screen)
+    M.coast.rally(plan.zone)
+    c.flight = assert(airlift.plan(plan.air, plan.zone, plan.home))
+    c.ship_type, c.air_type = plan.ship_type, plan.air_type
+    c.screen = screen
+    if c.L then c.L.mixed = true end
+    print(string.format("classic_lua embark.air id=%d n=%d craft=%d sea=%d x=%d y=%d",
+        g.id,#plan.air.units,#plan.air.ships,plan.sea and #plan.sea.units or 0,plan.zone.x,plan.zone.y))
+end
+
+-- Keep a mixed formation together at the loading point. A recall
+-- after departure must not erase troops already on the far shore.
+function M.landing_step(view, memory, g, c)
+    local L, flight = c.L, c.flight
+    local danger = c.expedition and M.dispatch.home_under_attack(memory)
+    if L and not c.sea_done and not c.home then
+        local coast = M.coast.check(L, view.time, g.id)
+        if danger and L.state == "board" then
+            M.cross_back(c, g, "home")
+        elseif coast == "blocked" or flight and coast == "divert" and L.state == "board" then
+            M.cross_back(c, g, "guarded")
+        elseif coast == "divert" then
+            M.cover_landing(view, memory, L)
+        end
+        if c.expedition and not flight and L.state == "board" and view.time >= (L.channel_check or 0) then
+            L.channel_check = view.time + 3000
+            local blocker = routes.channel(L, c.ship_type, view.time)
+            if blocker then M.cross_back(c, g, blocker) end
+        end
+    end
+    if flight and not c.air_done then
+        local order, back = routes.orders(flight, L, c.ship_type, c.air_type, c.home or danger or c.sea_error)
+        if order == "recall" and not c.recalled then
+            c.recalled = true
+            print(string.format("classic_lua embark.recall id=%d phase=%s why=%s",
+                g.id, flight.state, flight.warning or "abort"))
+        end
+        if back and not c.home then M.cross_back(c, g, "airlift") end
+        local code, out = airlift.step(flight, order)
+        if code then
+            c.air_done = true
+            if code == "landed" then
+                c.air_out = out
+            else
+                c.air_error = out
+                if L and L.state == "board" and not c.home then M.cross_back(c, g, out) end
+            end
+        end
+    end
+    if L and not c.sea_done then
+        FERRY.escort(L, view.time)
+        if not FERRY.muster(L, view.time) then
+            local code, out = NAVY.landing_step(L)
+            if not flight then return code, out end
+            if code == "aborted" and not c.home and #L.ships > 0 and (L.state == "board" or L.aboard > 0) then
+                M.cross_back(c, g, out)
+                return
+            end
+            if code then
+                c.sea_done = true
+                if code == "landed" then c.sea_out = out else c.sea_error = out end
+            end
+        end
+    end
+    if not c.air_done or (L and not c.sea_done) then return end
+    -- A shore diversion may have sent only the ships back. Keep
+    -- the survivors of the flight at the objective in that case.
+    local out = {}
+    local keep_air = c.home and c.air_out and #c.air_out > 0
+    for _, ids in ipairs({not keep_air and c.sea_out or {}, c.air_out or {}}) do
+        for _, id in ipairs(ids) do
+            local u = ai.unit(id)
+            if u and u.player == ai.me() and not u.inside then out[#out+1] = id end
+        end
+    end
+    if #out == 0 then return "aborted", c.air_error or c.sea_error or "lost" end
+    if keep_air then c.home, c.L = nil, nil end
+    return "landed", out
 end
 
 local function cross_step(view, memory, g)
     local c = g.crossing
     if not (c and c.home) and M.made_peace(view, g.enemy) then
         local L = c and c.L
-        if L == nil then
+        if L == nil and not (c and c.flight) then
             end_crossing(view, memory, g, nil)
             assign_task(view, memory, g)
             return
-        elseif L.state ~= "unload" then
+        elseif not L or L.state ~= "unload" then
             -- Back to the shore they left. A landing that has begun is finished.
             M.cross_back(c, g, "peace")
         end
@@ -2592,45 +2696,61 @@ local function cross_step(view, memory, g)
         g.manual = true
         print(string.format("classic_lua army.cross id=%d start units=%d to=%d,%d", g.id, #g.units, g.x, g.y))
     end
-    if c.L == nil then
-        if view.time - c.t >= CROSS_WAIT_MS then
-            end_crossing(view, memory, g, "no_ships")
+    if not c.L and not c.flight then
+        if view.time - c.t >= CROSS_WAIT_MS and view.embark ~= g.id then
+            end_crossing(view, memory, g, c.delay or (view.embark ~= nil and "waiting" or "no_ships"))
             return
         end
-        local used = ships_in_use(memory)
-        local ships = {}
-        for _, t in ipairs(NAVY.transports("sea")) do
-            if not used[t.id] and t.cargo == 0 then
-                ships[#ships + 1] = t
+        if view.embark ~= nil then
+            if M.dispatch.home_under_attack(memory) then
+                end_crossing(view, memory, g, "home")
+                return
             end
+            if view.embark ~= g.id then return end
         end
+        local ships = M.free_transports(memory)
         local foot, screen = FERRY.passengers(g.units)
         if #foot == 0 then
             end_crossing(view, memory, g)
             return
         end
-        local lift = NAVY.manifest(foot, ships, "sea")
+        local plan = view.embark == g.id and view.voyage
+        if plan then c.expedition, c.ship_type = true, plan.ship_type end
+        if plan and plan.air and not plan.sea then
+            M.board_air(c, g, plan, screen)
+            return
+        end
+        local lift = plan and plan.sea or NAVY.manifest(foot, ships, "sea")
         if lift.excluded > 0 then
             end_crossing(view, memory, g, "ineligible")
             return
         end
-        if #lift.units == #foot and #lift.ships > 0 then
+        if (plan or #lift.units == #foot) and #lift.ships > 0 then
             local L, why = NAVY.plan({x = g.x, y = g.y, player = g.enemy or 0}, lift.units, lift.ships,
-                {crossing=true})
+                {crossing=true, site_x=c.approach and c.approach.site_x, site_y=c.approach and c.approach.site_y})
             if L == nil then
                 end_crossing(view, memory, g, "plan_" .. tostring(why))
                 return
             end
             local coast = M.coast.check(L, view.time, g.id)
-            M.cover_landing(view, memory, L)
-            if coast == "blocked" then
+            if coast == "blocked" or plan and plan.air and coast == "divert" then
                 end_crossing(view, memory, g, "guarded")
                 return
             end
+            M.cover_landing(view, memory, L)
+            L.expedition = c.expedition
             c.L = L
+            if plan and plan.air then
+                M.board_air(c, g, plan, screen)
+            elseif #lift.units < #foot then
+                local keep = {}
+                for _, id in ipairs(lift.units) do keep[#keep+1] = id end
+                for _, id in ipairs(screen) do keep[#keep+1] = id end
+                G.landed(g, keep)
+            end
             if #screen > 0 then L.screen = screen end
             print(string.format("classic_lua army.cross id=%d board ships=%d units=%d screen=%d islands=%d,%d beach=%d,%d",
-                g.id, #lift.ships, #foot, #screen, L.origin or 0, L.destination or 0, L.site_x or -1, L.site_y or -1))
+                g.id, #lift.ships, #lift.units, #screen, L.origin or 0, L.destination or 0, L.site_x or -1, L.site_y or -1))
             return
         end
         local class = FERRY.transport_class(view)
@@ -2641,17 +2761,10 @@ local function cross_step(view, memory, g)
         M.dispatch.needs(view).crossing = lift.missing
         return
     end
-    if not c.home then
-        local coast = M.coast.check(c.L, view.time, g.id)
-        if coast then M.cover_landing(view, memory, c.L) end
-        if coast == "blocked" then M.cross_back(c, g, "guarded") end
-    end
-    FERRY.escort(c.L, view.time)
-    if FERRY.muster(c.L, view.time) then return end
-    local res, out = NAVY.landing_step(c.L)
+    local res, out = M.landing_step(view, memory, g, c)
     if res == "landed" then
         local landed = #out
-        for _,id in ipairs(c.L.screen or {}) do
+        for _,id in ipairs(c.screen or c.L and c.L.screen or {}) do
             local u = ai.unit(id)
             if u and u.player == ai.me() and not u.inside then out[#out+1] = id end
         end
@@ -2661,8 +2774,11 @@ local function cross_step(view, memory, g)
             end_crossing(view, memory, g, "home")
             return
         end
-        if landed > 0 and NAVY.same_island(c.L.site_x, c.L.site_y, g.x, g.y) then
-            g.landing = {x=g.x, y=g.y, sx=c.L.site_x, sy=c.L.site_y}
+        local sx, sy
+        if c.L then sx, sy = c.L.site_x, c.L.site_y
+        else sx, sy = c.flight.zone.x, c.flight.zone.y end
+        if landed > 0 and (c.expedition or NAVY.same_island(sx, sy, g.x, g.y)) then
+            g.landing = {x=g.x, y=g.y, sx=sx, sy=sy}
         end
         print(string.format("classic_lua army.cross id=%d landed n=%d screen=%d", g.id, landed, #out-landed))
         end_crossing(view, memory, g, nil)
@@ -2670,7 +2786,7 @@ local function cross_step(view, memory, g)
     elseif res == "aborted" then
         -- A timeout can leave troops aboard. Give them one return
         -- trip before releasing the transports and the group.
-        if not c.home and #c.L.ships > 0 and (c.L.aboard or 0) > 0 then
+        if c.L and not c.home and not c.sea_done and #c.L.ships > 0 and (c.L.aboard or 0) > 0 then
             M.cross_back(c, g, out)
             return
         end
@@ -2704,6 +2820,29 @@ local function air_range(c)
     return (ft // 1000) * c.speed * 9 // 1000
 end
 
+-- Only offer a pair that can leave a friendly airport now. Existing
+-- sorties and carrier defense keep their aircraft.
+function M.ready_fighters(x, y)
+    local ready, based, flying = {}, 0, 0
+    for _, plane in ipairs(own_air()) do
+        local c = cls(plane.type)
+        if (c.ai_kind == KIND_FIGHTER or c.ai_kind == KIND_FIGHTER2)
+                and ai.can_hurt(plane.type, "a_fighter12_f_15") then
+            local base = plane.inside and R.unit(plane.inside)
+            if base and base.type == C.airport and base.player == ai.me() then
+                based = based + 1
+                local r = air_range(c)
+                if not r or d2(base.x, base.y, x, y) <= r*r then
+                    ready[#ready+1] = plane.id
+                    if #ready == 2 then break end
+                end
+            elseif not plane.inside then
+                flying = flying + 1
+            end
+        end
+    end
+    return ready, based, flying
+end
 -- CanReach: an empty group, or a plane without a fuel limit, or one whose base lies within its reach of the place
 local function air_reach(g, x, y)
     if #g.units == 0 then
@@ -5342,7 +5481,9 @@ function M.move_groups(view, memory)
     local classic_land = view.era >= ERA.copper and not memory.t.deathmatch
     -- Stone defenders use the short sight radius, even at their post.
     view.stone_guard = view.era == ERA.stone and not memory.t.deathmatch
-    G.step(view, a, U.tree_work(view), classic_land, classic_land and not TAC.opts.siege and SIEGE,
+    local battery = classic_land and SIEGE or memory.t.island and memory.t.deathmatch
+        and view.era >= ERA.atomic_modern and SIEGE.ashore
+    G.step(view, a, U.tree_work(view), classic_land, not TAC.opts.siege and battery,
            M.dispatch.objective_filter(memory))
     if tactics then
         local all = G.all(a)

@@ -1254,8 +1254,25 @@ local function start_production(view, memory, q, count, idle_only, reason)
             end
         end
     end
+    -- Keep one replacement waiting per active line. A second
+    -- formation can share the same producer and the same budget.
+    local slots
+    if view.era>=ERA.atomic_modern and memory.t.island and memory.t.deathmatch
+            and U.is_military_class(q.class) then
+        slots={}
+        for i,u in ipairs(units) do slots[i]=2-(u.queue or 0) end
+    end
     local made, j = 0, 1
     for _ = 1, count do
+        if slots then
+            local first=j
+            while slots[j]<=0 do
+                j=j % #units + 1
+                if j==first then break end
+            end
+            if slots[j]<=0 then break end
+            slots[j]=slots[j]-1
+        end
         local why = reason or q.purpose or (q.class == C.citizen and "worker" or "ordinary")
         local code, _, sent = issue(view, why, ai.train, units[j].id, q.class, 1)
         if code ~= "ok" or sent == 0 then
@@ -2261,6 +2278,88 @@ local function first_raft(view, memory, room)
     end
 end
 
+do
+-- Pay through the ordinary producer and reserve checks. An aircraft
+-- already on the order list fills that request, including its ledger.
+local function order_lift(view, memory, name)
+    local tech = name and U.class_tech(view, name)
+    if not tech or not tech.producible or tech.obsolete then return end
+    local price = U.cost(name)
+    if U.in_production(view, name) or not P.can_afford(view, memory, price, 1, name) then return end
+    local order
+    for _, q in ipairs(U.state(memory).req[tech.epoch + 1]) do
+        if q.class == name and q.n > 0 then order = q break end
+    end
+    if start_production(view, memory, order or {class=name}, 1, false, "ferry") ~= 1 then return end
+    if order then order.n = order.n - 1 else P.add_costs(memory, U.ledger_cost(name), 1) end
+    print(string.format("classic_lua ferry.ready class=%s wood=%d gold=%d iron=%d army=%d",
+        name, price.wood or 0, price.gold or 0, price.iron or 0, view.army_count))
+    return true
+end
+
+-- The port can be blocked, out of wood or busy fishing. Check the
+-- airport separately. Keep a second pair for a long flight.
+local function prepare_flight(view, memory)
+    if view.stock.gold < 800 or view.stock.iron < 800
+            or #ai.units{type=C.airport,built=true,limit=1} == 0 then return end
+    local tree = U.tree(view)
+    local function current(list)
+        for _, id in ipairs(list) do
+            local t = tree.byId[id]
+            if t and t.makes and t.producible and not t.obsolete then return t.makes end
+        end
+    end
+    local lift = current({13203,12004})
+    local c = lift and ai.class(lift)
+    if not c or c.transport_domain ~= "air" then return end
+    local fighter = current({15030,14034,13010,12001})
+    local cover = fighter and #ai.units{type=fighter}+U.production(view, fighter) or 0
+    local planes = #require("lib.navy").transports("air")+U.production(view, lift)
+    if view.deferred then
+        print(string.format("classic_lua ferry.air craft=%s n=%d cover=%s ready=%d",
+            lift,planes,fighter or "-",cover))
+    end
+    if cover < 2 and order_lift(view, memory, fighter) then return true end
+    if planes < 2 and order_lift(view, memory, lift) then return true end
+    if cover < 4 and order_lift(view, memory, fighter) then return true end
+    local room = D.needs(view).airlift
+    if planes < 4 and view.army_count >= 20 or planes < 10 and room and room > 0 then
+        return order_lift(view, memory, lift)
+    end
+end
+
+-- Count a ship in port and its upgrade on the slipway together.
+-- Pay for the class the yard can actually train this epoch.
+local function warships(view, classes)
+    local current, n = nil, 0
+    for _, name in ipairs(classes) do
+        if ai.class(name) then
+            local tech = U.class_tech(view, name)
+            if not current and tech and tech.producible and not tech.obsolete then current = name end
+            n = n + #ai.units{type=name} + U.production(view, name)
+        end
+    end
+    return current, n
+end
+
+function P.prepare_landing(view, memory, room)
+    if room < 2 or view.era < ERA.atomic_modern or not memory.t.island or not memory.t.deathmatch
+            or view.army_count < 12 or D.home_under_attack(memory) then return end
+    local hull = require("classic_lua.ferry").transport_class(view)
+    if hull and view.stock.wood >= 1000 then
+        local n = #require("lib.navy").transports("sea") + U.production(view, hull)
+        local guns, have = warships(view, require("classic_lua.lift").cruisers)
+        if n < 2 and n <= have and order_lift(view, memory, hull) then return true end
+        if have < 2 and order_lift(view, memory, guns) then return true end
+    end
+    if prepare_flight(view, memory) then return true end
+    if view.stock.gold >= 1500 and view.stock.iron >= 1500 then
+        local sub, have = warships(view, require("classic_lua.lift").batteries)
+        if have < 2 then return order_lift(view, memory, sub) end
+    end
+end
+end
+
 function P.train_units(view, memory)
     local um = U.state(memory)
     local inprod = in_production_count()
@@ -2291,6 +2390,7 @@ function P.train_units(view, memory)
         end
     end
     local workers = U.workers(view, memory)
+    if P.prepare_landing(view, memory, room) then room = room - 1 end
     local jobs = payable_units(view, memory, um)
     if view.era == ERA.space and memory.t.space then
         view.hull_price = fleet_budget(view, memory, um.waiting, room)

@@ -833,8 +833,308 @@ function M.column_ready(view, memory, g)
     return true
 end
 
+local Lift = require("classic_lua.lift")
+local Navy = require("lib.navy")
+local Ferry = require("classic_lua.ferry")
+
+-- The same ship belongs to only one operation. Borrow idle ships
+-- or take a pair from the patrol in this sea. A home alarm releases
+-- the escort and the guns together.
+local function landing_ships(a, role, classes, id, sea, now, target)
+    local wing = G.role(a, role)
+    if wing and (not sea or wing.objective ~= id or wing.water ~= sea) then
+        G.disband(a, wing)
+        wing = nil
+    end
+    if not sea then return end
+    local have = wing and #wing.units or 0
+    if have >= 2 or wing and now < (wing.recruit or 0) then return wing end
+    local offered, free, allowed = {}, {}, {}
+    local function offer(uid)
+        if have + #free >= 2 or offered[uid] then return end
+        local u = ai.unit(uid)
+        if not u or u.player ~= ai.me() or u.inside or not allowed[u.type] then return end
+        if target and not ai.can_hurt(u.type, target.type) then return end
+        local t = ai.tile(u.x,u.y)
+        if t and t.sea == sea then
+            free[#free+1], offered[uid] = uid, true
+        end
+    end
+    for _, name in ipairs(classes) do
+        if ai.class(name) then
+            allowed[name] = true
+            for _, uid in ipairs(ai.units{type=name,held="engine"}) do offer(uid) end
+        end
+    end
+    for _, group in ipairs(G.all(a)) do
+        if group.role == "fleet" or group.role == "army" and group.sea and not group.wonder_id
+                and (target or group.task == "defend" and not group.sub) then
+            for _, uid in ipairs(group.units) do offer(uid) end
+        end
+    end
+    if #free > 0 then
+        wing = wing or G.create(a, {task="defend",role=role,manual=true})
+        wing.objective, wing.water, wing.state = id, sea, "escort"
+        G.add(a, wing, free)
+        print(string.format("classic_lua embark.escort id=%d group=%d ships=%d role=%s",id,wing.id,#wing.units,role))
+    end
+    if wing then wing.recruit = now + 5000 end
+    return wing
+end
+
+function M.landing_cover(view, memory, g)
+    local a, now = memory.army, view.time
+    if not a then return end
+    local c, id = g and g.crossing, g and g.id
+    local L = c and not c.home and (c.L or c.approach)
+    local gun = L and L.blocker
+    if gun and c.flight and not c.L then
+        -- A lift by air keeps the original approach for fire support.
+        -- The convoy is not there to refresh its list of targets.
+        local known = false
+        for _, enemy in ipairs(ai.memory{buildings=true, armed=true, enemy=true}) do
+            if enemy.id == gun.id then known = true break end
+        end
+        if not known then L.blocker, gun = nil, nil end
+    end
+    local guns = landing_ships(a, "landing_guns", Lift.batteries, id, gun and L.sea, now, gun)
+    if guns then ARMY.coast.shoot(guns, gun, now) end
+    local sea = L and not Lift.submarines(L, now) and L.sea
+    local escort = landing_ships(a, "landing_cover", Lift.cruisers, id, sea, now)
+    if escort then ARMY.coast.guard(escort, L, now) end
+    return escort
+end
+-- Request a sortie only for a whole force the helicopters can
+-- actually deliver. Keep a second pair available for a long crossing.
+function M.landing_patrol(view, memory, g, zone, launch)
+    local a = memory.army
+    local wing = G.role(a, "landing_patrol")
+    if wing and (not g or wing.objective ~= g.id) then
+        G.disband(a, wing, true)
+        wing = nil
+    end
+    if not g then return end
+    local c = g.crossing
+    if wing and zone then ARMY.coast.patrol(wing, zone.x, zone.y, view.time) end
+    if not launch or not zone or c[launch] or view.time < (c.patrol_review or 0) then return end
+    c.patrol_review = view.time + 5000
+    local ready, based, flying = ARMY.ready_fighters(zone.x, zone.y)
+    if #ready ~= 2 then
+        if c.awaiting ~= #ready then
+            print(string.format("classic_lua embark.ready id=%d pair=%d based=%d flying=%d",
+                g.id, #ready, based or 0, flying or 0))
+            c.awaiting = #ready
+        end
+        return
+    end
+    wing = wing or G.create(a, {task="defend",role="landing_patrol",manual=true})
+    wing.objective, wing.state = g.id, "escort"
+    G.add(a, wing, ready)
+    if ARMY.coast.launch(ready, zone.x, zone.y) then
+        c[launch] = true
+        print(string.format("classic_lua embark.patrol id=%d flight=%s at=%d,%d", g.id, launch, zone.x, zone.y))
+    else
+        G.disband(a, wing, true)
+    end
+end
+
+-- A scout party should not occupy the transport a full army
+-- needs. Combine small groups only if they share an objective.
+function M.assemble_crossing(view, memory)
+    if not (memory.t and memory.t.island and memory.t.deathmatch) or view.era < ERA.atomic_modern then return end
+    view.embark = false
+    if not memory.army then return end
+    local active
+    for _,g in ipairs(G.all(memory.army)) do
+        if g.crossing and (g.crossing.L or g.crossing.flight) then active = g break end
+    end
+    local defend = Dispatch.home_under_attack(memory)
+    if active or defend then
+        if defend then
+            M.landing_cover(view, memory)
+            M.landing_patrol(view, memory)
+        else
+            M.landing_cover(view, memory, active)
+            local c = active.crossing
+            local f = c.flight
+            if f and not c.recalled and not f.stand_down and not c.air_done then
+                local moving = f.gap or f.state == "ready" or f.state == "fly"
+                    or f.aboard * 2 >= #f.ids
+                M.landing_patrol(view, memory, active, f.zone, moving and "relief")
+            else M.landing_patrol(view, memory) end
+        end
+        return
+    end
+    local pending, best, count = {}, nil, 0
+    for _, g in ipairs(G.all(memory.army)) do
+        if g.role == "army" and g.phase == "task" and g.task == "attack"
+                and g.crossing and not g.crossing.L and not g.sea and not g.air
+                and #g.units > 0 and g.mission ~= 3 then
+            local foot = Ferry.passengers(g.units)
+            local n = #foot
+            if n > 0 then
+                pending[#pending+1] = {group=g, n=n, foot=foot}
+                if n > count then best, count = g, n end
+            end
+        end
+    end
+    if count < 8 then
+        for _, entry in ipairs(pending) do
+            local g = entry.group
+            if g ~= best and g.enemy == best.enemy and g.x == best.x and g.y == best.y
+                    and #(g.slots or {}) == 0 and g.cx and best.cx
+                    and Navy.same_island(g.cx, g.cy, best.cx, best.cy) then
+                G.add(memory.army, best, g.units)
+                count = count + entry.n
+                print(string.format("classic_lua embark.join id=%d from=%d n=%d", best.id, g.id, count))
+                if count >= 8 then break end
+            end
+        end
+    elseif #pending > 1 then
+        -- An army too big for every available vessel must not
+        -- strand another complete force behind it.
+        local chosen, size = nil, 0
+        local ships, planes = ARMY.free_transports(memory), Navy.transports("air")
+        for _, entry in ipairs(pending) do
+            if entry.n >= 8 and entry.n > size then
+                local sea, air = Lift.routes(entry.foot, ships, planes, {sea=true, air=true})
+                if sea or air then chosen, size = entry.group, entry.n end
+            end
+        end
+        if chosen then best = chosen end
+    end
+    if count >= 8 then
+        M.choose_lift(view, memory, best, Ferry.passengers(best.units))
+    else
+        M.landing_cover(view, memory)
+        M.landing_patrol(view, memory)
+    end
+end
+
+-- Screen a single crossing before the loading orders go out.
+-- A survey lasts one decision. Later groups cannot reuse a route
+-- or the same empty hulls during the resurvey interval.
+function M.choose_lift(view, memory, g, foot)
+    local c = g.crossing
+    if not g.cx then c.delay = "position" return end
+    local N, route = Navy, Lift
+    if view.time < (c.resurvey or 0) then
+        M.landing_cover(view, memory, g)
+        return
+    end
+    c.resurvey = view.time + 3000
+    local ships, planes = ARMY.free_transports(memory), N.transports("air")
+    local L, failure = c.approach
+    if L then
+        local same = false
+        for _, s in ipairs(ships) do
+            if s.id == L.ships[1] then same = true break end
+        end
+        if not same or g.x ~= L.tx or g.y ~= L.ty then L, c.approach = nil, nil end
+    end
+    if not L and #ships > 0 then
+        L, failure = N.plan(g, foot, ships, {crossing=true})
+        if L then
+            L.t = view.time
+            c.approach = L
+        end
+    end
+    local available = {}
+    if L then
+        for _, s in ipairs(ships) do
+            local tile = ai.tile(s.x,s.y)
+            if tile and tile.sea == L.sea then available[#available+1] = s end
+        end
+        ARMY.coast.check(L, view.time, g.id)
+    end
+    local escort = M.landing_cover(view, memory, g)
+    local hull = available[1] and ai.unit(available[1].id)
+    local helo = planes[1] and ai.unit(planes[1].id)
+    local ship = hull and hull.type or "s10_atomic_age_transport"
+    local sky = helo and helo.type or "a_helicopterxprt12_chinook_transport_12"
+    local x, y
+    if L then
+        x, y = L.site_x, L.site_y
+    else
+        -- If the dock or the last hull was lost, a flight can still
+        -- land at an explored shore on the objective's island.
+        if #ships == 0 then Dispatch.needs(view).crossing = #foot end
+        if not helo then
+            local why = failure or "no_ships"
+            if c.delay ~= why then
+                print(string.format("classic_lua embark.wait id=%d n=%d ships=%d why=%s",g.id,#foot,#ships,why))
+            end
+            c.delay = why
+            return
+        end
+        x, y = N.beach(g)
+    end
+    if not x or not N.same_island(x, y, g.x, g.y) then c.delay = "no_beach" return end
+    local start = route.zone(g.cx, g.cy, view.town_x, view.town_y)
+    local dest = route.zone(x, y, g.x, g.y)
+    local status = route.survey(start, dest, ship, sky, L)
+    local wait = L and escort and escort.cover ~= #escort.units and view.time-L.t < 90000
+    local sea, air, short = route.routes(foot, available, planes, status)
+    -- Keep mixed landings on one beach. A full flight can look
+    -- beyond the convoy's shore before giving up the operation.
+    if not sea and not air and #planes > 0 and (status.aa or c.drop) then
+        local full = N.manifest(foot, planes, "air")
+        if #full.units == #foot then
+            if not c.drop and not c.sweep and view.time >= (c.drop_review or 0) then
+                c.drop_review = view.time + 15000
+                c.drop = route.air_beach(start, g, sky)
+                if c.drop then
+                    print(string.format("classic_lua embark.alternate id=%d avoid=%s from=%d,%d at=%d,%d",
+                        g.id, status.aa, x, y, c.drop.x, c.drop.y))
+                end
+            end
+            if c.drop then
+                local other = route.survey(start, c.drop, ship, sky)
+                if not other.aa then
+                    dest, x, y = c.drop, c.drop.x, c.drop.y
+                    status, wait = other, false
+                    status.sea = false
+                    if status.air then air, short = full, nil end
+                else
+                    c.drop = nil
+                end
+            end
+        end
+    end
+    local scout
+    if not status.aa and not air and not sea and #planes > 0 then
+        local _, potential = route.routes(foot, available, planes, {sea=status.sea,air=true})
+        if potential then scout = "sweep" end
+    end
+    M.landing_patrol(view, memory, g, dest, scout)
+    if air and c.sweep and not route.swept(status) then
+        wait = true
+    end
+    if short and short.missing > 0 then
+        if L then Dispatch.needs(view).crossing = short.missing end
+        if not status.aa then
+            local room = N.manifest(foot, planes, "air")
+            if room.excluded == 0 and room.missing > 0 then Dispatch.needs(view).airlift = room.missing end
+        end
+    end
+    local decision = (wait or scout and c.sweep) and "scout"
+        or air and (sea and "mixed" or "air") or sea and "sea" or "hold"
+    c.delay = wait and "scout" or status.gun and "blockade" or not L and "no_route"
+        or short and short.missing > 0 and "capacity" or "no_lift"
+    if decision ~= c.decision or c.threat ~= status.gun then
+        print(string.format("classic_lua embark.survey id=%d route=%s visible=%d cover=%d air=%s sea=%s craft=%d ships=%d fly=%d at=%d,%d",
+            g.id,decision,status.visible and 1 or 0,status.cover,status.aa or "-",status.gun or "-",
+            #planes,#available,air and #air.units or 0,x,y))
+        c.decision, c.threat = decision, status.gun
+    end
+    if wait or not (air or sea) then return end
+    view.embark = g.id
+    view.voyage = {air=air, sea=sea, home=start, zone=dest, air_type=sky, ship_type=ship}
+end
+
 function M.regroup(view, memory)
     if town_orders(view, memory) then M.review_columns(view, memory) end
+    M.assemble_crossing(view, memory)
     local returned = ARMY.update_groups(view, memory, M.column_ready)
     if returned then
         local a = memory.army

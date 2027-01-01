@@ -128,4 +128,49 @@ assert(not R.finish_drop(flight,{cover=0,visible=true}))
 assert(not R.finish_drop(flight,{cover=1,visible=false}))
 units[88].x=42
 assert(R.finish_drop(flight,{cover=0,visible=true}))
+
+-- Both transports must wait at home for replacement cover. A new
+-- threat, a home alert or a prolonged gap ends the whole attempt.
+flight, boat = trip()
+units[56].inside = 800
+assert(order(flight,boat) == "hold" and flight.gap and boat.hold == "airlift")
+flight.state = "ready"
+assert(order(flight,boat) == "hold" and boat.hold == "airlift")
+units[56].inside = nil
+assert(order(flight,boat) == "hold" and not flight.gap and not boat.hold)
+boat.state = "sail"
+assert(order(flight,boat) == "go")
+units[56].inside = 800
+flight, boat = trip()
+assert(order(flight,boat) == "hold")
+enemies = {{type="aa",x=50,y=20}}
+command, back = order(flight,boat)
+assert(command == "recall" and back)
+enemies = {}
+flight = trip()
+assert(order(flight) == "hold")
+now = now + 90000
+assert(order(flight) == "recall")
+units[56].inside = nil
+
+-- A submarine along the straight flight path is behind a peninsula.
+-- While loading, check the ship's actual course on every review.
+flight, boat = trip()
+boat.expedition, boat.water_x, boat.water_y = true, 49, 20
+ai.route = function(bx, by, wx, wy, options)
+    assert(bx == 11 and by == 20 and wx == 49 and wy == 20 and options.sea)
+    return {{11, 42}, {49, 42}}
+end
+enemies = {{type="sub", x=30, y=20}}
+assert(order(flight, boat) == "hold")
+flight.state = "ready"
+assert(order(flight, boat) == "hold" and not boat.hold)
+enemies = {{type="sub", x=30, y=42}}
+command, back = order(flight, boat)
+assert(command == "recall" and back and flight.warning == "sub")
+enemies = {}
+boat.blocker = {type="gun"}
+assert(R.channel(boat, "ship", now) == "gun")
+boat.blocker = nil
+assert(not R.channel(boat, "ship", now))
 print("Island route checks passed")

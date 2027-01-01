@@ -772,4 +772,15 @@ function M.escort(g, recs, mem, cands, view)
     if not towers then return crossing(g, now) end
 end
 
+-- During an island deathmatch only the troops already on the far
+-- shore need the battery formation. Leave the home defense alone.
+M.ashore = {
+    battery = function(g, ...)
+        if g.landing then return M.battery(g, ...) end
+    end,
+    escort = function(g, ...)
+        if g.landing then return M.escort(g, ...) end
+    end,
+}
+
 return M
