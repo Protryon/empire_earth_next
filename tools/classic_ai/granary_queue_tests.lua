@@ -75,6 +75,39 @@ local function step()
     return R.state(memory).needs.wood
 end
 
+-- The university is allowed to spend the wood held for the granary.
+-- Restart that reservation only after the build command succeeds.
+do
+    local function university(era, plot, queued, refused)
+        start(0, C.university)
+        local campus = memory.bm.q[3][1]
+        campus.x, campus.y = 55, 28
+        affordable = false
+        view.era, view.epoch = era, era
+        view.stock = {food=30, wood=70}
+        memory.civ = {plot=plot, plot_count=7, plot_until=view.time-1}
+        local prior, built = memory.civ.plot_until, ai.build
+        if refused then ai.build = function() return "refused", "cannot_place" end end
+        if queued then P.request_building(view, memory, C.granary) end
+        local now = view.time
+        step()
+        ai.build = built
+        assert((started == C.university) == (not refused))
+        assert(B.is_queued(memory, C.granary) == queued)
+        if era == ERA.copper and plot == C.granary and queued and not refused then
+            assert(memory.civ.plot_until == now + 90000)
+            assert(R.state(memory).needs.wood == 200, "do not reserve another granary")
+        else
+            assert(memory.civ.plot_until == prior)
+        end
+    end
+    university(ERA.copper, C.granary, true)
+    university(ERA.copper, C.granary, true, true)
+    university(ERA.copper, C.granary, false)
+    university(ERA.copper, C.farm, true)
+    university(ERA.bronze, C.granary, true)
+end
+
 for _, slots in ipairs({14, 16, 17}) do
     start(slots)
     assert(step() == 200 and #sites == 16 and R.site_budget_spent())

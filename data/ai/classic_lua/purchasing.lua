@@ -14,6 +14,7 @@ local C, RES, d2 = T.C, R.RES, R.d2
 local D = require("classic_lua.dispatch")
 local G = require("lib.groups")
 local P = {}
+local FIELD_BUDGET_MS = 90000
 
 -- Read this list top to bottom. The early rules can spend before the
 -- later ones, but every order sees the stock left by its predecessors.
@@ -3436,6 +3437,16 @@ local function start_building(view, memory, req, epoch_queue)
             if code ~= "ok" then return false, reason end
             if id and class == C.dock then
                 B.state(memory).last_dock = {id=id, x=x, y=y}
+            elseif class == C.university and view.era == ERA.copper then
+                -- The university could spend the granary's wood while
+                -- both were queued. Give that plot its usual share of
+                -- the timber after the university order succeeds.
+                local civ = memory.civ
+                if civ and civ.plot == C.granary and B.is_queued(memory, C.granary) then
+                    civ.plot_until = view.time + FIELD_BUDGET_MS
+                    print(string.format("classic_lua granary.funded fields=%d food=%d wood=%d",
+                        civ.plot_count, view.stock.food, view.stock.wood))
+                end
             end
             if claim then
                 print(string.format("classic_lua tower.claim id=%d mine=%d kind=%s patch=%d,%d site=%d,%d builder=%d",
@@ -5790,7 +5801,7 @@ local function next_plot(view, memory, civ)
             -- A blocked site or an unreachable builder cannot tie up
             -- the timber indefinitely. Only progress renews the hold.
             if previous ~= class or civ.plot_count ~= count then
-                civ.plot_until = view.time + 90000
+                civ.plot_until = view.time + FIELD_BUDGET_MS
                 civ.plot_count = count
             end
         end
