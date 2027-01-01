@@ -84,6 +84,23 @@ class WaveTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 waves.score(case, defense + data + launch + finish)
 
+    def test_strike_patrol_and_ship_approach_are_independent(self):
+        case = waves.Wave(3582, 50, "mixed", "strike", "cruisers", advance="ahead")
+        settings = case.settings()
+        self.assertEqual((settings["support"], settings["patrol"], settings["advance"]), (2, 1, "ahead"))
+        finish = self.finish.replace("deployed=4 escorts_lost=3 carrier_lost=1",
+                                     "deployed=2 escorts_lost=1 carrier_lost=0")
+        reach = message("arrival ms=46000")
+        self.assertEqual(waves.score(case, self.ready + reach + finish)["arrival"], 46000)
+        self.assertEqual(waves.score(case, self.ready + finish)["arrival"], 0)
+        for incomplete in (message("defense ready"), self.ready + reach*2, self.ready + reach.replace("46000", "-1")):
+            with self.assertRaises(ValueError):
+                waves.score(case, incomplete + finish)
+        solo = waves.Wave(3582, 50, "sea", "strike", "cruiser")
+        self.assertEqual(solo.settings()["support"], 1)
+        with self.assertRaises(ValueError):
+            waves.score(solo, self.ready + reach + finish.replace("deployed=2", "deployed=1"))
+
     def test_inconsistent_results(self):
         for trace in (self.finish*2, "next.error\n" + self.finish, self.finish.replace("lost=3 ", "lost=5 "),
                       self.finish.replace("assembled=40", "assembled=49"),

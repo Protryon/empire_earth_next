@@ -217,3 +217,59 @@ waves spotter --seeds 3550 3551 3552 3553 3554 3555 3556 3557 3558 3559 3560 356
 waves check_early --seeds 3570 3571 3572 3573 3574 3575 3576 3577 3578 3579 3580 3581 --sizes 14 --routes sea --defenses digital --cover trident pair
 waves check_spotter --seeds 3570 3571 3572 3573 3574 3575 3576 3577 3578 3579 3580 3581 --sizes 14 --routes sea --defenses digital --cover trident pair --confirm --spotter
 ```
+
+## Strike aircraft can sink the transports
+
+[Crossings with strike fighters](results/classic_pace_island_strike.csv)
+
+In a Modern island game on 48517, two enemy stealth fighters sank
+the two transports of an assault that set out with sixteen passengers.
+The F-15 test misses this danger. When planning a naval route, check
+whether the actual aircraft can hit loaded ships. When both routes
+are exposed, prepare anti-aircraft cover before launching either one.
+
+The defender paid to train three stealth fighters at a working airport.
+They began patrolling 30 seconds before boarding. The attacker had
+50 tanks and the same three transport options as in the F-15 trials.
+Nine of ten maps had usable beaches. Each entry counts tanks alive
+on the destination island out of 450 across the same nine maps.
+
+| Cruiser placement | Sea | Air | Mixed |
+| --- | ---: | ---: | ---: |
+| None | 366 | 418 | 348 |
+| One off the beach | 443 | 449 | 442 |
+| Two off the beach | 450 | 450 | 450 |
+| Two from home, at boarding | 429 | 431 | 419 |
+| Two from home, from the outset | 436 | 449 | 450 |
+
+In the single-cruiser runs the escorts lost 22 of 27 ships. In the
+two-cruiser beach runs all 54 cruisers and every transport survived.
+This concentration of fire also mattered for reusing the fleet.
+
+The last two rows include sailing to the fight. With the early order
+the pair reached the vicinity of the beach before boarding in nine of
+nine helicopter games and four of nine each with naval or mixed lifts.
+An early order does not guarantee coverage. On 3589 a sea landing
+still lost two ships with fourteen passengers. Check live positions,
+the threat along the route and the destination before committing.
+
+The test isolates strike aircraft. Submarines and shore batteries would
+have a chance to kill the cruisers before the transports leave. The
+fixture pays for the defending patrol and for any carrier fighters,
+places the escort vessels, and supplies the same passengers. These
+results motivate testing a two-cruiser purchase and earlier dispatch
+in full games.
+
+Use the `waves` function above. The table retains all 15 skips for
+3590. In the travel cases, `arrival` is the first game time in
+milliseconds with all assigned cruisers simultaneously within eight
+tiles of the landing point. A zero means that was never observed or
+the ships started off the beach. The three smaller development maps
+use fourteen tanks and include carrier fighters.
+
+```sh
+waves strike_development --seeds 3501 3506 3516 --sizes 14 --routes sea air mixed --defenses strike --cover none cruisers carrier
+waves strike_beach --seeds 3582 3583 3584 3585 3586 3587 3588 3589 3590 3591 --sizes 50 --defenses strike --cover none cruiser cruisers --routes sea air mixed
+waves strike_together --seeds 3582 3583 3584 3585 3586 3587 3588 3589 3590 3591 --sizes 50 --defenses strike --cover cruisers --routes sea air mixed --advance together
+waves strike_ahead --seeds 3582 3583 3584 3585 3586 3587 3588 3589 3590 3591 --sizes 50 --defenses strike --cover cruisers --routes sea air mixed --advance ahead
+```

@@ -17,12 +17,14 @@ import run
 # interceptors. Other hardware is placed by the fixture. This measures
 # the crossing, including the loss of the vehicles, not production time.
 ROUTES = ("sea", "air", "mixed")
+PATROL = {"fighters", "strike"}
 DEFENSES = {
     "none": ("none", 0),
     "tower": ("b_guard_tower_ww1", 1),
     "digital": ("b_guard_tower_digital", 1),
     "guns": ("b_aa10_gun_88mm", 3),
     "fighters": ("a_fighter12_f_15", 3),
+    "strike": ("a_strafe_fighter12_stealth_fighter", 3),
     "subs": ("s12_nautilus_submarine", 2),
     "battleships": ("s11_bismarck_battleship", 2),
 }
@@ -33,12 +35,13 @@ COVER = {
     "trident": ("s12_trident_submarine", 1),
     "pair": ("s12_trident_submarine", 2),
     "cruisers": ("s10_cruiser", 2),
+    "cruiser": ("s10_cruiser", 1),
     "carrier": ("a_carrierfighter12_f_14", 5),
 }
 METRICS = ("ms first peak last halfway landed assembled lost home other aboard "
            "ships_lost aircraft_lost deployed escorts_lost carrier_lost").split()
 COLUMNS = ["seed", "version", "n", "route", "defense", "cover", "ships", "aircraft", "result",
-           "wait", "cleared", "release", "probe", "scout_lost",
+           "wait", "cleared", "release", "probe", "scout_lost", "advance", "arrival",
            "sea", "air", *METRICS]
 
 
@@ -53,6 +56,7 @@ class Wave:
     preparation: int = 0
     confirm: bool = False
     spotter: bool = False
+    advance: str = "beach"
     guard_upgrades = True
     gun_levels = range_trial = False
     epoch = 11
@@ -63,7 +67,7 @@ class Wave:
 
     @property
     def wait(self):
-        return self.preparation + (170 if self.defense == "fighters" or self.cover == "carrier" else 11)
+        return self.preparation + (170 if self.defense in PATROL or self.cover == "carrier" else 11)
 
     @property
     def method(self):
@@ -80,7 +84,8 @@ class Wave:
         return dict(version=self.version, n=self.n, by_sea=by_sea, vessels=(by_sea + 6) // 7,
                     hulls=(self.n - by_sea + 4) // 5, defense=self.defense, defender=defender,
                     batteries=batteries, cover=self.cover, escort=escort, support=support,
-                    wait=self.wait * 1000, confirm=int(self.confirm), spotter=int(self.spotter))
+                    wait=self.wait * 1000, confirm=int(self.confirm), spotter=int(self.spotter),
+                    patrol=int(self.defense in PATROL), advance=self.advance)
 
 
 def score(case, trace):
@@ -95,7 +100,7 @@ def score(case, trace):
         return dict(row, result="no_pair")
     if case.defense != "none" and "defense ready" not in logs:
         raise ValueError("defenders missing")
-    if case.defense == "fighters" and "patrol ready" not in logs:
+    if case.defense in PATROL and "patrol ready" not in logs:
         raise ValueError("interceptors never left the airfield")
     finish = [msg for msg in logs if msg.startswith("finish ")]
     if len(finish) != 1:
@@ -133,7 +138,11 @@ def score(case, trace):
     scout = [int(msg.partition("live=")[2]) for msg in logs if msg.startswith("scout ")]
     if len(probes) > int(case.spotter) or len(scout) != int(case.spotter) or sum(scout) not in (0, 1):
         raise ValueError("inconsistent spotter counts")
+    arrival = [int(msg.partition("ms=")[2]) for msg in logs if msg.startswith("arrival ")]
+    if len(arrival) > 1 or (arrival and (case.advance == "beach" or arrival[0] < 1)):
+        raise ValueError("invalid cruiser arrival")
     return dict(row, result=fields["result"], sea=fields["sea"], air=fields["air"],
+                advance=case.advance, arrival=arrival[0] if arrival else 0,
                 probe=probes[0] if probes else 0, scout_lost=int(case.spotter) - sum(scout),
                 wait=wait, cleared=cleared[0] if cleared else 0, release=release, **data)
 
@@ -162,6 +171,8 @@ def main():
     parser.add_argument("--preparation", type=int, default=0, help="extra seconds of support before boarding")
     parser.add_argument("--confirm", action="store_true", help="wait until the attacker sees the tower is gone")
     parser.add_argument("--spotter", action="store_true", help="send a scout after the guns stop firing")
+    parser.add_argument("--advance", choices=("beach", "together", "ahead"), default="beach",
+                        help="place cruisers off the beach or send them from home at boarding or at startup")
     args = parser.parse_args()
     fields = (args.seeds, args.sizes, args.routes, args.defenses, args.cover)
     if any(len(set(values)) != len(values) for values in fields):
@@ -175,7 +186,10 @@ def main():
         parser.error("confirmation requires a tower and support")
     if args.spotter and not args.confirm:
         parser.error("a spotter requires --confirm")
-    cases = [Wave(*values, preparation=args.preparation, confirm=args.confirm, spotter=args.spotter)
+    if args.advance != "beach" and set(args.cover) - {"cruiser", "cruisers"}:
+        parser.error("the approach test needs cruiser cover")
+    cases = [Wave(*values, preparation=args.preparation, confirm=args.confirm, spotter=args.spotter,
+                  advance=args.advance)
              for values in product(*fields, versions)]
     out = args.out.resolve()
     files = controller(args.prior_navy)

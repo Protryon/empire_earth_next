@@ -33,7 +33,7 @@ local function deploy(m)
     for i = 0, spec.hulls-1 do map.put(a, LIFT, -1-i//5, i%5-2) end
     map.put(b, "domestic_wolf", -3, 0)
     for i = 0, spec.n-1 do map.put(a, TANK, -3-(i//5)%4, i%5-2) end
-    if spec.defense == "fighters" then
+    if spec.patrol == 1 then
         assert(ai.test_spawn(AIRPORT, b.x-7*b.dx, b.y-7*b.dy, 2), AIRPORT)
     else
         local sea = spec.defense == "subs" or spec.defense == "battleships"
@@ -50,6 +50,10 @@ local function deploy(m)
     elseif spec.cover == "flank" then
         map.put(b, spec.escort, 5, 6)
         map.put(b, spec.escort, 5, -6)
+    elseif spec.advance ~= "beach" then
+        for i = 1, spec.support do map.put(a, spec.escort, 1, i == 1 and 1 or -1) end
+    elseif spec.cover == "cruiser" then
+        map.put(b, spec.escort, 2, 1)
     elseif spec.cover ~= "none" then
         map.put(b, spec.escort, 2, 1)
         map.put(b, spec.escort, 2, -1)
@@ -67,7 +71,7 @@ end
 -- in the air without a home would disable their return flight.
 local function defend(now, m)
     if spec.defense == "none" then return end
-    if spec.defense == "fighters" and not m.training then
+    if spec.patrol == 1 and not m.training then
         local base = ai.units{type=AIRPORT}[1]
         if not base then return end
         train(base, spec.defender, spec.batteries)
@@ -78,12 +82,16 @@ local function defend(now, m)
         m.present = true
         print("wave.defense ready")
     end
-    if spec.defense == "fighters" and now >= spec.wait and not m.patrol and #ids == spec.batteries then
+    -- Strike aircraft can already sortie against a carrier offshore
+    -- while the convoy is loading. Marshal before that engagement.
+    local launch = spec.defense == "strike" and spec.wait - 30000 or spec.wait
+    if spec.patrol == 1 and not m.patrol and now >= launch and #ids == spec.batteries then
         local b = map.site(2, 1)
         assert(ai.move(ids, b.x, b.y, {forced=true}) == "ok")
         m.patrol = true
         print("wave.patrol ready")
     end
+    if spec.defense == "strike" and not m.patrol then return end
     if m.present and #ids == 0 and not m.destroyed then
         m.destroyed = now
         print("wave.defense cleared ms=" .. now)
@@ -100,6 +108,22 @@ local function defend(now, m)
             break
         end
     end
+end
+
+local function approach(now, m, ids)
+    if spec.advance == "beach" then return end
+    local b = m.b
+    if not m.sortie and (spec.advance == "ahead" or now >= spec.wait) then
+        assert(ai.move(ids, b.x + b.dx * 2, b.y + b.dy * 2, {forced=true}) == "ok")
+        m.sortie = true
+    end
+    if m.arrival or #ids < spec.support then return end
+    for _, id in ipairs(ids) do
+        local u = ai.unit(id)
+        if not u or (u.x - b.x)^2 + (u.y - b.y)^2 > 8^2 then return end
+    end
+    m.arrival = now
+    print("wave.arrival ms=" .. now)
 end
 
 local function support(now, m)
@@ -140,6 +164,7 @@ local function support(now, m)
         end
     end
     if #ids == 0 then return end
+    approach(now, m, ids)
     if spec.cover == "carrier" and not m.sortie and now >= spec.wait - 25000 then
         ai.move(ids, m.b.x, m.b.y, {forced=true})
         m.sortie = true
