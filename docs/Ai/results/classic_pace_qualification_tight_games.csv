@@ -1,0 +1,5 @@
+pilot,previous,current,seed,seat,base,test,through,checks,records,first,all_match,mark,replaced,age,previous_ms,current_ms,previous_result,current_result,previous_winner,current_winner,cause,first_age,trigger
+nook0506,844b774adb,334b9b0094,60910,1,return1641,quicknook0506,11480486,10972,22664,9366812,0,9311408,1,6,11681411,11480486,game-end,game-end,2,2,sol.replace,6,9311408
+nook0506,844b774adb,334b9b0094,60924,1,return1641,quicknook0506,13140041,10119,17690,8637326,0,8538830,1,6,17131692,13140041,game-end,time-cap,2,,sol.replace,6,8538830
+tight0506,a2c3e6b0c6,4b655e7445,61709,2,array2127,quicktight0506,13920656,9407,11984,8028395,0,8003771,3,6,18000252,13920656,time-cap,time-cap,,,sol.replace,6,8003771
+tight0506,a2c3e6b0c6,4b655e7445,61714,1,array2127,quicktight0506,12215786,10252,15504,8751212,0,8637326,1,5,12215786,12824546,game-end,game-end,2,2,sol.replace,5,8637326

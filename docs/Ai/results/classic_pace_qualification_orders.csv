@@ -1,0 +1,883 @@
+pilot,seed,seat,policy,ms,command
+replace0458,60910,1,previous,9305423,epoch to=6
+replace0458,60910,1,previous,9306278,build.queue b_dock e=1
+replace0458,60910,1,previous,9306278,build.queue b_dock e=1
+replace0458,60910,1,previous,9308330,build.start b_dock
+replace0458,60910,1,previous,9366812,build.start b_guard_tower_middle
+replace0458,60910,1,previous,9387332,build.queue b_guard_tower_middle e=5
+replace0458,60910,1,previous,9450944,build.queue b_siege_factory e=3
+replace0458,60910,1,previous,9936242,build.start b_siege_factory
+replace0458,60910,1,previous,9939320,build.start b_priest_tower
+replace0458,60910,1,previous,9942398,build.start b_university
+replace0458,60910,1,previous,9945476,build.start b_stable
+replace0458,60910,1,previous,9948554,build.start b_guard_tower_middle
+replace0458,60910,1,previous,9959840,build.queue b_guard_tower_middle e=5
+replace0458,60910,1,previous,9959840,build.queue b_university e=2
+replace0458,60910,1,previous,9959840,build.queue b_priest_tower e=0
+replace0458,60910,1,previous,9976256,build.start b_university
+replace0458,60910,1,previous,9991646,build.queue b_university e=2
+replace0458,60910,1,previous,9998828,epoch.advance from=6 to=7 t=9998
+replace0458,60910,1,previous,10214288,build.queue b_stable e=2
+replace0458,60910,1,previous,10277900,build.queue b_siege_factory e=3
+replace0458,60910,1,previous,10622636,build.drop b_university reason=no_builder
+replace0458,60910,1,previous,10627766,build.queue b_university e=2
+replace0458,60910,1,previous,10628792,build.drop b_university reason=no_builder
+replace0458,60910,1,previous,10659572,build.queue b_university e=2
+replace0458,60910,1,previous,10665728,build.queue b_settlement e=0
+replace0458,60910,1,previous,10668806,build.start b_settlement
+replace0458,60910,1,previous,10671884,build.start b_stable
+replace0458,60910,1,previous,10754990,build.start b_university
+replace0458,60910,1,previous,10754990,build.queue b_university e=2
+replace0458,60910,1,previous,10927358,build.drop b_priest_tower reason=no_builder
+replace0458,60910,1,previous,10941722,build.queue b_granary e=2
+replace0458,60910,1,previous,10942748,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,10945826,build.drop b_university reason=no_builder
+replace0458,60910,1,previous,10945826,build.queue b_priest_tower e=0
+replace0458,60910,1,previous,10948904,build.drop b_priest_tower reason=no_builder
+replace0458,60910,1,previous,10957112,build.queue b_granary e=2
+replace0458,60910,1,previous,10958138,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,10972502,build.queue b_granary e=2
+replace0458,60910,1,previous,10973528,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,10977632,build.queue b_university e=2
+replace0458,60910,1,previous,10977632,build.queue b_priest_tower e=0
+replace0458,60910,1,previous,10979684,build.drop b_priest_tower reason=no_builder
+replace0458,60910,1,previous,10982762,build.drop b_university reason=no_builder
+replace0458,60910,1,previous,10987892,build.queue b_granary e=2
+replace0458,60910,1,previous,10988918,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,11003282,build.queue b_granary e=2
+replace0458,60910,1,previous,11004308,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,11009438,build.queue b_university e=2
+replace0458,60910,1,previous,11010464,build.drop b_university reason=no_builder
+replace0458,60910,1,previous,11018672,build.queue b_granary e=2
+replace0458,60910,1,previous,11019698,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,11034062,build.queue b_granary e=2
+replace0458,60910,1,previous,11035088,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,11041244,build.queue b_temple e=0
+replace0458,60910,1,previous,11041244,build.queue b_university e=2
+replace0458,60910,1,previous,11044322,build.drop b_temple reason=no_builder
+replace0458,60910,1,previous,11047400,build.drop b_university reason=no_builder
+replace0458,60910,1,previous,11049452,build.queue b_granary e=2
+replace0458,60910,1,previous,11050478,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,11064842,build.queue b_granary e=2
+replace0458,60910,1,previous,11065868,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,11073050,build.queue b_temple e=0
+replace0458,60910,1,previous,11075102,build.drop b_temple reason=no_builder
+replace0458,60910,1,previous,11080232,build.queue b_granary e=2
+replace0458,60910,1,previous,11081258,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,11095622,build.queue b_granary e=2
+replace0458,60910,1,previous,11096648,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,11097674,build.queue b_house e=0
+replace0458,60910,1,previous,11099726,build.drop b_house reason=no_builder
+replace0458,60910,1,previous,11104856,build.queue b_temple e=0
+replace0458,60910,1,previous,11104856,build.queue b_university e=2
+replace0458,60910,1,previous,11105882,build.drop b_temple reason=no_builder
+replace0458,60910,1,previous,11108960,build.drop b_university reason=no_builder
+replace0458,60910,1,previous,11111012,build.queue b_granary e=2
+replace0458,60910,1,previous,11112038,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,11117168,build.queue b_settlement e=0
+replace0458,60910,1,previous,11126402,build.queue b_granary e=2
+replace0458,60910,1,previous,11127428,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,11136662,build.queue b_temple e=0
+replace0458,60910,1,previous,11136662,build.queue b_university e=2
+replace0458,60910,1,previous,11139740,build.drop b_temple reason=no_builder
+replace0458,60910,1,previous,11141792,build.queue b_granary e=2
+replace0458,60910,1,previous,11142818,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,11145896,build.drop b_university reason=no_builder
+replace0458,60910,1,previous,11152052,build.start b_settlement
+replace0458,60910,1,previous,11157182,build.queue b_granary e=2
+replace0458,60910,1,previous,11157182,build.queue b_house e=0
+replace0458,60910,1,previous,11158208,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,11161286,build.drop b_house reason=no_builder
+replace0458,60910,1,previous,11164364,build.start b_guard_tower_middle
+replace0458,60910,1,previous,11168468,build.queue b_temple e=0
+replace0458,60910,1,previous,11168468,build.queue b_guard_tower_middle e=5
+replace0458,60910,1,previous,11168468,build.queue b_university e=2
+replace0458,60910,1,previous,11170520,build.drop b_temple reason=no_builder
+replace0458,60910,1,previous,11172572,build.queue b_granary e=2
+replace0458,60910,1,previous,11173598,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,11176676,build.drop b_university reason=no_builder
+replace0458,60910,1,previous,11187962,build.queue b_granary e=2
+replace0458,60910,1,previous,11188988,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,11200274,build.queue b_temple e=0
+replace0458,60910,1,previous,11200274,build.queue b_university e=2
+replace0458,60910,1,previous,11201300,build.drop b_temple reason=no_builder
+replace0458,60910,1,previous,11203352,build.queue b_granary e=2
+replace0458,60910,1,previous,11204378,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,11207456,build.drop b_university reason=no_builder
+replace0458,60910,1,previous,11218742,build.queue b_granary e=2
+replace0458,60910,1,previous,11219768,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,11232080,build.queue b_temple e=0
+replace0458,60910,1,previous,11232080,build.queue b_university e=2
+replace0458,60910,1,previous,11234132,build.queue b_granary e=2
+replace0458,60910,1,previous,11235158,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,11238236,build.drop b_temple reason=no_builder
+replace0458,60910,1,previous,11241314,build.drop b_university reason=no_builder
+replace0458,60910,1,previous,11249522,build.queue b_granary e=2
+replace0458,60910,1,previous,11250548,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,11263886,build.queue b_temple e=0
+replace0458,60910,1,previous,11263886,build.queue b_university e=2
+replace0458,60910,1,previous,11264912,build.queue b_granary e=2
+replace0458,60910,1,previous,11265938,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,11269016,build.start b_temple
+replace0458,60910,1,previous,11272094,build.start b_university
+replace0458,60910,1,previous,11275172,build.start b_siege_factory
+replace0458,60910,1,previous,11276198,build.queue b_house e=0
+replace0458,60910,1,previous,11278250,build.drop b_house reason=no_builder
+replace0458,60910,1,previous,11280302,build.queue b_granary e=2
+replace0458,60910,1,previous,11295692,build.queue b_university e=2
+replace0458,60910,1,previous,11297744,build.queue b_barracks e=0
+replace0458,60910,1,previous,11302874,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,11311082,build.queue b_granary e=2
+replace0458,60910,1,previous,11312108,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,11326472,build.queue b_granary e=2
+replace0458,60910,1,previous,11327498,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,11327498,build.queue b_archery_range e=1
+replace0458,60910,1,previous,11327498,build.queue b_hospital e=2
+replace0458,60910,1,previous,11335706,build.queue b_house e=0
+replace0458,60910,1,previous,11341862,build.queue b_granary e=2
+replace0458,60910,1,previous,11342888,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,11345966,build.drop b_house reason=no_builder
+replace0458,60910,1,previous,11357252,build.queue b_granary e=2
+replace0458,60910,1,previous,11358278,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,11372642,build.queue b_granary e=2
+replace0458,60910,1,previous,11373668,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,11388032,build.queue b_granary e=2
+replace0458,60910,1,previous,11389058,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,11403422,build.queue b_granary e=2
+replace0458,60910,1,previous,11404448,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,11418812,build.queue b_granary e=2
+replace0458,60910,1,previous,11419838,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,11434202,build.queue b_granary e=2
+replace0458,60910,1,previous,11435228,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,11441384,build.start b_guard_tower_middle
+replace0458,60910,1,previous,11449592,build.queue b_granary e=2
+replace0458,60910,1,previous,11450618,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,11453696,build.drop b_university reason=no_builder
+replace0458,60910,1,previous,11454722,build.queue b_guard_tower_middle e=5
+replace0458,60910,1,previous,11454722,build.queue b_house e=0
+replace0458,60910,1,previous,11456774,build.drop b_house reason=no_builder
+replace0458,60910,1,previous,11464982,build.queue b_granary e=2
+replace0458,60910,1,previous,11466008,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,11475242,build.drop b_hospital reason=no_builder
+replace0458,60910,1,previous,11480372,build.queue b_granary e=2
+replace0458,60910,1,previous,11481398,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,11486528,build.queue b_hospital e=2
+replace0458,60910,1,previous,11486528,build.queue b_siege_factory e=3
+replace0458,60910,1,previous,11493710,build.drop b_hospital reason=no_builder
+replace0458,60910,1,previous,11495762,build.queue b_granary e=2
+replace0458,60910,1,previous,11496788,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,11511152,build.queue b_granary e=2
+replace0458,60910,1,previous,11512178,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,11514230,build.queue b_house e=0
+replace0458,60910,1,previous,11515256,build.drop b_house reason=no_builder
+replace0458,60910,1,previous,11518334,build.queue b_hospital e=2
+replace0458,60910,1,previous,11524490,build.drop b_hospital reason=no_builder
+replace0458,60910,1,previous,11526542,build.queue b_granary e=2
+replace0458,60910,1,previous,11527568,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,11541932,build.queue b_granary e=2
+replace0458,60910,1,previous,11542958,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,11550140,build.queue b_university e=2
+replace0458,60910,1,previous,11550140,build.queue b_hospital e=2
+replace0458,60910,1,previous,11552192,build.drop b_university reason=no_builder
+replace0458,60910,1,previous,11555270,build.drop b_hospital reason=no_builder
+replace0458,60910,1,previous,11557322,build.queue b_granary e=2
+replace0458,60910,1,previous,11557322,build.queue b_capitol e=0
+replace0458,60910,1,previous,11558348,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,11572712,build.queue b_granary e=2
+replace0458,60910,1,previous,11573738,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,11581946,build.queue b_temple e=0
+replace0458,60910,1,previous,11581946,build.queue b_university e=2
+replace0458,60910,1,previous,11581946,build.queue b_hospital e=2
+replace0458,60910,1,previous,11582972,build.drop b_university reason=no_builder
+replace0458,60910,1,previous,11586050,build.drop b_temple reason=no_builder
+replace0458,60910,1,previous,11588102,build.queue b_granary e=2
+replace0458,60910,1,previous,11589128,build.drop b_granary reason=no_builder
+replace0458,60910,1,previous,11598362,build.start b_archery_range
+replace0458,60910,1,previous,11603492,build.queue b_granary e=2
+replace0458,60910,1,previous,11613752,build.queue b_temple e=0
+replace0458,60910,1,previous,11613752,build.queue b_university e=2
+replace0458,60910,1,current,9305423,epoch to=6
+replace0458,60910,1,current,9306278,build.queue b_dock e=1
+replace0458,60910,1,current,9306278,build.queue b_dock e=1
+replace0458,60910,1,current,9308330,build.start b_dock
+replace0458,60910,1,current,9311408,build.drop b_dock reason=no_qualifying_plot
+replace0458,60910,1,current,9324746,sol none epoch=6 n=1 budget=1 after=1075
+replace0458,60910,1,current,9356552,sol none epoch=6 n=1 budget=1 after=3056
+replace0458,60910,1,current,9388358,sol none epoch=6 n=1 budget=1 after=3072
+replace0458,60910,1,current,9420164,sol none epoch=6 n=1 budget=1 after=1071
+replace0458,60910,1,current,9450944,build.queue b_siege_factory e=3
+replace0458,60910,1,current,9451970,sol none epoch=6 n=1 budget=1 after=3014
+replace0458,60910,1,current,9474542,build.start b_guard_tower_middle
+replace0458,60910,1,current,9482750,build.queue b_guard_tower_middle e=5
+replace0458,60910,1,current,9483776,sol none epoch=6 n=1 budget=1 after=3056
+replace0458,60910,1,current,9515582,sol none epoch=6 n=1 budget=1 after=1071
+replace0458,60910,1,current,9547388,sol none epoch=6 n=1 budget=1 after=3014
+replace0458,60910,1,current,9579194,sol none epoch=6 n=1 budget=1 after=3056
+replace0458,60910,1,current,9611000,sol none epoch=6 n=1 budget=1 after=1071
+replace0458,60910,1,current,9642806,sol none epoch=6 n=1 budget=1 after=3014
+replace0458,60910,1,current,9674612,sol none epoch=6 n=1 budget=1 after=3056
+replace0458,60910,1,current,9706418,sol none epoch=6 n=1 budget=1 after=1071
+replace0458,60910,1,current,9738224,sol none epoch=6 n=1 budget=1 after=3014
+replace0458,60910,1,current,9770030,sol none epoch=6 n=1 budget=1 after=3056
+replace0458,60910,1,current,9801836,sol none epoch=6 n=1 budget=1 after=1071
+replace0458,60910,1,current,9833642,sol none epoch=6 n=1 budget=1 after=3014
+replace0458,60910,1,current,9865448,sol none epoch=6 n=1 budget=1 after=3056
+replace0458,60910,1,current,9897254,build.queue b_fortress e=2
+replace0458,60910,1,current,9897254,sol retry epoch=6 n=1
+replace0458,60910,1,current,9988568,build.start b_priest_tower
+replace0458,60910,1,current,9991646,build.start b_fortress
+replace0458,60910,1,current,9991646,build.queue b_priest_tower e=0
+replace0458,60910,1,current,10000880,build.start b_siege_factory
+replace0458,60910,1,current,10034738,build.start b_university
+replace0458,60910,1,current,10055258,build.queue b_university e=2
+replace0458,60910,1,current,10061414,epoch.advance from=6 to=7 t=10061
+replace0458,60910,1,current,10117844,build.start b_stable
+replace0458,60910,1,current,10132208,build.queue b_settlement e=0
+replace0458,60910,1,current,10136312,build.start b_settlement
+replace0458,60910,1,current,10256354,build.start b_university
+replace0458,60910,1,current,10259432,build.start b_guard_tower_middle
+replace0458,60910,1,current,10277900,build.queue b_guard_tower_middle e=5
+replace0458,60910,1,current,10277900,build.queue b_university e=2
+replace0458,60910,1,current,10280978,build.start b_university
+replace0458,60910,1,current,10309706,build.queue b_university e=2
+replace0458,60910,1,current,10309706,build.queue b_stable e=2
+replace0458,60910,1,current,10311758,build.start b_university
+replace0458,60910,1,current,10341512,build.queue b_university e=2
+replace0458,60910,1,current,10850408,build.queue b_temple e=0
+replace0458,60910,1,current,11042270,build.queue b_house e=0
+replace0458,60910,1,current,11044322,build.drop b_house reason=no_builder
+replace0458,60910,1,current,11101778,build.queue b_house e=0
+replace0458,60910,1,current,11102804,build.start b_house
+replace0458,60910,1,current,11104856,build.queue b_siege_factory e=3
+replace0458,60910,1,current,11172572,build.queue b_granary e=2
+replace0458,60910,1,current,11173598,build.drop b_granary reason=no_builder
+replace0458,60910,1,current,11187962,build.queue b_granary e=2
+replace0458,60910,1,current,11188988,build.drop b_granary reason=no_builder
+replace0458,60910,1,current,11200274,build.queue b_hospital e=2
+replace0458,60910,1,current,11203352,build.queue b_granary e=2
+replace0458,60910,1,current,11204378,build.drop b_granary reason=no_builder
+replace0458,60910,1,current,11218742,build.queue b_granary e=2
+replace0458,60910,1,current,11219768,build.drop b_granary reason=no_builder
+replace0458,60910,1,current,11220794,build.queue b_house e=0
+replace0458,60910,1,current,11222846,build.drop b_house reason=no_builder
+replace0458,60910,1,current,11234132,build.queue b_granary e=2
+replace0458,60910,1,current,11235158,build.drop b_granary reason=no_builder
+replace0458,60910,1,current,11249522,build.queue b_granary e=2
+replace0458,60910,1,current,11250548,build.drop b_granary reason=no_builder
+replace0458,60910,1,current,11253626,build.drop b_priest_tower reason=no_builder
+replace0458,60910,1,current,11263886,build.queue b_priest_tower e=0
+replace0458,60910,1,current,11264912,build.queue b_granary e=2
+replace0458,60910,1,current,11265938,build.drop b_granary reason=no_builder
+replace0458,60910,1,current,11269016,build.drop b_priest_tower reason=no_builder
+replace0458,60910,1,current,11280302,build.queue b_granary e=2
+replace0458,60910,1,current,11280302,build.queue b_house e=0
+replace0458,60910,1,current,11281328,build.drop b_granary reason=no_builder
+replace0458,60910,1,current,11284406,build.drop b_house reason=no_builder
+replace0458,60910,1,current,11295692,build.queue b_granary e=2
+replace0458,60910,1,current,11295692,build.queue b_priest_tower e=0
+replace0458,60910,1,current,11296718,build.drop b_granary reason=no_builder
+replace0458,60910,1,current,11299796,build.drop b_priest_tower reason=no_builder
+replace0458,60910,1,current,11311082,build.queue b_granary e=2
+replace0458,60910,1,current,11312108,build.drop b_granary reason=no_builder
+replace0458,60910,1,current,11324420,build.start b_siege_factory
+replace0458,60910,1,current,11326472,build.queue b_granary e=2
+replace0458,60910,1,current,11327498,build.drop b_granary reason=no_builder
+replace0458,60910,1,current,11327498,build.queue b_priest_tower e=0
+replace0458,60910,1,current,11330576,build.drop b_priest_tower reason=no_builder
+replace0458,60910,1,current,11341862,build.queue b_granary e=2
+replace0458,60910,1,current,11342888,build.drop b_granary reason=no_builder
+replace0458,60910,1,current,11357252,build.queue b_granary e=2
+replace0458,60910,1,current,11358278,build.drop b_granary reason=no_builder
+replace0458,60910,1,current,11359304,build.queue b_priest_tower e=0
+replace0458,60910,1,current,11361356,build.drop b_priest_tower reason=no_builder
+replace0458,60910,1,current,11372642,build.queue b_granary e=2
+replace0458,60910,1,current,11373668,build.drop b_granary reason=no_builder
+replace0458,60910,1,current,11388032,build.queue b_granary e=2
+replace0458,60910,1,current,11389058,build.drop b_granary reason=no_builder
+replace0458,60910,1,current,11391110,build.queue b_priest_tower e=0
+replace0458,60910,1,current,11392136,build.drop b_priest_tower reason=no_builder
+replace0458,60910,1,current,11399318,build.queue b_house e=0
+replace0458,60910,1,current,11401370,build.drop b_house reason=no_builder
+replace0458,60910,1,current,11403422,build.queue b_granary e=2
+replace0458,60910,1,current,11404448,build.drop b_granary reason=no_builder
+replace0458,60910,1,current,11418812,build.queue b_granary e=2
+replace0458,60910,1,current,11419838,build.drop b_granary reason=no_builder
+replace0458,60910,1,current,11422916,build.queue b_archery_range e=1
+replace0458,60910,1,current,11422916,build.queue b_priest_tower e=0
+replace0458,60910,1,current,11432150,build.drop b_priest_tower reason=no_builder
+replace0458,60910,1,current,11434202,build.queue b_granary e=2
+replace0458,60910,1,current,11435228,build.drop b_granary reason=no_builder
+replace0458,60910,1,current,11449592,build.queue b_granary e=2
+replace0458,60910,1,current,11450618,build.drop b_granary reason=no_builder
+replace0458,60910,1,current,11454722,build.queue b_priest_tower e=0
+replace0458,60910,1,current,11458826,build.queue b_house e=0
+replace0458,60910,1,current,11462930,build.drop b_house reason=no_builder
+replace0458,60910,1,current,11464982,build.queue b_granary e=2
+replace0458,60910,1,current,11481398,build.queue b_settlement e=0
+replace0458,60910,1,current,11490632,build.drop b_granary reason=no_builder
+replace0458,60910,1,current,11495762,build.queue b_granary e=2
+replace0458,60910,1,current,11496788,build.drop b_granary reason=no_builder
+replace0458,60910,1,current,11510126,build.queue b_capitol e=0
+replace0458,60910,1,current,11511152,build.queue b_granary e=2
+replace0458,60910,1,current,11512178,build.drop b_granary reason=no_builder
+replace0458,60910,1,current,11526542,build.queue b_granary e=2
+replace0458,60910,1,current,11527568,build.drop b_granary reason=no_builder
+replace0458,60910,1,current,11532698,build.queue b_barracks e=0
+replace0458,60910,1,current,11541932,build.queue b_granary e=2
+replace0458,60910,1,current,11542958,build.drop b_granary reason=no_builder
+replace0458,60910,1,current,11550140,build.queue b_granary e=2
+replace0458,60910,1,current,11552192,build.drop b_granary reason=no_builder
+replace0458,60910,1,current,11557322,build.queue b_granary e=2
+replace0458,60910,1,current,11558348,build.drop b_granary reason=no_builder
+replace0458,60910,1,current,11572712,build.queue b_granary e=2
+replace0458,60910,1,current,11573738,build.drop b_granary reason=no_builder
+replace0458,60910,1,current,11581946,build.queue b_dock e=1
+replace0458,60910,1,current,11581946,build.queue b_granary e=2
+replace0458,60910,1,current,11613752,build.queue b_siege_factory e=3
+replace0458,60924,1,previous,8489753,epoch to=6
+replace0458,60924,1,previous,8532674,build.queue b_dock e=1
+replace0458,60924,1,previous,8532674,build.queue b_dock e=1
+replace0458,60924,1,previous,8535752,build.start b_dock
+replace0458,60924,1,previous,8984114,build.queue b_siege_factory e=3
+replace0458,60924,1,previous,9003608,build.queue b_house e=0
+replace0458,60924,1,previous,9006686,build.drop b_house reason=no_builder
+replace0458,60924,1,previous,9063116,build.queue b_house e=0
+replace0458,60924,1,previous,9065168,build.start b_house
+replace0458,60924,1,previous,9111338,build.queue b_stable e=2
+replace0458,60924,1,previous,9122624,build.queue b_house e=0
+replace0458,60924,1,previous,9123650,build.start b_house
+replace0458,60924,1,previous,9188288,build.queue b_house e=0
+replace0458,60924,1,previous,9191366,build.start b_house
+replace0458,60924,1,previous,9280628,build.queue b_house e=0
+replace0458,60924,1,previous,9283706,build.start b_house
+replace0458,60924,1,previous,9372968,build.queue b_house e=0
+replace0458,60924,1,previous,9376046,build.start b_house
+replace0458,60924,1,previous,9766952,build.queue b_house e=0
+replace0458,60924,1,previous,9770030,build.start b_house
+replace0458,60924,1,previous,9826460,build.queue b_house e=0
+replace0458,60924,1,previous,9828512,build.start b_house
+replace0458,60924,1,previous,10733444,build.queue b_house e=0
+replace0458,60924,1,previous,10736522,build.start b_house
+replace0458,60924,1,previous,10798082,build.queue b_house e=0
+replace0458,60924,1,previous,10801160,build.start b_house
+replace0458,60924,1,previous,10826810,epoch.advance from=6 to=7 t=10826
+replace0458,60924,1,current,8489753,epoch to=6
+replace0458,60924,1,current,8532674,build.queue b_dock e=1
+replace0458,60924,1,current,8532674,build.queue b_dock e=1
+replace0458,60924,1,current,8535752,build.start b_dock
+replace0458,60924,1,current,8538830,build.drop b_dock reason=no_qualifying_plot
+replace0458,60924,1,current,8539856,sol none epoch=6 n=1 budget=1 after=1075
+replace0458,60924,1,current,8571662,sol none epoch=6 n=1 budget=1 after=3056
+replace0458,60924,1,current,8635274,build.queue b_fortress e=2
+replace0458,60924,1,current,8635274,sol retry epoch=6 n=1
+replace0458,60924,1,current,8637326,build.start b_fortress
+replace0458,60924,1,current,8685548,epoch.advance from=6 to=7 t=8685
+replace0458,60924,1,current,9287810,build.queue b_house e=0
+replace0458,60924,1,current,9289862,build.start b_house
+replace0458,60924,1,current,9420164,build.queue b_house e=0
+replace0458,60924,1,current,9422216,build.start b_house
+replace0458,60924,1,current,9479672,build.queue b_house e=0
+replace0458,60924,1,current,9480698,build.start b_house
+replace0458,60924,1,current,9485429,epoch to=7
+replace0458,60924,1,current,9485828,sol none epoch=7 n=2 budget=1 after=3056
+replace0458,60924,1,current,9494036,sol none epoch=7 n=2 budget=1 after=1075
+replace0458,60924,1,current,9525842,sol none epoch=7 n=2 budget=1 after=3056
+replace0458,60924,1,current,9557648,sol none epoch=7 n=2 budget=1 after=1075
+replace0458,60924,1,current,9589454,sol none epoch=7 n=2 budget=1 after=3056
+replace0458,60924,1,current,9621260,sol none epoch=7 n=2 budget=1 after=1075
+replace0458,60924,1,current,9653066,sol none epoch=7 n=2 budget=1 after=3056
+replace0458,60924,1,current,9684872,sol none epoch=7 n=2 budget=1 after=1075
+replace0458,60924,1,current,9716678,sol none epoch=7 n=2 budget=1 after=3056
+replace0458,60924,1,current,9747458,build.queue b_siege_factory e=3
+replace0458,60924,1,current,9748484,sol none epoch=7 n=2 budget=1 after=1071
+replace0458,60924,1,current,9780290,sol none epoch=7 n=2 budget=1 after=3014
+replace0458,60924,1,current,9812096,sol none epoch=7 n=2 budget=1 after=1071
+replace0458,60924,1,current,9843902,sol none epoch=7 n=2 budget=1 after=4033
+replace0458,60924,1,current,9875708,sol none epoch=7 n=2 budget=1 after=3101
+replace0458,60924,1,current,9907514,sol none epoch=7 n=2 budget=1 after=4033
+replace0458,60924,1,current,9939320,sol none epoch=7 n=2 budget=1 after=3056
+replace0458,60924,1,current,9971126,sol none epoch=7 n=2 budget=1 after=1075
+replace0458,60924,1,current,10002932,sol none epoch=7 n=2 budget=1 after=3056
+replace0458,60924,1,current,10034738,sol none epoch=7 n=2 budget=1 after=1071
+replace0458,60924,1,current,10066544,sol none epoch=7 n=2 budget=1 after=3014
+replace0458,60924,1,current,10098350,sol none epoch=7 n=2 budget=1 after=1071
+replace0458,60924,1,current,10130156,sol none epoch=7 n=2 budget=1 after=4033
+replace0458,60924,1,current,10161962,sol none epoch=7 n=2 budget=1 after=3101
+replace0458,60924,1,current,10193768,sol none epoch=7 n=2 budget=1 after=4033
+replace0458,60924,1,current,10225574,sol none epoch=7 n=2 budget=1 after=3056
+replace0458,60924,1,current,10257380,sol none epoch=7 n=2 budget=1 after=1075
+replace0458,60924,1,current,10289186,sol none epoch=7 n=2 budget=1 after=3056
+replace0458,60924,1,current,10497464,build.queue b_house e=0
+replace0458,60924,1,current,10499516,build.drop b_house reason=no_builder
+replace0458,60924,1,current,10743704,build.queue b_house e=0
+replace0458,60924,1,current,10745756,build.drop b_house reason=no_builder
+replace0458,60924,1,current,10803212,build.queue b_house e=0
+replace0458,60924,1,current,10804238,build.drop b_house reason=no_builder
+replace0458,60924,1,current,10862720,build.queue b_house e=0
+replace0458,60924,1,current,10865798,build.drop b_house reason=no_builder
+replace0458,60924,1,current,10922228,build.queue b_house e=0
+replace0458,60924,1,current,10924280,build.drop b_house reason=no_builder
+replace0459,61709,2,previous,7945289,build.queue b_house e=0
+replace0459,61709,2,previous,7948367,build.start b_house
+replace0459,61709,2,previous,7990604,epoch to=6
+replace0459,61709,2,previous,7991459,build.queue b_dock e=1
+replace0459,61709,2,previous,7991459,build.queue b_siege_factory e=3
+replace0459,61709,2,previous,7994537,build.start b_dock
+replace0459,61709,2,previous,8000693,build.start b_dock
+replace0459,61709,2,previous,8006849,build.start b_dock
+replace0459,61709,2,previous,8068409,epoch.advance from=6 to=7 t=8068
+replace0459,61709,2,previous,8133047,build.queue b_house e=0
+replace0459,61709,2,previous,8136125,build.start b_house
+replace0459,61709,2,previous,8374157,build.queue b_university e=2
+replace0459,61709,2,previous,8533187,build.queue b_barracks e=0
+replace0459,61709,2,previous,8764037,build.start b_barracks
+replace0459,61709,2,previous,8787635,build.queue b_barracks e=0
+replace0459,61709,2,previous,8811233,build.queue b_house e=0
+replace0459,61709,2,previous,8813285,build.start b_house
+replace0459,61709,2,previous,8848796,epoch to=7
+replace0459,61709,2,previous,8987705,sol none epoch=7 n=2 budget=1 after=3014
+replace0459,61709,2,previous,9011303,build.queue b_fortress e=2
+replace0459,61709,2,previous,9011303,build.queue b_dock e=1
+replace0459,61709,2,previous,9011303,sol retry epoch=7 n=2
+replace0459,61709,2,previous,9013355,build.start b_dock
+replace0459,61709,2,previous,9019511,build.start b_dock
+replace0459,61709,2,previous,9025667,build.start b_dock
+replace0459,61709,2,previous,9191879,build.start b_fortress
+replace0459,61709,2,previous,9277037,epoch.advance from=7 to=8 t=9277
+replace0459,61709,2,previous,9424781,build.queue b_settlement e=0
+replace0459,61709,2,previous,9425807,build.start b_settlement
+replace0459,61709,2,previous,9518147,build.start b_barracks
+replace0459,61709,2,previous,9945020,epoch to=8
+replace0459,61709,2,previous,9964457,build.queue b_stable e=2
+replace0459,61709,2,previous,9997289,build.queue b_dock e=1
+replace0459,61709,2,previous,9997289,build.queue b_dock e=1
+replace0459,61709,2,previous,9998315,build.start b_dock
+replace0459,61709,2,previous,10001393,build.start b_dock
+replace0459,61709,2,previous,10290725,epoch.advance from=8 to=9 t=10290
+replace0459,61709,2,previous,10314323,build.queue b_stable e=2
+replace0459,61709,2,previous,10355363,build.start b_university
+replace0459,61709,2,previous,10377935,build.queue b_university e=2
+replace0459,61709,2,current,7945289,build.queue b_house e=0
+replace0459,61709,2,current,7948367,build.start b_house
+replace0459,61709,2,current,7990604,epoch to=6
+replace0459,61709,2,current,7991459,build.queue b_dock e=1
+replace0459,61709,2,current,7991459,build.queue b_siege_factory e=3
+replace0459,61709,2,current,7994537,build.start b_dock
+replace0459,61709,2,current,8000693,build.start b_dock
+replace0459,61709,2,current,8003771,build.drop b_siege_factory reason=no_qualifying_plot
+replace0459,61709,2,current,8006849,build.start b_dock
+replace0459,61709,2,current,8025317,build.queue b_dock e=1
+replace0459,61709,2,current,8025317,sol retry epoch=6 n=2
+replace0459,61709,2,current,8028395,build.start b_dock
+replace0459,61709,2,current,8067383,epoch.advance from=6 to=7 t=8067
+replace0459,61709,2,current,8133047,build.queue b_house e=0
+replace0459,61709,2,current,8136125,build.start b_house
+replace0459,61709,2,current,8374157,build.queue b_university e=2
+replace0459,61709,2,current,8533187,build.queue b_barracks e=0
+replace0459,61709,2,current,8637839,build.start b_barracks
+replace0459,61709,2,current,8660411,build.queue b_barracks e=0
+replace0459,61709,2,current,8848796,epoch to=7
+replace0459,61709,2,current,8987705,build.queue b_dock e=1
+replace0459,61709,2,current,8987705,build.queue b_dock e=1
+replace0459,61709,2,current,8988731,build.start b_dock
+replace0459,61709,2,current,8991809,build.drop b_dock reason=no_qualifying_plot
+replace0459,61709,2,current,8994887,build.start b_dock
+replace0459,61709,2,current,9001043,build.start b_dock
+replace0459,61709,2,current,9011303,sol none epoch=7 n=1 budget=1 after=4033
+replace0459,61709,2,current,9043109,sol none epoch=7 n=1 budget=1 after=3101
+replace0459,61709,2,current,9074915,sol none epoch=7 n=1 budget=1 after=1071
+replace0459,61709,2,current,9106721,sol none epoch=7 n=1 budget=1 after=3014
+replace0459,61709,2,current,9138527,build.queue b_fortress e=2
+replace0459,61709,2,current,9138527,sol retry epoch=7 n=1
+replace0459,61709,2,current,9185723,build.start b_fortress
+replace0459,61709,2,current,9213425,build.queue b_house e=0
+replace0459,61709,2,current,9216503,build.start b_house
+replace0459,61709,2,current,9527381,build.queue b_settlement e=0
+replace0459,61709,2,current,9527381,build.start b_settlement
+replace0459,61709,2,current,9580733,epoch.advance from=7 to=8 t=9580
+replace0459,61709,2,current,10072187,build.start b_barracks
+replace0459,61709,2,current,10091681,build.queue b_barracks e=0
+replace0459,61709,2,current,10161449,build.start b_barracks
+replace0459,61709,2,current,10167605,build.queue b_house e=0
+replace0459,61709,2,current,10170683,build.drop b_house reason=no_builder
+replace0459,61709,2,current,10219988,epoch to=8
+replace0459,61709,2,current,10220957,build.queue b_dock e=1
+replace0459,61709,2,current,10220957,build.queue b_dock e=1
+replace0459,61709,2,current,10223009,build.start b_dock
+replace0459,61709,2,current,10226087,build.start b_dock
+replace0459,61709,2,current,10227113,build.queue b_house e=0
+replace0459,61709,2,current,10229165,build.drop b_house reason=no_builder
+replace0459,61709,2,current,10238399,build.start b_university
+replace0459,61709,2,current,10250711,build.queue b_university e=2
+replace0459,61709,2,current,10279439,epoch.advance from=8 to=9 t=10279
+replace0459,61709,2,current,10286621,build.queue b_house e=0
+replace0459,61709,2,current,10287647,build.drop b_house reason=no_builder
+replace0459,61714,1,previous,8632937,epoch to=5
+replace0459,61714,1,previous,8633222,build.queue b_dock e=1
+replace0459,61714,1,previous,8633222,build.queue b_dock e=1
+replace0459,61714,1,previous,8634248,build.start b_dock
+replace0459,61714,1,previous,8640404,build.start b_dock
+replace0459,61714,1,previous,8643482,build.start b_dock
+replace0459,61714,1,previous,8685548,build.queue b_guard_tower_middle e=5
+replace0459,61714,1,previous,8705042,build.start b_guard_tower_middle
+replace0459,61714,1,previous,8717354,build.queue b_guard_tower_middle e=5
+replace0459,61714,1,previous,9067220,build.queue b_archery_range e=1
+replace0459,61714,1,previous,9296018,build.start b_stable
+replace0459,61714,1,previous,9321668,build.queue b_stable e=2
+replace0459,61714,1,previous,9344240,epoch.advance from=5 to=6 t=9344
+replace0459,61714,1,previous,9566882,build.start b_guard_tower_middle
+replace0459,61714,1,previous,9576116,build.queue b_guard_tower_middle e=5
+replace0459,61714,1,previous,10056284,build.start b_hospital
+replace0459,61714,1,previous,10173248,build.start b_guard_tower_middle
+replace0459,61714,1,previous,10180430,build.queue b_guard_tower_middle e=5
+replace0459,61714,1,previous,10339460,build.queue b_hospital e=2
+replace0459,61714,1,previous,10779614,build.start b_stable
+replace0459,61714,1,previous,10951982,build.start b_guard_tower_middle
+replace0459,61714,1,previous,10959164,build.queue b_house e=0
+replace0459,61714,1,previous,10967372,build.drop b_house reason=no_builder
+replace0459,61714,1,previous,10975580,build.queue b_guard_tower_middle e=5
+replace0459,61714,1,previous,11018672,build.queue b_house e=0
+replace0459,61714,1,previous,11019698,build.start b_house
+replace0459,61714,1,current,8632937,epoch to=5
+replace0459,61714,1,current,8633222,build.queue b_dock e=1
+replace0459,61714,1,current,8633222,build.queue b_dock e=1
+replace0459,61714,1,current,8634248,build.start b_dock
+replace0459,61714,1,current,8637326,build.drop b_dock reason=no_qualifying_plot
+replace0459,61714,1,current,8640404,build.start b_dock
+replace0459,61714,1,current,8643482,build.start b_dock
+replace0459,61714,1,current,8654768,sol none epoch=5 n=1 budget=1 after=1075
+replace0459,61714,1,current,8685548,build.queue b_guard_tower_middle e=5
+replace0459,61714,1,current,8686574,sol none epoch=5 n=1 budget=1 after=4033
+replace0459,61714,1,current,8705042,build.start b_guard_tower_middle
+replace0459,61714,1,current,8717354,build.queue b_guard_tower_middle e=5
+replace0459,61714,1,current,8718380,sol none epoch=5 n=1 budget=1 after=3101
+replace0459,61714,1,current,8750186,sol none epoch=5 n=1 budget=1 after=1075
+replace0459,61714,1,current,8781992,sol none epoch=5 n=1 budget=1 after=4033
+replace0459,61714,1,current,8813798,sol none epoch=5 n=1 budget=1 after=3101
+replace0459,61714,1,current,8845604,sol none epoch=5 n=1 budget=1 after=1075
+replace0459,61714,1,current,8877410,sol none epoch=5 n=1 budget=1 after=4033
+replace0459,61714,1,current,8909216,sol none epoch=5 n=1 budget=1 after=3101
+replace0459,61714,1,current,8941022,sol none epoch=5 n=1 budget=1 after=1075
+replace0459,61714,1,current,8972828,sol none epoch=5 n=1 budget=1 after=4033
+replace0459,61714,1,current,9004634,sol none epoch=5 n=1 budget=1 after=3101
+replace0459,61714,1,current,9036440,sol none epoch=5 n=1 budget=1 after=1075
+replace0459,61714,1,current,9067220,build.queue b_archery_range e=1
+replace0459,61714,1,current,9068246,sol none epoch=5 n=1 budget=1 after=4033
+replace0459,61714,1,current,9100052,sol none epoch=5 n=1 budget=1 after=3101
+replace0459,61714,1,current,9131858,sol none epoch=5 n=1 budget=1 after=1075
+replace0459,61714,1,current,9163664,sol none epoch=5 n=1 budget=1 after=4033
+replace0459,61714,1,current,9195470,sol none epoch=5 n=1 budget=1 after=3101
+replace0459,61714,1,current,9227276,sol none epoch=5 n=1 budget=1 after=1075
+replace0459,61714,1,current,9259082,sol none epoch=5 n=1 budget=1 after=4033
+replace0459,61714,1,current,9290888,sol none epoch=5 n=1 budget=1 after=3101
+replace0459,61714,1,current,9292940,build.start b_university
+replace0459,61714,1,current,9321668,build.queue b_university e=2
+replace0459,61714,1,current,9322694,sol none epoch=5 n=1 budget=1 after=1075
+replace0459,61714,1,current,9347318,epoch.advance from=5 to=6 t=9347
+replace0459,61714,1,current,10182482,build.start b_guard_tower_middle
+replace0459,61714,1,current,10212236,build.queue b_guard_tower_middle e=5
+replace0459,61714,1,current,10351772,build.start b_siege_factory
+replace0459,61714,1,current,10582622,build.start b_barracks
+replace0459,61714,1,current,10644182,build.start b_guard_tower_middle
+replace0459,61714,1,current,10657520,build.queue b_guard_tower_middle e=5
+replace0459,61714,1,current,10671884,build.start b_archery_range
+replace0459,61714,1,current,10735496,build.queue b_house e=0
+replace0459,61714,1,current,10736522,build.drop b_house reason=no_builder
+replace0459,61714,1,current,10792952,build.queue b_granary e=2
+replace0459,61714,1,current,10795004,build.drop b_granary reason=no_builder
+replace0459,61714,1,current,10795004,build.queue b_house e=0
+replace0459,61714,1,current,10798082,build.drop b_house reason=no_builder
+replace0459,61714,1,current,10808342,build.queue b_granary e=2
+replace0459,61714,1,current,10810394,build.start b_granary
+replace0459,61714,1,current,10823732,build.queue b_farm e=2
+replace0459,61714,1,current,10839122,build.queue b_farm e=2
+replace0459,61714,1,current,10854512,build.queue b_house e=0
+replace0459,61714,1,current,10856564,build.drop b_house reason=no_builder
+replace0459,61714,1,current,10869902,build.queue b_farm e=2
+replace0459,61714,1,current,10885292,build.queue b_farm e=2
+replace0459,61714,1,current,10887344,build.drop b_farm reason=no_builder
+replace0459,61714,1,current,10900682,build.queue b_farm e=2
+replace0459,61714,1,current,10902734,build.drop b_farm reason=no_builder
+replace0459,61714,1,current,10914020,build.queue b_house e=0
+replace0459,61714,1,current,10915046,build.drop b_house reason=no_builder
+replace0459,61714,1,current,10916072,build.queue b_farm e=2
+replace0459,61714,1,current,10931462,build.queue b_farm e=2
+replace0459,61714,1,current,10943774,build.queue b_temple e=0
+replace0459,61714,1,current,10946852,build.queue b_farm e=2
+replace0459,61714,1,current,10977632,build.queue b_granary e=2
+replace0459,61714,1,current,10979684,build.start b_granary
+replace0459,61714,1,current,11008412,build.queue b_granary e=2
+replace0459,61714,1,current,11010464,build.start b_granary
+replace0459,61714,1,current,11023802,build.queue b_farm e=2
+replace0459,61714,1,current,11033036,build.queue b_house e=0
+replace0459,61714,1,current,11035088,build.drop b_house reason=no_builder
+replace0500,62309,1,previous,6703316,build.queue b_guard_tower_middle e=5
+replace0500,62309,1,previous,6715628,build.queue b_dock e=1
+replace0500,62309,1,previous,6715628,build.queue b_dock e=1
+replace0500,62309,1,previous,6716654,build.start b_dock
+replace0500,62309,1,previous,6925958,build.start b_guard_tower_middle
+replace0500,62309,1,previous,6925958,build.queue b_guard_tower_middle e=5
+replace0500,62309,1,previous,6932114,build.start b_guard_tower_middle
+replace0500,62309,1,previous,6957764,build.queue b_guard_tower_middle e=5
+replace0500,62309,1,previous,7277876,build.queue b_house e=0
+replace0500,62309,1,previous,7284032,epoch.advance from=5 to=6 t=7284
+replace0500,62309,1,previous,7286084,build.start b_house
+replace0500,62309,1,previous,7298396,build.start b_archery_range
+replace0500,62309,1,previous,7307630,build.queue b_archery_range e=1
+replace0500,62309,1,previous,7713926,build.start b_archery_range
+replace0500,62309,1,previous,7721108,build.queue b_archery_range e=1
+replace0500,62309,1,previous,8067041,epoch to=6
+replace0500,62309,1,previous,8184860,build.start b_archery_range
+replace0500,62309,1,previous,8194094,build.start b_barracks
+replace0500,62309,1,previous,8245394,epoch.advance from=6 to=7 t=8245
+replace0500,62309,1,current,6703316,build.queue b_guard_tower_middle e=5
+replace0500,62309,1,current,6715628,build.queue b_dock e=1
+replace0500,62309,1,current,6715628,build.queue b_dock e=1
+replace0500,62309,1,current,6716654,build.start b_dock
+replace0500,62309,1,current,6719732,build.drop b_dock reason=no_qualifying_plot
+replace0500,62309,1,current,6831566,sol none epoch=5 n=1 budget=1 after=1075
+replace0500,62309,1,current,6922880,build.start b_guard_tower_middle
+replace0500,62309,1,current,6925958,build.queue b_guard_tower_middle e=5
+replace0500,62309,1,current,6929036,build.start b_guard_tower_middle
+replace0500,62309,1,current,6957764,build.queue b_guard_tower_middle e=5
+replace0500,62309,1,current,7277876,build.queue b_house e=0
+replace0500,62309,1,current,7279928,build.start b_house
+replace0500,62309,1,current,7343540,epoch.advance from=5 to=6 t=7343
+replace0500,62309,1,current,7526168,build.start b_guard_tower_middle
+replace0500,62309,1,current,7530272,build.queue b_guard_tower_middle e=5
+replace0500,62309,1,current,7541558,build.start b_barracks
+replace0500,62309,1,current,8070974,build.queue b_barracks e=0
+replace0500,62309,1,current,8225900,build.queue b_house e=0
+replace0500,62309,1,current,8227952,build.start b_house
+replace0500,62309,1,current,8287631,epoch to=6
+replace0500,62309,1,current,8288486,sol none epoch=6 n=2 budget=1 after=3056
+replace0500,62309,1,current,8294642,sol none epoch=6 n=2 budget=1 after=1071
+replace0500,62309,1,current,8326448,sol none epoch=6 n=2 budget=1 after=1075
+replace0500,62309,1,current,8358254,sol none epoch=6 n=2 budget=1 after=3056
+replace0500,62309,1,current,8390060,sol none epoch=6 n=2 budget=1 after=1071
+replace0500,62309,1,current,8421866,sol none epoch=6 n=2 budget=1 after=1075
+replace0500,62309,1,current,8453672,sol none epoch=6 n=2 budget=1 after=3056
+replace0500,62309,1,current,8484452,build.queue b_temple e=0
+replace0500,62309,1,current,8485478,build.queue b_fortress e=2
+replace0500,62309,1,current,8485478,build.queue b_fortress e=2
+replace0500,62309,1,current,8485478,sol retry epoch=6 n=2
+replace0500,62309,1,current,8514206,build.start b_fortress
+replace0500,62309,1,current,8523440,build.drop b_fortress reason=no_qualifying_plot
+replace0500,62309,1,current,8549090,sol none epoch=6 n=1 budget=1 after=1071
+replace0500,62309,1,current,8580896,sol none epoch=6 n=1 budget=1 after=3014
+replace0500,62309,1,current,8612702,sol none epoch=6 n=1 budget=1 after=3056
+replace0500,62309,1,current,8644508,build.queue b_fortress e=2
+replace0500,62309,1,current,8644508,sol retry epoch=6 n=1
+replace0500,62309,1,current,8652716,build.start b_fortress
+replace0500,62309,1,current,8715302,epoch.advance from=6 to=7 t=8715
+replace0500,62309,1,current,8778914,build.start b_temple
+replace0500,62309,1,current,8788148,build.start b_barracks
+replace0500,62309,1,current,8802512,build.queue b_barracks e=0
+replace0500,62309,1,current,9105182,build.start b_barracks
+replace0501,62601,1,previous,7937594,build.queue b_house e=0
+replace0501,62601,1,previous,7938620,build.drop b_house reason=no_builder
+replace0501,62601,1,previous,8002403,epoch to=6
+replace0501,62601,1,previous,8003258,build.queue b_dock e=1
+replace0501,62601,1,previous,8003258,build.queue b_dock e=1
+replace0501,62601,1,previous,8006336,build.start b_dock
+replace0501,62601,1,previous,8056610,build.queue b_house e=0
+replace0501,62601,1,previous,8058662,build.drop b_house reason=no_builder
+replace0501,62601,1,previous,8153054,build.queue b_house e=0
+replace0501,62601,1,previous,8154080,build.drop b_house reason=no_builder
+replace0501,62601,1,previous,8310032,build.queue b_university e=2
+replace0501,62601,1,previous,8522414,build.queue b_house e=0
+replace0501,62601,1,previous,8523440,build.start b_house
+replace0501,62601,1,previous,8533700,epoch.advance from=6 to=7 t=8533
+replace0501,62601,1,previous,9117494,build.start b_university
+replace0501,62601,1,previous,9126728,build.start b_barracks
+replace0501,62601,1,previous,9129806,build.start b_guard_tower_middle
+replace0501,62601,1,previous,9136988,build.queue b_guard_tower_middle e=5
+replace0501,62601,1,previous,9136988,build.queue b_university e=2
+replace0501,62601,1,previous,9139040,build.start b_university
+replace0501,62601,1,previous,9168794,build.queue b_university e=2
+replace0501,62601,1,previous,9185210,build.start b_university
+replace0501,62601,1,previous,9264212,build.queue b_university e=2
+replace0501,62601,1,previous,9317564,build.start b_university
+replace0501,62601,1,previous,9320642,build.start b_guard_tower_middle
+replace0501,62601,1,previous,9423242,build.queue b_guard_tower_middle e=5
+replace0501,62601,1,previous,9585350,build.start b_guard_tower_middle
+replace0501,62601,1,previous,9614078,build.queue b_guard_tower_middle e=5
+replace0501,62601,1,previous,9680768,build.start b_guard_tower_middle
+replace0501,62601,1,previous,9709496,build.queue b_stable e=2
+replace0501,62601,1,previous,9711548,build.start b_stable
+replace0501,62601,1,previous,9836720,build.queue b_guard_tower_middle e=5
+replace0501,62601,1,previous,9837746,build.start b_guard_tower_middle
+replace0501,62601,1,previous,9945476,build.start b_dock
+replace0501,62601,1,previous,10183508,build.queue b_settlement e=0
+replace0501,62601,1,previous,10185560,build.start b_settlement
+replace0501,62601,1,previous,10351772,build.queue b_granary e=2
+replace0501,62601,1,previous,10351772,build.start b_granary
+replace0501,62601,1,previous,10367162,build.queue b_farm e=2
+replace0501,62601,1,previous,10382552,build.queue b_granary e=2
+replace0501,62601,1,previous,10382552,build.start b_granary
+replace0501,62601,1,previous,10397942,build.queue b_farm e=2
+replace0501,62601,1,current,7937594,build.queue b_house e=0
+replace0501,62601,1,current,7938620,build.drop b_house reason=no_builder
+replace0501,62601,1,current,8002403,epoch to=6
+replace0501,62601,1,current,8003258,build.queue b_dock e=1
+replace0501,62601,1,current,8003258,build.queue b_dock e=1
+replace0501,62601,1,current,8006336,build.start b_dock
+replace0501,62601,1,current,8009414,build.drop b_dock reason=no_qualifying_plot
+replace0501,62601,1,current,8024804,sol none epoch=6 n=1 budget=1 after=2054
+replace0501,62601,1,current,8056610,sol none epoch=6 n=1 budget=1 after=1075
+replace0501,62601,1,current,8088416,sol none epoch=6 n=1 budget=1 after=3014
+replace0501,62601,1,current,8120222,sol none epoch=6 n=1 budget=1 after=3056
+replace0501,62601,1,current,8152028,build.queue b_fortress e=2
+replace0501,62601,1,current,8152028,sol retry epoch=6 n=1
+replace0501,62601,1,current,8153054,build.queue b_house e=0
+replace0501,62601,1,current,8154080,build.drop b_house reason=no_builder
+replace0501,62601,1,current,8310032,build.queue b_university e=2
+replace0501,62601,1,current,8504972,build.start b_fortress
+replace0501,62601,1,current,8522414,build.queue b_house e=0
+replace0501,62601,1,current,8523440,build.start b_house
+replace0501,62601,1,current,8533700,epoch.advance from=6 to=7 t=8533
+replace0501,62601,1,current,8661950,build.start b_university
+replace0501,62601,1,current,8665028,build.start b_guard_tower_middle
+replace0501,62601,1,current,8691704,build.queue b_guard_tower_middle e=5
+replace0501,62601,1,current,8691704,build.queue b_university e=2
+replace0501,62601,1,current,8858942,build.start b_university
+replace0501,62601,1,current,8882540,build.queue b_university e=2
+replace0501,62601,1,current,8883566,build.start b_university
+replace0501,62601,1,current,9003608,build.start b_barracks
+replace0501,62601,1,current,9168794,build.queue b_university e=2
+replace0501,62601,1,current,9320642,build.start b_university
+replace0501,62601,1,current,9614078,build.queue b_stable e=2
+replace0501,62601,1,current,9616130,build.start b_stable
+replace0501,62601,1,current,9794654,build.start b_guard_tower_middle
+replace0501,62601,1,current,9804914,build.queue b_guard_tower_middle e=5
+replace0501,62601,1,current,9932138,build.queue b_university e=2
+replace0501,62601,1,current,10114766,build.start b_university
+replace0501,62601,1,current,10122974,build.queue b_university e=2
+replace0501,62601,1,current,10185560,build.start b_guard_tower_middle
+replace0501,62601,1,current,10186586,build.queue b_guard_tower_middle e=5
+replace0501,62601,1,current,10333304,build.start b_guard_tower_middle
+replace0501,62601,1,current,10345616,build.queue b_guard_tower_middle e=5
+replace0501,62602,2,previous,7579007,build.queue b_university e=2
+replace0501,62602,2,previous,7582085,build.start b_university
+replace0501,62602,2,previous,7599527,build.queue b_house e=0
+replace0501,62602,2,previous,7600553,build.start b_house
+replace0501,62602,2,previous,7646894,epoch to=6
+replace0501,62602,2,previous,7647749,build.queue b_dock e=1
+replace0501,62602,2,previous,7647749,build.queue b_dock e=1
+replace0501,62602,2,previous,7649801,build.start b_dock
+replace0501,62602,2,previous,7865261,build.queue b_siege_factory e=3
+replace0501,62602,2,previous,7868339,build.start b_siege_factory
+replace0501,62602,2,previous,8033525,epoch.advance from=6 to=7 t=8033
+replace0501,62602,2,previous,8176139,build.start b_guard_tower_middle
+replace0501,62602,2,previous,8776349,build.start b_dock
+replace0501,62602,2,previous,9201113,build.queue b_guard_tower_middle e=5
+replace0501,62602,2,previous,9232919,build.queue b_university e=2
+replace0501,62602,2,previous,9234971,build.start b_university
+replace0501,62602,2,previous,9264725,build.queue b_university e=2
+replace0501,62602,2,previous,9265751,build.start b_university
+replace0501,62602,2,previous,9945989,build.start b_guard_tower_middle
+replace0501,62602,2,previous,9964457,build.queue b_guard_tower_middle e=5
+replace0501,62602,2,previous,9967535,build.start b_guard_tower_middle
+replace0501,62602,2,previous,9996263,build.queue b_guard_tower_middle e=5
+replace0501,62602,2,current,7579007,build.queue b_university e=2
+replace0501,62602,2,current,7582085,build.start b_university
+replace0501,62602,2,current,7599527,build.queue b_house e=0
+replace0501,62602,2,current,7600553,build.start b_house
+replace0501,62602,2,current,7646894,epoch to=6
+replace0501,62602,2,current,7647749,build.queue b_dock e=1
+replace0501,62602,2,current,7647749,build.queue b_dock e=1
+replace0501,62602,2,current,7649801,build.start b_dock
+replace0501,62602,2,current,7652879,build.drop b_dock reason=no_qualifying_plot
+replace0501,62602,2,current,7675451,sol none epoch=6 n=1 budget=1 after=1075
+replace0501,62602,2,current,7707257,sol none epoch=6 n=1 budget=1 after=3056
+replace0501,62602,2,current,7739063,build.queue b_fortress e=2
+replace0501,62602,2,current,7739063,sol retry epoch=6 n=1
+replace0501,62602,2,current,7742141,build.start b_fortress
+replace0501,62602,2,current,7792415,epoch.advance from=6 to=7 t=7792
+replace0501,62602,2,current,7865261,build.queue b_siege_factory e=3
+replace0501,62602,2,current,8109449,build.queue b_house e=0
+replace0501,62602,2,current,8111501,build.start b_house
+replace0501,62602,2,current,8185373,build.start b_guard_tower_middle
+replace0501,62602,2,current,8323883,build.start b_siege_factory
+replace0501,62602,2,current,9390524,epoch to=7
+replace0501,62602,2,current,9390923,build.queue b_university e=2
+replace0501,62602,2,current,9390923,build.queue b_stable e=2
+replace0501,62602,2,current,9391949,build.start b_university
+replace0501,62602,2,current,9395027,build.drop b_stable reason=no_qualifying_plot
+replace0501,62602,2,current,9424781,build.queue b_fortress e=2
+replace0501,62602,2,current,9424781,sol retry epoch=7 n=2
+replace0501,62602,2,current,9425807,build.start b_fortress
+replace0501,62602,2,current,9477107,epoch.advance from=7 to=8 t=9477
+replace0502,61514,1,previous,6213914,build.queue b_house e=0
+replace0502,61514,1,previous,6218018,build.start b_house
+replace0502,61514,1,previous,6282371,epoch to=5
+replace0502,61514,1,previous,6282656,build.queue b_dock e=1
+replace0502,61514,1,previous,6282656,build.queue b_dock e=1
+replace0502,61514,1,previous,6285734,build.start b_dock
+replace0502,61514,1,previous,6343190,build.queue b_guard_tower_middle e=5
+replace0502,61514,1,previous,6418088,build.queue b_settlement e=0
+replace0502,61514,1,previous,6418088,build.start b_settlement
+replace0502,61514,1,previous,6442712,build.start b_stable
+replace0502,61514,1,previous,6445790,build.start b_university
+replace0502,61514,1,previous,6457076,epoch.advance from=5 to=6 t=6457
+replace0502,61514,1,previous,6470414,build.queue b_university e=2
+replace0502,61514,1,previous,6470414,build.queue b_stable e=2
+replace0502,61514,1,previous,6473492,build.start b_university
+replace0502,61514,1,previous,6502220,build.queue b_university e=2
+replace0502,61514,1,previous,6531974,build.start b_dock
+replace0502,61514,1,previous,6679718,build.start b_stable
+replace0502,61514,1,previous,6693056,build.queue b_stable e=2
+replace0502,61514,1,previous,7246241,epoch to=6
+replace0502,61514,1,previous,7247096,sol none epoch=6 n=2 budget=1 after=3056
+replace0502,61514,1,previous,7262486,build.queue b_house e=0
+replace0502,61514,1,previous,7266590,sol none epoch=6 n=2 budget=1 after=1071
+replace0502,61514,1,previous,7267616,build.start b_house
+replace0502,61514,1,previous,7298396,sol none epoch=6 n=2 budget=1 after=1075
+replace0502,61514,1,previous,7330202,sol none epoch=6 n=2 budget=1 after=3056
+replace0502,61514,1,previous,7362008,build.queue b_dock e=1
+replace0502,61514,1,previous,7362008,build.queue b_dock e=1
+replace0502,61514,1,previous,7362008,sol retry epoch=6 n=2
+replace0502,61514,1,previous,7363034,build.start b_dock
+replace0502,61514,1,previous,8089442,build.start b_guard_tower_middle
+replace0502,61514,1,previous,8092520,build.queue b_guard_tower_middle e=5
+replace0502,61514,1,previous,8112014,epoch.advance from=6 to=7 t=8112
+replace0502,61514,1,current,6213914,build.queue b_house e=0
+replace0502,61514,1,current,6218018,build.start b_house
+replace0502,61514,1,current,6282371,epoch to=5
+replace0502,61514,1,current,6282656,build.queue b_dock e=1
+replace0502,61514,1,current,6282656,build.queue b_dock e=1
+replace0502,61514,1,current,6285734,build.start b_dock
+replace0502,61514,1,current,6294968,build.drop b_dock reason=no_qualifying_plot
+replace0502,61514,1,current,6312410,sol none epoch=5 n=1 budget=1 after=1075
+replace0502,61514,1,current,6343190,build.queue b_guard_tower_middle e=5
+replace0502,61514,1,current,6344216,sol none epoch=5 n=1 budget=1 after=4033
+replace0502,61514,1,current,6376022,sol none epoch=5 n=1 budget=1 after=3101
+replace0502,61514,1,current,6407828,sol none epoch=5 n=1 budget=1 after=1075
+replace0502,61514,1,current,6418088,build.queue b_settlement e=0
+replace0502,61514,1,current,6418088,build.start b_settlement
+replace0502,61514,1,current,6439634,sol none epoch=5 n=1 budget=1 after=4033
+replace0502,61514,1,current,6442712,build.start b_stable
+replace0502,61514,1,current,6445790,build.start b_university
+replace0502,61514,1,current,6457076,epoch.advance from=5 to=6 t=6457
+replace0502,61514,1,current,6470414,build.queue b_university e=2
+replace0502,61514,1,current,6470414,build.queue b_stable e=2
+replace0502,61514,1,current,6473492,build.start b_university
+replace0502,61514,1,current,6502220,build.queue b_university e=2
+replace0502,61514,1,current,6679718,build.start b_stable
+replace0502,61514,1,current,6693056,build.queue b_stable e=2
+replace0502,61514,1,current,7246241,epoch to=6
+replace0502,61514,1,current,7247096,build.queue b_dock e=1
+replace0502,61514,1,current,7247096,build.queue b_dock e=1
+replace0502,61514,1,current,7249148,build.start b_dock
+replace0502,61514,1,current,7252226,build.drop b_dock reason=no_qualifying_plot
+replace0502,61514,1,current,7266590,sol none epoch=6 n=1 budget=1 after=1075
+replace0502,61514,1,current,7298396,sol none epoch=6 n=1 budget=1 after=4033
+replace0502,61514,1,current,7330202,sol none epoch=6 n=1 budget=1 after=3101
+replace0502,61514,1,current,7362008,sol none epoch=6 n=1 budget=1 after=1075
+replace0502,61514,1,current,7393814,sol none epoch=6 n=1 budget=1 after=4033
+replace0502,61514,1,current,7425620,sol none epoch=6 n=1 budget=1 after=3101
+replace0502,61514,1,current,7457426,sol none epoch=6 n=1 budget=1 after=1075
+replace0502,61514,1,current,7489232,sol none epoch=6 n=1 budget=1 after=4033
+replace0502,61514,1,current,7506674,epoch.advance from=6 to=7 t=7506
+replace0502,61514,1,current,8255654,build.start b_guard_tower_middle
+replace0502,61514,1,current,8283356,build.queue b_guard_tower_middle e=5

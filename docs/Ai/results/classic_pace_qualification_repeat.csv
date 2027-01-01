@@ -1,0 +1,4 @@
+pilot,previous,current,seed,seat,base,test,through,checks,records,first,all_match,mark,replaced,age,previous_ms,current_ms,previous_result,current_result,previous_winner,current_winner,cause,first_age,trigger
+reissue0505,844b774adb,a7377fd667,60910,1,return1641,quickreissue0505,11616431,10972,22664,9366812,0,9311408,1,6,11681411,11616431,game-end,game-end,2,2,sol.replace,6,9311408
+reissue0505,844b774adb,a7377fd667,60917,2,return1641,quickreissue0505,10580171,12392,17274,,1,,0,,10580171,10580171,game-end,game-end,1,1,,,
+reissue0505,844b774adb,a7377fd667,60924,1,return1641,quickreissue0505,12960491,10119,17690,8637326,0,8538830,1,6,17131692,12960491,game-end,time-cap,2,,sol.replace,6,8538830
