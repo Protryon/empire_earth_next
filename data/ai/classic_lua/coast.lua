@@ -63,17 +63,18 @@ function M.patrol(wing, x, y, now)
     end
 end
 
-function M.batteries(target)
+function M.batteries(target, margin)
     local guns, seen = {}, {}
     for _, t in ipairs(ai.memory{buildings=true, armed=true, enemy=true}) do
         if not seen[t.type] then
             local c = ai.class(t.type)
             -- Allow for the hull, the tower footprint and upgrades.
             local range = c and ((c.range or 0) + 99) // 100 or 0
-            seen[t.type] = range > 0 and ai.can_hurt(t.type, target) and (range+3)^2 or 0
+            seen[t.type] = range > 0 and ai.can_hurt(t.type, target) and range + (margin or 3) or 0
         end
         if seen[t.type] > 0 then
-            guns[#guns+1] = {x=t.x,y=t.y,r2=seen[t.type],id=t.id,type=t.type}
+            local r = seen[t.type]
+            guns[#guns+1] = {x=t.x,y=t.y,r=r,r2=r*r,id=t.id,type=t.type}
         end
     end
     return guns
