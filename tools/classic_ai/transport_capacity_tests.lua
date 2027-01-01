@@ -12,18 +12,19 @@ local classes = {
 }
 local people, loads, now = {}, {}, 60000
 local boats={{id=81,cap=10},{id=82,cap=14},{id=83,cap=14,cargo=1}}
-people[81]={x=11,y=2}
-people[82]={x=11,y=3}
+people[81]={x=11,y=2,player=1}
+people[82]={x=11,y=3,player=1}
 people[90]={x=9,y=1}
 local function force(...)
     local ids={}
     for i,name in ipairs({...}) do
-        people[i]={id=i,type=name,x=9,y=i}
+        people[i]={id=i,type=name,x=9,y=i,player=1}
         ids[i]=i
     end
     return ids
 end
 ai = {
+    me=function() return 1 end,
     time=function() return now end,
     units=function(q) assert(q.type=="b_dock") return {90} end,
     unit=function(id) return people[id] end,
@@ -79,7 +80,6 @@ ai.unload=function(_,x,y)
     assert(x==42 and y==(unloads < 4 and 1 or 3))
     unloads=unloads+1
 end
-ai.me=function() return 1 end
 ai.reach=function(x,_,dest) assert(dest==40) return x>=40 end
 plan.state="unload"
 N.landing_step(plan)
@@ -126,6 +126,21 @@ assert(released=="1" and not next(g.aims) and table.concat(g.units,",")=="2,3,4,
 plan.state,plan.soldiers="unload",{1,6}
 result,ashore=N.landing_step(plan)
 assert(result=="aborted" and ashore=="no_landing")
+
+-- A captured transport still appears in vision. Its passengers and
+-- seats must disappear from the next load order even if alive.
+people[81].player,people[81].cargo,people[82].cargo=2,5,0
+local trip={ships={81,82},soldiers={1,2,6},state="board",state_t=now,
+    board_wx=11,board_wy=1,seats={[81]={1},[82]={2,6}}}
+loads={}
+ai.move=function(ids) assert(#ids==1 and ids[1]==82) end
+N.landing_step(trip)
+assert(trip.aboard==0 and #trip.soldiers==2 and not loads[81] and loads[82]=="2")
+people[82].player=2
+result,ashore=N.landing_step(trip)
+assert(result=="aborted" and ashore=="no_ships")
+people[81].player,people[82].player=1,1
+ai.move=function() end
 
 -- A transport cannot be filled to its listed capacity by splitting
 -- one tank between two leftover places.

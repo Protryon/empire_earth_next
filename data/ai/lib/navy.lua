@@ -21,11 +21,13 @@ local function d2(x1, y1, x2, y2)
     return dx * dx + dy * dy
 end
 
-local function alive_on_map(ids)
+-- A captured unit can still be visible. Never steer a captured
+-- ship, count its cargo, or try to board a former member.
+local function owned(ids, me)
     local out = {}
     for _, id in ipairs(ids or {}) do
         local u = ai.unit(id)
-        if u ~= nil then
+        if u ~= nil and u.player == me then
             out[#out + 1] = id
         end
     end
@@ -261,13 +263,13 @@ function M.plan(target, soldiers, transports, opts)
     }
 end
 
-local function board(L)
+local function board(L, me)
     if L.seats then
         for _, ship in ipairs(L.ships) do
             local batch = {}
             for _, id in ipairs(L.seats[ship] or {}) do
                 local u = ai.unit(id)
-                if u and not u.inside then batch[#batch+1] = id end
+                if u and u.player == me and not u.inside then batch[#batch+1] = id end
             end
             if #batch > 0 then ai.load(batch, ship) end
         end
@@ -314,8 +316,9 @@ end
 function M.landing_step(L, opts)
     opts = opts or {}
     local now = ai.time()
-    L.ships = alive_on_map(L.ships)
-    L.soldiers = alive_on_map(L.soldiers)
+    local me = ai.me()
+    L.ships = owned(L.ships, me)
+    L.soldiers = owned(L.soldiers, me)
     if #L.ships == 0 then
         return "aborted", "no_ships"
     end
@@ -332,7 +335,7 @@ function M.landing_step(L, opts)
         if now - L.state_t == 0 or now - (L.order_t or 0) >= (convoy and 12000 or 30000) then
             L.order_t = now
             ai.move(L.ships, L.board_wx, L.board_wy, {forced = true})
-            board(L)
+            board(L, me)
         end
         local waited = now - L.state_t
         local all = aboard >= #L.soldiers
@@ -442,7 +445,6 @@ function M.landing_step(L, opts)
         end
         if aboard == 0 then
             local ashore = {}
-            local me = ai.me()
             for _, id in ipairs(L.soldiers) do
                 local u = ai.unit(id)
                 -- A boarding timeout can leave some soldiers at home.
