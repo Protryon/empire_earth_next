@@ -182,6 +182,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Upgrade deployed Phalanxes before Renaissance](CLASSIC_PIKEMEN.md).
 * [Keep control of faraway raiders until they break contact](CLASSIC_RAID_CONTACT.md).
 * [Bring a stranded raid out from under a visible tower](CLASSIC_RAID_WITHDRAWAL.md).
+* [Keep the Copper army free while saving for Bronze against a town already ahead](CLASSIC_BRONZE_ORDERS.md).
 * [Reserve twelve healthy defenders before a push that relies on rapid replacement](CLASSIC_PUSH_RESERVE.md).
 * [Find a route when a raid's center falls on disconnected ground](CLASSIC_RAID_ORIGIN.md).
 * [Follow workers born under attack and track losses before the first deposit](CLASSIC_REPLACEMENT_WORKERS.md).
