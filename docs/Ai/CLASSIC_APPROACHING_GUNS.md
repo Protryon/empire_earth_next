@@ -167,7 +167,8 @@ of follow-up.
 | 10 | 12 → 11 | 48 → 40 | 279 → 266 | 18,839 → 19,746 | 931 → 822 | 140,701 → 132,826 | 17 → 20 | 3,910 → 3,105 |
 
 The extra move kept eight of the first victims alive for two
-minutes. None died earlier in that window. The rest of the
+minutes. Both troops lost under the new orders also died within
+two minutes under the previous orders. The rest of the
 formation lost 41 troops, up from 25. Removing the largest
 increase still leaves four more total deaths. Raw exchange
 improved in nine fights and fell in three. Its mean gain of
