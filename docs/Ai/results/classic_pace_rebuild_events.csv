@@ -1,0 +1,35 @@
+seed,seat,policy,ms,detail
+64022,1,previous,3170690,cp building.lost unit=b_barracks id=16777238 cls=34 x=73 y=60 d=11 built=1 hp=2 amount=0 last=33554852 last_owner=2
+64022,1,previous,3590016,build.queue b_barracks e=0
+64022,1,previous,3592059,build.start b_granary
+64022,1,previous,4094637,build.start b_granary
+64022,1,previous,4377374,build.start b_granary
+64022,1,previous,5091470,build.start b_granary
+64022,1,previous,5623964,build.start b_granary
+64022,1,current,3170690,cp building.lost unit=b_barracks id=16777238 cls=34 x=73 y=60 d=11 built=1 hp=2 amount=0 last=33554852 last_owner=2
+64022,1,current,3171201,build.queue b_barracks e=0
+64022,1,current,3171201,barracks.rebuild army=0 wood=160
+64022,1,current,3288673,build.start b_barracks
+64022,1,current,3625768,build.start b_granary
+64022,1,current,4685174,build.start b_granary
+64022,1,current,5291540,build.start b_granary
+64022,1,current,5737850,build.start b_granary
+64021,1,previous,5695385,cp building.lost unit=b_barracks id=16777242 cls=34 x=64 y=43 d=13 built=1 hp=5 amount=0 last=33556225 last_owner=2
+64021,1,previous,5695784,build.queue b_barracks e=0
+64021,1,current,5695385,cp building.lost unit=b_barracks id=16777242 cls=34 x=64 y=43 d=13 built=1 hp=5 amount=0 last=33556225 last_owner=2
+64021,1,current,5695784,build.queue b_barracks e=0
+64021,1,current,5695784,barracks.rebuild army=0 wood=1
+65413,2,previous,5650013,cp building.lost unit=b_barracks id=33555333 cls=34 x=35 y=53 d=11 built=1 hp=9 amount=0 last=16778171 last_owner=1
+65413,2,previous,5694245,build.queue b_barracks e=0
+65413,2,previous,5710661,build.start b_granary
+65413,2,previous,5849171,build.start b_granary
+65413,2,previous,5944589,build.start b_barracks
+65413,2,current,5650013,cp building.lost unit=b_barracks id=33555333 cls=34 x=35 y=53 d=11 built=1 hp=9 amount=0 last=16778171 last_owner=1
+65413,2,current,5650127,build.queue b_barracks e=0
+65413,2,current,5650127,barracks.rebuild army=0 wood=30
+65413,2,current,5799923,build.start b_barracks
+65413,2,current,5849171,build.start b_granary
+65413,2,current,5901497,build.start b_granary
+65413,2,current,6337034,cp building.lost unit=b_barracks id=33556414 cls=34 x=42 y=41 d=8 built=1 hp=222 amount=0 last=16780160 last_owner=1
+65413,2,current,6337547,build.queue b_barracks e=0
+65413,2,current,6337547,barracks.rebuild army=1 wood=2

@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Replace a lost barracks](CLASSIC_BARRACKS_RECOVERY.md) | `d33dddb9c9` | Two of three selected towns rebuilt sooner. The third was unchanged. All three still lost. | Default for the mainland jobs economy. Keep food recovery ahead of the replacement. |
 | [Combined landings during a game](CLASSIC_LANDINGS.md#combined-landings-during-a-game) | `33536ca5de` through `d1b75465b9` | Ten Modern island mirrors per version. Army arrivals 19 → 60 including 17 flown. 57 confirmed deaths within five minutes. | Default in Modern and later island Deathmatch. Mixed routes verified in controlled battles. Improve protection ashore. |
 | [Stone fishery under attack](CLASSIC_GAME_8_FLEETS.md#a-raider-inside-the-stone-fishery) | `37c00e4e82` | Ten selected replays. Two changed, 44 fewer boats lost. A raft and a shore tower sank one raider each. Both towns still lost. | Default. Allow the first paid defender during a home alert. |
 | [Since game eight on 16 fresh maps](CLASSIC_GAME_8_REMATCHES.md#after-game-eight-on-fresh-continental-maps) | `8b98ac7243` vs `e01b328c62` | 17 wins, seven losses, eight open. Median +4,123 metal and +7,061 spending. Worker deaths fell on 14 maps. | Most of the win margin came on High. Fewer armed land units at 90 minutes on Low. |
