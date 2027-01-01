@@ -1,0 +1,123 @@
+# Finish one tower under overlapping fire
+
+At `9808cbdb9a`, keep the current visible, armed target while it is
+within reach of the centre of the battery. The old rule could start
+over each time an escort was hit by another tower. Keep the ordinary
+priority when picking the first tower or when the current target is
+out of range. A close sortie still interrupts the attack. Losing
+sight, changing the objective and going 25 seconds without reducing
+the target's health still end or suspend fire.
+
+Keep this change for the initial attack. Test what the formation
+does **after the first tower falls** separately. The early advantage
+in survival fades as the attack advances into the next line of fire.
+
+## Twenty repeated attacks
+
+The [columns](CLASSIC_RELEASE_COLUMNS.md) and
+[artillery](CLASSIC_RELEASE_BATTERIES.md) comparisons showed 347
+quick returns to the same target in 43 formations. Count A → B → A
+when the first two targets are different guard towers on the same
+task and objective, A is in range at the switch, and each interval
+is at most 25 seconds. A long sequence can contain many overlapping
+returns. Count the formation once when measuring combat.
+
+Select every substituted seat with one such switch by minute 122.
+Replay from Prehistoric through minute 135 or defeat. Keep the same
+opponent and supporting Lua. Compare `0757413707` with `3098eb7f38`
+on 11 seats and `b1c58ad14c` with `a2c3e6b0c6` on nine seats. These
+20 choices span 19 seeds. In all 20 the first changed command was at
+a tower switch. In five seats it came before the particular return
+that selected the seat. Measure from that first decision. The checks
+cover 137,552 prior state samples and 166,253 records.
+
+Follow the departing roster, including replacements on upgrade.
+Attribute kills from actual finishing blows. For the original tower,
+also record whether anyone destroyed it. Follow upgrades of the
+tower on 61723 and 61730. For example, the original ID suggests
+10 versus 14 targets down at two minutes. The buildings themselves
+give 11 versus 15.
+
+| Cumulative totals, previous → current | 1 min | 2 min | 5 min | 10 min |
+| --- | ---: | ---: | ---: | ---: |
+| New aiming orders logged | 131 → 19 | 174 → 32 | 207 → 54 | 224 → 73 |
+| Quick returns | 68 → 0 | 91 → 0 | 99 → 0 | 99 → 0 |
+| Original tower destroyed | 6 → 10 | 11 → 15 | 13 → 16 | 14 → 17 |
+| Towers destroyed by group | 9 → 14 | 17 → 21 | 25 → 31 | 30 → 35 |
+| All buildings destroyed by group | 10 → 19 | 24 → 43 | 44 → 68 | 59 → 84 |
+| Enemy workers killed | 21 → 24 | 42 → 53 | 82 → 114 | 111 → 139 |
+| Gun damage to all targets | 30,962 → 35,613 | 49,536 → 57,795 | 91,367 → 101,312 | 107,390 → 123,836 |
+| Own deaths | 113 → 74 | 192 → 147 | 290 → 276 | 388 → 398 |
+| Of those, guns | 13 → 10 | 20 → 19 | 37 → 34 | 46 → 46 |
+| Of those, killed by towers | 60 → 37 | 102 → 78 | 128 → 116 | 157 → 173 |
+| Raw military exchange | −4,290 → −1,665 | −5,840 → −3,120 | −5,805 → −3,520 | −5,975 → −3,395 |
+
+At two minutes, 15 groups dealt more gun damage and five dealt less.
+The mean extra damage was 413 and the median was 262. Ten groups
+lost fewer soldiers, four lost more, six tied. Omit the largest
+saving of 13 and the other groups still saved 32. The raw exchange
+improved by a mean of 136 and a median of 150. The total remains
+negative. More tower kills do not by themselves make an attack cheap.
+
+At ten minutes, the original tower had killed 19 troops instead of
+43. The other tower involved in the switch had killed 63 instead of
+55. Across all towers the group took 16 more losses. The formation
+can finish a tower and then advance too quickly. Test regrouping
+behind the guns again before the next tower.
+
+## Across the town
+
+Include everyone on both sides from the first altered order. For
+production-adjusted exchange use deposits less stock growth, with
+zero as the lower bound on funding. Omit a pair from that measure
+if the adjustment is undefined. The two-minute adjustment therefore
+has 18 pairs. The following values are total changes and the median
+paired change in parentheses.
+
+| Minutes | Pairs | Living army | Own worker deaths | Raw exchange | Adjusted exchange | Deposits less stock growth |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 20 | +37 (+1) | +4 (0) | +2,920 (+210) | −889 (+70) | −9,530 (0) |
+| 5 | 20 | +7 (−2) | +4 (0) | +2,075 (+43) | +6,779 (+188) | −5,913 (+44) |
+| 10 | 20 | −70 (−0.5) | −15 (0) | −650 (−43) | +4,250 (−110) | +10,103 (+337) |
+| 20 | 18 | −94 (−5) | −30 (−1) | −6,135 (−700) | −1,371 (−264) | +1,999 (−35) |
+
+These are selected engagements. For a separate whole-game comparison
+use `9808cbdb9a` against `ebd7415ea5` on 62501–62524, alternating
+pairs of Low and High starts. Follow the paid PGO settings of the
+[fields release](CLASSIC_RELEASE_FIELDS.md). Use the previous policy
+in both seats and then substitute each seat separately. Include
+unchanged seats and score open games at zero after minute 300.
+Report errors separately. Use the two seats together for the map
+mean and median. Measure how often the first change is at an
+overlapping defense, then check the ten-minute exchange, worker
+losses, army and deposits less stock growth.
+
+## Controlled encounters and records
+
+On the [six-age panel](../../tools/classic_ai/battles/bombardment.py)
+use the `ages` schedule, 300 seconds, and the same Classic files as
+the new comparison. The candidate changes only
+[the choice of target](../../data/ai/classic_lua/siege.lua).
+Only one of 48 matched positions changed orders. In that Imperial
+battle with four guns the escort lost four more soldiers for no
+additional towers. The other 47 pairs had identical attack orders.
+Synthetic results give little coverage of the live decision here.
+[Lua tests](../../tools/classic_ai/siege_tests.lua) cover the first
+volley, a second shooter, range, timeout, tower removal and a sortie.
+
+[Returning fire](results/classic_pace_focus_switches.csv) ·
+[Formations](results/classic_pace_focus_teams.csv) ·
+[Replay checks](results/classic_pace_focus_checks.csv) ·
+[Attacks](results/classic_pace_focus_attacks.csv) ·
+[Casualties](results/classic_pace_focus_casualties.csv) ·
+[Town windows](results/classic_pace_focus_windows.csv) ·
+[Effects](results/classic_pace_focus_effects.csv) ·
+[Six-age battles](results/classic_pace_focus_ages.csv)
+
+Times in the logs are milliseconds. In the town table 300 means
+the earlier endpoint of the replay and its control. In the attack
+table 300 means five minutes. `aim` counts the start of a target
+assignment, which may include more than one shot. `fell` follows the
+tower through an upgrade. Columns beginning with `first_id` describe
+the original IDs only. In the effects table the two omission columns
+give totals excluding the numerical maximum and minimum respectively.

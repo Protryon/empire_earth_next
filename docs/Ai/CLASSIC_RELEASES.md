@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Finish the tower in range](CLASSIC_TOWER_FOCUS.md) | `9808cbdb9a` | Twenty repeated assaults. At two minutes 17 → 21 towers and 192 → 147 own losses. Ten minutes later the survival advantage is gone. | Default. Measure the approach to the next tower. |
 | [Three paid upgrades on 72 new maps](CLASSIC_UPGRADE_RESULTS.md) | `c0416bb97a`, `42edf84a83`, `eb72ba62aa` | Bronze towns bought both mining tools a median 215 seconds sooner on the affected starts. Marching Trebuchets and Pikemen dealt more damage in the two matched deployments. | Keep all three. No clear gain in whole map outcomes. |
 | [Withdrawal toward approaching artillery](CLASSIC_APPROACHING_GUNS.md#decision-on-the-longer-withdrawal) | `25f6ce26aa` trial | Fourteen first contacts on 24 maps. Five fewer first victims died within two minutes, 15 more soldiers died overall. Ten-minute gun damage fell in nine fights. | Keep the 15-tile rule. Try a shorter move. |
 | [Restore the queued granary budget after a University](CLASSIC_GAME_8_FOOD.md#give-the-queued-granary-another-chance-at-wood) | `6c4e5e7d48` | In seven of 14 selected seats purchases changed. All seven gained farmer time and food in ten minutes. Median +130 food and −612 resources used. At twenty minutes median use rose by 755. | Default in Copper. Check boats, army and food use on fresh maps. |

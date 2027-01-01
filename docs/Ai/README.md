@@ -39,6 +39,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Check whether a threatened gun can move behind its escort](CLASSIC_GUN_SCREEN.md).
 * [Check simultaneous withdrawals and early movement on 144 siege positions](CLASSIC_PAIRED_GUNS.md).
 * [Check the cost of withdrawing the first soldier toward an approaching gun](CLASSIC_APPROACHING_GUNS.md).
+* [Finish the same tower when another tower hits an escort](CLASSIC_TOWER_FOCUS.md).
 * [Keep a siege order through a home alarm or artillery upgrade](CLASSIC_BATTERY_RELEASE.md).
 * [Track the same raiders under tower fire through ten minutes of combat](CLASSIC_COUNTERFIRE.md).
 * [Separate a withdrawal from the rest of the army's orders and test when to bring the gun home](CLASSIC_SIEGE_RETURNS.md).
