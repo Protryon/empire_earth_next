@@ -96,6 +96,36 @@ assert(not S.raid_goal(g, view.time))
 next_step(1000)
 assert(not S.battery(g, army, view) and not next(orders))
 
+-- A tower on the edge of our range keeps its volley even when
+-- the nearer tower hits a different escort on the next step.
+local function two_towers()
+    reset()
+    tower(20, 17)
+    tower(21, 18)
+    view.guard_hits = {[3]=21}
+    assert(S.battery(g, army, view) == "hold" and g.line.id == 21)
+    next_step(1000)
+    army[1].action, army[1].target = "attack", 21
+    view.guard_hits = {[4]=20}
+end
+two_towers()
+assert(S.battery(g, army, view) == "hold" and g.line.id == 21 and not orders[1])
+next_step(25000)
+view.guard_hits = {[3]=20}
+assert(not S.battery(g, army, view) and not g.line and not orders[1])
+
+-- Keep the normal priority if the old target falls outside gun range
+-- or goes down. A sortie still takes priority over either building.
+two_towers()
+army[1].x = 9
+assert(S.battery(g, army, view) == "hold" and g.line.id == 20)
+two_towers()
+actors[21], seen[2] = nil, nil
+assert(S.battery(g, army, view) == "hold" and g.line.id == 20)
+two_towers()
+enemy(23, 14, "soldier", "cav03_horseman", 100)
+assert(not S.battery(g, army, view) and not orders[1])
+
 -- Projectile reach includes the firing tower's collision radius.
 -- This diagonal used to order the gun within sqrt(45) tiles of
 -- a six-tile tower. With no safe tile, let the attack approach.

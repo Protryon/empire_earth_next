@@ -308,7 +308,11 @@ local function choose(g, recs, view, sx, sy, range)
                 if dd <= close*close then return end
             elseif t.armed then
                 if (t.range or 0) + 50 >= range then return end
-                if struck[id] then dd = -2 elseif line and line.id == id then dd = -1 end
+                -- An arrow hitting the screen at the next tower does not
+                -- justify abandoning a target the battery can finish here.
+                if line and line.id == id and dd*10000 <= range*range then
+                    dd = -3
+                elseif struck[id] then dd = -2 elseif line and line.id == id then dd = -1 end
                 if not td or dd < td then tower, td = t, dd end
             elseif t.category == "building" and (g.target == 0 or t.player == g.target) and G.is_wall(t.type) then
                 if line and t.x == line.x and t.y == line.y then blocked = true end
