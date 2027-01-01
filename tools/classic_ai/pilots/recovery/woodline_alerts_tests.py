@@ -16,6 +16,20 @@ def wave(ms, ids=(1, 2, 3, 4), result="ok", seat=1):
 
 
 class WoodlineAlerts(unittest.TestCase):
+    def test_extended_crew_needs_a_full_home_receipt(self):
+        ids = tuple(range(1, 13))
+        move, note = wave(7, ids)
+        home = note.replace("home=", "mode=home to=").replace("nearby=9", "nearby=12")
+        self.assertEqual(list(audit.recalls([move, home], 1, 7)), [(7, ids)])
+        big, extra = wave(7, ids + (13,))
+        extra = extra.replace("home=", "mode=home to=").replace("nearby=9", "nearby=13")
+        step = home.replace("mode=home", "mode=step").replace("18,25", "14,18")
+        run = home.replace("mode=home", "mode=run").replace("18,25", "16,18")
+        for pair in ([big, extra], [move, step], [move, run], [move, home.replace("nearby=12", "nearby=11")],
+                     [move.replace("n=12", "n=11"), home], [move, home.replace(",12 ", ",13 ")]):
+            with self.assertRaises(ValueError):
+                list(audit.recalls(pair, 1, 7))
+
     def test_measure_people_and_rolling_minute(self):
         lines = (wave(1, seat=2) + wave(20000) + wave(24000, (5, 6)) +
                  wave(74000, (7, 8)) + wave(80000) + wave(160000))

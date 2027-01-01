@@ -142,6 +142,17 @@ ai.stop=function(left) assert(#left==1 and left[1]==1) end
 ai.release=function(left) released=table.concat(left,",") end
 require("lib.groups").landed(g,ashore)
 assert(released=="1" and not next(g.aims) and table.concat(g.units,",")=="2,3,4,5,7,8")
+-- The battery upgraded in transit. Its formation and the transport
+-- manifest refresh their IDs at different times. Keep the gun either way.
+people[101] = {player=1, id=102}
+people[102] = people[101]
+for _, pair in ipairs({{101,102}, {102,101}}) do
+    local team = {units={pair[1], 1, 2}, aims={[1]=5}}
+    released = nil
+    require("lib.groups").landed(team, {2, pair[2]})
+    assert(#team.units == 2 and team.units[2] == 2 and people[team.units[1]].id == 102)
+    assert(released == "1" and not next(team.aims))
+end
 plan.state,plan.soldiers="unload",{1,6}
 result,ashore=N.landing_step(plan)
 assert(result=="aborted" and ashore=="no_landing")

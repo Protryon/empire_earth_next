@@ -389,3 +389,201 @@ the trade and do not estimate overall strength. On 48516 a submarine
 and a tower both destroyed transports. Suppression and the fleet
 budget remain important. These checks do not enable the experimental
 budget or helicopter purchases.
+
+## Choosing a crossing from sightings
+
+[Paired ten-map results](results/classic_pace_island_routes.csv) · [Development runs](results/classic_pace_island_sweep.csv)
+
+The [crossing controller](../../data/ai/classic_lua/lift.lua) in
+`f2092a4909` takes a real passenger list, available transports, visible
+terrain and the player's enemy memory. It asks three questions in order.
+
+1. Can all the troops sail without passing a known threat to transports?
+   If so, take ships, including under hostile air cover that cannot hit ships.
+2. Can all the troops fly? Require sight of the destination, two friendly
+   units in position to fight aircraft, and no known threat to the airlift
+   along the corridor. Use this route to bypass a submarine screen.
+3. Can both fleets together take everyone? Reserve shipping for units
+   that cannot fly. Hold both parties until both have boarded. Recheck
+   before departure, and recall aircraft when cover fails. Keep a beachhead
+   already unloading. Otherwise wait with the army home.
+
+An early version chose at a fixed time. Against two Nautilus submarines
+it sent ships twice in nine tries. Those two trips lost 57 tanks and
+13 ships. On 3592 and 3593 contact came about 7 and 12 seconds after
+the decision. In `4e2bc76909` wait for contact or a close pass within
+four tiles before deciding, with a 90 second limit. On four development
+maps this got 200 of 200 tanks across the submarines by air. On one
+unopposed mixed crossing 29 tanks had to turn back after the first
+patrol ran out of time. Send a relief flight during loading. In
+`962ebd39c2` allow an already arriving helicopter to finish while a
+single fighter covers the last 14 tiles. With no cover this exception
+extends only eight tiles. The beach must still be visible and free of
+known threats.
+
+### One or two relief fighters
+
+Each column covers the same ten maps, 50 M1A1s per attempt. Both sides
+train aircraft at real airports. Tanks, transports, airfields, defensive
+guns and submarines are fixture units. The first two fighters scout.
+The airport trains one or two more for relief. The fourth F-15 costs
+100 gold and 100 iron. A full fleet has eight sea transports and ten
+Chinooks available. A limited fleet has three ships and six Chinooks,
+enough for 21 by sea and 29 by air. The controller cannot see the
+scenario label.
+
+| Fleet | Known defense | Outcome | Ashore with three fighters | Ashore with four | Friendly fighters lost, three / four |
+| --- | --- | --- | ---: | ---: | ---: |
+| Full | None | Sail | 498 | 500 | 0 / 0 |
+| Full | Three F-15s | Sail | 498 | 497 | 27 / 33 |
+| Full | Three 88 mm guns | Sail | 498 | 500 | 3 / 3 |
+| Full | Two Nautilus | Fly | 450 | 500 | 0 / 0 |
+| Full | Three stealth strike fighters | Hold | 0 | 0 | 6 / 6 |
+| Limited | None | Mixed | 442 | 500 | 0 / 0 |
+| Limited | Three F-15s | Hold seven times and recall three | 0 | 0 | 24 / 24 |
+| Limited | Three 88 mm guns | Hold | 0 | 0 | 2 / 2 |
+| Limited | Two Nautilus | Hold | 0 | 0 | 0 / 0 |
+| Limited | Three stealth strike fighters | Hold | 0 | 0 | 8 / 8 |
+
+No tanks or ships were lost. Across 100 tests per column 2,608 and
+2,500 tanks stayed home or returned. Six and three living tanks were
+on neither dry island at the count, including tanks in shallow water.
+We give no credit for these. Two Chinooks were lost on a four-fighter
+sea operation. Even if the army survives, an unnecessary fight for
+the skies can cost more than the extra escort. On 3611 the fixture's
+first dock position failed. The scenario now tries the opposite side
+once and verifies the fleet before accepting a run.
+
+Use the `waves` shell function above with the same PGO simulator and
+separate output directories. The relay panel includes a paid fourth jet.
+
+```sh
+waves air_choice --seeds 3610 3611 3612 3613 3614 3615 3616 3617 3618 3619 \
+    --sizes 50 --routes choice limited --defenses none subs guns fighters strike \
+    --cover airport relay --sweep
+```
+
+These are controlled operations. This step tests route selection and
+coordination. Production, defense of the home island, and the ability
+to win after landing need separate full games.
+
+## Give the runway room
+
+A terminal could fit while its runway overlapped another building.
+On 48517 player 2 started at (69,79). The three runway anchors were
+(69,77), (69,75) and (69,73). The last overlapped a working tank
+factory at (70,73). Leaving the stalled foundation in place in a
+diagnostic replay kept the airport at one hit point for over 20
+game minutes. Cancelling it normally let Classic pick the very same
+site again.
+
+Lua site search, placement checks and actual orders now check all
+four sections using the same geometry as construction. A friendly
+factory is a blocker even when idle. The ring search keeps looking
+after a failed candidate. This is shared AI placement code. The
+comparisons below are Classic against Classic.
+
+[Paired airport orders and losses by seat](results/classic_pace_island_airports.csv)
+on Small Large Islands, Deathmatch, Hard, Atomic Age Modern to Space,
+no cheats. Four 25-minute games used the default scripts (48516,
+48520, 48524, 48525). Two 30-minute games used an experimental landing
+purchase policy (48517, 48521). Each pair used the same setup and
+byte-identical script manifests on two PGO builds. Every pair's
+first differing tick sample brackets the first airport order.
+
+| Policy | Check | Starts | Stalls | Lost unfinished | Seats with orders | Orders accepted |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Default | Terminal | 69 | 55 | 57 | 5/8 | 97 |
+| Default | Whole strip | 10 | 0 | 0 | 8/8 | 121 |
+| Pilot | Terminal | 24 | 20 | 21 | 2/4 | 11 |
+| Pilot | Whole strip | 6 | 0 | 0 | 4/4 | 27 |
+
+Stalls count log events. Losses include deliberate cancellations.
+Refunds make starts a poor estimate of spending. Orders are accepted
+training requests tied to an airport ID. They do not prove takeoff,
+delivery or a win. The pilot placed only one transport order even
+with the fix, so we still need to check how the strategy spends.
+
+## Keeping the gun after an upgrade
+
+On 48520, group 47 of player 2 picked up ten troops in two
+helicopters during a full Modern island game with the purchase and
+flight pilot. A Howitzer (33554681) upgraded into a Paladin (33554946)
+while the group was boarding. The formation refreshed its ID. The
+transport still reported the original one on arrival. Classic issued
+a stop and released the Paladin as if it had been left at home.
+
+The [arrival check](../../data/ai/lib/groups.lua) now compares the live
+unit behind each ID. The [regression](../../tools/classic_ai/transport_capacity_tests.lua)
+covers both update orders and still releases someone left behind.
+Sea raids use this same arrival check. This change does not enable
+the purchase pilot.
+
+In the paired replay the first different sample was at 1,587,379 ms,
+immediately after the stop disappeared at 1,587,266 ms. Ten made it
+ashore both times. In the minute after unloading, nine disappeared
+from the original force and all ten from the corrected one. The old
+stop had let the gun stay back and fire while the rest moved into
+tower range. This is a membership fix. Keeping the gun back with
+an escort needs an explicit tactical order.
+
+## Give the screen time to win
+
+In one 3613 crossing we saw strike aircraft, declined both routes
+and finished scoring before the escort brought down the last attacker.
+The convoy had a reason to hold at home. It needed another look after
+the fight.
+
+Run the [same 60 situations three ways](results/classic_pace_island_screen.csv).
+Each has 50 tanks and four paid fighters. Keep parked jets in reserve.
+Use ten seeds per defense, each with a choice of two complete fleets or
+a smaller fleet that needs ships and helicopters together. The first
+two variants add two cruisers at home and send them ahead. The third
+tests the same review without those ships.
+
+* **First** decides once on contact or arrival.
+* **Review** checks the available seats and current sightings again
+  while no complete route is available. Stop at the original sweep
+  deadline, up to 90 seconds after scheduled boarding. Never board
+  an unsafe route on timeout.
+* **Jets** repeats Review with just the jets.
+
+| Enemy | First landed | Review landed | Jets landed | Fighters lost, First / Review / Jets | Cruisers lost, First / Review |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Strike aircraft | 150 | 999 | 450 | 3 / 5 / 21 | 0 / 0 |
+| Fighters | 497 | 597 | 499 | 34 / 34 / 40 | 0 / 0 |
+| Submarines | 500 | 500 | 500 | 0 / 0 / 0 | 23 / 23 |
+
+Each cell for arrivals has 1,000 possible passengers. No tank or
+transport ship died in these 180 trials. Each cruiser variant lost
+one helicopter to fighters. The count includes aircraft waiting at
+home. A hold scores much earlier than a landing, so the escort losses
+are costs observed up to each operation's end. Compare arrivals and
+timing as well as casualties.
+
+The cruiser variants had the same initial decision time on all 60
+pairs. On all 17 blocked strike encounters the defender reported the
+last plane gone by Review's final decision. That report is a scoring
+check. Only sightings available to the attacking AI affect orders.
+Median extra wait on those 17 was 28.6 seconds. Ten sea and ten mixed
+crossings went ahead. One tank was alive outside dry land. Against
+fighters all ten full convoys went by sea. Of the ten smaller groups
+two landed, five recalled and three held.
+
+With submarines offshore, only the complete helicopter fleets could
+cross. They delivered all 500 in every variant. The cruisers were
+expensive and unnecessary here. A known submarine should change the
+escort plan as well as the choice of transport.
+
+Use the `waves` function above with the following arguments.
+
+```sh
+screen_games() {
+    waves "$1" --seeds 3610 3611 3612 3613 3614 3615 3616 3617 3618 3619 \
+        --sizes 50 --routes choice limited --defenses strike fighters subs \
+        --cover relay --sweep --reserve "${@:2}"
+}
+screen_games first --cruisers
+screen_games review --cruisers --recheck
+screen_games jets --recheck
+```

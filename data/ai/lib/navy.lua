@@ -87,7 +87,7 @@ end
 -- Divide a force among empty transports. Use actual places per
 -- passenger, then keep these assignments through boarding retries.
 -- A ship with room for fourteen soldiers takes only seven tanks.
-function M.manifest(ids, vessels, domain, limit)
+function M.manifest(ids, vessels, domain, limit, required)
     local lift = {ships={}, units={}, missing=0, excluded=0}
     local classes, people, available = {}, {}, {}
     local flag = "can_board_" .. domain
@@ -117,6 +117,8 @@ function M.manifest(ids, vessels, domain, limit)
         return a.cap > b.cap or a.cap == b.cap and a.order < b.order
     end)
     table.sort(people, function(a, b)
+        -- On a mixed crossing, seat passengers with no alternative first.
+        if required and required[a.id] ~= required[b.id] then return required[a.id] == true end
         return a.size > b.size or a.size == b.size and a.order < b.order
     end)
     local placed = {}
@@ -349,6 +351,23 @@ local function unload_point(x, y, sea, land)
     return x, y
 end
 
+-- Cancel outstanding board orders. A passenger reaching a ship
+-- after it has dropped off the others would be left behind.
+function M.return_home(L)
+    if L.state == "board" then
+        local walkers = {}
+        local me = ai.me()
+        for _, id in ipairs(L.soldiers or {}) do
+            local u = ai.unit(id)
+            if u and u.player == me and not u.inside then walkers[#walkers+1] = id end
+        end
+        if #walkers > 0 then ai.stop(walkers) end
+    end
+    L.site_x, L.site_y, L.water_x, L.water_y = L.board_x, L.board_y, L.board_wx, L.board_wy
+    L.state, L.state_t, L.order_t = "sail", ai.time(), 0
+    L.unloading, L.hold = nil, nil
+end
+
 -- one step of a landing; returns "landed" with the soldiers ashore, "aborted" with a reason, or nil while it goes on
 function M.landing_step(L, opts)
     opts = opts or {}
@@ -368,7 +387,7 @@ function M.landing_step(L, opts)
     if L.state == "board" then
         -- Each full ship can block the last few walkers from reaching
         -- the rest. Give a large convoy more tries to fill every ship.
-        local convoy = #L.ships > 3
+        local convoy = #L.ships > 3 or L.mixed
         if now - L.state_t == 0 or now - (L.order_t or 0) >= (convoy and 12000 or 30000) then
             L.order_t = now
             ai.move(L.ships, L.board_wx, L.board_wy, {forced = true})
@@ -378,7 +397,7 @@ function M.landing_step(L, opts)
         local all = aboard >= #L.soldiers
         local most = not convoy and waited >= 60000 and aboard * 10 >= #L.soldiers * 9
         if all or most or waited >= 180000 then
-            if aboard * 2 < #L.soldiers and not all then
+            if (L.mixed or aboard * 2 < #L.soldiers) and not all then
                 return "aborted", "too_few_aboard"
             end
             -- the caller's last word before the commit (L.hold: the beach too strong for what is aboard, the sea on
