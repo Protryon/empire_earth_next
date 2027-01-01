@@ -230,5 +230,95 @@ replay where every stone worker disappeared, the crew kept delivering
 and the extra stone reached buildings. The same rule can cost workers
 when the front reaches the mine. Keep the local safety checks and
 count deaths among returning workers separately from deaths elsewhere.
-The 24-map comparison is running on fixed versions. Its result will
-measure the effect beyond these selected cases.
+The fresh maps below show how rarely that rescue applied. Keep the
+local option. Do not expand it on the strength of the game eight replay.
+
+## Result on fresh maps
+
+The rule did **not** raise stone spending in the registered window.
+The 30-minute change averaged −13.19 stone spent on buildings per
+seat. Three maps gained, fourteen tied and seven lost. The median
+was zero and the exact sign test gave p = 0.344. The mean rose to
++54.42 at the common finish, split five ahead and five behind.
+
+All 72 games ran without AI errors. Both sides used the frozen files
+for their own release. Of 48 changed-policy seats, 35 matched their
+mirror through the common end. Orders or samples changed on 13 seats
+across eleven maps. Include them all. Six seats issued an order to
+return a miner. A site can also change job capacity or hiring without
+receiving a worker. A change in those other seven games on its own
+does not prove what caused it.
+
+| Minute | Wins | Losses | Open | Maps ahead / even / behind |
+| --- | ---: | ---: | ---: | ---: |
+| 150 | 9 | 10 | 29 | 0 / 23 / 1 |
+| 210 | 18 | 15 | 15 | 3 / 21 / 0 |
+| 300 | 20 | 20 | 8 | 0 / 24 / 0 |
+
+At 300 minutes Low ended 9–9 with six open, High 11–11 with two
+open. These are the two candidate games per map. The previous mirror
+controls starting position and opponent. A tied map can have two
+decided games won by opposite policies.
+
+### What the miners delivered
+
+The log confirms 14 successful gather orders for 14 different workers.
+Eight made a stone delivery within five minutes. Five of these had
+delivered by ten minutes after the first change. Two died in that
+five-minute follow-up, both on 62018 in seat two. One was moving
+on a wood job when killed by a Musketeer, the other was idle when
+killed by a Basilisk Cannon. Neither had deposited stone. These
+orders show exposure to danger, with no way to tell if either worker
+would have lived on a different job.
+
+Totals below compare each policy against the same seat in the mirror.
+Use the earlier end if the game stops, which happened on two changed
+seats by ten minutes and three by thirty. Dry counts half-minute
+samples with nobody on stone. Construction counts actual stone spent
+on buildings. Used counts deposits less stock growth across resources.
+Adjusted exchange uses both sides' deposits during this window.
+
+| Seats | Minutes | Dry | Stone in | Construction | Towers | Citizen deaths | Workers | Army | Metal | Used | Exchange | Adjusted |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| All 48 | 10 | +1 | −424 | −44 | −2 | +21 | −26 | −47 | −300 | −4,269 | −9,280 | −9,939 |
+| All 48 | 30 | +24 | −1,181 | −633 | +4 | +29 | +49 | −28 | −6,225 | −4,800 | −3,385 | −3,434 |
+| All 48 | Shared end | +27 | −2,025 | +2,612 | −15 | +347 | +19 | −38 | −7,441 | +11,130 | +16,495 | +34,053 |
+| Six with orders | 10 | 0 | −363 | −144 | 0 | +12 | −31 | −8 | +89 | −4,222 | −4,875 | −4,748 |
+| Six with orders | 30 | +23 | −1,787 | −836 | +1 | −15 | +42 | +33 | −2,816 | −8,399 | +4,485 | +6,431 |
+
+Keep the six-seat split diagnostic. At thirty minutes, 62006 seat
+one accounted for eight extra towers and 73 fewer worker deaths.
+62018 seat two accounted for 23 extra empty samples, and 62021 seat
+two lost 964 stone income. Every seat with a return order still had
+at least four workers on stone in the preceding sample. The game
+eight failure involved a town with none. Check how many local jobs
+can take a new worker before spending effort moving anyone else.
+
+At the last common sample, mean metal was −155 and net use +243.
+Mean raw exchange was +358, exchange adjusted by relative spending
++710 and net advantage after stock growth +1,936. All five medians
+were zero. Time windows recalculate the adjustment for that period.
+Whole-game samples include everything from the start.
+
+[Games](results/classic_pace_quarry_release_games.csv) ·
+[Results](results/classic_pace_quarry_release_result.csv) ·
+[Map margins](results/classic_pace_quarry_release_maps.csv) ·
+[Unfinished games](results/classic_pace_quarry_release_open.csv) ·
+[Samples](results/classic_pace_quarry_release_samples.csv) ·
+[Seat differences](results/classic_pace_quarry_release_seats.csv) ·
+[Map statistics](results/classic_pace_quarry_release_effect.csv)
+
+[Matched prefixes](results/classic_pace_quarry_release_checks.csv) ·
+[First changes](results/classic_pace_quarry_release_change.csv) ·
+[Initial crew and orders](results/classic_pace_quarry_release_first.csv) ·
+[Confirmed jobs](results/classic_pace_quarry_release_orders.csv) ·
+[Deaths](results/classic_pace_quarry_release_deaths.csv) ·
+[Windows](results/classic_pace_quarry_release_windows.csv) ·
+[Paired changes](results/classic_pace_quarry_release_pairs.csv) ·
+[All local measures](results/classic_pace_quarry_release_stats.csv)
+
+Times use milliseconds. The value 300 in the window tables means
+the actual common finish. A blank mark in the paired changes denotes
+an unchanged game. The first table records the first unequal command
+for the policy seat, including blanks for an omitted order. A hold
+there means the threat check refused a site with too few defenders.

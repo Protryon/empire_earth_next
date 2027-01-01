@@ -1,0 +1,14 @@
+seed,seat,ms,crew,stone,previous,current,first_hold,same,last,orders
+62001,2,3415850,4,71,gather n=1 a=414 b=0 ids=020f4294 first=33555033 result=ok reason=none,stop n=1 a=0 b=0 ids=c10a2341 first=33554846 result=ok reason=none,,0,,5
+62003,1,2618569,8,75,gather n=1 a=273 b=0 ids=c809be81 first=16777694 result=ok reason=none,stop n=1 a=0 b=0 ids=a20b15af first=16777520 result=ok reason=none,,0,,0
+62003,2,3763160,10,42,gather n=1 a=357 b=0 ids=5c0fd042 first=33554995 result=ok reason=none,gather n=1 a=176 b=0 ids=5c0fd042 first=33554995 result=ok reason=none,,0,,3
+62006,1,3844369,5,68,stop n=1 a=0 b=0 ids=0a0a2667 first=16777624 result=ok reason=none,stop n=1 a=0 b=0 ids=f50a0558 first=16777613 result=ok reason=none,4504598,0,,2
+62008,1,2896417,6,90,train n=1 a=1074 b=1 ids=7d0c6e70 first=16777237 result=ok reason=none,,,0,,0
+62008,2,3988911,18,124,,train n=1 a=1074 b=1 ids=2b0c5d1f first=33554432 result=ok reason=none,,0,,0
+62011,1,7895528,2,67,stop n=1 a=0 b=0 ids=0206f3cf first=16779152 result=ok reason=none,,7896554,0,,0
+62012,2,3374990,6,40,stop n=1 a=0 b=0 ids=e30a58c7 first=33554872 result=ok reason=none,stop n=1 a=0 b=0 ids=6b0e54df first=33555136 result=ok reason=none,,0,,1
+62015,2,5844041,1,38,gather n=1 a=419 b=0 ids=c1089041 first=33556126 result=ok reason=none,stop n=1 a=0 b=0 ids=cd03ea25 first=33555874 result=ok reason=none,5310521,0,5838911,0
+62018,2,8080721,6,155,stop n=1 a=0 b=0 ids=f80107d6 first=33557335 result=ok reason=none,stop n=1 a=0 b=0 ids=1f02d83b first=33557116 result=ok reason=none,,0,,2
+62021,2,3395420,11,118,gather n=1 a=322 b=0 ids=450e190d first=33555226 result=ok reason=none,gather n=1 a=150 b=0 ids=450e190d first=33555226 result=ok reason=none,3548645,0,,1
+62022,1,3030234,7,142,,train n=1 a=1074 b=1 ids=720c5d1f first=16777216 result=ok reason=none,3905659,0,,0
+62023,2,5197661,12,150,stop n=1 a=0 b=0 ids=7a0e6c7c first=33555153 result=ok reason=none,gather n=1 a=495 b=0 ids=0905db99 first=33555558 result=ok reason=none,,0,,0

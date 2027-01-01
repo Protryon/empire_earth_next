@@ -1,0 +1,3 @@
+seed,seat,ms,id,x,y,epoch,attacker,killer,doing,current,tower,stone,last_order,last_patch,recent
+62018,2,8200991,33557335,81,71,4,1,inf08_musketeer,wood,move,4,160,8090981,160,1
+62018,2,8234621,33556078,85,67,4,1,gun_siege07_basilisk_cannon,idle,idle,8,,8090981,160,1
