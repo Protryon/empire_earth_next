@@ -1,0 +1,115 @@
+variant,ms,detail
+opening,3184707,cp building.lost unit=b_barracks id=33554456 cls=34 x=48 y=68 d=11 built=1 hp=3 amount=0 last=16777628 last_owner=1
+opening,3191120,build.queue b_guard_tower_paleo e=0
+opening,3224829,build.queue b_barracks e=0
+opening,3295313,build.start b_temple
+opening,3314948,cp building.lost unit=b_archery_range id=33554942 cls=54 x=43 y=68 d=11 built=1 hp=5 amount=0 last=16777634 last_owner=1
+opening,3497570,build.queue b_settlement e=0
+opening,3577247,build.start b_settlement
+opening,4031587,cp building.lost unit=b_settlement id=33554861 cls=43 x=66 y=65 d=26 built=1 hp=8 amount=0 last=16777849 last_owner=1
+opening,4068588,dispatch.clear
+opening,4073696,"trainer.site id=33555399 class=b_barracks at=43,68 home=44,79 worker=33555307"
+opening,4073696,build.start b_barracks
+opening,4129878,"dispatch.defend why=hit at=56,66"
+opening,4244507,build.queue b_archery_range e=1
+opening,4252715,cp building.lost unit=b_barracks id=33555399 cls=34 x=43 y=68 d=11 built=1 hp=6 amount=0 last=16777864 last_owner=1
+opening,4315301,build.queue b_settlement e=0
+opening,4319405,build.start b_settlement
+opening,4415564,cp building.lost unit=b_house id=33554541 cls=37 x=48 y=77 d=4 built=1 hp=10 amount=0 last=16777839 last_owner=1
+opening,4420181,cp building.lost unit=b_settlement id=33554752 cls=43 x=44 y=74 d=5 built=1 hp=8 amount=0 last=16777870 last_owner=1
+opening,4480088,cp building.lost unit=b_town_center id=33554473 cls=35 x=50 y=79 d=6 built=1 hp=10 amount=0 last=16777864 last_owner=1
+opening,4523009,cp building.lost unit=b_guard_tower_paleo id=33554509 cls=47 x=50 y=89 d=11 built=1 hp=10 amount=0 last=16777848 last_owner=1
+opening,4635413,cp building.lost unit=b_town_center id=33554555 cls=35 x=52 y=85 d=10 built=1 hp=10 amount=0 last=16777864 last_owner=1
+opening,4653881,build.queue b_settlement e=0
+opening,4670297,build.start b_settlement
+opening,4684034,cp building.lost unit=b_settlement id=33554783 cls=43 x=59 y=80 d=15 built=1 hp=10 amount=0 last=16777873 last_owner=1
+opening,4720571,build.queue b_settlement e=0
+opening,4752491,cp building.lost unit=b_settlement id=33555473 cls=43 x=66 y=65 d=26 built=1 hp=10 amount=0 last=16777854 last_owner=1
+opening,4794386,cp building.lost unit=b_settlement id=33555221 cls=43 x=60 y=69 d=18 built=1 hp=10 amount=0 last=16777862 last_owner=1
+opening,4828871,cp building.lost unit=b_settlement id=33554629 cls=43 x=56 y=66 d=17 built=1 hp=10 amount=0 last=16777849 last_owner=1
+opening,4852925,dispatch.clear
+opening,4853951,"dispatch.defend why=incursion at=53,70"
+opening,4868315,build.queue b_barracks e=0
+priority,3184707,cp building.lost unit=b_barracks id=33554456 cls=34 x=48 y=68 d=11 built=1 hp=3 amount=0 last=16777628 last_owner=1
+priority,3191120,build.queue b_guard_tower_paleo e=0
+priority,3224829,build.queue b_barracks e=0
+priority,3295313,yard.first wood=235 rank=2
+priority,3295313,"trainer.site id=33555003 class=b_barracks at=48,68 home=44,79 worker=33554995"
+priority,3295313,build.start b_barracks
+priority,3314835,cp building.lost unit=b_archery_range id=33554942 cls=54 x=43 y=68 d=11 built=1 hp=5 amount=0 last=16777647 last_owner=1
+priority,3420957,dispatch.clear
+priority,3448538,"dispatch.defend why=hit at=57,70"
+priority,3492462,dispatch.clear
+priority,3601763,"dispatch.defend why=incursion at=47,67"
+priority,3653859,build.start b_temple
+priority,3690066,cp building.lost unit=b_barracks id=33555003 cls=34 x=48 y=68 d=11 built=1 hp=5 amount=0 last=16777754 last_owner=1
+priority,3725364,build.queue b_barracks e=0
+priority,3809127,next next.cmd research n=1 a=2050 b=1 ids=520c9a84 first=33554473 result=ok reason=none
+priority,3816959,cp building.lost unit=b_settlement id=33554629 cls=43 x=56 y=66 d=17 built=1 hp=5 amount=0 last=16777763 last_owner=1
+priority,3840794,dispatch.clear
+priority,3990954,build.start b_guard_tower_paleo
+priority,4005199,cp building.lost unit=b_settlement id=33554861 cls=43 x=66 y=65 d=26 built=1 hp=8 amount=0 last=16777859 last_owner=1
+priority,4019556,next next.cmd research n=1 a=2 b=1 ids=520c9a84 first=33554473 result=ok reason=none
+priority,4036922,"dispatch.defend why=incursion at=54,75"
+priority,4049180,build.queue b_settlement e=0
+priority,4084365,epoch to=2
+priority,4084932,build.queue b_granary e=2
+priority,4084932,next next.cmd research n=1 a=3042 b=1 ids=f40c068a first=33554507 result=ok reason=none
+priority,4084932,build.queue b_stable e=2
+priority,4084932,build.queue b_university e=2
+priority,4085954,build.start b_granary
+priority,4087997,build.queue b_archery_range e=1
+priority,4100255,build.queue b_farm e=2
+priority,4115577,build.queue b_farm e=2
+priority,4130900,build.queue b_granary e=2
+priority,4146222,build.queue b_farm e=2
+priority,4217318,cp building.lost unit=b_house id=33554541 cls=37 x=48 y=77 d=4 built=1 hp=5 amount=0 last=16777830 last_owner=1
+priority,4654052,cp building.lost unit=b_town_center id=33554473 cls=35 x=50 y=79 d=6 built=1 hp=5 amount=0 last=16777828 last_owner=1
+priority,4658042,cp building.lost unit=b_temple id=33555191 cls=39 x=42 y=77 d=2 built=1 hp=1 amount=0 last=16777857 last_owner=1
+priority,4670753,cp building.lost unit=b_settlement id=33554752 cls=43 x=44 y=74 d=5 built=1 hp=4 amount=0 last=16777827 last_owner=1
+priority,4838561,dispatch.clear
+priority,4884731,"dispatch.defend why=incursion at=52,74"
+priority,4952447,dispatch.clear
+priority,4986305,"dispatch.defend why=incursion at=48,77"
+priority,5048891,dispatch.clear
+priority,5096087,"dispatch.defend why=hit at=47,71"
+priority,5120711,dispatch.clear
+priority,5123789,"dispatch.defend why=incursion at=48,74"
+near_town,3184707,cp building.lost unit=b_barracks id=33554456 cls=34 x=48 y=68 d=11 built=1 hp=3 amount=0 last=16777628 last_owner=1
+near_town,3191120,build.queue b_guard_tower_paleo e=0
+near_town,3224829,build.queue b_barracks e=0
+near_town,3295313,yard.first wood=235 rank=2
+near_town,3295313,yard.safe x=47 y=80 risk=true danger=false
+near_town,3295313,"trainer.site id=33555003 class=b_barracks at=47,80 home=44,79 worker=33554889"
+near_town,3295313,build.start b_barracks
+near_town,3314211,cp building.lost unit=b_archery_range id=33554942 cls=54 x=43 y=68 d=11 built=1 hp=5 amount=0 last=16777619 last_owner=1
+near_town,3424022,dispatch.clear
+near_town,3450581,"dispatch.defend why=hit at=56,69"
+near_town,3599720,build.queue b_settlement e=0
+near_town,3607892,build.start b_settlement
+near_town,4020237,cp building.lost unit=b_guard_tower_paleo id=33554937 cls=47 x=32 y=44 d=37 built=1 hp=20 amount=0 last=16777849 last_owner=1
+near_town,4063481,dispatch.clear
+near_town,4067397,cp building.lost unit=b_settlement id=33554888 cls=43 x=29 y=44 d=38 built=1 hp=2 amount=0 last=16777852 last_owner=1
+near_town,4109448,next next.cmd research n=1 a=2050 b=1 ids=2b0c5d1f first=33554432 result=ok reason=none
+near_town,4124771,"dispatch.defend why=incursion at=46,69"
+near_town,4191906,cp building.lost unit=b_settlement id=33554629 cls=43 x=56 y=66 d=17 built=1 hp=1 amount=0 last=16777818 last_owner=1
+near_town,4224101,cp building.lost unit=b_settlement id=33555174 cls=43 x=60 y=69 d=18 built=1 hp=2 amount=0 last=16777828 last_owner=1
+near_town,4349273,cp building.lost unit=b_house id=33554541 cls=37 x=48 y=77 d=4 built=1 hp=5 amount=0 last=16777854 last_owner=1
+near_town,4377431,cp building.lost unit=b_town_center id=33554473 cls=35 x=50 y=79 d=6 built=1 hp=4 amount=0 last=16777821 last_owner=1
+near_town,4410092,cp building.lost unit=b_barracks id=33555003 cls=34 x=47 y=80 d=3 built=1 hp=6 amount=0 last=16777824 last_owner=1
+near_town,4417901,build.queue b_settlement e=0
+near_town,4420979,build.queue b_barracks e=0
+near_town,4483508,cp building.lost unit=b_settlement id=33554752 cls=43 x=44 y=74 d=5 built=1 hp=8 amount=0 last=16777824 last_owner=1
+near_town,4741091,dispatch.clear
+near_town,4843691,"dispatch.defend why=hit at=63,68"
+near_town,4879601,dispatch.clear
+near_town,4916252,cp building.lost unit=b_settlement id=33554861 cls=43 x=66 y=65 d=26 built=1 hp=2 amount=0 last=16777830 last_owner=1
+near_town,4954499,"dispatch.defend why=incursion at=52,76"
+near_town,5120198,cp building.lost unit=b_guard_tower_paleo id=33554509 cls=47 x=50 y=89 d=11 built=1 hp=2 amount=0 last=16778018 last_owner=1
+near_town,5181074,cp building.lost unit=b_town_center id=33554555 cls=35 x=52 y=85 d=10 built=1 hp=4 amount=0 last=16777977 last_owner=1
+near_town,5254091,dispatch.clear
+near_town,5259221,"dispatch.defend why=hit at=37,81"
+near_town,5352929,cp building.lost unit=b_settlement id=33554783 cls=43 x=59 y=80 d=15 built=1 hp=3 amount=0 last=16777825 last_owner=1
+near_town,5408561,cp building.lost unit=b_settlement id=33554692 cls=43 x=61 y=88 d=19 built=1 hp=2 amount=0 last=16778261 last_owner=1
+near_town,5451083,dispatch.clear
+near_town,5488019,"dispatch.defend why=hit at=48,76"

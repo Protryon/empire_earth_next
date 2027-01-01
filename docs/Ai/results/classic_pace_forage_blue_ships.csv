@@ -1,0 +1,496 @@
+variant,revision,code,seat,ms,event,uid,name,n,killer
+main,41150644a9,hby,1,1188515,epoch,,1,1,
+main,41150644a9,hby,1,1196705,build.queue,,build.queue b_dock e=1,1,
+main,41150644a9,hby,1,1196705,dock.stone,,dock.stone queue,1,
+main,41150644a9,hby,1,1196705,build.start,,build.start b_dock,1,
+main,41150644a9,hby,1,1258130,dock.stone,,dock.stone scout,1,
+main,41150644a9,hby,1,1259154,boat,16777305,s02_fishing_boat_stone,1,
+main,41150644a9,hby,1,1312389,boat,16777305,s02_fishing_boat_stone,1,
+main,41150644a9,hby,1,1312389,boat,16777305,s02_fishing_boat_stone,1,
+main,41150644a9,hby,1,1312389,boat,16777305,s02_fishing_boat_stone,1,
+main,41150644a9,hby,1,1402479,build.queue,,build.queue b_dock e=1,1,
+main,41150644a9,hby,1,1406574,raft.reserve,,raft.reserve army=9 boats=4 iron=44 wood=325,1,
+main,41150644a9,hby,1,1408621,build.start,,build.start b_dock,1,
+main,41150644a9,hby,1,1721889,ship,16777305,s02_stone_frigate_war_raft,1,
+main,41150644a9,hby,1,1721889,raft.train,,raft.train army=16 boats=4 iron=35 wood=5,1,
+main,41150644a9,hby,1,1886713,boat,16777305,s02_fishing_boat_stone,1,
+main,41150644a9,hby,1,1911283,boat,16777333,s02_fishing_boat_stone,1,
+main,41150644a9,hby,1,1941995,boat,16777305,s02_fishing_boat_stone,1,
+main,41150644a9,hby,1,2010586,boat,16777305,s02_fishing_boat_stone,1,
+main,41150644a9,hby,1,2016331,lost,16777368,inf02_spearman,1,3
+main,41150644a9,hby,1,2030038,boat,16777333,s02_fishing_boat_stone,1,
+main,41150644a9,hby,1,2108841,boat,16777305,s02_fishing_boat_stone,1,
+main,41150644a9,hby,1,2141529,boat,16777305,s02_fishing_boat_stone,1,
+main,41150644a9,hby,1,2159916,boat,16777333,s02_fishing_boat_stone,1,
+main,41150644a9,hby,1,2240614,boat,16777305,s02_fishing_boat_stone,1,
+main,41150644a9,hby,1,2292711,boat,16777305,s02_fishing_boat_stone,1,
+main,41150644a9,hby,1,2343786,boat,16777305,s02_fishing_boat_stone,1,
+main,41150644a9,hby,1,2384646,boat,16777305,s02_fishing_boat_stone,1,
+main,41150644a9,hby,1,3221254,ship,16777305,s02_stone_frigate_war_raft,1,
+main,41150644a9,hby,1,3344856,boat,16777305,s02_fishing_boat_stone,1,
+main,41150644a9,hby,1,3448481,epoch,,2,1,
+main,41150644a9,hby,1,3694890,lost,16777705,b_guard_tower_copper,1,2
+main,41150644a9,hby,1,3910767,boat,16777305,s02_fishing_boat_stone,1,
+main,41150644a9,hby,1,4017003,ship,16777305,s03_copper_frigate,1,
+main,41150644a9,hby,1,4270670,army.naval,16,army.naval id=16 kind=5 mission=1 target=3 size=1 held=0 slots=1 str=43 sea=1000 air=0 airslots=0 goal=1 carriers=0 navy,1,
+main,41150644a9,hby,1,4618370,lost,16777895,s04_bronze_galley,1,3
+main,41150644a9,hby,1,4688252,ship,16777305,s03_copper_frigate,1,
+main,41150644a9,hby,1,5007338,army.naval,20,army.naval id=20 kind=5 mission=1 target=2 size=1 held=0 slots=1 str=43 sea=1000 air=0 airslots=0 goal=1 carriers=0 navy,1,
+main,41150644a9,hby,1,5173322,lost,16778225,b_guard_tower_bronze,1,3
+main,41150644a9,hby,1,5253578,army.naval,21,army.naval id=21 kind=5 mission=1 target=2 size=1 held=0 slots=1 str=42 sea=1000 air=0 airslots=0 goal=1 carriers=0 navy,1,
+main,41150644a9,hby,1,5258708,ship,16777305,s03_copper_frigate,1,
+main,41150644a9,hby,1,5281166,epoch,,3,1,
+opening,8d1ea2c9cc,hby,1,1188515,epoch,,1,1,
+opening,8d1ea2c9cc,hby,1,1196705,build.queue,,build.queue b_dock e=1,1,
+opening,8d1ea2c9cc,hby,1,1196705,dock.stone,,dock.stone queue,1,
+opening,8d1ea2c9cc,hby,1,1196705,build.start,,build.start b_dock,1,
+opening,8d1ea2c9cc,hby,1,1258130,dock.stone,,dock.stone scout,1,
+opening,8d1ea2c9cc,hby,1,1259154,boat,16777289,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,1312389,boat,16777289,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,1312389,boat,16777289,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,1312389,boat,16777289,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,1369719,build.queue,,build.queue b_dock e=1,1,
+opening,8d1ea2c9cc,hby,1,1374838,build.start,,build.start b_dock,1,
+opening,8d1ea2c9cc,hby,1,1402479,raft.reserve,,raft.reserve army=9 boats=4 iron=17 wood=175,1,
+opening,8d1ea2c9cc,hby,1,2141529,boat,16777289,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,2162980,boat,16777312,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,2292711,boat,16777289,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,2325399,boat,16777289,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,2380560,boat,16777289,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,2395882,boat,16777312,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,2491336,sunk,16777317,s02_stone_frigate_war_raft,1,3
+opening,8d1ea2c9cc,hby,1,2495989,boat,16777289,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,2515398,boat,16777312,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,2554215,boat,16777289,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,2680881,boat,16777289,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,2736382,sunk,16777450,s03_copper_frigate,1,3
+opening,8d1ea2c9cc,hby,1,2742171,boat,16777289,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,2764984,sunk,16777307,s03_copper_frigate,1,3
+opening,8d1ea2c9cc,hby,1,2797218,sunk,16777432,s03_copper_frigate,1,3
+opening,8d1ea2c9cc,hby,1,2803461,boat,16777289,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,2816059,sunk,16777487,s03_copper_frigate,1,3
+opening,8d1ea2c9cc,hby,1,2836149,boat,16777289,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,2850847,sunk,16777491,s03_copper_frigate,1,3
+opening,8d1ea2c9cc,hby,1,2876101,sunk,16777442,s03_copper_frigate,1,3
+opening,8d1ea2c9cc,hby,1,2877009,boat,16777289,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,2905554,sunk,16777448,s03_copper_frigate,1,3
+opening,8d1ea2c9cc,hby,1,2924281,sunk,16777445,s03_copper_frigate,1,3
+opening,8d1ea2c9cc,hby,1,2952600,boat,16777289,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,2983245,boat,16777289,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,3017976,boat,16777289,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,3029439,sunk,16777475,s03_copper_frigate,1,3
+opening,8d1ea2c9cc,hby,1,3050664,boat,16777289,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,3109911,boat,16777289,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,3115756,sunk,16777311,s03_copper_frigate,1,3
+opening,8d1ea2c9cc,hby,1,3169158,sunk,16777541,s03_copper_frigate,1,2
+opening,8d1ea2c9cc,hby,1,3171201,boat,16777289,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,3184253,sunk,16777531,s03_copper_frigate,1,2
+opening,8d1ea2c9cc,hby,1,3199803,ship,16777312,s02_stone_frigate_war_raft,1,
+opening,8d1ea2c9cc,hby,1,3205137,sunk,16777502,s03_copper_frigate,1,2
+opening,8d1ea2c9cc,hby,1,3211834,sunk,16777309,s03_copper_frigate,1,2
+opening,8d1ea2c9cc,hby,1,3222276,boat,16777289,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,3257007,boat,16777289,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,3272897,cp,16777312,cp building.lost unit=b_dock id=16777312 cls=36 x=80 y=128 d=13 built=1 hp=6 amount=0 last=33555132 last_owner=2,1,
+opening,8d1ea2c9cc,hby,1,3283566,boat,16777289,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,3284644,lost,16777563,s03_copper_frigate,1,2
+opening,8d1ea2c9cc,hby,1,3306776,sunk,16777550,s03_copper_frigate,1,2
+opening,8d1ea2c9cc,hby,1,3311657,sunk,16777558,s03_copper_frigate,1,2
+opening,8d1ea2c9cc,hby,1,3324255,sunk,16777566,s03_copper_frigate,1,2
+opening,8d1ea2c9cc,hby,1,3324426,ship,16777289,s02_stone_frigate_war_raft,1,
+opening,8d1ea2c9cc,hby,1,3324426,raft.train,,raft.train army=13 boats=9 iron=904 wood=0,1,
+opening,8d1ea2c9cc,hby,1,3340543,sunk,16777567,s03_copper_frigate,1,2
+opening,8d1ea2c9cc,hby,1,3366307,boat,16777289,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,3367839,sunk,16777543,s03_copper_frigate,1,2
+opening,8d1ea2c9cc,hby,1,3395931,sunk,16777552,s03_copper_frigate,1,2
+opening,8d1ea2c9cc,hby,1,3402854,sunk,16777536,s03_copper_frigate,1,2
+opening,8d1ea2c9cc,hby,1,3422603,lost,16777569,s03_copper_frigate,1,2
+opening,8d1ea2c9cc,hby,1,3428619,boat,16777289,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,3429300,sunk,16777556,s03_copper_frigate,1,2
+opening,8d1ea2c9cc,hby,1,3429640,boat,16777289,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,3445190,sunk,16777427,s03_copper_frigate,1,2
+opening,8d1ea2c9cc,hby,1,3479694,boat,16777289,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,3520554,boat,16777289,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,3530769,boat,16777289,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,3545126,sunk,16777598,s03_copper_frigate,1,2
+opening,8d1ea2c9cc,hby,1,3561924,sunk,16777607,s03_copper_frigate,1,2
+opening,8d1ea2c9cc,hby,1,3580822,boat,16777289,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,3612489,boat,16777289,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,3629854,boat,16777289,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,3643134,boat,16777289,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,3663564,ship,16777289,s02_stone_frigate_war_raft,1,
+opening,8d1ea2c9cc,hby,1,3704424,boat,16777289,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,3736147,cp,16777289,cp building.lost unit=b_dock id=16777289 cls=36 x=87 y=122 d=9 built=1 hp=5 amount=0 last=33555131 last_owner=2,1,
+opening,8d1ea2c9cc,hby,1,3741198,build.queue,,build.queue b_dock e=1,1,
+opening,8d1ea2c9cc,hby,1,3758733,sunk,16777623,s03_copper_frigate,1,2
+opening,8d1ea2c9cc,hby,1,3770083,sunk,16777621,s03_copper_frigate,1,2
+opening,8d1ea2c9cc,hby,1,3776893,sunk,16777617,s03_copper_frigate,1,2
+opening,8d1ea2c9cc,hby,1,3782058,build.start,,build.start b_dock,1,
+opening,8d1ea2c9cc,hby,1,3800842,sunk,16777613,s03_copper_frigate,1,2
+opening,8d1ea2c9cc,hby,1,3880122,boat,16777635,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,3927111,boat,16777635,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,4011895,boat,16777635,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,4016435,epoch,,2,1,
+opening,8d1ea2c9cc,hby,1,4147755,boat,16777635,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,4187593,boat,16777635,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,4249409,sunk,16777686,s04_bronze_frigate,1,3
+opening,8d1ea2c9cc,hby,1,4311824,sunk,16777615,s04_bronze_frigate,1,3
+opening,8d1ea2c9cc,hby,1,4326530,sunk,16777572,s04_bronze_frigate,1,3
+opening,8d1ea2c9cc,hby,1,4344542,boat,16777635,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,4349957,sunk,16777670,s04_bronze_frigate,1,3
+opening,8d1ea2c9cc,hby,1,4377716,sunk,16777560,s04_bronze_frigate,1,3
+opening,8d1ea2c9cc,hby,1,4397894,boat,16777635,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,4412885,sunk,16777731,s04_bronze_frigate,1,3
+opening,8d1ea2c9cc,hby,1,4461392,sunk,16777736,s04_bronze_frigate,1,3
+opening,8d1ea2c9cc,hby,1,4479974,boat,16777635,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,4515713,sunk,16777619,s04_bronze_frigate,1,3
+opening,8d1ea2c9cc,hby,1,4531388,sunk,16777555,s04_bronze_frigate,1,3
+opening,8d1ea2c9cc,hby,1,4546664,boat,16777635,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,4576475,sunk,16777672,s04_bronze_frigate,1,3
+opening,8d1ea2c9cc,hby,1,4582574,boat,16777635,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,4590098,sunk,16777702,s04_bronze_frigate,1,3
+opening,8d1ea2c9cc,hby,1,4597964,ship,16777635,s03_copper_galley,1,
+opening,8d1ea2c9cc,hby,1,4615634,sunk,16777753,s04_bronze_frigate,1,3
+opening,8d1ea2c9cc,hby,1,4652342,boat,16777635,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,4658441,sunk,16777776,s04_bronze_frigate,1,3
+opening,8d1ea2c9cc,hby,1,4683350,sunk,16777710,s04_bronze_frigate,1,3
+opening,8d1ea2c9cc,hby,1,4686200,army.task,16,"army.task id=16 mission=3 sea at=70,19 units=1 navy",1,
+opening,8d1ea2c9cc,hby,1,4736474,boat,16777635,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,4743314,sunk,16777562,s04_bronze_frigate,1,3
+opening,8d1ea2c9cc,hby,1,4798034,boat,16777635,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,4802366,sunk,16777784,s04_bronze_frigate,1,3
+opening,8d1ea2c9cc,hby,1,4851386,sunk,16777797,s05_byzantine_frigate,1,3
+opening,8d1ea2c9cc,hby,1,4859594,boat,16777635,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,4859936,sunk,16777772,s05_byzantine_frigate,1,3
+opening,8d1ea2c9cc,hby,1,4898582,ship,16777635,s03_copper_frigate,1,
+opening,8d1ea2c9cc,hby,1,4905935,sunk,16777887,s05_byzantine_frigate,1,3
+opening,8d1ea2c9cc,hby,1,4925258,army.naval,20,army.naval id=20 kind=5 mission=1 target=3 size=1 held=0 slots=1 str=49 sea=1000 air=0 airslots=0 goal=1 carriers=0 navy,1,
+opening,8d1ea2c9cc,hby,1,4953302,lost,16777782,s05_byzantine_frigate,1,3
+opening,8d1ea2c9cc,hby,1,4960142,boat,16777635,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,4974791,sunk,16777574,s05_byzantine_frigate,1,3
+opening,8d1ea2c9cc,hby,1,5001980,lost,16777927,s05_byzantine_frigate,1,3
+opening,8d1ea2c9cc,hby,1,5004260,ship,16777635,s03_copper_frigate,1,
+opening,8d1ea2c9cc,hby,1,5013494,boat,16777635,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,5020277,sunk,16777945,s05_byzantine_frigate,1,3
+opening,8d1ea2c9cc,hby,1,5105378,lost,16777958,s05_byzantine_frigate,1,3
+opening,8d1ea2c9cc,hby,1,5157134,boat,16777635,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,5171498,army.naval,21,army.naval id=21 kind=5 mission=1 target=2 size=1 held=0 slots=1 str=58 sea=1000 air=0 airslots=0 goal=1 carriers=0 navy,1,
+opening,8d1ea2c9cc,hby,1,5198174,boat,16777635,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,5207408,ship,16777635,s03_copper_galley,1,
+opening,8d1ea2c9cc,hby,1,5237162,ship,16777635,s03_copper_frigate,1,
+opening,8d1ea2c9cc,hby,1,5259734,boat,16777635,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hby,1,5328476,lost,16778039,s05_byzantine_frigate,1,3
+opening,8d1ea2c9cc,hby,1,5343410,sunk,16777843,s04_bronze_galley,1,2
+opening,8d1ea2c9cc,hby,1,5356007,cp,16777635,cp building.lost unit=b_dock id=16777635 cls=36 x=62 y=122 d=19 built=1 hp=18 amount=0 last=33559282 last_owner=2,1,
+opening,8d1ea2c9cc,hby,1,5371568,build.queue,,build.queue b_dock e=1,1,
+opening,8d1ea2c9cc,hby,1,5371568,dock.stone,,dock.stone queue,1,
+opening,8d1ea2c9cc,hby,1,5371568,build.start,,build.start b_dock,1,
+clear_dock,d0d6372517,hby,1,1188515,epoch,,1,1,
+clear_dock,d0d6372517,hby,1,1196705,build.queue,,build.queue b_dock e=1,1,
+clear_dock,d0d6372517,hby,1,1196705,dock.stone,,dock.stone queue,1,
+clear_dock,d0d6372517,hby,1,1196705,build.start,,build.start b_dock,1,
+clear_dock,d0d6372517,hby,1,1258130,dock.stone,,dock.stone scout,1,
+clear_dock,d0d6372517,hby,1,1259154,boat,16777289,s02_fishing_boat_stone,1,
+clear_dock,d0d6372517,hby,1,1312389,boat,16777289,s02_fishing_boat_stone,1,
+clear_dock,d0d6372517,hby,1,1312389,boat,16777289,s02_fishing_boat_stone,1,
+clear_dock,d0d6372517,hby,1,1312389,boat,16777289,s02_fishing_boat_stone,1,
+clear_dock,d0d6372517,hby,1,1369719,build.queue,,build.queue b_dock e=1,1,
+clear_dock,d0d6372517,hby,1,1374838,build.start,,build.start b_dock,1,
+clear_dock,d0d6372517,hby,1,1402479,raft.reserve,,raft.reserve army=9 boats=4 iron=17 wood=175,1,
+clear_dock,d0d6372517,hby,1,2141529,boat,16777289,s02_fishing_boat_stone,1,
+clear_dock,d0d6372517,hby,1,2162980,boat,16777312,s02_fishing_boat_stone,1,
+clear_dock,d0d6372517,hby,1,2295775,boat,16777289,s02_fishing_boat_stone,1,
+clear_dock,d0d6372517,hby,1,2335614,boat,16777289,s02_fishing_boat_stone,1,
+clear_dock,d0d6372517,hby,1,2380560,boat,16777289,s02_fishing_boat_stone,1,
+clear_dock,d0d6372517,hby,1,2396904,boat,16777312,s02_fishing_boat_stone,1,
+clear_dock,d0d6372517,hby,1,2495989,boat,16777289,s02_fishing_boat_stone,1,
+clear_dock,d0d6372517,hby,1,2512333,boat,16777289,s02_fishing_boat_stone,1,
+clear_dock,d0d6372517,hby,1,2616526,boat,16777289,s02_fishing_boat_stone,1,
+clear_dock,d0d6372517,hby,1,2657386,boat,16777289,s02_fishing_boat_stone,1,
+clear_dock,d0d6372517,hby,1,2676227,sunk,16777317,s02_stone_frigate_war_raft,1,3
+clear_dock,d0d6372517,hby,1,2739106,boat,16777289,s02_fishing_boat_stone,1,
+clear_dock,d0d6372517,hby,1,2790181,boat,16777289,s02_fishing_boat_stone,1,
+clear_dock,d0d6372517,hby,1,2844321,boat,16777289,s02_fishing_boat_stone,1,
+clear_dock,d0d6372517,hby,1,2872809,sunk,16777307,s03_copper_frigate,1,3
+clear_dock,d0d6372517,hby,1,2898233,sunk,16777432,s03_copper_frigate,1,3
+clear_dock,d0d6372517,hby,1,3024105,boat,16777289,s02_fishing_boat_stone,1,
+clear_dock,d0d6372517,hby,1,3069051,boat,16777289,s02_fishing_boat_stone,1,
+clear_dock,d0d6372517,hby,1,3181416,boat,16777289,s02_fishing_boat_stone,1,
+clear_dock,d0d6372517,hby,1,3306663,sunk,16777469,s02_stone_frigate_war_raft,1,2
+clear_dock,d0d6372517,hby,1,3356319,sunk,16777496,s03_copper_frigate,1,2
+clear_dock,d0d6372517,hby,1,3368350,boat,16777289,s02_fishing_boat_stone,1,
+clear_dock,d0d6372517,hby,1,3402514,epoch,,2,1,
+clear_dock,d0d6372517,hby,1,3465052,sunk,16777631,s03_copper_frigate,1,2
+clear_dock,d0d6372517,hby,1,3530201,sunk,16777445,s03_copper_frigate,1,2
+clear_dock,d0d6372517,hby,1,3556363,sunk,16777546,s03_copper_frigate,1,2
+clear_dock,d0d6372517,hby,1,3624066,sunk,16777451,s03_copper_frigate,1,2
+clear_dock,d0d6372517,hby,1,3642623,sunk,16777538,s03_copper_frigate,1,2
+clear_dock,d0d6372517,hby,1,3663053,sunk,16777565,s03_copper_frigate,1,2
+clear_dock,d0d6372517,hby,1,3736204,sunk,16777448,s03_copper_frigate,1,2
+clear_dock,d0d6372517,hby,1,4089529,ship,16777289,s03_copper_frigate,1,
+clear_dock,d0d6372517,hby,1,4126757,sunk,16777427,s03_copper_frigate,1,2
+clear_dock,d0d6372517,hby,1,4145201,sunk,16777576,s03_copper_frigate,1,2
+clear_dock,d0d6372517,hby,1,4186572,army.naval,11,army.naval id=11 kind=5 mission=1 target=2 size=1 held=0 slots=1 str=44 sea=1000 air=0 airslots=0 goal=1 carriers=0 navy,1,
+clear_dock,d0d6372517,hby,1,4217318,boat,16777289,s02_fishing_boat_stone,1,
+clear_dock,d0d6372517,hby,1,4264514,boat,16777289,s02_fishing_boat_stone,1,
+clear_dock,d0d6372517,hby,1,4329152,boat,16777289,s02_fishing_boat_stone,1,
+clear_dock,d0d6372517,hby,1,4390712,boat,16777289,s02_fishing_boat_stone,1,
+clear_dock,d0d6372517,hby,1,4415450,lost,16778169,s04_bronze_galley,1,3
+clear_dock,d0d6372517,hby,1,4470740,boat,16777289,s02_fishing_boat_stone,1,
+clear_dock,d0d6372517,hby,1,4618484,boat,16777289,s02_fishing_boat_stone,1,
+clear_dock,d0d6372517,hby,1,4671836,boat,16777289,s02_fishing_boat_stone,1,
+clear_dock,d0d6372517,hby,1,4726214,boat,16777289,s02_fishing_boat_stone,1,
+clear_dock,d0d6372517,hby,1,4767254,boat,16777289,s02_fishing_boat_stone,1,
+clear_dock,d0d6372517,hby,1,4864724,ship,16777289,s03_copper_battleship_galley,1,
+clear_dock,d0d6372517,hby,1,4923206,army.naval,14,army.naval id=14 kind=5 mission=1 target=2 size=2 held=0 slots=2 str=55 sea=1000 air=0 airslots=0 goal=2 carriers=0 navy,1,
+clear_dock,d0d6372517,hby,1,5106860,ship,16777289,s03_copper_battleship_galley,1,
+clear_dock,d0d6372517,hby,1,5188940,ship,16777312,s03_copper_frigate,1,
+clear_dock,d0d6372517,hby,1,5300774,army.task,14,"army.task id=14 mission=1 sea at=105,44 units=2 navy",1,
+clear_dock,d0d6372517,hby,1,5309894,epoch,,3,1,
+crews,1e683eac20,hby,1,1188515,epoch,,1,1,
+crews,1e683eac20,hby,1,1196705,build.queue,,build.queue b_dock e=1,1,
+crews,1e683eac20,hby,1,1196705,dock.stone,,dock.stone queue,1,
+crews,1e683eac20,hby,1,1196705,build.start,,build.start b_dock,1,
+crews,1e683eac20,hby,1,1258130,dock.stone,,dock.stone scout,1,
+crews,1e683eac20,hby,1,1259154,boat,16777289,s02_fishing_boat_stone,1,
+crews,1e683eac20,hby,1,1312389,boat,16777289,s02_fishing_boat_stone,1,
+crews,1e683eac20,hby,1,1312389,boat,16777289,s02_fishing_boat_stone,1,
+crews,1e683eac20,hby,1,1312389,boat,16777289,s02_fishing_boat_stone,1,
+crews,1e683eac20,hby,1,1369719,build.queue,,build.queue b_dock e=1,1,
+crews,1e683eac20,hby,1,1374838,build.start,,build.start b_dock,1,
+crews,1e683eac20,hby,1,1402479,raft.reserve,,raft.reserve army=9 boats=4 iron=17 wood=175,1,
+crews,1e683eac20,hby,1,1610300,ship,16777289,s02_stone_frigate_war_raft,1,
+crews,1e683eac20,hby,1,1610300,raft.train,,raft.train army=11 boats=4 iron=25 wood=0,1,
+crews,1e683eac20,hby,1,1768981,boat,16777289,s02_fishing_boat_stone,1,
+crews,1e683eac20,hby,1,1820169,boat,16777289,s02_fishing_boat_stone,1,
+crews,1e683eac20,hby,1,1912306,boat,16777289,s02_fishing_boat_stone,1,
+crews,1e683eac20,hby,1,1978850,boat,16777289,s02_fishing_boat_stone,1,
+crews,1e683eac20,hby,1,1997278,boat,16777312,s02_fishing_boat_stone,1,
+crews,1e683eac20,hby,1,2093510,boat,16777289,s02_fishing_boat_stone,1,
+crews,1e683eac20,hby,1,2150722,boat,16777289,s02_fishing_boat_stone,1,
+crews,1e683eac20,hby,1,2195668,boat,16777289,s02_fishing_boat_stone,1,
+crews,1e683eac20,hby,1,2354511,lost,16777351,b_guard_tower_paleo,1,2
+crews,1e683eac20,hby,1,3683426,epoch,,2,1,
+crews,1e683eac20,hby,1,3798402,army.naval,10,army.naval id=10 kind=5 mission=1 target=3 size=1 held=0 slots=1 str=28 sea=1000 air=0 airslots=0 goal=1 carriers=0 navy,1,
+crews,1e683eac20,hby,1,4718006,ship,16777289,s03_copper_galley,1,
+crews,1e683eac20,hby,1,4724960,cp,16777312,cp building.lost unit=b_dock id=16777312 cls=36 x=80 y=128 d=13 built=1 hp=7 amount=0 last=50333231 last_owner=3,1,
+crews,1e683eac20,hby,1,4729292,ship,16777289,s03_copper_frigate,1,
+crews,1e683eac20,hby,1,4885244,army.task,13,"army.task id=13 mission=1 sea at=23,88 units=1 navy",1,
+crews,1e683eac20,hby,1,4913516,sunk,16777317,s05_byzantine_frigate,1,3
+crews,1e683eac20,hby,1,4923320,sunk,16777311,s05_byzantine_frigate,1,3
+crews,1e683eac20,hby,1,4941674,boat,16777289,s02_fishing_boat_stone,1,
+crews,1e683eac20,hby,1,5003234,boat,16777289,s02_fishing_boat_stone,1,
+crews,1e683eac20,hby,1,5024780,army.task,13,"army.task id=13 mission=1 sea at=74,41 units=1 navy",1,
+crews,1e683eac20,hby,1,5063768,sunk,16777464,s05_byzantine_frigate,1,3
+crews,1e683eac20,hby,1,5064794,boat,16777289,s02_fishing_boat_stone,1,
+crews,1e683eac20,hby,1,5077277,sunk,16778810,s05_byzantine_frigate,1,3
+crews,1e683eac20,hby,1,5090615,sunk,16778735,s05_byzantine_frigate,1,3
+crews,1e683eac20,hby,1,5124302,sunk,16778900,s05_byzantine_frigate,1,3
+crews,1e683eac20,hby,1,5126354,boat,16777289,s02_fishing_boat_stone,1,
+crews,1e683eac20,hby,1,5157134,army.task,13,"army.task id=13 mission=1 sea at=137,79 units=1 navy",1,
+crews,1e683eac20,hby,1,5187914,boat,16777289,s02_fishing_boat_stone,1,
+crews,1e683eac20,hby,1,5213906,sunk,16778973,s05_byzantine_frigate,1,3
+crews,1e683eac20,hby,1,5249474,boat,16777289,s02_fishing_boat_stone,1,
+crews,1e683eac20,hby,1,5256827,sunk,16779024,s05_byzantine_frigate,1,3
+crews,1e683eac20,hby,1,5288462,army.task,13,"army.task id=13 mission=1 sea at=90,45 units=1 navy",1,
+crews,1e683eac20,hby,1,5303111,sunk,16779191,s05_byzantine_frigate,1,3
+crews,1e683eac20,hby,1,5314112,boat,16777289,s02_fishing_boat_stone,1,
+crews,1e683eac20,hby,1,5361308,build.queue,,build.queue b_dock e=1,1,
+crews,1e683eac20,hby,1,5362334,build.start,,build.start b_dock,1,
+crews,1e683eac20,hby,1,5372594,boat,16777289,s02_fishing_boat_stone,1,
+both,5f2c084f6b,hby,1,1188515,epoch,,1,1,
+both,5f2c084f6b,hby,1,1196705,build.queue,,build.queue b_dock e=1,1,
+both,5f2c084f6b,hby,1,1196705,dock.stone,,dock.stone queue,1,
+both,5f2c084f6b,hby,1,1196705,build.start,,build.start b_dock,1,
+both,5f2c084f6b,hby,1,1258130,dock.stone,,dock.stone scout,1,
+both,5f2c084f6b,hby,1,1259154,boat,16777289,s02_fishing_boat_stone,1,
+both,5f2c084f6b,hby,1,1312389,boat,16777289,s02_fishing_boat_stone,1,
+both,5f2c084f6b,hby,1,1312389,boat,16777289,s02_fishing_boat_stone,1,
+both,5f2c084f6b,hby,1,1312389,boat,16777289,s02_fishing_boat_stone,1,
+both,5f2c084f6b,hby,1,1369719,build.queue,,build.queue b_dock e=1,1,
+both,5f2c084f6b,hby,1,1374838,build.start,,build.start b_dock,1,
+both,5f2c084f6b,hby,1,1402479,raft.reserve,,raft.reserve army=9 boats=4 iron=17 wood=175,1,
+both,5f2c084f6b,hby,1,1610300,ship,16777289,s02_stone_frigate_war_raft,1,
+both,5f2c084f6b,hby,1,1610300,raft.train,,raft.train army=11 boats=4 iron=25 wood=0,1,
+both,5f2c084f6b,hby,1,1768981,boat,16777289,s02_fishing_boat_stone,1,
+both,5f2c084f6b,hby,1,1820169,boat,16777289,s02_fishing_boat_stone,1,
+both,5f2c084f6b,hby,1,1912306,boat,16777289,s02_fishing_boat_stone,1,
+both,5f2c084f6b,hby,1,1978850,boat,16777289,s02_fishing_boat_stone,1,
+both,5f2c084f6b,hby,1,1997278,boat,16777312,s02_fishing_boat_stone,1,
+both,5f2c084f6b,hby,1,2093510,boat,16777289,s02_fishing_boat_stone,1,
+both,5f2c084f6b,hby,1,2150722,boat,16777289,s02_fishing_boat_stone,1,
+both,5f2c084f6b,hby,1,2195668,boat,16777289,s02_fishing_boat_stone,1,
+both,5f2c084f6b,hby,1,2354511,lost,16777351,b_guard_tower_paleo,1,2
+both,5f2c084f6b,hby,1,3683426,epoch,,2,1,
+both,5f2c084f6b,hby,1,3798402,army.naval,10,army.naval id=10 kind=5 mission=1 target=3 size=1 held=0 slots=1 str=28 sea=1000 air=0 airslots=0 goal=1 carriers=0 navy,1,
+both,5f2c084f6b,hby,1,4718006,ship,16777289,s03_copper_galley,1,
+both,5f2c084f6b,hby,1,4724960,cp,16777312,cp building.lost unit=b_dock id=16777312 cls=36 x=80 y=128 d=13 built=1 hp=7 amount=0 last=50333231 last_owner=3,1,
+both,5f2c084f6b,hby,1,4729292,ship,16777289,s03_copper_frigate,1,
+both,5f2c084f6b,hby,1,4885244,army.task,13,"army.task id=13 mission=1 sea at=23,88 units=1 navy",1,
+both,5f2c084f6b,hby,1,4913516,sunk,16777317,s05_byzantine_frigate,1,3
+both,5f2c084f6b,hby,1,4923320,sunk,16777311,s05_byzantine_frigate,1,3
+both,5f2c084f6b,hby,1,4941674,boat,16777289,s02_fishing_boat_stone,1,
+both,5f2c084f6b,hby,1,5024096,lost,16778675,s05_byzantine_galley,1,3
+both,5f2c084f6b,hby,1,5025806,army.task,13,"army.task id=13 mission=1 sea at=74,41 units=1 navy",1,
+both,5f2c084f6b,hby,1,5040170,boat,16777289,s02_fishing_boat_stone,1,
+both,5f2c084f6b,hby,1,5079158,sunk,16777464,s05_byzantine_frigate,1,3
+both,5f2c084f6b,hby,1,5079158,ship,16777289,s03_copper_frigate,1,
+both,5f2c084f6b,hby,1,5107886,boat,16777289,s02_fishing_boat_stone,1,
+both,5f2c084f6b,hby,1,5119172,army.task,13,"army.task id=13 mission=1 unit at=11,79 units=1 navy",1,
+both,5f2c084f6b,hby,1,5132567,sunk,16778870,s05_byzantine_frigate,1,3
+both,5f2c084f6b,hby,1,5137640,army.task,13,"army.task id=13 mission=1 sea at=49,120 units=1 navy",1,
+both,5f2c084f6b,hby,1,5159927,sunk,16778735,s05_byzantine_frigate,1,3
+both,5f2c084f6b,hby,1,5187458,lost,16778945,s05_byzantine_frigate,1,3
+both,5f2c084f6b,hby,1,5200112,sunk,16778961,s05_byzantine_frigate,1,3
+both,5f2c084f6b,hby,1,5214590,boat,16777289,s02_fishing_boat_stone,1,
+both,5f2c084f6b,hby,1,5253578,boat,16777289,s02_fishing_boat_stone,1,
+both,5f2c084f6b,hby,1,5268968,army.naval,14,army.naval id=14 kind=5 mission=1 target=3 size=1 held=0 slots=1 str=71 sea=1000 air=0 airslots=0 goal=1 carriers=0 navy,1,
+both,5f2c084f6b,hby,1,5286410,army.task,13,"army.task id=13 mission=1 sea at=83,42 units=1 navy",1,
+both,5f2c084f6b,hby,1,5300147,sunk,16777447,s05_byzantine_frigate,1,3
+both,5f2c084f6b,hby,1,5311034,boat,16777289,s02_fishing_boat_stone,1,
+both,5f2c084f6b,hby,1,5332580,ship,16777289,s03_copper_battleship_galley,1,
+both,5f2c084f6b,hby,1,5387984,boat,16777289,s02_fishing_boat_stone,1,
+main,41150644a9,hhh,1,1213085,epoch,,1,1,
+main,41150644a9,hhh,1,1227418,build.queue,,build.queue b_dock e=1,1,
+main,41150644a9,hhh,1,1227418,dock.stone,,dock.stone queue,1,
+main,41150644a9,hhh,1,1227418,build.start,,build.start b_dock,1,
+main,41150644a9,hhh,1,1288843,dock.stone,,dock.stone scout,1,
+main,41150644a9,hhh,1,1289866,boat,16777299,s02_fishing_boat_stone,1,
+main,41150644a9,hhh,1,1336959,boat,16777299,s02_fishing_boat_stone,1,
+main,41150644a9,hhh,1,1336959,boat,16777299,s02_fishing_boat_stone,1,
+main,41150644a9,hhh,1,1336959,boat,16777299,s02_fishing_boat_stone,1,
+main,41150644a9,hhh,1,1377909,build.queue,,build.queue b_dock e=1,1,
+main,41150644a9,hhh,1,1384051,build.start,,build.start b_dock,1,
+main,41150644a9,hhh,1,1427049,raft.reserve,,raft.reserve army=9 boats=4 iron=63 wood=150,1,
+main,41150644a9,hhh,1,1773076,ship,16777299,s02_stone_frigate_war_raft,1,
+main,41150644a9,hhh,1,1773076,raft.train,,raft.train army=17 boats=4 iron=27 wood=10,1,
+main,41150644a9,hhh,1,1907188,boat,16777299,s02_fishing_boat_stone,1,
+main,41150644a9,hhh,1,1953256,boat,16777299,s02_fishing_boat_stone,1,
+main,41150644a9,hhh,1,2000349,boat,16777299,s02_fishing_boat_stone,1,
+main,41150644a9,hhh,1,2020084,lost,16777368,b_guard_tower_paleo,1,2
+main,41150644a9,hhh,1,2051536,boat,16777299,s02_fishing_boat_stone,1,
+main,41150644a9,hhh,1,2102712,boat,16777299,s02_fishing_boat_stone,1,
+main,41150644a9,hhh,1,2132335,boat,16777313,s02_fishing_boat_stone,1,
+main,41150644a9,hhh,1,2192604,boat,16777299,s02_fishing_boat_stone,1,
+main,41150644a9,hhh,1,2241636,boat,16777299,s02_fishing_boat_stone,1,
+main,41150644a9,hhh,1,2673730,ship,16777299,s02_stone_frigate_war_raft,1,
+main,41150644a9,hhh,1,3056225,epoch,,2,1,
+main,41150644a9,hhh,1,3171711,lost,16777454,s02_stone_frigate_war_raft,1,2
+main,41150644a9,hhh,1,3795337,army.naval,15,army.naval id=15 kind=5 mission=1 target=3 size=2 held=0 slots=2 str=52 sea=1000 air=0 airslots=0 goal=2 carriers=0 navy,1,
+main,41150644a9,hhh,1,4347620,ship,16777299,s03_copper_galley,1,
+main,41150644a9,hhh,1,4459454,ship,16777299,s03_copper_galley,1,
+main,41150644a9,hhh,1,4586678,ship,16777299,s03_copper_galley,1,
+main,41150644a9,hhh,1,4635926,ship,16777313,s03_copper_galley,1,
+main,41150644a9,hhh,1,4755854,epoch,,3,1,
+main,41150644a9,hhh,1,4870880,ship,16777313,s03_copper_frigate,1,
+main,41150644a9,hhh,1,4895504,army.task,18,"army.task id=18 mission=3 sea at=118,45 units=4 navy",1,
+main,41150644a9,hhh,1,5107487,lost,16778121,b_guard_tower_copper,1,2
+main,41150644a9,hhh,1,5128577,lost,16778119,b_guard_tower_copper,1,2
+main,41150644a9,hhh,1,5136614,boat,16777299,s04_fishing_boat_bronze,1,
+main,41150644a9,hhh,1,5147786,lost,16778122,b_guard_tower_copper,1,2
+main,41150644a9,hhh,1,5167052,lost,16778120,b_guard_tower_copper,1,2
+main,41150644a9,hhh,1,5198174,boat,16777299,s04_fishing_boat_bronze,1,
+main,41150644a9,hhh,1,5259734,boat,16777299,s04_fishing_boat_bronze,1,
+main,41150644a9,hhh,1,5271020,army.naval,22,army.naval id=22 kind=5 mission=1 target=3 size=1 held=0 slots=1 str=73 sea=1000 air=0 airslots=0 goal=1 carriers=0 navy,1,
+main,41150644a9,hhh,1,5292566,ship,16777299,s04_bronze_frigate,1,
+main,41150644a9,hhh,1,5321294,boat,16777313,s04_fishing_boat_bronze,1,
+main,41150644a9,hhh,1,5341871,lost,16778155,arch04_chariot_archer,1,3
+main,41150644a9,hhh,1,5366438,army.task,22,"army.task id=22 mission=1 sea at=67,27 units=1 navy",1,
+opening,8d1ea2c9cc,hhh,1,1229465,epoch,,1,1,
+opening,8d1ea2c9cc,hhh,1,1236631,build.queue,,build.queue b_dock e=1,1,
+opening,8d1ea2c9cc,hhh,1,1239703,build.start,,build.start b_dock,1,
+opening,8d1ea2c9cc,hhh,1,1319555,dock.stone,,dock.stone scout,1,
+opening,8d1ea2c9cc,hhh,1,1320579,boat,16777296,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hhh,1,1373814,boat,16777296,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hhh,1,1373814,boat,16777296,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hhh,1,1373814,boat,16777296,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hhh,1,1550923,raft.reserve,,raft.reserve army=15 boats=4 iron=33 wood=0,1,
+opening,8d1ea2c9cc,hhh,1,1781266,ship,16777296,s02_stone_frigate_war_raft,1,
+opening,8d1ea2c9cc,hhh,1,1781266,raft.train,,raft.train army=19 boats=4 iron=27 wood=0,1,
+opening,8d1ea2c9cc,hhh,1,1895926,boat,16777296,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hhh,1,1902069,boat,16777296,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hhh,1,1928686,boat,16777296,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hhh,1,2014681,boat,16777296,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hhh,1,2031061,boat,16777296,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hhh,1,2088391,boat,16777296,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hhh,1,2141529,boat,16777296,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hhh,1,2167066,boat,16777296,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hhh,1,2242657,boat,16777296,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hhh,1,2282496,boat,16777296,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hhh,1,2343786,boat,16777296,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hhh,1,2445936,boat,16777296,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hhh,1,2481064,lost,16777377,b_guard_tower_paleo,1,2
+opening,8d1ea2c9cc,hhh,1,2621634,ship,16777296,s02_stone_frigate_war_raft,1,
+opening,8d1ea2c9cc,hhh,1,2803461,ship,16777296,s02_stone_frigate_war_raft,1,
+opening,8d1ea2c9cc,hhh,1,2898914,epoch,,2,1,
+opening,8d1ea2c9cc,hhh,1,2930127,army.task,4,"army.task id=4 mission=1 sea at=38,107 units=2 navy",1,
+opening,8d1ea2c9cc,hhh,1,3001632,boat,16777296,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hhh,1,3041470,army.task,4,"army.task id=4 mission=1 sea at=136,82 units=2 navy",1,
+opening,8d1ea2c9cc,hhh,1,3219211,boat,16777296,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hhh,1,3280501,boat,16777296,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hhh,1,3281523,army.task,4,"army.task id=4 mission=1 sea at=100,119 units=2 navy",1,
+opening,8d1ea2c9cc,hhh,1,3357114,boat,16777296,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hhh,1,3375501,army.task,4,"army.task id=4 mission=1 sea at=16,85 units=2 navy",1,
+opening,8d1ea2c9cc,hhh,1,3382197,sunk,16777719,s03_copper_frigate,1,3
+opening,8d1ea2c9cc,hhh,1,3501145,boat,16777296,s02_fishing_boat_stone,1,
+opening,8d1ea2c9cc,hhh,1,3509260,sunk,16777426,s03_copper_frigate,1,3
+opening,8d1ea2c9cc,hhh,1,3614532,army.task,4,"army.task id=4 mission=1 sea at=134,68 units=2 navy",1,
+opening,8d1ea2c9cc,hhh,1,3799423,ship,16777296,s03_copper_frigate,1,
+opening,8d1ea2c9cc,hhh,1,3901460,lost,16777703,s03_copper_frigate,1,3
+opening,8d1ea2c9cc,hhh,1,3918371,lost,16777704,s03_copper_frigate,1,3
+opening,8d1ea2c9cc,hhh,1,4033347,build.queue,,build.queue b_dock e=1,1,
+opening,8d1ea2c9cc,hhh,1,4057863,build.start,,build.start b_dock,1,
+opening,8d1ea2c9cc,hhh,1,4061949,army.naval,12,army.naval id=12 kind=5 mission=1 target=2 size=1 held=0 slots=1 str=59 sea=1000 air=0 airslots=0 goal=1 carriers=0 navy,1,
+opening,8d1ea2c9cc,hhh,1,4104852,lost,16778305,b_guard_tower_copper,1,2
+opening,8d1ea2c9cc,hhh,1,4124203,sunk,16777817,s04_bronze_frigate,1,3
+opening,8d1ea2c9cc,hhh,1,4139299,sunk,16777975,s04_bronze_frigate,1,3
+opening,8d1ea2c9cc,hhh,1,4153770,epoch,,3,1,
+opening,8d1ea2c9cc,hhh,1,4159729,sunk,16777388,s04_bronze_frigate,1,3
+opening,8d1ea2c9cc,hhh,1,4186969,sunk,16777396,s04_bronze_frigate,1,3
+opening,8d1ea2c9cc,hhh,1,4201985,sunk,16777435,s04_bronze_frigate,1,3
+opening,8d1ea2c9cc,hhh,1,4226552,sea.withdraw,,"sea.withdraw boat=16778492 from=72,137 to=86,123 enemy=s04_bronze_frigate pos=68,135 d=20 clear=468 attacker=50332339 tower=16778469 center",1,
+opening,8d1ea2c9cc,hhh,1,4254254,ship,16777296,s03_copper_frigate,1,
+opening,8d1ea2c9cc,hhh,1,4276826,sea.withdraw,,"sea.withdraw boat=16778492 from=87,125 to=87,122 enemy=s04_bronze_frigate pos=85,127 d=8 clear=29 attacker=50332339 tower=16778469 center=8",1,
+opening,8d1ea2c9cc,hhh,1,4295921,sunk,16778492,s04_bronze_frigate,1,3
+opening,8d1ea2c9cc,hhh,1,4307606,army.naval,14,army.naval id=14 kind=5 mission=1 target=2 size=1 held=0 slots=1 str=64 sea=1000 air=0 airslots=0 goal=1 carriers=0 navy,1,
+opening,8d1ea2c9cc,hhh,1,4367114,boat,16778409,s04_fishing_boat_bronze,1,
+opening,8d1ea2c9cc,hhh,1,4544327,lost,16778570,s04_bronze_battleship_pentakonter,1,3
+opening,8d1ea2c9cc,hhh,1,4581548,ship,16777296,s04_bronze_battleship_pentakonter,1,
+opening,8d1ea2c9cc,hhh,1,4610276,ship,16778409,s04_bronze_battleship_pentakonter,1,
+opening,8d1ea2c9cc,hhh,1,4694294,sunk,16778493,s04_bronze_battleship_pentakonter,1,3
+opening,8d1ea2c9cc,hhh,1,4696460,boat,16777296,s04_fishing_boat_bronze,1,
+opening,8d1ea2c9cc,hhh,1,4698512,army.task,14,"army.task id=14 mission=1 sea at=10,82 units=1 navy",1,
+opening,8d1ea2c9cc,hhh,1,4702958,sunk,16778484,s04_bronze_battleship_pentakonter,1,3
+opening,8d1ea2c9cc,hhh,1,4724333,sunk,16778577,s04_bronze_battleship_pentakonter,1,3
+opening,8d1ea2c9cc,hhh,1,4732370,ship,16777296,s04_bronze_frigate,1,
+opening,8d1ea2c9cc,hhh,1,4766627,sunk,16778485,s04_bronze_battleship_pentakonter,1,3
+opening,8d1ea2c9cc,hhh,1,4767254,boat,16778409,s04_fishing_boat_bronze,1,
+opening,8d1ea2c9cc,hhh,1,4828814,boat,16777296,s04_fishing_boat_bronze,1,
+opening,8d1ea2c9cc,hhh,1,4833944,ship,16778409,s04_bronze_frigate,1,
+opening,8d1ea2c9cc,hhh,1,4889234,lost,16778701,s04_bronze_battleship_pentakonter,1,3
+opening,8d1ea2c9cc,hhh,1,4910894,boat,16777296,s04_fishing_boat_bronze,1,
+opening,8d1ea2c9cc,hhh,1,4920641,sunk,16778488,s04_bronze_battleship_pentakonter,1,3
+opening,8d1ea2c9cc,hhh,1,4934093,lost,16778736,s04_bronze_battleship_pentakonter,1,3
+opening,8d1ea2c9cc,hhh,1,4967723,sunk,16778480,s04_bronze_battleship_pentakonter,1,3
+opening,8d1ea2c9cc,hhh,1,4986761,lost,16778801,s04_bronze_battleship_pentakonter,1,3
+opening,8d1ea2c9cc,hhh,1,5026661,sunk,16778856,s04_bronze_battleship_pentakonter,1,3
+opening,8d1ea2c9cc,hhh,1,5030594,sunk,16778483,s04_bronze_battleship_pentakonter,1,3
+opening,8d1ea2c9cc,hhh,1,5031962,army.task,16,"army.task id=16 mission=3 sea at=28,92 units=1 navy",1,
+opening,8d1ea2c9cc,hhh,1,5043248,ship,16777296,s04_bronze_frigate,1,
+opening,8d1ea2c9cc,hhh,1,5047808,sunk,16778760,s04_bronze_battleship_pentakonter,1,3
+opening,8d1ea2c9cc,hhh,1,5055275,sunk,16778486,s05_byzantine_battleship_septrireme,1,3
+opening,8d1ea2c9cc,hhh,1,5063027,sunk,16778481,s05_byzantine_battleship_septrireme,1,3
+opening,8d1ea2c9cc,hhh,1,5063768,boat,16778409,s04_fishing_boat_bronze,1,
+opening,8d1ea2c9cc,hhh,1,5090159,sunk,16778490,s05_byzantine_battleship_septrireme,1,3
+opening,8d1ea2c9cc,hhh,1,5116094,boat,16777296,s04_fishing_boat_bronze,1,
+opening,8d1ea2c9cc,hhh,1,5119229,sunk,16778963,s05_byzantine_battleship_septrireme,1,3
+opening,8d1ea2c9cc,hhh,1,5125670,lost,16778709,s05_byzantine_battleship_septrireme,1,3
+opening,8d1ea2c9cc,hhh,1,5151890,sunk,16778733,s05_byzantine_battleship_septrireme,1,3
+opening,8d1ea2c9cc,hhh,1,5152574,sunk,16778711,s05_byzantine_battleship_septrireme,1,3
+opening,8d1ea2c9cc,hhh,1,5177654,boat,16777296,s04_fishing_boat_bronze,1,
+opening,8d1ea2c9cc,hhh,1,5249474,boat,16777296,s04_fishing_boat_bronze,1,
+opening,8d1ea2c9cc,hhh,1,5280938,cp,16778409,cp building.lost unit=b_dock id=16778409 cls=36 x=80 y=128 d=13 built=1 hp=16 amount=0 last=50332871 last_owner=3,1,
+opening,8d1ea2c9cc,hhh,1,5292566,army.naval,21,army.naval id=21 kind=5 mission=1 target=3 size=1 held=0 slots=1 str=96 sea=1000 air=0 airslots=0 goal=1 carriers=0 navy,1,
+opening,8d1ea2c9cc,hhh,1,5292566,ship,16777296,s03_copper_galley,1,
+opening,8d1ea2c9cc,hhh,1,5312402,sunk,16779011,s05_byzantine_battleship_septrireme,1,3
+opening,8d1ea2c9cc,hhh,1,5321294,boat,16777296,s04_fishing_boat_bronze,1,
+opening,8d1ea2c9cc,hhh,1,5394311,sunk,16778996,s05_byzantine_battleship_septrireme,1,3

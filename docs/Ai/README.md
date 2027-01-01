@@ -168,6 +168,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Keep productive miners on the job when idle citizens can fill the gaps](CLASSIC_MINE_REBALANCE.md).
 * [Commit up to four nearby defenders against clustered siege weapons](CLASSIC_GUN_PAIRS.md).
 * [Resume interrupted tower searches and protect choke builders](CLASSIC_TOWER_SEARCH.md).
+* [Search for the first food before the hiring pause](CLASSIC_FOOD_SEARCH.md).
 * [Compare the combined artillery, mine and fishing changes with the previous release](CLASSIC_RELEASE_BATTERIES.md).
 * [Compare protected siege orders and field spending on 32 fresh maps](CLASSIC_RELEASE_FIELDS.md).
 * [Compare home defense, age requirements and mining over 32 maps](CLASSIC_RELEASE_GUARD.md).

@@ -1,0 +1,7 @@
+variant,revision,seed,seat,base,test,through,checks,records,first,all_match
+opening,aed1a7a750,62410,2,step0255,quickpast0859,4920071,3,2,2613,0
+construction_trace,2121b443ff,62410,2,quickpast0859,quickyard0912,4920071,5772,5011,,1
+mine_trace,66ce2ad06d,62410,2,quickpast0859,quickdots0916,4920071,5772,5011,,1
+priority,63aa8c3a11,62410,2,quickpast0859,quicktrump0916,4920071,3867,2661,3295313,0
+eight_tiles,fc3d83e2ba,62410,2,quicktrump0916,quickinside0919,5154341,6046,4809,,1
+near_town,fc7cbf6488,62410,2,quicktrump0916,quicksecond0921,5154341,3867,2661,3295313,0
