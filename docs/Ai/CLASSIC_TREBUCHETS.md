@@ -225,3 +225,8 @@ left by the original loss. The
 [extended window](results/classic_pace_pikemen_long_towns.csv)
 is a follow-up to the original paired table. It does not change the
 fixed endpoint used above.
+
+## Results on the new maps
+
+See [Trebuchets on 24 maps](CLASSIC_UPGRADE_RESULTS.md#trebuchets) for payment timing,
+combat, worker losses and the paired results.

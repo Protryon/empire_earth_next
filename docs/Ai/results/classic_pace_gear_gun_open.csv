@@ -1,0 +1,15 @@
+seed,seat,opponent,side,workers,boats,buildings,army,strength,epoch,stranded_ms
+61201,1,prior,current,2,1,61,4,2248658,10,0
+61201,1,prior,other,158,1,169,153,10195849,12,0
+61201,2,prior,current,158,1,169,153,10195849,12,0
+61201,2,prior,other,2,1,61,4,2248658,10,0
+61202,1,prior,current,0,0,90,6,0,9,0
+61202,1,prior,other,135,1,160,86,13826809,12,0
+61202,2,prior,current,135,1,160,86,13826809,12,0
+61202,2,prior,other,0,0,90,6,0,9,0
+61216,1,prior,current,142,1,217,132,27979178,14,0
+61216,1,prior,other,0,0,0,3,2715000,11,420000
+61222,1,prior,current,96,1,121,72,4586228,11,0
+61222,1,prior,other,146,1,170,56,9853459,11,0
+61222,2,prior,current,146,1,170,56,9853459,11,0
+61222,2,prior,other,96,1,121,72,4586228,11,0
