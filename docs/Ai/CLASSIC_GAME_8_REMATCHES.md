@@ -171,6 +171,10 @@ rules and [paired setup](CLASSIC_WOODLINE.md#sixteen-fresh-maps).
 Play a mirror and both seat orders of the challenge on 65401–65416.
 Small Continental, Medium, random civilizations, Prehistoric start,
 High on seed remainders 0 and 3 modulo four and Low otherwise.
+Both sides had the same Classic permissions as the two computers
+in game eight, including `sees_all=1` and `fills_garrison=1`. The
+logs show `cheats=none` and full prices. The permissions are separate
+from those settings.
 All 48 games passed the script, setup and trace checks. No exclusions.
 This tests the whole change since the playtest in ordinary 1v1
 matches. The three-player rematches above answer the geography question.
