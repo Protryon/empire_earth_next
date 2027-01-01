@@ -1497,7 +1497,8 @@ local function relief(view, memory, um)
         if field >= 24 then return end
         -- Preserve the advance. Try an existing request, then
         -- an affordable alternative, before dipping into the scarce
-        -- resource when even six defenders cannot be fielded.
+        -- resource. A front line of six can be gone before another
+        -- group leaves training. Count paid troops towards the twelve.
         local deadline = P.reserve_deadline(view, goal)
         if saving and view.deferred then
             print(string.format("classic_lua relief.alarm age=%d army=%d field=%d own=%d threat=%d deadline=%d",
@@ -1505,7 +1506,9 @@ local function relief(view, memory, um)
         end
         if fund_defender(view, memory, um, goal, "spare", {deadline=deadline}) then return true end
         if choose_defender(view, memory, um, goal, deadline) then return true end
-        if field < 6 then return fund_defender(view, memory, um, goal, "breach", {}) end
+        if field < 12 then
+            return fund_defender(view, memory, um, goal, field < 6 and "breach" or "second", {})
+        end
         return
     end
     for _, r in ipairs(RES) do

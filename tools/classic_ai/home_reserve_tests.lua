@@ -90,10 +90,19 @@ assert(R.state(memory).needs.wood==40)
 reset(); busy=1; view.stock.gold=410; view.income.food=35
 view.costs={{type=archer,military=true}}; check(nil)
 -- A larger guard may only spend money it can restore before the
--- bottleneck. The existing emergency exception stops at six.
+-- bottleneck. A stronger enemy at home can justify up to twelve,
+-- including recruits that have already been paid for.
 reset(); view.income.iron=0; check(nil)
 reset(); view.income.iron=0; view.army_count=5; check(troop)
-reset(); view.income.iron=0; view.army_count=5; paid=1; check(nil)
+reset(); view.income.iron=0; view.army_count=5; paid=1; check(troop)
+reset(); view.income.iron=0; view.army_count=9; paid=2; check(troop)
+reset(); view.income.iron=0; view.army_count=9; paid=3; check(nil)
+reset(); view.income.iron=0; view.army_count=12; check(nil)
+reset(); view.income.iron=0; view.army_count=9; memory.dispatch.alert=nil; check(nil)
+reset(); view.income.iron=0; view.army_count=9; view.threat_strength=view.army_strength; check(nil)
+reset(); view.income.iron=0; view.army_count=9; view.stock.food=129; check(nil)
+reset(); view.income.iron=0; view.army_count=9; view.line_cost={iron=500}; check(nil)
+reset(); view.income.iron=0; view.army_count=9; busy=1; check(nil)
 reset(); view.army_count=5; view.stock.food=129; check(nil)
 reset(); view.army_count=5; view.line_cost={iron=500}; check(nil)
 print("Classic defense during age funding checks passed")
