@@ -229,29 +229,12 @@ function M.land(view, memory, s)
     local n = math.min(o.max, #pool.units - o.keep)
     -- the transports first: the raid leaves the pool only when the free ones hold it (one more ordered at a time,
     -- within the transport allowance, while they do not)
-    local cap, ships = 0, 0
-    for _, t in ipairs(free_ships(memory)) do
-        cap, ships = cap + t.cap, ships + 1
-    end
-    if cap < n then
-        D.needs(view).landing = n - cap
-        if cap < o.min - o.keep then
-            return wait("ships_" .. ships)
-        end
-        n = cap
-    end
-    local ids = {}
-    for k = 1, #pool.units do
-        if #ids >= n then
-            break
-        end
-        local u = ai.unit(pool.units[k])
-        if u ~= nil and u.inside == nil then
-            ids[#ids + 1] = u.id
-        end
-    end
+    local free = free_ships(memory)
+    local lift = N.manifest(pool.units, free, "sea", n)
+    if lift.missing > 0 then D.needs(view).landing = lift.missing end
+    local ids = lift.units
     if #ids < o.min - o.keep then
-        return
+        return wait("ships_" .. #free)
     end
     local g = G.create(a, {task = "defend", role = "searaid", target = e.player, x = view.town_x, y = view.town_y,
                            home_x = view.town_x, home_y = view.town_y, manual = true})
@@ -271,17 +254,10 @@ local function ships_step(view, memory, s, r, g)
         release(memory, r, "no_ships")
         return
     end
-    local free = free_ships(memory)
-    local ships, cap = {}, 0
-    for _, t in ipairs(free) do
-        if cap < #g.units then
-            ships[#ships + 1] = t
-            cap = cap + t.cap
-        end
-    end
-    if #ships > 0 and cap >= #g.units then
+    local lift = N.manifest(g.units, free_ships(memory), "sea")
+    if #lift.ships > 0 and #lift.units == #g.units then
         local ax, ay = r.ax, r.ay
-        local L, why = N.plan({x = ax, y = ay, player = r.enemy}, g.units, ships, {site_x = r.bx, site_y = r.by})
+        local L, why = N.plan({x = ax, y = ay, player = r.enemy}, lift.units, lift.ships, {site_x = r.bx, site_y = r.by})
         if L == nil then
             s.raid = nil
             s.next_raid = view.time + o.gap_ms * 5
@@ -294,12 +270,13 @@ local function ships_step(view, memory, s, r, g)
             ay, L.site_x, L.site_y))
         return
     end
-    D.needs(view).landing = #g.units
+    if lift.missing > 0 then D.needs(view).landing = lift.missing end
 end
 
 local function out_step(view, memory, s, r, g)
     local res, out = N.landing_step(r.L)
     if res == "landed" then
+        G.landed(g, out)
         g.manual = false
         g.task, g.role = "raid", "searaid"
         g.x, g.y = r.ax or -1, r.ay or -1   -- (the aim first: the gather spot or the building it was planned for)
@@ -380,16 +357,10 @@ local function back_step(view, memory, s, r, g)
             release(memory, r, "stranded")
             return
         end
-        local free = free_ships(memory)
-        local ships, cap = {}, 0
-        for _, t in ipairs(free) do
-            if cap < #g.units then
-                ships[#ships + 1] = t
-                cap = cap + t.cap
-            end
-        end
-        if #ships > 0 then
-            local L, why = N.plan({x = view.town_x, y = view.town_y, player = ai.me()}, g.units, ships)
+        local lift = N.manifest(g.units, free_ships(memory), "sea")
+        if lift.missing > 0 then D.needs(view).landing = lift.missing end
+        if #lift.ships > 0 and #lift.units == #g.units then
+            local L, why = N.plan({x = view.town_x, y = view.town_y, player = ai.me()}, lift.units, lift.ships)
             if L ~= nil then
                 r.L = L
                 print(string.format("classic_lua sea.raid pickup ships=%d n=%d", #L.ships, #g.units))
@@ -402,6 +373,7 @@ local function back_step(view, memory, s, r, g)
     end
     local res, out = N.landing_step(r.L)
     if res == "landed" then
+        G.landed(g, out)
         s.raid = nil
         s.next_raid = view.time + o.gap_ms
         release(memory, r, "home_" .. (r.why or "?"))

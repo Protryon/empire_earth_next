@@ -12,7 +12,13 @@ local function army(hp)
 end
 
 ai = {
-    tile = function() return {continent=8} end,
+    tile = function(x,y)
+        for _,s in ipairs(sites) do
+            if s[1]==x and s[2]==y+1 then return {sea=7,terrain=10} end
+        end
+        return {continent=8,terrain=0}
+    end,
+    area = function() return {category=1,id=13} end,
     shore = function(_, _, opts)
         assert(opts.sea == 7 and opts.land == 8 and opts.max == 20)
         probes = probes + 1
@@ -54,6 +60,18 @@ sites[2], near[42][11] = {42,11}, army(6)
 check(42, 17, 24, 3)
 near[42][11] = {}
 check(42, 11, 0, 3)
+-- The apparent undefended beach is on a different island.
+-- Both tiles have the same path id, even on the retry.
+ai.area = function(x,y) return {category=1,id=y==11 and 25 or 13} end
+check(42, 17, 24, 2)
+ai.reach=function() return true end
+assert(not N.same_island(42,11,42,17))
+ai.reach=function() return false end
+assert(N.same_island(42,17,55,23))
 sites = {}
 check(nil, nil, nil, 0)
+-- Exploration rules still apply when the area information exists.
+ai.tile=function() return {explored=false} end
+ai.area=function() error("no geographical reads through fog") end
+assert(not N.same_island(42,17,55,23))
 print("Classic beach search checks passed")

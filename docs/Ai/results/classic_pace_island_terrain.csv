@@ -1,0 +1,5 @@
+tag,seed,player,ms,age,army,tried,no_ships,ineligible,paid,paid_ms,board,board_n,small,passed,arrive,landed,max_n,landed_ms,sink,raid
+region,48517,1,1980044,12,45,5,0,0,1,1086140,1,5,1,0,0,0,0,,0,0
+region,48517,2,1980044,12,102,23,13,0,2,1488986,2,6,2,1,0,0,0,,1,0
+terrain,48517,1,1980044,12,29,7,0,0,1,1086140,2,12,1,0,1,5,5,1923568,1,0
+terrain,48517,2,1980044,12,70,23,6,0,1,1488986,0,0,0,0,0,0,0,,0,0

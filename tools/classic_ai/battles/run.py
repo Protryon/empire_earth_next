@@ -100,14 +100,14 @@ def manifest(scripts, games, controller):
     (scripts / "ais.json").write_text(json.dumps(data, indent=2) + "\n")
 
 
-def flags(battle, engine, seconds, path):
+def flags(battle, engine, seconds, path, terrain="Plains"):
     resources = "High" if battle.range_trial else "Low"
     preset = "Deathmatch" if battle.guard_upgrades or battle.gun_levels else f"Standard - {resources}"
     # Both seats otherwise draw premades, which can change range, armor
     # or HP between identical games. Neither choice buffs this roster.
     return ["--seed", battle.seed, "--ai", 1, "--local-ai", engine, "--engine", engine,
             "--local-civ", HERE / "economy.civ", "--opponent-civ", "Germany",
-            "--map-size", "Small", "--map-type", "Plains", "--lobby", f"181={preset}",
+            "--map-size", "Small", "--map-type", terrain, "--lobby", f"181={preset}",
             "--lobby", f"183=#{battle.epoch}",
             "--difficulty", "Medium", "--pt-rate", 44, "--cheats", "none", "--personality", "balanced",
             "--game-seconds", seconds, "--sample-seconds", 30, "--wall-timeout", 90, "--ai-trace",

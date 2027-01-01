@@ -1,0 +1,391 @@
+# How Classic gets an army across water
+
+[Raw crossings](results/classic_pace_island_waves.csv) · [Test harness](../../tools/classic_ai/battles/waves.py) · [Earlier transport tests](CLASSIC_COVERAGE.md)
+
+## Large convoys
+
+`7fa27cb504` changes `lib.navy` for groups of four or more ships.
+Try to load every passenger and retry the boarding orders every twelve
+seconds. The three minute cutoff and minimum of half the troops still
+apply. Once all ships are within fifteen tiles of the destination and
+at least half within six, begin unloading. Eight transports in formation
+can spend minutes trying to squeeze into a single six-tile radius.
+
+Both versions sailed eight ships with fifty M1A1 tanks on each of eight
+maps. The maps had passed a smaller crossing test. They were separate
+from the twelve convoy development maps. Times are medians over all
+eight games, including aborts. Assembly means at least 25 tanks together
+near the inland rally point at some time during the test.
+
+| Defense | Alive ashore out of 400 | Lost ships out of 64 | Assembly in eight | Seconds to finish |
+| --- | ---: | ---: | ---: | ---: |
+| Open | 383 → 394 | 0 → 0 | 8 → 8 | 270 → 175 |
+| One WWI tower | 188 → 383 | 33 → 6 | 2 → 8 | 243 → 165 |
+| Two Nautilus submarines | 112 → 187 | 53 → 47 | 2 → 4 | 222 → 157 |
+
+The tower killed 195 tanks in the earlier tests and 14 with the new
+orders. The submarines still killed 212. Timing alone offers little
+protection against a defended sea lane.
+
+## How to choose a route
+
+The [helicopter controller](../../data/ai/classic_lua/airlift.lua) handles
+loading, holding, flying, unloading and returning empty. The commander
+chooses when to commit or recall. These experiments drive the tactics
+directly. This release enables the convoy change in regular games.
+Buying a wing and choosing a route in a live game need separate tests.
+
+Each force had 50 tanks. The alternatives were eight transports, ten
+Chinooks or three transports plus six Chinooks with 21 tanks at sea
+and 29 in the air. The mixed force launches both arms as they become
+ready. Match spending separately before inferring what to build.
+
+| Opponent on the beach | Sea | Air | Mixed |
+| --- | ---: | ---: | ---: |
+| None | 149 | 150 | 149 |
+| Three F-15s | 148 | 107 | 113 |
+| Three 88 mm anti-aircraft guns | 149 | 145 | 141 |
+| Two Nautilus submarines | 44 | 150 | 101 |
+| Two Bismarcks | 55 | 148 | 92 |
+
+Counts are surviving tanks ashore out of 150 on three development
+maps. A mixed force lost **every ship** to the submarines and also to
+the battleships. Treat the two routes as separate decisions. Tank
+survival alone can hide expensive losses after unloading.
+
+### Cover against three F-15s
+
+A second panel used twelve consecutive new seeds. Seed 3556 lacked a
+suitable pair of coasts. All seven configurations played the same eleven
+remaining maps. Halfway is the median seconds to assemble at least 25
+tanks among games reaching that point. Aircraft lost counts Chinooks,
+including after their passengers have disembarked.
+
+| Route | Support | Landed / 550 | Aircraft lost | Assembled half | Halfway |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Sea | None | 550 | — | 11 | 151 |
+| Sea | Two cruisers | 550 | — | 11 | 129 |
+| Air | None | 341 | 95 / 110 | 9 | 79 |
+| Air | Two cruisers | 540 | 5 / 110 | 11 | 76 |
+| Air | Carrier with five F-14s | 493 | 57 / 110 | 10 | 77 |
+| Mixed | None | 415 | 62 / 66 | 11 | 113 |
+| Mixed | Two cruisers | 544 | 6 / 66 | 11 | 82 |
+
+The carrier group also lost 53 of 55 fighters. All carriers survived
+the fighter tests. In the first three maps the subs and battleships
+each sank all three carriers in each route. Some carriers went down
+before they could finish training. Check whether cover is actually in
+position, whether it can counter this threat and whether it survives.
+With contested skies and a usable sea route, prefer ships. When the
+air corridor is clear, use helicopters to bypass threats at sea. Use
+both if both routes are usable and the extra capacity matters.
+
+### Naval bombardment
+
+On the three development maps against anti-aircraft guns, placing two
+Bismarcks directly off the beach cut helicopter losses from eight to
+zero and raised deliveries from 145 to 149. Putting them six tiles to
+either side lost two helicopters. Large ships can also obstruct the
+landing. Against those same guns the all-sea convoy took a median 220
+seconds alone, 388 with the battleships directly ahead and 300 with
+them off to the sides. Test fire support clear of the unloading lane.
+
+## Reproduction
+
+Use a simulator with the [transport class fields](CLASSIC_COVERAGE.md)
+and a local game data directory. These tests used the PGO simulator
+with SHA-256 `a4776ea57071d36cb22346717a506e3c138e73c5142ee9d8cba567fbf754bb9c`.
+The fixture deploys units on a generated Small Large Islands map at
+Modern, Medium, Deathmatch, fixed civilizations, 44 PT rate and normal
+sight. A scout marks the destination. Carrier fighters and the defenders'
+interceptors train at their real bases. Other equipment is placed by
+the fixture, including ships already off the beach. Neither side pays
+for sailing its escorts into position. The objective is delivery.
+Capturing a town and replacing combat losses are separate outcomes.
+
+```sh
+git show 4dfeba5537:data/ai/lib/navy.lua > build/old-navy.lua
+waves() {
+    panel="$1"
+    shift
+    python3 tools/classic_ai/battles/waves.py --exe "$SIM" --data build/data-root \
+        --out "build/waves/$panel" "$@"
+}
+waves convoys --seeds 3530 3532 3533 3534 3535 3537 3538 3541 --routes sea --prior-navy build/old-navy.lua --defenses none tower subs
+waves forces --seeds 3501 3506 3516 --routes sea air mixed --defenses none fighters guns subs battleships
+waves shelling --seeds 3501 3506 3516 --routes sea air mixed --defenses guns tower --cover none bombard flank
+waves escorts --seeds 3501 3506 3516 --routes air mixed --defenses fighters subs battleships --cover carrier cruisers
+waves air_cover --seeds 3550 3551 3552 3553 3554 3555 3556 3557 3558 3559 3560 3561 --routes air --defenses fighters --cover none cruisers carrier
+waves sea_cover --seeds 3550 3551 3552 3553 3554 3555 3556 3557 3558 3559 3560 3561 --routes sea mixed --defenses fighters --cover none cruisers
+```
+
+The table joins the two cover checks and retains the nine identical
+unescorted gun tests once. That leaves 251 crossings and seven skipped
+cases. The clock starts when boarding is allowed, after 170 seconds
+with fighters or carriers and eleven seconds otherwise. `ms` records
+when both tactics stopped or hit the 470 second limit. `first` and
+`last` are the first arrival and last increase in the high-water count
+on the destination island. `peak` is the most simultaneously aboard.
+`halfway` is the first time half the force was within nine tiles of
+the rally point eleven tiles inland. Zero means the event did not occur.
+Score positions again thirty seconds after completion. `landed` counts
+survivors on that island, `assembled` those also near the rally point.
+`lost`, `home`, `other` and `aboard` account for all remaining passengers.
+`deployed` counts completed escorts, excluding the carrier itself.
+
+## Deciding when to board
+
+[Map by map results](results/classic_pace_island_support.csv)
+
+A smaller landing force showed the same route tradeoff. Seven of eight
+new maps had a usable pair of beaches. Each force had fourteen tanks.
+Sea used two ships, air three helicopters and mixed one ship and two
+helicopters. These are survivors on the target island out of 98.
+
+| Defense | By sea | By air | Mixed |
+| --- | ---: | ---: | ---: |
+| None | 98 | 98 | 98 |
+| Three F-15s | 98 | 41 | 64 |
+| Two submarines | 63 | 98 | 70 |
+| Two battleships | 14 | 97 | 56 |
+
+A Digital tower makes the timing of naval fire matter. One Trident
+started eleven tiles offshore with a spotter already near the tower.
+The tower could kill that spotter before the last salvo. The submarine
+could finish firing, but the attacker had no current sight of the tile.
+Requiring visual confirmation alone ran into the three-minute experiment
+timeout in **all 22** submarine trials. The timeout releases the ships in
+the fixture so we can measure the rest of the crossing.
+
+In the next trial the attacker watched its own submarines. Once they
+stopped attacking a previously acquired tower, it sent one Apache from
+the departure island to look. It released the transports only when it
+could see the site without the tower. In all 22 trials it got that
+confirmation and the scout survived. The defender's independent log of
+destruction is available to the scorer only.
+
+| Support and release | Tanks ashore out of 154 | Transports lost | Support ships lost | Median seconds to rally |
+| --- | ---: | ---: | ---: | ---: |
+| None, immediate | 123 | 11 | 0 | 87 |
+| Two Bismarcks, immediate | 153 | 0 | 9 | 99 |
+| One Trident, immediate | 146 | 8 | 0 | 94 |
+| One Trident, 90 extra seconds | 153 | 0 | 0 | 178 |
+| One Trident, confirm with scout | 153 | 0 | 0 | 209 |
+| Two Tridents, immediate | 153 | 0 | 0 | 88 |
+| Two Tridents, confirm with scout | 153 | 0 | 0 | 161 |
+
+The median includes preparation and uses the games where half the
+force reached the rally point. Ten unescorted forces and all eleven in
+each other row reached that threshold. The Bismarcks fought in range
+of the tower. The Tridents fired from further out. This compares two
+deployments, without equalizing hardware costs.
+
+### Fresh maps
+
+Nine of twelve additional maps had suitable beaches. One Trident and
+the scout delivered 126 of 126 with no ship losses. Immediate boarding
+delivered 119 and lost four transports. The median rally time went
+from 104 to 231 seconds. With two Tridents both approaches delivered
+126 and lost no ships. The median rose from 105 to 186 seconds.
+
+Try to have a second gun or good current sight when speed matters.
+Use the scout when one gun has lost sight and risking the transports
+would cost the assault. A surviving fighter or missile battery could
+still threaten an aircraft. These fixtures isolate a single shore
+defense, supply the hardware and measure the landing. They do not
+establish a budget or a win rate for live Classic games.
+
+### Reproducing the support panels
+
+Use the simulator and `waves` function above. The 330 rows include
+37 skips on 3556, 3568, 3570, 3572 and 3576. The rows keep the time
+of boarding permission (`wait`), the defender's report that the last
+defender died (`cleared`), the attacker's decision (`release`) and the
+scout order time (`probe`). Absolute times are in milliseconds from
+the start of the fixture. Add `wait` to a nonzero `halfway` for time
+to rally. The two sides report on different simulation steps, so a
+visual confirmation may precede the defender's next report. The early
+route panel did not log clearance and leaves that column empty.
+
+```sh
+waves routes --seeds 3562 3563 3564 3565 3566 3567 3568 3569 --sizes 14 --routes sea air mixed --defenses none subs battleships fighters
+waves development --seeds 3501 3506 3516 --sizes 14 --routes sea --defenses digital tower --cover none bombard flank trident pair
+waves early --seeds 3550 3551 3552 3553 3554 3555 3556 3557 3558 3559 3560 3561 --sizes 14 --routes sea --defenses digital --cover none bombard trident pair
+waves hold --seeds 3550 3551 3552 3553 3554 3555 3556 3557 3558 3559 3560 3561 --sizes 14 --routes sea --defenses digital --cover none bombard trident pair --preparation 90
+waves watch --seeds 3550 3551 3552 3553 3554 3555 3556 3557 3558 3559 3560 3561 --sizes 14 --routes sea --defenses digital --cover trident pair bombard --confirm
+waves spotter --seeds 3550 3551 3552 3553 3554 3555 3556 3557 3558 3559 3560 3561 --sizes 14 --routes sea --defenses digital --cover trident pair --confirm --spotter
+waves check_early --seeds 3570 3571 3572 3573 3574 3575 3576 3577 3578 3579 3580 3581 --sizes 14 --routes sea --defenses digital --cover trident pair
+waves check_spotter --seeds 3570 3571 3572 3573 3574 3575 3576 3577 3578 3579 3580 3581 --sizes 14 --routes sea --defenses digital --cover trident pair --confirm --spotter
+```
+
+## Strike aircraft can sink the transports
+
+[Crossings with strike fighters](results/classic_pace_island_strike.csv)
+
+In a Modern island game on 48517, two enemy stealth fighters sank
+the two transports of an assault that set out with sixteen passengers.
+The F-15 test misses this danger. When planning a naval route, check
+whether the actual aircraft can hit loaded ships. When both routes
+are exposed, prepare anti-aircraft cover before launching either one.
+
+The defender paid to train three stealth fighters at a working airport.
+They began patrolling 30 seconds before boarding. The attacker had
+50 tanks and the same three transport options as in the F-15 trials.
+Nine of ten maps had usable beaches. Each entry counts tanks alive
+on the destination island out of 450 across the same nine maps.
+
+| Cruiser placement | Sea | Air | Mixed |
+| --- | ---: | ---: | ---: |
+| None | 366 | 418 | 348 |
+| One off the beach | 443 | 449 | 442 |
+| Two off the beach | 450 | 450 | 450 |
+| Two from home, at boarding | 429 | 431 | 419 |
+| Two from home, from the outset | 436 | 449 | 450 |
+
+In the single-cruiser runs the escorts lost 22 of 27 ships. In the
+two-cruiser beach runs all 54 cruisers and every transport survived.
+This concentration of fire also mattered for reusing the fleet.
+
+The last two rows include sailing to the fight. With the early order
+the pair reached the vicinity of the beach before boarding in nine of
+nine helicopter games and four of nine each with naval or mixed lifts.
+An early order does not guarantee coverage. On 3589 a sea landing
+still lost two ships with fourteen passengers. Check live positions,
+the threat along the route and the destination before committing.
+
+The test isolates strike aircraft. Submarines and shore batteries would
+have a chance to kill the cruisers before the transports leave. The
+fixture pays for the defending patrol and for any carrier fighters,
+places the escort vessels, and supplies the same passengers. These
+results motivate testing a two-cruiser purchase and earlier dispatch
+in full games.
+
+Use the `waves` function above. The table retains all 15 skips for
+3590. In the travel cases, `arrival` is the first game time in
+milliseconds with all assigned cruisers simultaneously within eight
+tiles of the landing point. A zero means that was never observed or
+the ships started off the beach. The three smaller development maps
+use fourteen tanks and include carrier fighters.
+
+```sh
+waves strike_development --seeds 3501 3506 3516 --sizes 14 --routes sea air mixed --defenses strike --cover none cruisers carrier
+waves strike_beach --seeds 3582 3583 3584 3585 3586 3587 3588 3589 3590 3591 --sizes 50 --defenses strike --cover none cruiser cruisers --routes sea air mixed
+waves strike_together --seeds 3582 3583 3584 3585 3586 3587 3588 3589 3590 3591 --sizes 50 --defenses strike --cover cruisers --routes sea air mixed --advance together
+waves strike_ahead --seeds 3582 3583 3584 3585 3586 3587 3588 3589 3590 3591 --sizes 50 --defenses strike --cover cruisers --routes sea air mixed --advance ahead
+```
+
+## A beach requires dry ground
+
+`71dec9666a` corrects the simulator's `ai.shore` lookup. One pathfinding
+area can have both an island id and a water body id. The former lookup
+could return open ocean as the passengers' destination, or a dry inland
+tile with a dry neighbor. The lookup now checks the terrain of **both**
+tiles. The beach must be explored, dry and clear of cliffs and space.
+At least one cardinal neighbor must be water on the requested sea.
+Occupancy, a safe approach and enemy fire remain separate decisions.
+
+The [diagnostic replay](results/classic_pace_island_terrain.csv) uses
+two Hard Classic players on Small Large Islands, seed 48517, epoch 11,
+Deathmatch. Both columns use the same experimental Lua landing policy
+and compare through the 33-minute sample. The first player's force of
+five had targeted (83,46). It instead chose (53,71) and reported five
+ashore at 32:03. The second player's old destination (65,54) was in the
+middle of an 11 by 11 square of deep water. That transport received
+235 unload orders and delivered nobody. On the corrected map the AI
+declined that crossing because it knew about a gun. Several decisions
+diverged before boarding, so this replay illustrates the failure and
+the correction without estimating a match win rate.
+
+[Paired trials with 50 tanks](results/classic_pace_island_shore.csv)
+use the same Lua convoy on both simulators. In 23 of 24 pairs the same
+number of tanks survived on the target island. The exception was 3530
+against submarines. The first unload order at 301,745 ms changed from
+(69,92) to (66,91), and survivors fell from 22 to 15. In aggregate the
+unopposed crossings stayed at 394 of 400, the tower at 383 and two
+submarines went from 187 to 180 with 47 hulls lost on either build.
+The terrain contract holds independently of which site the convoy
+chooses. Reproduce with the same `waves` helper on each side of the
+simulator change.
+
+```sh
+waves shore --seeds 3530 3532 3533 3534 3535 3537 3538 3541 --sizes 50 --routes sea --defenses none tower subs --cover none
+```
+
+## Stay on the right island
+
+An unload is useful only if the troops can fight on the intended
+island. Several different errors had been producing the same report.
+
+* In the [first replay](results/classic_pace_island_repeat.csv) the
+  second player landed twelve troops on seed 48517 at 853,452 ms.
+  The path region under the objective changed and the group asked
+  for another crossing **7.2 seconds later**. That ship was gone by
+  966,963 ms. `5cd577aa62` keeps the landing while the objective is
+  unchanged and the group can still walk to the beach. The first
+  1,011 checksum samples and 1,218 commands matched when testing that
+  change alone. The troops fought inland. Several still died to the
+  defending army.
+* The [island trace](results/classic_pace_island_regions.csv) shows
+  another failure with the opposite symptom. On 48516 the navy yard
+  at (59,65) was a land-class building in water. Its path region 2
+  also marked one shore tile at (79,57). Troops landed two tiles
+  away on their own island. On 48517 group 33 went from (41,27)
+  to (58,45) and reported eleven arrivals when region 13 became 9.
+  The terrain island was **4 at both ends**. Those were never eleven
+  reinforcements on enemy soil. These diagnostic runs included an
+  experimental transport budget and escorts. In this trace a `land`
+  event means the ship unloaded, including the return home by group
+  43. The board and beach columns distinguish the two trips.
+* `fea6c41239` checks the continent manager's land areas on explored
+  ground. It keeps naval yards in the threat estimate and in aircraft
+  targeting. When picking an objective for an island army it skips
+  buildings in water. The boarding shore must match the troops'
+  island and the destination must differ. Coastal raids can still
+  deliberately use two beaches on the same island. The new
+  `army.cross` boarding log includes the two terrain area ids and
+  beach coordinates. A zero id indicates unavailable information.
+
+Gunships in a ground group can fly alongside instead of occupying
+places they cannot use. The rendezvous first moves an empty transport
+and distant walkers toward a common boarding shore. An unload order
+stands while the ship closes on its destination. A captured vessel or
+passenger leaves the roster, and a failed trip with passengers aboard
+gets one return attempt. A new report of a tower able to hurt the
+ship can move the destination to a safer beach on the same island.
+If none is available, call the trip off before unloading starts.
+
+### Crossing checks
+
+The [same 24 convoy pairs](results/classic_pace_island_convoy.csv)
+on the corrected simulator delivered identical numbers in each pair,
+with identical troop and ship losses. Use the shore command above with
+`--prior-navy` pointing at `data/ai/lib/navy.lua` from `f18041b4e8`.
+These fixtures choose a beach and bypass the army's target selection.
+
+For the [full game checks](results/classic_pace_island_expeditions.csv),
+run two Hard Classic players with no cheats for 42 minutes from epoch
+11, Deathmatch, Large Islands, Small. The simulator was the same PGO
+build throughout. Each row is one player. `trips` counts boarding
+plans, `units` is their requested passenger total, and `reported` is
+what the army believed it had delivered. `proven` counts boarding
+plans with two distinct nonzero terrain area ids in the new log.
+
+| Same policy in both seats | 48516 reports | 48517 reports | Trips aborted with no ships left |
+| --- | ---: | ---: | ---: |
+| Baseline at `f18041b4e8` | 22 | 0 | 4 |
+| Rendezvous and guards, original island test | 11 | 11 | 2 |
+| Terrain check and coast guard | 0 | 13 | 3 |
+| Same terrain check, proceed if every beach is covered | 9 | 7 | 8 |
+
+The intermediate policy is `5cd577aa62`, also tested in each seat
+alone after the ownership and timeout checks in `7fdd4bb299`.
+`left` changes player one, `right` player two. In the baseline, 20
+attempts stopped because of ineligible passengers. None did in the
+new pair. The old arrival totals cannot measure the actual gain
+because the counting rule changed. On the two runs with the new
+test, bypassing the gun check got three more troops ashore but
+lost all the ships on five more trips. These two maps illustrate
+the trade and do not estimate overall strength. On 48516 a submarine
+and a tower both destroyed transports. Suppression and the fleet
+budget remain important. These checks do not enable the experimental
+budget or helicopter purchases.
