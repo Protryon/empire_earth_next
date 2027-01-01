@@ -79,3 +79,109 @@ counts direct damage between the two gun rosters as counterfire.
 research. Damage, lost units and the prices paid remain separate.
 A matching initial hash checks the formation. The fight hash checks
 a replay of the same decisions.
+
+## Answer a visible gun
+
+Use the weakest live enemy artillery in each gun's range. Break ties
+by distance. Check line of sight through the usual visible unit list
+in a 14 tile search around the battery. Check that the weapon can
+hurt that type. Keep an existing aim or reserve the gun only when
+its attack order succeeds. The rest of the group can still fight.
+This applies to groups on **attack**. It adds no order to walk into
+enemy range. Purchases, escort numbers, raids and recalls stay the same.
+Look for `classic_lua battery.reply` in a playtest.
+
+Use the same controls as above. Put the new policy on the attacker
+alone. The first two seeds are the development set. The other four
+check the same rule on 32 more starting positions. Count total
+clears and losses. The last three columns compare military exchange
+within the same seed, formation, seat and pair of research levels.
+Ties are omitted in the last column.
+
+| Seeds | Fight | Pairs | Clears | Guns lost | Enemy guns lost | Towers down | Mean gain | Median gain | Better / worse |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5879–80 | Field | 72 | 44 → 51 | 133 → 115 | 135 → 185 | — | +366 | +60 | 37 / 14 |
+| 5879–80 | Fort | 72 | 34 → 41 | 170 → 149 | 116 → 169 | 71 → 82 | +312 | +105 | 38 / 11 |
+| 5881–84 | Field | 144 | 102 → 125 | 210 → 157 | 305 → 400 | — | +400 | 0 | 70 / 34 |
+| 5881–84 | Fort | 144 | 49 → 67 | 407 → 356 | 185 → 302 | 107 → 138 | +335 | +105 | 78 / 21 |
+
+**Keep the target change.** On the four check seeds the army cleared
+192 fights instead of 151 and lost 104 fewer guns. Mean military gain
+per seed ranged from 298 to 485. The pooled median gain was 60.
+The formations share a map and vary the same research choices.
+These 288 pairs give much less information about general play than
+288 independent maps would.
+
+[All 864 battles](results/classic_pace_counter_return.csv) ·
+[Replay checks](results/classic_pace_counter_verify.csv)
+
+Use the harness at `ba414d71df` to keep the original control on both
+sides. Write the new siege file to disk with the following command.
+
+```sh
+git show f67f67c7fc:data/ai/classic_lua/siege.lua > build/sim/reply.lua
+```
+
+Run the command above in a fresh directory with seeds
+`5879 5880 5881 5882 5883 5884` and append
+`--trial-siege "$PWD/build/sim/reply.lua"`. The first 144 control
+fingerprints match the range run. Compare the test implementation
+against the final code on the first 288 encounters. The diagnostic
+messages changed, so check the streams directly. All 40,301 commands,
+10,656 simulation checks, 78,974 hits and 43,138 observations agree.
+
+## Follow the same gun in full games
+
+Select historical attacks that had already lost at least two guns to
+enemy artillery. Search marches after minute 40, watching each for up
+to ten minutes or until recall or release. Identify artillery from
+the logged rosters, conversions and casualty records. This filter
+can miss guns. The selection favors cases where a change can help.
+
+Replay from Prehistoric through minute 130. Give the experimental
+target order to one seat in the version that produced each trace.
+Use five examples from the 624xx series (`6c4e5e7d48`), four from
+632xx (`82d0246caf`) and six from 640xx (`22944dd305`). Five pairs
+reproduced the same game. At the first different command in the
+other ten, record the new target and every surviving gun in that
+attacking column. Follow those same IDs through upgrades in **both**
+games. The ten columns had 32 guns. Thirteen fired the first orders
+at ten distinct targets.
+
+| From first change | Prior | Reply |
+| --- | ---: | ---: |
+| First targets dead by 60 s | 3 | 9 |
+| Our guns' damage to them by 60 s | 551 | 1,325 |
+| Damage they inflicted on all units by 60 s | 1,814 | 843 |
+| Our guns lost by 60 s | 14 | 12 |
+| First targets dead by 300 s | 4 | 9 |
+| Our guns lost by 300 s | 30 | 31 |
+| Last hit by a gun / infantry | 15 / 9 | 6 / 19 |
+| Lost with at most two original escorts alive | 19 | 22 |
+| Median time to loss among guns lost | 67 s | 94 s |
+
+The guns take out a dangerous opponent but are still very likely to
+die. The escort count measures surviving original troops anywhere on
+the map. Other reinforcements can be close by.
+
+[Command comparisons](results/classic_pace_counter_changes.csv) ·
+[Targets](results/classic_pace_counter_targets.csv) ·
+[Gun losses](results/classic_pace_counter_casualties.csv) ·
+[Town outcomes](results/classic_pace_counter_missions.csv)
+
+Show changes summed over the affected pairs, with paired medians
+in parentheses for military exchange before and after adjusting
+for income. Count own citizen deaths separately. Use the shared
+end of each pair for the last row (`minutes=300` in the town file).
+
+| Elapsed | Pairs | Citizen deaths | Workers | Army | Enemy workers | Military exchange | Income-adjusted |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 min | 10 | −13 | +14 | −11 | −20 | +3,710 (+283) | +1,787 (+131) |
+| 20 min | 8 | +73 | −48 | +16 | +20 | −2,490 (+38) | −4,103 (+796) |
+| Common end | 10 | +75 | +15 | +38 | −111 | +14,790 (+1,485) | +25,288 (+1,664) |
+
+At the end, eight military exchanges improved and two worsened.
+Two games alone (64011 seat 1 and 64013 seat 2) contributed 78 extra
+citizen deaths. The selected games establish the impact on the
+first target. The subsequent town losses and varying follow-up
+lengths warrant a separate check on fresh maps.
