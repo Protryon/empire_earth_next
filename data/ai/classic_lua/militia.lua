@@ -741,7 +741,7 @@ function M.counter_siege(view, memory)
                 if gun and not gun.inside and siege_weapon(gun) and (gun.range or 0) >= RANGED_REACH
                         and near(gun, target.x, target.y, SCREEN_RANGE) then
                     limit = 4
-                    print(string.format("classic_lua siege.pair target=%d other=%d support=%d available=%d",
+                    print(string.format("classic_lua siege.cluster target=%d other=%d support=%d available=%d",
                         target.id, id, support, #available))
                     break
                 end
