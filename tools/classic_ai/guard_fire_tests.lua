@@ -233,6 +233,22 @@ pursuit()
 units[1].x, units[2].x, units[101].x, units[12].x = 61, 61, 66, 72
 step(false)
 assert(orders[1] == 101 and not orders[2])
+-- A forward post has its own protection radius. The group is
+-- exactly one move from that post and farther from the town.
+pursuit()
+g.x = 68 - G.LEG
+step(false)
+assert(orders[1] == 101 and orders[2] == 101)
+-- A town defender in the pool follows the same recall. An attack
+-- group keeps its own target selection under the same conditions.
+pursuit()
+g.role = "pool"
+step(false)
+assert(orders[1] == -(68 - G.LEG) and orders[2] == orders[1])
+pursuit()
+g.task = "attack"
+step(false)
+assert(orders[1] == 101 and orders[2] == 101)
 view.stone_guard = nil
 
 -- A guard returning to its post after a fight must be reviewable.
