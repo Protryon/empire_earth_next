@@ -29,8 +29,9 @@ local units = {
     {type="ship", cargo=1}, {type="ship"}, {type="empty"}, {type="ship"},
     {type="unknown"},
 }
-units[100],units[101]={type="passenger"},{type="passenger"}
+units[100],units[101]={type="passenger",player=1},{type="passenger",player=1}
 ai = {
+    me=function() return 1 end,
     class=function(k) return classes[k] end,
     unit=function(id) return units[id] end,
     units=function(q)
@@ -99,7 +100,7 @@ assert(ship==7)
 local tanks=group()
 tanks.units={}
 for i=111,118 do
-    units[i]={type="tank"}
+    units[i]={type="tank",player=1}
     tanks.units[#tanks.units+1]=i
 end
 local waiting=view()
@@ -115,6 +116,41 @@ end
 other.sea.raid.phase="raid"
 cross(view(),other,tanks)
 assert(#tanks.crossing.L.ships==2)
+N.plan=planned
+
+-- Mixed units do not all need berths. An Apache flies alongside.
+-- A dead, captured or already garrisoned member cannot block a trip.
+classes.apache={category="air",domain="land",can_board_sea=false}
+classes.jet={category="air",domain="air",can_board_sea=false}
+units[40]={type="apache",player=1,x=9,y=10}
+units[41]={type="jet",player=1}
+units[42]={type="tank",player=2}
+units[43]={type="tank",player=1,inside=92}
+local ground, air = Ferry.passengers({40,41,42,43,44,100})
+assert(table.concat(ground,",")=="41,100" and table.concat(air,",")=="40")
+local mixed=group()
+mixed.units={40,42,43,44,100,101}
+N.plan=function(_,ids,ships)
+    assert(table.concat(ids,",")=="100,101" and #ships==1)
+    return {ships={ships[1].id}}
+end
+cross(view(),{},mixed)
+assert(table.concat(mixed.crossing.L.screen,",")=="40")
+units[5].x,units[5].y,units[5].cargo=24,31,2
+local target, moved, attacked
+ai.seen=function(q)
+    assert(q.enemy and q.near[1]==24 and q.near[2]==31)
+    return target and {target} or {}
+end
+ai.move=function(ids,x,y,opts) moved={table.concat(ids,","),x,y,opts.forced} end
+ai.attack=function(ids,id) attacked={ids[1],id} end
+ai.can_hurt=function(a,b) return a=="apache" and b=="sub" or a=="sub" and b=="ship" end
+Ferry.escort(mixed.crossing.L,40000)
+assert(moved[1]=="40" and moved[2]==24 and moved[3]==31 and moved[4])
+units[97],target={type="sub",player=2,id=97},97
+Ferry.escort(mixed.crossing.L,43000)
+assert(attacked[1]==40 and attacked[2]==97)
+units[5].cargo=0
 N.plan=planned
 
 -- No ship available. Both callers report the unmet lift to purchasing.

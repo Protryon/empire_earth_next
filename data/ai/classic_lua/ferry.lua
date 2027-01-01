@@ -44,14 +44,17 @@ end
 -- under their own power. A plane from an airfield has domain "air"
 -- and remains the responsibility of the air group.
 function M.passengers(ids)
-    local foot, flying = {}, {}
+    local foot, flying, me = {}, {}, ai.me()
     for _, id in ipairs(ids) do
         local u = ai.unit(id)
-        local c = u and not u.inside and ai.class(u.type)
-        if c and c.category == "air" and c.domain == "land" then
-            flying[#flying+1] = id
-        else
-            foot[#foot+1] = id
+        -- The group roster can be one step behind a death or capture.
+        if u and u.player == me and not u.inside then
+            local c = ai.class(u.type)
+            if c and c.category == "air" and c.domain == "land" and not c.is_transport then
+                flying[#flying+1] = id
+            else
+                foot[#foot+1] = id
+            end
         end
     end
     return foot, flying
