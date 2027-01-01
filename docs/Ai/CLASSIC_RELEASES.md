@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Fleet destinations](CLASSIC_GAME_8_FLEETS.md#check-the-water-at-the-destination) | `d4150bb4d9` | Six late games. Two open games became wins, one win became open. Fewer orders and better exchange, more submarine losses to towers. | Default for the free fleet. Track patrol routes separately. |
 | [Replace a lost barracks](CLASSIC_BARRACKS_RECOVERY.md) | `d33dddb9c9` | Two of three selected towns rebuilt sooner. The third was unchanged. All three still lost. | Default for the mainland jobs economy. Keep food recovery ahead of the replacement. |
 | [Combined landings during a game](CLASSIC_LANDINGS.md#combined-landings-during-a-game) | `33536ca5de` through `d1b75465b9` | Ten Modern island mirrors per version. Army arrivals 19 → 60 including 17 flown. 57 confirmed deaths within five minutes. | Default in Modern and later island Deathmatch. Mixed routes verified in controlled battles. Improve protection ashore. |
 | [Stone fishery under attack](CLASSIC_GAME_8_FLEETS.md#a-raider-inside-the-stone-fishery) | `37c00e4e82` | Ten selected replays. Two changed, 44 fewer boats lost. A raft and a shore tower sank one raider each. Both towns still lost. | Default. Allow the first paid defender during a home alert. |
