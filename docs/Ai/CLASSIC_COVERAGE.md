@@ -634,3 +634,52 @@ mixed force. The [army code](../../data/ai/classic_lua/army.lua)
 contains group selection and exclusions for some of these units.
 This is a test plan. Coordinating the whole landing still needs a
 demonstration in the simulator.
+
+## Buying ships after a dock upgrade
+
+In `2187d36a6b` a Digital player kept ordering the Atomic transport
+after buying the Gargantua upgrade. In the other direction, crossing
+an epoch boundary could request a new hull before its upgrade finished.
+The [live class selection](../../data/ai/classic_lua/units.lua) now
+checks the same player technology tree used for towers and fishing boats.
+The [dock](../../data/ai/classic_lua/ferry.lua) reports that class to
+the ordinary purchasing queue for army crossings, raids and worker
+ferries. Research, wood, a production slot and construction time still
+apply. The [regression](../../tools/classic_ai/transport_upgrade_tests.lua)
+checks all five transitions, including Digital, before and after payment
+and completion.
+
+### Evidence from two full lobbies
+
+Used the Jan 1 PGO simulator with transport sizes. Replayed Small
+Large Islands with two Hard balanced Classic seats, Modern start (#11),
+Deathmatch, no cheats, normal fog and 44 PT/s. Compare the first
+42 game minutes on both seats, `2187d36a6b` against `4dfeba5537`.
+Count accepted transport training and the separate army crossing
+messages for boarding and for troops actually ashore. A boarding plan
+can lose its ship or finish outside the window.
+
+| Seed | Policy | Paid transports | No ship in five minutes | Groups ordered aboard | Troops assigned | Troops reported ashore |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 48516 | Prior | 0 | 32 | 0 | 0 | 0 |
+| 48516 | Live class | 6 | 27 | 6 | 36 | 2 |
+| 48517 | Prior | 2 | 13 | 3 | 8 | 0 |
+| 48517 | Live class | 4 | 12 | 4 | 12 | 0 |
+
+On 48516 seat two ordered the naval upgrade at 1,062,082 ms. A
+diagnostic replay of the prior policy matched all 2,534 checksums
+through 36 minutes. At 1,160,362 ms it still selected tech 10028
+with a pending order and four docks. That unit was obsolete, while
+13095 was available and producible. In the matched comparison the
+first 2,190 commands and 1,773 checksums matched. The next change
+was an accepted order for 13095 at 1,511,508 ms. Previously the
+first transport came at 3,253,431 ms after the next age. On 48517
+the first change was also an accepted 13095 at 1,988,064 ms, after
+5,317 identical commands and 2,331 identical checksums.
+
+The correction restores the paid option. It has little value alone.
+Eight of the ten new-policy boarding plans involved at most five
+soldiers. Six transports were lost to enemy fire across the two maps,
+including three to submarines. One additional loss had no recorded
+attacker. Test which force gets the first hulls and whether the
+crossing is safe before sending more.
