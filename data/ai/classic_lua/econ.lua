@@ -1068,6 +1068,12 @@ function M.update(view, memory)
         rm.next_fish_boat = view.time + 30000
         rm.next_wanted = view.time + 5000
         rm.next_assign = view.time + 10000
+        if memory.spears and view.era == ERA.prehistoric and U().hire_for_jobs(memory) then
+            -- Allow a complete round for civilization choices before
+            -- the first move. Forecast demand on the same turn as work.
+            rm.opening = view.time
+            rm.next_wanted, rm.next_assign = view.time + 1500, view.time + 1500
+        end
         rm.next_check = view.time + 15000
         rm.init = true
     end
@@ -1079,6 +1085,13 @@ function M.update(view, memory)
     if view.time >= rm.next_assign then
         assign_gatherers(view, memory)
         rm.next_assign = view.time + 10000
+        if rm.opening then
+            -- Keep the original review schedule after this one early pass.
+            if view.time < rm.opening + 5000 then rm.next_wanted = rm.opening + 5000 end
+            if view.time < rm.opening + 10000 then rm.next_assign = rm.opening + 10000 end
+            rm.opening = nil
+            print("classic_lua labor.initial")
+        end
     end
     if view.time >= rm.next_check then
         -- (the port's fog: the centres and the game grow with what is explored)

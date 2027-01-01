@@ -42,6 +42,30 @@ local function food_search(view, rm, plan)
         and (plan.food_searches or 0) < 2
 end
 
+-- No berries in sight and nobody gathering food. Check different parts
+-- of the fog once, keeping at least one idle worker for the town.
+local function search_for_food(memory, idle, tx, ty, land, x, y)
+    local D = require("classic_lua.dispatch")
+    local skip = {{x, y}}
+    while #skip < 4 and #idle > 1 do
+        local worker = idle[1]
+        if worker.action ~= "idle" or not D.can_join(worker.id, "scout") then break end
+        local gx, gy = ai.unexplored(tx, ty, {land=land, grid=4, away=skip[1], skip=skip})
+        if not gx or R.d2(gx, gy, tx, ty) > 144 or R.enemy_near(gx, gy)
+            or R.danger_at(memory, gx, gy)
+            or not R.travel_clear(memory, worker, {x=gx, y=gy}, "scout", true)
+            or not ai.reach(worker.x, worker.y, gx, gy) then break end
+        local ids = {worker.id}
+        if ai.move(ids, gx, gy) ~= "ok" then break end
+        D.claim_crew(ids, "scout")
+        R.touch(worker.id)
+        worker.action = "move"
+        table.remove(idle, 1)
+        skip[#skip + 1] = {gx, gy}
+        print(string.format("classic_lua scout.split scout=%d x=%d y=%d", worker.id, gx, gy))
+    end
+end
+
 -- Find the first two patches, then a safe iron mine inside the claim.
 local function scout(view, memory, idle)
     local plan = memory.spears
@@ -79,6 +103,11 @@ local function scout(view, memory, idle)
         if food then plan.food_searches = (plan.food_searches or 0) + 1 end
         plan.next_scout = view.time + (food and 45000 or 12000)
         print(string.format("classic_lua home.scout x=%d y=%d", x, y))
+        if not food and patches == 0 and #rm.lists.food == 0 and not plan.searched
+            and #idle > 1 and U.hire_for_jobs(memory) then
+            plan.searched = true
+            search_for_food(memory, idle, tx, ty, tile and tile.continent or 0, x, y)
+        end
     end
 end
 
