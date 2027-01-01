@@ -60,7 +60,7 @@ impl Shortcut {
         }
     }
 
-    pub(super) fn run(self, h: &mut (impl HotKeyHost + ?Sized), world: &mut ee_sim::World) {
+    pub(super) fn run(self, h: &mut impl HotKeyHost, world: &mut ee_sim::World) {
         match self {
             Self::Group { action, group } => {
                 h.update_selection(world);
@@ -92,8 +92,12 @@ pub trait HotKeyHost {
     fn player_event(&mut self, world: &mut ee_sim::World);
     fn shift_value(&mut self) -> i32;
     fn alarm(&mut self);
-    /// The current player's units (the aircraft's snapshot with the distances).
-    fn units(&mut self, aircraft: bool, sim_world: &ee_sim::World) -> Vec<EeScreensHotKeyUnit>;
+    /// The current player's units, with the distances from the view's centre if asked for.
+    fn units(&mut self, distances: bool, sim_world: &ee_sim::World) -> Vec<EeScreensHotKeyUnit>;
+    /// The idle citizens the player has stepped through.
+    fn idle_walk<R>(&mut self, step: impl FnOnce(&mut ee_hud::cycle::Walk) -> R) -> R
+    where
+        Self: Sized;
     /// Centre on the selected record after issuing the local selection command.
     fn center(&mut self, index: usize, sim_world: &mut ee_sim::World);
 }
@@ -124,7 +128,8 @@ impl IdleUnit {
 /// `EEUIEHKUnitSelection`: the hot key's units (idle citizens, idle military, town centres and capitols, or a unit
 /// type; granaries take improved ones too); the next one by id after the selection's highest (or the lowest
 /// unselected, or the lowest) with the camera on it, or all of them; Shift adds to the selection.
-fn select_units<H: HotKeyHost + ?Sized>(
+/// port: idle citizens come nearest to the view first, not by id ([`ee_hud::cycle::Walk`]).
+fn select_units<H: HotKeyHost>(
     h: &mut H,
     selection: UnitSelection,
     shift: Option<bool>,
@@ -132,7 +137,12 @@ fn select_units<H: HotKeyHost + ?Sized>(
 ) {
     let select_all = selection.select_all;
     h.update_selection(sim_world);
-    let selection = shortcuts::candidates(selection, &h.units(false, sim_world));
+    let selection = if selection.idle_workers && !select_all {
+        let units = h.units(true, sim_world);
+        h.idle_walk(|walk| shortcuts::next_idle_worker(walk, &units)).into_iter().collect()
+    } else {
+        shortcuts::candidates(selection, &h.units(false, sim_world))
+    };
     if selection.is_empty() {
         return;
     }

@@ -34,8 +34,9 @@ impl Aircraft {
 
 /// A unit of the current player's list as the hot keys see it. The unit's own fields (`unit_type`, `category`,
 /// `command`, `max_velocity`, `complex_id`, `selected`) are filled for a complex, living unit on a tile; the
-/// complex unit's (`c_*`, `distance`) for any unit with a complex unit, and `distance` only for the aircraft's
-/// snapshot (the squared distance from the point under the view's centre, z 0; a carried unit's its container's).
+/// complex unit's (`c_*`, `distance`) for any unit with a complex unit, and `distance` only for a
+/// snapshot with distances (the squared distance from the point under the view's centre, z 0; a carried unit's its
+/// container's).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeScreensHotKeyUnit {
     pub unit_id: u32,
@@ -110,7 +111,7 @@ pub fn snapshot(
     world: &World,
     player: PlayerId,
     selected: &[UnitHandle],
-    aircraft: bool,
+    distances: bool,
     at: [f32; 2],
     complexes: &mut Vec<Option<UnitId>>,
 ) -> Vec<EeScreensHotKeyUnit> {
@@ -158,7 +159,7 @@ pub fn snapshot(
         r.c_type = cc.map(|k| k.unit_type()).unwrap_or_default();
         r.c_max_hit_points =
             c.unit_fields().stats.and_then(|id| world.upgrade(id)).map_or(0, |s| s.fields.max_hit_points);
-        if aircraft {
+        if distances {
             let at = c.container().unwrap_or(c).location();
             r.distance = Ge3DPoint { x: at[0], y: at[1], z: 0.0 }.distance_to_squared(target);
         }
@@ -196,6 +197,17 @@ pub fn candidates(selection: UnitSelection, all: &[EeScreensHotKeyUnit]) -> Vec<
         }
     }
     super::cycle::choose(&units, select_all)
+}
+
+/// The next idle citizen of the walk, nearest to the view first. `all` needs the distances.
+pub fn next_idle_worker(walk: &mut super::cycle::Walk, all: &[EeScreensHotKeyUnit]) -> Option<(usize, u32)> {
+    let living = || all.iter().enumerate().filter(|(_, u)| u.has_complex && u.alive && u.on_tile);
+    let stops = living()
+        .filter(|(_, u)| idle_worker(u.category, u.command))
+        .map(|(index, u)| super::cycle::Stop { index, id: u.complex_id, distance: u.distance, selected: u.selected })
+        .collect::<Vec<_>>();
+    let selected = |id| living().any(|(_, u)| u.selected && u.complex_id == id);
+    walk.next(&stops, selected).map(|stop| (stop.index, stop.id))
 }
 
 /// `IsSelectableAircraft`: a living, commandable, free aircraft of the kind (bombers, atomic bombers, two fighter
