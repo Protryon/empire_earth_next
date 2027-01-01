@@ -90,3 +90,198 @@ from minute 95, and require instrumentation on that seat. The
 `boat` and `citizen` fields count Blue losses to ships. The
 `building` field counts Blue buildings for which a ship ID was
 observed as the last attacker. Those three fields apply to Blue only.
+
+## Nine other fisheries
+
+Screen 144 archived seats for towns with money for a Bronze galley,
+at least eight boats, a military count of at least 12 and fewer than
+three combat ships. Require at least six qualifying samples from
+Bronze through Middle and at least six samples with **zero** ships
+from Bronze onward. Ignore samples before minute 45. The two sets
+can overlap. Nine seats qualify. Replay from Prehistoric to minute
+135 or the common end, with a single policy change in the archived
+version for that seat. Use `6c4e5e7d48` for 624xx, `82d0246caf`
+for 632xx and `22944dd305` for 640xx.
+
+The first changed command in each affected game pays for the ship.
+Compare like intervals from that point in both games. Two Minute
+and three Refill pairs reproduced the original game. The two rules
+can trigger at different times. Compare each rule with its own
+control. Fish is food delivered by fishing boats. Count new combat
+hulls separately from conversions. The two columns of maritime
+losses count our ships destroyed by the opponent and our boats
+lost to enemy combat ships respectively.
+
+| Rule | Horizon | Changed | Special payments | New hulls | Damage by our ships | Warships lost | Boats lost to ships | Fish |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Minute | +20 min | 7 | 27 | 8 → 30 | 1,233 → 18,111 | 4 → 17 | 23 → 29 | 13,300 → 12,720 |
+| Refill | +20 min | 6 | 19 | 5 → 23 | 6,467 → 24,619 | 5 → 14 | 19 → 17 | 11,620 → 12,240 |
+| Minute | End | 7 | 39 | 34 → 71 | 61,153 → 124,760 | 21 → 51 | 68 → 73 | 34,417 → 30,881 |
+| Refill | End | 6 | 31 | 29 → 51 | 54,941 → 102,297 | 18 → 44 | 64 → 45 | 25,717 → 27,104 |
+
+Show town changes as totals with paired medians. Resources used
+subtract the entire change in stock from deposits. The adjusted
+exchange uses those flows for each side. In the town and fleet files
+`minutes=300` denotes the end of the pair.
+
+| Rule | Horizon | Own citizen deaths | Workers | Army | Resources used | Military exchange | Adjusted |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Minute | +20 min | −44 (−10) | +61 (+6) | +34 (−1) | +7,476 (+984) | +8,220 (+615) | +9,760 (+1,045) |
+| Refill | +20 min | −13 (−5) | −16 (−0.5) | −62 (+2.5) | +10,026 (+1,864) | −2,805 (+703) | +4,553 (+686) |
+| Minute | End | +113 (−5) | −28 (+6) | −59 (+22) | −8,592 (+710) | +7,845 (+1,145) | +862 (−2,287) |
+| Refill | End | −57 (−10.5) | −29 (+5) | −145 (−21.5) | −12,353 (−1,698) | −190 (−418) | −3,494 (−2,469) |
+
+One town accounts for 191 extra citizen deaths under Minute (62419)
+and another for 114 under Refill (62401). Refill lost 57 soldiers on
+the army count in 62430 and 54 in 63208. The military shortfall
+therefore merits a separate check even if we set the worst civilian
+loss aside. Keep testing how the ships are used.
+
+[Replays](results/classic_pace_coast_pairs.csv) ·
+[Ships and fish](results/classic_pace_coast_fleet.csv) ·
+[Costs and military outcomes](results/classic_pace_coast_cities.csv)
+
+## Give small patrols a job
+
+After the existing fishing raid and remembered enemy checks, a
+group can be sent to a random point at sea. When the group has up
+to three surface ships, try replacing a distant patrol point with
+the position of a boat in the densest local cluster. Require at
+least eight boats in total and four within ten tiles of that boat
+on the same water. Break ties by proximity to the group. Keep the
+original point if it is within the guard radius. This experiment
+covers normal continental games from Bronze through Industrial.
+
+Repeat the Game 8 trials with a patrol. At 86:41 the first patrol
+has three ships. Its original destination is on the far side of the
+sea. Refill sends the group to (64,129) instead of (145,72).
+Minute sends it to (56,120) instead of (134,65). Under the normal
+budget no patrol changed. All 9,492 checks and 21,060 records match.
+
+| Rule with patrol | Special payments | New warships | Dark | Middle | Boat / citizen deaths to ships | All workers lost | Buildings lost | Land workers | Army |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Normal | 0 | 2 | 97:24 | — | 12 / 18 | 94 | 70 | 66 | 1 |
+| Minute | 3 | 5 | 99:40 | 127:57 | 8 / 11 | 47 | 22 | 116 | 45 |
+| Refill | 3 | 5 | 99:40 | — | 3 / 2 | 31 | 23 | 121 | 42 |
+
+As above, count losses from minute 75 through 135. Both spending
+rules used five fewer exceptional payments. Under Refill, only two
+citizens died to ships but the town lost more buildings and had yet
+to reach Middle. Other sources of pressure changed as well.
+
+[Control checks](results/classic_pace_patrol_proof.csv) ·
+[Fleet reviews](results/classic_pace_patrol_groups.csv) ·
+[Requests](results/classic_pace_patrol_requests.csv) ·
+[Payments](results/classic_pace_patrol_paid.csv) ·
+[Ships](results/classic_pace_patrol_ships.csv) ·
+[Epochs](results/classic_pace_patrol_ages.csv) ·
+[Towns](results/classic_pace_patrol_town.csv)
+
+### Smaller fleets and an extra minute of savings
+
+Two further replays of Blue use Refill and the patrol. Limiting
+the early payments to **two** ships at once protected most fishing
+boats but cost 28 more workers overall than three. Requiring that
+the ship's resources be back a minute **before** the forecast
+deadline still left Blue in Bronze until 108:09. In a replay a
+stricter condition can result in more purchases later. Neither
+alternative clearly improved on the original combination.
+
+| Rule | Special payments | New warships | Dark | Middle | Boats / citizens lost to ships | All workers lost | Buildings lost | Land workers | Army |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Two | 2 | 4 | 99:31 | — | 1 / 1 | 59 | 19 | 97 | 33 |
+| Extra minute | 6 | 8 | 108:09 | 133:40 | 19 / 10 | 34 | 9 | 132 | 42 |
+
+[Checks](results/classic_pace_spare_proof.csv) ·
+[Groups](results/classic_pace_spare_groups.csv) ·
+[Requests](results/classic_pace_spare_requests.csv) ·
+[Payments](results/classic_pace_spare_paid.csv) ·
+[Ships](results/classic_pace_spare_ships.csv) ·
+[Epochs](results/classic_pace_spare_ages.csv) ·
+[Towns](results/classic_pace_spare_town.csv)
+
+## Nine fisheries with a patrol
+
+Repeat each of the nine historical starts with three different
+budgets. First compare the patrol with the previous movement on
+**the same budget**, from the first changed command. Count losses
+to enemy warships using the final blow. Hulls lost include our
+combat ships destroyed by the opponent.
+
+| Budget | Changed | New warships | Hulls lost | Boats lost to ships | Citizens lost to ships | Fish delivered |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Normal | 6 | 27 → 11 | 19 → 10 | 51 → 53 | 34 → 42 | 16,237 → 13,613 |
+| Refill | 7 | 44 → 22 | 45 → 22 | 47 → 42 | 41 → 31 | 25,884 → 27,006 |
+| Minute | 7 | 58 → 48 | 51 → 44 | 60 → 49 | 50 → 20 | 27,041 → 26,700 |
+
+The patrol on its own lost more boats even though fewer friendly
+warships died. With Refill it cut warship losses by 23, but it
+also reduced ship damage to enemies from 107,506 to 67,698.
+A patrol can keep ships alive simply by fighting less.
+
+[Replay checks](results/classic_pace_order_pairs.csv) ·
+[Same budget and different routes](results/classic_pace_order_fleet.csv) ·
+[Town effects](results/classic_pace_order_cities.csv)
+
+### Compare the whole policy with the original
+
+Restart the comparison at the first change from **normal budget and
+movement**. For each changed seat this was a patrol or an iron
+payment. The two sets of controls therefore have different start
+times. The pilots use a large distance penalty for a smaller cluster.
+In the default, ties between equally dense clusters use distance
+directly, even on a very large map.
+
+| Policy | Time | Changed | Extra payments | New warships | Hulls lost | Boats lost to ships | Citizens lost to ships | Fish delivered |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Refill and patrol | +20 min | 7 | 13 | 8 → 22 | 7 → 14 | 25 → 15 | 17 → 5 | 12,460 → 12,791 |
+| Minute and patrol | +20 min | 8 | 22 | 9 → 24 | 5 → 13 | 29 → 26 | 20 → 6 | 13,940 → 13,280 |
+| Refill and patrol | End | 7 | 18 | 32 → 32 | 21 → 24 | 70 → 46 | 64 → 32 | 28,377 → 30,886 |
+| Minute and patrol | End | 8 | 39 | 35 → 62 | 22 → 45 | 74 → 68 | 49 → 22 | 34,937 → 31,300 |
+
+Total differences with median within-seat differences in parentheses.
+
+| Policy | Time | Own citizen deaths | Workers | Army | Resources used | Military exchange | Adjusted |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Refill and patrol | +20 min | −10 (0) | −16 (−3) | −12 (+2) | +6,773 (+990) | +3,960 (−150) | +3,101 (−147) |
+| Minute and patrol | +20 min | −20 (−0.5) | +36 (+1) | +2 (+0.5) | +7,797 (+418) | +5,365 (+1,660) | +6,642 (+2,197) |
+| Refill and patrol | End | −176 (−30) | +25 (+4) | −64 (0) | −20,600 (−2,943) | +12,880 (+1,305) | +12,171 (+2,457) |
+| Minute and patrol | End | +37 (−8.5) | −76 (+4.5) | −157 (−5.5) | −16,009 (−1,522) | +10,475 (+2,725) | +10,593 (+1,654) |
+
+**Default in `298c5a6e8b`.** Use Refill and the patrol together in
+the Standard land economy. At the common end, six of the seven
+changed seats lost fewer boats to ships. The towns put more hulls
+in the water early and delivered 2,509 extra fish without increasing
+the total number of combat hulls built. These selected seats test
+the purpose of the change. They cannot establish a win rate.
+
+[Purchasing](../../data/ai/classic_lua/purchasing.lua) handles payment.
+[Army movement](../../data/ai/classic_lua/army.lua) can redirect a
+random patrol to a fishing cluster when its assigned point would
+miss the cluster by more than 12 tiles. Keep enemy fisheries,
+other attack orders, submarines and space missions separate.
+[Regression tests](../../tools/classic_ai/fishery_cover_tests.lua)
+check the producer, active and paid queues, population allowance,
+income, sea and target.
+
+### What happened to the missing land army?
+
+Across seven Refill pairs, receipts rose by 1,132. Of that change,
+wood rose by 12,862 and food fell by 15,243. The towns spent 12,075
+less food, in part because they hired 157 fewer citizens while
+losing 176 fewer. Metal delivered rose by 757 but spending on gold
+and iron fell by 7,074.
+
+On 63208 seat two the army fell from 104 to 38 at minute 135, enough
+to account for the total gap. Both had reached Renaissance. In the
+trial, the town paid for one unit in the last ten minutes. The final
+purchase review deferred 34 orders on reserved iron. The town had
+2,062 gold, 1,858 iron and 35,032 food. Check whether the metal that
+will be replenished first can pay for troops on idle production
+lines while the town is saving. Keep measuring time to the next age.
+
+[Control checks](results/classic_pace_combined_check.csv) ·
+[Payments and movement](results/classic_pace_combined_notes.csv) ·
+[Ships](results/classic_pace_combined_fleet.csv) ·
+[Towns](results/classic_pace_combined_cities.csv) ·
+[Allocation and spending under Refill](results/classic_pace_combined_ledger.csv)

@@ -1,0 +1,9 @@
+case,seat,ms,class,army,boats,iron,income
+buffer,1,4666706,s03_copper_galley,13,19,55,209
+buffer,1,4921154,s03_copper_galley,25,19,37,190
+buffer,1,5148926,s03_copper_galley,33,19,262,171
+buffer,1,6577118,s04_bronze_galley,36,14,23,228
+buffer,1,6698186,s04_bronze_galley,35,10,107,209
+buffer,1,6704342,s04_bronze_galley,35,10,1,228
+two,1,4660550,s03_copper_galley,12,19,36,190
+two,1,4932440,s03_copper_galley,27,19,97,171

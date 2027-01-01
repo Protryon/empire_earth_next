@@ -1,0 +1,7 @@
+case,seat,ms,class,army,boats,iron,income
+slack,1,4660550,s03_copper_galley,12,19,36,190
+slack,1,4797008,s03_copper_galley,20,19,38,209
+slack,1,4921154,s03_copper_galley,25,19,2,190
+minute,1,4645160,s03_copper_galley,12,19,17,171
+minute,1,4797008,s03_copper_galley,20,19,38,209
+minute,1,5018624,s03_copper_galley,32,19,113,133
