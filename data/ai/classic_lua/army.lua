@@ -4490,6 +4490,24 @@ end
 M.raid_target = raid_target
 M.muster = muster
 
+-- A raid with no next destination normally hands its soldiers back
+-- to the pool. Inside tower range, keep command until they get clear.
+-- A working battery or an opening it just made can still be used.
+local function exposed_party(view, g)
+    if g.task ~= M.RAID.task or g.state ~= "arrived" or #g.units == 0
+            or view.era < ERA.copper or not g.cx or not g.home_x or g.home_x < 0
+            or d2(g.cx, g.cy, g.home_x, g.home_y) <= G.LEG^2
+            or SIEGE.raid_goal(g, view.time) then return false end
+    if #ai.seen{enemy=true, category="building", armed=true, near={g.cx,g.cy,G.ENGAGE}, limit=1} == 0 then
+        return false
+    end
+    local types = ai.get(g.units, {"type"}).type
+    for i = 1, #g.units do
+        if TAC.SIEGE[types[i]] then return false end
+    end
+    return true
+end
+
 function M.follow_raid(view, memory, g)
     local a, o = memory.army, M.RAID
     -- Start the raid cooldown once, even if the alert clears early.
@@ -4499,6 +4517,10 @@ function M.follow_raid(view, memory, g)
     end
     if g.task == o.task and M.made_peace(view, g.target) then
         print(string.format("classic_lua army.raid back why=peace id=%d enemy=%d", g.id, g.target))
+        G.retreat(view, a, g, g.home_x, g.home_y)
+    elseif exposed_party(view, g) then
+        print(string.format("classic_lua raid.withdraw id=%d n=%d at=%d,%d home=%d,%d why=tower",
+            g.id, #g.units, g.cx, g.cy, g.home_x, g.home_y))
         G.retreat(view, a, g, g.home_x, g.home_y)
     end
     -- Fleeing changes the task immediately. Give the forced move a
