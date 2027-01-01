@@ -2530,7 +2530,7 @@ local function cross_step(view, memory, g)
         end
         local used = ships_in_use(memory)
         local ships, cap = {}, 0
-        for _, t in ipairs(NAVY.transports()) do
+        for _, t in ipairs(NAVY.transports("sea")) do
             if not used[t.id] and t.cargo == 0 and cap < #g.units then
                 ships[#ships + 1] = t
                 cap = cap + t.cap

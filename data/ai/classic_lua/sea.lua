@@ -187,7 +187,7 @@ end
 local function free_ships(memory)
     local used = ships_used(memory)
     local out = {}
-    for _, t in ipairs(N.transports()) do
+    for _, t in ipairs(N.transports("sea")) do
         if not used[t.id] and t.cargo == 0 then
             out[#out + 1] = t
         end

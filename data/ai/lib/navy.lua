@@ -43,15 +43,16 @@ local function water_by(x, y, sea)
     return nil
 end
 
--- the own transports (ids) and the capacity of their class
-function M.transports()
+-- Restrict a voyage to carriers that can follow its route. The
+-- transport category also includes helicopters and spacecraft.
+function M.transports(domain)
     local ids = ai.units{category = "transport"}
     local out = {}
     for _, id in ipairs(ids) do
         local u = ai.unit(id)
         if u ~= nil and u.inside == nil then
             local c = ai.class(u.type)
-            if c ~= nil and (c.transport or 0) > 0 then
+            if c ~= nil and (not domain or c.domain == domain) and (c.transport or 0) > 0 then
                 out[#out + 1] = {id = id, cap = c.transport, cargo = u.cargo or 0, x = u.x, y = u.y}
             end
         end
