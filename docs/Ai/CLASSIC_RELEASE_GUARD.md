@@ -47,7 +47,7 @@ both before and after the change in stores.
 * Are [miners left working](CLASSIC_MINE_REBALANCE.md) when other
   citizens can fill open jobs? Count quick stops before payment
   through minute 150. Track food, wood and metal separately.
-* Check the [battery target](CLASSIC_APPROACHING_GUNS.md),
+* Check the [battery target](CLASSIC_TOWER_FOCUS.md),
   [escort recall](CLASSIC_TOWER_RECALL.md),
   [known tower](CLASSIC_KNOWN_TOWERS.md) and
   [fleet](CLASSIC_FLEET_PATROL.md) changes against their local
