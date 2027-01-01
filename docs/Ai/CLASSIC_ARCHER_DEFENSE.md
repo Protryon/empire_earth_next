@@ -188,3 +188,63 @@ run. The powered Simple, Composite and Longbow columns end in
 [Replay checks](results/classic_pace_flame_checks.csv) ·
 [Orders and kills](results/classic_pace_flame_orders.csv) ·
 [Town outcomes](results/classic_pace_flame_effects.csv)
+
+## What the archers did before they died
+
+The extra bowmen got into the fight. Of the 88 lost in the
+20-minute comparison, 85 had a recorded hit against the opponent.
+**83 dealt damage in their last 30 seconds**. The earlier roster
+had 17 of 17 by the same measure. A hit can precede the start of
+the comparison. This check follows the units that died. It does
+not measure how many surviving bowmen reached the fighting.
+
+Follow raids launched in the same 20 minutes, ending observation
+at that cutoff even if a party is still out. Attribute combat
+to members of the active party. Count a repeat when a soldier
+appears both on the last handoff list and on the new departure
+list. The first raid of the window can reuse the last party from
+before the window. An individual can leave several times.
+
+| Across eight towns | Original roster | Corrected roster |
+| --- | ---: | ---: |
+| Raids | 15 | 22 |
+| Soldiers sent | 281 | 464 |
+| Repeat departures | 106 | 193 |
+| Losses among repeats | 10 | 53 |
+| Soldiers killed / lost on raid | 25 / 27 | 56 / 91 |
+| Military exchange at list prices | −840 | −3,320 |
+| Enemy citizens killed on raid | 22 | 76 |
+
+One raid on 62420 killed **53** of the 76 citizens. Excluding
+that single party leaves 23. Two parties on 62603 ran out of
+targets near the enemy and handed their troops back to the pool
+while still in danger. Check the location and the orders at
+handoff before increasing the bow quota. The last recorded
+assignment in the casualty table is a clue to the soldier's
+history. Use the separate party table for combat while assigned.
+
+## What the paid conversion adds
+
+Replay those eight changed towns with the same corrected roster.
+Now add the defensive research payment. Four matched throughout.
+In the other four the first difference was a successful order for
+technology 5081. Classic paid **65 gold** for the Composite Bow
+upgrade with four, eight, five and four eligible units on maps
+62419, 62420, 62603 and 62301. It paid 787, 26, 1,657 and 523
+seconds earlier respectively. The table includes both the first
+and the second upgrade. Research can finish after the payment.
+
+In the 20 minutes from each first difference, military losses
+fell from 323 to 239, raw military exchange rose from −5,110 to
++1,095 and the four armies ended with 184 soldiers instead of
+134. Citizen losses rose from 21 to 23. These are four selected
+defenses with a known recruiting change. They isolate the
+effect of advancing the payment in these fights. They cannot
+supply a win rate for the release.
+
+[Soldier losses](results/classic_pace_bow_follow_fallen.csv) ·
+[Active raids](results/classic_pace_bow_follow_parties.csv) ·
+[Conversion checks](results/classic_pace_bow_follow_checks.csv) ·
+[Paid upgrades](results/classic_pace_bow_follow_payments.csv) ·
+[Recruitment](results/classic_pace_bow_follow_orders.csv) ·
+[Town comparisons](results/classic_pace_bow_follow_towns.csv)
