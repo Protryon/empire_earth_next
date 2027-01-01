@@ -953,6 +953,7 @@ end
 -- needs. Combine small groups only if they share an objective.
 function M.assemble_crossing(view, memory)
     if not (memory.t and memory.t.island and memory.t.deathmatch) or view.era < ERA.atomic_modern then return end
+    if view.deferred then M.report_yards() end
     view.embark = false
     if not memory.army then return end
     local active
@@ -1019,6 +1020,26 @@ function M.assemble_crossing(view, memory)
     else
         M.landing_cover(view, memory)
         M.landing_patrol(view, memory)
+    end
+end
+
+-- A payment need not produce a ship. Include the slipway and
+-- serving hulls in the same playtest sample to spot blocked yards.
+function M.report_yards()
+    for _, id in ipairs(ai.units{type=C.navy_yard}) do
+        local u = ai.unit(id)
+        if u then
+            print(string.format("classic_lua ferry.yard id=%d at=%d,%d built=%d active=%d queue=%d",
+                id, u.x, u.y, u.built and 1 or 0, u.producing or 0, u.queue or 0))
+        end
+    end
+    for _, name in ipairs(Lift.batteries) do
+        if ai.class(name) then
+            local ids = ai.units{type=name}
+            if #ids > 0 then
+                print(string.format("classic_lua ferry.battery type=%s n=%d ids=%s", name,#ids,table.concat(ids,",")))
+            end
+        end
     end
 end
 
