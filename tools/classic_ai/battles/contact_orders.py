@@ -92,7 +92,7 @@ def source(root, cases, controller=None, *, seconds=420):
     name = expected[order]
     if (name is None) != (controller is None):
         raise ValueError("missing or unexpected controller")
-    for file in ("trial_groups.lua", "trial_siege.lua", "trial_militia.lua"):
+    for file in ("trial_groups.lua", "trial_siege.lua", "trial_militia.lua", "trial_guard_siege.lua"):
         if file != name and (file in config["harness"] or (root/file).exists()):
             raise ValueError("unexpected pilot in comparison")
     if name:

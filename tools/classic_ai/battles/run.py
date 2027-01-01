@@ -186,6 +186,10 @@ def schedule(args):
                 if case.response != "hunt":
                     continue
                 pair.append(replace(case, response="trial"))
+            elif args.trial_guard_siege:
+                if case.response != "defend" or not case.gun_levels:
+                    continue
+                pair.append(replace(case, response="hold_trial"))
             elif args.trial_siege or args.trial_groups:
                 if case.order != "classic":
                     continue
@@ -204,7 +208,7 @@ def play(args):
             raise ValueError("the replay already specifies each reinforcement tile")
         games = list(spec.spaced_reinforcements(games, args.arrival_spacing))
     if not games:
-        raise ValueError("empty schedule, expected a hunt response for militia or a classic order for siege or groups")
+        raise ValueError("empty schedule, check that the suite supports the selected trial")
     if any(b.arrivals and b.arrivals[-1] + 3 >= args.seconds for b in games):
         raise ValueError("allow time for the last reinforcement")
     if args.seconds < 305 and any(b.guard_upgrades for b in games):
@@ -217,6 +221,8 @@ def play(args):
         raise ValueError("a trial case requires its private militia module")
     if any(b.order == "pilot" for b in games) != bool(args.trial_siege):
         raise ValueError("a pilot order requires its private siege module")
+    if any(b.response == "hold_trial" for b in games) != bool(args.trial_guard_siege):
+        raise ValueError("a defensive battery trial requires its private siege module")
     if any(b.order == "groups" for b in games) != bool(args.trial_groups):
         raise ValueError("a groups order requires its private groups module")
     args.out = args.out.resolve()
@@ -226,6 +232,7 @@ def play(args):
     # Freeze the controller for the entire suite, including later batches.
     args.controller = {name: (HERE / name).read_bytes() for name in ("engagement.lua", "wings.lua")}
     for name, path in (("trial_militia.lua", args.trial_militia), ("trial_siege.lua", args.trial_siege),
+                       ("trial_guard_siege.lua", args.trial_guard_siege),
                        ("trial_groups.lua", args.trial_groups)):
         if path:
             args.controller[name] = path.read_bytes()
@@ -267,6 +274,8 @@ def main():
     custom = p.add_mutually_exclusive_group()
     custom.add_argument("--trial-militia", type=Path, help="compare a trusted local militia.lua with Classic's hunt response")
     custom.add_argument("--trial-siege", type=Path, help="compare a trusted local siege.lua with Classic's attack orders")
+    custom.add_argument("--trial-guard-siege", type=Path,
+                        help="compare a trusted siege.lua on the defending side of counterbattery forts")
     custom.add_argument("--trial-groups", type=Path, help="use a trusted local groups.lua for the attacking group only")
     p.add_argument("--exe", type=Path, default=sim.DEFAULT_EXE)
     p.add_argument("--data", default="build/data-root")

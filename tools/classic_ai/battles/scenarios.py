@@ -169,7 +169,7 @@ class Battle:
         if not isinstance(self.gun_levels, tuple) or self.gun_levels and (
                 len(self.gun_levels) != 2 or any(type(n) is not int or not 0 <= n <= 2 for n in self.gun_levels)
                 or self.epoch != 3 or self.range_trial or self.arrivals or self.repair or self.raid
-                or self.guard_upgrades or self.response not in ("defend", "classic")
+                or self.guard_upgrades or self.response not in ("defend", "classic", "hold_trial")
                 or self.order not in ("classic", "pilot", "groups")
                 or GUN not in self.attack or GUN not in self.defense
                 or set(self.attack + self.defense).intersection(GUNS) != {GUN}):
@@ -199,8 +199,11 @@ class Battle:
         if self.defense.count(BARRACKS) > 1 or not set(self.defense)-{*WALLS, BARRACKS}:
             raise ValueError("expected an armed defense and at most one rear objective")
         if (self.order not in ("classic", "rush", "pilot", "groups", "tower_stop", "tower_cross")
-                or self.response not in ("classic", "defend", "hunt", "trial", "charge_gun", *WINGS)):
+                or self.response not in ("classic", "defend", "hunt", "trial", "hold_trial", "charge_gun", *WINGS)):
             raise ValueError("unsupported orders")
+        if self.response == "hold_trial" and (
+                self.order != "classic" or not self.gun_levels or not set(self.defense).intersection(TOWERS)):
+            raise ValueError("a defensive battery trial needs a classic attack on a counterbattery fort")
         if self.response == "charge_gun" and (
                 self.order not in ("classic", "pilot") or not set(self.attack).intersection(GUNS)
                 or set(self.defense) - {*BUILDINGS, PIKE, PIKEMAN} or not set(self.defense).intersection((PIKE, PIKEMAN))):

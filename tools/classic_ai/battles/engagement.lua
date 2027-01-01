@@ -286,11 +286,12 @@ local function group(view, m, policy)
         end
     elseif policy == "charge_gun" then
         charge_gun(m)
-    elseif not attack and policy ~= "defend" then
+    elseif not attack and policy ~= "defend" and policy ~= "hold_trial" then
         R.begin_step(view)
         require("wings").step(view, m, policy, G.committed)
     end
     local siege = policy == "pilot" and require("trial_siege") or S
+    if policy == "hold_trial" then siege = require("trial_guard_siege") end
     orders.step(view, m.army, 0, true, policy ~= "rush" and siege)
 end
 

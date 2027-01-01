@@ -226,11 +226,12 @@ class Tables(unittest.TestCase):
 
     def test_trials_produce_pairs_in_both_seats_and_leave_the_other_controller_alone(self):
         for module, suite, axis, orders in (("militia", "relief", "response", ("hunt", "trial")),
+                                             ("guard", "counterbattery", "response", ("defend", "hold_trial")),
                                              ("siege", "breach", "order", ("classic", "pilot")),
                                              ("groups", "breach", "order", ("classic", "groups"))):
             args = SimpleNamespace(replay=None, seeds=[1843], suite=suite, draws=1, both_seats=True,
                                    trial_militia=module=="militia", trial_siege=module=="siege",
-                                   trial_groups=module=="groups")
+                                   trial_groups=module=="groups", trial_guard_siege=module=="guard")
             games = run.schedule(args)
             self.assertTrue(games)
             for i in range(0, len(games), 4):
@@ -240,6 +241,23 @@ class Tables(unittest.TestCase):
                 self.assertEqual(c, replace(a, **{axis:orders[1]}))
                 self.assertEqual(d, replace(c, seat=2))
                 self.assertEqual(tuple(c.slots()), tuple(a.slots()))
+
+    def test_guard_trial_preserves_the_attacker_and_post_on_either_side(self):
+        cases = list(s.counterbattery(161))
+        for case in cases:
+            if case.response == "classic":
+                with self.assertRaises(ValueError):
+                    replace(case, response="hold_trial")
+                continue
+            for seat in (1, 2):
+                guard = replace(case, seat=seat, response="hold_trial")
+                self.assertEqual(s.Battle.read(guard.record()), guard)
+                self.assertEqual(guard.settings()["orders"][seat-1], "classic")
+                self.assertEqual(guard.settings()["orders"][2-seat], "hold_trial")
+                with self.assertRaises(ValueError):
+                    replace(guard, order="pilot")
+                with self.assertRaises(ValueError):
+                    replace(guard, gun_levels=())
 
     def test_keep_attacking_group_and_defensive_militia_trials_separate(self):
         with self.assertRaisesRegex(ValueError, "one controller"):
