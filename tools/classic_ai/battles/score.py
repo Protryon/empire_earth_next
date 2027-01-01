@@ -112,6 +112,11 @@ GUARD_PROFILE = {
 }
 
 
+# Both seats pay the same cumulative wood and gold, with no combat perks.
+RANGE_COST = (0, 100, 301)
+RANGE_REACH = (700, 805, 910)
+
+
 def trace(lines, battle, engine, end):
     settings = battle.settings()
     scripts, starts, sites, orders, roster, deaths, pulses = {}, {}, {}, {}, {}, {}, {}
@@ -123,7 +128,9 @@ def trace(lines, battle, engine, end):
     riders, moves, receipt = {}, {}, None
     repair_order = None
     arm = battle.range_trial
-    launch = 65000 if arm else 303000 if battle.guard_upgrades else 3000
+    launch = 140000 if battle.gun_levels else 65000 if arm else 303000 if battle.guard_upgrades else 3000
+    levels = dict(zip((battle.seat, 3-battle.seat), battle.gun_levels))
+    orders_paid, batteries = Counter(), {}
     purchases, profile = GUARD_PROFILE.get(battle.guard_upgrades, ((), ()))
     guard_paid, guard_count, guard_launch = 0, 0, None
     charges = []
@@ -214,6 +221,12 @@ def trace(lines, battle, engine, end):
                 require(arm and seat == battle.seat and paid is None and improvement == (t, int(data["id"]))
                         and data["wood"] == data["gold"] == "100", "wrong range payment")
                 paid = t
+            elif tag == "battle.duel":
+                side = battle.attack if seat == battle.seat else battle.defense
+                require(levels and seat not in batteries and seat not in orders
+                        and int(data["n"]) == side.count(GUN) and orders_paid[seat] == levels[seat]
+                        and int(data["range"]) == RANGE_REACH[levels[seat]], "wrong counterbattery range")
+                batteries[seat] = t
             elif tag == "battle.battery":
                 require(arm and seat == battle.seat and battery is None and seat not in orders
                         and int(data["n"]) == battle.attack.count(GUN)
@@ -263,6 +276,17 @@ def trace(lines, battle, engine, end):
                 items.append(data["units"])
             else:
                 raise ValueError(f"invalid deployment or unexpected marker {tag}")
+        elif code == "next.cmd" and words[:1] == ["improve"] and levels:
+            require(orders_paid[seat] < levels[seat] and t < 3000
+                    and roster[int(data["first"])][:2] == (seat, GUN)
+                    and data["b"] == "11" and data["result"] == "ok" and data["n"] == "1",
+                    "unexpected catapult purchase")
+            orders_paid[seat] += 1
+            expense = RANGE_COST[orders_paid[seat]]
+            stock = fields(raw.partition(" |")[2])
+            require(int(stock["w"]) == 15000-expense and int(stock["g"]) == 10000-expense,
+                    "wrong catapult price")
+            events.append(line)
         elif code == "next.cmd" and words[:1] == ["improve"] and battle.guard_upgrades:
             require(seat != battle.seat and t < 3000 and guard_count < len(purchases)
                     and roster[int(data["first"])][:2] == (seat, PIKE), "unexpected guard purchase")
@@ -396,6 +420,8 @@ def trace(lines, battle, engine, end):
             events.append(line)
     require(scripts == starts == {1: engine, 2: engine}, "wrong battle scripts")
     require(orders == dict(enumerate(settings["orders"], 1)), "wrong policy in battle")
+    if levels:
+        require(batteries == releases, "missing gun stats at release")
     if profile:
         require(guard_launch == releases[3-battle.seat], "missing defenders at release")
     if arm:
@@ -538,6 +564,14 @@ def summarize(b, roster, hits, deaths, unrelated, end):
         return " ".join(f"{k}*{n}" for k,n in Counter(side).items())
 
     extra = {}
+    if b.gun_levels:
+        defending = {i for i in guards if by_type[i] == GUN}
+        for side, level, src, dst in (("attack", b.gun_levels[0], guns, defending),
+                                      ("defense", b.gun_levels[1], defending, guns)):
+            extra[side+"_level"] = level
+            extra[side+"_price"] = 2 * RANGE_COST[level]
+            extra[side+"_guns_lost"] = len(src & fallen)
+            extra[side+"_counterfire"] = sum(h for t, a, v, h in hits if t <= until and a in src and v in dst)
     if crew:
         # A tower that absorbs more than its initial health must have
         # recovered at least the difference. Exclude any friendly fire.
@@ -625,6 +659,11 @@ def score(root, *, quiet=False):
         except (ValueError, KeyError, OSError) as exc:
             raise ValueError(f"{folder}: {exc}") from exc
         rows.append(dict(index=i) | row)
+    if any("attack_level" in row for row in rows):
+        for row in rows:
+            for side in ("attack", "defense"):
+                for suffix in ("level", "price", "guns_lost", "counterfire"):
+                    row.setdefault(side + "_" + suffix, None)
     if any("crew" in row for row in rows):
         # A replay file can mix encounters with and without workers.
         for row in rows:

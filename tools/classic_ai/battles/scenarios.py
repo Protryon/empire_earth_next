@@ -147,6 +147,7 @@ class Battle:
     retreat_tiles: int = 0
     battery_lead: int = 0
     guard_upgrades: str = ""
+    gun_levels: tuple = ()
 
     def __post_init__(self):
         if not isinstance(self.label, str) or not self.label or any(
@@ -165,6 +166,14 @@ class Battle:
             raise ValueError("expected a Bronze catapult range comparison")
         if self.range_trial in ("attack", "pikes") and PIKE not in self.attack:
             raise ValueError("expected Phalanx escorts")
+        if not isinstance(self.gun_levels, tuple) or self.gun_levels and (
+                len(self.gun_levels) != 2 or any(type(n) is not int or not 0 <= n <= 2 for n in self.gun_levels)
+                or self.epoch != 3 or self.range_trial or self.arrivals or self.repair or self.raid
+                or self.guard_upgrades or self.response not in ("defend", "classic")
+                or self.order not in ("classic", "pilot", "groups")
+                or GUN not in self.attack or GUN not in self.defense
+                or set(self.attack + self.defense).intersection(GUNS) != {GUN}):
+            raise ValueError("expected a range level for each of two Bronze catapult groups")
         if type(self.tower_range) is not bool or self.tower_range and (not self.range_trial or TOWER not in self.defense):
             raise ValueError("tower range requires a battery comparison against towers")
         crew = self.defense.count("citizen")
@@ -306,13 +315,15 @@ class Battle:
             row.pop("battery_lead")
         if not self.guard_upgrades:
             row.pop("guard_upgrades")
+        if not self.gun_levels:
+            row.pop("gun_levels")
         return row
 
     def encounter(self):
         """Labels and unused extra frontage do not give an identical fight another vote."""
         return (self.seed, self.epoch, self.seat, self.gap, self.facing, self.footprint,
                 tuple(self.slots()), self.arrivals, self.order, self.response, self.repair, self.range_trial,
-                self.tower_range, self.raid, self.retreat_tiles, self.guard_upgrades)
+                self.tower_range, self.raid, self.retreat_tiles, self.guard_upgrades, self.gun_levels)
 
     def settings(self):
         orders = [self.order, self.response]
@@ -331,6 +342,8 @@ class Battle:
             spec["raid"] = 1
         if self.guard_upgrades:
             spec["guard_upgrades"] = self.guard_upgrades
+        if self.gun_levels:
+            spec["gun_levels"] = self.gun_levels
         if self.retreat_tiles:
             spec["retreat_tiles"] = self.retreat_tiles
         if self.arrivals:
@@ -342,8 +355,11 @@ class Battle:
     def read(cls, row):
         if not isinstance(row, dict) or not all(isinstance(row.get(side), (tuple, list)) for side in ("attack","defense")):
             raise ValueError("expected a roster for each of two players")
+        if not isinstance(row.get("gun_levels", ()), (tuple, list)):
+            raise ValueError("expected counterbattery range levels as an array")
         return cls(**{**row, "attack": tuple(row["attack"]), "defense": tuple(row["defense"]),
                       "arrivals": tuple(row.get("arrivals", ())),
+                      "gun_levels": tuple(row.get("gun_levels", ())),
                       "footprint": tuple(tuple(p) for p in row.get("footprint", ()))})
 
 
@@ -442,12 +458,30 @@ def battery_range(seed):
                 yield replace(extra if arm == "extra" else base, footprint=tiles, range_trial=arm)
 
 
+def counterbattery(seed):
+    """Pay for 0–2 range upgrades on each side of the same approach."""
+    rng = random.Random(seed)
+    for towers in (0, 2):
+        for opposing in (2, 4):
+            blades = rng.randint(10, 20)
+            guards = (PIKE,)*blades + (BOW,)*(20-blades)
+            case = Battle("fort" if towers else "field", seed, army(4, 20),
+                          (TOWER,)*towers + (GUN,)*opposing + guards,
+                          gap=rng.choice((16, 18, 20, 22)), width=rng.choice((8, 10, 12)),
+                          facing=rng.choice((-1, 1)), response="defend" if towers else "classic")
+            for defense in range(3):
+                for attack in range(3):
+                    yield replace(case, gun_levels=(attack, defense))
+
+
 def cases(suite, seed, draws=12):
     if suite == "smoke":
         base = Battle("smoke", seed, army(2, 6), (TOWER,)+(HORSE,)*4)
         yield base
         yield replace(base, order="rush")
         yield base
+    elif suite == "counterbattery":
+        yield from counterbattery(seed)
     elif suite == "battery-range":
         yield from battery_range(seed)
     elif suite == "tower-range":

@@ -294,6 +294,27 @@ local function group(view, m, policy)
     orders.step(view, m.army, 0, true, policy ~= "rush" and siege)
 end
 
+-- A head-to-head test buys range for each side independently. Keep
+-- both groups out of combat until their live stats can be compared.
+local function counterbattery(view, m)
+    if m.active then return end
+    if not m.guns then
+        m.guns = ai.units{type="gun_siege04_catapult"}
+        local levels = spec.gun_levels[m.me == spec.attacker and 1 or 2]
+        for _ = 1, levels do
+            assert(ai.improve(m.guns[1], 11) == "ok", "catapult range refused")
+        end
+    end
+    -- Range takes 60 then 75 seconds. Include the first enlistment
+    -- and a few player steps for the queue to finish on both sides.
+    if view.time >= 140000 then
+        local range = ai.unit(m.guns[1]).range
+        for _, id in ipairs(m.guns) do assert(ai.unit(id).range == range) end
+        print(string.format("battle.duel n=%d range=%d", #m.guns, range))
+        m.guns = nil
+    end
+end
+
 -- All four arms get the same assembly time. The early order should
 -- take effect before release, the late one during the engagement.
 local function battery(view, m)
@@ -398,7 +419,10 @@ function M.step(view, m)
     if not m.ids then enlist(m) end
     A.on_events(view, m, ai.events())
     if spec.range_trial then battery(view, m) end
-    if view.time < (spec.range_trial and 65000 or spec.guard_upgrades and 303000 or 3000) then return {} end
+    if spec.gun_levels then counterbattery(view, m) end
+    if view.time < (spec.gun_levels and 140000 or spec.range_trial and 65000 or spec.guard_upgrades and 303000 or 3000) then
+        return {}
+    end
     arrive(view, m)
     local policy = spec.orders[m.me]
     if not m.active then
