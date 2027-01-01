@@ -1,0 +1,4 @@
+seed,seat,ms,first,signal,target,other,lost,last,difference,before,after
+63601,1,6187238,6187238,6187238,33557002,33557764,,,orders,p1 attack n=1 a=33557002 b=0 ids=da06b4d7 first=16779240 result=ok reason=none,p1 attack n=2 a=33557002 b=0 ids=098c2a9a first=16779240 result=ok reason=none
+63602,2,12910103,12910103,12910103,16782724,16782725,,,orders,p2 attack n=2 a=16782787 b=0 ids=f5aa6d69 first=33563085 result=ok reason=none,p2 attack n=1 a=16782724 b=0 ids=6440a9da first=33563451 result=ok reason=none
+63604,2,6218531,6218531,6218531,16778896,16778892,,,orders,p2 attack n=1 a=16778896 b=0 ids=95fbb490 first=33558261 result=ok reason=none,p2 attack n=3 a=16778896 b=0 ids=61d09d66 first=33558261 result=ok reason=none

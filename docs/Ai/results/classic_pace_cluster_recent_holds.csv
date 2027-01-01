@@ -1,0 +1,8 @@
+variant,seed,seat,ms,first,signal,target,other,lost,last,difference,before,after
+guardguns0743,62501,1,7242992,7242992,7242992,33560455,33559258,,,orders,p1 attack n=2 a=33560455 b=0 ids=980d31c3 first=16778832 result=ok reason=none,p1 attack n=4 a=33560455 b=0 ids=c7eeac01 first=16778832 result=ok reason=none
+guardguns0743,62503,1,4962194,4962194,4962194,33556117,33556202,,,orders,p1 attack n=2 a=33556117 b=0 ids=4a8f8922 first=16778225 result=ok reason=none,p1 attack n=4 a=33556117 b=0 ids=08f592f0 first=16778225 result=ok reason=none
+guardguns0743,62504,2,4811885,4811885,4811885,16777826,16777922,,,roster,p2 move n=18 a=34 b=42 ids=835fc7cf first=33555423 result=ok reason=none,p2 move n=17 a=34 b=42 ids=fb09f8d8 first=33555423 result=ok reason=none
+guardguns0743,62507,1,8069948,8067896,8067896,33559533,33559658,,,roster,p1 move n=10 a=65 b=83 ids=886228b2 first=16782872 result=ok reason=none,p1 move n=8 a=65 b=83 ids=10e8ff96 first=16782872 result=ok reason=none
+guardguns0743,62511,1,7972478,7972478,7972478,33557899,33557867,,,orders,p1 attack n=2 a=33557899 b=0 ids=d6a7f3e7 first=16785561 result=ok reason=none,p1 attack n=4 a=33557899 b=0 ids=aa871ed1 first=16785561 result=ok reason=none
+lineguns0743,62405,2,6529409,6526331,6529409,16779604,16779605,,,orders,p2 attack n=1 a=16779604 b=0 ids=e9073c39 first=33556294 result=ok reason=none,p2 attack n=1 a=16779604 b=0 ids=8e06acf8 first=33556461 result=ok reason=none
+lineguns0743,62409,2,6430913,6430913,6430913,16779652,16779653,,,orders,p2 move n=5 a=42 b=35 ids=c5f0fbc8 first=33556634 result=ok reason=none,p2 attack n=1 a=16779652 b=0 ids=84febfcd first=33556698 result=ok reason=none

@@ -166,6 +166,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Give a counter fleet another patrol when it reaches open water](CLASSIC_FLEET_PATROL.md).
 * [Track surplus miners and the food their town lost when workers kept mining](CLASSIC_MINER_HANDOFF.md).
 * [Keep productive miners on the job when idle citizens can fill the gaps](CLASSIC_MINE_REBALANCE.md).
+* [Commit up to four nearby defenders against clustered siege weapons](CLASSIC_GUN_PAIRS.md).
 * [Compare the combined artillery, mine and fishing changes with the previous release](CLASSIC_RELEASE_BATTERIES.md).
 * [Compare protected siege orders and field spending on 32 fresh maps](CLASSIC_RELEASE_FIELDS.md).
 * [Compare home defense, age requirements and mining over 32 maps](CLASSIC_RELEASE_GUARD.md).

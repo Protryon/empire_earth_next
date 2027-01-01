@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Respond to clustered artillery](CLASSIC_GUN_PAIRS.md) | `c4016fff2a` | 25 changed battles of 32 selected. At five minutes 84 fewer citizen deaths and two more military deaths. The army was smaller after twenty minutes. | Default. First six fresh maps had the same winners. Full series in progress. |
 | [Keep a miner when idle citizens can fill the open jobs](CLASSIC_MINE_REBALANCE.md) | `a98b196695` | Unpaid stops fell from 1,236 to 239. Ten-minute metal rose 4.5% across 23 selected seats. Twelve of 16 armies were smaller after 30 minutes. | Default for mine staffing. Fresh comparison on 63101–63124 and [combined release](CLASSIC_RELEASE_GUARD.md) |
 | [Fund the guard during an age advance](CLASSIC_DEFENDERS.md) | `dc881d4fcc` | Worker deaths in ten minutes fell from 452 to 354 in 15 selected fights. Three more defeats by minute 180. | Default for home defense. Check later exchanges and 63001–63024 |
 | [Finish the missing age requirement](CLASSIC_AGE_REQUIREMENTS.md) | `871d0abc1b` | A Dock without a second site delayed Imperial by 35m 48s in the first replay. Twelve selected cases plus cancellation tests | Default queue repair. Fresh comparison on 62901–62924 |

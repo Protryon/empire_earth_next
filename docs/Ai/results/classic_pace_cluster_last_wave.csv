@@ -1,0 +1,65 @@
+policy,seed,seat,ms,record
+previous,62215,2,6360005,sample epoch=4 army=35 stock=12001/9048/138/18/26 gather=42/53/6/18/18
+previous,62215,2,6367301,next next.cmd train n=1 a=4029 b=1 ids=360c6e70 first=33554453 result=ok reason=none
+previous,62215,2,6367301,army.refill name=inf04_phalanx tech=4029 age=4 have=16 want=20 army=34 field=38 target=40 cap=540 requested=0
+previous,62215,2,6382691,next next.cmd train n=1 a=5031 b=1 ids=5a04c81c first=33555761 result=ok reason=none
+previous,62215,2,6382691,army.refill name=arch05_composite_bow tech=5031 age=4 have=3 want=8 army=36 field=39 target=40 cap=540 requested=0
+previous,62215,2,6390044,sample epoch=4 army=39 stock=12156/9188/157/7/129 gather=42/53/6/18/18
+previous,62215,2,6420026,sample epoch=4 army=41 stock=12351/9458/195/102/205 gather=42/53/6/18/18
+previous,62215,2,6450008,sample epoch=4 army=43 stock=12541/9329/210/140/262 gather=42/53/6/16/18
+previous,62215,2,6452459,next next.cmd train n=1 a=4028 b=1 ids=67080293 first=33556164 result=ok reason=none
+previous,62215,2,6477995,cp unit.death unit=inf05_barbarian x=49 y=55 d=31 goal=attack killer=1:b_guard_tower_bronze:t kd=2 kgoal=attack:s sub=-1:-1:-1:-1:-1 grp=-1:-1 id=33558615 last=16779160
+previous,62215,2,6480047,sample epoch=4 army=42 stock=12704/9419/210/123/341 gather=42/53/6/15/18
+current,62215,2,6360005,sample epoch=4 army=40 stock=16632/11036/624/655/1398 gather=67/60/6/18/18
+current,62215,2,6390044,sample epoch=4 army=40 stock=17032/11335/647/731/1531 gather=67/60/6/18/18
+current,62215,2,6410165,cp unit.death unit=gun_siege04_catapult x=59 y=47 d=18 goal=attack killer=1:arch04_chariot_archer:s kd=3 kgoal=attack:s sub=-1:-1:-1:-1:-1 grp=-1:-1 id=33558231 last=16781011
+current,62215,2,6413471,next next.cmd train n=1 a=4028 b=1 ids=67080293 first=33556164 result=ok reason=none
+current,62215,2,6413471,army.refill name=gun_siege04_catapult tech=4028 age=4 have=2 want=4 army=39 field=39 target=40 cap=540 requested=0
+current,62215,2,6413642,cp unit.death unit=inf04_phalanx x=59 y=47 d=18 goal=attack killer=1:arch04_chariot_archer:s kd=2 kgoal=attack:s sub=-1:-1:-1:-1:-1 grp=-1:-1 id=33557858 last=16781098
+current,62215,2,6418601,next next.cmd train n=1 a=4029 b=1 ids=360c6e70 first=33554453 result=ok reason=none
+current,62215,2,6418601,army.refill name=inf04_phalanx tech=4029 age=4 have=19 want=20 army=38 field=39 target=40 cap=540 requested=0
+current,62215,2,6420026,sample epoch=4 army=38 stock=17330/11395/685/710/1637 gather=67/57/6/18/18
+current,62215,2,6425783,cp unit.death unit=inf05_pilum x=61 y=54 d=21 goal=attack killer=1:arch05_composite_bow:s kd=4 kgoal=attack:s sub=-1:-1:-1:-1:-1 grp=-1:-1 id=33558148 last=16782169
+current,62215,2,6435986,cp unit.death unit=inf04_phalanx x=56 y=52 d=23 goal=attack killer=1:arch05_cross_bow:s kd=1 kgoal=attack:s sub=-1:-1:-1:-1:-1 grp=-1:-1 id=33557843 last=16782002
+current,62215,2,6441059,cp unit.death unit=inf04_phalanx x=54 y=53 d=26 goal=attack killer=1:b_guard_tower_bronze:t kd=3 kgoal=attack:s sub=-1:-1:-1:-1:-1 grp=-1:-1 id=33558178 last=16779160
+current,62215,2,6445448,cp unit.death unit=cav05_cataphract x=56 y=58 d=27 goal=attack killer=1:cav04_bronze_spear_cavalry:s kd=1 kgoal=attack:s sub=-1:-1:-1:-1:-1 grp=-1:-1 id=33558164 last=16780397
+current,62215,2,6447956,cp unit.death unit=cav05_cataphract x=56 y=58 d=27 goal=attack killer=1:arch04_chariot_archer:s kd=3 kgoal=attack:s sub=-1:-1:-1:-1:-1 grp=-1:-1 id=33558208 last=16779939
+current,62215,2,6449381,next next.cmd train n=1 a=4029 b=1 ids=e20f1034 first=33555129 result=ok reason=none
+current,62215,2,6449381,army.refill name=inf04_phalanx tech=4029 age=4 have=18 want=20 army=33 field=35 target=37 cap=540 requested=0
+current,62215,2,6449438,cp unit.death unit=cav05_cataphract x=57 y=59 d=27 goal=attack killer=1:arch04_chariot_archer:s kd=2 kgoal=attack:s sub=-1:-1:-1:-1:-1 grp=-1:-1 id=33558287 last=16779753
+current,62215,2,6450008,sample epoch=4 army=32 stock=17704/11629/723/769/1632 gather=66/53/6/18/18
+current,62215,2,6452174,cp unit.death unit=inf04_phalanx x=54 y=57 d=28 goal=attack killer=1:cav04_bronze_spear_cavalry:s kd=1 kgoal=attack:s sub=-1:-1:-1:-1:-1 grp=-1:-1 id=33557883 last=16780397
+current,62215,2,6452402,cp unit.death unit=inf04_phalanx x=55 y=57 d=27 goal=attack killer=1:arch04_chariot_archer:s kd=4 kgoal=attack:s sub=-1:-1:-1:-1:-1 grp=-1:-1 id=33558215 last=16779939
+current,62215,2,6454511,next next.cmd train n=1 a=4029 b=1 ids=360c6e70 first=33554453 result=ok reason=none
+current,62215,2,6454511,army.refill name=inf04_phalanx tech=4029 age=4 have=17 want=20 army=31 field=33 target=35 cap=540 requested=0
+current,62215,2,6455936,cp unit.death unit=inf04_phalanx x=51 y=55 d=29 goal=attack killer=1:b_guard_tower_bronze:t kd=1 kgoal=attack:s sub=-1:-1:-1:-1:-1 grp=-1:-1 id=33558202 last=16779160
+current,62215,2,6456221,cp unit.death unit=inf04_phalanx x=55 y=56 d=27 goal=attack killer=1:arch04_chariot_archer:s kd=3 kgoal=attack:s sub=-1:-1:-1:-1:-1 grp=-1:-1 id=33557864 last=16779719
+current,62215,2,6457532,cp unit.death unit=inf04_phalanx x=55 y=56 d=27 goal=attack killer=1:arch04_chariot_archer:s kd=4 kgoal=attack:s sub=-1:-1:-1:-1:-1 grp=-1:-1 id=33557904 last=16779946
+current,62215,2,6459641,next next.cmd train n=1 a=4029 b=1 ids=5b04c9af first=33555760 result=ok reason=none
+current,62215,2,6459641,army.refill name=inf04_phalanx tech=4029 age=4 have=15 want=20 army=28 field=31 target=35 cap=540 requested=0
+current,62215,2,6462149,cp unit.death unit=inf04_phalanx x=55 y=56 d=27 goal=attack killer=1:cav04_bronze_spear_cavalry:s kd=1 kgoal=attack:s sub=-1:-1:-1:-1:-1 grp=-1:-1 id=33557771 last=16780485
+current,62215,2,6463004,cp unit.death unit=inf04_phalanx x=54 y=55 d=27 goal=attack killer=1:arch04_chariot_archer:s kd=4 kgoal=attack:s sub=-1:-1:-1:-1:-1 grp=-1:-1 id=33557900 last=16779753
+current,62215,2,6463460,cp unit.death unit=inf04_phalanx x=51 y=55 d=29 goal=attack killer=1:arch04_chariot_archer:s kd=2 kgoal=attack:s sub=-1:-1:-1:-1:-1 grp=-1:-1 id=33558205 last=16781011
+current,62215,2,6463973,cp unit.death unit=cav05_cataphract x=55 y=57 d=27 goal=attack killer=1:arch04_chariot_archer:s kd=4 kgoal=attack:s sub=-1:-1:-1:-1:-1 grp=-1:-1 id=33558180 last=16779867
+current,62215,2,6464771,next next.cmd train n=1 a=4029 b=1 ids=28f7e2f9 first=33557766 result=ok reason=none
+current,62215,2,6464771,army.refill name=inf04_phalanx tech=4029 age=4 have=13 want=20 army=25 field=28 target=38 cap=540 requested=0
+current,62215,2,6464942,cp unit.death unit=inf04_phalanx x=55 y=55 d=26 goal=attack killer=1:arch04_chariot_archer:s kd=4 kgoal=attack:s sub=-1:-1:-1:-1:-1 grp=-1:-1 id=33558145 last=16779583
+current,62215,2,6465056,cp unit.death unit=inf04_phalanx x=53 y=56 d=28 goal=attack killer=1:arch04_chariot_archer:s kd=4 kgoal=attack:s sub=-1:-1:-1:-1:-1 grp=-1:-1 id=33557822 last=16781627
+current,62215,2,6466481,cp unit.death unit=inf04_phalanx x=54 y=56 d=27 goal=attack killer=1:arch04_chariot_archer:s kd=2 kgoal=attack:s sub=-1:-1:-1:-1:-1 grp=-1:-1 id=33558249 last=16779789
+current,62215,2,6466823,cp unit.death unit=inf04_phalanx x=52 y=54 d=28 goal=attack killer=1:arch04_chariot_archer:s kd=4 kgoal=attack:s sub=-1:-1:-1:-1:-1 grp=-1:-1 id=33557765 last=16780922
+current,62215,2,6467279,cp unit.death unit=inf04_phalanx x=52 y=52 d=27 goal=attack killer=1:b_guard_tower_bronze:t kd=2 kgoal=attack:s sub=-1:-1:-1:-1:-1 grp=-1:-1 id=33557761 last=16779160
+current,62215,2,6467507,cp unit.death unit=cav05_cataphract x=53 y=56 d=28 goal=attack killer=1:cav04_bronze_spear_cavalry:s kd=1 kgoal=attack:s sub=-1:-1:-1:-1:-1 grp=-1:-1 id=33558135 last=16780397
+current,62215,2,6468533,cp unit.death unit=inf04_phalanx x=54 y=55 d=27 goal=attack killer=1:cav04_bronze_spear_cavalry:s kd=1 kgoal=attack:s sub=-1:-1:-1:-1:-1 grp=-1:-1 id=33558189 last=16780418
+current,62215,2,6469160,cp unit.death unit=cav05_cataphract x=52 y=54 d=28 goal=attack killer=1:arch04_chariot_archer:s kd=1 kgoal=attack:s sub=-1:-1:-1:-1:-1 grp=-1:-1 id=33558307 last=16781437
+current,62215,2,6469901,next next.cmd train n=1 a=5025 b=1 ids=940d026a first=33555435 result=ok reason=none
+current,62215,2,6469901,army.refill name=cav05_cataphract tech=5025 age=4 have=2 want=6 army=17 field=21 target=35 cap=540 requested=0
+current,62215,2,6472295,cp unit.death unit=cav05_cataphract x=52 y=54 d=28 goal=attack killer=1:inf04_phalanx:s kd=0 kgoal=attack:s sub=-1:-1:-1:-1:-1 grp=-1:-1 id=33558262 last=16781952
+current,62215,2,6472409,cp unit.death unit=cav05_cataphract x=49 y=55 d=31 goal=attack killer=1:arch04_chariot_archer:s kd=1 kgoal=attack:s sub=-1:-1:-1:-1:-1 grp=-1:-1 id=33558236 last=16781627
+current,62215,2,6473435,cp unit.death unit=arch03_simple_bowman x=57 y=54 d=24 goal=attack killer=1:arch04_chariot_archer:s kd=3 kgoal=attack:s sub=-1:-1:-1:-1:-1 grp=-1:-1 id=33558177 last=16779946
+current,62215,2,6474005,cp unit.death unit=arch03_simple_bowman x=58 y=55 d=24 goal=attack killer=1:arch04_chariot_archer:s kd=3 kgoal=attack:s sub=-1:-1:-1:-1:-1 grp=-1:-1 id=33558273 last=16779583
+current,62215,2,6475145,cp unit.death unit=arch03_simple_bowman x=58 y=56 d=24 goal=attack killer=1:cav05_cataphract:s kd=0 kgoal=attack:s sub=-1:-1:-1:-1:-1 grp=-1:-1 id=33558212 last=16781661
+current,62215,2,6476114,cp unit.death unit=arch03_simple_bowman x=57 y=54 d=24 goal=attack killer=1:arch04_chariot_archer:s kd=3 kgoal=attack:s sub=-1:-1:-1:-1:-1 grp=-1:-1 id=33558261 last=16779867
+current,62215,2,6477083,cp unit.death unit=arch03_simple_bowman x=57 y=54 d=24 goal=attack killer=1:b_guard_tower_bronze:t kd=6 kgoal=-:- sub=-1:-1:-1:-1:-1 grp=-1:-1 id=33558285 last=16779160
+current,62215,2,6480047,sample epoch=4 army=10 stock=17991/11658/575/811/1641 gather=65/48/6/18/19
+current,62215,2,6480161,next next.cmd train n=1 a=3018 b=1 ids=b40ba1ca first=33554571 result=ok reason=none
+current,62215,2,6480161,army.refill name=arch03_simple_bowman tech=3018 age=4 have=3 want=5 army=10 field=15 target=34 cap=540 requested=0
