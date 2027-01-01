@@ -119,7 +119,8 @@ Enable the independent moves. The single-gun return in the rescue
 scan dropped valid movement opportunities even when a different
 weapon needed cover. The tests show fewer gun losses under each
 battle setup and better early survival in campaign fighting.
-The full 24-map test above is still running.
+The [24-map results](#results-across-24-new-maps) below follow
+both the gun and its escort.
 
 For a direct comparison use the earlier
 [release columns](CLASSIC_RELEASE_COLUMNS.md). Look for full
@@ -170,3 +171,77 @@ The `300` follow-up uses the earlier game end or pilot limit.
 The `alarm` field in this shared window format records the first
 difference in milliseconds. The baseline and trial labels are
 `previous` and `current`.
+
+## Results across 24 new maps
+
+The independent moves stay enabled. A second gun got cover sooner
+and in two fights it survived the next ten minutes. In thirteen
+of the sixteen affected fights it still died. Saving a gun from
+the next blow leaves the problem of getting it home.
+
+All 72 games in the [planned comparison](#campaign-check) ran
+without a simulation error or drift. The first different command
+was a move for a gun in 16 of 48 seats across 14 maps. The other
+32 seats count toward the results below.
+
+| Minute | Won / lost / open | Maps ahead / tied / behind |
+| ---: | ---: | ---: |
+| 150 | 7 / 6 / 35 | 1 / 23 / 0 |
+| 210 | 18 / 17 / 13 | 1 / 23 / 0 |
+| 300 | 24 / 22 / 2 | 2 / 22 / 0 |
+
+At minute 300 Low went 12–12 and High went 12–10 with two open.
+Those two maps alone cannot establish a win rate gain. At the last
+common sample, map means improved by 1,988 in raw military exchange,
+2,757 in exchange adjusted for the two economies after subtracting
+stockpiles, 1,194 in metal income and 2,128 in total receipts less
+remaining stocks. Even removing the best map separately for each
+measure leaves gains of 1,203, 1,584, 774 and 1,380. The town had
+2.25 more workers, 0.71 fewer troops and 5.98 fewer land worker
+deaths in combat on average. All seven map medians were zero.
+
+### The first extra move
+
+Check the accepted move, one-unit selection and destination against
+the first changed command. The same gun did not make that move in
+the control. Track that gun and the whole departing column separately,
+following replacements through upgrades. The matched departure lists
+contain 470 soldiers including 66 guns. A soldier killed before the
+changed order contributes no subsequent damage or death.
+
+| Minutes later | Extra gun dead | Its damage | All guns lost | All gun damage | Soldiers lost | Tower kills against the column | Raw exchange |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 13 → 12 | 2,954 → 2,631 | 35 → 32 | 15,644 → 16,867 | 144 → 137 | 18 → 7 | −5,930 → −5,045 |
+| 2 | 14 → 12 | 7,017 → 5,847 | 36 → 33 | 35,247 → 35,324 | 155 → 160 | 23 → 15 | −3,365 → −3,390 |
+| 5 | 15 → 13 | 12,768 → 13,255 | 41 → 37 | 79,793 → 85,027 | 180 → 183 | 29 → 16 | 385 → 1,295 |
+| 10 | 15 → 13 | 19,181 → 25,038 | 41 → 39 | 143,839 → 161,600 | 197 → 198 | 33 → 20 | 6,925 → 6,440 |
+
+At ten minutes the selected gun dealt more damage in ten fights
+and less in five. Removing the biggest improvement leaves a gain
+of 3,164 damage. The same test reverses the damage gain for the
+whole battery. The columns destroyed 99 completed buildings, up
+from 55. Farms explain 31 of the 44 additional buildings. Towers
+fell from 17 to 15 and enemy workers killed from 162 to 126.
+The broader economic and military gains came later. The immediate
+effect was better survival for the guns, with mixed results for
+the whole force.
+
+[All games](results/classic_pace_cross_games.csv) ·
+[Scores](results/classic_pace_cross_result.csv) ·
+[Maps](results/classic_pace_cross_maps.csv) ·
+[Open games](results/classic_pace_cross_open.csv) ·
+[Effects](results/classic_pace_cross_effect.csv) ·
+[Seat changes](results/classic_pace_cross_seats.csv) ·
+[Samples](results/classic_pace_cross_samples.csv) ·
+[First differences](results/classic_pace_cross_change.csv) ·
+[Screen orders](results/classic_pace_cross_moves.csv) ·
+[Selected guns](results/classic_pace_cross_guns.csv) ·
+[Columns](results/classic_pace_cross_columns.csv) ·
+[Building losses](results/classic_pace_cross_buildings.csv) ·
+[Matched fights](results/classic_pace_cross_changes.csv)
+
+The fight tables cover both sides of all sixteen comparisons.
+Times in the game logs use milliseconds. The changes table uses
+minutes after the first extra move. Its last two columns give the
+change in the total after omitting the largest and smallest
+numerical change respectively.

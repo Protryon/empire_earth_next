@@ -121,3 +121,34 @@ assignment, which may include more than one shot. `fell` follows the
 tower through an upgrade. Columns beginning with `first_id` describe
 the original IDs only. In the effects table the two omission columns
 give totals excluding the numerical maximum and minimum respectively.
+
+## Three upgraded Bronze towers
+
+Repeat each of 72 starting positions with the two siege controllers.
+Use the baseline from `6c4e5e7d48` and the siege change from
+`9808cbdb9a`. The defender paid for extra tower range before
+the first order in all 144 fights. Match adjacent rows by their
+initial fingerprint and stop after six minutes.
+
+| Seed | Phalanxes | Width | Gap | Catapult lead | Positions with different orders |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1225 | 30 | 10 | 16 | 0 | 6 / 24 |
+| 1226 | 36 | 12 | 14 | 3 | 6 / 24 |
+| 1227 | 30 | 8 | 16 | 4 | 5 / 24 |
+
+Each row crosses two, four or six Catapults with both orientations,
+a wall of nine sections or open ground, and a garrison or no
+garrison. The garrison has five Bronze spear cavalry, five short
+swords and five simple bowmen. Each position has a barracks behind
+the towers. An earlier attempt at the third row with a gap of 12
+allowed damage before release. Exclude that entire set.
+
+The two policies each destroyed 215 of 216 towers and 62 barracks,
+lost 360 troops and lost 196 troops specifically to towers. Catapult
+losses fell from 27 to 26. One extra wall section fell. Military
+exchange rose from 16,920 to 17,160 across the 72 fights. These
+starts leave very little room to knock down more towers. The larger
+effect in the campaign came from fights selected for repeated
+switches between live targets.
+
+[Starting positions and outcomes](results/classic_pace_focus_posts.csv)
