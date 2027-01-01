@@ -142,3 +142,80 @@ in each direction for each metric.
 [Ten minutes per roster](results/classic_pace_escorts_fights.csv) ·
 [Whole towns](results/classic_pace_escorts_town.csv) ·
 [Paired summaries](results/classic_pace_escorts_summary.csv)
+
+## Testing both changes together
+
+Take the first eight qualifying seats per series in the survey, sorted
+by seed and seat. Require a Bronze through Middle Ages request opened by
+minute 110. Either the favorite changed in the first three minutes and
+by 110, or at least two raids turned back and the request stalled with
+three or more members. The development scripts are `e0a3be5bc4` on
+62401–62407, `57242ec398` on 63201–63211 and `8443279a63` on
+64001–64011. Substitute one seat and follow the same opponent through
+minute 130 or the common end. This version marks line slots. The
+release also checks the pool's combat state and handles the paid queue
+within the waiting group. These are development games, with overlap
+with the separate tests above.
+
+Of 24 comparisons, seven reproduced exactly and 17 changed. There were
+nine repricings and 21 loans. Fourteen pairs have 20 minutes from the
+first different order. In that interval the old measure counted ten
+departures against 18, with 25 towers versus 38 destroyed. But several
+groups were recalled and **the same soldier could leave twice**.
+
+### Stop the count when the assignment ends
+
+Track each departure in the same window with at least ten minutes of log
+available. Stop at release, home recall, return, a different mission,
+ten minutes or the end, whichever comes first. Follow upgrades, require
+a member to land a hit to count contact and keep departures without a hit.
+A repeated soldier is allowed only in non-overlapping intervals. The
+114 assignments across the three studies had no overlap within a run.
+The earlier fixed windows above are retained for comparison.
+
+| First 20 minutes | Departures | Made contact | Guns firing | Towers destroyed | All buildings | Of which farms | Enemy citizens killed | Our military lost | Enemy military lost |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Price, 9 pairs | 3 → 6 | 3 → 4 | 12 → 13 | 7 → 6 | 34 → 20 | 21 → 10 | 57 → 26 | 7,105 → 9,905 | 6,655 → 11,695 |
+| Ready, 5 pairs | 4 → 10 | 2 → 9 | 4 → 30 | 1 → 9 | 4 → 34 | 0 → 15 | 7 → 71 | 3,605 → 21,205 | 2,000 → 10,760 |
+| Both, 14 pairs | 10 → 18 | 10 → 13 | 38 → 50 | 25 → 35 | 119 → 98 | 57 → 25 | 181 → 171 | 14,380 → 19,300 | 22,840 → 30,785 |
+
+Five of the 18 departures under Both came home before contact. The
+marching forces improved their military exchange by 3,025. They
+destroyed ten more towers but 32 fewer farms. The extra assaults
+did not consistently turn into more damage to the other economy.
+
+The **whole town** in those 14 pairs gained 45 army units in total
+(median +8), three workers (+1) and 1,824 metal (+84.5). Citizen deaths
+fell by seven (−0.5). Military exchange fell by 1,930 (median +115)
+and adjusted exchange by 5,636 (−284). At the shared end of all 17
+changed games, 12 exchanges were worse, four better and one tied.
+The median fell by 2,670 and the total by 40,525. The towns lost 280
+workers relative to control, median −10. Just 62407 seat 1 and 64010
+seat 1 account for 209 of the extra 272 citizen deaths. The military
+losses were more widespread. Compare the fresh release games separately
+and trace the attacks that left the city unable to defend itself.
+
+[Individual assignments](results/classic_pace_escorts_contact.csv) ·
+[Assault totals by pair](results/classic_pace_escorts_active.csv)
+
+### Should an expensive escort stay home?
+
+In the six changed Ready games, quote the cost of replacing the whole
+departing force from **current production**. Take the longest resource
+wait, rounded up to seconds. Count training sites separately. The
+seven proposed marches needed 261 to 569 seconds, median 379. Gold
+limited every one. Recording the quote reproduced all checks, orders
+and samples in all six controls.
+
+Test declining the loan if it takes over six minutes to replace the
+force. Four of six games changed. After five minutes those four towns
+had 27 fewer army units in total (median −6) and exchange fell 3,990
+(−995). Three pairs had 20 minutes. Those had 41 fewer workers, 54
+fewer army units and 56 more citizen deaths. A delayed loan can change
+when a force meets the enemy and which units subsequently go to battle.
+The six-minute limit stays out. Keep the quote as a diagnostic.
+
+[Replacement estimates](results/classic_pace_escorts_quotes.csv) ·
+[Unchanged controls](results/classic_pace_escorts_controls.csv) ·
+[Timing of the limit](results/classic_pace_escorts_delay.csv) ·
+[Town effects](results/classic_pace_escorts_waiting.csv)

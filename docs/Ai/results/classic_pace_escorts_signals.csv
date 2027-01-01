@@ -17,3 +17,33 @@ Ready,62412,1,5211512,5210486,column.escort,id=22 have=6 add=24 march=30 guns=2 
 Ready,63207,2,5552657,5544449,column.escort,id=29 have=27 add=1 march=30 guns=4 left=12
 Ready,63208,1,7783694,7782668,column.escort,id=44 have=18 add=6 march=30 guns=4 left=12
 Ready,64012,1,4401998,4400972,column.escort,id=17 have=16 add=8 march=30 guns=4 left=22
+Both,62402,1,4200902,4200902,column.reprice,from=cav04_bronze_spear_cavalry to=inf04_phalanx open=10
+Both,62402,1,4200902,5877386,column.escort,id=17 have=22 add=4 march=30 guns=6 left=17
+Both,62402,1,4200902,6113366,column.escort,id=26 have=27 add=1 march=30 guns=6 left=12
+Both,62403,1,6757694,6757694,column.escort,id=36 have=22 add=2 march=30 guns=4 left=12
+Both,62403,1,6757694,7250174,column.escort,id=42 have=27 add=1 march=30 guns=4 left=12
+Both,62404,2,4708259,4707233,column.escort,id=17 have=16 add=8 march=30 guns=4 left=12
+Both,62404,2,4708259,5127893,column.escort,id=32 have=9 add=5 march=14 guns=2 left=17
+Both,62404,2,4708259,5979473,column.escort,id=34 have=10 add=3 march=13 guns=2 left=33
+Both,62405,2,4950395,4950395,column.reprice,from=arch04_elephant_archer to=inf04_phalanx open=17
+Both,62407,1,4381478,4220396,column.reprice,from=inf04_javelin to=inf04_phalanx open=6
+Both,63201,2,4430213,4430213,column.reprice,from=cav05_persian_cavalry to=inf04_phalanx open=6
+Both,63202,2,5506487,5505461,column.escort,id=28 have=9 add=14 march=30 guns=3 left=13
+Both,63207,1,3800445,3800445,column.reprice,from=cav04_bronze_spear_cavalry to=inf04_phalanx open=10
+Both,63207,2,4454837,4340951,column.reprice,from=arch04_elephant_archer to=inf04_phalanx open=7
+Both,63208,1,7783694,7782668,column.escort,id=44 have=18 add=6 march=30 guns=4 left=12
+Both,63211,1,4667732,4666706,column.escort,id=19 have=19 add=5 march=26 guns=4 left=12
+Both,63211,1,4667732,6646886,column.escort,id=42 have=18 add=6 march=27 guns=4 left=12
+Both,64001,2,4787261,4786235,column.escort,id=22 have=22 add=4 march=30 guns=4 left=13
+Both,64001,2,4787261,5683985,column.escort,id=29 have=13 add=16 march=30 guns=6 left=21
+Both,64003,1,3870928,3870928,column.reprice,from=arch04_elephant_archer to=inf04_phalanx open=7
+Both,64003,1,3870928,4646186,column.escort,id=15 have=26 add=1 march=30 guns=4 left=12
+Both,64003,1,3870928,5492636,column.escort,id=28 have=20 add=3 march=30 guns=3 left=25
+Both,64005,2,6700751,6699725,column.escort,id=28 have=22 add=3 march=30 guns=4 left=12
+Both,64009,1,4443038,4443038,column.escort,id=21 have=4 add=26 march=30 guns=3 left=19
+Both,64009,1,4443038,4668758,column.escort,id=23 have=15 add=14 march=30 guns=3 left=12
+Both,64009,1,4443038,4730318,column.escort,id=26 have=5 add=19 march=30 guns=4 left=12
+Both,64010,1,4161034,4160013,column.reprice,from=inf04_javelin to=inf04_phalanx open=8
+Both,64010,1,4161034,5292566,column.escort,id=18 have=23 add=2 march=30 guns=4 left=12
+Both,64010,1,4161034,6021026,column.escort,id=32 have=22 add=6 march=30 guns=3 left=12
+Both,64011,2,4460993,4460993,column.reprice,from=cav04_bronze_spear_cavalry to=inf04_phalanx open=15

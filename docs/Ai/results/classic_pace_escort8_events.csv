@@ -1,0 +1,417 @@
+case,ms,seat,event,detail
+before,3365626,2,army.recall,"id=12 n=12 hit=33555445 by=16777553 at=92,98"
+before,3589675,3,army.raid,"sent=14 enemy=2 town=99,60 pool=2 guns=0"
+before,3778653,3,army.push,"sent=23 enemy=2 at=91,85 town=true own=80493 army=1020 towers=39862 cit=116/6 epoch=3/2 guns=0"
+before,4096339,3,strategy.cancel,id=15 have=20 need=12 why=stalled
+before,4110640,3,army.raid,"sent=32 enemy=2 town=94,60 pool=2 guns=0"
+before,4289822,3,army.raid,"sent=25 enemy=2 town=94,60 pool=2 guns=0"
+before,4740578,1,army.raid,"sent=14 enemy=2 town=122,71 pool=2 guns=0"
+before,5063084,2,column.spare,id=20 have=21 add=2 guard=12 guns=4 left=12
+before,5064110,2,army.march,id=20 n=23 target=1
+before,5161580,2,army.push,"sent=28 enemy=3 at=53,82 town=true own=113501 army=5655 towers=37500 cit=201/17 epoch=4/4 guns=0"
+before,5282990,3,army.march,id=27 n=35 target=2
+before,5286068,3,dispatch.release,"id=27 task=attack why=home at=91,90 n=35"
+before,5387300,2,army.raid,"sent=26 enemy=3 town=54,49 pool=2 guns=0"
+before,5536070,2,army.raid,"sent=19 enemy=3 town=54,49 pool=2 guns=0"
+before,5555222,1,strategy.cancel,id=18 have=3 need=12 why=stalled
+before,5557958,3,column.spare,id=34 have=12 add=18 guard=12 guns=3 left=38
+before,5562062,3,army.march,id=34 n=30 target=2
+before,5673554,2,column.spare,id=26 have=20 add=10 guard=12 guns=4 left=14
+before,5674580,2,army.march,id=26 n=30 target=3
+before,5695100,2,army.raid,"sent=27 enemy=3 town=54,49 pool=2 guns=0"
+before,5833610,2,army.raid,"sent=23 enemy=3 town=54,49 pool=2 guns=0"
+before,5906798,3,column.spare,id=36 have=14 add=16 guard=12 guns=2 left=19
+before,5907824,3,army.march,id=36 n=30 target=2
+before,5926292,3,army.raid,"sent=14 enemy=2 town=99,43 pool=2 guns=0"
+before,5976908,1,army.raid,"sent=14 enemy=3 town=57,90 pool=2 guns=0"
+before,5998112,3,dispatch.release,"id=36 task=attack why=home at=91,90 n=27"
+before,6019658,3,column.spare,id=39 have=26 add=4 guard=12 guns=4 left=14
+before,6020684,3,army.march,id=39 n=30 target=2
+before,6028550,2,army.raid,"sent=27 enemy=3 town=54,49 pool=2 guns=0"
+before,6094898,1,army.raid,"sent=19 enemy=3 town=57,90 pool=2 guns=0"
+before,6161588,1,strategy.cancel,id=26 have=3 need=12 why=stalled
+before,6173216,2,strategy.cancel,id=31 have=44 need=12 why=home
+before,6207758,1,army.raid,"sent=22 enemy=3 town=57,90 pool=2 guns=0"
+before,6212204,2,strategy.cancel,id=35 have=36 need=12 why=home
+before,6238880,2,army.raid,"sent=38 enemy=3 town=53,44 pool=2 guns=2"
+before,6305228,1,army.raid,"sent=21 enemy=3 town=57,90 pool=2 guns=0"
+before,6403382,3,strategy.cancel,id=41 have=30 need=12 why=home
+before,6412958,1,army.raid,"sent=19 enemy=3 town=57,90 pool=2 guns=0"
+before,6422534,2,army.march,id=37 n=30 target=3
+before,6510428,1,army.raid,"sent=19 enemy=3 town=57,90 pool=2 guns=0"
+before,6623288,1,army.raid,"sent=19 enemy=3 town=57,90 pool=2 guns=0"
+before,6711866,2,army.march,id=41 n=45 target=3
+before,6741620,2,army.raid,"sent=21 enemy=3 town=53,44 pool=2 guns=0"
+before,6756668,1,army.raid,"sent=19 enemy=3 town=42,86 pool=2 guns=0"
+before,6864398,1,army.raid,"sent=19 enemy=3 town=42,86 pool=2 guns=0"
+before,6977600,2,army.raid,"sent=28 enemy=3 town=53,44 pool=2 guns=0"
+before,6982388,1,army.raid,"sent=19 enemy=3 town=42,86 pool=2 guns=0"
+before,7026848,2,army.march,id=43 n=30 target=3
+before,7083962,1,strategy.cancel,id=30 have=7 need=12 why=stalled
+before,7100378,1,army.raid,"sent=23 enemy=3 town=42,86 pool=2 guns=0"
+before,7136630,2,army.raid,"sent=20 enemy=3 town=54,49 pool=2 guns=2"
+before,7202978,1,army.raid,"sent=23 enemy=3 town=42,86 pool=2 guns=0"
+before,7224182,3,army.push,"sent=48 enemy=2 at=86,75 town=true own=621346 army=74576 towers=227109 cit=182/18 epoch=6/6 guns=2"
+before,7311392,3,dispatch.release,"id=45 task=push why=home at=85,53 n=48"
+before,7315838,1,army.raid,"sent=22 enemy=3 town=42,86 pool=2 guns=0"
+before,7388342,3,army.raid,"sent=38 enemy=2 town=86,75 pool=2 guns=2"
+before,7408178,1,army.raid,"sent=22 enemy=2 town=91,91 pool=2 guns=0"
+before,7409888,3,dispatch.release,"id=48 task=raid why=home at=80,66 n=38"
+before,7613378,1,army.raid,"sent=22 enemy=2 town=91,91 pool=2 guns=0"
+before,7618508,1,dispatch.release,"id=48 task=raid why=home at=83,70 n=22"
+before,7754282,2,army.push,"sent=34 enemy=1 at=89,96 town=true own=474272 army=4032 towers=57462 cit=178/14 epoch=6/4 guns=2"
+before,7825418,3,army.push,"sent=48 enemy=2 at=86,75 town=true own=634376 army=11880 towers=227109 cit=171/18 epoch=6/6 guns=2"
+before,7854146,3,dispatch.release,"id=49 task=push why=home at=85,53 n=48"
+before,7940330,3,strategy.cancel,id=46 have=61 need=12 why=stalled
+before,8005652,2,army.march,id=57 n=30 target=1
+before,8009072,3,army.raid,"sent=38 enemy=2 town=87,53 pool=2 guns=2"
+before,8018306,3,dispatch.release,"id=51 task=raid why=home at=80,66 n=38"
+before,8085680,2,army.raid,"sent=35 enemy=3 town=53,44 pool=2 guns=0"
+blue,3365626,2,army.recall,"id=12 n=12 hit=33555445 by=16777553 at=92,98"
+blue,3589675,3,army.raid,"sent=14 enemy=2 town=99,60 pool=2 guns=0"
+blue,3778653,3,army.push,"sent=23 enemy=2 at=91,85 town=true own=80493 army=1020 towers=39862 cit=116/6 epoch=3/2 guns=0"
+blue,4096339,3,strategy.cancel,id=15 have=20 need=12 why=stalled
+blue,4110640,3,army.raid,"sent=32 enemy=2 town=94,60 pool=2 guns=0"
+blue,4289822,3,army.raid,"sent=25 enemy=2 town=94,60 pool=2 guns=0"
+blue,4640030,1,column.reprice,id=18 from=arch04_chariot_archer to=inf04_phalanx open=43
+blue,5063084,2,column.spare,id=20 have=21 add=2 guard=12 guns=4 left=12
+blue,5064110,2,army.march,id=20 n=23 target=1
+blue,5110280,2,army.push,"sent=26 enemy=3 at=54,79 town=true own=99736 army=99 towers=37500 cit=192/17 epoch=4/4 guns=0"
+blue,5113358,2,dispatch.release,"id=20 task=attack why=home at=90,102 n=23"
+blue,5113358,2,dispatch.release,"id=24 task=push why=home at=54,79 n=26"
+blue,5176970,2,army.raid,"sent=17 enemy=3 town=53,82 pool=23 guns=0"
+blue,5190308,2,dispatch.release,"id=28 task=raid why=home at=54,64 n=17"
+blue,5232374,2,column.spare,id=26 have=20 add=10 guard=12 guns=4 left=12
+blue,5251868,2,army.march,id=26 n=30 target=3
+blue,5275808,3,strategy.cancel,id=27 have=34 need=12 why=home
+blue,5336342,3,army.raid,"sent=38 enemy=2 town=99,43 pool=2 guns=2"
+blue,5376356,3,dispatch.release,"id=35 task=raid why=home at=80,66 n=38"
+blue,5438942,3,army.raid,"sent=38 enemy=2 town=99,43 pool=2 guns=0"
+blue,5470748,3,dispatch.release,"id=37 task=raid why=home at=80,66 n=38"
+blue,5536412,3,army.raid,"sent=37 enemy=2 town=99,43 pool=2 guns=0"
+blue,5560694,2,column.spare,id=29 have=22 add=8 guard=12 guns=2 left=12
+blue,5561720,2,army.march,id=29 n=30 target=3
+blue,5605496,1,strategy.cancel,id=18 have=25 need=12 why=stalled
+blue,5613362,3,army.raid,"sent=18 enemy=2 town=99,43 pool=2 guns=0"
+blue,5744006,1,column.escort,id=22 have=25 add=1 march=30 guns=4 left=12
+blue,5744006,1,column.spare,id=22 have=25 add=1 guard=12 guns=4 left=12
+blue,5745032,1,army.march,id=22 n=26 target=2
+blue,5802830,2,army.raid,"sent=17 enemy=3 town=54,49 pool=2 guns=1"
+blue,5925950,2,army.raid,"sent=16 enemy=3 town=54,49 pool=2 guns=0"
+blue,5951600,2,dispatch.release,"id=29 task=attack why=home at=53,44 n=8"
+blue,5951600,2,dispatch.release,"id=35 task=raid why=home at=54,49 n=16"
+blue,5971436,3,army.march,id=36 n=30 target=2
+blue,5971778,1,army.raid,"sent=14 enemy=2 town=91,85 pool=2 guns=0"
+blue,6013160,2,army.raid,"sent=16 enemy=3 town=54,49 pool=8 guns=0"
+blue,6089768,1,army.raid,"sent=15 enemy=2 town=91,85 pool=2 guns=0"
+blue,6131492,3,army.raid,"sent=14 enemy=2 town=86,75 pool=2 guns=0"
+blue,6212888,1,army.raid,"sent=15 enemy=2 town=91,85 pool=2 guns=0"
+blue,6290522,3,army.raid,"sent=21 enemy=2 town=86,75 pool=2 guns=0"
+blue,6315488,1,army.raid,"sent=15 enemy=2 town=91,85 pool=2 guns=0"
+blue,6418088,1,army.raid,"sent=15 enemy=2 town=91,85 pool=2 guns=0"
+blue,6490250,2,army.raid,"sent=32 enemy=3 town=54,49 pool=8 guns=0"
+blue,6520688,1,army.raid,"sent=15 enemy=2 town=91,85 pool=2 guns=0"
+blue,6545654,2,column.spare,id=32 have=13 add=17 guard=12 guns=2 left=23
+blue,6546680,2,army.march,id=32 n=30 target=3
+blue,6652016,1,army.recall,"id=22 n=20 hit=16777875 by=33557951 at=98,82"
+blue,6654068,1,army.raid,"sent=14 enemy=2 town=99,83 pool=2 guns=0"
+blue,6833960,2,army.raid,"sent=35 enemy=3 town=54,49 pool=2 guns=0"
+blue,6859952,3,army.raid,"sent=14 enemy=2 town=99,43 pool=2 guns=0"
+blue,6867476,1,column.escort,id=31 have=23 add=1 march=30 guns=4 left=12
+blue,6867476,1,column.spare,id=31 have=23 add=1 guard=12 guns=4 left=12
+blue,6868502,1,army.march,id=31 n=24 target=3
+blue,6895520,2,dispatch.release,"id=43 task=raid why=home at=54,49 n=35"
+blue,6897572,2,strategy.cancel,id=41 have=31 need=12 why=home
+blue,6922538,3,column.spare,id=47 have=28 add=2 guard=12 guns=4 left=45
+blue,6949214,3,army.march,id=47 n=30 target=2
+blue,6957080,2,army.raid,"sent=38 enemy=3 town=54,49 pool=2 guns=0"
+blue,7222814,2,column.spare,id=44 have=22 add=8 guard=12 guns=2 left=60
+blue,7223840,2,army.raid,"sent=38 enemy=3 town=54,49 pool=2 guns=0"
+blue,7253594,2,army.march,id=44 n=30 target=1
+blue,7320968,1,army.raid,"sent=15 enemy=2 town=99,83 pool=2 guns=0"
+blue,7398260,2,army.raid,"sent=17 enemy=3 town=52,60 pool=2 guns=0"
+blue,7454348,1,army.raid,"sent=18 enemy=2 town=99,83 pool=2 guns=0"
+blue,7521380,2,army.raid,"sent=14 enemy=1 town=84,89 pool=2 guns=0"
+blue,7572338,1,army.raid,"sent=18 enemy=2 town=99,83 pool=2 guns=0"
+blue,7639370,2,army.raid,"sent=14 enemy=1 town=84,89 pool=2 guns=0"
+blue,7700588,1,army.raid,"sent=18 enemy=2 town=99,83 pool=2 guns=0"
+blue,7759412,2,army.march,id=48 n=45 target=1
+blue,7783010,2,army.raid,"sent=16 enemy=1 town=84,89 pool=2 guns=0"
+blue,7801820,3,army.push,"sent=48 enemy=1 at=84,89 town=true own=533988 army=74552 towers=113428 cit=188/1 epoch=7/5 guns=2"
+blue,7805582,2,dispatch.release,"id=48 task=attack why=home at=80,128 n=45"
+blue,7805582,2,dispatch.release,"id=55 task=raid why=home at=84,89 n=16"
+blue,7833968,1,army.raid,"sent=17 enemy=2 town=99,83 pool=2 guns=0"
+blue,7962218,1,army.raid,"sent=16 enemy=2 town=99,83 pool=2 guns=0"
+blue,8019332,3,dispatch.release,"id=53 task=push why=stalled at=61,98 n=47"
+blue,8065502,3,army.raid,"sent=31 enemy=1 town=84,89 pool=2 guns=2"
+blue,8076104,1,army.recall,"id=31 n=7 hit=16779016 by=50338692 at=49,86"
+all,3365626,2,army.recall,"id=12 n=12 hit=33555445 by=16777553 at=92,98"
+all,3589675,3,army.raid,"sent=14 enemy=2 town=99,60 pool=2 guns=0"
+all,3778653,3,army.push,"sent=23 enemy=2 at=91,85 town=true own=80493 army=1020 towers=39862 cit=116/6 epoch=3/2 guns=0"
+all,4096339,3,strategy.cancel,id=15 have=20 need=12 why=stalled
+all,4110640,3,army.raid,"sent=32 enemy=2 town=94,60 pool=2 guns=0"
+all,4289822,3,army.raid,"sent=25 enemy=2 town=94,60 pool=2 guns=0"
+all,4640030,1,column.reprice,id=18 from=arch04_chariot_archer to=inf04_phalanx open=43
+all,5063084,2,column.spare,id=20 have=21 add=2 guard=12 guns=4 left=12
+all,5064110,2,army.march,id=20 n=23 target=1
+all,5110280,2,army.push,"sent=26 enemy=3 at=54,79 town=true own=99736 army=99 towers=37500 cit=192/17 epoch=4/4 guns=0"
+all,5113358,2,dispatch.release,"id=20 task=attack why=home at=90,102 n=23"
+all,5113358,2,dispatch.release,"id=24 task=push why=home at=54,79 n=26"
+all,5176970,2,army.raid,"sent=17 enemy=3 town=53,82 pool=23 guns=0"
+all,5190308,2,dispatch.release,"id=28 task=raid why=home at=54,64 n=17"
+all,5222114,2,column.escort,id=26 have=20 add=5 march=30 guns=4 left=12
+all,5222114,2,column.spare,id=26 have=20 add=5 guard=12 guns=4 left=12
+all,5250842,2,army.march,id=26 n=25 target=3
+all,5275808,3,strategy.cancel,id=27 have=34 need=12 why=home
+all,5352758,3,column.escort,id=35 have=4 add=26 march=30 guns=3 left=19
+all,5352758,3,column.spare,id=35 have=4 add=26 guard=12 guns=3 left=19
+all,5353784,3,army.march,id=35 n=30 target=2
+all,5382512,3,army.raid,"sent=16 enemy=2 town=99,43 pool=2 guns=0"
+all,5605496,1,strategy.cancel,id=18 have=25 need=12 why=stalled
+all,5699204,2,column.escort,id=29 have=25 add=4 march=30 guns=3 left=12
+all,5699204,2,column.spare,id=29 have=25 add=4 guard=12 guns=3 left=12
+all,5707412,2,army.march,id=29 n=29 target=3
+all,5744006,1,column.escort,id=22 have=25 add=1 march=30 guns=4 left=12
+all,5744006,1,column.spare,id=22 have=25 add=1 guard=12 guns=4 left=12
+all,5745032,1,army.march,id=22 n=26 target=2
+all,5777180,2,army.raid,"sent=25 enemy=3 town=54,49 pool=2 guns=0"
+all,5971778,1,army.raid,"sent=14 enemy=2 town=91,85 pool=2 guns=0"
+all,6027866,3,army.march,id=36 n=28 target=2
+all,6094898,1,army.raid,"sent=15 enemy=2 town=91,85 pool=2 guns=0"
+all,6110972,3,army.raid,"sent=14 enemy=2 town=86,75 pool=2 guns=0"
+all,6115760,2,army.raid,"sent=14 enemy=3 town=54,49 pool=2 guns=0"
+all,6138332,2,dispatch.release,"id=34 task=raid why=home at=54,49 n=14"
+all,6202970,2,army.raid,"sent=16 enemy=3 town=54,49 pool=2 guns=0"
+all,6223148,1,army.raid,"sent=15 enemy=2 town=86,75 pool=2 guns=0"
+all,6346268,1,army.raid,"sent=14 enemy=2 town=86,75 pool=2 guns=0"
+all,6435188,3,column.escort,id=41 have=26 add=3 march=30 guns=3 left=12
+all,6435188,3,column.spare,id=41 have=26 add=3 guard=12 guns=3 left=12
+all,6436214,3,army.march,id=41 n=29 target=2
+all,6438950,2,army.raid,"sent=29 enemy=3 town=54,79 pool=2 guns=0"
+all,6474518,1,army.raid,"sent=15 enemy=2 town=86,75 pool=2 guns=0"
+all,6597638,1,army.raid,"sent=14 enemy=2 town=86,75 pool=2 guns=0"
+all,6598322,3,army.raid,"sent=15 enemy=2 town=99,43 pool=2 guns=2"
+all,6641072,2,strategy.cancel,id=31 have=51 need=12 why=home
+all,6644150,2,army.push,"sent=48 enemy=1 at=86,78 town=true own=324356 army=10065 towers=24650 cit=163/12 epoch=5/4 guns=0"
+all,6870212,3,army.raid,"sent=23 enemy=1 town=80,107 pool=2 guns=2"
+all,6920144,2,column.spare,id=41 have=16 add=14 guard=12 guns=2 left=25
+all,6921170,2,army.raid,"sent=26 enemy=1 town=89,93 pool=2 guns=0"
+all,6921170,2,army.march,id=41 n=30 target=1
+all,7049420,2,army.raid,"sent=35 enemy=1 town=84,89 pool=2 guns=0"
+all,7166384,2,column.spare,id=45 have=13 add=17 guard=24 guns=2 left=24
+all,7179722,2,army.march,id=45 n=30 target=1
+all,7187930,2,army.raid,"sent=17 enemy=1 town=84,89 pool=2 guns=0"
+all,7209818,3,column.escort,id=45 have=18 add=5 march=30 guns=3 left=12
+all,7209818,3,column.spare,id=45 have=18 add=5 guard=12 guns=3 left=12
+all,7210844,3,army.march,id=45 n=23 target=2
+all,7311050,2,army.raid,"sent=20 enemy=1 town=89,93 pool=2 guns=0"
+all,7397918,1,strategy.cancel,id=29 have=17 need=12 why=home
+all,7403732,3,army.raid,"sent=16 enemy=2 town=86,75 pool=2 guns=3"
+all,7487522,2,army.push,"sent=39 enemy=1 at=79,104 town=true own=377673 army=19534 towers=186723 cit=162/30 epoch=6/4 guns=0"
+all,7505990,2,dispatch.release,"id=50 task=push why=home at=79,104 n=39"
+all,7536770,2,army.raid,"sent=32 enemy=3 town=44,64 pool=2 guns=0"
+all,7551134,2,dispatch.release,"id=54 task=raid why=home at=44,64 n=32"
+opponents,3365626,2,army.recall,"id=12 n=12 hit=33555445 by=16777553 at=92,98"
+opponents,3589675,3,army.raid,"sent=14 enemy=2 town=99,60 pool=2 guns=0"
+opponents,3778653,3,army.push,"sent=23 enemy=2 at=91,85 town=true own=80493 army=1020 towers=39862 cit=116/6 epoch=3/2 guns=0"
+opponents,4096339,3,strategy.cancel,id=15 have=20 need=12 why=stalled
+opponents,4110640,3,army.raid,"sent=32 enemy=2 town=94,60 pool=2 guns=0"
+opponents,4289822,3,army.raid,"sent=25 enemy=2 town=94,60 pool=2 guns=0"
+opponents,4740578,1,army.raid,"sent=14 enemy=2 town=122,71 pool=2 guns=0"
+opponents,5063084,2,column.spare,id=20 have=21 add=2 guard=12 guns=4 left=12
+opponents,5064110,2,army.march,id=20 n=23 target=1
+opponents,5161580,2,army.push,"sent=28 enemy=3 at=53,82 town=true own=113501 army=5655 towers=37500 cit=201/17 epoch=4/4 guns=0"
+opponents,5282990,3,army.march,id=27 n=35 target=2
+opponents,5286068,3,dispatch.release,"id=27 task=attack why=home at=91,90 n=35"
+opponents,5332238,3,column.escort,id=34 have=4 add=26 march=30 guns=3 left=23
+opponents,5332238,3,column.spare,id=34 have=4 add=26 guard=12 guns=3 left=23
+opponents,5356862,3,army.march,id=34 n=30 target=2
+opponents,5387300,2,army.raid,"sent=26 enemy=3 town=54,49 pool=2 guns=0"
+opponents,5520680,2,army.raid,"sent=26 enemy=3 town=54,49 pool=2 guns=0"
+opponents,5555222,1,strategy.cancel,id=18 have=3 need=12 why=stalled
+opponents,5627384,2,dispatch.release,"id=29 task=raid why=home at=54,64 n=20"
+opponents,5653034,2,column.escort,id=26 have=21 add=5 march=30 guns=4 left=12
+opponents,5653034,2,column.spare,id=26 have=21 add=5 guard=12 guns=4 left=12
+opponents,5654060,2,army.march,id=26 n=26 target=3
+opponents,5681078,3,column.escort,id=36 have=10 add=19 march=30 guns=5 left=12
+opponents,5681078,3,column.spare,id=36 have=10 add=19 guard=12 guns=5 left=12
+opponents,5682104,3,army.march,id=36 n=29 target=2
+opponents,5689970,2,army.raid,"sent=24 enemy=3 town=54,49 pool=2 guns=0"
+opponents,5859260,2,army.raid,"sent=30 enemy=3 town=54,49 pool=2 guns=0"
+opponents,6002558,1,army.raid,"sent=14 enemy=3 town=57,90 pool=2 guns=0"
+opponents,6120548,1,army.raid,"sent=19 enemy=3 town=57,90 pool=2 guns=0"
+opponents,6121916,2,army.recall,"id=26 n=15 hit=33557419 by=50334484 at=61,81"
+opponents,6161588,1,strategy.cancel,id=26 have=3 need=12 why=stalled
+opponents,6252218,2,army.march,id=31 n=35 target=3
+opponents,6253928,1,army.raid,"sent=22 enemy=3 town=42,86 pool=2 guns=0"
+opponents,6256664,3,army.march,id=38 n=30 target=2
+opponents,6361658,1,army.raid,"sent=25 enemy=3 town=42,86 pool=2 guns=0"
+opponents,6410222,2,army.march,id=34 n=30 target=3
+opponents,6411248,2,dispatch.release,"id=34 task=attack why=home at=57,90 n=30"
+opponents,6464258,1,army.raid,"sent=25 enemy=3 town=42,86 pool=2 guns=0"
+opponents,6478964,2,army.push,"sent=20 enemy=1 at=88,105 town=true own=171674 army=3060 towers=90274 cit=184/12 epoch=5/4 guns=0"
+opponents,6496406,2,army.march,id=37 n=38 target=3
+opponents,6521372,3,army.raid,"sent=14 enemy=2 town=99,43 pool=2 guns=2"
+opponents,6571988,1,army.raid,"sent=25 enemy=2 town=91,91 pool=2 guns=0"
+opponents,6582248,1,dispatch.release,"id=35 task=raid why=home at=119,87 n=25"
+opponents,6643808,1,army.raid,"sent=24 enemy=2 town=91,91 pool=2 guns=0"
+opponents,6734780,3,dispatch.release,"id=47 task=raid why=home at=83,64 n=8"
+opponents,6824042,3,army.raid,"sent=14 enemy=2 town=99,43 pool=2 guns=2"
+opponents,6828488,1,army.raid,"sent=22 enemy=2 town=91,91 pool=2 guns=0"
+opponents,6911252,3,dispatch.release,"id=50 task=raid why=home at=83,64 n=14"
+opponents,6931088,1,army.raid,"sent=22 enemy=2 town=91,91 pool=2 guns=0"
+opponents,6955712,1,strategy.cancel,id=30 have=4 need=12 why=stalled
+opponents,6977942,3,army.raid,"sent=14 enemy=2 town=99,43 pool=2 guns=2"
+opponents,7016588,2,dispatch.release,"id=37 task=attack why=stalled at=57,90 n=25"
+opponents,7028558,1,army.raid,"sent=21 enemy=2 town=91,91 pool=2 guns=0"
+opponents,7069940,2,army.raid,"sent=15 enemy=3 town=53,44 pool=25 guns=0"
+opponents,7131158,1,army.raid,"sent=21 enemy=2 town=91,91 pool=2 guns=0"
+opponents,7228628,1,army.raid,"sent=21 enemy=2 town=91,91 pool=2 guns=0"
+opponents,7331228,1,army.raid,"sent=21 enemy=2 town=91,91 pool=2 guns=0"
+opponents,7362692,3,army.push,"sent=44 enemy=2 at=99,43 town=true own=534952 army=101602 towers=177891 cit=208/14 epoch=6/6 guns=2"
+opponents,7438958,1,army.raid,"sent=21 enemy=2 town=91,91 pool=2 guns=0"
+opponents,7457426,1,dispatch.release,"id=48 task=raid why=home at=120,72 n=21"
+opponents,7562078,1,strategy.cancel,id=42 have=3 need=12 why=stalled
+opponents,7680410,2,army.march,id=42 n=30 target=3
+opponents,7767278,1,army.raid,"sent=21 enemy=2 town=91,91 pool=2 guns=0"
+opponents,7864748,1,army.raid,"sent=21 enemy=2 town=91,91 pool=2 guns=0"
+opponents,7972478,1,army.raid,"sent=20 enemy=2 town=91,91 pool=2 guns=0"
+opponents,8080208,1,army.raid,"sent=20 enemy=2 town=91,91 pool=2 guns=0"
+ordinary_before,3273010,3,army.raid,"sent=14 enemy=1 town=84,89 pool=2 guns=0"
+ordinary_before,3302974,1,army.push,"sent=30 enemy=2 at=86,75 town=false own=27804 army=9480 towers=0 cit=79/3 epoch=2/2 guns=0"
+ordinary_before,3410572,2,army.raid,"sent=19 enemy=1 town=84,89 pool=2 guns=0"
+ordinary_before,3676162,2,army.raid,"sent=26 enemy=1 town=84,89 pool=2 guns=0"
+ordinary_before,3722470,3,army.raid,"sent=14 enemy=1 town=84,89 pool=2 guns=0"
+ordinary_before,3773545,3,dispatch.release,"id=13 task=raid why=home at=89,106 n=14"
+ordinary_before,3895444,1,army.push,"sent=32 enemy=3 at=84,77 town=false own=36273 army=16923 towers=0 cit=92/8 epoch=2/2 guns=0"
+ordinary_before,4002021,2,army.push,"sent=20 enemy=3 at=84,77 town=false own=14625 army=4720 towers=0 cit=151/12 epoch=2/2 guns=0"
+ordinary_before,4084422,1,army.raid,"sent=21 enemy=2 town=94,60 pool=2 guns=0"
+ordinary_before,4227578,1,army.raid,"sent=19 enemy=2 town=94,60 pool=2 guns=0"
+ordinary_before,4272038,2,strategy.cancel,id=8 have=15 need=12 why=stalled
+ordinary_before,4376690,2,army.raid,"sent=22 enemy=1 town=84,89 pool=2 guns=0"
+ordinary_before,4386266,3,army.push,"sent=30 enemy=1 at=84,89 town=true own=86809 army=5790 towers=37412 cit=173/17 epoch=3/2 guns=0"
+ordinary_before,4418756,2,dispatch.release,"id=22 task=raid why=home at=86,88 n=22"
+ordinary_before,4484420,2,army.raid,"sent=24 enemy=1 town=84,89 pool=2 guns=0"
+ordinary_before,4489208,1,army.raid,"sent=18 enemy=2 town=94,60 pool=2 guns=0"
+ordinary_before,4654052,3,army.raid,"sent=30 enemy=2 town=94,60 pool=2 guns=0"
+ordinary_before,4735790,2,army.raid,"sent=18 enemy=1 town=84,89 pool=2 guns=0"
+ordinary_before,4920812,3,army.raid,"sent=25 enemy=2 town=94,60 pool=2 guns=0"
+ordinary_before,5221430,3,army.push,"sent=29 enemy=1 at=86,78 town=true own=75762 army=1710 towers=28579 cit=174/17 epoch=3/3 guns=0"
+ordinary_before,5284358,1,army.raid,"sent=14 enemy=2 town=94,60 pool=2 guns=0"
+ordinary_before,5294276,3,dispatch.release,"id=26 task=push why=home at=84,89 n=29"
+ordinary_before,5336342,3,army.raid,"sent=22 enemy=1 town=86,78 pool=2 guns=0"
+ordinary_before,5381486,3,army.march,id=18 n=30 target=1
+ordinary_before,5428340,2,army.raid,"sent=14 enemy=1 town=84,89 pool=2 guns=0"
+ordinary_before,5433128,1,army.raid,"sent=15 enemy=2 town=94,60 pool=2 guns=0"
+ordinary_before,5490584,1,army.march,id=18 n=33 target=2
+ordinary_before,5592842,3,army.raid,"sent=14 enemy=1 town=59,91 pool=2 guns=0"
+ordinary_before,5612678,1,army.raid,"sent=27 enemy=2 town=94,60 pool=2 guns=2"
+ordinary_before,5713568,2,army.march,id=24 n=30 target=1
+ordinary_before,5734088,2,dispatch.release,"id=24 task=attack why=home at=80,128 n=30"
+ordinary_before,5859260,2,army.raid,"sent=19 enemy=1 town=86,78 pool=2 guns=0"
+ordinary_before,6012134,2,army.march,id=30 n=30 target=1
+ordinary_before,6028208,1,army.raid,"sent=14 enemy=2 town=94,60 pool=2 guns=0"
+ordinary_before,6176978,1,army.raid,"sent=19 enemy=2 town=107,53 pool=2 guns=0"
+ordinary_before,6178004,1,army.march,id=22 n=30 target=2
+ordinary_before,6181082,1,dispatch.release,"id=22 task=attack why=home at=121,82 n=30"
+ordinary_before,6181082,1,dispatch.release,"id=26 task=raid why=home at=116,64 n=19"
+ordinary_before,6273422,1,column.spare,id=27 have=16 add=14 guard=12 guns=2 left=12
+ordinary_before,6290864,1,army.march,id=27 n=30 target=2
+ordinary_before,6464942,3,army.raid,"sent=15 enemy=1 town=59,91 pool=2 guns=0"
+ordinary_before,6486488,3,dispatch.release,"id=35 task=raid why=home at=87,80 n=15"
+ordinary_before,6513164,3,column.spare,id=29 have=12 add=18 guard=12 guns=4 left=26
+ordinary_before,6514190,3,army.march,id=29 n=30 target=1
+ordinary_before,6639020,2,army.raid,"sent=23 enemy=1 town=84,89 pool=2 guns=0"
+ordinary_before,6869870,2,army.raid,"sent=22 enemy=1 town=86,78 pool=2 guns=0"
+ordinary_before,6907148,3,army.push,"sent=21 enemy=1 at=59,91 town=true own=129430 army=11683 towers=77967 cit=152/17 epoch=5/4 guns=0"
+ordinary_before,6964604,3,army.march,id=37 n=34 target=1
+ordinary_before,7003592,3,dispatch.release,"id=37 task=attack why=home at=86,78 n=34"
+ordinary_before,7044290,2,army.raid,"sent=16 enemy=1 town=86,78 pool=2 guns=0"
+ordinary_before,7110980,2,army.raid,"sent=14 enemy=1 town=86,78 pool=2 guns=0"
+ordinary_before,7128764,3,column.spare,id=44 have=21 add=9 guard=24 guns=2 left=25
+ordinary_before,7129790,3,army.march,id=44 n=30 target=2
+ordinary_before,7145864,2,dispatch.release,"id=41 task=raid why=home at=86,78 n=14"
+ordinary_before,7565840,3,army.push,"sent=23 enemy=1 at=86,78 town=true own=163213 army=986 towers=61668 cit=152/38 epoch=5/4 guns=0"
+ordinary_before,8018306,3,army.march,id=48 n=30 target=1
+ordinary_before,8080892,3,army.raid,"sent=24 enemy=2 town=94,60 pool=2 guns=1"
+ordinary_all,3273010,3,army.raid,"sent=14 enemy=1 town=84,89 pool=2 guns=0"
+ordinary_all,3302974,1,army.push,"sent=30 enemy=2 at=86,75 town=false own=27804 army=9480 towers=0 cit=79/3 epoch=2/2 guns=0"
+ordinary_all,3410572,2,army.raid,"sent=19 enemy=1 town=84,89 pool=2 guns=0"
+ordinary_all,3676162,2,army.raid,"sent=26 enemy=1 town=84,89 pool=2 guns=0"
+ordinary_all,3722470,3,army.raid,"sent=14 enemy=1 town=84,89 pool=2 guns=0"
+ordinary_all,3773545,3,dispatch.release,"id=13 task=raid why=home at=89,106 n=14"
+ordinary_all,3895444,1,army.push,"sent=32 enemy=3 at=84,77 town=false own=36273 army=16923 towers=0 cit=92/8 epoch=2/2 guns=0"
+ordinary_all,4002021,2,army.push,"sent=20 enemy=3 at=84,77 town=false own=14625 army=4720 towers=0 cit=151/12 epoch=2/2 guns=0"
+ordinary_all,4084422,1,army.raid,"sent=21 enemy=2 town=94,60 pool=2 guns=0"
+ordinary_all,4227578,1,army.raid,"sent=19 enemy=2 town=94,60 pool=2 guns=0"
+ordinary_all,4272038,2,strategy.cancel,id=8 have=15 need=12 why=stalled
+ordinary_all,4376690,2,army.raid,"sent=22 enemy=1 town=84,89 pool=2 guns=0"
+ordinary_all,4386266,3,army.push,"sent=30 enemy=1 at=84,89 town=true own=86809 army=5790 towers=37412 cit=173/17 epoch=3/2 guns=0"
+ordinary_all,4418756,2,dispatch.release,"id=22 task=raid why=home at=86,88 n=22"
+ordinary_all,4484420,2,army.raid,"sent=24 enemy=1 town=84,89 pool=2 guns=0"
+ordinary_all,4489208,1,army.raid,"sent=18 enemy=2 town=94,60 pool=2 guns=0"
+ordinary_all,4510412,3,column.reprice,id=18 from=inf04_javelin to=inf04_phalanx open=62
+ordinary_all,4654052,3,army.raid,"sent=25 enemy=2 town=94,60 pool=2 guns=0"
+ordinary_all,4699880,2,army.raid,"sent=18 enemy=1 town=84,89 pool=2 guns=0"
+ordinary_all,4803848,3,dispatch.release,"id=22 task=raid why=stalled at=94,60 n=25"
+ordinary_all,4835654,3,column.escort,id=18 have=7 add=23 march=30 guns=2 left=13
+ordinary_all,4835654,3,column.spare,id=18 have=7 add=23 guard=12 guns=2 left=13
+ordinary_all,4836680,3,army.march,id=18 n=30 target=1
+ordinary_all,4853096,3,dispatch.release,"id=18 task=attack why=home at=80,128 n=30"
+ordinary_all,4897214,3,column.escort,id=23 have=7 add=23 march=30 guns=2 left=26
+ordinary_all,4897214,3,column.spare,id=23 have=7 add=23 guard=12 guns=2 left=26
+ordinary_all,4898240,3,army.march,id=23 n=30 target=1
+ordinary_all,4922522,2,dispatch.release,"id=26 task=raid why=stalled at=63,84 n=18"
+ordinary_all,4950224,2,army.push,"sent=32 enemy=3 at=84,77 town=false own=66252 army=680 towers=0 cit=151/12 epoch=3/3 guns=0"
+ordinary_all,5115410,2,army.raid,"sent=18 enemy=1 town=98,92 pool=2 guns=0"
+ordinary_all,5121566,2,dispatch.release,"id=29 task=raid why=home at=63,84 n=18"
+ordinary_all,5149268,2,column.spare,id=24 have=26 add=4 guard=12 guns=4 left=23
+ordinary_all,5150294,2,army.march,id=24 n=30 target=1
+ordinary_all,5284358,1,army.raid,"sent=14 enemy=2 town=94,60 pool=2 guns=0"
+ordinary_all,5308982,1,dispatch.release,"id=20 task=raid why=home at=116,64 n=14"
+ordinary_all,5495372,3,army.raid,"sent=18 enemy=2 town=94,60 pool=2 guns=0"
+ordinary_all,5503580,3,dispatch.release,"id=27 task=raid why=home at=88,81 n=18"
+ordinary_all,5557958,3,army.recall,"id=23 n=9 hit=50333115 by=16779546 at=84,95"
+ordinary_all,5567192,3,army.raid,"sent=19 enemy=2 town=94,60 pool=2 guns=0"
+ordinary_all,5576426,3,dispatch.release,"id=28 task=raid why=home at=88,81 n=19"
+ordinary_all,5636276,1,strategy.cancel,id=18 have=30 need=12 why=home
+ordinary_all,5639012,3,army.raid,"sent=20 enemy=2 town=94,60 pool=2 guns=0"
+ordinary_all,5669108,1,army.raid,"sent=33 enemy=2 town=94,60 pool=2 guns=4"
+ordinary_all,5682788,2,column.spare,id=30 have=28 add=2 guard=12 guns=2 left=12
+ordinary_all,5706386,2,army.march,id=30 n=30 target=1
+ordinary_all,5720750,2,army.raid,"sent=14 enemy=1 town=86,78 pool=2 guns=0"
+ordinary_all,5833610,2,army.raid,"sent=19 enemy=1 town=86,78 pool=2 guns=0"
+ordinary_all,5899958,1,army.raid,"sent=38 enemy=2 town=99,83 pool=2 guns=1"
+ordinary_all,5931080,2,army.raid,"sent=21 enemy=1 town=86,78 pool=2 guns=0"
+ordinary_all,6095240,2,army.raid,"sent=15 enemy=1 town=86,78 pool=2 guns=0"
+ordinary_all,6100712,3,army.raid,"sent=18 enemy=2 town=87,53 pool=8 guns=0"
+ordinary_all,6116786,2,dispatch.release,"id=42 task=raid why=home at=63,84 n=15"
+ordinary_all,6199208,3,army.march,id=25 n=37 target=1
+ordinary_all,6201602,1,column.escort,id=22 have=9 add=14 march=30 guns=3 left=12
+ordinary_all,6201602,1,column.spare,id=22 have=9 add=14 guard=12 guns=3 left=12
+ordinary_all,6210836,1,army.march,id=22 n=23 target=2
+ordinary_all,6274106,3,dispatch.release,"id=31 task=raid why=home at=87,53 n=18"
+ordinary_all,6382178,1,army.raid,"sent=27 enemy=2 town=99,83 pool=2 guns=1"
+ordinary_all,6638336,3,army.push,"sent=32 enemy=1 at=59,91 town=true own=219251 army=2025 towers=118956 cit=165/17 epoch=4/4 guns=0"
+ordinary_all,6644150,2,army.raid,"sent=14 enemy=1 town=86,78 pool=2 guns=0"
+ordinary_all,6683480,3,dispatch.release,"id=35 task=push why=home at=54,93 n=32"
+ordinary_all,6696818,3,strategy.cancel,id=33 have=31 need=12 why=home
+ordinary_all,6731702,3,army.raid,"sent=38 enemy=2 town=87,53 pool=2 guns=1"
+ordinary_all,6818570,2,army.raid,"sent=26 enemy=1 town=86,78 pool=2 guns=0"
+ordinary_all,6843878,1,army.raid,"sent=14 enemy=2 town=99,83 pool=2 guns=0"
+ordinary_all,6883208,2,dispatch.release,"id=44 task=raid why=home at=90,87 n=26"
+ordinary_all,6966998,1,army.raid,"sent=24 enemy=2 town=99,83 pool=2 guns=0"
+ordinary_all,7090118,1,army.raid,"sent=28 enemy=2 town=99,83 pool=2 guns=0"
+ordinary_all,7105850,2,army.raid,"sent=17 enemy=1 town=99,106 pool=2 guns=0"
+ordinary_all,7119872,1,dispatch.release,"id=36 task=raid why=home at=99,83 n=27"
+ordinary_all,7136972,3,army.raid,"sent=16 enemy=2 town=87,53 pool=2 guns=0"
+ordinary_all,7143128,3,army.march,id=37 n=37 target=1
+ordinary_all,7295660,2,army.raid,"sent=18 enemy=1 town=99,106 pool=2 guns=0"
+ordinary_all,7337042,3,army.raid,"sent=15 enemy=1 town=59,91 pool=2 guns=0"
+ordinary_all,7490942,3,army.raid,"sent=15 enemy=1 town=59,91 pool=2 guns=0"
+ordinary_all,7500860,2,army.raid,"sent=18 enemy=1 town=99,106 pool=2 guns=0"
+ordinary_all,7642448,2,column.spare,id=40 have=16 add=6 guard=12 guns=4 left=14
+ordinary_all,7643474,2,army.march,id=40 n=22 target=3
+ordinary_all,7654760,2,army.raid,"sent=17 enemy=1 town=98,92 pool=2 guns=0"
+ordinary_all,8047034,3,column.spare,id=40 have=20 add=10 guard=12 guns=3 left=22
+ordinary_all,8048060,3,army.march,id=40 n=30 target=1
