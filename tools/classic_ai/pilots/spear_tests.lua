@@ -341,6 +341,14 @@ view.epoch, view.era = 1, ERA.stone
 assert(mine().id == 7, "inactive mines only in Prehistoric")
 rm.centres[2].active = true
 assert(mine().id == 8)
+-- In one cluster the first legal mine has a longer haul. Check
+-- delivery distance for the other deposits in the cluster too.
+records[7].x = 83
+rm.centres = {{active=true, u={7,8}}}
+assert(mine().id == 8)
+blocked = true
+assert(mine().id == 7)
+blocked = false
 view.epoch, view.era = 2, ERA.copper
 assert(mine().id == 7, "ordinary selection resumes in Copper")
 view.epoch, view.era, records[8].x, records[7].amount = 0, ERA.prehistoric, 103, 0

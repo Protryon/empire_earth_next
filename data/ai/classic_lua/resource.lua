@@ -998,6 +998,7 @@ function M.find_resource_target(view, memory, r, unit, backwards, claim_pass)
     -- During the spear opening keep the first miners near a working drop
     -- site. Prefer the shortest delivery trip among safe, claimed mines.
     local prefer_drop = memory.spears and view.era <= ERA.stone and r == "iron" and unit and claim_pass
+    local dispatch = require("classic_lua.dispatch")
     local closest, distance
     local n = #rm.centres
     for k = 1, n do
@@ -1010,9 +1011,9 @@ function M.find_resource_target(view, memory, r, unit, backwards, claim_pass)
             for _, id in ipairs(c.u) do
                 local u = M.unit(id)
                 if u and u.kind == r and (u.amount or 0) > 0 and has_room(memory, u)
-                        and require("classic_lua.dispatch").mine_ready(memory, u)
+                        and dispatch.mine_ready(memory, u)
                         and M.travel_clear(memory, unit, u, "gather")
-                        and not require("classic_lua.dispatch").mining_risk(memory, u)
+                        and not dispatch.mining_risk(memory, u)
                         and not M.danger_at(memory, u.x, u.y)
                         and (not claim_pass or M.in_claim(view, memory, u.x, u.y))
                         and (not unit or ai.reach(unit.x, unit.y, u.x, u.y)) then
