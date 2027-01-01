@@ -411,7 +411,15 @@ function M.landing_step(L, opts)
                 L.unloading[ship] = u
                 if u.left and count < u.left then u.last = now end
                 u.left = count
-                if not u.last or acts.action[k] ~= "unload" or now - u.last >= 6000 then
+                -- Sailing to an unloading point appears as "move".
+                -- Replacing that leg every second can keep the ship
+                -- oscillating along a full coast with everyone inside.
+                local action = acts.action[k]
+                if action == "move" and u.x and cols.x[k] then
+                    local range = d2(cols.x[k],cols.y[k],u.x,u.y)
+                    if range < u.best then u.best, u.last = range, now end
+                end
+                if not u.last or (action ~= "unload" and action ~= "move") or now - u.last >= 6000 then
                     u.tries, u.last = u.tries + 1, now
                     local ux, uy = L.site_x, L.site_y
                     if u.tries > 2 then
@@ -420,7 +428,9 @@ function M.landing_step(L, opts)
                             {sea = L.sea, land = land ~= 0 and land or nil, max = 8})
                         if x then ux, uy = x, y end
                     end
-                    ai.unload(ship, unload_point(ux, uy, L.sea, land))
+                    u.x, u.y = unload_point(ux, uy, L.sea, land)
+                    u.best = cols.x[k] and d2(cols.x[k],cols.y[k],u.x,u.y) or 0
+                    ai.unload(ship, u.x, u.y)
                     if u.tries > 1 then L.retries = (L.retries or 0) + 1 end
                 end
             elseif aboard > 0 and L.unloading[ship] then
