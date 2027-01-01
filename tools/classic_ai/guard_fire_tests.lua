@@ -228,11 +228,11 @@ units[101].x = 74
 add(102, enemy, 1, 48, 300)
 step(false)
 assert(orders[1] == 102 or orders[2] == 102)
--- At home the ranged defender can shoot into cover.
+-- At home both defenders keep their ordinary target choices.
 pursuit()
 units[1].x, units[2].x, units[101].x, units[12].x = 61, 61, 66, 72
 step(false)
-assert(orders[1] == 101 and not orders[2])
+assert(orders[1] == 101 and orders[2] == 101)
 -- A forward post has its own protection radius. The group is
 -- exactly one move from that post and farther from the town.
 pursuit()
