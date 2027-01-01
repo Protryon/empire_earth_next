@@ -82,6 +82,37 @@ local safe = unit(9,"resource",0,47,57)
 safe.kind, gold.kind, safe.amount, gold.amount = "gold", "gold", 500, 500
 R.state(m).centres = {{active=true,u={8,9}}}
 
+-- Two neighbors can be in the same resource center on opposite
+-- sides of a claim, danger circle or a disconnected strip of land.
+do
+    local outer = unit(801,"resource",0,76,50)
+    local inner = unit(802,"resource",0,74,50)
+    outer.kind, inner.kind, outer.amount, inner.amount = "iron", "iron", 500, 500
+    local state = {town_x=50, town_y=50, t={personality={},behavior={mining_limit=6}}}
+    local rm = R.state(state)
+    rm.centres = {{active=true,u={outer.id,inner.id}}}
+    R.begin_step(view)
+    local function pick()
+        return R.find_resource_target(view,state,"iron",w,false)
+    end
+    assert(pick()==outer, "keep the original order when both sites qualify")
+    local reach = ai.reach
+    ai.reach = function(_,_,x) return x~=outer.x end
+    assert(pick()==inner, "an unreachable mine hid its neighbor")
+    ai.reach = reach
+    rm.danger = {{x=86,y=50}}
+    assert(pick()==inner, "a dangerous mine hid its neighbor")
+    rm.danger = nil
+    state.t.personality.claim_range = true
+    assert(pick()==inner, "a mine outside the claim hid its neighbor")
+    ai.reach = function(_,_,x) return x~=inner.x end
+    assert(pick()==outer, "search outside the claim when its jobs are inaccessible")
+    ai.reach = reach
+    rm.danger = {{x=84,y=50}}
+    assert(not pick(), "reject both dangerous sites")
+    scans = 0
+end
+
 -- A dangerous approach to the first mine cannot hide a second job.
 seen = {4}
 tick(0)

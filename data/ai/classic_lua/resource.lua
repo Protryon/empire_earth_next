@@ -998,6 +998,7 @@ function M.find_resource_target(view, memory, r, unit, backwards, claim_pass)
     -- During the spear opening keep the first miners near a working drop
     -- site. Prefer the shortest delivery trip among safe, claimed mines.
     local prefer_drop = memory.spears and view.era <= ERA.stone and r == "iron" and unit and claim_pass
+    local dispatch = require("classic_lua.dispatch")
     local closest, distance
     local n = #rm.centres
     for k = 1, n do
@@ -1005,27 +1006,23 @@ function M.find_resource_target(view, memory, r, unit, backwards, claim_pass)
         -- A mine found by the home scout may still be inactive. Only
         -- relax that requirement inside the claim, before Stone.
         if c.active or (prefer_drop and view.era == ERA.prehistoric) then
-            local u
-            -- a unit with room (the first with room, else the first)
+            -- Neighboring deposits can sit on different sides of a
+            -- claim or danger zone. Test each job before choosing it.
             for _, id in ipairs(c.u) do
-                local v = M.unit(id)
-                if v ~= nil and v.kind == r and (v.amount or 0) > 0 then
-                    if has_room(memory, v) and require("classic_lua.dispatch").mine_ready(memory, v)
-                            and M.travel_clear(memory, unit, v, "gather") then
-                        u = v
-                        break
-                    end
-                end
-            end
-            if u ~= nil and not require("classic_lua.dispatch").mining_risk(memory, u)
-                and not M.danger_at(memory, u.x, u.y)
-                and (not claim_pass or M.in_claim(view, memory, u.x, u.y))
-                and (unit == nil or ai.reach(unit.x, unit.y, u.x, u.y)) then
-                if not prefer_drop then return u end
-                for _, d in ipairs(M.drops(false)) do
-                    local dd = d2(d.x, d.y, u.x, u.y)
-                    if d.built and (not distance or dd < distance) then
-                        closest, distance = u, dd
+                local u = M.unit(id)
+                if u and u.kind == r and (u.amount or 0) > 0 and has_room(memory, u)
+                        and dispatch.mine_ready(memory, u)
+                        and M.travel_clear(memory, unit, u, "gather")
+                        and not dispatch.mining_risk(memory, u)
+                        and not M.danger_at(memory, u.x, u.y)
+                        and (not claim_pass or M.in_claim(view, memory, u.x, u.y))
+                        and (not unit or ai.reach(unit.x, unit.y, u.x, u.y)) then
+                    if not prefer_drop then return u end
+                    for _, d in ipairs(M.drops(false)) do
+                        local dd = d2(d.x, d.y, u.x, u.y)
+                        if d.built and (not distance or dd < distance) then
+                            closest, distance = u, dd
+                        end
                     end
                 end
             end

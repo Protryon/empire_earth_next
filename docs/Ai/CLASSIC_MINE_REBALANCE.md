@@ -179,3 +179,27 @@ a mine per worker and policy. Those workers can differ across arms.
 [Town comparisons](results/classic_pace_miners_summary.csv) ·
 [Seven seats, workers](results/classic_pace_miners_clean_deliveries.csv) ·
 [Seven seats, towns](results/classic_pace_miners_clean_summary.csv)
+
+## Check each deposit in a resource center
+
+An assignment could skip a usable neighbor. The old search stopped
+inside the first center as soon as one deposit had room and passed
+the approach checks. It then tested enemy influence, recent danger,
+claim membership and land connectivity. A rejection skipped the
+rest of that center. The land job count already checked each deposit.
+
+`418145b31e` and `4f01ae2c84` apply the complete eligibility test to
+each candidate. Keep the first legal job in the usual order. During
+the spear opening, compare the trip to storage for every legal iron
+deposit within the claim, including two in one center. Construction,
+dispatch, job ceilings and the mining limit stay the same.
+
+The [dispatch regression](../../tools/classic_ai/dispatch_tests.lua)
+puts two iron deposits two tiles apart and makes the first unreachable.
+It failed on the older search. It also checks a danger circle that
+includes one deposit, a circle that includes both, the edge of a claim,
+and the fallback outside the claim. The [spear opening
+test](../../tools/classic_ai/pilots/spear_tests.lua) checks a shorter
+trip to storage in the same cluster. These are correctness checks.
+There is no estimate of a win rate change or evidence that this caused
+Blue's losses in game eight.
