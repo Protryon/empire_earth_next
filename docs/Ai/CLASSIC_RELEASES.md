@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Defended mines, war rafts and artillery](CLASSIC_RELEASE_BATTERIES.md#result-on-the-frozen-maps) | `a2c3e6b0c6` | 160 games on 32 fresh maps. Against `3098eb7f38` the release won 35, lost 20 and left nine open. Nine maps ahead, none behind. Median +2,725 metal and +28 land workers. | Keep the release. Review unsupported attacks and the cost of reaching Copper. |
 | [Separate hunting from combat in the food report](CLASSIC_GAME_8_FOOD.md#reading-old-and-new-logs) | `443b23ded5` | A citizen attacking another army used to count as a hunter. New logs include `hunt_attack` for attacks on animals. | Reporting only. Compare gathering jobs with the old format as documented. |
 | [Leave time after a long search for a dock](CLASSIC_TURN_BUDGET.md#the-long-coast-on-60920) | `7df5557970` | Stop after a site if the turn has used over 78% of its instructions. The three replays on 60920 completed without errors and reproduced all 78,173 commands. | Default. The interrupted map stays outside the original comparison. |
 | [Move the crew of a shelled mine to an existing tower](CLASSIC_MINE_SHELTER.md) | `70bff049b3` | Five-minute crew deaths fell from 48 to 11 across 20 changed replays. Deliveries excluding wood fell from 1,553 to 455. At ten minutes the towns had delivered about the same metal overall in the 19 complete pairs. | Default from Copper outside Deathmatch. Fresh comparison running. |
