@@ -119,6 +119,50 @@ assert(not pay(view, memory, 1) and not view.coast_price)
 reset()
 stock.iron, view.income.iron = 25, 0
 assert(not pay(view, memory, 1) and not view.coast_price)
+-- 64022. An enemy raft can raid the fishing boats while the land
+-- army is rebuilding. Keep the normal price and the one-ship limit.
+do
+    local units, seen, unit, can_hurt, tile = ai.units, ai.seen, ai.unit, ai.can_hurt, ai.tile
+    local visible, hit, water, nearby = true, true, 4, true
+    function ai.units(q)
+        if q.category ~= "boat" then return units(q) end
+        assert(q.near[1]==71 and q.near[2]==16 and q.near[3]==12)
+        return nearby and {100} or {}
+    end
+    function ai.seen(q)
+        assert(q.armed and q.enemy and q.category=="ship")
+        return visible and {99} or {}
+    end
+    function ai.unit(id)
+        if id==99 then return {x=71,y=16,type="warship"} end
+        if id==100 then return {x=65,y=13,type="boat"} end
+    end
+    function ai.can_hurt(a, b) return a=="warship" and b=="boat" and hit end
+    function ai.tile(x) return {sea=x==71 and 4 or water} end
+    reset()
+    view.army_count, view.threat_strength, memory.dispatch.alert = 1, 800, 2000
+    visible=false
+    assert(not pay(view,memory,1))
+    visible, nearby=true,false
+    assert(not pay(view,memory,1))
+    nearby, hit=true,false
+    assert(not pay(view,memory,1))
+    hit, water=true,7
+    assert(not pay(view,memory,1))
+    water=4
+    stock.wood=55
+    assert(not pay(view,memory,1) and view.coast_price and count==0)
+    local civ = memory.civ
+    memory.civ, view.coast_price = {advancing=true}, nil
+    assert(not pay(view,memory,1) and not view.coast_price and count==0)
+    stock.wood=175
+    view.coast_price=nil
+    assert(pay(view,memory,1) and count==1 and stock.wood==50 and stock.iron==65)
+    memory.civ=civ
+    assert(not pay(view,memory,1) and waiting.n==0)
+    ai.units, ai.seen, ai.unit, ai.can_hurt, ai.tile = units, seen, unit, can_hurt, tile
+end
+
 -- The regular producer path handles payments and waiting counts.
 -- Warships can still launch at either dock.
 local start = closure(pay, "start_production")

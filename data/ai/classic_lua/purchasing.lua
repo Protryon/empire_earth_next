@@ -2215,6 +2215,26 @@ local function report_hiring(view, memory, sample, jobs, training, pending, room
         due, sample.room - room, D.home_under_attack(memory) and 1 or 0, why))
 end
 
+-- At a working fishery the first armed ship can itself be the
+-- defense. Check ships in sight, on the boats' own water, that
+-- could actually hit a boat. Do not react to a distant sighting.
+function P.fishery_attacker()
+    if not ai.seen then return end
+    for _, id in ipairs(ai.seen{enemy=true, armed=true, category="ship", limit=12}) do
+        local ship = ai.unit(id)
+        if ship then
+            local boats = ai.units{category="boat", near={ship.x, ship.y, 12}, limit=4}
+            for _, uid in ipairs(boats) do
+                local boat = ai.unit(uid)
+                if boat and ai.can_hurt(ship.type, boat.type) then
+                    local a, b = ai.tile(ship.x, ship.y), ai.tile(boat.x, boat.y)
+                    if a and b and a.sea and a.sea > 0 and b.sea == a.sea then return id end
+                end
+            end
+        end
+    end
+end
+
 -- An exploration order can wait behind the army until the fishery
 -- is gone. Give one war raft priority after workers and home defense.
 -- A partial reserve lives only on this view. Recheck the dock, fleet,
@@ -2222,9 +2242,13 @@ end
 local function first_raft(view, memory, room)
     local plan = memory.spears
     if view.era ~= ERA.stone or not plan or plan.paid_raft or room < 1
-            or (view.boats or 0) < 4 or view.army_count < 8 or view.threat_strength > 0
-            or not U.hire_for_jobs(memory) or D.home_under_attack(memory) then return end
+            or (view.boats or 0) < 4 or not U.hire_for_jobs(memory) then return end
     if #ai.units{category="ship", limit=1} > 0 or U.in_production(view, WAR_RAFT) then return end
+    local attacker
+    if view.army_count < 8 or view.threat_strength > 0 or D.home_under_attack(memory) then
+        attacker = P.fishery_attacker()
+        if not attacker then return end
+    end
     local tech = U.class_tech(view, WAR_RAFT)
     if not tech or not tech.producible or tech.obsolete then return end
     local dock
@@ -2235,12 +2259,16 @@ local function first_raft(view, memory, room)
     local price = U.cost(WAR_RAFT)
     local ok, why = P.can_afford(view, memory, price, 1, WAR_RAFT)
     if not ok then
+        -- A paid advance clears rs.pending while the town is still
+        -- working on Copper. Buy a ready ship, but don't tie up
+        -- resources for a Stone order that will expire on arrival.
+        if attacker and memory.civ and memory.civ.advancing then return end
         if (why == "wood" or why == "iron") and not (memory.rs and memory.rs.pending)
                 and P.reserve_deadline(view, price) <= 240 then
             view.coast_price = price
             if not plan.raft_due then
-                print(string.format("classic_lua raft.reserve army=%d boats=%d iron=%d wood=%d",
-                    view.army_count, view.boats, view.stock.iron, view.stock.wood))
+                print(string.format("classic_lua raft.reserve army=%d boats=%d iron=%d wood=%d raider=%d",
+                    view.army_count, view.boats, view.stock.iron, view.stock.wood, attacker or 0))
                 plan.raft_due = true
             end
         end
@@ -2255,8 +2283,8 @@ local function first_raft(view, memory, room)
     if start_production(view, memory, order or {class=WAR_RAFT}, 1, false, "fishery") == 1 then
         if order then order.n = order.n - 1 end
         plan.paid_raft = view.time
-        print(string.format("classic_lua raft.train army=%d boats=%d iron=%d wood=%d",
-            view.army_count, view.boats, view.stock.iron, view.stock.wood))
+        print(string.format("classic_lua raft.train army=%d boats=%d iron=%d wood=%d raider=%d",
+            view.army_count, view.boats, view.stock.iron, view.stock.wood, attacker or 0))
         return true
     end
 end
