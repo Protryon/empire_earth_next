@@ -1262,10 +1262,10 @@ local function recall_guard(g, view, recs, cands, cx, cy)
     -- for tower cover removes protected enemies from the candidate list.
     if g.task ~= "defend" or near(cx, cy, g.x, g.y, M.LEG)
             or near(cx, cy, view.town_x, view.town_y, M.LEG) then return false end
+    if not guard_targets(g, recs, cands, view) then return false end
     for _, c in ipairs(cands) do
         if near(c.u.x, c.u.y, g.x, g.y, 6) then return false end
     end
-    if not guard_targets(g, recs, cands, view) then return false end
     if g.state == "fighting" then g.way_t = 0 end
     g.aims = {}
     local ids = move(g, cx, cy, g.x, g.y, true)
