@@ -1180,6 +1180,27 @@ function P.can_train_priest(view, name)
         and not U.in_production(view, "priest") and not U.in_production(view, "emissary")
 end
 
+-- Prefer docks with no visible warship nearby. Keep the normal
+-- production options when every dock is under pressure.
+function P.fishing_docks(view, plan, docks)
+    local clear, first = {}, nil
+    for _, dock in ipairs(docks) do
+        if #ai.seen{enemy=true, armed=true, category="ship", near={dock.x,dock.y,14}, limit=1} > 0 then
+            first = first or dock
+        else
+            clear[#clear+1] = dock
+        end
+    end
+    -- This count only limits log messages. Recheck visibility on each purchase.
+    local blocked = #docks - #clear
+    if (plan.blocked_docks or 0) ~= blocked then
+        plan.blocked_docks = blocked
+        print(string.format("classic_lua launch.docks blocked=%d clear=%d first=%d boats=%d",
+            blocked, #clear, first and first.id or 0, view.boats or 0))
+    end
+    return #clear > 0 and clear or docks
+end
+
 -- StartProduction: the request's units round robin at the least busy built producers (ai.train one at a time);
 -- -> how many were started
 local function start_production(view, memory, q, count, idle_only, reason)
@@ -1188,6 +1209,10 @@ local function start_production(view, memory, q, count, idle_only, reason)
         count = math.min(count, 1)
     end
     local units = U.producers(view, q.class, true)
+    if #units > 1 and memory.spears and not memory.t.deathmatch and view.era >= ERA.stone and view.era <= ERA.bronze
+            and q.class == T.boat(view) then
+        units = P.fishing_docks(view, memory.spears, units)
+    end
     if #units == 0 then
         return 0
     end

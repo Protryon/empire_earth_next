@@ -4,14 +4,14 @@ local P = require("classic_lua.purchasing")
 local U = require("classic_lua.units")
 local R = require("classic_lua.resource")
 local ERA = require("lib.era")
-local function purchase()
+local function closure(fn, name)
     for i = 1, math.huge do
-        local k, v = debug.getupvalue(P.train_units, i)
-        assert(k, "missing fishery purchase")
-        if k == "first_raft" then return v end
+        local k, v = debug.getupvalue(fn, i)
+        assert(k, "missing " .. name)
+        if k == name then return v end
     end
 end
-local pay = purchase()
+local pay = closure(P.train_units, "first_raft")
 local name = "s02_stone_frigate_war_raft"
 local view, memory, price, waiting, ship, available, dock, train, count, stock
 ai = {
@@ -119,4 +119,56 @@ assert(not pay(view, memory, 1) and not view.coast_price)
 reset()
 stock.iron, view.income.iron = 25, 0
 assert(not pay(view, memory, 1) and not view.coast_price)
+-- The regular producer path handles payments and waiting counts.
+-- Warships can still launch at either dock.
+local start = closure(pay, "start_production")
+local T = require("classic_lua.tune")
+local danger, paid, probes = {}, {}, 0
+ai.seen = function(q)
+    assert(q.enemy and q.armed and q.category == "ship" and q.limit == 1)
+    assert(q.near[2] == 12 and q.near[3] == 14)
+    probes = probes + 1
+    return danger[q.near[1]] and {230} or {}
+end
+U.producers = function()
+    return {{id=47, x=81, y=12, queue=1}, {id=42, x=8, y=12, queue=0}}
+end
+ai.train = function(id, class, n)
+    assert(n == 1)
+    paid[#paid+1] = id
+    return "ok", "none", 1
+end
+for _, era in ipairs({ERA.stone, ERA.copper, ERA.bronze}) do
+    reset()
+    view.era = era
+    local boat = T.boat(view)
+    local order, um = {class=boat, n=4}, U.state(memory)
+    um.waiting[boat] = 4
+    danger, paid, probes = {[8]=true, [81]=true}, {}, 0
+    assert(start(view, memory, order, 1, false) == 1 and paid[1] == 42)
+    assert(um.waiting[boat] == 3 and view.receipts.ordinary == 1)
+    assert(start(view, memory, waiting, 1, true) == 1 and paid[2] == 42 and probes == 2)
+    danger[81] = nil
+    assert(start(view, memory, order, 1, true) == 0)
+    assert(um.waiting[boat] == 3 and view.receipts.ordinary == 1)
+    assert(start(view, memory, order, 2, false) == 2 and paid[3] == 47 and paid[4] == 47)
+    assert(um.waiting[boat] == 1 and view.receipts.ordinary == 3)
+    danger[8] = nil
+    assert(start(view, memory, order, 1, true) == 1 and paid[5] == 42)
+    assert(um.waiting[boat] == 0 and view.receipts.ordinary == 4)
+end
+for _, case in ipairs({"deathmatch", "later", "other"}) do
+    reset()
+    if case == "deathmatch" then memory.t.deathmatch = true
+    elseif case == "later" then view.era = ERA.dark
+    else memory.spears = nil end
+    danger, paid, probes = {[8]=true, [81]=true}, {}, 0
+    assert(start(view, memory, {class=T.boat(view)}, 1, false) == 1)
+    assert(probes == 0 and paid[1] == 42)
+end
+reset()
+danger, paid, probes = {[8]=true}, {}, 0
+U.producers = function() return {{id=42, x=8, y=12, queue=0}} end
+assert(start(view, memory, {class=T.boat(view)}, 1, false) == 1)
+assert(paid[1] == 42 and probes == 0)
 print("Classic fishery purchase checks passed")
