@@ -59,7 +59,7 @@ when there is only one dock or all docks are threatened.
 [Results](results/classic_pace_docks_result.csv) ·
 [Map scores](results/classic_pace_docks_maps.csv) ·
 [Estimates](results/classic_pace_docks_effect.csv) ·
-[Paired seats](results/classic_pace_docks_seats.csv) ·
+[Paired seats](results/classic_pace_docks_matched.csv) ·
 [Common samples](results/classic_pace_docks_samples.csv) ·
 [Open games](results/classic_pace_docks_open.csv) ·
 [First changes](results/classic_pace_docks_change.csv)
@@ -69,3 +69,49 @@ when there is only one dock or all docks are threatened.
 [Fleet totals](results/classic_pace_docks_harbor.csv) ·
 [Paid boats](results/classic_pace_docks_payments.csv) ·
 [Losses and previous deliveries](results/classic_pace_docks_victims.csv)
+
+## Keep the purchase, change the launch site
+
+The second trial (`2871899ef6`) keeps the regular queue when all
+sites are threatened. Otherwise, choose among docks without a visible
+armed ship within 14 tiles. The rule applies only to fishing boats in
+Stone through Bronze outside deathmatch. Look again when the next
+order comes due. No permanent danger map or waiting period.
+
+Replay all 21 seats with a different order in the first trial through
+minute 90 against the original mirror. The 27 other seats are outside
+this replay. The first two rows use the original grouping. Six of the
+14 without a clear dock at first could switch on a later purchase.
+
+| First trial | Seats | Changed | Orders | Sunk | Sunk before delivering | Fishing food |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Could change docks | 7 | 7 | 205 → 207 | 82 → 65 | 13 → 2 | 49,382 → 52,960 |
+| No alternate launch | 14 | 6 | 340 → 336 | 161 → 149 | 23 → 22 | 81,325 → 80,346 |
+| Both | 21 | 13 | 545 → 543 | 243 → 214 | 36 → 24 | 130,707 → 133,306 |
+
+Each of the 13 first different orders paid for exactly one fishing
+boat at a different dock on the same tick. All eight other traces
+agreed through cutoff. In those 13 towns the mean food change was
++200 and the median +40. Seven caught more fish and six less.
+One gained 3,100, exceeding the net gain. Across all 21 the median
+was zero. Worker counts rose from 3,270 to 3,338 and army counts
+fell from 1,009 to 992. Outcomes include the whole fleet and the
+opponent's response. They cannot identify which dock produced each
+of the surviving boats.
+
+Adopt the choice of an open launch site. Treat the direct gain as
+tentative on these selected maps. The earlier win comparison tested
+a different rule. The default patch (`905ce6d825`) and a change
+to identify the alternative in the log (`e6b23606e8`) each repeated
+all seven early switches with matching commands through minute 90.
+On all seven the new report identifies the switch on the first
+different tick. An earlier version only recorded changes in the
+number of threatened docks.
+
+[Command checks](results/classic_pace_reroute_trace.csv) ·
+[Orders and losses](results/classic_pace_reroute_orders.csv) ·
+[Dock observations](results/classic_pace_reroute_signals.csv) ·
+[Lost boats](results/classic_pace_reroute_victims.csv) ·
+[Fleet and town totals](results/classic_pace_reroute_catch.csv) ·
+[Release replays](results/classic_pace_reroute_check.csv) ·
+[First switches in the new log](results/classic_pace_reroute_report.csv)
