@@ -4719,6 +4719,10 @@ function P.meet_requirements(view, memory, n)
     local list = ai.techs{epoch = view.epoch}
     local civ = CIV.state(memory)
     local first, stopped = 1, nil
+    if civ.replace_sol and not P.temple_needed(memory) then
+        -- The construction queue would immediately discard it again.
+        skip[C.temple] = true
+    end
     if civ.retry_sol and civ.sol_after then
         for i, t in ipairs(list) do
             if t.id == civ.sol_after then first = i + 1; break end

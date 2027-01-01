@@ -120,4 +120,38 @@ credits = 1
 assert(step(true) == 100)
 view.epoch, obsolete = 4, true
 assert(step() == 0 and not civ.retry_sol)
+
+-- If both planned orders are lost while someone finishes a third
+-- building, the engine's remaining count bounds the replacements.
+start()
+assert(step(true) == 200)
+docks = 0
+assert(step() == 100 and civ.replace_sol == 1)
+assert(step() == 0 and civ.replace_sol == 2)
+credits, inland = 1, true
+assert(step(true) == 250 and civ.sol_requested)
+assert(step() == 0 and #started == 1)
+
+-- A second temple would be discarded by construction. Find another
+-- building on the next review instead of ordering it again.
+start()
+local techs = ai.techs
+function ai.techs()
+    local list = techs()
+    list[1].makes = C.temple
+    return list
+end
+local find_site = B.find_site
+function B.find_site(v, m, kind)
+    if kind == C.temple then return 30, 26 end
+    return find_site(v, m, kind)
+end
+function P.temple_needed() return false end
+credits = 1
+assert(step(true) == 250)
+assert(step() == 0 and civ.retry_sol)
+assert(step(true) == 0 and civ.retry_sol)
+inland = true
+assert(step(true) == 250 and civ.sol_requested)
+assert(step() == 0 and started[1] == fort)
 print("Classic age requirement order and replacement checks passed")
