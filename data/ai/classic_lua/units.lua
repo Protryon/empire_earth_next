@@ -178,6 +178,7 @@ function M.active_lines(view, cp)
     view.guard_class = current(T.tower_class, ERA.prehistoric)
     cp.guard_class = view.guard_class
     view.boat_class = current(T.fishing_boat_class, ERA.stone)
+    view.transport_class = current(T.sea_transport_class, ERA.stone)
 end
 
 -- Expansionism replaces the settlement with a directly buildable Town

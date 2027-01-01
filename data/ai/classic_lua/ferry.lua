@@ -6,7 +6,6 @@
 -- require("classic_lua.ferry").
 --
 -- Memory: memory.ferry = {next_island = ms, trip = {L = landing, far = id, kind = r, ids = {citizens}} or nil}.
-local ERA = require("lib.era")
 local T = require("classic_lua.tune")
 local R = require("classic_lua.resource")
 local N = require("lib.navy")
@@ -35,31 +34,10 @@ function M.due(view, memory)
     return M.water_map(memory) and view.time >= state(memory).next_island
 end
 
--- ChooseTransportClass for the sea (a dock stands): the epoch's transport. DEVIATION: the airport's and space dock's
--- transports (Modern and later) are not chosen yet (the air and space stage)
-local SEA = {
-    [ERA.prehistoric] = "s02_stone_transport",
-    [ERA.stone] = "s02_stone_transport",
-    [ERA.copper] = "s03_copper_transport",
-    [ERA.bronze] = "s04_bronze_transport",
-    [ERA.dark] = "s04_bronze_transport",
-    [ERA.middle] = "s04_bronze_transport",
-    [ERA.renaissance] = "s04_bronze_transport",
-    [ERA.imperial] = "s08_imperial_transport",
-    [ERA.industrial] = "s08_imperial_transport",
-    [ERA.atomic_ww1] = "s10_atomic_age_transport",
-    [ERA.atomic_ww2] = "s10_atomic_age_transport",
-    [ERA.atomic_modern] = "s10_atomic_age_transport",
-    [ERA.digital] = "s10_atomic_age_transport",
-    [ERA.nano] = "s13_gargantua_transport",
-    [ERA.space] = "s13_gargantua_transport",
-}
-
+-- Wait for the paid upgrade, then request the hull the dock can build.
 function M.transport_class(view)
-    if #ai.units{type = C.dock} == 0 then
-        return nil
-    end
-    return SEA[view.era]
+    if #ai.units{type = C.dock} == 0 then return end
+    return view.transport_class or T.sea_transport_class(view.era)
 end
 
 -- the citizens on a ferry trip (the gatherer assignment leaves them alone)

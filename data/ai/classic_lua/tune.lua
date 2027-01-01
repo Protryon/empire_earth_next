@@ -84,6 +84,17 @@ function M.fishing_boat_class(era)
     return "s13_digital_fishing_boat"
 end
 
+-- Transport upgrades use the wood-only line at the dock. The
+-- Gargantua becomes available with the Digital upgrade.
+function M.sea_transport_class(era)
+    if era < ERA.copper then return "s02_stone_transport" end
+    if era < ERA.bronze then return "s03_copper_transport" end
+    if era < ERA.imperial then return "s04_bronze_transport" end
+    if era < ERA.atomic_ww1 then return "s08_imperial_transport" end
+    if era < ERA.digital then return "s10_atomic_age_transport" end
+    return "s13_gargantua_transport"
+end
+
 function M.guard(view)
     return view.guard_class or M.tower_class(view.era)
 end
