@@ -158,3 +158,113 @@ worker outcomes. Keep the response separate. See the
 [checks](results/classic_pace_recall_redirect_checks.csv),
 [orders](results/classic_pace_recall_redirect_decisions.csv) and
 [comparisons](results/classic_pace_recall_redirect_outcomes.csv).
+
+## Results on the independent maps
+
+Keep the guard order. Of 24 maps, 23 were usable. The
+[coastal search on 60920](CLASSIC_TURN_BUDGET.md#the-long-coast-on-60920)
+interrupted one game. Exclude all three games on that map.
+The other 69 finished without error or replay drift. There
+were **19 wins, 20 losses and seven still open** at minute 300.
+On Low starts it was 10–10 with four open. On High starts it
+was 9–10 with three open. Splitting the seats by map gave 22
+ties and one loss. Thirteen of 46 substitutions changed play
+on nine maps.
+
+### What happened at home
+
+The first changed order in every affected game was the
+cancellation of a stop on arrival. The 13 original rosters
+listed 385 soldiers at departure and the groups reported
+360 at home. Track those original rosters from the new
+defend order onward, including later assignments. Three
+groups were smaller on arrival.
+
+| First ten minutes, 13 pairs | Previous | Stay together |
+| --- | ---: | ---: |
+| Original soldiers lost | 134 | 132 |
+| Damage dealt by them | 60,124 | 84,745 |
+| Their replacement cost | 14,410 | 15,320 |
+| Cost they destroyed | 11,270 | 16,100 |
+| Their exchange | −3,140 | +780 |
+| Whole army exchange | −2,800 | −1,185 |
+| Land workers lost | 118 | 110 |
+| Opposing workers lost | 81 | 96 |
+| New land attack groups departing | 13 | 11 |
+| Troops departing in those groups | 436 | 342 |
+
+The ten-minute exchange for the whole army rose in nine of
+13 seats, by 120 at the median. Deliveries excluding wood
+rose in ten, by 136 at the median. At twenty minutes 12 pairs
+remained. A total of 682 troops had departed against 670.
+Original roster losses fell from 207 to 193 and their exchange
+rose from −4,090 to +130. Across all units exchange rose by
+6,870 in total and fell by 208 at the median. A departure here
+is the first recorded attack for a land army. It may reuse
+soldiers from a prior formation.
+
+Within ten minutes there were 16 guard intervals, including
+subsequent recalls. The median observed duration was 37 seconds.
+One group was destroyed on duty and one interval ran past the
+cutoff. In those exact periods, 23 workers died against 19 at
+the same times in the control. None was within 12 tiles of an
+assigned post in either policy. A post is a destination. Actual
+defenders can be away from it.
+
+### Where the late cost appeared
+
+The last matched samples give these changes per map, including
+unchanged ones. Exchange uses all charged military deaths. The
+short windows above and in the period tables omit deaths with
+off-map coordinates. In the first ten minutes the two measures
+agree on every change. In the last row for each seat, 300 in
+the period table means the earlier end of that pair.
+
+| Measure | Mean | Median | Higher / tied / lower |
+| --- | ---: | ---: | ---: |
+| Workers | +0.4 | 0 | 5 / 14 / 4 |
+| Combat deaths of land workers | −3.0 | 0 | 3 / 14 / 6 |
+| Army | −5.0 | 0 | 2 / 15 / 6 |
+| Gold and iron | +288 | 0 | 5 / 14 / 4 |
+| Production after stores | −788 | 0 | 2 / 14 / 7 |
+| Exchange | −1,174 | 0 | 3 / 14 / 6 |
+| Exchange adjusted for production after stores | −1,058 | 0 | 4 / 14 / 5 |
+
+Raw exchange gained 1,615 in the first ten minutes and lost
+55,635 thereafter across all substitutions. Both seats of 60924
+together contributed −48,265 of the overall −54,020. Removing
+that map leaves −131 per map. It was also the only map with a
+net change of result, a loss and an open game.
+
+On 60924, seat 1 held its first group for 36.9 seconds in
+minute 131. Thirty minutes later its cumulative on-map exchange
+was still 2,620 better. In the following ten minutes, the
+previous player lost 13 military units and the changed player
+lost 99. Musketeers killed 63 of the latter. Three groups of
+30 departed. Group 85 set out at minute 162 for (25,49) and
+returned with three. Group 87 set out for the same place at
+minute 167, then group 91 for (35,44) at minute 170.
+That interval alone cost 9,370 in relative raw exchange.
+Treat repeated assaults after heavy losses as a separate
+question. The late divergence cannot identify the original
+guard order as the cause.
+
+[All games](results/classic_pace_home_guard_games.csv) ·
+[Scores](results/classic_pace_home_guard_result.csv) ·
+[Maps](results/classic_pace_home_guard_maps.csv) ·
+[Open games](results/classic_pace_home_guard_open.csv) ·
+[Effects](results/classic_pace_home_guard_effect.csv) ·
+[Seat changes](results/classic_pace_home_guard_seats.csv) ·
+[Samples](results/classic_pace_home_guard_samples.csv) ·
+[First differences](results/classic_pace_home_guard_change.csv) ·
+[Original rosters](results/classic_pace_home_guard_armies.csv) ·
+[Order sequence](results/classic_pace_home_guard_orders.csv) ·
+[Departures](results/classic_pace_home_guard_march.csv) ·
+[Guard intervals](results/classic_pace_home_guard_posts.csv) ·
+[Worker deaths](results/classic_pace_home_guard_workers.csv) ·
+[Both armies](results/classic_pace_home_guard_periods.csv) ·
+[Loss audit](results/classic_pace_home_guard_loss.csv) ·
+[Killers and costs](results/classic_pace_home_guard_cost.csv) ·
+[Worker jobs](results/classic_pace_home_guard_jobs.csv) ·
+[60924 by period](results/classic_pace_home_guard_coast.csv) ·
+[60924 decisions](results/classic_pace_home_guard_turns.csv)
