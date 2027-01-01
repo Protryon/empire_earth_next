@@ -437,6 +437,11 @@ pub trait Host {
     fn group_release(&mut self, group: GroupRef, sim_world: &mut crate::World);
     /// `player->mPendingGroups.push_back(group)` (the player takes the body's reference)
     fn pending_push(&mut self, player: Option<PlayerHandle>, group: GroupRef, sim_world: &mut crate::World);
+    /// The heading of a Shift order's leg: from where the group's waiting
+    /// orders end to `to`. None when nobody waits or the leg has no length.
+    fn queued_heading(&mut self, _group: GroupRef, _to: [f32; 2], _sim_world: &crate::World) -> Option<f32> {
+        None
+    }
     /// `EEActiveGroup::KeepMobileUnits`
     fn group_keep_mobile(&mut self, group: GroupRef, sim_world: &mut crate::World);
     /// Set the action even when allocation failed. Only a successful

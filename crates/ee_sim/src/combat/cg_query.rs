@@ -599,6 +599,9 @@ pub(crate) fn cgq_in_reach(
     })
 }
 
+/// The path attempts after which a unit gives its target up.
+pub(crate) const MAX_REACH_ATTEMPTS: u32 = 25;
+
 /// A path search can change the target's complex unit, the attacker's
 /// ignore list and the goal counters. Keep the original target for CBQR.
 #[derive(Clone, Copy)]
@@ -641,8 +644,11 @@ impl crate::units::goal_obj::GoalMutation for (ReachCheck, Option<super::world::
             record(w, CapturedRead::Extra(ExtraRead::AttackReachable), destination, path.reachable, extra);
         }
         let attempts = super::goal_objects::GoalRecord::in_world(w, goal).attempts as u32;
-        let reachable = route.is_some_and(|path| path.reachable) && attempts <= 25;
-        if !reachable {
+        let found = route.is_some_and(|path| path.reachable);
+        let reachable = found && attempts <= MAX_REACH_ATTEMPTS;
+        // With a way to the target, only other attackers are in the way. A
+        // player's order then looks for a gap (`UnitStep::retry_attack`).
+        if !(reachable || found && super::goal_attack::obeys_attack_order(w, unit, goal)) {
             let complex =
                 super::reads::stored_complex(w, target).unwrap_or_else(|| crate::units::rec::complex_of(w, target));
             if complex.is_some() && !super::world::is_target_ignored(w, unit, complex, true) {

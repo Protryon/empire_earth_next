@@ -292,6 +292,7 @@ impl AgHost for Mock {
                     position: s.location,
                     max_velocity: s.class_max_velocity,
                     inner_sphere: s.inner_sphere,
+                    range: 0.,
                 }
             })
             .collect();

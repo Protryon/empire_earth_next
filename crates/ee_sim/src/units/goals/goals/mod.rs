@@ -14,6 +14,8 @@ use crate::units::rust_goal::GoalAction;
 use crate::units::unit_queries::{UnitAddress, UnitQueries};
 use ee_base::fs::ResultCode as _;
 
+#[cfg(not(test))]
+pub(crate) use passes::drop_waiting_orders;
 #[cfg(test)]
 use passes::AfterQueue;
 #[cfg(not(test))]
@@ -279,6 +281,61 @@ impl goal_obj::GoalMutation for (u32, QueueCommand) {
     }
 }
 
+/// The number of orders that a player's plane still has to carry out once it
+/// has landed: those behind its first `done` goals. Computer players give
+/// their planes new orders, and an exploring plane keeps its own goal.
+fn orders_after_landing(world: &crate::World, unit: Option<UnitHandle>, done: usize) -> usize {
+    let Some(u) = crate::units::rec::unit_in(world, unit) else { return 0 };
+    if !u.rts.player.and_then(|id| world.player(id)).is_some_and(|p| p.is_human()) {
+        return 0;
+    }
+    let goals = u.owned_goal_queue(0).map_or(&[][..], |queue| queue.goals.as_slice());
+    let explores =
+        goals.first().is_some_and(|&g| goal_obj::goal_kind_at_in(world, g) == Some(EEUnitGoalKind::kGoalExplore));
+    if explores {
+        0
+    } else {
+        goals.len().saturating_sub(done)
+    }
+}
+
+/// Whether Shift orders behind the current one have to outlive a landing.
+pub(crate) fn waits_for_refuel(world: &crate::World, unit: Option<UnitHandle>) -> bool {
+    orders_after_landing(world, unit, 1) > 0
+}
+
+/// A held plane starts with the orders of its rally queue. Move the orders
+/// that outlived the landing there, as an order to a held plane does.
+pub(crate) struct OrdersAfterRefuel;
+
+impl RecordUpdate<Option<UnitHandle>> for OrdersAfterRefuel {
+    type Output = ();
+    fn apply(self, world: &mut crate::World, unit: Option<UnitHandle>) {
+        // The landing itself is a goal too, unless the plane has finished it.
+        let front = with_queue_in(world, unit, 0, |queue| queue.goal(0)).flatten().flatten();
+        let landing = front
+            .and_then(|goal| world.goals().get(goal))
+            .is_some_and(|goal| goal.kind == EEUnitGoalKind::kGoalLocation && !goal.b1c);
+        let done = usize::from(landing);
+        if orders_after_landing(world, unit, done) == 0 {
+            return;
+        }
+        let now = world.simulation_time_ms();
+        let Some(u) = crate::units::rec::unit_mut_in(world, unit) else { return };
+        if u.owned_goal_queue(1).is_none() {
+            return;
+        }
+        let Some(queue) = u.owned_goal_queue_mut(0) else { return };
+        let orders = queue.goals.split_off(done);
+        let Some(rally) = u.owned_goal_queue_mut(1) else { return };
+        rally.goals.extend(orders);
+        rally.add_time(1, now);
+        if let Some(unit) = unit {
+            refresh_both_in(world, unit);
+        }
+    }
+}
+
 /// EEMIncrementRallyTimer only starts or extends timers on occupied queues. One the airport does not have is skipped.
 pub(crate) fn extend_rally_timer(world: &mut crate::World, airport: impl crate::ids::UnitHandleKey, index: usize) {
     let now = world.simulation_time_ms();
@@ -344,15 +401,19 @@ pub(super) fn queue_and_refresh<U: super::unit_queries::UnitAddress>(
     // Move the earlier orders into the main queue, in click order, before
     // appending this one. Popping skips invalid sites and releases their
     // holders. Each build goal takes over one live site reference.
+    let mut waiting_worker = None;
     if entry.index == 0 {
         if let Some(worker) = source.unit.handle(sim_world).filter(|&u| {
-            sim_world.units().get_by_handle(u).is_some_and(|u| {
-                u.complex.has_shift_queued_build
-                    && !u.complex.citizen_build_queue.is_empty()
-                    && u.owned_goal_queue(0).is_some()
-            })
+            sim_world
+                .units()
+                .get_by_handle(u)
+                .is_some_and(|u| !u.complex.citizen_build_queue.is_empty() && u.owned_goal_queue(0).is_some())
         }) {
             use super::{cu_world, step::StepUnit};
+            // The worker has not taken its first site yet when this order
+            // arrives in the same turn. It then has to be sent there.
+            waiting_worker =
+                with_queue_in(sim_world, worker, 0, EeUnitsGoalQueue::is_empty).filter(|&idle| idle).map(|_| worker);
             while let Some(site) = cu_world::drain_build_targets(
                 owner,
                 StepUnit::Handle(Some(worker)),
@@ -365,6 +426,9 @@ pub(super) fn queue_and_refresh<U: super::unit_queries::UnitAddress>(
         }
     }
     QueuePass::append(entry, true).run(owner, source.unit, sim_world);
+    if let Some(worker) = waiting_worker {
+        QueuePass::new(0, Phase::Reselect).run(owner, worker, sim_world);
+    }
 }
 
 impl InsertGoal {

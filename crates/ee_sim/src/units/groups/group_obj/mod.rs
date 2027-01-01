@@ -858,6 +858,45 @@ pub fn requests(world: &World, g: GroupId) -> Vec<(i64, PathRequest)> {
     gr.requests.iter().map(|(&k, r)| (k, r.clone())).collect()
 }
 
+/// Where a unit will stand after its waiting orders. An order without a
+/// place of its own ends where the unit is.
+fn last_stop(world: &World, unit: UnitHandle) -> Option<([f32; 2], bool)> {
+    use crate::world::GoalKind;
+    let u = world.units().get_by_handle(unit)?;
+    let at = |unit| {
+        let u = crate::world::UnitView::from_world_handle(world, unit)?;
+        let [x, y, _] = super::unit_geom::position(&u);
+        Some([x, y])
+    };
+    // The last worksite in the citizen's own list comes after its goals.
+    let site = u.complex.citizen_build_queue.last().copied().flatten().and_then(|id| at(world.units().key_of(id)?));
+    let queue = u.owned_goal_queue(0).map_or(&[][..], |q| q.goals.as_slice());
+    let goal = queue.last().and_then(|&goal| world.goals().kind_state(goal));
+    let stop = site.or_else(|| match goal? {
+        GoalKind::Location(l) => Some([l.location[0], l.location[1]]),
+        GoalKind::AttackGround(g) => Some([g.point().x, g.point().y]),
+        GoalKind::AttackUnit(a) => at(a.target?),
+        GoalKind::Build(b) => at(b.target()?),
+        _ => None,
+    });
+    Some((stop.or_else(|| at(unit))?, stop.is_some()))
+}
+
+/// The heading from the centre of the members' last stops to `to`.
+pub(in crate::units) fn queued_heading(world: &World, group: GroupId, to: [f32; 2]) -> Option<f32> {
+    let units = &world.groups().get(group)?.units;
+    let stops = units.iter().filter_map(|&unit| last_stop(world, unit)).collect::<Vec<_>>();
+    if !stops.iter().any(|&(_, waits)| waits) {
+        return None;
+    }
+    let count = stops.len() as f32;
+    let [x, y] = stops.iter().fold([0.; 2], |sum, (at, _)| [sum[0] + at[0], sum[1] + at[1]]);
+    let from = [x / count, y / count];
+    let (dx, dy) = (to[0] - from[0], to[1] - from[1]);
+    // Ignore a second click on the same spot.
+    (dx * dx + dy * dy > 0.25).then(|| super::uu_world::heading_between([from[0], from[1], 0.], [to[0], to[1], 0.]))
+}
+
 /// Resolve the goal heading and live member geometry in the same generation.
 /// Angle notes and goal callbacks run after this edit returns.
 pub(super) struct Arrange {
@@ -914,6 +953,7 @@ impl PlayerMutation for Arrange {
                     position: super::unit_geom::position(&view),
                     max_velocity: class.map_or(0.0, |c| c.unit_class().fields.max_velocity),
                     inner_sphere: class.map_or(0.0, |c| c.unit_class().fields.inner_collision_sphere),
+                    range: view.stats().map_or(0.0, |s| s.upgrade().fields.range),
                 }
             })
             .collect();
@@ -1222,6 +1262,37 @@ fn fixed_group_slots_keep_duplicates_and_save_the_last_matching_hot_key() {
     assert_eq!(order.len(), 22);
     assert_eq!(&order[..2], &[id(5), id(7)]);
     assert_eq!((order[4], order[21]), (id(30), id(30)));
+}
+
+#[test]
+fn a_shift_leg_starts_at_the_last_waypoints_of_the_group() {
+    use crate::units::kinds::ObjectKind;
+    use crate::world::{unit::Unit, GoalKind};
+    let mut w = World::new();
+    let mut soldier = |x: f32| {
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.object_kind = ObjectKind::ComplexUnit;
+        unit.physical_model.location.m[0][3] = x;
+        let (id, handle) = w.units_mut().insert(unit, false);
+        super::goals::grow_unit_goal_queues(w.units_mut().get_mut(id).unwrap(), 1);
+        (id, handle)
+    };
+    let units = [soldier(0.), soldier(2.)];
+    let g = w.groups_mut().alloc(Group { units: units.map(|u| u.1).to_vec(), ..Default::default() });
+    // A group without orders starts where it stands: the click's own facing is right.
+    assert_eq!(queued_heading(&w, g, [1., 10.]), None);
+    for ((id, _), x) in units.into_iter().zip([9., 11.]) {
+        let goal = super::goal_obj::goal_new_in(&mut w, EEUnitGoalKind::kGoalLocation, true, 0);
+        let stop = super::location::EeUnitsLocationGoal { location: [x, 10., 0.], ..Default::default() };
+        w.goals_mut().set_kind_state(goal, GoalKind::Location(stop));
+        w.units_mut().get_mut(id).unwrap().owned_goal_queue_mut(0).unwrap().goals.push(Some(goal));
+    }
+    let heading = |from, to| Some(super::uu_world::heading_between(from, to));
+    assert_eq!(queued_heading(&w, g, [10., 2.]), heading([10., 10., 0.], [10., 2., 0.]));
+    assert_eq!(queued_heading(&w, g, [10., 10.]), None);
+    // A member that has arrived counts with its place.
+    w.units_mut().get_mut(units[0].0).unwrap().owned_goal_queue_mut(0).unwrap().goals.clear();
+    assert_eq!(queued_heading(&w, g, [5.5, 0.]), heading([5.5, 5., 0.], [5.5, 0., 0.]));
 }
 
 #[test]

@@ -49,3 +49,4 @@ pub(crate) fn interface_passed() {
 mod tests;
 
 mod path_trace;
+mod probe;

@@ -55,6 +55,8 @@ pub struct EeUnitsAgUnit {
     pub complex: Option<UnitHandle>,
     pub player: Option<PlayerHandle>,
     pub goal_state: Option<GoalId>,
+    /// A citizen has worksites which are not in its goal queue yet.
+    pub waiting_sites: bool,
     pub container: Option<UnitHandle>,
     /// The tile, `None` off the map.
     pub tile: Option<(i32, i32)>,
@@ -107,6 +109,11 @@ impl EeUnitsAgUnit {
 }
 
 impl EeUnitsAgUnit {
+    /// Whether a Shift order has to wait. A build order leaves the worker
+    /// without a goal until its next idle action takes the first site.
+    pub(super) fn has_work(&self) -> bool {
+        self.goal_state.is_some() || self.waiting_sites
+    }
     fn has_role(&self, role: Role) -> bool {
         role.is_of(self.set_roles, self.unit_type, Some(self.category))
     }
@@ -207,7 +214,7 @@ impl FormationScan {
         }
         let (index, unit, member) = next_member(records, group, self.start, |s| s.flies() && s.container.is_some())?;
         self.start = index;
-        Some(FormationStep::Held { unit, has_goal: member.goal_state.is_some() })
+        Some(FormationStep::Held { unit, has_goal: member.has_work() })
     }
 }
 
@@ -222,12 +229,15 @@ pub struct Arrangement {
 
 /// The group's complex-unit anchor can differ from the virtual GetPosition
 /// used to rank slots, especially for simple units.
+#[derive(Clone, Copy)]
 pub struct FormationMember {
     pub unit: UnitHandle,
     pub location: [f32; 3],
     pub position: [f32; 3],
     pub max_velocity: f32,
     pub inner_sphere: f32,
+    /// The attack range, which orders a mixed group from front to rear.
+    pub range: f32,
 }
 
 /// The new location goal's arguments (`EEUGRust::NewLocation(point, b1c, forced, face, yaw, auto, group state)`).
@@ -609,7 +619,6 @@ pub(super) fn plan_from<H: AgHost + ?Sized>(h: &mut H, mut cursor: Plan, sim_wor
     let gs = orders.state;
     let task = orders.task;
     let goal = gs.goal;
-    let queued = gs.queued != 0;
     while let Some((u, order)) = cursor.pending.take() {
         match order {
             MemberOrder::DropOff(order) => match order {
@@ -634,18 +643,18 @@ pub(super) fn plan_from<H: AgHost + ?Sized>(h: &mut H, mut cursor: Plan, sim_wor
                     h.act(u, EEUnitActionID::kActionPrepareToMove, sim_world);
                 }
             },
-            MemberOrder::Gather { resource, tile: (x, y), current_goal, reachable } => {
+            MemberOrder::Gather { resource, tile: (x, y), current_goal, behind, reachable } => {
                 let Some(reachable) = reachable else {
                     cursor.pending = Some((u, order));
                     h.advance_plan(&mut cursor, sim_world);
                     continue;
                 };
                 if reachable {
-                    cursor.resume = Some(AfterCheck::Reachable { unit: u, resource, current_goal });
+                    cursor.resume = Some(AfterCheck::Reachable { unit: u, resource, current_goal, behind });
                 } else {
                     let point = [x as f32, y as f32, 0.0];
                     let l = h.new_location(NewLocation::plain(point, true), sim_world);
-                    if queued && current_goal.is_some() {
+                    if behind {
                         h.queue_goal(u, QueueEntry { goal: Some(l), index: 0 }, sim_world);
                     } else {
                         replace_work(h, u, Some(l), sim_world);
@@ -681,12 +690,12 @@ pub(super) fn plan_from<H: AgHost + ?Sized>(h: &mut H, mut cursor: Plan, sim_wor
             MemberOrder::Heal { location, commandable, mobile } => {
                 if commandable && h.suits(goal, u, sim_world) {
                     let c = h.clone_goal(goal, sim_world);
-                    h.set_goal(u, QueueEntry { goal: c, index: 0 }, sim_world);
+                    replace_work(h, u, c, sim_world);
                     h.act(u, EEUnitActionID::kActionTurnToFaceHealee, sim_world);
                     healing = true;
                 } else if mobile {
                     let l = h.new_location(NewLocation::plain(location, false), sim_world);
-                    h.set_goal(u, QueueEntry { goal: Some(l), index: 0 }, sim_world);
+                    replace_work(h, u, Some(l), sim_world);
                     h.act(u, EEUnitActionID::kActionPrepareToMove, sim_world);
                 }
             }
@@ -701,7 +710,7 @@ pub(super) fn plan_from<H: AgHost + ?Sized>(h: &mut H, mut cursor: Plan, sim_wor
                 } else {
                     h.clear_goals(u, 0, sim_world);
                     let c = h.clone_goal(goal, sim_world);
-                    h.set_goal(u, QueueEntry { goal: c, index: 0 }, sim_world);
+                    replace_work(h, u, c, sim_world);
                 }
                 h.act(u, EEUnitActionID::kActionFindUnexploredArea, sim_world);
                 if airport.is_some() {
@@ -715,12 +724,12 @@ pub(super) fn plan_from<H: AgHost + ?Sized>(h: &mut H, mut cursor: Plan, sim_wor
             }
             MemberOrder::Move(location) => {
                 let next = h.new_location(NewLocation::plain(location, true), sim_world);
-                h.set_goal(u, QueueEntry { goal: Some(next), index: 0 }, sim_world);
+                replace_work(h, u, Some(next), sim_world);
                 h.act(u, EEUnitActionID::kActionPrepareToMove, sim_world);
             }
             MemberOrder::Follow => {
                 let next = h.clone_goal(goal, sim_world);
-                h.set_goal(u, QueueEntry { goal: next, index: 0 }, sim_world);
+                replace_work(h, u, next, sim_world);
                 h.act(u, EEUnitActionID::kActionGetNextPatrolPoint, sim_world);
             }
         }

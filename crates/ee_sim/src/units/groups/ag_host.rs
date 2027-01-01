@@ -642,6 +642,7 @@ fn ag_unit_fields(world: &crate::World, unit: impl UnitHandleKey) -> EeUnitsAgUn
     if let Some(x) = u.complex_unit_in(world) {
         let c = x.complex_fields();
         o.goal_state = x.goal_id();
+        o.waiting_sites = !c.citizen_build_queue.is_empty();
         o.container = c.container.and_then(|id| world.units().key_of(id));
         o.power = x.power() as i32;
         o.formation_slot = x.formation_slot() as u32;

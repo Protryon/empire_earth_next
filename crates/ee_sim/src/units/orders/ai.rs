@@ -392,15 +392,23 @@ impl AiStep {
                             return Some(Effect::DropGoals);
                         }
                         Evaluation::Command(action) => {
-                            // A failed detour would otherwise enter the generic
-                            // return-to-contact decision and then go idle.
+                            // A failed detour or a crowded target would otherwise
+                            // enter the generic return-to-contact decision and
+                            // then go idle.
                             if !after_drop
-                                && self.before[0] == EEUnitActionID::kActionRepathAroundObstacle as u32
                                 && script::action_kind_in(&step.world.scripts, action)
                                     == Some(EEUnitActionID::kActionShouldIReturnToInitialContactLocation)
-                                && step.defer_fishing()
                             {
-                                continue;
+                                let detour = self.before[0] == EEUnitActionID::kActionRepathAroundObstacle as u32;
+                                let reach = self.before[0] == EEUnitActionID::kActionReacquireEnemyUnit as u32;
+                                if detour && step.defer_fishing() {
+                                    continue;
+                                }
+                                if (detour || reach) && step.retry_attack(reach) {
+                                    self.phase = Phase::AfterStart { check_idle: false };
+                                    // It may stand close enough by now.
+                                    return Some(Effect::Start(EEUnitActionID::kActionCheckRange));
+                                }
                             }
                             self.phase = Phase::AfterCamouflage(action);
                             return Some(Effect::Camouflage(action));
@@ -446,6 +454,27 @@ impl AiStep {
                 }
             }
         }
+    }
+}
+
+impl UnitStep<'_> {
+    /// Neither a blocked detour nor a crowd around the target ends a
+    /// player's attack order. Start it afresh, so that the unit looks for
+    /// another place. `reach` is a failed reach check, which has other causes
+    /// until the attempts run out.
+    fn retry_attack(&mut self, reach: bool) -> bool {
+        use crate::combat::{cg_query::MAX_REACH_ATTEMPTS, goal_attack::obeys_attack_order};
+        let goal = self.world.units().get_by_handle(self.handle).and_then(|u| u.complex.goal_state);
+        let attempts = self.world.goals().get(goal).map_or(0, |order| order.path_attempts as u32);
+        if reach && attempts <= MAX_REACH_ATTEMPTS || !obeys_attack_order(self.world, self.handle, goal) {
+            return false;
+        }
+        if let Some(motion) = self.motion() {
+            motion.stop_for_collision();
+        }
+        self.clear_blocked_route();
+        crate::units::goal_obj::update_attempts(self.world.goals_mut(), goal, 0, None, true);
+        true
     }
 }
 
@@ -926,6 +955,60 @@ mod tests {
         assert_eq!(crate::world::UnitView::from_world_id(&world, key).unwrap().command_key(), repath);
         assert_eq!(boat_tick(&mut world, unit, 3999), None);
         assert_eq!(boat_tick(&mut world, unit, 4000), Some(Effect::Start(kActionFindNewResource)));
+    }
+
+    #[test]
+    fn a_crowd_does_not_end_a_players_attack_order() {
+        use crate::units::player_kind::EeUnitsPlayerKindTag::{Computer, Human};
+        use crate::world::GoalKind;
+        use EEUnitActionID::*;
+        let mut world = crate::World::new();
+        let (key, unit, _) = fishing_boat(&mut world);
+        let player = world.units().get(key).unwrap().rts.player.unwrap();
+        world.units_mut().get_mut(key).unwrap().complex.is_citizen = false;
+        let idle = action(&mut world, kActionIdle, vec![]);
+        let (enemy, target) = add_unit(&mut world, idle);
+        let give_up = action(&mut world, kActionShouldIReturnToInitialContactLocation, vec![]);
+        let mut failing = |command| {
+            let failure = Trigger {
+                true_id: kActionShouldIReturnToInitialContactLocation,
+                ..triggered(&[EEUnitTriggerID::kTriggerAlwaysTrue], give_up)
+            };
+            action(&mut world, command, vec![failure])
+        };
+        let [repath, reacquire] = [kActionRepathAroundObstacle, kActionReacquireEnemyUnit].map(&mut failing);
+        let mut now = 1000;
+        for (command, ordered, kind, attempts, life, retries) in [
+            (repath, true, Human, 1, 20, true),
+            (reacquire, true, Human, 26, 20, true),
+            // no route at all: the attempts are not used up
+            (reacquire, true, Human, 3, 20, false),
+            // a target the unit chose itself, a computer player's unit, a dead target
+            (repath, false, Human, 1, 20, false),
+            (repath, true, Computer, 1, 20, false),
+            (repath, true, Human, 1, 0, false),
+        ] {
+            let goal = world.goals_mut().alloc(EEUnitGoalKind::kGoalAttackUnit, ordered, 0);
+            let attack = crate::combat::goal_attack::EeCombatAttackGoal {
+                target: Some(target),
+                sidestep: 1,
+                ..Default::default()
+            };
+            let order = world.goals_mut().get_mut(goal).unwrap();
+            order.state = GoalKind::AttackUnit(attack);
+            order.path_attempts = attempts;
+            world.player_mut(player).unwrap().kind.kind = kind;
+            world.units_mut().get_mut(enemy).unwrap().unit.hit_points = life;
+            let u = world.units_mut().get_mut(key).unwrap();
+            u.complex.goal_state = Some(goal);
+            u.owned_goal_queue_mut(0).unwrap().goals = vec![Some(goal)];
+            UnitEdit::Command(command).apply_in(&mut world, unit);
+            now += 1000;
+            let retried = boat_tick(&mut world, unit, now) == Some(Effect::Start(kActionCheckRange));
+            assert_eq!(retried, retries, "{ordered} {kind:?} {attempts} {life}");
+            let left = world.goals().get(goal).unwrap().path_attempts;
+            assert_eq!(left, if retries { 0 } else { attempts });
+        }
     }
 
     #[test]

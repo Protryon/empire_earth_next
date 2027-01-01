@@ -78,11 +78,17 @@ pub(super) fn lay_out_formation<H: AgHost + ?Sized>(
         let w = bounds.bottom - bounds.top;
         let hgt = bounds.right - bounds.left;
         let size = if w > hgt { w } else { hgt };
-        if !bounds.contains(target[0], target[1]) && distance > size * size {
-            assign_across(&members, &mut slots, [slot_x, slot_y], [center_x, center_y]);
-        } else {
-            assign_nearest(sim_world, &members, &mut slots, location);
-        }
+        let far = !bounds.contains(target[0], target[1]) && distance > size * size;
+        // The formation puts the shorter ranges in front. Shorten the walks
+        // only between places of one range, or archers trade places with the
+        // melee units that should shield them.
+        by_range(&members, &mut slots, |members, slots| {
+            if far {
+                assign_across(members, slots, [slot_x, slot_y], [center_x, center_y]);
+            } else {
+                assign_nearest(sim_world, members, slots, location);
+            }
+        });
     }
     if kind == Some(EEUnitGoalKind::kGoalLocation) {
         if !queued {
@@ -94,6 +100,31 @@ pub(super) fn lay_out_formation<H: AgHost + ?Sized>(
         }
     }
     give_slot_goals(h, g, &gs, &slots, scan.tile, sim_world);
+}
+
+/// Runs `assign` on the members of each attack range and the slots that the
+/// formation gave them, front ranges first. One range takes the whole group.
+fn by_range(members: &[FormationMember], slots: &mut [Slot], mut assign: impl FnMut(&[FormationMember], &mut [Slot])) {
+    let range_of = |slot: &Slot| members.iter().find(|m| Some(m.unit) == slot.unit).map(|m| m.range);
+    let ranges = slots.iter().map(range_of).collect::<Vec<_>>();
+    let mut distinct = Vec::new();
+    for range in &ranges {
+        if !distinct.contains(range) {
+            distinct.push(*range);
+        }
+    }
+    if distinct.len() < 2 || distinct.contains(&None) {
+        return assign(members, slots);
+    }
+    for range in distinct {
+        let places = (0..slots.len()).filter(|&i| ranges[i] == range).collect::<Vec<_>>();
+        let peers = members.iter().filter(|m| Some(m.range) == range).copied().collect::<Vec<_>>();
+        let mut own = places.iter().map(|&i| slots[i]).collect::<Vec<_>>();
+        assign(&peers, &mut own);
+        for (i, slot) in places.into_iter().zip(own) {
+            slots[i] = slot;
+        }
+    }
 }
 
 /// The weight of a point across the move direction (`|x dy + y dx| + |x ax + y ay|`).
@@ -203,7 +234,7 @@ fn give_slot_goals<H: AgHost + ?Sized>(
         let rank = (index as f32 / slot_count * 4.0) as i32;
         let (FormationPlace { member: s, unload, .. }, location) =
             h.place_member(u, *slot, gs, (index, rank), sim_world);
-        if s.goal_state.is_none() {
+        if !s.has_work() {
             free += 1;
         }
         let at_slot = NewLocation::plain(slot.position, false);
@@ -225,7 +256,7 @@ fn give_slot_goals<H: AgHost + ?Sized>(
             }
             _ => continue,
         };
-        let behind = queued && s.goal_state.is_some();
+        let behind = queued && s.has_work();
         let carrier_queue = if on_water { 0 } else { 1 };
         let carrier = (queued && s.carrier()).then_some((u, carrier_queue));
         let start_carrier = h.prepare_formation_goal(goal, behind, carrier, sim_world);
@@ -319,5 +350,43 @@ fn give_slot_goals<H: AgHost + ?Sized>(
         h.request_all_paths(g, sim_world);
     } else if !queued_units.is_empty() {
         h.request_paths(g, &queued_units, sim_world);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn units_trade_places_only_with_units_of_their_range() {
+        let unit = UnitHandle::fixture;
+        // The archers (3, 4) stand nearer to the front places than the melee units.
+        let member = |id, x: f32, range| FormationMember {
+            unit: unit(id),
+            location: [x, 0., 0.],
+            position: [x, 0., 0.],
+            max_velocity: 1.,
+            inner_sphere: 0.3,
+            range,
+        };
+        let members = [member(1, 9., 0.), member(2, 8., 0.), member(3, 1., 6.), member(4, 0., 6.)];
+        let slot = |id, x: f32, y: f32| Slot { position: [x, y, 0.], unit: Some(unit(id)), heading: 0. };
+        // front row first, as the sorted group fills the formation
+        let start = [slot(1, 0., 10.), slot(2, 9., 10.), slot(3, 9., 8.), slot(4, 0., 8.)];
+        let reverse = |members: &[FormationMember], slots: &mut [Slot]| {
+            let order = members.iter().rev().map(|m| Some(m.unit)).collect::<Vec<_>>();
+            for (slot, unit) in slots.iter_mut().zip(order) {
+                slot.unit = unit;
+            }
+        };
+        let units = |slots: &[Slot]| slots.iter().map(|s| s.unit.unwrap()).collect::<Vec<_>>();
+        let mut slots = start;
+        by_range(&members, &mut slots, reverse);
+        assert_eq!(units(&slots), [2, 1, 4, 3].map(unit));
+        // One range takes the whole group, as before.
+        let same = members.map(|m| FormationMember { range: 0., ..m });
+        let mut slots = start;
+        by_range(&same, &mut slots, reverse);
+        assert_eq!(units(&slots), [4, 3, 2, 1].map(unit));
     }
 }
