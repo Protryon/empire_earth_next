@@ -1,0 +1,457 @@
+draws,seed,seat,policy,ms,player,event
+0,62504,2,previous,5030423,2,siege.respond target=16777859 type=gun_siege04_catapult sent=1 cavalry=2 selected=2 continuing=1 eligible=18
+0,62504,2,previous,5036579,2,siege.respond target=16777859 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=17
+0,62504,2,previous,5055047,2,siege.respond target=16777843 type=gun_siege04_catapult sent=2 cavalry=1 selected=2 continuing=0 eligible=18
+0,62504,2,previous,5064281,2,siege.respond target=16777843 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=17
+0,62504,2,previous,5067359,2,siege.respond target=16777843 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=18
+0,62504,2,previous,5073515,2,siege.respond target=16777843 type=gun_siege04_catapult sent=1 cavalry=0 selected=2 continuing=1 eligible=17
+0,62504,2,previous,5076593,2,siege.respond target=16777843 type=gun_siege04_catapult sent=1 cavalry=0 selected=2 continuing=1 eligible=17
+0,62504,2,previous,5082749,2,siege.blocked target=16777843
+0,62504,2,previous,5082749,2,siege.respond target=16777843 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=19
+0,62504,2,previous,5085827,2,siege.respond target=16777893 type=gun_siege04_catapult sent=2 cavalry=1 selected=2 continuing=0 eligible=15
+0,62504,2,previous,5088905,2,siege.respond target=16777893 type=gun_siege04_catapult sent=2 cavalry=1 selected=2 continuing=0 eligible=16
+0,62504,2,previous,5098139,2,siege.respond target=16777893 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=16
+0,62504,2,previous,5110451,2,siege.respond target=16777922 type=gun_siege04_catapult sent=2 cavalry=1 selected=2 continuing=0 eligible=15
+0,62504,2,previous,5113529,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=14
+0,62504,2,previous,5116607,2,siege.blocked target=16777922
+0,62504,2,previous,5116607,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=14
+0,62504,2,previous,5119685,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=3
+0,62504,2,previous,5122763,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=3
+0,62504,2,previous,5125841,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=0 selected=1 continuing=0 eligible=1
+0,62504,2,previous,5128919,2,siege.blocked target=16777922
+0,62504,2,previous,5128919,2,siege.respond target=16777922 type=gun_siege04_catapult sent=2 cavalry=1 selected=2 continuing=0 eligible=2
+0,62504,2,previous,5131997,2,siege.respond target=16777826 type=gun_siege04_catapult sent=2 cavalry=1 selected=2 continuing=0 eligible=2
+0,62504,2,previous,5135075,2,siege.respond target=16777826 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=14
+0,62504,2,previous,5144309,2,siege.respond target=16777826 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=15
+0,62504,2,previous,5156621,2,siege.respond target=16777826 type=gun_siege04_catapult sent=1 cavalry=0 selected=2 continuing=1 eligible=13
+0,62504,2,previous,5159699,2,siege.respond target=16777922 type=gun_siege04_catapult sent=2 cavalry=0 selected=2 continuing=0 eligible=11
+0,62504,2,previous,5162777,2,siege.respond target=16777922 type=gun_siege04_catapult sent=2 cavalry=0 selected=2 continuing=0 eligible=12
+0,62504,2,previous,5165855,2,siege.blocked target=16777922
+0,62504,2,previous,5165855,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=0 selected=2 continuing=1 eligible=12
+0,62504,2,previous,5168933,2,siege.respond target=16777832 type=gun_siege04_catapult sent=2 cavalry=0 selected=2 continuing=0 eligible=10
+0,62504,2,previous,5172011,2,siege.respond target=16777832 type=gun_siege04_catapult sent=1 cavalry=0 selected=2 continuing=1 eligible=10
+0,62504,2,previous,5175089,2,siege.blocked target=16777832
+0,62504,2,previous,5175089,2,siege.respond target=16777832 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=11
+0,62504,2,previous,5178167,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=12
+0,62504,2,previous,5187401,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=9
+0,62504,2,previous,5190479,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=9
+0,62504,2,previous,5193557,2,siege.blocked target=16777922
+0,62504,2,previous,5193557,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=9
+0,62504,2,previous,5196635,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=9
+0,62504,2,previous,5199713,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=9
+0,62504,2,previous,5202791,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=9
+0,62504,2,previous,5205869,2,siege.respond target=16777832 type=gun_siege04_catapult sent=2 cavalry=1 selected=2 continuing=0 eligible=9
+0,62504,2,previous,5212025,2,siege.respond target=16777832 type=gun_siege04_catapult sent=1 cavalry=0 selected=2 continuing=1 eligible=8
+0,62504,2,previous,5215103,2,siege.respond target=16777832 type=gun_siege04_catapult sent=1 cavalry=0 selected=2 continuing=1 eligible=8
+0,62504,2,previous,5218181,2,siege.respond target=16777832 type=gun_siege04_catapult sent=1 cavalry=0 selected=2 continuing=1 eligible=9
+0,62504,2,previous,5227415,2,siege.respond target=16777832 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=11
+0,62504,2,current,5030423,2,siege.respond target=16777859 type=gun_siege04_catapult sent=1 cavalry=2 selected=2 continuing=1 eligible=18
+0,62504,2,current,5036579,2,siege.respond target=16777859 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=17
+0,62504,2,current,5039657,2,siege.pair target=16777859 other=16777893 support=4 available=18
+0,62504,2,current,5039657,2,siege.respond target=16777859 type=gun_siege04_catapult sent=1 cavalry=1 selected=4 continuing=3 eligible=18
+0,62504,2,current,5042735,2,siege.pair target=16777859 other=16777893 support=4 available=20
+0,62504,2,current,5045813,2,siege.pair target=16777859 other=16777893 support=4 available=20
+0,62504,2,current,5048891,2,siege.pair target=16777859 other=16777922 support=5 available=20
+0,62504,2,current,5051969,2,siege.pair target=16777843 other=16777893 support=5 available=20
+0,62504,2,current,5051969,2,siege.respond target=16777843 type=gun_siege04_catapult sent=3 cavalry=1 selected=4 continuing=1 eligible=20
+0,62504,2,current,5055047,2,siege.pair target=16777843 other=16777893 support=5 available=21
+0,62504,2,current,5058125,2,siege.pair target=16777843 other=16777893 support=5 available=21
+0,62504,2,current,5061203,2,siege.pair target=16777893 other=16777922 support=4 available=19
+0,62504,2,current,5061203,2,siege.respond target=16777893 type=gun_siege04_catapult sent=4 cavalry=1 selected=4 continuing=0 eligible=19
+0,62504,2,current,5076593,2,siege.respond target=16777893 type=gun_siege04_catapult sent=1 cavalry=0 selected=2 continuing=1 eligible=16
+0,62504,2,current,5082749,2,siege.respond target=16777893 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=18
+0,62504,2,current,5085827,2,siege.respond target=16777832 type=gun_siege04_catapult sent=2 cavalry=1 selected=2 continuing=0 eligible=16
+0,62504,2,current,5088905,2,siege.respond target=16777832 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=16
+0,62504,2,current,5101217,2,siege.pair target=16777832 other=16777922 support=4 available=4
+0,62504,2,current,5101217,2,siege.respond target=16777832 type=gun_siege04_catapult sent=1 cavalry=1 selected=4 continuing=3 eligible=4
+0,62504,2,current,5104295,2,siege.pair target=16777832 other=16777922 support=11 available=4
+0,62504,2,current,5104295,2,siege.respond target=16777832 type=gun_siege04_catapult sent=1 cavalry=1 selected=4 continuing=3 eligible=4
+0,62504,2,current,5107373,2,siege.pair target=16777832 other=16777922 support=13 available=4
+0,62504,2,current,5110451,2,siege.pair target=16777832 other=16777922 support=16 available=4
+0,62504,2,current,5113529,2,siege.pair target=16777832 other=16777922 support=17 available=13
+0,62504,2,current,5113529,2,siege.respond target=16777832 type=gun_siege04_catapult sent=1 cavalry=1 selected=4 continuing=3 eligible=13
+0,62504,2,current,5116607,2,siege.pair target=16777832 other=16777922 support=17 available=18
+0,62504,2,current,5119685,2,siege.pair target=16777922 other=16777826 support=8 available=16
+0,62504,2,current,5119685,2,siege.respond target=16777922 type=gun_siege04_catapult sent=3 cavalry=1 selected=4 continuing=1 eligible=16
+0,62504,2,current,5122763,2,siege.pair target=16777922 other=16777826 support=5 available=15
+0,62504,2,current,5122763,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=4 continuing=3 eligible=15
+0,62504,2,current,5125841,2,siege.pair target=16777922 other=16777826 support=7 available=15
+0,62504,2,current,5125841,2,siege.blocked target=16777922
+0,62504,2,current,5125841,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=4 continuing=3 eligible=15
+0,62504,2,current,5128919,2,siege.pair target=16777826 other=16777922 support=7 available=15
+0,62504,2,current,5128919,2,siege.respond target=16777826 type=gun_siege04_catapult sent=3 cavalry=2 selected=4 continuing=1 eligible=15
+0,62504,2,current,5131997,2,siege.pair target=16777826 other=16777922 support=7 available=14
+0,62504,2,current,5131997,2,siege.respond target=16777826 type=gun_siege04_catapult sent=1 cavalry=2 selected=4 continuing=3 eligible=14
+0,62504,2,current,5135075,2,siege.pair target=16777826 other=16777922 support=7 available=14
+0,62504,2,current,5135075,2,siege.respond target=16777826 type=gun_siege04_catapult sent=1 cavalry=2 selected=4 continuing=3 eligible=14
+1,62504,2,previous,5030423,2,siege.respond target=16777859 type=gun_siege04_catapult sent=1 cavalry=2 selected=2 continuing=1 eligible=18
+1,62504,2,previous,5036579,2,siege.respond target=16777859 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=17
+1,62504,2,previous,5055047,2,siege.respond target=16777843 type=gun_siege04_catapult sent=2 cavalry=1 selected=2 continuing=0 eligible=18
+1,62504,2,previous,5064281,2,siege.respond target=16777843 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=17
+1,62504,2,previous,5067359,2,siege.respond target=16777843 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=18
+1,62504,2,previous,5073515,2,siege.respond target=16777843 type=gun_siege04_catapult sent=1 cavalry=0 selected=2 continuing=1 eligible=17
+1,62504,2,previous,5076593,2,siege.respond target=16777843 type=gun_siege04_catapult sent=1 cavalry=0 selected=2 continuing=1 eligible=17
+1,62504,2,previous,5082749,2,siege.blocked target=16777843
+1,62504,2,previous,5082749,2,siege.respond target=16777843 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=19
+1,62504,2,previous,5085827,2,siege.respond target=16777893 type=gun_siege04_catapult sent=2 cavalry=1 selected=2 continuing=0 eligible=15
+1,62504,2,previous,5088905,2,siege.respond target=16777893 type=gun_siege04_catapult sent=2 cavalry=1 selected=2 continuing=0 eligible=16
+1,62504,2,previous,5098139,2,siege.respond target=16777893 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=16
+1,62504,2,previous,5110451,2,siege.respond target=16777922 type=gun_siege04_catapult sent=2 cavalry=1 selected=2 continuing=0 eligible=15
+1,62504,2,previous,5113529,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=14
+1,62504,2,previous,5116607,2,siege.blocked target=16777922
+1,62504,2,previous,5116607,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=14
+1,62504,2,previous,5119685,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=3
+1,62504,2,previous,5122763,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=3
+1,62504,2,previous,5125841,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=0 selected=1 continuing=0 eligible=1
+1,62504,2,previous,5128919,2,siege.blocked target=16777922
+1,62504,2,previous,5128919,2,siege.respond target=16777922 type=gun_siege04_catapult sent=2 cavalry=1 selected=2 continuing=0 eligible=2
+1,62504,2,previous,5131997,2,siege.respond target=16777826 type=gun_siege04_catapult sent=2 cavalry=1 selected=2 continuing=0 eligible=2
+1,62504,2,previous,5135075,2,siege.respond target=16777826 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=14
+1,62504,2,previous,5144309,2,siege.respond target=16777826 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=15
+1,62504,2,previous,5156621,2,siege.respond target=16777832 type=gun_siege04_catapult sent=2 cavalry=0 selected=2 continuing=0 eligible=12
+1,62504,2,previous,5159699,2,siege.respond target=16777832 type=gun_siege04_catapult sent=2 cavalry=0 selected=2 continuing=0 eligible=12
+1,62504,2,previous,5175089,2,siege.respond target=16777832 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=12
+1,62504,2,previous,5187401,2,siege.respond target=16777832 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=10
+1,62504,2,previous,5205869,2,siege.respond target=16777832 type=gun_siege04_catapult sent=1 cavalry=0 selected=2 continuing=1 eligible=10
+1,62504,2,previous,5212025,2,siege.blocked target=16777832
+1,62504,2,previous,5212025,2,siege.respond target=16777832 type=gun_siege04_catapult sent=1 cavalry=0 selected=2 continuing=1 eligible=9
+1,62504,2,previous,5215103,2,siege.respond target=16777843 type=gun_siege04_catapult sent=2 cavalry=0 selected=2 continuing=0 eligible=8
+1,62504,2,previous,5221259,2,siege.respond target=16777843 type=gun_siege04_catapult sent=1 cavalry=0 selected=2 continuing=1 eligible=7
+1,62504,2,previous,5224337,2,siege.blocked target=16777843
+1,62504,2,previous,5224337,2,siege.respond target=16777843 type=gun_siege04_catapult sent=2 cavalry=0 selected=2 continuing=0 eligible=9
+1,62504,2,previous,5227415,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=1 continuing=0 eligible=1
+1,62504,2,previous,5236649,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=6
+1,62504,2,previous,5239727,2,siege.blocked target=16777922
+1,62504,2,previous,5239727,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=10
+1,62504,2,previous,5242805,2,siege.respond target=16777832 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=8
+1,62504,2,previous,5255117,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=13
+1,62504,2,current,5030423,2,siege.respond target=16777859 type=gun_siege04_catapult sent=1 cavalry=2 selected=2 continuing=1 eligible=18
+1,62504,2,current,5036579,2,siege.respond target=16777859 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=17
+1,62504,2,current,5039657,2,siege.pair target=16777859 other=16777893 support=4 available=18
+1,62504,2,current,5039657,2,siege.respond target=16777859 type=gun_siege04_catapult sent=1 cavalry=1 selected=4 continuing=3 eligible=18
+1,62504,2,current,5042735,2,siege.pair target=16777859 other=16777893 support=4 available=20
+1,62504,2,current,5045813,2,siege.pair target=16777859 other=16777893 support=4 available=20
+1,62504,2,current,5048891,2,siege.pair target=16777859 other=16777922 support=5 available=20
+1,62504,2,current,5051969,2,siege.pair target=16777843 other=16777893 support=5 available=20
+1,62504,2,current,5051969,2,siege.respond target=16777843 type=gun_siege04_catapult sent=3 cavalry=1 selected=4 continuing=1 eligible=20
+1,62504,2,current,5055047,2,siege.pair target=16777843 other=16777893 support=5 available=21
+1,62504,2,current,5058125,2,siege.pair target=16777843 other=16777893 support=5 available=21
+1,62504,2,current,5061203,2,siege.pair target=16777893 other=16777922 support=4 available=19
+1,62504,2,current,5061203,2,siege.respond target=16777893 type=gun_siege04_catapult sent=4 cavalry=1 selected=4 continuing=0 eligible=19
+1,62504,2,current,5076593,2,siege.respond target=16777893 type=gun_siege04_catapult sent=1 cavalry=0 selected=2 continuing=1 eligible=16
+1,62504,2,current,5082749,2,siege.respond target=16777893 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=18
+1,62504,2,current,5085827,2,siege.respond target=16777832 type=gun_siege04_catapult sent=2 cavalry=1 selected=2 continuing=0 eligible=16
+1,62504,2,current,5088905,2,siege.respond target=16777832 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=16
+1,62504,2,current,5101217,2,siege.pair target=16777832 other=16777922 support=4 available=4
+1,62504,2,current,5101217,2,siege.respond target=16777832 type=gun_siege04_catapult sent=1 cavalry=1 selected=4 continuing=3 eligible=4
+1,62504,2,current,5104295,2,siege.pair target=16777832 other=16777922 support=11 available=4
+1,62504,2,current,5104295,2,siege.respond target=16777832 type=gun_siege04_catapult sent=1 cavalry=1 selected=4 continuing=3 eligible=4
+1,62504,2,current,5107373,2,siege.pair target=16777832 other=16777922 support=13 available=4
+1,62504,2,current,5110451,2,siege.pair target=16777832 other=16777922 support=16 available=4
+1,62504,2,current,5113529,2,siege.pair target=16777832 other=16777922 support=17 available=13
+1,62504,2,current,5113529,2,siege.respond target=16777832 type=gun_siege04_catapult sent=1 cavalry=1 selected=4 continuing=3 eligible=13
+1,62504,2,current,5116607,2,siege.pair target=16777832 other=16777922 support=17 available=18
+1,62504,2,current,5119685,2,siege.pair target=16777922 other=16777826 support=8 available=16
+1,62504,2,current,5119685,2,siege.respond target=16777922 type=gun_siege04_catapult sent=3 cavalry=1 selected=4 continuing=1 eligible=16
+1,62504,2,current,5122763,2,siege.pair target=16777922 other=16777826 support=5 available=15
+1,62504,2,current,5122763,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=4 continuing=3 eligible=15
+1,62504,2,current,5125841,2,siege.pair target=16777922 other=16777826 support=7 available=15
+1,62504,2,current,5125841,2,siege.blocked target=16777922
+1,62504,2,current,5125841,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=4 continuing=3 eligible=15
+1,62504,2,current,5128919,2,siege.pair target=16777826 other=16777922 support=7 available=15
+1,62504,2,current,5128919,2,siege.respond target=16777826 type=gun_siege04_catapult sent=3 cavalry=2 selected=4 continuing=1 eligible=15
+1,62504,2,current,5131997,2,siege.pair target=16777826 other=16777922 support=7 available=14
+1,62504,2,current,5131997,2,siege.respond target=16777826 type=gun_siege04_catapult sent=1 cavalry=2 selected=4 continuing=3 eligible=14
+1,62504,2,current,5135075,2,siege.pair target=16777826 other=16777922 support=7 available=14
+1,62504,2,current,5135075,2,siege.respond target=16777826 type=gun_siege04_catapult sent=1 cavalry=2 selected=4 continuing=3 eligible=14
+1,62504,2,current,5510591,2,siege.screened target=16779429 escort=8 support=0 available=5 close=0
+1,62504,2,current,5513669,2,siege.screened target=16779429 escort=8 support=0 available=1 close=0
+1,62504,2,current,5516747,2,siege.screened target=16779429 escort=8 support=0 available=4 close=0
+1,62504,2,current,5519825,2,siege.screened target=16779429 escort=8 support=0 available=4 close=0
+1,62504,2,current,5522903,2,siege.screened target=16779429 escort=8 support=0 available=3 close=0
+1,62504,2,current,5525981,2,siege.screened target=16779429 escort=8 support=0 available=3 close=0
+1,62504,2,current,5529059,2,siege.screened target=16779429 escort=11 support=0 available=7 close=0
+1,62504,2,current,5532137,2,siege.screened target=16779429 escort=14 support=0 available=4 close=0
+1,62504,2,current,5535215,2,siege.screened target=16779429 escort=15 support=0 available=3 close=0
+1,62504,2,current,5538293,2,siege.screened target=16779430 escort=10 support=0 available=3 close=0
+1,62504,2,current,5541371,2,siege.screened target=16779430 escort=9 support=0 available=3 close=0
+1,62504,2,current,5544449,2,siege.screened target=16779430 escort=6 support=0 available=3 close=0
+1,62504,2,current,5547527,2,siege.screened target=16779430 escort=4 support=0 available=4 close=0
+1,62504,2,current,5550605,2,siege.screened target=16779430 escort=9 support=1 available=4 close=3
+1,62504,2,current,5550605,2,siege.respond target=16779430 type=gun_siege06_trebuchet sent=3 cavalry=3 selected=3 continuing=0 eligible=3
+1,62504,2,current,5553683,2,siege.screened target=16779430 escort=12 support=3 available=21 close=3
+1,62504,2,current,5556761,2,siege.screened target=16779430 escort=13 support=3 available=21 close=3
+1,62504,2,current,5559839,2,siege.screened target=16779430 escort=13 support=4 available=20 close=2
+1,62504,2,current,5562917,2,siege.screened target=16779430 escort=13 support=2 available=18 close=0
+1,62504,2,current,5565995,2,siege.screened target=16779430 escort=12 support=2 available=18 close=0
+1,62504,2,current,5569073,2,siege.screened target=16779430 escort=12 support=1 available=17 close=0
+1,62504,2,current,5572151,2,siege.screened target=16779430 escort=8 support=0 available=15 close=0
+1,62504,2,current,5575229,2,siege.screened target=16779430 escort=6 support=0 available=13 close=0
+1,62504,2,current,5578307,2,siege.screened target=16779430 escort=11 support=0 available=12 close=0
+1,62504,2,current,5581385,2,siege.screened target=16779430 escort=12 support=0 available=11 close=0
+1,62504,2,current,5584463,2,siege.screened target=16779430 escort=11 support=0 available=12 close=0
+1,62504,2,current,5587541,2,siege.screened target=16779430 escort=10 support=0 available=10 close=0
+1,62504,2,current,5590619,2,siege.screened target=16779430 escort=10 support=0 available=10 close=0
+1,62504,2,current,5593697,2,siege.screened target=16779430 escort=9 support=0 available=11 close=0
+1,62504,2,current,5596775,2,siege.screened target=16779430 escort=8 support=0 available=11 close=0
+1,62504,2,current,5599853,2,siege.screened target=16779430 escort=8 support=0 available=11 close=0
+1,62504,2,current,5602931,2,siege.screened target=16779430 escort=6 support=0 available=10 close=0
+1,62504,2,current,5606009,2,siege.screened target=16779430 escort=7 support=0 available=11 close=0
+1,62504,2,current,5609087,2,siege.screened target=16779430 escort=7 support=0 available=11 close=0
+1,62504,2,current,5612165,2,siege.screened target=16779430 escort=7 support=1 available=11 close=0
+1,62504,2,current,5615243,2,siege.screened target=16779430 escort=8 support=2 available=11 close=0
+1,62504,2,current,5618321,2,siege.screened target=16779430 escort=12 support=2 available=12 close=0
+1,62504,2,current,5621399,2,siege.screened target=16779430 escort=10 support=1 available=12 close=0
+1,62504,2,current,5624477,2,siege.screened target=16779430 escort=12 support=1 available=13 close=0
+1,62504,2,current,5627555,2,siege.screened target=16779430 escort=12 support=1 available=13 close=0
+1,62504,2,current,5630633,2,siege.screened target=16779430 escort=11 support=1 available=18 close=0
+1,62504,2,current,5633711,2,siege.screened target=16779430 escort=11 support=1 available=19 close=0
+2,62504,2,previous,5030423,2,siege.respond target=16777859 type=gun_siege04_catapult sent=1 cavalry=2 selected=2 continuing=1 eligible=18
+2,62504,2,previous,5036579,2,siege.respond target=16777859 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=17
+2,62504,2,previous,5055047,2,siege.respond target=16777843 type=gun_siege04_catapult sent=2 cavalry=1 selected=2 continuing=0 eligible=18
+2,62504,2,previous,5064281,2,siege.respond target=16777843 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=17
+2,62504,2,previous,5067359,2,siege.respond target=16777843 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=18
+2,62504,2,previous,5073515,2,siege.respond target=16777843 type=gun_siege04_catapult sent=1 cavalry=0 selected=2 continuing=1 eligible=17
+2,62504,2,previous,5076593,2,siege.respond target=16777843 type=gun_siege04_catapult sent=1 cavalry=0 selected=2 continuing=1 eligible=17
+2,62504,2,previous,5082749,2,siege.blocked target=16777843
+2,62504,2,previous,5082749,2,siege.respond target=16777843 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=19
+2,62504,2,previous,5085827,2,siege.respond target=16777893 type=gun_siege04_catapult sent=2 cavalry=1 selected=2 continuing=0 eligible=15
+2,62504,2,previous,5088905,2,siege.respond target=16777893 type=gun_siege04_catapult sent=2 cavalry=1 selected=2 continuing=0 eligible=16
+2,62504,2,previous,5098139,2,siege.respond target=16777893 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=16
+2,62504,2,previous,5110451,2,siege.respond target=16777922 type=gun_siege04_catapult sent=2 cavalry=1 selected=2 continuing=0 eligible=15
+2,62504,2,previous,5113529,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=14
+2,62504,2,previous,5116607,2,siege.blocked target=16777922
+2,62504,2,previous,5116607,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=14
+2,62504,2,previous,5119685,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=3
+2,62504,2,previous,5122763,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=3
+2,62504,2,previous,5125841,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=0 selected=1 continuing=0 eligible=1
+2,62504,2,previous,5128919,2,siege.blocked target=16777922
+2,62504,2,previous,5128919,2,siege.respond target=16777922 type=gun_siege04_catapult sent=2 cavalry=1 selected=2 continuing=0 eligible=2
+2,62504,2,previous,5131997,2,siege.respond target=16777826 type=gun_siege04_catapult sent=2 cavalry=1 selected=2 continuing=0 eligible=2
+2,62504,2,previous,5135075,2,siege.respond target=16777826 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=14
+2,62504,2,previous,5144309,2,siege.respond target=16777826 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=15
+2,62504,2,previous,5156621,2,siege.respond target=16777832 type=gun_siege04_catapult sent=2 cavalry=0 selected=2 continuing=0 eligible=12
+2,62504,2,previous,5159699,2,siege.respond target=16777832 type=gun_siege04_catapult sent=2 cavalry=0 selected=2 continuing=0 eligible=12
+2,62504,2,previous,5175089,2,siege.respond target=16777832 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=12
+2,62504,2,previous,5187401,2,siege.respond target=16777832 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=10
+2,62504,2,previous,5205869,2,siege.respond target=16777832 type=gun_siege04_catapult sent=1 cavalry=0 selected=2 continuing=1 eligible=10
+2,62504,2,previous,5212025,2,siege.blocked target=16777832
+2,62504,2,previous,5212025,2,siege.respond target=16777832 type=gun_siege04_catapult sent=1 cavalry=0 selected=2 continuing=1 eligible=9
+2,62504,2,previous,5215103,2,siege.respond target=16777843 type=gun_siege04_catapult sent=2 cavalry=0 selected=2 continuing=0 eligible=8
+2,62504,2,previous,5221259,2,siege.respond target=16777843 type=gun_siege04_catapult sent=1 cavalry=0 selected=2 continuing=1 eligible=7
+2,62504,2,previous,5224337,2,siege.blocked target=16777843
+2,62504,2,previous,5224337,2,siege.respond target=16777843 type=gun_siege04_catapult sent=2 cavalry=0 selected=2 continuing=0 eligible=9
+2,62504,2,previous,5227415,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=1 continuing=0 eligible=1
+2,62504,2,previous,5236649,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=6
+2,62504,2,previous,5239727,2,siege.blocked target=16777922
+2,62504,2,previous,5239727,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=10
+2,62504,2,previous,5242805,2,siege.respond target=16777832 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=8
+2,62504,2,previous,5255117,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=13
+2,62504,2,current,5030423,2,siege.respond target=16777859 type=gun_siege04_catapult sent=1 cavalry=2 selected=2 continuing=1 eligible=18
+2,62504,2,current,5036579,2,siege.respond target=16777859 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=17
+2,62504,2,current,5039657,2,siege.pair target=16777859 other=16777893 support=4 available=18
+2,62504,2,current,5039657,2,siege.respond target=16777859 type=gun_siege04_catapult sent=1 cavalry=1 selected=4 continuing=3 eligible=18
+2,62504,2,current,5042735,2,siege.pair target=16777859 other=16777893 support=4 available=20
+2,62504,2,current,5045813,2,siege.pair target=16777859 other=16777893 support=4 available=20
+2,62504,2,current,5048891,2,siege.pair target=16777859 other=16777922 support=5 available=20
+2,62504,2,current,5051969,2,siege.pair target=16777843 other=16777893 support=5 available=20
+2,62504,2,current,5051969,2,siege.respond target=16777843 type=gun_siege04_catapult sent=3 cavalry=1 selected=4 continuing=1 eligible=20
+2,62504,2,current,5055047,2,siege.pair target=16777843 other=16777893 support=5 available=21
+2,62504,2,current,5058125,2,siege.pair target=16777843 other=16777893 support=5 available=21
+2,62504,2,current,5061203,2,siege.pair target=16777893 other=16777922 support=4 available=19
+2,62504,2,current,5061203,2,siege.respond target=16777893 type=gun_siege04_catapult sent=4 cavalry=1 selected=4 continuing=0 eligible=19
+2,62504,2,current,5076593,2,siege.respond target=16777893 type=gun_siege04_catapult sent=1 cavalry=0 selected=2 continuing=1 eligible=16
+2,62504,2,current,5082749,2,siege.respond target=16777893 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=18
+2,62504,2,current,5085827,2,siege.respond target=16777832 type=gun_siege04_catapult sent=2 cavalry=1 selected=2 continuing=0 eligible=16
+2,62504,2,current,5088905,2,siege.respond target=16777832 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=16
+2,62504,2,current,5101217,2,siege.pair target=16777832 other=16777922 support=4 available=4
+2,62504,2,current,5101217,2,siege.respond target=16777832 type=gun_siege04_catapult sent=1 cavalry=1 selected=4 continuing=3 eligible=4
+2,62504,2,current,5104295,2,siege.pair target=16777832 other=16777922 support=11 available=4
+2,62504,2,current,5104295,2,siege.respond target=16777832 type=gun_siege04_catapult sent=1 cavalry=1 selected=4 continuing=3 eligible=4
+2,62504,2,current,5107373,2,siege.pair target=16777832 other=16777922 support=13 available=4
+2,62504,2,current,5110451,2,siege.pair target=16777832 other=16777922 support=16 available=4
+2,62504,2,current,5113529,2,siege.pair target=16777832 other=16777922 support=17 available=13
+2,62504,2,current,5113529,2,siege.respond target=16777832 type=gun_siege04_catapult sent=1 cavalry=1 selected=4 continuing=3 eligible=13
+2,62504,2,current,5116607,2,siege.pair target=16777832 other=16777922 support=17 available=18
+2,62504,2,current,5119685,2,siege.pair target=16777922 other=16777826 support=8 available=16
+2,62504,2,current,5119685,2,siege.respond target=16777922 type=gun_siege04_catapult sent=3 cavalry=1 selected=4 continuing=1 eligible=16
+2,62504,2,current,5122763,2,siege.pair target=16777922 other=16777826 support=5 available=15
+2,62504,2,current,5122763,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=4 continuing=3 eligible=15
+2,62504,2,current,5125841,2,siege.pair target=16777922 other=16777826 support=7 available=15
+2,62504,2,current,5125841,2,siege.blocked target=16777922
+2,62504,2,current,5125841,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=4 continuing=3 eligible=15
+2,62504,2,current,5128919,2,siege.pair target=16777826 other=16777922 support=7 available=15
+2,62504,2,current,5128919,2,siege.respond target=16777826 type=gun_siege04_catapult sent=3 cavalry=2 selected=4 continuing=1 eligible=15
+2,62504,2,current,5131997,2,siege.pair target=16777826 other=16777922 support=7 available=14
+2,62504,2,current,5131997,2,siege.respond target=16777826 type=gun_siege04_catapult sent=1 cavalry=2 selected=4 continuing=3 eligible=14
+2,62504,2,current,5135075,2,siege.pair target=16777826 other=16777922 support=7 available=14
+2,62504,2,current,5135075,2,siege.respond target=16777826 type=gun_siege04_catapult sent=1 cavalry=2 selected=4 continuing=3 eligible=14
+3,62504,2,previous,5030423,2,siege.respond target=16777859 type=gun_siege04_catapult sent=1 cavalry=2 selected=2 continuing=1 eligible=18
+3,62504,2,previous,5036579,2,siege.respond target=16777859 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=17
+3,62504,2,previous,5055047,2,siege.respond target=16777843 type=gun_siege04_catapult sent=2 cavalry=1 selected=2 continuing=0 eligible=18
+3,62504,2,previous,5064281,2,siege.respond target=16777843 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=17
+3,62504,2,previous,5067359,2,siege.respond target=16777843 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=18
+3,62504,2,previous,5073515,2,siege.respond target=16777843 type=gun_siege04_catapult sent=1 cavalry=0 selected=2 continuing=1 eligible=17
+3,62504,2,previous,5076593,2,siege.respond target=16777843 type=gun_siege04_catapult sent=1 cavalry=0 selected=2 continuing=1 eligible=17
+3,62504,2,previous,5082749,2,siege.blocked target=16777843
+3,62504,2,previous,5082749,2,siege.respond target=16777843 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=19
+3,62504,2,previous,5085827,2,siege.respond target=16777893 type=gun_siege04_catapult sent=2 cavalry=1 selected=2 continuing=0 eligible=15
+3,62504,2,previous,5088905,2,siege.respond target=16777893 type=gun_siege04_catapult sent=2 cavalry=1 selected=2 continuing=0 eligible=16
+3,62504,2,previous,5098139,2,siege.respond target=16777893 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=16
+3,62504,2,previous,5110451,2,siege.respond target=16777922 type=gun_siege04_catapult sent=2 cavalry=1 selected=2 continuing=0 eligible=15
+3,62504,2,previous,5113529,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=14
+3,62504,2,previous,5116607,2,siege.blocked target=16777922
+3,62504,2,previous,5116607,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=14
+3,62504,2,previous,5119685,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=3
+3,62504,2,previous,5122763,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=3
+3,62504,2,previous,5125841,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=0 selected=1 continuing=0 eligible=1
+3,62504,2,previous,5128919,2,siege.blocked target=16777922
+3,62504,2,previous,5128919,2,siege.respond target=16777922 type=gun_siege04_catapult sent=2 cavalry=1 selected=2 continuing=0 eligible=2
+3,62504,2,previous,5131997,2,siege.respond target=16777826 type=gun_siege04_catapult sent=2 cavalry=1 selected=2 continuing=0 eligible=2
+3,62504,2,previous,5135075,2,siege.respond target=16777826 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=13
+3,62504,2,previous,5150465,2,siege.respond target=16777826 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=8
+3,62504,2,previous,5513669,2,siege.screened target=16779396 escort=12 support=0 available=5 close=0
+3,62504,2,previous,5516747,2,siege.screened target=16779396 escort=16 support=0 available=15 close=0
+3,62504,2,previous,5519825,2,siege.screened target=16779396 escort=18 support=0 available=3 close=0
+3,62504,2,previous,5522903,2,siege.screened target=16779396 escort=15 support=0 available=3 close=0
+3,62504,2,previous,5525981,2,siege.screened target=16779396 escort=18 support=2 available=2 close=0
+3,62504,2,previous,5529059,2,siege.screened target=16779396 escort=17 support=1 available=1 close=0
+3,62504,2,previous,5532137,2,siege.screened target=16779396 escort=17 support=1 available=1 close=0
+3,62504,2,previous,5535215,2,siege.screened target=16779396 escort=17 support=8 available=1 close=0
+3,62504,2,previous,5538293,2,siege.screened target=16779396 escort=15 support=8 available=9 close=0
+3,62504,2,previous,5541371,2,siege.screened target=16779396 escort=15 support=6 available=2 close=0
+3,62504,2,previous,5544449,2,siege.screened target=16779396 escort=15 support=11 available=2 close=0
+3,62504,2,previous,5547527,2,siege.screened target=16779396 escort=15 support=6 available=2 close=0
+3,62504,2,previous,5550605,2,siege.screened target=16779396 escort=15 support=4 available=3 close=0
+3,62504,2,previous,5553683,2,siege.screened target=16779396 escort=14 support=3 available=1 close=0
+3,62504,2,previous,5556761,2,siege.screened target=16779396 escort=14 support=4 available=4 close=1
+3,62504,2,previous,5556761,2,siege.respond target=16779396 type=gun_siege06_trebuchet sent=1 cavalry=0 selected=1 continuing=0 eligible=1
+3,62504,2,previous,5559839,2,siege.screened target=16779396 escort=14 support=5 available=5 close=3
+3,62504,2,previous,5562917,2,siege.screened target=16779396 escort=6 support=5 available=5 close=3
+3,62504,2,previous,5565995,2,siege.respond target=16779396 type=gun_siege06_trebuchet sent=1 cavalry=1 selected=2 continuing=1 eligible=5
+3,62504,2,current,5030423,2,siege.respond target=16777859 type=gun_siege04_catapult sent=1 cavalry=2 selected=2 continuing=1 eligible=18
+3,62504,2,current,5036579,2,siege.respond target=16777859 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=17
+3,62504,2,current,5039657,2,siege.pair target=16777859 other=16777893 support=4 available=18
+3,62504,2,current,5039657,2,siege.respond target=16777859 type=gun_siege04_catapult sent=1 cavalry=1 selected=4 continuing=3 eligible=18
+3,62504,2,current,5042735,2,siege.pair target=16777859 other=16777893 support=4 available=20
+3,62504,2,current,5045813,2,siege.pair target=16777859 other=16777893 support=4 available=20
+3,62504,2,current,5048891,2,siege.pair target=16777859 other=16777922 support=5 available=20
+3,62504,2,current,5051969,2,siege.pair target=16777843 other=16777893 support=5 available=20
+3,62504,2,current,5051969,2,siege.respond target=16777843 type=gun_siege04_catapult sent=3 cavalry=1 selected=4 continuing=1 eligible=20
+3,62504,2,current,5055047,2,siege.pair target=16777843 other=16777893 support=5 available=21
+3,62504,2,current,5058125,2,siege.pair target=16777843 other=16777893 support=5 available=21
+3,62504,2,current,5061203,2,siege.pair target=16777893 other=16777922 support=4 available=19
+3,62504,2,current,5061203,2,siege.respond target=16777893 type=gun_siege04_catapult sent=4 cavalry=1 selected=4 continuing=0 eligible=19
+3,62504,2,current,5076593,2,siege.respond target=16777893 type=gun_siege04_catapult sent=1 cavalry=0 selected=2 continuing=1 eligible=16
+3,62504,2,current,5082749,2,siege.respond target=16777893 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=18
+3,62504,2,current,5085827,2,siege.respond target=16777832 type=gun_siege04_catapult sent=2 cavalry=1 selected=2 continuing=0 eligible=16
+3,62504,2,current,5088905,2,siege.respond target=16777832 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=16
+3,62504,2,current,5101217,2,siege.pair target=16777832 other=16777922 support=4 available=4
+3,62504,2,current,5101217,2,siege.respond target=16777832 type=gun_siege04_catapult sent=1 cavalry=1 selected=4 continuing=3 eligible=4
+3,62504,2,current,5104295,2,siege.pair target=16777832 other=16777922 support=11 available=4
+3,62504,2,current,5104295,2,siege.respond target=16777832 type=gun_siege04_catapult sent=1 cavalry=1 selected=4 continuing=3 eligible=4
+3,62504,2,current,5107373,2,siege.pair target=16777832 other=16777922 support=13 available=4
+3,62504,2,current,5110451,2,siege.pair target=16777832 other=16777922 support=16 available=4
+3,62504,2,current,5113529,2,siege.pair target=16777832 other=16777922 support=17 available=13
+3,62504,2,current,5113529,2,siege.respond target=16777832 type=gun_siege04_catapult sent=1 cavalry=1 selected=4 continuing=3 eligible=13
+3,62504,2,current,5116607,2,siege.pair target=16777832 other=16777922 support=17 available=19
+3,62504,2,current,5119685,2,siege.pair target=16777922 other=16777826 support=8 available=15
+3,62504,2,current,5119685,2,siege.respond target=16777922 type=gun_siege04_catapult sent=3 cavalry=1 selected=4 continuing=1 eligible=15
+3,62504,2,current,5122763,2,siege.pair target=16777922 other=16777826 support=5 available=15
+3,62504,2,current,5122763,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=4 continuing=3 eligible=15
+3,62504,2,current,5125841,2,siege.pair target=16777922 other=16777826 support=6 available=15
+3,62504,2,current,5125841,2,siege.blocked target=16777922
+3,62504,2,current,5125841,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=4 continuing=3 eligible=15
+3,62504,2,current,5128919,2,siege.pair target=16777826 other=16777922 support=7 available=14
+3,62504,2,current,5128919,2,siege.respond target=16777826 type=gun_siege04_catapult sent=3 cavalry=2 selected=4 continuing=1 eligible=14
+3,62504,2,current,5131997,2,siege.pair target=16777826 other=16777922 support=7 available=16
+3,62504,2,current,5131997,2,siege.respond target=16777826 type=gun_siege04_catapult sent=1 cavalry=2 selected=4 continuing=3 eligible=16
+3,62504,2,current,5135075,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=2 selected=2 continuing=1 eligible=18
+4,62504,2,previous,5030423,2,siege.respond target=16777859 type=gun_siege04_catapult sent=1 cavalry=2 selected=2 continuing=1 eligible=18
+4,62504,2,previous,5036579,2,siege.respond target=16777859 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=17
+4,62504,2,previous,5055047,2,siege.respond target=16777843 type=gun_siege04_catapult sent=2 cavalry=1 selected=2 continuing=0 eligible=18
+4,62504,2,previous,5064281,2,siege.respond target=16777843 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=17
+4,62504,2,previous,5067359,2,siege.respond target=16777843 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=18
+4,62504,2,previous,5073515,2,siege.respond target=16777843 type=gun_siege04_catapult sent=1 cavalry=0 selected=2 continuing=1 eligible=17
+4,62504,2,previous,5076593,2,siege.respond target=16777843 type=gun_siege04_catapult sent=1 cavalry=0 selected=2 continuing=1 eligible=17
+4,62504,2,previous,5082749,2,siege.blocked target=16777843
+4,62504,2,previous,5082749,2,siege.respond target=16777843 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=19
+4,62504,2,previous,5085827,2,siege.respond target=16777893 type=gun_siege04_catapult sent=2 cavalry=1 selected=2 continuing=0 eligible=15
+4,62504,2,previous,5088905,2,siege.respond target=16777893 type=gun_siege04_catapult sent=2 cavalry=1 selected=2 continuing=0 eligible=16
+4,62504,2,previous,5098139,2,siege.respond target=16777893 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=16
+4,62504,2,previous,5110451,2,siege.respond target=16777922 type=gun_siege04_catapult sent=2 cavalry=1 selected=2 continuing=0 eligible=15
+4,62504,2,previous,5113529,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=14
+4,62504,2,previous,5116607,2,siege.blocked target=16777922
+4,62504,2,previous,5116607,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=14
+4,62504,2,previous,5119685,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=3
+4,62504,2,previous,5122763,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=3
+4,62504,2,previous,5125841,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=0 selected=1 continuing=0 eligible=1
+4,62504,2,previous,5128919,2,siege.blocked target=16777922
+4,62504,2,previous,5128919,2,siege.respond target=16777922 type=gun_siege04_catapult sent=2 cavalry=1 selected=2 continuing=0 eligible=2
+4,62504,2,previous,5131997,2,siege.respond target=16777826 type=gun_siege04_catapult sent=2 cavalry=1 selected=2 continuing=0 eligible=2
+4,62504,2,previous,5135075,2,siege.respond target=16777826 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=13
+4,62504,2,previous,5150465,2,siege.respond target=16777826 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=8
+4,62504,2,previous,5513669,2,siege.screened target=16779396 escort=12 support=0 available=5 close=0
+4,62504,2,previous,5516747,2,siege.screened target=16779396 escort=16 support=0 available=15 close=0
+4,62504,2,previous,5519825,2,siege.screened target=16779396 escort=18 support=0 available=3 close=0
+4,62504,2,previous,5522903,2,siege.screened target=16779396 escort=15 support=0 available=3 close=0
+4,62504,2,previous,5525981,2,siege.screened target=16779396 escort=18 support=2 available=2 close=0
+4,62504,2,previous,5529059,2,siege.screened target=16779396 escort=17 support=2 available=2 close=2
+4,62504,2,previous,5529059,2,siege.respond target=16779396 type=gun_siege06_trebuchet sent=2 cavalry=2 selected=2 continuing=0 eligible=2
+4,62504,2,previous,5532137,2,siege.screened target=16779396 escort=17 support=1 available=2 close=0
+4,62504,2,previous,5535215,2,siege.screened target=16779396 escort=16 support=7 available=2 close=0
+4,62504,2,previous,5538293,2,siege.screened target=16779396 escort=16 support=8 available=2 close=0
+4,62504,2,previous,5541371,2,siege.screened target=16779396 escort=14 support=5 available=1 close=0
+4,62504,2,previous,5544449,2,siege.screened target=16779396 escort=14 support=6 available=2 close=0
+4,62504,2,previous,5547527,2,siege.screened target=16779396 escort=13 support=2 available=2 close=0
+4,62504,2,previous,5550605,2,siege.screened target=16779396 escort=13 support=1 available=2 close=0
+4,62504,2,previous,5553683,2,siege.screened target=16779396 escort=12 support=1 available=3 close=0
+4,62504,2,previous,5556761,2,siege.screened target=16779396 escort=12 support=1 available=2 close=0
+4,62504,2,previous,5559839,2,siege.screened target=16779396 escort=12 support=1 available=2 close=0
+4,62504,2,previous,5562917,2,siege.screened target=16779396 escort=12 support=1 available=2 close=0
+4,62504,2,previous,5565995,2,siege.screened target=16779396 escort=12 support=1 available=2 close=0
+4,62504,2,previous,5569073,2,siege.screened target=16779396 escort=12 support=1 available=3 close=0
+4,62504,2,previous,5572151,2,siege.screened target=16779396 escort=12 support=1 available=3 close=0
+4,62504,2,previous,5575229,2,siege.screened target=16779396 escort=9 support=1 available=4 close=0
+4,62504,2,previous,5578307,2,siege.respond target=16779396 type=gun_siege06_trebuchet sent=2 cavalry=1 selected=2 continuing=0 eligible=4
+4,62504,2,previous,5581385,2,siege.blocked target=16779396
+4,62504,2,previous,5581385,2,siege.respond target=16779396 type=gun_siege06_trebuchet sent=1 cavalry=2 selected=2 continuing=1 eligible=5
+4,62504,2,previous,5584463,2,siege.respond target=16779397 type=gun_siege06_trebuchet sent=2 cavalry=2 selected=2 continuing=0 eligible=4
+4,62504,2,current,5030423,2,siege.respond target=16777859 type=gun_siege04_catapult sent=1 cavalry=2 selected=2 continuing=1 eligible=18
+4,62504,2,current,5036579,2,siege.respond target=16777859 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=17
+4,62504,2,current,5039657,2,siege.pair target=16777859 other=16777893 support=4 available=18
+4,62504,2,current,5039657,2,siege.respond target=16777859 type=gun_siege04_catapult sent=1 cavalry=1 selected=4 continuing=3 eligible=18
+4,62504,2,current,5042735,2,siege.pair target=16777859 other=16777893 support=4 available=20
+4,62504,2,current,5045813,2,siege.pair target=16777859 other=16777893 support=4 available=20
+4,62504,2,current,5048891,2,siege.pair target=16777859 other=16777922 support=5 available=20
+4,62504,2,current,5051969,2,siege.pair target=16777843 other=16777893 support=5 available=20
+4,62504,2,current,5051969,2,siege.respond target=16777843 type=gun_siege04_catapult sent=3 cavalry=1 selected=4 continuing=1 eligible=20
+4,62504,2,current,5055047,2,siege.pair target=16777843 other=16777893 support=5 available=21
+4,62504,2,current,5058125,2,siege.pair target=16777843 other=16777893 support=5 available=21
+4,62504,2,current,5061203,2,siege.pair target=16777893 other=16777922 support=4 available=19
+4,62504,2,current,5061203,2,siege.respond target=16777893 type=gun_siege04_catapult sent=4 cavalry=1 selected=4 continuing=0 eligible=19
+4,62504,2,current,5076593,2,siege.respond target=16777893 type=gun_siege04_catapult sent=1 cavalry=0 selected=2 continuing=1 eligible=16
+4,62504,2,current,5082749,2,siege.respond target=16777893 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=18
+4,62504,2,current,5085827,2,siege.respond target=16777832 type=gun_siege04_catapult sent=2 cavalry=1 selected=2 continuing=0 eligible=16
+4,62504,2,current,5088905,2,siege.respond target=16777832 type=gun_siege04_catapult sent=1 cavalry=1 selected=2 continuing=1 eligible=16
+4,62504,2,current,5101217,2,siege.pair target=16777832 other=16777922 support=4 available=4
+4,62504,2,current,5101217,2,siege.respond target=16777832 type=gun_siege04_catapult sent=1 cavalry=1 selected=4 continuing=3 eligible=4
+4,62504,2,current,5104295,2,siege.pair target=16777832 other=16777922 support=11 available=4
+4,62504,2,current,5104295,2,siege.respond target=16777832 type=gun_siege04_catapult sent=1 cavalry=1 selected=4 continuing=3 eligible=4
+4,62504,2,current,5107373,2,siege.pair target=16777832 other=16777922 support=13 available=4
+4,62504,2,current,5110451,2,siege.pair target=16777832 other=16777922 support=16 available=4
+4,62504,2,current,5113529,2,siege.pair target=16777832 other=16777922 support=17 available=13
+4,62504,2,current,5113529,2,siege.respond target=16777832 type=gun_siege04_catapult sent=1 cavalry=1 selected=4 continuing=3 eligible=13
+4,62504,2,current,5116607,2,siege.pair target=16777832 other=16777922 support=17 available=19
+4,62504,2,current,5119685,2,siege.pair target=16777922 other=16777826 support=8 available=15
+4,62504,2,current,5119685,2,siege.respond target=16777922 type=gun_siege04_catapult sent=3 cavalry=1 selected=4 continuing=1 eligible=15
+4,62504,2,current,5122763,2,siege.pair target=16777922 other=16777826 support=5 available=15
+4,62504,2,current,5122763,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=4 continuing=3 eligible=15
+4,62504,2,current,5125841,2,siege.pair target=16777922 other=16777826 support=6 available=15
+4,62504,2,current,5125841,2,siege.blocked target=16777922
+4,62504,2,current,5125841,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=1 selected=4 continuing=3 eligible=15
+4,62504,2,current,5128919,2,siege.pair target=16777826 other=16777922 support=7 available=14
+4,62504,2,current,5128919,2,siege.respond target=16777826 type=gun_siege04_catapult sent=3 cavalry=2 selected=4 continuing=1 eligible=14
+4,62504,2,current,5131997,2,siege.pair target=16777826 other=16777922 support=7 available=16
+4,62504,2,current,5131997,2,siege.respond target=16777826 type=gun_siege04_catapult sent=1 cavalry=2 selected=4 continuing=3 eligible=16
+4,62504,2,current,5135075,2,siege.respond target=16777922 type=gun_siege04_catapult sent=1 cavalry=2 selected=2 continuing=1 eligible=18

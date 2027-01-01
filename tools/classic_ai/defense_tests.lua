@@ -386,6 +386,34 @@ assert(respond(m, 18000) == "4>11")
 assert(respond(m, 21000) == "4>11")
 assert(respond(m, 48000) == "" and respond(m, 51000) == "4>11")
 
+-- A second gun can fire while a small pair is still crossing the
+-- line. Allow another pair only while the support is actually close.
+do
+    local own, foes = troops, raiders
+    local x, y, range = records[12].x, records[12].y, records[12].range
+    records[12].x, records[12].y, records[12].range = 19, 10, 700
+    for i = 110, 114 do add(i, "infantry", 14, 10) end
+    troops, raiders = {114,113,112,111,110}, {11,12}
+    m = fresh(10)
+    assert(respond(m, 0) == "110,111,112,113>11")
+    assert(m.militia.fight[113] == 5000 and not m.militia.fight[114])
+    records[110].action, records[110].target = "attack", 11
+    assert(respond(m, 3000) == "111,112,113>11", "count the first defender only once")
+    records[110].action, records[110].target = "idle", nil
+    raiders = {11}
+    assert(respond(fresh(10), 0) == "110,111>11")
+    raiders, records[12].range = {11,12}, 130
+    assert(respond(fresh(10), 0) == "110,111>11", "melee siege provides no covering fire")
+    records[12].x, records[12].range = 27, 700
+    assert(respond(fresh(10), 0) == "110,111>11", "the far gun is separate")
+    records[12].x = 19
+    records[113].x, records[114].x = 9,9
+    assert(respond(fresh(10), 0) == "110,111>11", "distant reserves do not count")
+    records[12].x, records[12].y, records[12].range = x, y, range
+    troops, raiders = own, foes
+    for i = 110, 114 do records[i] = nil end
+end
+
 -- Only an affordable, idle local producer can help. Never queue another
 -- pair just because the target changed or the first soldiers died.
 local queue, trained, affordable = 1, {}, true

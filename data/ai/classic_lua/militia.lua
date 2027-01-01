@@ -733,6 +733,19 @@ function M.counter_siege(view, memory)
                 target.id, escort, support, #available, #party))
             if #party == 0 then return end
             available, limit = party, SORTIE_MAX
+        elseif #available > SIEGE_FORCE and support >= 4 then
+            -- Bring a second pair when several guns can fire on
+            -- the defenders. The escort check still has priority.
+            for _, id in ipairs(visible) do
+                local gun = id ~= target.id and R.unit(id)
+                if gun and not gun.inside and siege_weapon(gun) and (gun.range or 0) >= RANGED_REACH
+                        and near(gun, target.x, target.y, SCREEN_RANGE) then
+                    limit = 4
+                    print(string.format("classic_lua siege.cluster target=%d other=%d support=%d available=%d",
+                        target.id, id, support, #available))
+                    break
+                end
+            end
         end
     end
     local selected = math.min(#available, limit)
