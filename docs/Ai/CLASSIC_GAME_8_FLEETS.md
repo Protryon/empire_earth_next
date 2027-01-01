@@ -285,3 +285,53 @@ lines while the town is saving. Keep measuring time to the next age.
 [Ships](results/classic_pace_combined_fleet.csv) ·
 [Towns](results/classic_pace_combined_cities.csv) ·
 [Allocation and spending under Refill](results/classic_pace_combined_ledger.csv)
+
+## A raider inside the Stone fishery
+
+`37c00e4e82` lets the first war raft defend working boats even when
+the land guard has fewer than eight soldiers or the town is under
+attack. Keep the ordinary opening rules unless a visible armed ship
+can damage a fishing boat within twelve tiles on the same sea.
+Require at least four boats, an available dock and no existing or
+paid ship. Emergency purchases keep their turn. When the town is
+already advancing to Copper, pay for a ready defender but do not
+start saving for one that is about to go obsolete.
+
+### What changed in the games
+
+Select ten seats where ships killed at least twenty boats in the
+first ninety minutes of the [earlier archer comparison](CLASSIC_RELEASE_ARCHERS.md).
+Replay both `8b98ac7243` and `37c00e4e82` against the original
+`82d0246caf` opponent. The original selection predates both policies.
+Use the same paired Prehistoric settings and score each pair through
+its last shared sample. Eight pairs retained every command and sample
+through the comparison, including one where the new path paid for
+the same ship on the same turn.
+
+| Changed seat | Sample | Boat deaths to ships | Boats left | Land workers | Food deposited | Final loss time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 64021 first | 90 min | 21 → 6 | 1 → 10 | 3 → 33 | 13,199 → 17,294 | 92:46 → 101:48 |
+| 64022 first | 88 min | 35 → 6 | 0 → 8 | 2 → 47 | 7,976 → 12,051 | 88:12 → 102:36 |
+
+Only **64022** shows the defender itself stopping the raid.
+The town paid at 39:10 with three soldiers and twelve boats. The
+raft launched at 40:22 and sank the raider at 41:45. An enemy
+tower sank the raft at 47:35. On **64021**, a tower killed the
+raider at 39:41, nearly eleven minutes before the defending ship
+launched. Earlier saving changed the orders. Copper also came
+4:49 later. Do not attribute that whole recovery to naval combat.
+
+Across the two changed seats from the first different order,
+land citizen deaths fell by 27, metal deliveries rose by 2,826 and
+spending rose by 16,666. Military exchange improved by 125 raw,
+1,933 relative to income and 2,182 relative to spending. Both
+still ended with a badly depleted army and both eventually lost.
+Across all ten pairs the median change in each of those measures
+was zero. Treat this as a response to an observed raid. The test
+does not estimate a general win rate.
+
+[Replay checks](results/classic_pace_raft_check.csv) ·
+[Boats and towns](results/classic_pace_raft_fishery.csv) ·
+[Changes over time](results/classic_pace_raft_changes.csv) ·
+[Final results and raider deaths](results/classic_pace_raft_end.csv) ·
+[Purchase checks](../../tools/classic_ai/fishery_tests.lua)
