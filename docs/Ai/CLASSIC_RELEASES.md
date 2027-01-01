@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Bow, tower and food release comparison](CLASSIC_RELEASE_ARCHERS.md#results-on-the-frozen-maps) | `22944dd305` | 25 wins, 27 losses and 12 open against the predecessor. 43 wins, 11 losses and ten open against fixed paid Classic. | Fewer bowmen died before firing. Check boat losses under the newer patrols. |
 | [Replace troops with faster-replenishing metal](CLASSIC_FIELD_REPLACEMENTS.md#independent-matches) | `63dbeaaafa` | 16 fresh maps, three margins up and 13 level at the cap. Median +5.75 workers, +0.75 troops and +1,049 adjusted exchange after discounting stores. | Default, Dark through Industrial. In some shortages the next advance came later. |
 | [Rescue exposed cutters at the same stand](CLASSIC_WOODLINE.md#a-second-crew-at-the-same-trees) | `adb2298451` | In eight fresh activations, five-minute crew deaths fell from 18 to 5. They delivered 315 less wood. All 16 map margins tied at 300 minutes. | Default for a clear route home. Two severe later losses in the earlier replays remain in the report. |
 | [Give the screen time to win](CLASSIC_LANDINGS.md#give-the-screen-time-to-win) | `77a8474c65` | Rechecking after contact brought 150 → 999 of 1,000 troops ashore against strike aircraft. Cruisers cost 23 hulls against submarines. | 180 controlled operations. Measures the crossing only. |
