@@ -222,3 +222,41 @@ map. Report wins, defeats and open games, means, medians and signs
 for workers, army, metal, age, raw exchange and exchange adjusted
 for production. Show time until the next age and dangerous losses
 of territory separately where the logs allow it.
+
+## How much changed with one random draw?
+
+Repeat the two positions with the largest opposite swings. On
+62504 the first changed order came at 5,036,579 ms. On 62502 it
+came at 5,514,182 ms. Keep both policies and the opponent fixed
+and use zero through four extra draws on the next strategy update
+in the tested seat. In both policies the draws come 1,026 ms
+after the first changed command. Match draw **counts**. The streams
+can already differ. All ten pairs first changed orders at the
+original time. No extra draw is part of the default.
+
+Changes below are with home relief less without. A negative
+change in deaths means more citizens survived the interval.
+The counts are five continuations of two histories. Treat the
+map as the unit of evidence, even where all five agree.
+
+| Starting position and window | Original | 1 draw | 2 | 3 | 4 | Mean | Median |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 62502 deaths at 10 minutes | −16 | −12 | −24 | −19 | −24 | −19 | −19 |
+| 62502 deaths at 20 minutes | −49 | +8 | −45 | −17 | −15 | −23.6 | −17 |
+| 62504 deaths at 10 minutes | −2 | −2 | −5 | −6 | +3 | −2.4 | −2 |
+| 62504 deaths at 20 minutes | +22 | −5 | −52 | 0 | +32 | −0.6 | 0 |
+| 62502 raw exchange at 20 minutes | +2,880 | +3,045 | −225 | −1,610 | −3,180 | +182 | −225 |
+| 62504 raw exchange at 20 minutes | −2,870 | −1,395 | +230 | −1,810 | +475 | −1,074 | −1,395 |
+
+The guard had 20 to 24 more soldiers on 62502 after ten minutes
+and saved citizens in every continuation. The weaker part of
+the decision on 62504 shows up sooner than the big loss. All
+five towns had fewer soldiers at five minutes and fewer land
+workers at ten minutes. The late worker collapse on the original
+sequence was much less consistent. Check the cost of the alternate
+unit and the next age before drawing a conclusion from that fall.
+
+[First different commands and draws](results/classic_pace_guardroll_prefix.csv) ·
+[Mean and median by position](results/classic_pace_guardroll_spread.csv) ·
+[Matched intervals](results/classic_pace_guardroll_effects.csv) ·
+[Orders in both armies](results/classic_pace_guardroll_orders.csv)

@@ -434,14 +434,14 @@ end
 -- classic), ring by ring from 2 to below the tower's range, a site not within the tower spacing of another tower and
 -- with no enemy near (CanBuildAt's HasEnemyNear: ai.enemy_near). DEVIATION: the first placeable tile of each ring
 -- (the classic tries every tile of the ring, nearest the drop site first, skipping the nearest three)
-local function centre_tower_site(view, memory, c, class)
+local function centre_tower_site(view, memory, c, class, search)
     local range = math.max(3, tower_layout_range(ai.class(class)))
     local spacing = T.b(memory, "tower_spacing_k") * range // 1000
     for _, id in ipairs(c.u) do
         local u = R.unit(id)
         if u ~= nil and (u.kind == "gold" or u.kind == "iron" or (u.kind == "food" and c.active)) then
             for ring = 2, range - 1 do
-                local x, y = R.find_site(class, u.x, u.y, {min = ring, max = ring, margin = true})
+                local x, y = search(class, u.x, u.y, {min = ring, max = ring, margin = true})
                 if x ~= nil and not M.tower_near(view, x, y, spacing * spacing) and not R.enemy_near(x, y) then
                     return x, y
                 end
@@ -596,13 +596,13 @@ end
 
 -- the gates nearest the town first: a site within 5 tiles of a gate with no tower within reach, off the gate (2) and
 -- the wall (4)
-local function gate_tower_site(view, memory, class)
+local function gate_tower_site(view, memory, class, search)
     local reach2 = tower_reach2(class)
     local tx, ty = R.town(view)
     local gates = ordered_gates(tx, ty)
     for _, g in ipairs(gates) do
         if not M.tower_near(view, g.x, g.y, reach2) then
-            local x, y = R.find_site(class, g.x, g.y, {min = 3, max = 5})
+            local x, y = search(class, g.x, g.y, {min = 3, max = 5})
             if x ~= nil then
                 local fx, fy = forward_tower(view, memory, class, g, tx, ty, x, y)
                 if fx then x, y = fx, fy end
@@ -615,7 +615,7 @@ end
 
 -- the choke points of the town's land within 7 tiles of a town, none of the class within twice its range: the
 -- choke point's tiles nearest the town first
-local function choke_tower_site(view, memory, class)
+local function choke_tower_site(view, memory, class, search)
     if ai.choke_point == nil then
         return nil
     end
@@ -623,9 +623,17 @@ local function choke_tower_site(view, memory, class)
     for _, d in ipairs(towns_nearest_first(view)) do
         local cx, cy = ai.choke_point(d.x, d.y, 1, 0, 1)
         if cx ~= nil and d2(cx, cy, d.x, d.y) < 50 and not M.tower_near(view, cx, cy, 4 * range * range) then
-            local x, y = R.find_site(class, cx, cy, {min = 0, max = 3})
+            local x, y = search(class, cx, cy, {min = 0, max = 3})
+            -- Losing a foundation opens its tile again. A visible
+            -- attacker can leave sight before the replacement crew
+            -- arrives. Check the actual site, including recent hits.
             if x ~= nil then
-                return x, y
+                if R.danger_at(memory, x, y)
+                        or #ai.memory{enemy=true, armed=true, near={x, y, 10}, limit=1} > 0 then
+                    print(string.format("classic_lua choke.blocked site=%d,%d town=%d,%d", x, y, d.x, d.y))
+                else
+                    return x, y
+                end
             end
         end
     end
@@ -869,6 +877,34 @@ local function find_tower_site(view, memory, class)
     if cx ~= nil then
         return cx, cy
     end
+    -- A single centre can consume the whole turn's search budget.
+    -- Resume at a ring, including gate and choke point probes after
+    -- the resource patches. Rebuild the order from the current map.
+    -- A changed list can skip a new site for at most this search.
+    local search = R.find_site
+    local skip, probes = 0, 0
+    if memory.spears and view.era >= ERA.copper and class == T.guard(view)
+            and not memory.t.island and not memory.t.deathmatch and not memory.t.planets then
+        if R.site_budget_spent() then return end
+        local last = rm.tower_search
+        if last and last.class == class and last.x == tx and last.y == ty then skip = last.done end
+        rm.tower_search = nil
+        search = function(kind, x, y, options)
+            probes = probes + 1
+            if probes <= skip or rm.tower_search then return end
+            local sx, sy = R.find_site(kind, x, y, options)
+            if R.site_budget_spent() then
+                rm.tower_search = {class=class, x=tx, y=ty, done=probes-1}
+            end
+            return sx, sy
+        end
+    end
+    local function finish(why, x, y)
+        if skip > 0 and x then
+            print(string.format("classic_lua tower.resume skip=%d probe=%d why=%s site=%d,%d", skip, probes, why, x, y))
+        end
+        return x, y
+    end
     local order = {}
     for _, c in ipairs(rm.centres) do
         local d = M.centre_drop(memory, c)
@@ -883,16 +919,16 @@ local function find_tower_site(view, memory, class)
         return (a.c.u[1] or 0) < (b.c.u[1] or 0)
     end)
     for _, o in ipairs(order) do
-        local x, y = centre_tower_site(view, memory, o.c, class)
+        local x, y = centre_tower_site(view, memory, o.c, class, search)
         if x ~= nil then
-            return x, y
+            return finish("centre", x, y)
         end
     end
-    local gx, gy = gate_tower_site(view, memory, class)
+    local gx, gy = gate_tower_site(view, memory, class, search)
     if gx ~= nil then
-        return gx, gy
+        return finish("gate", gx, gy)
     end
-    return choke_tower_site(view, memory, class)
+    return finish("choke", choke_tower_site(view, memory, class, search))
 end
 
 -- A site can fit eight fields that the workers will all avoid.

@@ -120,14 +120,22 @@ A positive worker death difference is worse.
 | Stone | 9,681 | 10,702 | +1,021 | +1,020 | 27 / 5 |
 | Wood | 39,860 | 41,194 | +1,334 | +1,009 | 19 / 13 |
 | Stored wood | 13,598 | 14,403 | +805 | +532 | 17 / 15 |
-| All deposits less final stocks | 119,792 | 125,620 | +5,827 | +6,593 | 24 / 8 |
+| Deposits less stock growth | 119,792 | 125,620 | +5,827 | +6,593 | 24 / 8 |
 | Military exchange | −1,246 | +1,893 | +3,138 | +1,616 | 18 / 14 |
 | Exchange adjusted for income | −3,073 | +4,998 | +8,071 | +4,418 | 21 / 11 |
-| Same adjustment excluding banked wood | −2,416 | +2,824 | +5,239 | +2,192 | 21 / 11 |
+| Relative exchange excluding wood stock growth | −3,057 | +5,173 | +8,230 | +4,762 | 21 / 11 |
+| Relative exchange excluding all stock growth | −2,415 | +2,823 | +5,239 | +2,191 | 21 / 11 |
+
+The original label on the last row said wood. The calculation
+deducted growth across all five resources. For each one, subtract
+only positive growth up to the amount delivered. Both versions of
+the calculation favor the release. See the
+[seat values](results/classic_pace_batteries_bank.csv) and
+[map estimates](results/classic_pace_batteries_bank_summary.csv).
 
 Extra receipts excluding wood averaged 9,062. Total deposits grew by
-10,395 and stocks by 4,568. Deposits less stocks approximate spending
-because the same seat starts with the same bank. In raw combat, own
+10,395 and stock growth by 4,568. Deposits less stock growth estimate
+spending out of new income. In raw combat, own
 losses fell by 1,749 and enemy losses rose by 1,389. The strategic
 comparison values losses relative to the economies funding replacements.
 
