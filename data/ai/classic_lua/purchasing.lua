@@ -4435,6 +4435,7 @@ local function try_research(view, memory, id, investment)
             if #units == 0 then
                 -- (a class never had: skipped, as GetUnits' NULL; the epoch's lost producer: civ.lua)
             elseif #units > 1 then
+                local busy
                 for _, uid in ipairs(units) do
                     local u = R.unit(uid)
                     if u ~= nil and u.built and u.action == "idle" then
@@ -4443,6 +4444,17 @@ local function try_research(view, memory, id, investment)
                         end
                         local site = epoch and epoch_town(memory, t.producers, uid, u) or uid
                         return order(view, id, site, epoch)
+                    elseif u and u.built and u.queue and u.queue > 0 and (not busy or u.queue < busy.queue) then
+                        busy = u
+                    end
+                end
+                -- Two working barracks can keep training phalanxes
+                -- indefinitely. Give the shortest queue the upgrade
+                -- once it will convert a squad already on the field.
+                if busy and investment and view.era == ERA.middle then
+                    local from = P.converting(view, memory, t)
+                    if from and #R.of_type(from) >= 4 and research_budget(view, memory, t, epoch, investment) then
+                        return order(view, id, busy.id, epoch, from)
                     end
                 end
             else
