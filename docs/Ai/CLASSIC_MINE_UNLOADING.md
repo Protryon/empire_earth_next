@@ -178,3 +178,61 @@ show the bonus actually received.
 [Failed placement searches](results/classic_pace_ore_sites.csv) ·
 [Observer check](results/classic_pace_ore_observer.csv) ·
 [Release code against the placement pilot](results/classic_pace_ore_repeat.csv)
+
+## Both changes together on the same starts
+
+Apply `a51040a26a` and then `2e69259b1a` to each of the
+20 archived seats. The [checks](results/classic_pace_stores_trace.csv)
+identify the reference and local replay revisions. Four seats
+matched throughout. Follow the **original** mine even when the
+first changed order concerned a different deposit.
+
+Through minute 90 the original mines gained repeat deliveries
+in 16 seats and tied in four. Median gain was 468.5 metal.
+The bonus reached 14 of these mines. The two others improved
+through extra trips. Across all mines in these towns, the number
+meeting both staffing and load requirements without getting
+a bonus fell from 20 of 134 to 7 of 127.
+
+| Credited metal after each first load | Previous | Both changes | Difference |
+| --- | ---: | ---: | ---: |
+| Six selected iron deposits | 8,805 | 11,107 | +2,302 |
+| Fourteen selected gold deposits | 11,805 | 17,256 | +5,451 |
+| All remaining deposits | 248,138 | 237,409 | −10,729 |
+| All deposits | 268,748 | 265,772 | −2,976 |
+
+Nine towns gained, seven lost and four tied. Median change
+was zero. The total number of repeat loads earning a bonus rose
+by 674, but there were 378 fewer repeat loads overall. For these
+counts `paid` and `all_repeat` are quantities of metal. The
+`bonus` and `all_bonus` columns count repeat loads with a bonus.
+[Deliveries through minute 90](results/classic_pace_stores_delivery.csv)
+
+The [other crews](results/classic_pace_stores_neighbors.csv)
+explain why checking just the new store misses part of the
+story. Use the interval from the first change to minute 93
+for this table. The 24 other sites losing over 250 credited
+repeat metal account for 14,512 less in total. Only ten also
+had an increase in nearby citizen deaths. Some losses involved
+access to a whole deposit.
+
+* On 62409 P1, iron at (73,38) first appeared in the reference
+  reports at 61½ minutes and delivered 1,178 in repeat loads.
+  On 62510 P2 the equivalent figures at (91,63) were 58 minutes
+  and 892. Neither was reported in the changed game, and the
+  iron reports listed no omissions. The opening dog had the
+  same survey orders on each side and died at 30.1 and 36.3
+  minutes respectively. A report requires discovery and access.
+* On 62210 P1 the gold at (65,52) was reported as enemy held
+  62 times, up from 12. It went from 52 samples with five or more
+  assignments to none. There was one citizen death within five
+  tiles on each side.
+
+Among the 16 changed seats at minute 93, seven had more workers
+and nine fewer. The median difference was −2.5 workers and
+−2.5 army. Median changes were −2 civilian combat deaths, +885
+in military exchange and −477 resources used. All 16 reached
+Bronze on both sides, with a median delay of 11 seconds. These
+are repeat observations on selected maps. The independent games
+measure the overall effect.
+[Matched army and economy](results/classic_pace_stores_towns.csv)
