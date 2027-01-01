@@ -12,7 +12,7 @@ for i=1,100 do
     if name=="assign_gatherers" then assign=f; break end
 end
 assert(assign)
-local option, moves
+local option, moves, walking, active, reads
 local tree={id=80,kind="wood",x=18,y=18}
 local metal={id=81,kind="gold",x=15,y=15}
 ai={}
@@ -24,13 +24,24 @@ function ai.units(q)
     return {}
 end
 function ai.get()
-    return {id={1,2,3,4,5},action={"gather","gather","gather","gather","idle"},
+    local snapshot = {id={1,2,3,4,5},action={"gather","gather","gather","gather","idle"},
             target={80,80,80,80},gathers={"wood","wood","wood","wood"},inside={},waiting={},
             x={17,17,17,17,14},y={18,18,18,18,14},
             category={"citizen","citizen","citizen","citizen","citizen"}}
+    if walking then
+        -- A temporary move hides the gather target. Cargo may be stale.
+        snapshot.action[4], snapshot.target[4], snapshot.gathers[4] = "move", nil, "food"
+    end
+    return snapshot
 end
 function ai.unit(id) if id==80 then return tree elseif id==81 then return metal end end
-function ai.gatherers() return {[80]=4},{80,80,80,80} end
+function ai.gatherers(with_jobs)
+    assert(with_jobs)
+    reads = reads + 1
+    local counts = {[80]=3}
+    if active then counts[active]=(counts[active] or 0)+1 end
+    return counts, {80,80,80,active}
+end
 function ai.stop() error("a cutter should keep working") end
 function ai.gather(ids,id)
     assert(id==81 and #ids==1)
@@ -46,6 +57,7 @@ function R.find_forest_target() return nil,true end
 function R.travel_clear() return option~="unsafe" end
 local function town(name)
     option,moves=name,{}
+    walking,active,reads=false,80,0
     local memory={spears={},t={behavior={mining_limit=6},personality={demand_split=true,moves_per_cycle=3}}}
     local view={time=5000,era=ERA.copper,stock={wood=750}}
     R.begin_step(view)
@@ -67,6 +79,27 @@ for _,name in ipairs({"missing","unsafe","refused","open","idle","two","shore"})
     assert(#rm.lists.wood==left and #rm.lists.gold==placed and #rm.lists.idle==(name=="idle" and 1 or 0),name)
     assert(R.gatherers(80)==left and R.gatherers(81)==placed,name)
 end
+-- Keep walking to the tree on a missing, unsafe or refused vacancy.
+-- A real transfer must release the tree and claim the mine exactly once.
+for _,name in ipairs({"missing","unsafe","refused","open","shore"}) do
+    local view,memory,rm=town(name)
+    view.era,walking,rm.wanted.gold=ERA.bronze,true,1
+    if name=="shore" then rm.ashore={[4]=view.time+R.SHORE_REST_MS} end
+    assign(view,memory)
+    local expected=({open="4",shore="3",refused="4"})[name] or ""
+    assert(table.concat(moves,",")==expected,name)
+    local placed=name=="refused" and 0 or #moves
+    assert(#rm.lists.wood==4-placed and #rm.lists.gold==placed and #rm.lists.idle==0)
+    assert(R.gatherers(80)==4-placed and R.gatherers(81)==placed and reads==1)
+end
+
+-- A move to another resource or a stale wood entry cannot claim a tree.
+for _,site in ipairs({false,81,99}) do
+    town("missing")
+    active=site
+    assert(not R.walking_to_wood(4))
+end
+
 -- A field can be finished and unstaffed, or still need a builder.
 -- Only the first is a direct transfer out of the tree crew.
 function E.coast_boats_wanted() return 0 end

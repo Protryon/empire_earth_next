@@ -163,6 +163,15 @@ local function assignments()
     return sStep.counts
 end
 
+-- A pathing Move can temporarily hide the Gather order. Read the
+-- active job underneath it, ignoring orders still in the queue.
+function M.walking_to_wood(id)
+    assignments()
+    local target = sStep.jobs[id]
+    local tree = target and M.unit(target)
+    return tree and tree.kind == "wood"
+end
+
 function M.gatherers(id)
     return assignments()[id] or 0
 end

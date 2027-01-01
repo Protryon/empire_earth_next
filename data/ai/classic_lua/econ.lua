@@ -697,8 +697,9 @@ local function rebalance(view, memory, records)
             -- vacancy. Let a productive cutter take a real job on
             -- this pass without interrupting the current trip first.
             if r == "wood" and memory.spears and view.era >= ERA.copper and U().hire_for_jobs(memory)
-                    and u.action == "gather" and u.target and not u.inside and not u.waiting
-                    and R.gather_kind(u) == "wood" and not F().busy(memory, id) then
+                    and not u.inside and not u.waiting and not F().busy(memory, id)
+                    and (u.action == "gather" and u.target and R.gather_kind(u) == "wood"
+                        or u.action == "move" and view.era >= ERA.bronze and R.walking_to_wood(id)) then
                 cutters = cutters or {}
                 cutters[#cutters+1] = u
                 u.cutting = true
