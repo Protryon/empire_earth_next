@@ -564,6 +564,29 @@ do
     assert(#guard.units==12 and #g.slots==1, "preserve assignments for the muster")
     S.complete_column(view,m,a)
     assert(calls==1)
+    -- Three guns have waited without an escort while a raid returns.
+    -- Lend twenty healthy fighters. One in combat and twelve on guard stay.
+    local free, taken = 20, {}
+    function A.push_candidates()
+        local list, classes = ids(101,101+free), {}
+        for i=1,12 do list[#list+1] = 130+i end
+        for i=1,#list do classes[i] = "inf04_phalanx" end
+        return list, classes, classes
+    end
+    function ai.take(t) taken = t end
+    local function ready(n, artillery)
+        free, guns, healthy, taken = n, artillery, 142, {}
+        pool.units, guard.units, g.units = ids(101,101+n), ids(131,142), ids(1,artillery)
+        g.march_size = 30
+        S.complete_column(view,m,a)
+        return #taken
+    end
+    assert(ready(19,3)==0 and g.march_size==30)
+    assert(ready(20,2)==0 and g.march_size==30)
+    assert(ready(20,3)==20 and #g.units==23 and g.march_size==23)
+    assert(taken[1]==102 and taken[20]==121 and #guard.units==12 and #pool.units==1)
+    assert(ready(27,3)==27 and #g.units==30 and g.march_size==30)
+    assert(ready(28,2)==28 and #g.units==30)
 end
 -- Only strategy can hold a column at a completed rally. There is no
 -- extra purchase and no second timer. An existing alarm cancels it

@@ -339,10 +339,11 @@ function M.guard_count(view, ids, classes, reserve)
     return count
 end
 
--- Review the waiting column at the same time as the reserve. Borrow
--- from the pool only if the column can march in full, and only with
--- its first pair of siege weapons already outside. The normal muster
--- immediately follows, before the remaining requests are priced.
+-- Review the waiting column with the reserve. A pair of guns can
+-- borrow enough soldiers for a full march. With at least three guns
+-- the reserve may complete a smaller force with twenty escorts.
+-- The normal muster follows before remaining requests are priced.
+local BATTERY_GUNS, BATTERY_ESCORTS = 3, 20
 function M.complete_column(view, memory, a)
     if view.era < ERA.bronze or view.era > ERA.industrial or not town_orders(view, memory)
             or view.time < (a.inspect_column or 0) or view.town_x < 0 or a.was_attacked
@@ -357,8 +358,8 @@ function M.complete_column(view, memory, a)
         end
     end
     if not g or not pool or g.state == "fighting" or pool.state == "fighting" or deployed >= 2
-            or not g.slots or #g.slots == 0 or #g.units < g.minimum or #g.units >= g.march_size
-            or #g.units + #pool.units < g.march_size then return end
+            or not g.slots or #g.slots == 0 or #g.units < 2 or #g.units >= g.march_size
+            or #g.units + #pool.units < math.min(g.march_size, BATTERY_GUNS + BATTERY_ESCORTS) then return end
     local siege, guns, n = require("lib.tactics").SIEGE, 0, 0
     local team, me = ai.get(g.units, {"id", "player", "type", "inside"}), ai.me()
     for i, id in ipairs(g.units) do
@@ -370,11 +371,15 @@ function M.complete_column(view, memory, a)
         end
     end
     local missing = g.march_size - n
-    if guns < 2 or n < g.minimum or #pool.units < missing
+    local required = missing
+    if guns >= BATTERY_GUNS then
+        required = math.min(missing, math.max(1, BATTERY_ESCORTS - (n - guns)))
+    end
+    if guns < 2 or #pool.units < required
             or #ai.seen{enemy=true, armed=true, near={view.town_x, view.town_y, 12}, limit=1} > 0 then return end
     local ids, _, classes, upgrades = ARMY.push_candidates(view, a)
     guard = guard * (deployed + 1)
-    if upgrades or #ids < guard + missing then return end
+    if upgrades or #ids < guard + required then return end
     local free, add, ready = {}, {}, 0
     for _, id in ipairs(pool.units) do free[id] = true end
     local u = ai.get(ids, {"x", "y", "hp", "hp_max", "attack", "action"})
@@ -384,10 +389,17 @@ function M.complete_column(view, memory, a)
             if #add < missing and free[id] and u.action[i] ~= "attack" then add[#add+1] = id end
         end
     end
-    if ready < guard + missing or #add < missing then return end
+    -- Take as many escorts as possible without spending the home guard.
+    if ready < guard + required or #add < required then return end
+    while #add > ready - guard do add[#add] = nil end
+    if #add < missing or n < g.minimum then
+        print(string.format("classic_lua column.escort id=%d have=%d add=%d march=%d guns=%d left=%d",
+            g.id, n, #add, g.march_size, guns, ready - #add))
+        g.march_size = n + #add
+    end
     G.add(a, g, add)
     print(string.format("classic_lua column.spare id=%d have=%d add=%d guard=%d guns=%d left=%d",
-        g.id, n, missing, guard, guns, ready - missing))
+        g.id, n, #add, guard, guns, ready - #add))
 end
 
 -- Review free soldiers at the same cadence as the army pool. No
