@@ -63,7 +63,7 @@ function M.patrol(wing, x, y, now)
     end
 end
 
-local function batteries(target)
+function M.batteries(target)
     local guns, seen = {}, {}
     for _, t in ipairs(ai.memory{buildings=true, armed=true, enemy=true}) do
         if not seen[t.type] then
@@ -86,7 +86,7 @@ function M.check(L, now, id)
     L.check_after = now + 3000
     local ship = ai.unit(L.ships[1])
     if not ship then return end
-    local guns = batteries(ship.type)
+    local guns = M.batteries(ship.type)
     local function safe(x,y)
         for _, gun in ipairs(guns) do
             local dx, dy = x-gun.x, y-gun.y

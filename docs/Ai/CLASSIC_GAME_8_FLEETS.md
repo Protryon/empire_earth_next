@@ -335,3 +335,55 @@ does not estimate a general win rate.
 [Changes over time](results/classic_pace_raft_changes.csv) ·
 [Final results and raider deaths](results/classic_pace_raft_end.csv) ·
 [Purchase checks](../../tools/classic_ai/fishery_tests.lua)
+
+## Check the water at the destination
+
+A shore gatherer's last position can pass the old eight-tile check
+while the water beside it is already inside a tower's range. The
+[fleet](../../data/ai/classic_lua/sea.lua) now checks the actual
+approach to a remembered gathering spot or dock. Reuse the
+[landing check](../../data/ai/classic_lua/coast.lua) against the
+lead ship. The calculation uses hostile armed buildings in memory,
+whether they can damage this hull, their base range and three extra
+tiles for hulls, footprints and range upgrades. Keep looking for
+another destination when the closest one is covered. A ship already
+fighting continues to fight. This check says nothing about the
+intervening path or a submarine formation's own patrol orders.
+
+### Six late games
+
+Select six ship-heavy seats with tower losses from 653xx and 654xx.
+Replay `8b98ac7243` with and without the destination check on the
+same PGO build, keeping the opponent and seat fixed. The merged rule
+in `d4150bb4d9` shares its helper with the newer island tactics.
+These are selected cases. None of the first six rejected destinations
+came from a submarine as lead ship.
+
+| Measure | Previous | Check destination |
+| --- | ---: | ---: |
+| Won before 300 minutes | 2 | 3 |
+| Still playing at 300 | 4 | 3 |
+| Warship orders | 414 | 364 |
+| Warships lost to a tower or fortress | 154 | 149 |
+| Submarines among those losses | 30 | 50 |
+| Enemy fishing boats killed by ships | 263 | 265 |
+
+Count orders and losses through each pair's shorter game. Two open
+games became wins (65314 and 65304), one win became unfinished
+(65408), and one win came six minutes later (65402). In the first
+ten minutes after the first changed order, total military exchange
+improved by 11,410, a median of 2,890 per seat. Adjusting for income
+gives +9,941 and a median of +2,083. Through the shared end the
+medians were +6,760 and +5,737. But the median army was 20 smaller
+and submarine losses to towers increased. Do not read the exchange
+gain as proof of safer navigation for every ship.
+
+On 65314 a different formation, submarine group 85, had a patrol
+destination at (23,46). It passed (79,90) and lost a Nautilus at
+(64,103) to a tower five tiles away while moving to that destination.
+A safe endpoint alone cannot fix this.
+
+[Replay checks](results/classic_pace_shoreguns_checks.csv) ·
+[Orders and losses](results/classic_pace_shoreguns_fleet.csv) ·
+[Matched windows](results/classic_pace_shoreguns_effects.csv) ·
+[Approach tests](../../tools/classic_ai/fleet_approach_tests.lua)

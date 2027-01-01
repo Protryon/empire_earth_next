@@ -503,10 +503,28 @@ end
 -- the enemy's fishing grounds and shore: its gather spots last seen on water (boats), or on land within 4 tiles of
 -- the fleet's sea (the water there), newest first, nearest the fleet among the newest; else its docks remembered;
 -- none by a known tower or where the fleet turned back lately
-local function hunt_target(memory, f, cx, cy, now)
+local function hunt_target(memory, f, cx, cy, now, ship)
     local best, bt = nil, nil
     local here = ai.tile(cx, cy)
     local sea = here ~= nil and here.sea or nil
+    -- The old check covers the gatherer's tile. A ship sent to
+    -- nearby water can be inside a different tower's firing range.
+    -- Check each better destination against known fire for the lead hull.
+    local guns
+    local function safe(x, y)
+        guns = guns or require("classic_lua.coast").batteries(ship)
+        for _, t in ipairs(guns) do
+            if d2(t.x, t.y, x, y) <= t.r2 then
+                if now - (f.last_blocked or -30000) >= 30000 then
+                    f.last_blocked = now
+                    print(string.format("classic_lua sea.block ship=%s from=%d,%d to=%d,%d tower=%d,%d",
+                        ship,cx,cy,x,y,t.x,t.y))
+                end
+                return false
+            end
+        end
+        return true
+    end
     for _, p in ipairs(ai.keys((army(memory) or {}).gspots or {})) do
         local spots = memory.army.gspots[p]
         for _, k in ipairs(ai.keys(spots)) do
@@ -523,7 +541,7 @@ local function hunt_target(memory, f, cx, cy, now)
             end
             if x ~= nil and not tower_near(s.x, s.y, M.FLEET.tower_r) and not avoided(f, x, y, now) then
                 local score = s.t - d2(x, y, cx, cy) * 20
-                if bt == nil or score > bt then
+                if (bt == nil or score > bt) and safe(x, y) then
                     best, bt = {x = x, y = y, why = "spot"}, score
                 end
             end
@@ -535,7 +553,7 @@ local function hunt_target(memory, f, cx, cy, now)
     local bd
     for _, m in ipairs(ai.memory{buildings = true, type = "b_dock"}) do
         local d = d2(m.x, m.y, cx, cy)
-        if (bd == nil or d < bd) and not avoided(f, m.x, m.y, now) then
+        if (bd == nil or d < bd) and not avoided(f, m.x, m.y, now) and safe(m.x, m.y) then
             best, bd = {x = m.x, y = m.y, why = "dock", id = m.id}, d
         end
     end
@@ -738,7 +756,7 @@ fleet_step = function(view, memory, s)
     local fit = hp * 2 >= hpmax
     -- (the target looked for again every 10 s: ai.shore per spot)
     if fit and (f.tg_t == nil or view.time - f.tg_t >= 10000) then
-        f.tg, f.tg_t = hunt_target(memory, f, cx, cy, view.time), view.time
+        f.tg, f.tg_t = hunt_target(memory, f, cx, cy, view.time, ships[1].type), view.time
     end
     local tg = fit and f.tg or nil
     if fit and #ships >= math.ceil(size * o.hunt_k) then

@@ -34,6 +34,7 @@ function P.step(view, memory)
     -- A new emergency recruit already counts towards a matching slot.
     P.emergency(view, memory, needs)
     P.reconcile(view, memory, groups, siege, defending)
+    P.rebuild_barracks(view, memory, defending)
     P.upgrade_lines(view, memory)
     P.tower_range(view, CIV.state(memory))
     P.improve_crews(view, memory)
@@ -61,6 +62,7 @@ end
 -- fit both the population allowance and six minutes of income. Charge
 -- each resource separately so a surplus of food cannot pay for iron.
 local SPARE_CITIZENS = 12
+local PRIORITY_CITIZENS = 15
 local RECOVERY = 12
 local REPLACEMENT_MINUTES = 6
 local lines = {
@@ -810,6 +812,13 @@ function P.can_afford(view, memory, cost, n, class, is_epoch)
     end
     if is_epoch or T.cheat(memory, "epochs") then
         return true
+    end
+    if view.rebuild_wood and (cost.wood or 0) > 0 and view.stock.wood - cost.wood * n < view.rebuild_wood
+            and class ~= C.barracks
+            and not ((class == C.farm or class == C.granary or class == C.robotic_farm)
+                and view.stock.food < PRIORITY_CITIZENS * (U.cost(C.citizen).food or 0))
+            and class ~= C.citizen and class ~= C.female_citizen then
+        return false, "barracks"
     end
     local factory = view.factory_budget
     if factory and (cost.wood or 0) > 0 and view.stock.wood - cost.wood * n < factory.wood
@@ -1915,6 +1924,32 @@ local function standing(view, memory, um, room, workers)
     end
 end
 
+-- After a raid the recruiters may have no spare food and thus no
+-- active training order. Start replacing a lost trainer before the
+-- next cohort is affordable. A foundation already pays this cost.
+function P.rebuild_barracks(view, memory, defending)
+    if not memory.barracks_lost then return end
+    if U.count(C.barracks) > 0 then
+        memory.barracks_lost = nil
+        return
+    end
+    if view.era < ERA.stone or not U.hire_for_jobs(memory) or not defending and view.army_count >= 8 then return end
+    local tech = U.class_tech(view, C.barracks)
+    if not tech or not tech.producible or tech.obsolete then return end
+    if P.request_building(view, memory, C.barracks, false, true) then
+        print(string.format("classic_lua barracks.rebuild army=%d wood=%d", view.army_count, view.stock.wood))
+    end
+    -- Keep immediate food recovery and the first irrigated plot ahead
+    -- of replacement. A food surplus can wait for the next granary.
+    if not B.is_queued(memory, C.barracks) or view.irrigation_cost or view.granary_wood then return end
+    if view.field_wood and view.stock.food < PRIORITY_CITIZENS * (U.cost(C.citizen).food or 0) then return end
+    local cost = U.cost(C.barracks)
+    if P.reserve_deadline(view, cost) <= 240 then
+        view.field_wood, view.field_class = nil, nil
+        view.rebuild_wood = cost.wood
+    end
+end
+
 -- A soldier request can outlive its barracks. A pagoda can train
 -- some of the same units, so check all producers before rebuilding.
 local function restore_barracks(view, memory, t)
@@ -2830,11 +2865,6 @@ end
 -- Demand forecast for work assignments
 ----------------------------------------------------------------------------------
 
--- EECPRMGetDemand: tier 1 the next citizens (15 at most), the standing army's shortfall, the first two buildings of
--- each build queue; tier 2 the pending epoch by its pressure; tier 3 the other unit requests, the research, the rest
--- of the build queues
-local PRIORITY_CITIZENS = 15
-
 -- An automated farm has no vacancies. A food shortage needs a build,
 -- even when the employment and building-count passes request nothing.
 local function granary_budget(view, memory, civ)
@@ -2857,6 +2887,9 @@ local function granary_budget(view, memory, civ)
     if view.time < stop then return wood end
 end
 
+-- EECPRMGetDemand puts the next citizens, army shortage and first two
+-- buildings in tier one. Epoch pressure comes next, followed by the
+-- remaining units, research and buildings.
 function P.demand(view, memory)
     local tiers = {{}, {}, {}}
     for t = 1, 3 do
@@ -4017,11 +4050,12 @@ function P.construct(view, memory)
     end
     local priority, index = first_dock(view, memory, bm)
     local retry
-    if not priority and view.field_class then
-        local tech = U.class_tech(view, view.field_class)
+    local preferred = view.field_class or view.rebuild_wood and C.barracks
+    if not priority and preferred then
+        local tech = U.class_tech(view, preferred)
         local list = tech and bm.q[tech.epoch + 1]
         for i, q in ipairs(list or {}) do
-            if q.class == view.field_class then
+            if q.class == preferred then
                 priority, index, retry = list, i, q
                 break
             end
@@ -4067,6 +4101,9 @@ function P.construct(view, memory)
             else
                 tried = tried + 1
                 local done, reason = start_building(view, memory, req, e)
+                -- One attempt per pass. If no builder or plot is available
+                -- let the rest of the queue spend the wood this step.
+                if req.class == C.barracks then view.rebuild_wood = nil end
                 -- A fixed plot can be occupied while the order waits. A new
                 -- builder cannot change it. Release the cost and let the planner
                 -- pick a fresh site. A (0, 0) request already searches on retry.
