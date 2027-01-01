@@ -249,3 +249,69 @@ the report and show all maps together as a secondary summary.
 [Final paired changes](results/classic_pace_eight_since_summary.csv) ·
 [Seat changes by time](results/classic_pace_eight_since_timing.csv) ·
 [Timing by stock](results/classic_pace_eight_since_clocks.csv)
+
+## Independent repeat
+
+Keep both packages, settings and scoring frozen from the first run.
+The repeat finished with **18 wins and 14 losses** against the
+playtest version. The later AI still delivered more metal and
+spent more. The large improvement in worker survival did not
+repeat. In this second set, the median change at the common
+endpoint was −9.5 land workers and +11 land workers killed in
+combat. All 48 runs including the mirrors passed.
+
+| Repeat | Wins | Losses | Open | Maps ahead / even / behind |
+| --- | ---: | ---: | ---: | ---: |
+| 150 min | 8 | 4 | 20 | 5 / 10 / 1 |
+| 210 min | 12 | 9 | 11 | 5 / 8 / 3 |
+| 300 min | 18 | 14 | 0 | 3 / 12 / 1 |
+| Low at 300 | 9 | 7 | 0 | 2 / 5 / 1 |
+| High at 300 | 9 | 7 | 0 | 1 / 7 / 0 |
+
+The repeat alone had a mean score of +0.125, median zero, 95%
+map bootstrap interval −0.125 to +0.375 and sign test p = 0.625.
+The median improvement per map was 2,367 metal delivered and
+5,118 spent. The median Bronze date was 224 seconds earlier on
+the 14 maps with both seat timings available.
+
+### Across the two panels
+
+Combining them for context gives **35 wins, 21 losses and eight
+open**. High accounted for 19 wins, eight losses and five open.
+Low had 16 wins, 13 losses and three open. The later version was
+ahead on ten maps, even on 20 and behind on two. The pooled mean
+was +0.219, median zero, bootstrap interval +0.063 to +0.391.
+The sign test on the 12 nonzero maps gives p = 0.039. This
+includes the first panel that prompted the repeat. It cannot
+substitute for the independent result above.
+
+| Change from the game 8 version | Maps | Mean | Median |
+| --- | ---: | ---: | ---: |
+| Bronze arrival, seconds | 30 | −147 | −73 |
+| Land workers at 60 min | 31 | +5.6 | +9.5 |
+| Land workers at 90 min | 31 | +1.6 | +1.5 |
+| Armed land units at 90 min | 31 | −1.9 | −1 |
+| Land strength at 90 min | 31 | +35,494 | +51,911 |
+| Metal at 90 min | 31 | +835 | +988 |
+| Land workers at the common end | 32 | +17.8 | +26.75 |
+| Land workers killed in combat | 32 | −29.4 | −42.5 |
+| Metal delivered | 32 | +3,250 | +3,363 |
+| Spent | 32 | +5,230 | +5,184 |
+| Military exchange at cost | 32 | +613 | −748 |
+| Exchange adjusted for relative income, discounting stored wood | 32 | +2,170 | +316 |
+
+The raw exchange measure still matters. In 19 of 32 maps the later
+version paid more for its losses relative to its opponent. Higher
+spending and earlier metal access were more consistent across both
+sets than higher worker survival. Separate those from changes in
+how a group actually fights.
+
+[Repeat runs](results/classic_pace_eight_repeat_games.csv) ·
+[Paired effects](results/classic_pace_eight_repeat_effects.csv) ·
+[Map outcomes](results/classic_pace_eight_repeat_outcomes.csv) ·
+[Decisions](results/classic_pace_eight_repeat_decisions.csv) ·
+[Repeat summary](results/classic_pace_eight_repeat_summary.csv) ·
+[Seat timing](results/classic_pace_eight_repeat_timing.csv) ·
+[Repeat timings](results/classic_pace_eight_repeat_clocks.csv) ·
+[Pooled outcomes](results/classic_pace_eight_combined_pooled.csv) ·
+[Pooled measures](results/classic_pace_eight_combined_clocks.csv)
