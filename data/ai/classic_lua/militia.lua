@@ -1175,21 +1175,31 @@ function M.on_events(memory, events, time)
     end
 end
 
--- An upgrade can replace the tower's id. Only reopen a route after
--- scouting the tile and confirming that no hostile guard tower remains.
-local function tower_gone(memory, t)
+-- A visible empty tile overrides old reports. In fog a remembered
+-- hostile tower can renew a warning, but silence proves nothing.
+local function tower_present(memory, t, expiring)
     local tile = ai.tile(t.x, t.y)
-    if not tile or not tile.visible then return false end
+    if not tile or not tile.visible then
+        if expiring then
+            for _, m in ipairs(ai.memory{buildings=true, armed=true, enemy=true, near={t.x,t.y,1}}) do
+                if m.x == t.x and m.y == t.y and enemy_guard_tower(memory, m) then
+                    return true
+                end
+            end
+        end
+        return nil
+    end
     local function matches(u)
         if not enemy_guard_tower(memory, u) or u.x ~= t.x or u.y ~= t.y then return false end
         t.id, t.player, t.radius = u.id, u.player, R.tower_radius(u)
         return true
     end
-    if matches(ai.unit(t.id)) then return false end
+    if matches(ai.unit(t.id)) then return true end
+    -- An upgrade can replace the tower's id.
     for _, id in ipairs(ai.seen{enemy = true, category = "building", near = {t.x, t.y, 1}}) do
-        if matches(ai.unit(id)) then return false end
+        if matches(ai.unit(id)) then return true end
     end
-    return true
+    return false
 end
 
 -- End the citizen's attack if either party leaves the area that
@@ -1516,9 +1526,19 @@ function M.flee(view, memory)
         for k = #memory.worker_towers, 1, -1 do
             local t = memory.worker_towers[k]
             local gone = false
-            if t.id and view.time < (t.mine_until or 0) and view.time >= (t.check_at or 0) then
+            local expiring = view.time + 10000 >= t.until_ms
+            if t.id and view.time >= (t.check_at or 0) and (expiring or view.time < (t.mine_until or 0)) then
                 t.check_at = view.time + 10000
-                gone = tower_gone(memory, t)
+                local present = tower_present(memory, t, expiring)
+                gone = present == false
+                if present and expiring then
+                    if not t.held then
+                        print(string.format("classic_lua tower.present id=%d at=%d,%d end_ms=%d",
+                            t.id, t.x, t.y, t.until_ms))
+                        t.held = true
+                    end
+                    t.until_ms = t.check_at + 10000
+                end
             end
             local r = t.radius + 3
             if gone or view.time >= t.until_ms then
