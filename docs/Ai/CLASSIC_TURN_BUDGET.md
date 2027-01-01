@@ -370,3 +370,39 @@ the end. Player two won all three before and after. Keep these
 separate from the interrupted map's original result. Tests cover the
 exact threshold, one instruction over it, a usable narrow fallback
 and the next turn's fresh search.
+
+## Saving the fleet request on 61522
+
+The miner assignment pilot hit another limit on the **other** player's
+turn. At 14,749,721 ms the engine stopped P2 during a live ship class
+lookup. The old policy was `a171b22889`. Replaying it with the shorter
+coast search still hit the same limit. Keep this match out of the
+original comparison.
+
+An instrumented replay of the turn started the age eligibility scan
+at 1,597,810 instructions. Listing age 13 technologies brought that to
+1,820,910. After inspecting candidates and queuing a University and
+Siege Factory, the fleet had a request with only 919 instructions
+left. The counts include the diagnostic code.
+
+Change `c104edb4ac` leaves that request open above 90% of the budget.
+The next turn compares live cost, attack, speed and health, including
+any intervening upgrades. This covers both the first search ship and
+regular fleet reinforcements. It consumes neither the request interval
+nor the patrol slot. Transports and carrier orders have their own
+paths. Tests exercise the exact threshold, one instruction over,
+a busy turn, fresh stats and one purchase covering both demands.
+
+Replay `fleet0518` applies that guard to P2 on the original setup. It
+finished minute 300 without a Lua error, with all 21,096 state checks,
+37,729 commands and 1,202 samples matching the interrupted run.
+That test checks recovery on this turn. It cannot guarantee identical
+orders every time a ship purchase is deferred. Ending building
+selection earlier instead (`less0517`) changed the following turn.
+
+Filtering the late eligibility list before looking up live candidates
+(`short0525`) also preserved this replay. That changes a wider set of
+turns and needs its own checks on ordering and availability.
+
+[Five replay checks](results/classic_pace_turn_fleet_61522.csv) ·
+[Decisions and budget probes](results/classic_pace_turn_fleet_orders.csv)

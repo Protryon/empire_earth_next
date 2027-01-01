@@ -6276,6 +6276,9 @@ end
 ----------------------------------------------------------------------------------
 
 local function warship_class(view, empty_fleet)
+    -- Comparing the fleet needs the live combat stats of every
+    -- recruitable class. Leave the request open if the turn is full.
+    if G.over_share(900) then return end
     local best, bs
     for _, c in ipairs(view.costs or {}) do
         if c.military and not c.building then

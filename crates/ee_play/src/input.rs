@@ -115,7 +115,18 @@ impl Game {
             .map(|(i, &id)| (i, id, self.selected.contains(&id)))
             .collect::<Vec<_>>();
         let all = mods.ctrl && matches!(kind, "idle" | "military");
-        let chosen = cycle::choose(&units, all).into_iter().rev().map(|(_, id)| id).collect::<Vec<_>>();
+        let chosen = if kind == "idle" && !all {
+            let [x, y, _] = self.camera.focus;
+            let stops = units.iter().filter_map(|&(index, id, selected)| {
+                let [u, v, _] = self.get(id)?.pos;
+                let distance = (u - x) * (u - x) + (v - y) * (v - y);
+                Some(cycle::Stop { index, id, distance, selected })
+            });
+            let stops = stops.collect::<Vec<_>>();
+            self.idle_walk.next(&stops, |id| self.selected.contains(&id)).map(|stop| stop.id).into_iter().collect()
+        } else {
+            cycle::choose(&units, all).into_iter().rev().map(|(_, id)| id).collect::<Vec<_>>()
+        };
         let Some(&id) = chosen.first() else {
             self.notice = missing.into();
             return;
