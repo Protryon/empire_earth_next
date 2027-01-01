@@ -10,6 +10,7 @@ local LIFT = "a_helicopterxprt12_chinook_transport_12"
 local AIRPORT = "b_airport"
 local CARRIER = "s11_enterprise_aircraft_carrier"
 local OBSERVER = "a_helicopter_apache_longbow_12"
+local CRUISER = "s10_cruiser"
 
 function M.configure(settings)
     spec = settings
@@ -45,6 +46,10 @@ local function deploy(m)
     end
     if spec.cover == "airport" or spec.cover == "relay" then
         map.put(a, AIRPORT, -9, 4)
+        if spec.cruisers == 1 then
+            map.put(a, CRUISER, 1, -1)
+            map.put(a, CRUISER, 1, 1)
+        end
     elseif spec.cover == "carrier" then
         map.put(b, CARRIER, 3, 0)
     elseif spec.cover == "trident" or spec.cover == "pair" then
@@ -101,7 +106,8 @@ local function defend(now, m)
     if #ids == 0 or spec.defense == "tower" or spec.defense == "digital" or spec.defense == "guns" then return end
     for _, id in ipairs(ai.seen{enemy=true}) do
         local u = ai.unit(id)
-        if u and (u.type == LIFT or u.type == SHIP or u.type == spec.escort)
+        if u and (u.type == LIFT or u.type == SHIP or u.type == spec.escort
+                or spec.cruisers == 1 and u.type == CRUISER)
                 and ai.can_hurt(spec.defender, u.type) then
             if m.target ~= id or now - m.last >= 10000 then
                 local code = ai.attack(ids, id)
@@ -145,6 +151,29 @@ local function support(now, m)
         m.training = true
     end
     local ids = ai.units{type=spec.escort}
+    if spec.cruisers == 1 then
+        local ships = ai.units{type=CRUISER}
+        if not m.gone and #ships == 2 then
+            assert(ai.move(ships, m.b.x + 2*m.b.dx, m.b.y + 2*m.b.dy, {forced=true}) == "ok")
+            print("wave.screen ready")
+            m.gone = now
+        end
+        if not m.watch or now >= m.watch then
+            m.watch = now + 3000
+            for _, vessel in ipairs(ships) do
+                local ship = ai.unit(vessel)
+                if ship and ship.action ~= "attack" then
+                    for _, id in ipairs(ai.seen{enemy=true,near={ship.x,ship.y,11}}) do
+                        local v = ai.unit(id)
+                        if v and not v.inside and ai.can_hurt(ship.type, v.type) then
+                            ai.attack({vessel}, id)
+                            break
+                        end
+                    end
+                end
+            end
+        end
+    end
     -- A carrier can sink with aircraft still in its production queue.
     -- Count only completed aircraft when reporting losses.
     for _, id in ipairs(ids) do
@@ -195,6 +224,17 @@ local function support(now, m)
             print("wave.relief n=" .. #reserve)
             m.relief = true
         end
+    end
+    -- Use the fighters already in the air to defend themselves.
+    -- Keep replacements out of a fight the convoy can bypass.
+    if spec.reserve == 1 and m.sortie then
+        local active = {}
+        for _, id in ipairs(ids) do
+            local u = ai.unit(id)
+            if u and not u.inside then active[#active+1] = id end
+        end
+        ids = active
+        if #ids == 0 then return end
     end
     for _, id in ipairs(ai.seen{enemy=true}) do
         local u = ai.unit(id)
@@ -345,6 +385,7 @@ local function measure(m, elapsed)
     local result = there == spec.n and "all" or there > 0 and "partial" or "none"
     if spec.spotter == 1 then print("wave.scout live=" .. #ai.units{type=OBSERVER}) end
     if not (m.sail and m.fly) then result = "timeout" end
+    if spec.cruisers == 1 then print("wave.screen live=" .. #ai.units{type=CRUISER}) end
     print(string.format("wave.finish result=%s ms=%d sea=%s air=%s first=%d last=%d peak=%d halfway=%d"
         .. " landed=%d assembled=%d lost=%d home=%d other=%d aboard=%d ships_lost=%d aircraft_lost=%d"
         .. " deployed=%d escorts_lost=%d carrier_lost=%d",
@@ -387,6 +428,19 @@ function M.step(view, m)
             local route = require("lift")
             local status = route.survey(m.a, m.b, SHIP, LIFT)
             local why = route.swept(status)
+            -- The first contact may be a fight the escort is about
+            -- to win. Use our own sightings to reassess before boarding.
+            if spec.recheck == 1 and why and view.time < spec.wait + 90000 then
+                local ids = ai.units{type=TANK}
+                local sea, air = route.routes(ids, N.transports("sea"), N.transports("air"), status)
+                if not sea and not air then
+                    if not m.delayed then
+                        print("wave.pending ms=" .. view.time)
+                        m.delayed = true
+                    end
+                    return {}
+                end
+            end
             if not why and view.time < spec.wait + 90000 then return {} end
             m.release = view.time
             print(string.format("wave.sweep ms=%d why=%s near=%d",view.time,why or "timeout",status.near and 1 or 0))

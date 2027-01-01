@@ -98,6 +98,25 @@ class WaveTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 waves.score(case, trace + result)
 
+    def test_resurvey_precedes_departure_and_the_screen_is_counted(self):
+        case = waves.Wave(3611, 50, "limited", "strike", "relay",
+                          sweep=True, reserve=True, cruisers=True, recheck=True)
+        self.assertEqual(case.settings()["cruisers"], 1)
+        seen = message("pending ms=170849")
+        launch = message("sweep ms=197438 why=close near=1") + message(
+            "select route=mixed visible=1 cover=2 aa=- gun=-")
+        lead = message("screen ready")
+        left = message("screen live=1")
+        finish = self.finish.replace("carrier_lost=1", "carrier_lost=0")
+        trace = self.ready + lead + seen + launch + left + finish
+        row = waves.score(case, trace)
+        self.assertEqual((row["pending"], row["wait"], row["cruisers"], row["cruisers_lost"]),
+                         (170849, 197438, 2, 1))
+        for old, new in [(lead, ""), (left, ""), (left, left * 2), ("live=1", "live=3"),
+                         (seen, seen * 2), ("170849", "169999"), ("170849", "197438")]:
+            with self.assertRaises(ValueError):
+                waves.score(case, trace.replace(old, new))
+
     def test_two_landed_tactics_can_still_lose_troops(self):
         row = waves.score(self.case, self.ready + self.finish)
         self.assertEqual((row["ships"], row["aircraft"]), (3, 6))
