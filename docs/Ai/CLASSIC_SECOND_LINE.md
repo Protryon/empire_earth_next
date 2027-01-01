@@ -94,3 +94,29 @@ In the effects files, `minutes=300` marks the last shared sample
 regardless of duration. The underlying milliseconds are in `ms`.
 `citizens` counts deaths, `workers` counts survivors and `net_income`
 measures spending as defined above.
+
+## Combining the changes
+
+Take the two biggest gains in Low survival time and the largest High
+civilian loss above. Use the newer controller on both sides with
+`60c0da32a3`, then replace one seat with `dbfa29e3fa`. This includes
+the mine, barracks and return-fire changes on **both** sides.
+
+* High 65412 P1 never made a new order. Every check matched until the
+  130-minute limit. The earlier loss of 74 additional citizens remains
+  a risk in the original configuration.
+* Low 65413 P2 lost in both, 161 seconds later in the second game.
+  Low 65506 P2 hit the limit in both.
+* In the two changed pairs Classic had 16 fewer workers and four fewer
+  troops at ten minutes, then 17 more workers and five fewer troops
+  at twenty. At the shared endpoints it had 36 more workers and 57
+  more troops, lost 40 fewer citizens and gained 7,610 in raw exchange
+  and 10,587 adjusted for income. Metal deposits rose 3,175 and
+  spending fell 955.
+
+Use [first differences](results/classic_pace_second_line_current_checks.csv),
+[orders](results/classic_pace_second_line_current_orders.csv),
+[both sides](results/classic_pace_second_line_current_effects.csv)
+and [finishes](results/classic_pace_second_line_current_ends.csv).
+These replays test whether the rule still acts alongside the other
+changes. The fresh maps remain the comparison for ordinary play.
