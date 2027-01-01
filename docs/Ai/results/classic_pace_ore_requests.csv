@@ -1,0 +1,60 @@
+trial,seed,seat,policy,ms,record
+space,62503,1,previous,1473118,next next.cmd build n=1 a=43 b=16777331 ids=830c77e2 first=16777235 result=ok reason=none
+space,62503,1,previous,2651257,town.copper store=16777331 workers=6
+space,62503,1,current,1473118,next next.cmd build n=1 a=43 b=16777331 ids=730c5eb2 first=16777219 result=ok reason=none
+space,62503,1,current,1473118,"settlement.order resource=iron x=72 y=31 patch=69,32 workers=5"
+space,62503,1,current,1686058,town.copper store=16777331 workers=6
+space,62503,1,current,3303996,"tower.outpost id=16777999 mine=287 site=72,30 workers=5 covered=0"
+space,62615,2,current,2752896,next next.cmd build n=1 a=43 b=33554787 ids=a50b8a2d first=33554682 result=ok reason=none
+space,62615,2,current,2832573,town.copper store=33554787 workers=6
+space,62615,2,current,3111443,"tower.outpost id=33554852 mine=270 site=44,30 workers=5 covered=0"
+space,62303,1,previous,2508247,next next.cmd build n=1 a=43 b=16777703 ids=910c8dec first=16777249 result=ok reason=none
+space,62303,1,previous,3192652,town.copper store=16777703 workers=6
+space,62303,1,current,2508247,next next.cmd build n=1 a=43 b=16777703 ids=6d0c5540 first=16777221 result=ok reason=none
+space,62303,1,current,2508247,"settlement.order resource=iron x=69 y=25 patch=71,27 workers=5"
+space,62303,1,current,2589967,town.copper store=16777703 workers=6
+space,62303,1,current,3539962,"tower.outpost id=16778107 mine=307 site=68,25 workers=5 covered=0"
+space,62310,2,previous,2045906,"settlement.order resource=iron x=55 y=39 patch=57,34 workers=5"
+space,62310,2,current,2045906,"settlement.order resource=iron x=55 y=39 patch=57,34 workers=5"
+space,62310,2,current,2326931,next next.cmd build n=1 a=43 b=33554763 ids=460c87a0 first=33554469 result=ok reason=none
+space,62310,2,current,2409672,town.copper store=33554763 workers=7
+gold,62406,1,previous,2487817,next next.cmd build n=1 a=43 b=16777492 ids=cb0b563a first=16777435 result=ok reason=none
+gold,62406,1,previous,2710504,town.copper store=16777492 workers=6
+gold,62406,1,current,2487817,next next.cmd build n=1 a=43 b=16777492 ids=6e0c56d3 first=16777220 result=ok reason=none
+gold,62406,1,current,2487817,"settlement.order resource=gold x=35 y=52 patch=37,52 workers=5"
+gold,62406,1,current,2589967,town.copper store=16777492 workers=12
+gold,62409,1,current,2303947,next next.cmd build n=1 a=43 b=16777503 ids=740c6045 first=16777218 result=ok reason=none
+gold,62409,1,current,2303947,"settlement.order resource=gold x=59 y=76 patch=59,78 workers=5"
+gold,62409,1,current,2409162,town.copper store=16777503 workers=12
+gold,62409,1,current,3714639,"tower.outpost id=16778190 mine=275 site=57,75 workers=4 covered=0"
+gold,62416,1,current,1984993,next next.cmd build n=1 a=43 b=16777595 ids=7b0ad84a first=16777483 result=ok reason=none
+gold,62416,1,current,1984993,"settlement.order resource=gold x=37 y=60 patch=36,60 workers=4"
+gold,62416,1,current,2048465,town.copper store=16777595 workers=6
+gold,62416,1,current,2767708,"tower.outpost id=16777902 mine=276 site=36,63 workers=5 covered=0"
+gold,62421,2,current,2610908,next next.cmd build n=1 a=43 b=33554874 ids=400c7e2e first=33554463 result=ok reason=none
+gold,62421,2,current,2610908,"settlement.order resource=gold x=41 y=54 patch=41,56 workers=4"
+gold,62421,2,current,2891820,town.copper store=33554874 workers=6
+gold,62423,1,current,2649214,next next.cmd build n=1 a=43 b=16777636 ids=d00b5e19 first=16777446 result=ok reason=none
+gold,62423,1,current,2649214,"settlement.order resource=gold x=80 y=56 patch=79,56 workers=5"
+gold,62423,1,current,3073137,town.copper store=16777636 workers=6
+gold,62423,1,current,3261093,"tower.outpost id=16777711 mine=327 site=76,56 workers=5 covered=0"
+gold,62423,1,current,5528546,"tower.outpost id=16778877 mine=327 site=76,56 workers=3 covered=0"
+gold,62425,1,current,2855557,next next.cmd build n=1 a=43 b=16777585 ids=a00ca589 first=16777270 result=ok reason=none
+gold,62425,1,current,2855557,"settlement.order resource=gold x=28 y=59 patch=30,59 workers=5"
+gold,62425,1,current,2951578,town.copper store=16777585 workers=7
+gold,62508,1,current,2532763,next next.cmd build n=1 a=43 b=16777761 ids=ae0b2893 first=16777412 result=ok reason=none
+gold,62508,1,current,2532763,"settlement.order resource=gold x=46 y=65 patch=48,65 workers=5"
+gold,62508,1,current,2589967,town.copper store=16777761 workers=8
+gold,62510,2,current,3162518,next next.cmd build n=1 a=43 b=33554802 ids=560ca0d0 first=33554485 result=ok reason=none
+gold,62510,2,current,3162518,"settlement.order resource=gold x=67 y=44 patch=67,46 workers=5"
+gold,62510,2,current,3252410,town.copper store=33554802 workers=12
+gold,62510,2,current,3678375,"tower.outpost id=33554921 mine=230 site=63,46 workers=6 covered=0"
+gold,62206,1,current,2865772,next next.cmd build n=1 a=43 b=16778065 ids=760c636b first=16777228 result=ok reason=none
+gold,62206,1,current,2865772,"settlement.order resource=gold x=52 y=69 patch=54,69 workers=5"
+gold,62206,1,current,2917869,"tower.outpost id=16778085 mine=202 site=56,71 workers=5 covered=0"
+gold,62206,1,current,2952600,town.copper store=16778065 workers=6
+gold,62206,1,current,3221254,"tower.outpost id=16778218 mine=202 site=54,66 workers=5 covered=1"
+gold,62210,1,current,2929105,next next.cmd build n=1 a=43 b=16777508 ids=e30b7c02 first=16777459 result=ok reason=none
+gold,62210,1,current,2929105,"settlement.order resource=gold x=60 y=37 patch=59,37 workers=4"
+gold,62210,1,current,3010825,town.copper store=16777508 workers=6
+gold,62210,1,current,3086416,"tower.outpost id=16777527 mine=215 site=59,40 workers=6 covered=0"

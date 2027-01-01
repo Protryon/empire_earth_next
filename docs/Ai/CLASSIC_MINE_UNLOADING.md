@@ -23,3 +23,20 @@ For strength, record wins, losses and games still open at minutes
 Average the two seats within each map before reporting the mean,
 median, signs and the effect of excluding any one map.
 Keep these games separate from the selected mine replays below.
+
+### Cost and sight
+
+The standard comparison uses the normal Classic permissions. It
+pays for buildings, research and recruits at the regular rates.
+Classic can also receive extra enemy reports and fill missing
+garrison places. Those two optional permissions were on in
+[game eight](CLASSIC_GAME_8.md#conditions). The reports can change
+where a settlement is safe. Filling places can speed up a Town
+Center upgrade.
+
+Repeat the same 24 seeds and both policies with ordinary sight
+and real citizens required in garrisons for **both** seats, as in
+the [paid promotion test](CLASSIC_MINE_CREWS.md). Set this
+comparison before running the second panel. Score these maps
+separately. A seat here and its counterpart above share a map
+and starting civilization. Do not double the map count.
