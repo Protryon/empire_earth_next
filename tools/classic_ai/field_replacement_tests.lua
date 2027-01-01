@@ -84,4 +84,14 @@ cost={gold=50,food=50}
 order(1)
 cost.iron=1
 order(0)
+-- Both requests fit on their own. The second sees the balance
+-- after paying the first and must leave the bottleneck unchanged.
+cost.iron=nil
+paid={}
+ai.stock=function()
+    return {wood=500, iron=100, food=450, gold=100, stone=0}
+end
+local q, r = {class="foot", n=1}, {class="foot", n=1}
+assert(fund(view, m, {{order=q,n=1},{order=r,n=1}}, 2, false)==1)
+assert(q.n==0 and r.n==1 and view.stock.gold==100)
 print("Land replacement budget checks passed")
