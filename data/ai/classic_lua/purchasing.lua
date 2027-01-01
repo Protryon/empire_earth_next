@@ -2077,6 +2077,25 @@ function P.sea_cover(view, memory, name, cost)
     return P.can_refill(view, goal, cost, eta, true)
 end
 
+-- An idle trainer can fill an existing request while the slower
+-- resource accumulates. Check every cost against the same deadline
+-- and include the previous orders in this pass in the field limit.
+function P.field_replacement(view, memory, name, cost)
+    if view.era < ERA.dark or view.era > ERA.industrial
+            or not U.hire_for_jobs(memory) or not view.income then return end
+    local limit = P.army_limit(view.population_cap, view.era)
+    if view.army_count >= limit then return end
+    local c = R.class_of(name)
+    if c.domain ~= "land" or c.category ~= "soldier" or (c.attack or 0) < 1 then return end
+    local share, goal = P.reserve_share(view, memory)
+    if share ~= 1000 or not goal then return end
+    local eta = P.reserve_deadline(view, goal)
+    if eta < 180 or not P.can_refill(view, goal, cost, eta, true) then return end
+    if view.stock.food - (cost.food or 0) < 2 * (U.cost(C.citizen).food or 0) then return end
+    if view.army_count + U.military_in_production_now(view, "land") >= limit then return end
+    return eta
+end
+
 local function fund(view, memory, jobs, room, hiring, gun, metal)
     local civ = memory.civ
     for _, job in ipairs(jobs) do
@@ -2101,7 +2120,7 @@ local function fund(view, memory, jobs, room, hiring, gun, metal)
                 restore_barracks(view, memory, U.class_tech(view, q.class))
             end
             local cost = U.cost(q.class)
-            local count, released = math.min(due, room), false
+            local count, released, replacement = math.min(due, room), false
             if not P.can_afford(view, memory, cost, count, q.class) then
                 local keep_food = not workers and hiring and 2 * U.workers(view, memory) < view.population
                 count = 0
@@ -2115,6 +2134,9 @@ local function fund(view, memory, jobs, room, hiring, gun, metal)
                         count, released = 1, true
                     elseif reason == "reserve_iron" and P.sea_cover(view, memory, q.class, cost) then
                         count, released = 1, true
+                    elseif (reason == "reserve_iron" or reason == "reserve_gold") and not workers then
+                        replacement = P.field_replacement(view, memory, q.class, cost)
+                        if replacement then count, released = 1, true else why = reason end
                     else
                         why = reason or "policy"
                     end
@@ -2122,7 +2144,10 @@ local function fund(view, memory, jobs, room, hiring, gun, metal)
             end
             if count > 0 then
                 local made = start_production(view, memory, q, count, released, job.reason)
-                if released and made > 0 and not workers then
+                if replacement and made > 0 then
+                    print(string.format("classic_lua reserve.paid age=%d army=%d class=%s eta=%d",
+                        view.era, view.army_count, q.class, replacement))
+                elseif released and made > 0 and not workers then
                     print(string.format("classic_lua navy.paid class=%s army=%d boats=%d iron=%d income=%d", q.class,
                         view.army_count, view.boats, view.stock.iron, view.income.iron or 0))
                 elseif released and made > 0 then
