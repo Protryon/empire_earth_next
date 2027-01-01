@@ -503,3 +503,26 @@ Refunds make starts a poor estimate of spending. Orders are accepted
 training requests tied to an airport ID. They do not prove takeoff,
 delivery or a win. The pilot placed only one transport order even
 with the fix, so we still need to check how the strategy spends.
+
+## Keeping the gun after an upgrade
+
+On 48520, group 47 of player 2 picked up ten troops in two
+helicopters during a full Modern island game with the purchase and
+flight pilot. A Howitzer (33554681) upgraded into a Paladin (33554946)
+while the group was boarding. The formation refreshed its ID. The
+transport still reported the original one on arrival. Classic issued
+a stop and released the Paladin as if it had been left at home.
+
+The [arrival check](../../data/ai/lib/groups.lua) now compares the live
+unit behind each ID. The [regression](../../tools/classic_ai/transport_capacity_tests.lua)
+covers both update orders and still releases someone left behind.
+Sea raids use this same arrival check. This change does not enable
+the purchase pilot.
+
+In the paired replay the first different sample was at 1,587,379 ms,
+immediately after the stop disappeared at 1,587,266 ms. Ten made it
+ashore both times. In the minute after unloading, nine disappeared
+from the original force and all ten from the corrected one. The old
+stop had let the gun stay back and fire while the rest moved into
+tower range. This is a membership fix. Keeping the gun back with
+an escort needs an explicit tactical order.
