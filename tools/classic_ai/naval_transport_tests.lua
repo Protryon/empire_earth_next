@@ -188,4 +188,28 @@ assert(v.needs.stranded==2 and not ship)
 assert(#free(memory())==0)
 cross(v, {}, group())
 assert(v.needs.crossing==2 and not ship)
+
+-- A reported land mass can change beneath a target building.
+-- The landed group should keep walking to its existing objective.
+local need = get(Army.update_groups, "needs_crossing")
+local forces = group()
+local town = memory()
+town.t.island = true
+forces.task, forces.aims = "attack", {}
+units[100].x, units[100].y = 30,48
+units[101].x, units[101].y = 32,48
+ai.time = function() return 20000 end
+ai.reach = function() return true end
+N.landing_step = function() return "landed", {100,101} end
+forces.crossing = {L={ships={5}, site_x=28, site_y=49, state="unload"}}
+cross(view(), town, forces)
+assert(not forces.crossing and forces.landing and forces.landing.sx == 28)
+ai.reach = function(x,y,tx,ty) return tx == 28 and ty == 49 end
+assert(not need(view(),town,forces))
+-- A new target or a group cut off from the beach needs a new plan.
+forces.y = 78
+assert(need(view(),town,forces))
+forces.y = 70
+ai.reach = function() return false end
+assert(need(view(),town,forces))
 print("naval transport tests passed")

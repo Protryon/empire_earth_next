@@ -1439,6 +1439,7 @@ end
 -- The sub-groups
 
 local function set_place(g, task, x, y, radius, target)
+    if g.landing and (task ~= "attack" or x ~= g.landing.x or y ~= g.landing.y) then g.landing = nil end
     g.patrol_left = nil
     g.approach = nil
     g.task = task
@@ -2529,6 +2530,11 @@ local function needs_crossing(view, memory, g)
     end
     local cx, cy = group_centre(g)
     if not cx or ai.reach(cx, cy, g.x, g.y) then return false end
+    -- The target building's path region may change during combat.
+    -- If this force has already landed for that attack and can still
+    -- walk back to its beach, let it fight rather than board again.
+    local beach = g.landing
+    if beach and beach.x == g.x and beach.y == g.y and ai.reach(cx, cy, beach.sx, beach.sy) then return false end
     return #FERRY.passengers(g.units) > 0
 end
 
@@ -2647,6 +2653,9 @@ local function cross_step(view, memory, g)
             print(string.format("classic_lua army.cross id=%d returned n=%d", g.id, landed))
             end_crossing(view, memory, g, "home")
             return
+        end
+        if landed > 0 and ai.reach(c.L.site_x, c.L.site_y, g.x, g.y) then
+            g.landing = {x=g.x, y=g.y, sx=c.L.site_x, sy=c.L.site_y}
         end
         print(string.format("classic_lua army.cross id=%d landed n=%d screen=%d", g.id, landed, #out-landed))
         end_crossing(view, memory, g, nil)
