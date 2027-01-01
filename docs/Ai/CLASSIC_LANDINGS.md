@@ -273,3 +273,40 @@ waves strike_beach --seeds 3582 3583 3584 3585 3586 3587 3588 3589 3590 3591 --s
 waves strike_together --seeds 3582 3583 3584 3585 3586 3587 3588 3589 3590 3591 --sizes 50 --defenses strike --cover cruisers --routes sea air mixed --advance together
 waves strike_ahead --seeds 3582 3583 3584 3585 3586 3587 3588 3589 3590 3591 --sizes 50 --defenses strike --cover cruisers --routes sea air mixed --advance ahead
 ```
+
+## A beach requires dry ground
+
+`71dec9666a` corrects the simulator's `ai.shore` lookup. One pathfinding
+area can have both an island id and a water body id. The former lookup
+could return open ocean as the passengers' destination, or a dry inland
+tile with a dry neighbor. The lookup now checks the terrain of **both**
+tiles. The beach must be explored, dry and clear of cliffs and space.
+At least one cardinal neighbor must be water on the requested sea.
+Occupancy, a safe approach and enemy fire remain separate decisions.
+
+The [diagnostic replay](results/classic_pace_island_terrain.csv) uses
+two Hard Classic players on Small Large Islands, seed 48517, epoch 11,
+Deathmatch. Both columns use the same experimental Lua landing policy
+and compare through the 33-minute sample. The first player's force of
+five had targeted (83,46). It instead chose (53,71) and reported five
+ashore at 32:03. The second player's old destination (65,54) was in the
+middle of an 11 by 11 square of deep water. That transport received
+235 unload orders and delivered nobody. On the corrected map the AI
+declined that crossing because it knew about a gun. Several decisions
+diverged before boarding, so this replay illustrates the failure and
+the correction without estimating a match win rate.
+
+[Paired trials with 50 tanks](results/classic_pace_island_shore.csv)
+use the same Lua convoy on both simulators. In 23 of 24 pairs the same
+number of tanks survived on the target island. The exception was 3530
+against submarines. The first unload order at 301,745 ms changed from
+(69,92) to (66,91), and survivors fell from 22 to 15. In aggregate the
+unopposed crossings stayed at 394 of 400, the tower at 383 and two
+submarines went from 187 to 180 with 47 hulls lost on either build.
+The terrain contract holds independently of which site the convoy
+chooses. Reproduce with the same `waves` helper on each side of the
+simulator change.
+
+```sh
+waves shore --seeds 3530 3532 3533 3534 3535 3537 3538 3541 --sizes 50 --routes sea --defenses none tower subs --cover none
+```

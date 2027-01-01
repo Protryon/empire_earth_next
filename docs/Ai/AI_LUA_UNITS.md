@@ -859,8 +859,11 @@ foundation's id, which the script holds), `repair`, `garrison`, `load`, `unload`
 **The second batch of helpers (2026-11-09, the Age of AI port's needs):**
 - `ai.path_len(x1, y1, x2, y2, {sea})` -> tiles along the cell A* without danger (the straight distance at least),
   nil when no way; `ai.drop_site(x, y[, "food"])` -> the nearest finished drop site's id, distance and centre;
-  `ai.shore(x, y, {sea, land, max = 20})` -> the nearest explored land tile by water (of a sea), its sea and land
-  ids; `ai.unexplored(x, y, {land, grid = 8, away = {x, y}, skip = {{x, y}...}})` -> the scout's grid point;
+  `ai.shore(x, y, {sea, land, max = 20})` returns x, y, sea id and land id for the first explored dry tile
+  with an orthogonal water neighbor. The optional ids constrain the island and sea. The search checks
+  square rings out to `max` (clamped to 0–40), skips cliffs and space, and returns no values on failure.
+  A shared region id alone cannot make a water tile a beach. Check occupancy and defenses separately.
+  `ai.unexplored(x, y, {land, grid = 8, away = {x, y}, skip = {{x, y}...}})` -> the scout's grid point;
   `ai.config{memory_ms}`.
 - **The lost layer** (§4.4): per cell and minute the hit points own units lost to enemies and dealt to them
   (`EEUnit::TakeHit` tells the attacker's seat what it dealt, `EECPUnitsOnDealt`); 20 minutes; where lost exceeds
