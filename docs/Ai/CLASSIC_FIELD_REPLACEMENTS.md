@@ -108,3 +108,51 @@ after accounting for the economies. The second left fewer troops.
 The smaller third screen had little immediate effect. Carry the full
 forecast into independent matches and retain the other policies as
 diagnostics for pressure on the home economy.
+
+## Independent matches
+
+Used the full rule alone on `1a48628f5f` to make `63dbeaaafa`.
+Seeds 65101–65116, Small Continental, Prehistoric, High for remainders
+zero and three modulo four and Low otherwise. One mirror and a match
+in each seat against that predecessor made [48 games](results/classic_pace_spareline_games.csv)
+and [32 paired seats](results/classic_pace_spareline_effects.csv).
+No exclusions. The archived PGO simulator `ee-sim-quote274` ran with
+deposits and spending traces, SHA-256
+`aa654b35d77bbe72fb9b62eef90171a29b61251f625cd7cd2228f33f1eac9764`.
+
+All 18 changed seats [first paid to train a unit](results/classic_pace_spareline_decisions.csv).
+In the following ten minutes their towns together lost 13 fewer
+workers, delivered 751 less nonwood and traded 6,510 worse in military
+resources. First contact can still be expensive.
+
+| At minute | Wins | Losses | Still playing | Maps up / level / down |
+| ---: | ---: | ---: | ---: | ---: |
+| 150 | 4 | 4 | 24 | 0 / 16 / 0 |
+| 210 | 10 | 9 | 13 | 2 / 13 / 1 |
+| 300 | 14 | 11 | 7 | 3 / 13 / 0 |
+
+The [final margin](results/classic_pace_spareline_outcomes.csv)
+improved on one Low and two High maps. Only three map margins changed
+(two-sided sign test p = 0.25). Do not infer a precise win rate.
+
+| Change at the matched observation | Mean by map | Median by map | Maps up / level / down |
+| --- | ---: | ---: | ---: |
+| Workers | +12.6 | +5.75 | 8 / 4 / 4 |
+| Army | +9.4 | +0.75 | 8 / 4 / 4 |
+| Land worker deaths | −33.9 | −0.5 | 4 / 4 / 8 |
+| Metal delivered | +2,216 | 0 | 7 / 4 / 5 |
+| Resources used | +2,794 | +110 | 8 / 4 / 4 |
+| Stored wood | −317 | 0 | 6 / 4 / 6 |
+| Military exchange | +480 | +131 | 8 / 4 / 4 |
+| Exchange adjusted for the economies, discounting stores | +1,924 | +1,049 | 10 / 4 / 2 |
+
+[All measures and uncertainty](results/classic_pace_spareline_summary.csv).
+Keep the rule as a default. It returns soldiers to the field promptly
+in the shortage replays. The independent maps show gains in workers,
+field strength and spending despite occasional costly battles. Check
+the actual wait for advances in the next playtest, particularly after
+losing miners while there are already training orders.
+
+To replay the scoring, run `python3 tools/classic_ai/release_panel.py`
+with `--read docs/Ai/results/classic_pace_spareline_games.csv` and
+`--effects docs/Ai/results/classic_pace_spareline_effects.csv`.
