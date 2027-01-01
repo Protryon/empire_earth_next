@@ -54,10 +54,10 @@ def score(case, trace):
     return row
 
 
-def trials(out, data, exe, cases):
+def island_games(out, data, exe, cases, controller):
     # Keep the unmodified island map, rules, fog and movement simulation.
     sim.STAGES.mkdir(parents=True, exist_ok=True)
-    controller = {"engagement.lua": (HERE / "landings.lua").read_bytes()}
+    controller = {**controller, "island_site.lua": (HERE / "island_site.lua").read_bytes()}
     with tempfile.TemporaryDirectory(dir=sim.STAGES, prefix="landing-") as temp:
         work = Path(temp).resolve()
         stage = sim.stage_tree(sim.data_tree(data), work / "stage")
@@ -75,7 +75,13 @@ def trials(out, data, exe, cases):
                     result = batch.play(flags, err=dest / "log", env=env, timeout=120)
                     if result["rc"] or not result["report"] or "next.error" in (dest / "log").read_text(errors="replace"):
                         raise RuntimeError(f"failed crossing, see {dest}")
-                    yield score(case, (dest / "trace").read_text(errors="replace"))
+                    yield case, (dest / "trace").read_text(errors="replace")
+
+
+def trials(out, data, exe, cases):
+    controller = {"engagement.lua": (HERE / "landings.lua").read_bytes()}
+    for case, trace in island_games(out, data, exe, cases, controller):
+        yield score(case, trace)
 
 
 def main():

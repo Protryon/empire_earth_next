@@ -5,13 +5,13 @@
 --   plan   -> a site: the shore of the target's land mass (ai.shore from the target building) on a sea the own
 --             dock touches; the transports needed for the soldiers given
 --   board  -> the transports sail to the water in front of the boarding shore (the shore nearest the soldiers on
---             the own land), the soldiers walk there, each transport loads its share (ai.load); all aboard, or 9 in
---             10 after a minute, or 3 minutes: it sails with what is aboard (half at least, else it is given up)
+--             the own land), the soldiers walk there, each transport loads its share (ai.load). Wait for all
+--             passengers, or 90% after a minute for up to three ships. After three minutes sail with at least half.
 --   sail   -> the transports move together to the water in front of the site (a sea route round the danger)
 --   unload -> each transport unloads at its own shore tile (ai.unload), ordered again every 2 s while anyone is
 --             still aboard (the engine's unload gives up when the spot is taken)
 --   ashore -> the soldiers are handed back to the caller as a list (lib.groups makes a group of them); the empty
---             transports wait at the meeting point
+--             transports return to the boarding shore
 -- N.fleet_step: the warships guard the water by the dock, attack enemy ships and boats they see within reach, and
 -- fall back to the dock when the seen enemy ships outweigh them by 1.5.
 local M = {}
@@ -326,14 +326,17 @@ function M.landing_step(L, opts)
     end
     L.aboard = aboard
     if L.state == "board" then
-        if now - L.state_t == 0 or (now - (L.order_t or 0)) >= 30000 then
+        -- Each full ship can block the last few walkers from reaching
+        -- the rest. Give a large convoy more tries to fill every ship.
+        local convoy = #L.ships > 3
+        if now - L.state_t == 0 or now - (L.order_t or 0) >= (convoy and 12000 or 30000) then
             L.order_t = now
             ai.move(L.ships, L.board_wx, L.board_wy, {forced = true})
             board(L)
         end
         local waited = now - L.state_t
         local all = aboard >= #L.soldiers
-        local most = waited >= 60000 and aboard * 10 >= #L.soldiers * 9
+        local most = not convoy and waited >= 60000 and aboard * 10 >= #L.soldiers * 9
         if all or most or waited >= 180000 then
             if aboard * 2 < #L.soldiers and not all then
                 return "aborted", "too_few_aboard"
@@ -367,13 +370,20 @@ function M.landing_step(L, opts)
                 ai.move(L.ships, L.water_x, L.water_y, {forced = true, formation = true})
             end
         end
-        local near = 0
+        -- A large formation cannot always fit all its ships into
+        -- the same six tiles of shallow water. Keep the detour until
+        -- the whole convoy is close and half can start unloading.
+        local near, together = 0, true
         for k = 1, #L.ships do
-            if cols.x[k] ~= nil and d2(cols.x[k], cols.y[k], L.water_x, L.water_y) <= 36 then
+            local d = cols.x[k] and d2(cols.x[k], cols.y[k], L.water_x, L.water_y)
+            if d and d <= 36 then
                 near = near + 1
+            elseif not d or d > 225 then
+                together = false
             end
         end
-        if near == #L.ships or (near > 0 and now - L.state_t >= 180000) then
+        local ready = #L.ships > 3 and together and near * 2 >= #L.ships
+        if ready or near == #L.ships or (near > 0 and now - L.state_t >= 180000) then
             L.state = "unload"
             L.state_t = now
             L.order_t = 0

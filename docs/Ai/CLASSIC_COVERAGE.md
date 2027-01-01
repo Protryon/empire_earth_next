@@ -632,8 +632,9 @@ attacks on missile towers, try submarines against a screened fleet,
 and use the actual counter table to test mech escorts against a
 mixed force. The [army code](../../data/ai/classic_lua/army.lua)
 contains group selection and exclusions for some of these units.
-This is a test plan. Coordinating the whole landing still needs a
-demonstration in the simulator.
+The [first defended crossings](CLASSIC_LANDINGS.md) measured delivery
+and losses on all three routes. Choosing and funding the force in a
+regular game remains a separate test.
 
 ## Buying ships after a dock upgrade
 
