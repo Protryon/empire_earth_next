@@ -986,7 +986,7 @@ function M.assemble_crossing(view, memory)
                     and Navy.same_island(g.cx, g.cy, best.cx, best.cy) then
                 G.add(memory.army, best, g.units)
                 count = count + entry.n
-                print(string.format("classic_lua embark.join id=%d from=%d n=%d", best.id, g.id, count))
+                print(string.format("classic_lua embark.join id=%d from=%d n=%d added=%d", best.id, g.id, count, entry.n))
                 if count >= 8 then break end
             end
         end

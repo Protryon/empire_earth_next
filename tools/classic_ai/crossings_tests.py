@@ -44,6 +44,8 @@ class Crossings(unittest.TestCase):
         self.assertEqual((row["units_300"], row["buildings_300"]), (1, 1))
 
     def test_incomplete_data(self):
+        row, = report(START, AIR, ROSTER)
+        self.assertEqual((row["result"], row["roster"], row["lost_60"]), ("open", "", ""))
         row, = report(START, AIR, ROSTER, END, "EE-GAME 62000 p2 sample epoch=11")
         self.assertEqual((row["route"], row["lost_60"], row["lost_300"]), ("air", 0, ""))
         row, = report(START, AIR, END, SAMPLE)
@@ -52,6 +54,13 @@ class Crossings(unittest.TestCase):
             report(START, AIR, "230 embark.roster id=7 at=1 ids=30,30", END)
         with self.assertRaises(ValueError):
             report(START, AIR, "230 embark.roster id=7 at=2 ids=31", END)
+
+    def test_reinforcements_close_the_old_crossing(self):
+        main, other = report(START, START.replace("id=7", "id=9"),
+            "180 embark.join id=7 from=9 n=5 added=3", "190 embark.guns id=7 began=0 added=1 ids=87",
+            AIR, ROSTER, END, SAMPLE)
+        self.assertEqual((main["joined"], main["guns_added"]), (3, 1))
+        self.assertEqual((other["result"], other["end_ms"], other["roster"]), ("joined", 180, ""))
 
     def test_use_old_march_only_for_a_complete_party(self):
         march = "100 army.march id=7 n=2 at=1 ids=30:a,31:b"

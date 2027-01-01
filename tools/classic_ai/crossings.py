@@ -59,7 +59,7 @@ def rows(lines):
             if key in pending:
                 pending[key]["result"] = "superseded"
             trip = dict(seed=seed, player=player, group=key[1], start_ms=ms, objective=f["to"],
-                        start_units=int(f["units"]), joined=0, last_survey="", sea_threat="", air_threat="",
+                        start_units=int(f["units"]), joined=0, guns_added=0, last_survey="", sea_threat="", air_threat="",
                         patrols=0, alternate=0, salvo_reports=0, board_ms="", ships=0, helicopters=0, sea_units=0,
                         air_units=0, recall="", result="open", end_ms="", landed=0, ids=[])
             pending[key] = trip
@@ -71,7 +71,17 @@ def rows(lines):
         if msg.startswith("embark.survey "):
             trip.update(last_survey=f["route"], sea_threat=f["sea"], air_threat=f["air"])
         elif msg.startswith("embark.join "):
-            trip["joined"] = int(f["n"]) - trip["start_units"]
+            if "added" in f:
+                trip["joined"] += int(f["added"])
+            else:
+                # Older logs give the new group size, which can shrink
+                # if some of the original members have died.
+                trip["joined"] = max(trip["joined"], int(f["n"]) - trip["start_units"])
+            source = pending.pop((player, f["from"]), None)
+            if source:
+                source.update(result="joined", end_ms=ms)
+        elif msg.startswith("embark.guns "):
+            trip["guns_added"] += int(f["added"])
         elif msg.startswith("embark.patrol "):
             trip["patrols"] += 1
         elif msg.startswith("embark.alternate "):
@@ -91,7 +101,7 @@ def rows(lines):
                 trip.update(board_ms=ms, ships=int(f["ships"]), sea_units=int(f["units"]))
             elif " landed " in msg:
                 trip.update(end_ms=ms, result="landed", landed=int(f["n"]))
-                if not trip["ids"] and not trip["joined"] and not int(f.get("screen", 0)):
+                if not trip["ids"] and not trip["joined"] and not trip["guns_added"] and not int(f.get("screen", 0)):
                     ids = march.get(key, [])
                     if len(ids) == trip["landed"] == trip["start_units"]:
                         trip["march"] = ids
@@ -104,6 +114,10 @@ def rows(lines):
 
     for trip in trips:
         roster = trip.pop("ids")
+        # A live playtest may end between a roster chunk and the
+        # confirmation of arrival. Count neither until both appear.
+        if trip["result"] != "landed":
+            roster = []
         members = {root(uid) for uid in roster or trip.pop("march", [])}
         routes = {(True, True): "mixed", (True, False): "sea", (False, True): "air"}
         trip["route"] = routes.get((bool(trip["ships"]), bool(trip["helicopters"])), "")
