@@ -506,6 +506,25 @@ following one worker, a specific resource drop or a bonus.
 
 ## Next tactical tests after Industrial
 
+### Which transports can sail?
+
+In `21054fbfe4`, Classic's three users of a dock crossing ask for
+transports in the sea domain. The shared query covers several kinds
+of transport. The previous ferry planner selected the first helicopter
+in the [mixed fleet test](../../tools/classic_ai/naval_transport_tests.lua).
+It now selects the unoccupied ship, leaves the vessel in another
+crossing alone and reports a shortfall to purchasing if no ship is
+available. The test also checks the landing party and army crossing.
+The shared query still returns every domain for existing callers
+such as Age of AI.
+
+This fixes an assignment error. Sea crossings still count passengers
+by head. Test the space each unit occupies and its boarding eligibility
+before extending the planner to airlifts. Classic still has no policy
+to choose a helicopter landing.
+
+### Route and timing
+
 **First, a supported landing by sea, helicopter or both.** Can Classic
 choose a route, take a defended coastal target and hold it? Include
 a trial with roughly ten helicopters. The [unit data](../../data/db/dbobjects.csv) lists capacity
