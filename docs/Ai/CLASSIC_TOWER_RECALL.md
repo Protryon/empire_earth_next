@@ -1,4 +1,4 @@
-# When to pull a small army out of tower fire
+# When to pull an army out of tower fire
 
 **Keep the march. Reconsider it when a soldier takes a shot.**
 [Posting incomplete armies at home](CLASSIC_SMALL_ARMIES.md) gave
@@ -11,7 +11,8 @@ enemy may have many workers within reach.
 The [army controller](../../data/ai/classic_lua/army.lua) applies this
 rule to territory attacks in ordinary land games, Copper through
 Industrial. The group must be on its attack task, more than 12 tiles
-from the home town, with at most 16 members. It must have a report
+from the home town. The limit is 16 members unless the formation
+[just lost its tower guns](#after-the-last-gun-falls). It must have a report
 of an armed building hitting one of those members. A hit on a nearby
 group cannot send this group home. A single active friendly Sampson,
 ram, ranged siege weapon or other siege or artillery unit in the
@@ -174,3 +175,92 @@ python3 -IB "$p/army_recalls.py" "$bank" "$scores" \
 Use only count zero for the rechecks and the new maps. The
 [Lua tests](../../tools/classic_ai/army_recall_tests.lua) exercise
 the mission filters, support, walk home, timeouts and reserve size.
+
+## After the last gun falls
+
+Extend the recall to a larger escort only when its own battery
+had a tower attack on the same objective within the last 25
+seconds. Keep the other checks, including a fresh hit on the
+formation and no remaining breach unit. A hit from a neighboring
+tower counts. An old order, a different destination, a wall
+target or a hit on the next formation does not. An army that
+arrived without guns still gets the original size limit.
+
+Use the existing 25-second siege window. The siege controller
+records an accepted attack or approach. It need not have dealt
+damage yet. `army.last_gun` logs the group, gun, target and
+elapsed milliseconds with the recall. That time measures the
+last active siege assignment. The gun can die after that order.
+
+Repeat the [20 assaults on overlapping towers](CLASSIC_TOWER_FOCUS.md#twenty-repeated-attacks)
+through victory or minute 135 with the tower targeting fix on
+both sides of the comparison. These are 19 maps selected for
+a different problem in the same situation. Use `2f43a0a2d4`
+against `0757413707` on eleven seats and `c2f0aef460` against
+`b1c58ad14c` on nine. The rule changed four of 20 games and
+the rest matched. Check the first withdrawal in each changed
+game against the departure roster after upgrades and losses,
+a hit from the reported building and the actual move receipt.
+Track the same 111 surviving soldiers after they change jobs.
+
+| After the decision | Lost before / now | Killed by towers | Released on return | Sent on a later raid | Change in raw exchange, mean / median |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| One minute | 64 / 5 | 35 / 2 | 0 / 85 | 0 / 0 | +483 / +625 |
+| Two minutes | 66 / 11 | 36 / 2 | 13 / 101 | 0 / 0 | +410 / +620 |
+| Five minutes | 70 / 14 | 40 / 2 | 41 / 101 | 0 / 22 | +685 / +655 |
+| Ten minutes | 74 / 21 | 40 / 6 | 41 / 101 | 12 / 26 | +708 / +490 |
+| Fifteen minutes | 77 / 35 | 40 / 11 | 41 / 101 | 17 / 34 | +586 / +353 |
+
+Return and later raid counts are cumulative. A soldier can die
+later in the same interval. At ten minutes all four formations
+lost fewer soldiers, and three had a better exchange. On 61025
+bringing home all 21 soldiers gave up 410 of exchange. On 61730
+the whole group of 25 had died. Sixteen got home and 15 fought
+on a new raid. On 61028 the earlier policy eventually saved 15
+at four minutes. This one saved 27 in 46 seconds.
+
+The earlier groups dealt 18,738 damage in ten minutes against
+7,171 after withdrawal. They killed one worker against none.
+Across both fronts the AI killed 32 enemy workers before and
+57 now, but also lost five of its own before and 13 now. Its
+whole-army exchange went from −2,020 to +1,330 in those ten
+minutes. By the final common samples it had 240 troops against
+the previous 317 and its forces had killed 128 enemy workers
+since the change against 190 before. Four selected returns say
+little about the long-run strength of the whole army. Keep the
+improvement to the specific fight. Watch what the recovered
+soldiers do next.
+
+### Verification and independent maps
+
+Repeat all four affected games with the exact gameplay patch from
+`06fedef598`, applied as `95fd7e2915` on the earlier column maps
+and `ac30bb1fdb` on the later artillery maps. All 37,968 checks
+and 55,527 records matched the pilots. In the new log the tower
+assignment was active 8.2 to 17.4 seconds before withdrawal.
+The volley column in the check table is the start of an
+assignment, which may be much earlier. In the crew table
+`return_order` is reconstructed from the return report and stays
+blank until the group arrives. In the battle table, `300` means
+the final common observation, no later than game minute 135.
+
+[All 20 decisions](results/classic_pace_last_gun_proof.csv) ·
+[Follow the soldiers](results/classic_pace_last_gun_crews.csv) ·
+[Both towns](results/classic_pace_last_gun_battles.csv) ·
+[Production replays](results/classic_pace_last_gun_verification.csv) ·
+[Means and medians](results/classic_pace_last_gun_measures.csv)
+
+Freeze `06fedef598` against `d7bb822e04` for 62601–62624.
+Use the same paid PGO setup, ordinary Classic permissions, random
+civilizations and Low, Low, High, High schedule as the
+[release comparison](CLASSIC_RELEASE_COLUMNS.md). Start in
+Prehistoric and stop at defeat or minute 300. Run the previous
+version in both seats, then change one seat at a time. Count all
+maps, including unchanged ones, and report interruptions. Use
+the map average of both seat changes at the last common samples,
+with mean, median and signs. Score wins and losses separately
+from still-open games. Measure the first qualifying hit, two-
+and ten-minute losses and raw exchange for its escort, return
+counts, later raids, whole-army exchange, exchange adjusted for
+income after stores, citizen deaths and production. Flag any
+case where the roster cannot be reconciled with the order.

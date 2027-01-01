@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Recall after the last tower gun falls](CLASSIC_TOWER_RECALL.md#after-the-last-gun-falls) | `06fedef598` | Four of 20 assaults changed. Two-minute escort deaths fell from 66 to 11. Ten-minute raids reused 26 soldiers instead of 12. | Keep the narrow recall. Check 62601–62624 for effects on later attacks. |
 | [Covered mines across 24 maps](CLASSIC_GUARDED_METAL.md#results-across-24-fresh-maps) | `17fbd6a950` | Median +1,501 metal and −7.25 citizen deaths. Miner deaths increased. Nearly all exchange losses came later. | 18–17 with 13 open. Keep the later alarm check and trace immediate stops. |
 | [First factory on 24 new maps](CLASSIC_FACTORY_WOOD.md#results-on-24-new-maps) | `b3af92afa2` | First gun paid 93 seconds earlier at the median in 27 changed seats. Only one previous march between the queue and foundation. | 19–21 with eight open. Keep defense spending and check which attacks actually need the reserve. |
 | [Stop short of the approaching gun](CLASSIC_APPROACHING_GUNS.md#stop-four-tiles-beyond-tower-range) | `1b79f5f237` | Thirteen changed attacks. At two minutes the first soldiers lost fell from 10 to 2 while losses among the other soldiers rose from 25 to 41. | Trial only. Test moving everyone exposed to that tower. |
