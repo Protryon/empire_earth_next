@@ -144,6 +144,33 @@ assert(step() == 100 and not civ.retry_sol)
 docks = 1
 assert(step() == 0 and not civ.retry_sol and started[1] == C.dock)
 
+-- 63232. Rejecting a port can take most of a turn without using
+-- a placement probe. Resume at the untested fortress on the next
+-- review, even if the port is cheap enough to dominate the search.
+local find = B.find_site
+local visited = {}
+function B.find_site(v, m, class)
+    visited[#visited+1] = class
+    busy = true
+    return find(v, m, class)
+end
+start()
+credits, docks, inland = 1, 0, true
+assert(step(true) == 0 and civ.retry_sol and civ.sol_after == 2023)
+assert(#visited == 1 and visited[1] == C.dock)
+busy = false
+assert(step(true) == 250 and civ.sol_requested and not civ.retry_sol)
+assert(#visited == 2 and visited[2] == fort)
+-- A turn that starts short must still include the first candidate
+-- on the next complete review.
+start()
+visited, credits, busy = {}, 1, true
+assert(step(true) == 0 and civ.retry_sol and #visited == 0)
+busy = false
+assert(step(true) == 100 and civ.sol_requested)
+assert(#visited == 1 and visited[1] == C.dock)
+B.find_site = find
+
 -- 61714. Losing a stalled foundation starts another construction
 -- request at full cost. The order still belongs to this advance.
 local original_build, original_units = ai.build, ai.units

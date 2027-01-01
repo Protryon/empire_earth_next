@@ -4974,11 +4974,20 @@ function P.meet_requirements(view, memory, n)
     end
     civ.sol_after = nil
     local entries = {}
+    local paused = false
     for pass = 1, 2 do
         for offset = 0, #list - 1 do
             local t = list[(first + offset - 1) % #list + 1]
             if t.makes ~= nil and not skip[t.makes] and t.counts_toward_epoch and t.kind ~= 4 and t.kind ~= 6
                 and t.producible then   -- (ResearchManager::CanAfford adds the cost to the stock first)
+                -- Shore and wall searches can spend a turn without a
+                -- single find_site probe. Leave room for purchases and
+                -- combat. Resume with this candidate if none fit yet.
+                if G.over_share(780) then
+                    stopped = list[(first + offset - 2) % #list + 1].id
+                    paused = true
+                    break
+                end
                 local x = B.find_site(view, memory, t.makes)
                 if not stopped and R.site_budget_spent() then stopped = t.id end
                 if x ~= nil then
@@ -4992,7 +5001,7 @@ function P.meet_requirements(view, memory, n)
                 end
             end
         end
-        if #entries > 0 then
+        if #entries > 0 or paused then
             break
         end
     end
@@ -5001,7 +5010,7 @@ function P.meet_requirements(view, memory, n)
         -- after that candidate next time, wrapping to retry it too.
         civ.sol_after = stopped
         print(string.format("classic_lua sol none epoch=%d n=%d budget=%d after=%d", view.epoch, n,
-            R.site_budget_spent() and 1 or 0, stopped or -1))
+            (paused or R.site_budget_spent()) and 1 or 0, stopped or -1))
         return false
     end
     table.sort(entries, function(a, b)
