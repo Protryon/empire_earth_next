@@ -171,4 +171,20 @@ danger, paid, probes = {[8]=true}, {}, 0
 U.producers = function() return {{id=42, x=8, y=12, queue=0}} end
 assert(start(view, memory, {class=T.boat(view)}, 1, false) == 1)
 assert(paid[1] == 42 and probes == 0)
+-- The total can stay the same when the risk changes shores.
+local plan = {}
+local docks = {{id=47, x=81, y=12}, {id=42, x=8, y=12}}
+local saved, records = print, {}
+print = function(msg) records[#records+1] = msg end
+assert(P.fishing_docks(view, plan, docks)[1].id == 47)
+assert(P.fishing_docks(view, plan, docks)[1].id == 47 and #records == 1)
+danger = {[81]=true}
+assert(P.fishing_docks(view, plan, docks)[1].id == 42 and #records == 2)
+assert(records[2]:find("first=47 ") and records[2]:find("alternative=42"))
+docks[3] = {id=93, x=41, y=12}
+assert(#P.fishing_docks(view, plan, docks) == 2 and #records == 3)
+danger = {}
+assert(#P.fishing_docks(view, plan, docks) == 3 and #records == 4)
+assert(records[4]:find("blocked=0 "))
+print = saved
 print("Classic fishery purchase checks passed")

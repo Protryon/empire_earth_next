@@ -1191,12 +1191,16 @@ function P.fishing_docks(view, plan, docks)
             clear[#clear+1] = dock
         end
     end
-    -- This count only limits log messages. Recheck visibility on each purchase.
+    -- Recheck visibility on each purchase. A new dock can open or
+    -- the threat can move while the blocked count stays the same.
     local blocked = #docks - #clear
-    if (plan.blocked_docks or 0) ~= blocked then
+    local danger, alternative = first and first.id, clear[1] and clear[1].id
+    if (plan.blocked_docks or 0) ~= blocked or blocked > 0 and
+            (plan.dock_at_risk ~= danger or plan.dock_alternative ~= alternative or plan.dock_options ~= #clear) then
         plan.blocked_docks = blocked
-        print(string.format("classic_lua launch.docks blocked=%d clear=%d first=%d boats=%d",
-            blocked, #clear, first and first.id or 0, view.boats or 0))
+        plan.dock_at_risk, plan.dock_alternative, plan.dock_options = danger, alternative, #clear
+        print(string.format("classic_lua launch.docks blocked=%d clear=%d first=%d boats=%d alternative=%d",
+            blocked, #clear, danger or 0, view.boats or 0, alternative or 0))
     end
     return #clear > 0 and clear or docks
 end
