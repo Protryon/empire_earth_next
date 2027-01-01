@@ -1,0 +1,722 @@
+n,seed,seat,policy,player,ms,order
+0,62504,2,previous,2,5377211,"dispatch.defend why=incursion at=49,47"
+0,62504,2,previous,2,5470919,epoch to=4
+0,62504,2,previous,2,5562917,army.attack id=19 kind=0 mission=2 target=1 size=98 held=0 slots=98 str=124 sea=95 air=0 airslots=0 goal=108 carriers=0
+0,62504,2,previous,2,5562917,army.attack id=20 kind=0 mission=2 target=1 size=10 held=0 slots=10 str=124 sea=95 air=0 airslots=0 goal=108 carriers=0 navy
+0,62504,2,previous,2,5618321,"army.raid sent=22 enemy=1 town=56,63 pool=2 guns=0"
+0,62504,2,previous,2,5808131,"dispatch.defend why=hit at=53,43"
+0,62504,2,previous,2,5936381,army.raid done ms=318060 sent=22 back=11 why=fled task=retreat
+0,62504,2,previous,2,5992811,"dispatch.defend why=hit at=24,50"
+0,62504,2,previous,2,6044111,"dispatch.defend why=hit at=49,48"
+0,62504,2,previous,2,6085151,"dispatch.defend why=hit at=48,48"
+0,62504,2,previous,2,6085151,epoch.advance from=4 to=5 t=6085
+0,62504,2,previous,1,5385647,epoch to=5
+0,62504,2,previous,1,5399270,army.attack id=22 kind=0 mission=2 target=2 size=53 held=0 slots=53 str=71 sea=137 air=0 airslots=0 goal=61 carriers=0
+0,62504,2,previous,1,5399270,army.attack id=23 kind=0 mission=2 target=2 size=8 held=0 slots=8 str=71 sea=137 air=0 airslots=0 goal=61 carriers=0 navy
+0,62504,2,previous,1,5484428,"dispatch.defend why=hit at=97,56"
+0,62504,2,previous,1,5597288,"army.raid sent=32 enemy=2 town=51,37 pool=2 guns=0"
+0,62504,2,previous,1,5603444,epoch.advance from=5 to=6 t=5603
+0,62504,2,previous,1,5606522,"dispatch.defend why=hit at=99,60"
+0,62504,2,previous,1,5607548,army.raid done ms=10260 sent=32 back=32 why=fled task=defend
+0,62504,2,previous,1,5669108,"army.raid sent=36 enemy=2 town=51,37 pool=2 guns=0"
+0,62504,2,previous,1,5674238,"dispatch.defend why=hit at=97,60"
+0,62504,2,previous,1,5679368,army.raid done ms=10260 sent=36 back=36 why=fled task=defend
+0,62504,2,previous,1,5871230,"dispatch.defend why=hit at=72,53"
+0,62504,2,previous,1,5925608,"dispatch.defend why=hit at=61,53"
+0,62504,2,previous,1,5987168,"army.raid sent=26 enemy=2 town=51,37 pool=2 guns=0"
+0,62504,2,previous,1,6187238,army.raid done ms=200070 sent=26 back=20 why=fled task=retreat
+0,62504,2,previous,1,6192368,"army.raid sent=20 enemy=2 town=40,44 pool=2 guns=0"
+0,62504,2,previous,1,6194420,"dispatch.defend why=hit at=64,65"
+0,62504,2,previous,1,6202628,army.raid done ms=10260 sent=20 back=20 why=fled task=defend
+0,62504,2,current,2,5036579,relief.alternate army=21 class=inf04_javelin horizon=357 draw=none
+0,62504,2,current,2,5075567,relief.alternate army=19 class=arch04_chariot_archer horizon=384 draw=none
+0,62504,2,current,2,5360795,"dispatch.defend why=hit at=53,44"
+0,62504,2,current,2,5478785,"dispatch.defend why=hit at=45,54"
+0,62504,2,current,2,5562917,army.attack id=19 kind=0 mission=2 target=1 size=107 held=0 slots=107 str=134 sea=91 air=0 airslots=0 goal=117 carriers=0
+0,62504,2,current,2,5562917,army.attack id=20 kind=0 mission=2 target=1 size=10 held=0 slots=10 str=134 sea=91 air=0 airslots=0 goal=117 carriers=0 navy
+0,62504,2,current,2,5588909,epoch to=4
+0,62504,2,current,2,5705531,"dispatch.defend why=hit at=53,43"
+0,62504,2,current,1,5304878,"army.raid sent=17 enemy=2 town=37,48 pool=2 guns=0"
+0,62504,2,current,1,5306930,army.attack id=21 kind=0 mission=2 target=2 size=49 held=0 slots=49 str=65 sea=150 air=0 airslots=0 goal=57 carriers=0
+0,62504,2,current,1,5306930,army.attack id=22 kind=0 mission=2 target=2 size=8 held=0 slots=8 str=65 sea=150 air=0 airslots=0 goal=57 carriers=0 navy
+0,62504,2,current,1,5385647,epoch to=5
+0,62504,2,current,1,5397218,army.raid done ms=92340 sent=17 back=17 why=fled task=retreat
+0,62504,2,current,1,5448518,"army.raid sent=16 enemy=2 town=37,48 pool=2 guns=0"
+0,62504,2,current,1,5557274,"dispatch.defend why=hit at=64,65"
+0,62504,2,current,1,5571638,army.raid done ms=123120 sent=16 back=13 why=fled task=retreat
+0,62504,2,current,1,5619860,"dispatch.defend why=hit at=93,73"
+0,62504,2,current,1,5648588,"army.raid sent=29 enemy=2 town=37,48 pool=2 guns=0"
+0,62504,2,current,1,5672186,army.release id=21 filled=35 cancelled=14
+0,62504,2,current,1,5673212,"army.march id=21 n=35 at=1 ids=16779576:inf06_pikeman,16779769:gun_siege06_trebuchet,16779419:inf05_pilum,16779420:inf05_pilum,16779421:inf05_pilum,16779586:inf06_pikeman"
+0,62504,2,current,1,5673212,"army.march id=21 n=35 at=7 ids=16779425:inf05_pilum,16779428:inf05_pilum,16779577:inf06_pikeman,16779445:inf05_pilum,16779447:inf05_pilum,16779579:inf06_pikeman"
+0,62504,2,current,1,5673212,"army.march id=21 n=35 at=13 ids=16779582:inf06_pikeman,16779588:inf06_pikeman,16779591:inf06_pikeman,16779580:inf06_pikeman,16779581:inf06_pikeman,16779453:cav05_cataphract"
+0,62504,2,current,1,5673212,"army.march id=21 n=35 at=19 ids=16779563:cav05_persian_cavalry,16779565:cav05_persian_cavalry,16779575:cav05_persian_cavalry,16779592:cav05_persian_cavalry,16779675:cav05_persian_cavalry,16779754:cav05_cataphract"
+0,62504,2,current,1,5673212,"army.march id=21 n=35 at=25 ids=16779766:cav05_cataphract,16778169:cav05_cataphract,16778171:cav05_cataphract,16778175:cav05_cataphract,16778176:cav05_cataphract,16778177:cav05_cataphract"
+0,62504,2,current,1,5673212,"army.march id=21 n=35 at=31 ids=16778178:cav05_cataphract,16778179:cav05_cataphract,16778180:cav05_cataphract,16779808:cav05_cataphract,16779812:gun_siege06_trebuchet"
+0,62504,2,current,1,5695784,epoch.advance from=5 to=6 t=5695
+0,62504,2,current,1,5732720,army.attack id=27 kind=0 mission=2 target=2 size=57 held=0 slots=57 str=70 sea=74 air=0 airslots=0 goal=61 carriers=0
+0,62504,2,current,1,5732720,army.attack id=28 kind=0 mission=2 target=2 size=4 held=0 slots=4 str=70 sea=74 air=0 airslots=0 goal=61 carriers=0 navy
+0,62504,2,current,1,5828138,army.raid done ms=179550 sent=29 back=18 why=fled task=retreat
+0,62504,2,current,1,5833268,"army.raid sent=15 enemy=2 town=24,52 pool=2 guns=0"
+0,62504,2,current,1,5925608,army.raid done ms=92340 sent=15 back=15 why=fled task=retreat
+0,62504,2,current,1,5961518,"army.raid sent=15 enemy=2 town=36,51 pool=2 guns=0"
+0,62504,2,current,1,6074378,army.raid done ms=112860 sent=15 back=14 why=fled task=retreat
+0,62504,2,current,1,6110288,"army.raid sent=14 enemy=2 town=32,50 pool=2 guns=0"
+0,62502,1,previous,1,5761448,army.release id=14 filled=31 cancelled=48
+0,62502,1,previous,1,6297020,relief.train class=inf04_javelin tech=4002 army=5 age=3 slow=iron draw=gold cost=30 income=76
+0,62502,1,previous,2,5628581,army.raid done ms=200070 sent=15 back=10 why=fled task=retreat
+0,62502,1,previous,2,5633711,"army.raid sent=28 enemy=1 town=47,40 pool=2 guns=0"
+0,62502,1,previous,2,5727077,epoch.advance from=4 to=5 t=5727
+0,62502,1,previous,2,5840963,army.release id=23 filled=46 cancelled=9
+0,62502,1,previous,2,5841989,"army.march id=23 n=46 at=1 ids=33555776:arch04_chariot_archer,33556326:inf05_pilum,33556325:inf05_pilum,33556042:inf04_phalanx,33556043:inf04_phalanx,33556321:inf05_pilum"
+0,62502,1,previous,2,5841989,"army.march id=23 n=46 at=7 ids=33556324:inf05_pilum,33556044:inf04_phalanx,33556323:inf05_pilum,33556322:inf05_pilum,33556062:gun_siege04_catapult,33556065:inf04_phalanx"
+0,62502,1,previous,2,5841989,"army.march id=23 n=46 at=13 ids=33556066:inf04_phalanx,33556067:inf04_phalanx,33556068:inf04_phalanx,33556082:inf04_phalanx,33556083:inf04_phalanx,33556087:inf04_phalanx"
+0,62502,1,previous,2,5841989,"army.march id=23 n=46 at=19 ids=33556088:inf04_phalanx,33556095:arch04_chariot_archer,33556130:inf04_phalanx,33556135:inf04_phalanx,33556140:arch04_chariot_archer,33556147:inf04_phalanx"
+0,62502,1,previous,2,5841989,"army.march id=23 n=46 at=25 ids=33556148:inf04_phalanx,33556156:arch04_chariot_archer,33556175:arch04_chariot_archer,33556182:inf04_phalanx,33556183:inf04_phalanx,33556189:inf04_phalanx"
+0,62502,1,previous,2,5841989,"army.march id=23 n=46 at=31 ids=33556190:inf04_phalanx,33556199:arch04_chariot_archer,33556209:arch04_chariot_archer,33556217:inf04_phalanx,33556220:inf04_phalanx,33556316:cav04_bronze_spear_cavalry"
+0,62502,1,previous,2,5841989,"army.march id=23 n=46 at=37 ids=33556328:arch04_chariot_archer,33556355:cav04_bronze_spear_cavalry,33556407:cav04_bronze_spear_cavalry,33556457:cav04_bronze_spear_cavalry,33556462:cav04_bronze_spear_cavalry,33556566:cav04_bronze_spear_cavalry"
+0,62502,1,previous,2,5841989,"army.march id=23 n=46 at=43 ids=33556568:cav04_bronze_spear_cavalry,33556606:cav04_war_elephant,33556700:cav04_war_elephant,33556939:gun_siege04_catapult"
+0,62502,1,previous,2,5846093,army.attack id=27 kind=0 mission=2 target=1 size=45 held=0 slots=45 str=59 sea=130 air=0 airslots=0 goal=51 carriers=0
+0,62502,1,previous,2,5846093,army.attack id=28 kind=0 mission=2 target=1 size=6 held=0 slots=6 str=59 sea=130 air=0 airslots=0 goal=51 carriers=0 navy
+0,62502,1,previous,2,5895341,army.raid done ms=261630 sent=28 back=20 why=fled task=retreat
+0,62502,1,previous,2,5900471,"army.raid sent=38 enemy=1 town=33,37 pool=2 guns=0"
+0,62502,1,previous,2,6136451,army.raid done ms=235980 sent=38 back=24 why=fled task=retreat
+0,62502,1,previous,2,6159023,army.release id=27 filled=30 cancelled=33
+0,62502,1,previous,2,6167231,"army.march id=27 n=30 at=1 ids=33556239:cav05_cataphract,33556249:cav05_cataphract,33556352:inf04_phalanx,33556406:inf04_phalanx,33556408:inf04_phalanx,33556418:inf04_phalanx"
+0,62502,1,previous,2,6167231,"army.march id=27 n=30 at=7 ids=33556434:inf04_phalanx,33556465:inf04_phalanx,33556467:inf04_phalanx,33556479:inf04_phalanx,33557013:gun_siege04_catapult,33557115:gun_siege04_catapult"
+0,62502,1,previous,2,6167231,"army.march id=27 n=30 at=13 ids=33556113:arch04_elephant_archer,33556251:arch04_elephant_archer,33555974:inf04_phalanx,33556247:cav05_cataphract,33556244:cav05_cataphract,33555814:inf04_phalanx"
+0,62502,1,previous,2,6167231,"army.march id=27 n=30 at=19 ids=33555771:inf04_phalanx,33555841:inf04_phalanx,33555876:inf04_phalanx,33555811:inf04_phalanx,33556305:inf04_phalanx,33556763:inf04_phalanx"
+0,62502,1,previous,2,6167231,"army.march id=27 n=30 at=25 ids=33556901:inf04_phalanx,33556867:inf04_phalanx,33556944:inf04_phalanx,33556651:inf04_phalanx,33556945:inf04_phalanx,33556539:inf04_phalanx"
+0,62502,1,previous,2,6341651,"army.raid sent=14 enemy=1 town=51,36 pool=15 guns=0"
+0,62502,1,previous,2,6354704,epoch to=5
+0,62502,1,previous,2,6411419,epoch.advance from=5 to=6 t=6411
+0,62502,1,previous,2,6618671,army.raid done ms=277020 sent=14 back=11 why=fled task=retreat
+0,62502,1,previous,2,6623801,"army.raid sent=27 enemy=1 town=47,40 pool=2 guns=0"
+0,62502,1,current,1,5514182,relief.alternate army=18 class=arch04_chariot_archer horizon=600 draw=none
+0,62502,1,current,1,5516234,relief.train class=cav03_horseman tech=3020 army=18 age=3 slow=spare draw=food cost=60 income=420
+0,62502,1,current,1,5517260,relief.alternate army=17 class=inf04_javelin horizon=600 draw=none
+0,62502,1,current,1,5562404,relief.train class=cav03_horseman tech=3020 army=22 age=3 slow=spare draw=food cost=60 income=410
+0,62502,1,current,1,5580872,relief.alternate army=22 class=arch04_chariot_archer horizon=600 draw=none
+0,62502,1,current,1,5815826,relief.train class=cav03_horseman tech=3020 army=22 age=3 slow=spare draw=food cost=60 income=335
+0,62502,1,current,1,5819930,relief.alternate army=21 class=arch04_chariot_archer horizon=600 draw=gold
+0,62502,1,current,1,5990246,"dispatch.defend why=hit at=67,26"
+0,62502,1,current,1,6277526,army.release id=14 filled=30 cancelled=15
+0,62502,1,current,1,6329852,relief.train class=cav03_horseman tech=3020 army=21 age=3 slow=spare draw=food cost=60 income=460
+0,62502,1,current,1,6332930,relief.train class=arch04_chariot_archer tech=4052 army=20 age=3 slow=spare draw=gold cost=45 income=95
+0,62502,1,current,1,6371918,relief.train class=arch04_chariot_archer tech=4052 army=7 age=3 slow=spare draw=gold cost=45 income=171
+0,62502,1,current,1,6372944,relief.train class=cav03_horseman tech=3020 army=7 age=3 slow=spare draw=food cost=60 income=385
+0,62502,1,current,1,6492986,relief.train class=arch04_chariot_archer tech=4052 army=17 age=3 slow=spare draw=gold cost=45 income=190
+0,62502,1,current,1,6520688,relief.train class=cav03_horseman tech=3020 army=9 age=3 slow=spare draw=food cost=60 income=405
+0,62502,1,current,1,6531974,relief.train class=arch04_chariot_archer tech=4052 army=11 age=3 slow=spare draw=gold cost=45 income=114
+0,62502,1,current,1,6563780,relief.train class=cav03_horseman tech=3020 army=10 age=3 slow=spare draw=food cost=60 income=330
+0,62502,1,current,1,6570962,relief.train class=arch04_chariot_archer tech=4052 army=13 age=3 slow=spare draw=gold cost=45 income=95
+0,62502,1,current,1,6606872,relief.train class=cav03_horseman tech=3020 army=14 age=3 slow=spare draw=food cost=60 income=450
+0,62502,1,current,1,6609950,relief.train class=arch04_chariot_archer tech=4052 army=16 age=3 slow=spare draw=gold cost=45 income=171
+0,62502,1,current,1,6648938,relief.train class=arch04_chariot_archer tech=4052 army=17 age=3 slow=spare draw=gold cost=45 income=95
+0,62502,1,current,1,6649964,relief.train class=cav03_horseman tech=3020 army=17 age=3 slow=spare draw=food cost=60 income=380
+0,62502,1,current,1,6687926,relief.train class=arch04_chariot_archer tech=4052 army=17 age=3 slow=spare draw=gold cost=45 income=152
+0,62502,1,current,1,6693056,relief.train class=cav03_horseman tech=3020 army=17 age=3 slow=spare draw=food cost=60 income=350
+0,62502,1,current,2,5628581,"dispatch.defend why=incursion at=67,65"
+0,62502,1,current,2,5633711,army.raid done ms=205200 sent=15 back=11 why=fled task=retreat
+0,62502,1,current,2,5664491,"army.raid sent=34 enemy=1 town=47,40 pool=2 guns=0"
+0,62502,1,current,2,5705531,epoch.advance from=4 to=5 t=5705
+0,62502,1,current,2,5785559,army.release id=23 filled=45 cancelled=10
+0,62502,1,current,2,5786585,"army.march id=23 n=45 at=1 ids=33555776:arch04_chariot_archer,33556323:inf05_pilum,33556322:inf05_pilum,33556042:inf04_phalanx,33556043:inf04_phalanx,33556318:inf05_pilum"
+0,62502,1,current,2,5786585,"army.march id=23 n=45 at=7 ids=33556321:inf05_pilum,33556044:inf04_phalanx,33556320:inf05_pilum,33556319:inf05_pilum,33556062:gun_siege04_catapult,33556065:inf04_phalanx"
+0,62502,1,current,2,5786585,"army.march id=23 n=45 at=13 ids=33556066:inf04_phalanx,33556067:inf04_phalanx,33556068:inf04_phalanx,33556082:inf04_phalanx,33556083:inf04_phalanx,33556087:inf04_phalanx"
+0,62502,1,current,2,5786585,"army.march id=23 n=45 at=19 ids=33556088:inf04_phalanx,33556095:arch04_chariot_archer,33556130:inf04_phalanx,33556135:inf04_phalanx,33556140:arch04_chariot_archer,33556147:inf04_phalanx"
+0,62502,1,current,2,5786585,"army.march id=23 n=45 at=25 ids=33556148:inf04_phalanx,33556156:arch04_chariot_archer,33556175:arch04_chariot_archer,33556182:inf04_phalanx,33556183:inf04_phalanx,33556189:inf04_phalanx"
+0,62502,1,current,2,5786585,"army.march id=23 n=45 at=31 ids=33556190:inf04_phalanx,33556199:arch04_chariot_archer,33556209:arch04_chariot_archer,33556218:inf04_phalanx,33556220:inf04_phalanx,33556314:cav04_bronze_spear_cavalry"
+0,62502,1,current,2,5786585,"army.march id=23 n=45 at=37 ids=33556325:arch04_chariot_archer,33556355:cav04_bronze_spear_cavalry,33556452:cav04_bronze_spear_cavalry,33556506:cav04_bronze_spear_cavalry,33556520:cav04_war_elephant,33556588:cav04_bronze_spear_cavalry"
+0,62502,1,current,2,5786585,"army.march id=23 n=45 at=43 ids=33556674:cav04_bronze_spear_cavalry,33556711:cav04_bronze_spear_cavalry,33556750:gun_siege04_catapult"
+0,62502,1,current,2,5830703,army.attack id=27 kind=0 mission=2 target=1 size=56 held=0 slots=56 str=72 sea=97 air=0 airslots=0 goal=62 carriers=0
+0,62502,1,current,2,5830703,army.attack id=28 kind=0 mission=2 target=1 size=6 held=0 slots=6 str=72 sea=97 air=0 airslots=0 goal=62 carriers=0 navy
+0,62502,1,current,2,5833781,army.raid done ms=169290 sent=34 back=30 why=fled task=retreat
+0,62502,1,current,2,5854301,"army.raid sent=38 enemy=1 town=47,40 pool=2 guns=0"
+0,62502,1,current,2,5890211,"dispatch.defend why=hit at=72,57"
+0,62502,1,current,2,5900471,army.raid done ms=46170 sent=38 back=38 why=fled task=retreat
+0,62502,1,current,2,5928173,army.release id=27 filled=30 cancelled=43
+0,62502,1,current,2,5939459,"army.march id=27 n=30 at=1 ids=33556412:inf04_phalanx,33556415:inf04_phalanx,33556426:inf04_phalanx,33556437:inf04_phalanx,33556460:inf04_phalanx,33556318:inf05_pilum"
+0,62502,1,current,2,5939459,"army.march id=27 n=30 at=7 ids=33556319:inf05_pilum,33556320:inf05_pilum,33556321:inf05_pilum,33556322:inf05_pilum,33556323:inf05_pilum,33556062:gun_siege04_catapult"
+0,62502,1,current,2,5939459,"army.march id=27 n=30 at=13 ids=33556750:gun_siege04_catapult,33556113:arch04_elephant_archer,33556244:cav05_cataphract,33556989:inf04_phalanx,33556233:cav05_cataphract,33556231:inf04_phalanx"
+0,62502,1,current,2,5939459,"army.march id=27 n=30 at=19 ids=33556302:inf04_phalanx,33556069:arch04_elephant_archer,33556268:arch05_composite_bow,33556317:arch04_elephant_archer,33556992:inf05_barbarian,33556247:cav05_cataphract"
+0,62502,1,current,2,5939459,"army.march id=27 n=30 at=25 ids=33556245:cav05_cataphract,33556238:cav05_cataphract,33556301:inf04_phalanx,33556788:inf04_phalanx,33556235:cav05_cataphract,33556240:cav05_cataphract"
+0,62502,1,current,2,5943563,army.attack id=30 kind=0 mission=2 target=1 size=58 held=0 slots=58 str=70 sea=50 air=0 airslots=0 goal=61 carriers=0
+0,62502,1,current,2,5943563,army.attack id=31 kind=0 mission=2 target=1 size=3 held=0 slots=3 str=70 sea=50 air=0 airslots=0 goal=61 carriers=0 navy
+0,62502,1,current,2,6030773,army.release id=30 filled=30 cancelled=40
+0,62502,1,current,2,6031799,"army.march id=30 n=30 at=1 ids=33556234:cav05_cataphract,33556236:cav05_cataphract,33556237:cav05_cataphract,33556239:cav05_cataphract,33556242:cav05_cataphract,33556243:cav05_cataphract"
+0,62502,1,current,2,6031799,"army.march id=30 n=30 at=7 ids=33556248:cav05_cataphract,33556249:cav05_cataphract,33556251:cav05_cataphract,33556299:cav05_cataphract,33556390:cav05_cataphract,33556042:inf04_phalanx"
+0,62502,1,current,2,6031799,"army.march id=30 n=30 at=13 ids=33556043:inf04_phalanx,33556044:inf04_phalanx,33556065:inf04_phalanx,33556066:inf04_phalanx,33557116:gun_siege04_catapult,33557180:gun_siege04_catapult"
+0,62502,1,current,2,6031799,"army.march id=30 n=30 at=19 ids=33556230:inf04_phalanx,33556560:inf04_phalanx,33556684:inf04_phalanx,33556483:inf04_phalanx,33556514:inf04_phalanx,33556587:inf04_phalanx"
+0,62502,1,current,2,6031799,"army.march id=30 n=30 at=25 ids=33556687:inf04_phalanx,33556464:inf04_phalanx,33556567:inf04_phalanx,33556862:inf04_phalanx,33556904:inf04_phalanx,33556760:inf04_phalanx"
+0,62502,1,current,2,6338573,army.attack id=32 kind=0 mission=2 target=1 size=55 held=0 slots=55 str=65 sea=38 air=0 airslots=0 goal=57 carriers=0
+0,62502,1,current,2,6338573,army.attack id=33 kind=0 mission=2 target=1 size=2 held=0 slots=2 str=65 sea=38 air=0 airslots=0 goal=57 carriers=0 navy
+0,62502,1,current,2,6365990,epoch to=5
+0,62502,1,current,2,6428861,epoch.advance from=5 to=6 t=6428
+0,62502,1,current,2,6595073,army.release id=32 filled=30 cancelled=31
+0,62502,1,current,2,6596099,"army.march id=32 n=30 at=1 ids=33558357:inf06_pikeman,33558347:inf06_pikeman,33558343:inf06_pikeman,33558344:inf06_pikeman,33558368:inf06_pikeman,33558358:inf06_pikeman"
+0,62502,1,current,2,6596099,"army.march id=32 n=30 at=7 ids=33558334:inf06_pikeman,33558351:inf06_pikeman,33558488:arch06_long_bow,33558769:gun_siege06_trebuchet,33558483:arch06_long_bow,33558481:arch06_long_bow"
+0,62502,1,current,2,6596099,"army.march id=32 n=30 at=13 ids=33558489:arch06_long_bow,33558486:arch06_long_bow,33558484:arch06_long_bow,33558480:arch06_long_bow,33558770:gun_siege06_trebuchet,33558450:inf05_viking"
+0,62502,1,current,2,6596099,"army.march id=32 n=30 at=19 ids=33558490:arch06_long_bow,33556244:cav05_cataphract,33558482:arch06_long_bow,33558510:arch06_long_bow,33558995:gun_siege06_trebuchet,33556318:inf05_pilum"
+0,62502,1,current,2,6596099,"army.march id=32 n=30 at=25 ids=33556321:inf05_pilum,33556322:inf05_pilum,33556113:arch04_elephant_archer,33558364:inf06_pikeman,33556319:inf05_pilum,33558331:inf06_pikeman"
+1,62504,2,previous,2,5389523,"dispatch.defend why=incursion at=49,47"
+1,62504,2,previous,2,5478101,epoch to=4
+1,62504,2,previous,2,5816339,army.release id=16 filled=30 cancelled=32
+1,62504,2,previous,2,5824547,"army.march id=16 n=30 at=1 ids=33556869:inf05_pilum,33556877:inf05_pilum,33555623:arch04_chariot_archer,33556876:inf05_pilum,33556868:inf05_pilum,33556872:inf05_pilum"
+1,62504,2,previous,2,5824547,"army.march id=16 n=30 at=7 ids=33556879:inf05_pilum,33556867:inf05_pilum,33556871:inf05_pilum,33556873:inf05_pilum,33556866:inf05_pilum,33556864:inf05_pilum"
+1,62504,2,previous,2,5824547,"army.march id=16 n=30 at=13 ids=33556230:gun_siege04_catapult,33556311:gun_siege04_catapult,33556880:inf05_pilum,33556874:inf05_pilum,33556875:inf05_pilum,33556870:inf05_pilum"
+1,62504,2,previous,2,5824547,"army.march id=16 n=30 at=19 ids=33556865:inf05_pilum,33556878:inf05_pilum,33556750:arch04_chariot_archer,33556773:arch04_chariot_archer,33556794:arch04_chariot_archer,33556812:arch04_chariot_archer"
+1,62504,2,previous,2,5824547,"army.march id=16 n=30 at=25 ids=33556833:arch04_chariot_archer,33556906:cav04_bronze_spear_cavalry,33556915:arch04_chariot_archer,33556917:cav04_bronze_spear_cavalry,33556920:arch04_chariot_archer,33556924:cav04_bronze_spear_cavalry"
+1,62504,2,previous,2,5844041,"army.raid sent=14 enemy=1 town=83,67 pool=2 guns=0"
+1,62504,2,previous,2,5852249,"dispatch.defend why=hit at=53,43"
+1,62504,2,previous,2,5854301,army.raid done ms=10260 sent=14 back=14 why=fled task=defend
+1,62504,2,previous,1,5385647,epoch to=5
+1,62504,2,previous,1,5399270,army.attack id=22 kind=0 mission=2 target=2 size=55 held=0 slots=55 str=73 sea=137 air=0 airslots=0 goal=63 carriers=0
+1,62504,2,previous,1,5399270,army.attack id=23 kind=0 mission=2 target=2 size=8 held=0 slots=8 str=73 sea=137 air=0 airslots=0 goal=63 carriers=0 navy
+1,62504,2,previous,1,5504948,"army.raid sent=28 enemy=2 town=51,37 pool=2 guns=0"
+1,62504,2,previous,1,5514182,"dispatch.defend why=hit at=99,56"
+1,62504,2,previous,1,5520338,army.raid done ms=15390 sent=28 back=28 why=fled task=defend
+1,62504,2,previous,1,5576768,"dispatch.defend why=hit at=99,58"
+1,62504,2,previous,1,5705018,epoch.advance from=5 to=6 t=5705
+1,62504,2,previous,1,5737850,"dispatch.defend why=hit at=85,72"
+1,62504,2,previous,1,5784020,army.release id=22 filled=30 cancelled=42
+1,62504,2,previous,1,5787098,"army.raid sent=35 enemy=2 town=51,37 pool=2 guns=0"
+1,62504,2,previous,1,5803514,"army.march id=22 n=30 at=1 ids=16779493:inf06_pikeman,16779483:inf06_pikeman,16779491:inf06_pikeman,16779484:inf06_pikeman,16779487:inf06_pikeman,16779495:arch05_cross_bow"
+1,62504,2,previous,1,5803514,"army.march id=22 n=30 at=7 ids=16779497:gun_siege06_trebuchet,16779505:arch05_cross_bow,16779508:arch05_cross_bow,16779513:arch05_cross_bow,16779526:gun_siege06_trebuchet,16779558:gun_siege06_trebuchet"
+1,62504,2,previous,1,5803514,"army.march id=22 n=30 at=13 ids=16779559:gun_siege06_trebuchet,16779531:inf06_pikeman,16779536:inf06_pikeman,16779543:inf06_pikeman,16779545:inf06_pikeman,16779547:inf06_pikeman"
+1,62504,2,previous,1,5803514,"army.march id=22 n=30 at=19 ids=16779549:inf06_pikeman,16779552:inf06_pikeman,16779553:inf06_pikeman,16779519:inf06_pikeman,16778169:cav05_cataphract,16779465:arch06_long_bow"
+1,62504,2,previous,1,5803514,"army.march id=22 n=30 at=25 ids=16779466:arch06_long_bow,16779475:arch06_cavalry_archer,16779503:inf06_pikeman,16778171:cav05_cataphract,16779464:arch06_long_bow,16779474:arch06_cavalry_archer"
+1,62504,2,previous,1,5918426,"dispatch.defend why=hit at=62,56"
+1,62504,2,previous,1,5935868,army.raid done ms=148770 sent=35 back=30 why=fled task=retreat
+1,62504,2,previous,1,6233408,"army.raid sent=16 enemy=2 town=32,50 pool=2 guns=0"
+1,62504,2,current,2,5036579,relief.alternate army=21 class=inf04_javelin horizon=357 draw=none
+1,62504,2,current,2,5075567,relief.alternate army=19 class=arch04_chariot_archer horizon=384 draw=none
+1,62504,2,current,2,5358743,"dispatch.defend why=hit at=53,43"
+1,62504,2,current,2,5562917,army.attack id=20 kind=0 mission=2 target=1 size=102 held=0 slots=102 str=133 sea=129 air=0 airslots=0 goal=116 carriers=0
+1,62504,2,current,2,5562917,army.attack id=21 kind=0 mission=2 target=1 size=14 held=0 slots=14 str=133 sea=129 air=0 airslots=0 goal=116 carriers=0 navy
+1,62504,2,current,2,5572493,epoch to=4
+1,62504,2,current,2,5576255,"dispatch.defend why=hit at=45,54"
+1,62504,2,current,2,5710661,"dispatch.defend why=hit at=24,50"
+1,62504,2,current,1,5304878,"army.raid sent=17 enemy=2 town=37,48 pool=2 guns=0"
+1,62504,2,current,1,5306930,army.attack id=21 kind=0 mission=2 target=2 size=49 held=0 slots=49 str=65 sea=157 air=0 airslots=0 goal=57 carriers=0
+1,62504,2,current,1,5306930,army.attack id=22 kind=0 mission=2 target=2 size=8 held=0 slots=8 str=65 sea=157 air=0 airslots=0 goal=57 carriers=0 navy
+1,62504,2,current,1,5385647,epoch to=5
+1,62504,2,current,1,5440310,"dispatch.defend why=hit at=64,65"
+1,62504,2,current,1,5453648,army.raid done ms=148770 sent=17 back=13 why=fled task=retreat
+1,62504,2,current,1,5510078,"army.raid sent=14 enemy=2 town=37,48 pool=2 guns=0"
+1,62504,2,current,1,5580872,epoch.advance from=5 to=6 t=5580
+1,62504,2,current,1,5681420,army.release id=21 filled=30 cancelled=21
+1,62504,2,current,1,5682446,"army.march id=21 n=30 at=1 ids=16779530:inf06_pikeman,16779596:gun_siege06_trebuchet,16779430:inf05_pilum,16779432:inf05_pilum,16779433:inf05_pilum,16779537:inf06_pikeman"
+1,62504,2,current,1,5682446,"army.march id=21 n=30 at=7 ids=16779435:inf05_pilum,16779437:inf05_pilum,16779532:inf06_pikeman,16779473:inf05_pilum,16779474:inf05_pilum,16779531:inf06_pikeman"
+1,62504,2,current,1,5682446,"army.march id=21 n=30 at=13 ids=16779479:cav05_cataphract,16779534:inf06_pikeman,16779525:inf06_pikeman,16779507:cav05_cataphract,16779538:inf06_pikeman,16779518:cav05_cataphract"
+1,62504,2,current,1,5682446,"army.march id=21 n=30 at=19 ids=16779527:inf06_pikeman,16779533:inf06_pikeman,16779539:cav05_persian_cavalry,16779580:cav05_cataphract,16779591:cav05_persian_cavalry,16779649:cav05_cataphract"
+1,62504,2,current,1,5682446,"army.march id=21 n=30 at=25 ids=16779667:cav05_cataphract,16779701:cav05_cataphract,16779736:cav05_cataphract,16779895:gun_siege06_trebuchet,16779551:inf06_pikeman,16779553:inf06_pikeman"
+1,62504,2,current,1,5720408,army.raid done ms=210330 sent=14 back=10 why=fled task=retreat
+1,62504,2,current,1,5961518,"army.raid sent=29 enemy=2 town=31,62 pool=2 guns=1"
+1,62502,1,previous,1,5761448,army.release id=14 filled=31 cancelled=48
+1,62502,1,previous,1,6577118,"dispatch.defend why=hit at=69,31"
+1,62502,1,previous,1,6626366,"dispatch.defend why=hit at=69,31"
+1,62502,1,previous,2,5628581,army.raid done ms=200070 sent=15 back=10 why=fled task=retreat
+1,62502,1,previous,2,5633711,"army.raid sent=28 enemy=1 town=47,40 pool=2 guns=0"
+1,62502,1,previous,2,5727077,epoch.advance from=4 to=5 t=5727
+1,62502,1,previous,2,5840963,army.release id=23 filled=46 cancelled=9
+1,62502,1,previous,2,5841989,"army.march id=23 n=46 at=1 ids=33555776:arch04_chariot_archer,33556326:inf05_pilum,33556325:inf05_pilum,33556042:inf04_phalanx,33556043:inf04_phalanx,33556321:inf05_pilum"
+1,62502,1,previous,2,5841989,"army.march id=23 n=46 at=7 ids=33556324:inf05_pilum,33556044:inf04_phalanx,33556323:inf05_pilum,33556322:inf05_pilum,33556062:gun_siege04_catapult,33556065:inf04_phalanx"
+1,62502,1,previous,2,5841989,"army.march id=23 n=46 at=13 ids=33556066:inf04_phalanx,33556067:inf04_phalanx,33556068:inf04_phalanx,33556082:inf04_phalanx,33556083:inf04_phalanx,33556087:inf04_phalanx"
+1,62502,1,previous,2,5841989,"army.march id=23 n=46 at=19 ids=33556088:inf04_phalanx,33556095:arch04_chariot_archer,33556130:inf04_phalanx,33556135:inf04_phalanx,33556140:arch04_chariot_archer,33556147:inf04_phalanx"
+1,62502,1,previous,2,5841989,"army.march id=23 n=46 at=25 ids=33556148:inf04_phalanx,33556156:arch04_chariot_archer,33556175:arch04_chariot_archer,33556182:inf04_phalanx,33556183:inf04_phalanx,33556189:inf04_phalanx"
+1,62502,1,previous,2,5841989,"army.march id=23 n=46 at=31 ids=33556190:inf04_phalanx,33556199:arch04_chariot_archer,33556209:arch04_chariot_archer,33556217:inf04_phalanx,33556220:inf04_phalanx,33556316:cav04_bronze_spear_cavalry"
+1,62502,1,previous,2,5841989,"army.march id=23 n=46 at=37 ids=33556328:arch04_chariot_archer,33556355:cav04_bronze_spear_cavalry,33556407:cav04_bronze_spear_cavalry,33556457:cav04_bronze_spear_cavalry,33556462:cav04_bronze_spear_cavalry,33556566:cav04_bronze_spear_cavalry"
+1,62502,1,previous,2,5841989,"army.march id=23 n=46 at=43 ids=33556568:cav04_bronze_spear_cavalry,33556606:cav04_war_elephant,33556700:cav04_war_elephant,33556939:gun_siege04_catapult"
+1,62502,1,previous,2,5846093,army.attack id=27 kind=0 mission=2 target=1 size=45 held=0 slots=45 str=59 sea=130 air=0 airslots=0 goal=51 carriers=0
+1,62502,1,previous,2,5846093,army.attack id=28 kind=0 mission=2 target=1 size=6 held=0 slots=6 str=59 sea=130 air=0 airslots=0 goal=51 carriers=0 navy
+1,62502,1,previous,2,5895341,army.raid done ms=261630 sent=28 back=20 why=fled task=retreat
+1,62502,1,previous,2,5900471,"army.raid sent=38 enemy=1 town=33,37 pool=2 guns=0"
+1,62502,1,previous,2,6136451,army.raid done ms=235980 sent=38 back=24 why=fled task=retreat
+1,62502,1,previous,2,6159023,army.release id=27 filled=30 cancelled=33
+1,62502,1,previous,2,6167231,"army.march id=27 n=30 at=1 ids=33556239:cav05_cataphract,33556249:cav05_cataphract,33556352:inf04_phalanx,33556406:inf04_phalanx,33556408:inf04_phalanx,33556418:inf04_phalanx"
+1,62502,1,previous,2,6167231,"army.march id=27 n=30 at=7 ids=33556434:inf04_phalanx,33556465:inf04_phalanx,33556467:inf04_phalanx,33556479:inf04_phalanx,33557013:gun_siege04_catapult,33557115:gun_siege04_catapult"
+1,62502,1,previous,2,6167231,"army.march id=27 n=30 at=13 ids=33556113:arch04_elephant_archer,33556251:arch04_elephant_archer,33555974:inf04_phalanx,33556247:cav05_cataphract,33556244:cav05_cataphract,33555814:inf04_phalanx"
+1,62502,1,previous,2,6167231,"army.march id=27 n=30 at=19 ids=33555771:inf04_phalanx,33555841:inf04_phalanx,33555876:inf04_phalanx,33555811:inf04_phalanx,33556305:inf04_phalanx,33556763:inf04_phalanx"
+1,62502,1,previous,2,6167231,"army.march id=27 n=30 at=25 ids=33556901:inf04_phalanx,33556867:inf04_phalanx,33556944:inf04_phalanx,33556651:inf04_phalanx,33556945:inf04_phalanx,33556539:inf04_phalanx"
+1,62502,1,previous,2,6234947,"dispatch.defend why=hit at=83,79"
+1,62502,1,previous,2,6266753,army.attack id=30 kind=0 mission=2 target=1 size=42 held=0 slots=42 str=56 sea=127 air=0 airslots=0 goal=48 carriers=0
+1,62502,1,previous,2,6266753,army.attack id=31 kind=0 mission=2 target=1 size=6 held=0 slots=6 str=56 sea=127 air=0 airslots=0 goal=48 carriers=0 navy
+1,62502,1,previous,2,6412160,epoch to=5
+1,62502,1,previous,2,6413471,"army.raid sent=14 enemy=1 town=51,36 pool=15 guns=0"
+1,62502,1,previous,2,6467849,epoch.advance from=5 to=6 t=6467
+1,62502,1,previous,2,6562241,army.raid done ms=148770 sent=14 back=14 why=fled task=retreat
+1,62502,1,previous,2,6698699,army.release id=30 filled=33 cancelled=9
+1,62502,1,previous,2,6699725,"army.march id=30 n=33 at=1 ids=33558878:inf06_pikeman,33558903:inf06_pikeman,33558902:inf06_pikeman,33558906:inf06_pikeman,33558918:inf06_pikeman,33558893:inf06_pikeman"
+1,62502,1,previous,2,6699725,"army.march id=30 n=33 at=7 ids=33558922:inf06_pikeman,33558891:inf06_pikeman,33558987:arch06_long_bow,33558984:arch06_long_bow,33558969:arch06_long_bow,33558973:arch06_long_bow"
+1,62502,1,previous,2,6699725,"army.march id=30 n=33 at=13 ids=33558986:arch06_long_bow,33558982:arch06_long_bow,33558971:arch06_long_bow,33558983:arch06_long_bow,33558988:arch06_long_bow,33558977:arch06_long_bow"
+1,62502,1,previous,2,6699725,"army.march id=30 n=33 at=19 ids=33558978:arch06_long_bow,33558970:arch06_long_bow,33558979:arch06_long_bow,33558848:inf05_pilum,33558929:inf05_pilum,33558940:inf05_pilum"
+1,62502,1,previous,2,6699725,"army.march id=30 n=33 at=25 ids=33559000:inf05_pilum,33559098:gun_siege06_trebuchet,33556321:inf05_pilum,33556322:inf05_pilum,33556323:inf05_pilum,33556324:inf05_pilum"
+1,62502,1,previous,2,6699725,"army.march id=30 n=33 at=31 ids=33556325:inf05_pilum,33556326:inf05_pilum,33559403:gun_siege06_trebuchet"
+1,62502,1,current,1,5514182,relief.alternate army=18 class=arch04_chariot_archer horizon=600 draw=none
+1,62502,1,current,1,5516234,relief.train class=cav03_horseman tech=3020 army=18 age=3 slow=spare draw=food cost=60 income=420
+1,62502,1,current,1,5517260,relief.alternate army=17 class=inf04_javelin horizon=600 draw=none
+1,62502,1,current,1,5562404,relief.train class=cav03_horseman tech=3020 army=22 age=3 slow=spare draw=food cost=60 income=410
+1,62502,1,current,1,5580872,relief.alternate army=22 class=arch04_chariot_archer horizon=600 draw=none
+1,62502,1,current,1,5827112,relief.alternate army=22 class=arch04_chariot_archer horizon=586 draw=gold
+1,62502,1,current,1,5887646,"dispatch.defend why=hit at=59,40"
+1,62502,1,current,1,5982038,relief.train class=cav03_horseman tech=3020 army=17 age=3 slow=spare draw=food cost=60 income=275
+1,62502,1,current,1,5988194,relief.alternate army=18 class=arch04_chariot_archer horizon=600 draw=gold
+1,62502,1,current,1,6113366,army.release id=14 filled=30 cancelled=18
+1,62502,1,current,1,6154406,relief.train class=arch04_chariot_archer tech=4052 army=20 age=3 slow=spare draw=gold cost=45 income=152
+1,62502,1,current,1,6155432,relief.train class=gun_spear04_stone_thrower tech=4038 army=18 age=3 slow=spare draw=gold cost=160 income=152
+1,62502,1,current,1,6192368,relief.train class=cav03_horseman tech=3020 army=8 age=3 slow=spare draw=food cost=60 income=190
+1,62502,1,current,1,6193394,relief.train class=arch04_chariot_archer tech=4052 army=8 age=3 slow=spare draw=gold cost=45 income=133
+1,62502,1,current,1,6205706,relief.train class=gun_spear04_stone_thrower tech=4038 army=9 age=3 slow=spare draw=gold cost=160 income=95
+1,62502,1,current,1,6234434,relief.train class=inf04_javelin tech=4002 army=8 age=3 slow=spare draw=gold cost=30 income=76
+1,62502,1,current,1,6255980,relief.train class=gun_spear04_stone_thrower tech=4038 army=9 age=3 slow=spare draw=gold cost=160 income=95
+1,62502,1,current,1,6264188,relief.train class=cav03_horseman tech=3020 army=11 age=3 slow=spare draw=food cost=60 income=280
+1,62502,1,current,1,6273422,relief.train class=arch04_chariot_archer tech=4052 army=11 age=3 slow=spare draw=gold cost=45 income=114
+1,62502,1,current,1,6382178,"dispatch.defend why=hit at=53,50"
+1,62502,1,current,1,6473492,relief.train class=inf04_javelin tech=4002 army=13 age=3 slow=spare draw=gold cost=30 income=114
+1,62502,1,current,1,6568910,"dispatch.defend why=hit at=37,50"
+1,62502,1,current,1,6581222,relief.train class=arch04_chariot_archer tech=4052 army=11 age=3 slow=spare draw=gold cost=45 income=209
+1,62502,1,current,1,6597638,relief.train class=cav03_horseman tech=3020 army=10 age=3 slow=spare draw=food cost=60 income=395
+1,62502,1,current,1,6657146,relief.train class=cav03_horseman tech=3020 army=18 age=3 slow=spare draw=food cost=60 income=420
+1,62502,1,current,2,5628581,"dispatch.defend why=incursion at=67,65"
+1,62502,1,current,2,5633711,army.raid done ms=205200 sent=15 back=11 why=fled task=retreat
+1,62502,1,current,2,5664491,"army.raid sent=34 enemy=1 town=47,40 pool=2 guns=0"
+1,62502,1,current,2,5705531,epoch.advance from=4 to=5 t=5705
+1,62502,1,current,2,5785559,army.release id=23 filled=45 cancelled=10
+1,62502,1,current,2,5786585,"army.march id=23 n=45 at=1 ids=33555776:arch04_chariot_archer,33556323:inf05_pilum,33556322:inf05_pilum,33556042:inf04_phalanx,33556043:inf04_phalanx,33556318:inf05_pilum"
+1,62502,1,current,2,5786585,"army.march id=23 n=45 at=7 ids=33556321:inf05_pilum,33556044:inf04_phalanx,33556320:inf05_pilum,33556319:inf05_pilum,33556062:gun_siege04_catapult,33556065:inf04_phalanx"
+1,62502,1,current,2,5786585,"army.march id=23 n=45 at=13 ids=33556066:inf04_phalanx,33556067:inf04_phalanx,33556068:inf04_phalanx,33556082:inf04_phalanx,33556083:inf04_phalanx,33556087:inf04_phalanx"
+1,62502,1,current,2,5786585,"army.march id=23 n=45 at=19 ids=33556088:inf04_phalanx,33556095:arch04_chariot_archer,33556130:inf04_phalanx,33556135:inf04_phalanx,33556140:arch04_chariot_archer,33556147:inf04_phalanx"
+1,62502,1,current,2,5786585,"army.march id=23 n=45 at=25 ids=33556148:inf04_phalanx,33556156:arch04_chariot_archer,33556175:arch04_chariot_archer,33556182:inf04_phalanx,33556183:inf04_phalanx,33556189:inf04_phalanx"
+1,62502,1,current,2,5786585,"army.march id=23 n=45 at=31 ids=33556190:inf04_phalanx,33556199:arch04_chariot_archer,33556209:arch04_chariot_archer,33556218:inf04_phalanx,33556220:inf04_phalanx,33556314:cav04_bronze_spear_cavalry"
+1,62502,1,current,2,5786585,"army.march id=23 n=45 at=37 ids=33556325:arch04_chariot_archer,33556355:cav04_bronze_spear_cavalry,33556452:cav04_bronze_spear_cavalry,33556506:cav04_bronze_spear_cavalry,33556520:cav04_war_elephant,33556588:cav04_bronze_spear_cavalry"
+1,62502,1,current,2,5786585,"army.march id=23 n=45 at=43 ids=33556674:cav04_bronze_spear_cavalry,33556711:cav04_bronze_spear_cavalry,33556749:gun_siege04_catapult"
+1,62502,1,current,2,5838911,army.raid done ms=174420 sent=34 back=31 why=fled task=retreat
+1,62502,1,current,2,5840963,army.attack id=27 kind=0 mission=2 target=1 size=60 held=0 slots=60 str=76 sea=94 air=0 airslots=0 goal=66 carriers=0
+1,62502,1,current,2,5840963,army.attack id=28 kind=0 mission=2 target=1 size=6 held=0 slots=6 str=76 sea=94 air=0 airslots=0 goal=66 carriers=0 navy
+1,62502,1,current,2,5854301,"army.raid sent=38 enemy=1 town=33,37 pool=2 guns=0"
+1,62502,1,current,2,6018461,army.raid done ms=164160 sent=38 back=33 why=fled task=retreat
+1,62502,1,current,2,6059501,"army.raid sent=38 enemy=1 town=36,40 pool=2 guns=0"
+1,62502,1,current,2,6117983,"dispatch.defend why=hit at=78,88"
+1,62502,1,current,2,6301352,epoch to=5
+1,62502,1,current,2,6331391,army.raid done ms=271890 sent=38 back=25 why=fled task=retreat
+1,62502,1,current,2,6336521,"army.raid sent=38 enemy=1 town=33,37 pool=2 guns=0"
+1,62502,1,current,2,6353963,epoch.advance from=5 to=6 t=6353
+1,62502,1,current,2,6420653,army.release id=27 filled=30 cancelled=31
+1,62502,1,current,2,6421679,"army.march id=27 n=30 at=1 ids=33558554:inf06_pikeman,33558555:inf06_pikeman,33558558:inf06_pikeman,33558562:inf06_pikeman,33558552:inf06_pikeman,33558545:inf06_pikeman"
+1,62502,1,current,2,6421679,"army.march id=27 n=30 at=7 ids=33558079:gun_siege04_catapult,33558309:inf05_pilum,33558326:inf05_pilum,33558357:inf05_pilum,33558367:inf05_pilum,33558369:inf05_pilum"
+1,62502,1,current,2,6421679,"army.march id=27 n=30 at=13 ids=33558420:inf05_pilum,33558432:inf05_pilum,33558453:inf05_pilum,33558475:inf05_pilum,33558525:inf05_pilum,33558529:inf05_pilum"
+1,62502,1,current,2,6421679,"army.march id=27 n=30 at=19 ids=33558532:inf05_pilum,33558572:inf05_pilum,33558574:inf05_pilum,33558602:inf05_pilum,33556318:inf05_pilum,33556319:inf05_pilum"
+1,62502,1,current,2,6421679,"army.march id=27 n=30 at=25 ids=33556320:inf05_pilum,33556321:inf05_pilum,33556322:inf05_pilum,33556323:inf05_pilum,33558636:gun_siege04_catapult,33558544:inf06_pikeman"
+1,62502,1,current,2,6425783,army.attack id=32 kind=0 mission=2 target=1 size=46 held=0 slots=46 str=56 sea=53 air=0 airslots=0 goal=48 carriers=0
+1,62502,1,current,2,6425783,army.attack id=33 kind=0 mission=2 target=1 size=2 held=0 slots=2 str=56 sea=53 air=0 airslots=0 goal=48 carriers=0 navy
+1,62502,1,current,2,6572501,army.raid done ms=235980 sent=38 back=18 why=fled task=retreat
+2,62504,2,previous,2,5478101,epoch to=4
+2,62504,2,previous,2,5528033,"dispatch.defend why=hit at=45,54"
+2,62504,2,previous,2,5749649,"dispatch.defend why=hit at=53,44"
+2,62504,2,previous,1,5385647,epoch to=5
+2,62504,2,previous,1,5422868,"army.raid sent=25 enemy=2 town=37,48 pool=2 guns=2"
+2,62504,2,previous,1,5424920,army.attack id=22 kind=0 mission=2 target=2 size=51 held=0 slots=51 str=73 sea=194 air=0 airslots=0 goal=63 carriers=0
+2,62504,2,previous,1,5424920,army.attack id=23 kind=0 mission=2 target=2 size=12 held=0 slots=12 str=73 sea=194 air=0 airslots=0 goal=63 carriers=0 navy
+2,62504,2,previous,1,5454674,"dispatch.defend why=hit at=79,84"
+2,62504,2,previous,1,5469038,army.raid done ms=46170 sent=25 back=25 why=fled task=retreat
+2,62504,2,previous,1,5586002,epoch.advance from=5 to=6 t=5586
+2,62504,2,previous,1,5676290,army.release id=22 filled=30 cancelled=27
+2,62504,2,previous,1,5699888,"army.raid sent=27 enemy=2 town=40,44 pool=2 guns=1"
+2,62504,2,previous,1,5707070,"army.march id=22 n=30 at=1 ids=16779486:inf06_pikeman,16779487:inf06_pikeman,16779476:inf06_pikeman,16779490:inf06_pikeman,16779416:gun_siege06_trebuchet,16779417:gun_siege06_trebuchet"
+2,62504,2,previous,1,5707070,"army.march id=22 n=30 at=7 ids=16779291:inf05_pilum,16779294:inf05_pilum,16779485:inf06_pikeman,16779494:inf06_pikeman,16779497:inf06_pikeman,16779480:inf06_pikeman"
+2,62504,2,previous,1,5707070,"army.march id=22 n=30 at=13 ids=16779484:inf06_pikeman,16779481:inf06_pikeman,16779414:inf05_pilum,16779415:inf05_pilum,16779418:inf05_pilum,16779420:inf05_pilum"
+2,62504,2,previous,1,5707070,"army.march id=22 n=30 at=19 ids=16779424:inf05_pilum,16779671:arch05_cross_bow,16779785:inf05_viking,16779863:arch05_cross_bow,16779864:arch05_cross_bow,16779865:arch05_cross_bow"
+2,62504,2,previous,1,5707070,"army.march id=22 n=30 at=25 ids=16779493:inf06_pikeman,16779491:inf06_pikeman,16779478:inf06_pikeman,16779492:inf06_pikeman,16779479:inf06_pikeman,16779504:inf06_pikeman"
+2,62504,2,previous,1,5910218,army.raid done ms=210330 sent=27 back=22 why=fled task=retreat
+2,62504,2,current,2,5036579,relief.alternate army=21 class=inf04_javelin horizon=357 draw=none
+2,62504,2,current,2,5075567,relief.alternate army=19 class=arch04_chariot_archer horizon=384 draw=none
+2,62504,2,current,2,5391575,"dispatch.defend why=hit at=44,54"
+2,62504,2,current,2,5562917,army.attack id=19 kind=0 mission=2 target=1 size=104 held=0 slots=104 str=131 sea=92 air=0 airslots=0 goal=114 carriers=0
+2,62504,2,current,2,5562917,army.attack id=20 kind=0 mission=2 target=1 size=10 held=0 slots=10 str=131 sea=92 air=0 airslots=0 goal=114 carriers=0 navy
+2,62504,2,current,2,5646365,epoch to=4
+2,62504,2,current,2,5680907,"dispatch.defend why=hit at=53,43"
+2,62504,2,current,2,6036929,epoch.advance from=4 to=5 t=6036
+2,62504,2,current,1,5301800,army.attack id=20 kind=0 mission=2 target=2 size=49 held=0 slots=49 str=65 sea=157 air=0 airslots=0 goal=57 carriers=0
+2,62504,2,current,1,5301800,army.attack id=21 kind=0 mission=2 target=2 size=8 held=0 slots=8 str=65 sea=157 air=0 airslots=0 goal=57 carriers=0 navy
+2,62504,2,current,1,5385647,epoch to=5
+2,62504,2,current,1,5498792,"dispatch.defend why=hit at=64,65"
+2,62504,2,current,1,5525468,"army.raid sent=16 enemy=2 town=37,48 pool=2 guns=0"
+2,62504,2,current,1,5551118,"dispatch.defend why=hit at=83,83"
+2,62504,2,current,1,5561378,army.raid done ms=35910 sent=16 back=16 why=fled task=retreat
+2,62504,2,current,1,5586002,epoch.advance from=5 to=6 t=5586
+2,62504,2,current,1,5612678,"army.raid sent=22 enemy=2 town=37,48 pool=2 guns=0"
+2,62504,2,current,1,5659874,army.release id=20 filled=37 cancelled=12
+2,62504,2,current,1,5660900,"army.march id=20 n=37 at=1 ids=16779290:inf05_pilum,16779293:inf05_pilum,16779645:inf06_pikeman,16779650:inf06_pikeman,16779653:inf06_pikeman,16779642:inf06_pikeman"
+2,62504,2,current,1,5660900,"army.march id=20 n=37 at=7 ids=16779644:inf06_pikeman,16779648:inf06_pikeman,16779696:gun_siege06_trebuchet,16779430:inf05_pilum,16779431:inf05_pilum,16779432:inf05_pilum"
+2,62504,2,current,1,5660900,"army.march id=20 n=37 at=13 ids=16779652:inf06_pikeman,16779434:inf05_pilum,16779435:inf05_pilum,16779654:inf06_pikeman,16779439:cav05_cataphract,16779649:inf06_pikeman"
+2,62504,2,current,1,5660900,"army.march id=20 n=37 at=19 ids=16779455:cav05_cataphract,16779578:cav05_persian_cavalry,16779629:cav05_persian_cavalry,16779663:cav05_persian_cavalry,16778169:cav05_cataphract,16778170:cav05_cataphract"
+2,62504,2,current,1,5660900,"army.march id=20 n=37 at=25 ids=16778171:cav05_cataphract,16778173:cav05_cataphract,16778176:cav05_cataphract,16778177:cav05_cataphract,16778178:cav05_cataphract,16778179:cav05_cataphract"
+2,62504,2,current,1,5660900,"army.march id=20 n=37 at=31 ids=16778180:cav05_cataphract,16779689:cav05_cataphract,16779693:cav05_persian_cavalry,16779701:cav05_persian_cavalry,16779730:cav05_cataphract,16779731:cav05_cataphract"
+2,62504,2,current,1,5660900,army.march id=20 n=37 at=37 ids=16779754:gun_siege06_trebuchet
+2,62504,2,current,1,5771708,army.raid done ms=159030 sent=22 back=19 why=fled task=retreat
+2,62504,2,current,1,5773760,army.attack id=29 kind=0 mission=2 target=2 size=59 held=0 slots=59 str=73 sea=75 air=0 airslots=0 goal=63 carriers=0
+2,62504,2,current,1,5773760,army.attack id=30 kind=0 mission=2 target=2 size=4 held=0 slots=4 str=73 sea=75 air=0 airslots=0 goal=63 carriers=0 navy
+2,62502,1,previous,1,5761448,army.release id=14 filled=31 cancelled=48
+2,62502,1,previous,2,5628581,army.raid done ms=200070 sent=15 back=10 why=fled task=retreat
+2,62502,1,previous,2,5633711,"army.raid sent=28 enemy=1 town=47,40 pool=2 guns=0"
+2,62502,1,previous,2,5727077,epoch.advance from=4 to=5 t=5727
+2,62502,1,previous,2,5840963,army.release id=23 filled=46 cancelled=9
+2,62502,1,previous,2,5841989,"army.march id=23 n=46 at=1 ids=33555776:arch04_chariot_archer,33556326:inf05_pilum,33556325:inf05_pilum,33556042:inf04_phalanx,33556043:inf04_phalanx,33556321:inf05_pilum"
+2,62502,1,previous,2,5841989,"army.march id=23 n=46 at=7 ids=33556324:inf05_pilum,33556044:inf04_phalanx,33556323:inf05_pilum,33556322:inf05_pilum,33556062:gun_siege04_catapult,33556065:inf04_phalanx"
+2,62502,1,previous,2,5841989,"army.march id=23 n=46 at=13 ids=33556066:inf04_phalanx,33556067:inf04_phalanx,33556068:inf04_phalanx,33556082:inf04_phalanx,33556083:inf04_phalanx,33556087:inf04_phalanx"
+2,62502,1,previous,2,5841989,"army.march id=23 n=46 at=19 ids=33556088:inf04_phalanx,33556095:arch04_chariot_archer,33556130:inf04_phalanx,33556135:inf04_phalanx,33556140:arch04_chariot_archer,33556147:inf04_phalanx"
+2,62502,1,previous,2,5841989,"army.march id=23 n=46 at=25 ids=33556148:inf04_phalanx,33556156:arch04_chariot_archer,33556175:arch04_chariot_archer,33556182:inf04_phalanx,33556183:inf04_phalanx,33556189:inf04_phalanx"
+2,62502,1,previous,2,5841989,"army.march id=23 n=46 at=31 ids=33556190:inf04_phalanx,33556199:arch04_chariot_archer,33556209:arch04_chariot_archer,33556217:inf04_phalanx,33556220:inf04_phalanx,33556316:cav04_bronze_spear_cavalry"
+2,62502,1,previous,2,5841989,"army.march id=23 n=46 at=37 ids=33556328:arch04_chariot_archer,33556355:cav04_bronze_spear_cavalry,33556407:cav04_bronze_spear_cavalry,33556457:cav04_bronze_spear_cavalry,33556462:cav04_bronze_spear_cavalry,33556566:cav04_bronze_spear_cavalry"
+2,62502,1,previous,2,5841989,"army.march id=23 n=46 at=43 ids=33556568:cav04_bronze_spear_cavalry,33556606:cav04_war_elephant,33556700:cav04_war_elephant,33556939:gun_siege04_catapult"
+2,62502,1,previous,2,5846093,army.attack id=27 kind=0 mission=2 target=1 size=45 held=0 slots=45 str=59 sea=130 air=0 airslots=0 goal=51 carriers=0
+2,62502,1,previous,2,5846093,army.attack id=28 kind=0 mission=2 target=1 size=6 held=0 slots=6 str=59 sea=130 air=0 airslots=0 goal=51 carriers=0 navy
+2,62502,1,previous,2,5895341,army.raid done ms=261630 sent=28 back=20 why=fled task=retreat
+2,62502,1,previous,2,5900471,"army.raid sent=38 enemy=1 town=33,37 pool=2 guns=0"
+2,62502,1,previous,2,6115931,army.raid done ms=215460 sent=38 back=12 why=spent task=raid
+2,62502,1,previous,2,6326261,"army.raid sent=14 enemy=1 town=51,36 pool=15 guns=0"
+2,62502,1,previous,2,6354704,epoch to=5
+2,62502,1,previous,2,6389873,army.release id=27 filled=30 cancelled=25
+2,62502,1,previous,2,6393977,"army.march id=27 n=30 at=1 ids=33556239:cav05_cataphract,33556249:cav05_cataphract,33556352:inf04_phalanx,33556406:inf04_phalanx,33556408:inf04_phalanx,33556418:inf04_phalanx"
+2,62502,1,previous,2,6393977,"army.march id=27 n=30 at=7 ids=33556434:inf04_phalanx,33556465:inf04_phalanx,33556467:inf04_phalanx,33556479:inf04_phalanx,33557013:gun_siege04_catapult,33557120:gun_siege04_catapult"
+2,62502,1,previous,2,6393977,"army.march id=27 n=30 at=13 ids=33558675:inf05_pilum,33558686:inf05_pilum,33558728:inf05_pilum,33558736:inf05_pilum,33558815:inf05_pilum,33558849:cav05_persian_cavalry"
+2,62502,1,previous,2,6393977,"army.march id=27 n=30 at=19 ids=33558851:cav05_persian_cavalry,33558855:cav05_persian_cavalry,33555811:inf04_phalanx,33556305:inf04_phalanx,33556763:inf04_phalanx,33556901:inf04_phalanx"
+2,62502,1,previous,2,6393977,"army.march id=27 n=30 at=25 ids=33556932:inf04_phalanx,33556242:cav05_cataphract,33556859:inf04_phalanx,33558622:inf04_phalanx,33558654:inf04_phalanx,33558650:inf04_phalanx"
+2,62502,1,previous,2,6411419,epoch.advance from=5 to=6 t=6411
+2,62502,1,previous,2,6613541,army.raid done ms=287280 sent=14 back=13 why=fled task=retreat
+2,62502,1,previous,2,6623801,"army.raid sent=21 enemy=1 town=51,36 pool=2 guns=0"
+2,62502,1,current,1,5514182,relief.alternate army=18 class=arch04_chariot_archer horizon=600 draw=none
+2,62502,1,current,1,5516234,relief.train class=cav03_horseman tech=3020 army=18 age=3 slow=spare draw=food cost=60 income=420
+2,62502,1,current,1,5517260,relief.alternate army=17 class=inf04_javelin horizon=600 draw=none
+2,62502,1,current,1,5562404,relief.train class=cav03_horseman tech=3020 army=22 age=3 slow=spare draw=food cost=60 income=410
+2,62502,1,current,1,5580872,relief.alternate army=22 class=arch04_chariot_archer horizon=600 draw=none
+2,62502,1,current,1,5815826,relief.train class=cav03_horseman tech=3020 army=22 age=3 slow=spare draw=food cost=60 income=335
+2,62502,1,current,1,5819930,relief.alternate army=21 class=arch04_chariot_archer horizon=600 draw=gold
+2,62502,1,current,1,5996402,"dispatch.defend why=hit at=65,22"
+2,62502,1,current,1,6090794,army.release id=14 filled=30 cancelled=22
+2,62502,1,current,1,6167744,relief.train class=gun_spear04_stone_thrower tech=4038 army=17 age=3 slow=spare draw=gold cost=160 income=190
+2,62502,1,current,1,6197498,relief.train class=cav03_horseman tech=3020 army=14 age=3 slow=spare draw=food cost=60 income=400
+2,62502,1,current,1,6203654,"dispatch.defend why=hit at=57,47"
+2,62502,1,current,1,6250850,"dispatch.defend why=hit at=60,38"
+2,62502,1,current,1,6277526,"dispatch.defend why=hit at=65,36"
+2,62502,1,current,1,6494012,army.attack id=30 kind=0 mission=2 target=2 size=124 held=14 slots=110 str=173 sea=156 air=0 airslots=0 goal=146 carriers=0
+2,62502,1,current,1,6494012,army.attack id=31 kind=0 mission=2 target=2 size=22 held=0 slots=22 str=173 sea=156 air=0 airslots=0 goal=146 carriers=0 navy
+2,62502,1,current,1,6508376,"dispatch.defend why=hit at=54,16"
+2,62502,1,current,2,5628581,"dispatch.defend why=incursion at=67,65"
+2,62502,1,current,2,5633711,army.raid done ms=205200 sent=15 back=11 why=fled task=retreat
+2,62502,1,current,2,5664491,"army.raid sent=34 enemy=1 town=47,40 pool=2 guns=0"
+2,62502,1,current,2,5705531,epoch.advance from=4 to=5 t=5705
+2,62502,1,current,2,5785559,army.release id=23 filled=45 cancelled=10
+2,62502,1,current,2,5786585,"army.march id=23 n=45 at=1 ids=33555776:arch04_chariot_archer,33556323:inf05_pilum,33556322:inf05_pilum,33556042:inf04_phalanx,33556043:inf04_phalanx,33556318:inf05_pilum"
+2,62502,1,current,2,5786585,"army.march id=23 n=45 at=7 ids=33556321:inf05_pilum,33556044:inf04_phalanx,33556320:inf05_pilum,33556319:inf05_pilum,33556062:gun_siege04_catapult,33556065:inf04_phalanx"
+2,62502,1,current,2,5786585,"army.march id=23 n=45 at=13 ids=33556066:inf04_phalanx,33556067:inf04_phalanx,33556068:inf04_phalanx,33556082:inf04_phalanx,33556083:inf04_phalanx,33556087:inf04_phalanx"
+2,62502,1,current,2,5786585,"army.march id=23 n=45 at=19 ids=33556088:inf04_phalanx,33556095:arch04_chariot_archer,33556130:inf04_phalanx,33556135:inf04_phalanx,33556140:arch04_chariot_archer,33556147:inf04_phalanx"
+2,62502,1,current,2,5786585,"army.march id=23 n=45 at=25 ids=33556148:inf04_phalanx,33556156:arch04_chariot_archer,33556175:arch04_chariot_archer,33556182:inf04_phalanx,33556183:inf04_phalanx,33556189:inf04_phalanx"
+2,62502,1,current,2,5786585,"army.march id=23 n=45 at=31 ids=33556190:inf04_phalanx,33556199:arch04_chariot_archer,33556209:arch04_chariot_archer,33556218:inf04_phalanx,33556220:inf04_phalanx,33556314:cav04_bronze_spear_cavalry"
+2,62502,1,current,2,5786585,"army.march id=23 n=45 at=37 ids=33556325:arch04_chariot_archer,33556355:cav04_bronze_spear_cavalry,33556452:cav04_bronze_spear_cavalry,33556506:cav04_bronze_spear_cavalry,33556520:cav04_war_elephant,33556588:cav04_bronze_spear_cavalry"
+2,62502,1,current,2,5786585,"army.march id=23 n=45 at=43 ids=33556674:cav04_bronze_spear_cavalry,33556711:cav04_bronze_spear_cavalry,33556750:gun_siege04_catapult"
+2,62502,1,current,2,5830703,army.attack id=27 kind=0 mission=2 target=1 size=56 held=0 slots=56 str=72 sea=97 air=0 airslots=0 goal=62 carriers=0
+2,62502,1,current,2,5830703,army.attack id=28 kind=0 mission=2 target=1 size=6 held=0 slots=6 str=72 sea=97 air=0 airslots=0 goal=62 carriers=0 navy
+2,62502,1,current,2,5833781,army.raid done ms=169290 sent=34 back=30 why=fled task=retreat
+2,62502,1,current,2,5854301,"army.raid sent=38 enemy=1 town=47,40 pool=2 guns=0"
+2,62502,1,current,2,5890211,"dispatch.defend why=hit at=72,57"
+2,62502,1,current,2,5900471,army.raid done ms=46170 sent=38 back=38 why=fled task=retreat
+2,62502,1,current,2,5928173,army.release id=27 filled=30 cancelled=43
+2,62502,1,current,2,5939459,"army.march id=27 n=30 at=1 ids=33556412:inf04_phalanx,33556415:inf04_phalanx,33556426:inf04_phalanx,33556437:inf04_phalanx,33556460:inf04_phalanx,33556318:inf05_pilum"
+2,62502,1,current,2,5939459,"army.march id=27 n=30 at=7 ids=33556319:inf05_pilum,33556320:inf05_pilum,33556321:inf05_pilum,33556322:inf05_pilum,33556323:inf05_pilum,33556062:gun_siege04_catapult"
+2,62502,1,current,2,5939459,"army.march id=27 n=30 at=13 ids=33556750:gun_siege04_catapult,33556113:arch04_elephant_archer,33556244:cav05_cataphract,33556989:inf04_phalanx,33556233:cav05_cataphract,33556231:inf04_phalanx"
+2,62502,1,current,2,5939459,"army.march id=27 n=30 at=19 ids=33556302:inf04_phalanx,33556069:arch04_elephant_archer,33556268:arch05_composite_bow,33556317:arch04_elephant_archer,33556992:inf05_barbarian,33556247:cav05_cataphract"
+2,62502,1,current,2,5939459,"army.march id=27 n=30 at=25 ids=33556245:cav05_cataphract,33556238:cav05_cataphract,33556301:inf04_phalanx,33556788:inf04_phalanx,33556235:cav05_cataphract,33556240:cav05_cataphract"
+2,62502,1,current,2,5943563,army.attack id=30 kind=0 mission=2 target=1 size=58 held=0 slots=58 str=70 sea=50 air=0 airslots=0 goal=61 carriers=0
+2,62502,1,current,2,5943563,army.attack id=31 kind=0 mission=2 target=1 size=3 held=0 slots=3 str=70 sea=50 air=0 airslots=0 goal=61 carriers=0 navy
+2,62502,1,current,2,6030773,army.release id=30 filled=30 cancelled=40
+2,62502,1,current,2,6031799,"army.march id=30 n=30 at=1 ids=33556234:cav05_cataphract,33556236:cav05_cataphract,33556237:cav05_cataphract,33556239:cav05_cataphract,33556242:cav05_cataphract,33556243:cav05_cataphract"
+2,62502,1,current,2,6031799,"army.march id=30 n=30 at=7 ids=33556248:cav05_cataphract,33556249:cav05_cataphract,33556251:cav05_cataphract,33556299:cav05_cataphract,33556390:cav05_cataphract,33556042:inf04_phalanx"
+2,62502,1,current,2,6031799,"army.march id=30 n=30 at=13 ids=33556043:inf04_phalanx,33556044:inf04_phalanx,33556065:inf04_phalanx,33556066:inf04_phalanx,33557131:gun_siege04_catapult,33557207:gun_siege04_catapult"
+2,62502,1,current,2,6031799,"army.march id=30 n=30 at=19 ids=33556230:inf04_phalanx,33556560:inf04_phalanx,33556684:inf04_phalanx,33556483:inf04_phalanx,33556514:inf04_phalanx,33556587:inf04_phalanx"
+2,62502,1,current,2,6031799,"army.march id=30 n=30 at=25 ids=33556687:inf04_phalanx,33556464:inf04_phalanx,33556567:inf04_phalanx,33556862:inf04_phalanx,33556904:inf04_phalanx,33556760:inf04_phalanx"
+2,62502,1,current,2,6153893,army.attack id=32 kind=0 mission=2 target=1 size=64 held=0 slots=64 str=75 sea=41 air=0 airslots=0 goal=66 carriers=0
+2,62502,1,current,2,6153893,army.attack id=33 kind=0 mission=2 target=1 size=2 held=0 slots=2 str=75 sea=41 air=0 airslots=0 goal=66 carriers=0 navy
+2,62502,1,current,2,6223661,"army.raid sent=27 enemy=1 town=47,40 pool=13 guns=0"
+2,62502,1,current,2,6285221,army.raid done ms=61560 sent=27 back=26 why=fled task=retreat
+2,62502,1,current,2,6336521,"army.raid sent=27 enemy=1 town=33,37 pool=13 guns=0"
+2,62502,1,current,2,6389588,epoch to=5
+2,62502,1,current,2,6414497,"dispatch.defend why=hit at=67,60"
+2,62502,1,current,2,6454511,epoch.advance from=5 to=6 t=6454
+2,62502,1,current,2,6485291,army.raid done ms=148770 sent=27 back=22 why=fled task=retreat
+2,62502,1,current,2,6490421,"army.raid sent=31 enemy=1 town=33,37 pool=9 guns=0"
+2,62502,1,current,2,6584813,army.release id=32 filled=30 cancelled=45
+2,62502,1,current,2,6585839,"army.march id=32 n=30 at=1 ids=33557888:inf06_pikeman,33557878:inf06_pikeman,33557871:inf06_pikeman,33557872:inf06_pikeman,33557897:inf06_pikeman,33557889:inf06_pikeman"
+2,62502,1,current,2,6585839,"army.march id=32 n=30 at=7 ids=33556233:cav05_cataphract,33556235:cav05_cataphract,33556247:cav05_cataphract,33557983:gun_siege06_trebuchet,33557735:cav05_cataphract,33557741:cav05_cataphract"
+2,62502,1,current,2,6585839,"army.march id=32 n=30 at=13 ids=33557748:cav05_persian_cavalry,33557763:cav05_persian_cavalry,33557771:cav05_persian_cavalry,33557782:cav05_persian_cavalry,33557791:cav05_persian_cavalry,33557847:cav05_persian_cavalry"
+2,62502,1,current,2,6585839,"army.march id=32 n=30 at=19 ids=33558115:gun_siege06_trebuchet,33557881:inf06_pikeman,33557882:inf06_pikeman,33557879:inf06_pikeman,33557855:inf06_pikeman,33557900:inf06_pikeman"
+2,62502,1,current,2,6585839,"army.march id=32 n=30 at=25 ids=33557858:inf06_pikeman,33556452:cav04_bronze_spear_cavalry,33556674:cav04_bronze_spear_cavalry,33557969:arch06_cavalry_archer,33557884:inf06_pikeman,33557898:inf06_pikeman"
+2,62502,1,current,2,6589943,army.attack id=37 kind=0 mission=2 target=1 size=61 held=0 slots=61 str=73 sea=43 air=0 airslots=0 goal=63 carriers=0
+2,62502,1,current,2,6589943,army.attack id=38 kind=0 mission=2 target=1 size=2 held=0 slots=2 str=73 sea=43 air=0 airslots=0 goal=63 carriers=0 navy
+2,62502,1,current,2,6669971,army.raid done ms=179550 sent=31 back=22 why=fled task=retreat
+2,62502,1,current,2,6694595,army.release id=37 filled=33 cancelled=28
+2,62502,1,current,2,6698699,"army.march id=37 n=33 at=1 ids=33557909:inf05_barbarian,33557853:inf06_pikeman,33557854:inf06_pikeman,33557856:inf06_pikeman,33557857:inf06_pikeman,33557859:inf06_pikeman"
+2,62502,1,current,2,6698699,"army.march id=37 n=33 at=7 ids=33557867:inf06_pikeman,33557874:inf06_pikeman,33557876:inf06_pikeman,33557886:inf06_pikeman,33557887:inf06_pikeman,33557890:inf06_pikeman"
+2,62502,1,current,2,6698699,"army.march id=37 n=33 at=13 ids=33557891:inf06_pikeman,33557894:inf06_pikeman,33557896:inf06_pikeman,33557899:inf06_pikeman,33558281:gun_siege06_trebuchet,33557965:arch06_cavalry_archer"
+2,62502,1,current,2,6698699,"army.march id=37 n=33 at=19 ids=33557966:arch06_cavalry_archer,33557967:arch06_cavalry_archer,33557968:arch06_cavalry_archer,33557973:arch06_cavalry_archer,33557860:inf06_pikeman,33557861:inf06_pikeman"
+2,62502,1,current,2,6698699,"army.march id=37 n=33 at=25 ids=33557864:inf06_pikeman,33557868:inf06_pikeman,33557869:inf06_pikeman,33557870:inf06_pikeman,33557875:inf06_pikeman,33557880:inf06_pikeman"
+2,62502,1,current,2,6698699,"army.march id=37 n=33 at=31 ids=33557883:inf06_pikeman,33557885:inf06_pikeman,33558521:gun_siege06_trebuchet"
+3,62504,2,previous,2,5470577,"dispatch.defend why=hit at=45,54"
+3,62504,2,previous,2,5478101,epoch to=4
+3,62504,2,previous,2,5549579,"dispatch.defend why=hit at=46,52"
+3,62504,2,previous,1,5355152,"dispatch.defend why=hit at=91,74"
+3,62504,2,previous,1,5381828,"army.raid sent=35 enemy=2 town=37,48 pool=2 guns=2"
+3,62504,2,previous,1,5383880,"dispatch.defend why=hit at=94,69"
+3,62504,2,previous,1,5385647,epoch to=5
+3,62504,2,previous,1,5386958,army.raid done ms=5130 sent=35 back=35 why=fled task=defend
+3,62504,2,previous,1,5409530,army.attack id=23 kind=0 mission=2 target=2 size=52 held=0 slots=52 str=72 sea=169 air=0 airslots=0 goal=62 carriers=0
+3,62504,2,previous,1,5409530,army.attack id=24 kind=0 mission=2 target=2 size=10 held=0 slots=10 str=72 sea=169 air=0 airslots=0 goal=62 carriers=0 navy
+3,62504,2,previous,1,5414660,army.release id=23 filled=30 cancelled=36
+3,62504,2,previous,1,5415686,"army.march id=23 n=30 at=1 ids=16778169:cav05_cataphract,16778171:cav05_cataphract,16778172:cav05_cataphract,16778175:cav05_cataphract,16778176:cav05_cataphract,16778177:cav05_cataphract"
+3,62504,2,previous,1,5415686,"army.march id=23 n=30 at=7 ids=16778178:cav05_cataphract,16778179:cav05_cataphract,16778180:cav05_cataphract,16778194:inf05_barbarian,16777708:inf04_phalanx,16777711:inf04_phalanx"
+3,62504,2,previous,1,5415686,"army.march id=23 n=30 at=13 ids=16777713:inf04_phalanx,16777714:inf04_phalanx,16779340:gun_siege04_catapult,16779362:gun_siege04_catapult,16779387:inf04_phalanx,16779294:inf05_pilum"
+3,62504,2,previous,1,5415686,"army.march id=23 n=30 at=19 ids=16779370:inf04_phalanx,16779303:arch05_composite_bow,16779339:arch05_composite_bow,16777804:inf04_phalanx,16779304:arch05_composite_bow,16779336:arch05_composite_bow"
+3,62504,2,previous,1,5415686,"army.march id=23 n=30 at=25 ids=16778914:arch04_chariot_archer,16779291:inf05_pilum,16779337:arch05_composite_bow,16779139:arch04_chariot_archer,16779338:arch05_composite_bow,16779305:arch05_composite_bow"
+3,62504,2,previous,1,5540858,"army.raid sent=14 enemy=2 town=37,48 pool=2 guns=0"
+3,62504,2,previous,1,5580872,epoch.advance from=5 to=6 t=5580
+3,62504,2,previous,1,5705018,army.raid done ms=164160 sent=14 back=12 why=fled task=retreat
+3,62504,2,previous,1,5971778,"army.raid sent=15 enemy=2 town=31,62 pool=2 guns=1"
+3,62504,2,current,2,5036579,relief.alternate army=21 class=inf04_javelin horizon=357 draw=none
+3,62504,2,current,2,5475023,epoch to=4
+3,62504,2,current,2,5478785,"dispatch.defend why=hit at=46,52"
+3,62504,2,current,2,5649101,"dispatch.defend why=hit at=53,44"
+3,62504,2,current,2,5707583,"dispatch.defend why=hit at=44,61"
+3,62504,2,current,1,5385647,epoch to=5
+3,62504,2,current,1,5427998,"army.raid sent=25 enemy=2 town=37,48 pool=2 guns=2"
+3,62504,2,current,1,5430050,army.attack id=21 kind=0 mission=2 target=2 size=58 held=0 slots=58 str=72 sea=68 air=0 airslots=0 goal=62 carriers=0
+3,62504,2,current,1,5430050,army.attack id=22 kind=0 mission=2 target=2 size=4 held=0 slots=4 str=72 sea=68 air=0 airslots=0 goal=62 carriers=0 navy
+3,62504,2,current,1,5572664,epoch.advance from=5 to=6 t=5572
+3,62504,2,current,1,5617808,army.raid done ms=189810 sent=25 back=16 why=fled task=retreat
+3,62504,2,current,1,5620886,"dispatch.defend why=hit at=71,65"
+3,62504,2,current,1,5645510,army.release id=21 filled=30 cancelled=39
+3,62504,2,current,1,5646536,"army.march id=21 n=30 at=1 ids=16779652:inf06_pikeman,16779653:inf06_pikeman,16779647:inf06_pikeman,16779648:inf06_pikeman,16779649:inf06_pikeman,16779392:inf05_pilum"
+3,62504,2,current,1,5646536,"army.march id=21 n=30 at=7 ids=16779402:cav05_persian_cavalry,16779411:cav05_persian_cavalry,16779643:inf06_pikeman,16779428:cav05_persian_cavalry,16779644:inf06_pikeman,16779642:inf06_pikeman"
+3,62504,2,current,1,5646536,"army.march id=21 n=30 at=13 ids=16779651:inf06_pikeman,16779600:cav05_persian_cavalry,16779665:inf06_pikeman,16779676:inf06_pikeman,16779396:gun_siege06_trebuchet,16779397:gun_siege06_trebuchet"
+3,62504,2,current,1,5646536,"army.march id=21 n=30 at=19 ids=16779702:arch05_cross_bow,16779684:inf06_pikeman,16779690:inf06_pikeman,16779292:inf05_pilum,16779382:arch06_cavalry_archer,16779383:arch06_cavalry_archer"
+3,62504,2,current,1,5646536,"army.march id=21 n=30 at=25 ids=16779376:arch06_long_bow,16779375:arch06_long_bow,16779295:inf05_pilum,16779373:arch06_long_bow,16779377:arch06_long_bow,16779374:arch06_long_bow"
+3,62504,2,current,1,5650640,army.attack id=27 kind=0 mission=2 target=2 size=39 held=0 slots=39 str=67 sea=329 air=0 airslots=0 goal=58 carriers=0
+3,62504,2,current,1,5650640,army.attack id=28 kind=0 mission=2 target=2 size=19 held=0 slots=19 str=67 sea=329 air=0 airslots=0 goal=58 carriers=0 navy
+3,62504,2,current,1,6136964,"dispatch.defend why=hit at=88,46"
+3,62502,1,previous,1,5761448,army.release id=14 filled=31 cancelled=48
+3,62502,1,previous,1,6620210,relief.alternate army=4 class=inf04_javelin horizon=600 draw=gold
+3,62502,1,previous,2,5628581,army.raid done ms=200070 sent=15 back=10 why=fled task=retreat
+3,62502,1,previous,2,5633711,"army.raid sent=28 enemy=1 town=47,40 pool=2 guns=0"
+3,62502,1,previous,2,5727077,epoch.advance from=4 to=5 t=5727
+3,62502,1,previous,2,5840963,army.release id=23 filled=46 cancelled=9
+3,62502,1,previous,2,5841989,"army.march id=23 n=46 at=1 ids=33555776:arch04_chariot_archer,33556326:inf05_pilum,33556325:inf05_pilum,33556042:inf04_phalanx,33556043:inf04_phalanx,33556321:inf05_pilum"
+3,62502,1,previous,2,5841989,"army.march id=23 n=46 at=7 ids=33556324:inf05_pilum,33556044:inf04_phalanx,33556323:inf05_pilum,33556322:inf05_pilum,33556062:gun_siege04_catapult,33556065:inf04_phalanx"
+3,62502,1,previous,2,5841989,"army.march id=23 n=46 at=13 ids=33556066:inf04_phalanx,33556067:inf04_phalanx,33556068:inf04_phalanx,33556082:inf04_phalanx,33556083:inf04_phalanx,33556087:inf04_phalanx"
+3,62502,1,previous,2,5841989,"army.march id=23 n=46 at=19 ids=33556088:inf04_phalanx,33556095:arch04_chariot_archer,33556130:inf04_phalanx,33556135:inf04_phalanx,33556140:arch04_chariot_archer,33556147:inf04_phalanx"
+3,62502,1,previous,2,5841989,"army.march id=23 n=46 at=25 ids=33556148:inf04_phalanx,33556156:arch04_chariot_archer,33556175:arch04_chariot_archer,33556182:inf04_phalanx,33556183:inf04_phalanx,33556189:inf04_phalanx"
+3,62502,1,previous,2,5841989,"army.march id=23 n=46 at=31 ids=33556190:inf04_phalanx,33556199:arch04_chariot_archer,33556209:arch04_chariot_archer,33556217:inf04_phalanx,33556220:inf04_phalanx,33556316:cav04_bronze_spear_cavalry"
+3,62502,1,previous,2,5841989,"army.march id=23 n=46 at=37 ids=33556328:arch04_chariot_archer,33556355:cav04_bronze_spear_cavalry,33556407:cav04_bronze_spear_cavalry,33556457:cav04_bronze_spear_cavalry,33556462:cav04_bronze_spear_cavalry,33556566:cav04_bronze_spear_cavalry"
+3,62502,1,previous,2,5841989,"army.march id=23 n=46 at=43 ids=33556568:cav04_bronze_spear_cavalry,33556606:cav04_war_elephant,33556700:cav04_war_elephant,33556939:gun_siege04_catapult"
+3,62502,1,previous,2,5846093,army.attack id=27 kind=0 mission=2 target=1 size=45 held=0 slots=45 str=59 sea=130 air=0 airslots=0 goal=51 carriers=0
+3,62502,1,previous,2,5846093,army.attack id=28 kind=0 mission=2 target=1 size=6 held=0 slots=6 str=59 sea=130 air=0 airslots=0 goal=51 carriers=0 navy
+3,62502,1,previous,2,5895341,army.raid done ms=261630 sent=28 back=20 why=fled task=retreat
+3,62502,1,previous,2,5900471,"army.raid sent=38 enemy=1 town=33,37 pool=2 guns=0"
+3,62502,1,previous,2,6121061,army.raid done ms=220590 sent=38 back=12 why=spent task=raid
+3,62502,1,previous,2,6182621,"army.raid sent=14 enemy=1 town=36,40 pool=15 guns=0"
+3,62502,1,previous,2,6274961,army.raid done ms=92340 sent=14 back=12 why=fled task=retreat
+3,62502,1,previous,2,6326261,"army.raid sent=15 enemy=1 town=51,36 pool=15 guns=0"
+3,62502,1,previous,2,6354704,epoch to=5
+3,62502,1,previous,2,6384743,army.release id=27 filled=30 cancelled=25
+3,62502,1,previous,2,6392951,"army.march id=27 n=30 at=1 ids=33556239:cav05_cataphract,33556249:cav05_cataphract,33556352:inf04_phalanx,33556406:inf04_phalanx,33556408:inf04_phalanx,33556418:inf04_phalanx"
+3,62502,1,previous,2,6392951,"army.march id=27 n=30 at=7 ids=33556434:inf04_phalanx,33556465:inf04_phalanx,33556467:inf04_phalanx,33556479:inf04_phalanx,33557013:gun_siege04_catapult,33557118:gun_siege04_catapult"
+3,62502,1,previous,2,6392951,"army.march id=27 n=30 at=13 ids=33558629:inf05_pilum,33558649:inf05_pilum,33558670:inf05_pilum,33558764:inf05_pilum,33558785:inf05_pilum,33558805:cav05_persian_cavalry"
+3,62502,1,previous,2,6392951,"army.march id=27 n=30 at=19 ids=33558819:cav05_persian_cavalry,33558834:cav05_persian_cavalry,33555771:inf04_phalanx,33555974:inf04_phalanx,33555814:inf04_phalanx,33556113:arch04_elephant_archer"
+3,62502,1,previous,2,6392951,"army.march id=27 n=30 at=25 ids=33556244:cav05_cataphract,33556247:cav05_cataphract,33555876:inf04_phalanx,33556251:arch04_elephant_archer,33558540:inf04_phalanx,33558568:inf04_phalanx"
+3,62502,1,previous,2,6411419,epoch.advance from=5 to=6 t=6411
+3,62502,1,previous,2,6636113,army.attack id=34 kind=0 mission=2 target=1 size=19 held=0 slots=19 str=38 sea=426 air=0 airslots=0 goal=33 carriers=0
+3,62502,1,previous,2,6636113,army.attack id=35 kind=0 mission=2 target=1 size=14 held=0 slots=14 str=38 sea=426 air=0 airslots=0 goal=33 carriers=0 navy
+3,62502,1,current,1,5514182,relief.alternate army=18 class=arch04_chariot_archer horizon=600 draw=none
+3,62502,1,current,1,5516234,relief.train class=cav03_horseman tech=3020 army=18 age=3 slow=spare draw=food cost=60 income=420
+3,62502,1,current,1,5517260,relief.alternate army=17 class=inf04_javelin horizon=600 draw=none
+3,62502,1,current,1,5562404,relief.train class=cav03_horseman tech=3020 army=22 age=3 slow=spare draw=food cost=60 income=410
+3,62502,1,current,1,5580872,relief.alternate army=22 class=arch04_chariot_archer horizon=600 draw=none
+3,62502,1,current,1,5827112,relief.alternate army=22 class=arch04_chariot_archer horizon=586 draw=gold
+3,62502,1,current,1,5896880,"dispatch.defend why=hit at=58,36"
+3,62502,1,current,1,5918426,relief.train class=cav03_horseman tech=3020 army=12 age=3 slow=spare draw=food cost=60 income=365
+3,62502,1,current,1,6115418,army.release id=14 filled=30 cancelled=17
+3,62502,1,current,1,6162614,relief.train class=arch04_chariot_archer tech=4052 army=19 age=3 slow=spare draw=gold cost=45 income=190
+3,62502,1,current,1,6166718,relief.train class=cav03_horseman tech=3020 army=14 age=3 slow=spare draw=food cost=60 income=325
+3,62502,1,current,1,6187238,relief.train class=cav03_horseman tech=3020 army=5 age=3 slow=spare draw=food cost=60 income=265
+3,62502,1,current,1,6201602,relief.train class=arch04_chariot_archer tech=4052 army=5 age=3 slow=spare draw=gold cost=45 income=76
+3,62502,1,current,1,6209810,relief.train class=cav03_horseman tech=3020 army=4 age=3 slow=spare draw=food cost=60 income=310
+3,62502,1,current,1,6240590,relief.train class=arch04_chariot_archer tech=4052 army=7 age=3 slow=spare draw=gold cost=45 income=95
+3,62502,1,current,1,6252902,relief.train class=cav03_horseman tech=3020 army=7 age=3 slow=spare draw=food cost=60 income=370
+3,62502,1,current,1,6279578,relief.train class=arch04_chariot_archer tech=4052 army=9 age=3 slow=spare draw=gold cost=45 income=114
+3,62502,1,current,1,6294968,relief.train class=cav03_horseman tech=3020 army=10 age=3 slow=spare draw=food cost=60 income=240
+3,62502,1,current,1,6339086,relief.train class=cav03_horseman tech=3020 army=12 age=3 slow=spare draw=food cost=60 income=280
+3,62502,1,current,1,6346268,relief.train class=arch04_chariot_archer tech=4052 army=13 age=3 slow=spare draw=gold cost=45 income=95
+3,62502,1,current,1,6437582,army.attack id=31 kind=0 mission=2 target=2 size=126 held=0 slots=126 str=172 sea=160 air=0 airslots=0 goal=150 carriers=0
+3,62502,1,current,1,6437582,army.attack id=32 kind=0 mission=2 target=2 size=24 held=0 slots=24 str=172 sea=160 air=0 airslots=0 goal=150 carriers=0 navy
+3,62502,1,current,1,6438608,"army.raid sent=14 enemy=2 town=62,56 pool=2 guns=1"
+3,62502,1,current,1,6459128,"dispatch.defend why=hit at=59,43"
+3,62502,1,current,1,6464258,army.raid done ms=25650 sent=14 back=14 why=fled task=defend
+3,62502,1,current,1,6571988,relief.train class=cav03_horseman tech=3020 army=20 age=3 slow=spare draw=food cost=60 income=340
+3,62502,1,current,1,6573014,relief.train class=arch04_chariot_archer tech=4052 army=19 age=3 slow=spare draw=gold cost=45 income=133
+3,62502,1,current,2,5628581,"dispatch.defend why=incursion at=67,65"
+3,62502,1,current,2,5633711,army.raid done ms=205200 sent=15 back=11 why=fled task=retreat
+3,62502,1,current,2,5664491,"army.raid sent=34 enemy=1 town=47,40 pool=2 guns=0"
+3,62502,1,current,2,5705531,epoch.advance from=4 to=5 t=5705
+3,62502,1,current,2,5785559,army.release id=23 filled=45 cancelled=10
+3,62502,1,current,2,5786585,"army.march id=23 n=45 at=1 ids=33555776:arch04_chariot_archer,33556323:inf05_pilum,33556322:inf05_pilum,33556042:inf04_phalanx,33556043:inf04_phalanx,33556318:inf05_pilum"
+3,62502,1,current,2,5786585,"army.march id=23 n=45 at=7 ids=33556321:inf05_pilum,33556044:inf04_phalanx,33556320:inf05_pilum,33556319:inf05_pilum,33556062:gun_siege04_catapult,33556065:inf04_phalanx"
+3,62502,1,current,2,5786585,"army.march id=23 n=45 at=13 ids=33556066:inf04_phalanx,33556067:inf04_phalanx,33556068:inf04_phalanx,33556082:inf04_phalanx,33556083:inf04_phalanx,33556087:inf04_phalanx"
+3,62502,1,current,2,5786585,"army.march id=23 n=45 at=19 ids=33556088:inf04_phalanx,33556095:arch04_chariot_archer,33556130:inf04_phalanx,33556135:inf04_phalanx,33556140:arch04_chariot_archer,33556147:inf04_phalanx"
+3,62502,1,current,2,5786585,"army.march id=23 n=45 at=25 ids=33556148:inf04_phalanx,33556156:arch04_chariot_archer,33556175:arch04_chariot_archer,33556182:inf04_phalanx,33556183:inf04_phalanx,33556189:inf04_phalanx"
+3,62502,1,current,2,5786585,"army.march id=23 n=45 at=31 ids=33556190:inf04_phalanx,33556199:arch04_chariot_archer,33556209:arch04_chariot_archer,33556218:inf04_phalanx,33556220:inf04_phalanx,33556314:cav04_bronze_spear_cavalry"
+3,62502,1,current,2,5786585,"army.march id=23 n=45 at=37 ids=33556325:arch04_chariot_archer,33556355:cav04_bronze_spear_cavalry,33556452:cav04_bronze_spear_cavalry,33556506:cav04_bronze_spear_cavalry,33556520:cav04_war_elephant,33556588:cav04_bronze_spear_cavalry"
+3,62502,1,current,2,5786585,"army.march id=23 n=45 at=43 ids=33556674:cav04_bronze_spear_cavalry,33556711:cav04_bronze_spear_cavalry,33556749:gun_siege04_catapult"
+3,62502,1,current,2,5838911,army.raid done ms=174420 sent=34 back=31 why=fled task=retreat
+3,62502,1,current,2,5840963,army.attack id=27 kind=0 mission=2 target=1 size=60 held=0 slots=60 str=76 sea=94 air=0 airslots=0 goal=66 carriers=0
+3,62502,1,current,2,5840963,army.attack id=28 kind=0 mission=2 target=1 size=6 held=0 slots=6 str=76 sea=94 air=0 airslots=0 goal=66 carriers=0 navy
+3,62502,1,current,2,5854301,"army.raid sent=38 enemy=1 town=33,37 pool=2 guns=0"
+3,62502,1,current,2,6055397,"dispatch.defend why=hit at=73,93"
+3,62502,1,current,2,6100541,army.raid done ms=246240 sent=38 back=32 why=fled task=defend
+3,62502,1,current,2,6104645,"dispatch.defend why=hit at=67,64"
+3,62502,1,current,2,6146711,"army.raid sent=38 enemy=1 town=47,40 pool=2 guns=0"
+3,62502,1,current,2,6298274,epoch to=5
+3,62502,1,current,2,6351911,epoch.advance from=5 to=6 t=6351
+3,62502,1,current,2,6392951,army.raid done ms=246240 sent=38 back=33 why=fled task=retreat
+3,62502,1,current,2,6398081,"army.raid sent=35 enemy=1 town=52,29 pool=5 guns=0"
+3,62502,1,current,2,6420653,army.release id=27 filled=30 cancelled=30
+3,62502,1,current,2,6425783,"army.march id=27 n=30 at=1 ids=33558222:inf06_pikeman,33558223:inf06_pikeman,33558225:inf06_pikeman,33558232:inf06_pikeman,33558219:inf06_pikeman,33558215:inf06_pikeman"
+3,62502,1,current,2,6425783,"army.march id=27 n=30 at=7 ids=33557844:gun_siege04_catapult,33558020:inf05_pilum,33558024:inf05_pilum,33558048:inf05_pilum,33558055:inf05_pilum,33558061:inf05_pilum"
+3,62502,1,current,2,6425783,"army.march id=27 n=30 at=13 ids=33558083:inf05_pilum,33558118:inf05_pilum,33558123:inf05_pilum,33558153:cav05_persian_cavalry,33556319:inf05_pilum,33556320:inf05_pilum"
+3,62502,1,current,2,6425783,"army.march id=27 n=30 at=19 ids=33556321:inf05_pilum,33558162:inf05_pilum,33558164:inf05_pilum,33558188:inf05_pilum,33558189:inf05_pilum,33558190:inf05_pilum"
+3,62502,1,current,2,6425783,"army.march id=27 n=30 at=25 ids=33558191:inf05_pilum,33558193:inf05_pilum,33558198:inf05_pilum,33558275:inf05_pilum,33558283:inf05_pilum,33558332:gun_siege04_catapult"
+3,62502,1,current,2,6425783,army.attack id=34 kind=0 mission=2 target=1 size=49 held=0 slots=49 str=58 sea=38 air=0 airslots=0 goal=50 carriers=0
+3,62502,1,current,2,6425783,army.attack id=35 kind=0 mission=2 target=1 size=1 held=0 slots=1 str=58 sea=38 air=0 airslots=0 goal=50 carriers=0 navy
+3,62502,1,current,2,6659711,army.raid done ms=261630 sent=35 back=16 why=fled task=retreat
+4,62504,2,previous,2,5478101,epoch to=4
+4,62504,2,previous,2,5515721,"dispatch.defend why=hit at=49,48"
+4,62504,2,previous,2,5775299,"dispatch.defend why=hit at=46,52"
+4,62504,2,previous,1,5385647,epoch to=5
+4,62504,2,previous,1,5496740,army.attack id=22 kind=0 mission=2 target=2 size=56 held=0 slots=56 str=77 sea=167 air=0 airslots=0 goal=67 carriers=0
+4,62504,2,previous,1,5496740,army.attack id=23 kind=0 mission=2 target=2 size=11 held=0 slots=11 str=77 sea=167 air=0 airslots=0 goal=67 carriers=0 navy
+4,62504,2,previous,1,5576768,epoch.advance from=5 to=6 t=5576
+4,62504,2,previous,1,5686550,army.release id=22 filled=35 cancelled=21
+4,62504,2,previous,1,5708096,"army.march id=22 n=35 at=1 ids=16779558:inf06_pikeman,16779565:inf06_pikeman,16779563:inf06_pikeman,16779561:inf06_pikeman,16779464:arch06_long_bow,16779468:arch06_long_bow"
+4,62504,2,previous,1,5708096,"army.march id=22 n=35 at=7 ids=16779562:inf06_pikeman,16779566:arch06_long_bow,16779602:arch06_long_bow,16779608:arch06_long_bow,16779571:inf06_pikeman,16779660:inf06_pikeman"
+4,62504,2,previous,1,5708096,"army.march id=22 n=35 at=13 ids=16779699:arch06_long_bow,16779703:arch06_long_bow,16779704:inf06_pikeman,16779709:inf06_pikeman,16779719:arch06_long_bow,16779755:arch06_long_bow"
+4,62504,2,previous,1,5708096,"army.march id=22 n=35 at=19 ids=16779766:inf06_pikeman,16779782:arch06_long_bow,16779838:arch06_long_bow,16779841:arch06_long_bow,16779843:inf05_barbarian,16779845:inf05_barbarian"
+4,62504,2,previous,1,5708096,"army.march id=22 n=35 at=25 ids=16779847:arch06_long_bow,16779850:arch06_long_bow,16779858:gun_siege06_trebuchet,16779429:gun_siege06_trebuchet,16779430:gun_siege06_trebuchet,16779410:arch06_long_bow"
+4,62504,2,previous,1,5708096,"army.march id=22 n=35 at=31 ids=16779414:arch06_long_bow,16779415:arch06_long_bow,16779416:arch06_long_bow,16779417:arch06_long_bow,16779550:inf06_pikeman"
+4,62504,2,current,2,5036579,relief.alternate army=21 class=inf04_javelin horizon=357 draw=none
+4,62504,2,current,2,5475023,epoch to=4
+4,62504,2,current,2,5478785,"dispatch.defend why=hit at=46,52"
+4,62504,2,current,2,5694245,"dispatch.defend why=hit at=44,61"
+4,62504,2,current,1,5385647,epoch to=5
+4,62504,2,current,1,5427998,"army.raid sent=25 enemy=2 town=37,48 pool=2 guns=2"
+4,62504,2,current,1,5430050,army.attack id=21 kind=0 mission=2 target=2 size=58 held=0 slots=58 str=72 sea=68 air=0 airslots=0 goal=62 carriers=0
+4,62504,2,current,1,5430050,army.attack id=22 kind=0 mission=2 target=2 size=4 held=0 slots=4 str=72 sea=68 air=0 airslots=0 goal=62 carriers=0 navy
+4,62504,2,current,1,5572664,epoch.advance from=5 to=6 t=5572
+4,62504,2,current,1,5612678,army.raid done ms=184680 sent=25 back=14 why=fled task=retreat
+4,62504,2,current,1,5640380,army.release id=21 filled=30 cancelled=39
+4,62504,2,current,1,5647562,"army.march id=21 n=30 at=1 ids=16779691:inf06_pikeman,16779692:inf06_pikeman,16779687:inf06_pikeman,16779688:inf06_pikeman,16779689:inf06_pikeman,16779392:inf05_pilum"
+4,62504,2,current,1,5647562,"army.march id=21 n=30 at=7 ids=16779402:cav05_persian_cavalry,16779411:cav05_persian_cavalry,16779683:inf06_pikeman,16779428:cav05_persian_cavalry,16779684:inf06_pikeman,16779682:inf06_pikeman"
+4,62504,2,current,1,5647562,"army.march id=21 n=30 at=13 ids=16779690:inf06_pikeman,16779612:cav05_persian_cavalry,16779730:inf06_pikeman,16779734:inf06_pikeman,16779396:gun_siege06_trebuchet,16779397:gun_siege06_trebuchet"
+4,62504,2,current,1,5647562,"army.march id=21 n=30 at=19 ids=16779771:arch05_cross_bow,16779739:inf06_pikeman,16779747:inf06_pikeman,16779380:arch06_cavalry_archer,16779373:arch06_long_bow,16779377:arch06_long_bow"
+4,62504,2,current,1,5647562,"army.march id=21 n=30 at=25 ids=16779292:inf05_pilum,16779295:inf05_pilum,16779371:arch06_long_bow,16779375:arch06_long_bow,16779378:arch06_long_bow,16779372:arch06_long_bow"
+4,62504,2,current,1,5930738,"army.raid sent=18 enemy=2 town=32,50 pool=2 guns=1"
+4,62504,2,current,1,6130808,army.raid done ms=200070 sent=18 back=15 why=fled task=retreat
+4,62504,2,current,1,6161588,"army.raid sent=17 enemy=2 town=32,50 pool=2 guns=2"
+4,62502,1,previous,1,5761448,army.release id=14 filled=31 cancelled=48
+4,62502,1,previous,1,6266240,relief.train class=arch04_chariot_archer tech=4052 army=5 age=3 slow=food draw=gold cost=45 income=133
+4,62502,1,previous,2,5628581,army.raid done ms=200070 sent=15 back=10 why=fled task=retreat
+4,62502,1,previous,2,5633711,"army.raid sent=28 enemy=1 town=47,40 pool=2 guns=0"
+4,62502,1,previous,2,5727077,epoch.advance from=4 to=5 t=5727
+4,62502,1,previous,2,5840963,army.release id=23 filled=46 cancelled=9
+4,62502,1,previous,2,5841989,"army.march id=23 n=46 at=1 ids=33555776:arch04_chariot_archer,33556326:inf05_pilum,33556325:inf05_pilum,33556042:inf04_phalanx,33556043:inf04_phalanx,33556321:inf05_pilum"
+4,62502,1,previous,2,5841989,"army.march id=23 n=46 at=7 ids=33556324:inf05_pilum,33556044:inf04_phalanx,33556323:inf05_pilum,33556322:inf05_pilum,33556062:gun_siege04_catapult,33556065:inf04_phalanx"
+4,62502,1,previous,2,5841989,"army.march id=23 n=46 at=13 ids=33556066:inf04_phalanx,33556067:inf04_phalanx,33556068:inf04_phalanx,33556082:inf04_phalanx,33556083:inf04_phalanx,33556087:inf04_phalanx"
+4,62502,1,previous,2,5841989,"army.march id=23 n=46 at=19 ids=33556088:inf04_phalanx,33556095:arch04_chariot_archer,33556130:inf04_phalanx,33556135:inf04_phalanx,33556140:arch04_chariot_archer,33556147:inf04_phalanx"
+4,62502,1,previous,2,5841989,"army.march id=23 n=46 at=25 ids=33556148:inf04_phalanx,33556156:arch04_chariot_archer,33556175:arch04_chariot_archer,33556182:inf04_phalanx,33556183:inf04_phalanx,33556189:inf04_phalanx"
+4,62502,1,previous,2,5841989,"army.march id=23 n=46 at=31 ids=33556190:inf04_phalanx,33556199:arch04_chariot_archer,33556209:arch04_chariot_archer,33556217:inf04_phalanx,33556220:inf04_phalanx,33556316:cav04_bronze_spear_cavalry"
+4,62502,1,previous,2,5841989,"army.march id=23 n=46 at=37 ids=33556328:arch04_chariot_archer,33556355:cav04_bronze_spear_cavalry,33556407:cav04_bronze_spear_cavalry,33556457:cav04_bronze_spear_cavalry,33556462:cav04_bronze_spear_cavalry,33556566:cav04_bronze_spear_cavalry"
+4,62502,1,previous,2,5841989,"army.march id=23 n=46 at=43 ids=33556568:cav04_bronze_spear_cavalry,33556606:cav04_war_elephant,33556700:cav04_war_elephant,33556939:gun_siege04_catapult"
+4,62502,1,previous,2,5846093,army.attack id=27 kind=0 mission=2 target=1 size=45 held=0 slots=45 str=59 sea=130 air=0 airslots=0 goal=51 carriers=0
+4,62502,1,previous,2,5846093,army.attack id=28 kind=0 mission=2 target=1 size=6 held=0 slots=6 str=59 sea=130 air=0 airslots=0 goal=51 carriers=0 navy
+4,62502,1,previous,2,5895341,army.raid done ms=261630 sent=28 back=20 why=fled task=retreat
+4,62502,1,previous,2,5900471,"army.raid sent=38 enemy=1 town=33,37 pool=2 guns=0"
+4,62502,1,previous,2,6115931,army.raid done ms=215460 sent=38 back=12 why=spent task=raid
+4,62502,1,previous,2,6326261,"army.raid sent=14 enemy=1 town=33,37 pool=15 guns=0"
+4,62502,1,previous,2,6354704,epoch to=5
+4,62502,1,previous,2,6379613,army.release id=27 filled=30 cancelled=26
+4,62502,1,previous,2,6393977,"army.march id=27 n=30 at=1 ids=33556239:cav05_cataphract,33556249:cav05_cataphract,33556352:inf04_phalanx,33556406:inf04_phalanx,33556408:inf04_phalanx,33556418:inf04_phalanx"
+4,62502,1,previous,2,6393977,"army.march id=27 n=30 at=7 ids=33556434:inf04_phalanx,33556465:inf04_phalanx,33556467:inf04_phalanx,33556479:inf04_phalanx,33557013:gun_siege04_catapult,33557120:gun_siege04_catapult"
+4,62502,1,previous,2,6393977,"army.march id=27 n=30 at=13 ids=33558696:inf05_pilum,33558715:inf05_pilum,33558719:inf05_pilum,33558762:inf05_pilum,33558783:inf05_pilum,33558793:cav05_persian_cavalry"
+4,62502,1,previous,2,6393977,"army.march id=27 n=30 at=19 ids=33558806:cav05_persian_cavalry,33555811:inf04_phalanx,33556305:inf04_phalanx,33556763:inf04_phalanx,33556901:inf04_phalanx,33556932:inf04_phalanx"
+4,62502,1,previous,2,6393977,"army.march id=27 n=30 at=25 ids=33556242:cav05_cataphract,33556859:inf04_phalanx,33558669:inf04_phalanx,33558671:inf04_phalanx,33558675:inf04_phalanx,33558679:inf04_phalanx"
+4,62502,1,previous,2,6403211,army.raid done ms=76950 sent=14 back=14 why=nowhere task=raid
+4,62502,1,previous,2,6411419,epoch.advance from=5 to=6 t=6411
+4,62502,1,previous,2,6505811,"army.raid sent=21 enemy=1 town=33,37 pool=2 guns=0"
+4,62502,1,current,1,5514182,relief.alternate army=18 class=arch04_chariot_archer horizon=600 draw=none
+4,62502,1,current,1,5516234,relief.train class=cav03_horseman tech=3020 army=18 age=3 slow=spare draw=food cost=60 income=420
+4,62502,1,current,1,5517260,relief.alternate army=17 class=inf04_javelin horizon=600 draw=none
+4,62502,1,current,1,5562404,relief.train class=cav03_horseman tech=3020 army=22 age=3 slow=spare draw=food cost=60 income=410
+4,62502,1,current,1,5580872,relief.alternate army=22 class=arch04_chariot_archer horizon=600 draw=none
+4,62502,1,current,1,5815826,relief.train class=cav03_horseman tech=3020 army=22 age=3 slow=spare draw=food cost=60 income=335
+4,62502,1,current,1,5819930,relief.alternate army=21 class=arch04_chariot_archer horizon=600 draw=gold
+4,62502,1,current,1,6001532,"dispatch.defend why=hit at=63,38"
+4,62502,1,current,1,6044624,"dispatch.defend why=hit at=63,38"
+4,62502,1,current,1,6082586,army.release id=14 filled=30 cancelled=23
+4,62502,1,current,1,6208784,relief.train class=arch04_chariot_archer tech=4052 army=6 age=3 slow=spare draw=gold cost=45 income=95
+4,62502,1,current,1,6218018,relief.train class=cav03_horseman tech=3020 army=7 age=3 slow=spare draw=food cost=60 income=405
+4,62502,1,current,1,6247772,relief.train class=arch04_chariot_archer tech=4052 army=10 age=3 slow=spare draw=gold cost=45 income=114
+4,62502,1,current,1,6261110,relief.train class=cav03_horseman tech=3020 army=7 age=3 slow=spare draw=food cost=60 income=405
+4,62502,1,current,1,6304202,relief.train class=cav03_horseman tech=3020 army=6 age=3 slow=spare draw=food cost=60 income=345
+4,62502,1,current,1,6347294,relief.train class=cav03_horseman tech=3020 army=5 age=3 slow=spare draw=food cost=60 income=455
+4,62502,1,current,1,6390386,relief.train class=cav03_horseman tech=3020 army=3 age=3 slow=spare draw=food cost=60 income=505
+4,62502,1,current,2,5628581,"dispatch.defend why=incursion at=67,65"
+4,62502,1,current,2,5633711,army.raid done ms=205200 sent=15 back=11 why=fled task=retreat
+4,62502,1,current,2,5664491,"army.raid sent=34 enemy=1 town=47,40 pool=2 guns=0"
+4,62502,1,current,2,5705531,epoch.advance from=4 to=5 t=5705
+4,62502,1,current,2,5785559,army.release id=23 filled=45 cancelled=10
+4,62502,1,current,2,5786585,"army.march id=23 n=45 at=1 ids=33555776:arch04_chariot_archer,33556323:inf05_pilum,33556322:inf05_pilum,33556042:inf04_phalanx,33556043:inf04_phalanx,33556318:inf05_pilum"
+4,62502,1,current,2,5786585,"army.march id=23 n=45 at=7 ids=33556321:inf05_pilum,33556044:inf04_phalanx,33556320:inf05_pilum,33556319:inf05_pilum,33556062:gun_siege04_catapult,33556065:inf04_phalanx"
+4,62502,1,current,2,5786585,"army.march id=23 n=45 at=13 ids=33556066:inf04_phalanx,33556067:inf04_phalanx,33556068:inf04_phalanx,33556082:inf04_phalanx,33556083:inf04_phalanx,33556087:inf04_phalanx"
+4,62502,1,current,2,5786585,"army.march id=23 n=45 at=19 ids=33556088:inf04_phalanx,33556095:arch04_chariot_archer,33556130:inf04_phalanx,33556135:inf04_phalanx,33556140:arch04_chariot_archer,33556147:inf04_phalanx"
+4,62502,1,current,2,5786585,"army.march id=23 n=45 at=25 ids=33556148:inf04_phalanx,33556156:arch04_chariot_archer,33556175:arch04_chariot_archer,33556182:inf04_phalanx,33556183:inf04_phalanx,33556189:inf04_phalanx"
+4,62502,1,current,2,5786585,"army.march id=23 n=45 at=31 ids=33556190:inf04_phalanx,33556199:arch04_chariot_archer,33556209:arch04_chariot_archer,33556218:inf04_phalanx,33556220:inf04_phalanx,33556314:cav04_bronze_spear_cavalry"
+4,62502,1,current,2,5786585,"army.march id=23 n=45 at=37 ids=33556325:arch04_chariot_archer,33556355:cav04_bronze_spear_cavalry,33556452:cav04_bronze_spear_cavalry,33556506:cav04_bronze_spear_cavalry,33556520:cav04_war_elephant,33556588:cav04_bronze_spear_cavalry"
+4,62502,1,current,2,5786585,"army.march id=23 n=45 at=43 ids=33556674:cav04_bronze_spear_cavalry,33556711:cav04_bronze_spear_cavalry,33556750:gun_siege04_catapult"
+4,62502,1,current,2,5830703,army.attack id=27 kind=0 mission=2 target=1 size=56 held=0 slots=56 str=72 sea=97 air=0 airslots=0 goal=62 carriers=0
+4,62502,1,current,2,5830703,army.attack id=28 kind=0 mission=2 target=1 size=6 held=0 slots=6 str=72 sea=97 air=0 airslots=0 goal=62 carriers=0 navy
+4,62502,1,current,2,5833781,army.raid done ms=169290 sent=34 back=30 why=fled task=retreat
+4,62502,1,current,2,5854301,"army.raid sent=38 enemy=1 town=47,40 pool=2 guns=0"
+4,62502,1,current,2,5890211,"dispatch.defend why=hit at=72,57"
+4,62502,1,current,2,5900471,army.raid done ms=46170 sent=38 back=38 why=fled task=retreat
+4,62502,1,current,2,5928173,army.release id=27 filled=30 cancelled=43
+4,62502,1,current,2,5939459,"army.march id=27 n=30 at=1 ids=33556412:inf04_phalanx,33556415:inf04_phalanx,33556426:inf04_phalanx,33556437:inf04_phalanx,33556460:inf04_phalanx,33556318:inf05_pilum"
+4,62502,1,current,2,5939459,"army.march id=27 n=30 at=7 ids=33556319:inf05_pilum,33556320:inf05_pilum,33556321:inf05_pilum,33556322:inf05_pilum,33556323:inf05_pilum,33556062:gun_siege04_catapult"
+4,62502,1,current,2,5939459,"army.march id=27 n=30 at=13 ids=33556750:gun_siege04_catapult,33556113:arch04_elephant_archer,33556244:cav05_cataphract,33556989:inf04_phalanx,33556233:cav05_cataphract,33556231:inf04_phalanx"
+4,62502,1,current,2,5939459,"army.march id=27 n=30 at=19 ids=33556302:inf04_phalanx,33556069:arch04_elephant_archer,33556268:arch05_composite_bow,33556317:arch04_elephant_archer,33556992:inf05_barbarian,33556247:cav05_cataphract"
+4,62502,1,current,2,5939459,"army.march id=27 n=30 at=25 ids=33556245:cav05_cataphract,33556238:cav05_cataphract,33556301:inf04_phalanx,33556788:inf04_phalanx,33556235:cav05_cataphract,33556240:cav05_cataphract"
+4,62502,1,current,2,5943563,army.attack id=30 kind=0 mission=2 target=1 size=58 held=0 slots=58 str=70 sea=50 air=0 airslots=0 goal=61 carriers=0
+4,62502,1,current,2,5943563,army.attack id=31 kind=0 mission=2 target=1 size=3 held=0 slots=3 str=70 sea=50 air=0 airslots=0 goal=61 carriers=0 navy
+4,62502,1,current,2,6030773,army.release id=30 filled=30 cancelled=40
+4,62502,1,current,2,6031799,"army.march id=30 n=30 at=1 ids=33556234:cav05_cataphract,33556236:cav05_cataphract,33556237:cav05_cataphract,33556239:cav05_cataphract,33556242:cav05_cataphract,33556243:cav05_cataphract"
+4,62502,1,current,2,6031799,"army.march id=30 n=30 at=7 ids=33556248:cav05_cataphract,33556249:cav05_cataphract,33556251:cav05_cataphract,33556299:cav05_cataphract,33556390:cav05_cataphract,33556042:inf04_phalanx"
+4,62502,1,current,2,6031799,"army.march id=30 n=30 at=13 ids=33556043:inf04_phalanx,33556044:inf04_phalanx,33556065:inf04_phalanx,33556066:inf04_phalanx,33557141:gun_siege04_catapult,33557195:gun_siege04_catapult"
+4,62502,1,current,2,6031799,"army.march id=30 n=30 at=19 ids=33556230:inf04_phalanx,33556560:inf04_phalanx,33556684:inf04_phalanx,33556483:inf04_phalanx,33556514:inf04_phalanx,33556587:inf04_phalanx"
+4,62502,1,current,2,6031799,"army.march id=30 n=30 at=25 ids=33556687:inf04_phalanx,33556464:inf04_phalanx,33556567:inf04_phalanx,33556862:inf04_phalanx,33556904:inf04_phalanx,33556760:inf04_phalanx"
+4,62502,1,current,2,6235973,army.attack id=32 kind=0 mission=2 target=1 size=51 held=0 slots=51 str=62 sea=44 air=0 airslots=0 goal=53 carriers=0
+4,62502,1,current,2,6235973,army.attack id=33 kind=0 mission=2 target=1 size=2 held=0 slots=2 str=62 sea=44 air=0 airslots=0 goal=53 carriers=0 navy
+4,62502,1,current,2,6365990,epoch to=5
+4,62502,1,current,2,6428861,epoch.advance from=5 to=6 t=6428
+4,62502,1,current,2,6666893,army.release id=32 filled=30 cancelled=30
+4,62502,1,current,2,6667919,"army.march id=32 n=30 at=1 ids=33558778:inf06_pikeman,33558767:inf06_pikeman,33558756:inf06_pikeman,33558758:inf06_pikeman,33558966:arch06_long_bow,33558953:arch06_long_bow"
+4,62502,1,current,2,6667919,"army.march id=32 n=30 at=7 ids=33558963:arch06_long_bow,33558952:arch06_long_bow,33558968:arch06_long_bow,33558962:arch06_long_bow,33558967:arch06_long_bow,33558960:arch06_long_bow"
+4,62502,1,current,2,6667919,"army.march id=32 n=30 at=13 ids=33558954:arch06_long_bow,33558959:arch06_long_bow,33558956:arch06_long_bow,33558957:arch06_long_bow,33558965:arch06_long_bow,33558946:arch06_long_bow"
+4,62502,1,current,2,6667919,"army.march id=32 n=30 at=19 ids=33558955:arch06_long_bow,33559616:gun_siege06_trebuchet,33559775:gun_siege06_trebuchet,33558764:inf06_pikeman,33558783:inf06_pikeman,33558752:inf06_pikeman"
+4,62502,1,current,2,6667919,"army.march id=32 n=30 at=25 ids=33558782:inf06_pikeman,33558766:inf06_pikeman,33558786:inf06_pikeman,33556184:arch04_elephant_archer,33558850:inf06_pikeman,33558873:inf06_pikeman"
+4,62502,1,current,2,6669971,"army.raid sent=32 enemy=1 town=51,36 pool=2 guns=0"
