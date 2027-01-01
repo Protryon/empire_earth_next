@@ -139,3 +139,56 @@ Match the first withdrawal on time, seat, map and group.
 [Matched samples](results/classic_pace_approach_samples.csv) ·
 [Seat effects](results/classic_pace_approach_seats.csv) ·
 [Map statistics](results/classic_pace_approach_effect.csv)
+
+## Stop four tiles beyond tower range
+
+In a follow-up, send the first soldier caught by the tower back
+only as far as its range plus four tiles, along the line to the
+approaching gun. Leave the gun moving. This tests whether the
+length of the withdrawal cost the attack its support. Compare
+`1b79f5f237` with the original `ef9a59ed5f` on the fourteen
+affected seats above. This selection favors situations where a
+different move is possible. Keep it separate from the map scores.
+
+Eleven replays ran to defeat or minute 124. The last three, both
+sides of 61820 and the first side of 61824, needed a longer window
+and ran to defeat or minute 300. On 61807 the order never changed.
+Twelve changed at the same instant as the longer move. On 61824
+the shorter rule applied 4.104 seconds earlier. Start each window
+at its actual first difference and match the departing soldiers
+and the first person hit. All thirteen fights have ten minutes
+of follow-up.
+
+| Minutes | First soldier dead | Tower losses | All losses | Damage from towers | Gun hits | Gun damage | Towers destroyed | Raw exchange |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 10 → 2 | 16 → 11 | 30 → 23 | 6,636 → 5,440 | 60 → 60 | 11,079 → 9,750 | 1 → 2 | −1,590 → −635 |
+| 2 | 10 → 2 | 19 → 19 | 35 → 43 | 7,372 → 9,485 | 272 → 215 | 39,449 → 36,675 | 5 → 7 | −590 → 275 |
+| 5 | 12 → 7 | 39 → 33 | 166 → 179 | 14,094 → 14,459 | 701 → 533 | 102,486 → 85,185 | 11 → 12 | 3,830 → −2,290 |
+| 10 | 12 → 11 | 48 → 40 | 279 → 266 | 18,839 → 19,746 | 931 → 822 | 140,701 → 132,826 | 17 → 20 | 3,910 → 3,105 |
+
+The extra move kept eight of the first victims alive for two
+minutes. None died earlier in that window. The rest of the
+formation lost 41 troops, up from 25. Removing the largest
+increase still leaves four more total deaths. Raw exchange
+improved in nine fights and fell in three. Its mean gain of
+67 drops to a small loss when the best fight is removed.
+
+Ten minutes after the move, the formation had lost thirteen fewer
+soldiers, all accounted for by one fight. Guns did less damage
+in eight fights and more in four. The columns destroyed three
+more towers but 32 fewer completed buildings overall, with fewer
+buildings in ten fights. They killed 152 workers, down from 195.
+Keep the existing distance limit. Try bringing the other troops
+within tower range back with the first soldier while the guns
+close the distance.
+
+[Replay checks](results/classic_pace_edge_checks.csv) ·
+[Order details](results/classic_pace_edge_moves.csv) ·
+[Column windows](results/classic_pace_edge_columns.csv) ·
+[Tower casualties](results/classic_pace_edge_deaths.csv) ·
+[Paired changes](results/classic_pace_edge_totals.csv)
+
+The last two columns in the changes table give totals after
+omitting the greatest and smallest numerical change. The first
+death field in the column table is a time in milliseconds when
+observed, blank if still alive at the end of that window.
