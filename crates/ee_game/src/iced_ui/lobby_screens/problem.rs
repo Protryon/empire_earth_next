@@ -85,7 +85,7 @@ mod tests {
 
     #[test]
     fn service_hints_follow_the_installed_button_and_limits_in_each_translation() {
-        for language in ["de", "en", "es", "fr", "it", "ko", "pl", "pt-BR", "ru", "zh-CN", "zh-TW"] {
+        for language in ["cs", "de", "en", "es", "fr", "it", "ko", "pl", "pt-BR", "ru", "zh-CN", "zh-TW"] {
             let s = strings(language);
             let mut t = super::super::super::lobby_internet::Texts::read(|r, n| s.get(r, n).map(str::to_owned));
             service_hints(|r, n| s.get(r, n).map(str::to_owned), &mut t);

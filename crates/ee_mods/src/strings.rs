@@ -27,6 +27,7 @@ const NO_STRING: i64 = 0xffff;
 /// The Windows number of a language of `data/lang`; English for one without a number here.
 pub fn language_number(tag: &str) -> u16 {
     match tag {
+        "cs" => 0x0405,
         "de" => 0x0407,
         "es" => 0x040a,
         "fr" => 0x040c,
