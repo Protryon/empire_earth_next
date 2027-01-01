@@ -25,3 +25,21 @@ means, medians and the largest reversals. Use the
 A town can legitimately run out of safe sites. The change is meant
 to make every eligible location reachable by the search. It
 doesn't require a town to spend all its stone.
+
+## Follow-up registered before running the combined change
+
+Test the full search with local threat checks at `d6e6ba9e52`
+against `5aed4ddf30` on maps 63801–63824. Use the same three games
+per map, resource rotation, opening, program and cutoff as above.
+Count the long waits, starts, armed towers and citizen losses on all
+maps. Also count unfinished towers destroyed by the opponent and
+returns to the same tile after such a loss. Deduplicate first builders
+by town and ID. Report those killed within two minutes of a lost
+order separately from all citizen deaths. Keep the original search
+test on 63401–63424 separate.
+
+One town on map 63405 suffered heavy losses after an earlier search
+succeeded. On the two versions repeat its twenty-minute window with
+one through four extra random draws, once, on the next decision
+after the first change. Keep all four and report repeated outcomes.
+This checks sensitivity on one selected town.
