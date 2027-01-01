@@ -2564,6 +2564,7 @@ function M.cross_back(c, g, why)
     c.home = true
     L.site_x, L.site_y, L.water_x, L.water_y = L.board_x, L.board_y, L.board_wx, L.board_wy
     L.state, L.state_t, L.order_t = "sail", ai.time(), 0
+    L.unloading = nil
     print(string.format("classic_lua army.cross id=%d back why=%s", g.id, why))
 end
 
@@ -2661,6 +2662,12 @@ local function cross_step(view, memory, g)
         end_crossing(view, memory, g, nil)
         set_place(g, "attack", g.x, g.y, g.radius, g.target)
     elseif res == "aborted" then
+        -- A timeout can leave troops aboard. Give them one return
+        -- trip before releasing the transports and the group.
+        if not c.home and #c.L.ships > 0 and (c.L.aboard or 0) > 0 then
+            M.cross_back(c, g, out)
+            return
+        end
         end_crossing(view, memory, g, "aborted_" .. tostring(out))
     end
 end

@@ -189,6 +189,17 @@ assert(#free(memory())==0)
 cross(v, {}, group())
 assert(v.needs.crossing==2 and not ship)
 
+-- Timing out on an occupied ship must not strand the passengers.
+local returning = group()
+local loaded = {ships={5},state="unload",aboard=2,unloading={[5]={x=51,y=40}},
+    board_x=15,board_y=17,board_wx=16,board_wy=17,site_x=51,site_y=40}
+returning.crossing = {L=loaded}
+N.landing_step = function() return "aborted", "unload_timeout" end
+ai.time = function() return 20000 end
+cross(view(),{},returning)
+assert(returning.crossing.home and loaded.state=="sail" and not loaded.unloading)
+assert(loaded.water_x==16 and loaded.water_y==17 and loaded.site_x==15 and loaded.site_y==17)
+
 -- A reported land mass can change beneath a target building.
 -- The landed group should keep walking to its existing objective.
 local need = get(Army.update_groups, "needs_crossing")
