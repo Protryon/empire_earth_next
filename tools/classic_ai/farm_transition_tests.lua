@@ -20,7 +20,7 @@ end
 
 local survey = helper(X.step, "survey")
 local next_plot = helper(P.prepare_age, "next_plot")
-local close_iron = helper(helper(P.food_and_mines, "settlement_for"), "close_iron")
+local close_metal = helper(helper(P.food_and_mines, "settlement_for"), "close_metal")
 local view = {time=0, town_x=20, town_y=20, era=ERA.stone, epoch=1,
     stock={food=0, wood=125, stone=0, gold=0, iron=0}}
 local memory = {spears={}, cp={era=ERA.stone}, ex={}, civ={farm_type=C.farm}, town_x=20, town_y=20,
@@ -132,13 +132,34 @@ view.era = ERA.copper
 local miners = 5
 function R.gatherers(id) return id == iron.id and miners or 0 end
 step()
-assert(not close_iron(view, memory, C.settlement, iron, false))
+assert(not close_metal(view, memory, C.settlement, iron, false, "iron"))
 iron.x = 60
-assert(close_iron(view, memory, C.settlement, iron, false))
+assert(close_metal(view, memory, C.settlement, iron, false, "iron"))
 danger[60] = true
-assert(not close_iron(view, memory, C.settlement, iron, false))
+assert(not close_metal(view, memory, C.settlement, iron, false, "iron"))
 danger[60], miners = nil, 4
-assert(not close_iron(view, memory, C.settlement, iron, false))
+assert(not close_metal(view, memory, C.settlement, iron, false, "iron"))
+
+-- Only a full gold crew within the mining radius can tighten spacing.
+-- Keep the wider buffer on partially staffed gold, even inside the claim.
+local gold = {id=iron.id, kind="gold", x=26, y=20}
+local drops = R.drops
+function R.drops() return {} end
+local function close_gold()
+    return close_metal(view, memory, C.settlement, gold, false, "gold")
+end
+assert(not close_gold())
+miners, gold.x = 5, 60
+assert(close_gold())
+assert(not close_metal(view, memory, C.settlement, gold, false, "iron"))
+gold.x = 61
+assert(not close_gold())
+gold.x, danger[60] = 60, true
+assert(not close_gold())
+danger[60] = nil
+function R.drops() return {{x=64, y=20, size=3}} end
+assert(not close_gold())
+R.drops, miners = drops, 4
 
 function U.cost(class) return {wood=class == C.granary and 125 or 50} end
 U.ledger_cost = U.cost

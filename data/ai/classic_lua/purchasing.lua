@@ -2839,12 +2839,15 @@ local SETTLE_FOR_MS, SETTLE_FOR_STALE = 4000, 120000
 
 -- A crew working a mine at home should unload next to it. Save wood for
 -- the first dock while the opening still depends on berries and fishing.
-local function close_iron(view, memory, storage, res, first_food)
-    if not res or res.kind ~= "iron" or R.gatherers(res.id) < 3 then return false end
+local function close_metal(view, memory, storage, res, first_food, kind)
+    if not res or res.kind ~= kind or R.gatherers(res.id) < 3 then return false end
     if first_food and view.stock.wood < 400 + (U.cost(storage).wood or 0) then return false end
     local worked = memory.spears and view.era >= ERA.stone and U.hire_for_jobs(memory)
         and R.gatherers(res.id) >= 5 and memory.town_x and memory.town_x >= 0
         and R.d2(memory.town_x, memory.town_y, res.x, res.y) <= D.MINE_RADIUS^2
+    -- A full gold crew can justify a closer store inside the usual
+    -- spacing limit. Leave a store that already serves this patch alone.
+    if kind == "gold" and (not worked or R.drop_near(res.x, res.y, 3)) then return false end
     return (worked or R.in_claim(view, memory, res.x, res.y)) and not R.enemy_near(res.x, res.y)
         and not R.danger_at(memory, res.x, res.y)
         and not B.is_queued(memory, storage) and not U.has_unfinished(storage)
@@ -2885,7 +2888,8 @@ local function settlement_for(view, memory)
             tried[target] = true
             local res = R.unit(target)
             local c = res ~= nil and R.class_of(res.type) or nil
-            local close = kind == "iron" and close_iron(view, memory, storage, res, first_food)
+            local close = (kind == "iron" or kind == "gold")
+                and close_metal(view, memory, storage, res, first_food, kind)
             if res ~= nil and (not check_target or res.kind == kind)
                     and c.family ~= 0x11 and res.type ~= C.farm and res.type ~= C.robotic_farm
                     and (not first_food or kind == "food" or close)
