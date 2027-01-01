@@ -1,0 +1,664 @@
+seed,seat,arm,policy,ms,event
+64007,2,plan,previous,1178789,epoch to=1
+64007,2,plan,previous,2993403,epoch to=2
+64007,2,plan,previous,2993970,line.paid id=3051 name=copper_tower_upgrade epoch=2 units=6
+64007,2,plan,previous,2999078,line.paid id=3060 name=simple_bowman_research epoch=2 units=12
+64007,2,plan,previous,3019508,line.paid id=3042 name=super_war_raft_upgrade epoch=2 units=0
+64007,2,plan,previous,3228915,line.paid id=3080 name=maceman_upgrade epoch=2 units=1
+64007,2,plan,previous,3329022,"army.push sent=41 enemy=1 at=32,47 town=true own=49203 army=1950 towers=0 cit=104/12 epoch=2/2 guns=0"
+64007,2,plan,previous,3620150,"army.raid sent=38 enemy=1 town=37,47 pool=2 guns=0"
+64007,2,plan,previous,3693698,army.attack id=7 kind=0 mission=2 target=1 size=84 held=0 slots=84 str=100 sea=53 air=0 airslots=0 goal=88 carriers=0
+64007,2,plan,previous,3693698,army.attack id=8 kind=0 mission=2 target=1 size=4 held=0 slots=4 str=100 sea=53 air=0 airslots=0 goal=88 carriers=0 navy
+64007,2,plan,previous,3801977,army.march id=7 n=30 at=1
+64007,2,plan,previous,3857138,army.attack id=9 kind=0 mission=2 target=1 size=90 held=0 slots=90 str=108 sea=45 air=0 airslots=0 goal=94 carriers=0
+64007,2,plan,previous,3857138,army.attack id=10 kind=0 mission=2 target=1 size=4 held=0 slots=4 str=108 sea=45 air=0 airslots=0 goal=94 carriers=0 navy
+64007,2,plan,previous,3860202,army.march id=9 n=44 at=1
+64007,2,plan,previous,4197197,epoch to=3
+64007,2,plan,previous,4197311,line.paid id=4061 name=bronze_wall_and_tower_upgrade epoch=3 units=10
+64007,2,plan,previous,4202441,line.paid id=4009 name=fishing_boat_04_upgrade epoch=3 units=12
+64007,2,plan,previous,4207571,line.paid id=4083 name=pentakonter_04_upgrade epoch=3 units=1
+64007,2,plan,previous,4212701,line.paid id=4082 name=phalanx_upgrade epoch=3 units=0
+64007,2,plan,previous,4217831,line.paid id=4084 name=pentakonter_frig_04_upgrade epoch=3 units=0
+64007,2,plan,previous,4440473,army.attack id=12 kind=0 mission=2 target=1 size=59 held=0 slots=59 str=118 sea=430 air=0 airslots=0 goal=103 carriers=0
+64007,2,plan,previous,4440473,army.attack id=13 kind=0 mission=2 target=1 size=44 held=0 slots=44 str=118 sea=430 air=0 airslots=0 goal=103 carriers=0 navy
+64007,2,plan,previous,4828301,"army.raid sent=14 enemy=1 town=37,47 pool=2 guns=0"
+64007,2,plan,previous,5007851,"army.raid sent=15 enemy=1 town=37,47 pool=2 guns=0"
+64007,2,plan,previous,5461343,army.attack id=19 kind=0 mission=2 target=1 size=83 held=0 slots=83 str=120 sea=214 air=0 airslots=0 goal=105 carriers=0
+64007,2,plan,previous,5461343,army.attack id=20 kind=0 mission=2 target=1 size=22 held=0 slots=22 str=120 sea=214 air=0 airslots=0 goal=105 carriers=0 navy
+64007,2,plan,previous,5973317,army.march id=19 n=30 at=1
+64007,2,plan,previous,5983919,epoch to=4
+64007,2,plan,previous,6005123,line.paid id=5084 name=super_pentakonter_frigate_05_upgrade epoch=4 units=1
+64007,2,plan,previous,6020513,line.paid id=5083 name=trireme_05_upgrade epoch=4 units=1
+64007,2,plan,previous,6046163,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=5
+64007,2,plan,previous,6312923,army.attack id=21 kind=0 mission=2 target=1 size=89 held=0 slots=89 str=134 sea=242 air=0 airslots=0 goal=117 carriers=0
+64007,2,plan,previous,6312923,army.attack id=22 kind=0 mission=2 target=1 size=28 held=0 slots=28 str=134 sea=242 air=0 airslots=0 goal=117 carriers=0 navy
+64007,2,plan,previous,8836883,line.paid id=4057 name=super_fire_galley_upgrade epoch=4 units=0
+64007,2,plan,current,1178789,epoch to=1
+64007,2,plan,current,2993403,epoch to=2
+64007,2,plan,current,2993970,line.paid id=3051 name=copper_tower_upgrade epoch=2 units=6
+64007,2,plan,current,2999078,line.paid id=3060 name=simple_bowman_research epoch=2 units=12
+64007,2,plan,current,3019508,line.paid id=3042 name=super_war_raft_upgrade epoch=2 units=0
+64007,2,plan,current,3228915,line.paid id=3080 name=maceman_upgrade epoch=2 units=1
+64007,2,plan,current,3329022,"army.push sent=41 enemy=1 at=32,47 town=true own=49203 army=1950 towers=0 cit=104/12 epoch=2/2 guns=0"
+64007,2,plan,current,3620150,"army.raid sent=38 enemy=1 town=37,47 pool=2 guns=0"
+64007,2,plan,current,3693698,army.attack id=7 kind=0 mission=2 target=1 size=84 held=0 slots=84 str=100 sea=53 air=0 airslots=0 goal=88 carriers=0
+64007,2,plan,current,3693698,army.attack id=8 kind=0 mission=2 target=1 size=4 held=0 slots=4 str=100 sea=53 air=0 airslots=0 goal=88 carriers=0 navy
+64007,2,plan,current,3801977,army.march id=7 n=30 at=1
+64007,2,plan,current,3857138,strategy.operation kind=column state=bronze have=40 need=12
+64007,2,plan,current,3979718,strategy.operation kind=column state=bronze have=29 need=12
+64007,2,plan,current,4041008,strategy.operation kind=column state=bronze have=29 need=12
+64007,2,plan,current,4102298,strategy.operation kind=column state=bronze have=29 need=12
+64007,2,plan,current,4163588,strategy.operation kind=column state=bronze have=29 need=12
+64007,2,plan,current,4197197,epoch to=3
+64007,2,plan,current,4197311,line.paid id=4061 name=bronze_wall_and_tower_upgrade epoch=3 units=9
+64007,2,plan,current,4199363,army.attack id=9 kind=0 mission=2 target=1 size=50 held=0 slots=50 str=106 sea=459 air=0 airslots=0 goal=92 carriers=0
+64007,2,plan,current,4199363,army.attack id=10 kind=0 mission=2 target=1 size=42 held=0 slots=42 str=106 sea=459 air=0 airslots=0 goal=92 carriers=0 navy
+64007,2,plan,current,4201415,"army.push sent=28 enemy=1 at=37,47 town=true own=33385 army=180 towers=0 cit=150/12 epoch=3/3 guns=0"
+64007,2,plan,current,4202441,line.paid id=4009 name=fishing_boat_04_upgrade epoch=3 units=12
+64007,2,plan,current,4207571,line.paid id=4083 name=pentakonter_04_upgrade epoch=3 units=1
+64007,2,plan,current,4217831,line.paid id=4082 name=phalanx_upgrade epoch=3 units=17
+64007,2,plan,current,4258871,line.paid id=4081 name=shortsword_upgrade epoch=3 units=1
+64007,2,plan,current,4310171,line.paid id=4084 name=pentakonter_frig_04_upgrade epoch=3 units=0
+64007,2,plan,current,4510241,"army.raid sent=17 enemy=1 town=37,47 pool=2 guns=0"
+64007,2,plan,current,4633361,"army.raid sent=16 enemy=1 town=52,32 pool=2 guns=0"
+64007,2,plan,current,4756481,"army.raid sent=16 enemy=1 town=52,32 pool=2 guns=0"
+64007,2,plan,current,5054021,"army.raid sent=16 enemy=1 town=52,32 pool=2 guns=0"
+64007,2,plan,current,5486309,epoch to=4
+64007,2,plan,current,5502383,line.paid id=5084 name=super_pentakonter_frigate_05_upgrade epoch=4 units=0
+64007,2,plan,current,5517773,line.paid id=5082 name=pilum_upgrade epoch=4 units=10
+64007,2,plan,current,5548553,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=5
+64007,2,plan,current,5553683,line.paid id=5083 name=trireme_05_upgrade epoch=4 units=0
+64007,2,plan,current,5651153,army.attack id=21 kind=0 mission=2 target=1 size=88 held=0 slots=88 str=118 sea=150 air=0 airslots=0 goal=103 carriers=0
+64007,2,plan,current,5651153,army.attack id=22 kind=0 mission=2 target=1 size=15 held=0 slots=15 str=118 sea=150 air=0 airslots=0 goal=103 carriers=0 navy
+64007,2,plan,current,6121061,"army.raid sent=14 enemy=1 town=51,48 pool=2 guns=0"
+64007,2,plan,current,6233921,"army.raid sent=20 enemy=1 town=51,48 pool=2 guns=0"
+64007,2,plan,current,6302663,army.attack id=25 kind=0 mission=2 target=1 size=94 held=0 slots=94 str=120 sea=110 air=0 airslots=0 goal=105 carriers=0
+64007,2,plan,current,6302663,army.attack id=26 kind=0 mission=2 target=1 size=11 held=0 slots=11 str=120 sea=110 air=0 airslots=0 goal=105 carriers=0 navy
+64007,2,plan,current,6466823,line.paid id=5085 name=cataphract_upgrade epoch=4 units=1
+64007,2,plan,current,7109840,epoch to=5
+64007,2,plan,current,7110125,line.paid id=6051 name=middle_wall_and_tower_upgrade epoch=5 units=16
+64007,2,plan,current,7125515,line.paid id=6085 name=decereme_frigate_06_upgrade epoch=5 units=0
+64007,2,plan,current,7176815,line.paid id=6082 name=pikeman_upgrade epoch=5 units=11
+64007,2,plan,current,7207595,line.paid id=6090 name=trebuchet_upgrade epoch=5 units=2
+64007,2,plan,current,7316351,"army.raid sent=23 enemy=1 town=52,32 pool=2 guns=2"
+64007,2,plan,current,7456913,army.attack id=36 kind=0 mission=2 target=1 size=101 held=0 slots=101 str=118 sea=25 air=0 airslots=0 goal=103 carriers=0
+64007,2,plan,current,7456913,army.attack id=37 kind=0 mission=2 target=1 size=2 held=0 slots=2 str=118 sea=25 air=0 airslots=0 goal=103 carriers=0 navy
+64007,2,plan,current,7475381,"army.raid sent=23 enemy=1 town=52,32 pool=2 guns=0"
+64007,2,plan,current,7603631,"army.raid sent=27 enemy=1 town=52,32 pool=2 guns=0"
+64007,2,plan,current,7747271,"army.raid sent=27 enemy=1 town=52,32 pool=2 guns=0"
+64007,2,plan,current,7880651,"army.raid sent=27 enemy=1 town=52,32 pool=2 guns=0"
+64007,2,plan,current,7977095,line.paid id=6080 name=long_bow_upgrade epoch=5 units=4
+64007,2,plan,current,8197685,line.paid id=4057 name=super_fire_galley_upgrade epoch=5 units=0
+64007,2,plan,current,8305415,line.paid id=5050 name=fire_trireme_upgrade epoch=5 units=0
+64007,2,plan,current,8403911,"army.raid sent=16 enemy=1 town=51,48 pool=2 guns=0"
+64007,2,plan,current,8479835,line.paid id=6063 name=super_fire_trireme_upgrade epoch=5 units=0
+64007,2,plan,current,8573201,"army.raid sent=26 enemy=1 town=51,48 pool=2 guns=1"
+64007,2,plan,current,8655281,"army.raid sent=31 enemy=1 town=51,48 pool=2 guns=1"
+64007,2,plan,current,8705555,line.paid id=6084 name=decereme_06_upgrade epoch=5 units=0
+64007,2,plan,current,8765234,epoch to=6
+64007,2,plan,current,8791739,line.paid id=6088 name=ballistae_upgrade epoch=6 units=0
+64007,2,plan,current,8827649,line.paid id=7063 name=explosive_galleon_upgrade epoch=6 units=0
+64007,2,plan,current,9122111,"army.raid sent=38 enemy=1 town=51,48 pool=2 guns=1"
+64007,2,plan,current,9276011,"army.raid sent=38 enemy=1 town=52,71 pool=2 guns=2"
+64007,2,plan,current,9298583,army.attack id=55 kind=0 mission=2 target=1 size=89 held=0 slots=89 str=131 sea=223 air=0 airslots=0 goal=114 carriers=0
+64007,2,plan,current,9298583,army.attack id=56 kind=0 mission=2 target=1 size=25 held=0 slots=25 str=131 sea=223 air=0 airslots=0 goal=114 carriers=0 navy
+63511,2,plan,previous,1146029,epoch to=1
+63511,2,plan,previous,1632311,"army.raid sent=7 enemy=1 town=-1,-1 pool=3 guns=0"
+63511,2,plan,previous,2711015,"army.raid sent=7 enemy=1 town=-1,-1 pool=3 guns=0"
+63511,2,plan,previous,2782974,epoch to=2
+63511,2,plan,previous,2783541,line.paid id=3051 name=copper_tower_upgrade epoch=2 units=5
+63511,2,plan,previous,2829509,army.attack id=9 kind=0 mission=2 target=1 size=62 held=0 slots=62 str=76 sea=71 air=0 airslots=0 goal=66 carriers=0
+63511,2,plan,previous,2829509,army.attack id=10 kind=0 mission=2 target=1 size=4 held=0 slots=4 str=76 sea=71 air=0 airslots=0 goal=66 carriers=0 navy
+63511,2,plan,previous,3151281,line.paid id=3060 name=simple_bowman_research epoch=2 units=9
+63511,2,plan,previous,3166604,line.paid id=3042 name=super_war_raft_upgrade epoch=2 units=0
+63511,2,plan,previous,3626279,army.attack id=12 kind=0 mission=2 target=1 size=81 held=0 slots=81 str=106 sea=127 air=0 airslots=0 goal=92 carriers=0
+63511,2,plan,previous,3626279,army.attack id=13 kind=0 mission=2 target=1 size=11 held=0 slots=11 str=106 sea=127 air=0 airslots=0 goal=92 carriers=0 navy
+63511,2,plan,previous,3651816,army.march id=12 n=30 at=1
+63511,2,plan,previous,3651816,army.attack id=14 kind=0 mission=2 target=1 size=81 held=0 slots=81 str=106 sea=122 air=0 airslots=0 goal=92 carriers=0
+63511,2,plan,previous,3651816,army.attack id=15 kind=0 mission=2 target=1 size=11 held=0 slots=11 str=106 sea=122 air=0 airslots=0 goal=92 carriers=0 navy
+63511,2,plan,previous,3976653,army.march id=14 n=30 at=1
+63511,2,plan,previous,4062346,epoch to=3
+63511,2,plan,previous,4062459,line.paid id=4061 name=bronze_wall_and_tower_upgrade epoch=3 units=10
+63511,2,plan,previous,4067567,line.paid id=4009 name=fishing_boat_04_upgrade epoch=3 units=12
+63511,2,plan,previous,4072674,line.paid id=4082 name=phalanx_upgrade epoch=3 units=3
+63511,2,plan,previous,4077782,line.paid id=4057 name=super_fire_galley_upgrade epoch=3 units=0
+63511,2,plan,previous,4113534,line.paid id=4083 name=pentakonter_04_upgrade epoch=3 units=0
+63511,2,plan,previous,4188104,army.attack id=21 kind=0 mission=2 target=1 size=110 held=0 slots=110 str=132 sea=46 air=0 airslots=0 goal=115 carriers=0
+63511,2,plan,previous,4188104,army.attack id=22 kind=0 mission=2 target=1 size=5 held=0 slots=5 str=132 sea=46 air=0 airslots=0 goal=115 carriers=0 navy
+63511,2,plan,previous,4369679,line.paid id=4084 name=pentakonter_frig_04_upgrade epoch=3 units=1
+63511,2,plan,previous,4715441,"army.raid sent=14 enemy=1 town=28,43 pool=2 guns=0"
+63511,2,plan,previous,5547527,army.attack id=27 kind=0 mission=2 target=1 size=115 held=0 slots=115 str=134 sea=23 air=0 airslots=0 goal=117 carriers=0
+63511,2,plan,previous,5547527,army.attack id=28 kind=0 mission=2 target=1 size=2 held=0 slots=2 str=134 sea=23 air=0 airslots=0 goal=117 carriers=0 navy
+63511,2,plan,previous,8330039,line.paid id=3080 name=maceman_upgrade epoch=3 units=1
+63511,2,plan,current,1146029,epoch to=1
+63511,2,plan,current,1632311,"army.raid sent=7 enemy=1 town=-1,-1 pool=3 guns=0"
+63511,2,plan,current,2711015,"army.raid sent=7 enemy=1 town=-1,-1 pool=3 guns=0"
+63511,2,plan,current,2782974,epoch to=2
+63511,2,plan,current,2783541,line.paid id=3051 name=copper_tower_upgrade epoch=2 units=5
+63511,2,plan,current,2829509,army.attack id=9 kind=0 mission=2 target=1 size=62 held=0 slots=62 str=76 sea=71 air=0 airslots=0 goal=66 carriers=0
+63511,2,plan,current,2829509,army.attack id=10 kind=0 mission=2 target=1 size=4 held=0 slots=4 str=76 sea=71 air=0 airslots=0 goal=66 carriers=0 navy
+63511,2,plan,current,3151281,line.paid id=3060 name=simple_bowman_research epoch=2 units=9
+63511,2,plan,current,3166604,line.paid id=3042 name=super_war_raft_upgrade epoch=2 units=0
+63511,2,plan,current,3626279,strategy.operation kind=column state=bronze have=51 need=12
+63511,2,plan,current,4103206,epoch to=3
+63511,2,plan,current,4103319,line.paid id=4061 name=bronze_wall_and_tower_upgrade epoch=3 units=10
+63511,2,plan,current,4108427,line.paid id=4082 name=phalanx_upgrade epoch=3 units=17
+63511,2,plan,current,4113534,line.paid id=4009 name=fishing_boat_04_upgrade epoch=3 units=11
+63511,2,plan,current,4139072,line.paid id=4057 name=super_fire_galley_upgrade epoch=3 units=2
+63511,2,plan,current,4142136,army.attack id=13 kind=0 mission=2 target=1 size=94 held=0 slots=94 str=133 sea=190 air=0 airslots=0 goal=116 carriers=0
+63511,2,plan,current,4142136,army.attack id=14 kind=0 mission=2 target=1 size=22 held=0 slots=22 str=133 sea=190 air=0 airslots=0 goal=116 carriers=0 navy
+63511,2,plan,current,4159502,line.paid id=4084 name=pentakonter_frig_04_upgrade epoch=3 units=1
+63511,2,plan,current,5000669,line.paid id=4083 name=pentakonter_04_upgrade epoch=3 units=0
+63511,2,plan,current,5065649,epoch to=4
+63511,2,plan,current,5066333,line.paid id=5084 name=super_pentakonter_frigate_05_upgrade epoch=4 units=1
+63511,2,plan,current,5086853,line.paid id=5082 name=pilum_upgrade epoch=4 units=1
+63511,2,plan,current,5220233,line.paid id=5083 name=trireme_05_upgrade epoch=4 units=0
+63511,2,plan,current,5338223,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=3
+63214,1,plan,previous,1363576,epoch to=1
+63214,1,plan,previous,2123142,"army.raid sent=7 enemy=2 town=-1,-1 pool=8 guns=0"
+63214,1,plan,previous,2741149,"army.raid sent=7 enemy=2 town=70,71 pool=3 guns=0"
+63214,1,plan,previous,2848407,"army.raid sent=7 enemy=2 town=70,71 pool=5 guns=0"
+63214,1,plan,previous,2925019,"army.raid sent=7 enemy=2 town=70,71 pool=5 guns=0"
+63214,1,plan,previous,3110365,epoch to=2
+63214,1,plan,previous,3110932,line.paid id=3051 name=copper_tower_upgrade epoch=2 units=5
+63214,1,plan,previous,3136470,line.paid id=3042 name=super_war_raft_upgrade epoch=2 units=1
+63214,1,plan,previous,3979207,army.attack id=10 kind=0 mission=2 target=2 size=62 held=0 slots=62 str=101 sea=306 air=0 airslots=0 goal=88 carriers=0
+63214,1,plan,previous,3979207,army.attack id=11 kind=0 mission=2 target=2 size=26 held=0 slots=26 str=101 sea=306 air=0 airslots=0 goal=88 carriers=0 navy
+63214,1,plan,previous,3979207,line.paid id=3060 name=simple_bowman_research epoch=2 units=0
+63214,1,plan,previous,4364948,epoch to=3
+63214,1,plan,previous,4365062,line.paid id=4061 name=bronze_wall_and_tower_upgrade epoch=3 units=15
+63214,1,plan,previous,4370192,line.paid id=4084 name=pentakonter_frig_04_upgrade epoch=3 units=0
+63214,1,plan,previous,4385582,line.paid id=4009 name=fishing_boat_04_upgrade epoch=3 units=15
+63214,1,plan,previous,4585652,line.paid id=4082 name=phalanx_upgrade epoch=3 units=20
+63214,1,plan,previous,4816502,line.paid id=4083 name=pentakonter_04_upgrade epoch=3 units=0
+63214,1,plan,previous,5022728,"army.raid sent=35 enemy=2 town=70,71 pool=2 guns=0"
+63214,1,plan,previous,5194070,army.attack id=19 kind=0 mission=2 target=2 size=86 held=0 slots=86 str=138 sea=291 air=0 airslots=0 goal=121 carriers=0
+63214,1,plan,previous,5194070,army.attack id=20 kind=0 mission=2 target=2 size=35 held=0 slots=35 str=138 sea=291 air=0 airslots=0 goal=121 carriers=0 navy
+63214,1,plan,previous,5197148,"army.raid sent=18 enemy=2 town=67,41 pool=2 guns=0"
+63214,1,plan,previous,5279228,"army.raid sent=20 enemy=2 town=67,41 pool=2 guns=0"
+63214,1,plan,previous,5451596,army.march id=19 n=30 at=1
+63214,1,plan,previous,7004960,army.attack id=31 kind=0 mission=2 target=2 size=97 held=0 slots=97 str=146 sea=239 air=0 airslots=0 goal=127 carriers=0
+63214,1,plan,previous,7004960,army.attack id=32 kind=0 mission=2 target=2 size=30 held=0 slots=30 str=146 sea=239 air=0 airslots=0 goal=127 carriers=0 navy
+63214,1,plan,previous,7858592,line.paid id=4057 name=super_fire_galley_upgrade epoch=3 units=1
+63214,1,plan,previous,7909892,line.paid id=3080 name=maceman_upgrade epoch=3 units=1
+63214,1,plan,previous,8104832,line.paid id=4081 name=shortsword_upgrade epoch=3 units=1
+63214,1,plan,current,1363576,epoch to=1
+63214,1,plan,current,2123142,"army.raid sent=7 enemy=2 town=-1,-1 pool=8 guns=0"
+63214,1,plan,current,2741149,"army.raid sent=7 enemy=2 town=70,71 pool=3 guns=0"
+63214,1,plan,current,2848407,"army.raid sent=7 enemy=2 town=70,71 pool=5 guns=0"
+63214,1,plan,current,2925019,"army.raid sent=7 enemy=2 town=70,71 pool=5 guns=0"
+63214,1,plan,current,3110365,epoch to=2
+63214,1,plan,current,3110932,line.paid id=3051 name=copper_tower_upgrade epoch=2 units=5
+63214,1,plan,current,3136470,line.paid id=3042 name=super_war_raft_upgrade epoch=2 units=1
+63214,1,plan,current,3979207,strategy.operation kind=column state=bronze have=25 need=12
+63214,1,plan,current,4117110,strategy.operation kind=column state=bronze have=18 need=12
+63214,1,plan,current,4293128,epoch to=3
+63214,1,plan,current,4293242,line.paid id=4061 name=bronze_wall_and_tower_upgrade epoch=3 units=14
+63214,1,plan,current,4298372,line.paid id=4009 name=fishing_boat_04_upgrade epoch=3 units=14
+63214,1,plan,current,4311710,army.attack id=11 kind=0 mission=2 target=2 size=73 held=0 slots=73 str=107 sea=218 air=0 airslots=0 goal=93 carriers=0
+63214,1,plan,current,4311710,army.attack id=12 kind=0 mission=2 target=2 size=20 held=0 slots=20 str=107 sea=218 air=0 airslots=0 goal=93 carriers=0 navy
+63214,1,plan,current,4313762,line.paid id=4083 name=pentakonter_04_upgrade epoch=3 units=0
+63214,1,plan,current,4344542,line.paid id=4082 name=phalanx_upgrade epoch=3 units=11
+63214,1,plan,current,4349672,line.paid id=4057 name=super_fire_galley_upgrade epoch=3 units=0
+63214,1,plan,current,4467662,line.paid id=4084 name=pentakonter_frig_04_upgrade epoch=3 units=0
+63214,1,plan,current,4473818,"army.raid sent=14 enemy=2 town=70,71 pool=2 guns=0"
+63214,1,plan,current,4632848,"army.raid sent=16 enemy=2 town=70,71 pool=2 guns=0"
+63214,1,plan,current,4771358,"army.raid sent=18 enemy=2 town=70,71 pool=2 guns=0"
+63214,1,plan,current,4879088,"army.raid sent=21 enemy=2 town=70,71 pool=2 guns=0"
+63214,1,plan,current,5048378,"army.raid sent=23 enemy=2 town=70,71 pool=2 guns=0"
+63214,1,plan,current,5135588,"army.raid sent=25 enemy=2 town=70,71 pool=2 guns=0"
+63214,1,plan,current,6041888,epoch to=4
+63214,1,plan,current,6047702,line.paid id=5084 name=super_pentakonter_frigate_05_upgrade epoch=4 units=1
+63214,1,plan,current,6104132,line.paid id=5082 name=pilum_upgrade epoch=4 units=9
+63214,1,plan,current,6186212,line.paid id=5085 name=cataphract_upgrade epoch=4 units=2
+63214,1,plan,current,6330878,"army.raid sent=24 enemy=2 town=70,71 pool=2 guns=2"
+63214,1,plan,current,6594560,army.attack id=27 kind=0 mission=2 target=2 size=77 held=0 slots=77 str=120 sea=274 air=0 airslots=0 goal=105 carriers=0
+63214,1,plan,current,6594560,army.attack id=28 kind=0 mission=2 target=2 size=28 held=0 slots=28 str=120 sea=274 air=0 airslots=0 goal=105 carriers=0 navy
+63214,1,plan,current,7572338,"army.raid sent=27 enemy=2 town=79,42 pool=2 guns=2"
+63214,1,plan,current,7751888,"army.raid sent=19 enemy=2 town=79,42 pool=2 guns=3"
+63214,1,plan,current,7971452,line.paid id=5083 name=trireme_05_upgrade epoch=4 units=0
+63214,1,plan,current,8030960,army.attack id=36 kind=0 mission=2 target=2 size=114 held=0 slots=114 str=142 sea=87 air=0 airslots=0 goal=124 carriers=0
+63214,1,plan,current,8030960,army.attack id=37 kind=0 mission=2 target=2 size=10 held=0 slots=10 str=142 sea=87 air=0 airslots=0 goal=124 carriers=0 navy
+63214,1,plan,current,8031701,epoch to=5
+63214,1,plan,current,8031986,line.paid id=6051 name=middle_wall_and_tower_upgrade epoch=5 units=15
+63214,1,plan,current,8088416,line.paid id=6082 name=pikeman_upgrade epoch=5 units=12
+63214,1,plan,current,8252576,line.paid id=6090 name=trebuchet_upgrade epoch=5 units=2
+64007,2,muster,previous,1178789,epoch to=1
+64007,2,muster,previous,2993403,epoch to=2
+64007,2,muster,previous,2993970,line.paid id=3051 name=copper_tower_upgrade epoch=2 units=6
+64007,2,muster,previous,2999078,line.paid id=3060 name=simple_bowman_research epoch=2 units=12
+64007,2,muster,previous,3019508,line.paid id=3042 name=super_war_raft_upgrade epoch=2 units=0
+64007,2,muster,previous,3228915,line.paid id=3080 name=maceman_upgrade epoch=2 units=1
+64007,2,muster,previous,3329022,"army.push sent=41 enemy=1 at=32,47 town=true own=49203 army=1950 towers=0 cit=104/12 epoch=2/2 guns=0"
+64007,2,muster,previous,3620150,"army.raid sent=38 enemy=1 town=37,47 pool=2 guns=0"
+64007,2,muster,previous,3693698,army.attack id=7 kind=0 mission=2 target=1 size=84 held=0 slots=84 str=100 sea=53 air=0 airslots=0 goal=88 carriers=0
+64007,2,muster,previous,3693698,army.attack id=8 kind=0 mission=2 target=1 size=4 held=0 slots=4 str=100 sea=53 air=0 airslots=0 goal=88 carriers=0 navy
+64007,2,muster,previous,3801977,army.march id=7 n=30 at=1
+64007,2,muster,previous,3857138,army.attack id=9 kind=0 mission=2 target=1 size=90 held=0 slots=90 str=108 sea=45 air=0 airslots=0 goal=94 carriers=0
+64007,2,muster,previous,3857138,army.attack id=10 kind=0 mission=2 target=1 size=4 held=0 slots=4 str=108 sea=45 air=0 airslots=0 goal=94 carriers=0 navy
+64007,2,muster,previous,3860202,army.march id=9 n=44 at=1
+64007,2,muster,previous,4197197,epoch to=3
+64007,2,muster,previous,4197311,line.paid id=4061 name=bronze_wall_and_tower_upgrade epoch=3 units=10
+64007,2,muster,previous,4202441,line.paid id=4009 name=fishing_boat_04_upgrade epoch=3 units=12
+64007,2,muster,previous,4207571,line.paid id=4083 name=pentakonter_04_upgrade epoch=3 units=1
+64007,2,muster,previous,4212701,line.paid id=4082 name=phalanx_upgrade epoch=3 units=0
+64007,2,muster,previous,4217831,line.paid id=4084 name=pentakonter_frig_04_upgrade epoch=3 units=0
+64007,2,muster,previous,4440473,army.attack id=12 kind=0 mission=2 target=1 size=59 held=0 slots=59 str=118 sea=430 air=0 airslots=0 goal=103 carriers=0
+64007,2,muster,previous,4440473,army.attack id=13 kind=0 mission=2 target=1 size=44 held=0 slots=44 str=118 sea=430 air=0 airslots=0 goal=103 carriers=0 navy
+64007,2,muster,previous,4828301,"army.raid sent=14 enemy=1 town=37,47 pool=2 guns=0"
+64007,2,muster,previous,5007851,"army.raid sent=15 enemy=1 town=37,47 pool=2 guns=0"
+64007,2,muster,previous,5461343,army.attack id=19 kind=0 mission=2 target=1 size=83 held=0 slots=83 str=120 sea=214 air=0 airslots=0 goal=105 carriers=0
+64007,2,muster,previous,5461343,army.attack id=20 kind=0 mission=2 target=1 size=22 held=0 slots=22 str=120 sea=214 air=0 airslots=0 goal=105 carriers=0 navy
+64007,2,muster,previous,5973317,army.march id=19 n=30 at=1
+64007,2,muster,previous,5983919,epoch to=4
+64007,2,muster,previous,6005123,line.paid id=5084 name=super_pentakonter_frigate_05_upgrade epoch=4 units=1
+64007,2,muster,previous,6020513,line.paid id=5083 name=trireme_05_upgrade epoch=4 units=1
+64007,2,muster,previous,6046163,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=5
+64007,2,muster,previous,6312923,army.attack id=21 kind=0 mission=2 target=1 size=89 held=0 slots=89 str=134 sea=242 air=0 airslots=0 goal=117 carriers=0
+64007,2,muster,previous,6312923,army.attack id=22 kind=0 mission=2 target=1 size=28 held=0 slots=28 str=134 sea=242 air=0 airslots=0 goal=117 carriers=0 navy
+64007,2,muster,previous,8836883,line.paid id=4057 name=super_fire_galley_upgrade epoch=4 units=0
+64007,2,muster,current,1178789,epoch to=1
+64007,2,muster,current,2993403,epoch to=2
+64007,2,muster,current,2993970,line.paid id=3051 name=copper_tower_upgrade epoch=2 units=6
+64007,2,muster,current,2999078,line.paid id=3060 name=simple_bowman_research epoch=2 units=12
+64007,2,muster,current,3019508,line.paid id=3042 name=super_war_raft_upgrade epoch=2 units=0
+64007,2,muster,current,3228915,line.paid id=3080 name=maceman_upgrade epoch=2 units=1
+64007,2,muster,current,3329022,"army.push sent=41 enemy=1 at=32,47 town=true own=49203 army=1950 towers=0 cit=104/12 epoch=2/2 guns=0"
+64007,2,muster,current,3620150,"army.raid sent=38 enemy=1 town=37,47 pool=2 guns=0"
+64007,2,muster,current,3693698,army.attack id=7 kind=0 mission=2 target=1 size=84 held=0 slots=84 str=100 sea=53 air=0 airslots=0 goal=88 carriers=0
+64007,2,muster,current,3693698,army.attack id=8 kind=0 mission=2 target=1 size=4 held=0 slots=4 str=100 sea=53 air=0 airslots=0 goal=88 carriers=0 navy
+64007,2,muster,current,3801977,column.slow id=7 enemy=1 age=3 n=30
+64007,2,muster,current,3855095,"army.raid sent=38 enemy=1 town=37,47 pool=2 guns=0"
+64007,2,muster,current,4090040,"army.raid sent=32 enemy=1 town=37,47 pool=2 guns=0"
+64007,2,muster,current,4197197,epoch to=3
+64007,2,muster,current,4197311,line.paid id=4061 name=bronze_wall_and_tower_upgrade epoch=3 units=10
+64007,2,muster,current,4202441,line.paid id=4082 name=phalanx_upgrade epoch=3 units=13
+64007,2,muster,current,4212701,line.paid id=4009 name=fishing_boat_04_upgrade epoch=3 units=12
+64007,2,muster,current,4222961,line.paid id=4083 name=pentakonter_04_upgrade epoch=3 units=1
+64007,2,muster,current,4258871,line.paid id=4084 name=pentakonter_frig_04_upgrade epoch=3 units=0
+64007,2,muster,current,4301963,army.attack id=13 kind=0 mission=2 target=1 size=47 held=0 slots=47 str=105 sea=491 air=0 airslots=0 goal=92 carriers=0
+64007,2,muster,current,4301963,army.attack id=14 kind=0 mission=2 target=1 size=45 held=0 slots=45 str=105 sea=491 air=0 airslots=0 goal=92 carriers=0 navy
+64007,2,muster,current,4305041,"army.raid sent=19 enemy=1 town=37,47 pool=2 guns=0"
+64007,2,muster,current,4443551,"army.raid sent=22 enemy=1 town=52,32 pool=2 guns=0"
+64007,2,muster,current,4566671,"army.raid sent=22 enemy=1 town=52,32 pool=2 guns=0"
+64007,2,muster,current,4571801,line.paid id=4081 name=shortsword_upgrade epoch=3 units=6
+64007,2,muster,current,4705181,"army.raid sent=22 enemy=1 town=52,32 pool=2 guns=0"
+64007,2,muster,current,4903199,army.march id=13 n=30 at=1
+64007,2,muster,current,4979123,army.attack id=19 kind=0 mission=2 target=1 size=89 held=0 slots=89 str=135 sea=247 air=0 airslots=0 goal=118 carriers=0
+64007,2,muster,current,4979123,army.attack id=20 kind=0 mission=2 target=1 size=29 held=0 slots=29 str=135 sea=247 air=0 airslots=0 goal=118 carriers=0 navy
+64007,2,muster,current,5007851,"army.raid sent=14 enemy=1 town=52,32 pool=2 guns=0"
+64007,2,muster,current,5120711,"army.raid sent=14 enemy=1 town=52,32 pool=2 guns=0"
+64007,2,muster,current,5274611,"army.raid sent=14 enemy=1 town=52,32 pool=2 guns=0"
+64007,2,muster,current,5423381,"army.raid sent=14 enemy=1 town=52,32 pool=2 guns=0"
+64007,2,muster,current,5658677,epoch to=4
+64007,2,muster,current,5659361,line.paid id=5082 name=pilum_upgrade epoch=4 units=2
+64007,2,muster,current,5741441,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=6
+64007,2,muster,current,5767091,line.paid id=5085 name=cataphract_upgrade epoch=4 units=3
+64007,2,muster,current,5803001,line.paid id=5083 name=trireme_05_upgrade epoch=4 units=0
+64007,2,muster,current,5951771,line.paid id=5084 name=super_pentakonter_frigate_05_upgrade epoch=4 units=0
+64007,2,muster,current,6441173,army.march id=19 n=46 at=1
+64007,2,muster,current,6908003,army.attack id=28 kind=0 mission=2 target=1 size=102 held=0 slots=102 str=137 sea=146 air=0 airslots=0 goal=119 carriers=0
+64007,2,muster,current,6908003,army.attack id=29 kind=0 mission=2 target=1 size=17 held=0 slots=17 str=137 sea=146 air=0 airslots=0 goal=119 carriers=0 navy
+64007,2,muster,current,7603631,"army.raid sent=14 enemy=1 town=51,48 pool=2 guns=0"
+64007,2,muster,current,7656983,army.attack id=33 kind=0 mission=2 target=1 size=102 held=0 slots=102 str=123 sea=56 air=0 airslots=0 goal=107 carriers=0
+64007,2,muster,current,7656983,army.attack id=34 kind=0 mission=2 target=1 size=5 held=0 slots=5 str=123 sea=56 air=0 airslots=0 goal=107 carriers=0 navy
+64007,2,muster,current,7716491,"army.raid sent=20 enemy=1 town=51,48 pool=2 guns=0"
+64007,2,muster,current,8060201,line.paid id=4057 name=super_fire_galley_upgrade epoch=4 units=0
+64007,2,muster,current,8759933,army.attack id=42 kind=0 mission=2 target=1 size=78 held=0 slots=78 str=107 sea=172 air=0 airslots=0 goal=93 carriers=0
+64007,2,muster,current,8759933,army.attack id=43 kind=0 mission=2 target=1 size=15 held=0 slots=15 str=107 sea=172 air=0 airslots=0 goal=93 carriers=0 navy
+64007,2,muster,current,9132371,line.paid id=5050 name=fire_trireme_upgrade epoch=4 units=0
+64009,2,muster,previous,1137839,epoch to=1
+64009,2,muster,previous,1744923,"army.raid sent=7 enemy=1 town=-1,-1 pool=5 guns=0"
+64009,2,muster,previous,1959911,"army.raid sent=7 enemy=1 town=-1,-1 pool=11 guns=0"
+64009,2,muster,previous,2149190,"army.raid sent=7 enemy=1 town=82,46 pool=9 guns=0"
+64009,2,muster,previous,2343275,"army.raid sent=14 enemy=1 town=82,46 pool=2 guns=0"
+64009,2,muster,previous,2435210,"army.raid sent=7 enemy=1 town=82,46 pool=7 guns=0"
+64009,2,muster,previous,2756415,epoch to=2
+64009,2,muster,previous,2756982,line.paid id=3051 name=copper_tower_upgrade epoch=2 units=5
+64009,2,muster,previous,2762090,line.paid id=3060 name=simple_bowman_research epoch=2 units=2
+64009,2,muster,previous,2797842,line.paid id=3080 name=maceman_upgrade epoch=2 units=2
+64009,2,muster,previous,2843810,line.paid id=3042 name=super_war_raft_upgrade epoch=2 units=0
+64009,2,muster,previous,3032787,army.attack id=17 kind=0 mission=2 target=1 size=39 held=0 slots=39 str=65 sea=317 air=0 airslots=0 goal=57 carriers=0
+64009,2,muster,previous,3032787,army.attack id=18 kind=0 mission=2 target=1 size=18 held=0 slots=18 str=65 sea=317 air=0 airslots=0 goal=57 carriers=0 navy
+64009,2,muster,previous,3202356,"army.push sent=20 enemy=1 at=64,35 town=true own=23625 army=11560 towers=0 cit=118/22 epoch=2/2 guns=0"
+64009,2,muster,previous,3796869,"army.push sent=28 enemy=1 at=70,49 town=true own=31449 army=7635 towers=9384 cit=142/22 epoch=2/2 guns=0"
+64009,2,muster,previous,3967460,"army.raid sent=22 enemy=1 town=71,54 pool=2 guns=0"
+64009,2,muster,previous,4044072,"army.raid sent=23 enemy=1 town=71,54 pool=2 guns=0"
+64009,2,muster,previous,4095147,army.march id=17 n=26 at=1
+64009,2,muster,previous,4146222,"army.raid sent=17 enemy=1 town=71,54 pool=23 guns=0"
+64009,2,muster,previous,4269131,"army.raid sent=17 enemy=1 town=71,54 pool=23 guns=0"
+64009,2,muster,previous,4626065,epoch to=3
+64009,2,muster,previous,4626179,line.paid id=4061 name=bronze_wall_and_tower_upgrade epoch=3 units=21
+64009,2,muster,previous,4628231,army.attack id=32 kind=0 mission=2 target=1 size=77 held=0 slots=77 str=108 sea=187 air=0 airslots=0 goal=94 carriers=0
+64009,2,muster,previous,4628231,army.attack id=33 kind=0 mission=2 target=1 size=17 held=0 slots=17 str=108 sea=187 air=0 airslots=0 goal=94 carriers=0 navy
+64009,2,muster,previous,4631309,line.paid id=4009 name=fishing_boat_04_upgrade epoch=3 units=16
+64009,2,muster,previous,4651829,line.paid id=4057 name=super_fire_galley_upgrade epoch=3 units=0
+64009,2,muster,previous,4677479,line.paid id=4084 name=pentakonter_frig_04_upgrade epoch=3 units=0
+64009,2,muster,previous,4708259,line.paid id=4082 name=phalanx_upgrade epoch=3 units=5
+64009,2,muster,previous,4730831,"army.raid sent=26 enemy=1 town=71,54 pool=2 guns=0"
+64009,2,muster,previous,4733909,line.paid id=4081 name=shortsword_upgrade epoch=3 units=2
+64009,2,muster,previous,4941161,"army.raid sent=32 enemy=1 town=71,54 pool=2 guns=0"
+64009,2,muster,previous,5048891,"army.raid sent=26 enemy=1 town=71,54 pool=2 guns=0"
+64009,2,muster,previous,5151491,"army.raid sent=15 enemy=1 town=71,54 pool=2 guns=0"
+64009,2,muster,previous,5280767,army.march id=32 n=30 at=1
+64009,2,muster,previous,5551631,army.attack id=39 kind=0 mission=2 target=1 size=75 held=0 slots=75 str=105 sea=189 air=0 airslots=0 goal=92 carriers=0
+64009,2,muster,previous,5551631,army.attack id=40 kind=0 mission=2 target=1 size=17 held=0 slots=17 str=105 sea=189 air=0 airslots=0 goal=92 carriers=0 navy
+64009,2,muster,previous,5638841,"army.raid sent=14 enemy=1 town=62,42 pool=2 guns=0"
+64009,2,muster,previous,5838911,"army.raid sent=15 enemy=1 town=62,42 pool=2 guns=0"
+64009,2,muster,previous,5956901,"army.raid sent=14 enemy=1 town=62,42 pool=2 guns=0"
+64009,2,muster,previous,5994179,epoch to=4
+64009,2,muster,previous,5994863,line.paid id=5050 name=fire_trireme_upgrade epoch=4 units=0
+64009,2,muster,previous,6005123,line.paid id=5084 name=super_pentakonter_frigate_05_upgrade epoch=4 units=0
+64009,2,muster,previous,6030773,line.paid id=5082 name=pilum_upgrade epoch=4 units=1
+64009,2,muster,previous,6159023,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=4
+64009,2,muster,previous,7234271,army.attack id=52 kind=0 mission=2 target=1 size=106 held=0 slots=106 str=127 sea=48 air=0 airslots=0 goal=111 carriers=0
+64009,2,muster,previous,7234271,army.attack id=53 kind=0 mission=2 target=1 size=5 held=0 slots=5 str=127 sea=48 air=0 airslots=0 goal=111 carriers=0 navy
+64009,2,muster,current,1137839,epoch to=1
+64009,2,muster,current,1744923,"army.raid sent=7 enemy=1 town=-1,-1 pool=5 guns=0"
+64009,2,muster,current,1959911,"army.raid sent=7 enemy=1 town=-1,-1 pool=11 guns=0"
+64009,2,muster,current,2149190,"army.raid sent=7 enemy=1 town=82,46 pool=9 guns=0"
+64009,2,muster,current,2343275,"army.raid sent=14 enemy=1 town=82,46 pool=2 guns=0"
+64009,2,muster,current,2435210,"army.raid sent=7 enemy=1 town=82,46 pool=7 guns=0"
+64009,2,muster,current,2756415,epoch to=2
+64009,2,muster,current,2756982,line.paid id=3051 name=copper_tower_upgrade epoch=2 units=5
+64009,2,muster,current,2762090,line.paid id=3060 name=simple_bowman_research epoch=2 units=2
+64009,2,muster,current,2797842,line.paid id=3080 name=maceman_upgrade epoch=2 units=2
+64009,2,muster,current,2843810,line.paid id=3042 name=super_war_raft_upgrade epoch=2 units=0
+64009,2,muster,current,3032787,army.attack id=17 kind=0 mission=2 target=1 size=39 held=0 slots=39 str=65 sea=317 air=0 airslots=0 goal=57 carriers=0
+64009,2,muster,current,3032787,army.attack id=18 kind=0 mission=2 target=1 size=18 held=0 slots=18 str=65 sea=317 air=0 airslots=0 goal=57 carriers=0 navy
+64009,2,muster,current,3202356,"army.push sent=20 enemy=1 at=64,35 town=true own=23625 army=11560 towers=0 cit=118/22 epoch=2/2 guns=0"
+64009,2,muster,current,3796869,"army.push sent=28 enemy=1 at=70,49 town=true own=31449 army=7635 towers=9384 cit=142/22 epoch=2/2 guns=0"
+64009,2,muster,current,3967460,"army.raid sent=22 enemy=1 town=71,54 pool=2 guns=0"
+64009,2,muster,current,4044072,"army.raid sent=23 enemy=1 town=71,54 pool=2 guns=0"
+64009,2,muster,current,4095147,column.slow id=17 enemy=1 age=3 n=26
+64009,2,muster,current,4146222,"army.raid sent=38 enemy=1 town=71,54 pool=2 guns=0"
+64009,2,muster,current,4325561,"army.raid sent=22 enemy=1 town=71,54 pool=2 guns=0"
+64009,2,muster,current,4515371,"army.raid sent=21 enemy=1 town=71,54 pool=2 guns=0"
+64009,2,muster,current,4572713,epoch to=3
+64009,2,muster,current,4572827,line.paid id=4061 name=bronze_wall_and_tower_upgrade epoch=3 units=21
+64009,2,muster,current,4577957,line.paid id=4009 name=fishing_boat_04_upgrade epoch=3 units=16
+64009,2,muster,current,4598477,line.paid id=4082 name=phalanx_upgrade epoch=3 units=6
+64009,2,muster,current,4634387,line.paid id=4057 name=super_fire_galley_upgrade epoch=3 units=0
+64009,2,muster,current,4649777,line.paid id=4084 name=pentakonter_frig_04_upgrade epoch=3 units=0
+64009,2,muster,current,4653881,"army.raid sent=25 enemy=1 town=71,54 pool=2 guns=0"
+64009,2,muster,current,4828301,army.attack id=37 kind=0 mission=2 target=1 size=68 held=0 slots=68 str=106 sea=269 air=0 airslots=0 goal=92 carriers=0
+64009,2,muster,current,4828301,army.attack id=38 kind=0 mission=2 target=1 size=24 held=0 slots=24 str=106 sea=269 air=0 airslots=0 goal=92 carriers=0 navy
+64009,2,muster,current,4834457,line.paid id=4083 name=pentakonter_04_upgrade epoch=3 units=0
+64009,2,muster,current,4838561,"army.raid sent=27 enemy=1 town=71,54 pool=2 guns=0"
+64009,2,muster,current,5048891,"army.raid sent=26 enemy=1 town=71,54 pool=2 guns=0"
+64009,2,muster,current,5207921,"army.raid sent=24 enemy=1 town=71,54 pool=2 guns=0"
+64009,2,muster,current,7115597,epoch to=4
+64009,2,muster,current,7126541,line.paid id=5050 name=fire_trireme_upgrade epoch=4 units=0
+63511,2,muster,previous,1146029,epoch to=1
+63511,2,muster,previous,1632311,"army.raid sent=7 enemy=1 town=-1,-1 pool=3 guns=0"
+63511,2,muster,previous,2711015,"army.raid sent=7 enemy=1 town=-1,-1 pool=3 guns=0"
+63511,2,muster,previous,2782974,epoch to=2
+63511,2,muster,previous,2783541,line.paid id=3051 name=copper_tower_upgrade epoch=2 units=5
+63511,2,muster,previous,2829509,army.attack id=9 kind=0 mission=2 target=1 size=62 held=0 slots=62 str=76 sea=71 air=0 airslots=0 goal=66 carriers=0
+63511,2,muster,previous,2829509,army.attack id=10 kind=0 mission=2 target=1 size=4 held=0 slots=4 str=76 sea=71 air=0 airslots=0 goal=66 carriers=0 navy
+63511,2,muster,previous,3151281,line.paid id=3060 name=simple_bowman_research epoch=2 units=9
+63511,2,muster,previous,3166604,line.paid id=3042 name=super_war_raft_upgrade epoch=2 units=0
+63511,2,muster,previous,3626279,army.attack id=12 kind=0 mission=2 target=1 size=81 held=0 slots=81 str=106 sea=127 air=0 airslots=0 goal=92 carriers=0
+63511,2,muster,previous,3626279,army.attack id=13 kind=0 mission=2 target=1 size=11 held=0 slots=11 str=106 sea=127 air=0 airslots=0 goal=92 carriers=0 navy
+63511,2,muster,previous,3651816,army.march id=12 n=30 at=1
+63511,2,muster,previous,3651816,army.attack id=14 kind=0 mission=2 target=1 size=81 held=0 slots=81 str=106 sea=122 air=0 airslots=0 goal=92 carriers=0
+63511,2,muster,previous,3651816,army.attack id=15 kind=0 mission=2 target=1 size=11 held=0 slots=11 str=106 sea=122 air=0 airslots=0 goal=92 carriers=0 navy
+63511,2,muster,previous,3976653,army.march id=14 n=30 at=1
+63511,2,muster,previous,4062346,epoch to=3
+63511,2,muster,previous,4062459,line.paid id=4061 name=bronze_wall_and_tower_upgrade epoch=3 units=10
+63511,2,muster,previous,4067567,line.paid id=4009 name=fishing_boat_04_upgrade epoch=3 units=12
+63511,2,muster,previous,4072674,line.paid id=4082 name=phalanx_upgrade epoch=3 units=3
+63511,2,muster,previous,4077782,line.paid id=4057 name=super_fire_galley_upgrade epoch=3 units=0
+63511,2,muster,previous,4113534,line.paid id=4083 name=pentakonter_04_upgrade epoch=3 units=0
+63511,2,muster,previous,4188104,army.attack id=21 kind=0 mission=2 target=1 size=110 held=0 slots=110 str=132 sea=46 air=0 airslots=0 goal=115 carriers=0
+63511,2,muster,previous,4188104,army.attack id=22 kind=0 mission=2 target=1 size=5 held=0 slots=5 str=132 sea=46 air=0 airslots=0 goal=115 carriers=0 navy
+63511,2,muster,previous,4369679,line.paid id=4084 name=pentakonter_frig_04_upgrade epoch=3 units=1
+63511,2,muster,previous,4715441,"army.raid sent=14 enemy=1 town=28,43 pool=2 guns=0"
+63511,2,muster,previous,5547527,army.attack id=27 kind=0 mission=2 target=1 size=115 held=0 slots=115 str=134 sea=23 air=0 airslots=0 goal=117 carriers=0
+63511,2,muster,previous,5547527,army.attack id=28 kind=0 mission=2 target=1 size=2 held=0 slots=2 str=134 sea=23 air=0 airslots=0 goal=117 carriers=0 navy
+63511,2,muster,previous,8330039,line.paid id=3080 name=maceman_upgrade epoch=3 units=1
+63511,2,muster,current,1146029,epoch to=1
+63511,2,muster,current,1632311,"army.raid sent=7 enemy=1 town=-1,-1 pool=3 guns=0"
+63511,2,muster,current,2711015,"army.raid sent=7 enemy=1 town=-1,-1 pool=3 guns=0"
+63511,2,muster,current,2782974,epoch to=2
+63511,2,muster,current,2783541,line.paid id=3051 name=copper_tower_upgrade epoch=2 units=5
+63511,2,muster,current,2829509,army.attack id=9 kind=0 mission=2 target=1 size=62 held=0 slots=62 str=76 sea=71 air=0 airslots=0 goal=66 carriers=0
+63511,2,muster,current,2829509,army.attack id=10 kind=0 mission=2 target=1 size=4 held=0 slots=4 str=76 sea=71 air=0 airslots=0 goal=66 carriers=0 navy
+63511,2,muster,current,3151281,line.paid id=3060 name=simple_bowman_research epoch=2 units=9
+63511,2,muster,current,3166604,line.paid id=3042 name=super_war_raft_upgrade epoch=2 units=0
+63511,2,muster,current,3626279,army.attack id=12 kind=0 mission=2 target=1 size=81 held=0 slots=81 str=106 sea=127 air=0 airslots=0 goal=92 carriers=0
+63511,2,muster,current,3626279,army.attack id=13 kind=0 mission=2 target=1 size=11 held=0 slots=11 str=106 sea=127 air=0 airslots=0 goal=92 carriers=0 navy
+63511,2,muster,current,3651816,column.slow id=12 enemy=1 age=3 n=30
+63511,2,muster,current,3941922,"army.raid sent=14 enemy=1 town=25,66 pool=2 guns=0"
+63511,2,muster,current,4111378,epoch to=3
+63511,2,muster,current,4111491,line.paid id=4061 name=bronze_wall_and_tower_upgrade epoch=3 units=10
+63511,2,muster,current,4116599,line.paid id=4082 name=phalanx_upgrade epoch=3 units=14
+63511,2,muster,current,4121706,line.paid id=4083 name=pentakonter_04_upgrade epoch=3 units=0
+63511,2,muster,current,4162566,line.paid id=4009 name=fishing_boat_04_upgrade epoch=3 units=10
+63511,2,muster,current,4208597,line.paid id=4057 name=super_fire_galley_upgrade epoch=3 units=2
+63511,2,muster,current,4393277,army.attack id=19 kind=0 mission=2 target=1 size=108 held=0 slots=108 str=143 sea=139 air=0 airslots=0 goal=125 carriers=0
+63511,2,muster,current,4393277,army.attack id=20 kind=0 mission=2 target=1 size=17 held=0 slots=17 str=143 sea=139 air=0 airslots=0 goal=125 carriers=0 navy
+63511,2,muster,current,5280767,line.paid id=4084 name=pentakonter_frig_04_upgrade epoch=3 units=0
+63511,2,muster,current,6199037,line.paid id=3080 name=maceman_upgrade epoch=3 units=1
+63511,2,muster,current,6322157,line.paid id=4081 name=shortsword_upgrade epoch=3 units=1
+62207,2,muster,previous,1205407,epoch to=1
+62207,2,muster,previous,2067404,"army.raid sent=7 enemy=1 town=-1,-1 pool=13 guns=0"
+62207,2,muster,previous,2200265,"army.raid sent=7 enemy=1 town=-1,-1 pool=13 guns=0"
+62207,2,muster,previous,2322845,"army.raid sent=18 enemy=1 town=52,28 pool=2 guns=0"
+62207,2,muster,previous,2773780,epoch to=2
+62207,2,muster,previous,2774348,line.paid id=3051 name=copper_tower_upgrade epoch=2 units=5
+62207,2,muster,previous,2779455,line.paid id=3060 name=simple_bowman_research epoch=2 units=4
+62207,2,muster,previous,2789670,line.paid id=3042 name=super_war_raft_upgrade epoch=2 units=0
+62207,2,muster,previous,3377033,army.attack id=18 kind=0 mission=2 target=1 size=43 held=0 slots=43 str=82 sea=404 air=0 airslots=0 goal=71 carriers=0
+62207,2,muster,previous,3377033,army.attack id=19 kind=0 mission=2 target=1 size=28 held=0 slots=28 str=82 sea=404 air=0 airslots=0 goal=71 carriers=0 navy
+62207,2,muster,previous,3428108,"army.push sent=20 enemy=1 at=58,35 town=true own=33117 army=589 towers=0 cit=124/18 epoch=2/2 guns=0"
+62207,2,muster,previous,3979718,army.march id=18 n=29 at=1
+62207,2,muster,previous,4394189,epoch to=3
+62207,2,muster,previous,4394303,line.paid id=4009 name=fishing_boat_04_upgrade epoch=3 units=21
+62207,2,muster,previous,4440473,line.paid id=4057 name=super_fire_galley_upgrade epoch=3 units=0
+62207,2,muster,previous,4445603,line.paid id=4061 name=bronze_wall_and_tower_upgrade epoch=3 units=8
+62207,2,muster,previous,4496903,line.paid id=4082 name=phalanx_upgrade epoch=3 units=2
+62207,2,muster,previous,4507163,line.paid id=4084 name=pentakonter_frig_04_upgrade epoch=3 units=0
+62207,2,muster,current,1205407,epoch to=1
+62207,2,muster,current,2067404,"army.raid sent=7 enemy=1 town=-1,-1 pool=13 guns=0"
+62207,2,muster,current,2200265,"army.raid sent=7 enemy=1 town=-1,-1 pool=13 guns=0"
+62207,2,muster,current,2322845,"army.raid sent=18 enemy=1 town=52,28 pool=2 guns=0"
+62207,2,muster,current,2773780,epoch to=2
+62207,2,muster,current,2774348,line.paid id=3051 name=copper_tower_upgrade epoch=2 units=5
+62207,2,muster,current,2779455,line.paid id=3060 name=simple_bowman_research epoch=2 units=4
+62207,2,muster,current,2789670,line.paid id=3042 name=super_war_raft_upgrade epoch=2 units=0
+62207,2,muster,current,3377033,army.attack id=18 kind=0 mission=2 target=1 size=43 held=0 slots=43 str=82 sea=404 air=0 airslots=0 goal=71 carriers=0
+62207,2,muster,current,3377033,army.attack id=19 kind=0 mission=2 target=1 size=28 held=0 slots=28 str=82 sea=404 air=0 airslots=0 goal=71 carriers=0 navy
+62207,2,muster,current,3428108,"army.push sent=20 enemy=1 at=58,35 town=true own=33117 army=589 towers=0 cit=124/18 epoch=2/2 guns=0"
+62207,2,muster,current,3979718,column.slow id=18 enemy=1 age=3 n=29
+62207,2,muster,current,4345967,epoch to=3
+62207,2,muster,current,4346081,line.paid id=4009 name=fishing_boat_04_upgrade epoch=3 units=22
+62207,2,muster,current,4387121,line.paid id=4057 name=super_fire_galley_upgrade epoch=3 units=0
+62207,2,muster,current,4402511,line.paid id=4061 name=bronze_wall_and_tower_upgrade epoch=3 units=8
+62207,2,muster,current,4428161,line.paid id=4084 name=pentakonter_frig_04_upgrade epoch=3 units=0
+62207,2,muster,current,6097463,army.attack id=39 kind=0 mission=2 target=1 size=121 held=0 slots=121 str=147 sea=57 air=0 airslots=0 goal=128 carriers=0
+62207,2,muster,current,6097463,army.attack id=40 kind=0 mission=2 target=1 size=7 held=0 slots=7 str=147 sea=57 air=0 airslots=0 goal=128 carriers=0 navy
+62207,2,muster,current,6213401,line.paid id=4082 name=phalanx_upgrade epoch=3 units=0
+64007,2,recover,previous,1178789,epoch to=1
+64007,2,recover,previous,2993403,epoch to=2
+64007,2,recover,previous,2993970,line.paid id=3051 name=copper_tower_upgrade epoch=2 units=6
+64007,2,recover,previous,2999078,line.paid id=3060 name=simple_bowman_research epoch=2 units=12
+64007,2,recover,previous,3019508,line.paid id=3042 name=super_war_raft_upgrade epoch=2 units=0
+64007,2,recover,previous,3228915,line.paid id=3080 name=maceman_upgrade epoch=2 units=1
+64007,2,recover,previous,3329022,"army.push sent=41 enemy=1 at=32,47 town=true own=49203 army=1950 towers=0 cit=104/12 epoch=2/2 guns=0"
+64007,2,recover,previous,3620150,"army.raid sent=38 enemy=1 town=37,47 pool=2 guns=0"
+64007,2,recover,previous,3693698,army.attack id=7 kind=0 mission=2 target=1 size=84 held=0 slots=84 str=100 sea=53 air=0 airslots=0 goal=88 carriers=0
+64007,2,recover,previous,3693698,army.attack id=8 kind=0 mission=2 target=1 size=4 held=0 slots=4 str=100 sea=53 air=0 airslots=0 goal=88 carriers=0 navy
+64007,2,recover,previous,3801977,army.march id=7 n=30 at=1
+64007,2,recover,previous,3857138,army.attack id=9 kind=0 mission=2 target=1 size=90 held=0 slots=90 str=108 sea=45 air=0 airslots=0 goal=94 carriers=0
+64007,2,recover,previous,3857138,army.attack id=10 kind=0 mission=2 target=1 size=4 held=0 slots=4 str=108 sea=45 air=0 airslots=0 goal=94 carriers=0 navy
+64007,2,recover,previous,3860202,army.march id=9 n=44 at=1
+64007,2,recover,previous,4197197,epoch to=3
+64007,2,recover,previous,4197311,line.paid id=4061 name=bronze_wall_and_tower_upgrade epoch=3 units=10
+64007,2,recover,previous,4202441,line.paid id=4009 name=fishing_boat_04_upgrade epoch=3 units=12
+64007,2,recover,previous,4207571,line.paid id=4083 name=pentakonter_04_upgrade epoch=3 units=1
+64007,2,recover,previous,4212701,line.paid id=4082 name=phalanx_upgrade epoch=3 units=0
+64007,2,recover,previous,4217831,line.paid id=4084 name=pentakonter_frig_04_upgrade epoch=3 units=0
+64007,2,recover,previous,4440473,army.attack id=12 kind=0 mission=2 target=1 size=59 held=0 slots=59 str=118 sea=430 air=0 airslots=0 goal=103 carriers=0
+64007,2,recover,previous,4440473,army.attack id=13 kind=0 mission=2 target=1 size=44 held=0 slots=44 str=118 sea=430 air=0 airslots=0 goal=103 carriers=0 navy
+64007,2,recover,previous,4828301,"army.raid sent=14 enemy=1 town=37,47 pool=2 guns=0"
+64007,2,recover,previous,5007851,"army.raid sent=15 enemy=1 town=37,47 pool=2 guns=0"
+64007,2,recover,previous,5461343,army.attack id=19 kind=0 mission=2 target=1 size=83 held=0 slots=83 str=120 sea=214 air=0 airslots=0 goal=105 carriers=0
+64007,2,recover,previous,5461343,army.attack id=20 kind=0 mission=2 target=1 size=22 held=0 slots=22 str=120 sea=214 air=0 airslots=0 goal=105 carriers=0 navy
+64007,2,recover,previous,5973317,army.march id=19 n=30 at=1
+64007,2,recover,previous,5983919,epoch to=4
+64007,2,recover,previous,6005123,line.paid id=5084 name=super_pentakonter_frigate_05_upgrade epoch=4 units=1
+64007,2,recover,previous,6020513,line.paid id=5083 name=trireme_05_upgrade epoch=4 units=1
+64007,2,recover,previous,6046163,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=5
+64007,2,recover,previous,6312923,army.attack id=21 kind=0 mission=2 target=1 size=89 held=0 slots=89 str=134 sea=242 air=0 airslots=0 goal=117 carriers=0
+64007,2,recover,previous,6312923,army.attack id=22 kind=0 mission=2 target=1 size=28 held=0 slots=28 str=134 sea=242 air=0 airslots=0 goal=117 carriers=0 navy
+64007,2,recover,previous,8836883,line.paid id=4057 name=super_fire_galley_upgrade epoch=4 units=0
+64007,2,recover,current,1178789,epoch to=1
+64007,2,recover,current,2993403,epoch to=2
+64007,2,recover,current,2993970,line.paid id=3051 name=copper_tower_upgrade epoch=2 units=6
+64007,2,recover,current,2999078,line.paid id=3060 name=simple_bowman_research epoch=2 units=12
+64007,2,recover,current,3019508,line.paid id=3042 name=super_war_raft_upgrade epoch=2 units=0
+64007,2,recover,current,3228915,line.paid id=3080 name=maceman_upgrade epoch=2 units=1
+64007,2,recover,current,3329022,"army.push sent=41 enemy=1 at=32,47 town=true own=49203 army=1950 towers=0 cit=104/12 epoch=2/2 guns=0"
+64007,2,recover,current,3620150,"army.raid sent=38 enemy=1 town=37,47 pool=2 guns=0"
+64007,2,recover,current,3693698,army.attack id=7 kind=0 mission=2 target=1 size=84 held=0 slots=84 str=100 sea=53 air=0 airslots=0 goal=88 carriers=0
+64007,2,recover,current,3693698,army.attack id=8 kind=0 mission=2 target=1 size=4 held=0 slots=4 str=100 sea=53 air=0 airslots=0 goal=88 carriers=0 navy
+64007,2,recover,current,3801977,column.slow id=7 enemy=1 age=3 n=30
+64007,2,recover,current,3857138,army.attack id=9 kind=0 mission=2 target=1 size=90 held=0 slots=90 str=108 sea=45 air=0 airslots=0 goal=94 carriers=0
+64007,2,recover,current,3857138,army.attack id=10 kind=0 mission=2 target=1 size=4 held=0 slots=4 str=108 sea=45 air=0 airslots=0 goal=94 carriers=0 navy
+64007,2,recover,current,3862245,column.slow id=9 enemy=1 age=3 n=44
+64007,2,recover,current,4000148,army.attack id=12 kind=0 mission=2 target=1 size=53 held=0 slots=53 str=100 sea=399 air=0 airslots=0 goal=88 carriers=0
+64007,2,recover,current,4000148,army.attack id=13 kind=0 mission=2 target=1 size=35 held=0 slots=35 str=100 sea=399 air=0 airslots=0 goal=88 carriers=0 navy
+64007,2,recover,current,4197197,epoch to=3
+64007,2,recover,current,4197311,line.paid id=4061 name=bronze_wall_and_tower_upgrade epoch=3 units=9
+64007,2,recover,current,4202441,line.paid id=4009 name=fishing_boat_04_upgrade epoch=3 units=12
+64007,2,recover,current,4207571,line.paid id=4083 name=pentakonter_04_upgrade epoch=3 units=0
+64007,2,recover,current,4233221,line.paid id=4082 name=phalanx_upgrade epoch=3 units=19
+64007,2,recover,current,4266053,"army.push sent=20 enemy=1 at=37,47 town=true own=19642 army=261 towers=0 cit=149/12 epoch=3/3 guns=0"
+64007,2,recover,current,4269131,line.paid id=4081 name=shortsword_upgrade epoch=3 units=4
+64007,2,recover,current,4310171,line.paid id=4084 name=pentakonter_frig_04_upgrade epoch=3 units=0
+64007,2,recover,current,4351211,army.march id=12 n=30 at=1
+64007,2,recover,current,4537943,army.attack id=17 kind=0 mission=2 target=1 size=95 held=0 slots=95 str=111 sea=15 air=0 airslots=0 goal=96 carriers=0
+64007,2,recover,current,4537943,army.attack id=18 kind=0 mission=2 target=1 size=1 held=0 slots=1 str=111 sea=15 air=0 airslots=0 goal=96 carriers=0 navy
+64007,2,recover,current,5659361,"army.raid sent=16 enemy=1 town=51,48 pool=2 guns=0"
+64007,2,recover,current,5787611,"army.raid sent=19 enemy=1 town=51,48 pool=2 guns=0"
+64007,2,recover,current,5830703,army.attack id=25 kind=0 mission=2 target=1 size=85 held=0 slots=85 str=118 sea=175 air=0 airslots=0 goal=103 carriers=0
+64007,2,recover,current,5830703,army.attack id=26 kind=0 mission=2 target=1 size=18 held=0 slots=18 str=118 sea=175 air=0 airslots=0 goal=103 carriers=0 navy
+64007,2,recover,current,6090281,"army.raid sent=18 enemy=1 town=51,48 pool=2 guns=0"
+64007,2,recover,current,6162101,"army.raid sent=14 enemy=1 town=51,48 pool=2 guns=0"
+64007,2,recover,current,6170309,army.march id=25 n=30 at=1
+64007,2,recover,current,6215453,army.attack id=29 kind=0 mission=2 target=1 size=81 held=0 slots=81 str=140 sea=347 air=0 airslots=0 goal=123 carriers=0
+64007,2,recover,current,6215453,army.attack id=30 kind=0 mission=2 target=1 size=42 held=0 slots=42 str=140 sea=347 air=0 airslots=0 goal=123 carriers=0 navy
+64007,2,recover,current,6265043,epoch to=4
+64007,2,recover,current,6270857,line.paid id=5082 name=pilum_upgrade epoch=4 units=2
+64007,2,recover,current,6286247,line.paid id=5085 name=cataphract_upgrade epoch=4 units=0
+64007,2,recover,current,6296507,line.paid id=5084 name=super_pentakonter_frigate_05_upgrade epoch=4 units=0
+64007,2,recover,current,7913483,army.attack id=50 kind=0 mission=2 target=1 size=87 held=0 slots=87 str=123 sea=188 air=0 airslots=0 goal=107 carriers=0
+64007,2,recover,current,7913483,army.attack id=51 kind=0 mission=2 target=1 size=20 held=0 slots=20 str=123 sea=188 air=0 airslots=0 goal=107 carriers=0 navy
+64007,2,recover,current,8174087,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=4
+64009,2,recover,previous,1137839,epoch to=1
+64009,2,recover,previous,1744923,"army.raid sent=7 enemy=1 town=-1,-1 pool=5 guns=0"
+64009,2,recover,previous,1959911,"army.raid sent=7 enemy=1 town=-1,-1 pool=11 guns=0"
+64009,2,recover,previous,2149190,"army.raid sent=7 enemy=1 town=82,46 pool=9 guns=0"
+64009,2,recover,previous,2343275,"army.raid sent=14 enemy=1 town=82,46 pool=2 guns=0"
+64009,2,recover,previous,2435210,"army.raid sent=7 enemy=1 town=82,46 pool=7 guns=0"
+64009,2,recover,previous,2756415,epoch to=2
+64009,2,recover,previous,2756982,line.paid id=3051 name=copper_tower_upgrade epoch=2 units=5
+64009,2,recover,previous,2762090,line.paid id=3060 name=simple_bowman_research epoch=2 units=2
+64009,2,recover,previous,2797842,line.paid id=3080 name=maceman_upgrade epoch=2 units=2
+64009,2,recover,previous,2843810,line.paid id=3042 name=super_war_raft_upgrade epoch=2 units=0
+64009,2,recover,previous,3032787,army.attack id=17 kind=0 mission=2 target=1 size=39 held=0 slots=39 str=65 sea=317 air=0 airslots=0 goal=57 carriers=0
+64009,2,recover,previous,3032787,army.attack id=18 kind=0 mission=2 target=1 size=18 held=0 slots=18 str=65 sea=317 air=0 airslots=0 goal=57 carriers=0 navy
+64009,2,recover,previous,3202356,"army.push sent=20 enemy=1 at=64,35 town=true own=23625 army=11560 towers=0 cit=118/22 epoch=2/2 guns=0"
+64009,2,recover,previous,3796869,"army.push sent=28 enemy=1 at=70,49 town=true own=31449 army=7635 towers=9384 cit=142/22 epoch=2/2 guns=0"
+64009,2,recover,previous,3967460,"army.raid sent=22 enemy=1 town=71,54 pool=2 guns=0"
+64009,2,recover,previous,4044072,"army.raid sent=23 enemy=1 town=71,54 pool=2 guns=0"
+64009,2,recover,previous,4095147,army.march id=17 n=26 at=1
+64009,2,recover,previous,4146222,"army.raid sent=17 enemy=1 town=71,54 pool=23 guns=0"
+64009,2,recover,previous,4269131,"army.raid sent=17 enemy=1 town=71,54 pool=23 guns=0"
+64009,2,recover,previous,4626065,epoch to=3
+64009,2,recover,previous,4626179,line.paid id=4061 name=bronze_wall_and_tower_upgrade epoch=3 units=21
+64009,2,recover,previous,4628231,army.attack id=32 kind=0 mission=2 target=1 size=77 held=0 slots=77 str=108 sea=187 air=0 airslots=0 goal=94 carriers=0
+64009,2,recover,previous,4628231,army.attack id=33 kind=0 mission=2 target=1 size=17 held=0 slots=17 str=108 sea=187 air=0 airslots=0 goal=94 carriers=0 navy
+64009,2,recover,previous,4631309,line.paid id=4009 name=fishing_boat_04_upgrade epoch=3 units=16
+64009,2,recover,previous,4651829,line.paid id=4057 name=super_fire_galley_upgrade epoch=3 units=0
+64009,2,recover,previous,4677479,line.paid id=4084 name=pentakonter_frig_04_upgrade epoch=3 units=0
+64009,2,recover,previous,4708259,line.paid id=4082 name=phalanx_upgrade epoch=3 units=5
+64009,2,recover,previous,4730831,"army.raid sent=26 enemy=1 town=71,54 pool=2 guns=0"
+64009,2,recover,previous,4733909,line.paid id=4081 name=shortsword_upgrade epoch=3 units=2
+64009,2,recover,previous,4941161,"army.raid sent=32 enemy=1 town=71,54 pool=2 guns=0"
+64009,2,recover,previous,5048891,"army.raid sent=26 enemy=1 town=71,54 pool=2 guns=0"
+64009,2,recover,previous,5151491,"army.raid sent=15 enemy=1 town=71,54 pool=2 guns=0"
+64009,2,recover,previous,5280767,army.march id=32 n=30 at=1
+64009,2,recover,previous,5551631,army.attack id=39 kind=0 mission=2 target=1 size=75 held=0 slots=75 str=105 sea=189 air=0 airslots=0 goal=92 carriers=0
+64009,2,recover,previous,5551631,army.attack id=40 kind=0 mission=2 target=1 size=17 held=0 slots=17 str=105 sea=189 air=0 airslots=0 goal=92 carriers=0 navy
+64009,2,recover,previous,5638841,"army.raid sent=14 enemy=1 town=62,42 pool=2 guns=0"
+64009,2,recover,previous,5838911,"army.raid sent=15 enemy=1 town=62,42 pool=2 guns=0"
+64009,2,recover,previous,5956901,"army.raid sent=14 enemy=1 town=62,42 pool=2 guns=0"
+64009,2,recover,previous,5994179,epoch to=4
+64009,2,recover,previous,5994863,line.paid id=5050 name=fire_trireme_upgrade epoch=4 units=0
+64009,2,recover,previous,6005123,line.paid id=5084 name=super_pentakonter_frigate_05_upgrade epoch=4 units=0
+64009,2,recover,previous,6030773,line.paid id=5082 name=pilum_upgrade epoch=4 units=1
+64009,2,recover,previous,6159023,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=4
+64009,2,recover,previous,7234271,army.attack id=52 kind=0 mission=2 target=1 size=106 held=0 slots=106 str=127 sea=48 air=0 airslots=0 goal=111 carriers=0
+64009,2,recover,previous,7234271,army.attack id=53 kind=0 mission=2 target=1 size=5 held=0 slots=5 str=127 sea=48 air=0 airslots=0 goal=111 carriers=0 navy
+64009,2,recover,current,1137839,epoch to=1
+64009,2,recover,current,1744923,"army.raid sent=7 enemy=1 town=-1,-1 pool=5 guns=0"
+64009,2,recover,current,1959911,"army.raid sent=7 enemy=1 town=-1,-1 pool=11 guns=0"
+64009,2,recover,current,2149190,"army.raid sent=7 enemy=1 town=82,46 pool=9 guns=0"
+64009,2,recover,current,2343275,"army.raid sent=14 enemy=1 town=82,46 pool=2 guns=0"
+64009,2,recover,current,2435210,"army.raid sent=7 enemy=1 town=82,46 pool=7 guns=0"
+64009,2,recover,current,2756415,epoch to=2
+64009,2,recover,current,2756982,line.paid id=3051 name=copper_tower_upgrade epoch=2 units=5
+64009,2,recover,current,2762090,line.paid id=3060 name=simple_bowman_research epoch=2 units=2
+64009,2,recover,current,2797842,line.paid id=3080 name=maceman_upgrade epoch=2 units=2
+64009,2,recover,current,2843810,line.paid id=3042 name=super_war_raft_upgrade epoch=2 units=0
+64009,2,recover,current,3032787,army.attack id=17 kind=0 mission=2 target=1 size=39 held=0 slots=39 str=65 sea=317 air=0 airslots=0 goal=57 carriers=0
+64009,2,recover,current,3032787,army.attack id=18 kind=0 mission=2 target=1 size=18 held=0 slots=18 str=65 sea=317 air=0 airslots=0 goal=57 carriers=0 navy
+64009,2,recover,current,3202356,"army.push sent=20 enemy=1 at=64,35 town=true own=23625 army=11560 towers=0 cit=118/22 epoch=2/2 guns=0"
+64009,2,recover,current,3796869,"army.push sent=28 enemy=1 at=70,49 town=true own=31449 army=7635 towers=9384 cit=142/22 epoch=2/2 guns=0"
+64009,2,recover,current,3967460,"army.raid sent=22 enemy=1 town=71,54 pool=2 guns=0"
+64009,2,recover,current,4044072,"army.raid sent=23 enemy=1 town=71,54 pool=2 guns=0"
+64009,2,recover,current,4095147,column.slow id=17 enemy=1 age=3 n=26
+64009,2,recover,current,4146222,"army.raid sent=17 enemy=1 town=71,54 pool=23 guns=0"
+64009,2,recover,current,4284521,"army.raid sent=17 enemy=1 town=64,35 pool=23 guns=0"
+64009,2,recover,current,4572713,epoch to=3
+64009,2,recover,current,4572827,line.paid id=4061 name=bronze_wall_and_tower_upgrade epoch=3 units=21
+64009,2,recover,current,4576931,army.attack id=32 kind=0 mission=2 target=1 size=75 held=0 slots=75 str=106 sea=188 air=0 airslots=0 goal=92 carriers=0
+64009,2,recover,current,4576931,army.attack id=33 kind=0 mission=2 target=1 size=17 held=0 slots=17 str=106 sea=188 air=0 airslots=0 goal=92 carriers=0 navy
+64009,2,recover,current,4577957,line.paid id=4009 name=fishing_boat_04_upgrade epoch=3 units=16
+64009,2,recover,current,4598477,line.paid id=4082 name=phalanx_upgrade epoch=3 units=3
+64009,2,recover,current,4634387,line.paid id=4057 name=super_fire_galley_upgrade epoch=3 units=0
+64009,2,recover,current,4649777,line.paid id=4084 name=pentakonter_frig_04_upgrade epoch=3 units=0
+64009,2,recover,current,4730831,"army.raid sent=25 enemy=1 town=64,35 pool=2 guns=0"
+64009,2,recover,current,4946291,"army.raid sent=22 enemy=1 town=64,35 pool=2 guns=0"
+64009,2,recover,current,5074541,"army.raid sent=24 enemy=1 town=64,35 pool=2 guns=0"
+64009,2,recover,current,5228441,"army.raid sent=16 enemy=1 town=64,35 pool=2 guns=0"
+64009,2,recover,current,5301287,army.march id=32 n=30 at=1
+64009,2,recover,current,5366951,"army.raid sent=16 enemy=1 town=64,35 pool=2 guns=0"
+64009,2,recover,current,5459291,army.attack id=39 kind=0 mission=2 target=1 size=68 held=0 slots=68 str=91 sea=144 air=0 airslots=0 goal=79 carriers=0
+64009,2,recover,current,5459291,army.attack id=40 kind=0 mission=2 target=1 size=11 held=0 slots=11 str=91 sea=144 air=0 airslots=0 goal=79 carriers=0 navy
+64009,2,recover,current,5495201,"army.raid sent=15 enemy=1 town=64,35 pool=2 guns=0"
+64009,2,recover,current,5695271,"army.raid sent=14 enemy=1 town=64,35 pool=2 guns=0"
+64009,2,recover,current,6018461,"army.raid sent=16 enemy=1 town=64,35 pool=2 guns=0"
+64009,2,recover,current,6045479,epoch to=4
+64009,2,recover,current,6051293,line.paid id=5080 name=composite_bow_upgrade epoch=4 units=22
+64009,2,recover,current,6066683,line.paid id=5082 name=pilum_upgrade epoch=4 units=8
+64009,2,recover,current,6097463,line.paid id=5085 name=cataphract_upgrade epoch=4 units=4
+64009,2,recover,current,6270857,army.march id=39 n=30 at=1
+64009,2,recover,current,6321131,army.attack id=46 kind=0 mission=2 target=1 size=53 held=0 slots=53 str=115 sea=477 air=0 airslots=0 goal=101 carriers=0
+64009,2,recover,current,6321131,army.attack id=47 kind=0 mission=2 target=1 size=48 held=0 slots=48 str=115 sea=477 air=0 airslots=0 goal=101 carriers=0 navy
+64009,2,recover,current,6957251,"army.raid sent=14 enemy=1 town=62,42 pool=2 guns=0"
+64009,2,recover,current,7152191,"army.raid sent=15 enemy=1 town=62,42 pool=2 guns=2"
+64009,2,recover,current,7290701,army.attack id=53 kind=0 mission=2 target=1 size=48 held=0 slots=48 str=97 sea=440 air=0 airslots=0 goal=84 carriers=0
+64009,2,recover,current,7290701,army.attack id=54 kind=0 mission=2 target=1 size=36 held=0 slots=36 str=97 sea=440 air=0 airslots=0 goal=84 carriers=0 navy
+64009,2,recover,current,8016083,line.paid id=5084 name=super_pentakonter_frigate_05_upgrade epoch=4 units=1
+64009,2,recover,current,8075306,epoch to=5
+64009,2,recover,current,8075591,line.paid id=6051 name=middle_wall_and_tower_upgrade epoch=5 units=16
+64009,2,recover,current,8126891,line.paid id=6080 name=long_bow_upgrade epoch=5 units=1
+64009,2,recover,current,8137151,line.paid id=5050 name=fire_trireme_upgrade epoch=5 units=0
+64009,2,recover,current,8239751,line.paid id=6087 name=knight_upgrade epoch=5 units=0
+64009,2,recover,current,8250011,line.paid id=6085 name=decereme_frigate_06_upgrade epoch=5 units=1
+64009,2,recover,current,8311571,line.paid id=6090 name=trebuchet_upgrade epoch=5 units=0
+64009,2,recover,current,8588591,army.attack id=59 kind=0 mission=2 target=1 size=81 held=0 slots=81 str=102 sea=98 air=0 airslots=0 goal=89 carriers=0
+64009,2,recover,current,8588591,army.attack id=60 kind=0 mission=2 target=1 size=8 held=0 slots=8 str=102 sea=98 air=0 airslots=0 goal=89 carriers=0 navy

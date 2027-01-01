@@ -1180,6 +1180,31 @@ function P.can_train_priest(view, name)
         and not U.in_production(view, "priest") and not U.in_production(view, "emissary")
 end
 
+-- Prefer docks with no visible warship nearby. Keep the normal
+-- production options when every dock is under pressure.
+function P.fishing_docks(view, plan, docks)
+    local clear, first = {}, nil
+    for _, dock in ipairs(docks) do
+        if #ai.seen{enemy=true, armed=true, category="ship", near={dock.x,dock.y,14}, limit=1} > 0 then
+            first = first or dock
+        else
+            clear[#clear+1] = dock
+        end
+    end
+    -- Recheck visibility on each purchase. A new dock can open or
+    -- the threat can move while the blocked count stays the same.
+    local blocked = #docks - #clear
+    local danger, alternative = first and first.id, clear[1] and clear[1].id
+    if (plan.blocked_docks or 0) ~= blocked or blocked > 0 and
+            (plan.dock_at_risk ~= danger or plan.dock_alternative ~= alternative or plan.dock_options ~= #clear) then
+        plan.blocked_docks = blocked
+        plan.dock_at_risk, plan.dock_alternative, plan.dock_options = danger, alternative, #clear
+        print(string.format("classic_lua launch.docks blocked=%d clear=%d first=%d boats=%d alternative=%d",
+            blocked, #clear, danger or 0, view.boats or 0, alternative or 0))
+    end
+    return #clear > 0 and clear or docks
+end
+
 -- StartProduction: the request's units round robin at the least busy built producers (ai.train one at a time);
 -- -> how many were started
 local function start_production(view, memory, q, count, idle_only, reason)
@@ -1188,6 +1213,10 @@ local function start_production(view, memory, q, count, idle_only, reason)
         count = math.min(count, 1)
     end
     local units = U.producers(view, q.class, true)
+    if #units > 1 and memory.spears and not memory.t.deathmatch and view.era >= ERA.stone and view.era <= ERA.bronze
+            and q.class == T.boat(view) then
+        units = P.fishing_docks(view, memory.spears, units)
+    end
     if #units == 0 then
         return 0
     end

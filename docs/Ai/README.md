@@ -160,6 +160,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Compare idle workers and surplus cutters for new jobs](CLASSIC_CUTTER_ORDER.md).
 * [Compare what the army and the next age cost together](CLASSIC_TRAINING_FORECAST.md).
 * [Pay for Musketeers and Grenadiers while the next age is pending](CLASSIC_GUN_UPGRADES.md).
+* [Choose a safer second dock while keeping a lone producer working](CLASSIC_DOCK_CHOICE.md).
 * [Keep the route warning while a hostile tower is still on the map](CLASSIC_KNOWN_TOWERS.md).
 * [Replace the missing age credit after losing a building site](CLASSIC_AGE_REQUIREMENTS.md).
 * [Keep defenders in training while saving for later ages](CLASSIC_DEFENDERS.md).
@@ -182,6 +183,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Upgrade deployed Phalanxes before Renaissance](CLASSIC_PIKEMEN.md).
 * [Keep control of faraway raiders until they break contact](CLASSIC_RAID_CONTACT.md).
 * [Bring a stranded raid out from under a visible tower](CLASSIC_RAID_WITHDRAWAL.md).
+* [Keep the Copper army free while saving for Bronze against a town already ahead](CLASSIC_BRONZE_ORDERS.md).
 * [Reserve twelve healthy defenders before a push that relies on rapid replacement](CLASSIC_PUSH_RESERVE.md).
 * [Find a route when a raid's center falls on disconnected ground](CLASSIC_RAID_ORIGIN.md).
 * [Follow workers born under attack and track losses before the first deposit](CLASSIC_REPLACEMENT_WORKERS.md).

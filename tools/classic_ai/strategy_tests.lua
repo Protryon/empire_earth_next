@@ -451,7 +451,28 @@ do
         view.era = ERA.copper
         town.t.era_end, army.inspect_column = ERA.bronze, nil
         assert(S.plan_column(view, town, army) == "target" and count == 1)
+        fort, view.epoch, town.civ = false, 2, {advancing=true}
+        local function plan(age, expected)
+            view.enemies = {{player=7,epoch=6}, {player=5,epoch=age}}
+            army.inspect_column = nil
+            count = 1
+            local state, have, need = S.plan_column(view, town, army)
+            assert(state == expected and count == (expected == "bronze" and 1 or 2))
+            if expected == "bronze" then assert(have == 12 and need == 12) end
+            count = 1
+        end
+        plan(3, "bronze")
+        plan(2, "capacity")
+        plan(nil, "capacity")
+        town.civ.advancing = false
+        plan(3, "capacity")
+        town.civ.advancing = true
+        view.era, view.epoch = ERA.bronze, 3
+        plan(4, "capacity")
+        view.era, view.epoch = ERA.copper, 2
         town.t.era_end = ERA.copper
+        plan(3, "capacity")
+        fort = true
         result, army.inspect_column = {slots=ranks, units={}}, nil
         S.order_attack(view, town, army)
         assert(result.minimum == 12)
