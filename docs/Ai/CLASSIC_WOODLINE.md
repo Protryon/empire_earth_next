@@ -370,3 +370,63 @@ digest, destination, timing and crew size, and follows those same
 IDs on both sides. The second measures the fight around the first
 order change. Treat raw exchange as the tactical result. The
 income adjustment discounts wood that remains in storage.
+
+## A second crew at the same trees
+
+A single stand can hold well over six cutters. In 64419 P2, 18 were
+working within four tiles of the alarm. There were 42 enemies in the
+report. The first six got orders to return home. Another six close
+enough to be hit all died within 90 seconds.
+
+Keep the existing trigger, local guard check, path check and per-worker
+cooldown. For a clear trip home, take up to six **additional** woodcutters
+from that same four-tile search. Each extra worker must be within two
+tiles of an attacker's weapon range. If the direct path is blocked,
+the short sidestep is still limited to six. This leaves other stands,
+farms and mines alone.
+
+### Follow the same people
+
+Replay [26 selected seats](results/classic_pace_grove_starts.csv)
+from Prehistoric, keeping the original opponent. The table records
+the policy before adding the crew rule at each revision. Seven
+command streams stayed the same. For the other 19, match the first
+changed move to the earlier move at the same time, wood stand and
+destination. Check the accepted receipt, selection digest, IDs and
+count. All 114 original cutters still got the move. Another 75 joined.
+[First crews and local outcomes](results/classic_pace_grove_crew.csv)
+follow these exact IDs on both sides. Losses count land workers
+killed by an opponent.
+
+| After order | Additional cutters | First six | Within ten tiles | Whole town |
+| --- | ---: | ---: | ---: | ---: |
+| 30 s | 12 → 0 | 0 → 1 | 48 → 35 | 56 → 42 |
+| 90 s | 19 → 0 | 0 → 2 | 84 → 63 | 116 → 78 |
+| 3 min | 20 → 0 | 3 → 2 | 112 → 90 | 155 → 112 |
+| 5 min | 21 → 4 | 3 → 7 | 144 → 113 | 194 → 150 |
+
+The area and town include people outside either crew. Do not add the
+columns. The extra people lost work time. In 90 seconds their wood
+deposits fell from 570 to 110. By five minutes both crews together
+had delivered 3,799 → 3,702 wood and 4,377 → 4,216 of all resources.
+Workers with at least two deliveries rose from 99 to 112. A single
+delivery can come from wood they already carried at the alarm.
+
+### Keep the collapses in the report
+
+In [town outcomes](results/classic_pace_grove_towns.csv) and the
+[paired summary](results/classic_pace_grove_means.csv), fewer
+workers died over ten minutes (302 → 242 in 19 pairs) and twenty
+minutes (510 → 473 in 18). At the common end, the **median change
+was one fewer death, the total was 308 more**. The 300 label here
+means the earlier end of each replay, no later than minute 130.
+It covers 19 to 66 minutes after the order. Raw military exchange
+fell by 38,180 and adjusted exchange by 34,926 in total.
+
+Two large losses explain the reversal. In 64419 P2, workers killed
+in the first five minutes fell from 23 to 13. By the end, 174 more
+had died. In 64505 P1 the figures were 5 to 3 initially and 195
+extra deaths by the end. Keep both in the totals. A safer first
+move does not make the subsequent defense reliable. The orders and
+battles diverge after the first move, so the late outcomes do not
+identify a cause on their own.

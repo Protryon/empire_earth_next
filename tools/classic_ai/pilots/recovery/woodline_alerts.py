@@ -42,7 +42,10 @@ def recalls(lines, seat, end, *, wide_steps=False):
                     if mode == "step" and not (short or (wide_steps and long)):
                         raise ValueError(f"invalid step at {ms}")
             key = ms, cover.retreat_audit.fingerprint(ids), ids[0], len(ids), target
-            if (receipt != key or not 1 <= len(ids) <= 6 or len(ids) != len(set(ids))
+            # Only the explicit return home can include up to six more
+            # exposed cutters. The older logs and short moves keep six.
+            limit = 12 if "to" in r and r.get("mode") == "home" else 6
+            if (receipt != key or not 1 <= len(ids) <= limit or len(ids) != len(set(ids))
                     or len(ids) != int(r["n"]) or int(r["foes"]) < 6 or int(r["nearby"]) < max(4, len(ids))):
                 raise ValueError(f"invalid crew or move receipt at {ms}")
             if ms - previous < 4000 or any(ms - last.get(uid, -60000) < 60000 for uid in ids):
