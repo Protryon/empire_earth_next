@@ -84,14 +84,24 @@ assert(g.aims[1]==12 and g.aims[2]==12)
 -- On the return leg only the exposed plane is recalled, even though
 -- it had a target. Do not force movement to an exposed airfield.
 known, seen, fleet[2].x = {tower}, {}, 64
+g.sent["2"], g.task_check = 40000, 50000
 run(30000)
 assert(g.air_blocked==1 and moves[2][1]==9 and not g.aims[2])
+-- The first evasive order overrides the previous resend delay. Hold
+-- off chasing a safe contact again once the plane has turned around.
+fleet[2].x, fleet[12].x, seen = 45, 50, {12}
+run(31000)
+assert(g.air_blocked==1 and moves[1] and not moves[2] and not g.aims[2])
+fleet[12].x, seen = 62, {}
 fleet[8].x, fleet[8].y = 63,30
 run(41000)
 assert(not moves[2])
 fleet[8] = nil
 run(42000)
 assert(moves[2][1]==14 and moves[2][2]==15)
+g.task_check = 92000
+run(50000)
+assert(not g.air_blocked, "the next review should release the returning fighter")
 -- Carrier fighters obey the same restriction. Bombers keep their
 -- deliberate attack order and a mixed flight can finish its task.
 g.x, seen = 62, {12}

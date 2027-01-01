@@ -3080,10 +3080,20 @@ local function break_off(view, g, u, pick, key)
         if not ai.can_hurt(u.type, "a_fighter12_f_15") then return {} end
         return M.coast.batteries(u.type, 9)
     end)
-    if #guns == 0 or not (G.defended(guns, g.x, g.y)
+    if #guns == 0 then
+        if g.recovering then g.recovering[key] = nil end
+        return false
+    end
+    -- A turn back toward base can take the jet out of range by the
+    -- next step. Finish withdrawing before attempting another pass.
+    local review = g.task_check or 0
+    local recalled = g.recovering and g.recovering[key] == review
+    if not recalled and not (G.defended(guns, g.x, g.y)
             or pick and G.defended(guns, pick.x, pick.y)
             or not u.inside and G.defended(guns, u.x, u.y)) then return false end
-    if not u.inside and view.time >= (g.sent[key] or 0) then
+    g.recovering = g.recovering or {}
+    g.recovering[key] = review
+    if not u.inside and (not recalled or view.time >= (g.sent[key] or 0)) then
         local base = u.base and R.unit(u.base)
         local x, y = view.town_x, view.town_y
         if base and base.player == ai.me() then x, y = base.x, base.y end
