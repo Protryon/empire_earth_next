@@ -99,6 +99,8 @@ flight.state="fly"
 units[56].inside=800
 assert(order(flight,boat)=="go", "finish over a visible safe beach")
 units[88].x=41
+assert(order(flight,boat)=="go", "one covering fighter can finish a short approach")
+units[88].x=35
 local command,back=order(flight,boat)
 assert(command=="recall" and not back)
 units[56].inside=nil
@@ -119,4 +121,11 @@ flight.state="fly"
 units[88].x=50
 enemies={{type="aa",x=50,y=20}}
 assert(order(flight)=="recall", "local AA overrides an imminent drop")
+enemies={}
+assert(not R.finish_drop({state="board"}, {cover=1,visible=true}))
+units[88].x=41
+assert(not R.finish_drop(flight,{cover=0,visible=true}))
+assert(not R.finish_drop(flight,{cover=1,visible=false}))
+units[88].x=42
+assert(R.finish_drop(flight,{cover=0,visible=true}))
 print("Island route checks passed")

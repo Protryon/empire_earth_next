@@ -13,7 +13,7 @@ import landings
 import run
 
 
-# The attacker pays for carrier fighters and the defender pays for
+# The attacker pays for fighters and the defender pays for
 # interceptors. Other hardware is placed by the fixture. This measures
 # the crossing, including the loss of the vehicles, not production time.
 ROUTES = ("sea", "air", "mixed")
@@ -39,12 +39,14 @@ COVER = {
     "cruiser": ("s10_cruiser", 1),
     "carrier": ("a_carrierfighter12_f_14", 5),
     "airport": ("a_fighter12_f_15", 3),
+    "relay": ("a_fighter12_f_15", 4),
 }
 METRICS = ("ms first peak last halfway landed assembled lost home other aboard "
            "ships_lost aircraft_lost deployed escorts_lost carrier_lost").split()
 COLUMNS = ["seed", "version", "n", "route", "defense", "cover", "ships", "aircraft", "result",
            "wait", "cleared", "release", "probe", "scout_lost", "advance", "arrival",
-           "selected", "visible", "covering", "aa", "gun", "recalled", "sweep", "near", "sea", "air", *METRICS]
+           "selected", "visible", "covering", "aa", "gun", "recalled", "sweep", "near", "relief",
+           "sea", "air", *METRICS]
 
 
 @dataclass(frozen=True)
@@ -70,7 +72,8 @@ class Wave:
 
     @property
     def wait(self):
-        return self.preparation + (170 if self.defense in PATROL or self.cover in ("carrier", "airport") else 11)
+        planes = self.defense in PATROL or self.cover in ("carrier", "airport", "relay")
+        return self.preparation + (170 if planes else 11)
 
     @property
     def method(self):
@@ -188,7 +191,13 @@ def score(case, trace):
             raise ValueError("early timeout")
         decision.update(sweep=why, near=near)
         wait = ms
-    return dict(row, result=fields["result"], sea=fields["sea"], air=fields["air"], **decision,
+    relief = [int(msg.partition("n=")[2]) for msg in logs if msg.startswith("relief ")]
+    minimum = 2 if case.cover == "relay" else 1
+    if len(relief) > 1 or (relief and (not case.sweep or case.cover not in ("airport", "relay") or
+                                     fields["air"] == "none" or not minimum <= relief[0] <= data["deployed"])):
+        raise ValueError("unexpected relief flight")
+    return dict(row, result=fields["result"], sea=fields["sea"], air=fields["air"],
+                relief=sum(relief), **decision,
                 advance=case.advance, arrival=arrival[0] if arrival else 0,
                 probe=probes[0] if probes else 0, scout_lost=int(case.spotter) - sum(scout),
                 wait=wait, cleared=cleared[0] if cleared else 0, release=release, **data)
@@ -241,6 +250,8 @@ def main():
         parser.error("the approach test needs cruiser cover")
     if args.sweep and (args.confirm or set(args.routes) - set(DECISIONS) or "none" in args.cover):
         parser.error("sweep needs a decision and escorts, without tower confirmation")
+    if "relay" in args.cover and not args.sweep:
+        parser.error("reserve fighters require a sweep")
     cases = [Wave(*values, preparation=args.preparation, confirm=args.confirm, spotter=args.spotter,
                   advance=args.advance, sweep=args.sweep)
              for values in product(*fields, versions)]

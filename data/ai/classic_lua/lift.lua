@@ -80,11 +80,14 @@ end
 function M.finish_drop(flight, risk)
     if risk.air then return true end
     if not risk.visible or risk.aa or flight.state ~= "fly" then return false end
+    -- A relief escort can cover the last part of the approach
+    -- while the original pair returns to refuel.
+    local radius = risk.cover > 0 and 14 or 8
     for _, craft in ipairs(flight.aircraft) do
         local u = ai.unit(craft.id)
         if u and u.player == ai.me() and (u.cargo or 0) > 0 then
             local dx, dy = u.x-flight.zone.x, u.y-flight.zone.y
-            if dx*dx+dy*dy > 8^2 then return false end
+            if dx*dx+dy*dy > radius * radius then return false end
         end
     end
     return true
@@ -103,7 +106,7 @@ function M.orders(flight, convoy, ship, aircraft, abort)
         local state = M.survey(flight.home, flight.zone, ship, aircraft)
         if not M.finish_drop(flight, state) or pending and not state.sea then
             flight.stand_down = true
-            flight.warning = state.aa or state.gun or "cover"
+            flight.warning = state.aa or (pending and state.gun) or "cover"
         end
     end
     if flight.stand_down then return "recall", pending end

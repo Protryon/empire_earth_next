@@ -85,6 +85,19 @@ class WaveTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 waves.score(case, self.ready + token + select + self.finish)
 
+    def test_reserve_pair_must_be_paid_and_sent_together(self):
+        case = waves.Wave(3611, 50, "limited", "fighters", "relay", sweep=True)
+        self.assertEqual(case.settings()["support"], 4)
+        trace = self.ready + message("sweep ms=197438 why=close near=1") + message(
+            "select route=mixed visible=1 cover=2 aa=- gun=-")
+        finish = self.finish.replace("carrier_lost=1", "carrier_lost=0")
+        reserve = message("relief n=2")
+        self.assertEqual(waves.score(case, trace + reserve + finish)["relief"], 2)
+        for result in (reserve*2 + finish, message("relief n=1") + finish,
+                       reserve + finish.replace("deployed=4", "deployed=3")):
+            with self.assertRaises(ValueError):
+                waves.score(case, trace + result)
+
     def test_two_landed_tactics_can_still_lose_troops(self):
         row = waves.score(self.case, self.ready + self.finish)
         self.assertEqual((row["ships"], row["aircraft"]), (3, 6))

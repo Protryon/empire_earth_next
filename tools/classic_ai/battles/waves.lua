@@ -43,7 +43,7 @@ local function deploy(m)
             assert(ai.test_spawn(spec.defender, b.x+b.dx*d-b.dy*w, b.y+b.dy*d+b.dx*w, 2), spec.defender)
         end
     end
-    if spec.cover == "airport" then
+    if spec.cover == "airport" or spec.cover == "relay" then
         map.put(a, AIRPORT, -9, 4)
     elseif spec.cover == "carrier" then
         map.put(b, CARRIER, 3, 0)
@@ -138,7 +138,8 @@ end
 
 local function support(now, m)
     if spec.cover == "none" then return end
-    local base = spec.cover == "airport" and AIRPORT or spec.cover == "carrier" and CARRIER
+    local base = (spec.cover == "airport" or spec.cover == "relay") and AIRPORT
+        or spec.cover == "carrier" and CARRIER
     if base and not m.training then
         train(assert(ai.units{type=base}[1]), spec.escort, spec.support)
         m.training = true
@@ -179,6 +180,21 @@ local function support(now, m)
     if base and not m.sortie and now >= spec.wait - (base == AIRPORT and 42000 or 25000) then
         ai.move(ids, m.b.x, m.b.y, {forced=true})
         m.sortie = true
+    end
+    -- The first pair can be on its way home before a long
+    -- crossing ends. Send the next trained fighter during loading.
+    if spec.sweep == 1 and base == AIRPORT and m.sortie and m.air and not m.fly
+            and (m.air.state == "ready" or m.air.state == "fly") and not m.back and not m.relief then
+        local reserve = {}
+        for _, id in ipairs(ids) do
+            local u = ai.unit(id)
+            if u and u.inside then reserve[#reserve+1] = id end
+        end
+        local need = spec.cover == "relay" and 2 or 1
+        if #reserve >= need and ai.move(reserve,m.b.x,m.b.y,{forced=true}) == "ok" then
+            print("wave.relief n=" .. #reserve)
+            m.relief = true
+        end
     end
     for _, id in ipairs(ai.seen{enemy=true}) do
         local u = ai.unit(id)
@@ -321,6 +337,9 @@ local function measure(m, elapsed)
     if close*2 >= spec.n then m.halfway = m.halfway or elapsed end
     if there > (m.top or 0) then m.top, m.last = there, elapsed end
     if not m.finished or elapsed - m.finished < 30000 then return end
+    -- If the immediate decision was to hold, still account for
+    -- the last fighter in the paid training queue.
+    if spec.cover == "relay" and m.deployed < spec.support and elapsed < 60000 then return end
     local active = spec.support > 0 and #ai.units{type=spec.escort} or 0
     local carrier_lost = spec.cover == "carrier" and #ai.units{type=CARRIER} == 0
     local result = there == spec.n and "all" or there > 0 and "partial" or "none"
@@ -349,6 +368,17 @@ function M.step(view, m)
     if ai.me() == 2 then defend(view.time, m) return {} end
     if m.done then return {} end
     if not m.a then deploy(m) return {} end
+    -- The nominal six-tile offset can hit a cliff or map object.
+    -- A test spawn can be accepted without creating the building.
+    -- Check once on the first tick after setup, before either side
+    -- has fought. Do not replace losses during the battle.
+    if not m.dock_checked then
+        m.dock_checked = true
+        if #ai.units{type="b_dock"} == 0 then
+            map.put(m.a, "b_dock", 0, -6)
+            print("wave.dock opposite")
+        end
+    end
     support(view.time, m)
     if view.time < spec.wait then return {} end
     if not m.ids then
