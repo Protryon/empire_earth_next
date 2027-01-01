@@ -1,0 +1,868 @@
+run,ms,event
+mixhhh2358,3056793,build.queue b_granary e=2
+mixhhh2358,3058836,build.start b_granary
+mixhhh2358,3060879,supply.fields staffed=0 free=0 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=31
+mixhhh2358,3090502,supply.fields staffed=0 free=0 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=27
+mixhhh2358,3120126,supply.fields staffed=0 free=2 recent=0 enemy=0 unfinished=6 open=6 hit=0 unsafe=0 spare=24
+mixhhh2358,3150771,supply.fields staffed=0 free=2 recent=0 enemy=0 unfinished=6 open=6 hit=0 unsafe=0 spare=12
+mixhhh2358,3180394,supply.fields staffed=0 free=2 recent=0 enemy=0 unfinished=6 open=3 hit=0 unsafe=3 spare=31
+mixhhh2358,3210018,supply.fields staffed=1 free=1 recent=0 enemy=0 unfinished=6 open=6 hit=0 unsafe=0 spare=6
+mixhhh2358,3240663,supply.fields staffed=2 free=0 recent=0 enemy=0 unfinished=6 open=6 hit=0 unsafe=0 spare=6
+mixhhh2358,3270286,supply.fields staffed=2 free=0 recent=0 enemy=0 unfinished=6 open=6 hit=0 unsafe=0 spare=2
+mixhhh2358,3300931,supply.fields staffed=2 free=0 recent=0 enemy=0 unfinished=6 open=6 hit=0 unsafe=0 spare=0
+mixhhh2358,3330555,supply.fields staffed=2 free=0 recent=0 enemy=0 unfinished=6 open=6 hit=0 unsafe=0 spare=1
+mixhhh2358,3360178,supply.fields staffed=2 free=0 recent=0 enemy=0 unfinished=6 open=6 hit=0 unsafe=0 spare=0
+mixhhh2358,3390823,supply.fields staffed=2 free=0 recent=0 enemy=0 unfinished=6 open=6 hit=0 unsafe=0 spare=0
+mixhhh2358,3420447,supply.fields staffed=2 free=1 recent=0 enemy=0 unfinished=5 open=5 hit=0 unsafe=0 spare=0
+mixhhh2358,3450070,supply.fields staffed=2 free=3 recent=0 enemy=0 unfinished=3 open=3 hit=0 unsafe=0 spare=1
+mixhhh2358,3480715,supply.fields staffed=2 free=4 recent=0 enemy=0 unfinished=2 open=2 hit=0 unsafe=0 spare=0
+mixhhh2358,3510339,supply.fields staffed=4 free=2 recent=0 enemy=0 unfinished=2 open=2 hit=0 unsafe=0 spare=0
+mixhhh2358,3540984,supply.fields staffed=3 free=5 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=1
+mixhhh2358,3547113,build.queue b_granary e=2
+mixhhh2358,3558349,build.start b_granary
+mixhhh2358,3570607,supply.fields staffed=5 free=3 recent=0 enemy=0 unfinished=8 open=6 hit=0 unsafe=2 spare=0
+mixhhh2358,3600231,supply.fields staffed=6 free=2 recent=0 enemy=0 unfinished=8 open=6 hit=0 unsafe=2 spare=0
+mixhhh2358,3630876,supply.fields staffed=6 free=2 recent=0 enemy=0 unfinished=8 open=6 hit=0 unsafe=2 spare=1
+mixhhh2358,3660499,supply.fields staffed=9 free=0 recent=0 enemy=0 unfinished=7 open=5 hit=0 unsafe=2 spare=0
+mixhhh2358,3690123,supply.fields staffed=10 free=1 recent=0 enemy=0 unfinished=5 open=3 hit=0 unsafe=2 spare=0
+mixhhh2358,3720768,supply.fields staffed=11 free=0 recent=0 enemy=0 unfinished=5 open=3 hit=0 unsafe=2 spare=0
+mixhhh2358,3721789,build.queue b_granary e=2
+mixhhh2358,3721789,granary.more spare=21
+mixhhh2358,3750391,supply.fields staffed=12 free=0 recent=0 enemy=0 unfinished=4 open=2 hit=0 unsafe=2 spare=0
+mixhhh2358,3780015,supply.fields staffed=12 free=0 recent=0 enemy=0 unfinished=4 open=2 hit=0 unsafe=2 spare=0
+mixhhh2358,3810660,supply.fields staffed=13 free=0 recent=0 enemy=0 unfinished=3 open=1 hit=0 unsafe=2 spare=0
+mixhhh2358,3840283,supply.fields staffed=13 free=0 recent=0 enemy=0 unfinished=3 open=1 hit=0 unsafe=2 spare=0
+mixhhh2358,3870928,supply.fields staffed=13 free=1 recent=0 enemy=0 unfinished=2 open=0 hit=0 unsafe=2 spare=0
+mixhhh2358,3900552,supply.fields staffed=14 free=0 recent=0 enemy=0 unfinished=2 open=0 hit=0 unsafe=2 spare=7
+mixhhh2358,3913831,build.start b_university
+mixhhh2358,3930175,supply.fields staffed=14 free=0 recent=0 enemy=0 unfinished=2 open=0 hit=0 unsafe=2 spare=21
+mixhhh2358,3960820,supply.fields staffed=14 free=0 recent=0 enemy=0 unfinished=2 open=0 hit=0 unsafe=2 spare=44
+mixhhh2358,3990444,supply.fields staffed=14 free=0 recent=0 enemy=0 unfinished=2 open=0 hit=0 unsafe=2 spare=48
+mixhhh2358,4020067,supply.fields staffed=14 free=0 recent=0 enemy=0 unfinished=2 open=0 hit=0 unsafe=2 spare=22
+mixhhh2358,4050712,supply.fields staffed=14 free=0 recent=0 enemy=0 unfinished=2 open=0 hit=0 unsafe=2 spare=41
+mixhhh2358,4079314,build.start b_granary
+mixhhh2358,4080336,supply.fields staffed=13 free=1 recent=0 enemy=0 unfinished=10 open=8 hit=0 unsafe=2 spare=17
+mixhhh2358,4110981,supply.fields staffed=14 free=0 recent=0 enemy=0 unfinished=10 open=8 hit=0 unsafe=2 spare=20
+mixhhh2358,4140604,supply.fields staffed=14 free=0 recent=0 enemy=0 unfinished=10 open=8 hit=0 unsafe=2 spare=44
+mixhhh2358,4170228,supply.fields staffed=14 free=2 recent=0 enemy=0 unfinished=8 open=6 hit=0 unsafe=2 spare=47
+mixhhh2358,4200902,supply.fields staffed=16 free=3 recent=0 enemy=0 unfinished=5 open=3 hit=0 unsafe=2 spare=45
+mixhhh2358,4230656,supply.fields staffed=20 free=1 recent=0 enemy=0 unfinished=3 open=1 hit=0 unsafe=2 spare=1
+mixhhh2358,4260410,supply.fields staffed=21 free=1 recent=0 enemy=0 unfinished=2 open=0 hit=0 unsafe=2 spare=2
+mixhhh2358,4267592,build.queue b_granary e=2
+mixhhh2358,4281956,build.start b_granary
+mixhhh2358,4290164,supply.fields staffed=22 free=0 recent=0 enemy=0 unfinished=10 open=8 hit=0 unsafe=2 spare=2
+mixhhh2358,4320944,supply.fields staffed=22 free=1 recent=0 enemy=0 unfinished=9 open=7 hit=0 unsafe=2 spare=44
+mixhhh2358,4350698,supply.fields staffed=22 free=1 recent=0 enemy=0 unfinished=9 open=7 hit=0 unsafe=2 spare=22
+mixhhh2358,4380452,supply.fields staffed=22 free=3 recent=0 enemy=0 unfinished=7 open=5 hit=0 unsafe=2 spare=24
+mixhhh2358,4410206,supply.fields staffed=22 free=4 recent=0 enemy=0 unfinished=6 open=4 hit=0 unsafe=2 spare=25
+mixhhh2358,4440986,supply.fields staffed=22 free=5 recent=0 enemy=0 unfinished=5 open=3 hit=0 unsafe=2 spare=26
+mixhhh2358,4470740,supply.fields staffed=22 free=5 recent=0 enemy=0 unfinished=5 open=3 hit=0 unsafe=2 spare=29
+mixhhh2358,4500494,supply.fields staffed=23 free=6 recent=0 enemy=0 unfinished=3 open=1 hit=0 unsafe=2 spare=29
+mixhhh2358,4529222,build.queue b_granary e=2
+mixhhh2358,4530248,supply.fields staffed=24 free=6 recent=0 enemy=0 unfinished=2 open=0 hit=0 unsafe=2 spare=31
+mixhhh2358,4534352,build.start b_granary
+mixhhh2358,4560002,supply.fields staffed=29 free=1 recent=0 enemy=0 unfinished=9 open=7 hit=0 unsafe=2 spare=9
+mixhhh2358,4590782,supply.fields staffed=30 free=0 recent=0 enemy=0 unfinished=9 open=7 hit=0 unsafe=2 spare=12
+mixhhh2358,4620536,supply.fields staffed=31 free=0 recent=0 enemy=0 unfinished=8 open=6 hit=0 unsafe=2 spare=12
+mixhhh2358,4650290,supply.fields staffed=31 free=1 recent=0 enemy=0 unfinished=7 open=5 hit=0 unsafe=2 spare=37
+mixhhh2358,4680044,supply.fields staffed=31 free=1 recent=0 enemy=0 unfinished=7 open=5 hit=0 unsafe=2 spare=45
+mixhhh2358,4710824,supply.fields staffed=31 free=1 recent=0 enemy=0 unfinished=7 open=5 hit=0 unsafe=2 spare=51
+mixhhh2358,4740578,supply.fields staffed=31 free=1 recent=0 enemy=0 unfinished=7 open=5 hit=0 unsafe=2 spare=51
+mixhhh2358,4766228,build.queue b_granary e=2
+mixhhh2358,4766228,granary.more spare=53
+mixhhh2358,4770332,supply.fields staffed=30 free=0 recent=0 enemy=2 unfinished=7 open=2 hit=0 unsafe=5 spare=53
+mixhhh2358,4800086,supply.fields staffed=30 free=0 recent=0 enemy=1 unfinished=7 open=2 hit=0 unsafe=5 spare=53
+mixhhh2358,4830866,supply.fields staffed=30 free=1 recent=0 enemy=1 unfinished=6 open=1 hit=0 unsafe=5 spare=52
+mixhhh2358,4860620,supply.fields staffed=30 free=0 recent=0 enemy=3 unfinished=5 open=0 hit=0 unsafe=5 spare=58
+mixhhh2358,4890374,supply.fields staffed=30 free=0 recent=2 enemy=1 unfinished=5 open=0 hit=0 unsafe=5 spare=38
+mixhhh2358,4920128,supply.fields staffed=30 free=0 recent=0 enemy=3 unfinished=5 open=0 hit=0 unsafe=5 spare=38
+mixhhh2358,4950908,supply.fields staffed=30 free=0 recent=0 enemy=3 unfinished=5 open=0 hit=0 unsafe=5 spare=38
+mixhhh2358,4980662,supply.fields staffed=30 free=0 recent=0 enemy=3 unfinished=5 open=0 hit=0 unsafe=5 spare=44
+mixhhh2358,5010416,supply.fields staffed=30 free=0 recent=2 enemy=1 unfinished=5 open=0 hit=0 unsafe=5 spare=38
+mixhhh2358,5040170,supply.fields staffed=30 free=0 recent=2 enemy=1 unfinished=5 open=0 hit=0 unsafe=5 spare=38
+mixhhh2358,5042222,build.drop b_granary reason=no_builder
+mixhhh2358,5043248,build.queue b_granary e=2
+mixhhh2358,5043248,granary.more spare=38
+mixhhh2358,5048378,build.drop b_granary reason=no_builder
+mixhhh2358,5070950,supply.fields staffed=30 free=0 recent=2 enemy=1 unfinished=5 open=0 hit=4 unsafe=1 spare=44
+mixhhh0150,2993460,build.queue b_granary e=2
+mixhhh0150,2994481,build.start b_granary
+mixhhh0150,3000610,supply.fields staffed=0 free=0 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=0
+mixhhh0150,3030234,supply.fields staffed=0 free=0 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=0
+mixhhh0150,3060879,supply.fields staffed=1 free=0 recent=0 enemy=0 unfinished=7 open=7 hit=0 unsafe=0 spare=12
+mixhhh0150,3090502,supply.fields staffed=1 free=0 recent=0 enemy=0 unfinished=7 open=7 hit=0 unsafe=0 spare=0
+mixhhh0150,3120126,supply.fields staffed=1 free=0 recent=0 enemy=0 unfinished=7 open=7 hit=0 unsafe=0 spare=30
+mixhhh0150,3150771,supply.fields staffed=1 free=1 recent=0 enemy=0 unfinished=6 open=6 hit=0 unsafe=0 spare=35
+mixhhh0150,3180394,supply.fields staffed=1 free=2 recent=0 enemy=0 unfinished=5 open=2 hit=0 unsafe=3 spare=58
+mixhhh0150,3210018,supply.fields staffed=1 free=3 recent=0 enemy=0 unfinished=4 open=4 hit=0 unsafe=0 spare=24
+mixhhh0150,3240663,supply.fields staffed=1 free=3 recent=0 enemy=0 unfinished=4 open=4 hit=0 unsafe=0 spare=23
+mixhhh0150,3270286,supply.fields staffed=1 free=3 recent=0 enemy=0 unfinished=4 open=4 hit=0 unsafe=0 spare=25
+mixhhh0150,3285609,build.start b_university
+mixhhh0150,3300931,supply.fields staffed=4 free=0 recent=0 enemy=0 unfinished=4 open=4 hit=0 unsafe=0 spare=18
+mixhhh0150,3330555,supply.fields staffed=4 free=0 recent=0 enemy=0 unfinished=4 open=4 hit=0 unsafe=0 spare=0
+mixhhh0150,3360178,supply.fields staffed=5 free=0 recent=0 enemy=0 unfinished=3 open=3 hit=0 unsafe=0 spare=0
+mixhhh0150,3390823,supply.fields staffed=5 free=2 recent=0 enemy=0 unfinished=1 open=1 hit=0 unsafe=0 spare=0
+mixhhh0150,3420447,supply.fields staffed=6 free=2 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=14
+mixhhh0150,3422490,build.queue b_granary e=2
+mixhhh0150,3444963,build.start b_granary
+mixhhh0150,3450070,supply.fields staffed=5 free=3 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=33
+mixhhh0150,3480715,supply.fields staffed=5 free=3 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=28
+mixhhh0150,3510339,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=31
+mixhhh0150,3532812,build.queue b_granary e=2
+mixhhh0150,3532812,granary.more spare=34
+mixhhh0150,3540984,supply.fields staffed=9 free=1 recent=0 enemy=0 unfinished=6 open=1 hit=0 unsafe=5 spare=34
+mixhhh0150,3570607,supply.fields staffed=9 free=2 recent=0 enemy=0 unfinished=5 open=0 hit=0 unsafe=5 spare=35
+mixhhh0150,3588994,build.drop b_granary reason=no_builder
+mixhhh0150,3591037,build.queue b_granary e=2
+mixhhh0150,3600231,supply.fields staffed=9 free=2 recent=0 enemy=0 unfinished=5 open=0 hit=0 unsafe=5 spare=37
+mixhhh0150,3630876,supply.fields staffed=9 free=2 recent=0 enemy=0 unfinished=5 open=0 hit=0 unsafe=5 spare=40
+mixhhh0150,3641091,build.drop b_granary reason=no_builder
+mixhhh0150,3652327,build.queue b_granary e=2
+mixhhh0150,3653349,build.drop b_granary reason=no_builder
+mixhhh0150,3660499,supply.fields staffed=9 free=2 recent=0 enemy=0 unfinished=5 open=0 hit=0 unsafe=5 spare=44
+mixhhh0150,3667650,build.queue b_granary e=2
+mixhhh0150,3690123,supply.fields staffed=9 free=2 recent=0 enemy=0 unfinished=5 open=0 hit=0 unsafe=5 spare=43
+mixhhh0150,3720768,supply.fields staffed=9 free=2 recent=0 enemy=0 unfinished=5 open=5 hit=0 unsafe=0 spare=38
+mixhhh0150,3723832,build.start b_granary
+mixhhh0150,3750391,supply.fields staffed=11 free=0 recent=0 enemy=0 unfinished=13 open=13 hit=0 unsafe=0 spare=19
+mixhhh0150,3780015,supply.fields staffed=11 free=0 recent=0 enemy=0 unfinished=13 open=5 hit=0 unsafe=8 spare=50
+mixhhh0150,3810660,supply.fields staffed=11 free=1 recent=0 enemy=0 unfinished=12 open=4 hit=1 unsafe=7 spare=46
+mixhhh0150,3840283,supply.fields staffed=11 free=2 recent=0 enemy=0 unfinished=11 open=3 hit=0 unsafe=8 spare=46
+mixhhh0150,3870928,supply.fields staffed=11 free=3 recent=0 enemy=0 unfinished=10 open=2 hit=0 unsafe=8 spare=47
+mixhhh0150,3900552,supply.fields staffed=11 free=4 recent=0 enemy=0 unfinished=9 open=1 hit=0 unsafe=8 spare=34
+mixhhh0150,3930175,supply.fields staffed=13 free=2 recent=0 enemy=0 unfinished=9 open=1 hit=0 unsafe=8 spare=20
+mixhhh0150,3943455,build.queue b_granary e=2
+mixhhh0150,3960820,supply.fields staffed=16 free=0 recent=0 enemy=0 unfinished=8 open=0 hit=0 unsafe=8 spare=25
+mixhhh0150,3975121,build.start b_granary
+mixhhh0150,3990444,supply.fields staffed=16 free=0 recent=0 enemy=0 unfinished=16 open=8 hit=0 unsafe=8 spare=52
+mixhhh0150,4020067,supply.fields staffed=16 free=0 recent=0 enemy=0 unfinished=16 open=11 hit=0 unsafe=5 spare=53
+mixhhh0150,4050712,supply.fields staffed=16 free=0 recent=0 enemy=0 unfinished=16 open=11 hit=0 unsafe=5 spare=47
+mixhhh0150,4080336,supply.fields staffed=17 free=1 recent=0 enemy=0 unfinished=14 open=9 hit=0 unsafe=5 spare=21
+mixhhh0150,4110981,supply.fields staffed=17 free=3 recent=0 enemy=0 unfinished=12 open=7 hit=0 unsafe=5 spare=24
+mixhhh0150,4140604,supply.fields staffed=17 free=2 recent=0 enemy=2 unfinished=11 open=6 hit=0 unsafe=5 spare=46
+mixhhh0150,4170228,supply.fields staffed=21 free=3 recent=0 enemy=0 unfinished=8 open=3 hit=0 unsafe=5 spare=23
+mixhhh0150,4186572,build.queue b_granary e=2
+mixhhh0150,4186572,granary.more spare=19
+mixhhh0150,4200902,supply.fields staffed=24 free=0 recent=0 enemy=0 unfinished=8 open=3 hit=0 unsafe=5 spare=20
+mixhhh0150,4230656,supply.fields staffed=24 free=0 recent=0 enemy=0 unfinished=8 open=3 hit=0 unsafe=5 spare=21
+mixhhh0150,4260410,supply.fields staffed=24 free=0 recent=0 enemy=0 unfinished=8 open=3 hit=0 unsafe=5 spare=22
+mixhhh0150,4290164,supply.fields staffed=24 free=0 recent=0 enemy=0 unfinished=8 open=3 hit=0 unsafe=5 spare=47
+mixhhh0150,4320944,supply.fields staffed=25 free=0 recent=0 enemy=0 unfinished=7 open=2 hit=0 unsafe=5 spare=50
+mixhhh0150,4350698,supply.fields staffed=25 free=1 recent=0 enemy=0 unfinished=6 open=1 hit=0 unsafe=5 spare=58
+mixhhh0150,4380452,supply.fields staffed=26 free=0 recent=0 enemy=0 unfinished=6 open=1 hit=0 unsafe=5 spare=41
+mixhhh0150,4410206,supply.fields staffed=26 free=0 recent=0 enemy=0 unfinished=6 open=1 hit=0 unsafe=5 spare=43
+mixhhh0150,4440986,supply.fields staffed=26 free=1 recent=0 enemy=0 unfinished=5 open=0 hit=0 unsafe=5 spare=48
+mixhhh0150,4470740,supply.fields staffed=26 free=1 recent=0 enemy=0 unfinished=5 open=0 hit=0 unsafe=5 spare=54
+mixhhh0150,4500494,build.start b_granary
+mixhhh0150,4500494,supply.fields staffed=26 free=1 recent=0 enemy=0 unfinished=5 open=0 hit=0 unsafe=5 spare=56
+mixhhh0150,4530248,supply.fields staffed=26 free=1 recent=0 enemy=0 unfinished=13 open=8 hit=0 unsafe=5 spare=59
+mixhhh0150,4560002,supply.fields staffed=26 free=1 recent=0 enemy=0 unfinished=13 open=8 hit=0 unsafe=5 spare=52
+mixhhh0150,4590782,supply.fields staffed=29 free=1 recent=0 enemy=0 unfinished=10 open=5 hit=0 unsafe=5 spare=51
+mixhhh0150,4620536,supply.fields staffed=31 free=0 recent=0 enemy=0 unfinished=9 open=0 hit=0 unsafe=9 spare=43
+mixhhh0150,4622588,build.queue b_granary e=2
+mixhhh0150,4622588,granary.more spare=43
+mixhhh0150,4650290,supply.fields staffed=31 free=0 recent=0 enemy=0 unfinished=9 open=4 hit=0 unsafe=5 spare=35
+mixhhh0150,4680044,supply.fields staffed=31 free=0 recent=0 enemy=0 unfinished=9 open=4 hit=0 unsafe=5 spare=38
+mixhhh0150,4710824,supply.fields staffed=31 free=1 recent=0 enemy=0 unfinished=8 open=3 hit=0 unsafe=5 spare=39
+mixhhh0150,4740578,supply.fields staffed=32 free=0 recent=0 enemy=0 unfinished=8 open=3 hit=0 unsafe=5 spare=45
+mixhhh0150,4770332,supply.fields staffed=32 free=0 recent=0 enemy=0 unfinished=8 open=3 hit=0 unsafe=5 spare=33
+mixhhh0150,4800086,supply.fields staffed=32 free=1 recent=0 enemy=0 unfinished=7 open=2 hit=0 unsafe=5 spare=36
+mixhhh0150,4808294,build.start b_granary
+mixhhh0150,4830866,supply.fields staffed=34 free=0 recent=0 enemy=0 unfinished=13 open=8 hit=0 unsafe=5 spare=38
+mixhhh0150,4860620,supply.fields staffed=34 free=0 recent=0 enemy=1 unfinished=12 open=7 hit=0 unsafe=5 spare=61
+mixhhh0150,4890374,supply.fields staffed=35 free=0 recent=0 enemy=0 unfinished=12 open=7 hit=0 unsafe=5 spare=42
+mixhhh0150,4920128,supply.fields staffed=35 free=0 recent=0 enemy=0 unfinished=12 open=5 hit=0 unsafe=7 spare=46
+mixhhh0150,4925258,build.queue b_granary e=2
+mixhhh0150,4925258,granary.more spare=45
+mixhhh0150,4950908,supply.fields staffed=35 free=1 recent=1 enemy=1 unfinished=9 open=1 hit=3 unsafe=5 spare=48
+mixhhh0150,4980662,supply.fields staffed=35 free=0 recent=1 enemy=2 unfinished=9 open=0 hit=3 unsafe=6 spare=52
+mixhhh0150,5010416,supply.fields staffed=35 free=0 recent=3 enemy=0 unfinished=9 open=0 hit=4 unsafe=5 spare=51
+mixhhh0150,5032988,build.start b_granary
+mixhhh0150,5040170,supply.fields staffed=35 free=2 recent=0 enemy=1 unfinished=15 open=9 hit=0 unsafe=6 spare=53
+mixhhh0150,5070950,supply.fields staffed=37 free=0 recent=0 enemy=1 unfinished=15 open=6 hit=3 unsafe=6 spare=46
+mixhhh0205,2993460,build.queue b_granary e=2
+mixhhh0205,2994481,build.start b_granary
+mixhhh0205,3000610,supply.fields staffed=0 free=0 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=0
+mixhhh0205,3030234,supply.fields staffed=0 free=0 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=0
+mixhhh0205,3060879,supply.fields staffed=1 free=0 recent=0 enemy=0 unfinished=7 open=7 hit=0 unsafe=0 spare=12
+mixhhh0205,3090502,supply.fields staffed=1 free=0 recent=0 enemy=0 unfinished=7 open=7 hit=0 unsafe=0 spare=0
+mixhhh0205,3120126,supply.fields staffed=1 free=0 recent=0 enemy=0 unfinished=7 open=7 hit=0 unsafe=0 spare=30
+mixhhh0205,3150771,supply.fields staffed=1 free=1 recent=0 enemy=0 unfinished=6 open=6 hit=0 unsafe=0 spare=35
+mixhhh0205,3180394,supply.fields staffed=1 free=2 recent=0 enemy=0 unfinished=5 open=2 hit=0 unsafe=3 spare=58
+mixhhh0205,3210018,supply.fields staffed=1 free=3 recent=0 enemy=0 unfinished=4 open=4 hit=0 unsafe=0 spare=24
+mixhhh0205,3240663,supply.fields staffed=1 free=3 recent=0 enemy=0 unfinished=4 open=4 hit=0 unsafe=0 spare=23
+mixhhh0205,3270286,supply.fields staffed=1 free=3 recent=0 enemy=0 unfinished=4 open=4 hit=0 unsafe=0 spare=25
+mixhhh0205,3285609,build.start b_university
+mixhhh0205,3300931,supply.fields staffed=4 free=0 recent=0 enemy=0 unfinished=4 open=4 hit=0 unsafe=0 spare=18
+mixhhh0205,3330555,supply.fields staffed=4 free=0 recent=0 enemy=0 unfinished=4 open=4 hit=0 unsafe=0 spare=0
+mixhhh0205,3360178,supply.fields staffed=5 free=0 recent=0 enemy=0 unfinished=3 open=3 hit=0 unsafe=0 spare=0
+mixhhh0205,3390823,supply.fields staffed=5 free=2 recent=0 enemy=0 unfinished=1 open=1 hit=0 unsafe=0 spare=0
+mixhhh0205,3420447,supply.fields staffed=6 free=2 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=14
+mixhhh0205,3422490,build.queue b_granary e=2
+mixhhh0205,3444963,build.start b_granary
+mixhhh0205,3450070,supply.fields staffed=5 free=3 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=33
+mixhhh0205,3480715,supply.fields staffed=5 free=3 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=28
+mixhhh0205,3510339,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=31
+mixhhh0205,3532812,build.queue b_granary e=2
+mixhhh0205,3532812,granary.more spare=34
+mixhhh0205,3540984,supply.fields staffed=9 free=1 recent=0 enemy=0 unfinished=6 open=1 hit=0 unsafe=5 spare=34
+mixhhh0205,3570607,supply.fields staffed=9 free=2 recent=0 enemy=0 unfinished=5 open=0 hit=0 unsafe=5 spare=35
+mixhhh0205,3588994,build.drop b_granary reason=no_builder
+mixhhh0205,3591037,build.queue b_granary e=2
+mixhhh0205,3600231,supply.fields staffed=9 free=2 recent=0 enemy=0 unfinished=5 open=0 hit=0 unsafe=5 spare=37
+mixhhh0205,3630876,supply.fields staffed=9 free=2 recent=0 enemy=0 unfinished=5 open=0 hit=0 unsafe=5 spare=40
+mixhhh0205,3641091,build.drop b_granary reason=no_builder
+mixhhh0205,3652327,build.queue b_granary e=2
+mixhhh0205,3653349,build.drop b_granary reason=no_builder
+mixhhh0205,3660499,supply.fields staffed=9 free=2 recent=0 enemy=0 unfinished=5 open=0 hit=0 unsafe=5 spare=44
+mixhhh0205,3667650,build.queue b_granary e=2
+mixhhh0205,3690123,supply.fields staffed=9 free=2 recent=0 enemy=0 unfinished=5 open=0 hit=0 unsafe=5 spare=43
+mixhhh0205,3720768,supply.fields staffed=9 free=2 recent=0 enemy=0 unfinished=5 open=5 hit=0 unsafe=0 spare=38
+mixhhh0205,3723832,build.start b_granary
+mixhhh0205,3750391,supply.fields staffed=11 free=0 recent=0 enemy=0 unfinished=13 open=13 hit=0 unsafe=0 spare=19
+mixhhh0205,3780015,supply.fields staffed=11 free=0 recent=0 enemy=0 unfinished=13 open=5 hit=0 unsafe=8 spare=50
+mixhhh0205,3810660,supply.fields staffed=11 free=1 recent=0 enemy=0 unfinished=12 open=4 hit=1 unsafe=7 spare=46
+mixhhh0205,3840283,supply.fields staffed=11 free=2 recent=0 enemy=0 unfinished=11 open=3 hit=0 unsafe=8 spare=46
+mixhhh0205,3870928,supply.fields staffed=11 free=3 recent=0 enemy=0 unfinished=10 open=2 hit=0 unsafe=8 spare=47
+mixhhh0205,3900552,supply.fields staffed=11 free=4 recent=0 enemy=0 unfinished=9 open=1 hit=0 unsafe=8 spare=34
+mixhhh0205,3930175,supply.fields staffed=13 free=2 recent=0 enemy=0 unfinished=9 open=1 hit=0 unsafe=8 spare=20
+mixhhh0205,3943455,build.queue b_granary e=2
+mixhhh0205,3960820,supply.fields staffed=16 free=0 recent=0 enemy=0 unfinished=8 open=0 hit=0 unsafe=8 spare=25
+mixhhh0205,3975121,build.start b_granary
+mixhhh0205,3990444,supply.fields staffed=16 free=0 recent=0 enemy=0 unfinished=16 open=8 hit=0 unsafe=8 spare=52
+mixhhh0205,4020067,supply.fields staffed=16 free=0 recent=0 enemy=0 unfinished=16 open=11 hit=0 unsafe=5 spare=53
+mixhhh0205,4050712,supply.fields staffed=16 free=0 recent=0 enemy=0 unfinished=16 open=11 hit=0 unsafe=5 spare=47
+mixhhh0205,4080336,supply.fields staffed=17 free=1 recent=0 enemy=0 unfinished=14 open=9 hit=0 unsafe=5 spare=21
+mixhhh0205,4110981,supply.fields staffed=17 free=3 recent=0 enemy=0 unfinished=12 open=7 hit=0 unsafe=5 spare=24
+mixhhh0205,4140604,supply.fields staffed=17 free=2 recent=0 enemy=2 unfinished=11 open=6 hit=0 unsafe=5 spare=46
+mixhhh0205,4170228,supply.fields staffed=21 free=3 recent=0 enemy=0 unfinished=8 open=3 hit=0 unsafe=5 spare=23
+mixhhh0205,4186572,build.queue b_granary e=2
+mixhhh0205,4186572,granary.more spare=19
+mixhhh0205,4200902,supply.fields staffed=24 free=0 recent=0 enemy=0 unfinished=8 open=3 hit=0 unsafe=5 spare=20
+mixhhh0205,4230656,supply.fields staffed=24 free=0 recent=0 enemy=0 unfinished=8 open=3 hit=0 unsafe=5 spare=21
+mixhhh0205,4260410,supply.fields staffed=24 free=0 recent=0 enemy=0 unfinished=8 open=3 hit=0 unsafe=5 spare=22
+mixhhh0205,4290164,supply.fields staffed=24 free=0 recent=0 enemy=0 unfinished=8 open=3 hit=0 unsafe=5 spare=47
+mixhhh0205,4320944,supply.fields staffed=25 free=0 recent=0 enemy=0 unfinished=7 open=2 hit=0 unsafe=5 spare=50
+mixhhh0205,4350698,supply.fields staffed=25 free=1 recent=0 enemy=0 unfinished=6 open=1 hit=0 unsafe=5 spare=58
+mixhhh0205,4380452,supply.fields staffed=26 free=0 recent=0 enemy=0 unfinished=6 open=1 hit=0 unsafe=5 spare=41
+mixhhh0205,4410206,supply.fields staffed=26 free=0 recent=0 enemy=0 unfinished=6 open=1 hit=0 unsafe=5 spare=43
+mixhhh0205,4440986,supply.fields staffed=26 free=1 recent=0 enemy=0 unfinished=5 open=0 hit=0 unsafe=5 spare=48
+mixhhh0205,4470740,supply.fields staffed=26 free=1 recent=0 enemy=0 unfinished=5 open=0 hit=0 unsafe=5 spare=54
+mixhhh0205,4500494,build.start b_granary
+mixhhh0205,4500494,supply.fields staffed=26 free=1 recent=0 enemy=0 unfinished=5 open=0 hit=0 unsafe=5 spare=56
+mixhhh0205,4530248,supply.fields staffed=26 free=1 recent=0 enemy=0 unfinished=13 open=8 hit=0 unsafe=5 spare=59
+mixhhh0205,4560002,supply.fields staffed=26 free=1 recent=0 enemy=0 unfinished=13 open=8 hit=0 unsafe=5 spare=52
+mixhhh0205,4590782,supply.fields staffed=29 free=1 recent=0 enemy=0 unfinished=10 open=5 hit=0 unsafe=5 spare=51
+mixhhh0205,4620536,supply.fields staffed=31 free=0 recent=0 enemy=0 unfinished=9 open=0 hit=0 unsafe=9 spare=43
+mixhhh0205,4622588,build.queue b_granary e=2
+mixhhh0205,4622588,granary.more spare=43
+mixhhh0205,4650290,supply.fields staffed=31 free=0 recent=0 enemy=0 unfinished=9 open=4 hit=0 unsafe=5 spare=35
+mixhhh0205,4680044,supply.fields staffed=31 free=0 recent=0 enemy=0 unfinished=9 open=4 hit=0 unsafe=5 spare=38
+mixhhh0205,4710824,supply.fields staffed=31 free=1 recent=0 enemy=0 unfinished=8 open=3 hit=0 unsafe=5 spare=39
+mixhhh0205,4740578,supply.fields staffed=32 free=0 recent=0 enemy=0 unfinished=8 open=3 hit=0 unsafe=5 spare=45
+mixhhh0205,4770332,supply.fields staffed=32 free=0 recent=0 enemy=0 unfinished=8 open=3 hit=0 unsafe=5 spare=33
+mixhhh0205,4800086,supply.fields staffed=32 free=1 recent=0 enemy=0 unfinished=7 open=2 hit=0 unsafe=5 spare=36
+mixhhh0205,4808294,build.start b_granary
+mixhhh0205,4830866,supply.fields staffed=34 free=0 recent=0 enemy=0 unfinished=13 open=8 hit=0 unsafe=5 spare=38
+mixhhh0205,4860620,supply.fields staffed=34 free=0 recent=0 enemy=1 unfinished=12 open=7 hit=0 unsafe=5 spare=61
+mixhhh0205,4890374,supply.fields staffed=35 free=0 recent=0 enemy=0 unfinished=12 open=7 hit=0 unsafe=5 spare=42
+mixhhh0205,4920128,supply.fields staffed=35 free=0 recent=0 enemy=0 unfinished=12 open=5 hit=0 unsafe=7 spare=46
+mixhhh0205,4925258,build.queue b_granary e=2
+mixhhh0205,4925258,granary.more spare=45
+mixhhh0205,4950908,supply.fields staffed=35 free=1 recent=1 enemy=1 unfinished=9 open=1 hit=3 unsafe=5 spare=48
+mixhhh0205,4980662,supply.fields staffed=35 free=0 recent=1 enemy=2 unfinished=9 open=0 hit=3 unsafe=6 spare=52
+mixhhh0205,5010416,supply.fields staffed=35 free=0 recent=3 enemy=0 unfinished=9 open=0 hit=4 unsafe=5 spare=51
+mixhhh0205,5032988,build.start b_granary
+mixhhh0205,5040170,supply.fields staffed=35 free=2 recent=0 enemy=1 unfinished=15 open=9 hit=0 unsafe=6 spare=53
+mixhhh0205,5070950,supply.fields staffed=37 free=0 recent=0 enemy=1 unfinished=15 open=6 hit=3 unsafe=6 spare=46
+plain2309,3382651,build.queue b_granary e=2
+plain2309,3383673,build.start b_granary
+plain2309,3390823,supply.fields staffed=0 free=0 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=1
+plain2309,3420447,supply.fields staffed=0 free=0 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=2
+plain2309,3450070,supply.fields staffed=0 free=2 recent=0 enemy=0 unfinished=6 open=6 hit=0 unsafe=0 spare=0
+plain2309,3480715,supply.fields staffed=0 free=2 recent=0 enemy=0 unfinished=6 open=6 hit=0 unsafe=0 spare=0
+plain2309,3510339,supply.fields staffed=2 free=0 recent=0 enemy=0 unfinished=6 open=6 hit=0 unsafe=0 spare=8
+plain2309,3540984,supply.fields staffed=3 free=1 recent=0 enemy=0 unfinished=4 open=4 hit=0 unsafe=0 spare=8
+plain2309,3570607,supply.fields staffed=4 free=0 recent=0 enemy=0 unfinished=4 open=4 hit=0 unsafe=0 spare=0
+plain2309,3600231,supply.fields staffed=4 free=0 recent=0 enemy=0 unfinished=4 open=4 hit=0 unsafe=0 spare=2
+plain2309,3630876,supply.fields staffed=4 free=2 recent=0 enemy=0 unfinished=2 open=2 hit=0 unsafe=0 spare=0
+plain2309,3660499,supply.fields staffed=6 free=1 recent=0 enemy=0 unfinished=1 open=1 hit=0 unsafe=0 spare=3
+plain2309,3690123,supply.fields staffed=4 free=3 recent=0 enemy=0 unfinished=1 open=1 hit=0 unsafe=0 spare=0
+plain2309,3704424,build.queue b_granary e=2
+plain2309,3720768,supply.fields staffed=7 free=1 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=0
+plain2309,3750391,supply.fields staffed=7 free=1 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=0
+plain2309,3757542,build.start b_university
+plain2309,3780015,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=9
+plain2309,3810660,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=8
+plain2309,3840283,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=22
+plain2309,3855606,build.start b_granary
+plain2309,3870928,supply.fields staffed=7 free=1 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=29
+plain2309,3900552,supply.fields staffed=7 free=1 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=38
+plain2309,3930175,supply.fields staffed=7 free=1 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=32
+plain2309,3960820,supply.fields staffed=7 free=2 recent=0 enemy=0 unfinished=7 open=7 hit=0 unsafe=0 spare=31
+plain2309,3990444,supply.fields staffed=7 free=3 recent=0 enemy=0 unfinished=6 open=6 hit=0 unsafe=0 spare=30
+plain2309,4020067,supply.fields staffed=8 free=3 recent=0 enemy=0 unfinished=5 open=5 hit=0 unsafe=0 spare=30
+plain2309,4050712,supply.fields staffed=13 free=0 recent=0 enemy=0 unfinished=3 open=3 hit=0 unsafe=0 spare=37
+plain2309,4063992,build.queue b_granary e=2
+plain2309,4063992,granary.more spare=36
+plain2309,4067056,build.start b_granary
+plain2309,4080336,supply.fields staffed=14 free=0 recent=0 enemy=0 unfinished=10 open=2 hit=0 unsafe=8 spare=36
+plain2309,4110981,supply.fields staffed=16 free=0 recent=0 enemy=0 unfinished=8 open=5 hit=0 unsafe=3 spare=23
+plain2309,4140604,supply.fields staffed=16 free=0 recent=0 enemy=0 unfinished=8 open=5 hit=0 unsafe=3 spare=22
+plain2309,4170228,supply.fields staffed=17 free=1 recent=0 enemy=0 unfinished=6 open=3 hit=0 unsafe=3 spare=21
+plain2309,4176357,build.queue b_granary e=2
+plain2309,4176357,granary.more spare=21
+plain2309,4200902,supply.fields staffed=19 free=0 recent=0 enemy=0 unfinished=5 open=2 hit=0 unsafe=3 spare=20
+plain2309,4214240,build.start b_granary
+plain2309,4230656,supply.fields staffed=21 free=0 recent=0 enemy=0 unfinished=11 open=3 hit=0 unsafe=8 spare=23
+plain2309,4253228,build.queue b_granary e=2
+plain2309,4253228,granary.more spare=23
+plain2309,4260410,build.start b_granary
+plain2309,4260410,supply.fields staffed=21 free=0 recent=0 enemy=0 unfinished=11 open=3 hit=0 unsafe=8 spare=23
+plain2309,4290164,supply.fields staffed=21 free=2 recent=0 enemy=0 unfinished=17 open=9 hit=0 unsafe=8 spare=9
+plain2309,4320944,supply.fields staffed=24 free=1 recent=0 enemy=0 unfinished=15 open=7 hit=0 unsafe=8 spare=7
+plain2309,4350698,supply.fields staffed=25 free=0 recent=0 enemy=0 unfinished=15 open=7 hit=0 unsafe=8 spare=17
+plain2309,4380452,supply.fields staffed=27 free=0 recent=0 enemy=0 unfinished=13 open=5 hit=0 unsafe=8 spare=15
+plain2309,4410206,supply.fields staffed=28 free=0 recent=0 enemy=0 unfinished=12 open=4 hit=0 unsafe=8 spare=15
+plain2309,4422518,build.queue b_granary e=2
+plain2309,4422518,granary.more spare=15
+plain2309,4440986,supply.fields staffed=30 free=0 recent=0 enemy=0 unfinished=10 open=2 hit=0 unsafe=8 spare=12
+plain2309,4470740,supply.fields staffed=31 free=0 recent=0 enemy=0 unfinished=9 open=1 hit=0 unsafe=8 spare=10
+plain2309,4500494,supply.fields staffed=31 free=0 recent=0 enemy=0 unfinished=9 open=1 hit=0 unsafe=8 spare=9
+plain2309,4530248,supply.fields staffed=31 free=0 recent=0 enemy=0 unfinished=9 open=1 hit=0 unsafe=8 spare=10
+plain2309,4560002,supply.fields staffed=31 free=1 recent=0 enemy=0 unfinished=8 open=0 hit=0 unsafe=8 spare=21
+plain2309,4590782,supply.fields staffed=31 free=0 recent=0 enemy=1 unfinished=8 open=0 hit=0 unsafe=8 spare=18
+plain2309,4620536,supply.fields staffed=31 free=0 recent=0 enemy=1 unfinished=8 open=0 hit=0 unsafe=8 spare=18
+plain2309,4650290,supply.fields staffed=31 free=0 recent=0 enemy=1 unfinished=8 open=0 hit=0 unsafe=8 spare=27
+plain2309,4680044,supply.fields staffed=31 free=0 recent=1 enemy=0 unfinished=8 open=0 hit=0 unsafe=8 spare=28
+plain2309,4710824,supply.fields staffed=31 free=0 recent=1 enemy=0 unfinished=8 open=0 hit=0 unsafe=8 spare=27
+plain2309,4740578,supply.fields staffed=31 free=0 recent=0 enemy=1 unfinished=8 open=0 hit=0 unsafe=8 spare=31
+plain2309,4755968,build.start b_granary
+plain2309,4770332,supply.fields staffed=30 free=1 recent=0 enemy=1 unfinished=15 open=7 hit=0 unsafe=8 spare=31
+plain2309,4800086,supply.fields staffed=30 free=1 recent=0 enemy=1 unfinished=15 open=7 hit=0 unsafe=8 spare=35
+plain2309,4830866,supply.fields staffed=30 free=3 recent=0 enemy=1 unfinished=13 open=5 hit=0 unsafe=8 spare=36
+plain2309,4860620,supply.fields staffed=30 free=3 recent=0 enemy=1 unfinished=13 open=5 hit=0 unsafe=8 spare=41
+plain2309,4890374,supply.fields staffed=30 free=3 recent=0 enemy=1 unfinished=13 open=5 hit=0 unsafe=8 spare=43
+plain2309,4897556,build.start b_university
+plain2309,4920128,supply.fields staffed=29 free=5 recent=0 enemy=0 unfinished=13 open=5 hit=0 unsafe=8 spare=47
+plain2309,4950908,supply.fields staffed=30 free=5 recent=0 enemy=0 unfinished=12 open=4 hit=0 unsafe=8 spare=49
+plain2309,4980662,supply.fields staffed=30 free=5 recent=0 enemy=0 unfinished=12 open=4 hit=0 unsafe=8 spare=50
+plain2309,5010416,supply.fields staffed=29 free=6 recent=0 enemy=0 unfinished=12 open=4 hit=0 unsafe=8 spare=51
+plain2309,5040170,supply.fields staffed=29 free=6 recent=0 enemy=0 unfinished=12 open=4 hit=0 unsafe=8 spare=52
+plain2309,5070950,supply.fields staffed=29 free=6 recent=0 enemy=0 unfinished=12 open=4 hit=0 unsafe=8 spare=52
+mixhby0150,3280501,build.queue b_granary e=2
+mixhby0150,3282544,build.start b_granary
+mixhby0150,3300931,supply.fields staffed=0 free=0 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=4
+mixhby0150,3330555,supply.fields staffed=0 free=1 recent=0 enemy=0 unfinished=7 open=7 hit=0 unsafe=0 spare=0
+mixhby0150,3360178,supply.fields staffed=2 free=1 recent=0 enemy=0 unfinished=5 open=5 hit=0 unsafe=0 spare=0
+mixhby0150,3390823,supply.fields staffed=2 free=1 recent=0 enemy=0 unfinished=5 open=5 hit=0 unsafe=0 spare=0
+mixhby0150,3420447,supply.fields staffed=3 free=0 recent=0 enemy=0 unfinished=5 open=5 hit=0 unsafe=0 spare=0
+mixhby0150,3450070,supply.fields staffed=3 free=0 recent=0 enemy=0 unfinished=5 open=5 hit=0 unsafe=0 spare=0
+mixhby0150,3480715,supply.fields staffed=3 free=1 recent=0 enemy=0 unfinished=4 open=4 hit=0 unsafe=0 spare=8
+mixhby0150,3510339,supply.fields staffed=3 free=1 recent=0 enemy=0 unfinished=4 open=4 hit=0 unsafe=0 spare=0
+mixhby0150,3540984,supply.fields staffed=5 free=0 recent=0 enemy=0 unfinished=3 open=3 hit=0 unsafe=0 spare=0
+mixhby0150,3570607,supply.fields staffed=6 free=0 recent=0 enemy=0 unfinished=2 open=2 hit=0 unsafe=0 spare=10
+mixhby0150,3573672,build.queue b_granary e=2
+mixhby0150,3573672,granary.more spare=11
+mixhby0150,3600231,supply.fields staffed=7 free=0 recent=0 enemy=0 unfinished=1 open=1 hit=0 unsafe=0 spare=7
+mixhby0150,3630876,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=15
+mixhby0150,3660499,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=3
+mixhby0150,3690123,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=10
+mixhby0150,3717703,build.start b_university
+mixhby0150,3720768,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=7
+mixhby0150,3750391,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=10
+mixhby0150,3780015,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=13
+mixhby0150,3810660,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=15
+mixhby0150,3840283,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=17
+mixhby0150,3870928,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=7
+mixhby0150,3900552,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=0
+mixhby0150,3930175,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=2
+mixhby0150,3960820,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=1
+mixhby0150,3990444,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=0
+mixhby0150,4005766,build.start b_granary
+mixhby0150,4020067,supply.fields staffed=7 free=1 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=0
+mixhby0150,4050712,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=1
+mixhby0150,4080336,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=2
+mixhby0150,4110981,supply.fields staffed=8 free=2 recent=0 enemy=0 unfinished=6 open=6 hit=0 unsafe=0 spare=0
+mixhby0150,4140604,supply.fields staffed=9 free=2 recent=0 enemy=0 unfinished=5 open=5 hit=0 unsafe=0 spare=0
+mixhby0150,4170228,supply.fields staffed=10 free=2 recent=0 enemy=0 unfinished=4 open=4 hit=0 unsafe=0 spare=7
+mixhby0150,4200902,supply.fields staffed=10 free=3 recent=0 enemy=0 unfinished=3 open=3 hit=0 unsafe=0 spare=23
+mixhby0150,4230656,supply.fields staffed=10 free=2 recent=0 enemy=2 unfinished=2 open=2 hit=0 unsafe=0 spare=22
+mixhby0150,4260410,supply.fields staffed=10 free=3 recent=2 enemy=0 unfinished=1 open=1 hit=0 unsafe=0 spare=22
+mixhby0150,4268618,build.queue b_granary e=2
+mixhby0150,4268618,granary.more spare=25
+mixhby0150,4290164,supply.fields staffed=10 free=0 recent=3 enemy=2 unfinished=1 open=0 hit=0 unsafe=1 spare=24
+mixhby0150,4318892,build.drop b_granary reason=no_builder
+mixhby0150,4320944,supply.fields staffed=10 free=0 recent=0 enemy=6 unfinished=0 open=0 hit=0 unsafe=0 spare=24
+mixhby0150,4322996,build.queue b_granary e=2
+mixhby0150,4325048,build.drop b_granary reason=no_builder
+mixhby0150,4330178,build.queue b_granary e=2
+mixhby0150,4330178,granary.more spare=23
+mixhby0150,4331204,build.drop b_granary reason=no_builder
+mixhby0150,4338386,build.queue b_granary e=2
+mixhby0150,4340438,build.drop b_granary reason=no_builder
+mixhby0150,4350698,supply.fields staffed=10 free=0 recent=4 enemy=2 unfinished=0 open=0 hit=0 unsafe=0 spare=22
+mixhby0150,4353776,build.queue b_granary e=2
+mixhby0150,4380452,supply.fields staffed=10 free=0 recent=0 enemy=6 unfinished=0 open=0 hit=0 unsafe=0 spare=43
+mixhby0150,4410206,supply.fields staffed=10 free=0 recent=0 enemy=5 unfinished=0 open=0 hit=0 unsafe=0 spare=19
+mixhby0150,4438934,build.drop b_granary reason=no_builder
+mixhby0150,4440986,supply.fields staffed=10 free=0 recent=1 enemy=4 unfinished=0 open=0 hit=0 unsafe=0 spare=27
+mixhby0150,4443038,build.queue b_granary e=2
+mixhby0150,4443038,granary.more spare=27
+mixhby0150,4445090,build.drop b_granary reason=no_builder
+mixhby0150,4446116,build.queue b_granary e=2
+mixhby0150,4448168,build.drop b_granary reason=no_builder
+mixhby0150,4461506,build.queue b_granary e=2
+mixhby0150,4470740,supply.fields staffed=10 free=0 recent=0 enemy=4 unfinished=0 open=0 hit=0 unsafe=0 spare=20
+mixhby0150,4500494,supply.fields staffed=11 free=0 recent=0 enemy=3 unfinished=0 open=0 hit=0 unsafe=0 spare=18
+mixhby0150,4525118,build.drop b_granary reason=no_builder
+mixhby0150,4530248,build.queue b_granary e=2
+mixhby0150,4530248,granary.more spare=18
+mixhby0150,4530248,supply.fields staffed=11 free=0 recent=0 enemy=3 unfinished=0 open=0 hit=0 unsafe=0 spare=18
+mixhby0150,4531274,build.drop b_granary reason=no_builder
+mixhby0150,4538456,build.queue b_granary e=2
+mixhby0150,4560002,supply.fields staffed=11 free=0 recent=0 enemy=3 unfinished=0 open=0 hit=0 unsafe=0 spare=9
+mixhby0150,4590782,supply.fields staffed=11 free=0 recent=0 enemy=3 unfinished=0 open=0 hit=0 unsafe=0 spare=39
+mixhby0150,4620536,supply.fields staffed=11 free=0 recent=0 enemy=3 unfinished=0 open=0 hit=0 unsafe=0 spare=44
+mixhby0150,4650290,supply.fields staffed=11 free=0 recent=2 enemy=1 unfinished=0 open=0 hit=0 unsafe=0 spare=19
+mixhby0150,4680044,supply.fields staffed=11 free=0 recent=0 enemy=3 unfinished=0 open=0 hit=0 unsafe=0 spare=31
+mixhby0150,4703642,build.drop b_granary reason=no_builder
+mixhby0150,4704668,build.queue b_granary e=2
+mixhby0150,4704668,granary.more spare=18
+mixhby0150,4709798,build.drop b_granary reason=no_builder
+mixhby0150,4710824,supply.fields staffed=11 free=0 recent=0 enemy=3 unfinished=0 open=0 hit=0 unsafe=0 spare=24
+mixhby0150,4723136,build.queue b_granary e=2
+mixhby0150,4725188,build.drop b_granary reason=no_builder
+mixhby0150,4728266,build.queue b_granary e=2
+mixhby0150,4734422,build.drop b_granary reason=no_builder
+mixhby0150,4738526,build.queue b_granary e=2
+mixhby0150,4740578,build.drop b_granary reason=no_builder
+mixhby0150,4740578,supply.fields staffed=11 free=0 recent=0 enemy=3 unfinished=0 open=0 hit=0 unsafe=0 spare=37
+mixhby0150,4753916,build.queue b_granary e=2
+mixhby0150,4755968,build.drop b_granary reason=no_builder
+mixhby0150,4760072,build.queue b_granary e=2
+mixhby0150,4768280,build.start b_granary
+mixhby0150,4770332,supply.fields staffed=11 free=0 recent=0 enemy=3 unfinished=8 open=3 hit=0 unsafe=5 spare=37
+mixhby0150,4800086,supply.fields staffed=11 free=0 recent=0 enemy=3 unfinished=8 open=3 hit=0 unsafe=5 spare=28
+mixhby0150,4830866,supply.fields staffed=11 free=2 recent=0 enemy=3 unfinished=6 open=1 hit=0 unsafe=5 spare=40
+mixhby0150,4853438,build.queue b_granary e=2
+mixhby0150,4853438,granary.more spare=34
+mixhby0150,4860620,supply.fields staffed=13 free=0 recent=0 enemy=3 unfinished=6 open=1 hit=0 unsafe=5 spare=34
+mixhby0150,4890374,supply.fields staffed=14 free=0 recent=0 enemy=3 unfinished=5 open=0 hit=0 unsafe=5 spare=36
+mixhby0150,4920128,supply.fields staffed=14 free=0 recent=1 enemy=2 unfinished=5 open=0 hit=0 unsafe=5 spare=13
+mixhby0150,4943726,build.start b_granary
+mixhby0150,4950908,supply.fields staffed=13 free=1 recent=0 enemy=3 unfinished=13 open=8 hit=0 unsafe=5 spare=12
+mixhby0150,4980662,supply.fields staffed=16 free=1 recent=0 enemy=0 unfinished=13 open=8 hit=0 unsafe=5 spare=11
+mixhby0150,5010416,supply.fields staffed=17 free=0 recent=0 enemy=0 unfinished=13 open=8 hit=0 unsafe=5 spare=0
+mixhby0150,5040170,supply.fields staffed=18 free=0 recent=0 enemy=0 unfinished=12 open=7 hit=0 unsafe=5 spare=0
+mixhby0150,5070950,supply.fields staffed=19 free=0 recent=0 enemy=0 unfinished=11 open=6 hit=0 unsafe=5 spare=0
+mixhby0205,3280501,build.queue b_granary e=2
+mixhby0205,3282544,build.start b_granary
+mixhby0205,3300931,supply.fields staffed=0 free=0 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=4
+mixhby0205,3330555,supply.fields staffed=0 free=1 recent=0 enemy=0 unfinished=7 open=7 hit=0 unsafe=0 spare=0
+mixhby0205,3360178,supply.fields staffed=2 free=1 recent=0 enemy=0 unfinished=5 open=5 hit=0 unsafe=0 spare=0
+mixhby0205,3390823,supply.fields staffed=2 free=1 recent=0 enemy=0 unfinished=5 open=5 hit=0 unsafe=0 spare=0
+mixhby0205,3420447,supply.fields staffed=3 free=0 recent=0 enemy=0 unfinished=5 open=5 hit=0 unsafe=0 spare=0
+mixhby0205,3450070,supply.fields staffed=3 free=0 recent=0 enemy=0 unfinished=5 open=5 hit=0 unsafe=0 spare=0
+mixhby0205,3480715,supply.fields staffed=3 free=1 recent=0 enemy=0 unfinished=4 open=4 hit=0 unsafe=0 spare=8
+mixhby0205,3510339,supply.fields staffed=3 free=1 recent=0 enemy=0 unfinished=4 open=4 hit=0 unsafe=0 spare=0
+mixhby0205,3540984,supply.fields staffed=5 free=0 recent=0 enemy=0 unfinished=3 open=3 hit=0 unsafe=0 spare=0
+mixhby0205,3570607,supply.fields staffed=6 free=0 recent=0 enemy=0 unfinished=2 open=2 hit=0 unsafe=0 spare=10
+mixhby0205,3573672,build.queue b_granary e=2
+mixhby0205,3573672,granary.more spare=11
+mixhby0205,3600231,supply.fields staffed=7 free=0 recent=0 enemy=0 unfinished=1 open=1 hit=0 unsafe=0 spare=7
+mixhby0205,3630876,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=15
+mixhby0205,3660499,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=3
+mixhby0205,3690123,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=10
+mixhby0205,3717703,build.start b_university
+mixhby0205,3720768,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=7
+mixhby0205,3724854,granary.funded fields=8 food=41 wood=70
+mixhby0205,3750391,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=10
+mixhby0205,3757542,build.start b_granary
+mixhby0205,3780015,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=11
+mixhby0205,3810660,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=14
+mixhby0205,3840283,supply.fields staffed=10 free=0 recent=0 enemy=0 unfinished=6 open=6 hit=0 unsafe=0 spare=15
+mixhby0205,3870928,supply.fields staffed=11 free=0 recent=0 enemy=0 unfinished=5 open=5 hit=0 unsafe=0 spare=3
+mixhby0205,3900552,supply.fields staffed=12 free=0 recent=0 enemy=0 unfinished=4 open=4 hit=0 unsafe=0 spare=0
+mixhby0205,3930175,supply.fields staffed=12 free=1 recent=0 enemy=0 unfinished=3 open=3 hit=0 unsafe=0 spare=1
+mixhby0205,3960820,supply.fields staffed=13 free=0 recent=0 enemy=0 unfinished=3 open=3 hit=0 unsafe=0 spare=1
+mixhby0205,3990444,supply.fields staffed=11 free=2 recent=0 enemy=0 unfinished=3 open=3 hit=0 unsafe=0 spare=3
+mixhby0205,4020067,supply.fields staffed=11 free=2 recent=0 enemy=0 unfinished=3 open=3 hit=0 unsafe=0 spare=1
+mixhby0205,4050712,supply.fields staffed=11 free=2 recent=0 enemy=0 unfinished=3 open=3 hit=0 unsafe=0 spare=20
+mixhby0205,4080336,supply.fields staffed=11 free=3 recent=0 enemy=0 unfinished=2 open=2 hit=0 unsafe=0 spare=38
+mixhby0205,4110981,supply.fields staffed=11 free=3 recent=0 enemy=0 unfinished=2 open=2 hit=0 unsafe=0 spare=13
+mixhby0205,4140604,supply.fields staffed=11 free=3 recent=0 enemy=0 unfinished=2 open=2 hit=0 unsafe=0 spare=13
+mixhby0205,4170228,supply.fields staffed=11 free=4 recent=0 enemy=0 unfinished=1 open=1 hit=0 unsafe=0 spare=17
+mixhby0205,4184529,build.queue b_granary e=2
+mixhby0205,4200902,supply.fields staffed=12 free=4 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=17
+mixhby0205,4205006,build.drop b_granary reason=no_builder
+mixhby0205,4215266,build.queue b_granary e=2
+mixhby0205,4217318,build.drop b_granary reason=no_builder
+mixhby0205,4230656,build.queue b_granary e=2
+mixhby0205,4230656,supply.fields staffed=12 free=4 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=41
+mixhby0205,4232708,build.drop b_granary reason=no_builder
+mixhby0205,4246046,build.queue b_granary e=2
+mixhby0205,4260410,supply.fields staffed=12 free=4 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=28
+mixhby0205,4275800,build.drop b_granary reason=no_builder
+mixhby0205,4276826,build.queue b_granary e=2
+mixhby0205,4278878,build.drop b_granary reason=no_builder
+mixhby0205,4290164,supply.fields staffed=12 free=4 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=29
+mixhby0205,4292216,build.queue b_granary e=2
+mixhby0205,4320944,supply.fields staffed=12 free=4 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=43
+mixhby0205,4350698,supply.fields staffed=12 free=4 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=30
+mixhby0205,4380452,supply.fields staffed=12 free=4 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=30
+mixhby0205,4410206,supply.fields staffed=12 free=4 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=42
+mixhby0205,4440986,supply.fields staffed=13 free=3 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=42
+mixhby0205,4470740,supply.fields staffed=14 free=2 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=40
+mixhby0205,4475870,build.drop b_granary reason=no_builder
+mixhby0205,4476896,build.queue b_granary e=2
+mixhby0205,4478948,build.drop b_granary reason=no_builder
+mixhby0205,4492286,build.queue b_granary e=2
+mixhby0205,4494338,build.drop b_granary reason=no_builder
+mixhby0205,4500494,supply.fields staffed=14 free=2 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=42
+mixhby0205,4507676,build.queue b_granary e=2
+mixhby0205,4509728,build.drop b_granary reason=no_builder
+mixhby0205,4522040,build.start b_university
+mixhby0205,4523066,build.queue b_granary e=2
+mixhby0205,4530248,supply.fields staffed=14 free=2 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=29
+mixhby0205,4560002,supply.fields staffed=14 free=2 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=28
+mixhby0205,4590782,supply.fields staffed=16 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=0
+mixhby0205,4620536,supply.fields staffed=16 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=1
+mixhby0205,4639004,build.drop b_granary reason=no_builder
+mixhby0205,4646186,build.queue b_granary e=2
+mixhby0205,4648238,build.drop b_granary reason=no_builder
+mixhby0205,4650290,supply.fields staffed=16 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=14
+mixhby0205,4653368,build.queue b_granary e=2
+mixhby0205,4653368,granary.more spare=14
+mixhby0205,4657472,build.drop b_granary reason=no_builder
+mixhby0205,4661576,build.queue b_granary e=2
+mixhby0205,4680044,supply.fields staffed=16 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=30
+mixhby0205,4710824,supply.fields staffed=16 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=31
+mixhby0205,4740578,supply.fields staffed=16 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=32
+mixhby0205,4770332,supply.fields staffed=16 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=33
+mixhby0205,4800086,supply.fields staffed=16 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=34
+mixhby0205,4830866,supply.fields staffed=16 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=20
+mixhby0205,4842152,build.drop b_granary reason=no_builder
+mixhby0205,4843178,build.queue b_granary e=2
+mixhby0205,4843178,granary.more spare=22
+mixhby0205,4848308,build.drop b_granary reason=no_builder
+mixhby0205,4860620,supply.fields staffed=16 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=22
+mixhby0205,4861646,build.queue b_granary e=2
+mixhby0205,4863698,build.drop b_granary reason=no_builder
+mixhby0205,4877036,build.queue b_granary e=2
+mixhby0205,4879088,build.drop b_granary reason=no_builder
+mixhby0205,4890374,supply.fields staffed=16 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=34
+mixhby0205,4892426,build.queue b_granary e=2
+mixhby0205,4920128,supply.fields staffed=16 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=23
+mixhby0205,4949882,build.drop b_granary reason=no_builder
+mixhby0205,4950908,build.queue b_granary e=2
+mixhby0205,4950908,granary.more spare=37
+mixhby0205,4950908,supply.fields staffed=16 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=37
+mixhby0205,4980662,supply.fields staffed=16 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=36
+mixhby0205,5010416,supply.fields staffed=16 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=19
+mixhby0205,5040170,supply.fields staffed=16 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=35
+mixhby0205,5048378,build.start b_granary
+mixhby0205,5070950,supply.fields staffed=13 free=0 recent=1 enemy=0 unfinished=8 open=3 hit=0 unsafe=5 spare=36
+mixhby0205,5089418,build.queue b_granary e=2
+mixhby0205,5089418,granary.more spare=31
+mixhyb2358,3478672,build.queue b_granary e=2
+mixhyb2358,3478672,build.start b_granary
+mixhyb2358,3480715,supply.fields staffed=0 free=0 recent=0 enemy=0 unfinished=8 open=5 hit=0 unsafe=3 spare=60
+mixhyb2358,3510339,supply.fields staffed=0 free=0 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=43
+mixhyb2358,3540984,supply.fields staffed=1 free=0 recent=0 enemy=0 unfinished=7 open=7 hit=0 unsafe=0 spare=42
+mixhyb2358,3570607,supply.fields staffed=1 free=1 recent=0 enemy=0 unfinished=6 open=6 hit=0 unsafe=0 spare=32
+mixhyb2358,3600231,supply.fields staffed=3 free=0 recent=0 enemy=0 unfinished=5 open=5 hit=0 unsafe=0 spare=32
+mixhyb2358,3630876,supply.fields staffed=3 free=1 recent=0 enemy=0 unfinished=4 open=4 hit=0 unsafe=0 spare=31
+mixhyb2358,3660499,supply.fields staffed=5 free=1 recent=0 enemy=0 unfinished=2 open=2 hit=0 unsafe=0 spare=23
+mixhyb2358,3690123,supply.fields staffed=6 free=1 recent=0 enemy=0 unfinished=1 open=1 hit=0 unsafe=0 spare=24
+mixhyb2358,3696252,build.queue b_granary e=2
+mixhyb2358,3696252,granary.more spare=24
+mixhyb2358,3720768,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=24
+mixhyb2358,3739155,build.start b_university
+mixhyb2358,3750391,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=35
+mixhyb2358,3766735,build.start b_granary
+mixhyb2358,3780015,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=37
+mixhyb2358,3810660,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=26
+mixhyb2358,3840283,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=29
+mixhyb2358,3870928,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=33
+mixhyb2358,3900552,supply.fields staffed=8 free=1 recent=0 enemy=0 unfinished=7 open=7 hit=0 unsafe=0 spare=40
+mixhyb2358,3930175,supply.fields staffed=8 free=2 recent=0 enemy=0 unfinished=6 open=6 hit=0 unsafe=0 spare=42
+mixhyb2358,3960820,supply.fields staffed=11 free=0 recent=0 enemy=0 unfinished=5 open=5 hit=0 unsafe=0 spare=45
+mixhyb2358,3990444,supply.fields staffed=12 free=0 recent=0 enemy=0 unfinished=4 open=4 hit=0 unsafe=0 spare=46
+mixhyb2358,4020067,supply.fields staffed=12 free=1 recent=0 enemy=0 unfinished=3 open=3 hit=0 unsafe=0 spare=53
+mixhyb2358,4050712,supply.fields staffed=13 free=1 recent=0 enemy=0 unfinished=2 open=2 hit=0 unsafe=0 spare=46
+mixhyb2358,4074207,build.queue b_granary e=2
+mixhyb2358,4074207,granary.more spare=56
+mixhyb2358,4076250,build.start b_granary
+mixhyb2358,4080336,supply.fields staffed=15 free=0 recent=0 enemy=0 unfinished=9 open=9 hit=0 unsafe=0 spare=50
+mixhyb2358,4110981,supply.fields staffed=16 free=0 recent=0 enemy=0 unfinished=8 open=5 hit=0 unsafe=3 spare=63
+mixhyb2358,4135497,build.queue b_granary e=2
+mixhyb2358,4135497,granary.more spare=60
+mixhyb2358,4137540,build.start b_granary
+mixhyb2358,4140604,supply.fields staffed=16 free=0 recent=0 enemy=0 unfinished=16 open=8 hit=0 unsafe=8 spare=63
+mixhyb2358,4170228,supply.fields staffed=17 free=0 recent=0 enemy=0 unfinished=15 open=12 hit=0 unsafe=3 spare=77
+mixhyb2358,4200902,supply.fields staffed=18 free=0 recent=0 enemy=0 unfinished=14 open=14 hit=0 unsafe=0 spare=63
+mixhyb2358,4226552,build.start b_university
+mixhyb2358,4230656,supply.fields staffed=23 free=2 recent=0 enemy=0 unfinished=7 open=5 hit=0 unsafe=2 spare=71
+mixhyb2358,4260410,supply.fields staffed=24 free=1 recent=0 enemy=1 unfinished=6 open=5 hit=0 unsafe=1 spare=56
+mixhyb2358,4290164,supply.fields staffed=25 free=0 recent=0 enemy=2 unfinished=5 open=4 hit=0 unsafe=1 spare=67
+mixhyb2358,4309658,build.queue b_granary e=2
+mixhyb2358,4309658,granary.more spare=62
+mixhyb2358,4318892,build.start b_granary
+mixhyb2358,4320944,supply.fields staffed=26 free=1 recent=0 enemy=1 unfinished=12 open=3 hit=0 unsafe=9 spare=62
+mixhyb2358,4350698,supply.fields staffed=30 free=0 recent=0 enemy=1 unfinished=9 open=0 hit=0 unsafe=9 spare=58
+mixhyb2358,4368140,build.queue b_granary e=2
+mixhyb2358,4368140,build.start b_granary
+mixhyb2358,4380452,supply.fields staffed=30 free=0 recent=0 enemy=1 unfinished=17 open=0 hit=0 unsafe=17 spare=57
+mixhyb2358,4410206,supply.fields staffed=30 free=0 recent=0 enemy=1 unfinished=17 open=0 hit=0 unsafe=17 spare=52
+mixhyb2358,4417388,build.queue b_granary e=2
+mixhyb2358,4417388,granary.more spare=53
+mixhyb2358,4435856,build.start b_granary
+mixhyb2358,4440986,supply.fields staffed=30 free=0 recent=0 enemy=1 unfinished=23 open=6 hit=0 unsafe=17 spare=52
+mixhyb2358,4470740,supply.fields staffed=30 free=0 recent=0 enemy=1 unfinished=20 open=6 hit=0 unsafe=14 spare=55
+mixhyb2358,4500494,supply.fields staffed=30 free=1 recent=0 enemy=1 unfinished=15 open=5 hit=0 unsafe=10 spare=60
+mixhyb2358,4530248,supply.fields staffed=32 free=1 recent=0 enemy=1 unfinished=12 open=3 hit=0 unsafe=9 spare=65
+mixhyb2358,4546664,build.start b_university
+mixhyb2358,4560002,supply.fields staffed=34 free=0 recent=0 enemy=0 unfinished=12 open=4 hit=0 unsafe=8 spare=51
+mixhyb2358,4590782,supply.fields staffed=36 free=1 recent=0 enemy=0 unfinished=9 open=1 hit=0 unsafe=8 spare=50
+mixhyb2358,4596938,build.queue b_granary e=2
+mixhyb2358,4596938,granary.more spare=50
+mixhyb2358,4598990,build.start b_granary
+mixhyb2358,4611302,build.start b_university
+mixhyb2358,4620536,supply.fields staffed=37 free=0 recent=0 enemy=0 unfinished=13 open=5 hit=0 unsafe=8 spare=50
+mixhyb2358,4650290,supply.fields staffed=37 free=0 recent=0 enemy=0 unfinished=13 open=5 hit=0 unsafe=8 spare=51
+mixhyb2358,4680044,supply.fields staffed=37 free=0 recent=0 enemy=0 unfinished=13 open=5 hit=0 unsafe=8 spare=52
+mixhyb2358,4699538,build.queue b_granary e=2
+mixhyb2358,4699538,granary.more spare=51
+mixhyb2358,4703642,build.drop b_granary reason=no_builder
+mixhyb2358,4710824,supply.fields staffed=42 free=0 recent=0 enemy=0 unfinished=8 open=0 hit=0 unsafe=8 spare=54
+mixhyb2358,4740578,supply.fields staffed=42 free=0 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=43
+mixhyb2358,4770332,supply.fields staffed=42 free=0 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=42
+mixhyb2358,4781618,build.queue b_granary e=2
+mixhyb2358,4781618,granary.more spare=50
+mixhyb2358,4800086,supply.fields staffed=42 free=0 recent=0 enemy=0 unfinished=8 open=0 hit=2 unsafe=6 spare=63
+mixhyb2358,4811372,build.start b_granary
+mixhyb2358,4830866,supply.fields staffed=42 free=0 recent=0 enemy=0 unfinished=16 open=5 hit=5 unsafe=6 spare=64
+mixhyb2358,4860620,supply.fields staffed=42 free=0 recent=0 enemy=0 unfinished=16 open=8 hit=0 unsafe=8 spare=64
+mixhyb2358,4890374,supply.fields staffed=42 free=0 recent=0 enemy=0 unfinished=16 open=8 hit=0 unsafe=8 spare=67
+mixhyb2358,4920128,supply.fields staffed=42 free=0 recent=0 enemy=0 unfinished=16 open=8 hit=0 unsafe=8 spare=67
+mixhyb2358,4928336,build.start b_university
+mixhyb2358,4950908,supply.fields staffed=45 free=0 recent=0 enemy=0 unfinished=13 open=5 hit=0 unsafe=8 spare=63
+mixhyb2358,4980662,supply.fields staffed=45 free=0 recent=0 enemy=0 unfinished=13 open=5 hit=0 unsafe=8 spare=63
+mixhyb2358,4991948,build.queue b_granary e=2
+mixhyb2358,4991948,granary.more spare=73
+mixhyb2358,4992974,build.start b_granary
+mixhyb2358,5010416,supply.fields staffed=44 free=1 recent=0 enemy=0 unfinished=21 open=7 hit=0 unsafe=14 spare=77
+mixhyb2358,5040170,supply.fields staffed=44 free=1 recent=0 enemy=0 unfinished=21 open=12 hit=0 unsafe=9 spare=54
+mixhyb2358,5070950,supply.fields staffed=44 free=3 recent=0 enemy=0 unfinished=19 open=10 hit=0 unsafe=9 spare=69
+mixhyb0150,3478672,build.queue b_granary e=2
+mixhyb0150,3478672,build.start b_granary
+mixhyb0150,3480715,supply.fields staffed=0 free=0 recent=0 enemy=0 unfinished=8 open=5 hit=0 unsafe=3 spare=60
+mixhyb0150,3510339,supply.fields staffed=0 free=0 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=43
+mixhyb0150,3540984,supply.fields staffed=1 free=0 recent=0 enemy=0 unfinished=7 open=7 hit=0 unsafe=0 spare=42
+mixhyb0150,3570607,supply.fields staffed=1 free=1 recent=0 enemy=0 unfinished=6 open=6 hit=0 unsafe=0 spare=32
+mixhyb0150,3600231,supply.fields staffed=3 free=0 recent=0 enemy=0 unfinished=5 open=5 hit=0 unsafe=0 spare=32
+mixhyb0150,3630876,supply.fields staffed=3 free=1 recent=0 enemy=0 unfinished=4 open=4 hit=0 unsafe=0 spare=31
+mixhyb0150,3660499,supply.fields staffed=5 free=1 recent=0 enemy=0 unfinished=2 open=2 hit=0 unsafe=0 spare=23
+mixhyb0150,3690123,supply.fields staffed=6 free=1 recent=0 enemy=0 unfinished=1 open=1 hit=0 unsafe=0 spare=24
+mixhyb0150,3696252,build.queue b_granary e=2
+mixhyb0150,3696252,granary.more spare=24
+mixhyb0150,3720768,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=24
+mixhyb0150,3739155,build.start b_university
+mixhyb0150,3750391,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=35
+mixhyb0150,3766735,build.start b_granary
+mixhyb0150,3780015,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=37
+mixhyb0150,3810660,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=26
+mixhyb0150,3840283,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=29
+mixhyb0150,3870928,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=33
+mixhyb0150,3900552,supply.fields staffed=8 free=1 recent=0 enemy=0 unfinished=7 open=7 hit=0 unsafe=0 spare=40
+mixhyb0150,3930175,supply.fields staffed=8 free=2 recent=0 enemy=0 unfinished=6 open=6 hit=0 unsafe=0 spare=42
+mixhyb0150,3960820,supply.fields staffed=11 free=0 recent=0 enemy=0 unfinished=5 open=5 hit=0 unsafe=0 spare=45
+mixhyb0150,3990444,supply.fields staffed=12 free=0 recent=0 enemy=0 unfinished=4 open=4 hit=0 unsafe=0 spare=46
+mixhyb0150,4020067,supply.fields staffed=12 free=1 recent=0 enemy=0 unfinished=3 open=3 hit=0 unsafe=0 spare=53
+mixhyb0150,4050712,supply.fields staffed=13 free=1 recent=0 enemy=0 unfinished=2 open=2 hit=0 unsafe=0 spare=46
+mixhyb0150,4074207,build.queue b_granary e=2
+mixhyb0150,4074207,granary.more spare=56
+mixhyb0150,4076250,build.start b_granary
+mixhyb0150,4080336,supply.fields staffed=15 free=0 recent=0 enemy=0 unfinished=9 open=9 hit=0 unsafe=0 spare=50
+mixhyb0150,4110981,supply.fields staffed=16 free=0 recent=0 enemy=0 unfinished=8 open=5 hit=0 unsafe=3 spare=63
+mixhyb0150,4135497,build.queue b_granary e=2
+mixhyb0150,4135497,granary.more spare=60
+mixhyb0150,4137540,build.start b_granary
+mixhyb0150,4140604,supply.fields staffed=16 free=0 recent=0 enemy=0 unfinished=16 open=8 hit=0 unsafe=8 spare=63
+mixhyb0150,4170228,supply.fields staffed=17 free=0 recent=0 enemy=0 unfinished=15 open=12 hit=0 unsafe=3 spare=77
+mixhyb0150,4200902,supply.fields staffed=18 free=0 recent=0 enemy=0 unfinished=14 open=14 hit=0 unsafe=0 spare=63
+mixhyb0150,4226552,build.start b_university
+mixhyb0150,4230656,supply.fields staffed=23 free=2 recent=0 enemy=0 unfinished=7 open=5 hit=0 unsafe=2 spare=71
+mixhyb0150,4260410,supply.fields staffed=24 free=1 recent=0 enemy=1 unfinished=6 open=5 hit=0 unsafe=1 spare=56
+mixhyb0150,4290164,supply.fields staffed=25 free=0 recent=0 enemy=2 unfinished=5 open=4 hit=0 unsafe=1 spare=67
+mixhyb0150,4309658,build.queue b_granary e=2
+mixhyb0150,4309658,granary.more spare=62
+mixhyb0150,4318892,build.start b_granary
+mixhyb0150,4320944,supply.fields staffed=26 free=1 recent=0 enemy=1 unfinished=12 open=3 hit=0 unsafe=9 spare=62
+mixhyb0150,4350698,supply.fields staffed=30 free=0 recent=0 enemy=1 unfinished=9 open=0 hit=0 unsafe=9 spare=58
+mixhyb0150,4368140,build.queue b_granary e=2
+mixhyb0150,4368140,build.start b_granary
+mixhyb0150,4380452,supply.fields staffed=30 free=0 recent=0 enemy=1 unfinished=17 open=0 hit=0 unsafe=17 spare=57
+mixhyb0150,4410206,supply.fields staffed=30 free=0 recent=0 enemy=1 unfinished=17 open=0 hit=0 unsafe=17 spare=52
+mixhyb0150,4417388,build.queue b_granary e=2
+mixhyb0150,4417388,granary.more spare=53
+mixhyb0150,4435856,build.start b_granary
+mixhyb0150,4440986,supply.fields staffed=30 free=0 recent=0 enemy=1 unfinished=23 open=6 hit=0 unsafe=17 spare=52
+mixhyb0150,4470740,supply.fields staffed=30 free=0 recent=0 enemy=1 unfinished=20 open=6 hit=0 unsafe=14 spare=55
+mixhyb0150,4500494,supply.fields staffed=30 free=1 recent=0 enemy=1 unfinished=15 open=5 hit=0 unsafe=10 spare=60
+mixhyb0150,4530248,supply.fields staffed=32 free=1 recent=0 enemy=1 unfinished=12 open=3 hit=0 unsafe=9 spare=65
+mixhyb0150,4546664,build.start b_university
+mixhyb0150,4560002,supply.fields staffed=34 free=0 recent=0 enemy=0 unfinished=12 open=4 hit=0 unsafe=8 spare=51
+mixhyb0150,4590782,supply.fields staffed=36 free=1 recent=0 enemy=0 unfinished=9 open=1 hit=0 unsafe=8 spare=50
+mixhyb0150,4596938,build.queue b_granary e=2
+mixhyb0150,4596938,granary.more spare=50
+mixhyb0150,4598990,build.start b_granary
+mixhyb0150,4611302,build.start b_university
+mixhyb0150,4620536,supply.fields staffed=37 free=0 recent=0 enemy=0 unfinished=13 open=5 hit=0 unsafe=8 spare=50
+mixhyb0150,4650290,supply.fields staffed=37 free=0 recent=0 enemy=0 unfinished=13 open=5 hit=0 unsafe=8 spare=51
+mixhyb0150,4680044,supply.fields staffed=37 free=0 recent=0 enemy=0 unfinished=13 open=5 hit=0 unsafe=8 spare=52
+mixhyb0150,4699538,build.queue b_granary e=2
+mixhyb0150,4699538,granary.more spare=51
+mixhyb0150,4703642,build.drop b_granary reason=no_builder
+mixhyb0150,4710824,supply.fields staffed=42 free=0 recent=0 enemy=0 unfinished=8 open=0 hit=0 unsafe=8 spare=54
+mixhyb0150,4740578,supply.fields staffed=42 free=0 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=43
+mixhyb0150,4770332,supply.fields staffed=42 free=0 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=42
+mixhyb0150,4781618,build.queue b_granary e=2
+mixhyb0150,4781618,granary.more spare=50
+mixhyb0150,4800086,supply.fields staffed=42 free=0 recent=0 enemy=0 unfinished=8 open=0 hit=2 unsafe=6 spare=63
+mixhyb0150,4811372,build.start b_granary
+mixhyb0150,4830866,supply.fields staffed=42 free=0 recent=0 enemy=0 unfinished=16 open=5 hit=5 unsafe=6 spare=64
+mixhyb0150,4860620,supply.fields staffed=42 free=0 recent=0 enemy=0 unfinished=16 open=8 hit=0 unsafe=8 spare=64
+mixhyb0150,4890374,supply.fields staffed=42 free=0 recent=0 enemy=0 unfinished=16 open=8 hit=0 unsafe=8 spare=67
+mixhyb0150,4920128,supply.fields staffed=42 free=0 recent=0 enemy=0 unfinished=16 open=8 hit=0 unsafe=8 spare=67
+mixhyb0150,4928336,build.start b_university
+mixhyb0150,4950908,supply.fields staffed=45 free=0 recent=0 enemy=0 unfinished=13 open=5 hit=0 unsafe=8 spare=63
+mixhyb0150,4980662,supply.fields staffed=45 free=0 recent=0 enemy=0 unfinished=13 open=5 hit=0 unsafe=8 spare=63
+mixhyb0150,4991948,build.queue b_granary e=2
+mixhyb0150,4991948,granary.more spare=73
+mixhyb0150,4992974,build.start b_granary
+mixhyb0150,5010416,supply.fields staffed=44 free=1 recent=0 enemy=0 unfinished=21 open=7 hit=0 unsafe=14 spare=77
+mixhyb0150,5040170,supply.fields staffed=44 free=1 recent=0 enemy=0 unfinished=21 open=12 hit=0 unsafe=9 spare=54
+mixhyb0150,5070950,supply.fields staffed=44 free=3 recent=0 enemy=0 unfinished=19 open=10 hit=0 unsafe=9 spare=69
+mixhby0203,3280501,build.queue b_granary e=2
+mixhby0203,3282544,build.start b_granary
+mixhby0203,3300931,supply.fields staffed=0 free=0 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=4
+mixhby0203,3330555,supply.fields staffed=0 free=1 recent=0 enemy=0 unfinished=7 open=7 hit=0 unsafe=0 spare=0
+mixhby0203,3360178,supply.fields staffed=2 free=1 recent=0 enemy=0 unfinished=5 open=5 hit=0 unsafe=0 spare=0
+mixhby0203,3390823,supply.fields staffed=2 free=1 recent=0 enemy=0 unfinished=5 open=5 hit=0 unsafe=0 spare=0
+mixhby0203,3420447,supply.fields staffed=3 free=0 recent=0 enemy=0 unfinished=5 open=5 hit=0 unsafe=0 spare=0
+mixhby0203,3450070,supply.fields staffed=3 free=0 recent=0 enemy=0 unfinished=5 open=5 hit=0 unsafe=0 spare=0
+mixhby0203,3480715,supply.fields staffed=3 free=1 recent=0 enemy=0 unfinished=4 open=4 hit=0 unsafe=0 spare=8
+mixhby0203,3510339,supply.fields staffed=3 free=1 recent=0 enemy=0 unfinished=4 open=4 hit=0 unsafe=0 spare=0
+mixhby0203,3540984,supply.fields staffed=5 free=0 recent=0 enemy=0 unfinished=3 open=3 hit=0 unsafe=0 spare=0
+mixhby0203,3570607,supply.fields staffed=6 free=0 recent=0 enemy=0 unfinished=2 open=2 hit=0 unsafe=0 spare=10
+mixhby0203,3573672,build.queue b_granary e=2
+mixhby0203,3573672,granary.more spare=11
+mixhby0203,3574693,field.echo type=b_farm plot=b_farm left=71613 wait=false reason=wood detail= empty=0
+mixhby0203,3584908,field.echo type=b_farm plot=b_farm left=61398 wait=false reason=wood detail= empty=2
+mixhby0203,3595123,field.echo type=nil plot=b_farm left=81828 wait=false reason=wood detail= empty=0
+mixhby0203,3600231,supply.fields staffed=7 free=0 recent=0 enemy=0 unfinished=1 open=1 hit=0 unsafe=0 spare=7
+mixhby0203,3605338,field.echo type=nil plot=b_farm left=71613 wait=false reason=wood detail= empty=0
+mixhby0203,3615553,field.echo type=nil plot=b_farm left=61398 wait=false reason=wood detail= empty=0
+mixhby0203,3625768,field.echo type=nil plot=nil left=51183 wait=false reason=wood detail= empty=0
+mixhby0203,3630876,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=15
+mixhby0203,3635983,field.echo type=b_granary plot=b_granary left=86936 wait=false reason=wood detail= empty=0
+mixhby0203,3646198,field.echo type=b_granary plot=b_granary left=76721 wait=false reason=wood detail= empty=0
+mixhby0203,3656413,field.echo type=b_granary plot=b_granary left=66506 wait=false reason=wood detail= empty=0
+mixhby0203,3660499,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=3
+mixhby0203,3666628,field.echo type=b_granary plot=b_granary left=56291 wait=false reason=wood detail= empty=0
+mixhby0203,3672757,field.echo type=b_granary plot=b_granary left=50162 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3673779,field.echo type=b_granary plot=b_granary left=49140 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3674800,field.echo type=b_granary plot=b_granary left=48119 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3675822,field.echo type=b_granary plot=b_granary left=47097 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3676843,field.echo type=b_granary plot=b_granary left=46076 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3677865,field.echo type=b_granary plot=b_granary left=45054 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3678886,field.echo type=b_granary plot=b_granary left=44033 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3679908,field.echo type=b_granary plot=b_granary left=43011 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3680929,field.echo type=b_granary plot=b_granary left=41990 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3681951,field.echo type=b_granary plot=b_granary left=40968 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3682972,field.echo type=b_granary plot=b_granary left=39947 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3683994,field.echo type=b_granary plot=b_granary left=38925 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3685015,field.echo type=b_granary plot=b_granary left=37904 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3686037,field.echo type=b_granary plot=b_granary left=36882 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3687058,field.echo type=b_granary plot=b_granary left=35861 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3688080,field.echo type=b_granary plot=b_granary left=34839 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3689101,field.echo type=b_granary plot=b_granary left=33818 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3690123,field.echo type=b_granary plot=b_granary left=32796 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3690123,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=10
+mixhby0203,3691144,field.echo type=b_granary plot=b_granary left=31775 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3692166,field.echo type=b_granary plot=b_granary left=30753 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3693187,field.echo type=b_granary plot=b_granary left=29732 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3694209,field.echo type=b_granary plot=b_granary left=28710 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3695230,field.echo type=b_granary plot=b_granary left=27689 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3696252,field.echo type=b_granary plot=b_granary left=26667 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3697273,field.echo type=b_granary plot=b_granary left=25646 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3698295,field.echo type=b_granary plot=b_granary left=24624 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3699316,field.echo type=b_granary plot=b_granary left=23603 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3700338,field.echo type=b_granary plot=b_granary left=22581 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3701359,field.echo type=b_granary plot=b_granary left=21560 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3702381,field.echo type=b_granary plot=b_granary left=20538 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3703402,field.echo type=b_granary plot=b_granary left=19517 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3704424,field.echo type=b_granary plot=b_granary left=18495 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3705445,field.echo type=b_granary plot=b_granary left=17474 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3706467,field.echo type=b_granary plot=b_granary left=16452 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3707488,field.echo type=b_granary plot=b_granary left=15431 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3708510,field.echo type=b_granary plot=b_granary left=14409 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3709531,field.echo type=b_granary plot=b_granary left=13388 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3710553,field.echo type=b_granary plot=b_granary left=12366 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3711574,field.echo type=b_granary plot=b_granary left=11345 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3712596,field.echo type=b_granary plot=b_granary left=10323 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3713617,field.echo type=b_granary plot=b_granary left=9302 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3714639,field.echo type=b_granary plot=b_granary left=8280 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3715660,field.echo type=b_granary plot=b_granary left=7259 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3716682,field.echo type=b_granary plot=b_granary left=6237 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3717703,field.echo type=b_granary plot=b_granary left=5216 wait=false reason=opening_materials detail= empty=0
+mixhby0203,3717703,build.start b_university
+mixhby0203,3720768,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=7
+mixhby0203,3727918,field.echo type=nil plot=b_granary left=-4999 wait=false reason=wood detail= empty=0
+mixhby0203,3738133,field.echo type=nil plot=b_granary left=-15214 wait=false reason=wood detail= empty=0
+mixhby0203,3748348,field.echo type=nil plot=b_granary left=-25429 wait=false reason=wood detail= empty=0
+mixhby0203,3750391,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=10
+mixhby0203,3755499,field.echo type=nil plot=b_granary left=-32580 wait=false reason=true detail= empty=0
+mixhby0203,3765714,field.echo type=nil plot=b_granary left=-42795 wait=false reason=wood detail= empty=0
+mixhby0203,3775929,field.echo type=nil plot=b_granary left=-53010 wait=false reason=wood detail= empty=0
+mixhby0203,3780015,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=13
+mixhby0203,3786144,field.echo type=nil plot=b_granary left=-63225 wait=false reason=wood detail= empty=0
+mixhby0203,3796359,field.echo type=nil plot=b_granary left=-73440 wait=false reason=wood detail= empty=0
+mixhby0203,3806574,field.echo type=nil plot=b_granary left=-83655 wait=false reason=wood detail= empty=0
+mixhby0203,3810660,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=15
+mixhby0203,3816789,field.echo type=nil plot=b_granary left=-93870 wait=false reason=wood detail= empty=0
+mixhby0203,3827004,field.echo type=nil plot=b_granary left=-104085 wait=false reason=wood detail= empty=0
+mixhby0203,3837219,field.echo type=nil plot=b_granary left=-114300 wait=false reason=wood detail= empty=0
+mixhby0203,3840283,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=17
+mixhby0203,3847434,field.echo type=nil plot=b_granary left=-124515 wait=false reason=wood detail= empty=0
+mixhby0203,3857649,field.echo type=nil plot=b_granary left=-134730 wait=false reason=wood detail= empty=0
+mixhby0203,3864799,field.echo type=nil plot=b_granary left=-141880 wait=false reason=true detail= empty=0
+mixhby0203,3870928,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=7
+mixhby0203,3875014,field.echo type=nil plot=b_granary left=-152095 wait=false reason=wood detail= empty=0
+mixhby0203,3885229,field.echo type=nil plot=b_granary left=-162310 wait=false reason=wood detail= empty=0
+mixhby0203,3895444,field.echo type=nil plot=b_granary left=-172525 wait=false reason=wood detail= empty=0
+mixhby0203,3900552,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=0
+mixhby0203,3905659,field.echo type=nil plot=b_granary left=-182740 wait=false reason=wood detail= empty=0
+mixhby0203,3915874,field.echo type=nil plot=b_granary left=-192955 wait=false reason=wood detail= empty=0
+mixhby0203,3926089,field.echo type=nil plot=b_granary left=-203170 wait=false reason=wood detail= empty=0
+mixhby0203,3930175,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=2
+mixhby0203,3936304,field.echo type=nil plot=b_granary left=-213385 wait=false reason=wood detail= empty=0
+mixhby0203,3946519,field.echo type=nil plot=b_granary left=-223600 wait=false reason=wood detail= empty=0
+mixhby0203,3956734,field.echo type=nil plot=b_granary left=-233815 wait=false reason=wood detail= empty=0
+mixhby0203,3960820,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=1
+mixhby0203,3966949,field.echo type=nil plot=b_granary left=-244030 wait=false reason=wood detail= empty=0
+mixhby0203,3977164,field.echo type=nil plot=b_granary left=-254245 wait=false reason=wood detail= empty=0
+mixhby0203,3987379,field.echo type=nil plot=b_granary left=-264460 wait=false reason=wood detail= empty=0
+mixhby0203,3990444,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=0 open=0 hit=0 unsafe=0 spare=0
+mixhby0203,3997594,field.echo type=nil plot=b_granary left=-274675 wait=false reason=wood detail= empty=0
+mixhby0203,4000659,field.echo type=nil plot=b_granary left=-277740 wait=false reason=true detail= empty=0
+mixhby0203,4001680,field.echo type=nil plot=b_granary left=-278761 wait=false reason=true detail= empty=0
+mixhby0203,4002702,field.echo type=nil plot=b_granary left=-279783 wait=false reason=true detail= empty=0
+mixhby0203,4003723,field.echo type=nil plot=b_granary left=-280804 wait=false reason=true detail= empty=0
+mixhby0203,4004745,field.echo type=nil plot=b_granary left=-281826 wait=false reason=true detail= empty=0
+mixhby0203,4005766,field.echo type=nil plot=b_granary left=-282847 wait=false reason=true detail= empty=0
+mixhby0203,4005766,build.start b_granary
+mixhby0203,4020067,supply.fields staffed=7 free=1 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=0
+mixhby0203,4050712,supply.fields staffed=8 free=0 recent=0 enemy=0 unfinished=8 open=8 hit=0 unsafe=0 spare=1

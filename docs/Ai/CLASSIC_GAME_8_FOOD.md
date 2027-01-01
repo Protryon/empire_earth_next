@@ -110,3 +110,101 @@ animals. `hunt_attack` counts the second group. Use
 `attack - hunt_attack` for other attack goals, including unresolved
 targets. The change affects reporting only. The frozen PGO comparisons
 continue to use the old log format.
+
+## Opening experiments
+
+Keep both changes below off. They gave two useful leads for a different
+problem. The town can lose farm jobs when wild food remains available,
+and two sensible construction priorities can each expect the same wood.
+The 12 other openings start from the previous release comparison's
+61701 through 61712, seat one on odd seeds and seat two on even seeds.
+They use the frozen comparison permissions and a single changed seat.
+
+### Count outlying herds
+
+In Stone and Copper, if the local search found no game and no citizens
+were hunting, count the animals already eligible in the wider search.
+Leave checks on the job and route intact. Run this in all three Classic
+seats on the nine civilization combinations above. The new count fired
+for Blue in all nine and also for Yellow in one. These are nine ways to
+play the same map, with shared terrain and some identical opponents.
+
+| Blue's deposits or workers | Minute | Mean change | Median change |
+| --- | ---: | ---: | ---: |
+| Food | 50 | +73 | 0 |
+| Food | 60 | +106 | +5 |
+| Food | 70 | −53 | −227 |
+| Food | 85 | −987 | −1,199 |
+| Farm workers | 85 | −6.1 | −6 |
+| Metal | 85 | +429 | +167 |
+| Army | 85 | +1.9 | −5 |
+
+The immediate order can work. In HHH six hunters received new orders
+at 40:04 and 40:14. Five IDs had comparable citizen activity on both
+sides. In ten minutes they delivered 165 food instead of 30 but no
+metal instead of 171. Exclude the sixth ID because it referred to a
+different object in the control. This is a delivery audit. It cannot
+attribute the town's later changes to the individual hunters.
+
+At minute 85 food was lower in seven games, farm staffing lower in
+seven and enemy kills of Blue's citizens higher in six. On all 12
+other starts, the commands, samples and simulation checks stayed
+identical through 82 minutes. The search is too specific to explain
+a general weakness.
+
+[Paired commands](results/classic_pace_trials8_animal_pairs.csv) ·
+[Search results](results/classic_pace_trials8_animal_flags.csv) ·
+[Blue over time](results/classic_pace_trials8_animal_counts.csv) ·
+[Changes](results/classic_pace_trials8_animal_summary.csv) ·
+[Worker deliveries](results/classic_pace_trials8_deliveries.csv)
+
+### Protect the last half of the Copper payment
+
+Return to the original hunt policy. Change only Blue's spending.
+With 60 land workers, six assigned to each metal, positive food income
+and no home alarm, stop making an exception for a new citizen if the
+remaining food income target is within half the cost of Copper and
+the usual forecast cannot refill the reserve. Recheck each turn.
+HBY keeps the original packages, HHH equalizes them and HYB swaps
+the two opponents' packages.
+
+| Setup | Rule | Copper reached | Six staffed fields | Twelve staffed fields |
+| --- | --- | ---: | ---: | ---: |
+| HBY | Original | 56:22 | 61:00 | 67:31 |
+| HBY | Protect food | 54:40 | 59:31 | 81:01 |
+| HHH | Original | 50:56 | 60:00 | 62:30 |
+| HHH | Protect food | 49:53 | 57:00 | 65:30 |
+| HYB | Both | 57:58 | 61:30 | 66:30 |
+
+This moved Copper forward on the playtest map. It changed four of
+12 other starts. Across all 12 the mean arrival was two seconds
+later and the median unchanged. All four changed seats had spent
+less by minute 82. The average across all 12 was 1,100 less and
+2.7 fewer troops, with no median change to either.
+
+[Opening verification](results/classic_pace_trials8_opening_pairs.csv) ·
+[Other maps](results/classic_pace_trials8_opening_gains.csv) ·
+[Budget comparisons](results/classic_pace_trials8_budget_pairs.csv) ·
+[Copper payments](results/classic_pace_trials8_budget_orders.csv) ·
+[Blue's economy](results/classic_pace_trials8_budget_progress.csv)
+
+### What delayed the second granary?
+
+The HBY replay with a budget observer matched all 4,789 checks and
+6,720 commands and samples through minute 68. Blue requested its
+second granary at 59:34. At 61:13 the town had 125 wood and the
+granary was first in the field queue, but the university still had
+first claim. The university started at 61:58. Most of the granary's
+90-second budget window had passed. Two ships, Oil Lamp, Hafts and
+another building used wood before the granary started at 66:46.
+At minute 72 the town reported six empty finished fields blocked
+by enemy influence and 24 spare workers.
+
+In another replay renew the field budget when the university appears
+while the same granary is waiting. The university kept its priority.
+The HBY granary started at 62:38 and the twelfth staffed field
+appeared at 65:01. In HHH the extra rule made no difference.
+These two tests kept the experimental Copper rule. Separate the
+granary change before evaluating it on more maps.
+
+[Field reports and purchase checks](results/classic_pace_trials8_fields.csv)
