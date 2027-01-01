@@ -526,3 +526,64 @@ from the original force and all ten from the corrected one. The old
 stop had let the gun stay back and fire while the rest moved into
 tower range. This is a membership fix. Keeping the gun back with
 an escort needs an explicit tactical order.
+
+## Give the screen time to win
+
+In one 3613 crossing we saw strike aircraft, declined both routes
+and finished scoring before the escort brought down the last attacker.
+The convoy had a reason to hold at home. It needed another look after
+the fight.
+
+Run the [same 60 situations three ways](results/classic_pace_island_screen.csv).
+Each has 50 tanks and four paid fighters. Keep parked jets in reserve.
+Use ten seeds per defense, each with a choice of two complete fleets or
+a smaller fleet that needs ships and helicopters together. The first
+two variants add two cruisers at home and send them ahead. The third
+tests the same review without those ships.
+
+* **First** decides once on contact or arrival.
+* **Review** checks the available seats and current sightings again
+  while no complete route is available. Stop at the original sweep
+  deadline, up to 90 seconds after scheduled boarding. Never board
+  an unsafe route on timeout.
+* **Jets** repeats Review with just the jets.
+
+| Enemy | First landed | Review landed | Jets landed | Fighters lost, First / Review / Jets | Cruisers lost, First / Review |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Strike aircraft | 150 | 999 | 450 | 3 / 5 / 21 | 0 / 0 |
+| Fighters | 497 | 597 | 499 | 34 / 34 / 40 | 0 / 0 |
+| Submarines | 500 | 500 | 500 | 0 / 0 / 0 | 23 / 23 |
+
+Each cell for arrivals has 1,000 possible passengers. No tank or
+transport ship died in these 180 trials. Each cruiser variant lost
+one helicopter to fighters. The count includes aircraft waiting at
+home. A hold scores much earlier than a landing, so the escort losses
+are costs observed up to each operation's end. Compare arrivals and
+timing as well as casualties.
+
+The cruiser variants had the same initial decision time on all 60
+pairs. On all 17 blocked strike encounters the defender reported the
+last plane gone by Review's final decision. That report is a scoring
+check. Only sightings available to the attacking AI affect orders.
+Median extra wait on those 17 was 28.6 seconds. Ten sea and ten mixed
+crossings went ahead. One tank was alive outside dry land. Against
+fighters all ten full convoys went by sea. Of the ten smaller groups
+two landed, five recalled and three held.
+
+With submarines offshore, only the complete helicopter fleets could
+cross. They delivered all 500 in every variant. The cruisers were
+expensive and unnecessary here. A known submarine should change the
+escort plan as well as the choice of transport.
+
+Use the `waves` function above with the following arguments.
+
+```sh
+screen_games() {
+    waves "$1" --seeds 3610 3611 3612 3613 3614 3615 3616 3617 3618 3619 \
+        --sizes 50 --routes choice limited --defenses strike fighters subs \
+        --cover relay --sweep --reserve "${@:2}"
+}
+screen_games first --cruisers
+screen_games review --cruisers --recheck
+screen_games jets --recheck
+```
