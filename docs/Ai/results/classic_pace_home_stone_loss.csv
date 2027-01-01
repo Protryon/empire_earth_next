@@ -1,0 +1,4 @@
+rule,seed,policy,seat,ms,id,x,y,epoch,attacker,killer,doing,current,tower,stone,last_order,last_patch,recent
+price,61717,current,1,5033159,16777999,40,58,3,2,gun_siege04_catapult,stone,stone,4,182,4899608,182,1
+price,61717,current,1,5042222,16777759,40,59,3,2,gun_siege04_catapult,stone,stone,3,182,4899608,182,1
+price,61717,current,1,5044958,16777394,40,59,3,2,gun_siege04_catapult,stone,stone,3,182,4899608,182,1

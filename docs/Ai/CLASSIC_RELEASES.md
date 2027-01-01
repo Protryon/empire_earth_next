@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Pay for a replacement tower from a guarded home quarry](CLASSIC_HOME_QUARRY.md) | `cefab9ed83`, `c1b9cfceb3` | In the stone shortage on the game eight map, 103 empty samples fell to zero. Across ten selected starts the first thirty minutes spent 1,484 more stone on buildings. Three returning workers died in five minutes on one map. | Default for the land opening. The 24-map comparison is still running. |
 | [Let guns cross the escort independently](CLASSIC_PAIRED_GUNS.md) | `8c7f74301c`, `3350507905` | 144 paired battles lost 399 guns versus 409. Five changed campaign columns lost eight versus twelve guns in two minutes. Both lost sixteen by ten minutes. | Default for guns under direct attack. One escort target. Match comparison pending. |
 | [Pay for foot archers during a losing defense](CLASSIC_HOME_ARCHERS.md#decision-after-72-games) | `8861d95864` | Across 24 maps the first order changed in 11 seats. After ten minutes 27 fewer buildings and 17 fewer citizens lost, at a cost of 2,085 in military exchange. All 11 still lost. | Default from Bronze to Middle during a home alarm. Final outcomes unchanged. |
 | [Leave siege factory exits open beside hospitals](CLASSIC_FACTORY_EXIT.md) | `0e9c1517e3` | On 61027 the same 45-unit attack brought both guns into action. First ten minutes, tower deaths 41 → 7 and gun damage 0 → 14,076. | Default for tight hospital sites. One selected failure. |
