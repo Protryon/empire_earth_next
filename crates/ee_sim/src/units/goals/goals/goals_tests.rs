@@ -277,6 +277,109 @@ fn shift_gather_follows_all_the_earlier_worksites() {
     });
 }
 
+/// A build click leaves its site in the worker's own list until the next idle
+/// action. A Shift order of the same turn must not run before it.
+#[test]
+fn shift_order_after_a_fresh_build_waits_for_the_site() {
+    use crate::world::{
+        game_hooks::{GameWorld, TestOwner},
+        GoalKind, Unit,
+    };
+    let mut world = crate::World::new();
+    world.goals_mut().enable_fixture_orders();
+    let class = crate::ids::ClassId::new(1);
+    let mut citizen = crate::world::UnitClass::new();
+    citizen.fields.category = crate::unit_ids::EEUnitCategory::kUnitCategoryLandCitizen;
+    world.unit_classes_mut().insert(class, citizen);
+    let (id, worker) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let mut house = Box::new(Unit::new(false));
+    house.rts.object_kind = crate::units::kinds::ObjectKind::Unit;
+    house.rts.is_valid = true;
+    let (site, target) = world.units_mut().insert(house, false);
+    world.units_mut().set_holders(site, 2);
+    let next = world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
+    let actor = world.units_mut().get_mut(id).unwrap();
+    actor.rts.object_kind = crate::units::kinds::ObjectKind::ComplexUnit;
+    actor.unit.unit_class = Some(class);
+    grow_unit_goal_queues(actor, 1);
+    // no Shift key was down when the house was placed
+    actor.complex.has_shift_queued_build = false;
+    actor.complex.citizen_build_queue = vec![Some(site)];
+    let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
+    owner.update(|w| {
+        let entry = QueueEntry { index: 0, goal: Some(next) };
+        queue_and_refresh(owner, UnitQueries { unit: worker, class: None }, entry, w);
+        let u = w.units().get(id).unwrap();
+        let jobs = &u.owned_goal_queue(0).unwrap().goals;
+        assert_eq!((jobs.len(), jobs[1]), (2, Some(next)));
+        let Some(GoalKind::Build(build)) = w.goals().kind_state(jobs[0]) else { panic!("expected a build") };
+        assert_eq!(build.target(), Some(target));
+        assert_eq!(u.complex.goal_state, jobs[0]);
+        assert!(u.complex.citizen_build_queue.is_empty());
+    });
+}
+
+#[test]
+fn an_immediate_order_drops_the_waiting_ones() {
+    let mut world = crate::World::new();
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let mut goal = || world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0);
+    let [a, b, c, order] = [goal(), goal(), goal(), goal()];
+    let owner = crate::world::game_hooks::TestOwner::default();
+    for (new, left) in [(None, a), (Some(order), order)] {
+        let u = world.units_mut().get_mut(id).unwrap();
+        u.owned_goal_queue_mut(0);
+        if u.goal_queue_count() == 0 {
+            grow_unit_goal_queues(u, 1);
+        }
+        u.owned_goal_queue_mut(0).unwrap().goals =
+            if new.is_none() { vec![Some(a), Some(b), None, Some(c)] } else { vec![Some(a)] };
+        QueuePass::new(0, Phase::Truncate { goal: new }).run(&owner, unit, &mut world);
+        let u = world.units().get(id).unwrap();
+        assert_eq!(u.owned_goal_queue(0).unwrap().goals, [Some(left)]);
+        assert_eq!(u.complex.goal_state, Some(left));
+    }
+}
+
+#[test]
+fn a_planes_waiting_orders_outlive_its_landing() {
+    use crate::units::player_kind::EeUnitsPlayerKindTag::{Computer, Human};
+    use EEUnitGoalKind::{kGoalAttackGround, kGoalExplore, kGoalLocation};
+    let mut world = crate::World::new();
+    let player = crate::ids::PlayerId::new(1).unwrap();
+    world.set_player(player, Box::new(crate::world::Player::new()));
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let u = world.units_mut().get_mut(id).unwrap();
+    u.rts.player = Some(player);
+    grow_unit_goal_queues(u, 2);
+    let mut goal = |kind, ordered| Some(world.goals_mut().alloc(kind, ordered, 0));
+    let landing = goal(kGoalLocation, false);
+    let [bomb, next, last] = [kGoalAttackGround, kGoalLocation, kGoalAttackGround].map(|kind| goal(kind, true));
+    let explore = goal(kGoalExplore, true);
+    for (kind, queue, waits, stay, rally) in [
+        (Human, vec![bomb], false, vec![bomb], vec![]),
+        (Human, vec![landing, next, last], true, vec![landing], vec![next, last]),
+        // the landing is over and the next order has started already
+        (Human, vec![next, last], true, vec![], vec![next, last]),
+        (Human, vec![explore, next], false, vec![explore, next], vec![]),
+        (Computer, vec![landing, next], false, vec![landing, next], vec![]),
+    ] {
+        world.player_mut(player).unwrap().kind.kind = kind;
+        let u = world.units_mut().get_mut(id).unwrap();
+        u.owned_goal_queue_mut(0).unwrap().goals = queue;
+        *u.owned_goal_queue_mut(1).unwrap() = Default::default();
+        assert_eq!(waits_for_refuel(&world, Some(unit)), waits);
+        if stay == [bomb] {
+            continue; // still flying
+        }
+        OrdersAfterRefuel.apply(&mut world, Some(unit));
+        let u = world.units().get(id).unwrap();
+        assert_eq!(u.owned_goal_queue(0).unwrap().goals, stay);
+        assert_eq!(u.owned_goal_queue(1).unwrap().goals, rally);
+        assert_eq!(u.owned_goal_queue(1).unwrap().timer.started, !rally.is_empty());
+    }
+}
+
 #[test]
 fn host_append_refreshes_the_main_queue_when_a_secondary_slot_is_missing() {
     let mut world = crate::World::new();

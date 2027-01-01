@@ -41,7 +41,9 @@ pub(super) fn set_flight_goal(
 ) {
     use super::goal_obj::GoalMutation;
     let (goal, keep) = air::FlightGoal { unit, point, runway }.commit_for(owner, sim_world);
-    if !keep {
+    // Landing ends the current order. A player's Shift orders behind it wait
+    // for the plane to refuel (`OrdersAfterRefuel`).
+    if !keep && !crate::units::goals::waits_for_refuel(sim_world, unit) {
         crate::units::cu_misc::clear_goal_queue(
             &mut crate::units::cu_body::game::Game::for_owner(owner),
             unit,

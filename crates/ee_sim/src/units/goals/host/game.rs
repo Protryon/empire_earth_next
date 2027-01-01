@@ -216,6 +216,9 @@ impl Host for GameHost<&dyn GameWorld> {
             sim_world,
         )
     }
+    fn queued_heading(&mut self, group: GroupRef, to: [f32; 2], sim_world: &crate::World) -> Option<f32> {
+        go::queued_heading(sim_world, group.id(), to)
+    }
     fn group_keep_mobile(&mut self, group: GroupRef, sim_world: &mut crate::World) {
         crate::units::ag::keep_mobile(&mut AgGame { owner: self.owner, markers: self.markers }, group.id(), sim_world)
     }

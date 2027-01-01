@@ -151,3 +151,8 @@ does not guarantee an earlier conversion and can displace production.
 * [Direct comparisons](results/classic_pace_pikemen_queue_checks.csv)
 * [Payments, first observed conversions and marches](results/classic_pace_pikemen_queue_orders.csv)
 * [Matched towns with and without the queue change](results/classic_pace_pikemen_queue_towns.csv)
+
+## Results on the new maps
+
+See [Pikemen on 24 maps](CLASSIC_UPGRADE_RESULTS.md#pikemen) for payment timing,
+combat, worker losses and the paired results.

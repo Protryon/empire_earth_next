@@ -165,6 +165,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Compare the price of a Stone war raft with the food the fishery keeps](CLASSIC_WAR_RAFT.md).
 * [Keep batteries firing when a tower is about to fall](CLASSIC_TOWER_FIRE.md).
 * [Pay for Trebuchets while saving for Renaissance](CLASSIC_TREBUCHETS.md).
+* [Compare Bronze tools, Trebuchets and Pikemen across 72 new maps](CLASSIC_UPGRADE_RESULTS.md).
 * [Protect wood for the first siege factory when an attack needs guns](CLASSIC_FACTORY_WOOD.md).
 * [Check whether new catapults can get past a hospital beside the factory](CLASSIC_FACTORY_EXIT.md).
 * [Upgrade deployed Phalanxes before Renaissance](CLASSIC_PIKEMEN.md).

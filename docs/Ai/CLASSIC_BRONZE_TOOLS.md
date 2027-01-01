@@ -123,3 +123,8 @@ delay to Dark, deposits less stock growth, metal, workers, army,
 raw and economy-adjusted military exchange and match outcomes
 at common times. Report medians, means and sensitivity to the
 best and worst map.
+
+## Results on the new maps
+
+See [Bronze mining on 24 maps](CLASSIC_UPGRADE_RESULTS.md#bronze-mining) for payment timing,
+combat, worker losses and the paired results.

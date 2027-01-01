@@ -658,6 +658,26 @@ pub fn set_attacker(
     TargetChange::Attacker(attacker).apply(owner, goal, sim_world);
 }
 
+/// Whether `unit` is carrying out a player's explicit attack on a living
+/// target. A crowd around that target must not end the order: the unit keeps
+/// looking for a gap. Targets that a unit picked itself, and the units of
+/// computer players, keep the attempt limits.
+pub(crate) fn obeys_attack_order(world: &crate::World, unit: Option<UnitHandle>, goal: Option<GoalId>) -> bool {
+    let ordered = || {
+        let u = world.units().get_by_handle(unit)?;
+        let order = world.goals().get(goal?)?;
+        let GoalKind::AttackUnit(attack) = &order.state else { return None };
+        let target = world.units().get_by_handle(attack.target)?;
+        Some(
+            order.b1c
+                && u.complex.goal_state == goal
+                && world.player(u.rts.player?)?.is_human()
+                && target.unit.hit_points > 0,
+        )
+    };
+    ordered().unwrap_or(false)
+}
+
 /// A completed detour also charges eight attempts to the path goal.
 #[derive(Clone, Copy)]
 pub enum Sidestep {

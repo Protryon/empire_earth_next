@@ -67,7 +67,7 @@ impl super::step::UnitStep<'_> {
         Some(if queue.len() > 1 { EEUnitActionID::kActionIdle } else { action })
     }
 
-    fn clear_fishing_route(&mut self) {
+    pub(in crate::units) fn clear_blocked_route(&mut self) {
         self.drop_path();
         if let Some(worker) = self.key.and_then(|key| self.world.units_mut().get_mut(key)) {
             worker.complex.collision_state = 0;
@@ -79,7 +79,7 @@ impl super::step::UnitStep<'_> {
     /// intact while trying to recover immediately.
     pub(super) fn retry_fishing(&mut self, goal: Option<GoalId>) -> Option<EEUnitActionID> {
         let action = self.fishing_action(goal)?;
-        self.clear_fishing_route();
+        self.clear_blocked_route();
         Some(action)
     }
 
@@ -100,7 +100,7 @@ impl super::step::UnitStep<'_> {
         if let Some(motion) = self.motion() {
             motion.stop_for_collision();
         }
-        self.clear_fishing_route();
+        self.clear_blocked_route();
         let now = self.world.game_time_ms();
         let order = self.world.goals_mut().get_mut(goal).expect("current gather goal");
         order.is_active = false;

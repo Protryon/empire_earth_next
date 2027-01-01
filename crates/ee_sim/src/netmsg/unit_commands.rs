@@ -85,7 +85,13 @@ impl UnitCommand {
             }
             Self::JitToggle => cu_cargo::toggle_jit(&mut game, unit, sim_world),
             Self::RemoveResearch { technology } => cu_cargo::remove_research(&mut game, unit, technology, 0, sim_world),
-            Self::HomeBase { base, keep } => cu_world::return_to_base(&mut game, unit, Some(base), keep, sim_world),
+            Self::HomeBase { base, keep } => {
+                // Shift orders survive a landing, but not an order to return.
+                if !keep {
+                    goals::drop_waiting_orders(owner, unit, sim_world);
+                }
+                cu_world::return_to_base(&mut game, unit, Some(base), keep, sim_world);
+            }
             Self::Scramble { x, y } => {
                 use goals::{unit_queue_goal_in, QueueEntry, TimerUpdate};
                 let goal = crate::units::goal_calls::goal_new_location_in(

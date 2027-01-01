@@ -29,6 +29,28 @@ impl crate::units::cu_records::RecordQuery for BuildTarget {
     }
 }
 
+/// Shift orders move worksites into the main queue. An interruption drops
+/// that queue, so these paid sites have to go back to the worker's own list.
+#[derive(Clone, Copy)]
+struct WaitingTargets;
+
+impl crate::units::cu_records::RecordQuery for WaitingTargets {
+    type Value = Vec<UnitHandle>;
+    fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
+        let queue = crate::units::rec::unit_in(world, unit).and_then(|u| u.owned_goal_queue(0));
+        let waiting = queue.map_or(&[][..], |q| q.goals.get(1..).unwrap_or_default());
+        let target = |goal: &Option<_>| match world.goals().kind_state(*goal)? {
+            crate::world::GoalKind::Build(b) => b.target(),
+            _ => None,
+        };
+        waiting.iter().filter_map(target).collect()
+    }
+    #[cfg(test)]
+    fn recorded(self, _: Option<u64>, _: impl FnMut(crate::units::cu_records::Trace, u64, i64) -> i64) -> Self::Value {
+        Vec::new()
+    }
+}
+
 /// Retain a new queue entry before storing the link. A repair moves an
 /// existing entry without taking another holder.
 trait BuildQueue {
@@ -37,6 +59,12 @@ trait BuildQueue {
     fn edit(&mut self, change: Change);
 
     fn save_current(&mut self) {
+        for target in self.query(WaitingTargets).into_iter().rev().map(Some) {
+            if self.query(Query::BuildQueueIndex(target)) < 0 {
+                self.hold(target);
+                self.edit(Change::Link(Link::PrependTarget, target));
+            }
+        }
         if let Some(current) = self.query(BuildTarget) {
             self.hold(current);
             self.edit(Change::Link(Link::PrependTarget, current));
@@ -194,6 +222,9 @@ impl BuildOrder {
                 continue;
             };
             pass.resume(h.world_owner(), worker, callback, sim_world);
+            // Clearing the current goal starts the next one. A hunt's gather
+            // order or old waypoints would then run before the new site.
+            super::super::goals::drop_waiting_orders(h.world_owner(), worker, sim_world);
             interrupt_worker(h, worker, sim_world);
             action = BuildAction::Prioritize;
         }
@@ -258,5 +289,36 @@ pub fn add_contact<H: CuHost + ?Sized>(
     if h.read_record(unit, Query::ContactMissing(other), sim_world) != 0 {
         h.reference_other(unit, other, sim_world);
         h.write_record(unit, Change::Field(Field::AddContact(peer)), sim_world);
+    }
+}
+
+#[cfg(test)]
+mod waiting_tests {
+    use super::*;
+    use crate::unit_ids::EEUnitGoalKind;
+    use crate::units::cu_records::RecordQuery;
+    use crate::units::kinds::ObjectKind;
+
+    #[test]
+    fn waiting_targets_are_the_sites_behind_the_current_goal() {
+        let mut world = crate::World::new();
+        world.goals_mut().enable_fixture_orders();
+        let mut add = |complex| {
+            let mut unit = Box::new(crate::world::Unit::new(complex));
+            unit.rts.is_valid = true;
+            unit.rts.object_kind = if complex { ObjectKind::ComplexUnit } else { ObjectKind::Unit };
+            world.units_mut().insert(unit, false)
+        };
+        let ((id, worker), (_, a), (_, b)) = (add(true), add(false), add(false));
+        let build = |world: &mut crate::World, target| {
+            crate::units::goal_obj::GoalSeed::Build { player: None, target: Some(target) }.insert_in(world, false)
+        };
+        let (first, second) = (build(&mut world, a), build(&mut world, b));
+        let walk = Some(world.goals_mut().alloc(EEUnitGoalKind::kGoalLocation, false, 0));
+        assert!(WaitingTargets.resolve(&world, Some(worker)).is_empty());
+        let unit = world.units_mut().get_mut(id).unwrap();
+        crate::units::goals::grow_unit_goal_queues(unit, 1);
+        unit.owned_goal_queue_mut(0).unwrap().goals = vec![first, walk, second];
+        assert_eq!(WaitingTargets.resolve(&world, Some(worker)), [b]);
     }
 }

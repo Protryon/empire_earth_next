@@ -162,6 +162,7 @@ struct Times {
 /// The driver's state.
 pub struct Driver {
     path_trace: Option<Mutex<super::path_trace::Trace>>,
+    probe: Option<Mutex<super::probe::Probe>>,
     pub(super) input_tape: Option<super::input_tape::Tape>,
     game: Box<dyn Game>,
     options: Mutex<Options>,
@@ -259,6 +260,7 @@ pub fn install(
     let casts = if options.load_save.is_empty() { CastSchedule::new_game() } else { CastSchedule::loaded_game() };
     let d = Driver {
         path_trace: super::path_trace::Trace::open(batch)?.map(Mutex::new),
+        probe: super::probe::Probe::open()?.map(Mutex::new),
         input_tape,
         game,
         base: options.clone(),
@@ -413,6 +415,9 @@ impl Driver {
     fn flush_outputs(&self, mut exit_status: i32) -> i32 {
         if let Some(tape) = &self.input_tape {
             exit_status = trace_status(exit_status, "input tape", tape.flush());
+        }
+        if let Some(probe) = &self.probe {
+            exit_status = trace_status(exit_status, "probe", lock(probe).flush());
         }
         if let Some(trace) = &self.path_trace {
             exit_status = trace_status(exit_status, "path trace", lock(trace).flush());
