@@ -2061,6 +2061,22 @@ local function release_worker_food(view, memory)
     return goal and (goal.food or 0) * share // 1000 > view.stock.food + 2 * (view.income.food or 0)
 end
 
+-- Only a pending combat hull with a free producer can borrow the
+-- iron. Count paid hulls between purchases, including this step.
+function P.sea_cover(view, memory, name, cost)
+    if (view.boats or 0) < 8 or view.era < ERA.bronze or view.era > ERA.industrial
+            or view.army_count < 12 or not U.hire_for_jobs(memory) then return end
+    local c = R.class_of(name)
+    if c.domain ~= "sea" or c.category ~= "ship" or (c.attack or 0) < 1 or c.is_transport then return end
+    local hulls = #ai.units{category="ship", limit=3}
+    if hulls >= 3 or hulls + U.military_in_production_now(view, "sea") >= 3 then return end
+    local share, goal = P.reserve_share(view, memory)
+    if share ~= 1000 or not goal then return end
+    local eta = P.reserve_deadline(view, goal)
+    if eta < 180 then return end
+    return P.can_refill(view, goal, cost, eta, true)
+end
+
 local function fund(view, memory, jobs, room, hiring, gun, metal)
     local civ = memory.civ
     for _, job in ipairs(jobs) do
@@ -2097,6 +2113,8 @@ local function fund(view, memory, jobs, room, hiring, gun, metal)
                         count = 1
                     elseif workers and reason == "reserve_food" and release_worker_food(view, memory) then
                         count, released = 1, true
+                    elseif reason == "reserve_iron" and P.sea_cover(view, memory, q.class, cost) then
+                        count, released = 1, true
                     else
                         why = reason or "policy"
                     end
@@ -2104,7 +2122,10 @@ local function fund(view, memory, jobs, room, hiring, gun, metal)
             end
             if count > 0 then
                 local made = start_production(view, memory, q, count, released, job.reason)
-                if released and made > 0 then
+                if released and made > 0 and not workers then
+                    print(string.format("classic_lua navy.paid class=%s army=%d boats=%d iron=%d income=%d", q.class,
+                        view.army_count, view.boats, view.stock.iron, view.income.iron or 0))
+                elseif released and made > 0 then
                     print(string.format("classic_lua labor.refill paid=%d army=%d income=%d",
                         made, view.army_count, view.income.food or 0))
                 end

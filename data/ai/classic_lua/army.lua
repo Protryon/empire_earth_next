@@ -2213,6 +2213,37 @@ local function patrol_distance(g, x, y)
     return math.max(math.abs(x - g.x), math.abs(y - g.y))
 end
 
+-- When there is no attack to make, guard a cluster of fishing boats
+-- on this water. Limit the search and leave large groups on patrol.
+local function fishery_watch(view, memory, g, body, x, y)
+    if (view.boats or 0) < 8 or view.era < ERA.bronze or view.era > ERA.industrial
+            or #g.units > 3 or g.spaceship or g.sub or not x or not y
+            or not U.hire_for_jobs(memory) or G.over_share(850) then return end
+    local boats = ai.units{category="boat", limit=24}
+    local dots, candidates = ai.get(boats, {"x","y"}), {}
+    for i = 1, #boats do
+        local bx, by = dots.x[i], dots.y[i]
+        local sea = bx and by and ai.area(bx, by)
+        if sea and sea.category == 2 and sea.id == body then
+            candidates[#candidates+1] = {x=bx, y=by}
+        end
+    end
+    local best, count, distance
+    for _, boat in ipairs(candidates) do
+        local near = 0
+        for _, other in ipairs(candidates) do
+            if d2(boat.x, boat.y, other.x, other.y) <= 10^2 then near = near + 1 end
+        end
+        if near >= 4 then
+            local travel = d2(x, y, boat.x, boat.y)
+            if not best or near > count or near == count and travel < distance then
+                best, count, distance = boat, near, travel
+            end
+        end
+    end
+    return best
+end
+
 -- AssignSeaTask: FindSeaTarget finds nothing (the original's); a quarter of the time a known unit of the target
 -- player on the sub-group's water (its main continent); else a random point of that water (the defend tasks of
 -- ChooseTask: scenario only, none); else the water by the town. DEVIATION (fog): the known units are those
@@ -2265,6 +2296,12 @@ local function assign_sea_task(view, memory, g)
     if why == nil and body ~= 0 then
         local px, py = sea_point(body)
         if px ~= nil then
+            local boat = fishery_watch(view, memory, g, body, x, y)
+            if boat and d2(px, py, boat.x, boat.y) > GUARD_RADIUS^2 then
+                print(string.format("classic_lua navy.watch group=%d ships=%d from=%d,%d plan=%d,%d fish=%d,%d",
+                    g.id, #g.units, x, y, px, py, boat.x, boat.y))
+                px, py = boat.x, boat.y
+            end
             set_place(g, "defend", px, py, GUARD_RADIUS, 0)
             g.patrol_left = patrol_distance(g, x, y)
             why = "sea"
