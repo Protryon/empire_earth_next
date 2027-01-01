@@ -168,7 +168,7 @@ class Tables(unittest.TestCase):
         self.assertEqual((b.epoch, later.epoch), (3, 4))
         self.assertNotEqual(b.encounter(), later.encounter())
         self.assertNotEqual(b.settings()["token"], later.settings()["token"])
-        for invalid in (3, 4, 5, 6, 7, 9, True, 8.0):
+        for invalid in (3, 4, 5, 6, 7, len(s.EPOCHS), True, 8.0):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 replace(b, attack=(s.SERPENTINE,), start_epoch=invalid)
 

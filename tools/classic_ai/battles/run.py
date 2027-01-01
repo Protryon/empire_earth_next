@@ -103,10 +103,10 @@ def manifest(scripts, games, controller):
 def flags(battle, engine, seconds, path, terrain="Plains"):
     resources = "High" if battle.range_trial else "Low"
     preset = "Deathmatch" if battle.guard_upgrades or battle.gun_levels else f"Standard - {resources}"
-    # Both seats otherwise draw premades, which can change range, armor
-    # or HP between identical games. Neither choice buffs this roster.
+    # Premades chosen at random can change HP, armor or range across games.
+    opponent = spec.premade(battle)
     return ["--seed", battle.seed, "--ai", 1, "--local-ai", engine, "--engine", engine,
-            "--local-civ", HERE / "economy.civ", "--opponent-civ", "Germany",
+            "--local-civ", HERE / "economy.civ", "--opponent-civ", opponent,
             "--map-size", "Small", "--map-type", terrain, "--lobby", f"181={preset}",
             "--lobby", f"183=#{battle.epoch}",
             "--difficulty", "Medium", "--pt-rate", 44, "--cheats", "none", "--personality", "balanced",

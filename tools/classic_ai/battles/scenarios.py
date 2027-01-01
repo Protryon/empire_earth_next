@@ -57,12 +57,17 @@ COLUMN_TROOPS = (ELEPHANT, "arch04_chariot_archer", "arch05_cross_bow", "arch06_
                  "gun_spear04_stone_thrower", "gun_spear06_balistae", "inf05_viking", "inf06_longsword",
                  "siege06_heavy_ram", "cav04_war_elephant")
 COPPER = ("inf02_sampson", "inf02_spearman", "inf03_maceman")
+MODERN = ("inf10_doughboy", "inf10_machine_gun", "inf11_marine", "inf12_heavy_mortar",
+          "tank12_leopard", "aa10_stinger_soldier", "a_helicopterat13_spectre",
+          "gun_at13_thor_at_gun", "mech_furies", "mech_minotaur", "tank13_gladiator", "inf13_sentinel",
+          "n10_aa_tank", "n13_aa_tank_skywatcher")
 TROOPS = (*COPPER, *COLUMN_TROOPS, *FIELD, *DARK, *GUNS, RAM, PIKEMAN, HALBERDIER, GRENADIER, KNIGHT, ROYAL, IMPERIAL,
           LONGBOW, ARQUEBUS, MUSKETEER, SHARPSHOOTER, HAND_CANNONEER, CULVERIN, BRONZE_CANNON,
-          CARABINEER, DRAGOON)
+          CARABINEER, DRAGOON, *MODERN)
 WEAPONS = (*TROOPS, *BUILDINGS)
 EPOCHS = ("prehistoric_age", "stone_age", "copper_age", "bronze_age", "dark_age",
-          "middle_ages", "renaissance", "imperial_age", "industrial_age")
+          "middle_ages", "renaissance", "imperial_age", "industrial_age", "atomic_age_ww1",
+          "atomic_age_ww2", "atomic_age_modern", "digital_age")
 
 
 def read_table(path):
@@ -107,6 +112,11 @@ def matchup(source, target):
                 reload_s=float(unit["mReloadTime"]), speed=float(unit["mMaxVelocity"]),
                 hp=int(unit["mHitPoints"]), target_hp=int(foe["mHitPoints"]),
                 price=cost([source]), target_price=cost([target]))
+
+
+def premade(battle):
+    """Germany buffs tanks. Keep older battles and the separate crossing fixtures unchanged."""
+    return "Carthage" if isinstance(battle, Battle) and battle.epoch >= 9 else "Germany"
 
 
 def responses(enemy, candidates=FIELD):
@@ -233,12 +243,16 @@ class Battle:
             raise ValueError("expected one forward row of guns")
         if self.arrivals:
             guards = [u for u in self.defense if u not in BUILDINGS]
-            if (self.response not in ("hunt", "trial") or self.order not in ("classic", "pilot")
-                    or any(u in GUNS for u in guards) or not set(self.defense).intersection(TOWERS)
-                    or len(self.arrivals) != len(guards) or self.arrivals[0] != 0 or not self.arrivals[-1]
+            tower = self.response in ("hunt", "trial") and bool(set(self.defense).intersection(TOWERS))
+            relief = (self.response == "classic" and self.defense.count(BARRACKS) == 1
+                      and len(guards) == len(self.defense)-1)
+            if (not (tower or relief) or self.order not in ("classic", "pilot")
+                    or any(u in GUNS for u in guards) or len(self.arrivals) != len(guards)
+                    or (tower and self.arrivals[0] != 0) or (relief and not self.arrivals[0])
+                    or not self.arrivals[-1]
                     or any(type(t) is not int or t != 0 and not 6 <= t <= 180 for t in self.arrivals)
                     or tuple(sorted(self.arrivals)) != self.arrivals):
-                raise ValueError("expected ordered reinforcement times for a guarded tower")
+                raise ValueError("expected ordered reinforcement times for a guarded tower or barracks")
         tiles = {(x, y) for _, _, x, y in self.slots()}
         if len(tiles) != len(self.attack)+len(self.defense):
             raise ValueError("overlapping deployment")
@@ -266,7 +280,9 @@ class Battle:
             for i, (name, row, y) in enumerate(ranks(front, self.width)):
                 x = line - row - (row > 0 and bool(walls))
                 if self.arrivals and seat != self.seat and self.arrivals[i]:
-                    x = line - 9 - row
+                    # Start the relief column well behind the barracks.
+                    distance = 15 if self.response == "classic" else 9
+                    x = line - distance - row
                     y *= self.arrival_spacing
                 yield seat, name, sign*x, sign*y
             depth = max(3, (len(front)+self.width-1)//self.width + 1)

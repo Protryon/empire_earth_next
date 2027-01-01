@@ -10,7 +10,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from scenarios import (Battle, BARRACKS, BUILDINGS, COPPER, EARLY, GUN, GUNS, PIKE, TOWER, TOWERS, WALLS,
-                       WINGS, cost, matchup, objects, WEAPONS)
+                       WINGS, cost, matchup, objects, premade, WEAPONS)
 import counter_orders
 
 
@@ -45,11 +45,10 @@ def enlist(battle, sites, roster, arrivals=None):
 
 
 def max_hp(name, epoch):
-    # Starting after Bronze includes Pully. Starting after Imperial
-    # also includes Concrete. Each adds half the base Barracks HP.
+    # Three starting-age upgrades each add half the base Barracks HP.
     hp = int(objects()[name]["mHitPoints"])
     if name == BARRACKS:
-        return hp + (hp//2) * ((epoch >= 4) + (epoch >= 8))
+        return hp + (hp//2) * ((epoch >= 4) + (epoch >= 8) + (epoch >= 12))
     return hp
 
 
@@ -615,7 +614,8 @@ def checked_report(path, battle, seconds):
     require(report["exit_code"] == 0 and report["outcome"] == "time-cap" and
             seconds*1000 <= report["game_ms"] < seconds*1000+1000, "incomplete simulation")
     require(setup["seed"] == battle.seed and setup["engine"] == setup["local_ai"] == engine and
-            Path(setup["local_civ"]).name == "economy.civ" and setup["opponent_civ"] == "Germany" and
+            Path(setup["local_civ"]).name == "economy.civ" and
+            setup["opponent_civ"] == premade(battle) and
             setup["game_seconds"] == seconds and setup["cheats"] == "none" and setup["pt_rate"] == 44 and
             setup["computers"] == 1 and setup["personality"] == "balanced" and
             {p["index"]: p["epoch"] for p in report["players"]} == {1: battle.epoch, 2: battle.epoch},
