@@ -349,7 +349,7 @@ do
         function() view.stock.food = 129 end,
         function() view.population_cap = view.population end,
         function() buildings[pike].queue = 1 end,
-        function() view.army_count, view.income.iron = 5, 0 end,
+        function() view.army_count, view.income.iron = 11, 0 end,
     }) do
         alarm(22, 1, 15)
         block()
@@ -359,6 +359,13 @@ do
     alarm(4, 1, 0)
     P.train_units(view, memory)
     assert(#orders == 1 and orders[1] == pike and um.waiting[pike] == 1)
+    for _, n in ipairs({5,10}) do
+        alarm(n, 1, 0)
+        P.train_units(view, memory)
+        assert(#orders == 1 and orders[1] == pike and um.waiting[pike] == 1)
+        assert(bank.iron == 1970 and ledger.iron == 60 and view.receipts.emergency == 1)
+        assert(table.concat(logs, " "):find("slow=second", 1, true))
+    end
 
     -- Even below six, use an affordable alternative first.
     local bow = "arch03_simple_bowman"
