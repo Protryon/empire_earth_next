@@ -68,7 +68,7 @@ function M.escort(L, now)
     local ship
     for _, id in ipairs(L.ships) do
         local u = ai.unit(id)
-        if u and (u.cargo or 0)>0 then ship = u break end
+        if u and u.player == ai.me() and (u.cargo or 0) > 0 then ship = u break end
     end
     local x, y = L.board_wx, L.board_wy
     if ship then x, y = ship.x, ship.y end
@@ -81,20 +81,20 @@ function M.escort(L, now)
             local aim
             for _, enemy in ipairs(nearby) do
                 local v = ai.unit(enemy)
-                if v and ai.can_hurt(u.type,v.type) and (ai.can_hurt(v.type,u.type)
-                        or ship and ai.can_hurt(v.type,ship.type)) then
+                if v and ai.can_hurt(u.type, v.type) and (ai.can_hurt(v.type, u.type)
+                        or ship and ai.can_hurt(v.type, ship.type)) then
                     aim = v
                     break
                 end
             end
             if aim then
-                ai.attack({id},aim.id)
-            elseif R.d2(x,y,u.x,u.y)>25 then
+                if u.action ~= "attack" or u.target ~= aim.id then ai.attack({id}, aim.id) end
+            elseif R.d2(x, y, u.x, u.y) > 25 then
                 update[#update+1] = id
             end
         end
     end
-    if #update > 0 then ai.move(update,x,y,{forced=true}) end
+    if #update > 0 then ai.move(update, x, y, {forced=true}) end
 end
 
 -- A load order also retasks the ship. Issuing it along with a
@@ -102,28 +102,28 @@ end
 -- Move the two groups to the same shore before giving it passengers.
 function M.muster(L, now)
     if L.mustered or L.state ~= "board" then return false end
-    local moving={}
-    for _,id in ipairs(L.ships) do
-        local u=ai.unit(id)
-        if u and (u.cargo or 0)==0 and R.d2(u.x,u.y,L.board_wx,L.board_wy)>25 then
-            moving[#moving+1]=id
+    local moving, me = {}, ai.me()
+    for _, id in ipairs(L.ships) do
+        local u = ai.unit(id)
+        if u and u.player == me and (u.cargo or 0) == 0 and R.d2(u.x, u.y, L.board_wx, L.board_wy) > 25 then
+            moving[#moving+1] = id
         end
     end
-    if #moving==0 or now-L.state_t>=60000 then
-        L.mustered=true
+    if #moving == 0 or now - L.state_t >= 60000 then
+        L.mustered = true
         return false
     end
-    if now>=(L.muster_t or 0) then
-        L.muster_t=now+15000
-        ai.move(moving,L.board_wx,L.board_wy,{forced=true})
-        local far={}
-        for _,id in ipairs(L.soldiers) do
-            local u=ai.unit(id)
-            if u and u.player==ai.me() and not u.inside and R.d2(u.x,u.y,L.board_x,L.board_y)>36 then
-                far[#far+1]=id
+    if now >= (L.muster_t or 0) then
+        L.muster_t = now + 15000
+        ai.move(moving, L.board_wx, L.board_wy, {forced=true})
+        local far = {}
+        for _, id in ipairs(L.soldiers) do
+            local u = ai.unit(id)
+            if u and u.player == me and not u.inside and R.d2(u.x, u.y, L.board_x, L.board_y) > 36 then
+                far[#far+1] = id
             end
         end
-        if #far>0 then ai.move(far,L.board_x,L.board_y,{forced=true}) end
+        if #far > 0 then ai.move(far, L.board_x, L.board_y, {forced=true}) end
     end
     return true
 end

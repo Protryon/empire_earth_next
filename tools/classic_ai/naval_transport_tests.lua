@@ -136,7 +136,7 @@ N.plan=function(_,ids,ships)
 end
 cross(view(),{},mixed)
 assert(table.concat(mixed.crossing.L.screen,",")=="40")
-units[5].x,units[5].y,units[5].cargo=24,31,2
+units[5].x,units[5].y,units[5].cargo,units[5].player=24,31,2,1
 local target, moved, attacked
 ai.seen=function(q)
     assert(q.enemy and q.near[1]==24 and q.near[2]==31)
@@ -150,8 +150,34 @@ assert(moved[1]=="40" and moved[2]==24 and moved[3]==31 and moved[4])
 units[97],target={type="sub",player=2,id=97},97
 Ferry.escort(mixed.crossing.L,43000)
 assert(attacked[1]==40 and attacked[2]==97)
+units[40].action, units[40].target, attacked = "attack", 97, nil
+Ferry.escort(mixed.crossing.L,46000)
+assert(not attacked)
 units[5].cargo=0
 N.plan=planned
+
+-- Only empty ships and walkers that are still far away should move.
+-- Loading must wait for a distant ship to reach the boarding shore.
+local test = {state="board", state_t=50000, board_x=11, board_y=10,
+    board_wx=12, board_wy=10, ships={5,51,52,53}, soldiers={101,102,42,43}}
+units[51] = {x=16,y=10,player=1,cargo=0}
+units[52] = {x=32,y=30,player=1,cargo=1}
+units[53] = {x=32,y=30,player=2,cargo=0}
+units[101].x,units[101].y = 13,10
+units[102] = {x=2,y=4,player=1}
+local moves={}
+ai.move=function(ids,x,y,opts)
+    assert(opts.forced and y==10)
+    moves[#moves+1] = table.concat(ids,",") .. "@" .. x
+end
+assert(Ferry.muster(test,50000) and Ferry.muster(test,52000))
+assert(table.concat(moves," ")=="5@12 102@11")
+units[5].x,units[5].y=12,11
+assert(not Ferry.muster(test,54000) and test.mustered)
+units[5].y=31
+assert(not Ferry.muster(test,55000))
+test.mustered=nil
+assert(not Ferry.muster(test,110000) and #moves==2)
 
 -- No ship available. Both callers report the unmet lift to purchasing.
 list = {1,2,3,4,6,8}
