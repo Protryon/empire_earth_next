@@ -40,6 +40,60 @@ function M.transport_class(view)
     return view.transport_class or T.sea_transport_class(view.era)
 end
 
+-- A land formation can contain helicopters. They follow the ships
+-- under their own power. A plane from an airfield has domain "air"
+-- and remains the responsibility of the air group.
+function M.passengers(ids)
+    local foot, flying = {}, {}
+    for _, id in ipairs(ids) do
+        local u = ai.unit(id)
+        local c = u and not u.inside and ai.class(u.type)
+        if c and c.category == "air" and c.domain == "land" then
+            flying[#flying+1] = id
+        else
+            foot[#foot+1] = id
+        end
+    end
+    return foot, flying
+end
+
+-- Keep gunships by a loaded hull. A shore target can be well
+-- beyond the convoy and the air cover sent to its beach.
+function M.escort(L, now)
+    if not L.screen or #L.screen == 0 or now < (L.review or 0) then return end
+    L.review = now + 3000
+    local ship
+    for _, id in ipairs(L.ships) do
+        local u = ai.unit(id)
+        if u and (u.cargo or 0)>0 then ship = u break end
+    end
+    local x, y = L.board_wx, L.board_wy
+    if ship then x, y = ship.x, ship.y end
+    if not x then return end
+    local nearby = ai.seen{enemy=true, near={x,y,13}, armed=true}
+    local update = {}
+    for _, id in ipairs(L.screen) do
+        local u = ai.unit(id)
+        if u and u.player == ai.me() and not u.inside then
+            local aim
+            for _, enemy in ipairs(nearby) do
+                local v = ai.unit(enemy)
+                if v and ai.can_hurt(u.type,v.type) and (ai.can_hurt(v.type,u.type)
+                        or ship and ai.can_hurt(v.type,ship.type)) then
+                    aim = v
+                    break
+                end
+            end
+            if aim then
+                ai.attack({id},aim.id)
+            elseif R.d2(x,y,u.x,u.y)>25 then
+                update[#update+1] = id
+            end
+        end
+    end
+    if #update > 0 then ai.move(update,x,y,{forced=true}) end
+end
+
 -- the citizens on a ferry trip (the gatherer assignment leaves them alone)
 function M.busy(memory, id)
     local f = memory.ferry

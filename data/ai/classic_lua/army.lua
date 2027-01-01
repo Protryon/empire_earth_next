@@ -2528,7 +2528,8 @@ local function needs_crossing(view, memory, g)
         return false
     end
     local cx, cy = group_centre(g)
-    return cx ~= nil and not ai.reach(cx, cy, g.x, g.y)
+    if not cx or ai.reach(cx, cy, g.x, g.y) then return false end
+    return #FERRY.passengers(g.units) > 0
 end
 
 local function end_crossing(view, memory, g, why)
@@ -2576,19 +2577,26 @@ local function cross_step(view, memory, g)
                 ships[#ships + 1] = t
             end
         end
-        local lift = NAVY.manifest(g.units, ships, "sea")
+        local foot, screen = FERRY.passengers(g.units)
+        if #foot == 0 then
+            end_crossing(view, memory, g)
+            return
+        end
+        local lift = NAVY.manifest(foot, ships, "sea")
         if lift.excluded > 0 then
             end_crossing(view, memory, g, "ineligible")
             return
         end
-        if #lift.units == #g.units and #lift.ships > 0 then
+        if #lift.units == #foot and #lift.ships > 0 then
             local L, why = NAVY.plan({x = g.x, y = g.y, player = g.enemy or 0}, lift.units, lift.ships)
             if L == nil then
                 end_crossing(view, memory, g, "plan_" .. tostring(why))
                 return
             end
             c.L = L
-            print(string.format("classic_lua army.cross id=%d board ships=%d units=%d", g.id, #lift.ships, #g.units))
+            if #screen > 0 then L.screen = screen end
+            print(string.format("classic_lua army.cross id=%d board ships=%d units=%d screen=%d",
+                g.id, #lift.ships, #foot, #screen))
             -- CoverLanding: the air, sea and space groups sent to cover the beach
             if L.site_x ~= nil then
                 M.attack_at(view, memory, L.site_x, L.site_y, {air = true, sea = true, space = true, why = "cover",
@@ -2604,10 +2612,16 @@ local function cross_step(view, memory, g)
         M.dispatch.needs(view).crossing = lift.missing
         return
     end
+    FERRY.escort(c.L, view.time)
     local res, out = NAVY.landing_step(c.L)
     if res == "landed" then
+        local landed = #out
+        for _,id in ipairs(c.L.screen or {}) do
+            local u = ai.unit(id)
+            if u and u.player == ai.me() and not u.inside then out[#out+1] = id end
+        end
         G.landed(g, out)
-        print(string.format("classic_lua army.cross id=%d landed n=%d", g.id, #out))
+        print(string.format("classic_lua army.cross id=%d landed n=%d screen=%d", g.id, landed, #out-landed))
         end_crossing(view, memory, g, nil)
         set_place(g, "attack", g.x, g.y, g.radius, g.target)
     elseif res == "aborted" then
