@@ -1,0 +1,99 @@
+pilot,seed,seat,policy,ms,command
+confirm0521,60924,1,previous,8489753,epoch to=6
+confirm0521,60924,1,previous,8532674,build.queue b_dock e=1
+confirm0521,60924,1,previous,8532674,build.queue b_dock e=1
+confirm0521,60924,1,previous,8535752,build.start b_dock
+confirm0521,60924,1,previous,8984114,build.queue b_siege_factory e=3
+confirm0521,60924,1,previous,9003608,build.queue b_house e=0
+confirm0521,60924,1,previous,9006686,build.drop b_house reason=no_builder
+confirm0521,60924,1,previous,9063116,build.queue b_house e=0
+confirm0521,60924,1,previous,9065168,build.start b_house
+confirm0521,60924,1,previous,9111338,build.queue b_stable e=2
+confirm0521,60924,1,previous,9122624,build.queue b_house e=0
+confirm0521,60924,1,previous,9123650,build.start b_house
+confirm0521,60924,1,previous,9188288,build.queue b_house e=0
+confirm0521,60924,1,previous,9191366,build.start b_house
+confirm0521,60924,1,previous,9280628,build.queue b_house e=0
+confirm0521,60924,1,previous,9283706,build.start b_house
+confirm0521,60924,1,previous,9372968,build.queue b_house e=0
+confirm0521,60924,1,previous,9376046,build.start b_house
+confirm0521,60924,1,previous,9766952,build.queue b_house e=0
+confirm0521,60924,1,previous,9770030,build.start b_house
+confirm0521,60924,1,previous,9826460,build.queue b_house e=0
+confirm0521,60924,1,previous,9828512,build.start b_house
+confirm0521,60924,1,previous,10733444,build.queue b_house e=0
+confirm0521,60924,1,previous,10736522,build.start b_house
+confirm0521,60924,1,previous,10798082,build.queue b_house e=0
+confirm0521,60924,1,previous,10801160,build.start b_house
+confirm0521,60924,1,previous,10826810,epoch.advance from=6 to=7 t=10826
+confirm0521,60924,1,current,8489753,epoch to=6
+confirm0521,60924,1,current,8532674,build.queue b_dock e=1
+confirm0521,60924,1,current,8532674,build.queue b_dock e=1
+confirm0521,60924,1,current,8535752,build.start b_dock
+confirm0521,60924,1,current,8538830,build.drop b_dock reason=no_qualifying_plot
+confirm0521,60924,1,current,8539856,sol none epoch=6 n=1 budget=1 after=4033
+confirm0521,60924,1,current,8571662,build.queue b_fortress e=2
+confirm0521,60924,1,current,8571662,sol retry epoch=6 n=1
+confirm0521,60924,1,current,8572688,build.start b_fortress
+confirm0521,60924,1,current,8616806,epoch.advance from=6 to=7 t=8616
+confirm0521,60924,1,current,8675288,build.queue b_house e=0
+confirm0521,60924,1,current,8677340,build.drop b_house reason=no_builder
+confirm0521,60924,1,current,9112364,build.queue b_house e=0
+confirm0521,60924,1,current,9114416,build.start b_house
+confirm0521,60924,1,current,9171872,build.queue b_house e=0
+confirm0521,60924,1,current,9172898,build.start b_house
+confirm0521,60924,1,current,9282680,build.queue b_house e=0
+confirm0521,60924,1,current,9283706,build.start b_house
+confirm0521,60924,1,current,9440684,build.queue b_house e=0
+confirm0521,60924,1,current,9443762,build.drop b_house reason=no_builder
+confirm0521,60924,1,current,9496715,epoch to=7
+confirm0521,60924,1,current,9500192,build.queue b_house e=0
+confirm0521,60924,1,current,9502244,build.drop b_house reason=no_builder
+confirm0521,60924,1,current,9520712,sol none epoch=7 n=2 budget=1 after=3056
+confirm0521,60924,1,current,9525842,sol none epoch=7 n=2 budget=1 after=1075
+confirm0521,60924,1,current,9559700,build.queue b_house e=0
+confirm0521,60924,1,current,9560726,build.drop b_house reason=no_builder
+confirm0521,60924,1,current,9589454,sol none epoch=7 n=2 budget=1 after=3056
+confirm0521,60924,1,current,9619208,build.queue b_house e=0
+confirm0521,60924,1,current,9622286,build.drop b_house reason=no_builder
+confirm0521,60924,1,current,9810044,build.queue b_house e=0
+confirm0521,60924,1,current,9812096,sol none epoch=7 n=2 budget=1 after=1075
+confirm0521,60924,1,current,9813122,build.drop b_house reason=no_builder
+confirm0521,60924,1,current,9843902,sol none epoch=7 n=2 budget=1 after=3056
+confirm0521,60924,1,current,9871604,build.queue b_house e=0
+confirm0521,60924,1,current,9874682,build.start b_house
+confirm0521,60924,1,current,9875708,sol none epoch=7 n=2 budget=1 after=1075
+confirm0521,60924,1,current,9907514,sol none epoch=7 n=2 budget=1 after=3056
+confirm0521,60924,1,current,9939320,sol none epoch=7 n=2 budget=1 after=1075
+confirm0521,60924,1,current,9971126,sol none epoch=7 n=2 budget=1 after=3056
+confirm0521,60924,1,current,10002932,sol none epoch=7 n=2 budget=1 after=1075
+confirm0521,60924,1,current,10034738,sol none epoch=7 n=2 budget=1 after=3056
+confirm0521,60924,1,current,10065518,build.queue b_university e=2
+confirm0521,60924,1,current,10066544,sol none epoch=7 n=2 budget=1 after=1075
+confirm0521,60924,1,current,10098350,sol none epoch=7 n=2 budget=1 after=3056
+confirm0521,60924,1,current,10130156,sol none epoch=7 n=2 budget=1 after=1071
+confirm0521,60924,1,current,10161962,sol none epoch=7 n=2 budget=1 after=3014
+confirm0521,60924,1,current,10193768,sol none epoch=7 n=2 budget=1 after=1071
+confirm0521,60924,1,current,10225574,sol none epoch=7 n=2 budget=1 after=3014
+confirm0521,60924,1,current,10257380,sol none epoch=7 n=2 budget=1 after=1071
+confirm0521,60924,1,current,10289186,sol none epoch=7 n=2 budget=1 after=3014
+confirm0521,60924,1,current,10320992,sol none epoch=7 n=2 budget=1 after=1071
+confirm0521,60924,1,current,10352798,sol none epoch=7 n=2 budget=1 after=3014
+confirm0521,60924,1,current,10384604,sol none epoch=7 n=2 budget=1 after=1071
+confirm0521,60924,1,current,10416410,sol none epoch=7 n=2 budget=1 after=3014
+confirm0521,60924,1,current,10448216,sol none epoch=7 n=2 budget=1 after=1071
+confirm0521,60924,1,current,10480022,sol none epoch=7 n=2 budget=1 after=3014
+confirm0521,60924,1,current,10511828,sol none epoch=7 n=2 budget=1 after=1071
+confirm0521,60924,1,current,10543634,sol none epoch=7 n=2 budget=1 after=3014
+confirm0521,60924,1,current,10575440,sol none epoch=7 n=2 budget=1 after=1071
+confirm0521,60924,1,current,10607246,sol none epoch=7 n=2 budget=1 after=3014
+confirm0521,60924,1,current,10639052,sol none epoch=7 n=2 budget=1 after=1071
+confirm0521,60924,1,current,10670858,sol none epoch=7 n=2 budget=1 after=3014
+confirm0521,60924,1,current,10702664,sol none epoch=7 n=2 budget=1 after=1071
+confirm0521,60924,1,current,10734470,sol none epoch=7 n=2 budget=1 after=3014
+confirm0521,60924,1,current,10766276,sol none epoch=7 n=2 budget=1 after=1071
+confirm0521,60924,1,current,10798082,sol none epoch=7 n=2 budget=1 after=3014
+confirm0521,60924,1,current,10829888,sol none epoch=7 n=1 budget=1 after=1071
+confirm0521,60924,1,current,10861694,sol none epoch=7 n=1 budget=1 after=3014
+confirm0521,60924,1,current,10893500,sol none epoch=7 n=1 budget=1 after=1071
+confirm0521,60924,1,current,10925306,sol none epoch=7 n=1 budget=1 after=3014

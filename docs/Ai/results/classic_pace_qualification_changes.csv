@@ -1,0 +1,14 @@
+pilot,seed,seat,policy,ms,event,status,epoch,class,id,why
+replace0458,60910,1,current,9311408,sol.replace,,6,b_dock,2023,no_qualifying_plot
+replace0458,60924,1,current,8538830,sol.replace,,6,b_dock,2023,no_qualifying_plot
+replace0459,61709,2,current,8003771,sol.replace,,6,b_siege_factory,4033,no_qualifying_plot
+replace0459,61709,2,current,8991809,sol.replace,,7,b_dock,2023,no_qualifying_plot
+replace0459,61714,1,current,8637326,sol.replace,,5,b_dock,2023,no_qualifying_plot
+replace0500,62309,1,current,6719732,sol.replace,,5,b_dock,2023,no_qualifying_plot
+replace0500,62309,1,current,8523440,sol.replace,,6,b_fortress,3072,no_qualifying_plot
+replace0501,62601,1,current,8009414,sol.replace,,6,b_dock,2023,no_qualifying_plot
+replace0501,62602,2,current,7652879,sol.replace,,6,b_dock,2023,no_qualifying_plot
+replace0501,62602,2,current,9395027,sol.replace,,7,b_stable,3014,no_qualifying_plot
+replace0502,61514,1,current,6294968,sol.replace,,5,b_dock,2023,no_qualifying_plot
+replace0502,61514,1,current,7252226,sol.replace,,6,b_dock,2023,no_qualifying_plot
+replace0502,61514,1,current,10065518,sol.replace,,8,b_dock,2023,no_qualifying_plot

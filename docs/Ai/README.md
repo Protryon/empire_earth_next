@@ -161,6 +161,8 @@ their evidence. Each report links to its [result tables](results/).
 * [Compare what the army and the next age cost together](CLASSIC_TRAINING_FORECAST.md).
 * [Pay for Musketeers and Grenadiers while the next age is pending](CLASSIC_GUN_UPGRADES.md).
 * [Keep the route warning while a hostile tower is still on the map](CLASSIC_KNOWN_TOWERS.md).
+* [Replace the missing age credit after losing a building site](CLASSIC_AGE_REQUIREMENTS.md).
+* [Keep defenders in training while saving for later ages](CLASSIC_DEFENDERS.md).
 * [Give a counter fleet another patrol when it reaches open water](CLASSIC_FLEET_PATROL.md).
 * [Track surplus miners and the food their town lost when workers kept mining](CLASSIC_MINER_HANDOFF.md).
 * [Compare the combined artillery, mine and fishing changes with the previous release](CLASSIC_RELEASE_BATTERIES.md).

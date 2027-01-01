@@ -9,6 +9,8 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Fund the guard during an age advance](CLASSIC_DEFENDERS.md) | `dc881d4fcc` | Worker deaths in ten minutes fell from 452 to 354 in 15 selected fights. Three more defeats by minute 180. | Default for home defense. Check later exchanges and 63001–63024 |
+| [Finish the missing age requirement](CLASSIC_AGE_REQUIREMENTS.md) | `871d0abc1b` | A Dock without a second site delayed Imperial by 35m 48s in the first replay. Twelve selected cases plus cancellation tests | Default queue repair. Fresh comparison on 62901–62924 |
 | [Defer the fleet comparison on a full turn](CLASSIC_TURN_BUDGET.md#saving-the-fleet-request-on-61522) | `c104edb4ac` | 61522 P2, 21,096 checks and 38,931 records matched | Default, keep the interrupted original separate |
 | [Remember a tower along a work route](CLASSIC_KNOWN_TOWERS.md) | `3934edbbed` | In 16 selected seats towers killed 2 woodcutters instead of 44 in ten minutes. Of 60 workers with different orders, 30 delivered resources instead of 17. Whole-seat wood fell 3.4%. | Keep warnings backed by the player’s map. Leave the broader grove rule off. |
 | [Home recalls on fresh maps](CLASSIC_ALARM_RECALL.md#results-on-the-independent-maps) | `844b774adb` | 19–20 with seven open and one interrupted map. The original rosters gained 3,920 exchange in ten minutes. One map accounted for 89% of the eventual loss across all units. | Keep the guard order. Investigate repeated assaults separately. |

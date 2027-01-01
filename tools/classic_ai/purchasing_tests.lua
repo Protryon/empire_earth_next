@@ -318,8 +318,8 @@ do
     assert(view.receipts.refused == 1 and not view.receipts.emergency)
     assert(#orders == 0 and ledger.iron == 0 and bank.iron == 2000)
 
-    -- Copper home alarms can use the whole time until Bronze. The
-    -- second class in production counts towards both field thresholds.
+    -- During an advance the guard can spend up to the slowest
+    -- resource. The second class in production counts at both limits.
     local function alarm(n, paid, iron)
         threatened()
         memory.civ = {advancing=true}
@@ -334,11 +334,17 @@ do
     P.train_units(view, memory)
     assert(#orders == 1 and orders[1] == pike and view.receipts.emergency == 1)
     assert(ledger.iron == 60 and um.waiting[pike] == 1 and bank.iron == 1970)
+    alarm(22, 1, 15)
+    view.epoch, view.era = 3, ERA.bronze
+    P.train_units(view, memory)
+    assert(#orders == 1 and orders[1] == pike and view.receipts.emergency == 1)
+    assert(ledger.iron == 60 and um.waiting[pike] == 1 and bank.iron == 1970)
     for _, block in ipairs({
         function() view.army_count = 23 end,
         function() view.income.iron = 14 end,
         function() memory.dispatch.alert = view.time end,
-        function() view.era = ERA.bronze end,
+        function() view.era = ERA.atomic_ww1 end,
+        function() view.era = ERA.bronze; memory.civ.advancing = false end,
         function() view.army_strength = 200 end,
         function() view.stock.food = 129 end,
         function() view.population_cap = view.population end,
