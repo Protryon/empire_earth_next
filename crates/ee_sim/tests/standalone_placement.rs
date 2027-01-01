@@ -78,6 +78,69 @@ mod airport {
         world::{game_hooks::WorldStore, Group, GroupKind, Player, UnitClassUpgrade},
     };
 
+    #[test]
+    fn planned_airport_checks_the_outer_lane_in_each_direction() {
+        use ee_data::known::unit::B_TANK_FACTORY;
+        use ee_sim::units::uu_ffi::can_build_at;
+
+        let store = WorldStore::default();
+        store.update(|world| {
+            let slot = PlayerId::new(1).unwrap();
+            let mut player = Box::new(Player::new());
+            player.rts.player_id = slot;
+            world.set_player(slot, player);
+            let owner = world.player(slot).unwrap().handle();
+            let mut map = Box::new(Map::new(1.));
+            map.rts.size = 32;
+            map.terrain.create_flat_mesh(16, 16);
+            map.reserve_tiles(32 * 32);
+            map.reset_grid(32 * 32);
+            for y in 0..32 {
+                for x in 0..32 {
+                    let (i, _) = map.take_next_tile(0.).unwrap();
+                    map.set_grid_slot(x, y, Some(i));
+                }
+            }
+            world.install_map(map);
+            for class in [B_AIRPORT, B_TANK_FACTORY] {
+                let mut row = UnitClass::new();
+                row.fields.unit_type = class;
+                row.fields.is_complex = 1;
+                row.fields.domains = Domains::LAND;
+                row.fields.terrain_types[TerrainType::LAND.index()] = true;
+                row.fields.category = EEUnitCategory::kUnitCategoryBuilding;
+                row.fields.tile_size = 2;
+                world.unit_classes_mut().insert(class, row);
+            }
+            let sites = [([16, 8], [17, 15]), ([16, 24], [17, 18]), ([8, 16], [15, 17]), ([24, 16], [18, 17])];
+            let accepts = |world: &World, tile| can_build_at(&store, Some(owner), B_AIRPORT, tile, true, world);
+            for (site, [x, y]) in sites {
+                assert!(accepts(world, site), "{site:?} on clear land");
+                world.map_mut().unwrap().tile_mut(x, y).unwrap().set_terrain_type(TerrainType::CLIFF);
+                assert!(!accepts(world, site), "{site:?} with a cliff under the last runway piece");
+                world.map_mut().unwrap().tile_mut(x, y).unwrap().set_terrain_type(TerrainType::LAND);
+            }
+            let mut factory = Box::new(Unit::new(true));
+            factory.rts.object_kind = ObjectKind::ComplexUnit;
+            factory.rts.is_valid = true;
+            factory.rts.player = Some(slot);
+            factory.rts.tile_xy = Some([18, 17]);
+            factory.rts.tile = Some(TilePos::new(18, 17));
+            factory.unit.unit_class = Some(B_TANK_FACTORY);
+            factory.unit.hit_points = 3500;
+            let (id, handle) = world.units_mut().insert(factory, true);
+            world.units_mut().get_mut(id).unwrap().unit.complex_unit = Some(id);
+            for x in 18..20 {
+                for y in 17..19 {
+                    world.map_mut().unwrap().tile_mut(x, y).unwrap().add_unit_raw(handle);
+                }
+            }
+            assert!(!accepts(world, [24, 16]), "runway overlaps a friendly factory");
+            assert!(accepts(world, [24, 15]), "runway ends beside the same factory");
+            assert!(!accepts(world, [0, 0]), "outside the playable diamond");
+        });
+    }
+
     // The terminal at (104,56) faces west. The three linked runway
     // sections extend to x=98. Only the specified perimeter tiles are free.
     fn site<const N: usize>(open: &[[i32; 2]]) -> (WorldStore, [(GoalId, UnitHandle); N]) {

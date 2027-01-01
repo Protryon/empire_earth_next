@@ -319,7 +319,7 @@ pub(super) fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     };
     charge(l, s, COST_CALL + ((2 * max + 1) * (2 * max + 1)) as i64 * cost);
     let found = s.read(|world, state| {
-        use crate::units::uu_ffi::{block_takes_at, can_place_unit_on_tile_in};
+        use crate::units::uu_ffi::{airport_open, block_takes_at, can_place_unit_on_tile_in};
         use crate::units::uu_place::PlacementRules;
         let map = crate::world::MapView::from_world_handle(world, handle)?;
         let explored = |x, y| map.tile(i64::from(x), i64::from(y)).is_some_and(|t| g.tile_explored(&t));
@@ -359,6 +359,12 @@ pub(super) fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                         {
                             continue;
                         }
+                    }
+                    if class == known::unit::B_AIRPORT {
+                        if airport_open(world, Some(me_handle.0), [tx, ty], size, margin, explored) {
+                            return Some((tx, ty, 0));
+                        }
+                        continue;
                     }
                     let rules = PlacementRules { player: Some(me_handle.0), ignore_owner: true, ..Default::default() };
                     // Generic placement permits inland docks whose production

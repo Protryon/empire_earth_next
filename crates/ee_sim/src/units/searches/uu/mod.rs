@@ -1056,10 +1056,19 @@ pub fn footprint_tiles<H: UuHost + ?Sized>(
     );
 }
 
+/// The terminal and three runway sections must fit before a builder is
+/// dispatched. Use the same rectangle for placement and construction.
+pub(super) fn airport_block([x, y]: Tile, side: i32, facing: i32) -> (Tile, Tile) {
+    match facing {
+        0 => ([x, y], [side, side * 4]),
+        1 => ([x, y - side * 3], [side, side * 4]),
+        2 => ([x, y], [side * 4, side]),
+        _ => ([x - side * 3, y], [side * 4, side]),
+    }
+}
+
 pub(super) fn footprint_from(reader: &mut dyn PlacementReader, unit: UuView, out: &mut Vec<Tile>) {
     let cls = unit.class();
-    let [x, y] = unit.tile().map(|v| v as u32);
-    let mut size = cls.tile_size() as u32;
     if cls.category() == EEUnitCategory::kUnitCategoryGate {
         let mut piece = unit.0.complex;
         loop {
@@ -1080,26 +1089,18 @@ pub(super) fn footprint_from(reader: &mut dyn PlacementReader, unit: UuView, out
         }
         return;
     }
-    let mut height = size;
-    let mut start_x = x;
-    let mut start_y = y;
-    if cls.unit_type() == known::unit::B_AIRPORT {
-        match reader.airport_facing([x as i32, y as i32]) {
-            0 => height = size.wrapping_mul(4),
-            1 => start_y = y.wrapping_sub(size.wrapping_mul(3)),
-            2 => size = size.wrapping_mul(4),
-            _ => start_x = x.wrapping_sub(size.wrapping_mul(3)),
-        }
-    }
+    let tile = unit.tile();
+    let side = cls.tile_size();
+    let ([x, y], [width, height]) = if cls.unit_type() == known::unit::B_AIRPORT {
+        airport_block(tile, side, reader.airport_facing(tile))
+    } else {
+        (tile, [side, side])
+    };
     out.clear();
-    let mut tx = start_x;
-    while tx < x.wrapping_add(size) {
-        let mut ty = start_y;
-        while ty < height.wrapping_add(y) {
+    for tx in x as u32..x.wrapping_add(width) as u32 {
+        for ty in y as u32..y.wrapping_add(height) as u32 {
             out.push([tx as i32, ty as i32]);
-            ty = ty.wrapping_add(1);
         }
-        tx = tx.wrapping_add(1);
     }
 }
 
