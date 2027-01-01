@@ -1,0 +1,5 @@
+previous,current,checks,records,first,old,new
+original,recent,1344,579,1146200,p3 gather n=1 a=410 b=0 ids=780c2abf first=50331744 result=ok reason=none,
+original,blue,1944,1081,1657393,p1 gather n=1 a=424 b=0 ids=500c2799 first=16777318 result=ok reason=none,
+original,rivals,1344,579,1146200,p3 gather n=1 a=410 b=0 ids=780c2abf first=50331744 result=ok reason=none,
+recent,ordinary,353,194,301404,p3 garrison n=1 a=50331660 b=0 ids=9e0c6691 first=50331662 result=ok reason=none,

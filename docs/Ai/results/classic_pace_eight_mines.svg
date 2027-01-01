@@ -1,0 +1,131 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1056" height="772" viewBox="0 0 1056 772" role="img" aria-labelledby="title desc">
+<title id="title">The contested ninth mine in game eight</title>
+<desc id="desc">Yellow worked all eight nearby gold and iron deposits and a ninth on Blue’s side. The diagram plots 23 reported metal deposits. Dashed rings show a reference distance of 28 tiles.</desc>
+<rect x="0" y="0" width="1056" height="772" rx="0" fill="#FFFCF5"/>
+<text x="36" y="48" font-family="Lato, Arial, sans-serif" font-size="32" font-weight="700" text-anchor="start" fill="#173341">Yellow held the eight closest mines and took a ninth</text>
+<text x="37" y="76" font-family="Lato, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start" fill="#415C68">Game eight at 70 minutes   /   Mine assignments from the playtest and town locations from the matched opening</text>
+<rect x="31" y="102" width="640" height="611" rx="10" fill="#F4F7F2"/>
+<path d="M113.5 112 L113.5 699" fill="none" stroke="#DCE6DF" stroke-width="1" />
+<path d="M43 144.4 L659 144.4" fill="none" stroke="#DCE6DF" stroke-width="1" />
+<text x="113.5" y="709" font-family="Lato, Arial, sans-serif" font-size="12" font-weight="400" text-anchor="middle" fill="#415C68">20</text>
+<text x="38" y="148.4" font-family="Lato, Arial, sans-serif" font-size="12" font-weight="400" text-anchor="start" fill="#415C68">30</text>
+<path d="M210.5 112 L210.5 699" fill="none" stroke="#DCE6DF" stroke-width="1" />
+<path d="M43 241.4 L659 241.4" fill="none" stroke="#DCE6DF" stroke-width="1" />
+<text x="210.5" y="709" font-family="Lato, Arial, sans-serif" font-size="12" font-weight="400" text-anchor="middle" fill="#415C68">40</text>
+<text x="38" y="245.4" font-family="Lato, Arial, sans-serif" font-size="12" font-weight="400" text-anchor="start" fill="#415C68">50</text>
+<path d="M307.5 112 L307.5 699" fill="none" stroke="#DCE6DF" stroke-width="1" />
+<path d="M43 338.4 L659 338.4" fill="none" stroke="#DCE6DF" stroke-width="1" />
+<text x="307.5" y="709" font-family="Lato, Arial, sans-serif" font-size="12" font-weight="400" text-anchor="middle" fill="#415C68">60</text>
+<text x="38" y="342.4" font-family="Lato, Arial, sans-serif" font-size="12" font-weight="400" text-anchor="start" fill="#415C68">70</text>
+<path d="M404.5 112 L404.5 699" fill="none" stroke="#DCE6DF" stroke-width="1" />
+<path d="M43 435.4 L659 435.4" fill="none" stroke="#DCE6DF" stroke-width="1" />
+<text x="404.5" y="709" font-family="Lato, Arial, sans-serif" font-size="12" font-weight="400" text-anchor="middle" fill="#415C68">80</text>
+<text x="38" y="439.4" font-family="Lato, Arial, sans-serif" font-size="12" font-weight="400" text-anchor="start" fill="#415C68">90</text>
+<path d="M501.5 112 L501.5 699" fill="none" stroke="#DCE6DF" stroke-width="1" />
+<path d="M43 532.3 L659 532.3" fill="none" stroke="#DCE6DF" stroke-width="1" />
+<text x="501.5" y="709" font-family="Lato, Arial, sans-serif" font-size="12" font-weight="400" text-anchor="middle" fill="#415C68">100</text>
+<text x="38" y="536.3" font-family="Lato, Arial, sans-serif" font-size="12" font-weight="400" text-anchor="start" fill="#415C68">110</text>
+<path d="M598.4 112 L598.4 699" fill="none" stroke="#DCE6DF" stroke-width="1" />
+<path d="M43 629.3 L659 629.3" fill="none" stroke="#DCE6DF" stroke-width="1" />
+<text x="598.4" y="709" font-family="Lato, Arial, sans-serif" font-size="12" font-weight="400" text-anchor="middle" fill="#415C68">120</text>
+<text x="38" y="633.3" font-family="Lato, Arial, sans-serif" font-size="12" font-weight="400" text-anchor="start" fill="#415C68">130</text>
+<circle cx="404.5" cy="556.6" r="135.8" fill="#2463A6" stroke="#2463A6" stroke-width="1.5" fill-opacity="0.055" stroke-opacity=".7" stroke-dasharray="6 4"/>
+<circle cx="506.3" cy="251.1" r="135.8" fill="#B74236" stroke="#B74236" stroke-width="1.5" fill-opacity="0.055" stroke-opacity=".7" stroke-dasharray="6 4"/>
+<circle cx="200.8" cy="285" r="135.8" fill="#AC7406" stroke="#AC7406" stroke-width="1.5" fill-opacity="0.055" stroke-opacity=".7" stroke-dasharray="6 4"/>
+<path d="M404.5 556.6 L302.6 435.4" fill="none" stroke="#006C60" stroke-width="1.9" stroke-dasharray="3 5"/>
+<path d="M200.8 285 L302.6 435.4" fill="none" stroke="#006C60" stroke-width="1.9" stroke-dasharray="3 5"/>
+<circle cx="428.7" cy="532.3" r="6" fill="#F5C350" stroke="#714B0D" stroke-width="1.5" />
+<circle cx="496.6" cy="299.5" r="6" fill="#F5C350" stroke="#714B0D" stroke-width="1.5" />
+<circle cx="244.4" cy="299.5" r="11" fill="#FFFCF5" stroke="#006C60" stroke-width="2.3" />
+<circle cx="244.4" cy="299.5" r="6" fill="#F5C350" stroke="#714B0D" stroke-width="1.5" />
+<circle cx="278.4" cy="391.7" r="11" fill="#FFFCF5" stroke="#006C60" stroke-width="2.3" />
+<circle cx="278.4" cy="391.7" r="6" fill="#F5C350" stroke="#714B0D" stroke-width="1.5" />
+<circle cx="288" cy="236.5" r="11" fill="#FFFCF5" stroke="#006C60" stroke-width="2.3" />
+<circle cx="288" cy="236.5" r="6" fill="#F5C350" stroke="#714B0D" stroke-width="1.5" />
+<circle cx="496.6" cy="411.1" r="6" fill="#F5C350" stroke="#714B0D" stroke-width="1.5" />
+<circle cx="254.1" cy="217.1" r="11" fill="#FFFCF5" stroke="#006C60" stroke-width="2.3" />
+<circle cx="254.1" cy="217.1" r="6" fill="#F5C350" stroke="#714B0D" stroke-width="1.5" />
+<circle cx="457.8" cy="449.9" r="6" fill="#F5C350" stroke="#714B0D" stroke-width="1.5" />
+<circle cx="288" cy="459.6" r="6" fill="#F5C350" stroke="#714B0D" stroke-width="1.5" />
+<path d="M394.8 530.2l7 7-7 7-7-7Z" fill="#456073" stroke="#1F3948" stroke-width="1"/>
+<path d="M545.1 248.9l7 7-7 7-7-7Z" fill="#456073" stroke="#1F3948" stroke-width="1"/>
+<circle cx="225" cy="328.7" r="11" fill="#FFFCF5" stroke="#006C60" stroke-width="2.3" />
+<path d="M225 321.7l7 7-7 7-7-7Z" fill="#456073" stroke="#1F3948" stroke-width="1"/>
+<circle cx="283.2" cy="212.3" r="11" fill="#FFFCF5" stroke="#006C60" stroke-width="2.3" />
+<path d="M283.2 205.3l7 7-7 7-7-7Z" fill="#456073" stroke="#1F3948" stroke-width="1"/>
+<path d="M520.8 404.1l7 7-7 7-7-7Z" fill="#456073" stroke="#1F3948" stroke-width="1"/>
+<path d="M457.8 413.8l7 7-7 7-7-7Z" fill="#456073" stroke="#1F3948" stroke-width="1"/>
+<circle cx="302.6" cy="435.4" r="11" fill="#FFFCF5" stroke="#006C60" stroke-width="2.3" />
+<path d="M302.6 428.4l7 7-7 7-7-7Z" fill="#456073" stroke="#1F3948" stroke-width="1"/>
+<path d="M603.3 336.2l7 7-7 7-7-7Z" fill="#456073" stroke="#1F3948" stroke-width="1"/>
+<circle cx="399.6" cy="498.4" r="6" fill="#F5C350" stroke="#714B0D" stroke-width="1.5" />
+<path d="M453 501.1l7 7-7 7-7-7Z" fill="#456073" stroke="#1F3948" stroke-width="1"/>
+<circle cx="496.6" cy="323.8" r="6" fill="#F5C350" stroke="#714B0D" stroke-width="1.5" />
+<path d="M438.4 258.6l7 7-7 7-7-7Z" fill="#456073" stroke="#1F3948" stroke-width="1"/>
+<circle cx="249.2" cy="338.4" r="11" fill="#FFFCF5" stroke="#006C60" stroke-width="2.3" />
+<circle cx="249.2" cy="338.4" r="6" fill="#F5C350" stroke="#714B0D" stroke-width="1.5" />
+<circle cx="239.6" cy="357.8" r="11" fill="#FFFCF5" stroke="#006C60" stroke-width="2.3" />
+<path d="M239.6 350.8l7 7-7 7-7-7Z" fill="#456073" stroke="#1F3948" stroke-width="1"/>
+<path d="M393.5 554.6l11-10 11 10v12h-22Z" stroke="#FFFCF5" stroke-width="1.7" fill="#2463A6"/>
+<text x="404.5" y="589.6" font-family="Lato, Arial, sans-serif" font-size="20" font-weight="700" text-anchor="middle" fill="#2463A6">Blue</text>
+<path d="M495.3 249.1l11-10 11 10v12h-22Z" stroke="#FFFCF5" stroke-width="1.7" fill="#B74236"/>
+<text x="506.3" y="231.1" font-family="Lato, Arial, sans-serif" font-size="20" font-weight="700" text-anchor="middle" fill="#B74236">Red</text>
+<path d="M189.8 283l11-10 11 10v12h-22Z" stroke="#FFFCF5" stroke-width="1.7" fill="#AC7406"/>
+<text x="181.8" y="280" font-family="Lato, Arial, sans-serif" font-size="20" font-weight="700" text-anchor="end" fill="#875800">Yellow</text>
+<path d="M288.6 435.4 L171 435.4" fill="none" stroke="#006C60" stroke-width="1.5" />
+<rect x="57" y="408.4" width="116" height="23" rx="0" fill="#F4F7F2"/>
+<text x="168" y="426.4" font-family="Lato, Arial, sans-serif" font-size="16" font-weight="700" text-anchor="end" fill="#006C60">Iron at (59, 90)</text>
+<text x="168" y="451.4" font-family="Lato, Arial, sans-serif" font-size="14" font-weight="400" text-anchor="end" fill="#415C68">Six workers</text>
+<text x="700" y="133" font-family="Lato, Arial, sans-serif" font-size="23" font-weight="700" text-anchor="start" fill="#173341">Nearby metal deposits</text>
+<text x="701" y="159" font-family="Lato, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start" fill="#415C68">Within the dashed 28-tile rings</text>
+<text x="701" y="197" font-family="Lato, Arial, sans-serif" font-size="17" font-weight="700" text-anchor="start" fill="#173341">Yellow</text>
+<circle cx="795" cy="192" r="6" fill="#F5C350" stroke="#714B0D" stroke-width="1.5" />
+<circle cx="818" cy="192" r="6" fill="#F5C350" stroke="#714B0D" stroke-width="1.5" />
+<circle cx="841" cy="192" r="6" fill="#F5C350" stroke="#714B0D" stroke-width="1.5" />
+<circle cx="864" cy="192" r="6" fill="#F5C350" stroke="#714B0D" stroke-width="1.5" />
+<circle cx="887" cy="192" r="6" fill="#F5C350" stroke="#714B0D" stroke-width="1.5" />
+<path d="M910 185l7 7-7 7-7-7Z" fill="#456073" stroke="#1F3948" stroke-width="1"/>
+<path d="M933 185l7 7-7 7-7-7Z" fill="#456073" stroke="#1F3948" stroke-width="1"/>
+<path d="M956 185l7 7-7 7-7-7Z" fill="#456073" stroke="#1F3948" stroke-width="1"/>
+<text x="1014" y="199" font-family="Lato, Arial, sans-serif" font-size="21" font-weight="700" text-anchor="end" fill="#AC7406">8</text>
+<text x="701" y="237" font-family="Lato, Arial, sans-serif" font-size="17" font-weight="700" text-anchor="start" fill="#173341">Blue</text>
+<circle cx="795" cy="232" r="6" fill="#F5C350" stroke="#714B0D" stroke-width="1.5" />
+<circle cx="818" cy="232" r="6" fill="#F5C350" stroke="#714B0D" stroke-width="1.5" />
+<circle cx="841" cy="232" r="6" fill="#F5C350" stroke="#714B0D" stroke-width="1.5" />
+<path d="M864 225l7 7-7 7-7-7Z" fill="#456073" stroke="#1F3948" stroke-width="1"/>
+<path d="M887 225l7 7-7 7-7-7Z" fill="#456073" stroke="#1F3948" stroke-width="1"/>
+<text x="1014" y="239" font-family="Lato, Arial, sans-serif" font-size="21" font-weight="700" text-anchor="end" fill="#2463A6">5</text>
+<text x="701" y="277" font-family="Lato, Arial, sans-serif" font-size="17" font-weight="700" text-anchor="start" fill="#173341">Red</text>
+<circle cx="795" cy="272" r="6" fill="#F5C350" stroke="#714B0D" stroke-width="1.5" />
+<circle cx="818" cy="272" r="6" fill="#F5C350" stroke="#714B0D" stroke-width="1.5" />
+<path d="M841 265l7 7-7 7-7-7Z" fill="#456073" stroke="#1F3948" stroke-width="1"/>
+<path d="M864 265l7 7-7 7-7-7Z" fill="#456073" stroke="#1F3948" stroke-width="1"/>
+<path d="M887 265l7 7-7 7-7-7Z" fill="#456073" stroke="#1F3948" stroke-width="1"/>
+<text x="1014" y="279" font-family="Lato, Arial, sans-serif" font-size="21" font-weight="700" text-anchor="end" fill="#B74236">5</text>
+<path d="M700 303 L1018 303" fill="none" stroke="#CAD8D7" stroke-width="1" />
+<text x="700" y="342" font-family="Lato, Arial, sans-serif" font-size="21" font-weight="700" text-anchor="start" fill="#173341">Distance to the eighth mine</text>
+<text x="701" y="382" font-family="Lato, Arial, sans-serif" font-size="16" font-weight="700" text-anchor="start" fill="#173341">Yellow</text>
+<rect x="780" y="370" width="136" height="12" rx="3" fill="#AC7406"/>
+<text x="1015" y="382" font-family="Lato, Arial, sans-serif" font-size="16" font-weight="700" text-anchor="end" fill="#173341">27.2</text>
+<text x="701" y="418" font-family="Lato, Arial, sans-serif" font-size="16" font-weight="700" text-anchor="start" fill="#173341">Blue</text>
+<rect x="780" y="406" width="163.2" height="12" rx="3" fill="#2463A6"/>
+<text x="1015" y="418" font-family="Lato, Arial, sans-serif" font-size="16" font-weight="700" text-anchor="end" fill="#173341">32.6</text>
+<text x="701" y="454" font-family="Lato, Arial, sans-serif" font-size="16" font-weight="700" text-anchor="start" fill="#173341">Red</text>
+<rect x="780" y="442" width="182" height="12" rx="3" fill="#B74236"/>
+<text x="1015" y="454" font-family="Lato, Arial, sans-serif" font-size="16" font-weight="700" text-anchor="end" fill="#173341">36.4</text>
+<text x="701" y="482" font-family="Lato, Arial, sans-serif" font-size="15" font-weight="400" text-anchor="start" fill="#415C68">Straight-line distance in tiles</text>
+<path d="M700 508 L1018 508" fill="none" stroke="#CAD8D7" stroke-width="1" />
+<text x="700" y="551" font-family="Lato, Arial, sans-serif" font-size="23" font-weight="700" text-anchor="start" fill="#006C60">The ninth mine</text>
+<text x="701" y="582" font-family="Lato, Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start" fill="#173341">The iron deposit lay 32.6 tiles from</text>
+<text x="701" y="605" font-family="Lato, Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start" fill="#173341">Blue and 37.4 from Yellow. Yellow</text>
+<text x="701" y="628" font-family="Lato, Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start" fill="#173341">rebuilt its drop-off and added a tower</text>
+<text x="701" y="651" font-family="Lato, Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start" fill="#173341">three tiles from the mine.</text>
+<text x="701" y="692" font-family="Lato, Arial, sans-serif" font-size="14" font-weight="400" text-anchor="start" fill="#415C68">Grid coordinates increase down and right.</text>
+<circle cx="46" cy="740" r="6" fill="#F5C350" stroke="#714B0D" stroke-width="1.5" />
+<text x="61" y="745" font-family="Lato, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start" fill="#173341">Gold</text>
+<path d="M131 733l7 7-7 7-7-7Z" fill="#456073" stroke="#1F3948" stroke-width="1"/>
+<text x="146" y="745" font-family="Lato, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start" fill="#173341">Iron</text>
+<circle cx="221" cy="740" r="10" fill="#FFFCF5" stroke="#006C60" stroke-width="2.3" />
+<text x="241" y="745" font-family="Lato, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start" fill="#173341">Six workers assigned by Yellow</text>
+<text x="1018" y="745" font-family="Lato, Arial, sans-serif" font-size="15" font-weight="400" text-anchor="end" fill="#415C68">23 observed deposits · terrain omitted</text>
+</svg>

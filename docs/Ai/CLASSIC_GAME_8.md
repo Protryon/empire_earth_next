@@ -653,3 +653,6 @@ which depends on the test. Each row describes one side of a
 comparison. Subtract previous from current before averaging.
 `gold_paid` and `iron_paid` include bonuses. `growth_wood` and
 `wood_growth` include spending as well as deliveries.
+
+See [Yellow's starting ground and the fight for the ninth mine](CLASSIC_GAME_8_REMATCHES.md)
+for a map, the two recoveries at the iron deposit and the three-way rematches.
