@@ -220,6 +220,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Test foot archers while a town is losing its first eight soldiers](CLASSIC_HOME_ARCHERS.md).
 * [Compare land raids after a home alarm by player, map and age](CLASSIC_RAID_ALERTS.md).
 * [Follow six failed raids into a 25-unit siege attack](CLASSIC_RAID_COLUMNS.md).
+* [Follow artillery past one-hit farm plots on two releases](CLASSIC_SIEGE_FOUNDATIONS.md).
 * [Protect the slowest resource before the other two fill up](CLASSIC_SAVING_GOLD.md).
 * [Check why an order to defend a farm lasts one second](CLASSIC_RELIEF_POSTS.md).
 * [Compare the newer economy and defense with the Game 7 reference across 24 maps](CLASSIC_GAME_7_CHECK.md).
