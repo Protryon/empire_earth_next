@@ -1,0 +1,689 @@
+policy,ms,event,detail
+current,3642112,epoch.advance,from=2 to=3 t=3642
+current,4339298,epoch,to=3
+current,4500494,purchases,pending=40/0/0/0 paused=0 build=1 refused=0 worker=6 deferred=[food=27 next=1 producer=6 wood=6]
+current,4530248,purchases,pending=38/0/0/0 paused=0 ordinary=1 refused=0 research=1 standing=1 worker=1 deferred=[producer=38]
+current,4560002,purchases,pending=38/0/0/0 paused=0 build=1 refused=0 repair=1 standing=1 worker=4 deferred=[producer=26 wood=12]
+current,4568210,epoch.advance,from=3 to=4 t=4568
+current,4590782,purchases,pending=39/0/0/0 paused=0 build=2 refused=0 repair=1 standing=1 deferred=[next=1 reserve_food=26 reserve_gold=12]
+current,4600016,fort.mix,crew=49 had=0 held=0 rams=0 want=6 changes=6 gun=gun_siege04_catapult foot=-
+current,4600016,army.attack,id=18 kind=0 mission=2 target=2 size=49 held=0 slots=49 str=67 sea=171 air=0 airslots=0 goal=58 carriers=0
+current,4600016,army.attack,id=19 kind=0 mission=2 target=2 size=9 held=0 slots=9 str=67 sea=171 air=0 airslots=0 goal=58 carriers=0 navy
+current,4605146,column.audit,"id=18 need=30 min=12 all=0,12,12 free=0,10,10 line=0,0,0 pool=arrived state=forming recent=nil alarm=false"
+current,4605146,column.roster,"id=18 free=inf04_phalanx:9,inf04_short_sword:1 line=- job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:6:6:0"
+current,4606172,column.audit,"id=18 need=30 min=12 all=0,12,12 free=0,10,10 line=0,0,0 pool=arrived state=forming recent=nil alarm=false"
+current,4606172,column.roster,"id=18 free=inf04_phalanx:9,inf04_short_sword:1 line=- job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:6:6:0"
+current,4620536,column.audit,"id=18 need=30 min=12 all=0,12,12 free=0,10,10 line=0,0,0 pool=arrived state=forming recent=nil alarm=false"
+current,4620536,column.roster,"id=18 free=inf04_phalanx:9,inf04_short_sword:1 line=- job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:6:6:0"
+current,4620536,purchases,pending=39/0/6/45 paused=0 build=2 refused=0 deferred=[iron=9 reserve_food=26 reserve_gold=55]
+current,4635926,column.audit,"id=18 need=30 min=12 all=0,12,12 free=0,10,10 line=0,0,0 pool=arrived state=forming recent=nil alarm=false"
+current,4635926,column.roster,"id=18 free=inf04_phalanx:9,inf04_short_sword:1 line=- job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:6:6:0"
+current,4640030,army.substitute,from=arch04_chariot_archer to=inf04_phalanx gold=1094 iron=123 food=622 old=775 new=651
+current,4650290,column.audit,"id=18 need=30 min=12 all=0,12,12 free=0,10,10 line=0,0,0 pool=arrived state=forming recent=nil alarm=false"
+current,4650290,column.roster,"id=18 free=inf04_phalanx:9,inf04_short_sword:1 line=- job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:6:6:0"
+current,4650290,purchases,pending=39/0/6/45 paused=0 build=1 refused=0 standing=2 deferred=[reserve_food=26 reserve_gold=55 reserve_iron=9]
+current,4665680,column.audit,"id=18 need=30 min=12 all=0,13,13 free=0,10,10 line=0,0,0 pool=arrived state=forming recent=nil alarm=false"
+current,4665680,column.roster,"id=18 free=inf04_phalanx:9,inf04_short_sword:1 line=- job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:6:6:0"
+current,4680044,column.audit,"id=18 need=30 min=12 all=0,14,14 free=0,12,12 line=0,0,0 pool=arrived state=forming recent=nil alarm=false"
+current,4680044,column.roster,"id=18 free=inf04_phalanx:11,inf04_short_sword:1 line=- job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:6:6:0"
+current,4680044,purchases,pending=38/0/6/45 paused=0 build=1 refused=0 repair=2 standing=3 deferred=[iron=9 reserve_food=25 reserve_gold=55]
+current,4681070,column.audit,"id=18 need=30 min=12 all=0,14,14 free=0,12,12 line=0,0,0 pool=arrived state=forming recent=nil alarm=false"
+current,4681070,column.roster,"id=18 free=inf04_phalanx:11,inf04_short_sword:1 line=- job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:6:6:0"
+current,4695434,column.audit,"id=18 need=30 min=12 all=0,14,14 free=0,12,12 line=0,0,0 pool=arrived state=forming recent=nil alarm=false"
+current,4695434,column.roster,"id=18 free=inf04_phalanx:11,inf04_short_sword:1 line=- job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:6:6:0"
+current,4710824,column.audit,"id=18 need=30 min=12 all=0,17,16 free=0,15,14 line=0,0,0 pool=arrived state=forming recent=nil alarm=false"
+current,4710824,column.roster,"id=18 free=cav04_bronze_spear_cavalry:1,inf04_phalanx:13,inf04_short_sword:1 line=- job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:6:6:0"
+current,4710824,purchases,pending=38/0/6/45 paused=0 build=1 refused=0 repair=3 standing=1 deferred=[reserve_food=25 reserve_gold=55 reserve_iron=9]
+current,4725188,column.audit,"id=18 need=30 min=12 all=0,17,17 free=0,15,15 line=0,0,0 pool=arrived state=forming recent=nil alarm=false"
+current,4725188,column.roster,"id=18 free=cav04_bronze_spear_cavalry:1,inf04_phalanx:13,inf04_short_sword:1 line=- job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:6:6:0"
+current,4740578,column.audit,"id=18 need=30 min=12 all=0,18,18 free=0,16,16 line=0,0,0 pool=arrived state=forming recent=nil alarm=false"
+current,4740578,column.roster,"id=18 free=cav04_bronze_spear_cavalry:2,inf04_phalanx:13,inf04_short_sword:1 line=- job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:6:6:0"
+current,4740578,purchases,pending=38/37/6/45 paused=0 build=3 refused=1 repair=3 research=1 upgrade=2 deferred=[reserve_food=53 reserve_gold=6 wood=67]
+current,4755968,column.audit,"id=18 need=30 min=12 all=0,3,3 free=0,1,1 line=0,0,0 pool=arrived state=forming recent=nil alarm=false"
+current,4755968,column.roster,"id=18 free=cav04_bronze_spear_cavalry:1 line=- job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:6:5:1"
+current,4770332,column.audit,"id=18 need=30 min=12 all=0,3,3 free=0,1,1 line=0,0,0 pool=arrived state=forming recent=nil alarm=false"
+current,4770332,column.roster,"id=18 free=cav04_bronze_spear_cavalry:1 line=- job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:6:5:1"
+current,4770332,purchases,pending=38/34/5/45 paused=0 refused=0 repair=5 siege=1 standing=3 deferred=[reserve_food=50 reserve_gold=49 wood=23]
+current,4785722,column.audit,"id=18 need=30 min=12 all=0,3,3 free=0,0,0 line=0,0,0 pool=- state=forming recent=nil alarm=false"
+current,4785722,column.roster,"id=18 free=- line=- job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:6:5:1"
+current,4800086,column.audit,"id=18 need=30 min=12 all=0,5,4 free=0,1,1 line=0,0,0 pool=moving state=forming recent=nil alarm=false"
+current,4800086,column.roster,"id=18 free=cav04_bronze_spear_cavalry:1 line=- job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:6:5:1"
+current,4800086,purchases,pending=38/21/5/45 paused=0 refused=0 repair=2 standing=2 deferred=[reserve_food=37 reserve_gold=54 reserve_iron=18]
+current,4801112,column.audit,"id=18 need=30 min=12 all=1,5,4 free=0,1,1 line=0,0,0 pool=arrived state=forming recent=nil alarm=false"
+current,4801112,column.roster,"id=18 free=cav04_bronze_spear_cavalry:1 line=- job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:6:5:0"
+current,4815476,column.audit,"id=18 need=30 min=12 all=0,5,4 free=0,3,2 line=1,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,4815476,column.roster,"id=18 free=cav04_bronze_spear_cavalry:2,inf04_short_sword:1 line=gun_siege04_catapult:1 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:5:4:1"
+current,4830866,column.audit,"id=18 need=30 min=12 all=0,6,5 free=0,4,3 line=1,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,4830866,column.roster,"id=18 free=cav04_bronze_spear_cavalry:3,inf04_short_sword:1 line=gun_siege04_catapult:1 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:5:4:1"
+current,4830866,purchases,pending=41/18/4/45 paused=0 build=1 refused=0 siege=1 standing=4 deferred=[iron=18 reserve_food=37 reserve_gold=53]
+current,4845230,column.audit,"id=18 need=30 min=12 all=0,6,5 free=0,4,3 line=1,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,4845230,column.roster,"id=18 free=cav04_bronze_spear_cavalry:3,inf04_short_sword:1 line=gun_siege04_catapult:1 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:5:4:1"
+current,4860620,column.audit,"id=18 need=30 min=12 all=0,7,6 free=0,5,4 line=2,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,4860620,column.roster,"id=18 free=cav04_bronze_spear_cavalry:4,inf04_short_sword:1 line=gun_siege04_catapult:2 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:4:4:0"
+current,4860620,purchases,pending=41/18/4/45 paused=0 refused=0 deferred=[iron=18 reserve_food=37 reserve_gold=53]
+current,4876010,column.audit,"id=18 need=30 min=12 all=0,7,6 free=0,5,4 line=2,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,4876010,column.roster,"id=18 free=cav04_bronze_spear_cavalry:4,inf04_short_sword:1 line=gun_siege04_catapult:2 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:4:4:0"
+current,4890374,column.audit,"id=18 need=30 min=12 all=0,7,6 free=0,5,4 line=2,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,4890374,column.roster,"id=18 free=cav04_bronze_spear_cavalry:4,inf04_short_sword:1 line=gun_siege04_catapult:2 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:4:4:0"
+current,4890374,purchases,pending=41/18/4/45 paused=0 build=2 refused=0 deferred=[reserve_food=37 reserve_gold=53 reserve_iron=18]
+current,4905764,column.audit,"id=18 need=30 min=12 all=0,7,6 free=0,5,4 line=2,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,4905764,column.roster,"id=18 free=cav04_bronze_spear_cavalry:4,inf04_short_sword:1 line=gun_siege04_catapult:2 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:4:3:1"
+current,4920128,column.audit,"id=18 need=30 min=12 all=0,7,6 free=0,5,4 line=2,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,4920128,column.roster,"id=18 free=cav04_bronze_spear_cavalry:4,inf04_short_sword:1 line=gun_siege04_catapult:2 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:4:3:1"
+current,4920128,purchases,pending=41/16/3/45 paused=0 build=2 refused=0 repair=2 standing=4 deferred=[reserve_food=35 reserve_gold=52 reserve_iron=18]
+current,4921154,column.audit,"id=18 need=30 min=12 all=0,7,6 free=0,5,4 line=2,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,4921154,column.roster,"id=18 free=cav04_bronze_spear_cavalry:4,inf04_short_sword:1 line=gun_siege04_catapult:2 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:4:3:1"
+current,4935518,column.audit,"id=18 need=30 min=12 all=0,7,6 free=0,5,4 line=2,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,4935518,column.roster,"id=18 free=cav04_bronze_spear_cavalry:4,inf04_short_sword:1 line=gun_siege04_catapult:2 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:4:3:1"
+current,4950908,column.audit,"id=18 need=30 min=12 all=0,7,6 free=0,5,4 line=2,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,4950908,column.roster,"id=18 free=cav04_bronze_spear_cavalry:4,inf04_short_sword:1 line=gun_siege04_catapult:2 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:4:3:1"
+current,4950908,purchases,pending=39/16/3/45 paused=0 refused=0 standing=1 deferred=[reserve_food=33 reserve_gold=52 reserve_iron=18]
+current,4965272,column.audit,"id=18 need=30 min=12 all=0,7,7 free=0,5,5 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,4965272,column.roster,"id=18 free=cav04_bronze_spear_cavalry:4,inf04_short_sword:1 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:3:3:0"
+current,4980662,column.audit,"id=18 need=30 min=12 all=0,8,8 free=0,6,6 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,4980662,column.roster,"id=18 free=cav04_bronze_spear_cavalry:5,inf04_short_sword:1 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:3:3:0"
+current,4980662,purchases,pending=38/16/3/45 paused=0 build=2 refused=0 deferred=[reserve_food=32 reserve_gold=52 reserve_iron=18]
+current,4995026,column.audit,"id=18 need=30 min=12 all=0,8,8 free=0,6,6 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,4995026,column.roster,"id=18 free=cav04_bronze_spear_cavalry:5,inf04_short_sword:1 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:3:3:0"
+current,4996052,column.audit,"id=18 need=30 min=12 all=0,8,8 free=0,6,6 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,4996052,column.roster,"id=18 free=cav04_bronze_spear_cavalry:5,inf04_short_sword:1 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:3:3:0"
+current,5010416,column.audit,"id=18 need=30 min=12 all=0,8,8 free=0,6,6 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5010416,column.roster,"id=18 free=cav04_bronze_spear_cavalry:5,inf04_short_sword:1 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:3:3:0"
+current,5010416,purchases,pending=38/16/3/45 paused=0 build=1 refused=0 repair=1 deferred=[reserve_food=32 reserve_gold=52 reserve_iron=18]
+current,5025806,column.audit,"id=18 need=30 min=12 all=0,8,8 free=0,6,6 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5025806,column.roster,"id=18 free=cav04_bronze_spear_cavalry:5,inf04_short_sword:1 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:3:3:0"
+current,5040170,column.audit,"id=18 need=30 min=12 all=0,8,8 free=0,6,6 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5040170,column.roster,"id=18 free=cav04_bronze_spear_cavalry:5,inf04_short_sword:1 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:3:3:0"
+current,5040170,purchases,pending=38/16/3/45 paused=0 refused=0 deferred=[reserve_food=32 reserve_gold=52 reserve_iron=18]
+current,5041196,column.audit,"id=18 need=30 min=12 all=0,8,8 free=0,6,6 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5041196,column.roster,"id=18 free=cav04_bronze_spear_cavalry:5,inf04_short_sword:1 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:3:3:0"
+current,5055560,column.audit,"id=18 need=30 min=12 all=0,8,8 free=0,6,6 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5055560,column.roster,"id=18 free=cav04_bronze_spear_cavalry:5,inf04_short_sword:1 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:3:3:0"
+current,5070950,column.audit,"id=18 need=30 min=12 all=0,8,8 free=0,6,6 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5070950,column.roster,"id=18 free=cav04_bronze_spear_cavalry:5,inf04_short_sword:1 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:3:3:0"
+current,5070950,purchases,pending=38/16/3/45 paused=0 build=1 refused=0 standing=1 deferred=[reserve_gold=77 reserve_iron=25]
+current,5085314,column.audit,"id=18 need=30 min=12 all=0,8,8 free=0,6,6 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5085314,column.roster,"id=18 free=cav04_bronze_spear_cavalry:5,inf04_short_sword:1 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:3:3:0"
+current,5100704,column.audit,"id=18 need=30 min=12 all=0,9,9 free=0,7,7 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5100704,column.roster,"id=18 free=cav04_bronze_spear_cavalry:6,inf04_short_sword:1 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:3:3:0"
+current,5100704,purchases,pending=38/16/3/45 paused=0 refused=0 deferred=[reserve_gold=77 reserve_iron=25]
+current,5115068,column.audit,"id=18 need=30 min=12 all=0,9,9 free=0,7,7 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5115068,column.roster,"id=18 free=cav04_bronze_spear_cavalry:6,inf04_short_sword:1 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:3:3:0"
+current,5116094,column.audit,"id=18 need=30 min=12 all=0,9,9 free=0,7,7 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5116094,column.roster,"id=18 free=cav04_bronze_spear_cavalry:6,inf04_short_sword:1 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:3:3:0"
+current,5130458,column.audit,"id=18 need=30 min=12 all=0,9,9 free=0,7,7 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5130458,column.roster,"id=18 free=cav04_bronze_spear_cavalry:6,inf04_short_sword:1 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:3:3:0"
+current,5130458,purchases,pending=38/16/3/45 paused=0 refused=0 deferred=[reserve_gold=77 reserve_iron=25]
+current,5145848,column.audit,"id=18 need=30 min=12 all=0,9,9 free=0,7,7 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5145848,column.roster,"id=18 free=cav04_bronze_spear_cavalry:6,inf04_short_sword:1 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:3:3:0"
+current,5160212,column.audit,"id=18 need=30 min=12 all=0,9,3 free=0,7,1 line=3,0,0 pool=arrived state=arrived recent=nil alarm=true"
+current,5160212,column.roster,"id=18 free=cav04_bronze_spear_cavalry:6,inf04_short_sword:1 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:7:0,gun_siege04_catapult:3:0:0"
+current,5160212,purchases,pending=38/15/0/0 paused=55 refused=0 standing=1 deferred=[reserve_gold=38 reserve_iron=15]
+current,5175602,column.audit,"id=18 need=30 min=12 all=0,9,9 free=0,7,7 line=3,0,0 pool=arrived state=arrived recent=nil alarm=true"
+current,5175602,column.roster,"id=18 free=cav04_bronze_spear_cavalry:6,inf04_short_sword:1 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:7:0,gun_siege04_catapult:3:0:0"
+current,5190992,column.audit,"id=18 need=30 min=12 all=0,9,9 free=0,7,7 line=3,0,0 pool=arrived state=arrived recent=nil alarm=true"
+current,5190992,column.roster,"id=18 free=cav04_bronze_spear_cavalry:6,inf04_short_sword:1 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:7:0,gun_siege04_catapult:3:0:0"
+current,5190992,purchases,pending=38/15/0/0 paused=55 refused=0 deferred=[reserve_gold=38 reserve_iron=15]
+current,5205356,column.audit,"id=18 need=30 min=12 all=0,9,6 free=0,7,4 line=3,0,0 pool=fighting state=arrived recent=nil alarm=true"
+current,5205356,column.roster,"id=18 free=cav04_bronze_spear_cavalry:6,inf04_short_sword:1 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:7:0,gun_siege04_catapult:3:0:0"
+current,5220746,column.audit,"id=18 need=30 min=12 all=0,9,2 free=0,7,0 line=3,0,0 pool=fighting state=arrived recent=nil alarm=true"
+current,5220746,column.roster,"id=18 free=cav04_bronze_spear_cavalry:6,inf04_short_sword:1 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:7:0,gun_siege04_catapult:3:0:0"
+current,5220746,purchases,pending=38/15/0/0 paused=46 refused=0 deferred=[reserve_gold=38 reserve_iron=15]
+current,5235110,column.audit,"id=18 need=30 min=12 all=0,8,2 free=0,6,0 line=3,0,0 pool=fighting state=arrived recent=nil alarm=true"
+current,5235110,column.roster,"id=18 free=cav04_bronze_spear_cavalry:5,inf04_short_sword:1 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:7:0,gun_siege04_catapult:3:0:0"
+current,5236136,column.audit,"id=18 need=30 min=12 all=0,8,2 free=0,6,0 line=3,0,0 pool=fighting state=arrived recent=nil alarm=true"
+current,5236136,column.roster,"id=18 free=cav04_bronze_spear_cavalry:5,inf04_short_sword:1 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:7:0,gun_siege04_catapult:3:0:0"
+current,5250500,column.audit,"id=18 need=30 min=12 all=0,7,2 free=0,5,0 line=3,0,0 pool=fighting state=arrived recent=nil alarm=true"
+current,5250500,column.roster,"id=18 free=cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:7:0,gun_siege04_catapult:3:0:0"
+current,5250500,purchases,pending=38/15/0/0 paused=46 refused=0 deferred=[reserve_gold=38 reserve_iron=15]
+current,5265890,column.audit,"id=18 need=30 min=12 all=0,2,1 free=0,1,0 line=3,0,0 pool=fighting state=arrived recent=nil alarm=true"
+current,5265890,column.roster,"id=18 free=cav04_bronze_spear_cavalry:1 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:7:0,gun_siege04_catapult:3:0:0"
+current,5280254,column.audit,"id=18 need=30 min=12 all=0,1,1 free=0,0,0 line=3,0,0 pool=- state=arrived recent=nil alarm=true"
+current,5280254,column.roster,"id=18 free=- line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:7:0,gun_siege04_catapult:3:0:0"
+current,5280254,purchases,pending=38/13/0/0 paused=46 refused=0 standing=3 deferred=[reserve_gold=38 reserve_iron=13]
+current,5295644,column.audit,"id=18 need=30 min=12 all=0,1,1 free=0,0,0 line=3,0,0 pool=- state=arrived recent=nil alarm=true"
+current,5295644,column.roster,"id=18 free=- line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:7:0,gun_siege04_catapult:3:0:0"
+current,5310008,column.audit,"id=18 need=30 min=12 all=0,2,2 free=0,1,1 line=3,0,0 pool=fighting state=arrived recent=nil alarm=true"
+current,5310008,column.roster,"id=18 free=cav04_bronze_spear_cavalry:1 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:7:0,gun_siege04_catapult:3:0:0"
+current,5310008,purchases,pending=38/13/0/0 paused=46 build=1 refused=0 standing=2 deferred=[reserve_gold=38 reserve_iron=13]
+current,5311034,column.audit,"id=18 need=30 min=12 all=0,3,2 free=0,1,1 line=3,0,0 pool=fighting state=arrived recent=nil alarm=true"
+current,5311034,column.roster,"id=18 free=cav04_bronze_spear_cavalry:1 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:7:0,gun_siege04_catapult:3:0:0"
+current,5325398,column.audit,"id=18 need=30 min=12 all=0,3,0 free=0,2,0 line=3,0,0 pool=fighting state=arrived recent=nil alarm=true"
+current,5325398,column.roster,"id=18 free=cav04_bronze_spear_cavalry:2 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:7:0,gun_siege04_catapult:3:0:0"
+current,5340788,column.audit,"id=18 need=30 min=12 all=0,3,1 free=0,3,1 line=3,0,0 pool=fighting state=moving recent=nil alarm=true"
+current,5340788,column.roster,"id=18 free=cav04_bronze_spear_cavalry:3 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:7:0,gun_siege04_catapult:3:0:0"
+current,5340788,purchases,pending=40/0/0/0 paused=46 refused=0 standing=1 deferred=[next=2 reserve_gold=38]
+current,5355152,column.audit,"id=18 need=30 min=12 all=0,4,1 free=0,4,1 line=3,0,0 pool=fighting state=moving recent=nil alarm=true"
+current,5355152,column.roster,"id=18 free=cav04_bronze_spear_cavalry:4 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:7:0,gun_siege04_catapult:3:0:0"
+current,5356178,column.audit,"id=18 need=30 min=12 all=0,4,1 free=0,4,1 line=3,0,0 pool=fighting state=moving recent=nil alarm=true"
+current,5356178,column.roster,"id=18 free=cav04_bronze_spear_cavalry:4 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:7:0,gun_siege04_catapult:3:0:0"
+current,5370542,column.audit,"id=18 need=30 min=12 all=0,4,0 free=0,4,0 line=3,0,0 pool=fighting state=arrived recent=nil alarm=false"
+current,5370542,column.roster,"id=18 free=cav04_bronze_spear_cavalry:4 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:3:3:0"
+current,5370542,purchases,pending=40/0/3/36 paused=0 refused=0 research=1 deferred=[reserve_gold=77 reserve_iron=2]
+current,5385932,column.audit,"id=18 need=30 min=12 all=0,25,20 free=0,4,3 line=3,0,0 pool=moving state=arrived recent=nil alarm=false"
+current,5385932,column.roster,"id=18 free=cav04_bronze_spear_cavalry:4 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:3:3:0"
+current,5400296,column.audit,"id=18 need=30 min=12 all=0,25,20 free=0,4,3 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5400296,column.roster,"id=18 free=cav04_bronze_spear_cavalry:4 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:3:3:0"
+current,5400296,purchases,pending=40/2/3/36 paused=0 refused=0 deferred=[reserve_gold=77 reserve_iron=4]
+current,5415686,column.audit,"id=18 need=30 min=12 all=0,25,20 free=0,4,3 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5415686,column.roster,"id=18 free=cav04_bronze_spear_cavalry:4 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:3:3:0"
+current,5430050,column.audit,"id=18 need=30 min=12 all=0,25,20 free=0,4,3 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5430050,column.roster,"id=18 free=cav04_bronze_spear_cavalry:4 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:3:3:0"
+current,5430050,purchases,pending=40/2/3/36 paused=0 refused=0 standing=1 deferred=[reserve_gold=77 reserve_iron=4]
+current,5431076,column.audit,"id=18 need=30 min=12 all=0,25,20 free=0,4,3 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5431076,column.roster,"id=18 free=cav04_bronze_spear_cavalry:4 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:3:3:0"
+current,5445440,column.audit,"id=18 need=30 min=12 all=0,25,21 free=0,4,4 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5445440,column.roster,"id=18 free=cav04_bronze_spear_cavalry:4 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:3:3:0"
+current,5460830,column.audit,"id=18 need=30 min=12 all=0,26,22 free=0,5,5 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5460830,column.roster,"id=18 free=cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:3:3:0"
+current,5460830,purchases,pending=40/2/3/36 paused=0 refused=0 deferred=[reserve_gold=77 reserve_iron=4]
+current,5475194,column.audit,"id=18 need=30 min=12 all=0,26,22 free=0,5,5 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5475194,column.roster,"id=18 free=cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:3:3:0"
+current,5490584,column.audit,"id=18 need=30 min=12 all=0,26,22 free=0,5,5 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5490584,column.roster,"id=18 free=cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:3:3:0"
+current,5490584,purchases,pending=40/2/3/36 paused=0 refused=0 deferred=[reserve_gold=77 reserve_iron=4]
+current,5505974,column.audit,"id=18 need=30 min=12 all=0,26,22 free=0,5,5 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5505974,column.roster,"id=18 free=cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:3:3:0"
+current,5520338,column.audit,"id=18 need=30 min=12 all=0,26,22 free=0,5,5 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5520338,column.roster,"id=18 free=cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:3:3:0"
+current,5520338,purchases,pending=40/2/3/36 paused=0 refused=0 research=1 deferred=[reserve_gold=77 reserve_iron=4]
+current,5535728,column.audit,"id=18 need=30 min=12 all=0,26,22 free=0,5,5 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5535728,column.roster,"id=18 free=cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:3:3:0"
+current,5550092,column.audit,"id=18 need=30 min=12 all=0,26,22 free=0,5,5 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5550092,column.roster,"id=18 free=cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:3:3:0"
+current,5550092,purchases,pending=40/2/3/36 paused=0 refused=0 deferred=[reserve_gold=77 reserve_iron=4]
+current,5551118,column.audit,"id=18 need=30 min=12 all=0,26,22 free=0,5,5 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5551118,column.roster,"id=18 free=cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=arch04_chariot_archer:43:43:0,gun_siege04_catapult:3:3:0"
+current,5555222,strategy.cancel,id=18 have=3 need=12 why=stalled
+current,5559326,fort.mix,crew=55 had=0 held=0 rams=0 want=6 changes=6 gun=gun_siege04_catapult foot=-
+current,5559326,army.attack,id=26 kind=0 mission=2 target=2 size=55 held=0 slots=55 str=75 sea=169 air=0 airslots=0 goal=66 carriers=0
+current,5559326,army.attack,id=27 kind=0 mission=2 target=2 size=11 held=0 slots=11 str=75 sea=169 air=0 airslots=0 goal=66 carriers=0 navy
+current,5565482,column.audit,"id=26 need=30 min=12 all=0,26,22 free=0,5,5 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5565482,column.roster,"id=26 free=cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,5580872,column.audit,"id=26 need=30 min=12 all=0,26,22 free=0,5,5 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5580872,column.roster,"id=26 free=cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,5580872,purchases,pending=40/2/3/58 paused=0 refused=0 deferred=[reserve_gold=41 reserve_iron=62]
+current,5595236,column.audit,"id=26 need=30 min=12 all=0,26,22 free=0,5,5 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5595236,column.roster,"id=26 free=cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,5610626,column.audit,"id=26 need=30 min=12 all=0,26,22 free=0,5,5 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5610626,column.roster,"id=26 free=cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,5610626,purchases,pending=40/2/3/58 paused=0 refused=0 deferred=[reserve_gold=41 reserve_iron=62]
+current,5626016,column.audit,"id=26 need=30 min=12 all=0,26,22 free=0,5,5 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5626016,column.roster,"id=26 free=cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,5640380,column.audit,"id=26 need=30 min=12 all=0,26,22 free=0,5,5 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5640380,column.roster,"id=26 free=cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,5640380,purchases,pending=38/2/3/58 paused=0 ordinary=2 refused=0 research=2 deferred=[batch=4 reserve_gold=35 reserve_iron=62]
+current,5655770,column.audit,"id=26 need=30 min=12 all=0,26,22 free=0,5,5 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5655770,column.roster,"id=26 free=cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,5670134,column.audit,"id=26 need=30 min=12 all=0,27,23 free=0,6,6 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5670134,column.roster,"id=26 free=arch02_slinger:1,cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,5670134,purchases,pending=36/2/3/58 paused=0 ordinary=2 refused=0 deferred=[reserve_gold=37 reserve_iron=62]
+current,5671160,column.audit,"id=26 need=30 min=12 all=0,27,23 free=0,6,6 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5671160,column.roster,"id=26 free=arch02_slinger:1,cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,5685524,column.audit,"id=26 need=30 min=12 all=0,27,23 free=0,6,6 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5685524,column.roster,"id=26 free=arch02_slinger:1,cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,5700914,column.audit,"id=26 need=30 min=12 all=0,27,23 free=0,6,6 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5700914,column.roster,"id=26 free=arch02_slinger:1,cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,5700914,purchases,pending=34/2/3/58 paused=0 ordinary=2 refused=0 deferred=[reserve_gold=35 reserve_iron=62]
+current,5715278,column.audit,"id=26 need=30 min=12 all=0,27,23 free=0,6,6 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5715278,column.roster,"id=26 free=arch03_simple_bowman:1,cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,5730668,column.audit,"id=26 need=30 min=12 all=0,27,23 free=0,6,6 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5730668,column.roster,"id=26 free=arch03_simple_bowman:1,cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,5730668,purchases,pending=33/2/3/58 paused=0 ordinary=1 refused=0 research=1 deferred=[reserve_gold=34 reserve_iron=62]
+current,5745032,column.audit,"id=26 need=30 min=12 all=0,28,24 free=0,6,6 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5745032,column.roster,"id=26 free=arch03_simple_bowman:1,cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,5746058,column.audit,"id=26 need=30 min=12 all=0,28,24 free=0,7,7 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5746058,column.roster,"id=26 free=arch03_simple_bowman:2,cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,5760422,column.audit,"id=26 need=30 min=12 all=0,28,24 free=0,7,7 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5760422,column.roster,"id=26 free=arch03_simple_bowman:2,cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,5760422,purchases,pending=33/2/3/58 paused=0 refused=0 deferred=[reserve_gold=34 reserve_iron=62]
+current,5775812,column.audit,"id=26 need=30 min=12 all=0,28,24 free=0,7,7 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5775812,column.roster,"id=26 free=arch03_simple_bowman:2,cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,5790176,column.audit,"id=26 need=30 min=12 all=0,29,25 free=0,8,8 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5790176,column.roster,"id=26 free=arch03_simple_bowman:3,cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,5790176,purchases,pending=31/2/3/58 paused=0 build=1 ordinary=2 refused=0 deferred=[reserve_gold=32 reserve_iron=62]
+current,5805566,column.audit,"id=26 need=30 min=12 all=0,29,25 free=0,8,8 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5805566,column.roster,"id=26 free=arch03_simple_bowman:3,cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,5820956,column.audit,"id=26 need=30 min=12 all=0,30,26 free=0,8,8 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5820956,column.roster,"id=26 free=arch03_simple_bowman:3,cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,5820956,purchases,pending=30/2/3/58 paused=0 ordinary=1 refused=0 research=1 deferred=[reserve_gold=31 reserve_iron=62]
+current,5835320,column.audit,"id=26 need=30 min=12 all=0,30,26 free=0,9,9 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5835320,column.roster,"id=26 free=arch03_simple_bowman:4,cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,5850710,column.audit,"id=26 need=30 min=12 all=0,30,26 free=0,9,9 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5850710,column.roster,"id=26 free=arch03_simple_bowman:4,cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,5850710,purchases,pending=29/2/3/58 paused=0 ordinary=1 refused=0 deferred=[reserve_gold=30 reserve_iron=62]
+current,5865074,column.audit,"id=26 need=30 min=12 all=0,32,28 free=0,11,11 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5865074,column.roster,"id=26 free=arch03_simple_bowman:5,cav03_horseman:1,cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,5866100,column.audit,"id=26 need=30 min=12 all=0,32,28 free=0,11,11 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5866100,column.roster,"id=26 free=arch03_simple_bowman:5,cav03_horseman:1,cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,5880464,column.audit,"id=26 need=30 min=12 all=0,32,28 free=0,11,11 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5880464,column.roster,"id=26 free=arch03_simple_bowman:5,cav03_horseman:1,cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,5880464,purchases,pending=28/2/3/58 paused=0 ordinary=1 refused=0 deferred=[reserve_gold=29 reserve_iron=62]
+current,5895854,column.audit,"id=26 need=30 min=12 all=0,33,29 free=0,12,12 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5895854,column.roster,"id=26 free=arch03_simple_bowman:5,cav03_horseman:2,cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,5910218,column.audit,"id=26 need=30 min=12 all=0,34,29 free=0,13,13 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5910218,column.roster,"id=26 free=arch03_simple_bowman:6,cav03_horseman:2,cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,5910218,purchases,pending=27/2/3/58 paused=0 ordinary=1 refused=0 deferred=[reserve_gold=28 reserve_iron=62]
+current,5925608,column.audit,"id=26 need=30 min=12 all=0,34,29 free=0,13,13 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5925608,column.roster,"id=26 free=arch03_simple_bowman:6,cav03_horseman:2,cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,5940998,column.audit,"id=26 need=30 min=12 all=0,35,30 free=0,14,14 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5940998,column.roster,"id=26 free=arch03_simple_bowman:6,arch04_chariot_archer:1,cav03_horseman:2,cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,5940998,purchases,pending=26/2/3/58 paused=0 ordinary=1 refused=0 deferred=[reserve_gold=27 reserve_iron=62]
+current,5955362,column.audit,"id=26 need=30 min=12 all=0,35,30 free=0,14,14 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5955362,column.roster,"id=26 free=arch03_simple_bowman:6,arch04_chariot_archer:1,cav03_horseman:2,cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,5970752,column.audit,"id=26 need=30 min=12 all=0,36,31 free=0,15,15 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,5970752,column.roster,"id=26 free=arch03_simple_bowman:6,arch04_chariot_archer:1,cav03_horseman:3,cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,5970752,purchases,pending=25/2/3/58 paused=0 build=1 ordinary=1 refused=0 deferred=[reserve_gold=26 reserve_iron=62]
+current,5985116,column.audit,"id=26 need=30 min=12 all=0,23,18 free=0,2,2 line=3,0,0 pool=moving state=arrived recent=nil alarm=false"
+current,5985116,column.roster,"id=26 free=arch04_chariot_archer:1,cav03_horseman:1 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,5986142,column.audit,"id=26 need=30 min=12 all=0,23,18 free=0,2,2 line=3,0,0 pool=moving state=arrived recent=nil alarm=false"
+current,5986142,column.roster,"id=26 free=arch04_chariot_archer:1,cav03_horseman:1 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,6000506,column.audit,"id=26 need=30 min=12 all=0,23,18 free=0,2,2 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,6000506,column.roster,"id=26 free=arch04_chariot_archer:1,cav03_horseman:1 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,6000506,purchases,pending=24/0/3/58 paused=0 ordinary=1 refused=0 deferred=[reserve_gold=25 reserve_iron=60]
+current,6015896,column.audit,"id=26 need=30 min=12 all=0,24,19 free=0,3,3 line=3,0,0 pool=moving state=arrived recent=nil alarm=false"
+current,6015896,column.roster,"id=26 free=arch04_chariot_archer:2,cav03_horseman:1 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,6030260,column.audit,"id=26 need=30 min=12 all=0,24,19 free=0,3,3 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,6030260,column.roster,"id=26 free=arch04_chariot_archer:2,cav03_horseman:1 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,6030260,purchases,pending=23/0/3/58 paused=0 ordinary=1 refused=0 deferred=[reserve_gold=24 reserve_iron=60]
+current,6045650,column.audit,"id=26 need=30 min=12 all=0,38,19 free=0,3,3 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,6045650,column.roster,"id=26 free=arch04_chariot_archer:2,cav03_horseman:1 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,6060014,column.audit,"id=26 need=30 min=12 all=0,39,34 free=0,18,18 line=3,0,0 pool=moving state=arrived recent=nil alarm=false"
+current,6060014,column.roster,"id=26 free=arch03_simple_bowman:6,arch04_chariot_archer:4,cav03_horseman:3,cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,6060014,purchases,pending=22/0/3/58 paused=0 ordinary=1 refused=0 deferred=[reserve_gold=23 reserve_iron=60]
+current,6061040,column.audit,"id=26 need=30 min=12 all=0,40,35 free=0,18,18 line=3,0,0 pool=moving state=arrived recent=nil alarm=false"
+current,6061040,column.roster,"id=26 free=arch03_simple_bowman:6,arch04_chariot_archer:4,cav03_horseman:3,cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,6075404,column.audit,"id=26 need=30 min=12 all=0,40,35 free=0,19,19 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,6075404,column.roster,"id=26 free=arch03_simple_bowman:6,arch04_chariot_archer:4,cav03_horseman:4,cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,6090794,column.audit,"id=26 need=30 min=12 all=0,42,37 free=0,20,20 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,6090794,column.roster,"id=26 free=arch03_simple_bowman:6,arch04_chariot_archer:5,cav03_horseman:4,cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,6090794,purchases,pending=22/0/3/58 paused=0 refused=0 deferred=[reserve_gold=23 reserve_iron=60]
+current,6105158,column.audit,"id=26 need=30 min=12 all=0,23,18 free=0,2,2 line=3,0,0 pool=moving state=arrived recent=nil alarm=false"
+current,6105158,column.roster,"id=26 free=arch04_chariot_archer:1,cav03_horseman:1 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,6106184,column.audit,"id=26 need=30 min=12 all=0,23,18 free=0,2,2 line=3,0,0 pool=moving state=arrived recent=nil alarm=false"
+current,6106184,column.roster,"id=26 free=arch04_chariot_archer:1,cav03_horseman:1 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,6120548,column.audit,"id=26 need=30 min=12 all=0,23,18 free=0,2,2 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,6120548,column.roster,"id=26 free=arch04_chariot_archer:1,cav03_horseman:1 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,6120548,purchases,pending=21/0/3/58 paused=0 ordinary=1 refused=0 repair=1 deferred=[reserve_gold=22 reserve_iron=60]
+current,6135938,column.audit,"id=26 need=30 min=12 all=0,24,19 free=0,3,3 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,6135938,column.roster,"id=26 free=arch04_chariot_archer:2,cav03_horseman:1 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,6150302,column.audit,"id=26 need=30 min=12 all=0,24,20 free=0,4,4 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,6150302,column.roster,"id=26 free=arch04_chariot_archer:2,cav03_horseman:2 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:49:49:0"
+current,6150302,purchases,pending=20/0/3/58 paused=0 ordinary=1 refused=0 deferred=[reserve_gold=21 reserve_iron=60]
+current,6161588,strategy.cancel,id=26 have=3 need=12 why=stalled
+current,6164666,fort.mix,crew=62 had=0 held=0 rams=0 want=6 changes=6 gun=gun_siege04_catapult foot=-
+current,6164666,army.attack,id=30 kind=0 mission=2 target=2 size=62 held=0 slots=62 str=86 sea=165 air=0 airslots=0 goal=74 carriers=0
+current,6164666,army.attack,id=31 kind=0 mission=2 target=2 size=12 held=0 slots=12 str=86 sea=165 air=0 airslots=0 goal=74 carriers=0 navy
+current,6165692,column.audit,"id=30 need=30 min=12 all=3,44,37 free=0,22,20 line=0,0,0 pool=moving state=forming recent=nil alarm=false"
+current,6165692,column.roster,"id=30 free=arch03_simple_bowman:5,arch04_chariot_archer:6,cav03_horseman:6,cav04_bronze_spear_cavalry:5 line=- job=gun_siege04_catapult:6:6:0,inf04_phalanx:56:56:0"
+current,6180056,column.audit,"id=30 need=30 min=12 all=0,44,39 free=0,24,23 line=3,0,0 pool=moving state=arrived recent=nil alarm=false"
+current,6180056,column.roster,"id=30 free=arch03_simple_bowman:5,arch04_chariot_archer:7,cav03_horseman:7,cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:56:56:0"
+current,6180056,purchases,pending=20/0/3/66 paused=0 build=1 refused=0 upgrade=3 deferred=[reserve_gold=21 reserve_iron=68]
+current,6181082,column.audit,"id=30 need=30 min=12 all=0,44,39 free=0,24,23 line=3,0,0 pool=moving state=arrived recent=nil alarm=false"
+current,6181082,column.roster,"id=30 free=arch03_simple_bowman:5,arch04_chariot_archer:7,cav03_horseman:7,cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:56:56:0"
+current,6195446,column.audit,"id=30 need=30 min=12 all=0,44,39 free=0,24,23 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,6195446,column.roster,"id=30 free=arch03_simple_bowman:5,arch04_chariot_archer:7,cav03_horseman:7,cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:56:56:0"
+current,6210836,column.audit,"id=30 need=30 min=12 all=0,22,18 free=0,2,2 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,6210836,column.roster,"id=30 free=arch04_chariot_archer:1,cav03_horseman:1 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:56:56:0"
+current,6210836,purchases,pending=20/0/3/66 paused=0 refused=0 deferred=[reserve_gold=21 reserve_iron=68]
+current,6225200,column.audit,"id=30 need=30 min=12 all=0,22,18 free=0,2,2 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,6225200,column.roster,"id=30 free=arch04_chariot_archer:1,cav03_horseman:1 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:56:56:0"
+current,6240590,column.audit,"id=30 need=30 min=12 all=0,22,18 free=0,2,2 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,6240590,column.roster,"id=30 free=arch04_chariot_archer:1,cav03_horseman:1 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:56:56:0"
+current,6240590,purchases,pending=20/0/3/66 paused=0 refused=0 deferred=[reserve_gold=21 reserve_iron=68]
+current,6255980,column.audit,"id=30 need=30 min=12 all=0,43,39 free=0,2,2 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,6255980,column.roster,"id=30 free=arch04_chariot_archer:1,cav03_horseman:1 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:56:56:0"
+current,6270344,column.audit,"id=30 need=30 min=12 all=0,43,39 free=0,23,23 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,6270344,column.roster,"id=30 free=arch03_simple_bowman:5,arch04_chariot_archer:6,cav03_horseman:7,cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:56:56:0"
+current,6270344,purchases,pending=20/0/3/66 paused=0 refused=0 deferred=[reserve_gold=21 reserve_iron=68]
+current,6285734,column.audit,"id=30 need=30 min=12 all=0,43,39 free=0,23,23 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,6285734,column.roster,"id=30 free=arch03_simple_bowman:5,arch04_chariot_archer:6,cav03_horseman:7,cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:56:56:0"
+current,6300098,column.audit,"id=30 need=30 min=12 all=0,43,39 free=0,23,23 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,6300098,column.roster,"id=30 free=arch03_simple_bowman:5,arch04_chariot_archer:6,cav03_horseman:7,cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:56:56:0"
+current,6300098,purchases,pending=20/0/3/66 paused=0 refused=0 deferred=[reserve_gold=21 reserve_iron=68]
+current,6301124,column.audit,"id=30 need=30 min=12 all=0,43,39 free=0,23,23 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,6301124,column.roster,"id=30 free=arch03_simple_bowman:5,arch04_chariot_archer:6,cav03_horseman:7,cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:56:56:0"
+current,6315488,column.audit,"id=30 need=30 min=12 all=0,22,18 free=0,2,2 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,6315488,column.roster,"id=30 free=arch03_simple_bowman:2 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:56:56:0"
+current,6330878,column.audit,"id=30 need=30 min=12 all=0,22,18 free=0,2,2 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,6330878,column.roster,"id=30 free=arch03_simple_bowman:2 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:56:55:1"
+current,6330878,purchases,pending=19/0/3/66 paused=0 ordinary=1 refused=0 deferred=[reserve_gold=21 reserve_iron=67]
+current,6345242,column.audit,"id=30 need=30 min=12 all=0,22,18 free=0,2,2 line=3,0,0 pool=arrived state=arrived recent=nil alarm=false"
+current,6345242,column.roster,"id=30 free=arch03_simple_bowman:2 line=gun_siege04_catapult:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:56:55:1"
+current,6360632,column.audit,"id=30 need=30 min=12 all=0,22,18 free=0,2,2 line=3,1,1 pool=arrived state=arrived recent=nil alarm=false"
+current,6360632,column.roster,"id=30 free=arch03_simple_bowman:2 line=gun_siege04_catapult:3,inf04_phalanx:1 job=gun_siege04_catapult:3:3:0,inf04_phalanx:55:55:0"
+current,6360632,purchases,pending=19/0/3/66 paused=0 refused=0 research=1 deferred=[gold=21 iron=67]
+current,6376022,column.audit,"id=30 need=30 min=12 all=0,42,37 free=0,22,21 line=3,1,1 pool=moving state=arrived recent=nil alarm=false"
+current,6376022,column.roster,"id=30 free=arch03_simple_bowman:5,arch04_chariot_archer:5,cav03_horseman:7,cav04_bronze_spear_cavalry:5 line=gun_siege04_catapult:3,inf04_phalanx:1 job=gun_siege04_catapult:3:3:0,inf04_phalanx:55:55:0"
+current,6390386,column.audit,"id=30 need=30 min=12 all=0,41,36 free=0,21,20 line=3,1,1 pool=arrived state=arrived recent=nil alarm=false"
+current,6390386,column.roster,"id=30 free=arch03_simple_bowman:5,arch04_chariot_archer:5,cav03_horseman:7,cav04_bronze_spear_cavalry:4 line=gun_siege04_catapult:3,inf04_phalanx:1 job=gun_siege04_catapult:3:3:0,inf04_phalanx:55:55:0"
+current,6390386,purchases,pending=19/0/3/66 paused=0 ordinary=1 refused=0 deferred=[gold=20 iron=68]
+current,6405776,column.audit,"id=30 need=30 min=12 all=0,41,36 free=0,21,20 line=3,1,1 pool=arrived state=arrived recent=nil alarm=false"
+current,6405776,column.roster,"id=30 free=arch03_simple_bowman:5,arch04_chariot_archer:5,cav03_horseman:7,cav04_bronze_spear_cavalry:4 line=gun_siege04_catapult:3,inf04_phalanx:1 job=gun_siege04_catapult:3:3:0,inf04_phalanx:55:55:0"
+current,6420140,column.audit,"id=30 need=30 min=12 all=0,22,18 free=0,2,2 line=3,1,1 pool=arrived state=arrived recent=nil alarm=false"
+current,6420140,column.roster,"id=30 free=arch03_simple_bowman:1,cav04_bronze_spear_cavalry:1 line=gun_siege04_catapult:3,inf04_phalanx:1 job=gun_siege04_catapult:3:3:0,inf04_phalanx:55:54:1"
+current,6420140,purchases,pending=18/0/3/66 paused=0 ordinary=1 refused=0 research=1 deferred=[gold=20 iron=67]
+current,6421166,column.audit,"id=30 need=30 min=12 all=0,22,18 free=0,2,2 line=3,1,1 pool=arrived state=arrived recent=nil alarm=false"
+current,6421166,column.roster,"id=30 free=arch03_simple_bowman:1,cav04_bronze_spear_cavalry:1 line=gun_siege04_catapult:3,inf04_phalanx:1 job=gun_siege04_catapult:3:3:0,inf04_phalanx:55:54:1"
+current,6423560,epoch,to=4
+current,6435530,column.audit,"id=30 need=30 min=12 all=0,23,19 free=0,3,3 line=3,1,1 pool=moving state=arrived recent=nil alarm=false"
+current,6435530,column.roster,"id=30 free=arch03_simple_bowman:1,cav03_horseman:1,cav04_bronze_spear_cavalry:1 line=gun_siege04_catapult:3,inf04_phalanx:1 job=gun_siege04_catapult:3:3:0,inf04_phalanx:55:54:1"
+current,6450920,column.audit,"id=30 need=30 min=12 all=0,23,19 free=0,3,3 line=3,2,2 pool=arrived state=arrived recent=nil alarm=false"
+current,6450920,column.roster,"id=30 free=arch03_simple_bowman:1,cav03_horseman:1,cav04_bronze_spear_cavalry:1 line=gun_siege04_catapult:3,inf04_phalanx:2 job=gun_siege04_catapult:3:3:0,inf04_phalanx:54:52:2"
+current,6450920,purchases,pending=18/0/3/64 paused=0 build=2 raid=2 refused=0 repair=2 research=2 deferred=[gold=20 iron=65]
+current,6465284,column.audit,"id=30 need=30 min=12 all=0,42,38 free=0,22,22 line=3,2,2 pool=moving state=arrived recent=nil alarm=false"
+current,6465284,column.roster,"id=30 free=arch03_simple_bowman:5,arch04_chariot_archer:5,cav03_horseman:8,cav04_bronze_spear_cavalry:4 line=gun_siege04_catapult:3,inf04_phalanx:2 job=gun_siege04_catapult:3:3:0,inf04_phalanx:54:52:2"
+current,6476570,epoch.advance,from=4 to=5 t=6476
+current,6480674,column.audit,"id=30 need=30 min=12 all=0,41,37 free=0,21,21 line=3,3,3 pool=arrived state=arrived recent=nil alarm=false"
+current,6480674,column.roster,"id=30 free=arch03_simple_bowman:5,arch04_chariot_archer:5,cav04_bronze_spear_cavalry:3,cav05_cataphract:8 line=gun_siege04_catapult:3,inf04_phalanx:3 job=gun_siege04_catapult:3:3:0,inf04_phalanx:53:52:1"
+current,6480674,purchases,pending=18/0/3/64 paused=0 refused=0 research=1 deferred=[gold=20 iron=65]
+current,6495038,column.audit,"id=30 need=30 min=12 all=0,41,37 free=0,21,21 line=3,4,4 pool=arrived state=arrived recent=nil alarm=false"
+current,6495038,column.roster,"id=30 free=arch03_simple_bowman:5,arch04_chariot_archer:5,cav04_bronze_spear_cavalry:3,cav05_cataphract:8 line=gun_siege04_catapult:3,inf04_phalanx:4 job=gun_siege04_catapult:3:3:0,inf04_phalanx:52:52:0"
+current,6496064,column.audit,"id=30 need=30 min=12 all=0,41,37 free=0,21,21 line=3,4,4 pool=arrived state=arrived recent=nil alarm=false"
+current,6496064,column.roster,"id=30 free=arch03_simple_bowman:5,arch04_chariot_archer:5,cav04_bronze_spear_cavalry:3,cav05_cataphract:8 line=gun_siege04_catapult:3,inf04_phalanx:4 job=gun_siege04_catapult:3:3:0,inf04_phalanx:52:52:0"
+current,6510428,column.audit,"id=30 need=30 min=12 all=0,41,37 free=0,21,21 line=3,4,4 pool=arrived state=arrived recent=nil alarm=false"
+current,6510428,column.roster,"id=30 free=arch04_chariot_archer:5,arch05_composite_bow:5,cav04_bronze_spear_cavalry:3,cav05_cataphract:8 line=gun_siege04_catapult:3,inf04_phalanx:4 job=gun_siege04_catapult:3:3:0,inf04_phalanx:52:52:0"
+current,6510428,purchases,pending=1/0/3/64 paused=0 refused=0 deferred=[gold=3 iron=65]
+current,6525818,column.audit,"id=30 need=30 min=12 all=0,22,18 free=0,2,2 line=3,4,4 pool=arrived state=arrived recent=nil alarm=false"
+current,6525818,column.roster,"id=30 free=arch04_chariot_archer:2 line=gun_siege04_catapult:3,inf04_phalanx:4 job=gun_siege04_catapult:3:3:0,inf04_phalanx:52:52:0"
+current,6540182,column.audit,"id=30 need=30 min=12 all=0,22,18 free=0,2,2 line=3,4,4 pool=arrived state=arrived recent=nil alarm=false"
+current,6540182,column.roster,"id=30 free=arch04_chariot_archer:2 line=gun_siege04_catapult:3,inf04_phalanx:4 job=gun_siege04_catapult:3:3:0,inf04_phalanx:52:52:0"
+current,6540182,purchases,pending=1/0/3/64 paused=0 refused=0 deferred=[gold=3 iron=13 reserve_iron=52]
+current,6555572,column.audit,"id=30 need=30 min=12 all=0,22,18 free=0,2,2 line=3,4,4 pool=arrived state=arrived recent=nil alarm=false"
+current,6555572,column.roster,"id=30 free=arch04_chariot_archer:2 line=gun_siege04_catapult:3,inf04_phalanx:4 job=gun_siege04_catapult:3:3:0,inf04_phalanx:52:52:0"
+current,6570962,column.audit,"id=30 need=30 min=12 all=0,22,18 free=0,2,2 line=3,4,4 pool=arrived state=arrived recent=nil alarm=false"
+current,6570962,column.roster,"id=30 free=arch04_chariot_archer:2 line=gun_siege04_catapult:3,inf04_phalanx:4 job=gun_siege04_catapult:3:3:0,inf04_phalanx:52:52:0"
+current,6570962,purchases,pending=1/0/3/64 paused=0 refused=0 deferred=[iron=13 reserve_gold=3 reserve_iron=52]
+current,6585326,column.audit,"id=30 need=30 min=12 all=0,41,37 free=0,21,21 line=3,4,4 pool=moving state=arrived recent=nil alarm=false"
+current,6585326,column.roster,"id=30 free=arch04_chariot_archer:5,arch05_composite_bow:5,cav04_bronze_spear_cavalry:3,cav05_cataphract:8 line=gun_siege04_catapult:3,inf04_phalanx:4 job=gun_siege04_catapult:3:3:0,inf04_phalanx:52:52:0"
+current,6600716,column.audit,"id=30 need=30 min=12 all=0,41,37 free=0,21,21 line=3,4,4 pool=arrived state=arrived recent=nil alarm=false"
+current,6600716,column.roster,"id=30 free=arch04_chariot_archer:5,arch05_composite_bow:5,cav04_bronze_spear_cavalry:3,cav05_cataphract:8 line=gun_siege04_catapult:3,inf04_phalanx:4 job=gun_siege04_catapult:3:3:0,inf04_phalanx:52:52:0"
+current,6600716,purchases,pending=1/0/3/64 paused=0 refused=0 deferred=[iron=13 reserve_gold=3 reserve_iron=52]
+current,6615080,column.audit,"id=30 need=30 min=12 all=0,41,37 free=0,21,21 line=3,4,4 pool=arrived state=arrived recent=nil alarm=false"
+current,6615080,column.roster,"id=30 free=arch04_chariot_archer:5,arch05_composite_bow:5,cav04_bronze_spear_cavalry:3,cav05_cataphract:8 line=gun_siege04_catapult:3,inf04_phalanx:4 job=gun_siege04_catapult:3:3:0,inf04_phalanx:52:52:0"
+current,6616106,column.audit,"id=30 need=30 min=12 all=0,41,37 free=0,21,21 line=3,4,4 pool=arrived state=arrived recent=nil alarm=false"
+current,6616106,column.roster,"id=30 free=arch04_chariot_archer:5,arch05_composite_bow:5,cav04_bronze_spear_cavalry:3,cav05_cataphract:8 line=gun_siege04_catapult:3,inf04_phalanx:4 job=gun_siege04_catapult:3:3:0,inf04_phalanx:52:52:0"
+current,6630470,column.audit,"id=30 need=30 min=12 all=0,22,18 free=0,2,2 line=3,4,4 pool=arrived state=arrived recent=nil alarm=false"
+current,6630470,column.roster,"id=30 free=arch05_composite_bow:2 line=gun_siege04_catapult:3,inf04_phalanx:4 job=gun_siege04_catapult:3:3:0,inf04_phalanx:52:52:0"
+current,6630470,purchases,pending=1/0/3/64 paused=0 refused=0 deferred=[iron=13 reserve_gold=3 reserve_iron=52]
+current,6645860,column.audit,"id=30 need=30 min=12 all=0,22,18 free=0,2,2 line=3,4,4 pool=arrived state=arrived recent=nil alarm=false"
+current,6645860,column.roster,"id=30 free=arch05_composite_bow:2 line=gun_siege04_catapult:3,inf04_phalanx:4 job=gun_siege04_catapult:3:3:0,inf04_phalanx:52:52:0"
+current,6660224,column.audit,"id=30 need=30 min=12 all=0,22,18 free=0,2,2 line=3,4,4 pool=arrived state=arrived recent=nil alarm=false"
+current,6660224,column.roster,"id=30 free=arch05_composite_bow:2 line=gun_siege04_catapult:3,inf04_phalanx:4 job=gun_siege04_catapult:3:3:0,inf04_phalanx:52:52:0"
+current,6660224,purchases,pending=1/0/3/64 paused=0 refused=0 deferred=[reserve_gold=3 reserve_iron=65]
+current,6675614,column.audit,"id=30 need=30 min=12 all=0,22,18 free=0,2,2 line=3,4,4 pool=arrived state=arrived recent=nil alarm=false"
+current,6675614,column.roster,"id=30 free=arch05_composite_bow:2 line=gun_siege04_catapult:3,inf04_phalanx:4 job=gun_siege04_catapult:3:3:0,inf04_phalanx:52:52:0"
+current,6691004,column.audit,"id=30 need=30 min=12 all=0,22,18 free=0,2,2 line=3,4,4 pool=arrived state=arrived recent=nil alarm=false"
+current,6691004,column.roster,"id=30 free=arch05_composite_bow:2 line=gun_siege04_catapult:3,inf04_phalanx:4 job=gun_siege04_catapult:3:3:0,inf04_phalanx:52:52:0"
+current,6705368,column.audit,"id=30 need=30 min=12 all=0,22,18 free=0,2,2 line=3,4,4 pool=arrived state=arrived recent=nil alarm=false"
+current,6705368,column.roster,"id=30 free=arch05_composite_bow:2 line=gun_siege04_catapult:3,inf04_phalanx:4 job=gun_siege04_catapult:3:3:0,inf04_phalanx:52:52:0"
+current,6720758,column.audit,"id=30 need=30 min=12 all=0,41,19 free=0,21,3 line=3,4,4 pool=moving state=arrived recent=nil alarm=false"
+current,6720758,column.roster,"id=30 free=arch04_chariot_archer:5,arch05_composite_bow:5,cav04_bronze_spear_cavalry:3,cav05_cataphract:8 line=gun_siege04_catapult:3,inf04_phalanx:4 job=gun_siege04_catapult:3:3:0,inf04_phalanx:52:52:0"
+current,6720758,purchases,pending=1/0/3/64 paused=0 refused=0 deferred=[reserve_gold=3 reserve_iron=65]
+current,6735122,column.audit,"id=30 need=30 min=12 all=0,41,35 free=0,21,19 line=3,4,4 pool=moving state=arrived recent=nil alarm=false"
+current,6735122,column.roster,"id=30 free=arch04_chariot_archer:5,arch05_composite_bow:5,cav04_bronze_spear_cavalry:3,cav05_cataphract:8 line=gun_siege04_catapult:3,inf04_phalanx:4 job=gun_siege04_catapult:3:3:0,inf04_phalanx:52:52:0"
+current,6736148,column.audit,"id=30 need=30 min=12 all=0,41,36 free=0,21,20 line=3,4,4 pool=moving state=arrived recent=nil alarm=false"
+current,6736148,column.roster,"id=30 free=arch04_chariot_archer:5,arch05_composite_bow:5,cav04_bronze_spear_cavalry:3,cav05_cataphract:8 line=gun_siege04_catapult:3,inf04_phalanx:4 job=gun_siege04_catapult:3:3:0,inf04_phalanx:52:52:0"
+current,7083962,strategy.cancel,id=30 have=7 need=12 why=stalled
+current,7088066,fort.mix,crew=63 had=0 held=0 rams=0 want=6 changes=6 gun=gun_siege04_catapult foot=-
+current,7088066,army.attack,id=42 kind=0 mission=2 target=2 size=63 held=0 slots=63 str=87 sea=170 air=0 airslots=0 goal=75 carriers=0
+current,7088066,army.attack,id=43 kind=0 mission=2 target=2 size=12 held=0 slots=12 str=87 sea=170 air=0 airslots=0 goal=75 carriers=0 navy
+price,3642112,epoch.advance,from=2 to=3 t=3642
+price,4339298,epoch,to=3
+price,4568210,epoch.advance,from=3 to=4 t=4568
+price,4600016,fort.mix,crew=49 had=0 held=0 rams=0 want=6 changes=6 gun=gun_siege04_catapult foot=-
+price,4600016,army.attack,id=18 kind=0 mission=2 target=2 size=49 held=0 slots=49 str=67 sea=171 air=0 airslots=0 goal=58 carriers=0
+price,4600016,army.attack,id=19 kind=0 mission=2 target=2 size=9 held=0 slots=9 str=67 sea=171 air=0 airslots=0 goal=58 carriers=0 navy
+price,4640030,army.substitute,from=arch04_chariot_archer to=inf04_phalanx gold=1094 iron=123 food=622 old=775 new=651
+price,4640030,column.reprice,from=arch04_chariot_archer to=inf04_phalanx open=43
+price,5605496,strategy.cancel,id=18 have=25 need=12 why=stalled
+price,5605496,fort.mix,crew=58 had=0 held=0 rams=0 want=6 changes=6 gun=gun_siege04_catapult foot=-
+price,5605496,army.attack,id=22 kind=0 mission=2 target=2 size=58 held=0 slots=58 str=79 sea=167 air=0 airslots=0 goal=69 carriers=0
+price,5605496,army.attack,id=23 kind=0 mission=2 target=2 size=11 held=0 slots=11 str=79 sea=167 air=0 airslots=0 goal=69 carriers=0 navy
+price,5820956,column.spare,id=22 have=27 add=3 guard=12 guns=4 left=12
+price,5820956,army.release,id=22 filled=30 cancelled=31
+price,5843870,epoch,to=4
+price,5899958,fort.volley,"group=22 task=attack target=33557075 type=b_guard_tower_bronze at=91,90 guns=4 escorts=17 range=700 reply=600 gun=16777859 origin=79,96 goal=91,90 hp=2625"
+price,5899958,epoch.advance,from=4 to=5 t=5899
+price,5910218,army.substitute,from=arch05_cross_bow to=inf04_phalanx gold=99 iron=129 food=6414 old=2332 new=1911
+price,6035390,fort.volley,"group=22 task=attack target=33557297 type=b_guard_tower_bronze at=86,80 guns=4 escorts=26 range=700 reply=600 gun=16777859 origin=87,90 goal=79,71 hp=2625"
+price,6071300,fort.volley,"group=22 task=attack target=33557297 type=b_guard_tower_bronze at=86,80 guns=4 escorts=25 range=700 reply=600 gun=16777859 origin=88,87 goal=79,71 hp=2625"
+price,6132860,fort.volley,"group=22 task=attack target=33557891 type=b_guard_tower_bronze at=96,82 guns=4 escorts=25 range=700 reply=600 gun=16777859 origin=88,86 goal=79,71 hp=2625"
+price,6150302,fort.volley,"group=22 task=attack target=33557992 type=b_guard_tower_middle at=96,82 guns=4 escorts=24 range=700 reply=600 gun=16777859 origin=89,84 goal=79,71 hp=3780"
+price,6246746,fort.volley,"group=22 task=attack target=33557997 type=b_guard_tower_middle at=99,88 guns=2 escorts=22 range=700 reply=600 gun=16777879 origin=89,83 goal=79,71 hp=4687"
+price,6288812,fort.volley,"group=22 task=attack target=33557997 type=b_guard_tower_middle at=99,88 guns=2 escorts=22 range=700 reply=600 gun=16777879 origin=92,83 goal=79,71 hp=4687"
+price,6447842,fort.volley,"group=22 task=attack target=33558007 type=b_guard_tower_middle at=102,82 guns=2 escorts=22 range=700 reply=600 gun=16777879 origin=93,83 goal=79,71 hp=4687"
+price,6598664,fort.volley,"group=22 task=attack target=33558008 type=b_guard_tower_middle at=102,87 guns=2 escorts=22 range=700 reply=600 gun=16777879 origin=95,83 goal=79,71 hp=4687"
+price,7570286,fort.mix,crew=39 had=0 held=0 rams=0 want=6 changes=6 gun=gun_siege04_catapult foot=-
+price,7570286,army.attack,id=29 kind=0 mission=2 target=3 size=39 held=0 slots=39 str=58 sea=224 air=0 airslots=0 goal=50 carriers=0
+price,7570286,army.attack,id=30 kind=0 mission=2 target=3 size=11 held=0 slots=11 str=58 sea=224 air=0 airslots=0 goal=50 carriers=0 navy
+ready,3642112,epoch.advance,from=2 to=3 t=3642
+ready,4339298,epoch,to=3
+ready,4568210,epoch.advance,from=3 to=4 t=4568
+ready,4600016,fort.mix,crew=49 had=0 held=0 rams=0 want=6 changes=6 gun=gun_siege04_catapult foot=-
+ready,4600016,army.attack,id=18 kind=0 mission=2 target=2 size=49 held=0 slots=49 str=67 sea=171 air=0 airslots=0 goal=58 carriers=0
+ready,4600016,army.attack,id=19 kind=0 mission=2 target=2 size=9 held=0 slots=9 str=67 sea=171 air=0 airslots=0 goal=58 carriers=0 navy
+ready,4640030,army.substitute,from=arch04_chariot_archer to=inf04_phalanx gold=1094 iron=123 food=622 old=775 new=651
+ready,5555222,strategy.cancel,id=18 have=3 need=12 why=stalled
+ready,5559326,fort.mix,crew=55 had=0 held=0 rams=0 want=6 changes=6 gun=gun_siege04_catapult foot=-
+ready,5559326,army.attack,id=26 kind=0 mission=2 target=2 size=55 held=0 slots=55 str=75 sea=169 air=0 airslots=0 goal=66 carriers=0
+ready,5559326,army.attack,id=27 kind=0 mission=2 target=2 size=11 held=0 slots=11 str=75 sea=169 air=0 airslots=0 goal=66 carriers=0 navy
+ready,6092846,column.escort,id=26 have=3 add=20 march=30 guns=3 left=17
+ready,6092846,column.spare,id=26 have=3 add=20 guard=12 guns=3 left=17
+ready,6092846,army.release,id=26 filled=23 cancelled=52
+ready,6156458,fort.volley,"group=26 task=attack target=33558374 type=b_guard_tower_middle at=91,90 guns=3 escorts=19 range=700 reply=600 gun=16777859 origin=87,103 goal=86,75 hp=4687"
+ready,6272396,fort.mix,crew=65 had=0 held=0 rams=0 want=6 changes=6 gun=gun_siege04_catapult foot=-
+ready,6272396,army.attack,id=30 kind=0 mission=2 target=2 size=65 held=0 slots=65 str=88 sea=165 air=0 airslots=0 goal=77 carriers=0
+ready,6272396,army.attack,id=31 kind=0 mission=2 target=2 size=12 held=0 slots=12 str=88 sea=165 air=0 airslots=0 goal=77 carriers=0 navy
+ready,6385598,epoch,to=4
+ready,6403724,fort.volley,"group=26 task=attack target=33558367 type=b_guard_tower_middle at=99,88 guns=3 escorts=18 range=700 reply=600 gun=16777859 origin=89,92 goal=86,75 hp=4687"
+ready,6440660,epoch.advance,from=4 to=5 t=6440
+ready,6500168,army.substitute,from=cav05_persian_cavalry to=inf04_phalanx gold=103 iron=153 food=10139 old=1283 new=1144
+ready,7931153,epoch,to=5
+ready,7968374,army.release,id=30 filled=30 cancelled=35
+ready,7984790,epoch.advance,from=5 to=6 t=7984
+ready,8045324,fort.volley,"group=30 task=attack target=33559899 type=b_guard_tower_middle at=89,89 guns=2 escorts=25 range=700 reply=600 gun=16778627 origin=92,101 goal=77,76 hp=4687"
+advance,3642112,epoch.advance,from=2 to=3 t=3642
+advance,4339298,epoch,to=3
+advance,4568210,epoch.advance,from=3 to=4 t=4568
+advance,4600016,fort.mix,crew=49 had=0 held=0 rams=0 want=6 changes=6 gun=gun_siege04_catapult foot=-
+advance,4600016,army.attack,id=18 kind=0 mission=2 target=2 size=49 held=0 slots=49 str=67 sea=171 air=0 airslots=0 goal=58 carriers=0
+advance,4600016,army.attack,id=19 kind=0 mission=2 target=2 size=9 held=0 slots=9 str=67 sea=171 air=0 airslots=0 goal=58 carriers=0 navy
+advance,4611302,column.refill,class=arch04_chariot_archer gold=1049 iron=31
+advance,4640030,army.substitute,from=arch04_chariot_archer to=inf04_phalanx gold=1049 iron=123 food=622 old=823 new=651
+advance,4650290,column.refill,class=arch04_chariot_archer gold=1042 iron=142
+advance,4692356,column.refill,class=arch04_chariot_archer gold=1044 iron=139
+advance,4731344,column.refill,class=arch04_chariot_archer gold=1075 iron=139
+advance,4770332,column.refill,class=arch04_chariot_archer gold=870 iron=179
+advance,4816502,column.refill,class=arch04_chariot_archer gold=741 iron=165
+advance,4855490,column.refill,class=arch04_chariot_archer gold=753 iron=165
+advance,4900634,column.refill,class=arch04_chariot_archer gold=784 iron=317
+advance,4952960,column.refill,class=arch04_chariot_archer gold=636 iron=374
+advance,4985792,column.refill,class=arch04_chariot_archer gold=629 iron=374
+advance,4991948,column.refill,class=arch04_chariot_archer gold=453 iron=374
+advance,5080184,column.refill,class=arch04_chariot_archer gold=541 iron=583
+advance,5081210,column.refill,class=arch04_chariot_archer gold=496 iron=583
+advance,5198174,column.refill,class=arch04_chariot_archer gold=660 iron=773
+advance,5199200,column.refill,class=arch04_chariot_archer gold=615 iron=773
+advance,5200226,column.refill,class=arch04_chariot_archer gold=570 iron=773
+advance,5237162,column.refill,class=arch04_chariot_archer gold=563 iron=792
+advance,5238188,column.refill,class=arch04_chariot_archer gold=518 iron=792
+advance,5239214,column.refill,class=arch04_chariot_archer gold=473 iron=792
+advance,5335658,column.refill,class=arch04_chariot_archer gold=637 iron=1001
+advance,5336684,column.refill,class=arch04_chariot_archer gold=592 iron=1001
+advance,5337710,column.refill,class=arch04_chariot_archer gold=547 iron=1001
+advance,5462882,column.refill,class=arch04_chariot_archer gold=730 iron=1210
+advance,5463908,column.refill,class=arch04_chariot_archer gold=685 iron=1210
+advance,5464934,column.refill,class=arch04_chariot_archer gold=640 iron=1210
+advance,5489558,column.refill,class=arch04_chariot_archer gold=614 iron=1210
+advance,5501870,column.refill,class=arch04_chariot_archer gold=626 iron=1210
+advance,5502896,column.refill,class=arch04_chariot_archer gold=581 iron=1210
+advance,5503922,column.refill,class=arch04_chariot_archer gold=536 iron=1210
+advance,5541884,army.release,id=18 filled=30 cancelled=18
+advance,5595236,fort.volley,"group=18 task=attack target=33557075 type=b_guard_tower_bronze at=91,90 guns=4 escorts=25 range=700 reply=600 gun=16777857 origin=87,103 goal=108,79 hp=2613"
+advance,5685524,fort.volley,"group=18 task=attack target=33557086 type=b_guard_tower_bronze at=99,88 guns=4 escorts=26 range=700 reply=600 gun=16777857 origin=88,93 goal=122,71 hp=2595"
+advance,5721434,fort.volley,"group=18 task=attack target=33557086 type=b_guard_tower_bronze at=99,88 guns=4 escorts=26 range=700 reply=600 gun=16777857 origin=91,92 goal=122,71 hp=2468"
+advance,5804540,fort.volley,"group=18 task=attack target=33557088 type=b_guard_tower_bronze at=102,87 guns=4 escorts=26 range=700 reply=600 gun=16777857 origin=94,91 goal=122,71 hp=2625"
+advance,5875334,fort.volley,"group=18 task=attack target=33557259 type=b_guard_tower_bronze at=106,79 guns=4 escorts=26 range=700 reply=600 gun=16777857 origin=99,89 goal=122,71 hp=2625"
+advance,5974856,fort.mix,crew=41 had=0 held=0 rams=0 want=6 changes=6 gun=gun_siege04_catapult foot=-
+advance,5974856,army.attack,id=27 kind=0 mission=2 target=3 size=41 held=0 slots=41 str=89 sea=480 air=0 airslots=0 goal=78 carriers=0
+advance,5974856,army.attack,id=28 kind=0 mission=2 target=3 size=37 held=0 slots=37 str=89 sea=480 air=0 airslots=0 goal=78 carriers=0 navy
+advance,5992298,column.refill,class=inf04_phalanx gold=1334 iron=1526
+advance,5993324,column.refill,class=inf04_phalanx gold=1334 iron=1496
+advance,6025130,column.refill,class=inf04_phalanx gold=1410 iron=1523
+advance,6028208,column.refill,class=inf04_phalanx gold=1410 iron=1531
+advance,6029234,column.refill,class=inf04_phalanx gold=1410 iron=1501
+advance,6212204,epoch,to=4
+advance,6262136,epoch.advance,from=4 to=5 t=6262
+advance,6270344,fort.volley,"group=18 task=attack target=33558087 type=b_guard_tower_middle at=106,70 guns=1 escorts=16 range=700 reply=600 gun=16777903 origin=101,76 goal=122,71 hp=4687"
+advance,6300098,army.substitute,from=arch05_cross_bow to=inf04_phalanx gold=13 iron=141 food=9548 old=909 new=751
+advance,6799760,strategy.cancel,id=27 have=0 need=12 why=stalled
+advance,7452296,fort.mix,crew=29 had=0 held=0 rams=0 want=5 changes=5 gun=gun_siege04_catapult foot=-
+advance,7452296,army.attack,id=47 kind=0 mission=2 target=2 size=29 held=0 slots=29 str=45 sea=271 air=0 airslots=0 goal=39 carriers=0
+advance,7452296,army.attack,id=48 kind=0 mission=2 target=2 size=10 held=0 slots=10 str=45 sea=271 air=0 airslots=0 goal=39 carriers=0 navy
+advance,7798058,column.refill,class=inf04_phalanx gold=201 iron=529
+advance,7799084,column.refill,class=inf04_phalanx gold=201 iron=499
+advance,7800110,column.refill,class=inf04_phalanx gold=201 iron=469
+finance,3642112,epoch.advance,from=2 to=3 t=3642
+finance,4339298,epoch,to=3
+finance,4568210,epoch.advance,from=3 to=4 t=4568
+finance,4600016,fort.mix,crew=49 had=0 held=0 rams=0 want=6 changes=6 gun=gun_siege04_catapult foot=-
+finance,4600016,army.attack,id=18 kind=0 mission=2 target=2 size=49 held=0 slots=49 str=67 sea=171 air=0 airslots=0 goal=58 carriers=0
+finance,4600016,army.attack,id=19 kind=0 mission=2 target=2 size=9 held=0 slots=9 str=67 sea=171 air=0 airslots=0 goal=58 carriers=0 navy
+finance,4611302,column.refill,class=arch04_chariot_archer gold=1049 iron=31
+finance,4640030,army.substitute,from=arch04_chariot_archer to=inf04_phalanx gold=1049 iron=123 food=622 old=823 new=651
+finance,4640030,column.reprice,from=arch04_chariot_archer to=inf04_phalanx open=42
+finance,5055560,column.refill,class=inf04_phalanx gold=816 iron=384
+finance,5059664,column.refill,class=inf04_phalanx gold=835 iron=354
+finance,5308982,column.refill,class=inf04_phalanx gold=1272 iron=761
+finance,5310008,column.refill,class=inf04_phalanx gold=1272 iron=731
+finance,5311034,column.refill,class=inf04_phalanx gold=1272 iron=701
+finance,5342840,army.release,id=18 filled=30 cancelled=19
+finance,5477246,fort.mix,crew=59 had=0 held=0 rams=0 want=6 changes=6 gun=gun_siege04_catapult foot=-
+finance,5477246,army.attack,id=23 kind=0 mission=2 target=2 size=59 held=0 slots=59 str=80 sea=166 air=0 airslots=0 goal=70 carriers=0
+finance,5477246,army.attack,id=24 kind=0 mission=2 target=2 size=11 held=0 slots=11 str=80 sea=166 air=0 airslots=0 goal=70 carriers=0 navy
+finance,5559326,column.refill,class=inf04_phalanx gold=1308 iron=988
+finance,5560352,column.refill,class=inf04_phalanx gold=1308 iron=958
+finance,5561378,column.refill,class=inf04_phalanx gold=1308 iron=928
+finance,5562404,column.refill,class=inf04_phalanx gold=1308 iron=898
+finance,5563430,column.refill,class=inf04_phalanx gold=1308 iron=868
+finance,5593184,army.release,id=23 filled=30 cancelled=29
+finance,5635250,fort.volley,"group=23 task=attack target=33557075 type=b_guard_tower_bronze at=91,90 guns=4 escorts=25 range=805 reply=600 gun=16777856 origin=87,103 goal=86,75 hp=2625"
+finance,5723486,fort.volley,"group=23 task=attack target=33557086 type=b_guard_tower_bronze at=99,88 guns=4 escorts=25 range=910 reply=600 gun=16777856 origin=90,94 goal=86,75 hp=2625"
+finance,5777864,fort.volley,"group=23 task=attack target=33557584 type=b_guard_tower_bronze at=97,83 guns=4 escorts=25 range=910 reply=600 gun=16777856 origin=92,92 goal=86,75 hp=2625"
+finance,5842502,fort.volley,"group=23 task=attack target=33557088 type=b_guard_tower_bronze at=102,87 guns=4 escorts=25 range=910 reply=600 gun=16777856 origin=92,90 goal=86,75 hp=2625"
+finance,5904062,fort.volley,"group=23 task=attack target=33557088 type=b_guard_tower_bronze at=102,87 guns=4 escorts=22 range=910 reply=600 gun=16777856 origin=92,89 goal=86,75 hp=1990"
+finance,5958440,fort.volley,"group=23 task=attack target=33557297 type=b_guard_tower_bronze at=86,80 guns=4 escorts=22 range=910 reply=600 gun=16777856 origin=94,89 goal=86,75 hp=2498"
+finance,5994350,fort.volley,"group=23 task=attack target=33557297 type=b_guard_tower_bronze at=86,80 guns=4 escorts=21 range=910 reply=600 gun=16777856 origin=93,88 goal=86,75 hp=2498"
+finance,6030260,fort.volley,"group=23 task=attack target=33557297 type=b_guard_tower_bronze at=86,80 guns=4 escorts=21 range=910 reply=600 gun=16777856 origin=91,86 goal=86,75 hp=2371"
+finance,6107552,epoch,to=4
+finance,6157484,epoch.advance,from=4 to=5 t=6157
+finance,6164666,fort.mix,crew=70 had=0 held=0 rams=0 want=6 changes=6 gun=gun_siege04_catapult foot=-
+finance,6164666,army.attack,id=26 kind=0 mission=2 target=3 size=70 held=0 slots=70 str=90 sea=123 air=0 airslots=0 goal=79 carriers=0
+finance,6164666,army.attack,id=27 kind=0 mission=2 target=3 size=9 held=0 slots=9 str=90 sea=123 air=0 airslots=0 goal=79 carriers=0 navy
+finance,6194420,column.refill,class=inf05_viking gold=134 iron=118
+finance,6195446,column.refill,class=inf05_viking gold=134 iron=83
+finance,6196472,column.refill,class=inf05_viking gold=134 iron=48
+finance,6315488,column.refill,class=inf05_viking gold=343 iron=222
+finance,6321644,column.refill,class=inf05_viking gold=343 iron=206
+finance,6322670,column.refill,class=inf05_viking gold=343 iron=171
+finance,6323696,column.refill,class=inf05_viking gold=343 iron=136
+finance,6324722,column.refill,class=inf05_viking gold=343 iron=101
+finance,6347294,fort.volley,"group=23 task=attack target=33558136 type=b_guard_tower_middle at=106,79 guns=4 escorts=21 range=910 reply=600 gun=16777856 origin=95,81 goal=122,71 hp=4657"
+finance,6443738,column.refill,class=inf05_viking gold=552 iron=275
+finance,6444764,column.refill,class=inf05_viking gold=552 iron=240
+finance,6445790,column.refill,class=inf05_viking gold=552 iron=205
+finance,6449894,column.refill,class=inf05_viking gold=552 iron=189
+finance,6450920,column.refill,class=inf05_viking gold=552 iron=154
+finance,6451946,column.refill,class=inf05_viking gold=552 iron=119
+finance,6467336,fort.volley,"group=23 task=attack target=33558170 type=b_guard_tower_middle at=106,70 guns=4 escorts=21 range=910 reply=600 gun=16777856 origin=99,79 goal=122,71 hp=4687"
+finance,6570962,column.refill,class=inf05_viking gold=480 iron=223
+finance,6577118,column.refill,class=inf05_viking gold=480 iron=207
+finance,6578144,column.refill,class=inf05_viking gold=480 iron=172
+finance,6579170,column.refill,class=inf05_viking gold=480 iron=137
+finance,6580196,column.refill,class=inf05_viking gold=480 iron=102
+finance,6581222,column.refill,class=inf05_viking gold=480 iron=67
+finance,6702290,column.refill,class=inf05_viking gold=541 iron=241
+finance,6703316,column.spare,id=26 have=24 add=6 guard=12 guns=4 left=13
+finance,6703316,army.release,id=26 filled=30 cancelled=46
+finance,6752564,fort.volley,"group=26 task=attack target=50334347 type=b_guard_tower_middle at=61,92 guns=4 escorts=22 range=910 reply=600 gun=16778449 origin=68,104 goal=61,92 hp=2914"
+finance,6957764,fort.volley,"group=26 task=attack target=50334339 type=b_guard_tower_middle at=52,83 guns=4 escorts=24 range=910 reply=600 gun=16778449 origin=59,94 goal=52,83 hp=3125"
+finance,7098326,fort.mix,crew=76 had=0 held=0 rams=0 want=6 changes=6 gun=gun_siege04_catapult foot=-
+finance,7098326,army.attack,id=38 kind=0 mission=2 target=2 size=76 held=0 slots=76 str=90 sea=42 air=0 airslots=0 goal=79 carriers=0
+finance,7098326,army.attack,id=39 kind=0 mission=2 target=2 size=3 held=0 slots=3 str=90 sea=42 air=0 airslots=0 goal=79 carriers=0 navy
+finance,7101404,column.refill,class=cav05_cataphract gold=1411 iron=946
+finance,7102430,column.refill,class=cav05_cataphract gold=1351 iron=946
+finance,7145522,column.refill,class=cav05_cataphract gold=1288 iron=905
+finance,7146548,column.refill,class=cav05_cataphract gold=1228 iron=905
+finance,7204004,column.refill,class=cav05_cataphract gold=1157 iron=967
+finance,7210160,column.refill,class=inf05_viking gold=1157 iron=970
+finance,7211186,column.refill,class=inf05_viking gold=1157 iron=935
+finance,7212212,column.refill,class=inf05_viking gold=1157 iron=900
+finance,7213238,column.refill,class=inf05_viking gold=1157 iron=884
+finance,7219394,column.refill,class=inf05_viking gold=1157 iron=849
+finance,7224524,column.refill,class=inf05_viking gold=1195 iron=814
+finance,7235810,column.refill,class=cav05_cataphract gold=1174 iron=814
+finance,7247096,column.refill,class=cav05_cataphract gold=1148 iron=819
+finance,7278902,column.refill,class=cav05_cataphract gold=1167 iron=838
+finance,7290188,column.refill,class=cav05_cataphract gold=1151 iron=857
+finance,7339436,column.refill,class=inf05_viking gold=1211 iron=993
+finance,7340462,column.refill,class=inf05_viking gold=1211 iron=977
+finance,7341488,column.refill,class=inf05_viking gold=1211 iron=942
+finance,7342514,column.refill,class=inf05_viking gold=1211 iron=907
+finance,7343540,column.refill,class=inf05_viking gold=1211 iron=872
+finance,7344566,column.refill,class=inf05_viking gold=1211 iron=837
+finance,7345592,column.refill,class=inf05_viking gold=1211 iron=802
+finance,7391762,column.refill,class=cav05_cataphract gold=1187 iron=821
+finance,7392788,column.refill,class=cav05_cataphract gold=1127 iron=821
+finance,7438958,column.refill,class=inf05_viking gold=1212 iron=919
+finance,7439984,column.refill,class=inf05_viking gold=1212 iron=884
+finance,7441010,column.refill,class=inf05_viking gold=1212 iron=849
+finance,7442036,column.refill,class=inf05_viking gold=1212 iron=833
+finance,7452296,column.refill,class=cav05_cataphract gold=1193 iron=833
+finance,7643132,column.refill,class=cav05_cataphract gold=1469 iron=1118
+finance,7644158,column.refill,class=cav05_cataphract gold=1409 iron=1118
+finance,7645184,column.refill,class=cav05_cataphract gold=1349 iron=1137
+together,3642112,epoch.advance,from=2 to=3 t=3642
+together,4339298,epoch,to=3
+together,4568210,epoch.advance,from=3 to=4 t=4568
+together,4600016,fort.mix,crew=49 had=0 held=0 rams=0 want=6 changes=6 gun=gun_siege04_catapult foot=-
+together,4600016,army.attack,id=18 kind=0 mission=2 target=2 size=49 held=0 slots=49 str=67 sea=171 air=0 airslots=0 goal=58 carriers=0
+together,4600016,army.attack,id=19 kind=0 mission=2 target=2 size=9 held=0 slots=9 str=67 sea=171 air=0 airslots=0 goal=58 carriers=0 navy
+together,4640030,army.substitute,from=arch04_chariot_archer to=inf04_phalanx gold=1094 iron=123 food=622 old=775 new=651
+together,4640030,column.reprice,from=arch04_chariot_archer to=inf04_phalanx open=43
+together,5605496,strategy.cancel,id=18 have=25 need=12 why=stalled
+together,5605496,fort.mix,crew=58 had=0 held=0 rams=0 want=6 changes=6 gun=gun_siege04_catapult foot=-
+together,5605496,army.attack,id=22 kind=0 mission=2 target=2 size=58 held=0 slots=58 str=79 sea=167 air=0 airslots=0 goal=69 carriers=0
+together,5605496,army.attack,id=23 kind=0 mission=2 target=2 size=11 held=0 slots=11 str=79 sea=167 air=0 airslots=0 goal=69 carriers=0 navy
+together,5744006,column.escort,id=22 have=25 add=1 march=30 guns=4 left=12
+together,5744006,column.spare,id=22 have=25 add=1 guard=12 guns=4 left=12
+together,5744006,army.release,id=22 filled=26 cancelled=33
+together,5824034,fort.volley,"group=22 task=attack target=33557297 type=b_guard_tower_bronze at=86,80 guns=4 escorts=21 range=700 reply=600 gun=16777859 origin=80,89 goal=86,75 hp=2625"
+together,5843870,epoch,to=4
+together,5879438,fort.volley,"group=22 task=attack target=33557075 type=b_guard_tower_bronze at=91,90 guns=4 escorts=22 range=700 reply=600 gun=16777859 origin=83,85 goal=86,75 hp=2625"
+together,5899958,epoch.advance,from=4 to=5 t=5899
+together,5900984,army.substitute,from=arch05_cross_bow to=inf04_phalanx gold=99 iron=162 food=6399 old=1749 new=1433
+together,6029234,fort.volley,"group=22 task=attack target=33557849 type=b_guard_tower_bronze at=97,83 guns=4 escorts=22 range=700 reply=600 gun=16777859 origin=84,87 goal=86,75 hp=2625"
+together,6048728,fort.volley,"group=22 task=attack target=33557086 type=b_guard_tower_bronze at=99,88 guns=4 escorts=22 range=700 reply=600 gun=16777859 origin=86,84 goal=86,75 hp=2625"
+together,6056936,fort.volley,"group=22 task=attack target=33557849 type=b_guard_tower_bronze at=97,83 guns=4 escorts=22 range=700 reply=600 gun=16777859 origin=88,84 goal=86,75 hp=2625"
+together,6067196,fort.volley,"group=22 task=attack target=33557938 type=b_guard_tower_middle at=97,83 guns=4 escorts=22 range=700 reply=600 gun=16777859 origin=90,83 goal=86,75 hp=4205"
+together,6230330,fort.volley,"group=22 task=attack target=33557940 type=b_guard_tower_middle at=99,88 guns=1 escorts=22 range=700 reply=600 gun=16777883 origin=93,84 goal=86,75 hp=4687"
+together,6593534,fort.volley,"group=22 task=attack target=33557951 type=b_guard_tower_middle at=102,87 guns=1 escorts=22 range=700 reply=600 gun=16777883 origin=93,84 goal=86,75 hp=4687"
+together,6652016,fort.mix,crew=46 had=0 held=0 rams=0 want=6 changes=6 gun=gun_siege04_catapult foot=-
+together,6652016,army.attack,id=31 kind=0 mission=2 target=3 size=46 held=0 slots=46 str=81 sea=345 air=0 airslots=0 goal=70 carriers=0
+together,6652016,army.attack,id=32 kind=0 mission=2 target=3 size=24 held=0 slots=24 str=81 sea=345 air=0 airslots=0 goal=70 carriers=0 navy
+together,6867476,column.escort,id=31 have=23 add=1 march=30 guns=4 left=12
+together,6867476,column.spare,id=31 have=23 add=1 guard=12 guns=4 left=12
+together,6867476,army.release,id=31 filled=24 cancelled=23
+together,6928010,fort.volley,"group=31 task=attack target=50334406 type=b_guard_tower_middle at=61,92 guns=4 escorts=19 range=700 reply=600 gun=16778259 origin=68,103 goal=61,92 hp=3125"
+together,7230680,fort.volley,"group=31 task=attack target=50334398 type=b_guard_tower_middle at=52,83 guns=3 escorts=19 range=700 reply=600 gun=16778392 origin=56,92 goal=52,83 hp=3125"
+together,7345307,epoch,to=5
+together,7355852,fort.volley,"group=31 task=attack target=50334405 type=b_guard_tower_middle at=51,78 guns=2 escorts=18 range=700 reply=600 gun=16778392 origin=54,86 goal=52,83 hp=3125"
+together,7410230,fort.volley,"group=31 task=attack target=50334405 type=b_guard_tower_middle at=51,78 guns=2 escorts=16 range=700 reply=600 gun=16778392 origin=58,85 goal=52,83 hp=3125"
+together,7413308,epoch.advance,from=5 to=6 t=7413
+together,7446140,fort.volley,"group=31 task=attack target=50334405 type=b_guard_tower_middle at=51,78 guns=2 escorts=11 range=700 reply=600 gun=16778392 origin=58,85 goal=52,83 hp=3125"
+together,7482050,fort.volley,"group=31 task=attack target=50334405 type=b_guard_tower_middle at=51,78 guns=2 escorts=8 range=700 reply=600 gun=16778392 origin=58,85 goal=52,83 hp=3125"
+together,7508726,fort.mix,crew=63 had=0 held=0 rams=0 want=6 changes=6 gun=gun_siege04_catapult foot=-
+together,7508726,army.attack,id=38 kind=0 mission=2 target=2 size=63 held=0 slots=63 str=87 sea=165 air=0 airslots=0 goal=75 carriers=0
+together,7508726,army.attack,id=39 kind=0 mission=2 target=2 size=12 held=0 slots=12 str=87 sea=165 air=0 airslots=0 goal=75 carriers=0 navy
+together,8028908,fort.volley,"group=31 task=attack target=50338692 type=b_guard_tower_imperial at=42,85 guns=1 escorts=7 range=800 reply=700 gun=16779064 origin=50,90 goal=52,83 hp=4625"

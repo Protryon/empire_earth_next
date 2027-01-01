@@ -1,0 +1,49 @@
+policy,ms,seat,event,detail
+current,3310465,2,tower.outpost,"id=33556429 mine=461 site=91,90 workers=4 covered=0"
+current,3448992,2,tower.built,id=33556429 type=b_guard_tower_copper
+current,3601422,2,combat,hit source=33556429 victim=16777626 owner=1 x=92 y=94 hp=65
+current,3601422,1,next,next.death unit=citizen x=92 y=94 d=24 epoch=2 killer=2:b_guard_tower_copper:t kd=4 doing=gold now=gold hit=0 inc=6 inc_ms=0 foes=1/147900 animals=0 own=0 guard=18:inf03_maceman:16777645 tower=8 drop=11 id=16777626
+current,3601649,1,tower.mine,"id=381 tower=91,90"
+current,3604998,2,combat,hit source=33556429 victim=16777242 owner=1 x=90 y=94 hp=65
+current,3604998,1,next,next.death unit=citizen x=90 y=94 d=23 epoch=2 killer=2:b_guard_tower_copper:t kd=4 doing=move now=move hit=0 inc=6 inc_ms=3576 foes=1/147900 animals=0 own=0 guard=18:inf03_maceman:16777645 tower=8 drop=11 id=16777242
+current,3609424,1,tower.skip,"kind=iron site=1 from=80,115 to=91,87 tower=91,90"
+price,3310465,2,tower.outpost,"id=33556429 mine=461 site=91,90 workers=4 covered=0"
+price,3448992,2,tower.built,id=33556429 type=b_guard_tower_copper
+price,3601422,2,combat,hit source=33556429 victim=16777626 owner=1 x=92 y=94 hp=65
+price,3601422,1,next,next.death unit=citizen x=92 y=94 d=24 epoch=2 killer=2:b_guard_tower_copper:t kd=4 doing=gold now=gold hit=0 inc=6 inc_ms=0 foes=1/147900 animals=0 own=0 guard=18:inf03_maceman:16777645 tower=8 drop=11 id=16777626
+price,3601649,1,tower.mine,"id=381 tower=91,90"
+price,3604998,2,combat,hit source=33556429 victim=16777242 owner=1 x=90 y=94 hp=65
+price,3604998,1,next,next.death unit=citizen x=90 y=94 d=23 epoch=2 killer=2:b_guard_tower_copper:t kd=4 doing=move now=move hit=0 inc=6 inc_ms=3576 foes=1/147900 animals=0 own=0 guard=18:inf03_maceman:16777645 tower=8 drop=11 id=16777242
+price,3609424,1,tower.skip,"kind=iron site=1 from=80,115 to=91,87 tower=91,90"
+ready,3310465,2,tower.outpost,"id=33556429 mine=461 site=91,90 workers=4 covered=0"
+ready,3448992,2,tower.built,id=33556429 type=b_guard_tower_copper
+ready,3601422,2,combat,hit source=33556429 victim=16777626 owner=1 x=92 y=94 hp=65
+ready,3601422,1,next,next.death unit=citizen x=92 y=94 d=24 epoch=2 killer=2:b_guard_tower_copper:t kd=4 doing=gold now=gold hit=0 inc=6 inc_ms=0 foes=1/147900 animals=0 own=0 guard=18:inf03_maceman:16777645 tower=8 drop=11 id=16777626
+ready,3601649,1,tower.mine,"id=381 tower=91,90"
+ready,3604998,2,combat,hit source=33556429 victim=16777242 owner=1 x=90 y=94 hp=65
+ready,3604998,1,next,next.death unit=citizen x=90 y=94 d=23 epoch=2 killer=2:b_guard_tower_copper:t kd=4 doing=move now=move hit=0 inc=6 inc_ms=3576 foes=1/147900 animals=0 own=0 guard=18:inf03_maceman:16777645 tower=8 drop=11 id=16777242
+ready,3609424,1,tower.skip,"kind=iron site=1 from=80,115 to=91,87 tower=91,90"
+advance,3310465,2,tower.outpost,"id=33556429 mine=461 site=91,90 workers=4 covered=0"
+advance,3448992,2,tower.built,id=33556429 type=b_guard_tower_copper
+advance,3601422,2,combat,hit source=33556429 victim=16777626 owner=1 x=92 y=94 hp=65
+advance,3601422,1,next,next.death unit=citizen x=92 y=94 d=24 epoch=2 killer=2:b_guard_tower_copper:t kd=4 doing=gold now=gold hit=0 inc=6 inc_ms=0 foes=1/147900 animals=0 own=0 guard=18:inf03_maceman:16777645 tower=8 drop=11 id=16777626
+advance,3601649,1,tower.mine,"id=381 tower=91,90"
+advance,3604998,2,combat,hit source=33556429 victim=16777242 owner=1 x=90 y=94 hp=65
+advance,3604998,1,next,next.death unit=citizen x=90 y=94 d=23 epoch=2 killer=2:b_guard_tower_copper:t kd=4 doing=move now=move hit=0 inc=6 inc_ms=3576 foes=1/147900 animals=0 own=0 guard=18:inf03_maceman:16777645 tower=8 drop=11 id=16777242
+advance,3609424,1,tower.skip,"kind=iron site=1 from=80,115 to=91,87 tower=91,90"
+finance,3310465,2,tower.outpost,"id=33556429 mine=461 site=91,90 workers=4 covered=0"
+finance,3448992,2,tower.built,id=33556429 type=b_guard_tower_copper
+finance,3601422,2,combat,hit source=33556429 victim=16777626 owner=1 x=92 y=94 hp=65
+finance,3601422,1,next,next.death unit=citizen x=92 y=94 d=24 epoch=2 killer=2:b_guard_tower_copper:t kd=4 doing=gold now=gold hit=0 inc=6 inc_ms=0 foes=1/147900 animals=0 own=0 guard=18:inf03_maceman:16777645 tower=8 drop=11 id=16777626
+finance,3601649,1,tower.mine,"id=381 tower=91,90"
+finance,3604998,2,combat,hit source=33556429 victim=16777242 owner=1 x=90 y=94 hp=65
+finance,3604998,1,next,next.death unit=citizen x=90 y=94 d=23 epoch=2 killer=2:b_guard_tower_copper:t kd=4 doing=move now=move hit=0 inc=6 inc_ms=3576 foes=1/147900 animals=0 own=0 guard=18:inf03_maceman:16777645 tower=8 drop=11 id=16777242
+finance,3609424,1,tower.skip,"kind=iron site=1 from=80,115 to=91,87 tower=91,90"
+together,3310465,2,tower.outpost,"id=33556429 mine=461 site=91,90 workers=4 covered=0"
+together,3448992,2,tower.built,id=33556429 type=b_guard_tower_copper
+together,3601422,2,combat,hit source=33556429 victim=16777626 owner=1 x=92 y=94 hp=65
+together,3601422,1,next,next.death unit=citizen x=92 y=94 d=24 epoch=2 killer=2:b_guard_tower_copper:t kd=4 doing=gold now=gold hit=0 inc=6 inc_ms=0 foes=1/147900 animals=0 own=0 guard=18:inf03_maceman:16777645 tower=8 drop=11 id=16777626
+together,3601649,1,tower.mine,"id=381 tower=91,90"
+together,3604998,2,combat,hit source=33556429 victim=16777242 owner=1 x=90 y=94 hp=65
+together,3604998,1,next,next.death unit=citizen x=90 y=94 d=23 epoch=2 killer=2:b_guard_tower_copper:t kd=4 doing=move now=move hit=0 inc=6 inc_ms=3576 foes=1/147900 animals=0 own=0 guard=18:inf03_maceman:16777645 tower=8 drop=11 id=16777242
+together,3609424,1,tower.skip,"kind=iron site=1 from=80,115 to=91,87 tower=91,90"

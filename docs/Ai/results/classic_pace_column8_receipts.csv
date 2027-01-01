@@ -1,0 +1,52 @@
+policy,ms,event,details,last_single_gather
+together,7597988,gather,next next.cmd gather n=1 a=383 b=0 ids=710c5b8c first=16777217 result=ok reason=none,
+together,7597988,gather,next next.cmd gather n=1 a=383 b=0 ids=850fa108 first=16777757 result=ok reason=none,
+together,7597988,gather,next next.cmd gather n=1 a=383 b=0 ids=e70b824e first=16777471 result=ok reason=none,
+together,7597988,gather,next next.cmd gather n=1 a=383 b=0 ids=e209e76f first=16777712 result=ok reason=none,
+together,7608248,gather,next next.cmd gather n=1 a=383 b=0 ids=170a3ade first=16777647 result=ok reason=none,
+together,7608248,gather,next next.cmd gather n=1 a=383 b=0 ids=430f3922 first=16777811 result=ok reason=none,
+together,7608248,gather,next next.cmd gather n=1 a=463 b=0 ids=9f0ca3f6 first=16777271 result=ok reason=none,
+together,7616456,build,next next.cmd build n=1 a=35 b=16779076 ids=e209e76f first=16777712 result=ok reason=none,
+together,7616456,settlement.order,"settlement.order resource=gold x=57 y=95 patch=56,95 workers=5",
+together,7618508,gather,next next.cmd gather n=1 a=463 b=0 ids=3a0f2af7 first=16777800 result=ok reason=none,
+together,7618508,gather,next next.cmd gather n=1 a=463 b=0 ids=300f1b39 first=16777798 result=ok reason=none,
+together,7618508,gather,next next.cmd gather n=1 a=463 b=0 ids=2d0f1680 first=16777797 result=ok reason=none,
+together,7618508,build,next next.cmd build n=1 a=463 b=16779077 ids=910fb3ec first=16777761 result=ok reason=none,
+together,7618508,tower.outpost,"tower.outpost id=16779077 mine=383 site=56,92 workers=5 covered=0",
+together,7628768,gather,next next.cmd gather n=1 a=463 b=0 ids=330f1ff2 first=16777795 result=ok reason=none,
+together,7628768,gather,next next.cmd gather n=1 a=383 b=0 ids=9a0c9c17 first=16777256 result=ok reason=none,
+together,7628768,gather,next next.cmd gather n=1 a=463 b=0 ids=960c95cb first=16777260 result=ok reason=none,
+together,7731368,gather,next next.cmd gather n=1 a=463 b=0 ids=740acd45 first=16777474 result=ok reason=none,
+together,7799084,tower.built,tower.built id=16779077 type=b_guard_tower_middle,
+together,7805012,deposit,- deposit unit=16777757 cls=32 res=5 carried=15 amount=19 bonus=0.250 store=16779076 t=7805012,383
+together,7809971,deposit,- deposit unit=16777471 cls=480 res=5 carried=15 amount=19 bonus=0.250 store=16779076 t=7809971,383
+together,7817780,deposit,- deposit unit=16777647 cls=480 res=5 carried=15 amount=19 bonus=0.250 store=16779076 t=7817780,383
+together,7826786,deposit,- deposit unit=16777797 cls=32 res=6 carried=15 amount=15 bonus=0.000 store=16779076 t=7826786,463
+together,7832144,deposit,- deposit unit=16777260 cls=480 res=6 carried=15 amount=15 bonus=0.000 store=16779076 t=7832144,463
+together,7833113,deposit,- deposit unit=16777798 cls=32 res=6 carried=15 amount=15 bonus=0.000 store=16779076 t=7833113,463
+together,7833284,deposit,- deposit unit=16777256 cls=32 res=5 carried=15 amount=19 bonus=0.250 store=16779076 t=7833284,383
+together,7834652,deposit,- deposit unit=16777811 cls=480 res=5 carried=15 amount=19 bonus=0.250 store=16779076 t=7834652,383
+together,7838414,deposit,- deposit unit=16777795 cls=480 res=6 carried=15 amount=15 bonus=0.000 store=16779076 t=7838414,463
+together,7841435,deposit,- deposit unit=16777800 cls=480 res=6 carried=15 amount=15 bonus=0.000 store=16779076 t=7841435,463
+together,7889486,deposit,- deposit unit=16777474 cls=480 res=6 carried=15 amount=15 bonus=0.000 store=16779076 t=7889486,463
+together,7914452,deposit,- deposit unit=16777757 cls=32 res=5 carried=15 amount=19 bonus=0.250 store=16779076 t=7914452,383
+together,7919411,deposit,- deposit unit=16777471 cls=480 res=5 carried=15 amount=19 bonus=0.250 store=16779076 t=7919411,383
+together,7927220,deposit,- deposit unit=16777647 cls=480 res=5 carried=15 amount=19 bonus=0.250 store=16779076 t=7927220,383
+together,7942724,deposit,- deposit unit=16777256 cls=32 res=5 carried=15 amount=19 bonus=0.250 store=16779076 t=7942724,383
+together,7944092,deposit,- deposit unit=16777811 cls=480 res=5 carried=15 amount=19 bonus=0.250 store=16779076 t=7944092,383
+together,7953269,deposit,- deposit unit=16777797 cls=32 res=6 carried=15 amount=15 bonus=0.000 store=16779076 t=7953269,463
+together,7959710,deposit,- deposit unit=16777260 cls=480 res=6 carried=15 amount=15 bonus=0.000 store=16779076 t=7959710,463
+together,7960394,deposit,- deposit unit=16777798 cls=32 res=6 carried=15 amount=15 bonus=0.000 store=16779076 t=7960394,463
+together,7968488,deposit,- deposit unit=16777795 cls=480 res=6 carried=15 amount=15 bonus=0.000 store=16779076 t=7968488,463
+together,7971737,deposit,- deposit unit=16777800 cls=480 res=6 carried=15 amount=15 bonus=0.000 store=16779076 t=7971737,463
+together,8017622,deposit,- deposit unit=16777474 cls=480 res=6 carried=15 amount=15 bonus=0.000 store=16779076 t=8017622,463
+together,8023892,deposit,- deposit unit=16777757 cls=32 res=5 carried=15 amount=19 bonus=0.250 store=16779076 t=8023892,383
+together,8028851,deposit,- deposit unit=16777471 cls=480 res=5 carried=15 amount=19 bonus=0.250 store=16779076 t=8028851,383
+together,8036660,deposit,- deposit unit=16777647 cls=480 res=5 carried=15 amount=19 bonus=0.250 store=16779076 t=8036660,383
+together,8052164,deposit,- deposit unit=16777256 cls=32 res=5 carried=15 amount=19 bonus=0.250 store=16779076 t=8052164,383
+together,8053532,deposit,- deposit unit=16777811 cls=480 res=5 carried=15 amount=19 bonus=0.250 store=16779076 t=8053532,383
+together,8079752,deposit,- deposit unit=16777797 cls=32 res=6 carried=15 amount=15 bonus=0.000 store=16779076 t=8079752,463
+together,8086763,deposit,- deposit unit=16777260 cls=480 res=6 carried=15 amount=15 bonus=0.000 store=16779076 t=8086763,463
+together,8087732,deposit,- deposit unit=16777798 cls=32 res=6 carried=15 amount=15 bonus=0.000 store=16779076 t=8087732,463
+together,8096225,deposit,- deposit unit=16777795 cls=480 res=6 carried=15 amount=15 bonus=0.000 store=16779076 t=8096225,463
+together,8099987,deposit,- deposit unit=16777800 cls=480 res=6 carried=15 amount=15 bonus=0.000 store=16779076 t=8099987,463

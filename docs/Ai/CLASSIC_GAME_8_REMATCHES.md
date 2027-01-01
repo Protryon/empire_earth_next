@@ -152,3 +152,7 @@ subsequent random draws intertwined.
 
 The [food and Copper comparison](CLASSIC_GAME_8_FOOD.md) separates
 collection on land, fishing, citizen losses and the wait for farms.
+
+A [later rematch of the same opening](CLASSIC_GAME_8_COLUMNS.md) follows
+Blue's catapults and escorts through two attacks, the capture of a mine
+and deliveries to a new settlement.

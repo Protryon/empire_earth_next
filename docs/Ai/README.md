@@ -160,6 +160,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Compare idle workers and surplus cutters for new jobs](CLASSIC_CUTTER_ORDER.md).
 * [Compare what the army and the next age cost together](CLASSIC_TRAINING_FORECAST.md).
 * [Pay for Musketeers and Grenadiers while the next age is pending](CLASSIC_GUN_UPGRADES.md).
+* [Trace a Game 8 assault from recruiting escorts to using captured metal](CLASSIC_GAME_8_COLUMNS.md).
 * [Choose a safer second dock while keeping a lone producer working](CLASSIC_DOCK_CHOICE.md).
 * [Keep the route warning while a hostile tower is still on the map](CLASSIC_KNOWN_TOWERS.md).
 * [Replace the missing age credit after losing a building site](CLASSIC_AGE_REQUIREMENTS.md).
