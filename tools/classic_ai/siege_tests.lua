@@ -747,6 +747,54 @@ do
     assert(not G.committed[1] and not g.gun_cover)
 end
 
+-- Two guns may need cover together, or while one is still moving.
+-- Keep one intercept order and release each gun on its own arrival.
+for _, delay in ipairs({0, 1000}) do
+    reset()
+    local first, second = army[1], army[4]
+    second.type, second.range, second.x, second.y = first.type, first.range, 10, 17
+    army[2].x, army[5].x, army[5].y = 8, 8, 17
+    enemy(25, 11, "soldier", "cav03_horseman", 60)
+    enemy(26, 11, "soldier", "cav03_horseman", 60).y = 17
+    view.guard_hits = {[1]=25, [4]=delay == 0 and 26 or nil}
+    S.escort(g, army, mem, {}, view)
+    assert(orders[1].target == 6 and orders[1].y == 10)
+    assert(orders[2].target == 25 and g.rescue.gun == 1)
+    first.action, first.tx, first.ty = "move", 6, 10
+    if delay > 0 then
+        assert(not orders[4])
+        next_step(delay)
+        view.guard_hits = {[4]=26}
+        S.escort(g, army, mem, {}, view)
+        assert(not orders[1] and g.rescue.gun == 4)
+    end
+    assert(orders[4].target == 6 and orders[4].y == 17)
+    assert(G.committed[1] and G.committed[4])
+    second.action, second.tx, second.ty = "move", 6, 17
+    next_step(1000)
+    S.escort(g, army, mem, {}, view)
+    assert(G.committed[1] and G.committed[4] and not orders[1] and not orders[4])
+    first.x = first.tx
+    next_step(1000)
+    S.escort(g, army, mem, {}, view)
+    assert(not G.committed[1] and G.committed[4] and not orders[4])
+    second.x = second.tx
+    next_step(1000)
+    S.escort(g, army, mem, {}, view)
+    assert(not G.committed[4] and not g.gun_cover)
+end
+
+-- A running game may still have the previous single-gun record.
+reset()
+g.gun_cover = {task=g.task, gx=g.x, gy=g.y, gun=1, x=6, y=10}
+army[1].action, army[1].tx, army[1].ty = "move", 6, 10
+S.escort(g, army, mem, {}, view)
+assert(G.committed[1] and not orders[1])
+next_step(1000)
+army[1].tx = 19
+S.escort(g, army, mem, {}, view)
+assert(not G.committed[1] and not g.gun_cover)
+
 -- Keep the intercept if a gun cannot move. The screen must be
 -- behind the gun, accessible and safe from other visible weapons.
 for _, check in ipairs({"range", "archer", "tower", "path", "fog", "ahead", "rejected", "unarmed"}) do
