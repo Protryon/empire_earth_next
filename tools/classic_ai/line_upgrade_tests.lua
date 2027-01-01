@@ -315,4 +315,51 @@ for _, reason in ipairs({"small","food","iron","stock","late","early","other","m
     run()
     assert(#paid == 0 and R.state(memory).needs.food == 0, reason)
 end
+
+-- A paid conversion upgrades the whole line on the field. Test the
+-- gold hold separately from actual stock, farm reserves and admission.
+local function archers(age)
+    local dark = age == ERA.dark
+    local from = dark and "arch03_simple_bowman" or "arch05_composite_bow"
+    local to = dark and "arch05_composite_bow" or "arch06_long_bow"
+    local id = dark and 5080 or 6080
+    guns(age, from, to, id, 65)
+    own[from][4] = 104
+    tree.byId[id].cost = {wood=65, gold=65}
+    view.stock.wood, view.stock.gold = 65, 65
+    memory.dispatch = {time=view.time, alert=view.time+60000}
+    reserve = {gold=3000}
+    return from, id
+end
+for _, age in ipairs({ERA.dark, ERA.middle}) do
+    local _, id = archers(age)
+    refused = true
+    run()
+    assert(#paid==0 and R.state(memory).needs.gold==0)
+    refused = false
+    run(5000)
+    run(5000)
+    assert(#paid==1 and paid[1]==id)
+    assert(R.state(memory).needs.gold==65 and R.state(memory).needs.wood==65)
+end
+for _, reason in ipairs({"three","quiet","expired","gold","wood","producer","queued","farm",
+        "disabled","island","deathmatch","planets","normal","other","earlier","later"}) do
+    local from, id = archers(ERA.dark)
+    if reason=="three" then own[from][4]=nil
+    elseif reason=="quiet" then memory.dispatch=nil
+    elseif reason=="expired" then memory.dispatch.alert=memory.dispatch.time
+    elseif reason=="gold" then view.stock.gold=64
+    elseif reason=="wood" then view.stock.wood=64
+    elseif reason=="producer" then own.producer=nil
+    elseif reason=="queued" then rs.ids[ERA.dark+1]={id}
+    elseif reason=="farm" then view.irrigation_cost={wood=65}
+    elseif reason=="disabled" then denied[id]=true
+    elseif reason=="normal" then memory.t.personality.demand_split=false
+    elseif reason=="other" then tree.byId[id].conversions[1].to="ship"
+    elseif reason=="earlier" then view.era=ERA.bronze
+    elseif reason=="later" then view.era=ERA.renaissance
+    else memory.t[reason]=true end
+    run()
+    assert(#paid==0 and R.state(memory).needs.gold==0, reason)
+end
 print("Paid line upgrade tests passed")

@@ -4212,8 +4212,27 @@ local function middle_conversion(view, memory, t, why)
     return false
 end
 
+-- Four archers already in the fight can benefit from one purchase.
+-- Only the gold saved for the next age can yield to this line order.
+local function protect_bows(view, memory, t)
+    if not t.conversions or (view.era ~= ERA.dark and view.era ~= ERA.middle)
+            or not U.hire_for_jobs(memory) or not D.home_under_attack(memory) then return false end
+    for _, pair in ipairs(t.conversions) do
+        if pair.to == "arch05_composite_bow" or pair.to == "arch06_long_bow" then
+            local count = #R.of_type(pair.from)
+            if count >= 4 then
+                print(string.format("classic_lua bow.convert tech=%d have=%d gold=%d need=%d",
+                    t.id, count, view.stock.gold, t.cost.gold or 0))
+                return true
+            end
+        end
+    end
+    return false
+end
+
 local function research_budget(view, memory, t, epoch, investment)
     local ok, why = P.can_afford(view, memory, t.cost or {}, 1, nil, epoch)
+    if investment and why == "reserve_gold" and protect_bows(view, memory, t) then return true end
     if not ok and investment and middle_conversion(view, memory, t, why) then return true end
     if investment and (why == "reserve_iron" or why == "reserve_food")
             and upgrades_guns(view, memory, t) then return true end
