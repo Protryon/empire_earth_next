@@ -1366,7 +1366,10 @@ local function find_shore_site(view, memory, class)
                 end
             end
             asked = asked + 1
-            if asked >= 48 then
+            -- A single coast can require a route check for every
+            -- available builder at each site. Leave room for the
+            -- rest of the turn and keep any usable fallback below.
+            if asked >= 48 or require("lib.groups").over_share(780) then
                 break
             end
         end

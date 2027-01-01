@@ -342,3 +342,31 @@ both players patched. All three remained open at minute 300.
 Keep [these seven replays](results/classic_pace_turn_training_60419.csv)
 separate from the original bow comparison. The changed instruction
 budget alone can change the order of subsequent commands.
+
+## The long coast on 60920
+
+In the first switched seat of the army recall comparison, the previous
+policy exhausted its two million Lua instructions at 11,884,616 ms
+while checking which builder could reach a port. There were 28 workers
+on one land mass. A diagnostic replay reported 1,214,302 instructions
+used by the turn at the first placeable site (33,36) and 1,997,682 by
+the 41st (44,32). All 41 failed. These counts include observation.
+That replay ends early and is excluded from the full comparisons.
+
+The training site limit alone left the error in place. So did an early
+rejection when all builders shared a danger. In `7df5557970`, after
+considering a placeable shore, stop looking for a better one if the
+**whole turn** has used over 78% of its budget. The 48-site limit
+still applies. Keep any usable fallback. A turn that starts with fewer
+commitments may search farther. This leaves room for other decisions
+on this map. A single expensive check can still cross the threshold.
+
+First apply the change to the affected script alone. Then apply it to
+both scripts and repeat all three games. All four replays completed
+without AI errors. With both updated, all 47,527 state checks,
+78,173 commands and 2,710 samples matched the original games through
+the end. Player two won all three before and after. Keep these
+[seven diagnostics and replays](results/classic_pace_turn_coast_60920.csv)
+separate from the interrupted map's original result. Tests cover the
+exact threshold, one instruction over it, a usable narrow fallback
+and the next turn's fresh search.
