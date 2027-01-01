@@ -141,4 +141,30 @@ function R.travel_clear(_, w) return w.id == 20 end
 R.begin_step(view)
 assert(B.find_site(view,m,T.C.navy_yard) == 480)
 
+-- On a Modern deathmatch island, a legal shallow site can trap
+-- a large ship. Score only charted water and keep all ordinary
+-- reach, safety and turn limits in force.
+view.era = require("lib.era").atomic_modern
+workers = {{id=20, x=1, y=10, action="idle"}}
+sites, shore = {{10,20},{20,20},{30,20}}, {[10]=1,[20]=1,[30]=1}
+ai.tile = function(x)
+    if x >= 39 then return {} end
+    if x < 9 then return {sea=0,terrain=1} end
+    return {sea=1, terrain=x < 18 and 10 or 1}
+end
+assert(B.water_room(10,20)==16 and B.water_room(20,20)==32)
+assert(B.water_room(40,20)==0 and B.water_room(1,20)==0)
+local function yard(island, deathmatch)
+    R.begin_step(view)
+    return B.find_site(view, {t={epoch_count=1, island=island, deathmatch=deathmatch}}, T.C.navy_yard)
+end
+assert(yard(true,true)==20, "use the nearest open yard")
+assert(yard(false,true)==10 and yard(true,false)==10, "leave ordinary coasts alone")
+local can_place = ai.can_place
+ai.can_place = function(_,x) return x==10 end
+assert(yard(true,true)==10, "retain a constrained yard when nothing else fits")
+ai.can_place = can_place
+ai.used = function() return 1560001, 2000000 end
+assert(yard(true,true)==10, "keep the best site so far when the search runs out of time")
+ai.used = nil
 print("Classic shore builder choice ok")

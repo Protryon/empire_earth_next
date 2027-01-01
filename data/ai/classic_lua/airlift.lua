@@ -68,9 +68,15 @@ local function ashore(f)
     local arrived = {}
     for _, id in ipairs(f.ids) do
         local u = ai.unit(id)
-        if u and u.player == ai.me() and not u.inside
-                and N.same_island(u.x, u.y, f.zone.x, f.zone.y) then
-            arrived[#arrived+1] = id
+        if u and u.player == ai.me() and not u.inside then
+            -- Early arrivals can move onto a coastal tile where the
+            -- land route no longer resolves while the last craft lands.
+            -- Keep their confirmed arrival for this flight only.
+            if f.ashore and f.ashore[id] or N.same_island(u.x, u.y, f.zone.x, f.zone.y) then
+                f.ashore = f.ashore or {}
+                f.ashore[id] = true
+                arrived[#arrived+1] = id
+            end
         end
     end
     return arrived

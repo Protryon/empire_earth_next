@@ -953,7 +953,7 @@ end
 -- needs. Combine small groups only if they share an objective.
 function M.assemble_crossing(view, memory)
     if not (memory.t and memory.t.island and memory.t.deathmatch) or view.era < ERA.atomic_modern then return end
-    if view.deferred then M.report_yards() end
+    if view.time and view.time % 30000 < 1000 then M.report_yards() end
     view.embark = false
     if not memory.army then return end
     local active

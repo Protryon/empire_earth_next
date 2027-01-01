@@ -78,9 +78,24 @@ now=now+2000
 assert(not A.step(flight,"go") and #calls.drop==3 and calls.drop[3].id==81)
 units[3].inside,units[3].x,units[81].cargo=nil,55,0
 assert(not A.step(flight,"go") and calls.move[81].x==14 and not calls.move[80])
+-- Unit 1 landed and moved before the second aircraft was empty.
+-- Its current tile has no land path. Unit 2 never reached the island.
+units[1].x=43
 units[2].inside,units[2].x,units[80].cargo=nil,43,0
 local result, ids = A.step(flight,"go")
 assert(result=="landed" and table.concat(ids,",")=="1,3" and calls.move[80].x==14)
+
+-- A confirmed arrival that dies before the last transport lands
+-- must never be handed back to the land army.
+flight=board()
+A.step(flight,"go")
+units[1].inside,units[1].x,units[80].cargo=nil,54,1
+assert(not A.step(flight,"go") and calls.move[1])
+units[1]=nil
+units[2].inside,units[2].x,units[80].cargo=nil,54,0
+units[3].inside,units[3].x,units[81].cargo=nil,55,0
+result,ids=A.step(flight,"go")
+assert(result=="landed" and table.concat(ids,",")=="2,3")
 
 -- Abort in flight. Reserve the aircraft until everyone is out.
 flight=board()
