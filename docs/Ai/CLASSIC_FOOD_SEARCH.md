@@ -279,3 +279,45 @@ naval rules in testing.
 [Docks and naval orders](results/classic_pace_forage_blue_ships.csv) ·
 [Spending during the reserve](results/classic_pace_forage_blue_gaps.csv) ·
 [Order and world checks](results/classic_pace_forage_blue_branches.csv)
+
+## All nine pairs of opposing civilizations
+
+Finish the two-policy comparison above with every pairing in
+the [starting bonus test](CLASSIC_GAME_8_REMATCHES.md). Blue keeps
+the player's seven upgrades. H means that set, B means Byzantine
+Rome and Y means Carthage. Read the code as Blue, Red, Yellow.
+All three towns use ordinary sight, real garrisons and normal
+prices. All 18 games reached minute 90. They share one map.
+
+| Measure for Blue | Previous mean | New mean | Median paired change | Higher / lower |
+| --- | ---: | ---: | ---: | ---: |
+| Stone, minutes | 20.06 | 20.24 | +0.14 | 6 / 2 |
+| Copper, minutes | 54.04 | 52.76 | −2.62 | 2 / 7 |
+| Bronze, minutes capped at 90 | 81.97 | 76.65 | −6.41 | 1 / 8 |
+| Land workers at 80 | 124.4 | 131.2 | +15 | 5 / 4 |
+| Army at 80 | 16.2 | 25.1 | +8 | 6 / 3 |
+| Metal deposited by 80 | 9,441 | 10,505 | +1,737 | 6 / 3 |
+| Citizens killed by enemies by 80 | 45.9 | 29.0 | −14 | 3 / 6 |
+| Fish deposited by 90 | 5,587 | 5,296 | −200 | 4 / 5 |
+| Fishing boats sunk by 90 | 5.7 | 11.7 | +2 | 5 / 3 |
+
+**HBY was the only pairing in which the new opening failed to
+reach Bronze by 90.** It accounted for 52 of the 54 additional
+boat deaths. The other eight went from 51 to 53 losses in
+total, delivered 44,260 then 45,110 fish and reached Bronze
+6.23 minutes sooner on average. The cap understates the delay
+on HBY. The time saved on the other eight is measured at actual
+arrival. Count ties separately from the higher and lower columns.
+
+Keep the opening. Test the first armed boat under pressure and
+track how many replacements die before delivering food. The same
+opening with a different opposing civilization can face a different
+naval fight. This comparison holds the map fixed and cannot
+measure how common that fight is across new maps.
+
+[Age arrivals](results/classic_pace_blue_food_grid_ages.csv) ·
+[First changed orders](results/classic_pace_blue_food_grid_commands.csv) ·
+[Copper payment](results/classic_pace_blue_food_grid_funding.csv) ·
+[Town samples](results/classic_pace_blue_food_grid_economy.csv) ·
+[Fish and ships](results/classic_pace_blue_food_grid_water.csv) ·
+[Individual fishing boat losses](results/classic_pace_blue_food_grid_loss.csv)
