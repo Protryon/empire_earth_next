@@ -56,13 +56,16 @@ impl HotKeyHost for Shortcut<'_> {
     fn alarm(&mut self) {
         hot_keys::play_alarm(&mut Ffi);
     }
-    fn units(&mut self, aircraft: bool, sim_world: &ee_sim::World) -> Vec<EeScreensHotKeyUnit> {
+    fn idle_walk<R>(&mut self, step: impl FnOnce(&mut ee_hud::cycle::Walk) -> R) -> R {
+        step(&mut self.owner.idle_walk.lock())
+    }
+    fn units(&mut self, distances: bool, sim_world: &ee_sim::World) -> Vec<EeScreensHotKeyUnit> {
         let begun = crate::ui_host::sgvw::begin();
         let target =
-            if aircraft { crate::ui_host::screens_more_calls::hot_key_target(&mut Ffi, sim_world) } else { [0.; 2] };
-        let out = crate::hud::hud_views::hot_key_units(aircraft, target, &mut self.complexes, sim_world);
+            if distances { crate::ui_host::screens_more_calls::hot_key_target(&mut Ffi, sim_world) } else { [0.; 2] };
+        let out = crate::hud::hud_views::hot_key_units(distances, target, &mut self.complexes, sim_world);
         if let Some(g) = begun {
-            crate::ui_host::sgvw::record(g, &format!("HK {} {out:?}", aircraft as u32));
+            crate::ui_host::sgvw::record(g, &format!("HK {} {out:?}", distances as u32));
         }
         out
     }

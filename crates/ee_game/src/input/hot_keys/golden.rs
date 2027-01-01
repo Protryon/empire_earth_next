@@ -49,6 +49,7 @@ struct World {
     alarm: bool,
     units: Vec<Unit>,
     following: bool,
+    walk: ee_hud::cycle::Walk,
 }
 
 impl World {
@@ -99,9 +100,12 @@ impl HotKeyHost for World {
         self.line("  minimaprefresh".into());
         self.following = false;
     }
-    fn units(&mut self, aircraft: bool, _sim_world: &ee_sim::World) -> Vec<EeScreensHotKeyUnit> {
+    fn idle_walk<R>(&mut self, step: impl FnOnce(&mut ee_hud::cycle::Walk) -> R) -> R {
+        step(&mut self.walk)
+    }
+    fn units(&mut self, distances: bool, _sim_world: &ee_sim::World) -> Vec<EeScreensHotKeyUnit> {
         let (mut tx, mut ty) = (f32::from_bits(self.target.0), f32::from_bits(self.target.1));
-        if aircraft {
+        if distances {
             self.line(format!("  locationat {:08x} {:08x} 1 -> {}", self.center.0, self.center.1, self.on_map as i32));
             if !self.on_map {
                 self.line("  tileat".into());
@@ -143,7 +147,7 @@ impl HotKeyHost for World {
                 r.c_ammo = c.ammo;
                 r.c_type = c.unit_type;
                 r.c_max_hit_points = c.max_hp;
-                if aircraft {
+                if distances {
                     let at = if c.container >= 0 { us[c.container as usize].at } else { c.at };
                     let dx = f32::from_bits(at[0]) - tx;
                     let dy = f32::from_bits(at[1]) - ty;
@@ -226,10 +230,16 @@ fn golden_hot_keys() {
     }
     assert_eq!(cases.len(), 2000);
     let mut w = World::default();
+    let mut nearest = 0;
     let mut kinds = std::collections::BTreeSet::new();
     for (n, case) in cases.iter().enumerate() {
         let kind: Vec<&str> = case[0].split(' ').skip(2).collect();
         kinds.insert(kind[0].to_string());
+        // port: the next idle citizen is the nearest one, not the next by id.
+        if kind[0] == "unit_selection" && kind[2] != "0" && kind[4] == "0" {
+            nearest += 1;
+            continue;
+        }
         read_state(&mut w, case[1]);
         w.out.clear();
         w.following = true;
@@ -245,6 +255,7 @@ fn golden_hot_keys() {
         assert_eq!(w.out.len(), expected.len(), "case {n}: extra lines {:?}", &w.out[expected.len()..]);
     }
     assert_eq!(kinds.len(), 6);
+    assert_eq!(nearest, 88);
 }
 
 #[test]
@@ -263,5 +274,36 @@ fn hud_idle_citizen_uses_captured_shift() {
         IdleUnit::Citizen.select(&mut h, shift, sim_world);
         assert!(h.out.iter().any(|s| s == expected));
         assert!(!h.out.iter().any(|s| s == "  keyentity 225"));
+    }
+}
+
+#[test]
+fn tab_visits_the_idle_citizens_from_the_view_outwards() {
+    let sim_world = &mut ee_sim::World::new();
+    let citizen = |index, id, x: f32| Unit {
+        complex: index,
+        id,
+        hp: 1,
+        tile: true,
+        category: EEUnitCategory::kUnitCategoryLandCitizen,
+        command: EEUnitActionID::kActionIdle as i64,
+        container: -1,
+        at: [x.to_bits(), 0, 0],
+        ..Unit::default()
+    };
+    let units = vec![citizen(0, 17, 80.), citizen(1, 18, 12.), citizen(2, 19, 10.)];
+    let mut h = World { on_map: true, target: (9f32.to_bits(), 0), units, ..World::default() };
+    for expected in [19, 18, 17, 18] {
+        h.out.clear();
+        Shortcut::units(Some(known::unit::CITIZEN), true, false, false).run(&mut h, sim_world);
+        assert!(h.out.contains(&format!("  local 72 255 {expected}")), "{expected}: {:?}", h.out);
+        assert!(h.out.iter().any(|s| s == "  camchanged"));
+        // the selection and the view follow
+        for unit in &mut h.units {
+            unit.selected = unit.id == expected;
+            if unit.selected {
+                h.target.0 = unit.at[0];
+            }
+        }
     }
 }

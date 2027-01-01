@@ -51,9 +51,107 @@ pub fn closest(units: impl Iterator<Item = (u32, f32, bool)>, replace: bool) -> 
     closest.map(|(id, _)| id)
 }
 
+/// A unit that [`Walk`] may choose.
+#[derive(Clone, Copy, Debug)]
+pub struct Stop {
+    /// Its place in the list it came from.
+    pub index: usize,
+    pub id: u32,
+    /// The squared distance from the view's centre.
+    pub distance: f32,
+    pub selected: bool,
+}
+
+/// Visits units one key press at a time, nearest to the view first. Each
+/// choice moves the view, so the nearest one alone would go back and forth
+/// between two neighbours. The walk remembers whom it has visited in this round.
+#[derive(Clone, Debug, Default)]
+pub struct Walk {
+    visited: Vec<u32>,
+}
+
+impl Walk {
+    /// The next unit. A new walk starts when the last unit it chose is no
+    /// longer selected (`is_selected`): the player has moved on.
+    pub fn next(&mut self, stops: &[Stop], is_selected: impl Fn(u32) -> bool) -> Option<Stop> {
+        if !self.visited.last().is_some_and(|&id| is_selected(id)) {
+            self.visited.clear();
+        }
+        let nearest = |may: &dyn Fn(&Stop) -> bool| {
+            stops
+                .iter()
+                .filter(|stop| may(stop))
+                .min_by(|a, b| a.distance.total_cmp(&b.distance).then(a.id.cmp(&b.id)))
+                .copied()
+        };
+        let mut next = nearest(&|stop| !stop.selected && !self.visited.contains(&stop.id));
+        if next.is_none() {
+            // everyone has had a turn: the next round
+            self.visited.clear();
+            next = nearest(&|stop| !stop.selected).or_else(|| nearest(&|_| true));
+        }
+        self.visited.extend(next.map(|stop| stop.id));
+        next
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Presses the key `count` times. The view follows each choice, as does
+    /// the selection unless `add` keeps the earlier units in it.
+    fn press(walk: &mut Walk, units: &[(u32, f32)], view: &mut f32, selected: &mut Vec<u32>, count: usize) -> Vec<u32> {
+        let mut out = Vec::new();
+        for _ in 0..count {
+            let stop = |(index, &(id, x)): (usize, &(u32, f32))| {
+                let distance = (x - *view) * (x - *view);
+                Stop { index, id, distance, selected: selected.contains(&id) }
+            };
+            let stops = units.iter().enumerate().map(stop).collect::<Vec<_>>();
+            let next = walk.next(&stops, |id| selected.contains(&id)).unwrap();
+            assert_eq!(units[next.index].0, next.id);
+            *view = units[next.index].1;
+            *selected = vec![next.id];
+            out.push(next.id);
+        }
+        out
+    }
+
+    #[test]
+    fn a_walk_starts_nearby_and_reaches_everyone_each_round() {
+        // two neighbours near the view, and two units far away
+        let units = [(1, 90.), (2, 10.), (3, 12.), (4, 60.)];
+        let (mut walk, mut view, mut selected) = (Walk::default(), 9., vec![]);
+        assert_eq!(press(&mut walk, &units, &mut view, &mut selected, 4), [2, 3, 4, 1]);
+        assert_eq!(press(&mut walk, &units, &mut view, &mut selected, 4), [4, 1, 3, 2]);
+        // Another selection ends the walk, and the next one starts at the view.
+        press(&mut walk, &units, &mut view, &mut selected, 1);
+        (view, selected) = (11.5, vec![77]);
+        assert_eq!(press(&mut walk, &units, &mut view, &mut selected, 2), [3, 2]);
+    }
+
+    #[test]
+    fn a_walk_goes_on_after_its_last_unit_got_work() {
+        let units = [(1, 0.), (2, 1.), (3, 9.)];
+        let (mut walk, mut view, mut selected) = (Walk::default(), 0., vec![]);
+        assert_eq!(press(&mut walk, &units, &mut view, &mut selected, 2), [1, 2]);
+        // 2 is busy now, but still selected. 1 is nearer than 3 and had its turn.
+        assert_eq!(press(&mut walk, &[units[0], units[2]], &mut view, &mut selected, 1), [3]);
+    }
+
+    #[test]
+    fn a_walk_takes_a_selected_unit_only_when_no_other_is_left() {
+        let stop = |id, distance, selected| Stop { index: 0, id, distance, selected };
+        let mut walk = Walk::default();
+        assert!(walk.next(&[], |_| false).is_none());
+        let next =
+            |walk: &mut Walk, stops: &[Stop]| walk.next(stops, |id| stops.iter().any(|s| s.selected && s.id == id));
+        assert_eq!(next(&mut walk, &[stop(5, 1., true), stop(6, 2., false)]).unwrap().id, 6);
+        assert_eq!(next(&mut walk, &[stop(5, 1., true), stop(6, 2., true)]).unwrap().id, 5);
+        // equally far: the lowest id, whatever the order of the list
+        assert_eq!(next(&mut Walk::default(), &[stop(9, 1., false), stop(8, 1., false)]).unwrap().id, 8);
+    }
     #[test]
     fn cycle_uses_ids_for_one_and_player_order_for_all() {
         let mut units = [(0, 43, false), (1, 19, false), (2, 62, false)];

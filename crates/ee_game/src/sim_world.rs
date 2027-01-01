@@ -251,6 +251,8 @@ pub struct WorldCell {
     pub(crate) terrain_views: crate::gamecpp::rast::TerrainViews,
     /// The units of the last filled frame, for the pointer. Taken with the World in hand.
     pub(crate) picker: parking_lot::Mutex<crate::gamecpp::picker::UnitPicker>,
+    /// The idle citizens the player has stepped through (Tab and the HUD's button).
+    pub(crate) idle_walk: parking_lot::Mutex<ee_hud::cycle::Walk>,
     // Map only the current UI queue entry to the session's logical dialog.
     // The physics thread publishes this after the camera callbacks finish.
     dialog: Mutex<Option<(usize, ee_sim::scenario::round::DialogId)>>,
@@ -427,6 +429,7 @@ impl WorldCell {
             alerts: Default::default(),
             terrain_views: Default::default(),
             picker: Default::default(),
+            idle_walk: Default::default(),
             session: OnceLock::new(),
             #[cfg(not(test))]
             shared,
@@ -468,6 +471,7 @@ impl WorldCell {
             order_capture: Default::default(),
             terrain_views: Default::default(),
             picker: Default::default(),
+            idle_walk: Default::default(),
             session: OnceLock::new(),
             camera: graphics.media().camera.clone(),
             graphics_run: crate::graphics_owner::RunGraphics::new(graphics),

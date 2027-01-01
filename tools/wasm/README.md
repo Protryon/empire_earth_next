@@ -62,9 +62,9 @@ Web Worker, starting the world at tick zero. The site contains no starting saves
   drag. Zoom with the wheel or brackets. Hold the backquote key
   to rotate, with Shift for the other direction. Shift and the wheel also rotate.
   Right-click on the minimap to move.
-- Tab cycles idle citizens, comma cycles idle military, H selects a town center or Capitol,
-  and period follows the selected unit. Shift adds to the selection. Ctrl-click Idle to select
-  all idle citizens if your browser reserves Ctrl+Tab. Browser and OS shortcuts can take priority.
+- Tab cycles idle citizens, nearest to the view first. Comma cycles idle military, H selects a
+  town center or Capitol, and period follows the selected unit. Shift adds to the selection.
+  Ctrl-click Idle to select all idle citizens if your browser reserves Ctrl+Tab. Browser and OS shortcuts can take priority.
 - Ctrl + a digit assigns a group, Shift adds units to that group and Alt adds a saved group to
   the selection. Tap a digit twice to center. Production and unit commands use the database keys
   shown in the hover help. Delete removes one unit and Shift+Delete removes the selection.
