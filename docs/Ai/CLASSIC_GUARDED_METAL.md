@@ -266,3 +266,109 @@ broader rule.
 
 [Matched samples](results/classic_pace_guarded_final_effects.csv) ·
 [Means and medians for both comparisons](results/classic_pace_guarded_final_measures.csv)
+
+## Results across 24 fresh maps
+
+All 72 games completed without errors or replay drift. The broader
+rule changed play in 40 of 48 substitutions across all 24 maps.
+At minute 300 Classic had **18 wins, 17 losses and 13 games still
+open**. Adding both seats per map gave two positive, one negative
+and 21 tied. Low starts went 9–9 with six open and High starts
+9–8 with seven open. The win count is inconclusive.
+
+Keep the option to work a covered home mine and retain the later
+alarm check. Metal income improved on 17 of 24 maps. The eight
+unchanged seats count as zero. The metal gain still averaged
+1,844 per map after omitting the strongest map. Less wood was left
+in reserve on average.
+
+| Change per map at matched samples | Mean | Median |
+| --- | ---: | ---: |
+| Gold plus iron delivered | +2,156 | +1,501 |
+| Wood left in stock | −88 | +83 |
+| All deliveries less stores | +3,708 | +4,712 |
+| Workers alive | +6.0 | +7.5 |
+| Army alive | +0.9 | −1 |
+| Citizen combat deaths | −21.8 | −7.25 |
+| Gold and iron worker deaths | +2.33 | +1.25 |
+| Military exchange | −1,530 | −1,531 |
+| Exchange adjusted for usable income | −929 | −266 |
+| Net advantage after stores | +2,292 | +3,601 |
+
+### The military loss came later
+
+The increase in military losses was real. Our troops cost an
+extra 1,582 per game to replace and the opponent lost only 52
+more. In the first ten minutes after the first changed command,
+our replacement bill rose by 370 across **all** matched games
+and the opponent's rose by 275. In the remaining time to each
+common sample those increases were 75,585 and 2,235. Late combat
+accounts for 73,350 of the total 73,445 deterioration. This
+comparison cannot say whether sending more troops was a mistake.
+The income adjustment reduces the difference and the net result
+after stores improved on 17 maps.
+
+Citizen deaths to enemy action fell from 8,145 to 7,099, improving
+on 13 maps. Deaths during gold and iron work rose from 1,131 to
+1,243. Of that increase, 19 came in the first ten minutes. Idle
+deaths fell from 2,415 to 1,846, woodcutters from 1,902 to 1,647
+and fighters among the workers from 422 to 196. The job is the
+one reported at the loss, regardless of whether it happened on the
+walk or at the mine. The cost table separates workers and troops,
+then groups the same losses by victim or killer. Use one grouping
+at a time. The loss checks agree with the campaign scorer for both
+armies and all land worker deaths. Off-map worker removals are
+excluded.
+
+### Which workers actually got paid
+
+In 13 affected seats the change removed a stop from the first
+review for 28 identifiable workers. None received a replacement
+task on that tick. In five minutes they delivered 718 metal instead
+of 224 and 861 total resources instead of 517. One died instead
+of none. At ten minutes their metal receipts were 1,523 against
+623 and deaths were four against one.
+
+In 38 seats, 574 accepted orders explicitly cited the tower
+exception. Keep the first such order per worker in the seat.
+Of 504 workers, 496 had a full five minutes of follow-up.
+Of these, 261 delivered metal anywhere, 251 made at least one
+delivery attributable to the named patch and 120 made multiple
+deliveries there. Another 103 died without a delivery from that
+site. The trace associates a load with the worker's active order
+and checks that the metal kind matches. An initial load may have
+been carried from a previous job.
+
+| First five minutes | Workers | Paid at patch | Multiple loads there | Died |
+| --- | ---: | ---: | ---: | ---: |
+| Stop within 12 seconds | 69 | 4 | 0 | 28 |
+| No stop within 12 seconds | 427 | 247 | 120 | 87 |
+
+The 12 seconds cover the next ordinary assignment pass. Some
+workers stopped under attack, so these groups cannot measure the
+benefit of cancelling fewer orders. Follow those stops back to
+the actual reason. The [earlier handoff test](CLASSIC_MINER_HANDOFF.md)
+found that keeping every spare miner busy could cost food.
+
+The progress table contains intervals from the first difference
+in the 40 changed seats. The first worker and trip tables track
+individuals through their own deadlines. The main scores and job
+totals use the last shared sample. All 48 comparisons, including
+the eight identical ones, are in the check table.
+
+[All games](results/classic_pace_home_metal_games.csv) ·
+[Scores](results/classic_pace_home_metal_result.csv) ·
+[Maps](results/classic_pace_home_metal_maps.csv) ·
+[Open games](results/classic_pace_home_metal_open.csv) ·
+[Effects](results/classic_pace_home_metal_effect.csv) ·
+[Seat changes](results/classic_pace_home_metal_seats.csv) ·
+[Samples](results/classic_pace_home_metal_samples.csv) ·
+[First differences](results/classic_pace_home_metal_change.csv) ·
+[Replay checks](results/classic_pace_home_metal_check.csv) ·
+[Matched workers](results/classic_pace_home_metal_first.csv) ·
+[First orders and deliveries](results/classic_pace_home_metal_trips.csv) ·
+[Reassignments](results/classic_pace_home_metal_stops.csv) ·
+[Two to thirty minutes](results/classic_pace_home_metal_progress.csv) ·
+[Loss checks](results/classic_pace_home_metal_loss.csv) ·
+[Civilian jobs](results/classic_pace_home_metal_jobs.csv) ·
+[Costs by unit and killer](results/classic_pace_home_metal_cost.csv)
