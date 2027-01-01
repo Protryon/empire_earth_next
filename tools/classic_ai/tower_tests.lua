@@ -121,9 +121,15 @@ do
 
     visible = false
     R.note_tower(m,remembered[1],150000)
-    remembered = {{x=20,y=20,type="b_fortress"}, {x=21,y=20,type="b_guard_tower_dark"}}
+    remembered = {{player=2,x=20,y=20,type="b_fortress"}, {player=2,x=21,y=20,type="b_guard_tower_dark"}}
     assert(check(261000))
     assert(not check(270000) and #m.worker_towers==0)
+    -- A sighting from before a change of allies can remain on the map.
+    remembered = {{player=2,id=92,x=20,y=20,type="b_guard_tower_dark",range=800}}
+    R.note_tower(m,remembered[1],300000)
+    m.allies = {[2]=true}
+    assert(check(411000))
+    assert(not check(420000) and #m.worker_towers==0)
 end
 
 -- Game three. A distant worker was recalled on the way to iron 301.

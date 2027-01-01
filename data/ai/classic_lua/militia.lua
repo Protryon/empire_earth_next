@@ -1182,7 +1182,7 @@ local function tower_present(memory, t, expiring)
     if not tile or not tile.visible then
         if expiring then
             for _, m in ipairs(ai.memory{buildings=true, armed=true, enemy=true, near={t.x,t.y,1}}) do
-                if m.x == t.x and m.y == t.y and m.type and m.type:find("^b_guard_tower_") then
+                if m.x == t.x and m.y == t.y and enemy_guard_tower(memory, m) then
                     return true
                 end
             end
