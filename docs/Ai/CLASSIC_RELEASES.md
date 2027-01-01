@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Home defense while saving](CLASSIC_SECOND_LINE.md) | `cf3136ee27` | In eight changed replays, 76 fewer citizen deaths and 55 more troops after twenty minutes. All six selected Low losses stayed losses. The longer High results were worse. | Raise the emergency allowance to twelve, including trainees. Check on 16 new maps. |
 | [Protected metal outposts](CLASSIC_GUARDED_METAL.md#extend-cover-to-actual-outposts) | `16ba1be388` | All five changed starts gained metal. Of 21 outpost trips 19 produced metal before reassignment and none lost a worker within five minutes. | Default. Late military exchange slipped. Follow up on 16 new maps. |
 | [Submarine patrols](CLASSIC_GAME_8_FLEETS.md#submarine-patrols-past-towers) | `860e5e41f8` | Six selected sea games, tower losses of submarines fell from 50 to 6. In the original 65314 without the fleet fix they fell from 38 to 20. | Default. Outcomes unchanged, higher fleet spending in the six. |
 | [Return fire during an assault](CLASSIC_RELIEF_COLUMNS.md) | `4bce5c817c` | Barracks destroyed 27 → 71 in 90 paired battles. In six selected game replays military exchange gained 5,075, with four more citizen deaths. | Default. Check the fresh maps and air cover separately. |
