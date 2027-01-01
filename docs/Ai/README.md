@@ -120,6 +120,7 @@ their evidence. Each report links to its [result tables](results/).
 
 * [Compare hiring plans with actual cutters, vacancies and mine promotions](CLASSIC_TIMBER_SURPLUS.md).
 * [Measure production lost when Classic stops and restarts the same job](CLASSIC_GATHER_RESETS.md).
+* [Compare a woodcutter’s first delivery and the town’s food before Stone](CLASSIC_OPENING_CUTTERS.md).
 * [Follow the Canine Scout from army duty to exploration](CLASSIC_SCOUT_HANDOFF.md).
 * [Check whether scouting close to home finds more metal](CLASSIC_SCOUT_ROUTE.md).
 * [Check for jobs at known mines before sending an explorer](CLASSIC_METAL_JOBS.md).
