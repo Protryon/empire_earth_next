@@ -27,7 +27,7 @@ HOOKS = {"train": ("units.lua", recruit.LINE),
          "battery": ("siege.lua", "function M.battery(g, recs, view)\n"),
          "forest": ("resource.lua", "local function safer_tree(view, memory, unit, first, tx, ty)\n"),
          "march": ("army.lua", "    G.step(view, a, U.tree_work(view), classic_land, "
-                   "classic_land and not TAC.opts.siege and SIEGE,\n"
+                   "not TAC.opts.siege and battery,\n"
                    "           M.dispatch.objective_filter(memory))\n"),
          "screen": ("militia.lua", "local function militia(memory, victim, attacker_player, time)\n"),
          "gather": ("resource.lua",
@@ -226,13 +226,14 @@ def alter(body, hook, time, n):
     if hook not in {line for _, line in allowed} or not 1 <= n <= 10 or time < 1:
         raise ValueError("unexpected event, timestamp or perturbation")
     if hook == HOOKS["march"][1]:
-        # Archived experiments predate the retirement filter. Draw immediately
-        # after the same movement call on both versions, never inside the call.
-        old = hook.split("SIEGE,")[0] + "SIEGE)\n"
-        if old.encode() in body:
-            if hook.encode() in body:
-                raise ValueError("ambiguous march")
-            hook = old
+        # Earlier variants handled land batteries only. The oldest
+        # also predate the retirement filter. Draw after the entire call.
+        land = hook.replace("not TAC.opts.siege and battery,", "classic_land and not TAC.opts.siege and SIEGE,")
+        old = land.split("SIEGE,")[0] + "SIEGE)\n"
+        found = [call for call in (hook, land, old) if call.encode() in body]
+        if len(found) != 1:
+            raise ValueError("ambiguous march")
+        hook = found[0]
     if body.count(hook.encode()) != 1 or TAG.encode() in body:
         raise ValueError("ambiguous or repeated draw point")
     clock = "time" if hook == HOOKS["screen"][1] else "view.time"

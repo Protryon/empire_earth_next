@@ -237,6 +237,12 @@ class Decisions(unittest.TestCase):
         self.assertIn(hook.encode()+b"    if view.time == 211", d.alter(src, hook, 211, 1))
         old = b"    G.step(view, a, U.tree_work(view), classic_land, classic_land and not TAC.opts.siege and SIEGE)\n"
         self.assertTrue(d.alter(old, hook, 211, 1).startswith(old + b"    if view.time == 211"))
+        land = old[:-2] + b",\n           M.dispatch.objective_filter(memory))\n"
+        self.assertTrue(d.alter(land, hook, 211, 1).startswith(land + b"    if view.time == 211"))
+        with self.assertRaises(ValueError):
+            d.alter(src + land, hook, 211, 1)
+        with self.assertRaises(ValueError):
+            d.alter(old + land, hook, 211, 1)
         with self.assertRaises(ValueError):
             d.alter(src + old, hook, 211, 1)
         with self.assertRaises(ValueError):
