@@ -23,9 +23,10 @@ ai = {
         return guns
     end,
     tile=function(x,y)
-        if x>=40 then return {continent=5,sea=0} end
-        return {continent=0,sea=6}
+        if x>=40 then return {continent=5,sea=0,terrain=0} end
+        return {continent=0,sea=6,terrain=1}
     end,
+    area=function() return {category=1,id=17} end,
     shore=function(x,y,q)
         scans=scans+1
         assert(q.land==5 and q.sea==6)

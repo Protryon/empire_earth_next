@@ -29,7 +29,11 @@ ai = {
     units=function(q) assert(q.type=="b_dock") return {90} end,
     unit=function(id) return people[id] end,
     class=function(t) return classes[t] end,
-    tile=function(x,y) return {sea=x>10 and x<40 and 8 or 0,continent=x<=10 and 1 or 2} end,
+    tile=function(x,y)
+        local water=x>10 and x<40
+        return {sea=water and 8 or 0,continent=x<=10 and 1 or 2,terrain=water and 1 or 0}
+    end,
+    area=function(x) return {id=x<=10 and 20 or 27,category=1} end,
     shore=function() return 10,1,8 end,
     move=function() end,
     load=function(ids,ship)
@@ -55,6 +59,21 @@ assert(all.ships[2].id==81 and #all.ships[2].seats==1)
 assert(not boats[1].seats and not boats[2].seats)
 local plan=assert(N.plan({player=2,x=42,y=4},all.units,all.ships,{site_x=40,site_y=1}))
 assert(#plan.ships==2) -- eight people, sixteen spaces
+-- A land objective needs a different island. A coastal raid can
+-- deliberately use ships to reach another part of the home island.
+local a = ai.area
+ai.area=function(x) return {category=1,id=20} end
+local function route(crossing)
+    return N.plan({player=2,x=42,y=4},all.units,all.ships,{site_x=40,site_y=1,crossing=crossing})
+end
+local _, reason = route(true)
+assert(reason=="same_island" and route(false))
+ai.area=function(x) return {category=1,id=x==10 and 99 or a(x).id} end
+_,reason=route(true)
+assert(reason=="wrong_shore")
+ai.area=a
+local other=assert(route(true))
+assert(other.origin==20 and other.destination==27)
 N.landing_step(plan)
 assert(loads[82]=="1,2,3,4,5,6,7" and loads[81]=="8")
 -- Only a late arrival and the last tank still need to board. A

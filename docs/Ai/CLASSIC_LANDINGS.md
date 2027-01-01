@@ -310,3 +310,82 @@ simulator change.
 ```sh
 waves shore --seeds 3530 3532 3533 3534 3535 3537 3538 3541 --sizes 50 --routes sea --defenses none tower subs --cover none
 ```
+
+## Stay on the right island
+
+An unload is useful only if the troops can fight on the intended
+island. Several different errors had been producing the same report.
+
+* In the [first replay](results/classic_pace_island_repeat.csv) the
+  second player landed twelve troops on seed 48517 at 853,452 ms.
+  The path region under the objective changed and the group asked
+  for another crossing **7.2 seconds later**. That ship was gone by
+  966,963 ms. `5cd577aa62` keeps the landing while the objective is
+  unchanged and the group can still walk to the beach. The first
+  1,011 checksum samples and 1,218 commands matched when testing that
+  change alone. The troops fought inland. Several still died to the
+  defending army.
+* The [island trace](results/classic_pace_island_regions.csv) shows
+  another failure with the opposite symptom. On 48516 the navy yard
+  at (59,65) was a land-class building in water. Its path region 2
+  also marked one shore tile at (79,57). Troops landed two tiles
+  away on their own island. On 48517 group 33 went from (41,27)
+  to (58,45) and reported eleven arrivals when region 13 became 9.
+  The terrain island was **4 at both ends**. Those were never eleven
+  reinforcements on enemy soil. These diagnostic runs included an
+  experimental transport budget and escorts. In this trace a `land`
+  event means the ship unloaded, including the return home by group
+  43. The board and beach columns distinguish the two trips.
+* `fea6c41239` checks the continent manager's land areas on explored
+  ground. It keeps naval yards in the threat estimate and in aircraft
+  targeting. When picking an objective for an island army it skips
+  buildings in water. The boarding shore must match the troops'
+  island and the destination must differ. Coastal raids can still
+  deliberately use two beaches on the same island. The new
+  `army.cross` boarding log includes the two terrain area ids and
+  beach coordinates. A zero id indicates unavailable information.
+
+Gunships in a ground group can fly alongside instead of occupying
+places they cannot use. The rendezvous first moves an empty transport
+and distant walkers toward a common boarding shore. An unload order
+stands while the ship closes on its destination. A captured vessel or
+passenger leaves the roster, and a failed trip with passengers aboard
+gets one return attempt. A new report of a tower able to hurt the
+ship can move the destination to a safer beach on the same island.
+If none is available, call the trip off before unloading starts.
+
+### Crossing checks
+
+The [same 24 convoy pairs](results/classic_pace_island_convoy.csv)
+on the corrected simulator delivered identical numbers in each pair,
+with identical troop and ship losses. Use the shore command above with
+`--prior-navy` pointing at `data/ai/lib/navy.lua` from `f18041b4e8`.
+These fixtures choose a beach and bypass the army's target selection.
+
+For the [full game checks](results/classic_pace_island_expeditions.csv),
+run two Hard Classic players with no cheats for 42 minutes from epoch
+11, Deathmatch, Large Islands, Small. The simulator was the same PGO
+build throughout. Each row is one player. `trips` counts boarding
+plans, `units` is their requested passenger total, and `reported` is
+what the army believed it had delivered. `proven` counts boarding
+plans with two distinct nonzero terrain area ids in the new log.
+
+| Same policy in both seats | 48516 reports | 48517 reports | Trips aborted with no ships left |
+| --- | ---: | ---: | ---: |
+| Baseline at `f18041b4e8` | 22 | 0 | 4 |
+| Rendezvous and guards, original island test | 11 | 11 | 2 |
+| Terrain check and coast guard | 0 | 13 | 3 |
+| Same terrain check, proceed if every beach is covered | 9 | 7 | 8 |
+
+The intermediate policy is `5cd577aa62`, also tested in each seat
+alone after the ownership and timeout checks in `7fdd4bb299`.
+`left` changes player one, `right` player two. In the baseline, 20
+attempts stopped because of ineligible passengers. None did in the
+new pair. The old arrival totals cannot measure the actual gain
+because the counting rule changed. On the two runs with the new
+test, bypassing the gun check got three more troops ashore but
+lost all the ships on five more trips. These two maps illustrate
+the trade and do not estimate overall strength. On 48516 a submarine
+and a tower both destroyed transports. Suppression and the fleet
+budget remain important. These checks do not enable the experimental
+budget or helicopter purchases.

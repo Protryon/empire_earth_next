@@ -2043,13 +2043,17 @@ end
 
 -- the target regions of a player (EECPIntelligencePlayerFile::GetTargets): one remembered land building per
 -- 9-tile region, by the player's influence within 2 regions around, the strongest first
-local function target_regions(memory, player)
+local function target_regions(memory, player, on_foot)
     local f = file_of(memory, player)
     local regions, infl = {}, {}
     for _, bld in ipairs(f.buildings or {}) do
         local key = (bld.x // REGION) * 1000 + bld.y // REGION
         if regions[key] == nil or bld.id < regions[key].id then
-            regions[key] = bld
+            -- A navy yard has a land class but sits in open water.
+            -- Aircraft can still target it and it still contributes
+            -- to local influence around a real land objective.
+            local t = on_foot and ai.tile(bld.x, bld.y)
+            if not t or (t.terrain ~= 1 and t.terrain ~= 10) then regions[key] = bld end
         end
         infl[key] = (infl[key] or 0) + bld.influence
     end
@@ -2445,7 +2449,8 @@ local function assign_task(view, memory, g, fought)
         guard_town(g, home)
         why = "aid"
     elseif g.mission == 2 or g.mission == 0 then
-        local regions = target_regions(memory, g.enemy)
+        local ground_landing = FERRY.water_map(memory) and not g.air and not g.space
+        local regions = target_regions(memory, g.enemy, ground_landing)
         local pick
         for i = #regions, 1, -1 do
             local p = regions[i]
@@ -2529,12 +2534,12 @@ local function needs_crossing(view, memory, g)
         return false
     end
     local cx, cy = group_centre(g)
-    if not cx or ai.reach(cx, cy, g.x, g.y) then return false end
+    if not cx or NAVY.same_island(cx, cy, g.x, g.y) then return false end
     -- The target building's path region may change during combat.
     -- If this force has already landed for that attack and can still
     -- walk back to its beach, let it fight rather than board again.
     local beach = g.landing
-    if beach and beach.x == g.x and beach.y == g.y and ai.reach(cx, cy, beach.sx, beach.sy) then return false end
+    if beach and beach.x == g.x and beach.y == g.y and NAVY.same_island(cx, cy, beach.sx, beach.sy) then return false end
     return #FERRY.passengers(g.units) > 0
 end
 
@@ -2610,7 +2615,8 @@ local function cross_step(view, memory, g)
             return
         end
         if #lift.units == #foot and #lift.ships > 0 then
-            local L, why = NAVY.plan({x = g.x, y = g.y, player = g.enemy or 0}, lift.units, lift.ships)
+            local L, why = NAVY.plan({x = g.x, y = g.y, player = g.enemy or 0}, lift.units, lift.ships,
+                {crossing=true})
             if L == nil then
                 end_crossing(view, memory, g, "plan_" .. tostring(why))
                 return
@@ -2623,8 +2629,8 @@ local function cross_step(view, memory, g)
             end
             c.L = L
             if #screen > 0 then L.screen = screen end
-            print(string.format("classic_lua army.cross id=%d board ships=%d units=%d screen=%d",
-                g.id, #lift.ships, #foot, #screen))
+            print(string.format("classic_lua army.cross id=%d board ships=%d units=%d screen=%d islands=%d,%d beach=%d,%d",
+                g.id, #lift.ships, #foot, #screen, L.origin or 0, L.destination or 0, L.site_x or -1, L.site_y or -1))
             return
         end
         local class = FERRY.transport_class(view)
@@ -2655,7 +2661,7 @@ local function cross_step(view, memory, g)
             end_crossing(view, memory, g, "home")
             return
         end
-        if landed > 0 and ai.reach(c.L.site_x, c.L.site_y, g.x, g.y) then
+        if landed > 0 and NAVY.same_island(c.L.site_x, c.L.site_y, g.x, g.y) then
             g.landing = {x=g.x, y=g.y, sx=c.L.site_x, sy=c.L.site_y}
         end
         print(string.format("classic_lua army.cross id=%d landed n=%d screen=%d", g.id, landed, #out-landed))
