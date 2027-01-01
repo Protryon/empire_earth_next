@@ -186,6 +186,51 @@ function M.gather_capacity_now(view, memory, which, untapped)
     return total
 end
 
+-- A crowded metal patch can have room for a settlement without
+-- room for the margin used by find_site. Keep the whole footprint
+-- clear and its center close enough to serve the mine.
+local function mine_drop(view, memory, class, target, radius, usable)
+    if not memory.spears or view.era < ERA.stone
+            or (target.kind ~= "iron" and target.kind ~= "gold")
+            or R.site_budget_spent() or R.gatherers(target.id) < 5
+            or not U().hire_for_jobs(memory) or R.drop_near(target.x, target.y, 3) then return end
+    local tx, ty = R.town(view)
+    if not tx or R.enemy_near(target.x, target.y) or R.danger_at(memory, target.x, target.y) then return end
+    local groups = require("lib.groups")
+    if groups.over_share(700) then return end
+    local half = (R.class_of(class).size or 1) // 2
+    local reach = math.min(radius, 3 + half)
+    local sites = {}
+    for dx = -reach, reach do
+        for dy = -reach, reach do
+            local x, y = target.x + dx - half, target.y + dy - half
+            local d = dx * dx + dy * dy
+            if d > 0 and d <= reach * reach and x >= 0 and y >= 0
+                    and R.d2(target.x, target.y, x, y) <= radius * radius then
+                sites[#sites+1] = {x=x, y=y, distance=d, home=R.d2(tx, ty, x, y)}
+            end
+        end
+    end
+    table.sort(sites, function(a, b)
+        if a.distance ~= b.distance then return a.distance < b.distance end
+        if a.home ~= b.home then return a.home < b.home end
+        if a.x ~= b.x then return a.x < b.x end
+        return a.y < b.y
+    end)
+    local build = B()
+    for _, site in ipairs(sites) do
+        if groups.over_share(750) then return end
+        local x, y = site.x, site.y
+        if usable(x, y) and ai.can_place(class, x, y) and build.drop_footprint_fits(class, x, y)
+                and ai.reach(tx, ty, x, y) and not R.enemy_near(x, y)
+                and not R.danger_at(memory, x, y) and not build.blocks_cutters(view, memory, class, x, y) then
+            print(string.format("classic_lua bins.gap id=%d patch=%d,%d site=%d,%d d=%d",
+                target.id, target.x, target.y, x, y, site.distance))
+            return x, y
+        end
+    end
+end
+
 -- Place storage against the resource. A diagonal corner still makes
 -- some of the six gatherers walk between deliveries.
 local function drop_site(view, memory, class, target, radius)
@@ -235,6 +280,7 @@ local function drop_site(view, memory, class, target, radius)
     end
     local x, y = R.find_site(class, target.x, target.y, {min = 2, max = radius, margin = true})
     if usable(x, y) then return x, y end
+    if align then return mine_drop(view, memory, class, target, radius, usable) end
 end
 
 -- A distant berry settlement can land outside the three-tile
