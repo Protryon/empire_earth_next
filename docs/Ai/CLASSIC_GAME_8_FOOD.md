@@ -208,3 +208,102 @@ These two tests kept the experimental Copper rule. Separate the
 granary change before evaluating it on more maps.
 
 [Field reports and purchase checks](results/classic_pace_trials8_fields.csv)
+
+## Give the queued granary another chance at wood
+
+**Enable this in `6c4e5e7d48`.** The university already had permission
+to spend wood set aside for a granary. A successful university start
+in Copper now renews the existing 90-second wood reservation if the
+same granary project is still queued. The queue still owns one price.
+A failed build, a farm plot, a cleared request or a later age cannot
+restart the reservation. No age or attack starts because time passed.
+The limit releases the wood if the town cannot find a builder or site.
+
+The game eight HBY replay with the experimental Copper rule repeated
+all 6,334 checks and 13,846 commands and samples of the polling version
+through minute 90. Blue again had twelve farmers at 65:01. This replay
+used the same policy in all three seats. The separate duels below kept
+the original opponent and omitted the Copper experiment.
+
+### Fourteen selected starts
+
+Replay ten seats on `a2c3e6b0c6` and four on `3098eb7f38` through
+minute 89. These include waits seen in the earlier scan and controls.
+The two trial builds are `b01ec4cdeb` and `e509aabbb3`. The release
+shares one constant for the reservation length. Of twelve seats that
+logged `granary.funded`, seven changed a command. The two other seats
+ran unchanged. Count each seat here, including both seats on 61714.
+
+* All seven changed games started the waiting granary sooner. The
+  mean lead was 156 seconds, median 199 and range 3 to 242. Four
+  reached twelve staffed fields earlier and three tied. The median
+  lead was 60 seconds. At eighteen fields the median lead was zero.
+* In the next ten minutes **all seven had more time working fields
+  and all seven delivered more food**. The median change was +15
+  farmer-minutes and +130 food. Six spent less overall. By twenty
+  minutes, six still led on food and five had larger armies.
+* Four advanced to Bronze sooner. The median lead was 14 seconds.
+  One game improved by four minutes. At minute 89 six had bigger
+  armies. The largest increase in citizen deaths was 13 on 61029.
+  The seven combined lost eight fewer. This small sample came from
+  an economic bottleneck. It gives little evidence about win rate.
+
+Totals below use the seven changed seats. Start at the successful
+university order. The last row uses a fixed game minute. Stock growth
+is excluded from use, so hoarding food or wood cannot improve it.
+
+| Window | Food delivered | Food used | Wood delivered | Metal delivered | All use | Workers | Boats | Army |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 minutes | +130 | +117 | −375 | −282 | −1,449 | +10 | −9 | −4 |
+| 10 minutes | +746 | −683 | −1,185 | −430 | −2,915 | −13 | −6 | −14 |
+| 20 minutes | +1,936 | +4,796 | −2,723 | +425 | +4,378 | +6 | −1 | +24 |
+| Minute 89 | +3,275 | −1,261 | +235 | +1,085 | −3,139 | +23 | −4 | +64 |
+
+[HBY rerun](results/classic_pace_plot_wood_rematch.csv) ·
+[All fourteen checks](results/classic_pace_plot_wood_checks.csv) ·
+[Project and staffing times](results/classic_pace_plot_wood_starts.csv) ·
+[Windows](results/classic_pace_plot_wood_windows.csv) ·
+[Changed-seat statistics](results/classic_pace_plot_wood_changes.csv) ·
+[All seats at minute 89](results/classic_pace_plot_wood_end.csv)
+
+Match by seed, seat and window, then compare previous and current.
+Times are milliseconds. The field reports update about every thirty
+seconds. Labor integrates the last reported staffing between updates.
+Food, timber and plot counts at the signal come from the decision.
+The window tables use the latest shared sample and cumulative amounts.
+The policy first differs after the shared university purchase.
+
+### Short-run harness correction
+
+The local pilot runner previously copied shared Lua modules from
+the opponent unless explicitly testing a change to them. On 61722
+seat two this removed [the raid origin correction](CLASSIC_RAID_ORIGIN.md).
+At 54:22 the earlier trial omitted an 18-unit raid move, although it
+had never used the new field reservation. The runner now takes the
+shared files from the same tree as the candidate and checks their
+contents when resuming. The frozen full comparisons already verify
+each file against its own commit.
+
+The corrected event-driven trial repeated nine of ten 617xx traces
+exactly. The tenth was 61722. With the right modules, both the polling
+and event versions matched its reference for all 6,264 checks and
+10,574 command and sample records. Use these corrected results.
+
+[Old and new pilot comparison](results/classic_pace_plot_wood_retest.csv) ·
+[61722 against the original reference](results/classic_pace_plot_wood_support.csv)
+
+### Fresh comparison
+
+Freeze `6c4e5e7d48` against `5d9fd73acf` on 62301–62324.
+Use the previous mirror and both candidate seats, Prehistoric starts,
+Low and High, the paid PGO engine, ordinary Classic permissions and
+the shared 300-minute limit. Report 150, 210 and 300. Give every map
+equal weight and both seat changes equal weight within it. Count
+unchanged seats as zero. Report means, medians and map signs.
+
+Check the first reservation during Copper, including when no command
+changes. Use staffed farmer-minutes over the next ten minutes as
+the primary local measure, clipped at the common end. Compare
+deliveries, use, hiring, boats, troops, losses, both military exchange
+measures and Bronze timing. Show the twenty-minute and common-end costs
+alongside the earlier gain.

@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Restore the queued granary budget after a University](CLASSIC_GAME_8_FOOD.md#give-the-queued-granary-another-chance-at-wood) | `6c4e5e7d48` | In seven of 14 selected seats purchases changed. All seven gained farmer time and food in ten minutes. Median +130 food and −612 resources used. At twenty minutes median use rose by 755. | Default in Copper. Check boats, army and food use on fresh maps. |
 | [Artillery after alarms and upgrades](CLASSIC_BATTERY_RELEASE.md) | `ca627430f9` | Eight failed orders reproduced. Ten of eleven comparable rematch columns left with two guns. Median ten-minute exchange +1,150 across 13 selected seats. | Keep the order fix. Monitor lost pressure and long waits on fresh maps. |
 | [Defended mines, war rafts and artillery](CLASSIC_RELEASE_BATTERIES.md#result-on-the-frozen-maps) | `a2c3e6b0c6` | 160 games on 32 fresh maps. Against `3098eb7f38` the release won 35, lost 20 and left nine open. Nine maps ahead, none behind. Median +2,725 metal and +28 land workers. | Keep the release. Review unsupported attacks and the cost of reaching Copper. |
 | [Separate hunting from combat in the food report](CLASSIC_GAME_8_FOOD.md#reading-old-and-new-logs) | `443b23ded5` | A citizen attacking another army used to count as a hunter. New logs include `hunt_attack` for attacks on animals. | Reporting only. Compare gathering jobs with the old format as documented. |

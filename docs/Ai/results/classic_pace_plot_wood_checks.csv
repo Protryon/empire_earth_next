@@ -1,0 +1,15 @@
+seed,seat,base,test,through,checks,records,first,all_match,change_cmd,before,after
+61703,1,array2127,quickoak0241,5340731,3720,3064,3170179,0,3170179,3170179 p1 train n=1 a=2000 b=1 ids=4f0c2606 first=16777319 result=ok reason=none,3170690 p2 gather n=1 a=285 b=0 ids=460fada0 first=33554981 result=ok reason=none
+61704,2,array2127,quickoak0241,5340731,6264,9077,,1,,,
+61706,2,array2127,quickoak0241,5340731,6264,6246,,1,,,
+61708,2,array2127,quickoak0241,5340731,3858,3802,3288162,0,3288162,3288162 p2 train n=1 a=2000 b=1 ids=010c1b01 first=33554526 result=ok reason=none,3289184 p2 research n=1 a=3062 b=1 ids=9f0b80bb first=33554684 result=ok reason=none
+61714,1,array2127,quickoak0241,5340731,4089,3943,3484801,0,3484801,3484801 p1 train n=1 a=2009 b=1 ids=d10b5fac first=16777441 result=ok reason=none,3486333 p2 move n=14 a=58 b=89 ids=443c1f4c first=33554846 result=ok reason=none
+61714,2,array2127,quickoak0241,5340731,4389,4490,3739665,0,3739665,3739665 p2 train n=1 a=3018 b=1 ids=e20a5734 first=33554873 result=ok reason=none,3740687 p2 move n=8 a=64 b=58 ids=69af5a4b first=33554599 result=ok reason=none
+61715,1,array2127,quickoak0241,5340731,3387,2089,2887224,0,2887224,2889267 p1 move n=26 a=83 b=46 ids=05761519 first=16777579 result=ok reason=none,2887224 p1 build n=1 a=52 b=16777608 ids=ee09fa53 first=16777604 result=ok reason=none
+61719,1,array2127,quickoak0241,5340731,6264,7365,,1,,,
+61720,1,array2127,quickoak0241,5340731,6264,6122,,1,,,
+61722,2,array2127,quickoak0241,5340731,6264,10574,,1,,,
+61007,1,bridge1650,quickring0236,5340731,6264,8870,,1,,,
+61013,2,bridge1650,quickring0236,5340731,6264,6576,,1,,,
+61017,1,bridge1650,quickring0236,5340731,4473,2908,3811681,0,3811681,3811681 p1 train n=1 a=2004 b=1 ids=890c8154 first=16777241 result=ok reason=none,3812703 p1 build n=1 a=52 b=16777717 ids=8d0c87a0 first=16777253 result=ok reason=none
+61029,2,bridge1650,quickring0236,5340731,4459,3849,3799934,0,3799934,3799934 p2 train n=1 a=3018 b=1 ids=ae0a0558 first=33554829 result=ok reason=none,3803509 p1 stop n=1 a=0 b=0 ids=d20cf43f first=16778208 result=ok reason=none
