@@ -681,7 +681,8 @@ local function crossed_fire()
 end
 
 local function take_cover()
-    S.escort(g, army, mem, {{kind="soldier"}}, view)
+    local soldier = {id=22, type="inf04_phalanx", x=18, y=12, attack=20}
+    S.escort(g, army, mem, {{kind="soldier", u=soldier}}, view)
 end
 
 crossed_fire()

@@ -713,6 +713,51 @@ local function shelter(g, recs, view)
     end
 end
 
+-- The group fight usually keeps an existing attack until the target
+-- dies. A defender can arrive while a formation works on a building.
+-- Return fire within reach without breaking a siege or chasing a scout.
+local function answer_defenders(g, recs, cands)
+    if not g.aims or not cands[1] or cands[1].kind ~= "soldier" then return end
+    local sites, threats, blast = {}, {}, false
+    for _, c in ipairs(cands) do
+        if c.kind == "building" or c.kind == "wall" then sites[c.u.id] = true end
+        if c.kind == "soldier" and (c.u.attack or 0) > 0 then
+            threats[#threats+1] = c
+            if c.u.type == "mech_furies" then blast = true end
+        end
+    end
+    if not blast and (not next(sites) or not next(g.aims)) then return end
+    local n, priority = 0, 0
+    for _, u in ipairs(recs) do
+        local aim, range = g.aims[u.id], (u.range or 0)//100
+        local site = sites[aim]
+        if (site or blast and range >= 4) and not weapon[u.type] and not G.committed[u.id] then
+            local best, score
+            for _, c in ipairs(threats) do
+                local v = c.u
+                -- A Furies drops a bomb with a two-tile radius on death.
+                -- Let ranged weapons intercept it outside the formation.
+                local danger = v.type == "mech_furies" and range >= 4
+                local reach = danger and range+1 or math.max(2, range)
+                local dd = d2(u.x, u.y, v.x, v.y)
+                if (site or danger) and dd <= reach*reach and ai.can_hurt(u.type, v.type) then
+                    -- Prefer a favorable damage multiplier among nearby targets.
+                    local value = danger and 10000-dd or ai.damage(u.type, v.type)*2 - dd
+                    if not best or score < value then best, score = c, value end
+                end
+            end
+            if best and best.u.id ~= aim then
+                cands.shots = cands.shots or {}
+                cands.shots[u.id], n = best, n+1
+                if best.u.type == "mech_furies" then priority = priority+1 end
+            end
+        end
+    end
+    if n > 0 then
+        print(string.format("classic_lua attack.turn id=%d n=%d enemy=%d furies=%d", g.id, n, #threats, priority))
+    end
+end
+
 -- A separate attack with the same approach can see the same
 -- target before or after its battery receives this step's orders.
 function M.escort(g, recs, mem, cands, view)
@@ -723,6 +768,7 @@ function M.escort(g, recs, mem, cands, view)
     -- escort. A separate rescue would split the response.
     if not g.line then rescue(g, recs, view) end
     if g.task == "raid" then return end
+    answer_defenders(g, recs, cands)
     local now, towers = view.time, nil
     for _, c in ipairs(cands) do
         if c.kind == "soldier" or c.kind == "ship" then return end
