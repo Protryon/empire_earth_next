@@ -93,4 +93,23 @@ assert(not next_turn() and not memory.rm.tower_search)
 init(6)
 memory.spears = nil
 assert(not next_turn() and not memory.rm.tower_search)
+-- The first four deposits use the turn. An exposed choke must
+-- stay closed when its tile is free again on the next pass.
+init(4)
+R.drops = function() return {{x=48, y=25, built=true}} end
+ai.choke_point = function(x, y) return x+3, y end
+accepted = 51
+assert(not next_turn() and #calls==16)
+denied = true
+assert(not next_turn() and #calls==1 and not memory.rm.tower_search)
+assert(not next_turn() and #calls==16)
+denied = false
+assert(next_turn()==51 and #calls==1)
+
+-- Search the other side of town when the first choke is unsafe.
+init(0)
+R.drops = function() return {{x=48, y=25, built=true}, {x=60, y=25, built=true}} end
+ai.find_site = function(_, x, y) return x+1, y end
+R.enemy_near = function(x) return x==52 end
+assert(next_turn()==64)
 print("Classic multi-turn guard tower searches passed")
