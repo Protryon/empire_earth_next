@@ -84,6 +84,26 @@ assert(routes == 96, "two distinct origins across 48 rejected sites")
 allow, routes = 480, 0
 assert(B.find_site(view, m, T.C.navy_yard) == 480 and routes == 96)
 assert(B.find_builder(m, 480, 20, T.C.navy_yard).id == 1001)
+-- At 78% the next site is still available. A higher charge ends
+-- this search without spending the rest of the turn on routes.
+local charge = 1560000
+ai.used = function() return charge, 2000000 end
+routes, allow = 0, 20
+assert(B.find_site(view, m, T.C.dock) == 20 and routes == 4)
+charge, routes = 1560001, 0
+assert(B.find_site(view, m, T.C.dock) == nil and routes == 2)
+-- The first narrow shore was usable. Keep it when the search
+-- for a wider launch is cut short.
+routes, allow = 0, 10
+local tile = ai.tile
+ai.tile = function() return nil end
+assert(B.find_site(view, m, T.C.dock) == 10 and routes == 2)
+ai.tile = tile
+-- On the next turn a full search can still reach the final site.
+charge, routes, allow = 0, 0, 480
+R.begin_step(view)
+assert(B.find_site(view, m, T.C.navy_yard) == 480 and routes == 96)
+ai.used = nil
 -- Reservation of one worker must not hide a free worker on the tile.
 workers[2].y = 11
 workers[1].y = 11
