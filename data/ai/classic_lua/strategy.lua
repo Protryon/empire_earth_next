@@ -84,6 +84,8 @@ local function events(view, memory)
     for _, e in ipairs(list) do
         if e.kind == "swapped" then
             U.tower_changed(memory, e.type)
+        elseif e.kind == "died" and e.type == C.barracks then
+            memory.barracks_lost = true
         elseif e.kind == "attacked" then
             cp.last_damaged = view.time
             local u = ai.unit(e.unit)
