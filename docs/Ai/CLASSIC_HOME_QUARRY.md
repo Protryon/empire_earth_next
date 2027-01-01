@@ -41,8 +41,14 @@ defeat or 300 minutes. Report every seat, errors, unchanged orders,
 wins, losses and games still open. Average paired seat differences
 on each map and give the mean, median and signs across maps.
 
-The main question is whether out-of-stone towns obtain usable
-deliveries for construction. Check the first order, the next
+Use stone actually spent on buildings as the primary measure.
+Count the first thirty minutes from the first command or sample
+difference, ending early if either game stops. Give seats with
+no difference zero. Report the sign of each map's average and
+the exact two-sided sign test on nonzero maps. Keep the deliveries
+and safety checks alongside that result.
+
+Check the first order, the next
 ten and thirty minutes and the common finish. Count samples with
 no stone crew, stone deposited, stone spent on buildings, staffed
 land workers and towers. Count actual orders separately from a
