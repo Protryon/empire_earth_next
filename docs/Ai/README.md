@@ -249,6 +249,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Check whether a waiting army reaches a mine before the next alarm](CLASSIC_RALLY_MINES.md).
 * [Trace repeat citizen losses to the same shooter and measure return fire](CLASSIC_WORKER_FIRE.md).
 * [Fit the first tower around a mine when storage or trees block the close sites](CLASSIC_MINE_SITES.md).
+* [Put paid storage within reach of a full mining crew](CLASSIC_MINE_UNLOADING.md).
 * [Reinforce forward or repeatedly attacked metal deposits after ordinary tower sites fail](CLASSIC_SECOND_TOWERS.md).
 * [Follow tower completions and hits through age upgrades](CLASSIC_TOWER_HISTORY.md).
 * [Cover an empty mine and follow both towns’ deliveries from the same patch](CLASSIC_EMPTY_MINES.md).
