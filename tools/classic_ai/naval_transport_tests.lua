@@ -203,6 +203,7 @@ assert(loaded.water_x==16 and loaded.water_y==17 and loaded.site_x==15 and loade
 -- A reported land mass can change beneath a target building.
 -- The landed group should keep walking to its existing objective.
 local need = get(Army.update_groups, "needs_crossing")
+ai.tile = function() return {explored=false} end
 local forces = group()
 local town = memory()
 town.t.island = true
@@ -223,4 +224,15 @@ assert(need(view(),town,forces))
 forces.y = 70
 ai.reach = function() return false end
 assert(need(view(),town,forces))
+-- A shipyard shares a region with a land building. The yard's
+-- lower id must not hide the building from the ground force.
+local regions = get(get(Army.update_groups, "assign_task"), "target_regions")
+local file={next=90000, buildings={
+    {x=59,y=65,id=1,influence=5}, {x=60,y=65,id=2,influence=7},
+    {x=43,y=58,id=3,influence=11}}}
+local intel = {army={files={[2]=file}}}
+ai.tile=function(x) return {terrain=x==59 and 1 or x==43 and 10 or 0} end
+local ground_targets, flight_targets = regions(intel,2,true), regions(intel,2)
+assert(#ground_targets==1 and ground_targets[1].id==2 and ground_targets[1].score==23)
+assert(#flight_targets==2 and flight_targets[1].id==1 and flight_targets[2].id==3)
 print("naval transport tests passed")
