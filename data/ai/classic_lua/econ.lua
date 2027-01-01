@@ -578,14 +578,27 @@ local function rebalance(view, memory, records)
             end
         end
     end
-    local short = false
+    -- Count open jobs before releasing anybody. A stopped worker joins
+    -- the idle list immediately, so count free hands again after a stop.
+    local short = 0
     for _, r in ipairs(RES) do
-        if #rm.lists[r] < rm.wanted[r] then
-            short = true
-        end
+        short = short + math.max(0, rm.wanted[r] - #rm.lists[r])
     end
-    if not short then
+    if short == 0 then
         return
+    end
+    local function crew_available()
+        if #rm.lists.idle < short then return false end
+        local n = 0
+        for _, id in ipairs(rm.lists.idle) do
+            local u = records[id]
+            if u and u.category == "citizen" and u.inside == nil and u.action == "idle"
+                    and D.can_join(id, "gather") and not F().busy(memory, id) then
+                n = n + 1
+                if n >= short then return true end
+            end
+        end
+        return false
     end
     local moves, max = 0, memory.t.personality.moves_per_cycle or 0
     local cutters
@@ -611,6 +624,16 @@ local function rebalance(view, memory, records)
             local id = list[k]
             local u = records[id]
             if u == nil or u.category == "boat" or u.action == "build" then
+                break
+            end
+            -- Keep an accepted trip to a mine when idle citizens can
+            -- cover every shortage. Waiting at a full mine is different.
+            if (r == "gold" or r == "iron") and memory.spears and (view.era or 0) >= ERA.copper
+                    and U().hire_for_jobs(memory) and rm.mine_orders and rm.mine_orders[id]
+                    and u.inside == nil and not u.waiting and (u.action == "move" or u.action == "gather" and u.target == rm.mine_orders[id])
+                    and crew_available() then
+                print(string.format("classic_lua miners.kept id=%d patch=%d action=%s idle=%d demand=%d",
+                    id, rm.mine_orders[id], u.action, #rm.lists.idle, short))
                 break
             end
             -- Keep this only on the current scan's worker record.
