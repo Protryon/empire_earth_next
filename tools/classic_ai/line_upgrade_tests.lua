@@ -373,4 +373,120 @@ for _, reason in ipairs({"three","quiet","expired","gold","wood","producer","que
     run()
     assert(#paid==0 and R.state(memory).needs.gold==0, reason)
 end
+-- The producer exposes only the waiting list in queued. The active
+-- unit has paid for progress already and cannot be cancelled.
+local function requeue(reason)
+    reset()
+    function P.reserve_share() return 0, nil end
+    memory.t.personality.demand_split = true
+    denied[boat], denied[tower], denied[frigate] = true,true,true
+    local waiting = {17,17,17,17,17,17,17}
+    local attempted, restored, receipts = 0,0,0
+    if reason=="mixed" then waiting[4]=29 end
+    if reason=="active" then waiting={} end
+    if reason=="island" then memory.t.island=true end
+    if reason=="poor" then view.stock.iron=0 end
+    function R.unit(id)
+        return {id=id, built=true, action="production", producing=17, queue=1+#waiting,
+            queued={table.unpack(waiting)}}
+    end
+    function U.class_tech(_,name)
+        assert(name=="spearman")
+        return {id=17,producible=reason~="retired"}
+    end
+    function ai.cancel(id,tech)
+        assert(id==18 and tech==17 and receipts==0 and #waiting>0)
+        attempted=attempted+1
+        if reason~="partial" or attempted<=2 then table.remove(waiting,1) end
+        return "ok","none",1
+    end
+    function ai.research(id,tech)
+        assert(id==18 and tech==spear and receipts==0)
+        receipts=receipts+1
+        if reason=="refused" then return "refused","busy",0 end
+        waiting[#waiting+1]=tech
+        return "ok","none",1
+    end
+    function ai.train(id,name,n)
+        assert(id==18 and name=="spearman" and receipts==1 and n>0 and n<=5)
+        n=math.min(n,3)
+        restored=restored+n
+        for _=1,n do waiting[#waiting+1]=17 end
+        return "ok","none",n
+    end
+    run()
+    if reason=="poor" then
+        assert(attempted==0 and receipts==0 and restored==0)
+    elseif reason=="refused" then
+        assert(restored==7 and #waiting==7 and R.state(memory).needs.iron==0)
+    elseif reason=="full" then
+        assert(restored==7 and #waiting==8 and waiting[1]==spear and waiting[8]==17)
+        assert(R.state(memory).needs.iron==55)
+    elseif reason=="partial" then
+        assert(attempted==7 and restored==2 and #waiting==8 and waiting[6]==spear)
+    else
+        assert(attempted==0 and restored==0 and waiting[#waiting]==spear)
+    end
+end
+for _,reason in ipairs({"full","mixed","poor","retired","island","active","refused","partial"}) do
+    requeue(reason)
+end
+-- A larger town can have no idle barracks for the whole battle.
+-- Prefer an idle producer, then the shortest working queue. Leave
+-- mixed lines intact and wait if the ordinary budget still refuses.
+local function barracks(reason)
+    escort()
+    own.producer = {17,18,19}
+    local first, moved, booked = nil,0,0
+    local queue = {4102,4102}
+    if reason=="mixed" then queue[1]=4292 end
+    if reason=="poor" then view.stock.food=79 end
+    if reason=="small" then own.inf04_phalanx={101,102,103} end
+    if reason=="island" then memory.t.island=true end
+    if reason=="disabled" then denied[pike]=true end
+    if reason=="refused" then refused=true end
+    function R.unit(id)
+        local idle = id==19 and reason=="idle"
+        return {id=id, built=id~=19 or idle, action=idle and "idle" or "production",
+            queue=id==17 and 6 or id==18 and 1+#queue or 1, queued={table.unpack(queue)}}
+    end
+    function U.class_tech(_,name)
+        assert(name=="inf04_phalanx")
+        return {id=4102,producible=true}
+    end
+    function ai.cancel(id,tech)
+        assert(id==18 and tech==4102 and not first)
+        moved=moved+1
+        table.remove(queue,1)
+        return "ok","none",1
+    end
+    function ai.research(id,tech)
+        assert(tech==pike and not first)
+        first=id
+        if refused then return "failed","busy",0 end
+        queue[#queue+1]=tech
+        return "ok","none",1
+    end
+    function ai.train(id,name,n)
+        assert(id==18 and first==18 and name=="inf04_phalanx")
+        booked=booked+n
+        for _=1,n do queue[#queue+1]=4102 end
+        return "ok","none",n
+    end
+    run()
+    if reason=="short" then
+        assert(first==18 and queue[1]==pike and moved==2 and booked==2 and #queue==3)
+    elseif reason=="refused" then
+        assert(first==18 and moved==2 and booked==2 and #queue==2 and R.state(memory).needs.iron==0)
+    elseif reason=="idle" then
+        assert(first==19 and moved==0)
+    elseif reason=="mixed" then
+        assert(first==18 and moved==0 and queue[3]==pike)
+    else
+        assert(not first and moved==0,reason)
+    end
+end
+for _,reason in ipairs({"short","refused","idle","mixed","poor","small","disabled","island"}) do
+    barracks(reason)
+end
 print("Paid line upgrade tests passed")
