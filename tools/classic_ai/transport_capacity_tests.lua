@@ -97,6 +97,19 @@ assert(unloads==6)
 now=now+2000
 N.landing_step(plan)
 assert(unloads==7 and plan.unloading[81].tries==4 and plan.unloading[82].tries==3)
+-- While the larger ship is sailing to the new point, a movement
+-- action is still part of unloading. Hold each destination as long
+-- as progress continues, then retry the one that stalls.
+people[82].action="move"
+people[82].x,now=15,now+4000
+N.landing_step(plan)
+assert(unloads==7)
+people[82].x,now=24,now+5000
+N.landing_step(plan)
+assert(unloads==8 and plan.unloading[82].tries==3)
+people[81].cargo,now=0,now+6000
+N.landing_step(plan)
+assert(unloads==9 and plan.unloading[82].tries==4)
 -- One was left at home, one appeared in sight under enemy control.
 people[82].cargo,people[81].cargo=0,0
 for i=1,8 do
