@@ -5,6 +5,7 @@ local M = {}
 local FIGHTER = "a_fighter12_f_15"
 local SUBMARINE = 0x15
 M.cruisers = {"s13_sagitarian_cruiser", "s10_cruiser"}
+M.destroyers = {"s13_juggernaut_frigate", "s11_warrington", "s10_good_hope_frigate"}
 M.batteries = {"s14_triton_submarine", "s12_trident_submarine"}
 
 -- Closest point on the actual flight leg, including the departure

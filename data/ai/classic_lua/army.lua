@@ -2779,6 +2779,11 @@ local function cross_step(view, memory, g)
         else sx, sy = c.flight.zone.x, c.flight.zone.y end
         if landed > 0 and (c.expedition or NAVY.same_island(sx, sy, g.x, g.y)) then
             g.landing = {x=g.x, y=g.y, sx=sx, sy=sy}
+            if c.expedition then
+                g.landing.expedition = true
+                local approach = c.L or c.approach
+                g.landing.sea = approach and approach.sea
+            end
         end
         -- A march can split, take reinforcements or change equipment
         -- during boarding. Record actual arrivals without the escort.

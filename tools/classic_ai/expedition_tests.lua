@@ -186,6 +186,83 @@ local zone={x=50,y=5,dx=1,dy=0,rx=61,ry=5}
 A.coast.rally(zone)
 assert(zone.rx==51 and zone.ry==5)
 
+-- Scout submarines with a destroyer that can hit them. A contact
+-- in memory keeps cruisers out, but cannot be attacked out of sight.
+do
+    local ship = "s11_warrington"
+    kinds[ship] = {category="ship"}
+    add(105, ship, 27, 4)
+    add(106, ship, 25, 5)
+    add(107, "nautilus", 25, 4)
+    roster[107].player = 2
+    local before, hurt, seen = #attacks, ai.can_hurt, ai.seen
+    function ai.can_hurt(a,b) return (a==ship and b=="nautilus") or hurt(a,b) end
+    memories = {roster[107]}
+    L.board_wx, L.water_x, L.site_x = 8,49,49
+    time()
+    assert(not S.landing_cover(view,m,first))
+    local screen=G.role(army,"landing_screen")
+    assert(screen and screen.units[1]==105 and #screen.units==1 and #attacks==before)
+    function ai.seen(q)
+        if q.category=="ship" then return {107} end
+        return {}
+    end
+    time()
+    S.landing_cover(view,m,first)
+    assert(#attacks==before+1 and attacks[#attacks]==107)
+    roster[105].action,roster[105].target="attack",107
+    time()
+    S.landing_cover(view,m,first)
+    assert(#attacks==before+1)
+    S.landing_cover(view,m)
+    assert(roster[105].held=="engine" and not G.role(army,"landing_screen"))
+    ai.can_hurt,ai.seen=hurt,seen
+end
+
+-- Bring spare artillery from a small party on this mission.
+-- Leave every passenger who already had a place on the same route.
+do
+    local cannon = "gun_siege13_paladin_cannon"
+    kinds[cannon]={can_board_sea=true,can_board_air=true,transport_size=2}
+    local colleague = party(41,3)
+    for _, id in ipairs(colleague.units) do roster[id].type=cannon end
+    local pending={{group=first},{group=colleague}}
+    local sea = N.manifest(first.units, {{id=80,cap=9}}, "sea")
+    local air = N.manifest({12}, {{id=81,cap=7}}, "air")
+    local function recruit() S.escort_guns(m,first,first.units,pending,sea,air) end
+    colleague.enemy=3
+    recruit()
+    assert(#first.units==8 and #colleague.units==3)
+    colleague.enemy=2
+    colleague.x=8
+    recruit()
+    assert(#first.units==8)
+    colleague.x=60
+    S.escort_guns(m,first,first.units,pending,sea,nil)
+    assert(#first.units==8, "a cannon needs two seats")
+    recruit()
+    assert(#sea.units==8 and #air.units==3 and air.units[1]==12)
+    assert(#first.units==10 and #colleague.units==1)
+    recruit()
+    assert(#first.units==10 and #colleague.units==1)
+end
+
+-- Fire support is for visible guns near a landing. A force that
+-- has marched inland no longer borrows the submarines.
+do
+    local seen=ai.seen
+    add(108,"gun_at13_thor_at_gun",48,8)
+    roster[108].player=2
+    function ai.seen(q) return {108} end
+    local party={units={1}, cx=49, cy=5}
+    assert(not A.coast.counterfire(party))
+    party.landing={sea=1,sx=49,sy=5}
+    assert(A.coast.counterfire(party).id==108)
+    party.cy=30
+    assert(not A.coast.counterfire(party))
+    ai.seen=seen
+end
+
 -- Pay once for the request, only after acceptance. A blocked
 -- port can still launch an operation from the airport.
 local money={gold=100,iron=100}

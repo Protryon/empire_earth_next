@@ -3,6 +3,8 @@
 -- transport before its passengers can fight.
 local M = {}
 local N = require("lib.navy")
+local siege = require("lib.tactics").SIEGE
+local SUBMARINE = 0x15
 
 -- Do not use the first point inland blindly. The beach can be
 -- clear while the road into the town is covered by several towers.
@@ -106,6 +108,38 @@ function M.check(L, now, id)
     return changed and "divert" or "blocked"
 end
 
+-- Screen the approach for submarines. A destroyer can see a
+-- contact before it reaches the beach. Fight on the approach
+-- instead of moving through it.
+function M.screen(wing, L, now)
+    if now < (wing.review or 0) then return end
+    wing.review = now + 3000
+    local x,y = L.water_x,L.water_y
+    for _, id in ipairs(wing.units) do
+        local u = ai.unit(id)
+        if u and u.player == ai.me() and not u.inside then
+            local best, range
+            for _, enemy in ipairs(ai.seen{category="ship",enemy=true,armed=true,near={u.x,u.y,13}}) do
+                local t = ai.unit(enemy)
+                if t and ai.class(t.type).ai_kind == SUBMARINE and ai.can_hurt(u.type,t.type) then
+                    local d = (u.x-t.x)^2 + (u.y-t.y)^2
+                    if not range or d < range then best,range = enemy,d end
+                end
+            end
+            if best then
+                if u.action ~= "attack" or u.target ~= best then
+                    local ok = ai.attack({id},best)
+                    print(string.format("classic_lua embark.screen id=%d unit=%d sub=%d code=%s",
+                        wing.objective,id,best,ok))
+                end
+            elseif (u.x-x)^2+(u.y-y)^2 > 36 and (u.action ~= "move" or wing.x ~= x or wing.y ~= y) then
+                ai.move({id},x,y,{forced=true})
+            end
+        end
+    end
+    wing.x, wing.y = x,y
+end
+
 -- Put the assigned escort in anti-air range of the landing before
 -- calling in a transport. Never chase an aircraft away from the site.
 function M.guard(escort, L, now)
@@ -138,6 +172,29 @@ function M.guard(escort, L, now)
         print(string.format("classic_lua embark.cover group=%d at=%d,%d ready=%d sent=%d", escort.id, x, y, ready, #moving))
     end
     escort.cover, escort.gx, escort.gy = ready, x, y
+end
+
+-- The defenders may not appear until they see the troops. Ask
+-- for fire on a visible anti-tank gun or artillery piece near the
+-- formation. Keep a target while it remains in sight and in reach
+-- of the troops. Never send the navy inland after a contact.
+function M.counterfire(g)
+    local beach, x, y = g.landing, g.cx, g.cy
+    if not beach or not beach.sea or g.crossing or not x or #g.units == 0
+            or (beach.sx-x)^2 + (beach.sy-y)^2 > 20^2 then return end
+    local target, score
+    for _, id in ipairs(ai.seen{enemy=true, category="soldier", armed=true, near={x,y,15}}) do
+        local u = ai.unit(id)
+        if u and not u.inside and u.hp > 0 and (u.type:match("^gun_at") or siege[u.type]) then
+            local weight = (u.x-x)^2 + (u.y-y)^2
+            if beach.counter == id then weight = -1 end
+            if not score or weight < score then target, score = u, weight end
+        end
+    end
+    beach.counter = target and target.id
+    if target then
+        return {x=target.x,y=target.y,id=target.id,type=target.type,sea=beach.sea,mobile=true}
+    end
 end
 
 -- Send the submarine into firing range through explored water.
@@ -179,7 +236,7 @@ function M.shoot(sub, gun, now)
                 ai.move({id},sx,sy,{forced=true})
             elseif distance <= (range-1)^2 and (u.action ~= "attack" or u.target ~= gun.id) then
                 ready[#ready+1] = id
-            elseif go then
+            elseif go and not gun.mobile then
                 ready[#ready+1] = id
             end
             if sx then

@@ -897,9 +897,20 @@ function M.landing_cover(view, memory, g)
         end
         if not known then L.blocker, gun = nil, nil end
     end
-    local guns = landing_ships(a, "landing_guns", Lift.batteries, id, gun and L.sea, now, gun)
+    local objective = id
+    if not gun and not Dispatch.home_under_attack(memory) then
+        for _, group in ipairs(G.all(a)) do
+            if group.landing then
+                gun = ARMY.coast.counterfire(group)
+                if gun then objective = group.id break end
+            end
+        end
+    end
+    local guns = landing_ships(a, "landing_guns", Lift.batteries, objective, gun and gun.sea, now, gun)
     if guns then ARMY.coast.shoot(guns, gun, now) end
     local sea = L and not Lift.submarines(L, now) and L.sea
+    local screen = landing_ships(a, "landing_screen", Lift.destroyers, id, L and L.sea, now)
+    if screen then ARMY.coast.screen(screen, L, now) end
     local escort = landing_ships(a, "landing_cover", Lift.cruisers, id, sea, now)
     if escort then ARMY.coast.guard(escort, L, now) end
     return escort
@@ -1004,17 +1015,64 @@ function M.assemble_crossing(view, memory)
         if chosen then best = chosen end
     end
     if count >= 8 then
-        M.choose_lift(view, memory, best, Ferry.passengers(best.units))
+        M.choose_lift(view, memory, best, Ferry.passengers(best.units), pending)
     else
         M.landing_cover(view, memory)
         M.landing_patrol(view, memory)
     end
 end
 
+-- An isolated gun can wait for a lift for the whole battle. Give it
+-- an escort on the same mission when there is room on a departing
+-- ship or helicopter. Never displace a soldier or change the route.
+function M.escort_guns(memory, g, foot, pending, sea, air)
+    if not pending then return end
+    local weapons = require("lib.tactics").SIEGE
+    local have = 0
+    for _, id in ipairs(foot) do
+        local u = ai.unit(id)
+        if u and weapons[u.type] then have = have + 1 end
+    end
+    if have >= 2 then return end
+    local added = {}
+    for _, entry in ipairs(pending) do
+        local other = entry.group
+        if other ~= g and #other.units > 0 and #other.units < 8 and not other.wonder_id
+                and not other.wonder_defend and other.x and g.x and g.enemy == other.enemy
+                and Navy.same_island(other.x, other.y, g.x, g.y) then
+            for _, id in ipairs(other.units) do
+                local u = ai.unit(id)
+                if u and u.player == ai.me() and weapons[u.type] and not u.inside
+                        and Navy.same_island(u.x, u.y, g.cx, g.cy) then
+                    for _, lift in ipairs({sea or false, air or false}) do
+                        if lift then
+                            local ids = {table.unpack(lift.units)}
+                            ids[#ids+1] = id
+                            local trial = Navy.manifest(ids, lift.ships, lift == sea and "sea" or "air")
+                            if #trial.units == #ids then
+                                lift.units, lift.ships = trial.units, trial.ships
+                                added[#added+1] = id
+                                break
+                            end
+                        end
+                    end
+                end
+                if have + #added >= 2 then break end
+            end
+        end
+        if have + #added >= 2 then break end
+    end
+    if #added > 0 then
+        G.add(memory.army, g, added)
+        print(string.format("classic_lua embark.guns id=%d began=%d added=%d ids=%s",
+            g.id, have, #added, table.concat(added, ",")))
+    end
+end
+
 -- Screen a single crossing before the loading orders go out.
 -- A survey lasts one decision. Later groups cannot reuse a route
 -- or the same empty hulls during the resurvey interval.
-function M.choose_lift(view, memory, g, foot)
+function M.choose_lift(view, memory, g, foot, pending)
     local c = g.crossing
     if not g.cx then c.delay = "position" return end
     local N, route = Navy, Lift
@@ -1128,6 +1186,7 @@ function M.choose_lift(view, memory, g, foot)
         c.decision, c.threat = decision, status.gun
     end
     if wait or not (air or sea) then return end
+    M.escort_guns(memory, g, foot, pending, sea, air)
     view.embark = g.id
     view.voyage = {air=air, sea=sea, home=start, zone=dest, air_type=sky, ship_type=ship}
 end

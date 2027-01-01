@@ -385,9 +385,13 @@ end
 -- close a range disadvantage by sending artillery ahead of its screen.
 local function counterfire(g, guns, x, y)
     local targets = {}
-    for _, id in ipairs(ai.seen{enemy=true, type=ai.keys(weapon), near={x, y, 14}}) do
+    local shore = g.landing and g.landing.expedition
+    local filter = {enemy=true, near={x, y, 14}}
+    if shore then filter.category, filter.armed = "soldier", true else filter.type = ai.keys(weapon) end
+    for _, id in ipairs(ai.seen(filter)) do
         local t = ai.unit(id)
-        if t and weapon[t.type] and not t.inside and t.hp > 0 then targets[#targets+1] = t end
+        if t and (weapon[t.type] or shore and t.type:match("^gun_at"))
+                and not t.inside and t.hp > 0 then targets[#targets+1] = t end
     end
     if #targets == 0 then return end
     local firing = false
