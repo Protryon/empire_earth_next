@@ -107,3 +107,20 @@ Check the first changed order for alarms or upgrades. Compare the
 first ten minutes after departure and twenty after the first different
 command. Track both armies, citizen losses, buildings, spending, metal
 and raw and economy-adjusted exchange.
+
+## Check after correcting the short-run harness
+
+The [pilot runner issue](CLASSIC_GAME_8_FOOD.md#short-run-harness-correction)
+applied to the 617xx short replays. Repeat the three observer runs and
+all eight order trials with the candidate's own shared modules.
+All eleven [checks](results/classic_pace_gun_release_retest.csv)
+matched through the end. This includes 79,932 state checks and
+118,637 commands and samples in the eight order trials. The earlier
+610xx reference already used the same supporting files as its opponent.
+The tables above stand.
+
+The same review caught a difference at 136:10 on 61708 seat one in
+two separate reserve pilots. With the matching raid code both
+[reserve reruns](results/classic_pace_gun_release_reserves.csv)
+matched the unmodified policy through minute 141. Count that seat
+as unchanged in both. Neither pilot changed the default.

@@ -161,6 +161,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Pay for Musketeers and Grenadiers while the next age is pending](CLASSIC_GUN_UPGRADES.md).
 * [Track surplus miners and the food their town lost when workers kept mining](CLASSIC_MINER_HANDOFF.md).
 * [Compare the combined artillery, mine and fishing changes with the previous release](CLASSIC_RELEASE_BATTERIES.md).
+* [Compare protected siege orders and field spending on 32 fresh maps](CLASSIC_RELEASE_FIELDS.md).
 * [Compare the price of a Stone war raft with the food the fishery keeps](CLASSIC_WAR_RAFT.md).
 * [Keep batteries firing when a tower is about to fall](CLASSIC_TOWER_FIRE.md).
 * [Pay for Trebuchets while saving for Renaissance](CLASSIC_TREBUCHETS.md).
