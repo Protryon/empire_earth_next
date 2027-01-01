@@ -14,6 +14,51 @@ import score
 
 
 class RangeTrials(unittest.TestCase):
+    def test_counterbattery_setups(self):
+        cases = list(s.cases("counterbattery", 910))
+        self.assertEqual(len(cases), 36)
+        self.assertEqual(len({b.encounter() for b in cases}), 36)
+        self.assertEqual({(b.defense.count(s.TOWER), b.defense.count(s.GUN)) for b in cases},
+                         {(0, 2), (0, 4), (2, 2), (2, 4)})
+        for i in range(0, 36, 9):
+            base = cases[i]
+            self.assertEqual({b.gun_levels for b in cases[i:i+9]},
+                             {(a, d) for a in range(3) for d in range(3)})
+            for b in cases[i:i+9]:
+                self.assertEqual(replace(b, gun_levels=(0, 0)), base)
+                self.assertEqual(s.Battle.read(json.loads(json.dumps(b.record()))), b)
+        for value in (1, {}, None, [0], [1, 2.0], [1, True], [3, 0], [0, -1], [0, 0, 0]):
+            with self.subTest(levels=value), self.assertRaises(ValueError):
+                s.Battle.read(dict(base.record(), gun_levels=value))
+        self.assertNotIn("gun_levels", s.siege(910).record())
+        for fields in (dict(attack=(s.PIKE,)), dict(defense=(s.TOWER,)), dict(start_epoch=5),
+                       dict(range_trial="ready"), dict(defense=(s.GUN, s.TREBUCHET))):
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                replace(base, **fields)
+
+    def test_paid_counterbattery_on_swapped_seats(self):
+        case = s.Battle("duel", 5, (s.GUN,), (s.GUN,), seat=2, gun_levels=(2, 1))
+        rows, _, live = deployment(case)
+        for p in (1, 2):
+            rows.append(f"EE-AI 2000 p{p} next next.cmd improve first={p}0 n=1 b=11 result=ok | w=14900 g=9900")
+        rows.append("EE-AI 2000 p2 next next.cmd improve first=20 n=1 b=11 result=ok | w=14699 g=9699")
+        rows.extend(f"EE-AI {t} p0 sim hash units=2/ab" for t in range(10050, 140500, 10000))
+        for p, reach, order in ((1, 805, "defend"), (2, 910, "classic")):
+            rows.extend((f"EE-AI 140500 p{p} next next.print battle.duel n=1 range={reach}",
+                         f"EE-AI 140500 p{p} next next.print battle.go policy={order}",
+                         f"EE-AI 140500 {live(p)}"))
+        row = score.trace(rows, case, "match0", 141000)
+        self.assertEqual((row["attack_level"], row["defense_level"]), (2, 1))
+        self.assertEqual((row["attack_price"], row["defense_price"]), (602, 200))
+        for old, new in (("first=20", "first=10"), ("b=11", "b=10"), ("result=ok", "result=refused"),
+                         ("w=14699", "w=14700"), ("g=9900", "g=10000"), ("g=9699", "g=bad"),
+                         ("range=805", "range=700"), ("duel n=1", "duel n=2"), ("910", "805")):
+            with self.subTest(field=old), self.assertRaises(ValueError):
+                score.trace([line.replace(old, new) for line in rows], case, "match0", 141000)
+        for marker in ("battle.duel", "w=14699"):
+            with self.subTest(missing=marker), self.assertRaises(ValueError):
+                score.trace([line for line in rows if marker not in line], case, "match0", 141000)
+
     def test_payment_and_live_stats_at_release(self):
         case = replace(s.siege(1, 1, 1), defense=(s.TOWER,), range_trial="ready", tower_range=True)
         rows, _, live = deployment(case)

@@ -102,7 +102,7 @@ def manifest(scripts, games, controller):
 
 def flags(battle, engine, seconds, path):
     resources = "High" if battle.range_trial else "Low"
-    preset = "Deathmatch" if battle.guard_upgrades else f"Standard - {resources}"
+    preset = "Deathmatch" if battle.guard_upgrades or battle.gun_levels else f"Standard - {resources}"
     # Both seats otherwise draw premades, which can change range, armor
     # or HP between identical games. Neither choice buffs this roster.
     return ["--seed", battle.seed, "--ai", 1, "--local-ai", engine, "--engine", engine,
@@ -209,6 +209,8 @@ def play(args):
         raise ValueError("allow time for the last reinforcement")
     if args.seconds < 305 and any(b.guard_upgrades for b in games):
         raise ValueError("allow time for the guard upgrades and attacker deployment")
+    if args.seconds < 205 and any(b.gun_levels for b in games):
+        raise ValueError("allow time for the range upgrades and the encounter")
     if args.seconds < 135 and any(b.range_trial for b in games):
         raise ValueError("allow time for both catapult upgrades")
     if any(b.response == "trial" for b in games) != bool(args.trial_militia):
@@ -257,7 +259,7 @@ def main():
                                        "escorts", "flank", "relief", "few", "columns", "patrol", "muster",
                                        "escort-size", "town", "town-ages", "town-varied", "town-budget",
                                        "feint", "mixed", "fuzz", "reinforcements", "mixed-relief", "town-relief",
-                                       "stable", "battery-range", "tower-range", "escort-value"),
+                                       "stable", "battery-range", "tower-range", "escort-value", "counterbattery"),
                    default="smoke")
     p.add_argument("--arrival-spacing", choices=(1, 2, 3), type=int,
                    help="space reinforcement lanes this many tiles apart on both sides of every comparison")
@@ -279,7 +281,7 @@ def main():
         if root and args.replay.name == "case.json":
             root = root.parent
         setup = root and root / "setup.json"
-        default = 365 if args.suite in ("battery-range", "tower-range", "escort-value") else 120
+        default = 365 if args.suite in ("battery-range", "tower-range", "escort-value", "counterbattery") else 120
         args.seconds = json.loads(setup.read_text())["seconds"] if setup and setup.is_file() else default
     if args.jobs < 1 or args.draws < 1 or not 30 <= args.seconds <= 600:
         p.error("use positive job and draw counts and a horizon from 30 to 600 seconds")
