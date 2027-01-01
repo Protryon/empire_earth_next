@@ -3092,7 +3092,10 @@ local function update_groups(view, memory, column_ready)
                     assign_task(view, memory, g, true)
                 elseif g.task == "attack" and g.state == "arrived" then
                     assign_task(view, memory, g)
-                elseif g.task == "defend" and g.mission ~= 3 and g.state ~= "fighting"
+                -- A counter force holds a home post. A random sea patrol
+                -- still needs another destination once it arrives or stalls.
+                elseif g.task == "defend" and (g.mission ~= 3 or g.sea and not g.spaceship and g.patrol_left)
+                        and g.state ~= "fighting"
                         and (g.sea or g.state == "arrived") and view.time >= (g.task_check or 0) then
                     -- A random patrol can take longer than its check timer.
                     -- Keep the destination while the fleet is closing on it.
@@ -3100,6 +3103,10 @@ local function update_groups(view, memory, column_ready)
                     if left and g.state == "moving" and left <= g.patrol_left - 3 then
                         g.patrol_left, g.task_check = left, view.time + 30000
                     elseif g.sea or ai.random(0, 1) == 0 then
+                        if g.mission == 3 then
+                            print(string.format("classic_lua patrol.resume id=%d state=%s n=%d at=%d,%d to=%d,%d",
+                                g.id, g.state, #g.units, g.cx or -1, g.cy or -1, g.x, g.y))
+                        end
                         assign_task(view, memory, g)
                     else
                         g.task_check = view.time + ai.random(10, 120) * 1000
