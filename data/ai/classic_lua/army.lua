@@ -1346,16 +1346,20 @@ local function select_units(view, memory, kind, target, naval, domain)
         end
         numSea = 0
     end
+    -- Only the final land positions came from the favorite. The earlier
+    -- counter picks can name exactly the same class.
+    local line_start
     if favorites and numLand > 0 then
         local fav = favorite_of(view, memory.cp.favorite_land, "land", byKind, favorite_land_ok)
         if fav ~= nil then
+            line_start = #slots + 1
             for _ = 1, numLand do
                 slots[#slots + 1] = fav
             end
         end
     end
     return {count = count, held = held, slots = slots, strength = strength, sea_k = sea_k, air_k = air_k,
-            counter_picks = counter_picks}
+            counter_picks = counter_picks, line_start = line_start}
 end
 
 -- CheckNaval's selection: `count` units, all at sea (no sea class: they go to land, as AllocateFavoriteUnits moves
@@ -1663,7 +1667,10 @@ local function create_group(view, memory, kind, mission, target, why, naval, dom
     for i, name in ipairs(sel.slots) do
         local part = parts[part_of(cls(name))]
         local counter = sel.counter_picks and sel.counter_picks[i] == name or nil
-        part.slots[#part.slots + 1] = {c = name, asked = false, counter = counter}
+        -- The battery mix can replace a line position with a weapon.
+        local line = mission == 2 and sel.line_start and i >= sel.line_start
+            and name == memory.cp.favorite_land and not TAC.SIEGE[name] or nil
+        part.slots[#part.slots + 1] = {c = name, asked = false, counter = counter, line = line}
     end
     for _, c in ipairs(sel.held) do
         local part = parts[part_of(cls(c.type))]

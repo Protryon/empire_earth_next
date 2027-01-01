@@ -120,4 +120,12 @@ print = output
 assert(#log == 2)
 assert(log[1]:find("size=2 held=1 slots=1 .*goal=5 "))
 assert(log[2]:find("size=1 held=0 slots=1 .*goal=5 .* navy$"))
+-- The same soldier can be a counter and a favorite. Keep the
+-- source of each position when the selection becomes a formation.
+memory.cp.favorite_land = "foot"
+local part = create(view, memory, 0, 2, 2, "attack", nil, nil,
+    {count=4, held={}, slots={"foot","foot","gun","foot"}, strength=100, sea_k=0,
+     line_start=2})
+assert(not part.slots[1].line and part.slots[2].line)
+assert(not part.slots[3].line and part.slots[4].line)
 print("Classic counter availability checks passed")

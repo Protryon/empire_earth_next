@@ -133,6 +133,41 @@ tech[pike].obsolete = false
 tune.cheats.epochs = true
 assert(preferred() == bow)
 tune.cheats.epochs = false
+-- Only the open ordinary part of an understrength battery can
+-- follow the new favorite. Preserve the class of any paid recruit.
+do
+    local saved = U.production
+    function U.production(v, name)
+        assert(v == view and name == bow)
+        return 1
+    end
+    local function check(change, skip)
+        local first, second = {line=true, c=bow, asked=true}, {line=true, c=bow, asked=true}
+        local slots = {{c=bow}, first, {c=bow, counter=true}, second, {c=breach}}
+        local group = {id=17, role="army", phase="wait", mission=2, breach=true, units={4,5},
+            minimum=3, march_size=12, slots=slots}
+        local m = {t=tune, spears={}, cp={favorite_land=bow}, army={groups={group}}, dispatch={time=1}}
+        if change then change(m, group) end
+        logs = {}
+        P.prefer_line(view, m)
+        assert(m.cp.favorite_land == pike and first.c == bow)
+        assert(slots[1].c == bow and slots[3].c == bow and slots[5].c == breach)
+        assert(second.c == (skip and bow or pike))
+        assert(#logs == (skip and 1 or 2) and (skip or logs[2]:find("open=1",1,true)))
+        assert(#group.units == 2 and #group.slots == 5)
+    end
+    check()
+    check(function(m) m.dispatch.alert = 2 end, true)
+    check(function(m) m.army.was_attacked = true end, true)
+    check(function(_, g) g.minimum = 2 end, true)
+    check(function(_, g) g.breach = nil end, true)
+    check(function(_, g) g.state = "fighting" end, true)
+    check(function(_, g) g.phase = "gather" end, true)
+    check(function(_, g) g.sea = true end, true)
+    check(function(_, g) g.air = true end, true)
+    check(function(_, g) g.mission = 1 end, true)
+    U.production = saved
+end
 view.era, view.epoch = ERA.middle, 5
 assert(preferred() == pikeman)
 tune.epoch_end = view.epoch

@@ -2515,6 +2515,35 @@ local function compare_line(view, memory, current)
     return line
 end
 
+-- A fortified attack can still be asking for the old favorite when
+-- the funding forecast changes. Keep counters, the battery and any
+-- paid units. Reconciliation prices the remaining positions this step.
+function P.reprice_escorts(view, memory, previous, name)
+    local a = memory.army
+    if not a or a.was_attacked or D.home_under_attack(memory) then return end
+    for _, g in ipairs(G.all(a)) do
+        if g.breach and g.minimum and #g.units < g.minimum and g.phase == "wait"
+                and g.state ~= "fighting" and g.mission == 2 and g.march_size
+                and not g.sea and not g.air then
+            local paid, changed = U.production(view, previous), 0
+            for _, slot in ipairs(g.slots or {}) do
+                if slot.line and slot.c == previous and not slot.counter then
+                    if paid > 0 then
+                        paid = paid - 1
+                    else
+                        slot.c = name
+                        changed = changed + 1
+                    end
+                end
+            end
+            if changed > 0 then
+                print(string.format("classic_lua column.reprice id=%d from=%s to=%s open=%d",
+                    g.id, previous, name, changed))
+            end
+        end
+    end
+end
+
 function P.prefer_line(view, memory)
     if memory.cp then
         for _, key in ipairs({"favorite_land", "favorite_sea", "favorite_space"}) do
@@ -2543,6 +2572,7 @@ function P.prefer_line(view, memory)
     local alternative = favorite and compare_line(view, memory, favorite)
     if alternative then
         memory.cp.favorite_land = alternative
+        P.reprice_escorts(view, memory, favorite, alternative)
         return
     end
     local field_weapon = 0x0a
