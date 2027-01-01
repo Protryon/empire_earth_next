@@ -9,6 +9,7 @@ players get. The last column says how much we have established.
 
 | Change | Commit | Scope and evidence | Decision |
 | --- | --- | --- | --- |
+| [Rescue exposed cutters at the same stand](CLASSIC_WOODLINE.md#a-second-crew-at-the-same-trees) | `adb2298451` | In eight fresh activations, five-minute crew deaths fell from 18 to 5. They delivered 315 less wood. All 16 map margins tied at 300 minutes. | Default for a clear route home. Two severe later losses in the earlier replays remain in the report. |
 | [Give the screen time to win](CLASSIC_LANDINGS.md#give-the-screen-time-to-win) | `77a8474c65` | Rechecking after contact brought 150 → 999 of 1,000 troops ashore against strike aircraft. Cruisers cost 23 hulls against submarines. | 180 controlled operations. Measures the crossing only. |
 | [Keep upgraded passengers](CLASSIC_LANDINGS.md#keeping-the-gun-after-an-upgrade) | `775be05ec3` | A landing stopped its own upgraded gun. The stop disappeared in the paired replay. | Shared arrival check. The old stop accidentally kept the gun safer. |
 | [Check the full runway](CLASSIC_LANDINGS.md#give-the-runway-room) | `e53f921e7f` and `ec32298a82` | Six paired island games, 78 unfinished airports lost → 0. Seats placing aircraft orders rose from 7/12 to 12/12. | Shared AI placement. Four default games and two with a purchase pilot. |

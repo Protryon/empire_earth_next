@@ -430,3 +430,43 @@ extra deaths by the end. Keep both in the totals. A safer first
 move does not make the subsequent defense reliable. The orders and
 battles diverge after the first move, so the late outcomes do not
 identify a cause on their own.
+
+### Sixteen fresh maps
+
+Ran seeds 65201–65216 from Prehistoric on Small Continental. Resource
+settings alternate in blocks, with High on remainders zero and three
+modulo four, Low otherwise. One Classic mirror and the trial in both
+seats against the same predecessor gave [48 games](results/classic_pace_grove_games.csv).
+No exclusions. The two scripts were `1a48628f5f` and `a4178e9b7b`
+(the militia change from `adb2298451` alone on that predecessor).
+Used the archived PGO simulator `ee-sim-quote274` with deposits and
+spending traces, SHA-256
+`aa654b35d77bbe72fb9b62eef90171a29b61251f625cd7cd2228f33f1eac9764`.
+
+Eight of 32 [paired seats](results/classic_pace_grove_effects.csv)
+changed. All eight first changed a move home from the trees. Tracking
+the same people, deaths fell from 9 to 0 in a minute, 18 to 5 in five
+minutes and 22 to 14 in ten. The five-minute cost was 315 wood
+(1,320 → 1,005). Other deliveries rose from 151 to 219. Across those
+[towns](results/classic_pace_grove_decisions.csv) the ten-minute total
+was two fewer worker deaths, 563 more nonwood delivered and 6,145 less
+military exchange.
+
+| At minute | Wins | Losses | Still playing | Maps up / level / down |
+| ---: | ---: | ---: | ---: | ---: |
+| 150 | 7 | 7 | 18 | 1 / 14 / 1 |
+| 210 | 11 | 10 | 11 | 2 / 13 / 1 |
+| 300 | 13 | 13 | 6 | 0 / 16 / 0 |
+
+[Outcomes](results/classic_pace_grove_outcomes.csv) tied on every
+map by the cap. The [mean changes](results/classic_pace_grove_summary.csv)
+included 20.1 fewer land worker deaths, 5.2 more workers, 3.5 more
+soldiers, 683 more metal, 734 more resources used and 1,356 more
+military exchange. Adjusting for the economy and discounting stored
+resources gave +1,515. All these medians were zero. Keep the rescue
+for its repeatable effect on the exposed workers. The wider defense
+still needs work.
+
+To reproduce the match counts, run `python3 tools/classic_ai/release_panel.py`
+with `--read docs/Ai/results/classic_pace_grove_games.csv` and
+`--effects docs/Ai/results/classic_pace_grove_effects.csv`.
