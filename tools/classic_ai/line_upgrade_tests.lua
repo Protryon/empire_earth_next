@@ -373,4 +373,62 @@ for _, reason in ipairs({"three","quiet","expired","gold","wood","producer","que
     run()
     assert(#paid==0 and R.state(memory).needs.gold==0, reason)
 end
+-- The producer exposes only the waiting list in queued. The active
+-- unit has paid for progress already and cannot be cancelled.
+local function requeue(reason)
+    reset()
+    function P.reserve_share() return 0, nil end
+    memory.t.personality.demand_split = true
+    denied[boat], denied[tower], denied[frigate] = true,true,true
+    local waiting = {17,17,17,17,17,17,17}
+    local attempted, restored, receipts = 0,0,0
+    if reason=="mixed" then waiting[4]=29 end
+    if reason=="active" then waiting={} end
+    if reason=="island" then memory.t.island=true end
+    if reason=="poor" then view.stock.iron=0 end
+    function R.unit(id)
+        return {id=id, built=true, action="production", producing=17, queue=1+#waiting,
+            queued={table.unpack(waiting)}}
+    end
+    function U.class_tech(_,name)
+        assert(name=="spearman")
+        return {id=17,producible=reason~="retired"}
+    end
+    function ai.cancel(id,tech)
+        assert(id==18 and tech==17 and receipts==0 and #waiting>0)
+        attempted=attempted+1
+        if reason~="partial" or attempted<=2 then table.remove(waiting,1) end
+        return "ok","none",1
+    end
+    function ai.research(id,tech)
+        assert(id==18 and tech==spear and receipts==0)
+        receipts=receipts+1
+        if reason=="refused" then return "refused","busy",0 end
+        waiting[#waiting+1]=tech
+        return "ok","none",1
+    end
+    function ai.train(id,name,n)
+        assert(id==18 and name=="spearman" and receipts==1 and n>0 and n<=5)
+        n=math.min(n,3)
+        restored=restored+n
+        for _=1,n do waiting[#waiting+1]=17 end
+        return "ok","none",n
+    end
+    run()
+    if reason=="poor" then
+        assert(attempted==0 and receipts==0 and restored==0)
+    elseif reason=="refused" then
+        assert(restored==7 and #waiting==7 and R.state(memory).needs.iron==0)
+    elseif reason=="full" then
+        assert(restored==7 and #waiting==8 and waiting[1]==spear and waiting[8]==17)
+        assert(R.state(memory).needs.iron==55)
+    elseif reason=="partial" then
+        assert(attempted==7 and restored==2 and #waiting==8 and waiting[6]==spear)
+    else
+        assert(attempted==0 and restored==0 and waiting[#waiting]==spear)
+    end
+end
+for _,reason in ipairs({"full","mixed","poor","retired","island","active","refused","partial"}) do
+    requeue(reason)
+end
 print("Paid line upgrade tests passed")

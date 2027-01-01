@@ -4249,38 +4249,61 @@ function P.request_research(view, memory, id)
     update_pending(memory, rs)
 end
 
--- TryResearch(id): at an idle built producer (with several, the first idle one) when the player can afford it; with
--- no producer: an epoch advance is rescheduled, a building or unit ordered
--- Let an advance start after the current trainee. Only move waiting
--- citizens behind the advance. A mixed queue can also contain a dog
--- or a technology. The cancel receipt counts buildings selected, so
--- verify how many entries actually came off before replacing them.
-local function move_citizens(view, uid)
-    local town = R.unit(uid)
-    if not town or not town.queued then return 0 end
-    local citizen = U.class_tech(view, C.citizen)
-    if not citizen then return 0 end
-    local before = #town.queued
-    for _, id in ipairs(town.queued) do
-        if id == citizen.id and issue(view, "refund", ai.cancel, uid, C.citizen) ~= "ok" then break end
+-- Move only paid entries that have not started. For an age, move
+-- waiting citizens and leave the dog or technology in place. For an
+-- upgrade, require the entire waiting list to be from that line.
+-- A cancel receipt counts selected buildings. Check the actual change
+-- to the queue before placing the orders again.
+local function move_waiting(view, uid, name)
+    local site = R.unit(uid)
+    if not site or not site.queued or #site.queued == 0 then return 0 end
+    local trainee = U.class_tech(view, name)
+    if not trainee then return 0 end
+    local before, cancel = #site.queued, name
+    if name ~= C.citizen then
+        if trainee.obsolete or not trainee.producible then return 0 end
+        for _, id in ipairs(site.queued) do
+            if id ~= trainee.id then return 0 end
+        end
+        cancel = trainee.id
+    end
+    for _, id in ipairs(site.queued) do
+        if id == trainee.id and issue(view, "refund", ai.cancel, uid, cancel) ~= "ok" then break end
     end
     R.touch(uid)
     local live = R.unit(uid)
     return live and math.max(0, before - #(live.queued or {})) or 0
 end
 
-local function order(view, id, uid, epoch)
-    local left = epoch and move_citizens(view, uid) or 0
+-- A new recruit can wait one research cycle. Everyone in the field
+-- would have to wait for the whole queue if the upgrade went last.
+function P.converting(view, memory, t)
+    local line = lines[view.era]
+    if not line or not t.conversions or not U.hire_for_jobs(memory) then return end
+    for _, pair in ipairs(t.conversions) do
+        if pair.to == line[1] then return pair.from end
+    end
+end
+
+local function order(view, id, uid, epoch, from)
+    local name = epoch and C.citizen or from
+    local moved = name and move_waiting(view, uid, name) or 0
     local code = issue(view, "research", ai.research, uid, id)
+    -- A rejected research order still owes every refunded recruit.
+    local left = moved
     while left > 0 do
-        local status, _, restored = issue(view, "restore", ai.train, uid, C.citizen, math.min(left, 5))
+        local status, _, restored = issue(view, "restore", ai.train, uid, name, math.min(left, 5))
         if status ~= "ok" or not restored or restored == 0 then break end
         left = left - restored
     end
     R.touch(uid)
+    if from and moved > 0 then
+        local fresh = R.unit(uid) or {}
+        print(string.format("classic_lua line.front id=%d site=%d n=%d left=%d now=%d next=%d q=%d code=%s",
+            id, uid, moved, left, fresh.producing or 0, (fresh.queued or {})[1] or 0, fresh.queue or 0, code))
+    end
     return code == "ok"
 end
-
 -- Keep some wood for buildings and food for new workers. A building order can spend the surplus
 -- between choosing a mining upgrade and finding a free producer for it.
 local function mining_surplus(stock, cost)
@@ -4429,7 +4452,7 @@ local function try_research(view, memory, id, investment)
                         return false
                     end
                     local uid = epoch and epoch_town(memory, t.producers, units[1], u) or units[1]
-                    return order(view, id, uid, epoch)
+                    return order(view, id, uid, epoch, investment and P.converting(view, memory, t))
                 end
             end
         elseif t.makes ~= nil then
