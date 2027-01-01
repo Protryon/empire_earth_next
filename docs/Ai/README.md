@@ -103,6 +103,7 @@ their evidence. Each report links to its [result tables](results/).
 * [Compare the gun's orders and the infantry's waiting time in the same eight attacks](CLASSIC_ESCORT_DECISIONS.md).
 * [Price the first Catapult range upgrade and follow the gun that paid](CLASSIC_CATAPULT_RANGE.md).
 * [Test paid range and counterfire against an opposing battery](CLASSIC_COUNTERBATTERY.md).
+* [Choose a naval, helicopter or mixed landing according to local control](CLASSIC_COVERAGE.md#next-tactical-tests-after-industrial).
 * [Time a breach and trace every melee helper's losses](CLASSIC_WALL_HELP.md).
 * [Check which tower shots the player could see and when returning raiders died](CLASSIC_TOWER_VISIBILITY.md).
 * [Follow surviving raiders and compare four ways to bring them home](CLASSIC_RAID_RELEASE.md).

@@ -503,3 +503,51 @@ census. The latter includes automatic harvests and delivery bonuses
 and excludes refunds. It stays blank on older logs. Compare
 collection at the same game time. Use the delivery log when
 following one worker, a specific resource drop or a bonus.
+
+## Next tactical tests after Industrial
+
+**First, a supported landing by sea, helicopter or both.** Can Classic
+choose a route, take a defended coastal target and hold it? Include
+a trial with roughly ten helicopters. The [unit data](../../data/db/dbobjects.csv) lists capacity
+10 on a Chinook or Pegasus, size one on a Sentinel and size two on an
+M1A1. Check eligibility, the actual manifest and available population
+in each age. Vary the lift around that example.
+
+1. Pick a reachable objective valuable enough to justify the force.
+   Strategy decides whether to spend, checks the home guard and can
+   cancel the operation. Give tactics the units already paid for.
+2. Scout the crossing and the landing area. Get naval guns into range
+   with cover where available. Test a clear coast, hostile fighters,
+   a concealed missile tower and a submarine threat to the fleet.
+   Suppress ground fire that can reach the transports. Air superiority
+   alone leaves that fire intact.
+3. With contested skies, consider a protected sea crossing. Check
+   enemy aircraft, submarines, shore fire and beach access before
+   committing. With local air superiority over the route and drop,
+   compare the time and exposure of the sea route, a direct helicopter
+   lift and a mixed landing. The airlift can secure a beach if the
+   heavier support will arrive in time. Leave the transports staged
+   when both routes are dangerous. Continue bombardment, change the
+   objective or withdraw according to what the fleet can sustain.
+4. Assemble safely and land the troops together. Test losing sight,
+   losing cover on approach, a blocked unloading site and a recall
+   for home defense. Check for a safe diversion or return with cargo.
+5. Compare naval, helicopter and mixed approaches with different levels
+   of naval gunfire and air support. Keep the landing force and map
+   fixed where possible. Match total cost separately, including the
+   ships, the wing and lost cargo in the whole-game comparison. Report
+   the fraction landed alive, time between first and last unloading,
+   troops still fighting together, losses in transit, objective held
+   and enemy production denied. Include aborted raids and the troops
+   brought home. Start with a handful of paired engagements.
+
+The [sea carrier test](CLASSIC_AIRCRAFT.md#carrier-results) verified more
+launches in a small number of games. [Standard space production](#standard-ship-results)
+put armed ships into play in 20 of 24 seats. The next tests should
+measure the actions after launch. Separate fighter interception from
+attacks on missile towers, try submarines against a screened fleet,
+and use the actual counter table to test mech escorts against a
+mixed force. The [army code](../../data/ai/classic_lua/army.lua)
+contains group selection and exclusions for some of these units.
+This is a test plan. Coordinating the whole landing still needs a
+demonstration in the simulator.
