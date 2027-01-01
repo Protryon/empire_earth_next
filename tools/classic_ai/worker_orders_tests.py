@@ -146,6 +146,13 @@ class OrderTests(unittest.TestCase):
             return order_summary(log, 1, history_for=(3,))["histories"][3]["orders"][-1]
 
         self.assertEqual(move("fields.pull at=4,5 to=8,9 ids=1,3,5")["withdrawal"], "farm")
+
+        def mine(ids):
+            log = [*lines, event(15, "- next.print classic_lua mine.pull site=23 gun=45 tower=17 to=8,9 ids=" + ids)]
+            return order_summary(log, 1, history_for=(3,))["histories"][3]["orders"][-1]
+
+        self.assertEqual(mine("1,3,5")["withdrawal"], "mine")
+        self.assertNotIn("withdrawal", mine("1,5,3"))
         self.assertEqual(move("cutters.pull to=8,9 n=3 ids=1,3,5")["withdrawal"], "wood")
         self.assertEqual(move("cutters.evade home=8,9 n=3 ids=1,3,5")["withdrawal"], "ship")
         self.assertNotIn("withdrawal", move("fields.pull to=8,9 ids=1,5,3"))
