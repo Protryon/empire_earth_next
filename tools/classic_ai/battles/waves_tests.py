@@ -44,6 +44,46 @@ class WaveTests(unittest.TestCase):
         self.assertEqual(row["deployed"], 4)
         self.assertEqual(row["escorts_lost"], 3)
 
+    def test_preparation_includes_time_to_remove_tower(self):
+        case = waves.Wave(3501, 50, "mixed", "digital", "pair", preparation=90)
+        ready = message("defense ready")
+        cleared = message("defense cleared ms=99000")
+        finish = self.finish.replace("deployed=4 escorts_lost=3 carrier_lost=1",
+                                     "deployed=2 escorts_lost=1 carrier_lost=0")
+        row = waves.score(case, ready + cleared + finish)
+        self.assertEqual((case.settings()["wait"], row["wait"], row["cleared"]), (101000, 101000, 99000))
+        self.assertEqual(waves.score(case, ready + finish)["cleared"], 0)
+        for trace in (ready + cleared*2 + finish, ready + cleared.replace("99000", "0") + finish,
+                      ready + finish.replace("deployed=2", "deployed=1")):
+            with self.assertRaises(ValueError):
+                waves.score(case, trace)
+
+    def test_release_checks_are_independent_of_defender_log(self):
+        case = waves.Wave(3501, 50, "mixed", "tower", "pair", confirm=True)
+        ready = message("defense ready")
+        finish = self.finish.replace("deployed=4 escorts_lost=3 carrier_lost=1",
+                                     "deployed=2 escorts_lost=1 carrier_lost=0")
+        order = message("release ms=95000 why=clear")
+        row = waves.score(case, ready + order + finish)
+        self.assertEqual((row["wait"], row["release"], row["cleared"]), (95000, "clear", 0))
+        for command in ("", order*2, order.replace("clear", "timeout"), order.replace("95000", "500")):
+            with self.assertRaises(ValueError):
+                waves.score(case, ready + command + finish)
+
+    def test_scout_can_be_lost_before_the_deadline(self):
+        case = waves.Wave(3501, 50, "mixed", "digital", "pair", confirm=True, spotter=True)
+        defense = message("defense ready") + message("defense cleared ms=90000")
+        launch = message("release ms=191250 why=timeout")
+        finish = self.finish.replace("deployed=4 escorts_lost=3 carrier_lost=1",
+                                     "deployed=2 escorts_lost=1 carrier_lost=0")
+        probe = message("probe ms=82000")
+        scout = message("scout live=0")
+        row = waves.score(case, defense + probe + launch + scout + finish)
+        self.assertEqual((row["wait"], row["probe"], row["scout_lost"]), (191250, 82000, 1))
+        for data in (probe, probe*2 + scout, scout.replace("live=0", "live=2")):
+            with self.assertRaises(ValueError):
+                waves.score(case, defense + data + launch + finish)
+
     def test_inconsistent_results(self):
         for trace in (self.finish*2, "next.error\n" + self.finish, self.finish.replace("lost=3 ", "lost=5 "),
                       self.finish.replace("assembled=40", "assembled=49"),

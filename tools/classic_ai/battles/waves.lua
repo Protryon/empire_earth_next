@@ -9,6 +9,7 @@ local SHIP = "s10_atomic_age_transport"
 local LIFT = "a_helicopterxprt12_chinook_transport_12"
 local AIRPORT = "b_airport"
 local CARRIER = "s11_enterprise_aircraft_carrier"
+local OBSERVER = "a_helicopter_apache_longbow_12"
 
 function M.configure(settings)
     spec = settings
@@ -27,6 +28,7 @@ local function deploy(m)
         return
     end
     map.put(a, "b_dock", 0, 6)
+    if spec.spotter == 1 then map.put(a, OBSERVER, -2, 0) end
     for i = 0, spec.vessels-1 do map.put(a, SHIP, 2+i//5, i%5-2) end
     for i = 0, spec.hulls-1 do map.put(a, LIFT, -1-i//5, i%5-2) end
     map.put(b, "domestic_wolf", -3, 0)
@@ -43,6 +45,8 @@ local function deploy(m)
     end
     if spec.cover == "carrier" then
         map.put(b, CARRIER, 3, 0)
+    elseif spec.cover == "trident" or spec.cover == "pair" then
+        for i = 1, spec.support do map.put(b, spec.escort, 11, i == 1 and 2 or -2) end
     elseif spec.cover == "flank" then
         map.put(b, spec.escort, 5, 6)
         map.put(b, spec.escort, 5, -6)
@@ -80,7 +84,11 @@ local function defend(now, m)
         m.patrol = true
         print("wave.patrol ready")
     end
-    if #ids == 0 or spec.defense == "tower" or spec.defense == "guns" then return end
+    if m.present and #ids == 0 and not m.destroyed then
+        m.destroyed = now
+        print("wave.defense cleared ms=" .. now)
+    end
+    if #ids == 0 or spec.defense == "tower" or spec.defense == "digital" or spec.defense == "guns" then return end
     for _, id in ipairs(ai.seen{enemy=true}) do
         local u = ai.unit(id)
         if u and (u.type == LIFT or u.type == SHIP or u.type == spec.escort)
@@ -109,6 +117,28 @@ local function support(now, m)
             m.escorts[id] = true
         end
     end
+    if spec.spotter == 1 and not m.checked and m.aim and not m.ids then
+        -- A stopped gun may have lost contact. Send one scout to
+        -- check before the transports commit their passengers.
+        local aiming = false
+        for _, id in ipairs(ids) do
+            local u = ai.unit(id)
+            if u and u.action == "attack" and u.target == m.aim then aiming = true end
+        end
+        if aiming then
+            m.engaged = true
+        elseif m.engaged then
+            local scout = ai.units{type=OBSERVER}
+            if #scout == 1 then
+                local b = m.b
+                local code = ai.move(scout, b.x, b.y, {forced=true})
+                if code == "ok" then
+                    m.checked = true
+                    print("wave.probe ms=" .. now)
+                end
+            end
+        end
+    end
     if #ids == 0 then return end
     if spec.cover == "carrier" and not m.sortie and now >= spec.wait - 25000 then
         ai.move(ids, m.b.x, m.b.y, {forced=true})
@@ -118,7 +148,9 @@ local function support(now, m)
         local u = ai.unit(id)
         if u and u.type == spec.defender and ai.can_hurt(spec.escort, u.type) then
             if m.aim ~= id or now - m.fire >= 9000 then
-                ai.attack(ids, id)
+                local code = ai.attack(ids, id)
+                if not m.aim then print("wave.support target=" .. id .. " code=" .. tostring(code)) end
+                m.tx, m.ty = u.x, u.y
                 m.aim, m.fire = id, now
             end
             break
@@ -209,6 +241,7 @@ local function measure(m, elapsed)
     local active = spec.support > 0 and #ai.units{type=spec.escort} or 0
     local carrier_lost = spec.cover == "carrier" and #ai.units{type=CARRIER} == 0
     local result = there == spec.n and "all" or there > 0 and "partial" or "none"
+    if spec.spotter == 1 then print("wave.scout live=" .. #ai.units{type=OBSERVER}) end
     if not (m.sail and m.fly) then result = "timeout" end
     print(string.format("wave.finish result=%s ms=%d sea=%s air=%s first=%d last=%d peak=%d halfway=%d"
         .. " landed=%d assembled=%d lost=%d home=%d other=%d aboard=%d ships_lost=%d aircraft_lost=%d"
@@ -220,14 +253,32 @@ local function measure(m, elapsed)
     m.done = true
 end
 
+-- Only the attacker can release the landing. Losing sight of the
+-- target never counts as clearance. Mark timeouts for the scorer.
+local function cleared(m)
+    if not m.tx then return false end
+    local tile = ai.tile(m.tx, m.ty)
+    if not (tile and tile.visible) then return false end
+    return #ai.seen{enemy=true, type=spec.defender, near={m.tx, m.ty, 2}, limit=1} == 0
+end
+
 function M.step(view, m)
     if ai.me() == 2 then defend(view.time, m) return {} end
     if m.done then return {} end
     if not m.a then deploy(m) return {} end
     support(view.time, m)
     if view.time < spec.wait then return {} end
-    if not m.ids then board(m) end
-    local elapsed = view.time - spec.wait
+    if not m.ids then
+        m.release = spec.wait
+        if spec.confirm == 1 then
+            local ready = cleared(m)
+            if not ready and view.time < spec.wait + 180000 then return {} end
+            m.release = view.time
+            print("wave.release ms=" .. view.time .. " why=" .. (ready and "clear" or "timeout"))
+        end
+        board(m)
+    end
+    local elapsed = view.time - m.release
     if not m.finished then
         cross(m)
         if m.sail and m.fly or elapsed >= 470000 then m.finished = elapsed end

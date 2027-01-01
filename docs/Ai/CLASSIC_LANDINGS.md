@@ -132,3 +132,88 @@ Score positions again thirty seconds after completion. `landed` counts
 survivors on that island, `assembled` those also near the rally point.
 `lost`, `home`, `other` and `aboard` account for all remaining passengers.
 `deployed` counts completed escorts, excluding the carrier itself.
+
+## Deciding when to board
+
+[Map by map results](results/classic_pace_island_support.csv)
+
+A smaller landing force showed the same route tradeoff. Seven of eight
+new maps had a usable pair of beaches. Each force had fourteen tanks.
+Sea used two ships, air three helicopters and mixed one ship and two
+helicopters. These are survivors on the target island out of 98.
+
+| Defense | By sea | By air | Mixed |
+| --- | ---: | ---: | ---: |
+| None | 98 | 98 | 98 |
+| Three F-15s | 98 | 41 | 64 |
+| Two submarines | 63 | 98 | 70 |
+| Two battleships | 14 | 97 | 56 |
+
+A Digital tower makes the timing of naval fire matter. One Trident
+started eleven tiles offshore with a spotter already near the tower.
+The tower could kill that spotter before the last salvo. The submarine
+could finish firing, but the attacker had no current sight of the tile.
+Requiring visual confirmation alone ran into the three-minute experiment
+timeout in **all 22** submarine trials. The timeout releases the ships in
+the fixture so we can measure the rest of the crossing.
+
+In the next trial the attacker watched its own submarines. Once they
+stopped attacking a previously acquired tower, it sent one Apache from
+the departure island to look. It released the transports only when it
+could see the site without the tower. In all 22 trials it got that
+confirmation and the scout survived. The defender's independent log of
+destruction is available to the scorer only.
+
+| Support and release | Tanks ashore out of 154 | Transports lost | Support ships lost | Median seconds to rally |
+| --- | ---: | ---: | ---: | ---: |
+| None, immediate | 123 | 11 | 0 | 87 |
+| Two Bismarcks, immediate | 153 | 0 | 9 | 99 |
+| One Trident, immediate | 146 | 8 | 0 | 94 |
+| One Trident, 90 extra seconds | 153 | 0 | 0 | 178 |
+| One Trident, confirm with scout | 153 | 0 | 0 | 209 |
+| Two Tridents, immediate | 153 | 0 | 0 | 88 |
+| Two Tridents, confirm with scout | 153 | 0 | 0 | 161 |
+
+The median includes preparation and uses the games where half the
+force reached the rally point. Ten unescorted forces and all eleven in
+each other row reached that threshold. The Bismarcks fought in range
+of the tower. The Tridents fired from further out. This compares two
+deployments, without equalizing hardware costs.
+
+### Fresh maps
+
+Nine of twelve additional maps had suitable beaches. One Trident and
+the scout delivered 126 of 126 with no ship losses. Immediate boarding
+delivered 119 and lost four transports. The median rally time went
+from 104 to 231 seconds. With two Tridents both approaches delivered
+126 and lost no ships. The median rose from 105 to 186 seconds.
+
+Try to have a second gun or good current sight when speed matters.
+Use the scout when one gun has lost sight and risking the transports
+would cost the assault. A surviving fighter or missile battery could
+still threaten an aircraft. These fixtures isolate a single shore
+defense, supply the hardware and measure the landing. They do not
+establish a budget or a win rate for live Classic games.
+
+### Reproducing the support panels
+
+Use the simulator and `waves` function above. The 330 rows include
+37 skips on 3556, 3568, 3570, 3572 and 3576. The rows keep the time
+of boarding permission (`wait`), the defender's report that the last
+defender died (`cleared`), the attacker's decision (`release`) and the
+scout order time (`probe`). Absolute times are in milliseconds from
+the start of the fixture. Add `wait` to a nonzero `halfway` for time
+to rally. The two sides report on different simulation steps, so a
+visual confirmation may precede the defender's next report. The early
+route panel did not log clearance and leaves that column empty.
+
+```sh
+waves routes --seeds 3562 3563 3564 3565 3566 3567 3568 3569 --sizes 14 --routes sea air mixed --defenses none subs battleships fighters
+waves development --seeds 3501 3506 3516 --sizes 14 --routes sea --defenses digital tower --cover none bombard flank trident pair
+waves early --seeds 3550 3551 3552 3553 3554 3555 3556 3557 3558 3559 3560 3561 --sizes 14 --routes sea --defenses digital --cover none bombard trident pair
+waves hold --seeds 3550 3551 3552 3553 3554 3555 3556 3557 3558 3559 3560 3561 --sizes 14 --routes sea --defenses digital --cover none bombard trident pair --preparation 90
+waves watch --seeds 3550 3551 3552 3553 3554 3555 3556 3557 3558 3559 3560 3561 --sizes 14 --routes sea --defenses digital --cover trident pair bombard --confirm
+waves spotter --seeds 3550 3551 3552 3553 3554 3555 3556 3557 3558 3559 3560 3561 --sizes 14 --routes sea --defenses digital --cover trident pair --confirm --spotter
+waves check_early --seeds 3570 3571 3572 3573 3574 3575 3576 3577 3578 3579 3580 3581 --sizes 14 --routes sea --defenses digital --cover trident pair
+waves check_spotter --seeds 3570 3571 3572 3573 3574 3575 3576 3577 3578 3579 3580 3581 --sizes 14 --routes sea --defenses digital --cover trident pair --confirm --spotter
+```
